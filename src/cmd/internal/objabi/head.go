@@ -49,6 +49,7 @@ const (
 	Hwasip1
 	Hwindows
 	Haix
+	Hgodeep
 )
 
 func (h *HeadType) Set(s string) error {
@@ -61,6 +62,8 @@ func (h *HeadType) Set(s string) error {
 		*h = Hdragonfly
 	case "freebsd":
 		*h = Hfreebsd
+	case "godeep":
+		*h = Hgodeep
 	case "js":
 		*h = Hjs
 	case "linux", "android":
@@ -93,6 +96,8 @@ func (h HeadType) String() string {
 		return "dragonfly"
 	case Hfreebsd:
 		return "freebsd"
+	case Hgodeep:
+		return "godeep"
 	case Hjs:
 		return "js"
 	case Hlinux:

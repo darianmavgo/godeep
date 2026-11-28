@@ -6,10 +6,18 @@ const defaultPkgConfig = `pkg-config`
 func defaultCC(goos, goarch string) string {
 	switch goos+`/`+goarch {
 	}
-	return "cc"
+	switch goos {
+	case "darwin", "ios", "freebsd", "openbsd":
+		return "clang"
+	}
+	return "gcc"
 }
 func defaultCXX(goos, goarch string) string {
 	switch goos+`/`+goarch {
 	}
-	return "c++"
+	switch goos {
+	case "darwin", "ios", "freebsd", "openbsd":
+		return "clang++"
+	}
+	return "g++"
 }

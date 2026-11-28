@@ -140,7 +140,7 @@ func initConfVal() {
 
 	// The remaining checks are specific to Unix systems.
 	switch runtime.GOOS {
-	case "plan9", "windows", "js", "wasip1":
+	case "plan9", "windows", "js", "wasip1", "godeep":
 		return
 	}
 
@@ -272,6 +272,8 @@ func (c *conf) lookupOrder(r *Resolver, hostname string) (ret hostLookupOrder, d
 
 	// On systems that don't use /etc/resolv.conf or /etc/nsswitch.conf, we are done.
 	switch c.goos {
+	case "godeep":
+		return hostLookupDNS, nil
 	case "windows", "plan9", "android", "ios":
 		return fallbackOrder, nil
 	}

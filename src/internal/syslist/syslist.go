@@ -30,6 +30,7 @@ var KnownOS = map[string]bool{
 	"openbsd":   true,
 	"plan9":     true,
 	"solaris":   true,
+	"godeep":    true,
 	"wasip1":    true,
 	"windows":   true,
 	"zos":       true,

@@ -16,6 +16,7 @@ import (
 	"internal/runtime/sys"
 	"internal/strconv"
 	"internal/stringslite"
+	"runtime/godeep"
 	"unsafe"
 )
 
@@ -886,8 +887,13 @@ func schedinit() {
 	ticks.init() // run as early as possible
 	moduledataverify()
 	stackinit()
-	randinit() // must run before mallocinit, AlgInit, mcommoninit
+	if GOOS != "godeep" {
+		randinit() // must run before mallocinit, AlgInit, mcommoninit
+	}
 	mallocinit()
+	if GOOS == "godeep" {
+		randinit() // board RNG may allocate; sbrk has no randomized heap base
+	}
 	cpuinit(godebug) // must run before AlgInit
 	maps.AlgInit()   // maps, hash, rand must not be used before this call
 	mcommoninit(gp.m, -1)
@@ -2885,10 +2891,36 @@ func newm(fn func(), pp *p, id int64) {
 	// start.
 	acquirem()
 
+	// On GOOS=godeep, Ms map 1:1 to hardware cores and never exceed GOMAXPROCS.
+	if godeep.Task != nil && (id >= int64(gomaxprocs) || id < 0) && pp != nil {
+		if fn != nil {
+			if sched.nmspinning.Add(-1) < 0 {
+				throw("newm: negative nmspinning")
+			}
+		}
+		for {
+			gp, _ := runqget(pp)
+			if gp == nil {
+				break
+			}
+			lock(&sched.lock)
+			globrunqput(gp)
+			unlock(&sched.lock)
+		}
+		lock(&sched.lock)
+		if id > 0 {
+			sched.mnext--
+		}
+		pidleput(pp, 0)
+		unlock(&sched.lock)
+		releasem(getg().m)
+		return
+	}
+
 	mp := allocm(pp, fn, id)
 	mp.nextp.set(pp)
 	mp.sigmask = initSigmask
-	if gp := getg(); gp != nil && gp.m != nil && (gp.m.lockedExt != 0 || gp.m.incgo) && GOOS != "plan9" {
+	if gp := getg(); gp != nil && gp.m != nil && (gp.m.lockedExt != 0 || gp.m.incgo) && GOOS != "plan9" && GOOS != "godeep" {
 		// We're on a locked M or a thread that may have been
 		// started by C. The kernel state of this thread may
 		// be strange (the user may have locked it for that
@@ -2948,7 +2980,7 @@ func newm1(mp *m) {
 //
 // The calling thread must itself be in a known-good state.
 func startTemplateThread() {
-	if GOARCH == "wasm" { // no threads on wasm yet
+	if GOARCH == "wasm" || GOOS == "godeep" {
 		return
 	}
 
@@ -3247,6 +3279,7 @@ func wakep() {
 		}
 		unlock(&sched.lock)
 		releasem(mp)
+		godeepKick()
 		return
 	}
 	// Since we always have a P, the race in the "No M is available"
@@ -3421,6 +3454,17 @@ top:
 	}
 	if pp.runSafePointFn != 0 {
 		runSafePointFn()
+	}
+	if GOOS == "godeep" {
+		if gp := sigReady(); gp != nil {
+			trace := traceAcquire()
+			casgstatus(gp, _Gwaiting, _Grunnable)
+			if trace.ok() {
+				trace.GoUnpark(gp, 0)
+				traceRelease(trace)
+			}
+			return gp, false, false
+		}
 	}
 
 	// now and pollUntil are saved for work stealing later,
@@ -5647,7 +5691,7 @@ func Breakpoint() {
 //
 //go:nosplit
 func dolockOSThread() {
-	if GOARCH == "wasm" {
+	if GOARCH == "wasm" || GOOS == "godeep" {
 		return // no threads on wasm yet
 	}
 	gp := getg()
@@ -5699,7 +5743,7 @@ func lockOSThread() {
 //
 //go:nosplit
 func dounlockOSThread() {
-	if GOARCH == "wasm" {
+	if GOARCH == "wasm" || GOOS == "godeep" {
 		return // no threads on wasm yet
 	}
 	gp := getg()
@@ -5735,6 +5779,9 @@ func UnlockOSThread() {
 
 //go:nosplit
 func unlockOSThread() {
+	if GOOS == "godeep" {
+		return
+	}
 	gp := getg()
 	if gp.m.lockedInt == 0 {
 		systemstack(badunlockosthread)
@@ -6529,7 +6576,7 @@ var forcegcperiod int64 = 2 * 60 * 1e9
 // haveSysmon indicates whether there is sysmon thread support.
 //
 // No threads on wasm yet, so no sysmon.
-const haveSysmon = GOARCH != "wasm"
+const haveSysmon = GOARCH != "wasm" && GOOS != "godeep"
 
 // Always runs without a P, so write barriers are not allowed.
 //
@@ -6901,6 +6948,7 @@ func preemptall() bool {
 			res = true
 		}
 	}
+	godeepKickAll()
 	return res
 }
 
@@ -6921,6 +6969,7 @@ func preemptone(pp *p) bool {
 	}
 	gp := mp.curg
 	if gp == nil || gp == mp.g0 {
+		godeepWakeM(mp)
 		return false
 	}
 	if readgstatus(gp)&^_Gscan == _Gsyscall {
@@ -7115,7 +7164,7 @@ var (
 //
 // This is based on forcegchelper.
 func defaultGOMAXPROCSUpdateEnable() {
-	if debug.updatemaxprocs == 0 {
+	if debug.updatemaxprocs == 0 || !haveSysmon {
 		// Unconditionally increment the metric when updates are disabled.
 		//
 		// It would be more descriptive if we did a dry run of the

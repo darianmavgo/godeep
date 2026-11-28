@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build unix || js || wasip1 || windows
+//go:build unix || js || wasip1 || windows || godeep
 
 package net
 
@@ -52,6 +52,10 @@ func (p *ipStackCapabilities) probe() {
 		{laddr: TCPAddr{IP: IPv4(127, 0, 0, 1)}, value: 0},
 	}
 	switch runtime.GOOS {
+	case "godeep":
+		p.ipv4Enabled = true
+		p.ipv6Enabled = false
+		probes = probes[:1]
 	case "dragonfly", "openbsd":
 		// The latest DragonFly BSD and OpenBSD kernels don't
 		// support IPV6_V6ONLY=0. They always return an error

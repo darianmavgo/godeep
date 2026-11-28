@@ -2510,6 +2510,12 @@ var blockedLinknames = map[string][]string{
 	"crypto/internal/rand.SetTestingReader": {"testing/cryptotest"}, // pushed from crypto/internal/rand
 	"testing.checkParallel":                 {"testing/cryptotest"}, // pushed from testing
 	"runtime.addmoduledata":                 {},                     // assembly symbol, disallow all packages
+	// Used by GOOS=godeep
+	"os/signal.Relay":          {""}, // used by board interrupt handlers
+	"runtime.CallOnG0":         {""}, // used by board exception handlers
+	"runtime.rt0_arm64_godeep": {""}, // used by board CPUInit entry
+	"runtime.godeepFault":      {""}, // used by arch/arm64 synchronous fault vector
+	"runtime.sigRelay":         {"os/signal"},
 }
 
 // check if a linkname reference to symbol s from refpkg is allowed
@@ -2525,7 +2531,7 @@ func (l *Loader) checkLinkname(refpkg *oReader, name string, s Sym) {
 	pkgs, ok := blockedLinknames[name]
 	if ok {
 		for _, p := range pkgs {
-			if pkg == p {
+			if pkg == p || (buildcfg.GOOS == "godeep" && p == "") {
 				return // pkg is allowed
 			}
 			// crypto/internal/fips140/vX.Y.Z/... is the frozen version of

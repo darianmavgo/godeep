@@ -104,6 +104,7 @@ var okgoos = []string{
 	"plan9",
 	"windows",
 	"aix",
+	"godeep",
 }
 
 // xinit handles initialization of the various global state, like goroot and goarch.
@@ -1790,6 +1791,7 @@ var cgoEnabled = map[string]bool{
 	"freebsd/amd64":   true,
 	"freebsd/arm":     true,
 	"freebsd/arm64":   true,
+	"godeep/arm64":    false,
 	"freebsd/riscv64": true,
 	"illumos/amd64":   true,
 	"linux/386":       true,

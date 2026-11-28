@@ -108,6 +108,7 @@ import (
 	"internal/runtime/gc"
 	"internal/runtime/math"
 	"internal/runtime/sys"
+	"runtime/godeep"
 	"unsafe"
 )
 
@@ -210,7 +211,7 @@ const (
 	// to a 48-bit address space like every other arm64 platform.
 	//
 	// WebAssembly currently has a limit of 4GB linear memory.
-	heapAddrBits = (_64bit*(1-goarch.IsWasm)*(1-goos.IsIos*goarch.IsArm64))*48 + (1-_64bit+goarch.IsWasm)*(32-(goarch.IsMips+goarch.IsMipsle)) + 40*goos.IsIos*goarch.IsArm64
+	heapAddrBits = (1-goos.IsGodeep)*((_64bit*(1-goarch.IsWasm)*(1-goos.IsIos*goarch.IsArm64))*48+(1-_64bit+goarch.IsWasm)*(32-(goarch.IsMips+goarch.IsMipsle))+40*goos.IsIos*goarch.IsArm64) + 41*goos.IsGodeep
 
 	// maxAlloc is the maximum size of an allocation. On 64-bit,
 	// it's theoretically possible to allocate 1<<heapAddrBits bytes. On
@@ -661,7 +662,11 @@ func mallocinit() {
 		// 3. We try to stake out a reasonably large initial
 		// heap reservation.
 
-		const arenaMetaSize = (1 << arenaBits) * unsafe.Sizeof(heapArena{})
+		var heapArenaCount uintptr = (1 << arenaBits)
+		if goos.IsGodeep == 1 {
+			heapArenaCount = max(uintptr(godeep.RamSize)/heapArenaBytes, 1)
+		}
+		arenaMetaSize := heapArenaCount * unsafe.Sizeof(heapArena{})
 		meta := uintptr(sysReserve(nil, arenaMetaSize, "heap reservation"))
 		if meta != 0 {
 			mheap_.heapArenaAlloc.init(meta, arenaMetaSize, true)

@@ -146,7 +146,7 @@ func MustHaveGoRun(t testing.TB) {
 // There is a copy of this function in cmd/dist/test.go.
 func HasParallelism() bool {
 	switch runtime.GOOS {
-	case "js", "wasip1":
+	case "js", "wasip1", "godeep":
 		return false
 	}
 	return true
@@ -280,7 +280,8 @@ var goTool = sync.OnceValues(func() (string, error) {
 func MustHaveSource(t testing.TB) {
 	t.Helper()
 	switch runtime.GOOS {
-	case "ios":
+	case "ios", "godeep":
+		t.Helper()
 		t.Skip("skipping test: no source tree on " + runtime.GOOS)
 	}
 	if Builder() != "" {
@@ -302,14 +303,14 @@ func MustHaveSource(t testing.TB) {
 // HasExternalNetwork reports whether the current system can use
 // external (non-localhost) networks.
 func HasExternalNetwork() bool {
-	return !testing.Short() && runtime.GOOS != "js" && runtime.GOOS != "wasip1"
+	return !testing.Short() && runtime.GOOS != "js" && runtime.GOOS != "wasip1" && runtime.GOOS != "godeep"
 }
 
 // MustHaveExternalNetwork checks that the current system can use
 // external (non-localhost) networks.
 // If not, MustHaveExternalNetwork calls t.Skip with an explanation.
 func MustHaveExternalNetwork(t testing.TB) {
-	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" {
+	if runtime.GOOS == "js" || runtime.GOOS == "wasip1" || runtime.GOOS == "godeep" {
 		t.Helper()
 		t.Skipf("skipping test: no external network on %s", runtime.GOOS)
 	}
@@ -424,7 +425,7 @@ func HasLink() bool {
 	// From Android release M (Marshmallow), hard linking files is blocked
 	// and an attempt to call link() on a file will return EACCES.
 	// - https://code.google.com/p/android-developer-preview/issues/detail?id=3150
-	return runtime.GOOS != "plan9" && runtime.GOOS != "android"
+	return runtime.GOOS != "plan9" && runtime.GOOS != "android" && runtime.GOOS != "godeep"
 }
 
 // MustHaveLink reports whether the current system can use os.Link.

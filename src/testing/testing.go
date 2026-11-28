@@ -752,6 +752,11 @@ func Short() bool {
 		panic("testing: Short called before Parse")
 	}
 
+	if runtime.GOOS == "godeep" {
+		// flag cannot be passed due to lack of os.Args support
+		return true
+	}
+
 	return *short
 }
 
