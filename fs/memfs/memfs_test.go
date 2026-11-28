@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -49,6 +50,26 @@ func TestReadWrite(t *testing.T) {
 	}
 	if err := f.Truncate("nope", 3); err == nil {
 		t.Fatal("truncate of a missing file")
+	}
+}
+
+func TestNegativeOffset(t *testing.T) {
+	f := New("ram")
+	if err := f.WriteFile("a", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt("a", []byte("X"), -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("WriteAt(-1): %v", err)
+	}
+	if _, err := f.WriteAt("a", []byte{1}, math.MaxInt64); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("WriteAt overflow: %v", err)
+	}
+	if err := f.Truncate("a", -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("Truncate(-1): %v", err)
+	}
+	b, err := fs.ReadFile(f, "a")
+	if err != nil || string(b) != "hello" || f.Used() != 5 {
+		t.Fatalf("file changed: %q err=%v used=%d", b, err, f.Used())
 	}
 }
 

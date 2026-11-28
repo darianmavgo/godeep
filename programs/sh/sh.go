@@ -365,6 +365,10 @@ func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if !follow {
 		return nil
 	}
+	var intr <-chan struct{}
+	if env.TTY != nil {
+		intr = env.TTY.Interrupts()
+	}
 	for {
 		select {
 		case line, ok := <-c:
@@ -372,7 +376,7 @@ func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 				return nil
 			}
 			env.out().Write(line)
-		case <-env.TTY.Interrupts():
+		case <-intr:
 			return nil
 		case <-ctx.Done():
 			return nil

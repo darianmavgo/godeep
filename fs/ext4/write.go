@@ -21,8 +21,8 @@ import (
 //
 // What it writes:
 //   - files: up to 4 contiguous extents in the inode (no extent tree
-//     blocks); an overwrite frees the old blocks first. WriteAt and
-//     Truncate rewrite the whole file.
+//     blocks); an overwrite frees the old blocks only after the new inode
+//     is on disk. WriteAt and Truncate rewrite the whole file.
 //   - directories: rewritten linearly on every change (an htree index is
 //     dropped: e2fsck -D can rebuild it), with checksum tails.
 //   - bitmaps, group descriptors, superblock counts, all metadata_csum
@@ -546,19 +546,21 @@ func setLinks(n *node, v uint16) {
 	binary.LittleEndian.PutUint16(n.in[0x1a:], v)
 }
 
-// setData replaces a node's contents: it allocates and writes the new
-// blocks first, then frees the old ones, so a full disk leaves the node as
-// it was (the inode isn't written).
-func (f *FS) setData(n *node, data []byte) error {
-	old, err := f.fileBlocks(n)
+// setData replaces a node's contents in memory and on newly allocated
+// blocks. It allocates and writes those blocks first, so a full disk
+// leaves the node as it was. The previous extents are returned still
+// allocated: the caller writes the inode and only then frees them, so a
+// failed inode write leaves the on-disk file pointing at its old blocks.
+func (f *FS) setData(n *node, data []byte) (old []extent, err error) {
+	old, err = f.fileBlocks(n)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	need := (uint64(len(data)) + uint64(f.bs) - 1) / uint64(f.bs)
 	var es []extent
 	if need > 0 {
 		if es, err = f.allocBlocks(need); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, e := range es {
@@ -566,13 +568,13 @@ func (f *FS) setData(n *node, data []byte) error {
 		copy(chunk, data[min(uint64(len(data)), e.lblk*uint64(f.bs)):])
 		if _, err := f.wr.w.WriteAt(chunk, int64(e.pblk)*f.bs); err != nil {
 			f.freeExtents(es)
-			return err
+			return nil, err
 		}
 	}
 	setExtents(n, es)
 	setSize(n, int64(len(data)))
 	touch(n)
-	return f.freeExtents(old)
+	return old, nil
 }
 
 // discard frees a node created by a change that then failed.
@@ -677,7 +679,8 @@ func (f *FS) writeDir(dir *node, ents []dirent) error {
 	}
 	flush()
 	data := bytes.Join(blocks, nil)
-	if err := f.setData(dir, data); err != nil {
+	old, err := f.setData(dir, data)
+	if err != nil {
 		return err
 	}
 	if f.wr.csum {
@@ -700,7 +703,10 @@ func (f *FS) writeDir(dir *node, ents []dirent) error {
 			}
 		}
 	}
-	return f.writeInode(dir)
+	if err := f.writeInode(dir); err != nil {
+		return err
+	}
+	return f.freeExtents(old)
 }
 
 // --- paths -------------------------------------------------------------
@@ -777,6 +783,11 @@ func (f *FS) WriteFile(name string, data []byte) error {
 	f.wr.mu.Lock()
 	defer f.wr.mu.Unlock()
 	defer f.flushSuper()
+	return f.writeFile(name, data)
+}
+
+// writeFile is WriteFile with wr.mu already held.
+func (f *FS) writeFile(name string, data []byte) error {
 	dir, base, err := f.parent("write", name)
 	if err != nil {
 		return err
@@ -793,21 +804,30 @@ func (f *FS) WriteFile(name string, data []byte) error {
 		if n.mode()&0xf000 != 0x8000 {
 			return &fs.PathError{Op: "write", Path: name, Err: errors.New("not a regular file")}
 		}
-		if err := f.setData(n, data); err != nil {
+		old, err := f.setData(n, data)
+		if err != nil {
 			return err
 		}
-		return f.writeInode(n)
+		if err := f.writeInode(n); err != nil {
+			return err
+		}
+		return f.freeExtents(old)
 	}
 	n, err := f.allocInode(0x8000 | 0o644)
 	if err != nil {
 		return err
 	}
 	setLinks(n, 1)
-	if err := f.setData(n, data); err != nil {
+	old, err := f.setData(n, data)
+	if err != nil {
 		f.discard(n)
 		return err
 	}
 	if err := f.writeInode(n); err != nil {
+		f.discard(n)
+		return err
+	}
+	if err := f.freeExtents(old); err != nil {
 		return err
 	}
 	touch(dir)
@@ -849,17 +869,24 @@ func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
 	if off < 0 {
 		return 0, fs.ErrInvalid
 	}
+	end := off + int64(len(p))
+	if end < off {
+		return 0, fs.ErrInvalid
+	}
+	// Hold the lock across the read-modify-write. Releasing it let a
+	// second WriteAt snapshot the same bytes and overwrite the first.
 	f.wr.mu.Lock()
+	defer f.wr.mu.Unlock()
+	defer f.flushSuper()
 	b, err := f.contents(name)
-	f.wr.mu.Unlock()
 	if err != nil {
 		return 0, err
 	}
-	if end := off + int64(len(p)); end > int64(len(b)) {
+	if end > int64(len(b)) {
 		b = append(b, make([]byte, end-int64(len(b)))...)
 	}
 	copy(b[off:], p)
-	if err := f.WriteFile(name, b); err != nil {
+	if err := f.writeFile(name, b); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -874,8 +901,9 @@ func (f *FS) Truncate(name string, size int64) error {
 		return fs.ErrInvalid
 	}
 	f.wr.mu.Lock()
+	defer f.wr.mu.Unlock()
+	defer f.flushSuper()
 	b, err := f.contents(name)
-	f.wr.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -884,7 +912,7 @@ func (f *FS) Truncate(name string, size int64) error {
 	} else {
 		b = append(b, make([]byte, size-int64(len(b)))...)
 	}
-	return f.WriteFile(name, b)
+	return f.writeFile(name, b)
 }
 
 // Create returns a writer whose contents replace the file on Close.

@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/netdev"
 	"godeep/kernel/proc"
+	"godeep/net/netstack"
 )
 
 // testNIC is a NIC that stops (ErrDown) when its driver instance does.
@@ -90,6 +92,45 @@ func TestFollowNICAcrossRestart(t *testing.T) {
 	}
 	if f.MAC()[5] != 2 {
 		t.Fatalf("MAC from the old instance: %x", f.MAC())
+	}
+}
+
+// Cancelling netd during DHCP must resolve PendingNet. Otherwise every
+// process waiting on the boot network blocks until its own context ends.
+func TestCancelDuringDHCPResolvesPendingNet(t *testing.T) {
+	const compat = "test,nic-dhcp"
+	got := make(chan *testNIC, 1)
+	dev.Register(dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
+		n := &testNIC{gen: 1, rx: make(chan []byte, 1), sent: make(chan []byte, 8), down: make(chan struct{})}
+		defer close(n.down)
+		d.Ready(n)
+		got <- n
+		<-ctx.Done()
+		return nil
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	tab := proc.NewTable()
+	mgr := dev.NewManager(tab, nil, nil)
+	mgr.Start(ctx, []dev.Node{{Name: "net0", Compatible: compat}})
+	pn := startNet(ctx, tab, mgr, netstack.Config{}, time.Second, io.Discard)
+
+	var nic *testNIC
+	select {
+	case nic = <-got:
+	case <-time.After(2 * time.Second):
+		t.Fatal("NIC did not come up")
+	}
+	select {
+	case <-nic.sent:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DHCP sent nothing")
+	}
+	cancel()
+	wctx, wcancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer wcancel()
+	if _, err := pn.Wait(wctx); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("PendingNet after netd cancel: %v", err)
 	}
 }
 

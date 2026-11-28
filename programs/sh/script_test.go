@@ -167,8 +167,8 @@ func TestJobs(t *testing.T) {
 	for stop := false; !stop; {
 		select {
 		case err := <-done:
-			if !errors.Is(err, errInterrupted) {
-				t.Fatalf("fg: %v", err)
+			if !errors.Is(err, errInterrupted) || exitStatus(err) != 130 {
+				t.Fatalf("fg ^C: %v (status %d), want interrupted/130", err, exitStatus(err))
 			}
 			stop = true
 		case s.in <- 3:
