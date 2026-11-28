@@ -233,6 +233,67 @@ func writeRandom(t *testing.T, seed int64) {
 	e2fsck(t, m)
 }
 
+// failAt fails writes at one byte offset and counts them.
+type failAt struct {
+	w    io.WriterAt
+	off  int64
+	hits int
+}
+
+func (f *failAt) WriteAt(p []byte, off int64) (int, error) {
+	if off == f.off {
+		f.hits++
+		return 0, errors.New("injected inode write failure")
+	}
+	return f.w.WriteAt(p, off)
+}
+
+// A failed overwrite must leave the old blocks allocated. Otherwise the
+// next file reuses them while the on-disk inode still points there.
+func TestOverwriteSurvivesInodeWriteFailure(t *testing.T) {
+	f, m := writable(t, "ext4.img.gz")
+	orig := bytes.Repeat([]byte("A"), 64<<10)
+	if err := f.WriteFile("keep.txt", orig); err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.lookup("keep.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := &failAt{w: m, off: f.inodeOffset(n.ino)}
+	f.wr.w = bad
+	if err := f.WriteFile("keep.txt", bytes.Repeat([]byte("B"), len(orig))); err == nil || bad.hits == 0 {
+		t.Fatalf("overwrite err=%v inode writes failed=%d", err, bad.hits)
+	}
+	f.wr.w = m
+	for i := 0; i < 8; i++ {
+		if err := f.WriteFile(fmt.Sprintf("pad%d", i), bytes.Repeat([]byte("C"), len(orig))); err != nil {
+			break
+		}
+	}
+	if got := readFile(t, f, "keep.txt"); got != string(orig) {
+		t.Fatalf("keep.txt changed after a failed overwrite (%d bytes differ)", diffBytes(orig, []byte(got)))
+	}
+}
+
+func diffBytes(a, b []byte) int {
+	n := min(len(a), len(b))
+	d := 0
+	for i := 0; i < n; i++ {
+		if a[i] != b[i] {
+			d++
+		}
+	}
+	return d + abs(len(a)-len(b))
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
 func TestNotWritable(t *testing.T) {
 	f, _ := writable(t, "ext2.img.gz") // block maps
 	if f.Writable() {

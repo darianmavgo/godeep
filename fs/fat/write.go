@@ -464,10 +464,15 @@ func (f *FS) grow(n *node, size int64) error {
 }
 
 func (f *FS) writeData(n *node, p []byte, off int64) (int, error) {
-	end := off + int64(len(p))
-	if end > 0xffffffff {
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
+	// end is the byte just past this write. Reject a size FAT can't store
+	// before the addition wraps.
+	if off > 0xffffffff || int64(len(p)) > 0xffffffff-off {
 		return 0, errors.New("fat: files are limited to 4 GB")
 	}
+	end := off + int64(len(p))
 	if err := f.grow(n, end); err != nil {
 		return 0, err
 	}
@@ -482,8 +487,11 @@ func (f *FS) writeData(n *node, p []byte, off int64) (int, error) {
 		}
 	}
 	k, err := f.writeAt(n, p, off)
-	if end > int64(n.size) {
-		n.size = uint32(end)
+	// Only the bytes that landed extend the file. A short write must not
+	// publish `end`, or the directory entry claims bytes that were never
+	// stored.
+	if wrote := off + int64(k); wrote > int64(n.size) {
+		n.size = uint32(wrote)
 	}
 	if uerr := f.update(n); err == nil {
 		err = uerr
@@ -586,6 +594,9 @@ func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
 	if err := f.begin("write", name); err != nil {
 		return 0, err
 	}
+	if off < 0 {
+		return 0, &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	n, err := f.file("write", name, false)
@@ -641,6 +652,9 @@ func (f *FS) truncate(n *node, size int64) error {
 func (f *FS) Truncate(name string, size int64) error {
 	if err := f.begin("truncate", name); err != nil {
 		return err
+	}
+	if size < 0 {
+		return &fs.PathError{Op: "truncate", Path: name, Err: fs.ErrInvalid}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -725,28 +739,46 @@ func (f *FS) Rename(from, to string) error {
 		return &fs.PathError{Op: "rename", Path: from, Err: err}
 	}
 	newParent, existing, err := f.lookup(to)
+	var replaced *node
 	switch {
 	case err == nil && existing != nil:
+		if existing.entOff == n.entOff {
+			return nil // same file (case-insensitive)
+		}
 		if existing.isDir() {
 			return &fs.PathError{Op: "rename", Path: to, Err: fs.ErrExist}
 		}
-		if err := f.delEntry(existing); err != nil {
-			return err
-		}
-		if err := f.freeChain(existing.cluster); err != nil {
-			return err
-		}
+		replaced = existing
 	case !errors.Is(err, fs.ErrNotExist) || newParent == nil:
 		return &fs.PathError{Op: "rename", Path: to, Err: err}
 	}
 	if err := validName(path.Base(to)); err != nil {
 		return &fs.PathError{Op: "rename", Path: to, Err: err}
 	}
-	if err := f.delEntry(n); err != nil {
+	// Drop the target name first so the new entry can take it, but keep
+	// its clusters until the source is linked under the new name. The
+	// source entry stays until that link exists: a failed addEntry used
+	// to orphan the file.
+	if replaced != nil {
+		if err := f.delEntry(replaced); err != nil {
+			return err
+		}
+	}
+	added, err := f.addEntry(newParent, path.Base(to), n.attr, n.cluster, n.size)
+	if err != nil {
+		if replaced != nil {
+			f.addEntry(newParent, replaced.name, replaced.attr, replaced.cluster, replaced.size)
+		}
 		return err
 	}
-	if _, err := f.addEntry(newParent, path.Base(to), n.attr, n.cluster, n.size); err != nil {
+	if err := f.delEntry(n); err != nil {
+		f.delEntry(added)
 		return err
+	}
+	if replaced != nil && replaced.cluster != n.cluster {
+		if err := f.freeChain(replaced.cluster); err != nil {
+			return err
+		}
 	}
 	// a directory that changed parents: its ".." follows
 	if n.isDir() && oldParent.dirCluster() != newParent.dirCluster() && n.cluster != 0 {

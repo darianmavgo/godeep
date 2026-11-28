@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"reflect"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/ipc"
+	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
@@ -295,4 +297,26 @@ func TestMiddleStageStops(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 	waitFor(t, func() bool { return len(s.env.Table.List()) == 1 })
+}
+
+// dmesg -f is used from tests and non-TTY sessions. A nil terminal must
+// not panic; cancel still ends the follow.
+func TestDmesgFollowWithoutTTY(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := klog.New(io.Discard, 1024)
+	log.Printf("hello")
+	errc := make(chan error, 1)
+	go func() {
+		errc <- dmesg(ctx, Env{Log: log, Out: io.Discard}, nil, []string{"-f"})
+	}()
+	cancel()
+	select {
+	case err := <-errc:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("dmesg -f did not return")
+	}
 }

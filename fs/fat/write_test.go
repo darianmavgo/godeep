@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -118,6 +119,81 @@ func TestWrite(t *testing.T) {
 			must(fstest.TestFS(g, "new.txt", "moved/sub/x", "Out Dir/streamed.log"))
 			fsck(t, m)
 		})
+	}
+}
+
+// failRange rejects writes that overlap [off, off+n).
+type failRange struct {
+	w        io.WriterAt
+	off      int64
+	n        int
+	allow    int // if >= 0, this many writes succeed before every write fails
+	allowSet bool
+}
+
+func (f *failRange) WriteAt(p []byte, off int64) (int, error) {
+	if f.allowSet {
+		if f.allow <= 0 {
+			return 0, errors.New("injected write error")
+		}
+		f.allow--
+		return f.w.WriteAt(p, off)
+	}
+	if off < f.off+int64(f.n) && off+int64(len(p)) > f.off {
+		return 0, errors.New("injected write error")
+	}
+	return f.w.WriteAt(p, off)
+}
+
+func TestShortWriteDoesNotExtend(t *testing.T) {
+	f, m := writable(t, "fat16.img.gz")
+	if err := f.WriteFile("a.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt("a.txt", []byte("x"), -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("WriteAt(-1): %v", err)
+	}
+	if err := f.Truncate("a.txt", -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("Truncate(-1): %v", err)
+	}
+	_, n, err := f.lookup("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.w = &failRange{w: m, off: f.clusterOff(n.cluster), n: int(f.clusterLen)}
+	if _, err := f.WriteAt("a.txt", []byte("!!"), 5); err == nil {
+		t.Fatal("extending write succeeded")
+	}
+	g, err := New(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fs.ReadFile(g, "a.txt")
+	if err != nil || string(b) != "hello" {
+		t.Fatalf("after failed extend: %q %v", b, err)
+	}
+}
+
+func TestRenameKeepsSourceWhenLinkFails(t *testing.T) {
+	f, m := writable(t, "fat16.img.gz")
+	if err := f.WriteFile("a.txt", []byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	// "a.txt" is one long-name entry plus its 8.3 entry. Allowing only
+	// those two writes lets the new link be created and then fails while
+	// removing the old name. Deleting the old name first would drop the
+	// file before the failure.
+	f.w = &failRange{w: m, allow: 2, allowSet: true}
+	if err := f.Rename("a.txt", "b.txt"); err == nil {
+		t.Fatal("rename succeeded with a failing disk")
+	}
+	g, err := New(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fs.ReadFile(g, "a.txt")
+	if err != nil || string(b) != "data" {
+		t.Fatalf("source after failed rename: %q %v", b, err)
 	}
 }
 

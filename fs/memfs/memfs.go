@@ -284,7 +284,13 @@ func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
 	if n.dir {
 		return 0, &fs.PathError{Op: "write", Path: name, Err: errors.New("is a directory")}
 	}
+	if off < 0 {
+		return 0, &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
+	}
 	end := off + int64(len(p))
+	if end < off { // off + len overflowed
+		return 0, &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
+	}
 	if grow := end - int64(len(n.data)); grow > 0 {
 		if f.used+grow > f.Limit {
 			return 0, &fs.PathError{Op: "write", Path: name, Err: ErrFull}
@@ -311,6 +317,9 @@ func (f *FS) Truncate(name string, size int64) error {
 	}
 	if n.dir {
 		return &fs.PathError{Op: "truncate", Path: name, Err: errors.New("is a directory")}
+	}
+	if size < 0 {
+		return &fs.PathError{Op: "truncate", Path: name, Err: fs.ErrInvalid}
 	}
 	grow := size - int64(len(n.data))
 	if f.used+grow > f.Limit {

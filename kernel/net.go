@@ -62,6 +62,9 @@ func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netsta
 			}
 			if err != nil {
 				if ctx.Err() != nil {
+					// netd is going away before the stack was handed out.
+					// Resolve, or every PendingNet waiter blocks forever.
+					pn.Resolve(nil, ctx.Err())
 					return nil
 				}
 				fallback := netstack.LinkLocal(nic.MAC())
