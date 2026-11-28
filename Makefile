@@ -139,7 +139,7 @@ endif
 # Control files so `make stop` can find this VM and press its power button.
 CONTROL = -pidfile bin/qemu-$(ARCH).pid -qmp unix:bin/qmp-$(ARCH).sock,server=on,wait=off
 
-.PHONY: wififw check-crash check-desktop efiboot parallels-setup parallels parallelsmax parallelsnative check-parallelsmax check-parallelsnative check-parallels ssh-parallels wasm push hot check-usbnet check-pcie check-iommu check-hotplug check-linklocal test hosted kernel image qemu check-virt qemu-applem1 shot-applem1 check-applem1 native stop kill clean keys ssh
+.PHONY: wififw toolchain check-crash check-desktop efiboot parallels-setup parallels parallelsmax parallelsnative check-parallelsmax check-parallelsnative check-parallels ssh-parallels wasm push hot check-usbnet check-pcie check-iommu check-hotplug check-linklocal test hosted kernel image qemu check-virt qemu-applem1 shot-applem1 check-applem1 native stop kill clean keys ssh
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -164,6 +164,11 @@ keys: $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519
 	@cmp -s programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys 2>/dev/null || \
 		mv programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys
 	@rm -f programs/sshd/keys/authorized_keys.tmp
+
+# Go compiler toolchain for godeep (bin/toolchain): real upstream cmd/compile,
+# cmd/link, cmd/asm built for GOOS=wasip1 GOARCH=wasm plus precompiled stdlib.
+toolchain:
+	go run ./tools/mktoolchain -o bin/toolchain
 
 # WASM programs (programs/wasm): built for WASI with the host Go, copied to
 # godeep's RAM filesystem with scp (SFTP), run from the shell with no reboot.
@@ -694,12 +699,31 @@ check-parallels: parallels
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
 
 # parallelsmax, checked: all of its cores busy, the display mode, network,
-# desktop.
-check-parallelsmax: parallelsmax
-	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock \
+# Go compiler inside godeep (mount9p toolchain -> go version, go build,
+# go run multi-package module, go test), and desktop.
+PD_HOST_IP := $(shell ifconfig bridge100 2>/dev/null | awk '/inet / {print $$2; exit}'; true)
+PD_HOST_IP := $(if $(PD_HOST_IP),$(PD_HOST_IP),10.211.55.2)
+PD_9P_PORT ?= 5640
+check-parallelsmax: parallelsmax toolchain
+	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 180s \
+	  -ninep 0.0.0.0:$(PD_9P_PORT)=bin/toolchain \
 	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_MAX_CPUS)' -step 'lsdev cpus=>$(PD_MAX_CPUS) cores' \
 	  -step 'load:burn $(PD_MAX_CPUS) 10=>$(shell echo "$(PD_MAX_CPUS) - 0.5" | bc)' \
 	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' \
+	  -step 'mount9p $(PD_HOST_IP):$(PD_9P_PORT) go=>as go: (ro)' \
+	  -step 'go version=>wasip1/wasm' \
+	  -step 'go env GOROOT=>go:/' \
+	  -step "echo 'package main; import (\"fmt\"; \"runtime\"); func main() { fmt.Printf(\"built-in-godeep %s/%s\\n\", runtime.GOOS, runtime.GOARCH) }' > ram:/hello.go=>" \
+	  -step 'go build -v -o ram:/hello.wasm ram:/hello.go && echo BUILD_OK=>BUILD_OK' \
+	  -step 'ram:/hello.wasm=>built-in-godeep wasip1/wasm' \
+	  -step 'mkdir ram:/app ram:/app/greet=>' \
+	  -step "echo 'module app' > ram:/app/go.mod; echo 'go 1.27' >> ram:/app/go.mod=>" \
+	  -step "echo 'package greet; import \"strings\"; func Shout(s string) string { return strings.ToUpper(s) + \"!\" }' > ram:/app/greet/greet.go=>" \
+	  -step "echo 'package main; import (\"fmt\"; \"os\"; \"app/greet\"); func main() { fmt.Println(greet.Shout(\"hello \" + os.Args[1])) }' > ram:/app/main.go=>" \
+	  -step 'go run ram:/app parallelsmax=>HELLO PARALLELSMAX!' \
+	  -step "echo 'package greet; import \"testing\"; func TestShout(t *testing.T) { if Shout(\"go\") != \"GO!\" { t.Fatal(\"bad\") } }' > ram:/app/greet/greet_test.go=>" \
+	  -step 'go test -v ram:/app/greet=>ok  ' \
+	  -step 'mem=>heap in use' \
 	  -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
 	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/max.png >/dev/null && echo "check-parallelsmax: screenshot: bin/parallels/max.png"
 

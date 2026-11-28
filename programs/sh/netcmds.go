@@ -102,7 +102,7 @@ func mount9pCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 	if err != nil {
 		return err
 	}
-	tr, err := ninep.DialTCP(ctx, n.Dial, addr, 64<<10)
+	tr, err := ninep.DialTCP(ctx, n.Dial, addr, 1<<20)
 	if err != nil {
 		return err
 	}

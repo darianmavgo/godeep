@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"runtime/debug"
 
 	"godeep/kernel"
@@ -18,6 +19,10 @@ var noGC string
 func main() {
 	if noGC != "" {
 		debug.SetGCPercent(-1) // no collections, ever: the heap only grows
+	} else if start, end := runtime.MemRegion(); end > start {
+		// Soft memory limit (~85% of bare-metal RAM) keeps heavy workloads
+		// such as the Go compiler from tripping a hard OOM before GC runs.
+		debug.SetMemoryLimit(int64((end - start) * 85 / 100))
 	}
 	b := newBoard()
 	if noGC != "" {

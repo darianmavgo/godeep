@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"godeep/fs/ninep"
 )
 
 type steps []string
@@ -76,9 +78,34 @@ func main() {
 	sock := flag.String("sock", "bin/parallels/serial.sock", "the VM's serial port socket")
 	vm := flag.String("vm", "GoDeep", "VM name (for load: steps)")
 	boot := flag.Duration("boot", 60*time.Second, "how long to wait for the shell")
+	stepTimeout := flag.Duration("timeout", 60*time.Second, "timeout per step")
+	ninepServe := flag.String("ninep", "", "ADDR=DIR: serve DIR over 9P2000.L TCP (read-only) while the check runs")
 	var ss steps
 	flag.Var(&ss, "step", "CMD=>WANT, or load:CMD=>CORES")
 	flag.Parse()
+
+	if *ninepServe != "" {
+		addr, dir, _ := strings.Cut(*ninepServe, "=")
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			fail("ninep root %s: %v", dir, err)
+		}
+		defer root.Close()
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			fail("ninep listen %s: %v", addr, err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					return
+				}
+				go ninep.Serve(c, root, true)
+			}
+		}()
+	}
 
 	var err error
 	for end := time.Now().Add(*boot); ; {
@@ -123,8 +150,13 @@ func main() {
 			continue
 		}
 		send(cmd)
-		if !expect(want, 30*time.Second) {
-			fail("%s: didn't see %q", cmd, want)
+		if want != "" {
+			if !expect(want, *stepTimeout) {
+				fail("%s: didn't see %q", cmd, want)
+			}
+		}
+		if !expect("godeep$", *stepTimeout) {
+			fail("%s: no prompt after command", cmd)
 		}
 		fmt.Printf("pdcheck: OK: %s\n", cmd)
 	}

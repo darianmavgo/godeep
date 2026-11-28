@@ -136,7 +136,7 @@ guest problem.
 | Retina video (`--high-resolution`) | off | on | on |
 | Network, ssh | on | on | on; `godeep.nonet` turns it off |
 | Bootargs | `BOOTARGS` | `BOOTARGS` | `godeep.native` + `BOOTARGS` |
-| Check | `check-parallels` | `check-parallelsmax`: 8 cores, `burn 8` uses 8.0 host cores, desktop with 2 terminals | `check-parallelsnative` (over ssh: the desktop owns the console): GOMAXPROCS=1, `enable` says smp off, `term1` up, `enable smp` gives 10 cores |
+| Check | `check-parallels` | `check-parallelsmax`: 8 cores, `burn 8` uses 8.0 host cores, Go compiler (`go version`/`build`/`run`/`test` over 9P), desktop with 2 terminals | `check-parallelsnative` (over ssh: the desktop owns the console): GOMAXPROCS=1, `enable` says smp off, `term1` up, `enable smp` gives 10 cores |
 
 All three passed on 2026-11-28. How it works:
 

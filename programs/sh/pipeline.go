@@ -357,6 +357,7 @@ func resolve(env Env, args []string) (stage, error) {
 		return stage{name: args[0], args: rest, main: func(ctx context.Context, cp *proc.Proc) error {
 			e := env
 			e.Out, e.In = cp.Stdout, cp.Stdin
+			e.EnvVars = envVars
 			return b.run(ctx, e, cp, rest)
 		}}, nil
 	}
