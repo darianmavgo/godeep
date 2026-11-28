@@ -23,6 +23,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
 	_ "godeep/programs/coreutils"
+	"godeep/programs/gocmd"
 	_ "godeep/programs/hello"
 	"godeep/programs/initd"
 	"godeep/programs/sh"
@@ -122,7 +123,8 @@ func Boot(ctx context.Context, b Board) error {
 	mgr.Start(ctx, b.Devices)
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
-		Dev: mgr, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr), WASM: wasm.NewCache(wasm.DefaultCacheSize)}
+		Dev: mgr, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr),
+		WASM: wasm.NewCache(wasm.DefaultCacheSize), GoTools: gocmd.NewCache()}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
 	}

@@ -25,21 +25,25 @@ import (
 	"godeep/kernel/prog"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
+	"godeep/programs/gocmd"
 	"godeep/programs/wasm"
 )
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
 type Env struct {
-	Table *proc.Table
-	TTY   *tty.TTY
-	Boot  time.Time
-	Dev   *dev.Manager
-	IRQ   *irq.Bridge    // nil on boards without interrupts (hosted)
-	DMA   *dma.Allocator // nil on boards without a DMA region
-	Net   cap.Net        // nil if the board has no network
-	FS    *vfs.NS        // volumes: ram, disks and partitions
-	Log   *klog.Log      // the kernel log (dmesg); nil: none
-	WASM  *wasm.Cache    // optional compiled-module cache for WASI programs
+	Table   *proc.Table
+	TTY     *tty.TTY
+	Boot    time.Time
+	Dev     *dev.Manager
+	IRQ     *irq.Bridge    // nil on boards without interrupts (hosted)
+	DMA     *dma.Allocator // nil on boards without a DMA region
+	Net     cap.Net        // nil if the board has no network
+	FS      *vfs.NS        // volumes: ram, disks and partitions
+	Log     *klog.Log      // the kernel log (dmesg); nil: none
+	WASM    *wasm.Cache    // optional compiled-module cache for WASI programs
+	GoTools *gocmd.Cache   // optional raw-bytes & manifest cache for the Go toolchain
+	// EnvVars holds per-command KEY=VALUE overrides (leading assignments).
+	EnvVars []string
 	// Clock is the wall clock (NTP, an RTC, or the system clock); nil: the
 	// system clock.
 	Clock WallClock
@@ -213,7 +217,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "host", "get", "curl", "ping", "nc", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "host", "get", "curl", "ping", "nc", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
 		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
 	}
 	fmt.Fprintln(w, "\t")

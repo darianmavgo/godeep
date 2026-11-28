@@ -353,6 +353,12 @@ func (f *FS) fileBlocks(n *node) ([]extent, error) {
 			return errors.New("ext4: bad extent tree")
 		}
 		entries, level := int(le.Uint16(b[2:])), le.Uint16(b[6:])
+		// The reader rejects a header whose entries run off the node
+		// (extent()). Without the same check this slice panics, which
+		// kills the process writing the file.
+		if 12+12*entries > len(b) {
+			return errors.New("ext4: bad extent tree")
+		}
 		for i := 0; i < entries; i++ {
 			e := b[12+12*i:]
 			if level == 0 {
@@ -1000,6 +1006,20 @@ func (f *FS) Remove(name string) error {
 			return &fs.PathError{Op: "remove", Path: name, Err: errors.New("directory not empty")}
 		}
 	}
+	// The last link's blocks have to be listed before the name is removed.
+	// A corrupt extent tree then leaves the directory entry in place,
+	// instead of unlinking the file and leaking its blocks.
+	var bl []extent
+	dropBlocks := n.mode()&0xf000 != 0xa000 || n.flags()&flagExtents != 0
+	if !isDir && links(n) > 1 {
+		dropBlocks = false
+	}
+	if dropBlocks {
+		var err error
+		if bl, err = f.fileBlocks(n); err != nil {
+			return err
+		}
+	}
 	if err := f.writeDir(dir, append(ents[:i:i], ents[i+1:]...)); err != nil {
 		return err
 	}
@@ -1009,15 +1029,13 @@ func (f *FS) Remove(name string) error {
 		if err := f.writeInode(dir); err != nil {
 			return err
 		}
-	} else if l := links(n); l > 1 { // other hard links remain
-		setLinks(n, l-1)
+	} else if links(n) > 1 { // other hard links remain
+		setLinks(n, links(n)-1)
 		return f.writeInode(n)
 	}
-	if n.mode()&0xf000 != 0xa000 || n.flags()&flagExtents != 0 { // fast symlinks have no blocks
-		if bl, err := f.fileBlocks(n); err == nil {
-			if err := f.freeExtents(bl); err != nil {
-				return err
-			}
+	if dropBlocks {
+		if err := f.freeExtents(bl); err != nil {
+			return err
 		}
 	}
 	setExtents(n, nil)

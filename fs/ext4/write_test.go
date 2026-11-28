@@ -2,6 +2,7 @@ package ext4
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -292,6 +293,47 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+func TestCorruptExtentTree(t *testing.T) {
+	f, m := writable(t, "ext4.img.gz")
+	if err := f.WriteFile("a.txt", []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	n, err := f.lookup("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// eh_entries lives 2 bytes into the extent header, which starts at
+	// i_block (inode offset 0x28). Five entries do not fit in the 60-byte
+	// i_block; the reader rejects that, and writes must too.
+	binary.LittleEndian.PutUint16(n.in[0x28+2:], 5)
+	if err := f.writeInode(n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.fileBlocks(n); err == nil {
+		t.Fatal("fileBlocks accepted a header that runs off the inode")
+	}
+	if err := f.Remove("a.txt"); err == nil {
+		t.Fatal("Remove of a corrupt extent tree succeeded")
+	}
+	g, err := New(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ents, err := fs.ReadDir(g, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range ents {
+		if e.Name() == "a.txt" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("corrupt file was unlinked")
+	}
 }
 
 func TestNotWritable(t *testing.T) {

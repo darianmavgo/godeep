@@ -71,6 +71,43 @@ func screen(out string) string {
 	return strings.TrimRight(string(line), " ")
 }
 
+func TestTypeaheadDoesNotBlock(t *testing.T) {
+	in := make(chan byte)
+	var out bytes.Buffer
+	tt := New(in, &out, false)
+	defer tt.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 40; i++ {
+			in <- 'x'
+			in <- '\n'
+		}
+		in <- 3 // ^C must still be read after the queue filled
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("line discipline blocked on a full typeahead queue")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	saw := false
+	for {
+		_, err := tt.ReadLine(ctx)
+		if errors.Is(err, ErrInterrupt) {
+			saw = true
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !saw {
+		t.Fatal("^C was dropped")
+	}
+}
+
 func TestLineEditing(t *testing.T) {
 	cases := []struct{ keys, want string }{
 		{"helo\x1b[Dl\r", "hello"},           // left, insert

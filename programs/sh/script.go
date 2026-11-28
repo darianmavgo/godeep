@@ -391,8 +391,8 @@ func waitJobs(ctx context.Context, env Env, js []*job, kill bool) error {
 					if !kill {
 						return errInterrupted
 					}
-					// fg: ^C kills the job. Status is 130, as for a
-					// foreground pipeline, not the killed proc's success.
+					// ^C of a foreground job is an interrupt, not a
+					// successful exit. Kill, then report 130 once it dies.
 					interrupted = true
 					for _, q := range j.procs {
 						q.Kill()
@@ -403,11 +403,11 @@ func waitJobs(ctx context.Context, env Env, js []*job, kill bool) error {
 			}
 		}
 		last = quiet(j.procs[len(j.procs)-1].Err())
-		if interrupted {
-			last = errInterrupted
-		}
 	}
 	env.Sh.prune()
+	if interrupted {
+		return errInterrupted
+	}
 	return last
 }
 

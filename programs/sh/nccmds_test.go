@@ -4,8 +4,8 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"io/fs"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -59,6 +59,69 @@ func TestNCDial(t *testing.T) {
 	}
 	if _, err := s.run("restrict -net none nc 127.0.0.1 1"); err == nil {
 		t.Fatal("nc without a network")
+	}
+}
+
+func TestNCInterrupt(t *testing.T) {
+	s := newShell(t)
+	s.env.Net = hostnet.Net{}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	accepted := make(chan struct{})
+	go func() {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		close(accepted)
+		defer c.Close()
+		io.Copy(io.Discard, c)
+	}()
+	done := make(chan error, 1)
+	go func() { _, err := s.run("nc 127.0.0.1 " + port); done <- err }()
+	select {
+	case <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("nc did not connect")
+	}
+	// Dial has returned. Give nc a moment to enter its select before ^C,
+	// or the line reader treats ^C as EOF and the command exits cleanly.
+	time.Sleep(50 * time.Millisecond)
+	s.in <- 3
+	select {
+	case err := <-done:
+		if !errors.Is(err, errInterrupted) {
+			t.Fatalf("nc ^C: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("nc ignored ^C")
+	}
+}
+
+func TestNCUDPInterrupt(t *testing.T) {
+	s := newShell(t)
+	s.env.Net = hostnet.Net{}
+	port := freePort(t)
+	done := make(chan error, 1)
+	go func() { _, err := s.run("nc -u -l " + port); done <- err }()
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case err := <-done:
+			if !errors.Is(err, errInterrupted) {
+				t.Fatalf("nc -u ^C: %v", err)
+			}
+			return
+		case <-timer.C:
+			t.Fatal("nc -u ignored ^C")
+		case s.in <- 3:
+			time.Sleep(10 * time.Millisecond)
+		}
 	}
 }
 

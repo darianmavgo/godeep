@@ -292,7 +292,7 @@ func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
 		return 0, &fs.PathError{Op: "write", Path: name, Err: fs.ErrInvalid}
 	}
 	if grow := end - int64(len(n.data)); grow > 0 {
-		if f.used+grow > f.Limit {
+		if f.used > f.Limit || grow > f.Limit-f.used {
 			return 0, &fs.PathError{Op: "write", Path: name, Err: ErrFull}
 		}
 		f.used += grow
@@ -322,7 +322,7 @@ func (f *FS) Truncate(name string, size int64) error {
 		return &fs.PathError{Op: "truncate", Path: name, Err: fs.ErrInvalid}
 	}
 	grow := size - int64(len(n.data))
-	if f.used+grow > f.Limit {
+	if grow > 0 && (f.used > f.Limit || grow > f.Limit-f.used) {
 		return &fs.PathError{Op: "truncate", Path: name, Err: ErrFull}
 	}
 	f.used += grow
