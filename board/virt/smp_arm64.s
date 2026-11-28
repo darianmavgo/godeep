@@ -84,6 +84,11 @@ TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
 	MSR	R1, ICC_IGRPEN0_EL1
 	ISB	$15
 
+	MOVD	$·smpIRQStack(SB), R2	// install this core's private IRQ stack in TPIDR_EL1
+	MOVD	(R2)(R19<<3), R1
+	MSR	R1, TPIDR_EL1
+	ISB	$15
+
 	MOVD	$·smpAlive(SB), R2
 	MOVW	$1, R1
 	ADD	R19<<2, R2, R2
@@ -102,4 +107,6 @@ run:
 	MOVD	16(R3), g
 	MOVD	$0, R29
 	MOVD	$0, R30
+	MSR	$2, DAIFClr		// unmask IRQs (wake SGI, preempt SGI, virtual timer)
+	ISB	$15
 	B	(R4)			// mstart: never returns

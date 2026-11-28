@@ -1,5 +1,6 @@
 # Compiled binaries and TamaGo / bare-metal images
 /bin/
+goos-godeep-goarch-arm64/
 *.elf
 *.bin
 *.img

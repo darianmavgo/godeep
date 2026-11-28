@@ -8,6 +8,7 @@ import (
 	mbits "math/bits"
 	"os"
 	"os/signal"
+	"runtime/godeep"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -105,9 +106,13 @@ var shutdown = make(chan struct{})
 // NewBoard returns the QEMU virt board.
 func NewBoard() kernel.Board {
 	proc.Kthread("irq", serviceInterrupts)
-	// Interrupts are acknowledged in the exception (irqTop), so the boot
-	// core can keep IRQs unmasked for good. Secondary cores never unmask.
-	arm64.IRQHandler = irqTop
+	// Interrupts are acknowledged in the exception (irqTop) on per-core IRQ
+	// stacks, so all cores keep IRQs unmasked for wake SGIs, preemption SGIs,
+	// and active timer ticks (timeslice preemption + CPU profiling).
+	godeep.SetProfiler = setProfiler
+	arm64.IRQHandlerFlags = irqTop
+	irqReady.Store(true)
+	armTick()
 	CPU.EnableInterrupts()
 	// godeep.native (make parallelsnative): boot like the Mac: one core
 	// until `enable smp` (or godeep.smp), the Mac's autorun and desktop.

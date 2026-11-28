@@ -10,6 +10,7 @@ import (
 	"time"
 	"unsafe"
 
+	"godeep/arch/arm64"
 	"godeep/kernel/fdt"
 )
 
@@ -37,10 +38,11 @@ const maxCPUs = 64
 var smpBoot struct{ ttbr0, tcr, mair, sctlr, vbar uint64 }
 
 var (
-	smpTask  [maxCPUs][4]uint64 // per core: pc (mstart, written last), sp, g, unused
-	smpAlive [maxCPUs]uint32    // set by each core once its MMU is on
-	smpN     uint32             // cores running Go (boot core included)
-	smpNext  uint32             // next core Task hands an M to
+	smpTask     [maxCPUs][4]uint64 // per core: pc (mstart, written last), sp, g, unused
+	smpIRQStack [maxCPUs]uint64    // per core: top of private IRQ stack for TPIDR_EL1
+	smpAlive    [maxCPUs]uint32    // set by each core once its MMU is on
+	smpN        uint32             // cores running Go (boot core included)
+	smpNext     uint32             // next core Task hands an M to
 )
 
 // defined in smp_arm64.s
@@ -111,7 +113,7 @@ func wakeRedistributor(base uint64) error {
 			return fmt.Errorf("redistributor %#x stays asleep", base)
 		}
 	}
-	bits := uint32(1)<<wakeSGI | uint32(1)<<VTIMER_IRQ
+	bits := uint32(1)<<wakeSGI | uint32(1)<<preemptSGI | uint32(1)<<VTIMER_IRQ
 	sgi := base + gicrSGIBase
 	w32(sgi+gicdIGROUPR, r32(sgi+gicdIGROUPR)&^bits) // Group 0, like the boot core
 	w32(sgi+gicdISENABLER, bits)
@@ -154,8 +156,12 @@ func startSMP() {
 	var regs [5]uint64
 	save_boot_regs(&regs)
 	smpBoot.ttbr0, smpBoot.tcr, smpBoot.mair, smpBoot.sctlr, smpBoot.vbar = regs[0], regs[1], regs[2], regs[3], regs[4]
+	for i := 0; i < maxCPUs; i++ {
+		smpIRQStack[i] = arm64.CoreIRQStackTop(i)
+	}
 	// secondaries read these (and their own slots) before their MMU is on
 	dcache_clean(uint64(uintptr(unsafe.Pointer(&smpBoot))), uint64(unsafe.Sizeof(smpBoot)))
+	dcache_clean(uint64(uintptr(unsafe.Pointer(&smpIRQStack))), uint64(unsafe.Sizeof(smpIRQStack)))
 	dcache_clean(uint64(uintptr(unsafe.Pointer(&smpAlive))), uint64(unsafe.Sizeof(smpAlive)))
 
 	n := uint32(1)
@@ -209,6 +215,7 @@ func startSMP() {
 	godeep.ProcID = procID
 	godeep.Task = task
 	godeep.Wake = wake
+	godeep.Preempt = sendPreempt
 	runtime.GOMAXPROCS(int(n))
 	info := fmt.Sprintf("%d cores", n)
 	if len(failed) > 0 {
@@ -240,23 +247,37 @@ func task(sp, _, gp, fn unsafe.Pointer) {
 	sev()
 }
 
-// wake ends WFI on the core with affinity procid (godeep.Wake): a Group 0
-// SGI. In ICC_SGI0R_EL1: Aff3 55:48, RS 47:44, Aff2 39:32, INTID 27:24,
-// Aff1 23:16, target list 15:0 (Aff0 & 15).
+// sendSGI sends Group 0 SGI intid to the core with affinity procid.
+//
+//go:nosplit
+func sendSGI(procid uint64, intid uint64) {
+	aff0 := procid & 0xff
+	v := (procid>>32&0xff)<<48 | (aff0>>4)<<44 | (procid>>16&0xff)<<32 |
+		intid<<24 | (procid>>8&0xff)<<16 | 1<<(aff0&15)
+	icc_sgi0r(v)
+}
+
+// wake ends WFI on the core with affinity procid (godeep.Wake).
 //
 //go:nosplit
 func wake(procid uint64) {
 	atomic.AddUint32(&cntWakeSent[coreIndex(procid)], 1)
-	aff0 := procid & 0xff
-	v := (procid>>32&0xff)<<48 | (aff0>>4)<<44 | (procid>>16&0xff)<<32 |
-		uint64(wakeSGI)<<24 | (procid>>8&0xff)<<16 | 1<<(aff0&15)
-	icc_sgi0r(v)
+	sendSGI(procid, wakeSGI)
+}
+
+// sendPreempt sends a preemption SGI to the core with affinity procid (godeep.Preempt).
+//
+//go:nosplit
+func sendPreempt(procid uint64) {
+	sendSGI(procid, preemptSGI)
 }
 
 // Per-core counters (index: Aff0), shown by lsdev cpus.
 var (
 	cntWakeSent [maxCPUs]uint32 // godeep.Wake aimed at the core
 	cntSGI      [maxCPUs]uint32 // wake-up SGIs it acknowledged
+	cntPreempt  [maxCPUs]uint32 // preemption SGIs it acknowledged
+	cntTick     [maxCPUs]uint32 // active preemption/profiling timer ticks
 	cntTimer    [maxCPUs]uint32 // idle timer expiries it acknowledged
 	cntIdle     [maxCPUs]uint32 // idle entries (WFI)
 	idleTicks   [maxCPUs]uint64 // counter ticks asleep in WFI (dev.CPULoad)
@@ -272,9 +293,10 @@ func (cpuStats) Devices() []string {
 	out := []string{SMPInfo()}
 	n := max(1, int(atomic.LoadUint32(&smpN)))
 	for i := 0; i < n && i < maxCPUs; i++ {
-		out = append(out, fmt.Sprintf("cpu%d: idle %d, wakes sent %d, SGIs %d, timer %d", i,
+		out = append(out, fmt.Sprintf("cpu%d: idle %d, wakes sent %d, SGIs %d, preempt %d, ticks %d, timer %d", i,
 			atomic.LoadUint32(&cntIdle[i]), atomic.LoadUint32(&cntWakeSent[i]),
-			atomic.LoadUint32(&cntSGI[i]), atomic.LoadUint32(&cntTimer[i])))
+			atomic.LoadUint32(&cntSGI[i]), atomic.LoadUint32(&cntPreempt[i]),
+			atomic.LoadUint32(&cntTick[i]), atomic.LoadUint32(&cntTimer[i])))
 	}
 	return out
 }

@@ -145,7 +145,7 @@ func init() {
 		"ls":       {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
 		"cat":      {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
 		"ifconfig": {"network interface: address, MAC, traffic", ifconfig},
-		"pprof":    {"pprof NAME [1|2]: a runtime profile (goroutine, heap, allocs, threadcreate, block, mutex) as protobuf for `ssh godeep pprof heap > heap.pb.gz`; 1/2: as text", pprofCmd},
+		"pprof":    {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":      {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
 		"dmesg":    {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
 		"host":     {"host NAME: look a name up (DNS)", hostCmd},
@@ -385,16 +385,36 @@ func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 }
 
 // pprofCmd writes a runtime profile. Through ssh (no terminal) the
-// protobuf goes out unchanged: ssh godeep pprof heap > heap.pb.gz, then
-// go tool pprof heap.pb.gz on the host. (No CPU profile: TamaGo has no
-// profiling timer signal.)
-func pprofCmd(_ context.Context, env Env, _ *proc.Proc, args []string) error {
+// protobuf goes out unchanged: ssh godeep pprof profile 5 > cpu.pb.gz (or
+// heap, goroutine, etc.), then go tool pprof cpu.pb.gz on the host.
+func pprofCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 || len(args) > 2 {
-		var names []string
+		names := []string{"profile"}
 		for _, p := range pprof.Profiles() {
 			names = append(names, p.Name())
 		}
-		return fmt.Errorf("usage: pprof NAME [1|2] (NAME: %s)", strings.Join(names, ", "))
+		return fmt.Errorf("usage: pprof NAME [1|2|SECONDS] (NAME: %s)", strings.Join(names, ", "))
+	}
+	if args[0] == "profile" {
+		secs := 5.0
+		if len(args) == 2 {
+			v, err := strconv.ParseFloat(args[1], 64)
+			if err != nil || v <= 0 {
+				return fmt.Errorf("bad duration %q", args[1])
+			}
+			secs = v
+		}
+		if err := pprof.StartCPUProfile(env.out()); err != nil {
+			return err
+		}
+		timer := time.NewTimer(time.Duration(secs * float64(time.Second)))
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		pprof.StopCPUProfile()
+		return nil
 	}
 	p := pprof.Lookup(args[0])
 	if p == nil {

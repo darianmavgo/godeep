@@ -6,8 +6,11 @@
 #define SY  $15
 #define ISH $11
 
-#define IRQ_STACK_SIZE 2048
-GLOBL	·irqStack(SB),NOPTR,$IRQ_STACK_SIZE
+// Per-core IRQ stacks (64 cores × 4096 bytes).
+// Each core stores its stack top in TPIDR_EL1 via SetCoreIRQStack / secondaryEntry.
+#define IRQ_STACK_SIZE 4096
+#define MAX_IRQ_CPUS   64
+GLOBL	·irqStacks(SB),NOPTR,$(MAX_IRQ_CPUS*IRQ_STACK_SIZE)
 
 // func exit(code int32)
 TEXT ·exit(SB),NOSPLIT,$0-4
@@ -20,6 +23,19 @@ TEXT ·set_vbar(SB),NOSPLIT,$0-8
 	MOVD	addr+0(FP), R0
 	MSR	R0, VBAR_EL1
 	ISB	SY
+	RET
+
+// func set_tpidr(addr uint64)
+TEXT ·set_tpidr(SB),NOSPLIT,$0-8
+	MOVD	addr+0(FP), R0
+	MSR	R0, TPIDR_EL1
+	ISB	SY
+	RET
+
+// func irq_stack_base() uint64
+TEXT ·irq_stack_base(SB),NOSPLIT,$0-8
+	MOVD	$·irqStacks(SB), R0
+	MOVD	R0, ret+0(FP)
 	RET
 
 // func read_el() uint64
@@ -81,73 +97,107 @@ ok:
 fatal:
 	RET
 
-// handleInterrupt runs on the dedicated IRQ stack, invokes IRQHandler, and
-// relays IRQ_SIGNAL when requested.
+// handleInterrupt runs on this core's private IRQ stack (from TPIDR_EL1),
+// invokes irqDispatch, relays IRQ_SIGNAL when requested, and invokes
+// runtime/godeep.HandleIRQ for timer ticks and async preemption.
+//
+// Stack frame (19 * 16 = 304 bytes):
+//   0(RSP)..31(RSP):   ABI0 call arg/ret area
+//   (2*16)..(15*16):   R0..R27, g
+//   (16*16):           NZCV (+0), SPSR_EL1 (+8)
+//   (17*16)..(18*16):  godeep.InterruptFrame { PC (+0), SP (+8), LR (+16), FP (+24) }
 TEXT ·handleInterrupt(SB),NOSPLIT|NOFRAME,$0
-	MOVD	$·irqStack+IRQ_STACK_SIZE(SB), R18_PLATFORM
+	MRS	TPIDR_EL1, R18_PLATFORM
+	CBNZ	R18_PLATFORM, have_stack
+	MOVD	$·irqStacks+IRQ_STACK_SIZE(SB), R18_PLATFORM
+have_stack:
 	AND	$~15, R18_PLATFORM
 
-	// swap RSP and R18_PLATFORM
+	// swap RSP and R18_PLATFORM (R18_PLATFORM now holds interrupted RSP)
 	SUB	R18_PLATFORM, RSP, R18_PLATFORM
 	SUB	R18_PLATFORM, RSP, RSP
 	ADD	R18_PLATFORM, RSP, R18_PLATFORM
 
-	SUB	$(17*16), RSP
-	MOVD	R18_PLATFORM, (16*16+8)(RSP)
+	SUB	$(19*16), RSP
 
-	STP	(R0, R1), (1*16)(RSP)
-	STP	(R2, R3), (2*16)(RSP)
-	STP	(R4, R5), (3*16)(RSP)
-	STP	(R6, R7), (4*16)(RSP)
-	STP	(R8, R9), (5*16)(RSP)
-	STP	(R10, R11), (6*16)(RSP)
-	STP	(R12, R13), (7*16)(RSP)
-	STP	(R14, R15), (8*16)(RSP)
-	STP	(R16, R17), (9*16)(RSP)
-	STP	(R19, R20), (10*16)(RSP)
-	STP	(R21, R22), (11*16)(RSP)
-	STP	(R23, R24), (12*16)(RSP)
-	STP	(R25, R26), (13*16)(RSP)
-	STP	(R27, g), (14*16)(RSP)
-	STP	(R29, R30), (15*16)(RSP)
+	STP	(R0, R1), (2*16)(RSP)
+	STP	(R2, R3), (3*16)(RSP)
+	STP	(R4, R5), (4*16)(RSP)
+	STP	(R6, R7), (5*16)(RSP)
+	STP	(R8, R9), (6*16)(RSP)
+	STP	(R10, R11), (7*16)(RSP)
+	STP	(R12, R13), (8*16)(RSP)
+	STP	(R14, R15), (9*16)(RSP)
+	STP	(R16, R17), (10*16)(RSP)
+	STP	(R19, R20), (11*16)(RSP)
+	STP	(R21, R22), (12*16)(RSP)
+	STP	(R23, R24), (13*16)(RSP)
+	STP	(R25, R26), (14*16)(RSP)
+	STP	(R27, g), (15*16)(RSP)
+
 	MOVD	NZCV, R0
-	MOVD	R0, (16*16)(RSP)
+	MRS	SPSR_EL1, R1
+	STP	(R0, R1), (16*16)(RSP)
+
+	// Populate godeep.InterruptFrame at (17*16)(RSP): {PC, SP, LR, FP}.
+	MRS	ELR_EL1, R0
+	STP	(R0, R18_PLATFORM), (17*16)(RSP)
+	STP	(R30, R29), (18*16)(RSP)
 
 	CALL	·irqDispatch(SB)
-	MOVD	8(RSP), R0
+	MOVWU	8(RSP), R19		// save return code|flags in callee-saved R19
+
+	AND	$3, R19, R0
 	CMP	$2, R0			// IRQHandled
-	BEQ	done
+	BEQ	check_rt
 
 	MOVD	$(const_IRQ_SIGNAL), R0
 	MOVD	R0, 8(RSP)
 	CALL	os∕signal·Relay(SB)
 
+	MOVD	·IRQHandlerFlags(SB), R0
+	CBNZ	R0, check_rt
 	MOVD	·IRQHandler(SB), R0
-	CBNZ	R0, done		// board IRQHandler acknowledged: keep unmasked
+	CBNZ	R0, check_rt		// board IRQ handler acknowledged: keep unmasked
 
-	MRS	SPSR_EL1, R0
+	MOVD	(16*16+8)(RSP), R0
 	ORR	$(1<<7|1<<6), R0	// mask I and F
-	MSR	R0, SPSR_EL1
-done:
-	MOVD	(16*16)(RSP), R0
-	MOVD	R0, NZCV
-	LDP	(15*16)(RSP), (R29, R30)
-	LDP	(14*16)(RSP), (R27, g)
-	LDP	(13*16)(RSP), (R25, R26)
-	LDP	(12*16)(RSP), (R23, R24)
-	LDP	(11*16)(RSP), (R21, R22)
-	LDP	(10*16)(RSP), (R19, R20)
-	LDP	(9*16)(RSP), (R16, R17)
-	LDP	(8*16)(RSP), (R14, R15)
-	LDP	(7*16)(RSP), (R12, R13)
-	LDP	(6*16)(RSP), (R10, R11)
-	LDP	(5*16)(RSP), (R8, R9)
-	LDP	(4*16)(RSP), (R6, R7)
-	LDP	(3*16)(RSP), (R4, R5)
-	LDP	(2*16)(RSP), (R2, R3)
-	LDP	(1*16)(RSP), (R0, R1)
+	MOVD	R0, (16*16+8)(RSP)
 
-	MOVD	(16*16+8)(RSP), R18_PLATFORM
+check_rt:
+	LSR	$2, R19, R0		// flags for runtime/godeep.HandleIRQ
+	CBZ	R0, done
+
+	MOVW	R0, 8(RSP)		// arg0: flags uint32
+	ADD	$(17*16), RSP, R1
+	MOVD	R1, 16(RSP)		// arg1: f *godeep.InterruptFrame
+	MOVD	(15*16+8)(RSP), g	// ensure interrupted g is in R28
+	CALL	runtime∕godeep·HandleIRQ(SB)
+
+done:
+	LDP	(17*16)(RSP), (R0, R18_PLATFORM)
+	MSR	R0, ELR_EL1
+	LDP	(18*16)(RSP), (R30, R29)
+
+	LDP	(16*16)(RSP), (R0, R1)
+	MOVD	R0, NZCV
+	MSR	R1, SPSR_EL1
+
+	LDP	(15*16)(RSP), (R27, g)
+	LDP	(14*16)(RSP), (R25, R26)
+	LDP	(13*16)(RSP), (R23, R24)
+	LDP	(12*16)(RSP), (R21, R22)
+	LDP	(11*16)(RSP), (R19, R20)
+	LDP	(10*16)(RSP), (R16, R17)
+	LDP	(9*16)(RSP), (R14, R15)
+	LDP	(8*16)(RSP), (R12, R13)
+	LDP	(7*16)(RSP), (R10, R11)
+	LDP	(6*16)(RSP), (R8, R9)
+	LDP	(5*16)(RSP), (R6, R7)
+	LDP	(4*16)(RSP), (R4, R5)
+	LDP	(3*16)(RSP), (R2, R3)
+	LDP	(2*16)(RSP), (R0, R1)
+
 	MOVD	R18_PLATFORM, RSP
 	ERET
 

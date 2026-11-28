@@ -1,8 +1,9 @@
 //go:build godeep && arm64
 
 // Package arm64 provides bare-metal ARMv8-A / Apple Silicon CPU primitives
-// (EL1 exception vectors, synchronous fault -> Go panic, IRQ dispatch, cache
-// maintenance, and generic timer access) for GOOS=godeep GOARCH=arm64.
+// (EL1 exception vectors, synchronous fault -> Go panic, per-core IRQ stacks
+// and dispatch, async preemption/profiling hook, cache maintenance, and
+// generic timer access) for GOOS=godeep GOARCH=arm64.
 package arm64
 
 import (
@@ -16,17 +17,23 @@ import (
 // IRQ_SIGNAL is relayed via os/signal.Relay when an IRQ needs goroutine handling.
 const IRQ_SIGNAL = syscall.Signal(0x20)
 
-// Return values for IRQHandler.
+// Return values (low 2 bits) and flags (bits 2+) for IRQHandlerFlags.
 const (
-	IRQContinue = 0 // fall through to default relay + mask
-	IRQRelay    = 1 // relay IRQ_SIGNAL and keep IRQs unmasked
-	IRQHandled  = 2 // completely handled inside exception; no relay
+	IRQContinue uint32 = 0 // fall through to default relay + mask
+	IRQRelay    uint32 = 1 // relay IRQ_SIGNAL and keep IRQs unmasked
+	IRQHandled  uint32 = 2 // completely handled inside exception; no relay
+
+	IRQFlagTick    uint32 = godeep.IRQTick << 2    // periodic timer tick
+	IRQFlagPreempt uint32 = godeep.IRQPreempt << 2 // preemption IPI
 )
 
 const (
 	vecTableLoad = 0x58000052 // ldr x18, #8
 	vecTableJump = 0xd61f0240 // br x18
 	refFreq      = int64(1e9)
+
+	maxIRQCPUs   = 64
+	irqStackSize = 4096
 )
 
 // CPU represents the boot ARM64 core and its generic timer conversion.
@@ -40,10 +47,14 @@ type CPU struct {
 // Go panic in that goroutine via runtime.godeepFault.
 var FaultPanics bool
 
-// IRQHandler, if set, runs inside the IRQ exception on the core that took it.
-// Returning true relays IRQ_SIGNAL while keeping IRQs unmasked; returning false
-// means the interrupt was fully handled in the exception (no relay).
+// IRQHandler, if set (and IRQHandlerFlags is nil), runs inside the IRQ
+// exception on the core that took it. Returning true relays IRQ_SIGNAL while
+// keeping IRQs unmasked; returning false means the interrupt was fully handled.
 var IRQHandler func() bool
+
+// IRQHandlerFlags, if set, takes precedence over IRQHandler and returns
+// (IRQRelay|IRQHandled) ORed with optional IRQFlagTick / IRQFlagPreempt flags.
+var IRQHandlerFlags func() uint32
 
 // SystemExceptionHandler handles fatal/non-goroutine exceptions.
 var SystemExceptionHandler = DefaultExceptionHandler
@@ -66,6 +77,8 @@ func DefaultExceptionHandler(pc uintptr) {
 // defined in cpu_arm64.s
 func exit(int32)
 func set_vbar(addr uint64)
+func set_tpidr(addr uint64)
+func irq_stack_base() uint64
 func read_el() uint64
 func handleException()
 func handleInterrupt()
@@ -89,10 +102,27 @@ func (fn exceptionHandler) vector() uint64 {
 	return **((**uint64)(unsafe.Pointer(&fn)))
 }
 
-// Init installs runtime Exit/Idle defaults and the EL1 exception vector table.
+// CoreIRQStackTop returns the 16-byte-aligned top of the private IRQ stack for
+// core slot (0..63), suitable for writing to TPIDR_EL1 during secondary bring-up.
+func CoreIRQStackTop(slot int) uint64 {
+	if slot < 0 || slot >= maxIRQCPUs {
+		slot = 0
+	}
+	return (irq_stack_base() + uint64(slot+1)*irqStackSize) &^ 15
+}
+
+// SetCoreIRQStack installs slot's private IRQ stack top in TPIDR_EL1 on the
+// calling core.
+func SetCoreIRQStack(slot int) {
+	set_tpidr(CoreIRQStackTop(slot))
+}
+
+// Init installs runtime Exit/Idle defaults, core 0's IRQ stack, and the EL1
+// exception vector table.
 func (cpu *CPU) Init() {
 	godeep.Exit = exit
 	godeep.Idle = cpu.DefaultIdleGovernor
+	SetCoreIRQStack(0)
 	cpu.initVectorTable()
 }
 
@@ -178,7 +208,10 @@ func systemException(pc uintptr) {
 }
 
 //go:nosplit
-func irqDispatch() int {
+func irqDispatch() uint32 {
+	if IRQHandlerFlags != nil {
+		return IRQHandlerFlags()
+	}
 	if IRQHandler == nil {
 		return IRQContinue
 	}
