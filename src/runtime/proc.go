@@ -893,6 +893,7 @@ func schedinit() {
 	mallocinit()
 	if GOOS == "godeep" {
 		randinit() // board RNG may allocate; sbrk has no randomized heap base
+		netpollGenericInit()
 	}
 	cpuinit(godebug) // must run before AlgInit
 	maps.AlgInit()   // maps, hash, rand must not be used before this call
@@ -2892,28 +2893,36 @@ func newm(fn func(), pp *p, id int64) {
 	acquirem()
 
 	// On GOOS=godeep, Ms map 1:1 to hardware cores and never exceed GOMAXPROCS.
-	if godeep.Task != nil && (id >= int64(gomaxprocs) || id < 0) && pp != nil {
+	// If all cores are already started (e.g. an idle core is currently sleeping
+	// in netpoll rather than stopm), return pp to pidle and wake the netpoller
+	// so it immediately claims pp and runs the queued work.
+	if GOOS == "godeep" && (godeep.Task == nil || id >= int64(gomaxprocs) || id < 0) {
 		if fn != nil {
 			if sched.nmspinning.Add(-1) < 0 {
 				throw("newm: negative nmspinning")
 			}
 		}
-		for {
-			gp, _ := runqget(pp)
-			if gp == nil {
-				break
+		if pp != nil {
+			for {
+				gp, _ := runqget(pp)
+				if gp == nil {
+					break
+				}
+				lock(&sched.lock)
+				globrunqput(gp)
+				unlock(&sched.lock)
 			}
-			lock(&sched.lock)
-			globrunqput(gp)
-			unlock(&sched.lock)
 		}
 		lock(&sched.lock)
 		if id > 0 {
 			sched.mnext--
 		}
-		pidleput(pp, 0)
+		if pp != nil {
+			pidleput(pp, 0)
+		}
 		unlock(&sched.lock)
 		releasem(getg().m)
+		netpollBreak()
 		return
 	}
 
@@ -3279,7 +3288,6 @@ func wakep() {
 		}
 		unlock(&sched.lock)
 		releasem(mp)
-		godeepKick()
 		return
 	}
 	// Since we always have a P, the race in the "No M is available"
@@ -6948,7 +6956,6 @@ func preemptall() bool {
 			res = true
 		}
 	}
-	godeepKickAll()
 	return res
 }
 
@@ -6969,7 +6976,6 @@ func preemptone(pp *p) bool {
 	}
 	gp := mp.curg
 	if gp == nil || gp == mp.g0 {
-		godeepWakeM(mp)
 		return false
 	}
 	if readgstatus(gp)&^_Gscan == _Gsyscall {

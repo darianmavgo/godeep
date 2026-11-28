@@ -15,7 +15,9 @@ import (
 )
 
 type mOS struct {
-	waitsemacount uint32
+	waitsemacount   uint32
+	godeepSchedTick uint32
+	godeepSchedWhen int64
 }
 
 func hwinit0() {
@@ -44,8 +46,14 @@ func clearSignalHandlers()           {}
 func sigblock(exiting bool)          {}
 func unminit()                       {}
 func mdestroy(mp *m)                 {}
-func setProcessCPUProfiler(hz int32) {}
-func setThreadCPUProfiler(hz int32)  {}
+func setProcessCPUProfiler(hz int32) {
+	if godeep.SetProfiler != nil {
+		godeep.SetProfiler(hz)
+	}
+}
+func setThreadCPUProfiler(hz int32) {
+	getg().m.profilehz = hz
+}
 func initsig(preinit bool)           {}
 func osyield()                       {}
 func osyield_no_g()                  {}
@@ -227,9 +235,16 @@ func semawakeup(mp *m) {
 	}
 }
 
-const preemptMSupported = false
+const preemptMSupported = true
 
-func preemptM(mp *m) {}
+func preemptM(mp *m) {
+	if godeep.Preempt == nil {
+		return
+	}
+	if mp.signalPending.CompareAndSwap(0, 1) {
+		godeep.Preempt(mp.procid)
+	}
+}
 
 func minit() {
 	if godeep.ProcID == nil {

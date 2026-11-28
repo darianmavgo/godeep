@@ -9,6 +9,21 @@ package godeep
 
 import "unsafe"
 
+// Interrupt flags passed to HandleIRQ from the board/arch IRQ vector.
+const (
+	IRQTick    uint32 = 1 << 0 // periodic timer tick (timeslice preemption + CPU profiling)
+	IRQPreempt uint32 = 1 << 1 // cross-core preemption IPI from preemptM
+)
+
+// InterruptFrame holds the interrupted EL1 exception state on the core's IRQ
+// stack. HandleIRQ may modify PC, SP, and LR in-place to inject asyncPreempt.
+type InterruptFrame struct {
+	PC uint64 // ELR_EL1
+	SP uint64 // interrupted RSP
+	LR uint64 // interrupted R30
+	FP uint64 // interrupted R29
+}
+
 // Memory layout provided by the board before runtime startup.
 var (
 	RamStart       uint64
@@ -22,9 +37,11 @@ var (
 
 // Runtime hooks installed by the board during Hwinit1 / SMP bring-up.
 var (
-	Idle   func(until int64)
-	Wake   func(procid uint64)
-	ProcID func() uint64
-	Task   func(sp, mp, gp, fn unsafe.Pointer)
-	Exit   func(int32)
+	Idle        func(until int64)
+	Wake        func(procid uint64)
+	Preempt     func(procid uint64)
+	SetProfiler func(hz int32)
+	ProcID      func() uint64
+	Task        func(sp, mp, gp, fn unsafe.Pointer)
+	Exit        func(int32)
 )

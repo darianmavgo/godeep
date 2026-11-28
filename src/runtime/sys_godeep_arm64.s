@@ -69,6 +69,8 @@ loop:
 	ORRW	R2, R1, R1
 	STLXRW	R1, (R3), R0
 	CBNZ	R0, loop
+	// Wake a core sleeping in netpoll so signal_recv runs promptly.
+	B	runtime·netpollBreak(SB)
 done:
 	RET
 

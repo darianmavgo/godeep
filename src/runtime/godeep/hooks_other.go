@@ -11,5 +11,6 @@ func Hwinit0()             {}
 func Hwinit1()             {}
 func Nanotime() int64      { return 0 }
 func Printk(byte)          {}
-func InitRNG()             {}
-func GetRandomData([]byte) {}
+func InitRNG()                                  {}
+func GetRandomData([]byte)                      {}
+func HandleIRQ(flags uint32, f *InterruptFrame) {}

@@ -2,7 +2,10 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build godeep
+//go:build godeep && arm64
 
-// Assembly placeholder so cmd/compile does not pass -complete for runtime/godeep;
-// the actual bodies are supplied by the board package via //go:linkname.
+#include "textflag.h"
+
+// func HandleIRQ(flags uint32, f *InterruptFrame)
+TEXT ·HandleIRQ(SB),NOSPLIT|NOFRAME,$0-16
+	B	runtime·godeepHandleIRQ(SB)
