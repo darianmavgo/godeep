@@ -51,7 +51,8 @@ func hwinit0() {
 	// tree marks only PCIe dma-coherent), so the CPU must not cache what
 	// they read and write.
 	check("DMA", pt.Add(DMA_BASE, DMA_BASE+DMA_SIZE, pgtable.NormalNC))
-	check("above DMA", pt.Add(DMA_BASE+DMA_SIZE, DRAM_BASE+DRAM_SIZE, pgtable.NormalNC)) // framebuffer, carve-outs
+	check("EXEC", pt.Add(EXEC_BASE, EXEC_BASE+EXEC_SIZE, pgtable.NormalExec))
+	check("above EXEC", pt.Add(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE, pgtable.NormalNC)) // framebuffer, carve-outs
 	root, err := pt.Build()
 	check("build", err)
 	blog("built, switching\n")

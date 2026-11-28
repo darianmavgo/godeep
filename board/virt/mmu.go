@@ -53,6 +53,7 @@ func hwinit0() {
 	}
 	check(pt.Add(ramStart, textEnd, pgtable.NormalExec)) // vectors + kernel code
 	check(pt.Add(textEnd, ramEnd, pgtable.Normal))       // Go heap, stack
+	check(pt.Add(EXEC_BASE, EXEC_BASE+EXEC_SIZE, pgtable.NormalExec))
 	check(pt.Add(DMA_BASE, DMA_BASE+DMA_SIZE, pgtable.Normal))
 	root, err := pt.Build()
 	check(err)

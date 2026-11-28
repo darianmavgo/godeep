@@ -1,0 +1,32 @@
+//go:build !(unix || windows)
+
+package platform
+
+import (
+	"fmt"
+	"runtime"
+	"runtime/godeep"
+)
+
+var errUnsupported = fmt.Errorf("mmap unsupported on GOOS=%s. Use interpreter instead.", runtime.GOOS)
+
+func munmapCodeSegment(code []byte) error {
+	if godeep.FreeExec != nil {
+		return godeep.FreeExec(code)
+	}
+	return errUnsupported
+}
+
+func mmapCodeSegment(size int) ([]byte, error) {
+	if godeep.AllocExec != nil {
+		return godeep.AllocExec(size)
+	}
+	return nil, errUnsupported
+}
+
+func MprotectCodeSegment(b []byte) (err error) {
+	if godeep.ProtectExec != nil {
+		return godeep.ProtectExec(b)
+	}
+	return errUnsupported
+}

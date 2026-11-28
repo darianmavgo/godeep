@@ -11,14 +11,18 @@ import _ "unsafe"
 //go:linkname ramStart runtime/godeep.RamStart
 var ramStart uint64 = DRAM_BASE
 
-// The Go heap gets the first 3.5 GB; the last 512 MB of QEMU's -m 4G is the
+// The Go heap gets the first 3.25 GB; the next 256 MB is the NormalExec JIT
+// code pool (wazero ARM64 compiler); the last 512 MB of QEMU's -m 4G is the
 // DMA region (outside the GC's reach), see DMA_BASE.
 //
 //go:linkname ramSize runtime/godeep.RamSize
-var ramSize uint64 = 0xe0000000 // 3.5GB
+var ramSize uint64 = 0xd0000000 // 3.25GB
 
-// DMA region: RAM the Go runtime doesn't know about.
+// Executable JIT code pool and DMA region: RAM outside the Go heap.
 const (
+	EXEC_BASE = DRAM_BASE + 0xd0000000
+	EXEC_SIZE = 0x10000000 // 256MB (mapped NormalExec by mmu.go)
+
 	DMA_BASE = DRAM_BASE + 0xe0000000
 	DMA_SIZE = 0x20000000 // 512MB
 

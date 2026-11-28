@@ -208,6 +208,11 @@ func systemException(pc uintptr) {
 }
 
 //go:nosplit
+func callHandleIRQ(flags uint32, f *godeep.InterruptFrame) {
+	godeep.HandleIRQ(flags, f)
+}
+
+//go:nosplit
 func irqDispatch() uint32 {
 	if IRQHandlerFlags != nil {
 		return IRQHandlerFlags()

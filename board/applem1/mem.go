@@ -22,6 +22,8 @@ const (
 	RAM_SIZE  = 0x1_0000_0000             // 4 GB for the Go runtime
 	DMA_BASE  = RAM_START + RAM_SIZE      // DMA region right above it
 	DMA_SIZE  = 0x2000_0000               // 512 MB
+	EXEC_BASE = DMA_BASE + DMA_SIZE       // NormalExec JIT code pool
+	EXEC_SIZE = 0x1000_0000               // 256 MB
 
 	// The boot device tree is copied to the start of the DMA region.
 	FDT_RESERVE = 0x200000

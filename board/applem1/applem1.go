@@ -33,6 +33,9 @@ func Init() {
 	initIdle()
 	blog("idle: wfe\n")
 
+	// Executable code pool for wazero's ARM64 JIT compiler (mapped NormalExec in mmu.go).
+	arm64.InitExecPool(EXEC_BASE, EXEC_SIZE)
+
 	// No PSCI: halt (and a fatal runtime error) stops here, with the
 	// watchdog disarmed so the screen stays (hold the power button).
 	// `reboot` resets through the watchdog (drivers.go).

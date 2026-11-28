@@ -131,7 +131,7 @@ func newRuntime(ctx context.Context, limit int64) (wazero.Runtime, error) {
 		limit = MemoryLimit
 	}
 	pages := uint32(max(limit/65536, 1))
-	rtc := wazero.NewRuntimeConfigInterpreter().
+	rtc := wazero.NewRuntimeConfig().
 		WithCloseOnContextDone(true).
 		WithMemoryLimitPages(pages)
 	rt := wazero.NewRuntimeWithConfig(ctx, rtc)

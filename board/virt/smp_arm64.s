@@ -107,6 +107,6 @@ run:
 	MOVD	16(R3), g
 	MOVD	$0, R29
 	MOVD	$0, R30
-	MSR	$2, DAIFClr		// unmask IRQs (wake SGI, preempt SGI, virtual timer)
+	MSR	$3, DAIFClr		// unmask IRQ and FIQ (GICv3 Group 0 SGIs & virtual timer)
 	ISB	$15
 	B	(R4)			// mstart: never returns

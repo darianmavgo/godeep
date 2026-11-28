@@ -73,6 +73,9 @@ func Init() {
 	initIdle()
 	godeep.Idle = idle
 
+	// Executable code pool for wazero's ARM64 JIT compiler (mapped NormalExec in mmu.go).
+	arm64.InitExecPool(EXEC_BASE, EXEC_SIZE)
+
 	// Power off through PSCI instead of parking the core, so QEMU exits.
 	godeep.Exit = func(int32) {
 		psciPowerOff()

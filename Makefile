@@ -24,8 +24,8 @@
 
 # Bare-metal Go toolchain (GOOS=godeep GOARCH=arm64):
 # https://github.com/darianmavgo/goos-godeep-goarch-arm64
-GODEEP_GO_SRC ?= $(HOME)/goos-godeep-goarch-arm64
-GODEEP_GO     ?= $(if $(wildcard $(CURDIR)/bin/goos-godeep-goarch-arm64/bin/go),$(CURDIR)/bin/goos-godeep-goarch-arm64/bin/go,$(GODEEP_GO_SRC)/bin/go)
+GODEEP_GO_SRC ?= $(CURDIR)/goos-godeep-goarch-arm64
+GODEEP_GO     ?= $(if $(wildcard $(CURDIR)/goos-godeep-goarch-arm64/bin/go),$(CURDIR)/goos-godeep-goarch-arm64/bin/go,$(GODEEP_GO_SRC)/bin/go)
 ARCH          := arm64
 
 GODEEP_ENV = GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd
@@ -173,8 +173,11 @@ hosted: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
 	./bin/godeep-hosted
 
-kernel: keys
-	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
+bin/go.godeep.mod: tools/wazero-overlay/gen.sh tools/wazero-overlay/platform.go.txt tools/wazero-overlay/mmap_unsupported.go.txt go.mod
+	tools/wazero-overlay/gen.sh
+
+kernel: keys bin/go.godeep.mod
+	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -modfile=bin/go.godeep.mod -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
 image: kernel
 	go run ./tools/mkimage -ram $(RAM_BASE) -o $(IMAGE) $(KERNEL)
@@ -565,14 +568,12 @@ native:
 	@$(MAKE) -s check-applem1
 	BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install $(if $(DRY),--dry-run)
 
-# Build the GOOS=godeep GOARCH=arm64 toolchain from $(GODEEP_GO_SRC) into
-# bin/goos-godeep-goarch-arm64 (about a minute).
+# Build (or rebuild) the GOOS=godeep GOARCH=arm64 toolchain in $(GODEEP_GO_SRC)
+# (about a minute).
 goos-godeep-goarch-arm64:
-	@test ! -e bin/goos-godeep-goarch-arm64 || { echo "bin/goos-godeep-goarch-arm64 exists: delete it to rebuild"; exit 1; }
-	@mkdir -p bin && echo "module godeep-bin // keeps bin/ (this toolchain's sources) out of godeep's ./..." > bin/go.mod
-	git clone -q --shared $(GODEEP_GO_SRC) bin/goos-godeep-goarch-arm64
-	cd bin/goos-godeep-goarch-arm64/src && ./make.bash >/dev/null
-	@echo "bin/goos-godeep-goarch-arm64: GOOS=godeep GOARCH=arm64 toolchain ready"
+	@test -d "$(GODEEP_GO_SRC)/src" || { echo "$(GODEEP_GO_SRC)/src not found: clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 to goos-godeep-goarch-arm64"; exit 1; }
+	cd "$(GODEEP_GO_SRC)/src" && ./make.bash >/dev/null
+	@echo "$(GODEEP_GO_SRC)/bin/go: GOOS=godeep GOARCH=arm64 toolchain ready"
 
 # Parallels Desktop (docs/Parallels.md): the same arm64 Image, loaded by
 # tools/efiboot (a UEFI app: clang --target=aarch64-windows + lld-link,

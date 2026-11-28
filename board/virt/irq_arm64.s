@@ -29,13 +29,15 @@ TEXT ·icc_sgi0r(SB),NOSPLIT,$0-8
 	ISB	$15
 	RET
 
-// func daif_mask_irq(), daif_unmask_irq(): PSTATE.I on this core.
+// func daif_mask_irq(), daif_unmask_irq(): PSTATE.I and PSTATE.F on this core.
+// GICv3 Group 0 interrupts are delivered as FIQ (bit 0); masking/unmasking
+// both I and F ($3) covers both Group 0 FIQs and Group 1 IRQs.
 TEXT ·daif_mask_irq(SB),NOSPLIT,$0
-	MSR	$2, DAIFSet
+	MSR	$3, DAIFSet
 	ISB	$15
 	RET
 
 TEXT ·daif_unmask_irq(SB),NOSPLIT,$0
-	MSR	$2, DAIFClr
+	MSR	$3, DAIFClr
 	ISB	$15
 	RET

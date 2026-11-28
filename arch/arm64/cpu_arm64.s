@@ -172,7 +172,7 @@ check_rt:
 	ADD	$(17*16), RSP, R1
 	MOVD	R1, 16(RSP)		// arg1: f *godeep.InterruptFrame
 	MOVD	(15*16+8)(RSP), g	// ensure interrupted g is in R28
-	CALL	runtime∕godeep·HandleIRQ(SB)
+	CALL	·callHandleIRQ(SB)
 
 done:
 	LDP	(17*16)(RSP), (R0, R18_PLATFORM)
