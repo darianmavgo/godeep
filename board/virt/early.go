@@ -55,3 +55,13 @@ func scanTree() {
 	}
 	earlyFB, hasFB = e.FB, e.HasFB
 }
+
+// bootargs is the tree's /chosen/bootargs ("" without a tree): Parallels
+// gets them from mkdtb -bootargs (make parallels BOOTARGS=...).
+func bootargs() string {
+	e, ok := scanEarly()
+	if !ok {
+		return ""
+	}
+	return string(e.Bootargs)
+}

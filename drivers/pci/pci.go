@@ -106,6 +106,9 @@ type Function struct {
 	// is behind an IOMMU (buffers' Bus addresses are what it sees); nil:
 	// the board's, untranslated.
 	DMA *dma.Allocator
+	// MSI hands out message-signalled interrupts for the function; nil:
+	// the host bridge has none (QEMU's generic ECAM bridge).
+	MSI MSI
 
 	cfg mmio.Regs
 	off uint64
@@ -351,6 +354,53 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 	return nil
 }
 
+// MSI allocates message-signalled interrupt vectors on a host bridge.
+// Alloc returns n consecutive vectors: the doorbell address and first
+// data value to program into the function's MSI capability, and the
+// interrupt IDs (at the board's controller) the vectors arrive on.
+type MSI interface {
+	Alloc(n int) (addr uint64, data uint32, irqs []int, err error)
+	Free(data uint32, n int)
+}
+
+// RootPort is the bridge on bus 0 whose subtree holds f (f itself for a
+// root port), or nil.
+func RootPort(fns []*Function, f *Function) *Function {
+	for _, b := range fns {
+		if b.Bridge && b.Bus == 0 && (b == f || f.Bus >= b.Secondary && f.Bus <= b.Subordinate && f.Bus != 0) {
+			return b
+		}
+	}
+	return nil
+}
+
+// RID is the function's requester ID: bus<<8 | dev<<3 | fn.
+func (f *Function) RID() uint16 { return uint16(f.Bus<<8 | f.Dev<<3 | f.Fn) }
+
+// Publish adds every function except bridges as a device (named by
+// class, Config the *Function, Reg its BARs), with DMA through dmaAlloc
+// (nil: the board's) and MSIs from msi (nil: none). It returns one line
+// per function for lsdev.
+func Publish(d *dev.Device, fns []*Function, dmaAlloc *dma.Allocator, msi MSI) []string {
+	var lines []string
+	for _, f := range fns {
+		f.DMA, f.MSI = dmaAlloc, msi
+		lines = append(lines, f.Name+" "+f.String())
+		if f.Bridge || f.Class>>8 == 0x0600 || f.Class>>8 == 0x0604 { // bridges and the host bridge itself
+			continue
+		}
+		n := dev.Node{Name: f.Name, Compatible: f.Compatible(), Config: f}
+		for _, b := range f.BARs {
+			if b.Size != 0 {
+				n.Reg = append(n.Reg, dev.Range{Base: b.CPU, Size: b.Size})
+			}
+		}
+		d.Add(n)
+	}
+	sort.Strings(lines)
+	return lines
+}
+
 // Driver returns the host bridge driver. The node's Config is a HostConfig
 // (or the error resolving it); regs maps a physical address to registers.
 func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
@@ -377,22 +427,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if err != nil {
 			return err
 		}
-		list := &lister{iommu: iommu}
-		for _, f := range fns {
-			f.DMA = translated
-			list.lines = append(list.lines, f.Name+" "+f.String())
-			if f.Bridge || f.Class>>8 == 0x0600 || f.Class>>8 == 0x0604 { // bridges and the host bridge itself
-				continue
-			}
-			n := dev.Node{Name: f.Name, Compatible: f.Compatible(), Config: f}
-			for _, b := range f.BARs {
-				if b.Size != 0 {
-					n.Reg = append(n.Reg, dev.Range{Base: b.CPU, Size: b.Size})
-				}
-			}
-			d.Add(n)
-		}
-		sort.Strings(list.lines)
+		list := &lister{iommu: iommu, lines: Publish(d, fns, translated, nil)}
 		d.Ready(list)
 		<-ctx.Done()
 		return nil

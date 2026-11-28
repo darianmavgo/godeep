@@ -97,6 +97,9 @@ type Board struct {
 	// NetWait is how long netd waits for a network device at boot: 0 means
 	// 10 s, negative forever (a USB Ethernet adapter plugged in later).
 	NetWait time.Duration
+	// NoNet: no network stack and no sshd (bootargs godeep.nonet on
+	// Parallels: a run without a network, like the Mac without an adapter).
+	NoNet bool
 }
 
 // Boot starts PID 1 and blocks until it exits, ctx is done, or the board
@@ -143,7 +146,9 @@ func Boot(ctx context.Context, b Board) error {
 	} else if b.Pstore != nil {
 		env.Log.Printf("pstore: boot %d, %s", b.Pstore.Boots(), prevNote(b.Pstore))
 	}
-	if env.Net == nil {
+	if env.Net == nil && b.NoNet {
+		env.Clock = &wallClock{mgr: mgr}
+	} else if env.Net == nil {
 		pn := startNet(ctx, tab, mgr, b.NetConfig, b.NetWait, env.Log)
 		env.Net = pn
 		clock := &wallClock{mgr: mgr, net: pn, kick: make(chan string, 1)}

@@ -374,6 +374,63 @@ __attribute__((noreturn)) static void jump(u64 entry, u64 dtb) {
 
 #define RAM_BASE 0x40000000ULL
 
+// pickmode sets the GOP mode named by \godeep.mode on the boot volume
+// (make parallels PD_MODE=...): "max" (the most pixels), or "WxH" (that
+// mode, else the closest one). No file: the firmware's mode stays.
+typedef efi_status (*gop_query_fn)(efi_gop *, u32, uintn *, efi_gop_mode_info **);
+typedef efi_status (*gop_set_fn)(efi_gop *, u32);
+
+static u32 atou(const u8 **p, const u8 *end) {
+	u32 v = 0;
+	while (*p < end && **p >= '0' && **p <= '9') v = v * 10 + (*(*p)++ - '0');
+	return v;
+}
+
+static void pickmode(efi_handle image, efi_gop *gop) {
+	uintn size;
+	u8 *want = readfile(image, u"\\godeep.mode", &size);
+	if (!want) return;
+	const u8 *p = want, *end = want + size;
+	int max = size >= 3 && want[0] == 'm' && want[1] == 'a' && want[2] == 'x';
+	u32 ww = 0, wh = 0;
+	if (!max) {
+		ww = atou(&p, end);
+		if (p < end && (*p == 'x' || *p == 'X')) p++;
+		wh = atou(&p, end);
+		if (!ww || !wh) {
+			puts("efiboot: \\godeep.mode: want max or WxH; keeping the current mode\n");
+			return;
+		}
+	}
+	gop_query_fn query = (gop_query_fn)gop->query_mode;
+	u32 best = gop->mode->mode;
+	u64 bestScore = ~0ULL;
+	puts("efiboot: GOP modes:");
+	for (u32 m = 0; m < gop->mode->max_mode; m++) {
+		efi_gop_mode_info *i;
+		uintn isz;
+		if (EFI_ERROR(query(gop, m, &isz, &i))) continue;
+		puts(" ");
+		putdec(i->horizontal_resolution);
+		puts("x");
+		putdec(i->vertical_resolution);
+		if (i->pixel_format > 1) continue; // need a linear RGBX/BGRX framebuffer
+		u64 w = i->horizontal_resolution, h = i->vertical_resolution, score;
+		if (max) {
+			score = ~0ULL - w * h;
+		} else {
+			u64 dw = w > ww ? w - ww : ww - w, dh = h > wh ? h - wh : wh - h;
+			score = dw + dh;
+		}
+		if (score < bestScore) bestScore = score, best = m;
+	}
+	puts("\n");
+	if (best != gop->mode->mode && EFI_ERROR(((gop_set_fn)gop->set_mode)(gop, best))) {
+		puts("efiboot: GOP set_mode failed; keeping the current mode\n");
+	}
+}
+
+
 static void boot(efi_handle image, u8 *img, uintn isize) {
 	if (isize < 64 || rd32(img + 0x38) != 0x644d5241) fail("godeep.img is not an arm64 Image");
 	u64 text_offset = rd64(img + 8), image_size = rd64(img + 16);
@@ -391,6 +448,7 @@ static void boot(efi_handle image, u8 *img, uintn isize) {
 	if (!dtb) fail("no \\parallels.dtb");
 	efi_gop *gop = 0;
 	if (EFI_ERROR(BS->locate_protocol(&GOP_GUID, 0, (void **)&gop)) || !gop) fail("no GOP");
+	pickmode(image, gop);
 	int n = patch(dtb, dsize, gop);
 	if (n != 7) fail("parallels.dtb: framebuffer placeholders missing (tools/efiboot/mkdtb)");
 

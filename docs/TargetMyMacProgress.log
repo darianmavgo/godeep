@@ -1,0 +1,206 @@
+=== 2026-11-26T11:57:44-0500 ===
+Log started. This file is append-only (tools/progress-log.sh; chflags uappnd).
+Summary of progress so far, toward running godeep natively on this MacBook Pro
+(M1 Pro, J316s), oldest first. Details: docs/TargetMyMac.md.
+
+2026-11-25 (committed)
+- Boot path for the Mac: board/applem1, self-relocating arm64 Linux-style Image,
+  EL2 -> EL1 entry, 4-level page tables (kernel/pgtable), framebuffer console
+  (drivers/simplefb), RAM at 1 TB (TamaGo patch: HeapAddrBits 41).
+- tools/fakem1n1: the same Mac image under QEMU sbsa-ref, handed over like
+  m1n1 does; make check-applem1. Boot-stage squares and a red fault screen.
+- godeep partition next to macOS and Omarchy (Asahi installer stub + ESP);
+  tools/m1n1boot puts godeep in place of U-Boot in m1n1's boot.bin;
+  make native installs it.
+- FIRST NATIVE BOOT: m1n1 -> godeep at EL2, shell output on the built-in
+  display (screens/IMG_2341.JPG). No input yet.
+- Then built for the next boot: WFE idle (timer event stream), Apple watchdog
+  (30 s, reboot), internal keyboard over SPI-HID (pmgr, gpio, spi, spihid;
+  polled), trackpad multitouch. On QEMU: PCIe -> NVMe -> GPT -> FAT32/ext4,
+  xHCI with USB keyboard and mouse.
+
+2026-11-26 (keyboard work committed 09:51; the rest not yet committed)
+- SECOND NATIVE BOOT (screens/IMG_2342.JPG): internal keyboard types into the
+  shell, 121/121 SPI packets CRC-ok, trackpad multitouch on, WFE idle sleeps,
+  watchdog armed. Open checks: idle % after a quiet minute; uptime past 30 s.
+- Docs: Using2Computers.md (Windows PC as dev host, Mac tethered via m1n1
+  proxy/hypervisor), SSHServer.md.
+- QEMU build-out (all in make check-virt, HVF and TCG):
+  virtio-mmio transport + virtqueues (chains), virtio-rng (seeds crypto/rand),
+  virtio-net + gVisor TCP/IP, DHCP + DNS, sshd (x/crypto/ssh, pty sessions,
+  exec, SFTP/scp), kernel log (dmesg), pprof over ssh, RAM filesystem (ram:)
+  and namespace (kernel/vfs), WASM programs on wazero (run from ram: or the
+  host share, writable /ram), virtio-9p host share (host:), USB hubs and USB
+  mass storage, framebuffer console mouse support (pointer, scrollback,
+  select/paste) via ramfb + inputd, make hot (rebuild + reboot on change).
+- The Mac image (make image BOARD=applem1) carries all of this but has no
+  NIC yet: the next native steps are drivers/apple/uart (console text over
+  m1n1's hypervisor) and the two-computer setup.
+
+=== 2026-11-26T12:12:10-0500 ===
+Progress log moved to git-native enforcement: the uappnd file flag is off
+(it broke git checkout/merge), and tools/githooks/pre-commit refuses commits
+that edit, rename or delete a part (enabled: git config core.hooksPath
+tools/githooks). Parts: a new TargetMyMacProgress.N.log starts when the next
+entry would take the newest part past 48 MiB.
+
+TargetMyMac.md updated with the QEMU build-out: TL;DR, §2 rows (framebuffer,
+keyboard/trackpad now ✅; reboot via watchdog; netstack ✅; USB hubs + sticks;
+SPMI, SIO, CD321x rows), new §3.4 (what each QEMU piece needs on the Mac),
+new §3.5 (drivers the Mac's device tree asks for, from the lsdev photos),
+§7.3/§7.4/§8 (M4 networking ◐: only the DWC3 gadget NIC is left).
+
+Drivers discovered from the Mac's lsdev, still without a godeep driver:
+serial@39b200000 (apple,s5l-uart, next), smc@290400000 (M3),
+sart@393c50000 (with ANS2, M5), three apple,t6000-dwc3 USB controllers,
+four apple,cd321x port controllers, spmi@2920a1300, sio@39bc00000,
+apple,t6000-fpwm (keyboard backlight), wifi@0 (pci14e4,4433). The top of
+the list scrolled off both photos (AIC, DART, mailboxes, ANS, PCIe expected
+there); next boot: scroll back with two fingers, or read it over the UART.
+Also found missing for the Mac: transaction translators for devices behind
+high-speed hubs, the /chosen entropy seed (Mac DRBG still seeds from the boot
+counter), DHCP lease renewal.
+
+=== 2026-11-26T12:23:21-0500 ===
+TargetMyMac.md §7.6 added: what's still worth building on QEMU (FAT/NVMe writes, USB CDC-ECM host side, 9P over TCP, TLS roots, DHCP renewal, USB storage robustness, keyboard layouts and line editing, WASM, kernel services, SMP groundwork) vs. what needs the Mac as target plus a second computer (UART, AIC2, DART, ASC/RTKit, SMC, ANS2+SART, DWC3/ATC/CD321x, transaction translators, SPMI/PWM/SIO/Wi-Fi, native measurements, MMIO trace fixtures). First two-machine session: the UART.
+
+=== 2026-11-26T15:45:28-0500 ===
+USB-C host mode and USB Ethernet for this Mac (built, host-tested, QEMU checks
+pass; not yet run on the Mac). Scope per the user: this Mac only, no Windows
+two-computer setup, class drivers rather than Linux vendor-driver ports.
+- drivers/apple/dart: t6000 DART, the whole DMA region mapped linearly at
+  bus 0x10000000 (kernel/dma: Buffer.Bus + Allocator.Translated).
+- drivers/apple/i2c: polled PA Semi I2C, TI-style register reads.
+- drivers/apple/dwc3: per cable (CD321x STATUS polled every 250 ms): USB2 PHY
+  power-on in host mode, pipehandler on the dummy PHY (USB 2 only, no
+  SuperSpeed), DWC3 soft reset + PRTCAP host + Apple CIO regs, then a fresh
+  xhci.Run behind the DARTs; torn down on unplug (the eUSB2 repeater needs a
+  PHY reset per cable). Config from the tree (phys, iommus, graph endpoints
+  to the cd321x connector). m1n1's kboot leaves HPMs and USB2 PHYs powered.
+- drivers/usb/xhci: exported Run/Config, Names (usbnet0/usbdisk0 survive
+  replugs via dev.Device.Replace), transaction translators (LS/FS devices
+  behind high-speed hubs/docks), CDC NCM (ncm.go, fuzzed) next to ECM.
+- board/applem1: DMA region now Normal-NC (USB DMA isn't marked coherent);
+  netd waits forever for a NIC (Board.NetWait -1); autorun adds lsdev usb.
+Next boot: plug a USB-C Ethernet adapter (NCM/ECM, e.g. RTL8153) and a USB
+keyboard; photograph `lsdev usb` and `ifconfig`.
+
+=== 2026-11-26T16:19:53-0500 ===
+Built and host-tested the next seven Mac drivers (none run on the Mac yet;
+the Mac image passes make check-applem1, QEMU virt checks pass):
+1. /chosen rng-seed + kaslr-seed mixed into the DRBG (fakem1n1 passes one).
+2. ASC mailbox, RTKit fixes (Linux boot handshake, Wake/Shutdown, OSLog),
+   SART v3, ANS2 SSD as nvme0, read-only (device-model test: boot,
+   identify, PRP-list reads).
+3. SMC: keys, halt powers off (MBSE=off1, posted synchronously from
+   goos.Exit), battery/charger/lid in lsdev.
+4. AIC2: masked, enabled, polled every 1 ms by the irq thread; ASC
+   mailboxes use their recv-not-empty line. fakem1n1 has a RAM-backed AIC2.
+   No IRQ exceptions yet.
+5. USB 3 on the ATC PHY: m1n1's tunables, lanes by orientation, pipehandler
+   BIST, fallback to USB 2. xHCI decodes SuperSpeed ep0 sizes.
+6. SPMI + RTC (SMC CLKM + PMIC offset) for date and TLS; keyboard backlight
+   (fpwm, shell kbdlight); fakem1n1 has a fake FPWM page.
+7. DWC3 device mode: CDC ECM gadget when another computer is the host.
+   Not started: PCIe/SD/Wi-Fi/audio/GPU.
+fakem1n1: placeholder i2c and aic nodes at real Mac addresses removed.
+
+=== 2026-11-26T16:39:15-0500 ===
+QEMU-validated, carries to the Mac:
+- halt is a clean shutdown: kernel stops every process and driver, then
+  Board.PowerOff (virt PSCI, Mac SMC via goos.Exit, amd64/hosted exit).
+  The ANS driver's mailbox outlives its cancellation so the firmware is
+  quiesced. qemucheck now fails on an unclean halt.
+- drivers/pci follows bridges depth first (bus numbers, memory windows);
+  make check-pcie: NVMe behind a pcie-root-port.
+- drivers/sdhci: SD cards (PIO, 4-bit, auto CMD12), read and write; in
+  check-pcie behind a second root port; the write reaches the card image.
+- block.Fence: writes only inside policy-allowed partitions (Mac policy:
+  basic data + FAT32 label GODEEPDATA). ANS SSD writes built, fenced, off
+  (ssdWrites = false). check-pcie fences a Mac-layout disk: GODEEPDATA
+  takes the write, the decoy FAT32 refuses, the APFS stand-in is intact.
+
+=== 2026-11-26T16:51:06-0500 ===
+QEMU-validated:
+- logd (kernel/logd.go): the kernel log to godeep/log.txt (log.prev.txt:
+  the boot before) on the writable FAT32 partition labelled GODEEPDATA,
+  every 5 s and on halt. check-pcie finds the halt line in the Mac-layout
+  image; mtools reads the file and macOS fsck_msdos finds the FS clean. On
+  the Mac: a USB stick formatted FAT32 GODEEPDATA gets the log today.
+- drivers/arm/smmuv3 + make check-iommu: every PCIe device behind QEMU's
+  SMMUv3, DMA region mapped like the DARTs; NVMe and the PCI xHCI moved to
+  bus addresses. Negative control (NVMe on physical addresses) fails.
+
+=== 2026-11-27T10:35:36-0500 ===
+THIRD NATIVE BOOT (2026-11-26 ~17:30, screens/IMG_2343..2346; GOMAXPROCS 1,
+an image from before SMP): shell, keyboard, idle (50.7% idle, 748
+wake-ups/s), watchdog, SPMI ("polled, 0 reads"), kbdlight (fpwm ready), the
+three DWC3 ports ready and waiting for a cable (CD321x status 0x10000000:
+no cable). ntpd times out (no NIC yet). Wi-Fi, SART (library), SIO, the
+debug UART: no driver, as expected.
+Failed: smc "smc: firmware: context deadline exceeded" (4 restarts; rtc
+fails on it), nvme0 (ANS2) stuck "starting" after 1 restart. Both are
+RTKit coprocessors that never finished the handshake.
+Changes for the next boot (host tests and check-applem1 pass):
+- smc: as m1n1's rtkit_boot, set the ASC CPU's run bit whatever it reads
+  and always send IOP INIT (before, a clear CPU_RUN meant Boot without
+  starting the CPU or sending INIT: waiting for a HELLO that never came).
+- ans: as Linux's apple_nvme_reset_work: stop CPU, reset ps_ans2, run,
+  boot; no quiesce of left-running firmware first (it cost 2 s and could
+  fail); boot timeout 2 s -> 5 s.
+- A timed-out RTKit boot now says how far it got (no HELLO / HELLO vN but
+  no endpoint map / map incomplete) plus the mailbox's sent/received
+  counts and A2I/I2A control registers, and the SMC's initial CPU control.
+Next boot: photograph `lsdev nvme smc rtc`.
+
+=== 2026-11-27T14:52:34-0500 ===
+FOURTH NATIVE BOOT (2026-11-27): hung before the shell (no `lsdev`). The
+first native build with SMP (board/applem1/smp.go releasing the other 9
+cores from m1n1's spin table; never run on hardware before) and with
+ANS2 resetting ps_ans2 on every boot. The watchdog reset then sent iBoot
+to the stub's recovery screen ("broken macOS"). Built with stock TamaGo.
+Rehearsed since on QEMU (no Mac boot): fakem1n1 releases cores like m1n1
+(a C call: blr, own stack), `-secmmu` (EL2 MMU on) and `-park wfi` (deep
+WFI parking). Both reach the shell (secmmu: 10 of 10 cores; wfi: cores
+"didn't start", no hang), so neither explains the hang alone. Builds now
+default to the patched runtime in bin/tamago-go (godeep-runtime.patch, SMP
+wake-ups): note which toolchain built an image when bisecting.
+Tabled 2026-11-27 for QEMU work. TargetMyMac.md updated (TL;DR status,
+N2 blocked, N4/N5/N7 built-not-run, N3 dropped, new Q9, §8.3 order).
+Next boot: `make native BOOTARGS=godeep.nosmp`, photograph the last
+screen. Boots: SMP is the cause. Still hangs: the per-boot ANS2 reset.
+
+=== 2026-11-27T23:07:44-0500 ===
+BOOT LOG (2026-11-27 evening, after a fifth native boot that the user reports
+looping on the godeep loading icon, with no godeep output seen): added a
+breadcrumb log from the first instruction of entry_arm64.s on (one letter
+per step: E entry, R relocated, H EL2, V VHE, F device tree copied, L EL1,
+X early vectors, M MMU on, G runtime next), then text lines from Hwinit0
+(fdt size, bootargs, framebuffer base/size/geometry, stages, page tables,
+hwinit1, console, each SMP core's release and whether it came up). Kept in
+the first 8 KB of the pstore MB, cleaned to DRAM after every write, so a
+warm reset keeps it; the next boot shows it in grey at the bottom of the
+screen, in dmesg/log.txt and as ram:/bootlog.prev.txt. Drawn live on the
+framebuffer from stage 1. Verified on fakem1n1 (QEMU reset keeps it; screen
+paused at stage 2 shows the log). Not yet run on the Mac.
+
+=== 2026-11-28T05:57:25-0500 ===
+OVERNIGHT 2026-11-28 (QEMU/Parallels only, no Mac boot). Changes that reach
+the Mac image: page 0 (first 64 KB) is now unmapped (pgtable.NilGuard: on
+the Mac it was Device memory, so a nil read could SError the machine), and
+once the console exists a CPU fault in a goroutine panics in it
+(arm64.FaultPanics + the runtime patch's sigpanic): the process dies, the
+kernel stays. `crash nil` checked on the Mac image under fakem1n1;
+check-applem1 passes. See docs/UnderstandingGoRoutineFailure.md.
+
+=== 2026-11-28T10:26:03-0500 ===
+Wi-Fi plan (docs/WiFi.md), W0 + W1. W0: this Mac's Wi-Fi is BCM4387 C2,
+module TPHN m=4.7 vendor u, antenna SKU X0, island madagascar, behind
+pcie0 port 0 (power: SMC GPIO 13 = key gP0d; PERST# pinctrl_ap 4). macOS
+ships the firmware in /usr/share/firmware/wifi/C-4387__s-C2;
+tools/wififw.sh (make wififw) copies the right four files into the
+gitignored drivers/broadcom/brcmfmac/fw/. W1: drivers/apple/pcie, a port of
+Asahi's pcie-apple.c (port bring-up, MSI, RID->SID, DARTs) feeding
+drivers/pci (now pci.Publish, pci.MSI, pci.RootPort). Host-tested; off by
+default on the Mac: `enable pcie` or godeep.pcie. Not yet booted natively.
+

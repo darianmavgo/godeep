@@ -24,16 +24,12 @@ import (
 var bootFDT, bootEL, bootE2H uint64
 
 // Autorun is typed into the shell at boot, before anything from the
-// keyboard. The last lines show, after a few idle seconds, the idle loop's
-// wake-up rate, the watchdog's countdown, and how far the keyboard driver
-// got (hid-transport@0), so a boot that can't type still reports.
-var Autorun = "lsdev\rps\rmem\ruptime\rsleep 5\rlsdev idle watchdog hid usb nvme smc rtc kbdlight\r"
-
-// Desktop follows Autorun: terminal windows on the framebuffer
-// (programs/sh/desktop.go), as on Parallels. Super+Q leaves it for the
-// plain console; godeep.nodesktop in bootargs skips it. `enable` lists
-// what the board left off at boot (smp, agx).
-var Desktop = "enable\rdesktop\r"
+// keyboard; Desktop follows it (godeep.nodesktop skips it). Shared with
+// Parallels' godeep.native boots (kernel/autorun.go).
+var (
+	Autorun = kernel.NativeAutorun
+	Desktop = kernel.DesktopAutorun
+)
 
 // Typeahead from the keyboard beyond this is dropped (counted in lsdev).
 const keyBuffer = 256
@@ -171,8 +167,8 @@ func NewBoard() kernel.Board {
 			b.Devices = withNode(b.Devices, kbd)
 		}
 		b.Devices = append(b.Devices, configureNodes(root, b.Devices, in)...)
-		if agxOff != nil { // off until `enable agx` (features.go)
-			b.Devices = slices.DeleteFunc(b.Devices, func(n dev.Node) bool { return n.Name == agxOff.Name })
+		if held := heldNames(); len(held) > 0 { // off until `enable NAME` (features.go)
+			b.Devices = slices.DeleteFunc(b.Devices, func(n dev.Node) bool { return held[n.Name] })
 		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root)

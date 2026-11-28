@@ -36,7 +36,11 @@ go.work.sum
 # Local environment & debug logs
 .env
 *.log
+# the native-Mac progress log is kept in git (tools/progress-log.sh)
+!/docs/TargetMyMacProgress*.log
 
 # sshd development keys (make keys); only the README is tracked
 /programs/sshd/keys/*
 !/programs/sshd/keys/README.md
+# Apple Wi-Fi firmware, copied from macOS by make wififw (never committed)
+/drivers/broadcom/brcmfmac/fw/

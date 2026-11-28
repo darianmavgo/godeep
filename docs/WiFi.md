@@ -1,0 +1,89 @@
+# Wi-Fi on the Mac (BCM4387)
+
+Goal: a `wlan0` NIC on the M1 Pro's built-in Wi-Fi that joins a WPA2
+network, so `netd` (DHCP), `sshd`, SFTP, 9P and `get` work with nothing
+plugged in. Sources: Asahi Linux's kernel tree for both halves, the PCIe
+root complex (`drivers/pci/controller/pcie-apple.c`) and brcmfmac (with
+Asahi's BCM4387 patches), chosen as the most complete implementations.
+Ported files keep their original authors and licences (pcie-apple.c is
+GPL-2.0, brcmfmac ISC).
+
+| Phase | What | Status |
+|---|---|---|
+| W0 | survey: the device tree, the firmware for this Mac | **done** (below) |
+| W1 | Apple PCIe root complex → `drivers/pci` | **built, host-tested; needs a native boot** (`enable pcie`) |
+| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | next |
+| W3 | control: iovars, events, `wifi scan` | |
+| W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | |
+| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | |
+| W6 | reconnect, `lsdev wlan0`, halt | |
+
+## W0: what this Mac has
+
+From Asahi's `t600x-die0.dtsi` / `t600x-j314-j316.dtsi` / `t6000-j316s.dts`
+(the tree m1n1 passes) and from macOS's ioreg:
+
+- `pcie@590000000`, `apple,t6000-pcie`:
+  - reg-names `config` (ECAM), `rc`, `port0..3`;
+  - MSIs on AIC lines 1581+0..31 (doorbell 0xfffff000);
+  - one DART per port (`iommu-map`: RID 0x100 → `pcie0_dart_0` SID 1, …);
+  - power domain `ps_apcie_gp_sys`, pins `pcie_pins`.
+- Port 0, `pci@0,0`, bus 1: **Wi-Fi** `wifi@0,0` (`pci14e4,4433`, board type
+  `apple,madagascar`, `local-mac-address` and `apple,antenna-sku` filled by
+  m1n1) and Bluetooth (`pci14e4,5f71`).
+  - PERST# = `pinctrl_ap` pin 4, active low;
+  - **power: SMC GPIO 13** (SMC key `gP0d`, written `0x01000001`, as Linux's
+    gpio-macsmc).
+- Port 1, `pci@1,0`, bus 2: **SD card reader** (GL9755); power SMC GPIO 26
+  (`gP1a`).
+- macOS ioreg for this machine:
+  - `ModuleInfo` = `chip='s=C2' module='M=TPHN m=4.7 V=u'`;
+  - antenna SKU `X0`;
+  - firmware `version 20.140.13.0.8.7.224`.
+- Firmware: macOS ships it in `/usr/share/firmware/wifi/C-4387__s-C2/`,
+  world-readable (no ESP mount needed). For this Mac:
+
+  | File | macOS name | Size |
+  |---|---|---|
+  | firmware | `madagascar-X0.trx` → `maldives.trx` | 1.76 MB |
+  | CLM (regulatory) | `madagascar-X0.clmb` | 42 KB |
+  | TxCap | `madagascar-X0.txcb` | 875 B |
+  | NVRAM | `P-madagascar-X0_M-TPHN_V-u__m-4.7.txt` | 13 KB |
+
+  `make wififw` (`tools/wififw.sh`) picks exactly these from ioreg and copies
+  them to `drivers/broadcom/brcmfmac/fw/` (gitignored), with `variant.txt`
+  recording the choice. W2 embeds them.
+
+## W1: the root complex (`drivers/apple/pcie`)
+
+Port of `pcie-apple.c` for the T8103 family (which includes T6000). As in
+Linux, m1n1 has initialized the root complex (tunables). The driver:
+
+1. switches on the power domains and the pin mux;
+2. brings each enabled port up, unless m1n1 left its link up: app clock,
+   PERST# asserted, pwren through the SMC, the PHY's two refclk handshakes,
+   100 ms, PERST# released, port ready, then LTSSM start and a link-up poll
+   (500 ms);
+3. sets up MSIs (doorbell, 32 vectors) and probes the RID→SID table;
+4. maps the whole DMA region in every port's DART at bus 0x10000000;
+5. runs `drivers/pci`'s scan on the ECAM window, maps each function's RID
+   to its port's stream ID, and publishes the functions with the
+   translated DMA allocator and an MSI allocator (`pci.MSI`).
+
+Not ported: INTx and the per-port interrupt domain (link state is polled).
+
+**Off by default.** The device is held back until `enable pcie` (or
+`godeep.pcie` in bootargs), like `smp` and `agx`, so a bad first contact
+with the hardware can't stop a boot. `lsdev pcie0` reports each port
+("link already up (m1n1)" / "link up after N ms" / the failing step), the
+functions found, and any DART fault. The SD reader binds the existing
+`drivers/sdhci` (GL9755 quirks aren't ported, so it may not work).
+
+**Next native boot:** `enable pcie`, then `lsdev pcie0`. Expected: two
+ports up, `14e4:4433` and `14e4:5f71` on bus 1, `17a0:9755` on bus 2.
+
+Host tests (`drivers/apple/pcie`, `-race -count=50`): the device-tree
+parse against Asahi's node; port bring-up against a register model
+(PERST# order, pwren key and value, refclk handshakes, MSI setup, link
+training, a link that never trains, a link already up left alone);
+RID→SID slots running out; MSI vector alignment and reuse.

@@ -7,8 +7,6 @@ import (
 
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"unsafe"
 
 	"godeep/drivers/apple/agx"
@@ -17,6 +15,7 @@ import (
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
+	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -185,23 +184,32 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra [
 			}
 		case agx.Compatible:
 			n.Name = "gpu0"
-			agxPresent = true
 			if c, err := agx.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
 			}
-			// Off by default: godeep.agx in bootargs starts it at boot,
-			// `enable agx` later (features.go). The board leaves the node
-			// out of the device list until then. (godeep.noagx, the old
-			// opt-out, still wins.)
-			if !bootArg(root, "godeep.agx") || bootArg(root, "godeep.noagx") {
-				off := *n
-				agxOff = &off
-			}
+			// Off by default: godeep.agx starts it at boot, `enable agx`
+			// later (features.go). godeep.noagx, the old opt-out, wins.
+			agxDev.hold(root, n, bootArg(root, "godeep.noagx"))
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)
+		case pcie.Compatible:
+			n.Name = "pcie0"
+			c, err := pcie.ConfigFromFDT(fn)
+			if err != nil {
+				n.Config = err
+				continue
+			}
+			for _, p := range c.Ports {
+				if p.PowerKey != "" { // pwren is an SMC GPIO
+					n.Needs = append(n.Needs, pcie.SMCDevice)
+					break
+				}
+			}
+			n.Config = c
+			pcieDev.hold(root, n, false) // off by default: enable pcie, godeep.pcie
 		case dwc3.Compatible:
 			c, err := dwc3.ConfigFromFDT(fn)
 			if err != nil {
@@ -381,13 +389,4 @@ func fpwmConfig(n *fdt.Node) any {
 const ssdWrites = false
 
 // bootArg reports whether word is one of /chosen/bootargs' words.
-func bootArg(root *fdt.Node, word string) bool {
-	if ch := root.Find("/chosen"); ch != nil {
-		for _, a := range ch.Strings("bootargs") {
-			if slices.Contains(strings.Fields(a), word) {
-				return true
-			}
-		}
-	}
-	return false
-}
+func bootArg(root *fdt.Node, word string) bool { return fdt.HasArg(fdt.Bootargs(root), word) }

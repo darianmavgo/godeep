@@ -20,6 +20,7 @@ import (
 	"godeep/kernel"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
+	"godeep/kernel/fdt"
 	"godeep/kernel/irq"
 	kmmio "godeep/kernel/mmio"
 	"godeep/kernel/proc"
@@ -108,7 +109,24 @@ func NewBoard() kernel.Board {
 	// core can keep IRQs unmasked for good. Secondary cores never unmask.
 	arm64.IRQHandler = irqTop
 	CPU.EnableInterrupts()
-	startSMP()
+	// godeep.native (make parallelsnative): boot like the Mac: one core
+	// until `enable smp` (or godeep.smp), the Mac's autorun and desktop.
+	args := bootargs()
+	native := fdt.HasArg(args, "godeep.native")
+	if native && !fdt.HasArg(args, "godeep.smp") {
+		smpOff()
+	} else {
+		startSMP()
+	}
+	if native {
+		autorun := kernel.NativeAutorun
+		if !fdt.HasArg(args, "godeep.nodesktop") {
+			autorun += kernel.DesktopAutorun
+		}
+		for i := 0; i < len(autorun); i++ {
+			consoleIn <- autorun[i] // before the console reads it: 256 bytes of room
+		}
+	}
 	nodes, source := devices()
 	noteVirtio(nodes)
 	for _, n := range nodes {
@@ -124,7 +142,14 @@ func NewBoard() kernel.Board {
 	ring := pstore.Open(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(PSTORE_BASE))), PSTORE_SIZE))
 	pstoreRing.Store(ring) // runtime output (printk) from now on
 	info := BootInfo(source) + "; " + SMPInfo()
-	nodes = append(nodes, dev.Node{Name: "cpus", Compatible: "godeep,cpus"})
+	nodes = append(nodes, dev.Node{Name: "cpus", Compatible: "godeep,cpus"},
+		dev.Node{Name: "features", Compatible: featuresCompatible})
+	if native {
+		info += "; native mode (godeep.native)"
+	}
+	if args != "" {
+		info += "; bootargs: " + args
+	}
 	con := NewConsole(Bridge)
 	if fb, note := framebuffer(nodes, alloc); fb != nil {
 		// Text goes to both the framebuffer and the UART; the USB mouse
@@ -149,6 +174,7 @@ func NewBoard() kernel.Board {
 		Pstore:     ring,
 		KexecCheck: kexecCheck,
 		Kexec:      kexec,
+		NoNet:      fdt.HasArg(args, "godeep.nonet"),
 	}
 }
 

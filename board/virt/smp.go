@@ -41,7 +41,6 @@ var (
 	smpAlive [maxCPUs]uint32    // set by each core once its MMU is on
 	smpN     uint32             // cores running Go (boot core included)
 	smpNext  uint32             // next core Task hands an M to
-	smpInfo  = "1 core"
 )
 
 // defined in smp_arm64.s
@@ -119,15 +118,36 @@ func wakeRedistributor(base uint64) error {
 	return nil
 }
 
+// smpInfo describes the cores in use (lsdev cpus, the banner); `enable
+// smp` changes it at run time.
+var smpInfo atomic.Pointer[string]
+
+func setSMPInfo(s string) { smpInfo.Store(&s) }
+
+// smpStarted: startSMP ran (once only).
+var smpStarted atomic.Bool
+
+// smpOff leaves the other cores parked (godeep.native without godeep.smp,
+// like the Mac); `enable smp` runs startSMP later.
+func smpOff() {
+	if n := len(cpuMPIDRs()); n > 1 {
+		setSMPInfo(fmt.Sprintf("1 of %d cores (smp off: `enable smp`, or godeep.smp in bootargs)", n))
+	}
+}
+
 // startSMP brings up every other core and raises GOMAXPROCS to match. It
-// runs once, on the boot core, before anything else is scheduled.
+// runs once: at boot on the boot core, or later from `enable smp` (with
+// GOMAXPROCS 1 the calling goroutine can only be on the boot core).
 func startSMP() {
+	if !smpStarted.CompareAndSwap(false, true) {
+		return
+	}
 	cpus := cpuMPIDRs()
 	if len(cpus) < 2 {
 		return
 	}
 	if bootEL != 1 {
-		smpInfo = fmt.Sprintf("1 of %d cores (SMP needs an EL1 boot)", len(cpus))
+		setSMPInfo(fmt.Sprintf("1 of %d cores (SMP needs an EL1 boot)", len(cpus)))
 		return
 	}
 	self := affinity(read_mpidr())
@@ -172,6 +192,7 @@ func startSMP() {
 				alive = true
 				break
 			}
+			runtime.Gosched() // from the shell: let the others run meanwhile
 		}
 		if !alive {
 			failed = append(failed, fmt.Sprintf("%#x: didn't start", aff))
@@ -180,7 +201,7 @@ func startSMP() {
 		n++
 	}
 	if n == 1 {
-		smpInfo = fmt.Sprintf("1 of %d cores (%v)", len(cpus), failed)
+		setSMPInfo(fmt.Sprintf("1 of %d cores (%v)", len(cpus), failed))
 		return
 	}
 	atomic.StoreUint32(&smpN, n)
@@ -189,10 +210,11 @@ func startSMP() {
 	goos.Task = task
 	goos.Wake = wake
 	runtime.GOMAXPROCS(int(n))
-	smpInfo = fmt.Sprintf("%d cores", n)
+	info := fmt.Sprintf("%d cores", n)
 	if len(failed) > 0 {
-		smpInfo += fmt.Sprintf(" (%v)", failed)
+		info += fmt.Sprintf(" (%v)", failed)
 	}
+	setSMPInfo(info)
 }
 
 // procID is the core's affinity (goos.ProcID, stored in each M).
@@ -247,7 +269,7 @@ func coreIndex(aff uint64) uint64 { return aff & 0xff % maxCPUs }
 type cpuStats struct{}
 
 func (cpuStats) Devices() []string {
-	out := []string{smpInfo}
+	out := []string{SMPInfo()}
 	n := max(1, int(atomic.LoadUint32(&smpN)))
 	for i := 0; i < n && i < maxCPUs; i++ {
 		out = append(out, fmt.Sprintf("cpu%d: idle %d, wakes sent %d, SGIs %d, timer %d", i,
@@ -270,4 +292,9 @@ func (cpuStats) CPUIdle() []time.Duration {
 }
 
 // SMPInfo describes the cores in use (for the boot banner).
-func SMPInfo() string { return smpInfo }
+func SMPInfo() string {
+	if p := smpInfo.Load(); p != nil {
+		return *p
+	}
+	return "1 core"
+}

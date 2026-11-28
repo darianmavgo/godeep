@@ -41,6 +41,7 @@ func init() {
 	dev.Register(virtiorng.Driver(window, virtiorng.Options{Seed: mixSeed}))
 	dev.Register(virtiop9.Driver(window))
 	dev.Register(virtiogpu.Driver(window))
+	dev.Register(dev.Driver{Compatible: featuresCompatible, Run: runFeatures})
 	dev.Register(dev.Driver{Compatible: "godeep,cpus", Run: func(ctx context.Context, d *dev.Device) error {
 		d.Ready(cpuStats{})
 		<-ctx.Done()

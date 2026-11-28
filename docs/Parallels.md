@@ -124,6 +124,50 @@ route to host" and an incomplete ARP entry on the Mac; with a fresh address
 the Mac resolved the VM at once, so it looked like a stale entry, not a
 guest problem.
 
+## Two profiles: parallelsmax and parallelsnative (2026-11-28)
+
+| | `make parallels` | `make parallelsmax` | `make parallelsnative` |
+|---|---|---|---|
+| Purpose | everyday | everything godeep can do in Parallels without starving the host | the most relevant test short of the Mac |
+| vCPUs | `PD_CPUS` (4) | host cores - 2 (8 on this Mac; macOS keeps 2) | 10, like the M1 Pro |
+| Cores running at boot | all | all | **1**; `enable smp` (or `godeep.smp`) starts the rest |
+| Autorun + desktop | no | no | the Mac's (`kernel.NativeAutorun`, `DesktopAutorun`); `godeep.nodesktop` skips it |
+| Display mode asked for | firmware's | `max` | `3456x2234` (the Mac's panel) |
+| Retina video (`--high-resolution`) | off | on | on |
+| Network, ssh | on | on | on; `godeep.nonet` turns it off |
+| Bootargs | `BOOTARGS` | `BOOTARGS` | `godeep.native` + `BOOTARGS` |
+| Check | `check-parallels` | `check-parallelsmax`: 8 cores, `burn 8` uses 8.0 host cores, desktop with 2 terminals | `check-parallelsnative` (over ssh: the desktop owns the console): GOMAXPROCS=1, `enable` says smp off, `term1` up, `enable smp` gives 10 cores |
+
+All three passed on 2026-11-28. How it works:
+
+- `make parallels` now passes `BOOTARGS` to `mkdtb -bootargs` (`/chosen/bootargs`).
+  board/virt reads them (`kernel/fdt.HasArg`, shared with the Mac board).
+- `parallels` sets the VM's cores to match the tree every time: a tree with
+  more cores than the VM makes `CPU_ON` fail.
+- `PD_MODE` writes `\godeep.mode` on the boot disk. efiboot lists the GOP
+  modes on the serial port and sets the requested one (`max`, or the
+  closest to `WxH`).
+- `godeep.native` (board/virt `NewBoard`): SMP off, the Mac's autorun typed
+  into `consoleIn`, a note in the banner. The `features` device offers
+  `smp` on every board/virt boot (`enable smp` starts `startSMP` once, at run
+  time).
+
+**Limits found:**
+
+- **The display stays 1024x768.** Parallels' UEFI GOP offers exactly one mode
+  (`efiboot: GOP modes: 1024x768`), with the Parallels adapter and with the
+  virtio one. `--high-resolution on` doesn't add any. Larger needs a driver
+  for the guest's display after boot: Parallels' virtio-gpu over PCI
+  (`--video-adapter-type virtio`, modern virtio-pci; godeep's
+  `drivers/virtio/gpu` is virtio-mmio). With that adapter the GOP
+  framebuffer moves to 0x10000000, inside mkdtb's PCI window, and godeep
+  panics: switching adapters needs mkdtb's windows updated first.
+- **RAM stays 4 GB**: board/virt's map is fixed at 0x40000000-0x13fffffff
+  (ParallelsImitateNative.md §4.6).
+- **10 vCPUs on a 10-core host** is fine while godeep idles (WFI). A
+  10-core `burn` in parallelsnative takes the whole host for its duration.
+  parallelsmax's cap (cores - 2) is the safe maximum for load.
+
 ## Parallels vs the Mac image on QEMU (2026-11-28)
 
 The same checks were run on both: `make check-parallels` (which now also

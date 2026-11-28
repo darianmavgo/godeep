@@ -14,18 +14,57 @@ import (
 // Features the Mac leaves off at boot, turned on from the shell with
 // `enable NAME` (programs/sh/enable.go): a boot that hangs or crash-loops
 // can't be debugged, a shell can. Bootargs turn them on at boot instead:
-// godeep.smp, godeep.agx.
+// godeep.smp, godeep.agx, godeep.pcie.
 //
-//	smp  release the other 9 cores (smp.go)
-//	agx  start the GPU driver (drivers/apple/agx) as gpu0
+//	smp   release the other 9 cores (smp.go)
+//	agx   start the GPU driver (drivers/apple/agx) as gpu0
+//	pcie  start the internal PCIe root complex (drivers/apple/pcie):
+//	      Wi-Fi chip and SD card reader
 
 const featuresCompatible = "godeep,applem1-features"
 
+var bootRoot *fdt.Node // the device tree, for enable smp
+
+// A deferred device: its node, held back from the device list until
+// `enable NAME` (devices.go sets these up).
+type deferred struct {
+	name, help, onBoot string
+	present            bool      // the tree has the device
+	off                *dev.Node // non-nil while it is off
+}
+
 var (
-	bootRoot *fdt.Node // the device tree, for enable smp
-	agxOff     *dev.Node // the GPU's node while it is off (devices.go)
-	agxPresent bool      // the tree has a GPU node
+	deferredMu sync.Mutex
+	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (stages 1-2: firmware boot, log; lsdev gpu0)", onBoot: "godeep.agx"}
+	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi chip, SD reader; lsdev pcie0)", onBoot: "godeep.pcie"}
+	deferreds  = []*deferred{agxDev, pcieDev}
 )
+
+// hold decides at boot: n stays in the device list if the bootargs turn
+// the feature on (and force doesn't hold it anyway), else it is held for
+// `enable`.
+func (f *deferred) hold(root *fdt.Node, n *dev.Node, force bool) {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	f.present = true
+	if force || !bootArg(root, f.onBoot) {
+		off := *n
+		f.off = &off
+	}
+}
+
+// heldNames are the devices NewBoard leaves out of the list.
+func heldNames() map[string]bool {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	out := map[string]bool{}
+	for _, f := range deferreds {
+		if f.off != nil {
+			out[f.off.Name] = true
+		}
+	}
+	return out
+}
 
 func runFeatures(ctx context.Context, d *dev.Device) error {
 	d.Ready(features{d})
@@ -36,7 +75,11 @@ func runFeatures(ctx context.Context, d *dev.Device) error {
 type features struct{ d *dev.Device }
 
 func (f features) Features() []dev.Feature {
-	return []dev.Feature{smpFeature{}, agxFeature{f.d}}
+	out := []dev.Feature{smpFeature{}}
+	for _, x := range deferreds {
+		out = append(out, deferredFeature{x, f.d})
+	}
+	return out
 }
 
 type smpFeature struct{}
@@ -59,37 +102,36 @@ func (smpFeature) Enable(ctx context.Context) error {
 	return nil
 }
 
-// agxFeature hands the GPU's node to the device manager, once.
-type agxFeature struct{ d *dev.Device }
-
-var agxMu sync.Mutex // guards agxOff, agxPresent
-
-func (agxFeature) Name() string { return "agx" }
-func (agxFeature) Help() string {
-	return "start the GPU driver as gpu0 (stages 1-2: firmware boot, log; lsdev gpu0)"
+// deferredFeature hands a held device to the device manager, once.
+type deferredFeature struct {
+	f *deferred
+	d *dev.Device
 }
-func (agxFeature) State() string {
-	agxMu.Lock()
-	defer agxMu.Unlock()
+
+func (x deferredFeature) Name() string { return x.f.name }
+func (x deferredFeature) Help() string { return x.f.help }
+func (x deferredFeature) State() string {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
 	switch {
-	case !agxPresent:
-		return "no GPU in the device tree"
-	case agxOff != nil:
+	case !x.f.present:
+		return "not in the device tree"
+	case x.f.off != nil:
 		return "off"
 	}
-	return "on (lsdev gpu0)"
+	return "on"
 }
 
-func (a agxFeature) Enable(ctx context.Context) error {
-	agxMu.Lock()
-	defer agxMu.Unlock()
+func (x deferredFeature) Enable(ctx context.Context) error {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
 	switch {
-	case !agxPresent:
-		return errors.New("no GPU in the device tree")
-	case agxOff == nil:
+	case !x.f.present:
+		return errors.New("not in the device tree")
+	case x.f.off == nil:
 		return nil // already on
 	}
-	a.d.Add(*agxOff)
-	agxOff = nil
+	x.d.Add(*x.f.off)
+	x.f.off = nil
 	return nil
 }

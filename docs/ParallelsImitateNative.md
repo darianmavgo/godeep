@@ -1,7 +1,13 @@
 # Making Parallels imitate a native boot
 
-Status: proposal (2026-11-28). Nothing here is built yet. Each change says
-which files it touches and how to check it.
+Status (2026-11-28): **partly built** as `make parallelsnative` (docs/Parallels.md,
+"Two profiles"). Built: bootargs on board/virt (§4.1), `godeep.native`
+(§4.2), SMP off + `enable smp` (§4.3), the shared autorun and desktop
+(§4.4), `godeep.nonet` (§4.5), the cores and display-mode request (§4.6).
+Not built: RAM from `/memory` (§3.1, §4.6), the display beyond 1024x768
+(Parallels' GOP has one mode; needs a virtio-gpu PCI driver), and §5.
+parallelsnative uses the Mac's 10 cores rather than half, so it tests the
+same core count.
 
 A native boot of `bin/godeep-applem1.img` on this MacBook Pro flickered the
 console on, then crash-looped. Parallels is the fast loop: a boot takes

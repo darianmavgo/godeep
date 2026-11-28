@@ -139,7 +139,7 @@ endif
 # Control files so `make stop` can find this VM and press its power button.
 CONTROL = -pidfile bin/qemu-$(ARCH).pid -qmp unix:bin/qmp-$(ARCH).sock,server=on,wait=off
 
-.PHONY: check-crash check-desktop efiboot parallels-setup parallels check-parallels ssh-parallels wasm push hot check-usbnet check-pcie check-iommu check-hotplug check-linklocal test hosted kernel image qemu check-virt qemu-applem1 shot-applem1 check-applem1 native stop kill clean keys ssh
+.PHONY: wififw check-crash check-desktop efiboot parallels-setup parallels parallelsmax parallelsnative check-parallelsmax check-parallelsnative check-parallels ssh-parallels wasm push hot check-usbnet check-pcie check-iommu check-hotplug check-linklocal test hosted kernel image qemu check-virt qemu-applem1 shot-applem1 check-applem1 native stop kill clean keys ssh
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -568,6 +568,11 @@ check-applem1:
 	bin/fakem1n1-check check -smp 10 -secmmu -bootargs "godeep.smp godeep.nodesktop" -o bin/fakem1n1/secmmu -want "board:,10 of 10 cores,uptime"
 	bin/fakem1n1-check check -smp 4 -park wfi -bootargs "godeep.smp godeep.nodesktop" -o bin/fakem1n1/wfi -want "board:,1 of 4 cores,didn't start,uptime"
 
+# This Mac's Wi-Fi firmware (BCM4387), copied from macOS into
+# drivers/broadcom/brcmfmac/fw/ (gitignored). Run under macOS on the Mac.
+wififw:
+	tools/wififw.sh
+
 # The Mac itself: host tests, build bin/godeep-applem1.img, rehearse it on
 # QEMU (check-applem1), then install it on the godeep boot partition so m1n1
 # boots it directly. The install asks you to type "godeep" and for your
@@ -600,6 +605,15 @@ tamago-go:
 # the boot order and its first serial port on bin/parallels/serial.sock.
 PD_VM   ?= GoDeep
 PD_CPUS ?= 4
+# PD_MODE: the display mode efiboot sets (\godeep.mode on the boot disk):
+# max, or WxH (closest GOP mode); empty: the firmware's (1024x768).
+PD_MODE ?=
+# PD_HIRES: Parallels' high-resolution (Retina) video mode, on or off.
+PD_HIRES ?= off
+# BOOTARGS go into the tree's /chosen/bootargs (mkdtb -bootargs), the
+# same words make native gives m1n1: godeep.native, godeep.smp,
+# godeep.nodesktop, godeep.nonet.
+HOST_CPUS := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
 PD_DISK  = bin/parallels/boot.hdd
 EFI_CC   = clang --target=aarch64-windows -ffreestanding -fno-stack-protector -fno-builtin -mgeneral-regs-only -O2 -Wall
 
@@ -624,14 +638,34 @@ parallels-setup:
 # Build, copy onto the boot disk, (re)start the VM. Serial console: connect
 # to bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
 parallels: image efiboot
-	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -o bin/parallels/parallels.dtb
+	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb
 	@# a suspended VM ignores stop, and start would resume the old kernel
 	-@prlctl list -a | grep -q "suspended.* $(PD_VM)$$" && prlctl resume $(PD_VM) >/dev/null 2>&1; true
 	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
+	@# the VM's cores must match the tree's (CPU_ON on a missing core fails)
+	prlctl set $(PD_VM) --cpus $(PD_CPUS) --high-resolution $(PD_HIRES) >/dev/null
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(BOOTFILE) ::/godeep.img
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/parallels.dtb ::/parallels.dtb
+	@if [ -n "$(PD_MODE)" ]; then printf '%s' "$(PD_MODE)" > bin/parallels/godeep.mode && \
+	  mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/godeep.mode ::/godeep.mode; \
+	else mdel -i "$$(ls $(PD_DISK)/*.hds)" ::/godeep.mode 2>/dev/null; true; fi
 	prlctl start $(PD_VM)
+
+# Milestone: everything godeep can do inside Parallels, as far as the host
+# allows (docs/Parallels.md "parallelsmax"): every host core but two (macOS
+# keeps those), the largest display mode, Retina video, SMP and network on.
+# RAM stays 4 GB: board/virt's memory map is fixed (ParallelsImitateNative.md §4.6).
+PD_MAX_CPUS := $(shell n=$$(( $(HOST_CPUS) - 2 )); [ $$n -lt 1 ] && n=1; echo $$n)
+parallelsmax:
+	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MODE=max PD_HIRES=on BOOTARGS="$(BOOTARGS)"
+
+# As close to a native boot on this M1 Pro as Parallels gets
+# (docs/ParallelsImitateNative.md): the Mac's 10 cores, booted on one
+# (`enable smp` or godeep.smp starts the rest), its 3456x2234 panel, its
+# autorun and desktop. The network stays on (ssh); godeep.nonet removes it.
+parallelsnative:
+	@$(MAKE) -s parallels PD_CPUS=10 PD_MODE=3456x2234 PD_HIRES=on BOOTARGS="godeep.native $(BOOTARGS)"
 
 # The VM's address on Parallels' shared network (10.211.55.x): the newest
 # DHCP lease for its MAC. godeep answers ssh there directly, no forwarding.
@@ -652,12 +686,38 @@ check-parallels: parallels
 	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_CPUS)' -step 'lsdev cpus=>$(PD_CPUS) cores' \
 	  -step 'load:burn $(PD_CPUS) 10=>$(shell echo "$(PD_CPUS) - 0.5" | bc)' -step 'uptime=>up' \
 	  -step 'ifconfig=>dhcp from' \
-	  -step 'enable=>no optional features' -step 'desktop -n 1 -t 30 &=>desktop (%' -step 'ps=>term1'
+	  -step 'enable=>smp' -step 'desktop -n 1 -t 30 &=>desktop (%' -step 'ps=>term1'
 	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/desktop.png >/dev/null && echo "check-parallels: desktop screenshot: bin/parallels/desktop.png"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
 	  out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) cat proc:/version 2>&1) && break; sleep 2; done; \
 	  echo "$$out" | grep -q "GOMAXPROCS=$(PD_CPUS)" && echo "check-parallels: OK: ssh root@$(PD_IP)" || \
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
+
+# parallelsmax, checked: all of its cores busy, the display mode, network,
+# desktop.
+check-parallelsmax: parallelsmax
+	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock \
+	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_MAX_CPUS)' -step 'lsdev cpus=>$(PD_MAX_CPUS) cores' \
+	  -step 'load:burn $(PD_MAX_CPUS) 10=>$(shell echo "$(PD_MAX_CPUS) - 0.5" | bc)' \
+	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' \
+	  -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
+	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/max.png >/dev/null && echo "check-parallelsmax: screenshot: bin/parallels/max.png"
+
+# parallelsnative, checked over ssh (the console belongs to the desktop
+# autorun starts): one core at boot, the desktop up, `enable smp` starts
+# all 10, then a screenshot.
+PD_SSHRUN = for i in $$(seq 1 30); do out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) "$$1" 2>&1) && break; sleep 2; done; \
+	echo "$$out" | grep -q "$$2" && echo "check: OK: $$1 => $$2" || { echo "check: FAIL: $$1: want $$2, got: $$out"; exit 1; }
+check-parallelsnative: parallelsnative
+	@sleep 15
+	@set -- 'cat proc:/version' 'GOMAXPROCS=1'; $(PD_SSHRUN)
+	@set -- 'enable' 'smp off'; $(PD_SSHRUN)
+	@set -- 'dmesg' 'native mode (godeep.native)'; $(PD_SSHRUN)
+	@set -- 'ps' 'term1'; $(PD_SSHRUN)
+	@set -- 'lsdev fbcon' 'px'; $(PD_SSHRUN)
+	@set -- 'enable smp' 'smp: 10 cores'; $(PD_SSHRUN)
+	@set -- 'cat proc:/version' 'GOMAXPROCS=10'; $(PD_SSHRUN)
+	@prlctl capture $(PD_VM) --file bin/parallels/native.png >/dev/null && echo "check-parallelsnative: screenshot: bin/parallels/native.png"
 
 stop:
 	@tools/qemu-stop.sh
