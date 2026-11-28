@@ -1,4 +1,4 @@
-//go:build unix && !tamago
+//go:build unix && !godeep
 
 package ninep
 

@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && linkhwinit0 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -32,7 +32,7 @@ func mmu_switch(ttbr0 uint64)
 
 const tableArena = 0x4000 // tables from RamStart+16 KB up to the kernel text (as TamaGo)
 
-//go:linkname hwinit0 runtime/goos.Hwinit0
+//go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
 	fp_enable()
 	if e, ok := scanEarly(); ok && e.UART != 0 {

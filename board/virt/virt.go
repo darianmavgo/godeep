@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 // Package virt is the godeep board for QEMU's arm64 `virt` machine. On Apple
 // Silicon it runs under Hypervisor.framework (-accel hvf) at native speed.
@@ -10,11 +10,11 @@
 package virt
 
 import (
-	"runtime/goos"
+	"runtime/godeep"
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/usbarmory/tamago/arm64"
+	"godeep/arch/arm64"
 )
 
 // QEMU virt memory map (hw/arm/virt.c).
@@ -47,13 +47,13 @@ var UART0 = &PL011{Base: PL011_BASE}
 
 // Init runs early in runtime setup (after the MMU is on, before main).
 //
-//go:linkname Init runtime/goos.Hwinit1
+//go:linkname Init runtime/godeep.Hwinit1
 func Init() {
 	scanTree() // device addresses from the boot device tree (early.go)
 	CPU.Init()
 	CPU.EnableCache()
 	// The hypervisor programs CNTFRQ; just derive the ns multiplier from it.
-	CPU.InitGenericTimers(0, 0)
+	CPU.InitGenericTimers()
 	UART0.Init()
 	// A fault in a goroutine (nil pointer, bad address) panics in that
 	// goroutine, so p.Go's recover kills its process, not the kernel
@@ -71,17 +71,17 @@ func Init() {
 
 	// Sleep instead of spinning when the scheduler is idle.
 	initIdle()
-	goos.Idle = idle
+	godeep.Idle = idle
 
 	// Power off through PSCI instead of parking the core, so QEMU exits.
-	goos.Exit = func(int32) {
+	godeep.Exit = func(int32) {
 		psciPowerOff()
 		for {
 		}
 	}
 }
 
-//go:linkname nanotime runtime/goos.Nanotime
+//go:linkname nanotime runtime/godeep.Nanotime
 func nanotime() int64 {
 	return CPU.GetTime()
 }

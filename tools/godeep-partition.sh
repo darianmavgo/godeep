@@ -315,7 +315,7 @@ finish() {
 image_stale() { # missing, or older than any Go/assembly source that goes into it
 	[ ! -f "$IMAGE" ] && return 0
 	[ -n "$(find "$REPO/kernel" "$REPO/board/applem1" "$REPO/drivers" "$REPO/programs" \
-		"$REPO/cmd/godeep" "$REPO/third_party/tamago" -newer "$IMAGE" \
+		"$REPO/cmd/godeep" "$REPO/arch" -newer "$IMAGE" \
 		\( -name '*.go' -o -name '*.s' \) 2>/dev/null | head -1)" ]
 }
 

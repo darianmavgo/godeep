@@ -1,4 +1,4 @@
-//go:build !tamago
+//go:build !godeep
 
 // Package hosted provides host-OS shims so the kernel runs as a normal process.
 package hosted

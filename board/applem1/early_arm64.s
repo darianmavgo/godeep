@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 #include "textflag.h"
 
@@ -18,7 +18,7 @@ TEXT ·earlyFault(SB),NOSPLIT|NOFRAME,$0
 	CBNZ	R0, hang
 	MOVD	$1, R0
 	MOVD	R0, ·faultDepth(SB)
-	MOVD	runtime∕goos·RamStart(SB), R0
+	MOVD	runtime∕godeep·RamStart(SB), R0
 	ADD	$0x4000, R0, R0		// FAULT_STACK (early.go): 0x3000-0x4000 is free
 	MOVD	R0, RSP
 	BL	·earlyFaultGo(SB)

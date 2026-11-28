@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 package applem1
 
@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/usbarmory/tamago/arm64"
+	"godeep/arch/arm64"
 
 	"godeep/drivers/simplefb"
 	"godeep/kernel/fdt"

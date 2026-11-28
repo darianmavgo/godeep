@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && linkcpuinit && applem1
+//go:build godeep && arm64 && applem1
 
 #include "textflag.h"
 
@@ -39,7 +39,7 @@
 // cpuinit's absolute link address. Go assembles `MOVD $sym(SB)` as
 // PC-relative (ADRP+ADD), which yields the *running* address; a data word
 // holding the address keeps the link-time value wherever the image runs.
-DATA ·cpuinitLink+0(SB)/8, $cpuinit(SB)
+DATA ·cpuinitLink+0(SB)/8, $runtime∕godeep·CPUInit(SB)
 GLOBL ·cpuinitLink(SB), RODATA, $8
 
 DATA ·bootFDT+0(SB)/8, $0
@@ -47,7 +47,7 @@ GLOBL ·bootFDT(SB), NOPTR, $8
 DATA ·bootEL+0(SB)/8, $0
 GLOBL ·bootEL(SB), NOPTR, $8
 
-TEXT cpuinit(SB),NOSPLIT|NOFRAME,$0
+TEXT runtime∕godeep·CPUInit(SB),NOSPLIT|NOFRAME,$0
 start:
 	ADR	start, R1		// where cpuinit is running (PC-relative)
 	MOVD	R0, R19			// device tree from the boot loader (or 0)
@@ -199,7 +199,7 @@ no_fdt:
 	// Early exception vectors (early.go), until TamaGo's CPU.Init installs
 	// its own: 16 entries of "ldr x18, #8; br x18; .quad earlyFault" at
 	// RamStart+EARLY_VECTORS (2 KB aligned).
-	MOVD	runtime∕goos·RamStart(SB), R10
+	MOVD	runtime∕godeep·RamStart(SB), R10
 	ADD	$EARLY_VECTORS, R10, R10
 	MOVD	$·earlyFault(SB), R11
 	MOVD	R10, R12
@@ -228,8 +228,8 @@ vec:
 	// 1 GB Normal blocks; the early console's GB as Device. Same TCR as the
 	// final tables (48-bit VA, 4 KB granule), so RAM above 1 TB works.
 	// Hwinit0 adds the framebuffer (early.go mapEarly).
-	MOVD	runtime∕goos·RamStart(SB), R6
-	MOVD	runtime∕goos·RamSize(SB), R7
+	MOVD	runtime∕godeep·RamStart(SB), R6
+	MOVD	runtime∕godeep·RamSize(SB), R7
 	ADD	R6, R7, R7		// ramEnd
 	MOVD	$DMA_SIZE, R12
 	ADD	R12, R7, R7		// + the DMA region
@@ -296,14 +296,14 @@ no_console:
 	BOOTMARK('M')
 
 	// stack at the top of RAM, then start the Go runtime
-	MOVD	runtime∕goos·RamStart(SB), R1
+	MOVD	runtime∕godeep·RamStart(SB), R1
 	MOVD	R1, RSP
-	MOVD	runtime∕goos·RamSize(SB), R1
-	MOVD	runtime∕goos·RamStackOffset(SB), R2
+	MOVD	runtime∕godeep·RamSize(SB), R1
+	MOVD	runtime∕godeep·RamStackOffset(SB), R2
 	ADD	R1, RSP
 	SUB	R2, RSP
 	BOOTMARK('G')
-	B	_rt0_tamago_start(SB)
+	B	_rt0_godeep_start(SB)
 
 // bootlog_init keeps the previous boot's log (if this boot's half holds
 // one, it's the previous boot's: copy it to BOOTLOG_PREV) and starts an

@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -47,7 +47,7 @@ func scanTree() {
 	}
 	if e.GICD != 0 {
 		GICD_BASE, GICR_BASE = e.GICD, e.GICR
-		GIC.GICD, GIC.GICR = uint32(e.GICD), uint32(e.GICR)
+		GIC.GICD, GIC.GICR = e.GICD, e.GICR
 	}
 	rtcBase = e.RTC
 	if string(e.PSCI) == "smc" {

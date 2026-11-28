@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 package applem1
 
@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/usbarmory/tamago/arm64"
+	"godeep/arch/arm64"
 
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/simplefb"
@@ -36,7 +36,7 @@ const keyBuffer = 256
 
 var console *simplefb.Console
 
-//go:linkname printk runtime/goos.Printk
+//go:linkname printk runtime/godeep.Printk
 func printk(c byte) {
 	if console != nil {
 		console.Write([]byte{c})
@@ -145,7 +145,7 @@ func NewBoard() kernel.Board {
 		// ssdWrites is on), or on any USB stick formatted FAT32 with that label.
 		LogLabel: "GODEEPDATA",
 		// After halt has stopped every driver (the SSD shut its firmware
-		// down): goos.Exit powers off through the SMC, or keeps the screen.
+		// down): godeep.Exit powers off through the SMC, or keeps the screen.
 		PowerOff: func() { os.Exit(0) },
 		Pstore:   ring,
 	}

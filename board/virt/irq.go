@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -25,15 +25,15 @@ var pendingIRQ [32]uint32
 // Aff2..0 at 23:0; never IRM, bit 31, which MPIDR's RES1 bit 31 would set).
 var bootMPIDR uint64
 
-// SGI used to wake a core from WFI (goos.Wake).
+// SGI used to wake a core from WFI (godeep.Wake).
 const wakeSGI = 0
 
-// bootWoken is set when the boot core's exception acknowledged a wake-up
-// SGI. That core's IRQs are unmasked, so an SGI arriving after semasleep
-// checked its counter but before idle's WFI is taken (and acknowledged) at
-// once; idle checks this flag after masking IRQs, or the wake-up is lost
-// and the core sleeps until its next timer.
-var bootWoken uint32
+// coreWoken is set per core when irqTop acknowledges a wake-up SGI on a core
+// whose IRQs are unmasked. If an SGI arrives after semasleep/netpoll checked
+// its condition but before idle's WFI, irqTop acknowledges it immediately and
+// sets coreWoken[core]; idle checks this flag after masking IRQs so no wake-up
+// is ever lost.
+var coreWoken [maxCPUs]uint32
 
 // defined in irq_arm64.s
 func icc_iar0() uint64
@@ -71,9 +71,10 @@ func irqTop() bool {
 			atomic.OrUint32(&pendingIRQ[bank], bit)
 			relay = true
 		}
-		if id < 16 { // a wake-up SGI: see bootWoken
-			atomic.StoreUint32(&bootWoken, 1)
-			atomic.AddUint32(&cntSGI[coreIndex(bootMPIDR)], 1)
+		if id < 16 { // a wake-up SGI: see coreWoken
+			self := coreIndex(affinity(read_mpidr()))
+			atomic.StoreUint32(&coreWoken[self], 1)
+			atomic.AddUint32(&cntSGI[self], 1)
 		}
 		icc_eoir0(id)
 	}

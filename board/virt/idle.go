@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -6,7 +6,7 @@ import (
 	"math"
 	"sync/atomic"
 
-	"github.com/usbarmory/tamago/arm64/gic"
+	"godeep/arch/arm64/gic"
 )
 
 // GICv3: QEMU virt's (-machine virt,gic-version=3) unless the device tree
@@ -20,13 +20,9 @@ const (
 	// Virtual timer PPI (INTID 27).
 	VTIMER_IRQ = gic.FirstPPI + 11
 
-	// Upper bound on one idle sleep. Devices are interrupt-driven, so this
-	// is only a safety net, but with SMP it bounds a lost wake-up: an M
-	// parked in semasleep (no deadline) whose goos.Wake goes astray. Some
-	// still do under load (stop-the-world with 4 cores, cause not found);
-	// 100 ms instead of 1 s made a 1M-line pipeline 0.4-0.8 s instead of
-	// up to 1.6 s. Costs 10 wake-ups/s per idle core.
-	maxIdle = 100_000_000 // 100 ms
+	// Upper bound on one idle sleep (safety net; parked Ms and netpoll wake
+	// immediately via targeted SGI or timer deadline).
+	maxIdle = 1_000_000_000 // 1 s
 
 	// Deadlines closer than 1/minWFI s (50 µs) aren't slept on: the
 	// scheduler loops instead. Under QEMU HVF, a WFI whose virtual timer
@@ -57,7 +53,7 @@ func initIdle() {
 	GIC.EnableInterrupt(VTIMER_IRQ)
 }
 
-// idle is the runtime's idle hook (goos.Idle): sleep the core until the next
+// idle is the runtime's idle hook (godeep.Idle): sleep the core until the next
 // timer deadline instead of spinning. TamaGo's default only sleeps when there
 // is no deadline at all; with sleeping goroutines it busy-polls and burns a
 // full host core.
@@ -71,12 +67,13 @@ func idle(until int64) {
 	// and leaving WFI to sleep on. A wake-up taken before the mask is in
 	// bootWoken. Secondaries are masked all the time.
 	self := affinity(read_mpidr())
+	idx := coreIndex(self)
 	boot := self == bootMPIDR
-	atomic.AddUint32(&cntIdle[coreIndex(self)], 1)
+	atomic.AddUint32(&cntIdle[idx], 1)
 	if boot {
 		daif_mask_irq()
 		defer daif_unmask_irq() // pending device interrupts are taken here
-		if atomic.SwapUint32(&bootWoken, 0) != 0 {
+		if atomic.SwapUint32(&coreWoken[idx], 0) != 0 {
 			return
 		}
 	}

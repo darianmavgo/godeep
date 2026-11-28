@@ -1214,7 +1214,7 @@ func (bc *buildCtx) matchBuildTags(src []byte) bool {
 var knownOS = map[string]bool{
 	"aix": true, "android": true, "darwin": true, "dragonfly": true, "freebsd": true,
 	"hurd": true, "illumos": true, "ios": true, "js": true, "linux": true,
-	"netbsd": true, "openbsd": true, "plan9": true, "solaris": true, "tamago": true,
+	"netbsd": true, "openbsd": true, "plan9": true, "solaris": true, "godeep": true, "tamago": true,
 	"wasip1": true, "windows": true,
 }
 

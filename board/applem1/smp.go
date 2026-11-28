@@ -1,11 +1,11 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 package applem1
 
 import (
 	"fmt"
 	"runtime"
-	"runtime/goos"
+	"runtime/godeep"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -21,10 +21,10 @@ import (
 // an entry point there and sending SEV releases the core, which jumps to
 // it at EL2 with its MMU off. secondaryEntry (smp_arm64.s) drops it to EL1
 // like the boot core, loads the boot core's MMU, vectors and event-stream
-// setting, marks it alive and waits (WFE) for goos.Task to hand it an M.
+// setting, marks it alive and waits (WFE) for godeep.Task to hand it an M.
 // No PSCI, no GIC: there is nothing else to set up.
 //
-// Idle is WFE (idle.go); goos.Wake raises the target's wake flag and sends
+// Idle is WFE (idle.go); godeep.Wake raises the target's wake flag and sends
 // SEV, which ends every core's WFE. The event stream also ends it about
 // every 0.7 ms, so a core finds work stolen from another within that even
 // without a wake (on TamaGo an idle M keeps its P and polls).
@@ -43,7 +43,7 @@ var (
 var (
 	smpTask  [maxCPUs][4]uint64 // per core: pc (mstart, written last), sp, g, unused
 	smpAlive [maxCPUs]uint32
-	smpWoken [maxCPUs]uint32 // goos.Wake's flag, cleared by the core's idle
+	smpWoken [maxCPUs]uint32 // godeep.Wake's flag, cleared by the core's idle
 	smpN     uint32
 	smpNext  uint32
 )
@@ -212,9 +212,9 @@ func startSMP(root *fdt.Node) {
 	}
 	atomic.StoreUint32(&smpN, n)
 	atomic.StoreUint32(&smpNext, 1)
-	goos.ProcID = procID
-	goos.Task = task
-	goos.Wake = wake
+	godeep.ProcID = procID
+	godeep.Task = task
+	godeep.Wake = wake
 	blog("smp: GOMAXPROCS ")
 	blogDec(uint64(alive))
 	blog("\n")
@@ -232,7 +232,7 @@ var smpDead uint32
 //go:nosplit
 func procID() uint64 { return uint64(coreIndex()) }
 
-// task hands an M to the next started core (goos.Task).
+// task hands an M to the next started core (godeep.Task).
 //
 //go:nosplit
 func task(sp, _, gp, fn unsafe.Pointer) {
@@ -254,7 +254,7 @@ func task(sp, _, gp, fn unsafe.Pointer) {
 	}
 }
 
-// wake ends WFE on core procid (goos.Wake): its flag, then an event.
+// wake ends WFE on core procid (godeep.Wake): its flag, then an event.
 //
 //go:nosplit
 func wake(procid uint64) {

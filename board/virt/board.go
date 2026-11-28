@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"unsafe"
 
-	"github.com/usbarmory/tamago/arm64"
-	"github.com/usbarmory/tamago/arm64/gic"
+	"godeep/arch/arm64"
+	"godeep/arch/arm64/gic"
 
 	"godeep/drivers/qemu/fwcfg"
 	"godeep/drivers/simplefb"

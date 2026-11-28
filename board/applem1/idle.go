@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 package applem1
 
@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"math/bits"
 	"runtime"
-	"runtime/goos"
+	"runtime/godeep"
 	"sync/atomic"
 	"time"
 
@@ -64,13 +64,13 @@ func initIdle() {
 	write_cntkctl(read_cntkctl()&^(cntkctlEVNTI|cntkctlEVNTDIR) | uint64(n)<<4 | cntkctlEVNTEN)
 	evntPeriod = 1 << (n + 1)
 	idleBase = read_cntvct()
-	goos.Idle = idle
+	godeep.Idle = idle
 }
 
-// idle is the runtime's idle hook (goos.Idle). until == 0 means "no timer
+// idle is the runtime's idle hook (godeep.Idle). until == 0 means "no timer
 // pending": sleep maxIdle. With one core nothing but a timer can make a
 // goroutine runnable while it idles (no interrupts yet); with several,
-// goos.Wake (smp.go) also ends the sleep.
+// godeep.Wake (smp.go) also ends the sleep.
 func idle(until int64) {
 	end := nanotime() + maxIdle
 	if until > 0 && until < end {
@@ -82,7 +82,7 @@ func idle(until int64) {
 	woken := &smpWoken[core]
 	for nanotime() < end {
 		if atomic.SwapUint32(woken, 0) != 0 {
-			break // goos.Wake: there's work for this core
+			break // godeep.Wake: there's work for this core
 		}
 		wfe()
 		n++

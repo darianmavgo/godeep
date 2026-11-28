@@ -1,4 +1,4 @@
-//go:build tamago && !applem1
+//go:build godeep && !applem1
 
 package main
 

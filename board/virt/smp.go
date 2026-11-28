@@ -1,11 +1,11 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
 import (
 	"fmt"
 	"runtime"
-	"runtime/goos"
+	"runtime/godeep"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -14,7 +14,7 @@ import (
 )
 
 // SMP on QEMU virt (-smp N). The Go runtime on TamaGo already runs one M
-// per P and asks the board for each extra M through goos.Task; the board:
+// per P and asks the board for each extra M through godeep.Task; the board:
 //
 //   - starts every core in the device tree with PSCI CPU_ON at
 //     secondaryEntry (smp_arm64.s), which loads the boot core's MMU and
@@ -22,7 +22,7 @@ import (
 //     and sleeps (WFE) until Task hands it an M: a stack, g0 and mstart;
 //   - wakes the core's GIC redistributor and enables, there, the wake-up
 //     SGI and the virtual-timer PPI that end its WFI;
-//   - sets goos.ProcID (the core's affinity), goos.Task and goos.Wake (an
+//   - sets godeep.ProcID (the core's affinity), godeep.Task and godeep.Wake (an
 //     SGI that ends the target's WFI in idle), then GOMAXPROCS = cores.
 //
 // Secondaries never unmask IRQs: device interrupts stay routed to the boot
@@ -160,7 +160,7 @@ func startSMP() {
 
 	n := uint32(1)
 	var failed []string
-	// The boot core takes wake-up SGIs too (goos.Wake(boot) when work or a
+	// The boot core takes wake-up SGIs too (godeep.Wake(boot) when work or a
 	// stop-the-world waits for it): without SGI 0 enabled in its own
 	// redistributor it slept on until its next timer.
 	if base, ok := redistributor(self); ok {
@@ -206,9 +206,9 @@ func startSMP() {
 	}
 	atomic.StoreUint32(&smpN, n)
 	atomic.StoreUint32(&smpNext, 1)
-	goos.ProcID = procID
-	goos.Task = task
-	goos.Wake = wake
+	godeep.ProcID = procID
+	godeep.Task = task
+	godeep.Wake = wake
 	runtime.GOMAXPROCS(int(n))
 	info := fmt.Sprintf("%d cores", n)
 	if len(failed) > 0 {
@@ -217,12 +217,12 @@ func startSMP() {
 	setSMPInfo(info)
 }
 
-// procID is the core's affinity (goos.ProcID, stored in each M).
+// procID is the core's affinity (godeep.ProcID, stored in each M).
 //
 //go:nosplit
 func procID() uint64 { return affinity(read_mpidr()) }
 
-// task hands an M to the next waiting core (goos.Task): it runs fn
+// task hands an M to the next waiting core (godeep.Task): it runs fn
 // (mstart) on stack sp with g = gp. Ms are bound to Ps and never exit on
 // TamaGo, so with GOMAXPROCS = cores this runs once per secondary.
 //
@@ -240,7 +240,7 @@ func task(sp, _, gp, fn unsafe.Pointer) {
 	sev()
 }
 
-// wake ends WFI on the core with affinity procid (goos.Wake): a Group 0
+// wake ends WFI on the core with affinity procid (godeep.Wake): a Group 0
 // SGI. In ICC_SGI0R_EL1: Aff3 55:48, RS 47:44, Aff2 39:32, INTID 27:24,
 // Aff1 23:16, target list 15:0 (Aff0 & 15).
 //
@@ -255,7 +255,7 @@ func wake(procid uint64) {
 
 // Per-core counters (index: Aff0), shown by lsdev cpus.
 var (
-	cntWakeSent [maxCPUs]uint32 // goos.Wake aimed at the core
+	cntWakeSent [maxCPUs]uint32 // godeep.Wake aimed at the core
 	cntSGI      [maxCPUs]uint32 // wake-up SGIs it acknowledged
 	cntTimer    [maxCPUs]uint32 // idle timer expiries it acknowledged
 	cntIdle     [maxCPUs]uint32 // idle entries (WFI)

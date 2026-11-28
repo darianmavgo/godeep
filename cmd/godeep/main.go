@@ -1,7 +1,7 @@
-//go:build tamago
+//go:build godeep
 
-// Command godeep is the bare-metal kernel image (GOOS=tamago). The board is
-// chosen by GOARCH: board_arm64.go (QEMU virt) or board_amd64.go (QEMU microvm).
+// Command godeep is the bare-metal kernel image (GOOS=godeep). The board is
+// selected by build tag: board_arm64.go (virt/Parallels) or board_applem1.go (Apple Silicon).
 package main
 
 import (

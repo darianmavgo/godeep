@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && linkhwinit0 && !applem1
+//go:build godeep && arm64 && !applem1
 
 #include "textflag.h"
 

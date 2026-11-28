@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -8,13 +8,13 @@ import _ "unsafe"
 // RamStart+0x10000 (see TEXT_START in the Makefile); TamaGo's arm64 MMU
 // keeps its page tables at RamStart+0x4000..0x10000.
 //
-//go:linkname ramStart runtime/goos.RamStart
+//go:linkname ramStart runtime/godeep.RamStart
 var ramStart uint64 = DRAM_BASE
 
 // The Go heap gets the first 3.5 GB; the last 512 MB of QEMU's -m 4G is the
 // DMA region (outside the GC's reach), see DMA_BASE.
 //
-//go:linkname ramSize runtime/goos.RamSize
+//go:linkname ramSize runtime/godeep.RamSize
 var ramSize uint64 = 0xe0000000 // 3.5GB
 
 // DMA region: RAM the Go runtime doesn't know about.
@@ -32,5 +32,5 @@ const (
 	PSTORE_BASE = DMA_BASE + DMA_SIZE - PSTORE_SIZE
 )
 
-//go:linkname ramStackOffset runtime/goos.RamStackOffset
+//go:linkname ramStackOffset runtime/godeep.RamStackOffset
 var ramStackOffset uint64 = 0x100

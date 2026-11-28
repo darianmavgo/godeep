@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && applem1
+//go:build godeep && arm64 && applem1
 
 // Package applem1 is the godeep board for this MacBook Pro (14-inch 2021,
 // Apple M1 Pro, t6000, J316sAP), booted by m1n1 (directly or via U-Boot).
@@ -42,11 +42,11 @@ const (
 	BOOTLOG_SIZE = 0x2000
 )
 
-//go:linkname ramStart runtime/goos.RamStart
+//go:linkname ramStart runtime/godeep.RamStart
 var ramStart uint64 = RAM_START
 
-//go:linkname ramSize runtime/goos.RamSize
+//go:linkname ramSize runtime/godeep.RamSize
 var ramSize uint64 = RAM_SIZE
 
-//go:linkname ramStackOffset runtime/goos.RamStackOffset
+//go:linkname ramStackOffset runtime/godeep.RamStackOffset
 var ramStackOffset uint64 = 0x100

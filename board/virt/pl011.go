@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -68,7 +68,7 @@ func (u *PL011) Rx() (byte, bool) {
 
 // printk is where the Go runtime sends print/println/panic output.
 //
-//go:linkname printk runtime/goos.Printk
+//go:linkname printk runtime/godeep.Printk
 func printk(c byte) {
 	UART0.Tx(c)
 	pstoreRing.Load().WriteByte(c) // nil before NewBoard: no-op

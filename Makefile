@@ -2,10 +2,9 @@
 #
 #   make qemu              arm64 kernel on QEMU virt, HVF-accelerated (default; Apple Silicon)
 #   make qemu ACCEL=tcg    same, emulated (any host without HVF)
-#   make qemu ARCH=amd64   x86-64 kernel on QEMU microvm (emulated on Apple Silicon)
 #   make qemu EL2=1        arm64, entered at EL2 like m1n1 does on a real Mac (TCG only)
 #   make qemu BOOT=elf     arm64 ELF instead of the Linux-style Image (no device tree)
-#   make image             arm64 Image (bin/godeep-arm64.img) for QEMU, m1n1, U-Boot booti
+#   make image             arm64 Image (bin/godeep-arm64.img) for QEMU, Parallels, m1n1, U-Boot
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
 #   make qemu-applem1      that same Mac image on QEMU sbsa-ref (RAM at 1 TB) via tools/fakem1n1,
 #                          handed over like m1n1 does (EL2, E2H=1, relocation, m1n1-style tree)
@@ -23,19 +22,13 @@
 #   make stop              from another terminal: power godeep off cleanly (falls back to kill)
 #   make kill              from another terminal: kill QEMU immediately
 
-# TamaGo toolchain: https://github.com/usbarmory/tamago-go (set TAMAGO to its bin/go).
-# make tamago-go builds bin/tamago-go: a copy of ~/tamago-go with godeep's
-# runtime patch (third_party/tamago-go/godeep-runtime.patch: SMP wake-ups);
-# it's used once it exists, else ~/tamago-go as is.
-TAMAGO_SRC ?= $(HOME)/tamago-go
-TAMAGO ?= $(if $(wildcard $(CURDIR)/bin/tamago-go/bin/go),$(CURDIR)/bin/tamago-go/bin/go,$(TAMAGO_SRC)/bin/go)
-# godeepruntime: the toolchain has the patch's CPU-fault panics
-# (runtime·tamagoFault), so third_party/tamago's vectors can use them.
-GODEEP_RUNTIME_TAG = $(if $(wildcard $(dir $(TAMAGO))../src/runtime/sigpanic_tamago_arm64.s),$(comma)godeepruntime)
-comma := ,
-ARCH   ?= arm64
+# Bare-metal Go toolchain (GOOS=godeep GOARCH=arm64):
+# https://github.com/darianmavgo/goos-godeep-goarch-arm64
+GODEEP_GO_SRC ?= $(HOME)/goos-godeep-goarch-arm64
+GODEEP_GO     ?= $(if $(wildcard $(CURDIR)/bin/goos-godeep-goarch-arm64/bin/go),$(CURDIR)/bin/goos-godeep-goarch-arm64/bin/go,$(GODEEP_GO_SRC)/bin/go)
+ARCH          := arm64
 
-TAMAGO_ENV = GOOS=tamago GOOSPKG=github.com/usbarmory/tamago GOARCH=$(ARCH) GOEXPERIMENT=simd
+GODEEP_ENV = GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd
 # Serial console on stdio: ^C goes to the guest, Ctrl-A X quits QEMU.
 # QEMU_DISPLAY=cocoa opens a window on the ramfb framebuffer console (the
 # USB mouse drives it: click in the window to grab the mouse, Ctrl-Alt-G
@@ -43,22 +36,18 @@ TAMAGO_ENV = GOOS=tamago GOOSPKG=github.com/usbarmory/tamago GOARCH=$(ARCH) GOEX
 QEMU_DISPLAY ?= none
 SERIAL = -display $(QEMU_DISPLAY) -chardev stdio,id=con,mux=on,signal=off -serial chardev:con -monitor none -no-reboot
 
-ifeq ($(ARCH),arm64)
-BOARD       ?= virt
-# linkcpuinit: the board supplies the entry code (relocation, EL2 drop,
-#   device tree capture, early identity map)
-# linkhwinit0: and the MMU setup (kernel/pgtable: 4-level, 48-bit)
+BOARD ?= virt
 ifeq ($(BOARD),applem1)
 # board/applem1: RAM at DRAM base (1 TB) + 4 GB, kernel 1 MB in (mem.go,
 # entry_arm64.s IMAGE_BASE = TEXT_START - 0x1000)
 TEXT_START  := 0x10100100000
 RAM_BASE    := 0x10100000000
-TAMAGO_TAGS ?= linkcpuinit,linkhwinit0,applem1
+GODEEP_TAGS ?= applem1
 else
 # board/virt. TEXT_START = RAM base (0x40000000) + 0x10000
 TEXT_START  := 0x40010000
 RAM_BASE    := 0x40000000
-TAMAGO_TAGS ?= linkcpuinit,linkhwinit0
+GODEEP_TAGS ?=
 endif
 QEMU        ?= qemu-system-aarch64
 # BOOT=image (default): Linux-style Image, QEMU passes the device tree in x0
@@ -104,25 +93,13 @@ QEMU_NET    = -device ramfb -global virtio-mmio.force-legacy=false -device virti
 	-netdev user,id=net0,hostfwd=tcp:127.0.0.1:$(SSH_PORT)-:22,hostfwd=tcp:127.0.0.1:$(HTTP_PORT)-:80 -device virtio-net-device,netdev=net0 \
 	-fsdev local,id=share0,path=$(CURDIR),security_model=none,readonly=on -device virtio-9p-device,fsdev=share0,mount_tag=host
 QEMU_DEPS   := $(DISK) $(DISK_RW)
-else ifeq ($(ARCH),amd64)
-# board/microvm, flags mirror usbarmory/tamago-example (TARGET=microvm).
-# TEXT_START = amd64 ramStart + 0x10000. Needs -m 3G+ (RAM is mapped up to 0xb0000000).
-TEXT_START  := 0x10010000
-TAMAGO_TAGS ?= microvm
-QEMU        ?= qemu-system-x86_64
-# No KVM on macOS: TCG emulation with -cpu max.
-QEMU_FLAGS  ?= -machine microvm,x-option-roms=on,pit=off,pic=off,rtc=on \
-	-global virtio-mmio.force-legacy=false -cpu max -smp 1 -m 3G $(SERIAL)
-else
-$(error ARCH must be arm64 or amd64)
-endif
 
-TAMAGO_LDFLAGS ?= -s -w -T $(TEXT_START) -R 0x1000
+GODEEP_LDFLAGS ?= -s -w -T $(TEXT_START) -R 0x1000
 # NOGC=1: the kernel never runs the garbage collector (debug.SetGCPercent(-1)
 # before anything else; cmd/godeep). The heap only grows: until the board's
 # RAM runs out, then the runtime dies with "out of memory".
 ifneq ($(NOGC),)
-TAMAGO_LDFLAGS += -X main.noGC=1
+GODEEP_LDFLAGS += -X main.noGC=1
 endif
 ifeq ($(BOARD),applem1)
 KERNEL := bin/godeep-applem1.elf
@@ -131,7 +108,7 @@ else
 KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
-ifeq ($(ARCH)-$(BOOT),arm64-image)
+ifeq ($(BOOT),image)
 BOOTFILE := $(IMAGE)
 else
 BOOTFILE := $(KERNEL)
@@ -197,7 +174,7 @@ hosted: keys
 	./bin/godeep-hosted
 
 kernel: keys
-	$(TAMAGO_ENV) $(TAMAGO) build -tags "$(TAMAGO_TAGS)$(GODEEP_RUNTIME_TAG)" -trimpath -ldflags "$(TAMAGO_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
+	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
 image: kernel
 	go run ./tools/mkimage -ram $(RAM_BASE) -o $(IMAGE) $(KERNEL)
@@ -359,13 +336,11 @@ check-uas:
 # started (board/virt/smp.go), a CPU-bound program on as many goroutines
 # makes QEMU use more than (cores - 1.5) host cores, and the shell still
 # answers under that load.
-# CPU faults in a goroutine panic in it (third_party/tamago-go README: CPU
-# faults as panics): each kind of fault kills only its process, again and
-# again; a program recovers from one; 8000 recovered with GC running; then
-# timers and the shell still work. Needs bin/tamago-go (make tamago-go).
+# CPU faults in a goroutine panic in it (GOOS=godeep sigpanic): each kind of
+# fault kills only its process, again and again; a program recovers from one;
+# 4000 recovered with GC running; then timers and the shell still work.
 check-crash:
 	@$(MAKE) -s image
-	@test -n "$(GODEEP_RUNTIME_TAG)" || { echo "check-crash: needs bin/tamago-go with the runtime patch (make tamago-go)"; exit 1; }
 	go run ./tools/qemucheck -log bin/qemucheck-crash.log -timeout 120s \
 	  -step 'crash panic=>panic: crash: on purpose' -step 'crash nil=>nil pointer dereference' \
 	  -step 'crash nil=>nil pointer dereference' -step 'crash write=>nil pointer dereference' \
@@ -590,17 +565,14 @@ native:
 	@$(MAKE) -s check-applem1
 	BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install $(if $(DRY),--dry-run)
 
-# The patched TamaGo toolchain (about a minute): a shared clone of
-# $(TAMAGO_SRC) at the same commit, the patch, make.bash. It won't touch an
-# existing bin/tamago-go: delete that first to rebuild.
-tamago-go:
-	@test ! -e bin/tamago-go || { echo "bin/tamago-go exists: delete it to rebuild"; exit 1; }
+# Build the GOOS=godeep GOARCH=arm64 toolchain from $(GODEEP_GO_SRC) into
+# bin/goos-godeep-goarch-arm64 (about a minute).
+goos-godeep-goarch-arm64:
+	@test ! -e bin/goos-godeep-goarch-arm64 || { echo "bin/goos-godeep-goarch-arm64 exists: delete it to rebuild"; exit 1; }
 	@mkdir -p bin && echo "module godeep-bin // keeps bin/ (this toolchain's sources) out of godeep's ./..." > bin/go.mod
-	git clone -q --shared $(TAMAGO_SRC) bin/tamago-go
-	git -C bin/tamago-go -c advice.detachedHead=false checkout -q $$(git -C $(TAMAGO_SRC) rev-parse HEAD)
-	git -C bin/tamago-go apply $(CURDIR)/third_party/tamago-go/godeep-runtime.patch
-	cd bin/tamago-go/src && ./make.bash >/dev/null
-	@echo "bin/tamago-go: TamaGo with godeep's runtime patch (now the default TAMAGO)"
+	git clone -q --shared $(GODEEP_GO_SRC) bin/goos-godeep-goarch-arm64
+	cd bin/goos-godeep-goarch-arm64/src && ./make.bash >/dev/null
+	@echo "bin/goos-godeep-goarch-arm64: GOOS=godeep GOARCH=arm64 toolchain ready"
 
 # Parallels Desktop (docs/Parallels.md): the same arm64 Image, loaded by
 # tools/efiboot (a UEFI app: clang --target=aarch64-windows + lld-link,

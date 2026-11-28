@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && !applem1
+//go:build godeep && arm64 && !applem1
 
 package virt
 
@@ -25,7 +25,7 @@ var drbg struct {
 	seed [32]byte
 }
 
-//go:linkname initRNG runtime/goos.InitRNG
+//go:linkname initRNG runtime/godeep.InitRNG
 func initRNG() {
 	c := CPU.Counter()
 	for i := 0; i < 4; i++ {
@@ -33,7 +33,7 @@ func initRNG() {
 	}
 }
 
-//go:linkname getRandomData runtime/goos.GetRandomData
+//go:linkname getRandomData runtime/godeep.GetRandomData
 func getRandomData(b []byte) {
 	var counter uint64
 	var block [aes.BlockSize]byte

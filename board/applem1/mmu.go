@@ -1,4 +1,4 @@
-//go:build tamago && arm64 && linkhwinit0 && applem1
+//go:build godeep && arm64 && applem1
 
 package applem1
 
@@ -31,7 +31,7 @@ func mmu_switch(ttbr0 uint64)
 
 const tableArena = 0x4000
 
-//go:linkname hwinit0 runtime/goos.Hwinit0
+//go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
 	fp_enable()
 	blog("\nhwinit0\n") // after the entry code's letters (bootlog.go)
