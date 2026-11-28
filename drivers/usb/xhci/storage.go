@@ -222,7 +222,10 @@ func (k *Disk) bulk(ctx context.Context, ep *bulkEP, phys uint64, n int, in bool
 	}
 	switch c := e.code(); c {
 	case ccSuccess, ccShort:
-		return n - e.residual(), nil
+		// A residual larger than the request (a confused controller) must
+		// not go negative: bot slices the data buffer with this count.
+		// Interrupt IN already clamps the same way.
+		return max(0, n-e.residual()), nil
 	case ccStall:
 		k.statMu.Lock()
 		k.stalls++

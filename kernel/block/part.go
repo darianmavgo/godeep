@@ -83,21 +83,33 @@ func gpt(ctx context.Context, d Device, hdr []byte) ([]*Partition, error) {
 		return nil, errors.New("block: GPT header checksum mismatch")
 	}
 	entLBA, num, esize := le.Uint64(hdr[72:]), le.Uint32(hdr[80:]), le.Uint32(hdr[84:])
-	if esize < 128 || num > 1024 {
+	// UEFI requires the entry size to be a multiple of 128. Cap it so a
+	// corrupt header cannot ask for a multi-gigabyte entry array. The old
+	// num*esize product was a uint32, so it also wrapped and checksummed
+	// the wrong prefix.
+	const maxGPTEntSize = 4096
+	if esize < 128 || esize > maxGPTEntSize || esize%128 != 0 || num > 1024 {
 		return nil, fmt.Errorf("block: GPT with %d entries of %d bytes", num, esize)
 	}
+	total := uint64(num) * uint64(esize)
 	bs := uint64(d.BlockSize())
-	n := (uint64(num)*uint64(esize) + bs - 1) / bs
+	if bs == 0 {
+		return nil, errors.New("block: GPT on a device with no block size")
+	}
+	n := (total + bs - 1) / bs
 	ents := make([]byte, n*bs)
 	if err := d.ReadBlocks(ctx, entLBA, ents); err != nil {
 		return nil, err
 	}
-	if crc32.ChecksumIEEE(ents[:num*esize]) != le.Uint32(hdr[88:]) {
+	if uint64(len(ents)) < total || crc32.ChecksumIEEE(ents[:total]) != le.Uint32(hdr[88:]) {
 		return nil, errors.New("block: GPT entry array checksum mismatch")
 	}
 	var parts []*Partition
 	for i := uint32(0); i < num; i++ {
-		e := ents[i*esize:]
+		e := ents[uint64(i)*uint64(esize):]
+		if len(e) < 128 {
+			return nil, fmt.Errorf("block: GPT entry %d is short", i)
+		}
 		typ := guid(e[:16])
 		if typ == "00000000-0000-0000-0000-000000000000" {
 			continue

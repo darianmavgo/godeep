@@ -81,6 +81,28 @@ func TestLimitAndBadPaths(t *testing.T) {
 	}
 }
 
+func TestRejectsNegativeRange(t *testing.T) {
+	f := New("ram")
+	if err := f.WriteFile("a", []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt("a", []byte("x"), -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("negative offset: %v", err)
+	}
+	if _, err := f.WriteAt("a", []byte("x"), 1<<63-1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("offset overflow: %v", err)
+	}
+	if err := f.Truncate("a", -5); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("negative size: %v", err)
+	}
+	if f.Used() != 2 {
+		t.Fatalf("used %d", f.Used())
+	}
+	if b, err := fs.ReadFile(f, "a"); err != nil || string(b) != "hi" {
+		t.Fatalf("file changed: %q %v", b, err)
+	}
+}
+
 func TestConcurrent(t *testing.T) {
 	f := New("ram")
 	var wg sync.WaitGroup

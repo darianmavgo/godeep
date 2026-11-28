@@ -393,11 +393,32 @@ func (t *TTY) discipline(in <-chan byte) {
 }
 
 // deliver queues an event for ReadLine; false if the TTY was closed.
+//
+// It must not block. This goroutine is also what reads the keyboard, so a
+// full typeahead queue (nothing is calling ReadLine, for instance a
+// foreground program that ignores stdin) would sit here forever and never
+// see ^C. A full queue drops the oldest event to make room.
 func (t *TTY) deliver(ev event) bool {
+	select {
+	case <-t.stop:
+		return false
+	default:
+	}
+	select {
+	case t.lines <- ev:
+		return true
+	default:
+	}
+	select {
+	case <-t.lines:
+	default:
+	}
 	select {
 	case t.lines <- ev:
 		return true
 	case <-t.stop:
 		return false
+	default:
+		return true
 	}
 }

@@ -3,6 +3,10 @@ package block
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -58,6 +62,36 @@ func TestGPT(t *testing.T) {
 	if _, _, err := Partitions(context.Background(), d); err == nil {
 		t.Fatal("corrupt GPT accepted")
 	}
+}
+
+func TestGPTRejectsHugeEntrySize(t *testing.T) {
+	const bs = 512
+	img := make([]byte, 2*bs)
+	h := img[bs : bs+92]
+	copy(h, "EFI PART")
+	binary.LittleEndian.PutUint32(h[12:], 92)
+	binary.LittleEndian.PutUint32(h[80:], 1024)  // entries
+	binary.LittleEndian.PutUint32(h[84:], 1<<20) // 1 MiB each: a gigabyte of entries
+	binary.LittleEndian.PutUint32(h[16:], crc32.ChecksumIEEE(h))
+	d := &mem{bs: bs, data: img}
+	_, _, err := Partitions(context.Background(), readLimit{d, 4096})
+	if err == nil || !strings.Contains(err.Error(), "entries of") {
+		t.Fatalf("huge entry array: %v", err)
+	}
+}
+
+// readLimit panics if a partition scan tries to pull a huge entry array
+// into memory. The header itself is two blocks.
+type readLimit struct {
+	*mem
+	max int
+}
+
+func (r readLimit) ReadBlocks(ctx context.Context, lba uint64, p []byte) error {
+	if len(p) > r.max {
+		panic(fmt.Sprintf("read of %d bytes", len(p)))
+	}
+	return r.mem.ReadBlocks(ctx, lba, p)
 }
 
 func TestMBR(t *testing.T) {

@@ -395,17 +395,31 @@ func (f *FS) addEntry(dir *node, name string, attr byte, cluster, size uint32) (
 			run = 0
 		}
 	}
-	if run < need {
+	// One cluster may not hold the name (a 255-character name is 21 entries;
+	// a 512-byte cluster holds 16). Keep allocating until the free run,
+	// extended by the new zeroed clusters, is long enough.
+	slots := int(f.clusterLen / 32)
+	for run < need {
 		if dir.root && f.bits != 32 {
 			return nil, errors.New("fat: root directory full")
 		}
-		// grow the directory by a (zeroed) cluster
+		if slots < 1 {
+			return nil, errors.New("fat: bad cluster size")
+		}
 		c, err := f.alloc()
 		if err != nil {
 			return nil, err
 		}
-		ch, _ := dir.clusters()
+		ch, err := dir.clusters()
+		if err != nil || len(ch) == 0 {
+			f.freeChain(c)
+			if err != nil {
+				return nil, err
+			}
+			return nil, errors.New("fat: directory has no cluster")
+		}
 		if err := f.set(ch[len(ch)-1], c); err != nil {
+			f.freeChain(c)
 			return nil, err
 		}
 		dir.chain = nil
@@ -415,6 +429,7 @@ func (f *FS) addEntry(dir *node, name string, attr byte, cluster, size uint32) (
 		if run == 0 {
 			start = len(raw) - int(f.clusterLen)
 		}
+		run += slots
 	}
 	var offs []int64
 	for k, e := range ents {
@@ -464,8 +479,11 @@ func (f *FS) grow(n *node, size int64) error {
 }
 
 func (f *FS) writeData(n *node, p []byte, off int64) (int, error) {
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
 	end := off + int64(len(p))
-	if end > 0xffffffff {
+	if end < off || end > 0xffffffff {
 		return 0, errors.New("fat: files are limited to 4 GB")
 	}
 	if err := f.grow(n, end); err != nil {
@@ -482,8 +500,9 @@ func (f *FS) writeData(n *node, p []byte, off int64) (int, error) {
 		}
 	}
 	k, err := f.writeAt(n, p, off)
-	if end > int64(n.size) {
-		n.size = uint32(end)
+	// A short write must not advertise bytes that never landed.
+	if wrote := off + int64(k); wrote > int64(n.size) {
+		n.size = uint32(wrote)
 	}
 	if uerr := f.update(n); err == nil {
 		err = uerr
@@ -496,12 +515,19 @@ func (f *FS) writeAt(n *node, p []byte, off int64) (int, error) {
 	done := 0
 	for done < len(p) {
 		i := (off + int64(done)) / f.clusterLen
+		if i < 0 || i >= int64(len(n.chain)) {
+			return done, io.ErrUnexpectedEOF
+		}
 		in := (off + int64(done)) % f.clusterLen
 		m := min(int64(len(p)-done), f.clusterLen-in)
-		if _, err := f.w.WriteAt(p[done:done+int(m)], f.clusterOff(n.chain[i])+in); err != nil {
+		nw, err := f.w.WriteAt(p[done:done+int(m)], f.clusterOff(n.chain[i])+in)
+		done += nw
+		if err != nil {
 			return done, err
 		}
-		done += int(m)
+		if nw < int(m) {
+			return done, io.ErrShortWrite
+		}
 	}
 	return done, nil
 }
@@ -607,6 +633,9 @@ func (f *FS) ReadAt(name string, p []byte, off int64) (int, error) {
 }
 
 func (f *FS) truncate(n *node, size int64) error {
+	if size < 0 || size > 0xffffffff {
+		return fs.ErrInvalid
+	}
 	switch {
 	case size == 0:
 		if err := f.freeChain(n.cluster); err != nil {

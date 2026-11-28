@@ -121,6 +121,113 @@ func TestWrite(t *testing.T) {
 	}
 }
 
+// A 255-character name needs 21 directory entries. FAT32 test images use
+// 512-byte clusters (16 entries). Filling a directory until only a few
+// slots remain used to grow it by one cluster and then write past the
+// chain.
+func TestLongNameGrowsDirectory(t *testing.T) {
+	f, m := writable(t, "fat32.img.gz")
+	if f.clusterLen != 512 {
+		t.Fatalf("cluster %d, want 512 so one cluster cannot hold the name", f.clusterLen)
+	}
+	if err := f.Mkdir("d"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		if err := f.WriteFile(fmt.Sprintf("d/f%d.txt", i), []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	long := strings.Repeat("a", 255)
+	if err := f.WriteFile("d/"+long, []byte("hello")); err != nil {
+		t.Fatal(err)
+	}
+	g, err := New(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := fs.ReadFile(g, "d/"+long)
+	if err != nil || string(b) != "hello" {
+		t.Fatalf("long name: %q %v", b, err)
+	}
+	fsck(t, m)
+}
+
+// gate fails the first non-zero write larger than a directory entry, after
+// setup writes have been allowed through.
+type gate struct {
+	m    *memImage
+	fail bool
+}
+
+func (g *gate) ReadAt(p []byte, off int64) (int, error) { return g.m.ReadAt(p, off) }
+func (g *gate) WriteAt(p []byte, off int64) (int, error) {
+	if g.fail && len(p) > 32 {
+		for _, b := range p {
+			if b != 0 {
+				return 0, errors.New("injected")
+			}
+		}
+	}
+	return g.m.WriteAt(p, off)
+}
+
+func TestWriteAtFailureDoesNotInflateSize(t *testing.T) {
+	r := image(t, "fat32.img.gz")
+	b := make([]byte, r.Len())
+	r.ReadAt(b, 0)
+	g := &gate{m: &memImage{b}}
+	f, err := NewWritable(g, g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WriteFile("a.txt", []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	g.fail = true
+	if _, err := f.WriteAt("a.txt", bytes.Repeat([]byte{1}, 40), 0); err == nil {
+		t.Fatal("write reported success")
+	}
+	got, err := fs.ReadFile(f, "a.txt")
+	if err != nil || string(got) != "hi" {
+		t.Fatalf("after a failed write: %q %v", got, err)
+	}
+}
+
+func TestReadAtRejectsNegative(t *testing.T) {
+	f, _ := writable(t, "fat16.img.gz")
+	if err := f.WriteFile("a.txt", []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ReadAt("a.txt", make([]byte, 2), -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("negative read: %v", err)
+	}
+	got, err := fs.ReadFile(f, "a.txt")
+	if err != nil || string(got) != "hi" {
+		t.Fatalf("file changed: %q %v", got, err)
+	}
+}
+
+func TestWriteRejectsBadRange(t *testing.T) {
+	f, _ := writable(t, "fat16.img.gz")
+	if err := f.WriteFile("a.txt", []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteAt("a.txt", []byte("x"), -1); err == nil {
+		t.Fatal("negative offset accepted")
+	}
+	if err := f.Truncate("a.txt", -1); err == nil {
+		t.Fatal("negative size accepted")
+	}
+	if err := f.Truncate("a.txt", 1<<32); err == nil {
+		t.Fatal("size past 4GB accepted")
+	}
+	got, err := fs.ReadFile(f, "a.txt")
+	if err != nil || string(got) != "hi" {
+		t.Fatalf("file changed: %q %v", got, err)
+	}
+}
+
 func TestFAT12StaysReadOnly(t *testing.T) {
 	r := image(t, "fat12.img.gz")
 	f, err := NewWritable(r, nil)

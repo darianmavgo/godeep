@@ -379,6 +379,7 @@ func waitJobs(ctx context.Context, env Env, js []*job, kill bool) error {
 		intr = env.TTY.Interrupts()
 	}
 	var last error
+	interrupted := false
 	for _, j := range js {
 		for _, p := range j.procs {
 		wait:
@@ -390,6 +391,9 @@ func waitJobs(ctx context.Context, env Env, js []*job, kill bool) error {
 					if !kill {
 						return errInterrupted
 					}
+					// ^C of a foreground job is an interrupt, not a
+					// successful exit. Kill, then report 130 once it dies.
+					interrupted = true
 					for _, q := range j.procs {
 						q.Kill()
 					}
@@ -401,6 +405,9 @@ func waitJobs(ctx context.Context, env Env, js []*job, kill bool) error {
 		last = quiet(j.procs[len(j.procs)-1].Err())
 	}
 	env.Sh.prune()
+	if interrupted {
+		return errInterrupted
+	}
 	return last
 }
 

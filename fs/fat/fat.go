@@ -245,6 +245,9 @@ func (n *node) readAt(p []byte, off int64) (int, error) {
 	if n.isDir() {
 		return 0, errors.New("fat: is a directory")
 	}
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
 	if off >= int64(n.size) {
 		return 0, io.EOF
 	}

@@ -131,7 +131,9 @@ func max2(a, b time.Duration) time.Duration {
 	return b
 }
 
-func fmtRTT(d time.Duration) string { return fmt.Sprintf("%.3fms", float64(d)/float64(time.Millisecond)) }
+func fmtRTT(d time.Duration) string {
+	return fmt.Sprintf("%.3fms", float64(d)/float64(time.Millisecond))
+}
 
 // nc connects stdin and stdout to a TCP connection: dialed (nc HOST PORT)
 // or the first one accepted (nc -l PORT). At the end of stdin it closes
@@ -225,12 +227,18 @@ func nc(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		}
 		return err
 	case <-intr:
+		release()
+		conn.Close()
+		<-recvd
+		// The shell's own context is not cancelled by ^C, so ctx.Err()
+		// here would be nil and the command would look successful.
+		return errInterrupted
 	case <-ctx.Done():
+		release()
+		conn.Close()
+		<-recvd
+		return ctx.Err()
 	}
-	release()
-	conn.Close()
-	<-recvd
-	return ctx.Err()
 }
 
 // acceptOne waits for one connection; ^C or ctx stops the wait.
@@ -363,7 +371,7 @@ func ncUDP(ctx context.Context, env Env, p *proc.Proc, n cap.Net, listen bool, a
 		case <-quiet:
 			return nil
 		case <-intr:
-			return nil
+			return errInterrupted
 		case <-ctx.Done():
 			return ctx.Err()
 		}
