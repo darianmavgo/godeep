@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -205,6 +206,20 @@ func TestMount9pAndUmount(t *testing.T) {
 	}
 	if err := cat(ctx, env, nil, []string{"dev:/seed.txt"}); err == nil {
 		t.Fatal("cat after umount should fail")
+	}
+
+	// A namespace view cannot mount. The command must not claim it did.
+	view := env
+	view.FS = ns.View(nil, true)
+	before = len(out.String())
+	if err := mount9pCmd(ctx, view, nil, []string{"10.0.2.2:5640", "extra"}); !errors.Is(err, vfs.ErrPermission) {
+		t.Fatalf("mount on a view: %v", err)
+	}
+	if strings.Contains(out.String()[before:], "mounted") {
+		t.Fatal("view mount claimed success")
+	}
+	if err := cat(ctx, env, nil, []string{"extra:/seed.txt"}); err == nil {
+		t.Fatal("view mount created a volume")
 	}
 }
 

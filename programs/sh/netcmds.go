@@ -115,6 +115,12 @@ func mount9pCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 		tr.Close()
 		return err
 	}
+	// A namespace view ignores Mount. Saying "mounted" would leave the
+	// caller with a live connection and no volume.
+	if !env.FS.CanMount() {
+		c.Close()
+		return fmt.Errorf("mount9p: %w", vfs.ErrPermission)
+	}
 	env.FS.Mount(name, c)
 	mode := "ro"
 	if vfs.IsWritable(c) {

@@ -194,6 +194,20 @@ func TestWriteAtFailureDoesNotInflateSize(t *testing.T) {
 	}
 }
 
+func TestReadAtRejectsNegative(t *testing.T) {
+	f, _ := writable(t, "fat16.img.gz")
+	if err := f.WriteFile("a.txt", []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ReadAt("a.txt", make([]byte, 2), -1); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("negative read: %v", err)
+	}
+	got, err := fs.ReadFile(f, "a.txt")
+	if err != nil || string(got) != "hi" {
+		t.Fatalf("file changed: %q %v", got, err)
+	}
+}
+
 func TestWriteRejectsBadRange(t *testing.T) {
 	f, _ := writable(t, "fat16.img.gz")
 	if err := f.WriteFile("a.txt", []byte("hi")); err != nil {
