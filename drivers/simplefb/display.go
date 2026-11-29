@@ -39,7 +39,7 @@ func (c *Console) Resume() {
 	c.fb, c.screen = c.screen, nil
 	c.ptrShown, c.under = false, nil // those pixels were the shadow's
 	c.curShown = false
-	c.fb.fill(0, c.fb.Height, c.bg)
+	c.paintChrome()
 	c.redraw()
 	c.showCursor()
 	c.showPointer()

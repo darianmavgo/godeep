@@ -18,6 +18,7 @@ import (
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
+	"godeep/kernel/fdt"
 	"godeep/kernel/ipc"
 	"godeep/kernel/irq"
 	"godeep/kernel/klog"
@@ -34,8 +35,9 @@ type Env struct {
 	Table   *proc.Table
 	TTY     *tty.TTY
 	Boot    time.Time
-	Dev     *dev.Manager
-	IRQ     *irq.Bridge    // nil on boards without interrupts (hosted)
+	Dev        *dev.Manager
+	DeviceTree *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
+	IRQ        *irq.Bridge    // nil on boards without interrupts (hosted)
 	DMA     *dma.Allocator // nil on boards without a DMA region
 	Net     cap.Net        // nil if the board has no network
 	FS      *vfs.NS        // volumes: ram, disks and partitions
@@ -217,7 +219,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "host", "get", "curl", "ping", "nc", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "host", "get", "curl", "ping", "nc", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
 		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
 	}
 	fmt.Fprintln(w, "\t")

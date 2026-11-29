@@ -135,6 +135,13 @@ func (f *Face) get(r rune, s Style) *glyph {
 	return g
 }
 
+// Raster returns the cached anti-aliased coverage mask, offset from the pen
+// at (x, y+Ascent), and horizontal advance for r. The mask is read-only.
+func (f *Face) Raster(r rune, s Style) (mask *image.Alpha, off image.Point, advance int) {
+	g := f.get(r, s)
+	return g.mask, g.off, g.advance
+}
+
 // Glyph draws r with its pen at x and the line's top at y (the baseline is
 // y + Ascent), blending fg over what's there, clipped to clip and to the
 // pixel buffer (stride bytes per row, B, G, R, X). It returns the advance.

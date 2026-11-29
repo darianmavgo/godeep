@@ -162,6 +162,7 @@ func NewBoard() kernel.Board {
 		Mem:  unsafe.Slice((*byte)(unsafe.Pointer(uintptr(DMA_BASE+FDT_RESERVE))), DMA_SIZE-FDT_RESERVE-PSTORE_SIZE),
 	})
 	if root != nil {
+		b.DeviceTree = root
 		b.Devices = fromFDT(root)
 		if kbd, ok := keyboard(root, in); ok {
 			b.Devices = withNode(b.Devices, kbd)

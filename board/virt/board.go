@@ -132,7 +132,7 @@ func NewBoard() kernel.Board {
 			consoleIn <- autorun[i] // before the console reads it: 256 bytes of room
 		}
 	}
-	nodes, source := devices()
+	nodes, root, source := devices()
 	noteVirtio(nodes)
 	for _, n := range nodes {
 		if n.Compatible == "arm,pl011" && len(n.Reg) > 0 && uintptr(n.Reg[0].Base) == UART0.Base && len(n.IRQ) > 0 {
@@ -177,6 +177,7 @@ func NewBoard() kernel.Board {
 		IRQ:        Bridge,
 		DMA:        alloc,
 		Devices:    nodes,
+		DeviceTree: root,
 		LogLabel:   "GODEEPDATA", // like the Mac: a disk with that FAT32 label gets the log
 		Pstore:     ring,
 		KexecCheck: kexecCheck,

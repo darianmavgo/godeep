@@ -22,10 +22,10 @@ var boardOwned = map[string]bool{
 	"fixed-clock": true, "qemu,platform": true,
 }
 
-// devices returns the device list and a description of where it came from:
-// the boot loader's device tree when booted as an Image, else a static list
-// matching QEMU virt (ELF boot passes no device tree).
-func devices() ([]dev.Node, string) {
+// devices returns the device list, the parsed FDT root (nil for ELF boot), and
+// a description of where they came from: the boot loader's device tree when
+// booted as an Image, else a static list matching QEMU virt.
+func devices() ([]dev.Node, *fdt.Node, string) {
 	if bootFDT != 0 {
 		size := uint32(0)
 		hdr := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(bootFDT))), 8)
@@ -42,11 +42,11 @@ func devices() ([]dev.Node, string) {
 			if m := root.Strings("model"); len(m) > 0 {
 				model = m[0] + ", "
 			}
-			return nodes, fmt.Sprintf("%sdevice tree from boot loader (%d devices)", model, len(nodes))
+			return nodes, root, fmt.Sprintf("%sdevice tree from boot loader (%d devices)", model, len(nodes))
 		}
-		return staticDevices(), "device tree invalid (" + err.Error() + "), static device list"
+		return staticDevices(), nil, "device tree invalid (" + err.Error() + "), static device list"
 	}
-	return staticDevices(), "no device tree (ELF boot), static device list"
+	return staticDevices(), nil, "no device tree (ELF boot), static device list"
 }
 
 // virtioKinds names virtio devices by ID (net0, rng0).

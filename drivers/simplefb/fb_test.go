@@ -59,6 +59,42 @@ func TestFormatsAndScroll(t *testing.T) {
 	}
 }
 
+func TestStyledTokyoNightConsole(t *testing.T) {
+	for _, form := range []Format{X8R8G8B8, X2R10G10B10, R5G6B5} {
+		fb := newFB(1024, 600, form)
+		c, err := NewConsole(fb, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.styled {
+			t.Fatalf("%s: expected styled Tokyo Night mode", form)
+		}
+		fmt.Fprint(c, "\x1b[1;34mgodeep 0.1.0\x1b[0m \x1b[32mOK\x1b[0m \x1b[4munderline\x1b[0m \x1b[38;5;214m256\x1b[0m \x1b[38;2;122;162;247mrgb\x1b[0m\n")
+		_, rows := c.Size()
+		for i := 0; i < rows+10; i++ {
+			fmt.Fprintf(c, "row %d\n", i)
+		}
+		if v := c.ScrollView(5); v != 5 {
+			t.Fatalf("%s: scroll view=%d", form, v)
+		}
+		// Scroll back to live and verify pixels match full redraw.
+		c.ScrollView(-5)
+		c.mu.Lock()
+		c.hidePointer()
+		c.hideCursor()
+		got := append([]byte(nil), fb.Pix...)
+		c.paintChrome()
+		c.redraw()
+		want := append([]byte(nil), fb.Pix...)
+		c.showCursor()
+		c.showPointer()
+		c.mu.Unlock()
+		if string(got) != string(want) {
+			t.Fatalf("%s: styled framebuffer differs from redraw after scroll", form)
+		}
+	}
+}
+
 // Render a sample screen to a PNG for eyeballing:
 //
 //	SIMPLEFB_PNG=/tmp/fb.png go test -run TestRenderPNG ./drivers/simplefb/
@@ -67,18 +103,20 @@ func TestRenderPNG(t *testing.T) {
 	if out == "" {
 		t.Skip("set SIMPLEFB_PNG to write a PNG")
 	}
-	fb := newFB(1200, 360, X2R10G10B10)
-	c, _ := NewConsole(fb, 1)
+	fb := newFB(1280, 600, X2R10G10B10)
+	c, _ := NewConsole(fb, 0)
 	fmt.Fprint(c, strings.Join([]string{
-		"godeep 0.1.0 (tamago/arm64, go1.27.4-X:simd, GOMAXPROCS=1)",
-		"board: apple-m1pro (J316s); entered at EL2, dropped to EL1; device tree from m1n1",
-		"godeep$ ps",
-		"PID  PPID  NAME          STATE    UPTIME  GOROUTINES  GOROUTINE STATES",
-		"0    -     [kernel]      running  2.1s    3           2 chan receive, 1 select",
-		"1    0     devmgr        running  2.1s    1           1 chan receive",
-		"2    0     init          running  2.1s    1           1 select",
-		"3    2     sh            running  2.1s    1           1 running",
-		"godeep$ ",
+		"\x1b[1;36mgodeep 0.1.0\x1b[0m (godeep/arm64, go1.27.4-X:simd, GOMAXPROCS=8)",
+		"board: Parallels ARM Virtual Machine; 8 cores; \x1b[32m9.0 GB RAM (8.00 GB heap, 512 MB JIT)\x1b[0m",
+		"\x1b[90m[     0.000] pstore: boot 1, no record of a previous boot\x1b[0m",
+		"type 'help' for commands",
+		"\x1b[1;34mgodeep$\x1b[0m ps",
+		"\x1b[1mPID  PPID  NAME          STATE    UPTIME  GOROUTINES  GOROUTINE STATES\x1b[0m",
+		"0    -     [kernel]      \x1b[32mrunning\x1b[0m  2.1s    6           4 chan receive, 2 select",
+		"1    0     devmgr        \x1b[32mrunning\x1b[0m  2.1s    1           1 chan receive",
+		"2    0     init          \x1b[32mrunning\x1b[0m  2.1s    1           1 select",
+		"3    2     sh            \x1b[32mrunning\x1b[0m  2.1s    1           1 running",
+		"\x1b[1;34mgodeep$\x1b[0m ",
 	}, "\n"))
 	img := image.NewRGBA(image.Rect(0, 0, fb.Width, fb.Height))
 	for y := 0; y < fb.Height; y++ {

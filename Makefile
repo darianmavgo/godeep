@@ -551,6 +551,14 @@ check-applem1:
 	bin/fakem1n1-check check -smp 10 -secmmu -bootargs "godeep.smp godeep.nodesktop" -o bin/fakem1n1/secmmu -want "board:,10 of 10 cores,uptime"
 	bin/fakem1n1-check check -smp 4 -park wfi -bootargs "godeep.smp godeep.nodesktop" -o bin/fakem1n1/wfi -want "board:,1 of 4 cores,didn't start,uptime"
 
+# List this Mac's native Apple Device Tree directly from macOS (IODeviceTree).
+# Optional overrides: ADT_DEPTH=3, ADT_NAME=arm-io, ADT_VERBOSE=1.
+ADT_DEPTH   ?=
+ADT_NAME    ?=
+ADT_VERBOSE ?=
+adt:
+	@ioreg -p IODeviceTree $(if $(ADT_DEPTH),-d $(ADT_DEPTH)) $(if $(ADT_NAME),-n $(ADT_NAME)) $(if $(ADT_VERBOSE),-l)
+
 # This Mac's Wi-Fi firmware (BCM4387), copied from macOS into
 # drivers/broadcom/brcmfmac/fw/ (gitignored). Run under macOS on the Mac.
 wififw:

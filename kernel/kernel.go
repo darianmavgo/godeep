@@ -14,6 +14,7 @@ import (
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
+	"godeep/kernel/fdt"
 	"godeep/kernel/ipc"
 	"godeep/kernel/irq"
 	"godeep/kernel/klog"
@@ -68,6 +69,9 @@ type Board struct {
 	DMA *dma.Allocator
 	// Devices are started by the device manager, each driver as a process.
 	Devices []dev.Node
+	// DeviceTree is the parsed boot device tree (FDT from m1n1, QEMU, or
+	// efiboot), exposed to shell inspection commands (adt / devtree). nil: none.
+	DeviceTree *fdt.Node
 
 	// Net is the board's own network (the hosted build: host sockets). nil:
 	// the kernel runs its TCP/IP stack on the first network device the
@@ -123,7 +127,7 @@ func Boot(ctx context.Context, b Board) error {
 	mgr.Start(ctx, b.Devices)
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
-		Dev: mgr, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr),
+		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr),
 		WASM: wasm.NewCache(wasm.DefaultCacheSize), GoTools: gocmd.NewCache()}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
