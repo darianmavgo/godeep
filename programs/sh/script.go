@@ -187,7 +187,32 @@ func runLine(ctx context.Context, env Env, p *proc.Proc, line string) error {
 	if env.Sh == nil {
 		env.Sh = NewState() // forgotten after this line
 	}
+	if needsLegacy(line) {
+		return runLineLegacy(ctx, env, p, line)
+	}
 	return runMvdan(ctx, env, p, line)
+}
+
+// needsLegacy routes godeep-native job control (&, jobs, fg, wait),
+// capability restriction (restrict), and legacy builtins (time, source, set,
+// unset) to godeep's proc.Table-integrated runner.
+func needsLegacy(line string) bool {
+	t := strings.TrimSpace(line)
+	if t == "" {
+		return false
+	}
+	if strings.HasSuffix(t, "&") && !strings.HasSuffix(t, "&&") {
+		return true
+	}
+	first := t
+	if i := strings.IndexAny(t, " \t"); i >= 0 {
+		first = t[:i]
+	}
+	switch first {
+	case "jobs", "fg", "wait", "restrict", "time", "source", "set", "unset":
+		return true
+	}
+	return false
 }
 
 func runLineLegacy(ctx context.Context, env Env, p *proc.Proc, line string) error {

@@ -70,7 +70,10 @@ func runMvdan(ctx context.Context, env Env, p *proc.Proc, line string) error {
 			if status == 0 {
 				return nil
 			}
-			return fmt.Errorf("exit status %d", status)
+			if status == 130 {
+				return errInterrupted
+			}
+			return statusErr(int(status))
 		}
 		return err
 	}
@@ -152,8 +155,14 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 						return err
 					}
-					fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
-					return interp.ExitStatus(1)
+					if errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "broken pipe") {
+						return nil
+					}
+					var se statusErr
+					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
+					}
+					return interp.ExitStatus(exitStatus(err))
 				}
 				return nil
 			}
@@ -175,8 +184,14 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 						return err
 					}
-					fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
-					return interp.ExitStatus(1)
+					if errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "broken pipe") {
+						return nil
+					}
+					var se statusErr
+					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
+					}
+					return interp.ExitStatus(exitStatus(err))
 				}
 				return nil
 			}
@@ -192,7 +207,13 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 // name and an io/fs path. When the target is the virtual root "/", isRoot is
 // true.
 func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err error) {
-	if strings.Contains(p, ":") {
+	if i := strings.IndexByte(p, ':'); i >= 0 {
+		// mvdan's absPath prepends cwd ("/" or "/GODEEPDATA/") to VOLUME:PATH
+		// because it doesn't start with '/'. Strip any directory prefix before
+		// the volume name.
+		if slash := strings.LastIndexByte(p[:i], '/'); slash >= 0 {
+			p = p[slash+1:]
+		}
 		v, r, err := vfs.Split(p)
 		return v, r, false, err
 	}

@@ -90,17 +90,21 @@ func TestDesktop(t *testing.T) {
 		}
 	}
 
-	// [x] on the focused window kills its shell: process and window go
-	cb, err := focused.win.CloseButton(ctx)
-	if err != nil || cb.Empty() {
-		t.Fatalf("close button %v %v", cb, err)
-	}
+	// Closing the focused window ([x] when present, else Super+W) kills its shell.
 	click := func(p image.Point) {
 		dk.m.Input(input.Event{Kind: input.Absolute, X: int32(p.X * input.AbsMax / 1279), Y: int32(p.Y * input.AbsMax / 799)})
 		dk.m.Input(input.Event{Kind: input.Button, Code: 0, Down: true})
 		dk.m.Input(input.Event{Kind: input.Button, Code: 0, Down: false})
 	}
-	click(cb.Min.Add(cb.Size().Div(2)))
+	if dk.theme.CloseButton {
+		cb, err := focused.win.CloseButton(ctx)
+		if err != nil || cb.Empty() {
+			t.Fatalf("close button %v %v", cb, err)
+		}
+		click(cb.Min.Add(cb.Size().Div(2)))
+	} else {
+		dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x1a, Mods: input.ModLGUI})
+	}
 	waitUntil(t, "closed terminal gone", func() bool { return len(dk.list()) == 1 })
 	select {
 	case <-focused.p.Done():
@@ -113,8 +117,12 @@ func TestDesktop(t *testing.T) {
 		t.Fatal("its shell still running")
 	}
 
-	// a click on the empty desktop opens one; Super+W closes the focused
-	click(image.Pt(1270, 790))
+	// Super+Return opens a new terminal; Super+W closes the focused one.
+	if dk.theme.Tiling {
+		dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x28, Mods: input.ModLGUI})
+	} else {
+		click(image.Pt(1270, 790))
+	}
 	waitUntil(t, "a new terminal", func() bool { return len(dk.list()) == 2 })
 	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x1a, Mods: input.ModLGUI})
 	waitUntil(t, "Super+W closed one", func() bool { return len(dk.list()) == 1 })

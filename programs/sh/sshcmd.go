@@ -121,7 +121,7 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 				return ans, nil
 			}),
 		)
-	} else if env.TTY != nil && env.In == nil {
+	} else if env.TTY != nil {
 		// Prompt interactively when the server asks for password or keyboard-interactive auth.
 		auths = append(auths,
 			ssh.PasswordCallback(func() (string, error) {
@@ -154,7 +154,7 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	defer dialCancel()
 	rawConn, err := n.Dial(dialCtx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("ssh: connect %s: %w", addr, err)
+		return fmt.Errorf("connect %s: %w", addr, err)
 	}
 
 	// Ensure context cancellation tears down the TCP connection promptly.
@@ -183,7 +183,7 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	cc, chans, reqs, err := ssh.NewClientConn(rawConn, addr, cfg)
 	if err != nil {
 		rawConn.Close()
-		return fmt.Errorf("ssh: handshake %s: %w", addr, err)
+		return fmt.Errorf("handshake %s: %w", addr, err)
 	}
 	client := ssh.NewClient(cc, chans, reqs)
 	defer client.Close()
@@ -234,7 +234,7 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return fmt.Errorf("ssh: stdin pipe: %w", err)
 	}
 
-	if env.TTY != nil && env.In == nil {
+	if env.TTY != nil {
 		raw, release, err := env.TTY.Raw()
 		if err != nil {
 			return err
