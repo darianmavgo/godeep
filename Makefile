@@ -153,6 +153,10 @@ PD_MEM  ?= $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$m -l
 PD_MODE ?= max
 # PD_HIRES: Parallels' high-resolution (Retina) video mode, on or off.
 PD_HIRES ?= on
+# PD_VIDEO: the video adapter. virtio: a virtio-gpu on PCI (00:0a, 1af4:1050)
+# that follows the VM window's size (drivers/virtio/gpu PCIDriver); parallels:
+# GOP's 1024x768 framebuffer only.
+PD_VIDEO ?= virtio
 # PD_VIEW: Parallels startup view mode (fullscreen, window, coherence, headless, same).
 PD_VIEW ?= fullscreen
 # PD_EXTRA_SET: extra flags passed to `prlctl set` (Parallels Pro flags).
@@ -198,7 +202,7 @@ parallels: image efiboot
 	-@prlctl list -a | grep -q "suspended.* $(PD_VM)$$" && prlctl resume $(PD_VM) >/dev/null 2>&1; true
 	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
 	@# the VM's cores and RAM must match the tree's (CPU_ON / /memory)
-	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) --startup-view $(PD_VIEW) $(PD_EXTRA_SET) >/dev/null
+	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) --video-adapter-type $(PD_VIDEO) --startup-view $(PD_VIEW) $(PD_EXTRA_SET) >/dev/null
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(IMAGE) ::/godeep.img
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/parallels.dtb ::/parallels.dtb
