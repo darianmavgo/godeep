@@ -132,6 +132,11 @@ func Boot(ctx context.Context, b Board) error {
 	env.FS.Mount("ram", memfs.New("ram"))
 	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
 	env.FS.Mount("sys", procfs.Sys(mgr))
+	dataLabel := b.LogLabel
+	if dataLabel == "" {
+		dataLabel = "GODEEPDATA"
+	}
+	mountLabeled(ctx, mgr, env.FS, dataLabel, nil)
 	env.Ports = ipc.NewNamespace()
 	defer env.TTY.Close()
 	env.Log = klog.New(env.TTY, 0)

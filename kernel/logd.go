@@ -42,6 +42,7 @@ type logSaver struct {
 
 func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 	tab.Spawn(ctx, 0, proc.Spec{Name: "logd", Main: func(ctx context.Context, p *proc.Proc) error {
+		mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
 		t := time.NewTicker(LogEvery)
 		defer t.Stop()
 		for {
@@ -49,10 +50,43 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 			case <-ctx.Done():
 				return nil
 			case <-t.C:
+				mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
 				s.save(ctx)
 			}
 		}
 	}})
+}
+
+// mountLabeled finds a FAT32 partition with the given volume label (writable or
+// read-only) and mounts it into fs under label if it is not already mounted.
+func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label string, log *klog.Log) bool {
+	if label == "" || mgr == nil || fs == nil {
+		return false
+	}
+	if _, err := fs.Open(ctx, label); err == nil {
+		return true
+	}
+	for name, d := range vfs.Disks(mgr) {
+		parts, _, err := block.Partitions(ctx, d)
+		if err != nil {
+			continue
+		}
+		for _, p := range parts {
+			if block.FAT32Label(ctx, p) == label {
+				volName := fmt.Sprintf("%sp%d", name, p.Index)
+				v, err := fs.Open(ctx, volName)
+				if err != nil {
+					continue
+				}
+				fs.Mount(label, v)
+				if log != nil {
+					log.Printf("vfs: mounted %s on %s:/", volName, label)
+				}
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // find returns the volume to write to: a writable FAT32 partition labelled

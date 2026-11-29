@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"mvdan.cc/sh/v3/interp"
+
 	"godeep/kernel/proc"
 )
 
@@ -29,6 +31,7 @@ type State struct {
 	jobs    []*job
 	nextJob int
 	depth   int // nested source
+	runner  *interp.Runner
 }
 
 type job struct {
@@ -181,6 +184,13 @@ func (e Env) errOut() io.Writer {
 // commands it ran before the last one are reported as they happen; the
 // last one's is returned (a *cmdError naming the command).
 func runLine(ctx context.Context, env Env, p *proc.Proc, line string) error {
+	if env.Sh == nil {
+		env.Sh = NewState() // forgotten after this line
+	}
+	return runMvdan(ctx, env, p, line)
+}
+
+func runLineLegacy(ctx context.Context, env Env, p *proc.Proc, line string) error {
 	if env.Sh == nil {
 		env.Sh = NewState() // forgotten after this line
 	}
