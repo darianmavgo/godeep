@@ -24,12 +24,15 @@ import (
 	"image/color"
 	"math"
 	"sync"
+	"time"
 
 	"golang.org/x/image/font/basicfont"
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
+	"godeep/pkg/ca"
+	"godeep/pkg/compositor"
 )
 
 // Classic layout, pixels.
@@ -118,6 +121,8 @@ type Options struct {
 	// BarMenu, if set, is called (on the compositor's goroutine) when the
 	// Omarchy badge at the far left of the top bar is clicked. Same rule as Keys.
 	BarMenu func()
+	// Now returns the current wall-clock time for the top bar (nil: time.Now).
+	Now func() time.Time
 }
 
 // ErrClosed is returned once the compositor has stopped.
@@ -144,6 +149,12 @@ type Manager struct {
 	next    int     // cascade position for new windows
 	damage  image.Rectangle
 	ctx     context.Context
+
+	// Core Animation layer tree & compositor (owned by Run's goroutine).
+	caTree     *ca.Tree
+	sceneLayer *ca.Layer
+	comp       *compositor.Compositor
+	lastPlan   compositor.PlanStats
 
 	// Omarchy workspaces, tiling, and overlay state (owned by Run's goroutine).
 	ws            int // active workspace 1..10
@@ -184,22 +195,54 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 // Theme is the compositor's theme.
 func (m *Manager) Theme() Theme { return *m.th }
 
+// CATree returns the Core Animation layer tree backing this Manager (nil before Run).
+func (m *Manager) CATree() *ca.Tree { return m.caTree }
+
+// LastPlanStats returns the compositor plane plan stats from the most recent frame.
+func (m *Manager) LastPlanStats() compositor.PlanStats { return m.lastPlan }
+
+// sceneSurface is an offscreen BGRX gpu.Surface backed by a linear byte slice
+// so wm can render into it and hand it to pkg/ca + pkg/compositor.
+type sceneSurface struct {
+	size   image.Point
+	stride int
+	pix    []byte
+}
+
+func newSceneSurface(size image.Point) *sceneSurface {
+	stride := size.X * 4
+	return &sceneSurface{size: size, stride: stride, pix: make([]byte, stride*size.Y)}
+}
+
+func (s *sceneSurface) Bounds() image.Rectangle                   { return image.Rect(0, 0, s.size.X, s.size.Y) }
+func (s *sceneSurface) Stride() int                               { return s.stride }
+func (s *sceneSurface) Pix() []byte                               { return s.pix }
+func (s *sceneSurface) Present(context.Context, image.Rectangle) error { return nil }
+func (s *sceneSurface) Close() error                              { return nil }
+
 // Run shows the desktop and composes until ctx ends.
 func (m *Manager) Run(ctx context.Context) error {
 	defer close(m.done)
 	m.ctx = ctx
 	m.size = m.d.Size()
-	s, err := m.d.NewSurface(ctx, m.size.X, m.size.Y)
+
+	backend, err := compositor.NewGPUDisplayBackend(ctx, m.d)
 	if err != nil {
 		return err
 	}
+	m.comp = compositor.New(backend, nil)
+	defer m.comp.Close()
+
+	s := newSceneSurface(m.size)
 	m.screen = s
+	m.sceneLayer = ca.NewLayer("desktop.scene", s.Bounds())
+	m.sceneLayer.Pixels = s.Pix()
+	m.sceneLayer.Stride = s.Stride()
+	m.caTree = ca.NewTree(m.sceneLayer)
+
 	m.ptr = m.size.Div(2)
 	m.damage = s.Bounds()
 	m.flush()
-	if err := m.d.Show(ctx, s); err != nil {
-		return err
-	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -446,6 +489,7 @@ type Window struct {
 	slot       image.Rectangle // assigned frame rectangle when tiled/fullscreen
 	events     chan input.Event
 	closeReq   chan struct{}
+	resizeCh   chan image.Point
 	closed     bool
 }
 
@@ -455,7 +499,7 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 		return nil, errors.New("wm: bad window size")
 	}
 	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
-		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1)}
+		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1)}
 	err := m.do(ctx, func() {
 		win.ws = m.ws
 		win.floating = !m.th.Tiling
@@ -803,6 +847,30 @@ func (m *Manager) flush() {
 	if m.ptrOn {
 		m.drawPointer(r)
 	}
+	if m.caTree != nil && m.comp != nil {
+		m.caTree.Commit(func(root *ca.Layer) {
+			root.Dirty = true
+			// Keep Core Animation sublayer metadata in sync with visible windows.
+			root.Sublayers = root.Sublayers[:0]
+			for i, w := range m.wins {
+				if !w.visible() {
+					continue
+				}
+				fr := w.frame()
+				l := ca.NewLayer(w.title, image.Rect(0, 0, fr.Dx(), fr.Dy()))
+				l.PosX = float64(fr.Min.X)
+				l.PosY = float64(fr.Min.Y)
+				l.ZIndex = i + 1
+				l.Parent = root
+				root.Sublayers = append(root.Sublayers, l)
+			}
+		})
+		snap, _ := m.caTree.Snapshot(time.Now())
+		if stats, err := m.comp.Compose(m.ctx, snap); err == nil {
+			m.lastPlan = stats
+		}
+		return
+	}
 	m.screen.Present(m.ctx, r)
 }
 
@@ -856,35 +924,37 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		}
 		gpu.Fill(m.screen, f.Intersect(clip), border)
 	}
-	bar := w.titleBar()
-	bar.Min.X += th.BorderW
-	bar.Max.X -= th.BorderW
-	bar.Min.Y += th.BorderW
-	title, text := th.TitleIdle, th.TextIdle
-	if focused {
-		title, text = th.TitleFocus, th.TextFocus
-	}
-	gpu.Fill(m.screen, bar.Intersect(clip), title)
-	tclip := bar.Intersect(clip)
-	if cb := w.closeBox(); !cb.Empty() {
-		tclip.Max.X = min(tclip.Max.X, cb.Min.X-th.BorderW*4)
-	}
-	if th.Font != nil {
-		x := bar.Min.X + 10*th.Scale
-		y := bar.Min.Y + (bar.Dy()-th.Font.Height)/2
-		th.Font.String(m.screen.Pix(), m.screen.Stride(), tclip, x, y, w.title, font.Regular, text)
-	} else {
-		drawText(m.screen, bar.Min.X+6, bar.Min.Y+(bar.Dy()-basicfont.Face7x13.Height)/2, w.title, text, tclip)
-	}
-	if cb := w.closeBox(); !cb.Empty() && cb.Overlaps(clip) {
-		c := th.Close
-		if w == m.hover {
-			c = th.CloseHover
+	if th.TitleH > 0 {
+		bar := w.titleBar()
+		bar.Min.X += th.BorderW
+		bar.Max.X -= th.BorderW
+		bar.Min.Y += th.BorderW
+		title, text := th.TitleIdle, th.TextIdle
+		if focused {
+			title, text = th.TitleFocus, th.TextFocus
 		}
-		if !focused && w != m.hover {
-			c = th.TextIdle
+		gpu.Fill(m.screen, bar.Intersect(clip), title)
+		tclip := bar.Intersect(clip)
+		if cb := w.closeBox(); !cb.Empty() {
+			tclip.Max.X = min(tclip.Max.X, cb.Min.X-th.BorderW*4)
 		}
-		drawCloseButton(m.screen, cb, c, th.CloseX, clip)
+		if th.Font != nil {
+			x := bar.Min.X + 10*th.Scale
+			y := bar.Min.Y + (bar.Dy()-th.Font.Height)/2
+			th.Font.String(m.screen.Pix(), m.screen.Stride(), tclip, x, y, w.title, font.Regular, text)
+		} else {
+			drawText(m.screen, bar.Min.X+6, bar.Min.Y+(bar.Dy()-basicfont.Face7x13.Height)/2, w.title, text, tclip)
+		}
+		if cb := w.closeBox(); !cb.Empty() && cb.Overlaps(clip) {
+			c := th.Close
+			if w == m.hover {
+				c = th.CloseHover
+			}
+			if !focused && w != m.hover {
+				c = th.TextIdle
+			}
+			drawCloseButton(m.screen, cb, c, th.CloseX, clip)
+		}
 	}
 	contentRect := w.content()
 	c := contentRect.Intersect(clip)

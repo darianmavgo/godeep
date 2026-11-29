@@ -180,13 +180,13 @@ var omarchyCheatSheet = []string{
 
 var omarchyMenuLines = []string{
 	"Omarchy Quick Actions:",
-	"  Cmd+Return / Cmd+N      Open new terminal",
-	"  Super+1..0              Switch workspace",
-	"  Super+T                 Toggle tile / float",
-	"  Super+J                 Flip horizontal / vertical split",
-	"  Super+G                 Toggle gaps on / off",
-	"  Super+K                 Show full keybindings cheat sheet",
-	"  Cmd+Q                   Quit desktop",
+	"  Super+Return / Super+N\tOpen new terminal",
+	"  Super+1..0\tSwitch workspace",
+	"  Super+T\tToggle tile / float",
+	"  Super+J\tFlip horizontal / vertical split",
+	"  Super+G\tToggle gaps on / off",
+	"  Super+K\tShow full keybindings cheat sheet",
+	"  Super+Q\tQuit desktop",
 	"",
 	"Press Esc or Super+Space to close.",
 }
@@ -202,7 +202,6 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	if err != nil {
 		return err
 	}
-	theme.Hint = "Super+Return/Cmd+N: term  Super+1..0: workspaces  Super+Arrows: focus  Super+T: float  Super+K: keys  Cmd+Q: quit"
 	mono, err := font.Mono(float64(15 * scale))
 	if err != nil {
 		return err
@@ -216,6 +215,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 		}
 	}
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
+		Now: wallNow(env),
 		Keys: func(e input.Event) bool {
 			// Escape without modifiers dismisses an open overlay if one is shown.
 			if e.Code == 0x29 && e.Mods == 0 {
@@ -347,9 +347,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	// Periodically refresh the Omarchy Waybar clock.
+	// Periodically refresh the Omarchy Waybar clock (1s so NTP sync appears immediately).
 	p.Go(func(pctx context.Context) {
-		tk := time.NewTicker(15 * time.Second)
+		tk := time.NewTicker(time.Second)
 		defer tk.Stop()
 		for {
 			select {
@@ -443,7 +443,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, "◆ Omarchy + macOS Keybindings (Super+K)", omarchyCheatSheet)
+					_ = dk.m.SetOverlay(ctx, "Omarchy + macOS Keybindings (Super+K)", omarchyCheatSheet)
 				}
 			case "menu":
 				if overlayKind == "menu" {
@@ -451,7 +451,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "menu"
-					_ = dk.m.SetOverlay(ctx, "◆ Omarchy Menu (Super+Space)", omarchyMenuLines)
+					_ = dk.m.SetOverlay(ctx, "Omarchy Menu (Super+Space)", omarchyMenuLines)
 				}
 			case "esc":
 				if overlayKind != "" {
@@ -543,9 +543,11 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 	sz := dk.m.Size()
 	pad := 10 * dk.scale
 	cw, ch := dk.mono.Advance, dk.mono.Height
-	cols := min(100, max(20, (sz.X*3/5-2*pad)/cw))
-	rows := min(32, max(5, (sz.Y*3/5-2*pad)/ch))
-	w, h := cols*cw+2*pad, rows*ch+2*pad
+	availW := sz.X - 2*dk.theme.GapsOut - 2*dk.theme.BorderW
+	availH := sz.Y - dk.theme.TopBarH - 2*dk.theme.GapsOut - 2*dk.theme.BorderW - dk.theme.TitleH
+	cols := max(20, (availW-2*pad)/cw)
+	rows := max(5, (availH-2*pad)/ch)
+	w, h := max(1, availW), max(1, availH)
 	win, err := dk.m.NewWindow(ctx, name+" · sh", w, h)
 	if err != nil {
 		return err

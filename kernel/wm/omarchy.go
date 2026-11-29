@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 	"time"
 
 	"godeep/kernel/font"
@@ -34,10 +35,10 @@ func Omarchy(scale int) (Theme, error) {
 		CloseHover:   color.RGBA{0xff, 0x9e, 0xb0, 0xff},
 		CloseX:       color.RGBA{0x1a, 0x1b, 0x26, 0xff},
 		Shadow:       color.RGBA{0x08, 0x09, 0x0e, 0xff},
-		TitleH:       22 * scale,
+		TitleH:       0,
 		BorderW:      2 * scale,
 		ShadowOff:    4 * scale,
-		CloseButton:  true,
+		CloseButton:  false,
 		Font:         f,
 		HintColor:    color.RGBA{0x56, 0x5f, 0x89, 0xff},
 		Scale:        scale,
@@ -354,6 +355,49 @@ func rectCenter(r image.Rectangle) image.Point {
 	return image.Pt((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
 }
 
+// Resizes receives the new content dimensions (width, height) whenever the
+// compositor changes a tiled or fullscreen window's slot size.
+func (w *Window) Resizes() <-chan image.Point { return w.resizeCh }
+
+// ContentSize returns the current content area size of w.
+func (w *Window) ContentSize(ctx context.Context) image.Point {
+	var sz image.Point
+	_ = w.m.do(ctx, func() { sz = w.content().Size() })
+	return sz
+}
+
+// Resize reallocates the window's backing pixel buffers to w x h.
+// Call this from the window's rendering goroutine when Resizes() fires.
+func (w *Window) Resize(ctx context.Context, nw, nh int) error {
+	if nw < 1 || nh < 1 || nw > 8192 || nh > 8192 {
+		return nil
+	}
+	return w.m.do(ctx, func() {
+		if w.closed || (w.w == nw && w.h == nh) {
+			return
+		}
+		w.w, w.h = nw, nh
+		w.pix = make([]byte, 4*nw*nh)
+		w.shown = make([]byte, 4*nw*nh)
+		w.m.damage = w.m.damage.Union(w.outer())
+	})
+}
+
+func (w *Window) notifyResize() {
+	sz := w.content().Size()
+	if sz.X < 1 || sz.Y < 1 || (sz.X == w.w && sz.Y == w.h) {
+		return
+	}
+	select {
+	case <-w.resizeCh:
+	default:
+	}
+	select {
+	case w.resizeCh <- sz:
+	default:
+	}
+}
+
 // retile computes Hyprland-style tiled slots for visible tiled windows on the
 // active workspace, plus any fullscreen windows.
 func (m *Manager) retile() {
@@ -373,10 +417,12 @@ func (m *Manager) retile() {
 		}
 		if w.fullscreen == 2 {
 			w.slot = image.Rect(0, 0, m.size.X, m.size.Y)
+			w.notifyResize()
 			continue
 		}
 		if w.fullscreen == 1 {
 			w.slot = image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
+			w.notifyResize()
 			continue
 		}
 		if !w.floating {
@@ -384,13 +430,15 @@ func (m *Manager) retile() {
 		}
 	}
 
+	area := image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
+	m.damage = m.damage.Union(image.Rect(0, barH, m.size.X, m.size.Y))
 	n := len(tiled)
 	if n == 0 {
 		return
 	}
-	area := image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
 	if n == 1 {
 		tiled[0].slot = area
+		tiled[0].notifyResize()
 		return
 	}
 
@@ -426,7 +474,9 @@ func (m *Manager) retile() {
 			tiled[i+1].slot = image.Rect(x0, stackY, x1, area.Max.Y)
 		}
 	}
-	m.damage = m.damage.Union(area)
+	for _, w := range tiled {
+		w.notifyResize()
+	}
 }
 
 func (m *Manager) fillGradientBorder(f, clip image.Rectangle, c1, c2 color.RGBA) {
@@ -465,16 +515,23 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		textY = (th.TopBarH - f.Height) / 2
 	}
 
-	// Left: Omarchy badge.
+	// Left: Omarchy 2x2 grid badge + label.
 	x := 10 * s
-	badge := "◆ OMARCHY"
+	iconS := 9 * s
+	iconY := (th.TopBarH - iconS) / 2
+	cell := 4 * s
+	gpu.Fill(m.screen, image.Rect(x, iconY, x+cell, iconY+cell).Intersect(r), th.BarAccent)
+	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY, x+iconS, iconY+cell).Intersect(r), th.BarAccent2)
+	gpu.Fill(m.screen, image.Rect(x, iconY+cell+s, x+cell, iconY+iconS).Intersect(r), th.BarAccent2)
+	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY+cell+s, x+iconS, iconY+iconS).Intersect(r), th.BarAccent)
+	badge := "OMARCHY"
 	badgeW := len(badge) * 8 * s
 	if f != nil {
 		badgeW = f.Width(badge)
 	}
-	m.barMenuRect = image.Rect(x-4*s, 2*s, x+badgeW+6*s, th.TopBarH-2*s)
-	m.drawBarText(x, textY, badge, th.BarAccent, r)
-	x += badgeW + 14*s
+	m.barMenuRect = image.Rect(x-4*s, 2*s, x+iconS+6*s+badgeW+6*s, th.TopBarH-2*s)
+	m.drawBarText(x+iconS+6*s, textY, badge, th.BarAccent, r)
+	x += iconS + 6*s + badgeW + 14*s
 
 	// Workspace pills 1..10.
 	occupied := [11]bool{}
@@ -501,8 +558,12 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		x += pillW + 3*s
 	}
 
-	// Center: clock.
-	clock := time.Now().Format("Mon 15:04")
+	// Center: clock (uses NTP-synced wall clock when provided).
+	nowFn := m.opt.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	clock := nowFn().Format("Mon 15:04")
 	clockW := len(clock) * 8 * s
 	if f != nil {
 		clockW = f.Width(clock)
@@ -516,12 +577,12 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 	} else if m.focus != nil && m.focus.floating {
 		mode = "FLOAT"
 	}
-	right := fmt.Sprintf("[%s]  WS %d  ·  Super+K: keys", mode, m.ws)
+	right := fmt.Sprintf("[%s]  WS %d  |  Super+K: keys", mode, m.ws)
 	rightW := len(right) * 8 * s
 	if f != nil {
 		rightW = f.Width(right)
 	}
-	m.drawBarText(m.size.X-rightW-10*s, textY, right, th.BarMuted, r)
+	m.drawBarText(m.size.X-rightW-10*s, textY, right, th.BarFG, r)
 }
 
 func (m *Manager) drawBarText(x, y int, str string, c color.RGBA, clip image.Rectangle) {
@@ -569,13 +630,19 @@ func (m *Manager) drawOverlay(clip image.Rectangle) {
 	gpu.Fill(m.screen, hdr.Intersect(clip), th.TitleFocus)
 	m.drawBarText(hdr.Min.X+14*s, hdr.Min.Y+6*s, m.overlayTitle, th.BarAccent, inner.Intersect(clip))
 
-	// Lines.
+	// Lines (tab-separated lines render as two aligned columns).
 	y := hdr.Max.Y + 8*s
+	col2X := inner.Min.X + 210*s
 	for _, line := range m.overlayLines {
 		if y+lineH > inner.Max.Y {
 			break
 		}
-		m.drawBarText(inner.Min.X+14*s, y, line, th.BarFG, inner.Intersect(clip))
+		if left, right, ok := strings.Cut(line, "\t"); ok {
+			m.drawBarText(inner.Min.X+14*s, y, left, th.BarAccent, inner.Intersect(clip))
+			m.drawBarText(col2X, y, right, th.BarFG, inner.Intersect(clip))
+		} else {
+			m.drawBarText(inner.Min.X+14*s, y, line, th.BarFG, inner.Intersect(clip))
+		}
 		y += lineH
 	}
 }

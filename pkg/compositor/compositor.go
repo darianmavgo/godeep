@@ -207,6 +207,30 @@ func (c *Compositor) renderSoftware(nodes []*ca.RenderNode, caps BackendCaps) (P
 		w, h = 1, 1
 	}
 
+	// Fast path: a single opaque full-screen linear BGRX layer (e.g. wm scene)
+	// can be submitted directly without an extra RGBA conversion pass.
+	if c.dmaPool == nil && len(nodes) > 0 && len(nodes[0].Pixels) > 0 && nodes[0].Stride > 0 {
+		onlyScene := true
+		for _, n := range nodes[1:] {
+			if n.Backing != nil || len(n.Pixels) > 0 || n.Color.A > 0 {
+				onlyScene = false
+				break
+			}
+		}
+		if onlyScene {
+			n := nodes[0]
+			return Plane{
+				LayerID: n.ID,
+				Pixels:  n.Pixels,
+				Stride:  n.Stride,
+				SrcRect: image.Rect(0, 0, w, h),
+				DstRect: image.Rect(0, 0, w, h),
+				Opacity: n.Opacity,
+				ZOrder:  0,
+			}, nil
+		}
+	}
+
 	if c.swImg == nil || c.swImg.Bounds().Dx() != w || c.swImg.Bounds().Dy() != h {
 		c.swImg = image.NewRGBA(image.Rect(0, 0, w, h))
 	}

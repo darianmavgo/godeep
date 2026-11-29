@@ -146,6 +146,12 @@ func (f *Face) Raster(r rune, s Style) (mask *image.Alpha, off image.Point, adva
 // y + Ascent), blending fg over what's there, clipped to clip and to the
 // pixel buffer (stride bytes per row, B, G, R, X). It returns the advance.
 func (f *Face) Glyph(pix []byte, stride int, clip image.Rectangle, x, y int, r rune, s Style, fg color.RGBA) int {
+	if isZeroWidthEmojiMod(r) {
+		return 0
+	}
+	if IsEmoji(r) {
+		return f.drawEmoji(pix, stride, clip, x, y, r)
+	}
 	g := f.get(r, s)
 	if g.mask == nil {
 		return g.advance
@@ -193,6 +199,13 @@ func (f *Face) String(pix []byte, stride int, clip image.Rectangle, x, y int, s 
 func (f *Face) Width(s string) int {
 	w := 0
 	for _, r := range s {
+		if isZeroWidthEmojiMod(r) {
+			continue
+		}
+		if IsEmoji(r) {
+			w += max(f.Advance, max(8, f.Height-2))
+			continue
+		}
 		w += f.get(r, Regular).advance
 	}
 	return w

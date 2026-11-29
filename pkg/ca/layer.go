@@ -103,6 +103,8 @@ type Layer struct {
 	Promotable   bool             // hint: eligible for direct DCP hardware plane scanout
 	Color        color.RGBA       // solid fill when Backing == nil
 	Backing      *dma.PixelBuffer // optional off-heap DMA pixel buffer
+	Pixels       []byte           // optional linear BGRX/BGRA pixel buffer (host/software)
+	Stride       int              // byte stride for Pixels
 	Dirty        bool             // set when Backing pixels or geometry changed
 
 	Parent    *Layer
@@ -172,6 +174,8 @@ type RenderNode struct {
 	Promotable   bool
 	Color        color.RGBA
 	Backing      *dma.PixelBuffer
+	Pixels       []byte
+	Stride       int
 	Dirty        bool
 	Children     []*RenderNode
 }
@@ -282,6 +286,8 @@ func snapshotLayer(l *Layer, parentX, parentY, parentSX, parentSY, parentOpacity
 		Promotable:   l.Promotable,
 		Color:        l.Color,
 		Backing:      l.Backing,
+		Pixels:       l.Pixels,
+		Stride:       l.Stride,
 		Dirty:        l.Dirty || active,
 	}
 	l.Dirty = false
