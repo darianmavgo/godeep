@@ -45,3 +45,53 @@ func TestMvdanDefaultShell(t *testing.T) {
 		t.Fatalf("cat output = %q, want %q", got, "hello\nworld")
 	}
 }
+
+func TestMvdanNavigation(t *testing.T) {
+	ctx := context.Background()
+	ns := vfs.New(ctx, nil)
+	ns.Mount("ram", memfs.New("ram"))
+	ns.Mount("GODEEPDATA", memfs.New("GODEEPDATA"))
+
+	var out bytes.Buffer
+	env := Env{
+		FS:  ns,
+		Sh:  NewState(),
+		Out: &out,
+	}
+
+	run := func(cmd string) string {
+		t.Helper()
+		out.Reset()
+		if err := runLine(ctx, env, nil, cmd); err != nil {
+			t.Fatalf("%q failed: %v (out=%q)", cmd, err, out.String())
+		}
+		return strings.TrimSpace(out.String())
+	}
+
+	if got := run("pwd"); got != "/GODEEPDATA" {
+		t.Fatalf("initial pwd = %q, want /GODEEPDATA", got)
+	}
+	run("mkdir sub")
+	run("cd sub")
+	if got := run("pwd"); got != "/GODEEPDATA/sub" {
+		t.Fatalf("pwd after cd sub = %q, want /GODEEPDATA/sub", got)
+	}
+	run("echo hi > hello.txt")
+	if got := run("ls"); !strings.Contains(got, "hello.txt") {
+		t.Fatalf("ls in sub = %q, want hello.txt", got)
+	}
+	if got := run("cat hello.txt"); got != "hi" {
+		t.Fatalf("cat hello.txt = %q, want hi", got)
+	}
+	run("cd /")
+	if got := run("pwd"); got != "/" {
+		t.Fatalf("pwd after cd / = %q, want /", got)
+	}
+	if got := run("ls -la"); !strings.Contains(got, "GODEEPDATA/") || !strings.Contains(got, "ram/") {
+		t.Fatalf("ls / = %q, want GODEEPDATA/ and ram/", got)
+	}
+	run("cd ram")
+	if got := run("pwd"); got != "/ram" {
+		t.Fatalf("pwd after cd ram = %q, want /ram", got)
+	}
+}

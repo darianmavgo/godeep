@@ -28,23 +28,40 @@ func openPath(ctx context.Context, env Env, arg string) (fs.FS, string, error) {
 	if env.FS == nil {
 		return nil, "", errors.New("no filesystems")
 	}
-	v, path, err := env.FS.Resolve(ctx, arg)
-	return v, path, err
+	vol, rel, isRoot, err := resolveShellPath(env, arg)
+	if err != nil {
+		return nil, "", err
+	}
+	if isRoot {
+		return nil, "", fmt.Errorf("%s: is the root directory", arg)
+	}
+	v, err := env.FS.Open(ctx, vol)
+	if err != nil {
+		return nil, "", err
+	}
+	return v, rel, nil
 }
 
-// writable resolves VOLUME:PATH on a writable volume.
+// writable resolves VOLUME:PATH or a POSIX path on a writable volume.
 func writable(ctx context.Context, env Env, arg string) (vfs.Writable, string, error) {
 	if env.FS == nil {
 		return nil, "", errors.New("no filesystems")
 	}
-	v, path, err := env.FS.Resolve(ctx, arg)
+	vol, rel, isRoot, err := resolveShellPath(env, arg)
+	if err != nil {
+		return nil, "", err
+	}
+	if isRoot {
+		return nil, "", fmt.Errorf("%s: %w", arg, vfs.ErrReadOnly)
+	}
+	v, err := env.FS.Open(ctx, vol)
 	if err != nil {
 		return nil, "", err
 	}
 	if !vfs.IsWritable(v) {
 		return nil, "", fmt.Errorf("%s: %w", arg, vfs.ErrReadOnly)
 	}
-	return v.(vfs.Writable), path, nil
+	return v.(vfs.Writable), rel, nil
 }
 
 func rm(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -81,15 +98,18 @@ func mkdir(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 
 func mv(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: mv VOLUME:FROM VOLUME:TO (same volume)")
+		return errors.New("usage: mv FROM TO (same volume)")
 	}
-	fv, from, err := vfs.Split(args[0])
+	fv, from, fRoot, err := resolveShellPath(env, args[0])
 	if err != nil {
 		return err
 	}
-	tv, to, err := vfs.Split(args[1])
+	tv, to, tRoot, err := resolveShellPath(env, args[1])
 	if err != nil {
 		return err
+	}
+	if fRoot || tRoot {
+		return vfs.ErrReadOnly
 	}
 	if fv != tv {
 		return errors.New("mv: across volumes: copy with cp, then rm")
@@ -216,14 +236,50 @@ func lsblk(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 }
 
 func ls(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: ls VOLUME:PATH (e.g. ls nvme0p1:/, ls ram:/)")
+	if env.FS == nil {
+		return errors.New("no filesystems")
 	}
-	f, path, err := openPath(ctx, env, args[0])
+	var targets []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			continue // accept common flags like -l, -a, -la, -h
+		}
+		targets = append(targets, a)
+	}
+	if len(targets) == 0 {
+		targets = []string{"."}
+	}
+	for i, target := range targets {
+		if len(targets) > 1 {
+			if i > 0 {
+				fmt.Fprintln(env.out())
+			}
+			fmt.Fprintf(env.out(), "%s:\n", target)
+		}
+		if err := lsOne(ctx, env, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func lsOne(ctx context.Context, env Env, target string) error {
+	volName, rel, isRoot, err := resolveShellPath(env, target)
 	if err != nil {
 		return err
 	}
-	st, err := fs.Stat(f, path)
+	if isRoot {
+		w := table(env.out())
+		for _, name := range env.FS.Names(ctx) {
+			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\t%s/\n", name)
+		}
+		return w.Flush()
+	}
+	f, err := env.FS.Open(ctx, volName)
+	if err != nil {
+		return err
+	}
+	st, err := fs.Stat(f, rel)
 	if err != nil {
 		return err
 	}
@@ -231,7 +287,7 @@ func ls(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		fmt.Fprintf(env.out(), "%s %8s %s\n", st.Mode(), size(st.Size()), st.Name())
 		return nil
 	}
-	ents, err := fs.ReadDir(f, path)
+	ents, err := fs.ReadDir(f, rel)
 	if err != nil {
 		return err
 	}

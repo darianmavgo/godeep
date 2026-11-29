@@ -8,7 +8,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"strings"
+	"time"
 
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
@@ -83,6 +85,16 @@ func getOrCreateRunner(env Env, p *proc.Proc) (*interp.Runner, error) {
 		env.Sh.mu.Unlock()
 	}
 
+	initDir := env.Cwd
+	if initDir == "" {
+		initDir = "/"
+		if env.FS != nil {
+			if _, err := env.FS.Open(context.Background(), "GODEEPDATA"); err == nil {
+				initDir = "/GODEEPDATA"
+			}
+		}
+	}
+
 	r, err := interp.New(
 		interp.ExecHandlers(godeepExecHandler(env, p)),
 		interp.OpenHandler(godeepOpenHandler(env)),
@@ -92,6 +104,7 @@ func getOrCreateRunner(env Env, p *proc.Proc) (*interp.Runner, error) {
 	if err != nil {
 		return nil, err
 	}
+	r.Dir = initDir
 
 	if env.Sh != nil {
 		env.Sh.mu.Lock()
@@ -116,6 +129,7 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				cmdEnv := baseEnv
 				cmdEnv.In = hc.Stdin
 				cmdEnv.Out = hc.Stdout
+				cmdEnv.Cwd = hc.Dir
 				if err := b.run(ctx, cmdEnv, parent, rest); err != nil {
 					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 						return err
@@ -155,23 +169,60 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 	}
 }
 
+// resolveShellPath resolves either a VOLUME:PATH string or a POSIX path
+// (absolute like "/GODEEPDATA/godeep" or relative to env.Cwd) into a volume
+// name and an io/fs path. When the target is the virtual root "/", isRoot is
+// true.
+func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err error) {
+	if strings.Contains(p, ":") {
+		v, r, err := vfs.Split(p)
+		return v, r, false, err
+	}
+	if p == "" {
+		p = "."
+	}
+	if !strings.HasPrefix(p, "/") {
+		cwd := env.Cwd
+		if cwd == "" {
+			cwd = "/"
+		}
+		p = path.Join(cwd, p)
+	} else {
+		p = path.Clean(p)
+	}
+	if p == "/" || p == "." {
+		return "", ".", true, nil
+	}
+	trimmed := strings.TrimPrefix(p, "/")
+	v, rest, _ := strings.Cut(trimmed, "/")
+	return v, vfs.Clean(rest), false, nil
+}
+
 func godeepOpenHandler(env Env) interp.OpenHandlerFunc {
-	return func(ctx context.Context, path string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
-		if path == "/dev/null" {
+	return func(ctx context.Context, p string, flag int, perm os.FileMode) (io.ReadWriteCloser, error) {
+		if p == "/dev/null" {
 			return devNull{}, nil
 		}
-		if env.FS == nil || !strings.Contains(path, ":") {
-			return nil, fmt.Errorf("%s: no such file or volume (use VOLUME:PATH)", path)
+		if env.FS == nil {
+			return nil, fmt.Errorf("%s: no filesystems", p)
+		}
+		hc := interp.HandlerCtx(ctx)
+		volName, rel, isRoot, err := resolveShellPath(Env{FS: env.FS, Cwd: hc.Dir}, p)
+		if err != nil {
+			return nil, err
+		}
+		if isRoot {
+			return nil, fmt.Errorf("%s: is a directory", p)
 		}
 		writing := flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE) != 0
 		if writing {
-			vol, rel, err := env.FS.Resolve(ctx, path)
+			vol, err := env.FS.Open(ctx, volName)
 			if err != nil {
 				return nil, err
 			}
 			wfs, ok := vol.(vfs.Writable)
-			if !ok {
-				return nil, fmt.Errorf("%s: read-only volume", path)
+			if !ok || !vfs.IsWritable(vol) {
+				return nil, fmt.Errorf("%s: read-only volume", p)
 			}
 			var initial []byte
 			if flag&os.O_APPEND != 0 {
@@ -181,7 +232,7 @@ func godeepOpenHandler(env Env) interp.OpenHandlerFunc {
 			}
 			return &vfsWriteCloser{wfs: wfs, rel: rel, buf: bytes.NewBuffer(initial)}, nil
 		}
-		vol, rel, err := env.FS.Resolve(ctx, path)
+		vol, err := env.FS.Open(ctx, volName)
 		if err != nil {
 			return nil, err
 		}
@@ -194,11 +245,24 @@ func godeepOpenHandler(env Env) interp.OpenHandlerFunc {
 }
 
 func godeepReadDirHandler(env Env) interp.ReadDirHandlerFunc2 {
-	return func(ctx context.Context, path string) ([]fs.DirEntry, error) {
-		if env.FS == nil || !strings.Contains(path, ":") {
+	return func(ctx context.Context, p string) ([]fs.DirEntry, error) {
+		if env.FS == nil {
 			return nil, fs.ErrNotExist
 		}
-		vol, rel, err := env.FS.Resolve(ctx, path)
+		hc := interp.HandlerCtx(ctx)
+		volName, rel, isRoot, err := resolveShellPath(Env{FS: env.FS, Cwd: hc.Dir}, p)
+		if err != nil {
+			return nil, err
+		}
+		if isRoot {
+			names := env.FS.Names(ctx)
+			ents := make([]fs.DirEntry, 0, len(names))
+			for _, n := range names {
+				ents = append(ents, rootDirEntry{name: n})
+			}
+			return ents, nil
+		}
+		vol, err := env.FS.Open(ctx, volName)
 		if err != nil {
 			return nil, err
 		}
@@ -207,17 +271,53 @@ func godeepReadDirHandler(env Env) interp.ReadDirHandlerFunc2 {
 }
 
 func godeepStatHandler(env Env) interp.StatHandlerFunc {
-	return func(ctx context.Context, path string, followSymlinks bool) (fs.FileInfo, error) {
-		if env.FS == nil || !strings.Contains(path, ":") {
+	return func(ctx context.Context, p string, followSymlinks bool) (fs.FileInfo, error) {
+		if env.FS == nil {
 			return nil, fs.ErrNotExist
 		}
-		vol, rel, err := env.FS.Resolve(ctx, path)
+		hc := interp.HandlerCtx(ctx)
+		volName, rel, isRoot, err := resolveShellPath(Env{FS: env.FS, Cwd: hc.Dir}, p)
 		if err != nil {
 			return nil, err
 		}
-		return fs.Stat(vol, rel)
+		if isRoot {
+			return rootDirInfo{name: "/"}, nil
+		}
+		vol, err := env.FS.Open(ctx, volName)
+		if err != nil {
+			return nil, err
+		}
+		info, err := fs.Stat(vol, rel)
+		if err != nil {
+			return nil, err
+		}
+		// mvdan's cd checks the directory execute bit; FAT/memfs may omit it.
+		if info.IsDir() && info.Mode()&0111 == 0 {
+			return dirExecInfo{info}, nil
+		}
+		return info, nil
 	}
 }
+
+type dirExecInfo struct{ fs.FileInfo }
+
+func (d dirExecInfo) Mode() fs.FileMode { return d.FileInfo.Mode() | 0555 }
+
+type rootDirInfo struct{ name string }
+
+func (r rootDirInfo) Name() string       { return r.name }
+func (r rootDirInfo) Size() int64        { return 0 }
+func (r rootDirInfo) Mode() fs.FileMode  { return fs.ModeDir | 0555 }
+func (r rootDirInfo) ModTime() time.Time { return time.Time{} }
+func (r rootDirInfo) IsDir() bool        { return true }
+func (r rootDirInfo) Sys() any           { return nil }
+
+type rootDirEntry struct{ name string }
+
+func (r rootDirEntry) Name() string               { return r.name }
+func (r rootDirEntry) IsDir() bool                { return true }
+func (r rootDirEntry) Type() fs.FileMode          { return fs.ModeDir }
+func (r rootDirEntry) Info() (fs.FileInfo, error) { return rootDirInfo{name: r.name}, nil }
 
 type devNull struct{}
 

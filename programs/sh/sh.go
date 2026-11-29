@@ -48,6 +48,9 @@ type Env struct {
 	// of a pipeline (or with a redirection); nil: the terminal.
 	Out io.Writer
 	In  io.Reader
+	// Cwd is the current working directory (POSIX path like "/" or
+	// "/GODEEPDATA/godeep"), populated from the shell runner.
+	Cwd string
 	// Sh is the shell's state (variables, $?, jobs); Main makes one.
 	Sh *State
 	// Ports are the named ipc services this shell may find and offer.
