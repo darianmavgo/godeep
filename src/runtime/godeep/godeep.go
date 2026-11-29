@@ -44,4 +44,9 @@ var (
 	ProcID      func() uint64
 	Task        func(sp, mp, gp, fn unsafe.Pointer)
 	Exit        func(int32)
+
+	// Executable code memory hooks (backed by a board NormalExec pool + I-cache sync).
+	AllocExec   func(size int) ([]byte, error)
+	ProtectExec func(b []byte) error
+	FreeExec    func(b []byte) error
 )

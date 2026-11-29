@@ -7,14 +7,19 @@
 #include "go_asm.h"
 #include "textflag.h"
 
-// func runtime/godeep.HandleIRQ(flags uint32, f *godeep.InterruptFrame)
+// func runtime.godeepHandleIRQ(flags uint32, f *godeep.InterruptFrame)
 //
-// Entered from arch/arm64's handleInterrupt on the core's private IRQ stack
-// with DAIF.I masked and g = the interrupted goroutine.
-// Switches to gp.m.gsignal (32 KiB Go stack), saves V0..V31 and FPSR so
-// Go code inside sigprof / isAsyncSafePoint cannot clobber the interrupted
-// goroutine's SIMD/FP state, calls godeepHandleIRQGo, restores FP/SIMD,
-// and returns to the IRQ stack.
+// Entered via runtime/godeep.HandleIRQ from arch/arm64's handleInterrupt on
+// the core's private IRQ stack with DAIF.I masked and g = the interrupted
+// goroutine. Switches to gp.m.gsignal (32 KiB Go stack), saves V0..V31 and
+// FPSR so Go code inside sigprof / isAsyncSafePoint cannot clobber the
+// interrupted goroutine's SIMD/FP state, calls godeepHandleIRQGo, restores
+// FP/SIMD, and returns to the IRQ stack.
+//
+// gsignal frame layout (608 bytes = 38 * 16):
+//   0(R5)..31(R5):   ABIInternal callee argument spill area (gp, flags, f)
+//   32(R5)..79(R5):  saved {oldSP, oldG, R29, R30, FPSR}
+//   96(R5)..607(R5): saved V0..V31 (512 bytes)
 TEXT runtime·godeepHandleIRQ(SB),NOSPLIT|NOFRAME,$0-16
 	CBZ	g, ret
 	MOVD	g_m(g), R3
@@ -31,17 +36,17 @@ TEXT runtime·godeepHandleIRQ(SB),NOSPLIT|NOFRAME,$0-16
 	// Switch to top of gsignal stack (32 KiB, 16-byte aligned).
 	MOVD	(g_stack+stack_hi)(R4), R5
 	AND	$~15, R5
-	SUB	$576, R5		// 64 bytes header + 512 bytes V0..V31
+	SUB	$608, R5		// 32B ABI spill + 64B header + 512B V0..V31
 
 	MOVD	RSP, R6
-	MOVD	R6, 0(R5)
-	MOVD	g, 8(R5)
-	MOVD	R29, 16(R5)
-	MOVD	R30, 24(R5)
-	MOVD	FPSR, R6
 	MOVD	R6, 32(R5)
+	MOVD	g, 40(R5)
+	MOVD	R29, 48(R5)
+	MOVD	R30, 56(R5)
+	MOVD	FPSR, R6
+	MOVD	R6, 64(R5)
 
-	ADD	$64, R5, R6
+	ADD	$96, R5, R6
 	VST1.P	[V0.B16, V1.B16, V2.B16, V3.B16], 64(R6)
 	VST1.P	[V4.B16, V5.B16, V6.B16, V7.B16], 64(R6)
 	VST1.P	[V8.B16, V9.B16, V10.B16, V11.B16], 64(R6)
@@ -59,7 +64,7 @@ TEXT runtime·godeepHandleIRQ(SB),NOSPLIT|NOFRAME,$0-16
 	BL	runtime·godeepHandleIRQGo<ABIInternal>(SB)
 
 	MOVD	RSP, R5
-	ADD	$64, R5, R6
+	ADD	$96, R5, R6
 	VLD1.P	64(R6), [V0.B16, V1.B16, V2.B16, V3.B16]
 	VLD1.P	64(R6), [V4.B16, V5.B16, V6.B16, V7.B16]
 	VLD1.P	64(R6), [V8.B16, V9.B16, V10.B16, V11.B16]
@@ -69,12 +74,12 @@ TEXT runtime·godeepHandleIRQ(SB),NOSPLIT|NOFRAME,$0-16
 	VLD1.P	64(R6), [V24.B16, V25.B16, V26.B16, V27.B16]
 	VLD1.P	64(R6), [V28.B16, V29.B16, V30.B16, V31.B16]
 
-	MOVD	32(R5), R6
+	MOVD	64(R5), R6
 	MOVD	R6, FPSR
-	MOVD	24(R5), R30
-	MOVD	16(R5), R29
-	MOVD	8(R5), g
-	MOVD	0(R5), R6
+	MOVD	56(R5), R30
+	MOVD	48(R5), R29
+	MOVD	40(R5), g
+	MOVD	32(R5), R6
 	MOVD	R6, RSP
 ret:
 	RET
