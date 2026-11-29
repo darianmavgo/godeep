@@ -103,6 +103,9 @@ type Board struct {
 	// NoNet: no network stack and no sshd (bootargs godeep.nonet on
 	// Parallels: a run without a network, like the Mac without an adapter).
 	NoNet bool
+	// Debug configures native rotated text/photo/video logging and optional
+	// real-time streaming to a dev machine (tools/logrecv).
+	Debug DebugConfig
 }
 
 // Boot starts PID 1 and blocks until it exits, ctx is done, or the board
@@ -189,6 +192,14 @@ func Boot(ctx context.Context, b Board) error {
 			s.Wait(ctx)
 		}
 		cd.start(ctx, tab)
+	}
+	if b.Debug.Enabled {
+		cfg := b.Debug
+		if cfg.Label == "" && b.LogLabel != "" {
+			cfg.Label = b.LogLabel
+		}
+		dbg := newDebugRecorder(cfg, mgr, env.FS, env.Log, env.Net)
+		dbg.Start(ctx, tab)
 	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once

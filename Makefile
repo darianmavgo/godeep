@@ -109,13 +109,16 @@ wififw:
 # boots it directly. The install asks you to type "godeep" and for your
 # sudo password, so run it in a terminal. DRY=1 shows the install steps
 # without changing anything.
-.PHONY: native install
+.PHONY: native install logrecv
+
+logrecv:
+	go run ./tools/logrecv
 
 native:
 	@$(MAKE) -s test
 	@$(MAKE) -s image BOARD=applem1
 	@echo "built bin/godeep-applem1.img"
-	BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+	BOOTARGS="$(if $(DEBUG),godeep.debug $(BOOTARGS),$(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 
 install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
