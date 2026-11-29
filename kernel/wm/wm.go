@@ -53,6 +53,7 @@ type Theme struct {
 	TitleFocus, TitleIdle     color.RGBA
 	TextFocus, TextIdle       color.RGBA
 	BorderFocus, BorderIdle   color.RGBA
+	BorderFocus2              color.RGBA // optional second color for active border gradient
 	Close, CloseHover, CloseX color.RGBA // the close button and its ×
 	Shadow                    color.RGBA
 	TitleH, BorderW           int
@@ -63,6 +64,20 @@ type Theme struct {
 	HintColor                 color.RGBA
 	Scale                     int // pointer size (1, or 2 on HiDPI)
 	Gap                       int // cascade step for new windows
+
+	// Omarchy / Waybar & Hyprland-style tiling extensions (zero = disabled).
+	ShowBar    bool
+	TopBarH    int
+	BarBG      color.RGBA
+	BarBorder  color.RGBA
+	BarFG      color.RGBA
+	BarAccent  color.RGBA
+	BarAccent2 color.RGBA
+	BarMuted   color.RGBA
+	Tiling     bool
+	GapsIn     int
+	GapsOut    int
+	ContentBG  color.RGBA // fill behind window content when tiled slot > surface
 }
 
 // Classic is the original look (the wm demo; check-wm's pixels).
@@ -100,6 +115,9 @@ type Options struct {
 	// Desktop, if set, is called (on the compositor's goroutine) with the
 	// point of a left click on the empty desktop. Same rule as Keys.
 	Desktop func(image.Point)
+	// BarMenu, if set, is called (on the compositor's goroutine) when the
+	// Omarchy badge at the far left of the top bar is clicked. Same rule as Keys.
+	BarMenu func()
 }
 
 // ErrClosed is returned once the compositor has stopped.
@@ -126,6 +144,17 @@ type Manager struct {
 	next    int     // cascade position for new windows
 	damage  image.Rectangle
 	ctx     context.Context
+
+	// Omarchy workspaces, tiling, and overlay state (owned by Run's goroutine).
+	ws            int // active workspace 1..10
+	prevWS        int
+	splitVertical bool
+	masterRatio   float64
+	gapsOff       bool
+	overlayTitle  string
+	overlayLines  []string
+	barWSRects    [10]image.Rectangle
+	barMenuRect   image.Rectangle
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -133,7 +162,15 @@ func New(d gpu.Display) *Manager { return NewWith(d, Options{Theme: Classic}) }
 
 // NewWith returns a compositor for d with options.
 func NewWith(d gpu.Display, opt Options) *Manager {
-	m := &Manager{d: d, opt: opt, req: make(chan func(), 64), done: make(chan struct{})}
+	m := &Manager{
+		d:           d,
+		opt:         opt,
+		req:         make(chan func(), 64),
+		done:        make(chan struct{}),
+		ws:          1,
+		prevWS:      1,
+		masterRatio: 0.5,
+	}
 	m.th = &m.opt.Theme
 	if m.th.Scale < 1 {
 		m.th.Scale = 1
@@ -331,10 +368,17 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 			return
 		}
 		win.hidden = false
+		if !win.floating && m.th.Tiling {
+			win.floating = true
+			win.slot = image.Rectangle{}
+			win.fullscreen = 0
+			m.retile()
+		}
 		m.damage = m.damage.Union(win.outer())
 		tb := m.th.TitleH
 		bd := m.th.BorderW
 		pad := 16 * m.th.Scale
+		topOff := m.barHeight()
 
 		var dst image.Point
 		switch mode {
@@ -374,8 +418,8 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 		if dst.X < bd {
 			dst.X = bd
 		}
-		if dst.Y < tb+bd {
-			dst.Y = tb + bd
+		if dst.Y < topOff+tb+bd {
+			dst.Y = topOff + tb + bd
 		}
 		win.at = dst
 		m.raise(win)
@@ -386,18 +430,23 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 
 // Window is a client's window (a gpu.Surface).
 type Window struct {
-	m        *Manager
-	title    string
-	w, h     int
-	pix      []byte // the client's
-	shown    []byte // the compositor's copy
-	at       image.Point
-	savedAt  image.Point
-	hasSaved bool
-	hidden   bool
-	events   chan input.Event
-	closeReq chan struct{}
-	closed   bool
+	m          *Manager
+	title      string
+	w, h       int
+	pix        []byte // the client's
+	shown      []byte // the compositor's copy
+	at         image.Point
+	savedAt    image.Point
+	hasSaved   bool
+	hidden     bool
+	ws         int             // workspace 1..10
+	floating   bool            // true = floating; false = tiled (when Theme.Tiling)
+	sticky     bool            // visible on all workspaces
+	fullscreen int             // 0 = normal, 1 = workspace max, 2 = full screen
+	slot       image.Rectangle // assigned frame rectangle when tiled/fullscreen
+	events     chan input.Event
+	closeReq   chan struct{}
+	closed     bool
 }
 
 // NewWindow opens a w x h window; it closes when ctx ends.
@@ -408,18 +457,26 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
 		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1)}
 	err := m.do(ctx, func() {
+		win.ws = m.ws
+		win.floating = !m.th.Tiling
 		n := m.next % 8
 		m.next++
 		g := m.th.Gap
-		win.at = image.Pt(g+g*n, g+m.th.TitleH+g*n)
+		topOff := m.barHeight()
+		win.at = image.Pt(g+g*n, topOff+g+m.th.TitleH+g*n)
 		// keep it on screen when the screen is small
 		if sz := m.size; sz.X > 0 {
 			win.at.X = max(m.th.BorderW, min(win.at.X, sz.X-w-m.th.BorderW))
-			win.at.Y = max(m.th.TitleH+m.th.BorderW, min(win.at.Y, sz.Y-h-m.th.BorderW))
+			win.at.Y = max(topOff+m.th.TitleH+m.th.BorderW, min(win.at.Y, sz.Y-h-m.th.BorderW))
 		}
 		m.wins = append(m.wins, win)
 		m.setFocus(win)
-		m.damage = m.damage.Union(win.outer())
+		if m.th.Tiling {
+			m.retile()
+		} else {
+			m.damage = m.damage.Union(win.outer())
+		}
+		m.damageBar()
 	})
 	if err != nil {
 		return nil, err
@@ -480,7 +537,7 @@ func (w *Window) Present(ctx context.Context, damage image.Rectangle) error {
 			o := y*4*w.w + 4*damage.Min.X
 			copy(w.shown[o:o+4*damage.Dx()], w.pix[o:])
 		}
-		w.m.damage = w.m.damage.Union(damage.Add(w.at))
+		w.m.damage = w.m.damage.Union(damage.Add(w.content().Min))
 	})
 }
 
@@ -493,7 +550,24 @@ func (w *Window) Position() (image.Point, error) {
 
 // --- the compositor's goroutine ----------------------------------------
 
-func (w *Window) content() image.Rectangle { return image.Rect(0, 0, w.w, w.h).Add(w.at) }
+func (w *Window) visible() bool {
+	if w.hidden || w.closed {
+		return false
+	}
+	if w.sticky || w.ws == 0 {
+		return true
+	}
+	return w.ws == w.m.ws
+}
+
+func (w *Window) content() image.Rectangle {
+	if !w.slot.Empty() {
+		th := w.m.th
+		return image.Rect(w.slot.Min.X+th.BorderW, w.slot.Min.Y+th.BorderW+th.TitleH,
+			w.slot.Max.X-th.BorderW, w.slot.Max.Y-th.BorderW)
+	}
+	return image.Rect(0, 0, w.w, w.h).Add(w.at)
+}
 
 func (w *Window) titleBar() image.Rectangle {
 	c, th := w.content(), w.m.th
@@ -502,6 +576,9 @@ func (w *Window) titleBar() image.Rectangle {
 
 // frame is everything the window covers: border, title bar, contents.
 func (w *Window) frame() image.Rectangle {
+	if !w.slot.Empty() {
+		return w.slot
+	}
 	c, th := w.content(), w.m.th
 	return image.Rect(c.Min.X-th.BorderW, c.Min.Y-th.TitleH-th.BorderW, c.Max.X+th.BorderW, c.Max.Y+th.BorderW)
 }
@@ -543,11 +620,18 @@ func (m *Manager) remove(win *Window) {
 	}
 	if m.focus == win {
 		m.focus = nil
-		if n := len(m.wins); n > 0 {
-			m.setFocus(m.wins[n-1])
+		for i := len(m.wins) - 1; i >= 0; i-- {
+			if m.wins[i].visible() {
+				m.setFocus(m.wins[i])
+				break
+			}
 		}
 	}
 	m.damage = m.damage.Union(win.outer())
+	if m.th.Tiling {
+		m.retile()
+	}
+	m.damageBar()
 }
 
 func (m *Manager) setFocus(win *Window) {
@@ -573,7 +657,7 @@ func (m *Manager) raise(win *Window) {
 // under is the topmost visible window whose frame contains p.
 func (m *Manager) under(p image.Point) *Window {
 	for i := len(m.wins) - 1; i >= 0; i-- {
-		if m.wins[i].hidden {
+		if !m.wins[i].visible() {
 			continue
 		}
 		if p.In(m.wins[i].frame()) {
@@ -633,6 +717,10 @@ func (m *Manager) handle(e input.Event) {
 	case input.Motion:
 		m.movePointer(m.ptr.Add(image.Pt(int(e.DX), int(e.DY))))
 	case input.Button:
+		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() {
+			m.handleBarClick(m.ptr)
+			return
+		}
 		w := m.under(m.ptr)
 		if e.Down && e.Code == 0 && w == nil && m.opt.Desktop != nil {
 			m.opt.Desktop(m.ptr)
@@ -649,6 +737,13 @@ func (m *Manager) handle(e input.Event) {
 				return
 			}
 			if m.ptr.In(w.titleBar()) {
+				if !w.floating && m.th.Tiling {
+					w.at = w.content().Min
+					w.floating = true
+					w.slot = image.Rectangle{}
+					w.fullscreen = 0
+					m.retile()
+				}
 				m.drag, m.dragOff = w, m.ptr.Sub(w.at)
 				return
 			}
@@ -682,10 +777,28 @@ func (m *Manager) flush() {
 		return
 	}
 	m.background(r)
+	hasTrueFS := false
 	for _, w := range m.wins {
-		if !w.hidden {
+		if w.visible() && !w.floating {
+			if w.fullscreen == 2 {
+				hasTrueFS = true
+			}
 			m.drawWindow(w, r)
 		}
+	}
+	for _, w := range m.wins {
+		if w.visible() && w.floating {
+			if w.fullscreen == 2 {
+				hasTrueFS = true
+			}
+			m.drawWindow(w, r)
+		}
+	}
+	if m.th.ShowBar && !hasTrueFS {
+		m.drawBar(r)
+	}
+	if m.overlayTitle != "" {
+		m.drawOverlay(r)
 	}
 	if m.ptrOn {
 		m.drawPointer(r)
@@ -734,11 +847,15 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 			gpu.Fill(m.screen, part.Intersect(clip), th.Shadow)
 		}
 	}
-	border := th.BorderIdle
-	if focused {
-		border = th.BorderFocus
+	if focused && th.BorderFocus2.A != 0 {
+		m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+	} else {
+		border := th.BorderIdle
+		if focused {
+			border = th.BorderFocus
+		}
+		gpu.Fill(m.screen, f.Intersect(clip), border)
 	}
-	gpu.Fill(m.screen, f.Intersect(clip), border)
 	bar := w.titleBar()
 	bar.Min.X += th.BorderW
 	bar.Max.X -= th.BorderW
@@ -769,14 +886,23 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		}
 		drawCloseButton(m.screen, cb, c, th.CloseX, clip)
 	}
-	c := w.content().Intersect(clip)
+	contentRect := w.content()
+	c := contentRect.Intersect(clip)
 	if c.Empty() {
 		return
 	}
+	if th.ContentBG.A != 0 && (contentRect.Dx() > w.w || contentRect.Dy() > w.h) {
+		gpu.Fill(m.screen, c, th.ContentBG)
+	}
+	origin := contentRect.Min
+	blitRect := image.Rect(origin.X, origin.Y, origin.X+w.w, origin.Y+w.h).Intersect(c)
+	if blitRect.Empty() {
+		return
+	}
 	pix, stride := m.screen.Pix(), m.screen.Stride()
-	for y := c.Min.Y; y < c.Max.Y; y++ {
-		src := (y-w.at.Y)*4*w.w + 4*(c.Min.X-w.at.X)
-		copy(pix[y*stride+4*c.Min.X:], w.shown[src:src+4*c.Dx()])
+	for y := blitRect.Min.Y; y < blitRect.Max.Y; y++ {
+		src := (y-origin.Y)*4*w.w + 4*(blitRect.Min.X-origin.X)
+		copy(pix[y*stride+4*blitRect.Min.X:], w.shown[src:src+4*blitRect.Dx()])
 	}
 }
 

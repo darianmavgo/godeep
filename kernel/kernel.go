@@ -173,6 +173,7 @@ func Boot(ctx context.Context, b Board) error {
 		env.Clock = &wallClock{mgr: mgr}
 	}
 	if con.Input != nil {
+		wireHostClipboard(ctx, tab, env.Net, con.Input)
 		startInput(ctx, tab, mgr, con.Input)
 	}
 	var saver *logSaver

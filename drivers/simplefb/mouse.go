@@ -119,6 +119,15 @@ func (m *Mouse) Clip() string {
 	return m.clip
 }
 
+// SetClipboard configures external clipboard callbacks (used by the kernel to
+// bridge console Cmd+C / Cmd+V with the host clipboard daemon).
+func (m *Mouse) SetClipboard(onCopy func([]byte), fetch func() []byte) {
+	m.mu.Lock()
+	m.OnCopy = onCopy
+	m.FetchClip = fetch
+	m.mu.Unlock()
+}
+
 // PasteTo returns a Paste function that types into a console input channel
 // without blocking (text beyond the channel's room is dropped).
 func PasteTo(in chan<- byte) func([]byte) {

@@ -145,6 +145,52 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	return runDesktop(ctx, env, p, d, keys, n, nil)
 }
 
+// desktopAction is a command dispatched from the compositor key/bar handler
+// to runDesktop's main loop.
+type desktopAction struct {
+	kind string
+	arg  int
+	flag bool
+}
+
+var omarchyCheatSheet = []string{
+	"macOS Shortcuts (preserved):",
+	"  Cmd+N / Cmd+Return      New terminal",
+	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
+	"  Cmd+Q                   Quit desktop",
+	"  Cmd+` / Cmd+Tab         Cycle windows (Shift: reverse)",
+	"  Cmd+M / Shift+Cmd+M     Minimize / Restore all",
+	"  Cmd+H / Opt+Cmd+H       Hide / Hide others",
+	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
+	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
+	"",
+	"Omarchy Shortcuts (added):",
+	"  Super+1..0              Switch workspace 1..10",
+	"  Super+Shift+1..0        Move window to workspace (+follow)",
+	"  Super+Shift+Alt+1..0    Move window to workspace (no follow)",
+	"  Super+Arrows            Move focus left/right/up/down",
+	"  Super+Shift+Arrows      Swap window left/right/up/down",
+	"  Super+T / Super+O       Toggle floating / Sticky pop-out",
+	"  Super+J / Super+G       Toggle split / Toggle gaps",
+	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
+	"  Super+= / Super+-       Grow / Shrink master split",
+	"  Super+Space / Super+K   Omarchy menu / This cheat sheet",
+	"  Esc                     Close overlay",
+}
+
+var omarchyMenuLines = []string{
+	"Omarchy Quick Actions:",
+	"  Cmd+Return / Cmd+N      Open new terminal",
+	"  Super+1..0              Switch workspace",
+	"  Super+T                 Toggle tile / float",
+	"  Super+J                 Flip horizontal / vertical split",
+	"  Super+G                 Toggle gaps on / off",
+	"  Super+K                 Show full keybindings cheat sheet",
+	"  Cmd+Q                   Quit desktop",
+	"",
+	"Press Esc or Super+Space to close.",
+}
+
 // runDesktop runs the desktop on d with keys as the keyboard and n
 // terminals to start with, until Super+Q or ctx ends. started (tests) gets
 // the desktop once its compositor runs.
@@ -152,25 +198,32 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	scale := max(1, d.Size().X/1600)
-	theme, err := wm.Night(scale)
+	theme, err := wm.Omarchy(scale)
 	if err != nil {
 		return err
 	}
-	theme.Hint = "Cmd+N/Return: new  Cmd+W: close  Cmd+`: cycle  Cmd+M/H: hide  Ctrl+Cmd+Arrows/C/F: tile  Cmd+Q: quit"
+	theme.Hint = "Super+Return/Cmd+N: term  Super+1..0: workspaces  Super+Arrows: focus  Super+T: float  Super+K: keys  Cmd+Q: quit"
 	mono, err := font.Mono(float64(15 * scale))
 	if err != nil {
 		return err
 	}
 	dk := &desktop{env: env, parent: p, theme: theme, mono: mono, scale: scale, terms: map[*wm.Window]*terminal{}}
-	actions := make(chan byte, 16)
-	act := func(a byte) {
+	actions := make(chan desktopAction, 32)
+	act := func(kind string, arg int, flag bool) {
 		select {
-		case actions <- a:
+		case actions <- desktopAction{kind: kind, arg: arg, flag: flag}:
 		default:
 		}
 	}
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
 		Keys: func(e input.Event) bool {
+			// Escape without modifiers dismisses an open overlay if one is shown.
+			if e.Code == 0x29 && e.Mods == 0 {
+				if e.Kind == input.KeyDown {
+					act("esc", 0, false)
+				}
+				return false
+			}
 			if e.Mods&(input.ModLGUI|input.ModRGUI) == 0 {
 				return false
 			}
@@ -179,70 +232,134 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				alt := e.Mods&(input.ModLAlt|input.ModRAlt) != 0
 				ctrl := e.Mods&(input.ModLCtrl|input.ModRCtrl) != 0
 				switch e.Code {
+				// --- macOS shortcuts (all preserved) ---
 				case 0x28, 0x11: // Cmd+Return, Cmd+N: new window
-					act('n')
+					act("new", 0, false)
 				case 0x1a: // Cmd+W: close focused; Option+Cmd+W: close all
 					if alt {
-						act('W')
+						act("close_all", 0, false)
 					} else {
-						act('w')
+						act("close", 0, false)
 					}
 				case 0x14: // Cmd+Q: quit desktop
-					act('q')
+					act("quit", 0, false)
 				case 0x35, 0x2b: // Cmd+` / Cmd+Tab: cycle windows (Shift reverses)
 					if shift {
-						act('P')
+						act("cycle", -1, false)
 					} else {
-						act('N')
+						act("cycle", 1, false)
 					}
 				case 0x10: // Cmd+M: minimize; Shift+Cmd+M: restore all
 					if shift {
-						act('R')
+						act("restore_all", 0, false)
 					} else {
-						act('m')
+						act("minimize", 0, false)
 					}
 				case 0x0b: // Cmd+H: hide focused; Option+Cmd+H: hide others
 					if alt {
-						act('H')
+						act("hide_others", 0, false)
 					} else {
-						act('m')
+						act("minimize", 0, false)
 					}
-				case 0x09: // Ctrl+Cmd+F / Cmd+F: toggle zoom/top
-					act('z')
-				case 0x50: // Ctrl+Cmd+Left: tile left
-					if ctrl {
-						act('L')
+				case 0x09: // Ctrl+Cmd+F / Cmd+F: fullscreen; Super+Alt+F: workspace max
+					if alt {
+						act("fullscreen", 1, false)
+					} else if ctrl {
+						act("tile_top", 0, false)
+					} else {
+						act("fullscreen", 2, false)
 					}
-				case 0x4f: // Ctrl+Cmd+Right: tile right
+				case 0x50: // Left: Ctrl+Cmd+Left (macOS tile), Super+Shift+Left (swap), Super+Left (focus)
 					if ctrl {
-						act('r')
+						act("tile_left", 0, false)
+					} else if shift {
+						act("swap_dir", -1, false)
+					} else {
+						act("focus_dir", -1, false)
 					}
-				case 0x52: // Ctrl+Cmd+Up: tile top / zoom
+				case 0x4f: // Right: Ctrl+Cmd+Right (macOS tile), Super+Shift+Right (swap), Super+Right (focus)
 					if ctrl {
-						act('z')
+						act("tile_right", 0, false)
+					} else if shift {
+						act("swap_dir", 1, false)
+					} else {
+						act("focus_dir", 1, false)
 					}
-				case 0x51: // Ctrl+Cmd+Down: restore position
+				case 0x52: // Up: Ctrl+Cmd+Up (macOS tile top), Super+Shift+Up (swap), Super+Up (focus)
 					if ctrl {
-						act('d')
+						act("tile_top", 0, false)
+					} else if shift {
+						act("swap_dir_y", -1, false)
+					} else {
+						act("focus_dir_y", -1, false)
+					}
+				case 0x51: // Down: Ctrl+Cmd+Down (macOS restore), Super+Shift+Down (swap), Super+Down (focus)
+					if ctrl {
+						act("tile_restore", 0, false)
+					} else if shift {
+						act("swap_dir_y", 1, false)
+					} else {
+						act("focus_dir_y", 1, false)
 					}
 				case 0x06: // Ctrl+Cmd+C: center window; Cmd+C: copy focused terminal to Mac clipboard
 					if ctrl {
-						act('c')
+						act("tile_center", 0, false)
 					} else {
-						act('C')
+						act("copy", 0, false)
 					}
 				case 0x19: // Cmd+V: paste Mac clipboard into focused terminal
-					act('V')
+					act("paste", 0, false)
+
+				// --- Omarchy shortcuts (non-conflicting) ---
+				case 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27: // Super+1..9, 0
+					ws := int(e.Code-0x1e) + 1
+					if shift {
+						act("move_ws", ws, !alt)
+					} else {
+						act("ws", ws, false)
+					}
+				case 0x17: // Super+T: toggle floating
+					act("float", 0, false)
+				case 0x0d: // Super+J: toggle split orientation
+					act("split", 0, false)
+				case 0x12: // Super+O: toggle sticky pop-out
+					act("sticky", 0, false)
+				case 0x2e: // Super+=: grow master split
+					act("ratio", 1, false)
+				case 0x2d: // Super+-: shrink master split
+					act("ratio", -1, false)
+				case 0x0a: // Super+G: toggle gaps
+					act("gaps", 0, false)
+				case 0x0e: // Super+K: toggle keybindings cheat sheet
+					act("help", 0, false)
+				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
+					act("menu", 0, false)
+				case 0x29: // Super+Escape: toggle Omarchy menu / dismiss overlay
+					act("menu", 0, false)
 				}
 			}
-			return true // Cmd combinations are the desktop's
+			return true // Cmd/Super combinations are the desktop's
 		},
-		Desktop: func(image.Point) { act('n') },
+		Desktop: func(image.Point) { act("new", 0, false) },
+		BarMenu: func() { act("menu", 0, false) },
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
+	// Periodically refresh the Omarchy Waybar clock.
+	p.Go(func(pctx context.Context) {
+		tk := time.NewTicker(15 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-tk.C:
+				_ = dk.m.RedrawBar(pctx)
+			case <-pctx.Done():
+				return
+			}
+		}
+	})
 	if env.Dev != nil {
 		p.Go(func(context.Context) { wmInput(ctx, env.Dev, dk.m, p) })
 	}
@@ -255,17 +372,18 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	if started != nil {
 		started(dk)
 	}
+	overlayKind := ""
 	for {
 		select {
 		case a := <-actions:
-			switch a {
-			case 'n':
+			switch a.kind {
+			case "new":
 				dk.open(ctx)
-			case 'w':
+			case "close":
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
 				}
-			case 'W':
+			case "close_all":
 				dk.mu.Lock()
 				all := make([]*terminal, 0, len(dk.terms))
 				for _, t := range dk.terms {
@@ -275,29 +393,72 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				for _, t := range all {
 					t.sh.Kill()
 				}
-			case 'q':
+			case "quit":
 				return nil
-			case 'N':
-				_ = dk.m.CycleFocus(ctx, 1)
-			case 'P':
-				_ = dk.m.CycleFocus(ctx, -1)
-			case 'm':
+			case "cycle":
+				_ = dk.m.CycleFocus(ctx, a.arg)
+			case "minimize":
 				_ = dk.m.Minimize(ctx, dk.m.Focused(ctx))
-			case 'H':
+			case "hide_others":
 				_ = dk.m.HideOthers(ctx, dk.m.Focused(ctx))
-			case 'R':
+			case "restore_all":
 				_ = dk.m.RestoreAll(ctx)
-			case 'L':
+			case "tile_left":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileLeft)
-			case 'r':
+			case "tile_right":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRight)
-			case 'c':
+			case "tile_center":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileCenter)
-			case 'z':
+			case "tile_top":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTop)
-			case 'd':
+			case "tile_restore":
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRestore)
-			case 'V':
+			case "ws":
+				_ = dk.m.SwitchWorkspace(ctx, a.arg)
+			case "move_ws":
+				_ = dk.m.MoveToWorkspace(ctx, dk.m.Focused(ctx), a.arg, a.flag)
+			case "focus_dir":
+				_ = dk.m.FocusDir(ctx, a.arg, 0)
+			case "focus_dir_y":
+				_ = dk.m.FocusDir(ctx, 0, a.arg)
+			case "swap_dir":
+				_ = dk.m.SwapDir(ctx, a.arg, 0)
+			case "swap_dir_y":
+				_ = dk.m.SwapDir(ctx, 0, a.arg)
+			case "float":
+				_ = dk.m.ToggleFloating(ctx, dk.m.Focused(ctx))
+			case "sticky":
+				_ = dk.m.ToggleSticky(ctx, dk.m.Focused(ctx))
+			case "split":
+				_ = dk.m.ToggleSplit(ctx)
+			case "fullscreen":
+				_ = dk.m.ToggleFullscreen(ctx, dk.m.Focused(ctx), a.arg)
+			case "ratio":
+				_ = dk.m.AdjustSplit(ctx, float64(a.arg)*0.05)
+			case "gaps":
+				_ = dk.m.ToggleGaps(ctx)
+			case "help":
+				if overlayKind == "help" {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+				} else {
+					overlayKind = "help"
+					_ = dk.m.SetOverlay(ctx, "◆ Omarchy + macOS Keybindings (Super+K)", omarchyCheatSheet)
+				}
+			case "menu":
+				if overlayKind == "menu" {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+				} else {
+					overlayKind = "menu"
+					_ = dk.m.SetOverlay(ctx, "◆ Omarchy Menu (Super+Space)", omarchyMenuLines)
+				}
+			case "esc":
+				if overlayKind != "" {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+				}
+			case "paste":
 				if t := dk.focused(ctx); t != nil {
 					p.Go(func(pctx context.Context) {
 						data, err := fetchHostClipboard(pctx, dk.env, defaultClipdAddr)
@@ -318,7 +479,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 						}
 					})
 				}
-			case 'C':
+			case "copy":
 				if t := dk.focused(ctx); t != nil {
 					p.Go(func(pctx context.Context) {
 						if text := t.screen.Text(); len(text) > 0 {

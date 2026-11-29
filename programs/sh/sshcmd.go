@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -193,8 +194,9 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	}
 	defer sess.Close()
 
-	sess.Stdout = env.out()
-	sess.Stderr = env.out()
+	out := &syncWriter{w: env.out()}
+	sess.Stdout = out
+	sess.Stderr = out
 
 	// Non-interactive command execution.
 	if len(cmdArgs) > 0 {
@@ -308,6 +310,17 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return err
 	}
 	return nil
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *syncWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(p)
 }
 
 // readSSHPassword reads a line from env.TTY without echoing characters.
