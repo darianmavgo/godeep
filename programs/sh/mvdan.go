@@ -38,12 +38,20 @@ func runMvdan(ctx context.Context, env Env, p *proc.Proc, line string) error {
 	}
 
 	// Update per-command stdio so redirections / pipes / subshells see the
-	// current env.In / env.out().
+	// current env.out(). Pass nil for stdin when it isn't an *os.File so
+	// mvdan's StdIO doesn't call os.Pipe() (which is unsupported on GOOS=godeep);
+	// godeepExecHandler falls back to env.In / p.Stdin when hc.Stdin is nil.
+	var stdinFile *os.File
+	if f, ok := env.In.(*os.File); ok {
+		stdinFile = f
+	} else if p != nil {
+		if f, ok := p.Stdin.(*os.File); ok {
+			stdinFile = f
+		}
+	}
 	var in io.Reader
-	if env.In != nil {
-		in = env.In
-	} else if p != nil && p.Stdin != nil {
-		in = p.Stdin
+	if stdinFile != nil {
+		in = stdinFile
 	}
 	out := env.out()
 	if err := interp.StdIO(in, out, out)(r); err != nil {
@@ -100,6 +108,7 @@ func getOrCreateRunner(env Env, p *proc.Proc) (*interp.Runner, error) {
 		interp.OpenHandler(godeepOpenHandler(env)),
 		interp.ReadDirHandler2(godeepReadDirHandler(env)),
 		interp.StatHandler(godeepStatHandler(env)),
+		interp.AccessHandler(godeepAccessHandler(env)),
 	)
 	if err != nil {
 		return nil, err
@@ -124,10 +133,19 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 			name := args[0]
 			rest := args[1:]
 
+			stdin := hc.Stdin
+			if stdin == nil {
+				if baseEnv.In != nil {
+					stdin = baseEnv.In
+				} else if parent != nil {
+					stdin = parent.Stdin
+				}
+			}
+
 			// 1. godeep shell builtins (ps, ls, cat, desktop, pbcopy, pbpaste, adt, enable, ...).
 			if b, ok := builtins[name]; ok {
 				cmdEnv := baseEnv
-				cmdEnv.In = hc.Stdin
+				cmdEnv.In = stdin
 				cmdEnv.Out = hc.Stdout
 				cmdEnv.Cwd = hc.Dir
 				if err := b.run(ctx, cmdEnv, parent, rest); err != nil {
@@ -149,7 +167,7 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				child := baseEnv.Table.Spawn(ctx, parentPID, proc.Spec{
 					Name:   name,
 					Args:   rest,
-					Stdin:  hc.Stdin,
+					Stdin:  stdin,
 					Stdout: hc.Stdout,
 					Main:   pg.Main,
 				})
@@ -302,6 +320,30 @@ func godeepStatHandler(env Env) interp.StatHandlerFunc {
 type dirExecInfo struct{ fs.FileInfo }
 
 func (d dirExecInfo) Mode() fs.FileMode { return d.FileInfo.Mode() | 0555 }
+
+func godeepAccessHandler(env Env) interp.AccessHandlerFunc {
+	return func(ctx context.Context, p string, mode interp.AccessMode) error {
+		if env.FS == nil {
+			return fs.ErrNotExist
+		}
+		hc := interp.HandlerCtx(ctx)
+		volName, rel, isRoot, err := resolveShellPath(Env{FS: env.FS, Cwd: hc.Dir}, p)
+		if err != nil {
+			return err
+		}
+		if isRoot {
+			return nil
+		}
+		vol, err := env.FS.Open(ctx, volName)
+		if err != nil {
+			return err
+		}
+		if _, err := fs.Stat(vol, rel); err != nil {
+			return err
+		}
+		return nil
+	}
+}
 
 type rootDirInfo struct{ name string }
 

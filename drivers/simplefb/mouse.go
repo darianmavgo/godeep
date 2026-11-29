@@ -26,6 +26,11 @@ type Mouse struct {
 	C *Console
 	// Paste delivers pasted text to the console's input (nil: no paste).
 	Paste func([]byte)
+	// OnCopy, if set, is called when text is copied (selection release or Cmd+C).
+	OnCopy func([]byte)
+	// FetchClip, if set, returns external clipboard text for Cmd+V (falling back
+	// to the local selection if empty).
+	FetchClip func() []byte
 	// Speed multiplies pointer motion (0: the console's text scale, so a
 	// mouse covers a high-density screen at a usable speed).
 	Speed int
@@ -48,6 +53,40 @@ func (m *Mouse) HandleInput(e input.Event) {
 	case input.Wheel:
 		m.C.ScrollView(int(e.DY) * WheelLines)
 	case input.KeyDown:
+		if e.Mods&(input.ModLGUI|input.ModRGUI) != 0 {
+			switch e.Code {
+			case 0x06: // Cmd+C: copy selection
+				t := m.C.SelectEnd()
+				m.mu.Lock()
+				if t != "" {
+					m.clip = t
+				} else {
+					t = m.clip
+				}
+				m.mu.Unlock()
+				if t != "" && m.OnCopy != nil {
+					m.OnCopy([]byte(t))
+				}
+				return
+			case 0x19: // Cmd+V: paste clipboard
+				if m.Paste != nil {
+					var data []byte
+					if m.FetchClip != nil {
+						data = m.FetchClip()
+					}
+					if len(data) == 0 {
+						m.mu.Lock()
+						t := m.clip
+						m.mu.Unlock()
+						data = []byte(t)
+					}
+					if len(data) > 0 {
+						m.Paste(data)
+					}
+				}
+				return
+			}
+		}
 		m.C.ScrollView(-History - m.C.rows)
 	case input.Button:
 		switch {
@@ -58,6 +97,9 @@ func (m *Mouse) HandleInput(e input.Event) {
 				m.mu.Lock()
 				m.clip = t
 				m.mu.Unlock()
+				if m.OnCopy != nil {
+					m.OnCopy([]byte(t))
+				}
 			}
 		case e.Down && m.Paste != nil:
 			m.mu.Lock()
