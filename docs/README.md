@@ -12,6 +12,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 | [`GUI_ideas.md`](GUI_ideas.md) | Active notes | Desktop UI & compositor ideas and next steps |
 | [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
 | [`GoToolchain.md`](GoToolchain.md) | Active roadmap | Per-tool dependencies and `goos-godeep-goarch-arm64` modifications needed to run the Go toolchain inside `godeep` |
+| [`TinyGoAssessment.md`](TinyGoAssessment.md) | Assessment | Technical comparison of `goos-godeep-goarch-arm64` vs. TinyGo and what features break under TinyGo |
 | [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, `GOOS=godeep` migration, and Parallels targets |
 | [`DriverModel.md`](DriverModel.md) | Current | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, and hardware bugs encountered |
 | [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, and milestones |
