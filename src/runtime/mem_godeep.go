@@ -14,16 +14,14 @@ func sbrk(n uintptr) unsafe.Pointer {
 	bl := bloc
 	n = memRound(n)
 	if bl+n > blocMax {
-		switch {
-		case godeep.BlocMax > 0:
-			if bl+n > godeep.BlocMax {
-				return nil
-			}
-		case bl+n > uintptr(g0.stack.lo):
-			return nil
-		default:
-			memclrNoHeapPointers(unsafe.Pointer(bl), n)
+		limit := uintptr(g0.stack.lo)
+		if godeep.BlocMax > 0 {
+			limit = godeep.BlocMax
 		}
+		if bl+n > limit {
+			return nil
+		}
+		memclrNoHeapPointers(unsafe.Pointer(bl), n)
 		blocMax = bl + n
 	}
 	bloc += n
