@@ -1,0 +1,83 @@
+package compositor
+
+import (
+	"context"
+	"image"
+	"time"
+
+	"godeep/kernel/dma"
+	"godeep/kernel/gpu"
+)
+
+// GPUDisplayBackend adapts godeep's single-plane gpu.Display (simplefb,
+// virtio-gpu, ramfb on QEMU/Parallels) to the compositor.DisplayBackend
+// interface with MaxPlanes=1.
+type GPUDisplayBackend struct {
+	disp  gpu.Display
+	surf  gpu.Surface
+	size  image.Point
+	vsync chan time.Time
+}
+
+// NewGPUDisplayBackend creates a single-plane DisplayBackend over disp.
+// Call Close or cancel ctx to release the underlying gpu.Surface.
+func NewGPUDisplayBackend(ctx context.Context, disp gpu.Display) (*GPUDisplayBackend, error) {
+	size := disp.Size()
+	surf, err := disp.NewSurface(ctx, size.X, size.Y)
+	if err != nil {
+		return nil, err
+	}
+	if err := disp.Show(ctx, surf); err != nil {
+		return nil, err
+	}
+	return &GPUDisplayBackend{
+		disp:  disp,
+		surf:  surf,
+		size:  size,
+		vsync: make(chan time.Time, 1),
+	}, nil
+}
+
+// Caps reports a single-plane XRGB8888 display.
+func (b *GPUDisplayBackend) Caps() BackendCaps {
+	return BackendCaps{
+		Size:         b.size,
+		MaxPlanes:    1,
+		NativeFormat: dma.FormatXRGB8888,
+	}
+}
+
+// Vsync returns the swap-complete / vsync tick channel.
+func (b *GPUDisplayBackend) Vsync() <-chan time.Time { return b.vsync }
+
+// Submit copies the flattened base plane into the gpu.Surface and presents it.
+func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
+	if len(frame.Planes) == 0 {
+		return nil
+	}
+	p := frame.Planes[0]
+	var src []byte
+	if p.Buffer != nil {
+		src = p.Buffer.Pix()
+	} else {
+		src = p.Pixels
+	}
+	if len(src) == 0 {
+		return nil
+	}
+	dst := b.surf.Pix()
+	dstStride := b.surf.Stride()
+	rowBytes := min(p.Stride, dstStride)
+	rows := min(b.size.Y, len(src)/p.Stride)
+	for y := 0; y < rows; y++ {
+		copy(dst[y*dstStride:y*dstStride+rowBytes], src[y*p.Stride:y*p.Stride+rowBytes])
+	}
+	err := b.surf.Present(ctx, frame.Damage)
+	if err == nil {
+		select {
+		case b.vsync <- time.Now():
+		default:
+		}
+	}
+	return err
+}
