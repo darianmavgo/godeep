@@ -192,6 +192,12 @@ PD_MAX_MEM  := $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$
 parallelsmax:
 	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MEM=$(PD_MAX_MEM) PD_MODE=max PD_HIRES=on PD_EXTRA_SET="--faster-vm on --pmu-virt on" BOOTARGS="$(BOOTARGS)"
 
+hot:
+	./tools/air-parallels.sh
+
+clipd:
+	go run ./tools/clipd
+
 # The VM's address on Parallels' shared network (10.211.55.x): the newest
 # DHCP lease for its MAC. godeep answers ssh there directly, no forwarding.
 PD_IP = $$(mac=$$(prlctl list -i $(PD_VM) | sed -n 's/.*net0 .*mac=\([0-9A-Fa-f]*\).*/\1/p' | tr A-F a-f); \

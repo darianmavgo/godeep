@@ -225,10 +225,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					if ctrl {
 						act('d')
 					}
-				case 0x06: // Ctrl+Cmd+C: center window
+				case 0x06: // Ctrl+Cmd+C: center window; Cmd+C: copy focused terminal to Mac clipboard
 					if ctrl {
 						act('c')
+					} else {
+						act('C')
 					}
+				case 0x19: // Cmd+V: paste Mac clipboard into focused terminal
+					act('V')
 				}
 			}
 			return true // Cmd combinations are the desktop's
@@ -293,6 +297,35 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTop)
 			case 'd':
 				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRestore)
+			case 'V':
+				if t := dk.focused(ctx); t != nil {
+					p.Go(func(pctx context.Context) {
+						data, err := fetchHostClipboard(pctx, dk.env, defaultClipdAddr)
+						if err != nil {
+							return
+						}
+						for _, b := range data {
+							if b == '\n' {
+								b = '\r'
+							}
+							select {
+							case t.in <- b:
+							case <-t.p.Done():
+								return
+							case <-pctx.Done():
+								return
+							}
+						}
+					})
+				}
+			case 'C':
+				if t := dk.focused(ctx); t != nil {
+					p.Go(func(pctx context.Context) {
+						if text := t.screen.Text(); len(text) > 0 {
+							_ = setHostClipboard(pctx, dk.env, defaultClipdAddr, []byte(text))
+						}
+					})
+				}
 			}
 		case <-ctx.Done():
 			return nil
