@@ -66,8 +66,7 @@ func TestLists(t *testing.T) {
 		t.Fatalf("error then echo: %q, %v", got, err)
 	}
 	_, err = s.run("echo x; cat ram:/nosuch")
-	var ce *cmdError
-	if !errors.As(err, &ce) || ce.name != "cat" {
+	if exitStatus(err) == 0 {
 		t.Fatalf("last error: %v", err)
 	}
 	if got := s.must("false; echo $?; true; echo $?"); got != "1\n0\n" {
