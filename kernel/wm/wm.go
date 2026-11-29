@@ -154,6 +154,7 @@ type Manager struct {
 	caTree     *ca.Tree
 	sceneLayer *ca.Layer
 	comp       *compositor.Compositor
+	compCancel context.CancelFunc // ends the compositor's surface
 	lastPlan   compositor.PlanStats
 
 	// Omarchy workspaces, tiling, and overlay state (owned by Run's goroutine).
@@ -220,33 +221,35 @@ func (s *sceneSurface) Pix() []byte                               { return s.pix
 func (s *sceneSurface) Present(context.Context, image.Rectangle) error { return nil }
 func (s *sceneSurface) Close() error                              { return nil }
 
-// Run shows the desktop and composes until ctx ends.
+// Run shows the desktop and composes until ctx ends. A display whose size
+// can change (gpu.Resizer: Parallels' virtio-gpu following its window) is
+// followed: the screen is rebuilt at the new size and windows retiled.
 func (m *Manager) Run(ctx context.Context) error {
 	defer close(m.done)
 	m.ctx = ctx
-	m.size = m.d.Size()
-
-	backend, err := compositor.NewGPUDisplayBackend(ctx, m.d)
-	if err != nil {
+	if err := m.setupScreen(ctx); err != nil {
 		return err
 	}
-	m.comp = compositor.New(backend, nil)
-	defer m.comp.Close()
-
-	s := newSceneSurface(m.size)
-	m.screen = s
-	m.sceneLayer = ca.NewLayer("desktop.scene", s.Bounds())
-	m.sceneLayer.Pixels = s.Pix()
-	m.sceneLayer.Stride = s.Stride()
-	m.caTree = ca.NewTree(m.sceneLayer)
-
+	defer func() {
+		m.comp.Close()
+		m.compCancel()
+	}()
+	var resized <-chan image.Point
+	if r, ok := m.d.(gpu.Resizer); ok {
+		resized = r.Watch(ctx)
+	}
 	m.ptr = m.size.Div(2)
-	m.damage = s.Bounds()
 	m.flush()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-resized:
+			if err := m.setupScreen(ctx); err != nil {
+				return err
+			}
+			m.screenResized()
+			m.flush()
 		case f := <-m.req:
 			f()
 			// take whatever else is queued before composing
@@ -263,7 +266,58 @@ func (m *Manager) Run(ctx context.Context) error {
 	}
 }
 
-// Size is the screen's size (known once Run has started).
+// setupScreen (re)builds the scene, layer tree and compositor at the
+// display's current size. A rebuild shows the new frame before the old
+// one's surface goes, so the screen never blanks.
+func (m *Manager) setupScreen(ctx context.Context) error {
+	size := m.d.Size()
+	cctx, cancel := context.WithCancel(ctx)
+	backend, err := compositor.NewGPUDisplayBackend(cctx, m.d)
+	if err != nil {
+		cancel()
+		return err
+	}
+	if m.comp != nil {
+		m.comp.Close()
+		m.compCancel() // frees the old surface
+	}
+	m.comp, m.compCancel = compositor.New(backend, nil), cancel
+	m.size = size
+	s := newSceneSurface(m.size)
+	m.screen = s
+	m.sceneLayer = ca.NewLayer("desktop.scene", s.Bounds())
+	m.sceneLayer.Pixels = s.Pix()
+	m.sceneLayer.Stride = s.Stride()
+	m.caTree = ca.NewTree(m.sceneLayer)
+	m.damage = s.Bounds()
+	return nil
+}
+
+// screenResized fits the scene to a new screen size: the pointer and
+// floating windows stay on it, tiled windows get new slots (and their
+// clients a Resizes notice).
+func (m *Manager) screenResized() {
+	m.ptr = image.Pt(min(m.ptr.X, m.size.X-1), min(m.ptr.Y, m.size.Y-1))
+	for _, w := range m.wins {
+		if !w.floating || !w.slot.Empty() {
+			continue
+		}
+		f := w.frame()
+		if over := f.Max.X - m.size.X; over > 0 {
+			w.at.X -= min(over, max(0, f.Min.X))
+		}
+		if over := f.Max.Y - m.size.Y; over > 0 {
+			w.at.Y -= min(over, max(0, f.Min.Y-m.barHeight()))
+		}
+	}
+	if m.th.Tiling {
+		m.retile()
+	}
+	m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+}
+
+// Size is the screen's size: the display's preferred size (it follows a
+// resizable display).
 func (m *Manager) Size() image.Point { return m.d.Size() }
 
 // do runs f on the compositor's goroutine and waits for it.

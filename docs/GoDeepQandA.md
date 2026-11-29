@@ -278,7 +278,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 - **Configuration:** Boots with `godeep.native` (single core until `enable smp`, native autorun + desktop flow, minimal paravirtualized conveniences, raw serial console matching `m1n1` bring-up).
 - **Purpose:** Catching ARM64 MMU, exception vector, interrupt, timer, and boot-sequence regressions in seconds before installing to the Mac ESP with `make native`.
 
-> **Status in godeep:** Both targets (`make parallelsmax`, `make check-parallelsmax`, `make parallelsnative`, `make check-parallelsnative`) are implemented in [`Makefile`](../Makefile) using [`tools/efiboot/`](../tools/efiboot/) and [`tools/pdcheck/`](../tools/pdcheck/).
+> **Status in godeep (2026-11-29):** merged into one target: `make parallels` boots with the max profile (and `check-parallels` checks it); `make parallels BOOTARGS=godeep.native` gives the native boot policy. Previously both targets (`make parallelsmax`, `make check-parallelsmax`, `make parallelsnative`, `make check-parallelsnative`) were implemented in [`Makefile`](../Makefile) using [`tools/efiboot/`](../tools/efiboot/) and [`tools/pdcheck/`](../tools/pdcheck/).
 
 ---
 

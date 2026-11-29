@@ -73,6 +73,26 @@ func newQueue(index, n int, a *dma.Allocator) (*Queue, error) {
 	return q, nil
 }
 
+// NewSplitQueue lays out a virtqueue in three blocks (descriptors, driver
+// ring, device ring) for a modern transport other than virtio-mmio
+// (virtio-pci 1.x); notify rings its doorbell. Rings gives the addresses
+// to program.
+func NewSplitQueue(index, n int, a *dma.Allocator, notify func()) (*Queue, error) {
+	if n <= 0 || n&(n-1) != 0 || n > 32768 {
+		return nil, fmt.Errorf("virtio: queue size %d", n)
+	}
+	q, err := newQueue(index, n, a)
+	if err != nil {
+		return nil, err
+	}
+	q.notify = notify
+	return q, nil
+}
+
+// Rings are the device addresses of a split queue's descriptor table,
+// driver (available) ring and device (used) ring.
+func (q *Queue) Rings() (desc, driver, device uint64) { return q.desc.Bus, q.avail.Bus, q.used.Bus }
+
 // LegacyAlign is where a legacy (virtio 0.9.5) device expects the used
 // ring: the first 4096-byte boundary after the available ring.
 const LegacyAlign = 4096

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
 	"image/png"
 	"strings"
 	"testing"
@@ -93,6 +94,18 @@ func TestLook(t *testing.T) {
 	// a key combo goes through the compositor's key handler: a 2nd terminal
 	s.must("look key super+enter")
 	waitUntil(t, "second terminal", func() bool { return len(state().Terminals) == 2 })
+	// tiled side by side, each terminal's grid shrinks to its window
+	waitUntil(t, "terminal grids fit their tiled windows", func() bool {
+		st := state()
+		for _, lt := range st.Terminals {
+			c := st.Windows[lt.Window].Content
+			grid := image.Rect(lt.Origin.X, lt.Origin.Y, lt.Origin.X+lt.Cols*lt.CellW, lt.Origin.Y+lt.Rows*lt.CellH)
+			if !grid.In(c) || lt.Cols*lt.CellW < c.Dx()-2*20-2*lt.CellW {
+				return false
+			}
+		}
+		return len(st.Terminals) == 2
+	})
 
 	// the frame decodes, at the screen's size
 	b, err := port.Call(ctx, LookReq{Op: "png"})

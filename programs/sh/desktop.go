@@ -217,6 +217,17 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
 		Now: wallNow(env),
 		Keys: func(e input.Event) bool {
+			// MacBook function-row keys (no modifier required).
+			if e.Kind == input.KeyDown && e.Mods == 0 {
+				switch e.Code {
+				case 0x3c: // F3 (Mission Control): toggle keybindings / workspace overview
+					act("keys", 0, false)
+					return true
+				case 0x3d: // F4 (Spotlight): toggle Mavgo Menu
+					act("menu", 0, false)
+					return true
+				}
+			}
 			// Escape without modifiers dismisses an open overlay if one is shown.
 			if e.Code == 0x29 && e.Mods == 0 {
 				if e.Kind == input.KeyDown {
@@ -568,7 +579,7 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 		delete(dk.terms, win)
 		dk.mu.Unlock()
 	}()
-	p.Go(func(context.Context) { dk.render(ctx, win, screen, pad, name) })
+	p.Go(func(context.Context) { dk.render(ctx, win, screen, pad, name, tt.SetSize) })
 	select {
 	case <-t.sh.Done():
 	case <-win.CloseRequests():
@@ -581,13 +592,20 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 }
 
 // render draws the screen's changed rows into the window, at most every
-// frame interval (output storms coalesce), and handles scrolling back.
-func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, pad int, name string) {
+// frame interval (output storms coalesce), and handles scrolling back. When
+// the compositor gives the window a new size (tiling, or the display itself
+// resized: Parallels' window), it reallocates the window and resizes the
+// terminal (and, through setSize, the tty) to fit.
+func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, pad int, name string, setSize func(cols, rows int)) {
 	const frame = 12 * time.Millisecond
 	pix, stride := win.Pix(), win.Stride()
 	bg := color.RGBA{termBG[0], termBG[1], termBG[2], 0xff}
 	gpu.Fill(win, win.Bounds(), bg)
-	win.Present(ctx, win.Bounds())
+	// A failed Present (ctx ended) may still be copying the pixels on the
+	// compositor's goroutine: stop drawing.
+	if win.Present(ctx, win.Bounds()) != nil {
+		return
+	}
 	ch := dk.mono.Height
 	back := 0
 	lastCY := -1
@@ -630,6 +648,21 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 				back = 0
 				screen.Invalidate()
 			}
+		case sz := <-win.Resizes():
+			if win.Resize(ctx, sz.X, sz.Y) != nil {
+				return
+			}
+			pix, stride = win.Pix(), win.Stride()
+			cols := max(1, (sz.X-2*pad)/dk.mono.Advance)
+			rows := max(1, (sz.Y-2*pad)/ch)
+			screen.Resize(cols, rows)
+			setSize(cols, rows)
+			gpu.Fill(win, win.Bounds(), bg)
+			if win.Present(ctx, win.Bounds()) != nil {
+				return
+			}
+			back, lastCY = 0, -1
+			continue
 		case e := <-win.Events():
 			if e.Kind == input.Wheel && e.DY != 0 {
 				nb := min(max(0, back+int(e.DY)*3), screen.Scrollback())

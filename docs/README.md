@@ -7,10 +7,11 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 | Document | Status | What it covers |
 |---|---|---|
 | [`Parallels.md`](Parallels.md) | Current | Parallels Desktop ARM64 VM setup, `tools/efiboot`, `make parallels`, `make hot`, and clipboard bridge |
-| [`ParallelsImitateNative.md`](ParallelsImitateNative.md) | Current | Native-parity Parallels profiles (`parallelsmax`, `parallelsnative`) |
+| [`ParallelsImitateNative.md`](ParallelsImitateNative.md) | Current | Native-parity boot on Parallels (`make parallels BOOTARGS=godeep.native`; the old `parallelsmax`/`parallelsnative` targets are merged into `make parallels`) |
 | [`GUI.md`](GUI.md) | Current | Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop architecture |
 | [`GUI_ideas.md`](GUI_ideas.md) | Active notes | Desktop UI & compositor ideas and next steps |
 | [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
+| [`GoToolchain.md`](GoToolchain.md) | Active roadmap | Per-tool dependencies and `goos-godeep-goarch-arm64` modifications needed to run the Go toolchain inside `godeep` |
 | [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, `GOOS=godeep` migration, and Parallels targets |
 | [`DriverModel.md`](DriverModel.md) | Current | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, and hardware bugs encountered |
 | [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, and milestones |

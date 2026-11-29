@@ -5,7 +5,7 @@ description: See godeep's screen in Parallels and find visual bugs yourself. Use
 
 # Visual check of godeep on Parallels
 
-`make look` (`tools/pdlook`) plays a scenario on the running desktop and writes
+`make parallels` rebuilds, reboots the VM and then runs `tools/pdlook`: it plays a scenario on the desktop and writes
 `bin/parallels/look/latest/report.md`. Each shot has:
 
 - `NN-NAME.host.png`: what Parallels shows (`prlctl capture`)
@@ -15,8 +15,8 @@ description: See godeep's screen in Parallels and find visual bugs yourself. Use
 
 ## Loop
 
-1. `make look BOOT=1` after kernel changes (rebuild + reboot the VM, ~15 s), or
-   `make look` to look at the running VM. `SCENARIO=smoke` for a quick check.
+1. `make parallels` (~15 s plus the build). `SCENARIO=smoke` for a quick check. To look
+   again without rebooting: `go run ./tools/pdlook -scenario tools/pdlook/scenarios/desktop.look`.
 2. Read `report.md`. Then **Read the PNGs** (at least every shot with findings, and
    skim the rest). The automatic checks only cover what they can measure; your
    eyes catch the rest (wrong colors, misaligned borders, ugly spacing).
@@ -40,5 +40,5 @@ you're fixing, with an `expecttext:` for what should appear. In the guest,
 `look key|type|click|state|png` drives and inspects the desktop by hand
 (`make ssh-parallels CMD='look state'`).
 
-Golden frames: `make look APPROVE=1` makes the current guest frames the reference.
+Golden frames: `make parallels APPROVE=1` makes the current guest frames the reference.
 Only approve when the user agrees the screens look right.

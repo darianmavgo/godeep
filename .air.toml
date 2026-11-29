@@ -1,15 +1,13 @@
-# Air hot-reload config for godeep Parallels targets.
+# Air hot-reload config for godeep on Parallels.
 #
 # Usage:
-#   air                               # hot-reload `make parallelsmax` (default)
-#   PD_TARGET=parallelsnative air     # hot-reload `make parallelsnative`
-#   PD_TARGET=parallels air           # hot-reload `make parallels`
+#   air                               # hot-reload `make parallels`
 
 root = "."
 tmp_dir = "bin/air"
 
 [build]
-  cmd = "make ${PD_TARGET:-parallelsmax}"
+  cmd = "make parallels"
   bin = "/usr/bin/true"
   delay = 500
   include_ext = ["go", "s", "c", "h"]

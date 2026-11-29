@@ -112,7 +112,7 @@ func NewBoard() kernel.Board {
 	irqReady.Store(true)
 	armTick()
 	CPU.EnableInterrupts()
-	// godeep.native (make parallelsnative): boot like the Mac: one core
+	// godeep.native (make parallels BOOTARGS=godeep.native): boot like the Mac: one core
 	// until `enable smp` (or godeep.smp), the Mac's autorun and desktop.
 	args := bootargs()
 	native := fdt.HasArg(args, "godeep.native")

@@ -34,6 +34,15 @@ type Display interface {
 	Show(ctx context.Context, s Surface) error
 }
 
+// Resizer is a Display whose preferred size can change while it runs:
+// Parallels' virtio-gpu follows its window (or the Mac's screen in full
+// screen) and tells the guest. Watch returns a channel that receives the
+// new size after each change (only the latest if the reader is slow),
+// until ctx ends. A consumer then makes surfaces of the new Size.
+type Resizer interface {
+	Watch(ctx context.Context) <-chan image.Point
+}
+
 // Set writes one pixel.
 func Set(s Surface, x, y int, c color.RGBA) {
 	if !(image.Point{x, y}.In(s.Bounds())) {

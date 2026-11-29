@@ -128,10 +128,10 @@ func TestDesktop(t *testing.T) {
 	waitUntil(t, "Super+W closed one", func() bool { return len(dk.list()) == 1 })
 
 	// typing exit in a terminal closes it too
-	last := dk.focused(ctx)
-	if last == nil {
-		t.Fatal("no focused terminal")
-	}
+	// (a closed terminal leaves dk.terms before the compositor drops its
+	// window and moves the focus)
+	var last *terminal
+	waitUntil(t, "a focused terminal", func() bool { last = dk.focused(ctx); return last != nil })
 	for _, b := range []byte("exit\r") {
 		keys <- b
 	}

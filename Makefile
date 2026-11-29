@@ -3,9 +3,8 @@
 #   make image                 arm64 Image (bin/godeep-arm64.img) for Parallels / m1n1
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
 #   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
-#   make parallels             boot godeep in Parallels Desktop (GoDeep VM)
-#   make parallelsmax          boot Parallels VM with max cores/RAM + SMP
-#   make check-parallelsmax    automated Parallels max-throughput check
+#   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
+#   make check-parallels       automated Parallels check (cores, load, network, desktop, ssh)
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
 #   make ssh                   ssh into godeep (hosted: localhost:$(SSH_PORT))
 
@@ -49,7 +48,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels look parallelsmax check-parallelsmax check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
+.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -140,8 +139,15 @@ goos-godeep-goarch-arm64:
 # parallels-setup gives it bin/parallels/boot.hdd (a plain FAT disk) first in
 # the boot order and its first serial port on bin/parallels/serial.sock.
 PD_VM   ?= GoDeep
-PD_CPUS ?= 4
-PD_MEM  ?= 4096
+# Everything godeep can do inside Parallels Pro, as far as the host safely
+# allows: every host core but two, ~62% of host RAM (10 GB on a 16 GB Mac,
+# sized via /memory), faster-vm + PMU virt, the largest display mode,
+# Retina video, SMP and network on.
+HOST_CPUS   := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
+HOST_MEM_MB := $(shell sysctl -n hw.memsize 2>/dev/null | awk '{printf "%d", $$1/1048576}'; true)
+HOST_MEM_MB := $(if $(HOST_MEM_MB),$(HOST_MEM_MB),4096)
+PD_CPUS ?= $(shell n=$$(( $(HOST_CPUS) - 2 )); [ $$n -lt 1 ] && n=1; echo $$n)
+PD_MEM  ?= $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
 # PD_MODE: the display mode efiboot sets (\godeep.mode on the boot disk):
 # max, or WxH (closest GOP mode); empty: the firmware's (1024x768).
 PD_MODE ?= max
@@ -149,14 +155,11 @@ PD_MODE ?= max
 PD_HIRES ?= on
 # PD_VIEW: Parallels startup view mode (fullscreen, window, coherence, headless, same).
 PD_VIEW ?= fullscreen
-# PD_EXTRA_SET: optional extra flags passed to `prlctl set` (e.g. Parallels Pro flags).
-PD_EXTRA_SET ?=
+# PD_EXTRA_SET: extra flags passed to `prlctl set` (Parallels Pro flags).
+PD_EXTRA_SET ?= --faster-vm on --pmu-virt on
 # BOOTARGS go into the tree's /chosen/bootargs (mkdtb -bootargs), the
 # same words make native gives m1n1: godeep.native, godeep.smp,
 # godeep.nodesktop, godeep.nonet.
-HOST_CPUS   := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
-HOST_MEM_MB := $(shell sysctl -n hw.memsize 2>/dev/null | awk '{printf "%d", $$1/1048576}'; true)
-HOST_MEM_MB := $(if $(HOST_MEM_MB),$(HOST_MEM_MB),4096)
 PD_DISK  = bin/parallels/boot.hdd
 EFI_CC   = clang --target=aarch64-windows -ffreestanding -fno-stack-protector -fno-builtin -mgeneral-regs-only -O2 -Wall
 
@@ -178,8 +181,17 @@ parallels-setup:
 	prlctl set $(PD_VM) --device-set serial0 --socket $(CURDIR)/bin/parallels/serial.sock --socket-mode server
 	prlctl set $(PD_VM) --device-bootorder "$$(prlctl list -i $(PD_VM) | awk -v d='$(CURDIR)/$(PD_DISK)' 'index($$0, d) {print $$1}')"
 
-# Build, copy onto the boot disk, (re)start the VM. Serial console: connect
-# to bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
+# Build, copy onto the boot disk, (re)start the VM, then look at it: play
+# tools/pdlook/scenarios/$(SCENARIO).look on the desktop, capture each step
+# (prlctl capture + the guest's own frame and scene) and check for obvious
+# visual bugs; report in bin/parallels/look/latest/report.md (findings don't
+# fail the boot). LOOK=0 skips it, APPROVE=1 saves the frames as golden.
+# Serial console: bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
+SCENARIO ?= desktop
+LOOK     ?= 1
+.PHONY: parallelsmax
+parallelsmax: parallels
+
 parallels: image efiboot
 	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -mem $(PD_MEM) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb
 	@# a suspended VM ignores stop, and start would resume the old kernel
@@ -194,15 +206,8 @@ parallels: image efiboot
 	  mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/godeep.mode ::/godeep.mode; \
 	else mdel -i "$$(ls $(PD_DISK)/*.hds)" ::/godeep.mode 2>/dev/null; true; fi
 	prlctl start $(PD_VM)
-
-# Milestone: everything godeep can do inside Parallels Pro, as far as the host
-# safely allows: every host core but two, ~62% of host RAM (10 GB on 16 GB Mac,
-# dynamically sized via /memory with 512 MB JIT pool), faster-vm + PMU virt,
-# largest display mode, Retina video, SMP and network on.
-PD_MAX_CPUS := $(shell n=$$(( $(HOST_CPUS) - 2 )); [ $$n -lt 1 ] && n=1; echo $$n)
-PD_MAX_MEM  := $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
-parallelsmax:
-	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MEM=$(PD_MAX_MEM) PD_MODE=max PD_HIRES=on PD_EXTRA_SET="--faster-vm on --pmu-virt on" BOOTARGS="$(BOOTARGS)"
+	@if [ "$(LOOK)" != 0 ]; then go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/$(SCENARIO).look $(if $(APPROVE),-approve) || \
+	  echo "parallels: look found problems: bin/parallels/look/latest/report.md"; fi
 
 hot:
 	./tools/air-parallels.sh
@@ -220,42 +225,24 @@ PD_SSH  = ssh $(subst -p $(SSH_PORT),-p 22,$(SSH_OPTS))
 ssh-parallels: $(SSH_DIR)/id_ed25519
 	$(PD_SSH) root@$(PD_IP) $(CMD)
 
-# Boot on Parallels and check every core runs: GOMAXPROCS, all cores
-# started, and a CPU-bound program on PD_CPUS goroutines uses more than
-# (PD_CPUS - 0.5) host cores; then the network: a DHCP lease, and ssh from
-# this Mac to the VM's address.
+# Boot on Parallels and check it: every core runs (GOMAXPROCS, all cores
+# started, a CPU-bound program on PD_CPUS goroutines uses more than
+# PD_CPUS - 0.5 host cores), CPU pprof, the framebuffer, the network (a DHCP
+# lease, ssh from this Mac to the VM's address), memory and the desktop.
+check-parallels: LOOK=0
 check-parallels: parallels
-	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock \
+	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
 	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_CPUS)' -step 'lsdev cpus=>$(PD_CPUS) cores' \
-	  -step 'load:burn $(PD_CPUS) 10=>$(shell echo "$(PD_CPUS) - 0.5" | bc)' -step 'uptime=>up' \
-	  -step 'ifconfig=>dhcp from' \
-	  -step 'enable=>smp' -step 'desktop -n 1 -t 30 &=>desktop (%' -step 'ps=>term1'
+	  -step 'load:burn $(PD_CPUS) 10=>$(shell echo "$(PD_CPUS) - 0.5" | bc)' \
+	  -step 'burn -tight $(PD_CPUS) 2=>Miter/s' -step 'uptime=>up' \
+	  -step 'pprof profile 2 > ram:/cpu.pb.gz=>' -step 'ls ram:=>cpu.pb.gz' \
+	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' -step 'mem=>heap in use' \
+	  -step 'enable=>smp' -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
 	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/desktop.png >/dev/null && echo "check-parallels: desktop screenshot: bin/parallels/desktop.png"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
 	  out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) cat proc:/version 2>&1) && break; sleep 2; done; \
 	  echo "$$out" | grep -q "GOMAXPROCS=$(PD_CPUS)" && echo "check-parallels: OK: ssh root@$(PD_IP)" || \
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
-
-# Visual feedback: play a scenario on the Parallels desktop, capture each
-# step (prlctl capture + the guest's own frame and scene), check for obvious
-# visual bugs; report in bin/parallels/look/latest/report.md.
-# make look [SCENARIO=desktop|smoke] [BOOT=1] [APPROVE=1]
-SCENARIO ?= desktop
-look:
-	$(if $(BOOT),$(MAKE) parallels &&) go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/$(SCENARIO).look $(if $(APPROVE),-approve)
-
-# parallelsmax, checked: all of its cores busy, the display mode, network,
-# CPU pprof, and desktop.
-check-parallelsmax: parallelsmax
-	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
-	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_MAX_CPUS)' -step 'lsdev cpus=>$(PD_MAX_CPUS) cores' \
-	  -step 'load:burn $(PD_MAX_CPUS) 10=>$(shell echo "$(PD_MAX_CPUS) - 0.5" | bc)' \
-	  -step 'burn -tight $(PD_MAX_CPUS) 2=>Miter/s' \
-	  -step 'pprof profile 2 > ram:/cpu.pb.gz=>' -step 'ls ram:=>cpu.pb.gz' \
-	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' \
-	  -step 'mem=>heap in use' \
-	  -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
-	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/max.png >/dev/null && echo "check-parallelsmax: screenshot: bin/parallels/max.png"
 
 clean:
 	rm -rf bin

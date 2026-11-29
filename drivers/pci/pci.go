@@ -90,6 +90,10 @@ const IOVABase = 0x1000_0000
 type BAR struct {
 	CPU, PCI, Size uint64
 	Is64, Prefetch bool
+	// Unsized: a live display controller's video memory, left where the
+	// firmware put it without sizing (that would stop decoding the boot
+	// framebuffer); Size is then an upper bound (the address's alignment).
+	Unsized bool
 }
 
 // Function is one PCI function.
@@ -142,6 +146,7 @@ var shortNames = map[uint32]string{
 	0x0c0330: "xhci",
 	0x080500: "mmc", 0x080501: "mmc",
 	0x060000: "host",
+	0x030000: "gpu",
 }
 
 func shortName(class uint32) string {
@@ -154,19 +159,48 @@ func shortName(class uint32) string {
 	return "pci"
 }
 
-// allocator hands out addresses from one window.
+// allocator hands out addresses from one window, around the BARs the
+// firmware already placed there.
 type allocator struct {
-	w    Window
-	next uint64 // PCI address
+	w     Window
+	next  uint64      // PCI address
+	taken [][2]uint64 // firmware-assigned ranges [start, end)
+	marks []uint64    // every firmware-assigned BAR address on bus 0
+}
+
+// below is the first firmware BAR address after at (the window's end if none).
+func (a *allocator) below(at uint64) uint64 {
+	end := a.w.PCI + a.w.Size
+	for _, m := range a.marks {
+		if m > at && m < end {
+			end = m
+		}
+	}
+	return end
 }
 
 func (a *allocator) alloc(size uint64) (uint64, bool) {
-	addr := (a.next + size - 1) &^ (size - 1) // BARs are naturally aligned
-	if addr+size > a.w.PCI+a.w.Size || addr+size < addr {
-		return 0, false
+	for {
+		addr := (a.next + size - 1) &^ (size - 1) // BARs are naturally aligned
+		if addr+size > a.w.PCI+a.w.Size || addr+size < addr {
+			return 0, false
+		}
+		clash := false
+		for _, t := range a.taken {
+			if addr < t[1] && t[0] < addr+size {
+				a.next, clash = t[1], true
+				break
+			}
+		}
+		if !clash {
+			a.next = addr + size
+			return addr, true
+		}
 	}
-	a.next = addr + size
-	return addr, true
+}
+
+func (a *allocator) holds(addr uint64) bool {
+	return a != nil && a.w.PCI <= addr && addr-a.w.PCI < a.w.Size
 }
 
 // Scan enumerates the buses behind cfg (bus 0, then every bridge's) and
@@ -186,9 +220,50 @@ func Scan(cfg mmio.Regs, windows []Window) ([]*Function, error) {
 	if mem32 == nil && mem64 == nil {
 		return nil, errors.New("pci: the host bridge has no memory window")
 	}
+	marks := firmwareBARs(cfg)
+	for _, a := range []*allocator{mem32, mem64} {
+		if a != nil {
+			a.marks = marks
+		}
+	}
 	s := &scanner{cfg: cfg, mem32: mem32, mem64: mem64, counts: map[string]int{}}
 	_, err := s.bus(0)
 	return s.out, err
+}
+
+// firmwareBARs reads (without sizing) the memory BAR addresses the
+// firmware left on bus 0's ordinary functions.
+func firmwareBARs(cfg mmio.Regs) []uint64 {
+	var out []uint64
+	for d := 0; d < 32; d++ {
+		for fn := 0; fn < 8; fn++ {
+			off := uint64(d)<<15 | uint64(fn)<<12
+			if cfg.Read32(off+VENDOR_ID)&0xffff == 0xffff {
+				if fn == 0 {
+					break
+				}
+				continue
+			}
+			if cfg.Read32(off+HEADER_TYPE)>>16&0x7f != 0 {
+				continue
+			}
+			for i := 0; i < 6; i++ {
+				v := cfg.Read32(off + BAR0 + uint64(4*i))
+				if v&BAR_IO != 0 {
+					continue
+				}
+				at := uint64(v &^ 0xf)
+				if v&(3<<1) == BAR_TYPE_64 && i < 5 {
+					i++
+					at |= uint64(cfg.Read32(off+BAR0+uint64(4*i))) << 32
+				}
+				if at != 0 {
+					out = append(out, at)
+				}
+			}
+		}
+	}
+	return out
 }
 
 type scanner struct {
@@ -294,10 +369,16 @@ func (s *scanner) bridge(f *Function) error {
 }
 
 // assign sizes and places the function's memory BARs, then enables memory
-// decoding and bus mastering.
+// decoding and bus mastering. A BAR the firmware already placed inside a
+// window (UEFI on Parallels) stays where it is: other software may already
+// use it (GOP's framebuffer is a display controller's BAR). A display
+// controller the firmware left decoding keeps decoding throughout, and its
+// prefetchable BARs (video memory, the live framebuffer) aren't sized.
 func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
-	// Decoding off while BARs hold sizing patterns.
-	f.ConfigWrite32(COMMAND, f.ConfigRead32(COMMAND)&0xffff&^(CMD_MEMORY|CMD_BUS_MASTER))
+	live := f.ConfigRead32(COMMAND)&CMD_MEMORY != 0 && f.Class>>16 == 0x03
+	if !live { // decoding off while BARs hold sizing patterns
+		f.ConfigWrite32(COMMAND, f.ConfigRead32(COMMAND)&0xffff&^(CMD_MEMORY|CMD_BUS_MASTER))
+	}
 	assigned := false
 	for i := 0; i < nbars; i++ {
 		reg := BAR0 + uint64(4*i)
@@ -308,6 +389,33 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 		is64 := orig&(3<<1) == BAR_TYPE_64
 		if is64 && i == nbars-1 {
 			return fmt.Errorf("pci: %s: 64-bit BAR5 has no upper half", f)
+		}
+		origHi := uint32(0)
+		if is64 {
+			origHi = f.ConfigRead32(reg + 4)
+		}
+		at := uint64(orig&^0xf) | uint64(origHi)<<32
+		var fw *allocator // the window holding a firmware-assigned BAR
+		if at != 0 {
+			for _, a := range []*allocator{mem32, mem64} {
+				if a.holds(at) {
+					fw = a
+					break
+				}
+			}
+		}
+		prefetch := orig&BAR_PREFETCH != 0
+		if live && prefetch && fw != nil {
+			size := at & -at // the BAR is aligned to its size: an upper bound
+			size = min(size, fw.below(at)-at)
+			f.BARs[i] = BAR{CPU: fw.w.CPU + (at - fw.w.PCI), PCI: at, Size: size, Is64: is64, Prefetch: true, Unsized: true}
+			// nothing else may land on video memory: reserve the bound
+			fw.taken = append(fw.taken, [2]uint64{at, at + size})
+			assigned = true
+			if is64 {
+				i++
+			}
+			continue
 		}
 		f.ConfigWrite32(reg, 0xffffffff)
 		lo := uint64(f.ConfigRead32(reg) &^ 0xf)
@@ -320,29 +428,36 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 		if !is64 && lo == 0 || is64 && mask == 0 {
 			f.ConfigWrite32(reg, orig) // unimplemented BAR
 			if is64 {
+				f.ConfigWrite32(reg+4, origHi)
 				i++
 			}
 			continue
 		}
 		var a *allocator
-		switch {
-		case mem32 != nil:
-			a = mem32 // 64-bit BARs fit below 4 GB too, and every window is mapped
-		case is64:
-			a = mem64
+		var addr uint64
+		if fw != nil && at&(size-1) == 0 && at+size <= fw.w.PCI+fw.w.Size {
+			a, addr = fw, at
+			fw.taken = append(fw.taken, [2]uint64{at, at + size})
+		} else {
+			switch {
+			case mem32 != nil:
+				a = mem32 // 64-bit BARs fit below 4 GB too, and every window is mapped
+			case is64:
+				a = mem64
+			}
+			if a == nil {
+				return fmt.Errorf("pci: %s BAR%d: no window for it", f, i)
+			}
+			var ok bool
+			if addr, ok = a.alloc(size); !ok {
+				return fmt.Errorf("pci: %s BAR%d: %#x bytes don't fit in the window", f, i, size)
+			}
 		}
-		if a == nil {
-			return fmt.Errorf("pci: %s BAR%d: no window for it", f, i)
-		}
-		addr, ok := a.alloc(size)
-		if !ok {
-			return fmt.Errorf("pci: %s BAR%d: %#x bytes don't fit in the window", f, i, size)
-		}
-		f.ConfigWrite32(reg, uint32(addr))
+		f.ConfigWrite32(reg, uint32(addr)|orig&0xf)
 		if is64 {
 			f.ConfigWrite32(reg+4, uint32(addr>>32))
 		}
-		f.BARs[i] = BAR{CPU: a.w.CPU + (addr - a.w.PCI), PCI: addr, Size: size, Is64: is64, Prefetch: orig&BAR_PREFETCH != 0}
+		f.BARs[i] = BAR{CPU: a.w.CPU + (addr - a.w.PCI), PCI: addr, Size: size, Is64: is64, Prefetch: prefetch}
 		assigned = true
 		if is64 {
 			i++

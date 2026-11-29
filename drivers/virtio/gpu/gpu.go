@@ -1,5 +1,12 @@
-// Package gpu drives a virtio GPU in 2D mode (virtio device ID 16,
-// QEMU's virtio-gpu-device), and publishes it as a gpu.Display.
+// Package gpu drives a virtio GPU in 2D mode (virtio device ID 16:
+// QEMU's virtio-gpu-device over virtio-mmio, Parallels Desktop's 1af4:1050
+// over modern virtio-pci), and publishes it as a gpu.Display.
+//
+// The display follows the host: the device raises VIRTIO_GPU_EVENT_DISPLAY
+// in its configuration when the preferred size changes (Parallels: the VM
+// window was resized, or went full screen on a Retina display); the driver
+// polls for it, re-reads the display info and tells Watch subscribers
+// (gpu.Resizer), who make surfaces of the new size.
 //
 // The 2D protocol runs on the control queue: GET_DISPLAY_INFO for the
 // preferred size; per surface RESOURCE_CREATE_2D and
@@ -16,10 +23,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	kpci "godeep/drivers/pci"
 	vmmio "godeep/drivers/virtio/mmio"
+	vpci "godeep/drivers/virtio/pci"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	kgpu "godeep/kernel/gpu"
@@ -49,7 +59,55 @@ const (
 	maxSurfacePixels   = 4096 * 4096
 	commandTimeout     = 2 * time.Second
 	defaultW, defaultH = 1024, 768
+	eventDisplay       = 1 // config events_read: the display info changed
+	cfgEventsRead      = 0
+	cfgEventsClear     = 4
+	eventPoll          = 200 * time.Millisecond
 )
+
+// transport is what the driver needs of virtio-mmio or virtio-pci.
+type transport interface {
+	Queue(index, max int, a *dma.Allocator) (*vmmio.Queue, error)
+	DriverOK()
+	Reset()
+	Config32(off uint64) uint32
+	SetConfig32(off uint64, v uint32)
+}
+
+// mmioTransport adds the configuration write virtio-mmio's Transport lacks.
+type mmioTransport struct{ *vmmio.Transport }
+
+func (t mmioTransport) SetConfig32(off uint64, v uint32) { t.R.Write32(vmmio.Config+off, v) }
+
+// PCICompatible is what drivers/pci names a display controller.
+const PCICompatible = "pciclass,030000"
+
+// PCIDriver drives a modern virtio-gpu PCI function (1af4:1050: Parallels
+// Desktop with --video-adapter-type virtio). Polled: no MSI-X routing.
+func PCIDriver(regs func(base uint64) mmio.Regs) dev.Driver {
+	return dev.Driver{Compatible: PCICompatible, Run: func(ctx context.Context, d *dev.Device) error {
+		f, ok := d.Config.(*kpci.Function)
+		if !ok {
+			return errors.New("virtio-gpu: no PCI function")
+		}
+		if f.Vendor != vpci.VendorID || f.Device != vpci.ModernDeviceID(DeviceID) {
+			return fmt.Errorf("virtio-gpu: %04x:%04x isn't a modern virtio-gpu (Parallels: prlctl set VM --video-adapter-type virtio)", f.Vendor, f.Device)
+		}
+		caps, err := vpci.FindCaps(f)
+		if err != nil {
+			return err
+		}
+		t, err := vpci.InitModern(ctx, f, caps, regs, 0)
+		if err != nil {
+			return err
+		}
+		a := d.DMA
+		if f.DMA != nil {
+			a = f.DMA
+		}
+		return serve(ctx, d, t, a)
+	}}
+}
 
 // Driver returns the virtio-gpu driver for "virtio,device10" nodes.
 func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
@@ -57,7 +115,11 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if len(d.Reg) == 0 {
 			return errors.New("virtio-gpu: no registers")
 		}
-		return run(ctx, d, regs(d.Reg[0].Base))
+		t, err := vmmio.Init(ctx, regs(d.Reg[0].Base), 0)
+		if err != nil {
+			return err
+		}
+		return serve(ctx, d, mmioTransport{t}, d.DMA)
 	}}
 }
 
@@ -65,14 +127,20 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 type Display struct {
 	reqs chan request
 	down chan struct{}
-	size image.Point
 	dev  *device // touched only by request closures, on the owner goroutine
 
-	surfaces, flushes atomic.Int64
-	showing           atomic.Uint32 // resource on screen (0: none)
+	mu       sync.Mutex
+	size     image.Point
+	watchers map[chan image.Point]struct{}
+
+	surfaces, flushes, resizes atomic.Int64
+	showing                    atomic.Uint32 // resource on screen (0: none)
 }
 
-var _ kgpu.Display = (*Display)(nil)
+var (
+	_ kgpu.Display = (*Display)(nil)
+	_ kgpu.Resizer = (*Display)(nil)
+)
 
 type request struct {
 	do   func() error // runs on the owner goroutine
@@ -97,12 +165,51 @@ func (d *Display) call(ctx context.Context, fn func() error) error {
 	}
 }
 
-func (d *Display) Size() image.Point { return d.size }
+// Size is the host's preferred size for scanout 0, as of the last event.
+func (d *Display) Size() image.Point {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.size
+}
+
+// Watch implements gpu.Resizer.
+func (d *Display) Watch(ctx context.Context) <-chan image.Point {
+	c := make(chan image.Point, 1)
+	d.mu.Lock()
+	d.watchers[c] = struct{}{}
+	d.mu.Unlock()
+	context.AfterFunc(ctx, func() {
+		d.mu.Lock()
+		delete(d.watchers, c)
+		d.mu.Unlock()
+	})
+	return c
+}
+
+// resized records a new preferred size and tells every watcher (a slow
+// one gets only the latest).
+func (d *Display) resized(p image.Point) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if p == d.size {
+		return
+	}
+	d.size = p
+	d.resizes.Add(1)
+	for c := range d.watchers {
+		select {
+		case <-c:
+		default:
+		}
+		c <- p
+	}
+}
 
 // Devices reports the display for lsdev.
 func (d *Display) Devices() []string {
-	return []string{fmt.Sprintf("%dx%d scanout 0, showing resource %d, %d surfaces, %d flushes",
-		d.size.X, d.size.Y, d.showing.Load(), d.surfaces.Load(), d.flushes.Load())}
+	s := d.Size()
+	return []string{fmt.Sprintf("%dx%d scanout 0, showing resource %d, %d surfaces, %d flushes, %d resizes",
+		s.X, s.Y, d.showing.Load(), d.surfaces.Load(), d.flushes.Load(), d.resizes.Load())}
 }
 
 // Surface is a host resource backed by DMA memory.
@@ -184,23 +291,23 @@ type device struct {
 	disp     *Display
 }
 
-func run(ctx context.Context, d *dev.Device, regs mmio.Regs) error {
-	t, err := vmmio.Init(ctx, regs, 0)
-	if err != nil {
-		return err
-	}
+// serve runs the device on transport t until ctx ends.
+func serve(ctx context.Context, d *dev.Device, t transport, a *dma.Allocator) error {
 	defer t.Reset()
-	q, err := t.Queue(0, 64, d.DMA) // controlq (1 is the cursor queue: unused)
+	if a == nil {
+		return errors.New("virtio-gpu: the board has no DMA region")
+	}
+	q, err := t.Queue(0, 64, a) // controlq (1 is the cursor queue: unused)
 	if err != nil {
 		return err
 	}
 	defer q.Free()
-	cmd, err := d.DMA.Alloc(4096, dma.DefaultAlign)
+	cmd, err := a.Alloc(4096, dma.DefaultAlign)
 	if err != nil {
 		return err
 	}
 	defer cmd.Free()
-	rsp, err := d.DMA.Alloc(4096, dma.DefaultAlign)
+	rsp, err := a.Alloc(4096, dma.DefaultAlign)
 	if err != nil {
 		return err
 	}
@@ -208,35 +315,54 @@ func run(ctx context.Context, d *dev.Device, regs mmio.Regs) error {
 	q.SuppressInterrupts(true)
 	t.DriverOK()
 
-	g := &device{ctx: ctx, q: q, a: d.DMA, cmd: cmd, rsp: rsp, nextID: 1}
+	g := &device{ctx: ctx, q: q, a: a, cmd: cmd, rsp: rsp, nextID: 1}
 	size, err := g.displayInfo()
 	if err != nil {
 		return err
 	}
-	disp := &Display{reqs: make(chan request), down: make(chan struct{}), size: size}
+	t.SetConfig32(cfgEventsClear, t.Config32(cfgEventsRead)) // the size just read covers them
+	disp := &Display{reqs: make(chan request), down: make(chan struct{}), size: size, watchers: map[chan image.Point]struct{}{}}
 	disp.dev = g
 	g.disp = disp
 	defer close(disp.down)
 	d.Ready(disp)
+	tick := time.NewTicker(eventPoll)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case r := <-disp.reqs:
 			r.done <- r.do()
+		case <-tick.C:
+			ev := t.Config32(cfgEventsRead)
+			if ev == 0 {
+				continue
+			}
+			t.SetConfig32(cfgEventsClear, ev)
+			if ev&eventDisplay != 0 {
+				if size, err := g.displayInfo(); err == nil {
+					disp.resized(size)
+				}
+			}
 		}
 	}
 }
 
 // submit sends the command in g.cmd[:n] and waits for a response of
-// rspLen bytes, returning the response type.
-func (g *device) submit(n, rspLen int) (uint32, error) {
+// rspLen bytes, returning the response type. split > 0 sends the first
+// split bytes and the rest in two descriptors: Parallels fails
+// RESOURCE_ATTACH_BACKING with ERR_INVALID_PARAMETER when the memory
+// entries share the header's descriptor (Linux splits them too; RenkuOS #567).
+func (g *device) submit(n, rspLen int, split ...int) (uint32, error) {
 	le := binary.LittleEndian
 	le.PutUint32(g.rsp.Bytes[0:], 0)
-	if _, err := g.q.AddChain([]vmmio.Seg{
-		{Phys: g.cmd.Bus, Len: n},
-		{Phys: g.rsp.Bus, Len: rspLen, Write: true},
-	}); err != nil {
+	segs := []vmmio.Seg{{Phys: g.cmd.Bus, Len: n}}
+	if len(split) == 1 && split[0] > 0 && split[0] < n {
+		segs = []vmmio.Seg{{Phys: g.cmd.Bus, Len: split[0]}, {Phys: g.cmd.Bus + uint64(split[0]), Len: n - split[0]}}
+	}
+	segs = append(segs, vmmio.Seg{Phys: g.rsp.Bus, Len: rspLen, Write: true})
+	if _, err := g.q.AddChain(segs); err != nil {
 		return 0, err
 	}
 	g.q.Kick()
@@ -281,8 +407,8 @@ func putRect(b []byte, r image.Rectangle) {
 	le.PutUint32(b[12:], uint32(r.Dy()))
 }
 
-func (g *device) simple(n int) error {
-	typ, err := g.submit(n, hdrSize)
+func (g *device) simple(n int, split ...int) error {
+	typ, err := g.submit(n, hdrSize, split...)
 	if err != nil {
 		return err
 	}
@@ -335,7 +461,7 @@ func (g *device) create(w, h int) (*Surface, error) {
 	le.PutUint32(b[28:], 1) // one entry: the buffer is contiguous
 	le.PutUint64(b[32:], buf.Bus)
 	le.PutUint32(b[40:], uint32(w*h*4))
-	if err := g.simple(48); err != nil {
+	if err := g.simple(48, 32); err != nil { // header + {id, nr_entries}, then the entry
 		g.unref(id)
 		buf.Free()
 		return nil, err

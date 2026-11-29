@@ -36,13 +36,11 @@ make test              # go vet ./... && go test ./... on the host (core package
 make hosted            # build ./bin/godeep-hosted and run the kernel as a normal process
 make kernel            # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-$(BOARD).img) for Parallels efiboot / m1n1
-make parallels         # build image + efiboot and boot the Parallels GoDeep VM
-make parallelsmax      # Parallels at its max: host cores - 2, largest display mode, Retina, SMP + network
+make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, max display, Retina, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
 make check-parallels   # headless Parallels integration check
-make look [BOOT=1]     # visual check: drive the Parallels desktop, screenshots + bug report in bin/parallels/look/latest/ (skill: look)
 make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-applem1.img to Mac ESP without re-running tests

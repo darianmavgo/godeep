@@ -136,7 +136,66 @@ func (t *Term) notify() {
 func (t *Term) Changed() <-chan struct{} { return t.changed }
 
 // Size is the terminal's size in cells.
-func (t *Term) Size() (cols, rows int) { return t.cols, t.rows }
+func (t *Term) Size() (cols, rows int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.cols, t.rows
+}
+
+// Resize makes the terminal cols x rows (its window changed size), as
+// xterm does: text stays at the top left and is cut or padded on the
+// right; when rows shrink, lines above the cursor scroll off the top (into
+// the scrollback, on the main screen) so the cursor stays on screen. The
+// scroll region becomes the whole screen, every row dirty.
+func (t *Term) Resize(cols, rows int) {
+	cols, rows = max(1, cols), max(1, rows)
+	t.mu.Lock()
+	if cols == t.cols && rows == t.rows {
+		t.mu.Unlock()
+		return
+	}
+	drop := max(0, t.y+1-rows) // cursor rows that would fall off the bottom
+	t.cols = cols
+	fit := func(s [][]Cell, current, main bool) [][]Cell {
+		if current && drop > 0 {
+			if main {
+				t.hist = append(t.hist, s[:drop]...)
+				if len(t.hist) > History {
+					t.hist = t.hist[len(t.hist)-History:]
+				}
+			}
+			s = s[drop:]
+		}
+		s = s[:min(len(s), rows)]
+		for i, l := range s {
+			switch {
+			case len(l) > cols:
+				s[i] = l[:cols:cols]
+			case len(l) < cols:
+				n := t.blankLine()
+				copy(n, l)
+				s[i] = n
+			}
+		}
+		for len(s) < rows {
+			s = append(s, t.blankLine())
+		}
+		return s
+	}
+	onMain := t.cur == &t.main
+	t.main = fit(t.main, onMain, true)
+	t.alt = fit(t.alt, !onMain, false)
+	t.rows = rows
+	t.y = max(0, min(t.y-drop, rows-1))
+	t.x = min(t.x, cols-1)
+	t.savedX, t.savedY = min(t.savedX, cols-1), max(0, min(t.savedY-drop, rows-1))
+	t.wrapNext = false
+	t.top, t.bot = 0, rows-1
+	t.dirty = make([]bool, rows)
+	t.allDirty()
+	t.mu.Unlock()
+	t.notify()
+}
 
 // Title is the last title set with OSC 0 or 2 ("" if none).
 func (t *Term) Title() string {

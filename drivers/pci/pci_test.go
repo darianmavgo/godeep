@@ -304,3 +304,41 @@ func TestBridges(t *testing.T) {
 		t.Fatal("decoding not enabled")
 	}
 }
+
+// Parallels' bus as UEFI leaves it: every BAR assigned, the virtio-gpu
+// decoding with GOP's framebuffer in its prefetchable BAR0.
+func TestFirmwareBARs(t *testing.T) {
+	hda := &fn{id: 0x293e_8086, class: 0x040300}
+	hda.bar32(0, 0x4000, 0)
+	hda.val[0] = 0x1400_4000
+	gpu := &fn{id: 0x1050_1af4, class: 0x030000, cmd: CMD_MEMORY}
+	gpu.bar32(0, 0x0400_0000, BAR_PREFETCH) // 64 MB of video memory
+	gpu.val[0] = 0x1000_0000 | BAR_PREFETCH
+	gpu.bar32(1, 0x1000, 0)
+	gpu.val[1] = 0x1400_8000
+	fresh := &fn{id: 0x0010_1b36, class: 0x010802} // nothing assigned: placed around the others
+	fresh.bar32(0, 0x4000, 0)
+	e := &ecam{fns: map[[3]int]*fn{{0, 1, 0}: hda, {0, 10, 0}: gpu, {0, 12, 0}: fresh}}
+	w := []Window{{Space: SpaceMem32, PCI: 0x1000_0000, CPU: 0x1000_0000, Size: 0x1000_0000}}
+	fns, err := Scan(e, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := fns[0].BARs[0]; b.PCI != 0x1400_4000 || b.Size != 0x4000 || hda.val[0] != 0x1400_4000 {
+		t.Errorf("hda BAR0 moved: %+v (reg %#x)", b, hda.val[0])
+	}
+	g := fns[1]
+	if b := g.BARs[0]; b.PCI != 0x1000_0000 || !b.Unsized || !b.Prefetch || gpu.val[0] != 0x1000_0008 {
+		t.Errorf("gpu BAR0: %+v (reg %#x)", b, gpu.val[0])
+	}
+	if b := g.BARs[1]; b.PCI != 0x1400_8000 || b.Size != 0x1000 || gpu.val[1] != 0x1400_8000 {
+		t.Errorf("gpu BAR1: %+v (reg %#x)", b, gpu.val[1])
+	}
+	if gpu.cmd&CMD_MEMORY == 0 {
+		t.Error("the live display stopped decoding")
+	}
+	b := fns[2].BARs[0]
+	if b.Size != 0x4000 || b.PCI < 0x1400_0000 || (b.PCI < 0x1400_8000+0x1000 && b.PCI+b.Size > 0x1400_4000) {
+		t.Errorf("fresh BAR0 at %#x overlaps firmware BARs or video memory", b.PCI)
+	}
+}

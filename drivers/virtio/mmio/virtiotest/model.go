@@ -41,6 +41,9 @@ type Device struct {
 	config   []byte
 	// OnNotify runs (with the model locked) when the driver rings queue q.
 	OnNotify func(d *Device, q int)
+	// OnConfigWrite runs (with the model locked) when the driver writes the
+	// 32-bit word at off of the device configuration; nil: it's stored.
+	OnConfigWrite func(d *Device, off uint64, v uint32)
 	// OnInterrupt is called (unlocked) when the device raises an interrupt.
 	OnInterrupt func()
 	Notifies    int
@@ -80,6 +83,18 @@ func New(id uint32, features uint64, config []byte, mem []byte, base uint64) *De
 	f.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
 		d.mu.Lock()
 		q := d.q(int(f.Get(vmmio.QueueSel)))
+		if off >= vmmio.Config && off < vmmio.Config+uint64(len(d.config)) {
+			o := off - vmmio.Config
+			if d.OnConfigWrite != nil {
+				d.OnConfigWrite(d, o, v)
+			} else {
+				var w [4]byte
+				binary.LittleEndian.PutUint32(w[:], v)
+				copy(d.config[o:], w[:])
+			}
+			d.mu.Unlock()
+			return true
+		}
 		switch off {
 		case vmmio.DriverFeatures:
 			if f.Get(vmmio.DriverFeaturesSel) == 1 {
@@ -197,6 +212,9 @@ func (d *Device) Push(qi int, id uint16, n int) {
 }
 
 // Lock and Unlock guard the model for Pop/Push from outside OnNotify.
+// Config is the device configuration: change it between Lock and Unlock.
+func (d *Device) Config() []byte { return d.config }
+
 func (d *Device) Lock()   { d.mu.Lock() }
 func (d *Device) Unlock() { d.mu.Unlock() }
 

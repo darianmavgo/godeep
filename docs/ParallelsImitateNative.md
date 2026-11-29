@@ -1,6 +1,7 @@
 # Making Parallels imitate a native boot
 
-Status (2026-11-28): **partly built** as `make parallelsnative` (docs/Parallels.md,
+Status (2026-11-29): the separate target is gone; `make parallels BOOTARGS=godeep.native`
+boots this way. Status (2026-11-28): **partly built** as `make parallelsnative` (docs/Parallels.md,
 "Two profiles"). Built: bootargs on board/virt (§4.1), `godeep.native`
 (§4.2), SMP off + `enable smp` (§4.3), the shared autorun and desktop
 (§4.4), `godeep.nonet` (§4.5), the cores and display-mode request (§4.6).

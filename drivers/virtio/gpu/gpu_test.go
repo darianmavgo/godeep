@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -121,20 +122,49 @@ func (h *host) at(x, y int) color.RGBA {
 }
 
 func setup(t *testing.T) (*Display, *host, context.Context) {
+	d, h, _, ctx := setupModel(t)
+	return d, h, ctx
+}
+
+func setupModel(t *testing.T) (*Display, *host, *virtiotest.Device, context.Context) {
 	h := &host{w: 640, h: 480, res: map[uint32]*resource{}}
 	m := virtiotest.New(DeviceID, 0, make([]byte, 24), make([]byte, 16<<20), dmaBase)
+	m.OnConfigWrite = func(d *virtiotest.Device, off uint64, v uint32) {
+		if off == cfgEventsClear { // clears those bits of events_read
+			c := d.Config()
+			binary.LittleEndian.PutUint32(c, binary.LittleEndian.Uint32(c)&^v)
+		}
+	}
 	m.OnNotify = func(d *virtiotest.Device, q int) {
 		for {
 			chain, ok := d.PopChain(q)
 			if !ok {
 				return
 			}
-			if len(chain) != 2 || chain[0].Write || !chain[1].Write {
+			// readable descriptors (the command, contiguous here), then one
+			// writable: the response
+			last := chain[len(chain)-1]
+			n := 0
+			for _, c := range chain[:len(chain)-1] {
+				if c.Write || c.Addr != chain[0].Addr+uint64(n) {
+					t.Errorf("chain %+v", chain)
+					return
+				}
+				n += c.Len
+			}
+			if len(chain) < 2 || !last.Write {
 				t.Errorf("chain %+v", chain)
 				return
 			}
-			n := h.handle(d, d.At(chain[0].Addr, chain[0].Len), d.At(chain[1].Addr, chain[1].Len))
-			d.Push(q, chain[0].ID, n)
+			cmd := d.At(chain[0].Addr, n)
+			// Parallels: ATTACH_BACKING's entries must not share the
+			// header's descriptor
+			if binary.LittleEndian.Uint32(cmd) == cmdAttachBacking && chain[0].Len != 32 {
+				binary.LittleEndian.PutUint32(d.At(last.Addr, last.Len), respErrUnspec+3) // ERR_INVALID_PARAMETER
+				d.Push(q, chain[0].ID, hdrSize)
+				continue
+			}
+			d.Push(q, chain[0].ID, h.handle(d, cmd, d.At(last.Addr, last.Len)))
 		}
 	}
 	dev.Register(Driver(func(uint64) mmio.Regs { return m.F }))
@@ -146,7 +176,7 @@ func setup(t *testing.T) (*Display, *host, context.Context) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return svc.(*Display), h, ctx
+	return svc.(*Display), h, m, ctx
 }
 
 func TestTestPatternReachesTheHost(t *testing.T) {
@@ -203,7 +233,7 @@ func TestTestPatternReachesTheHost(t *testing.T) {
 	if err := s.Present(ctx, s.Bounds()); err == nil {
 		t.Error("present after release")
 	}
-	if got := d.Devices()[0]; got != "640x480 scanout 0, showing resource 0, 0 surfaces, 2 flushes" {
+	if got := d.Devices()[0]; got != "640x480 scanout 0, showing resource 0, 0 surfaces, 2 flushes, 0 resizes" {
 		t.Errorf("Devices: %q", got)
 	}
 }
@@ -217,5 +247,43 @@ func TestBadSurfaces(t *testing.T) {
 	}
 	if err := d.Show(ctx, nil); err != nil {
 		t.Errorf("blank: %v", err)
+	}
+}
+
+// The host changes its preferred size (Parallels: the window was resized)
+// and raises VIRTIO_GPU_EVENT_DISPLAY: watchers get the new size, the
+// event is cleared, and surfaces of the new size work.
+func TestResizeEvent(t *testing.T) {
+	d, h, m, ctx := setupModel(t)
+	w := d.Watch(ctx)
+	h.mu.Lock()
+	h.w, h.h = 1728, 1117
+	h.mu.Unlock()
+	m.Lock()
+	binary.LittleEndian.PutUint32(m.Config(), eventDisplay)
+	m.Unlock()
+	select {
+	case p := <-w:
+		if p != image.Pt(1728, 1117) || d.Size() != p {
+			t.Fatalf("resized to %v, Size %v", p, d.Size())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no resize")
+	}
+	m.Lock()
+	ev := binary.LittleEndian.Uint32(m.Config())
+	m.Unlock()
+	if ev != 0 {
+		t.Fatalf("events_read %#x not cleared", ev)
+	}
+	s, err := d.NewSurface(ctx, 1728, 1117)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Show(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d.Devices()[0], "1728x1117") || !strings.Contains(d.Devices()[0], "1 resizes") {
+		t.Fatalf("lsdev: %q", d.Devices())
 	}
 }

@@ -126,6 +126,12 @@ guest problem.
 
 ## Two profiles: parallelsmax and parallelsnative (2026-11-28)
 
+**Since 2026-11-29 there is one target:** `make parallels` boots with what
+was parallelsmax's profile (host cores - 2, ~62% of RAM, `max` mode, Retina,
+`--faster-vm on --pmu-virt on`) and `check-parallels` runs the merged checks.
+`parallelsnative` no longer exists; `make parallels BOOTARGS=godeep.native`
+gives its boot policy at the max profile's cores. The history below is kept.
+
 | | `make parallels` | `make parallelsmax` | `make parallelsnative` |
 |---|---|---|---|
 | Purpose | everyday | everything godeep can do in Parallels without starving the host | the most relevant test short of the Mac |
@@ -209,9 +215,10 @@ image (the checks passed against a stale kernel until `enable` came back
 "command not found"). `make parallels` now resumes a suspended VM before it
 kills it.
 
-## Visual feedback: `make look` (2026-11-29)
+## Visual feedback: part of `make parallels` (2026-11-29)
 
-`tools/pdlook` plays a scenario (`tools/pdlook/scenarios/*.look`) on the
+After booting, `make parallels` runs `tools/pdlook` (`LOOK=0` skips it; the
+`check-parallels*` targets do), which plays a scenario (`tools/pdlook/scenarios/*.look`) on the
 desktop and, at each `shot:`, keeps three views of the screen: Parallels'
 (`prlctl capture`), the guest's composed frame and the guest's scene (the
 shell builtin `look png` / `look state` over ssh). The running desktop serves
