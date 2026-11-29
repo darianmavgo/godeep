@@ -1,3 +1,21 @@
+# Design Goals
+pure Go. 
+Achieve speed, performance, responsiveness, stability through:
+removing redundant layers of software built up from convention, familiarity, decades of hardware compatibility.  
+writing the thinnest layer of go to access all the capability of apple silicon m1 ( my mac where this project started)
+removing redundant security layers. 
+removing multi user support which means removing multi-user security layers.
+
+Explore the value of Go as an OS/Kernel:
+Can go routines replace POSIX processes/threads? 
+How many layers of safety can be replaced with go memory safety? 
+How many layers of safety can defer to all the safety baked into Apple firmware for nearly every device inside this macbook pro? 
+How much performance optimization can happen by just getting compatibility layers, security layers, vm layers, protocol layers out of the way of apple silicon? 
+Can go garbage collection be expanded to other blocks of memory besides RAM, like the built in SSD, or any of the caches in the NPU, Is there a cache on the NIC that needs gc? 
+Can go garbage collection clean up files that were only used by an that was just uninstalled? or a routine that just died? 
+What else in the go toolchain can become os/kernel toolchain?
+Can 'go install' replace the app store. 
+
 # godeep
 
 A kernel and operating system written in Go, where **Go's concurrency model is the process model**.
