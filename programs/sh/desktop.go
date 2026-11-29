@@ -126,7 +126,7 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		return err
 	}
 	var keys <-chan byte
-	if env.TTY != nil && env.In == nil {
+	if env.TTY != nil {
 		raw, release, err := env.TTY.Raw()
 		if err != nil {
 			return err

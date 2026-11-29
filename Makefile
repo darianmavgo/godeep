@@ -134,9 +134,11 @@ PD_CPUS ?= 4
 PD_MEM  ?= 4096
 # PD_MODE: the display mode efiboot sets (\godeep.mode on the boot disk):
 # max, or WxH (closest GOP mode); empty: the firmware's (1024x768).
-PD_MODE ?=
+PD_MODE ?= max
 # PD_HIRES: Parallels' high-resolution (Retina) video mode, on or off.
-PD_HIRES ?= off
+PD_HIRES ?= on
+# PD_VIEW: Parallels startup view mode (fullscreen, window, coherence, headless, same).
+PD_VIEW ?= fullscreen
 # PD_EXTRA_SET: optional extra flags passed to `prlctl set` (e.g. Parallels Pro flags).
 PD_EXTRA_SET ?=
 # BOOTARGS go into the tree's /chosen/bootargs (mkdtb -bootargs), the
@@ -174,7 +176,7 @@ parallels: image efiboot
 	-@prlctl list -a | grep -q "suspended.* $(PD_VM)$$" && prlctl resume $(PD_VM) >/dev/null 2>&1; true
 	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
 	@# the VM's cores and RAM must match the tree's (CPU_ON / /memory)
-	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) $(PD_EXTRA_SET) >/dev/null
+	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) --startup-view $(PD_VIEW) $(PD_EXTRA_SET) >/dev/null
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(IMAGE) ::/godeep.img
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/parallels.dtb ::/parallels.dtb
