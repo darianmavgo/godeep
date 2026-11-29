@@ -524,7 +524,7 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY, x+iconS, iconY+cell).Intersect(r), th.BarAccent2)
 	gpu.Fill(m.screen, image.Rect(x, iconY+cell+s, x+cell, iconY+iconS).Intersect(r), th.BarAccent2)
 	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY+cell+s, x+iconS, iconY+iconS).Intersect(r), th.BarAccent)
-	badge := "OMARCHY"
+	badge := "Mavgo"
 	badgeW := len(badge) * 8 * s
 	if f != nil {
 		badgeW = f.Width(badge)

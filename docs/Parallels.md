@@ -209,6 +209,31 @@ image (the checks passed against a stale kernel until `enable` came back
 "command not found"). `make parallels` now resumes a suspended VM before it
 kills it.
 
+## Visual feedback: `make look` (2026-11-29)
+
+`tools/pdlook` plays a scenario (`tools/pdlook/scenarios/*.look`) on the
+desktop and, at each `shot:`, keeps three views of the screen: Parallels'
+(`prlctl capture`), the guest's composed frame and the guest's scene (the
+shell builtin `look png` / `look state` over ssh). The running desktop serves
+these on the ipc port `desktop` (`programs/sh/lookcmd.go`, `wm.Manager.Inspect`
+/ `Snapshot`); `look key|type|click` inject synthetic input the same way, so
+scenarios don't depend on host keyboard focus. The desktop itself is started
+over the serial console (an ssh session's processes die with it).
+
+Checks compare those views: blank or fault frames, the guest frame against
+Parallels' (presentation bugs), window geometry, every terminal cell against
+the pixels (missing glyphs, ink in blank cells, grids bigger than their
+window), `expecttext:` assertions, golden frames (`APPROVE=1`), and panics on
+the serial console. The report is `bin/parallels/look/latest/report.md`; the
+`look` skill (`.claude/skills/look`) tells Claude to run it after visual
+changes and read the PNGs. A full `desktop` run takes about 10 s.
+
+Its first run found two bugs: the tty line editor drops UTF-8 input
+(`kernel/tty/tty.go` inserts only bytes 0x20–0x7e, so typed or pasted
+é → 漢字 😀 vanish), and terminals keep the full-screen grid when tiled, so
+long lines run past the window's edge (the desktop never resizes `vt`/tty
+to the tile).
+
 ## Not done (by size)
 
 - **Disk**: AHCI (platform, `PRL4010`): a new driver. Files can come in

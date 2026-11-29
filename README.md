@@ -14,11 +14,10 @@ In a normal OS, a process is an address space plus threads. The kernel switches 
 | system call | an ordinary Go function call |
 
 It runs in two ways:
-- **Bare metal:** via [TamaGo](https://github.com/usbarmory/tamago), which runs the Go runtime with no OS underneath:
-  - **arm64 on QEMU's `virt` machine** (default), accelerated by Apple's Hypervisor.framework (HVF) so it runs at native speed on Apple Silicon (or `ACCEL=tcg` elsewhere).
-  - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted via Asahi's m1n1 and rehearsed on QEMU `sbsa-ref` (`tools/fakem1n1`).
-  - **x86-64 on QEMU `microvm`** (`ARCH=amd64`, emulated via TCG on Apple Silicon).
-- **Hosted:** as a normal program on your Mac or Linux machine, for fast development and unit testing.
+- **Bare metal (`GOOS=godeep GOARCH=arm64`):** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with SMP and no OS underneath:
+  - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make hot`).
+  - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`).
+- **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make hosted`, `make test`).
 
 This README is a tutorial. Work through it top to bottom.
 
@@ -42,24 +41,18 @@ This README is a tutorial. Work through it top to bottom.
 
 ## 1. Set up your machine
 
-You need an **Apple Silicon Mac** for the default setup: the VM uses Apple's Hypervisor.framework (HVF) to run arm64 code natively. On any other machine everything still works, just emulated (see `ACCEL=tcg` below).
-
-Install three things: Go, the TamaGo version of Go, and QEMU.
+Install Go and `lld` (for building the Parallels UEFI bootloader `tools/efiboot`):
 
 ```sh
-brew install go qemu   # qemu includes qemu-system-aarch64 (arm64) and qemu-system-x86_64
+brew install go lld
 ```
 
-TamaGo is a fork of the Go toolchain that adds `GOOS=tamago` (Go with no OS). There's no macOS download, so build it from source; it takes about a minute:
+Clone and build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain (takes about a minute):
 
 ```sh
-git clone --depth 1 --branch tamago-go1.27.4 https://github.com/usbarmory/tamago-go ~/tamago-go
-cd ~/tamago-go/src && ./make.bash
+git clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 goos-godeep-goarch-arm64
+make goos-godeep-goarch-arm64
 ```
-
-The Makefile expects it at `~/tamago-go/bin/go`. If you put it elsewhere, pass `TAMAGO=/path/to/bin/go` to `make`.
-
-> Keep the tamago-go version matching the `github.com/usbarmory/tamago` version in `go.mod`.
 
 Check the setup by running the tests, and enable the repo's pre-commit hook (which protects the append-only native progress log):
 

@@ -164,7 +164,7 @@ var omarchyCheatSheet = []string{
 	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
 	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
 	"",
-	"Omarchy Shortcuts (added):",
+	"Mavgo Shortcuts (added):",
 	"  Super+1..0              Switch workspace 1..10",
 	"  Super+Shift+1..0        Move window to workspace (+follow)",
 	"  Super+Shift+Alt+1..0    Move window to workspace (no follow)",
@@ -174,12 +174,12 @@ var omarchyCheatSheet = []string{
 	"  Super+J / Super+G       Toggle split / Toggle gaps",
 	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
 	"  Super+= / Super+-       Grow / Shrink master split",
-	"  Super+Space / Super+K   Omarchy menu / This cheat sheet",
+	"  Super+Space / Super+K   Mavgo menu / This cheat sheet",
 	"  Esc                     Close overlay",
 }
 
 var omarchyMenuLines = []string{
-	"Omarchy Quick Actions:",
+	"Mavgo Quick Actions:",
 	"  Super+Return / Super+N\tOpen new terminal",
 	"  Super+1..0\tSwitch workspace",
 	"  Super+T\tToggle tile / float",
@@ -366,6 +366,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	if keys != nil {
 		p.Go(func(context.Context) { dk.route(ctx, keys) })
 	}
+	p.Go(func(context.Context) { dk.serveLook(ctx) })
 	for range n {
 		dk.open(ctx)
 	}
@@ -443,7 +444,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, "Omarchy + macOS Keybindings (Super+K)", omarchyCheatSheet)
+					_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
 				}
 			case "menu":
 				if overlayKind == "menu" {
@@ -451,7 +452,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "menu"
-					_ = dk.m.SetOverlay(ctx, "Omarchy Menu (Super+Space)", omarchyMenuLines)
+					_ = dk.m.SetOverlay(ctx, "Mavgo Menu (Super+Space)", omarchyMenuLines)
 				}
 			case "esc":
 				if overlayKind != "" {

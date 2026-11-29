@@ -53,9 +53,11 @@ type Trackpad struct {
 	Events *input.Broadcaster
 
 	buttons    byte
+	pressedBtn uint16           // button code (0=left, 1=right) held during click
 	contacts   map[int][2]int32 // slot → (x, y) of the last report
 	accX, accY int32
 	wheel      int32
+	wheelX     int32
 	touchMode  bool // multitouch reports seen
 }
 
@@ -96,7 +98,14 @@ func (t *Trackpad) Report(p []byte, now time.Time) (ok, reset bool) {
 		}
 	}
 	if (buttons^t.buttons)&1 != 0 {
-		send(input.Event{Kind: input.Button, Code: 0, Down: buttons&1 != 0})
+		down := buttons&1 != 0
+		if down {
+			t.pressedBtn = 0
+			if len(cur) >= 2 {
+				t.pressedBtn = 1 // macOS two-finger secondary (right) click
+			}
+		}
+		send(input.Event{Kind: input.Button, Code: t.pressedBtn, Down: down})
 	}
 	t.buttons = buttons
 
@@ -144,8 +153,17 @@ func (t *Trackpad) Report(p []byte, now time.Time) (ok, reset bool) {
 			t.wheel -= step * WheelStep
 			send(input.Event{Kind: input.Wheel, DY: step})
 		}
+		t.wheelX += dx / 2
+		for t.wheelX >= WheelStep || t.wheelX <= -WheelStep {
+			step := int32(1)
+			if t.wheelX < 0 {
+				step = -1
+			}
+			t.wheelX -= step * WheelStep
+			send(input.Event{Kind: input.Wheel, DX: step})
+		}
 	default:
-		t.accX, t.accY, t.wheel = 0, 0, 0
+		t.accX, t.accY, t.wheel, t.wheelX = 0, 0, 0, 0
 	}
 	t.contacts = cur
 	return true, false

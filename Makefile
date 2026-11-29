@@ -49,7 +49,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels parallelsmax check-parallelsmax check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
+.PHONY: wififw efiboot parallels-setup parallels look parallelsmax check-parallelsmax check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -235,6 +235,14 @@ check-parallels: parallels
 	  out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) cat proc:/version 2>&1) && break; sleep 2; done; \
 	  echo "$$out" | grep -q "GOMAXPROCS=$(PD_CPUS)" && echo "check-parallels: OK: ssh root@$(PD_IP)" || \
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
+
+# Visual feedback: play a scenario on the Parallels desktop, capture each
+# step (prlctl capture + the guest's own frame and scene), check for obvious
+# visual bugs; report in bin/parallels/look/latest/report.md.
+# make look [SCENARIO=desktop|smoke] [BOOT=1] [APPROVE=1]
+SCENARIO ?= desktop
+look:
+	$(if $(BOOT),$(MAKE) parallels &&) go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/$(SCENARIO).look $(if $(APPROVE),-approve)
 
 # parallelsmax, checked: all of its cores busy, the display mode, network,
 # CPU pprof, and desktop.

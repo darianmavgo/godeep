@@ -173,6 +173,14 @@ func (t *Term) View(back int, f func(Screen)) {
 	}
 }
 
+// Peek calls f with the live screen, like View(0, f), but leaves the
+// dirty marks alone (inspection must not hide changes from the renderer).
+func (t *Term) Peek(f func(Screen)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	f(Screen{Rows: *t.cur, Dirty: t.dirty, CursorX: min(t.x, t.cols-1), CursorY: t.y, CursorOn: t.cursorOn})
+}
+
 // Scrollback is how many lines of history the view can go back.
 func (t *Term) Scrollback() int {
 	t.mu.Lock()

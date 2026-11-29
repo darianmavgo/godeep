@@ -1,0 +1,6 @@
+# Quick look after a reboot (make hot): the desktop and one typed line.
+desktop:1
+waittext:godeep$
+type:echo smoke ok ✓\n
+waittext:smoke ok
+shot:smoke

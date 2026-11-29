@@ -6,17 +6,22 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 
 | Document | Status | What it covers |
 |---|---|---|
-| [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, TamaGo migration, self-hosting Go, and Parallels targets |
+| [`Parallels.md`](Parallels.md) | Current | Parallels Desktop ARM64 VM setup, `tools/efiboot`, `make parallels`, `make hot`, and clipboard bridge |
+| [`ParallelsImitateNative.md`](ParallelsImitateNative.md) | Current | Native-parity Parallels profiles (`parallelsmax`, `parallelsnative`) |
+| [`GUI.md`](GUI.md) | Current | Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop architecture |
+| [`GUI_ideas.md`](GUI_ideas.md) | Active notes | Desktop UI & compositor ideas and next steps |
+| [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
+| [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, `GOOS=godeep` migration, and Parallels targets |
 | [`DriverModel.md`](DriverModel.md) | Current | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, and hardware bugs encountered |
-| [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, two-machine vs. QEMU split, and milestones |
-| [`PartitioningMac.md`](PartitioningMac.md) | Current runbook | Carving out a `godeep` boot entry + `GODEEPDATA` partition next to macOS and Omarchy, `make native`, QEMU `sbsa-ref` rehearsal, and early boot/fault diagnostics |
+| [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, and milestones |
+| [`PartitioningMac.md`](PartitioningMac.md) | Current runbook | Carving out a `godeep` boot entry + `GODEEPDATA` partition next to macOS and Omarchy, `make native install`, and early boot/fault diagnostics |
 | [`Using2Computers.md`](Using2Computers.md) | Active workflow | Tethered two-machine setup (Windows 11/WSL2 dev host + Mac target via m1n1 proxy/hypervisor and `tools/setup-windows.ps1`) |
-| [`SSHServer.md`](SSHServer.md) | Active / mostly built | `programs/sshd` (`x/crypto/ssh` + SFTP v3), networking, WASM loading, 9P, and the planned Mac serial-SSH bridge |
+| [`SSHServer.md`](SSHServer.md) | Current | `programs/sshd` (`x/crypto/ssh` + SFTP v3), outbound `ssh` client, networking, and 9P |
+| [`AGX.md`](AGX.md) & [`GoGpuSupport.md`](GoGpuSupport.md) | Active roadmap | Display, Apple DCP multi-plane scanout, and Apple AGX GPU roadmap |
+| [`WiFi.md`](WiFi.md) & [`SMPComparison.md`](SMPComparison.md) | Reference | Broadcom Wi-Fi bring-up notes and SMP runtime comparison |
 | [`architecture.md`](architecture.md) | Status + historical | Current phase progress summary at the top, followed by the original Phase-0 bootstrap proposal |
-| [`ReUsingGVisor.md`](ReUsingGVisor.md) | Historical design | Analysis of gVisor reuse (`pkg/tcpip` vs. Sentry) and capability equivalents for Linux syscalls (with current-status note) |
-| [`XNUPort.md`](XNUPort.md) | Assessment | Analysis of what would change if godeep had started as an Apple XNU-to-Go port (what XNU lacks for M1 drivers vs. what's worth borrowing) |
-| [`GoGpuSupport.md`](GoGpuSupport.md) | Historical + roadmap | Display and compute options (`ramfb` built, `virtio-gpu` 2D, CPU SIMD + goroutines, host GPU offload) |
-| [`../third_party/tamago/GODEEP_PATCHES.md`](../third_party/tamago/GODEEP_PATCHES.md) | Current | Rationale for the 3 vendored TamaGo v1.27.4 patches (`linkhwinit0` and `HeapAddrBits=41`) |
+| [`ReUsingGVisor.md`](ReUsingGVisor.md) | Historical design | Analysis of gVisor reuse (`pkg/tcpip` vs. Sentry) and capability equivalents for Linux syscalls |
+| [`XNUPort.md`](XNUPort.md) | Assessment | Analysis of what would change if godeep had started as an Apple XNU-to-Go port |
 
 ## Logs & Standalone HTML References
 

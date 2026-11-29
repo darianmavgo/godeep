@@ -1,0 +1,48 @@
+# The desktop tour: terminals, text, Unicode, tiling, floating, overlays,
+# workspaces. Leaves the desktop running with one terminal.
+desktop:1
+waitterms:1
+waittext:godeep$
+shot:one-terminal
+
+type:echo hello from pdlook; ls ram:\n
+waittext:hello from pdlook
+shot:typed
+
+type:echo 'unicode: é ü ß → ✓ ┌─┐ │x│ └─┘ 漢字 emoji: 😀 🚀 👍🏽'\n
+waittext:unicode:
+expecttext:é ü ß → ✓ ┌─┐ │x│ └─┘ 漢字
+expecttext:😀 🚀 👍🏽
+shot:unicode
+
+key:super+enter
+waitterms:2
+waittext:godeep$
+type:echo 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789 END\n
+waittext: END
+shot:two-tiled
+
+key:super+enter
+waitterms:3
+shot:three-tiled
+
+key:super+t
+sleep:300ms
+shot:floating
+key:super+t
+
+key:super+k
+sleep:300ms
+shot:cheat-sheet
+key:esc
+
+key:super+2
+sleep:300ms
+shot:workspace-2-empty
+key:super+1
+
+key:super+w
+key:super+w
+waitterms:1
+sleep:300ms
+shot:back-to-one
