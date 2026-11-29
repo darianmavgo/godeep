@@ -34,6 +34,10 @@ GLOBL ·bootFDT(SB), NOPTR, $8
 DATA ·bootEL+0(SB)/8, $0
 GLOBL ·bootEL(SB), NOPTR, $8
 
+// 64 KiB static boot stack for g0 (lives in BSS below sbrk's heap start so
+// hwinit0 can dynamically size the Go heap from /memory to any capacity).
+GLOBL ·bootStack(SB), NOPTR, $65536
+
 TEXT runtime∕godeep·CPUInit(SB),NOSPLIT|NOFRAME,$0
 start:
 	ADR	start, R1		// where cpuinit is running (PC-relative)
@@ -165,9 +169,11 @@ no_fdt:
 	// and Go's vector loads/stores take alignment faults. RAM is mapped with
 	// 1 GB Normal blocks; the early console's GB as Device. Same TCR as the
 	// final tables (48-bit VA, 4 KB granule), so RAM above 1 TB works.
+	// Map the first 4 GB of RAM (covering kernel, bootStack, and FDT_COPY at
+	// 0x120000000) so hwinit0 can read /memory and build the full page table.
 	MOVD	runtime∕godeep·RamStart(SB), R6
-	MOVD	runtime∕godeep·RamSize(SB), R7
-	ADD	R6, R7, R7		// ramEnd
+	MOVD	$0x100000000, R7	// 4 GB
+	ADD	R6, R7, R7		// early map end (0x140000000)
 	ADD	$0x1000, R6, R8		// boot L0 table
 	ADD	$0x2000, R6, R9		// boot L1 table
 	MOVD	R8, R10
@@ -229,11 +235,7 @@ no_console:
 	MSR	R0, SCTLR_EL1
 	ISB	$15
 
-	// stack at the top of RAM, then start the Go runtime
-	MOVD	runtime∕godeep·RamStart(SB), R1
+	// g0 boot stack in static BSS, then start the Go runtime
+	MOVD	$·bootStack+65536(SB), R1
 	MOVD	R1, RSP
-	MOVD	runtime∕godeep·RamSize(SB), R1
-	MOVD	runtime∕godeep·RamStackOffset(SB), R2
-	ADD	R1, RSP
-	SUB	R2, RSP
 	B	_rt0_godeep_start(SB)

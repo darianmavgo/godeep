@@ -583,15 +583,20 @@ goos-godeep-goarch-arm64:
 # the boot order and its first serial port on bin/parallels/serial.sock.
 PD_VM   ?= GoDeep
 PD_CPUS ?= 4
+PD_MEM  ?= 4096
 # PD_MODE: the display mode efiboot sets (\godeep.mode on the boot disk):
 # max, or WxH (closest GOP mode); empty: the firmware's (1024x768).
 PD_MODE ?=
 # PD_HIRES: Parallels' high-resolution (Retina) video mode, on or off.
 PD_HIRES ?= off
+# PD_EXTRA_SET: optional extra flags passed to `prlctl set` (e.g. Parallels Pro flags).
+PD_EXTRA_SET ?=
 # BOOTARGS go into the tree's /chosen/bootargs (mkdtb -bootargs), the
 # same words make native gives m1n1: godeep.native, godeep.smp,
 # godeep.nodesktop, godeep.nonet.
-HOST_CPUS := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
+HOST_CPUS   := $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
+HOST_MEM_MB := $(shell sysctl -n hw.memsize 2>/dev/null | awk '{printf "%d", $$1/1048576}'; true)
+HOST_MEM_MB := $(if $(HOST_MEM_MB),$(HOST_MEM_MB),4096)
 PD_DISK  = bin/parallels/boot.hdd
 EFI_CC   = clang --target=aarch64-windows -ffreestanding -fno-stack-protector -fno-builtin -mgeneral-regs-only -O2 -Wall
 
@@ -616,12 +621,12 @@ parallels-setup:
 # Build, copy onto the boot disk, (re)start the VM. Serial console: connect
 # to bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
 parallels: image efiboot
-	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb
+	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -mem $(PD_MEM) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb
 	@# a suspended VM ignores stop, and start would resume the old kernel
 	-@prlctl list -a | grep -q "suspended.* $(PD_VM)$$" && prlctl resume $(PD_VM) >/dev/null 2>&1; true
 	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
-	@# the VM's cores must match the tree's (CPU_ON on a missing core fails)
-	prlctl set $(PD_VM) --cpus $(PD_CPUS) --high-resolution $(PD_HIRES) >/dev/null
+	@# the VM's cores and RAM must match the tree's (CPU_ON / /memory)
+	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) $(PD_EXTRA_SET) >/dev/null
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(BOOTFILE) ::/godeep.img
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/parallels.dtb ::/parallels.dtb
@@ -630,20 +635,22 @@ parallels: image efiboot
 	else mdel -i "$$(ls $(PD_DISK)/*.hds)" ::/godeep.mode 2>/dev/null; true; fi
 	prlctl start $(PD_VM)
 
-# Milestone: everything godeep can do inside Parallels, as far as the host
-# allows (docs/Parallels.md "parallelsmax"): every host core but two (macOS
-# keeps those), the largest display mode, Retina video, SMP and network on.
-# RAM stays 4 GB: board/virt's memory map is fixed (ParallelsImitateNative.md §4.6).
+# Milestone: everything godeep can do inside Parallels Pro, as far as the host
+# safely allows: every host core but two, ~62% of host RAM (10 GB on 16 GB Mac,
+# dynamically sized via /memory with 512 MB JIT pool), faster-vm + PMU virt,
+# largest display mode, Retina video, SMP and network on.
 PD_MAX_CPUS := $(shell n=$$(( $(HOST_CPUS) - 2 )); [ $$n -lt 1 ] && n=1; echo $$n)
+PD_MAX_MEM  := $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
+PD_NATIVE_MEM := $(shell m=$$(( ($(HOST_MEM_MB) / 2) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
 parallelsmax:
-	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MODE=max PD_HIRES=on BOOTARGS="$(BOOTARGS)"
+	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MEM=$(PD_MAX_MEM) PD_MODE=max PD_HIRES=on PD_EXTRA_SET="--faster-vm on --pmu-virt on" BOOTARGS="$(BOOTARGS)"
 
 # As close to a native boot on this M1 Pro as Parallels gets
-# (docs/ParallelsImitateNative.md): the Mac's 10 cores, booted on one
-# (`enable smp` or godeep.smp starts the rest), its 3456x2234 panel, its
-# autorun and desktop. The network stays on (ssh); godeep.nonet removes it.
+# (docs/ParallelsImitateNative.md): the Mac's 10 cores, half its RAM (8 GB),
+# booted on one core (`enable smp` or godeep.smp starts the rest), its
+# 3456x2234 panel, its autorun and desktop.
 parallelsnative:
-	@$(MAKE) -s parallels PD_CPUS=10 PD_MODE=3456x2234 PD_HIRES=on BOOTARGS="godeep.native $(BOOTARGS)"
+	@$(MAKE) -s parallels PD_CPUS=10 PD_MEM=$(PD_NATIVE_MEM) PD_MODE=3456x2234 PD_HIRES=on BOOTARGS="godeep.native $(BOOTARGS)"
 
 # The VM's address on Parallels' shared network (10.211.55.x): the newest
 # DHCP lease for its MAC. godeep answers ssh there directly, no forwarding.
@@ -681,7 +688,10 @@ check-parallelsmax: parallelsmax toolchain
 	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 180s \
 	  -ninep 0.0.0.0:$(PD_9P_PORT)=bin/toolchain \
 	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_MAX_CPUS)' -step 'lsdev cpus=>$(PD_MAX_CPUS) cores' \
+	  -step 'dmesg=>512 MB JIT' \
 	  -step 'load:burn $(PD_MAX_CPUS) 10=>$(shell echo "$(PD_MAX_CPUS) - 0.5" | bc)' \
+	  -step 'burn -tight $(PD_MAX_CPUS) 2=>Miter/s' \
+	  -step 'pprof profile 2 > ram:/cpu.pb.gz=>' -step 'ls ram:=>cpu.pb.gz' \
 	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' \
 	  -step 'mount9p $(PD_HOST_IP):$(PD_9P_PORT) go=>as go: (ro)' \
 	  -step 'go version=>wasip1/wasm' \

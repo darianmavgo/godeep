@@ -19,9 +19,10 @@ type Early struct {
 
 	// For boards that take the interrupt controller, RTC and PSCI from
 	// the tree (board/virt: QEMU virt, Parallels Desktop).
-	GICD, GICR uint64 // first "arm,gic-v3": distributor and redistributor region, 0 if none
-	RTC        uint64 // base of the first "arm,pl031", 0 if none
-	PSCI       []byte // "method" ("hvc", "smc") of the first "arm,psci*" node, nil if none
+	GICD, GICR       uint64 // first "arm,gic-v3": distributor and redistributor region, 0 if none
+	RTC              uint64 // base of the first "arm,pl031", 0 if none
+	PSCI             []byte // "method" ("hvc", "smc") of the first "arm,psci*" node, nil if none
+	MemBase, MemSize uint64 // first device_type="memory" node reg, 0 if none
 }
 
 const earlyMaxDepth = 16
@@ -30,6 +31,7 @@ const earlyMaxDepth = 16
 type earlyNode struct {
 	addrCells, sizeCells  uint32 // for this node's children
 	compat, reg, format   []byte
+	devType               []byte
 	method                []byte
 	width, height, stride []byte
 	chosen                bool // this is /chosen
@@ -102,6 +104,11 @@ func ScanEarly(b []byte) (e Early) {
 			hasString(n.compat, "arm,psci-0.2") || hasString(n.compat, "arm,psci-1.0")) {
 			e.PSCI = trimNUL(n.method)
 		}
+		if e.MemSize == 0 && eq(trimNUL(n.devType), "memory") {
+			if base, size, ok := firstReg(n.reg, ac, sc); ok {
+				e.MemBase, e.MemSize = base, size
+			}
+		}
 	}
 
 	for p := 0; p+4 <= len(st); {
@@ -146,6 +153,8 @@ func ScanEarly(b []byte) (e Early) {
 				n.sizeCells = be.Uint32(val)
 			case eq(name, "compatible"):
 				n.compat = val
+			case eq(name, "device_type"):
+				n.devType = val
 			case eq(name, "reg"):
 				n.reg = val
 			case eq(name, "format"):

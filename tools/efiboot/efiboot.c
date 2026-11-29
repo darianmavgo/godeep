@@ -482,12 +482,12 @@ static void boot(efi_handle image, u8 *img, uintn isize) {
 	}
 	// No firmware from here on: only the UART.
 	__asm__ volatile("msr daifset, #0xf");
-	// Everything the kernel reads with its caches off (Image, tree), and
-	// every line of RAM it writes before turning them on (page tables, the
-	// tree's copy in the DMA region), must be out of the cache: clean and
-	// invalidate all of RAM.
-	dc_civac(RAM_BASE, 4ULL << 30);
+	// Clean and invalidate the loaded Image, early page-table region
+	// (RAM_BASE..RAM_BASE+text_offset+image_size), the device tree, and the
+	// FDT_COPY destination (0x120000000) that entry_arm64.s writes with caches off.
+	dc_civac(RAM_BASE, text_offset + image_size);
 	dc_civac((u64)dtb, dsize);
+	dc_civac(0x120000000ULL, dsize);
 	for (const char *c = "efiboot: jumping to the Image\r\n"; *c; c++) uart_putc(*c);
 	jump(RAM_BASE + text_offset, (u64)dtb);
 }

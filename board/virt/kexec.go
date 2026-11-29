@@ -24,7 +24,7 @@ import (
 // One core only: secondaries run Go Ms and would have to stop themselves
 // (PSCI CPU_OFF), which isn't done yet.
 
-const kexecStage = DMA_BASE + 0x400000 // 2 MB aligned, above the device tree copy
+func kexecStageAddr() uint64 { return DMA_BASE + 0x400000 } // 2 MB aligned, above the device tree copy
 
 // defined in kexec_arm64.s
 func kexec_jump(entry, fdt, ram0, ram1, dma0, dma1 uint64)
@@ -49,7 +49,7 @@ func kexecCheck(img []byte) error {
 		return errors.New("not an arm64 Image (make image)")
 	}
 	size := binary.LittleEndian.Uint64(img[16:])
-	if size < uint64(len(img)) || kexecStage+size > PSTORE_BASE {
+	if size < uint64(len(img)) || kexecStageAddr()+size > PSTORE_BASE {
 		return fmt.Errorf("image_size %d doesn't fit the staging area", size)
 	}
 	return nil
@@ -73,15 +73,13 @@ func kexec(img []byte) error {
 	w32(GICR_BASE+gicrSGIBase+gicdICENABLER, 0xffffffff) // this core's SGIs/PPIs
 
 	size := binary.LittleEndian.Uint64(img[16:])
-	stage := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(kexecStage))), size)
+	stageAddr := kexecStageAddr()
+	stage := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(stageAddr))), size)
 	n := copy(stage, img)
 	clear(stage[n:]) // bss
-	kexec_jump(kexecStage, FDT_RESERVE_BASE, DRAM_BASE, DRAM_BASE+ramSize, DMA_BASE, DMA_BASE+DMA_SIZE)
+	kexec_jump(stageAddr, DMA_BASE, DRAM_BASE, DRAM_BASE+ramSize, DMA_BASE, DMA_BASE+DMA_SIZE)
 	return errors.New("kexec: returned")
 }
-
-// FDT_RESERVE_BASE is where cpuinit keeps the boot device tree.
-const FDT_RESERVE_BASE = DMA_BASE
 
 // quiescePCI clears Bus Master Enable on every PCI function (ECAM, buses
 // 0-15): no NVMe or xHCI DMA into the next kernel's memory.

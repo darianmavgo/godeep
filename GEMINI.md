@@ -128,6 +128,7 @@ In QEMU: `^C` goes to godeep (kills foreground program); quit QEMU with `Ctrl-A`
    - Stress-test concurrency, kernel, and driver changes with `go test -race -count=50 ./<pkg>`.
    - Verify bare-metal regressions with `make check-virt` (and `make check-applem1` when touching shared arm64/boot/framebuffer/apple code).
 9. **Append-only progress log**: `docs/TargetMyMacProgress.log` is strictly append-only. Add entries only via `tools/progress-log.sh`; never edit, rename, or delete it.
+10. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make parallelsmax`, `make check-parallelsmax`, `make parallelsnative`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
 
 ---
 

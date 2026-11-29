@@ -146,7 +146,9 @@ func NewBoard() kernel.Board {
 	})
 	ring := pstore.Open(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(PSTORE_BASE))), PSTORE_SIZE))
 	pstoreRing.Store(ring) // runtime output (printk) from now on
-	info := BootInfo(source) + "; " + SMPInfo()
+	totalMB := (DMA_BASE + DMA_SIZE - DRAM_BASE) >> 20
+	info := fmt.Sprintf("%s; %s; %.1f GB RAM (%.2f GB heap, %d MB JIT)",
+		BootInfo(source), SMPInfo(), float64(totalMB)/1024, float64(ramSize)/(1<<30), EXEC_SIZE>>20)
 	nodes = append(nodes, dev.Node{Name: "cpus", Compatible: "godeep,cpus"},
 		dev.Node{Name: "features", Compatible: featuresCompatible})
 	if native {
