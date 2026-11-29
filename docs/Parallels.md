@@ -254,6 +254,9 @@ window chrome in it, so pdlook's `present` check fails there and what the
 window itself shows is unchecked. Full screen (the default `PD_VIEW`) is
 checked and matches.
 
+
+**Quitting the desktop (Cmd+Q).** Cmd+Q opens a quit screen: Return/S shuts down, R restarts, C (or Cmd+Q again) leaves for the console, Esc stays. Once virtio-gpu has the screen, Parallels no longer shows the firmware framebuffer the console draws into, so quitting used to leave the desktop's last frame frozen on screen. Now `conmirror` (started by initd) mirrors the console onto gpu0 as its *background* (`gpu.Backgrounder`), scaled up by a whole factor and centered. The background shows whenever no program's surface does (`drivers/simplefb/mirror.go`).
+
 ## Visual feedback: part of `make parallels` (2026-11-29)
 
 After booting, `make parallels` runs `tools/pdlook` (`LOOK=0` skips it; the
