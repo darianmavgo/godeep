@@ -43,6 +43,16 @@ type Resizer interface {
 	Watch(ctx context.Context) <-chan image.Point
 }
 
+// Backgrounder is a Display that shows a background surface whenever no
+// other surface is shown: the text console on Parallels' virtio-gpu, so
+// quitting the desktop leaves the console on screen, not its last frame.
+// ShowBackground(nil) removes it. The background goes on screen at once if
+// the display is idle; a later Show replaces it until that surface is
+// released or Show(nil).
+type Backgrounder interface {
+	ShowBackground(ctx context.Context, s Surface) error
+}
+
 // Set writes one pixel.
 func Set(s Surface, x, y int, c color.RGBA) {
 	if !(image.Point{x, y}.In(s.Bounds())) {

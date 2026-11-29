@@ -36,6 +36,13 @@ func Main(env sh.Env, version string) proc.Main {
 				return err
 			}})
 		}
+		// The console's text on the GPU while no program shows anything
+		// there (Parallels: the firmware framebuffer is off screen).
+		if env.Dev != nil {
+			env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "conmirror", Main: func(ctx context.Context, _ *proc.Proc) error {
+				return mirrorConsole(ctx, env.Dev)
+			}})
+		}
 		// Launch the graphical desktop (with a terminal ready inside) by default
 		// whenever a display device is present. Exiting the desktop (Super+Q)
 		// falls through to the console shell below.
@@ -67,6 +74,40 @@ func Main(env sh.Env, version string) proc.Main {
 				fmt.Fprintf(env.TTY, "init: sh (pid %d) exited; respawning\n", s.PID)
 			}
 			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// mirrorer is the framebuffer console's device service (simplefb).
+type mirrorer interface {
+	Mirror(ctx context.Context, d gpu.Display) error
+}
+
+// mirrorConsole mirrors the console onto a display that keeps a
+// background (virtio-gpu), finding them again after either restarts.
+func mirrorConsole(ctx context.Context, mgr *dev.Manager) error {
+	for {
+		var con mirrorer
+		var disp gpu.Display
+		for _, s := range mgr.List() {
+			if s.State != dev.Ready {
+				continue
+			}
+			if m, ok := s.Service.(mirrorer); ok {
+				con = m
+			} else if d, ok := s.Service.(gpu.Display); ok {
+				if _, bg := d.(gpu.Backgrounder); bg {
+					disp = d
+				}
+			}
+		}
+		if con != nil && disp != nil {
+			_ = con.Mirror(ctx, disp)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Second):
 		}
 	}
 }

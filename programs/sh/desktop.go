@@ -248,7 +248,7 @@ var omarchyCheatSheet = []string{
 	"macOS Shortcuts (preserved):",
 	"  Cmd+N / Cmd+Return      New terminal",
 	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
-	"  Cmd+Q                   Quit desktop",
+	"  Cmd+Q                   Quit: shut down, restart, console",
 	"  Cmd+` / Cmd+Tab         Cycle windows (Shift: reverse)",
 	"  Cmd+M / Shift+Cmd+M     Minimize / Restore all",
 	"  Cmd+H / Opt+Cmd+H       Hide / Hide others",
@@ -277,7 +277,7 @@ var omarchyMenuLines = []string{
 	"  Super+J\tFlip horizontal / vertical split",
 	"  Super+G\tToggle gaps on / off",
 	"  Super+K\tShow full keybindings cheat sheet",
-	"  Super+Q\tQuit desktop",
+	"  Super+Q\tQuit: shut down, restart, console",
 	"",
 	"Press Esc or Super+Space to close.",
 }
@@ -296,6 +296,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
+	// quitting: the quit screen (Cmd+Q) is up and takes every key.
+	var quitting atomic.Bool
 	act := func(kind string, arg int, flag bool) {
 		select {
 		case actions <- desktopAction{kind: kind, arg: arg, flag: flag}:
@@ -305,6 +307,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
 		Now: wallNow(env),
 		Keys: func(e input.Event) bool {
+			if quitting.Load() {
+				if e.Kind == input.KeyDown {
+					if kind := quitKey(e); kind != "" {
+						act(kind, 0, false)
+					}
+				}
+				return true
+			}
 			// MacBook function-row keys (no modifier required).
 			if e.Kind == input.KeyDown && e.Mods == 0 {
 				switch e.Code {
@@ -340,8 +350,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					} else {
 						act("close", 0, false)
 					}
-				case 0x14: // Cmd+Q: quit desktop
-					act("quit", 0, false)
+				case 0x14: // Cmd+Q: the quit screen (shut down, restart, console)
+					act("quit_ask", 0, false)
 				case 0x35, 0x2b: // Cmd+` / Cmd+Tab: cycle windows (Shift reverses)
 					if shift {
 						act("cycle", -1, false)
@@ -507,8 +517,19 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				for _, t := range all {
 					t.sh.Kill()
 				}
+			case "quit_ask":
+				overlayKind = "quit"
+				quitting.Store(true)
+				_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
 			case "quit":
 				return nil
+			case "halt", "reboot":
+				if !dk.canPower() { // Return on the console-only quit screen
+					return nil
+				}
+				if err := dk.power(ctx, a.kind); err != nil {
+					_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+				}
 			case "cycle":
 				_ = dk.m.CycleFocus(ctx, a.arg)
 			case "minimize":
@@ -552,6 +573,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 			case "gaps":
 				_ = dk.m.ToggleGaps(ctx)
 			case "help":
+				quitting.Store(false)
 				if overlayKind == "help" {
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
@@ -560,6 +582,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
 				}
 			case "menu":
+				quitting.Store(false)
 				if overlayKind == "menu" {
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
@@ -568,6 +591,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					_ = dk.m.SetOverlay(ctx, "Mavgo Menu (Super+Space)", omarchyMenuLines)
 				}
 			case "esc":
+				quitting.Store(false)
 				if overlayKind != "" {
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
@@ -608,6 +632,58 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 			return err
 		}
 	}
+}
+
+// quitLines is the quit screen.
+func quitLines(env Env) []string {
+	if env.NoPower || env.Halt == nil || env.Dev == nil {
+		return []string{
+			"  Return / C      Leave the desktop for the console",
+			"  Esc             Stay",
+		}
+	}
+	return []string{
+		"  Return / S      Shut down",
+		"  R               Restart",
+		"  C / Cmd+Q       Leave the desktop for the console",
+		"  Esc             Stay",
+	}
+}
+
+// quitKey maps a key press on the quit screen to an action ("": none).
+func quitKey(e input.Event) string {
+	gui := e.Mods&(input.ModLGUI|input.ModRGUI) != 0
+	if gui {
+		if e.Code == 0x14 { // Cmd+Q again
+			return "quit"
+		}
+		return ""
+	}
+	switch e.Code {
+	case 0x28, 0x58, 0x16: // Return, keypad Enter, S
+		return "halt"
+	case 0x15: // R
+		return "reboot"
+	case 0x06: // C
+		return "quit"
+	case 0x29: // Esc
+		return "esc"
+	}
+	return ""
+}
+
+// canPower: the quit screen offers shut down and restart.
+func (dk *desktop) canPower() bool {
+	return !dk.env.NoPower && dk.env.Halt != nil && dk.env.Dev != nil
+}
+
+// power shuts down or restarts from the quit screen.
+func (dk *desktop) power(ctx context.Context, kind string) error {
+	if kind == "halt" {
+		dk.env.Halt()
+		return nil
+	}
+	return reboot(ctx, dk.env, dk.parent, nil)
 }
 
 // route sends typed bytes to the focused terminal.

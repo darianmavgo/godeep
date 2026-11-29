@@ -128,7 +128,12 @@ func TestLook(t *testing.T) {
 	}
 	s.must("look click 640 400")
 
-	s.must("look key super+q")
+	s.must("look key super+q") // the quit screen
+	waitUntil(t, "the quit screen", func() bool {
+		out, err := s.run("look state")
+		return err == nil && strings.Contains(out, `"Overlay": "Quit"`)
+	})
+	s.must("look key super+q") // again: leave
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

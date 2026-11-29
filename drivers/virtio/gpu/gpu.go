@@ -278,10 +278,10 @@ func (d *Display) NewSurface(ctx context.Context, w, h int) (kgpu.Surface, error
 	return s, nil
 }
 
-// Show puts s on scanout 0 (nil blanks it).
+// Show puts s on scanout 0 (nil: the background, or blank).
 func (d *Display) Show(ctx context.Context, s kgpu.Surface) error {
 	if s == nil {
-		return d.call(ctx, func() error { return d.dev.scanout(nil) })
+		return d.call(ctx, func() error { return d.dev.idle() })
 	}
 	vs, ok := s.(*Surface)
 	if !ok || vs.d != d {
@@ -293,6 +293,35 @@ func (d *Display) Show(ctx context.Context, s kgpu.Surface) error {
 	return d.call(ctx, func() error { return d.dev.scanout(vs) })
 }
 
+// ShowBackground implements gpu.Backgrounder.
+func (d *Display) ShowBackground(ctx context.Context, s kgpu.Surface) error {
+	if s == nil {
+		return d.call(ctx, func() error {
+			bg := d.dev.bg
+			d.dev.bg = nil
+			if bg != nil && d.dev.shown == bg {
+				return d.dev.scanout(nil)
+			}
+			return nil
+		})
+	}
+	vs, ok := s.(*Surface)
+	if !ok || vs.d != d {
+		return errors.New("virtio-gpu: not a surface of this display")
+	}
+	return d.call(ctx, func() error {
+		if vs.gone.Load() {
+			return errors.New("virtio-gpu: surface released")
+		}
+		old := d.dev.bg
+		d.dev.bg = vs
+		if d.dev.shown == nil || d.dev.shown == old {
+			return d.dev.scanout(vs)
+		}
+		return nil
+	})
+}
+
 // device is the owner goroutine's state.
 type device struct {
 	ctx      context.Context
@@ -301,6 +330,7 @@ type device struct {
 	cmd, rsp *dma.Buffer
 	nextID   uint32
 	shown    *Surface
+	bg       *Surface // shown when nothing else is (gpu.Backgrounder)
 	disp     *Display
 	dead     error // a command timed out: the device must be reset
 }
@@ -515,8 +545,11 @@ func (g *device) unref(id uint32) error {
 }
 
 func (g *device) release(s *Surface) error {
+	if g.bg == s {
+		g.bg = nil
+	}
 	if g.shown == s {
-		if err := g.scanout(nil); err != nil {
+		if err := g.idle(); err != nil {
 			return err
 		}
 	}
@@ -530,6 +563,14 @@ func (g *device) release(s *Surface) error {
 	}
 	s.buf.Free() // the host no longer reads it
 	return nil
+}
+
+// idle shows the background surface, if there is a live one, or blanks.
+func (g *device) idle() error {
+	if g.bg != nil && !g.bg.gone.Load() {
+		return g.scanout(g.bg)
+	}
+	return g.scanout(nil)
 }
 
 func (g *device) scanout(s *Surface) error {

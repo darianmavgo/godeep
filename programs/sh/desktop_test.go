@@ -132,7 +132,20 @@ func TestDesktop(t *testing.T) {
 	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x28, Mods: input.ModLGUI}) // one more, to be killed on the way out
 	waitUntil(t, "Super+Return opened one", func() bool { return len(dk.list()) == 1 })
 	survivor := dk.list()[0]
-	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x14, Mods: input.ModLGUI})
+	// Super+Q asks first (the quit screen); Esc stays, C leaves.
+	cmdQ := input.Event{Kind: input.KeyDown, Code: 0x14, Mods: input.ModLGUI}
+	dk.m.Input(cmdQ)
+	waitUntil(t, "the quit screen", func() bool { return dk.m.HasOverlay(ctx) })
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x29}) // Esc
+	waitUntil(t, "Esc closed it", func() bool { return !dk.m.HasOverlay(ctx) })
+	select {
+	case err := <-done:
+		t.Fatalf("the desktop left on Esc: %v", err)
+	default:
+	}
+	dk.m.Input(cmdQ)
+	waitUntil(t, "the quit screen again", func() bool { return dk.m.HasOverlay(ctx) })
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x06}) // C
 	select {
 	case err := <-done:
 		if err != nil {

@@ -39,6 +39,10 @@ func (s status) NewSurface(ctx context.Context, w, h int) (gpu.Surface, error) {
 }
 func (s status) Show(ctx context.Context, sf gpu.Surface) error { return s.c.Display().Show(ctx, sf) }
 
+// Mirror shows the console on another display while nothing else is on it
+// (mirror.go).
+func (s status) Mirror(ctx context.Context, d gpu.Display) error { return s.c.Mirror(ctx, d) }
+
 // ConsoleDisplay marks the console's framebuffer: programs prefer another
 // display (virtio-gpu) when there is one.
 func (status) ConsoleDisplay() {}
