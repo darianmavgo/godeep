@@ -222,6 +222,168 @@ func (m *Manager) Focused(ctx context.Context) *Window {
 	return w
 }
 
+// TileMode selects a window placement preset (Apple window tiling shortcuts).
+type TileMode int
+
+const (
+	TileLeft TileMode = iota
+	TileRight
+	TileCenter
+	TileTop
+	TileRestore
+)
+
+// CycleFocus cycles focus forward (dir >= 0) or backward (dir < 0) through
+// open windows, unhiding the target if it was minimized/hidden.
+func (m *Manager) CycleFocus(ctx context.Context, dir int) error {
+	return m.do(ctx, func() {
+		n := len(m.wins)
+		if n == 0 {
+			return
+		}
+		var target *Window
+		if n == 1 {
+			target = m.wins[0]
+		} else if dir >= 0 {
+			target = m.wins[0]
+		} else {
+			top := m.wins[n-1]
+			copy(m.wins[1:], m.wins[:n-1])
+			m.wins[0] = top
+			target = m.wins[n-1]
+		}
+		if target.hidden {
+			target.hidden = false
+		}
+		m.raise(target)
+		m.setFocus(target)
+		m.damage = m.damage.Union(target.outer())
+	})
+}
+
+// Minimize hides win (Cmd+M / Cmd+H) and focuses the topmost remaining visible window.
+func (m *Manager) Minimize(ctx context.Context, win *Window) error {
+	if win == nil {
+		return nil
+	}
+	return m.do(ctx, func() {
+		if win.closed || win.hidden {
+			return
+		}
+		m.damage = m.damage.Union(win.outer())
+		win.hidden = true
+		if m.focus == win {
+			var next *Window
+			for i := len(m.wins) - 1; i >= 0; i-- {
+				if !m.wins[i].hidden {
+					next = m.wins[i]
+					break
+				}
+			}
+			m.setFocus(next)
+		}
+	})
+}
+
+// HideOthers hides every window except keep (Option+Cmd+H).
+func (m *Manager) HideOthers(ctx context.Context, keep *Window) error {
+	return m.do(ctx, func() {
+		for _, w := range m.wins {
+			if w == keep || w.hidden {
+				continue
+			}
+			m.damage = m.damage.Union(w.outer())
+			w.hidden = true
+		}
+		if keep != nil && !keep.closed {
+			keep.hidden = false
+			m.raise(keep)
+			m.setFocus(keep)
+			m.damage = m.damage.Union(keep.outer())
+		}
+	})
+}
+
+// RestoreAll unhides all minimized/hidden windows (Shift+Cmd+M).
+func (m *Manager) RestoreAll(ctx context.Context) error {
+	return m.do(ctx, func() {
+		var top *Window
+		for _, w := range m.wins {
+			if w.hidden {
+				w.hidden = false
+				m.damage = m.damage.Union(w.outer())
+			}
+			top = w
+		}
+		if m.focus == nil && top != nil {
+			m.setFocus(top)
+		}
+	})
+}
+
+// Tile repositions win according to mode (Ctrl+Cmd+Arrows / Ctrl+Cmd+C / Ctrl+Cmd+F).
+func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
+	if win == nil {
+		return nil
+	}
+	return m.do(ctx, func() {
+		if win.closed {
+			return
+		}
+		win.hidden = false
+		m.damage = m.damage.Union(win.outer())
+		tb := m.th.TitleH
+		bd := m.th.BorderW
+		pad := 16 * m.th.Scale
+
+		var dst image.Point
+		switch mode {
+		case TileRestore:
+			if win.hasSaved {
+				dst = win.savedAt
+				win.hasSaved = false
+			} else {
+				dst = image.Pt((m.size.X-win.w)/2, (m.size.Y-win.h)/2)
+			}
+		case TileLeft:
+			if !win.hasSaved {
+				win.savedAt, win.hasSaved = win.at, true
+			}
+			dst = image.Pt(pad+bd, pad+tb+bd)
+		case TileRight:
+			if !win.hasSaved {
+				win.savedAt, win.hasSaved = win.at, true
+			}
+			dst = image.Pt(m.size.X-win.w-pad-bd, pad+tb+bd)
+		case TileCenter:
+			if !win.hasSaved {
+				win.savedAt, win.hasSaved = win.at, true
+			}
+			dst = image.Pt((m.size.X-win.w)/2, (m.size.Y-win.h)/2)
+		case TileTop:
+			if win.hasSaved && win.at.Y == pad+tb+bd && win.at.X == (m.size.X-win.w)/2 {
+				dst = win.savedAt
+				win.hasSaved = false
+			} else {
+				if !win.hasSaved {
+					win.savedAt, win.hasSaved = win.at, true
+				}
+				dst = image.Pt((m.size.X-win.w)/2, pad+tb+bd)
+			}
+		}
+		if dst.X < bd {
+			dst.X = bd
+		}
+		if dst.Y < tb+bd {
+			dst.Y = tb + bd
+		}
+		win.at = dst
+		m.raise(win)
+		m.setFocus(win)
+		m.damage = m.damage.Union(win.outer())
+	})
+}
+
 // Window is a client's window (a gpu.Surface).
 type Window struct {
 	m        *Manager
@@ -230,6 +392,9 @@ type Window struct {
 	pix      []byte // the client's
 	shown    []byte // the compositor's copy
 	at       image.Point
+	savedAt  image.Point
+	hasSaved bool
+	hidden   bool
 	events   chan input.Event
 	closeReq chan struct{}
 	closed   bool
@@ -405,9 +570,12 @@ func (m *Manager) raise(win *Window) {
 	}
 }
 
-// under is the topmost window whose frame contains p.
+// under is the topmost visible window whose frame contains p.
 func (m *Manager) under(p image.Point) *Window {
 	for i := len(m.wins) - 1; i >= 0; i-- {
+		if m.wins[i].hidden {
+			continue
+		}
 		if p.In(m.wins[i].frame()) {
 			return m.wins[i]
 		}
@@ -515,7 +683,9 @@ func (m *Manager) flush() {
 	}
 	m.background(r)
 	for _, w := range m.wins {
-		m.drawWindow(w, r)
+		if !w.hidden {
+			m.drawWindow(w, r)
+		}
 	}
 	if m.ptrOn {
 		m.drawPointer(r)

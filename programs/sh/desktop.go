@@ -156,13 +156,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	if err != nil {
 		return err
 	}
-	theme.Hint = "click here or Super+Return: new terminal    [x] or exit: close it    Super+Q: leave the desktop"
+	theme.Hint = "Cmd+N/Return: new  Cmd+W: close  Cmd+`: cycle  Cmd+M/H: hide  Ctrl+Cmd+Arrows/C/F: tile  Cmd+Q: quit"
 	mono, err := font.Mono(float64(15 * scale))
 	if err != nil {
 		return err
 	}
 	dk := &desktop{env: env, parent: p, theme: theme, mono: mono, scale: scale, terms: map[*wm.Window]*terminal{}}
-	actions := make(chan byte, 16) // 'n' new terminal, 'w' close focused, 'q' leave
+	actions := make(chan byte, 16)
 	act := func(a byte) {
 		select {
 		case actions <- a:
@@ -175,16 +175,63 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				return false
 			}
 			if e.Kind == input.KeyDown {
+				shift := e.Mods&(input.ModLShift|input.ModRShift) != 0
+				alt := e.Mods&(input.ModLAlt|input.ModRAlt) != 0
+				ctrl := e.Mods&(input.ModLCtrl|input.ModRCtrl) != 0
 				switch e.Code {
-				case 0x28: // Return
+				case 0x28, 0x11: // Cmd+Return, Cmd+N: new window
 					act('n')
-				case 0x1a: // W
-					act('w')
-				case 0x14: // Q
+				case 0x1a: // Cmd+W: close focused; Option+Cmd+W: close all
+					if alt {
+						act('W')
+					} else {
+						act('w')
+					}
+				case 0x14: // Cmd+Q: quit desktop
 					act('q')
+				case 0x35, 0x2b: // Cmd+` / Cmd+Tab: cycle windows (Shift reverses)
+					if shift {
+						act('P')
+					} else {
+						act('N')
+					}
+				case 0x10: // Cmd+M: minimize; Shift+Cmd+M: restore all
+					if shift {
+						act('R')
+					} else {
+						act('m')
+					}
+				case 0x0b: // Cmd+H: hide focused; Option+Cmd+H: hide others
+					if alt {
+						act('H')
+					} else {
+						act('m')
+					}
+				case 0x09: // Ctrl+Cmd+F / Cmd+F: toggle zoom/top
+					act('z')
+				case 0x50: // Ctrl+Cmd+Left: tile left
+					if ctrl {
+						act('L')
+					}
+				case 0x4f: // Ctrl+Cmd+Right: tile right
+					if ctrl {
+						act('r')
+					}
+				case 0x52: // Ctrl+Cmd+Up: tile top / zoom
+					if ctrl {
+						act('z')
+					}
+				case 0x51: // Ctrl+Cmd+Down: restore position
+					if ctrl {
+						act('d')
+					}
+				case 0x06: // Ctrl+Cmd+C: center window
+					if ctrl {
+						act('c')
+					}
 				}
 			}
-			return true // Super combinations are the desktop's
+			return true // Cmd combinations are the desktop's
 		},
 		Desktop: func(image.Point) { act('n') },
 	})
@@ -214,8 +261,38 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
 				}
+			case 'W':
+				dk.mu.Lock()
+				all := make([]*terminal, 0, len(dk.terms))
+				for _, t := range dk.terms {
+					all = append(all, t)
+				}
+				dk.mu.Unlock()
+				for _, t := range all {
+					t.sh.Kill()
+				}
 			case 'q':
 				return nil
+			case 'N':
+				_ = dk.m.CycleFocus(ctx, 1)
+			case 'P':
+				_ = dk.m.CycleFocus(ctx, -1)
+			case 'm':
+				_ = dk.m.Minimize(ctx, dk.m.Focused(ctx))
+			case 'H':
+				_ = dk.m.HideOthers(ctx, dk.m.Focused(ctx))
+			case 'R':
+				_ = dk.m.RestoreAll(ctx)
+			case 'L':
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileLeft)
+			case 'r':
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRight)
+			case 'c':
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileCenter)
+			case 'z':
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileTop)
+			case 'd':
+				_ = dk.m.Tile(ctx, dk.m.Focused(ctx), wm.TileRestore)
 			}
 		case <-ctx.Done():
 			return nil

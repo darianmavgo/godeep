@@ -4,14 +4,10 @@
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
 #   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
 #   make parallels             boot godeep in Parallels Desktop (GoDeep VM)
-#   make parallelsmax          boot Parallels VM with max cores/RAM + SMP + 9P toolchain
-#   make parallelsnative       boot Parallels VM in native M1 parity mode (godeep.native)
-#   make check-parallelsmax    automated Parallels max-throughput & self-hosted Go compiler check
-#   make check-parallelsnative automated Parallels native-parity boot check
+#   make parallelsmax          boot Parallels VM with max cores/RAM + SMP
+#   make check-parallelsmax    automated Parallels max-throughput check
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
 #   make ssh                   ssh into godeep (hosted: localhost:$(SSH_PORT))
-#   make wasm                  build examples/wasm/* for WASI (bin/wasm/NAME.wasm)
-#   make push WASM=hello       copy bin/wasm/hello.wasm to godeep's ram: over SSH; run it: ram:/hello.wasm
 
 # Bare-metal Go toolchain (GOOS=godeep GOARCH=arm64):
 # https://github.com/darianmavgo/goos-godeep-goarch-arm64
@@ -53,7 +49,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw toolchain efiboot parallels-setup parallels parallelsmax parallelsnative check-parallelsmax check-parallelsnative check-parallels ssh-parallels wasm push test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
+.PHONY: wififw efiboot parallels-setup parallels parallelsmax check-parallelsmax check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -79,42 +75,20 @@ keys: $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519
 		mv programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys
 	@rm -f programs/sshd/keys/authorized_keys.tmp
 
-# Go compiler toolchain for godeep (bin/toolchain): real upstream cmd/compile,
-# cmd/link, cmd/asm built for GOOS=wasip1 GOARCH=wasm plus precompiled stdlib.
-toolchain:
-	go run ./tools/mktoolchain -o bin/toolchain
-
-# WASM programs (programs/wasm): built for WASI with the host Go, copied to
-# godeep's RAM filesystem with scp (SFTP), run from the shell with no reboot.
-WASM_PROGS := $(notdir $(wildcard examples/wasm/*))
-WASM ?= hello
-wasm:
-	@mkdir -p bin/wasm
-	@for p in $(WASM_PROGS); do GOOS=wasip1 GOARCH=wasm go build -o bin/wasm/$$p.wasm ./examples/wasm/$$p && echo "bin/wasm/$$p.wasm"; done
-
-push: wasm
-	scp $(SCP_OPTS) bin/wasm/$(WASM).wasm root@127.0.0.1:
-	@echo "on godeep: ram:/$(WASM).wasm"
-
 # ssh into godeep: `make ssh`, or `make ssh CMD='lsdev net'`.
 ssh: $(SSH_DIR)/id_ed25519
 	ssh $(SSH_OPTS) root@127.0.0.1 $(CMD)
 
-# -stdmethods=false: wazero's experimental sys.File needs Seek(int64, int)
-# (int64, Errno), not io.Seeker's signature (programs/wasm/sysfs.go).
 test:
-	go vet -stdmethods=false ./...
+	go vet ./...
 	go test ./...
 
 hosted: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
 	./bin/godeep-hosted
 
-bin/go.godeep.mod: tools/wazero-overlay/gen.sh tools/wazero-overlay/platform.go.txt tools/wazero-overlay/mmap_unsupported.go.txt go.mod
-	tools/wazero-overlay/gen.sh
-
-kernel: keys bin/go.godeep.mod
-	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -modfile=bin/go.godeep.mod -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
+kernel: keys
+	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
 image: kernel
 	go run ./tools/mkimage -ram $(RAM_BASE) -o $(IMAGE) $(KERNEL)
@@ -202,7 +176,7 @@ parallels: image efiboot
 	@# the VM's cores and RAM must match the tree's (CPU_ON / /memory)
 	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize $(PD_MEM) --high-resolution $(PD_HIRES) $(PD_EXTRA_SET) >/dev/null
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/BOOTAA64.EFI ::/EFI/BOOT/BOOTAA64.EFI
-	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(BOOTFILE) ::/godeep.img
+	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" $(IMAGE) ::/godeep.img
 	mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/parallels.dtb ::/parallels.dtb
 	@if [ -n "$(PD_MODE)" ]; then printf '%s' "$(PD_MODE)" > bin/parallels/godeep.mode && \
 	  mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/godeep.mode ::/godeep.mode; \
@@ -215,16 +189,8 @@ parallels: image efiboot
 # largest display mode, Retina video, SMP and network on.
 PD_MAX_CPUS := $(shell n=$$(( $(HOST_CPUS) - 2 )); [ $$n -lt 1 ] && n=1; echo $$n)
 PD_MAX_MEM  := $(shell m=$$(( ($(HOST_MEM_MB) * 62 / 100) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
-PD_NATIVE_MEM := $(shell m=$$(( ($(HOST_MEM_MB) / 2) / 1024 * 1024 )); [ $$m -lt 4096 ] && m=4096; echo $$m)
 parallelsmax:
 	@$(MAKE) -s parallels PD_CPUS=$(PD_MAX_CPUS) PD_MEM=$(PD_MAX_MEM) PD_MODE=max PD_HIRES=on PD_EXTRA_SET="--faster-vm on --pmu-virt on" BOOTARGS="$(BOOTARGS)"
-
-# As close to a native boot on this M1 Pro as Parallels gets
-# (docs/ParallelsImitateNative.md): the Mac's 10 cores, half its RAM (8 GB),
-# booted on one core (`enable smp` or godeep.smp starts the rest), its
-# 3456x2234 panel, its autorun and desktop.
-parallelsnative:
-	@$(MAKE) -s parallels PD_CPUS=10 PD_MEM=$(PD_NATIVE_MEM) PD_MODE=3456x2234 PD_HIRES=on BOOTARGS="godeep.native $(BOOTARGS)"
 
 # The VM's address on Parallels' shared network (10.211.55.x): the newest
 # DHCP lease for its MAC. godeep answers ssh there directly, no forwarding.
@@ -253,58 +219,17 @@ check-parallels: parallels
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
 
 # parallelsmax, checked: all of its cores busy, the display mode, network,
-# Go compiler inside godeep (mount9p toolchain -> go version, go build,
-# go run multi-package module, go test), and desktop.
-PD_HOST_IP := $(shell ifconfig bridge100 2>/dev/null | awk '/inet / {print $$2; exit}'; true)
-PD_HOST_IP := $(if $(PD_HOST_IP),$(PD_HOST_IP),10.211.55.2)
-PD_9P_PORT ?= 5640
-check-parallelsmax: parallelsmax toolchain
-	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 180s \
-	  -ninep 0.0.0.0:$(PD_9P_PORT)=bin/toolchain \
+# CPU pprof, and desktop.
+check-parallelsmax: parallelsmax
+	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
 	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_MAX_CPUS)' -step 'lsdev cpus=>$(PD_MAX_CPUS) cores' \
-	  -step 'dmesg=>512 MB JIT' \
 	  -step 'load:burn $(PD_MAX_CPUS) 10=>$(shell echo "$(PD_MAX_CPUS) - 0.5" | bc)' \
 	  -step 'burn -tight $(PD_MAX_CPUS) 2=>Miter/s' \
 	  -step 'pprof profile 2 > ram:/cpu.pb.gz=>' -step 'ls ram:=>cpu.pb.gz' \
 	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' \
-	  -step 'mount9p $(PD_HOST_IP):$(PD_9P_PORT) go=>as go: (ro)' \
-	  -step 'go version=>wasip1/wasm' \
-	  -step 'go env GOROOT=>go:/' \
-	  -step "echo 'package main; import (\"fmt\"; \"runtime\"); func main() { fmt.Printf(\"built-in-godeep %s/%s\\n\", runtime.GOOS, runtime.GOARCH) }' > ram:/hello.go=>" \
-	  -step 'go build -v -o ram:/hello.wasm ram:/hello.go && echo BUILD_OK=>BUILD_OK' \
-	  -step 'ram:/hello.wasm=>built-in-godeep wasip1/wasm' \
-	  -step 'mkdir ram:/app ram:/app/greet=>' \
-	  -step "echo 'module app' > ram:/app/go.mod; echo 'go 1.27' >> ram:/app/go.mod=>" \
-	  -step "echo 'package greet; import \"strings\"; func Shout(s string) string { return strings.ToUpper(s) + \"!\" }' > ram:/app/greet/greet.go=>" \
-	  -step "echo 'package main; import (\"fmt\"; \"os\"; \"app/greet\"); func main() { fmt.Println(greet.Shout(\"hello \" + os.Args[1])) }' > ram:/app/main.go=>" \
-	  -step 'go run ram:/app parallelsmax=>HELLO PARALLELSMAX!' \
-	  -step "echo 'package greet; import \"testing\"; func TestShout(t *testing.T) { if Shout(\"go\") != \"GO!\" { t.Fatal(\"bad\") } }' > ram:/app/greet/greet_test.go=>" \
-	  -step 'go test -v ram:/app/greet=>ok  ' \
 	  -step 'mem=>heap in use' \
 	  -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
 	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/max.png >/dev/null && echo "check-parallelsmax: screenshot: bin/parallels/max.png"
-
-# parallelsnative, checked over ssh (the console belongs to the desktop
-# autorun starts): one core at boot, the desktop up, `enable smp` starts
-# all 10, then a screenshot.
-PD_SSHRUN = for i in $$(seq 1 30); do out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) "$$1" 2>&1) && break; sleep 2; done; \
-	echo "$$out" | grep -q "$$2" && echo "check: OK: $$1 => $$2" || { echo "check: FAIL: $$1: want $$2, got: $$out"; exit 1; }
-check-parallelsnative: parallelsnative
-	@sleep 15
-	@set -- 'cat proc:/version' 'GOMAXPROCS=1'; $(PD_SSHRUN)
-	@set -- 'enable' 'smp off'; $(PD_SSHRUN)
-	@set -- 'dmesg' 'native mode (godeep.native)'; $(PD_SSHRUN)
-	@set -- 'ps' 'term1'; $(PD_SSHRUN)
-	@set -- 'lsdev fbcon' 'px'; $(PD_SSHRUN)
-	@set -- 'enable smp' 'smp: 10 cores'; $(PD_SSHRUN)
-	@set -- 'cat proc:/version' 'GOMAXPROCS=10'; $(PD_SSHRUN)
-	@prlctl capture $(PD_VM) --file bin/parallels/native.png >/dev/null && echo "check-parallelsnative: screenshot: bin/parallels/native.png"
-
-stop:
-	@tools/qemu-stop.sh
-
-kill:
-	@tools/qemu-stop.sh --force
 
 clean:
 	rm -rf bin

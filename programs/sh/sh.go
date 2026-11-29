@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"runtime"
 	"runtime/pprof"
 	"strconv"
@@ -26,8 +25,6 @@ import (
 	"godeep/kernel/prog"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
-	"godeep/programs/gocmd"
-	"godeep/programs/wasm"
 )
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
@@ -42,8 +39,6 @@ type Env struct {
 	Net     cap.Net        // nil if the board has no network
 	FS      *vfs.NS        // volumes: ram, disks and partitions
 	Log     *klog.Log      // the kernel log (dmesg); nil: none
-	WASM    *wasm.Cache    // optional compiled-module cache for WASI programs
-	GoTools *gocmd.Cache   // optional raw-bytes & manifest cache for the Go toolchain
 	// EnvVars holds per-command KEY=VALUE overrides (leading assignments).
 	EnvVars []string
 	// Clock is the wall clock (NTP, an RTC, or the system clock); nil: the
@@ -232,7 +227,7 @@ func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	fmt.Fprintln(env.out(), "a ; b runs both, a && b / a || b runs b if a succeeded / failed; NAME=VALUE sets a variable, $NAME $? $1 use them;")
 	fmt.Fprintln(env.out(), "time PIPELINE prints how long it took;")
 	fmt.Fprintln(env.out(), "'quotes' keep blanks, $ and | < > & ; in one word; append & to run in the background; ^C kills the foreground; # comments")
-	fmt.Fprintln(env.out(), "VOLUME:PATH.wasm ARGS... runs a WASI program (scp prog.wasm godeep: puts it in ram:)")
+	fmt.Fprintln(env.out(), "run a builtin or registered program; prefix with KEY=VAL to set env vars")
 	return nil
 }
 
@@ -318,37 +313,6 @@ func isEnvAssign(tok string) bool {
 		}
 	}
 	return true
-}
-
-// wasmMain runs a WASI program from a volume: stdout to the terminal,
-// stdin from it (line by line), every volume mounted at /NAME (writable
-// volumes read-write, the rest read-only).
-func wasmMain(env Env, file string, envVars []string) proc.Main {
-	return func(ctx context.Context, p *proc.Proc) error {
-		if env.FS == nil {
-			return errors.New("no filesystems")
-		}
-		v, rel, err := env.FS.Resolve(ctx, file)
-		if err != nil {
-			return err
-		}
-		code, err := fs.ReadFile(v, rel)
-		if err != nil {
-			return err
-		}
-		var mounts []wasm.Mount
-		for _, name := range env.FS.Names(ctx) {
-			if vol, err := env.FS.Open(ctx, name); err == nil {
-				mounts = append(mounts, wasm.Mount{Path: "/" + name, FS: vol})
-			}
-		}
-		return wasm.Run(ctx, wasm.Program{
-			Name: path.Base(file), Code: code, Args: p.Args, Env: envVars,
-			Stdin:  p.Stdin,
-			Stdout: p.Stdout, Mounts: mounts, Cache: env.WASM,
-			MemoryLimit: p.Limits.Memory,
-		})
-	}
 }
 
 func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {

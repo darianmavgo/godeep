@@ -24,11 +24,9 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
 	_ "godeep/programs/coreutils"
-	"godeep/programs/gocmd"
 	_ "godeep/programs/hello"
 	"godeep/programs/initd"
 	"godeep/programs/sh"
-	"godeep/programs/wasm"
 )
 
 const Version = "0.1.0"
@@ -127,8 +125,7 @@ func Boot(ctx context.Context, b Board) error {
 	mgr.Start(ctx, b.Devices)
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
-		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr),
-		WASM: wasm.NewCache(wasm.DefaultCacheSize), GoTools: gocmd.NewCache()}
+		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
 	}
@@ -136,7 +133,6 @@ func Boot(ctx context.Context, b Board) error {
 	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
 	env.FS.Mount("sys", procfs.Sys(mgr))
 	env.Ports = ipc.NewNamespace()
-	defer env.WASM.Close()
 	defer env.TTY.Close()
 	env.Log = klog.New(env.TTY, 0)
 	env.Log.Record([]byte(banner))

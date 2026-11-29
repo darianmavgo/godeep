@@ -5,7 +5,6 @@ go 1.27.3
 require (
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 	github.com/pkg/sftp v1.13.13
-	github.com/tetratelabs/wazero v1.12.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0

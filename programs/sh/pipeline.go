@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
 	"strings"
 	"sync"
 
@@ -363,9 +362,6 @@ func resolve(env Env, args []string) (stage, error) {
 	}
 	if pg, ok := prog.Lookup(args[0]); ok {
 		return stage{name: args[0], args: args[1:], main: pg.Main}, nil
-	}
-	if strings.HasSuffix(args[0], ".wasm") && strings.Contains(args[0], ":") {
-		return stage{name: path.Base(args[0]), args: args[1:], main: wasmMain(env, args[0], envVars)}, nil
 	}
 	return stage{}, fmt.Errorf("%s: command not found", args[0])
 }

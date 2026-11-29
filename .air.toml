@@ -1,0 +1,28 @@
+# Air hot-reload config for godeep Parallels targets.
+#
+# Usage:
+#   air                               # hot-reload `make parallelsmax` (default)
+#   PD_TARGET=parallelsnative air     # hot-reload `make parallelsnative`
+#   PD_TARGET=parallels air           # hot-reload `make parallels`
+
+root = "."
+tmp_dir = "bin/air"
+
+[build]
+  cmd = "make ${PD_TARGET:-parallelsmax}"
+  bin = "/usr/bin/true"
+  delay = 500
+  include_ext = ["go", "s", "c", "h"]
+  exclude_dir = ["bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = false
+  kill_delay = "500ms"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false
