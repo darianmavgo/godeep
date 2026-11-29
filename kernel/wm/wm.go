@@ -215,11 +215,11 @@ func newSceneSurface(size image.Point) *sceneSurface {
 	return &sceneSurface{size: size, stride: stride, pix: make([]byte, stride*size.Y)}
 }
 
-func (s *sceneSurface) Bounds() image.Rectangle                   { return image.Rect(0, 0, s.size.X, s.size.Y) }
-func (s *sceneSurface) Stride() int                               { return s.stride }
-func (s *sceneSurface) Pix() []byte                               { return s.pix }
+func (s *sceneSurface) Bounds() image.Rectangle                        { return image.Rect(0, 0, s.size.X, s.size.Y) }
+func (s *sceneSurface) Stride() int                                    { return s.stride }
+func (s *sceneSurface) Pix() []byte                                    { return s.pix }
 func (s *sceneSurface) Present(context.Context, image.Rectangle) error { return nil }
-func (s *sceneSurface) Close() error                              { return nil }
+func (s *sceneSurface) Close() error                                   { return nil }
 
 // Run shows the desktop and composes until ctx ends. A display whose size
 // can change (gpu.Resizer: Parallels' virtio-gpu following its window) is
@@ -920,7 +920,7 @@ func (m *Manager) flush() {
 			}
 		})
 		snap, _ := m.caTree.Snapshot(time.Now())
-		if stats, err := m.comp.Compose(m.ctx, snap); err == nil {
+		if stats, err := m.comp.ComposeDamage(m.ctx, snap, r); err == nil {
 			m.lastPlan = stats
 		}
 		return

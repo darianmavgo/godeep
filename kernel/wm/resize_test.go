@@ -5,6 +5,7 @@ import (
 	"image"
 	"sync"
 	"testing"
+	"time"
 
 	"godeep/kernel/gpu"
 )
@@ -86,7 +87,7 @@ func TestDisplayResize(t *testing.T) {
 		if sz.X < 1600 || sz.Y < 1000 {
 			t.Fatalf("tiled window told %v on a %v screen", sz, big)
 		}
-	default:
+	case <-time.After(3 * time.Second): // retiling follows the new surface
 		t.Fatal("the tiled window wasn't told to resize")
 	}
 	s, err := m.Inspect(ctx)

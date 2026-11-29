@@ -69,10 +69,15 @@ func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
 	dstStride := b.surf.Stride()
 	rowBytes := min(p.Stride, dstStride)
 	rows := min(b.size.Y, len(src)/p.Stride)
-	for y := 0; y < rows; y++ {
-		copy(dst[y*dstStride:y*dstStride+rowBytes], src[y*p.Stride:y*p.Stride+rowBytes])
+	// only the damaged part changed (Frame.Damage)
+	d := frame.Damage.Intersect(image.Rect(0, 0, rowBytes/4, rows))
+	if d.Empty() {
+		return nil
 	}
-	err := b.surf.Present(ctx, frame.Damage)
+	for y := d.Min.Y; y < d.Max.Y; y++ {
+		copy(dst[y*dstStride+4*d.Min.X:y*dstStride+4*d.Max.X], src[y*p.Stride+4*d.Min.X:])
+	}
+	err := b.surf.Present(ctx, d)
 	if err == nil {
 		select {
 		case b.vsync <- time.Now():

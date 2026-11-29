@@ -57,7 +57,7 @@ const (
 	maxScanouts        = 16
 	displayInfoSize    = hdrSize + maxScanouts*24
 	maxSurfacePixels   = 4096 * 4096
-	commandTimeout     = 2 * time.Second
+	commandTimeout     = 10 * time.Second // a full-screen Retina transfer is 30 MB
 	defaultW, defaultH = 1024, 768
 	eventDisplay       = 1 // config events_read: the display info changed
 	cfgEventsRead      = 0
@@ -97,13 +97,13 @@ func PCIDriver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if err != nil {
 			return err
 		}
-		t, err := vpci.InitModern(ctx, f, caps, regs, 0)
-		if err != nil {
-			return err
-		}
 		a := d.DMA
 		if f.DMA != nil {
 			a = f.DMA
+		}
+		t, err := vpci.InitModern(ctx, f, caps, regs, 0)
+		if err != nil {
+			return err
 		}
 		return serve(ctx, d, t, a)
 	}}
@@ -135,6 +135,10 @@ type Display struct {
 
 	surfaces, flushes, resizes atomic.Int64
 	showing                    atomic.Uint32 // resource on screen (0: none)
+	errs                       atomic.Int64
+	lastErr                    atomic.Value // string: the last failed command
+	slowest                    atomic.Int64 // ns: the slowest command so far
+	slowestCmd                 atomic.Uint32
 }
 
 var (
@@ -208,8 +212,15 @@ func (d *Display) resized(p image.Point) {
 // Devices reports the display for lsdev.
 func (d *Display) Devices() []string {
 	s := d.Size()
-	return []string{fmt.Sprintf("%dx%d scanout 0, showing resource %d, %d surfaces, %d flushes, %d resizes",
-		s.X, s.Y, d.showing.Load(), d.surfaces.Load(), d.flushes.Load(), d.resizes.Load())}
+	out := fmt.Sprintf("%dx%d scanout 0, showing resource %d, %d surfaces, %d flushes, %d resizes",
+		s.X, s.Y, d.showing.Load(), d.surfaces.Load(), d.flushes.Load(), d.resizes.Load())
+	if ns := d.slowest.Load(); ns > 0 {
+		out += fmt.Sprintf(", slowest command %#x %v", d.slowestCmd.Load(), time.Duration(ns).Round(time.Microsecond))
+	}
+	if n := d.errs.Load(); n > 0 {
+		out += fmt.Sprintf(", %d errors (last: %v)", n, d.lastErr.Load())
+	}
+	return []string{out}
 }
 
 // Surface is a host resource backed by DMA memory.
@@ -232,6 +243,8 @@ func (s *Surface) Present(ctx context.Context, damage image.Rectangle) error {
 		return nil
 	}
 	if s.gone.Load() {
+		s.d.errs.Add(1)
+		s.d.lastErr.Store(fmt.Sprintf("present to released surface %d", s.id))
 		return errors.New("virtio-gpu: surface released")
 	}
 	return s.d.call(ctx, func() error { return s.d.dev.present(s, r) })
@@ -289,6 +302,7 @@ type device struct {
 	nextID   uint32
 	shown    *Surface
 	disp     *Display
+	dead     error // a command timed out: the device must be reset
 }
 
 // serve runs the device on transport t until ctx ends.
@@ -318,6 +332,9 @@ func serve(ctx context.Context, d *dev.Device, t transport, a *dma.Allocator) er
 	g := &device{ctx: ctx, q: q, a: a, cmd: cmd, rsp: rsp, nextID: 1}
 	size, err := g.displayInfo()
 	if err != nil {
+		if d, ok := t.(interface{ Describe() string }); ok {
+			err = fmt.Errorf("%w (%s; used %s)", err, d.Describe(), q.Describe())
+		}
 		return err
 	}
 	t.SetConfig32(cfgEventsClear, t.Config32(cfgEventsRead)) // the size just read covers them
@@ -333,7 +350,15 @@ func serve(ctx context.Context, d *dev.Device, t transport, a *dma.Allocator) er
 		case <-ctx.Done():
 			return nil
 		case r := <-disp.reqs:
-			r.done <- r.do()
+			err := r.do()
+			if err != nil {
+				disp.errs.Add(1)
+				disp.lastErr.Store(err.Error())
+			}
+			r.done <- err
+			if g.dead != nil {
+				return g.dead
+			}
 		case <-tick.C:
 			ev := t.Config32(cfgEventsRead)
 			if ev == 0 {
@@ -362,14 +387,24 @@ func (g *device) submit(n, rspLen int, split ...int) (uint32, error) {
 		segs = []vmmio.Seg{{Phys: g.cmd.Bus, Len: split[0]}, {Phys: g.cmd.Bus + uint64(split[0]), Len: n - split[0]}}
 	}
 	segs = append(segs, vmmio.Seg{Phys: g.rsp.Bus, Len: rspLen, Write: true})
-	if _, err := g.q.AddChain(segs); err != nil {
+	head, err := g.q.AddChain(segs)
+	if err != nil {
 		return 0, err
 	}
 	g.q.Kick()
-	deadline := time.Now().Add(commandTimeout)
+	start := time.Now()
+	deadline := start.Add(commandTimeout)
 	wait := 20 * time.Microsecond
 	for {
-		if _, _, ok := g.q.Used(); ok {
+		id, _, ok := g.q.Used()
+		if ok && id != head {
+			continue // a command that timed out, finishing late: not ours
+		}
+		if ok {
+			if d := time.Since(start); g.disp != nil && d > time.Duration(g.disp.slowest.Load()) {
+				g.disp.slowest.Store(int64(d))
+				g.disp.slowestCmd.Store(le.Uint32(g.cmd.Bytes[0:]))
+			}
 			typ := le.Uint32(g.rsp.Bytes[0:])
 			if typ >= respErrUnspec {
 				return typ, fmt.Errorf("virtio-gpu: command %#x failed: %#x", le.Uint32(g.cmd.Bytes[0:]), typ)
@@ -377,7 +412,11 @@ func (g *device) submit(n, rspLen int, split ...int) (uint32, error) {
 			return typ, nil
 		}
 		if time.Now().After(deadline) {
-			return 0, errors.New("virtio-gpu: command timed out")
+			// The device still owns the command and response buffers:
+			// nothing else can go through them. Fatal: the driver restarts
+			// and resets the device.
+			g.dead = fmt.Errorf("virtio-gpu: command %#x timed out after %v", le.Uint32(g.cmd.Bytes[0:]), commandTimeout)
+			return 0, g.dead
 		}
 		tm := time.NewTimer(wait)
 		select {
@@ -516,9 +555,14 @@ func (g *device) scanout(s *Surface) error {
 
 func (g *device) present(s *Surface, r image.Rectangle) error {
 	le := binary.LittleEndian
+	// Transfer whole rows: the virtio spec leaves open whether a partial
+	// rectangle's source rows are the resource's stride apart (QEMU) or
+	// packed; full-width bands mean the same either way (verified on
+	// Parallels).
+	band := image.Rect(0, r.Min.Y, s.w, r.Max.Y)
 	b := g.header(cmdTransferToHost, 56)
-	putRect(b[24:], r)
-	le.PutUint64(b[40:], uint64(r.Min.Y*s.Stride()+4*r.Min.X))
+	putRect(b[24:], band)
+	le.PutUint64(b[40:], uint64(band.Min.Y*s.Stride()))
 	le.PutUint32(b[48:], s.id)
 	if err := g.simple(56); err != nil {
 		return err

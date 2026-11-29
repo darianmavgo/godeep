@@ -42,15 +42,6 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-func (dk *desktop) list() []*terminal {
-	dk.mu.Lock()
-	defer dk.mu.Unlock()
-	var out []*terminal
-	for _, t := range dk.terms {
-		out = append(out, t)
-	}
-	return out
-}
 
 func TestDesktop(t *testing.T) {
 	s := newShell(t)
@@ -96,7 +87,7 @@ func TestDesktop(t *testing.T) {
 		dk.m.Input(input.Event{Kind: input.Button, Code: 0, Down: true})
 		dk.m.Input(input.Event{Kind: input.Button, Code: 0, Down: false})
 	}
-	if dk.theme.CloseButton {
+	if dk.style.Load().theme.CloseButton {
 		cb, err := focused.win.CloseButton(ctx)
 		if err != nil || cb.Empty() {
 			t.Fatalf("close button %v %v", cb, err)
@@ -118,7 +109,7 @@ func TestDesktop(t *testing.T) {
 	}
 
 	// Super+Return opens a new terminal; Super+W closes the focused one.
-	if dk.theme.Tiling {
+	if dk.style.Load().theme.Tiling {
 		dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x28, Mods: input.ModLGUI})
 	} else {
 		click(image.Pt(1270, 790))

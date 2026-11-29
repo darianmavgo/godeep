@@ -355,6 +355,23 @@ func rectCenter(r image.Rectangle) image.Point {
 	return image.Pt((r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2)
 }
 
+// SetTheme changes the compositor's look (the desktop at another scale
+// after the display changed size): windows are retiled and everything
+// redrawn.
+func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
+	return m.do(ctx, func() {
+		th.Scale = max(1, th.Scale)
+		if th.Gap == 0 {
+			th.Gap = 40
+		}
+		m.opt.Theme = th
+		if m.th.Tiling {
+			m.retile()
+		}
+		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+	})
+}
+
 // Resizes receives the new content dimensions (width, height) whenever the
 // compositor changes a tiled or fullscreen window's slot size.
 func (w *Window) Resizes() <-chan image.Point { return w.resizeCh }

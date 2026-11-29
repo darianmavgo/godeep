@@ -78,15 +78,38 @@ func newQueue(index, n int, a *dma.Allocator) (*Queue, error) {
 // (virtio-pci 1.x); notify rings its doorbell. Rings gives the addresses
 // to program.
 func NewSplitQueue(index, n int, a *dma.Allocator, notify func()) (*Queue, error) {
+	if a == nil {
+		return nil, errors.New("virtio: the board has no DMA region")
+	}
 	if n <= 0 || n&(n-1) != 0 || n > 32768 {
 		return nil, fmt.Errorf("virtio: queue size %d", n)
 	}
-	q, err := newQueue(index, n, a)
-	if err != nil {
-		return nil, err
+	q := &Queue{Index: index, Size: n, notify: notify}
+	// Each ring on its own page: Parallels' virtio-gpu never answers a
+	// queue whose rings aren't page-aligned (checked: with 16-byte alignment
+	// its first command never completes).
+	var err error
+	for _, r := range []struct {
+		b    **dma.Buffer
+		size int
+	}{{&q.desc, descSize * n}, {&q.avail, 4 + 2*n + 2}, {&q.used, 4 + usedElemSize*n + 2}} {
+		if *r.b, err = a.Alloc(r.size, LegacyAlign); err != nil {
+			q.Free()
+			return nil, err
+		}
+		clear((*r.b).Bytes)
 	}
-	q.notify = notify
+	for i := n - 1; i >= 0; i-- {
+		q.free = append(q.free, uint16(i))
+	}
 	return q, nil
+}
+
+// Describe reports the queue's indices (for errors).
+func (q *Queue) Describe() string {
+	return fmt.Sprintf("avail idx %d, used idx %d (read %d), avail flags %#x",
+		binary.LittleEndian.Uint16(q.avail.Bytes[2:]), binary.LittleEndian.Uint16(q.used.Bytes[2:]), q.usedIdx,
+		binary.LittleEndian.Uint16(q.avail.Bytes[0:]))
 }
 
 // Rings are the device addresses of a split queue's descriptor table,

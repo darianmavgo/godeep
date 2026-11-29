@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/kernel/dev"
@@ -77,17 +78,106 @@ func findDisplay(env Env) (gpu.Display, string, error) {
 	return nil, "", errors.New("no display (QEMU: -device virtio-gpu-device or ramfb; Parallels/Mac: the framebuffer console)")
 }
 
+// settleDisplays waits (up to max) while the only ready display is the
+// framebuffer console and devices are still starting: at boot, init starts
+// the desktop before the PCI scan has published Parallels' virtio-gpu,
+// which follows the VM window's size where GOP's framebuffer is 1024x768.
+func settleDisplays(ctx context.Context, env Env, max time.Duration) {
+	if env.Dev == nil {
+		return
+	}
+	for end := time.Now().Add(max); time.Now().Before(end); {
+		settling := false
+		for _, s := range env.Dev.List() {
+			if _, ok := s.Service.(gpu.Display); ok && s.State == dev.Ready {
+				if _, console := s.Service.(interface{ ConsoleDisplay() }); !console {
+					return // a real display: use it
+				}
+			}
+			if s.State == dev.Starting || s.State == dev.Waiting {
+				settling = true
+			}
+		}
+		if !settling {
+			return
+		}
+		t := time.NewTimer(50 * time.Millisecond)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return
+		}
+	}
+}
+
 type desktop struct {
 	env    Env
 	parent *proc.Proc
 	m      *wm.Manager
-	theme  wm.Theme
-	mono   *font.Face
-	scale  int
+	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
 
 	mu    sync.Mutex
 	terms map[*wm.Window]*terminal
 	n     int // terminals opened so far (names)
+}
+
+// deskStyle is the desktop's look at one scale: the compositor's theme,
+// the terminals' font and padding.
+type deskStyle struct {
+	scale int
+	theme wm.Theme
+	mono  *font.Face
+	pad   int
+}
+
+// scaleFor is the UI scale for a screen. godeep's screens are Retina
+// (Parallels in Retina mode on this Mac, the Mac's own panel): 2 device
+// pixels per point, so anything wider than a plain 1024-1600 px window is
+// drawn at 2x, as macOS would, whether full screen (3456 px: the 16"
+// MacBook Pro's 1728 points) or a window (2284 px: 1142 points); a step up
+// per further 1728 px.
+func scaleFor(size image.Point) int { return max(1, (size.X+1727)/1728) }
+
+func newStyle(scale int) (*deskStyle, error) {
+	theme, err := wm.Omarchy(scale)
+	if err != nil {
+		return nil, err
+	}
+	mono, err := font.Mono(float64(15 * scale))
+	if err != nil {
+		return nil, err
+	}
+	return &deskStyle{scale: scale, theme: theme, mono: mono, pad: 10 * scale}, nil
+}
+
+// restyle follows the display: when its new size calls for another scale
+// (Parallels reports GOP's 1024x768 first, then the window's Retina size),
+// the compositor gets the theme at that scale and every terminal re-lays
+// itself out with the new font.
+func (dk *desktop) restyle(ctx context.Context, size image.Point) {
+	if scaleFor(size) == dk.style.Load().scale {
+		return
+	}
+	st, err := newStyle(scaleFor(size))
+	if err != nil {
+		return
+	}
+	dk.style.Store(st)
+	_ = dk.m.SetTheme(ctx, st.theme)
+	for _, t := range dk.list() {
+		t.screen.Invalidate() // wakes its renderer, which sees the new style
+	}
+}
+
+func (dk *desktop) list() []*terminal {
+	dk.mu.Lock()
+	defer dk.mu.Unlock()
+	out := make([]*terminal, 0, len(dk.terms))
+	for _, t := range dk.terms {
+		out = append(out, t)
+	}
+	return out
 }
 
 type terminal struct {
@@ -121,6 +211,7 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		}
 		i++
 	}
+	settleDisplays(ctx, env, 3*time.Second)
 	d, name, err := findDisplay(env)
 	if err != nil {
 		return err
@@ -197,16 +288,13 @@ var omarchyMenuLines = []string{
 func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys <-chan byte, n int, started func(*desktop)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	scale := max(1, d.Size().X/1600)
-	theme, err := wm.Omarchy(scale)
+	st, err := newStyle(scaleFor(d.Size()))
 	if err != nil {
 		return err
 	}
-	mono, err := font.Mono(float64(15 * scale))
-	if err != nil {
-		return err
-	}
-	dk := &desktop{env: env, parent: p, theme: theme, mono: mono, scale: scale, terms: map[*wm.Window]*terminal{}}
+	theme := st.theme
+	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}}
+	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
 	act := func(kind string, arg int, flag bool) {
 		select {
@@ -371,6 +459,20 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 			}
 		}
 	})
+	if r, ok := d.(gpu.Resizer); ok { // the display follows Parallels' window
+		resized := r.Watch(ctx)
+		p.Go(func(context.Context) {
+			for {
+				select {
+				case sz := <-resized:
+					dk.restyle(ctx, sz)
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+		dk.restyle(ctx, d.Size()) // a change before the watch began
+	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) { wmInput(ctx, env.Dev, dk.m, p) })
 	}
@@ -553,10 +655,11 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // closes the window
 	sz := dk.m.Size()
-	pad := 10 * dk.scale
-	cw, ch := dk.mono.Advance, dk.mono.Height
-	availW := sz.X - 2*dk.theme.GapsOut - 2*dk.theme.BorderW
-	availH := sz.Y - dk.theme.TopBarH - 2*dk.theme.GapsOut - 2*dk.theme.BorderW - dk.theme.TitleH
+	st := dk.style.Load()
+	pad, th := st.pad, st.theme
+	cw, ch := st.mono.Advance, st.mono.Height
+	availW := sz.X - 2*th.GapsOut - 2*th.BorderW
+	availH := sz.Y - th.TopBarH - 2*th.GapsOut - 2*th.BorderW - th.TitleH
 	cols := max(20, (availW-2*pad)/cw)
 	rows := max(5, (availH-2*pad)/ch)
 	w, h := max(1, availW), max(1, availH)
@@ -579,7 +682,7 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 		delete(dk.terms, win)
 		dk.mu.Unlock()
 	}()
-	p.Go(func(context.Context) { dk.render(ctx, win, screen, pad, name, tt.SetSize) })
+	p.Go(func(context.Context) { dk.render(ctx, win, screen, name, tt.SetSize) })
 	select {
 	case <-t.sh.Done():
 	case <-win.CloseRequests():
@@ -596,8 +699,10 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 // the compositor gives the window a new size (tiling, or the display itself
 // resized: Parallels' window), it reallocates the window and resizes the
 // terminal (and, through setSize, the tty) to fit.
-func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, pad int, name string, setSize func(cols, rows int)) {
+func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, name string, setSize func(cols, rows int)) {
 	const frame = 12 * time.Millisecond
+	st := dk.style.Load()
+	pad, ch := st.pad, st.mono.Height
 	pix, stride := win.Pix(), win.Stride()
 	bg := color.RGBA{termBG[0], termBG[1], termBG[2], 0xff}
 	gpu.Fill(win, win.Bounds(), bg)
@@ -606,11 +711,32 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 	if win.Present(ctx, win.Bounds()) != nil {
 		return
 	}
-	ch := dk.mono.Height
+	// relayout fits the terminal to the window's size and the style's font.
+	relayout := func(sz image.Point) bool {
+		st = dk.style.Load()
+		pad, ch = st.pad, st.mono.Height
+		if win.Resize(ctx, sz.X, sz.Y) != nil {
+			return false
+		}
+		pix, stride = win.Pix(), win.Stride()
+		cols := max(1, (sz.X-2*pad)/st.mono.Advance)
+		rows := max(1, (sz.Y-2*pad)/ch)
+		screen.Resize(cols, rows)
+		setSize(cols, rows)
+		gpu.Fill(win, win.Bounds(), bg)
+		return win.Present(ctx, win.Bounds()) == nil
+	}
 	back := 0
 	lastCY := -1
 	title := ""
 	for {
+		if dk.style.Load() != st { // the display's scale changed
+			if !relayout(win.ContentSize(ctx)) {
+				return
+			}
+			screen.Invalidate()
+			back, lastCY = 0, -1
+		}
 		var damage image.Rectangle
 		screen.View(back, func(s vt.Screen) {
 			for y := range s.Rows {
@@ -621,7 +747,7 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 				if s.CursorOn && y == s.CursorY {
 					cursorX = s.CursorX
 				}
-				dk.drawRow(pix, stride, pad, y, s.Rows[y], cursorX)
+				dk.drawRow(st, pix, stride, y, s.Rows[y], cursorX)
 				damage = damage.Union(image.Rect(0, pad+y*ch, win.Bounds().Dx(), pad+(y+1)*ch))
 			}
 			lastCY = s.CursorY
@@ -649,16 +775,7 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 				screen.Invalidate()
 			}
 		case sz := <-win.Resizes():
-			if win.Resize(ctx, sz.X, sz.Y) != nil {
-				return
-			}
-			pix, stride = win.Pix(), win.Stride()
-			cols := max(1, (sz.X-2*pad)/dk.mono.Advance)
-			rows := max(1, (sz.Y-2*pad)/ch)
-			screen.Resize(cols, rows)
-			setSize(cols, rows)
-			gpu.Fill(win, win.Bounds(), bg)
-			if win.Present(ctx, win.Bounds()) != nil {
+			if !relayout(sz) {
 				return
 			}
 			back, lastCY = 0, -1
@@ -685,8 +802,9 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 
 // drawRow paints one row of cells: backgrounds, glyphs, underline, and the
 // cursor (a block, the cell inverted) at cursorX (-1: none).
-func (dk *desktop) drawRow(pix []byte, stride, pad, y int, row []vt.Cell, cursorX int) {
-	cw, ch := dk.mono.Advance, dk.mono.Height
+func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Cell, cursorX int) {
+	pad := st.pad
+	cw, ch := st.mono.Advance, st.mono.Height
 	y0 := pad + y*ch
 	width := stride / 4
 	clip := image.Rect(0, 0, width, len(pix)/stride)
@@ -708,15 +826,15 @@ func (dk *desktop) drawRow(pix []byte, stride, pad, y int, row []vt.Cell, cursor
 		cell := image.Rect(pad+x*cw, y0, pad+(x+1)*cw, y0+ch)
 		fillRect(pix, stride, cell, bgc)
 		if c.R != ' ' && c.R != 0 {
-			st := font.Regular
+			weight := font.Regular
 			if c.Attr&vt.Bold != 0 {
-				st = font.Bold
+				weight = font.Bold
 			}
-			dk.mono.Glyph(pix, stride, cell.Intersect(clip), cell.Min.X, y0, c.R, st, color.RGBA{fg[0], fg[1], fg[2], 0xff})
+			st.mono.Glyph(pix, stride, cell.Intersect(clip), cell.Min.X, y0, c.R, weight, color.RGBA{fg[0], fg[1], fg[2], 0xff})
 		}
 		if c.Attr&vt.Underline != 0 {
-			u := max(1, dk.scale)
-			fillRect(pix, stride, image.Rect(cell.Min.X, y0+dk.mono.Ascent+2*u, cell.Max.X, y0+dk.mono.Ascent+3*u), fg)
+			u := max(1, st.scale)
+			fillRect(pix, stride, image.Rect(cell.Min.X, y0+st.mono.Ascent+2*u, cell.Max.X, y0+st.mono.Ascent+3*u), fg)
 		}
 	}
 }

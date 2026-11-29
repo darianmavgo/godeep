@@ -97,6 +97,15 @@ func (c *Compositor) Close() {
 // Compose plans and submits one atomic Frame for root.
 func (c *Compositor) Compose(ctx context.Context, root *ca.RenderNode) (PlanStats, error) {
 	caps := c.backend.Caps()
+	return c.ComposeDamage(ctx, root, image.Rect(0, 0, caps.Size.X, caps.Size.Y))
+}
+
+// ComposeDamage is Compose when only damage changed since the last frame:
+// the backend copies and presents just that (a full Retina frame is 30 MB,
+// ~100 ms through Parallels' virtio-gpu; a typed character is a few KB).
+func (c *Compositor) ComposeDamage(ctx context.Context, root *ca.RenderNode, damage image.Rectangle) (PlanStats, error) {
+	caps := c.backend.Caps()
+	damage = damage.Intersect(image.Rect(0, 0, caps.Size.X, caps.Size.Y))
 	if root == nil {
 		return PlanStats{}, c.backend.Submit(ctx, Frame{})
 	}
@@ -167,7 +176,7 @@ func (c *Compositor) Compose(ctx context.Context, root *ca.RenderNode) (PlanStat
 
 	frame := Frame{
 		Planes: planes,
-		Damage: image.Rect(0, 0, caps.Size.X, caps.Size.Y),
+		Damage: damage,
 	}
 	stats := PlanStats{
 		PromotedPlanes: len(promoted),

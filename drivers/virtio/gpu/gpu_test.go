@@ -97,10 +97,12 @@ func (h *host) handle(d *virtiotest.Device, cmd []byte, rsp []byte) int {
 		if r == nil || r.backing == 0 || x+w > r.w || y+hh > r.h || off != uint64(y*r.w*4+x*4) {
 			return fail()
 		}
+		// Parallels' reading: the rectangle's pixels packed from off, rows
+		// w pixels apart (QEMU's would be r.w apart; equal for full rows)
 		src := d.At(r.backing, int(r.w*r.h*4))
-		for row := y; row < y+hh; row++ {
-			o := row*r.w*4 + x*4
-			copy(r.pix[o:o+w*4], src[o:o+w*4])
+		for row := uint32(0); row < hh; row++ {
+			o := ((y+row)*r.w + x) * 4
+			copy(r.pix[o:o+w*4], src[off+uint64(row*w*4):])
 		}
 		return ok()
 	case cmdResourceFlush:
@@ -233,7 +235,7 @@ func TestTestPatternReachesTheHost(t *testing.T) {
 	if err := s.Present(ctx, s.Bounds()); err == nil {
 		t.Error("present after release")
 	}
-	if got := d.Devices()[0]; got != "640x480 scanout 0, showing resource 0, 0 surfaces, 2 flushes, 0 resizes" {
+	if got := d.Devices()[0]; !strings.HasPrefix(got, "640x480 scanout 0, showing resource 0, 0 surfaces, 2 flushes, 0 resizes, slowest command") {
 		t.Errorf("Devices: %q", got)
 	}
 }

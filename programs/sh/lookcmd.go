@@ -278,14 +278,15 @@ func (dk *desktop) lookState(ctx context.Context) (LookState, error) {
 		terms[w] = t
 	}
 	dk.mu.Unlock()
-	pad := 10 * dk.scale
+	st := dk.style.Load()
+	pad := st.pad
 	for i, w := range s.Windows {
 		t := terms[w.Window]
 		if t == nil {
 			continue
 		}
 		lt := LookTerm{Name: t.p.Name, Window: i, Origin: w.Content.Min.Add(image.Pt(pad, pad)),
-			CellW: dk.mono.Advance, CellH: dk.mono.Height, Ascent: dk.mono.Ascent}
+			CellW: st.mono.Advance, CellH: st.mono.Height, Ascent: st.mono.Ascent}
 		t.screen.Peek(func(sc vt.Screen) {
 			lt.Rows = len(sc.Rows)
 			lt.CursorX, lt.CursorY, lt.Cursor = sc.CursorX, sc.CursorY, sc.CursorOn

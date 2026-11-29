@@ -110,6 +110,22 @@ type Modern struct {
 	multiplier                  uint32
 	hasDevice                   bool
 	Features                    uint64
+	caps                        Caps
+	notifyAt                    map[int]uint64
+}
+
+// Describe reports the transport's state (for errors and lsdev).
+func (m *Modern) Describe() string {
+	r := m.Common
+	s := fmt.Sprintf("caps common BAR%d+%#x notify BAR%d+%#x (x%d) isr BAR%d+%#x device BAR%d+%#x; status %#x features %#x queues %d",
+		m.caps.Common.BAR, m.caps.Common.Offset, m.caps.Notify.BAR, m.caps.Notify.Offset, m.multiplier,
+		m.caps.ISR.BAR, m.caps.ISR.Offset, m.caps.Device.BAR, m.caps.Device.Offset,
+		r.Read8(cStatus), m.Features, r.Read16(cNumQueues))
+	for q, at := range m.notifyAt {
+		m.Common.Write16(cQueueSelect, uint16(q))
+		s += fmt.Sprintf("; q%d size %d notify +%#x", q, r.Read16(cQueueSize), at)
+	}
+	return s
 }
 
 // InitModern resets the device described by caps (regs maps a BAR's CPU
@@ -127,7 +143,7 @@ func InitModern(ctx context.Context, f *kpci.Function, caps Caps, regs func(base
 		}
 		return r, nil
 	}
-	m := &Modern{multiplier: caps.NotifyMultiplier}
+	m := &Modern{multiplier: caps.NotifyMultiplier, caps: caps, notifyAt: map[int]uint64{}}
 	var err error
 	if m.Common, err = win(caps.Common); err != nil {
 		return nil, err
@@ -223,7 +239,7 @@ func (m *Modern) Queue(index, max int, a *dma.Allocator) (*vmmio.Queue, error) {
 	if index >= int(r.Read16(cNumQueues)) {
 		return nil, fmt.Errorf("virtio-pci: no queue %d", index)
 	}
-	r.Write16(cQueueSelect, uint16(index))
+	m.Common.Write16(cQueueSelect, uint16(index))
 	if r.Read16(cQueueEnable) != 0 {
 		return nil, fmt.Errorf("virtio-pci: queue %d already live", index)
 	}
@@ -234,15 +250,28 @@ func (m *Modern) Queue(index, max int, a *dma.Allocator) (*vmmio.Queue, error) {
 	for n&(n-1) != 0 {
 		n &= n - 1
 	}
+	// The device may keep its own size (Parallels ignores a smaller one and
+	// runs a 256-entry ring regardless): the rings must have the size it
+	// reads back, or past the first lap the two sides look at different
+	// slots.
+	m.Common.Write16(cQueueSize, uint16(n))
+	if got := int(r.Read16(cQueueSize)); got != n {
+		if got == 0 || got&(got-1) != 0 || got > 32768 {
+			return nil, fmt.Errorf("virtio-pci: queue %d: bad size %d", index, got)
+		}
+		n = got
+	}
 	notifyAt := uint64(r.Read16(cQueueNotifyOff)) * uint64(m.multiplier)
+	m.notifyAt[index] = notifyAt
 	q, err := vmmio.NewSplitQueue(index, n, a, func() { m.Notify.Write16(notifyAt, uint16(index)) })
 	if err != nil {
 		return nil, err
 	}
 	desc, driver, device := q.Rings()
-	r.Write16(cQueueSelect, uint16(index))
-	r.Write16(cQueueSize, uint16(n))
-	r.Write16(cQueueMSIX, 0xffff) // VIRTIO_MSI_NO_VECTOR
+	m.Common.Write16(cQueueSelect, uint16(index))
+	m.Common.Write16(cQueueMSIX, 0xffff) // VIRTIO_MSI_NO_VECTOR
+	// Parallels reads the address and enable fields back as 0: no
+	// read-back check is possible.
 	for _, w := range []struct {
 		off uint64
 		v   uint64
@@ -250,6 +279,6 @@ func (m *Modern) Queue(index, max int, a *dma.Allocator) (*vmmio.Queue, error) {
 		r.Write32(w.off, uint32(w.v))
 		r.Write32(w.off+4, uint32(w.v>>32))
 	}
-	r.Write16(cQueueEnable, 1)
+	m.Common.Write16(cQueueEnable, 1)
 	return q, nil
 }

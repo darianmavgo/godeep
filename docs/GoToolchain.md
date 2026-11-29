@@ -56,7 +56,23 @@ Once `cmd/go build` produces an ARM64 binary on `GODEEPDATA:`:
 
 ---
 
-## 3. Recommended Bring-Up Order
+## 3. What Breaks If We Don't Port `cmd/link`
+
+`cmd/compile` and `cmd/asm` only produce intermediate `.o`/`.a` object archives; **`cmd/link` is the step that turns those archives into an executable binary**. If we skip porting `cmd/link` to run inside `godeep`:
+
+### What breaks
+- **`go build` for any `main` package**: Cannot produce an executable ELF or `godeep.img` — including self-rebuilding `./cmd/godeep` on-device for `kexec` or ESP install. You remain dependent on a host macOS/Linux machine to link.
+- **`go run` and `go test`**: Both compile packages and then invoke `cmd/link` to build the temporary binary/test binary before executing it, so neither can run.
+- **Runtime metadata & symbol resolution**: `cmd/link` is responsible for resolving `//go:linkname` hooks, wiring `init()` call chains, dead-code elimination, ARM64 relocations, and generating `pclntab` (which `runtime.Stack`, panics, and `pprof` rely on). None of that happens without `cmd/link`.
+- **Single-address-space kernel updates**: Without `cmd/link` (and `tools/mkimage`), `godeep` cannot rebuild itself or produce standalone binaries to load.
+
+### What still works without `cmd/link`
+- **Editing, formatting, and checking code**: `gofmt`, `go doc`, `go vet`, and `cmd/compile` / `cmd/asm` (syntax, type-checking, and compiling library `.a` packages) all work without `cmd/link`.
+- **Interpreted Go (`yaegi`)**: Running Go scripts/programs via a pure-Go interpreter bypasses `cmd/compile` and `cmd/link` altogether, though at interpreted speed and without producing standalone binaries.
+
+---
+
+## 4. Recommended Bring-Up Order
 
 1. **Wire `os` file I/O + `os.Pipe` in `goos-godeep-goarch-arm64`** → unlocks `gofmt`, `doc`, `pprof`, and `mvdan` pipelines natively.
 2. **Register `cmd/gofmt`, `cmd/asm`, `cmd/compile`, `cmd/link` as in-process tools** with `os.Exit` panic containment and serialized/reset global state.
