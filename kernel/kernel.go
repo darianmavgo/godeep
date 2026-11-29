@@ -201,6 +201,9 @@ func Boot(ctx context.Context, b Board) error {
 		dbg := newDebugRecorder(cfg, mgr, env.FS, env.Log, env.Net)
 		dbg.Start(ctx, tab)
 	}
+	if env.Net != nil && !b.NoNet {
+		startQlinkd(ctx, tab, mgr, env)
+	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once
 	env.Halt = func() { haltOnce.Do(func() { close(halt) }) }

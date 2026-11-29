@@ -112,7 +112,12 @@ wififw:
 .PHONY: native install logrecv
 
 logrecv:
-	go run ./tools/logrecv
+	@export PATH="$$HOME/go/bin:$$PATH"; \
+	if command -v air >/dev/null 2>&1; then \
+		air -c tools/logrecv/.air.toml; \
+	else \
+		go run ./tools/logrecv; \
+	fi
 
 native:
 	@$(MAKE) -s test

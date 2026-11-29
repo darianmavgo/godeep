@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/godeep"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -181,7 +182,21 @@ func NewBoard() kernel.Board {
 		KexecCheck: kexecCheck,
 		Kexec:      kexec,
 		NoNet:      fdt.HasArg(args, "godeep.nonet"),
+		Debug:      debugConfig(args),
 	}
+}
+
+func debugConfig(args string) kernel.DebugConfig {
+	if fdt.HasArg(args, "godeep.nodebug") {
+		return kernel.DebugConfig{}
+	}
+	host := "10.211.55.2:5642"
+	for _, f := range strings.Fields(args) {
+		if v, ok := strings.CutPrefix(f, "godeep.debug="); ok && v != "" {
+			host = v
+		}
+	}
+	return kernel.DebugConfig{Enabled: true, Host: host, Label: "GODEEPDATA"}
 }
 
 // Framebuffer size for QEMU's ramfb.

@@ -148,6 +148,7 @@ func NewBoard() kernel.Board {
 		// down): godeep.Exit powers off through the SMC, or keeps the screen.
 		PowerOff: func() { os.Exit(0) },
 		Pstore:   ring,
+		Debug:    kernel.DebugConfig{Enabled: root == nil || !bootArg(root, "godeep.nodebug"), Label: "GODEEPDATA"},
 	}
 	if console != nil && !uartReady {
 		b.Console.Size = console.Size // the screen is the only terminal

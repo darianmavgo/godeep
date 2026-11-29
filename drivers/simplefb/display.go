@@ -59,6 +59,19 @@ type display struct {
 	shown *surface
 }
 
+// SnapshotPixels returns a copy of the currently displayed framebuffer pixels
+// for debugd screenshot/MJPEG capture.
+func (d *display) SnapshotPixels() ([]byte, int, image.Point) {
+	d.c.mu.Lock()
+	fb := d.c.real()
+	pix := make([]byte, len(fb.Pix))
+	copy(pix, fb.Pix)
+	stride := fb.Stride
+	size := image.Pt(fb.Width, fb.Height)
+	d.c.mu.Unlock()
+	return pix, stride, size
+}
+
 // Display returns the framebuffer as a gpu.Display (one per console).
 func (c *Console) Display() gpu.Display {
 	c.dispOnce.Do(func() { c.disp = &display{c: c} })
