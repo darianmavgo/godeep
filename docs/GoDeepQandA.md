@@ -48,6 +48,13 @@ A structured Q&A covering Apple Silicon firmware and RTKit coprocessors, Go-nati
    - [6.14 Does `m1n1` run on top of `iBoot1` and `iBoot2`, or instead of them?](#614-does-m1n1-run-on-top-of-iboot1-and-iboot2-or-instead-of-them)
    - [6.15 Why is there a mix of iBoot-loaded vs. OS-loaded controllers (like AGX)?](#615-why-is-there-a-mix-of-iboot-loaded-vs-os-loaded-controllers-like-agx)
    - [6.16 Listing the Apple Device Tree directly (`adt` / `devtree` and `make adt`)](#616-listing-the-apple-device-tree-directly-adt--devtree-and-make-adt)
+   - [6.17 What are DMA buffers (and why are they outside Go's GC)?](#617-what-are-dma-buffers-and-why-are-they-outside-gos-gc)
+   - [6.18 How does XNU address the 6 remaining memory/hardware safety risks?](#618-how-does-xnu-address-the-6-remaining-memoryhardware-safety-risks)
+   - [6.19 What is Go's GMP scheduler?](#619-what-is-gos-gmp-scheduler)
+   - [6.20 Summary: What changed when we bailed on TamaGo for a from-scratch kernel?](#620-summary-what-changed-when-we-bailed-on-tamago-for-a-from-scratch-kernel)
+   - [6.21 Do I still need `fakem1n1`?](#621-do-i-still-need-fakem1n1)
+   - [6.22 What is FTL (ANS2's internal FTL)?](#622-what-is-ftl-ans2s-internal-ftl)
+   - [6.23 What are errata / chicken bits?](#623-what-are-errata--chicken-bits)
 
 ---
 
@@ -470,3 +477,102 @@ The split follows **boot necessity vs. size, churn, and OS-driver coupling**:
   - `make adt` lists this Mac's live native Apple Device Tree via `ioreg -p IODeviceTree` (supports `ADT_DEPTH=3`, `ADT_NAME=arm-io`, or `ADT_VERBOSE=1`).
 
 > **Status in godeep:** Implemented in [`kernel/adt/`](../kernel/adt/) (native binary ADT parser & formatter), [`kernel/fdt/format.go`](../kernel/fdt/format.go), [`programs/sh/devtree.go`](../programs/sh/devtree.go) (`adt` and `devtree` builtins), [`board/applem1/board.go`](../board/applem1/board.go), [`board/virt/board.go`](../board/virt/board.go), and `make adt` in [`Makefile`](../Makefile).
+
+---
+
+### 6.17 What are DMA buffers (and why are they outside Go's GC)?
+
+**DMA (Direct Memory Access)** lets a hardware peripheral (NVMe/ANS2, VirtIO NIC, xHCI USB, AGX GPU, DCP) read and write system RAM directly over the bus without the CPU copying every byte. A **DMA buffer** is the physically contiguous (or IOMMU/DART-mapped) region of RAM handed to that device via a physical address or IOVA in a descriptor ring.
+
+**Why DMA buffers must live outside Go's garbage collector:**
+- **GC lifetime blindness:** Go's GC only tracks Go pointers in registers, stacks, and the Go heap. It has no idea that an NVMe controller or NIC still holds a physical address to a buffer in hardware.
+- **Alignment & physical contiguity:** Hardware requires strict physical alignment (128 B minimum in `godeep`, 16 KB for Apple DART IOMMUs) and contiguous physical pages, which Go's heap allocator does not guarantee.
+- **Cache coherency & memory ordering:** Peripherals on non-coherent buses may bypass CPU caches, requiring explicit cache maintenance (`DC CIVAC`) and acquire/release barriers (`DSB`, `dma.Load32`/`Store32`).
+
+**Why they remain a safety risk:** Because DMA buffers live in an unmanaged pool ([`kernel/dma/`](../kernel/dma/)) with manual `Alloc`/`Free`, freeing or reusing a buffer while a device is still transferring into it causes a **DMA use-after-free** that corrupts whatever later reuses that memory. Likewise, a misconfigured DART/SART IOMMU table can let a buggy peripheral or firmware write anywhere in kernel RAM.
+
+---
+
+### 6.18 How does XNU address the 6 remaining memory/hardware safety risks?
+
+Section [6.7](#67-with-apple-silicons-hardware-memory-safety-plus-gos-memory-safety-what-is-still-missing) lists 6 risk classes that remain even when combining Go's memory safety with Apple Silicon's hardware safety. Because XNU is written in C/C++ (without Go's language-level memory safety), Apple mitigates these 6 risks primarily through **hardware privilege boundaries, IOMMUs, and kernel hardening**:
+
+1. **Data races:** C/C++ has *more* data-race exposure than Go. XNU mitigates with explicit kernel locks (`lck_mtx`, `lck_spin`, `lck_rw`), atomic refcounts (`os_refcnt`), lock-ordering/witness checks, and Kernel ThreadSanitizer (KTSAN) in development builds.
+2. **The `unsafe` & assembly TCB:** XNU's entire kernel is C/C++/assembly, so Apple shrinks the blast radius with:
+   - **`PPL` (Page Protection Layer) / `SPTM` (Secure Page Table Monitor):** Moves page-table and IOMMU management into a higher-privileged hardware domain (`GL2`/EL2) so even a compromised kernel cannot arbitrarily remap memory.
+   - **`KTRR`/`CTRR`:** Locks kernel code and read-only data in hardware so it can never be overwritten.
+   - **`PAN`/`PXN`/`WXN`, `PAC` (Pointer Authentication), and `kalloc_type`:** Enforces execute-never/user-access barriers, signs kernel pointers/return addresses, and segregates heap allocations by type to block type-confusion exploits.
+3. **DMA & hardware/firmware bugs outside GC:** XNU enforces strict per-device **DART/SART IOMMU** isolation—each peripheral can only DMA into pages explicitly mapped into its own DART stream. `IOMemoryDescriptor` reference-counts buffers and unmaps them from DART before freeing, and `PPL`/`SPTM` owns the DART tables so a buggy driver cannot bypass them.
+4. **Availability / resource exhaustion:** Per-process memory limits (`jetsam` / `memorystatus`), Mach port queue limits, zone caps, hardware watchdogs, and preemptive scheduling ensure a runaway process is terminated (`SIGKILL`) instead of bringing down the OS.
+5. **Single-address-space blast radius:** Every user process gets its own hardware `TTBR0_EL1` page table and ASID, isolated from the kernel (`TTBR1_EL1`) across `SVC` traps and `PAN`-guarded `copyin`/`copyout`. Apple also moved third-party drivers out of kernel space into userspace **DriverKit** processes so a driver crash does not panic the kernel.
+6. **Microarchitectural side channels:** Mitigated via hardware address-space isolation (ASIDs, kernel/user split), Apple Silicon's **`PSTATE.DIT` (Data Independent Timing)** bit to disable the Data Memory-Dependent Prefetcher (DMP / GoFetch) during crypto operations, speculative-execution barriers on privilege transitions, and isolating cryptographic keys inside the separate **SEP** processor.
+
+---
+
+### 6.19 What is Go's GMP scheduler?
+
+**GMP** is Go's M:N work-stealing scheduler, named after its three core runtime structures (`runtime/runtime2.go`):
+
+- **`G` (Goroutine):** A lightweight execution unit with a small growable stack (starting at 2 KB), instruction pointer, and scheduling state (`runtime.g`). Programs can run tens of thousands of `G`s simultaneously.
+- **`M` (Machine):** An OS thread on hosted Go—or a **physical CPU core** on bare-metal `godeep` (`runtime.m`).
+- **`P` (Processor):** A logical scheduling context (`runtime.p`, count set by `GOMAXPROCS`) that holds a local runqueue of runnable `G`s and a per-P heap cache (`mcache`) for lock-free allocation.
+
+**How it works:** An `M` must hold a `P` to execute Go code. Each `P` pulls `G`s from its local runqueue, periodically checks the global runqueue for fairness, and **work-steals** half of another `P`'s runqueue when idle. When a `G` blocks on a channel, timer, or I/O, the `M` immediately switches to another runnable `G` on its `P` without blocking the core.
+
+In bare-metal `godeep`, there is **1 `M` per physical ARM64 core** and **1 `P` per core**, backed by bare-metal `netpoll` and EL1 asynchronous preemption so no single goroutine can starve a core.
+
+---
+
+### 6.20 Summary: What changed when we bailed on TamaGo for a from-scratch kernel?
+
+In commit `dd2ff54` (and the follow-up SMP/ARM64 commits), `godeep` dropped `GOOS=tamago` and moved to its own native ARM64 kernel + custom Go 1.27.4 fork (`GOOS=godeep GOARCH=arm64`):
+
+- **Removed ~50,000 lines of vendored TamaGo code:** Deleted `third_party/tamago/` (NXP i.MX, SiFive, x86/amd64, and USB armory packages), `third_party/tamago-go/godeep-runtime.patch`, and `board/microvm/` (`amd64`), focusing `godeep` cleanly on `arm64`.
+- **Added ~600 lines of native `godeep`-owned ARM64 core:** Created [`arch/arm64/`](../arch/arm64/) (`cpu.go`, `cpu_arm64.s`) and [`arch/arm64/gic/`](../arch/arm64/gic/) (`gic.go`, `gic_arm64.s`) directly in the repo—no external bare-metal framework layer.
+- **Dedicated `GOOS=godeep GOARCH=arm64` runtime fork (`goos-godeep-goarch-arm64`):**
+  - **Real ARM64 SMP with M-parking:** Proper `futexsleep`/`futexwakeup` wired to `WFE`/`SEV` and IPIs instead of non-parking workarounds.
+  - **EL1 asynchronous goroutine preemption & 100 Hz CPU `pprof`:** Tight loops can no longer starve a core, and hardware CPU profiling works.
+  - **Bare-metal `netpoll`:** Native runtime integration for waking goroutines on device/timer events.
+  - **48-bit 4-level MMU & `heapAddrBits = 41`:** Supports Apple Silicon's 1 TB+ DRAM base natively.
+  - **256 MB `NormalExec` JIT code pool (`MmapCodeSegment`):** Enables `wazero`'s ARM64 JIT compiler (and self-hosted `go build`/`go test`).
+- **Cleaner build & tags:** Replaced `//go:build tamago` with `//go:build godeep`, renamed `kernel/mmio/window_tamago.go` → `window_godeep.go`, and simplified [`Makefile`](../Makefile) and [`go.mod`](../go.mod).
+
+---
+
+### 6.21 Do I still need `fakem1n1`?
+
+**Mostly no for day-to-day development; yes only as a headless CI/pre-flight check for `board/applem1` early boot and fault screens.**
+
+- **What `tools/fakem1n1` does:** It is a minimal stub loader that lets QEMU `sbsa-ref` (under TCG emulation) mimic `m1n1`'s boot handoff—testing `board/applem1`'s early framebuffer, high-RAM boot path, and red fault screens (`make check-applem1`, which is run automatically by `make native`).
+- **Why you rarely need it interactively anymore:**
+  - **Parallels (`make parallelsnative` / `make parallelsmax`)** runs natively on Apple Silicon HVF in seconds with real SMP, MMU, timers, and desktop/toolchain coverage.
+  - **Real Mac + `m1n1` (`make native`)** is the ground truth for actual Apple Silicon hardware (ANS2, DCP, SMC, SPI keyboard/trackpad, DART).
+- **Bottom line:** Keep `tools/fakem1n1` for now if you want `make check-applem1` to catch `board/applem1` early-boot and fault-screen regressions headlessly before flashing the Mac ESP. Once `parallelsnative` (or a tethered Mac) covers those checks, `fakem1n1` can be safely retired.
+
+---
+
+### 6.22 What is FTL (ANS2's internal FTL)?
+
+**FTL** stands for **Flash Translation Layer**.
+
+Raw NAND flash cannot overwrite bytes in place:
+- Reads and writes happen in **pages** (e.g., 16 KB).
+- Erases only happen in much larger **erase blocks** (several MBs).
+- Flash cells wear out after a finite number of program/erase cycles and develop bad blocks over time.
+
+An **FTL** is the firmware layer that hides raw NAND physics behind a standard block-device interface (Logical Block Addresses / LBAs). It handles:
+1. **LBA-to-physical mapping:** Redirects writes to fresh erased pages and updates an indirection table.
+2. **Wear leveling:** Spreads writes across all NAND blocks so no single block wears out prematurely.
+3. **Internal garbage collection:** Copies live pages out of partially stale erase blocks so those blocks can be erased and reused (which is why NVMe `TRIM` / `Deallocate` improves performance and reduces write amplification).
+4. **Bad-block management & ECC:** Detects/corrects bit errors and retires failing blocks.
+
+**ANS2's internal FTL:** On Apple Silicon, Apple does not use an off-the-shelf SSD controller chip. Instead, the **ANS2** coprocessor runs Apple's signed RTKit firmware to implement the entire FTL, inline AES encryption, and raw NAND bus management directly on the SoC, exposing an NVMe-like mailbox queue to `godeep`.
+
+---
+
+### 6.23 What are errata / chicken bits?
+
+- **Silicon errata:** Hardware bugs discovered in a CPU or SoC *after* tape-out (too late to change the physical silicon masks for that chip revision).
+- **Chicken bits:** Implementation-defined (`IMPDEF`), usually undocumented control bits baked into CPU system registers—on Apple Silicon, mostly **`HID*`** registers (`HID0`, `HID1`, `HID4`, `HID5`, `HID11`, etc.)—that hardware architects include as "escape hatches" to disable or tune risky microarchitectural features (speculative execution, prefetchers, store forwarding, cache/TLB policies, power-gating) if a silicon bug is found after manufacturing.
+
+**Why they matter for `godeep`:** `iBoot2` and `m1n1` apply the known Apple Silicon `HID*` chicken bits during early boot before jumping to `godeep`. If `godeep` ever skips `m1n1` and boots directly from `iBoot2` (see [6.12](#612-can-godeep-skip-both-fdt-and-the-m1n1-boot-dependency)), `board/applem1` would need to set any remaining `HID*` errata bits itself (mirroring `m1n1`'s `cpu_regs.c`).
