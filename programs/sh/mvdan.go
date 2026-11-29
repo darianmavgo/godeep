@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"mvdan.cc/sh/v3/interp"
@@ -58,7 +59,38 @@ func runMvdan(ctx context.Context, env Env, p *proc.Proc, line string) error {
 		return err
 	}
 
-	err = r.Run(ctx, file)
+	runCtx, runCancel := context.WithCancel(ctx)
+	defer runCancel()
+	var interrupted atomic.Bool
+	if env.TTY != nil {
+		done := make(chan struct{})
+		defer close(done)
+		intr := env.TTY.Interrupts()
+		watch := func() {
+			select {
+			case <-intr:
+				interrupted.Store(true)
+				runCancel()
+			case <-done:
+			case <-ctx.Done():
+			}
+		}
+		if p != nil {
+			p.Go(func(context.Context) { watch() })
+		} else {
+			go watch()
+		}
+	}
+
+	err = r.Run(runCtx, file)
+	if interrupted.Load() {
+		if env.Sh != nil {
+			env.Sh.mu.Lock()
+			env.Sh.status = 130
+			env.Sh.mu.Unlock()
+		}
+		return errInterrupted
+	}
 	if err != nil {
 		var status interp.ExitStatus
 		if errors.As(err, &status) {

@@ -27,12 +27,14 @@ set -euo pipefail
 
 GODEEP_GB="${GODEEP_GB:-12}"
 DRY=0
+YES=0
 AUTOBOOT=1
 DIRECT=1 # m1n1 boots godeep itself (m1n1/boot.bin's U-Boot payload replaced)
 CMD="setup"
 for a in "$@"; do
 	case "$a" in
 	--dry-run) DRY=1 ;;
+	--yes | -y) YES=1 ;;
 	--uboot) DIRECT=0 ;;
 	--no-autoboot) DIRECT=0; AUTOBOOT=0 ;;
 	setup | status | undo | install) CMD="$a" ;;
@@ -55,8 +57,9 @@ run() { # run a command that changes the disk (or show it in --dry-run)
 	"$@"
 }
 
-confirm() { # confirm "question" -> requires typing "godeep"
+confirm() { # confirm "question" -> requires typing "godeep" (unless --yes)
 	if [ "$DRY" = 1 ]; then say "  (dry run: would ask: $1)"; return 0; fi
+	if [ "$YES" = 1 ]; then return 0; fi
 	printf '\n%s%s%s\n  Type %sgodeep%s to continue, anything else to stop: ' "$bold" "$1" "$off" "$bold" "$off"
 	read -r answer </dev/tty
 	[ "$answer" = "godeep" ] || die "stopped; nothing was changed by this step"
@@ -458,41 +461,8 @@ CONF
 }
 
 boot_help() {
-	local part=${1##*s}
 	say ""
-	ok "Done. To boot godeep:"
-	say "  1. Shut down. Press and hold the power button until \"Loading startup options\" appears."
-	if [ "$DIRECT" = 1 ]; then
-		say "  2. Choose ${bold}godeep${off}. m1n1 boots godeep directly: no U-Boot, no countdown."
-	elif [ "$AUTOBOOT" = 1 ]; then
-		say "  2. Choose ${bold}godeep${off}. m1n1 starts U-Boot, which boots godeep after its countdown."
-	else
-		say "  2. Choose ${bold}godeep${off}. m1n1 starts U-Boot; boot godeep by hand (below)."
-	fi
-	say "  3. Expected: the screen clears, the godeep banner and a \"board:\" line appear, then"
-	say "     lsdev, ps, mem and uptime run by themselves; after 5 s, ${bold}lsdev idle watchdog hid${off}"
-	say "     shows the idle loop, the watchdog and the keyboard driver. Then type on the"
-	say "     built-in keyboard (try ${bold}help${off}, ${bold}reboot${off})."
-	say ""
-	if [ "$DIRECT" = 1 ]; then
-		say "  If U-Boot's text or Omarchy appears, you didn't boot the godeep entry: m1n1 on it no"
-		say "  longer starts U-Boot. If the screen stays on the Apple logo or m1n1's output, godeep"
-		say "  stopped before its console came up (docs/TargetMyMac.md §6.8)."
-	else
-		say "  By hand: press a key during U-Boot's countdown, then type (also on the boot"
-		say "  partition as GODEEP-BOOT.txt):"
-		say "      ${bold}load nvme 0:$part \${kernel_addr_r} godeep.img${off}"
-		say "      ${bold}booti \${kernel_addr_r} - \${fdtcontroladdr}${off}"
-		say "  ($part is right only after a reboot: macOS numbers new partitions differently until then.)"
-		say ""
-		say "  If the screen stays on U-Boot's output, godeep stopped before its console came up"
-		say "  (docs/TargetMyMac.md §6.8)."
-	fi
-	say "  The keyboard, WFE idle and watchdog are untested on hardware: if typing doesn't"
-	say "  work, photograph the ${bold}hid-transport@0${off} row (it says how far the driver got)."
-	say "  If the Mac reboots by itself ~30 s in, the watchdog fired: godeep stopped scheduling."
-	say "  Hold the power button any time to get back to macOS."
-	say "  After changing godeep, rerun ${bold}tools/godeep-partition.sh install${off} to update it."
+	ok "Done. Shut down, hold the power button for startup options, and choose ${bold}godeep${off}."
 }
 
 # ---------- undo ----------

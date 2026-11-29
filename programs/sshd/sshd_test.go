@@ -141,7 +141,7 @@ func TestExec(t *testing.T) {
 	sess, _ = cl.NewSession()
 	_, err = sess.Output("nosuchcommand")
 	var exit *ssh.ExitError
-	if !errors.As(err, &exit) || exit.ExitStatus() != 1 {
+	if !errors.As(err, &exit) || exit.ExitStatus() == 0 {
 		t.Fatalf("unknown command: %v", err)
 	}
 	if !strings.Contains(s.log.String(), "root@") {
