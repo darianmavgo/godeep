@@ -16,14 +16,12 @@ import (
 	"godeep/arch/arm64"
 	"godeep/arch/arm64/gic"
 
-	"godeep/drivers/qemu/fwcfg"
 	"godeep/drivers/simplefb"
 	"godeep/kernel"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/irq"
-	kmmio "godeep/kernel/mmio"
 	"godeep/kernel/proc"
 	"godeep/kernel/pstore"
 )
@@ -201,29 +199,6 @@ func framebuffer(nodes []dev.Node, a *dma.Allocator) (*simplefb.Console, string)
 			return nil, "framebuffer: " + err.Error()
 		}
 		return c, fmt.Sprintf("framebuffer %dx%d %s console", f.Width, f.Height, f.Format)
-	}
-	for _, n := range nodes {
-		if n.Compatible != fwcfg.Compatible || len(n.Reg) == 0 {
-			continue
-		}
-		f, err := fwcfg.New(kmmio.Window{Base: n.Reg[0].Base}, a)
-		if err != nil {
-			return nil, "fw_cfg: " + err.Error()
-		}
-		defer f.Close()
-		if _, err := f.Find("etc/ramfb"); err != nil {
-			return nil, "" // QEMU started without -device ramfb
-		}
-		r, err := f.SetupRAMFB(a, fbWidth, fbHeight)
-		if err != nil {
-			return nil, "ramfb: " + err.Error()
-		}
-		c, err := simplefb.NewConsole(&simplefb.Framebuffer{Pix: r.Pix, Width: r.Width, Height: r.Height,
-			Stride: r.Stride, Format: simplefb.X8R8G8B8}, 0)
-		if err != nil {
-			return nil, "ramfb: " + err.Error()
-		}
-		return c, fmt.Sprintf("ramfb %dx%d console", r.Width, r.Height)
 	}
 	return nil, ""
 }
