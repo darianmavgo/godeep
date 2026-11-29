@@ -36,7 +36,7 @@ make test              # go vet ./... && go test ./... on the host (core package
 make hosted            # build ./bin/godeep-hosted and run the kernel as a normal process
 make kernel            # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-$(BOARD).img) for Parallels efiboot / m1n1
-make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, max display, Retina, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
+make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels

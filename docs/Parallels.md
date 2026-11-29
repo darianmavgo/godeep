@@ -59,7 +59,7 @@ style), which describes the machine with ACPI only. So:
 | GIC | v3: GICD 0x02010000, GICR 0x02500000 (0x20000 per core), GICv2m MSI frame 0x02250000 | yes (no MSI) |
 | Timer | generic timer, 24 MHz, virtual timer PPI 27 | yes (idle governor) |
 | UART | PL011 COM1 0x02110000 (GSI 32, the SPCR console), COM2-4 0x02220000-0x02240000 | COM1 = serial0 |
-| Display | UEFI GOP 1024x768 BGRX at 0x20000000 (3 MB); DSDT GPU0 `PRL4005` (Parallels video) | GOP as simple-framebuffer |
+| Display | UEFI GOP 1024x768 BGRX at 0x20000000 (3 MB); DSDT GPU0 `PRL4005` (Parallels video). With `--video-adapter-type virtio`: virtio-gpu PCI 00:0a `1af4:1050`, GOP at 0x10000000 | GOP as simple-framebuffer until `gpu0` (virtio-gpu, the window's size) is up |
 | PCI | ECAM 0x02300000, bus 0 only; windows 0x02400000 (1 MB), 0x10000000 (256 MB); BARs firmware-assigned | scanned (no drivers bound yet) |
 | PCI devices | 00:01 Intel HDA, 00:02 Intel EHCI, 00:03 NEC xHCI `1033:0194`, 00:05 virtio-net **legacy** `1af4:1000` (BAR0 memory, MSI-X), 00:09 Parallels tools `1ab8:4000` | — |
 | Platform devices | AHCI `PRL4010` 0x02140000 (GSI 34); virtio-mmio (`LNRO0005`) slots for net/balloon/GPU at 0x021c0000.. (enabled per the mailbox) | — |
@@ -160,14 +160,8 @@ All three passed on 2026-11-28. How it works:
 
 **Limits found:**
 
-- **The display stays 1024x768.** Parallels' UEFI GOP offers exactly one mode
-  (`efiboot: GOP modes: 1024x768`), with the Parallels adapter and with the
-  virtio one. `--high-resolution on` doesn't add any. Larger needs a driver
-  for the guest's display after boot: Parallels' virtio-gpu over PCI
-  (`--video-adapter-type virtio`, modern virtio-pci; godeep's
-  `drivers/virtio/gpu` is virtio-mmio). With that adapter the GOP
-  framebuffer moves to 0x10000000, inside mkdtb's PCI window, and godeep
-  panics: switching adapters needs mkdtb's windows updated first.
+- **GOP's display is 1024x768** (its only mode, with either adapter); the
+  real size comes after boot from the virtio-gpu (next section).
 - **RAM stays 4 GB**: board/virt's map is fixed at 0x40000000-0x13fffffff
   (ParallelsImitateNative.md §4.6).
 - **10 vCPUs on a 10-core host** is fine while godeep idles (WFI). A
@@ -214,6 +208,51 @@ Gotcha: `prlctl stop --kill` does nothing to a **suspended** VM, and
 image (the checks passed against a stale kernel until `enable` came back
 "command not found"). `make parallels` now resumes a suspended VM before it
 kills it.
+
+## The display follows the window: virtio-gpu (2026-11-29)
+
+`make parallels` gives the VM `--video-adapter-type virtio` (`PD_VIDEO`).
+That adapter is a modern virtio-gpu on PCI (00:0a, `1af4:1050`, class
+030000, BARs firmware-assigned: BAR0 video memory with GOP's framebuffer at
+0x10000000, BAR4 the virtio structures). godeep drives it with
+`drivers/virtio/pci` (`modern.go`: capabilities, common configuration,
+notify) under `drivers/virtio/gpu` (`PCIDriver`, polled), published as
+`gpu0`. The host reports the VM window's size, in device pixels (3456x2168
+full screen on the 16" MacBook Pro), and raises `VIRTIO_GPU_EVENT_DISPLAY`
+whenever it changes; the driver polls the config every 200 ms, re-reads the
+display info and tells `gpu.Resizer` watchers. The compositor (`wm`)
+rebuilds its screen at the new size and retiles; terminals follow their
+window (`vt.Term.Resize`, the tty's size); the desktop rescales (2x on
+Retina, `scaleFor`: 18x38 px cells, a 56 px bar) and picks the GPU over
+GOP's console (`settleDisplays` waits up to 3 s for it at boot).
+
+What Parallels 27.1 needs, each found by a failing boot:
+
+- **Keep the firmware's BARs.** `drivers/pci` used to re-place every BAR
+  from the window's start, which put the sound card's registers over GOP's
+  live framebuffer: the next console write stopped the VM. Firmware-assigned
+  BARs now stay; a display controller that's decoding is never turned off,
+  and its video memory BAR isn't sized (that would stop the framebuffer).
+- **Rings at the device's queue size.** Parallels ignores a smaller
+  `queue_size` and runs its 256-entry ring regardless: with 64-entry rings
+  the 65th command went to a slot we never filled (a hang after ~27
+  frames). The transport reads the size back and builds rings to match.
+- **Page-aligned rings.** With 16-byte-aligned rings the first command is
+  never answered.
+- **Queue address and enable registers read back as 0**: no read-back check
+  is possible.
+- **`RESOURCE_ATTACH_BACKING`'s memory entries in their own descriptor**
+  (RenkuOS #567; the same Parallels build).
+- **Transfers of whole rows only** (`TRANSFER_TO_HOST_2D` of full-width
+  bands; the compositor presents just the damaged rows: a full Retina frame
+  is ~25-100 ms, a typed line a few).
+
+`lsdev gpu0` shows the size, surfaces, flushes, resizes, the slowest command
+and the last error. Not yet right: **windowed** mode. `prlctl capture` of a
+VM in a window (2284x1418 here) returns a tiled, squashed image with macOS
+window chrome in it, so pdlook's `present` check fails there and what the
+window itself shows is unchecked. Full screen (the default `PD_VIEW`) is
+checked and matches.
 
 ## Visual feedback: part of `make parallels` (2026-11-29)
 
