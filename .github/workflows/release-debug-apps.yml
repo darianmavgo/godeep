@@ -1,0 +1,71 @@
+name: Release Debug Apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/logrecv/**'
+      - 'tools/qlink/**'
+      - 'pkg/qlink/**'
+      - 'tools/install-windows-debug.ps1'
+      - '.github/workflows/release-debug-apps.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Cross-compile logrecv and qlink for Windows 11, macOS, and Linux
+        run: |
+          mkdir -p bin/dist
+          for app in logrecv qlink; do
+            for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+              os=${target%/*}
+              arch=${target#*/}
+              ext=""
+              [ "$os" = "windows" ] && ext=".exe"
+              out="bin/dist/${app}-${os}-${arch}${ext}"
+              echo "Building ${out}..."
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+                go build -trimpath -ldflags "-s -w" -o "$out" "./tools/${app}"
+            done
+          done
+          cp tools/install-windows-debug.ps1 bin/dist/install-windows-debug.ps1
+          (cd bin/dist && sha256sum logrecv-* qlink-* install-windows-debug.ps1 > SHA256SUMS.txt)
+          ls -lh bin/dist/
+
+      - name: Publish rolling debug-latest GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-latest
+          name: GoDeep Debug Apps (Windows 11, macOS, Linux)
+          prerelease: false
+          make_latest: true
+          body: |
+            ### Windows 11 One-Line Install (Recommended)
+            Open **PowerShell** on Windows 11 and paste:
+            ```powershell
+            irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
+            ```
+            Installs `logrecv.exe` (live screen/log/stack receiver) + `qlink.exe` (QUIC remote control) and puts a **GoDeep Debug Dashboard** shortcut on your Desktop.
+
+            ### Direct Windows 11 Downloads
+            - **Live Debug Dashboard (`logrecv`)**: `logrecv-windows-amd64.exe` (Intel/AMD PC) | `logrecv-windows-arm64.exe` (ARM PC)
+            - **QUIC Remote Client (`qlink`)**: `qlink-windows-amd64.exe` (Intel/AMD PC) | `qlink-windows-arm64.exe` (ARM PC)
+          files: |
+            bin/dist/logrecv-*
+            bin/dist/qlink-*
+            bin/dist/install-windows-debug.ps1
+            bin/dist/SHA256SUMS.txt

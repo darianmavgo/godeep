@@ -122,7 +122,7 @@ wififw:
 # boots it directly. The install asks you to type "godeep" and for your
 # sudo password, so run it in a terminal. DRY=1 shows the install steps
 # without changing anything.
-.PHONY: native install logrecv qlink qlink-hot qlink-view qlink-demo qlink-dist
+.PHONY: native install logrecv debug-dist qlink qlink-hot qlink-view qlink-demo qlink-dist
 
 QLINK_ADDR ?= 10.211.55.4:5640
 QLINK_SUB  ?= exec
@@ -157,6 +157,22 @@ qlink-hot:
 	else \
 		go run ./tools/qlink $(QLINK_ADDR) $(QLINK_SUB) $(if $(filter exec,$(QLINK_SUB)),$(CMD)); \
 	fi
+
+# Cross-compile static logrecv + qlink debug binaries for Windows 11, macOS, and Linux.
+debug-dist:
+	@mkdir -p bin/dist
+	@for app in logrecv qlink; do \
+		for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+			os=$${target%/*}; arch=$${target#*/}; \
+			ext=""; [ "$$os" = "windows" ] && ext=".exe"; \
+			out="bin/dist/$$app-$$os-$$arch$$ext"; \
+			echo "building $$out"; \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o "$$out" ./tools/$$app || exit 1; \
+		done; \
+	done
+	@cp tools/install-windows-debug.ps1 bin/dist/install-windows-debug.ps1
+	@cd bin/dist && shasum -a 256 logrecv-* qlink-* install-windows-debug.ps1 > SHA256SUMS.txt
+	@ls -lh bin/dist/logrecv-* bin/dist/qlink-* bin/dist/SHA256SUMS.txt
 
 logrecv:
 	@export PATH="$$HOME/go/bin:$$PATH"; \
