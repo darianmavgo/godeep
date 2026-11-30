@@ -61,7 +61,7 @@ style), which describes the machine with ACPI only. So:
 | UART | PL011 COM1 0x02110000 (GSI 32, the SPCR console), COM2-4 0x02220000-0x02240000 | COM1 = serial0 |
 | Display | UEFI GOP 1024x768 BGRX at 0x20000000 (3 MB); DSDT GPU0 `PRL4005` (Parallels video). With `--video-adapter-type virtio`: virtio-gpu PCI 00:0a `1af4:1050`, GOP at 0x10000000 | GOP as simple-framebuffer until `gpu0` (virtio-gpu, the window's size) is up |
 | PCI | ECAM 0x02300000, bus 0 only; windows 0x02400000 (1 MB), 0x10000000 (256 MB); BARs firmware-assigned | scanned (no drivers bound yet) |
-| PCI devices | 00:01 Intel HDA, 00:02 Intel EHCI, 00:03 NEC xHCI `1033:0194`, 00:05 virtio-net **legacy** `1af4:1000` (BAR0 memory, MSI-X), 00:09 Parallels tools `1ab8:4000` | — |
+| PCI devices | 00:01 Intel HDA (`drivers/hda`, 2026-11-29: reset + capabilities and codec mask in `lsdev`; no streams yet), 00:02 Intel EHCI, 00:03 NEC xHCI `1033:0194`, 00:05 virtio-net **legacy** `1af4:1000` (BAR0 memory, MSI-X), 00:09 Parallels tools `1ab8:4000` | — |
 | Platform devices | AHCI `PRL4010` 0x02140000 (GSI 34); virtio-mmio (`LNRO0005`) slots for net/balloon/GPU at 0x021c0000.. (enabled per the mailbox) | — |
 | Config mailbox | 0x02100000: MVER RAM CPUM MUSB MUFS MAHC VRAM MSER MHDA GPU LOON TOOL NET MTPM MPCI FLGS MGIC PINT MINT (DSDT `MBOX`); `_STA` methods read it | read by the probe |
 | RTC | ACPI000E time/alarm device at 0x02121000 (not a PL031) | no (clock starts at 1970) |

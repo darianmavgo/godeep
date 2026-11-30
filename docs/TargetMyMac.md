@@ -60,6 +60,7 @@ The serial number is deliberately left out of this file, since the repo may be s
 - **Since then, on QEMU (2026-11-26, §3.4):** networking (virtio-net, gVisor TCP/IP, DHCP, DNS), SSH with SFTP/scp, WASM programs that run without a reboot, a RAM filesystem and a host share (9P), USB hubs and USB sticks, a kernel log and profiles, and a framebuffer console that responds to the mouse. All of it is in the Mac image too; most of it waits for **one Mac driver**: a network link (USB-C gadget Ethernet, M4) or the debug UART under m1n1's hypervisor.
 - **USB-C host mode and USB Ethernet are built for the Mac (2026-11-26, §3.6)**, waiting for the next boot: DART, I2C, the DWC3/CD321x glue, CDC NCM/ECM adapters, keyboards behind docks. §3.6 also lists what to write next.
 - **Status (2026-11-27): the latest Mac build hangs before the shell.** It's the first native build with SMP (§8.1 Q8) and with the SSD controller reset on every boot; the watchdog reset then sent iBoot to the stub's recovery screen. Neither suspect is confirmed: fakem1n1 now rehearses m1n1's core release more faithfully (a C-style call on its own stack, `-secmmu`, `-park wfi`) and still boots to the shell. Next step on the Mac: `make native BOOTARGS=godeep.nosmp` and a photo of the last screen. Builds now use the patched runtime in `bin/tamago-go`; the hanging image was built with stock TamaGo, so note the toolchain when bisecting. Until then, don't assume SMP works on the Mac.
+- **2026-11-29: a driver for nearly every block (§3.6), none booted yet.** Debug UART, CD3217, Thunderbolt (ACIO), Wi-Fi and Bluetooth (BCM4387), DP855, Neural Engine, video/JPEG/scaler, audio (MCA, ADMAC, amps, codec, mics), camera ISP, TMP103 sensors, SIO, plus DCP and the PCIe root complex (2026-11-28) and AGX stages 3–5 scaffolding. All host-tested; risky ones are off until `enable`. §2's table is updated.
 - **Drivers the Mac's own device tree asks for** (§3.5): the `lsdev` photos list what m1n1 describes that godeep doesn't drive yet. The nearest: the **Samsung UART** (`serial@39b200000`), the **SMC** (`smc@290400000`), **DWC3** USB (three controllers) with their **CD321x** port controllers, **SPMI**, and the keyboard-backlight **PWM**.
 - **Through QEMU (today's setup)**, godeep uses this Mac's CPU natively via HVF and reaches everything else through virtio. That remains the practical target.
 - **For bare metal, this Mac is well placed.** The Omarchy install means Asahi's **m1n1** bootloader is already set up. §6 shows how to add a separate **godeep** boot entry and data partition between Macintosh HD and Omarchy without touching either. The first milestone is "godeep prints its shell on the laptop screen" via the framebuffer the firmware already set up, which needs **no display driver at all**.
@@ -182,7 +183,7 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | NEON SIMD | Go `simd`, `simd/archsimd` (GOEXPERIMENT=simd) | ✅ | Already enabled in the Makefile | — |
 | Atomics | Go `sync/atomic` (LSE) | ✅ | | — |
 | Random numbers | software DRBG in each board (`board/*/rng.go`) | ◐ | QEMU: seeded by **virtio-rng** (built, §3.4). The Mac still seeds from the boot counter (**not secure**, and sshd's session keys depend on it). No FEAT_RNG on M1 Pro, and the SEP TRNG isn't accessible: mix in the seed iBoot/m1n1 put in `/chosen` (`rng-seed` / `kaslr-seed`; check the tree) | XS |
-| More cores (SMP) | none (TamaGo has no arm64 SMP) | ✗ | Apple starts cores through PMGR "cpu-start" registers, not PSCI. Reference: m1n1 `smp.c`, Linux `arch/arm64` + Apple PMGR | M |
+| More cores (SMP) | `board/applem1` `smp.go` + the godeep Go fork (SMP runtime) | ◐ | Built: m1n1's spin table releases the other cores (`docs/Layout.md`); rehearsed with 10 cores under fakem1n1. **Off by default** after the 2026-11-27 hang: `enable smp` / `godeep.smp` | — |
 | **Interrupt controller (AIC2)** | **godeep `kernel/irq` bridge** (routing, oneshot masking, stats, latency probe) | ◐ | Only the controller adapter is left: implement `irq.Controller` (`Enable`/`Disable`) plus the ack loop for AIC2's event register. Reference: Linux `irq-apple-aic.c`, m1n1 `aic.c` | S |
 | Power off / reboot | `drivers/apple/wdt` (reboot) | ◐ | No PSCI firmware on Apple Silicon. **Reboot works** through the watchdog. Power-off needs SMC; the kernel's shutdown path (`Board.PowerOff`) is ready | M (SMC) |
 | **Device discovery + driver supervision** | **godeep `kernel/dev`** device manager + **`kernel/fdt`** parser | ◐ | Drivers run as supervised, restartable processes, and the device list comes from the FDT in `x0` (§3.1). m1n1 converts Apple's ADT into an FDT for its payload, so no ADT parser is needed. Left: check m1n1's FDT for this Mac, and map AIC2's interrupt cells | XS |
@@ -192,46 +193,47 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | Hardware | Go code | Status | Reference to port | Effort |
 |---|---|---|---|---|
 | **Boot framebuffer** (screen, as set up by iBoot/m1n1) | `drivers/simplefb` | ✅ | **Built and running on the Mac.** Text console with 2000 lines of scrollback; the trackpad moves a pointer, two-finger scroll goes back through history, click-drag selects (`simplefb.Mouse`, fed by `inputd`, §3.4) | — |
-| **Debug UART (Samsung)** | none | ✗ | **Next driver** (`serial@39b200000`, `apple,s5l-uart`, in the tree). Linux `samsung_tty.c`, m1n1 `uart.c`; ~100 lines. Natively it needs Apple debug-USB tooling or a second Apple Silicon Mac (`macvdmtool`); **under m1n1's hypervisor it's forwarded to the second computer as a USB serial port** (`Using2Computers.md` §6), which gives text console and even SSH (`SSHServer.md` §2.3) | XS |
+| **Debug UART (Samsung)** | **`drivers/apple/uart`** (built 2026-11-29) | ◐ | Built from Linux `samsung_tty.c` and m1n1 `uart.c`: keeps m1n1's baud rate, powers its domains, feeds the console channel or a `net.Conn` for serial SSH. Not yet run on the Mac. Was: **next driver** (`serial@39b200000`, `apple,s5l-uart`, in the tree). Linux `samsung_tty.c`, m1n1 `uart.c`; ~100 lines. Natively it needs Apple debug-USB tooling or a second Apple Silicon Mac (`macvdmtool`); **under m1n1's hypervisor it's forwarded to the second computer as a USB serial port** (`Using2Computers.md` §6), which gives text console and even SSH (`SSHServer.md` §2.3) | XS |
 | Watchdog | `drivers/apple/wdt` | ◐ | Built from Linux `apple_wdt.c`; **armed and petted on the Mac** (2026-11-26), `reboot`. Left: confirm it stays up past 30 s | XS |
 | GPIO / pin control | `drivers/apple/gpio` | ◐ | Outputs, input levels, pin mux (Linux `pinctrl-apple-gpio.c`, U-Boot `pinctrl-apple.c`); no interrupts yet | S |
 | I²C | **`drivers/apple/i2c`** (built 2026-11-26) | ◐ | Polled PA Semi controller, TI-style register reads only (what the **CD321x** USB-C port controllers need: `usb-pd@38/3a/3b/3f`). Keeps m1n1's clock setup. Not yet run on the Mac | — |
-| **SPMI** (PMIC bus) | none | ✗ | `spmi@2920a1300` (`apple,t6000-spmi`) in the tree. Linux `spmi-apple-controller.c`; the PMIC behind it holds boot flags (NVMEM) | S |
+| **SPMI** (PMIC bus) | `drivers/apple/spmi` (built 2026-11-26) | ◐ | `spmi@2920a1300` (`apple,t6000-spmi`) in the tree. Linux `spmi-apple-controller.c`; the PMIC behind it holds boot flags (NVMEM) | S |
 | PMGR power gates | `drivers/apple/pmgr` | ◐ | Turning domains on, parents first, from `power-domains` (Linux `apple-pmgr-pwrstate.c`) | S |
 | **DART IOMMU** | **`drivers/apple/dart`** (built 2026-11-26) + `kernel/dma` (`Buffer.Bus`, `Allocator.Translated`) | ◐ | t6000 DART only: the whole DMA region mapped linearly once at bus `0x10000000` (16 KB pages, TTBR 0), used by the USB controllers. No per-buffer `Map`/`Unmap`. Not yet run on the Mac | — |
 | **RTKit coprocessors** | **godeep `kernel/rtkit`**: handshake, endpoint discovery, power states, shared-buffer requests (via `kernel/dma`), crash detection, per-endpoint channels | ◐ | Left: the ASC mailbox hardware driver (implements `rtkit.Mailbox`), and checking the message encodings on real hardware. Reference: Linux `apple-mailbox.c`, `drivers/soc/apple/rtkit*.c`, m1n1 `rtkit.c` | S |
-| SMC (battery, sensors, lid, power button) | rides on `kernel/rtkit` | ✗ | The SMC protocol on top of an RTKit endpoint. Asahi `macsmc` | S–M |
+| SMC (battery, sensors, lid, power button) | `drivers/apple/smc` over `drivers/apple/asc` + `kernel/rtkit` (built 2026-11-26, §3.6) | ◐ | The SMC protocol on top of an RTKit endpoint. Asahi `macsmc` | S–M |
 | **Keyboard / trackpad** (HID over SPI) | `drivers/apple/spi` + `drivers/apple/spihid` + `kernel/input` | ✅ | **Working on the Mac (2026-11-26)**, polled like U-Boot's `apple_spi_kbd.c` (no AIC needed): reads the ready line (nub GPIO 6), 121/121 packets CRC-ok. Keyboard: US layout, Ctrl, Caps Lock, repeat. Trackpad (after Asahi's `hid-magicmouse.c`): multitouch on, one finger moves the console pointer, two scroll, click. Left: interrupts (AIC2), other layouts | — |
 | **SSD** (ANS2) | `drivers/nvme` (command layer, read & write) + `kernel/rtkit` + `kernel/dma` | ◐ | NVMe queues, identify, reads/writes and PRP lists are built and run on QEMU virt (`make check-virt`). Left: ANS2's differences (linear submission, NVMMU/TCBs), SART, RTKit boot. Linux `drivers/nvme/host/apple.c` | M |
 | Filesystems on the SSD | `kernel/block` (GPT, read/write), `fs/ext4` (ro), `fs/fat` (FAT16/32 rw), `kernel/vfs` | ◐ | Built and tested on real mkfs images and QEMU (NVMe and USB sticks). `kernel/vfs` names volumes (`nvme0p2:`, `usbdisk0p1:`, `ram:`, `host:`). Waits for the SSD driver to read Omarchy and use `GODEEPDATA`; never write to APFS. The SSD also needs **SART** (`sart@393c50000` in the tree) | M |
-| PCIe root complex | `tamago/soc/intel/pci` is x86 port I/O, doesn't apply | ✗ | Linux `pcie-apple.c`. m1n1 can bring the links up before handing over | M |
+| PCIe root complex | **`drivers/apple/pcie`** → `drivers/pci` (built 2026-11-28) | ◐ | Port of Asahi's `pcie-apple.c` (`WiFi.md` W1): ports, MSIs, RID→SID, DARTs. Off by default: `enable pcie` / `godeep.pcie`. Not yet run on the Mac | — |
 | SD reader (GL9755, SDHCI) | `tamago/soc/nxp/usdhc` (different controller, same SD protocol) | ◐ | Linux `sdhci-pci-gli.c`; reuse the SD command logic from usdhc | M |
 | **USB-C in device mode** (gadget) | CDC-ECM framing: `usbarmory/go-net/imx-usb` (written for NXP's controller) as reference | ◐ | Needs a Go DWC3 *device-mode* driver (Linux `dwc3`) that publishes a `netdev.NIC`. Everything above it is **built** (§3.4): `netd` runs the TCP/IP stack on the first NIC it finds, then DHCP, sshd, SFTP, WASM loading, 9P all work over the cable | M–L |
 | USB host (DWC3 xHCI) | **`drivers/apple/dwc3`** + `drivers/usb/xhci` + `drivers/usb` (built 2026-11-26) | ◐ | Per cable (CD321x status polled): USB2 PHY up in host mode, DWC3 reset into host mode, a fresh xHCI instance behind the DARTs, torn down on unplug. **USB 2 speed only** (pipehandler on the dummy PHY). xHCI: HID keyboards/mice, hubs with **transaction translators** (docks), USB sticks, Ethernet adapters (CDC **NCM** and ECM). Not yet run on the Mac. Left: SuperSpeed (full ATC PHY), device mode | M (USB 3) |
-| USB-C PD controller (CD3217) | none | ✗ | Linux `tipd` driver; needed to switch port roles and modes | M |
-| Thunderbolt / USB4 | none | ✗ | Asahi work in progress | XL |
-| **Wi-Fi** (BCM4387) | none | ✗ | Linux `brcmfmac` plus the firmware blobs the Asahi installer copies from macOS | XL |
-| Bluetooth (BCM4387) | none | ✗ | Linux `hci_bcm4377.c` | L |
+| USB-C PD controller (CD3217) | **`drivers/apple/cd321x`** (built 2026-11-29) + `drivers/apple/i2c` | ◐ | Port of Linux `tipd/core.c`: TI length-prefixed register reads and writes, one device per `usb-pd@…`. Not yet run on the Mac. Left: role and alt-mode switching driven from dwc3 | S |
+| Thunderbolt / USB4 | **`drivers/apple/acio`** (built 2026-11-29) | ◐ | NHI host router after Linux `thunderbolt/nhi.c`: TX/RX descriptor rings behind DART for USB4 control packets. Off by default: `enable acio` / `godeep.acio`. No tunnels (PCIe/DP/USB3) yet; not run on the Mac | XL |
+| **Wi-Fi** (BCM4387) | **`drivers/broadcom/brcmfmac`** (built 2026-11-29) behind `drivers/apple/pcie` | ◐ | `WiFi.md`: chip/core enumeration, TCM firmware + NVRAM upload, msgbuf rings, iovars, scan, connect, WPA2 PMK, `netdev.NIC` Send/Recv, all host-tested. The registered driver only probes the chip so far: firmware isn't embedded, there's no `wifi` command, and `netd` doesn't get the NIC | L (wiring + first boot) |
+| Bluetooth (BCM4387) | **`drivers/broadcom/btbcm`** (built 2026-11-29) behind `drivers/apple/pcie` | ◐ | Port of Linux `hci_bcm4377.c`: HCI command/event/ACL rings over BAR0 doorbells. No firmware load or host stack (L2CAP, HID) above HCI | L |
 | Network stack (TCP/IP) | **`net/netstack`**: gVisor's TCP/IP with godeep's own glue | ✅ | Built and running on QEMU (§3.4): any `netdev.NIC`, DHCP, DNS, `cap.Net` listeners and dials; sshd + SFTP on top. On the Mac it waits for a NIC (USB-C gadget Ethernet) | — |
-| Display controller (DCP) | none (would ride on `kernel/rtkit`) | ✗ | Asahi DCP driver. Use the boot framebuffer instead | XL |
-| External displays / HDMI | none | ✗ | DCP + Parade DP855 + Type-C alt modes | XL |
-| GPU (AGX) | none | ✗ | Asahi's Rust `drm/asahi` + Mesa. See `GoGpuSupport.md` | XL+ |
-| Neural Engine | none | ✗ | Reverse-engineered, unofficial | XL+ |
-| Video encode/decode, JPEG, scaler | none | ✗ | Partial Asahi work | L–XL |
-| Speakers, headphones, mics | none (audio coprocessor would ride on `kernel/rtkit`) | ✗ | Asahi `macaudio`, `mca`, `admac`, TAS2764, CS42L84 drivers | L |
-| Camera (ISP) | none | ✗ | Asahi ISP driver, firmware-dependent | XL |
+| Display controller (DCP) | **`drivers/apple/dcp`** (built 2026-11-28) on `kernel/rtkit` + DART | ◐ | RTKit display endpoint, `swap_submit` planes, vsync as a channel, a `compositor.DisplayBackend`. Off by default: `enable dcp` / `godeep.dcp`; the boot framebuffer stays the console. Not run on the Mac | XL |
+| External displays / HDMI | **`drivers/apple/dp855`** (built 2026-11-29) | ◐ | Parade DP855 DP→HDMI bridge over I²C and EDID parsing. Needs DCP's external-display path and Type-C alt modes to show anything | XL |
+| GPU (AGX) | **`drivers/apple/agx`** (2026-11-27, stages 3–5 scaffolding 2026-11-29) | ◐ | Port of Asahi's `drm/asahi` (`AGX.md`): stages 1–2 built; GPU VMs, work queues, compute/render submission and a `gpu.Display` host-tested against a simulated firmware, with placeholder shaders. Off by default: `enable agx` / `godeep.agx`. Not run on the Mac | XL+ |
+| Neural Engine | **`drivers/apple/ane`** (built 2026-11-29) | ◐ | Task Queue submission with DART-mapped task descriptors, weights and tensors. Reverse-engineered and unofficial; nothing compiles ANE programs yet. Off by default: `enable ane` / `godeep.ane` | XL+ |
+| Video encode/decode, JPEG, scaler | **`drivers/apple/media`** (built 2026-11-29) | ◐ | AVD, AVE, JPEG and scaler engines behind DART, one owner each. Job formats follow partial Asahi work; not run on the Mac | L–XL |
+| Speakers, headphones, mics | **`drivers/apple/{mca,admac,audio}`** (built 2026-11-29) | ◐ | Ports of Asahi's `mca.c` (I²S/TDM clusters), `apple-admac.c` (audio DMA rings) and the TAS2764 amps, CS42L84 headphone codec and AOP PDM mics (`audio`). No mixer or `play` command; not run on the Mac | L |
+| Camera (ISP) | **`drivers/apple/isp`** (built 2026-11-29) | ◐ | After Asahi's ISP driver: ASC coprocessor + DART, shared-memory command and frame rings. Needs Apple's camera firmware. Off by default: `enable isp` / `godeep.isp` | XL |
 | Touch ID / Secure Enclave | none | ✗ | Closed SEP firmware; not feasible | — |
 | AES engine / SEP crypto | none | ✗ | Not needed: the CPU's crypto instructions (✅) are faster for godeep | — |
 | Boot NOR flash / NVRAM | none | ✗ | **Don't touch**: writing here can make the Mac unbootable | — |
-| Battery / charging info | none | ✗ | Comes free once SMC works | S (after SMC) |
-| Keyboard backlight (PWM) | none | ✗ | `apple,t6000-fpwm` in the tree. Linux `pwm-apple.c`; trivial | XS |
-| SIO coprocessor | rides on `kernel/rtkit` | ✗ | `sio@39bc00000` (`apple,t6000-sio`): RTKit-based DMA for audio and DisplayPort. Asahi `sio` | M |
+| Battery / charging info | `drivers/apple/smc` | ◐ | Battery, charger and lid keys shown in `lsdev smc` (§3.6). Not yet run on the Mac | — |
+| Keyboard backlight (PWM) | `drivers/apple/fpwm` (built 2026-11-26) | ◐ | Shell `kbdlight [0-100]` (§3.6). Not yet run on the Mac | — |
+| Temperature sensors (TMP103) | **`drivers/apple/tmp103`** (built 2026-11-29) | ◐ | Port of Linux `hwmon/tmp103.c` over I²C: one device per sensor, °C in `lsdev`. Not yet run on the Mac | — |
+| SIO coprocessor | **`drivers/apple/sio`** (built 2026-11-29) on `kernel/rtkit` | ◐ | Port of Asahi's `apple-sio.c`: RTKit firmware behind DART, DMA channels for audio, DisplayPort, SPI and UART. Not yet run on the Mac | — |
 
-**Scorecard (2026-11-26, after native boot and the QEMU build-out):**
+**Scorecard (2026-11-30, after the 2026-11-29 driver build-out):**
 - **9 blocks work today (✅):** CPU boot/exceptions/caches, 4-level 48-bit MMU (`kernel/pgtable`), generic timer, AES/SHA/GHASH crypto, NEON SIMD, LSE atomics, boot framebuffer console (`drivers/simplefb`), internal keyboard & multitouch trackpad (`drivers/apple/spihid`), and the TCP/IP network stack (`net/netstack`, waiting on a Mac NIC).
-- **13 are partial (◐):** godeep's portable foundation and QEMU drivers cover the common layers (interrupt bridge `kernel/irq`, DMA/IOMMU `kernel/dma`, RTKit `kernel/rtkit`, `kernel/fdt` device discovery, `drivers/apple/{wdt,gpio,pmgr}`, `drivers/nvme` + `fs/fat` + `fs/ext4`, `drivers/usb/xhci` with hubs/storage/CDC-ECM), leaving Apple-specific hardware adapters (AIC2, DART, ASC mailbox, SMC, ANS2+SART, DWC3/ATC/CD321x, `/chosen` RNG seed).
-- **The RTKit-based drivers (SMC, SSD, audio, display) shrink** to "the protocol on top of an endpoint": the mailbox handshake, power and shared buffers are already written.
-- **Everything else (✗) is still a port** from Asahi Linux / m1n1, starting with the Samsung debug UART (`drivers/apple/uart`).
+- **35 are partial (◐):** almost every block in this Mac now has a Go driver, host-tested against register or firmware models but **not yet run on the Mac** (the last native boots predate them, and the 2026-11-27 build hung). That includes 2026-11-29's ports: debug UART, CD3217, ACIO (Thunderbolt), Wi-Fi and Bluetooth, DP855, ANE, AVD/AVE/JPEG/scaler, MCA + ADMAC + audio codecs, ISP, TMP103, SIO, and AGX stages 3–5 scaffolding (§3.6). Risky ones are **off by default** (`enable agx|dcp|pcie|acio|isp|ane|smp`).
+- **3 won't be built (✗):** Touch ID / Secure Enclave, the SEP crypto engine, and the boot NOR flash.
+- **The next step is boots, not code:** each ◐ needs a native boot and an `lsdev` reading to turn ✅ or show what to fix.
 
 ---
 
@@ -390,16 +392,16 @@ Progress is logged in `TargetMyMacProgress.log` (append-only). Both native boots
 
 | Node(s) | Compatible | What it is | Status / plan |
 |---|---|---|---|
-| `serial@39b200000` | `apple,s5l-uart` | Samsung debug UART | **next** (§2): console over m1n1's hypervisor |
-| `smc@290400000` | `apple,t6000-smc` | System Management Controller (RTKit) | M3: power-off, power button, lid, battery, RTC |
-| `sart@393c50000` | `apple,t6000-sart` | the SSD's address filter | M5, with ANS2 |
+| `serial@39b200000` | `apple,s5l-uart` | Samsung debug UART | built 2026-11-29 (`drivers/apple/uart`), not yet booted |
+| `smc@290400000` | `apple,t6000-smc` | System Management Controller (RTKit) | built 2026-11-26 (`drivers/apple/smc`, §3.6): power-off, lid, battery, RTC; power button only counted |
+| `sart@393c50000` | `apple,t6000-sart` | the SSD's address filter | built 2026-11-26 (`drivers/apple/sart`, with ANS2) |
 | `usb@702280000`, `usb@b02280000`, `usb@f02280000` | `apple,t6000-dwc3` | the USB-C controllers (host and device) | **host mode built** (`drivers/apple/dwc3`, USB 2, §3.6); device mode later |
-| `usb-pd@38`, `@3a`, `@3b`, `@3f` | `apple,cd321x` | USB-C power-delivery/port controllers (on I²C) | plug state read by `drivers/apple/dwc3` over `drivers/apple/i2c` (built); no PD/role commands |
-| `spmi@2920a1300` | `apple,t6000-spmi` | bus to the PMIC | S; boot flags, maybe the RTC |
-| `sio@39bc00000`, `sio-firmware-data@…` | `apple,t6000-sio`, `apple,asc-mem` | DMA coprocessor for audio and DisplayPort | M6 |
+| `usb-pd@38`, `@3a`, `@3b`, `@3f` | `apple,cd321x` | USB-C power-delivery/port controllers (on I²C) | plug state read by `drivers/apple/dwc3` over `drivers/apple/i2c`; `drivers/apple/cd321x` (2026-11-29) adds TI register writes; no role/alt-mode switching yet |
+| `spmi@2920a1300` | `apple,t6000-spmi` | bus to the PMIC | built 2026-11-26 (`drivers/apple/spmi`): NVMEM reads, the RTC offset |
+| `sio@39bc00000`, `sio-firmware-data@…` | `apple,t6000-sio`, `apple,asc-mem` | DMA coprocessor for audio and DisplayPort | built 2026-11-29 (`drivers/apple/sio`), not yet booted |
 | `spi@39b104000`, `spi@39b10c000` | `apple,t6000-spi` | other SPI buses (the keyboard's is driven through `hid-transport@0`) | as needed |
-| `fpwm@…` | `apple,t6000-fpwm` | keyboard backlight PWM | XS |
-| `wifi@0` | `pci14e4,4433` | BCM4387 Wi-Fi, behind PCIe | M6 (PCIe root complex first) |
+| `fpwm@…` | `apple,t6000-fpwm` | keyboard backlight PWM | built 2026-11-26 (`drivers/apple/fpwm`, `kbdlight`) |
+| `wifi@0` | `pci14e4,4433` | BCM4387 Wi-Fi, behind PCIe | root complex built 2026-11-28 (`drivers/apple/pcie`), driver library 2026-11-29 (`drivers/broadcom/brcmfmac`); `WiFi.md` |
 | `power-controller@…` (dozens), `power-management@…` | `apple,t6000-pmgr-pwrstate`, `-pmgr`, `-pmgr-misc` | power domains | driven as a library (`drivers/apple/pmgr`) by the drivers that need them; no standalone driver planned |
 | `region@…`, `report@…` | `apple,asc-mem`, `apple,t6000-pap-v2-report-entry` | coprocessor memory regions, PAP report entries | consumed by their coprocessor drivers; no driver of their own |
 
@@ -448,11 +450,35 @@ Scope: this Mac only (t6000, J316sAP, the Asahi device tree m1n1 hands over), de
 
 The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdlight`: one photo of the next boot covers everything above.
 
+**Built 2026-11-28/29 (host-tested against register, I²C or firmware models; none run on the Mac yet).** All are registered in `board/applem1/drivers.go` and bound from the device tree in `devices.go`. The ones marked *off* are held back until `enable NAME` in the shell or `godeep.NAME` in bootargs (`board/applem1/features.go`), so a bad first contact can't stop a boot:
+
+| Driver | Compatible / node → name | What it does | Ported from | Default |
+|---|---|---|---|---|
+| `drivers/apple/uart` | `apple,s5l-uart` | Samsung debug UART: console input, or a `net.Conn` for serial SSH | Linux `samsung_tty.c`, m1n1 `uart.c` | on |
+| `drivers/apple/pcie` (11-28) | `apple,t6000-pcie` → `pcie0` | internal PCIe: Wi-Fi/BT on port 0, SD reader on port 1 (`WiFi.md` W1) | Asahi `pcie-apple.c` | off (`pcie`) |
+| `drivers/apple/dcp` (11-28) | `apple,t6000-dcp` → `dcp0` | display coprocessor: RTKit display endpoint, swaps, vsync channel, `compositor.DisplayBackend` | Asahi DCP | off (`dcp`) |
+| `drivers/broadcom/brcmfmac` | `pciclass,028000` (`14e4:4433`) | BCM4387 Wi-Fi: chip/cores, firmware upload, msgbuf rings, iovars, scan, connect, WPA2 PMK, `netdev.NIC`. Probes only for now (`WiFi.md` W2–W5) | Linux `brcmfmac` | via `pcie` |
+| `drivers/broadcom/btbcm` | `pciclass,0d1100` (`14e4:5f69`) | BCM4387 Bluetooth: HCI command/event/ACL rings | Linux `hci_bcm4377.c` | via `pcie` |
+| `drivers/apple/cd321x` | `apple,cd321x` (`usb-pd@38/3a/3b/3f`) | USB-C PD controllers: TI register reads and writes over I²C | Linux `tipd/core.c` | on |
+| `drivers/apple/acio` | `apple,t6000-acio` | Thunderbolt 4 / USB4 NHI: TX/RX descriptor rings for control packets; no tunnels | Linux `thunderbolt/nhi.c` | off (`acio`) |
+| `drivers/apple/dp855` | `parade,DP855` | DP→HDMI bridge over I²C, EDID parsing | — | on |
+| `drivers/apple/sio` | `apple,t6000-sio` → `sio` | Smart I/O DMA coprocessor (RTKit): channels for audio, DP, SPI, UART | Asahi `apple-sio.c` | on |
+| `drivers/apple/admac` | `apple,t6000-admac` | audio DMA: per-channel descriptor and report rings | Asahi `apple-admac.c` | on |
+| `drivers/apple/mca` | `apple,t6000-mca` | I²S/TDM clusters (MCLK, BCLK/LRCLK, SERDES) | Asahi `mca.c` | on |
+| `drivers/apple/audio` | `ti,tas2764`, `cirrus,cs42l84`, `apple,aop-audio` | speaker amps (6×), headphone codec, AOP PDM mics | Asahi `macaudio` codecs | on |
+| `drivers/apple/tmp103` | `ti,tmp103` | I²C temperature sensors | Linux `hwmon/tmp103.c` | on |
+| `drivers/apple/isp` | `apple,t6000-isp` → `isp0` | FaceTime HD camera ISP: ASC + DART, command and frame rings | Asahi ISP | off (`isp`) |
+| `drivers/apple/ane` | `apple,t6000-ane` → `ane0` | Neural Engine Task Queue with DART-mapped buffers | reverse-engineered | off (`ane`) |
+| `drivers/apple/media` | `apple,t6000-{avd,ave,jpeg,scaler}` | video decode/encode, JPEG, scaler engines behind DART | partial Asahi work | on |
+| `drivers/apple/agx` (stages 3–5) | → `gpu0` | GPU VMs in UAT slots 1–63, stamp tracker, compute/render submission, an AGX `gpu.Display`; placeholder shaders (`AGX.md`) | Asahi `drm/asahi` | off (`agx`) |
+
+**Before trusting any of these, boot:** the 2026-11-27 build hung before the shell (`mac-smp-boot-hang`, TL;DR), and the drivers that default *on* run at every boot. If the next native build misbehaves, bisect by commenting registrations out of `board/applem1/drivers.go`, starting with the 2026-11-29 ones.
+
 **Then, validated on QEMU (2026-11-26):** `halt` is a clean shutdown everywhere (drivers stop, the SSD shuts its firmware down, then `Board.PowerOff`; qemucheck fails on an unclean halt); `drivers/pci` follows bridges (root ports, switches: bus numbers and memory windows), which the Mac's PCIe devices sit behind; `drivers/sdhci` (the Mac's GL9755 card reader is an SDHCI controller) reads and writes SD cards; and `block.Fence` confines writes to chosen partitions. The SSD driver can now write, fenced to the FAT32 partition labelled GODEEPDATA, but `ssdWrites` in `board/applem1/devices.go` stays false until a boot has shown it reading correctly. `make check-pcie` (part of `check-virt`) runs an NVMe disk and an SD card behind root ports, and a Mac-layout disk (APFS stand-in, GODEEPDATA, a decoy FAT32) with the same fence: the write lands in GODEEPDATA only.
 
 **And:** the kernel log is saved to `godeep/log.txt` (previous boot: `log.prev.txt`) on any writable FAT32 partition labelled GODEEPDATA, every 5 s and on `halt` (`kernel/logd.go`, `Board.LogLabel`). On the Mac that is the SSD's GODEEPDATA once `ssdWrites` is on, or today any USB stick formatted FAT32 as GODEEPDATA: read the next boot's log on macOS instead of photographing it. And `make check-iommu` runs every PCIe device behind QEMU's SMMUv3 (`drivers/arm/smmuv3`, set up like the DARTs: the DMA region mapped once at bus 0x10000000), so NVMe, xHCI, USB sticks and USB Ethernet are proven to hand devices bus addresses, not physical ones (a negative control with NVMe on physical addresses fails as it should).
 
-**Still open:** taking real IRQ exceptions (AIC2 is polled), the power button (SMC notifications are only counted), SSD writes (built and fenced; switch `ssdWrites` on after reads are confirmed), USB 3 hubs on the SuperSpeed side, NCM in device mode (Windows hosts), the Apple PCIe root complex driver (bridges and SDHCI are ready for it; then Wi-Fi), Wi-Fi itself (BCM4387 firmware + driver: months), audio, GPU.
+**Still open:** taking real IRQ exceptions (AIC2 is polled), the power button (SMC notifications are only counted), SSD writes (built and fenced; switch `ssdWrites` on after reads are confirmed), USB 3 hubs on the SuperSpeed side, NCM in device mode (Windows hosts), the Apple PCIe root complex on the Mac (built, `enable pcie`), wiring Wi-Fi up (embed the firmware, boot it from the driver, a `wifi` command, hand `wlan0` to `netd`), an audio path (mixer, a `play` command), AGX's real shaders, and above all **a native boot of everything built since 2026-11-26**.
 
 ---
 
@@ -683,7 +709,7 @@ Work here requires real Apple Silicon (`t6000` / `J316sAP`) because QEMU cannot 
 | **N5: Coprocessors, DART IOMMU, & SMC** *(M3; Size: M)* | ◐ built (§3.6), not yet run on the Mac | Tethered native (m1n1 HV) → Native install | `drivers/apple/asc` (`rtkit.Mailbox`), `drivers/apple/dart` (`dma.IOMMU`, 16 KB pages), hardware verification of `kernel/rtkit` wire encodings, and `drivers/apple/smc` (clean `halt` power-off, power button, lid, battery, sensors, RTC) | Existing: `kernel/rtkit`, `kernel/dma`. New: `drivers/apple/{asc,dart,smc}` + HV trace fixtures | `halt` cleanly powers off the Mac; `lsdev smc` reports battery/sensors; RTKit encodings verified against real firmware |
 | **N6: Native USB-C networking & USB host** *(M4; Size: M–L)* | ◐ host mode built (2026-11-26, §3.6) | Tethered native (m1n1 HV) → Native install | `drivers/apple/dwc3` device mode + CDC-ECM (`netdev.NIC`) for high-speed IP/SSH/SFTP/9P/WASM over USB-C; `drivers/apple/i2c` + `apple,cd321x` PD controllers + ATC PHY for role switching and host mode; xHCI **transaction translators** tested on a real USB-C dock | Existing (Q3): `net/netstack`, `netd`, `programs/sshd`, `fs/ninep`, `drivers/usb/xhci`. New: `drivers/apple/{i2c,cd321x,atcphy,dwc3}` + xHCI TT | Standalone `make native` Mac gets IP over USB-C cable (`ssh`, `scp`, `mount9p` work without hypervisor); USB stick & keyboard work behind a USB-C dock |
 | **N7: Native SSD storage (ANS2 + SART)** *(M5; Size: M)* | ◐ built (§3.6); writes fenced to GODEEPDATA, off until reads are confirmed | Tethered native (m1n1 HV) → Native install | `drivers/apple/sart` (`sart@393c50000`) + `drivers/apple/ans` (ANS2 linear submission / NVMMU / TCBs over RTKit) feeding the QEMU-tested NVMe/block/filesystem stack. **Safety gate:** read-only first after HV trace review; writes restricted strictly to `GODEEPDATA` (never APFS) | Existing (Q2, N5): `drivers/nvme` command layer, `kernel/block`, `fs/fat` (rw), `fs/ext4` (ro), `kernel/rtkit`. New: `drivers/apple/{sart,ans}` | `lsblk` lists the Mac's NVMe partitions; `cat` reads Omarchy ext4; writes to `GODEEPDATA` pass `fsck.fat` under macOS |
-| **N8: Native stretch goals** *(M6; Size: L–XL)* | ⬜ optional | Tethered native (m1n1 HV) → Native install | `apple,t6000-spmi`, keyboard backlight PWM (`apple,t6000-fpwm`, XS), Apple PCIe root complex + GL9755 SD reader (reusing Q7's `sdhci`), SIO/audio, BCM4387 Wi-Fi | Existing (Q7, Q8): `sdhci`, SMP runtime. New: Apple-specific drivers per block | Pick selectively; AGX started anyway (2026-11-27, `AGX.md`); stop before Wi-Fi unless explicitly desired |
+| **N8: Native stretch goals** *(M6; Size: L–XL)* | ◐ code built, none booted (2026-11-29, §3.6) | Tethered native (m1n1 HV) → Native install | `apple,t6000-spmi`, keyboard backlight PWM (`apple,t6000-fpwm`, XS), Apple PCIe root complex + GL9755 SD reader (reusing Q7's `sdhci`), SIO/audio, BCM4387 Wi-Fi | Existing (Q7, Q8): `sdhci`, SMP runtime. New: Apple-specific drivers per block | SPMI, PWM, PCIe, SIO, audio, Wi-Fi/BT libraries, AGX stages 1–2 (+ 3–5 scaffolding) all built and host-tested (§3.6); each still needs a native boot |
 
 ---
 

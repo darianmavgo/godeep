@@ -1,24 +1,39 @@
-# Design Goals
-pure Go. 
-Achieve speed, performance, responsiveness, stability through:
-removing redundant layers of software built up from convention, familiarity, decades of hardware compatibility.  
-writing the thinnest layer of go to access all the capability of apple silicon m1 ( my mac where this project started)
-removing redundant security layers. 
-removing multi user support which means removing multi-user security layers.
-
-Explore the value of Go as an OS/Kernel:
-Can go routines replace POSIX processes/threads? 
-How many layers of safety can be replaced with go memory safety? 
-How many layers of safety can defer to all the safety baked into Apple firmware for nearly every device inside this macbook pro? 
-How much performance optimization can happen by just getting compatibility layers, security layers, vm layers, protocol layers out of the way of apple silicon? 
-Can go garbage collection be expanded to other blocks of memory besides RAM, like the built in SSD, or any of the caches in the NPU, Is there a cache on the NIC that needs gc? 
-Can go garbage collection clean up files that were only used by an that was just uninstalled? or a routine that just died? 
-What else in the go toolchain can become os/kernel toolchain?
-Can 'go install' replace the app store. 
-
 # godeep
 
-A kernel and operating system written in Go, where **Go's concurrency model is the process model**.
+A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
+
+## Design goals
+
+**Pure Go.** Get speed, responsiveness and stability by:
+
+- **Removing redundant layers** of software built up from convention, familiarity and decades of hardware compatibility.
+- **Writing the thinnest layer of Go** that reaches all the capability of Apple Silicon (the M1 Pro MacBook Pro this project started on).
+- **Removing redundant security layers**, including multi-user support and the multi-user security layers that come with it.
+
+## Questions godeep explores
+
+What is Go worth as an OS kernel?
+
+- Can goroutines replace POSIX processes and threads?
+- How many layers of safety can Go's memory safety replace?
+- How many can defer to the safety Apple's firmware already bakes into nearly every device in this MacBook Pro?
+- How much performance comes back just from getting compatibility, security, VM and protocol layers out of Apple Silicon's way?
+- Can Go's garbage collection extend beyond RAM: to the built-in SSD, the NPU's caches, a cache on the NIC?
+- Can garbage collection clean up files used only by an app that was just uninstalled, or by a goroutine that just died?
+- What else in the Go toolchain can become the OS/kernel toolchain? Can `go install` replace the App Store?
+
+## Tools built along the way
+
+| # | Tool | Status | Notes |
+|---|---|---|---|
+| 1 | **Web browser** | early, has some merit | Pure Go. No cool name yet: GoDeepWeb? (`programs/webbrowser`, `docs/webbrowser.md`) |
+| 2 | **Network debugger service** | very early, not yet deployable | Gets logs and screenshots from the OS to the dev station easily |
+| 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/GoToolchain.md`) |
+| 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/TargetMyMac.md`) |
+| 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped after Parallels quickly gave better results (`docs/Parallels.md`) |
+| 6 | **Filesystem** | maybe | FAT32 and ext4 come first; SQLite as a filesystem is an option |
+
+## How it differs from a classic OS
 
 In a normal OS, a process is an address space plus threads. The kernel switches between processes using hardware: page tables, interrupts and context switches. godeep throws that out:
 
@@ -568,7 +583,7 @@ kernel/              portable core: never imports board/*
   cap/, netdev/      capability interfaces (cap.Net) and NIC abstraction
   input/, klog/      HID/pointer events, keymaps, 64 KB kernel log ring
   rtkit/             Apple RTKit coprocessor protocol engine
-drivers/             portable host-tested drivers (arm, virtio, pci, nvme, usb/xhci, simplefb, qemu/fwcfg, apple)
+drivers/             portable host-tested drivers (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, qemu/fwcfg)
 fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (read/write), rofs
 net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
 programs/            initd, sh, sshd (SSH + SFTP v3), wasm (wazero WASI), coreutils, hello
@@ -633,7 +648,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the original plan and cur
 - **Phase 1 ✅:** boots on QEMU `virt` (arm64, HVF), QEMU `microvm` (amd64), hosted macOS/Linux, and natively on Apple M1 Pro (`board/applem1`, with framebuffer console, keyboard, trackpad, WFE idle, and watchdog).
 - **Phase 2 ◐:** `proc`, `cap.Net`, `vfs`, and `klog` are built; `ipc` (named ports) and narrower per-process capability scoping remain.
 - **Phase 3 ◐:** per-Proc volume namespace (`ram:`, `host:`, block disks/partitions), writable `memfs`/`fat`/`ninep`, read-only `ext4`, and rich shell builtins are built; `/proc` and shell pipes (`ls | cat`) remain.
-- **Phase 4 ✅ (QEMU) / ◐ (Mac):** DMA, IRQ bridge, `devmgr`, PCIe/NVMe (read/write), xHCI USB (keyboard, mouse, hubs, mass storage, CDC-ECM Ethernet), virtio-net/rng/9p, gVisor TCP/IP + DHCP/DNS/TLS, `sshd` + SFTP, and `ramfb`/`simplefb` work on QEMU; Apple Silicon native drivers (UART, AIC2, DART, ASC/RTKit, SMC, ANS2, DWC3) are tracked in [`docs/TargetMyMac.md`](docs/TargetMyMac.md).
+- **Phase 4 ✅ (QEMU) / ◐ (Mac):** DMA, IRQ bridge, `devmgr`, PCIe/NVMe (read/write), xHCI USB (keyboard, mouse, hubs, mass storage, CDC-ECM Ethernet), virtio-net/rng/9p, gVisor TCP/IP + DHCP/DNS/TLS, `sshd` + SFTP, and `ramfb`/`simplefb` work on QEMU; Apple Silicon native drivers are written for nearly every block (UART, AIC2, DART, ASC/RTKit, SMC, ANS2, DWC3, PCIe, DCP, AGX, Wi-Fi/Bluetooth, audio, camera, Neural Engine, Thunderbolt, …) but mostly not yet booted natively; status in [`docs/TargetMyMac.md`](docs/TargetMyMac.md) §2 and §3.6.
 - **Phase 5 ✅:** dynamic WASI preview 1 WebAssembly programs run as ordinary Procs via `wazero` (`programs/wasm`), pushed via SFTP or run straight from `host:`.
 - **Phase 6 ◐:** panic containment is built; per-process resource quotas and arm64 SMP bring-up (`-smp > 1`) remain.
 

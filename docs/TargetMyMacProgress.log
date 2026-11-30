@@ -204,3 +204,18 @@ Asahi's pcie-apple.c (port bring-up, MSI, RID->SID, DARTs) feeding
 drivers/pci (now pci.Publish, pci.MSI, pci.RootPort). Host-tested; off by
 default on the Mac: `enable pcie` or godeep.pcie. Not yet booted natively.
 
+=== 2026-11-30T08:51:35-0500 ===
+DRIVER BUILD-OUT 2026-11-29 (code only, no Mac boot). New Mac drivers, all
+host-tested, none run natively yet: drivers/apple/{uart,cd321x,tmp103,dp855,
+sio,admac,mca,audio,media} (on at boot) and drivers/apple/{acio,isp,ane}
+(held back: enable NAME / godeep.NAME, like agx, dcp and pcie from
+2026-11-28). Behind pcie0: drivers/broadcom/brcmfmac (Wi-Fi library through
+W5: firmware upload, msgbuf, iovars, scan, connect, WPA2 PMK, netdev.NIC;
+the driver itself only probes the chip) and drivers/broadcom/btbcm
+(Bluetooth HCI rings). drivers/apple/agx: stages 3-5 scaffolding (user VMs,
+compute/render submission, gpu.Display) with placeholder shaders. Parallels:
+drivers/hda. Docs brought up to date 2026-11-30: TargetMyMac.md §2, §3.5,
+§3.6, TL;DR, N8; WiFi.md; AGX.md; Layout.md. Caution for the next native
+boot: the on-by-default drivers run at every boot, and the 2026-11-27 build
+already hung; bisect by registration in board/applem1/drivers.go.
+

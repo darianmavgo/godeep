@@ -21,11 +21,11 @@ The kernel barely touches GPU registers. Almost everything goes through the **GP
 
 | Stage | What | Status | How it's checked |
 |---|---|---|---|
-| **1. Bring-up** | GPU identity (generation, variant, revision, clusters, core masks), MMU fault decoding, UAT page tables (map, unmap, lookup), the handoff lock and init, the kernel's tables in slot 0, a fault watch; `lsdev gpu0` | ✅ built 2026-11-27, host-tested (20× race); not yet run on the Mac | `go test ./drivers/apple/agx`; on the Mac: `lsdev gpu0` (on by default; `godeep.noagx` turns it off) |
+| **1. Bring-up** | GPU identity (generation, variant, revision, clusters, core masks), MMU fault decoding, UAT page tables (map, unmap, lookup), the handoff lock and init, the kernel's tables in slot 0, a fault watch; `lsdev gpu0` | ✅ built 2026-11-27, host-tested (20× race); not yet run on the Mac | `go test ./drivers/apple/agx`; on the Mac: `lsdev gpu0` (off by default since 2026-11-28: `enable agx` or `godeep.agx`) |
 | **2. Firmware boot** | kernel allocators, RTKit over UAT-mapped buffers, the channels, InitData for firmware 12.3 and 13.5, the t600x I/O mappings, `Initialize` + `MSG_INIT`, the firmware log | ✅ built 2026-11-27, host-tested end to end against a simulated firmware; not yet run on the Mac | on the Mac: `lsdev gpu0` says "firmware initialized" and shows firmware log lines; the calibration-blob comparison says "matches" |
-| **3. Compute jobs** | GPU contexts (user VMs in slots 1–63, TLB invalidation), work queues, compute submission, events | ⬜ | a compute job runs and writes a buffer |
-| **4. Shaders** | precompiled AGX binaries, embedded (below); later a small Go assembler for compute kernels | ⬜ (pipeline chosen 2026-11-27) | a shader computes a known result |
-| **5. Rendering** | vertex/fragment jobs, tiler and buffer manager, then a `gpu.Display` drawing into the framebuffer | ⬜ | `gpu test` and `wm` on the Mac, GPU-rendered |
+| **3. Compute jobs** | GPU contexts (user VMs in slots 1–63, TLB invalidation), work queues, compute submission, events | ◐ scaffolding 2026-11-29: `vm.go` (`VMManager`, user VMs in UAT slots 1–63), `work.go` (`StampTracker`, `SubmitCompute`); host-tested against the simulated firmware (`TestStages3To5VMComputeRenderDisplay`); not run on the Mac | a compute job runs and writes a buffer |
+| **4. Shaders** | precompiled AGX binaries, embedded (below); later a small Go assembler for compute kernels | ◐ placeholder kernels only (USC stop/ret sequences in `work.go`); the real pipeline below is not done | a shader computes a known result |
+| **5. Rendering** | vertex/fragment jobs, tiler and buffer manager, then a `gpu.Display` drawing into the framebuffer | ◐ scaffolding 2026-11-29: `SubmitRender`, `display.go` (an AGX `gpu.Display`, falls back to heap surfaces); no tiler or buffer manager | `gpu test` and `wm` on the Mac, GPU-rendered |
 
 Display mode setting, brightness and vsync belong to **DCP** (the display coprocessor), a separate driver. Until then, the screen stays m1n1's framebuffer (`drivers/simplefb`).
 

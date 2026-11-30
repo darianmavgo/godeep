@@ -12,10 +12,10 @@ GPL-2.0, brcmfmac ISC).
 |---|---|---|
 | W0 | survey: the device tree, the firmware for this Mac | **done** (below) |
 | W1 | Apple PCIe root complex → `drivers/pci` | **built, host-tested; needs a native boot** (`enable pcie`) |
-| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | next |
-| W3 | control: iovars, events, `wifi scan` | |
-| W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | |
-| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | |
+| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **built, host-tested 2026-11-29** (`chip.go`, `boot.go`, `nvram.go`, `msgbuf.go`); not called by the driver yet |
+| W3 | control: iovars, events, `wifi scan` | ◐ `Ioctl`, `GetVar`/`SetVar`, `ReadMAC`, `Scan` built (`wifi.go`); no events, no `wifi` command |
+| W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | ◐ `Connect`/`Disconnect`, `netdev.NIC` `Send`/`Recv` built and host-tested; not published to `netd` |
+| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | ◐ `DerivePMK` (PBKDF2-SHA1) handed to the firmware supplicant; untested against a real AP |
 | W6 | reconnect, `lsdev wlan0`, halt | |
 
 ## W0: what this Mac has
@@ -87,3 +87,31 @@ parse against Asahi's node; port bring-up against a register model
 (PERST# order, pwren key and value, refclk handshakes, MSI setup, link
 training, a link that never trains, a link already up left alone);
 RID→SID slots running out; MSI vector alignment and reuse.
+
+## W2–W5: `drivers/broadcom/brcmfmac` (2026-11-29)
+
+Ported from Linux brcmfmac (`pcie.c`, `msgbuf.c`, `fwil.h`) with Asahi's
+BCM4387 handling. Built and host-tested against a register/TCM model
+(`brcmfmac_test.go`), including a `netdev.NIC` Send/Recv round trip:
+
+- `chip.go`: backplane access through BAR0, chip ID, EROM core enumeration.
+- `nvram.go`: `PackNVRAM` for the `nvram.txt` that `make wififw` copies.
+- `boot.go`: firmware + NVRAM upload into TCM (BAR2), ARM core release,
+  the SharedInfo handshake at the top of TCM, ring addresses published.
+- `msgbuf.go`: DMA rings, H2D doorbells, IOCTL request/response items.
+- `wifi.go`: `Ioctl`, iovars, `ReadMAC`, `Scan`, `Connect` (open or
+  WPA2-PSK via `DerivePMK`), `Disconnect`, and `netdev.NIC`.
+
+**Not wired yet.** The registered `Driver` (on `pciclass,028000`, under
+`enable pcie`) only reads the chip and enumerates cores; `lsdev` says
+"probed (awaiting firmware upload)". Left for the next step:
+
+1. embed the four files from `drivers/broadcom/brcmfmac/fw/` (gitignored,
+   so the build must tolerate their absence) and call `Boot` from the driver;
+2. a shell `wifi scan` / `wifi join SSID` (W3);
+3. publish the device as `wlan0` so `netd` runs DHCP on it (W4);
+4. firmware events (link up/down) and reconnect (W6).
+
+Bluetooth on the same chip has its own driver, `drivers/broadcom/btbcm`
+(port of `hci_bcm4377.c`: HCI command/event/ACL rings), also host-tested
+and probe-only; no host stack sits above HCI.
