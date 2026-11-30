@@ -36,6 +36,10 @@ func m1n1Like(t testing.TB) []byte {
 	b.PropStrings("compatible", "arm,pl011", "arm,primecell")
 	b.PropRegs(2, 2, Range{Base: 0x6000_0000, Size: 0x1000})
 	b.End()
+	b.Begin("serial@39b200000")
+	b.PropStrings("compatible", "apple,s5l-uart")
+	b.PropRegs(2, 2, Range{Base: 0x3_9b20_0000, Size: 0x4000})
+	b.End()
 	b.End()
 	blob, err := b.Bytes()
 	if err != nil {
@@ -89,6 +93,9 @@ func TestScanEarlyM1n1(t *testing.T) {
 	}
 	if e.UART != 0x6000_0000 {
 		t.Fatalf("uart = %#x", e.UART)
+	}
+	if e.AppleUART != 0x3_9b20_0000 {
+		t.Fatalf("apple uart = %#x", e.AppleUART)
 	}
 	if string(e.Bootargs) != "quiet godeep.testfault=3" {
 		t.Fatalf("bootargs = %q", e.Bootargs)

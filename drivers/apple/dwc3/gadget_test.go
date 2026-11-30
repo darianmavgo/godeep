@@ -161,3 +161,100 @@ func TestGadgetECM(t *testing.T) {
 		t.Fatalf("counters rx %d tx %d", g.rxN.Load(), g.txN.Load())
 	}
 }
+
+func (m *devModel) controlOut(setup, payload []byte) {
+	buf, _, ctl := m.last(pEP0Out)
+	if ctl&(0x3f<<4) != trbSetup {
+		m.t.Fatalf("ep0 OUT not waiting for setup (ctl %#x)", ctl)
+	}
+	copy(buf, setup)
+	m.complete(pEP0Out, 0)
+	if m.x.ep0State != sDataRecv {
+		m.t.Fatalf("expected sDataRecv, got %d", m.x.ep0State)
+	}
+	m.post(pEP0Out<<1 | evXferNotReady<<6)
+	outBuf, l, _ := m.last(pEP0Out)
+	copy(outBuf, payload)
+	m.complete(pEP0Out, l-len(payload))
+	m.post(pEP0In<<1 | evXferNotReady<<6)
+	m.complete(pEP0In, 0)
+}
+
+func TestGadgetNCM(t *testing.T) {
+	m := newDevModel(t)
+	a := dma.New(dma.Region{Base: gmem, Mem: m.mem})
+	g := newGadget("usb@b02280000")
+	g.ncm = true
+	m.x = &gadget{r: m.f, g: g}
+	if err := m.x.init(a); err != nil {
+		t.Fatal(err)
+	}
+	m.post(1 | devtConnectDone<<8)
+
+	if d := m.control([]byte{0x80, 6, 0, 1, 0, 0, 64, 0}); !bytes.Equal(d, ncmDeviceDesc) {
+		t.Fatalf("NCM device descriptor % x", d)
+	}
+	cfg := m.control([]byte{0x80, 6, 0, 2, 0, 0, 0xff, 0})
+	if !bytes.Equal(cfg, ncmConfigDesc()) {
+		t.Fatalf("NCM config descriptor mismatch (%d bytes)", len(cfg))
+	}
+	params := m.control([]byte{0xa1, reqGetNTBParams, 0, 0, 0, 0, 28, 0})
+	if len(params) != 28 || binary.LittleEndian.Uint16(params[0:]) != 28 || binary.LittleEndian.Uint16(params[2:]) != 1 {
+		t.Fatalf("NTB params % x", params)
+	}
+	if fmtv := m.control([]byte{0xa1, reqGetNTBFormat, 0, 0, 0, 0, 2, 0}); !bytes.Equal(fmtv, []byte{0, 0}) {
+		t.Fatalf("NTB format % x", fmtv)
+	}
+	m.control([]byte{0x21, reqSetNTBFormat, 0, 0, 0, 0, 0, 0})
+	var newSz [4]byte
+	binary.LittleEndian.PutUint32(newSz[:], 4096)
+	m.controlOut([]byte{0x21, reqSetNTBInputSize, 0, 0, 0, 0, 4, 0}, newSz[:])
+	if got := m.control([]byte{0xa1, reqGetNTBInputSize, 0, 0, 0, 0, 4, 0}); binary.LittleEndian.Uint32(got) != 4096 {
+		t.Fatalf("NTB input size % x", got)
+	}
+
+	m.control([]byte{0x00, 9, 1, 0, 0, 0, 0, 0})
+	m.control([]byte{0x01, 0x0b, 1, 0, 1, 0, 0, 0}) // SET_INTERFACE alt 1
+	if !g.linkUp.Load() {
+		t.Fatal("NCM link not up")
+	}
+	// Verify NETWORK_CONNECTION and CONNECTION_SPEED_CHANGE on interrupt IN.
+	ib, il, _ := m.last(pIntrIn)
+	if il != 8 || ib[1] != 0x00 || ib[2] != 1 {
+		t.Fatalf("NETWORK_CONNECTION = % x", ib[:il])
+	}
+	m.complete(pIntrIn, 0)
+	ib, il, _ = m.last(pIntrIn)
+	if il != 16 || ib[1] != 0x2a {
+		t.Fatalf("CONNECTION_SPEED_CHANGE = % x", ib[:il])
+	}
+	m.complete(pIntrIn, 0)
+
+	// host -> godeep: NTB-16 containing a frame
+	frame := bytes.Repeat([]byte{0xcd}, 64)
+	ntb := make([]byte, 256)
+	ntbLen := packNTB16(ntb, frame, 1)
+	buf, l, _ := m.last(pBulkOt)
+	copy(buf, ntb[:ntbLen])
+	m.complete(pBulkOt, l-ntbLen)
+	got, err := g.Recv(context.Background())
+	if err != nil || !bytes.Equal(got, frame) {
+		t.Fatalf("NCM Recv %x %v", got, err)
+	}
+
+	// godeep -> host: verify TX produces a valid NTB-16 that unpacks back to the frame
+	txFrame := bytes.Repeat([]byte{0x55}, 128)
+	if err := g.Send(context.Background(), txFrame); err != nil {
+		t.Fatal(err)
+	}
+	m.post()
+	b, bl, _ := m.last(pBulkIn)
+	unpacked := unpackNTB16(b[:bl])
+	if len(unpacked) != 1 || !bytes.Equal(unpacked[0], txFrame) {
+		t.Fatalf("unpacked TX NTB = %d frames", len(unpacked))
+	}
+	m.complete(pBulkIn, 0)
+	if g.txN.Load() != 1 || g.rxN.Load() != 1 {
+		t.Fatalf("NCM counters rx %d tx %d", g.rxN.Load(), g.txN.Load())
+	}
+}

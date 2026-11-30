@@ -12,10 +12,11 @@ type EarlyFB struct {
 // Early is what a board needs from the device tree before the Go runtime
 // (and its heap) exists: where to draw, and optionally where to print.
 type Early struct {
-	FB       EarlyFB
-	HasFB    bool
-	UART     uint64 // base of the first "arm,pl011" node, 0 if none
-	Bootargs []byte // /chosen/bootargs (a slice of the blob, no NUL), nil if none
+	FB        EarlyFB
+	HasFB     bool
+	UART      uint64 // base of the first "arm,pl011" node, 0 if none
+	AppleUART uint64 // base of the first "apple,s5l-uart" node, 0 if none
+	Bootargs  []byte // /chosen/bootargs (a slice of the blob, no NUL), nil if none
 
 	// For boards that take the interrupt controller, RTC and PSCI from
 	// the tree (board/virt: QEMU virt, Parallels Desktop).
@@ -86,6 +87,11 @@ func ScanEarly(b []byte) (e Early) {
 		if e.UART == 0 && hasString(n.compat, "arm,pl011") {
 			if base, _, ok := firstReg(n.reg, ac, sc); ok {
 				e.UART = base
+			}
+		}
+		if e.AppleUART == 0 && hasString(n.compat, "apple,s5l-uart") {
+			if base, _, ok := firstReg(n.reg, ac, sc); ok {
+				e.AppleUART = base
 			}
 		}
 		if e.GICD == 0 && hasString(n.compat, "arm,gic-v3") {

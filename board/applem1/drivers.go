@@ -8,17 +8,23 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/drivers/apple/admac"
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
+	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/pcie"
+	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
 	"godeep/drivers/apple/spmi"
+	"godeep/drivers/apple/tmp103"
+	"godeep/drivers/apple/uart"
 	"godeep/drivers/apple/wdt"
 	"godeep/drivers/arm/pl011"
+	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/drivers/usb/xhci"
 	"godeep/kernel/dev"
 	"godeep/kernel/mmio"
@@ -46,14 +52,27 @@ func init() {
 	// USB-C ports (USB 2 host): port controllers on I2C, DWC3 + xHCI, and
 	// what gets plugged in.
 	dev.Register(i2c.Driver(window))
+	for _, d := range tmp103.Drivers() {
+		dev.Register(d)
+	}
 	dev.Register(dwc3.Driver(window))
 	dev.Register(dwc3.GadgetDriver())
 	dev.Register(xhci.DiskDriver())
 	dev.Register(xhci.NICDriver())
 	dev.Register(smc.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }, func(s *smc.SMC) { smcDev.Store(s) }))
 	dev.Register(smc.RTCDriver())
+	for _, d := range sio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
+		dev.Register(d)
+	}
 	dev.Register(spmi.Driver(window))
 	dev.Register(fpwm.Driver(window))
+	dev.Register(uart.Driver(window))
+	for _, d := range admac.Drivers(window) {
+		dev.Register(d)
+	}
+	for _, d := range mca.Drivers(window) {
+		dev.Register(d)
+	}
 	// The internal SSD (ANS2), read-only.
 	dev.Register(ans.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	// The GPU (AGX), stage 1: UAT handoff only; opt-in with godeep.agx.
@@ -61,6 +80,7 @@ func init() {
 	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))
+	dev.Register(brcmfmac.Driver(window))
 	dev.Register(sdhci.Driver(window, sdhci.Compatible))
 	dev.Register(sdhci.Driver(window, sdhci.CompatibleDMA))
 	// QEMU only (tools/fakem1n1): typing in the terminal. The Mac has no PL011.

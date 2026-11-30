@@ -136,11 +136,13 @@ func NewBoard() kernel.Board {
 		in <- autorun[i]
 	}
 
+	shutdown := make(chan struct{}, 1)
 	b := kernel.Board{
 		Info: fmt.Sprintf("board: %s; entered at %s; %d devices from the device tree; %s; %s",
 			model, el, nodes, joinInfo(info), joinInfo(devices)),
-		Console: kernel.Console{In: in, Out: out, Echo: true},
-		NetWait: -1, // until a USB Ethernet adapter is plugged in
+		Console:  kernel.Console{In: in, Out: out, Echo: true},
+		Shutdown: shutdown,
+		NetWait:  -1, // until a USB Ethernet adapter is plugged in
 		// The kernel log goes to godeep/log.txt on GODEEPDATA (once
 		// ssdWrites is on), or on any USB stick formatted FAT32 with that label.
 		LogLabel: "GODEEPDATA",
@@ -168,7 +170,7 @@ func NewBoard() kernel.Board {
 		if kbd, ok := keyboard(root, in); ok {
 			b.Devices = withNode(b.Devices, kbd)
 		}
-		b.Devices = append(b.Devices, configureNodes(root, b.Devices, in)...)
+		b.Devices = append(b.Devices, configureNodes(root, b.Devices, in, shutdown)...)
 		if held := heldNames(); len(held) > 0 { // off until `enable NAME` (features.go)
 			b.Devices = slices.DeleteFunc(b.Devices, func(n dev.Node) bool { return held[n.Name] })
 		}

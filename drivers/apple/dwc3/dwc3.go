@@ -122,6 +122,9 @@ type Config struct {
 	// tunables. Without tunables the port runs USB 2 only.
 	ATC, AXI2AF uint64
 	Tunables    *Tunables
+	// GadgetNCM selects USB CDC NCM (Windows 11 + macOS + Linux inbox) over
+	// CDC ECM in device mode.
+	GadgetNCM bool
 }
 
 // Driver returns the DWC3 driver; regs maps register windows.
@@ -251,6 +254,7 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 	// The gadget NIC is published the first time another computer is the
 	// host, so netd doesn't pick an idle one over an Ethernet adapter.
 	gadget := newGadget(d.Name)
+	gadget.ncm = c.GadgetNCM
 	published := false
 
 	// plugged reports whether a cable is in with us as the host, or (device)
@@ -315,7 +319,11 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 			}
 			err := p.up(cctx, false)
 			if err == nil {
-				svc.set(func(s *Service) { s.state, s.hc = "device: USB Ethernet (CDC ECM)", nil })
+				label := "device: USB Ethernet (CDC ECM)"
+				if gadget.ncm {
+					label = "device: USB Ethernet (CDC NCM)"
+				}
+				svc.set(func(s *Service) { s.state, s.hc = label, nil })
 				err = runGadget(cctx, p.core, alloc, gadget)
 			}
 			cancel()

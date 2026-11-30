@@ -73,7 +73,7 @@ const (
 
 	eventBufSize = 256 // 64 events
 	ep0Buf       = 512
-	frameBuf     = 2048
+	frameBuf     = 4096
 )
 
 // Physical endpoint numbers: 2*address + direction.
@@ -91,6 +91,7 @@ const GadgetCompatible = "godeep,usb-gadget-ecm"
 // Gadget is the Mac as a USB Ethernet adapter: a netdev.NIC.
 type Gadget struct {
 	mac      [6]byte
+	ncm      bool // true: CDC NCM (Windows 11 + macOS + Linux); false: CDC ECM
 	rx       chan []byte
 	tx       chan []byte
 	down     chan struct{}
@@ -135,8 +136,12 @@ func (g *Gadget) Devices() []string {
 	if s := g.state.Load(); s != nil {
 		st = *s
 	}
-	return []string{fmt.Sprintf("%s, USB device mode (CDC ECM): %s; rx %d frames (%d dropped), tx %d frames",
-		net.HardwareAddr(g.mac[:]), st, g.rxN.Load(), g.drops.Load(), g.txN.Load())}
+	proto := "CDC ECM"
+	if g.ncm {
+		proto = "CDC NCM"
+	}
+	return []string{fmt.Sprintf("%s, USB device mode (%s): %s; rx %d frames (%d dropped), tx %d frames",
+		net.HardwareAddr(g.mac[:]), proto, st, g.rxN.Load(), g.drops.Load(), g.txN.Load())}
 }
 
 func (g *Gadget) setState(s string) { g.state.Store(&s) }
@@ -163,25 +168,32 @@ type ep struct {
 
 // gadget runs device mode on a core that's up (PRTCAP device).
 type gadget struct {
-	r        mmio.Regs
-	g        *Gadget
-	evs      *dma.Buffer
-	evOff    int
-	eps      [6]*ep
-	allocs   []*dma.Buffer
-	ep0State int
-	ep0Data  []byte // what the data phase sends
-	altData  int
-	pending  []byte // a frame waiting for bulk IN
-	strings  [4][]byte
+	r         mmio.Regs
+	g         *Gadget
+	evs       *dma.Buffer
+	evOff     int
+	eps       [6]*ep
+	allocs    []*dma.Buffer
+	ep0State  int
+	ep0Data   []byte // what the data phase sends
+	ep0OutLen int    // bytes expected in control OUT data phase
+	ep0OutReq byte   // bRequest for control OUT data phase
+	altData   int
+	pending   []byte // a frame waiting for bulk IN
+	ncmSeq    uint16
+	ntbInSize uint32
+	intrQueue [][]byte // pending interrupt IN notifications (CDC NCM)
+	strings   [4][]byte
 }
 
-// ep0 states (m1n1's).
+// ep0 states (m1n1's, plus control OUT data phase for NCM SET_NTB_INPUT_SIZE).
 const (
 	sIdle = iota
 	sSetup
 	sDataSend
 	sDataSendDone
+	sDataRecv
+	sDataRecvDone
 	sDataRecvStatus
 	sDataRecvStatusDone
 	sSendStatus
@@ -317,6 +329,7 @@ func (x *gadget) init(a *dma.Allocator) error {
 			return err
 		}
 	}
+	x.ntbInSize = ntbMaxSize
 	x.strings = gadgetStrings(x.g.mac)
 	r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In)
 	r.Write32(DCTL, r.Read32(DCTL)|DCTL_RUN_STOP)
@@ -386,18 +399,48 @@ func (x *gadget) event(e uint32) {
 		}
 	case kind == evXferComplete && n == pBulkOt:
 		got := x.done(n)
-		f := append([]byte(nil), x.eps[n].buf.Bytes[:got]...)
-		select {
-		case x.g.rx <- f:
-			x.g.rxN.Add(1)
-		default:
-			x.g.drops.Add(1)
+		raw := x.eps[n].buf.Bytes[:got]
+		if x.g.ncm {
+			for _, f := range unpackNTB16(raw) {
+				select {
+				case x.g.rx <- f:
+					x.g.rxN.Add(1)
+				default:
+					x.g.drops.Add(1)
+				}
+			}
+		} else {
+			f := append([]byte(nil), raw...)
+			select {
+			case x.g.rx <- f:
+				x.g.rxN.Add(1)
+			default:
+				x.g.drops.Add(1)
+			}
 		}
 		x.start(pBulkOt, trbNormal, frameBuf)
 	case kind == evXferComplete && n == pBulkIn:
 		x.done(n)
 		x.g.txN.Add(1)
+	case kind == evXferComplete && n == pIntrIn:
+		x.done(n)
+		x.kickIntr()
 	}
+}
+
+func (x *gadget) queueIntr(msg []byte) {
+	x.intrQueue = append(x.intrQueue, msg)
+	x.kickIntr()
+}
+
+func (x *gadget) kickIntr() {
+	if len(x.intrQueue) == 0 || x.eps[pIntrIn] == nil || x.eps[pIntrIn].busy {
+		return
+	}
+	msg := x.intrQueue[0]
+	x.intrQueue = x.intrQueue[1:]
+	copy(x.eps[pIntrIn].buf.Bytes, msg)
+	_ = x.start(pIntrIn, trbNormal, len(msg))
 }
 
 // kick starts a pending frame on bulk IN.
@@ -414,10 +457,26 @@ func (x *gadget) kick() {
 		}
 	}
 	e := x.eps[pBulkIn]
-	n := copy(e.buf.Bytes, x.pending)
-	if n%512 == 0 { // pad instead of a zero-length packet: one short byte is fine for ECM
-		e.buf.Bytes[n] = 0
-		n++
+	var n int
+	if x.g.ncm {
+		limit := min(int(x.ntbInSize), len(e.buf.Bytes))
+		n = packNTB16(e.buf.Bytes[:limit], x.pending, x.ncmSeq)
+		if n == 0 {
+			x.pending = nil
+			x.g.drops.Add(1)
+			return
+		}
+		x.ncmSeq++
+		if n%512 == 0 && n < len(e.buf.Bytes) {
+			e.buf.Bytes[n] = 0
+			n++
+		}
+	} else {
+		n = copy(e.buf.Bytes, x.pending)
+		if n%512 == 0 { // pad instead of a zero-length packet: one short byte is fine for ECM
+			e.buf.Bytes[n] = 0
+			n++
+		}
 	}
 	if x.start(pBulkIn, trbNormal, n) == nil {
 		x.pending = nil
@@ -428,6 +487,14 @@ func (x *gadget) ep0Done(got int) {
 	switch x.ep0State {
 	case sSetup:
 		x.setup(x.eps[pEP0Out].buf.Bytes[:8])
+	case sDataRecvDone:
+		if x.ep0OutReq == reqSetNTBInputSize && got >= 4 {
+			sz := binary.LittleEndian.Uint32(x.eps[pEP0Out].buf.Bytes[:4])
+			if sz >= ntbMaxSize && sz <= frameBuf {
+				x.ntbInSize = sz
+			}
+		}
+		x.ep0State = sSendStatus
 	case sDataRecvStatusDone, sSendStatusDone:
 		x.start(pEP0Out, trbSetup, 8)
 		x.ep0State = sSetup
@@ -447,6 +514,9 @@ func (x *gadget) ep0NotReady() {
 		copy(x.eps[pEP0In].buf.Bytes, x.ep0Data)
 		x.start(pEP0In, trbData, len(x.ep0Data))
 		x.ep0State = sDataSendDone
+	case sDataRecv:
+		x.start(pEP0Out, trbData, min(x.ep0OutLen, ep0Buf))
+		x.ep0State = sDataRecvDone
 	case sDataRecvStatus:
 		x.start(pEP0Out, trbStatus2, 0)
 		x.ep0State = sDataRecvStatusDone
@@ -470,9 +540,17 @@ func (x *gadget) setup(p []byte) {
 	case typ == 0x80 && req == 6: // GET_DESCRIPTOR
 		switch val >> 8 {
 		case 1:
-			x.send(deviceDesc, length)
+			if x.g.ncm {
+				x.send(ncmDeviceDesc, length)
+			} else {
+				x.send(deviceDesc, length)
+			}
 		case 2:
-			x.send(configDesc(), length)
+			if x.g.ncm {
+				x.send(ncmConfigDesc(), length)
+			} else {
+				x.send(configDesc(), length)
+			}
 		case 3:
 			if int(val&0xff) < len(x.strings) {
 				x.send(x.strings[val&0xff], length)
@@ -480,7 +558,11 @@ func (x *gadget) setup(p []byte) {
 				x.stall()
 			}
 		case 6:
-			x.send(qualifierDesc, length)
+			if x.g.ncm {
+				x.send(ncmQualifierDesc, length)
+			} else {
+				x.send(qualifierDesc, length)
+			}
 		default:
 			x.stall()
 		}
@@ -508,9 +590,16 @@ func (x *gadget) setup(p []byte) {
 				x.start(pBulkOt, trbNormal, frameBuf)
 				x.g.linkUp.Store(true)
 				x.g.setState("link up")
+				if x.g.ncm {
+					x.queueIntr(ncmNotifyConn(true))
+					x.queueIntr(ncmNotifySpeed(480_000_000))
+				}
 			} else {
 				x.g.linkUp.Store(false)
 				x.g.setState("configured, data interface off")
+				if x.g.ncm {
+					x.queueIntr(ncmNotifyConn(false))
+				}
 			}
 		}
 		ok()
@@ -522,6 +611,32 @@ func (x *gadget) setup(p []byte) {
 		ok()
 	case typ == 0x21 && req == 0x43: // SET_ETHERNET_PACKET_FILTER
 		ok()
+	case x.g.ncm && typ == 0xa1 && req == reqGetNTBParams:
+		x.send(ncmNTBParameters(), length)
+	case x.g.ncm && typ == 0xa1 && req == reqGetNetAddress:
+		host := x.g.mac
+		host[5] ^= 1
+		x.send(host[:], length)
+	case x.g.ncm && typ == 0xa1 && req == reqGetNTBFormat:
+		x.send([]byte{0, 0}, length)
+	case x.g.ncm && typ == 0x21 && req == reqSetNTBFormat:
+		if val == 0 {
+			ok()
+		} else {
+			x.stall()
+		}
+	case x.g.ncm && typ == 0xa1 && req == reqGetNTBInputSize:
+		var b [4]byte
+		binary.LittleEndian.PutUint32(b[:], x.ntbInSize)
+		x.send(b[:], length)
+	case x.g.ncm && typ == 0x21 && req == reqSetNTBInputSize:
+		if length >= 4 {
+			x.ep0OutLen = int(length)
+			x.ep0OutReq = reqSetNTBInputSize
+			x.ep0State = sDataRecv
+		} else {
+			ok()
+		}
 	default:
 		x.stall()
 	}

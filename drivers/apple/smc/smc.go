@@ -15,7 +15,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/asc"
@@ -54,21 +57,72 @@ type Config struct {
 	CPU, Mailbox uint64 // ASC CPU control and mailbox windows
 	SRAM         uint64 // the "sram" window, where the shared buffer is
 	SRAMSize     uint64
-	MailboxIRQs  []int // the mailbox's interrupts (AIC ids), if the board has AIC
+	MailboxIRQs  []int       // the mailbox's interrupts (AIC ids), if the board has AIC
+	OnEvent      func(Event) // optional async callback for power button / lid events
+}
+
+// EventKind classifies asynchronous SMC notifications (Asahi macsmc-hid.c).
+type EventKind int
+
+const (
+	EventOther EventKind = iota
+	EventPowerButton
+	EventLid
+)
+
+// Event is a decoded asynchronous notification from the SMC (msgNotify).
+type Event struct {
+	Kind    EventKind
+	Raw     uint32
+	Pressed bool // for EventPowerButton (true=pressed) or EventLid (true=closed)
+}
+
+// DecodeEvent interprets an SMC notification payload (high 32 bits of msgNotify).
+func DecodeEvent(raw uint32) Event {
+	// Per Asahi Linux macsmc-hid: top byte 0x71 = button (0x01 = power),
+	// 0x72 = lid; lowest byte = state (non-zero = pressed/closed).
+	ev := Event{Kind: EventOther, Raw: raw}
+	switch raw >> 16 {
+	case 0x7101:
+		ev.Kind = EventPowerButton
+		ev.Pressed = raw&0xff != 0
+	case 0x7201:
+		ev.Kind = EventLid
+		ev.Pressed = raw&0xff != 0
+	}
+	return ev
+}
+
+// KeyInfo describes an SMC key's metadata returned by msgKeyInfo.
+type KeyInfo struct {
+	Size  byte
+	Type  string // 4-char SMC type, e.g. "flt ", "sp78", "ui8 "
+	Flags byte
+}
+
+// TempReading is one thermal sensor reading from the SMC.
+type TempReading struct {
+	Key   string
+	Label string
+	TempC float32
 }
 
 // SMC is the driver's service.
 type SMC struct {
-	mu     sync.Mutex // one command at a time
-	send   func(context.Context, uint64) error
-	recv   <-chan uint64
-	sram   mmio.Regs
-	shmem  uint64 // offset of the shared buffer in SRAM
-	id     uint32
-	notes  []uint32 // notifications seen (power button, lid, ...)
-	nmu    sync.Mutex
-	rtInfo func() rtkit.Info
-	now    func(rtkit.Message) bool // asc.Mailbox.SendNow
+	mu      sync.Mutex // one command at a time
+	send    func(context.Context, uint64) error
+	recv    <-chan uint64
+	replies chan uint64 // populated when Pump is active
+	pumping atomic.Bool
+	sram    mmio.Regs
+	shmem   uint64 // offset of the shared buffer in SRAM
+	id      uint32
+	notes   []uint32 // notifications seen (power button, lid, ...)
+	events  chan Event
+	onEvent func(Event)
+	nmu     sync.Mutex
+	rtInfo  func() rtkit.Info
+	now     func(rtkit.Message) bool // asc.Mailbox.SendNow
 }
 
 // Driver returns the SMC driver; ready is called with the SMC once it
@@ -102,6 +156,9 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 			return fmt.Errorf("%w (CPU control was %#x; %s)", err, was, mb.Diag())
 		}
 		s.now = mb.SendNow
+		s.onEvent = c.OnEvent
+		s.pumping.Store(true)
+		d.Proc.Go(s.Pump)
 		d.Ready(s)
 		if ready != nil {
 			ready(s)
@@ -124,7 +181,14 @@ func Start(ctx context.Context, rk *rtkit.RTKit, sram mmio.Regs, sramBase, sramS
 	if err != nil {
 		return nil, err
 	}
-	s := &SMC{send: send, recv: recv, sram: sram, rtInfo: rk.Info}
+	s := &SMC{
+		send:    send,
+		recv:    recv,
+		replies: make(chan uint64, 8),
+		events:  make(chan Event, 32),
+		sram:    sram,
+		rtInfo:  rk.Info,
+	}
 	if err := send(bctx, msgInit); err != nil {
 		return nil, err
 	}
@@ -141,6 +205,52 @@ func Start(ctx context.Context, rk *rtkit.RTKit, sram mmio.Regs, sramBase, sramS
 	return s, nil
 }
 
+// Events returns the channel of decoded async SMC notifications (power
+// button, lid, etc.). Callers must run Pump (done automatically by Driver)
+// to receive events while idle.
+func (s *SMC) Events() <-chan Event { return s.events }
+
+func (s *SMC) recordNotify(raw uint32) {
+	ev := DecodeEvent(raw)
+	s.nmu.Lock()
+	if len(s.notes) < 64 {
+		s.notes = append(s.notes, raw)
+	}
+	s.nmu.Unlock()
+	select {
+	case s.events <- ev:
+	default:
+	}
+	if s.onEvent != nil {
+		s.onEvent(ev)
+	}
+}
+
+// Pump drains the SMC RTKit endpoint, delivering async notifications to
+// Events() immediately and forwarding command replies to waiting callers.
+func (s *SMC) Pump(ctx context.Context) {
+	s.pumping.Store(true)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case r, ok := <-s.recv:
+			if !ok {
+				return
+			}
+			if r&0xff == msgNotify {
+				s.recordNotify(uint32(r >> 32))
+				continue
+			}
+			select {
+			case s.replies <- r:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
 // cmd sends one command and waits for its reply.
 func (s *SMC) cmd(ctx context.Context, msg uint8, arg uint32, size, wsize int) (uint64, error) {
 	s.id = (s.id + 1) & 0xf
@@ -150,15 +260,15 @@ func (s *SMC) cmd(ctx context.Context, msg uint8, arg uint32, size, wsize int) (
 	if err := s.send(ctx, v); err != nil {
 		return 0, err
 	}
+	ch := s.recv
+	if s.pumping.Load() {
+		ch = s.replies
+	}
 	for {
 		select {
-		case r := <-s.recv:
+		case r := <-ch:
 			if r&0xff == msgNotify {
-				s.nmu.Lock()
-				if len(s.notes) < 64 {
-					s.notes = append(s.notes, uint32(r>>32))
-				}
-				s.nmu.Unlock()
+				s.recordNotify(uint32(r >> 32))
 				continue
 			}
 			if uint32(r>>12&0xf) != s.id {
@@ -203,6 +313,76 @@ func (s *SMC) Read(ctx context.Context, key string, n int) ([]byte, error) {
 		copy(out[i:], w[:])
 	}
 	return out, nil
+}
+
+// Info queries a key's size, 4-char type, and flags via msgKeyInfo.
+func (s *SMC) Info(ctx context.Context, key string) (KeyInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.cmd(ctx, msgKeyInfo, Key(key), 0, 0); err != nil {
+		return KeyInfo{}, err
+	}
+	var raw [8]byte
+	binary.LittleEndian.PutUint32(raw[0:], s.sram.Read32(s.shmem))
+	binary.LittleEndian.PutUint32(raw[4:], s.sram.Read32(s.shmem+4))
+	return KeyInfo{
+		Size:  raw[0],
+		Type:  string(raw[1:5]),
+		Flags: raw[5],
+	}, nil
+}
+
+// ReadTempC reads an SMC temperature key, decoding "flt " (IEEE 754 float32
+// little-endian, standard on Apple Silicon) or "sp78" (signed 8.8 big-endian).
+func (s *SMC) ReadTempC(ctx context.Context, key string) (float32, error) {
+	info, err := s.Info(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	b, err := s.Read(ctx, key, int(info.Size))
+	if err != nil {
+		return 0, err
+	}
+	switch info.Type {
+	case "flt ":
+		if len(b) < 4 {
+			return 0, fmt.Errorf("smc: short flt value for %s", key)
+		}
+		return math.Float32frombits(binary.LittleEndian.Uint32(b)), nil
+	case "sp78":
+		if len(b) < 2 {
+			return 0, fmt.Errorf("smc: short sp78 value for %s", key)
+		}
+		v := int16(binary.BigEndian.Uint16(b))
+		return float32(v) / 256.0, nil
+	case "si8 ":
+		if len(b) < 1 {
+			return 0, fmt.Errorf("smc: short si8 value for %s", key)
+		}
+		return float32(int8(b[0])), nil
+	default:
+		return 0, fmt.Errorf("smc: unsupported temp type %q for %s", info.Type, key)
+	}
+}
+
+var defaultTempKeys = []struct{ key, label string }{
+	{"Tp01", "CPU-P"},
+	{"Te05", "CPU-E"},
+	{"Tg05", "GPU"},
+	{"TB0T", "battery"},
+	{"Ts0P", "palm"},
+}
+
+// Temperatures probes well-known M1 Pro SMC thermal sensors and returns any
+// that exist.
+func (s *SMC) Temperatures(ctx context.Context) []TempReading {
+	var out []TempReading
+	for _, k := range defaultTempKeys {
+		if t, err := s.ReadTempC(ctx, k.key); err == nil {
+			out = append(out, TempReading{Key: k.key, Label: k.label, TempC: t})
+		}
+	}
+	return out
 }
 
 // WriteU32 writes a 4-byte key (through the shared buffer).
@@ -276,6 +456,13 @@ func (s *SMC) Devices() []string {
 		}
 	}
 	out = append(out, line)
+	if temps := s.Temperatures(ctx); len(temps) > 0 {
+		parts := make([]string, len(temps))
+		for i, tr := range temps {
+			parts[i] = fmt.Sprintf("%s %.1f°C", tr.Label, tr.TempC)
+		}
+		out = append(out, "temps: "+strings.Join(parts, ", "))
+	}
 	s.nmu.Lock()
 	if len(s.notes) > 0 {
 		out = append(out, fmt.Sprintf("notifications: %x", s.notes))

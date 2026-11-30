@@ -1,0 +1,138 @@
+package brcmfmac
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"sync"
+
+	"godeep/drivers/pci"
+	"godeep/kernel/dev"
+	"godeep/kernel/mmio"
+)
+
+// PCI identification for Broadcom BCM4387 Wi-Fi on M1 Pro.
+const (
+	Compatible     = "pciclass,028000"
+	VendorBroadcom = 0x14e4
+	DeviceBCM4387  = 0x4433
+)
+
+// Firmware holds optional firmware + NVRAM blobs to upload into TCM (BAR2).
+type Firmware struct {
+	Image []byte // firmware.bin (TRX or raw)
+	NVRAM []byte // nvram.txt (plain text; packed via PackNVRAM)
+}
+
+// Device is the published service for a discovered Broadcom Wi-Fi controller.
+type Device struct {
+	mu      sync.Mutex
+	fn      *pci.Function
+	bp      *Backplane
+	tcm     mmio.Regs
+	chip    ChipInfo
+	cores   []Core
+	state   string
+	h2dCtrl *Ring
+	d2hCtrl *Ring
+}
+
+// Chip returns the identified Broadcom chip info.
+func (w *Device) Chip() ChipInfo { return w.chip }
+
+// Cores returns the AXI/DMP cores enumerated from EROM.
+func (w *Device) Cores() []Core { return append([]Core(nil), w.cores...) }
+
+// Backplane returns the synchronized BAR0 backplane accessor.
+func (w *Device) Backplane() *Backplane { return w.bp }
+
+// UploadFirmware loads a firmware image (at offset 0) and packed NVRAM (at the
+// top of tcmSize) into BAR2 TCM using 32-bit word writes.
+func (w *Device) UploadFirmware(fw Firmware, tcmSize uint64) error {
+	if w.tcm == nil || tcmSize < 4096 {
+		return errors.New("brcmfmac: TCM window unavailable")
+	}
+	payload, err := ParseTRX(fw.Image)
+	if err != nil {
+		return err
+	}
+	nvram := PackNVRAM(fw.NVRAM)
+	if uint64(len(payload)+len(nvram)) > tcmSize {
+		return fmt.Errorf("brcmfmac: firmware (%d) + nvram (%d) exceeds TCM (%d)", len(payload), len(nvram), tcmSize)
+	}
+	writeWords(w.tcm, 0, payload)
+	writeWords(w.tcm, tcmSize-uint64(len(nvram)), nvram)
+	w.mu.Lock()
+	w.state = fmt.Sprintf("firmware loaded (%d B code, %d B NVRAM)", len(payload), len(nvram))
+	w.mu.Unlock()
+	return nil
+}
+
+func writeWords(r mmio.Regs, base uint64, data []byte) {
+	for off := 0; off < len(data); off += 4 {
+		var w [4]byte
+		copy(w[:], data[off:])
+		r.Write32(base+uint64(off), binary.LittleEndian.Uint32(w[:]))
+	}
+}
+
+// Devices reports controller identification and state for lsdev.
+func (w *Device) Devices() []string {
+	w.mu.Lock()
+	st := w.state
+	w.mu.Unlock()
+	return []string{
+		fmt.Sprintf("%s (PCI %04x:%04x, %d AXI cores): %s",
+			w.chip, w.fn.Vendor, w.fn.Device, len(w.cores), st),
+	}
+}
+
+// Driver returns the PCI driver for Broadcom FullMAC Wi-Fi controllers.
+func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
+	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
+		fn, ok := d.Config.(*pci.Function)
+		if !ok {
+			if err, ok := d.Config.(error); ok {
+				return err
+			}
+			return errors.New("brcmfmac: no PCI function")
+		}
+		if fn.Vendor != VendorBroadcom {
+			return fmt.Errorf("brcmfmac: unsupported vendor %04x:%04x", fn.Vendor, fn.Device)
+		}
+		if fn.BARs[0].Size == 0 {
+			return errors.New("brcmfmac: BAR0 not assigned")
+		}
+		bp := NewBackplane(fn, regs(fn.BARs[0].CPU))
+		chip := bp.ReadChipInfo()
+		cores := bp.EnumerateCores(chip.EROMPtr)
+
+		var tcm mmio.Regs
+		if fn.BARs[2].Size > 0 {
+			tcm = regs(fn.BARs[2].CPU)
+		}
+
+		svc := &Device{
+			fn:    fn,
+			bp:    bp,
+			tcm:   tcm,
+			chip:  chip,
+			cores: cores,
+			state: "probed (awaiting firmware upload)",
+		}
+		if alloc := fn.DMA; alloc != nil {
+			if h2d, err := NewRing(alloc, H2DCtrlItemSize, 64); err == nil {
+				svc.h2dCtrl = h2d
+				defer h2d.Free()
+			}
+			if d2h, err := NewRing(alloc, D2HCtrlItemSize, 64); err == nil {
+				svc.d2hCtrl = d2h
+				defer d2h.Free()
+			}
+		}
+		d.Ready(svc)
+		<-ctx.Done()
+		return nil
+	}}
+}

@@ -43,10 +43,11 @@ const (
 )
 
 var (
-	screen    simplefb.Early
-	bootStage int
-	uartBase  uint64 // PL011 from the tree (QEMU's m1n1 stand-in), 0 on the Mac
-	uartReady bool   // mapped (final tables live)
+	screen      simplefb.Early
+	bootStage   int
+	uartBase    uint64 // PL011 (QEMU) or Apple s5l-uart (godeep.uart / m1n1 HV)
+	uartIsApple bool
+	uartReady   bool // mapped (final tables live)
 
 	// written by earlyFault (early_arm64.s)
 	faultESR, faultELR, faultFAR, faultDepth uint64
@@ -93,6 +94,18 @@ func parseTestFault(args []byte) int {
 	return 0
 }
 
+// hasEarlyArg reports whether key appears as a whitespace-delimited word in
+// args without allocating.
+func hasEarlyArg(args []byte, key string) bool {
+	for i := 0; i+len(key) <= len(args); i++ {
+		if (i == 0 || args[i-1] == ' ') && (i+len(key) == len(args) || args[i+len(key)] == ' ') &&
+			string(args[i:i+len(key)]) == key {
+			return true
+		}
+	}
+	return false
+}
+
 // earlyScreen runs first in Hwinit0, on cpuinit's identity map (which covers
 // godeep's RAM and DMA regions, so the device-tree copy is readable). It finds
 // the framebuffer and maps it into the boot tables so stage marks and the
@@ -112,7 +125,12 @@ func earlyScreen() {
 		return
 	}
 	e := fdt.ScanEarly(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(bootFDT))), size))
-	uartBase = e.UART
+	if e.UART != 0 {
+		uartBase = e.UART
+	} else if e.AppleUART != 0 && hasEarlyArg(e.Bootargs, "godeep.uart") {
+		uartBase = e.AppleUART
+		uartIsApple = true
+	}
 	testFaultAt = parseTestFault(e.Bootargs)
 	if len(e.Bootargs) > 0 {
 		blog("bootargs: ")
@@ -198,13 +216,27 @@ func lateFault(pc uintptr) {
 	arm64.DefaultExceptionHandler(pc)
 }
 
-// uartPut writes to the PL011 that QEMU's m1n1 stand-in describes, so the
-// console is mirrored to the terminal there. The Mac's tree has none.
+// uartPut writes to the PL011 (QEMU's m1n1 stand-in) or the Apple s5l-uart
+// (when godeep.uart is set, e.g. under m1n1's hypervisor), so the console is
+// mirrored to the serial port.
 // nosplit: the boot log calls it from Hwinit0 (no goroutine yet).
 //
 //go:nosplit
 func uartPut(c byte) {
 	if !uartReady {
+		return
+	}
+	if uartIsApple {
+		utrstat := (*uint32)(unsafe.Pointer(uintptr(uartBase + 0x10)))
+		utxh := (*uint32)(unsafe.Pointer(uintptr(uartBase + 0x20)))
+		if c == '\n' {
+			for i := 0; i < 100000 && atomic.LoadUint32(utrstat)&(1<<1|1<<2) == 0; i++ {
+			}
+			atomic.StoreUint32(utxh, '\r')
+		}
+		for i := 0; i < 100000 && atomic.LoadUint32(utrstat)&(1<<1|1<<2) == 0; i++ {
+		}
+		atomic.StoreUint32(utxh, uint32(c))
 		return
 	}
 	fr := (*uint32)(unsafe.Pointer(uintptr(uartBase + 0x18)))

@@ -9,17 +9,22 @@ import (
 	"fmt"
 	"unsafe"
 
+	"godeep/drivers/apple/admac"
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
+	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
+	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
 	"godeep/drivers/apple/spmi"
+	"godeep/drivers/apple/tmp103"
+	"godeep/drivers/apple/uart"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/usb/xhci"
 	"godeep/kernel/dev"
@@ -149,7 +154,7 @@ func withNode(nodes []dev.Node, n dev.Node) []dev.Node {
 
 // configureNodes configures the SSD (named nvme0), the USB-C controllers (dwc3) and the I2C buses their
 // port controllers are on, in place in nodes. Keyboards type into keys.
-func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra []dev.Node) {
+func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown chan<- struct{}) (extra []dev.Node) {
 	names := &xhci.Names{} // usbdisk<N>, usbnet<N>: shared by every port
 	byName := map[string]*fdt.Node{}
 	root.Walk(func(n *fdt.Node) { byName[n.Name] = n })
@@ -167,6 +172,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra [
 				continue
 			}
 			n.Config = i2c.Config{Power: doms}
+		case tmp103.Compatible, tmp103.CompatibleApple:
+			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
+				n.Config = fmt.Errorf("tmp103: incomplete node %s", fn.Path)
+				continue
+			}
+			n.Needs = append(n.Needs, fn.Parent.Name)
+			n.Config = tmp103.Config{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
 		case ans.Compatible:
 			n.Name = "nvme0" // like QEMU's NVMe disk: nvme0p1, nvme0p2 ...
 			if c, err := ans.ConfigFromFDT(fn); err != nil {
@@ -177,10 +189,29 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra [
 			}
 		case smc.Compatible:
 			n.Name = "smc"
-			n.Config = smcConfig(fn)
+			n.Config = smcConfig(fn, shutdown)
 			if rc, err := rtcConfig(fn); err == nil {
 				extra = append(extra, dev.Node{Name: "rtc", Compatible: smc.RTCCompatible, Config: rc,
 					Needs: []string{"smc", rc.SPMI}})
+			}
+		case sio.Compatible, sio.CompatibleBase:
+			n.Name = "sio"
+			if c, err := sio.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case admac.Compatible, admac.CompatibleBase:
+			if c, err := admac.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case mca.Compatible, mca.CompatibleBase:
+			if c, err := mca.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
 			}
 		case agx.Compatible:
 			n.Name = "gpu0"
@@ -195,6 +226,16 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra [
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)
+		case uart.Compatible:
+			if c, err := uart.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				c.In = keys
+				if irqs, err := aic.IRQs(fn); err == nil && len(irqs) > 0 {
+					c.IRQ = irqs[0]
+				}
+				n.Config = c
+			}
 		case pcie.Compatible:
 			n.Name = "pcie0"
 			c, err := pcie.ConfigFromFDT(fn)
@@ -217,6 +258,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte) (extra [
 				continue
 			}
 			c.Keys, c.Names = keys, names
+			c.GadgetNCM = !bootArg(root, "godeep.ecm")
 			if c.I2C != "" {
 				n.Needs = append(n.Needs, c.I2C)
 			}
@@ -248,8 +290,18 @@ func bootEntropy(root *fdt.Node) string {
 
 // smcConfig resolves the SMC node: "smc" (ASC CPU control), "sram", and
 // its mailbox.
-func smcConfig(n *fdt.Node) any {
+func smcConfig(n *fdt.Node, shutdown chan<- struct{}) any {
 	var c smc.Config
+	if shutdown != nil {
+		c.OnEvent = func(ev smc.Event) {
+			if ev.Kind == smc.EventPowerButton && ev.Pressed {
+				select {
+				case shutdown <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}
 	reg := n.Reg()
 	for i, name := range n.Strings("reg-names") {
 		if i < len(reg) {

@@ -48,13 +48,23 @@ type Config struct {
 
 // Bus is the controller's service.
 type Bus struct {
-	reqs          chan *req
-	reads, errors atomic.Uint64
+	reqs                  chan *req
+	reads, writes, errors atomic.Uint64
 }
 
+type reqKind int
+
+const (
+	reqReadTI reqKind = iota
+	reqReadRaw
+	reqWrite
+)
+
 type req struct {
+	kind      reqKind
 	addr, reg byte
 	n         int
+	data      []byte
 	done      chan result
 }
 
@@ -64,9 +74,30 @@ type result struct {
 }
 
 // ReadReg reads register reg of the device at addr (7-bit): up to n data
-// bytes after the device's length byte.
+// bytes after the device's TI-style length byte (used by CD321x).
 func (b *Bus) ReadReg(ctx context.Context, addr, reg byte, n int) ([]byte, error) {
-	r := &req{addr: addr, reg: reg, n: n, done: make(chan result, 1)}
+	return b.do(ctx, &req{kind: reqReadTI, addr: addr, reg: reg, n: n, done: make(chan result, 1)})
+}
+
+// ReadRaw performs a standard I2C register read of n bytes starting at reg
+// on the 7-bit device address addr (no length-byte prefix).
+func (b *Bus) ReadRaw(ctx context.Context, addr, reg byte, n int) ([]byte, error) {
+	if n <= 0 || n > 255 {
+		return nil, fmt.Errorf("i2c: invalid read length %d", n)
+	}
+	return b.do(ctx, &req{kind: reqReadRaw, addr: addr, reg: reg, n: n, done: make(chan result, 1)})
+}
+
+// Write performs a standard I2C write of data to the 7-bit device address addr.
+func (b *Bus) Write(ctx context.Context, addr byte, data []byte) error {
+	if len(data) == 0 || len(data) > 255 {
+		return fmt.Errorf("i2c: invalid write length %d", len(data))
+	}
+	_, err := b.do(ctx, &req{kind: reqWrite, addr: addr, data: append([]byte(nil), data...), done: make(chan result, 1)})
+	return err
+}
+
+func (b *Bus) do(ctx context.Context, r *req) ([]byte, error) {
 	select {
 	case b.reqs <- r:
 	case <-ctx.Done():
@@ -81,7 +112,8 @@ func (b *Bus) ReadReg(ctx context.Context, addr, reg byte, n int) ([]byte, error
 }
 
 func (b *Bus) Devices() []string {
-	return []string{fmt.Sprintf("polled, %d reads, %d errors", b.reads.Load(), b.errors.Load())}
+	return []string{fmt.Sprintf("polled, %d reads, %d writes, %d errors",
+		b.reads.Load(), b.writes.Load(), b.errors.Load())}
 }
 
 // Driver returns the controller driver.
@@ -113,8 +145,19 @@ func Serve(ctx context.Context, d *dev.Device, r mmio.Regs) error {
 		case <-ctx.Done():
 			return nil
 		case q := <-b.reqs:
-			v, err := c.read(q.addr, q.reg, q.n)
-			b.reads.Add(1)
+			var v []byte
+			var err error
+			switch q.kind {
+			case reqReadTI:
+				v, err = c.read(q.addr, q.reg, q.n)
+				b.reads.Add(1)
+			case reqReadRaw:
+				v, err = c.readRaw(q.addr, q.reg, q.n)
+				b.reads.Add(1)
+			case reqWrite:
+				err = c.write(q.addr, q.data)
+				b.writes.Add(1)
+			}
 			if err != nil {
 				b.errors.Add(1)
 			}
@@ -162,6 +205,49 @@ func (c *ctl) read(addr, reg byte, n int) ([]byte, error) {
 		out = out[:length]
 	}
 	return out, nil
+}
+
+func (c *ctl) readRaw(addr, reg byte, n int) ([]byte, error) {
+	r := c.r
+	r.Write32(CONTROL, c.control|CONTROL_CLEAR_RX|CONTROL_CLEAR_TX)
+	r.Write32(STATUS, 0xffffffff)
+	r.Write32(FIFO_TX, TX_START|uint32(addr)<<1)
+	r.Write32(FIFO_TX, uint32(reg))
+	r.Write32(FIFO_TX, TX_START|uint32(addr)<<1|1)
+	r.Write32(FIFO_TX, TX_READ|TX_STOP|uint32(n))
+	out := make([]byte, 0, n)
+	for i := 0; i < n; i++ {
+		deadline := time.Now().Add(Timeout)
+		v := r.Read32(FIFO_RX)
+		for v&RX_EMPTY != 0 {
+			if time.Now().After(deadline) {
+				c.finish()
+				return nil, fmt.Errorf("i2c: %#x reg %#x: timeout after %d bytes", addr, reg, i)
+			}
+			time.Sleep(10 * time.Microsecond)
+			v = r.Read32(FIFO_RX)
+		}
+		out = append(out, byte(v))
+	}
+	if err := c.finish(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *ctl) write(addr byte, data []byte) error {
+	r := c.r
+	r.Write32(CONTROL, c.control|CONTROL_CLEAR_RX|CONTROL_CLEAR_TX)
+	r.Write32(STATUS, 0xffffffff)
+	r.Write32(FIFO_TX, TX_START|uint32(addr)<<1)
+	for i, b := range data {
+		w := uint32(b)
+		if i == len(data)-1 {
+			w |= TX_STOP
+		}
+		r.Write32(FIFO_TX, w)
+	}
+	return c.finish()
 }
 
 // finish waits for the transfer to end.
