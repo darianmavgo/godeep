@@ -58,12 +58,13 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 }
 
 // mountLabeled finds a FAT32 partition with the given volume label (writable or
-// read-only) and mounts it into fs under label if it is not already mounted.
+// read-only) and mounts it into fs under label if a real disk volume isn't
+// already mounted there.
 func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label string, log *klog.Log) bool {
 	if label == "" || mgr == nil || fs == nil {
 		return false
 	}
-	if _, err := fs.Open(ctx, label); err == nil {
+	if v, err := fs.Open(ctx, label); err == nil && v.Type() != "memfs" {
 		return true
 	}
 	for name, d := range vfs.Disks(mgr) {

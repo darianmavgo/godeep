@@ -121,6 +121,13 @@ type Options struct {
 	// BarMenu, if set, is called (on the compositor's goroutine) when the
 	// Omarchy badge at the far left of the top bar is clicked. Same rule as Keys.
 	BarMenu func()
+	// BarPower, if set, is called (on the compositor's goroutine) when the
+	// Power button at the far right of the top bar is clicked. Same rule as Keys.
+	BarPower func()
+	// OverlayClick, if set, is called (on the compositor's goroutine) when an
+	// open overlay is clicked: line is the 0-based index into overlayLines, or
+	// -1 if the click landed outside the overlay box. Same rule as Keys.
+	OverlayClick func(line int)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -167,6 +174,7 @@ type Manager struct {
 	overlayLines  []string
 	barWSRects    [10]image.Rectangle
 	barMenuRect   image.Rectangle
+	barPowerRect  image.Rectangle
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -817,6 +825,10 @@ func (m *Manager) handle(e input.Event) {
 	case input.Button:
 		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() {
 			m.handleBarClick(m.ptr)
+			return
+		}
+		if e.Down && e.Code == 0 && m.overlayTitle != "" {
+			m.handleOverlayClick(m.ptr)
 			return
 		}
 		w := m.under(m.ptr)

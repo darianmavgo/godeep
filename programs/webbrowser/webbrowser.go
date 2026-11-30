@@ -7,7 +7,6 @@ package webbrowser
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,8 +16,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"io/fs"
-	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -361,21 +358,31 @@ func RenderDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc 
 }
 
 func renderImageDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc *Document) error {
-	surf := disp.Surface()
-	w, h := surf.Width, surf.Height
+	size := disp.Size()
+	surf, err := disp.NewSurface(ctx, size.X, size.Y)
+	if err != nil {
+		return err
+	}
+	if err := disp.Show(ctx, surf); err != nil {
+		return err
+	}
+	f, err := font.UI(15)
+	if err != nil {
+		return err
+	}
+
 	bg := color.RGBA{0x1a, 0x1b, 0x26, 0xff}
 	barBg := color.RGBA{0x24, 0x28, 0x3b, 0xff}
 	fg := color.RGBA{0xc0, 0xca, 0xf5, 0xff}
 
-	gpu.FillRect(surf, 0, 0, w, h, bg)
-	gpu.FillRect(surf, 0, 0, w, 28, barBg)
-	face := font.Mono14()
-	face.DrawString(surf, 10, 6, doc.Title+" — q/Esc to exit", fg)
+	gpu.Fill(surf, surf.Bounds(), bg)
+	gpu.Fill(surf, image.Rect(0, 0, size.X, 28), barBg)
+	f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 10, 6, doc.Title+" — q/Esc to exit", font.Bold, fg)
 
 	img := doc.Image
 	b := img.Bounds()
 	iw, ih := b.Dx(), b.Dy()
-	availW, availH := w, h-28
+	availW, availH := size.X, size.Y-28
 	ox := (availW - iw) / 2
 	oy := 28 + (availH-ih)/2
 	if ox < 0 {
@@ -384,54 +391,71 @@ func renderImageDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 	if oy < 28 {
 		oy = 28
 	}
-	for y := 0; y < ih && oy+y < h; y++ {
-		for x := 0; x < iw && ox+x < w; x++ {
+	pix := surf.Pix()
+	stride := surf.Stride()
+	for y := 0; y < ih && oy+y < size.Y; y++ {
+		for x := 0; x < iw && ox+x < size.X; x++ {
 			r, g, bl, a := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
 			if a > 0 {
-				surf.Set(ox+x, oy+y, color.RGBA{uint8(r >> 8), uint8(g >> 8), uint8(bl >> 8), uint8(a >> 8)})
+				off := (oy+y)*stride + (ox+x)*4
+				if off+3 < len(pix) {
+					pix[off+0] = uint8(bl >> 8)
+					pix[off+1] = uint8(g >> 8)
+					pix[off+2] = uint8(r >> 8)
+					pix[off+3] = uint8(a >> 8)
+				}
 			}
 		}
 	}
-	if err := disp.Flush(ctx, 0, 0, w, h); err != nil {
+	if err := surf.Present(ctx, surf.Bounds()); err != nil {
 		return err
 	}
 	return waitExit(ctx, keys)
 }
 
 func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc *Document) error {
-	surf := disp.Surface()
-	w, h := surf.Width, surf.Height
-	face := font.Mono14()
-	lineH := face.Height() + 4
-	barH := lineH + 12
-	rows := (h - barH - 8) / lineH
-	if rows < 1 {
-		rows = 1
+	size := disp.Size()
+	surf, err := disp.NewSurface(ctx, size.X, size.Y)
+	if err != nil {
+		return err
 	}
+	if err := disp.Show(ctx, surf); err != nil {
+		return err
+	}
+	f, err := font.UI(15)
+	if err != nil {
+		return err
+	}
+
+	lineH := f.Height + 6
+	barH := lineH + 12
+	rows := max(1, (size.Y-barH-8)/lineH)
 
 	bg := color.RGBA{0x1a, 0x1b, 0x26, 0xff}
 	barBg := color.RGBA{0x24, 0x28, 0x3b, 0xff}
 	fg := color.RGBA{0xc0, 0xca, 0xf5, 0xff}
 	headFg := color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
-	linkFg := color.RGBA{0x9e, 0xce, 0x6a, 0xff}
+	linkFg := color.RGBA{0x7d, 0xcf, 0xff, 0xff}
 
 	scroll := 0
 	draw := func() error {
-		gpu.FillRect(surf, 0, 0, w, h, bg)
-		gpu.FillRect(surf, 0, 0, w, barH, barBg)
+		gpu.Fill(surf, surf.Bounds(), bg)
+		gpu.Fill(surf, image.Rect(0, 0, size.X, barH), barBg)
 		hdr := fmt.Sprintf(" %s [%s] (%d/%d) — j/k scroll, q/Esc quit", doc.Title, doc.Kind, scroll+1, max(len(doc.Lines), 1))
-		face.DrawString(surf, 8, 6, hdr, headFg)
+		f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 8, 6, hdr, font.Bold, headFg)
 		for i := 0; i < rows && scroll+i < len(doc.Lines); i++ {
 			l := doc.Lines[scroll+i]
 			c := fg
+			st := font.Regular
 			if l.Heading {
 				c = headFg
+				st = font.Bold
 			} else if l.Link {
 				c = linkFg
 			}
-			face.DrawString(surf, 12, barH+6+i*lineH, l.Text, c)
+			f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 12, barH+6+i*lineH, l.Text, st, c)
 		}
-		return disp.Flush(ctx, 0, 0, w, h)
+		return surf.Present(ctx, surf.Bounds())
 	}
 
 	if err := draw(); err != nil {
@@ -496,49 +520,19 @@ func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 }
 
-// mainProc is the godeep kernel prog.Program entry point.
-func mainProc(ctx context.Context, p *proc.Proc) error {
-	if len(p.Args) < 1 {
-		return errors.New("usage: webbrowser URL|PATH")
+// mainProc is the godeep kernel prog.Program entry point. It renders content
+// piped on Stdin (e.g. `cat index.html | webbrowser index.html`). For direct
+// VFS/URL access with GPU rendering, use the shell `open` or `browse` builtins.
+func mainProc(_ context.Context, p *proc.Proc) error {
+	target := "stdin"
+	if len(p.Args) > 0 {
+		target = p.Args[0]
 	}
-	target := p.Args[0]
-
-	readLocal := func(path string) ([]byte, error) {
-		if p.NS == nil {
-			return nil, errors.New("webbrowser: no VFS namespace")
-		}
-		f, rel, err := p.NS.Resolve(path)
-		if err != nil {
-			return nil, err
-		}
-		return fs.ReadFile(f, rel)
+	raw, err := io.ReadAll(io.LimitReader(p.Stdin, 16<<20))
+	if err != nil {
+		return err
 	}
-
-	fetchHTTP := func(ctx context.Context, u string) ([]byte, error) {
-		if p.Net == nil {
-			return nil, errors.New("webbrowser: no network capability")
-		}
-		tr := &http.Transport{
-			DialContext: func(dctx context.Context, _, addr string) (net.Conn, error) {
-				return p.Net.Dial(dctx, "tcp", addr)
-			},
-			TLSClientConfig: &tls.Config{},
-		}
-		c := &http.Client{Timeout: 20 * time.Second, Transport: tr}
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("User-Agent", "godeep-webbrowser/0.1")
-		resp, err := c.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	}
-
-	doc, err := Open(ctx, target, readLocal, fetchHTTP)
+	doc, err := DetectAndParse(target, raw)
 	if err != nil {
 		return err
 	}

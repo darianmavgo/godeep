@@ -587,7 +587,19 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 	}
 	m.drawBarText((m.size.X-clockW)/2, textY, clock, th.BarFG, r)
 
-	// Right: layout mode & shortcut hint.
+	// Right: layout mode, shortcut hint, and clickable Power pill.
+	powerLabel := "Power"
+	powerTextW := len(powerLabel) * 8 * s
+	if f != nil {
+		powerTextW = f.Width(powerLabel)
+	}
+	powerPad := 8 * s
+	powerW := powerTextW + 2*powerPad
+	powerX := m.size.X - powerW - 8*s
+	m.barPowerRect = image.Rect(powerX, 3*s, powerX+powerW, th.TopBarH-3*s)
+	gpu.Fill(m.screen, m.barPowerRect.Intersect(r), th.TitleFocus)
+	m.drawBarText(powerX+powerPad, textY, powerLabel, th.Close, r)
+
 	mode := "TILE"
 	if m.gapsOff {
 		mode = "NO-GAPS"
@@ -599,7 +611,7 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 	if f != nil {
 		rightW = f.Width(right)
 	}
-	m.drawBarText(m.size.X-rightW-10*s, textY, right, th.BarFG, r)
+	m.drawBarText(powerX-rightW-12*s, textY, right, th.BarFG, r)
 }
 
 func (m *Manager) drawBarText(x, y int, str string, c color.RGBA, clip image.Rectangle) {
@@ -615,6 +627,10 @@ func (m *Manager) handleBarClick(p image.Point) {
 		m.opt.BarMenu()
 		return
 	}
+	if p.In(m.barPowerRect) && m.opt.BarPower != nil {
+		m.opt.BarPower()
+		return
+	}
 	for i, r := range m.barWSRects {
 		if p.In(r) {
 			m.switchWorkspace(i + 1)
@@ -623,32 +639,58 @@ func (m *Manager) handleBarClick(p image.Point) {
 	}
 }
 
-func (m *Manager) drawOverlay(clip image.Rectangle) {
+func (m *Manager) overlayLayout() (box, inner image.Rectangle, hdrH, lineH, linesY int) {
 	th := m.th
 	s := th.Scale
-	lineH := 20 * s
+	lineH = 20 * s
 	if th.Font != nil {
 		lineH = th.Font.Height + 6*s
 	}
 	w := min(m.size.X-40*s, 540*s)
 	h := min(m.size.Y-60*s, (len(m.overlayLines)+3)*lineH+24*s)
-	box := image.Rect((m.size.X-w)/2, (m.size.Y-h)/2, (m.size.X+w)/2, (m.size.Y+h)/2)
+	box = image.Rect((m.size.X-w)/2, (m.size.Y-h)/2, (m.size.X+w)/2, (m.size.Y+h)/2)
+	inner = box.Inset(th.BorderW)
+	hdrH = lineH + 8*s
+	linesY = inner.Min.Y + hdrH + 8*s
+	return
+}
+
+func (m *Manager) handleOverlayClick(p image.Point) {
+	if m.opt.OverlayClick == nil {
+		return
+	}
+	box, inner, _, lineH, linesY := m.overlayLayout()
+	if !p.In(box) {
+		m.opt.OverlayClick(-1)
+		return
+	}
+	if p.Y < linesY || p.Y >= inner.Max.Y || lineH <= 0 {
+		return
+	}
+	idx := (p.Y - linesY) / lineH
+	if idx >= 0 && idx < len(m.overlayLines) {
+		m.opt.OverlayClick(idx)
+	}
+}
+
+func (m *Manager) drawOverlay(clip image.Rectangle) {
+	th := m.th
+	s := th.Scale
+	box, inner, hdrH, lineH, linesY := m.overlayLayout()
 	if !box.Overlaps(clip) {
 		return
 	}
 	// Border + background.
 	m.fillGradientBorder(box, clip, th.BorderFocus, th.BorderFocus2)
-	inner := box.Inset(th.BorderW)
 	gpu.Fill(m.screen, inner.Intersect(clip), th.BarBG)
 
 	// Header strip.
-	hdrH := lineH + 8*s
 	hdr := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+hdrH)
 	gpu.Fill(m.screen, hdr.Intersect(clip), th.TitleFocus)
 	m.drawBarText(hdr.Min.X+14*s, hdr.Min.Y+6*s, m.overlayTitle, th.BarAccent, inner.Intersect(clip))
 
 	// Lines (tab-separated lines render as two aligned columns).
-	y := hdr.Max.Y + 8*s
+	y := linesY
 	col2X := inner.Min.X + 210*s
 	for _, line := range m.overlayLines {
 		if y+lineH > inner.Max.Y {

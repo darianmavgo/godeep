@@ -248,7 +248,10 @@ var omarchyCheatSheet = []string{
 	"macOS Shortcuts (preserved):",
 	"  Cmd+N / Cmd+Return      New terminal",
 	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
-	"  Cmd+Q                   Quit: shut down, restart, console",
+	"  Cmd+Q                   Quit / Power dialog (shut down, restart, console)",
+	"  Shift+Cmd+Q             Quit desktop immediately (to console)",
+	"  Opt+Cmd+Esc             Force quit desktop UI (to console)",
+	"  Ctrl+Opt+Cmd+Q          Shut down godeep immediately",
 	"  Cmd+` / Cmd+Tab         Cycle windows (Shift: reverse)",
 	"  Cmd+M / Shift+Cmd+M     Minimize / Restore all",
 	"  Cmd+H / Opt+Cmd+H       Hide / Hide others",
@@ -270,16 +273,19 @@ var omarchyCheatSheet = []string{
 }
 
 var omarchyMenuLines = []string{
-	"Mavgo Quick Actions:",
+	"Mavgo Quick Actions (click an item or press shortcut):",
 	"  Super+Return / Super+N\tOpen new terminal",
 	"  Super+1..0\tSwitch workspace",
 	"  Super+T\tToggle tile / float",
 	"  Super+J\tFlip horizontal / vertical split",
 	"  Super+G\tToggle gaps on / off",
 	"  Super+K\tShow full keybindings cheat sheet",
-	"  Super+Q\tQuit: shut down, restart, console",
 	"",
-	"Press Esc or Super+Space to close.",
+	"  Shift+Cmd+Q / Opt+Cmd+Esc\tQuit Desktop (console)",
+	"  Cmd+Q -> R\tRestart...",
+	"  Ctrl+Opt+Cmd+Q\tShut Down...",
+	"",
+	"Press Esc or click outside to close.",
 }
 
 // runDesktop runs the desktop on d with keys as the keyboard and n
@@ -353,8 +359,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					} else {
 						act("close", 0, false)
 					}
-				case 0x14: // Cmd+Q: the quit screen (shut down, restart, console)
-					act("quit_ask", 0, false)
+				case 0x14: // Cmd+Q: quit dialog; Shift+Cmd+Q: quit UI; Ctrl+Opt+Cmd+Q: shut down
+					if ctrl && alt {
+						act("halt", 0, false)
+					} else if shift {
+						act("quit", 0, false)
+					} else {
+						act("quit_ask", 0, false)
+					}
 				case 0x35, 0x2b: // Cmd+` / Cmd+Tab: cycle windows (Shift reverses)
 					if shift {
 						act("cycle", -1, false)
@@ -446,14 +458,20 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 					act("help", 0, false)
 				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
 					act("menu", 0, false)
-				case 0x29: // Super+Escape: toggle Omarchy menu / dismiss overlay
-					act("menu", 0, false)
+				case 0x29: // Opt+Cmd+Esc: force quit UI; Super+Escape: toggle Mavgo menu
+					if alt {
+						act("quit", 0, false)
+					} else {
+						act("menu", 0, false)
+					}
 				}
 			}
 			return true // Cmd/Super combinations are the desktop's
 		},
-		Desktop: func(image.Point) { act("new", 0, false) },
-		BarMenu: func() { act("menu", 0, false) },
+		Desktop:      func(image.Point) { act("new", 0, false) },
+		BarMenu:      func() { act("menu", 0, false) },
+		BarPower:     func() { act("quit_ask", 0, false) },
+		OverlayClick: func(line int) { act("overlay_click", line, false) },
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
@@ -598,6 +616,61 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				if overlayKind != "" {
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
+				}
+			case "overlay_click":
+				if a.arg < 0 {
+					quitting.Store(false)
+					if overlayKind != "" {
+						overlayKind = ""
+						_ = dk.m.ClearOverlay(ctx)
+					}
+					break
+				}
+				switch overlayKind {
+				case "quit":
+					if dk.canPower() {
+						switch a.arg {
+						case 0:
+							if err := dk.power(ctx, "halt"); err != nil {
+								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+							}
+						case 1:
+							if err := dk.power(ctx, "reboot"); err != nil {
+								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+							}
+						case 2:
+							return nil
+						case 3:
+							quitting.Store(false)
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+						}
+					} else {
+						switch a.arg {
+						case 0:
+							return nil
+						case 1:
+							quitting.Store(false)
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+						}
+					}
+				case "menu":
+					switch a.arg {
+					case 1: // Open new terminal
+						overlayKind = ""
+						_ = dk.m.ClearOverlay(ctx)
+						dk.open(ctx)
+					case 6: // Keybindings cheat sheet
+						overlayKind = "help"
+						_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
+					case 8: // Quit Desktop (console)
+						return nil
+					case 9, 10: // Restart... / Shut Down... -> Quit confirmation dialog
+						overlayKind = "quit"
+						quitting.Store(true)
+						_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+					}
 				}
 			case "paste":
 				if t := dk.focused(ctx); t != nil {

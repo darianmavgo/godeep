@@ -150,7 +150,12 @@ func Boot(ctx context.Context, b Board) error {
 	if dataLabel == "" {
 		dataLabel = "GODEEPDATA"
 	}
-	mountLabeled(ctx, mgr, env.FS, dataLabel, nil)
+	if !mountLabeled(ctx, mgr, env.FS, dataLabel, nil) {
+		// Virtual fallback drive so /Volumes/GODEEPDATA is always mounted by
+		// default (e.g. Parallels without an NVMe disk); replaced automatically
+		// by mountLabeled if a real GODEEPDATA partition appears later.
+		env.FS.Mount(dataLabel, memfs.New(dataLabel))
+	}
 	env.Ports = ipc.NewNamespace()
 	defer env.TTY.Close()
 	env.Log = klog.New(env.TTY, 0)
