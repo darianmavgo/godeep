@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoDeep WebBrowser</title>
+<style>
+  :root {
+    --chrome-bg: #1e1f29;
+    --tab-bg: #1e1f29;
+    --tab-hover: #2a2c3b;
+    --tab-active: #2d3042;
+    --toolbar-bg: #2d3042;
+    --omnibox-bg: #1a1b26;
+    --omnibox-focus: #161722;
+    --viewport-bg: #1a1b26;
+    --border: #3b3f54;
+    --text: #c0caf5;
+    --muted: #787c99;
+    --accent: #7aa2f7;
+    --green: #9ece6a;
+    --danger: #f7768e;
+    --radius-tab: 10px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--chrome-bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    overflow: hidden;
+  }
+  gd-browser {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+  }
+</style>
+</head>
+<body>
+<gd-browser></gd-browser>
+
+<script>
+// <gd-tab-strip>: Chromium-style curved top tab bar.
+class GdTabStrip extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._tabs = [];
+    this._activeId = null;
+  }
+  setData(tabs, activeId) {
+    this._tabs = tabs;
+    this._activeId = activeId;
+    this.render();
+  }
+  render() {
+    const tabsHtml = this._tabs.map(t => {
+      const active = t.id === this._activeId ? 'active' : '';
+      const badge = t.kind ? `<span class="badge">${t.kind}</span>` : '';
+      return `
+        <div class="tab ${active}" data-id="${t.id}" title="${escapeHtml(t.target || 'New Tab')}">
+          <span class="icon">${iconFor(t.kind)}</span>
+          <span class="title">${escapeHtml(t.title || 'New Tab')}</span>
+          ${badge}
+          <button class="close" data-close="${t.id}" title="Close tab (Ctrl+W)">×</button>
+        </div>
+      `;
+    }).join('');
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: flex;
+          align-items: flex-end;
+          height: 40px;
+          padding: 6px 10px 0 10px;
+          background: var(--chrome-bg);
+          user-select: none;
+          gap: 2px;
+          overflow-x: auto;
+        }
+        .tab {
+          position: relative;
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          height: 34px;
+          min-width: 120px;
+          max-width: 230px;
+          flex: 1 1 180px;
+          padding: 0 10px 0 12px;
+          border-radius: var(--radius-tab) var(--radius-tab) 0 0;
+          background: var(--tab-bg);
+          color: var(--muted);
+          font-size: 12.5px;
+          cursor: pointer;
+          transition: background 0.12s ease, color 0.12s ease;
+        }
+        .tab:hover { background: var(--tab-hover); color: var(--text); }
+        .tab.active {
+          background: var(--tab-active);
+          color: var(--text);
+          font-weight: 500;
+          z-index: 2;
+        }
+        .tab.active::before, .tab.active::after {
+          content: "";
+          position: absolute;
+          bottom: 0;
+          width: 10px;
+          height: 10px;
+          pointer-events: none;
+        }
+        .tab.active::before {
+          left: -10px;
+          background: radial-gradient(circle at 0 0, transparent 10px, var(--tab-active) 10.5px);
+        }
+        .tab.active::after {
+          right: -10px;
+          background: radial-gradient(circle at 10px 0, transparent 10px, var(--tab-active) 10.5px);
+        }
+        .icon { font-size: 13px; flex-shrink: 0; }
+        .title {
+          flex: 1;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .badge {
+          font-size: 9.5px;
+          text-transform: uppercase;
+          padding: 1px 5px;
+          border-radius: 4px;
+          background: rgba(122, 162, 247, 0.16);
+          color: var(--accent);
+          flex-shrink: 0;
+        }
+        .close {
+          border: none;
+          background: transparent;
+          color: inherit;
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          font-size: 14px;
+          line-height: 1;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+        .close:hover { background: rgba(255,255,255,0.12); color: var(--text); }
+        .new-tab {
+          border: none;
+          background: transparent;
+          color: var(--muted);
+          width: 28px;
+          height: 28px;
+          margin: 0 0 3px 4px;
+          border-radius: 50%;
+          font-size: 18px;
+          line-height: 1;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .new-tab:hover { background: var(--tab-hover); color: var(--text); }
+      </style>
+      ${tabsHtml}
+      <button class="new-tab" title="New Tab (Ctrl+T)">+</button>
+    `;
+
+    this.shadowRoot.querySelectorAll('.tab').forEach(el => {
+      el.addEventListener('click', e => {
+        if (e.target.closest('.close')) return;
+        this.dispatchEvent(new CustomEvent('tab-select', { detail: Number(el.dataset.id) }));
+      });
+    });
+    this.shadowRoot.querySelectorAll('.close').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        this.dispatchEvent(new CustomEvent('tab-close', { detail: Number(btn.dataset.close) }));
+      });
+    });
+    this.shadowRoot.querySelector('.new-tab').addEventListener('click', () => {
+      this.dispatchEvent(new CustomEvent('tab-new'));
+    });
+  }
+}
+
+// <gd-omnibox>: Chromium-style navigation bar and rounded URL/local-path pill.
+class GdOmnibox extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this.render();
+  }
+  setState({ target, canBack, canForward, kind, loading }) {
+    const input = this.shadowRoot.querySelector('input');
+    if (document.activeElement !== this && input) {
+      input.value = target || '';
+    }
+    this.shadowRoot.querySelector('#back').disabled = !canBack;
+    this.shadowRoot.querySelector('#fwd').disabled = !canForward;
+    const pill = this.shadowRoot.querySelector('.kind-pill');
+    pill.textContent = loading ? 'LOADING' : (kind || 'LOCAL / WEB').toUpperCase();
+  }
+  focusInput() {
+    const input = this.shadowRoot.querySelector('input');
+    if (input) { input.focus(); input.select(); }
+  }
+  render() {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          height: 44px;
+          padding: 0 10px;
+          background: var(--toolbar-bg);
+          border-bottom: 1px solid var(--border);
+        }
+        button {
+          border: none;
+          background: transparent;
+          color: var(--text);
+          width: 30px;
+          height: 30px;
+          border-radius: 50%;
+          font-size: 15px;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        button:hover:not(:disabled) { background: rgba(255,255,255,0.08); }
+        button:disabled { color: var(--muted); opacity: 0.45; cursor: default; }
+        form {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          background: var(--omnibox-bg);
+          border: 1px solid transparent;
+          border-radius: 999px;
+          height: 30px;
+          padding: 0 12px;
+          gap: 8px;
+        }
+        form:focus-within {
+          background: var(--omnibox-focus);
+          border-color: var(--accent);
+        }
+        .kind-pill {
+          font-size: 10px;
+          font-weight: 600;
+          letter-spacing: 0.04em;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: rgba(158, 206, 106, 0.14);
+          color: var(--green);
+          flex-shrink: 0;
+        }
+        input {
+          flex: 1;
+          border: none;
+          outline: none;
+          background: transparent;
+          color: var(--text);
+          font-size: 13px;
+          font-family: var(--font-ui);
+        }
+        input::placeholder { color: var(--muted); }
+      </style>
+      <button id="back" title="Back">←</button>
+      <button id="fwd" title="Forward">→</button>
+      <button id="reload" title="Reload">↻</button>
+      <form id="nav-form">
+        <span class="kind-pill">LOCAL / WEB</span>
+        <input type="text" placeholder="Enter URL (https://...) or local file path (README.md, /path/to/file.png, app.db)" />
+      </form>
+    `;
+    this.shadowRoot.querySelector('#back').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-back')));
+    this.shadowRoot.querySelector('#fwd').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-forward')));
+    this.shadowRoot.querySelector('#reload').addEventListener('click', () => this.dispatchEvent(new CustomEvent('nav-reload')));
+    this.shadowRoot.querySelector('#nav-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const val = this.shadowRoot.querySelector('input').value.trim();
+      if (val) this.dispatchEvent(new CustomEvent('nav-go', { detail: val }));
+    });
+  }
+}
+
+// <gd-viewport>: Renders New Tab Page or decoded local/web documents.
+class GdViewport extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+  }
+  setTab(tab) {
+    if (!tab || !tab.target) {
+      this.renderNewTab();
+      return;
+    }
+    if (tab.loading) {
+      this.renderStatus(`Loading ${tab.target}…`);
+      return;
+    }
+    if (tab.error) {
+      this.renderStatus(`Error opening ${tab.target}: ${tab.error}`, true);
+      return;
+    }
+    const doc = tab.doc;
+    if (!doc) {
+      this.renderNewTab();
+      return;
+    }
+    if (doc.kind === 'image' && doc.imageDataUrl) {
+      this.shadowRoot.innerHTML = `
+        <style>
+          :host { flex: 1; display: flex; flex-direction: column; overflow: auto; background: var(--viewport-bg); padding: 24px; align-items: center; }
+          .meta { color: var(--muted); font-size: 12.5px; margin-bottom: 16px; }
+          img { max-width: 100%; max-height: calc(100vh - 160px); border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,0.45); background: #111; }
+        </style>
+        <div class="meta">${escapeHtml(doc.title)}</div>
+        <img src="${doc.imageDataUrl}" alt="${escapeHtml(doc.title)}" />
+      `;
+      return;
+    }
+    const linesHtml = (doc.lines || []).map(l => {
+      const cls = l.heading ? 'heading' : (l.link ? 'link' : 'line');
+      return `<div class="${cls}">${escapeHtml(l.text || ' ')}</div>`;
+    }).join('');
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { flex: 1; display: block; overflow: auto; background: var(--viewport-bg); padding: 24px 36px; }
+        .doc { max-width: 920px; margin: 0 auto; line-height: 1.65; font-size: 14.5px; }
+        .doc-title { font-size: 22px; font-weight: 700; color: var(--accent); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+        .heading { font-size: 16.5px; font-weight: 600; color: var(--accent); margin: 14px 0 4px; }
+        .link { color: var(--green); }
+        .line { white-space: pre-wrap; font-family: ${doc.kind === 'text' ? 'var(--font-mono)' : 'var(--font-ui)'}; }
+      </style>
+      <div class="doc">
+        <div class="doc-title">${escapeHtml(doc.title)}</div>
+        ${linesHtml}
+      </div>
+    `;
+  }
+  renderStatus(msg, isErr = false) {
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--viewport-bg); color: ${isErr ? 'var(--danger)' : 'var(--muted)'}; font-size: 14px; padding: 24px; }
+      </style>
+      <div>${escapeHtml(msg)}</div>
+    `;
+  }
+  renderNewTab() {
+    const shortcuts = [
+      { label: 'README.md', target: 'README.md', desc: 'Local Markdown' },
+      { label: 'docs/webbrowser.md', target: 'docs/webbrowser.md', desc: 'Browser Architecture' },
+      { label: 'go.mod', target: 'go.mod', desc: 'Module Manifest' },
+      { label: 'example.com', target: 'https://example.com', desc: 'Web Page' }
+    ];
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--viewport-bg); padding: 32px; }
+        h1 { font-size: 28px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+        p { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; width: 100%; max-width: 740px; }
+        .card {
+          background: var(--toolbar-bg);
+          border: 1px solid var(--border);
+          border-radius: 12px;
+          padding: 16px;
+          cursor: pointer;
+          transition: transform 0.12s ease, border-color 0.12s ease;
+        }
+        .card:hover { transform: translateY(-2px); border-color: var(--accent); }
+        .card-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+        .card-desc { font-size: 12px; color: var(--muted); }
+      </style>
+      <h1>GoDeep WebBrowser</h1>
+      <p>Pure-Go default renderer for local files (HTML, Images, PDF, SQLite3, Text) and the Web</p>
+      <div class="grid">
+        ${shortcuts.map(s => `
+          <div class="card" data-target="${escapeHtml(s.target)}">
+            <div class="card-title">${escapeHtml(s.label)}</div>
+            <div class="card-desc">${escapeHtml(s.desc)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    this.shadowRoot.querySelectorAll('.card').forEach(c => {
+      c.addEventListener('click', () => {
+        this.dispatchEvent(new CustomEvent('open-target', { detail: c.dataset.target }));
+      });
+    });
+  }
+}
+
+// <gd-browser>: Root Chromium-like tabbed browser controller.
+class GdBrowser extends HTMLElement {
+  constructor() {
+    super();
+    this._nextId = 1;
+    this._tabs = [];
+    this._activeId = null;
+  }
+  connectedCallback() {
+    this.innerHTML = `<gd-tab-strip></gd-tab-strip><gd-omnibox></gd-omnibox><gd-viewport></gd-viewport>`;
+    this.strip = this.querySelector('gd-tab-strip');
+    this.omnibox = this.querySelector('gd-omnibox');
+    this.viewport = this.querySelector('gd-viewport');
+
+    this.strip.addEventListener('tab-select', e => { this._activeId = e.detail; this.sync(); });
+    this.strip.addEventListener('tab-close', e => this.closeTab(e.detail));
+    this.strip.addEventListener('tab-new', () => this.newTab());
+
+    this.omnibox.addEventListener('nav-go', e => this.navigate(e.detail));
+    this.omnibox.addEventListener('nav-back', () => this.goHistory(-1));
+    this.omnibox.addEventListener('nav-forward', () => this.goHistory(1));
+    this.omnibox.addEventListener('nav-reload', () => {
+      const t = this.activeTab();
+      if (t && t.target) this.loadTab(t, t.target, false);
+    });
+    this.viewport.addEventListener('open-target', e => this.navigate(e.detail));
+
+    window.addEventListener('keydown', e => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 't') { e.preventDefault(); this.newTab(); }
+      else if (mod && e.key.toLowerCase() === 'w') { e.preventDefault(); if (this._activeId) this.closeTab(this._activeId); }
+      else if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); this.omnibox.focusInput(); }
+    });
+
+    this.newTab();
+  }
+  activeTab() {
+    return this._tabs.find(t => t.id === this._activeId) || null;
+  }
+  newTab(target = '') {
+    const tab = { id: this._nextId++, title: 'New Tab', target: '', kind: '', history: [], histIdx: -1, doc: null, loading: false, error: '' };
+    this._tabs.push(tab);
+    this._activeId = tab.id;
+    this.sync();
+    if (target) this.loadTab(tab, target, true);
+    else this.omnibox.focusInput();
+  }
+  closeTab(id) {
+    const idx = this._tabs.findIndex(t => t.id === id);
+    if (idx === -1) return;
+    this._tabs.splice(idx, 1);
+    if (this._tabs.length === 0) { this.newTab(); return; }
+    if (this._activeId === id) {
+      this._activeId = this._tabs[Math.min(idx, this._tabs.length - 1)].id;
+    }
+    this.sync();
+  }
+  navigate(target) {
+    const tab = this.activeTab();
+    if (tab) this.loadTab(tab, target, true);
+  }
+  goHistory(delta) {
+    const tab = this.activeTab();
+    if (!tab) return;
+    const next = tab.histIdx + delta;
+    if (next < 0 || next >= tab.history.length) return;
+    tab.histIdx = next;
+    this.loadTab(tab, tab.history[next], false);
+  }
+  async loadTab(tab, target, pushHistory) {
+    tab.target = target;
+    tab.loading = true;
+    tab.error = '';
+    if (pushHistory) {
+      tab.history = tab.history.slice(0, tab.histIdx + 1);
+      tab.history.push(target);
+      tab.histIdx = tab.history.length - 1;
+    }
+    this.sync();
+    try {
+      const res = await fetch('/api/open?target=' + encodeURIComponent(target));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.statusText);
+      tab.doc = data;
+      tab.title = data.title || target;
+      tab.kind = data.kind || '';
+    } catch (err) {
+      tab.error = err.message || String(err);
+      tab.title = target;
+    } finally {
+      tab.loading = false;
+      this.sync();
+    }
+  }
+  sync() {
+    this.strip.setData(this._tabs, this._activeId);
+    const t = this.activeTab();
+    this.omnibox.setState({
+      target: t ? t.target : '',
+      canBack: t ? t.histIdx > 0 : false,
+      canForward: t ? t.histIdx < t.history.length - 1 : false,
+      kind: t ? t.kind : '',
+      loading: t ? t.loading : false,
+    });
+    this.viewport.setTab(t);
+  }
+}
+
+function iconFor(kind) {
+  switch (kind) {
+    case 'html': return '🌐';
+    case 'image': return '🖼️';
+    case 'pdf': return '📄';
+    case 'sqlite3': return '🗄️';
+    case 'text': return '📝';
+    default: return '✦';
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+
+customElements.define('gd-tab-strip', GdTabStrip);
+customElements.define('gd-omnibox', GdOmnibox);
+customElements.define('gd-viewport', GdViewport);
+customElements.define('gd-browser', GdBrowser);
+</script>
+</body>
+</html>
