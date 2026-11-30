@@ -75,3 +75,58 @@ func TestLockedAndFault(t *testing.T) {
 		t.Fatalf("Fault = %q", got)
 	}
 }
+
+func TestDynamicIOMMU(t *testing.T) {
+	mem := make([]byte, 8<<20)
+	a := dma.New(dma.Region{Base: base, Mem: mem})
+	f := mmio.NewFake()
+	iommu, err := NewIOMMU(f, 2, a, 0x2000_0000, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer iommu.Close()
+
+	b1, err := a.Alloc(PageSize, PageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b1.Free()
+	b2, err := a.Alloc(2*PageSize, PageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b2.Free()
+
+	iova1, err := iommu.Map(b1, dma.Bidirectional)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iova2, err := iommu.Map(b2, dma.ToDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ttbr := f.Get(TTBR0 + 16*2)
+	if got := walk(t, mem, ttbr, iova1); got != b1.Phys {
+		t.Fatalf("iova1 %#x -> %#x, want %#x", iova1, got, b1.Phys)
+	}
+	if got := walk(t, mem, ttbr, iova2+PageSize+128); got != b2.Phys+PageSize+128 {
+		t.Fatalf("iova2+page -> %#x, want %#x", got, b2.Phys+PageSize+128)
+	}
+	if err := iommu.Unmap(iova1, PageSize); err != nil {
+		t.Fatal(err)
+	}
+	// Recycled slot should be reused on next Map.
+	iova3, err := iommu.Map(b1, dma.FromDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iova3 != iova1 {
+		t.Fatalf("recycled IOVA = %#x, want %#x", iova3, iova1)
+	}
+	if err := iommu.Unmap(iova3, PageSize); err != nil {
+		t.Fatal(err)
+	}
+	if err := iommu.Unmap(iova2, 2*PageSize); err != nil {
+		t.Fatal(err)
+	}
+}

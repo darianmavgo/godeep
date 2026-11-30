@@ -88,3 +88,45 @@ func TestFromFDT(t *testing.T) {
 		t.Fatal("pin 300 accepted on a 255-pin block")
 	}
 }
+
+func TestGPIOInterrupts(t *testing.T) {
+	f := mmio.NewFake()
+	var w1c []uint32
+	f.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
+		if off >= IRQ_STATUS_BASE {
+			w1c = append(w1c, v)
+			f.Set(off, f.Get(off)&^v)
+			return true
+		}
+		return false
+	}
+	b := Block{f}
+	b.EnableIRQ(6, 1, MODE_IN_IRQ_LO)
+	if v := f.Get(reg(6)); v != INPUT_ENABLE|MODE_IN_IRQ_LO<<1|1<<IRQ_GROUP_SHIFT {
+		t.Fatalf("pin 6 cfg = %#x", v)
+	}
+
+	off, bit := irqStatusReg(1, 6)
+	f.Set(off, bit|1<<10)
+	if !b.PendingIRQ(1, 6) {
+		t.Fatal("pin 6 should be pending")
+	}
+	var fired []int
+	n := b.DrainGroup(1, 32, func(pin int) { fired = append(fired, pin) })
+	if n != 2 || len(fired) != 2 || fired[0] != 6 || fired[1] != 10 {
+		t.Fatalf("DrainGroup = %d, %v", n, fired)
+	}
+	if b.PendingIRQ(1, 6) {
+		t.Fatal("pin 6 still pending after DrainGroup")
+	}
+	b.DisableIRQ(6)
+	if v := (f.Get(reg(6)) & MODE) >> 1; v != MODE_IN_IRQ_OFF {
+		t.Fatalf("mode after DisableIRQ = %d", v)
+	}
+	// Every W1C write must touch a single bit.
+	for _, mask := range w1c {
+		if mask == 0 || mask&(mask-1) != 0 {
+			t.Fatalf("non-single-bit W1C write: %#x", mask)
+		}
+	}
+}

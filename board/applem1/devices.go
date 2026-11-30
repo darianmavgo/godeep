@@ -13,6 +13,7 @@ import (
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
@@ -172,6 +173,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				continue
 			}
 			n.Config = i2c.Config{Power: doms}
+		case cd321x.Compatible, cd321x.CompatibleTI, cd321x.CompatibleUSBC:
+			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
+				n.Config = fmt.Errorf("cd321x: incomplete node %s", fn.Path)
+				continue
+			}
+			n.Needs = append(n.Needs, fn.Parent.Name)
+			n.Config = cd321x.Config{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
 		case tmp103.Compatible, tmp103.CompatibleApple:
 			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
 				n.Config = fmt.Errorf("tmp103: incomplete node %s", fn.Path)
@@ -184,7 +192,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := ans.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
-				c.Writes = ssdWrites
+				c.Writes = ssdWrites || bootArg(root, "godeep.ssdwrites")
 				n.Config = c
 			}
 		case smc.Compatible:
@@ -358,15 +366,11 @@ func interrupts(root *fdt.Node) (*irq.Bridge, string) {
 	b := irq.NewBridge(a)
 	proc.Kthread("irq", func() {
 		for {
-			for {
-				kind, id := a.Event()
-				if kind == 0 {
-					break
-				}
+			a.Drain(func(kind, id int) {
 				if kind == aic.EventIRQ {
 					b.Dispatch(id)
 				}
-			}
+			})
 			time.Sleep(IRQPoll)
 		}
 	})

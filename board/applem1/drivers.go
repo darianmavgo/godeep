@@ -11,6 +11,7 @@ import (
 	"godeep/drivers/apple/admac"
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
@@ -52,6 +53,9 @@ func init() {
 	// USB-C ports (USB 2 host): port controllers on I2C, DWC3 + xHCI, and
 	// what gets plugged in.
 	dev.Register(i2c.Driver(window))
+	for _, d := range cd321x.Drivers() {
+		dev.Register(d)
+	}
 	for _, d := range tmp103.Drivers() {
 		dev.Register(d)
 	}

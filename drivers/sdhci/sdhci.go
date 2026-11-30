@@ -21,6 +21,7 @@ import (
 	"godeep/drivers/pci"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
+	"godeep/kernel/dma"
 	"godeep/kernel/mmio"
 )
 
@@ -28,11 +29,23 @@ import (
 const (
 	Compatible    = "pciclass,080500"
 	CompatibleDMA = "pciclass,080501"
+
+	// Genesys Logic GL9755 PCI IDs (MacBook Pro M1 Pro SD card reader).
+	VendorGenesys = 0x17a0
+	DeviceGL9755  = 0x9755
+
+	// GL9755 PCI config space registers (Linux sdhci-pci-gli.c).
+	gl9755PE    = 0x64
+	gl9755PEL0s = 1 << 23
+	gl9755PEL1  = 1 << 24
+	gl9755WT    = 0x78
+	gl9755WTEn  = 1 << 30
 )
 
 // Registers (32-bit words).
 const (
-	BLOCK          = 0x04 // block size (low 16) | block count (high 16)
+	SYS_ADDR       = 0x00 // SDMA system address
+	BLOCK          = 0x04 // block size (low 12) | SDMA boundary [14:12] | block count (high 16)
 	ARGUMENT       = 0x08
 	XFER_CMD       = 0x0c // transfer mode (low 16) | command (high 16)
 	RESPONSE       = 0x10 // 0x10..0x1c
@@ -48,9 +61,12 @@ const (
 	presentInhibit = 1<<0 | 1<<1
 	presentCard    = 1 << 16
 	presentWP      = 1 << 19 // write enabled when set
+	capSDMA        = 1 << 22
+	blockSDMA512K  = 7 << 12
 
 	intCmdDone   = 1 << 0
 	intXferDone  = 1 << 1
+	intDMA       = 1 << 3
 	intWriteRdy  = 1 << 4
 	intReadRdy   = 1 << 5
 	intError     = 1 << 15
@@ -62,6 +78,7 @@ const (
 	clkCard      = 1 << 2
 	power33      = 0x0f << 8 // 3.3 V, on
 	hostBus4     = 1 << 1
+	hostDMAMask  = 3 << 3 // 00 = SDMA
 
 	// command register (upper half of XFER_CMD)
 	rspNone  = 0
@@ -73,6 +90,7 @@ const (
 	dataPres = 1 << 5
 
 	// transfer mode (lower half)
+	xferDMA        = 1 << 0
 	xferBlockCount = 1 << 1
 	xferAutoCMD12  = 1 << 2
 	xferRead       = 1 << 4
@@ -93,6 +111,22 @@ const (
 	r7  = r1
 )
 
+// pciConfig is the slice of pci.Function needed for GL9755 vendor quirks.
+type pciConfig interface {
+	ConfigRead32(reg uint64) uint32
+	ConfigWrite32(reg uint64, v uint32)
+}
+
+// initGL9755 applies Genesys Logic GL9755 PCI config quirks (disabling L0s/L1
+// ASPM instability per Linux sdhci-pci-gli.c).
+func initGL9755(cfg pciConfig) {
+	wt := cfg.ConfigRead32(gl9755WT)
+	cfg.ConfigWrite32(gl9755WT, wt|gl9755WTEn)
+	pe := cfg.ConfigRead32(gl9755PE)
+	cfg.ConfigWrite32(gl9755PE, pe&^(gl9755PEL0s|gl9755PEL1))
+	cfg.ConfigWrite32(gl9755WT, wt&^gl9755WTEn)
+}
+
 // Driver returns the driver for an SD host controller found on PCI.
 func Driver(regs func(base uint64) mmio.Regs, compatible string) dev.Driver {
 	return dev.Driver{Compatible: compatible, Run: func(ctx context.Context, d *dev.Device) error {
@@ -100,8 +134,27 @@ func Driver(regs func(base uint64) mmio.Regs, compatible string) dev.Driver {
 		if !ok || f.BARs[0].Size == 0 {
 			return errors.New("sdhci: no PCI function with a BAR0")
 		}
-		return Run(ctx, d, regs(f.BARs[0].CPU))
+		gl9755 := f.Vendor == VendorGenesys && f.Device == DeviceGL9755
+		if gl9755 {
+			initGL9755(f)
+		}
+		alloc := f.DMA
+		if alloc == nil {
+			alloc = d.DMA
+		}
+		return RunWithOptions(ctx, d, regs(f.BARs[0].CPU), Options{
+			DMA:    alloc,
+			UseDMA: compatible == CompatibleDMA || gl9755,
+			GL9755: gl9755,
+		})
 	}}
+}
+
+// Options configures optional SDMA and vendor quirks for RunWithOptions.
+type Options struct {
+	DMA    *dma.Allocator
+	UseDMA bool
+	GL9755 bool
 }
 
 // Card is the published service.

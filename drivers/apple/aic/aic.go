@@ -106,6 +106,33 @@ func (a *AIC) Event() (kind int, id int) {
 	return int(e >> 16 & 0xff), int(e>>24&0xff)<<24 | int(e&0xffff)
 }
 
+// Drain reads and acknowledges all pending events in the AIC2 event FIFO until
+// empty, invoking dispatch(kind, id) for each event. Shared by polled and
+// exception-driven interrupt paths.
+func (a *AIC) Drain(dispatch func(kind, id int)) (irqs, ipis int) {
+	for {
+		kind, id := a.Event()
+		if kind == 0 {
+			return irqs, ipis
+		}
+		switch kind {
+		case EventIRQ:
+			irqs++
+		case EventIPI:
+			ipis++
+		}
+		if dispatch != nil {
+			dispatch(kind, id)
+		}
+	}
+}
+
+// SetTarget sets the CPU target mask for hardware interrupt id in IRQ_CFG.
+func (a *AIC) SetTarget(id int, target uint32) {
+	die, n := uint64(id>>24&0xff), uint64(id&0xffff)
+	a.core.Write32(die*a.stride+IRQ_CFG+4*n, target)
+}
+
 // IRQs decodes a node's "interrupts" when its parent is an AIC:
 // <type die irq flags> per interrupt (type 0 = IRQ; FIQs are skipped).
 func IRQs(n *fdt.Node) ([]int, error) {
