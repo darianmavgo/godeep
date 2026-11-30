@@ -13,6 +13,17 @@ func HasArg(bootargs, word string) bool {
 	return false
 }
 
+// ArgValue returns the value of key=VALUE from space-separated bootargs, or "".
+func ArgValue(bootargs, key string) string {
+	prefix := key + "="
+	for _, a := range strings.Fields(bootargs) {
+		if strings.HasPrefix(a, prefix) {
+			return a[len(prefix):]
+		}
+	}
+	return ""
+}
+
 // Bootargs is /chosen/bootargs of the tree under root, "" if none.
 func Bootargs(root *Node) string {
 	if root == nil {

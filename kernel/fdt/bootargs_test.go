@@ -41,3 +41,12 @@ func TestBootargs(t *testing.T) {
 		t.Fatal("Bootargs(nil) not empty")
 	}
 }
+
+func TestArgValue(t *testing.T) {
+	if got := ArgValue("godeep.native godeep.debughost=192.168.1.10:5642", "godeep.debughost"); got != "192.168.1.10:5642" {
+		t.Fatalf("ArgValue = %q", got)
+	}
+	if got := ArgValue("godeep.native", "godeep.debughost"); got != "" {
+		t.Fatalf("ArgValue missing = %q", got)
+	}
+}

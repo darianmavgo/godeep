@@ -37,8 +37,11 @@ var (
 	deferredMu sync.Mutex
 	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx"}
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp"}
-	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi chip, SD reader; lsdev pcie0)", onBoot: "godeep.pcie"}
-	deferreds  = []*deferred{agxDev, dcpDev, pcieDev}
+	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie"}
+	acioDev    = &deferred{name: "acio", help: "start Thunderbolt/USB4 NHI host router as acio0 (lsdev acio)", onBoot: "godeep.acio"}
+	ispDev     = &deferred{name: "isp", help: "start FaceTime HD Camera ISP as isp0 (RTKit/DART; lsdev isp0)", onBoot: "godeep.isp"}
+	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (DART TQ; lsdev ane0)", onBoot: "godeep.ane"}
+	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )
 
 // hold decides at boot: all drivers load by default unless explicitly opted

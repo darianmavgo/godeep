@@ -17,6 +17,8 @@ type apiLine struct {
 	Text    string `json:"text"`
 	Heading bool   `json:"heading,omitempty"`
 	Link    bool   `json:"link,omitempty"`
+	Href    string `json:"href,omitempty"`
+	Code    bool   `json:"code,omitempty"`
 }
 
 type apiDocument struct {
@@ -64,6 +66,8 @@ func NewHTTPHandler(
 				Text:    l.Text,
 				Heading: l.Heading,
 				Link:    l.Link,
+				Href:    l.Href,
+				Code:    l.Code,
 			})
 		}
 		if doc.Kind == KindImage && doc.Image != nil {

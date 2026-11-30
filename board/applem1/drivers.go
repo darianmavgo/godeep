@@ -8,15 +8,21 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/drivers/apple/acio"
 	"godeep/drivers/apple/admac"
 	"godeep/drivers/apple/agx"
+	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
+	"godeep/drivers/apple/dp855"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
+	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/mca"
+	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
@@ -27,6 +33,7 @@ import (
 	"godeep/drivers/apple/wdt"
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/drivers/broadcom/btbcm"
 	"godeep/drivers/usb/xhci"
 	"godeep/kernel/dev"
 	"godeep/kernel/mmio"
@@ -78,18 +85,38 @@ func init() {
 	for _, d := range mca.Drivers(window) {
 		dev.Register(d)
 	}
-	// The internal SSD (ANS2), read-only.
-	dev.Register(ans.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
+	win64 := func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }
+	for _, d := range audio.Drivers(win64) {
+		dev.Register(d)
+	}
+	for _, d := range dp855.Drivers() {
+		dev.Register(d)
+	}
+	for _, d := range acio.Drivers(window) {
+		dev.Register(d)
+	}
+	for _, d := range isp.Drivers(win64) {
+		dev.Register(d)
+	}
+	for _, d := range media.Drivers(window) {
+		dev.Register(d)
+	}
+	for _, d := range ane.Drivers(window) {
+		dev.Register(d)
+	}
+	// The internal SSD (ANS2), read-only unless godeep.ssdwrites is set.
+	dev.Register(ans.Driver(win64))
 	// The GPU (AGX), stage 1-5; opt-in with godeep.agx / enable agx.
 	dev.Register(agx.Driver(func(base uint64) mmio.Shared { return mmio.Window{Base: base} }))
 	// The Display Coprocessor (DCP); opt-in with godeep.dcp / enable dcp.
-	for _, d := range dcp.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
+	for _, d := range dcp.Drivers(win64) {
 		dev.Register(d)
 	}
-	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi on port 0, the SD card
+	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi/BT on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))
 	dev.Register(brcmfmac.Driver(window))
+	dev.Register(btbcm.Driver(window))
 	dev.Register(sdhci.Driver(window, sdhci.Compatible))
 	dev.Register(sdhci.Driver(window, sdhci.CompatibleDMA))
 	// QEMU only (tools/fakem1n1): typing in the terminal. The Mac has no PL011.

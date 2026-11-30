@@ -48,7 +48,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh webbrowser webbrowser-all
+.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh webbrowser webbrowser-all hot-webbrowser
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -88,6 +88,9 @@ hosted: keys
 
 webbrowser:
 	CGO_ENABLED=0 go build -o bin/webbrowser ./cmd/webbrowser
+
+hot-webbrowser:
+	air -c .air.webbrowser.toml
 
 webbrowser-all:
 	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/webbrowser-darwin-arm64      ./cmd/webbrowser

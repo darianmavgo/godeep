@@ -332,7 +332,10 @@ class GdViewport extends HTMLElement {
       return;
     }
     const linesHtml = (doc.lines || []).map(l => {
-      const cls = l.heading ? 'heading' : (l.link ? 'link' : 'line');
+      if (l.href) {
+        return `<div class="link"><a href="#" data-href="${escapeHtml(l.href)}">${escapeHtml(l.text || l.href)}</a></div>`;
+      }
+      const cls = l.heading ? 'heading' : (l.code ? 'code' : (l.link ? 'link' : 'line'));
       return `<div class="${cls}">${escapeHtml(l.text || ' ')}</div>`;
     }).join('');
     this.shadowRoot.innerHTML = `
@@ -341,7 +344,9 @@ class GdViewport extends HTMLElement {
         .doc { max-width: 920px; margin: 0 auto; line-height: 1.65; font-size: 14.5px; }
         .doc-title { font-size: 22px; font-weight: 700; color: var(--accent); margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
         .heading { font-size: 16.5px; font-weight: 600; color: var(--accent); margin: 14px 0 4px; }
+        .link a { color: var(--green); text-decoration: underline; cursor: pointer; }
         .link { color: var(--green); }
+        .code { white-space: pre; font-family: var(--font-mono); font-size: 13px; background: rgba(255,255,255,0.04); padding: 1px 8px; border-left: 2px solid var(--border); }
         .line { white-space: pre-wrap; font-family: ${doc.kind === 'text' ? 'var(--font-mono)' : 'var(--font-ui)'}; }
       </style>
       <div class="doc">
@@ -349,6 +354,17 @@ class GdViewport extends HTMLElement {
         ${linesHtml}
       </div>
     `;
+    this.shadowRoot.querySelectorAll('a[data-href]').forEach(a => {
+      a.addEventListener('click', e => {
+        e.preventDefault();
+        const href = a.dataset.href;
+        let next = href;
+        if (tab.target && (tab.target.startsWith('http://') || tab.target.startsWith('https://'))) {
+          try { next = new URL(href, tab.target).toString(); } catch (_) {}
+        }
+        this.dispatchEvent(new CustomEvent('open-target', { detail: next }));
+      });
+    });
   }
   renderStatus(msg, isErr = false) {
     this.shadowRoot.innerHTML = `

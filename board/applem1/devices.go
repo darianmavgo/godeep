@@ -10,16 +10,22 @@ import (
 	"fmt"
 	"unsafe"
 
+	"godeep/drivers/apple/acio"
 	"godeep/drivers/apple/admac"
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/aic"
+	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
+	"godeep/drivers/apple/dp855"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
+	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/mca"
+	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/apple/sio"
@@ -219,6 +225,73 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			}
 		case mca.Compatible, mca.CompatibleBase:
 			if c, err := mca.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case audio.CompatTAS2764, audio.CompatTAS2764Apple, audio.CompatCS42L84, audio.CompatCS42L84Apple:
+			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
+				n.Config = fmt.Errorf("audio: incomplete I2C node %s", fn.Path)
+				continue
+			}
+			n.Needs = append(n.Needs, fn.Parent.Name)
+			n.Config = audio.I2CConfig{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
+		case audio.CompatAOPMic, audio.CompatAOPMicApple:
+			if c, err := audio.AOPConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case dp855.Compatible, dp855.CompatibleHDMI:
+			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
+				n.Config = fmt.Errorf("dp855: incomplete I2C node %s", fn.Path)
+				continue
+			}
+			n.Needs = append(n.Needs, fn.Parent.Name)
+			n.Config = dp855.Config{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
+		case acio.Compatible, acio.CompatibleBase:
+			if c, err := acio.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			acioDev.hold(root, n, false)
+		case isp.Compatible, isp.CompatibleBase:
+			n.Name = "isp0"
+			if c, err := isp.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			ispDev.hold(root, n, false)
+		case ane.Compatible, ane.CompatibleBase:
+			n.Name = "ane0"
+			if c, err := ane.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			aneDev.hold(root, n, false)
+		case media.CompatAVD, media.CompatAVDLegacy:
+			if c, err := media.ConfigFromFDT(fn, media.KindAVD); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case media.CompatAVE, media.CompatAVELegacy:
+			if c, err := media.ConfigFromFDT(fn, media.KindAVE); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case media.CompatJPEG, media.CompatJPEGLeg:
+			if c, err := media.ConfigFromFDT(fn, media.KindJPEG); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case media.CompatScaler, media.CompatScalerLeg:
+			if c, err := media.ConfigFromFDT(fn, media.KindScaler); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c

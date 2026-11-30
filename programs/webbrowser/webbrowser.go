@@ -71,6 +71,8 @@ type Line struct {
 	Text    string
 	Heading bool
 	Link    bool
+	Href    string
+	Code    bool
 }
 
 // Document is the parsed, display-ready representation of a local file or URL.
@@ -246,7 +248,9 @@ func parsePlainText(src string) []Line {
 	return lines
 }
 
-// parseHTML parses HTML5 using golang.org/x/net/html into styled wrapped lines.
+// parseHTML parses HTML5 using golang.org/x/net/html into structured, readable
+// lines with table separators, preserved <pre> whitespace, <a href> links, and
+// <img> alt/src placeholders.
 func parseHTML(data []byte) (title string, lines []Line) {
 	root, err := html.Parse(bytes.NewReader(data))
 	if err != nil {
@@ -255,6 +259,7 @@ func parseHTML(data []byte) (title string, lines []Line) {
 
 	var cur strings.Builder
 	var curHeading, curLink bool
+	var curHref string
 
 	flush := func() {
 		s := strings.Join(strings.Fields(cur.String()), " ")
@@ -263,47 +268,112 @@ func parseHTML(data []byte) (title string, lines []Line) {
 			return
 		}
 		for _, w := range wrapText(s, 96) {
-			lines = append(lines, Line{Text: w, Heading: curHeading, Link: curLink})
+			lines = append(lines, Line{Text: w, Heading: curHeading, Link: curLink, Href: curHref})
+		}
+		curHref = ""
+	}
+
+	addBlank := func() {
+		if len(lines) > 0 && lines[len(lines)-1].Text != "" {
+			lines = append(lines, Line{})
 		}
 	}
 
-	var walk func(n *html.Node, inTitle, heading, link bool)
-	walk = func(n *html.Node, inTitle, heading, link bool) {
+	attrVal := func(n *html.Node, key string) string {
+		for _, a := range n.Attr {
+			if strings.EqualFold(a.Key, key) {
+				return strings.TrimSpace(a.Val)
+			}
+		}
+		return ""
+	}
+
+	var walk func(n *html.Node, inTitle, heading, link, inPre bool, href string)
+	walk = func(n *html.Node, inTitle, heading, link, inPre bool, href string) {
 		if n.Type == html.ElementNode {
 			tag := strings.ToLower(n.Data)
 			switch tag {
-			case "script", "style", "noscript":
+			case "script", "style", "noscript", "svg", "template":
 				return
 			case "title":
 				inTitle = true
 			case "h1", "h2", "h3", "h4", "h5", "h6":
 				flush()
+				addBlank()
 				heading = true
 				curHeading = true
-			case "p", "div", "section", "article", "header", "footer", "br", "tr", "pre", "blockquote":
+			case "p", "div", "section", "article", "header", "footer", "nav", "main", "aside", "blockquote", "dt", "dd":
 				flush()
+			case "br":
+				flush()
+			case "hr":
+				flush()
+				lines = append(lines, Line{Text: strings.Repeat("─", 48)})
+				return
+			case "tr":
+				flush()
+			case "td", "th":
+				if cur.Len() > 0 {
+					cur.WriteString(" | ")
+				}
 			case "li":
 				flush()
 				cur.WriteString("• ")
+			case "pre":
+				flush()
+				inPre = true
+			case "img":
+				alt := attrVal(n, "alt")
+				src := attrVal(n, "src")
+				if alt != "" || src != "" {
+					if cur.Len() > 0 {
+						cur.WriteByte(' ')
+					}
+					if alt != "" {
+						cur.WriteString("[IMG: " + alt + "]")
+					} else {
+						cur.WriteString("[IMG: " + src + "]")
+					}
+				}
+				return
 			case "a":
 				link = true
 				curLink = true
+				href = attrVal(n, "href")
+				if href != "" {
+					curHref = href
+				}
+			case "span", "small", "strong", "em", "b", "i", "code":
+				if cur.Len() > 0 && !strings.HasSuffix(cur.String(), " ") && !strings.HasSuffix(cur.String(), "(") {
+					cur.WriteByte(' ')
+				}
 			}
 		} else if n.Type == html.TextNode {
 			if inTitle {
 				title += strings.TrimSpace(n.Data)
+			} else if inPre {
+				for _, pl := range strings.Split(strings.ReplaceAll(n.Data, "\r\n", "\n"), "\n") {
+					lines = append(lines, Line{Text: pl, Code: true})
+				}
 			} else {
 				curHeading = heading
 				curLink = link
+				if href != "" && curHref == "" {
+					curHref = href
+				}
 				cur.WriteString(n.Data)
 			}
 		}
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c, inTitle, heading, link)
+			walk(c, inTitle, heading, link, inPre, href)
 		}
 		if n.Type == html.ElementNode {
 			switch strings.ToLower(n.Data) {
-			case "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "li", "tr", "pre", "blockquote":
+			case "h1", "h2", "h3", "h4", "h5", "h6":
+				flush()
+				curHeading = false
+				curLink = false
+			case "p", "div", "section", "article", "li", "tr", "pre", "blockquote", "dt", "dd":
 				flush()
 				curHeading = false
 				curLink = false
@@ -312,7 +382,7 @@ func parseHTML(data []byte) (title string, lines []Line) {
 			}
 		}
 	}
-	walk(root, false, false, false)
+	walk(root, false, false, false, false, "")
 	flush()
 	return strings.TrimSpace(title), lines
 }
