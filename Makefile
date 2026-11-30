@@ -48,7 +48,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh
+.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh webbrowser webbrowser-all
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -86,6 +86,16 @@ hosted: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
 	./bin/godeep-hosted
 
+webbrowser:
+	CGO_ENABLED=0 go build -o bin/webbrowser ./cmd/webbrowser
+
+webbrowser-all:
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/webbrowser-darwin-arm64      ./cmd/webbrowser
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/webbrowser-windows-amd64.exe ./cmd/webbrowser
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/webbrowser-windows-arm64.exe ./cmd/webbrowser
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/webbrowser-linux-amd64       ./cmd/webbrowser
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/webbrowser-linux-arm64       ./cmd/webbrowser
+
 kernel: keys
 	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
@@ -109,7 +119,41 @@ wififw:
 # boots it directly. The install asks you to type "godeep" and for your
 # sudo password, so run it in a terminal. DRY=1 shows the install steps
 # without changing anything.
-.PHONY: native install logrecv
+.PHONY: native install logrecv qlink qlink-hot qlink-view qlink-demo qlink-dist
+
+QLINK_ADDR ?= 10.211.55.4:5640
+QLINK_SUB  ?= exec
+CMD        ?= ps
+
+qlink:
+	go run ./tools/qlink $(QLINK_ADDR) $(QLINK_SUB) $(if $(filter exec,$(QLINK_SUB)),$(CMD))
+
+qlink-view:
+	go run ./tools/qlink $(QLINK_ADDR) view
+
+qlink-demo:
+	go run ./tools/qlink $(QLINK_ADDR) demo
+
+# Cross-compile static qlink binaries for macOS, Windows (x64/arm64), and Linux.
+qlink-dist:
+	@mkdir -p bin/dist
+	@for target in darwin/arm64 darwin/amd64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do \
+		os=$${target%/*}; arch=$${target#*/}; \
+		ext=""; [ "$$os" = "windows" ] && ext=".exe"; \
+		out="bin/dist/qlink-$$os-$$arch$$ext"; \
+		echo "building $$out"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o "$$out" ./tools/qlink || exit 1; \
+	done
+	@cd bin/dist && shasum -a 256 qlink-* > SHA256SUMS.txt
+	@ls -lh bin/dist/qlink-* bin/dist/SHA256SUMS.txt
+
+qlink-hot:
+	@export PATH="$$HOME/go/bin:$$PATH"; \
+	if command -v air >/dev/null 2>&1; then \
+		air -c tools/qlink/.air.toml; \
+	else \
+		go run ./tools/qlink $(QLINK_ADDR) $(QLINK_SUB) $(if $(filter exec,$(QLINK_SUB)),$(CMD)); \
+	fi
 
 logrecv:
 	@export PATH="$$HOME/go/bin:$$PATH"; \
@@ -201,8 +245,21 @@ parallels-setup:
 # Serial console: bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
 SCENARIO ?= desktop
 LOOK     ?= 1
-.PHONY: parallelsmax
+.PHONY: parallelsmax parallels-data
 parallelsmax: parallels
+
+# Create and attach a 128 MiB Mac-layout NVMe disk (with GODEEPDATA FAT32) to
+# the Parallels GoDeep VM so /Volumes/GODEEPDATA mounts by default.
+parallels-data:
+	@mkdir -p bin/parallels
+	go run ./tools/mkdisk -mac -size 134217728 -o bin/parallels/data.img
+	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
+	@if ! prlctl list -i $(PD_VM) | grep -q "nvme:"; then \
+		prlctl set $(PD_VM) --distribution linux >/dev/null 2>&1 || true; \
+		prlctl set $(PD_VM) --device-add hdd --iface nvme --type plain --size 128; \
+	fi
+	@NVME_HDD=$$(prlctl list -i $(PD_VM) | awk '/nvme:/ { match($$0, /image='\''[^'\'']+'\''/); print substr($$0, RSTART+7, RLENGTH-8) }'); \
+	test -n "$$NVME_HDD" && dd if=bin/parallels/data.img of="$$(ls "$$NVME_HDD"/*.hds)" bs=1m conv=notrunc status=none
 
 parallels: image efiboot
 	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -mem $(PD_MEM) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb

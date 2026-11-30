@@ -305,7 +305,10 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 		}
 	}
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
-		Now: wallNow(env),
+		Now: func() time.Time {
+			// Display local time (EST = UTC-5) in the top bar.
+			return wallNow(env)().In(time.FixedZone("EST", -5*3600))
+		},
 		Keys: func(e input.Event) bool {
 			if quitting.Load() {
 				if e.Kind == input.KeyDown {

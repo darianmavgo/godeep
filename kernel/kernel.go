@@ -15,6 +15,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
+	"godeep/kernel/input"
 	"godeep/kernel/ipc"
 	"godeep/kernel/irq"
 	"godeep/kernel/klog"
@@ -27,6 +28,7 @@ import (
 	_ "godeep/programs/hello"
 	"godeep/programs/initd"
 	"godeep/programs/sh"
+	_ "godeep/programs/webbrowser"
 )
 
 const Version = "0.1.0"
@@ -125,7 +127,16 @@ func Boot(ctx context.Context, b Board) error {
 
 	tab := proc.NewTable()
 	mgr := dev.NewManager(tab, b.IRQ, b.DMA)
-	mgr.Start(ctx, b.Devices)
+	qKeys := &input.Broadcaster{}
+	devices := b.Devices
+	if !b.NoNet {
+		devices = append(append([]dev.Node(nil), b.Devices...), dev.Node{
+			Name:       "qlink-input",
+			Compatible: qlinkInputCompat,
+			Config:     qKeys,
+		})
+	}
+	mgr.Start(ctx, devices)
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr)}
@@ -202,7 +213,7 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startQlinkd(ctx, tab, mgr, env)
+		startQlinkd(ctx, tab, mgr, env, con.Input, qKeys)
 	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once

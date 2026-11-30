@@ -68,13 +68,13 @@ func TestMvdanNavigation(t *testing.T) {
 		return strings.TrimSpace(out.String())
 	}
 
-	if got := run("pwd"); got != "/GODEEPDATA" {
-		t.Fatalf("initial pwd = %q, want /GODEEPDATA", got)
+	if got := run("pwd"); got != "/Volumes/GODEEPDATA" {
+		t.Fatalf("initial pwd = %q, want /Volumes/GODEEPDATA", got)
 	}
 	run("mkdir sub")
 	run("cd sub")
-	if got := run("pwd"); got != "/GODEEPDATA/sub" {
-		t.Fatalf("pwd after cd sub = %q, want /GODEEPDATA/sub", got)
+	if got := run("pwd"); got != "/Volumes/GODEEPDATA/sub" {
+		t.Fatalf("pwd after cd sub = %q, want /Volumes/GODEEPDATA/sub", got)
 	}
 	run("echo hi > hello.txt")
 	if got := run("ls"); !strings.Contains(got, "hello.txt") {
@@ -83,12 +83,19 @@ func TestMvdanNavigation(t *testing.T) {
 	if got := run("cat hello.txt"); got != "hi" {
 		t.Fatalf("cat hello.txt = %q, want hi", got)
 	}
+	run("cd /Volumes")
+	if got := run("pwd"); got != "/Volumes" {
+		t.Fatalf("pwd after cd /Volumes = %q, want /Volumes", got)
+	}
+	if got := run("ls"); !strings.Contains(got, "GODEEPDATA/") {
+		t.Fatalf("ls /Volumes = %q, want GODEEPDATA/", got)
+	}
 	run("cd /")
 	if got := run("pwd"); got != "/" {
 		t.Fatalf("pwd after cd / = %q, want /", got)
 	}
-	if got := run("ls -la"); !strings.Contains(got, "GODEEPDATA/") || !strings.Contains(got, "ram/") {
-		t.Fatalf("ls / = %q, want GODEEPDATA/ and ram/", got)
+	if got := run("ls -la"); !strings.Contains(got, "Volumes/") || !strings.Contains(got, "GODEEPDATA/") || !strings.Contains(got, "ram/") {
+		t.Fatalf("ls / = %q, want Volumes/, GODEEPDATA/, and ram/", got)
 	}
 	run("cd ram")
 	if got := run("pwd"); got != "/ram" {

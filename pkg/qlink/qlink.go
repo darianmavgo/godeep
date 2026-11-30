@@ -33,6 +33,8 @@ const (
 	StreamLog   byte = 2 // server -> client: live dmesg / kernel log bytes
 	StreamFrame byte = 3 // server -> client: uint32 len + JPEG frame bytes
 	StreamClip  byte = 4 // client -> server: op (0=get, 1=set) + uint32 len + data
+	StreamType  byte = 5 // client -> server: uint16 len + bytes typed into focused terminal
+	StreamKey   byte = 6 // client -> server: uint16 hidCode + uint8 mods (KeyDown+KeyUp)
 )
 
 // Handlers are the server-side callbacks wired by godeep's kernel.
@@ -42,6 +44,8 @@ type Handlers struct {
 	Frame   func(ctx context.Context) []byte
 	ClipGet func() []byte
 	ClipSet func([]byte)
+	Type    func([]byte)
+	Key     func(code uint16, mods byte)
 }
 
 // ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for qlink.
@@ -79,16 +83,26 @@ func ClientTLSConfig() *tls.Config {
 
 // Serve accepts qlink QUIC connections on pc until ctx is canceled.
 func Serve(ctx context.Context, pc net.PacketConn, h Handlers) error {
-	tlsCfg, err := ServerTLSConfig()
+	return ServeWithConfig(ctx, pc, ServerConfig{}, h)
+}
+
+// ServeWithConfig accepts qlink QUIC connections with mTLS and stream limits.
+func ServeWithConfig(ctx context.Context, pc net.PacketConn, cfg ServerConfig, h Handlers) error {
+	tlsCfg, err := ServerTLSConfigWith(cfg)
 	if err != nil {
 		return err
+	}
+	maxStreams := cfg.MaxIncomingStreams
+	if maxStreams <= 0 {
+		maxStreams = 64
 	}
 	tr := &quic.Transport{Conn: pc}
 	defer tr.Close()
 
 	ln, err := tr.Listen(tlsCfg, &quic.Config{
-		MaxIdleTimeout:  60 * time.Second,
-		KeepAlivePeriod: 15 * time.Second,
+		MaxIdleTimeout:     60 * time.Second,
+		KeepAlivePeriod:    15 * time.Second,
+		MaxIncomingStreams: maxStreams,
 	})
 	if err != nil {
 		return err
@@ -181,6 +195,32 @@ func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
 			}
 			_, _ = st.Write([]byte{0})
 		}
+	case StreamType:
+		var n uint16
+		if err := binary.Read(st, binary.BigEndian, &n); err != nil {
+			return
+		}
+		buf := make([]byte, n)
+		if _, err := io.ReadFull(st, buf); err != nil {
+			return
+		}
+		if h.Type != nil {
+			h.Type(buf)
+		}
+		_, _ = st.Write([]byte{0})
+	case StreamKey:
+		var code uint16
+		var mods [1]byte
+		if err := binary.Read(st, binary.BigEndian, &code); err != nil {
+			return
+		}
+		if _, err := io.ReadFull(st, mods[:]); err != nil {
+			return
+		}
+		if h.Key != nil {
+			h.Key(code, mods[0])
+		}
+		_, _ = st.Write([]byte{0})
 	}
 }
 
@@ -192,12 +232,21 @@ type Client struct {
 
 // Dial connects to a qlink server at addr ("host:5640").
 func Dial(ctx context.Context, pc net.PacketConn, addr string) (*Client, error) {
+	return DialWithConfig(ctx, pc, addr, ClientConfig{})
+}
+
+// DialWithConfig connects to a qlink server with optional mTLS and server key pinning.
+func DialWithConfig(ctx context.Context, pc net.PacketConn, addr string, cfg ClientConfig) (*Client, error) {
 	udpAddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
 		return nil, err
 	}
+	tlsCfg, err := ClientTLSConfigWith(cfg)
+	if err != nil {
+		return nil, err
+	}
 	tr := &quic.Transport{Conn: pc}
-	conn, err := tr.Dial(ctx, udpAddr, ClientTLSConfig(), &quic.Config{
+	conn, err := tr.Dial(ctx, udpAddr, tlsCfg, &quic.Config{
 		MaxIdleTimeout:  30 * time.Second,
 		KeepAlivePeriod: 10 * time.Second,
 	})
@@ -271,4 +320,50 @@ func (c *Client) Frame(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	return buf, nil
+}
+
+// Type injects raw bytes into the remote peer's focused terminal.
+func (c *Client) Type(ctx context.Context, text string) error {
+	if len(text) > 65535 {
+		return errors.New("qlink: text too long")
+	}
+	st, err := c.conn.OpenStreamSync(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := st.Write([]byte{StreamType}); err != nil {
+		return err
+	}
+	if err := binary.Write(st, binary.BigEndian, uint16(len(text))); err != nil {
+		return err
+	}
+	if _, err := st.Write([]byte(text)); err != nil {
+		return err
+	}
+	_ = st.Close()
+	var ack [1]byte
+	_, err = io.ReadFull(st, ack[:])
+	return err
+}
+
+// Key injects a HID key press+release (code + modifier bitmask) into the
+// remote peer's desktop window manager.
+func (c *Client) Key(ctx context.Context, code uint16, mods byte) error {
+	st, err := c.conn.OpenStreamSync(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := st.Write([]byte{StreamKey}); err != nil {
+		return err
+	}
+	if err := binary.Write(st, binary.BigEndian, code); err != nil {
+		return err
+	}
+	if _, err := st.Write([]byte{mods}); err != nil {
+		return err
+	}
+	_ = st.Close()
+	var ack [1]byte
+	_, err = io.ReadFull(st, ack[:])
+	return err
 }

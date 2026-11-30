@@ -12,6 +12,7 @@ import (
 
 	"godeep/drivers/arm/pl031"
 	"godeep/drivers/arm/pl061"
+	"godeep/drivers/hda"
 	"godeep/drivers/nvme"
 	"godeep/drivers/pci"
 	"godeep/drivers/sdhci"
@@ -74,6 +75,7 @@ func init() {
 	dev.Register(xhci.Driver(window, consoleIn))
 	dev.Register(xhci.DiskDriver())
 	dev.Register(xhci.NICDriver())
+	dev.Register(hda.Driver(window))
 	dev.Register(dev.Driver{Compatible: "arm,armv8-timer", Run: runPtimerProbe})
 	dev.Register(dev.Driver{Compatible: "arm,pl011", Run: func(ctx context.Context, d *dev.Device) error {
 		d.Ready(dev.Lister(lister{"board console (" + UARTMode + " mode)"}))

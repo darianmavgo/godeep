@@ -270,6 +270,9 @@ func lsOne(ctx context.Context, env Env, target string) error {
 	}
 	if isRoot {
 		w := table(env.out())
+		if !strings.HasPrefix(target, "/Volumes") && env.Cwd != "/Volumes" {
+			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\tVolumes/\n")
+		}
 		for _, name := range env.FS.Names(ctx) {
 			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\t%s/\n", name)
 		}

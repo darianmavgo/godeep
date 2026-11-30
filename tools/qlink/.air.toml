@@ -1,0 +1,25 @@
+# Air hot-reload config for tools/qlink.
+#
+# Usage:
+#   make qlink-hot
+#   air -c tools/qlink/.air.toml
+
+root = "tools/qlink"
+tmp_dir = "bin/air-qlink"
+
+[build]
+  cmd = "go build -o ../../bin/air-qlink/qlink ."
+  bin = "bin/air-qlink/qlink"
+  args_bin = ["10.211.55.4:5640", "exec", "ps"]
+  delay = 300
+  include_ext = ["go"]
+  exclude_regex = ["_test\\.go$"]
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "500ms"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false

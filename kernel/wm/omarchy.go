@@ -565,7 +565,7 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		label := fmt.Sprintf("%d", i%10)
 		if i == m.ws {
 			gpu.Fill(m.screen, pr.Intersect(r), th.BarAccent)
-			m.drawBarText(x+7*s, textY, label, th.BarBG, r)
+			m.drawBarText(x+7*s, textY, label, color.RGBA{0x10, 0x11, 0x1a, 0xff}, r)
 		} else if occupied[i] {
 			gpu.Fill(m.screen, pr.Intersect(r), th.TitleFocus)
 			m.drawBarText(x+7*s, textY, label, th.BarFG, r)

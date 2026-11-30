@@ -278,6 +278,32 @@ func (d *Display) NewSurface(ctx context.Context, w, h int) (kgpu.Surface, error
 	return s, nil
 }
 
+// SnapshotPixels returns a copy of the currently shown surface pixels for
+// debugd / qlinkd live frame streaming.
+func (d *Display) SnapshotPixels() ([]byte, int, image.Point) {
+	var pix []byte
+	var stride int
+	var size image.Point
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_ = d.call(ctx, func() error {
+		s := d.dev.shown
+		if s == nil {
+			s = d.dev.bg
+		}
+		if s == nil || s.gone.Load() {
+			return nil
+		}
+		src := s.Pix()
+		pix = make([]byte, len(src))
+		copy(pix, src)
+		stride = s.Stride()
+		size = s.Bounds().Size()
+		return nil
+	})
+	return pix, stride, size
+}
+
 // Show puts s on scanout 0 (nil: the background, or blank).
 func (d *Display) Show(ctx context.Context, s kgpu.Surface) error {
 	if s == nil {

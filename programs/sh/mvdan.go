@@ -133,7 +133,7 @@ func getOrCreateRunner(env Env, p *proc.Proc) (*interp.Runner, error) {
 		initDir = "/"
 		if env.FS != nil {
 			if _, err := env.FS.Open(context.Background(), "GODEEPDATA"); err == nil {
-				initDir = "/GODEEPDATA"
+				initDir = "/Volumes/GODEEPDATA"
 			}
 		}
 	}
@@ -261,10 +261,11 @@ func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err erro
 	} else {
 		p = path.Clean(p)
 	}
-	if p == "/" || p == "." {
+	if p == "/" || p == "." || p == "/Volumes" {
 		return "", ".", true, nil
 	}
-	trimmed := strings.TrimPrefix(p, "/")
+	trimmed := strings.TrimPrefix(p, "/Volumes/")
+	trimmed = strings.TrimPrefix(trimmed, "/")
 	v, rest, _ := strings.Cut(trimmed, "/")
 	return v, vfs.Clean(rest), false, nil
 }

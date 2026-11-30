@@ -17,11 +17,16 @@ import (
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
+	"godeep/programs/webbrowser"
 )
 
 func init() {
 	builtins["browse"] = builtin{
-		"browse URL|PATH: pure-Go lightweight HTML/document browser (j/k scroll, q/Esc quit)",
+		"browse URL|PATH: pure-Go web browser and default local file renderer (j/k scroll, q/Esc quit)",
+		browseCmd,
+	}
+	builtins["open"] = builtin{
+		"open PATH|URL: open a local file or URL with the default webbrowser renderer",
 		browseCmd,
 	}
 }
@@ -34,38 +39,29 @@ type docLine struct {
 
 func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: browse http[s]://URL | PATH")
+		return errors.New("usage: open|browse URL | PATH")
 	}
 	target := args[0]
 
-	var raw []byte
-	var err error
-	if strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://") {
-		raw, err = fetchURL(ctx, env, target)
-	} else {
-		f, rel, oerr := openPath(ctx, env, target)
-		if oerr != nil {
-			return oerr
+	readLocal := func(path string) ([]byte, error) {
+		f, rel, err := openPath(ctx, env, path)
+		if err != nil {
+			return nil, err
 		}
-		raw, err = fs.ReadFile(f, rel)
+		return fs.ReadFile(f, rel)
 	}
+	fetch := func(fctx context.Context, u string) ([]byte, error) {
+		return fetchURL(fctx, env, u)
+	}
+
+	doc, err := webbrowser.Open(ctx, target, readLocal, fetch)
 	if err != nil {
 		return err
 	}
 
-	title, lines := parseHTMLDoc(string(raw))
-	if title == "" {
-		title = target
-	}
-
 	disp, _, err := findDisplay(env)
 	if err != nil {
-		// Headless fallback: print parsed document to stdout.
-		fmt.Fprintf(env.out(), "=== %s ===\n", title)
-		for _, l := range lines {
-			fmt.Fprintln(env.out(), l.text)
-		}
-		return nil
+		return webbrowser.RenderText(env.out(), doc)
 	}
 
 	var keys <-chan byte
@@ -77,7 +73,7 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 	}
 
-	return renderDoc(ctx, disp, keys, title, lines)
+	return webbrowser.RenderDisplay(ctx, disp, keys, doc)
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {

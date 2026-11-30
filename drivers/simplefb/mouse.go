@@ -128,6 +128,14 @@ func (m *Mouse) SetClipboard(onCopy func([]byte), fetch func() []byte) {
 	m.mu.Unlock()
 }
 
+// TypeBytes injects raw bytes into the console input channel (used by qlinkd
+// remote typing).
+func (m *Mouse) TypeBytes(b []byte) {
+	if m.Paste != nil {
+		m.Paste(b)
+	}
+}
+
 // PasteTo returns a Paste function that types into a console input channel
 // without blocking (text beyond the channel's room is dropped).
 func PasteTo(in chan<- byte) func([]byte) {
