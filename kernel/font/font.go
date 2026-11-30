@@ -1,6 +1,6 @@
 // Package font draws anti-aliased TrueType text into godeep surfaces
 // (B, G, R, X bytes, gpu.Surface's layout). The fonts are Go's own (Go
-// Mono, Go Regular; BSD licence, golang.org/x/image/font/gofont), rasterized
+// Mono; BSD licence, golang.org/x/image/font/gofont), rasterized
 // by golang.org/x/image/font/opentype: pure Go, nothing to load at run time.
 //
 // A Face caches each glyph's coverage mask the first time it's drawn, so
@@ -18,7 +18,6 @@ import (
 	xfont "golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gomono"
 	"golang.org/x/image/font/gofont/gomonobold"
-	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
@@ -57,7 +56,7 @@ type glyph struct {
 
 var (
 	parseOnce              sync.Once
-	mono, monoBold, uiFont *opentype.Font
+	mono, monoBold *opentype.Font
 	parseErr               error
 )
 
@@ -66,7 +65,7 @@ func parse() {
 		for _, f := range []struct {
 			dst **opentype.Font
 			ttf []byte
-		}{{&mono, gomono.TTF}, {&monoBold, gomonobold.TTF}, {&uiFont, goregular.TTF}} {
+		}{{&mono, gomono.TTF}, {&monoBold, gomonobold.TTF}} {
 			if *f.dst, parseErr = opentype.Parse(f.ttf); parseErr != nil {
 				return
 			}
@@ -83,14 +82,14 @@ func Mono(size float64) (*Face, error) {
 	return newFace(size, mono, monoBold)
 }
 
-// UI returns Go Regular at size pixels (Bold falls back to Regular): title
-// bars and labels.
+// UI returns the UI font at size pixels: title bars and labels. It is Go
+// Mono (Regular and Bold), so the whole desktop reads monospace.
 func UI(size float64) (*Face, error) {
 	parse()
 	if parseErr != nil {
 		return nil, parseErr
 	}
-	return newFace(size, uiFont, uiFont)
+	return newFace(size, mono, monoBold)
 }
 
 func newFace(size float64, regular, bold *opentype.Font) (*Face, error) {
