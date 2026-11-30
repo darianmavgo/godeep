@@ -201,7 +201,7 @@ class GdOmnibox extends HTMLElement {
   }
   setState({ target, canBack, canForward, kind, loading }) {
     const input = this.shadowRoot.querySelector('input');
-    if (document.activeElement !== this && input) {
+    if (input && (document.activeElement !== this || !target)) {
       input.value = target || '';
     }
     this.shadowRoot.querySelector('#back').disabled = !canBack;
@@ -331,6 +331,7 @@ class GdViewport extends HTMLElement {
       `;
       return;
     }
+    const fmtText = doc.format === 'markdown' ? formatInlineMd : escapeHtml;
     const parts = [];
     const lines = doc.lines || [];
     for (let i = 0; i < lines.length; i++) {
@@ -340,7 +341,7 @@ class GdViewport extends HTMLElement {
         while (i < lines.length && lines[i].cells && lines[i].cells.length > 0) {
           const row = lines[i];
           const tag = row.headerRow ? 'th' : 'td';
-          rows.push(`<tr>${row.cells.map(c => `<${tag}>${escapeHtml(c)}</${tag}>`).join('')}</tr>`);
+          rows.push(`<tr>${row.cells.map(c => `<${tag}>${fmtText(c)}</${tag}>`).join('')}</tr>`);
           i++;
         }
         i--;
@@ -351,8 +352,12 @@ class GdViewport extends HTMLElement {
         parts.push(`<div class="link"><a href="#" data-href="${escapeHtml(l.href)}">${escapeHtml(l.text || l.href)}</a></div>`);
         continue;
       }
-      const cls = l.heading ? 'heading' : (l.code ? 'code' : (l.link ? 'link' : 'line'));
-      parts.push(`<div class="${cls}">${escapeHtml(l.text || ' ')}</div>`);
+      if (l.code) {
+        parts.push(`<div class="code">${escapeHtml(l.text || ' ')}</div>`);
+        continue;
+      }
+      const cls = l.heading ? 'heading' : (l.link ? 'link' : 'line');
+      parts.push(`<div class="${cls}">${fmtText(l.text || ' ')}</div>`);
     }
     this.shadowRoot.innerHTML = `
       <style>
@@ -363,11 +368,12 @@ class GdViewport extends HTMLElement {
         .heading { font-size: 16.5px; font-weight: 600; color: var(--accent); margin: 18px 0 6px; }
         .link a { color: var(--green); text-decoration: underline; cursor: pointer; }
         .link { color: var(--green); }
-        .code { white-space: pre; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; background: rgba(255,255,255,0.04); padding: 1px 10px; border-left: 2px solid var(--border); }
+        .code { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12.5px; background: rgba(255,255,255,0.04); padding: 1px 10px; border-left: 2px solid var(--border); }
         .line { white-space: pre-wrap; font-family: ${doc.format === 'text' ? 'var(--font-mono)' : 'var(--font-ui)'}; }
+        code.inline { font-family: var(--font-mono); font-size: 0.9em; background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; color: #bb9af7; }
         .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 8px; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); }
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: auto; }
+        th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); overflow-wrap: break-word; }
         th:last-child, td:last-child { border-right: none; }
         tr:last-child td { border-bottom: none; }
         th { background: var(--toolbar-bg); color: var(--accent); font-weight: 600; }
@@ -484,7 +490,7 @@ class GdBrowser extends HTMLElement {
     return this._tabs.find(t => t.id === this._activeId) || null;
   }
   newTab(target = '') {
-    const tab = { id: this._nextId++, title: 'New Tab', target: '', kind: '', history: [], histIdx: -1, doc: null, loading: false, error: '' };
+    const tab = { id: this._nextId++, title: 'New Tab', target: '', kind: '', history: [''], histIdx: 0, doc: null, loading: false, error: '' };
     this._tabs.push(tab);
     this._activeId = tab.id;
     this.sync();
@@ -511,7 +517,17 @@ class GdBrowser extends HTMLElement {
     const next = tab.histIdx + delta;
     if (next < 0 || next >= tab.history.length) return;
     tab.histIdx = next;
-    this.loadTab(tab, tab.history[next], false);
+    const dest = tab.history[next];
+    if (!dest) {
+      tab.target = '';
+      tab.title = 'New Tab';
+      tab.kind = '';
+      tab.doc = null;
+      tab.error = '';
+      this.sync();
+      return;
+    }
+    this.loadTab(tab, dest, false);
   }
   async loadTab(tab, target, pushHistory) {
     tab.target = target;
@@ -529,7 +545,7 @@ class GdBrowser extends HTMLElement {
       if (!res.ok) throw new Error(data.error || res.statusText);
       tab.doc = data;
       tab.title = data.title || target;
-      tab.kind = data.kind || '';
+      tab.kind = data.format === 'markdown' ? 'markdown' : (data.kind || '');
     } catch (err) {
       tab.error = err.message || String(err);
       tab.title = target;
@@ -564,6 +580,11 @@ function iconFor(kind) {
 }
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+}
+function formatInlineMd(s) {
+  return escapeHtml(s)
+    .replace(/`([^`]+)`/g, '<code class="inline">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 }
 
 customElements.define('gd-tab-strip', GdTabStrip);

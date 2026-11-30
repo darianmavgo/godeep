@@ -273,11 +273,22 @@ func parseMarkdown(src string) []Line {
 		s = strings.TrimSpace(s)
 		s = strings.TrimPrefix(s, "|")
 		s = strings.TrimSuffix(s, "|")
-		parts := strings.Split(s, "|")
-		out := make([]string, len(parts))
-		for i, p := range parts {
-			out[i] = strings.TrimSpace(p)
+		var out []string
+		var cur strings.Builder
+		for i := 0; i < len(s); i++ {
+			if s[i] == '\\' && i+1 < len(s) && s[i+1] == '|' {
+				cur.WriteByte('|')
+				i++
+				continue
+			}
+			if s[i] == '|' {
+				out = append(out, strings.TrimSpace(cur.String()))
+				cur.Reset()
+				continue
+			}
+			cur.WriteByte(s[i])
 		}
+		out = append(out, strings.TrimSpace(cur.String()))
 		return out
 	}
 	isMDSep := func(cells []string) bool {
