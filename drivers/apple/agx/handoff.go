@@ -151,3 +151,55 @@ func (t *TTBs) SetKernel(ctx context.Context, h *Handoff, ttb0, ttb1 uint64) err
 func (t *TTBs) Slot(i int) (ttb0, ttb1 uint64) {
 	return t.m.Read64(uint64(i) * slotSize), t.m.Read64(uint64(i)*slotSize + 8)
 }
+
+// SetUser installs a user context's TTB0 (and shared kernel TTB1) in slot [1, NumCtx).
+func (t *TTBs) SetUser(ctx context.Context, h *Handoff, slot int, ttb0, ttb1 uint64) error {
+	if slot < 1 || slot >= NumCtx {
+		return fmt.Errorf("agx: invalid user context slot %d", slot)
+	}
+	if err := h.Lock(ctx); err != nil {
+		return err
+	}
+	defer h.Unlock()
+	off := uint64(slot) * slotSize
+	t.m.Write64(off, ttb0|ttbrValid|uint64(slot)<<ttbrASIDBits)
+	t.m.Write64(off+8, ttb1|ttbrValid)
+	return nil
+}
+
+// ClearUser clears user context slot [1, NumCtx) and records a pending TLB flush.
+func (t *TTBs) ClearUser(ctx context.Context, h *Handoff, slot int) error {
+	if slot < 1 || slot >= NumCtx {
+		return fmt.Errorf("agx: invalid user context slot %d", slot)
+	}
+	if err := h.Lock(ctx); err != nil {
+		return err
+	}
+	defer h.Unlock()
+	off := uint64(slot) * slotSize
+	t.m.Write64(off, 0)
+	t.m.Write64(off+8, 0)
+	h.writeFlushLocked(slot, 0, UserTop)
+	return nil
+}
+
+// RequestFlush asks the firmware to flush UAT TLB entries for [addr, addr+size)
+// in context slot under the handoff lock.
+func (h *Handoff) RequestFlush(ctx context.Context, slot int, addr, size uint64) error {
+	if slot < 0 || slot >= NumCtx {
+		return fmt.Errorf("agx: invalid flush slot %d", slot)
+	}
+	if err := h.Lock(ctx); err != nil {
+		return err
+	}
+	defer h.Unlock()
+	h.writeFlushLocked(slot, addr, size)
+	return nil
+}
+
+func (h *Handoff) writeFlushLocked(slot int, addr, size uint64) {
+	f := hoFlush + uint64(slot)*24
+	h.m.Write64(f+8, addr)
+	h.m.Write64(f+16, size)
+	h.m.Write64(f, 1) // state = pending
+}

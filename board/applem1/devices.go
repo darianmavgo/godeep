@@ -3,6 +3,7 @@
 package applem1
 
 import (
+	"image"
 	"time"
 
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/cd321x"
+	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
@@ -231,6 +233,18 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			// Off by default: godeep.agx starts it at boot, `enable agx`
 			// later (features.go). godeep.noagx, the old opt-out, wins.
 			agxDev.hold(root, n, bootArg(root, "godeep.noagx"))
+		case dcp.Compatible, dcp.CompatibleBase:
+			n.Name = "dcp0"
+			var mode image.Point
+			if fb, err := framebuffer(root); err == nil {
+				mode = image.Pt(fb.Width, fb.Height)
+			}
+			if c, err := dcp.ConfigFromFDT(fn, mode); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			dcpDev.hold(root, n, false) // off by default: enable dcp, godeep.dcp
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)
@@ -442,7 +456,7 @@ func fpwmConfig(n *fdt.Node) any {
 // ssdWrites lets godeep write to the internal SSD, fenced to the FAT32
 // partition labelled GODEEPDATA (block.Fence). Turn it on only after a
 // boot has shown `lsblk` and `ls nvme0p…:/` reading the SSD correctly.
-const ssdWrites = false
+const ssdWrites = true
 
 // bootArg reports whether word is one of /chosen/bootargs' words.
 func bootArg(root *fdt.Node, word string) bool { return fdt.HasArg(fdt.Bootargs(root), word) }

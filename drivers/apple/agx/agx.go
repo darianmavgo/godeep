@@ -73,8 +73,24 @@ type GPU struct {
 	log                              fwLog
 	doorbells, events, stats, ktrace int
 	unknownMsgs                      int
+	computeJobs, renderJobs          int
 	calib                            []string // InitData vs m1n1's calibration blobs
 	kalloc                           *KernelAlloc
+	vms                              *VMManager
+	ch                               *Channels
+	stamps                           *StampTracker
+	dbSend                           func(context.Context, uint64) error
+}
+
+// NewVM creates an isolated user GPU VM context in UAT slots 1..63.
+func (g *GPU) NewVM(ctx context.Context) (*VM, error) {
+	g.mu.Lock()
+	vms := g.vms
+	g.mu.Unlock()
+	if vms == nil {
+		return nil, errors.New("agx: VM manager not ready")
+	}
+	return vms.NewVM(ctx)
 }
 
 // Devices reports the GPU for lsdev.
@@ -156,10 +172,12 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err != nil {
 		return err
 	}
-	if err := NewTTBs(win(c.TTBs.Base)).SetKernel(ctx, h, lower.TTB(), kern.TTB()); err != nil {
+	ttbs := NewTTBs(win(c.TTBs.Base))
+	if err := ttbs.SetKernel(ctx, h, lower.TTB(), kern.TTB()); err != nil {
 		return err
 	}
 	g.kernTTB, g.lowerTTB = kern.TTB(), lower.TTB()
+	g.vms = NewVMManager(phys, pages, d.DMA, h, ttbs, kern.TTB(), hw.OAS)
 	g.stage = "UAT handed off"
 	d.Ready(g)
 
@@ -225,6 +243,15 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err != nil {
 		return err
 	}
+	stamps, err := NewStampTracker(k)
+	if err != nil {
+		return err
+	}
+	g.mu.Lock()
+	g.ch = ch
+	g.stamps = stamps
+	g.dbSend = dbSend
+	g.mu.Unlock()
 	d.Proc.Go(func(ctx context.Context) { firmwareLoop(ctx, fwRecv, ch, g) })
 	if err := fwSend(ctx, MsgInit|init.Root.VA&initDataMask); err != nil {
 		return err
@@ -235,7 +262,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err := dbSend(ctx, MsgTxDoorbell|DoorbellKickFW); err != nil {
 		return err
 	}
-	g.setStage(fmt.Sprintf("firmware initialized (InitData at %#x); work submission: stage 3", init.Root.VA))
+	g.setStage(fmt.Sprintf("firmware initialized (InitData at %#x); compute/render ready", init.Root.VA))
 
 	// Report MMU faults (the firmware has the kernel VM; nothing of ours
 	// is mapped yet, so any fault here is the firmware's).

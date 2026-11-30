@@ -201,17 +201,34 @@ func (c *Card) do(ctx context.Context, lba uint64, p []byte, write bool) error {
 }
 
 type host struct {
-	r     mmio.Regs
-	base  uint64 // base clock, Hz
-	rca   uint32
-	sdhc  bool // block addressing
-	clock uint32
+	r      mmio.Regs
+	base   uint64 // base clock, Hz
+	rca    uint32
+	sdhc   bool // block addressing
+	clock  uint32
+	dmaBuf *dma.Buffer // non-nil when SDMA is active
+	gl9755 bool
 }
 
-// Run initializes the controller and the card and serves requests until
-// ctx is done.
+// Run initializes the controller (PIO) and serves requests until ctx is done.
 func Run(ctx context.Context, d *dev.Device, r mmio.Regs) error {
-	h := &host{r: r}
+	return RunWithOptions(ctx, d, r, Options{})
+}
+
+// RunWithOptions initializes the controller (using SDMA when supported and
+// configured, falling back to PIO otherwise) and serves requests until ctx ends.
+func RunWithOptions(ctx context.Context, d *dev.Device, r mmio.Regs, opt Options) error {
+	h := &host{r: r, gl9755: opt.GL9755}
+	if opt.UseDMA && opt.DMA != nil && r.Read32(CAPABILITIES)&capSDMA != 0 {
+		if b, err := opt.DMA.Alloc(maxBlocks*BlockSize, 4096); err == nil {
+			if b.Bus <= 0xffff_ffff { // SDMA SYS_ADDR is 32-bit
+				h.dmaBuf = b
+				defer b.Free()
+			} else {
+				b.Free()
+			}
+		}
+	}
 	c, err := h.init(ctx)
 	if err != nil {
 		return err
@@ -424,6 +441,15 @@ func (h *host) init(ctx context.Context) (*Card, error) {
 	name := string([]byte{byte(pnm >> 32), byte(pnm >> 24), byte(pnm >> 16), byte(pnm >> 8), byte(pnm)})
 	c.info = fmt.Sprintf("%s card %q, %d MB, %d-bit at %d MHz", kind, name, blocks*BlockSize>>20,
 		map[bool]int{true: 4, false: 1}[r.Read32(HOST_CTRL)&hostBus4 != 0], h.clock/1_000_000)
+	if h.dmaBuf != nil {
+		r.Write32(HOST_CTRL, r.Read32(HOST_CTRL)&^hostDMAMask) // SDMA mode (00)
+		c.info += ", SDMA"
+	} else {
+		c.info += ", PIO"
+	}
+	if h.gl9755 {
+		c.info += ", GL9755"
+	}
 	if c.readOnly {
 		c.info += ", write-protected"
 	}
@@ -490,6 +516,48 @@ func (h *host) chunk(ctx context.Context, lba uint64, p []byte, write bool) erro
 	if n > 1 {
 		idx++ // 18 / 25: multiple blocks, stopped by auto CMD12
 		mode |= xferMulti | xferBlockCount | xferAutoCMD12
+	}
+	if h.dmaBuf != nil {
+		if write {
+			copy(h.dmaBuf.Bytes, p)
+		}
+		mode |= xferDMA
+		h.r.Write32(SYS_ADDR, uint32(h.dmaBuf.Bus))
+		h.r.Write32(BLOCK, uint32(n)<<16|blockSDMA512K|BlockSize)
+		if err := h.cmdStart(ctx, idx, addr, r1|dataPres, mode); err != nil {
+			return err
+		}
+		if err := h.waitInt(ctx, intCmdDone, fmt.Sprintf("CMD%d", idx)); err != nil {
+			return err
+		}
+		for {
+			var st uint32
+			err := h.wait(ctx, "SDMA transfer", cmdTimout, func() bool {
+				st = h.r.Read32(INT_STATUS)
+				return st&(intXferDone|intDMA|intError) != 0
+			})
+			if err != nil {
+				h.reset(ctx, resetCmdData)
+				return err
+			}
+			if st&intError != 0 {
+				h.r.Write32(INT_STATUS, st&errorBits|intError)
+				h.reset(ctx, resetCmdData)
+				return fmt.Errorf("sdhci: SDMA error status %#x", st>>16)
+			}
+			if st&intXferDone != 0 {
+				h.r.Write32(INT_STATUS, intXferDone|intDMA)
+				break
+			}
+			if st&intDMA != 0 {
+				h.r.Write32(INT_STATUS, intDMA)
+				h.r.Write32(SYS_ADDR, h.r.Read32(SYS_ADDR))
+			}
+		}
+		if !write {
+			copy(p, h.dmaBuf.Bytes[:len(p)])
+		}
+		return nil
 	}
 	h.r.Write32(BLOCK, uint32(n)<<16|BlockSize)
 	if err := h.cmdStart(ctx, idx, addr, r1|dataPres, mode); err != nil {

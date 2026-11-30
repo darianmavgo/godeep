@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"godeep/drivers/pci"
 	"godeep/kernel/dev"
+	"godeep/kernel/dma"
 	"godeep/kernel/mmio"
 )
 
@@ -26,16 +28,36 @@ type Firmware struct {
 }
 
 // Device is the published service for a discovered Broadcom Wi-Fi controller.
+// Once Boot succeeds, it serves as a full netdev.NIC.
 type Device struct {
-	mu      sync.Mutex
-	fn      *pci.Function
-	bp      *Backplane
-	tcm     mmio.Regs
-	chip    ChipInfo
-	cores   []Core
-	state   string
-	h2dCtrl *Ring
-	d2hCtrl *Ring
+	mu        sync.Mutex
+	ioctlMu   sync.Mutex
+	fn        *pci.Function
+	bp        *Backplane
+	tcm       mmio.Regs
+	alloc     *dma.Allocator
+	chip      ChipInfo
+	cores     []Core
+	pcie2Base uint32
+	shared    SharedInfo
+	booted    bool
+	linkUp    bool
+	ssid      string
+	mac       [6]byte
+	state     string
+
+	transID   uint16
+	nextPktID uint32
+	h2dCtrl   *Ring
+	d2hCtrl   *Ring
+	h2dRxPost *Ring
+	d2hRxCpl  *Ring
+	h2dTxFlow *Ring
+	d2hTxCpl  *Ring
+	rxSlots   map[uint32]*dma.Buffer
+	txSlots   map[uint32]*dma.Buffer
+	rxFrames  atomic.Uint64
+	txFrames  atomic.Uint64
 }
 
 // Chip returns the identified Broadcom chip info.
@@ -81,11 +103,14 @@ func writeWords(r mmio.Regs, base uint64, data []byte) {
 func (w *Device) Devices() []string {
 	w.mu.Lock()
 	st := w.state
+	booted := w.booted
 	w.mu.Unlock()
-	return []string{
-		fmt.Sprintf("%s (PCI %04x:%04x, %d AXI cores): %s",
-			w.chip, w.fn.Vendor, w.fn.Device, len(w.cores), st),
+	line := fmt.Sprintf("%s (PCI %04x:%04x, %d AXI cores): %s",
+		w.chip, w.fn.Vendor, w.fn.Device, len(w.cores), st)
+	if booted {
+		line += fmt.Sprintf("; rx %d frames, tx %d frames", w.rxFrames.Load(), w.txFrames.Load())
 	}
+	return []string{line}
 }
 
 // Driver returns the PCI driver for Broadcom FullMAC Wi-Fi controllers.
@@ -117,20 +142,12 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			fn:    fn,
 			bp:    bp,
 			tcm:   tcm,
+			alloc: fn.DMA,
 			chip:  chip,
 			cores: cores,
 			state: "probed (awaiting firmware upload)",
 		}
-		if alloc := fn.DMA; alloc != nil {
-			if h2d, err := NewRing(alloc, H2DCtrlItemSize, 64); err == nil {
-				svc.h2dCtrl = h2d
-				defer h2d.Free()
-			}
-			if d2h, err := NewRing(alloc, D2HCtrlItemSize, 64); err == nil {
-				svc.d2hCtrl = d2h
-				defer d2h.Free()
-			}
-		}
+		defer svc.CloseRings()
 		d.Ready(svc)
 		<-ctx.Done()
 		return nil

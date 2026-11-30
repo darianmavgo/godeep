@@ -117,7 +117,11 @@ func firmwareLoop(ctx context.Context, recv <-chan uint64, ch *Channels, g *GPU)
 			g.events += ev
 			g.stats += st
 			g.ktrace += kt
+			stamps := g.stamps
 			g.mu.Unlock()
+			if ev > 0 && stamps != nil {
+				stamps.Notify()
+			}
 		}
 	}
 }

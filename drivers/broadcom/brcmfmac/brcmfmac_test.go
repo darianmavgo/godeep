@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"godeep/drivers/pci"
 	"godeep/kernel/dev"
@@ -208,5 +211,186 @@ func TestFirmwareUploadAndDriver(t *testing.T) {
 	}})
 	if _, err := mgr.Get(ctx, "net_other"); err == nil || !strings.Contains(err.Error(), "unsupported vendor") {
 		t.Fatalf("want unsupported vendor error, got %v", err)
+	}
+}
+
+func TestDerivePMKVector(t *testing.T) {
+	// IEEE 802.11i / RFC 6070 standard test vector:
+	// passphrase="password", ssid="IEEE" -> f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e
+	got := DerivePMK("password", "IEEE")
+	const want = "f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"
+	if h := hex.EncodeToString(got[:]); h != want {
+		t.Fatalf("DerivePMK = %s, want %s", h, want)
+	}
+}
+
+func TestFullWiFiBootConnectAndNIC(t *testing.T) {
+	const dmaBase = 0x1000_0000
+	const tcmSize = 0x20000
+	dmaMem := make([]byte, 2<<20)
+	alloc := dma.New(dma.Region{Base: dmaBase, Mem: dmaMem})
+
+	cfg, bar0, tcm := newFakeBCM4387()
+	bp := NewBackplane(cfg, bar0)
+	chip := bp.ReadChipInfo()
+	cores := bp.EnumerateCores(chip.EROMPtr)
+
+	svc := &Device{
+		fn:    &pci.Function{Vendor: VendorBroadcom, Device: DeviceBCM4387, DMA: alloc},
+		bp:    bp,
+		tcm:   tcm,
+		alloc: alloc,
+		chip:  chip,
+		cores: cores,
+		state: "probed",
+	}
+	defer svc.CloseRings()
+
+	// Simulated BCM4387 firmware hooks:
+	// 1. When ARM CA7 reset is released (AI_RESETCTRL=0), populate SharedInfo in TCM.
+	// 2. When PCIe2 H2D doorbell rings, process H2D control IOCTLs and TX/RX data frames!
+	var fwMu sync.Mutex
+	var joinedSSID string
+	var gotPMK [32]byte
+	var txSeen [][]byte
+	origWrite := bar0.OnWrite
+	bar0.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
+		addr := cfg.window + uint32(off)
+		origWrite(f, off, v)
+
+		// ARM CA7 reset released -> firmware publishes SharedInfo in TCM.
+		if addr == 0x1810_2000+AI_RESETCTRL && v == 0 {
+			const sharedOff = 0x10000
+			const ringInfoOff = 0x10100
+			tcm.Set(sharedOff+20, 0x4387_cafe) // FWID
+			tcm.Set(sharedOff+24, ringInfoOff) // RingInfoPtr
+			tcm.Set(tcmSize-4, sharedOff)
+			return true
+		}
+
+		// PCIe2 doorbell -> service H2D Ctrl / TX Flow rings.
+		if addr == 0x1800_3000+PCIE2_H2D_RING_DB {
+			ringID := uint16(v >> 16)
+			fwMu.Lock()
+			defer fwMu.Unlock()
+			switch ringID {
+			case H2D_RING_CTRL:
+				for {
+					raw, ok := svc.h2dCtrl.Pop()
+					if !ok {
+						break
+					}
+					cmd := binary.LittleEndian.Uint32(raw[16:])
+					tid := binary.LittleEndian.Uint16(raw[20:])
+					inLen := binary.LittleEndian.Uint16(raw[22:])
+					bufBus := binary.LittleEndian.Uint64(raw[32:])
+					buf := dmaMem[bufBus-dmaBase:]
+					var respLen uint16
+					switch cmd {
+					case WLC_GET_VAR:
+						if bytes.HasPrefix(buf[:inLen], []byte("cur_etheraddr\x00")) {
+							copy(buf, []byte{0x02, 0x43, 0x87, 0xaa, 0xbb, 0xcc})
+							respLen = 6
+						}
+					case WLC_SCAN:
+						var rec [42]byte
+						copy(rec[0:6], []byte{0xde, 0xad, 0xbe, 0xef, 0x00, 0x01})
+						rec[6] = 36
+						rssi := int8(-48)
+						rec[7] = byte(rssi)
+						rec[8] = 1 // WPA2
+						rec[9] = 6
+						copy(rec[10:], "GoDeep")
+						copy(buf, rec[:])
+						respLen = 42
+					case WLC_SET_WSEC_PMK:
+						copy(gotPMK[:], buf[4:36])
+					case WLC_SET_SSID:
+						slen := binary.LittleEndian.Uint32(buf[0:])
+						joinedSSID = string(buf[4 : 4+slen])
+					}
+					resp := make([]byte, D2HCtrlItemSize)
+					resp[0] = MsgIoctlResp
+					binary.LittleEndian.PutUint16(resp[14:], respLen)
+					binary.LittleEndian.PutUint16(resp[16:], tid)
+					binary.LittleEndian.PutUint32(resp[20:], cmd)
+					_ = svc.d2hCtrl.Push(resp)
+				}
+			case H2D_RING_TXFLOW:
+				for {
+					raw, ok := svc.h2dTxFlow.Pop()
+					if !ok {
+						break
+					}
+					pktID := binary.LittleEndian.Uint32(raw[8:])
+					flen := int(binary.LittleEndian.Uint16(raw[12:]))
+					bufBus := binary.LittleEndian.Uint64(raw[24:])
+					frame := append([]byte(nil), dmaMem[bufBus-dmaBase:bufBus-dmaBase+uint64(flen)]...)
+					txSeen = append(txSeen, frame)
+
+					// Acknowledge TX completion.
+					txCpl := make([]byte, D2HTxCplSize)
+					txCpl[0] = MsgTxStatus
+					binary.LittleEndian.PutUint32(txCpl[8:], pktID)
+					_ = svc.d2hTxCpl.Push(txCpl)
+
+					// Loop the frame back into an RX buffer so Recv() verifies the data path!
+					if rxPost, ok := svc.h2dRxPost.Pop(); ok {
+						rxID := binary.LittleEndian.Uint32(rxPost[8:])
+						rxBus := binary.LittleEndian.Uint64(rxPost[16:])
+						copy(dmaMem[rxBus-dmaBase:], frame)
+						rxCpl := make([]byte, D2HRxCplSize)
+						rxCpl[0] = MsgRxComplete
+						binary.LittleEndian.PutUint32(rxCpl[8:], rxID)
+						binary.LittleEndian.PutUint16(rxCpl[12:], uint16(len(frame)))
+						rxCpl[14], rxCpl[15] = 0, 0
+						_ = svc.d2hRxCpl.Push(rxCpl)
+					}
+				}
+			}
+			return true
+		}
+		return true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := svc.Boot(ctx, Firmware{
+		Image: []byte("ARM_FIRMWARE_IMAGE_0123456789"),
+		NVRAM: []byte("ccode=US\nmacaddr=02:43:87:aa:bb:cc\n"),
+	}, tcmSize); err != nil {
+		t.Fatal(err)
+	}
+	mac, err := svc.ReadMAC(ctx)
+	if err != nil || mac != [6]byte{0x02, 0x43, 0x87, 0xaa, 0xbb, 0xcc} {
+		t.Fatalf("ReadMAC = %x, %v", mac, err)
+	}
+	bsss, err := svc.Scan(ctx)
+	if err != nil || len(bsss) != 1 || bsss[0].SSID != "GoDeep" || bsss[0].Channel != 36 || !bsss[0].WPA2 {
+		t.Fatalf("Scan = %+v, %v", bsss, err)
+	}
+	if err := svc.Connect(ctx, "GoDeep", "supersecret"); err != nil {
+		t.Fatal(err)
+	}
+	fwMu.Lock()
+	if joinedSSID != "GoDeep" || gotPMK != DerivePMK("supersecret", "GoDeep") {
+		t.Fatalf("Connect state: ssid=%q pmk match=%v", joinedSSID, gotPMK == DerivePMK("supersecret", "GoDeep"))
+	}
+	fwMu.Unlock()
+
+	// Exercise netdev.NIC Send & Recv end-to-end.
+	wantFrame := bytes.Repeat([]byte{0x5a}, 64)
+	if err := svc.Send(ctx, wantFrame); err != nil {
+		t.Fatal(err)
+	}
+	gotFrame, err := svc.Recv(ctx)
+	if err != nil || !bytes.Equal(gotFrame, wantFrame) {
+		t.Fatalf("Recv = %x, %v", gotFrame, err)
+	}
+	if d := svc.Devices()[0]; !strings.Contains(d, `connected to "GoDeep"`) || !strings.Contains(d, "rx 1 frames, tx 1 frames") {
+		t.Fatalf("Devices = %q", d)
+	}
+	if err := svc.Disconnect(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

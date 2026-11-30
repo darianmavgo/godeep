@@ -128,6 +128,27 @@ func BorrowPageTable(phys mmio.Regs64, pages Pages, ttb uint64, oas uint, lo, hi
 // TTB is the physical address of the top-level table.
 func (pt *PageTable) TTB() uint64 { return pt.ttb }
 
+// Free releases all page-table pages owned by an allocated PageTable.
+func (pt *PageTable) Free() {
+	if !pt.owned || pt.ttb == 0 {
+		return
+	}
+	pt.freeLevel(pt.ttb, 0)
+	pt.ttb = 0
+}
+
+func (pt *PageTable) freeLevel(table uint64, lv int) {
+	if lv < levels-1 {
+		for i := uint64(0); i < nPTE; i++ {
+			e := pt.phys.Read64(table + 8*i)
+			if e&pteTypeMask == pteTable {
+				pt.freeLevel(e&pt.oas&^(PageSize-1), lv+1)
+			}
+		}
+	}
+	pt.pages.FreePage(table)
+}
+
 // leaf returns the physical address of the leaf entry for va, creating
 // the intermediate tables when alloc is set (0: not mapped and !alloc).
 func (pt *PageTable) leaf(va uint64, alloc bool) (uint64, error) {

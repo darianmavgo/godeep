@@ -12,6 +12,7 @@ import (
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/cd321x"
+	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
@@ -79,8 +80,12 @@ func init() {
 	}
 	// The internal SSD (ANS2), read-only.
 	dev.Register(ans.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
-	// The GPU (AGX), stage 1: UAT handoff only; opt-in with godeep.agx.
+	// The GPU (AGX), stage 1-5; opt-in with godeep.agx / enable agx.
 	dev.Register(agx.Driver(func(base uint64) mmio.Shared { return mmio.Window{Base: base} }))
+	// The Display Coprocessor (DCP); opt-in with godeep.dcp / enable dcp.
+	for _, d := range dcp.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
+		dev.Register(d)
+	}
 	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))

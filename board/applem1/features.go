@@ -35,19 +35,19 @@ type deferred struct {
 
 var (
 	deferredMu sync.Mutex
-	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (stages 1-2: firmware boot, log; lsdev gpu0)", onBoot: "godeep.agx"}
+	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx"}
+	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp"}
 	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi chip, SD reader; lsdev pcie0)", onBoot: "godeep.pcie"}
-	deferreds  = []*deferred{agxDev, pcieDev}
+	deferreds  = []*deferred{agxDev, dcpDev, pcieDev}
 )
 
-// hold decides at boot: n stays in the device list if the bootargs turn
-// the feature on (and force doesn't hold it anyway), else it is held for
-// `enable`.
+// hold decides at boot: all drivers load by default unless explicitly opted
+// out via force (e.g. godeep.noagx / godeep.nodcp / godeep.nopcie).
 func (f *deferred) hold(root *fdt.Node, n *dev.Node, force bool) {
 	deferredMu.Lock()
 	defer deferredMu.Unlock()
 	f.present = true
-	if force || !bootArg(root, f.onBoot) {
+	if force || bootArg(root, "godeep.no"+f.name) {
 		off := *n
 		f.off = &off
 	}
