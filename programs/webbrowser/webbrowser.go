@@ -66,13 +66,15 @@ func (k Kind) String() string {
 	}
 }
 
-// Line is a single styled line in a text/HTML/metadata document.
+// Line is a single styled line or table row in a document.
 type Line struct {
-	Text    string
-	Heading bool
-	Link    bool
-	Href    string
-	Code    bool
+	Text      string
+	Heading   bool
+	Link      bool
+	Href      string
+	Code      bool
+	Cells     []string // non-empty for table rows (<th>/<td> or Markdown tables)
+	HeaderRow bool     // true for <thead>/<th> or Markdown table header row
 }
 
 // Document is the parsed, display-ready representation of a local file or URL.
@@ -168,7 +170,18 @@ func DetectAndParse(target string, data []byte) (*Document, error) {
 		}, nil
 	}
 
-	// 5. Plain text / Markdown / JSON / source code.
+	// 5. Markdown (.md, .markdown).
+	if ext == ".md" || ext == ".markdown" {
+		return &Document{
+			Target: target,
+			Title:  target,
+			Kind:   KindText,
+			Format: "markdown",
+			Lines:  parseMarkdown(string(data)),
+		}, nil
+	}
+
+	// 6. Plain text / JSON / source code.
 	return &Document{
 		Target: target,
 		Title:  target,
@@ -248,6 +261,99 @@ func parsePlainText(src string) []Line {
 	return lines
 }
 
+// parseMarkdown parses CommonMark/GFM headings, fenced code blocks, rules,
+// bullet lists, and pipe tables into structured Lines.
+func parseMarkdown(src string) []Line {
+	var lines []Line
+	rawLines := strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
+	inCode := false
+	inTable := false
+
+	splitMDCells := func(s string) []string {
+		s = strings.TrimSpace(s)
+		s = strings.TrimPrefix(s, "|")
+		s = strings.TrimSuffix(s, "|")
+		parts := strings.Split(s, "|")
+		out := make([]string, len(parts))
+		for i, p := range parts {
+			out[i] = strings.TrimSpace(p)
+		}
+		return out
+	}
+	isMDSep := func(cells []string) bool {
+		if len(cells) == 0 {
+			return false
+		}
+		for _, c := range cells {
+			t := strings.Trim(c, "-: ")
+			if t != "" || !strings.Contains(c, "-") {
+				return false
+			}
+		}
+		return true
+	}
+
+	for _, raw := range rawLines {
+		trim := strings.TrimSpace(raw)
+		if strings.HasPrefix(trim, "```") {
+			inCode = !inCode
+			inTable = false
+			continue
+		}
+		if inCode {
+			lines = append(lines, Line{Text: raw, Code: true})
+			continue
+		}
+		if trim == "" {
+			inTable = false
+			if len(lines) > 0 && lines[len(lines)-1].Text != "" && len(lines[len(lines)-1].Cells) == 0 {
+				lines = append(lines, Line{})
+			}
+			continue
+		}
+		if trim == "---" || trim == "***" || trim == "___" {
+			inTable = false
+			lines = append(lines, Line{Text: strings.Repeat("─", 48)})
+			continue
+		}
+		// Headings (# .. ######)
+		if strings.HasPrefix(trim, "#") {
+			inTable = false
+			h := strings.TrimLeft(trim, "#")
+			if strings.HasPrefix(h, " ") {
+				lines = append(lines, Line{Text: strings.TrimSpace(h), Heading: true})
+				continue
+			}
+		}
+		// Pipe table row
+		if strings.HasPrefix(trim, "|") && strings.Contains(trim[1:], "|") {
+			cells := splitMDCells(trim)
+			if isMDSep(cells) {
+				// Mark previous row as header row if it was a table row.
+				if len(lines) > 0 && len(lines[len(lines)-1].Cells) > 0 {
+					lines[len(lines)-1].HeaderRow = true
+				}
+				inTable = true
+				continue
+			}
+			lines = append(lines, Line{
+				Text:      strings.Join(cells, " | "),
+				Cells:     cells,
+				HeaderRow: !inTable,
+			})
+			inTable = true
+			continue
+		}
+		inTable = false
+		if strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "* ") {
+			lines = append(lines, Line{Text: "• " + strings.TrimSpace(trim[2:])})
+			continue
+		}
+		lines = append(lines, Line{Text: raw})
+	}
+	return lines
+}
+
 // parseHTML parses HTML5 using golang.org/x/net/html into structured, readable
 // lines with table separators, preserved <pre> whitespace, <a href> links, and
 // <img> alt/src placeholders.
@@ -288,9 +394,44 @@ func parseHTML(data []byte) (title string, lines []Line) {
 		return ""
 	}
 
+	isHidden := func(n *html.Node) bool {
+		for _, a := range n.Attr {
+			k := strings.ToLower(a.Key)
+			v := strings.ToLower(strings.ReplaceAll(a.Val, " ", ""))
+			if k == "hidden" || (k == "aria-hidden" && v == "true") {
+				return true
+			}
+			if k == "style" && strings.Contains(v, "display:none") {
+				return true
+			}
+		}
+		return false
+	}
+
+	var extractText func(n *html.Node, buf *strings.Builder)
+	extractText = func(n *html.Node, buf *strings.Builder) {
+		if n.Type == html.ElementNode {
+			tag := strings.ToLower(n.Data)
+			if tag == "script" || tag == "style" || tag == "svg" || tag == "template" || isHidden(n) {
+				return
+			}
+			if buf.Len() > 0 && !strings.HasSuffix(buf.String(), " ") {
+				buf.WriteByte(' ')
+			}
+		} else if n.Type == html.TextNode {
+			buf.WriteString(n.Data)
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			extractText(c, buf)
+		}
+	}
+
 	var walk func(n *html.Node, inTitle, heading, link, inPre bool, href string)
 	walk = func(n *html.Node, inTitle, heading, link, inPre bool, href string) {
 		if n.Type == html.ElementNode {
+			if isHidden(n) {
+				return
+			}
 			tag := strings.ToLower(n.Data)
 			switch tag {
 			case "script", "style", "noscript", "svg", "template":
@@ -312,10 +453,30 @@ func parseHTML(data []byte) (title string, lines []Line) {
 				return
 			case "tr":
 				flush()
-			case "td", "th":
-				if cur.Len() > 0 {
-					cur.WriteString(" | ")
+				var cells []string
+				isHdr := false
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					if c.Type != html.ElementNode {
+						continue
+					}
+					ctag := strings.ToLower(c.Data)
+					if ctag == "th" || ctag == "td" {
+						if ctag == "th" {
+							isHdr = true
+						}
+						var cb strings.Builder
+						extractText(c, &cb)
+						cells = append(cells, strings.Join(strings.Fields(cb.String()), " "))
+					}
 				}
+				if len(cells) > 0 {
+					lines = append(lines, Line{
+						Text:      strings.Join(cells, " | "),
+						Cells:     cells,
+						HeaderRow: isHdr,
+					})
+				}
+				return
 			case "li":
 				flush()
 				cur.WriteString("• ")

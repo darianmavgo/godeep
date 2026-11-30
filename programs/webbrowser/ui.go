@@ -14,11 +14,13 @@ import (
 var uiHTML []byte
 
 type apiLine struct {
-	Text    string `json:"text"`
-	Heading bool   `json:"heading,omitempty"`
-	Link    bool   `json:"link,omitempty"`
-	Href    string `json:"href,omitempty"`
-	Code    bool   `json:"code,omitempty"`
+	Text      string   `json:"text"`
+	Heading   bool     `json:"heading,omitempty"`
+	Link      bool     `json:"link,omitempty"`
+	Href      string   `json:"href,omitempty"`
+	Code      bool     `json:"code,omitempty"`
+	Cells     []string `json:"cells,omitempty"`
+	HeaderRow bool     `json:"headerRow,omitempty"`
 }
 
 type apiDocument struct {
@@ -63,11 +65,13 @@ func NewHTTPHandler(
 		}
 		for _, l := range doc.Lines {
 			resp.Lines = append(resp.Lines, apiLine{
-				Text:    l.Text,
-				Heading: l.Heading,
-				Link:    l.Link,
-				Href:    l.Href,
-				Code:    l.Code,
+				Text:      l.Text,
+				Heading:   l.Heading,
+				Link:      l.Link,
+				Href:      l.Href,
+				Code:      l.Code,
+				Cells:     l.Cells,
+				HeaderRow: l.HeaderRow,
 			})
 		}
 		if doc.Kind == KindImage && doc.Image != nil {
