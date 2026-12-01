@@ -445,7 +445,7 @@ Scope: this Mac only (t6000, J316sAP, the Asahi device tree m1n1 hands over), de
 | `drivers/apple/aic` | `apple,t6000-aic` | AIC2: mask all, enable, `irq.Controller`; the `irq` thread polls the event register every 1 ms (no IRQ exceptions yet) | fake AIC2: "AIC2: 64 IRQs, 1 dies" |
 | `drivers/apple/dwc3/atc.go` | ATC PHY (`apple,tunable-*` from m1n1) | USB 3 (5 Gb/s) per cable: tunables, lanes by plug orientation, pipehandler BIST; falls back to USB 2 | — |
 | `drivers/apple/dwc3/gadget.go` | (per port) → `usbgadget-usb@…` | device mode: the Mac as a CDC ECM Ethernet adapter when another computer is the host | — |
-| `drivers/apple/agx` (2026-11-27) | `apple,agx-t6000` → `gpu0` | the GPU, stage 1 of 5 (`AGX.md`): ID, UAT page tables, handoff with the GPU firmware, the kernel's slot; on by default, `godeep.noagx` turns it off | — (no GPU node in fakem1n1); host-tested |
+| `drivers/apple/agx` (2026-11-27) | `apple,agx-t6000` → `gpu0` | the GPU, stage 1 of 5 (`AGX.md`): ID, UAT page tables, handoff with the GPU firmware, the kernel's slot; off by default (`enable agx` / `godeep.agx`) | — (no GPU node in fakem1n1); host-tested |
 | `drivers/apple/fpwm` | `apple,t6000-fpwm` → `kbdlight` | keyboard backlight; shell `kbdlight [0-100]` | fake page: "keyboard backlight 0%" |
 
 The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdlight`: one photo of the next boot covers everything above.
@@ -454,25 +454,25 @@ The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdligh
 
 | Driver | Compatible / node → name | What it does | Ported from | Default |
 |---|---|---|---|---|
-| `drivers/apple/uart` | `apple,s5l-uart` | Samsung debug UART: console input, or a `net.Conn` for serial SSH | Linux `samsung_tty.c`, m1n1 `uart.c` | on |
+| `drivers/apple/uart` | `apple,s5l-uart` | Samsung debug UART: console input, or a `net.Conn` for serial SSH | Linux `samsung_tty.c`, m1n1 `uart.c` | full boot only |
 | `drivers/apple/pcie` (11-28) | `apple,t6000-pcie` → `pcie0` | internal PCIe: Wi-Fi/BT on port 0, SD reader on port 1 (`WiFi.md` W1) | Asahi `pcie-apple.c` | off (`pcie`) |
 | `drivers/apple/dcp` (11-28) | `apple,t6000-dcp` → `dcp0` | display coprocessor: RTKit display endpoint, swaps, vsync channel, `compositor.DisplayBackend` | Asahi DCP | off (`dcp`) |
 | `drivers/broadcom/brcmfmac` | `pciclass,028000` (`14e4:4433`) | BCM4387 Wi-Fi: chip/cores, firmware upload, msgbuf rings, iovars, scan, connect, WPA2 PMK, `netdev.NIC`. Probes only for now (`WiFi.md` W2–W5) | Linux `brcmfmac` | via `pcie` |
 | `drivers/broadcom/btbcm` | `pciclass,0d1100` (`14e4:5f69`) | BCM4387 Bluetooth: HCI command/event/ACL rings | Linux `hci_bcm4377.c` | via `pcie` |
-| `drivers/apple/cd321x` | `apple,cd321x` (`usb-pd@38/3a/3b/3f`) | USB-C PD controllers: TI register reads and writes over I²C | Linux `tipd/core.c` | on |
+| `drivers/apple/cd321x` | `apple,cd321x` (`usb-pd@38/3a/3b/3f`) | USB-C PD controllers: TI register reads and writes over I²C | Linux `tipd/core.c` | full boot only (dwc3 polls HPM itself) |
 | `drivers/apple/acio` | `apple,t6000-acio` | Thunderbolt 4 / USB4 NHI: TX/RX descriptor rings for control packets; no tunnels | Linux `thunderbolt/nhi.c` | off (`acio`) |
-| `drivers/apple/dp855` | `parade,DP855` | DP→HDMI bridge over I²C, EDID parsing | — | on |
-| `drivers/apple/sio` | `apple,t6000-sio` → `sio` | Smart I/O DMA coprocessor (RTKit): channels for audio, DP, SPI, UART | Asahi `apple-sio.c` | on |
-| `drivers/apple/admac` | `apple,t6000-admac` | audio DMA: per-channel descriptor and report rings | Asahi `apple-admac.c` | on |
-| `drivers/apple/mca` | `apple,t6000-mca` | I²S/TDM clusters (MCLK, BCLK/LRCLK, SERDES) | Asahi `mca.c` | on |
-| `drivers/apple/audio` | `ti,tas2764`, `cirrus,cs42l84`, `apple,aop-audio` | speaker amps (6×), headphone codec, AOP PDM mics | Asahi `macaudio` codecs | on |
-| `drivers/apple/tmp103` | `ti,tmp103` | I²C temperature sensors | Linux `hwmon/tmp103.c` | on |
+| `drivers/apple/dp855` | `parade,DP855` | DP→HDMI bridge over I²C, EDID parsing | — | full boot only |
+| `drivers/apple/sio` | `apple,t6000-sio` → `sio` | Smart I/O DMA coprocessor (RTKit): channels for audio, DP, SPI, UART | Asahi `apple-sio.c` | full boot only |
+| `drivers/apple/admac` | `apple,t6000-admac` | audio DMA: per-channel descriptor and report rings | Asahi `apple-admac.c` | full boot only |
+| `drivers/apple/mca` | `apple,t6000-mca` | I²S/TDM clusters (MCLK, BCLK/LRCLK, SERDES) | Asahi `mca.c` | full boot only |
+| `drivers/apple/audio` | `ti,tas2764`, `cirrus,cs42l84`, `apple,aop-audio` | speaker amps (6×), headphone codec, AOP PDM mics | Asahi `macaudio` codecs | full boot only |
+| `drivers/apple/tmp103` | `ti,tmp103` | I²C temperature sensors | Linux `hwmon/tmp103.c` | full boot only |
 | `drivers/apple/isp` | `apple,t6000-isp` → `isp0` | FaceTime HD camera ISP: ASC + DART, command and frame rings | Asahi ISP | off (`isp`) |
 | `drivers/apple/ane` | `apple,t6000-ane` → `ane0` | Neural Engine Task Queue with DART-mapped buffers | reverse-engineered | off (`ane`) |
-| `drivers/apple/media` | `apple,t6000-{avd,ave,jpeg,scaler}` | video decode/encode, JPEG, scaler engines behind DART | partial Asahi work | on |
+| `drivers/apple/media` | `apple,t6000-{avd,ave,jpeg,scaler}` | video decode/encode, JPEG, scaler engines behind DART | partial Asahi work | full boot only |
 | `drivers/apple/agx` (stages 3–5) | → `gpu0` | GPU VMs in UAT slots 1–63, stamp tracker, compute/render submission, an AGX `gpu.Display`; placeholder shaders (`AGX.md`) | Asahi `drm/asahi` | off (`agx`) |
 
-**Before trusting any of these, boot:** the 2026-11-27 build hung before the shell (`mac-smp-boot-hang`, TL;DR), and the drivers that default *on* run at every boot. If the next native build misbehaves, bisect by commenting registrations out of `board/applem1/drivers.go`, starting with the 2026-11-29 ones.
+**Safe native boot:** `make native` installs with `godeep.minimal` (USB-C host/gadget + I²C + keyboard + watchdog + SMC only; no desktop). That is the set needed for a NIC and `sshd`. `make native FULL=1` leaves the full device list eligible; risky single-instance drivers stay off until `enable NAME` / `godeep.NAME`. If a full boot misbehaves, bisect by commenting registrations out of `board/applem1/drivers.go`, starting with the 2026-11-29 ones.
 
 **Then, validated on Parallels (2026-11-26):** `halt` is a clean shutdown everywhere (drivers stop, the SSD shuts its firmware down, then `Board.PowerOff`; pdcheck fails on an unclean halt); `drivers/pci` follows bridges (root ports, switches: bus numbers and memory windows), which the Mac's PCIe devices sit behind; `drivers/sdhci` (the Mac's GL9755 card reader is an SDHCI controller) reads and writes SD cards; and `block.Fence` confines writes to chosen partitions. The SSD driver can now write, fenced to the FAT32 partition labelled GODEEPDATA, but `ssdWrites` in `board/applem1/devices.go` stays false until a boot has shown it reading correctly. `make check-pcie` (part of `check-virt`) runs an NVMe disk and an SD card behind root ports, and a Mac-layout disk (APFS stand-in, GODEEPDATA, a decoy FAT32) with the same fence: the write lands in GODEEPDATA only.
 

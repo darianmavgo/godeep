@@ -14,12 +14,17 @@ import (
 // Features the Mac leaves off at boot, turned on from the shell with
 // `enable NAME` (programs/sh/enable.go): a boot that hangs or crash-loops
 // can't be debugged, a shell can. Bootargs turn them on at boot instead:
-// godeep.smp, godeep.agx, godeep.pcie.
+// godeep.smp, godeep.agx, godeep.dcp, godeep.pcie, godeep.acio,
+// godeep.isp, godeep.ane. A godeep.minimal boot (make native) also drops
+// every non-USB-net device from the list (board/bootpolicy).
 //
 //	smp   release the other 9 cores (smp.go)
 //	agx   start the GPU driver (drivers/apple/agx) as gpu0
-//	pcie  start the internal PCIe root complex (drivers/apple/pcie):
-//	      Wi-Fi chip and SD card reader
+//	dcp   start the Display Coprocessor as dcp0
+//	pcie  start the internal PCIe root complex (Wi-Fi, Bluetooth, SD)
+//	acio  Thunderbolt/USB4 NHI
+//	isp   FaceTime HD Camera
+//	ane   Neural Engine
 
 const featuresCompatible = "godeep,applem1-features"
 
@@ -44,13 +49,15 @@ var (
 	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )
 
-// hold decides at boot: all drivers load by default unless explicitly opted
-// out via force (e.g. godeep.noagx / godeep.nodcp / godeep.nopcie).
+// hold decides at boot: n stays in the device list only if the bootargs
+// turn the feature on (and force doesn't hold it anyway); otherwise it is
+// held for `enable`. godeep.noNAME still forces a hold even when
+// godeep.NAME is also set.
 func (f *deferred) hold(root *fdt.Node, n *dev.Node, force bool) {
 	deferredMu.Lock()
 	defer deferredMu.Unlock()
 	f.present = true
-	if force || bootArg(root, "godeep.no"+f.name) {
+	if force || bootArg(root, "godeep.no"+f.name) || !bootArg(root, f.onBoot) {
 		off := *n
 		f.off = &off
 	}

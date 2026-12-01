@@ -2,7 +2,8 @@
 #
 #   make image                 arm64 Image (bin/godeep-arm64.img) for Parallels / m1n1
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
-#   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
+#   make native                test, build bin/godeep-applem1.img, install (BOOTARGS+=godeep.minimal; FULL=1 for every driver)
+#   make native FULL=1         same install with every Mac driver eligible (still opt-in: enable NAME / godeep.NAME)
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
@@ -125,9 +126,10 @@ wififw:
 	tools/wififw.sh
 
 # The Mac itself: host tests, build bin/godeep-applem1.img, then install it on the godeep boot partition so m1n1
-# boots it directly. The install asks you to type "godeep" and for your
-# sudo password, so run it in a terminal. DRY=1 shows the install steps
-# without changing anything.
+# boots it directly. Default bootargs include godeep.minimal so only the
+# USB-net + sshd driver set runs (board/bootpolicy); FULL=1 omits that.
+# Extra words still go in BOOTARGS. DRY=1 shows the install steps without writing.
+NATIVE_BOOTARGS = $(if $(FULL),,$(if $(findstring godeep.minimal,$(BOOTARGS)),,godeep.minimal)) $(BOOTARGS)
 .PHONY: native install logrecv debug-dist qlink qlink-hot qlink-view qlink-demo qlink-dist
 
 QLINK_ADDR ?= 10.211.55.4:5640
@@ -192,12 +194,13 @@ native:
 	@$(MAKE) -s test
 	@$(MAKE) -s image BOARD=applem1
 	@echo "built bin/godeep-applem1.img"
-	BOOTARGS="$(if $(DEBUG),godeep.debug $(BOOTARGS),$(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+	@echo "bootargs: $(strip $(if $(DEBUG),godeep.debug,) $(NATIVE_BOOTARGS))"
+	BOOTARGS="$(strip $(if $(DEBUG),godeep.debug,) $(NATIVE_BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 
 install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
 	@test -f bin/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
-	@BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+	@BOOTARGS="$(strip $(NATIVE_BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 else
 	@:
 endif
