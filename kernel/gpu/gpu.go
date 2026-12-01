@@ -84,6 +84,36 @@ func Fill(s Surface, r image.Rectangle, c color.RGBA) {
 	}
 }
 
+// DrawImage blends src (straight alpha) onto s with its top-left corner at
+// at, touching only pixels inside clip: icons and logos over whatever is
+// already drawn. Scale src to the size you want first.
+func DrawImage(s Surface, at image.Point, src *image.NRGBA, clip image.Rectangle) {
+	r := src.Bounds().Sub(src.Bounds().Min).Add(at).Intersect(clip).Intersect(s.Bounds())
+	if r.Empty() {
+		return
+	}
+	pix, stride := s.Pix(), s.Stride()
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		sp := src.Pix[src.PixOffset(src.Bounds().Min.X+r.Min.X-at.X, src.Bounds().Min.Y+y-at.Y):]
+		dp := pix[y*stride+4*r.Min.X:]
+		for x := 0; x < r.Dx(); x++ {
+			sr, sg, sb, sa := uint32(sp[4*x]), uint32(sp[4*x+1]), uint32(sp[4*x+2]), uint32(sp[4*x+3])
+			d := dp[4*x : 4*x+4]
+			switch sa {
+			case 0:
+			case 255:
+				d[0], d[1], d[2], d[3] = byte(sb), byte(sg), byte(sr), 0xff
+			default:
+				inv := 255 - sa
+				d[0] = byte((sb*sa + uint32(d[0])*inv + 127) / 255)
+				d[1] = byte((sg*sa + uint32(d[1])*inv + 127) / 255)
+				d[2] = byte((sr*sa + uint32(d[2])*inv + 127) / 255)
+				d[3] = 0xff
+			}
+		}
+	}
+}
+
 // TestPattern draws eight vertical color bars over the top three quarters
 // and a horizontal gray ramp below: what `gpu test` shows, and what
 // automated display checks look for in screenshots.

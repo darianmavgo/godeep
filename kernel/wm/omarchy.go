@@ -532,15 +532,13 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		textY = (th.TopBarH - f.Height) / 2
 	}
 
-	// Left: Omarchy 2x2 grid badge + label.
+	// Left: the godeep logo + label (the menu badge).
 	x := 10 * s
-	iconS := 9 * s
+	iconS := th.TopBarH - 6*s
 	iconY := (th.TopBarH - iconS) / 2
-	cell := 4 * s
-	gpu.Fill(m.screen, image.Rect(x, iconY, x+cell, iconY+cell).Intersect(r), th.BarAccent)
-	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY, x+iconS, iconY+cell).Intersect(r), th.BarAccent2)
-	gpu.Fill(m.screen, image.Rect(x, iconY+cell+s, x+cell, iconY+iconS).Intersect(r), th.BarAccent2)
-	gpu.Fill(m.screen, image.Rect(x+cell+s, iconY+cell+s, x+iconS, iconY+iconS).Intersect(r), th.BarAccent)
+	if logo := m.barLogo(iconS); logo != nil {
+		gpu.DrawImage(m.screen, image.Pt(x, iconY), logo, r)
+	}
 	badge := "Mavgo"
 	badgeW := len(badge) * 8 * s
 	if f != nil {

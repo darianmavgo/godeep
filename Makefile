@@ -9,7 +9,8 @@
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
-#   make macapp                run godeep as an ordinary macOS program (sshd on localhost:$(SSH_PORT))
+#   make macapp                run godeep as an ordinary macOS program (sshd on localhost:$(SSH_PORT)); builds bin/GoDeep.app
+#   make logo                  regenerate every logo/icon from godeep_logo.png
 #   make ssh                   ssh into godeep: the macapp if running, else the GoDeep VM
 
 # Bare-metal Go toolchain (GOOS=godeep GOARCH=arm64):
@@ -52,7 +53,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
+.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp logo kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -65,6 +66,7 @@ SSH_OPTS  = -i $(SSH_DIR)/id_ed25519 -p $(SSH_PORT) -o UserKnownHostsFile=$(SSH_
 	-o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=5
 SCP_OPTS  = -q -P $(SSH_PORT) -i $(SSH_DIR)/id_ed25519 -o UserKnownHostsFile=$(SSH_DIR)/known_hosts \
 	-o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes
+# bin/ssh/authorized_keys.extra (tools/lan-ssh.sh adds to it) is always included.
 SSH_AUTHORIZED_KEYS ?=
 
 $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519:
@@ -73,7 +75,7 @@ $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519:
 
 keys: $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519
 	@cp $(SSH_DIR)/host_ed25519 programs/sshd/keys/host_ed25519
-	@cat $(SSH_DIR)/id_ed25519.pub $(SSH_AUTHORIZED_KEYS) > programs/sshd/keys/authorized_keys.tmp
+	@cat $(SSH_DIR)/id_ed25519.pub $(wildcard $(SSH_DIR)/authorized_keys.extra) $(SSH_AUTHORIZED_KEYS) > programs/sshd/keys/authorized_keys.tmp
 	@cmp -s programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys 2>/dev/null || \
 		mv programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys
 	@rm -f programs/sshd/keys/authorized_keys.tmp
@@ -97,9 +99,23 @@ test:
 	go test ./...
 
 # macapp: godeep as an ordinary macOS program (board/hosted), sshd on 127.0.0.1:$(SSH_PORT).
+# It also builds bin/GoDeep.app (the godeep logo as its icon; opening it runs
+# godeep in a Terminal window), then runs godeep here in this terminal.
+MACAPP = bin/GoDeep.app
 macapp: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
+	@rm -rf $(MACAPP) && mkdir -p $(MACAPP)/Contents/MacOS $(MACAPP)/Contents/Resources
+	@cp tools/macapp/Info.plist $(MACAPP)/Contents/Info.plist
+	@cp tools/macapp/GoDeep bin/godeep-hosted $(MACAPP)/Contents/MacOS/
+	@cp assets/logo/godeep.icns $(MACAPP)/Contents/Resources/godeep.icns
+	@touch $(MACAPP)
+	@echo "$(MACAPP): built (drag it to /Applications or the Dock)"
 	./bin/godeep-hosted
+
+# logo: every logo asset from godeep_logo.png (tools/mklogo): assets/logo/,
+# the desktop bar's kernel/wm/logo.png, the website's docs/ icons, logrecv's favicon.
+logo:
+	go run ./tools/mklogo
 
 gofar:
 	CGO_ENABLED=0 go build -o bin/gofar ./cmd/gofar

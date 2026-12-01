@@ -15,6 +15,9 @@
 #                                        it may boot Omarchy instead)
 #   --no-autoboot                        keep U-Boot and let it stop at its
 #                                        prompt (boot godeep by hand)
+#   tools/godeep-partition.sh icon       only set the boot picker icon (the
+#                                        godeep logo, assets/logo/godeep.icns;
+#                                        install and finish do it too)
 #   tools/godeep-partition.sh status     show where things stand (read-only)
 #   tools/godeep-partition.sh undo       remove godeep and give the space back
 #   --dry-run                            show every command, change nothing
@@ -37,7 +40,7 @@ for a in "$@"; do
 	--yes | -y) YES=1 ;;
 	--uboot) DIRECT=0 ;;
 	--no-autoboot) DIRECT=0; AUTOBOOT=0 ;;
-	setup | status | undo | install) CMD="$a" ;;
+	setup | status | undo | install | icon) CMD="$a" ;;
 	finish | data) CMD=finish ;;
 	-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
 	*) echo "unknown argument: $a (try --help)"; exit 2 ;;
@@ -287,6 +290,44 @@ run_installer() {
 	[ -n "$(godeep_container || true)" ] || die "the installer finished without creating godeep; its log is $w/installer.log"
 }
 
+# ---------- the boot picker icon ----------
+
+# volume_icon makes the godeep logo the icon of the godeep entry in Startup
+# Options (hold the power button). Like the Asahi installer does with its
+# logo: .VolumeIcon.icns at the root of the stub's System volume, plus the
+# Finder "has custom icon" flag on the volume.
+volume_icon() {
+	local icon="$REPO/assets/logo/godeep.icns" c sysvol mnt mounted_here=""
+	step "Boot picker icon (the godeep logo)"
+	[ -f "$icon" ] || { warn "no $icon (run make logo): icon unchanged"; return 0; }
+	c=$(godeep_container || true)
+	[ -n "$c" ] || { warn "no godeep stub container: icon unchanged"; return 0; }
+	sysvol=$(diskutil apfs list "$c" | awk '/APFS Volume Disk \(Role\):.*\(System\)/ { print $(NF-1); exit }')
+	[ -n "$sysvol" ] || { warn "no System volume in $c: icon unchanged"; return 0; }
+	[ "$(diskutil info -plist "$sysvol" | plist VolumeName)" = godeep ] ||
+		{ warn "$sysvol isn't the volume named godeep: icon unchanged"; return 0; }
+	mnt=$(diskutil info -plist "$sysvol" | plist MountPoint || true)
+	if [ -z "$mnt" ]; then
+		run diskutil mount "$sysvol" >/dev/null && mounted_here=1
+		mnt=$(diskutil info -plist "$sysvol" | plist MountPoint || true)
+	fi
+	if [ "$DRY" = 1 ] && [ -z "$mnt" ]; then
+		say "  (dry run: would copy $icon to the godeep volume's .VolumeIcon.icns)"
+		return 0
+	fi
+	[ -n "$mnt" ] || { warn "couldn't mount $sysvol: icon unchanged"; return 0; }
+	if cmp -s "$icon" "$mnt/.VolumeIcon.icns"; then
+		ok "already the godeep logo ($mnt/.VolumeIcon.icns)"
+	else
+		run sudo cp "$icon" "$mnt/.VolumeIcon.icns"
+		run sudo xattr -wx com.apple.FinderInfo \
+			0000000000000000040000000000000000000000000000000000000000000000 "$mnt"
+		ok "the godeep entry in Startup Options now shows the godeep logo"
+	fi
+	[ -n "$mounted_here" ] && run diskutil unmount "$sysvol" >/dev/null
+	return 0
+}
+
 # ---------- finish: GODEEPDATA + the godeep image ----------
 
 finish() {
@@ -309,6 +350,7 @@ finish() {
 	fi
 
 	install_image "$esp"
+	volume_icon
 	show_status
 	boot_help "$esp"
 }
@@ -491,8 +533,10 @@ install)
 	esp=$(godeep_esp || true)
 	[ -n "$esp" ] || die "no godeep boot partition (EFI - GODEE…) yet: run tools/godeep-partition.sh first"
 	install_image "$esp"
+	volume_icon
 	boot_help "$esp"
 	;;
+icon) volume_icon ;;
 status) show_status ;;
 undo) undo ;;
 esac

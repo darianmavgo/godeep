@@ -87,6 +87,14 @@ start "" http://127.0.0.1:5643
 pause
 "@ | Set-Content -Path $Launcher -Encoding ASCII
 
+# The godeep logo for the shortcut (assets/logo/godeep.ico, made by tools/mklogo).
+$Icon = Join-Path $InstallDir "godeep.ico"
+try {
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/$Repo/main/assets/logo/godeep.ico" -OutFile $Icon -UseBasicParsing
+} catch {
+    $Icon = $null # the shortcut keeps the default icon
+}
+
 # Create Desktop shortcut ("GoDeep Debug Dashboard").
 try {
     $desktop  = [Environment]::GetFolderPath("Desktop")
@@ -94,6 +102,7 @@ try {
     $shortcut.TargetPath       = $Launcher
     $shortcut.WorkingDirectory = $LogsDir
     $shortcut.Description      = "Start GoDeep Live Debug Receiver & open http://127.0.0.1:5643"
+    if ($Icon) { $shortcut.IconLocation = "$Icon,0" }
     $shortcut.Save()
     Write-Host "Created Desktop shortcut: GoDeep Debug Dashboard.lnk" -ForegroundColor Green
 } catch {

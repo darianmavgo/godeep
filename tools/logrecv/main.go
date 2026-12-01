@@ -8,6 +8,7 @@
 package main
 
 import (
+	_ "embed"
 	"flag"
 	"fmt"
 	"io"
@@ -20,19 +21,19 @@ import (
 )
 
 type state struct {
-	mu          sync.Mutex
-	outDir      string
-	maxVideo    int64
-	videoSeg    int
-	videoSize   int64
-	photoIdx    int
-	maxPhotos   int
-	lastFrame   []byte
-	lastStacks  string
-	lastSeen    time.Time
-	logTail     []byte
-	frameSubs   map[chan []byte]struct{}
-	logSubs     map[chan string]struct{}
+	mu         sync.Mutex
+	outDir     string
+	maxVideo   int64
+	videoSeg   int
+	videoSize  int64
+	photoIdx   int
+	maxPhotos  int
+	lastFrame  []byte
+	lastStacks string
+	lastSeen   time.Time
+	logTail    []byte
+	frameSubs  map[chan []byte]struct{}
+	logSubs    map[chan string]struct{}
 }
 
 func newState(outDir string, maxPhotos int, maxVideo int64) *state {
@@ -151,6 +152,10 @@ func main() {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, dashboardHTML)
 	})
+	uiMux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/x-icon")
+		w.Write(faviconICO)
+	})
 	uiMux.HandleFunc("/live.mjpeg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
 		flusher, _ := w.(http.Flusher)
@@ -223,8 +228,13 @@ func main() {
 	}
 }
 
+// faviconICO is godeep's logo (tools/mklogo, make logo).
+//
+//go:embed favicon.ico
+var faviconICO []byte
+
 const dashboardHTML = `<!doctype html>
-<html><head><meta charset="utf-8"><title>godeep Live Debug</title>
+<html><head><meta charset="utf-8"><title>godeep Live Debug</title><link rel="icon" href="/favicon.ico">
 <style>
 body { background:#1a1b26; color:#c0caf5; font-family:ui-monospace,monospace; margin:16px; }
 h1 { color:#7aa2f7; font-size:18px; }

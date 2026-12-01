@@ -174,6 +174,7 @@ type Manager struct {
 	overlayLines  []string
 	barWSRects    [10]image.Rectangle
 	barMenuRect   image.Rectangle
+	logo          *image.NRGBA // barLogo's cache
 	barPowerRect  image.Rectangle
 }
 

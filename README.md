@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/icon-512.png" alt="godeep logo" width="160" height="160">
+</p>
+
 # godeep
 
 A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
@@ -628,6 +632,7 @@ board/virt/          Parallels (`board/virt`) arm64 board  (//go:build godeep &&
 board/applem1/       Apple M1 Pro MacBook Pro board (//go:build godeep && arm64 && applem1)
 board/hosted/        host-OS shims          (//go:build !godeep)
 tools/               mkimage, mkdisk, pdcheck, hot, fakem1n1, m1n1boot, ninepd, scripts
+assets/logo/         the godeep logo in every size: .icns (Mac), .ico (Windows, favicon), PNGs (make logo)
 goos-godeep-goarch-arm64/  the GOOS=godeep GOARCH=arm64 Go fork (runtime, net, os, syscall)
 docs/                design, driver, SSH, two-computer, and Mac bring-up docs (see docs/README.md)
 CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
@@ -638,7 +643,8 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | Command | What it does |
 |---|---|
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
-| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`) |
+| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/GoDeep.app` with the godeep icon |
+| `make logo` | regenerate every logo/icon from `godeep_logo.png` (`tools/mklogo` → `assets/logo/`, the desktop bar, the website, `logrecv`) |
 | `make kernel` | build `bin/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
