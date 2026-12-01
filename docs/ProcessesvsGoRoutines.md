@@ -1,6 +1,6 @@
 # Processes, threads and goroutines
 
-How Linux and macOS model processes and threads, and how Go's goroutines differ from both. This doc is about the general concepts only.
+How Linux and macOS model processes and threads, and how Go's goroutines differ from both. The sections below are the general concepts; the Q&A notes how godeep differs.
 
 ```
 Linux / macOS kernel
@@ -156,3 +156,22 @@ Creating a goroutine costs about a microsecond and a few KB, and switching betwe
 | Switch cost | kernel switch + address space change | kernel switch | user-space switch |
 | Typical count | hundreds to thousands | thousands | up to millions |
 | Communication | pipes, sockets, shared memory, signals, Mach ports | shared memory + locks | channels, or shared memory + `sync` |
+
+## 6. Q&A
+
+### What stops a process from lying about its process ID and accessing privileged address space? (Linux, macOS, and what hardware enforces)
+
+**A process can't lie about its PID, because it never tells the kernel who it is. The kernel already knows.** When the CPU traps into the kernel for a system call, the kernel looks up "the currently running task" from its own memory (on Linux, `current`, a per-CPU pointer). The process never passes its identity in, so there's nothing to forge. A PID is only a label the kernel shows you. Permission checks run against kernel-held credentials like the user ID and capabilities (and on macOS, entitlements and code signature), not the PID.
+
+**Privileged memory is protected by the hardware itself, and the kernel sets it up:**
+
+- **Page tables (the MMU).** Each process gets its own address map. Memory not mapped into that map simply doesn't exist for the process, so another process's memory can't be addressed at all. Kernel pages are marked supervisor-only, so user-mode access faults.
+- **Privilege levels.** x86 has rings (user is ring 3, kernel is ring 0), and arm64 has exception levels (user is EL0, kernel is EL1). Only privileged code can change page tables (`CR3` on x86, `TTBR` on arm64), mask interrupts, or touch most system registers. Trying from user mode causes a fault.
+- **Controlled entry.** The only way into the kernel is through fixed entry points (`syscall`/`svc`, interrupts, faults) that the kernel registered. You can't jump into the middle of kernel code.
+- **Extra hardening.** SMEP/SMAP (x86) and PXN/PAN (arm64) stop the kernel from accidentally running or reading user memory. Because of Meltdown, kernels also unmap most of themselves while user code runs (KPTI on Linux, a similar split on macOS). Apple Silicon adds pointer authentication (PAC), and Apple chips have page-table protection (PPL/SPTM) that even a compromised kernel can't bypass easily.
+
+**Linux** keeps credentials in `task_struct->cred`. Reading another process's memory goes through `ptrace` or `/proc/<pid>/mem`, which require the same user plus Yama/LSM rules, or `CAP_SYS_PTRACE`.
+
+**macOS** layers more on top. A process's identity there is a Mach task port, not the PID, and getting another task's port (`task_for_pid`) needs root plus entitlements, with SIP blocking it for Apple's own processes. XPC services check the caller's audit token, which the kernel stamps on the message. They don't trust a PID, because PIDs get reused and checking by PID has caused real exploits.
+
+**How godeep differs.** godeep doesn't use the MMU for isolation. Go's memory safety is the wall, and a process is a group of goroutines in one shared address space. Anything that gets around Go's type system, like `unsafe`, assembly, or a runtime bug, can read or write anywhere, because there are no page-table boundaries or user/kernel split between "processes." Programs compiled into the image run as those goroutine groups. The WebAssembly sandbox that used to run pushed programs is not in this tree (`programs/wasm` and wazero are gone), so untrusted code does not get its own bounds-checked memory.
