@@ -159,7 +159,7 @@
 </head>
 <body>
   <h1>Storage Safety Layers: Bare Metal to OS Concept</h1>
-  <p class="subtitle">Comparison across Apple macOS/iBoot, Asahi Linux, Go Standard Library, and TamaGo (ARM64)</p>
+  <p class="subtitle">Comparison across Apple macOS/iBoot, Asahi Linux, Go Standard Library, and godeep (ARM64)</p>
 
   <div class="table-wrap">
     <table>
@@ -169,7 +169,7 @@
           <th>Apple Stack Solution<span class="sub">iBoot / XNU / DriverKit</span></th>
           <th>Asahi Linux Solution<span class="sub">m1n1 / Linux Kernel (C &amp; Rust)</span></th>
           <th>Go Std Library<span class="sub">Userspace Runtime &amp; Packages</span></th>
-          <th>TamaGo Solution<span class="sub">Bare-Metal Go Unikernel</span></th>
+          <th>godeep Solution<span class="sub">Bare-Metal Go Kernel</span></th>
         </tr>
       </thead>
       <tbody>
@@ -193,8 +193,8 @@
             Userspace runtime has no visibility into physical addresses, IOMMUs, or DMA engines; relies on host OS syscalls.
           </td>
           <td>
-            <span class="badge partial">DMA Allocator Only</span><br />
-            <code>tamago/dma</code> allocates contiguous uncached/aligned buffers, but contains <strong>no</strong> Apple <code>DART</code> or <code>SART</code> IOMMU drivers (must be supplied by <code>godeep</code>).
+            <span class="badge yes">Native Go Drivers</span><br />
+            <code>kernel/dma</code> allocates contiguous uncached/aligned buffers behind a <code>dma.IOMMU</code> interface; <code>drivers/apple/dart</code> and <code>drivers/apple/sart</code> program Apple's IOMMUs.
           </td>
         </tr>
 
@@ -218,8 +218,8 @@
             <code>io.ReaderAt</code> / <code>io.WriterAt</code> pass byte offsets; no built-in sector alignment or hardware block queue enforcement.
           </td>
           <td>
-            <span class="badge partial">Minimal / Board-Specific</span><br />
-            Provides basic SD/MMC helpers on select SoCs, but has <strong>no</strong> NVMe, PCIe, or Apple ANS2/RTKit block driver.
+            <span class="badge yes">Native Go Drivers</span><br />
+            <code>drivers/apple/ans</code> (RTKit + ANS2) and <code>drivers/nvme</code> publish a <code>block.Device</code> (<code>kernel/block</code>).
           </td>
         </tr>
 
@@ -243,8 +243,8 @@
             No GPT or MBR parser in stdlib. Would be built using Go slice bounds-checking concepts over a custom block interface.
           </td>
           <td>
-            <span class="badge no">None</span><br />
-            TamaGo targets single-purpose unikernels/payloads and omits disk partition table parsing entirely.
+            <span class="badge yes">kernel/block</span><br />
+            <code>kernel/block</code> parses GPT/MBR partition tables and exposes each partition as its own bounded device.
           </td>
         </tr>
 
@@ -268,8 +268,8 @@
             <code>io/fs.FS</code> provides read-only filesystem abstraction by design, but lacks block-level volume pooling or device-mapper semantics.
           </td>
           <td>
-            <span class="badge no">None</span><br />
-            No logical volume manager or block device abstraction layer.
+            <span class="badge yes">kernel/vfs</span><br />
+            Per-Proc volume namespace (<code>VOLUME:PATH</code>); a process only sees the volumes it was given.
           </td>
         </tr>
 
@@ -293,8 +293,8 @@
             <code>os.Root</code> (Go 1.24+) blocks directory traversal; <code>io/fs</code> is read-only. Contains <strong>no</strong> on-disk filesystem driver (no FAT32/ext4).
           </td>
           <td>
-            <span class="badge no">None</span><br />
-            Relies on Go's in-memory <code>embed.FS</code> or external libraries; no native on-disk <code>FAT32</code> or <code>ext4</code> driver.
+            <span class="badge partial">FAT read/write, ext4 read-only</span><br />
+            <code>fs/fat</code> (FAT16/32 read/write) and <code>fs/ext4</code> (read-only), as <code>io/fs.FS</code>.
           </td>
         </tr>
       </tbody>

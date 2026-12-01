@@ -27,7 +27,7 @@ import (
 // Idle is WFE (idle.go); godeep.Wake raises the target's wake flag and sends
 // SEV, which ends every core's WFE. The event stream also ends it about
 // every 0.7 ms, so a core finds work stolen from another within that even
-// without a wake (on TamaGo an idle M keeps its P and polls).
+// without a wake (an idle M sleeps in godeep.Idle until godeep.Wake).
 //
 // Interrupts are AIC2 polled from a goroutine (drivers/apple/aic), which
 // runs on any core: nothing is routed to a particular one.

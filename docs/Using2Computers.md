@@ -28,7 +28,7 @@ Some pieces don't exist yet. They're marked **(to add)**, and §9 lists them. Co
 
 ## TL;DR
 
-1. On the PC: install **WSL2 (Ubuntu)** and clone the repo **inside WSL**, not under `/mnt/c`. Install Go, TamaGo, Parallels and m1n1's `proxyclient` there. `make test` and `make check-applem1` work as they do on the Mac.
+1. On the PC: install **WSL2 (Ubuntu)** and clone the repo **inside WSL**, not under `/mnt/c`. Install Go, the godeep toolchain, Parallels and m1n1's `proxyclient` there. `make test` and `make check-applem1` work as they do on the Mac.
 2. Install **usbipd-win** so that WSL can see the Mac's USB serial ports when m1n1 is in proxy mode.
 3. On the Mac: add an m1n1 entry that **waits for the PC** (proxy mode) and make it the **default startup disk**.
 4. Connect the two with a **USB-C data cable**. From WSL, each run is: `make image BOARD=applem1`, then push it with m1n1's `linux.py` (native speed) or `run_guest.py` (under m1n1's hypervisor, with every MMIO access logged and godeep's UART shown in a terminal).
@@ -75,7 +75,7 @@ That's under a minute, and **nothing is written to the Mac's disk** during the l
  │ ┌──────────────────────────────────┐ │  USB-C data │  → m1n1 (proxy mode, waits)  │
  │ │ WSL2 Ubuntu                      │ │    cable    │      ↑ commands over USB     │
  │ │  ~/godeep (git clone)            │◄├─────────────┤►     → godeep (native),      │
- │ │  go, tamago-go, parallels             │ │             │        or godeep as a guest  │
+ │ │  go, godeep go, parallels        │ │             │        or godeep as a guest  │
  │ │  m1n1/proxyclient (Python)       │ │             │        under m1n1's HV       │
  │ │  /dev/ttyACM0  proxy commands    │ │             │                              │
  │ │  /dev/ttyACM1  guest's UART (HV) │ │             │ macOS / Omarchy: untouched   │
@@ -102,11 +102,6 @@ What runs where:
 
 ## 3. One-time setup on the Windows PC
 
-> **Automated setup:** [`tools/setup-windows.ps1`](../tools/setup-windows.ps1) automates §3.1–§3.5 (WSL2 + Ubuntu, `usbipd-win`, Python + m1n1 `proxyclient`, `M1N1DEVICE`, `dialout`, host Go + TamaGo Go, cloning `~/godeep`, and installing a `godeep-push` helper):
-> ```powershell
-> powershell -ExecutionPolicy Bypass -File tools\setup-windows.ps1 [-NoBuild]
-> ```
-> Use the manual steps below if you prefer to set up each component by hand or want to add Parallels inside WSL as well.
 
 ### 3.1 WSL2 with Ubuntu
 
@@ -133,19 +128,19 @@ curl -LO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz      # match go.mod
 sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf go1.27.4.linux-amd64.tar.gz
 echo 'export PATH=/usr/local/go/bin:$HOME/go/bin:$PATH' >> ~/.bashrc && . ~/.bashrc
 
-# TamaGo Go: same tag as on the Mac (CLAUDE.md, Toolchain setup).
-git clone --depth 1 --branch tamago-go1.27.4 https://github.com/usbarmory/tamago-go ~/tamago-go
-(cd ~/tamago-go/src && ./make.bash)
-
 git clone https://github.com/darianmavgo/godeep.git ~/godeep
-cd ~/godeep && make test && make image BOARD=applem1
+
+# godeep Go (GOOS=godeep GOARCH=arm64): same as on the Mac (CLAUDE.md, Toolchain setup).
+cd ~/godeep && git clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 goos-godeep-goarch-arm64 && make goos-godeep-goarch-arm64
+
+make test && make image BOARD=applem1
 ```
 
 Ubuntu's Parallels can be older than Homebrew's. `check-applem1` needs a Parallels with `sbsa-ref`. If it fails on an old version, build Parallels from source or use a newer Ubuntu release.
 
 **First check:** `make check-applem1` passes in WSL. If it does, the PC builds and rehearses the Mac image exactly like the Mac does.
 
-**Byte-for-byte check (optional):** build `bin/godeep-applem1.img` from the same commit on both machines and compare `sha256sum`. Go builds are reproducible, so they should match. If they don't, a toolchain or `third_party/tamago` difference is the first suspect.
+**Byte-for-byte check (optional):** build `bin/godeep-applem1.img` from the same commit on both machines and compare `sha256sum`. Go builds are reproducible, so they should match. If they don't, a toolchain difference (`goos-godeep-goarch-arm64` commit) is the first suspect.
 
 ### 3.3 Claude Code and the editor
 

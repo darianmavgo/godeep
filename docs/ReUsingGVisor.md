@@ -5,20 +5,20 @@
 1. **Which parts of gVisor can godeep reuse:** import directly, port, use as a design reference, or skip?
 2. **Which system-call families are worth implementing,** including networking (Ethernet/TCP), file storage and the other OS basics, and in what order?
 
-This was checked against godeep's real environment: TamaGo v1.27.4, tamago-go 1.27.4, Parallels 11.1 on macOS, and `tamago-example`'s working network code.
+This was checked against godeep's real environment: the `GOOS=godeep GOARCH=arm64` Go 1.27.4 fork and Parallels on macOS.
 
 > **Status (2026-11-26):** Most of the plan below has since been implemented on `board/virt` (arm64, HVF default), with a few intentional divergences from these early notes:
-> - **Networking (`net/netstack`):** embeds gVisor `pkg/tcpip` directly using `gonet` listeners/dialers behind `cap.Net` (`kernel/net.go`), **without** `usbarmory/go-net` or TamaGo's global `net.SocketFunc`. Includes DHCP (with lease renewal), DNS, `programs/sshd` (+ SFTP v3), and HTTPS (`x509roots/fallback`).
+> - **Networking (`net/netstack`):** embeds gVisor `pkg/tcpip` directly using `gonet` listeners/dialers behind `cap.Net` (`kernel/net.go`), **without** `usbarmory/go-net` or the global `net.SocketFunc` hook. Includes DHCP (with lease renewal), DNS, `programs/sshd` (+ SFTP v3), and HTTPS (`x509roots/fallback`).
 > - **Storage & VFS:** `kernel/vfs` implements a per-Proc volume namespace (`VOLUME:PATH`), with writable `fs/memfs` (`ram:`), writable `fs/fat` (FAT16/32), read-only `fs/ext4`, and read/write `fs/ninep` (over `drivers/virtio/p9` as `host:`, plus `tools/ninepd` over TCP). Block devices use PCIe NVMe (`drivers/nvme`) and USB mass storage (`drivers/usb/xhci/storage.go`) rather than `virtio-blk`.
 > - **Still open from §6–§7:** `procfs` (`/proc`), `devfs`, `ipc.Port`, and shell pipes (`a | b`).
 >
-> **Board note:** godeep boots **arm64 on Parallels `virt` (HVF)** by default. On `virt`, virtio-mmio devices sit at `0x0a000000` in 32 slots, `0x200` apart, with interrupts on GIC SPIs starting at INTID 48. The microvm addresses below (`0xfeb00000`, `VIRTIO_NET0_BASE`) apply to `ARCH=amd64`.
+> **Board note:** godeep boots **arm64 on Parallels `virt` (HVF)** by default. On `virt`, virtio-mmio devices sit at `0x0a000000` in 32 slots, `0x200` apart, with interrupts on GIC SPIs starting at INTID 48. The microvm addresses below (`0xfeb00000`, `VIRTIO_NET0_BASE`) are from the retired x86-64 target.
 
 ---
 
 ## TL;DR
 
-- **Reuse gVisor's network stack (`pkg/tcpip`) directly.** It's already proven on TamaGo + Parallels microvm through `github.com/usbarmory/go-net`. Once it's wired in, Go's normal `net`, `net/http`, `crypto/tls` and SSH libraries work in godeep unchanged. **Highest value, lowest effort.**
+- **Reuse gVisor's network stack (`pkg/tcpip`) directly.** It's pure Go and designed to be embedded; godeep now runs it as `net/netstack`. Once it's wired in, Go's normal `net`, `net/http`, `crypto/tls` and SSH libraries work in godeep unchanged. **Highest value, lowest effort.**
 - **Don't import gVisor's kernel ("the Sentry").** Its filesystems, syscall table, memory manager and process model assume a Linux host underneath (memfd, mmap, host file descriptors, ptrace/KVM platforms) and are tied together by `kernel.Task`. Use its **VFS, kernfs, tmpfs and erofs as design references** for godeep's own filesystem layer.
 - **Don't implement the Linux syscall ABI.** godeep is Go-only (one address space), so a "syscall" is a method on a capability. About 60% of Linux syscalls (mmap, futex, epoll, signals, ptrace, setuid…) solve problems godeep doesn't have.
 - **Build order:**
@@ -57,34 +57,30 @@ gVisor and godeep share a philosophy. In gVisor's Sentry, **each application thr
 
 |  | gVisor Sentry | godeep |
 |---|---|---|
-| runs on | a Linux host (memfd, mmap, host fds, seccomp) | bare metal (TamaGo) |
+| runs on | a Linux host (memfd, mmap, host fds, seccomp) | bare metal (`GOOS=godeep`) |
 | runs | unmodified Linux binaries (ELF, x86/arm syscall ABI) | Go code linked into the kernel |
 | isolation | the Sentry traps every app syscall | Go memory safety + capabilities |
-| build | Bazel; most of the Sentry is `//go:build linux` | plain `go build`, `GOOS=tamago` |
+| build | Bazel; most of the Sentry is `//go:build linux` | plain `go build`, `GOOS=godeep` |
 
-The last row decides most of this. The Sentry's packages **don't compile for `GOOS=tamago`**, and pulling one in drags in `kernel.Task`, `auth.Credentials` and `pgalloc`'s host-memory file, and with them the rest of the Sentry. `pkg/tcpip` is the exception. It's designed to be embedded: Tailscale, wireguard-go and TamaGo all embed it.
+The last row decides most of this. The Sentry's packages **don't compile for `GOOS=godeep`**, and pulling one in drags in `kernel.Task`, `auth.Credentials` and `pgalloc`'s host-memory file, and with them the rest of the Sentry. `pkg/tcpip` is the exception. It's designed to be embedded: Tailscale and wireguard-go both embed it.
 
 ---
 
 ## 2. Tier A: reuse directly: gVisor netstack (Ethernet → TCP/IP)
 
-### It's already been done on our exact platform
-
-`tamago-example` runs gVisor's netstack on Parallels microvm today. The pieces:
+### How godeep uses it
 
 | Piece | Package | Role |
 |---|---|---|
-| NIC driver | `github.com/usbarmory/go-net/virtio` (`vnet.Net`) | virtio-net over `tamago/kvm/virtio.MMIO` at `microvm.VIRTIO_NET0_BASE`, IRQ 47 |
-| TCP/IP | `gvisor.dev/gvisor/pkg/tcpip` via `gnet.NewGVisorStack(...)` | Ethernet frames ↔ TCP/UDP |
-| **Go std-lib hook** | `net.SocketFunc = stack.Socket` | tamago-go's `net` package calls this for every socket, so `net.Listen`, `net.Dial`, `http.ListenAndServe` all work |
-| DNS | `net.SetDefaultNS([]string{...})` | the resolver goes through the same stack |
-| Alternative stack | `github.com/soypat/lneto` (`STACK=lneto` in tamago-example) | smaller, simpler, fewer features |
+| NIC driver | `drivers/virtio/net` (Parallels), USB CDC ECM/NCM (Mac) | publishes a `netdev.NIC`: whole Ethernet frames |
+| TCP/IP | `net/netstack`: `gvisor.dev/gvisor/pkg/tcpip` over a channel endpoint | Ethernet frames ↔ TCP/UDP, plus DHCP, DNS and SNTP |
+| Go API | gVisor's `gonet` adapters behind `cap.Net` | `Listen`/`Dial` return ordinary `net.Listener`/`net.Conn`, so `net/http`, `crypto/tls` and `x/crypto/ssh` work |
 
-`net.SocketFunc` is a hook in **tamago-go's** `net` package (`src/net/net_tamago.go`). One assignment makes gVisor the backend of Go's whole standard networking library. That's the reason this tier is cheap.
+`GOOS=godeep`'s `net` package also has a global `net.SocketFunc` hook that would make gVisor the backend of the whole standard library in one assignment. godeep leaves it unset, so the network stays a capability.
 
 ### What godeep adds on top
 
-The plain hook is a global, which goes against godeep's capability rule. Wrap it so the network is something a process is *given*:
+A global hook goes against godeep's capability rule. Wrap it so the network is something a process is *given*:
 
 ```go
 // kernel/cap/net.go (sketch)
@@ -102,7 +98,7 @@ The netstack's own goroutines (TCP timers, packet processing) show up in `ps` as
 
 ### Running it on your Mac
 
-tamago-example uses a `tap` device, which needs root and Linux-style setup. On macOS, use Parallels' **user-mode NAT** instead:
+A `tap` device needs root and Linux-style setup. On macOS, use Parallels' **user-mode NAT** instead:
 
 ```sh
 -device virtio-net-device,netdev=net0 \
@@ -121,10 +117,10 @@ tamago-example uses a `tap` device, which needs root and Linux-style setup. On m
 
 | Item | Assessment |
 |---|---|
-| Effort | **days**: mostly copying tamago-example's `network/` wiring and adapting addresses |
+| Effort | **days**: wiring `pkg/tcpip` to a NIC and adapting addresses |
 | Image size | grows noticeably (gVisor plus TLS); measure after wiring |
 | CPU under TCG | fine for SSH/HTTP; slow for bulk transfers |
-| Device address | tamago hard-codes the net device at virtio-mmio slot `+0x2e00`. Once godeep adds more virtio devices (blk, 9p, rng), it should **probe** the slots (read `DeviceID`: 1 = net, 2 = blk, 4 = rng, 9 = 9p, 16 = gpu) instead. |
+| Device address | The old microvm board hard-coded the net device at virtio-mmio slot `+0x2e00`. Once godeep adds more virtio devices (blk, 9p, rng), it should **probe** the slots (read `DeviceID`: 1 = net, 2 = blk, 4 = rng, 9 = 9p, 16 = gpu) instead. |
 | License | gVisor is Apache-2.0. Importing it is fine; if you copy or port code, keep its license headers and NOTICE. |
 
 **Verdict: do it first.** It unlocks remote shells (SSH into godeep), an HTTP server, NTP time, and the GPU-offload option in `GoGpuSupport.md`.
@@ -149,9 +145,9 @@ gVisor has the best-engineered Go VFS in existence. You can't import it into god
 
 Processes receive a **`cap.FS` rooted wherever the parent chooses**. That's chroot for free, with no global `/`.
 
-### A note on TamaGo's built-in filesystem
+### A note on the runtime's built-in filesystem
 
-tamago-go already gives `os.Open`/`os.WriteFile` an **in-memory Unix-like filesystem** (`src/syscall/fs_tamago.go`, adapted from NaCl), and `syscall.MkDev` registers device files like `/dev/null`. It works today, but it's **one global namespace with one global lock**, which is the opposite of the capability model. Use it only as scratch space for third-party libraries that insist on `os`. godeep's own programs should use `cap.FS`.
+The godeep Go fork gives `os.Open`/`os.WriteFile` an **in-memory Unix-like filesystem** (`src/syscall/fs_godeep.go`, adapted from NaCl), and `syscall.MkDev` registers device files like `/dev/null`. It works today, but it's **one global namespace with one global lock**, which is the opposite of the capability model. Use it only as scratch space for third-party libraries that insist on `os`. godeep's own programs should use `cap.FS`.
 
 ---
 
@@ -161,7 +157,7 @@ tamago-go already gives `os.Open`/`os.WriteFile` an **in-memory Unix-like filesy
 |---|---|
 | `syscalls/linux` (the ~300-entry syscall table) | godeep doesn't run Linux binaries. Revisit only if you reverse the "Go-only" isolation decision. Then gVisor's Sentry *is* the plan, and the honest move is to run gVisor itself, not reimplement it. |
 | `mm`, `memmap`, `pgalloc`, `loader` | Address spaces and ELF loading. godeep has one address space and the Go GC. |
-| `platform/systrap`, `ptrace`, `kvm` | These trap app syscalls on a Linux host. (`platform/kvm` + `pkg/ring0`, Go code running in ring 0, is interesting reading, but TamaGo already solved running Go on bare metal.) |
+| `platform/systrap`, `ptrace`, `kvm` | These trap app syscalls on a Linux host. (`platform/kvm` + `pkg/ring0`, Go code running in ring 0, is interesting reading, but godeep's runtime already runs Go on bare metal.) |
 | `kernel` signals, futex, ptrace, cgroups, namespaces | Replaced by context cancellation, Go's `sync`, `ps -g`, and capabilities (see §6). |
 
 ---
@@ -171,8 +167,8 @@ tamago-go already gives `os.Open`/`os.WriteFile` an **in-memory Unix-like filesy
 | Option | How | Persistent? | Effort | Notes |
 |---|---|---|---|---|
 | **S1. memfs** | godeep `kernel/vfs/memfs` (shaped like gVisor tmpfs) | no | small | Needed anyway for `/tmp`, and as the test double for everything else. |
-| **S2. 9P host share** ⭐ | Parallels `virtio-9p-device` exports a Mac folder. godeep writes a small virtio-9p transport (on `tamago/kvm/virtio`) plus a 9P2000.L client. | yes (files live on your Mac) | medium | **Best developer experience**: edit on the Mac, read and write in godeep, no disk images. `github.com/Harvey-OS/ninep` is already in tamago-example's dependency tree and is a starting point for the 9P message encoding. |
-| **S3. virtio-blk + a filesystem** | Write a virtio-blk driver (~300 lines on `tamago/kvm/virtio`: one request queue, sector read/write), expose it as `io.ReaderAt`/`io.WriterAt`, then mount a filesystem on it. | yes (a disk image) | medium–large | **FAT32** is the pragmatic first filesystem: simple, and your Mac can create and read the images (`hdiutil`, `brew install dosfstools mtools`). Check pure-Go libraries such as `github.com/diskfs/go-diskfs` for whether they build on `GOOS=tamago` (some reach for `os`/`syscall` device calls). ext4 read-only or a custom log-structured filesystem come later. |
+| **S2. 9P host share** ⭐ | Parallels `virtio-9p-device` exports a Mac folder. godeep writes a small virtio-9p transport (on `drivers/virtio/mmio`) plus a 9P2000.L client. | yes (files live on your Mac) | medium | **Best developer experience**: edit on the Mac, read and write in godeep, no disk images. `github.com/Harvey-OS/ninep` is a starting point for the 9P message encoding. |
+| **S3. virtio-blk + a filesystem** | Write a virtio-blk driver (~300 lines on `drivers/virtio/mmio`: one request queue, sector read/write), expose it as `io.ReaderAt`/`io.WriterAt`, then mount a filesystem on it. | yes (a disk image) | medium–large | **FAT32** is the pragmatic first filesystem: simple, and your Mac can create and read the images (`hdiutil`, `brew install dosfstools mtools`). Check pure-Go libraries such as `github.com/diskfs/go-diskfs` for whether they build on `GOOS=godeep` (some reach for `os`/`syscall` device calls). ext4 read-only or a custom log-structured filesystem come later. |
 
 Parallels flags (all available in your Homebrew Parallels):
 
@@ -206,11 +202,11 @@ The **godeep equivalent** column describes what the capability method or mechani
 | **procfs** | `/proc/*` reads | `/proc/<pid>/status`, `/proc/<pid>/goroutines` generated from `proc.Table` / `Snapshot()` | gVisor `kernfs`, `fsimpl/proc` (design) | ★★★★ | S | ✅ makes `ps` just `cat /proc/*/status` |
 | **devfs** | `/dev/null zero random tty`, `ioctl` | each device is an `fs.File`; tty settings are methods, not ioctls | gVisor `fsimpl/dev` (design) | ★★★ | S | ✅ |
 | Host file sharing | (9P / virtiofs mounts) | virtio-9p + 9P client → `fs.FS` | `Harvey-OS/ninep` | ★★★★ | M | ✅ **best dev loop** |
-| Block storage | `/dev/vda`, `pread/pwrite` on a disk | virtio-blk driver → `io.ReaderAt/WriterAt` → FAT32 | `tamago/kvm/virtio`; a pure-Go FAT library | ★★★★ | M–L | ✅ after 9P |
+| Block storage | `/dev/vda`, `pread/pwrite` on a disk | virtio-blk driver → `io.ReaderAt/WriterAt` → FAT32 | `drivers/virtio/mmio`; a pure-Go FAT library | ★★★★ | M–L | ✅ after 9P |
 | **Pipes** | `pipe pipe2 dup2` | channels / `io.Pipe` between processes' stdio; the shell's `a \| b` | std lib | ★★★★ | S | ✅ Phase 3 |
 | Process lifecycle | `fork exec clone exit wait4 kill getpid getppid` | `proc.Spawn`, `p.Go`, `Kill`, `Wait`, `p.PID` | — | — | — | ✔️ **already** |
-| Time | `clock_gettime nanosleep timerfd` | Go `time` (TamaGo TSC/LAPIC timer) | std lib | ★★★ | XS | ✔️ already (wall clock needs RTC/NTP: TamaGo has `soc/intel/rtc`; NTP once networking works) |
-| Randomness | `getrandom`, `/dev/urandom` | `crypto/rand` (TamaGo `amd64/rng.go` uses RDRAND); add `virtio-rng-device` as a second entropy source | std lib, TamaGo | ★★★ | XS | ✔️ already |
+| Time | `clock_gettime nanosleep timerfd` | Go `time` (arm64 generic timer) | std lib | ★★★ | XS | ✔️ already (wall clock from the RTC, PL031 on Parallels, and SNTP) |
+| Randomness | `getrandom`, `/dev/urandom` | `crypto/rand` (the board's DRBG); `virtio-rng-device` mixes in host entropy | std lib | ★★★ | XS | ✔️ already |
 | Unix-domain sockets | `socketpair`, `AF_UNIX` | channels (typed!) / `ipc.Port` named services | — | ★★★ | S | ✅ as `ipc.Port`, not sockets |
 | Polling | `select poll epoll_*` | goroutines + Go `select` | — | — | — | ❌ unnecessary |
 | Memory | `mmap munmap brk mprotect madvise` | `make([]byte, n)`; the GC frees it; per-process quotas later | — | ★ | — | ❌ not needed; quotas in Phase 6 |
@@ -231,8 +227,8 @@ Effort: XS = hours, S = days, M = 1–3 weeks, L = a month+, XXL = a separate pr
 | Step | Deliverable | Demo |
 |---|---|---|
 | **N1** | virtio-mmio **slot probing** in `board/microvm` (prerequisite for multiple devices) | `lsdev` program lists net / blk / 9p / rng devices |
-| **N2** | **Networking**: go-net virtio-net + gVisor stack + `net.SocketFunc`, Parallels user-net with port forwards, `cap.Net` | `curl localhost:8080` from your Mac returns a page served by a godeep process; `httpd` shows up in `ps` |
-| **N3** | **SSH shell** using `golang.org/x/crypto/ssh` (tamago-example has a working server to adapt) | `ssh -p 2222 localhost` gets you a `godeep$` prompt; two shells at once, each its own process |
+| **N2** | **Networking**: virtio-net + gVisor stack, Parallels user-net with port forwards, `cap.Net` | `curl localhost:8080` from your Mac returns a page served by a godeep process; `httpd` shows up in `ps` |
+| **N3** | **SSH shell** using `golang.org/x/crypto/ssh` | `ssh -p 2222 localhost` gets you a `godeep$` prompt; two shells at once, each its own process |
 | **N4** | **VFS + memfs + procfs + devfs**, `cap.FS`, shell `ls cat echo>`, pipes | `cat /proc/3/goroutines`; `ps \| cat` |
 | **N5** | **virtio-9p** host share mounted at `/host` | edit `share/hello.txt` on the Mac; `cat /host/hello.txt` in godeep |
 | **N6** | **virtio-blk + FAT32** mounted at `/disk` | files survive a reboot |
@@ -245,9 +241,8 @@ N1–N3 together are roughly the network stage (Phase 4) of `docs/architecture.m
 ## 8. References
 
 - gVisor: `pkg/tcpip` (netstack), `pkg/sentry/vfs`, `pkg/sentry/fsimpl/{kernfs,proc,tmpfs,erofs,gofer,overlay}`, `pkg/sentry/kernel` (Task-as-goroutine). Apache-2.0. Use the `go` branch for `go get`-able sources.
-- `github.com/usbarmory/go-net`: TamaGo NIC drivers (virtio-net, i.MX ENET, USB) and the gVisor/lneto stack adapters.
-- `github.com/usbarmory/tamago-example`, `network/`: a working microvm + gVisor + SSH + HTTP setup to copy from.
-- tamago-go `src/net/net_tamago.go` (`net.SocketFunc`), `src/syscall/fs_tamago.go` (built-in in-memory FS, `MkDev`).
-- `tamago/kvm/virtio`: virtio 1.2 MMIO/PCI transports and virtqueues for writing blk / 9p / rng drivers.
+- `github.com/usbarmory/go-net`: Go NIC drivers (virtio-net, i.MX ENET, USB) and gVisor/lneto stack adapters.
+- godeep Go fork: `src/net/net_godeep.go` (`net.SocketFunc`), `src/syscall/fs_godeep.go` (built-in in-memory FS, `MkDev`).
+- `drivers/virtio/mmio`: godeep's virtio-mmio transport and virtqueues.
 - virtio spec v1.2: §5.1 network, §5.2 block, §5.4 entropy, §5.3 console; 9P2000.L protocol docs.
 - `GoGpuSupport.md`: the GPU host-offload option depends on N2.

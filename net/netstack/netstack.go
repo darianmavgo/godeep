@@ -7,7 +7,7 @@
 // Proc so they are accounted and killable.
 //
 // The Stack is a cap.Net: Listen and Dial return ordinary net.Listener and
-// net.Conn values (gVisor's gonet adapters). Nothing here touches tamago's
+// net.Conn values (gVisor's gonet adapters). Nothing here touches GOOS=godeep's
 // global net.SocketFunc hook, so the network stays a capability.
 package netstack
 

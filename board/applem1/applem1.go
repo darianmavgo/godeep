@@ -24,7 +24,7 @@ func Init() {
 	CPU.InitGenericTimers() // 24 MHz, programmed by the firmware
 	blog("\n")
 
-	// CPU.Init installed TamaGo's vectors over the early ones: keep the
+	// CPU.Init installed arch/arm64's vectors over the early ones: keep the
 	// fault screen until the console exists (early.go).
 	arm64.SystemExceptionHandler = lateFault
 	stage(StageHwinit1)

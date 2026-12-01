@@ -14,7 +14,7 @@ Status as of 2026-11-28. Items marked **fixed** changed that night; see
 |---|---|---|
 | Go `panic` in a Proc goroutine | `p.Go` / the Proc's main recover it, record `panic: …` as the Proc's error, cancel the Proc. Other Procs are unaffected | `kernel/proc/proc.go` (`run`) |
 | A driver's `Run` returns an error or panics | The device manager restarts it (`lsdev`: state `restarting`, `RESTARTS` count, the error in INFO) | `kernel/dev` |
-| **CPU fault in Go code** (nil pointer, bad address, misalignment, undefined instruction) | **fixed:** becomes `runtime error: invalid memory address or nil pointer dereference` (a normal `runtime.Error` panic) in the faulting goroutine, as on hosted Go; a `recover` can stop it. Any number per boot | runtime patch `sigpanic_tamago*`, `third_party/tamago/arm64/fault_godeep.s`, `arm64.FaultPanics` |
+| **CPU fault in Go code** (nil pointer, bad address, misalignment, undefined instruction) | **fixed:** becomes `runtime error: invalid memory address or nil pointer dereference` (a normal `runtime.Error` panic) in the faulting goroutine, as on hosted Go; a `recover` can stop it. Any number per boot | runtime `sigpanic_godeep*`, `arch/arm64/cpu_arm64.s` (`faultPanic`), `arm64.FaultPanics` |
 | A program misusing what it wasn't given | Can't: authority only comes from capabilities passed in | `kernel/cap`, `restrict` |
 
 Try it: `crash panic|nil|write|leaf|frame|recover|storm|child` (coreutils),
@@ -28,20 +28,20 @@ Concurrent map writes, out of memory, stack exhaustion, "all goroutines are
 asleep", corrupted runtime state, and a fault *inside the runtime* (in the
 allocator, with a runtime lock held, on the system stack) are `throw`s, not
 panics. `recover` can't catch them, by design: the runtime's state may be
-inconsistent. That's Go, not TamaGo.
+inconsistent. That's Go, not godeep.
 
 Mitigation: avoid them (the race detector finds the map races: tests run
 with `-race -count=50`), and keep `proc.Limits` on memory-hungry programs.
 
 ### 2. Hangs: a goroutine that never yields
 
-TamaGo has **no preemption** (no sysmon, no async preemption signals). A
-goroutine that loops without blocking or allocating keeps its core forever,
-along with the timers queued on that core's P. Kill is cooperative too (a
-cancelled Proc dies at its next blocking call), so nothing can stop it.
-
-- 1 core: the whole kernel freezes.
-- SMP: one core is lost; the rest keep going, minus that P's timers.
+There is no sysmon. The godeep runtime preempts a goroutine that loops
+without blocking or allocating from the per-core timer interrupt (10 ms
+timeslice, `preempt_godeep.go`), so a busy loop shares its core instead
+of owning it. Kill is still cooperative (a cancelled Proc dies at its next
+blocking call), so a loop that never makes a kernel call can't be killed;
+it only burns its share of the CPU. A core whose interrupts are masked
+(or a loop in a `nosplit` function) still can't be preempted.
 
 Not every hang is a spinning goroutine. On Parallels HVF the whole kernel used
 to stall for 15 s or more about 1 boot in 10: `board/virt`'s idle loop
@@ -88,8 +88,8 @@ Mitigations already in place: call them from a Proc, fuzz untrusted input
 
 Hosted Go turns a fault into a panic through a signal: the kernel delivers
 SIGSEGV, and the runtime's handler (`sigctxt.preparePanic`) makes it look
-as if the faulting instruction had called `runtime.sigpanic`. TamaGo has no
-signals. Its exception vector jumped into Go and called `panic` from a frame
+as if the faulting instruction had called `runtime.sigpanic`. Bare metal has no
+signals. The old exception vector jumped into Go and called `panic` from a frame
 the unwinder didn't recognise, left IRQs masked on that core, and set a flag
 so that the *second* fault in a boot halted the machine. On `board/virt`, a
 nil pointer read didn't even fault: page 0 was mapped (Parallels' flash), so it
@@ -101,26 +101,22 @@ Now:
    (`pgtable.NilGuard`). Go's nil checks are loads that must fault: the
    compiler drops explicit checks for offsets below 4 KB.
 2. **The vector hands synchronous faults to the runtime.**
-   `third_party/tamago/arm64/exception.s` calls `faultPanic`
-   (`fault_godeep.s`). If the board set `arm64.FaultPanics`, there is a g,
+   `arch/arm64/cpu_arm64.s` calls `faultPanic`. If the board set `arm64.FaultPanics`, there is a g,
    and ESR says data/instruction abort, alignment or undefined instruction,
-   it jumps to `runtime·tamagoFault`. Anything else (SError, no g) goes to
+   it jumps to `runtime·godeepFault`. Anything else (SError, no g) goes to
    `SystemExceptionHandler` as before (the Mac's fault screen).
-3. **`runtime·tamagoFault`** (godeep's runtime patch) stores ESR/FAR/ELR in
+3. **`runtime·godeepFault`** (`sigpanic_godeep_arm64.s`) stores ESR/FAR/ELR in
    `g.sigcode0/sigcode1/sigpc` and restores the interrupted code's DAIF.
    It then does what `preparePanic` does: saves LR on the stack so leaf
    functions unwind, sets LR to the faulting PC, and branches to
    `runtime.sigpanic`. The unwinder knows that frame (`FuncID_sigpanic`):
    it doesn't look up liveness at the faulting PC, and it resumes a
    recovering frame at its deferreturn.
-4. **`runtime.sigpanic`** (tamago/arm64) throws if the fault hit the runtime
+4. **`runtime.sigpanic`** (`sigpanic_godeep.go`) throws if the fault hit the runtime
    (`canpanic`), and otherwise panics with the same errors hosted Go uses.
 
 `board/virt` turns it on in `Hwinit1`, `board/applem1` once its console
-exists (before that, the fault screen is the better report). It needs the
-patched toolchain (`make tamago-go`; the Makefile adds the `godeepruntime`
-tag only when the toolchain has the files). With the stock toolchain,
-faults behave as before.
+exists (before that, the fault screen is the better report).
 
 Tested (Parallels (`board/virt`), HVF and TCG): `make check-crash` runs every kind of fault
 in a row, including leaf functions with and without frames, a nil write,
@@ -140,10 +136,9 @@ afterwards.
    exception) could notice the counter stopped and print the interrupted PC,
    naming the goroutine that spins. On the Mac this needs AIC timer
    interrupts (the board polls today).
-3. **Preemption.** A per-core timer interrupt that asks the running
-   goroutine to yield (Go's async preemption, injected like sigpanic above).
-   That fixes hangs at the root, but secondary cores run with IRQs masked
-   today and the runtime's async-preemption path has never run on TamaGo.
+3. ✅ **Preemption.** Done in the godeep runtime: a per-core timer
+   interrupt injects Go's async preemption (`preempt_godeep.go`, 10 ms
+   timeslice), like sigpanic above.
 4. **IOMMU (DART)** for every DMA-capable device on the Mac.
 5. **WASM for untrusted programs** (`programs/wasm`, already there): linear
    memory is bounded (`proc.Limits.Memory`), and the interpreter can be
@@ -157,15 +152,13 @@ afterwards.
 
 - `kernel/pgtable.NilGuard`, used by `board/virt` and `board/applem1`: page 0
   unmapped, so nil pointers fault (on virt they returned flash contents).
-- Runtime patch: `runtime.sigpanic` and `runtime·tamagoFault` for
-  tamago/arm64 (`third_party/tamago-go/godeep-runtime.patch`, README).
-- Vendored TamaGo: `arm64.FaultPanics`, `fault_godeep.s` / `fault_stock.s`
-  (GODEEP_PATCHES.md item 5).
-- Makefile: `godeepruntime` tag when the toolchain has the patch;
-  `make check-crash` (also run by `check-virt`).
+- Runtime: `runtime.sigpanic` and the fault entry (now
+  `runtime·godeepFault`, `sigpanic_godeep*` in the godeep Go fork).
+- `arm64.FaultPanics` and `faultPanic` (now in `arch/arm64`).
+- Makefile: `make check-crash` (also run by `check-virt`).
 - coreutils `crash`: faults on purpose.
 - `board/virt/idle.go` `minWFI`: the HVF timer stall above (check-linklocal
-  hung 1-3 runs in 10-12, stock TamaGo too; 0 in 30 after).
+  hung 1-3 runs in 10-12, with the unpatched runtime too; 0 in 30 after).
 
 Verified 2026-11-28: `make test`, the full `make check-virt` (209 steps,
 check-crash included), `make check-applem1`, `crash nil` on the Mac image

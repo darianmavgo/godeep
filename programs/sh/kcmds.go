@@ -276,8 +276,8 @@ func kv(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 // top samples the goroutines every 50 ms and shows, per process, the share
 // of samples in which one of its goroutines was running or runnable (with
 // GOMAXPROCS=1, that is: wanting the CPU), next to its goroutines and the
-// bytes through its stdin/stdout. Go has no per-goroutine CPU clock, and
-// TamaGo no profiling timer, so sampling is the measure there is.
+// bytes through its stdin/stdout. Go has no per-goroutine CPU clock, so
+// sampling is the measure there is.
 func top(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	frames, every := 0, time.Second
 	for i := 0; i < len(args); i++ {

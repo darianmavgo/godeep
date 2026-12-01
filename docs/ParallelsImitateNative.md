@@ -79,7 +79,7 @@ Change:
   address is stable for one machine.
 - `kernel/pgtable` maps the larger range (the page-table pool may need to
   grow).
-- `goos.HeapAddrBits` 41 (third_party/tamago/GODEEP_PATCHES.md) still
+- `heapAddrBits` 41 (the godeep runtime) still
   covers it: 1 TB + 16 GB < 2 TB.
 - `checkMemory` turns from "is the fixed window usable" into "what we
   took", shown in the banner.
@@ -204,7 +204,7 @@ within a boot, and `godeep/crash.txt` needs a disk.
 | Entropy | 72 bytes of /chosen seeds | none | Parallels has no RNG device in the tree |
 | Addresses | DRAM at 0x100_0000_0000 | DRAM at 0x40000000 | linked in; only matters to code with addresses built in |
 | Pixel format | 10-bit | 8-bit | GOP offers 8-bit only |
-| Toolchain | bin/tamago-go (patched runtime) | same | when comparing runs, note which toolchain built each image |
+| Toolchain | `goos-godeep-goarch-arm64/bin/go` | same | when comparing runs, note which toolchain built each image |
 
 ## 7. Which loop for which bug
 

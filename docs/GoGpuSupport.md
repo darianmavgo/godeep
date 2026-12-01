@@ -2,7 +2,7 @@
 
 > **Status (2026-11-26):** Option 1 (**`ramfb`**) is now implemented on `board/virt` (arm64, HVF default) via [`drivers/simplefb`](../drivers/simplefb) and [`drivers/simplefb`](../drivers/simplefb) (1280×800 framebuffer text console with 2000-line scrollback and gpm-style mouse pointer/select/paste; run `make parallels`), and the same `drivers/simplefb` console runs natively on the Apple M1 Pro's 3456×2234 display. Networking (gVisor `net/netstack` over `virtio-net` and `usb-net`) is also built, unblocking Option 6 (host offload). **Update (2026-11-27):** a native AGX driver for the Mac was started despite Option 8's verdict: `drivers/apple/agx`, ported from Asahi's drm/asahi, stage 1 of 5 built (see [`AGX.md`](AGX.md)). The sections below preserve the original design comparison (written when `amd64`/`microvm` was the default target).
 
-This doc covers the realistic ways to give godeep a GPU: a screen to draw on, graphics, and GPU-style compute. It compares their cost and recommends an order to build them in. All of it was originally written against TamaGo v1.27.4 on Parallels `microvm`, x86-64 under TCG emulation on an Apple Silicon Mac, with Homebrew Parallels 11.1.
+This doc covers the realistic ways to give godeep a GPU: a screen to draw on, graphics, and GPU-style compute. It compares their cost and recommends an order to build them in. All of it was originally written against the x86-64 `microvm` target under TCG emulation on an Apple Silicon Mac, with Homebrew Parallels 11.1.
 
 ---
 
@@ -25,13 +25,13 @@ This doc covers the realistic ways to give godeep a GPU: a screen to draw on, gr
 
 ## 1. Constraints that shape every option
 
-- **No cgo, no dynamic libraries.** TamaGo builds pure Go images. You can't link Mesa, the CUDA runtime, Metal or vendor drivers. Every driver has to be written in Go.
+- **No cgo, no dynamic libraries.** godeep builds pure Go images. You can't link Mesa, the CUDA runtime, Metal or vendor drivers. Every driver has to be written in Go.
 - **One address space.** A GPU driver is just another kernel goroutine that owns a device. There is no user/kernel split to cross, which actually makes GPU command submission *simpler* than on Linux.
 - **The host is a Mac.**
   - No KVM, so Parallels emulates an x86 CPU (TCG), and CPU-heavy work runs maybe 5–20× slower than native.
   - No VFIO, so a physical GPU can't be passed through.
   - Your Homebrew Parallels has **no `virtio-gpu-gl` / virgl device**. Checked: `Parallels Desktop -device help` lists only `virtio-gpu-device`, `virtio-gpu-pci`, `ramfb`, `bochs-display`, `VGA` and similar.
-- **What TamaGo already has.** `github.com/usbarmory/tamago/kvm/virtio` provides virtio 1.2 transports (MMIO, modern PCI, legacy PCI) and virtqueues. `soc/intel/pci` does PCI enumeration, and `dma` manages DMA-able memory. The virtio-net path uses this today. A GPU driver reuses all of it; you only write the GPU protocol.
+- **What godeep already has.** `drivers/virtio/mmio` provides the virtio-mmio transport and virtqueues, `drivers/pci` does PCI enumeration, and `kernel/dma` manages DMA-able memory. The virtio-net path uses this today. A GPU driver reuses all of it; you only write the GPU protocol.
 - **Display output.** Today `make parallels` runs with `-display none`. Any graphics option needs `-display cocoa` (a native macOS window) to be visible.
 
 ---
@@ -58,7 +58,7 @@ make parallels
 ### Option 2: virtio-gpu 2D (recommended display driver)
 
 On microvm, `-device virtio-gpu-device` shows up as a virtio-mmio device:
-- The slots start at `0xfeb00000`, `0x200` apart. tamago's microvm board already hard-codes the net device at `+0x2e00`.
+- The slots start at `0xfeb00000`, `0x200` apart. The old microvm board hard-coded the net device at `+0x2e00`.
 - Probe each slot's `DeviceID` register; **16 = GPU**.
 
 The 2D protocol is small. All commands go on the *control* virtqueue:
@@ -81,14 +81,14 @@ make parallels
 
 | Pros | Cons |
 |---|---|
-| Reuses `tamago/kvm/virtio` (`MMIO`, `VirtualQueue`), so only about 600–1000 lines of protocol code. | Still CPU rendering: the "GPU" only copies and displays your pixels. |
+| Reuses `drivers/virtio/mmio` (transport, `Queue`), so only about 600–1000 lines of protocol code. | Still CPU rendering: the "GPU" only copies and displays your pixels. |
 | Damage-based flushes (efficient), resizing, cursor, up to 16 displays. | Needs interrupt or polled completion handling on the virtqueue. |
 | The **same driver** works on Linux/KVM, cloud VMs and arm64 `virt`. It's the standard paravirtual display. | |
 | It's the foundation option 7 would build on later. | |
 
 ### Option 3: bochs-display / VGA over PCI
 
-These are simple PCI devices: a framebuffer in a PCI BAR, configured through a few registers. microvm has no PCI by default; you'd run it with `-machine microvm,pcie=on` and enumerate the bus with `tamago/soc/intel/pci`.
+These are simple PCI devices: a framebuffer in a PCI BAR, configured through a few registers. microvm has no PCI by default; you'd run it with `-machine microvm,pcie=on` and enumerate the bus with `drivers/pci`.
 
 It's a reasonable fallback, but virtio-gpu gives more (damage, cursor, resize) for similar effort, and it stays on the MMIO path godeep already uses. **Skip unless option 2 hits a wall.**
 
@@ -96,7 +96,7 @@ It's a reasonable fallback, but virtio-gpu gives more (damage, cursor, resize) f
 
 A GPU is a machine for running *the same small function over a huge grid of data in parallel*. godeep already has both halves of that in pure Go:
 - **Wide lanes:** Go 1.27 ships the `simd` package (portable vectors) and `simd/archsimd` (AVX/AVX2/AVX-512 on amd64). godeep's Makefile already builds with `GOEXPERIMENT=simd`.
-- **Many cores:** goroutines spread across all CPUs. Boot Parallels with `-smp N`; tamago brings up the extra cores (`InitSMP`), and `GOMAXPROCS` follows.
+- **Many cores:** goroutines spread across all CPUs. The board brings up the extra cores (`board/virt/smp.go`, PSCI), and `GOMAXPROCS` follows.
 
 So a "compute shader" in godeep is just a Go function, and a "dispatch" is a goroutine fan-out:
 
@@ -132,7 +132,7 @@ Inside `kernel`, use `simd.Float32s` loads, multiply-adds and stores to process 
 - **Cons:**
   - It's still a CPU: roughly 10–100× short of a real GPU on big parallel jobs.
   - Under TCG the SIMD instructions are emulated, so they're slow. Real speed needs KVM (a Linux host) or an arm64 target with Mac virtualization (HVF).
-  - Check that tamago enables the AVX state in XCR0 before `archsimd` uses wide vectors.
+  - Check that the runtime enables the AVX state in XCR0 before `archsimd` uses wide vectors (x86 only).
 
 ### Option 5: a software rasterizer in Go
 
@@ -260,7 +260,7 @@ Two changes help every step:
 
 - virtio spec v1.2, section 5.7 "GPU Device": the 2D/3D command set and virtqueues
 - Parallels docs: `microvm` machine, `virtio-gpu`, `ramfb`
-- TamaGo: `kvm/virtio` (transports and virtqueues), `soc/intel/pci`, `dma`, `board/parallels/microvm`
+- godeep: `drivers/virtio/mmio` (transport and virtqueues), `drivers/pci`, `kernel/dma`, `board/virt`
 - Go `simd` and `simd/archsimd` packages (`GOEXPERIMENT=simd`, Go 1.26+)
 - Mesa's virgl and Venus drivers, for a sense of what 3D over virtio involves
 - gfxstream / libkrun API remoting, for prior art on GPU offload

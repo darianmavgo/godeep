@@ -48,7 +48,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 
 ## TL;DR
 
-- `x/crypto/ssh` is pure Go and runs on TamaGo unchanged. The work is everything around it: a link, real entropy, keys, and connecting a session to godeep's shell.
+- `x/crypto/ssh` is pure Go and runs on `GOOS=godeep` unchanged. The work is everything around it: a link, real entropy, keys, and connecting a session to godeep's shell.
 - **The shell needs almost no changes.** `sh.Env` carries a `*tty.TTY`, and `tty.New(in <-chan byte, out io.Writer, echo bool)` takes any byte channel. An SSH session channel *is* a byte stream, so each session gets its own `tty.TTY` and its own `sh`, the same way the console does.
 - **SSH doesn't need TCP/IP.** `ssh.NewServerConn` takes a `net.Conn`, and the OpenSSH client can run over any byte pipe (`ProxyCommand`). So there are two ways to reach godeep:
   - **IP:** virtio-net + gVisor netstack on Parallels, and later DWC3 gadget Ethernet (CDC-ECM) over the Mac's USB-C cable (milestone M4).
@@ -93,11 +93,11 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 
 ### 2.1 IP on Parallels (do this first)
 
-This is the well-trodden path: `tamago-example` already runs gVisor's netstack on TamaGo.
+This is the well-trodden path: gVisor's netstack is pure Go and embeds directly (now built: `net/netstack`).
 
 1. **A virtio-net driver** for `board/virt`. Either use `github.com/usbarmory/go-net/virtio`, or write `drivers/virtio/net` on top of the existing `drivers/virtio/mmio` probe and `kernel/dma`, following `docs/DriverModel.md`: one goroutine owns the device, RX completions arrive over `<-line.C`, and it publishes a frame service with `d.Ready(svc)`. Probe the slots by `DeviceID` (1 = net) instead of hard-coding the address.
 2. **The netstack**: `gnet.NewGVisorStack(...)` from `go-net`, with Parallels' user-network defaults set statically (guest `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`).
-3. **The Go hook**: `net.SocketFunc = stack.Socket` (tamago-go's `net` package). After this, `net.Listen("tcp", ":22")` works.
+3. **The Go hook**: `net.SocketFunc = stack.Socket` (the `GOOS=godeep` `net` package). After this, `net.Listen("tcp", ":22")` works.
 4. **A capability, not a global.** The hook is global, but godeep's rule is that authority comes from capabilities. Wrap it as a `cap.Net` with `Listen(ctx, network, addr)` (`docs/ReUsingGVisor.md` §2 has a sketch) and give it only to `sshd`.
 5. **Parallels flags** (a `NET=1` option in the Makefile):
 
@@ -302,7 +302,7 @@ Host godeep
 
 1. ✅ **scp/sftp → loading programs:** push WASM programs (the planned wazero loader) and run them without rebuilding the kernel. That's the real dev-cycle win: only kernel changes need a reboot.
 2. ✅ **Logs:** `ssh godeep dmesg` (`dmesg -f` follows).
-3. ✅ **pprof** (goroutine, heap…; no CPU profile on TamaGo): serve `net/http/pprof` on the netstack, or stream profiles over an SSH `exec` channel, then run `go tool pprof` on the PC. It works with godeep's existing `pid`/`proc` goroutine labels.
+3. ✅ **pprof** (goroutine, heap…, and `profile` for CPU): serve `net/http/pprof` on the netstack, or stream profiles over an SSH `exec` channel, then run `go tool pprof` on the PC. It works with godeep's existing `pid`/`proc` goroutine labels.
 4. ✅ **Files:** 9P over virtio (`drivers/virtio/p9`) and over TCP (`fs/ninep` read/write + `tools/ninepd` host server), so godeep can read and write a directory on the dev host.
 5. **Kernel updates without a disk write:** an `sshd` subcommand that receives a new Image and hands it to m1n1 or a kexec-like path. This is further out; until then, use `linux.py` through the m1n1 proxy (`docs/Using2Computers.md` §5).
 
@@ -333,7 +333,7 @@ Host godeep
 - **DWC3 device mode on the M1 Pro** also needs the Type-C PHY (ATC) and possibly the CD3217 port controller to switch roles. That makes it the biggest unknown. The serial bridge (§2.3) is the fallback that keeps SSH usable on the Mac meanwhile.
 - **Entropy on the Mac** (§3). Until there's a real source, treat the link as trusted-cable-only and say so in `sshd`'s banner.
 - **Panics in library goroutines** take down the kernel (§5). Fuzzing helps; containing them would need changes to the libraries or to how godeep recovers.
-- **`net.SocketFunc` is tamago-go specific.** Host builds (`board/hosted`) use the real OS network, so `sshd` should only depend on `cap.Net` and run on both. That also gives a fast host loop: `make hosted`, then `ssh -p 2222 localhost`.
+- **`net.SocketFunc` is `GOOS=godeep` specific.** Host builds (`board/hosted`) use the real OS network, so `sshd` should only depend on `cap.Net` and run on both. That also gives a fast host loop: `make hosted`, then `ssh -p 2222 localhost`.
 - **The hypervisor UART's speed and buffering** for SSH under m1n1 are untested. If it's too slow or loses bytes, the bridge won't hold and USB Ethernet becomes the only path.
 - **Image size and boot time** with gVisor + SSH on the Mac: measure them, since every chainload transfers the whole image.
 

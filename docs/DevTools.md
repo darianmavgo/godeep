@@ -231,7 +231,7 @@ Columns:
 | `buildconstraint` | `godeep` is a known GOOS (`internal/syslist`), so `//go:build godeep` / `!godeep` select bare metal vs hosted (CLAUDE.md); `applem1` selects the Mac board | High (already central) |
 | `buildjson` | `go build -json` / `go test -json` let `tools/pdcheck` and the `-exec` wrapper parse results instead of scraping text | Med |
 | `buildmode` | only `exe`. No `plugin`, `c-shared`, `pie`, `shared`; that's why programs are linked in or run as WASM | High (explains a constraint) |
-| `c` | no cgo on godeep (TamaGo heritage); every C port is a Go rewrite (`port-from-best-source`) | High (explains a constraint) |
+| `c` | no cgo on godeep (`GOOS=godeep` has none); every C port is a Go rewrite (`port-from-best-source`) | High (explains a constraint) |
 | `cache` | the host build cache works as usual. Inside godeep, GOCACHE needs writable file I/O (GODEEPDATA) | Low / Med (ported) |
 | `environment` | `GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd` (Makefile `GODEEP_ENV`), `GOFLAGS` for `-trimpath`, `GOMAXPROCS` (the boot core count) | Med |
 | `filetype` | `.s` files are how boards and the runtime fork add assembly (`entry_arm64.s`, `idle_arm64.s`); `.syso` could embed firmware blobs (an alternative to `//go:embed` for Wi-Fi firmware) | Low |

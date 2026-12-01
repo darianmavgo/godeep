@@ -1,12 +1,12 @@
 // Package pgtable builds arm64 stage-1 translation tables: 4 KB granule,
 // 48-bit virtual addresses (TCR_EL1.T0SZ = 16), four levels, identity
-// mapped (VA == PA, as TamaGo expects).
+// mapped (VA == PA, as the godeep runtime expects).
 //
-// TamaGo's own MMU code starts at level 1 with a 39-bit address space, so it
+// arch/arm64's own MMU code starts at level 1 with a 39-bit address space, so it
 // can only map the first 512 GB. Apple M1 Pro RAM starts at 0x100_0000_0000
 // (1 TB), which needs a level-0 table: that's what this package adds.
 //
-// It runs before the Go runtime exists (TamaGo's Hwinit0), so it must not
+// It runs before the Go runtime exists (the board's Hwinit0), so it must not
 // allocate: no slices that grow, no fmt, no interfaces holding values.
 package pgtable
 

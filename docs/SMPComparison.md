@@ -1,4 +1,4 @@
-# SMP on Apple Silicon: Asahi Linux, XNU, TamaGo (and godeep)
+# SMP on Apple Silicon: Asahi Linux, XNU (and godeep)
 
 How each system starts the other cores, sends cross-core wake-ups (IPIs),
 idles, and schedules. Written 2026-11-27 from the sources:
@@ -8,21 +8,20 @@ idles, and schedules. Written 2026-11-27 from the sources:
   `arch/arm64/boot/dts/apple/t600x-common.dtsi`, Asahi `drivers/cpuidle/cpuidle-apple.c`
 - XNU (`apple-oss-distributions/xnu`, main) `osfmk/arm64/{cpu.c,start.s,machine_routines.c,locore.s,sleh.c}`,
   `osfmk/arm/cpu_common.c`, `osfmk/kern/{sched_prim.c,sched_amp.c,sched_clutch.c}`, `iokit/Kernel/IOCPU.cpp`
-- tamago-go `src/runtime/{os_tamago.go,idle_tamago.go,goos/stub.go}`, tamago v1.27.4 `amd64/smp.go`
 
 Items marked *(unverified)* were not confirmed in the code that was read.
 
 ## At a glance
 
-| | Asahi Linux (m1n1 + Linux) | XNU | TamaGo | godeep |
-|---|---|---|---|---|
-| Who powers the core on | m1n1 (PMGR CPU-start registers) | XNU, via a platform driver behind `PE_cpu_start_internal` | amd64: the BSP (INIT-SIPI). arm64: nobody (no support) | m1n1 on the Mac; PSCI `CPU_ON` on Parallels (`board/virt`) |
-| Where a new core starts | RVBAR → m1n1 `_vectors_start`, then a spin table | RVBAR → `LowResetVectorBase` → `start_cpu` | amd64: 16-bit `apinit` at 0x4000, then `apstart` waits for an NMI | `secondaryEntry` (`board/*/smp_arm64.s`) |
-| Hand-off to the kernel | spin table: `cpu-release-addr` + SEV | none (XNU owns the core from reset) | `goos.Task` (sp, g, mstart) | spin table (Mac) or PSCI entry (Parallels), then `goos.Task` |
-| Cross-core wake-up | "fast IPI" system registers, delivered as FIQ | same fast IPI registers, as FIQ | `goos.Wake` (amd64: LAPIC IPI) | Mac: per-core flag + SEV; Parallels: GIC SGI |
-| Timer interrupt | generic timer, delivered as FIQ | generic timer, FIQ (`rtclock_intr`) | not used by the scheduler | not used (Mac: WFE + event stream) |
-| Idle | WFI, or deep WFI (core power-down) via cpuidle | WFE until the timer, then WFI / retention | `goos.Idle(until)` | WFE (Mac), WFI + vtimer (Parallels) |
-| Scheduler | Linux CFS/EEVDF, preemptive, capacity-aware | Mach: Clutch / Edge or AMP, preemptive (AST) | Go GMP, **no preemption** | Go GMP via TamaGo |
+| | Asahi Linux (m1n1 + Linux) | XNU | godeep |
+|---|---|---|---|
+| Who powers the core on | m1n1 (PMGR CPU-start registers) | XNU, via a platform driver behind `PE_cpu_start_internal` | m1n1 on the Mac; PSCI `CPU_ON` on Parallels (`board/virt`) |
+| Where a new core starts | RVBAR → m1n1 `_vectors_start`, then a spin table | RVBAR → `LowResetVectorBase` → `start_cpu` | `secondaryEntry` (`board/*/smp_arm64.s`) |
+| Hand-off to the kernel | spin table: `cpu-release-addr` + SEV | none (XNU owns the core from reset) | spin table (Mac) or PSCI entry (Parallels), then `godeep.Task` |
+| Cross-core wake-up | "fast IPI" system registers, delivered as FIQ | same fast IPI registers, as FIQ | Mac: per-core flag + SEV; Parallels: GIC SGI |
+| Timer interrupt | generic timer, delivered as FIQ | generic timer, FIQ (`rtclock_intr`) | not used (Mac: WFE + event stream) |
+| Idle | WFI, or deep WFI (core power-down) via cpuidle | WFE until the timer, then WFI / retention | WFE (Mac), WFI + vtimer (Parallels) |
+| Scheduler | Linux CFS/EEVDF, preemptive, capacity-aware | Mach: Clutch / Edge or AMP, preemptive (AST) | Go GMP, 10 ms timeslice preemption from the timer IRQ (`preempt_godeep.go`) |
 
 ## 1. Asahi Linux
 
@@ -182,47 +181,14 @@ there is no boot-loader spin table.
     ("foreign") are rebalanced home.
   - Which scheduler a given Apple Silicon kernel config selects is *(unverified)*.
 
-## 3. TamaGo
-
-TamaGo has no kernel. "SMP" means letting the Go runtime run Ms on more
-than one core, through hooks in `runtime/goos`:
-
-| Hook | Called by | Meaning |
-|---|---|---|
-| `goos.Task(sp, mp, gp, fn)` | `newosproc` (a new M) | run `fn` (= `mstart`) on another core with stack `sp` and `g0` = `gp` |
-| `goos.ProcID()` | `minit` | this core's ID, saved as `m.procid` |
-| `goos.Wake(procid)` | `semawakeup` | wake a core halted in `Idle` |
-| `goos.Idle(until)` | `beforeIdle`, the scheduler's idle path | halt until `until` (0 = no timer) |
-
-- **arm64:** TamaGo ships **no** secondary-core start-up. A board must provide
-  all of it: power-on, entry code, MMU and vectors, and the three hooks. godeep's
-  `board/virt` and `board/applem1` do this.
-- **amd64** (`amd64/smp.go`, `CPU.InitSMP`):
-  1. Copies a real-mode trampoline to 0x4000 and builds a GDT and CR3 for it.
-  2. Sends each AP an INIT IPI, waits 10 ms, then a SIPI with vector `0x4000 >> 12`.
-  3. The APs reach `apstart` and halt waiting for an NMI.
-  4. `GOMAXPROCS(n)` waits up to 1 s for the n-1 APs, then sets `goos.ProcID`/`Task`/`Wake`.
-  5. `Task` writes `{sp, g, pc}` to 0x6020 and sends the next AP an NMI.
-  6. `Wake` sends a LAPIC IPI with `IRQ_WAKEUP`.
-- **Limits that shape everything above** (also in CLAUDE.md):
-  - **Ms are never dropped.** `beforeIdle` always returns `otherReady = true`
-    ("to ensure that no M is ever dropped"), so `Task` runs once per extra core
-    (GOMAXPROCS-1 times). Idle Ms keep their P and poll instead of parking. As a
-    result, `wakep` rarely finds an idle P, `goos.Wake` is seldom called, and a core
-    finds new work only when its own idle sleep ends.
-  - **No preemption.** `preemptMSupported = false` and `preemptM` is empty, and there
-    is no sysmon tick. A goroutine that never blocks or allocates keeps its core
-    (and the timers queued on its P) indefinitely.
-  - **No timer interrupt in the scheduler.** The Go timer heap is checked only when the scheduler
-    runs; `Idle(until)` is the only place a deadline meets the hardware.
-
-## 4. godeep, in this light
+## 3. godeep, in this light
 
 godeep combines the pieces:
 
 - **Starting cores.** On the Mac, godeep relies on m1n1 to do Asahi's start-up and
   releases cores through the spin table like Linux. On Parallels it uses PSCI.
-  It then hands each core to the Go runtime with TamaGo's `goos` hooks.
+  It then hands each core to the Go runtime with the `runtime/godeep` hooks
+  (`Task` starts an M on a core, `ProcID`, `Wake`, `Idle`).
 - **Wake-ups.** godeep uses WFE + SEV with a per-core flag, not fast IPIs. It needs no FIQ handling,
   at the cost of waking every core on each `Wake`. The ~0.7 ms event stream bounds
   how long a missed wake-up can last.

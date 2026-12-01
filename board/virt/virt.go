@@ -3,9 +3,9 @@
 // Package virt is the godeep board for arm64 virtual machines (Parallels Desktop). On Apple
 // Silicon it runs under Hypervisor.framework (-accel hvf) at native speed.
 //
-// TamaGo ships generic arm64 support (boot, MMU, exceptions, generic timer)
+// arch/arm64 has generic arm64 support (boot, MMU, exceptions, generic timer)
 // so this package supplies the arm64 virt board hooks the
-// TamaGo runtime links against: RAM layout, Hwinit1, Nanotime, Printk and the
+// godeep runtime links against: RAM layout, Hwinit1, Nanotime, Printk and the
 // RNG.
 package virt
 
@@ -36,7 +36,7 @@ const (
 	VIRTIO_IRQ = 32 + 16 // + slot
 )
 
-// CPU is the boot core. (TamaGo has no arm64 SMP bring-up yet: one core.)
+// CPU is the boot core. (Secondary cores start in smp.go.)
 var CPU = &arm64.CPU{
 	// required before Init()
 	TimerOffset: 1,
@@ -57,7 +57,7 @@ func Init() {
 	UART0.Init()
 	// A fault in a goroutine (nil pointer, bad address) panics in that
 	// goroutine, so p.Go's recover kills its process, not the kernel
-	// (docs/UnderstandingGoRoutineFailure.md). Needs bin/tamago-go.
+	// (docs/UnderstandingGoRoutineFailure.md).
 	arm64.FaultPanics = true
 
 	// The DMA region is mapped as normal memory by mmu.go (Hwinit0).

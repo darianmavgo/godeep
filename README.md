@@ -162,7 +162,7 @@ make parallels
 
 ```
 booting godeep arm64... (quit Parallels: Ctrl-A then X, or type halt)
-godeep 0.1.0 (tamago/arm64, go1.27.4-X:simd, GOMAXPROCS=1)
+godeep 0.1.0 (godeep/arm64, go1.27.4-X:simd, GOMAXPROCS=8)
 board: virt; entered at EL1; linux,dummy-virt, device tree from boot loader (...)
 type 'help' for commands
 godeep$
@@ -193,7 +193,7 @@ To get out of the VM:
 
 `make stop` finds the VM through `bin/parallels-arm64.pid` and the control socket `bin/qmp-arm64.sock`, which `make parallels` creates. It also finds VMs started some other way, by matching Parallels' command line. The hosted build shuts down the same clean way on `SIGTERM` (e.g. `kill <pid>`).
 
-> Everything below works the same in every mode. One difference to notice: hosted shows `GOMAXPROCS=10` (your Mac's cores), and the VM shows `GOMAXPROCS=1` (one virtual CPU; TamaGo doesn't start extra arm64 cores yet).
+> Everything below works the same in every mode. One difference to notice: hosted shows `GOMAXPROCS=10` (your Mac's cores), and the VM shows one per virtual CPU (`board/virt` starts the other cores through PSCI).
 
 ---
 
@@ -540,7 +540,7 @@ Rules for program code:
 Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64.img with DTB in x0, jumps to entry_arm64.s
   → board/virt entry_arm64.s: self-relocation, optional EL2→EL1 drop, DTB copy, early identity map
   → board/virt Hwinit0 (kernel/pgtable): 4-level 48-bit page tables
-  → TamaGo arm64 runtime start → board/virt Hwinit1: caches, generic timer, PL011 UART,
+  → godeep runtime start (arch/arm64) → board/virt Hwinit1: caches, generic timer, PL011 UART,
                                  GICv3 + timer-based idle, DMA region, ramfb, PSCI power-off
   → cmd/godeep/main.go: main()
       → virt.Board()           builds dev.Nodes from FDT, starts console goroutine
@@ -555,7 +555,7 @@ Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64.img with DTB in x0, ju
 
 ### The arm64 board (`board/virt`)
 
-TamaGo ships arm64 CPU support (boot, MMU, exceptions, timers, interrupt controller) but **no board for Parallels Desktop (`board/virt`)**, so godeep has its own. A TamaGo board is a small package that fills in hooks the Go runtime links against with `//go:linkname`:
+`arch/arm64` has the generic arm64 CPU support (boot, MMU, exceptions, timers, interrupt controller); each machine then needs a board. A godeep board is a small package that fills in hooks the Go runtime links against with `//go:linkname`:
 
 | Runtime hook | What `board/virt` provides |
 |---|---|
@@ -571,8 +571,6 @@ Two details are worth knowing:
 
 - **Idle sleeps instead of spinning.** When every goroutine is blocked, the Go runtime calls the board's idle hook with the next timer deadline. godeep arms the CPU's virtual timer for that deadline and executes `WFI` (wait for interrupt). Under HVF, Parallels puts the virtual CPU to sleep until the timer fires. An idle godeep VM uses about 1.5–2% of one Mac core; without this it used 100%.
 - **Entropy at boot.** Before `drivers/virtio/rng` initializes, the DRBG is seeded only from the boot-time counter. On Parallels `virt`, `virtio-rng-device` mixes real host entropy shortly after boot (`lsdev rng0` reports `seeded crypto/rand`). On `board/applem1`, hardware entropy isn't wired yet.
-
-The x86-64 target (`ARCH=amd64`) uses TamaGo's ready-made `microvm` board instead, through `board/microvm`.
 
 ### A keystroke's journey
 
@@ -597,7 +595,6 @@ Every arrow after the hardware is a Go channel. That's the "concurrency layer": 
 | `programs/sh/` | the shell and its builtins (`ps.go` is the `ps` command) |
 | `programs/initd/` | PID 1 |
 | `board/virt/` | arm64 board: RAM layout, PL011 serial driver, timer, idle, RNG, power-off |
-| `board/microvm/console.go` | amd64 serial driver goroutine |
 | `board/hosted/console.go` | the same interface on top of macOS stdin/stdout |
 
 ---
@@ -605,7 +602,7 @@ Every arrow after the hardware is a Go channel. That's the "concurrency layer": 
 ## 9. Project layout
 
 ```
-cmd/godeep/          bare-metal entry point (built with GOOS=tamago)
+cmd/godeep/          bare-metal entry point (built with GOOS=godeep GOARCH=arm64)
 cmd/godeep-hosted/   host entry point (normal Go)
 kernel/              portable core: never imports board/*
   proc/              processes, goroutine inspection
@@ -627,12 +624,11 @@ fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (
 net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
 programs/            initd, sh, sshd (SSH + SFTP v3), wasm (wazero WASI), coreutils, hello
 examples/wasm/       sample WASI preview 1 Go programs
-board/virt/          Parallels (`board/virt`) arm64 board  (//go:build tamago && arm64), the default
-board/applem1/       Apple M1 Pro MacBook Pro board (//go:build tamago && arm64 && applem1)
-board/microvm/       Parallels microvm x86-64    (//go:build tamago && amd64)
-board/hosted/        host-OS shims          (//go:build !tamago)
+board/virt/          Parallels (`board/virt`) arm64 board  (//go:build godeep && arm64 && !applem1), the default
+board/applem1/       Apple M1 Pro MacBook Pro board (//go:build godeep && arm64 && applem1)
+board/hosted/        host-OS shims          (//go:build !godeep)
 tools/               mkimage, mkdisk, pdcheck, hot, fakem1n1, m1n1boot, ninepd, scripts
-third_party/tamago/  vendored TamaGo v1.27.4 (see GODEEP_PATCHES.md)
+goos-godeep-goarch-arm64/  the GOOS=godeep GOARCH=arm64 Go fork (runtime, net, os, syscall)
 docs/                design, driver, SSH, two-computer, and Mac bring-up docs (see docs/README.md)
 CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 ```
@@ -643,7 +639,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 |---|---|
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
 | `make hosted` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`) |
-| `make kernel` | build `bin/godeep-arm64.elf` with TamaGo (`ARCH=amd64` for x86-64) |
+| `make kernel` | build `bin/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
 | `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
@@ -667,11 +663,10 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 
 | Symptom | Fix |
 |---|---|
-| `make kernel`: `go: no such file` / wrong toolchain | TamaGo isn't at `~/tamago-go/bin/go`. Build it (step 1) or pass `TAMAGO=...`. |
+| `make kernel`: `go: no such file` / wrong toolchain | The godeep toolchain isn't at `goos-godeep-goarch-arm64/bin/go`. Build it with `make goos-godeep-goarch-arm64` or pass `GODEEP_GO=...`. |
 | `-accel hvf` error (e.g. `HV_UNSUPPORTED`, `HV_DENIED`) | HVF needs an Apple Silicon Mac and a Parallels with the hypervisor entitlement (Homebrew's has it). Elsewhere, use `make parallels`. |
 | `make parallels` is slow to boot | Expected: your Mac emulates the x86 CPU. Use the default arm64 target for daily work. |
-| amd64: Parallels stops after `Booting from ROM..` with no output | The microvm VM needs **at least 3 GB RAM** (`-m 3G`, already in the Makefile). With less, the kernel's stack lands in missing memory. |
-| The VM uses a full CPU core while idle | Under HVF this is a Parallels 11.1.x bug that fires after a device interrupt; godeep avoids it by polling the UART there (see `docs/DriverModel.md`). Otherwise, check that `board/virt` sets `goos.Idle = idle` and that Parallels uses `gic-version=3`. |
+| The VM uses a full CPU core while idle | Under HVF this is a Parallels 11.1.x bug that fires after a device interrupt; godeep avoids it by polling the UART there (see `docs/DriverModel.md`). Otherwise, check that `board/virt` sets `godeep.Idle = idle` and that Parallels uses `gic-version=3`. |
 | ^C quit Parallels instead of stopping my program | You ran Parallels by hand without `signal=off`. Use `make parallels`. |
 | Can't exit Parallels | **Ctrl-A**, then **X**, or type `halt`. From another terminal: `make stop` (or `make kill`). |
 | `make stop` says "no response from the guest" | Expected on `ARCH=amd64`: godeep doesn't handle the x86 (ACPI) power button yet, so it falls back to SIGTERM. On arm64 it means godeep is hung; the fallback still stops Parallels. |

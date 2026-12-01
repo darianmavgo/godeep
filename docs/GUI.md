@@ -74,7 +74,7 @@ Omarchy's component list changed with 4.0 (2026). A draft 4.0 pull request and r
 
 The design consequences are the same whatever the number turns out to be:
 - **Damage tracking everywhere.** `wm` already composes only damaged rectangles; tiling layouts, the bar and the terminal must report small damage, e.g. one terminal line.
-- **Split composition across cores.** One goroutine owns the scene, but the blend of a damaged region can be cut into horizontal bands and fanned out with `p.Go`, the SMP speed-up `burn` shows. Mind TamaGo's no-preemption rule: tight loops `runtime.Gosched()`.
+- **Split composition across cores.** One goroutine owns the scene, but the blend of a damaged region can be cut into horizontal bands and fanned out with `p.Go`, the SMP speed-up `burn` shows. Each band is a tight loop: the runtime's 10 ms timeslice preemption keeps it from starving timers, but bands sized to finish within a slice keep latency low.
 - **Effects stay modest on the CPU:**
   - cheap: rounded corners, 1–2 px borders, solid shadows
   - prohibitive at this resolution: blur, and full-screen fades at 120 Hz
@@ -135,7 +135,7 @@ About 0.5–1k lines plus a small WASM-side SDK (a Go package for `GOOS=wasip1` 
 Text quality is most of what makes a desktop look modern, and the console's bitmap font (and `wm`'s `basicfont` 7x13) is the most visible gap:
 - **Rasterizing:** `golang.org/x/image/font/opentype` + `sfnt` + `vector` (pure Go, already a module dependency) rasterize TrueType/OpenType with anti-aliasing. Add a per-size glyph cache (an alpha mask per glyph) and an alpha-blend into surfaces.
 - **Fonts:** embed one family in the image, e.g. JetBrains Mono Nerd Font, the Omarchy default, Regular and Bold, about 2–4 MB. It provides the Nerd icons the bar uses, which saves an icon system.
-- **Shaping:** monospace terminal text doesn't need it. Proportional UI text with ligatures, emoji and complex scripts needs [go-text/typesetting](https://github.com/go-text/typesetting), a pure-Go HarfBuzz port. Check that it builds for tamago (it should: no cgo).
+- **Shaping:** monospace terminal text doesn't need it. Proportional UI text with ligatures, emoji and complex scripts needs [go-text/typesetting](https://github.com/go-text/typesetting), a pure-Go HarfBuzz port. Check that it builds for `GOOS=godeep` (it should: no cgo).
 - **HiDPI:** render at scale 2 on the Mac (3456x2234 is a 1728x1117 "points" screen), set per display.
 
 About 0.5k lines for the rasterizing and cache layer.
@@ -179,7 +179,7 @@ About 0.3k lines plus theme files.
 
 Settings panes, a file browser, a system monitor: anything beyond a terminal needs widgets. Off-the-shelf Go toolkits assume an OS graphics stack:
 - **Fyne and Ebiten** need OpenGL.
-- **Gio** has GPU renderers and a CPU fallback; whether that fallback builds without cgo for tamago is unverified.
+- **Gio** has GPU renderers and a CPU fallback; whether that fallback builds without cgo for `GOOS=godeep` is unverified.
 
 The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surface` with the font layer and `golang.org/x/image/vector`: labels, buttons, lists, text input, scroll views, split panes. It's written once and used by native and WASM apps alike (through the WASM SDK). About 2–3k lines for a useful set.
 

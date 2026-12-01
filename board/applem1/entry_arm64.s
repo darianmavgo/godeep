@@ -4,11 +4,11 @@
 
 // Boot entry for Apple M1 Pro (m1n1 or U-Boot), same structure as board/virt.
 //
-// Replaces TamaGo's arm64 cpuinit (build tag linkcpuinit) to:
+// Replaces the generic arm64 cpuinit (arch/arm64) to:
 //   1. keep the device tree the boot loader passes in x0 (Linux Image boot,
 //      m1n1, U-Boot booti), copying it out of the way of the Go heap;
 //   2. enter at EL2 (m1n1 / EL2 boot) and drop to EL1, which
-//      TamaGo's version can't do (it only handles EL1 and EL3).
+//      the generic version can't do (it only handles EL1 and EL3).
 
 // FDT copy area: the first 2MB of the DMA region (see mem.go).
 #define FDT_COPY 0x10200000000		// DMA_BASE (mem.go)
@@ -63,7 +63,7 @@ logged:
 
 	// Self-relocation. Boot loaders don't all honour the Image's
 	// text_offset: m1n1 puts the kernel at any 2 MB-aligned address in
-	// its heap. TamaGo code is linked at a fixed address, so if we're
+	// its heap. godeep code is linked at a fixed address, so if we're
 	// running elsewhere, copy the whole image (size from its header) to
 	// IMAGE_BASE and continue there. Until then, only PC-relative code.
 	MOVD	·cpuinitLink(SB), R2	// where it was linked
@@ -196,7 +196,7 @@ no_fdt:
 	ISB	$15
 	BOOTMARK('L')
 
-	// Early exception vectors (early.go), until TamaGo's CPU.Init installs
+	// Early exception vectors (early.go), until arch/arm64's CPU.Init installs
 	// its own: 16 entries of "ldr x18, #8; br x18; .quad earlyFault" at
 	// RamStart+EARLY_VECTORS (2 KB aligned).
 	MOVD	runtime∕godeep·RamStart(SB), R10

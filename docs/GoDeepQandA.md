@@ -2,7 +2,7 @@
 
 A structured Q&A covering Apple Silicon firmware and RTKit coprocessors, Go-native process and scheduling design, hardware vs. software boundaries, self-hosting the Go compiler, and Parallels development targets.
 
-> **Repo status note:** Several questions below were explored while evaluating `GOOS=tamago` and designing Parallels milestones. Inline **Status in godeep** notes reflect what is currently implemented in this repository.
+> **Repo status note:** Several questions below were explored while designing the `GOOS=godeep` runtime and the Parallels milestones. Inline **Status in godeep** notes reflect what is currently implemented in this repository.
 
 ---
 
@@ -26,8 +26,8 @@ A structured Q&A covering Apple Silicon firmware and RTKit coprocessors, Go-nati
    - [3.5 Network load balancer vs. Apple Silicon core scheduler](#35-network-load-balancer-vs-apple-silicon-core-scheduler)
    - [3.6 Multi-process boundaries & skipping POSIX threads](#36-multi-process-boundaries--skipping-posix-threads)
    - [3.7 Can Go's garbage collector be expanded to GC the SSD?](#37-can-gos-garbage-collector-be-expanded-to-gc-the-ssd)
-4. [Go Toolchain, TamaGo & Self-Hosting](#4-go-toolchain-tamago--self-hosting)
-   - [4.1 TamaGo limitations and when to bail on `GOOS=tamago`](#41-tamago-limitations-and-when-to-bail-on-goostamago)
+4. [Go Toolchain & Self-Hosting](#4-go-toolchain--self-hosting)
+   - [4.1 What the `GOOS=godeep` runtime fork provides](#41-what-the-goosgodeep-runtime-fork-provides)
    - [4.2 What does it take to run the Go compiler inside godeep?](#42-what-does-it-take-to-run-the-go-compiler-inside-godeep)
 5. [Parallels Desktop Targets](#5-parallels-desktop-targets)
    - [5.1 `make parallelsmax` vs. `make parallelsnative`](#51-make-parallelsmax-vs-make-parallelsnative)
@@ -51,7 +51,6 @@ A structured Q&A covering Apple Silicon firmware and RTKit coprocessors, Go-nati
    - [6.17 What are DMA buffers (and why are they outside Go's GC)?](#617-what-are-dma-buffers-and-why-are-they-outside-gos-gc)
    - [6.18 How does XNU address the 6 remaining memory/hardware safety risks?](#618-how-does-xnu-address-the-6-remaining-memoryhardware-safety-risks)
    - [6.19 What is Go's GMP scheduler?](#619-what-is-gos-gmp-scheduler)
-   - [6.20 Summary: What changed when we bailed on TamaGo for a from-scratch kernel?](#620-summary-what-changed-when-we-bailed-on-tamago-for-a-from-scratch-kernel)
    - [6.21 Do I still need `fakem1n1`?](#621-do-i-still-need-fakem1n1)
    - [6.22 What is FTL (ANS2's internal FTL)?](#622-what-is-ftl-ans2s-internal-ftl)
    - [6.23 What are errata / chicken bits?](#623-what-are-errata--chicken-bits)
@@ -234,19 +233,15 @@ What *does* make sense at the Go layer is a separate, asynchronous **filesystem 
 
 ---
 
-## 4. Go Toolchain, TamaGo & Self-Hosting
+## 4. Go Toolchain & Self-Hosting
 
-### 4.1 TamaGo limitations and when to bail on `GOOS=tamago`
+### 4.1 What the `GOOS=godeep` runtime fork provides
 
-Stock `GOOS=tamago` was designed for single-core embedded USB devices (`i.MX6ULL`), bringing four major limitations for Apple Silicon:
-1. **No asynchronous goroutine preemption:** Cooperative scheduling only—a tight loop without calls or allocations starves a core forever, and there is no hardware CPU `pprof`.
-2. **No native ARM64 SMP M-parking:** Multi-core support was `amd64`-only; adding ARM64 SMP on top of TamaGo required maintaining runtime workarounds for non-parking Ms.
-3. **39-bit MMU / low-RAM assumptions:** TamaGo's arm64 MMU only maps the first 512 GB, below M1 Pro's 1 TB DRAM base.
-4. **No executable code allocation (`MmapCodeSegment`)** for JIT engines like `wazero`.
-
-**Takeaway:** TamaGo is great for initial single-core bring-up, but once an OS needs ARM64 SMP, async preemption, CPU profiling, 1 TB+ DRAM, and JIT execution, maintaining a dedicated upstream Go fork (`GOOS=godeep GOARCH=arm64`) is much cleaner than fighting TamaGo's assumptions.
-
-> **Status in godeep:** Completed. `godeep` has migrated off `GOOS=tamago` onto its dedicated upstream Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with native `arch/arm64`, real SMP M parking + bare-metal `netpoll`, EL1 async goroutine preemption + 100 Hz hardware CPU `pprof`, 1 TB+ 48-bit MMU (`heapAddrBits = 41`), and a 256 MB `NormalExec` JIT code pool for `wazero`'s ARM64 compiler.
+godeep builds with its own upstream Go 1.27.4 fork (`goos-godeep-goarch-arm64`, `GOOS=godeep GOARCH=arm64`) and its own `arch/arm64` CPU package. What an OS on Apple Silicon needs from the runtime:
+1. **Asynchronous goroutine preemption:** a per-core 10 ms timeslice from the timer interrupt, so a tight loop can't starve a core, plus 100 Hz hardware CPU `pprof`.
+2. **ARM64 SMP with M parking:** idle Ms sleep and are woken by IPI, and a bare-metal `netpoll`.
+3. **48-bit 4-level MMU** (`heapAddrBits = 41`) for M1 Pro's DRAM at 1 TB.
+4. **Executable code allocation (`MmapCodeSegment`):** a 256 MB `NormalExec` pool for JIT engines like `wazero`'s ARM64 compiler (and self-hosted `go build`/`go test`).
 
 ---
 
@@ -520,22 +515,6 @@ Section [6.7](#67-with-apple-silicons-hardware-memory-safety-plus-gos-memory-saf
 **How it works:** An `M` must hold a `P` to execute Go code. Each `P` pulls `G`s from its local runqueue, periodically checks the global runqueue for fairness, and **work-steals** half of another `P`'s runqueue when idle. When a `G` blocks on a channel, timer, or I/O, the `M` immediately switches to another runnable `G` on its `P` without blocking the core.
 
 In bare-metal `godeep`, there is **1 `M` per physical ARM64 core** and **1 `P` per core**, backed by bare-metal `netpoll` and EL1 asynchronous preemption so no single goroutine can starve a core.
-
----
-
-### 6.20 Summary: What changed when we bailed on TamaGo for a from-scratch kernel?
-
-In commit `dd2ff54` (and the follow-up SMP/ARM64 commits), `godeep` dropped `GOOS=tamago` and moved to its own native ARM64 kernel + custom Go 1.27.4 fork (`GOOS=godeep GOARCH=arm64`):
-
-- **Removed ~50,000 lines of vendored TamaGo code:** Deleted `third_party/tamago/` (NXP i.MX, SiFive, x86/amd64, and USB armory packages), `third_party/tamago-go/godeep-runtime.patch`, and `board/microvm/` (`amd64`), focusing `godeep` cleanly on `arm64`.
-- **Added ~600 lines of native `godeep`-owned ARM64 core:** Created [`arch/arm64/`](../arch/arm64/) (`cpu.go`, `cpu_arm64.s`) and [`arch/arm64/gic/`](../arch/arm64/gic/) (`gic.go`, `gic_arm64.s`) directly in the repo—no external bare-metal framework layer.
-- **Dedicated `GOOS=godeep GOARCH=arm64` runtime fork (`goos-godeep-goarch-arm64`):**
-  - **Real ARM64 SMP with M-parking:** Proper `futexsleep`/`futexwakeup` wired to `WFE`/`SEV` and IPIs instead of non-parking workarounds.
-  - **EL1 asynchronous goroutine preemption & 100 Hz CPU `pprof`:** Tight loops can no longer starve a core, and hardware CPU profiling works.
-  - **Bare-metal `netpoll`:** Native runtime integration for waking goroutines on device/timer events.
-  - **48-bit 4-level MMU & `heapAddrBits = 41`:** Supports Apple Silicon's 1 TB+ DRAM base natively.
-  - **256 MB `NormalExec` JIT code pool (`MmapCodeSegment`):** Enables `wazero`'s ARM64 JIT compiler (and self-hosted `go build`/`go test`).
-- **Cleaner build & tags:** Replaced `//go:build tamago` with `//go:build godeep`, renamed `kernel/mmio/window_tamago.go` → `window_godeep.go`, and simplified [`Makefile`](../Makefile) and [`go.mod`](../go.mod).
 
 ---
 

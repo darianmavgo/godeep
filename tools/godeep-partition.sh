@@ -333,7 +333,7 @@ install_image() {
 		if [ "$DRY" = 1 ]; then
 			say "  (dry run: not built)"
 		else
-			make -C "$REPO" -s image BOARD=applem1 || die "build failed: see CLAUDE.md for the TamaGo toolchain"
+			make -C "$REPO" -s image BOARD=applem1 || die "build failed: see CLAUDE.md for the godeep toolchain"
 		fi
 	fi
 	if [ -f "$IMAGE" ]; then

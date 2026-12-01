@@ -3,7 +3,7 @@
 #include "textflag.h"
 
 // earlyFault is the target of every entry in the early exception vector
-// table (installed by cpuinit, replaced by TamaGo's when CPU.Init runs). It
+// table (installed by cpuinit, replaced by arch/arm64's when CPU.Init runs). It
 // saves the fault registers, switches to a small private stack (the faulting
 // one may be the problem) and paints the fault screen (early.go). A fault
 // while doing so just stops.

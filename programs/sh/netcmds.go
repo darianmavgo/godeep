@@ -52,7 +52,7 @@ func hostCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 
 // get URL: an HTTP(S) GET, the body to the terminal. TLS servers are
 // checked against Mozilla's root certificates, built into the image
-// (x509roots/fallback: Go uses them when the system has none, as on TamaGo).
+// (x509roots/fallback: Go uses them when the system has none, as on godeep).
 func getCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 1 {
 		return errors.New("usage: get http[s]://HOST[:PORT]/PATH")

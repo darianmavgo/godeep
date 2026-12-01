@@ -1,11 +1,11 @@
-// Command mkimage turns a TamaGo arm64 ELF into a raw arm64 Linux "Image":
+// Command mkimage turns a godeep arm64 ELF into a raw arm64 Linux "Image":
 // the format efiboot, m1n1, and U-Boot (booti) load. The loader places
 // the image at <2MB-aligned RAM base> + text_offset and jumps to its first
 // instruction with the device tree address in x0.
 //
 // The image covers every PT_LOAD segment (bss included, zero-filled) from the
 // lowest segment address. Its first 64 bytes become the Image header; on
-// TamaGo the lowest segment starts with the ELF header, which is never
+// godeep the lowest segment starts with the ELF header, which is never
 // executed, so no code moves: code0 is a branch to the ELF entry point.
 package main
 

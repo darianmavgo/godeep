@@ -161,7 +161,7 @@ What to expect on the Mac: the framebuffer clears to dark blue-grey, the boot ba
 |---|---|---|
 | none (m1n1's output or the Apple logo stays) | godeep never ran Go code | `entry_arm64.s`: relocation, EL2→EL1, the early identity map; or no framebuffer in the tree |
 | 1 blue | Hwinit0: Go code runs, device tree read, framebuffer mapped | building or switching to the final page tables |
-| 2 green | final page tables live | Go runtime setup (`schedinit`: the heap), or TamaGo's `CPU.Init` |
+| 2 green | final page tables live | Go runtime setup (`schedinit`: the heap), or `arch/arm64`'s `CPU.Init` |
 | 3 yellow | Hwinit1: CPU, caches, timers | runtime start: goroutines, `main`, the kernel's init |
 | 4 purple | Go runtime up, board setup started | console creation (`drivers/simplefb`) |
 

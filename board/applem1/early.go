@@ -34,7 +34,7 @@ const (
 )
 
 // Early vector table and fault stack: free space below the page-table arena
-// (mmu.go tableArena), above TamaGo's vectors (RamStart) and the boot tables
+// (mmu.go tableArena), above arch/arm64's vectors (RamStart) and the boot tables
 // (RamStart+0x1000/0x2000) that cpuinit builds.
 const (
 	earlyVectors = 0x800  // RamStart offset (entry_arm64.s)
@@ -206,7 +206,7 @@ func earlyFaultGo() {
 	screen.Fault(bootStage, faultESR, faultELR, faultFAR)
 }
 
-// lateFault replaces TamaGo's exception handler (from Hwinit1): until the
+// lateFault replaces arch/arm64's exception handler (from Hwinit1): until the
 // console exists, a fault would otherwise print to nowhere.
 func lateFault(pc uintptr) {
 	stopWatchdog()

@@ -25,7 +25,7 @@ import (
 // curl: an HTTP(S) client with the curl options network tests use, on the
 // shell's cap.Net (like get). Pure-Go curl clones (ameshkov/gocurl, gurl,
 // kurly) are standalone programs dialing through Go's net package, which
-// godeep doesn't route (the network is a capability, tamago's
+// godeep doesn't route (the network is a capability, GOOS=godeep's
 // net.SocketFunc stays unset); this is the same idea on net/http.
 //
 // Exit statuses follow curl's for the cases tests check: 3 bad URL, 6 can't

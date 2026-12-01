@@ -14,7 +14,7 @@ import (
 	"godeep/kernel/fdt"
 )
 
-// SMP on arm64 virt (PSCI). The Go runtime on TamaGo already runs one M
+// SMP on arm64 virt (PSCI). The godeep Go runtime already runs one M
 // per P and asks the board for each extra M through godeep.Task; the board:
 //
 //   - starts every core in the device tree with PSCI CPU_ON at
@@ -231,7 +231,7 @@ func procID() uint64 { return affinity(read_mpidr()) }
 
 // task hands an M to the next waiting core (godeep.Task): it runs fn
 // (mstart) on stack sp with g = gp. Ms are bound to Ps and never exit on
-// TamaGo, so with GOMAXPROCS = cores this runs once per secondary.
+// the godeep runtime, so with GOMAXPROCS = cores this runs once per secondary.
 //
 //go:nosplit
 func task(sp, _, gp, fn unsafe.Pointer) {

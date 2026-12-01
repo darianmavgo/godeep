@@ -1,13 +1,13 @@
 # Porting XNU to Go: What Would Change in godeep?
 
-This document assesses what would change in `godeep` if it had been started by porting Apple's open-source **XNU** kernel (`apple-oss-distributions/xnu`) to Go instead of building a Go-native, single-address-space kernel on TamaGo. It follows the same lens as [`ReUsingGVisor.md`](ReUsingGVisor.md): what XNU actually contains, what it *doesn't* contain for an Apple M1 Pro, how it clashes or aligns with godeep's architecture, and which parts are still worth borrowing as design or hardware references.
+This document assesses what would change in `godeep` if it had been started by porting Apple's open-source **XNU** kernel (`apple-oss-distributions/xnu`) to Go instead of building a Go-native, single-address-space kernel on its own `GOOS=godeep` Go runtime. It follows the same lens as [`ReUsingGVisor.md`](ReUsingGVisor.md): what XNU actually contains, what it *doesn't* contain for an Apple M1 Pro, how it clashes or aligns with godeep's architecture, and which parts are still worth borrowing as design or hardware references.
 
 ---
 
 ## TL;DR
 
 - **The biggest surprise: open-source XNU does *not* include Apple Silicon peripheral drivers.** AIC2, DART, SART, ASC/RTKit, SMC, ANS2 NVMe, DWC3/ATC/CD321x USB-C, PMGR, GPIO, SPI-HID keyboard/trackpad, DCP display, AGX GPU, BCM4387 Wi-Fi, and APFS are all **closed-source kexts** outside XNU. Starting from XNU would **not** have saved any of the M1 driver work in [`TargetMyMac.md`](TargetMyMac.md) — Asahi Linux and m1n1 remain the only open-source reference for those peripherals.
-- **Porting XNU would invert godeep's core premise.** XNU is a ~1.5–2M LOC dual-mode (EL0/EL1) Mach + BSD + C++ IOKit kernel built around hardware address spaces, preemptive Mach threads, `copyin`/`copyout`, Mach-O binaries, and POSIX vnodes. Porting it to Go would fight TamaGo's single-address-space runtime and Go's garbage collector at every layer, throwing away the zero-context-switch Go-concurrency process model.
+- **Porting XNU would invert godeep's core premise.** XNU is a ~1.5–2M LOC dual-mode (EL0/EL1) Mach + BSD + C++ IOKit kernel built around hardware address spaces, preemptive Mach threads, `copyin`/`copyout`, Mach-O binaries, and POSIX vnodes. Porting it to Go would fight godeep's single-address-space runtime and Go's garbage collector at every layer, throwing away the zero-context-switch Go-concurrency process model.
 - **Two areas of XNU *are* genuinely valuable to godeep:**
   1. **Apple Silicon CPU & early-boot reference (`osfmk/arm64/`, `pexpert/`):** real Apple CPU errata, `HID*` registers, 16 KB page table geometry, timer FIQ setup, `pe_serial.c` (Samsung UART, directly relevant to milestone **N3**), SMP bring-up, and the iBoot `boot_args`/ADT layout.
   2. **Capability & accounting designs (`osfmk/ipc/`, `osfmk/kern/ledger.c`, `iokit/`):** Mach ports (unforgeable capability rights + dead-name notifications) are philosophical cousins to godeep's planned `kernel/ipc` (**Q6**), Mach ledgers are a clean blueprint for per-`Proc` resource quotas, and IOKit's `IOWorkLoop`/`IOCommandGate` validates godeep's single-owner-goroutine driver rule.
@@ -60,7 +60,7 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
 | **Storage & VFS** | `kernel/vfs` volume namespace (`VOLUME:PATH`), `io/fs.FS` + `vfs.Writable`, `memfs`, `fat` rw, `ext4` ro, `ninep` rw | BSD `vnode` VFS, namei cache, UBC page-cache integration, HFS+, devfs (no APFS) | ~100k+ LOC for POSIX semantics (`mmap`, hard links, UID/GID ACLs, UBC) unnecessary in a single-address-space Go OS |
 | **Boot & Parallels loop** | Linux arm64 Image + FDT in `x0`; same kernel core runs on `board/hosted`, Parallels `virt` (HVF, ~1 s boot), Parallels `sbsa-ref` (`fakem1n1`), and M1 via m1n1 | iBoot Mach-O + `boot_args` + Apple Device Tree (ADT); 16 KB pages | Breaks direct Parallels `virt` compatibility unless you emulate iBoot/`boot_args`/ADT; slows down the sub-second host & Parallels iteration loop |
 | **Code size & velocity** | ~20k LOC of idiomatic Go; interactive native M1 boot + networking/SSH/WASM/NVMe/USB/9P working today | ~1.5–2M LOC of C, C++, and assembly | Multi-year porting effort before reaching an interactive shell |
-| **Licensing** | Clean Go codebase + Apache-2.0 (`gvisor`, `wazero`) + BSD (Go, TamaGo) | **APSL 2.0** (file-level copyleft, GPL-incompatible, mandatory source-modification disclosure & Apple notices) | Direct porting creates an APSL-2.0 derivative; using XNU only as a clean-room reference avoids license friction |
+| **Licensing** | Clean Go codebase + Apache-2.0 (`gvisor`, `wazero`) + BSD (Go) | **APSL 2.0** (file-level copyleft, GPL-incompatible, mandatory source-modification disclosure & Apple notices) | Direct porting creates an APSL-2.0 derivative; using XNU only as a clean-room reference avoids license friction |
 
 ---
 
@@ -116,8 +116,8 @@ Porting XNU (or targeting the Darwin/Mach-O ABI) only becomes the right starting
 
 | Goal | Right foundation |
 |---|---|
-| A Go-native OS where Go's concurrency model *is* the OS, running fast on Parallels + Apple Silicon M1 Pro | **Current `godeep` (TamaGo + Go core + Asahi/m1n1 driver specs + selective XNU CPU/IPC ideas)** |
-| Running unmodified macOS Mach-O binaries / `dyld` / Cocoa apps on bare metal | **A Darwin-ABI kernel** (EL0/EL1 hardware isolation, 16 KB `vm_map`/`pmap`, Mach-O loader, BSD+Mach syscalls — closer to Darling or a bare-metal rewrite of XNU in C/Rust/unsafe-Go, not TamaGo) |
+| A Go-native OS where Go's concurrency model *is* the OS, running fast on Parallels + Apple Silicon M1 Pro | **Current `godeep` (`GOOS=godeep` runtime + Go core + Asahi/m1n1 driver specs + selective XNU CPU/IPC ideas)** |
+| Running unmodified macOS Mach-O binaries / `dyld` / Cocoa apps on bare metal | **A Darwin-ABI kernel** (EL0/EL1 hardware isolation, 16 KB `vm_map`/`pmap`, Mach-O loader, BSD+Mach syscalls — closer to Darling or a bare-metal rewrite of XNU in C/Rust/unsafe-Go, not a Go runtime) |
 | Running Linux ELF binaries in Go | **gVisor Sentry** (as noted in [`ReUsingGVisor.md`](ReUsingGVisor.md) §4) |
 
 If you ever *did* pivot to an XNU-in-Go kernel for macOS binary compatibility, the pieces of `godeep` that would still carry over are:
@@ -125,14 +125,14 @@ If you ever *did* pivot to an XNU-in-Go kernel for macOS binary compatibility, t
 - `kernel/pgtable` (extended to 16 KB granules and per-task TTBR0 tables);
 - `kernel/mmio`, `kernel/dma`, `kernel/rtkit`, and every Apple hardware driver (`drivers/apple/*`).
 
-Everything above that (`kernel/proc`, `kernel/vfs`, `programs/sh`, `programs/wasm`, and TamaGo's single-address-space runtime assumptions) would be replaced.
+Everything above that (`kernel/proc`, `kernel/vfs`, `programs/sh`, `programs/wasm`, and the single-address-space runtime assumptions) would be replaced.
 
 ---
 
 ## 6. Bottom line for godeep's roadmap
 
 You made the right call starting `godeep` the way you did:
-1. **Keep the current architecture** — TamaGo single-address-space Go kernel, `board/virt` + `board/applem1`, `kernel/fdt`, `drivers/*` host-tested with `mmio.Fake`, gVisor `net/netstack`, and `wazero` WASI.
+1. **Keep the current architecture** — single-address-space Go kernel on `GOOS=godeep`, `board/virt` + `board/applem1`, `kernel/fdt`, `drivers/*` host-tested with `mmio.Fake`, gVisor `net/netstack`, and `wazero` WASI.
 2. **Use Asahi Linux + m1n1 as the primary reference for M1 peripherals** (Track 2 milestones **N3–N8** in [`TargetMyMac.md`](TargetMyMac.md)), because open-source XNU does not contain those drivers.
 3. **Keep a local checkout of `apple-oss-distributions/xnu` handy as a secondary reference** for:
    - Apple Silicon CPU/UART/FIQ/SMP quirks (`osfmk/arm64/`, `pexpert/`), and

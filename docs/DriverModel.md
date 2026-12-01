@@ -30,7 +30,7 @@ On Parallels (`board/virt`), the top 512 MB of `-m 4G` (`0x1_2000_0000`) is the 
 ### 2. `kernel/irq`: the interrupt bridge
 
 ```
-device asserts line → exception (TamaGo) → "irq" kernel thread acks it at the
+device asserts line → exception (`arch/arm64`) → "irq" kernel thread acks it at the
 controller → Bridge.Dispatch(id): mask the line, non-blocking send on its
 channel → driver goroutine wakes on <-line.C, services the device → line.Done()
 unmasks it
@@ -117,7 +117,7 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 
 | Where | Bug | Fix |
 |---|---|---|
-| **TamaGo** `arm64/gic` | `DisableInterrupt` read-modify-writes `GICD_ICENABLER` (write-1-to-clear, reads back all enabled bits), so disabling one line disabled the whole bank of 32. The first keystroke silently disabled the power button. | `board/virt` writes the single bit. Worth reporting upstream. |
+| `arch/arm64/gic` (inherited) | `DisableInterrupt` read-modify-writes `GICD_ICENABLER` (write-1-to-clear, reads back all enabled bits), so disabling one line disabled the whole bank of 32. The first keystroke silently disabled the power button. | `board/virt` writes the single bit. |
 | godeep `board/virt` idle | The runtime passes `until = 0` for "no timer pending"; idle treated it as "already due" and returned, so with no timers the scheduler spun. | Treat 0 as "sleep up to `maxIdle`". |
 | godeep `kernel/proc` | `pprof.Do` resets the *caller's* labels to the context's afterwards, so `Spawn` relabeled its caller as the new process. | A launcher goroutine sets labels for the child from birth (`goWithLabels`). |
 | **Parallels 11.1.x HVF** | After the first device interrupt (SPI), every WFI returns immediately, and an idle VM burns 100% of a host core. Guest state is clean (`ISR_EL1=0`, GIC idle, timer armed); TCG is fine. Appears to be Parallels issue 959 ("Fix WFI halting to stop idle vCPU spinning"). | Under HVF, `board/virt` polls the UART (`UARTMode = "poll"`), so normal use raises no device interrupts. Timer interrupts don't trigger it. Revisit when Homebrew's Parallels includes the fix. |

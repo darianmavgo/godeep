@@ -105,7 +105,7 @@
         <div class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5">
           <div class="font-mono text-[11px] uppercase tracking-wider text-slate-400">Boot Chain Entry</div>
           <div class="mt-1 font-mono text-sm font-semibold text-amber-300">m1n1 → EL2 → EL1</div>
-          <div class="mt-0.5 text-xs text-slate-400">FDT in x0 · TamaGo bare-metal Go</div>
+          <div class="mt-0.5 text-xs text-slate-400">FDT in x0 · GOOS=godeep bare-metal Go</div>
         </div>
         <div class="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5">
           <div class="font-mono text-[11px] uppercase tracking-wider text-slate-400">Current Milestone</div>
@@ -384,12 +384,12 @@
             <text x="462" y="651" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10.5">Go Runtime &amp; Kernel Init</text>
 
             <!-- ============================================================ -->
-            <!-- NODE 5: TamaGo Runtime & Kernel Init                         -->
+            <!-- NODE 5: godeep Runtime & Kernel Init                         -->
             <!-- ============================================================ -->
             <rect x="140" y="675" width="620" height="122" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.75" />
             <rect x="140" y="675" width="6" height="122" rx="3" fill="#34d399" />
             <text x="164" y="700" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="15" font-weight="700">
-              5. TamaGo Bare-Metal Runtime &amp; Kernel Init (<tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/fdt</tspan>, <tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/dev</tspan>)
+              5. godeep Bare-Metal Runtime &amp; Kernel Init (<tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/fdt</tspan>, <tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/dev</tspan>)
             </text>
             <rect x="630" y="684" width="114" height="22" rx="5" fill="#064e3b" stroke="#10b981" />
             <text x="687" y="699" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">
@@ -621,7 +621,7 @@
             <!-- godeep Kernel Subsystems -->
             <rect x="746" y="62" width="334" height="134" rx="8" fill="#020617" stroke="#34d399" stroke-width="1.5" />
             <text x="762" y="84" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">
-              godeep Kernel Core (TamaGo Runtime)
+              godeep Kernel Core (GOOS=godeep Runtime)
             </text>
             <text x="762" y="106" fill="#e2e8f0" font-family="Inter, sans-serif" font-size="12">
               • <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">kernel/fdt</tspan> &amp; <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">kernel/dev</tspan> (Device registry)
@@ -1079,7 +1079,7 @@
         acronym: "ISA",
         fullName: "Instruction Set Architecture",
         category: "SoC & CPU/Memory",
-        role: "ARMv8.5-A 64-bit instruction set (with Apple extensions) targeted by GOOS=tamago GOARCH=arm64."
+        role: "ARMv8.5-A 64-bit instruction set (with Apple extensions) targeted by GOOS=godeep GOARCH=arm64."
       },
       {
         acronym: "AES",

@@ -27,14 +27,14 @@ import (
 	"godeep/kernel/pstore"
 )
 
-// gicController adapts TamaGo's GICv3 driver to irq.Controller.
+// gicController adapts arch/arm64's GICv3 driver to irq.Controller.
 //
-// Disable does NOT use GIC.DisableInterrupt: TamaGo writes GICD_ICENABLER
+// Disable does NOT use GIC.DisableInterrupt: it writes GICD_ICENABLER
 // with a read-modify-write, and since that register is write-1-to-clear and
 // reads back every enabled interrupt in the bank, disabling one line disables
 // all its neighbours (masking the UART silently disabled the power button).
 // Writing only the line's bit is the correct use of the register.
-// Enable doesn't use TamaGo either: its read-modify-write of ISENABLER can
+// Enable doesn't use the gic package either: its read-modify-write of ISENABLER can
 // write back the enable bit of a line the IRQ exception (irqTop) masked in
 // between, on this core or another.
 type gicController struct{}
@@ -53,7 +53,7 @@ func (gicController) Enable(id int) {
 		w32(GICR_BASE+gicrSGIBase+gicdISENABLER+4*bank, bit)
 		return
 	}
-	// route to the boot core, Group 0 (as TamaGo's GIC.Init configures the
+	// route to the boot core, Group 0 (as GIC.Init configures the
 	// CPU interface); then set only this line's enable bit
 	w64(GICD_BASE+gicdIROUTER+8*uint64(id), bootMPIDR)
 	gicMu.Lock()

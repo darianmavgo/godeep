@@ -110,7 +110,7 @@ type ptimerProbe struct {
 
 // Measure arms the physical timer n times and reports how long after each
 // deadline the driver goroutine observed the interrupt: hardware interrupt,
-// exception, TamaGo signal relay, the "irq" thread, the bridge, and the
+// exception, runtime signal relay, the "irq" thread, the bridge, and the
 // scheduler, end to end.
 func (p *ptimerProbe) Measure(ctx context.Context, n int) ([]time.Duration, error) {
 	p.mu.Lock()

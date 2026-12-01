@@ -24,7 +24,7 @@ This doc covers everything about running godeep on the actual machine it's devel
   - [3.4 The Parallels build-out, and what carries to the Mac (2026-11-26)](#34-the-parallels-build-out-and-what-carries-to-the-mac-2026-11-26)
   - [3.5 Drivers the Mac's device tree asks for (from `lsdev`, 2026-11-25/26)](#35-drivers-the-macs-device-tree-asks-for-from-lsdev-2026-11-2526)
   - [3.6 Native drivers: built, and what to write next (2026-11-26)](#36-native-drivers-built-and-what-to-write-next-2026-11-26)
-- [4. TamaGo blockers specific to this Mac](#4-tamago-blockers-specific-to-this-mac)
+- [4. Boot blockers specific to this Mac](#4-boot-blockers-specific-to-this-mac)
 - [5. How godeep would boot on this Mac](#5-how-godeep-would-boot-on-this-mac)
 - [6. Carving out a godeep partition next to Macintosh HD and Omarchy](#6-carving-out-a-godeep-partition-next-to-macintosh-hd-and-omarchy) *(moved to [`PartitioningMac.md`](PartitioningMac.md))*
 - [7. Developing native drivers incrementally](#7-developing-native-drivers-incrementally)
@@ -53,13 +53,13 @@ The serial number is deliberately left out of this file, since the repo may be s
 ## TL;DR
 
 - **The machine:** a 14-inch MacBook Pro (2021), `MacBookPro18,1`, board `J316sAP`, **Apple M1 Pro** (SoC `t6000`). 8 performance + 2 efficiency cores, 16-core GPU, 16 GB LPDDR5, 512 GB SSD. macOS 26.6.2, plus Omarchy (Asahi-based Linux) on the same SSD.
-- **Existing Go driver coverage on bare metal is thin.** The *CPU* side works: TamaGo's arm64 boot, MMU and timers, plus Go's assembly-accelerated crypto and SIMD. Almost every peripheral has no Go driver; the reference code is Asahi Linux (C/Rust) and its bootloader m1n1 (C/Python).
+- **Existing Go driver coverage on bare metal is thin.** The *CPU* side works: `arch/arm64`'s boot, MMU and timers, plus Go's assembly-accelerated crypto and SIMD. Almost every peripheral has no Go driver; the reference code is Asahi Linux (C/Rust) and its bootloader m1n1 (C/Python).
 - **godeep now has its driver foundation** (§3): a DMA allocator with an IOMMU interface, an interrupt bridge, a device manager, and an RTKit coprocessor protocol engine. They're tested on the host and running on Parallels. On the M1 the remaining work narrows to three small hardware adapters: an AIC2 interrupt-controller driver, a DART IOMMU driver and an ASC mailbox driver. Every other M1 driver builds on those.
 - **godeep now boots like a Linux kernel** (§3.1): a raw arm64 Image (`make image`), entry at **EL2** with a drop to EL1, and its device list read from the **device tree** the boot loader passes in `x0`. That's exactly what m1n1 does on this Mac, and it's tested in Parallels (`make parallels`). Of the §4 blockers, two are done; the MMU patch and AIC2 remain.
 - **Status (2026-11-26): godeep is interactive on this Mac.** First boot 2026-11-25 (m1n1 → godeep, shell output on the built-in display, `screens/IMG_2341.JPG`). Second boot 2026-11-26 (`screens/IMG_2342.JPG`, §3.3): the **internal keyboard** types into the shell (SPI-HID, polled, so no interrupt controller needed), the **trackpad** is in multitouch mode, **WFE idle** sleeps instead of spinning, and the **watchdog** is armed and petted. `make native` tests, rehearses on Parallels and installs. On Parallels, godeep now reads disks: **PCIe → NVMe → GPT → FAT32/ext4**, the stack the Mac's SSD will use once its Apple-specific layer exists.
 - **Since then, on Parallels (2026-11-26, §3.4):** networking (virtio-net, gVisor TCP/IP, DHCP, DNS), SSH with SFTP/scp, WASM programs that run without a reboot, a RAM filesystem and a host share (9P), USB hubs and USB sticks, a kernel log and profiles, and a framebuffer console that responds to the mouse. All of it is in the Mac image too; most of it waits for **one Mac driver**: a network link (USB-C gadget Ethernet, M4) or the debug UART under m1n1's hypervisor.
 - **USB-C host mode and USB Ethernet are built for the Mac (2026-11-26, §3.6)**, waiting for the next boot: DART, I2C, the DWC3/CD321x glue, CDC NCM/ECM adapters, keyboards behind docks. §3.6 also lists what to write next.
-- **Status (2026-11-27): the latest Mac build hangs before the shell.** It's the first native build with SMP (§8.1 Q8) and with the SSD controller reset on every boot; the watchdog reset then sent iBoot to the stub's recovery screen. Neither suspect is confirmed: fakem1n1 now rehearses m1n1's core release more faithfully (a C-style call on its own stack, `-secmmu`, `-park wfi`) and still boots to the shell. Next step on the Mac: `make native BOOTARGS=godeep.nosmp` and a photo of the last screen. Builds now use the patched runtime in `bin/tamago-go`; the hanging image was built with stock TamaGo, so note the toolchain when bisecting. Until then, don't assume SMP works on the Mac.
+- **Status (2026-11-27): the latest Mac build hangs before the shell.** It's the first native build with SMP (§8.1 Q8) and with the SSD controller reset on every boot; the watchdog reset then sent iBoot to the stub's recovery screen. Neither suspect is confirmed: fakem1n1 now rehearses m1n1's core release more faithfully (a C-style call on its own stack, `-secmmu`, `-park wfi`) and still boots to the shell. Next step on the Mac: `make native BOOTARGS=godeep.nosmp` and a photo of the last screen. The hanging image was built with an older runtime than today's `GOOS=godeep` fork, so note the toolchain when bisecting. Until then, don't assume SMP works on the Mac.
 - **2026-11-29: a driver for nearly every block (§3.6), none booted yet.** Debug UART, CD3217, Thunderbolt (ACIO), Wi-Fi and Bluetooth (BCM4387), DP855, Neural Engine, video/JPEG/scaler, audio (MCA, ADMAC, amps, codec, mics), camera ISP, TMP103 sensors, SIO, plus DCP and the PCIe root complex (2026-11-28) and AGX stages 3–5 scaffolding. All host-tested; risky ones are off until `enable`. §2's table is updated.
 - **Drivers the Mac's own device tree asks for** (§3.5): the `lsdev` photos list what m1n1 describes that godeep doesn't drive yet. The nearest: the **Samsung UART** (`serial@39b200000`), the **SMC** (`smc@290400000`), **DWC3** USB (three controllers) with their **CD321x** port controllers, **SPMI**, and the keyboard-backlight **PWM**.
 - **Through Parallels (today's setup)**, godeep uses this Mac's CPU natively via HVF and reaches everything else through virtio. That remains the practical target.
@@ -176,9 +176,9 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 
 | Hardware | Go code | Status | Notes / reference | Effort |
 |---|---|---|---|---|
-| CPU boot, exceptions, caches | `tamago/arm64` + `board/{virt,applem1}/entry_arm64.s` | ✅ | Self-relocation, VHE-aware EL2→EL1 drop (`E2H=1`, `VTTBR_EL2=0`), early identity map, and boot-stage/fault screens all running natively on the Mac (§3.1, §3.3) | — |
-| MMU / page tables | `kernel/pgtable` + `board/*/mmu.go` (`Hwinit0`) + vendored TamaGo patches | ✅ | Allocation-free 4-level 48-bit VA tables reaching DRAM at `0x100_0000_0000` (1 TB), `HeapAddrBits=41`, 16 KB-aligned DMA region; running on both `board/virt` and `board/applem1` | — |
-| Generic timer | `tamago/arm64` `InitGenericTimers`, `GetTime` | ✅ | Architected and identical to Parallels. The timer *interrupt* arrives as a FIQ through AIC, not the GIC | — |
+| CPU boot, exceptions, caches | `arch/arm64` + `board/{virt,applem1}/entry_arm64.s` | ✅ | Self-relocation, VHE-aware EL2→EL1 drop (`E2H=1`, `VTTBR_EL2=0`), early identity map, and boot-stage/fault screens all running natively on the Mac (§3.1, §3.3) | — |
+| MMU / page tables | `kernel/pgtable` + `board/*/mmu.go` (`Hwinit0`) | ✅ | Allocation-free 4-level 48-bit VA tables reaching DRAM at `0x100_0000_0000` (1 TB), `HeapAddrBits=41`, 16 KB-aligned DMA region; running on both `board/virt` and `board/applem1` | — |
+| Generic timer | `arch/arm64` generic timer | ✅ | Architected and identical to Parallels. The timer *interrupt* arrives as a FIQ through AIC, not the GIC | — |
 | AES, SHA-1/2/3, GHASH | Go std `crypto/*` (arm64 assembly) | ✅ | Uses the CPU's AES, SHA3 and PMULL instructions directly | — |
 | NEON SIMD | Go `simd`, `simd/archsimd` (GOEXPERIMENT=simd) | ✅ | Already enabled in the Makefile | — |
 | Atomics | Go `sync/atomic` (LSE) | ✅ | | — |
@@ -206,7 +206,7 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | **SSD** (ANS2) | `drivers/nvme` (command layer, read & write) + `kernel/rtkit` + `kernel/dma` | ◐ | NVMe queues, identify, reads/writes and PRP lists are built and run on Parallels (`board/virt`) (`make check-virt`). Left: ANS2's differences (linear submission, NVMMU/TCBs), SART, RTKit boot. Linux `drivers/nvme/host/apple.c` | M |
 | Filesystems on the SSD | `kernel/block` (GPT, read/write), `fs/ext4` (ro), `fs/fat` (FAT16/32 rw), `kernel/vfs` | ◐ | Built and tested on real mkfs images and Parallels (NVMe and USB sticks). `kernel/vfs` names volumes (`nvme0p2:`, `usbdisk0p1:`, `ram:`, `host:`). Waits for the SSD driver to read Omarchy and use `GODEEPDATA`; never write to APFS. The SSD also needs **SART** (`sart@393c50000` in the tree) | M |
 | PCIe root complex | **`drivers/apple/pcie`** → `drivers/pci` (built 2026-11-28) | ◐ | Port of Asahi's `pcie-apple.c` (`WiFi.md` W1): ports, MSIs, RID→SID, DARTs. Off by default: `enable pcie` / `godeep.pcie`. Not yet run on the Mac | — |
-| SD reader (GL9755, SDHCI) | `tamago/soc/nxp/usdhc` (different controller, same SD protocol) | ◐ | Linux `sdhci-pci-gli.c`; reuse the SD command logic from usdhc | M |
+| SD reader (GL9755, SDHCI) | `drivers/sdhci` (same SD protocol) | ◐ | Linux `sdhci-pci-gli.c`; reuse the SD command logic from usdhc | M |
 | **USB-C in device mode** (gadget) | CDC-ECM framing: `usbarmory/go-net/imx-usb` (written for NXP's controller) as reference | ◐ | Needs a Go DWC3 *device-mode* driver (Linux `dwc3`) that publishes a `netdev.NIC`. Everything above it is **built** (§3.4): `netd` runs the TCP/IP stack on the first NIC it finds, then DHCP, sshd, SFTP, WASM loading, 9P all work over the cable | M–L |
 | USB host (DWC3 xHCI) | **`drivers/apple/dwc3`** + `drivers/usb/xhci` + `drivers/usb` (built 2026-11-26) | ◐ | Per cable (CD321x status polled): USB2 PHY up in host mode, DWC3 reset into host mode, a fresh xHCI instance behind the DARTs, torn down on unplug. **USB 2 speed only** (pipehandler on the dummy PHY). xHCI: HID keyboards/mice, hubs with **transaction translators** (docks), USB sticks, Ethernet adapters (CDC **NCM** and ECM). Not yet run on the Mac. Left: SuperSpeed (full ATC PHY), device mode | M (USB 3) |
 | USB-C PD controller (CD3217) | **`drivers/apple/cd321x`** (built 2026-11-29) + `drivers/apple/i2c` | ◐ | Port of Linux `tipd/core.c`: TI length-prefixed register reads and writes, one device per `usb-pd@…`. Not yet run on the Mac. Left: role and alt-mode switching driven from dwc3 | S |
@@ -256,7 +256,7 @@ Design and rules are in [`DriverModel.md`](DriverModel.md).
 
 | What | Value |
 |---|---|
-| Interrupt → driver goroutine, CPU awake | median **~11 µs** (exception, TamaGo signal relay, `irq` thread, bridge, scheduler) |
+| Interrupt → driver goroutine, CPU awake | median **~11 µs** (exception, runtime signal relay, `irq` thread, bridge, scheduler) |
 | Same, CPU asleep in WFI | ~300 µs, which is the host waking the vCPU thread; real hardware wakes in microseconds |
 | Bridge service time | ~10–27 µs |
 | Idle host CPU | ~2% under HVF (UART polled, see below), ~0.2% under TCG |
@@ -267,8 +267,8 @@ m1n1, U-Boot's `booti` and Parallels' `-kernel` all load kernels the same way: a
 
 | Piece | Where | What it does | Tested |
 |---|---|---|---|
-| `make image` | `tools/mkimage` | turns the TamaGo ELF into an arm64 Linux Image: 64-byte header (branch to entry, `text_offset`, size incl. bss, magic `ARM\x64`) over the never-executed ELF header, so no code moves | host test on the real kernel; Parallels boots it (now the default `make parallels`) |
-| EL2 → EL1 entry | `board/virt/entry_arm64.s` (TamaGo `linkcpuinit` build tag replaces its `cpuinit`) | at EL2: `HCR_EL2.RW`, EL1 timer access (`CNTHCTL_EL2`), no FP/cp15 traps, `ICC_SRE_EL2.Enable` for the GIC, then `ERET` to EL1 with interrupts masked | `make parallels`: Parallels TCG with `virtualization=on` enters at EL2 like m1n1; full shell, GIC, timers and power-off work |
+| `make image` | `tools/mkimage` | turns the godeep ELF into an arm64 Linux Image: 64-byte header (branch to entry, `text_offset`, size incl. bss, magic `ARM\x64`) over the never-executed ELF header, so no code moves | host test on the real kernel; Parallels boots it (now the default `make parallels`) |
+| EL2 → EL1 entry | `board/virt/entry_arm64.s` (the board's own `cpuinit`) | at EL2: `HCR_EL2.RW`, EL1 timer access (`CNTHCTL_EL2`), no FP/cp15 traps, `ICC_SRE_EL2.Enable` for the GIC, then `ERET` to EL1 with interrupts masked | `make parallels`: Parallels TCG with `virtualization=on` enters at EL2 like m1n1; full shell, GIC, timers and power-off work |
 | device tree capture | same file | keeps `x0`, validates the FDT magic, copies it (up to 2 MB) to the start of the DMA region **before the Go heap exists**, since the loader may have put it where the heap will grow | Parallels Image boot |
 | device list from the FDT | `kernel/fdt` (parser with `ranges` translation for `/soc`-style buses, GIC interrupt cells) + `board/virt/devices.go` | every node with a `compatible` becomes a `dev.Node`; empty virtio slots are skipped; nodes without a driver show as `no driver` in `lsdev` (like `lspci`); `/psci` `method` picks the power-off conduit (`hvc`/`smc`) | host tests against Parallels' real DTB; `lsdev` lists 10 devices from the tree |
 | register access | `kernel/mmio` (`Regs`; `Window` on hardware, recording `Fake` in tests; `Modify` documented as never-for-W1C) | §7.2 rung 2 | host tests |
@@ -279,7 +279,7 @@ Added for the M1 (2026-11-25), all tested in Parallels except where noted:
 | Piece | Where | What it does |
 |---|---|---|
 | **self-relocation** | top of `cpuinit` in both boards' `entry_arm64.s` | m1n1 doesn't honour `text_offset`: it copies the kernel to *any* 2 MB-aligned block of its heap (`payload.c`) and jumps to it with the FDT in `x0` (`kboot.c`). U-Boot's `booti` puts it at `ALIGN(usable RAM start, 2 MB) + text_offset`, and usable RAM starts at iBoot's `phys_base`, which varies. So `cpuinit` checks where it's running (PC-relative), copies the image to its link address if different (either direction, overlap-safe), invalidates the I-cache and restarts. Parallels tests: loaded 2 MB above, 60 KB below and exactly at the link address |
-| **4-level, 48-bit page tables** | `kernel/pgtable` (host-tested, allocation-free) + each board's `mmu.go` (`Hwinit0`) | reaches RAM at 1 TB; 1 GB/2 MB blocks, 4 KB pages only at region edges; Device, Normal, Normal-exec and Normal non-cacheable (framebuffer) types. Replacing TamaGo's `Hwinit0` needed a two-file patch to the vendored TamaGo (`third_party/tamago/GODEEP_PATCHES.md`). `board/virt` runs it daily |
+| **4-level, 48-bit page tables** | `kernel/pgtable` (host-tested, allocation-free) + each board's `mmu.go` (`Hwinit0`) | reaches RAM at 1 TB; 1 GB/2 MB blocks, 4 KB pages only at region edges; Device, Normal, Normal-exec and Normal non-cacheable (framebuffer) types. `board/virt` runs it daily |
 | **early identity map** | `cpuinit` | Go code can't run with the MMU off (every access is Device memory, and Go's vector loads/stores take alignment faults), so `cpuinit` maps RAM with 1 GB blocks in assembly before the runtime starts, as Linux does |
 | **VHE-aware EL2 drop** | `cpuinit` | Apple cores force `HCR_EL2.E2H = 1`, which changes the `CPTR_EL2` and `CNTHCTL_EL2` layouts. `cpuinit` reads E2H back and programs the right one, so FP/SIMD and the EL1 timer aren't left trapped. Also writes `VTTBR_EL2 = 0` (§3.2) and a fully known `SCTLR_EL1`. *E2H = 1 can only be tested on the Mac* |
 | **framebuffer console** | `drivers/simplefb` (host-tested, renders to PNG) | text on m1n1's `simple-framebuffer`: `x8r8g8b8`, `x2r10g10b10` (the XDR panel), `r5g6b5`; scaled font, scrolling |
@@ -295,7 +295,7 @@ board: virt; entered at EL2, dropped to EL1; linux,dummy-virt, device tree from 
 
 ### 3.2 Decision: how godeep handles an EL2 entry (2026-11-25)
 
-**Decision: Option A, drop from EL2 to EL1** in `board/applem1`'s early assembly, before Go's runtime or the MMU starts. After the `eret`, TamaGo's stock EL1 runtime and MMU code runs unchanged. This is the simplest path for TamaGo and the same one `board/virt` already uses and tests.
+**Decision: Option A, drop from EL2 to EL1** in `board/applem1`'s early assembly, before Go's runtime or the MMU starts. After the `eret`, the stock EL1 runtime and `arch/arm64` MMU code runs unchanged. This is the simplest path and the same one `board/virt` already uses and tests.
 
 The sequence:
 1. Read `CurrentEL`. If it's EL2 (raw register value `0x8`, i.e. EL field = 2), continue; if EL1, skip to the Go entry.
@@ -303,7 +303,7 @@ The sequence:
 3. Turn EL2's stage-2 translation off: `VTTBR_EL2 = 0` (and `HCR_EL2.VM = 0`).
 4. `SPSR_EL2 = 0x3c5`: return to EL1h with D, A, I and F masked.
 5. `ELR_EL2 =` the Go entry address.
-6. `eret`. From the next instruction on, the CPU is at EL1 and TamaGo's code applies as-is.
+6. `eret`. From the next instruction on, the CPU is at EL1 and `arch/arm64`'s code applies as-is.
 
 How that maps to today's implementation (`board/virt/entry_arm64.s`, tested with `make parallels`):
 
@@ -313,19 +313,19 @@ How that maps to today's implementation (`board/virt/entry_arm64.s`, tested with
 | `HCR_EL2.RW = 1` | yes: writes `HCR_EL2 = 1<<31` | writing only bit 31 also clears `VM`, `IMO`/`FMO` (interrupts go to EL1) and all trap bits |
 | Stage 2 off | via `HCR_EL2.VM = 0` and explicit `VTTBR_EL2 = 0` | belt and braces against firmware leaving a stale table pointer (added to both `board/virt` and `board/applem1`) |
 | `SPSR_EL2 = 0x3c5` | yes | |
-| `ELR_EL2` = entry | yes: `·el1entry`, which captures the device tree and then starts TamaGo's runtime | |
+| `ELR_EL2` = entry | yes: `·el1entry`, which captures the device tree and then starts the Go runtime | |
 | `eret` | yes | |
 | extra setup it also does | VHE-aware (`HCR_EL2.E2H`) `CNTHCTL_EL2` and `CPTR_EL2` (EL1 timer and FP/SIMD without traps), `CNTVOFF_EL2 = 0`, `HSTR_EL2 = 0`, `SCTLR_EL1` initialized, plus `ICC_SRE_EL2 = SRE\|Enable` on `board/virt` | needed on Parallels and M1 (Apple cores force `E2H=1`; AIC2 is MMIO so `board/applem1` skips `ICC_SRE_EL2`) |
 
-**Why not stay at EL2?** Running the kernel at EL2 (as Asahi's Linux does with VHE, `HCR_EL2.E2H`) would mean porting TamaGo's exception, MMU and timer code to EL2 registers, all for features godeep doesn't need: it hosts no VMs. Dropping to EL1 keeps godeep on TamaGo's tested path. If godeep ever wants to be a hypervisor, the EL2 vectors can be added then.
+**Why not stay at EL2?** Running the kernel at EL2 (as Asahi's Linux does with VHE, `HCR_EL2.E2H`) would mean porting `arch/arm64`'s exception, MMU and timer code to EL2 registers, all for features godeep doesn't need: it hosts no VMs. Dropping to EL1 keeps godeep on the tested EL1 path. If godeep ever wants to be a hypervisor, the EL2 vectors can be added then.
 
 **Action items (all done ✅):**
 - `VTTBR_EL2 = 0` added to `entry_arm64.s` in both boards;
 - `board/applem1` reuses the same EL2→EL1 sequence with VHE (`E2H=1`) handling and without the GIC line.
 
 **Lessons from building it that carry over to the M1:**
-- **Never read-modify-write a write-1-to-set/clear register.** TamaGo's GIC driver did exactly that on `GICD_ICENABLER`: disabling one interrupt disabled its whole bank, and the first keystroke silently disabled the power button. AIC2's mask registers have the same semantics, so its adapter must write single bits.
-- **`goos.Idle(until)` gets `until == 0` for "no timer pending",** not "due now". Treating it as due spun the CPU.
+- **Never read-modify-write a write-1-to-set/clear register.** The original GIC driver did exactly that on `GICD_ICENABLER`: disabling one interrupt disabled its whole bank, and the first keystroke silently disabled the power button. AIC2's mask registers have the same semantics, so its adapter must write single bits.
+- **`godeep.Idle(until)` gets `until == 0` for "no timer pending",** not "due now". Treating it as due spun the CPU.
 - **Device registers: single 32-bit atomic loads and stores.** That's what hypervisors (and m1n1's hypervisor mode) can decode.
 - **Parallels 11.1.x HVF WFI bug.** After the first device interrupt, idle vCPUs spin (Parallels issue 959). Guest state is clean, and TCG and real hardware are unaffected. `board/virt` polls the UART under HVF to avoid it.
 - **A second HVF problem: the vCPU can stall in `WFI` for minutes (seen 2026-11-27, cause not found).** With `make parallels`, one core, the whole guest stopped: shell, SSH (no banner), keystrokes queued. The idle code had armed its ≤100 ms timer as usual, yet the vCPU stayed asleep, and the guest clock stalled with it (18 min of uptime after 32 min of Parallels). A QMP `screendump` didn't wake it; a QMP `info registers` (which stops the vCPU) did, every time. Suspect: macOS App Nap throttling Parallels while its window is in the background. Not seen headless (`check-virt`). Workaround: use plain `make parallels` (no window) for SSH work. To diagnose a stall: two `lsdev cpus` readings a few seconds apart (if `idle`/`timer` stop climbing, the core isn't waking). The Mac idles with WFE and the event stream, so it isn't exposed to this.
@@ -482,12 +482,12 @@ The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdligh
 
 ---
 
-## 4. TamaGo blockers specific to this Mac
+## 4. Boot blockers specific to this Mac
 
 These must be fixed before godeep can print a single character on the real hardware:
 
-1. ✅ **Entry at EL2.** *Decided (§3.2: Option A, drop to EL1) and done (§3.1): `board/virt/entry_arm64.s` drops EL2 → EL1 and is tested at EL2 in Parallels. Small follow-up: write `VTTBR_EL2 = 0` explicitly. `board/applem1` reuses it.* Background: m1n1 starts payloads at **EL2** (Asahi kernels run in EL2/VHE). `tamago/arm64` `cpuinit` handles EL1 or EL3 only: from EL2 it would execute EL3 register writes, which is an undefined-instruction fault. Add an EL2→EL1 drop (set `HCR_EL2.RW`, then `ERET` to EL1). That's about 15 lines of assembly in a board-specific `linkcpuinit` override.
-2. ✅ **RAM is above 1 TiB.** *Done: `kernel/pgtable` (4-level, 48-bit) plus an early identity map in `cpuinit`; the 4-level path runs daily on `board/virt`, RAM at 1 TB is first exercised on the Mac.* Background: DRAM starts at `0x100_0000_0000`. TamaGo's arm64 MMU sets up a 39-bit VA with a 40-bit physical range and flat mapping, which can't reach it. Either patch the MMU (48-bit VA, 4-level tables) or map RAM at a low virtual address. Flat mapping plus a 48-bit VA is the simpler patch. The DMA region (§3) must sit in RAM the Go heap doesn't own, exactly as `board/virt` does it.
+1. ✅ **Entry at EL2.** *Decided (§3.2: Option A, drop to EL1) and done (§3.1): `board/virt/entry_arm64.s` drops EL2 → EL1 and is tested at EL2 in Parallels. Small follow-up: write `VTTBR_EL2 = 0` explicitly. `board/applem1` reuses it.* Background: m1n1 starts payloads at **EL2** (Asahi kernels run in EL2/VHE). The generic arm64 `cpuinit` handled EL1 or EL3 only: from EL2 it would execute EL3 register writes, which is an undefined-instruction fault. The fix is an EL2→EL1 drop (set `HCR_EL2.RW`, then `ERET` to EL1), about 15 lines of assembly in the board's own `cpuinit`.
+2. ✅ **RAM is above 1 TiB.** *Done: `kernel/pgtable` (4-level, 48-bit) plus an early identity map in `cpuinit`; the 4-level path runs daily on `board/virt`, RAM at 1 TB is first exercised on the Mac.* Background: DRAM starts at `0x100_0000_0000`. A 39-bit VA with a 40-bit physical range and flat mapping can't reach it, so godeep uses a 48-bit VA with 4-level tables and keeps the flat mapping. The DMA region (§3) must sit in RAM the Go heap doesn't own, exactly as `board/virt` does it.
 3. **AIC, not GIC.** *Not needed yet:* `board/applem1` idles in WFE (timer event stream), and the keyboard is polled (§3.3). AIC2 (an `irq.Controller` adapter, plus checking how the timer FIQ reaches EL1 under m1n1) replaces the polling and allows WFI on a timer deadline: fewer wake-ups, deeper sleep.
 4. **No PSCI.** ◐ *Reboot done:* `reboot` resets through the watchdog (§3.3). Power-off needs SMC (M3); until then `halt` stops godeep with the screen kept, and you hold the power button.
 5. ✅ **Image format.** *Done: `make image` (`tools/mkimage`) builds a raw arm64 Image, and Parallels boots it by default.* For the M1, link `board/applem1` at the RAM base m1n1 uses and set `-ram` to match.
@@ -531,7 +531,7 @@ Quick links (preserving the §6.x numbering used by `tools/godeep-partition.sh` 
 
 ## 7. Developing native drivers incrementally
 
-The goal is to replace about 40 hardware blocks with native Go drivers **one at a time**, without ever losing a working system. At every step, godeep should boot and be useful, with whatever isn't native yet covered by Parallels, a TamaGo or go-net driver, or state the firmware already set up.
+The goal is to replace about 40 hardware blocks with native Go drivers **one at a time**, without ever losing a working system. At every step, godeep should boot and be useful, with whatever isn't native yet covered by Parallels, an existing Go driver, or state the firmware already set up.
 
 ### 7.1 The principle: one kernel, swappable boards, drivers behind interfaces
 
@@ -543,9 +543,9 @@ godeep is already shaped for this:
              └──────▲─────────────▲──────────────▲──────────────▲─────────────┘
                     │ interfaces: irq.Controller · dma.IOMMU · rtkit.Mailbox ·
                     │ kernel.Console · dev.Clock · dev.LatencyProbe · …
-     board/hosted   board/virt (Parallels, HVF/TCG)   board/microvm   board/applem1 (future)
-     host OS shims  GIC · PL011 · PL031 · PL061   TamaGo microvm  AIC2 · DART · ASC ·
-                    · virtio · Identity IOMMU                    Samsung UART · …
+     board/hosted   board/virt (Parallels, HVF/TCG)   board/applem1
+     host OS shims  GIC · PL011 · PL031 · PL061   AIC2 · DART · ASC ·
+                    · virtio · Identity IOMMU      Samsung UART · …
 ```
 
 - **The kernel never knows which board it's on.** A board supplies a `kernel.Board`: console, interrupt bridge, DMA region, device list, power-off.
@@ -586,7 +586,7 @@ While a block has no native driver, something else covers it. Each row says what
 | Need | Stand-in until the native driver lands | Retired by |
 |---|---|---|
 | Everything (daily development) | **Parallels `board/virt`**: virtio net/blk/9p/rng/gpu, PL011, RTC | each native driver, one at a time; Parallels stays for tests and CI |
-| CPU boot, MMU, timer, caches | **TamaGo `arm64`** (with the §4 patches) | stays: this *is* the native driver |
+| CPU boot, MMU, timer, caches | **`arch/arm64`** (with the §4 fixes) | stays: this *is* the native driver |
 | TCP/IP, SSH, HTTPS | **built**: `net/netstack` (gVisor), `programs/sshd` (`x/crypto/ssh`, SFTP), embedded Mozilla TLS roots (`x509roots/fallback`) | stays: only the NIC underneath changes |
 | Screen | **firmware framebuffer** that iBoot/m1n1 already set up | DCP driver (maybe never: the framebuffer is enough) |
 | Console | framebuffer text out; autorun as input; **Samsung debug UART** in/out via a second Mac or the m1n1 proxy | SPI-HID keyboard and trackpad (M2, polled: works on the Mac since 2026-11-26) |
@@ -608,7 +608,7 @@ These keep native drivers testable on the host and shareable between boards:
 |---|---|
 | ✅ `kernel/mmio`: a `Regs` interface (`Read32`/`Write32` at an offset) with a real implementation (single atomic 32-bit accesses) and a **recording fake** that can assert or replay traces | rung 2; enforces the "no read-modify-write of W1S/W1C registers" lesson in one place. *Built.* |
 | ◐ `drivers/<vendor>/<device>`: driver code as ordinary Go packages, no build tags | host tests run on every driver; boards only wire them up. *Built: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb/xhci` (hubs + TTs, mass storage, CDC ECM/NCM Ethernet), `drivers/simplefb`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid,dart,i2c,dwc3}`. Next: §3.6* |
-| ✅ `board/applem1`: build-tagged `tamago && arm64 && applem1`; device list from the **FDT** m1n1 builds from the ADT (via `kernel/fdt`); registers the Apple drivers | the third board, next to `board/virt` |
+| ✅ `board/applem1`: build-tagged `godeep && arm64 && applem1`; device list from the **FDT** m1n1 builds from the ADT (via `kernel/fdt`); registers the Apple drivers | the third board, next to `board/virt` |
 | ◐ Service interfaces as needed: ✅ `block.Device` (`kernel/block`), ✅ `dev.Rebooter`, ✅ `netdev.NIC` (`kernel/netdev`), ✅ `input.Source`, ✅ `vfs.Named` (volumes); later `dev.Framebuffer`. (The keyboard feeds the console's byte channel too.) | consumers (filesystems, netstack, shell) never depend on a specific driver |
 | `make test` stays host-only; `make parallels` (✅ Image + device tree) and `make parallels` (✅ m1n1-style entry) run the rung-3 checks; a `make m1-guest` target wraps m1n1's `run_guest.py` | one command per rung |
 
@@ -640,10 +640,10 @@ A row in §2 moves from ✗/◐ to ✅ when the driver has:
 | **Keyboard layouts**, and the shell's line editing (history, cursor keys) | used every day on the Mac's keyboard | `kernel/input/layout.go` (`kbd` builtin: us/uk/dvorak/colemak), `kernel/tty` (cursor editing + 100-line history) | ✅ done |
 | **WASM**: writable host/9P share, faster startup (cached compiled modules), env/clock/dirs | the dev loop on the Mac is "push a program, run it" | `mount9p` / `umount`, `wasm.Cache` (SHA-256 LRU), `KEY=VAL` env vars, verified over TCP-9P in `check-virt` | ✅ done |
 | **Kernel services**: `ipc` (named ports), tightening capabilities (sessions get narrower `cap`s), `top`/accounting, klog persistence to GODEEPDATA | all board-independent | Parallels and the hosted build | ✅ done (§8.1 Q6) |
-| **SMP scheduling groundwork** | the Mac has 10 cores; TamaGo uses one. The Go side (per-CPU idle, timers, starting secondary cores into the runtime) can be done on Parallels via PSCI `CPU_ON`; only the Mac's core start is Apple-specific | Parallels `-smp 4` | ✅ done on Parallels (§8.1 Q8); hangs on the Mac (TL;DR) |
-| **Goroutine preemption on TamaGo** | a goroutine that neither blocks nor allocates keeps its core forever; with 10 cores and no preemption, one busy loop can stall timers and wake-ups. A timer-driven preemption point fixes it | `make check-smp` with a loop that never yields | L |
-| **Lost wake-ups under load** | still open after `godeep-runtime.patch`; `maxIdle` (100 ms) only bounds them. The Mac's SMP hang may be related | a stress mode in `check-smp`; `lsdev cpus` counters | M |
-| **CPU profiling** | `pprof` has no CPU profile (TamaGo has no profiling timer); a virtual-timer sampler would show where cores spend time | `pprof` over SSH | S–M |
+| **SMP scheduling groundwork** | the Mac has 10 cores; the runtime started on one. The Go side (per-CPU idle, timers, starting secondary cores into the runtime) can be done on Parallels via PSCI `CPU_ON`; only the Mac's core start is Apple-specific | Parallels `-smp 4` | ✅ done on Parallels (§8.1 Q8); hangs on the Mac (TL;DR) |
+| ✅ **Goroutine preemption** | done in the godeep runtime: a per-core 10 ms timeslice from the timer interrupt (`preempt_godeep.go`) | `make check-smp` with a loop that never yields | — |
+| **Lost wake-ups under load** | still open; `maxIdle` (now 1 s) only bounds them. The Mac's SMP hang may be related | a stress mode in `check-smp`; `lsdev cpus` counters | M |
+| **CPU profiling** | ✅ the godeep runtime samples at 100 Hz from the timer interrupt (`sigprof` in `preempt_godeep.go`) | `pprof` over SSH | — |
 | **ext4 write: htree directories, extent trees** | writing to Omarchy's ext4 without dropping directory indexes or the 4-extent limit | host tests + `e2fsck -fn`, `tools/fsckpart` after `check-virt` | M |
 | **UAS with streams** (SuperSpeed) | USB-C SSDs on USB 3 links | Parallels `usb-uas` on a SuperSpeed port (Parallels' xHCI has streams) | M |
 | **IPv6** (gVisor already has it) + SLAAC | LANs and USB Ethernet that hand out IPv6 | Parallels user networking | S–M |
@@ -691,8 +691,8 @@ Build here whenever Parallels emulates the bus, protocol, or standard device (`v
 | **Q5: WASM & TCP-9P dev ergonomics** | ✅ done | Shell `mount9p HOST:PORT NAME` & `umount NAME` wiring `fs/ninep` over `cap.Net` to `tools/ninepd` (`ninep.Serve`); writable 9P/FAT access from WASI; SHA-256 LRU compiled-module cache (`wasm.Cache`); `KEY=VAL` env vars (`PWD`/`TMPDIR` defaults) & WASI `Readdir` fix | Turns any network link on the Mac (UART/USB-C) into instant edit–run on dev-host files without reboots | `make check-virt` (`-ninep`) mounts a writable `dev:` share over `10.0.2.2`, runs `hello.wasm` with env vars, writes back to host, and unmounts |
 | **Q6: Kernel services, IPC, & capability hardening** *(Size: M)* | ✅ done (2026-11-26) | `kernel/ipc` (pipes + typed ports in a capability `Namespace`), shell pipelines and redirections (`a \| b`, `<`, `>`, `>>`, quotes), `proc:`/`sys:` synthetic volumes (`fs/procfs`), `restrict` (narrowed `vfs.NS` views, `cap.Restricted` network, port views, `-nodev`), dial-only network for SSH sessions, `top` (sampled run share, goroutines, stdin/stdout bytes), `kvd`/`kv`/`ports`; klog persistence was already `logd` | 100% board-independent Go core | `go test -race -count=50`; `make check-virt` runs pipelines, redirects into `ram:`, `proc:`/`sys:` reads, a kvd port, `top`, and `restrict` refusals |
 | **Q7: Portable Parallels-testable drivers (`SDHCI`, `virtio-gpu 2D`, HID, UAS)** *(Size: M)* | ✅ done (2026-11-26) | `drivers/sdhci` (check-pcie); `kernel/gpu` (`Display`/`Surface`) + `drivers/virtio/gpu` 2D (`gpu test` → QMP screendump checked by `tools/pngpix`); USB HID report protocol (absolute pointers, report IDs, report-mode keyboards; Parallels `usb-tablet`); UAS without streams (`make check-uas`: Parallels `usb-uas`, reads + a FAT write verified on the host). Since then: the compositor (`kernel/wm`, shell `wm`: windows on virtio-gpu, dragged over QMP in `check-virt`). Not done: `gpu.Compute` (`GoGpuSupport.md` G3). To watch it: `make parallels`, then pick `gpu0` in the window's View menu (the window opens on the `ramfb` console) | SDHCI is the Mac's GL9755 reader; HID report protocol is how most external mice/keyboards/docks' devices talk; UAS is how USB-C SSDs talk | `make check-virt` (gpu0 bars, tablet → pointer at 639,199), `make check-uas`, `make check-pcie` |
-| **Q8: ARM64 SMP groundwork (multi-core Go runtime)** *(Size: L)* | ✅ done on Parallels (2026-11-26) | `board/virt/smp.go` + `smp_arm64.s`: PSCI `CPU_ON` per device-tree core, secondary entry with the boot core's MMU/vectors, per-core GIC redistributor + CPU interface, `goos.ProcID`/`Task`/`Wake` (SGI), `GOMAXPROCS` = cores. Interrupts acknowledged inside the exception on the boot core (`irq.go`, TamaGo `arm64.IRQHandler` hook), dispatched by the `irq` goroutine from any core; secondaries stay masked and acknowledge their wake SGI/timer in idle | **Built for the Mac too (2026-11-26):** `board/applem1/smp.go` releases every core m1n1 parked on its spin table (`cpu-release-addr`), EL2→EL1 per core, `goos.Wake` = flag + SEV; rehearsed with 10 cores under fakem1n1 (`check-applem1`), not yet booted natively. Known limits (TamaGo runtime): no preemption, and idle Ms poll instead of parking (CLAUDE.md) | `make check-smp SMP=4` (part of `check-virt`); the whole `check-virt` also passes with `SMP=4`, and under TCG; idle 1.6% of a host core with 4 cores |
-| **Q9: Runtime robustness and remaining portable work** *(Size: L)* | ⬜ next (2026-11-27) | Goroutine preemption on TamaGo, lost wake-ups under load, the HVF `WFI` stall (§3.2), a CPU profiler; then ext4 htree/extent-tree writes, UAS streams, IPv6, the wazero compiler (§7.6) | Preemption and wake-ups are the runtime under all 10 of the Mac's cores, and the likeliest Parallels-side leads on the Mac's SMP hang | `make check-smp` stress runs that never stall; a windowed `make parallels` that stays responsive for an hour |
+| **Q8: ARM64 SMP groundwork (multi-core Go runtime)** *(Size: L)* | ✅ done on Parallels (2026-11-26) | `board/virt/smp.go` + `smp_arm64.s`: PSCI `CPU_ON` per device-tree core, secondary entry with the boot core's MMU/vectors, per-core GIC redistributor + CPU interface, `godeep.ProcID`/`Task`/`Wake` (SGI), `GOMAXPROCS` = cores. Interrupts acknowledged inside the exception on the boot core (`irq.go`, `arm64.IRQHandler` hook), dispatched by the `irq` goroutine from any core; secondaries stay masked and acknowledge their wake SGI/timer in idle | **Built for the Mac too (2026-11-26):** `board/applem1/smp.go` releases every core m1n1 parked on its spin table (`cpu-release-addr`), EL2→EL1 per core, `godeep.Wake` = flag + SEV; rehearsed with 10 cores under fakem1n1 (`check-applem1`), not yet booted natively. Known limits at the time: no preemption, and idle Ms polled instead of parking (both since fixed in the godeep runtime, CLAUDE.md) | `make check-smp SMP=4` (part of `check-virt`); the whole `check-virt` also passes with `SMP=4`, and under TCG; idle 1.6% of a host core with 4 cores |
+| **Q9: Runtime robustness and remaining portable work** *(Size: L)* | ⬜ next (2026-11-27) | Lost wake-ups under load, the HVF `WFI` stall (§3.2), a CPU profiler; then ext4 htree/extent-tree writes, UAS streams, IPv6, the wazero compiler (§7.6) | Preemption and wake-ups are the runtime under all 10 of the Mac's cores, and the likeliest Parallels-side leads on the Mac's SMP hang | `make check-smp` stress runs that never stall; a windowed `make parallels` that stays responsive for an hour |
 
 ---
 
@@ -729,6 +729,6 @@ Work here requires real Apple Silicon (`t6000` / `J316sAP`) because Parallels ca
 - Asahi Linux docs: the hardware feature table for `t6000`/J316s; the m1n1 user guide (proxy, chainloading, hypervisor); the installer and its "UEFI environment only" / "Tethered boot" options; partitioning and removing an install; device-tree bindings
 - m1n1 source (`aic.c`, `uart.c`, `smp.c`, `rtkit.c`, `dart.c`, `proxyclient/`)
 - Linux / Asahi kernel drivers named in the tables above (`drivers/irqchip/irq-apple-aic.c`, `drivers/mailbox/apple-mailbox.c`, `drivers/soc/apple/rtkit*.c`, `drivers/nvme/host/apple.c`, `drivers/iommu/apple-dart.c`, `drivers/pci/controller/pcie-apple.c`, …)
-- TamaGo: `arm64` (boot, MMU, timers), `arm64/gic`, `soc/nxp/usdhc`; usbarmory `go-net` (incl. `go-net/imx-usb`)
+- usbarmory `go-net` (incl. `go-net/imx-usb`, CDC-ECM reference)
 - `diskutil apfs resizeContainer`, `diskutil addPartition`, `diskutil apfs deleteContainer` (`diskutil <verb>` with no arguments prints usage)
 - godeep: [`DriverModel.md`](DriverModel.md) (the §3 foundation), `board/virt` (the Parallels arm64 board an M1 board would sit next to), `GoGpuSupport.md`, `ReUsingGVisor.md`

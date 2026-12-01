@@ -45,7 +45,7 @@ type Handoff struct{ m mmio.Shared }
 func NewHandoff(m mmio.Shared) *Handoff { return &Handoff{m: m} }
 
 // Lock takes the lock against the firmware. It spins (the firmware holds
-// it for a few instructions), yielding the core: TamaGo can't preempt.
+// it for a few instructions), yielding the core rather than waiting for a timeslice preemption.
 func (h *Handoff) Lock(ctx context.Context) error {
 	h.m.Write8(hoLockAP, 1)
 	for n := 0; h.m.Read8(hoLockFW) != 0; n++ {

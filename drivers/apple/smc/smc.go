@@ -483,7 +483,7 @@ type RTCConfig struct {
 
 // RTC is a dev.Clock: the SMC's counter (CLKM) plus the offset the PMIC
 // keeps, as Linux's rtc-macsmc does. godeep's system clock still counts
-// from boot (TamaGo derives wall time from the timer every Go timer uses,
+// from boot (the runtime derives wall time from the timer every Go timer uses,
 // so moving it mid-boot would fire every pending timeout); `date` and TLS
 // ask this clock instead.
 type RTC struct {

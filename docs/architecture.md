@@ -42,14 +42,14 @@ There are two build targets from the same core packages:
 - **godeep:** the real bare-metal kernel on Parallels / Apple M1.
 - **hosted:** the same kernel running as an ordinary Linux/macOS process. Board drivers are swapped for host shims. This target is used for fast `go test` and development.
 
-The two are separated by build tags (`//go:build tamago` vs `!tamago`).
+The two are separated by build tags (`//go:build godeep` vs `!godeep`).
 
 ## Repo layout (to create)
 ```
 CLAUDE.md
 go.mod                      module github.com/<user>/godeep
 Makefile                    build / parallels / native / hosted / test targets
-cmd/godeep/                 kernel main (tamago)
+cmd/godeep/                 kernel main (GOOS=godeep)
 cmd/godeep-hosted/          same kernel as a host process
 kernel/proc/                Proc, Spawn, supervisor tree, PID table
 kernel/cap/                 capability interfaces + handle table
@@ -57,7 +57,7 @@ kernel/ipc/                 Port, request/reply, pipes
 kernel/vfs/                 VFS interface, memfs, devfs, procfs
 kernel/dev/                 driver model: Device, IRQ→chan bridge
 kernel/klog/                kernel log ring buffer
-board/microvm/              TamaGo board glue: console, timer, virtio
+board/virt/, board/applem1/ board glue: console, timer, interrupts, SMP
 board/hosted/               host shims (stdin/stdout, os files)
 programs/{init,sh,ps,cat,echo,ls,top}/
 docs/architecture.md
@@ -67,7 +67,7 @@ docs/architecture.md
 1. **Boot and skeleton.** Build and boot a "hello" kernel over a serial console. Add the hosted target too. Write CLAUDE.md.
 2. **The concurrency layer:** `proc`, `cap`, `ipc` and `klog`. PID 1 `init` supervises children and restarts them according to policy. Unit tests run on the host, including leak checks via `go.uber.org/goleak`.
 3. **Userland:** `memfs` + `devfs` + `procfs` (`/proc/<pid>` shows goroutine count, state and CPU time). A shell with channel pipelines (`ls | cat`), `ps`, `kill` and `top`.
-4. **Devices:** virtio-mmio console and block devices, and IRQ delivery as channel sends (polling is the fallback if the TamaGo amd64 IRQ path is limited). Networking uses **gVisor netstack** (pure Go, already used by tamago-example) over virtio-net, exposed as a `cap.Net`.
+4. **Devices:** virtio-mmio console and block devices, and IRQ delivery as channel sends (polling is the fallback where an IRQ path is limited). Networking uses **gVisor netstack** (pure Go, embeddable) over virtio-net, exposed as a `cap.Net`.
 5. **Dynamic programs:** a wazero-based loader where each WASM module runs as a Proc and gets WASI calls mapped onto its capabilities. Memory limits come from the wasm memory cap.
 6. **Hardening:** per-proc resource quotas, panic containment (each proc's goroutines get `recover` wrappers so a panic kills the proc, not the kernel), and a SMP/GOMAXPROCS check.
 
@@ -80,7 +80,7 @@ docs/architecture.md
   - Every goroutine is started through `proc.Go`, never a bare `go`, so it is accounted and its panics are contained.
   - Board-specific code lives only in `board/*` behind build tags.
   - Core packages must build on the host.
-- Known constraints: cooperative kill, no `plugin`/cgo on tamago, single address space trust model
+- Known constraints: cooperative kill, no `plugin`/cgo on GOOS=godeep, single address space trust model
 
 ## Verification
 - `go test ./...` on the host: proc spawn/kill/supervision, IPC, goroutine-leak tests.

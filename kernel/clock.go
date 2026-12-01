@@ -12,7 +12,7 @@ import (
 	"godeep/kernel/dev"
 )
 
-// wallClock is the date the shell and TLS use. TamaGo's own clock counts
+// wallClock is the date the shell and TLS use. The runtime's own clock counts
 // from the timer every Go timer runs on, so it can't be moved after boot
 // without firing every pending timeout; instead the wall clock is the
 // system clock plus an offset, from the best source available: NTP, else
