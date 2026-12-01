@@ -4,6 +4,7 @@ package applem1
 
 import (
 	"fmt"
+	"godeep/kernel/entropy"
 	"os"
 	"slices"
 	"sync/atomic"
@@ -108,13 +109,15 @@ func NewBoard() kernel.Board {
 	}
 	model := "unknown model"
 	nodes := 0
-	devices := []string{}
+	// Seed crypto/rand before any driver or sshd: /chosen's seeds (m1n1,
+	// from iBoot) plus CPU jitter.
+	devices := []string{entropy.Seed(entropy.Chosen(root, mixSeed), CPU.Counter, mixSeed)}
 	if root != nil {
 		if m := root.Strings("model"); len(m) > 0 {
 			model = m[0]
 		}
 		nodes = len(fromFDT(root))
-		devices = append(devices, checkMemory(root), bootEntropy(root))
+		devices = append(devices, checkMemory(root))
 		bootRoot = root
 		blog("smp: start\n")
 		smpDefault(root)
@@ -149,7 +152,7 @@ func NewBoard() kernel.Board {
 		// After halt has stopped every driver (the SSD shut its firmware
 		// down): godeep.Exit powers off through the SMC, or keeps the screen.
 		PowerOff: func() { os.Exit(0) },
-		Pstore: ring,
+		Pstore:   ring,
 		Debug: kernel.DebugConfig{
 			Enabled: root == nil || !bootArg(root, "godeep.nodebug"),
 			Host:    fdt.ArgValue(fdt.Bootargs(root), "godeep.debughost"),

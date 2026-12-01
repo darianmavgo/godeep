@@ -5,6 +5,7 @@ package hosted
 
 import (
 	"bufio"
+	"godeep/kernel/entropy"
 	"os"
 	"os/signal"
 	"syscall"
@@ -56,6 +57,7 @@ func NewConsole() kernel.Console {
 // SIGTERM/SIGHUP (e.g. `kill <pid>`, closing the terminal) is a power-off
 // request, so godeep shuts its processes down cleanly before exiting.
 func NewBoard() kernel.Board {
+	entropy.HostOS()
 	shut := make(chan struct{})
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, syscall.SIGTERM, syscall.SIGHUP)

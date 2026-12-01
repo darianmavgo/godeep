@@ -14,10 +14,11 @@ import (
 // has no simple TRNG register, so this is an AES-CTR fast-key-erasure DRBG.
 //
 // The first seed is the boot-time counter value, which is NOT secure
-// entropy. When a virtio-rng device is present (
-// the Makefile adds one), its driver calls mixSeed with 64 bytes of the
-// host's entropy as soon as it starts; lsdev rng0 says "seeded crypto/rand".
-// Anything random made before that (map seeds, early keys) is predictable.
+// entropy. NewBoard then mixes in /chosen/rng-seed (tools/efiboot/mkdtb
+// writes 64 bytes from the Mac's crypto/rand) and CPU jitter
+// (kernel/entropy) before any driver or sshd starts; a virtio-rng device,
+// where a VM has one, adds more. Only the runtime's own early randomness
+// (map seeds) comes from the counter alone.
 var drbg struct {
 	sync.Mutex
 	seed [32]byte

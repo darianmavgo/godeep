@@ -9,7 +9,8 @@
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
-#   make ssh                   ssh into godeep (hosted: localhost:$(SSH_PORT))
+#   make macapp                run godeep as an ordinary macOS program (sshd on localhost:$(SSH_PORT))
+#   make ssh                   ssh into godeep: the macapp if running, else the GoDeep VM
 
 # Bare-metal Go toolchain (GOOS=godeep GOARCH=arm64):
 # https://github.com/darianmavgo/goos-godeep-goarch-arm64
@@ -51,7 +52,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
+.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -78,14 +79,25 @@ keys: $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519
 	@rm -f programs/sshd/keys/authorized_keys.tmp
 
 # ssh into godeep: `make ssh`, or `make ssh CMD='lsdev net'`.
+# make ssh opens an interactive shell, like plain ssh; make ssh CMD='ps' runs one command.
+ssh ssh-parallels: CMD =
+
+# make ssh: the macapp build on 127.0.0.1:$(SSH_PORT) if it is listening,
+# else the GoDeep VM in Parallels (same as make ssh-parallels).
 ssh: $(SSH_DIR)/id_ed25519
-	ssh $(SSH_OPTS) root@127.0.0.1 $(CMD)
+	@if nc -z -G 1 127.0.0.1 $(SSH_PORT) 2>/dev/null; then \
+	  ssh $(if $(CMD),,-t) $(SSH_OPTS) root@127.0.0.1 $(CMD); \
+	elif prlctl list $(PD_VM) 2>/dev/null | grep -q running; then \
+	  ip=$(PD_IP); test -n "$$ip" || { echo "make ssh: $(PD_VM) is running but has no DHCP lease yet"; exit 1; }; \
+	  $(PD_SSH) $(if $(CMD),,-t) root@$$ip $(CMD); \
+	else echo "make ssh: nothing to connect to: run make macapp or make parallels"; exit 1; fi
 
 test:
 	go vet ./...
 	go test ./...
 
-hosted: keys
+# macapp: godeep as an ordinary macOS program (board/hosted), sshd on 127.0.0.1:$(SSH_PORT).
+macapp: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
 	./bin/godeep-hosted
 
@@ -253,10 +265,16 @@ bin/parallels/BOOTAA64.EFI: tools/efiboot/efiboot.c tools/efiboot/efi.h
 
 efiboot: bin/parallels/BOOTAA64.EFI
 
-parallels-setup:
+# The boot disk (a plain FAT disk the GoDeep VM boots from). A target of its
+# own so make parallels recreates it after make clean / rm -rf bin: the VM
+# keeps pointing at this path, and mcopy needs it to exist.
+$(PD_DISK):
 	@mkdir -p bin/parallels
-	@test -d $(PD_DISK) || { prl_disk_tool create --hdd $(PD_DISK) --size 64M >/dev/null && \
-	  mformat -i "$$(ls $(PD_DISK)/*.hds)" -F -v GODEEPBOOT :: && mmd -i "$$(ls $(PD_DISK)/*.hds)" ::/EFI ::/EFI/BOOT; }
+	prl_disk_tool create --hdd $(PD_DISK) --size 64M >/dev/null
+	mformat -i "$$(ls $(PD_DISK)/*.hds)" -F -v GODEEPBOOT ::
+	mmd -i "$$(ls $(PD_DISK)/*.hds)" ::/EFI ::/EFI/BOOT
+
+parallels-setup: | $(PD_DISK)
 	-prlctl stop $(PD_VM) --kill >/dev/null 2>&1
 	prlctl set $(PD_VM) --cpus $(PD_CPUS) --memsize 4096 --on-window-close keep-running
 	@prlctl list -i $(PD_VM) | grep -q "$(CURDIR)/$(PD_DISK)" || prlctl set $(PD_VM) --device-add hdd --image $(CURDIR)/$(PD_DISK)
@@ -292,7 +310,7 @@ parallels-data:
 	@NVME_HDD=$$(prlctl list -i $(PD_VM) | awk '/nvme:/ { match($$0, /image='\''[^'\'']+'\''/); print substr($$0, RSTART+7, RLENGTH-8) }'); \
 	test -n "$$NVME_HDD" && dd if=bin/parallels/data.img of="$$(ls "$$NVME_HDD"/*.hds)" bs=1m conv=notrunc status=none
 
-parallels: image efiboot
+parallels: image efiboot | $(PD_DISK)
 	go run ./tools/efiboot/mkdtb -cpus $(PD_CPUS) -mem $(PD_MEM) -bootargs "$(BOOTARGS)" -o bin/parallels/parallels.dtb
 	@# a suspended VM ignores stop, and start would resume the old kernel
 	-@prlctl list -a | grep -q "suspended.* $(PD_VM)$$" && prlctl resume $(PD_VM) >/dev/null 2>&1; true
@@ -324,7 +342,7 @@ PD_SSH  = ssh $(subst -p $(SSH_PORT),-p 22,$(SSH_OPTS))
 
 # make ssh-parallels [CMD='lsdev net0']
 ssh-parallels: $(SSH_DIR)/id_ed25519
-	$(PD_SSH) root@$(PD_IP) $(CMD)
+	$(PD_SSH) $(if $(CMD),,-t) root@$(PD_IP) $(CMD)
 
 # Every test that confirms the GoDeep VM: boot with the console shell on
 # the serial port (godeep.nodesktop; the suite starts the desktop itself),

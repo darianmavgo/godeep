@@ -24,6 +24,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"godeep/kernel/entropy"
 	"io"
 	"net"
 	"strings"
@@ -122,9 +123,6 @@ func serverConfig(cfg *Config) *ssh.ServerConfig {
 				}
 			}
 			return nil, errors.New("unknown key")
-		},
-		BannerCallback: func(ssh.ConnMetadata) string {
-			return fmt.Sprintf("godeep %s: development SSH (no real entropy on every board yet)\r\n", cfg.Version)
 		},
 	}
 	sc.AddHostKey(cfg.HostKey)
@@ -231,7 +229,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 	stdinEOF := make(chan struct{})
 	t := tty.NewFor(p, in, out, pty)
 	defer t.Close()
-	t.SetSize(cols, rows) // edit's screen
+	t.SetSize(cols, rows)        // edit's screen
 	p.Go(func(context.Context) { // window-change etc. after start
 		for r := range reqs {
 			if r.Type == "window-change" {
@@ -253,6 +251,9 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 	env.Net = cap.DialOnly(env.Net)
 	child := env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sh", Args: args, Stdout: t, Main: sh.Main(env)})
 	interactive := len(args) == 0
+	if interactive {
+		fmt.Fprint(t, motd(cfg.Version))
+	}
 	var eof <-chan struct{}
 	if interactive {
 		eof = stdinEOF // an interactive session ends with its input
@@ -273,6 +274,21 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 	}
 	ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{status}))
 	ch.CloseWrite()
+}
+
+// motd is what an interactive login prints first, like a normal server's
+// message of the day: the version, and a warning only when the boot's
+// entropy (kernel/entropy) is too weak for the host and session keys.
+func motd(version string) string {
+	m := "godeep " + version + "\n"
+	if entropy.Weak() {
+		if r := entropy.Report(); r != "" {
+			m += r + "\n"
+		} else {
+			m += "WARNING: this boot did not seed crypto/rand (kernel/entropy)\n"
+		}
+	}
+	return m
 }
 
 // pump copies the channel's input into the tty's byte channel.

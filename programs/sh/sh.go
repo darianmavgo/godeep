@@ -190,6 +190,10 @@ func Main(env Env) proc.Main {
 			if errors.Is(err, tty.ErrInterrupt) {
 				continue
 			}
+			if errors.Is(err, io.EOF) { // ^D at an empty prompt: log out, like any shell
+				fmt.Fprintln(t, "logout")
+				return nil
+			}
 			if err != nil {
 				return err
 			}

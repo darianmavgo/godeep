@@ -363,26 +363,6 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 	return extra
 }
 
-// bootEntropy mixes /chosen's rng-seed and kaslr-seed into the DRBG and
-// wipes them from the tree, and says how many bytes it found.
-func bootEntropy(root *fdt.Node) string {
-	ch := root.Find("/chosen")
-	n := 0
-	if ch != nil {
-		for _, p := range []string{"rng-seed", "kaslr-seed"} {
-			if b := ch.Props[p]; len(b) > 0 {
-				mixSeed(b)
-				n += len(b)
-				clear(b)
-			}
-		}
-	}
-	if n < 32 {
-		return fmt.Sprintf("WARNING: only %d bytes of boot entropy in /chosen: crypto/rand is predictable", n)
-	}
-	return fmt.Sprintf("entropy: %d bytes from /chosen seeds", n)
-}
-
 // smcConfig resolves the SMC node: "smc" (ASC CPU control), "sram", and
 // its mailbox.
 func smcConfig(n *fdt.Node, shutdown chan<- struct{}) any {

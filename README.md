@@ -89,7 +89,7 @@ It runs in two ways:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`):** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with SMP and no OS underneath:
   - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make hot`).
   - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`).
-- **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make hosted`, `make test`).
+- **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make macapp`, `make test`).
 
 This README is a tutorial. Work through it top to bottom.
 
@@ -143,7 +143,7 @@ Every package should print `ok` or `[no test files]`.
 ### Option A: hosted (instant, good for learning)
 
 ```sh
-make hosted
+make macapp
 ```
 
 ```
@@ -516,7 +516,7 @@ Make a new program in four steps:
 
 1. Create `programs/<yourname>/<yourname>.go` with an `init()` that calls `prog.Register`.
 2. Add `_ "godeep/programs/<yourname>"` to the imports in `kernel/kernel.go`.
-3. Run `make hosted` and try it.
+3. Run `make macapp` and try it.
 4. Run `make parallels` to try it on bare metal.
 
 Ideas to practice with:
@@ -638,7 +638,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | Command | What it does |
 |---|---|
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
-| `make hosted` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`) |
+| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`) |
 | `make kernel` | build `bin/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
@@ -655,7 +655,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make kill` | from another terminal: kill Parallels immediately |
 | `make clean` | delete `bin/` |
 
-Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted`, then confirm on Parallels with `make check`.
+Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make macapp`, then confirm on Parallels with `make check`.
 
 ---
 

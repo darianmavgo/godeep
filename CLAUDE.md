@@ -33,7 +33,7 @@ Full roadmap: `docs/architecture.md`.
 
 ```
 make test              # go vet ./... && go test ./... on the host (core packages must stay host-buildable)
-make hosted            # build ./bin/godeep-hosted and run the kernel as a normal process
+make macapp            # build ./bin/godeep-hosted and run the kernel as a normal process
 make kernel            # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-$(BOARD).img) for Parallels efiboot / m1n1
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
@@ -45,7 +45,7 @@ make native            # host tests + Mac image + install to Mac ESP (no prompts
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-applem1.img to Mac ESP without re-running tests
 make keys              # dev SSH keys in bin/ssh, copied into programs/sshd/keys/ (gitignored)
-make ssh               # ssh into hosted godeep on localhost:$(SSH_PORT)
+make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)
 ```
 
 ## Layout

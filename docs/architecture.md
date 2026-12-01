@@ -73,7 +73,7 @@ docs/architecture.md
 
 ## CLAUDE.md contents
 - Project vision and the concept-mapping table above (kept brief)
-- Build commands: `make test` (host `go test ./...`), `make hosted`, `make kernel`, `make parallels`
+- Build commands: `make test` (host `go test ./...`), `make macapp`, `make kernel`, `make parallels`
 - Rules:
   - Kernel APIs take `context.Context` first and must return on cancel.
   - No global mutable namespaces: authority comes only from capabilities.
@@ -84,6 +84,6 @@ docs/architecture.md
 
 ## Verification
 - `go test ./...` on the host: proc spawn/kill/supervision, IPC, goroutine-leak tests.
-- `make hosted && ./godeep-hosted` boots to the `godeep$` shell.
+- `make macapp` (builds and runs `bin/godeep-hosted`) boots to the `godeep$` shell.
 - `make parallels` boots the bare-metal kernel to the same shell over serial. There, `ps`, `echo hi | cat`, `kill <pid>` (the target proc's goroutines disappear from `/proc`) and `cat /proc/1/status` should all work.
 - Phase 4: `curl`/ping through netstack with VM networking.

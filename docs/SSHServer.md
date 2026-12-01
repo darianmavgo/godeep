@@ -10,7 +10,7 @@ It builds on `docs/ReUsingGVisor.md` §2 (the netstack) and `docs/Using2Computer
 make parallels          # boots with virtio-net + virtio-rng; sshd listens on the guest's port 22
 make ssh           # (another terminal) ssh -p 2222 root@127.0.0.1, with the dev key from make keys
 make ssh CMD=ps    # one command
-make hosted        # the hosted build serves the same sshd on 127.0.0.1:2222 (host sockets)
+make macapp        # the macapp build serves the same sshd on 127.0.0.1:2222 (host sockets)
 make check-virt    # headless: ... rng seeds crypto/rand, ifconfig, ssh ps / lsdev / a pty session
 ```
 
@@ -333,7 +333,7 @@ Host godeep
 - **DWC3 device mode on the M1 Pro** also needs the Type-C PHY (ATC) and possibly the CD3217 port controller to switch roles. That makes it the biggest unknown. The serial bridge (§2.3) is the fallback that keeps SSH usable on the Mac meanwhile.
 - **Entropy on the Mac** (§3). Until there's a real source, treat the link as trusted-cable-only and say so in `sshd`'s banner.
 - **Panics in library goroutines** take down the kernel (§5). Fuzzing helps; containing them would need changes to the libraries or to how godeep recovers.
-- **`net.SocketFunc` is `GOOS=godeep` specific.** Host builds (`board/hosted`) use the real OS network, so `sshd` should only depend on `cap.Net` and run on both. That also gives a fast host loop: `make hosted`, then `ssh -p 2222 localhost`.
+- **`net.SocketFunc` is `GOOS=godeep` specific.** Host builds (`board/hosted`) use the real OS network, so `sshd` should only depend on `cap.Net` and run on both. That also gives a fast host loop: `make macapp`, then `ssh -p 2222 localhost`.
 - **The hypervisor UART's speed and buffering** for SSH under m1n1 are untested. If it's too slow or loses bytes, the bridge won't hold and USB Ethernet becomes the only path.
 - **Image size and boot time** with gVisor + SSH on the Mac: measure them, since every chainload transfers the whole image.
 
@@ -382,7 +382,7 @@ prlsrvctl net set Shared --nat-tcp-del godeep-ssh
 ```
 
 - If `prlsrvctl` doesn't accept the VM's name in the rule, use its UUID (`prlctl list -i GoDeep | grep '^ID'`).
-- Use a port other than 2222: `make parallels`/`make hosted` listen on 127.0.0.1:2222, and check-virt on 2223.
+- Use a port other than 2222: `make parallels`/`make macapp` listen on 127.0.0.1:2222, and check-virt on 2223.
 - If the macOS firewall is on (System Settings → Network → Firewall), allow incoming connections for Parallels' NAT service when macOS asks, or under the firewall's Options.
 - It only works while the Mac is awake and the VM is running.
 

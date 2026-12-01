@@ -15,7 +15,8 @@ import (
 //
 // The first seed is the boot-time counter value, which is NOT secure
 // entropy; NewBoard then mixes in the seeds m1n1 puts in /chosen (rng-seed
-// and kaslr-seed, from iBoot's random-seed), before any driver or sshd
+// and kaslr-seed, from iBoot's random-seed) and CPU jitter (kernel/entropy),
+// before any driver or sshd
 // asks crypto/rand for keys.
 var drbg struct {
 	sync.Mutex

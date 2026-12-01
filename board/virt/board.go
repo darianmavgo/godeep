@@ -4,6 +4,7 @@ package virt
 
 import (
 	"fmt"
+	"godeep/kernel/entropy"
 	"io"
 	mbits "math/bits"
 	"os"
@@ -132,6 +133,9 @@ func NewBoard() kernel.Board {
 		}
 	}
 	nodes, root, source := devices()
+	// Seed crypto/rand before any driver or sshd: /chosen/rng-seed (mkdtb
+	// writes 64 bytes from the Mac's crypto/rand) plus CPU jitter.
+	entropyNote := entropy.Seed(entropy.Chosen(root, mixSeed), CPU.Counter, mixSeed)
 	noteVirtio(nodes)
 	for _, n := range nodes {
 		if n.Compatible == "arm,pl011" && len(n.Reg) > 0 && uintptr(n.Reg[0].Base) == UART0.Base && len(n.IRQ) > 0 {
@@ -150,6 +154,7 @@ func NewBoard() kernel.Board {
 		BootInfo(source), SMPInfo(), float64(totalMB)/1024, float64(ramSize)/(1<<30), EXEC_SIZE>>20)
 	nodes = append(nodes, dev.Node{Name: "cpus", Compatible: "godeep,cpus"},
 		dev.Node{Name: "features", Compatible: featuresCompatible})
+	info += "; " + entropyNote
 	if native {
 		info += "; native mode (godeep.native)"
 	}

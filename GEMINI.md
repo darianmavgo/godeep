@@ -43,7 +43,7 @@ Override defaults with `BOARD=virt|applem1`, `SSH_PORT=2222`, `DRY=1`.
 ```sh
 make test            # go vet ./... && go test ./... (host-buildable core)
 go test -race -count=50 ./<pkg>   # required stress check for new/modified kernel & driver code
-make hosted          # build & run ./bin/godeep-hosted (sshd on 127.0.0.1:2222; Ctrl-D exits)
+make macapp          # build & run ./bin/godeep-hosted (sshd on 127.0.0.1:2222; Ctrl-D exits)
 make kernel          # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image           # build arm64 Linux-style Image (bin/godeep-$(BOARD).img) via tools/mkimage
 make parallels       # the only Parallels boot: build + boot the GoDeep VM at its max, then a visual check (bin/parallels/look/latest/report.md)
@@ -55,7 +55,7 @@ make native          # host tests + Mac image + install to Mac ESP (no prompts)
 make native install  # same as make native (single install, no confirmations)
 make install         # install existing bin/godeep-applem1.img to Mac ESP without re-running tests
 make keys            # generate/copy dev SSH keys into programs/sshd/keys/ (gitignored)
-make ssh             # ssh into hosted godeep on 127.0.0.1:$(SSH_PORT)
+make ssh             # interactive ssh into godeep: the macapp if running, else the Parallels VM
 make clean           # remove bin/
 ```
 

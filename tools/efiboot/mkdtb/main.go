@@ -16,6 +16,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"log"
@@ -60,6 +62,10 @@ func main() {
 	if *bootargs != "" {
 		b.PropStrings("bootargs", *bootargs)
 	}
+	// Parallels has no EFI_RNG_PROTOCOL and no virtio-rng, so the seed for
+	// godeep's crypto/rand comes from the Mac (kernel/entropy). New on every
+	// make parallels; reboots inside the VM reuse it, plus fresh CPU jitter.
+	b.Prop("rng-seed", rngSeed())
 	b.Begin("framebuffer@0")
 	b.PropStrings("compatible", "simple-framebuffer")
 	b.PropU32("reg", phBaseHi, phBaseLo, phSizeHi, phSizeLo)
@@ -127,5 +133,26 @@ func main() {
 	}
 	if err := os.WriteFile(*out, blob, 0o644); err != nil {
 		log.Fatal(err)
+	}
+}
+
+// rngSeed is 64 bytes from crypto/rand. efiboot patches any 4-byte-aligned
+// cell 0xfbfb0001..7 in the tree (framebuffer placeholders), so a seed that
+// contains one is drawn again.
+func rngSeed() []byte {
+	seed := make([]byte, 64)
+	for {
+		if _, err := rand.Read(seed); err != nil {
+			log.Fatal(err)
+		}
+		ok := true
+		for i := 0; i+4 <= len(seed); i += 4 {
+			if v := binary.BigEndian.Uint32(seed[i:]); v >= phWidth && v <= phSizeLo {
+				ok = false
+			}
+		}
+		if ok {
+			return seed
+		}
 	}
 }

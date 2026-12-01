@@ -13,6 +13,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 | [`gofar.md`](gofar.md) | Design & reference | GoFar, the pure-Go web browser: dependencies (top 50 image formats, video, PDF, SQLite3, HTML), unified multi-dialect script engine, and language comparison |
 | [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
 | [`DevTools.md`](DevTools.md) | Assessment + probe | Delve on godeep (live over Parallels' GDB stub, proven 2026-11-30; `dlv core` post-mortem; in-kernel options), `go test` via `-exec`/kexec, and every `go` command and help topic rated for godeep |
+| [`BinBuilds.md`](BinBuilds.md) | Current | What `go build -o ./bin ./...` puts in `bin/`: the 16 host binaries (godeep-hosted, gofar, and every `tools/` command), what each does, and what it does not build (kernel ELF/Image, efiboot) |
 | [`GoToolchain.md`](GoToolchain.md) | Active roadmap | Per-tool dependencies and `goos-godeep-goarch-arm64` modifications needed to run the Go toolchain inside `godeep` |
 | [`TinyGoAssessment.md`](TinyGoAssessment.md) | Assessment | Technical comparison of `goos-godeep-goarch-arm64` vs. TinyGo and what features break under TinyGo |
 | [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, `GOOS=godeep` migration, and Parallels targets |
