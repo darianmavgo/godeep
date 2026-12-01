@@ -264,7 +264,7 @@ After booting, `make parallels` runs `tools/pdlook` (`LOOK=0` skips it; the
 desktop and, at each `shot:`, keeps three views of the screen: Parallels'
 (`prlctl capture`), the guest's composed frame and the guest's scene (the
 shell builtin `look png` / `look state` over ssh). The running desktop serves
-these on the ipc port `desktop` (`programs/sh/lookcmd.go`, `wm.Manager.Inspect`
+these on the ipc port `desktop` (`apps/sh/lookcmd.go`, `wm.Manager.Inspect`
 / `Snapshot`); `look key|type|click` inject synthetic input the same way, so
 scenarios don't depend on host keyboard focus. The desktop itself is started
 over the serial console (an ssh session's processes die with it).

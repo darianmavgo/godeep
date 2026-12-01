@@ -124,7 +124,7 @@ Hyprland speaks Wayland because its clients are separate processes in separate a
 - **In-kernel clients** (Go programs and builtins) get a window through a capability: a `wm` port in the Proc's `ipc.Namespace`, as `kvd`/`kv` do today. `NewWindow(ctx, title, w, h)` returns a `gpu.Surface` plus an event channel. The window dies with the Proc, and `restrict` can withhold the capability.
 - **WASM clients** (the ecosystem route: Go, Rust, Zig, C compiled to `wasm`) get host functions in a `godeep:gui` module:
   - `window_open`, `window_pixels` (a region of linear memory the host copies on present), `present(x, y, w, h)`, `poll_event`
-  - added to `programs/wasm` beside WASI
+  - added to `apps/wasm` beside WASI
   - a WASM program then needs no knowledge of godeep's internals
 - **No Wayland or X11 server.** That only pays off together with Linux apps (§10).
 
@@ -145,7 +145,7 @@ About 0.5k lines for the rasterizing and cache layer.
 Omarchy lives in its terminal, so this matters most after the compositor:
 - **A VT parser** at xterm level: SGR colors (16, 256, 24-bit), bold and italic, alternate screen, scroll regions, bracketed paste, mouse reporting, OSC titles. Today's `drivers/simplefb/ansi.go` handles a minimal subset.
 - Write it as a pure `kernel/vt` package: a parser plus cell grid, host-tested against recorded `vttest`-style streams. Use it for both the framebuffer console and terminal windows.
-- **A terminal window** is a `wm` window whose cells are drawn with the glyph cache, running `sh` on `tty.NewFor` exactly as `programs/sshd` sessions do. Each window is a Proc, so `ps`, `kill` and `restrict` apply.
+- **A terminal window** is a `wm` window whose cells are drawn with the glyph cache, running `sh` on `tty.NewFor` exactly as `apps/sshd` sessions do. Each window is a Proc, so `ps`, `kill` and `restrict` apply.
 - **Programs inside it:** godeep's shell, builtins and WASI programs. Neovim and btop aren't godeep programs; with a full VT, though, `ssh othermachine` from a godeep terminal runs them remotely, which is how much Omarchy-style work could happen early on.
 
 About 1.5–2k lines (the VT is most of it).

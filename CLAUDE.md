@@ -12,7 +12,7 @@ godeep is a kernel and OS written in Go where **Go's concurrency model is the pr
 | IPC / pipes | typed channels; `ipc.Port` for named request/reply services |
 | File descriptors | capability handles (unforgeable Go values that are passed in) |
 | Drivers | one goroutine owns each device; IRQs are delivered as channel sends |
-| Programs | compiled into the image and registered via `init()` and shell builtins (`programs/sh`) |
+| Programs | compiled into the image and registered via `init()` and shell builtins (`apps/sh`) |
 
 Isolation comes from the language: everything runs in one address space, and Go's memory safety stands in for the MMU. The kernel runs bare-metal on **`GOOS=godeep GOARCH=arm64`** (custom Go 1.27.4 fork in `goos-godeep-goarch-arm64`, with SMP support), with two bare-metal board targets:
 - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI `tools/efiboot` + DTB
@@ -45,7 +45,7 @@ make check-parallels   # headless Parallels integration check
 make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
-make keys              # dev SSH keys in bin/ssh, copied into programs/sshd/keys/ (gitignored)
+make keys              # dev SSH keys in bin/ssh, copied into apps/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)
 ```
 
@@ -57,7 +57,7 @@ Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in a
 - `kernel/…` portable core, **no board imports** (`proc`, `tty`, `ipc`, `dev`, `irq`, `dma`, `vfs`, `cap`, `klog`, `pstore`, `wm`, `vt`, …)
 - `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/DriverModel.md`)
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
-- `programs/…` `initd`, `sh` (+ builtins), `sshd`, `wasm`, `coreutils`
+- `apps/…` `initd`, `sh` (+ builtins), `sshd`, `wasm`, `coreutils`
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
 - `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check
@@ -65,7 +65,7 @@ Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in a
 ## Rules
 
 - Every kernel API takes `context.Context` first and **must return promptly when it is cancelled**. This is what makes kill work.
-- Never use a bare `go` statement in kernel or program code. Start goroutines with `p.Go(fn)` so they are accounted to a Proc and their panics are contained (a panic kills the proc, not the kernel). Exception we accept: libraries (gVisor, `x/crypto/ssh`) start their own goroutines. They inherit the caller's pprof labels (so `ps` attributes them), but their panics stop the kernel: call them from a Proc, and fuzz untrusted input (`programs/sshd` `FuzzPreAuth`).
+- Never use a bare `go` statement in kernel or program code. Start goroutines with `p.Go(fn)` so they are accounted to a Proc and their panics are contained (a panic kills the proc, not the kernel). Exception we accept: libraries (gVisor, `x/crypto/ssh`) start their own goroutines. They inherit the caller's pprof labels (so `ps` attributes them), but their panics stop the kernel: call them from a Proc, and fuzz untrusted input (`apps/sshd` `FuzzPreAuth`).
 - There are no global mutable namespaces. Authority comes only from capabilities passed to a Proc.
 - Prefer channels and ownership (one goroutine owns the state) over shared memory with mutexes.
 - Platform-specific code lives only in `board/*`, behind `//go:build godeep` / `!godeep`.
@@ -81,5 +81,5 @@ Board-specific constraints: `board/virt/CLAUDE.md`.
 
 - **CPU faults are panics:** page 0 is unmapped (`pgtable.NilGuard`), and a synchronous fault in Go code goes vector → `faultPanic` (`arch/arm64/cpu_arm64.s`, board sets `arm64.FaultPanics`) → `runtime·godeepFault` → `runtime.sigpanic` (`sigpanic_godeep.go`), so it kills only its Proc, any number of times. SError, hangs, throws and memory corruption remain machine-wide: `docs/UnderstandingGoRoutineFailure.md`. `crash` (coreutils) faults on purpose
 - **Kill is cooperative.** Go cannot preempt-kill a goroutine. A cancelled Proc dies at its next blocking kernel call.
-- `GOOS=godeep` has no cgo, no `plugin` and no `os/exec`. Dynamic programs run via the `wazero` WASI interpreter (`programs/wasm`).
+- `GOOS=godeep` has no cgo, no `plugin` and no `os/exec`. Dynamic programs run via the `wazero` WASI interpreter (`apps/wasm`).
 - Single address space means trust: only memory-safe Go (no `unsafe` outside `board/*`, `kernel/dev`, `kernel/mmio` and `kernel/dma`'s word accessors).

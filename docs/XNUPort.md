@@ -88,8 +88,8 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
   - `osfmk/arm64/`: Apple Silicon CPU errata, `HID*` tuning bits, generic timer FIQ behavior (relevant to **N4 / AIC2**), cache/TLB barriers, and secondary-core bring-up expectations (relevant to **N8 / SMP**).
   - `pexpert/arm64/boot.h`: `boot_args` and ADT conventions if godeep ever checks `/chosen` entropy seeds (**N2**) or boots directly from iBoot/m1n1-Darwin mode.
 
-### 3.4 `net/`, `fs/`, & `programs/` — BSD vs. Go ecosystem
-- **If ported from XNU:** You would replace `net/netstack` (gVisor), `kernel/vfs`, `fs/{memfs,fat,ext4,ninep}`, and `programs/wasm` with Go ports of `bsd/netinet` (`mbuf`s), `bsd/vfs` (`vnode` + UBC), and a Mach-O loader.
+### 3.4 `net/`, `fs/`, & `apps/` — BSD vs. Go ecosystem
+- **If ported from XNU:** You would replace `net/netstack` (gVisor), `kernel/vfs`, `fs/{memfs,fat,ext4,ninep}`, and `apps/wasm` with Go ports of `bsd/netinet` (`mbuf`s), `bsd/vfs` (`vnode` + UBC), and a Mach-O loader.
 - **Assessment:** Strict downgrade for godeep. Go's standard library + gVisor `pkg/tcpip` + `x/crypto/ssh` + `wazero` already deliver working TCP/IP, DHCP/DNS/HTTPS, SSH/SFTP, writable FAT/9P/memfs, and dynamic WASI programs in pure Go, tested in seconds on the host. Even XNU's own `bsd/vfs` lacks APFS.
 
 ### 3.5 Testing & dev loop (`make test`, `make hot`, `make check-virt`)
@@ -125,7 +125,7 @@ If you ever *did* pivot to an XNU-in-Go kernel for macOS binary compatibility, t
 - `kernel/pgtable` (extended to 16 KB granules and per-task TTBR0 tables);
 - `kernel/mmio`, `kernel/dma`, `kernel/rtkit`, and every Apple hardware driver (`drivers/apple/*`).
 
-Everything above that (`kernel/proc`, `kernel/vfs`, `programs/sh`, `programs/wasm`, and the single-address-space runtime assumptions) would be replaced.
+Everything above that (`kernel/proc`, `kernel/vfs`, `apps/sh`, `apps/wasm`, and the single-address-space runtime assumptions) would be replaced.
 
 ---
 

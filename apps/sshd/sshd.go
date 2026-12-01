@@ -32,10 +32,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"godeep/apps/sh"
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
-	"godeep/programs/sh"
 )
 
 // Config is what sshd is given.

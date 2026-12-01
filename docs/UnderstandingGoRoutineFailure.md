@@ -82,7 +82,7 @@ buffers. `kernel/dma` has the `IOMMU` interface; the DART driver is to do.
 gVisor (netstack) and `x/crypto/ssh` start their own goroutines with a bare
 `go`. A panic there is outside any Proc's `recover` and stops the kernel.
 Mitigations already in place: call them from a Proc, fuzz untrusted input
-(`programs/sshd` `FuzzPreAuth`).
+(`apps/sshd` `FuzzPreAuth`).
 
 ## How a CPU fault becomes a panic (the fix)
 
@@ -140,7 +140,7 @@ afterwards.
    interrupt injects Go's async preemption (`preempt_godeep.go`, 10 ms
    timeslice), like sigpanic above.
 4. **IOMMU (DART)** for every DMA-capable device on the Mac.
-5. **WASM for untrusted programs** (`programs/wasm`, already there): linear
+5. **WASM for untrusted programs** (`apps/wasm`, already there): linear
    memory is bounded (`proc.Limits.Memory`), and the interpreter can be
    made to check the context, so a spinning WASM program can be killed.
 6. **Hardware isolation per process** (own page tables, or a core and

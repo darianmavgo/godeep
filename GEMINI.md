@@ -11,7 +11,7 @@
 | Syscalls | Ordinary Go method calls on capability interfaces (`cap.Net`, `vfs.NS`, …) |
 | IPC / pipes | Go channels / `io.Pipe` |
 | Drivers | Supervised `drv/<name>` processes under `devmgr`; one goroutine owns each device; IRQs delivered via channels |
-| Programs | Built-in via `prog.Register` in `init()` and shell builtins (`programs/sh`) |
+| Programs | Built-in via `prog.Register` in `init()` and shell builtins (`apps/sh`) |
 
 The same portable core builds for:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`)** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`, with SMP support):
@@ -55,7 +55,7 @@ make check-parallels # headless Parallels integration check
 make native          # host tests + Mac image + install to Mac ESP (no prompts)
 make native install  # same as make native (single install, no confirmations)
 make install         # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
-make keys            # generate/copy dev SSH keys into programs/sshd/keys/ (gitignored)
+make keys            # generate/copy dev SSH keys into apps/sshd/keys/ (gitignored)
 make ssh             # interactive ssh into godeep: the macapp if running, else the Parallels VM
 make clean           # remove bin/
 ```
@@ -97,7 +97,7 @@ make clean           # remove bin/
   - `apple/{agx,aic,ans,asc,dart,dcp,dwc3,fpwm,gpio,i2c,pcie,pmgr,sart,smc,spi,spihid,spmi,wdt}`: Apple Silicon drivers (M1 Pro).
 - `fs/`: `memfs`, `procfs`, `fat` (FAT12/16/32 read + FAT16/32 write), `ext4` (ext2/3/4 read + extents write), `ninep` (9P2000.L), `rofs`, `synth`, `testdata/`.
 - `net/`: `netstack` (gVisor `pkg/tcpip` + `gonet`, DHCP with renewal, DNS), `hostnet` (hosted `cap.Net` on `127.0.0.1`).
-- `programs/`: `initd` (PID 1 — launches `desktop` by default when a `gpu.Display` is present, falls through to `sh`), `sh` (`mvdan.cc/sh/v3` POSIX/Bash shell with `cd`/`pwd`/`ls` over `/` VFS, `desktop`, `ssh` client, `curl`, `nc`, `ping`, `pbcopy`/`pbpaste`, `edit`, `ps`, `kill`, `lsdev`, `lsblk`, `df`, `dmesg`, `pprof`, `reboot`, `halt`, etc.), `sshd` (`x/crypto/ssh` + SFTP v3), `edit`, `coreutils`, `hello`.
+- `apps/`: `initd` (PID 1 — launches `desktop` by default when a `gpu.Display` is present, falls through to `sh`), `sh` (`mvdan.cc/sh/v3` POSIX/Bash shell with `cd`/`pwd`/`ls` over `/` VFS, `desktop`, `ssh` client, `curl`, `nc`, `ping`, `pbcopy`/`pbpaste`, `edit`, `ps`, `kill`, `lsdev`, `lsblk`, `df`, `dmesg`, `pprof`, `reboot`, `halt`, etc.), `sshd` (`x/crypto/ssh` + SFTP v3), `edit`, `coreutils`, `hello`.
 - `board/`: platform code behind build tags (`virt`, `applem1`, `hosted`).
 - `tools/`: `mkimage`, `mkdisk`, `efiboot`, `m1n1boot`, `clipd`, `ninepd`, `air-parallels.sh`, `godeep-partition.sh`, `progress-log.sh`, `mktestfs.sh`, `parallels/GoDeep.config.pvs`, `githooks/pre-commit`.
 - `docs/`: design & hardware docs (see `docs/README.md`).

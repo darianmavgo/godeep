@@ -9,6 +9,12 @@ import (
 	"sync"
 	"time"
 
+	_ "godeep/apps/coreutils"
+	_ "godeep/apps/gocmd"
+	_ "godeep/apps/gofar"
+	_ "godeep/apps/hello"
+	"godeep/apps/initd"
+	"godeep/apps/sh"
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/cap"
@@ -24,12 +30,6 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
-	_ "godeep/programs/coreutils"
-	_ "godeep/programs/gocmd"
-	_ "godeep/programs/gofar"
-	_ "godeep/programs/hello"
-	"godeep/programs/initd"
-	"godeep/programs/sh"
 )
 
 const Version = "0.1.0"

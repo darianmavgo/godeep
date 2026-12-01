@@ -101,7 +101,7 @@ Apps rarely set individual pixels. They describe shapes, curves, text and transf
 | Vector toolkit: paths with curves, anti-aliased lines, circles, rings, rounded rectangles, gradients, alpha masks (`golang.org/x/image/vector`) | ✅ 2026-12-01 16:14 | ◐ not run natively | `kernel/gpu/draw.go`; `gpu demo` screenshot |
 | `gpu demo`: every primitive animated full screen | ✅ 2026-12-01 16:14: 129 fps at 1024x768 on 8 cores (5.8 ms draw, 1.8 ms present per frame) | ◐ not run natively | `gpu demo 3` output |
 | Tear-free animation | ⬜ (no vsync; captures can show tearing) | ⬜ DCP | |
-| HTML/CSS rendering (GoFar engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `programs/gofar`, `browse` |
+| HTML/CSS rendering (GoFar engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `apps/gofar`, `browse` |
 | Immediate-mode widgets (buttons, lists, text input) | ⬜ | ⬜ | `GUI.md` §9 |
 | Text shaping for proportional and complex scripts | ⬜ | ⬜ | |
 | Known gaps | a terminal cuts long lines when its window narrows and doesn't restore them when it widens; some characters (✓, 漢字) draw as odd sprites | same | seen 2026-12-01 16:28 |

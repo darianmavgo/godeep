@@ -22,7 +22,7 @@ func cmdErr(goBin string, err error) error {
 
 func main() {
 	goBin := flag.String("go", "goos-godeep-goarch-arm64/bin/go", "godeep toolchain go binary")
-	out := flag.String("o", "programs/gocmd/goroot.zip", "output zip")
+	out := flag.String("o", "apps/gocmd/goroot.zip", "output zip")
 	flag.Parse()
 	if err := run(*goBin, *out); err != nil {
 		fmt.Fprintf(os.Stderr, "gorootzip: %v\n", err)

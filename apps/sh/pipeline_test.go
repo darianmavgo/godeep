@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	_ "godeep/apps/coreutils"
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/ipc"
@@ -18,7 +19,6 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
-	_ "godeep/programs/coreutils"
 )
 
 func TestLexParse(t *testing.T) {

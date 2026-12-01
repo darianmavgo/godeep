@@ -83,7 +83,7 @@ builds, but it cannot render a page yet:
 These Go unit tests pass today:
 
 ```
-go test ./programs/gofar/...
+go test ./apps/gofar/...
   engine:  TestAttrSkipsForeignID, TestParseNth   PASS
   gofar (text-line renderer, UI handler)          PASS
 ```

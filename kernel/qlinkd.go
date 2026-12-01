@@ -6,12 +6,12 @@ import (
 	"io"
 	"time"
 
+	"godeep/apps/sh"
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/pkg/qlink"
-	"godeep/programs/sh"
 )
 
 const qlinkInputCompat = "godeep,qlink-input"

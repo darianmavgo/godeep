@@ -9,13 +9,13 @@ import (
 	"io"
 	"time"
 
+	"godeep/apps/sh"
+	"godeep/apps/sshd"
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/fdt"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
-	"godeep/programs/sh"
-	"godeep/programs/sshd"
 )
 
 // consoleDesktop reports whether PID 1 should take the console for the

@@ -15,7 +15,7 @@ import (
 // History is how many lines scrolled off the top the console keeps.
 const History = 2000
 
-// Tokyo Night palette matching programs/sh/desktop.go and kernel/wm.Night.
+// Tokyo Night palette matching apps/sh/desktop.go and kernel/wm.Night.
 var (
 	tnBackdropTop = [3]uint8{0x1f, 0x23, 0x35}
 	tnBackdropBot = [3]uint8{0x10, 0x11, 0x1a}

@@ -46,7 +46,7 @@ up to three times. Halt sends `WLC_DOWN` and frees the DMA rings.
 | CLM and TxCap | Chunked `clmload` / `txcapload` iovars, 1024-byte pieces, begin/end flags, IEEE CRC (`clm.go`) | Host-tested against the ioctl model. The iovar names and chunk header follow Linux `brcmfmac` and have not been confirmed on this firmware |
 | Ethernet data path | `netdev.NIC` `Send` / `Recv`, 1500-byte MTU, RX buffers reposted | Host-tested as a loopback through the model |
 | Publish to the network stack | After a successful boot the service is the `Device`, which implements `netdev.NIC`. Without firmware the service is not a NIC, so `netd` does not bind to it | Host-tested (the pre-boot service is not a NIC). DHCP on a real AP is not |
-| `wifi` command | `programs/sh/wificmd.go` | Host-tested with a stand-in radio |
+| `wifi` command | `apps/sh/wificmd.go` | Host-tested with a stand-in radio |
 | Link events and reconnect | D2H `MsgEvent` (`0x0c`): type at byte 8, status at byte 12. Link status 1 is up. Deauth and disassoc drop the link. Link-down retries the saved join up to 3 times (`events.go`) | Host-tested against this record. The BCM4387 msgbuf event layout has not been confirmed on the chip |
 | Halt | `WLC_DOWN`, then the rings and RX/TX buffers are freed | Code path is in `serve`. Not observed on hardware |
 | Firmware in the image | `//go:embed fw` via `LoadFirmware`. Missing files are empty, not a build error | Builds with and without `fw/*.bin` |

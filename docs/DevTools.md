@@ -64,7 +64,7 @@ What the stub supports, from the lldb packet log against the running kernel:
 **Results with lldb** (`/usr/bin/lldb`, `gdb-remote 127.0.0.1:9099`, unstripped `bin/godeep-arm64/godeep-virt.elf`):
 
 - Connecting halts the VM. All 8 vCPUs sit at `0x405ed208` = `board/virt.wfi` (`idle_arm64.s:29`).
-- A software breakpoint on `godeep/programs/sh.uptime` (`0x4052cff0`) was hit when `make ssh-parallels CMD=uptime` ran, with a full 6-frame backtrace. The ssh command then completed normally ("up 1m4s").
+- A software breakpoint on `godeep/apps/sh.uptime` (`0x4052cff0`) was hit when `make ssh-parallels CMD=uptime` ran, with a full 6-frame backtrace. The ssh command then completed normally ("up 1m4s").
 - Memory reads at kernel addresses are correct: `runtime.allglen` = `0x6a` (106 goroutines). Beware: lldb's own `memory read` of BSS symbols shows zeros, because it reads the ELF file, not the VM. Raw `m` packets are right.
 - Raw single-steps (`vCont;s:N`) advance. One lldb `thread step-inst` from a breakpoint site didn't (PC stayed on the breakpoint). Not investigated.
 
@@ -175,7 +175,7 @@ Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Port
 | **host** (today) | `make test` | seconds | — | High, but blind to board and bare-metal behaviour |
 | **Parallels, `go test -exec`** | `GOOS=godeep go test -overlay=$(tools/godeeptest overlay) -exec tools/godeeptest ./kernel/...`. The overlay adds a `zz_godeeptest_test.go` with `import _ "godeep/board/virt"`, so the test binary *is* a kernel. The exec wrapper: `mkimage` → `godeep.img` on the boot disk (as `make parallels` does), boot, read the serial socket until a `godeeptest: exit N` marker printed by an `os.Exit` hook before PSCI off, and exit N. Output streams back, so `-v`, `-run`, `-json` and `go test`'s caching all work | one VM boot per package (~5–10 s) | M | **High**: real `GOOS=godeep`, real cores (SMP races), real MMIO on Parallels' devices |
 | **Parallels, no reboot: `kexec`** | the same test Image, pushed over SFTP/qlink to `ram:` and started with the shell's `kexec` (board/virt has it: `kexec ram:/t.img`). The test kernel prints its marker, then kexecs back into the stored dev kernel, or the wrapper reboots | ~2–3 s | +S on the above | High (faster loop) |
-| **Parallels, `GOOS=wasip1`** | `GOOS=wasip1 GOARCH=wasm go test -c`, run by `programs/wasm` (wazero) through qlink `Exec`. Pure-logic packages only (no `unsafe`, `mmio`, board) | no reboot | S | Low–Med: tests wazero more than godeep |
+| **Parallels, `GOOS=wasip1`** | `GOOS=wasip1 GOARCH=wasm go test -c`, run by `apps/wasm` (wazero) through qlink `Exec`. Pure-logic packages only (no `unsafe`, `mmio`, board) | no reboot | S | Low–Med: tests wazero more than godeep |
 | **native, `-exec`** | the same wrapper with `board/applem1`: install via `make native install`, reboot through m1n1, results to `GODEEPDATA:/godeep/test/<pkg>.out`, read back on macOS after the next reboot | **two reboots** per batch | M | Med: batch-only; worth it for driver tests that need real Apple hardware |
 | **native, ported (`go test` inside godeep)** | needs `cmd/go` + compile + link inside godeep (`docs/GoToolchain.md`, untested) **and** a way to run the result. A freshly linked test binary carries its own Go runtime; a second runtime in the same address space isn't viable. Only `kexec` into it works: build the test kernel inside godeep, kexec, report, kexec back | minutes | XL | Low now, High as the self-hosting milestone |
 
@@ -185,7 +185,7 @@ Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Port
 |---|---|
 | `-race` | not available: the race detector needs cgo/TSan and a supported GOOS. Keep running `-race -count=50` on the host (CLAUDE.md rule) |
 | `-cover` | coverage counters live in the binary. Without file I/O, `GOCOVERDIR` won't work; call `runtime/coverage.WriteMeta`/`WriteCounters` to an `io.Writer` (serial or qlink) and rebuild the files on the host for `go tool covdata` (S) |
-| `-fuzz` | the fuzzing coordinator starts worker *processes* (`os/exec`): not on godeep. Fuzz on the host (as `programs/sshd` `FuzzPreAuth` does) |
+| `-fuzz` | the fuzzing coordinator starts worker *processes* (`os/exec`): not on godeep. Fuzz on the host (as `apps/sshd` `FuzzPreAuth` does) |
 | `-bench` | works through `-exec` and is the main reason to bother: real timings without macOS in the way (`burn`, pipes, IRQ latency) |
 | `-timeout` | the wrapper must kill the VM: a hung kernel can't time itself out (no preemption, CLAUDE.md) |
 | `-parallel`, `-cpu` | meaningful: set `GOMAXPROCS` to the VM's cores (8 on Parallels) |
@@ -210,7 +210,7 @@ Columns:
 | `doc` | works on godeep sources with `GOOS=godeep` | offline docs on the Mac with nothing else booted: read-only file I/O over `GODEEPDATA:/goroot` | Med / **Med (easy port)** | — / S |
 | `env` | `GOOS=godeep go env` shows the fork's settings | diagnostics only | Low / Low | — / S |
 | `fix` | static rewrites of godeep sources | needs the `go/analysis` driver + file I/O | Low / Low | — / M |
-| `fmt` | as usual | gofmt is one process with file I/O: the **easiest port**, and `programs/edit` could format on save | Low / **Med** | — / S |
+| `fmt` | as usual | gofmt is one process with file I/O: the **easiest port**, and `apps/edit` could format on save | Low / **Med** | — / S |
 | `generate` | runs host tools (`tools/agxlayout` generates `agx/fw`): keep on the Mac | runs arbitrary commands (`os/exec`): no | Med / Low | — / L |
 | `get` | as usual | needs HTTPS (have: netstack + TLS) + GOPROXY zips (no git needed) + writable GOMODCACHE | Low / Med (self-hosting) | — / M |
 | `install` | **`go install` of godeep programs can't install into a running godeep**: programs are linked into the image. `go install` → image → kexec is the closest | "`go install` replaces the App Store" (README design question) needs a loader or a per-app kexec; WASM (`GOOS=wasip1`) is the honest version today | Med / High (vision) | M / XL |
@@ -221,7 +221,7 @@ Columns:
 | `test` | **§2**: `-exec` on Parallels, batch on native | §2.2 last row | **High** / Med | M / XL |
 | `tool` | **`go tool addr2line`/`objdump`/`nm` on the debug ELF** turn fault-screen PCs and `ps -g` addresses into source lines (tried: `0x405ed208` → `board/virt/idle_arm64.s:29`). **`go tool pprof`** on profiles from the `pprof` builtin (protobuf; expose `/debug/pprof` over qlink for `go tool pprof http://…`). **`go tool trace`** once `runtime/trace` output is streamed. `covdata` for §2.3 | `pprof` text modes are pure Go (`GoToolchain.md`); `addr2line` inside godeep could symbolize fault screens on the spot (with the debug ELF on GODEEPDATA) | **High** / Med | XS–S / S |
 | `version` | `go version -m bin/godeep-arm64/*.elf` shows build settings and module versions in the kernel (works on the stripped ELF too: checked on `bin/godeep-arm64/godeep-applem1.elf`) | `runtime/debug.ReadBuildInfo` can do it in-kernel already | Med / Low | XS / XS |
-| `vet` | **`GOOS=godeep go vet` checks the bare-metal build**, which `make test` never does (it vets the host build). Tried 2026-11-30 (`./kernel/... ./drivers/... ./board/virt/... ./programs/...`): 8 s, and it reports `possible misuse of unsafe.Pointer` ×15 in `board/virt` (MMIO, expected: add `-unsafeptr=false` for `board/*`), `github.com/pkg/sftp` failing to type-check for `GOOS=godeep` in test builds, and `programs/sh/fscmds_test.go`: `undefined: ninep.Serve` | needs the analysis driver + file I/O | **High** / Low | XS / M |
+| `vet` | **`GOOS=godeep go vet` checks the bare-metal build**, which `make test` never does (it vets the host build). Tried 2026-11-30 (`./kernel/... ./drivers/... ./board/virt/... ./apps/...`): 8 s, and it reports `possible misuse of unsafe.Pointer` ×15 in `board/virt` (MMIO, expected: add `-unsafeptr=false` for `board/*`), `github.com/pkg/sftp` failing to type-check for `GOOS=godeep` in test builds, and `apps/sh/fscmds_test.go`: `undefined: ninep.Serve` | needs the analysis driver + file I/O | **High** / Low | XS / M |
 | `work` | as usual (`go.work` to develop the Go fork and godeep together) | — | Low / None | — / — |
 
 ### 3.2 Help topics (19)

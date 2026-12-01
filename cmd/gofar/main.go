@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"os"
 
-	"godeep/programs/gofar"
+	"godeep/apps/gofar"
 )
 
 func main() {

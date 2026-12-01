@@ -10,15 +10,15 @@ import (
 	"strings"
 	"time"
 
+	"godeep/apps/edit"
 	"godeep/kernel/proc"
-	"godeep/programs/edit"
 )
 
 func init() {
 	builtins["edit"] = builtin{"edit VOLUME:PATH: full-screen editor (^S save, ^Q quit, ^K/^U cut/paste lines, ^F find, ^G go to line)", editCmd}
 }
 
-// editCmd runs programs/edit on the terminal: raw input, ANSI output
+// editCmd runs apps/edit on the terminal: raw input, ANSI output
 // (understood by serial and SSH terminals and the framebuffer console).
 func editCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 1 {

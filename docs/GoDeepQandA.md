@@ -166,7 +166,7 @@ A bare-metal kernel must never assume DRAM starts at low 32-bit addresses—it n
 
 Yes. Booting with conservative defaults (e.g., 1 core, experimental hardware held back) and exposing interactive console commands to bring up subsystems on demand is a great pattern for bare-metal bring-up and bisecting hardware hangs.
 
-> **Status in godeep:** Implemented via `enable smp`, `enable agx`, etc. in [`programs/sh/enable.go`](../programs/sh/enable.go), [`board/applem1/features.go`](../board/applem1/), and [`board/virt/`](../board/virt/).
+> **Status in godeep:** Implemented via `enable smp`, `enable agx`, etc. in [`apps/sh/enable.go`](../apps/sh/enable.go), [`board/applem1/features.go`](../board/applem1/), and [`board/virt/`](../board/virt/).
 
 ---
 
@@ -253,7 +253,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 3. Isolated command execution with separate `Args`, `Env`, `Stdin`, `Stdout`, and `Stderr`.
 4. Enough RAM (hundreds of MBs) and fast execution (e.g., `wazero` ARM64 JIT for WASI compiler binaries, or a native ELF64 loader for `GOOS=godeep` binaries).
 
-> **Status in godeep:** Working today via [`programs/gocmd/`](../programs/gocmd/), [`tools/mktoolchain/`](../tools/mktoolchain/), and [`programs/wasm/`](../programs/wasm/) (running Go 1.27.4 `compile.wasm` + `link.wasm` on `wazero`'s ARM64 JIT over 9P / `ram:`, verified end-to-end with `go build`, `go run`, and `go test -v` in `make check-parallelsmax`).
+> **Status in godeep:** Working today via [`apps/gocmd/`](../apps/gocmd/), [`tools/mktoolchain/`](../tools/mktoolchain/), and [`apps/wasm/`](../apps/wasm/) (running Go 1.27.4 `compile.wasm` + `link.wasm` on `wazero`'s ARM64 JIT over 9P / `ram:`, verified end-to-end with `go build`, `go run`, and `go test -v` in `make check-parallelsmax`).
 
 ---
 
@@ -339,12 +339,12 @@ Network orchestration operates in the microsecond–millisecond range behind an 
 
 ### 6.6 What breaks in `godeep` if I remove `wasm` and `wazero` imports?
 
-The core kernel (`arch/`, `board/`, `drivers/`, `fs/`, `net/`, `kernel/proc`, `kernel/dev`, `kernel/vfs`, `kernel/tty`, `kernel/wm`, `programs/sshd`, `programs/coreutils`) has **zero dependency** on `wasm` or `wazero` and will boot and run normally without them.
+The core kernel (`arch/`, `board/`, `drivers/`, `fs/`, `net/`, `kernel/proc`, `kernel/dev`, `kernel/vfs`, `kernel/tty`, `kernel/wm`, `apps/sshd`, `apps/coreutils`) has **zero dependency** on `wasm` or `wazero` and will boot and run normally without them.
 
-Removing `programs/wasm` and `github.com/tetratelabs/wazero` breaks exactly four areas:
-1. **[`programs/wasm/`](../programs/wasm/):** The WASI preview 1 runtime and compiled-module `Cache`.
-2. **[`programs/gocmd/`](../programs/gocmd/):** The in-OS `go build` / `go run` / `go test` toolchain runner (which executes Go's `compile.wasm` and `link.wasm` via `wazero`'s ARM64 JIT).
-3. **Thin wiring in [`kernel/kernel.go`](../kernel/kernel.go) and [`programs/sh/sh.go`](../programs/sh/sh.go):** Initializing/closing `env.WASM` and executing `.wasm` binaries or the `go` builtin from the shell.
+Removing `apps/wasm` and `github.com/tetratelabs/wazero` breaks exactly four areas:
+1. **[`apps/wasm/`](../apps/wasm/):** The WASI preview 1 runtime and compiled-module `Cache`.
+2. **[`apps/gocmd/`](../apps/gocmd/):** The in-OS `go build` / `go run` / `go test` toolchain runner (which executes Go's `compile.wasm` and `link.wasm` via `wazero`'s ARM64 JIT).
+3. **Thin wiring in [`kernel/kernel.go`](../kernel/kernel.go) and [`apps/sh/sh.go`](../apps/sh/sh.go):** Initializing/closing `env.WASM` and executing `.wasm` binaries or the `go` builtin from the shell.
 4. **Build/test plumbing:** [`tools/wazero-overlay/`](../tools/wazero-overlay/), `make wasm`, `make push`, the WASI steps in `make check-virt`, and the self-hosted Go compiler steps in `make check-parallelsmax`.
 
 **Trade-off:** Removing `wazero` shrinks the kernel image by several megabytes, drops the overlay step, and allows plain `go vet ./...` (without `-stdmethods=false`), at the cost of losing dynamic `.wasm` binaries and in-OS `go build`/`go run` until replaced with a native `GOOS=godeep` binary loader.
@@ -471,7 +471,7 @@ The split follows **boot necessity vs. size, churn, and OS-driver coupling**:
 - **On macOS host (`make adt`):**
   - `make adt` lists this Mac's live native Apple Device Tree via `ioreg -p IODeviceTree` (supports `ADT_DEPTH=3`, `ADT_NAME=arm-io`, or `ADT_VERBOSE=1`).
 
-> **Status in godeep:** Implemented in [`kernel/adt/`](../kernel/adt/) (native binary ADT parser & formatter), [`kernel/fdt/format.go`](../kernel/fdt/format.go), [`programs/sh/devtree.go`](../programs/sh/devtree.go) (`adt` and `devtree` builtins), [`board/applem1/board.go`](../board/applem1/board.go), [`board/virt/board.go`](../board/virt/board.go), and `make adt` in [`Makefile`](../Makefile).
+> **Status in godeep:** Implemented in [`kernel/adt/`](../kernel/adt/) (native binary ADT parser & formatter), [`kernel/fdt/format.go`](../kernel/fdt/format.go), [`apps/sh/devtree.go`](../apps/sh/devtree.go) (`adt` and `devtree` builtins), [`board/applem1/board.go`](../board/applem1/board.go), [`board/virt/board.go`](../board/virt/board.go), and `make adt` in [`Makefile`](../Makefile).
 
 ---
 

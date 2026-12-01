@@ -134,7 +134,7 @@ func psGoroutines(env Env, gs []proc.Goroutine, filter int) error {
 	return w.Flush()
 }
 
-// shortFunc trims the import path: godeep/programs/coreutils.spin.func1 -> coreutils.spin.func1
+// shortFunc trims the import path: godeep/apps/coreutils.spin.func1 -> coreutils.spin.func1
 func shortFunc(f string) string {
 	if i := strings.LastIndexByte(f, '/'); i >= 0 {
 		return f[i+1:]

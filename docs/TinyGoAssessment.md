@@ -30,9 +30,9 @@ Switching `godeep` to TinyGo would break most of the OS core and userland:
    - `godeep` uses `recover()` in `p.Go` so a panicking goroutine kills only its `Proc` rather than the whole kernel. TinyGo's `recover()` support is limited and does not support Go's full runtime signal/fault-to-`sigpanic` path.
 4. **Networking Stack (`net/netstack` / gVisor)**
    - `godeep` uses gVisor's `pkg/tcpip` + `gonet` for IPv4, ARP, DHCP, DNS, TCP, UDP, and ICMP. gVisor depends heavily on full Go `sync`, `reflect`, and runtime internals and does not compile under TinyGo.
-5. **SSH Server, SFTP, & Outbound SSH Client (`programs/sshd`, `programs/sh/sshcmd.go`)**
+5. **SSH Server, SFTP, & Outbound SSH Client (`apps/sshd`, `apps/sh/sshcmd.go`)**
    - `golang.org/x/crypto/ssh` and `crypto/tls` (used by `curl`, `get`, `browse`) rely on stdlib `crypto/*`, `math/big`, and `net/http` features that are missing or broken in TinyGo.
-6. **POSIX/Bash Shell (`programs/sh` / `mvdan.cc/sh/v3`)**
+6. **POSIX/Bash Shell (`apps/sh` / `mvdan.cc/sh/v3`)**
    - `mvdan.cc/sh/v3/interp` relies on full stdlib `os`, `io/fs`, `reflect`, and `regexp` behavior that fails to build or run under TinyGo.
 7. **Self-Hosting the Go Toolchain**
    - Because TinyGo depends on C++ LLVM libraries and `lld`, `godeep` could never compile itself on-device with TinyGo. Our `GOOS=godeep` fork is 100% pure Go and can be self-hosted once `os` / `os/exec` hooks are wired.

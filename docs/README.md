@@ -21,7 +21,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 | [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, and milestones |
 | [`PartitioningMac.md`](PartitioningMac.md) | Current runbook | Carving out a `godeep` boot entry + `GODEEPDATA` partition next to macOS and Omarchy, `make native install`, and early boot/fault diagnostics |
 | [`Using2Computers.md`](Using2Computers.md) | Active workflow | Tethered two-machine setup (Windows 11/WSL2 dev host + Mac target via m1n1 proxy/hypervisor) |
-| [`SSHServer.md`](SSHServer.md) | Current | `programs/sshd` (`x/crypto/ssh` + SFTP v3), outbound `ssh` client, networking, and 9P |
+| [`SSHServer.md`](SSHServer.md) | Current | `apps/sshd` (`x/crypto/ssh` + SFTP v3), outbound `ssh` client, networking, and 9P |
 | [`AGX.md`](AGX.md) & [`GoGpuSupport.md`](GoGpuSupport.md) | Active roadmap | Display, Apple DCP multi-plane scanout, and Apple AGX GPU roadmap |
 | [`WiFi.md`](WiFi.md) & [`SMPComparison.md`](SMPComparison.md) | Reference | Broadcom Wi-Fi bring-up notes and SMP runtime comparison |
 | [`architecture.md`](architecture.md) | Status + historical | Current phase progress summary at the top, followed by the original Phase-0 bootstrap proposal |

@@ -1,7 +1,7 @@
 // Package vt is a terminal emulator's core: it parses what programs write
 // (text, UTF-8, the xterm subset of ECMA-48 escapes full-screen programs
 // use) into a grid of cells, and keeps scrollback. It draws nothing:
-// a renderer (programs/sh's desktop terminals) reads the cells through
+// a renderer (apps/sh's desktop terminals) reads the cells through
 // View and redraws the rows marked dirty.
 //
 // Supported: CR, LF (also returns the carriage, as godeep's shell writes

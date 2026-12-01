@@ -15,7 +15,7 @@ import (
 )
 
 // Features the Mac leaves off at boot, turned on from the shell with
-// `enable NAME` (programs/sh/enable.go): a boot that hangs or crash-loops
+// `enable NAME` (apps/sh/enable.go): a boot that hangs or crash-loops
 // can't be debugged, a shell can. Bootargs turn them on at boot instead:
 // godeep.smp, godeep.agx, godeep.dcp, godeep.pcie, …
 //

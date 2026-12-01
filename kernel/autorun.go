@@ -12,5 +12,5 @@ const NativeAutorun = "lsdev\rps\rmem\ruptime\rsleep 5\rlsdev idle watchdog hid 
 
 // DesktopAutorun follows it unless godeep.nodesktop is in the bootargs:
 // what the board left off (`enable`), then terminal windows on the
-// framebuffer (programs/sh/desktop.go). Super+Q leaves the desktop.
+// framebuffer (apps/sh/desktop.go). Super+Q leaves the desktop.
 const DesktopAutorun = "enable\rdesktop\r"

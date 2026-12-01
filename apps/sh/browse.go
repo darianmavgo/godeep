@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"godeep/apps/gofar"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
-	"godeep/programs/gofar"
 )
 
 func init() {

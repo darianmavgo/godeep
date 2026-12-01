@@ -21,10 +21,10 @@ make check-virt    # headless: ... rng seeds crypto/rand, ifconfig, ssh ps / lsd
 | virtio-net | `drivers/virtio/net` | publishes a `netdev.NIC`; interrupts under TCG, polled under HVF (2 ms busy, 20 ms idle; idle cost measured ~2% of a host core, unchanged) |
 | TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; no `net.SocketFunc` global |
 | network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; hosted uses host sockets |
-| sshd | `programs/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect, stdin EOF doesn't kill `exec`; `FuzzPreAuth` |
+| sshd | `apps/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect, stdin EOF doesn't kill `exec`; `FuzzPreAuth` |
 | checks | `tools/pdcheck` `local:` steps | `check-virt` passes under HVF (polled) and TCG (irq); `check-usbnet` exercises SSH over USB CDC-ECM (`usb-net`) |
 
-Since then (2026-11-26): **sftp/scp** (`programs/sshd/sftp.go`, onto writable volumes like `ram:` and writable FAT), **WASM programs** pushed with scp and run without a reboot (`programs/wasm`, `make push`), **DHCP (with lease renewal) + DNS + HTTPS** (embedded Mozilla TLS roots via `x509roots/fallback`), **9P** (`drivers/virtio/p9`, `fs/ninep` read/write, and `tools/ninepd` TCP 9P2000.L host server), **USB CDC-ECM** (`drivers/usb/xhci/ecm.go`, `make check-usbnet`), the **kernel log** (`dmesg`, `ssh godeep dmesg`), and **profiles** (`ssh godeep pprof heap > heap.pb.gz`), all tested in `check-virt`.
+Since then (2026-11-26): **sftp/scp** (`apps/sshd/sftp.go`, onto writable volumes like `ram:` and writable FAT), **WASM programs** pushed with scp and run without a reboot (`apps/wasm`, `make push`), **DHCP (with lease renewal) + DNS + HTTPS** (embedded Mozilla TLS roots via `x509roots/fallback`), **9P** (`drivers/virtio/p9`, `fs/ninep` read/write, and `tools/ninepd` TCP 9P2000.L host server), **USB CDC-ECM** (`drivers/usb/xhci/ecm.go`, `make check-usbnet`), the **kernel log** (`dmesg`, `ssh godeep dmesg`), and **profiles** (`ssh godeep pprof heap > heap.pb.gz`), all tested in `check-virt`.
 
 Not yet: `window-change` handling beyond acknowledging it, and the Mac transport layers (steps 5 and 6 below). The sections below are the original plan; where the code differs, the code is right.
 
@@ -35,7 +35,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 - [2. Step 1: a link that carries bytes](#2-step-1-a-link-that-carries-bytes)
 - [3. Step 2: entropy](#3-step-2-entropy)
 - [4. Step 3: keys](#4-step-3-keys)
-- [5. Step 4: `programs/sshd`](#5-step-4-programssshd)
+- [5. Step 4: `apps/sshd`](#5-step-4-programssshd)
 - [6. Step 5: sessions run the existing shell](#6-step-5-sessions-run-the-existing-shell)
 - [7. Tests](#7-tests)
 - [8. Developing over SSH afterwards](#8-developing-over-ssh-afterwards)
@@ -53,7 +53,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 - **SSH doesn't need TCP/IP.** `ssh.NewServerConn` takes a `net.Conn`, and the OpenSSH client can run over any byte pipe (`ProxyCommand`). So there are two ways to reach godeep:
   - **IP:** virtio-net + gVisor netstack on Parallels, and later DWC3 gadget Ethernet (CDC-ECM) over the Mac's USB-C cable (milestone M4).
   - **A serial line:** SSH over a UART, through `ProxyCommand`. On the Mac this works under m1n1's hypervisor, which forwards the guest UART to the PC as `/dev/ttyACM1`. That's SSH on real hardware **before** the DWC3 driver exists.
-- Order: netstack on Parallels → virtio-rng → `programs/sshd` → pty and kill-on-disconnect → the Mac (serial under the hypervisor, then USB Ethernet).
+- Order: netstack on Parallels → virtio-rng → `apps/sshd` → pty and kill-on-disconnect → the Mac (serial under the hypervisor, then USB Ethernet).
 
 ---
 
@@ -69,7 +69,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
  └──────────────────────────────────────┘
         │ net.Conn
         ▼
- programs/sshd  (a Proc; holds a listener capability, host key, authorized keys)
+ apps/sshd  (a Proc; holds a listener capability, host key, authorized keys)
         │  ssh.NewServerConn: kex (needs crypto/rand), auth (public key)
         ▼
  per session: a child Proc
@@ -79,7 +79,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 
 | Piece | Exists today? | Where |
 |---|---|---|
-| Shell, tty, process table, ^C, kill | yes | `programs/sh`, `kernel/tty`, `kernel/proc` |
+| Shell, tty, process table, ^C, kill | yes | `apps/sh`, `kernel/tty`, `kernel/proc` |
 | virtio-mmio probing | probe only | `drivers/virtio/mmio` (reports the device ID; no net/rng driver yet) |
 | TCP/IP | no | gVisor netstack via `usbarmory/go-net` (`docs/ReUsingGVisor.md` §2) |
 | Real entropy | **no** | the RNG is seeded from the boot-time counter (`board/*/rng.go`) |
@@ -167,12 +167,12 @@ Development keys, built into the image at build time and never committed:
 
 ---
 
-## 5. Step 4: `programs/sshd`
+## 5. Step 4: `apps/sshd`
 
 A program registered from `init()` like the others. A sketch (shapes, not final code):
 
 ```go
-// programs/sshd/sshd.go
+// apps/sshd/sshd.go
 func init() {
 	prog.Register(prog.Program{Name: "sshd", Usage: "sshd [ADDR]", Main: Main})
 }
@@ -267,7 +267,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 
 ## 7. Tests
 
-- **Host tests** (`programs/sshd`, run with `go test -race -count=50`):
+- **Host tests** (`apps/sshd`, run with `go test -race -count=50`):
   - `ssh.NewServerConn` over `net.Pipe`, with an `x/crypto/ssh` client on the other end that runs `echo` and `ps` and checks the output.
   - Auth: an unknown key is rejected, a known one is accepted.
   - Kill-on-disconnect: start a program that blocks, close the client, and check that its Proc ends.
@@ -320,7 +320,7 @@ Host godeep
 
 1. ✅ **virtio-net + netstack on Parallels** (`board/virt`), `hostfwd` 2222, behind a `cap.Net`.
 2. ✅ **virtio-rng**, wired into `board/virt`'s `GetRandomData`.
-3. ✅ **`programs/sshd`** with a built-in dev host key and authorized key, plus host tests and a `pdcheck` script.
+3. ✅ **`apps/sshd`** with a built-in dev host key and authorized key, plus host tests and a `pdcheck` script.
 4. ✅ **pty + tty discipline**, ^C, `exec`, kill-on-disconnect, sessions owning their tty goroutine.
 5. **On the Mac, the bridge:** `drivers/apple/uart` with RX, `godeep.uart=ssh`, and SSH over `/dev/ttyACM1` under m1n1's hypervisor (§2.3).
 6. **On the Mac, the real link:** DWC3 gadget + CDC-ECM (M4). The same `sshd` then works over the USB-C cable at USB speed, without the hypervisor.
@@ -347,7 +347,7 @@ Status (2026-11-27): the Mac-side path (`make ssh-parallels`, `scp` into `ram:`)
 
 ### 12.1 Security first
 
-- **Logins are by key only** (no passwords), against the `authorized_keys` built into the image (`make keys`; `programs/sshd/keys/`). Anyone who has `bin/ssh/id_ed25519` gets a root shell, and in godeep that shell has the whole machine (volumes, network, `halt`).
+- **Logins are by key only** (no passwords), against the `authorized_keys` built into the image (`make keys`; `apps/sshd/keys/`). Anyone who has `bin/ssh/id_ed25519` gets a root shell, and in godeep that shell has the whole machine (volumes, network, `halt`).
 - **The host key is the development key** `bin/ssh/host_ed25519`, the same on every build: fine for telling *your* godeep apart, not a secret.
 - **No real entropy on this board** (sshd's banner says so): `board/virt` on Parallels has no virtio-rng, so `crypto/rand` is seeded from the counter. Keys exchanged in a session are predictable in principle. Use it on a LAN you trust, never on a network you share with strangers, and remove the forward or bridge when you're done.
 

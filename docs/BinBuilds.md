@@ -40,7 +40,7 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 | `mkimage` | `tools/mkimage` | Turns the godeep arm64 ELF into a raw arm64 Linux `Image`, the format that efiboot, m1n1 and U-Boot load. | `make image` |
 | `mkdtb` | `tools/efiboot/mkdtb` | Writes the device tree that efiboot hands to godeep on Parallels (GIC, PSCI, timer, PL011, PCIe ECAM, transcribed from Parallels' ACPI), with `-cpus`/`-mem`/`-bootargs` set. | `make parallels` |
 | `m1n1boot` | `tools/m1n1boot` | Rewrites an Asahi `m1n1/boot.bin` so that m1n1 boots godeep directly instead of U-Boot. `-info` inspects an existing one. | `make native` / `make install` (via `tools/godeep-partition.sh`) |
-| `gorootzip` | `tools/gorootzip` | Packs the std-lib sources that `go test` needs from the godeep toolchain into `programs/gocmd/goroot.zip`, which the kernel embeds at `/goroot/src`. | `make kernel` |
+| `gorootzip` | `tools/gorootzip` | Packs the std-lib sources that `go test` needs from the godeep toolchain into `apps/gocmd/goroot.zip`, which the kernel embeds at `/goroot/src`. | `make kernel` |
 | `agxlayout` | `tools/agxlayout` | Generates `drivers/apple/agx/fw/layout_gen.go` (Apple GPU firmware struct layouts) from Asahi's `drm/asahi` Rust source. Run it by hand only when you re-port the GPU firmware structs. | manual |
 
 ### Disks and filesystems

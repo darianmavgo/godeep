@@ -8,7 +8,7 @@
 This was checked against godeep's real environment: the `GOOS=godeep GOARCH=arm64` Go 1.27.4 fork and Parallels on macOS.
 
 > **Status (2026-11-26):** Most of the plan below has since been implemented on `board/virt` (arm64, HVF default), with a few intentional divergences from these early notes:
-> - **Networking (`net/netstack`):** embeds gVisor `pkg/tcpip` directly using `gonet` listeners/dialers behind `cap.Net` (`kernel/net.go`), **without** `usbarmory/go-net` or the global `net.SocketFunc` hook. Includes DHCP (with lease renewal), DNS, `programs/sshd` (+ SFTP v3), and HTTPS (`x509roots/fallback`).
+> - **Networking (`net/netstack`):** embeds gVisor `pkg/tcpip` directly using `gonet` listeners/dialers behind `cap.Net` (`kernel/net.go`), **without** `usbarmory/go-net` or the global `net.SocketFunc` hook. Includes DHCP (with lease renewal), DNS, `apps/sshd` (+ SFTP v3), and HTTPS (`x509roots/fallback`).
 > - **Storage & VFS:** `kernel/vfs` implements a per-Proc volume namespace (`VOLUME:PATH`), with writable `fs/memfs` (`ram:`), writable `fs/fat` (FAT16/32), read-only `fs/ext4`, and read/write `fs/ninep` (over `drivers/virtio/p9` as `host:`, plus `tools/ninepd` over TCP). Block devices use PCIe NVMe (`drivers/nvme`) and USB mass storage (`drivers/usb/xhci/storage.go`) rather than `virtio-blk`.
 > - **Still open from §6–§7:** `procfs` (`/proc`), `devfs`, `ipc.Port`, and shell pipes (`a | b`).
 >

@@ -22,10 +22,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	_ "godeep/apps/coreutils"
+	"godeep/apps/sh"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
-	_ "godeep/programs/coreutils"
-	"godeep/programs/sh"
 )
 
 // listener is a loopback TCP listener the tests dial.

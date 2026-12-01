@@ -65,7 +65,7 @@ IMAGE      := $(KERNEL_BIN)/godeep-$(BOARD).img
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
 # id_ed25519 the client key `make ssh` logs in with. make keys copies the
-# host key and the authorized public keys into programs/sshd/keys/
+# host key and the authorized public keys into apps/sshd/keys/
 # (gitignored), where go:embed builds them into the image.
 # SSH_AUTHORIZED_KEYS=path adds your own key(s) too.
 SSH_DIR  := bin/ssh
@@ -81,11 +81,11 @@ $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519:
 	ssh-keygen -q -t ed25519 -N '' -C godeep-$(notdir $@) -f $@
 
 keys: $(SSH_DIR)/host_ed25519 $(SSH_DIR)/id_ed25519
-	@cp $(SSH_DIR)/host_ed25519 programs/sshd/keys/host_ed25519
-	@cat $(SSH_DIR)/id_ed25519.pub $(wildcard $(SSH_DIR)/authorized_keys.extra) $(SSH_AUTHORIZED_KEYS) > programs/sshd/keys/authorized_keys.tmp
-	@cmp -s programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys 2>/dev/null || \
-		mv programs/sshd/keys/authorized_keys.tmp programs/sshd/keys/authorized_keys
-	@rm -f programs/sshd/keys/authorized_keys.tmp
+	@cp $(SSH_DIR)/host_ed25519 apps/sshd/keys/host_ed25519
+	@cat $(SSH_DIR)/id_ed25519.pub $(wildcard $(SSH_DIR)/authorized_keys.extra) $(SSH_AUTHORIZED_KEYS) > apps/sshd/keys/authorized_keys.tmp
+	@cmp -s apps/sshd/keys/authorized_keys.tmp apps/sshd/keys/authorized_keys 2>/dev/null || \
+		mv apps/sshd/keys/authorized_keys.tmp apps/sshd/keys/authorized_keys
+	@rm -f apps/sshd/keys/authorized_keys.tmp
 
 # ssh into godeep: `make ssh`, or `make ssh CMD='lsdev net'`.
 # make ssh opens an interactive shell, like plain ssh; make ssh CMD='ps' runs one command.
@@ -167,10 +167,10 @@ everywhere64-%:
 
 # Sources for the in-kernel go command's GOROOT (testing and everything it
 # imports). Regenerated only when missing; delete it after a toolchain change.
-programs/gocmd/goroot.zip:
+apps/gocmd/goroot.zip:
 	go run ./tools/gorootzip -go $(GODEEP_GO) -o $@
 
-kernel: keys programs/gocmd/goroot.zip
+kernel: keys apps/gocmd/goroot.zip
 	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
 image: kernel

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The guest's `look state` (programs/sh/lookcmd.go LookState), mirrored
+// The guest's `look state` (apps/sh/lookcmd.go LookState), mirrored
 // so this tool doesn't import the shell.
 type State struct {
 	Size      image.Point

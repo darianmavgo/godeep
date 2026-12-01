@@ -93,9 +93,9 @@ main.main()
 goroutine 19 [sleep, 2 minutes, locked to thread] {pid: 7, proc: spin}:
 time.Sleep(0x34630b8a000)
 	/go/src/runtime/time.go:368 +0x150
-godeep/programs/coreutils.spin.func1()
+godeep/apps/coreutils.spin.func1()
 	/x/spin.go:13 +0x28
-created by godeep/programs/coreutils.spin in goroutine 1
+created by godeep/apps/coreutils.spin in goroutine 1
 	/x/spin.go:13 +0x24`
 	gs := parseStacks(in)
 	if len(gs) != 2 {
@@ -104,7 +104,7 @@ created by godeep/programs/coreutils.spin in goroutine 1
 	g := gs[1]
 	if g.ID != 19 || g.State != "sleep" || g.Waiting != "2 minutes" || !g.Locked || g.PID != 7 ||
 		g.Labels["proc"] != "spin" || g.Func != "time.Sleep" ||
-		g.Where != "godeep/programs/coreutils.spin.func1" || !strings.HasPrefix(g.CreatedBy, "godeep/programs/coreutils.spin") {
+		g.Where != "godeep/apps/coreutils.spin.func1" || !strings.HasPrefix(g.CreatedBy, "godeep/apps/coreutils.spin") {
 		t.Fatalf("bad parse: %+v", g)
 	}
 	if gs[0].PID != -1 {

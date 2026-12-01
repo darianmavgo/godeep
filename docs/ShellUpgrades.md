@@ -1,12 +1,12 @@
 # Shell Upgrades for `godeep`
 
-An assessment of existing shells and shell libraries written in Go as potential upgrades to `godeep`'s current custom shell ([`programs/sh/`](../programs/sh/)).
+An assessment of existing shells and shell libraries written in Go as potential upgrades to `godeep`'s current custom shell ([`apps/sh/`](../apps/sh/)).
 
 ---
 
 ## 1. Current State & `godeep` Constraints
 
-Today, `godeep` runs its own custom Go shell in [`programs/sh/`](../programs/sh/) (used by both the local console/desktop terminals and `sshd`). It already supports pipelines (`|`), redirections (`>`, `>>`, `<`), background jobs (`&`), `&&`/`||`/`;`, variables (`$VAR`), and basic scripting (`if`/`for`/`while` in `programs/sh/script.go`).
+Today, `godeep` runs its own custom Go shell in [`apps/sh/`](../apps/sh/) (used by both the local console/desktop terminals and `sshd`). It already supports pipelines (`|`), redirections (`>`, `>>`, `<`), background jobs (`&`), `&&`/`||`/`;`, variables (`$VAR`), and basic scripting (`if`/`for`/`while` in `apps/sh/script.go`).
 
 Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints**:
 1. **No `os/exec` or `fork`/`exec`:** Commands run in-process as supervised goroutine groups (`proc.Spawn` / `proc.Proc`), not external POSIX binaries.
@@ -35,7 +35,7 @@ Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints
 ### What `godeep` gains immediately
 - **Real POSIX / Bash compatibility:** Command substitution `$(...)`, arithmetic `$((1+2))`, arrays, parameter expansion (`${VAR:-default}`), heredocs (`<<EOF`), subshells, `trap`, `local`, functions, and proper quoting/escaping.
 - **Clean capability hooks (no `os/exec` needed):**
-  - `interp.ExecHandlers(...)` → dispatch commands to `programs/sh` builtins and `prog.Lookup` via `proc.Spawn(ctx, ...)`.
+  - `interp.ExecHandlers(...)` → dispatch commands to `apps/sh` builtins and `prog.Lookup` via `proc.Spawn(ctx, ...)`.
   - `interp.OpenHandler(...)` & `interp.ReadDirHandler(...)` → route file redirections and globs directly through `env.FS` (`*vfs.NS`).
   - `interp.StdIO(in, out, err)` → bind directly to `p.Stdin` / `p.Stdout` / `env.TTY` (per-`Proc`, no global `os.Stdin`).
   - `runner.Run(ctx, file)` → native `context.Context` cancellation for `^C` and `kill`.
@@ -49,13 +49,13 @@ Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints
 
 ## 4. Recommended Phased Upgrade Plan
 
-### Phase 1: Interactive UX in `kernel/tty` + `programs/sh` (Zero new deps)
+### Phase 1: Interactive UX in `kernel/tty` + `apps/sh` (Zero new deps)
 - **Tab completion:** Complete builtin/program names and `VOLUME:PATH` filenames from `*vfs.NS`.
 - **History search (`Ctrl-R`):** Incremental reverse search over `kernel/tty`'s 100-line history.
-- **Aliases & prompt customization:** Support `alias` and `PS1` in `programs/sh`.
+- **Aliases & prompt customization:** Support `alias` and `PS1` in `apps/sh`.
 
 ### Phase 2: Replace the parser/interpreter with `mvdan.cc/sh/v3`
-- Wire `mvdan.cc/sh/v3/syntax` + `mvdan.cc/sh/v3/interp` into `programs/sh`, keeping all existing `godeep` builtins (`ps`, `lsdev`, `desktop`, `pbcopy`, `pbpaste`, `adt`, `enable`, etc.).
+- Wire `mvdan.cc/sh/v3/syntax` + `mvdan.cc/sh/v3/interp` into `apps/sh`, keeping all existing `godeep` builtins (`ps`, `lsdev`, `desktop`, `pbcopy`, `pbpaste`, `adt`, `enable`, etc.).
 - Route `ExecHandler` → `proc.Spawn`, `OpenHandler`/`ReadDirHandler` → `*vfs.NS`, and `StdIO` → `Proc` stdio.
 - Unlock full POSIX/Bash scripting (`$(...)`, `$((...))`, heredocs, functions, globs) across both the desktop terminals and `sshd`.
 

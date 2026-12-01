@@ -69,7 +69,7 @@ What is Go worth as an OS kernel?
 
 | # | Tool | Status | Notes |
 |---|---|---|---|
-| 1 | **GoFar** | early, has some merit | Pure Go web browser (`programs/gofar`, `docs/gofar.md`) |
+| 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/gofar.md`) |
 | 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/TargetMyMac.md`) |
@@ -428,7 +428,7 @@ The tradeoff: in exchange for this rule, there's no context-switch cost and no k
 
 ## 7. Write your own program
 
-Programs are compiled into the kernel image. Let's read the one that ships as an example: `programs/hello/hello.go`.
+Programs are compiled into the kernel image. Let's read the one that ships as an example: `apps/hello/hello.go`.
 
 ```go
 package hello
@@ -492,7 +492,7 @@ func countdown(ctx context.Context, p *proc.Proc) error {
 The program is linked in with one line in `kernel/kernel.go`:
 
 ```go
-_ "godeep/programs/hello"
+_ "godeep/apps/hello"
 ```
 
 Run it:
@@ -518,8 +518,8 @@ You can see both of your goroutines: `main` blocked receiving from the channel, 
 
 Make a new program in four steps:
 
-1. Create `programs/<yourname>/<yourname>.go` with an `init()` that calls `prog.Register`.
-2. Add `_ "godeep/programs/<yourname>"` to the imports in `kernel/kernel.go`.
+1. Create `apps/<yourname>/<yourname>.go` with an `init()` that calls `prog.Register`.
+2. Add `_ "godeep/apps/<yourname>"` to the imports in `kernel/kernel.go`.
 3. Run `make macapp` and try it.
 4. Run `make parallels` to try it on bare metal.
 
@@ -596,8 +596,8 @@ Every arrow after the hardware is a Go channel. That's the "concurrency layer": 
 | `kernel/proc/proc.go` | `Proc`, `Table`, `Spawn`, `Kill`, `p.Go`, panic containment, process reaping |
 | `kernel/proc/goroutines.go` | `Snapshot()`: parses the runtime's goroutine dump for `ps` |
 | `kernel/tty/tty.go` | line discipline: echo, backspace, ^C, typeahead |
-| `programs/sh/` | the shell and its builtins (`ps.go` is the `ps` command) |
-| `programs/initd/` | PID 1 |
+| `apps/sh/` | the shell and its builtins (`ps.go` is the `ps` command) |
+| `apps/initd/` | PID 1 |
 | `board/virt/` | arm64 board: RAM layout, PL011 serial driver, timer, idle, RNG, power-off |
 | `board/hosted/console.go` | the same interface on top of macOS stdin/stdout |
 
@@ -626,7 +626,7 @@ kernel/              portable core: never imports board/*
 drivers/             portable host-tested drivers (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, parallels/fwcfg)
 fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (read/write), rofs
 net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
-programs/            initd, sh, sshd (SSH + SFTP v3), wasm (wazero WASI), coreutils, hello
+apps/            initd, sh, sshd (SSH + SFTP v3), wasm (wazero WASI), coreutils, hello
 examples/wasm/       sample WASI preview 1 Go programs
 board/virt/          Parallels (`board/virt`) arm64 board  (//go:build godeep && arm64 && !applem1), the default
 board/applem1/       Apple M1 Pro MacBook Pro board (//go:build godeep && arm64 && applem1)
@@ -654,7 +654,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make parallels` | boot `bin/godeep-arm64/godeep-applem1.img` on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
 | `make check-applem1` | headless Mac image boot + fault-screen tests (stages 1 & 3) |
 | `make native` | host tests + Mac image + `check-applem1` + install to the Mac's godeep ESP (`DRY=1` to preview) |
-| `make keys` | generate/copy dev SSH keys into `programs/sshd/keys/` (gitignored) |
+| `make keys` | generate/copy dev SSH keys into `apps/sshd/keys/` (gitignored) |
 | `make ssh` | SSH into godeep on `127.0.0.1:$(SSH_PORT)` (supports `CMD='...'`) |
 | `make wasm` | build `examples/wasm/*` for WASI preview 1 → `bin/wasm/*.wasm` |
 | `make push` | `scp` `bin/wasm/$(WASM).wasm` into godeep `ram:/` |
@@ -689,7 +689,7 @@ See [`docs/architecture.md`](docs/architecture.md) for the original plan and cur
 - **Phase 2 ◐:** `proc`, `cap.Net`, `vfs`, and `klog` are built; `ipc` (named ports) and narrower per-process capability scoping remain.
 - **Phase 3 ◐:** per-Proc volume namespace (`ram:`, `host:`, block disks/partitions), writable `memfs`/`fat`/`ninep`, read-only `ext4`, and rich shell builtins are built; `/proc` and shell pipes (`ls | cat`) remain.
 - **Phase 4 ✅ (Parallels) / ◐ (Mac):** DMA, IRQ bridge, `devmgr`, PCIe/NVMe (read/write), xHCI USB (keyboard, mouse, hubs, mass storage, CDC-ECM Ethernet), virtio-net/rng/9p, gVisor TCP/IP + DHCP/DNS/TLS, `sshd` + SFTP, and `ramfb`/`simplefb` work on Parallels; Apple Silicon native drivers are written for nearly every block (UART, AIC2, DART, ASC/RTKit, SMC, ANS2, DWC3, PCIe, DCP, AGX, Wi-Fi/Bluetooth, audio, camera, Neural Engine, Thunderbolt, …) but mostly not yet booted natively; status in [`docs/TargetMyMac.md`](docs/TargetMyMac.md) §2 and §3.6.
-- **Phase 5 ✅:** dynamic WASI preview 1 WebAssembly programs run as ordinary Procs via `wazero` (`programs/wasm`), pushed via SFTP or run straight from `host:`.
+- **Phase 5 ✅:** dynamic WASI preview 1 WebAssembly programs run as ordinary Procs via `wazero` (`apps/wasm`), pushed via SFTP or run straight from `host:`.
 - **Phase 6 ◐:** panic containment is built; per-process resource quotas and arm64 SMP bring-up (`-smp > 1`) remain.
 
 Documentation (full index in [`docs/README.md`](docs/README.md)):
