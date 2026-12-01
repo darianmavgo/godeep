@@ -255,7 +255,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-			acioDev.hold(root, n, false)
+			acioDev.hold(root, n) // off until enable acio / godeep.acio
 		case isp.Compatible, isp.CompatibleBase:
 			n.Name = "isp0"
 			if c, err := isp.ConfigFromFDT(fn); err != nil {
@@ -263,7 +263,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-			ispDev.hold(root, n, false)
+			ispDev.hold(root, n) // off until enable isp / godeep.isp
 		case ane.Compatible, ane.CompatibleBase:
 			n.Name = "ane0"
 			if c, err := ane.ConfigFromFDT(fn); err != nil {
@@ -271,7 +271,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-			aneDev.hold(root, n, false)
+			aneDev.hold(root, n) // off until enable ane / godeep.ane
 		case media.CompatAVD, media.CompatAVDLegacy:
 			if c, err := media.ConfigFromFDT(fn, media.KindAVD); err != nil {
 				n.Config = err
@@ -303,9 +303,9 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-			// Off by default: godeep.agx starts it at boot, `enable agx`
-			// later (features.go). godeep.noagx, the old opt-out, wins.
-			agxDev.hold(root, n, bootArg(root, "godeep.noagx"))
+			// Off by default: godeep.agx / `enable agx` (features.go).
+			// Crashed the 2026-12-01 native boot in handoff; keep it opt-in.
+			agxDev.hold(root, n)
 		case dcp.Compatible, dcp.CompatibleBase:
 			n.Name = "dcp0"
 			var mode image.Point
@@ -317,7 +317,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-			dcpDev.hold(root, n, false) // off by default: enable dcp, godeep.dcp
+			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)
@@ -345,7 +345,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				}
 			}
 			n.Config = c
-			pcieDev.hold(root, n, false) // off by default: enable pcie, godeep.pcie
+			pcieDev.hold(root, n) // off until enable pcie / godeep.pcie
 		case dwc3.Compatible:
 			c, err := dwc3.ConfigFromFDT(fn)
 			if err != nil {
