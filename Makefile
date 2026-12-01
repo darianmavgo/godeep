@@ -48,7 +48,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh webbrowser webbrowser-all hot-webbrowser
+.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -86,18 +86,18 @@ hosted: keys
 	go build -o bin/godeep-hosted ./cmd/godeep-hosted
 	./bin/godeep-hosted
 
-webbrowser:
-	CGO_ENABLED=0 go build -o bin/webbrowser ./cmd/webbrowser
+gofar:
+	CGO_ENABLED=0 go build -o bin/gofar ./cmd/gofar
 
-hot-webbrowser:
-	air -c .air.webbrowser.toml
+hot-gofar:
+	air -c .air.gofar.toml
 
-webbrowser-all:
-	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/webbrowser-darwin-arm64      ./cmd/webbrowser
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/webbrowser-windows-amd64.exe ./cmd/webbrowser
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/webbrowser-windows-arm64.exe ./cmd/webbrowser
-	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/webbrowser-linux-amd64       ./cmd/webbrowser
-	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/webbrowser-linux-arm64       ./cmd/webbrowser
+gofar-all:
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/gofar-darwin-arm64      ./cmd/gofar
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/gofar-windows-amd64.exe ./cmd/gofar
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/gofar-windows-arm64.exe ./cmd/gofar
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/gofar-linux-amd64       ./cmd/gofar
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/gofar-linux-arm64       ./cmd/gofar
 
 kernel: keys
 	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep

@@ -17,16 +17,16 @@ import (
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
-	"godeep/programs/webbrowser"
+	"godeep/programs/gofar"
 )
 
 func init() {
 	builtins["browse"] = builtin{
-		"browse URL|PATH: pure-Go web browser and default local file renderer (j/k scroll, q/Esc quit)",
+		"browse URL|PATH: open with GoFar (j/k scroll, q/Esc quit)",
 		browseCmd,
 	}
 	builtins["open"] = builtin{
-		"open PATH|URL: open a local file or URL with the default webbrowser renderer",
+		"open PATH|URL: open a local file or URL with GoFar",
 		browseCmd,
 	}
 }
@@ -54,14 +54,14 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		return fetchURL(fctx, env, u)
 	}
 
-	doc, err := webbrowser.Open(ctx, target, readLocal, fetch)
+	doc, err := gofar.Open(ctx, target, readLocal, fetch)
 	if err != nil {
 		return err
 	}
 
 	disp, _, err := findDisplay(env)
 	if err != nil {
-		return webbrowser.RenderText(env.out(), doc)
+		return gofar.RenderText(env.out(), doc)
 	}
 
 	var keys <-chan byte
@@ -73,7 +73,7 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 	}
 
-	return webbrowser.RenderDisplay(ctx, disp, keys, doc)
+	return gofar.RenderDisplay(ctx, disp, keys, doc)
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {

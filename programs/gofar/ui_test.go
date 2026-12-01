@@ -1,4 +1,4 @@
-package webbrowser
+package gofar
 
 import (
 	"encoding/json"

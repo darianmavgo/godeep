@@ -25,10 +25,10 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
 	_ "godeep/programs/coreutils"
+	_ "godeep/programs/gofar"
 	_ "godeep/programs/hello"
 	"godeep/programs/initd"
 	"godeep/programs/sh"
-	_ "godeep/programs/webbrowser"
 )
 
 const Version = "0.1.0"

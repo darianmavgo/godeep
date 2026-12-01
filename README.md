@@ -65,7 +65,7 @@ What is Go worth as an OS kernel?
 
 | # | Tool | Status | Notes |
 |---|---|---|---|
-| 1 | **Web browser** | early, has some merit | Pure Go. No cool name yet: GoDeepWeb? (`programs/webbrowser`, `docs/webbrowser.md`) |
+| 1 | **GoFar** | early, has some merit | Pure Go web browser (`programs/gofar`, `docs/gofar.md`) |
 | 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/TargetMyMac.md`) |

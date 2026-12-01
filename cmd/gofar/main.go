@@ -1,5 +1,5 @@
-// Command webbrowser is the standalone cross-platform pure-Go web browser and
-// local file renderer. It builds with CGO_ENABLED=0 for macOS (darwin/arm64),
+// Command gofar is GoFar, the standalone cross-platform pure-Go web browser
+// and local file renderer. It builds with CGO_ENABLED=0 for macOS (darwin/arm64),
 // Windows 11 (windows/amd64, windows/arm64), and Linux (linux/amd64, linux/arm64).
 //
 // Run with no arguments or --gui to open the Chromium-style Web Components
@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"os"
 
-	"godeep/programs/webbrowser"
+	"godeep/programs/gofar"
 )
 
 func main() {
@@ -30,18 +30,18 @@ func main() {
 			// Fall back to an ephemeral port if the default port is already in use.
 			ln, err = net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "webbrowser: %v\n", err)
+				fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
 				os.Exit(1)
 			}
 		}
 		url := "http://" + ln.Addr().String()
-		fmt.Printf("GoDeep WebBrowser GUI running at %s\n", url)
+		fmt.Printf("GoFar running at %s\n", url)
 		if !*noOpen {
 			openAppWindow(url)
 		}
-		h := webbrowser.NewHTTPHandler(os.ReadFile, webbrowser.DefaultHTTPFetch)
+		h := gofar.NewHTTPHandler(os.ReadFile, gofar.DefaultHTTPFetch)
 		if err := http.Serve(ln, h); err != nil {
-			fmt.Fprintf(os.Stderr, "webbrowser: %v\n", err)
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
 			os.Exit(1)
 		}
 		return
@@ -52,13 +52,13 @@ func main() {
 		if i > 0 {
 			fmt.Println()
 		}
-		doc, err := webbrowser.Open(ctx, target, os.ReadFile, webbrowser.DefaultHTTPFetch)
+		doc, err := gofar.Open(ctx, target, os.ReadFile, gofar.DefaultHTTPFetch)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "webbrowser: %s: %v\n", target, err)
+			fmt.Fprintf(os.Stderr, "gofar: %s: %v\n", target, err)
 			os.Exit(1)
 		}
-		if err := webbrowser.RenderText(os.Stdout, doc); err != nil {
-			fmt.Fprintf(os.Stderr, "webbrowser: %v\n", err)
+		if err := gofar.RenderText(os.Stdout, doc); err != nil {
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
 			os.Exit(1)
 		}
 	}

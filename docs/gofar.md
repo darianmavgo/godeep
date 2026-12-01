@@ -1,6 +1,6 @@
-# Pure-Go Web Browser & Unified Script Engine (`godeep`)
+# GoFar
 
-This document outlines the architecture, pure-Go (`CGO_ENABLED=0`, `GOOS=godeep GOARCH=arm64`) dependency landscape, and engine design for a plugin-free web browser and universal document viewer in `godeep`.
+GoFar is godeep's pure-Go web browser. This document outlines its architecture, dependency landscape (`CGO_ENABLED=0`, `GOOS=godeep GOARCH=arm64`), and engine design: a plugin-free browser and universal document viewer.
 
 The target environment has **no `cgo`**, **no `os/exec`**, and **no dynamic plugins**. Every decoder, layout engine, database, and script runtime must compile as pure Go and render directly into `godeep`'s `pkg/ca` layer tree and `kernel/gpu` surfaces, while respecting `context.Context` cancellation and capability-based I/O (`cap.Net`, `vfs.NS`).
 
@@ -11,7 +11,7 @@ The target environment has **no `cgo`**, **no `os/exec`**, and **no dynamic plug
 Below is a curated dependency manifest for a pure-Go browser/viewer app. Packages marked **(in `go.mod`)** are already present in `godeep`.
 
 ```go
-package webbrowser
+package gofar
 
 import (
 	// --- HTML, CSS, DOM, Text Shaping & Vector Graphics ---
@@ -243,4 +243,4 @@ The table below compares **Shell scripting**, **Python**, **JavaScript (ES 2026)
 | **Memory & State** | Short-lived process env; state in files/pipes | Garbage-collected heap (refcount + cycle GC) | Garbage-collected heap (generational/concurrent GC) | Garbage-collected heap (generational/concurrent GC) | Bounded page cache + durable B-Tree on disk/VFS |
 | **Pure-Go Implementation Maturity** | **Excellent**: `mvdan.cc/sh/v3` (already in `godeep`) | **Partial**: `go.starlark.net` (subset), `go-python/gpython` (partial 3.4) | **Low**: No complete pure-Go ES2026 engine yet (`goja` is ~ES5.1 + partial ES6+) | **Medium**: `goja` covers ES5.1–ES6 partially; QuickJS-NG on `wazero` covers ES2023+ in pure Go | **Excellent**: `modernc.org/sqlite` (`ccgo`) and `ncruces/go-sqlite3` (`wazero`) |
 | **Implementation Effort in Go (from scratch)** | Medium (~20–40k LOC) | Large (~100k+ LOC + stdlib) | Very Large (~200k+ LOC + Intl/Temporal + Web APIs) | Large (~120k+ LOC for JS core + ~150k+ LOC for DOM/Web APIs) | Large (~150k+ LOC for full planner + B-Tree + WAL) |
-| **Role in `godeep` Browser** | Automation, dev tools, `sh` integration | Extensions, data/ML notebooks, scripting | Future-proof web apps & modern JS standards | Running ~90% of today's real-world web | Local storage, history, bookmarks, IndexedDB/OPFS backing, structured DOM/VFS queries |
+| **Role in GoFar** | Automation, dev tools, `sh` integration | Extensions, data/ML notebooks, scripting | Future-proof web apps & modern JS standards | Running ~90% of today's real-world web | Local storage, history, bookmarks, IndexedDB/OPFS backing, structured DOM/VFS queries |

@@ -1,8 +1,7 @@
-// Package webbrowser implements godeep's built-in pure-Go web browser and
-// default local file renderer. It compiles with CGO_ENABLED=0 for
-// GOOS=godeep, darwin/arm64, windows/amd64, windows/arm64, linux/amd64, and
-// linux/arm64.
-package webbrowser
+// Package gofar is GoFar, godeep's pure-Go web browser and default local
+// file renderer. It compiles with CGO_ENABLED=0 for GOOS=godeep,
+// darwin/arm64, windows/amd64, windows/arm64, linux/amd64, and linux/arm64.
+package gofar
 
 import (
 	"bytes"
@@ -34,8 +33,8 @@ import (
 
 func init() {
 	prog.Register(prog.Program{
-		Name:  "webbrowser",
-		Usage: "webbrowser URL|PATH: pure-Go browser and default local file renderer",
+		Name:  "gofar",
+		Usage: "gofar URL|PATH: GoFar, the pure-Go browser and default local file renderer",
 		Main:  mainProc,
 	})
 }
@@ -95,7 +94,7 @@ func Open(
 	fetchHTTP func(ctx context.Context, u string) ([]byte, error),
 ) (*Document, error) {
 	if target == "" {
-		return nil, errors.New("webbrowser: empty target")
+		return nil, errors.New("gofar: empty target")
 	}
 	var (
 		raw []byte
@@ -104,17 +103,17 @@ func Open(
 	switch {
 	case strings.HasPrefix(target, "http://") || strings.HasPrefix(target, "https://"):
 		if fetchHTTP == nil {
-			return nil, errors.New("webbrowser: network fetch unavailable")
+			return nil, errors.New("gofar: network fetch unavailable")
 		}
 		raw, err = fetchHTTP(ctx, target)
 	case strings.HasPrefix(target, "file://"):
 		if readLocal == nil {
-			return nil, errors.New("webbrowser: local filesystem unavailable")
+			return nil, errors.New("gofar: local filesystem unavailable")
 		}
 		raw, err = readLocal(strings.TrimPrefix(target, "file://"))
 	default:
 		if readLocal == nil {
-			return nil, errors.New("webbrowser: local filesystem unavailable")
+			return nil, errors.New("gofar: local filesystem unavailable")
 		}
 		raw, err = readLocal(target)
 	}
@@ -753,7 +752,7 @@ func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "godeep-webbrowser/0.1")
+	req.Header.Set("User-Agent", "GoFar/0.1")
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
@@ -763,7 +762,7 @@ func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
 }
 
 // mainProc is the godeep kernel prog.Program entry point. It renders content
-// piped on Stdin (e.g. `cat index.html | webbrowser index.html`). For direct
+// piped on Stdin (e.g. `cat index.html | gofar index.html`). For direct
 // VFS/URL access with GPU rendering, use the shell `open` or `browse` builtins.
 func mainProc(_ context.Context, p *proc.Proc) error {
 	target := "stdin"

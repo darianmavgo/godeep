@@ -10,7 +10,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md
 | [`ParallelsImitateNative.md`](ParallelsImitateNative.md) | Current | Native-parity boot on Parallels (`make parallels BOOTARGS=godeep.native`; the old `parallelsmax`/`parallelsnative` targets are merged into `make parallels`) |
 | [`GUI.md`](GUI.md) | Current | Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop architecture |
 | [`GUI_ideas.md`](GUI_ideas.md) | Active notes | Desktop UI & compositor ideas and next steps |
-| [`webbrowser.md`](webbrowser.md) | Design & reference | Pure-Go web browser dependencies (top 50 image formats, video, PDF, SQLite3, HTML), unified multi-dialect script engine, and language comparison |
+| [`gofar.md`](gofar.md) | Design & reference | GoFar, the pure-Go web browser: dependencies (top 50 image formats, video, PDF, SQLite3, HTML), unified multi-dialect script engine, and language comparison |
 | [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
 | [`DevTools.md`](DevTools.md) | Assessment + probe | Delve on godeep (live over Parallels' GDB stub, proven 2026-11-30; `dlv core` post-mortem; in-kernel options), `go test` via `-exec`/kexec, and every `go` command and help topic rated for godeep |
 | [`GoToolchain.md`](GoToolchain.md) | Active roadmap | Per-tool dependencies and `goos-godeep-goarch-arm64` modifications needed to run the Go toolchain inside `godeep` |

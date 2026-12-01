@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GoDeep WebBrowser</title>
+<title>GoFar</title>
 <style>
   :root {
     --chrome-bg: #1e1f29;
@@ -409,7 +409,7 @@ class GdViewport extends HTMLElement {
   renderNewTab() {
     const shortcuts = [
       { label: 'README.md', target: 'README.md', desc: 'Local Markdown' },
-      { label: 'docs/webbrowser.md', target: 'docs/webbrowser.md', desc: 'Browser Architecture' },
+      { label: 'docs/gofar.md', target: 'docs/gofar.md', desc: 'GoFar architecture' },
       { label: 'go.mod', target: 'go.mod', desc: 'Module Manifest' },
       { label: 'example.com', target: 'https://example.com', desc: 'Web Page' }
     ];
@@ -431,7 +431,7 @@ class GdViewport extends HTMLElement {
         .card-title { font-size: 14px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
         .card-desc { font-size: 12px; color: var(--muted); }
       </style>
-      <h1>GoDeep WebBrowser</h1>
+      <h1>GoFar</h1>
       <p>Pure-Go default renderer for local files (HTML, Images, PDF, SQLite3, Text) and the Web</p>
       <div class="grid">
         ${shortcuts.map(s => `
