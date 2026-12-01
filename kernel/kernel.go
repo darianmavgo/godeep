@@ -25,6 +25,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
 	_ "godeep/programs/coreutils"
+	_ "godeep/programs/gocmd"
 	_ "godeep/programs/gofar"
 	_ "godeep/programs/hello"
 	"godeep/programs/initd"

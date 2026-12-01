@@ -4,6 +4,7 @@
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
 #   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
+#   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
 #   make ssh                   ssh into godeep (hosted: localhost:$(SSH_PORT))
@@ -264,7 +265,11 @@ parallels-setup:
 # Serial console: bin/parallels/serial.sock (e.g. `nc -U bin/parallels/serial.sock`).
 SCENARIO ?= desktop
 LOOK     ?= 1
+# parallelsmax shows the VM. prlctl start does not open Parallels Desktop,
+# so a fullscreen startup view never appears until the app is launched.
 .PHONY: parallelsmax parallels-data
+parallelsmax: PD_SHOW=1
+parallelsmax: LOOK=0
 parallelsmax: parallels
 
 # Create and attach a 128 MiB Mac-layout NVMe disk (with GODEEPDATA FAT32) to
@@ -294,6 +299,7 @@ parallels: image efiboot
 	  mcopy -o -i "$$(ls $(PD_DISK)/*.hds)" bin/parallels/godeep.mode ::/godeep.mode; \
 	else mdel -i "$$(ls $(PD_DISK)/*.hds)" ::/godeep.mode 2>/dev/null; true; fi
 	prlctl start $(PD_VM)
+	@if [ "$(PD_SHOW)" = 1 ]; then open -a "Parallels Desktop"; fi
 	@if [ "$(LOOK)" != 0 ]; then go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/$(SCENARIO).look $(if $(APPROVE),-approve) || \
 	  echo "parallels: look found problems: bin/parallels/look/latest/report.md"; fi
 
