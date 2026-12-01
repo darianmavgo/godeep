@@ -2,6 +2,45 @@
 
 A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
 
+[![Windows 11 Debug App](https://img.shields.io/badge/Windows_11_Debug_App-Download_Page-7aa2f7?style=for-the-badge&logo=windows11&logoColor=white)](https://darianmavgo.github.io/godeep/)
+[![Latest Debug Binaries](https://img.shields.io/badge/Releases-debug--latest-9ece6a?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)
+
+---
+
+## Windows 11 Debug App (Install in 10 Seconds)
+
+Receive live screen video (MJPEG), kernel `dmesg` logs, and goroutine stack dumps from a bare-metal Mac running `godeep` — plus run remote commands over QUIC (`qlink`). No Go toolchain or WSL required.
+
+### Option 1 — One-Line PowerShell Install (Recommended)
+
+Open **PowerShell** on Windows 11 and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
+```
+
+This automatically:
+1. Detects **x64** or **ARM64** and downloads `logrecv.exe` and `qlink.exe` into `%LOCALAPPDATA%\godeep\bin` (and adds it to your User `PATH`).
+2. Creates a **GoDeep Debug Dashboard** shortcut on your Desktop.
+3. Prints your Windows PC's LAN IP ready to pass to the Mac (`godeep.debughost=<WINDOWS_IP>:5642`).
+
+### Option 2 — Direct `.exe` Downloads
+
+| App | What it does | Windows 11 (x64 / Intel & AMD) | Windows 11 (ARM64 / Snapdragon) |
+|---|---|---|---|
+| **`logrecv.exe`** | Live web dashboard (`http://localhost:5643`) + log/screenshot receiver (`:5642`) | [Download `logrecv-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-amd64.exe) | [Download `logrecv-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-arm64.exe) |
+| **`qlink.exe`** | Remote QUIC shell, logs & screenshot client (`:5640`) | [Download `qlink-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-amd64.exe) | [Download `qlink-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-arm64.exe) |
+
+> Prefer a visual download page or macOS/Linux binaries? Visit the **[GoDeep Download Page](https://darianmavgo.github.io/godeep/)** or **[All Release Assets (`debug-latest`)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)** (or build locally with `make debug-dist`).
+
+### Quick Start on Windows 11
+
+1. Double-click **GoDeep Debug Dashboard** on your Desktop (or run `logrecv` in PowerShell) and allow Windows Defender Firewall on **Private networks**.
+2. Open **[http://localhost:5643](http://localhost:5643)** in your browser.
+3. Boot `godeep` on your Mac with `godeep.debughost=<WINDOWS_IP>:5642` (and optionally `godeep.ssdwrites` to also persist logs to internal `GODEEPDATA:`). Live logs, screenshots, and goroutine dumps appear automatically.
+
+---
+
 ## Design goals
 
 **Pure Go.** Get speed, responsiveness and stability by:
@@ -27,7 +66,7 @@ What is Go worth as an OS kernel?
 | # | Tool | Status | Notes |
 |---|---|---|---|
 | 1 | **Web browser** | early, has some merit | Pure Go. No cool name yet: GoDeepWeb? (`programs/webbrowser`, `docs/webbrowser.md`) |
-| 2 | **Network debugger service** | very early, not yet deployable | Gets logs and screenshots from the OS to the dev station easily |
+| 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/TargetMyMac.md`) |
 | 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped after Parallels quickly gave better results (`docs/Parallels.md`) |
