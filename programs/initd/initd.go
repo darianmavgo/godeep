@@ -11,11 +11,19 @@ import (
 
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
+	"godeep/kernel/fdt"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
 	"godeep/programs/sh"
 	"godeep/programs/sshd"
 )
+
+// consoleDesktop reports whether PID 1 should take the console for the
+// graphical desktop. godeep.nodesktop leaves the console shell on the
+// serial port (make check types its steps there, then starts the desktop).
+func consoleDesktop(bootargs string) bool {
+	return !fdt.HasArg(bootargs, "godeep.nodesktop")
+}
 
 func Main(env sh.Env, version string) proc.Main {
 	return func(ctx context.Context, p *proc.Proc) error {
@@ -45,8 +53,9 @@ func Main(env sh.Env, version string) proc.Main {
 		}
 		// Launch the graphical desktop (with a terminal ready inside) by default
 		// whenever a display device is present. Exiting the desktop (Super+Q)
-		// falls through to the console shell below.
-		if waitForDisplay(ctx, env.Dev, 500*time.Millisecond) {
+		// falls through to the console shell below. godeep.nodesktop skips
+		// this so the console shell is the serial prompt.
+		if consoleDesktop(fdt.Bootargs(env.DeviceTree)) && waitForDisplay(ctx, env.Dev, 500*time.Millisecond) {
 			d := env.Table.Spawn(ctx, p.PID, proc.Spec{
 				Name:   "desktop",
 				Args:   []string{"-c", "desktop"},

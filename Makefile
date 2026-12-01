@@ -313,14 +313,15 @@ PD_SSH  = ssh $(subst -p $(SSH_PORT),-p 22,$(SSH_OPTS))
 ssh-parallels: $(SSH_DIR)/id_ed25519
 	$(PD_SSH) root@$(PD_IP) $(CMD)
 
-# Every test that confirms the GoDeep VM: boot (no visual pass yet), the
-# serial suite in tools/pdcheck/parallels.steps, ssh to the VM, a desktop
-# screenshot, then the desktop visual scenario. LOOK=0 skips that scenario.
+# Every test that confirms the GoDeep VM: boot with the console shell on
+# the serial port (godeep.nodesktop; the suite starts the desktop itself),
+# tools/pdcheck/parallels.steps, ssh to the VM, a desktop screenshot, then
+# the desktop visual scenario. LOOK=0 skips that scenario.
 # `make check` is the same command.
 PD_LOAD = $(shell echo "$(PD_CPUS) - 0.5" | bc)
 check: check-parallels
 check-parallels:
-	$(MAKE) parallels LOOK=0
+	$(MAKE) parallels LOOK=0 BOOTARGS="$(BOOTARGS) godeep.nodesktop"
 	PD_CPUS='$(PD_CPUS)' PD_LOAD='$(PD_LOAD)' \
 	  go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
 	    -file tools/pdcheck/parallels.steps

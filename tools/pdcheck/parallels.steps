@@ -1,5 +1,7 @@
-# Parallels functionality suite. `make check` boots the GoDeep VM and runs
-# every line here, then the desktop visual scenario (tools/pdlook).
+# Parallels functionality suite. `make check` boots the GoDeep VM with the
+# console shell on this serial port (godeep.nodesktop) and runs every line
+# here, then the desktop visual scenario (tools/pdlook). The desktop line
+# below is what puts windows on the screen.
 # ${PD_CPUS} and ${PD_LOAD} come from the Makefile.
 #
 # A line is CMD=>WANT. The command is typed on the serial console and the
