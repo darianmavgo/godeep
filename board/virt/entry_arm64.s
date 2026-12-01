@@ -2,12 +2,12 @@
 
 #include "textflag.h"
 
-// Boot entry for QEMU virt, shaped for Apple Silicon too.
+// Boot entry for arm64 virt (Parallels Desktop), shaped for Apple Silicon too.
 //
 // Replaces TamaGo's arm64 cpuinit (build tag linkcpuinit) to:
-//   1. keep the device tree the boot loader passes in x0 (QEMU Image boot,
+//   1. keep the device tree the boot loader passes in x0 (Linux Image boot,
 //      m1n1, U-Boot booti), copying it out of the way of the Go heap;
-//   2. enter at EL2 (QEMU virtualization=on, m1n1) and drop to EL1, which
+//   2. enter at EL2 (EL2 boot / m1n1) and drop to EL1, which
 //      TamaGo's version can't do (it only handles EL1 and EL3).
 
 // FDT copy area: the first 2MB of the DMA region (see mem.go).

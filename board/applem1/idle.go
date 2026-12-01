@@ -26,7 +26,7 @@ import (
 // about 1,500 wake-ups a second instead of spinning.
 //
 // When AIC2 lands, this becomes board/virt's WFI + timer-deadline version.
-// Under QEMU TCG (tools/fakem1n1) WFE doesn't sleep, so it still spins there.
+// Under software emulation WFE may not sleep.
 
 const (
 	// Upper bound on one idle call, so the runtime re-checks regularly.

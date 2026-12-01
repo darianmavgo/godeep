@@ -9,7 +9,7 @@
 // that Recv reads, and are dropped (counted) when nobody keeps up.
 //
 // Interrupts or polling: by default the driver waits on its interrupt line.
-// With Options.Poll it polls instead (used under HVF, where QEMU 11.1.x's WFI
+// With Options.Poll it polls instead (used under HVF, where the HVF WFI
 // bug makes device interrupts spin the idle vCPU), quickly while traffic
 // flows and slowly when idle.
 package net

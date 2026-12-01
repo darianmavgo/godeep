@@ -22,10 +22,10 @@ How drivers are structured, and the four kernel pieces every driver sits on. The
 - `Load32`/`Store32`: acquire/release access to words a device shares. Poll a completion's phase bit with `Load32` (a plain load can be hoisted out of the loop, or the rest of the entry read before the flag); hand an entry over with `Store32` after writing its body. The only `unsafe` outside `board/*` and `kernel/dev`.
 - `IOMMU` interface:
   - `Map(buf, dir) → iova`. Devices get the IOVA, never `Phys`.
-  - `Identity` is the IOMMU for machines without one (QEMU virt).
+  - `Identity` is the IOMMU for machines without one (Parallels (`board/virt`)).
   - An Apple **DART** implementation is still to do.
 
-On QEMU virt, the top 512 MB of `-m 4G` (`0x1_2000_0000`) is the DMA region. `RamSize` hands the Go heap only the first 3.5 GB, and the board maps the region as normal memory. See it with `dmastat`.
+On Parallels (`board/virt`), the top 512 MB of `-m 4G` (`0x1_2000_0000`) is the DMA region. `RamSize` hands the Go heap only the first 3.5 GB, and the board maps the region as normal memory. See it with `dmastat`.
 
 ### 2. `kernel/irq`: the interrupt bridge
 
@@ -37,7 +37,7 @@ unmasks it
 ```
 
 - **Oneshot pattern:** the line stays masked from dispatch until the driver calls `Done`, so level-triggered lines can't re-fire before their driver runs. Several interrupts before the driver runs coalesce into one event (buffer size 1).
-- `Controller` is the hardware interface: GICv3 on QEMU virt (`board/virt/board.go`), AIC2 on M1 (to do).
+- `Controller` is the hardware interface: GICv3 on Parallels (`board/virt`) (`board/virt/board.go`), AIC2 on M1 (to do).
 - `irqstat` shows per-line counts and service time. `irqlat` measures timer-deadline → driver-goroutine latency, using the physical timer.
 
 Measured on this Mac:
@@ -63,7 +63,7 @@ Measured on this Mac:
 - **Bus drivers** add what they discover: `d.Add(Node)` registers a device and starts its driver under `devmgr`, like the boot-time ones (idempotent by name). `drivers/pci` adds one per function, compatible `pciclass,CCSSPP`, so drivers bind by class.
 - `lsdev [NAME...]` shows every device (or those whose name starts with NAME), its state, PID, restarts, IRQs, registers and service info.
 
-Drivers on QEMU virt today:
+Drivers on Parallels (`board/virt`) today:
 
 | Device | Driver | What it does |
 |---|---|---|
@@ -71,17 +71,17 @@ Drivers on QEMU virt today:
 | `rtc` | `arm,pl031` | wall clock; the board also seeds Go's clock from it at boot |
 | `virtio_mmio@…` | `virtio,mmio` | probe only: names a virtio device no driver claims |
 | `rng0` | `virtio,device4` | virtio-rng: seeds the board's random generator (`crypto/rand`) at start, `Read` for more |
-| `share0` | `virtio,device9` | virtio-9p: mounts QEMU's host share as the volume named by its tag (`host:`) |
+| `share0` | `virtio,device9` | virtio-9p: mounts Parallels' host share as the volume named by its tag (`host:`) |
 | `usbdisk0` | `godeep,usb-storage` | a USB stick the xHCI driver found (behind hubs too): a `block.Device` + `block.Writer` (`READ(10)`/`WRITE(10)` + `REQUEST SENSE` recovery) |
 | `usbnet0` | `godeep,usb-ecm` | USB CDC-ECM Ethernet adapter (`-device usb-net`, tested via `make check-usbnet`): publishes a `netdev.NIC` |
-| `fbcon` | `godeep,fbcon` | the framebuffer console's state: size, history, scroll position, pointer, selection (QEMU: ramfb; the Mac: m1n1's framebuffer) |
+| `fbcon` | `godeep,fbcon` | the framebuffer console's state: size, history, scroll position, pointer, selection (Parallels: ramfb; the Mac: m1n1's framebuffer) |
 | `net0` | `virtio,device1` | virtio-net: publishes a `netdev.NIC`; `netd` runs the TCP/IP stack on it (`ifconfig`, `sshd`). Interrupts, or polled under HVF |
 | `ptimer` | `arm,armv8-ptimer-probe` | interrupt-latency probe |
-| `pcie@10000000` | `pci-host-ecam-generic` | scans the bus, assigns BARs, adds `nvme0` and `xhci0` (QEMU adds a default PCI NIC only when no `-netdev` is given; the Makefile gives one, on virtio-mmio) |
+| `pcie@10000000` | `pci-host-ecam-generic` | scans the bus, assigns BARs, adds `nvme0` and `xhci0` (Parallels adds a default PCI NIC only when no `-netdev` is given; the Makefile gives one, on virtio-mmio) |
 | `nvme0` | `pciclass,010802` | polled NVMe (read & write); publishes a `block.Device`/`block.Writer` for `lsblk`, `ls`, `cat`, `write`, `cp` |
 | `xhci0` | `pciclass,0c0330` | polled USB host; HID boot keyboards type into the console, mice publish `input` events (`evtest`), hubs/storage/CDC-ECM add child devices |
 
-On the Mac image (`board/applem1`): `watchdog@2922b0000` (`apple,t6000-wdt`), `hid-transport@0` (`apple,spi-hid-transport`: the keyboard and trackpad), `idle` (the board's WFE idle statistics), and on QEMU only, `serial@…` (`arm,pl011` input).
+On the Mac image (`board/applem1`): `watchdog@2922b0000` (`apple,t6000-wdt`), `hid-transport@0` (`apple,spi-hid-transport`: the keyboard and trackpad), `idle` (the board's WFE idle statistics), and on Parallels only, `serial@…` (`arm,pl011` input).
 
 ## Input
 
@@ -120,11 +120,11 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 | **TamaGo** `arm64/gic` | `DisableInterrupt` read-modify-writes `GICD_ICENABLER` (write-1-to-clear, reads back all enabled bits), so disabling one line disabled the whole bank of 32. The first keystroke silently disabled the power button. | `board/virt` writes the single bit. Worth reporting upstream. |
 | godeep `board/virt` idle | The runtime passes `until = 0` for "no timer pending"; idle treated it as "already due" and returned, so with no timers the scheduler spun. | Treat 0 as "sleep up to `maxIdle`". |
 | godeep `kernel/proc` | `pprof.Do` resets the *caller's* labels to the context's afterwards, so `Spawn` relabeled its caller as the new process. | A launcher goroutine sets labels for the child from birth (`goWithLabels`). |
-| **QEMU 11.1.x HVF** | After the first device interrupt (SPI), every WFI returns immediately, and an idle VM burns 100% of a host core. Guest state is clean (`ISR_EL1=0`, GIC idle, timer armed); TCG is fine. Appears to be QEMU issue 959 ("Fix WFI halting to stop idle vCPU spinning"). | Under HVF, `board/virt` polls the UART (`UARTMode = "poll"`), so normal use raises no device interrupts. Timer interrupts don't trigger it. Revisit when Homebrew's QEMU includes the fix. |
+| **Parallels 11.1.x HVF** | After the first device interrupt (SPI), every WFI returns immediately, and an idle VM burns 100% of a host core. Guest state is clean (`ISR_EL1=0`, GIC idle, timer armed); TCG is fine. Appears to be Parallels issue 959 ("Fix WFI halting to stop idle vCPU spinning"). | Under HVF, `board/virt` polls the UART (`UARTMode = "poll"`), so normal use raises no device interrupts. Timer interrupts don't trigger it. Revisit when Homebrew's Parallels includes the fix. |
 
 ## Where driver code lives
 
-- **`drivers/<vendor>/<device>`** holds portable packages with no build tags, so they're host-tested. They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/qemu/fwcfg`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
+- **`drivers/<vendor>/<device>`** holds portable packages with no build tags, so they're host-tested. They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
   - Device-tree resolution that's specific to a driver lives with it and is host-tested (`spihid.ConfigFromFDT`, `pci.ConfigFromFDT`, `pmgr.FromFDT`); boards call it and put the result in `Node.Config`.
   - Tests model the hardware: an `mmio.Fake` with `OnRead`/`OnWrite` hooks (power domains that turn on, FIFOs, an NVMe controller executing commands from DMA memory, an SPI keyboard and trackpad sending packets and receiving the multitouch write, an xHCI controller with a USB keyboard and mouse).
 - **`kernel/mmio`:** drivers use `Regs`.
@@ -135,5 +135,5 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 
 ## Next drivers this enables
 
-- **QEMU virt:** ✅ virtio-rng (real entropy), virtio-net (with gVisor's netstack and `sshd`, `docs/SSHServer.md`), virtio-9p (`host:`), `ramfb`/`simplefb`, PCIe/NVMe (read & write), and xHCI USB hubs, mass storage (read & write) and CDC-ECM Ethernet (`usb-net`). Next QEMU-testable and reusable on the Mac: SDHCI, virtio-gpu 2D.
+- **Parallels (`board/virt`):** ✅ virtio-rng (real entropy), virtio-net (with gVisor's netstack and `sshd`, `docs/SSHServer.md`), virtio-9p (`host:`), `ramfb`/`simplefb`, PCIe/NVMe (read & write), and xHCI USB hubs, mass storage (read & write) and CDC-ECM Ethernet (`usb-net`). Next Parallels-testable and reusable on the Mac: SDHCI, virtio-gpu 2D.
 - **M1:** Samsung debug UART (`drivers/apple/uart`), ASC mailbox (`rtkit.Mailbox`) and a hardware check of `kernel/rtkit`, then SMC (power-off, power button, lid, battery), the first RTKit client; then ANS2 (with SART) under `drivers/nvme`'s command layer; DART (`dma.IOMMU`); DWC3 USB-C gadget/host; AIC2 (`irq.Controller`) to replace polling.

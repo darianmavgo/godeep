@@ -1,4 +1,4 @@
-// Package p9 drives a virtio 9P transport (virtio device ID 9): QEMU's
+// Package p9 drives a virtio 9P transport (virtio device ID 9): virtio-9p
 // host directory sharing (-fsdev local,... -device virtio-9p-device,
 // mount_tag=host). It mounts the share with fs/ninep and publishes it as a
 // volume named by its tag, so the shell reads host:/path.
@@ -27,7 +27,7 @@ const DeviceID = 9
 // FeatureMountTag: the configuration holds the share's tag.
 const FeatureMountTag = 1
 
-// MSize is the largest 9P message (QEMU accepts up to several MB).
+// MSize is the largest 9P message (servers accept up to several MB).
 const MSize = 128 << 10
 
 const rpcTimeout = 10 * time.Second

@@ -5,11 +5,10 @@ import (
 	"testing"
 )
 
-// testdata/qemu-virt.dtb: qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=...
-// -m 4G -device virtio-rng-device
+// testdata/virt.dtb: arm64 virt machine DTB (GICv3, PL011, PL031, PL061, virtio-mmio)
 func load(t *testing.T) *Node {
 	t.Helper()
-	b, err := os.ReadFile("testdata/qemu-virt.dtb")
+	b, err := os.ReadFile("testdata/virt.dtb")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,7 +19,7 @@ func load(t *testing.T) *Node {
 	return root
 }
 
-func TestQEMUVirt(t *testing.T) {
+func TestVirtDTB(t *testing.T) {
 	root := load(t)
 	byCompat := map[string]*Node{}
 	root.Walk(func(n *Node) {
@@ -79,7 +78,7 @@ func TestRejectsGarbage(t *testing.T) {
 	if _, err := Parse(make([]byte, 64)); err == nil {
 		t.Fatal("accepted zeros")
 	}
-	b, _ := os.ReadFile("testdata/qemu-virt.dtb")
+	b, _ := os.ReadFile("testdata/virt.dtb")
 	if _, err := Parse(b[:100]); err == nil {
 		t.Fatal("accepted truncated tree")
 	}

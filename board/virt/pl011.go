@@ -36,7 +36,7 @@ func (u *PL011) reg(off uintptr) *uint32 {
 	return (*uint32)(unsafe.Pointer(u.Base + off))
 }
 
-// Init enables the UART (QEMU's PL011 only transmits when UARTEN and TXE are set).
+// Init enables the UART (PL011 only transmits when UARTEN and TXE are set).
 func (u *PL011) Init() {
 	atomic.StoreUint32(u.reg(uartCR), crUARTEN|crTXE|crRXE)
 }

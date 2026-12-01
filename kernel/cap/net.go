@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// Net is the authority to use a network: listen and dial. On QEMU and the
+// Net is the authority to use a network: listen and dial. On Parallels and the
 // Mac it is backed by godeep's TCP/IP stack (net/netstack); in the hosted
 // build, by the host's sockets.
 type Net interface {

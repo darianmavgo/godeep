@@ -45,7 +45,7 @@ const (
 var (
 	screen      simplefb.Early
 	bootStage   int
-	uartBase    uint64 // PL011 (QEMU) or Apple s5l-uart (godeep.uart / m1n1 HV)
+	uartBase    uint64 // PL011 or Apple s5l-uart (godeep.uart / m1n1 HV)
 	uartIsApple bool
 	uartReady   bool // mapped (final tables live)
 
@@ -216,7 +216,7 @@ func lateFault(pc uintptr) {
 	arm64.DefaultExceptionHandler(pc)
 }
 
-// uartPut writes to the PL011 (QEMU's m1n1 stand-in) or the Apple s5l-uart
+// uartPut writes to the PL011 or the Apple s5l-uart
 // (when godeep.uart is set, e.g. under m1n1's hypervisor), so the console is
 // mirrored to the serial port.
 // nosplit: the boot log calls it from Hwinit0 (no goroutine yet).

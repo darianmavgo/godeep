@@ -102,14 +102,14 @@ func TestScanEarlyM1n1(t *testing.T) {
 	}
 }
 
-func TestScanEarlyQEMUVirt(t *testing.T) {
-	blob, err := os.ReadFile("testdata/qemu-virt.dtb")
+func TestScanEarlyVirtDTB(t *testing.T) {
+	blob, err := os.ReadFile("testdata/virt.dtb")
 	if err != nil {
 		t.Fatal(err)
 	}
 	e := ScanEarly(blob)
 	if e.HasFB {
-		t.Error("QEMU virt has no framebuffer, found one")
+		t.Error("virt.dtb has no framebuffer, found one")
 	}
 	if e.UART != 0x0900_0000 {
 		t.Errorf("uart = %#x, want 0x9000000", e.UART)

@@ -69,7 +69,7 @@ What is Go worth as an OS kernel?
 | 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/TargetMyMac.md`) |
-| 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped after Parallels quickly gave better results (`docs/Parallels.md`) |
+| 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. Parallels was dropped after Parallels quickly gave better results (`docs/Parallels.md`) |
 | 6 | **Filesystem** | maybe | FAT32 and ext4 come first; SQLite as a filesystem is an option |
 
 ## How it differs from a classic OS
@@ -157,18 +157,18 @@ That's the whole OS running as a Mac process (with `sshd` listening on `127.0.0.
 ### Option B: bare metal in a VM
 
 ```sh
-make qemu
+make parallels
 ```
 
 ```
-booting godeep arm64... (quit QEMU: Ctrl-A then X, or type halt)
+booting godeep arm64... (quit Parallels: Ctrl-A then X, or type halt)
 godeep 0.1.0 (tamago/arm64, go1.27.4-X:simd, GOMAXPROCS=1)
-board: qemu-virt; entered at EL1; linux,dummy-virt, device tree from boot loader (...)
+board: virt; entered at EL1; linux,dummy-virt, device tree from boot loader (...)
 type 'help' for commands
 godeep$
 ```
 
-This is a real arm64 Linux-style kernel image (`bin/godeep-arm64.img`, built from `bin/godeep-arm64.elf`). QEMU boots it on its `virt` machine with a device tree in `x0` using your Mac's hardware virtualization (`-accel hvf -cpu host`), with no Linux and no macOS underneath; Go's runtime *is* the kernel. It boots in about a second and uses almost no CPU while idle.
+This is a real arm64 Linux-style kernel image (`bin/godeep-arm64.img`, built from `bin/godeep-arm64.elf`). Parallels boots it on its `virt` machine with a device tree in `x0` using your Mac's hardware virtualization (`-accel hvf -cpu host`), with no Linux and no macOS underneath; Go's runtime *is* the kernel. It boots in about a second and uses almost no CPU while idle.
 
 From another terminal, you can also log in over SSH (`make ssh`, or `make ssh CMD=ps`) or push WebAssembly programs (`make push`, then run `ram:/hello.wasm` in the shell).
 
@@ -176,22 +176,22 @@ Other ways to run it:
 
 | Command | What it runs |
 |---|---|
-| `make hot` | `make qemu` with automatic rebuild & clean reboot whenever `.go`/`.s` files change (`Ctrl-A x` quits, `Ctrl-A r` reboots now) |
-| `make qemu QEMU_DISPLAY=cocoa` | shows the `ramfb` framebuffer console in a macOS window (with USB mouse pointer, scrollback, select/paste) |
-| `make qemu-applem1` | the Mac image (`bin/godeep-applem1.img`) on QEMU `sbsa-ref` via `tools/fakem1n1` (TCG) |
-| `make qemu ARCH=amd64` | the x86-64 kernel on QEMU `microvm`. Slower to boot: QEMU emulates an Intel CPU on Apple Silicon |
-| `make qemu ACCEL=tcg` | the arm64 kernel without hardware acceleration (for Linux or Intel hosts) |
+| `make hot` | `make parallels` with automatic rebuild & clean reboot whenever `.go`/`.s` files change (`Ctrl-A x` quits, `Ctrl-A r` reboots now) |
+| `make parallels` | shows the `ramfb` framebuffer console in a macOS window (with USB mouse pointer, scrollback, select/paste) |
+| `make parallels` | the Mac image (`bin/godeep-applem1.img`) on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
+| `make parallels` | the x86-64 kernel on Parallels `microvm`. Slower to boot: Parallels emulates an Intel CPU on Apple Silicon |
+| `make parallels` | the arm64 kernel without hardware acceleration (for Linux or Intel hosts) |
 
 To get out of the VM:
 
 | From | Do | What happens |
 |---|---|---|
 | inside godeep | type `halt` | powers off immediately |
-| the QEMU window | press **Ctrl-A**, then **X** | QEMU quits immediately |
-| **another terminal** | `make stop` | presses the VM's **power button**: godeep kills every process, reports any that won't exit, and powers off. If the guest doesn't respond within 5 s, it falls back to killing QEMU |
-| another terminal | `make kill` | kills QEMU immediately (SIGKILL) |
+| the Parallels window | press **Ctrl-A**, then **X** | Parallels quits immediately |
+| **another terminal** | `make stop` | presses the VM's **power button**: godeep kills every process, reports any that won't exit, and powers off. If the guest doesn't respond within 5 s, it falls back to killing Parallels |
+| another terminal | `make kill` | kills Parallels immediately (SIGKILL) |
 
-`make stop` finds the VM through `bin/qemu-arm64.pid` and the control socket `bin/qmp-arm64.sock`, which `make qemu` creates. It also finds VMs started some other way, by matching QEMU's command line. The hosted build shuts down the same clean way on `SIGTERM` (e.g. `kill <pid>`).
+`make stop` finds the VM through `bin/parallels-arm64.pid` and the control socket `bin/qmp-arm64.sock`, which `make parallels` creates. It also finds VMs started some other way, by matching Parallels' command line. The hosted build shuts down the same clean way on `SIGTERM` (e.g. `kill <pid>`).
 
 > Everything below works the same in every mode. One difference to notice: hosted shows `GOMAXPROCS=10` (your Mac's cores), and the VM shows `GOMAXPROCS=1` (one virtual CPU; TamaGo doesn't start extra arm64 cores yet).
 
@@ -517,7 +517,7 @@ Make a new program in four steps:
 1. Create `programs/<yourname>/<yourname>.go` with an `init()` that calls `prog.Register`.
 2. Add `_ "godeep/programs/<yourname>"` to the imports in `kernel/kernel.go`.
 3. Run `make hosted` and try it.
-4. Run `make qemu` to try it on bare metal.
+4. Run `make parallels` to try it on bare metal.
 
 Ideas to practice with:
 - **`primes N`:** a pipeline of goroutines, one filter per prime (the classic Go prime sieve). Watch `ps -g` while it runs.
@@ -537,7 +537,7 @@ Rules for program code:
 ### Boot sequence (bare metal, arm64)
 
 ```
-QEMU virt (HVF) → loads bin/godeep-arm64.img with DTB in x0, jumps to entry_arm64.s
+Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64.img with DTB in x0, jumps to entry_arm64.s
   → board/virt entry_arm64.s: self-relocation, optional EL2→EL1 drop, DTB copy, early identity map
   → board/virt Hwinit0 (kernel/pgtable): 4-level 48-bit page tables
   → TamaGo arm64 runtime start → board/virt Hwinit1: caches, generic timer, PL011 UART,
@@ -555,7 +555,7 @@ QEMU virt (HVF) → loads bin/godeep-arm64.img with DTB in x0, jumps to entry_ar
 
 ### The arm64 board (`board/virt`)
 
-TamaGo ships arm64 CPU support (boot, MMU, exceptions, timers, interrupt controller) but **no board for QEMU's `virt` machine**, so godeep has its own. A TamaGo board is a small package that fills in hooks the Go runtime links against with `//go:linkname`:
+TamaGo ships arm64 CPU support (boot, MMU, exceptions, timers, interrupt controller) but **no board for Parallels Desktop (`board/virt`)**, so godeep has its own. A TamaGo board is a small package that fills in hooks the Go runtime links against with `//go:linkname`:
 
 | Runtime hook | What `board/virt` provides |
 |---|---|
@@ -565,12 +565,12 @@ TamaGo ships arm64 CPU support (boot, MMU, exceptions, timers, interrupt control
 | `Nanotime` | reads the arm64 generic timer |
 | `Printk` | sends runtime output (`println`, panics) to the UART (and `ramfb` when present) |
 | `InitRNG`, `GetRandomData` | AES-CTR DRBG; seeded from boot counter early, then mixed with 64 bytes of host entropy once `drivers/virtio/rng` starts (`lsdev rng0`) |
-| `Exit` | PSCI `SYSTEM_OFF`, which is why `halt` closes QEMU |
+| `Exit` | PSCI `SYSTEM_OFF`, which is why `halt` closes Parallels |
 
 Two details are worth knowing:
 
-- **Idle sleeps instead of spinning.** When every goroutine is blocked, the Go runtime calls the board's idle hook with the next timer deadline. godeep arms the CPU's virtual timer for that deadline and executes `WFI` (wait for interrupt). Under HVF, QEMU puts the virtual CPU to sleep until the timer fires. An idle godeep VM uses about 1.5–2% of one Mac core; without this it used 100%.
-- **Entropy at boot.** Before `drivers/virtio/rng` initializes, the DRBG is seeded only from the boot-time counter. On QEMU `virt`, `virtio-rng-device` mixes real host entropy shortly after boot (`lsdev rng0` reports `seeded crypto/rand`). On `board/applem1`, hardware entropy isn't wired yet.
+- **Idle sleeps instead of spinning.** When every goroutine is blocked, the Go runtime calls the board's idle hook with the next timer deadline. godeep arms the CPU's virtual timer for that deadline and executes `WFI` (wait for interrupt). Under HVF, Parallels puts the virtual CPU to sleep until the timer fires. An idle godeep VM uses about 1.5–2% of one Mac core; without this it used 100%.
+- **Entropy at boot.** Before `drivers/virtio/rng` initializes, the DRBG is seeded only from the boot-time counter. On Parallels `virt`, `virtio-rng-device` mixes real host entropy shortly after boot (`lsdev rng0` reports `seeded crypto/rand`). On `board/applem1`, hardware entropy isn't wired yet.
 
 The x86-64 target (`ARCH=amd64`) uses TamaGo's ready-made `microvm` board instead, through `board/microvm`.
 
@@ -578,7 +578,7 @@ The x86-64 target (`ARCH=amd64`) uses TamaGo's ready-made `microvm` board instea
 
 ```
 you press 'p'
-  → QEMU puts the byte in the virtual PL011 serial port (COM1 on amd64)
+  → Parallels puts the byte in the virtual PL011 serial port (COM1 on amd64)
   → uart0 goroutine (polls every 5 ms) reads it → sends on a channel
   → tty goroutine receives it, echoes 'p', adds it to the current line
   → Enter: tty sends the finished line on another channel
@@ -622,16 +622,16 @@ kernel/              portable core: never imports board/*
   cap/, netdev/      capability interfaces (cap.Net) and NIC abstraction
   input/, klog/      HID/pointer events, keymaps, 64 KB kernel log ring
   rtkit/             Apple RTKit coprocessor protocol engine
-drivers/             portable host-tested drivers (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, qemu/fwcfg)
+drivers/             portable host-tested drivers (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, parallels/fwcfg)
 fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (read/write), rofs
 net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
 programs/            initd, sh, sshd (SSH + SFTP v3), wasm (wazero WASI), coreutils, hello
 examples/wasm/       sample WASI preview 1 Go programs
-board/virt/          QEMU virt arm64 board  (//go:build tamago && arm64), the default
+board/virt/          Parallels (`board/virt`) arm64 board  (//go:build tamago && arm64), the default
 board/applem1/       Apple M1 Pro MacBook Pro board (//go:build tamago && arm64 && applem1)
-board/microvm/       QEMU microvm x86-64    (//go:build tamago && amd64)
+board/microvm/       Parallels microvm x86-64    (//go:build tamago && amd64)
 board/hosted/        host-OS shims          (//go:build !tamago)
-tools/               mkimage, mkdisk, qemucheck, hot, fakem1n1, m1n1boot, ninepd, scripts
+tools/               mkimage, mkdisk, pdcheck, hot, fakem1n1, m1n1boot, ninepd, scripts
 third_party/tamago/  vendored TamaGo v1.27.4 (see GODEEP_PATCHES.md)
 docs/                design, driver, SSH, two-computer, and Mac bring-up docs (see docs/README.md)
 CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
@@ -645,22 +645,22 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make hosted` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`) |
 | `make kernel` | build `bin/godeep-arm64.elf` with TamaGo (`ARCH=amd64` for x86-64) |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
-| `make qemu` | build, then boot in QEMU (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, `QEMU_DISPLAY=cocoa`) |
-| `make hot` | `make qemu` with automatic rebuild and clean reboot on `.go`/`.s` changes |
-| `make check-virt` | headless QEMU `virt` integration suite (NVMe, FAT/ext4, USB kbd/mouse/hub/storage, ramfb, rng, net, SSH/SFTP, WASM, 9P, pprof, usbnet) |
-| `make check-usbnet` | headless QEMU `virt` test using USB CDC-ECM (`usb-net`) as sole NIC |
-| `make qemu-applem1` | boot `bin/godeep-applem1.img` on QEMU `sbsa-ref` via `tools/fakem1n1` (TCG) |
+| `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
+| `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
+| `make check-virt` | headless Parallels `virt` integration suite (NVMe, FAT/ext4, USB kbd/mouse/hub/storage, ramfb, rng, net, SSH/SFTP, WASM, 9P, pprof, usbnet) |
+| `make check-usbnet` | headless Parallels `virt` test using USB CDC-ECM (`usb-net`) as sole NIC |
+| `make parallels` | boot `bin/godeep-applem1.img` on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
 | `make check-applem1` | headless Mac image boot + fault-screen tests (stages 1 & 3) |
 | `make native` | host tests + Mac image + `check-applem1` + install to the Mac's godeep ESP (`DRY=1` to preview) |
 | `make keys` | generate/copy dev SSH keys into `programs/sshd/keys/` (gitignored) |
 | `make ssh` | SSH into godeep on `127.0.0.1:$(SSH_PORT)` (supports `CMD='...'`) |
 | `make wasm` | build `examples/wasm/*` for WASI preview 1 → `bin/wasm/*.wasm` |
 | `make push` | `scp` `bin/wasm/$(WASM).wasm` into godeep `ram:/` |
-| `make stop` | from another terminal: power godeep off cleanly, falling back to killing QEMU |
-| `make kill` | from another terminal: kill QEMU immediately |
+| `make stop` | from another terminal: power godeep off cleanly, falling back to killing Parallels |
+| `make kill` | from another terminal: kill Parallels immediately |
 | `make clean` | delete `bin/` |
 
-Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted`, then confirm on bare metal with `make qemu` / `make hot` / `make check-virt`.
+Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted`, then confirm on bare metal with `make parallels` / `make hot` / `make check-virt`.
 
 ---
 
@@ -669,25 +669,25 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 | Symptom | Fix |
 |---|---|
 | `make kernel`: `go: no such file` / wrong toolchain | TamaGo isn't at `~/tamago-go/bin/go`. Build it (step 1) or pass `TAMAGO=...`. |
-| `-accel hvf` error (e.g. `HV_UNSUPPORTED`, `HV_DENIED`) | HVF needs an Apple Silicon Mac and a QEMU with the hypervisor entitlement (Homebrew's has it). Elsewhere, use `make qemu ACCEL=tcg`. |
-| `make qemu ARCH=amd64` is slow to boot | Expected: your Mac emulates the x86 CPU. Use the default arm64 target for daily work. |
-| amd64: QEMU stops after `Booting from ROM..` with no output | The microvm VM needs **at least 3 GB RAM** (`-m 3G`, already in the Makefile). With less, the kernel's stack lands in missing memory. |
-| The VM uses a full CPU core while idle | Under HVF this is a QEMU 11.1.x bug that fires after a device interrupt; godeep avoids it by polling the UART there (see `docs/DriverModel.md`). Otherwise, check that `board/virt` sets `goos.Idle = idle` and that QEMU uses `gic-version=3`. |
-| ^C quit QEMU instead of stopping my program | You ran QEMU by hand without `signal=off`. Use `make qemu`. |
-| Can't exit QEMU | **Ctrl-A**, then **X**, or type `halt`. From another terminal: `make stop` (or `make kill`). |
-| `make stop` says "no response from the guest" | Expected on `ARCH=amd64`: godeep doesn't handle the x86 (ACPI) power button yet, so it falls back to SIGTERM. On arm64 it means godeep is hung; the fallback still stops QEMU. |
+| `-accel hvf` error (e.g. `HV_UNSUPPORTED`, `HV_DENIED`) | HVF needs an Apple Silicon Mac and a Parallels with the hypervisor entitlement (Homebrew's has it). Elsewhere, use `make parallels`. |
+| `make parallels` is slow to boot | Expected: your Mac emulates the x86 CPU. Use the default arm64 target for daily work. |
+| amd64: Parallels stops after `Booting from ROM..` with no output | The microvm VM needs **at least 3 GB RAM** (`-m 3G`, already in the Makefile). With less, the kernel's stack lands in missing memory. |
+| The VM uses a full CPU core while idle | Under HVF this is a Parallels 11.1.x bug that fires after a device interrupt; godeep avoids it by polling the UART there (see `docs/DriverModel.md`). Otherwise, check that `board/virt` sets `goos.Idle = idle` and that Parallels uses `gic-version=3`. |
+| ^C quit Parallels instead of stopping my program | You ran Parallels by hand without `signal=off`. Use `make parallels`. |
+| Can't exit Parallels | **Ctrl-A**, then **X**, or type `halt`. From another terminal: `make stop` (or `make kill`). |
+| `make stop` says "no response from the guest" | Expected on `ARCH=amd64`: godeep doesn't handle the x86 (ACPI) power button yet, so it falls back to SIGTERM. On arm64 it means godeep is hung; the fallback still stops Parallels. |
 | A process won't die after `kill` | One of its goroutines ignores `ctx` (see section 6). `ps -g PID` shows where it's stuck. |
-| Debugging a crash during boot | Use `ACCEL=tcg` and add `-d int,cpu_reset,guest_errors` to `QEMU_FLAGS`. That logs exceptions with the PC (arm64) or a `Triple fault` with the RIP (amd64). |
+| Debugging a crash during boot | Check the serial console output and `bin/parallels/look/latest/report.md` from `make parallels`. |
 
 ---
 
 ## 11. Roadmap
 
 See [`docs/architecture.md`](docs/architecture.md) for the original plan and current status:
-- **Phase 1 ✅:** boots on QEMU `virt` (arm64, HVF), QEMU `microvm` (amd64), hosted macOS/Linux, and natively on Apple M1 Pro (`board/applem1`, with framebuffer console, keyboard, trackpad, WFE idle, and watchdog).
+- **Phase 1 ✅:** boots on Parallels `virt` (arm64, HVF), Parallels `microvm` (amd64), hosted macOS/Linux, and natively on Apple M1 Pro (`board/applem1`, with framebuffer console, keyboard, trackpad, WFE idle, and watchdog).
 - **Phase 2 ◐:** `proc`, `cap.Net`, `vfs`, and `klog` are built; `ipc` (named ports) and narrower per-process capability scoping remain.
 - **Phase 3 ◐:** per-Proc volume namespace (`ram:`, `host:`, block disks/partitions), writable `memfs`/`fat`/`ninep`, read-only `ext4`, and rich shell builtins are built; `/proc` and shell pipes (`ls | cat`) remain.
-- **Phase 4 ✅ (QEMU) / ◐ (Mac):** DMA, IRQ bridge, `devmgr`, PCIe/NVMe (read/write), xHCI USB (keyboard, mouse, hubs, mass storage, CDC-ECM Ethernet), virtio-net/rng/9p, gVisor TCP/IP + DHCP/DNS/TLS, `sshd` + SFTP, and `ramfb`/`simplefb` work on QEMU; Apple Silicon native drivers are written for nearly every block (UART, AIC2, DART, ASC/RTKit, SMC, ANS2, DWC3, PCIe, DCP, AGX, Wi-Fi/Bluetooth, audio, camera, Neural Engine, Thunderbolt, …) but mostly not yet booted natively; status in [`docs/TargetMyMac.md`](docs/TargetMyMac.md) §2 and §3.6.
+- **Phase 4 ✅ (Parallels) / ◐ (Mac):** DMA, IRQ bridge, `devmgr`, PCIe/NVMe (read/write), xHCI USB (keyboard, mouse, hubs, mass storage, CDC-ECM Ethernet), virtio-net/rng/9p, gVisor TCP/IP + DHCP/DNS/TLS, `sshd` + SFTP, and `ramfb`/`simplefb` work on Parallels; Apple Silicon native drivers are written for nearly every block (UART, AIC2, DART, ASC/RTKit, SMC, ANS2, DWC3, PCIe, DCP, AGX, Wi-Fi/Bluetooth, audio, camera, Neural Engine, Thunderbolt, …) but mostly not yet booted natively; status in [`docs/TargetMyMac.md`](docs/TargetMyMac.md) §2 and §3.6.
 - **Phase 5 ✅:** dynamic WASI preview 1 WebAssembly programs run as ordinary Procs via `wazero` (`programs/wasm`), pushed via SFTP or run straight from `host:`.
 - **Phase 6 ◐:** panic containment is built; per-process resource quotas and arm64 SMP bring-up (`-smp > 1`) remain.
 

@@ -12,13 +12,13 @@ import (
 
 func read_midr() uint64
 
-// OnAppleHVF reports whether the vCPU is an Apple core, i.e. QEMU is running
+// OnAppleHVF reports whether the vCPU is an Apple core under Apple HVF.
 // us under Hypervisor.framework (-accel hvf -cpu host).
 func OnAppleHVF() bool { return read_midr()>>24&0xff == 0x61 }
 
 // UARTMode is how the console receives input: "irq" or "poll".
 //
-// Under HVF, QEMU 11.1.x has a WFI bug (QEMU issue 959, "Fix WFI halting to
+// Under HVF, some hypervisors have a WFI wakeup bug (
 // stop idle vCPU spinning"): after the first device interrupt, every WFI
 // returns immediately and an idle VM burns a full host core, although the
 // guest has nothing pending (ISR_EL1=0, GIC idle, timer armed). Polling the
@@ -26,7 +26,7 @@ func OnAppleHVF() bool { return read_midr()>>24&0xff == 0x61 }
 // mode is used everywhere else (TCG, future hosts and hardware).
 var UARTMode = "irq"
 
-// uart0IRQ is the console UART's interrupt: QEMU virt's, or the tree's
+// uart0IRQ is the console UART's interrupt: default virt or the tree's
 // (NewBoard).
 var uart0IRQ = UART0_IRQ
 

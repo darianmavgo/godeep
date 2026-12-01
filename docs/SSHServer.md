@@ -1,13 +1,13 @@
 # An SSH server on godeep, and developing through it
 
-This document lists the steps to run an SSH server on godeep with `golang.org/x/crypto/ssh`, first on QEMU and then on the MacBook Pro, and how development changes once you can `ssh godeep`.
+This document lists the steps to run an SSH server on godeep with `golang.org/x/crypto/ssh`, first on Parallels and then on the MacBook Pro, and how development changes once you can `ssh godeep`.
 
 It builds on `docs/ReUsingGVisor.md` §2 (the netstack) and `docs/Using2Computers.md` (the PC as dev host, the Mac as target).
 
-## Status (2026-11-26): steps 1–4 built and running on QEMU
+## Status (2026-11-26): steps 1–4 built and running on Parallels
 
 ```sh
-make qemu          # boots with virtio-net + virtio-rng; sshd listens on the guest's port 22
+make parallels          # boots with virtio-net + virtio-rng; sshd listens on the guest's port 22
 make ssh           # (another terminal) ssh -p 2222 root@127.0.0.1, with the dev key from make keys
 make ssh CMD=ps    # one command
 make hosted        # the hosted build serves the same sshd on 127.0.0.1:2222 (host sockets)
@@ -16,13 +16,13 @@ make check-virt    # headless: ... rng seeds crypto/rand, ifconfig, ssh ps / lsd
 
 | Piece | Where | Notes |
 |---|---|---|
-| virtio-mmio transport + split virtqueue | `drivers/virtio/mmio` (`transport.go`, `queue.go`), `virtiotest` model | modern (version 2) only: QEMU needs `-global virtio-mmio.force-legacy=false` |
+| virtio-mmio transport + split virtqueue | `drivers/virtio/mmio` (`transport.go`, `queue.go`), `virtiotest` model | modern (version 2) only: Parallels needs `-global virtio-mmio.force-legacy=false` |
 | virtio-rng | `drivers/virtio/rng` | seeds `board/virt`'s DRBG (`mixSeed`) at start; `lsdev rng0` says `seeded crypto/rand` |
 | virtio-net | `drivers/virtio/net` | publishes a `netdev.NIC`; interrupts under TCG, polled under HVF (2 ms busy, 20 ms idle; idle cost measured ~2% of a host core, unchanged) |
 | TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; no `net.SocketFunc` global |
 | network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; hosted uses host sockets |
 | sshd | `programs/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect, stdin EOF doesn't kill `exec`; `FuzzPreAuth` |
-| checks | `tools/qemucheck` `local:` steps | `check-virt` passes under HVF (polled) and TCG (irq); `check-usbnet` exercises SSH over USB CDC-ECM (`usb-net`) |
+| checks | `tools/pdcheck` `local:` steps | `check-virt` passes under HVF (polled) and TCG (irq); `check-usbnet` exercises SSH over USB CDC-ECM (`usb-net`) |
 
 Since then (2026-11-26): **sftp/scp** (`programs/sshd/sftp.go`, onto writable volumes like `ram:` and writable FAT), **WASM programs** pushed with scp and run without a reboot (`programs/wasm`, `make push`), **DHCP (with lease renewal) + DNS + HTTPS** (embedded Mozilla TLS roots via `x509roots/fallback`), **9P** (`drivers/virtio/p9`, `fs/ninep` read/write, and `tools/ninepd` TCP 9P2000.L host server), **USB CDC-ECM** (`drivers/usb/xhci/ecm.go`, `make check-usbnet`), the **kernel log** (`dmesg`, `ssh godeep dmesg`), and **profiles** (`ssh godeep pprof heap > heap.pb.gz`), all tested in `check-virt`.
 
@@ -51,9 +51,9 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 - `x/crypto/ssh` is pure Go and runs on TamaGo unchanged. The work is everything around it: a link, real entropy, keys, and connecting a session to godeep's shell.
 - **The shell needs almost no changes.** `sh.Env` carries a `*tty.TTY`, and `tty.New(in <-chan byte, out io.Writer, echo bool)` takes any byte channel. An SSH session channel *is* a byte stream, so each session gets its own `tty.TTY` and its own `sh`, the same way the console does.
 - **SSH doesn't need TCP/IP.** `ssh.NewServerConn` takes a `net.Conn`, and the OpenSSH client can run over any byte pipe (`ProxyCommand`). So there are two ways to reach godeep:
-  - **IP:** virtio-net + gVisor netstack on QEMU, and later DWC3 gadget Ethernet (CDC-ECM) over the Mac's USB-C cable (milestone M4).
+  - **IP:** virtio-net + gVisor netstack on Parallels, and later DWC3 gadget Ethernet (CDC-ECM) over the Mac's USB-C cable (milestone M4).
   - **A serial line:** SSH over a UART, through `ProxyCommand`. On the Mac this works under m1n1's hypervisor, which forwards the guest UART to the PC as `/dev/ttyACM1`. That's SSH on real hardware **before** the DWC3 driver exists.
-- Order: netstack on QEMU → virtio-rng → `programs/sshd` → pty and kill-on-disconnect → the Mac (serial under the hypervisor, then USB Ethernet).
+- Order: netstack on Parallels → virtio-rng → `programs/sshd` → pty and kill-on-disconnect → the Mac (serial under the hypervisor, then USB Ethernet).
 
 ---
 
@@ -64,8 +64,8 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
         │
         ▼
  ┌──────────────── link ────────────────┐
- │ IP:     QEMU user-net hostfwd :2222  │   or   serial: ProxyCommand → UART
- │         Mac: USB-C CDC-ECM (M4)      │          (QEMU second UART, Mac under m1n1 HV)
+ │ IP:     Parallels user-net hostfwd :2222  │   or   serial: ProxyCommand → UART
+ │         Mac: USB-C CDC-ECM (M4)      │          (Parallels second UART, Mac under m1n1 HV)
  └──────────────────────────────────────┘
         │ net.Conn
         ▼
@@ -91,21 +91,21 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 
 ## 2. Step 1: a link that carries bytes
 
-### 2.1 IP on QEMU (do this first)
+### 2.1 IP on Parallels (do this first)
 
 This is the well-trodden path: `tamago-example` already runs gVisor's netstack on TamaGo.
 
 1. **A virtio-net driver** for `board/virt`. Either use `github.com/usbarmory/go-net/virtio`, or write `drivers/virtio/net` on top of the existing `drivers/virtio/mmio` probe and `kernel/dma`, following `docs/DriverModel.md`: one goroutine owns the device, RX completions arrive over `<-line.C`, and it publishes a frame service with `d.Ready(svc)`. Probe the slots by `DeviceID` (1 = net) instead of hard-coding the address.
-2. **The netstack**: `gnet.NewGVisorStack(...)` from `go-net`, with QEMU's user-network defaults set statically (guest `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`).
+2. **The netstack**: `gnet.NewGVisorStack(...)` from `go-net`, with Parallels' user-network defaults set statically (guest `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`).
 3. **The Go hook**: `net.SocketFunc = stack.Socket` (tamago-go's `net` package). After this, `net.Listen("tcp", ":22")` works.
 4. **A capability, not a global.** The hook is global, but godeep's rule is that authority comes from capabilities. Wrap it as a `cap.Net` with `Listen(ctx, network, addr)` (`docs/ReUsingGVisor.md` §2 has a sketch) and give it only to `sshd`.
-5. **QEMU flags** (a `NET=1` option in the Makefile):
+5. **Parallels flags** (a `NET=1` option in the Makefile):
 
    ```
    -device virtio-net-device,netdev=net0 -netdev user,id=net0,hostfwd=tcp::2222-:22
    ```
 
-   QEMU's virt machine puts virtio-mmio slots in the device tree, so `board/virt/devices.go` sees the new device.
+   Parallels' virt machine puts virtio-mmio slots in the device tree, so `board/virt/devices.go` sees the new device.
 
 Check: `ssh -p 2222 localhost` reaches godeep's port 22, even if the handshake fails at first.
 
@@ -145,7 +145,7 @@ SSH's key exchange generates ephemeral keys (curve25519) from `crypto/rand`. god
 
 | Target | Source | Notes |
 |---|---|---|
-| QEMU | **virtio-rng** (`-device virtio-rng-device`, `DeviceID` 4) | a small `drivers/virtio/rng` driver; `board/virt`'s `GetRandomData` reads from it. Already planned in CLAUDE.md |
+| Parallels | **virtio-rng** (`-device virtio-rng-device`, `DeviceID` 4) | a small `drivers/virtio/rng` driver; `board/virt`'s `GetRandomData` reads from it. Already planned in CLAUDE.md |
 | Mac | unknown yet | The M1 doesn't seem to implement the ARMv8.5 `RNDR` instruction (check `ID_AA64ISAR0_EL1.RNDR`). The SoC's TRNG is behind the Secure Enclave. Until something better exists: CPU jitter, plus a seed the PC sends over the link at boot (hypervisor shell or `ProxyCommand`) |
 
 Use **ed25519** host and user keys. Ed25519 signatures are deterministic, so a weak RNG doesn't leak the long-term key the way ECDSA would. Only the session keys depend on the RNG.
@@ -273,7 +273,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
   - Kill-on-disconnect: start a program that blocks, close the client, and check that its Proc ends.
   - Kill `sshd` itself: every goroutine returns, and `Accept` doesn't hang.
   - A fuzz test (`go test -fuzz`) on the bytes before authentication.
-- **`tools/qemucheck`**: boot `board/virt` with `hostfwd`, run `ssh -p 2222 localhost ps`, and expect the process table. Add the serial path the same way with a second QEMU serial port and `ProxyCommand`.
+- **`tools/pdcheck`**: boot `board/virt` with `hostfwd`, run `ssh -p 2222 localhost ps`, and expect the process table. Add the serial path the same way with a second Parallels serial port and `ProxyCommand`.
 
 ---
 
@@ -283,7 +283,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 
 - **Shell output as text on the PC: no photos.** Copy it straight into Claude.
 - `lsdev`, `ps`, `mem` and `evtest` from a terminal while the Mac's screen shows something else.
-- **Script native checks** the way `qemucheck` does: `ssh godeep lsdev hid | grep 'crc ok'`.
+- **Script native checks** the way `pdcheck` does: `ssh godeep lsdev hid | grep 'crc ok'`.
 - **Claude Code can run them itself.** From the PC, the agent can `ssh godeep lsdev` and read the answer, so checks on real hardware become part of an ordinary edit–test loop instead of a photo you describe.
 
 A host entry for the IP link:
@@ -291,7 +291,7 @@ A host entry for the IP link:
 ```
 # ~/.ssh/config on the PC
 Host godeep
-    HostName localhost       # QEMU hostfwd; the Mac's USB address later
+    HostName localhost       # Parallels hostfwd; the Mac's USB address later
     Port 2222
     User root
     IdentityFile ~/.ssh/godeep_dev
@@ -318,9 +318,9 @@ Host godeep
 
 ## 10. Suggested order
 
-1. ✅ **virtio-net + netstack on QEMU** (`board/virt`), `hostfwd` 2222, behind a `cap.Net`.
+1. ✅ **virtio-net + netstack on Parallels** (`board/virt`), `hostfwd` 2222, behind a `cap.Net`.
 2. ✅ **virtio-rng**, wired into `board/virt`'s `GetRandomData`.
-3. ✅ **`programs/sshd`** with a built-in dev host key and authorized key, plus host tests and a `qemucheck` script.
+3. ✅ **`programs/sshd`** with a built-in dev host key and authorized key, plus host tests and a `pdcheck` script.
 4. ✅ **pty + tty discipline**, ^C, `exec`, kill-on-disconnect, sessions owning their tty goroutine.
 5. **On the Mac, the bridge:** `drivers/apple/uart` with RX, `godeep.uart=ssh`, and SSH over `/dev/ttyACM1` under m1n1's hypervisor (§2.3).
 6. **On the Mac, the real link:** DWC3 gadget + CDC-ECM (M4). The same `sshd` then works over the USB-C cable at USB speed, without the hypervisor.
@@ -382,7 +382,7 @@ prlsrvctl net set Shared --nat-tcp-del godeep-ssh
 ```
 
 - If `prlsrvctl` doesn't accept the VM's name in the rule, use its UUID (`prlctl list -i GoDeep | grep '^ID'`).
-- Use a port other than 2222: `make qemu`/`make hosted` listen on 127.0.0.1:2222, and check-virt on 2223.
+- Use a port other than 2222: `make parallels`/`make hosted` listen on 127.0.0.1:2222, and check-virt on 2223.
 - If the macOS firewall is on (System Settings → Network → Firewall), allow incoming connections for Parallels' NAT service when macOS asks, or under the firewall's Options.
 - It only works while the Mac is awake and the VM is running.
 

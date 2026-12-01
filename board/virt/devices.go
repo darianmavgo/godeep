@@ -19,12 +19,12 @@ var bootFDT, bootEL uint64
 // boardOwned are nodes the board drives itself (not device-manager drivers).
 var boardOwned = map[string]bool{
 	"arm,gic-v3": true, "arm,psci-1.0": true, "arm,psci-0.2": true, "arm,psci": true,
-	"fixed-clock": true, "qemu,platform": true,
+	"fixed-clock": true,
 }
 
 // devices returns the device list, the parsed FDT root (nil for ELF boot), and
 // a description of where they came from: the boot loader's device tree when
-// booted as an Image, else a static list matching QEMU virt.
+// booted as an Image, else a static list matching the arm64 virt layout.
 func devices() ([]dev.Node, *fdt.Node, string) {
 	if bootFDT != 0 {
 		size := uint32(0)
@@ -112,7 +112,7 @@ func staticDevices() []dev.Node {
 		{Name: "pl031@9010000", Compatible: "arm,pl031", Reg: []dev.Range{{Base: PL031_BASE, Size: 0x1000}}, IRQ: []int{RTC_IRQ}},
 		{Name: "pl061@9030000", Compatible: "arm,pl061", Reg: []dev.Range{{Base: PL061_BASE, Size: 0x1000}}, IRQ: []int{GPIO_IRQ}},
 		{Name: "timer", Compatible: "arm,armv8-timer", IRQ: []int{16 + 13, PTIMER_IRQ, VTIMER_IRQ, 16 + 10}},
-		// QEMU virt's PCIe host (highmem ECAM; the 32-bit memory window)
+		// PCIe host (highmem ECAM; the 32-bit memory window)
 		{Name: "pcie@10000000", Compatible: pci.Compatible, Reg: []dev.Range{{Base: PCIE_ECAM, Size: 0x10000000}},
 			Config: pci.HostConfig{ECAM: PCIE_ECAM, Windows: []pci.Window{
 				{Space: pci.SpaceMem32, PCI: PCIE_MMIO, CPU: PCIE_MMIO, Size: PCIE_MMIO_SIZE}}}},
@@ -133,5 +133,5 @@ func BootInfo(source string) string {
 	if bootEL == 2 {
 		el = "EL2, dropped to EL1"
 	}
-	return fmt.Sprintf("board: qemu-virt; entered at %s; %s; PSCI via %s", el, source, psciMethod)
+	return fmt.Sprintf("board: virt; entered at %s; %s; PSCI via %s", el, source, psciMethod)
 }

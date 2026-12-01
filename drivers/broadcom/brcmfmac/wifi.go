@@ -38,6 +38,10 @@ const (
 	rxBufSize = 2048
 )
 
+// errNotJoined is a send attempted before the firmware has associated.
+// It is not netdev.ErrDown: the device is still the NIC, it just has no BSS yet.
+var errNotJoined = errors.New("brcmfmac: not associated")
+
 var _ netdev.NIC = (*Device)(nil)
 
 // BSS describes one Wi-Fi access point discovered by Scan.
@@ -116,6 +120,10 @@ func (w *Device) Ioctl(ctx context.Context, cmd uint32, payload []byte, outLen i
 	defer cancel()
 	for {
 		if raw, ok := w.d2hCtrl.Pop(); ok {
+			if raw[0] == MsgEvent {
+				w.noteEvent(raw)
+				continue
+			}
 			resp, err := ParseIoctlResp(raw)
 			if err != nil {
 				continue
@@ -246,7 +254,10 @@ func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 	}
 	w.mu.Lock()
 	w.ssid = ssid
+	w.joinSSID = ssid
+	w.joinPass = passphrase
 	w.linkUp = true
+	w.rejoins = 0
 	w.state = fmt.Sprintf("connected to %q (%s)", ssid, net.HardwareAddr(w.mac[:]))
 	w.mu.Unlock()
 	return nil
@@ -258,6 +269,9 @@ func (w *Device) Disconnect(ctx context.Context) error {
 	w.mu.Lock()
 	w.linkUp = false
 	w.ssid = ""
+	w.joinSSID = ""
+	w.joinPass = ""
+	w.pendingRejoin = false
 	w.state = "disconnected"
 	w.mu.Unlock()
 	return err
@@ -317,6 +331,10 @@ func (w *Device) Send(ctx context.Context, frame []byte) error {
 	if !w.booted || w.h2dTxFlow == nil || w.alloc == nil {
 		w.mu.Unlock()
 		return netdev.ErrDown
+	}
+	if !w.linkUp {
+		w.mu.Unlock()
+		return errNotJoined
 	}
 	// Reclaim completed TX slots first.
 	for w.d2hTxCpl != nil {

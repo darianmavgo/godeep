@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// Controller is an interrupt controller (ARM GICv3 on QEMU virt, Apple AIC2
+// Controller is an interrupt controller (ARM GICv3 on Parallels, Apple AIC2
 // on M1).
 type Controller interface {
 	Enable(id int)

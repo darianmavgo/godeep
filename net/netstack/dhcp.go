@@ -21,7 +21,7 @@ import (
 
 // DHCPv4 (RFC 2131): DISCOVER, OFFER, REQUEST, ACK, then the lease's
 // address, router and name servers configure the interface. No renewal
-// yet: leases (QEMU's last a day) are assumed to outlive the session.
+// yet: leases (typical VM leases last a day) are assumed to outlive the session.
 
 // DHCP message fields and options.
 const (

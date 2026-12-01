@@ -16,6 +16,7 @@ const (
 	MsgIoctlResp      uint8 = 0x0b
 	MsgRxBufPost      uint8 = 0x0d
 	MsgRxComplete     uint8 = 0x10
+	MsgEvent          uint8 = 0x0c
 	MsgTxPost         uint8 = 0x12
 	MsgTxStatus       uint8 = 0x14
 	MsgFlowRingCreate uint8 = 0x17
@@ -102,6 +103,15 @@ func (r *Ring) Push(item []byte) error {
 	copy(r.Buf.Bytes[off:], item)
 	r.WIdx = next
 	return nil
+}
+
+// Peek returns the next item without advancing RIdx.
+func (r *Ring) Peek() ([]byte, bool) {
+	if r == nil || r.RIdx == r.WIdx || r.Buf == nil {
+		return nil, false
+	}
+	off := int(r.RIdx) * r.ItemSize
+	return append([]byte(nil), r.Buf.Bytes[off:off+r.ItemSize]...), true
 }
 
 // Pop reads the next available item from RIdx and advances RIdx.

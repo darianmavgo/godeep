@@ -1,5 +1,5 @@
 // Package fdt parses flattened device trees (DTB), the hardware description a
-// Linux-style boot loader passes in x0: QEMU when booting an Image, and m1n1
+// Linux-style boot loader passes in x0: tools/efiboot on Parallels, and m1n1
 // on Apple Silicon (which converts Apple's ADT into an FDT for its payload).
 package fdt
 

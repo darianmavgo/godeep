@@ -21,7 +21,7 @@ import (
 
 const dmaBase = 0x1_2000_0000
 
-// host models QEMU's side: resources with their own pixels, filled only by
+// host models the virtio-gpu host side: resources with their own pixels, filled only by
 // TRANSFER_TO_HOST_2D from the attached backing.
 type host struct {
 	mu       sync.Mutex
@@ -98,7 +98,7 @@ func (h *host) handle(d *virtiotest.Device, cmd []byte, rsp []byte) int {
 			return fail()
 		}
 		// Parallels' reading: the rectangle's pixels packed from off, rows
-		// w pixels apart (QEMU's would be r.w apart; equal for full rows)
+		// w pixels apart (resource stride would be r.w apart; equal for full rows)
 		src := d.At(r.backing, int(r.w*r.h*4))
 		for row := uint32(0); row < hh; row++ {
 			o := ((y+row)*r.w + x) * 4

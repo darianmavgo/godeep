@@ -52,7 +52,7 @@ var (
 )
 
 // findDisplay is the first ready gpu.Display, preferring one that isn't
-// the framebuffer console (virtio-gpu on QEMU) over the console's.
+// the framebuffer console (e.g. virtio-gpu on Parallels) over the console's.
 func findDisplay(env Env) (gpu.Display, string, error) {
 	if env.Dev == nil {
 		return nil, "", errors.New("no devices")
@@ -75,7 +75,7 @@ func findDisplay(env Env) (gpu.Display, string, error) {
 	if fallback != nil {
 		return fallback, fallbackName, nil
 	}
-	return nil, "", errors.New("no display (QEMU: -device virtio-gpu-device or ramfb; Parallels/Mac: the framebuffer console)")
+	return nil, "", errors.New("no display (virtio-gpu or framebuffer console)")
 }
 
 // settleDisplays waits (up to max) while the only ready display is the

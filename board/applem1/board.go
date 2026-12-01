@@ -125,7 +125,7 @@ func NewBoard() kernel.Board {
 	}
 
 	// One input stream: autorun first, then the keyboard driver's bytes (and
-	// on QEMU, the serial port's).
+	// or the serial port's).
 	// Never closed.
 	autorun := Autorun
 	if root == nil || !bootArg(root, "godeep.nodesktop") {
@@ -183,7 +183,7 @@ func NewBoard() kernel.Board {
 		b.Info += "; " + irqInfo
 		for i := range b.Devices {
 			if b.Devices[i].Compatible == pl011.Compatible {
-				b.Devices[i].Config = (chan<- byte)(in) // serial input (QEMU)
+				b.Devices[i].Config = (chan<- byte)(in) // serial input
 			}
 		}
 	}

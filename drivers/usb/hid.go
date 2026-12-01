@@ -10,7 +10,7 @@ import (
 
 // HID in report protocol: the device describes its reports with a report
 // descriptor, and Report decodes them with it. This covers what boot
-// protocol can't: absolute pointers (tablets, touch screens, QEMU's
+// protocol can't: absolute pointers (tablets, touch screens, virtual
 // usb-tablet), mice with more buttons or a 16-bit range, keyboards that
 // only speak report protocol, and devices with several report IDs (a
 // keyboard and a mouse in one interface).

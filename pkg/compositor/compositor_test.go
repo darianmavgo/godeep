@@ -91,8 +91,8 @@ func TestHybridPromotionAndSoftwareFallback(t *testing.T) {
 		t.Error("expected DMA-backed software fallback plane 0")
 	}
 
-	// 2. QEMU-like backend (1 plane): everything flattens into 1 plane.
-	qemu := &fakeBackend{
+	// 2. Single-plane backend (1 plane): everything flattens into 1 plane.
+	single := &fakeBackend{
 		caps: BackendCaps{
 			Size:         image.Pt(128, 128),
 			MaxPlanes:    1,
@@ -100,12 +100,12 @@ func TestHybridPromotionAndSoftwareFallback(t *testing.T) {
 		},
 		vsync: make(chan time.Time, 1),
 	}
-	compQ := New(qemu, nil)
-	statsQ, err := compQ.Compose(context.Background(), snap)
+	compS := New(single, nil)
+	statsS, err := compS.Compose(context.Background(), snap)
 	if err != nil {
-		t.Fatalf("Compose QEMU: %v", err)
+		t.Fatalf("Compose single-plane: %v", err)
 	}
-	if statsQ.PromotedPlanes != 0 || statsQ.SoftwareLayers != 3 || statsQ.TotalPlanes != 1 {
-		t.Fatalf("QEMU stats = %+v, want Promoted=0 Software=3 Total=1", statsQ)
+	if statsS.PromotedPlanes != 0 || statsS.SoftwareLayers != 3 || statsS.TotalPlanes != 1 {
+		t.Fatalf("single-plane stats = %+v, want Promoted=0 Software=3 Total=1", statsS)
 	}
 }

@@ -51,7 +51,7 @@ func init() {
 		<-ctx.Done()
 		return nil
 	}})
-	// Under HVF, device interrupts trigger QEMU's WFI bug (console.go), so
+	// Under HVF, device interrupts can hit the WFI wakeup bug (console.go), so
 	// the NIC is polled there: every 2 ms while frames flow, 20 ms when quiet.
 	netOpt := virtionet.Options{}
 	if OnAppleHVF() {

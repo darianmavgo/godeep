@@ -125,6 +125,18 @@ var windows = []Window{
 	{Space: SpaceMem64, PCI: 0x80_0000_0000, CPU: 0x80_0000_0000, Size: 0x80_0000_0000},
 }
 
+func TestScanNamesBCM4387WLAN(t *testing.T) {
+	wifi := &fn{id: 0x4433_14e4, class: 0x028000}
+	e := &ecam{fns: map[[3]int]*fn{{0, 0, 0}: wifi}}
+	fns, err := Scan(e, windows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fns) != 1 || fns[0].Name != "wlan0" || fns[0].Vendor != 0x14e4 || fns[0].Device != 0x4433 {
+		t.Fatalf("functions = %+v", fns)
+	}
+}
+
 func TestScan(t *testing.T) {
 	e := newECAM()
 	fns, err := Scan(e, windows)
@@ -204,7 +216,7 @@ func TestDriverAddsFunctions(t *testing.T) {
 }
 
 func TestConfigFromFDT(t *testing.T) {
-	// as QEMU virt describes its PCIe host (highmem ECAM)
+	// as virt virt describes its PCIe host (highmem ECAM)
 	var b fdt.Builder
 	b.Begin("")
 	b.PropU32("#address-cells", 2)

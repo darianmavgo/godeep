@@ -9,7 +9,7 @@ import (
 	"godeep/arch/arm64/gic"
 )
 
-// GICv3: QEMU virt's (-machine virt,gic-version=3) unless the device tree
+// GICv3: default virt addresses unless the device tree
 // says otherwise (Parallels Desktop; see early.go).
 var (
 	GICD_BASE uint64 = 0x08000000
@@ -25,7 +25,7 @@ const (
 	maxIdle = 1_000_000_000 // 1 s
 
 	// Deadlines closer than 1/minWFI s (50 µs) aren't slept on: the
-	// scheduler loops instead. Under QEMU HVF, a WFI whose virtual timer
+	// scheduler loops instead. Under Apple HVF, a WFI whose virtual timer
 	// had already fired when it ran (armed for a few ticks) wasn't woken by
 	// it.
 	minWFI = 20_000
@@ -103,7 +103,7 @@ func idle(until int64) {
 	write_cntv_ctl(1) // ENABLE, not IMASK
 	t0 := read_cntvct()
 	wfi()
-	write_cntv_ctl(0) // deassert the timer interrupt immediately (critical for QEMU HVF)
+	write_cntv_ctl(0) // deassert the timer interrupt immediately (critical for Apple HVF)
 	atomic.AddUint64(&idleTicks[idx], read_cntvct()-t0)
 
 	if unmasked {

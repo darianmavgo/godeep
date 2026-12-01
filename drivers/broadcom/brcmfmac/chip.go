@@ -1,6 +1,6 @@
-// Package brcmfmac implements the PCIe driver foundation for the Broadcom
-// BCM4387 Wi-Fi controller (PCI 14e4:4433, class 02:80:00) on the M1 Pro,
-// after Linux's drivers/net/wireless/broadcom/brcm80211/brcmfmac.
+// Package brcmfmac is the Broadcom BCM4387 FullMAC Wi-Fi driver (PCI
+// 14e4:4433) on the M1 Pro, after Linux brcmfmac. Capability status is in
+// README.md.
 //
 // Layers implemented:
 //   - PCIe BAR0 backplane windowing + ChipCommon ID & AXI/DMP EROM core enumeration

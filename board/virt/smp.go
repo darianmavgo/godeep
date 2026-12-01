@@ -14,7 +14,7 @@ import (
 	"godeep/kernel/fdt"
 )
 
-// SMP on QEMU virt (-smp N). The Go runtime on TamaGo already runs one M
+// SMP on arm64 virt (PSCI). The Go runtime on TamaGo already runs one M
 // per P and asks the board for each extra M through godeep.Task; the board:
 //
 //   - starts every core in the device tree with PSCI CPU_ON at

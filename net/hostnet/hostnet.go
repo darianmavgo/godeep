@@ -2,7 +2,7 @@
 //
 // Listening is confined to the loopback interface, and privileged ports
 // (below 1024) move up by PortOffset, so godeep's sshd on ":22" listens on
-// 127.0.0.1:2222: the same address QEMU's hostfwd gives the guest's port 22.
+// 127.0.0.1:2222: the default local SSH port for hosted godeep.
 package hostnet
 
 import (

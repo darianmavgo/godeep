@@ -1,5 +1,5 @@
 // Package gpu holds godeep's display capability: a Display puts Surfaces
-// on screen. A driver (drivers/virtio/gpu on QEMU) publishes a Display as
+// on screen. A driver (drivers/virtio/gpu on Parallels) publishes a Display as
 // its device service; a program draws into a Surface's pixels with the CPU
 // and Presents the rectangle it changed.
 //
@@ -86,7 +86,7 @@ func Fill(s Surface, r image.Rectangle, c color.RGBA) {
 
 // TestPattern draws eight vertical color bars over the top three quarters
 // and a horizontal gray ramp below: what `gpu test` shows, and what
-// check-virt looks for in QEMU's screendump.
+// automated display checks look for in screenshots.
 func TestPattern(s Surface) {
 	b := s.Bounds()
 	split := b.Min.Y + 3*b.Dy()/4

@@ -82,7 +82,7 @@ CONTAINER=$(diskutil info -plist / | plist APFSContainerReference) || die "can't
 STORE=$(diskutil info -plist / | plist APFSPhysicalStores.0.APFSPhysicalStore) || die "can't find the macOS partition"
 DISK=${STORE%s*}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# The Mac build (BOARD=applem1), not bin/godeep-arm64.img (that one is QEMU's).
+# The Mac build (BOARD=applem1), not bin/godeep-arm64.img (that one is the VM image).
 IMAGE="$REPO/bin/godeep-applem1.img"
 
 layout() { diskutil list "$DISK"; }

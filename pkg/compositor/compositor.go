@@ -8,7 +8,7 @@
 //   - Software fallback: layers that exceed the plane budget, lack DMA backing,
 //     or require clipping are flattened into a single backing buffer using
 //     pure-Go blending and submitted as the base plane.
-//   - Portability: on QEMU/Parallels (gpu.Display, MaxPlanes=1), all layers
+//   - Portability: on Parallels (gpu.Display, MaxPlanes=1), all layers
 //     flatten into one linear buffer; on Apple Silicon DCP (MaxPlanes>=2),
 //     promoted layers bypass CPU composition entirely.
 package compositor
@@ -53,7 +53,7 @@ type Frame struct {
 }
 
 // DisplayBackend is the minimal hardware abstraction implemented by both
-// Apple Silicon DCP (multi-plane) and QEMU/Parallels gpu.Display (single-plane).
+// Apple Silicon DCP (multi-plane) and Parallels gpu.Display (single-plane).
 type DisplayBackend interface {
 	Caps() BackendCaps
 	Submit(ctx context.Context, frame Frame) error

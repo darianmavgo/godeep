@@ -3,7 +3,7 @@
 This is a tutorial for a two-machine godeep setup:
 
 - **The MacBook Pro (M1 Pro, J316s)** is the **target**. It boots godeep through m1n1, as described in `docs/TargetMyMac.md` §5 and `docs/PartitioningMac.md`.
-- **The Windows 11 gaming PC** is the **dev host**. You edit, build, test and run QEMU there, and it pushes each new kernel to the Mac over a USB-C cable.
+- **The Windows 11 gaming PC** is the **dev host**. You edit, build, test and run Parallels there, and it pushes each new kernel to the Mac over a USB-C cable.
 
 The goal is a shorter loop between an edit and seeing the result on real hardware, with **text output** instead of photos of the screen.
 
@@ -28,7 +28,7 @@ Some pieces don't exist yet. They're marked **(to add)**, and §9 lists them. Co
 
 ## TL;DR
 
-1. On the PC: install **WSL2 (Ubuntu)** and clone the repo **inside WSL**, not under `/mnt/c`. Install Go, TamaGo, QEMU and m1n1's `proxyclient` there. `make test` and `make check-applem1` work as they do on the Mac.
+1. On the PC: install **WSL2 (Ubuntu)** and clone the repo **inside WSL**, not under `/mnt/c`. Install Go, TamaGo, Parallels and m1n1's `proxyclient` there. `make test` and `make check-applem1` work as they do on the Mac.
 2. Install **usbipd-win** so that WSL can see the Mac's USB serial ports when m1n1 is in proxy mode.
 3. On the Mac: add an m1n1 entry that **waits for the PC** (proxy mode) and make it the **default startup disk**.
 4. Connect the two with a **USB-C data cable**. From WSL, each run is: `make image BOARD=applem1`, then push it with m1n1's `linux.py` (native speed) or `run_guest.py` (under m1n1's hypervisor, with every MMIO access logged and godeep's UART shown in a terminal).
@@ -62,7 +62,7 @@ With a second computer, macOS stays off the critical path:
 
 That's under a minute, and **nothing is written to the Mac's disk** during the loop. The times are estimates, so measure your own. The bigger win isn't speed: it's that output arrives as text on the machine where you work.
 
-**Why the PC is the host, and not the other way around.** m1n1's proxy is a USB device that runs on the *target*. Any computer with Python and a USB port can drive it. The PC can do every other job too (build, test, QEMU). The Mac can't be both, because while it runs godeep, macOS isn't running.
+**Why the PC is the host, and not the other way around.** m1n1's proxy is a USB device that runs on the *target*. Any computer with Python and a USB port can drive it. The PC can do every other job too (build, test, Parallels). The Mac can't be both, because while it runs godeep, macOS isn't running.
 
 ---
 
@@ -75,7 +75,7 @@ That's under a minute, and **nothing is written to the Mac's disk** during the l
  │ ┌──────────────────────────────────┐ │  USB-C data │  → m1n1 (proxy mode, waits)  │
  │ │ WSL2 Ubuntu                      │ │    cable    │      ↑ commands over USB     │
  │ │  ~/godeep (git clone)            │◄├─────────────┤►     → godeep (native),      │
- │ │  go, tamago-go, qemu             │ │             │        or godeep as a guest  │
+ │ │  go, tamago-go, parallels             │ │             │        or godeep as a guest  │
  │ │  m1n1/proxyclient (Python)       │ │             │        under m1n1's HV       │
  │ │  /dev/ttyACM0  proxy commands    │ │             │                              │
  │ │  /dev/ttyACM1  guest's UART (HV) │ │             │ macOS / Omarchy: untouched   │
@@ -92,8 +92,8 @@ What runs where:
 |---|---|---|
 | Editing, git, Claude Code | PC (WSL) | VS Code with the **WSL** extension, so the editor runs on Windows and the files and tools live in Linux |
 | `make test`, `-race -count=50` | PC (WSL) | Pure Go. A desktop CPU with more cores helps with `-count=50` |
-| `make check-applem1`, `make qemu-applem1` | PC (WSL) | Already TCG on the Mac, so roughly the same story on x86 |
-| `make qemu` (`board/virt`) | PC (WSL), `ACCEL=tcg` | No HVF on Windows. arm64 under TCG is slower than the Mac's HVF but fine for the shell. For HVF-specific work (idle cost, the HVF WFI bug) use the Mac in macOS |
+| `make check-applem1`, `make parallels` | PC (WSL) | Already TCG on the Mac, so roughly the same story on x86 |
+| `make parallels` (`board/virt`) | PC (WSL), `ACCEL=tcg` | No HVF on Windows. arm64 under TCG is slower than the Mac's HVF but fine for the shell. For HVF-specific work (idle cost, the HVF WFI bug) use the Mac in macOS |
 | `make image BOARD=applem1` | PC (WSL) | Cross-compiling is built into Go: the same bytes as on the Mac |
 | Pushing and running on hardware | PC → Mac | m1n1 `proxyclient` tools |
 | `make native` (installing a standalone boot) | Mac (macOS) | Uses `diskutil` and the ESP. Only for milestones (§5, loop 4) |
@@ -106,7 +106,7 @@ What runs where:
 > ```powershell
 > powershell -ExecutionPolicy Bypass -File tools\setup-windows.ps1 [-NoBuild]
 > ```
-> Use the manual steps below if you prefer to set up each component by hand or want to add QEMU inside WSL as well.
+> Use the manual steps below if you prefer to set up each component by hand or want to add Parallels inside WSL as well.
 
 ### 3.1 WSL2 with Ubuntu
 
@@ -125,7 +125,7 @@ Reboot if it asks, then open "Ubuntu" from the Start menu and create a user.
 ```sh
 sudo apt update
 sudo apt install -y build-essential git make python3 python3-pip python3-venv \
-    qemu-system-arm qemu-system-x86 e2fsprogs dosfstools mtools
+    Parallels Desktop-arm Parallels Desktop-x86 e2fsprogs dosfstools mtools
 
 # Host Go: use the official tarball (apt's Go is usually too old for this repo's go.mod).
 # Pick the version go.mod asks for from https://go.dev/dl/
@@ -141,7 +141,7 @@ git clone https://github.com/darianmavgo/godeep.git ~/godeep
 cd ~/godeep && make test && make image BOARD=applem1
 ```
 
-Ubuntu's QEMU can be older than Homebrew's. `check-applem1` needs a QEMU with `sbsa-ref`. If it fails on an old version, build QEMU from source or use a newer Ubuntu release.
+Ubuntu's Parallels can be older than Homebrew's. `check-applem1` needs a Parallels with `sbsa-ref`. If it fails on an old version, build Parallels from source or use a newer Ubuntu release.
 
 **First check:** `make check-applem1` passes in WSL. If it does, the PC builds and rehearses the Mac image exactly like the Mac does.
 
@@ -235,12 +235,12 @@ go test -race -count=50 ./drivers/apple/...
 
 Driver logic runs against `mmio.Fake`. When a trace from the hypervisor (loop 3) shows how the real device behaves, copy that sequence into a test fixture so this loop catches the next regression.
 
-### Loop 2: QEMU (PC only, about a minute)
+### Loop 2: Parallels (PC only, about a minute)
 
 ```sh
 make check-applem1          # the Mac image on sbsa-ref via fakem1n1, headless
-make qemu-applem1           # interactive
-make qemu ACCEL=tcg         # board/virt; no HVF on Windows
+make native           # interactive
+make parallels ACCEL=tcg         # board/virt; no HVF on Windows
 make check-virt ACCEL=tcg   # PCIe, NVMe, FAT/ext4, USB (check the Makefile passes ACCEL through)
 ```
 
@@ -313,7 +313,7 @@ In order of how soon you can have it:
 
 **Write the UART driver first.** `board/applem1` already tees the console to a PL011 when the tree has one (`early.go`'s `uartBase`, used by fakem1n1). The Mac's tree has a Samsung-style UART instead (`compatible = "apple,s5l-uart"`; its `uart0` node). Its transmit path is two registers: wait until `UTRSTAT` (offset `0x10`) reports the transmitter empty (bit 2), then write the byte to `UTXH` (offset `0x20`). Check these against Linux `samsung_tty.c` or m1n1's `uart.c`. Add it as `drivers/apple/uart` with an `mmio.Fake` test, and have `early.go` pick whichever UART the tree has. Under the hypervisor, m1n1 forwards those writes to `/dev/ttyACM1`. Without a hypervisor they go to pins only Apple's debug tooling can reach, so in loop 3a the screen stays the output.
 
-Once the UART works, `tools/qemucheck`-style scripts can drive the real Mac too: send `help` on `/dev/ttyACM1`, expect the shell's answer. That's `check-applem1` against hardware (§9).
+Once the UART works, `tools/pdcheck`-style scripts can drive the real Mac too: send `help` on `/dev/ttyACM1`, expect the shell's answer. That's `check-applem1` against hardware (§9).
 
 ---
 
@@ -335,7 +335,7 @@ Once the UART works, `tools/qemucheck`-style scripts can drive the real Mac too:
 
 - **The repo lives on the PC** (`~/godeep` in WSL) during a tethered session. GitHub (`origin`) is the hand-off point.
 - Before switching machines, commit or stash and push, then pull on the other side. Treat each machine's working tree as a separate clone.
-- The Mac only needs the repo for loop 4 (`make native`), for work that needs HVF (`make qemu` under HVF, the WFI bug), and for `tools/godeep-partition.sh`.
+- The Mac only needs the repo for loop 4 (`make native`), for work that needs HVF (`make parallels` under HVF, the WFI bug), and for `tools/godeep-partition.sh`.
 - `bin/` isn't committed; each machine builds its own. The images should be byte-identical from the same commit (§3.2).
 - **Claude's memory** is per machine and per path (`~/.claude/projects/...`), so notes saved on the Mac don't appear on the PC. Durable facts belong in `CLAUDE.md` or `docs/`, which travel with git.
 
@@ -352,9 +352,9 @@ Ordered by how much each one shortens the loop:
 | `make m1-guest` = image + guest `.macho` + `run_guest.py` (`TRACE=script.py`) | Makefile | loop 3b in one command; already proposed in TargetMyMac.md §7.4 |
 | `tools/m1n1boot -extract-dtb` | `tools/m1n1boot` | get `t6000-j316s.dtb` from the `boot.bin` you already have |
 | `tools/godeep-partition.sh proxy` (payload-less `boot.bin`) | `tools/m1n1boot`, the script | a proxy entry without repartitioning (§4.1 B) |
-| Default `ACCEL` to `tcg` when the host isn't macOS | Makefile (`uname -s`) | `make qemu` and `check-virt` work in WSL without flags |
+| Default `ACCEL` to `tcg` when the host isn't macOS | Makefile (`uname -s`) | `make parallels` and `check-virt` work in WSL without flags |
 | Fault screen re-arms the watchdog when `godeep.faultreboot` is set | `board/applem1` | hands-off recovery from faults (§7) |
-| `tools/qemucheck` steps over a serial device | `tools/qemucheck` | the same `send:`/`wait:` checks against the real Mac on `/dev/ttyACM1` |
+| `tools/pdcheck` steps over a serial device | `tools/pdcheck` | the same `send:`/`wait:` checks against the real Mac on `/dev/ttyACM1` |
 
 ---
 
@@ -368,7 +368,7 @@ Ordered by how much each one shortens the loop:
 | `Permission denied` on `/dev/ttyACM0` | user not in `dialout` | `sudo usermod -aG dialout $USER`, new shell |
 | Proxy tools time out | `M1N1DEVICE` points at `ttyACM1` | it must be `ttyACM0` (commands); `ttyACM1` is the guest UART |
 | `make` is very slow in WSL | repo under `/mnt/c` | clone into `~/godeep` |
-| `check-applem1` fails only in WSL | old QEMU without a working `sbsa-ref` | newer QEMU (build from source or newer Ubuntu) |
+| `check-applem1` fails only in WSL | old Parallels without a working `sbsa-ref` | newer Parallels (build from source or newer Ubuntu) |
 | godeep under the HV boots to an early fault that a standalone boot doesn't | it entered at EL1, or the HV's tree differs | check the `board:` line and the stage squares; compare the trees (`fdt` dump in `lsdev`) |
 | Mac reboots while you inspect in the HV shell | the watchdog | stop it from the shell before long pauses |
 | The Mac boots macOS instead of the proxy | default startup disk changed (e.g. by a macOS update) | redo §4.2 |

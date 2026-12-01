@@ -1,6 +1,6 @@
 #!/bin/bash
 # mktestfs: regenerate fs/testdata/*.img.gz, the filesystem images the FAT and
-# ext4 readers (and bin/disk.img for QEMU) are tested against. They are made
+# ext4 readers (and bin/disk.img) are tested against. They are made
 # by the real tools, so the readers are checked against what Linux and other
 # systems write, not against a writer of our own:
 #   brew install e2fsprogs dosfstools mtools

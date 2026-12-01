@@ -1,5 +1,5 @@
 // Package ninep is a 9P2000.L client: a directory on the host, shared by
-// QEMU (-fsdev local + virtio-9p), read as an io/fs.FS. godeep mounts it as
+// a 9P server (e.g. tools/ninepd or virtio-9p), read as an io/fs.FS. godeep mounts it as
 // a volume named by the share's tag ("host:/bin/wasm/hello.wasm"), so files
 // built on the host are visible in the guest at once: no copy, no reboot.
 //

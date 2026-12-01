@@ -1,5 +1,5 @@
 // Package simplefb is a text console on a firmware-provided framebuffer: the
-// "simple-framebuffer" that m1n1 (and U-Boot, and QEMU's ramfb) leave set up
+// "simple-framebuffer" that m1n1 (and U-Boot, and Parallels's ramfb) leave set up
 // and describe in the device tree. No display driver is needed: drawing is
 // just writing pixels to memory.
 package simplefb

@@ -325,7 +325,7 @@ func clamp01(v float64) float64 {
 
 // DisplayLink drives a vsync-locked animation & composition loop.
 // Feed it a hardware vsync channel (e.g. DCP swap-complete interrupts) or a
-// fallback timer channel on QEMU/hosted.
+// fallback timer channel on Parallels/hosted.
 type DisplayLink struct {
 	vsync <-chan time.Time
 }

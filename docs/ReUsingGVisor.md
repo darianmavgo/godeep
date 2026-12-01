@@ -5,20 +5,20 @@
 1. **Which parts of gVisor can godeep reuse:** import directly, port, use as a design reference, or skip?
 2. **Which system-call families are worth implementing,** including networking (Ethernet/TCP), file storage and the other OS basics, and in what order?
 
-This was checked against godeep's real environment: TamaGo v1.27.4, tamago-go 1.27.4, QEMU 11.1 on macOS, and `tamago-example`'s working network code.
+This was checked against godeep's real environment: TamaGo v1.27.4, tamago-go 1.27.4, Parallels 11.1 on macOS, and `tamago-example`'s working network code.
 
 > **Status (2026-11-26):** Most of the plan below has since been implemented on `board/virt` (arm64, HVF default), with a few intentional divergences from these early notes:
 > - **Networking (`net/netstack`):** embeds gVisor `pkg/tcpip` directly using `gonet` listeners/dialers behind `cap.Net` (`kernel/net.go`), **without** `usbarmory/go-net` or TamaGo's global `net.SocketFunc`. Includes DHCP (with lease renewal), DNS, `programs/sshd` (+ SFTP v3), and HTTPS (`x509roots/fallback`).
 > - **Storage & VFS:** `kernel/vfs` implements a per-Proc volume namespace (`VOLUME:PATH`), with writable `fs/memfs` (`ram:`), writable `fs/fat` (FAT16/32), read-only `fs/ext4`, and read/write `fs/ninep` (over `drivers/virtio/p9` as `host:`, plus `tools/ninepd` over TCP). Block devices use PCIe NVMe (`drivers/nvme`) and USB mass storage (`drivers/usb/xhci/storage.go`) rather than `virtio-blk`.
 > - **Still open from §6–§7:** `procfs` (`/proc`), `devfs`, `ipc.Port`, and shell pipes (`a | b`).
 >
-> **Board note:** godeep boots **arm64 on QEMU `virt` (HVF)** by default. On `virt`, virtio-mmio devices sit at `0x0a000000` in 32 slots, `0x200` apart, with interrupts on GIC SPIs starting at INTID 48. The microvm addresses below (`0xfeb00000`, `VIRTIO_NET0_BASE`) apply to `ARCH=amd64`.
+> **Board note:** godeep boots **arm64 on Parallels `virt` (HVF)** by default. On `virt`, virtio-mmio devices sit at `0x0a000000` in 32 slots, `0x200` apart, with interrupts on GIC SPIs starting at INTID 48. The microvm addresses below (`0xfeb00000`, `VIRTIO_NET0_BASE`) apply to `ARCH=amd64`.
 
 ---
 
 ## TL;DR
 
-- **Reuse gVisor's network stack (`pkg/tcpip`) directly.** It's already proven on TamaGo + QEMU microvm through `github.com/usbarmory/go-net`. Once it's wired in, Go's normal `net`, `net/http`, `crypto/tls` and SSH libraries work in godeep unchanged. **Highest value, lowest effort.**
+- **Reuse gVisor's network stack (`pkg/tcpip`) directly.** It's already proven on TamaGo + Parallels microvm through `github.com/usbarmory/go-net`. Once it's wired in, Go's normal `net`, `net/http`, `crypto/tls` and SSH libraries work in godeep unchanged. **Highest value, lowest effort.**
 - **Don't import gVisor's kernel ("the Sentry").** Its filesystems, syscall table, memory manager and process model assume a Linux host underneath (memfd, mmap, host file descriptors, ptrace/KVM platforms) and are tied together by `kernel.Task`. Use its **VFS, kernfs, tmpfs and erofs as design references** for godeep's own filesystem layer.
 - **Don't implement the Linux syscall ABI.** godeep is Go-only (one address space), so a "syscall" is a method on a capability. About 60% of Linux syscalls (mmap, futex, epoll, signals, ptrace, setuid…) solve problems godeep doesn't have.
 - **Build order:**
@@ -70,7 +70,7 @@ The last row decides most of this. The Sentry's packages **don't compile for `GO
 
 ### It's already been done on our exact platform
 
-`tamago-example` runs gVisor's netstack on QEMU microvm today. The pieces:
+`tamago-example` runs gVisor's netstack on Parallels microvm today. The pieces:
 
 | Piece | Package | Role |
 |---|---|---|
@@ -102,7 +102,7 @@ The netstack's own goroutines (TCP timers, packet processing) show up in `ps` as
 
 ### Running it on your Mac
 
-tamago-example uses a `tap` device, which needs root and Linux-style setup. On macOS, use QEMU's **user-mode NAT** instead:
+tamago-example uses a `tap` device, which needs root and Linux-style setup. On macOS, use Parallels' **user-mode NAT** instead:
 
 ```sh
 -device virtio-net-device,netdev=net0 \
@@ -111,7 +111,7 @@ tamago-example uses a `tap` device, which needs root and Linux-style setup. On m
 
 | Setting | Value |
 |---|---|
-| guest IP / gateway / DNS | `10.0.2.15/24`, `10.0.2.2`, `10.0.2.3` (QEMU defaults; godeep configures them statically, no DHCP needed) |
+| guest IP / gateway / DNS | `10.0.2.15/24`, `10.0.2.2`, `10.0.2.3` (Parallels defaults; godeep configures them statically, no DHCP needed) |
 | Mac → godeep web server | `http://localhost:8080` reaches godeep's port 80 |
 | Mac → godeep SSH | `localhost:2222` reaches godeep's port 22 |
 
@@ -142,7 +142,7 @@ gVisor has the best-engineered Go VFS in existence. You can't import it into god
 | `sentry/fsimpl/proc` | the layout of `/proc/<pid>/{status,stat,task/…}` | `/proc/<pid>/status` from `proc.Table` + `proc.Snapshot()`, `/proc/<pid>/goroutines` (godeep-specific: `ps -g` as a file) |
 | `sentry/fsimpl/tmpfs` | in-memory inodes with correct link counts, rename and timestamps | `memfs` |
 | `sentry/fsimpl/erofs` | a **read-only image format** that loads fast | optional: ship a root filesystem image inside the kernel ELF |
-| `sentry/fsimpl/gofer` + `lisafs` | how a sandboxed kernel talks to a host file server | godeep uses **9P** for this instead (see §5), because QEMU on macOS supports virtio-9p |
+| `sentry/fsimpl/gofer` + `lisafs` | how a sandboxed kernel talks to a host file server | godeep uses **9P** for this instead (see §5), because Parallels on macOS supports virtio-9p |
 | `sentry/fsimpl/overlay` | copy-up union mounts | later: a writable layer over a read-only base image |
 
 **godeep's filesystem API should be Go's own `io/fs`.** Every filesystem implements `fs.FS` plus a small write extension (`Create`, `Mkdir`, `Remove`, `Rename`), so programs can use `fs.WalkDir`, `fs.ReadFile`, `http.FileServer(http.FS(...))` and `text/template` unchanged.
@@ -171,10 +171,10 @@ tamago-go already gives `os.Open`/`os.WriteFile` an **in-memory Unix-like filesy
 | Option | How | Persistent? | Effort | Notes |
 |---|---|---|---|---|
 | **S1. memfs** | godeep `kernel/vfs/memfs` (shaped like gVisor tmpfs) | no | small | Needed anyway for `/tmp`, and as the test double for everything else. |
-| **S2. 9P host share** ⭐ | QEMU `virtio-9p-device` exports a Mac folder. godeep writes a small virtio-9p transport (on `tamago/kvm/virtio`) plus a 9P2000.L client. | yes (files live on your Mac) | medium | **Best developer experience**: edit on the Mac, read and write in godeep, no disk images. `github.com/Harvey-OS/ninep` is already in tamago-example's dependency tree and is a starting point for the 9P message encoding. |
+| **S2. 9P host share** ⭐ | Parallels `virtio-9p-device` exports a Mac folder. godeep writes a small virtio-9p transport (on `tamago/kvm/virtio`) plus a 9P2000.L client. | yes (files live on your Mac) | medium | **Best developer experience**: edit on the Mac, read and write in godeep, no disk images. `github.com/Harvey-OS/ninep` is already in tamago-example's dependency tree and is a starting point for the 9P message encoding. |
 | **S3. virtio-blk + a filesystem** | Write a virtio-blk driver (~300 lines on `tamago/kvm/virtio`: one request queue, sector read/write), expose it as `io.ReaderAt`/`io.WriterAt`, then mount a filesystem on it. | yes (a disk image) | medium–large | **FAT32** is the pragmatic first filesystem: simple, and your Mac can create and read the images (`hdiutil`, `brew install dosfstools mtools`). Check pure-Go libraries such as `github.com/diskfs/go-diskfs` for whether they build on `GOOS=tamago` (some reach for `os`/`syscall` device calls). ext4 read-only or a custom log-structured filesystem come later. |
 
-QEMU flags (all available in your Homebrew QEMU):
+Parallels flags (all available in your Homebrew Parallels):
 
 ```sh
 # S2: share ./share from the Mac as 9P tag "host"
@@ -185,7 +185,7 @@ QEMU flags (all available in your Homebrew QEMU):
 -drive file=disk.img,if=none,format=raw,id=d0 -device virtio-blk-device,drive=d0
 ```
 
-**Not available on macOS QEMU:**
+**Not available on macOS Parallels:**
 - **virtiofs**: it needs `virtiofsd` and vhost-user on a Linux host.
 - **vsock**: no `vhost-vsock` on macOS.
 
@@ -231,7 +231,7 @@ Effort: XS = hours, S = days, M = 1–3 weeks, L = a month+, XXL = a separate pr
 | Step | Deliverable | Demo |
 |---|---|---|
 | **N1** | virtio-mmio **slot probing** in `board/microvm` (prerequisite for multiple devices) | `lsdev` program lists net / blk / 9p / rng devices |
-| **N2** | **Networking**: go-net virtio-net + gVisor stack + `net.SocketFunc`, QEMU user-net with port forwards, `cap.Net` | `curl localhost:8080` from your Mac returns a page served by a godeep process; `httpd` shows up in `ps` |
+| **N2** | **Networking**: go-net virtio-net + gVisor stack + `net.SocketFunc`, Parallels user-net with port forwards, `cap.Net` | `curl localhost:8080` from your Mac returns a page served by a godeep process; `httpd` shows up in `ps` |
 | **N3** | **SSH shell** using `golang.org/x/crypto/ssh` (tamago-example has a working server to adapt) | `ssh -p 2222 localhost` gets you a `godeep$` prompt; two shells at once, each its own process |
 | **N4** | **VFS + memfs + procfs + devfs**, `cap.FS`, shell `ls cat echo>`, pipes | `cat /proc/3/goroutines`; `ps \| cat` |
 | **N5** | **virtio-9p** host share mounted at `/host` | edit `share/hello.txt` on the Mac; `cat /host/hello.txt` in godeep |

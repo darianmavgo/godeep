@@ -1,5 +1,5 @@
 // Command mkimage turns a TamaGo arm64 ELF into a raw arm64 Linux "Image":
-// the format QEMU (-kernel), m1n1 and U-Boot (booti) load. The loader places
+// the format efiboot, m1n1, and U-Boot (booti) load. The loader places
 // the image at <2MB-aligned RAM base> + text_offset and jumps to its first
 // instruction with the device tree address in x0.
 //

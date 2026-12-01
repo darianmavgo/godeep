@@ -57,7 +57,7 @@ type Board struct {
 	Info    string
 	Console Console
 	// Shutdown receives when the host asks godeep to power off: the VM's
-	// power button (QEMU system_powerdown) or SIGTERM for the hosted build.
+	// power button (ACPI/GPIO power button) or SIGTERM for the hosted build.
 	// nil if the board has no such signal.
 	Shutdown <-chan struct{}
 	// PowerOff is called after a clean shutdown. nil: Boot just returns.
@@ -69,7 +69,7 @@ type Board struct {
 	DMA *dma.Allocator
 	// Devices are started by the device manager, each driver as a process.
 	Devices []dev.Node
-	// DeviceTree is the parsed boot device tree (FDT from m1n1, QEMU, or
+	// DeviceTree is the parsed boot device tree (FDT from m1n1, efiboot, or
 	// efiboot), exposed to shell inspection commands (adt / devtree). nil: none.
 	DeviceTree *fdt.Node
 

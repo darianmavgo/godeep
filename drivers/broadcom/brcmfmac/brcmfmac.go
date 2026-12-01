@@ -21,30 +21,39 @@ const (
 	DeviceBCM4387  = 0x4433
 )
 
-// Firmware holds optional firmware + NVRAM blobs to upload into TCM (BAR2).
+// Firmware holds the blobs uploaded into the BCM4387. Image and NVRAM are
+// required to boot. CLM and TxCap are the regulatory and transmit-cap blobs
+// downloaded over iovars after the firmware is up. Empty slices are absent
+// (a build without `make wififw`).
 type Firmware struct {
 	Image []byte // firmware.bin (TRX or raw)
 	NVRAM []byte // nvram.txt (plain text; packed via PackNVRAM)
+	CLM   []byte // clm.blob
+	TxCap []byte // txcap.blob
 }
 
 // Device is the published service for a discovered Broadcom Wi-Fi controller.
 // Once Boot succeeds, it serves as a full netdev.NIC.
 type Device struct {
-	mu        sync.Mutex
-	ioctlMu   sync.Mutex
-	fn        *pci.Function
-	bp        *Backplane
-	tcm       mmio.Regs
-	alloc     *dma.Allocator
-	chip      ChipInfo
-	cores     []Core
-	pcie2Base uint32
-	shared    SharedInfo
-	booted    bool
-	linkUp    bool
-	ssid      string
-	mac       [6]byte
-	state     string
+	mu            sync.Mutex
+	ioctlMu       sync.Mutex
+	fn            *pci.Function
+	bp            *Backplane
+	tcm           mmio.Regs
+	alloc         *dma.Allocator
+	chip          ChipInfo
+	cores         []Core
+	pcie2Base     uint32
+	shared        SharedInfo
+	booted        bool
+	linkUp        bool
+	ssid          string
+	joinSSID      string
+	joinPass      string
+	pendingRejoin bool
+	rejoins       int
+	mac           [6]byte
+	state         string
 
 	transID   uint16
 	nextPktID uint32
@@ -145,11 +154,58 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			alloc: fn.DMA,
 			chip:  chip,
 			cores: cores,
-			state: "probed (awaiting firmware upload)",
+			state: "probed",
 		}
 		defer svc.CloseRings()
+		fw, err := LoadFirmware()
+		if err != nil {
+			return err
+		}
+		if len(fw.Image) == 0 || len(fw.NVRAM) == 0 {
+			svc.state = "probed, no firmware in the image (make wififw, then rebuild)"
+			d.Ready(unbooted{svc})
+			<-ctx.Done()
+			return nil
+		}
+		if fn.BARs[2].Size < 4096 {
+			return errors.New("brcmfmac: BAR2 TCM window unavailable")
+		}
+		if err := svc.bringUp(ctx, fw, fn.BARs[2].Size); err != nil {
+			return err
+		}
 		d.Ready(svc)
-		<-ctx.Done()
-		return nil
+		return svc.serve(ctx)
 	}}
+}
+
+// unbooted is the lsdev service before firmware is in the image. It is not a
+// netdev.NIC, so netd does not bind to a radio that cannot send.
+type unbooted struct{ w *Device }
+
+func (u unbooted) Devices() []string { return u.w.Devices() }
+
+// bringUp boots the firmware, downloads regulatory blobs, and reads the MAC.
+// On success the Device is a netdev.NIC that sends once it has associated.
+func (w *Device) bringUp(ctx context.Context, fw Firmware, tcmSize uint64) error {
+	if err := w.Boot(ctx, fw, tcmSize); err != nil {
+		return err
+	}
+	if err := w.LoadBlob(ctx, "clmload", BlobCLM, fw.CLM); err != nil {
+		return fmt.Errorf("brcmfmac: clm: %w", err)
+	}
+	if err := w.LoadBlob(ctx, "txcapload", BlobTxCap, fw.TxCap); err != nil {
+		return fmt.Errorf("brcmfmac: txcap: %w", err)
+	}
+	mac, err := w.ReadMAC(ctx)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	w.state = fmt.Sprintf("up %s, not associated", netHardware(mac))
+	w.mu.Unlock()
+	return nil
+}
+
+func netHardware(mac [6]byte) string {
+	return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5])
 }

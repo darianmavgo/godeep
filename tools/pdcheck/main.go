@@ -1,6 +1,5 @@
 // Command pdcheck tests godeep on Parallels Desktop through the VM's serial
-// port (a Unix socket, make parallels-setup) like tools/qemucheck does on
-// QEMU: each step types a command and waits for text in the answer.
+// port (a Unix socket, make parallels-setup) where each step types a command and waits for text in the answer.
 //
 //	pdcheck -sock bin/parallels/serial.sock -vm GoDeep \
 //	  -step 'cat proc:/version=>GOMAXPROCS=4' -step 'load:burn 4 10=>3.5'

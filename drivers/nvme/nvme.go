@@ -74,7 +74,7 @@ const (
 //
 // fence, if given, decides which disks are fenced (by serial number) and
 // how: their writes are confined to the partitions the policy allows
-// (block.Fence). QEMU virt uses it to rehearse the Mac SSD's fence.
+// (block.Fence). virtualized virt uses it to rehearse the Mac SSD's fence.
 func Driver(regs func(base uint64) mmio.Regs, fence ...func(serial string) block.Policy) dev.Driver {
 	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
 		f, ok := d.Config.(*pci.Function)

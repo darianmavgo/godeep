@@ -10,13 +10,13 @@ import (
 	_ "unsafe"
 )
 
-// The Go runtime needs a random source (map seeds, crypto/rand). QEMU virt
+// The Go runtime needs a random source (map seeds, crypto/rand). board/virt
 // has no simple TRNG register, so this is an AES-CTR fast-key-erasure DRBG,
 // following tamago/internal/rng (which can't be imported from outside
 // TamaGo).
 //
 // The first seed is the boot-time counter value, which is NOT secure
-// entropy. When QEMU has a virtio-rng device (-device virtio-rng-device,
+// entropy. When a virtio-rng device is present (
 // the Makefile adds one), its driver calls mixSeed with 64 bytes of the
 // host's entropy as soon as it starts; lsdev rng0 says "seeded crypto/rand".
 // Anything random made before that (map seeds, early keys) is predictable.

@@ -378,7 +378,7 @@ func TestInterval(t *testing.T) {
 	}
 }
 
-// tabletDevice is QEMU's usb-tablet: HID, no boot subclass, an absolute
+// tabletDevice is a USB HID tablet: HID, no boot subclass, an absolute
 // pointer in report protocol.
 func tabletDevice() *usbDev {
 	desc := []byte{

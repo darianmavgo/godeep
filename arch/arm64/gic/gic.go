@@ -1,7 +1,7 @@
 //go:build godeep && arm64
 
 // Package gic implements a clean ARM Generic Interrupt Controller v3 driver
-// for GOOS=godeep GOARCH=arm64 (QEMU virt and Parallels Desktop).
+// for GOOS=godeep GOARCH=arm64 (Parallels Desktop / arm64 virt).
 package gic
 
 import (

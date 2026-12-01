@@ -1231,7 +1231,7 @@
         acronym: "GIC",
         fullName: "Generic Interrupt Controller",
         category: "Interrupts/Timers/Power",
-        role: "Standard ARM interrupt controller used in QEMU virt, which must be swapped for AIC2 on real M1 Pro hardware."
+        role: "Standard ARM interrupt controller used in Parallels (`board/virt`), which must be swapped for AIC2 on real M1 Pro hardware."
       },
       {
         acronym: "IRQ",
@@ -1536,16 +1536,16 @@
 
       // 7. Virtualization & Tools
       {
-        acronym: "QEMU",
+        acronym: "Parallels",
         fullName: "Quick Emulator",
         category: "Virtualization & Tools",
-        role: "Fast local development target (qemu-system-aarch64 -M virt) used to test godeep kernel changes rapidly."
+        role: "Fast local development target (Parallels Desktop -M virt) used to test godeep kernel changes rapidly."
       },
       {
         acronym: "HVF",
         fullName: "Hypervisor.framework",
         category: "Virtualization & Tools",
-        role: "macOS native hypervisor API allowing QEMU to run arm64 godeep VMs at near-native speed on M-series Macs."
+        role: "macOS native hypervisor API allowing Parallels to run arm64 godeep VMs at near-native speed on M-series Macs."
       }
     ];
 

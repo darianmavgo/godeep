@@ -25,7 +25,7 @@ const (
 	Button // Code: button number (0 left, 1 right, 2 middle), Down
 	Touch  // absolute contacts: X, Y (device units), Code: contact slot, Down
 	Wheel  // DY: wheel clicks (positive = away from the user)
-	// Absolute pointer position (a tablet, QEMU's usb-tablet, a touch
+	// Absolute pointer position (a tablet, a touch
 	// screen): X, Y scaled to 0..AbsMax across the device's range, so a
 	// consumer maps them onto its screen without knowing the device.
 	Absolute

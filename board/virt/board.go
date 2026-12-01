@@ -102,7 +102,7 @@ func serviceInterrupts() {
 // shutdown is closed by the power-button driver.
 var shutdown = make(chan struct{})
 
-// NewBoard returns the QEMU virt board.
+// NewBoard returns the arm64 virt board (Parallels Desktop).
 func NewBoard() kernel.Board {
 	proc.Kthread("irq", serviceInterrupts)
 	// Interrupts are acknowledged in the exception (irqTop) on per-core IRQ
@@ -199,10 +199,10 @@ func debugConfig(args string) kernel.DebugConfig {
 	return kernel.DebugConfig{Enabled: true, Host: host, Label: "GODEEPDATA"}
 }
 
-// Framebuffer size for QEMU's ramfb.
+// Default framebuffer size.
 const fbWidth, fbHeight = 1280, 800
 
-// framebuffer sets up a console on QEMU's ramfb (-device ramfb), through
+// framebuffer sets up a console on the firmware framebuffer, through
 // the fw_cfg device in the tree. No ramfb: nil and no note.
 func framebuffer(nodes []dev.Node, a *dma.Allocator) (*simplefb.Console, string) {
 	if hasFB { // the loader's (Parallels: UEFI GOP), mapped by hwinit0

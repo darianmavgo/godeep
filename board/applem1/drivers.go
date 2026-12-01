@@ -119,7 +119,7 @@ func init() {
 	dev.Register(btbcm.Driver(window))
 	dev.Register(sdhci.Driver(window, sdhci.Compatible))
 	dev.Register(sdhci.Driver(window, sdhci.CompatibleDMA))
-	// QEMU only (tools/fakem1n1): typing in the terminal. The Mac has no PL011.
+	// PL011 serial input when present (the Mac has no PL011).
 	dev.Register(pl011.Driver(window))
 }
 

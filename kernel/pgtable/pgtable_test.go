@@ -73,8 +73,8 @@ func TestAppleM1Layout(t *testing.T) {
 	}
 }
 
-// QEMU virt: RAM at 1 GB, kernel 64 KB in: the same code that runs on the M1.
-func TestQEMUVirtLayout(t *testing.T) {
+// arm64 virt: RAM at 1 GB, kernel 64 KB in: the same code that runs on the M1.
+func TestVirtLayout(t *testing.T) {
 	const ram = 0x4000_0000
 	text, textEnd := uint64(ram+0xf000), uint64(ram+0xd8000)
 	b := &Builder{Mem: mem{}, ArenaNext: ram + 0x4000, ArenaEnd: text, Limit: 1 << 39}
@@ -83,7 +83,7 @@ func TestQEMUVirtLayout(t *testing.T) {
 	must(t, b.Add(textEnd, ram+0xe000_0000, Normal))
 	must(t, b.Add(0x1_2000_0000, 0x1_4000_0000, Normal)) // DMA region
 	run(t, b, []check{
-		{va: 0, fault: true}, // nil (QEMU's flash is there)
+		{va: 0, fault: true}, // nil guard
 		{va: 0x1000, fault: true},
 		{va: NilGuard, attr: Device},
 		{va: 0x0900_0000, attr: Device}, // PL011

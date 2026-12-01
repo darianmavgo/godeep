@@ -68,10 +68,10 @@ func ID(r mmio.Regs) uint32 {
 	return r.Read32(DeviceID)
 }
 
-// ErrLegacy is returned for a Version 1 ("legacy") transport. QEMU's
+// ErrLegacy is returned for a Version 1 ("legacy") transport. Legacy
 // virtio-mmio is legacy by default; start it with
 // -global virtio-mmio.force-legacy=false.
-var ErrLegacy = errors.New("virtio-mmio: legacy (version 1) transport; start QEMU with -global virtio-mmio.force-legacy=false")
+var ErrLegacy = errors.New("virtio-mmio: legacy (version 1) transport unsupported")
 
 // Transport is one initialized virtio-mmio device.
 type Transport struct {
@@ -161,7 +161,7 @@ func (t *Transport) Config32(off uint64) uint32 {
 }
 
 // Config8 reads one byte of the device configuration: byte-wide where the
-// window allows it (QEMU answers all-ones to a 32-bit read that runs past
+// window allows it (some devices answer all-ones to a 32-bit read that runs past
 // the end of the configuration), else from the 32-bit word.
 func (t *Transport) Config8(off uint64) uint8 {
 	if b, ok := t.R.(mmio.ByteRegs); ok {

@@ -5,7 +5,7 @@
 // (storage.go: Bulk-Only Transport, SCSI, read-only, published as a block
 // device), and hubs (hub.go: devices behind full-speed hubs, any depth).
 //
-// QEMU emulates it (qemu-xhci, usb-kbd, usb-mouse). Apple Silicon's USB-C
+// Parallels Desktop emulates it for USB keyboard/mouse. Apple Silicon's USB-C
 // ports are DWC3 controllers in xHCI host mode, so the same driver serves
 // them once the Apple-specific PHY and USB-C port controller are set up.
 //
@@ -788,7 +788,7 @@ func (h *hc) enumerate(ctx context.Context, port int, route uint32, where string
 	if d.desc, err = usb.ParseDevice(b); err != nil {
 		return d, err
 	}
-	// Several configurations (QEMU's usb-net: RNDIS, then CDC Ethernet):
+	// Several configurations (e.g. RNDIS, then CDC Ethernet):
 	// take the first with an interface we drive, else the first.
 	var cfg usb.Config
 	for idx := 0; idx < max(1, d.desc.Configs); idx++ {

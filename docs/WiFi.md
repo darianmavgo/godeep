@@ -12,11 +12,11 @@ GPL-2.0, brcmfmac ISC).
 |---|---|---|
 | W0 | survey: the device tree, the firmware for this Mac | **done** (below) |
 | W1 | Apple PCIe root complex → `drivers/pci` | **built, host-tested; needs a native boot** (`enable pcie`) |
-| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **built, host-tested 2026-11-29** (`chip.go`, `boot.go`, `nvram.go`, `msgbuf.go`); not called by the driver yet |
-| W3 | control: iovars, events, `wifi scan` | ◐ `Ioctl`, `GetVar`/`SetVar`, `ReadMAC`, `Scan` built (`wifi.go`); no events, no `wifi` command |
-| W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | ◐ `Connect`/`Disconnect`, `netdev.NIC` `Send`/`Recv` built and host-tested; not published to `netd` |
-| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | ◐ `DerivePMK` (PBKDF2-SHA1) handed to the firmware supplicant; untested against a real AP |
-| W6 | reconnect, `lsdev wlan0`, halt | |
+| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **wired** (`Driver` calls `Boot` when `make wififw` blobs are in the image); host-tested; not booted on the chip |
+| W3 | control: iovars, events, `wifi scan` | **wired**: `wifi scan` / `wifi join` / `wifi leave`; link events parsed and host-tested. Event framing is the driver's record, not yet confirmed on BCM4387 |
+| W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | **wired**: PCI `14e4:4433` is named `wlan0` and, once firmware has booted, published as a `netdev.NIC`. `Send` before association is not `ErrDown`, so `netd` keeps retrying DHCP |
+| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | **wired**: `DerivePMK` handed to the firmware supplicant; host-tested against a model; not tried against a real AP |
+| W6 | reconnect, `lsdev wlan0`, halt | **wired**: link-down retries the last join up to 3 times; halt sends `WLC_DOWN`. Not booted on the Mac |
 
 ## W0: what this Mac has
 
@@ -102,15 +102,12 @@ BCM4387 handling. Built and host-tested against a register/TCM model
 - `wifi.go`: `Ioctl`, iovars, `ReadMAC`, `Scan`, `Connect` (open or
   WPA2-PSK via `DerivePMK`), `Disconnect`, and `netdev.NIC`.
 
-**Not wired yet.** The registered `Driver` (on `pciclass,028000`, under
-`enable pcie`) only reads the chip and enumerates cores; `lsdev` says
-"probed (awaiting firmware upload)". Left for the next step:
-
-1. embed the four files from `drivers/broadcom/brcmfmac/fw/` (gitignored,
-   so the build must tolerate their absence) and call `Boot` from the driver;
-2. a shell `wifi scan` / `wifi join SSID` (W3);
-3. publish the device as `wlan0` so `netd` runs DHCP on it (W4);
-4. firmware events (link up/down) and reconnect (W6).
+The registered `Driver` (on `pciclass,028000`, which the PCI scan names
+`wlan0` for `14e4:4433`) now runs that path. Capability-by-capability
+status is in `drivers/broadcom/brcmfmac/README.md`. Still true: none of it
+has run on the Mac's chip. `enable pcie` has to come up first, and the
+image has to be rebuilt after `make wififw` or `lsdev wlan0` stays at
+"no firmware".
 
 Bluetooth on the same chip has its own driver, `drivers/broadcom/btbcm`
 (port of `hci_bcm4377.c`: HCI command/event/ACL rings), also host-tested

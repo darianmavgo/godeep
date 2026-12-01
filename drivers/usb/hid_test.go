@@ -8,7 +8,7 @@ import (
 	"godeep/kernel/input"
 )
 
-// QEMU's usb-tablet (hw/usb/dev-hid.c): 3 buttons, absolute 16-bit X/Y
+// Standard USB HID tablet descriptor: 3 buttons, absolute 16-bit X/Y
 // over 0..0x7fff, a relative wheel.
 var tabletDesc = []byte{
 	0x05, 0x01, 0x09, 0x02, 0xa1, 0x01, 0x09, 0x01, 0xa1, 0x00,

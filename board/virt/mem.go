@@ -4,14 +4,14 @@ package virt
 
 import _ "unsafe"
 
-// RAM starts at 0x40000000 on QEMU virt and Parallels Desktop. The kernel image
+// RAM starts at 0x40000000 on Parallels Desktop (arm64 virt). The kernel image
 // is linked at RamStart+0x10000 (see TEXT_START in the Makefile); page tables
 // live at RamStart+0x4000..0x10000.
 //
 //go:linkname ramStart runtime/godeep.RamStart
 var ramStart uint64 = DRAM_BASE
 
-// Default 4 GB layout (QEMU -m 4G / ELF boot with no DTB). When a DTB provides
+// Default 4 GB layout (when no DTB provides memory). When a DTB provides
 // a larger /memory node (e.g. Parallels 8-10+ GB), hwinit0() expands ramSize,
 // EXEC_BASE/EXEC_SIZE, DMA_BASE, and PSTORE_BASE dynamically before the Go
 // runtime initializes its heap.

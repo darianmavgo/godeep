@@ -1,8 +1,8 @@
 // Package pci enumerates a PCI Express bus behind an ECAM host bridge
-// ("pci-host-ecam-generic": QEMU virt; Apple's root complex later) and
+// ("pci-host-ecam-generic": virtualized virt; Apple's root complex later) and
 // starts a driver per function.
 //
-// With a -kernel boot (QEMU) or m1n1 there is no firmware that assigns
+// With a -kernel boot (virtualized) or m1n1 there is no firmware that assigns
 // BARs, so the host driver does it: it sizes every memory BAR, places it in
 // the bridge's memory window (from the device tree's "ranges") and enables
 // memory decoding and bus mastering. Each function becomes a device named
@@ -111,7 +111,7 @@ type Function struct {
 	// the board's, untranslated.
 	DMA *dma.Allocator
 	// MSI hands out message-signalled interrupts for the function; nil:
-	// the host bridge has none (QEMU's generic ECAM bridge).
+	// the host bridge has none (virtualized's generic ECAM bridge).
 	MSI MSI
 
 	cfg mmio.Regs
@@ -313,6 +313,8 @@ func (s *scanner) bus(b int) (int, error) {
 			short := shortName(f.Class)
 			if f.Bridge {
 				short = "bridge"
+			} else if f.Vendor == 0x14e4 && f.Device == 0x4433 {
+				short = "wlan" // BCM4387; drivers/broadcom/brcmfmac
 			}
 			f.Name = fmt.Sprintf("%s%d", short, s.counts[short])
 			s.counts[short]++

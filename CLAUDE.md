@@ -57,8 +57,8 @@ Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in a
 - `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/DriverModel.md`)
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
 - `programs/…` `initd`, `sh` (+ builtins), `sshd`, `wasm`, `coreutils`
-- `board/*` the only platform code: `board/virt` (QEMU/Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
-- `tools/…` host tools (mkimage, efiboot, qemucheck, pdcheck, m1n1boot, fakem1n1, …); `third_party/tamago` vendored TamaGo (see its GODEEP_PATCHES.md)
+- `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
+- `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check
 
 ## Rules

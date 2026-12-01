@@ -1,5 +1,5 @@
 // Package gpu drives a virtio GPU in 2D mode (virtio device ID 16:
-// QEMU's virtio-gpu-device over virtio-mmio, Parallels Desktop's 1af4:1050
+// Parallels Desktop's 1af4:1050
 // over modern virtio-pci), and publishes it as a gpu.Display.
 //
 // The display follows the host: the device raises VIRTIO_GPU_EVENT_DISPLAY
@@ -623,7 +623,7 @@ func (g *device) scanout(s *Surface) error {
 func (g *device) present(s *Surface, r image.Rectangle) error {
 	le := binary.LittleEndian
 	// Transfer whole rows: the virtio spec leaves open whether a partial
-	// rectangle's source rows are the resource's stride apart (QEMU) or
+	// rectangle's source rows are the resource's stride apart (resource stride) or
 	// packed; full-width bands mean the same either way (verified on
 	// Parallels).
 	band := image.Rect(0, r.Min.Y, s.w, r.Max.Y)

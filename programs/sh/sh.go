@@ -29,16 +29,16 @@ import (
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
 type Env struct {
-	Table   *proc.Table
-	TTY     *tty.TTY
-	Boot    time.Time
+	Table      *proc.Table
+	TTY        *tty.TTY
+	Boot       time.Time
 	Dev        *dev.Manager
 	DeviceTree *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ        *irq.Bridge    // nil on boards without interrupts (hosted)
-	DMA     *dma.Allocator // nil on boards without a DMA region
-	Net     cap.Net        // nil if the board has no network
-	FS      *vfs.NS        // volumes: ram, disks and partitions
-	Log     *klog.Log      // the kernel log (dmesg); nil: none
+	DMA        *dma.Allocator // nil on boards without a DMA region
+	Net        cap.Net        // nil if the board has no network
+	FS         *vfs.NS        // volumes: ram, disks and partitions
+	Log        *klog.Log      // the kernel log (dmesg); nil: none
 	// EnvVars holds per-command KEY=VALUE overrides (leading assignments).
 	EnvVars []string
 	// Clock is the wall clock (NTP, an RTC, or the system clock); nil: the
@@ -145,6 +145,7 @@ func init() {
 		"ls":       {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
 		"cat":      {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
 		"ifconfig": {"network interface: address, MAC, traffic", ifconfig},
+		"wifi":     {"wifi [scan | join SSID [PASSPHRASE] | leave]: BCM4387 status, scan, or WPA2-PSK join", wifiCmd},
 		"pprof":    {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":      {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
 		"dmesg":    {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
@@ -217,7 +218,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
 		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
 	}
 	fmt.Fprintln(w, "\t")

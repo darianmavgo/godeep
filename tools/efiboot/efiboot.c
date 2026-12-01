@@ -6,7 +6,7 @@
 // from its own volume, puts the Image at its link address, fills the tree's
 // framebuffer from GOP, exits boot services and jumps to the Image with the
 // MMU and caches off and x0 = the tree: the Linux arm64 boot protocol, as
-// QEMU's -kernel.
+// the Linux arm64 boot protocol.
 //
 // Without \godeep.img it is a probe: it reports the CPU, the memory map,
 // GOP, Parallels' config mailbox, PCI bus 0 and every ACPI table, and

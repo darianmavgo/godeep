@@ -6,7 +6,7 @@
 // pass *Buffer over channels to hand it off, and Free it exactly once.
 //
 // Devices behind an IOMMU (Apple DART) see buffers at an I/O virtual address
-// returned by IOMMU.Map; without one (QEMU virt), use Identity.
+// returned by IOMMU.Map; without one (e.g. Parallels virt), use Identity.
 package dma
 
 import (
@@ -221,7 +221,7 @@ type IOMMU interface {
 	Unmap(iova uint64, size int) error
 }
 
-// Identity is the IOMMU of a machine without one (QEMU virt): IOVA == phys.
+// Identity is the IOMMU of a machine without one (e.g. Parallels virt): IOVA == phys.
 type Identity struct{}
 
 func (Identity) Map(b *Buffer, _ Direction) (uint64, error) { return b.Phys, nil }

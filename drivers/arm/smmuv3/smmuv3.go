@@ -1,7 +1,7 @@
-// Package smmuv3 sets up an Arm SMMUv3 (QEMU virt's "iommu=smmuv3", in
+// Package smmuv3 sets up an Arm SMMUv3 (virtualized virt's "iommu=smmuv3", in
 // front of its PCIe bus) the way godeep uses Apple's DART: the board's
 // whole DMA region mapped once, linearly, at a bus window, so drivers hand
-// devices dma.Buffer.Bus addresses (dma.Allocator.Translated). On QEMU it
+// devices dma.Buffer.Bus addresses (dma.Allocator.Translated). On virtualized it
 // is the rehearsal of the Mac's IOMMUs: a driver that gives a device a
 // physical address instead faults here, visibly, in the event queue.
 //
@@ -168,7 +168,7 @@ func Setup(r mmio.Regs, a *dma.Allocator, bus uint64, log2SIDs int) (*SMMU, erro
 	write64(r, EVENTQ_BASE, s.evq.Phys|queueLog2|1<<62)
 	r.Write32(EVENTQ_PROD, 0)
 	r.Write32(EVENTQ_CONS, 0)
-	r.Write32(CR1, 0) // table and queue walks: non-cacheable, matches QEMU and any memory type
+	r.Write32(CR1, 0) // table and queue walks: non-cacheable, matches virtualized and any memory type
 	r.Write32(CR2, 0)
 
 	r.Write32(CR0, CR0_CMDQEN|CR0_EVENTQEN)

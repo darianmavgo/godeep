@@ -8,12 +8,12 @@ import (
 	"godeep/kernel/fdt"
 )
 
-// The same Image runs on QEMU virt and on Parallels Desktop
+// This Image runs on Parallels Desktop (arm64 virt)
 // (docs/Parallels.md). Parallels has no device tree of its own: its UEFI
 // loader (tools/efiboot) passes one written from its ACPI tables, with a
 // different UART, GIC, PSCI conduit and no PL031. On Parallels an access to
 // an address where no device answers stops the VM, so these come from the
-// tree before anything touches a device; the defaults are QEMU virt's (an
+// tree before anything touches a device; the defaults are the arm64 virt layout (an
 // ELF boot has no tree).
 
 var (

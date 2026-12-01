@@ -1,10 +1,10 @@
 //go:build godeep && arm64 && !applem1
 
-// Package virt is the godeep board for QEMU's arm64 `virt` machine. On Apple
+// Package virt is the godeep board for arm64 virtual machines (Parallels Desktop). On Apple
 // Silicon it runs under Hypervisor.framework (-accel hvf) at native speed.
 //
 // TamaGo ships generic arm64 support (boot, MMU, exceptions, generic timer)
-// but no board for QEMU virt, so this package supplies the board hooks the
+// so this package supplies the arm64 virt board hooks the
 // TamaGo runtime links against: RAM layout, Hwinit1, Nanotime, Printk and the
 // RNG.
 package virt
@@ -17,7 +17,7 @@ import (
 	"godeep/arch/arm64"
 )
 
-// QEMU virt memory map (hw/arm/virt.c).
+// Default arm64 virt memory map.
 const (
 	PL011_BASE        = 0x09000000 // UART0
 	PL031_BASE        = 0x09010000 // RTC
@@ -25,7 +25,7 @@ const (
 	VIRTIO_MMIO_BASE  = 0x0a000000
 	VIRTIO_MMIO_SLOTS = 32
 	DRAM_BASE         = 0x40000000
-	PCIE_ECAM         = 0x40_1000_0000 // highmem ECAM (QEMU virt default)
+	PCIE_ECAM         = 0x40_1000_0000 // highmem ECAM (virt default)
 	PCIE_MMIO         = 0x10000000     // 32-bit memory window
 	PCIE_MMIO_SIZE    = 0x2eff0000
 
@@ -76,7 +76,7 @@ func Init() {
 	// Executable code pool for wazero's ARM64 JIT compiler (mapped NormalExec in mmu.go).
 	arm64.InitExecPool(EXEC_BASE, EXEC_SIZE)
 
-	// Power off through PSCI instead of parking the core, so QEMU exits.
+	// Power off through PSCI instead of parking the core, so the VM exits.
 	godeep.Exit = func(int32) {
 		psciPowerOff()
 		for {

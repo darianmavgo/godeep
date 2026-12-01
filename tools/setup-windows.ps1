@@ -3,7 +3,7 @@
   Minimal Windows 11 setup to push a godeep kernel to the MacBook over USB-C.
 
 .DESCRIPTION
-  The PC does not run godeep (no QEMU). It only talks to m1n1's proxy on the
+  The PC does not run godeep. It only talks to m1n1's proxy on the
   Mac and loads bin/godeep-applem1.img into it (docs/Using2Computers.md, loop 3a).
 
   Windows: WSL2 + Ubuntu, usbipd-win (forwards m1n1's USB device into WSL).

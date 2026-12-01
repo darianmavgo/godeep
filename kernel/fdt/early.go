@@ -19,7 +19,7 @@ type Early struct {
 	Bootargs  []byte // /chosen/bootargs (a slice of the blob, no NUL), nil if none
 
 	// For boards that take the interrupt controller, RTC and PSCI from
-	// the tree (board/virt: QEMU virt, Parallels Desktop).
+	// the tree (board/virt: Parallels Desktop).
 	GICD, GICR       uint64 // first "arm,gic-v3": distributor and redistributor region, 0 if none
 	RTC              uint64 // base of the first "arm,pl031", 0 if none
 	PSCI             []byte // "method" ("hvc", "smc") of the first "arm,psci*" node, nil if none

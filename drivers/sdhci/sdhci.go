@@ -1,5 +1,5 @@
 // Package sdhci drives an SD Host Controller (the standard register set:
-// QEMU's sdhci-pci; the Mac's Genesys GL9755 card reader behind PCIe) with
+// virtualized's sdhci-pci; the Mac's Genesys GL9755 card reader behind PCIe) with
 // an SD card in it, polled and by PIO: card identification, 4-bit bus at
 // 25 MHz, single and multi-block reads and writes. The card is published
 // as a block.Device (block.Writer unless it's write-protected), so lsblk,

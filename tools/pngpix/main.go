@@ -1,5 +1,5 @@
 // Command pngpix prints the colors of pixels in a PNG, for checks on
-// QEMU screendumps: pngpix FILE X,Y [X,Y...] prints "#rrggbb" per point.
+// Screenshot pixel probe: pngpix FILE X,Y [X,Y...] prints "#rrggbb" per point.
 // With -bars N it prints the color at the middle of each of N equal
 // vertical bars, a quarter of the way down (gpu.TestPattern's bars).
 package main

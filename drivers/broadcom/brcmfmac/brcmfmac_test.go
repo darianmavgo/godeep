@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"hash/crc32"
 	"os"
 	"strings"
 	"sync"
@@ -15,6 +17,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/mmio"
+	"godeep/kernel/netdev"
 	"godeep/kernel/proc"
 )
 
@@ -361,6 +364,9 @@ func TestFullWiFiBootConnectAndNIC(t *testing.T) {
 	}, tcmSize); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.LoadBlob(ctx, "clmload", BlobCLM, bytes.Repeat([]byte{0x11}, blobChunk+8)); err != nil {
+		t.Fatal(err)
+	}
 	mac, err := svc.ReadMAC(ctx)
 	if err != nil || mac != [6]byte{0x02, 0x43, 0x87, 0xaa, 0xbb, 0xcc} {
 		t.Fatalf("ReadMAC = %x, %v", mac, err)
@@ -392,5 +398,62 @@ func TestFullWiFiBootConnectAndNIC(t *testing.T) {
 	}
 	if err := svc.Disconnect(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadFirmwareOptional(t *testing.T) {
+	fw, err := LoadFirmware()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.Image) == 0 && (len(fw.NVRAM) != 0 || len(fw.CLM) != 0 || len(fw.TxCap) != 0) {
+		t.Fatal("regulatory or nvram blob without firmware.bin")
+	}
+}
+
+func TestBlobChunkHeader(t *testing.T) {
+	data := []byte{1, 2, 3, 4}
+	b := encodeBlobChunk(dlBegin|dlEnd, BlobCLM, data)
+	if binary.LittleEndian.Uint16(b[0:]) != dlBegin|dlEnd || binary.LittleEndian.Uint16(b[2:]) != BlobCLM {
+		t.Fatalf("flags/type = %x", b[:4])
+	}
+	if binary.LittleEndian.Uint32(b[4:]) != uint32(len(data)) || binary.LittleEndian.Uint32(b[8:]) != crc32.ChecksumIEEE(data) {
+		t.Fatalf("len/crc header = %x", b[:12])
+	}
+	if !bytes.Equal(b[12:], data) {
+		t.Fatalf("payload = %x", b[12:])
+	}
+}
+
+func TestLinkDownSchedulesRejoin(t *testing.T) {
+	w := &Device{joinSSID: "GoDeep", joinPass: "secret", linkUp: true, ssid: "GoDeep"}
+	var raw [24]byte
+	raw[0] = MsgEvent
+	binary.LittleEndian.PutUint32(raw[8:], EventLink)
+	w.noteEvent(raw[:])
+	if w.linkUp || !w.pendingRejoin {
+		t.Fatalf("after link down: up=%v rejoin=%v", w.linkUp, w.pendingRejoin)
+	}
+	ssid, pass, ok := w.takeRejoin()
+	if !ok || ssid != "GoDeep" || pass != "secret" || w.rejoins != 1 {
+		t.Fatalf("rejoin = %q %q %v (n=%d)", ssid, pass, ok, w.rejoins)
+	}
+	raw[12], raw[13] = 1, 0
+	w.noteEvent(raw[:])
+	if !w.linkUp || w.rejoins != 0 {
+		t.Fatalf("link up did not clear the retry count: %+v", w)
+	}
+}
+
+func TestSendBeforeAssociation(t *testing.T) {
+	alloc := dma.New(dma.Region{Base: 0x1000, Mem: make([]byte, 4096)})
+	w := &Device{booted: true, alloc: alloc, h2dTxFlow: &Ring{ItemSize: 48, MaxItems: 4}}
+	err := w.Send(context.Background(), []byte{1, 2, 3, 4})
+	if !errors.Is(err, errNotJoined) {
+		t.Fatalf("Send = %v, want not associated", err)
+	}
+	var nic netdev.NIC = w
+	if _, ok := any(unbooted{w}).(netdev.NIC); ok || nic.MTU() != 1500 {
+		t.Fatal("unbooted must not be a NIC")
 	}
 }

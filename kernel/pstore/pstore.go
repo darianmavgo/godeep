@@ -1,6 +1,6 @@
 // Package pstore keeps the console's last output in memory that survives
 // a reset (like Linux's ramoops): RAM the board sets aside, outside the Go
-// heap, which QEMU keeps across system_reset and which a watchdog reset
+// heap, which survives a watchdog reset
 // usually leaves alone. The next boot reads what the previous one printed
 // last, and whether it ended with a clean halt; if not, that's the crash
 // report (panic text, fault screen, the last log lines before a hang).

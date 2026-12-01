@@ -140,7 +140,7 @@ Per Asahi Linux's security model documentation:
 
 ### 2.2 Can godeep skip Linux FDT and use Apple's native Device Tree (ADT)?
 
-Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, QEMU `sbsa-ref` / `fakem1n1`, QEMU `virt`, and Parallels `efiboot` on one shared [`kernel/fdt`](../kernel/fdt/) parser).
+Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, Parallels `sbsa-ref` / `fakem1n1`, Parallels `virt`, and Parallels `efiboot` on one shared [`kernel/fdt`](../kernel/fdt/) parser).
 
 ---
 
@@ -295,10 +295,10 @@ No official public low-level API exists for the Apple Neural Engine—**not even
 
 ### 6.2 What do I lose by targeting generic `arm64`/`aarch64` instead of Apple-specific `arm64`?
 
-Targeting standard `arm64`/`aarch64` preserves the entire ARMv8 base ISA, NEON/AdvSIMD, crypto extensions, standard stage-1 MMU page tables, and portability across QEMU `virt`, Parallels, and Apple Silicon. What you give up unless you opt in:
+Targeting standard `arm64`/`aarch64` preserves the entire ARMv8 base ISA, NEON/AdvSIMD, crypto extensions, standard stage-1 MMU page tables, and portability across Parallels `virt`, Parallels, and Apple Silicon. What you give up unless you opt in:
 
 - **AMX (Apple Matrix Coprocessor):** Undocumented Apple-only matrix tile instructions built into every P- and E-core (the source of Accelerate/BLAS's huge matrix-multiply speedup).
-- **16 KB page tables (vs. 4 KB):** Apple Silicon's TLBs are tuned for 16 KB translation granules (4× larger TLB reach and shallower walks than 4 KB). Apple Silicon *does* support 4 KB granules in EL1—which `godeep` uses today so [`kernel/pgtable/`](../kernel/pgtable/) works uniformly across QEMU, Parallels, and M1.
+- **16 KB page tables (vs. 4 KB):** Apple Silicon's TLBs are tuned for 16 KB translation granules (4× larger TLB reach and shallower walks than 4 KB). Apple Silicon *does* support 4 KB granules in EL1—which `godeep` uses today so [`kernel/pgtable/`](../kernel/pgtable/) works uniformly across Parallels, Parallels, and M1.
 - **Apple TSO (Total Store Order) mode:** A proprietary `ACTLR_EL1` bit enabling x86-like memory ordering (used by Rosetta 2).
 - **ARMv8.4/8.5-A instructions if building with Go's default `GOARM64=v8.0`:** LSE atomics (`LDADD`/`CAS`), dot-product (`UDOT`/`SDOT`), FP16, Pointer Authentication (`PAC`), and Branch Target Identification (`BTI`). M1 implements ARMv8.5-A (without SVE/MTE), so raising `GOARM64=v8.4` or `v8.5` recovers standard ARM extensions without breaking portability on modern v8.4+ hosts.
 - **Apple-proprietary system registers (`IMPDEF` / `HID*` / Apple PMU / fast IPI):** Core microarchitecture tuning, hardware performance counters (`PMCR0`), and Apple's fast IPI registers (`IPI_RR_LOCAL`/`GLOBAL`).
@@ -470,7 +470,7 @@ The split follows **boot necessity vs. size, churn, and OS-driver coupling**:
 `godeep` provides direct device-tree inspection both **inside the `godeep` shell** and **from macOS**:
 
 - **Inside `godeep` (`adt` / `devtree`):**
-  - `adt` (or `devtree`): Lists every node in the active booted device tree (on Apple Silicon via `m1n1`, the full Apple Silicon device tree; on QEMU/Parallels, the VM FDT) with path, `compatible`, `status`, and `reg` ranges.
+  - `adt` (or `devtree`): Lists every node in the active booted device tree (on Apple Silicon via `m1n1`, the full Apple Silicon device tree; on Parallels, the VM FDT) with path, `compatible`, `status`, and `reg` ranges.
   - `adt /cpus` or `adt -v /soc`: Filters to a subtree and (`-v`) prints all properties with decoded strings, integers, and hex values.
   - `adt -f VOLUME:PATH [-v] [NODE_PATH]` (or `devtree -adt VOLUME:PATH`): Parses and lists a raw binary **Apple Device Tree (ADT)** blob directly using [`kernel/adt/`](../kernel/adt/) without needing `m1n1` FDT conversion.
 - **On macOS host (`make adt`):**
@@ -543,7 +543,7 @@ In commit `dd2ff54` (and the follow-up SMP/ARM64 commits), `godeep` dropped `GOO
 
 **Mostly no for day-to-day development; yes only as a headless CI/pre-flight check for `board/applem1` early boot and fault screens.**
 
-- **What `tools/fakem1n1` does:** It is a minimal stub loader that lets QEMU `sbsa-ref` (under TCG emulation) mimic `m1n1`'s boot handoff—testing `board/applem1`'s early framebuffer, high-RAM boot path, and red fault screens (`make check-applem1`, which is run automatically by `make native`).
+- **What `tools/fakem1n1` does:** It is a minimal stub loader that lets Parallels `sbsa-ref` (under TCG emulation) mimic `m1n1`'s boot handoff—testing `board/applem1`'s early framebuffer, high-RAM boot path, and red fault screens (`make check-applem1`, which is run automatically by `make native`).
 - **Why you rarely need it interactively anymore:**
   - **Parallels (`make parallelsnative` / `make parallelsmax`)** runs natively on Apple Silicon HVF in seconds with real SMP, MMU, timers, and desktop/toolchain coverage.
   - **Real Mac + `m1n1` (`make native`)** is the ground truth for actual Apple Silicon hardware (ANS2, DCP, SMC, SPI keyboard/trackpad, DART).

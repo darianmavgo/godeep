@@ -196,7 +196,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			n.Needs = append(n.Needs, fn.Parent.Name)
 			n.Config = tmp103.Config{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
 		case ans.Compatible:
-			n.Name = "nvme0" // like QEMU's NVMe disk: nvme0p1, nvme0p2 ...
+			n.Name = "nvme0" // NVMe disk partitions: nvme0p1, nvme0p2 ...
 			if c, err := ans.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {

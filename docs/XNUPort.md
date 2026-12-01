@@ -58,7 +58,7 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
 | **Driver framework** | `kernel/dev` (`devmgr`, `drv/<name>` Procs, `mmio.Regs`, FDT `compatible` binding, channels) | **IOKit** (embedded C++ `OSObject`/`OSMetaClass` hierarchy, `IOService`, `IORegistry`, `IOWorkLoop`, `IOCommandGate`) | C++ inheritance and manual `retain`/`release` translate poorly to Go; however `IOWorkLoop`+`IOCommandGate` is already the same pattern as godeep's single-owner driver goroutine |
 | **Networking** | Pure-Go gVisor `pkg/tcpip` (`net/netstack`) + `sshd`/SFTP + DHCP/DNS/HTTPS — already working | BSD `netinet`/`netinet6`, `mbuf` chains, `dlil`, `pf` (~200k LOC of C) | Porting BSD's C `mbuf` stack to Go would be months of work to replicate what gVisor already gives cleanly |
 | **Storage & VFS** | `kernel/vfs` volume namespace (`VOLUME:PATH`), `io/fs.FS` + `vfs.Writable`, `memfs`, `fat` rw, `ext4` ro, `ninep` rw | BSD `vnode` VFS, namei cache, UBC page-cache integration, HFS+, devfs (no APFS) | ~100k+ LOC for POSIX semantics (`mmap`, hard links, UID/GID ACLs, UBC) unnecessary in a single-address-space Go OS |
-| **Boot & QEMU loop** | Linux arm64 Image + FDT in `x0`; same kernel core runs on `board/hosted`, QEMU `virt` (HVF, ~1 s boot), QEMU `sbsa-ref` (`fakem1n1`), and M1 via m1n1 | iBoot Mach-O + `boot_args` + Apple Device Tree (ADT); 16 KB pages | Breaks direct QEMU `virt` compatibility unless you emulate iBoot/`boot_args`/ADT; slows down the sub-second host & QEMU iteration loop |
+| **Boot & Parallels loop** | Linux arm64 Image + FDT in `x0`; same kernel core runs on `board/hosted`, Parallels `virt` (HVF, ~1 s boot), Parallels `sbsa-ref` (`fakem1n1`), and M1 via m1n1 | iBoot Mach-O + `boot_args` + Apple Device Tree (ADT); 16 KB pages | Breaks direct Parallels `virt` compatibility unless you emulate iBoot/`boot_args`/ADT; slows down the sub-second host & Parallels iteration loop |
 | **Code size & velocity** | ~20k LOC of idiomatic Go; interactive native M1 boot + networking/SSH/WASM/NVMe/USB/9P working today | ~1.5–2M LOC of C, C++, and assembly | Multi-year porting effort before reaching an interactive shell |
 | **Licensing** | Clean Go codebase + Apache-2.0 (`gvisor`, `wazero`) + BSD (Go, TamaGo) | **APSL 2.0** (file-level copyleft, GPL-incompatible, mandatory source-modification disclosure & Apple notices) | Direct porting creates an APSL-2.0 derivative; using XNU only as a clean-room reference avoids license friction |
 
@@ -93,7 +93,7 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
 - **Assessment:** Strict downgrade for godeep. Go's standard library + gVisor `pkg/tcpip` + `x/crypto/ssh` + `wazero` already deliver working TCP/IP, DHCP/DNS/HTTPS, SSH/SFTP, writable FAT/9P/memfs, and dynamic WASI programs in pure Go, tested in seconds on the host. Even XNU's own `bsd/vfs` lacks APFS.
 
 ### 3.5 Testing & dev loop (`make test`, `make hot`, `make check-virt`)
-- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and runs 50× under `go test -race` against `mmio.Fake`, followed by a ~20-second headless `make check-virt` on QEMU `virt` (HVF).
+- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and runs 50× under `go test -race` against `mmio.Fake`, followed by a ~20-second headless `make check-virt` on Parallels `virt` (HVF).
 - **If ported from XNU:** XNU's deep coupling between `osfmk`, `bsd`, and `iokit` (global locks, per-CPU structs, hardware `pmap` assumptions) makes host-side unit testing with `-race` dramatically harder. Preserving godeep's strict `kernel/` vs. `board/` separation is a major advantage over XNU's layout.
 
 ---
@@ -116,7 +116,7 @@ Porting XNU (or targeting the Darwin/Mach-O ABI) only becomes the right starting
 
 | Goal | Right foundation |
 |---|---|
-| A Go-native OS where Go's concurrency model *is* the OS, running fast on QEMU + Apple Silicon M1 Pro | **Current `godeep` (TamaGo + Go core + Asahi/m1n1 driver specs + selective XNU CPU/IPC ideas)** |
+| A Go-native OS where Go's concurrency model *is* the OS, running fast on Parallels + Apple Silicon M1 Pro | **Current `godeep` (TamaGo + Go core + Asahi/m1n1 driver specs + selective XNU CPU/IPC ideas)** |
 | Running unmodified macOS Mach-O binaries / `dyld` / Cocoa apps on bare metal | **A Darwin-ABI kernel** (EL0/EL1 hardware isolation, 16 KB `vm_map`/`pmap`, Mach-O loader, BSD+Mach syscalls — closer to Darling or a bare-metal rewrite of XNU in C/Rust/unsafe-Go, not TamaGo) |
 | Running Linux ELF binaries in Go | **gVisor Sentry** (as noted in [`ReUsingGVisor.md`](ReUsingGVisor.md) §4) |
 

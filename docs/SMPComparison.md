@@ -16,12 +16,12 @@ Items marked *(unverified)* were not confirmed in the code that was read.
 
 | | Asahi Linux (m1n1 + Linux) | XNU | TamaGo | godeep |
 |---|---|---|---|---|
-| Who powers the core on | m1n1 (PMGR CPU-start registers) | XNU, via a platform driver behind `PE_cpu_start_internal` | amd64: the BSP (INIT-SIPI). arm64: nobody (no support) | m1n1 on the Mac; PSCI `CPU_ON` on QEMU virt |
+| Who powers the core on | m1n1 (PMGR CPU-start registers) | XNU, via a platform driver behind `PE_cpu_start_internal` | amd64: the BSP (INIT-SIPI). arm64: nobody (no support) | m1n1 on the Mac; PSCI `CPU_ON` on Parallels (`board/virt`) |
 | Where a new core starts | RVBAR → m1n1 `_vectors_start`, then a spin table | RVBAR → `LowResetVectorBase` → `start_cpu` | amd64: 16-bit `apinit` at 0x4000, then `apstart` waits for an NMI | `secondaryEntry` (`board/*/smp_arm64.s`) |
-| Hand-off to the kernel | spin table: `cpu-release-addr` + SEV | none (XNU owns the core from reset) | `goos.Task` (sp, g, mstart) | spin table (Mac) or PSCI entry (QEMU), then `goos.Task` |
-| Cross-core wake-up | "fast IPI" system registers, delivered as FIQ | same fast IPI registers, as FIQ | `goos.Wake` (amd64: LAPIC IPI) | Mac: per-core flag + SEV; QEMU: GIC SGI |
+| Hand-off to the kernel | spin table: `cpu-release-addr` + SEV | none (XNU owns the core from reset) | `goos.Task` (sp, g, mstart) | spin table (Mac) or PSCI entry (Parallels), then `goos.Task` |
+| Cross-core wake-up | "fast IPI" system registers, delivered as FIQ | same fast IPI registers, as FIQ | `goos.Wake` (amd64: LAPIC IPI) | Mac: per-core flag + SEV; Parallels: GIC SGI |
 | Timer interrupt | generic timer, delivered as FIQ | generic timer, FIQ (`rtclock_intr`) | not used by the scheduler | not used (Mac: WFE + event stream) |
-| Idle | WFI, or deep WFI (core power-down) via cpuidle | WFE until the timer, then WFI / retention | `goos.Idle(until)` | WFE (Mac), WFI + vtimer (QEMU) |
+| Idle | WFI, or deep WFI (core power-down) via cpuidle | WFE until the timer, then WFI / retention | `goos.Idle(until)` | WFE (Mac), WFI + vtimer (Parallels) |
 | Scheduler | Linux CFS/EEVDF, preemptive, capacity-aware | Mach: Clutch / Edge or AMP, preemptive (AST) | Go GMP, **no preemption** | Go GMP via TamaGo |
 
 ## 1. Asahi Linux
@@ -221,7 +221,7 @@ than one core, through hooks in `runtime/goos`:
 godeep combines the pieces:
 
 - **Starting cores.** On the Mac, godeep relies on m1n1 to do Asahi's start-up and
-  releases cores through the spin table like Linux. On QEMU it uses PSCI.
+  releases cores through the spin table like Linux. On Parallels it uses PSCI.
   It then hands each core to the Go runtime with TamaGo's `goos` hooks.
 - **Wake-ups.** godeep uses WFE + SEV with a per-core flag, not fast IPIs. It needs no FIQ handling,
   at the cost of waking every core on each `Wake`. The ~0.7 ms event stream bounds

@@ -1,5 +1,5 @@
 // Package pl061 drives the ARM PrimeCell PL061 GPIO controller as a power
-// button (QEMU virt wires its power button to line 3). Interrupt-driven.
+// button (the VM virt wires its power button to line 3). Interrupt-driven.
 package pl061
 
 import (

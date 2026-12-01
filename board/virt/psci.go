@@ -2,7 +2,7 @@
 
 package virt
 
-// PSCI function IDs (ARM DEN 0022). QEMU virt implements PSCI for the guest
+// PSCI function IDs (ARM DEN 0022). The hypervisor implements PSCI for the guest
 // over HVC when the kernel runs at EL1 (always the case under HVF).
 const psciSystemOff = 0x84000008
 
@@ -11,7 +11,7 @@ func psciCall(fn uint64) uint64    // HVC conduit
 func psciCallSMC(fn uint64) uint64 // SMC conduit
 
 // psciMethod is the conduit from the device tree's /psci "method" property:
-// "hvc" (QEMU virt at EL1, the default) or "smc" (QEMU with EL2, where HVC
+// "hvc" (at EL1, the default) or "smc" (with EL2, where HVC
 // belongs to the hypervisor level). Apple Silicon has no PSCI at all.
 var psciMethod = "hvc"
 

@@ -18,7 +18,7 @@ import (
 // USB Ethernet adapters (class drivers only). Two framings carry Ethernet
 // frames in bulk transfers:
 //
-//   - CDC ECM (QEMU's usb-net; Realtek RTL8153 adapters in their second
+//   - CDC ECM (Realtek RTL8153 adapters in their second
 //     configuration): each transfer is one frame, a zero-length packet ends
 //     one that fills whole packets.
 //   - CDC NCM (ncm.go: most newer adapters and USB-C docks): transfers are

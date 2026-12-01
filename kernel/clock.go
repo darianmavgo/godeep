@@ -17,7 +17,7 @@ import (
 // without firing every pending timeout; instead the wall clock is the
 // system clock plus an offset, from the best source available: NTP, else
 // a board RTC device named "rtc" (the Mac's SMC), else the system clock as
-// it is (right on QEMU, whose board sets it from its RTC at boot).
+// it is (set from the hardware RTC at boot).
 type wallClock struct {
 	mgr *dev.Manager
 	net *cap.PendingNet

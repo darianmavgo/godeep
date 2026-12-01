@@ -41,7 +41,7 @@ func blog(s string) {
 	} else {
 		consoleLog(s)
 	}
-	if uartReady { // QEMU (tools/fakem1n1): mirrored to the terminal
+	if uartReady { // mirrored to the serial console when UART is ready
 		for i := 0; i < len(s); i++ {
 			uartPut(s[i])
 		}

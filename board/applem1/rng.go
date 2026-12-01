@@ -10,7 +10,7 @@ import (
 	_ "unsafe"
 )
 
-// The Go runtime needs a random source (map seeds, crypto/rand). QEMU virt
+// The Go runtime needs a random source (map seeds, crypto/rand). board/virt
 // has no simple TRNG register, so this is an AES-CTR fast-key-erasure DRBG,
 // following tamago/internal/rng (which can't be imported from outside
 // TamaGo).

@@ -1,8 +1,8 @@
 # GPU support for godeep: options
 
-> **Status (2026-11-26):** Option 1 (**`ramfb`**) is now implemented on `board/virt` (arm64, HVF default) via [`drivers/qemu/fwcfg`](../drivers/qemu/fwcfg) and [`drivers/simplefb`](../drivers/simplefb) (1280×800 framebuffer text console with 2000-line scrollback and gpm-style mouse pointer/select/paste; run `make qemu QEMU_DISPLAY=cocoa`), and the same `drivers/simplefb` console runs natively on the Apple M1 Pro's 3456×2234 display. Networking (gVisor `net/netstack` over `virtio-net` and `usb-net`) is also built, unblocking Option 6 (host offload). **Update (2026-11-27):** a native AGX driver for the Mac was started despite Option 8's verdict: `drivers/apple/agx`, ported from Asahi's drm/asahi, stage 1 of 5 built (see [`AGX.md`](AGX.md)). The sections below preserve the original design comparison (written when `amd64`/`microvm` was the default target).
+> **Status (2026-11-26):** Option 1 (**`ramfb`**) is now implemented on `board/virt` (arm64, HVF default) via [`drivers/simplefb`](../drivers/simplefb) and [`drivers/simplefb`](../drivers/simplefb) (1280×800 framebuffer text console with 2000-line scrollback and gpm-style mouse pointer/select/paste; run `make parallels`), and the same `drivers/simplefb` console runs natively on the Apple M1 Pro's 3456×2234 display. Networking (gVisor `net/netstack` over `virtio-net` and `usb-net`) is also built, unblocking Option 6 (host offload). **Update (2026-11-27):** a native AGX driver for the Mac was started despite Option 8's verdict: `drivers/apple/agx`, ported from Asahi's drm/asahi, stage 1 of 5 built (see [`AGX.md`](AGX.md)). The sections below preserve the original design comparison (written when `amd64`/`microvm` was the default target).
 
-This doc covers the realistic ways to give godeep a GPU: a screen to draw on, graphics, and GPU-style compute. It compares their cost and recommends an order to build them in. All of it was originally written against TamaGo v1.27.4 on QEMU `microvm`, x86-64 under TCG emulation on an Apple Silicon Mac, with Homebrew QEMU 11.1.
+This doc covers the realistic ways to give godeep a GPU: a screen to draw on, graphics, and GPU-style compute. It compares their cost and recommends an order to build them in. All of it was originally written against TamaGo v1.27.4 on Parallels `microvm`, x86-64 under TCG emulation on an Apple Silicon Mac, with Homebrew Parallels 11.1.
 
 ---
 
@@ -16,7 +16,7 @@ This doc covers the realistic ways to give godeep a GPU: a screen to draw on, gr
 | 4 | **CPU SIMD + goroutines as the "GPU"** | data-parallel compute and software rendering | small–medium | ✅ **recommended compute path**, very Go-native |
 | 5 | Software rasterizer (on top of #1/#2) | 2D/3D drawing in pure Go | medium | ✅ pairs with #2 and #4 |
 | 6 | **GPU offload to the host** (API remoting) | real GPU compute (Metal/CUDA) from godeep | medium | ✅ only practical route to real GPU power |
-| 7 | virtio-gpu 3D (virgl / Venus / native context) | accelerated OpenGL/Vulkan through the host | very large | ❌ your QEMU has no virgl; it means writing a Mesa-class driver in Go |
+| 7 | virtio-gpu 3D (virgl / Venus / native context) | accelerated OpenGL/Vulkan through the host | very large | ❌ your Parallels has no virgl; it means writing a Mesa-class driver in Go |
 | 8 | Real GPU passthrough (VFIO) + native driver | the actual hardware | enormous | ❌ impossible on macOS; on Linux+KVM it's a multi-year port of a C driver |
 
 **Recommended path:** #2 for display, then #4 + #5 for rendering and compute inside godeep, then #6 when you need real GPU throughput.
@@ -28,11 +28,11 @@ This doc covers the realistic ways to give godeep a GPU: a screen to draw on, gr
 - **No cgo, no dynamic libraries.** TamaGo builds pure Go images. You can't link Mesa, the CUDA runtime, Metal or vendor drivers. Every driver has to be written in Go.
 - **One address space.** A GPU driver is just another kernel goroutine that owns a device. There is no user/kernel split to cross, which actually makes GPU command submission *simpler* than on Linux.
 - **The host is a Mac.**
-  - No KVM, so QEMU emulates an x86 CPU (TCG), and CPU-heavy work runs maybe 5–20× slower than native.
+  - No KVM, so Parallels emulates an x86 CPU (TCG), and CPU-heavy work runs maybe 5–20× slower than native.
   - No VFIO, so a physical GPU can't be passed through.
-  - Your Homebrew QEMU has **no `virtio-gpu-gl` / virgl device**. Checked: `qemu-system-x86_64 -device help` lists only `virtio-gpu-device`, `virtio-gpu-pci`, `ramfb`, `bochs-display`, `VGA` and similar.
+  - Your Homebrew Parallels has **no `virtio-gpu-gl` / virgl device**. Checked: `Parallels Desktop -device help` lists only `virtio-gpu-device`, `virtio-gpu-pci`, `ramfb`, `bochs-display`, `VGA` and similar.
 - **What TamaGo already has.** `github.com/usbarmory/tamago/kvm/virtio` provides virtio 1.2 transports (MMIO, modern PCI, legacy PCI) and virtqueues. `soc/intel/pci` does PCI enumeration, and `dma` manages DMA-able memory. The virtio-net path uses this today. A GPU driver reuses all of it; you only write the GPU protocol.
-- **Display output.** Today `make qemu` runs with `-display none`. Any graphics option needs `-display cocoa` (a native macOS window) to be visible.
+- **Display output.** Today `make parallels` runs with `-display none`. Any graphics option needs `-display cocoa` (a native macOS window) to be visible.
 
 ---
 
@@ -40,18 +40,18 @@ This doc covers the realistic ways to give godeep a GPU: a screen to draw on, gr
 
 ### Option 1: ramfb (simplest possible framebuffer)
 
-QEMU's `ramfb` device scans out a framebuffer that lives **in guest RAM**. You configure it once through QEMU's firmware-config interface (`fw_cfg`):
+Parallels' `ramfb` device scans out a framebuffer that lives **in guest RAM**. You configure it once through Parallels' firmware-config interface (`fw_cfg`):
 1. Allocate a buffer, e.g. 1024×768×4 bytes, from the `dma` region.
 2. Write a 28-byte config record (address, pixel format `XR24`, width, height, stride; big-endian) to the `fw_cfg` file `etc/ramfb`.
-3. Draw into the buffer. QEMU displays it continuously.
+3. Draw into the buffer. Parallels displays it continuously.
 
 ```sh
-make qemu QEMU_FLAGS="... -device ramfb -display cocoa"
+make parallels
 ```
 
 | Pros | Cons |
 |---|---|
-| About 150 lines of Go. No virtqueues, no interrupts. | No damage tracking: QEMU rescans the whole buffer. |
+| About 150 lines of Go. No virtqueues, no interrupts. | No damage tracking: Parallels rescans the whole buffer. |
 | Perfect for "hello pixels" and testing a renderer. | Fixed resolution, no cursor, single display. |
 | | Must verify that microvm's `fw_cfg` exposes `etc/ramfb`; it's normally used with UEFI/q35. |
 
@@ -76,7 +76,7 @@ per frame:
 A second *cursor* virtqueue carries `UPDATE_CURSOR` / `MOVE_CURSOR`, which gives you a hardware mouse pointer. A config-change interrupt tells you when the window was resized (`EVENT_DISPLAY`).
 
 ```sh
-make qemu QEMU_FLAGS="... -device virtio-gpu-device -display cocoa"
+make parallels
 ```
 
 | Pros | Cons |
@@ -96,7 +96,7 @@ It's a reasonable fallback, but virtio-gpu gives more (damage, cursor, resize) f
 
 A GPU is a machine for running *the same small function over a huge grid of data in parallel*. godeep already has both halves of that in pure Go:
 - **Wide lanes:** Go 1.27 ships the `simd` package (portable vectors) and `simd/archsimd` (AVX/AVX2/AVX-512 on amd64). godeep's Makefile already builds with `GOEXPERIMENT=simd`.
-- **Many cores:** goroutines spread across all CPUs. Boot QEMU with `-smp N`; tamago brings up the extra cores (`InitSMP`), and `GOMAXPROCS` follows.
+- **Many cores:** goroutines spread across all CPUs. Boot Parallels with `-smp N`; tamago brings up the extra cores (`InitSMP`), and `GOMAXPROCS` follows.
 
 So a "compute shader" in godeep is just a Go function, and a "dispatch" is a goroutine fan-out:
 
@@ -154,7 +154,7 @@ godeep process ──cap.GPU──▶ gpu-client goroutine
         │ serialize: buffers + kernel name + grid size
         ▼
    virtio-net + gVisor netstack TCP  (virtio-vsock would be ideal, but
-   QEMU on macOS has no vhost-vsock device; it needs a Linux host)
+   Parallels on macOS has no vhost-vsock device; it needs a Linux host)
         ▼
 host daemon (normal macOS Go program, cgo + Metal / MPS, or CUDA on Linux)
         │ runs the kernel on the real GPU
@@ -167,7 +167,7 @@ results back over the same channel → fence channel closes
   - The guest side stays pure Go and fits the capability model: a process can only use the GPU if it was handed a `cap.GPU`.
 - **Cons:**
   - Data has to be copied across the VM boundary. Fine for big batch jobs, bad for per-frame graphics.
-  - You need the network stack first (Phase 4 of the roadmap). vsock isn't available on macOS QEMU, so it's TCP over virtio-net there.
+  - You need the network stack first (Phase 4 of the roadmap). vsock isn't available on macOS Parallels, so it's TCP over virtio-net there.
   - The host daemon is outside godeep.
 
 This is the same idea as rCUDA, Android's gfxstream and the "API remoting" mode in libkrun.
@@ -175,7 +175,7 @@ This is the same idea as rCUDA, Android's gfxstream and the "API remoting" mode 
 ### Option 7: virtio-gpu 3D (virgl / Venus / native context): not now
 
 virtio-gpu's 3D mode makes the host GPU render for the guest. But:
-1. **Host side:** QEMU must be built with virglrenderer (or rutabaga). Your Homebrew build isn't, and on macOS it would run on top of ANGLE/MoltenVK, which is fragile.
+1. **Host side:** Parallels must be built with virglrenderer (or rutabaga). Your Homebrew build isn't, and on macOS it would run on top of ANGLE/MoltenVK, which is fragile.
 2. **Guest side:** the guest must produce **Gallium/TGSI command streams (virgl)** or **serialized Vulkan (Venus)**. That's the job Mesa's ~100k-line user-space driver does on Linux. In godeep you'd be writing a Go OpenGL or Vulkan implementation that emits those streams.
 
 Revisit only if godeep moves to a Linux+KVM host *and* has a real need for accelerated 3D. Even then, a small subset (one fixed pipeline over Venus) is the sane scope.
@@ -251,7 +251,7 @@ With this boundary, programs written against `Display` and `Compute` don't chang
 | later | Re-evaluate virtio-gpu 3D (Venus) only on a Linux+KVM host | |
 
 Two changes help every step:
-- **Done: arm64 is now the default target** (`board/virt`, QEMU `virt` + HVF), so CPU-side rendering and compute already run at native speed. On `virt`, virtio-mmio devices live at `0x0a000000` (32 slots, `0x200` apart, SPIs from INTID 48), and the GPU driver probes there the same way. Use NEON through `simd`/`simd/archsimd` on arm64.
+- **Done: arm64 is now the default target** (`board/virt`, Parallels `virt` + HVF), so CPU-side rendering and compute already run at native speed. On `virt`, virtio-mmio devices live at `0x0a000000` (32 slots, `0x200` apart, SPIs from INTID 48), and the GPU driver probes there the same way. Use NEON through `simd`/`simd/archsimd` on arm64.
 - **Interrupt-driven virtqueue completion** (I/O APIC routing). The driver goroutine then sleeps until the GPU finishes, instead of polling.
 
 ---
@@ -259,8 +259,8 @@ Two changes help every step:
 ## 5. References
 
 - virtio spec v1.2, section 5.7 "GPU Device": the 2D/3D command set and virtqueues
-- QEMU docs: `microvm` machine, `virtio-gpu`, `ramfb`
-- TamaGo: `kvm/virtio` (transports and virtqueues), `soc/intel/pci`, `dma`, `board/qemu/microvm`
+- Parallels docs: `microvm` machine, `virtio-gpu`, `ramfb`
+- TamaGo: `kvm/virtio` (transports and virtqueues), `soc/intel/pci`, `dma`, `board/parallels/microvm`
 - Go `simd` and `simd/archsimd` packages (`GOEXPERIMENT=simd`, Go 1.26+)
 - Mesa's virgl and Venus drivers, for a sense of what 3D over virtio involves
 - gfxstream / libkrun API remoting, for prior art on GPU offload

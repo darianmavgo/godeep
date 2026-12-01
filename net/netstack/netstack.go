@@ -1,7 +1,7 @@
 // Package netstack runs gVisor's TCP/IP stack over one Ethernet device.
 //
 // The device is anything that sends and receives Ethernet frames (NIC):
-// virtio-net on QEMU, later USB gadget Ethernet (CDC-ECM) on the Mac. Frames
+// virtio-net on Parallels, USB Ethernet (CDC-ECM) on the Mac. Frames
 // move between the device and gVisor through a channel endpoint; two pump
 // loops (RunRX, RunTX) do the copying, and the caller runs them in its own
 // Proc so they are accounted and killable.
@@ -43,18 +43,9 @@ type NIC = netdev.NIC
 
 // Config is the interface's IPv4 setup: static (Addr set), or from DHCP.
 type Config struct {
-	Addr    netip.Prefix // e.g. 10.0.2.15/24; invalid: none (DHCP sets it)
+	Addr    netip.Prefix // e.g. 10.211.55.10/24; invalid: none (DHCP sets it)
 	Gateway netip.Addr   // default route; invalid: none
 	DNS     []netip.Addr // name servers
-}
-
-// QEMUUser is QEMU's user-mode network ("-netdev user"): the guest is
-// 10.0.2.15, the host's NAT gateway 10.0.2.2, DNS 10.0.2.3. (Its DHCP
-// server hands out the same; this is the fallback when DHCP fails.)
-var QEMUUser = Config{
-	Addr:    netip.MustParsePrefix("10.0.2.15/24"),
-	Gateway: netip.MustParseAddr("10.0.2.2"),
-	DNS:     []netip.Addr{netip.MustParseAddr("10.0.2.3")},
 }
 
 const nicID = 1

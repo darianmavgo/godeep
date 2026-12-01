@@ -5,9 +5,9 @@
 // Boot entry for Apple M1 Pro (m1n1 or U-Boot), same structure as board/virt.
 //
 // Replaces TamaGo's arm64 cpuinit (build tag linkcpuinit) to:
-//   1. keep the device tree the boot loader passes in x0 (QEMU Image boot,
+//   1. keep the device tree the boot loader passes in x0 (Linux Image boot,
 //      m1n1, U-Boot booti), copying it out of the way of the Go heap;
-//   2. enter at EL2 (QEMU virtualization=on, m1n1) and drop to EL1, which
+//   2. enter at EL2 (m1n1 / EL2 boot) and drop to EL1, which
 //      TamaGo's version can't do (it only handles EL1 and EL3).
 
 // FDT copy area: the first 2MB of the DMA region (see mem.go).
@@ -115,7 +115,7 @@ relocated:
 	// EL2 -> EL1 (docs/TargetMyMac.md §3.2). No stage-2 translation, no
 	// traps, EL1 owns the timers and the GIC CPU interface.
 	// E2H is kept as the loader left it: Apple cores fix it at 1 anyway, and
-	// keeping it lets QEMU (tools/fakem1n1, E2H=1) take the same path.
+	// keeping it lets E2H=1 hosts take the same path.
 	WORD	$0xd53c1101		// mrs x1, hcr_el2
 	AND	$(1<<34), R1, R1	// E2H
 	MOVD	$(1<<31), R0		// HCR_EL2.RW: EL1 is AArch64 (TGE, VM, traps 0)

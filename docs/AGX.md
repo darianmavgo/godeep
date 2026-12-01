@@ -67,4 +67,4 @@ Nothing here runs until stage 3 can submit compute jobs.
 - **TLB invalidation.** Asahi invalidates the GPU's TLB with the CPU's own broadcast `TLBI` instructions (the UAT listens to them). That needs a small assembly helper in `board/applem1` behind an interface.
 - **Cache coherency.** godeep maps DRAM outside its own region, and its DMA region, Normal non-cacheable. For now every kernel GPU range is mapped uncached for the firmware too (above). Mapping the DMA region cacheable (and coherent with the ASC) would allow Asahi's cached private ranges, but changes every other driver's assumptions.
 - **Which firmware is installed.** `apple,firmware-compat` decides the InitData layout (12.3 or 13.5); the first `godeep.agx` boot shows it.
-- **No QEMU rehearsal.** fakem1n1 has no GPU node, and a fake firmware convincing enough for stage 2 would be most of a GPU emulator. Stage 2 is host-tested against recorded structures, then tried on the Mac.
+- **No Parallels rehearsal.** fakem1n1 has no GPU node, and a fake firmware convincing enough for stage 2 would be most of a GPU emulator. Stage 2 is host-tested against recorded structures, then tried on the Mac.

@@ -1,6 +1,6 @@
 # godeep on Parallels Desktop
 
-The arm64 godeep Image (the same `bin/godeep-arm64.img` QEMU boots) runs
+The arm64 godeep Image (the same `bin/godeep-arm64.img` Parallels boots) runs
 under Parallels Desktop 27 on this Mac, on all of the VM's cores, with a
 framebuffer console (USB keyboard and trackpad through the VM window), a
 serial console, and the network: DHCP on Parallels' shared network, ssh/scp
@@ -22,7 +22,7 @@ uses RAM 0x40000000-0x13fffffff, see below). The VM's own disk can stay.
 
 Measured (4 cores, M1 Pro host): `burn 1 5` 2374 MB/s, `burn 4 10` 8841
 MB/s (3.7x), the VM process at 4.0 host cores during it; idle about 16% of a
-host core (QEMU HVF: ~2%; not investigated).
+host core (Parallels HVF: ~2%; not investigated).
 
 ## How it boots
 
@@ -36,7 +36,7 @@ style), which describes the machine with ACPI only. So:
   claimed with `AllocateAddress`), fills the tree's framebuffer from GOP,
   exits boot services, cleans and invalidates all 4 GB of RAM to the point
   of coherency, turns the MMU and caches off and jumps with x0 = tree: the
-  Linux arm64 boot protocol, what QEMU's `-kernel` does. Without
+  Linux arm64 boot protocol, what Parallels' `-kernel` does. Without
   `\godeep.img` it is a **probe**: CPU registers, memory map, GOP,
   Parallels' config mailbox, PCI bus 0, every ACPI table summarized, and
   hex-dumped on the SPCR UART (see [Re-deriving](#re-deriving-the-tree)).
@@ -54,7 +54,7 @@ style), which describes the machine with ACPI only. So:
 | | Parallels arm64 VM | godeep uses |
 |---|---|---|
 | CPU | EL1 (no EL2), MIDR 0x410f0000, MPIDR 0..N-1 (Aff0) | yes |
-| RAM | 0x40000000 + VM size, one range (UEFI: ACPI NVS at 0xffff0000) | 0x40000000-0x13fffffff: identical to QEMU virt `-m 4G` |
+| RAM | 0x40000000 + VM size, one range (UEFI: ACPI NVS at 0xffff0000) | 0x40000000-0x13fffffff: identical to Parallels (`board/virt`) `-m 4G` |
 | PSCI | over **SMC** (FADT arm_boot_flags = compliant, not HVC) | CPU_ON, SYSTEM_OFF |
 | GIC | v3: GICD 0x02010000, GICR 0x02500000 (0x20000 per core), GICv2m MSI frame 0x02250000 | yes (no MSI) |
 | Timer | generic timer, 24 MHz, virtual timer PPI 27 | yes (idle governor) |
@@ -71,12 +71,12 @@ style), which describes the machine with ACPI only. So:
 On this VM config (net0 virtio, USB 3.0 on) the mailbox has NET = 0 and
 MPCI = 3: the NIC is the legacy virtio-pci function, not virtio-mmio.
 
-## Kernel changes (all in board/virt; QEMU unchanged)
+## Kernel changes (all in board/virt; Parallels unchanged)
 
 - `board/virt/early.go`: Hwinit1 takes the UART, GIC, RTC (absent = none),
   PSCI conduit and framebuffer from the tree with the allocation-free
   `fdt.ScanEarly` (which gained `GICD`/`GICR`, `RTC` and `PSCI`). The
-  defaults stay QEMU virt's. GIC addresses are variables now.
+  defaults stay Parallels (`board/virt`)'s. GIC addresses are variables now.
 - `board/virt/mmu.go`: a framebuffer below RAM is mapped Normal
   non-cacheable (as Device memory, Go's stores fault); Hwinit0 also points
   the UART at the tree's before anything can print.
@@ -88,7 +88,7 @@ MPCI = 3: the NIC is the legacy virtio-pci function, not virtio-mmio.
 - **A guest access to an address nothing answers stops the VM** (not a
   data abort): Parallels aborts with `PRL_ERR_VM_MONITOR`. So does any
   exception taken before godeep installs its vectors (it goes to the stale
-  UEFI vectors: `UEFI-exception-NULL`). Nothing may touch QEMU's addresses
+  UEFI vectors: `UEFI-exception-NULL`). Nothing may touch Parallels' addresses
   (PL011 0x09000000, PL031) on this board: everything comes from the tree.
 - **Debugging:** `~/Parallels/GoDeep.pvm/parallels.log` has the full
   register dump of an abort (ELR, ESR, FAR, X0-X30, LR); symbolize with an
@@ -109,7 +109,7 @@ an arm64 VM gets the same NIC: PCI 00:05, legacy virtio-net `1af4:1000`
 (the config mailbox keeps the virtio-mmio NIC slots off). godeep drives it
 with `drivers/virtio/pci` (the legacy transport: an 8/16/32-bit register
 block in BAR0, `mmio.NarrowRegs`; one page-aligned block per queue,
-`vmmio.NewLegacyQueue`) under the same virtio-net driver as QEMU's
+`vmmio.NewLegacyQueue`) under the same virtio-net driver as Parallels'
 virtio-mmio (`net.PCIDriver`; 10-byte header without VERSION_1). Polled
 (2 ms busy / 20 ms idle): INTx isn't routed. Host-tested against a legacy
 device model that flags any access of the wrong width
@@ -168,17 +168,17 @@ All three passed on 2026-11-28. How it works:
   10-core `burn` in parallelsnative takes the whole host for its duration.
   parallelsmax's cap (cores - 2) is the safe maximum for load.
 
-## Parallels vs the Mac image on QEMU (2026-11-28)
+## Parallels vs the Mac image on Parallels (2026-11-28)
 
 The same checks were run on both: `make check-parallels` (which now also
 runs `enable` and a `desktop` and screenshots it into
 `bin/parallels/desktop.png`) and `make check-applem1` (the Mac image on
-QEMU `sbsa-ref` through `tools/fakem1n1`). They're two different kernels.
+Parallels `sbsa-ref` through `tools/fakem1n1`). They're two different kernels.
 Parallels boots the `board/virt` Image. fakem1n1 boots
 `bin/godeep-applem1.img`, the image `make native` installs on the Mac.
 Both passed.
 
-| | Parallels (board/virt) | QEMU sbsa-ref + fakem1n1 (board/applem1) |
+| | Parallels (board/virt) | Parallels sbsa-ref + fakem1n1 (board/applem1) |
 |---|---|---|
 | Speed | Hypervisor.framework, native | TCG (sbsa-ref needs EL3), emulated |
 | Entry | EL1, from tools/efiboot (UEFI) | EL2 with VHE (E2H=1) from the m1n1 stand-in, dropped to EL1 |

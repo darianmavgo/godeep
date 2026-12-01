@@ -13,7 +13,7 @@ The polish that makes Omarchy *feel* like Omarchy (blur, shadows, 120 Hz animati
 
 **Recommended first milestone (G1):**
 - TrueType text, a theme, tiling with workspaces and Super-key binds, and a real terminal window running `sh`, all on the CPU
-- developed on Parallels and QEMU, then the Mac
+- developed on Parallels and Parallels, then the Mac
 
 That alone gets the look and the keyboard flow.
 
@@ -22,7 +22,7 @@ That alone gets the look and the keyboard flow.
 `desktop [-n N] [-t SECONDS]` is the start of G1: themed terminal windows (Tokyo Night colors, anti-aliased Go Mono text, a title bar with a [x] close button, shadows, a gradient), each running its own godeep shell. It runs on every board:
 
 - **Parallels and the Mac:** on the firmware framebuffer, which the console lends to the compositor while the desktop runs (`drivers/simplefb/display.go`). `lsdev fbcon` says "screen lent to a compositor"; the console keeps its text and log meanwhile and redraws when the desktop ends.
-- **QEMU:** on virtio-gpu (`make check-desktop` checks it in a screendump).
+- **Parallels:** on virtio-gpu (`make check-desktop` checks it in a screendump).
 
 How it's built, the way the user asked for it: one desktop goroutine owns the compositor (`kernel/wm`, Night theme) and the keyboard. Each terminal is a **process** of its own (`termN` in `ps`) with a window, a `kernel/vt` screen, a `tty.NewFor` and a child `sh`, exactly like an SSH session. The [x] kills that terminal's shell, which ends its process and so its window; `exit` in the shell or `kill PID` from anywhere does the same.
 
@@ -63,9 +63,9 @@ Omarchy's component list changed with 4.0 (2026). A draft 4.0 pull request and r
 **What draws today:**
 - `kernel/gpu` defines `Display` and `Surface` (XRGB8888 pixels + `Present(damage)`).
 - Back ends:
-  - `drivers/virtio/gpu` (QEMU 2D)
+  - `drivers/virtio/gpu` (Parallels 2D)
   - `drivers/simplefb` on m1n1's framebuffer (the Mac) or on UEFI GOP (Parallels)
-  - ramfb (QEMU)
+  - ramfb (Parallels)
 - Every pixel is written by the CPU.
 
 **The CPU budget on the Mac.** A full frame at 3456x2234 is 7.7 Mpixels, 31 MB at 4 bytes per pixel. Redrawing everything at 120 Hz moves 3.7 GB/s just to write the framebuffer, before compositing reads. The M1 Pro's memory system is rated at 200 GB/s, but godeep has never measured what its CPU code gets.
@@ -206,7 +206,7 @@ The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surfa
 
 | Milestone | Contents | Size (rough) | Checked by |
 |---|---|---|---|
-| **G1 Look and flow** | a `gpu.Display` on the firmware framebuffer (Parallels GOP, the Mac's m1n1 framebuffer), so `wm` runs there; `fbbench`; font layer + glyph cache + embedded Nerd font; `Theme`; tiling layouts, workspaces, Super binds, gaps and borders in `wm`; `kernel/vt` + terminal windows; Super+Return / Super+W | 4–6k lines | host tests (layouts, VT streams, glyph cache); `check-wm`-style screendump pixel checks on QEMU (`tools/pngpix`); `prlctl capture` on Parallels |
+| **G1 Look and flow** | a `gpu.Display` on the firmware framebuffer (Parallels GOP, the Mac's m1n1 framebuffer), so `wm` runs there; `fbbench`; font layer + glyph cache + embedded Nerd font; `Theme`; tiling layouts, workspaces, Super binds, gaps and borders in `wm`; `kernel/vt` + terminal windows; Super+Return / Super+W | 4–6k lines | host tests (layouts, VT streams, glyph cache); `check-wm`-style screendump pixel checks on Parallels (`tools/pngpix`); `prlctl capture` on Parallels |
 | **G2 Shell** | bar (workspaces, clock, CPU, net, battery on the Mac), launcher, notifications port, lock screen (cosmetic until entropy) | 2–3k | the same; on the Mac, the bar shows battery from SMC |
 | **G3 Apps** | window capability for Procs; `godeep:gui` WASM host module + Go SDK; immediate-mode widgets; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a WASM GUI app pushed with `make push` runs in a window |
 | **G4 Display** | DCP driver: vsync, brightness keys, 120 Hz modes, external display later | large (Asahi's DCP driver is substantial; the protocol is version-specific like AGX's) | on the Mac: brightness keys work, no tearing |
@@ -217,8 +217,8 @@ G1 and G2 give the Omarchy *experience* minus the effects and the apps. G3 makes
 
 ## 12. Where to develop it
 
-- **Parallels and QEMU first:**
-  - Both give a framebuffer: GOP on Parallels, ramfb or virtio-gpu on QEMU.
+- **Parallels and Parallels first:**
+  - Both give a framebuffer: GOP on Parallels, ramfb or virtio-gpu on Parallels.
   - Input: USB keyboard and tablet in both, and the Parallels window passes the Mac's keyboard and trackpad through.
   - Screenshots for checks: `prlctl capture`, QMP `screendump`.
   - Boot-to-test in seconds (`make hot`, `make parallels`).

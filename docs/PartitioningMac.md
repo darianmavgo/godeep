@@ -139,7 +139,7 @@ The startup picker (hold the power button at boot) should show **Macintosh HD, O
 
 ### 6.8 Step 5: put godeep on its ESP and boot it
 
-The Mac image (`bin/godeep-applem1.img`, see `TargetMyMac.md` §3.1) boots to the shell under QEMU with an m1n1-style hand-off (`make check-applem1`), and boots natively on this Mac: first boot on 2026-11-25 (`screens/IMG_2341.JPG`), interactive keyboard and trackpad on 2026-11-26 (`screens/IMG_2342.JPG`, `TargetMyMac.md` §3.3).
+The Mac image (`bin/godeep-applem1.img`, see `TargetMyMac.md` §3.1) boots to the shell under Parallels with an m1n1-style hand-off (`make check-applem1`), and boots natively on this Mac: first boot on 2026-11-25 (`screens/IMG_2341.JPG`), interactive keyboard and trackpad on 2026-11-26 (`screens/IMG_2342.JPG`, `TargetMyMac.md` §3.3).
 
 **Easy way:** `tools/godeep-partition.sh finish`, or `tools/godeep-partition.sh install` to update godeep later. It builds `bin/godeep-applem1.img` if it's missing or stale, copies it to the godeep boot partition as `godeep.img` (keeping the previous one as `godeep.img.prev`), and **makes m1n1 boot godeep directly, without U-Boot**.
 
@@ -149,11 +149,11 @@ Check a `boot.bin` by hand: `go run ./tools/m1n1boot -info boot.bin` reports whe
 
 **The ESP needs root to mount** (`sudo diskutil mount`). Its `diskN sN` number can **change after a reboot**: partitions added in a session get temporary identifiers, so on this Mac the godeep ESP showed as `disk0s10` right after partitioning and `disk0s4` after a reboot. Run `tools/godeep-partition.sh status` to get the current one.
 
-**Rehearse in QEMU first: `make check-applem1`.** QEMU's `sbsa-ref` machine has RAM at 1 TB, the same base as this Mac's DRAM, so the *same* `bin/godeep-applem1.img` runs there unmodified. `tools/fakem1n1` hands it over the way m1n1 does: entry at EL2 with E2H=1, loaded away from its link address (so it self-relocates), and an m1n1-style device tree with the panel's 3456×2234 `x2r10g10b10` framebuffer. The check boots to the shell and saves the screen as a PNG. It also forces a fault at stages 1 and 3 and checks that the red fault screen appears. `make qemu-applem1` runs the same thing interactively.
+**Rehearse in Parallels first: `make check-applem1`.** Parallels' `sbsa-ref` machine has RAM at 1 TB, the same base as this Mac's DRAM, so the *same* `bin/godeep-applem1.img` runs there unmodified. `tools/fakem1n1` hands it over the way m1n1 does: entry at EL2 with E2H=1, loaded away from its link address (so it self-relocates), and an m1n1-style device tree with the panel's 3456×2234 `x2r10g10b10` framebuffer. The check boots to the shell and saves the screen as a PNG. It also forces a fault at stages 1 and 3 and checks that the red fault screen appears. `make parallels` runs the same thing interactively.
 
 What to expect on the Mac: the framebuffer clears to dark blue-grey, the boot banner and the `board:` line appear (it says `entered at EL2 (VHE, E2H=1)`), then the autorun output (`lsdev` with this Mac's devices from m1n1's tree, then `ps`, `mem`, `uptime`). About 5 s later, `lsdev idle watchdog hid` prints three rows that say whether idle sleeps, the watchdog is armed, and how far the keyboard got (`TargetMyMac.md` §3.3); then type. If the Mac reboots by itself about 30 s in, the watchdog fired: godeep stopped scheduling. If U-Boot's text or another OS appears, you didn't boot the godeep entry.
 
-**One command does it all:** `make native` runs the host tests, builds the image, rehearses it on QEMU, then installs it (asks you to type `godeep`, and for sudo).
+**One command does it all:** `make native` runs the host tests, builds the image, rehearses it on Parallels, then installs it (asks you to type `godeep`, and for sudo).
 
 **If it stops before the console**, read the top-left corner of the screen. godeep draws a numbered square for each boot stage it reaches, on m1n1's framebuffer:
 

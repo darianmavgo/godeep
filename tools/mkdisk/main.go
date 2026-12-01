@@ -1,4 +1,4 @@
-// mkdisk builds bin/disk.img, the NVMe disk QEMU virt gets (make qemu):
+// mkdisk builds bin/disk.img, a test NVMe disk image:
 // a GPT disk with the FAT32 and ext4 test images (fs/testdata) as its two
 // partitions, so lsblk, ls and cat have something to read.
 package main

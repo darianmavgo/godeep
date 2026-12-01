@@ -12,13 +12,13 @@ import (
 	"godeep/kernel/dev"
 )
 
-// kexec: boot another godeep Image without going through QEMU (the shell's
+// kexec: boot another godeep Image without rebooting the VM (the shell's
 // kexec VOLUME:PATH). The kernel has already stopped every process and
 // driver; this quiesces what could still write memory or interrupt (virtio
 // devices, PCI bus masters, the GIC, the timer), stages the Image in the
 // DMA region, cleans the data cache to the point of coherency over all of
 // RAM, turns the MMU off and jumps to the Image with the device tree in x0
-// (the Linux arm64 boot protocol, like QEMU's -kernel). The new kernel's
+// (the Linux arm64 boot protocol). The new kernel's
 // entry relocates itself to its link address.
 //
 // One core only: secondaries run Go Ms and would have to stop themselves

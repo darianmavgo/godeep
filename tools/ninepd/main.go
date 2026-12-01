@@ -1,5 +1,5 @@
 // ninepd serves a directory over 9P2000.L on TCP, for godeep to mount
-// (mount9p HOST:PORT NAME): the dev machine's files on the Mac, or in QEMU
+// (mount9p HOST:PORT NAME): the dev machine's files on the Mac or in a VM
 // through its NAT (the host is 10.0.2.2 from the guest).
 //
 //	go run ./tools/ninepd -addr 127.0.0.1:5640 -dir bin/share [-ro]

@@ -1,6 +1,6 @@
 // Package rng drives a virtio entropy device (virtio device ID 4,
-// "virtio-rng"). QEMU backs it with the host's /dev/urandom, which makes it
-// godeep's first real entropy source on QEMU: at start the driver hands a
+// "virtio-rng"). The hypervisor backs it with host entropy, making it
+// a real entropy source on virtual machines: at start the driver hands a
 // seed to the board (Options.Seed), which mixes it into the runtime's random
 // generator (crypto/rand). It also publishes an *RNG for direct reads.
 //

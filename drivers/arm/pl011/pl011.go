@@ -1,6 +1,6 @@
 // Package pl011 reads input from an ARM PrimeCell UART (PL011) by polling,
 // for boards whose console output goes to the UART some other way (e.g.
-// board/applem1's printk mirror on QEMU). It only touches the receive side:
+// board/applem1's printk mirror). It only touches the receive side:
 // the flag register and data-register reads, plus enabling the receiver.
 package pl011
 
@@ -27,7 +27,7 @@ const (
 	CR_RXE    = 1 << 9
 )
 
-// PollInterval is how often the receive FIFO is checked. QEMU's PL011 holds
+// PollInterval is how often the receive FIFO is checked. A PL011 FIFO holds
 // up to 32 bytes, so a paste longer than that within one interval may lose
 // the rest; typing never comes close.
 const PollInterval = 10 * time.Millisecond

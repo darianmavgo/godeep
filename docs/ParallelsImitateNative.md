@@ -109,7 +109,7 @@ returns `Bootargs`, and `tools/efiboot/mkdtb -bootargs` already writes them.
 
 ### 4.2 Native mode only when asked
 
-QEMU virt (`make qemu`, `check-virt`, `check-smp`) must keep today's
+Parallels (`board/virt`) (`make parallels`, `check-virt`, `check-smp`) must keep today's
 behaviour. `make parallels` adds `godeep.native` to the bootargs by
 default (`PD_BOOTARGS ?= godeep.native`), and `board/virt` applies the
 Mac's policy (4.3 to 4.5) only when it sees it.
@@ -157,7 +157,7 @@ to "no network" and skips the NIC search, so a run can match the Mac's
 - **RAM:** `parallels-setup` sets `--memsize 8192`. board/virt's window is
   fixed at 4 GB today (`board/virt/mem.go`: `ramSize` 3.5 GB, DMA in the
   last 512 MB). Size it from `/memory` with the same code as 3.1 (DMA and
-  pstore at the top). `mkdtb` writes `/memory` for the VM's size. QEMU's
+  pstore at the top). `mkdtb` writes `/memory` for the VM's size. Parallels'
   `-m 4G` keeps working because the size comes from the tree.
 - **Display:** `parallels-setup` turns `--high-resolution on` and asks for a
   1728x1117 guest resolution if Parallels allows a custom one.
@@ -186,7 +186,7 @@ until the console is up. Port:
 - the boot log breadcrumbs (`board/applem1/bootlog.go`, format in
   `kernel/pstore/bootlog.go`) into board/virt's pstore MB.
 
-To check first: whether Parallels keeps guest RAM across a reset (QEMU
+To check first: whether Parallels keeps guest RAM across a reset (Parallels
 does; check-pcie depends on it). If it doesn't, the boot log still helps
 within a boot, and `godeep/crash.txt` needs a disk.
 
@@ -226,7 +226,7 @@ within a boot, and `godeep/crash.txt` needs a disk.
   - `mem` shows about 8 GB from the system;
   - `make parallels BOOTARGS=godeep.nonet`: `ifconfig` shows no interface.
 - `make check-virt` and `make check-smp` unchanged (no `godeep.native` on
-  QEMU).
+  Parallels).
 - `make check-applem1` after 3.1: `mem` reports about 11 GB more at
   fakem1n1's `-m 16G`, and every existing step still passes.
 - Then a native boot: the banner's memory line, and `mem`.

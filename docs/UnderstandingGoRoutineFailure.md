@@ -43,7 +43,7 @@ cancelled Proc dies at its next blocking call), so nothing can stop it.
 - 1 core: the whole kernel freezes.
 - SMP: one core is lost; the rest keep going, minus that P's timers.
 
-Not every hang is a spinning goroutine. On QEMU HVF the whole kernel used
+Not every hang is a spinning goroutine. On Parallels HVF the whole kernel used
 to stall for 15 s or more about 1 boot in 10: `board/virt`'s idle loop
 armed the virtual timer for a deadline only a few ticks away, the timer had
 already fired when WFI ran, and HVF didn't wake the core for it. Every Go
@@ -61,7 +61,7 @@ hardware watchdog (30 s) resets a frozen kernel.
 Some bad device accesses (a powered-off block on the Mac, a bus error) come
 back as an *asynchronous* SError, not a fault at the instruction. It can't
 be tied to a goroutine, so it stays fatal: the Mac paints the red fault
-screen, QEMU prints the registers.
+screen, Parallels prints the registers.
 
 ### 4. Memory corruption
 
@@ -92,7 +92,7 @@ as if the faulting instruction had called `runtime.sigpanic`. TamaGo has no
 signals. Its exception vector jumped into Go and called `panic` from a frame
 the unwinder didn't recognise, left IRQs masked on that core, and set a flag
 so that the *second* fault in a boot halted the machine. On `board/virt`, a
-nil pointer read didn't even fault: page 0 was mapped (QEMU's flash), so it
+nil pointer read didn't even fault: page 0 was mapped (Parallels' flash), so it
 returned garbage.
 
 Now:
@@ -122,7 +122,7 @@ patched toolchain (`make tamago-go`; the Makefile adds the `godeepruntime`
 tag only when the toolchain has the files). With the stock toolchain,
 faults behave as before.
 
-Tested (QEMU virt, HVF and TCG): `make check-crash` runs every kind of fault
+Tested (Parallels (`board/virt`), HVF and TCG): `make check-crash` runs every kind of fault
 in a row, including leaf functions with and without frames, a nil write,
 and a fault in a child goroutine. It also checks a program that recovers
 its own fault and exits 0, and 8 goroutines × 500 faults recovered with

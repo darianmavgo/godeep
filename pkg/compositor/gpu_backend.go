@@ -10,7 +10,7 @@ import (
 )
 
 // GPUDisplayBackend adapts godeep's single-plane gpu.Display (simplefb,
-// virtio-gpu, ramfb on QEMU/Parallels) to the compositor.DisplayBackend
+// virtio-gpu / simplefb on Parallels) to the compositor.DisplayBackend
 // interface with MaxPlanes=1.
 type GPUDisplayBackend struct {
 	disp  gpu.Display
