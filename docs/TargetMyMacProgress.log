@@ -222,3 +222,12 @@ already hung; bisect by registration in board/applem1/drivers.go.
 === 2026-12-01T10:07:23+0000 ===
 Restored opt-in for risky Mac drivers (agx/dcp/pcie/acio/isp/ane): make native install no longer starts drv/gpu0 by default after the 2026-12-01 AGX handoff crash; enable with godeep.agx / enable agx.
 
+=== 2026-12-01T16:28:25-0500 ===
+NOTES FROM THE 2026-12-01 SAFE-MODE RUN (screens/IMG_2367..2381 + text note), code only, not yet booted on the Mac:
+- enable smp force-restarted the Mac: secondary cores never set TPIDR_EL1, so arch/arm64 handleInterrupt ran their first interrupt on whatever m1n1 left there (or core 0's IRQ stack). board/applem1 now gives each core its own IRQ stack (smpIRQStack, as board/virt does). Likely cause, unverified until `enable smp` on the Mac.
+- enable (safe mode) listed ~289 nodes: now only devices with a driver, sorted, with plain descriptions; power domains, DARTs, mailboxes and firmware memory stay behind `enable all`.
+- nc hung with no network (PendingNet waited forever, ^C didn't reach it): network commands now say why, wait at most 20 s, ^C stops; nc dials time out after 30 s.
+- NVMe (ANS2 RTKit deadline exceeded, 2 sent / 2 received) and SMC (CPU control 0x10, INIT sent, nothing back) failed again: not fixed, needs a boot log.
+- Desktop: a tap of Command alone opens the menu, typing closes the menu/cheat sheet, workspaces 2-4 start with top, lsdev, dmesg; shell Tab completion, ^L, `clear`; the line editor takes UTF-8.
+- 2D: virtio-gpu hardware cursor, kernel/gpu 2D toolkit, gpu demo/bench (Parallels only so far).
+

@@ -143,6 +143,14 @@ found:
 	MSR	R1, SCTLR_EL1		// MMU and caches on
 	ISB	$15
 
+	// This core's private IRQ stack (arch/arm64 handleInterrupt takes it
+	// from TPIDR_EL1). Without it the core's first interrupt ran on
+	// whatever m1n1 left in TPIDR_EL1, or on the boot core's stack.
+	MOVD	$·smpIRQStack(SB), R2
+	MOVD	(R2)(R19<<3), R1
+	MSR	R1, TPIDR_EL1
+	ISB	$15
+
 	MOVD	$·smpAlive(SB), R2
 	MOVW	$1, R1
 	ADD	R19<<2, R2, R2

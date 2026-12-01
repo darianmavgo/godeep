@@ -20,12 +20,39 @@ import (
 )
 
 // network returns the shell's network once it's up.
+//
+// While the network isn't up (no device with a link yet: the Mac before
+// `wifi join` or a USB-C cable) it says so once, then waits up to netWait
+// for it; ^C stops the wait. It used to wait silently forever, so `nc`
+// just hung.
 func network(ctx context.Context, env Env) (cap.Net, error) {
 	if env.Net == nil {
 		return nil, errors.New("no network on this board")
 	}
+	if pn := cap.Pending(env.Net); pn != nil {
+		fmt.Fprintf(env.errOut(), "waiting for the network: no network device has a link yet (wifi join SSID PASSPHRASE, or a USB-C cable/Ethernet adapter; ifconfig); ^C stops\n")
+		var intr <-chan struct{}
+		if env.TTY != nil {
+			intr = env.TTY.Interrupts()
+		}
+		t := time.NewTimer(netWait)
+		defer t.Stop()
+		select {
+		case <-pn.Resolved():
+		case <-intr:
+			return nil, errInterrupted
+		case <-t.C:
+			return nil, fmt.Errorf("network not up after %v", netWait)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return cap.Ready(ctx, env.Net)
 }
+
+// netWait bounds how long a network command waits for the network to come
+// up; a variable so tests can shorten it.
+var netWait = 20 * time.Second
 
 // host NAME: resolve a name (DNS).
 func hostCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {

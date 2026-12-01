@@ -143,3 +143,43 @@ func TestFindNICGivesUp(t *testing.T) {
 		t.Fatal("found a NIC on a board without one")
 	}
 }
+
+// linkNIC is a testNIC with netdev.Link.
+type linkNIC struct {
+	testNIC
+	up atomic.Bool
+}
+
+func (n *linkNIC) LinkUp() bool { return n.up.Load() }
+
+// A NIC without a link (Wi-Fi that hasn't joined) is passed over for one
+// that has one (a USB-C cable), and picked once its link comes up.
+func TestFindNICWaitsForLink(t *testing.T) {
+	wifi := &linkNIC{testNIC: testNIC{gen: 1}}
+	cable := &linkNIC{testNIC: testNIC{gen: 2}}
+	for name, n := range map[string]*linkNIC{"wifi": wifi, "cable": cable} {
+		dev.Register(dev.Driver{Compatible: "test,link-" + name, Run: func(ctx context.Context, d *dev.Device) error {
+			d.Ready(n)
+			<-ctx.Done()
+			return nil
+		}})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	mgr := dev.NewManager(proc.NewTable(), nil, nil)
+	mgr.Start(ctx, []dev.Node{{Name: "wlan0", Compatible: "test,link-wifi"}, {Name: "usbgadget", Compatible: "test,link-cable"}})
+
+	if _, _, err := findNIC(ctx, mgr, 200*time.Millisecond); err == nil {
+		t.Fatal("findNIC picked a NIC with no link")
+	}
+	go func() { time.Sleep(100 * time.Millisecond); cable.up.Store(true) }()
+	name, nic, err := findNIC(ctx, mgr, 5*time.Second)
+	if err != nil || name != "usbgadget" || nic != cable {
+		t.Fatalf("findNIC = %q %v, want usbgadget", name, err)
+	}
+	wifi.up.Store(true)
+	cable.up.Store(false)
+	if name, _, _ := findNIC(ctx, mgr, 5*time.Second); name != "wlan0" {
+		t.Fatalf("findNIC = %q, want wlan0 once it has joined", name)
+	}
+}

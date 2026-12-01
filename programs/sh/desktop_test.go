@@ -42,7 +42,6 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-
 func TestDesktop(t *testing.T) {
 	s := newShell(t)
 	keys := make(chan byte, 64)
@@ -159,4 +158,76 @@ func TestDesktop(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a terminal outlived the desktop")
 	}
+}
+
+// A tap of Command alone opens the menu; typing closes it. Command used in
+// a shortcut (Super+Space) doesn't count as a tap.
+func TestDesktopSuperTap(t *testing.T) {
+	s := newShell(t)
+	got := make(chan *desktop, 1)
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+	go runDesktop(ctx, s.env, s.sh, memDisplay{1280, 800}, make(chan byte), 1, func(dk *desktop) { got <- dk })
+	dk := <-got
+	lcmd := uint16(input.ModifierUsage + 3)
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: lcmd, Mods: input.ModLGUI})
+	dk.m.Input(input.Event{Kind: input.KeyUp, Code: lcmd})
+	waitUntil(t, "the menu after a Command tap", func() bool { return dk.m.HasOverlay(ctx) })
+	time.Sleep(50 * time.Millisecond)                        // the loop marks it as closable by typing
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x04}) // a
+	waitUntil(t, "typing closed it", func() bool { return !dk.m.HasOverlay(ctx) })
+
+	// Super+K, then Super released: the cheat sheet, not the menu on top.
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: lcmd, Mods: input.ModLGUI})
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x0e, Mods: input.ModLGUI})
+	dk.m.Input(input.Event{Kind: input.KeyUp, Code: 0x0e, Mods: input.ModLGUI})
+	dk.m.Input(input.Event{Kind: input.KeyUp, Code: lcmd})
+	waitUntil(t, "the cheat sheet", func() bool { return dk.m.HasOverlay(ctx) })
+	time.Sleep(100 * time.Millisecond)
+	if !dk.m.HasOverlay(ctx) {
+		t.Fatal("releasing Command after Super+K toggled the overlay")
+	}
+	dk.m.Input(input.Event{Kind: input.KeyDown, Code: 0x05}) // b
+	waitUntil(t, "typing closed the cheat sheet", func() bool { return !dk.m.HasOverlay(ctx) })
+}
+
+// An app opened on another workspace runs its command there and leaves the
+// current workspace's focus alone.
+func TestDesktopApps(t *testing.T) {
+	s := newShell(t)
+	got := make(chan *desktop, 1)
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+	go runDesktop(ctx, s.env, s.sh, memDisplay{1280, 800}, make(chan byte), 1, func(dk *desktop) {
+		dk.openApp(ctx, 2, "echo preloaded-app")
+		got <- dk
+	})
+	dk := <-got
+	deadline := time.Now().Add(5 * time.Second)
+	for ran := false; !ran; {
+		for _, tm := range dk.list() {
+			if strings.Contains(tm.screen.Text(), "\npreloaded-app") {
+				ran = true
+			}
+		}
+		if !ran && time.Now().After(deadline) {
+			for _, tm := range dk.list() {
+				t.Logf("screen: %q", tm.screen.Text())
+			}
+			t.Fatal("the app didn't run")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if ws := dk.m.Workspace(ctx); ws != 1 {
+		t.Fatalf("workspace %d, want 1", ws)
+	}
+	waitUntil(t, "focus on workspace 1's terminal", func() bool {
+		f := dk.focused(ctx)
+		return f != nil && !strings.Contains(f.screen.Text(), "preloaded-app")
+	})
+	_ = dk.m.SwitchWorkspace(ctx, 2)
+	waitUntil(t, "the app focused on workspace 2", func() bool {
+		f := dk.focused(ctx)
+		return f != nil && strings.Contains(f.screen.Text(), "preloaded-app")
+	})
 }

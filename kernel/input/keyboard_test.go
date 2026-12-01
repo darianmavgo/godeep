@@ -73,11 +73,13 @@ func TestKeyEvents(t *testing.T) {
 	d.State(0, []byte{0x04, 0x05}, now)
 	d.State(0, nil, now)
 	var got []string
-	for len(got) < 4 {
+	for len(got) < 6 {
 		got = append(got, (<-ev).String())
 	}
 	want := []string{
+		"key-down lshift (usage 0xe1, mods 0x02)",
 		"key-down a (usage 0x04, mods 0x02)",
+		"key-up lshift (usage 0xe1, mods 0x00)",
 		"key-down b (usage 0x05, mods 0x00)",
 		"key-up a (usage 0x04, mods 0x00)",
 		"key-up b (usage 0x05, mods 0x00)",
@@ -174,8 +176,11 @@ func TestSuperTypesNothing(t *testing.T) {
 	if string(out) != "a" {
 		t.Fatalf("typed %q, want only \"a\"", out)
 	}
+	if e := <-ev; e.Kind != KeyDown || e.Code != ModifierUsage+3 || !IsModifier(e.Code) {
+		t.Fatalf("first event %v, want left Command down", e)
+	}
 	if e := <-ev; e.Kind != KeyDown || e.Code != 0x28 || e.Mods != ModLGUI {
-		t.Fatalf("first event %v, want Super+Return down", e)
+		t.Fatalf("second event %v, want Super+Return down", e)
 	}
 	d.Tick(now.Add(time.Second)) // no repeat of the Super combination
 	if string(out) != "a" && string(out) != "aa" {

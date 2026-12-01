@@ -141,3 +141,13 @@ func TestLook(t *testing.T) {
 		t.Fatal("look with no desktop: no error")
 	}
 }
+
+func TestParseComboModifierAlone(t *testing.T) {
+	code, mods, err := parseCombo("super")
+	if err != nil || code != input.ModifierUsage+3 || mods != input.ModLGUI {
+		t.Fatalf("super: %#x %#x %v", code, mods, err)
+	}
+	if code, _, err := parseCombo("super+k"); err != nil || code != 0x0e {
+		t.Fatalf("super+k: %#x %v", code, err)
+	}
+}

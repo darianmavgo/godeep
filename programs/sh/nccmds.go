@@ -192,7 +192,7 @@ func nc(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		if err != nil {
 			return err
 		}
-	} else if conn, err = n.Dial(ctx, "tcp", addr); err != nil {
+	} else if conn, err = dialInterruptible(ctx, env, p, n, "tcp", addr); err != nil {
 		return err
 	}
 	defer conn.Close()
@@ -376,4 +376,38 @@ func ncUDP(ctx context.Context, env Env, p *proc.Proc, n cap.Net, listen bool, a
 			return ctx.Err()
 		}
 	}
+}
+
+// dialTimeout bounds a dial (name lookup and connect): a network without
+// a route or a DNS server answers nothing, and the dial must not hang.
+var dialTimeout = 30 * time.Second
+
+// dialInterruptible dials addr; ^C, ctx or dialTimeout stop it.
+func dialInterruptible(ctx context.Context, env Env, p *proc.Proc, n cap.Net, network, addr string) (net.Conn, error) {
+	dctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	interrupted := make(chan struct{})
+	if env.TTY != nil {
+		intr := env.TTY.Interrupts()
+		p.Go(func(context.Context) {
+			select {
+			case <-intr:
+				close(interrupted)
+				cancel()
+			case <-dctx.Done():
+			}
+		})
+	}
+	c, err := n.Dial(dctx, network, addr)
+	if err != nil {
+		select {
+		case <-interrupted:
+			return nil, errInterrupted
+		default:
+		}
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s: no answer after %v", addr, dialTimeout)
+		}
+	}
+	return c, err
 }

@@ -319,10 +319,21 @@ volume_icon() {
 	if cmp -s "$icon" "$mnt/.VolumeIcon.icns"; then
 		ok "already the godeep logo ($mnt/.VolumeIcon.icns)"
 	else
-		run sudo cp "$icon" "$mnt/.VolumeIcon.icns"
-		run sudo xattr -wx com.apple.FinderInfo \
-			0000000000000000040000000000000000000000000000000000000000000000 "$mnt"
-		ok "the godeep entry in Startup Options now shows the godeep logo"
+		# macOS mounts the stub's System volume read-only. It isn't sealed,
+		# so remount it writable for the copy, then read-only again.
+		local ro=""
+		if [ "$(diskutil info -plist "$sysvol" | plist WritableVolume)" = false ]; then
+			ro=1
+			run sudo mount -u -w "$mnt" || { warn "couldn't make $mnt writable: icon unchanged"; return 0; }
+		fi
+		if run sudo cp "$icon" "$mnt/.VolumeIcon.icns" &&
+			run sudo xattr -wx com.apple.FinderInfo \
+				0000000000000000040000000000000000000000000000000000000000000000 "$mnt"; then
+			ok "the godeep entry in Startup Options now shows the godeep logo"
+		else
+			warn "couldn't write $mnt/.VolumeIcon.icns: icon unchanged (godeep itself is installed)"
+		fi
+		[ -n "$ro" ] && { run sudo mount -u -r "$mnt" || true; }
 	fi
 	[ -n "$mounted_here" ] && run diskutil unmount "$sysvol" >/dev/null
 	return 0

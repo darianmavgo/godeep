@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,7 +36,7 @@ import (
 // focused one, Q leaves. A click on the empty desktop opens a terminal.
 
 func init() {
-	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS]: terminal windows on the screen, each with its own sh; [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves", desktopCmd}
+	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves", desktopCmd}
 }
 
 // Tokyo Night, for the terminals.
@@ -189,10 +190,10 @@ type terminal struct {
 }
 
 func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	n, secs := 1, 0.0
+	n, secs, apps := 1, 0.0, true
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
-			return errors.New("usage: desktop [-n N] [-t SECONDS]")
+			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0]")
 		}
 		var err error
 		switch args[i] {
@@ -206,8 +207,10 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 			if err != nil || secs <= 0 {
 				return fmt.Errorf("bad -t %q", args[i+1])
 			}
+		case "-a":
+			apps = args[i+1] != "0"
 		default:
-			return errors.New("usage: desktop [-n N] [-t SECONDS]")
+			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0]")
 		}
 		i++
 	}
@@ -233,7 +236,15 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	if env.Out != nil || env.TTY == nil {
 		fmt.Fprintf(env.out(), "desktop: on %s %dx%d\n", name, d.Size().X, d.Size().Y)
 	}
-	return runDesktop(ctx, env, p, d, keys, n, nil)
+	var started func(*desktop)
+	if apps {
+		started = func(dk *desktop) {
+			for _, a := range deskApps {
+				dk.openApp(ctx, a.ws, a.cmd)
+			}
+		}
+	}
+	return runDesktop(ctx, env, p, d, keys, n, started)
 }
 
 // desktopAction is a command dispatched from the compositor key/bar handler
@@ -304,6 +315,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 	actions := make(chan desktopAction, 32)
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
 	var quitting atomic.Bool
+	// infoUp: the menu or the cheat sheet is up; the first key that isn't
+	// a shortcut closes it and goes on to the terminal (you started typing).
+	var infoUp atomic.Bool
+	// superTap: Command went down alone and nothing else has been pressed
+	// since; releasing it then opens the menu (a tap of Super, as in
+	// Omarchy). Only the wm's input goroutine touches it.
+	superTap := false
 	act := func(kind string, arg int, flag bool) {
 		select {
 		case actions <- desktopAction{kind: kind, arg: arg, flag: flag}:
@@ -324,6 +342,22 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				}
 				return true
 			}
+			if input.IsModifier(e.Code) {
+				gui := e.Code == input.ModifierUsage+3 || e.Code == input.ModifierUsage+7
+				switch {
+				case e.Kind == input.KeyDown && gui && e.Mods&^(input.ModLGUI|input.ModRGUI) == 0:
+					superTap = true
+				case e.Kind == input.KeyDown:
+					superTap = false
+				case e.Kind == input.KeyUp && gui && superTap && e.Mods&(input.ModLGUI|input.ModRGUI) == 0:
+					superTap = false
+					act("menu", 0, false)
+				}
+				return gui // Command is the desktop's; the others reach the window
+			}
+			if e.Kind == input.KeyDown {
+				superTap = false
+			}
 			// MacBook function-row keys (no modifier required).
 			if e.Kind == input.KeyDown && e.Mods == 0 {
 				switch e.Code {
@@ -343,6 +377,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				return false
 			}
 			if e.Mods&(input.ModLGUI|input.ModRGUI) == 0 {
+				if e.Kind == input.KeyDown && infoUp.Load() {
+					act("esc", 0, false) // typing closes the menu / cheat sheet
+				}
 				return false
 			}
 			if e.Kind == input.KeyDown {
@@ -593,7 +630,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 				_ = dk.m.AdjustSplit(ctx, float64(a.arg)*0.05)
 			case "gaps":
 				_ = dk.m.ToggleGaps(ctx)
-			case "help":
+			case "help", "keys":
 				quitting.Store(false)
 				if overlayKind == "help" {
 					overlayKind = ""
@@ -707,6 +744,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys 
 		case err := <-ran:
 			return err
 		}
+		infoUp.Store(overlayKind == "help" || overlayKind == "menu")
 	}
 }
 
@@ -792,18 +830,35 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 }
 
 // open starts a terminal process.
-func (dk *desktop) open(ctx context.Context) {
+func (dk *desktop) open(ctx context.Context) { dk.openApp(ctx, 0, "") }
+
+// deskApps are what the desktop starts on the other workspaces, so Super+2,
+// 3 and 4 show something useful at once: each a terminal that has run the
+// command (and is a shell again once it ends: q or ^C leaves top).
+// `desktop -a 0` starts without them.
+var deskApps = []struct {
+	ws  int
+	cmd string
+}{
+	{2, "top"},   // what is running
+	{3, "lsdev"}, // the devices and their drivers
+	{4, "dmesg"}, // the kernel log
+}
+
+// openApp opens a terminal on workspace ws (0: the current one) whose
+// shell first runs cmd ("": none).
+func (dk *desktop) openApp(ctx context.Context, ws int, cmd string) {
 	dk.mu.Lock()
 	dk.n++
 	name := fmt.Sprintf("term%d", dk.n)
 	dk.mu.Unlock()
 	dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
-		return dk.terminal(ctx, p, name)
+		return dk.terminal(ctx, p, name, ws, cmd)
 	}})
 }
 
 // terminal is a terminal process: its window, screen, tty and shell.
-func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) error {
+func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws int, cmd string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // closes the window
 	sz := dk.m.Size()
@@ -815,7 +870,11 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 	cols := max(20, (availW-2*pad)/cw)
 	rows := max(5, (availH-2*pad)/ch)
 	w, h := max(1, availW), max(1, availH)
-	win, err := dk.m.NewWindow(ctx, name+" · sh", w, h)
+	title := name + " · sh"
+	if cmd != "" {
+		title = name + " · " + cmd
+	}
+	win, err := dk.m.NewWindowOn(ctx, title, w, h, ws)
 	if err != nil {
 		return err
 	}
@@ -826,6 +885,24 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string) erro
 	env := dk.env
 	env.TTY, env.Out, env.In = tt, nil, nil
 	t.sh = dk.env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sh", Stdout: tt, Main: Main(env)})
+	if cmd != "" { // typed at its first prompt, as if by hand
+		p.Go(func(ctx context.Context) {
+			for !strings.Contains(screen.Text(), strings.TrimSpace(prompt)) { // Text trims trailing blanks
+				select {
+				case <-time.After(10 * time.Millisecond):
+				case <-ctx.Done():
+					return
+				}
+			}
+			for _, b := range []byte(cmd + "\r") {
+				select {
+				case t.in <- b:
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+	}
 	dk.mu.Lock()
 	dk.terms[win] = t
 	dk.mu.Unlock()

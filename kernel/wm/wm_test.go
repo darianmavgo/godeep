@@ -273,3 +273,58 @@ func TestNightCloseButtonAndHooks(t *testing.T) {
 		t.Fatal("no gradient")
 	}
 }
+
+// cursorDisplay is a test display with a hardware pointer.
+type cursorDisplay struct {
+	gpu.Display
+	mu    sync.Mutex
+	set   int
+	moves []image.Point
+}
+
+func (c *cursorDisplay) SetCursor(_ context.Context, img *image.NRGBA, hot, at image.Point) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.set++
+	c.moves = append(c.moves, at)
+	return nil
+}
+
+func (c *cursorDisplay) MoveCursor(_ context.Context, p image.Point) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.moves = append(c.moves, p)
+	return nil
+}
+
+// With a hardware pointer, motion moves it on the device and the arrow is
+// never drawn into the screen.
+func TestHardwareCursor(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	fd := &fakeDisplay{}
+	cd := &cursorDisplay{Display: fd}
+	m := New(cd)
+	done := make(chan error)
+	go func() { done <- m.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	to := func(p image.Point) input.Event {
+		return input.Event{Kind: input.Absolute, X: int32(p.X * input.AbsMax / 639), Y: int32(p.Y * input.AbsMax / 479)}
+	}
+	m.Input(to(image.Pt(100, 100)))
+	m.Input(to(image.Pt(200, 150)))
+	eventually(t, "two pointer positions on the device", func() bool {
+		cd.mu.Lock()
+		defer cd.mu.Unlock()
+		return len(cd.moves) == 2
+	})
+	cd.mu.Lock()
+	set, moves := cd.set, append([]image.Point(nil), cd.moves...)
+	cd.mu.Unlock()
+	if set != 1 || moves[1].X < 199 || moves[1].X > 201 {
+		t.Fatalf("set %d moves %v", set, moves)
+	}
+	// no black arrow outline drawn at the pointer
+	if c := fd.at(moves[1].X, moves[1].Y); c == (color.RGBA{0, 0, 0, 0xff}) {
+		t.Fatal("the arrow was drawn in software too")
+	}
+}

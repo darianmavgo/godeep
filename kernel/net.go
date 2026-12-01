@@ -68,6 +68,9 @@ func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netsta
 					return nil
 				}
 				fallback := netstack.LinkLocal(nic.MAC())
+				if f, ok := nic.(netdev.Fallback); ok {
+					fallback = netstack.Config{Addr: f.FallbackAddr()}
+				}
 				fmt.Fprintf(log, "netd: DHCP failed (%v); using link-local %s, DHCP retried every %v\n", err, fallback.Addr, dhcpRetry)
 				if err := st.Configure(fallback, "link-local (DHCP failed)"); err != nil {
 					pn.Resolve(nil, err)
@@ -84,12 +87,17 @@ func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netsta
 	return pn
 }
 
-// findNIC polls the device manager until a ready device publishes a NIC.
+// findNIC polls the device manager until a ready device publishes a NIC
+// with a link (netdev.Link: Wi-Fi that has joined, a USB gadget the other
+// computer has configured; a NIC without LinkUp always counts).
 func findNIC(ctx context.Context, mgr *dev.Manager, wait time.Duration) (string, netdev.NIC, error) {
 	deadline := time.Now().Add(wait)
 	for {
 		for _, s := range mgr.List() {
 			if nic, ok := s.Service.(netdev.NIC); ok && s.State == dev.Ready {
+				if l, ok := nic.(netdev.Link); ok && !l.LinkUp() {
+					continue
+				}
 				return s.Name, nic, nil
 			}
 		}

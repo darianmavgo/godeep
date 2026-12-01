@@ -57,6 +57,20 @@ type display struct {
 	c     *Console
 	mu    sync.Mutex
 	shown *surface
+	// surfaces Shown, oldest first, still alive: when the shown one goes
+	// (a full-screen program ends), the one before it (the desktop) gets
+	// the screen back, not the console
+	history []*surface
+}
+
+// forget takes s out of the history. Called with d.mu held.
+func (d *display) forget(s *surface) {
+	for i, x := range d.history {
+		if x == s {
+			d.history = append(d.history[:i], d.history[i+1:]...)
+			return
+		}
+	}
 }
 
 // SnapshotPixels returns a copy of the currently displayed framebuffer pixels
@@ -92,12 +106,19 @@ func (d *display) NewSurface(ctx context.Context, w, h int) (gpu.Surface, error)
 	s := &surface{d: d, w: w, h: h, pix: make([]byte, 4*w*h)}
 	context.AfterFunc(ctx, func() {
 		d.mu.Lock()
+		d.forget(s)
 		gone := d.shown == s
+		var prev *surface
 		if gone {
 			d.shown = nil
+			if n := len(d.history); n > 0 {
+				prev = d.history[n-1]
+				d.shown = prev
+				d.blit(prev, prev.Bounds())
+			}
 		}
 		d.mu.Unlock()
-		if gone {
+		if gone && prev == nil {
 			d.c.Resume()
 		}
 	})
@@ -107,7 +128,7 @@ func (d *display) NewSurface(ctx context.Context, w, h int) (gpu.Surface, error)
 func (d *display) Show(ctx context.Context, s gpu.Surface) error {
 	if s == nil {
 		d.mu.Lock()
-		d.shown = nil
+		d.shown, d.history = nil, nil
 		d.mu.Unlock()
 		d.c.Resume()
 		return nil
@@ -120,6 +141,8 @@ func (d *display) Show(ctx context.Context, s gpu.Surface) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.shown = sf
+	d.forget(sf)
+	d.history = append(d.history, sf)
 	d.blit(sf, sf.Bounds())
 	return nil
 }

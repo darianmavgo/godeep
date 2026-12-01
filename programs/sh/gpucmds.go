@@ -13,13 +13,19 @@ import (
 )
 
 func init() {
-	builtins["gpu"] = builtin{"gpu [test [SECONDS] | fill RRGGBB | off]: displays; paint a test pattern or a color (kept until SECONDS pass, or this shell exits)", gpuCmd}
+	builtins["gpu"] = builtin{"gpu [test [SECONDS] | fill RRGGBB | off | demo [SECONDS] | bench]: displays; paint a test pattern or a color (kept until SECONDS pass, or this shell exits); demo animates the 2D toolkit (^C stops), bench times it", gpuCmd}
 }
 
 // gpuCmd draws on the first gpu.Display the device manager has. The
 // surface belongs to the shell (its ctx): it stays on screen until the
 // shell exits, or SECONDS pass.
-func gpuCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func gpuCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
+	if len(args) > 0 && args[0] == "demo" {
+		return gpuDemo(ctx, env, p, args[1:])
+	}
+	if len(args) > 0 && args[0] == "bench" {
+		return gpuBench(ctx, env, p, args[1:])
+	}
 	if len(args) == 0 { // list them
 		for _, s := range env.Dev.List() {
 			if g, ok := s.Service.(gpu.Display); ok {
@@ -55,7 +61,7 @@ func gpuCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		c = &color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff}
 	default:
-		return errors.New("usage: gpu [test [SECONDS] | fill RRGGBB | off]")
+		return errors.New("usage: gpu [test [SECONDS] | fill RRGGBB | off | demo [SECONDS] | bench]")
 	}
 	sz := d.Size()
 	s, err := d.NewSurface(sctx, sz.X, sz.Y)

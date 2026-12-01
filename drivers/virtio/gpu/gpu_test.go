@@ -30,6 +30,7 @@ type host struct {
 	scanout  uint32
 	flushes  int
 	commands []uint32
+	cursor   []uint32 // cursor-queue commands: type, resource, x, y each
 }
 
 type resource struct {
@@ -57,7 +58,7 @@ func (h *host) handle(d *virtiotest.Device, cmd []byte, rsp []byte) int {
 		return displayInfoSize
 	case cmdResourceCreate:
 		id, f, w, hh := le.Uint32(cmd[24:]), le.Uint32(cmd[28:]), le.Uint32(cmd[32:]), le.Uint32(cmd[36:])
-		if f != formatB8G8R8X8 || h.res[id] != nil || id == 0 {
+		if f != formatB8G8R8X8 && f != formatB8G8R8A8 || h.res[id] != nil || id == 0 {
 			return fail()
 		}
 		h.res[id] = &resource{w: w, h: hh, pix: make([]byte, w*hh*4)}
@@ -142,6 +143,19 @@ func setupModel(t *testing.T) (*Display, *host, *virtiotest.Device, context.Cont
 			chain, ok := d.PopChain(q)
 			if !ok {
 				return
+			}
+			if q == 1 { // cursorq: one readable command, no response
+				if len(chain) != 1 || chain[0].Write || chain[0].Len != cursorCmdSize {
+					t.Errorf("cursor chain %+v", chain)
+					return
+				}
+				c := d.At(chain[0].Addr, cursorCmdSize)
+				le := binary.LittleEndian
+				h.mu.Lock()
+				h.cursor = append(h.cursor, le.Uint32(c), le.Uint32(c[40:]), le.Uint32(c[28:]), le.Uint32(c[32:]))
+				h.mu.Unlock()
+				d.Push(q, chain[0].ID, 0)
+				continue
 			}
 			// readable descriptors (the command, contiguous here), then one
 			// writable: the response
@@ -287,5 +301,86 @@ func TestResizeEvent(t *testing.T) {
 	}
 	if !strings.Contains(d.Devices()[0], "1728x1117") || !strings.Contains(d.Devices()[0], "1 resizes") {
 		t.Fatalf("lsdev: %q", d.Devices())
+	}
+}
+
+// The hardware cursor: its image goes to a 64x64 resource with alpha, then
+// UPDATE_CURSOR and MOVE_CURSOR on the cursor queue.
+func TestCursor(t *testing.T) {
+	d, h, ctx := setup(t)
+	img := image.NewNRGBA(image.Rect(0, 0, 12, 20))
+	img.Set(1, 1, color.NRGBA{0xff, 0, 0, 0xff})
+	if err := d.SetCursor(ctx, img, image.Pt(0, 0), image.Pt(5, 6)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MoveCursor(ctx, image.Pt(100, 200)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetCursor(ctx, nil, image.Point{}, image.Pt(100, 200)); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	got := append([]uint32(nil), h.cursor...)
+	var res *resource
+	if len(got) > 1 {
+		res = h.res[got[1]]
+	}
+	h.mu.Unlock()
+	want := []uint32{cmdUpdateCursor, got[1], 5, 6, cmdMoveCursor, 0, 100, 200, cmdUpdateCursor, 0, 100, 200}
+	if len(got) != len(want) {
+		t.Fatalf("cursor commands %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("cursor commands %v, want %v", got, want)
+		}
+	}
+	if res == nil || res.w != CursorSize {
+		t.Fatalf("cursor resource %+v", res)
+	}
+	if p := res.pix[(1*CursorSize+1)*4:]; p[2] != 0xff || p[3] != 0xff || p[0] != 0 {
+		t.Fatalf("cursor pixel %v", p[:4])
+	}
+	if big := image.NewNRGBA(image.Rect(0, 0, 65, 10)); d.SetCursor(ctx, big, image.Point{}, image.Point{}) == nil {
+		t.Fatal("a 65-wide cursor accepted")
+	}
+	if !strings.Contains(d.Devices()[0], "3 hardware cursor commands") {
+		t.Errorf("Devices: %q", d.Devices()[0])
+	}
+}
+
+// A program that takes the screen and ends gives it back to what was
+// showing before (the desktop after `gpu demo`), not the background.
+func TestReleaseRestoresPrevious(t *testing.T) {
+	d, h, ctx := setup(t)
+	desk, err := d.NewSurface(ctx, 640, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Show(ctx, desk); err != nil {
+		t.Fatal(err)
+	}
+	pctx, end := context.WithCancel(ctx)
+	prog, err := d.NewSurface(pctx, 640, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Show(ctx, prog); err != nil {
+		t.Fatal(err)
+	}
+	end()
+	want := desk.(*Surface).id
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		h.mu.Lock()
+		shown := h.scanout
+		h.mu.Unlock()
+		if shown == want {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scanout %d after the program ended, want the desktop's %d", shown, want)
+		}
+		time.Sleep(time.Millisecond)
 	}
 }

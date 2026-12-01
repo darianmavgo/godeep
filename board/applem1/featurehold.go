@@ -11,3 +11,12 @@ func featureHeld(bootargs, name, onBoot string) bool {
 	}
 	return !fdt.HasArg(bootargs, onBoot)
 }
+
+// featureHeldSafe is featureHeld for a feature safe mode needs (pcie, for
+// Wi-Fi): godeep.safe turns it on like its onBoot word does.
+func featureHeldSafe(bootargs, name, onBoot string, safe bool) bool {
+	if safe && fdt.HasArg(bootargs, safeArg) && !fdt.HasArg(bootargs, "godeep.no"+name) {
+		return false
+	}
+	return featureHeld(bootargs, name, onBoot)
+}

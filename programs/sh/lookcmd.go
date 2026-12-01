@@ -27,7 +27,7 @@ import (
 // any session that shares the kernel's port namespace.
 
 func init() {
-	builtins["look"] = builtin{"look state | png | key COMBO... | type TEXT | click X Y [BUTTON]: inspect and drive the running desktop (state as JSON, frame as PNG; COMBO like super+enter; TEXT understands \\n \\r \\e \\t \\\\)", lookCmd}
+	builtins["look"] = builtin{"look state | png | key COMBO... | type TEXT | click X Y [BUTTON]: inspect and drive the running desktop (state as JSON, frame as PNG; COMBO like super+enter, or super alone for a tap; TEXT understands \\n \\r \\e \\t \\\\)", lookCmd}
 }
 
 // LookPort is the name of the desktop's inspection port.
@@ -148,6 +148,14 @@ func unescapeLook(s string) string {
 	return b.String()
 }
 
+// modBits are the modifiers a combo can end in (`look key super`: a tap of
+// Command alone).
+var modBits = map[string]byte{
+	"super": input.ModLGUI, "cmd": input.ModLGUI, "gui": input.ModLGUI, "win": input.ModLGUI,
+	"shift": input.ModLShift, "ctrl": input.ModLCtrl, "control": input.ModLCtrl,
+	"alt": input.ModLAlt, "opt": input.ModLAlt, "option": input.ModLAlt,
+}
+
 // parseCombo reads "super+shift+enter" into a HID usage and modifiers.
 func parseCombo(s string) (uint16, byte, error) {
 	parts := strings.Split(strings.ToLower(s), "+")
@@ -167,6 +175,13 @@ func parseCombo(s string) (uint16, byte, error) {
 		}
 	}
 	name := parts[len(parts)-1]
+	if bit, ok := modBits[name]; ok { // a modifier alone: its own key
+		i := uint16(0)
+		for bit>>i != 1 {
+			i++
+		}
+		return input.ModifierUsage + i, mods | bit, nil
+	}
 	switch name {
 	case "return":
 		name = "enter"
@@ -227,8 +242,12 @@ func (dk *desktop) look(ctx, cctx context.Context, r LookReq) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
+			up := mods
+			if input.IsModifier(code) { // released: its bit clears, as a keyboard reports it
+				up &^= 1 << (code - input.ModifierUsage)
+			}
 			dk.m.Input(input.Event{Kind: input.KeyDown, Code: code, Mods: mods, Time: time.Now()})
-			dk.m.Input(input.Event{Kind: input.KeyUp, Code: code, Mods: mods, Time: time.Now()})
+			dk.m.Input(input.Event{Kind: input.KeyUp, Code: code, Mods: up, Time: time.Now()})
 		}
 		return nil, nil
 	case "type":

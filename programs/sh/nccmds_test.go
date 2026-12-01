@@ -299,3 +299,46 @@ func TestHTTPD(t *testing.T) {
 		t.Fatalf("dial-only httpd: %v", err)
 	}
 }
+
+// A network that never comes up (the Mac before wifi join) used to make nc
+// hang forever; now it says why and gives up after netWait.
+func TestNCNoNetworkYet(t *testing.T) {
+	s := newShell(t)
+	pn := cap.NewPendingNet()
+	s.env.Net = pn
+	old := netWait
+	netWait = 50 * time.Millisecond
+	defer func() { netWait = old }()
+	start := time.Now()
+	_, err := s.run("nc example.com 80")
+	if err == nil || !strings.Contains(err.Error(), "network not up") {
+		t.Fatalf("nc with no network: %v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("nc took %v", time.Since(start))
+	}
+	pn.Resolve(hostnet.Net{}, nil) // once up, it no longer waits
+	if cap.Pending(s.env.Net) != nil {
+		t.Fatal("still pending after Resolve")
+	}
+}
+
+// A dial nothing answers ends after dialTimeout.
+func TestNCDialTimeout(t *testing.T) {
+	s := newShell(t)
+	s.env.Net = blackhole{}
+	old := dialTimeout
+	dialTimeout = 50 * time.Millisecond
+	defer func() { dialTimeout = old }()
+	_, err := s.run("nc 192.0.2.1 80")
+	if err == nil || !strings.Contains(err.Error(), "no answer") {
+		t.Fatalf("nc to a black hole: %v", err)
+	}
+}
+
+type blackhole struct{ cap.Net }
+
+func (blackhole) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}

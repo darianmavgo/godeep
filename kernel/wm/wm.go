@@ -144,18 +144,23 @@ type Manager struct {
 	done chan struct{}
 
 	// owned by Run's goroutine
-	screen  gpu.Surface
-	size    image.Point
-	wins    []*Window // bottom to top
-	focus   *Window
-	ptr     image.Point
-	ptrOn   bool
-	drag    *Window
-	dragOff image.Point
-	hover   *Window // its close button is under the pointer
-	next    int     // cascade position for new windows
-	damage  image.Rectangle
-	ctx     context.Context
+	screen gpu.Surface
+	size   image.Point
+	wins   []*Window // bottom to top
+	focus  *Window
+	ptr    image.Point
+	ptrOn  bool
+	// The display's hardware pointer (gpu.Cursor), set up at the first
+	// pointer motion; nil: the arrow is drawn into the screen instead.
+	hwCursor gpu.Cursor
+	hwScale  int  // the scale its image was made at (0: not set up)
+	hwTried  bool // set up was tried at this scale and screen
+	drag     *Window
+	dragOff  image.Point
+	hover    *Window // its close button is under the pointer
+	next     int     // cascade position for new windows
+	damage   image.Rectangle
+	ctx      context.Context
 
 	// Core Animation layer tree & compositor (owned by Run's goroutine).
 	caTree     *ca.Tree
@@ -556,8 +561,19 @@ type Window struct {
 	closed     bool
 }
 
-// NewWindow opens a w x h window; it closes when ctx ends.
+// NewWindow opens a w x h window on the current workspace and focuses it;
+// it closes when ctx ends.
 func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Window, error) {
+	return m.NewWindowOn(ctx, title, w, h, 0)
+}
+
+// NewWindowOn opens a window on workspace ws (1..10; 0: the current one).
+// On another workspace it neither takes the focus nor moves the current
+// workspace's tiles: it is there when you switch to it.
+func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
+	if ws < 0 || ws > 10 {
+		return nil, errors.New("wm: bad workspace")
+	}
 	if w < 1 || h < 1 || w > 8192 || h > 8192 {
 		return nil, errors.New("wm: bad window size")
 	}
@@ -565,6 +581,9 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1)}
 	err := m.do(ctx, func() {
 		win.ws = m.ws
+		if ws != 0 {
+			win.ws = ws
+		}
 		win.floating = !m.th.Tiling
 		n := m.next % 8
 		m.next++
@@ -577,6 +596,10 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 			win.at.Y = max(topOff+m.th.TitleH+m.th.BorderW, min(win.at.Y, sz.Y-h-m.th.BorderW))
 		}
 		m.wins = append(m.wins, win)
+		if win.ws != m.ws {
+			m.damageBar() // its workspace number shows it has windows
+			return
+		}
 		m.setFocus(win)
 		if m.th.Tiling {
 			m.retile()
@@ -789,9 +812,13 @@ func (m *Manager) pointerRect(p image.Point) image.Rectangle {
 func (m *Manager) movePointer(p image.Point) {
 	p.X = min(max(p.X, 0), m.size.X-1)
 	p.Y = min(max(p.Y, 0), m.size.Y-1)
-	m.damage = m.damage.Union(m.pointerRect(m.ptr))
-	m.ptr, m.ptrOn = p, true
-	m.damage = m.damage.Union(m.pointerRect(p))
+	if m.hwPointer(p) {
+		m.ptr, m.ptrOn = p, true
+	} else {
+		m.damage = m.damage.Union(m.pointerRect(m.ptr))
+		m.ptr, m.ptrOn = p, true
+		m.damage = m.damage.Union(m.pointerRect(p))
+	}
 	if m.drag != nil {
 		m.damage = m.damage.Union(m.drag.outer())
 		m.drag.at = p.Sub(m.dragOff)
@@ -911,7 +938,7 @@ func (m *Manager) flush() {
 	if m.overlayTitle != "" {
 		m.drawOverlay(r)
 	}
-	if m.ptrOn {
+	if m.ptrOn && m.hwCursor == nil {
 		m.drawPointer(r)
 	}
 	if m.caTree != nil && m.comp != nil {
@@ -1140,6 +1167,58 @@ var arrow = []string{
 	"##  #..#",
 	"#    #..#",
 	"     ####",
+}
+
+// hwPointer moves the hardware pointer to p, setting it up first if the
+// display has one (or the scale changed); false: draw it in software.
+// Moving a hardware pointer is one small device command, where a drawn one
+// costs a recomposition and an upload of the rows it crossed.
+func (m *Manager) hwPointer(p image.Point) bool {
+	if m.hwCursor != nil && m.hwScale != m.th.Scale {
+		m.hwCursor, m.hwTried = nil, false
+	}
+	if m.hwCursor == nil && !m.hwTried {
+		m.hwTried = true
+		if c, ok := m.d.(gpu.Cursor); ok && m.ctx != nil {
+			if c.SetCursor(m.ctx, arrowImage(m.th.Scale), image.Point{}, p) == nil {
+				m.hwCursor, m.hwScale = c, m.th.Scale
+				m.damage = m.damage.Union(m.pointerRect(m.ptr)) // the drawn one goes
+				return true
+			}
+		}
+	}
+	if m.hwCursor == nil {
+		return false
+	}
+	if m.hwCursor.MoveCursor(m.ctx, p) != nil {
+		m.hwCursor = nil // stays drawn from now on
+		return false
+	}
+	return true
+}
+
+// arrowImage is the pointer as an image for a hardware cursor.
+func arrowImage(scale int) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, 11*scale, len(arrow)*scale))
+	for dy, row := range arrow {
+		for dx, ch := range row {
+			var c color.NRGBA
+			switch ch {
+			case '#':
+				c = color.NRGBA{0, 0, 0, 0xff}
+			case '.':
+				c = color.NRGBA{0xff, 0xff, 0xff, 0xff}
+			default:
+				continue
+			}
+			for y := range scale {
+				for x := range scale {
+					img.SetNRGBA(dx*scale+x, dy*scale+y, c)
+				}
+			}
+		}
+	}
+	return img
 }
 
 func (m *Manager) drawPointer(clip image.Rectangle) {

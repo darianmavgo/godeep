@@ -5,6 +5,8 @@
 #   make native                test, build bin/godeep-arm64/godeep-applem1.img, install on this Mac (DRY=1: dry run).
 #                              Risky drivers (agx/dcp/pcie/acio/isp/ane) stay off; opt in with
 #                              BOOTARGS='godeep.agx …' or `enable agx` after boot.
+#   make native SAFE=1         safe mode (godeep.safe): only the screen, keyboard, USB-C networking,
+#                              Wi-Fi and the watchdog; `enable` lists what's off (board/applem1/safemode.go)
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
@@ -255,12 +257,12 @@ native:
 	@$(MAKE) -s test
 	@$(MAKE) -s image BOARD=applem1
 	@echo "built $(KERNEL_BIN)/godeep-applem1.img"
-	BOOTARGS="$(if $(DEBUG),godeep.debug $(BOOTARGS),$(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+	BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(if $(DEBUG),godeep.debug) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 
 install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
 	@test -f $(KERNEL_BIN)/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
-	@BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+	@BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 else
 	@:
 endif

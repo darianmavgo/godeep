@@ -102,3 +102,37 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// A second program's surface ends: the first one's is back on screen,
+// not the console (the desktop after `gpu demo`).
+func TestDisplayRestoresPrevious(t *testing.T) {
+	fb := newFB(64, 48, X8R8G8B8)
+	c, _ := NewConsole(fb, 1)
+	d := c.Display()
+	ctx := context.Background()
+	desk, _ := d.NewSurface(ctx, 64, 48)
+	green := color.RGBA{0, 0xff, 0, 0xff}
+	gpu.Fill(desk, desk.Bounds(), green)
+	d.Show(ctx, desk)
+	pctx, end := context.WithCancel(ctx)
+	prog, _ := d.NewSurface(pctx, 64, 48)
+	gpu.Fill(prog, prog.Bounds(), color.RGBA{0xff, 0, 0, 0xff})
+	d.Show(ctx, prog)
+	end()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		c.mu.Lock()
+		got := fb.rgbaAt(30, 30)
+		c.mu.Unlock()
+		if got == green {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after the program: %v, want the desktop's green", got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !contains(c.Status(), "lent") {
+		t.Fatal("the console took the screen back")
+	}
+}

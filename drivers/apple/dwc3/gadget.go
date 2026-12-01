@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +21,9 @@ import (
 // macOS drive without extra drivers), after m1n1's usb_dwc3.c gadget.
 // High speed only. Frames go one per transfer; the host computer reaches
 // godeep at whatever address netd gives it (with no DHCP server on the
-// cable, the static fallback 10.0.2.15: give the host 10.0.2.2/24).
+// cable, GadgetAddr: the other computer gives itself a 169.254.x.y
+// address after a minute without DHCP, as Windows, macOS and Linux do, and
+// reaches godeep there with no setup).
 
 // Device-mode registers.
 const (
@@ -103,8 +106,20 @@ type Gadget struct {
 
 var _ netdev.NIC = (*Gadget)(nil)
 
+// GadgetAddr is godeep's address on a USB-C cable to another computer
+// when nothing there answers DHCP: fixed, so `ssh root@169.254.15.15`
+// works without reading it off the screen first.
+var GadgetAddr = netip.MustParsePrefix("169.254.15.15/16")
+
 func (g *Gadget) MAC() [6]byte { return g.mac }
-func (g *Gadget) MTU() int     { return 1500 }
+
+// LinkUp: the other computer has configured the network interface.
+func (g *Gadget) LinkUp() bool { return g.linkUp.Load() }
+
+// FallbackAddr implements netdev.Fallback.
+func (g *Gadget) FallbackAddr() netip.Prefix { return GadgetAddr }
+
+func (g *Gadget) MTU() int { return 1500 }
 
 func (g *Gadget) Send(ctx context.Context, frame []byte) error {
 	if !g.linkUp.Load() {

@@ -322,6 +322,13 @@ func (w *Device) MAC() [6]byte {
 	return w.mac
 }
 
+// LinkUp implements netdev.Link: joined to a network.
+func (w *Device) LinkUp() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.linkUp
+}
+
 // MTU implements netdev.NIC.
 func (w *Device) MTU() int { return 1500 }
 

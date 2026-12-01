@@ -131,7 +131,7 @@ func NewBoard() kernel.Board {
 	// or the serial port's).
 	// Never closed.
 	autorun := Autorun
-	if root == nil || !bootArg(root, "godeep.nodesktop") {
+	if root == nil || !bootArg(root, "godeep.nodesktop") && !bootArg(root, safeArg) {
 		autorun += Desktop
 	}
 	in := make(chan byte, len(autorun)+keyBuffer)
@@ -180,6 +180,13 @@ func NewBoard() kernel.Board {
 		b.Devices = append(b.Devices, configureNodes(root, b.Devices, in, shutdown)...)
 		if held := heldNames(); len(held) > 0 { // off until `enable NAME` (features.go)
 			b.Devices = slices.DeleteFunc(b.Devices, func(n dev.Node) bool { return held[n.Name] })
+		}
+		if bootArg(root, safeArg) { // safe mode: safemode.go
+			var off []dev.Node
+			b.Devices, off = safeSplit(b.Devices)
+			holdSafe(off)
+			b.Info += fmt.Sprintf("; SAFE MODE (godeep.safe): screen, keyboard, USB-C networking; %d devices off (enable lists them)", len(off))
+			blog("board: safe mode\n")
 		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root)

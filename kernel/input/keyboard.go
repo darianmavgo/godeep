@@ -21,6 +21,7 @@ type Keyboard struct {
 	Events *Broadcaster // key events (optional)
 
 	down     [6]byte
+	mods     byte // the modifiers of the last state, for their own events
 	caps     bool
 	held     byte // usage code repeating, 0 if none
 	heldMods byte
@@ -35,6 +36,20 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 	if cur[0] == 0x01 { // ErrorRollOver: too many keys; keep the old state
 		return
 	}
+	if d.Events != nil {
+		// Modifiers get events of their own (usages 0xe0..0xe7, as HID
+		// numbers them), so a tap of Command alone can mean something.
+		for i := range 8 {
+			bit := byte(1) << i
+			switch {
+			case mods&bit != 0 && d.mods&bit == 0:
+				d.Events.Send(Event{Kind: KeyDown, Code: ModifierUsage + uint16(i), Mods: mods, Time: now})
+			case mods&bit == 0 && d.mods&bit != 0:
+				d.Events.Send(Event{Kind: KeyUp, Code: ModifierUsage + uint16(i), Mods: mods, Time: now})
+			}
+		}
+	}
+	d.mods = mods
 	if d.Events != nil {
 		for _, k := range d.down {
 			if k != 0 && !contains(cur, k) {
@@ -94,6 +109,14 @@ func contains(a [6]byte, k byte) bool {
 	}
 	return false
 }
+
+// ModifierUsage is the HID usage of the first modifier key (Left Ctrl);
+// the modifier with bit i of the Mod* byte is ModifierUsage+i (Left GUI,
+// the Mac's left Command, is 0xe3; Right GUI 0xe7).
+const ModifierUsage = 0xe0
+
+// IsModifier reports whether a key event's code is a modifier key.
+func IsModifier(code uint16) bool { return code >= ModifierUsage && code < ModifierUsage+8 }
 
 // Modifier bits.
 const (
@@ -179,4 +202,5 @@ var keyNames = map[byte]string{
 	0x39: "capslock", 0x4c: "delete", 0x4f: "right", 0x50: "left", 0x51: "down", 0x52: "up",
 	0x3a: "f1", 0x3b: "f2", 0x3c: "f3", 0x3d: "f4", 0x3e: "f5", 0x3f: "f6", 0x40: "f7", 0x41: "f8",
 	0x42: "f9", 0x43: "f10", 0x44: "f11", 0x45: "f12",
+	0xe0: "lctrl", 0xe1: "lshift", 0xe2: "lalt", 0xe3: "lcmd", 0xe4: "rctrl", 0xe5: "rshift", 0xe6: "ralt", 0xe7: "rcmd",
 }

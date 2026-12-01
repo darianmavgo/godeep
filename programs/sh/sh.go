@@ -180,12 +180,16 @@ func Main(env Env) proc.Main {
 			report(t, firstWord(line), err)
 			return err
 		}
-		fmt.Fprintln(t, "type 'help' for commands")
+		fmt.Fprintln(t, "type 'help' for commands; Tab completes")
+		if t != nil {
+			old := t.SetCompleter(completer{env})
+			defer t.SetCompleter(old)
+		}
 		for {
 			for _, j := range env.Sh.prune() {
 				fmt.Fprintf(t, "%%%d done\t%s\n", j.id, j.line)
 			}
-			fmt.Fprint(t, "godeep$ ")
+			fmt.Fprint(t, prompt)
 			line, err := t.ReadLine(ctx)
 			if errors.Is(err, tty.ErrInterrupt) {
 				continue
@@ -223,7 +227,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
 		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
 	}
 	fmt.Fprintln(w, "\t")

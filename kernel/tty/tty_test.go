@@ -210,3 +210,99 @@ func TestRaw(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+type fakeCompleter []string
+
+func (f fakeCompleter) Complete(_ context.Context, before string) (int, []string) {
+	start := strings.LastIndexByte(before, ' ') + 1
+	var out []string
+	for _, c := range f {
+		if strings.HasPrefix(c, before[start:]) {
+			out = append(out, c)
+		}
+	}
+	return start, out
+}
+func (fakeCompleter) Prompt() string { return "$ " }
+
+func TestComplete(t *testing.T) {
+	var out syncBuf
+	in := make(chan byte, 64)
+	tt := New(in, &out, true)
+	tt.SetCompleter(fakeCompleter{"lsdev", "ls", "lsblk", "dmesg", "dir/"})
+	ctx := context.Background()
+	send := func(s string) {
+		for i := 0; i < len(s); i++ {
+			in <- s[i]
+		}
+	}
+	send("dm\t-f\r") // one candidate: filled in, with a space
+	if l, _ := tt.ReadLine(ctx); l != "dmesg -f" {
+		t.Fatalf("got %q", l)
+	}
+	send("cat d\tx\r") // two: dir/ and dmesg share only "d"; listed
+	if l, _ := tt.ReadLine(ctx); l != "cat dx" {
+		t.Fatalf("got %q", l)
+	}
+	if !strings.Contains(out.String(), "cat d\ndmesg  dir/\n$ cat d") {
+		t.Fatalf("no list: %q", out.String())
+	}
+	send("lsb\t\r")
+	if l, _ := tt.ReadLine(ctx); l != "lsblk " {
+		t.Fatalf("got %q", l)
+	}
+	send("x di\tf\r") // a directory: no space after
+	if l, _ := tt.ReadLine(ctx); l != "x dir/f" {
+		t.Fatalf("got %q", l)
+	}
+	tt.SetCompleter(nil)
+	send("ls\t\r")
+	if l, _ := tt.ReadLine(ctx); l != "ls" {
+		t.Fatalf("got %q", l)
+	}
+}
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+func (s *syncBuf) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestCtrlL(t *testing.T) {
+	var out syncBuf
+	tt := New(feed("ab\x0cc\r", false), &out, true)
+	tt.SetCompleter(fakeCompleter{})
+	if l, _ := tt.ReadLine(context.Background()); l != "abc" {
+		t.Fatalf("got %q", l)
+	}
+	if !strings.Contains(out.String(), "\x1b[H\x1b[2J$ ab") {
+		t.Fatalf("no clear and redraw: %q", out.String())
+	}
+}
+
+// UTF-8 characters are typed, edited and deleted whole.
+func TestUnicodeLine(t *testing.T) {
+	var out syncBuf
+	// é ✓ 漢 😀, then backspace (removes 😀), left, delete-word-less edit:
+	// left over 漢, insert "x", end
+	in := "é✓漢😀\x7f\x1b[Dx\r"
+	tt := New(feed(in, false), &out, true)
+	l, err := tt.ReadLine(context.Background())
+	if err != nil || l != "é✓x漢" {
+		t.Fatalf("got %q %v", l, err)
+	}
+	// the cursor moved back one column per character, not per byte
+	if !strings.Contains(out.String(), "x漢\b") || strings.Contains(out.String(), "x漢\b\b\b") {
+		t.Fatalf("echo %q", out.String())
+	}
+}

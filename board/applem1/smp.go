@@ -10,6 +10,7 @@ import (
 	"time"
 	"unsafe"
 
+	"godeep/arch/arm64"
 	"godeep/kernel/fdt"
 )
 
@@ -41,11 +42,12 @@ var (
 )
 
 var (
-	smpTask  [maxCPUs][4]uint64 // per core: pc (mstart, written last), sp, g, unused
-	smpAlive [maxCPUs]uint32
-	smpWoken [maxCPUs]uint32 // godeep.Wake's flag, cleared by the core's idle
-	smpN     uint32
-	smpNext  uint32
+	smpTask     [maxCPUs][4]uint64 // per core: pc (mstart, written last), sp, g, unused
+	smpIRQStack [maxCPUs]uint64    // per core: top of its IRQ stack, for TPIDR_EL1
+	smpAlive    [maxCPUs]uint32
+	smpWoken    [maxCPUs]uint32 // godeep.Wake's flag, cleared by the core's idle
+	smpN        uint32
+	smpNext     uint32
 )
 
 // smpInfo describes the cores in use (lsdev idle, the boot banner). It
@@ -146,6 +148,10 @@ func startSMP(root *fdt.Node) {
 	self := affinity(read_mpidr())
 	save_boot_regs(&smpBoot)
 	smpMPIDR[0] = self
+	for i := range smpIRQStack { // read before the core's MMU is on
+		smpIRQStack[i] = arm64.CoreIRQStackTop(i)
+	}
+	dcache_clean(uint64(uintptr(unsafe.Pointer(&smpIRQStack))), uint64(unsafe.Sizeof(smpIRQStack)))
 	n := uint32(1)
 	var failed []string
 	for _, c := range cpus {

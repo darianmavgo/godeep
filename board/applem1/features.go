@@ -5,6 +5,9 @@ package applem1
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"sync"
 
 	"godeep/kernel/dev"
@@ -36,6 +39,7 @@ var bootRoot *fdt.Node // the device tree, for enable smp
 // `enable NAME` or its onBoot bootarg (devices.go sets these up).
 type deferred struct {
 	name, help, onBoot string
+	safe               bool      // safe mode (godeep.safe) turns it on too
 	present            bool      // the tree has the device
 	off                *dev.Node // non-nil while it is off
 }
@@ -44,7 +48,7 @@ var (
 	deferredMu sync.Mutex
 	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx"}
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp"}
-	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie"}
+	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true} // Wi-Fi
 	acioDev    = &deferred{name: "acio", help: "start Thunderbolt/USB4 NHI host router as acio0 (lsdev acio)", onBoot: "godeep.acio"}
 	ispDev     = &deferred{name: "isp", help: "start FaceTime HD Camera ISP as isp0 (RTKit/DART; lsdev isp0)", onBoot: "godeep.isp"}
 	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (DART TQ; lsdev ane0)", onBoot: "godeep.ane"}
@@ -57,7 +61,7 @@ func (f *deferred) hold(root *fdt.Node, n *dev.Node) {
 	deferredMu.Lock()
 	defer deferredMu.Unlock()
 	f.present = true
-	if featureHeld(fdt.Bootargs(root), f.name, f.onBoot) {
+	if featureHeldSafe(fdt.Bootargs(root), f.name, f.onBoot, f.safe) {
 		off := *n
 		f.off = &off
 	}
@@ -89,7 +93,104 @@ func (f features) Features() []dev.Feature {
 	for _, x := range deferreds {
 		out = append(out, deferredFeature{x, f.d})
 	}
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	if len(safeOff) > 0 {
+		out = append(out, safeAll{f.d})
+	}
+	var listed []*safeHeld
+	for _, x := range safeOff {
+		if safeListed(x.n) {
+			listed = append(listed, x)
+		}
+	}
+	slices.SortFunc(listed, func(a, b *safeHeld) int { return strings.Compare(a.n.Name, b.n.Name) })
+	for _, x := range listed {
+		out = append(out, safeFeature{x, f.d})
+	}
 	return out
+}
+
+// safeOff: the devices safe mode (godeep.safe) left off, in device-tree
+// order; each is a feature named after its node. Guarded by deferredMu.
+var safeOff []*safeHeld
+
+type safeHeld struct {
+	n  dev.Node
+	on bool
+}
+
+func holdSafe(nodes []dev.Node) {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	for _, n := range nodes {
+		safeOff = append(safeOff, &safeHeld{n: n})
+	}
+}
+
+type safeFeature struct {
+	x *safeHeld
+	d *dev.Device
+}
+
+func (s safeFeature) Name() string { return s.x.n.Name }
+func (s safeFeature) Help() string { return safeHelp(s.x.n) }
+func (s safeFeature) State() string {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	if s.x.on {
+		return "on"
+	}
+	return "off"
+}
+func (s safeFeature) Enable(ctx context.Context) error {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	if !s.x.on {
+		s.x.on = true
+		blog("safe: enable " + s.x.n.Name + "\n")
+		s.d.Add(s.x.n)
+	}
+	return nil
+}
+
+// safeAll starts every device safe mode left off.
+type safeAll struct{ d *dev.Device }
+
+func (safeAll) Name() string { return "all" }
+func (safeAll) Help() string {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	hidden := 0
+	for _, x := range safeOff {
+		if !safeListed(x.n) {
+			hidden++
+		}
+	}
+	return fmt.Sprintf("start every device safe mode left off, as a normal boot does (listed below, plus %d with no driver of their own: power domains, IOMMUs, mailboxes, firmware memory)", hidden)
+}
+func (safeAll) State() string {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	n := 0
+	for _, x := range safeOff {
+		if !x.on {
+			n++
+		}
+	}
+	return fmt.Sprintf("%d of %d off", n, len(safeOff))
+}
+func (a safeAll) Enable(ctx context.Context) error {
+	deferredMu.Lock()
+	defer deferredMu.Unlock()
+	for _, x := range safeOff {
+		if !x.on {
+			x.on = true
+			blog("safe: enable " + x.n.Name + "\n")
+			a.d.Add(x.n)
+		}
+	}
+	return nil
 }
 
 type smpFeature struct{}

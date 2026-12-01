@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"godeep/kernel/proc"
 )
@@ -37,8 +38,9 @@ type TTY struct {
 	stop   chan struct{}
 	once   sync.Once
 	closed atomic.Bool
-	raw    atomic.Pointer[rawReader] // set: input bypasses the line editor
-	size   atomic.Uint64             // cols<<32 | rows; 0: unknown
+	raw    atomic.Pointer[rawReader]    // set: input bypasses the line editor
+	size   atomic.Uint64                // cols<<32 | rows; 0: unknown
+	comp   atomic.Pointer[completerRef] // Tab completion (complete.go)
 
 	mu  sync.Mutex
 	out io.Writer
@@ -169,23 +171,54 @@ type editor struct {
 	hist  [][]byte
 	hi    int    // history entry shown; len(hist) means the line being typed
 	saved []byte // the line being typed while browsing history
+	utf   []byte // a UTF-8 sequence being typed, not yet complete
 }
 
 func (e *editor) out(s string) { e.t.echoStr(s) }
 
 func (e *editor) back(n int) { e.out(strings.Repeat("\b", n)) }
 
+// cols is how many terminal columns b takes: one per character (UTF-8
+// sequences are one character; kernel/vt gives each its own cell).
+func cols(b []byte) int { return utf8.RuneCount(b) }
+
 // redrawTail prints the line from the cursor on, plus extra blanks to cover
 // what was there, and moves the cursor back.
 func (e *editor) redrawTail(extra int) {
 	e.out(string(e.line[e.pos:]) + strings.Repeat(" ", extra))
-	e.back(len(e.line) - e.pos + extra)
+	e.back(cols(e.line[e.pos:]) + extra)
 }
 
-func (e *editor) insert(b byte) {
-	e.line = append(e.line[:e.pos], append([]byte{b}, e.line[e.pos:]...)...)
-	e.out(string(b))
-	e.pos++
+// typed takes a byte of typed text: ASCII at once, UTF-8 once its
+// sequence is complete (é, →, 漢, 😀 arrive as 2 to 4 bytes).
+func (e *editor) typed(b byte) {
+	if b < utf8.RuneSelf {
+		e.utf = e.utf[:0]
+		e.insertBytes([]byte{b})
+		return
+	}
+	if utf8.RuneStart(b) {
+		e.utf = e.utf[:0]
+	} else if len(e.utf) == 0 {
+		return // a stray continuation byte
+	}
+	e.utf = append(e.utf, b)
+	if utf8.FullRune(e.utf) {
+		if r, _ := utf8.DecodeRune(e.utf); r != utf8.RuneError {
+			e.insertBytes(e.utf)
+		}
+		e.utf = e.utf[:0]
+	} else if len(e.utf) >= utf8.UTFMax {
+		e.utf = e.utf[:0]
+	}
+}
+
+func (e *editor) insert(b byte) { e.typed(b) }
+
+func (e *editor) insertBytes(c []byte) {
+	e.line = append(e.line[:e.pos], append(append([]byte(nil), c...), e.line[e.pos:]...)...)
+	e.out(string(c))
+	e.pos += len(c)
 	e.redrawTail(0)
 }
 
@@ -193,8 +226,9 @@ func (e *editor) backspace() {
 	if e.pos == 0 {
 		return
 	}
-	e.line = append(e.line[:e.pos-1], e.line[e.pos:]...)
-	e.pos--
+	_, n := utf8.DecodeLastRune(e.line[:e.pos])
+	e.line = append(e.line[:e.pos-n], e.line[e.pos:]...)
+	e.pos -= n
 	e.back(1)
 	e.redrawTail(1)
 }
@@ -203,32 +237,35 @@ func (e *editor) del() {
 	if e.pos == len(e.line) {
 		return
 	}
-	e.line = append(e.line[:e.pos], e.line[e.pos+1:]...)
+	_, n := utf8.DecodeRune(e.line[e.pos:])
+	e.line = append(e.line[:e.pos], e.line[e.pos+n:]...)
 	e.redrawTail(1)
 }
 
 func (e *editor) left() {
 	if e.pos > 0 {
-		e.pos--
+		_, n := utf8.DecodeLastRune(e.line[:e.pos])
+		e.pos -= n
 		e.back(1)
 	}
 }
 
 func (e *editor) right() {
 	if e.pos < len(e.line) {
-		e.out(string(e.line[e.pos]))
-		e.pos++
+		_, n := utf8.DecodeRune(e.line[e.pos:])
+		e.out(string(e.line[e.pos : e.pos+n]))
+		e.pos += n
 	}
 }
 
-func (e *editor) home() { e.back(e.pos); e.pos = 0 }
+func (e *editor) home() { e.back(cols(e.line[:e.pos])); e.pos = 0 }
 
 func (e *editor) end() { e.out(string(e.line[e.pos:])); e.pos = len(e.line) }
 
 // replace shows another line (from history, or an empty one).
 func (e *editor) replace(l []byte) {
 	e.end()
-	e.out(strings.Repeat("\b \b", len(e.line)))
+	e.out(strings.Repeat("\b \b", cols(e.line)))
 	e.line = append([]byte(nil), l...)
 	e.pos = len(e.line)
 	e.out(string(e.line))
@@ -265,7 +302,7 @@ func (e *editor) wordRight() {
 
 // killToStart deletes back to the beginning of the line (Cmd+Backspace).
 func (e *editor) killToStart() {
-	n := e.pos
+	n := cols(e.line[:e.pos])
 	e.line = append([]byte(nil), e.line[e.pos:]...)
 	e.pos = 0
 	e.back(n)
@@ -274,7 +311,7 @@ func (e *editor) killToStart() {
 
 // killToEnd deletes through the end of the line (Cmd+Forward-delete, ^K).
 func (e *editor) killToEnd() {
-	n := len(e.line) - e.pos
+	n := cols(e.line[e.pos:])
 	if n == 0 {
 		return
 	}
@@ -444,10 +481,14 @@ func (t *TTY) discipline(in <-chan byte) {
 			}
 		case b == 0x17: // ^W
 			e.killWord()
+		case b == '\t':
+			e.complete()
+		case b == 0x0c: // ^L: clear the screen, keep the line being typed
+			e.clearScreen()
 		case b == esc0:
 			esc = 1
-		case b >= 0x20 && b < 0x7f:
-			e.insert(b)
+		case b >= 0x20 && b != 0x7f:
+			e.insert(b) // ASCII, or a byte of a UTF-8 character
 		}
 	}
 }

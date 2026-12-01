@@ -49,6 +49,11 @@ const (
 	cmdTransferToHost  = 0x0105
 	cmdAttachBacking   = 0x0106
 	cmdDetachBacking   = 0x0107
+	cmdUpdateCursor    = 0x0300 // cursor queue (5.7.6.10)
+	cmdMoveCursor      = 0x0301
+	cursorCmdSize      = 56 // header, pos {scanout, x, y, pad}, resource, hot x, hot y, pad
+	formatB8G8R8A8     = 1  // the cursor's format: with alpha
+	CursorSize         = 64 // the cursor resource is 64x64, as the spec asks
 	respOKNoData       = 0x1100
 	respOKDisplayInfo  = 0x1101
 	respErrUnspec      = 0x1200
@@ -134,6 +139,7 @@ type Display struct {
 	watchers map[chan image.Point]struct{}
 
 	surfaces, flushes, resizes atomic.Int64
+	cursorCmds                 atomic.Int64
 	showing                    atomic.Uint32 // resource on screen (0: none)
 	errs                       atomic.Int64
 	lastErr                    atomic.Value // string: the last failed command
@@ -144,6 +150,7 @@ type Display struct {
 var (
 	_ kgpu.Display = (*Display)(nil)
 	_ kgpu.Resizer = (*Display)(nil)
+	_ kgpu.Cursor  = (*Display)(nil)
 )
 
 type request struct {
@@ -216,6 +223,9 @@ func (d *Display) Devices() []string {
 		s.X, s.Y, d.showing.Load(), d.surfaces.Load(), d.flushes.Load(), d.resizes.Load())
 	if ns := d.slowest.Load(); ns > 0 {
 		out += fmt.Sprintf(", slowest command %#x %v", d.slowestCmd.Load(), time.Duration(ns).Round(time.Microsecond))
+	}
+	if n := d.cursorCmds.Load(); n > 0 {
+		out += fmt.Sprintf(", %d hardware cursor commands", n)
 	}
 	if n := d.errs.Load(); n > 0 {
 		out += fmt.Sprintf(", %d errors (last: %v)", n, d.lastErr.Load())
@@ -306,8 +316,11 @@ func (d *Display) SnapshotPixels() ([]byte, int, image.Point) {
 
 // Show puts s on scanout 0 (nil: the background, or blank).
 func (d *Display) Show(ctx context.Context, s kgpu.Surface) error {
-	if s == nil {
-		return d.call(ctx, func() error { return d.dev.idle() })
+	if s == nil { // give the screen up: the background, or blank
+		return d.call(ctx, func() error {
+			d.dev.shownBy = nil
+			return d.dev.idle()
+		})
 	}
 	vs, ok := s.(*Surface)
 	if !ok || vs.d != d {
@@ -356,9 +369,17 @@ type device struct {
 	cmd, rsp *dma.Buffer
 	nextID   uint32
 	shown    *Surface
-	bg       *Surface // shown when nothing else is (gpu.Backgrounder)
+	bg       *Surface   // shown when nothing else is (gpu.Backgrounder)
+	shownBy  []*Surface // surfaces Shown, oldest first: a released one gives the screen back to the one before it
 	disp     *Display
 	dead     error // a command timed out: the device must be reset
+
+	// The hardware cursor (queue 1): the device draws it over the
+	// scanout, so moving it costs one small command, not a transfer.
+	cq     *vmmio.Queue // nil: no cursor queue
+	ccmd   *dma.Buffer
+	cursor *Surface // the 64x64 cursor image (nil until SetCursor)
+	cerr   error    // why the cursor queue doesn't work
 }
 
 // serve runs the device on transport t until ctx ends.
@@ -367,11 +388,26 @@ func serve(ctx context.Context, d *dev.Device, t transport, a *dma.Allocator) er
 	if a == nil {
 		return errors.New("virtio-gpu: the board has no DMA region")
 	}
-	q, err := t.Queue(0, 64, a) // controlq (1 is the cursor queue: unused)
+	q, err := t.Queue(0, 64, a) // controlq
 	if err != nil {
 		return err
 	}
 	defer q.Free()
+	// cursorq: optional (the display works without it, the pointer is
+	// then drawn in software)
+	cq, cerr := t.Queue(1, 16, a)
+	var ccmd *dma.Buffer
+	if cerr == nil {
+		defer cq.Free()
+		if ccmd, cerr = a.Alloc(4096, dma.DefaultAlign); cerr == nil {
+			defer ccmd.Free()
+			cq.SuppressInterrupts(true)
+		} else {
+			cq = nil
+		}
+	} else {
+		cq = nil
+	}
 	cmd, err := a.Alloc(4096, dma.DefaultAlign)
 	if err != nil {
 		return err
@@ -385,7 +421,7 @@ func serve(ctx context.Context, d *dev.Device, t transport, a *dma.Allocator) er
 	q.SuppressInterrupts(true)
 	t.DriverOK()
 
-	g := &device{ctx: ctx, q: q, a: a, cmd: cmd, rsp: rsp, nextID: 1}
+	g := &device{ctx: ctx, q: q, a: a, cmd: cmd, rsp: rsp, nextID: 1, cq: cq, ccmd: ccmd, cerr: cerr}
 	size, err := g.displayInfo()
 	if err != nil {
 		if d, ok := t.(interface{ Describe() string }); ok {
@@ -533,7 +569,9 @@ func (g *device) displayInfo() (image.Point, error) {
 	return image.Pt(defaultW, defaultH), nil
 }
 
-func (g *device) create(w, h int) (*Surface, error) {
+func (g *device) create(w, h int) (*Surface, error) { return g.createFormat(w, h, formatB8G8R8X8) }
+
+func (g *device) createFormat(w, h int, format uint32) (*Surface, error) {
 	buf, err := g.a.Alloc(w*h*4, 4096)
 	if err != nil {
 		return nil, err
@@ -544,7 +582,7 @@ func (g *device) create(w, h int) (*Surface, error) {
 	le := binary.LittleEndian
 	b := g.header(cmdResourceCreate, 40)
 	le.PutUint32(b[24:], id)
-	le.PutUint32(b[28:], formatB8G8R8X8)
+	le.PutUint32(b[28:], format)
 	le.PutUint32(b[32:], uint32(w))
 	le.PutUint32(b[36:], uint32(h))
 	if err := g.simple(40); err != nil {
@@ -574,8 +612,17 @@ func (g *device) release(s *Surface) error {
 	if g.bg == s {
 		g.bg = nil
 	}
+	g.forget(s)
 	if g.shown == s {
-		if err := g.idle(); err != nil {
+		// back to what was showing before it (the desktop, after a
+		// full-screen program), else the background
+		var err error
+		if n := len(g.shownBy); n > 0 {
+			err = g.scanout(g.shownBy[n-1])
+		} else {
+			err = g.idle()
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -613,11 +660,25 @@ func (g *device) scanout(s *Surface) error {
 		return err
 	}
 	g.shown = s
+	if s != nil && s != g.bg {
+		g.forget(s)
+		g.shownBy = append(g.shownBy, s)
+	}
 	g.disp.showing.Store(id)
 	if s != nil {
 		return g.present(s, s.Bounds())
 	}
 	return nil
+}
+
+// forget takes s out of the history of shown surfaces.
+func (g *device) forget(s *Surface) {
+	for i, x := range g.shownBy {
+		if x == s {
+			g.shownBy = append(g.shownBy[:i], g.shownBy[i+1:]...)
+			return
+		}
+	}
 }
 
 func (g *device) present(s *Surface, r image.Rectangle) error {
@@ -642,4 +703,102 @@ func (g *device) present(s *Surface, r image.Rectangle) error {
 	}
 	g.disp.flushes.Add(1)
 	return nil
+}
+
+// SetCursor implements gpu.Cursor: img (at most 64x64, straight alpha)
+// becomes the hardware pointer with its hot spot at hot; nil hides it.
+func (d *Display) SetCursor(ctx context.Context, img *image.NRGBA, hot image.Point, at image.Point) error {
+	if img != nil {
+		if b := img.Bounds(); b.Dx() > CursorSize || b.Dy() > CursorSize {
+			return fmt.Errorf("virtio-gpu: cursor %v is over %dx%d", b.Size(), CursorSize, CursorSize)
+		}
+	}
+	return d.call(ctx, func() error { return d.dev.setCursor(img, hot, at) })
+}
+
+// MoveCursor implements gpu.Cursor.
+func (d *Display) MoveCursor(ctx context.Context, p image.Point) error {
+	return d.call(ctx, func() error { return d.dev.cursorCmd(cmdMoveCursor, 0, p, image.Point{}) })
+}
+
+func (g *device) setCursor(img *image.NRGBA, hot, at image.Point) error {
+	if g.cq == nil {
+		return fmt.Errorf("virtio-gpu: no cursor queue: %v", g.cerr)
+	}
+	if img == nil {
+		return g.cursorCmd(cmdUpdateCursor, 0, at, image.Point{})
+	}
+	if g.cursor == nil {
+		c, err := g.createFormat(CursorSize, CursorSize, formatB8G8R8A8)
+		if err != nil {
+			return err
+		}
+		g.cursor = c
+	}
+	// B, G, R, A bytes; premultiplied alpha is what hosts expect of a
+	// cursor (Linux's virtio-gpu hands ARGB8888 premultiplied too)
+	pix := g.cursor.Pix()
+	clear(pix)
+	b := img.Bounds()
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			sp := img.Pix[img.PixOffset(b.Min.X+x, b.Min.Y+y):]
+			a := uint32(sp[3])
+			d := pix[(y*CursorSize+x)*4:]
+			d[0] = byte(uint32(sp[2]) * a / 255)
+			d[1] = byte(uint32(sp[1]) * a / 255)
+			d[2] = byte(uint32(sp[0]) * a / 255)
+			d[3] = byte(a)
+		}
+	}
+	le := binary.LittleEndian
+	c := g.header(cmdTransferToHost, 56)
+	putRect(c[24:], g.cursor.Bounds())
+	le.PutUint32(c[48:], g.cursor.id)
+	if err := g.simple(56); err != nil {
+		return err
+	}
+	return g.cursorCmd(cmdUpdateCursor, g.cursor.id, at, hot)
+}
+
+// cursorCmd sends one cursor-queue command and waits for the device to
+// take it (the cursor queue has no responses).
+func (g *device) cursorCmd(cmd, res uint32, at, hot image.Point) error {
+	if g.cq == nil {
+		return fmt.Errorf("virtio-gpu: no cursor queue: %v", g.cerr)
+	}
+	le := binary.LittleEndian
+	b := g.ccmd.Bytes[:cursorCmdSize]
+	clear(b)
+	le.PutUint32(b[0:], cmd)
+	le.PutUint32(b[24:], 0) // scanout 0
+	le.PutUint32(b[28:], uint32(max(at.X, 0)))
+	le.PutUint32(b[32:], uint32(max(at.Y, 0)))
+	le.PutUint32(b[40:], res)
+	le.PutUint32(b[44:], uint32(hot.X))
+	le.PutUint32(b[48:], uint32(hot.Y))
+	head, err := g.cq.AddChain([]vmmio.Seg{{Phys: g.ccmd.Bus, Len: cursorCmdSize}})
+	if err != nil {
+		return err
+	}
+	g.cq.Kick()
+	deadline := time.Now().Add(time.Second)
+	for wait := 5 * time.Microsecond; ; wait = min(2*wait, time.Millisecond) {
+		if id, _, ok := g.cq.Used(); ok && id == head {
+			g.disp.cursorCmds.Add(1)
+			return nil
+		}
+		if time.Now().After(deadline) {
+			// the buffer may still be the device's: no more cursor
+			g.cq, g.cerr = nil, errors.New("a cursor command timed out")
+			return errors.New("virtio-gpu: cursor command timed out")
+		}
+		tm := time.NewTimer(wait)
+		select {
+		case <-tm.C:
+		case <-g.ctx.Done():
+			tm.Stop()
+			return g.ctx.Err()
+		}
+	}
 }

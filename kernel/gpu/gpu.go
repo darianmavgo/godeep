@@ -53,6 +53,16 @@ type Backgrounder interface {
 	ShowBackground(ctx context.Context, s Surface) error
 }
 
+// Cursor is a Display with a hardware pointer: the device draws it over
+// whatever is showing, so moving the pointer doesn't redraw or re-upload
+// the screen (virtio-gpu's cursor queue). SetCursor sets its image (at
+// most 64x64, straight alpha; nil hides it) with the hot spot at hot,
+// placed so the hot spot is at at; MoveCursor moves the hot spot to p.
+type Cursor interface {
+	SetCursor(ctx context.Context, img *image.NRGBA, hot, at image.Point) error
+	MoveCursor(ctx context.Context, p image.Point) error
+}
+
 // Set writes one pixel.
 func Set(s Surface, x, y int, c color.RGBA) {
 	if !(image.Point{x, y}.In(s.Bounds())) {

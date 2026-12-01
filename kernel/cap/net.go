@@ -74,6 +74,10 @@ func (p *PendingNet) Resolve(n Net, err error) {
 	})
 }
 
+// Resolved is closed once Resolve has been called: a waiter can select on
+// it next to other events (an interrupt key) instead of blocking in Wait.
+func (p *PendingNet) Resolved() <-chan struct{} { return p.ready }
+
 // Wait returns the network once resolved.
 func (p *PendingNet) Wait(ctx context.Context) (Net, error) {
 	select {
@@ -195,6 +199,26 @@ func Ready(ctx context.Context, n Net) (Net, error) {
 		return p.Wait(ctx)
 	}
 	return n, nil
+}
+
+// Pending returns the PendingNet n is (or a Restricted wrapper chain ends
+// in) if it hasn't resolved yet, else nil.
+func Pending(n Net) *PendingNet {
+	for {
+		if p, ok := n.(*PendingNet); ok {
+			select {
+			case <-p.ready:
+				return nil
+			default:
+				return p
+			}
+		}
+		u, ok := n.(interface{ Unwrap() Net })
+		if !ok {
+			return nil
+		}
+		n = u.Unwrap()
+	}
 }
 
 // Underlying peels Restricted wrappers and resolves a PendingNet: the

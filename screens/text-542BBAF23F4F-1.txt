@@ -1,0 +1,15 @@
+go deep native run through
+Enable S&P immediately force restart
+NC just hangs
+NVME just works
+I don’t know what to do with all the power control controller Drivers filling up the screen
+what do all the number suffixes mean?
+
+make super ‘  open the system menu
+Preload the workspaces with the most common apps
+there’s a lot of redundant power controllers a few ASC formed for more controllers to DMA controllers
+A lot of MMU controllers
+
+which driver is enabling the multi workspace when environment to appear?
+make the default menu of the key binding window to go away once you start using the keyboard
+still needs tab completion
