@@ -43,6 +43,8 @@ go.work.sum
 # sshd development keys (make keys); only the README is tracked
 /programs/sshd/keys/*
 !/programs/sshd/keys/README.md
+# Standard library sources packed for the in-kernel go command (make kernel).
+/programs/gocmd/goroot.zip
 # Apple Wi-Fi firmware, copied from macOS by make wififw (never committed).
 # The README stays so go:embed has a directory when the blobs are absent.
 /drivers/broadcom/brcmfmac/fw/*

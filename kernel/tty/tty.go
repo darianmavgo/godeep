@@ -129,6 +129,11 @@ func (t *TTY) Interrupts() <-chan struct{} { return t.intr }
 // Closed reports whether the input device has gone away (host stdin EOF).
 func (t *TTY) Closed() bool { return t.closed.Load() }
 
+// RawHeld reports whether a program has taken the raw byte stream (a
+// full-screen app, or the desktop). The console then leaves Command keys
+// to that program.
+func (t *TTY) RawHeld() bool { return t.raw.Load() != nil }
+
 // ReadLine returns the next line, ErrInterrupt on ^C, io.EOF on ^D at the
 // start of a line or once the device is closed, or ctx.Err().
 func (t *TTY) ReadLine(ctx context.Context) (string, error) {
@@ -238,6 +243,45 @@ func (e *editor) killWord() {
 	}
 }
 
+// wordLeft and wordRight move by words, the way Option+Left and
+// Option+Right do in a Mac text field.
+func (e *editor) wordLeft() {
+	for e.pos > 0 && e.line[e.pos-1] == ' ' {
+		e.left()
+	}
+	for e.pos > 0 && e.line[e.pos-1] != ' ' {
+		e.left()
+	}
+}
+
+func (e *editor) wordRight() {
+	for e.pos < len(e.line) && e.line[e.pos] == ' ' {
+		e.right()
+	}
+	for e.pos < len(e.line) && e.line[e.pos] != ' ' {
+		e.right()
+	}
+}
+
+// killToStart deletes back to the beginning of the line (Cmd+Backspace).
+func (e *editor) killToStart() {
+	n := e.pos
+	e.line = append([]byte(nil), e.line[e.pos:]...)
+	e.pos = 0
+	e.back(n)
+	e.redrawTail(n)
+}
+
+// killToEnd deletes through the end of the line (Cmd+Forward-delete, ^K).
+func (e *editor) killToEnd() {
+	n := len(e.line) - e.pos
+	if n == 0 {
+		return
+	}
+	e.line = e.line[:e.pos]
+	e.redrawTail(n)
+}
+
 func (e *editor) up() {
 	if e.hi == 0 {
 		return
@@ -282,9 +326,17 @@ func (e *editor) escape(params string, final byte) {
 	case 'B':
 		e.down()
 	case 'C':
-		e.right()
+		if params == "1;3" || params == "1;5" {
+			e.wordRight()
+		} else {
+			e.right()
+		}
 	case 'D':
-		e.left()
+		if params == "1;3" || params == "1;5" {
+			e.wordLeft()
+		} else {
+			e.left()
+		}
 	case 'H':
 		e.home()
 	case 'F':
@@ -297,6 +349,8 @@ func (e *editor) escape(params string, final byte) {
 			e.end()
 		case "3":
 			e.del()
+		case "3;5":
+			e.killToStart()
 		}
 	}
 }
@@ -373,10 +427,16 @@ func (t *TTY) discipline(in <-chan byte) {
 			}
 		case b == 0x7f || b == 0x08:
 			e.backspace()
-		case b == 0x01: // ^A
+		case b == 0x01: // ^A, Cmd+Left
 			e.home()
-		case b == 0x05: // ^E
+		case b == 0x02: // ^B
+			e.left()
+		case b == 0x05: // ^E, Cmd+Right
 			e.end()
+		case b == 0x06: // ^F
+			e.right()
+		case b == 0x0b: // ^K, Cmd+Forward-delete
+			e.killToEnd()
 		case b == 0x15: // ^U
 			e.end()
 			for len(e.line) > 0 {

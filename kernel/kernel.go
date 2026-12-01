@@ -194,6 +194,9 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	if con.Input != nil {
 		wireHostClipboard(ctx, tab, env.Net, con.Input)
+		if owner, ok := con.Input.(interface{ SetLineOwner(func() bool) }); ok && env.TTY != nil {
+			owner.SetLineOwner(env.TTY.RawHeld)
+		}
 		startInput(ctx, tab, mgr, con.Input)
 	}
 	var saver *logSaver

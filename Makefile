@@ -100,7 +100,12 @@ gofar-all:
 	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/gofar-linux-amd64       ./cmd/gofar
 	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/gofar-linux-arm64       ./cmd/gofar
 
-kernel: keys
+# Sources for the in-kernel go command's GOROOT (testing and everything it
+# imports). Regenerated only when missing; delete it after a toolchain change.
+programs/gocmd/goroot.zip:
+	go run ./tools/gorootzip -go $(GODEEP_GO) -o $@
+
+kernel: keys programs/gocmd/goroot.zip
 	$(GODEEP_ENV) $(GODEEP_GO) build $(if $(GODEEP_TAGS),-tags "$(GODEEP_TAGS)") -trimpath -ldflags "$(GODEEP_LDFLAGS)" -o $(KERNEL) ./cmd/godeep
 
 image: kernel

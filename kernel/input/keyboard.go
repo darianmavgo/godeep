@@ -115,10 +115,22 @@ const (
 
 // Translate maps a HID usage code and modifiers to console bytes. Ctrl+key
 // gives the control character (Ctrl-C = 0x03, which kills the foreground
-// program); arrows give ANSI sequences. Unmapped keys give nothing.
+// program); arrows give ANSI sequences. Option+Left/Right/Backspace move
+// and delete by word, as on a Mac. Unmapped keys give nothing.
 func Translate(k, mods byte, caps bool) []byte {
 	shift := mods&(ModLShift|ModRShift) != 0
 	ctrl := mods&(ModLCtrl|ModRCtrl) != 0
+	alt := mods&(ModLAlt|ModRAlt) != 0
+	if alt {
+		switch k {
+		case 0x50: // Option+Left
+			return []byte{0x1b, '[', '1', ';', '3', 'D'}
+		case 0x4f: // Option+Right
+			return []byte{0x1b, '[', '1', ';', '3', 'C'}
+		case 0x2a: // Option+Backspace
+			return []byte{0x17}
+		}
+	}
 	switch {
 	case k >= 0x04 && k <= 0x1d: // a..z
 		c := 'a' + k - 0x04

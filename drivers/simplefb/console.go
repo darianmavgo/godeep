@@ -788,6 +788,24 @@ func (c *Console) extend(p pos) {
 	c.redrawLines(min(old.line, p.line), max(old.line, p.line))
 }
 
+// SelectAll highlights every line the console is holding and returns that
+// text. Cmd+A on the console.
+func (c *Console) SelectAll() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hidePointer()
+	defer c.showPointer()
+	if len(c.lines) == 0 {
+		return ""
+	}
+	c.clearSelection()
+	c.sel = true
+	c.selA = pos{line: c.base, col: 0}
+	c.selB = pos{line: c.base + len(c.lines) - 1, col: c.cols - 1}
+	c.redrawLines(c.selA.line, c.selB.line)
+	return c.selectionText()
+}
+
 // SelectStart starts a selection at the pointer (dropping any old one).
 func (c *Console) SelectStart() {
 	c.mu.Lock()

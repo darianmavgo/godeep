@@ -27,12 +27,14 @@ func TestDecoder(t *testing.T) {
 	feed(0)
 	feed(ModLCtrl, 0x06) // ^C
 	feed(0)
+	feed(ModLAlt, 0x50) // Option+Left
+	feed(0)
 	feed(0, 0x52)                               // up
 	feed(0, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01) // rollover: ignored
 	feed(0)
 	feed(0, 0x28) // Enter
 	feed(0)
-	want := "Hi1!Ab\x03\x1b[A\r"
+	want := "Hi1!Ab\x03\x1b[1;3D\x1b[A\r"
 	if string(out) != want {
 		t.Fatalf("got %q, want %q", out, want)
 	}

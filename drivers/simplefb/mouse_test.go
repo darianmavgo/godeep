@@ -159,6 +159,56 @@ func TestSelectCopyPaste(t *testing.T) {
 	pixelsMatch(t, c, fb)
 }
 
+func TestConsoleClipboard(t *testing.T) {
+	c, _ := newTestConsole(t)
+	fmt.Fprint(c, "alpha\nbeta")
+	var copied, pasted []byte
+	m := &Mouse{
+		C:     c,
+		Paste: func(b []byte) { pasted = append(pasted, b...) },
+		OnCopy: func(b []byte) {
+			copied = append([]byte(nil), b...)
+		},
+		FetchClip: func() []byte { return []byte("from-host") },
+	}
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x04, Mods: input.ModLGUI})
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x06, Mods: input.ModLGUI})
+	if !strings.Contains(string(copied), "alpha") || !strings.Contains(string(copied), "beta") {
+		t.Fatalf("copied %q", copied)
+	}
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x19, Mods: input.ModLGUI})
+	if string(pasted) != "from-host" {
+		t.Fatalf("pasted %q", pasted)
+	}
+	m.FetchClip = func() []byte { return nil }
+	pasted = nil
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x19, Mods: input.ModLGUI})
+	if !strings.Contains(string(pasted), "alpha") {
+		t.Fatalf("fallback paste %q", pasted)
+	}
+}
+
+func TestMacConsoleKeys(t *testing.T) {
+	c, _ := newTestConsole(t)
+	fmt.Fprint(c, "alpha\nbeta")
+	var got []byte
+	m := &Mouse{C: c, Paste: func(b []byte) { got = append(got, b...) }}
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x50, Mods: input.ModLGUI})
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x4f, Mods: input.ModLGUI})
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x2a, Mods: input.ModLGUI})
+	if string(got) != "\x01\x05\x1b[3;5~" {
+		t.Fatalf("typed %q", got)
+	}
+	m.SetLineOwner(func() bool { return true })
+	m.HandleInput(input.Event{Kind: input.KeyDown, Code: 0x50, Mods: input.ModLGUI})
+	if string(got) != "\x01\x05\x1b[3;5~" {
+		t.Fatal("Command+Left reached a program that owns the keyboard")
+	}
+	if all := c.SelectAll(); !strings.Contains(all, "alpha") || !strings.Contains(all, "beta") {
+		t.Fatalf("select all: %q", all)
+	}
+}
+
 func TestWheelAndKeys(t *testing.T) {
 	c, fb := newTestConsole(t)
 	for i := 0; i < 40; i++ {

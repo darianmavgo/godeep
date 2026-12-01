@@ -116,6 +116,10 @@ func TestLineEditing(t *testing.T) {
 		{"abc\x1b[H\x1b[C\x7f\r", "bc"},      // home, right, backspace
 		{"one two\x17three\r", "one three"},  // ^W
 		{"junk\x15ok\r", "ok"},               // ^U
+		{"hello\x01\x0b\r", ""},              // ^A ^K: delete to the end
+		{"hello\x1b[3;5~\r", ""},             // Cmd+Backspace: delete to the start
+		{"hello\x1b[1;3D\r", "hello"},        // Option+Left stays on the word
+		{"one two\x1b[1;3DX\r", "one Xtwo"},  // Option+Left, insert
 		{"ab\x1bOD\x1bOCc\r", "abc"},         // ESC O cursor keys
 	}
 	for _, c := range cases {

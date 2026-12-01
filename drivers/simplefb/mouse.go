@@ -37,6 +37,23 @@ type Mouse struct {
 
 	mu   sync.Mutex
 	clip string
+	// lineOwner, if set and true, means a program has the raw keyboard
+	// (the desktop, an editor). Command editing keys are left to it.
+	lineOwner func() bool
+}
+
+// SetLineOwner tells the console when someone else owns the keyboard.
+func (m *Mouse) SetLineOwner(fn func() bool) {
+	m.mu.Lock()
+	m.lineOwner = fn
+	m.mu.Unlock()
+}
+
+func (m *Mouse) owned() bool {
+	m.mu.Lock()
+	fn := m.lineOwner
+	m.mu.Unlock()
+	return fn != nil && fn()
 }
 
 // HandleInput implements kernel.InputHandler.
@@ -54,8 +71,17 @@ func (m *Mouse) HandleInput(e input.Event) {
 		m.C.ScrollView(int(e.DY) * WheelLines)
 	case input.KeyDown:
 		if e.Mods&(input.ModLGUI|input.ModRGUI) != 0 {
+			if m.owned() {
+				return // the desktop or a raw program handles Command
+			}
 			switch e.Code {
-			case 0x06: // Cmd+C: copy selection
+			case 0x04: // Cmd+A: select all, the Mac text-field binding
+				if t := m.C.SelectAll(); t != "" {
+					m.mu.Lock()
+					m.clip = t
+					m.mu.Unlock()
+				}
+			case 0x06: // Cmd+C: copy selection to the host clipboard
 				t := m.C.SelectEnd()
 				m.mu.Lock()
 				if t != "" {
@@ -67,25 +93,30 @@ func (m *Mouse) HandleInput(e input.Event) {
 				if t != "" && m.OnCopy != nil {
 					m.OnCopy([]byte(t))
 				}
-				return
-			case 0x19: // Cmd+V: paste clipboard
-				if m.Paste != nil {
-					var data []byte
-					if m.FetchClip != nil {
-						data = m.FetchClip()
-					}
-					if len(data) == 0 {
-						m.mu.Lock()
-						t := m.clip
-						m.mu.Unlock()
-						data = []byte(t)
-					}
-					if len(data) > 0 {
-						m.Paste(data)
-					}
+			case 0x1b: // Cmd+X: cut, which on the console is copy
+				t := m.C.SelectEnd()
+				m.mu.Lock()
+				if t != "" {
+					m.clip = t
+				} else {
+					t = m.clip
 				}
-				return
+				m.mu.Unlock()
+				if t != "" && m.OnCopy != nil {
+					m.OnCopy([]byte(t))
+				}
+			case 0x19: // Cmd+V: paste the host clipboard, else the local selection
+				m.paste()
+			case 0x50: // Cmd+Left: beginning of line
+				m.typeBytes([]byte{0x01})
+			case 0x4f: // Cmd+Right: end of line
+				m.typeBytes([]byte{0x05})
+			case 0x2a: // Cmd+Backspace: delete to the beginning of the line
+				m.typeBytes([]byte{0x1b, '[', '3', ';', '5', '~'})
+			case 0x4c: // Cmd+Forward-delete: delete to the end of the line
+				m.typeBytes([]byte{0x0b})
 			}
+			return
 		}
 		m.C.ScrollView(-History - m.C.rows)
 	case input.Button:
@@ -109,6 +140,31 @@ func (m *Mouse) HandleInput(e input.Event) {
 				m.Paste([]byte(t))
 			}
 		}
+	}
+}
+
+func (m *Mouse) paste() {
+	if m.Paste == nil {
+		return
+	}
+	var data []byte
+	if m.FetchClip != nil {
+		data = m.FetchClip()
+	}
+	if len(data) == 0 {
+		m.mu.Lock()
+		t := m.clip
+		m.mu.Unlock()
+		data = []byte(t)
+	}
+	if len(data) > 0 {
+		m.Paste(data)
+	}
+}
+
+func (m *Mouse) typeBytes(b []byte) {
+	if m.Paste != nil && len(b) > 0 {
+		m.Paste(b)
 	}
 }
 
