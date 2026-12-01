@@ -7,7 +7,7 @@
 #                                        for you)
 #   tools/godeep-partition.sh finish     after the reboot: add GODEEPDATA, build
 #                                        (if needed) and make m1n1 boot
-#                                        bin/godeep-applem1.img directly, in
+#                                        bin/godeep-arm64/godeep-applem1.img directly, in
 #                                        place of U-Boot (rerun to update godeep)
 #   tools/godeep-partition.sh install    only (re)install the godeep image
 #   --uboot                              keep U-Boot: it autoboots godeep via
@@ -85,8 +85,8 @@ CONTAINER=$(diskutil info -plist / | plist APFSContainerReference) || die "can't
 STORE=$(diskutil info -plist / | plist APFSPhysicalStores.0.APFSPhysicalStore) || die "can't find the macOS partition"
 DISK=${STORE%s*}
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-# The Mac build (BOARD=applem1), not bin/godeep-arm64.img (that one is the VM image).
-IMAGE="$REPO/bin/godeep-applem1.img"
+# The Mac build (BOARD=applem1), not bin/godeep-arm64/godeep-virt.img (that one is the VM image).
+IMAGE="$REPO/bin/godeep-arm64/godeep-applem1.img"
 
 layout() { diskutil list "$DISK"; }
 has() { layout | grep -q "$1"; }
@@ -369,7 +369,7 @@ install_image() {
 	[ "$esp" != "$(layout | awk '/EFI - OMARC/ { print $NF }')" ] || die "refusing: $esp is Omarchy's boot partition"
 	part=${esp##*s} # GPT entry number = U-Boot's partition number (nvme 0:N)
 
-	step "Build the Mac image (bin/godeep-applem1.img)"
+	step "Build the Mac image (bin/godeep-arm64/godeep-applem1.img)"
 	if image_stale; then
 		say "  missing or older than the sources: building it (make image BOARD=applem1)"
 		if [ "$DRY" = 1 ]; then

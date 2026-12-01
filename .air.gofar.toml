@@ -1,4 +1,4 @@
-# Air hot-reload config for the native ./bin/gofar GUI on macOS/Linux.
+# Air hot-reload config for the native ./bin/darwin-arm64/gofar GUI on macOS/Linux.
 #
 # Usage:
 #   make hot-gofar
@@ -8,8 +8,8 @@ root = "."
 tmp_dir = "bin/air-gofar"
 
 [build]
-  cmd = "CGO_ENABLED=0 go build -o bin/gofar ./cmd/gofar"
-  entrypoint = ["./bin/gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088"]
+  cmd = "CGO_ENABLED=0 go build -o bin/darwin-arm64/gofar ./cmd/gofar"
+  entrypoint = ["./bin/darwin-arm64/gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088"]
   delay = 300
   include_dir = ["programs/gofar", "cmd/gofar"]
   include_ext = ["go", "html", "css", "js"]

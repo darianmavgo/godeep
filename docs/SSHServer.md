@@ -223,7 +223,7 @@ Points that matter for godeep's rules:
 - **Kill must work.** Closing the listener and the connections when `ctx` is cancelled is what makes `kill <sshd pid>` return promptly. Every blocking call above is either on `ctx` or on something closed when `ctx` ends.
 - **Bare `go` statements inside libraries.** `x/crypto/ssh` (and gVisor) start their own goroutines with `go`. They inherit the pprof labels of the goroutine that started them, so `ps` still attributes them to `sshd`'s PID. But they aren't counted by `p.Go`, and **a panic in one crashes the kernel**, not just the Proc. Accept this for trusted libraries, and note it next to the rule in CLAUDE.md. Fuzz the handshake with host tests (§7) so a malformed packet can't reach such a panic.
 - **Start it from `initd`** on boards that have a link, or by hand from the console (`sshd &`, if the shell gets background jobs; otherwise `initd` spawns it).
-- **Image size.** `x/crypto/ssh` adds roughly 1–2 MB, gVisor more. Measure `bin/godeep-applem1.img` before and after.
+- **Image size.** `x/crypto/ssh` adds roughly 1–2 MB, gVisor more. Measure `bin/godeep-arm64/godeep-applem1.img` before and after.
 
 ---
 

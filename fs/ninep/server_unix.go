@@ -139,10 +139,12 @@ func linuxErrno(err error) uint32 {
 			return 22
 		case syscall.EROFS:
 			return 30
-		case syscall.ENOTEMPTY:
-			return 39
 		case syscall.EOPNOTSUPP:
 			return 95
+		}
+		// Not a case: on AIX ENOTEMPTY is EEXIST (17), a duplicate case.
+		if e == syscall.ENOTEMPTY {
+			return 39
 		}
 		return uint32(e)
 	}

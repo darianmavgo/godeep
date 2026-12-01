@@ -140,7 +140,7 @@ Ubuntu's Parallels can be older than Homebrew's. `check-applem1` needs a Paralle
 
 **First check:** `make check-applem1` passes in WSL. If it does, the PC builds and rehearses the Mac image exactly like the Mac does.
 
-**Byte-for-byte check (optional):** build `bin/godeep-applem1.img` from the same commit on both machines and compare `sha256sum`. Go builds are reproducible, so they should match. If they don't, a toolchain difference (`goos-godeep-goarch-arm64` commit) is the first suspect.
+**Byte-for-byte check (optional):** build `bin/godeep-arm64/godeep-applem1.img` from the same commit on both machines and compare `sha256sum`. Go builds are reproducible, so they should match. If they don't, a toolchain difference (`goos-godeep-goarch-arm64` commit) is the first suspect.
 
 ### 3.3 Claude Code and the editor
 
@@ -248,7 +248,7 @@ m1n1's `linux.py` loads a kernel and a device tree, applies m1n1's own fixups to
 ```sh
 make image BOARD=applem1
 ~/m1n1-venv/bin/python ~/m1n1/proxyclient/tools/linux.py \
-    bin/godeep-applem1.img  bin/t6000-j316s.dtb
+    bin/godeep-arm64/godeep-applem1.img  bin/t6000-j316s.dtb
 ```
 
 - **The `.dtb`** is the same tree that `boot.bin` carries. Get it from Asahi's kernel build, or extract it from the godeep ESP's `boot.bin` (`tools/m1n1boot -extract-dtb`, to add, §9). J316s is the 16" M1 Pro. Check `lsdev`'s model line if unsure.
@@ -274,8 +274,8 @@ picocom -b 115200 /dev/ttyACM1          # sudo apt install picocom
 
 # Terminal 2: run godeep under the hypervisor
 make image BOARD=applem1
-gzip -kf bin/godeep-applem1.img
-cat ~/m1n1/build/m1n1.macho bin/t6000-j316s.dtb bin/godeep-applem1.img.gz > bin/godeep-guest.macho
+gzip -kf bin/godeep-arm64/godeep-applem1.img
+cat ~/m1n1/build/m1n1.macho bin/t6000-j316s.dtb bin/godeep-arm64/godeep-applem1.img.gz > bin/godeep-guest.macho
 ~/m1n1-venv/bin/python ~/m1n1/proxyclient/tools/run_guest.py bin/godeep-guest.macho
 ```
 
@@ -380,7 +380,7 @@ WSL, ~/godeep:
   make test                                   # loop 1
   make check-applem1                          # loop 2
   make image BOARD=applem1                    # build for the Mac
-  python ~/m1n1/proxyclient/tools/linux.py bin/godeep-applem1.img bin/t6000-j316s.dtb   # loop 3a
+  python ~/m1n1/proxyclient/tools/linux.py bin/godeep-arm64/godeep-applem1.img bin/t6000-j316s.dtb   # loop 3a
   picocom -b 115200 /dev/ttyACM1              # loop 3b: guest UART (other terminal)
   python ~/m1n1/proxyclient/tools/run_guest.py bin/godeep-guest.macho                   # loop 3b
 

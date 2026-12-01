@@ -84,6 +84,6 @@ docs/architecture.md
 
 ## Verification
 - `go test ./...` on the host: proc spawn/kill/supervision, IPC, goroutine-leak tests.
-- `make macapp` (builds and runs `bin/godeep-hosted`) boots to the `godeep$` shell.
+- `make macapp` (builds and runs `bin/darwin-arm64/godeep-hosted`) boots to the `godeep$` shell.
 - `make parallels` boots the bare-metal kernel to the same shell over serial. There, `ps`, `echo hi | cat`, `kill <pid>` (the target proc's goroutines disappear from `/proc`) and `cat /proc/1/status` should all work.
 - Phase 4: `curl`/ping through netstack with VM networking.

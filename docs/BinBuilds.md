@@ -1,19 +1,28 @@
-# What `go build -o ./bin ./...` puts in `bin/`
+# What's in `bin/`
 
-`go build -o ./bin ./...` builds every `package main` in the module **for the host** (macOS/arm64 here, using the Homebrew `go`) and writes one executable per package into `bin/`, named after the package's last path element. Non-main packages are compiled to check them, and then the result is thrown away.
+`bin/` has one folder per build target, named `GOOS-GOARCH`:
 
-It produces **16 binaries**: two programs from `cmd/` and fourteen host tools from `tools/`. None of them is the bare-metal kernel.
-
-## What it does *not* build
-
-| Missing | Why | Build it with |
+| Folder | What's in it | Made by |
 |---|---|---|
-| `bin/godeep-$(BOARD).elf` (the real kernel) | every file in `cmd/godeep` has `//go:build godeep`, so the host build skips the package | `make kernel` (uses the `goos-godeep-goarch-arm64` toolchain with `GOOS=godeep GOARCH=arm64`) |
-| `bin/godeep-$(BOARD).img` | a boot Image is converted from the ELF, not compiled | `make image` (runs `tools/mkimage`) |
-| `bin/parallels/BOOTAA64.EFI` | `tools/efiboot` is C, a UEFI app built with clang + lld-link | `make parallels` |
-| `gofar-<os>-<arch>`, `bin/dist/*` | cross-compiled variants | `make gofar-all`, `make debug-dist` |
+| `bin/darwin-arm64/` (this Mac) | `godeep-hosted`, `GoDeep.app`, `gofar`, and the host tools below | `make macapp`, `make gofar`, `go build -o bin/darwin-arm64/ ./...` |
+| `bin/godeep-arm64/` (bare metal) | `godeep-virt.elf`/`.img` (Parallels), `godeep-applem1.elf`/`.img` (this Mac, booted by m1n1) | `make image`, `make image BOARD=applem1` |
+| `bin/<os>-<arch>/` for every other 64-bit target | `godeep-hosted` (`.exe` on Windows, `.wasm` for `js/wasm` and `wasip1/wasm`), and `gofar` for the five `make gofar-all` targets | `make everywhere64` |
 
-The Makefile usually runs the tools with `go run ./tools/<name>` rather than from `bin/`, so these binaries are a convenience. They do not drive any `make` target, and rebuilding `bin/` has no effect on what `make` does.
+`bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make qlink-dist`) hold state and release files, not per-target builds.
+
+## `make everywhere64`
+
+Builds `godeep-hosted` (the whole kernel as an ordinary process, `board/hosted`) for every 64-bit `GOOS/GOARCH` in `go tool dist list` (32 with Go 1.27: amd64, arm64, loong64, mips64(le), ppc64(le), riscv64, s390x and wasm on aix, android, darwin, dragonfly, freebsd, illumos, ios, js, linux, netbsd, openbsd, plan9, solaris, wasip1 and windows), in parallel, with `CGO_ENABLED=0`. Then it builds both bare-metal images. It takes about 15 s.
+
+`android/amd64`, `ios/amd64` and `ios/arm64` link only through cgo, so they're skipped with a note unless you run it with `CGO_ENABLED=1` and a `CC` for them (the Android NDK's clang, or Xcode's iOS SDK). That leaves 29 hosted builds, plus the 2 images.
+
+The targets compile and link. Only `darwin-arm64` is run regularly. `js/wasm` needs Node and `wasm_exec.js`, and `wasip1/wasm` needs a WASI runtime (wasmtime, wazero).
+
+## `go build -o bin/darwin-arm64/ ./...`
+
+This builds every `package main` in the module **for the host**, writing one executable per package, named after the package's last path element. It produces **16 binaries**: two programs from `cmd/` and fourteen host tools from `tools/`. None of them is the bare-metal kernel (every file in `cmd/godeep` has `//go:build godeep`, so the host build skips it), and `bin/parallels/BOOTAA64.EFI` is C (`tools/efiboot`, clang + lld-link, built by `make parallels`).
+
+The Makefile usually runs the tools with `go run ./tools/<name>` rather than from `bin/`, so these binaries are a convenience. They do not drive any `make` target.
 
 ## The binaries
 
@@ -60,6 +69,6 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 
 ## Notes
 
-- Because `bin/` is flat, two main packages with the same last path element would collide, and `go build` would refuse. The names are unique today, so keep them unique when adding a tool.
-- These binaries are host builds. `ninepd`, `qlink` and `logrecv` can also run on the other machine in a two-computer setup (`docs/Using2Computers.md`). Cross-build them with `make debug-dist`.
+- Because `go build -o DIR/ ./...` writes into one folder, two main packages with the same last path element would collide, and `go build` would refuse. The names are unique today, so keep them unique when adding a tool.
+- These binaries are host builds. `ninepd`, `qlink` and `logrecv` can also run on the other machine in a two-computer setup (`docs/Using2Computers.md`). Cross-build them with `make debug-dist` (into `bin/dist/`).
 - To list the set yourself, run `go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...`.

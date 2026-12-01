@@ -8,7 +8,7 @@ import (
 
 // Builds an Image from the real kernel ELF when it has been built.
 func TestBuildFromKernel(t *testing.T) {
-	const elfPath = "../../bin/godeep-arm64.elf"
+	const elfPath = "../../bin/godeep-arm64/godeep-virt.elf"
 	if _, err := os.Stat(elfPath); err != nil {
 		t.Skip("run `make kernel` first")
 	}

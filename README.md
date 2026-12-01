@@ -172,7 +172,7 @@ type 'help' for commands
 godeep$
 ```
 
-This is a real arm64 Linux-style kernel image (`bin/godeep-arm64.img`, built from `bin/godeep-arm64.elf`). Parallels boots it on its `virt` machine with a device tree in `x0` using your Mac's hardware virtualization (`-accel hvf -cpu host`), with no Linux and no macOS underneath; Go's runtime *is* the kernel. It boots in about a second and uses almost no CPU while idle.
+This is a real arm64 Linux-style kernel image (`bin/godeep-arm64/godeep-virt.img`, built from `bin/godeep-arm64/godeep-virt.elf`). Parallels boots it on its `virt` machine with a device tree in `x0` using your Mac's hardware virtualization (`-accel hvf -cpu host`), with no Linux and no macOS underneath; Go's runtime *is* the kernel. It boots in about a second and uses almost no CPU while idle.
 
 From another terminal, you can also log in over SSH (`make ssh`, or `make ssh CMD=ps`) or push WebAssembly programs (`make push`, then run `ram:/hello.wasm` in the shell).
 
@@ -182,7 +182,7 @@ Other ways to run it:
 |---|---|
 | `make hot` | `make parallels` with automatic rebuild & clean reboot whenever `.go`/`.s` files change (`Ctrl-A x` quits, `Ctrl-A r` reboots now) |
 | `make parallels` | shows the `ramfb` framebuffer console in a macOS window (with USB mouse pointer, scrollback, select/paste) |
-| `make parallels` | the Mac image (`bin/godeep-applem1.img`) on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
+| `make parallels` | the Mac image (`bin/godeep-arm64/godeep-applem1.img`) on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
 | `make parallels` | the x86-64 kernel on Parallels `microvm`. Slower to boot: Parallels emulates an Intel CPU on Apple Silicon |
 | `make parallels` | the arm64 kernel without hardware acceleration (for Linux or Intel hosts) |
 
@@ -541,7 +541,7 @@ Rules for program code:
 ### Boot sequence (bare metal, arm64)
 
 ```
-Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64.img with DTB in x0, jumps to entry_arm64.s
+Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64/godeep-virt.img with DTB in x0, jumps to entry_arm64.s
   → board/virt entry_arm64.s: self-relocation, optional EL2→EL1 drop, DTB copy, early identity map
   → board/virt Hwinit0 (kernel/pgtable): 4-level 48-bit page tables
   → godeep runtime start (arch/arm64) → board/virt Hwinit1: caches, generic timer, PL011 UART,
@@ -643,14 +643,15 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | Command | What it does |
 |---|---|
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
-| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/GoDeep.app` with the godeep icon |
+| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/darwin-arm64/GoDeep.app` with the godeep icon |
 | `make logo` | regenerate every logo/icon from `godeep_logo.png` (`tools/mklogo` → `assets/logo/`, the desktop bar, the website, `logrecv`) |
-| `make kernel` | build `bin/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
-| `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
+| `make everywhere64` | build `godeep-hosted` for every 64-bit GOOS/GOARCH Go supports (`bin/<os>-<arch>/`), plus both bare-metal images (`docs/BinBuilds.md`) |
+| `make kernel` | build `bin/godeep-arm64/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
+| `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
 | `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
 | `make check` | boot the GoDeep VM and run every Parallels functionality test (`tools/pdcheck/parallels.steps`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
-| `make parallels` | boot `bin/godeep-applem1.img` on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
+| `make parallels` | boot `bin/godeep-arm64/godeep-applem1.img` on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
 | `make check-applem1` | headless Mac image boot + fault-screen tests (stages 1 & 3) |
 | `make native` | host tests + Mac image + `check-applem1` + install to the Mac's godeep ESP (`DRY=1` to preview) |
 | `make keys` | generate/copy dev SSH keys into `programs/sshd/keys/` (gitignored) |

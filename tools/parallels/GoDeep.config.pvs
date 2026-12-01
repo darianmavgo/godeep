@@ -503,8 +503,8 @@
          <Enabled>1</Enabled>
          <Connected>1</Connected>
          <EmulatedType>1</EmulatedType>
-         <SystemName>__GODEEP_DIR__/bin/godeep-applem1.img</SystemName>
-         <UserFriendlyName>__GODEEP_DIR__/bin/godeep-applem1.img</UserFriendlyName>
+         <SystemName>__GODEEP_DIR__/bin/godeep-arm64/godeep-applem1.img</SystemName>
+         <UserFriendlyName>__GODEEP_DIR__/bin/godeep-arm64/godeep-applem1.img</UserFriendlyName>
          <Remote>0</Remote>
          <InterfaceType>2</InterfaceType>
          <StackIndex>1</StackIndex>

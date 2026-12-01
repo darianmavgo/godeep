@@ -61,7 +61,7 @@ What the stub supports, from the lldb packet log against the running kernel:
 | `qXfer:auxv:read` | **no reply**: the connection stalls | ✗, must not be sent (bare metal has no auxv) |
 | `g` (all registers) | answers, but Delve decodes it as PC = 0 | use `p` instead |
 
-**Results with lldb** (`/usr/bin/lldb`, `gdb-remote 127.0.0.1:9099`, unstripped `bin/godeep-arm64.elf`):
+**Results with lldb** (`/usr/bin/lldb`, `gdb-remote 127.0.0.1:9099`, unstripped `bin/godeep-arm64/godeep-virt.elf`):
 
 - Connecting halts the VM. All 8 vCPUs sit at `0x405ed208` = `board/virt.wfi` (`idle_arm64.s:29`).
 - A software breakpoint on `godeep/programs/sh.uptime` (`0x4052cff0`) was hit when `make ssh-parallels CMD=uptime` ran, with a full 6-frame backtrace. The ssh command then completed normally ("up 1m4s").
@@ -91,7 +91,7 @@ The VM resumed on detach (`uptime` over ssh answered afterwards). Not yet tried 
 
 **What to build** (rung 1, size S):
 
-- **godeep:** a `make debug-elf` (or `DEBUG=1`) that keeps `bin/godeep-$(BOARD).debug.elf` unstripped alongside the stripped kernel, plus a `make dlv-parallels` that runs `prlctl guest-debugger` and connects.
+- **godeep:** a `make debug-elf` (or `DEBUG=1`) that keeps `bin/godeep-arm64/godeep-$(BOARD).debug.elf` unstripped alongside the stripped kernel, plus a `make dlv-parallels` that runs `prlctl guest-debugger` and connects.
 - **Delve:** the 5 changes above, behind a `dlv connect --gdbremote HOST:PORT --exec ELF --os linux` style flag, maintained as a small patch or proposed upstream ("attach to a bare-metal GDB stub"). The `goroutines -with label pid=N` filter already exists (`pkg/terminal/command.go`), so `ps`-style views come free.
 - **Whole-VM stop is safe:** the guest clock pauses with the vCPUs. Expect the network peers (ssh, qlink) to time out during long stops.
 
@@ -115,7 +115,7 @@ What godeep would do (size M):
 - **Where:**
   - Parallels: over qlink (a new stream type next to `StreamLog`/`StreamFrame`), or to `ram:` then fetched.
   - Native: to `GODEEPDATA:/godeep/core` (FAT32, readable from macOS after reboot), using the same path as `kernel/logd.go`'s `log.txt`.
-- **On the Mac:** `dlv core bin/godeep-applem1.debug.elf core`.
+- **On the Mac:** `dlv core bin/godeep-arm64/godeep-applem1.debug.elf core`.
 
 Caveats:
 
@@ -220,7 +220,7 @@ Columns:
 | `telemetry` | host matter | none: no reporting from godeep | None / None | — / — |
 | `test` | **§2**: `-exec` on Parallels, batch on native | §2.2 last row | **High** / Med | M / XL |
 | `tool` | **`go tool addr2line`/`objdump`/`nm` on the debug ELF** turn fault-screen PCs and `ps -g` addresses into source lines (tried: `0x405ed208` → `board/virt/idle_arm64.s:29`). **`go tool pprof`** on profiles from the `pprof` builtin (protobuf; expose `/debug/pprof` over qlink for `go tool pprof http://…`). **`go tool trace`** once `runtime/trace` output is streamed. `covdata` for §2.3 | `pprof` text modes are pure Go (`GoToolchain.md`); `addr2line` inside godeep could symbolize fault screens on the spot (with the debug ELF on GODEEPDATA) | **High** / Med | XS–S / S |
-| `version` | `go version -m bin/godeep-*.elf` shows build settings and module versions in the kernel (works on the stripped ELF too: checked on `bin/godeep-applem1.elf`) | `runtime/debug.ReadBuildInfo` can do it in-kernel already | Med / Low | XS / XS |
+| `version` | `go version -m bin/godeep-arm64/*.elf` shows build settings and module versions in the kernel (works on the stripped ELF too: checked on `bin/godeep-arm64/godeep-applem1.elf`) | `runtime/debug.ReadBuildInfo` can do it in-kernel already | Med / Low | XS / XS |
 | `vet` | **`GOOS=godeep go vet` checks the bare-metal build**, which `make test` never does (it vets the host build). Tried 2026-11-30 (`./kernel/... ./drivers/... ./board/virt/... ./programs/...`): 8 s, and it reports `possible misuse of unsafe.Pointer` ×15 in `board/virt` (MMIO, expected: add `-unsafeptr=false` for `board/*`), `github.com/pkg/sftp` failing to type-check for `GOOS=godeep` in test builds, and `programs/sh/fscmds_test.go`: `undefined: ninep.Serve` | needs the analysis driver + file I/O | **High** / Low | XS / M |
 | `work` | as usual (`go.work` to develop the Go fork and godeep together) | — | Low / None | — / — |
 
@@ -252,7 +252,7 @@ Columns:
 
 ## 4. Recommended next steps (smallest first)
 
-1. **Debug ELF** (XS): keep `bin/godeep-$(BOARD).debug.elf` unstripped next to every kernel build. That unlocks `go tool addr2line`, `objdump` and Delve. Same Image, no runtime cost (§1.1).
+1. **Debug ELF** (XS): keep `bin/godeep-arm64/godeep-$(BOARD).debug.elf` unstripped next to every kernel build. That unlocks `go tool addr2line`, `objdump` and Delve. Same Image, no runtime cost (§1.1).
 2. **`make vet-godeep`** (XS): `GOOS=godeep go vet -unsafeptr=false` (or per-package) next to `make test`, and fix what it reports today (§3.1 `vet`).
 3. **Delve over Parallels** (S): carry the 5-change `gdbserial` patch (§1.2) as `tools/dlv` or a fork branch; `make dlv-parallels` = `prlctl guest-debugger` + connect. Then confirm breakpoints, stepping and `print` through Delve.
 4. **pprof over qlink** (S): `go tool pprof` straight against godeep.
@@ -265,10 +265,10 @@ Columns:
 ```sh
 make parallels GODEEP_LDFLAGS="-T 0x40010000 -R 0x1000" LOOK=0   # unstripped ELF, same Image
 prlctl guest-debugger GoDeep --port 9099                          # stub on 127.0.0.1:9099
-lldb bin/godeep-arm64.elf -o 'gdb-remote 127.0.0.1:9099' -o 'thread list'
+lldb bin/godeep-arm64/godeep-virt.elf -o 'gdb-remote 127.0.0.1:9099' -o 'thread list'
 #   (lldb) process plugin packet send m<addr>,8   # raw reads; lldb's own BSS reads come from the file
-go tool nm bin/godeep-arm64.elf | grep ' runtime\.allglen$'
-echo 0x405ed208 | go tool addr2line bin/godeep-arm64.elf
+go tool nm bin/godeep-arm64/godeep-virt.elf | grep ' runtime\.allglen$'
+echo 0x405ed208 | go tool addr2line bin/godeep-arm64/godeep-virt.elf
 ```
 
 The Delve patch (`GdbRemoteConnect` + the 5 changes) was a scratch experiment and isn't in this repo; §1.2 lists every change it made.

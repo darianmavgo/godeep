@@ -11,7 +11,7 @@
 // so choosing "godeep" at startup boots godeep no matter what U-Boot would have
 // scanned (on a Mac with Omarchy, U-Boot finds Omarchy's ESP first).
 //
-//	go run ./tools/m1n1boot -base boot.bin.uboot -kernel bin/godeep-applem1.img -o boot.bin
+//	go run ./tools/m1n1boot -base boot.bin.uboot -kernel bin/godeep-arm64/godeep-applem1.img -o boot.bin
 //	go run ./tools/m1n1boot -info boot.bin
 package main
 
@@ -35,7 +35,7 @@ const (
 
 func main() {
 	base := flag.String("base", "", "m1n1 boot.bin whose last payload is a gzipped kernel Image (U-Boot)")
-	kernel := flag.String("kernel", "", "godeep arm64 Image (bin/godeep-applem1.img)")
+	kernel := flag.String("kernel", "", "godeep arm64 Image (bin/godeep-arm64/godeep-applem1.img)")
 	out := flag.String("o", "", "output boot.bin")
 	info := flag.String("info", "", "describe a boot.bin's kernel payload and exit")
 	bootargs := flag.String("bootargs", "", "kernel arguments for /chosen/bootargs (e.g. godeep.nosmp): a chosen.bootargs= line m1n1 reads before the kernel")

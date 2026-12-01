@@ -1,6 +1,6 @@
 # godeep on Parallels Desktop
 
-The arm64 godeep Image (the same `bin/godeep-arm64.img` Parallels boots) runs
+The arm64 godeep Image (the same `bin/godeep-arm64/godeep-virt.img` Parallels boots) runs
 under Parallels Desktop 27 on this Mac, on all of the VM's cores, with a
 framebuffer console (USB keyboard and trackpad through the VM window), a
 serial console, and the network: DHCP on Parallels' shared network, ssh/scp
@@ -175,7 +175,7 @@ runs `enable` and a `desktop` and screenshots it into
 `bin/parallels/desktop.png`) and `make check-applem1` (the Mac image on
 Parallels `sbsa-ref` through `tools/fakem1n1`). They're two different kernels.
 Parallels boots the `board/virt` Image. fakem1n1 boots
-`bin/godeep-applem1.img`, the image `make native` installs on the Mac.
+`bin/godeep-arm64/godeep-applem1.img`, the image `make native` installs on the Mac.
 Both passed.
 
 | | Parallels (board/virt) | Parallels sbsa-ref + fakem1n1 (board/applem1) |

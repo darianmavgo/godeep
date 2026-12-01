@@ -1,15 +1,16 @@
 # godeep build (Parallels Desktop & Native Apple Silicon)
 #
-#   make image                 arm64 Image (bin/godeep-arm64.img) for Parallels / m1n1
-#   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
-#   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run).
+#   make image                 arm64 Image (bin/godeep-arm64/godeep-virt.img) for Parallels
+#   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-arm64/godeep-applem1.img), see docs/TargetMyMac.md
+#   make native                test, build bin/godeep-arm64/godeep-applem1.img, install on this Mac (DRY=1: dry run).
 #                              Risky drivers (agx/dcp/pcie/acio/isp/ane) stay off; opt in with
 #                              BOOTARGS='godeep.agx …' or `enable agx` after boot.
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
-#   make macapp                run godeep as an ordinary macOS program (sshd on localhost:$(SSH_PORT)); builds bin/GoDeep.app
+#   make macapp                run godeep as an ordinary macOS program (sshd on localhost:$(SSH_PORT)); builds bin/darwin-arm64/GoDeep.app
+#   make everywhere64          godeep-hosted for every 64-bit GOOS/GOARCH Go supports, plus both bare-metal images
 #   make logo                  regenerate every logo/icon from godeep_logo.png
 #   make ssh                   ssh into godeep: the macapp if running, else the GoDeep VM
 
@@ -20,6 +21,14 @@ GODEEP_GO     ?= $(if $(wildcard $(CURDIR)/goos-godeep-goarch-arm64/bin/go),$(CU
 ARCH          := arm64
 
 GODEEP_ENV = GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd
+
+# bin/ has one folder per target, named GOOS-GOARCH: bin/darwin-arm64/
+# (this Mac: godeep-hosted, GoDeep.app, gofar), bin/linux-amd64/, ...,
+# bin/godeep-arm64/ (the bare-metal kernels, one ELF + Image per board).
+# bin/parallels, bin/ssh and bin/dist hold state and release files, not builds.
+HOST_OS   := $(shell go env GOOS)
+HOST_ARCH := $(shell go env GOARCH)
+HOST_BIN  := bin/$(HOST_OS)-$(HOST_ARCH)
 
 BOARD ?= virt
 ifeq ($(BOARD),applem1)
@@ -45,15 +54,11 @@ GODEEP_LDFLAGS ?= -s -w -T $(TEXT_START) -R 0x1000
 ifneq ($(NOGC),)
 GODEEP_LDFLAGS += -X main.noGC=1
 endif
-ifeq ($(BOARD),applem1)
-KERNEL := bin/godeep-applem1.elf
-IMAGE  := bin/godeep-applem1.img
-else
-KERNEL := bin/godeep-$(ARCH).elf
-IMAGE  := bin/godeep-$(ARCH).img
-endif
+KERNEL_BIN := bin/godeep-$(ARCH)
+KERNEL     := $(KERNEL_BIN)/godeep-$(BOARD).elf
+IMAGE      := $(KERNEL_BIN)/godeep-$(BOARD).img
 
-.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp logo kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
+.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp everywhere64 logo kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -99,18 +104,18 @@ test:
 	go test ./...
 
 # macapp: godeep as an ordinary macOS program (board/hosted), sshd on 127.0.0.1:$(SSH_PORT).
-# It also builds bin/GoDeep.app (the godeep logo as its icon; opening it runs
+# It also builds $(HOST_BIN)/GoDeep.app (the godeep logo as its icon; opening it runs
 # godeep in a Terminal window), then runs godeep here in this terminal.
-MACAPP = bin/GoDeep.app
+MACAPP = $(HOST_BIN)/GoDeep.app
 macapp: keys
-	go build -o bin/godeep-hosted ./cmd/godeep-hosted
+	go build -o $(HOST_BIN)/godeep-hosted ./cmd/godeep-hosted
 	@rm -rf $(MACAPP) && mkdir -p $(MACAPP)/Contents/MacOS $(MACAPP)/Contents/Resources
 	@cp tools/macapp/Info.plist $(MACAPP)/Contents/Info.plist
-	@cp tools/macapp/GoDeep bin/godeep-hosted $(MACAPP)/Contents/MacOS/
+	@cp tools/macapp/GoDeep $(HOST_BIN)/godeep-hosted $(MACAPP)/Contents/MacOS/
 	@cp assets/logo/godeep.icns $(MACAPP)/Contents/Resources/godeep.icns
 	@touch $(MACAPP)
 	@echo "$(MACAPP): built (drag it to /Applications or the Dock)"
-	./bin/godeep-hosted
+	./$(HOST_BIN)/godeep-hosted
 
 # logo: every logo asset from godeep_logo.png (tools/mklogo): assets/logo/,
 # the desktop bar's kernel/wm/logo.png, the website's docs/ icons, logrecv's favicon.
@@ -118,17 +123,45 @@ logo:
 	go run ./tools/mklogo
 
 gofar:
-	CGO_ENABLED=0 go build -o bin/gofar ./cmd/gofar
+	CGO_ENABLED=0 go build -o $(HOST_BIN)/gofar ./cmd/gofar
 
 hot-gofar:
 	air -c .air.gofar.toml
 
 gofar-all:
-	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/gofar-darwin-arm64      ./cmd/gofar
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/gofar-windows-amd64.exe ./cmd/gofar
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/gofar-windows-arm64.exe ./cmd/gofar
-	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/gofar-linux-amd64       ./cmd/gofar
-	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/gofar-linux-arm64       ./cmd/gofar
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -o bin/darwin-arm64/gofar      ./cmd/gofar
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o bin/windows-amd64/gofar.exe ./cmd/gofar
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -o bin/windows-arm64/gofar.exe ./cmd/gofar
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -o bin/linux-amd64/gofar       ./cmd/gofar
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -o bin/linux-arm64/gofar       ./cmd/gofar
+
+# ---- everywhere64: godeep on every 64-bit platform ----
+# godeep-hosted for every 64-bit GOOS/GOARCH this Go supports (go tool dist
+# list), each in bin/GOOS-GOARCH/ (.exe on Windows, .wasm for wasm), then
+# the bare-metal images for both boards in bin/godeep-arm64/. Targets whose
+# linking needs cgo (android/amd64, ios/*) build only when CGO_ENABLED=1
+# and a CC for them is set (Android NDK / Xcode's iOS SDK), else they're
+# skipped with a note. js/wasm runs under Node with wasm_exec.js;
+# wasip1/wasm under a WASI runtime (wasmtime, wazero).
+ARCHES64     := amd64|arm64|loong64|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|wasm
+EVERYWHERE64 := $(subst /,-,$(shell go tool dist list | grep -E '/($(ARCHES64))$$'))
+NEEDS_CGO    := android-amd64 ios-amd64 ios-arm64
+
+everywhere64: keys
+	@$(MAKE) -s -j$(shell sysctl -n hw.ncpu 2>/dev/null || nproc) $(addprefix everywhere64-,$(EVERYWHERE64))
+	@$(MAKE) -s image BOARD=virt
+	@$(MAKE) -s image BOARD=applem1
+	@echo "everywhere64: built"
+	@cd bin && ls -1 */godeep-hosted* godeep-$(ARCH)/*.img 2>/dev/null | sed 's/^/  bin\//'
+
+everywhere64-%:
+	@os=$(word 1,$(subst -, ,$*)); arch=$(word 2,$(subst -, ,$*)); \
+	ext=""; [ $$os = windows ] && ext=.exe; [ $$arch = wasm ] && ext=.wasm; \
+	out=bin/$*/godeep-hosted$$ext; \
+	if [ -n "$(filter $*,$(NEEDS_CGO))" ] && [ "$$CGO_ENABLED" != 1 ]; then \
+	  echo "  skip $$os/$$arch: links only with cgo (set CGO_ENABLED=1 and CC for it)"; exit 0; fi; \
+	GOOS=$$os GOARCH=$$arch CGO_ENABLED=$${CGO_ENABLED:-0} go build -trimpath -o $$out ./cmd/godeep-hosted && \
+	echo "  $$out"
 
 # Sources for the in-kernel go command's GOROOT (testing and everything it
 # imports). Regenerated only when missing; delete it after a toolchain change.
@@ -154,7 +187,7 @@ adt:
 wififw:
 	tools/wififw.sh
 
-# The Mac itself: host tests, build bin/godeep-applem1.img, then install it on the godeep boot partition so m1n1
+# The Mac itself: host tests, build bin/godeep-arm64/godeep-applem1.img, then install it on the godeep boot partition so m1n1
 # boots it directly. The install asks you to type "godeep" and for your
 # sudo password, so run it in a terminal. DRY=1 shows the install steps
 # without changing anything.
@@ -221,12 +254,12 @@ logrecv:
 native:
 	@$(MAKE) -s test
 	@$(MAKE) -s image BOARD=applem1
-	@echo "built bin/godeep-applem1.img"
+	@echo "built $(KERNEL_BIN)/godeep-applem1.img"
 	BOOTARGS="$(if $(DEBUG),godeep.debug $(BOOTARGS),$(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 
 install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
-	@test -f bin/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
+	@test -f $(KERNEL_BIN)/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
 	@BOOTARGS="$(BOOTARGS)" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 else
 	@:

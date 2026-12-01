@@ -33,9 +33,10 @@ Full roadmap: `docs/architecture.md`.
 
 ```
 make test              # go vet ./... && go test ./... on the host (core packages must stay host-buildable)
-make macapp            # build ./bin/godeep-hosted and run the kernel as a normal process
-make kernel            # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
-make image             # arm64 Linux-style Image (bin/godeep-$(BOARD).img) for Parallels efiboot / m1n1
+make macapp            # build ./bin/darwin-arm64/godeep-hosted and run the kernel as a normal process
+make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
+make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
+make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
@@ -43,7 +44,7 @@ make ssh-parallels     # ssh into godeep running in Parallels
 make check-parallels   # headless Parallels integration check
 make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
 make native install    # same as make native (single install, no confirmations)
-make install           # install existing bin/godeep-applem1.img to Mac ESP without re-running tests
+make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make keys              # dev SSH keys in bin/ssh, copied into programs/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)
 ```

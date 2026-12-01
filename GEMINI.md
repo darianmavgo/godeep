@@ -43,9 +43,10 @@ Override defaults with `BOARD=virt|applem1`, `SSH_PORT=2222`, `DRY=1`.
 ```sh
 make test            # go vet ./... && go test ./... (host-buildable core)
 go test -race -count=50 ./<pkg>   # required stress check for new/modified kernel & driver code
-make macapp          # build & run ./bin/godeep-hosted (sshd on 127.0.0.1:2222; Ctrl-D exits)
-make kernel          # build bin/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
-make image           # build arm64 Linux-style Image (bin/godeep-$(BOARD).img) via tools/mkimage
+make macapp          # build & run ./bin/darwin-arm64/godeep-hosted (sshd on 127.0.0.1:2222; Ctrl-D exits)
+make everywhere64    # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
+make kernel          # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
+make image           # build arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) via tools/mkimage
 make parallels       # the only Parallels boot: build + boot the GoDeep VM at its max, then a visual check (bin/parallels/look/latest/report.md)
 make hot             # auto-rebuild & reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd           # run macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
@@ -53,7 +54,7 @@ make ssh-parallels   # ssh into godeep running in Parallels
 make check-parallels # headless Parallels integration check
 make native          # host tests + Mac image + install to Mac ESP (no prompts)
 make native install  # same as make native (single install, no confirmations)
-make install         # install existing bin/godeep-applem1.img to Mac ESP without re-running tests
+make install         # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make keys            # generate/copy dev SSH keys into programs/sshd/keys/ (gitignored)
 make ssh             # interactive ssh into godeep: the macapp if running, else the Parallels VM
 make clean           # remove bin/

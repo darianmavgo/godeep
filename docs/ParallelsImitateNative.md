@@ -10,7 +10,7 @@ Not built: RAM from `/memory` (§3.1, §4.6), the display beyond 1024x768
 parallelsnative uses the Mac's 10 cores rather than half, so it tests the
 same core count.
 
-A native boot of `bin/godeep-applem1.img` on this MacBook Pro flickered the
+A native boot of `bin/godeep-arm64/godeep-applem1.img` on this MacBook Pro flickered the
 console on, then crash-looped. Parallels is the fast loop: a boot takes
 seconds, ssh works, and nothing needs reinstalling. But today a Parallels
 boot differs from a native one in policy (cores, autorun, desktop,

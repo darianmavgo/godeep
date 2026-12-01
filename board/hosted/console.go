@@ -8,7 +8,6 @@ import (
 	"godeep/kernel/entropy"
 	"os"
 	"os/signal"
-	"syscall"
 
 	"godeep/kernel"
 	"godeep/kernel/proc"
@@ -60,7 +59,7 @@ func NewBoard() kernel.Board {
 	entropy.HostOS()
 	shut := make(chan struct{})
 	term := make(chan os.Signal, 1)
-	signal.Notify(term, syscall.SIGTERM, syscall.SIGHUP)
+	signal.Notify(term, shutdownSignals...)
 	proc.Kthread("power", func() {
 		<-term
 		close(shut)
