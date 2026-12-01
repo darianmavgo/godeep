@@ -154,7 +154,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			alloc: fn.DMA,
 			chip:  chip,
 			cores: cores,
-			state: "probed",
+			state: "probed, booting firmware",
 		}
 		defer svc.CloseRings()
 		fw, err := LoadFirmware()
@@ -168,10 +168,22 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			return nil
 		}
 		if fn.BARs[2].Size < 4096 {
-			return errors.New("brcmfmac: BAR2 TCM window unavailable")
+			svc.state = "probed, BAR2 TCM window unavailable"
+			d.Ready(unbooted{svc})
+			<-ctx.Done()
+			return nil
 		}
+		// Publish the chip id before the boot wait, and stay up if the
+		// boot fails. Returning the error would restart the driver and
+		// lsdev would never show which step stopped.
+		d.Ready(unbooted{svc})
 		if err := svc.bringUp(ctx, fw, fn.BARs[2].Size); err != nil {
-			return err
+			svc.mu.Lock()
+			svc.state = err.Error()
+			svc.mu.Unlock()
+			d.Ready(unbooted{svc})
+			<-ctx.Done()
+			return nil
 		}
 		d.Ready(svc)
 		return svc.serve(ctx)

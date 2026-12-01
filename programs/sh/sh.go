@@ -146,7 +146,7 @@ func init() {
 		"ls":       {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
 		"cat":      {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
 		"ifconfig": {"network interface: address, MAC, traffic", ifconfig},
-		"wifi":     {"wifi [scan | join SSID [PASSPHRASE] | leave]: BCM4387 status, scan, or WPA2-PSK join", wifiCmd},
+		"wifi":     {"wifi [check | scan | join SSID [PASSPHRASE] | leave]: BCM4387 status, the native PCIe check, scan, or WPA2-PSK join", wifiCmd},
 		"pprof":    {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":      {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
 		"dmesg":    {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
