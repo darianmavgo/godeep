@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -36,6 +37,17 @@ func (f *fakeFeature) Enable(context.Context) error {
 type fakeFeatures []dev.Feature
 
 func (f fakeFeatures) Features() []dev.Feature { return f }
+
+func TestEnableReachesGodeepBuiltin(t *testing.T) {
+	var out bytes.Buffer
+	env := Env{Sh: NewState(), Out: &out}
+	if err := runLine(context.Background(), env, nil, "enable"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "unsupported builtin") || !strings.Contains(out.String(), "no optional features") {
+		t.Fatalf("enable output:\n%s", out.String())
+	}
+}
 
 func TestEnable(t *testing.T) {
 	smp := &fakeFeature{name: "smp"}

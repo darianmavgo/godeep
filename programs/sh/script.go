@@ -194,8 +194,9 @@ func runLine(ctx context.Context, env Env, p *proc.Proc, line string) error {
 }
 
 // needsLegacy routes godeep-native job control (&, jobs, fg, wait),
-// capability restriction (restrict), and legacy builtins (time, source, set,
-// unset) to godeep's proc.Table-integrated runner.
+// capability restriction (restrict), and builtins the POSIX shell library
+// also claims (enable is an unimplemented bash builtin there, so it would
+// print "unsupported builtin" and never list smp) to godeep's runner.
 func needsLegacy(line string) bool {
 	t := strings.TrimSpace(line)
 	if t == "" {
@@ -209,7 +210,7 @@ func needsLegacy(line string) bool {
 		first = t[:i]
 	}
 	switch first {
-	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "help", "nc", "ping":
+	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "help", "nc", "ping", "enable":
 		return true
 	}
 	return false
