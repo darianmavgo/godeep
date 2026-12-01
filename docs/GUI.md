@@ -1,6 +1,6 @@
 # An Omarchy-caliber desktop on godeep
 
-What it would take to give godeep a desktop on the level of [Omarchy](https://github.com/basecamp/omarchy), DHH's Arch + Hyprland setup, which this Mac also boots (U-Boot autoboots it). Written 2026-11-27; nothing here is built yet beyond what §1 lists.
+What it would take to give godeep a desktop on the level of [Omarchy](https://github.com/basecamp/omarchy), DHH's Arch + Hyprland setup, which this Mac also boots (U-Boot autoboots it). Written 2026-11-27; nothing here is built yet beyond what §1 lists. **What's built since, layer by layer with timestamps on Parallels and the Mac: [`GUIProgress.md`](GUIProgress.md).**
 
 ## TL;DR
 
