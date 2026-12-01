@@ -286,8 +286,18 @@ func validName(n string) error {
 	return nil
 }
 
+// maxShortN is the largest ~N that still fits in an 8.3 name: "~9999999"
+// is 8 characters. The next value used to slice the stem with a negative
+// index and panic.
+const maxShortN = 9_999_999
+
 // shortAlias makes a unique 8.3 alias "BASE~N.EXT" for a long name.
-func shortAlias(long string, taken map[string]bool) [11]byte {
+// It returns an error when every fitting numeric tail is already taken.
+func shortAlias(long string, taken map[string]bool) ([11]byte, error) {
+	return shortAliasRange(long, taken, 1, maxShortN)
+}
+
+func shortAliasRange(long string, taken map[string]bool, from, to int) ([11]byte, error) {
 	clean := func(s string, max int) string {
 		var b []byte
 		for _, r := range strings.ToUpper(s) {
@@ -310,17 +320,21 @@ func shortAlias(long string, taken map[string]bool) [11]byte {
 		b = "FILE"
 	}
 	var out [11]byte
-	for n := 1; ; n++ {
+	for n := from; n <= to; n++ {
 		tail := fmt.Sprintf("~%d", n)
+		if len(tail) > 8 {
+			return [11]byte{}, errors.New("fat: directory full")
+		}
 		stem := b
 		if len(stem)+len(tail) > 8 {
 			stem = stem[:8-len(tail)]
 		}
 		copy(out[:], fmt.Sprintf("%-8s%-3s", stem+tail, e))
 		if !taken[string(out[:])] {
-			return out
+			return out, nil
 		}
 	}
+	return [11]byte{}, errors.New("fat: directory full")
 }
 
 // entries builds the long-name entries and the short entry for a name.
@@ -378,7 +392,11 @@ func (f *FS) addEntry(dir *node, name string, attr byte, cluster, size uint32) (
 			taken[string(raw[i:i+11])] = true
 		}
 	}
-	ents := entries(name, shortAlias(name, taken), attr, cluster, size)
+	alias, err := shortAlias(name, taken)
+	if err != nil {
+		return nil, err
+	}
+	ents := entries(name, alias, attr, cluster, size)
 	need := len(ents)
 	// a run of free slots (deleted, or past the end marker)
 	start, run := -1, 0

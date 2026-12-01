@@ -661,7 +661,13 @@ func isHTMLSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r =
 
 func attr(n *html.Node, key string) (string, bool) {
 	for _, a := range n.Attr {
-		if a.Key == key && a.Namespace == "" || strings.EqualFold(a.Key, key) {
+		// A namespaced attribute (svg:id, xml:id) is not the HTML attribute
+		// of the same local name. && binds tighter than ||, so the old
+		// condition matched any equal-fold key and ignored the namespace.
+		if a.Namespace != "" {
+			continue
+		}
+		if a.Key == key || strings.EqualFold(a.Key, key) {
 			return a.Val, true
 		}
 	}

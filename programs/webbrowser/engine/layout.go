@@ -695,7 +695,6 @@ func (l *layouter) layoutFlowReplaced(b *box, cb cbox, y float64, adj []float64,
 // sizeReplaced computes the content size of a replaced element
 // (CSS2.1 §10.3.2, §10.6.2, §10.4 for min/max).
 func (l *layouter) sizeReplaced(b *box, cb cbox) {
-	s := b.style
 	iw, ih := b.intrW, b.intrH
 	hasW, hasH := b.hasIW, b.hasIH
 	if b.img == nil && !hasW && !hasH {
