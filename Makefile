@@ -2,7 +2,9 @@
 #
 #   make image                 arm64 Image (bin/godeep-arm64.img) for Parallels / m1n1
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
-#   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
+#   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run).
+#                              Risky drivers (agx/dcp/pcie/acio/isp/ane) stay off; opt in with
+#                              BOOTARGS='godeep.agx …' or `enable agx` after boot.
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
 #   make parallelsmax          that boot, then open the Parallels window fullscreen
 #   make check                 boot the GoDeep VM and run every Parallels functionality test

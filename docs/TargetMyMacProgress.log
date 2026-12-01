@@ -219,3 +219,6 @@ drivers/hda. Docs brought up to date 2026-11-30: TargetMyMac.md §2, §3.5,
 boot: the on-by-default drivers run at every boot, and the 2026-11-27 build
 already hung; bisect by registration in board/applem1/drivers.go.
 
+=== 2026-12-01T10:07:23+0000 ===
+Restored opt-in for risky Mac drivers (agx/dcp/pcie/acio/isp/ane): make native install no longer starts drv/gpu0 by default after the 2026-12-01 AGX handoff crash; enable with godeep.agx / enable agx.
+

@@ -14,19 +14,26 @@ import (
 // Features the Mac leaves off at boot, turned on from the shell with
 // `enable NAME` (programs/sh/enable.go): a boot that hangs or crash-loops
 // can't be debugged, a shell can. Bootargs turn them on at boot instead:
-// godeep.smp, godeep.agx, godeep.pcie.
+// godeep.smp, godeep.agx, godeep.dcp, godeep.pcie, …
 //
 //	smp   release the other 9 cores (smp.go)
 //	agx   start the GPU driver (drivers/apple/agx) as gpu0
-//	pcie  start the internal PCIe root complex (drivers/apple/pcie):
-//	      Wi-Fi chip and SD card reader
+//	dcp   start the Display Coprocessor as dcp0
+//	pcie  start the internal PCIe root complex (Wi-Fi, BT, SD reader)
+//	acio  Thunderbolt/USB4 NHI
+//	isp   FaceTime HD Camera
+//	ane   Apple Neural Engine
+//
+// make native / make native install leave these off (empty BOOTARGS). A
+// crash in one of them (e.g. agx handoff on 2026-12-01) must not stop a
+// boot that only needs the console, keyboard, SSD, USB, and sshd.
 
 const featuresCompatible = "godeep,applem1-features"
 
 var bootRoot *fdt.Node // the device tree, for enable smp
 
 // A deferred device: its node, held back from the device list until
-// `enable NAME` (devices.go sets these up).
+// `enable NAME` or its onBoot bootarg (devices.go sets these up).
 type deferred struct {
 	name, help, onBoot string
 	present            bool      // the tree has the device
@@ -44,13 +51,13 @@ var (
 	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )
 
-// hold decides at boot: all drivers load by default unless explicitly opted
-// out via force (e.g. godeep.noagx / godeep.nodcp / godeep.nopcie).
-func (f *deferred) hold(root *fdt.Node, n *dev.Node, force bool) {
+// hold parks the device at boot unless its onBoot word is in bootargs.
+// godeep.noNAME always wins (keeps it off even next to godeep.NAME).
+func (f *deferred) hold(root *fdt.Node, n *dev.Node) {
 	deferredMu.Lock()
 	defer deferredMu.Unlock()
 	f.present = true
-	if force || bootArg(root, "godeep.no"+f.name) {
+	if featureHeld(fdt.Bootargs(root), f.name, f.onBoot) {
 		off := *n
 		f.off = &off
 	}
