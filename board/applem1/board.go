@@ -127,8 +127,11 @@ func NewBoard() kernel.Board {
 	// One input stream: autorun first, then the keyboard driver's bytes (and
 	// or the serial port's).
 	// Never closed.
+	minimalBoot = root != nil && isMinimal(root)
 	autorun := Autorun
-	if root == nil || !bootArg(root, "godeep.nodesktop") {
+	// godeep.minimal skips the desktop too: get to a shell (and sshd) with
+	// the fewest drivers; godeep.nodesktop does the same on a full boot.
+	if root == nil || (!bootArg(root, "godeep.nodesktop") && !minimalBoot) {
 		autorun += Desktop
 	}
 	in := make(chan byte, len(autorun)+keyBuffer)
@@ -191,6 +194,10 @@ func NewBoard() kernel.Board {
 		dev.Node{Name: "features", Compatible: featuresCompatible})
 	if console != nil {
 		b.Devices = append(b.Devices, dev.Node{Name: "fbcon", Compatible: simplefb.DeviceCompatible, Config: console})
+	}
+	if minimalBoot {
+		b.Devices = applyMinimal(b.Devices)
+		b.Info += "; godeep.minimal (USB-net + sshd)"
 	}
 	blog("board: ")
 	blogDec(uint64(len(b.Devices)))

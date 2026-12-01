@@ -38,7 +38,7 @@ Display mode setting, brightness and vsync belong to **DCP** (the display coproc
 - `fdt.go`: windows, mailbox, power domains, the three regions, and `apple,firmware-version` / `apple,firmware-compat`. A region m1n1 didn't fill in is an error that `lsdev` shows.
 - `agx.go`: the driver. Power on → ID → firmware-compat check → start the coprocessor → handoff → slot 0 → `Ready` → poll the fault register once a second, counting changes only.
 
-**On the Mac it's on by default** (since 2026-11-27, so `make native` enables everything built): `board/applem1` names the node `gpu0` and runs the driver unless `/chosen/bootargs` has `godeep.noagx` (`make native BOOTARGS=godeep.noagx`), the way to rule it out while bisecting a boot problem. `godeep.agx`, the earlier opt-in, is still accepted and changes nothing. Expected `lsdev gpu0` on success: `G13S …: 2 clusters × 8 cores, 16 active`, the firmware version, and "UAT handed off". Failure modes are reported, not fatal: power, an unpowered GPU (ID reads 0), unknown firmware compat, or "no answer from the GPU firmware".
+**Off by default on the Mac** (opt-in: `enable agx` or `godeep.agx` in bootargs; `godeep.noagx` forces off). `make native` also defaults to `godeep.minimal`, which drops the GPU node entirely until a full boot (`FULL=1`) and `enable agx`. Expected `lsdev gpu0` on success: `G13S …: 2 clusters × 8 cores, 16 active`, the firmware version, and "UAT handed off". Failure modes are reported, not fatal: power, an unpowered GPU (ID reads 0), unknown firmware compat, or "no answer from the GPU firmware".
 
 ## Stage 2
 

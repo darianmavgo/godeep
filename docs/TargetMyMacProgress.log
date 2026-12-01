@@ -219,3 +219,13 @@ drivers/hda. Docs brought up to date 2026-11-30: TargetMyMac.md §2, §3.5,
 boot: the on-by-default drivers run at every boot, and the 2026-11-27 build
 already hung; bisect by registration in board/applem1/drivers.go.
 
+=== 2026-12-01T10:04:01+0000 ===
+MINIMAL NATIVE BOOT (USB-net + sshd): make native now installs with
+godeep.minimal by default. board/applem1 keeps only the allowlisted
+devices in board/bootpolicy (fbcon, WFE idle, features, watchdog,
+spi-hid keyboard/trackpad, i2c, dwc3, smc+spmi+rtc, pl011 on
+fakem1n1). Desktop autorun is skipped. FULL=1 omits godeep.minimal.
+Also restored deferred hold() to opt-in (broken since 6036279 "more
+drivers", which loaded agx/dcp/pcie/acio/isp/ane unless godeep.no*):
+enable NAME / godeep.NAME again; godeep.noNAME still forces off.
+

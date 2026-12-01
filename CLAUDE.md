@@ -16,7 +16,7 @@ godeep is a kernel and OS written in Go where **Go's concurrency model is the pr
 
 Isolation comes from the language: everything runs in one address space, and Go's memory safety stands in for the MMU. The kernel runs bare-metal on **`GOOS=godeep GOARCH=arm64`** (custom Go 1.27.4 fork in `goos-godeep-goarch-arm64`, with SMP support), with two bare-metal board targets:
 - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI `tools/efiboot` + DTB
-- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`)
+- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` defaults to `godeep.minimal` = USB-net + sshd drivers only; `FULL=1` for every driver)
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
@@ -41,7 +41,7 @@ make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes 
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
 make check-parallels   # headless Parallels integration check
-make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
+make native            # host tests + Mac image + install (godeep.minimal; FULL=1 for every driver; DRY=1 to preview)
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-applem1.img to Mac ESP without re-running tests
 make keys              # dev SSH keys in bin/ssh, copied into programs/sshd/keys/ (gitignored)
