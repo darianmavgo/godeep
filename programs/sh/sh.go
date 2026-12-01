@@ -129,6 +129,7 @@ func init() {
 		"kill":     {"kill PID...: cancel processes", kill},
 		"uptime":   {"time since boot", uptime},
 		"mem":      {"memory and scheduler stats", mem},
+		"selftest": {"selftest [NAME]: run the in-guest test suite (cores, spawn, kill, ram, devices)", selftestCmd},
 		"halt":     {"power off (stops every process and driver first)", halt},
 		"reboot":   {"reset the machine (needs a reboot device, e.g. a watchdog)", reboot},
 		"kexec":    {"kexec VOLUME:PATH: stop everything (like halt), then boot that godeep Image instead of powering off", kexecCmd},
@@ -218,7 +219,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "dmastat", "lsblk", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "go", "set", "unset", "source", "jobs", "wait", "fg", "true", "false", "test"} {
 		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
 	}
 	fmt.Fprintln(w, "\t")

@@ -28,8 +28,10 @@ lsdev gpu=>scanout
 ifconfig=>dhcp from
 lsdev net=>rx
 
-# Optional features are listed, and the desktop opens two terminals.
+# Optional features are listed, then the in-guest suite. The desktop
+# takes the console keyboard, so selftest has to run before it.
 enable=>smp
+selftest=>ok	godeep
 desktop -n 2 -t 30 &=>desktop (%
 ps=>term2
 
