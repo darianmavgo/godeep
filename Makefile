@@ -4,7 +4,7 @@
 #   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-applem1.img), see docs/TargetMyMac.md
 #   make native                test, build bin/godeep-applem1.img, install on this Mac (DRY=1: dry run)
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
-#   make check-parallels       automated Parallels check (cores, load, network, desktop, ssh)
+#   make check                 boot the GoDeep VM and run every Parallels functionality test
 #   make keys                  SSH keys for sshd (bin/ssh; built into the image)
 #   make ssh                   ssh into godeep (hosted: localhost:$(SSH_PORT))
 
@@ -48,7 +48,7 @@ KERNEL := bin/godeep-$(ARCH).elf
 IMAGE  := bin/godeep-$(ARCH).img
 endif
 
-.PHONY: wififw efiboot parallels-setup parallels check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
+.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test hosted kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -313,24 +313,25 @@ PD_SSH  = ssh $(subst -p $(SSH_PORT),-p 22,$(SSH_OPTS))
 ssh-parallels: $(SSH_DIR)/id_ed25519
 	$(PD_SSH) root@$(PD_IP) $(CMD)
 
-# Boot on Parallels and check it: every core runs (GOMAXPROCS, all cores
-# started, a CPU-bound program on PD_CPUS goroutines uses more than
-# PD_CPUS - 0.5 host cores), CPU pprof, the framebuffer, the network (a DHCP
-# lease, ssh from this Mac to the VM's address), memory and the desktop.
-check-parallels: LOOK=0
-check-parallels: parallels
-	go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
-	  -step 'cat proc:/version=>GOMAXPROCS=$(PD_CPUS)' -step 'lsdev cpus=>$(PD_CPUS) cores' \
-	  -step 'load:burn $(PD_CPUS) 10=>$(shell echo "$(PD_CPUS) - 0.5" | bc)' \
-	  -step 'burn -tight $(PD_CPUS) 2=>Miter/s' -step 'uptime=>up' \
-	  -step 'pprof profile 2 > ram:/cpu.pb.gz=>' -step 'ls ram:=>cpu.pb.gz' \
-	  -step 'lsdev fbcon=>px' -step 'ifconfig=>dhcp from' -step 'mem=>heap in use' \
-	  -step 'enable=>smp' -step 'desktop -n 2 -t 30 &=>desktop (%' -step 'ps=>term2'
+# Every test that confirms the GoDeep VM: boot (no visual pass yet), the
+# serial suite in tools/pdcheck/parallels.steps, ssh to the VM, a desktop
+# screenshot, then the desktop visual scenario. LOOK=0 skips that scenario.
+# `make check` is the same command.
+PD_LOAD = $(shell echo "$(PD_CPUS) - 0.5" | bc)
+check: check-parallels
+check-parallels:
+	$(MAKE) parallels LOOK=0
+	PD_CPUS='$(PD_CPUS)' PD_LOAD='$(PD_LOAD)' \
+	  go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
+	    -file tools/pdcheck/parallels.steps
 	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/desktop.png >/dev/null && echo "check-parallels: desktop screenshot: bin/parallels/desktop.png"
 	@for i in 1 2 3 4 5 6 7 8 9 10; do \
 	  out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) cat proc:/version 2>&1) && break; sleep 2; done; \
 	  echo "$$out" | grep -q "GOMAXPROCS=$(PD_CPUS)" && echo "check-parallels: OK: ssh root@$(PD_IP)" || \
 	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
+	@if [ "$(LOOK)" != 0 ]; then go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/desktop.look $(if $(APPROVE),-approve) || \
+	  echo "check-parallels: look found problems: bin/parallels/look/latest/report.md"; fi
+	@echo "check-parallels: OK"
 
 clean:
 	rm -rf bin

@@ -647,8 +647,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot in Parallels (arm64 Image + DTB on HVF by default; `EL2=1`, `BOOT=elf`, `ACCEL=tcg`, ``) |
 | `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
-| `make check-virt` | headless Parallels `virt` integration suite (NVMe, FAT/ext4, USB kbd/mouse/hub/storage, ramfb, rng, net, SSH/SFTP, WASM, 9P, pprof, usbnet) |
-| `make check-usbnet` | headless Parallels `virt` test using USB CDC-ECM (`usb-net`) as sole NIC |
+| `make check` | boot the GoDeep VM and run every Parallels functionality test (`tools/pdcheck/parallels.steps`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
 | `make parallels` | boot `bin/godeep-applem1.img` on Parallels `sbsa-ref` via `tools/fakem1n1` (TCG) |
 | `make check-applem1` | headless Mac image boot + fault-screen tests (stages 1 & 3) |
 | `make native` | host tests + Mac image + `check-applem1` + install to the Mac's godeep ESP (`DRY=1` to preview) |
@@ -660,7 +659,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make kill` | from another terminal: kill Parallels immediately |
 | `make clean` | delete `bin/` |
 
-Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted`, then confirm on bare metal with `make parallels` / `make hot` / `make check-virt`.
+Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted`, then confirm on Parallels with `make check`.
 
 ---
 

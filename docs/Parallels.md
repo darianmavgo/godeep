@@ -13,7 +13,7 @@ make parallels-setup   # once: boot disk, serial socket, boot order on the VM (P
 make parallels         # build, copy to the boot disk, (re)start the VM
 nc -U bin/parallels/serial.sock   # serial console (the shell is on the VM window too)
 make ssh-parallels [CMD='"lsdev net0"']   # ssh to the VM's address (from Parallels' DHCP leases)
-make check-parallels   # boot + GOMAXPROCS + all cores + parallel burn + DHCP + ssh (PD_CPUS=4)
+make check             # boot, then every Parallels functionality test (same as make check-parallels)
 ```
 
 Needs a Parallels license (trial is fine; `prlctl` needs Pro), `brew install

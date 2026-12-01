@@ -2,7 +2,9 @@
 // port (a Unix socket, make parallels-setup) where each step types a command and waits for text in the answer.
 //
 //	pdcheck -sock bin/parallels/serial.sock -vm GoDeep \
-//	  -step 'cat proc:/version=>GOMAXPROCS=4' -step 'load:burn 4 10=>3.5'
+//	  -file tools/pdcheck/parallels.steps
+//
+//	pdcheck -step 'cat proc:/version=>GOMAXPROCS=4' -step 'load:burn 4 10=>3.5'
 //
 // A "load:CMD=>N" step types CMD and, while it runs, samples the VM
 // process's host CPU (ps %cpu): it passes when the average is at least N
@@ -79,9 +81,21 @@ func main() {
 	boot := flag.Duration("boot", 60*time.Second, "how long to wait for the shell")
 	stepTimeout := flag.Duration("timeout", 60*time.Second, "timeout per step")
 	ninepServe := flag.String("ninep", "", "ADDR=DIR: serve DIR over 9P2000.L TCP (read-only) while the check runs")
+	file := flag.String("file", "", "step file (# comments ignored; ${VAR} from the environment); make check uses tools/pdcheck/parallels.steps")
 	var ss steps
-	flag.Var(&ss, "step", "CMD=>WANT, or load:CMD=>CORES")
+	flag.Var(&ss, "step", "CMD=>WANT, or load:CMD=>CORES (after -file, if both are set)")
 	flag.Parse()
+
+	if *file != "" {
+		fromFile, err := loadSteps(*file)
+		if err != nil {
+			fail("%v", err)
+		}
+		ss = append(fromFile, ss...)
+	}
+	if len(ss) == 0 {
+		fail("no steps (-file or -step)")
+	}
 
 	if *ninepServe != "" {
 		addr, dir, _ := strings.Cut(*ninepServe, "=")
