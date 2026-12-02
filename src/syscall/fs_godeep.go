@@ -30,7 +30,8 @@ func now() (sec int64, nsec int32)
 type fsys struct {
 	mu   sync.Mutex
 	root *inode                    // root directory
-	cwd  *inode                    // process current directory
+	cwd     *inode // process current directory
+	cwdPath string // absolute path of cwd; "/" at startup
 	inum uint64                    // number of inodes created
 	dev  []func() (DevFile, error) // table for opening devices
 }
@@ -75,6 +76,7 @@ func newFsys() *fsys {
 	fs.dirlink(ip, ".", ip)
 	fs.dirlink(ip, "..", ip)
 	fs.cwd = ip
+	fs.cwdPath = "/"
 	fs.root = ip
 	return fs
 }
@@ -847,7 +849,61 @@ func chdir(path string) error {
 		return err
 	}
 	fs.cwd = ip
+	fs.cwdPath = cleanAbs(fs.cwdPath, path)
 	return nil
+}
+
+// Getwd returns the current directory. The go command refuses to start
+// without one.
+func Getwd() (string, error) {
+	fsinit()
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if fs.cwdPath == "" {
+		return "/", nil
+	}
+	return fs.cwdPath, nil
+}
+
+// cleanAbs resolves path against base. An absolute path replaces base.
+func cleanAbs(base, path string) string {
+	if len(path) > 0 && path[0] == '/' {
+		base = ""
+	}
+	for _, elem := range splitPath(path) {
+		switch elem {
+		case "", ".":
+		case "..":
+			if i := len(base) - 1; i >= 0 {
+				for i > 0 && base[i] != '/' {
+					i--
+				}
+				base = base[:i]
+			}
+		default:
+			base += "/" + elem
+		}
+	}
+	if base == "" {
+		return "/"
+	}
+	return base
+}
+
+func splitPath(path string) []string {
+	var out []string
+	for path != "" {
+		i := 0
+		for i < len(path) && path[i] != '/' {
+			i++
+		}
+		out = append(out, path[:i])
+		for i < len(path) && path[i] == '/' {
+			i++
+		}
+		path = path[i:]
+	}
+	return out
 }
 
 func Fchdir(fd int) error {

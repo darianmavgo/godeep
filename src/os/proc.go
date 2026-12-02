@@ -54,6 +54,11 @@ func Getgroups() ([]int, error) {
 	return gids, NewSyscallError("getgroups", e)
 }
 
+// ExitHook, if set, receives the status instead of terminating the process.
+// It must not return. The godeep kernel sets it so the go command, compiled
+// into the image, can exit without powering the machine off.
+var ExitHook func(code int)
+
 // Exit causes the current program to exit with the given status code.
 // Conventionally, code zero indicates success, non-zero an error.
 // The program terminates immediately; deferred functions are not run.
@@ -65,6 +70,10 @@ func Exit(code int) {
 		// This is used to fail tests that make an early
 		// unexpected call to os.Exit(0).
 		panic("unexpected call to os.Exit(0) during test")
+	}
+	if ExitHook != nil {
+		ExitHook(code)
+		panic("os.Exit hook returned")
 	}
 
 	// Inform the runtime that os.Exit is being called. If -race is

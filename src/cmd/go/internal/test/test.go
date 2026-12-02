@@ -716,9 +716,21 @@ func runTest(ctx context.Context, cmd *base.Command, args []string) {
 	work.FindExecCmd() // initialize cached result
 
 	work.BuildInit(moduleLoader)
+	if !testVet.explicit {
+		testVet.off = false
+	}
 	work.VetFlags = testVet.flags
 	work.VetExplicit = testVet.explicit
-	work.VetTool = base.Tool("vet")
+	if !testVet.off {
+		if _, err := base.ToolPath("vet"); err != nil && len(cfg.BuildToolexec) == 0 {
+			// No vet binary (the godeep kernel has the go command, not a
+			// separate vet tool). Test the packages anyway, as -vet=off does.
+			fmt.Fprintf(os.Stderr, "go: vet is not installed; testing without it\n")
+			testVet.off = true
+		} else {
+			work.VetTool = base.Tool("vet")
+		}
+	}
 
 	pkgOpts := load.PackageOpts{ModResolveTests: true}
 	pkgs = load.PackagesAndErrors(moduleLoader, ctx, pkgOpts, pkgArgs)

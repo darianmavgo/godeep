@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -164,6 +165,12 @@ func (b *Builder) toolID(name string) string {
 		if err := cmd.Run(); err != nil {
 			if stderr.Len() > 0 {
 				os.Stderr.WriteString(stderr.String())
+			}
+			// godeep has no tool binaries yet. A placeholder id lets the
+			// build continue to the real compile invocation, which fails
+			// as a package error instead of exiting the kernel.
+			if runtime.GOOS == "godeep" {
+				return "godeep-missing-tool"
 			}
 			base.Fatalf("go: error obtaining buildID for %s: %v", desc, err)
 		}

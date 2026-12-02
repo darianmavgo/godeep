@@ -9,6 +9,7 @@ import (
 	"go/build"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"cmd/go/internal/cfg"
 	"cmd/internal/par"
@@ -22,7 +23,12 @@ func Tool(toolName string) string {
 		// Give a nice message if there is no tool with that name.
 		fmt.Fprintf(os.Stderr, "go: no such tool %q\n", toolName)
 		SetExitStatus(2)
-		Exit()
+		// The godeep kernel runs this command inside the kernel process.
+		// Exiting from a build worker panics the machine. Keep going; the
+		// build records the failure when the tool cannot be executed.
+		if runtime.GOOS != "godeep" {
+			Exit()
+		}
 	}
 	return toolPath
 }

@@ -7,6 +7,7 @@
 package syscall
 
 import (
+	"runtime/godeep"
 	"sync"
 )
 
@@ -163,6 +164,11 @@ var zerobuf [0]byte
 
 func Write(fd int, b []byte) (int, error) {
 	if fd == 1 || fd == 2 {
+		if godeep.Stdio != nil {
+			if n, err, ok := godeep.Stdio(fd, b); ok {
+				return n, err
+			}
+		}
 		return write(fd, b)
 	}
 

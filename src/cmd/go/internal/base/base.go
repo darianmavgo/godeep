@@ -185,6 +185,15 @@ func SetExitStatus(n int) {
 	exitMu.Unlock()
 }
 
+// ResetForReentry clears the exit status and at-exit hooks so Main can run
+// again in the same process. The standalone go binary runs Main once.
+func ResetForReentry() {
+	exitMu.Lock()
+	exitStatus = 0
+	exitMu.Unlock()
+	atExitFuncs = nil
+}
+
 // GetExitStatus reports the current exit status.
 func GetExitStatus() int {
 	return exitStatus

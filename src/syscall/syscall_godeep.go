@@ -282,9 +282,7 @@ func Sysctl(key string) (string, error) {
 
 // Unimplemented Unix midden heap.
 
-const ImplementsGetwd = false
-
-func Getwd() (wd string, err error)     { return "", ENOSYS }
+const ImplementsGetwd = true
 func Getegid() int                      { return 1 }
 func Geteuid() int                      { return 1 }
 func Getgid() int                       { return 1 }

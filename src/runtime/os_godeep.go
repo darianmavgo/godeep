@@ -122,7 +122,9 @@ func syscall(number, a1, a2, a3 uintptr) (r1, r2, err uintptr) {
 		r1 := write(a1, unsafe.Pointer(a2), int32(a3))
 		return uintptr(r1), 0, 0
 	default:
-		throw("unexpected syscall")
+		// A syscall this runtime does not implement fails the caller.
+		// Throwing here halts the machine. 38 is syscall.ENOSYS.
+		return 0, 0, 38
 	}
 
 	return

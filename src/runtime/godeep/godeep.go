@@ -49,4 +49,8 @@ var (
 	AllocExec   func(size int) ([]byte, error)
 	ProtectExec func(b []byte) error
 	FreeExec    func(b []byte) error
+
+	// Stdio, if set, handles a write to standard output (fd 1) or standard
+	// error (fd 2). Returning handled false sends the bytes to the console.
+	Stdio func(fd int, p []byte) (n int, err error, handled bool)
 )
