@@ -1,0 +1,1 @@
+/sys/class/backlight/apple-panel-bl: 140 / 500

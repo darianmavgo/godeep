@@ -1,0 +1,2 @@
+[  839.997820] macsmc 290400000.smc: RTKit: syslog message: apComms.cpp:354: SMC HID Event: 01 06 01
+[  840.164415] macsmc 290400000.smc: RTKit: syslog message: apComms.cpp:354: SMC HID Event: 01 06 00

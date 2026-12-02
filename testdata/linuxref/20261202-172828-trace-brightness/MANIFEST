@@ -1,0 +1,8 @@
+kit=1
+tag=brightness
+date=2026-12-02T22:28:28Z
+kernel=7.2.11-14-1-ARCH
+mailbox_api=soc
+mode=kprobe
+command=sh -c brightnessctl set 20%; sleep 2; brightnessctl set 80%; sleep 2; brightnessctl set 50%
+exit=0

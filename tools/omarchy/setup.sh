@@ -31,7 +31,10 @@ done
 
 run() { if [ "$DRY" = 1 ]; then say "would run: $*"; else "$@"; fi; }
 STATE=${OMARCHY_STATE:-/var/lib/godeep-omarchy}
-MARK=godeep.capture=1 # in every argument set we add, so --undo can find it
+# MARK is in every argument set we add. Its number changes whenever the
+# arguments do (2: the double-load name probes and <module>.dyndbg=+p), so
+# an older kit's set is recognised and not mistaken for the current one.
+MARK=godeep.capture=2
 
 # ---- the machine ----
 compat=$(tr '\0' ' ' <"/proc/device-tree/compatible" 2>/dev/null)
@@ -43,7 +46,11 @@ esac
 say "kernel: $(uname -r)"
 
 bootloader() {
-	if [ -f "/etc/default/limine" ]; then echo limine
+	# Omarchy on a Mac boots Limine, but rebuilds Limine's KERNEL_CMDLINE from
+	# /etc/default/grub before every boot-image rebuild
+	# (omarchy-mac-limine-cmdline), so an edit to /etc/default/limine is lost.
+	if [ -f "/etc/default/limine" ] && [ -f "/etc/default/grub" ] && have omarchy-mac-limine-cmdline; then echo omarchy-mac
+	elif [ -f "/etc/default/limine" ]; then echo limine
 	elif [ -f "/etc/default/grub" ]; then echo grub
 	elif ls /boot/loader/entries/*.conf >/dev/null 2>&1; then echo systemd-boot
 	elif [ -f "/boot/extlinux/extlinux.conf" ]; then echo extlinux
@@ -57,7 +64,7 @@ say "bootloader: $BL"
 blfile() {
 	case "$1" in
 	limine) echo "/etc/default/limine" ;;
-	grub) echo "/etc/default/grub" ;;
+	grub | omarchy-mac) echo "/etc/default/grub" ;;
 	extlinux) echo "/boot/extlinux/extlinux.conf" ;;
 	systemd-boot) ls /boot/loader/entries/*.conf ;;
 	esac
@@ -68,9 +75,14 @@ regen() { # rebuild the generated boot menu after editing its source
 	grub) for c in "/boot/grub/grub.cfg" "/boot/grub2/grub.cfg"; do
 		[ -f "$c" ] && run grub-mkconfig -o "$c" && return
 	done ;;
-	limine) if have limine-update; then run limine-update
+	limine | omarchy-mac)
+		# Omarchy's boot hooks normally copy grub's line into Limine's, but
+		# limine-update doesn't run them itself (limine-entry-tool does), so
+		# copy it here; it is idempotent.
+		[ "$BL" = omarchy-mac ] && run omarchy-mac-limine-cmdline
+		if have limine-update; then run limine-update
 		elif have limine-mkinitcpio; then run limine-mkinitcpio
-		else warn "edit applied to /etc/default/limine; regenerate limine.conf the way Omarchy does"; fi ;;
+		else warn "edit applied to $(blfile "$BL"); regenerate limine.conf the way Omarchy does"; fi ;;
 	esac
 }
 
@@ -137,9 +149,7 @@ mkdir -p "$STATE" 2>/dev/null
 
 # ---- --boot-trace: the kernel command line ----
 args="$MARK trace_buf_size=8M"
-dd=""
-for f in $DYNDBG_FILES; do dd="$dd${dd:+;}file $f +p"; done
-args="$args dyndbg=\"$dd\""
+for m in $DYNDBG_MODULES; do args="$args $m.dyndbg=+p"; done
 if [ "$API" != none ]; then
 	# kprobe_event=: the same definitions, spaces as commas, ';' between them;
 	# events defined there are enabled at boot (Documentation/trace/kprobetrace.rst).
@@ -155,15 +165,16 @@ files=$(blfile "$BL")
 mkdir -p "$STATE/backup"
 for f in $files; do
 	grep -q "$MARK" "$f" && { say "ok: $f already has them (--undo first to change them)"; continue; }
+	grep -q "godeep.capture=" "$f" && die "$f has an older kit's arguments: sh $0 --undo, then --boot-trace again"
 	b="$STATE/backup/$(echo "$f" | tr '/' '_')"
 	[ -f "$b" ] || { run cp "$f" "$b"; [ "$DRY" = 1 ] || echo "$f" >"$b.path"; }
 	q=$args
 	case "$BL" in # their command line is a double-quoted shell string
-	grub | limine) q=$(printf '%s' "$args" | sed 's/"/\\"/g') ;;
+	grub | limine | omarchy-mac) q=$(printf '%s' "$args" | sed 's/"/\\"/g') ;;
 	esac
 	esc=$(printf '%s' "$q" | sed 's/[&|\\]/\\&/g')
 	case "$BL" in
-	grub) expr="s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|&$esc |" ;;
+	grub | omarchy-mac) expr="s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|&$esc |" ;;
 	limine) expr="s|^KERNEL_CMDLINE\[default\]+*=\"|&$esc |" ;;
 	extlinux) expr="s|^\([[:space:]]*append[[:space:]]\)|\1$esc |" ;;
 	systemd-boot) expr="s|^options[[:space:]]|&$esc |" ;;

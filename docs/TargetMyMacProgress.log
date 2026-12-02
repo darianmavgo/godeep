@@ -306,3 +306,76 @@ tools/pdlook/look. Not run yet on their targets: tests/omarchy (needs Go and
 a clone on Omarchy) and tests/native (needs a native boot's log: the SSD or
 a USB stick labelled GODEEPDATA).
 
+=== 2026-12-02T17:49:14-0500 ===
+OMARCHY KIT, FIRST REAL RUN (2026-12-02, on this Mac, Omarchy kernel
+7.2.11-14-1-ARCH). setup.sh (no --boot-trace), capture.sh snapshot and
+scenarios idle, brightness, audio, lid, power-button, usb-c, wifi, camera ran;
+captures in GODEEPDATA/omarchy/20261202-*. Worked: kprobes on
+apple_rtkit_send_message/apple_rtkit_rx (SoC mailbox API, RTKit built in),
+raw messages in every scenario but camera (lid 2761, power-button 4015,
+wifi 8959 lines). Broken and fixed: (1) device names were unreadable
+(n8=""/garbage): the probe read struct device bytes instead of
+dev->kobj.name; now +0(+0(+16(%xN))):string, checked live: smc, dcp, gpu,
+aop name themselves. Today's traces have no names; by pointer (same boot,
+checked live): 0xffff000011940800 290400000.smc, 0xffff000018d27800
+38bc00000.dcp, 0xffff00001fdc6800 406400000.gpu, 0xffff000022e96800
+293c00000.aop; 0xffff000018d22000 (only in lid: a full mgmt handshake on
+eps 0,1,2,4) unidentified, likely the SSD (ANS2) rebooting on wake. (2)
+camera used /dev/video0, which is the AVD decoder and never streams; now the
+node named apple-isp (/dev/video1 here, 30 frames checked). (3) dtc refused
+Asahi's tree (empty node name under /reserved-memory); now dtc -f, 6351
+lines. (4) --boot-trace edited /etc/default/limine, which Omarchy for Mac
+regenerates from /etc/default/grub (omarchy-mac-limine-cmdline): setup.sh
+now edits grub there, and the boot dyndbg is <module>.dyndbg=+p because
+Omarchy splits and de-duplicates the command line by word. Checked by
+running omarchy-mac-limine-cmdline on copies: all arguments survive. Not
+yet run: --boot-trace across a reboot, the suspend scenario, linuxref import
+(no Go on Omarchy), lsusb was empty in the snapshot.
+
+=== 2026-12-02T17:53:42-0500 ===
+GO ON OMARCHY (2026-12-02): go1.27.4 linux/arm64; make test passes there.
+make linuxref GODEEPDATA_MNT=/run/media/darianhickman/GODEEPDATA imported the
+first run's captures into testdata/linuxref/20261202-* and wrote
+docs/mac/LinuxCoverage.md. Fixed in tools/linuxref splitByDevice: an unnamed
+device was guessed from the last device that sent, and a guess counted as
+a sender, so with no names at all (the first run) guesses chained and SMC,
+DCP and AOP messages were filed as "unknown-ffff00001fdc6800-guessed..."
+(the GPU's pointer). Now only a device that read its own name is a basis
+for a guess; with none, each pointer stays apart (TestSplitNoGuessOnGuess,
+50x race). The first run's rtkit/ files are therefore unknown-<pointer>;
+the pointer -> device map is in the previous entry.
+
+=== 2026-12-02T17:56:33-0500 ===
+REVIEW FIXES, OMARCHY KIT (2026-12-02, cloud review of the first-run fixes).
+(1) setup.sh regen now runs omarchy-mac-limine-cmdline itself before
+limine-update: limine-update -> limine-mkinitcpio doesn't call the
+/etc/boot/hooks/pre.d runner (that's limine-entry-tool), so the grub edit
+wasn't guaranteed to reach Limine. Also for --undo. (2) trace.sh replaces
+godeep probes left by an older kit (it reused any probe named
+godeep/rtkit_rx, so the name fix could silently not apply); the kernel lists
+probe definitions verbatim (checked live), so it looks for the new fetch
+text. (3) setup.sh MARK is now godeep.capture=2, and a file with an older
+kit's arguments stops setup with "--undo first" instead of passing as
+current; tests/omarchy TestOmarchyBootTrace looks for =2. (4) UseOmarchy.md
+lists everything not yet run on Omarchy. Not run yet: --boot-trace across a
+reboot, so (1) is checked only by --dry-run.
+
+=== 2026-12-02T18:11:43-0500 ===
+make check-omarchy RUN ON OMARCHY (2026-12-02, first time): Machine, SetupDryRun
+(bootloader detected as omarchy-mac), Capture, Trace PASS; BootTrace SKIP
+(no --boot-trace boot yet). The fixed name probe works end to end: a 5 s
+trace split into rtkit/aop.trace (30), dcp.trace (864), gpu.trace (1597),
+named by the kernel, no guesses. trace.sh printed "replacing godeep probes
+from an older kit": old-format probes were still registered from the first
+run's interrupted camera traces (the review's finding, seen for real); they
+were replaced and removed afterwards (kprobe_events has no godeep probes).
+
+=== 2026-12-02T18:20:32-0500 ===
+make check-omarchy: first run of tests/omarchy on Omarchy (kernel 7.2.11-14-1-ARCH, J316s/t6000).
+PASS TestOmarchyMachine, SetupDryRun (omarchy-mac bootloader, tracefs, dynamic debug,
+kprobes, RTKit probes on apple_rtkit_send_message + apple_rtkit_rx), Capture (13 s,
+linuxref import ok), Trace (5 s kprobe trace: 911 mailbox messages; aop 30, dcp 392,
+gpu 489). SKIP TestOmarchyBootTrace: this boot had no boot-time trace (needs
+setup.sh --boot-trace, reboot, run again). make check (Parallels) can't run here:
+no prlctl on Linux, as expected.
+

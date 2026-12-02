@@ -1,0 +1,6 @@
+[  959.278366] brcmfmac: brcmf_msgbuf_delete_flowring: timed out waiting for txstatus
+[  963.087052] ieee80211 phy0: brcmf_get_assoc_ies: could not get assoc info (-52)
+[  969.256289] input: Logitech MX Master 3S as /devices/virtual/misc/uhid/0005:046D:B034.0006/input/input10
+[  969.256823] logitech-hidpp-device 0005:046D:B034.0006: input,hidraw4: BLUETOOTH HID v0.09 Mouse [Logitech MX Master 3S] on xx:xx:xx:xx:xx:xx
+[  969.323320] logitech-hidpp-device 0005:046D:B034.0006: HID++ 4.5 device connected.
+[  978.844798] ieee80211 phy0: brcmf_get_assoc_ies: could not get assoc info (-52)

@@ -129,3 +129,37 @@ func TestDiff(t *testing.T) {
 		t.Fatalf("stalled:\n%s", out)
 	}
 }
+
+// A guess is never the basis of another guess: with no names at all (the
+// first Omarchy run's probe read none), every device stays apart under its
+// own pointer, and an unnamed device after a named one is guessed only from
+// the named one.
+func TestSplitNoGuessOnGuess(t *testing.T) {
+	none := []linuxMsg{
+		{out: true, id: "0xa"}, {id: "0xb"}, {out: true, id: "0xb"}, {id: "0xc"},
+	}
+	by := splitByDevice(none)
+	for _, want := range []string{"unknown-a", "unknown-b", "unknown-c"} {
+		if len(by[want]) == 0 {
+			t.Errorf("no %s in %v", want, keys(by))
+		}
+	}
+	if len(by) != 3 {
+		t.Errorf("got %v, want three unknown devices", keys(by))
+	}
+	some := []linuxMsg{
+		{out: true, id: "0xa", name: "smc"}, {id: "0xb"}, {out: true, id: "0xb"}, {id: "0xc"},
+	}
+	by = splitByDevice(some)
+	if len(by["smc?"]) != 3 || len(by["smc??"]) != 0 {
+		t.Errorf("got %v, want 0xb and 0xc both guessed from smc only", keys(by))
+	}
+}
+
+func keys(m map[string][]linuxMsg) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}

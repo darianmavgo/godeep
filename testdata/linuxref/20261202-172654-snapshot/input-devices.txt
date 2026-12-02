@@ -1,0 +1,79 @@
+I: Bus=001c Vendor=05ac Product=0343 Version=0352
+N: Name="Apple SPI Keyboard"
+P: Phys=spi2.0 (1)
+S: Sysfs=/devices/platform/soc/39b10c000.spi/spi_master/spi2/spi2.0/001C:05AC:0343.0001/input/input0
+U: Uniq=
+H: Handlers=sysrq kbd leds event0 
+B: PROP=0
+B: EV=120013
+B: KEY=10000 0 0 0 101007b02001007 ff9f207ac14057ff ffbeffdfffefffff fffffffffffffffe
+B: MSC=10
+B: LED=1f
+
+I: Bus=001c Vendor=05ac Product=0343 Version=0352
+N: Name="Apple SPI Trackpad"
+P: Phys=spi2.0 (2)
+S: Sysfs=/devices/platform/soc/39b10c000.spi/spi_master/spi2/spi2.0/001C:05AC:0343.0002/input/input1
+U: Uniq=
+H: Handlers=mouse0 event1 
+B: PROP=85
+B: EV=20001b
+B: KEY=e520 10000 0 0 0 0
+B: ABS=67f800001000003
+B: MSC=10
+B: FF=8000 0
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="Apple DisplayPort HDMI/DP"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/39b540000.audio-controller/sound/card0/input2
+U: Uniq=
+H: Handlers=event2 
+B: PROP=0
+B: EV=21
+B: SW=140
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="Apple DisplayPort HDMI/DP"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/soc/39b580000.audio-controller/sound/card1/input3
+U: Uniq=
+H: Handlers=event3 
+B: PROP=0
+B: EV=21
+B: SW=140
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="Apple SMC power/lid events"
+P: Phys=macsmc-input (0)
+S: Sysfs=/devices/platform/soc/290400000.smc/macsmc-input/input/input4
+U: Uniq=
+H: Handlers=kbd event4 
+B: PROP=0
+B: EV=23
+B: KEY=10000000000000 0
+B: SW=1
+
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="MacBook Pro J316 Headphone Jack"
+P: Phys=ALSA
+S: Sysfs=/devices/platform/sound/sound/card3/input5
+U: Uniq=
+H: Handlers=kbd event5 
+B: PROP=0
+B: EV=23
+B: KEY=40 0 0 0 0 0 0 1000000000 c000000000000 0
+B: SW=14
+
+I: Bus=0005 Vendor=046d Product=b034 Version=0009
+N: Name="Logitech MX Master 3S"
+P: Phys=xx:xx:xx:xx:xx:xx
+S: Sysfs=/devices/virtual/misc/uhid/0005:046D:B034.0004/input/input8
+U: Uniq=xx:xx:xx:xx:xx:xx
+H: Handlers=mouse1 event6 
+B: PROP=0
+B: EV=17
+B: KEY=ffff0000 0 0 0 0
+B: REL=1943
+B: MSC=10
+

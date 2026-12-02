@@ -1,0 +1,124 @@
+[  814.696560] macsmc 290400000.smc: RTKit: syslog message: apComms.cpp:354: SMC HID Event: 03 01 00
+[  814.853799] brcmfmac: brcmf_msgbuf_delete_flowring: timed out waiting for txstatus
+[  815.369105] PM: suspend entry (s2idle)
+[  815.372956] Filesystems sync: 0.003 seconds
+[  815.376931] Freezing user space processes
+[  815.377807] Freezing user space processes completed (elapsed 0.000 seconds)
+[  815.377808] OOM killer disabled.
+[  815.377809] Freezing remaining freezable tasks
+[  815.378802] Freezing remaining freezable tasks completed (elapsed 0.000 seconds)
+[  815.378803] printk: Suspending console(s) (use no_console_suspend to debug)
+[  815.548629] apple-dcp 38bc00000.dcp: RTKit: syslog message: BrightnessLCD.cpp:803: [AFK]nitsToDBV: iDAC out of range
+[  815.579051] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10490: set_run_mode_safe: deferring: 4 -> 1
+[  815.579071] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10395: virtual IOMFBStatus IOMFB::UPPipeDCP_H13P::ready_for_run_mode_change(IOMFB::AppleRegisterStream *): initiating deferred run mod
+[  815.579080] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:150: IOMFBStatus IOMFB::UPTSQManager::power_down_M3(IOMFB::AppleRegisterStream *, UPTSQManager::ModeChangeWaiter *): request mode ch
+[  815.585436] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:162: IOMFBStatus IOMFB::UPTSQManager::power_down_M3(IOMFB::AppleRegisterStream *, UPTSQManager::ModeChangeWaiter *): disabling M3
+[  815.586022] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:3300: Quiescing callback
+[  815.586091] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 0
+[  815.665370] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:433: IOMFB: VideoInterfaceIOAV::did_power_off: m_power_ctrl->setPower( 0 )
+[  815.665537] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:146: IOMFB: IOAVVideoInterface terminated
+[  815.665657] apple-dcp 38bc00000.dcp: RTKit: syslog message: oInterfaceIOAV.cpp:1094: void VideoInterfaceIOAV::unplug_gated(IOAVVideoInterface *): display HPD removed
+[  815.667219] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 0
+[  815.667547] apple-dcp 38bc00000.dcp: dcp_poweroff() done
+[  815.667652] apple-dcp 289c00000.dcp: dcp_hotplug() connected:0 valid_mode:0 nr_modes:0
+[  815.667707] apple-dcp 289c00000.dcp: dcp_dptx_disconnect(port=0)
+[  815.675356] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8254: NVMe shutdown start seg->lba: 0, seg->size: 0
+[  815.779234] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8282: seg->lba 0 saveCtx 1 took 103 ms - clog 7849361
+[  815.783036] nvme-apple 393cc0000.nvme: RTKit: AP power state transition: 0x20 -> 0x10
+[  815.798917] nvme-apple 393cc0000.nvme: RTKit: IOP power state transition: 0x20 -> 0x1
+[  815.834099] set 0 ps to pstate 1
+[  815.834108] set 1 ps to pstate 7
+[  815.835427] macsmc 290400000.smc: RTKit: syslog message: apComms.cpp:354: SMC HID Event: 03 00 01
+[  815.835909] set 0 ps to pstate 7
+[  815.835915] set 1 ps to pstate 9
+[  815.869129] nvme-apple 393cc0000.nvme: RTKit: waiting for boot to finish
+[  815.869277] nvme-apple 393cc0000.nvme: RTKit: Min ver 11, max ver 12
+[  815.869289] nvme-apple 393cc0000.nvme: RTKit: Initializing (protocol version 12)
+[  815.869342] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x51f with base 0x0
+[  815.869347] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x00
+[  815.869352] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x01
+[  815.869356] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x02
+[  815.869360] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x03
+[  815.869364] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x04
+[  815.869367] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x08
+[  815.869371] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x0a
+[  815.869409] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x3 with base 0x1
+[  815.869414] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x20
+[  815.869418] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x21
+[  815.869423] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x01
+[  815.869428] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x02
+[  815.869433] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x03
+[  815.869441] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x04
+[  815.869446] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x08
+[  815.869451] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x0a
+[  815.869462] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x8000 bytes at 0x0000000000000000
+[  815.869470] nvme-apple 393cc0000.nvme: RTKit: waiting for IOP power state ACK
+[  815.872856] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[  815.937000] apple-dcp 38bc00000.dcp: dcp_poweron() starting
+[  815.937281] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 0, requested state: 1
+[  815.937800] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 0 -> 1
+[  815.937859] apple-dcp 38bc00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:651: IOMFB: Writing tunables with target 4
+[  815.938465] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_Config_H13P.cpp:1771: program_frame_size: pixel_clock 1042130000, vid0 521065000, 00020910 0000007e
+[  815.938769] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LED M3 IMem : size 0x7b88
+[  815.939191] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LED M3 DMem : size 0x102e0
+[  815.940294] apple-dcp 38bc00000.dcp: RTKit: syslog message: ock_PCC2DLTM_v4.cpp:324: IOMFBStatus IOMFB::UPBlock_PCC2DLTM_v4::set_mcpu_power(IOMFB::AppleRegisterStream *, bool) Loading M3 Hal
+[  815.940303] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LTM M3 IMem : size 0x73b4
+[  815.940677] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LTM M3 DMem : size 0xd194
+[  815.941119] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:4938: [set_lts_buffer] buffer 0x1f001680000 Add_lo = 0x1680000, Add_hi = 0x1f0, size 0x2900 stride 0x100
+[  815.941267] nvme-apple 393cc0000.nvme: RTKit: IOP power state transition: 0x0 -> 0x20
+[  815.941319] nvme-apple 393cc0000.nvme: RTKit: syslog initialized: entries: 16, msg_size: 128
+[  815.941327] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[  815.941401] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[0]: PMU=Ocarina, PWR=0
+[  815.941409] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[1]: PMU=Ocarina, PWR=0
+[  815.941415] nvme-apple 393cc0000.nvme: RTKit: AP power state transition: 0x0 -> 0x20
+[  815.941433] nvme-apple 393cc0000.nvme: ANS booted successfully.
+[  815.941493] nvme-apple 393cc0000.nvme: Enabling controller now
+[  815.948425] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 2
+[  815.948918] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:237: bool VideoInterfaceIOAV::open_ioav_gated(): IOAVVideoInterface open failed
+[  815.948926] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:296: IOMFB: VideoInterfaceIOAV::power_on: m_power_ctrl->setPower( 1 )
+[  815.954732] apple-dcp 38bc00000.dcp: RTKit: syslog message: AppleDCPDPTX.cpp:355: [AFK]powering nub 0x863f88
+[  815.954824] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:6546:  boot mode normal
+[  815.954896] apple-dcp 38bc00000.dcp: RTKit: syslog message: AppleDCPDPTX.cpp:355: [AFK]powering nub 0x864108
+[  815.956282] apple-dcp 38bc00000.dcp: dcp_set_power_state_req returned, 9981 ms remaining
+[  815.956294] apple-dcp 38bc00000.dcp: set_digital_out_mode(color:1 timing:2) "3456x2234": 120 1042130 3456 3464 3496 3536 2234 2352 2360 2456 0x48 0x0
+[  815.956307] apple-dcp 38bc00000.dcp: set_digital_out_mode() color mode depth:8 format:0 colorimetry:16 eotf:0 range:0 vrr:1
+[  815.956433] apple-dcp 38bc00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:5931: IOMFBParameter_adaptive_sync Req minRR = 0x0, mediaTargetRate = 0x0, Fractional Rate = 0
+[  815.956523] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7462: set_digital_out_mode: Modeset requested for colorID: 1, timingID: 2
+[  815.956530] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:18011: Dual pipe disabled offset 0
+[  815.956537] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7465: set_digital_out_mode returned 8000000a
+[  815.956563] apple-dcp 38bc00000.dcp: set_digital_out_mode finished:8500
+[  815.956691] nvme-apple 393cc0000.nvme: Starting admin queue
+[  815.956826] nvme-apple 393cc0000.nvme: Creating IOCQ
+[  815.956871] nvme-apple 393cc0000.nvme: Creating IOSQ
+[  815.957040] nvme-apple 393cc0000.nvme: ANS boot and NVMe init completed.
+[  816.079486] apple-dcp 38bc00000.dcp: RTKit: syslog message: ileCDIDPDisplay.cpp:119: [AFK]SAC enable: DP=1 CDI=1
+[  816.079497] apple-dcp 38bc00000.dcp: RTKit: syslog message: DCPDP13Service.cpp:60: [AFK]version: 14
+[  816.079503] apple-dcp 38bc00000.dcp: RTKit: syslog message: DCPDPService.cpp:76: [AFK]version: 14
+[  816.116527] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:135: IOMFB: IOAVVideoInterface published
+[  816.116535] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:714: IOMFBStatus VideoInterfaceIOAV::plug_gated(IOAVVideoInterface *, bool): display HPD asserted
+[  816.125304] apple-dcp 38bc00000.dcp: dcp_hotplug() connected:1 valid_mode:1 nr_modes:6
+[  816.125852] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load BLM M3 IMem : size 0x7598
+[  816.126296] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load BLM M3 DMem : size 0xaf5c
+[  816.126558] apple-dcp 38bc00000.dcp: RTKit: syslog message: FBPropertyManager.h:189: value_t<P> IOMFB::PropMgr::getVal(IOMFB::RuntimeProperty) [P = IOMFB::RuntimePropertyType::boolean]: WARNING - type mismatch on
+[  816.126974] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10490: set_run_mode_safe: deferring: 2 -> 4
+[  816.126982] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10395: virtual IOMFBStatus IOMFB::UPPipeDCP_H13P::ready_for_run_mode_change(IOMFB::AppleRegisterStream *): initiating deferred run mod
+[  816.126990] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 IMem : size 0x7960
+[  816.127147] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 DMem : size 0x70ac
+[  816.127299] apple-dcp 38bc00000.dcp: RTKit: syslog message: CAHandler.cpp:188: IOMFB load_ca_data: Unrecognized data version 0 (expected 1 or 2)
+[  816.128095] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:14085: IOMFB Int RTBandwidth: program_M3_rt_config: Using Dashboard 28e3d0988
+[  816.128165] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:133: IOMFB: clearing M3 reset
+[  816.128235] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQ_Hal_v1.cpp:349: IOMFB: timebase_offset = 4
+[  816.141896] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:105: IOMFB: switch to normal mode succeeded
+[  816.153341] apple-dcp 38bc00000.dcp: RTKit: syslog message: MMailboxHandler.cpp:214: pcc firmware: MailBox Printf is enabled in BLM Pipe Line Init
+[  816.153371] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:17179: handle_stage1_enable blm_en 1 ltm_en 0
+[  816.172958] OOM killer enabled.
+[  816.172959] Restarting tasks: Starting
+[  816.175802] Restarting tasks: Done
+[  816.175819] efivarfs: resyncing variable state
+[  816.179851] efivarfs: finished resyncing variable state
+[  816.179863] random: crng reseeded on system resumption
+[  816.179870] PM: suspend exit
+[  816.548522] ieee80211 phy0: brcmf_get_assoc_ies: could not get assoc info (-52)
+[  816.680609] thunderbolt-apple-acio f01ac0000.cio: set cable state: 0
+[  816.688615] thunderbolt-apple-acio 701ac0000.cio: set cable state: 0
+[  816.688691] thunderbolt-apple-acio b01ac0000.cio: set cable state: 0

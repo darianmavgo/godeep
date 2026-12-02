@@ -77,14 +77,24 @@ func splitByDevice(msgs []linuxMsg) map[string][]linuxMsg {
 			names[m.id] = m.name
 		}
 	}
-	// unnamed ids: after the device that sent last before their first message
+	// unnamed ids: after the device that sent last before their first
+	// message. Only a device that read its own name counts as "last": a
+	// guess built on a guess lumped different coprocessors under one name
+	// (first Omarchy run, 2026-12-02, when no message carried a name).
+	named := map[string]bool{}
+	for id := range names {
+		named[id] = true
+	}
 	last := ""
 	for _, m := range msgs {
-		if n := names[m.id]; n != "" {
+		if named[m.id] {
 			if m.out {
-				last = n
+				last = names[m.id]
 			}
 			continue
+		}
+		if names[m.id] != "" {
+			continue // already guessed at its first message
 		}
 		if last != "" {
 			names[m.id] = last + "?" // a guess: marked in the file name

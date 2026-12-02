@@ -52,7 +52,7 @@ On Omarchy, from a clone of this repository, with Go installed (`sudo pacman -S 
   - `Trace`: `trace.sh` for 5 s; every line parses, or it's skipped when the kernel can't be probed
   - `BootTrace`: with `setup.sh --boot-trace` in effect, the SMC's and SSD's boot traces start with the firmware's HELLO
 - Captures go to temporary directories. The real captures for godeep's work go to GODEEPDATA with the kit itself (`docs/mac/UseOmarchy.md`).
-- **Not run yet:** these tests compile on the Mac but have only ever run there, not on Omarchy.
+- First run on Omarchy 2026-12-02 (kernel 7.2.11): `Machine`, `SetupDryRun`, `Capture` and `Trace` pass (`Trace` saw 911 mailbox messages in 5 s: AOP, DCP, GPU). **Not run yet:** `BootTrace`, which skips until `setup.sh --boot-trace` and a reboot.
 
 ## godeep native: `tests/native`
 

@@ -1,0 +1,48 @@
+/sys/class/typec/port0/data_role: [device]
+/sys/class/typec/port0/power_operation_mode: usb_power_delivery
+/sys/class/typec/port0/power_role: [sink]
+/sys/class/typec/port0/preferred_role: 
+/sys/class/typec/port0/supported_accessory_modes: none
+/sys/class/typec/port0/uevent: DEVTYPE=typec_port
+TYPEC_PORT=port0
+/sys/class/typec/port0/usb_power_delivery_revision: 2.0
+/sys/class/typec/port0/usb_typec_revision: 1.2
+/sys/class/typec/port0/vconn_source: yes
+/sys/class/typec/port0-partner/accessory_mode: none
+/sys/class/typec/port0-partner/supports_usb_power_delivery: yes
+/sys/class/typec/port0-partner/type: not_dfp
+/sys/class/typec/port0-partner/uevent: DEVTYPE=typec_partner
+/sys/class/typec/port0-partner/usb_power_delivery_revision: 0.0
+/sys/class/typec/port1/data_role: host [device]
+/sys/class/typec/port1/power_operation_mode: default
+/sys/class/typec/port1/power_role: source [sink]
+/sys/class/typec/port1/preferred_role: 
+/sys/class/typec/port1/supported_accessory_modes: none
+/sys/class/typec/port1/uevent: DEVTYPE=typec_port
+TYPEC_PORT=port1
+/sys/class/typec/port1/usb_power_delivery_revision: 2.0
+/sys/class/typec/port1/usb_typec_revision: 1.2
+/sys/class/typec/port1/vconn_source: no
+/sys/class/typec/port1/waiting_for_supplier: 0
+/sys/class/typec/port2/data_role: host [device]
+/sys/class/typec/port2/power_operation_mode: default
+/sys/class/typec/port2/power_role: source [sink]
+/sys/class/typec/port2/preferred_role: 
+/sys/class/typec/port2/supported_accessory_modes: none
+/sys/class/typec/port2/uevent: DEVTYPE=typec_port
+TYPEC_PORT=port2
+/sys/class/typec/port2/usb_power_delivery_revision: 2.0
+/sys/class/typec/port2/usb_typec_revision: 1.2
+/sys/class/typec/port2/vconn_source: no
+/sys/class/typec/port2/waiting_for_supplier: 0
+/sys/class/typec/port3/data_role: host [device]
+/sys/class/typec/port3/power_operation_mode: default
+/sys/class/typec/port3/power_role: source [sink]
+/sys/class/typec/port3/preferred_role: 
+/sys/class/typec/port3/supported_accessory_modes: none
+/sys/class/typec/port3/uevent: DEVTYPE=typec_port
+TYPEC_PORT=port3
+/sys/class/typec/port3/usb_power_delivery_revision: 2.0
+/sys/class/typec/port3/usb_typec_revision: 1.2
+/sys/class/typec/port3/vconn_source: no
+/sys/class/typec/port3/waiting_for_supplier: 0

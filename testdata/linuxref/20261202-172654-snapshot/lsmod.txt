@@ -1,0 +1,130 @@
+Module                  Size  Used by
+hid_logitech_hidpp     81920  0
+uhid                   49152  1
+rfcomm                131072  4
+snd_seq_dummy          65536  0
+snd_hrtimer            65536  1
+snd_seq               114688  7 snd_seq_dummy
+snd_seq_device         49152  1 snd_seq
+des_generic            49152  0
+libdes                 49152  1 des_generic
+md4                    49152  0
+brcmfmac_wcc           49152  0
+bnep                   65536  2
+hci_bcm4377            81920  0
+brcmfmac              327680  1 brcmfmac_wcc
+bluetooth             950272  32 hci_bcm4377,bnep,rfcomm
+sdhci_pci             114688  0
+brcmutil               49152  1 brcmfmac
+cqhci                  65536  1 sdhci_pci
+sdhci_uhs2             65536  1 sdhci_pci
+ecdh_generic           49152  2 bluetooth
+cfg80211             1310720  1 brcmfmac
+sdhci                 131072  2 sdhci_uhs2,sdhci_pci
+ecc                    65536  1 ecdh_generic
+dwc3_apple             49152  3
+rfkill                 49152  5 bluetooth,cfg80211
+mmc_core              245760  4 sdhci_uhs2,sdhci,cqhci,sdhci_pci
+snd_soc_macaudio       65536  6
+dwc3                  196608  1 dwc3_apple
+joydev                 65536  0
+udc_core              131072  1 dwc3
+spi_nor               196608  0
+snd_soc_tas2764        49152  6
+snd_soc_cs42l84        65536  1
+apple_sio              49152  2
+apple_avd             147456  0
+virt_dma               65536  1 apple_sio
+snd_soc_apple_mca      49152  1
+gpio_shared_proxy      65536  6
+v4l2_vp9               65536  1 apple_avd
+v4l2_h264              65536  1 apple_avd
+apple_nvmem_spmi       49152  5
+videobuf2_dma_contig    65536  1 apple_avd
+snd_soc_aop            49152  3
+regmap_spmi            49152  1 apple_nvmem_spmi
+aop_las                49152  0
+apple_isp             114688  0
+v4l2_mem2mem           65536  1 apple_avd
+macsmc_reboot          49152  0
+macsmc_power           49152  0
+macsmc_hwmon           65536  0
+macsmc_input           49152  0
+videobuf2_v4l2         49152  3 apple_avd,v4l2_mem2mem,apple_isp
+apple_admac            65536  4
+videobuf2_dma_sg       49152  1 apple_isp
+videodev              344064  4 videobuf2_v4l2,apple_avd,v4l2_mem2mem,apple_isp
+videobuf2_memops       65536  2 videobuf2_dma_contig,videobuf2_dma_sg
+ofpart                 65536  0
+ip6t_REJECT            49152  1
+videobuf2_common       98304  7 videobuf2_dma_contig,videobuf2_v4l2,apple_avd,videobuf2_dma_sg,v4l2_mem2mem,apple_isp,videobuf2_memops
+mc                    114688  6 videodev,videobuf2_v4l2,apple_avd,videobuf2_common,v4l2_mem2mem,apple_isp
+nf_reject_ipv6         65536  1 ip6t_REJECT
+ane                    81920  0
+apple_soc_cpufreq      65536  0
+phram                  49152  0
+xt_hl                  49152  22
+ip6t_rt                65536  3
+ipt_REJECT             49152  1
+xt_LOG                 65536  12
+nf_log_syslog          49152  12
+nft_limit              49152  15
+xt_limit               49152  0
+xt_addrtype            49152  4
+xt_conntrack           49152  24
+nf_conntrack          196608  1 xt_conntrack
+nf_defrag_ipv6         65536  1 nf_conntrack
+nf_defrag_ipv4         49152  1 nf_conntrack
+nft_compat             49152  127
+nf_tables             294912  707 nft_compat,nft_limit
+tcp_bbr                49152  21
+sch_fq                 49152  2
+i2c_dev                65536  0
+crypto_user            49152  0
+fuse                  245760  5
+zstd                   49152  0
+zram                   81920  1
+842_decompress         65536  1 zram
+842_compress           65536  1 zram
+lz4hc_compress         49152  1 zram
+lz4_compress           49152  1 zram
+btrfs                1966080  1
+xor                    49152  1 btrfs
+raid6_pq              114688  1 btrfs
+dm_crypt               81920  1
+aop_als                49152  0
+aop                    81920  0
+tps6598x               49152  0
+tps6598x_core         212992  1 tps6598x
+asahi                2981888  38
+gpio_macsmc            49152  4
+rtc_macsmc             49152  0
+i2c_pasemi_platform    49152  0
+nvme_apple             81920  4
+i2c_pasemi_core        65536  1 i2c_pasemi_platform
+apple_sart             65536  1 nvme_apple
+macsmc                 49152  6 macsmc_reboot,gpio_macsmc,macsmc_input,macsmc_hwmon,macsmc_power,rtc_macsmc
+mfd_core               49152  1 macsmc
+spmi_apple_controller    49152  0
+pinctrl_apple_gpio     49152  10
+appledrm              737280  38 asahi
+drm_dma_helper         49152  2 appledrm
+clk_apple_nco          49152  4
+dcp_fabric_core        49152  1 appledrm
+phy_apple_atc         212992  35
+mux_apple_display_crossbar    65536  0
+spi_hid_apple_of       49152  0
+hid_magicmouse         65536  0
+apple_rtkit_helper     49152  0
+thunderbolt_apple      81920  3
+apple_pmp              49152  1 asahi
+thunderbolt           458752  1 thunderbolt_apple
+dockchannel_hid        65536  0
+pwm_apple              49152  1
+typec                 131072  4 phy_apple_atc,appledrm,thunderbolt_apple,tps6598x_core
+spi_hid_apple          65536  1 spi_hid_apple_of
+usbhid                114688  1 hid_logitech_hidpp
+spi_apple              65536  0
+apple_dockchannel      49152  1 dockchannel_hid
+hid_apple_mtp_haptic    49152  1 hid_magicmouse
+hid_apple              65536  0

@@ -123,7 +123,7 @@ Linux's `pmgr` (power domains/clocks) and the Linux driver you just unbound may 
 
 ## Files
 
-- `tools/omarchy/`: `lib.sh` (shared), `setup.sh`, `capture.sh`, `trace.sh`, `scenarios.sh`. POSIX sh. **Not tested on Omarchy yet**: the first real run is its test (the fake-machine test was deleted 2026-12-02).
+- `tools/omarchy/`: `lib.sh` (shared), `setup.sh`, `capture.sh`, `trace.sh`, `scenarios.sh`. POSIX sh. First real run on Omarchy 2026-12-02 (kernel 7.2.11, Omarchy for Mac boots Limine with its command line derived from `/etc/default/grub`); the fixes it needed are in the progress log. Not yet run on Omarchy: the boot trace (`--boot-trace` across a reboot), the fixed device-name probe in a full scenario run (checked live only, by hand), and the `suspend` scenario. `make linuxref` and `make test` have run on Omarchy (Go installed there 2026-12-02).
 - `tools/linuxref/`: `all` (what `make linuxref` runs), `import`, `rtkit`, `coverage`, `rtkitdiff`.
 - `drivers/apple/asc`: `Mailbox.SetTrace` (the full trace under `godeep.rtkittrace`); `kernel/rtkit`: `ParseTrace`, `MatchMessage` (the trace format and comparison `rtkitdiff` uses).
 - `kernel/dev`: `Manager.SetLog`, `Device.Logf`: drivers' trace lines, and every driver that fails or restarts, go to the kernel log.

@@ -51,10 +51,16 @@ run_one() {
 		ask "wifi: drop and rejoin the network on $w (brcmfmac over PCIe)" &&
 			trace wifi 20 sh -c "rfkill block wlan; sleep 3; rfkill unblock wlan; sleep 12" ;;
 	camera)
-		[ -e /dev/video0 ] || { warn "no camera device (/dev/video0)"; return; }
+		# The camera isn't always video0: on the M1 Pro, video0 is the AVD
+		# video decoder, which never delivers a frame to a plain stream.
+		cam=""
+		for v in /sys/class/video4linux/video*; do
+			[ "$(cat "$v/name" 2>/dev/null)" = apple-isp ] && { cam=/dev/${v##*/}; break; }
+		done
+		[ -n "$cam" ] || { warn "no camera device (no video4linux node named apple-isp)"; return; }
 		have v4l2-ctl || { warn "no v4l2-ctl (v4l-utils)"; return; }
-		ask "camera: 30 frames from the FaceTime camera (ISP)" &&
-			trace camera 10 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=30 ;;
+		ask "camera: 30 frames from the FaceTime camera (ISP, $cam)" &&
+			trace camera 10 v4l2-ctl -d "$cam" --stream-mmap --stream-count=30 ;;
 	suspend)
 		ask "suspend: the Mac sleeps; wake it with a key or the lid (every RTKit coprocessor's sleep and wake handshake)" &&
 			trace suspend 45 systemctl suspend ;;

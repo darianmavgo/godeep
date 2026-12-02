@@ -59,7 +59,9 @@ grep -i 'rtkit\|mailbox\|mbox' "$OUT/dmesg.txt" >"$OUT/rtkit-dmesg.txt" 2>/dev/n
 # ---- the device tree m1n1 gave Linux ----
 copy fdt.dtb "/sys/firmware/fdt"
 if have dtc && [ -d "/sys/firmware/devicetree/base" ]; then
-	dtc -I fs -O dts "/sys/firmware/devicetree/base" >"$OUT/devicetree.dts" 2>/dev/null || note "dtc failed"
+	# -f: Asahi's tree has nodes dtc rejects (an empty name under
+	# /reserved-memory); the output is still the whole tree.
+	dtc -f -q -I fs -O dts "/sys/firmware/devicetree/base" >"$OUT/devicetree.dts" 2>/dev/null || note "dtc failed"
 else
 	note "skipped devicetree.dts: no dtc"
 fi

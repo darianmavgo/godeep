@@ -1,0 +1,8 @@
+kit=1
+tag=audio
+date=2026-12-02T22:28:40Z
+kernel=7.2.11-14-1-ARCH
+mailbox_api=soc
+mode=kprobe
+command=speaker-test -t sine -f 440 -l 1 -p 2
+exit=0

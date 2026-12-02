@@ -1,0 +1,24 @@
+[    0.000000] OF: reserved mem: 0x0000010001c14000..0x0000010001f37fff (3216 KiB) nomap non-reusable asc-firmware@10001c14000
+[    0.000000] OF: reserved mem: 0x0000010000c4c000..0x00000100015cbfff (9728 KiB) nomap non-reusable asc-firmware@10000c4c000
+[    0.000000] OF: reserved mem: 0x00000103d9e3c000..0x00000103d9e3ffff (16 KiB) nomap non-reusable sio-firmware-data@103d9e3c000
+[    0.000000] OF: reserved mem: 0x00000103d9e40000..0x00000103d9e43fff (16 KiB) nomap non-reusable sio-firmware-data@103d9e40000
+[    0.000000] OF: reserved mem: 0x00000103d9e44000..0x00000103d9e63fff (128 KiB) nomap non-reusable sio-firmware-data@103d9e44000
+[    0.000000] OF: reserved mem: 0x00000103d9e64000..0x00000103d9e67fff (16 KiB) nomap non-reusable sio-firmware-data@103d9e64000
+[    0.000000] OF: reserved mem: 0x0000010001f38000..0x000001000202ffff (992 KiB) nomap non-reusable asc-firmware@10001f38000
+[    0.000000] OF: reserved mem: 0x0000010001620000..0x000001000163bfff (112 KiB) nomap non-reusable asc-firmware@10001620000
+[    0.000000] OF: reserved mem: 0x0000010005d84000..0x00000100062fbfff (5600 KiB) map non-reusable sep-firmware
+[    3.306216] apple-dcp 38bc00000.dcp: RTKit: syslog message: MMailboxHandler.cpp:214: pcc firmware: MailBox Printf is enabled in BLM Pipe Line Init
+[    8.350950] systemd[1]: aurora-peripheral-firmware.service: Deactivated successfully.
+[    8.350973] systemd[1]: Stopped Load Apple peripherals after per-machine firmware is available.
+[    8.352963] systemd[1]: Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-00000000-0000-0000-0000-000000000000
+[    8.765558] usbcore: registered new interface driver brcmfmac
+[    8.767691] brcmfmac 0000:01:00.0: enabling device (0000 -> 0002)
+[    8.781673] brcmfmac: brcmf_fw_alloc_request: using brcm/brcmfmac4387c2-pcie for chip BCM4387/7
+[    8.826519] hci_bcm4377 0000:01:00.1: resetting
+[    8.940416] hci_bcm4377 0000:01:00.1: reset done
+[    9.048957] hci_bcm4377 0000:01:00.1: enabling device (0000 -> 0002)
+[    9.799505] brcmfmac: brcmf_c_process_txcap_blob: TxCap blob found, loading
+[    9.802400] brcmfmac: brcmf_c_process_cal_blob: Calibration blob provided by platform, loading
+[    9.821239] brcmfmac: brcmf_c_preinit_dcmds: Firmware: BCM4387/7 wl0: May 27 2023 01:34:59 version 20.96.31.0.8.7.148 FWID 01-126f2c4c
+[   11.164862] ieee80211 phy0: brcmf_get_assoc_ies: could not get assoc info (-52)
+[   11.168903] ieee80211 phy0: brcmf_p2p_send_action_frame: Unknown Frame: category 0x5, action 0x4

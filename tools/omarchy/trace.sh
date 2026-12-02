@@ -30,6 +30,16 @@ added=0
 mode=dyndbg
 if [ -n "$T" ] && [ -e "$T/kprobe_events" ] && [ "$API" != none ]; then
 	mode=kprobe
+	# Probes left by an older kit (an interrupted trace.sh, or an old
+	# --boot-trace) read the device name one load short and record nonsense:
+	# replace them. The kernel lists a probe with its fetch arguments, so the
+	# current name fetch's text identifies the current definition.
+	if grep -q 'godeep/rtkit_rx' "$T/kprobe_events" && ! grep -q '+0(+0(+16(' "$T/kprobe_events"; then
+		warn "replacing godeep probes from an older kit"
+		echo 0 >"$T/events/godeep/enable" 2>/dev/null
+		echo '-:godeep/rtkit_tx' >>"$T/kprobe_events" 2>/dev/null
+		echo '-:godeep/rtkit_rx' >>"$T/kprobe_events" 2>/dev/null
+	fi
 	if ! grep -q 'godeep/rtkit_rx' "$T/kprobe_events"; then
 		probes "$API" >>"$T/kprobe_events" || die "the kernel refused the probes (see dmesg)"
 		added=1

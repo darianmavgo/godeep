@@ -1,0 +1,10 @@
+kit=1
+tag=snapshot
+date=2026-12-02T22:26:54Z
+kernel=7.2.11-14-1-ARCH
+cmdline=root=UUID=00000000-0000-0000-0000-000000000000 rw rootflags=subvol=@,x-systemd.device-timeout=0 zswap.enabled=0 rootfstype=btrfs user4k=on rd.luks.name=00000000-0000-0000-0000-000000000000=root quiet splash loglevel=0 systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.ignore-serial-consoles
+compatible=apple,j316s apple,t6000 apple,arm-platform 
+mailbox_api=soc
+dtc failed
+empty lsusb.txt
+files=33

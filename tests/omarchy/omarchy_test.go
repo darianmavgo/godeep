@@ -145,7 +145,7 @@ func TestOmarchyTrace(t *testing.T) {
 // trace has the SMC's and the SSD's handshakes (HELLO from the firmware).
 func TestOmarchyBootTrace(t *testing.T) {
 	cmd, _ := os.ReadFile("/proc/cmdline")
-	if !strings.Contains(string(cmd), "godeep.capture=1") {
+	if !strings.Contains(string(cmd), "godeep.capture=2") { // setup.sh MARK
 		t.Skip("this boot has no boot-time trace: sudo sh tools/omarchy/setup.sh --boot-trace, reboot, run again")
 	}
 	dir := capture(t, "boottrace")

@@ -74,13 +74,17 @@ mailbox_api() {
 }
 
 # probes prints the kprobe definitions for the API, one per line, in
-# kprobe_events syntax. The device name is fetched two ways (struct
-# apple_rtkit's dev pointer at +8 or +16, which differs between kernels);
-# a wrong guess reads "(fault)" and tools/linuxref uses the other.
+# kprobe_events syntax. The device name is struct device's kobject name,
+# the first field of the device, so it takes two loads after finding the
+# device: rtk->dev, then dev->kobj.name. The dev pointer is fetched two
+# ways (struct apple_rtkit's dev at +8 or +16, which differs between
+# kernels); a wrong guess reads "(fault)" or nonsense, and tools/linuxref
+# keeps whichever reads as a device name. On 7.2.11 (Asahi, Omarchy
+# 2026-12-02) it is +16 and reads "290400000.smc".
 probes() {
-	tx='p:godeep/rtkit_tx apple_rtkit_send_message rtk=%x0 ep=%x1:u8 msg=%x2:x64 n8=+0(+8(%x0)):string n16=+0(+16(%x0)):string'
+	tx='p:godeep/rtkit_tx apple_rtkit_send_message rtk=%x0 ep=%x1:u8 msg=%x2:x64 n8=+0(+0(+8(%x0))):string n16=+0(+0(+16(%x0))):string'
 	case "$1" in
-	soc) rx='p:godeep/rtkit_rx apple_rtkit_rx rtk=%x3 msg=%x1:x64 ep=%x2:u8 n8=+0(+8(%x3)):string n16=+0(+16(%x3)):string' ;;
+	soc) rx='p:godeep/rtkit_rx apple_rtkit_rx rtk=%x3 msg=%x1:x64 ep=%x2:u8 n8=+0(+0(+8(%x3))):string n16=+0(+0(+16(%x3))):string' ;;
 	mbox) rx='p:godeep/rtkit_rx apple_rtkit_rx cl=%x0 msg=+0(%x1):x64 ep=+8(%x1):u8' ;;
 	*) return 1 ;;
 	esac
@@ -91,5 +95,11 @@ probes() {
 # drivers_of_interest are the Linux modules whose dev_dbg lines say what
 # RTKit and the mailbox are doing (dynamic debug).
 DYNDBG_FILES="rtkit.c mailbox.c apple-mailbox.c macsmc.c smc_core.c smc_rtkit.c apple.c"
+
+# DYNDBG_MODULES are the same drivers by module name, for the boot command
+# line: "<module>.dyndbg=+p" has no spaces (it works for built-in code too),
+# whereas dyndbg="file x +p;..." does, and Omarchy's command-line tools
+# split and de-duplicate by word.
+DYNDBG_MODULES="apple_rtkit apple_mailbox nvme_apple macsmc"
 
 stamp() { date +%Y%m%d-%H%M%S; }

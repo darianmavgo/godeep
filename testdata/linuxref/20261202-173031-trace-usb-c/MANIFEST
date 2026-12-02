@@ -1,0 +1,7 @@
+kit=1
+tag=usb-c
+date=2026-12-02T22:30:31Z
+kernel=7.2.11-14-1-ARCH
+mailbox_api=soc
+mode=kprobe
+command=

@@ -1,0 +1,5 @@
+/sys/class/drm/card2-DP-1/: disconnected 
+/sys/class/drm/card2-DP-2/: disconnected 
+/sys/class/drm/card2-DP-3/: disconnected 
+/sys/class/drm/card2-eDP-1/: connected 3456x2234
+/sys/class/drm/card2-HDMI-A-1/: disconnected 
