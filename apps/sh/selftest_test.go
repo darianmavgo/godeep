@@ -15,6 +15,7 @@ func TestSelftestOnHost(t *testing.T) {
 	ctx := context.Background()
 	ns := vfs.New(ctx, nil)
 	ns.Mount("ram", memfs.New("ram"))
+	ns.Mount("GODEEPDATA", memfs.New("GODEEPDATA"))
 	var out bytes.Buffer
 	env := Env{Table: proc.NewTable(), FS: ns, Out: &out}
 	if err := selftestCmd(ctx, env, nil, nil); err != nil {
@@ -32,6 +33,7 @@ func TestSelftestOnHost(t *testing.T) {
 		"--- SKIP: TestNet",
 		"--- SKIP: TestDisplay",
 		"--- SKIP: TestSMP",
+		"--- PASS: TestSQLite",
 		"ok\tgodeep",
 	} {
 		if !strings.Contains(got, want) {

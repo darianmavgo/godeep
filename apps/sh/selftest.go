@@ -46,6 +46,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestNet", testNet},
 		{"TestDisplay", testDisplay},
 		{"TestSMP", testSMP},
+		{"TestSQLite", testSQLite},
 	}
 	var run []guestTest
 	for _, t := range tests {
