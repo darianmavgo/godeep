@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"strings"
 
@@ -43,7 +42,7 @@ func diffFiles(linuxPath, godeepPath, dev string, mgmtOnly bool) (string, bool, 
 	if mgmtOnly {
 		le, ge = onlyEP(le, rtkit.EPManagement), onlyEP(ge, rtkit.EPManagement)
 	}
-	out, same := compare(le, ge)
+	out, same := rtkit.CompareTraces(le, ge)
 	return out, same, nil
 }
 
@@ -55,39 +54,4 @@ func onlyEP(ev []rtkit.TraceEvent, ep uint8) []rtkit.TraceEvent {
 		}
 	}
 	return out
-}
-
-func compare(linux, godeep []rtkit.TraceEvent) (string, bool) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "Linux: %d messages, godeep: %d\n", len(linux), len(godeep))
-	n := min(len(linux), len(godeep))
-	for i := 0; i < n; i++ {
-		l, g := linux[i], godeep[i]
-		match := l.Out == g.Out
-		if match && l.Out {
-			match = rtkit.MatchMessage(rtkit.Message{EP: l.EP, Data: l.Data}, rtkit.Message{EP: g.EP, Data: g.Data})
-		} else if match {
-			match = l.EP == g.EP && l.Data == g.Data
-		}
-		if match {
-			continue
-		}
-		fmt.Fprintf(&b, "first difference at message %d:\n", i+1)
-		for j := max(0, i-3); j < i; j++ {
-			fmt.Fprintf(&b, "  %3d  same    %v\n", j+1, linux[j])
-		}
-		fmt.Fprintf(&b, "  %3d  Linux   %v\n", i+1, l)
-		fmt.Fprintf(&b, "  %3d  godeep  %v\n", i+1, g)
-		return b.String(), false
-	}
-	switch {
-	case len(linux) > n:
-		fmt.Fprintf(&b, "godeep stopped after message %d; Linux went on with: %v\n", n, linux[n])
-		return b.String(), false
-	case len(godeep) > n:
-		fmt.Fprintf(&b, "the same for all %d of Linux's messages; godeep sent %d more\n", n, len(godeep)-n)
-		return b.String(), true
-	}
-	fmt.Fprintf(&b, "the same: all %d messages\n", n)
-	return b.String(), true
 }

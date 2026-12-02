@@ -101,3 +101,42 @@ func MatchMessage(want, got Message) bool {
 	}
 	return w == g
 }
+
+// CompareTraces compares a Linux trace with godeep's, in order: the AP's
+// messages with MatchMessage (so IOVAs each OS picks don't count), the
+// firmware's exactly. It reports the first difference with the messages
+// before it; same is true when godeep did everything Linux did.
+func CompareTraces(linux, godeep []TraceEvent) (report string, same bool) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Linux: %d messages, godeep: %d\n", len(linux), len(godeep))
+	n := min(len(linux), len(godeep))
+	for i := 0; i < n; i++ {
+		l, g := linux[i], godeep[i]
+		match := l.Out == g.Out
+		if match && l.Out {
+			match = MatchMessage(Message{EP: l.EP, Data: l.Data}, Message{EP: g.EP, Data: g.Data})
+		} else if match {
+			match = l.EP == g.EP && l.Data == g.Data
+		}
+		if match {
+			continue
+		}
+		fmt.Fprintf(&b, "first difference at message %d:\n", i+1)
+		for j := max(0, i-3); j < i; j++ {
+			fmt.Fprintf(&b, "  %3d  same    %v\n", j+1, linux[j])
+		}
+		fmt.Fprintf(&b, "  %3d  Linux   %v\n", i+1, l)
+		fmt.Fprintf(&b, "  %3d  godeep  %v\n", i+1, g)
+		return b.String(), false
+	}
+	switch {
+	case len(linux) > n:
+		fmt.Fprintf(&b, "godeep stopped after message %d; Linux went on with: %v\n", n, linux[n])
+		return b.String(), false
+	case len(godeep) > n:
+		fmt.Fprintf(&b, "the same for all %d of Linux's messages; godeep sent %d more\n", n, len(godeep)-n)
+		return b.String(), true
+	}
+	fmt.Fprintf(&b, "the same: all %d messages\n", n)
+	return b.String(), true
+}

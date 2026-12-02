@@ -16,13 +16,13 @@ description: See godeep's screen in Parallels and find visual bugs yourself. Use
 ## Loop
 
 1. `make parallels` (~15 s plus the build). `SCENARIO=smoke` for a quick check. To look
-   again without rebooting: `go run ./tools/pdlook -scenario tools/pdlook/scenarios/desktop.look`.
+   again without rebooting: `go run ./tools/pdlook -scenario tools/pdlook/scenarios/desktop.look`, or as part of the Parallels test suite: `go test -tags parallels -run Look ./tests/parallels/ -args -reuse` (`docs/Testing.md`).
 2. Read `report.md`. Then **Read the PNGs** (at least every shot with findings, and
    skim the rest). The automatic checks only cover what they can measure; your
    eyes catch the rest (wrong colors, misaligned borders, ugly spacing).
 3. Fix the cause, rerun, and compare. Exit status 1 = findings or a failed step.
 
-## Checks (tools/pdlook/checks.go)
+## Checks (tools/pdlook/look/checks.go)
 
 blank / fault-screen frame; `present` (guest frame ≠ Parallels capture: damage or
 presentation bug); `layout` (off-screen, overlapping tiles, covering the bar,
@@ -35,7 +35,7 @@ on the serial console.
 ## Scenarios
 
 `tools/pdlook/scenarios/*.look`, one step per line. The step list is in the
-`tools/pdlook/main.go` header. Add a scenario (or steps) that reproduce the bug
+`tools/pdlook/look/run.go` header. Add a scenario (or steps) that reproduce the bug
 you're fixing, with an `expecttext:` for what should appear. In the guest,
 `look key|type|click|state|png` drives and inspects the desktop by hand
 (`make ssh-parallels CMD='look state'`).

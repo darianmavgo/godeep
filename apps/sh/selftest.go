@@ -30,25 +30,54 @@ func skipf(format string, args ...any) error {
 	return skipped{fmt.Sprintf(format, args...)}
 }
 
+// guestTest is one in-guest test. where says which real environment it is
+// for (docs/Testing.md): "any" runs everywhere godeep boots, "parallels"
+// only in the GoDeep VM, "mac" only natively on the Mac; elsewhere it is
+// skipped with that reason. tests/parallels (make check) and tests/native
+// (make check-native) read the report as go test subtests.
 type guestTest struct {
-	name string
-	fn   func(ctx context.Context, env Env) error
+	name  string
+	where string // any, parallels, mac
+	fn    func(ctx context.Context, env Env) error
+}
+
+// guestTarget is where this godeep runs: "mac" (board/applem1's Apple
+// device tree), "parallels" (board/virt's tree) or "host" (the hosted
+// build: no device tree).
+func guestTarget(env Env) string {
+	switch {
+	case env.DeviceTree == nil:
+		return "host"
+	case env.DeviceTree.Compatible("apple,t6000") || env.DeviceTree.Compatible("apple,arm-platform"):
+		return "mac"
+	}
+	return "parallels"
 }
 
 func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	tests := []guestTest{
-		{"TestCores", testCores},
-		{"TestHeap", testHeap},
-		{"TestSpawn", testSpawn},
-		{"TestKill", testKill},
-		{"TestPing", testPing},
-		{"TestRAM", testRAM},
-		{"TestDevices", testDevices},
-		{"TestNet", testNet},
-		{"TestDisplay", testDisplay},
-		{"TestSMP", testSMP},
-		{"TestRTKit", testRTKit},
-		{"TestSQLite", testSQLite},
+		{"TestCores", "any", testCores},
+		{"TestHeap", "any", testHeap},
+		{"TestSpawn", "any", testSpawn},
+		{"TestKill", "any", testKill},
+		{"TestPing", "any", testPing},
+		{"TestRAM", "any", testRAM},
+		{"TestDevices", "any", testDevices},
+		{"TestNet", "any", testNet},
+		{"TestDisplay", "any", testDisplay},
+		{"TestSMP", "any", testSMP},
+		{"TestRTKit", "mac", testRTKit},
+		{"TestSQLite", "any", testSQLite},
+	}
+	here := guestTarget(env)
+	if len(args) == 1 && args[0] == "-list" {
+		w := table(env.out())
+		fmt.Fprintf(w, "TEST\tRUNS ON\n")
+		for _, t := range tests {
+			fmt.Fprintf(w, "%s\t%s\n", t.name, t.where)
+		}
+		fmt.Fprintf(w, "(this is %s)\n", here)
+		return w.Flush()
 	}
 	var run []guestTest
 	for _, t := range tests {
@@ -71,7 +100,12 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	for _, t := range run {
 		fmt.Fprintf(out, "=== RUN   %s\n", t.name)
 		t0 := time.Now()
-		err := t.fn(ctx, env)
+		var err error
+		if t.where != "any" && t.where != here {
+			err = skipf("for %s only (this is %s)", t.where, here)
+		} else {
+			err = t.fn(ctx, env)
+		}
 		d := time.Since(t0).Round(time.Millisecond)
 		var skip skipped
 		switch {

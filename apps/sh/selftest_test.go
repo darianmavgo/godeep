@@ -61,6 +61,23 @@ func TestSelftestGoesToTheKernelLog(t *testing.T) {
 	}
 }
 
+func TestSelftestListAndTargets(t *testing.T) {
+	var out bytes.Buffer
+	if err := selftestCmd(context.Background(), Env{Out: &out}, nil, []string{"-list"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := out.String(); !strings.Contains(s, "TestRTKit") || !strings.Contains(s, "mac") || !strings.Contains(s, "(this is host)") {
+		t.Fatalf("-list:\n%s", s)
+	}
+	out.Reset()
+	if err := selftestCmd(context.Background(), Env{Out: &out}, nil, []string{"RTKit"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := out.String(); !strings.Contains(s, "--- SKIP: TestRTKit") || !strings.Contains(s, "for mac only (this is host)") {
+		t.Fatalf("Mac-only test on the host:\n%s", s)
+	}
+}
+
 func TestSelftestFilter(t *testing.T) {
 	var out bytes.Buffer
 	env := Env{Out: &out}

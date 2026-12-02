@@ -60,7 +60,7 @@ KERNEL_BIN := bin/godeep-$(ARCH)
 KERNEL     := $(KERNEL_BIN)/godeep-$(BOARD).elf
 IMAGE      := $(KERNEL_BIN)/godeep-$(BOARD).img
 
-.PHONY: wififw efiboot parallels-setup parallels check check-parallels ssh-parallels test macapp everywhere64 logo kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
+.PHONY: wififw efiboot parallels-setup parallels check check-parallels check-omarchy check-native ssh-parallels test macapp everywhere64 logo kernel image native adt goos-godeep-goarch-arm64 clean keys ssh gofar gofar-all hot-gofar
 
 # ---- SSH keys (development) ----
 # bin/ssh keeps them across builds: host_ed25519 is godeep's host key,
@@ -412,26 +412,28 @@ PD_SSH  = ssh $(subst -p $(SSH_PORT),-p 22,$(SSH_OPTS))
 ssh-parallels: $(SSH_DIR)/id_ed25519
 	$(PD_SSH) $(if $(CMD),,-t) root@$(PD_IP) $(CMD)
 
-# Every test that confirms the GoDeep VM: boot with the console shell on
-# the serial port (godeep.nodesktop; the suite starts the desktop itself),
-# tools/pdcheck/parallels.steps, ssh to the VM, a desktop screenshot, then
-# the desktop visual scenario. LOOK=0 skips that scenario.
-# `make check` is the same command.
-PD_LOAD = $(shell echo "$(PD_CPUS) - 0.5" | bc)
+# The Parallels test suite (docs/Testing.md): go test boots the GoDeep VM
+# (make parallels LOOK=0 BOOTARGS=godeep.nodesktop) and drives it over the
+# serial console and ssh: cores, load, profile, display, network, features,
+# the in-guest selftest (one subtest per guest test), a desktop, the
+# desktop visual scenario (LOOK=0 skips it), then a godeep.native reboot.
+# REUSE=1 uses the running VM. `make check` is the same command.
 check: check-parallels
 check-parallels:
-	$(MAKE) parallels LOOK=0 BOOTARGS="$(BOOTARGS) godeep.nodesktop"
-	PD_CPUS='$(PD_CPUS)' PD_LOAD='$(PD_LOAD)' \
-	  go run ./tools/pdcheck -vm $(PD_VM) -sock bin/parallels/serial.sock -timeout 120s \
-	    -file tools/pdcheck/parallels.steps
-	@sleep 2; prlctl capture $(PD_VM) --file bin/parallels/desktop.png >/dev/null && echo "check-parallels: desktop screenshot: bin/parallels/desktop.png"
-	@for i in 1 2 3 4 5 6 7 8 9 10; do \
-	  out=$$($(PD_SSH) -o ConnectTimeout=3 root@$(PD_IP) cat proc:/version 2>&1) && break; sleep 2; done; \
-	  echo "$$out" | grep -q "GOMAXPROCS=$(PD_CPUS)" && echo "check-parallels: OK: ssh root@$(PD_IP)" || \
-	  { echo "check-parallels: FAIL: ssh root@$(PD_IP): $$out"; exit 1; }
-	@if [ "$(LOOK)" != 0 ]; then go run ./tools/pdlook -vm $(PD_VM) -scenario tools/pdlook/scenarios/desktop.look $(if $(APPROVE),-approve) || \
-	  echo "check-parallels: look found problems: bin/parallels/look/latest/report.md"; fi
-	@echo "check-parallels: OK"
+	go test -tags parallels -v -count=1 -timeout 30m ./tests/parallels/ -args \
+	  -look=$(if $(filter 0,$(LOOK)),false,true) $(if $(REUSE),-reuse)
+
+# Omarchy (Asahi Linux on this Mac, a clone of this repo): the capture kit
+# and the Linux reference (docs/Testing.md, docs/mac/UseOmarchy.md). Root:
+# the kit reads tracefs and debugfs.
+check-omarchy:
+	sudo -E env "PATH=$$PATH" go test -tags omarchy -v -count=1 -timeout 15m ./tests/omarchy/
+
+# A native godeep boot, checked afterwards from macOS: its selftest report
+# and driver failures from godeep/log.txt (GODEEPDATA or a USB stick
+# labelled GODEEPDATA), or LOG=path (a saved dmesg, rtkit -o output).
+check-native:
+	go test -tags native -v -count=1 ./tests/native/ $(if $(LOG),-args -log=$(LOG))
 
 clean:
 	rm -rf bin
