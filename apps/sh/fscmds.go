@@ -22,8 +22,6 @@ import (
 
 func disks(env Env) map[string]block.Device { return vfs.Disks(env.Dev) }
 
-func openFS(ctx context.Context, d block.Device) (vfs.Volume, error) { return vfs.OpenFS(ctx, d) }
-
 func openPath(ctx context.Context, env Env, arg string) (fs.FS, string, error) {
 	if env.FS == nil {
 		return nil, "", errors.New("no filesystems")
@@ -216,17 +214,17 @@ func lsblk(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 		}
 		fsType, label := "-", "-"
 		if err != nil {
-			if f, err := openFS(ctx, d); err == nil {
-				fsType, label = f.Type(), f.Label()
+			if t, l, err := vfs.Identify(ctx, d); err == nil {
+				fsType, label = t, l
 			}
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", n, size(block.Size(d)), kind, fsType, dash(label))
 		for _, p := range parts {
 			fsType, label := "-", p.Name
-			if f, err := openFS(ctx, p); err == nil {
-				fsType = f.Type()
-				if f.Label() != "" {
-					label = f.Label()
+			if t, l, err := vfs.Identify(ctx, p); err == nil {
+				fsType = t
+				if l != "" {
+					label = l
 				}
 			}
 			fmt.Fprintf(w, "%sp%d\t%s\t%s\t%s\t%s\n", n, p.Index, size(block.Size(p)), p.Type, fsType, dash(label))

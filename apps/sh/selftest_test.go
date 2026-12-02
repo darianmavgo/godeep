@@ -40,6 +40,7 @@ func TestSelftestOnHost(t *testing.T) {
 		"--- SKIP: TestSMP",
 		"--- SKIP: TestRTKit",
 		"--- PASS: TestSQLite",
+		"--- PASS: TestSQLFS",
 		"ok\tgodeep",
 	} {
 		if !strings.Contains(got, want) {

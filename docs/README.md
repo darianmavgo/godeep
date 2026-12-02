@@ -32,6 +32,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`UnderstandingGoRoutineFailure.md`](UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`ProcessesvsGoRoutines.md`](ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |
 | [`SSHServer.md`](SSHServer.md) | `apps/sshd` (SSH + SFTP v3), the `ssh` client, networking and 9P |
+| [`SQLiteFileSystemForAppleSilicon.md`](SQLiteFileSystemForAppleSilicon.md) | sqlfs: a filesystem in SQLite on a raw partition (design defaults, and how godeep implements them) |
 | [`ShellUpgrades.md`](ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
 | [`GUI.md`](GUI.md) | The plan for an Omarchy-caliber desktop |
 | [`GUIProgress.md`](GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |

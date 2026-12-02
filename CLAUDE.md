@@ -58,7 +58,7 @@ Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in a
 - `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/DriverModel.md`)
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
 - `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
-- `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes)
+- `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
 - `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check

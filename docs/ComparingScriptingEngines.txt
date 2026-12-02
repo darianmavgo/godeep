@@ -1,0 +1,216 @@
+https://v8.dev/docs
+
+The top engine for javascript and web assembly is v8.
+The top engine for sqlite is sqlite3.
+The top engine for python3 is python itself. What is it called now?
+
+Help me get more specific on what actually parses sqlite sql and javascript, and python. And what actually executes each: https://v8.dev/docs
+
+
+
+The top engine for javascript and web assembly is v8.
+
+The top engine for sqlite is sqlite3.
+
+The top engine for python3 is python itself. What is it called now?
+
+The official reference implementation of Python 3 is called CPython (written in C and Python; current stable release is Python 3.15).
+Wikipedia
+
+Engine	Lexer & Parser	Intermediate Format	Execution Pipeline
+V8 (JS)	Hand-written recursive-descent parser + PreParser (src/parsing/)	AST → Ignition register bytecode	Ignition (interpreter) → Sparkplug (baseline JIT) → Maglev (mid-tier SSA JIT) → TurboFan / Turboshaft (optimizing JIT)
+V8 (Wasm)	Streaming binary module decoder & validator (src/wasm/)	Validated Wasm bytecode (stack-based binary instructions)	Liftoff (single-pass baseline compiler) → TurboFan / Turboshaft (optimizing compiler)
+SQLite3	Hand-coded tokenizer (tokenize.c) driving a Lemon LALR(1) parser (parse.y)	Parse tree → VDBE register-based bytecode (EXPLAIN)	VDBE (Virtual Database Engine, vdbe.c) switch-loop VM over the B-tree & Pager layer
+CPython	Hand-coded tokenizer (Parser/tokenizer/) + PEG parser (Parser/parser.c from python.gram)	AST → CFG → Stack-based bytecode (PyCodeObject)	Tier 1 Specializing Adaptive Interpreter (Python/ceval.c) → Tier 2 Copy-and-Patch JIT (Python/optimizer.c, Python/jit.c)
+1. V8 (JavaScript & WebAssembly)
+V8 runs two distinct frontends that converge on shared optimizing compiler backends:
+Lucio Durán
+
+JavaScript Parsing & Execution
+Parsing (src/parsing/): V8 uses a custom, hand-written recursive-descent parser paired with a fast PreParser. Functions that are not immediately invoked are only scanned by the PreParser to check syntax and find variable scopes, deferring full AST construction until first execution.
+
+Bytecode Generation (Ignition): The AST is compiled into compact, register-based Ignition bytecode.
+
+Multi-Tier Execution:
+
+Ignition (Interpreter): Executes bytecode directly using threaded handlers (computed goto / tail calls) while collecting type feedback in Feedback Vectors.
+
+Sparkplug (Baseline JIT): Compiles Ignition bytecode directly to unoptimized native machine code in a single linear pass without building an IR, eliminating interpreter dispatch overhead immediately.
+Lucio Durán
+
+Maglev (Mid-Tier Optimizing JIT): Performs a fast single-pass abstract interpretation over bytecode to build a Static Single Assignment (SSA) graph, emitting native code with inline caches and type guards for warm functions.
+
+TurboFan / Turboshaft (Top-Tier Optimizing JIT): Compiles hot functions using aggressive speculative optimizations (inlining, escape analysis, loop-invariant code motion) via Turboshaft, V8's control-flow graph (CFG) IR replacing TurboFan's older Sea-of-Nodes IR. If runtime type assumptions fail, V8 deoptimizes back to Ignition/Sparkplug.
+Lucio Durán
++ 1
+
+WebAssembly Parsing & Execution
+Decoding (src/wasm/): Because Wasm is already a compact binary format, there is no text lexer or AST. V8 streams and validates Wasm binary sections in a single pass.
+
+Execution:
+
+Liftoff: A single-pass baseline compiler that translates Wasm stack instructions directly into machine code with minimal register tracking for near-instant startup.
+
+TurboFan / Turboshaft: Recompiles hot Wasm modules in the background into heavily optimized machine code.
+
+2. SQLite (sqlite3)
+SQLite treats every SQL statement as a tiny program compiled into virtual machine instructions (sqlite3_prepare_v2() compiles it; sqlite3_step() runs it):
+SQLite
+
+Tokenizer (tokenize.c + keywordhash.h): A hand-coded C lexer splits raw SQL text into tokens. Unlike standard Yacc/Bison setups where the parser pulls tokens from the lexer, SQLite's tokenizer actively pushes tokens into the parser for thread safety and speed.
+SQLite
+
+Parser (parse.y
+→
+→ Lemon): SQLite uses Lemon, a custom LALR(1) parser generator maintained inside the SQLite source tree (tool/lemon.c). Lemon generates a reentrant, thread-safe C parser with non-terminal destructors so syntax errors never leak memory.
+borelly.net
++ 1
+
+Query Planner & Code Generator (select.c, where.c, expr.c, build.c): Rather than executing an AST directly, the code generator resolves table/index schemas, picks join orders and index scans, and emits a linear array of register-based opcodes. (Running EXPLAIN <sql> dumps these exact instructions.)
+
+Execution Engine — VDBE (vdbe.c): The Virtual Database Engine is a register-based bytecode interpreter built around a massive switch loop over opcodes (OpenRead, SeekGE, Column, ResultRow, Next). VDBE instructions manipulate B-tree cursors (btree.c), which request database pages through the Pager (pager.c) and OS VFS layer.
+
+3. CPython (Python 3)
+CPython compiles source files (.py) into cached bytecode (.pyc) before running them on a stack-based virtual machine:
+
+Tokenizer & Parser (Parser/tokenizer/, Grammar/python.gram, Parser/parser.c): CPython uses a hand-written stateful tokenizer (handling Python's significant indentation via INDENT/DEDENT tokens) feeding a PEG (Parsing Expression Grammar) parser generated from python.gram (introduced in PEP 617). The PEG parser produces an Abstract Syntax Tree (AST) directly without needing a separate concrete parse tree.
+
+Bytecode Compiler (Python/compile.c): Lowers the AST into a Control Flow Graph (CFG), runs basic block optimizations, and emits stack-based bytecode stored inside PyCodeObject structures (inspectable via dis.dis()).
+
+Execution Engine:
+
+Tier 1 — Specializing Adaptive Interpreter (Python/ceval.c): CPython's main evaluation loop uses computed goto dispatch over stack instructions. Under PEP 659, once an instruction executes a few times, CPython rewrites ("quickens") generic opcodes in-place into type-specialized variants (e.g., BINARY_OP becomes BINARY_OP_ADD_INT; LOAD_ATTR becomes LOAD_ATTR_INSTANCE_VALUE) with inline caches.
+
+Tier 2 — Copy-and-Patch JIT (Python/optimizer.c, Python/jit.c): For hot loops, CPython's Tier 2 optimizer translates sequences of specialized bytecodes into linear micro-ops (uops), strips redundant type guards and reference-counting overhead, and stitches together pre-compiled machine code stencils (jit_stencils.h) generated at build time.
+Python Enhancement Proposals - Python.org
+
+
+Help me get more specific on what actually parses sqlite sql and javascript, and python. And what actually executes each: https://v8.dev/docs
+
+
+
+The top engine for javascript and web assembly is v8.
+
+The top engine for sqlite is sqlite3.
+
+The top engine for python3 is python itself. What is it called now?
+
+The official reference implementation of Python 3 is called CPython (written in C and Python; current stable release is Python 3.15).
+Wikipedia
+
+Engine	Lexer & Parser	Intermediate Format	Execution Pipeline
+V8 (JS)	Hand-written recursive-descent parser + PreParser (src/parsing/)	AST → Ignition register bytecode	Ignition (interpreter) → Sparkplug (baseline JIT) → Maglev (mid-tier SSA JIT) → TurboFan / Turboshaft (optimizing JIT)
+V8 (Wasm)	Streaming binary module decoder & validator (src/wasm/)	Validated Wasm bytecode (stack-based binary instructions)	Liftoff (single-pass baseline compiler) → TurboFan / Turboshaft (optimizing compiler)
+SQLite3	Hand-coded tokenizer (tokenize.c) driving a Lemon LALR(1) parser (parse.y)	Parse tree → VDBE register-based bytecode (EXPLAIN)	VDBE (Virtual Database Engine, vdbe.c) switch-loop VM over the B-tree & Pager layer
+CPython	Hand-coded tokenizer (Parser/tokenizer/) + PEG parser (Parser/parser.c from python.gram)	AST → CFG → Stack-based bytecode (PyCodeObject)	Tier 1 Specializing Adaptive Interpreter (Python/ceval.c) → Tier 2 Copy-and-Patch JIT (Python/optimizer.c, Python/jit.c)
+1. V8 (JavaScript & WebAssembly)
+V8 runs two distinct frontends that converge on shared optimizing compiler backends:
+Lucio Durán
+
+JavaScript Parsing & Execution
+Parsing (src/parsing/): V8 uses a custom, hand-written recursive-descent parser paired with a fast PreParser. Functions that are not immediately invoked are only scanned by the PreParser to check syntax and find variable scopes, deferring full AST construction until first execution.
+
+Bytecode Generation (Ignition): The AST is compiled into compact, register-based Ignition bytecode.
+
+Multi-Tier Execution:
+
+Ignition (Interpreter): Executes bytecode directly using threaded handlers (computed goto / tail calls) while collecting type feedback in Feedback Vectors.
+
+Sparkplug (Baseline JIT): Compiles Ignition bytecode directly to unoptimized native machine code in a single linear pass without building an IR, eliminating interpreter dispatch overhead immediately.
+Lucio Durán
+
+Maglev (Mid-Tier Optimizing JIT): Performs a fast single-pass abstract interpretation over bytecode to build a Static Single Assignment (SSA) graph, emitting native code with inline caches and type guards for warm functions.
+
+TurboFan / Turboshaft (Top-Tier Optimizing JIT): Compiles hot functions using aggressive speculative optimizations (inlining, escape analysis, loop-invariant code motion) via Turboshaft, V8's control-flow graph (CFG) IR replacing TurboFan's older Sea-of-Nodes IR. If runtime type assumptions fail, V8 deoptimizes back to Ignition/Sparkplug.
+Lucio Durán
++ 1
+
+WebAssembly Parsing & Execution
+Decoding (src/wasm/): Because Wasm is already a compact binary format, there is no text lexer or AST. V8 streams and validates Wasm binary sections in a single pass.
+
+Execution:
+
+Liftoff: A single-pass baseline compiler that translates Wasm stack instructions directly into machine code with minimal register tracking for near-instant startup.
+
+TurboFan / Turboshaft: Recompiles hot Wasm modules in the background into heavily optimized machine code.
+
+2. SQLite (sqlite3)
+SQLite treats every SQL statement as a tiny program compiled into virtual machine instructions (sqlite3_prepare_v2() compiles it; sqlite3_step() runs it):
+SQLite
+
+Tokenizer (tokenize.c + keywordhash.h): A hand-coded C lexer splits raw SQL text into tokens. Unlike standard Yacc/Bison setups where the parser pulls tokens from the lexer, SQLite's tokenizer actively pushes tokens into the parser for thread safety and speed.
+SQLite
+
+Parser (parse.y
+→
+→ Lemon): SQLite uses Lemon, a custom LALR(1) parser generator maintained inside the SQLite source tree (tool/lemon.c). Lemon generates a reentrant, thread-safe C parser with non-terminal destructors so syntax errors never leak memory.
+borelly.net
++ 1
+
+Query Planner & Code Generator (select.c, where.c, expr.c, build.c): Rather than executing an AST directly, the code generator resolves table/index schemas, picks join orders and index scans, and emits a linear array of register-based opcodes. (Running EXPLAIN <sql> dumps these exact instructions.)
+
+Execution Engine — VDBE (vdbe.c): The Virtual Database Engine is a register-based bytecode interpreter built around a massive switch loop over opcodes (OpenRead, SeekGE, Column, ResultRow, Next). VDBE instructions manipulate B-tree cursors (btree.c), which request database pages through the Pager (pager.c) and OS VFS layer.
+
+3. CPython (Python 3)
+CPython compiles source files (.py) into cached bytecode (.pyc) before running them on a stack-based virtual machine:
+
+Tokenizer & Parser (Parser/tokenizer/, Grammar/python.gram, Parser/parser.c): CPython uses a hand-written stateful tokenizer (handling Python's significant indentation via INDENT/DEDENT tokens) feeding a PEG (Parsing Expression Grammar) parser generated from python.gram (introduced in PEP 617). The PEG parser produces an Abstract Syntax Tree (AST) directly without needing a separate concrete parse tree.
+
+Bytecode Compiler (Python/compile.c): Lowers the AST into a Control Flow Graph (CFG), runs basic block optimizations, and emits stack-based bytecode stored inside PyCodeObject structures (inspectable via dis.dis()).
+
+Execution Engine:
+
+Tier 1 — Specializing Adaptive Interpreter (Python/ceval.c): CPython's main evaluation loop uses computed goto dispatch over stack instructions. Under PEP 659, once an instruction executes a few times, CPython rewrites ("quickens") generic opcodes in-place into type-specialized variants (e.g., BINARY_OP becomes BINARY_OP_ADD_INT; LOAD_ATTR becomes LOAD_ATTR_INSTANCE_VALUE) with inline caches.
+
+Tier 2 — Copy-and-Patch JIT (Python/optimizer.c, Python/jit.c): For hot loops, CPython's Tier 2 optimizer translates sequences of specialized bytecodes into linear micro-ops (uops), strips redundant type guards and reference-counting overhead, and stitches together pre-compiled machine code stencils (jit_stencils.h) generated at build time.
+Python Enhancement Proposals - Python.org
+
+I want to make the perfect script engine. if i was going to deliberately take the best ideas parsing, JIT compiler, execution, from well established scripting pipeline python3, sqlite3, v8
+
+Combining SQLite3’s zero-dependency determinism, V8’s object layout and lazy compilation, and CPython’s adaptive specialization and Copy-and-Patch JIT yields a high-speed, embeddable scripting engine with a tiny binary footprint.
+
+Pipeline Stage	Chosen Mechanism	Source Engine	Engineering Advantage
+Lexing & Parsing	Push-tokenizer + Lazy PreParser + PEG-to-AST in a memory arena	SQLite3 + V8 + CPython	Fast startup, zero parse-error memory leaks, unambiguous grammar
+Value & Object Model	64-bit NaN-boxed primitives + Hidden Classes (Shapes)	V8	Zero heap allocation for numbers/booleans; O(1) fixed-offset field access
+Bytecode Format	Register-based bytecode with EXPLAIN introspection & .pyc serialization	SQLite3 VDBE + V8 Ignition	~35% fewer instructions than stack VMs; trivial mapping to native registers
+Tier 0 / Tier 1 Execution	Tail-call interpreter with PEP 659 in-place opcode quickening	V8 Ignition + CPython	Instant cold start; 2–3x speedup on warm code without emitting machine code
+Tier 2 JIT Compiler	Trace/loop uop optimizer + Copy-and-Patch machine stencils	CPython Tier 2	Microsecond compile times, cross-architecture (arm64/amd64), no LLVM bloat
+Isolation & Safety	Lock-free per-VM state + instruction-step progress interrupts	SQLite3	True multi-core concurrency (no GIL), deterministic timeouts, clean embedding
+1. Frontend: Lazy Parsing & Arena-Allocated AST
+Push-Lexer & Reentrant Parser (SQLite3): Have the tokenizer actively push tokens into a completely stateless, reentrant parser struct rather than relying on global parser variables. Multiple threads can compile different scripts simultaneously with zero contention.
+
+Lazy PreParsing (V8): When loading a script, run a fast single-pass PreParser over function bodies that are not immediately executed. Verify syntax and capture variable scope bindings, deferring full AST construction and bytecode emission until a function is actually invoked.
+
+PEG Grammar Direct-to-AST (CPython): Use a Parsing Expression Grammar (python.gram style) with packrat memoization to build the AST directly without an intermediate concrete parse tree. Allocate every AST node from a single per-parse memory arena so freeing the entire AST after bytecode generation is a single
+O
+(
+1
+)
+O(1) pointer reset.
+
+2. Memory & Bytecode: Tagged Values, Shapes, and Register VM
+NaN-Boxed Values (V8 / LuaJIT): Avoid CPython’s heavy heap-allocated PyObject headers for primitives. Pack IEEE-754 doubles, 32-bit integers, booleans, null, and object pointers into a single 64-bit value using unused NaN bit patterns. Primitive math runs directly in CPU registers with zero heap traffic or reference-counting overhead.
+
+Hidden Classes / Shapes (V8): Dynamic objects should not store properties in per-instance hash tables. Transition objects through shared Shape descriptors whenever fields are added, storing actual values in flat contiguous arrays so property reads compile down to a single shape-check guard plus a fixed memory offset load.
+
+Register-Based Bytecode (VDBE + Ignition): Emit fixed-width 32-bit register instructions (OP_ADD r2, r0, r1) rather than stack push/pop operations. Include a built-in EXPLAIN mode (like SQLite) that dumps human-readable bytecode, basic blocks, and register lifetimes, and allow serializing compiled bytecode chunks to disk (like .pyc) for zero-parse cold starts.
+
+3. Execution: Quickening Interpreter + Copy-and-Patch JIT
+Skip massive runtime optimizing compilers like V8’s Sea-of-Nodes TurboFan or LLVM—they add tens of megabytes to binary size, increase attack surface, and burn CPU compiling short-lived scripts.
+
+Tier 0 — Tail-Call Dispatch Interpreter (V8 Ignition): Dispatch register opcodes using computed goto or C23 musttail tail calls so every opcode handler keeps VM state pinned in hardware registers.
+
+Tier 1 — Specializing Adaptive Quickening (CPython PEP 659): Attach small inline caches (Feedback Vectors) to polymorphic opcodes. Once an instruction executes ~8 times with consistent types or Shapes, overwrite the generic opcode in-place with a specialized variant (e.g., ADD
+→
+→ ADD_INT, LOAD_FIELD
+→
+→ LOAD_FIELD_OFFSET_2) that skips dynamic dispatch.
+
+Tier 2 — Copy-and-Patch JIT (CPython Tier 2): When a loop exceeds a hotness threshold, lower its specialized bytecode trace into linear micro-ops (uops), strip redundant type/shape guards across the trace, and stitch together pre-compiled native machine-code stencils generated at build time. Copy-and-Patch requires only memcpy and symbol-address patching at runtime, compiling hot loops in microseconds while keeping the JIT backend under a few thousand lines of code.
+
+4. Runtime Isolation: Zero-Global State & Deterministic Quotas
+Strict Instance Isolation (SQLite3): Encapsulate the heap, string intern table, shape tree, and JIT code cache inside an explicit EngineContext handle—eliminating CPython’s Global Interpreter Lock (GIL) and allowing independent VMs to run on separate OS threads or be destroyed cleanly without leaks.
+
+Cooperative Interrupts & Memory Caps (SQLite3): Model host safety after sqlite3_progress_handler() and sqlite3_soft_heap_limit64(). Check a single atomic interrupt/budget flag at loop back-edges so the host application can enforce hard memory ceilings and sub-millisecond execution timeouts without unsafe thread termination.
+
+Pluggable Host VFS / Capabilities (SQLite3): Route all filesystem, network, clock, and module-loading calls through an explicit virtual interface table passed at VM initialization, making deterministic record-and-replay testing and strict sandboxing trivial.

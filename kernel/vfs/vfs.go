@@ -23,6 +23,7 @@ import (
 
 	"godeep/fs/ext4"
 	"godeep/fs/fat"
+	"godeep/fs/sqlfs"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
 )
@@ -239,6 +240,24 @@ func (n *NS) Open(ctx context.Context, name string) (Volume, error) {
 	return f, nil
 }
 
+// Forget drops name's cached block volume, closing it if it can be
+// closed, so the next Open reads the disk afresh (after mkfs.sqlfs
+// reformatted it). A no-op for a name that isn't open.
+func (n *NS) Forget(name string) error {
+	r := n.root()
+	r.mu.Lock()
+	o, ok := r.open[name]
+	delete(r.open, name)
+	r.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	if cl, ok := o.v.(io.Closer); ok {
+		return cl.Close()
+	}
+	return nil
+}
+
 // same reports whether two disk services are the same one (services that
 // aren't comparable values never match: such a volume isn't cached).
 func same(a, b block.Device) bool {
@@ -302,7 +321,7 @@ func (n *NS) Names(ctx context.Context) []string {
 	for _, name := range names {
 		d := disks[name]
 		if !seen[name] {
-			if _, err := OpenFS(ctx, d); err == nil {
+			if _, _, err := Identify(ctx, d); err == nil {
 				seen[name] = true
 				out = append(out, name)
 			}
@@ -311,7 +330,7 @@ func (n *NS) Names(ctx context.Context) []string {
 		for _, p := range parts {
 			pn := fmt.Sprintf("%sp%d", name, p.Index)
 			if !seen[pn] {
-				if _, err := OpenFS(ctx, p); err == nil {
+				if _, _, err := Identify(ctx, p); err == nil {
 					seen[pn] = true
 					out = append(out, pn)
 				}
@@ -406,9 +425,30 @@ func BlockVolume(ctx context.Context, mgr *dev.Manager, name string) (block.Devi
 // FAT (fs/fat) and ext4 with extents (fs/ext4: Writable says whether its
 // features allow writing) open for writing; ext2/3 and read-only devices
 // are read-only.
+// Identify names the filesystem on d and its label without keeping it
+// open. sqlfs is identified from its superblock alone: mounting it opens a
+// database, and a device must have only one mount (the namespace's).
+func Identify(ctx context.Context, d block.Device) (fsType, label string, err error) {
+	if label, ok := sqlfs.Identify(block.NewReader(ctx, d)); ok {
+		return "sqlfs", label, nil
+	}
+	v, err := OpenFS(ctx, d)
+	if err != nil {
+		return "", "", err
+	}
+	return v.Type(), v.Label(), nil
+}
+
 func OpenFS(ctx context.Context, d block.Device) (Volume, error) {
 	r := block.NewReader(ctx, d)
 	switch {
+	case sqlfs.Probe(r):
+		// read-only if d can't be written (fenced, or a read-only medium)
+		f, err := sqlfs.Mount(ctx, d)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
 	case ext4.Probe(r):
 		var f *ext4.FS
 		var err error
@@ -434,7 +474,7 @@ func OpenFS(ctx context.Context, d block.Device) (Volume, error) {
 		}
 		return f, nil
 	}
-	return nil, errors.New("no filesystem godeep can read (ext2/3/4, FAT)")
+	return nil, errors.New("no filesystem godeep can read (sqlfs, ext2/3/4, FAT)")
 }
 
 // ReadOnly returns v without its write methods (it no longer implements

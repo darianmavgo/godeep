@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"godeep/fs/sqlfs"
+	"godeep/kernel/block"
 	"godeep/kernel/vfs"
 	"godeep/pkg/sqlvfs"
 )
@@ -156,4 +159,57 @@ func sqliteRead(ctx context.Context, uri string) (int, string, error) {
 		return 0, "", err
 	}
 	return n, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// testSQLFS formats an SQLite filesystem (fs/sqlfs on pkg/sqlraw's raw
+// layout) on a 32 MiB RAM disk, writes a tree, unmounts, mounts again and
+// checks every byte and SQLite's integrity: the whole stack, in the guest.
+func testSQLFS(ctx context.Context, env Env) error {
+	disk := block.NewMem(4096, (32<<20)/4096)
+	t0 := time.Now()
+	f, err := sqlfs.Format(ctx, disk, "selftest")
+	if err != nil {
+		return err
+	}
+	data := make([]byte, 1<<20+12345) // spans chunks, ends mid-chunk
+	for i := range data {
+		data[i] = byte(i*7 + i>>11)
+	}
+	err = f.Mkdir("dir")
+	if err == nil {
+		err = f.WriteFile("dir/data.bin", data)
+	}
+	if err == nil {
+		err = f.WriteFile("hello.txt", []byte("hello sqlfs\n"))
+	}
+	if err == nil {
+		err = f.Rename("hello.txt", "dir/hello.txt")
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	wrote := time.Since(t0)
+	t1 := time.Now()
+	g, err := sqlfs.Mount(ctx, disk)
+	if err != nil {
+		return fmt.Errorf("mount: %w", err)
+	}
+	defer g.Close()
+	got, err := g.ReadFile("dir/data.bin")
+	if err != nil || !bytes.Equal(got, data) {
+		return fmt.Errorf("read back %d of %d bytes: %v", len(got), len(data), err)
+	}
+	if b, err := g.ReadFile("dir/hello.txt"); err != nil || string(b) != "hello sqlfs\n" {
+		return fmt.Errorf("renamed file: %q %v", b, err)
+	}
+	if err := g.Check(); err != nil {
+		return err
+	}
+	sb := g.Device().Superblock()
+	fmt.Fprintf(env.out(), "    sqlfs on a 32M RAM disk: wrote %v, mounted and read back in %v; superblock generation %d, database %dK of %dM\n",
+		wrote.Round(time.Millisecond), time.Since(t1).Round(time.Millisecond), sb.Generation, sb.DBLength>>10, sb.DBCapacity>>20)
+	return nil
 }
