@@ -15,8 +15,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/kernel/dma"
@@ -225,6 +227,33 @@ type Manager struct {
 	mu      sync.Mutex
 	entries map[string]*entry
 	devmgr  *proc.Proc // set by Start; Add runs new drivers under it
+
+	log atomic.Pointer[io.Writer] // the kernel log (SetLog); nil: none
+}
+
+// SetLog gives the manager the kernel log: drivers that fail or restart are
+// reported there with their error, and drivers write to it with
+// Device.Logf. Before it's set, both are dropped.
+func (m *Manager) SetLog(w io.Writer) {
+	if w == nil {
+		m.log.Store(nil)
+		return
+	}
+	m.log.Store(&w)
+}
+
+func (m *Manager) logf(format string, args ...any) {
+	if w := m.log.Load(); w != nil {
+		fmt.Fprintf(*w, format+"\n", args...)
+	}
+}
+
+// Logf writes a line to the kernel log, prefixed with the device's name
+// (dmesg, godeep/log.txt). A no-op until the kernel has set the log.
+func (d *Device) Logf(format string, args ...any) {
+	if d.m != nil {
+		d.m.logf("%s: "+format, append([]any{d.Node.Name}, args...)...)
+	}
 }
 
 func NewManager(tab *proc.Table, b *irq.Bridge, a *dma.Allocator) *Manager {
@@ -328,9 +357,11 @@ func (m *Manager) supervise(ctx context.Context, mgr *proc.Proc, drv Driver, e *
 		n := e.restarts
 		e.mu.Unlock()
 		if n > m.MaxRestarts {
+			m.logf("%s: failed: %v", node.Name, err)
 			e.set(Failed, nil, err)
 			return
 		}
+		m.logf("%s: restarting (%d of %d): %v", node.Name, n, m.MaxRestarts, err)
 		e.set(Restarting, nil, err)
 		select {
 		case <-time.After(m.Backoff << (n - 1)):

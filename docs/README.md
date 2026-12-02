@@ -7,6 +7,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
+| [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, replay it in tests, diff godeep against it |
 | [`mac/TargetMyMac.md`](mac/TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
 | [`mac/PartitioningMac.md`](mac/PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
 | [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only dated log of native work. **Never edit**: append with `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
@@ -29,6 +30,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 
 | Document | What it covers |
 |---|---|
+| [`os/Testing.md`](os/Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
 | [`os/DriverModel.md`](os/DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
 | [`os/UnderstandingGoRoutineFailure.md`](os/UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`os/ProcessesvsGoRoutines.md`](os/ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |

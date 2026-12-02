@@ -109,7 +109,7 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
   - coprocessor crash detection through the crashlog endpoint
 - Application endpoints become channels: `recv, send, err := r.Endpoint(ctx, ep)`. The SMC or NVMe driver just reads its channel.
 - **Status:**
-  - Tested against a fake coprocessor, including out-of-order messages, a crash and old firmware.
+  - Not tested against a real coprocessor yet: the SMC and the SSD fail the handshake on the Mac (`docs/mac/NativeMac.md` Phase 1). The fake-coprocessor tests were deleted 2026-12-02 (CLAUDE.md, "No fake hardware"); the reference to compare against is Linux on this Mac (`docs/mac/UseOmarchy.md`).
   - **The wire encodings follow Asahi Linux's `drivers/soc/apple/rtkit.c` and have not been checked on real hardware.**
   - The ASC mailbox hardware driver is still to do.
 
@@ -124,12 +124,12 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 
 ## Where driver code lives
 
-- **`drivers/<vendor>/<device>`** holds portable packages with no build tags, so they're host-tested. They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
-  - Device-tree resolution that's specific to a driver lives with it and is host-tested (`spihid.ConfigFromFDT`, `pci.ConfigFromFDT`, `pmgr.FromFDT`); boards call it and put the result in `Node.Config`.
-  - Tests model the hardware: an `mmio.Fake` with `OnRead`/`OnWrite` hooks (power domains that turn on, FIFOs, an NVMe controller executing commands from DMA memory, an SPI keyboard and trackpad sending packets and receiving the multitouch write, an xHCI controller with a USB keyboard and mouse).
+- **`drivers/<vendor>/<device>`** holds portable packages with no build tags. They're tested only in real environments (Parallels, the Mac); there are no register or device models (`docs/os/Testing.md`). They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
+  - Device-tree resolution that's specific to a driver lives with it (`spihid.ConfigFromFDT`, `pci.ConfigFromFDT`, `pmgr.FromFDT`); boards call it and put the result in `Node.Config`.
+  - No test models the hardware (CLAUDE.md, "No fake hardware"): a driver is tested on Parallels when Parallels has the device, and on the Mac otherwise; until then its status says it's untested (`docs/os/Testing.md`).
 - **`kernel/mmio`:** drivers use `Regs`.
   - On hardware it's a `Window`: single 32-bit atomic accesses.
-  - In tests it's a `Fake` that models the device and records every access, so tests assert exact register sequences.
+  - There is no test double: register code runs only on Parallels or the Mac.
   - `mmio.Modify` (read-modify-write) is only for ordinary registers, never W1S/W1C banks.
 - **Boards** register drivers and supply the device list. Both `board/virt` and `board/applem1` build that list from the boot device tree (`kernel/fdt`).
 

@@ -359,6 +359,9 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			}
 			n.Config = c
 		}
+		if bootArg(root, "godeep.rtkittrace") {
+			n.Config = rtkitTrace(n.Config)
+		}
 	}
 	return extra
 }

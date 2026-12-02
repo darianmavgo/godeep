@@ -144,7 +144,7 @@ About 0.5k lines for the rasterizing and cache layer.
 
 Omarchy lives in its terminal, so this matters most after the compositor:
 - **A VT parser** at xterm level: SGR colors (16, 256, 24-bit), bold and italic, alternate screen, scroll regions, bracketed paste, mouse reporting, OSC titles. Today's `drivers/simplefb/ansi.go` handles a minimal subset.
-- Write it as a pure `kernel/vt` package: a parser plus cell grid, host-tested against recorded `vttest`-style streams. Use it for both the framebuffer console and terminal windows.
+- Write it as a pure `kernel/vt` package: a parser plus cell grid, fake-tested (tests deleted 2026-12-02) against recorded `vttest`-style streams. Use it for both the framebuffer console and terminal windows.
 - **A terminal window** is a `wm` window whose cells are drawn with the glyph cache, running `sh` on `tty.NewFor` exactly as `apps/sshd` sessions do. Each window is a Proc, so `ps`, `kill` and `restrict` apply.
 - **Programs inside it:** godeep's shell and builtins. Neovim and btop aren't godeep programs; with a full VT, though, `ssh othermachine` from a godeep terminal runs them remotely, which is how much Omarchy-style work could happen early on.
 

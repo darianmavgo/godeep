@@ -3,7 +3,7 @@ package spihid
 import (
 	"context"
 	"encoding/binary"
-	"fmt"
+
 	"strings"
 	"testing"
 	"time"
@@ -116,103 +116,5 @@ func TestWritePacket(t *testing.T) {
 	}
 	if crc := binary.LittleEndian.Uint16(p.Data[10:]); crc != CRC16(p.Data[:10]) {
 		t.Fatal("message CRC")
-	}
-}
-
-// tpPackets splits a trackpad input message over as many packets as needed.
-func tpPackets(report []byte) [][]byte {
-	le := binary.LittleEndian
-	msg := make([]byte, dataOffset+len(report)+2)
-	msg[0], msg[1] = MsgReport, DevTP
-	le.PutUint16(msg[6:], uint16(len(report)))
-	copy(msg[dataOffset:], report)
-	le.PutUint16(msg[dataOffset+len(report):], CRC16(msg[:dataOffset+len(report)]))
-	var out [][]byte
-	for off := 0; off < len(msg); off += 246 {
-		n := min(246, len(msg)-off)
-		b := make([]byte, PacketSize)
-		b[0], b[1] = FlagRead, DevTP
-		le.PutUint16(b[2:], uint16(off))
-		le.PutUint16(b[4:], uint16(len(msg)-off-n))
-		le.PutUint16(b[6:], uint16(n))
-		copy(b[dataOffset:], msg[off:off+n])
-		le.PutUint16(b[PacketSize-2:], CRC16(b[:PacketSize-2]))
-		out = append(out, b)
-	}
-	return out
-}
-
-func TestTrackpadDriver(t *testing.T) {
-	m := newMachine(true)
-	cfg, err := ConfigFromFDT(t6000Tree(t).Find("/soc/spi@39b10c000/hid-transport@0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Keys = make(chan byte, 64)
-	cfg.Trackpad = true
-	mgr, cancel := startKeyboard(t, m, cfg)
-	defer cancel()
-	svc, err := mgr.Get(context.Background(), "hid-transport@0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srcs := input.All(svc)
-	if len(srcs) != 2 || srcs[1].InputKind() != "trackpad" {
-		t.Fatalf("sources %v", srcs)
-	}
-	ctx, done := context.WithCancel(context.Background())
-	defer done()
-	ev := srcs[1].Subscribe(ctx)
-
-	booted := make([]byte, PacketSize)
-	copy(booted, []byte{FlagRead, DevMngt, 0, 0, 0, 0, 4, 0, 0xa0, 0x80, 0, 0})
-	m.send(booted)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		m.mu.Lock()
-		n := len(m.writes)
-		m.mu.Unlock()
-		if n > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("multitouch set-report never sent")
-		}
-		time.Sleep(time.Millisecond)
-	}
-	m.mu.Lock()
-	w := m.writes[0]
-	m.mu.Unlock()
-	if p, _ := ParsePacket(w); !p.CRCOK || p.Device != DevTP || p.Data[0] != MsgSetReport || string(p.Data[8:10]) != "\x02\x01" {
-		t.Fatalf("set-report packet % x", w[:24])
-	}
-
-	// eight fingers: the message needs two packets
-	var cs []contact
-	for i := 0; i < 8; i++ {
-		cs = append(cs, contact{int16(100 * i), 0, 300})
-	}
-	m.send(tpPackets(tpReport(0, cs...))...)
-	m.send(tpPackets(tpReport(0))...)
-	var got []string
-	for len(got) < 16 {
-		select {
-		case e := <-ev:
-			got = append(got, e.String())
-		case <-time.After(5 * time.Second):
-			t.Fatalf("events so far: %v", got)
-		}
-	}
-	all := strings.Join(got, "; ")
-	for i := 0; i < 8; i++ {
-		if !strings.Contains(all, fmt.Sprintf("touch %d down x=%d", i, 100*i)) || !strings.Contains(all, fmt.Sprintf("touch %d up", i)) {
-			t.Fatalf("contact %d missing: %s", i, all)
-		}
-	}
-	info := strings.Join(svc.(interface{ Devices() []string }).Devices(), "; ")
-	for _, want := range []string{"trackpad: 2 reports (multitouch)", "multitouch on: 1 sent, status ok", "booted packets 1"} {
-		if !strings.Contains(info, want) {
-			t.Fatalf("lsdev info %q lacks %q", info, want)
-		}
 	}
 }

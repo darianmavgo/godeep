@@ -1,9 +1,11 @@
 package dev
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -209,3 +211,35 @@ func TestReplace(t *testing.T) {
 		}
 	}
 }
+
+func TestLogFailuresAndLogf(t *testing.T) {
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	w := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return buf.Write(p) })
+	Register(Driver{Compatible: "test,logs", Run: func(ctx context.Context, d *Device) error {
+		d.Logf("hello %d", 7)
+		return errors.New("boom")
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := NewManager(proc.NewTable(), nil, nil)
+	m.Backoff = time.Millisecond
+	m.MaxRestarts = 1
+	m.SetLog(w)
+	m.Start(ctx, []Node{{Name: "logdev", Compatible: "test,logs"}})
+	if _, err := m.Get(ctx, "logdev"); err == nil {
+		t.Fatal("failing driver became ready")
+	}
+	mu.Lock()
+	got := buf.String()
+	mu.Unlock()
+	for _, want := range []string{"logdev: hello 7\n", "logdev: restarting (1 of 1): boom\n", "logdev: failed: boom\n"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("log lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

@@ -33,6 +33,7 @@ type FDTConfig struct {
 	DARTStream  int
 	Power       []pmgr.Domain
 	MailboxIRQs []int
+	Trace       bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 }
 
 // ConfigFromFDT resolves an apple,t6000-dcp node's ASC CPU/mailbox registers,
@@ -137,6 +138,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 
 		mb := asc.New(regs(c.Mailbox))
+		if c.Trace {
+			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+		}
 		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "dcp mailbox")
 		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
 		rk := rtkit.New("dcp", mb, alloc, nil)

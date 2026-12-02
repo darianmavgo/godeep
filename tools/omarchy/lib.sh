@@ -1,0 +1,95 @@
+# lib.sh: shared by the godeep Omarchy kit (setup.sh, capture.sh,
+# trace.sh, scenarios.sh). POSIX sh. Sourced, not run.
+#
+# The kit runs on Omarchy (Asahi Linux) on the Mac godeep targets and writes
+# only to the GODEEPDATA partition (FAT32, shared with macOS and godeep),
+# except setup.sh --boot-trace (boot config, backed up, --undo).
+# docs/mac/UseOmarchy.md explains the whole loop.
+#
+# GODEEPDATA_DIR, if set, is used instead of the mounted partition. There
+# is no way to run the kit against a stand-in machine: it's tested by
+# running it on Omarchy (CLAUDE.md, "No fake hardware").
+
+KIT_VERSION=1
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# need_root re-runs the script with sudo unless already root.
+need_root() {
+	[ "$(id -u)" = 0 ] && return 0
+	have sudo || die "run as root"
+	exec sudo -E sh "$0" "$@"
+}
+
+# godeepdata prints where GODEEPDATA is mounted, mounting it at
+# /mnt/godeepdata if it isn't.
+godeepdata() {
+	if [ -n "${GODEEPDATA_DIR:-}" ]; then
+		mkdir -p "$GODEEPDATA_DIR" && printf '%s\n' "$GODEEPDATA_DIR"
+		return
+	fi
+	mp=$(findmnt -rn -o TARGET -S LABEL=GODEEPDATA 2>/dev/null | head -n 1)
+	if [ -z "$mp" ]; then
+		dev=$(blkid -L GODEEPDATA 2>/dev/null) || die "no partition labelled GODEEPDATA (lsblk -f)"
+		mp=/mnt/godeepdata
+		mkdir -p "$mp"
+		mount -t vfat -o uid=0,gid=0,umask=022 "$dev" "$mp" || die "can't mount $dev at $mp"
+	fi
+	printf '%s\n' "$mp"
+}
+
+# tracefs prints the tracing directory, mounting tracefs if needed.
+tracefs() {
+	for d in /sys/kernel/tracing /sys/kernel/debug/tracing; do
+		[ -e "$d/trace" ] && { printf '%s\n' "$d"; return 0; }
+	done
+	mount -t tracefs nodev /sys/kernel/tracing 2>/dev/null && [ -e /sys/kernel/tracing/trace ] &&
+		{ printf '%s\n' /sys/kernel/tracing; return 0; }
+	return 1
+}
+
+debugfs() {
+	d=/sys/kernel/debug
+	if ! [ -e "$d/dynamic_debug" ] && ! [ -e "$d/clk" ]; then
+		mount -t debugfs none /sys/kernel/debug 2>/dev/null
+	fi
+	printf '%s\n' "$d"
+}
+
+ksym() { grep -q " $1\$" "/proc/kallsyms" 2>/dev/null; }
+
+# mailbox_api prints "soc" (drivers/soc/apple/mailbox.c: apple_rtkit_rx gets
+# the message by value: msg0 in x1, msg1 in x2, the rtkit in x3), "mbox"
+# (drivers/mailbox/apple-mailbox.c: a pointer to the message in x1), or
+# "none" when neither rtkit function can be probed.
+mailbox_api() {
+	ksym apple_rtkit_rx || { echo none; return; }
+	if ksym apple_mbox_send; then echo soc
+	elif ksym apple_mbox_hw_send || ksym apple_mbox_chan_send_data; then echo mbox
+	else echo soc
+	fi
+}
+
+# probes prints the kprobe definitions for the API, one per line, in
+# kprobe_events syntax. The device name is fetched two ways (struct
+# apple_rtkit's dev pointer at +8 or +16, which differs between kernels);
+# a wrong guess reads "(fault)" and tools/linuxref uses the other.
+probes() {
+	tx='p:godeep/rtkit_tx apple_rtkit_send_message rtk=%x0 ep=%x1:u8 msg=%x2:x64 n8=+0(+8(%x0)):string n16=+0(+16(%x0)):string'
+	case "$1" in
+	soc) rx='p:godeep/rtkit_rx apple_rtkit_rx rtk=%x3 msg=%x1:x64 ep=%x2:u8 n8=+0(+8(%x3)):string n16=+0(+16(%x3)):string' ;;
+	mbox) rx='p:godeep/rtkit_rx apple_rtkit_rx cl=%x0 msg=+0(%x1):x64 ep=+8(%x1):u8' ;;
+	*) return 1 ;;
+	esac
+	ksym apple_rtkit_send_message && printf '%s\n' "$tx"
+	printf '%s\n' "$rx"
+}
+
+# drivers_of_interest are the Linux modules whose dev_dbg lines say what
+# RTKit and the mailbox are doing (dynamic debug).
+DYNDBG_FILES="rtkit.c mailbox.c apple-mailbox.c macsmc.c smc_core.c smc_rtkit.c apple.c"
+
+stamp() { date +%Y%m%d-%H%M%S; }

@@ -1,57 +1,10 @@
 package pmgr
 
 import (
-	"context"
 	"testing"
 
 	"godeep/kernel/fdt"
-	"godeep/kernel/mmio"
 )
-
-// fakeDomain models a domain register: a target write takes effect at once.
-func fakeDomain(initial uint32, stuck bool) *mmio.Fake {
-	f := mmio.NewFake()
-	f.Set(0, initial)
-	f.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
-		if v&(WAS_CLKGATED|WAS_PWRGATED) != 0 {
-			panic("wrote a W1C bit")
-		}
-		keep := f.Get(0) & (WAS_CLKGATED | WAS_PWRGATED)
-		if !stuck {
-			v = v&^PS_ACTUAL | (v&PS_TARGET)<<4
-		} else {
-			v = v&^PS_ACTUAL | f.Get(0)&PS_ACTUAL
-		}
-		f.Set(0, v|keep)
-		return true
-	}
-	return f
-}
-
-func TestOn(t *testing.T) {
-	ctx := context.Background()
-
-	on := fakeDomain(0xff, false)
-	if sw, err := On(ctx, on); err != nil || sw {
-		t.Fatalf("already on: switched=%v err=%v", sw, err)
-	}
-	if len(mmio.Writes(on.Log())) != 0 {
-		t.Fatal("wrote to a domain that was already on")
-	}
-
-	off := fakeDomain(RESET|WAS_PWRGATED|0x00, false)
-	if sw, err := On(ctx, off); err != nil || !sw {
-		t.Fatalf("off: switched=%v err=%v", sw, err)
-	}
-	if v := off.Get(0); v&PS_ACTUAL != 0xf0 || v&RESET != 0 {
-		t.Fatalf("register %#x", v)
-	}
-
-	stuck := fakeDomain(0x00, true)
-	if _, err := On(ctx, stuck); err == nil {
-		t.Fatal("no error for a domain that never turns on")
-	}
-}
 
 func TestFromFDT(t *testing.T) {
 	var b fdt.Builder

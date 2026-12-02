@@ -86,6 +86,7 @@ type Config struct {
 	Power                    []pmgr.Domain // parents first
 	Reset                    *pmgr.Domain  // ps_ans2: reset before every boot
 	MailboxIRQs              []int         // the mailbox's interrupts (AIC ids), if the board has AIC
+	Trace                    bool          // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 	// Writes turns on writing, always fenced to the GODEEPDATA partition.
 	// Off until reads have been confirmed on the Mac.
 	Writes bool
@@ -238,6 +239,9 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs64, c Co
 	mctx, stopMbox := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopMbox()
 	mb := asc.New(regs(c.Mailbox))
+	if c.Trace {
+		mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+	}
 	line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "ans mailbox")
 	d.Proc.Go(func(context.Context) { mb.Run(mctx, line) })
 	rk := rtkit.New("ans", mb, d.DMA, sart.IOMMU{})

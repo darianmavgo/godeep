@@ -58,6 +58,7 @@ type Config struct {
 	SRAM         uint64 // the "sram" window, where the shared buffer is
 	SRAMSize     uint64
 	MailboxIRQs  []int       // the mailbox's interrupts (AIC ids), if the board has AIC
+	Trace        bool        // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 	OnEvent      func(Event) // optional async callback for power button / lid events
 }
 
@@ -137,6 +138,9 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 			return errors.New("smc: no configuration from the board")
 		}
 		mb := asc.New(regs(c.Mailbox))
+		if c.Trace {
+			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+		}
 		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "smc mailbox")
 		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
 		rk := rtkit.New("smc", mb, nil, nil) // the SMC's buffers live in its SRAM

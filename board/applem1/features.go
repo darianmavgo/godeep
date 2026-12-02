@@ -63,6 +63,9 @@ func (f *deferred) hold(root *fdt.Node, n *dev.Node) {
 	f.present = true
 	if featureHeldSafe(fdt.Bootargs(root), f.name, f.onBoot, f.safe) {
 		off := *n
+		if fdt.HasArg(fdt.Bootargs(root), "godeep.rtkittrace") {
+			off.Config = rtkitTrace(off.Config)
+		}
 		f.off = &off
 	}
 }

@@ -2,9 +2,9 @@
 
 The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](../os/GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](../TargetMyMacProgress.log) (`tools/progress-log.sh`).
 
-Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built and host-tested, never run on the Mac. **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
+Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built, never run on the Mac: not tested against real hardware (the host tests that existed used fakes and were deleted 2026-12-02; `docs/os/Testing.md`). **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
 
-Status as of **2026-12-01**.
+Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/os/Testing.md`](../os/Testing.md).
 
 ## 1. The native boots so far
 
@@ -83,8 +83,8 @@ Today each native boot ends in phone photos of a screen. Fix that first.
 
 Both fail at the same place, which is also the base of DCP, SIO, AGX, ISP and ANE: the ASC mailbox and RTKit handshake. Highest-leverage fix in the tree.
 
-0. ◐ **Found by reading Linux and m1n1 (2026-12-01):** godeep set LAST on every endpoint-map reply, so the firmware stopped after the first page: exactly the SSD's "2 sent / 2 received" stall. Fixed and host-tested; the next normal boot shows whether the SSD now starts. The SMC never sends HELLO at all, so it has a different cause: steps 1–2.
-1. **Get a reference trace on this exact Mac**: boot Omarchy (Asahi Linux, already installed). Its SMC and NVMe drivers work. Capture the RTKit messages with dynamic debug on `apple-rtkit`/`apple-mailbox` (`dmesg`). Compare them message by message with godeep's (Phase 0 gives godeep's log).
+0. ◐ **Found by reading Linux and m1n1 (2026-12-01):** godeep set LAST on every endpoint-map reply, so the firmware stopped after the first page: exactly the SSD's "2 sent / 2 received" stall. Fixed; not tested against real hardware yet (the next normal boot shows whether the SSD now starts). The SMC never sends HELLO at all, so it has a different cause: steps 1–2.
+1. **Get a reference trace on this exact Mac**: boot Omarchy (Asahi Linux, already installed), where the SMC and NVMe drivers work, and record their RTKit exchange; then compare it message by message with godeep's (`godeep.rtkittrace`). Built 2026-12-02: the kit, the importer, replay tests and `rtkitdiff`, step by step in [`UseOmarchy.md`](UseOmarchy.md).
 2. Check the known suspects against that trace: the ASC CPU start (`CPU_CONTROL` run bit, what m1n1 leaves running), mailbox A2I/I2A control and empty flags (single 32-bit accesses), the IOP power-state handshake order, endpoint map paging, and the ANS2 reset sequence (`ps_ans2`) versus leaving iBoot's firmware running.
 3. Exit: `lsdev smc nvme0` both ready; `halt` powers off; the SSD's GPT lists; **GODEEPDATA mounts from the SSD**; `selftest SQLite` prints `(fat32)`; `godeep/log.txt` appears in macOS.
 

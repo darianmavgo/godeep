@@ -282,6 +282,12 @@ func lsOne(ctx context.Context, env Env, target string) error {
 	}
 	st, err := fs.Stat(f, rel)
 	if err != nil {
+		// `ls play` for the volume play: when no file has that name here
+		if errors.Is(err, fs.ErrNotExist) && !strings.ContainsAny(target, ":/") && target != "." {
+			if _, verr := env.FS.Open(ctx, target); verr == nil {
+				return lsOne(ctx, env, target+":")
+			}
+		}
 		return err
 	}
 	if !st.IsDir() {

@@ -102,6 +102,7 @@ ssh: $(SSH_DIR)/id_ed25519
 	else echo "make ssh: nothing to connect to: run make macapp or make parallels"; exit 1; fi
 
 test:
+	go run ./tools/nofakes # no fake hardware (CLAUDE.md); fails the build
 	go vet ./...
 	go test ./...
 
@@ -183,6 +184,22 @@ ADT_NAME    ?=
 ADT_VERBOSE ?=
 adt:
 	@ioreg -p IODeviceTree $(if $(ADT_DEPTH),-d $(ADT_DEPTH)) $(if $(ADT_NAME),-n $(ADT_NAME)) $(if $(ADT_VERBOSE),-l)
+
+# Omarchy (Asahi Linux on this Mac) as godeep's reference (docs/mac/UseOmarchy.md).
+# omarchy-kit: copy tools/omarchy onto GODEEPDATA, to run from Omarchy
+# (sh /mnt/godeepdata/godeep-omarchy/setup.sh). linuxref: after a capture,
+# import it (sanitized) into testdata/linuxref/, split its RTKit traces per
+# coprocessor, and regenerate docs/mac/LinuxCoverage.md.
+GODEEPDATA_MNT ?= /Volumes/GODEEPDATA
+.PHONY: omarchy-kit linuxref
+omarchy-kit:
+	@test -d "$(GODEEPDATA_MNT)" || { echo "omarchy-kit: $(GODEEPDATA_MNT) isn't mounted"; exit 1; }
+	mkdir -p "$(GODEEPDATA_MNT)/godeep-omarchy"
+	cp tools/omarchy/*.sh "$(GODEEPDATA_MNT)/godeep-omarchy/"
+	@echo "omarchy-kit: in Omarchy: sudo sh /mnt/godeepdata/godeep-omarchy/setup.sh --boot-trace (docs/mac/UseOmarchy.md)"
+
+linuxref:
+	go run ./tools/linuxref all -from "$(GODEEPDATA_MNT)/omarchy"
 
 # This Mac's Wi-Fi firmware (BCM4387), copied from macOS into
 # drivers/broadcom/brcmfmac/fw/ (gitignored). Run under macOS on the Mac.

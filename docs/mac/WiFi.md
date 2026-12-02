@@ -11,11 +11,11 @@ GPL-2.0, brcmfmac ISC).
 | Phase | What | Status |
 |---|---|---|
 | W0 | survey: the device tree, the firmware for this Mac | **done** (below) |
-| W1 | Apple PCIe root complex → `drivers/pci` | **built, host-tested; needs a native boot** (`enable pcie`) |
-| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **wired** (`Driver` calls `Boot` when `make wififw` blobs are in the image); host-tested; not booted on the chip |
-| W3 | control: iovars, events, `wifi scan` | **wired**: `wifi scan` / `wifi join` / `wifi leave`; link events parsed and host-tested. Event framing is the driver's record, not yet confirmed on BCM4387 |
+| W1 | Apple PCIe root complex → `drivers/pci` | **built, fake-tested (tests deleted 2026-12-02); needs a native boot** (`enable pcie`) |
+| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **wired** (`Driver` calls `Boot` when `make wififw` blobs are in the image); fake-tested (tests deleted 2026-12-02); not booted on the chip |
+| W3 | control: iovars, events, `wifi scan` | **wired**: `wifi scan` / `wifi join` / `wifi leave`; link events parsed and fake-tested (tests deleted 2026-12-02). Event framing is the driver's record, not yet confirmed on BCM4387 |
 | W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | **wired**: PCI `14e4:4433` is named `wlan0` and, once firmware has booted, published as a `netdev.NIC`. `Send` before association is not `ErrDown`, so `netd` keeps retrying DHCP |
-| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | **wired**: `DerivePMK` handed to the firmware supplicant; host-tested against a model; not tried against a real AP |
+| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | **wired**: `DerivePMK` handed to the firmware supplicant; fake-tested (tests deleted 2026-12-02) against a model; not tried against a real AP |
 | W6 | reconnect, `lsdev wlan0`, halt | **wired**: link-down retries the last join up to 3 times; halt sends `WLC_DOWN`. Not booted on the Mac |
 
 ## W0: what this Mac has
@@ -91,7 +91,7 @@ RID→SID slots running out; MSI vector alignment and reuse.
 ## W2–W5: `drivers/broadcom/brcmfmac` (2026-11-29)
 
 Ported from Linux brcmfmac (`pcie.c`, `msgbuf.c`, `fwil.h`) with Asahi's
-BCM4387 handling. Built and host-tested against a register/TCM model
+BCM4387 handling. Built and fake-tested (tests deleted 2026-12-02) against a register/TCM model
 (`brcmfmac_test.go`), including a `netdev.NIC` Send/Recv round trip:
 
 - `chip.go`: backplane access through BAR0, chip ID, EROM core enumeration.
@@ -110,5 +110,5 @@ image has to be rebuilt after `make wififw` or `lsdev wlan0` stays at
 "no firmware".
 
 Bluetooth on the same chip has its own driver, `drivers/broadcom/btbcm`
-(port of `hci_bcm4377.c`: HCI command/event/ACL rings), also host-tested
+(port of `hci_bcm4377.c`: HCI command/event/ACL rings), also fake-tested (tests deleted 2026-12-02)
 and probe-only; no host stack sits above HCI.

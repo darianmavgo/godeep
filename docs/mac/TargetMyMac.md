@@ -198,12 +198,12 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | USB host (DWC3 xHCI) | **`drivers/apple/dwc3`** + `drivers/usb/xhci` + `drivers/usb` (built 2026-11-26) | Per cable (CD321x status polled): USB2 PHY up in host mode, DWC3 reset into host mode, a fresh xHCI instance behind the DARTs, torn down on unplug. **USB 2 speed only** (pipehandler on the dummy PHY). xHCI: HID keyboards/mice, hubs with **transaction translators** (docks), USB sticks, Ethernet adapters (CDC **NCM** and ECM). Not yet run on the Mac. Left: SuperSpeed (full ATC PHY), device mode | M (USB 3) |
 | USB-C PD controller (CD3217) | **`drivers/apple/cd321x`** (built 2026-11-29) + `drivers/apple/i2c` | Port of Linux `tipd/core.c`: TI length-prefixed register reads and writes, one device per `usb-pd@…`. Not yet run on the Mac. Left: role and alt-mode switching driven from dwc3 | S |
 | Thunderbolt / USB4 | **`drivers/apple/acio`** (built 2026-11-29) | NHI host router after Linux `thunderbolt/nhi.c`: TX/RX descriptor rings behind DART for USB4 control packets. Off by default: `enable acio` / `godeep.acio`. No tunnels (PCIe/DP/USB3) yet; not run on the Mac | XL |
-| **Wi-Fi** (BCM4387) | **`drivers/broadcom/brcmfmac`** (built 2026-11-29) behind `drivers/apple/pcie` | `WiFi.md`: chip/core enumeration, TCM firmware + NVRAM upload, msgbuf rings, iovars, scan, connect, WPA2 PMK, `netdev.NIC` Send/Recv, all host-tested. The registered driver only probes the chip so far: firmware isn't embedded, there's no `wifi` command, and `netd` doesn't get the NIC | L (wiring + first boot) |
+| **Wi-Fi** (BCM4387) | **`drivers/broadcom/brcmfmac`** (built 2026-11-29) behind `drivers/apple/pcie` | `WiFi.md`: chip/core enumeration, TCM firmware + NVRAM upload, msgbuf rings, iovars, scan, connect, WPA2 PMK, `netdev.NIC` Send/Recv, all fake-tested (tests deleted 2026-12-02). The registered driver only probes the chip so far: firmware isn't embedded, there's no `wifi` command, and `netd` doesn't get the NIC | L (wiring + first boot) |
 | Bluetooth (BCM4387) | **`drivers/broadcom/btbcm`** (built 2026-11-29) behind `drivers/apple/pcie` | Port of Linux `hci_bcm4377.c`: HCI command/event/ACL rings over BAR0 doorbells. No firmware load or host stack (L2CAP, HID) above HCI | L |
 | Network stack (TCP/IP) | **`net/netstack`**: gVisor's TCP/IP with godeep's own glue | Built and running on Parallels: any `netdev.NIC`, DHCP, DNS, `cap.Net` listeners and dials; sshd + SFTP on top. On the Mac it waits for a NIC (USB-C gadget Ethernet) | — |
 | Display controller (DCP) | **`drivers/apple/dcp`** (built 2026-11-28) on `kernel/rtkit` + DART | RTKit display endpoint, `swap_submit` planes, vsync as a channel, a `compositor.DisplayBackend`. Off by default: `enable dcp` / `godeep.dcp`; the boot framebuffer stays the console. Not run on the Mac | XL |
 | External displays / HDMI | **`drivers/apple/dp855`** (built 2026-11-29) | Parade DP855 DP→HDMI bridge over I²C and EDID parsing. Needs DCP's external-display path and Type-C alt modes to show anything | XL |
-| GPU (AGX) | **`drivers/apple/agx`** (2026-11-27, stages 3–5 scaffolding 2026-11-29) | Port of Asahi's `drm/asahi` (`AGX.md`): stages 1–2 built; GPU VMs, work queues, compute/render submission and a `gpu.Display` host-tested against a simulated firmware, with placeholder shaders. Off by default: `enable agx` / `godeep.agx`. Not run on the Mac | XL+ |
+| GPU (AGX) | **`drivers/apple/agx`** (2026-11-27, stages 3–5 scaffolding 2026-11-29) | Port of Asahi's `drm/asahi` (`AGX.md`): stages 1–2 built; GPU VMs, work queues, compute/render submission and a `gpu.Display` fake-tested (tests deleted 2026-12-02) against a simulated firmware, with placeholder shaders. Off by default: `enable agx` / `godeep.agx`. Not run on the Mac | XL+ |
 | Neural Engine | **`drivers/apple/ane`** (built 2026-11-29) | Task Queue submission with DART-mapped task descriptors, weights and tensors. Reverse-engineered and unofficial; nothing compiles ANE programs yet. Off by default: `enable ane` / `godeep.ane` | XL+ |
 | Video encode/decode, JPEG, scaler | **`drivers/apple/media`** (built 2026-11-29) | AVD, AVE, JPEG and scaler engines behind DART, one owner each. Job formats follow partial Asahi work; not run on the Mac | L–XL |
 | Speakers, headphones, mics | **`drivers/apple/{mca,admac,audio}`** (built 2026-11-29) | Ports of Asahi's `mca.c` (I²S/TDM clusters), `apple-admac.c` (audio DMA rings) and the TAS2764 amps, CS42L84 headphone codec and AOP PDM mics (`audio`). No mixer or `play` command; not run on the Mac | L |
@@ -231,7 +231,7 @@ Design and rules are in [`DriverModel.md`](../os/DriverModel.md).
 | DMA memory + IOMMU | `kernel/dma` | buffers outside the Go heap with stable physical addresses, 16 KB alignment for DART, single ownership (double free panics), stats; `dma.IOMMU` so drivers hand devices an IOVA | 512 MB region at `0x1_2000_0000` (`dmastat`); `dma.Identity` IOMMU | **DART** implementing `Map`/`Unmap` |
 | Interrupt bridge | `kernel/irq` | interrupts arrive as channel events; the line stays masked until the driver calls `Done` (oneshot, safe for level-triggered lines); per-line counts and service time | GICv3: power button + timer probe (`irqstat`, `irqlat`) | **AIC2** implementing `irq.Controller` + its ack loop |
 | Device manager | `kernel/dev` | each driver is a process `drv/<name>` supervised by `devmgr`: dependency ordering (`Needs`), readiness (`Ready`/`Get`), restart with backoff when any driver goroutine panics | PL061 power button, PL031 RTC, virtio-mmio scanner, timer probe; PCIe host + NVMe + xHCI added at run time (`lsdev`) | **Done via `kernel/fdt`**: m1n1 converts Apple's ADT into an FDT in `x0`, so `board/applem1` builds `dev.Node`s directly (only AIC2 interrupt-cell mapping remains) |
-| RTKit coprocessors | `kernel/rtkit` | version handshake (11–12), endpoint map, starting system endpoints, IOP power states, the firmware's shared-buffer requests (allocated from `kernel/dma`, mapped through the IOMMU), crash detection, one channel per application endpoint | protocol engine tested against a fake coprocessor (out-of-order messages, crash, old firmware); Parallels has no RTKit device | **ASC mailbox** driver implementing `rtkit.Mailbox`; **verify the message encodings** on the real Mac (they follow Asahi's `rtkit.c`) |
+| RTKit coprocessors | `kernel/rtkit` | version handshake (11–12), endpoint map, starting system endpoints, IOP power states, the firmware's shared-buffer requests (allocated from `kernel/dma`, mapped through the IOMMU), crash detection, one channel per application endpoint | protocol engine; not tested against a real coprocessor (the fake-coprocessor tests were deleted 2026-12-02) | **ASC mailbox** driver implementing `rtkit.Mailbox`; **verify the message encodings** on the real Mac (they follow Asahi's `rtkit.c`) |
 
 **Measured on this Mac (Parallels + HVF):**
 
@@ -252,18 +252,18 @@ m1n1, U-Boot's `booti` and Parallels' `-kernel` all load kernels the same way: a
 | EL2 → EL1 entry | `board/virt/entry_arm64.s` (the board's own `cpuinit`) | at EL2: `HCR_EL2.RW`, EL1 timer access (`CNTHCTL_EL2`), no FP/cp15 traps, `ICC_SRE_EL2.Enable` for the GIC, then `ERET` to EL1 with interrupts masked | `make parallels`: Parallels TCG with `virtualization=on` enters at EL2 like m1n1; full shell, GIC, timers and power-off work |
 | device tree capture | same file | keeps `x0`, validates the FDT magic, copies it (up to 2 MB) to the start of the DMA region **before the Go heap exists**, since the loader may have put it where the heap will grow | Parallels Image boot |
 | device list from the FDT | `kernel/fdt` (parser with `ranges` translation for `/soc`-style buses, GIC interrupt cells) + `board/virt/devices.go` | every node with a `compatible` becomes a `dev.Node`; empty virtio slots are skipped; nodes without a driver show as `no driver` in `lsdev` (like `lspci`); `/psci` `method` picks the power-off conduit (`hvc`/`smc`) | host tests against Parallels' real DTB; `lsdev` lists 10 devices from the tree |
-| register access | `kernel/mmio` (`Regs`; `Window` on hardware, recording `Fake` in tests; `Modify` documented as never-for-W1C) | §7.2 rung 2 | host tests |
-| portable drivers | `drivers/arm/pl061` (power button), `drivers/arm/pl031` (RTC), `drivers/virtio/mmio` (slot probe) | moved out of the board; host-tested against `mmio.Fake`, e.g. the power button's config writes touch only its own bit | host tests + Parallels |
+| register access | `kernel/mmio` (`Regs`; `Window`, the only implementation; `Modify` documented as never-for-W1C) | §7.2 rung 2 | host tests |
+| portable drivers | `drivers/arm/pl061` (power button), `drivers/arm/pl031` (RTC), `drivers/virtio/mmio` (slot probe) | moved out of the board touch only its own bit | host tests + Parallels |
 
 Added for the M1 (2026-11-25), all tested in Parallels except where noted:
 
 | Piece | Where | What it does |
 |---|---|---|
 | **self-relocation** | top of `cpuinit` in both boards' `entry_arm64.s` | m1n1 doesn't honour `text_offset`: it copies the kernel to *any* 2 MB-aligned block of its heap (`payload.c`) and jumps to it with the FDT in `x0` (`kboot.c`). U-Boot's `booti` puts it at `ALIGN(usable RAM start, 2 MB) + text_offset`, and usable RAM starts at iBoot's `phys_base`, which varies. So `cpuinit` checks where it's running (PC-relative), copies the image to its link address if different (either direction, overlap-safe), invalidates the I-cache and restarts. Parallels tests: loaded 2 MB above, 60 KB below and exactly at the link address |
-| **4-level, 48-bit page tables** | `kernel/pgtable` (host-tested, allocation-free) + each board's `mmu.go` (`Hwinit0`) | reaches RAM at 1 TB; 1 GB/2 MB blocks, 4 KB pages only at region edges; Device, Normal, Normal-exec and Normal non-cacheable (framebuffer) types. `board/virt` runs it daily |
+| **4-level, 48-bit page tables** | `kernel/pgtable` (fake-tested (tests deleted 2026-12-02), allocation-free) + each board's `mmu.go` (`Hwinit0`) | reaches RAM at 1 TB; 1 GB/2 MB blocks, 4 KB pages only at region edges; Device, Normal, Normal-exec and Normal non-cacheable (framebuffer) types. `board/virt` runs it daily |
 | **early identity map** | `cpuinit` | Go code can't run with the MMU off (every access is Device memory, and Go's vector loads/stores take alignment faults), so `cpuinit` maps RAM with 1 GB blocks in assembly before the runtime starts, as Linux does |
 | **VHE-aware EL2 drop** | `cpuinit` | Apple cores force `HCR_EL2.E2H = 1`, which changes the `CPTR_EL2` and `CNTHCTL_EL2` layouts. `cpuinit` reads E2H back and programs the right one, so FP/SIMD and the EL1 timer aren't left trapped. Also writes `VTTBR_EL2 = 0` (§3.2) and a fully known `SCTLR_EL1`. *E2H = 1 can only be tested on the Mac* |
-| **framebuffer console** | `drivers/simplefb` (host-tested, renders to PNG) | text on m1n1's `simple-framebuffer`: `x8r8g8b8`, `x2r10g10b10` (the XDR panel), `r5g6b5`; scaled font, scrolling |
+| **framebuffer console** | `drivers/simplefb` (fake-tested (tests deleted 2026-12-02), renders to PNG) | text on m1n1's `simple-framebuffer`: `x8r8g8b8`, `x2r10g10b10` (the XDR panel), `r5g6b5`; scaled font, scrolling |
 | **`board/applem1`** | `make image BOARD=applem1` → `bin/godeep-arm64/godeep-applem1.img` | the Mac board: memory map below, framebuffer console (and runtime panics on screen), device list from m1n1's FDT, check that godeep's RAM is inside m1n1's usable memory and clear of `/reserved-memory`, **autorun** of `lsdev`, `ps`, `mem`, `uptime`, then `sleep 5` and `lsdev idle watchdog hid` (the keyboard row says how far bring-up got), the internal keyboard (`drivers/apple/spihid`, polled), WFE idle woken by the timer event stream (`board/applem1/idle.go`; the `idle` row in lsdev gives the wake-up rate: ~1,500/s means WFE sleeps, millions means it spins), the watchdog (`drivers/apple/wdt`: armed with 30 s, petted every 10 s, used by `reboot`, stopped on `halt` and on fault screens so they stay readable), boot-stage squares and a fault screen before the console (§6.8). *Booted to the shell under QEMU sbsa-ref (`check-applem1`, removed 2026-11-28) and on this Mac (2026-11-25, via m1n1, `screens/IMG_2341.JPG`)* |
 
 `board/applem1` memory map (16 GB model): DRAM `0x100_0000_0000`–`0x104_0000_0000`; godeep RAM `0x101_0000_0000` + 4 GB (kernel linked at `+1 MB`, page tables below it); DMA region `0x102_0000_0000` + 512 MB (first 2 MB hold the boot device tree); everything else in DRAM mapped non-cacheable (firmware, the framebuffer).
@@ -325,7 +325,7 @@ How that maps to today's implementation (`board/virt/entry_arm64.s`, tested with
 
 Typing worked: `Darian is Hickman` → `Darian: command not found`, `ls` → its usage line, then `ps` (7 processes, `drv/hid-transport@0` and `drv/idle` among them).
 
-**How it was built (2026-11-25).** Parallels can't emulate Apple hardware, so each piece is host-tested against a model of the hardware (exact register sequences), wired up and exercised under QEMU `sbsa-ref` through `tools/fakem1n1` (RAM-backed stand-ins for the Apple registers; both removed 2026-11-28), and reports what it did in `lsdev`, so one photo of the screen says how far it got.
+**How it was built (2026-11-25).** Parallels can't emulate Apple hardware, so each piece is fake-tested (tests deleted 2026-12-02) against a model of the hardware (exact register sequences), wired up and exercised under QEMU `sbsa-ref` through `tools/fakem1n1` (RAM-backed stand-ins for the Apple registers; both removed 2026-11-28), and reports what it did in `lsdev`, so one photo of the screen says how far it got.
 
 | Piece | Where | What it does | How to read it on the Mac |
 |---|---|---|---|
@@ -373,7 +373,7 @@ Learned on Parallels and needed for the Mac too: **real entropy** (the `/chosen`
 
 Scope: this Mac only (t6000, J316sAP, the Asahi device tree m1n1 hands over), developed on the Mac itself with `make native`: no second computer. Class drivers over vendor ports; no fallbacks for other SoCs or older trees.
 
-**Built for the Mac** (every one host-tested; ✅ = confirmed on the Mac, ◐ = built, waiting for a boot):
+**Built for the Mac** (every one fake-tested (tests deleted 2026-12-02); ✅ = confirmed on the Mac, ◐ = built, waiting for a boot):
 
 | Driver | Compatible / node | What it does | On the Mac |
 |---|---|---|---|
@@ -392,12 +392,12 @@ Scope: this Mac only (t6000, J316sAP, the Asahi device tree m1n1 hands over), de
 
 **First check on the next boot:** plug a USB-C Ethernet adapter (any CDC NCM/ECM one, e.g. RTL8153) and a USB keyboard into a USB-C port; the autorun's `lsdev usb` shows each port's state, its port-controller status and any DART fault; then `ifconfig`, and `ssh` in from another machine on the LAN.
 
-**Built next (2026-11-26, same day; host-tested against device models; not yet run on the Mac):**
+**Built next (2026-11-26, same day; fake-tested (tests deleted 2026-12-02) against device models; not yet run on the Mac):**
 
 | Driver | Compatible / node | What it does | Rehearsal under fakem1n1 (removed 2026-11-28) |
 |---|---|---|---|
 | `board/applem1/rng.go` | `/chosen` `rng-seed`, `kaslr-seed` | mixes m1n1's iBoot entropy into the DRBG at boot, wipes the seeds | fakem1n1 passes a seed; check expects "entropy: 72 bytes" |
-| `drivers/apple/asc` (+ `asctest`) | ASC CPU control + mailbox | RTKit transport, polled or on the recv-not-empty interrupt; `SendNow` for power-off | — |
+| `drivers/apple/asc` | ASC CPU control + mailbox | RTKit transport, polled or on the recv-not-empty interrupt; `SendNow` for power-off | — |
 | `kernel/rtkit` (fixed) | — | Linux's boot handshake (wait IOP on, then AP power on), `Wake`, `Shutdown`, OSLog buffer layout | — |
 | `drivers/apple/sart` | `apple,t6000-sart` (v3) | allows the DMA region for the SSD firmware, keeps iBoot's entries | — |
 | `drivers/apple/ans` | `apple,t6000-nvme-ans2` → `nvme0` | internal SSD: RTKit boot, linear SQ + NVMMU TCBs, identify, reads with PRP lists. **Read-only** | placeholder node fails cleanly |
@@ -407,12 +407,12 @@ Scope: this Mac only (t6000, J316sAP, the Asahi device tree m1n1 hands over), de
 | `drivers/apple/aic` | `apple,t6000-aic` | AIC2: mask all, enable, `irq.Controller`; the `irq` thread polls the event register every 1 ms (no IRQ exceptions yet) | fake AIC2: "AIC2: 64 IRQs, 1 dies" |
 | `drivers/apple/dwc3/atc.go` | ATC PHY (`apple,tunable-*` from m1n1) | USB 3 (5 Gb/s) per cable: tunables, lanes by plug orientation, pipehandler BIST; falls back to USB 2 | — |
 | `drivers/apple/dwc3/gadget.go` | (per port) → `usbgadget-usb@…` | device mode: the Mac as a CDC ECM Ethernet adapter when another computer is the host | — |
-| `drivers/apple/agx` (2026-11-27) | `apple,agx-t6000` → `gpu0` | the GPU, stage 1 of 5 (`AGX.md`): ID, UAT page tables, handoff with the GPU firmware, the kernel's slot; off by default (`enable agx` / `godeep.agx`; `godeep.noagx` keeps it off) | — (no GPU node in fakem1n1); host-tested |
+| `drivers/apple/agx` (2026-11-27) | `apple,agx-t6000` → `gpu0` | the GPU, stage 1 of 5 (`AGX.md`): ID, UAT page tables, handoff with the GPU firmware, the kernel's slot; off by default (`enable agx` / `godeep.agx`; `godeep.noagx` keeps it off) | — (no GPU node in fakem1n1); fake-tested (tests deleted 2026-12-02) |
 | `drivers/apple/fpwm` | `apple,t6000-fpwm` → `kbdlight` | keyboard backlight; shell `kbdlight [0-100]` | fake page: "keyboard backlight 0%" |
 
 The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdlight`: one photo of the next boot covers everything above.
 
-**Built 2026-11-28/29 (host-tested against register, I²C or firmware models; none run on the Mac yet).** All are registered in `board/applem1/drivers.go` and bound from the device tree in `devices.go`. The ones marked *off* are held back until `enable NAME` in the shell or `godeep.NAME` in bootargs (`board/applem1/features.go`), so a bad first contact can't stop a boot:
+**Built 2026-11-28/29 (fake-tested (tests deleted 2026-12-02) against register, I²C or firmware models; none run on the Mac yet).** All are registered in `board/applem1/drivers.go` and bound from the device tree in `devices.go`. The ones marked *off* are held back until `enable NAME` in the shell or `godeep.NAME` in bootargs (`board/applem1/features.go`), so a bad first contact can't stop a boot:
 
 | Driver | Compatible / node → name | What it does | Ported from | Default |
 |---|---|---|---|---|
@@ -516,37 +516,22 @@ godeep is already shaped for this:
 
 ### 7.2 The development ladder for each driver
 
-Every native driver climbs the same five rungs. Each rung is cheap to rerun, and most bugs die on the first two, where iteration takes seconds.
+Every rung is a real environment; no rung uses a stand-in for the hardware (CLAUDE.md, "No fake hardware"; `docs/os/Testing.md`). The rungs with fakes (a driver against a fake device or a recording register fake on the host) were deleted on 2026-12-02, with every test that used them.
 
-| Rung | Where | What you test | Tools |
-|---|---|---|---|
-| **1. Protocol on the host** | `go test` on macOS | The driver's logic as pure Go against a **fake device**: message formats, state machines, queue handling, error and crash paths | the way `kernel/rtkit` is tested against a fake coprocessor; `go test -race -count=50` |
-| **2. Registers against a model or trace** | `go test` on macOS | Register sequences, through `kernel/mmio`'s recording fake; replays of real traces when there are any | `mmio.Fake` |
-| **3. Integration on a Parallels analog** | `make parallels` (HVF) | The driver's *shape* inside godeep: a `drv/<name>` process under `devmgr`, interrupts through the bridge, buffers from `kernel/dma`, restart on crash, idle CPU | the closest Parallels device (table below) |
-| **4. Native boot, safe mode first** | the godeep boot entry (§6) | The real device: `make native SAFE=1`, then `enable NAME`; then on by default | `lsdev`, `selftest`, the log on GODEEPDATA or a USB stick (`NativeMac.md` Phase 0) |
+| Rung | Where | What you test |
+|---|---|---|
+| **1. Pure logic on the host** | `go test` on macOS | Only code with no device behind it, on plain data: message encodings, parsers, arithmetic (e.g. `kernel/rtkit` trace parsing and matching) |
+| **2. The same godeep plumbing on Parallels** | `make parallels`, `make check` | Where Parallels has the same kind of device (GIC for interrupts, virtio-net for a NIC, virtio-gpu for a display): the kernel side of the driver model (`devmgr` supervision, the interrupt bridge, `kernel/dma`), on real virtual hardware. This tests godeep, not the Apple driver |
+| **3. Native boot, safe mode first** | the godeep boot entry (§6) | The real device: `make native SAFE=1`, then `enable NAME`; then on by default. `lsdev`, `selftest`, the log on GODEEPDATA or a USB stick (`NativeMac.md` Phase 0). The only test of an Apple driver |
 
-The m1n1 hypervisor rung (godeep as a guest under m1n1, every MMIO access logged from a second computer) was dropped on 2026-11-26 for a single-Mac workflow. For a coprocessor that won't talk, the reference trace comes from Asahi Linux (Omarchy) booted on this same Mac instead.
-
-Parallels analogs for rung 3 (same role, same godeep plumbing, different registers):
-
-| M1 hardware | Parallels stand-in that exercises the same path |
-|---|---|
-| AIC2 interrupt controller | GICv3 (`board/virt`): both implement `irq.Controller` |
-| DART IOMMU | `dma.Identity`, or a fake IOMMU that remaps (useful to catch drivers that hand devices `Phys` instead of the IOVA) |
-| ASC mailbox + RTKit | a fake coprocessor goroutine behind `rtkit.Mailbox` (as in the tests), run inside the kernel as a pretend device |
-| Samsung UART | PL011 |
-| ANS2 NVMe | virtio-blk (submission/completion queues in DMA memory, doorbells, interrupts) |
-| DWC3 USB gadget + CDC-ECM | virtio-net (frames in and out of the gVisor stack) |
-| SMC (battery, lid, power button) | PL061 power button + PL031 RTC (events and a clock through the same service interfaces) |
-| Boot framebuffer | virtio-gpu (`drivers/virtio/gpu`) |
+Until rung 3 has run, an Apple driver's status is **not tested against real hardware**, and the docs say so. For a coprocessor that won't talk, the reference is Asahi Linux (Omarchy) on this Mac: what it sends, read from its trace (`UseOmarchy.md`); it's compared with godeep's on the Mac, never replayed as a stand-in. The m1n1 hypervisor rung (godeep as a guest under m1n1, every MMIO access logged from a second computer) was dropped on 2026-11-26 for a single-Mac workflow.
 
 ### 7.5 Definition of done for a native driver
 
-A driver counts as done on the Mac (and its `NativeMac.md` row turns ✅) when it has:
-1. host tests (rungs 1–2) passing 50× under the race detector;
-2. where Parallels has an analog, a run there (rung 3) with `lsdev` showing it `ready`, `kill <drv pid>` followed by a clean restart, and idle CPU unchanged;
-3. a native boot (rung 4) with `lsdev` showing it `ready` and the result in the progress log;
-4. its `NativeMac.md` row, `DriverModel.md` and any new service interface updated.
+A driver counts as done on the Mac (and its `NativeMac.md` row turns ✅) when:
+1. a native boot (rung 3) shows it `ready` in `lsdev` and doing its job (a `selftest` test where one can be written), with the result in the progress log;
+2. `kill <drv pid>` is followed by a clean restart, and idle CPU is unchanged;
+3. its `NativeMac.md` row, `docs/os/Testing.md`, `DriverModel.md` and any new service interface are updated.
 
 ## 8. Status and plan
 

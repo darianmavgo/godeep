@@ -213,6 +213,9 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	mctx, stopMbox := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopMbox()
 	mb := asc.New(win(c.Mailbox))
+	if c.Trace {
+		mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+	}
 	line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "agx mailbox")
 	d.Proc.Go(func(context.Context) { mb.Run(mctx, line) })
 	rk := rtkit.New("agx", mb, d.DMA, RTKitIOMMU{k})

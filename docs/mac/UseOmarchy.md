@@ -1,0 +1,99 @@
+# Using Omarchy to finish godeep's Apple Silicon drivers
+
+Omarchy (Arch + Hyprland on Asahi Linux) is installed on this Mac next to macOS and godeep, and every coprocessor works under it: the SMC, the SSD (ANS2), the display coprocessor (DCP), audio (AOP, SIO, MCA, ADMAC), Wi-Fi and Bluetooth, USB-C, the camera (ISP), the GPU. godeep has a driver for almost all of them, written from Asahi's and m1n1's source and tested against hand-made fakes; on the Mac, the SMC and the SSD fail the RTKit handshake (`NativeMac.md` Phase 1). Omarchy is the one place that shows what *working* looks like on this exact machine.
+
+This guide turns it into godeep's reference, with no second computer: boot Omarchy, record, reboot, compare. The three OSes exchange files through **GODEEPDATA** (the FAT32 partition, `disk0s5`): macOS mounts it at `/Volumes/GODEEPDATA`, Omarchy at `/mnt/godeepdata`, godeep as `GODEEPDATA:`.
+
+## The loop
+
+```
+ macOS                          Omarchy                              macOS                         godeep
+ make omarchy-kit  ──reboot──▶  setup.sh --boot-trace ─reboot─┐
+                                capture.sh boot ◀─────────────┘
+                                scenarios.sh        ──reboot──▶  make linuxref
+                                                                  (fixtures, coverage, traces)
+                                                                  fix the driver, go test
+                                                                  make native BOOTARGS=godeep.rtkittrace ──reboot──▶  selftest, rtkit -o
+                                                                  rtkitdiff  ◀──────────────────────────reboot────────
+```
+
+1. **macOS:** `make omarchy-kit` copies `tools/omarchy/*.sh` to `GODEEPDATA/godeep-omarchy/`.
+2. **Boot Omarchy** (hold the power button at startup, pick Omarchy). In a terminal:
+   ```
+   sudo sh /mnt/godeepdata/godeep-omarchy/setup.sh --boot-trace
+   ```
+   If GODEEPDATA isn't mounted yet: `sudo mkdir -p /mnt/godeepdata && sudo mount -L GODEEPDATA /mnt/godeepdata` first. `setup.sh` checks the machine, installs the capture tools (pacman), adds GODEEPDATA to `/etc/fstab` (`nofail`), reports what the kernel lets us trace, and, with `--boot-trace`, adds boot-time tracing to the kernel command line (backed up first).
+3. **Reboot into Omarchy** (the boot is what gets traced), then:
+   ```
+   sudo sh /mnt/godeepdata/godeep-omarchy/capture.sh boot
+   sudo sh /mnt/godeepdata/godeep-omarchy/scenarios.sh
+   ```
+   `scenarios.sh` asks before each step; some need a hand (close the lid, plug a USB device).
+4. **Reboot into macOS:** `make linuxref`. It imports every new capture into `testdata/linuxref/<date>-<tag>/` (sanitized), splits the RTKit traces per coprocessor into `rtkit/NAME.trace` (godeep's trace format), writes `rtkit/NAME.events` (rtkit.c's own log lines), and regenerates `docs/mac/LinuxCoverage.md`.
+5. **Read what Linux did and fix the driver** to do the same. The traces are reference reading, not test fixtures: nothing replays them as a stand-in firmware (CLAUDE.md, "No fake hardware"); the only test is the real coprocessor, in step 6.
+6. **Boot godeep with the trace on:** `make native BOOTARGS=godeep.rtkittrace` (or `SAFE=1` too). Every RTKit mailbox message goes to the kernel log (`dmesg`, `godeep/log.txt` once the SSD works), as `smc: mbox +12ms > ep 0x00 0x…`. Save them: `rtkit -o GODEEPDATA:/godeep-smc.trace smc` (or to a USB stick labelled GODEEPDATA), or photograph `rtkit smc`.
+7. **Compare**, on macOS:
+   ```
+   go run ./tools/linuxref rtkitdiff -dev smc testdata/linuxref/<capture>/rtkit/smc.boot.trace /Volumes/GODEEPDATA/godeep-smc.trace
+   ```
+   It aligns the two exchanges (the AP's messages compared the way RTKit defines them, ignoring IOVAs each OS picks; the firmware's exactly) and prints the first difference with the messages that led to it. `-mgmt` compares only the handshake.
+
+`sh setup.sh --undo` puts Omarchy's boot configuration back.
+
+## What the kit records
+
+| File (per capture) | What | Feeds |
+|---|---|---|
+| `rtkit-boot.trace` | every RTKit mailbox message from boot (kprobes from `--boot-trace`) | `rtkit/NAME.boot.trace`, the handshake tests |
+| `rtkit.trace` (per `trace.sh` / scenario) | the same, around one action | `rtkit/NAME.trace` |
+| `dmesg.txt`, `journal-kernel.txt`, `rtkit-dmesg.txt` | the kernel log, with dynamic debug of rtkit.c, the mailbox, macsmc, apple-nvme | `rtkit/NAME.events`; driver behaviour |
+| `devicetree.dts` | the device tree m1n1 gave Linux (the same one godeep gets) | checking godeep's FDT parsing (`devtree`) |
+| `bindings.tsv` | every platform device: compatibles, the Linux driver bound | `LinuxCoverage.md` |
+| `interrupts-0.txt`, `-1.txt` | `/proc/interrupts` 10 s apart | the AIC lines that fire, and how often (Phase 3) |
+| `pm_genpd_summary.txt`, `clk_summary.txt`, `regulator_summary.txt` | power domains, clocks, regulators as Linux left them | PMGR ordering, what must be on for each device |
+| `lspci.txt`, `lsusb.txt`, `typec.txt`, `i2c.txt` | buses | PCIe (Wi-Fi/BT/SD), USB-C, I²C devices |
+| `sensors.txt`, `backlight.txt` | hwmon, battery, SMC keys, backlight | SMC key names and units, DCP brightness range |
+| `alsa-*.txt` | sound cards and every mixer control | the audio drivers' defaults |
+| `drm*.txt` | display modes | DCP modes |
+| `wifi-dmesg.txt`, `iw.txt`, `bluetooth.txt` | firmware files loaded, interfaces | brcmfmac/btbcm |
+| `nvme-*.txt` | the SSD's identify data | ANS2 |
+
+Only those text files are imported, after sanitizing: MAC and Bluetooth addresses, serial numbers, chip IDs, partition UUIDs and identifying device-tree properties are removed. The binary device tree and anything else stay on GODEEPDATA, outside the repository.
+
+## How the RTKit trace works, and its limits
+
+`setup.sh` reports which of these the running kernel allows; `MANIFEST` records it per capture.
+
+- **kprobes (raw messages).** Probes on `apple_rtkit_send_message` (AP → coprocessor: the endpoint and the 64-bit message) and `apple_rtkit_rx` (coprocessor → AP). On kernels with the SoC mailbox (`drivers/soc/apple/mailbox.c`) the received message comes by value (`msg0` in x1, `msg1` in x2, the RTKit in x3); on older ones (`drivers/mailbox/apple-mailbox.c`) by pointer, and the device name has to be guessed (files marked `-guessed`). The device name is read through `struct apple_rtkit`'s device pointer at two possible offsets; the importer keeps whichever reads as a device name.
+- **At boot:** the same probes through the `kprobe_event=` kernel argument, which defines and enables them before userspace, with an 8 MiB-per-CPU buffer (`trace_buf_size`). This only works when the RTKit code is built into the kernel; if it's a module loaded from the initramfs, the boot probes can't attach (`setup.sh` says so) and the handshakes still come from the **suspend** scenario: every RTKit coprocessor sleeps and wakes, and the SSD's resume reboots its firmware from HELLO.
+- **dynamic debug (events, not raw messages).** `rtkit.c`'s own debug lines: endpoints discovered, power-state transitions, syslog messages from the firmware. Always on with `--boot-trace`, and during `trace.sh`. Less complete, but the order of events is there.
+- If `apple_rtkit_rx` was inlined (not in `/proc/kallsyms`), only dynamic debug is available.
+
+Nothing in the kit unbinds the NVMe driver (Omarchy runs from that SSD) or the SMC.
+
+## Hardware, what to record, and where it goes
+
+In the order `NativeMac.md` works in. "Scenario" is a `scenarios.sh` step (`sh scenarios.sh NAME` runs one).
+
+| Hardware | Linux driver (compatible) | Record | godeep driver | Use it for |
+|---|---|---|---|---|
+| **SMC** (power, battery, lid, power button, RTC, Wi-Fi power GPIO) | `macsmc` (`apple,t6000-smc`) | boot trace; scenarios `idle`, `lid`, `power-button`; `sensors.txt` | `drivers/apple/smc` | why godeep's INIT gets no HELLO (Phase 1): `rtkitdiff -dev smc` |
+| **SSD** (ANS2 + SART) | `nvme-apple` (`apple,t6000-nvme-ans2`) | boot trace; scenario `suspend`; `nvme-*.txt` | `drivers/apple/ans`, `sart` | the reset/boot order, queues, the endpoint map fix of 2026-12-01 |
+| **Interrupts** (AIC2) | `irq-apple-aic` | `interrupts-*.txt` (`LinuxCoverage.md`) | `drivers/apple/aic` | which lines to wire first (Phase 3) |
+| **Display** (DCP) | Asahi's DCP DRM driver (`apple,t6000-dcp`) | boot trace; scenario `brightness`; `drm*.txt`, `backlight.txt` | `drivers/apple/dcp` | swap and brightness messages (Phase 6) |
+| **Audio** (AOP, SIO, MCA, ADMAC, TAS2764, CS42L84) | `apple-aop`, `apple-sio`, `mca`, `apple-admac`, codecs | scenario `audio`; `alsa-*.txt` | `drivers/apple/{audio,sio,mca,admac}` | the SIO/AOP exchanges, codec setup (Phase 7) |
+| **Wi-Fi / Bluetooth** (BCM4387 on PCIe) | `brcmfmac`, `hci_bcm4377`, `pcie-apple` | scenario `wifi`; `lspci.txt`, `wifi-dmesg.txt` | `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/apple/pcie` | firmware files and order, PCIe bring-up (Phase 5) |
+| **USB-C** (CD3217, ATC PHY, DWC3) | `tps6598x`, `atcphy`, `dwc3` | scenario `usb-c`; `typec.txt`, `lsusb.txt` | `drivers/apple/{cd321x,dwc3}` | port states, role switching |
+| **Camera** (ISP) | `apple-isp` | scenario `camera` | `drivers/apple/isp` | ISP firmware messages |
+| **GPU** (AGX) | `asahi` DRM (`apple,agx-t6000`) | boot trace (the GPU firmware's RTKit side) | `drivers/apple/agx` | after DCP; also build Mesa's `asahi_clc` on Omarchy (`AGX.md`) |
+| **Power domains, clocks** (PMGR) | `apple-pmgr-pwrstate`, clocks | `pm_genpd_summary.txt`, `clk_summary.txt` | `drivers/apple/pmgr` | what each device needs powered |
+| everything else | see `LinuxCoverage.md` | `bindings.tsv` | | gaps: compatibles Linux drives and godeep doesn't (PMP, for one) |
+
+## Files
+
+- `tools/omarchy/`: `lib.sh` (shared), `setup.sh`, `capture.sh`, `trace.sh`, `scenarios.sh`. POSIX sh. **Not tested on Omarchy yet**: the first real run is its test (the fake-machine test was deleted 2026-12-02).
+- `tools/linuxref/`: `all` (what `make linuxref` runs), `import`, `rtkit`, `coverage`, `rtkitdiff`.
+- `drivers/apple/asc`: `Mailbox.SetTrace` (the full trace under `godeep.rtkittrace`); `kernel/rtkit`: `ParseTrace`, `MatchMessage` (the trace format and comparison `rtkitdiff` uses).
+- `kernel/dev`: `Manager.SetLog`, `Device.Logf`: drivers' trace lines, and every driver that fails or restarts, go to the kernel log.
+- Shell: `rtkit [-o VOLUME:PATH] [DEV]`.
+- Make: `omarchy-kit`, `linuxref`.

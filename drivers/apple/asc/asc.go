@@ -59,6 +59,28 @@ type Mailbox struct {
 	start time.Time
 	trace [traceLen]traced // the last messages each way, oldest first once full
 	tn    int              // messages traced so far
+
+	stream atomic.Pointer[func(string)] // SetTrace: every message, as it happens
+}
+
+// SetTrace sends every message from now on to fn, one line each in
+// Trace's format (bootarg godeep.rtkittrace: the drivers pass Device.Logf,
+// so the whole exchange reaches dmesg and godeep/log.txt, to compare with
+// Linux's: tools/linuxref rtkitdiff). nil stops it. Call it before Run.
+func (m *Mailbox) SetTrace(fn func(line string)) {
+	if fn == nil {
+		m.stream.Store(nil)
+		return
+	}
+	m.stream.Store(&fn)
+}
+
+func (t traced) String() string {
+	dir := "<"
+	if t.out {
+		dir = ">"
+	}
+	return fmt.Sprintf("+%v %s ep %#02x %#016x", t.at.Round(time.Millisecond), dir, t.ep, t.data)
 }
 
 // traceLen is how many recent messages Diag shows: enough to see where a
@@ -79,8 +101,12 @@ func (m *Mailbox) record(out bool, msg rtkit.Message) {
 	if m.tn == 0 {
 		m.start = now
 	}
-	m.trace[m.tn%traceLen] = traced{now.Sub(m.start), out, msg.EP, msg.Data}
+	t := traced{now.Sub(m.start), out, msg.EP, msg.Data}
+	m.trace[m.tn%traceLen] = t
 	m.tn++
+	if fn := m.stream.Load(); fn != nil {
+		(*fn)(t.String()) // under tmu: lines stay in order
+	}
 }
 
 // Trace returns the last messages, oldest first, one per line:
@@ -91,12 +117,7 @@ func (m *Mailbox) Trace() []string {
 	n := min(m.tn, traceLen)
 	out := make([]string, 0, n)
 	for i := m.tn - n; i < m.tn; i++ {
-		t := m.trace[i%traceLen]
-		dir := "<"
-		if t.out {
-			dir = ">"
-		}
-		out = append(out, fmt.Sprintf("+%v %s ep %#02x %#016x", t.at.Round(time.Millisecond), dir, t.ep, t.data))
+		out = append(out, m.trace[i%traceLen].String())
 	}
 	return out
 }

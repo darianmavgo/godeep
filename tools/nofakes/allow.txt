@@ -1,0 +1,11 @@
+# Software-only test doubles: each stands in for a piece of godeep's own
+# software, never for hardware, firmware, a disk or a display. An entry
+# without a reason after '#' is ignored. Adding one is a decision for the
+# user, not the agent (skill no-fakes).
+#
+# path:Name  # why it isn't hardware
+apps/sh/enable_test.go:fakeFeature   # a board feature switch as the shell sees it: the dev.Feature interface, no device behind it
+apps/sh/enable_test.go:fakeFeatures  # the list of those switches
+apps/sh/nccmds_test.go:fakePinger    # real host networking (hostnet.Net) with ping turned off, to test the shell's error path
+kernel/cap/net_test.go:fakeNet       # the cap.Net capability seen by PendingNet: a software service, no NIC
+kernel/tty/tty_test.go:fakeCompleter # the shell's Tab completer interface, pure software

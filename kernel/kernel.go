@@ -165,6 +165,7 @@ func Boot(ctx context.Context, b Board) error {
 	env.Ports = ipc.NewNamespace()
 	defer env.TTY.Close()
 	env.Log = klog.New(env.TTY, 0)
+	mgr.SetLog(env.Log) // driver failures, restarts and traces into dmesg
 	env.Log.Record([]byte(banner))
 	saveBootLogs(ctx, env, b)
 	crash := b.Pstore.Crash()

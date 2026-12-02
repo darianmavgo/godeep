@@ -12,30 +12,13 @@ import (
 )
 
 func init() {
-	builtins["mkfs.sqlfs"] = builtin{"mkfs.sqlfs [-f] DISK [LABEL] | -ram SIZE NAME: make an SQLite filesystem on a disk or partition (erases it; -f if it holds a filesystem), or on a RAM disk mounted as NAME (until umount or reboot)", mkfsSQLFS}
+	builtins["mkfs.sqlfs"] = builtin{"mkfs.sqlfs [-f] DISK [LABEL]: make an SQLite filesystem on a disk or partition (erases it; -f if it holds a filesystem)", mkfsSQLFS}
 }
 
 func mkfsSQLFS(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	const usage = "usage: mkfs.sqlfs [-f] DISK [LABEL] | mkfs.sqlfs -ram SIZE NAME"
+	const usage = "usage: mkfs.sqlfs [-f] DISK [LABEL]"
 	if env.FS == nil {
 		return errors.New("no filesystems")
-	}
-	if len(args) == 3 && args[0] == "-ram" {
-		size, err := parseSize(args[1])
-		if err != nil || size <= 0 {
-			return fmt.Errorf("bad size %q (e.g. 64M)", args[1])
-		}
-		name := args[2]
-		if _, err := env.FS.Open(ctx, name); err == nil {
-			return fmt.Errorf("%s: already a volume", name)
-		}
-		f, err := sqlfs.Format(env.FS.Context(), block.NewMem(4096, uint64(size)/4096), name)
-		if err != nil {
-			return err
-		}
-		env.FS.Mount(name, f)
-		fmt.Fprintf(env.out(), "%s: sqlfs on a %s RAM disk (ls %s:, umount %s)\n", name, sizeStr(size), name, name)
-		return nil
 	}
 	force := len(args) > 0 && args[0] == "-f"
 	if force {

@@ -4,7 +4,7 @@ Where godeep's graphics stand, layer by layer, from a CPU writing pixels into me
 
 ## How to read and update this file
 
-- **Status:** ✅ seen working there (on screen, in a screenshot or photo, or by a check that drives the real display); ◐ built and host-tested, or partly working; ⬜ not started.
+- **Status:** ✅ seen working there (on screen, in a screenshot or photo, or by a check that drives the real display); ◐ built, or partly working (built-only items are not tested against real hardware: the host tests used fakes and were deleted 2026-12-02); ⬜ not started.
 - **Timestamps** are local time (EST, `YYYY-MM-DD HH:MM`). Where the evidence is a commit, the commit time is used, which is when the work landed, not necessarily the first time it ran. Where it's a photo of the Mac (`screens/IMG_*.JPG`) or a Parallels screenshot (`bin/parallels/look/`, `prlctl capture`), the photo or screenshot time is used.
 - A layer counts as reached **on Parallels** when `make parallels` shows it; **natively** when it runs on the Mac booted through m1n1. Native is what matters; Parallels is where it gets developed first.
 - **To update:** when a milestone is reached, change its status, add the timestamp and the evidence (photo, screenshot, check). Add new milestones as rows; keep old ones even when superseded.
@@ -36,7 +36,7 @@ The CPU computes every pixel and writes it into a linear buffer the display alre
 | Pointer, select and paste in the console (gpm-style) | ✅ 2026-11-27 | ◐ trackpad in multitouch mode 2026-11-26; pointer not yet checked on screen | `drivers/simplefb/mouse.go` (commit 2026-11-26 12:05) |
 | Runtime panics and fault screens on the framebuffer | ✅ | ✅ 2026-11-27 18:42, 2026-12-01 06:12 (goroutine dumps on screen) | `screens/IMG_2351.JPG`, `IMG_2367..2371.JPG` |
 | The framebuffer as a `gpu.Display` (the console lends the screen to a compositor) | ✅ 2026-11-28 08:37 | ✅ 2026-12-01 14:47 (the desktop runs on it) | `drivers/simplefb/display.go`; `screens/IMG_2372.JPG` |
-| A full-screen program gives the screen back to the previous surface (the desktop) when it ends, not to the console | ✅ 2026-12-01 16:28 (after `gpu demo`) | ◐ same code (simplefb), not run natively | `TestDisplayRestoresPrevious` |
+| A full-screen program gives the screen back to the previous surface (the desktop) when it ends, not to the console | ✅ 2026-12-01 16:28 (after `gpu demo`) | ◐ same code (simplefb), not run natively | `TestDisplayRestoresPrevious` (deleted 2026-12-02: it used a fake) |
 | Tear-free updates (back buffer swapped at vsync) | ⬜ | ⬜ needs DCP (layer 2) | |
 
 ## Layer 2: display controller and hardware planes
@@ -49,8 +49,8 @@ The display controller is separate from the 3D GPU. It reads buffers from memory
 | Switching surfaces on screen (a page flip by another name: `SET_SCANOUT` to another resource) | ✅ 2026-11-27 | ⬜ | `gpu test`, the desktop |
 | The display follows the window: resize events, Retina full screen | ✅ 2026-11-29 | n/a | `Parallels.md` "The display follows the window" |
 | A background surface (the console) when nothing else is shown | ✅ 2026-11-29 | n/a | `drivers/virtio/gpu/background_test.go` |
-| **Hardware cursor plane** (virtio-gpu cursor queue): moving the pointer is one small command instead of a recomposite and upload | ◐ 2026-12-01 16:45: the device accepts the commands (`lsdev gpu0`: "hardware cursor commands"); `prlctl capture` doesn't show cursor planes, so it still needs a look at the Parallels window | ⬜ needs DCP | `TestCursor`, `TestHardwareCursor` |
-| DCP driver: RTKit display endpoint, `swap_submit` planes, vsync as a channel | n/a | ◐ built 2026-11-28 21:56, host-tested, never run (off: `enable dcp`) | `drivers/apple/dcp` |
+| **Hardware cursor plane** (virtio-gpu cursor queue): moving the pointer is one small command instead of a recomposite and upload | ◐ 2026-12-01 16:45: the device accepts the commands (`lsdev gpu0`: "hardware cursor commands"); `prlctl capture` doesn't show cursor planes, so it still needs a look at the Parallels window | ⬜ needs DCP | `TestCursor` (deleted 2026-12-02: it used a fake), `TestHardwareCursor` (deleted 2026-12-02: it used a fake) |
+| DCP driver: RTKit display endpoint, `swap_submit` planes, vsync as a channel | n/a | ◐ built 2026-11-28 21:56, fake-tested (tests deleted 2026-12-02), never run (off: `enable dcp`) | `drivers/apple/dcp` |
 | Vsync-driven presents (no tearing) | ⬜ (no vsync in virtio-gpu 2D) | ⬜ DCP | |
 | Brightness keys, 120 Hz ProMotion modes | n/a | ⬜ DCP | |
 | More than one plane per frame (direct scanout of a window) | ⬜ | ⬜ DCP | `pkg/compositor` has a plane planner; the backends offer one plane |
@@ -81,7 +81,7 @@ Apps can't safely share one framebuffer, so each draws into its own surface and 
 | Logo in the bar | ✅ 2026-12-01 09:46 | ✅ 2026-12-01 14:47 | commit 3cba8bd |
 | Copy and paste with the Mac's clipboard (`clipd`) | ✅ 2026-12-01 04:20 | n/a | commit 4c40804 |
 | Visual regression checks on every Parallels boot (`pdlook`: guest frame vs. what Parallels shows, layout findings) | ✅ 2026-11-29 10:28; 9 shots, 0 findings 2026-12-01 16:11 | n/a | `bin/parallels/look/latest/report.md` |
-| A tap of Command opens the menu; typing closes the menu or cheat sheet | ✅ 2026-12-01 16:50 (`look key super`, `look key a`) | ◐ same code, not run natively | `TestDesktopSuperTap` |
+| A tap of Command opens the menu; typing closes the menu or cheat sheet | ✅ 2026-12-01 16:50 (`look key super`, `look key a`) | ◐ same code, not run natively | `TestDesktopSuperTap` (deleted 2026-12-02: it used a fake) |
 | Workspaces 2–4 start with `top`, `lsdev`, `dmesg` (`desktop -a 0` skips them) | ✅ 2026-12-01 16:11 | ◐ not run natively | `08-workspace-2-empty.guest.png` (shows `top`) |
 | Hardware pointer used by the compositor when the display has one, software arrow otherwise | ◐ 2026-12-01 16:45 (see layer 2) | ✅ software arrow | `kernel/wm` `hwPointer` |
 | Direct scanout of a full-screen window to its own plane | ⬜ | ⬜ needs DCP planes | |
@@ -113,7 +113,7 @@ At the top, the CPU stops drawing and only records command buffers (state, geome
 | Milestone | Parallels | Native | Evidence |
 |---|---|---|---|
 | A 3D device to develop against | ⬜ Parallels exposes no virtio-gpu 3D (virgl/Venus) to godeep | n/a | |
-| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27 18:04, host-tested; on the Mac the handoff crashed the machine 2026-12-01, so it's off by default (`enable agx`) | `AGX.md`; progress log 2026-12-01 |
+| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27 18:04, fake-tested (tests deleted 2026-12-02); on the Mac the handoff crashed the machine 2026-12-01, so it's off by default (`enable agx`) | `AGX.md`; progress log 2026-12-01 |
 | AGX stage 2, firmware boot: RTKit over UAT, InitData, firmware log | n/a | ◐ built 2026-11-27, tested against a simulated firmware | `AGX.md` |
 | AGX stages 3–5: compute jobs, shaders, rendering, a GPU `gpu.Display` | n/a | ◐ scaffolding 2026-11-29 22:36, placeholder shaders | `drivers/apple/agx/display.go` |
 | A compute job runs on the GPU and writes a buffer | n/a | ⬜ | |

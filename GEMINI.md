@@ -74,7 +74,7 @@ make clean           # remove bin/
   - `dev/`: device manager (`devmgr`, supervised `drv/<name>` processes, `Needs` ordering, `Ready`/`Get`, backoff restart up to `MaxRestarts`, dynamic `d.Add` for bus drivers, `Node.Config`).
   - `irq/`: oneshot interrupt bridge (`Dispatch` masks until `line.Done()`), stats, latency probe support.
   - `dma/`: allocator outside Go heap (128 B min alignment, 16 KB for Apple DART), `PixelBuffer`, `IOMMU` interface.
-  - `mmio/`: `Regs` / `ByteRegs` interfaces (`Window` on bare metal, recording `Fake` for host tests).
+  - `mmio/`: `Regs` / `ByteRegs` interfaces (`Window` on bare metal; there is no fake: see No fake hardware).
   - `fdt/`, `adt/`: device-tree parsers (`ranges`, GIC interrupt cells, phandles, Apple Device Tree).
   - `pgtable/`: allocation-free 4-level 48-bit ARM64 page tables (runs before Go runtime).
   - `block/`: `block.Device`, `block.Writer`, GPT/MBR partitioning, write fence (`BasicDataFAT32("GODEEPDATA")`).
@@ -88,7 +88,7 @@ make clean           # remove bin/
 - `pkg/`: **Core Animation & compositor stack**:
   - `pkg/ca/`: retained layer tree (Model / Presentation / Render trees, transactions, animations, `Pixels`/`Backing` support).
   - `pkg/compositor/`: hybrid hardware/software plane planner (`DisplayBackend`, `GPUDisplayBackend` for single-plane `gpu.Display`, multi-plane promotion for Apple DCP).
-- `drivers/`: **portable drivers taking `mmio.Regs`, host-tested with `mmio.Fake` (no build tags)**.
+- `drivers/`: **portable drivers taking `mmio.Regs` (no build tags)**, tested on Parallels or the Mac only.
   - `arm/{pl011,pl031,pl061,smmuv3}`: UART, RTC, GPIO power button, SMMUv3.
   - `virtio/{mmio,pci,net,rng,p9,gpu}`: virtio-mmio & virtio-pci transports, NIC, RNG, 9P, 2D GPU.
   - `pci/`, `nvme/`, `sdhci/`: ECAM host bridge, polled NVMe (read & write), SDHCI.
@@ -118,13 +118,14 @@ make clean           # remove bin/
    - Register via `dev.Register` in board `init()`; implement `Run(ctx, *dev.Device)`; call `d.Ready(svc)` when operational.
    - Service interrupts via `<-line.C` followed by `line.Done()` (oneshot).
    - Use single 32-bit/64-bit atomic MMIO accesses (`mmio.Window` / `atomic.LoadUint32` / `StoreUint32`); never read-modify-write write-1-to-set/clear (W1S/W1C) registers.
-   - Put FDT/ADT resolution helpers in the driver package so they are host-tested, and pass results (or resolution errors) through `dev.Node.Config`.
-8. **Testing**:
-   - Run `make test` (`go vet ./... && go test ./...`).
-   - Stress-test concurrency, kernel, and driver changes with `go test -race -count=50 ./<pkg>`.
+   - Put FDT/ADT resolution helpers in the driver package, and pass results (or resolution errors) through `dev.Node.Config`.
+8. **No fake hardware**: Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress log (`tools/progress-log.sh`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+9. **Testing**:
+   - Run `make test` (`go run ./tools/nofakes`, `go vet ./...`, `go test ./...`).
+   - Stress-test pure-logic and concurrency changes with `go test -race -count=50 ./<pkg>`; hardware-facing code is tested on Parallels or the Mac only.
    - Verify bare-metal regressions with `make check-parallels` (and `make native` when targeting the Mac).
-9. **Append-only progress log**: `docs/TargetMyMacProgress.log` is strictly append-only. Add entries only via `tools/progress-log.sh`; never edit, rename, or delete it.
-10. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make check-parallels`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
+10. **Append-only progress log**: `docs/TargetMyMacProgress.log` is strictly append-only. Add entries only via `tools/progress-log.sh`; never edit, rename, or delete it.
+11. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make check-parallels`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
 
 ---
 

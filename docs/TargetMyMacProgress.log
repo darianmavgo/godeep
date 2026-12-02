@@ -250,3 +250,44 @@ whose results also go to dmesg and godeep/log.txt.
 Next boot: make native (normal, not safe mode); photo the selftest lines,
 or read GODEEPDATA/godeep/log.txt from macOS if the SSD comes up.
 
+=== 2026-12-02T12:00:47-0500 ===
+OMARCHY AS THE REFERENCE (tooling, 2026-12-02; not yet run on Omarchy).
+docs/mac/UseOmarchy.md. tools/omarchy (on GODEEPDATA via make omarchy-kit):
+setup.sh [--boot-trace|--undo] (tools, GODEEPDATA mount, kprobe_event= +
+dyndbg on the kernel command line for boot-time RTKit traces), capture.sh
+(dmesg, boot trace, device tree, bindings, /proc/interrupts x2, genpd/clk/
+regulators, buses, sensors, audio, DRM, Wi-Fi/BT, NVMe), trace.sh and
+scenarios.sh (brightness, audio, lid, power button, USB-C, Wi-Fi, camera,
+suspend). make linuxref (tools/linuxref): sanitized import to
+testdata/linuxref/, per-coprocessor traces in godeep's format,
+docs/mac/LinuxCoverage.md, rtkitdiff. godeep: godeep.rtkittrace streams every
+mailbox message to dmesg (asc.Mailbox.SetTrace, kernel/dev Device.Logf; dev
+failures/restarts now logged too), shell rtkit [-o], asctest.NewReplay and
+TestLinuxHandshakes (replays captured handshakes through kernel/rtkit; it
+names the 12-01 endpoint-map bug exactly when that bug is put back).
+Next: boot Omarchy, setup.sh --boot-trace, reboot, capture.sh boot,
+scenarios.sh, then make linuxref and rtkitdiff -dev smc.
+
+=== 2026-12-02T12:40:48-0500 ===
+NO FAKE HARDWARE (2026-12-02, by the user's decision: everything that stands
+in for hardware). Deleted: mmio.Fake, drivers/apple/asc/asctest (models and
+the Linux-trace replay harness), drivers/virtio/mmio/virtiotest,
+drivers/virtio/pci/legacytest, block.Mem (RAM disk; mkfs.sqlfs -ram and
+selftest SQLFS with it), the Omarchy kit's fake-root test mode, and every test
+using any of them: 61 test files deleted, 34 trimmed, ~13,000 lines.
+tools/fakem1n1 was already gone (2026-11-28). Enforced by tools/nofakes
+(make test, pre-commit); rule in CLAUDE.md, GEMINI.md, GROK.md; skill
+no-fakes for Claude, Grok and Antigravity (repo and user level).
+NOT TESTED AGAINST REAL HARDWARE NOW (docs/os/Testing.md has the table):
+- every Apple driver except board/applem1, simplefb, spi, spihid, gpio,
+  pmgr, wdt (run on the Mac) and spmi, fpwm (ready, not exercised); asc,
+  smc, ans, sart fail on the Mac; the rest never ran there
+- storage end to end: drivers/nvme, kernel/block, fs/fat, fs/ext4, fs/sqlfs,
+  pkg/sqlraw: no data disk on Parallels (attach refused 2026-12-01), the
+  Mac SSD doesn't start yet; sqlfs crash safety unverified
+- drivers/arm/pl061 power button, drivers/hda sound output on Parallels
+- kernel/rtkit against a real coprocessor (protocol and encodings)
+Still real: Parallels boot and make check (pgtable, GIC irq, mmio, virtio
+gpu/net/rng, pl011 input, simplefb, wm, compositor, gpu drawing, netstack,
+selftest); pure-logic host tests.
+

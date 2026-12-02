@@ -159,7 +159,7 @@ The cheaper middle step is an **in-kernel GDB stub**, `kernel/gdbstub`, serving 
 
 ## 2. `go test` × godeep
 
-Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Portable packages are tested against fakes (`mmio.Fake`, device models). The board code and anything tagged `godeep` never run under test.
+Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Only pure-logic packages are tested on the host; there are no device fakes (`docs/os/Testing.md`). The board code and anything tagged `godeep` never run under test.
 
 ### 2.1 The obstacle
 

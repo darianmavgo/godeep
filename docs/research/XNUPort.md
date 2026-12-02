@@ -93,7 +93,7 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
 - **Assessment:** Strict downgrade for godeep. Go's standard library + gVisor `pkg/tcpip` + `x/crypto/ssh` already deliver working TCP/IP, DHCP/DNS/HTTPS, SSH/SFTP, writable FAT/9P/memfs, and dynamic WASI programs in pure Go, tested in seconds on the host. Even XNU's own `bsd/vfs` lacks APFS.
 
 ### 3.5 Testing & dev loop (`make test`, `make hot`, `make check`)
-- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and runs 50× under `go test -race` against `mmio.Fake`, followed by `make check` on Parallels (serial-port steps, ssh, desktop screenshots).
+- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and pure logic runs 50× under `go test -race`, drivers are tested on real hardware only (`docs/os/Testing.md`), with `make check` on Parallels (serial-port steps, ssh, desktop screenshots).
 - **If ported from XNU:** XNU's deep coupling between `osfmk`, `bsd`, and `iokit` (global locks, per-CPU structs, hardware `pmap` assumptions) makes host-side unit testing with `-race` dramatically harder. Preserving godeep's strict `kernel/` vs. `board/` separation is a major advantage over XNU's layout.
 
 ---
@@ -132,7 +132,7 @@ Everything above that (`kernel/proc`, `kernel/vfs`, `apps/sh`, and the single-ad
 ## 6. Bottom line for godeep's roadmap
 
 You made the right call starting `godeep` the way you did:
-1. **Keep the current architecture** — single-address-space Go kernel on `GOOS=godeep`, `board/virt` + `board/applem1`, `kernel/fdt`, `drivers/*` host-tested with `mmio.Fake`, gVisor `net/netstack`.
+1. **Keep the current architecture** — single-address-space Go kernel on `GOOS=godeep`, `board/virt` + `board/applem1`, `kernel/fdt`, `drivers/*` tested on Parallels and the Mac, gVisor `net/netstack`.
 2. **Use Asahi Linux + m1n1 as the primary reference for M1 peripherals** (Track 2 milestones **N3–N8** in [`TargetMyMac.md`](../mac/TargetMyMac.md)), because open-source XNU does not contain those drivers.
 3. **Keep a local checkout of `apple-oss-distributions/xnu` handy as a secondary reference** for:
    - Apple Silicon CPU/UART/FIQ/SMP quirks (`osfmk/arm64/`, `pexpert/`), and

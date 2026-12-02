@@ -1,15 +1,10 @@
 package pcie
 
 import (
-	"context"
-	"strings"
 	"testing"
-	"time"
 
-	"godeep/drivers/apple/gpio"
 	"godeep/drivers/pci"
 	"godeep/kernel/fdt"
-	"godeep/kernel/mmio"
 )
 
 // tree is the M1 Pro's pcie0 as Asahi's t600x-die0.dtsi and
@@ -133,133 +128,6 @@ func TestConfigFromFDT(t *testing.T) {
 	}
 }
 
-// portModel is a port and its PHY: refclk requests are acknowledged,
-// the port is ready once PERST# is off, the link trains when started, and
-// only the first 16 RID2SID slots hold a value.
-func portModel() (port, phy *mmio.Fake) {
-	port, phy = mmio.NewFake(), mmio.NewFake()
-	phy.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
-		if off == PHY_LANE_CFG {
-			if v&PHY_LANE_CFG_REFCLK0REQ != 0 {
-				v |= PHY_LANE_CFG_REFCLK0ACK
-			}
-			if v&PHY_LANE_CFG_REFCLK1REQ != 0 {
-				v |= PHY_LANE_CFG_REFCLK1ACK
-			}
-			f.Set(off, v)
-			return true
-		}
-		return false
-	}
-	port.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool {
-		switch {
-		case off == PORT_PERST && v&PORT_PERST_OFF != 0:
-			f.Set(PORT_STATUS, PORT_STATUS_READY)
-		case off == PORT_LTSSMCTL && v&PORT_LTSSMCTL_START != 0:
-			f.Set(PORT_LINKSTS, PORT_LINKSTS_UP)
-		case off >= PORT_RID2SID+4*16 && off < PORT_RID2SID+4*maxRID2SID:
-			return true // read as zero, writes ignored
-		}
-		return false
-	}
-	return port, phy
-}
-
-type fakeSMC struct{ writes map[string]uint32 }
-
-func (s *fakeSMC) WriteU32(_ context.Context, key string, v uint32) error {
-	s.writes[key] = v
-	return nil
-}
-
-func fastTimings(t *testing.T) {
-	old := []time.Duration{pwrenDelay, perstDelay}
-	pwrenDelay, perstDelay = time.Millisecond, time.Millisecond
-	t.Cleanup(func() { pwrenDelay, perstDelay = old[0], old[1] })
-}
-
-func TestPortBringUp(t *testing.T) {
-	fastTimings(t)
-	port, phy := portModel()
-	gpioRegs := mmio.NewFake()
-	p := &portState{Port: Port{Index: 0, PowerKey: "gP0d", SID: 1}, r: port, phy: phy}
-	p.resets = []resetPin{{b: gpioBlock(gpioRegs), pin: 4, activeLow: true}}
-	smc := &fakeSMC{writes: map[string]uint32{}}
-	info, err := p.setup(context.Background(), smc, 32)
-	if err != nil {
-		t.Fatalf("setup: %v (%s)", err, info)
-	}
-	if smc.writes["gP0d"] != smcGPIOOutput|1 {
-		t.Errorf("pwren: %#x", smc.writes["gP0d"])
-	}
-	if !strings.Contains(info, "16 RID/SID slots") || !strings.Contains(info, "link up after") {
-		t.Errorf("info %q", info)
-	}
-	if gpioRegs.Get(4*4)&1 != 1 {
-		t.Error("PERST# still asserted (pin low)")
-	}
-	// PERST# went low (asserted) before it went high.
-	sawLow := false
-	for _, a := range gpioRegs.Log() {
-		if a.Write && a.Off == 16 && a.Val&1 == 0 {
-			sawLow = true
-		}
-		if a.Write && a.Off == 16 && a.Val&1 == 1 && !sawLow {
-			t.Fatal("PERST# deasserted before it was asserted")
-		}
-	}
-	if port.Get(PORT_MSIADDR) != DoorbellAddr || port.Get(PORT_MSICFG) != 5<<PORT_MSICFG_L2NUM|PORT_MSICFG_EN {
-		t.Errorf("MSI: addr %#x cfg %#x", port.Get(PORT_MSIADDR), port.Get(PORT_MSICFG))
-	}
-	if err := p.mapRID(0x100); err != nil {
-		t.Fatal(err)
-	}
-	if got := port.Get(PORT_RID2SID); got != PORT_RID2SID_VALID|1<<PORT_RID2SID_SID|0x100 {
-		t.Errorf("RID2SID[0] = %#x", got)
-	}
-	for i := 1; i < 16; i++ {
-		if err := p.mapRID(uint16(0x100 + i)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := p.mapRID(0x200); err == nil {
-		t.Error("17th mapping succeeded with 16 slots")
-	}
-}
-
-func TestPortAlreadyUp(t *testing.T) {
-	port, phy := portModel()
-	port.Set(PORT_LINKSTS, PORT_LINKSTS_UP)
-	p := &portState{Port: Port{PowerKey: "gP0d"}, r: port, phy: phy}
-	info, err := p.setup(context.Background(), nil, 32) // no SMC needed
-	if err != nil || !strings.Contains(info, "already up") {
-		t.Fatalf("%v %q", err, info)
-	}
-	for _, a := range port.Log() {
-		if a.Write && (a.Off == PORT_PERST || a.Off == PORT_LTSSMCTL) {
-			t.Fatalf("touched %#x on a link that was up", a.Off)
-		}
-	}
-}
-
-func TestPortLinkTimeout(t *testing.T) {
-	fastTimings(t)
-	old := linkTimeout
-	linkTimeout = 5 * time.Millisecond
-	defer func() { linkTimeout = old }()
-	port, phy := portModel()
-	port.OnWrite = func(f *mmio.Fake, off uint64, v uint32) bool { // never trains
-		if off == PORT_PERST && v&PORT_PERST_OFF != 0 {
-			f.Set(PORT_STATUS, PORT_STATUS_READY)
-		}
-		return false
-	}
-	p := &portState{r: port, phy: phy}
-	if _, err := p.setup(context.Background(), nil, 32); err == nil {
-		t.Fatal("setup succeeded without a link")
-	}
-}
-
 func TestMSIPool(t *testing.T) {
 	m := newMSI(1581, 32)
 	addr, data, irqs, err := m.Alloc(1)
@@ -290,5 +158,3 @@ func TestRootPortRID(t *testing.T) {
 		t.Fatal("root port or RID")
 	}
 }
-
-func gpioBlock(r mmio.Regs) gpio.Block { return gpio.Block{R: r} }

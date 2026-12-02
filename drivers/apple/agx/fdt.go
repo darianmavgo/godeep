@@ -16,6 +16,7 @@ type Config struct {
 	ASC, SGX    uint64 // "asc" (coprocessor control) and "sgx" (GPU) windows
 	Mailbox     uint64
 	MailboxIRQs []int
+	Trace       bool          // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 	Power       []pmgr.Domain // parents first
 	// Regions iBoot set up and m1n1 copied into the tree.
 	Handoff, TTBs, PageTables Region

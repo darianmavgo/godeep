@@ -603,7 +603,7 @@ kernel/              portable core: never imports board/*
   cap/, netdev/      capability interfaces (cap.Net) and NIC abstraction
   input/, klog/      HID/pointer events, keymaps, 64 KB kernel log ring
   rtkit/             Apple RTKit coprocessor protocol engine
-drivers/             portable host-tested drivers (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, parallels/fwcfg)
+drivers/             portable drivers, tested on Parallels or the Mac (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, parallels/fwcfg)
 fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (read/write), rofs
 net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
 apps/                initd, sh (shell + builtins + desktop), sshd (SSH + SFTP v3), coreutils, edit, gocmd, gofar, hello

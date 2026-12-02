@@ -32,7 +32,7 @@ Native Mac status and plan: `docs/mac/NativeMac.md`. Original design: `docs/os/a
 ## Build
 
 ```
-make test              # go vet ./... && go test ./... on the host (core packages must stay host-buildable)
+make test              # tools/nofakes, go vet ./... && go test ./... on the host (core packages must stay host-buildable)
 make macapp            # build ./bin/darwin-arm64/godeep-hosted and run the kernel as a normal process
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
@@ -55,12 +55,12 @@ Full package/driver/tool tour: **`docs/os/Layout.md`** (read it before working i
 
 - `cmd/godeep/` bare-metal entry, `cmd/godeep-hosted/` host entry
 - `kernel/…` portable core, **no board imports** (`proc`, `tty`, `ipc`, `dev`, `irq`, `dma`, `vfs`, `cap`, `klog`, `pstore`, `wm`, `vt`, …)
-- `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/os/DriverModel.md`)
+- `drivers/<vendor>/<device>` portable drivers on `mmio.Regs` (see `docs/os/DriverModel.md`); tested on Parallels or the Mac, never against fake hardware
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
 - `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
 - `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
-- `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, …)
+- `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, omarchy + linuxref for the Mac: `docs/mac/UseOmarchy.md`, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check
 
 ## Rules
@@ -70,7 +70,8 @@ Full package/driver/tool tour: **`docs/os/Layout.md`** (read it before working i
 - There are no global mutable namespaces. Authority comes only from capabilities passed to a Proc.
 - Prefer channels and ownership (one goroutine owns the state) over shared memory with mutexes.
 - Platform-specific code lives only in `board/*`, behind `//go:build godeep` / `!godeep`.
-- New core code needs host unit tests, run repeatedly with the race detector (`go test -race -count=50`). Repetition found most of the bugs so far.
+- **No fake hardware.** Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress log (`tools/progress-log.sh`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+- Pure-logic code gets host unit tests, run repeatedly with the race detector (`go test -race -count=50`). Repetition found most of the bugs so far. Hardware-facing code is tested only on Parallels or the Mac.
 - Drivers: one goroutine owns the device; register with `dev.Register` from `init()`; implement `Run(ctx, d)`; call `d.Ready(svc)`; service interrupts with `<-line.C` then `line.Done()`.
 - Device registers: single 32-bit `atomic.Load/StoreUint32` accesses (HVF can't decode paired MMIO). Never read-modify-write a write-1-to-set/clear register.
 

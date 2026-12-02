@@ -52,6 +52,7 @@ type Config struct {
 	DARTStream   int
 	Power        []pmgr.Domain
 	MailboxIRQs  []int
+	Trace        bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 }
 
 // ConfigFromFDT resolves an apple,t6000-isp / isp,h13-generic node.
@@ -253,6 +254,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			alloc = alloc.Translated(IOVABase)
 		}
 		mb := asc.New(regs(c.Mailbox))
+		if c.Trace {
+			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+		}
 		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "isp mailbox")
 		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
 		rk := rtkit.New("isp", mb, alloc, nil)

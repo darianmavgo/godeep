@@ -49,15 +49,15 @@ type I2CConfig struct {
 // ---- TI TAS2764 Speaker Amplifier (Linux sound/soc/codecs/tas2764.c) ----
 
 const (
-	tasRegPage    = 0x00
-	tasRegSWReset = 0x01
-	tasRegPwrCtl  = 0x02 // bits [1:0]: 0=active, 1=mute, 2=shutdown
+	tasRegPage     = 0x00
+	tasRegSWReset  = 0x01
+	tasRegPwrCtl   = 0x02 // bits [1:0]: 0=active, 1=mute, 2=shutdown
 	tasRegPBConfig = 0x03
-	tasRegTDMCfg0 = 0x08
-	tasRegTDMCfg1 = 0x09 // RX slot offset
-	tasRegTDMCfg2 = 0x0a // word/slot width
-	tasRegDVC     = 0x1a // digital volume (0x00=0dB, 0xc8=-100dB, 0xc9=mute)
-	tasRegIntLive = 0x24
+	tasRegTDMCfg0  = 0x08
+	tasRegTDMCfg1  = 0x09 // RX slot offset
+	tasRegTDMCfg2  = 0x0a // word/slot width
+	tasRegDVC      = 0x1a // digital volume (0x00=0dB, 0xc8=-100dB, 0xc9=mute)
+	tasRegIntLive  = 0x24
 
 	tasPwrActive   = 0x00
 	tasPwrMute     = 0x01
@@ -249,6 +249,7 @@ type AOPConfig struct {
 	CPU, Mailbox uint64
 	Power        []pmgr.Domain
 	MailboxIRQs  []int
+	Trace        bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 }
 
 // AOPConfigFromFDT resolves an AOP audio node.
@@ -432,6 +433,9 @@ func aopDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			}
 		}
 		mb := asc.New(regs(c.Mailbox))
+		if c.Trace {
+			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+		}
 		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "aop mailbox")
 		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
 		rk := rtkit.New("aop-audio", mb, d.DMA, nil)
