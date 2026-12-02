@@ -110,7 +110,7 @@ Your custom OS implements two layers on the Application Processor side:
 
 In short, Apple's RTKit acts as the server on each coprocessor, and `godeep` implements the client protocol to drive it.
 
-> **Status in godeep:** Implemented in [`kernel/rtkit/`](../kernel/rtkit/), [`drivers/apple/asc/`](../drivers/apple/asc/), [`drivers/apple/smc/`](../drivers/apple/smc/), [`drivers/apple/ans/`](../drivers/apple/ans/), and [`drivers/apple/agx/`](../drivers/apple/agx/).
+> **Status in godeep:** Implemented in [`kernel/rtkit/`](../../kernel/rtkit/), [`drivers/apple/asc/`](../../drivers/apple/asc/), [`drivers/apple/smc/`](../../drivers/apple/smc/), [`drivers/apple/ans/`](../../drivers/apple/ans/), and [`drivers/apple/agx/`](../../drivers/apple/agx/).
 
 ---
 
@@ -139,7 +139,7 @@ Per Asahi Linux's security model documentation:
 
 ### 2.2 Can godeep skip Linux FDT and use Apple's native Device Tree (ADT)?
 
-Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, Parallels `virt` and `efiboot` on one shared [`kernel/fdt`](../kernel/fdt/) parser).
+Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, Parallels `virt` and `efiboot` on one shared [`kernel/fdt`](../../kernel/fdt/) parser).
 
 ---
 
@@ -151,14 +151,14 @@ Apple Silicon does not place DRAM at `0x0`:
 
 A bare-metal kernel must never assume DRAM starts at low 32-bit addresses—it needs 4-level 48-bit ARM64 stage-1 page tables and a Go runtime heap address space (`heapAddrBits >= 41`) large enough to cover 1 TB+ physical addresses, validated dynamically against the device tree.
 
-> **Status in godeep:** Implemented with 4-level 48-bit page tables in [`kernel/pgtable/`](../kernel/pgtable/), `heapAddrBits = 41` (covering up to 2 TiB with 64 MiB arenas) in `GOOS=godeep`, and dynamic memory-layout verification in [`board/applem1/`](../board/applem1/).
+> **Status in godeep:** Implemented with 4-level 48-bit page tables in [`kernel/pgtable/`](../../kernel/pgtable/), `heapAddrBits = 41` (covering up to 2 TiB with 64 MiB arenas) in `GOOS=godeep`, and dynamic memory-layout verification in [`board/applem1/`](../../board/applem1/).
 
 ---
 
 ### 2.4 Can protobuf be used at the kernel level for Apple Silicon I/O?
 
 - **At the hardware/firmware boundary — No:** Raw Apple Silicon I/O uses fixed binary layouts: MMIO registers, 128-bit RTKit mailbox messages, and DMA ring descriptors. Protobuf cannot replace those wire formats.
-- **For internal `godeep` IPC — Yes (with caveats):** Protobuf can define schemas for kernel-to-driver or process-to-driver messaging. For latency-sensitive hot paths, avoid per-message heap allocations by using pre-allocated buffers, zero-allocation codecs, or typed Go structs over channels (the approach `godeep` uses in [`kernel/ipc/`](../kernel/ipc/)).
+- **For internal `godeep` IPC — Yes (with caveats):** Protobuf can define schemas for kernel-to-driver or process-to-driver messaging. For latency-sensitive hot paths, avoid per-message heap allocations by using pre-allocated buffers, zero-allocation codecs, or typed Go structs over channels (the approach `godeep` uses in [`kernel/ipc/`](../../kernel/ipc/)).
 
 ---
 
@@ -166,7 +166,7 @@ A bare-metal kernel must never assume DRAM starts at low 32-bit addresses—it n
 
 Yes. Booting with conservative defaults (e.g., 1 core, experimental hardware held back) and exposing interactive console commands to bring up subsystems on demand is a great pattern for bare-metal bring-up and bisecting hardware hangs.
 
-> **Status in godeep:** Implemented via `enable smp`, `enable agx`, etc. in [`apps/sh/enable.go`](../apps/sh/enable.go), [`board/applem1/features.go`](../board/applem1/), and [`board/virt/`](../board/virt/).
+> **Status in godeep:** Implemented via `enable smp`, `enable agx`, etc. in [`apps/sh/enable.go`](../../apps/sh/enable.go), [`board/applem1/features.go`](../../board/applem1/), and [`board/virt/`](../../board/virt/).
 
 ---
 
@@ -179,7 +179,7 @@ Go does not expose general goroutine-local storage (GLS). There are three practi
 2. **Runtime `g` field (custom runtime):** Add a `pid uint64` (or `*Proc`) field directly to `runtime.g` (`runtime/runtime2.go`) inherited in `newproc`.
 3. **Process table data structure:** A mutex-protected table (`map[int]*Proc` or fixed-size array) tracking PID, parent PID, root `context.CancelFunc`, state, stdio, capabilities (`*vfs.NS`, `cap.Net`, IPC ports), and resource limits.
 
-> **Status in godeep:** Implemented in [`kernel/proc/`](../kernel/proc/) using `proc.Proc`, `p.Go(fn)` with `pprof` labels (`pid`/`proc`) for accounting and panic containment, and `proc.Snapshot()`.
+> **Status in godeep:** Implemented in [`kernel/proc/`](../../kernel/proc/) using `proc.Proc`, `p.Go(fn)` with `pprof` labels (`pid`/`proc`) for accounting and panic containment, and `proc.Snapshot()`.
 
 ---
 
@@ -261,7 +261,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 
 ### 5.1 One Parallels target, two boot policies
 
-There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
+There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/tooling/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
 
 ---
 
@@ -281,7 +281,7 @@ No official public low-level API exists for the Apple Neural Engine—**not even
 Targeting standard `arm64`/`aarch64` preserves the entire ARMv8 base ISA, NEON/AdvSIMD, crypto extensions, standard stage-1 MMU page tables, and portability across Parallels `virt`, Parallels, and Apple Silicon. What you give up unless you opt in:
 
 - **AMX (Apple Matrix Coprocessor):** Undocumented Apple-only matrix tile instructions built into every P- and E-core (the source of Accelerate/BLAS's huge matrix-multiply speedup).
-- **16 KB page tables (vs. 4 KB):** Apple Silicon's TLBs are tuned for 16 KB translation granules (4× larger TLB reach and shallower walks than 4 KB). Apple Silicon *does* support 4 KB granules in EL1—which `godeep` uses today so [`kernel/pgtable/`](../kernel/pgtable/) works uniformly across Parallels, Parallels, and M1.
+- **16 KB page tables (vs. 4 KB):** Apple Silicon's TLBs are tuned for 16 KB translation granules (4× larger TLB reach and shallower walks than 4 KB). Apple Silicon *does* support 4 KB granules in EL1—which `godeep` uses today so [`kernel/pgtable/`](../../kernel/pgtable/) works uniformly across Parallels, Parallels, and M1.
 - **Apple TSO (Total Store Order) mode:** A proprietary `ACTLR_EL1` bit enabling x86-like memory ordering (used by Rosetta 2).
 - **ARMv8.4/8.5-A instructions if building with Go's default `GOARM64=v8.0`:** LSE atomics (`LDADD`/`CAS`), dot-product (`UDOT`/`SDOT`), FP16, Pointer Authentication (`PAC`), and Branch Target Identification (`BTI`). M1 implements ARMv8.5-A (without SVE/MTE), so raising `GOARM64=v8.4` or `v8.5` recovers standard ARM extensions without breaking portability on modern v8.4+ hosts.
 - **Apple-proprietary system registers (`IMPDEF` / `HID*` / Apple PMU / fast IPI):** Core microarchitecture tuning, hardware performance counters (`PMCR0`), and Apple's fast IPI registers (`IPI_RR_LOCAL`/`GLOBAL`).
@@ -308,7 +308,7 @@ This is a great reference if `godeep` later adds E-cluster vs. P-cluster `P` run
 The clearest open references for implementing an RTKit client are:
 - **Linux mainline / Asahi Linux:** `drivers/soc/apple/rtkit.c`, `drivers/soc/apple/rtkit-internal.h`, and `drivers/mailbox/apple-mailbox.c`.
 - **Asahi `m1n1`:** `src/rtkit.c` and `src/asc.c` (minimal bare-metal C, closest to `godeep`'s design).
-- **`godeep` itself:** [`kernel/rtkit/`](../kernel/rtkit/) and [`drivers/apple/asc/`](../drivers/apple/asc/).
+- **`godeep` itself:** [`kernel/rtkit/`](../../kernel/rtkit/) and [`drivers/apple/asc/`](../../drivers/apple/asc/).
 
 ---
 
@@ -317,7 +317,7 @@ The clearest open references for implementing an RTKit client are:
 Network orchestration operates in the microsecond–millisecond range behind an OS kernel that abstracts interrupts, virtual memory, and DMA. Low-level hardware orchestration runs into several friction points with stock Go:
 1. **GC latency & ISR constraints:** Hard real-time interrupt handlers and microsecond hardware loops cannot tolerate GC write barriers, stack splits, or heap allocation (`//go:nosplit` forbids allocations and interface calls).
 2. **Missing bare-metal language ergonomics:** Stock Go has no `volatile` MMIO qualifier, no inline assembly inside `.go` files (requiring separate Plan 9 `.s` files), no packed register bitfield types, and assumes a host OS for threads/signals/memory (`godeep` maintains a custom Go fork, `goos-godeep-goarch-arm64`, to bridge this).
-3. **DMA & memory ownership:** Go's GC owns the Go heap; device-visible buffers must live in a separate unmanaged DMA pool with explicit physical/IOVA lifetimes and cache coherency ([`kernel/dma/`](../kernel/dma/)).
+3. **DMA & memory ownership:** Go's GC owns the Go heap; device-visible buffers must live in a separate unmanaged DMA pool with explicit physical/IOVA lifetimes and cache coherency ([`kernel/dma/`](../../kernel/dma/)).
 4. **Runtime footprint:** A Go runtime + scheduler + GC costs several megabytes of RAM and binary size—negligible on a 16 GB Mac, impossible on 64 KB microcontrollers where C and Rust dominate.
 5. **Ecosystem inertia:** Decades of C/C++ (and now Rust) driver codebases, vendor SDKs, and static analysis tools.
 
@@ -336,7 +336,7 @@ They were removed on 2026-11-28. The core kernel never depended on them. What we
 Apple Silicon gives you MMU permissions (`WXN`/`PAN`/`PXN`), Pointer Authentication (`PAC`), DART/SART IOMMU isolation, SEP, and verified boot; Go gives you bounds checks, type safety, and garbage-collected heap lifetimes. Even with both combined, six real risk classes remain:
 
 1. **Data races in Go:** Go does not prevent data races at compile time. Unsynchronized concurrent writes to multi-word values (slices, interfaces, maps) can tear headers/pointers and break Go's memory safety at runtime (which is why `go test -race -count=50` is mandatory for kernel/driver code).
-2. **The `unsafe` & assembly Trusted Computing Base (TCB):** [`arch/arm64/`](../arch/arm64/), [`board/*`](../board/), [`kernel/mmio/`](../kernel/mmio/), [`kernel/dma/`](../kernel/dma/), [`kernel/pgtable/`](../kernel/pgtable/), and the `GOOS=godeep` runtime bypass Go's type system. A single bad address or missing cache/barrier op (`DC CIVAC` / `DSB`) can corrupt arbitrary RAM.
+2. **The `unsafe` & assembly Trusted Computing Base (TCB):** [`arch/arm64/`](../../arch/arm64/), [`board/*`](../../board/), [`kernel/mmio/`](../../kernel/mmio/), [`kernel/dma/`](../../kernel/dma/), [`kernel/pgtable/`](../../kernel/pgtable/), and the `GOOS=godeep` runtime bypass Go's type system. A single bad address or missing cache/barrier op (`DC CIVAC` / `DSB`) can corrupt arbitrary RAM.
 3. **DMA & hardware/firmware bugs outside Go's GC:** DMA buffers live outside the Go heap and are freed manually (`buf.Free()`). Freeing a buffer while a device still holds its descriptor causes DMA use-after-free, and misconfigured DART/SART tables can let peripherals overwrite kernel memory.
 4. **Availability / resource exhaustion:** Memory safety does not prevent goroutine leaks, deadlocks, livelocks, or unbounded allocations causing an OOM crash of the entire single-address-space kernel.
 5. **Single-address-space blast radius:** Without per-process `TTBR0_EL1` page tables, an unrecovered panic in a third-party goroutine (spawned with bare `go` instead of `p.Go`) or a runtime `throw` kills the whole OS, and kernel secrets in RAM are not hardware-isolated from arbitrary native code (unless isolated via WASI or separate address spaces).
@@ -351,14 +351,14 @@ Go's goroutine & calling ABI (`ABIInternal` on ARM64) is the contract between th
 - **Register calling convention (`ABIInternal`, Go 1.18+):** Passes up to 16 integer arguments in `R0–R15` and 16 FP arguments in `F0–F15` (whereas `ABI0` passes arguments on the stack and is used across Go↔assembly boundaries).
 - **Growable contiguous stacks & preemption check:** Function prologues check `SP <= g.stackguard0`. If triggered, the function enters `runtime.morestack` to either allocate a larger stack and copy/adjust pointers, or yield if the runtime set `stackguard0 = stackPreempt` to request preemption.
 - **Liveness / pointer stack maps & async safe points:** The compiler emits metadata at call sites and async-preemption points telling the GC which stack slots and registers hold live pointers.
-- **Write barriers & `//go:nosplit`:** Heap pointer stores emit GC write-barrier checks. Low-level exception/IRQ handlers (`//go:nosplit`, such as [`arch/arm64/`](../arch/arm64/) and `preempt_godeep_arm64.s`) must preserve `R28`, avoid stack growth, and strictly respect `ABIInternal` register spill/save conventions.
+- **Write barriers & `//go:nosplit`:** Heap pointer stores emit GC write-barrier checks. Low-level exception/IRQ handlers (`//go:nosplit`, such as [`arch/arm64/`](../../arch/arm64/) and `preempt_godeep_arm64.s`) must preserve `R28`, avoid stack growth, and strictly respect `ABIInternal` register spill/save conventions.
 
 ---
 
 ### 6.9 Can we make the VFS the real filesystem backing Go's `os` and `io/fs`?
 
 **Yes—and `godeep` is already halfway there.**
-- Today [`kernel/vfs/`](../kernel/vfs/) (`*vfs.NS`) implements Go's `io/fs.FS` plus `vfs.Writable` across `ram:` (`memfs`), `fat`, `ext4`, `ninep`, `proc:`, and `sys:` with per-`Proc` capability passing (`VOLUME:PATH`).
+- Today [`kernel/vfs/`](../../kernel/vfs/) (`*vfs.NS`) implements Go's `io/fs.FS` plus `vfs.Writable` across `ram:` (`memfs`), `fat`, `ext4`, `ninep`, `proc:`, and `sys:` with per-`Proc` capability passing (`VOLUME:PATH`).
 - To make standard Go `os.Open`, `os.Create`, `os.Stat`, `os.ReadDir`, etc. work transparently against `kernel/vfs`, wire `GOOS=godeep`'s `syscall` file hooks (`open`, `read`, `write`, `close`, `stat`, `getdents`, `unlink`, `mkdir`, `rename`) in `goos-godeep-goarch-arm64` to call a registered kernel VFS backend—ideally resolving the calling goroutine's `*proc.Proc` namespace (via a `g`-attached handle or fallback root namespace).
 - **Payoff:** Unmodified Go standard library code and native Go tools (`cmd/compile`, `cmd/go`, user programs) can use standard `os.*` directly on top of `godeep`'s capability-isolated VFS with no WASI translation layer.
 
@@ -384,7 +384,7 @@ This is a clean, idiomatic storage design for `godeep`—distinct from Go's RAM 
 - **Architecture:** Build a **log-structured / copy-on-write (CoW) / content-addressed object store** (in the spirit of LFS, ZFS, or Plan 9's Venti/Fossil) that appends immutable extents sequentially to NVMe and commits atomic root pointers.
 - **Background SSD GC `Proc`:** A supervised kernel `Proc` periodically walks live root snapshots, marks reachable extents, compacts sparse segments, and issues **NVMe Dataset Management (`DSM` / `Deallocate` / `TRIM`)** commands for dead LBA ranges to ANS2.
 - **Why it pairs well with Apple Silicon ANS2:** Sequential writes plus explicit `Deallocate` align with NAND erase blocks and ANS2's internal FTL, cutting write amplification while giving `godeep` crash-safe atomic snapshots and deduplication.
-- **What `godeep` needs to enable it:** [`drivers/apple/ans/`](../drivers/apple/ans/) and [`drivers/nvme/`](../drivers/nvme/) already implement NVMe block read/write ([`kernel/block/`](../kernel/block/)); adding a `Discard(lba, count)` / NVMe `DSM` (`opcode 0x09`, `AD` attribute) method to `block.Writer` provides the hardware hook.
+- **What `godeep` needs to enable it:** [`drivers/apple/ans/`](../../drivers/apple/ans/) and [`drivers/nvme/`](../../drivers/nvme/) already implement NVMe block read/write ([`kernel/block/`](../../kernel/block/)); adding a `Discard(lba, count)` / NVMe `DSM` (`opcode 0x09`, `AD` attribute) method to `block.Writer` provides the hardware hook.
 
 ---
 
@@ -395,11 +395,11 @@ This is a clean, idiomatic storage design for `godeep`—distinct from Go's RAM 
 To boot directly from `iBoot2` (blessed via `kmutil configure-boot -c <macho>` in macOS Recovery, the exact same hook Asahi uses to install `m1n1`), `board/applem1` would have to supply everything `m1n1` currently handles:
 1. **Mach-O (`MH_EXECUTE`) packaging:** Wrap `godeep` with a Mach-O header and `LC_SEGMENT_64` / `LC_UNIXTHREAD` load commands instead of a Linux ARM64 `Image` header.
 2. **Apple `boot_args` in `x0`:** Decode XNU's `boot_args` struct directly (DRAM base/size, framebuffer geometry, command line, and pointer/size of the binary **Apple Device Tree (ADT)**).
-3. **Native ADT parser:** Parse Apple's binary ADT format directly (now implemented in [`kernel/adt/`](../kernel/adt/)).
+3. **Native ADT parser:** Parse Apple's binary ADT format directly (now implemented in [`kernel/adt/`](../../kernel/adt/)).
 4. **Early Apple Silicon bring-up:** CPU `HID*` errata/chicken bits, enabling EL1 timer/FP/PMU access, and starting secondary cores via Apple PMGR CPU-start registers instead of `m1n1`'s spin table.
 5. **Loss of `m1n1`'s dev/debug safety net:** Without `m1n1`, you lose 2-second tethered USB-C kernel reloading (proxy/chainload) and `m1n1`'s EL2 hypervisor for tracing hardware faults.
 
-**Recommended path:** Keep `m1n1` as the boot/debug loader while bringing up Apple Silicon drivers, and treat direct `iBoot2` Mach-O + [`kernel/adt/`](../kernel/adt/) boot as an optional "zero-dependency native" milestone once hardware bring-up is mature.
+**Recommended path:** Keep `m1n1` as the boot/debug loader while bringing up Apple Silicon drivers, and treat direct `iBoot2` Mach-O + [`kernel/adt/`](../../kernel/adt/) boot as an optional "zero-dependency native" milestone once hardware bring-up is mature.
 
 ---
 
@@ -409,7 +409,7 @@ Not having to touch or replace iBoot's pre-loaded firmware is a major advantage 
 - **Instant display (`DCP`):** The 3456×2234 Liquid Retina XDR panel is already initialized and scanning out from frame 1.
 - **Safe storage (`ANS2`):** Raw NAND FTL, wear leveling, bad-block management, and encryption stay safely inside Apple's verified firmware.
 - **Hardware safety (`SMC` & `PMP`):** Power rails, battery protection, thermal limits, and fans are already guarded, making it very hard for an experimental kernel to damage hardware.
-- **Minimal kernel surface:** `godeep` only needs a clean RTKit client ([`kernel/rtkit/`](../kernel/rtkit/)) talking mailbox RPCs to already-booted coprocessors.
+- **Minimal kernel surface:** `godeep` only needs a clean RTKit client ([`kernel/rtkit/`](../../kernel/rtkit/)) talking mailbox RPCs to already-booted coprocessors.
 
 ---
 
@@ -447,11 +447,11 @@ The split follows **boot necessity vs. size, churn, and OS-driver coupling**:
 - **Inside `godeep` (`adt` / `devtree`):**
   - `adt` (or `devtree`): Lists every node in the active booted device tree (on Apple Silicon via `m1n1`, the full Apple Silicon device tree; on Parallels, the VM FDT) with path, `compatible`, `status`, and `reg` ranges.
   - `adt /cpus` or `adt -v /soc`: Filters to a subtree and (`-v`) prints all properties with decoded strings, integers, and hex values.
-  - `adt -f VOLUME:PATH [-v] [NODE_PATH]` (or `devtree -adt VOLUME:PATH`): Parses and lists a raw binary **Apple Device Tree (ADT)** blob directly using [`kernel/adt/`](../kernel/adt/) without needing `m1n1` FDT conversion.
+  - `adt -f VOLUME:PATH [-v] [NODE_PATH]` (or `devtree -adt VOLUME:PATH`): Parses and lists a raw binary **Apple Device Tree (ADT)** blob directly using [`kernel/adt/`](../../kernel/adt/) without needing `m1n1` FDT conversion.
 - **On macOS host (`make adt`):**
   - `make adt` lists this Mac's live native Apple Device Tree via `ioreg -p IODeviceTree` (supports `ADT_DEPTH=3`, `ADT_NAME=arm-io`, or `ADT_VERBOSE=1`).
 
-> **Status in godeep:** Implemented in [`kernel/adt/`](../kernel/adt/) (native binary ADT parser & formatter), [`kernel/fdt/format.go`](../kernel/fdt/format.go), [`apps/sh/devtree.go`](../apps/sh/devtree.go) (`adt` and `devtree` builtins), [`board/applem1/board.go`](../board/applem1/board.go), [`board/virt/board.go`](../board/virt/board.go), and `make adt` in [`Makefile`](../Makefile).
+> **Status in godeep:** Implemented in [`kernel/adt/`](../../kernel/adt/) (native binary ADT parser & formatter), [`kernel/fdt/format.go`](../../kernel/fdt/format.go), [`apps/sh/devtree.go`](../../apps/sh/devtree.go) (`adt` and `devtree` builtins), [`board/applem1/board.go`](../../board/applem1/board.go), [`board/virt/board.go`](../../board/virt/board.go), and `make adt` in [`Makefile`](../../Makefile).
 
 ---
 
@@ -464,7 +464,7 @@ The split follows **boot necessity vs. size, churn, and OS-driver coupling**:
 - **Alignment & physical contiguity:** Hardware requires strict physical alignment (128 B minimum in `godeep`, 16 KB for Apple DART IOMMUs) and contiguous physical pages, which Go's heap allocator does not guarantee.
 - **Cache coherency & memory ordering:** Peripherals on non-coherent buses may bypass CPU caches, requiring explicit cache maintenance (`DC CIVAC`) and acquire/release barriers (`DSB`, `dma.Load32`/`Store32`).
 
-**Why they remain a safety risk:** Because DMA buffers live in an unmanaged pool ([`kernel/dma/`](../kernel/dma/)) with manual `Alloc`/`Free`, freeing or reusing a buffer while a device is still transferring into it causes a **DMA use-after-free** that corrupts whatever later reuses that memory. Likewise, a misconfigured DART/SART IOMMU table can let a buggy peripheral or firmware write anywhere in kernel RAM.
+**Why they remain a safety risk:** Because DMA buffers live in an unmanaged pool ([`kernel/dma/`](../../kernel/dma/)) with manual `Alloc`/`Free`, freeing or reusing a buffer while a device is still transferring into it causes a **DMA use-after-free** that corrupts whatever later reuses that memory. Likewise, a misconfigured DART/SART IOMMU table can let a buggy peripheral or firmware write anywhere in kernel RAM.
 
 ---
 
@@ -500,7 +500,7 @@ In bare-metal `godeep`, there is **1 `M` per physical ARM64 core** and **1 `P` p
 
 ### 6.21 Do I still need `fakem1n1`?
 
-It's gone: removed with QEMU on 2026-11-28 (`make check-applem1` with it). It ran the Mac image under QEMU `sbsa-ref` with an m1n1-style handoff, which caught early-boot and fault-screen regressions but never the Mac's own hardware. Now `board/applem1` is tested on the host and on the Mac (`make native`, safe mode first); `docs/NativeMac.md` has the plan.
+It's gone: removed with QEMU on 2026-11-28 (`make check-applem1` with it). It ran the Mac image under QEMU `sbsa-ref` with an m1n1-style handoff, which caught early-boot and fault-screen regressions but never the Mac's own hardware. Now `board/applem1` is tested on the host and on the Mac (`make native`, safe mode first); `docs/mac/NativeMac.md` has the plan.
 
 ---
 

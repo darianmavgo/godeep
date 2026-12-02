@@ -8,7 +8,7 @@
 // then submit work (vertex, fragment, compute) through those channels.
 //
 // Ported from Asahi Linux's drm/asahi (Rust, "GPL-2.0-only OR MIT": used
-// here under MIT) and m1n1's proxyclient/m1n1/agx. See docs/AGX.md for
+// here under MIT) and m1n1's proxyclient/m1n1/agx. See docs/mac/AGX.md for
 // the stages; this package implements stage 1 (bring-up): GPU identity,
 // MMU fault decoding, UAT page tables, the handoff protocol, and the
 // kernel's page-table slot.

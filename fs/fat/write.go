@@ -19,7 +19,7 @@ import (
 // FSInfo free-cluster count and next-free hint are kept exact: counted once
 // at the first write, then adjusted on every allocation and free.
 //
-// It implements vfs.Writable: GODEEPDATA (docs/TargetMyMac.md §6.6) becomes
+// It implements vfs.Writable: GODEEPDATA (docs/mac/TargetMyMac.md §6.6) becomes
 // a place godeep saves files that macOS and Omarchy read.
 
 // NewWritable opens a FAT filesystem that can be written through w (the

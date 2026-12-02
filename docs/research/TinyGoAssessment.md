@@ -13,7 +13,7 @@ This document compares `godeep`'s custom Go 1.27.4 fork (`goos-godeep-goarch-arm
 | **Garbage Collector** | Concurrent, tri-color mark-and-sweep Go GC tuned for multi-GB RAM | Conservative stop-the-world GC (or leaking/none), tuned for KB–MB MCUs |
 | **Standard Library** | Full Go 1.27 stdlib (`net/http`, `crypto/tls`, `reflect`, `runtime/pprof`, `image/*`, `html`) | Partial stdlib; `reflect`, `net/http`, `crypto/tls`, and `runtime/pprof` are incomplete or unsupported |
 | **Binary size** | ~13 MB kernel image (negligible on 4–16 GB RAM) | Tens to hundreds of KB (critical on microcontrollers) |
-| **Self-hosting inside `godeep`** | Feasible (entire toolchain is pure Go; see [`GoToolchain.md`](GoToolchain.md)) | **Not feasible** (requires porting LLVM + C++ runtime + `lld`) |
+| **Self-hosting inside `godeep`** | Feasible (entire toolchain is pure Go; see [`GoToolchain.md`](../tooling/GoToolchain.md)) | **Not feasible** (requires porting LLVM + C++ runtime + `lld`) |
 | **Bare-metal hooks** | Custom `GOOS=godeep` runtime hooks (`runtime/goos`) + ARM64 assembly (`entry_arm64.s`, `pgtable`) | LLVM target triples + TinyGo machine packages |
 
 ---

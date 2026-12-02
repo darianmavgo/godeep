@@ -53,7 +53,7 @@ up to three times. Halt sends `WLC_DOWN` and frees the DMA rings.
 
 ## Not done
 
-- No native boot. The last Mac boots predate this driver, and `enable pcie` itself has not been confirmed on this machine (`docs/WiFi.md`).
+- No native boot. The last Mac boots predate this driver, and `enable pcie` itself has not been confirmed on this machine (`docs/mac/WiFi.md`).
 - Nothing here has associated to an AP, completed a 4-way handshake outside the model, or received a DHCP lease over the air.
 - Scan results, the CLM/TxCap iovars, and the event record are the layouts this driver speaks. A first `lsdev wlan0` on the Mac is what will show which of those the firmware actually uses.
 - Bluetooth on the same chip is a different driver (`drivers/broadcom/btbcm`) and is still probe-only.

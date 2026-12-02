@@ -10,7 +10,7 @@ import (
 
 // Features this board can turn on from the shell (`enable`): the other
 // cores, when a godeep.native boot left them off like the Mac does
-// (docs/Parallels.md, "Booting like the Mac").
+// (docs/tooling/Parallels.md, "Booting like the Mac").
 
 const featuresCompatible = "godeep,virt-features"
 

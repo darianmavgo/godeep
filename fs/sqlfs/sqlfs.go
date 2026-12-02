@@ -1,5 +1,5 @@
 // Package sqlfs is a filesystem kept in an SQLite database on a raw
-// partition (pkg/sqlraw, docs/SQLiteFileSystemForAppleSilicon.md). It is a
+// partition (pkg/sqlraw, docs/mac/SQLiteFileSystemForAppleSilicon.md). It is a
 // godeep volume (kernel/vfs Volume and Writable): `ls DISK:`, `cp`,
 // `write`, SFTP and the rest work on it like on FAT.
 //

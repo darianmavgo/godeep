@@ -31,7 +31,7 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 | Binary | Source | What it is |
 |---|---|---|
 | `godeep-hosted` | `cmd/godeep-hosted` | The whole godeep kernel (procs, shell, sshd, vfs, net, …) running as an ordinary macOS process on `board/hosted`. Same as `make macapp`. Use it for fast development, `make ssh`, and Delve (`dlv debug ./cmd/godeep-hosted`). |
-| `gofar` | `cmd/gofar` | GoFar, the standalone pure-Go web browser and file renderer. With no arguments or `--gui` it opens a tabbed window, and when given paths or URLs it renders them to stdout. See `docs/gofar.md`. |
+| `gofar` | `cmd/gofar` | GoFar, the standalone pure-Go web browser and file renderer. With no arguments or `--gui` it opens a tabbed window, and when given paths or URLs it renders them to stdout. See `docs/os/gofar.md`. |
 
 ### Building and booting images
 

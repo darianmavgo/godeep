@@ -1,6 +1,6 @@
 # GUI progress: from framebuffer to GPU
 
-Where godeep's graphics stand, layer by layer, from a CPU writing pixels into memory up to full GPU rendering. Each milestone has a timestamp for when it was reached **on Parallels** and **natively on the Mac** (M1 Pro). The plan and the reasoning behind it are in [`GUI.md`](GUI.md) (the desktop) and [`AGX.md`](AGX.md) (the Mac's GPU); this file only tracks what works.
+Where godeep's graphics stand, layer by layer, from a CPU writing pixels into memory up to full GPU rendering. Each milestone has a timestamp for when it was reached **on Parallels** and **natively on the Mac** (M1 Pro). The plan and the reasoning behind it are in [`GUI.md`](GUI.md) (the desktop) and [`AGX.md`](../mac/AGX.md) (the Mac's GPU); this file only tracks what works.
 
 ## How to read and update this file
 

@@ -1,6 +1,6 @@
 # godeep driver model
 
-How drivers are structured, and the four kernel pieces every driver sits on. These were built before any individual Apple Silicon driver, because nearly all of the roughly 40 devices in `docs/TargetMyMac.md` depend on them.
+How drivers are structured, and the four kernel pieces every driver sits on. These were built before any individual Apple Silicon driver, because nearly all of the roughly 40 devices in `docs/mac/TargetMyMac.md` depend on them.
 
 ## The rules
 
@@ -135,5 +135,5 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 
 ## Next drivers this enables
 
-- **Parallels (`board/virt`):** ✅ virtio-rng (real entropy), virtio-net (with gVisor's netstack and `sshd`, `docs/SSHServer.md`), virtio-9p (`host:`), `ramfb`/`simplefb`, PCIe/NVMe (read & write), and xHCI USB hubs, mass storage (read & write) and CDC-ECM Ethernet (`usb-net`). Next Parallels-testable and reusable on the Mac: SDHCI, virtio-gpu 2D.
+- **Parallels (`board/virt`):** ✅ virtio-rng (real entropy), virtio-net (with gVisor's netstack and `sshd`, `docs/os/SSHServer.md`), virtio-9p (`host:`), `ramfb`/`simplefb`, PCIe/NVMe (read & write), and xHCI USB hubs, mass storage (read & write) and CDC-ECM Ethernet (`usb-net`). Next Parallels-testable and reusable on the Mac: SDHCI, virtio-gpu 2D.
 - **M1:** Samsung debug UART (`drivers/apple/uart`), ASC mailbox (`rtkit.Mailbox`) and a hardware check of `kernel/rtkit`, then SMC (power-off, power button, lid, battery), the first RTKit client; then ANS2 (with SART) under `drivers/nvme`'s command layer; DART (`dma.IOMMU`); DWC3 USB-C gadget/host; AIC2 (`irq.Controller`) to replace polling.

@@ -147,7 +147,7 @@ table, virtio instead of Apple's coprocessors. Nothing here exercises the
 m1n1 handoff, the SPI keyboard, RTKit firmware (SSD, SMC, DCP, GPU), DART
 or the USB-C PHYs. The QEMU rehearsal of the Mac image (`fakem1n1`,
 `check-applem1`) was removed on 2026-11-28, so the Mac's board code is
-only tested on the host and on the Mac itself (`docs/NativeMac.md`).
+only tested on the host and on the Mac itself (`docs/mac/NativeMac.md`).
 
 **Limits:** GOP's display is 1024x768 (its only mode); the real size comes
 from virtio-gpu after boot (next section). RAM is capped at 4 GB: board/virt's

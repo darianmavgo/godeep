@@ -23,7 +23,7 @@
 #   --dry-run                            show every command, change nothing
 #   GODEEP_GB=20 tools/godeep-partition.sh   use 20 GB instead of 12
 #
-# What it does is documented step by step in docs/TargetMyMac.md §6.
+# What it does is documented step by step in docs/mac/TargetMyMac.md §6.
 # Every change asks for confirmation; nothing touches Omarchy or recoveryOS.
 
 set -euo pipefail
@@ -180,7 +180,7 @@ setup() {
 		if [ "$DRY" = 0 ]; then
 			after=$(others_snapshot)
 			[ "$before" = "$after" ] && ok "every other partition (Omarchy, recoveryOS, …) is unchanged" ||
-				die "other partitions changed unexpectedly; stop and compare 'diskutil list $DISK' with docs/TargetMyMac.md §6.1"
+				die "other partitions changed unexpectedly; stop and compare 'diskutil list $DISK' with docs/mac/TargetMyMac.md §6.1"
 			ok "free space now: $(gb "$(free_bytes)")"
 		fi
 	else
@@ -232,7 +232,7 @@ uefi = [o for o in data["os_list"]
         if o["name"].startswith("UEFI environment only") and not o.get("expert")]
 if len(uefi) != 1:
     sys.exit("godeep: this installer version has no single 'UEFI environment only' "
-             "option; see docs/TargetMyMac.md §6.5 to do this step by hand")
+             "option; see docs/mac/TargetMyMac.md §6.5 to do this step by hand")
 godeep = dict(uefi[0], name="godeep (m1n1 + U-Boot + boot partition)",
               default_os_name="godeep")
 json.dump({"os_list": [godeep]}, open("installer_data.json", "w"), indent=1)
@@ -280,9 +280,9 @@ run_installer() {
 	ok "Asahi installer $ver"
 	write_auto_py "$w/godeep_auto.py"
 	sed 's/main\.py/godeep_auto.py/' "$w/install.sh" >"$w/godeep-install.sh"
-	grep -q godeep_auto.py "$w/godeep-install.sh" || die "installer $ver changed its layout; see docs/TargetMyMac.md §6.5 to do this step by hand"
+	grep -q godeep_auto.py "$w/godeep-install.sh" || die "installer $ver changed its layout; see docs/mac/TargetMyMac.md §6.5 to do this step by hand"
 	# No REPORT/REPORT_TAG: nothing is sent to Asahi's install statistics.
-	(cd "$w" && sudo -E env DISTRO=godeep DISTRO_DOCS="docs/TargetMyMac.md §6" \
+	(cd "$w" && sudo -E env DISTRO=godeep DISTRO_DOCS="docs/mac/TargetMyMac.md §6" \
 		REPO_BASE="$ASAHI_CDN" INSTALLER_BASE="$ASAHI_CDN/installer" \
 		caffeinate -dis sh ./godeep-install.sh) ||
 		die "the installer stopped; its log is $w/installer.log"

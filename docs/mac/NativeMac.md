@@ -1,6 +1,6 @@
 # godeep on this Mac: what works, and the plan to finish
 
-The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](TargetMyMacProgress.log) (`tools/progress-log.sh`).
+The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](../os/GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](../TargetMyMacProgress.log) (`tools/progress-log.sh`).
 
 Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built and host-tested, never run on the Mac. **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
 

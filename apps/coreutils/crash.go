@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	prog.Register(prog.Program{Name: "crash", Usage: "crash panic|nil|write|leaf|frame|recover|storm|child: fail on purpose, to check that only this process dies (docs/UnderstandingGoRoutineFailure.md)", Main: crash})
+	prog.Register(prog.Program{Name: "crash", Usage: "crash panic|nil|write|leaf|frame|recover|storm|child: fail on purpose, to check that only this process dies (docs/os/UnderstandingGoRoutineFailure.md)", Main: crash})
 }
 
 // crashTarget is nil: reading through it makes the CPU take a data abort on

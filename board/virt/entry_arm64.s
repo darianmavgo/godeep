@@ -90,7 +90,7 @@ relocated:
 	CMP	$2, R20
 	BNE	at_el1
 
-	// EL2 -> EL1 (docs/TargetMyMac.md §3.2). No stage-2 translation, no
+	// EL2 -> EL1 (docs/mac/TargetMyMac.md §3.2). No stage-2 translation, no
 	// traps, EL1 owns the timers and the GIC CPU interface.
 	MOVD	$(1<<31), R0		// HCR_EL2.RW: EL1 is AArch64 (E2H, TGE, VM, traps 0)
 	WORD	$0xd51c1100		// msr hcr_el2, x0

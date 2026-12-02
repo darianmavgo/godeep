@@ -6,11 +6,11 @@ This document was the initial Phase-0 design proposal; the repository has grown 
 - **Phase 1 ✅:** boots on Parallels Desktop (`board/virt`, arm64), hosted macOS/Linux, and **natively on the MacBook Pro** (`board/applem1`, via m1n1).
 - **Phase 2 ◐:** `proc` (PIDs, supervision, panic containment, pprof-label accounting), `cap` (`cap.Net`, `cap.Resolver`, `cap.PendingNet`), `klog` (`dmesg [-f]`), and `vfs` are built; `ipc` (named ports) and narrower per-process capability scoping remain.
 - **Phase 3 ◐:** per-Proc volume namespace (`kernel/vfs`: `ram:` via writable `fs/memfs`, `host:` via `drivers/virtio/p9` + `fs/ninep`, disks/partitions via writable `fs/fat` and read-only `fs/ext4`), TTY cursor editing + 100-line history, keyboard layouts (`kbd`), and shell builtins (`ps`, `kill`, `mem`, `lsdev`, `lsblk`, `df`, `ls`, `cat`, `cp`, `mv`, `rm`, `mkdir`, `write`, `ifconfig`, `host`, `get`, `dmesg`, `pprof`, `evtest`, `reboot`, `halt`) are built, as are `proc:` and `sys:` (`fs/procfs`), shell pipes (`apps/sh/pipeline.go`, `mvdan.cc/sh`) and a desktop. `/dev` remains.
-- **Phase 4 ✅ (Parallels) / ◐ (Mac):** interrupt bridge, device manager, DMA allocator, device tree (`kernel/fdt`), modern virtio-mmio/pci (`net`, `rng`, `p9`, `gpu`), PCIe + NVMe (read & write), xHCI USB (keyboard, mouse, hubs, mass storage read/write, CDC-ECM Ethernet), gVisor TCP/IP + DHCP (with lease renewal) + DNS + HTTPS (embedded Mozilla TLS roots), `sshd` + SFTP v3, and `simplefb` mouse-interactive console all pass in `make check-parallels`. On the Mac: framebuffer console, watchdog, WFE idle, polled SPI keyboard & multitouch trackpad and the desktop work natively; the rest: [`NativeMac.md`](NativeMac.md).
+- **Phase 4 ✅ (Parallels) / ◐ (Mac):** interrupt bridge, device manager, DMA allocator, device tree (`kernel/fdt`), modern virtio-mmio/pci (`net`, `rng`, `p9`, `gpu`), PCIe + NVMe (read & write), xHCI USB (keyboard, mouse, hubs, mass storage read/write, CDC-ECM Ethernet), gVisor TCP/IP + DHCP (with lease renewal) + DNS + HTTPS (embedded Mozilla TLS roots), `sshd` + SFTP v3, and `simplefb` mouse-interactive console all pass in `make check-parallels`. On the Mac: framebuffer console, watchdog, WFE idle, polled SPI keyboard & multitouch trackpad and the desktop work natively; the rest: [`NativeMac.md`](../mac/NativeMac.md).
 - **Phase 5 ✗ (removed 2026-11-28):** WASI programs on wazero (`apps/wasm`) ran as ordinary Procs; the runtime was taken out and every program is compiled into the image again.
 - **Phase 6 ◐:** panic containment, CPU faults as panics and preemption are done; SMP runs on Parallels (all cores) but not yet on the Mac; per-process resource quotas remain.
 
-For up-to-date day-to-day references, see [`README.md`](../README.md), [`GEMINI.md`](../GEMINI.md) / [`CLAUDE.md`](../CLAUDE.md), [`DriverModel.md`](DriverModel.md), and [`NativeMac.md`](NativeMac.md).
+For up-to-date day-to-day references, see [`README.md`](../README.md), [`GEMINI.md`](../../GEMINI.md) / [`CLAUDE.md`](../../CLAUDE.md), [`DriverModel.md`](DriverModel.md), and [`NativeMac.md`](../mac/NativeMac.md).
 
 ---
 
@@ -60,7 +60,7 @@ kernel/klog/                kernel log ring buffer
 board/virt/, board/applem1/ board glue: console, timer, interrupts, SMP
 board/hosted/               host shims (stdin/stdout, os files)
 apps/{init,sh,ps,cat,echo,ls,top}/
-docs/architecture.md
+docs/os/architecture.md
 ```
 
 ## Phases

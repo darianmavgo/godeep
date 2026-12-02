@@ -112,7 +112,7 @@ relocated:
 	BNE	at_el1
 	BOOTMARK('H')
 
-	// EL2 -> EL1 (docs/TargetMyMac.md §3.2). No stage-2 translation, no
+	// EL2 -> EL1 (docs/mac/TargetMyMac.md §3.2). No stage-2 translation, no
 	// traps, EL1 owns the timers and the GIC CPU interface.
 	// E2H is kept as the loader left it: Apple cores fix it at 1 anyway, and
 	// keeping it lets E2H=1 hosts take the same path.

@@ -86,7 +86,7 @@ func NewBoard() kernel.Board {
 	if console != nil {
 		blog("console: up\n")
 		// From now on a fault in a goroutine panics in it (its process
-		// dies, the kernel stays: docs/UnderstandingGoRoutineFailure.md);
+		// dies, the kernel stays: docs/os/UnderstandingGoRoutineFailure.md);
 		// before, the fault screen (lateFault) was the only report.
 		arm64.FaultPanics = true
 	}

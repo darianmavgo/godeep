@@ -25,7 +25,7 @@ const (
 // mapping of DRAM, which bypasses the coherency that lets the firmware
 // cache it on Linux (Asahi maps Private and GPURO cached). So on godeep the
 // firmware maps them uncached too: slower, never stale. Revisit once the
-// DMA region is mapped cacheable (docs/AGX.md, open questions).
+// DMA region is mapped cacheable (docs/mac/AGX.md, open questions).
 var classes = [numClasses]struct {
 	name   string
 	lo, hi uint64
@@ -52,7 +52,7 @@ func (o *Object) Bytes() []byte { return o.Buf.Bytes }
 // KernelAlloc hands out kernel GPU memory: DMA-region pages mapped into
 // the kernel VM. Stage 2 never frees: a freed page could still be in the
 // GPU's TLB or the firmware's cache until the TLB invalidation and the
-// firmware cache flush are ported (docs/AGX.md), and a bump allocator
+// firmware cache flush are ported (docs/mac/AGX.md), and a bump allocator
 // that never reuses an address can't hit either.
 type KernelAlloc struct {
 	mu       sync.Mutex

@@ -1,12 +1,12 @@
 # Shell Upgrades for `godeep`
 
-An assessment of existing shells and shell libraries written in Go as potential upgrades to `godeep`'s current custom shell ([`apps/sh/`](../apps/sh/)).
+An assessment of existing shells and shell libraries written in Go as potential upgrades to `godeep`'s current custom shell ([`apps/sh/`](../../apps/sh/)).
 
 ---
 
 ## 1. Current State & `godeep` Constraints
 
-Today, `godeep` runs its own custom Go shell in [`apps/sh/`](../apps/sh/) (used by both the local console/desktop terminals and `sshd`). It already supports pipelines (`|`), redirections (`>`, `>>`, `<`), background jobs (`&`), `&&`/`||`/`;`, variables (`$VAR`), and basic scripting (`if`/`for`/`while` in `apps/sh/script.go`).
+Today, `godeep` runs its own custom Go shell in [`apps/sh/`](../../apps/sh/) (used by both the local console/desktop terminals and `sshd`). It already supports pipelines (`|`), redirections (`>`, `>>`, `<`), background jobs (`&`), `&&`/`||`/`;`, variables (`$VAR`), and basic scripting (`if`/`for`/`while` in `apps/sh/script.go`).
 
 Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints**:
 1. **No `os/exec` or `fork`/`exec`:** Commands run in-process as supervised goroutine groups (`proc.Spawn` / `proc.Proc`), not external POSIX binaries.
@@ -43,7 +43,7 @@ Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints
 
 ### Caveats to watch for
 - A few default `interp` builtins (like `cd` or `stat`) fall back to `os.*` unless overridden via `interp.CallHandler` / `interp.StatHandler` — so `godeep` should provide a thin `vfs` adapter for those handlers.
-- `mvdan.cc/sh/v3` is an **interpreter, not a line editor** — interactive features (tab completion, `Ctrl-R` history search, autosuggestions) still live in [`kernel/tty/`](../kernel/tty/).
+- `mvdan.cc/sh/v3` is an **interpreter, not a line editor** — interactive features (tab completion, `Ctrl-R` history search, autosuggestions) still live in [`kernel/tty/`](../../kernel/tty/).
 
 ---
 

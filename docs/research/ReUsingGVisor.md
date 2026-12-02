@@ -234,7 +234,7 @@ Effort: XS = hours, S = days, M = 1–3 weeks, L = a month+, XXL = a separate pr
 | **N6** | **virtio-blk + FAT32** mounted at `/disk` | files survive a reboot |
 | N7 | `net/http/pprof` + NTP time | profile the kernel from your Mac's browser; correct wall clock |
 
-N1–N3 together are roughly the network stage (Phase 4) of `docs/architecture.md`, and N4 is roughly Phase 3. Doing networking first makes everything after it easier to debug (SSH, pprof).
+N1–N3 together are roughly the network stage (Phase 4) of `docs/os/architecture.md`, and N4 is roughly Phase 3. Doing networking first makes everything after it easier to debug (SSH, pprof).
 
 ---
 

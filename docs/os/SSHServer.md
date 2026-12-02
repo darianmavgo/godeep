@@ -2,7 +2,7 @@
 
 This document lists the steps to run an SSH server on godeep with `golang.org/x/crypto/ssh`, first on Parallels and then on the MacBook Pro, and how development changes once you can `ssh godeep`.
 
-It builds on `docs/ReUsingGVisor.md` §2 (the netstack). The Mac side waits on a network device there: `docs/NativeMac.md` Phase 0.
+It builds on `docs/research/ReUsingGVisor.md` §2 (the netstack). The Mac side waits on a network device there: `docs/mac/NativeMac.md` Phase 0.
 
 ## Status (2026-12-01): built and running on Parallels; not yet on the Mac
 
@@ -16,11 +16,11 @@ make check         # includes an ssh login to the VM
 
 | Piece | Where | Notes |
 |---|---|---|
-| NIC | `drivers/virtio/net` | Parallels' NIC is legacy virtio-net on PCI (`net.PCIDriver`, `docs/Parallels.md`); publishes a `netdev.NIC` |
+| NIC | `drivers/virtio/net` | Parallels' NIC is legacy virtio-net on PCI (`net.PCIDriver`, `docs/tooling/Parallels.md`); publishes a `netdev.NIC` |
 | TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; DHCP with lease renewal, DNS, HTTPS with embedded Mozilla roots |
 | network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; network commands wait at most 20 s for it; hosted uses host sockets |
 | sshd | `apps/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect; SFTP v3 (`sftp.go`) onto writable volumes; `FuzzPreAuth` |
-| On the Mac | `drivers/apple/dwc3` (USB-C Ethernet adapters, gadget mode), `drivers/broadcom/brcmfmac` (Wi-Fi) | built, never run with a cable or a network: `docs/NativeMac.md` |
+| On the Mac | `drivers/apple/dwc3` (USB-C Ethernet adapters, gadget mode), `drivers/broadcom/brcmfmac` (Wi-Fi) | built, never run with a cable or a network: `docs/mac/NativeMac.md` |
 
 Also built: the outbound `ssh` client, pprof over ssh, 9P (`fs/ninep`, virtio-9p `host:` and `tools/ninepd` over TCP).
 
@@ -79,10 +79,10 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 |---|---|---|
 | Shell, tty, process table, ^C, kill | yes | `apps/sh`, `kernel/tty`, `kernel/proc` |
 | virtio-mmio probing | probe only | `drivers/virtio/mmio` (reports the device ID; no net/rng driver yet) |
-| TCP/IP | no | gVisor netstack via `usbarmory/go-net` (`docs/ReUsingGVisor.md` §2) |
+| TCP/IP | no | gVisor netstack via `usbarmory/go-net` (`docs/research/ReUsingGVisor.md` §2) |
 | Real entropy | **no** | the RNG is seeded from the boot-time counter (`board/*/rng.go`) |
 | A UART with input on the Mac | no | `drivers/apple/uart` (reachable only through m1n1's hypervisor and a second computer, a workflow dropped 2026-11-26) |
-| USB Ethernet on the Mac | no | DWC3 device mode + CDC-ECM (`docs/TargetMyMac.md`, M4) |
+| USB Ethernet on the Mac | no | DWC3 device mode + CDC-ECM (`docs/mac/TargetMyMac.md`, M4) |
 | `x/crypto/ssh` | not in `go.mod` | `go get golang.org/x/crypto/ssh` |
 
 ---
@@ -93,10 +93,10 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 
 This is the well-trodden path: gVisor's netstack is pure Go and embeds directly (now built: `net/netstack`).
 
-1. **A virtio-net driver** for `board/virt`. Either use `github.com/usbarmory/go-net/virtio`, or write `drivers/virtio/net` on top of the existing `drivers/virtio/mmio` probe and `kernel/dma`, following `docs/DriverModel.md`: one goroutine owns the device, RX completions arrive over `<-line.C`, and it publishes a frame service with `d.Ready(svc)`. Probe the slots by `DeviceID` (1 = net) instead of hard-coding the address.
+1. **A virtio-net driver** for `board/virt`. Either use `github.com/usbarmory/go-net/virtio`, or write `drivers/virtio/net` on top of the existing `drivers/virtio/mmio` probe and `kernel/dma`, following `docs/os/DriverModel.md`: one goroutine owns the device, RX completions arrive over `<-line.C`, and it publishes a frame service with `d.Ready(svc)`. Probe the slots by `DeviceID` (1 = net) instead of hard-coding the address.
 2. **The netstack**: `gnet.NewGVisorStack(...)` from `go-net`, with Parallels' user-network defaults set statically (guest `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`).
 3. **The Go hook**: `net.SocketFunc = stack.Socket` (the `GOOS=godeep` `net` package). After this, `net.Listen("tcp", ":22")` works.
-4. **A capability, not a global.** The hook is global, but godeep's rule is that authority comes from capabilities. Wrap it as a `cap.Net` with `Listen(ctx, network, addr)` (`docs/ReUsingGVisor.md` §2 has a sketch) and give it only to `sshd`.
+4. **A capability, not a global.** The hook is global, but godeep's rule is that authority comes from capabilities. Wrap it as a `cap.Net` with `Listen(ctx, network, addr)` (`docs/research/ReUsingGVisor.md` §2 has a sketch) and give it only to `sshd`.
 5. **Parallels flags** (a `NET=1` option in the Makefile):
 
    ```
@@ -302,14 +302,14 @@ Host godeep
 2. ✅ **Logs:** `ssh godeep dmesg` (`dmesg -f` follows).
 3. ✅ **pprof** (goroutine, heap…, and `profile` for CPU): serve `net/http/pprof` on the netstack, or stream profiles over an SSH `exec` channel, then run `go tool pprof` on the PC. It works with godeep's existing `pid`/`proc` goroutine labels.
 4. ✅ **Files:** 9P over virtio (`drivers/virtio/p9`) and over TCP (`fs/ninep` read/write + `tools/ninepd` host server), so godeep can read and write a directory on the dev host.
-5. **Kernel updates without a disk write:** an `sshd` subcommand that receives a new Image and hands it to a kexec path. `board/virt` has kexec; `board/applem1` doesn't yet (`docs/NativeMac.md` Phase 0).
+5. **Kernel updates without a disk write:** an `sshd` subcommand that receives a new Image and hands it to a kexec path. `board/virt` has kexec; `board/applem1` doesn't yet (`docs/mac/NativeMac.md` Phase 0).
 
 ---
 
 ## 9. What SSH won't replace
 
 - **Early-boot and fault debugging.** Nothing runs before the network does. Keep the boot-stage squares, the fault screen and m1n1's hypervisor.
-- **Kernel rebuilds.** Until kexec reaches `board/applem1` (`docs/NativeMac.md` Phase 0), each one is a `make native` and a reboot.
+- **Kernel rebuilds.** Until kexec reaches `board/applem1` (`docs/mac/NativeMac.md` Phase 0), each one is a `make native` and a reboot.
 - **Timing-sensitive driver work.** An SSH session is extra load on a single core with `GOMAXPROCS=1`. Disconnect when measuring idle or polling behaviour.
 
 ---
@@ -339,7 +339,7 @@ Host godeep
 
 ## 12. Parallels: ssh from another computer on the LAN
 
-godeep on Parallels Desktop (`docs/Parallels.md`) sits on Parallels' **Shared** network by default: the VM gets `10.211.55.x` from Parallels' DHCP, behind NAT. The Mac itself reaches that address directly (`make ssh-parallels`, tested). Other computers on the LAN can't, so pick one of the two ways below. Either one puts a root shell on your LAN, so read the security notes first.
+godeep on Parallels Desktop (`docs/tooling/Parallels.md`) sits on Parallels' **Shared** network by default: the VM gets `10.211.55.x` from Parallels' DHCP, behind NAT. The Mac itself reaches that address directly (`make ssh-parallels`, tested). Other computers on the LAN can't, so pick one of the two ways below. Either one puts a root shell on your LAN, so read the security notes first.
 
 Status (2026-11-27): the Mac-side path (`make ssh-parallels`, `scp` into `ram:`) is tested. The two LAN setups below are written from Parallels' CLI and haven't been run yet: they open the VM to the LAN, so you run them.
 

@@ -46,7 +46,7 @@ func compareBlob(name string, o *Object, size int, r Region, win func(uint64) mm
 // kernel share the UAT: power, identity, coprocessor CPU, handoff, the
 // kernel's page tables in slot 0. Stage 2 builds InitData and the
 // channels, boots RTKit and initializes the firmware, then relays its log
-// and watches for MMU faults (docs/AGX.md).
+// and watches for MMU faults (docs/mac/AGX.md).
 func Driver(win func(base uint64) mmio.Shared) dev.Driver {
 	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
 		switch c := d.Config.(type) {

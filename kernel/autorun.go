@@ -3,7 +3,7 @@ package kernel
 // NativeAutorun is what a native boot runs before the desktop
 // (Board.Autorun, run by init one line at a time): the Mac (board/applem1)
 // always, Parallels under godeep.native (board/virt), so both start the
-// same way (docs/Parallels.md, "Booting like the Mac").
+// same way (docs/tooling/Parallels.md, "Booting like the Mac").
 //
 // It shows, after a few idle seconds, the devices, processes, memory, the
 // idle loop's wake-up rate, the watchdog, and how far the keyboard and USB
@@ -12,7 +12,7 @@ package kernel
 // one PASS/FAIL/SKIP line per subsystem, with the reason under each failure
 // (TestRTKit carries the SMC's and SSD's last mailbox messages), into the
 // kernel log too, so one photo, dmesg or log.txt covers the boot
-// (docs/NativeMac.md, Phase 0). `enable` lists what the board left off.
+// (docs/mac/NativeMac.md, Phase 0). `enable` lists what the board left off.
 // Init then starts the desktop unless godeep.nodesktop is in the bootargs.
 var NativeAutorun = []string{
 	"lsdev", "ps", "mem", "uptime", "sleep 5",

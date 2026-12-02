@@ -6,7 +6,7 @@ This document assesses what would change in `godeep` if it had been started by p
 
 ## TL;DR
 
-- **The biggest surprise: open-source XNU does *not* include Apple Silicon peripheral drivers.** AIC2, DART, SART, ASC/RTKit, SMC, ANS2 NVMe, DWC3/ATC/CD321x USB-C, PMGR, GPIO, SPI-HID keyboard/trackpad, DCP display, AGX GPU, BCM4387 Wi-Fi, and APFS are all **closed-source kexts** outside XNU. Starting from XNU would **not** have saved any of the M1 driver work in [`TargetMyMac.md`](TargetMyMac.md) — Asahi Linux and m1n1 remain the only open-source reference for those peripherals.
+- **The biggest surprise: open-source XNU does *not* include Apple Silicon peripheral drivers.** AIC2, DART, SART, ASC/RTKit, SMC, ANS2 NVMe, DWC3/ATC/CD321x USB-C, PMGR, GPIO, SPI-HID keyboard/trackpad, DCP display, AGX GPU, BCM4387 Wi-Fi, and APFS are all **closed-source kexts** outside XNU. Starting from XNU would **not** have saved any of the M1 driver work in [`TargetMyMac.md`](../mac/TargetMyMac.md) — Asahi Linux and m1n1 remain the only open-source reference for those peripherals.
 - **Porting XNU would invert godeep's core premise.** XNU is a ~1.5–2M LOC dual-mode (EL0/EL1) Mach + BSD + C++ IOKit kernel built around hardware address spaces, preemptive Mach threads, `copyin`/`copyout`, Mach-O binaries, and POSIX vnodes. Porting it to Go would fight godeep's single-address-space runtime and Go's garbage collector at every layer, throwing away the zero-context-switch Go-concurrency process model.
 - **Two areas of XNU *are* genuinely valuable to godeep:**
   1. **Apple Silicon CPU & early-boot reference (`osfmk/arm64/`, `pexpert/`):** real Apple CPU errata, `HID*` registers, 16 KB page table geometry, timer FIQ setup, `pe_serial.c` (Samsung UART, directly relevant to milestone **N3**), SMP bring-up, and the iBoot `boot_args`/ADT layout.
@@ -133,7 +133,7 @@ Everything above that (`kernel/proc`, `kernel/vfs`, `apps/sh`, and the single-ad
 
 You made the right call starting `godeep` the way you did:
 1. **Keep the current architecture** — single-address-space Go kernel on `GOOS=godeep`, `board/virt` + `board/applem1`, `kernel/fdt`, `drivers/*` host-tested with `mmio.Fake`, gVisor `net/netstack`.
-2. **Use Asahi Linux + m1n1 as the primary reference for M1 peripherals** (Track 2 milestones **N3–N8** in [`TargetMyMac.md`](TargetMyMac.md)), because open-source XNU does not contain those drivers.
+2. **Use Asahi Linux + m1n1 as the primary reference for M1 peripherals** (Track 2 milestones **N3–N8** in [`TargetMyMac.md`](../mac/TargetMyMac.md)), because open-source XNU does not contain those drivers.
 3. **Keep a local checkout of `apple-oss-distributions/xnu` handy as a secondary reference** for:
    - Apple Silicon CPU/UART/FIQ/SMP quirks (`osfmk/arm64/`, `pexpert/`), and
    - Capability IPC (`osfmk/ipc/`) and resource ledgers (`osfmk/kern/ledger.c`) when designing **Q6**.

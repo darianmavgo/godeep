@@ -224,7 +224,7 @@ Almost every device in §1 needs the same four things: memory it can DMA into, a
 - tested on the host, 50× under the race detector;
 - running on Parallels arm64 + HVF.
 
-Design and rules are in [`DriverModel.md`](DriverModel.md).
+Design and rules are in [`DriverModel.md`](../os/DriverModel.md).
 
 | Piece | Package | What it gives every M1 driver | Running on Parallels now | M1 adapter still needed |
 |---|---|---|---|---|
@@ -561,4 +561,4 @@ Moved to [`NativeMac.md`](NativeMac.md): every native boot so far, the status of
 - Linux / Asahi kernel drivers named in the tables above (`drivers/irqchip/irq-apple-aic.c`, `drivers/mailbox/apple-mailbox.c`, `drivers/soc/apple/rtkit*.c`, `drivers/nvme/host/apple.c`, `drivers/iommu/apple-dart.c`, `drivers/pci/controller/pcie-apple.c`, …)
 - usbarmory `go-net` (incl. `go-net/imx-usb`, CDC-ECM reference)
 - `diskutil apfs resizeContainer`, `diskutil addPartition`, `diskutil apfs deleteContainer` (`diskutil <verb>` with no arguments prints usage)
-- godeep: [`DriverModel.md`](DriverModel.md) (the §3 foundation), `board/virt` (the Parallels arm64 board an M1 board would sit next to), `ReUsingGVisor.md`
+- godeep: [`DriverModel.md`](../os/DriverModel.md) (the §3 foundation), `board/virt` (the Parallels arm64 board an M1 board would sit next to), `ReUsingGVisor.md`

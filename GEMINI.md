@@ -152,12 +152,12 @@ make clean           # remove bin/
 
 - `README.md`: Getting-started tutorial and shell walkthrough.
 - `docs/README.md`: Full documentation index with status tags (current, active roadmap, historical).
-- `docs/architecture.md`: Current phase status and original Phase-0 design proposal.
-- `docs/DriverModel.md`: Driver rules, DMA, IRQ bridge, device manager, RTKit, and hardware bugs found.
-- `docs/Parallels.md`: Parallels Desktop ARM64 VM workflow and native parity (`godeep.native`).
-- `docs/TargetMyMac.md`: M1 Pro hardware inventory, Go driver coverage, native boot status, and milestones.
-- `docs/PartitioningMac.md`: macOS partitioning runbook, ESP install, and boot/fault diagnostics.
-- `docs/GUI.md` & `docs/GUIProgress.md`: Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop design.
-- `docs/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
-- `docs/AGX.md`: Apple AGX GPU roadmap.
-- `docs/NativeMac.md`: native Mac status and the plan to finish it.
+- `docs/os/architecture.md`: Current phase status and original Phase-0 design proposal.
+- `docs/os/DriverModel.md`: Driver rules, DMA, IRQ bridge, device manager, RTKit, and hardware bugs found.
+- `docs/tooling/Parallels.md`: Parallels Desktop ARM64 VM workflow and native parity (`godeep.native`).
+- `docs/mac/TargetMyMac.md`: M1 Pro hardware inventory, Go driver coverage, native boot status, and milestones.
+- `docs/mac/PartitioningMac.md`: macOS partitioning runbook, ESP install, and boot/fault diagnostics.
+- `docs/os/GUI.md` & `docs/os/GUIProgress.md`: Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop design.
+- `docs/os/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
+- `docs/mac/AGX.md`: Apple AGX GPU roadmap.
+- `docs/mac/NativeMac.md`: native Mac status and the plan to finish it.

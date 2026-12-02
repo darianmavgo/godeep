@@ -9,7 +9,7 @@
 // The driver preserves m1n1's baud rate setup, turns on its power domains
 // (when provided), ensures TX/RX are enabled, and either feeds received
 // bytes to a console channel (like drivers/arm/pl011) or exposes a net.Conn
-// wrapper (Conn) for serial SSH (docs/SSHServer.md §2.3).
+// wrapper (Conn) for serial SSH (docs/os/SSHServer.md §2.3).
 package uart
 
 import (
@@ -300,7 +300,7 @@ type serialAddr string
 func (a serialAddr) Network() string { return "serial" }
 func (a serialAddr) String() string  { return string(a) }
 
-// serialConn adapts Service to net.Conn for serial SSH (docs/SSHServer.md).
+// serialConn adapts Service to net.Conn for serial SSH (docs/os/SSHServer.md).
 type serialConn struct {
 	svc    *Service
 	ctx    context.Context

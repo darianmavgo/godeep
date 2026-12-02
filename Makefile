@@ -1,7 +1,7 @@
 # godeep build (Parallels Desktop & Native Apple Silicon)
 #
 #   make image                 arm64 Image (bin/godeep-arm64/godeep-virt.img) for Parallels
-#   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-arm64/godeep-applem1.img), see docs/TargetMyMac.md
+#   make image BOARD=applem1   Image for this MacBook Pro (bin/godeep-arm64/godeep-applem1.img), see docs/mac/TargetMyMac.md
 #   make native                test, build bin/godeep-arm64/godeep-applem1.img, install on this Mac (DRY=1: dry run).
 #                              Risky drivers (agx/dcp/pcie/acio/isp/ane) stay off; opt in with
 #                              BOOTARGS='godeep.agx …' or `enable agx` after boot.
@@ -274,7 +274,7 @@ goos-godeep-goarch-arm64:
 	cd "$(GODEEP_GO_SRC)/src" && ./make.bash >/dev/null
 	@echo "$(GODEEP_GO_SRC)/bin/go: GOOS=godeep GOARCH=arm64 toolchain ready"
 
-# Parallels Desktop (docs/Parallels.md): the same arm64 Image, loaded by
+# Parallels Desktop (docs/tooling/Parallels.md): the same arm64 Image, loaded by
 # tools/efiboot (a UEFI app: clang --target=aarch64-windows + lld-link,
 # `brew install lld`) with a device tree from tools/efiboot/mkdtb. PD_VM is
 # an arm64 VM ("Other" OS, 4 GB: RAM must be 0x40000000-0x13fffffff);

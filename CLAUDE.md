@@ -20,7 +20,7 @@ Isolation comes from the language: everything runs in one address space, and Go'
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
-Native Mac status and plan: `docs/NativeMac.md`. Original design: `docs/architecture.md`.
+Native Mac status and plan: `docs/mac/NativeMac.md`. Original design: `docs/os/architecture.md`.
 
 ## Toolchain setup (one time)
 
@@ -37,7 +37,7 @@ make macapp            # build ./bin/darwin-arm64/godeep-hosted and run the kern
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
-make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
+make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/tooling/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
@@ -51,11 +51,11 @@ make ssh               # interactive ssh into godeep: the macapp if running, els
 
 ## Layout
 
-Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in an unfamiliar subsystem). Quick map:
+Full package/driver/tool tour: **`docs/os/Layout.md`** (read it before working in an unfamiliar subsystem). Quick map:
 
 - `cmd/godeep/` bare-metal entry, `cmd/godeep-hosted/` host entry
 - `kernel/…` portable core, **no board imports** (`proc`, `tty`, `ipc`, `dev`, `irq`, `dma`, `vfs`, `cap`, `klog`, `pstore`, `wm`, `vt`, …)
-- `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/DriverModel.md`)
+- `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/os/DriverModel.md`)
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
 - `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
 - `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
@@ -80,7 +80,7 @@ Board-specific constraints: `board/virt/CLAUDE.md`.
 
 - **Scheduling (godeep runtime, `goos-godeep-goarch-arm64/src/runtime/*_godeep*`):** there is no sysmon; preemption is a per-core 10 ms timeslice checked from the timer IRQ (`preempt_godeep.go`), so a CPU-bound loop no longer owns its core forever, but it still delays timers on that core by up to a slice. Idle Ms sleep in the board's `godeep.Idle` (board/virt `idle.go`, `maxIdle` 1 s) and `semawakeup` wakes them with `godeep.Wake` (an SGI). Fine-grained cross-core hand-offs (pipes of small writes) cost a wake-up each, so they are slower with several cores than on one
 
-- **CPU faults are panics:** page 0 is unmapped (`pgtable.NilGuard`), and a synchronous fault in Go code goes vector → `faultPanic` (`arch/arm64/cpu_arm64.s`, board sets `arm64.FaultPanics`) → `runtime·godeepFault` → `runtime.sigpanic` (`sigpanic_godeep.go`), so it kills only its Proc, any number of times. SError, hangs, throws and memory corruption remain machine-wide: `docs/UnderstandingGoRoutineFailure.md`. `crash` (coreutils) faults on purpose
+- **CPU faults are panics:** page 0 is unmapped (`pgtable.NilGuard`), and a synchronous fault in Go code goes vector → `faultPanic` (`arch/arm64/cpu_arm64.s`, board sets `arm64.FaultPanics`) → `runtime·godeepFault` → `runtime.sigpanic` (`sigpanic_godeep.go`), so it kills only its Proc, any number of times. SError, hangs, throws and memory corruption remain machine-wide: `docs/os/UnderstandingGoRoutineFailure.md`. `crash` (coreutils) faults on purpose
 - **Kill is cooperative.** Go cannot preempt-kill a goroutine. A cancelled Proc dies at its next blocking kernel call.
 - `GOOS=godeep` has no cgo, no `plugin` and no `os/exec`. Every program is compiled into the image; there is no dynamic loading (the WASM runtime was removed 2026-11-28).
 - Single address space means trust: only memory-safe Go (no `unsafe` outside `board/*`, `kernel/dev`, `kernel/mmio` and `kernel/dma`'s word accessors).

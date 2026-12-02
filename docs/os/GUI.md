@@ -82,7 +82,7 @@ The design consequences are the same whatever the number turns out to be:
 - **The 10-bit framebuffer** (`x2r10g10b10`) means converting from XRGB8888 on present, or composing in 10-bit; simplefb already handles both formats.
 
 **The GPU path (polish).**
-- `drivers/apple/agx` has stages 1–2 built: bring-up and firmware boot (`docs/AGX.md`), not yet run on the Mac. Stage 3 is compute jobs, stage 4 shaders (precompiled with Mesa), stage 5 rendering plus a GPU-backed `gpu.Display`.
+- `drivers/apple/agx` has stages 1–2 built: bring-up and firmware boot (`docs/mac/AGX.md`), not yet run on the Mac. Stage 3 is compute jobs, stage 4 shaders (precompiled with Mesa), stage 5 rendering plus a GPU-backed `gpu.Display`.
 - With stage 5, compositing moves to the GPU: textured quads per window, blur and shadows as shaders, and the CPU freed for clients. That's what makes Hyprland-style effects affordable.
 - It's the largest single item in this document: Asahi's driver is about 17,700 lines of Rust, plus Mesa's shader compiler, which godeep would use offline.
 
@@ -210,7 +210,7 @@ The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surfa
 | **G2 Shell** | bar (workspaces, clock, CPU, net, battery on the Mac), launcher, notifications port, lock screen (cosmetic until entropy) | 2–3k | the same; on the Mac, the bar shows battery from SMC |
 | **G3 Apps** | window capability for Procs; `godeep:gui` WASM host module + Go SDK; immediate-mode widgets; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a GUI app compiled into the image runs in a window (WASM apps would need a WASM runtime again) |
 | **G4 Display** | DCP driver: vsync, brightness keys, 120 Hz modes, external display later | large (Asahi's DCP driver is substantial; the protocol is version-specific like AGX's) | on the Mac: brightness keys work, no tearing |
-| **G5 GPU** | AGX stages 3–5, a GPU `gpu.Display`, then GPU composition: blur, shadows, animations at 120 Hz | very large | `docs/AGX.md`'s per-stage checks, then `wm` on the GPU |
+| **G5 GPU** | AGX stages 3–5, a GPU `gpu.Display`, then GPU composition: blur, shadows, animations at 120 Hz | very large | `docs/mac/AGX.md`'s per-stage checks, then `wm` on the GPU |
 | **G6 Remote apps** | VNC client window, then Moonlight (with H.264 decode) | 1.5k (VNC) to large (Moonlight) | a browser on another machine, in a godeep window |
 
 G1 and G2 give the Omarchy *experience* minus the effects and the apps. G3 makes godeep a platform. G4–G5 are the polish and depend on Apple-specific reverse-engineered drivers. G6 is the practical answer to "my apps".
@@ -229,5 +229,5 @@ G1 and G2 give the Omarchy *experience* minus the effects and the apps. G3 makes
 
 - Omarchy: [github.com/basecamp/omarchy](https://github.com/basecamp/omarchy); the 4.0 "Quattro" changes (an integrated shell replacing Waybar, Walker, Mako, SwayOSD and the lock tools; Foot as the default terminal) are from a [draft pull request](https://github.com/basecamp/omarchy/pull/6231) and the [v4.0.0 release listing](https://sourceforge.net/projects/omarchy.mirror/files/v4.0.0/). Other write-ups ([starryhope](https://www.starryhope.com/linux/what-is-omarchy/), [The New Stack](https://thenewstack.io/what-is-omarchy-linux-and-why-is-37signals-moving-to-it/)) describe earlier versions, so check the details against your install.
 - Hyprland: [wiki.hyprland.org](https://wiki.hyprland.org) (layouts, binds, decorations).
-- This Mac's GPU and display: `docs/AGX.md` (Asahi `drm/asahi`, m1n1) and Asahi's DCP driver.
+- This Mac's GPU and display: `docs/mac/AGX.md` (Asahi `drm/asahi`, m1n1) and Asahi's DCP driver.
 - Go libraries: [golang.org/x/image](https://pkg.go.dev/golang.org/x/image) (opentype, vector), [go-text/typesetting](https://github.com/go-text/typesetting).

@@ -1,5 +1,5 @@
 // Package sqlraw runs SQLite directly on a raw block device (a partition
-// with no filesystem), after docs/SQLiteFileSystemForAppleSilicon.md:
+// with no filesystem), after docs/mac/SQLiteFileSystemForAppleSilicon.md:
 //
 //	0x0000  superblock slot A (16 KiB)
 //	0x4000  superblock slot B (16 KiB)

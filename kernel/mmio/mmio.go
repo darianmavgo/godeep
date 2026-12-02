@@ -4,7 +4,7 @@
 // 32-bit atomic accesses, which hypervisors such as HVF and m1n1 can decode),
 // in host tests it's a Fake that models the device and records every access,
 // so register sequences can be asserted or compared against traces captured
-// on the real machine (docs/TargetMyMac.md §7.2, rung 2).
+// on the real machine (docs/mac/TargetMyMac.md §7.2, rung 2).
 package mmio
 
 import (
