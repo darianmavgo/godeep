@@ -73,7 +73,7 @@ What is Go worth as an OS kernel?
 | 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/tooling/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/mac/TargetMyMac.md`) |
-| 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/tooling/Parallels.md`) |
+| 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/parallels/Parallels.md`) |
 | 6 | **Filesystem** | working | FAT16/32 read/write, ext4 read (write: limited), RAM, 9P; SQLite databases on any writable volume (`pkg/sqlvfs`, `selftest SQLite`) |
 
 ## How it differs from a classic OS
@@ -164,7 +164,7 @@ That's the whole OS running as a Mac process (with `sshd` listening on `127.0.0.
 make parallels
 ```
 
-This builds the arm64 kernel image (`bin/godeep-arm64/godeep-virt.img`), copies it with the UEFI loader (`tools/efiboot`) and a device tree onto the boot disk of the **GoDeep** Parallels VM, and boots it with your Mac's hardware virtualization. There is no Linux and no macOS underneath: Go's runtime *is* the kernel. The VM gets your Mac's cores minus two and the desktop starts; then `make parallels` takes screenshots and writes a visual bug report to `bin/parallels/look/latest/` (`LOOK=0` skips it). First time: `make parallels-setup` creates the VM (`docs/tooling/Parallels.md`).
+This builds the arm64 kernel image (`bin/godeep-arm64/godeep-virt.img`), copies it with the UEFI loader (`tools/efiboot`) and a device tree onto the boot disk of the **GoDeep** Parallels VM, and boots it with your Mac's hardware virtualization. There is no Linux and no macOS underneath: Go's runtime *is* the kernel. The VM gets your Mac's cores minus two and the desktop starts; then `make parallels` takes screenshots and writes a visual bug report to `bin/parallels/look/latest/` (`LOOK=0` skips it). First time: `make parallels-setup` creates the VM (`docs/parallels/Parallels.md`).
 
 From another terminal, log in over SSH (`make ssh`, or `make ssh CMD=ps`). The serial console is `bin/parallels/serial.sock` (`nc -U bin/parallels/serial.sock`).
 
@@ -658,11 +658,49 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 - **This Mac (`board/applem1`):** boots through m1n1 to the shell and the desktop on the built-in display, with the internal keyboard and trackpad. The SSD, SMC, other cores, interrupts and networking are not working yet. Status and the plan to finish: [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md).
 - **The OS:** processes, capabilities, the volume namespace, the shell and the desktop are built; per-process quotas and narrower capability scoping remain. The original design is [`docs/os/architecture.md`](docs/os/architecture.md).
 
-Documentation (full index in [`docs/README.md`](docs/README.md)):
-- [`docs/os/DriverModel.md`](docs/os/DriverModel.md): driver rules, DMA, interrupt bridge, device manager, RTKit
-- [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md): what works on the Mac, and the plan to finish native support
-- [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md): Apple M1 Pro hardware inventory, Go driver coverage, boot path
-- [`docs/mac/PartitioningMac.md`](docs/mac/PartitioningMac.md): carving out a godeep boot entry + `GODEEPDATA` partition next to macOS and Omarchy
-- [`docs/os/SSHServer.md`](docs/os/SSHServer.md): `sshd`, networking, SFTP, and the serial-SSH bridge
-- [`docs/research/ReUsingGVisor.md`](docs/research/ReUsingGVisor.md): networking, filesystems and which "syscalls" are worth building
-- [`docs/os/GUIProgress.md`](docs/os/GUIProgress.md): graphics, layer by layer, on Parallels and the Mac
+---
+
+## 12. Documentation
+
+Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout.md`](docs/os/Layout.md) · Rules & constraints: [`CLAUDE.md`](CLAUDE.md) / [`GEMINI.md`](GEMINI.md)
+
+### The Mac (native) — `docs/mac/`
+- [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md) — **Start here.** Every native boot so far, subsystem status with evidence, what "complete" means, and the phased plan
+- [`docs/mac/UseOmarchy.md`](docs/mac/UseOmarchy.md) — Omarchy (Asahi Linux on this Mac) as reference: capturing traces, diffing RTKit, and swapping Linux drivers for Go userspace drivers
+- [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md) — M1 Pro hardware inventory, Go driver coverage, driver foundation, and boot path
+- [`docs/mac/PartitioningMac.md`](docs/mac/PartitioningMac.md) — Runbook: godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages, fault screen
+- [`docs/TargetMyMacProgress.log`](docs/TargetMyMacProgress.log) — Append-only dated log of native work (append via `tools/progress-log.sh`)
+- [`docs/mac/AGX.md`](docs/mac/AGX.md) — Apple AGX GPU driver: how it works, stages, status
+- [`docs/mac/WiFi.md`](docs/mac/WiFi.md) — BCM4387 Wi-Fi bring-up (W0–W5)
+- [`docs/mac/SMPComparison.md`](docs/mac/SMPComparison.md) — How m1n1, Asahi Linux, and XNU start cores, send IPIs, and idle
+- [`docs/mac/SQLiteFileSystemForAppleSilicon.md`](docs/mac/SQLiteFileSystemForAppleSilicon.md) — Raw SQLite filesystem design for Apple Silicon (`pkg/sqlraw`, `fs/sqlfs`)
+- [`docs/mac/m1-pro-reference.html`](docs/mac/m1-pro-reference.html) — Visual reference and acronym glossary for the Mac's hardware
+
+### Parallels Desktop (VM) — `docs/parallels/`
+- [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) — **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps
+- [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
+
+### Building & tools — `docs/tooling/`
+- [`docs/tooling/BinBuilds.md`](docs/tooling/BinBuilds.md) — `bin/` layout and every host binary
+- [`docs/tooling/DevTools.md`](docs/tooling/DevTools.md) — Assessment: Delve, `go test`, and the `go` command for godeep
+- [`docs/tooling/GoToolchain.md`](docs/tooling/GoToolchain.md) — What it takes to run the Go toolchain inside godeep
+
+### The OS — `docs/os/`
+- [`docs/Testing.md`](docs/Testing.md) — **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on host)
+- [`docs/os/Layout.md`](docs/os/Layout.md) — Repository and package tour
+- [`docs/os/DriverModel.md`](docs/os/DriverModel.md) — Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met
+- [`docs/os/UnderstandingGoRoutineFailure.md`](docs/os/UnderstandingGoRoutineFailure.md) — Which goroutine failures kill one process vs. stop the machine
+- [`docs/os/ProcessesvsGoRoutines.md`](docs/os/ProcessesvsGoRoutines.md) — Processes and threads in Linux/macOS vs. goroutines
+- [`docs/os/SSHServer.md`](docs/os/SSHServer.md) — `apps/sshd` (SSH + SFTP v3), `ssh` client, networking, and 9P
+- [`docs/os/ShellUpgrades.md`](docs/os/ShellUpgrades.md) — The shell: `mvdan.cc/sh/v3`, POSIX paths
+- [`docs/os/GUI.md`](docs/os/GUI.md) — Plan for an Omarchy-caliber desktop
+- [`docs/os/GUIProgress.md`](docs/os/GUIProgress.md) — Graphics layer by layer, with timestamps on Parallels and the Mac
+- [`docs/os/gofar.md`](docs/os/gofar.md) — GoFar, the pure-Go web browser
+- [`docs/os/architecture.md`](docs/os/architecture.md) — Original Phase-0 design, with a status note
+
+### Assessments & research — `docs/research/`
+- [`docs/research/ReUsingGVisor.md`](docs/research/ReUsingGVisor.md) — What godeep reuses from gVisor (netstack) and which "syscalls" are worth building
+- [`docs/research/GoDeepQandA.md`](docs/research/GoDeepQandA.md) — Q&A: Apple Silicon firmware and RTKit, scheduling, self-hosting Go
+- [`docs/research/TinyGoAssessment.md`](docs/research/TinyGoAssessment.md) — The godeep Go fork vs. TinyGo
+- [`docs/research/XNUPort.md`](docs/research/XNUPort.md) — What would differ had godeep started as an XNU-to-Go port
+- [`docs/research/storage-safety-layers.html`](docs/research/storage-safety-layers.html) — Storage safety layers across OS and runtime stacks

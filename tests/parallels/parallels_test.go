@@ -248,6 +248,19 @@ func TestParallelsLook(t *testing.T) {
 	if !*doLook {
 		t.Skip("-look=false")
 	}
+	// The VM's serial socket takes one client: pdlook types on its own
+	// connection (desktop -n 1 &), which Parallels doesn't deliver while
+	// this suite holds one. Hand it over for the scenario, take it back after.
+	con.Close()
+	defer func() {
+		var err error
+		if con, err = target.DialSerial(filepath.Join(root, "bin/parallels/serial.sock"), *bootAfter); err == nil {
+			err = con.Prompt(*bootAfter)
+		}
+		if err != nil {
+			t.Errorf("serial console after the scenario: %v", err)
+		}
+	}()
 	res, err := look.Run(look.Options{VM: *vm, Scenario: filepath.Join(root, "tools/pdlook/scenarios/desktop.look"),
 		Out: filepath.Join(root, "bin/parallels/look"), Golden: filepath.Join(root, "tools/pdlook/golden"),
 		Key: ssh.Key, Known: ssh.Known, Sock: filepath.Join(root, "bin/parallels/serial.sock")})

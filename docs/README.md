@@ -17,11 +17,17 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`mac/SQLiteFileSystemForAppleSilicon.md`](mac/SQLiteFileSystemForAppleSilicon.md) | Raw SQLite filesystem design for Apple Silicon (`pkg/sqlraw`, `fs/sqlfs`) |
 | [`mac/m1-pro-reference.html`](mac/m1-pro-reference.html) | Visual reference and acronym glossary for the Mac's hardware |
 
-## Parallels, building, tools — `docs/tooling/`
+## Parallels Desktop (VM) — `docs/parallels/`
 
 | Document | What it covers |
 |---|---|
-| [`tooling/Parallels.md`](tooling/Parallels.md) | The GoDeep VM: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge |
+| [`parallels/TargetParallels.md`](parallels/TargetParallels.md) | **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps |
+| [`parallels/Parallels.md`](parallels/Parallels.md) | The GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge, and gotchas |
+
+## Building & tools — `docs/tooling/`
+
+| Document | What it covers |
+|---|---|
 | [`tooling/BinBuilds.md`](tooling/BinBuilds.md) | The `bin/` layout and every host binary |
 | [`tooling/DevTools.md`](tooling/DevTools.md) | Assessment: Delve, `go test` and the `go` command for godeep |
 | [`tooling/GoToolchain.md`](tooling/GoToolchain.md) | What it takes to run the Go toolchain inside godeep |
