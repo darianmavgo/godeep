@@ -13,4 +13,5 @@ No fake hardware. Never write, keep or use anything that stands in for hardware:
 - Platform code only in `board/*`; `kernel/*` never imports `board/*`.
 - `docs/TargetMyMacProgress.log` is append-only: add entries only with `tools/progress-log.sh`.
 - Commit only when the user asks.
+- Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log).
 - Native Mac status and plan: `docs/mac/NativeMac.md`. Package tour: `docs/os/Layout.md`.

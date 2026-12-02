@@ -124,9 +124,9 @@ The cost is wake-ups, not busy CPU: one register read per poll, on wake-ups that
 
 ## Where driver code lives
 
-- **`drivers/<vendor>/<device>`** holds portable packages with no build tags. They're tested only in real environments (Parallels, the Mac); there are no register or device models (`docs/os/Testing.md`). They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
+- **`drivers/<vendor>/<device>`** holds portable packages with no build tags. They're tested only in real environments (Parallels, the Mac); there are no register or device models (`docs/Testing.md`). They take a `func(base) mmio.Regs` and return a `dev.Driver`: `drivers/arm/{pl011,pl031,pl061}`, `drivers/virtio/{mmio,net,rng,p9}`, `drivers/simplefb`, `drivers/simplefb`, `drivers/pci`, `drivers/nvme`, `drivers/usb`, `drivers/usb/xhci`, `drivers/apple/{wdt,pmgr,gpio,spi,spihid}`.
   - Device-tree resolution that's specific to a driver lives with it (`spihid.ConfigFromFDT`, `pci.ConfigFromFDT`, `pmgr.FromFDT`); boards call it and put the result in `Node.Config`.
-  - No test models the hardware (CLAUDE.md, "No fake hardware"): a driver is tested on Parallels when Parallels has the device, and on the Mac otherwise; until then its status says it's untested (`docs/os/Testing.md`).
+  - No test models the hardware (CLAUDE.md, "No fake hardware"): a driver is tested on Parallels when Parallels has the device, and on the Mac otherwise; until then its status says it's untested (`docs/Testing.md`).
 - **`kernel/mmio`:** drivers use `Regs`.
   - On hardware it's a `Window`: single 32-bit atomic accesses.
   - There is no test double: register code runs only on Parallels or the Mac.

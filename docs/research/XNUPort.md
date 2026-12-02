@@ -93,7 +93,7 @@ A common assumption is that because macOS runs natively on Apple M1 Pro and XNU 
 - **Assessment:** Strict downgrade for godeep. Go's standard library + gVisor `pkg/tcpip` + `x/crypto/ssh` already deliver working TCP/IP, DHCP/DNS/HTTPS, SSH/SFTP, writable FAT/9P/memfs, and dynamic WASI programs in pure Go, tested in seconds on the host. Even XNU's own `bsd/vfs` lacks APFS.
 
 ### 3.5 Testing & dev loop (`make test`, `make hot`, `make check`)
-- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and pure logic runs 50× under `go test -race`, drivers are tested on real hardware only (`docs/os/Testing.md`), with `make check` on Parallels (serial-port steps, ssh, desktop screenshots).
+- **Today:** Every core package and every driver in `drivers/*` builds on macOS/Linux with `make test` and pure logic runs 50× under `go test -race`, drivers are tested on real hardware only (`docs/Testing.md`), with `make check` on Parallels (serial-port steps, ssh, desktop screenshots).
 - **If ported from XNU:** XNU's deep coupling between `osfmk`, `bsd`, and `iokit` (global locks, per-CPU structs, hardware `pmap` assumptions) makes host-side unit testing with `-race` dramatically harder. Preserving godeep's strict `kernel/` vs. `board/` separation is a major advantage over XNU's layout.
 
 ---

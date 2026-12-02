@@ -20,7 +20,7 @@ Isolation comes from the language: everything runs in one address space, and Go'
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
-Native Mac status and plan: `docs/mac/NativeMac.md`. Original design: `docs/os/architecture.md`.
+Native Mac status and plan: `docs/mac/NativeMac.md`. Which tests run where (host, Parallels, Omarchy, native): `docs/Testing.md`. Original design: `docs/os/architecture.md`.
 
 ## Toolchain setup (one time)
 
@@ -32,7 +32,7 @@ Native Mac status and plan: `docs/mac/NativeMac.md`. Original design: `docs/os/a
 ## Build
 
 ```
-make test              # tools/nofakes, go vet ./... && go test ./... on the host (core packages must stay host-buildable)
+make test              # host tests: tools/nofakes, go vet ./... && go test ./... (pure logic; core packages must stay host-buildable)
 make macapp            # build ./bin/darwin-arm64/godeep-hosted and run the kernel as a normal process
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
@@ -41,7 +41,9 @@ make parallels         # the only Parallels boot: build, boot the GoDeep VM at i
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
-make check-parallels   # headless Parallels integration check
+make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
+make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
+make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
 make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
@@ -60,7 +62,7 @@ Full package/driver/tool tour: **`docs/os/Layout.md`** (read it before working i
 - `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
 - `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
-- `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, omarchy + linuxref for the Mac: `docs/mac/UseOmarchy.md`, …)
+- `tools/…` host tools (mkimage, efiboot, pdlook, m1n1boot, omarchy + linuxref for the Mac: `docs/mac/UseOmarchy.md`, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check
 
 ## Rules

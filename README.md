@@ -174,7 +174,7 @@ Other ways to run it:
 |---|---|
 | `make hot` | `make parallels`, rebuilt and rebooted whenever a `.go`/`.s` file changes |
 | `make parallels BOOTARGS=godeep.native` | boots like the Mac: one core until `enable smp`, the Mac's autorun, then the desktop |
-| `make check` | boots the VM and runs every Parallels check (`tools/pdcheck/parallels.steps`, ssh, the desktop scenario) |
+| `make check` | boots the VM and runs every Parallels check (`tests/parallels`, ssh, the desktop scenario) |
 | `make native` | the Mac image (`bin/godeep-arm64/godeep-applem1.img`) installed on the Mac's own godeep boot entry (`docs/mac/PartitioningMac.md`, `docs/mac/NativeMac.md`) |
 
 To get out: type `halt` inside godeep (it stops every process and powers the VM off), or `prlctl stop GoDeep --kill` from a terminal.
@@ -611,7 +611,7 @@ pkg/                 ca, compositor, qlink, sqlvfs (SQLite on godeep volumes)
 board/virt/          Parallels (`board/virt`) arm64 board  (//go:build godeep && arm64 && !applem1), the default
 board/applem1/       Apple M1 Pro MacBook Pro board (//go:build godeep && arm64 && applem1)
 board/hosted/        host-OS shims          (//go:build !godeep)
-tools/               mkimage, mkdisk, efiboot, pdcheck, pdlook, m1n1boot, ninepd, logrecv, qlink, scripts
+tools/               mkimage, mkdisk, efiboot, pdlook, m1n1boot, ninepd, logrecv, qlink, scripts
 assets/logo/         the godeep logo in every size: .icns (Mac), .ico (Windows, favicon), PNGs (make logo)
 goos-godeep-goarch-arm64/  the GOOS=godeep GOARCH=arm64 Go fork (runtime, net, os, syscall)
 docs/                design, driver, SSH and Mac bring-up docs (see docs/README.md)
@@ -630,7 +630,7 @@ CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot the GoDeep VM in Parallels and take a visual check (`LOOK=0` skips it; `BOOTARGS=...` for kernel arguments) |
 | `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
-| `make check` | boot the GoDeep VM and run every Parallels functionality test (`tools/pdcheck/parallels.steps`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
+| `make check` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
 | `make native` | host tests + Mac image + install to the Mac's godeep ESP (`SAFE=1` safe mode, `DRY=1` to preview) |
 | `make install` | install the existing Mac image without re-running tests |
 | `make keys` | generate/copy dev SSH keys into `apps/sshd/keys/` (gitignored) |

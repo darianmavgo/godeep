@@ -113,7 +113,7 @@ block in BAR0, `mmio.NarrowRegs`; one page-aligned block per queue,
 virtio-mmio (`net.PCIDriver`; 10-byte header without VERSION_1). Polled
 (2 ms busy / 20 ms idle): INTx isn't routed. Tested by booting Parallels:
 DHCP, ifconfig and ssh in `make check` (the legacy device model it was
-host-tested against was deleted 2026-12-02: `docs/os/Testing.md`).
+host-tested against was deleted 2026-12-02: `docs/Testing.md`).
 
 Parallels' shared network: the VM gets 10.211.55.x from Parallels' DHCP
 (10.211.55.1 is gateway and DNS); the Mac is 10.211.55.2 on `bridge100`

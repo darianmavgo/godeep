@@ -30,7 +30,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 
 | Document | What it covers |
 |---|---|
-| [`os/Testing.md`](os/Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
+| [`Testing.md`](Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
 | [`os/DriverModel.md`](os/DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
 | [`os/UnderstandingGoRoutineFailure.md`](os/UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`os/ProcessesvsGoRoutines.md`](os/ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |

@@ -2,9 +2,9 @@
 
 The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](../os/GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](../TargetMyMacProgress.log) (`tools/progress-log.sh`).
 
-Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built, never run on the Mac: not tested against real hardware (the host tests that existed used fakes and were deleted 2026-12-02; `docs/os/Testing.md`). **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
+Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built, never run on the Mac: not tested against real hardware (the host tests that existed used fakes and were deleted 2026-12-02; `docs/Testing.md`). **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
 
-Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/os/Testing.md`](../os/Testing.md).
+Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/Testing.md`](../Testing.md).
 
 ## 1. The native boots so far
 
@@ -74,7 +74,7 @@ Order is by leverage: each phase unblocks the ones after it. One risky change pe
 
 Today each native boot ends in phone photos of a screen. Fix that first.
 
-1. ◐ **Autorun `selftest` on the Mac** (built 2026-12-01). init now runs the autorun before the desktop (before, a normal boot's desktop swallowed the typed autorun, so it never ran) and it ends with `selftest`, whose lines also go to `dmesg` and `godeep/log.txt`. `TestRTKit` fails with each coprocessor's error and last mailbox messages. Still to add: `TestUSBPorts`, `TestAIC`.
+1. ◐ **Autorun `selftest` on the Mac** (built 2026-12-01). init now runs the autorun before the desktop (before, a normal boot's desktop swallowed the typed autorun, so it never ran) and it ends with `selftest`, whose lines also go to `dmesg` and `godeep/log.txt`. `TestRTKit` fails with each coprocessor's error and last mailbox messages. Back on macOS, `make check-native` (or `LOG=FILE`) reads that log as go test results: the selftest report, failed drivers, and the RTKit traces against Linux's (`docs/Testing.md`). Still to add: `TestUSBPorts`, `TestAIC`.
 2. **Get logs off the Mac without the SSD**: plug a USB stick formatted FAT32 labelled `GODEEPDATA`. dwc3 + xHCI + `logd` already write `godeep/log.txt` there. Exit: the log is readable in macOS after a godeep boot. This is also the first real test of the USB-C host stack.
 3. **Network on a cable**: a USB-C Ethernet adapter (CDC NCM/ECM, e.g. RTL8153) on the same router as the other computer, which runs `tools/logrecv` (`godeep.debughost=IP:5642`) and ssh. Exit: `ssh root@<mac>` runs `lsdev` and `dmesg`.
 4. **kexec on `board/applem1`** (board/virt has `kexec.go`): push a new image over SFTP and jump to it, keeping m1n1's device tree. Exit: one Mac boot, many kernels.

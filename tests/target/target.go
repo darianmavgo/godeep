@@ -12,6 +12,7 @@ package target
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -216,20 +217,34 @@ func Capture(vm, file string) error {
 // SSH runs commands in a godeep shell with the dev key (make keys).
 type SSH struct {
 	IP, Key, Known string
+	// Timeout bounds each command (default 2 minutes): a guest that stops
+	// answering fails the test instead of hanging it.
+	Timeout time.Duration
 }
 
 // Run runs cmd; a refused or dropped connection is retried twice.
 func (s SSH) Run(cmd string) ([]byte, error) {
+	limit := s.Timeout
+	if limit == 0 {
+		limit = 2 * time.Minute
+	}
 	var out, errb bytes.Buffer
 	var err error
 	for try := 0; try < 3; try++ {
 		out.Reset()
 		errb.Reset()
-		c := exec.Command("ssh", "-i", s.Key, "-o", "UserKnownHostsFile="+s.Known, "-o", "StrictHostKeyChecking=no",
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
+		c := exec.CommandContext(ctx, "ssh", "-i", s.Key, "-o", "UserKnownHostsFile="+s.Known, "-o", "StrictHostKeyChecking=no",
 			"-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "LogLevel=ERROR", "root@"+s.IP, cmd)
 		c.Stdout, c.Stderr = &out, &errb
-		if err = c.Run(); err == nil {
+		err = c.Run()
+		timedOut := ctx.Err() != nil
+		cancel()
+		if err == nil {
 			return out.Bytes(), nil
+		}
+		if timedOut {
+			return out.Bytes(), fmt.Errorf("ssh %q: no answer from %s in %v (the guest's sshd or network stopped answering)", cmd, s.IP, limit)
 		}
 		if _, ok := err.(*exec.ExitError); ok && !strings.Contains(errb.String(), "Connection") {
 			break // the command failed: don't retry

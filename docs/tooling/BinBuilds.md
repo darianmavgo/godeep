@@ -63,7 +63,7 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 
 | Binary | Source | What it does | Used by |
 |---|---|---|---|
-| `pdcheck` | `tools/pdcheck` | Headless integration test. It types commands on the VM's serial socket and waits for the expected text. `load:CMD=>N` steps also measure host CPU use. | `make check-parallels` |
+| `tests/parallels` | `tests/parallels` (go test) | Headless integration test. It types commands on the VM's serial socket and waits for the expected text. `load:CMD=>N` steps also measure host CPU use. | `make check-parallels` |
 | `pdlook` | `tools/pdlook` | Visual check. It plays a `.look` scenario on the desktop, captures each step both from Parallels and from the guest (`look png`), flags visual bugs, and writes a report to `bin/parallels/look/`. | `make parallels` (LOOK≠0), the `look` skill |
 | `pngpix` | `tools/pngpix` | Prints `#rrggbb` at given pixels of a PNG (`-bars N` samples test-pattern bars). Used to check screenshots pixel by pixel. | manual / scripts |
 

@@ -271,7 +271,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
   - Kill-on-disconnect: start a program that blocks, close the client, and check that its Proc ends.
   - Kill `sshd` itself: every goroutine returns, and `Accept` doesn't hang.
   - A fuzz test (`go test -fuzz`) on the bytes before authentication.
-- **`tools/pdcheck`**: boot `board/virt` with `hostfwd`, run `ssh -p 2222 localhost ps`, and expect the process table. Add the serial path the same way with a second Parallels serial port and `ProxyCommand`.
+- **`tests/parallels` (go test)**: boot `board/virt` with `hostfwd`, run `ssh -p 2222 localhost ps`, and expect the process table. Add the serial path the same way with a second Parallels serial port and `ProxyCommand`.
 
 ---
 
@@ -281,7 +281,7 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 
 - **Shell output as text on the PC: no photos.** Copy it straight into Claude.
 - `lsdev`, `ps`, `mem` and `evtest` from a terminal while the Mac's screen shows something else.
-- **Script native checks** the way `pdcheck` does: `ssh godeep lsdev hid | grep 'crc ok'`.
+- **Script native checks** the way `tests/parallels` does: `ssh godeep lsdev hid | grep 'crc ok'`.
 - **Claude Code can run them itself.** From the PC, the agent can `ssh godeep lsdev` and read the answer, so checks on real hardware become part of an ordinary edit–test loop instead of a photo you describe.
 
 A host entry for the IP link:
@@ -318,7 +318,7 @@ Host godeep
 
 1. ✅ **virtio-net + netstack on Parallels** (`board/virt`), `hostfwd` 2222, behind a `cap.Net`.
 2. ✅ **virtio-rng**, wired into `board/virt`'s `GetRandomData`.
-3. ✅ **`apps/sshd`** with a built-in dev host key and authorized key, plus host tests and a `pdcheck` script.
+3. ✅ **`apps/sshd`** with a built-in dev host key and authorized key, plus host tests and a `tests/parallels` script.
 4. ✅ **pty + tty discipline**, ^C, `exec`, kill-on-disconnect, sessions owning their tty goroutine.
 5. **On the Mac, the bridge:** `drivers/apple/uart` with RX, `godeep.uart=ssh`, and SSH over `/dev/ttyACM1` under m1n1's hypervisor (§2.3).
 6. **On the Mac, the real link:** DWC3 gadget + CDC-ECM (M4). The same `sshd` then works over the USB-C cable at USB speed, without the hypervisor.

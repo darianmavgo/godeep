@@ -291,3 +291,18 @@ Still real: Parallels boot and make check (pgtable, GIC irq, mmio, virtio
 gpu/net/rng, pl011 input, simplefb, wm, compositor, gpu drawing, netstack,
 selftest); pure-logic host tests.
 
+=== 2026-12-02T15:19:05-0500 ===
+TESTS START WITH go test (2026-12-02). One directory and build tag per real
+target (docs/Testing.md): tests/parallels (make check: boots the GoDeep VM,
+drives it over serial and ssh, guest selftest as one subtest per guest test,
+the pdlook desktop scenario, a godeep.native reboot; replaces tools/pdcheck,
+deleted), tests/omarchy (make check-omarchy, on Omarchy as root: machine,
+setup --dry-run, capture, trace, boot trace), tests/native (make
+check-native: reads a native boot's log.txt or LOG=FILE: selftest report,
+failed drivers, RTKit traces vs Linux's). selftest tests now declare where
+they run (any/parallels/mac; selftest -list). Shared: tests/target (serial,
+ssh with a 2-minute limit, prlctl, report parsing). pdlook's runner is now
+tools/pdlook/look. Not run yet on their targets: tests/omarchy (needs Go and
+a clone on Omarchy) and tests/native (needs a native boot's log: the SSD or
+a USB stick labelled GODEEPDATA).
+

@@ -159,7 +159,7 @@ The cheaper middle step is an **in-kernel GDB stub**, `kernel/gdbstub`, serving 
 
 ## 2. `go test` × godeep
 
-Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Only pure-logic packages are tested on the host; there are no device fakes (`docs/os/Testing.md`). The board code and anything tagged `godeep` never run under test.
+Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Only pure-logic packages are tested on the host; there are no device fakes (`docs/Testing.md`). The board code and anything tagged `godeep` never run under test.
 
 ### 2.1 The obstacle
 
@@ -228,7 +228,7 @@ Columns:
 | Topic | What it means for godeep | Value |
 |---|---|---|
 | `buildconstraint` | `godeep` is a known GOOS (`internal/syslist`), so `//go:build godeep` / `!godeep` select bare metal vs hosted (CLAUDE.md); `applem1` selects the Mac board | High (already central) |
-| `buildjson` | `go build -json` / `go test -json` let `tools/pdcheck` and the `-exec` wrapper parse results instead of scraping text | Med |
+| `buildjson` | `go build -json` / `go test -json` let the `-exec` wrapper parse results instead of scraping text | Med |
 | `buildmode` | only `exe`. No `plugin`, `c-shared`, `pie`, `shared`; that's why programs are linked in | High (explains a constraint) |
 | `c` | no cgo on godeep (`GOOS=godeep` has none); every C port is a Go rewrite (`port-from-best-source`) | High (explains a constraint) |
 | `cache` | the host build cache works as usual. Inside godeep, GOCACHE needs writable file I/O (GODEEPDATA) | Low / Med (ported) |

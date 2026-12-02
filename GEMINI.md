@@ -51,7 +51,9 @@ make parallels       # the only Parallels boot: build + boot the GoDeep VM at it
 make hot             # auto-rebuild & reboot Parallels VM on .go/.s changes (starts tools/clipd)
 make clipd           # run macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels   # ssh into godeep running in Parallels
-make check-parallels # headless Parallels integration check
+make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
+make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
+make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
 make native          # host tests + Mac image + install to Mac ESP (no prompts)
 make native install  # same as make native (single install, no confirmations)
 make install         # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
@@ -123,7 +125,7 @@ make clean           # remove bin/
 9. **Testing**:
    - Run `make test` (`go run ./tools/nofakes`, `go vet ./...`, `go test ./...`).
    - Stress-test pure-logic and concurrency changes with `go test -race -count=50 ./<pkg>`; hardware-facing code is tested on Parallels or the Mac only.
-   - Verify bare-metal regressions with `make check-parallels` (and `make native` when targeting the Mac).
+   - Verify bare-metal regressions with `make check` (Parallels, `tests/parallels`); on Omarchy `make check-omarchy`; after a native boot `make check-native`. Which tests run where: `docs/Testing.md`.
 10. **Append-only progress log**: `docs/TargetMyMacProgress.log` is strictly append-only. Add entries only via `tools/progress-log.sh`; never edit, rename, or delete it.
 11. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make check-parallels`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
 

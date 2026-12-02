@@ -436,7 +436,7 @@ The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdligh
 
 **Before trusting any of these, boot:** the 2026-11-27 build hung before the shell (`mac-smp-boot-hang`, TL;DR), and the drivers that default *on* run at every boot. If the next native build misbehaves, bisect by commenting registrations out of `board/applem1/drivers.go`, starting with the 2026-11-29 ones.
 
-**Then, validated on Parallels (2026-11-26):** `halt` is a clean shutdown everywhere (drivers stop, the SSD shuts its firmware down, then `Board.PowerOff`; pdcheck fails on an unclean halt); `drivers/pci` follows bridges (root ports, switches: bus numbers and memory windows), which the Mac's PCIe devices sit behind; `drivers/sdhci` (the Mac's GL9755 card reader is an SDHCI controller) reads and writes SD cards; and `block.Fence` confines writes to chosen partitions. The SSD driver can now write, fenced to the FAT32 partition labelled GODEEPDATA, and `ssdWrites` in `board/applem1/devices.go` is now on (`godeep.ssdwrites` also turns it on). The fence is tested on the host with a Mac-layout disk (APFS stand-in, GODEEPDATA, a decoy FAT32): the write lands in GODEEPDATA only.
+**Then, validated on Parallels (2026-11-26):** `halt` is a clean shutdown everywhere (drivers stop, the SSD shuts its firmware down, then `Board.PowerOff`; the Parallels tests fail on an unclean halt); `drivers/pci` follows bridges (root ports, switches: bus numbers and memory windows), which the Mac's PCIe devices sit behind; `drivers/sdhci` (the Mac's GL9755 card reader is an SDHCI controller) reads and writes SD cards; and `block.Fence` confines writes to chosen partitions. The SSD driver can now write, fenced to the FAT32 partition labelled GODEEPDATA, and `ssdWrites` in `board/applem1/devices.go` is now on (`godeep.ssdwrites` also turns it on). The fence is tested on the host with a Mac-layout disk (APFS stand-in, GODEEPDATA, a decoy FAT32): the write lands in GODEEPDATA only.
 
 **And:** the kernel log is saved to `godeep/log.txt` (previous boot: `log.prev.txt`) on any writable FAT32 partition labelled GODEEPDATA, every 5 s and on `halt` (`kernel/logd.go`, `Board.LogLabel`). On the Mac that is the SSD's GODEEPDATA (`ssdWrites` is on; the SSD itself doesn't start yet), or any USB stick formatted FAT32 as GODEEPDATA: read the next boot's log on macOS instead of photographing it.
 
@@ -516,7 +516,7 @@ godeep is already shaped for this:
 
 ### 7.2 The development ladder for each driver
 
-Every rung is a real environment; no rung uses a stand-in for the hardware (CLAUDE.md, "No fake hardware"; `docs/os/Testing.md`). The rungs with fakes (a driver against a fake device or a recording register fake on the host) were deleted on 2026-12-02, with every test that used them.
+Every rung is a real environment; no rung uses a stand-in for the hardware (CLAUDE.md, "No fake hardware"; `docs/Testing.md`). The rungs with fakes (a driver against a fake device or a recording register fake on the host) were deleted on 2026-12-02, with every test that used them.
 
 | Rung | Where | What you test |
 |---|---|---|
@@ -531,7 +531,7 @@ Until rung 3 has run, an Apple driver's status is **not tested against real hard
 A driver counts as done on the Mac (and its `NativeMac.md` row turns ✅) when:
 1. a native boot (rung 3) shows it `ready` in `lsdev` and doing its job (a `selftest` test where one can be written), with the result in the progress log;
 2. `kill <drv pid>` is followed by a clean restart, and idle CPU is unchanged;
-3. its `NativeMac.md` row, `docs/os/Testing.md`, `DriverModel.md` and any new service interface are updated.
+3. its `NativeMac.md` row, `docs/Testing.md`, `DriverModel.md` and any new service interface are updated.
 
 ## 8. Status and plan
 

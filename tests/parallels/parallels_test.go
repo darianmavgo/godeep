@@ -44,7 +44,7 @@ var (
 	ssh   target.SSH
 )
 
-const step = 60 * time.Second // per serial step, as pdcheck's -timeout default
+const step = 60 * time.Second // per serial step
 
 func TestMain(m *testing.M) {
 	flag.Parse()
@@ -218,7 +218,7 @@ func TestParallelsSelftest(t *testing.T) {
 // console (it must outlive ssh), checks its processes, and saves what
 // Parallels shows.
 func TestParallelsDesktop(t *testing.T) {
-	run(t, "desktop -n 2 -t 30 &", "desktop (%")
+	run(t, "desktop -n 2 -t 15 &", "desktop (%")
 	run(t, "ps", "term2")
 	time.Sleep(2 * time.Second)
 	p := filepath.Join(root, "bin/parallels/desktop.png")
@@ -226,6 +226,16 @@ func TestParallelsDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("screenshot: %s", p)
+	// let its -t run out, so the next test starts without it
+	for end := time.Now().Add(40 * time.Second); ; time.Sleep(time.Second) {
+		out := run(t, "ps", "")
+		if !strings.Contains(out, "term1") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the desktop didn't end after its 15 s:\n%s", out)
+		}
+	}
 }
 
 func TestParallelsHelp(t *testing.T) {
