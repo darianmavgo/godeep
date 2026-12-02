@@ -1,0 +1,8 @@
+
+1. Reboot into Omarchy.
+2. Check that the arguments reached the kernel:
+grep -o godeep.capture=2 /proc/cmdline
+   If that prints nothing, stop and tell me.
+3. Run the tests:
+make check-omarchy
+
