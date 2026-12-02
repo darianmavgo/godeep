@@ -86,6 +86,11 @@ type Board struct {
 	// LogLabel: save the kernel log to the writable FAT32 partition with
 	// this label (godeep/log.txt; "": don't).
 	LogLabel string
+	// Autorun is run by init before the desktop and the console shell, one
+	// shell command per line (NativeAutorun on the Mac and under
+	// godeep.native). Run by init rather than typed into the console, so a
+	// desktop that takes the keyboard can't swallow it.
+	Autorun []string
 	// KexecCheck says whether Kexec could boot an image now; Kexec boots
 	// it (after the kernel stopped everything) and returns only if it
 	// can't. nil: no kexec on this board.
@@ -242,7 +247,7 @@ func Boot(ctx context.Context, b Board) error {
 			return nil
 		}
 	}
-	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version)})
+	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun)})
 
 	var shutdown bool
 	select {

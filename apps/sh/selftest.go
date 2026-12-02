@@ -11,6 +11,7 @@ import (
 
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
+	"godeep/kernel/klog"
 	"godeep/kernel/netdev"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
@@ -46,6 +47,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestNet", testNet},
 		{"TestDisplay", testDisplay},
 		{"TestSMP", testSMP},
+		{"TestRTKit", testRTKit},
 		{"TestSQLite", testSQLite},
 	}
 	var run []guestTest
@@ -58,6 +60,12 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		return fmt.Errorf("no tests match %s", strings.Join(args, " "))
 	}
 	out := env.out()
+	if env.Log != nil {
+		// also into the kernel log (not mirrored to the console again), so
+		// the results reach dmesg and godeep/log.txt on GODEEPDATA: a boot
+		// that autoruns selftest reports itself without a photo
+		out = io.MultiWriter(out, recorder{env.Log})
+	}
 	start := time.Now()
 	failed := 0
 	for _, t := range run {
@@ -306,3 +314,49 @@ func testSMP(_ context.Context, env Env) error {
 	}
 	return nil
 }
+
+// rtkitCompatibles are the Mac drivers that start an RTKit coprocessor at
+// boot (the held-back ones, dcp/agx/isp/ane, are left out: off until
+// `enable`).
+var rtkitCompatibles = map[string]bool{
+	"apple,t6000-smc":       true, // power, battery, lid, RTC
+	"apple,t6000-nvme-ans2": true, // the internal SSD
+	"apple,t6000-sio":       true,
+}
+
+// testRTKit fails unless every RTKit coprocessor driver is ready, and
+// names each one that isn't with its error (which carries the mailbox's
+// last messages: asc.Mailbox.Diag). Skips where there are none.
+func testRTKit(_ context.Context, env Env) error {
+	if env.Dev == nil {
+		return skipf("no device manager")
+	}
+	var bad []string
+	n := 0
+	for _, s := range env.Dev.List() {
+		if !rtkitCompatibles[s.Compatible] {
+			continue
+		}
+		n++
+		if s.State == dev.Ready {
+			continue
+		}
+		msg := fmt.Sprintf("%s: %s", s.Name, s.State)
+		if s.Err != nil {
+			msg += ": " + s.Err.Error()
+		}
+		bad = append(bad, msg)
+	}
+	if n == 0 {
+		return skipf("no RTKit coprocessors")
+	}
+	if len(bad) > 0 {
+		return errors.New(strings.Join(bad, "\n    "))
+	}
+	return nil
+}
+
+// recorder writes into the kernel log without echoing to the console.
+type recorder struct{ l *klog.Log }
+
+func (r recorder) Write(p []byte) (int, error) { r.l.Record(p); return len(p), nil }

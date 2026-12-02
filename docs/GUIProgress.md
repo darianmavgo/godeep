@@ -1,6 +1,6 @@
 # GUI progress: from framebuffer to GPU
 
-Where godeep's graphics stand, layer by layer, from a CPU writing pixels into memory up to full GPU rendering. Each milestone has a timestamp for when it was reached **on Parallels** and **natively on the Mac** (M1 Pro). The plan and the reasoning behind it are in [`GUI.md`](GUI.md) (the desktop), [`GoGpuSupport.md`](GoGpuSupport.md) (display options) and [`AGX.md`](AGX.md) (the Mac's GPU); this file only tracks what works.
+Where godeep's graphics stand, layer by layer, from a CPU writing pixels into memory up to full GPU rendering. Each milestone has a timestamp for when it was reached **on Parallels** and **natively on the Mac** (M1 Pro). The plan and the reasoning behind it are in [`GUI.md`](GUI.md) (the desktop) and [`AGX.md`](AGX.md) (the Mac's GPU); this file only tracks what works.
 
 ## How to read and update this file
 
@@ -86,7 +86,7 @@ Apps can't safely share one framebuffer, so each draws into its own surface and 
 | Hardware pointer used by the compositor when the display has one, software arrow otherwise | ◐ 2026-12-01 16:45 (see layer 2) | ✅ software arrow | `kernel/wm` `hwPointer` |
 | Direct scanout of a full-screen window to its own plane | ⬜ | ⬜ needs DCP planes | |
 | GPU composition (windows as textured quads, blur, shadows) | ⬜ | ⬜ needs AGX stage 5 | |
-| A window capability for programs and WASM apps (`godeep:gui`) | ⬜ | ⬜ | `GUI.md` §4 |
+| A window capability for programs (`godeep:gui`) | ⬜ | ⬜ | `GUI.md` §4 |
 
 ## Layer 5: 2D vector and UI rasterization
 
@@ -125,5 +125,5 @@ At the top, the CPU stops drawing and only records command buffers (state, geome
 1. **Native: the CPU desktop at full speed.** Confirm `enable smp` on the Mac (the per-core IRQ stack fix of 2026-12-01). Then run `gpu demo` and `gpu bench` natively at 3456x2234 to measure the real CPU budget (the `fbbench` of `GUI.md` §2).
 2. **Parallels: confirm the hardware cursor by eye**, or fall back to the software arrow.
 3. **Native layer 2: DCP.** First run of `enable dcp`, then vsync as a channel, page flips without tearing, brightness keys.
-4. **Layer 5: widgets** on the vector toolkit, and a window capability for programs and WASM apps (layer 4).
+4. **Layer 5: widgets** on the vector toolkit, and a window capability for programs (layer 4).
 5. **Native layer 6: AGX.** Get the stage 1 handoff through without crashing, then stage 2's firmware boot, then a first compute job.

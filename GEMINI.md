@@ -154,9 +154,10 @@ make clean           # remove bin/
 - `docs/README.md`: Full documentation index with status tags (current, active roadmap, historical).
 - `docs/architecture.md`: Current phase status and original Phase-0 design proposal.
 - `docs/DriverModel.md`: Driver rules, DMA, IRQ bridge, device manager, RTKit, and hardware bugs found.
-- `docs/Parallels.md` & `docs/ParallelsImitateNative.md`: Parallels Desktop ARM64 VM workflow and native parity.
+- `docs/Parallels.md`: Parallels Desktop ARM64 VM workflow and native parity (`godeep.native`).
 - `docs/TargetMyMac.md`: M1 Pro hardware inventory, Go driver coverage, native boot status, and milestones.
 - `docs/PartitioningMac.md`: macOS partitioning runbook, ESP install, and boot/fault diagnostics.
-- `docs/GUI.md` & `docs/GUI_ideas.md`: Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop design.
+- `docs/GUI.md` & `docs/GUIProgress.md`: Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop design.
 - `docs/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
-- `docs/GoGpuSupport.md` & `docs/AGX.md`: Display, DCP, and Apple AGX GPU roadmap.
+- `docs/AGX.md`: Apple AGX GPU roadmap.
+- `docs/NativeMac.md`: native Mac status and the plan to finish it.

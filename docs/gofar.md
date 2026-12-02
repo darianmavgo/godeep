@@ -66,7 +66,7 @@ import (
 
 	// --- SQLite3 (Pure Go, Zero cgo) ---
 	_ "modernc.org/sqlite"                      // C-to-Go transpiled SQLite3 (ccgo, database/sql)
-	// Alternative: "github.com/ncruces/go-sqlite3" (SQLite3 on pure-Go wazero WASM)
+	// Alternative: "github.com/ncruces/go-sqlite3" (SQLite3, pure Go: wasm2go, no wazero; godeep uses it in pkg/sqlvfs)
 
 	// --- Scripting Engines (Pure Go) ---
 	"github.com/dop251/goja"                    // Pure-Go ECMAScript 5.1+ / partial ES6+ VM

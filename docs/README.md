@@ -1,37 +1,51 @@
-# godeep Documentation Index
+# godeep documentation index
 
-Start with [`README.md`](../README.md) for the hands-on tutorial, or [`GEMINI.md`](../GEMINI.md) / [`CLAUDE.md`](../CLAUDE.md) for architecture rules, build commands, and platform constraints.
+Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md`](../CLAUDE.md) / [`GEMINI.md`](../GEMINI.md) for the rules, build commands and constraints. Package tour: [`Layout.md`](Layout.md).
 
-## Guides & References
+## The Mac (native)
 
-| Document | Status | What it covers |
-|---|---|---|
-| [`Parallels.md`](Parallels.md) | Current | Parallels Desktop ARM64 VM setup, `tools/efiboot`, `make parallels`, `make hot`, and clipboard bridge |
-| [`ParallelsImitateNative.md`](ParallelsImitateNative.md) | Current | Native-parity boot on Parallels (`make parallels BOOTARGS=godeep.native`; the old `parallelsmax`/`parallelsnative` targets are merged into `make parallels`) |
-| [`GUI.md`](GUI.md) | Current | Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop architecture |
-| [`GUI_ideas.md`](GUI_ideas.md) | Active notes | Desktop UI & compositor ideas and next steps |
-| [`gofar.md`](gofar.md) | Design & reference | GoFar, the pure-Go web browser: dependencies (top 50 image formats, video, PDF, SQLite3, HTML), unified multi-dialect script engine, and language comparison |
-| [`ShellUpgrades.md`](ShellUpgrades.md) | Current | `mvdan.cc/sh/v3` POSIX/Bash shell, POSIX VFS navigation, and outbound `ssh` client |
-| [`DevTools.md`](DevTools.md) | Assessment + probe | Delve on godeep (live over Parallels' GDB stub, proven 2026-11-30; `dlv core` post-mortem; in-kernel options), `go test` via `-exec`/kexec, and every `go` command and help topic rated for godeep |
-| [`BinBuilds.md`](BinBuilds.md) | Current | The `bin/` layout (one `GOOS-GOARCH` folder per target), `make everywhere64` (godeep-hosted on every 64-bit platform), and the 16 host binaries (godeep-hosted, gofar, and every `tools/` command), what each does, and what it does not build (kernel ELF/Image, efiboot) |
-| [`GoToolchain.md`](GoToolchain.md) | Active roadmap | Per-tool dependencies and `goos-godeep-goarch-arm64` modifications needed to run the Go toolchain inside `godeep` |
-| [`TinyGoAssessment.md`](TinyGoAssessment.md) | Assessment | Technical comparison of `goos-godeep-goarch-arm64` vs. TinyGo and what features break under TinyGo |
-| [`GoDeepQandA.md`](GoDeepQandA.md) | Current | Apple Silicon firmware & RTKit Q&A, hardware vs. software boundaries, cores/scheduling, `GOOS=godeep` migration, and Parallels targets |
-| [`DriverModel.md`](DriverModel.md) | Current | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, and hardware bugs encountered |
-| [`TargetMyMac.md`](TargetMyMac.md) | Active roadmap | Apple M1 Pro (`J316sAP` / `t6000`) hardware inventory, Go driver coverage, native boot status, and milestones |
-| [`PartitioningMac.md`](PartitioningMac.md) | Current runbook | Carving out a `godeep` boot entry + `GODEEPDATA` partition next to macOS and Omarchy, `make native install`, and early boot/fault diagnostics |
-| [`Using2Computers.md`](Using2Computers.md) | Active workflow | Tethered two-machine setup (Windows 11/WSL2 dev host + Mac target via m1n1 proxy/hypervisor) |
-| [`SSHServer.md`](SSHServer.md) | Current | `apps/sshd` (`x/crypto/ssh` + SFTP v3), outbound `ssh` client, networking, and 9P |
-| [`AGX.md`](AGX.md) & [`GoGpuSupport.md`](GoGpuSupport.md) | Active roadmap | Display, Apple DCP multi-plane scanout, and Apple AGX GPU roadmap |
-| [`WiFi.md`](WiFi.md) & [`SMPComparison.md`](SMPComparison.md) | Reference | Broadcom Wi-Fi bring-up notes and SMP runtime comparison |
-| [`architecture.md`](architecture.md) | Status + historical | Current phase progress summary at the top, followed by the original Phase-0 bootstrap proposal |
-| [`ReUsingGVisor.md`](ReUsingGVisor.md) | Historical design | Analysis of gVisor reuse (`pkg/tcpip` vs. Sentry) and capability equivalents for Linux syscalls |
-| [`XNUPort.md`](XNUPort.md) | Assessment | Analysis of what would change if godeep had started as an Apple XNU-to-Go port |
+| Document | What it covers |
+|---|---|
+| [`NativeMac.md`](NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
+| [`TargetMyMac.md`](TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
+| [`PartitioningMac.md`](PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
+| [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only dated log of native work. **Never edit**: append with `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
+| [`AGX.md`](AGX.md) | The GPU driver: how AGX works, stages, status |
+| [`WiFi.md`](WiFi.md) | BCM4387 Wi-Fi bring-up (W0–W5) |
+| [`SMPComparison.md`](SMPComparison.md) | How m1n1, Asahi Linux and XNU start cores, send IPIs and idle |
+| [`godeep_on_apple_m1_pro_targetmymac_md_reference.html`](godeep_on_apple_m1_pro_targetmymac_md_reference.html) | Visual reference and acronym glossary for the Mac's hardware |
 
-## Logs & Standalone HTML References
+## Parallels, building, tools
 
-| File | Type | Description |
-|---|---|---|
-| [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only log | Chronological native Mac bring-up log. **Never edit, rename, or delete** — append only via `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
-| [`godeep_on_apple_m1_pro_targetmymac_md_reference.html`](godeep_on_apple_m1_pro_targetmymac_md_reference.html) | Reference HTML | Interactive visual reference & acronym glossary for `TargetMyMac.md` on M1 Pro |
-| [`storage-safety-layers.html`](storage-safety-layers.html) | Reference HTML | Comparison of storage safety layers across OS and runtime stacks |
+| Document | What it covers |
+|---|---|
+| [`Parallels.md`](Parallels.md) | The GoDeep VM: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge |
+| [`BinBuilds.md`](BinBuilds.md) | The `bin/` layout and every host binary |
+| [`DevTools.md`](DevTools.md) | Assessment: Delve, `go test` and the `go` command for godeep |
+| [`GoToolchain.md`](GoToolchain.md) | What it takes to run the Go toolchain inside godeep |
+
+## The OS
+
+| Document | What it covers |
+|---|---|
+| [`DriverModel.md`](DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
+| [`UnderstandingGoRoutineFailure.md`](UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
+| [`ProcessesvsGoRoutines.md`](ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |
+| [`SSHServer.md`](SSHServer.md) | `apps/sshd` (SSH + SFTP v3), the `ssh` client, networking and 9P |
+| [`ShellUpgrades.md`](ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
+| [`GUI.md`](GUI.md) | The plan for an Omarchy-caliber desktop |
+| [`GUIProgress.md`](GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
+| [`gofar.md`](gofar.md) | GoFar, the pure-Go web browser |
+| [`architecture.md`](architecture.md) | The original Phase-0 design, with a status note |
+
+## Assessments (background reading)
+
+| Document | What it covers |
+|---|---|
+| [`ReUsingGVisor.md`](ReUsingGVisor.md) | What godeep reuses from gVisor (the netstack) and which "syscalls" are worth building |
+| [`GoDeepQandA.md`](GoDeepQandA.md) | Q&A: Apple Silicon firmware and RTKit, scheduling, self-hosting Go |
+| [`TinyGoAssessment.md`](TinyGoAssessment.md) | The godeep Go fork vs TinyGo |
+| [`XNUPort.md`](XNUPort.md) | What would differ had godeep started as an XNU-to-Go port |
+| [`storage-safety-layers.html`](storage-safety-layers.html) | Storage safety layers across OS and runtime stacks |
+
+Removed 2026-12-01 as obsolete (in git history): `GoGpuSupport.md` (QEMU-era display options; see `GUI.md`, `GUIProgress.md`, `AGX.md`), `ParallelsImitateNative.md` (now `Parallels.md`), `Using2Computers.md` (the tethered two-machine workflow, dropped), `GUI_ideas.md` (a stub).

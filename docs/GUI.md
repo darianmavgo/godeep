@@ -22,7 +22,7 @@ That alone gets the look and the keyboard flow.
 `desktop [-n N] [-t SECONDS]` is the start of G1: themed terminal windows (Tokyo Night colors, anti-aliased Go Mono text, a title bar with a [x] close button, shadows, a gradient), each running its own godeep shell. It runs on every board:
 
 - **Parallels and the Mac:** on the firmware framebuffer, which the console lends to the compositor while the desktop runs (`drivers/simplefb/display.go`). `lsdev fbcon` says "screen lent to a compositor"; the console keeps its text and log meanwhile and redraws when the desktop ends.
-- **Parallels:** on virtio-gpu (`make check-desktop` checks it in a screendump).
+- **Parallels:** on virtio-gpu (`make parallels` screenshots it and runs the desktop visual checks).
 
 How it's built, the way the user asked for it: one desktop goroutine owns the compositor (`kernel/wm`, Night theme) and the keyboard. Each terminal is a **process** of its own (`termN` in `ps`) with a window, a `kernel/vt` screen, a `tty.NewFor` and a child `sh`, exactly like an SSH session. The [x] kills that terminal's shell, which ends its process and so its window; `exit` in the shell or `kill PID` from anywhere does the same.
 
@@ -55,7 +55,7 @@ Omarchy's component list changed with 4.0 (2026). A draft 4.0 pull request and r
 | Fonts (JetBrains Mono Nerd Font, …) | anti-aliased TrueType | `golang.org/x/image` already a dependency (`basicfont` in wm) | **extend**: opentype + glyph cache |
 | HiDPI, 120 Hz ProMotion | crisp text, smooth motion | m1n1's framebuffer: 3456x2234, `x2r10g10b10`, fixed mode, no vsync | **wall until DCP** |
 | Chromium + web apps | browser, Basecamp/HEY/… as apps | none | **wall** (§10) |
-| Neovim, btop, lazygit, … | terminal apps | Go builtins and programs, WASI programs (wazero), godeep's own `edit` | partial: native equivalents only |
+| Neovim, btop, lazygit, … | terminal apps | Go builtins and programs, godeep's own `edit` | partial: native equivalents only |
 | Moonlight (4.0) | game/desktop streaming client | none | **new**: the realistic route to Linux and macOS apps (§10) |
 
 ## 2. The display stack
@@ -124,7 +124,7 @@ Hyprland speaks Wayland because its clients are separate processes in separate a
 - **In-kernel clients** (Go programs and builtins) get a window through a capability: a `wm` port in the Proc's `ipc.Namespace`, as `kvd`/`kv` do today. `NewWindow(ctx, title, w, h)` returns a `gpu.Surface` plus an event channel. The window dies with the Proc, and `restrict` can withhold the capability.
 - **WASM clients** (the ecosystem route: Go, Rust, Zig, C compiled to `wasm`) get host functions in a `godeep:gui` module:
   - `window_open`, `window_pixels` (a region of linear memory the host copies on present), `present(x, y, w, h)`, `poll_event`
-  - added to `apps/wasm` beside WASI
+  - would need a WASM runtime again (`apps/wasm` on wazero was removed 2026-11-28)
   - a WASM program then needs no knowledge of godeep's internals
 - **No Wayland or X11 server.** That only pays off together with Linux apps (§10).
 
@@ -146,7 +146,7 @@ Omarchy lives in its terminal, so this matters most after the compositor:
 - **A VT parser** at xterm level: SGR colors (16, 256, 24-bit), bold and italic, alternate screen, scroll regions, bracketed paste, mouse reporting, OSC titles. Today's `drivers/simplefb/ansi.go` handles a minimal subset.
 - Write it as a pure `kernel/vt` package: a parser plus cell grid, host-tested against recorded `vttest`-style streams. Use it for both the framebuffer console and terminal windows.
 - **A terminal window** is a `wm` window whose cells are drawn with the glyph cache, running `sh` on `tty.NewFor` exactly as `apps/sshd` sessions do. Each window is a Proc, so `ps`, `kill` and `restrict` apply.
-- **Programs inside it:** godeep's shell, builtins and WASI programs. Neovim and btop aren't godeep programs; with a full VT, though, `ssh othermachine` from a godeep terminal runs them remotely, which is how much Omarchy-style work could happen early on.
+- **Programs inside it:** godeep's shell and builtins. Neovim and btop aren't godeep programs; with a full VT, though, `ssh othermachine` from a godeep terminal runs them remotely, which is how much Omarchy-style work could happen early on.
 
 About 1.5–2k lines (the VT is most of it).
 
@@ -208,7 +208,7 @@ The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surfa
 |---|---|---|---|
 | **G1 Look and flow** | a `gpu.Display` on the firmware framebuffer (Parallels GOP, the Mac's m1n1 framebuffer), so `wm` runs there; `fbbench`; font layer + glyph cache + embedded Nerd font; `Theme`; tiling layouts, workspaces, Super binds, gaps and borders in `wm`; `kernel/vt` + terminal windows; Super+Return / Super+W | 4–6k lines | host tests (layouts, VT streams, glyph cache); `check-wm`-style screendump pixel checks on Parallels (`tools/pngpix`); `prlctl capture` on Parallels |
 | **G2 Shell** | bar (workspaces, clock, CPU, net, battery on the Mac), launcher, notifications port, lock screen (cosmetic until entropy) | 2–3k | the same; on the Mac, the bar shows battery from SMC |
-| **G3 Apps** | window capability for Procs; `godeep:gui` WASM host module + Go SDK; immediate-mode widgets; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a WASM GUI app pushed with `make push` runs in a window |
+| **G3 Apps** | window capability for Procs; `godeep:gui` WASM host module + Go SDK; immediate-mode widgets; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a GUI app compiled into the image runs in a window (WASM apps would need a WASM runtime again) |
 | **G4 Display** | DCP driver: vsync, brightness keys, 120 Hz modes, external display later | large (Asahi's DCP driver is substantial; the protocol is version-specific like AGX's) | on the Mac: brightness keys work, no tearing |
 | **G5 GPU** | AGX stages 3–5, a GPU `gpu.Display`, then GPU composition: blur, shadows, animations at 120 Hz | very large | `docs/AGX.md`'s per-stage checks, then `wm` on the GPU |
 | **G6 Remote apps** | VNC client window, then Moonlight (with H.264 decode) | 1.5k (VNC) to large (Moonlight) | a browser on another machine, in a godeep window |

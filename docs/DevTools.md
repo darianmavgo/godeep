@@ -101,7 +101,7 @@ When godeep runs on the M1 Pro, there is no macOS to run Delve. The options:
 
 | Option | How | Verdict |
 |---|---|---|
-| m1n1 hypervisor + second computer | m1n1 runs godeep as a guest. Its Python proxy (`hv`) has a GDB server. The dev machine runs Delve over USB-C (`docs/Using2Computers.md`) | works in principle, using the same patched `gdbserial` as Parallels. **Needs a second computer**, out of scope |
+| m1n1 hypervisor + second computer | m1n1 runs godeep as a guest. Its Python proxy (`hv`) has a GDB server. The dev machine runs Delve over USB-C (a two-computer workflow, dropped 2026-11-26) | works in principle, using the same patched `gdbserial` as Parallels. **Needs a second computer**, out of scope |
 | post-mortem | rung 2 (§1.4) | **recommended** |
 | inside godeep | rung 3 (§1.5) | XL |
 
@@ -175,7 +175,6 @@ Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Port
 | **host** (today) | `make test` | seconds | — | High, but blind to board and bare-metal behaviour |
 | **Parallels, `go test -exec`** | `GOOS=godeep go test -overlay=$(tools/godeeptest overlay) -exec tools/godeeptest ./kernel/...`. The overlay adds a `zz_godeeptest_test.go` with `import _ "godeep/board/virt"`, so the test binary *is* a kernel. The exec wrapper: `mkimage` → `godeep.img` on the boot disk (as `make parallels` does), boot, read the serial socket until a `godeeptest: exit N` marker printed by an `os.Exit` hook before PSCI off, and exit N. Output streams back, so `-v`, `-run`, `-json` and `go test`'s caching all work | one VM boot per package (~5–10 s) | M | **High**: real `GOOS=godeep`, real cores (SMP races), real MMIO on Parallels' devices |
 | **Parallels, no reboot: `kexec`** | the same test Image, pushed over SFTP/qlink to `ram:` and started with the shell's `kexec` (board/virt has it: `kexec ram:/t.img`). The test kernel prints its marker, then kexecs back into the stored dev kernel, or the wrapper reboots | ~2–3 s | +S on the above | High (faster loop) |
-| **Parallels, `GOOS=wasip1`** | `GOOS=wasip1 GOARCH=wasm go test -c`, run by `apps/wasm` (wazero) through qlink `Exec`. Pure-logic packages only (no `unsafe`, `mmio`, board) | no reboot | S | Low–Med: tests wazero more than godeep |
 | **native, `-exec`** | the same wrapper with `board/applem1`: install via `make native install`, reboot through m1n1, results to `GODEEPDATA:/godeep/test/<pkg>.out`, read back on macOS after the next reboot | **two reboots** per batch | M | Med: batch-only; worth it for driver tests that need real Apple hardware |
 | **native, ported (`go test` inside godeep)** | needs `cmd/go` + compile + link inside godeep (`docs/GoToolchain.md`, untested) **and** a way to run the result. A freshly linked test binary carries its own Go runtime; a second runtime in the same address space isn't viable. Only `kexec` into it works: build the test kernel inside godeep, kexec, report, kexec back | minutes | XL | Low now, High as the self-hosting milestone |
 
@@ -230,7 +229,7 @@ Columns:
 |---|---|---|
 | `buildconstraint` | `godeep` is a known GOOS (`internal/syslist`), so `//go:build godeep` / `!godeep` select bare metal vs hosted (CLAUDE.md); `applem1` selects the Mac board | High (already central) |
 | `buildjson` | `go build -json` / `go test -json` let `tools/pdcheck` and the `-exec` wrapper parse results instead of scraping text | Med |
-| `buildmode` | only `exe`. No `plugin`, `c-shared`, `pie`, `shared`; that's why programs are linked in or run as WASM | High (explains a constraint) |
+| `buildmode` | only `exe`. No `plugin`, `c-shared`, `pie`, `shared`; that's why programs are linked in | High (explains a constraint) |
 | `c` | no cgo on godeep (`GOOS=godeep` has none); every C port is a Go rewrite (`port-from-best-source`) | High (explains a constraint) |
 | `cache` | the host build cache works as usual. Inside godeep, GOCACHE needs writable file I/O (GODEEPDATA) | Low / Med (ported) |
 | `environment` | `GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd` (Makefile `GODEEP_ENV`), `GOFLAGS` for `-trimpath`, `GOMAXPROCS` (the boot core count) | Med |

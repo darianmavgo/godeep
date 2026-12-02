@@ -54,11 +54,19 @@ func newSSD(t *testing.T, mem []byte) *ssd {
 		tcbs: map[int]uint64{}, heads: map[int]int{}, phase: map[int]uint32{0: 1, 1: 1}}
 	s.mbox = asctest.NewModel(func(m rtkit.Message) []rtkit.Message {
 		switch m.Data >> 52 & 0xff {
-		case 2: // HELLO reply -> EPMAP (last, no endpoints)
-			return []rtkit.Message{{EP: 0, Data: 8<<52 | 1<<51}}
-		case 8: // EPMAP reply -> IOP on; the firmware then says it booted
-			s.nvme.Set(BOOT_STATUS, BootOK)
-			return []rtkit.Message{{EP: 0, Data: 7<<52 | rtkit.PwrOn}}
+		case 2: // HELLO reply -> the endpoint map's first page (not the last)
+			return []rtkit.Message{{EP: 0, Data: 8<<52 | 0<<32}}
+		case 8: // EPMAP reply
+			const more, last = 1, 1 << 51
+			switch base := m.Data >> 32 & 7; {
+			case base == 0 && m.Data&more != 0 && m.Data&last == 0:
+				return []rtkit.Message{{EP: 0, Data: 8<<52 | 1<<32 | last}} // second, last page
+			case base == 1 && m.Data&last != 0 && m.Data&more == 0:
+				// IOP on; the firmware then says it booted
+				s.nvme.Set(BOOT_STATUS, BootOK)
+				return []rtkit.Message{{EP: 0, Data: 7<<52 | rtkit.PwrOn}}
+			}
+			return nil // a malformed reply: the real firmware goes quiet
 		case 0xb:
 			if m.Data&0xffff == rtkit.PwrQuiesced {
 				s.quiesced.Store(true)

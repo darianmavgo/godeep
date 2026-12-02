@@ -17,8 +17,7 @@ Status as of 2026-11-28. Items marked **fixed** changed that night; see
 | **CPU fault in Go code** (nil pointer, bad address, misalignment, undefined instruction) | **fixed:** becomes `runtime error: invalid memory address or nil pointer dereference` (a normal `runtime.Error` panic) in the faulting goroutine, as on hosted Go; a `recover` can stop it. Any number per boot | runtime `sigpanic_godeep*`, `arch/arm64/cpu_arm64.s` (`faultPanic`), `arm64.FaultPanics` |
 | A program misusing what it wasn't given | Can't: authority only comes from capabilities passed in | `kernel/cap`, `restrict` |
 
-Try it: `crash panic|nil|write|leaf|frame|recover|storm|child` (coreutils),
-and `make check-crash`.
+Try it: `crash panic|nil|write|leaf|frame|recover|storm|child` (coreutils).
 
 ## Not contained: these take the whole machine down
 
@@ -53,7 +52,7 @@ goroutines dumped from the power-button handler (runnable goroutines, the
 only M idle), then the longest single WFI (15 s, armed for 3 ticks).
 
 Mitigations: CPU-bound loops call `runtime.Gosched()` (as `burn` does).
-Programs that can't be trusted to do that run as WASM (below). The Mac's
+The Mac's
 hardware watchdog (30 s) resets a frozen kernel.
 
 ### 3. Asynchronous hardware errors (SError)
@@ -118,7 +117,7 @@ Now:
 `board/virt` turns it on in `Hwinit1`, `board/applem1` once its console
 exists (before that, the fault screen is the better report).
 
-Tested (Parallels (`board/virt`), HVF and TCG): `make check-crash` runs every kind of fault
+Tested on QEMU (`make check-crash`, removed with QEMU on 2026-11-28) and on Parallels: every kind of fault
 in a row, including leaf functions with and without frames, a nil write,
 and a fault in a child goroutine. It also checks a program that recovers
 its own fault and exits 0, and 8 goroutines × 500 faults recovered with
@@ -140,9 +139,9 @@ afterwards.
    interrupt injects Go's async preemption (`preempt_godeep.go`, 10 ms
    timeslice), like sigpanic above.
 4. **IOMMU (DART)** for every DMA-capable device on the Mac.
-5. **WASM for untrusted programs** (`apps/wasm`, already there): linear
-   memory is bounded (`proc.Limits.Memory`), and the interpreter can be
-   made to check the context, so a spinning WASM program can be killed.
+5. **An interpreter for untrusted programs** (godeep had WASM on wazero
+   until 2026-11-28): bounded memory, and an interpreter can check the
+   context, so a spinning program can be killed.
 6. **Hardware isolation per process** (own page tables, or a core and
    memory of its own). That's a different design from godeep's single
    address space, and it's what the language-based approach is meant to
@@ -155,12 +154,12 @@ afterwards.
 - Runtime: `runtime.sigpanic` and the fault entry (now
   `runtime·godeepFault`, `sigpanic_godeep*` in the godeep Go fork).
 - `arm64.FaultPanics` and `faultPanic` (now in `arch/arm64`).
-- Makefile: `make check-crash` (also run by `check-virt`).
+- Makefile: `make check-crash` (QEMU; removed 2026-11-28).
 - coreutils `crash`: faults on purpose.
 - `board/virt/idle.go` `minWFI`: the HVF timer stall above (check-linklocal
   hung 1-3 runs in 10-12, with the unpatched runtime too; 0 in 30 after).
 
-Verified 2026-11-28: `make test`, the full `make check-virt` (209 steps,
-check-crash included), `make check-applem1`, `crash nil` on the Mac image
-under fakem1n1, `make check-parallels`, and the crash steps (storm too) on
+Verified 2026-11-28 (before QEMU was removed): `make test`, the full
+`make check-virt` (209 steps, check-crash included), `make check-applem1`
+(`crash nil` on the Mac image under fakem1n1), `make check-parallels`, and the crash steps (storm too) on
 Parallels with 4 cores.

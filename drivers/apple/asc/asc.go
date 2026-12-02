@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -53,6 +54,51 @@ type Mailbox struct {
 	recv chan rtkit.Message
 
 	Sent, Received atomic.Uint64
+
+	tmu   sync.Mutex
+	start time.Time
+	trace [traceLen]traced // the last messages each way, oldest first once full
+	tn    int              // messages traced so far
+}
+
+// traceLen is how many recent messages Diag shows: enough to see where a
+// handshake stopped (HELLO, a few EPMAP pages, power states).
+const traceLen = 16
+
+type traced struct {
+	at   time.Duration // since the first message
+	out  bool          // AP to coprocessor
+	ep   uint8
+	data uint64
+}
+
+func (m *Mailbox) record(out bool, msg rtkit.Message) {
+	m.tmu.Lock()
+	defer m.tmu.Unlock()
+	now := time.Now()
+	if m.tn == 0 {
+		m.start = now
+	}
+	m.trace[m.tn%traceLen] = traced{now.Sub(m.start), out, msg.EP, msg.Data}
+	m.tn++
+}
+
+// Trace returns the last messages, oldest first, one per line:
+// "+12ms > ep 0x00 0x0020000000000000" (">" is AP to coprocessor).
+func (m *Mailbox) Trace() []string {
+	m.tmu.Lock()
+	defer m.tmu.Unlock()
+	n := min(m.tn, traceLen)
+	out := make([]string, 0, n)
+	for i := m.tn - n; i < m.tn; i++ {
+		t := m.trace[i%traceLen]
+		dir := "<"
+		if t.out {
+			dir = ">"
+		}
+		out = append(out, fmt.Sprintf("+%v %s ep %#02x %#016x", t.at.Round(time.Millisecond), dir, t.ep, t.data))
+	}
+	return out
 }
 
 var _ rtkit.Mailbox = (*Mailbox)(nil)
@@ -80,16 +126,23 @@ func (m *Mailbox) Send(ctx context.Context, msg rtkit.Message) error {
 	m.r.Write64(A2I_SEND0, msg.Data)
 	m.r.Write64(A2I_SEND1, uint64(msg.EP))
 	m.Sent.Add(1)
+	m.record(true, msg)
 	return nil
 }
 
 func (m *Mailbox) Recv() <-chan rtkit.Message { return m.recv }
 
-// Diag describes the mailbox for a failed boot: messages each way and the
-// two queues' control registers (bit 16 full, bit 17 empty).
+// Diag describes the mailbox for a failed boot: messages each way, the
+// two queues' control registers (bit 16 full, bit 17 empty) and the last
+// messages exchanged (Trace), so one photo or log line shows where the
+// handshake stopped.
 func (m *Mailbox) Diag() string {
-	return fmt.Sprintf("mailbox sent %d, received %d, a2i %#x, i2a %#x",
+	d := fmt.Sprintf("mailbox sent %d, received %d, a2i %#x, i2a %#x",
 		m.Sent.Load(), m.Received.Load(), m.r.Read32(A2I_CONTROL), m.r.Read32(I2A_CONTROL))
+	if t := m.Trace(); len(t) > 0 {
+		d += "; last: " + strings.Join(t, ", ")
+	}
+	return d
 }
 
 // Run drains the coprocessor-to-AP queue until ctx is done: when line
@@ -156,8 +209,10 @@ func (m *Mailbox) drain(ctx context.Context) bool {
 	for m.r.Read32(I2A_CONTROL)&CONTROL_EMPTY == 0 {
 		d := m.r.Read64(I2A_RECV0)
 		ep := uint8(m.r.Read64(I2A_RECV1))
+		msg := rtkit.Message{EP: ep, Data: d}
+		m.record(false, msg) // read from the queue: traced even if never delivered
 		select {
-		case m.recv <- rtkit.Message{EP: ep, Data: d}:
+		case m.recv <- msg:
 			m.Received.Add(1)
 		case <-ctx.Done():
 			return false

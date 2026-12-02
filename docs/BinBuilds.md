@@ -48,7 +48,7 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 | Binary | Source | What it does | Used by |
 |---|---|---|---|
 | `mkdisk` | `tools/mkdisk` | Builds a GPT test disk with FAT32 and ext4 partitions from `fs/testdata`, so that `lsblk`, `ls` and `cat` have something to read. | `make parallels` (`bin/parallels/data.img`) |
-| `fsckpart` | `tools/fsckpart` | `fsckpart IMAGE N` extracts partition N and runs the host's `e2fsck -fn` or `fsck_msdos -n` on it, to check what godeep wrote. | manual (its doc mentions a `make check-virt` target, which no longer exists) |
+| `fsckpart` | `tools/fsckpart` | `fsckpart IMAGE N` extracts partition N and runs the host's `e2fsck -fn` or `fsck_msdos -n` on it, to check what godeep wrote. | manual  |
 | `ninepd` | `tools/ninepd` | Serves a host directory over 9P2000.L on TCP, jailed with `os.Root`. godeep mounts it with `mount9p HOST:PORT NAME`. | manual |
 
 ### Talking to a running godeep
@@ -70,5 +70,5 @@ The Makefile usually runs the tools with `go run ./tools/<name>` rather than fro
 ## Notes
 
 - Because `go build -o DIR/ ./...` writes into one folder, two main packages with the same last path element would collide, and `go build` would refuse. The names are unique today, so keep them unique when adding a tool.
-- These binaries are host builds. `ninepd`, `qlink` and `logrecv` can also run on the other machine in a two-computer setup (`docs/Using2Computers.md`). Cross-build them with `make debug-dist` (into `bin/dist/`).
+- These binaries are host builds. `ninepd`, `qlink` and `logrecv` can also run on another computer (e.g. `logrecv` for `godeep.debughost`). Cross-build them with `make debug-dist` (into `bin/dist/`).
 - To list the set yourself, run `go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...`.

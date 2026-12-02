@@ -1,7 +1,7 @@
 // fsckpart checks a filesystem inside a disk image with the host's own
 // checker: fsckpart IMAGE N extracts partition N (GPT or MBR, as godeep
 // reads it) and runs `e2fsck -fn` (ext2/3/4) or `fsck_msdos -n` (FAT) on
-// it. make check-virt uses it after godeep wrote to bin/disk-rw.img.
+// it, e.g. after godeep wrote to a disk image.
 package main
 
 import (

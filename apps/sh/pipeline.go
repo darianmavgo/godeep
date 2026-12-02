@@ -374,9 +374,16 @@ func execute(ctx context.Context, env Env, p *proc.Proc, pl *pipeline) error {
 			return b.run(ctx, env, p, args[1:])
 		}
 	}
+	// A background job doesn't read the terminal: its builtins get no TTY,
+	// so one like desktop can't take the keyboard from the shell (and ^C
+	// stays the foreground's). Their output still goes to the terminal.
+	senv := env
+	if pl.bg {
+		senv.TTY = nil
+	}
 	stages := make([]stage, len(pl.stages))
 	for i, args := range pl.stages {
-		s, err := resolve(env, args)
+		s, err := resolve(senv, args)
 		if err != nil {
 			return err
 		}

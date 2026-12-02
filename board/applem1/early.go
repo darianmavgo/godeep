@@ -61,7 +61,7 @@ func tables_sync()
 
 // testFaultAt is set by "godeep.testfault=N" in /chosen/bootargs: reaching
 // stage N then reads an unmapped address, to check the fault screen
-// (tools/fakem1n1 check -fault N). 0: off.
+// (make native BOOTARGS=godeep.testfault=N). 0: off.
 var testFaultAt int
 
 // testFaultAddr is above both the boot tables and the final tables' Limit.

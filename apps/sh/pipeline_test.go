@@ -320,3 +320,26 @@ func TestDmesgFollowWithoutTTY(t *testing.T) {
 		t.Fatal("dmesg -f did not return")
 	}
 }
+
+// A background job doesn't get the terminal: a builtin started with &
+// can't take the keyboard (TTY.Raw) from the shell, as `desktop &` did.
+// In the foreground (even in a pipeline) it keeps it.
+func TestBackgroundBuiltinHasNoTTY(t *testing.T) {
+	got := make(chan bool, 2)
+	builtins["ttyprobe"] = builtin{"ttyprobe", func(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
+		got <- env.TTY != nil
+		fmt.Fprintln(env.out(), "probed")
+		return nil
+	}}
+	t.Cleanup(func() { delete(builtins, "ttyprobe") })
+	s := newShell(t)
+	s.must("ttyprobe &")
+	if <-got {
+		t.Fatal("background builtin got the TTY")
+	}
+	waitFor(t, func() bool { return strings.Contains(s.out.String(), "probed") }) // its output still reaches the terminal
+	s.must("ttyprobe | cat")
+	if !<-got {
+		t.Fatal("foreground pipeline builtin lost the TTY")
+	}
+}

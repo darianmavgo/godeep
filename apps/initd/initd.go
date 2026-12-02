@@ -25,7 +25,10 @@ func consoleDesktop(bootargs string) bool {
 	return !fdt.HasArg(bootargs, "godeep.nodesktop")
 }
 
-func Main(env sh.Env, version string) proc.Main {
+// Main is PID 1: sshd, then the board's autorun (each line through sh -c,
+// shown like typed commands), then the desktop if there's a display, then
+// the console shell for good.
+func Main(env sh.Env, version string, autorun []string) proc.Main {
 	return func(ctx context.Context, p *proc.Proc) error {
 		if env.Net != nil {
 			var log io.Writer = env.TTY
@@ -50,6 +53,22 @@ func Main(env sh.Env, version string) proc.Main {
 			env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "conmirror", Main: func(ctx context.Context, _ *proc.Proc) error {
 				return mirrorConsole(ctx, env.Dev)
 			}})
+		}
+		// The board's autorun first, before anything can take the keyboard.
+		for _, line := range autorun {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if env.TTY != nil {
+				fmt.Fprintf(env.TTY, "godeep$ %s\n", line)
+			}
+			r := env.Table.Spawn(ctx, p.PID, proc.Spec{
+				Name:   "autorun",
+				Args:   []string{"-c", line},
+				Stdout: env.TTY,
+				Main:   sh.Main(env),
+			})
+			_ = r.Wait(ctx) // a failing line is reported by sh; go on
 		}
 		// Launch the graphical desktop (with a terminal ready inside) by default
 		// whenever a display device is present. Exiting the desktop (Super+Q)

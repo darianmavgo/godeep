@@ -1,9 +1,10 @@
 // Package sqlvfs runs SQLite (github.com/ncruces/go-sqlite3, pure Go) on a
 // godeep volume: a vfs.Writable such as GODEEPDATA's FAT or a memfs.
 //
-// godeep's os package has no files, so SQLite's own VFS can't reach a
-// disk. This one maps SQLite's file calls onto the volume's path-based
-// ReadAt/WriteAt/Truncate. Locks are kept in memory, per VFS: every
+// godeep's os package has its own in-memory file system (the syscall
+// layer, used by apps/gocmd), separate from the shell's volumes, so
+// SQLite's own VFS can't reach GODEEPDATA or any disk. This one maps
+// SQLite's file calls onto a volume's path-based ReadAt/WriteAt/Truncate. Locks are kept in memory, per VFS: every
 // connection to a volume shares them, which is all of them, since only
 // this kernel writes the volume.
 //

@@ -123,14 +123,9 @@ func NewBoard() kernel.Board {
 	} else {
 		startSMP()
 	}
+	var autorun []string
 	if native {
-		autorun := kernel.NativeAutorun
-		if !fdt.HasArg(args, "godeep.nodesktop") {
-			autorun += kernel.DesktopAutorun
-		}
-		for i := 0; i < len(autorun); i++ {
-			consoleIn <- autorun[i] // before the console reads it: 256 bytes of room
-		}
+		autorun = kernel.NativeAutorun // run by init before the desktop
 	}
 	nodes, root, source := devices()
 	// Seed crypto/rand before any driver or sshd: /chosen/rng-seed (mkdtb
@@ -188,6 +183,7 @@ func NewBoard() kernel.Board {
 		Kexec:      kexec,
 		NoNet:      fdt.HasArg(args, "godeep.nonet"),
 		Debug:      debugConfig(args),
+		Autorun:    autorun,
 	}
 }
 

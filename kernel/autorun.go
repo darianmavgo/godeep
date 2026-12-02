@@ -1,16 +1,21 @@
 package kernel
 
-// What a native boot types into the shell before anything from the
-// keyboard: the Mac (board/applem1) always, Parallels under godeep.native
-// (board/virt), so both start the same way (docs/ParallelsImitateNative.md).
-
-// NativeAutorun shows, after a few idle seconds, the devices, processes,
-// memory, the idle loop's wake-up rate, the watchdog, and how far the
-// keyboard and USB drivers got, so a boot that can't type still reports.
-// Names a board doesn't have print nothing (lsdev filters by prefix).
-const NativeAutorun = "lsdev\rps\rmem\ruptime\rsleep 5\rlsdev idle watchdog hid usb nvme smc rtc kbdlight\r"
-
-// DesktopAutorun follows it unless godeep.nodesktop is in the bootargs:
-// what the board left off (`enable`), then terminal windows on the
-// framebuffer (apps/sh/desktop.go). Super+Q leaves the desktop.
-const DesktopAutorun = "enable\rdesktop\r"
+// NativeAutorun is what a native boot runs before the desktop
+// (Board.Autorun, run by init one line at a time): the Mac (board/applem1)
+// always, Parallels under godeep.native (board/virt), so both start the
+// same way (docs/Parallels.md, "Booting like the Mac").
+//
+// It shows, after a few idle seconds, the devices, processes, memory, the
+// idle loop's wake-up rate, the watchdog, and how far the keyboard and USB
+// drivers got, so a boot that can't type still reports. Names a board
+// doesn't have print nothing (lsdev filters by prefix). selftest then gives
+// one PASS/FAIL/SKIP line per subsystem, with the reason under each failure
+// (TestRTKit carries the SMC's and SSD's last mailbox messages), into the
+// kernel log too, so one photo, dmesg or log.txt covers the boot
+// (docs/NativeMac.md, Phase 0). `enable` lists what the board left off.
+// Init then starts the desktop unless godeep.nodesktop is in the bootargs.
+var NativeAutorun = []string{
+	"lsdev", "ps", "mem", "uptime", "sleep 5",
+	"lsdev idle watchdog hid usb nvme smc rtc kbdlight",
+	"selftest", "enable",
+}

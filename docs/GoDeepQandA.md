@@ -30,14 +30,14 @@ A structured Q&A covering Apple Silicon firmware and RTKit coprocessors, Go-nati
    - [4.1 What the `GOOS=godeep` runtime fork provides](#41-what-the-goosgodeep-runtime-fork-provides)
    - [4.2 What does it take to run the Go compiler inside godeep?](#42-what-does-it-take-to-run-the-go-compiler-inside-godeep)
 5. [Parallels Desktop Targets](#5-parallels-desktop-targets)
-   - [5.1 `make parallelsmax` vs. `make parallelsnative`](#51-make-parallelsmax-vs-make-parallelsnative)
+   - [5.1 One Parallels target, two boot policies](#51-one-parallels-target-two-boot-policies)
 6. [Follow-Up Q&A: ANE, ARM64 ISA, XNU, Go Runtime, VFS & Boot Chain](#6-follow-up-qa-ane-arm64-isa-xnu-go-runtime-vfs--boot-chain)
    - [6.1 Does Go or any language besides Metal offer an API to the Neural Engine (ANE)?](#61-does-go-or-any-language-besides-metal-offer-an-api-to-the-neural-engine-ane)
    - [6.2 What do I lose by targeting generic `arm64`/`aarch64` instead of Apple-specific `arm64`?](#62-what-do-i-lose-by-targeting-generic-arm64aarch64-instead-of-apple-specific-arm64)
    - [6.3 Does XNU have example code for E-core / P-core scheduler routing?](#63-does-xnu-have-example-code-for-e-core--p-core-scheduler-routing)
    - [6.4 Does XNU have documented example code for interfacing with RTKit?](#64-does-xnu-have-documented-example-code-for-interfacing-with-rtkit)
    - [6.5 Since network I/O and hardware I/O are both I/O, why isn't Go dominant in hardware orchestration?](#65-since-network-io-and-hardware-io-are-both-io-why-isnt-go-dominant-in-hardware-orchestration)
-   - [6.6 What breaks in `godeep` if I remove `wasm` and `wazero` imports?](#66-what-breaks-in-godeep-if-i-remove-wasm-and-wazero-imports)
+   - [6.6 What broke when `wasm` and `wazero` were removed?](#66-what-broke-when-wasm-and-wazero-were-removed)
    - [6.7 With Apple Silicon's hardware memory safety plus Go's memory safety, what is still missing?](#67-with-apple-silicons-hardware-memory-safety-plus-gos-memory-safety-what-is-still-missing)
    - [6.8 What is Go's goroutine ABI?](#68-what-is-gos-goroutine-abi)
    - [6.9 Can we make the VFS the real filesystem backing Go's `os` and `io/fs`?](#69-can-we-make-the-vfs-the-real-filesystem-backing-gos-os-and-iofs)
@@ -139,7 +139,7 @@ Per Asahi Linux's security model documentation:
 
 ### 2.2 Can godeep skip Linux FDT and use Apple's native Device Tree (ADT)?
 
-Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, Parallels `sbsa-ref` / `fakem1n1`, Parallels `virt`, and Parallels `efiboot` on one shared [`kernel/fdt`](../kernel/fdt/) parser).
+Yes. `iBoot2` natively passes the binary **Apple Device Tree (ADT)** to the boot stage. Linux expects a **Flattened Device Tree (FDT)**, which is why `m1n1` translates ADT into FDT when booting Linux-style images. `godeep` can parse ADT directly if desired, or continue consuming the FDT that `m1n1` provides (which keeps `board/applem1`, Parallels `virt` and `efiboot` on one shared [`kernel/fdt`](../kernel/fdt/) parser).
 
 ---
 
@@ -241,7 +241,7 @@ godeep builds with its own upstream Go 1.27.4 fork (`goos-godeep-goarch-arm64`, 
 1. **Asynchronous goroutine preemption:** a per-core 10 ms timeslice from the timer interrupt, so a tight loop can't starve a core, plus 100 Hz hardware CPU `pprof`.
 2. **ARM64 SMP with M parking:** idle Ms sleep and are woken by IPI, and a bare-metal `netpoll`.
 3. **48-bit 4-level MMU** (`heapAddrBits = 41`) for M1 Pro's DRAM at 1 TB.
-4. **Executable code allocation (`MmapCodeSegment`):** a 256 MB `NormalExec` pool for JIT engines like `wazero`'s ARM64 compiler (and self-hosted `go build`/`go test`).
+4. **Executable code allocation (`MmapCodeSegment`):** a 256 MB `NormalExec` pool, mapped by both boards; it was for wazero's ARM64 JIT, which was removed with the WASM runtime on 2026-11-28.
 
 ---
 
@@ -249,31 +249,19 @@ godeep builds with its own upstream Go 1.27.4 fork (`goos-godeep-goarch-arm64`, 
 
 Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 1. A writable filesystem (for `.go` sources, `.a` build artifacts, and temp build cache).
-2. A VFS layer exposing `os` / WASI file primitives.
+2. A VFS layer exposing `os` file primitives.
 3. Isolated command execution with separate `Args`, `Env`, `Stdin`, `Stdout`, and `Stderr`.
-4. Enough RAM (hundreds of MBs) and fast execution (e.g., `wazero` ARM64 JIT for WASI compiler binaries, or a native ELF64 loader for `GOOS=godeep` binaries).
+4. Enough RAM (hundreds of MBs) and fast execution (the compiler linked into the kernel, or a loader for `GOOS=godeep` binaries).
 
-> **Status in godeep:** Working today via [`apps/gocmd/`](../apps/gocmd/), [`tools/mktoolchain/`](../tools/mktoolchain/), and [`apps/wasm/`](../apps/wasm/) (running Go 1.27.4 `compile.wasm` + `link.wasm` on `wazero`'s ARM64 JIT over 9P / `ram:`, verified end-to-end with `go build`, `go run`, and `go test -v` in `make check-parallelsmax`).
+> **Status in godeep (2026-12-01):** `apps/gocmd` links Go's `cmd/go` into the kernel (`cmd/go/invoke`, from the fork) with an embedded `goroot.zip`, over the runtime's own in-memory file system. The WASM route (`compile.wasm`/`link.wasm` on wazero) was removed on 2026-11-28. Not covered by `make check`, so treat it as untested.
 
 ---
 
 ## 5. Parallels Desktop Targets
 
-### 5.1 `make parallelsmax` vs. `make parallelsnative`
+### 5.1 One Parallels target, two boot policies
 
-`godeep` separates **maximum virtualized throughput** from **bare-metal M1 boot parity** into two Parallels Desktop targets:
-
-#### `make parallelsmax` (Throughput & Feature Stress Milestone)
-- **Goal:** Max out everything `godeep` supports inside Parallels without destabilizing the macOS host.
-- **Configuration:** Up to `host_cores - 2` vCPUs (e.g., 8 cores on a 10-core M1 Pro), safe host RAM share, full VirtIO devices (network, framebuffer/GOP, 9P toolchain mount), SMP enabled at boot.
-- **Purpose:** Stress-testing SMP scaling (`burn 8 10`), scheduler/GC throughput, `wazero` ARM64 JIT (`go build` / `go run` / `go test`), and the desktop/window manager at full speed.
-
-#### `make parallelsnative` (Native M1 Parity Target)
-- **Goal:** Maximize similarity to booting natively on Apple Silicon M1 (`m1n1` → `godeep`) for the highest-signal pre-hardware testing.
-- **Configuration:** Boots with `godeep.native` (single core until `enable smp`, native autorun + desktop flow, minimal paravirtualized conveniences, raw serial console matching `m1n1` bring-up).
-- **Purpose:** Catching ARM64 MMU, exception vector, interrupt, timer, and boot-sequence regressions in seconds before installing to the Mac ESP with `make native`.
-
-> **Status in godeep (2026-11-29):** merged into one target: `make parallels` boots with the max profile (and `check-parallels` checks it); `make parallels BOOTARGS=godeep.native` gives the native boot policy. Previously both targets (`make parallelsmax`, `make check-parallelsmax`, `make parallelsnative`, `make check-parallelsnative`) were implemented in [`Makefile`](../Makefile) using [`tools/efiboot/`](../tools/efiboot/) and [`tools/pdcheck/`](../tools/pdcheck/).
+There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
 
 ---
 
@@ -337,17 +325,9 @@ Network orchestration operates in the microsecond–millisecond range behind an 
 
 ---
 
-### 6.6 What breaks in `godeep` if I remove `wasm` and `wazero` imports?
+### 6.6 What broke when `wasm` and `wazero` were removed?
 
-The core kernel (`arch/`, `board/`, `drivers/`, `fs/`, `net/`, `kernel/proc`, `kernel/dev`, `kernel/vfs`, `kernel/tty`, `kernel/wm`, `apps/sshd`, `apps/coreutils`) has **zero dependency** on `wasm` or `wazero` and will boot and run normally without them.
-
-Removing `apps/wasm` and `github.com/tetratelabs/wazero` breaks exactly four areas:
-1. **[`apps/wasm/`](../apps/wasm/):** The WASI preview 1 runtime and compiled-module `Cache`.
-2. **[`apps/gocmd/`](../apps/gocmd/):** The in-OS `go build` / `go run` / `go test` toolchain runner (which executes Go's `compile.wasm` and `link.wasm` via `wazero`'s ARM64 JIT).
-3. **Thin wiring in [`kernel/kernel.go`](../kernel/kernel.go) and [`apps/sh/sh.go`](../apps/sh/sh.go):** Initializing/closing `env.WASM` and executing `.wasm` binaries or the `go` builtin from the shell.
-4. **Build/test plumbing:** [`tools/wazero-overlay/`](../tools/wazero-overlay/), `make wasm`, `make push`, the WASI steps in `make check-virt`, and the self-hosted Go compiler steps in `make check-parallelsmax`.
-
-**Trade-off:** Removing `wazero` shrinks the kernel image by several megabytes, drops the overlay step, and allows plain `go vet ./...` (without `-stdmethods=false`), at the cost of losing dynamic `.wasm` binaries and in-OS `go build`/`go run` until replaced with a native `GOOS=godeep` binary loader.
+They were removed on 2026-11-28. The core kernel never depended on them. What went: the WASI preview 1 runtime (`apps/wasm`) and running `.wasm` files from the shell, `make wasm`/`make push`, and `tools/wazero-overlay`. `apps/gocmd` now links the Go command natively instead of running `compile.wasm`. Every program is compiled into the image; `proc.Limits.Memory` (WASM linear memory) is unused.
 
 ---
 
@@ -520,13 +500,7 @@ In bare-metal `godeep`, there is **1 `M` per physical ARM64 core** and **1 `P` p
 
 ### 6.21 Do I still need `fakem1n1`?
 
-**Mostly no for day-to-day development; yes only as a headless CI/pre-flight check for `board/applem1` early boot and fault screens.**
-
-- **What `tools/fakem1n1` does:** It is a minimal stub loader that lets Parallels `sbsa-ref` (under TCG emulation) mimic `m1n1`'s boot handoff—testing `board/applem1`'s early framebuffer, high-RAM boot path, and red fault screens (`make check-applem1`, which is run automatically by `make native`).
-- **Why you rarely need it interactively anymore:**
-  - **Parallels (`make parallelsnative` / `make parallelsmax`)** runs natively on Apple Silicon HVF in seconds with real SMP, MMU, timers, and desktop/toolchain coverage.
-  - **Real Mac + `m1n1` (`make native`)** is the ground truth for actual Apple Silicon hardware (ANS2, DCP, SMC, SPI keyboard/trackpad, DART).
-- **Bottom line:** Keep `tools/fakem1n1` for now if you want `make check-applem1` to catch `board/applem1` early-boot and fault-screen regressions headlessly before flashing the Mac ESP. Once `parallelsnative` (or a tethered Mac) covers those checks, `fakem1n1` can be safely retired.
+It's gone: removed with QEMU on 2026-11-28 (`make check-applem1` with it). It ran the Mac image under QEMU `sbsa-ref` with an m1n1-style handoff, which caught early-boot and fault-screen regressions but never the Mac's own hardware. Now `board/applem1` is tested on the host and on the Mac (`make native`, safe mode first); `docs/NativeMac.md` has the plan.
 
 ---
 

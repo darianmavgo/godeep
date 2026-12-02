@@ -2,29 +2,27 @@
 
 This document lists the steps to run an SSH server on godeep with `golang.org/x/crypto/ssh`, first on Parallels and then on the MacBook Pro, and how development changes once you can `ssh godeep`.
 
-It builds on `docs/ReUsingGVisor.md` §2 (the netstack) and `docs/Using2Computers.md` (the PC as dev host, the Mac as target).
+It builds on `docs/ReUsingGVisor.md` §2 (the netstack). The Mac side waits on a network device there: `docs/NativeMac.md` Phase 0.
 
-## Status (2026-11-26): steps 1–4 built and running on Parallels
+## Status (2026-12-01): built and running on Parallels; not yet on the Mac
 
 ```sh
-make parallels          # boots with virtio-net + virtio-rng; sshd listens on the guest's port 22
-make ssh           # (another terminal) ssh -p 2222 root@127.0.0.1, with the dev key from make keys
+make parallels     # sshd listens on the VM's port 22 (Parallels shared network, DHCP)
+make ssh           # (another terminal) ssh into the VM, with the dev key from make keys
 make ssh CMD=ps    # one command
 make macapp        # the macapp build serves the same sshd on 127.0.0.1:2222 (host sockets)
-make check-virt    # headless: ... rng seeds crypto/rand, ifconfig, ssh ps / lsdev / a pty session
+make check         # includes an ssh login to the VM
 ```
 
 | Piece | Where | Notes |
 |---|---|---|
-| virtio-mmio transport + split virtqueue | `drivers/virtio/mmio` (`transport.go`, `queue.go`), `virtiotest` model | modern (version 2) only: Parallels needs `-global virtio-mmio.force-legacy=false` |
-| virtio-rng | `drivers/virtio/rng` | seeds `board/virt`'s DRBG (`mixSeed`) at start; `lsdev rng0` says `seeded crypto/rand` |
-| virtio-net | `drivers/virtio/net` | publishes a `netdev.NIC`; interrupts under TCG, polled under HVF (2 ms busy, 20 ms idle; idle cost measured ~2% of a host core, unchanged) |
-| TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; no `net.SocketFunc` global |
-| network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; hosted uses host sockets |
-| sshd | `apps/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect, stdin EOF doesn't kill `exec`; `FuzzPreAuth` |
-| checks | `tools/pdcheck` `local:` steps | `check-virt` passes under HVF (polled) and TCG (irq); `check-usbnet` exercises SSH over USB CDC-ECM (`usb-net`) |
+| NIC | `drivers/virtio/net` | Parallels' NIC is legacy virtio-net on PCI (`net.PCIDriver`, `docs/Parallels.md`); publishes a `netdev.NIC` |
+| TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; DHCP with lease renewal, DNS, HTTPS with embedded Mozilla roots |
+| network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; network commands wait at most 20 s for it; hosted uses host sockets |
+| sshd | `apps/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect; SFTP v3 (`sftp.go`) onto writable volumes; `FuzzPreAuth` |
+| On the Mac | `drivers/apple/dwc3` (USB-C Ethernet adapters, gadget mode), `drivers/broadcom/brcmfmac` (Wi-Fi) | built, never run with a cable or a network: `docs/NativeMac.md` |
 
-Since then (2026-11-26): **sftp/scp** (`apps/sshd/sftp.go`, onto writable volumes like `ram:` and writable FAT), **WASM programs** pushed with scp and run without a reboot (`apps/wasm`, `make push`), **DHCP (with lease renewal) + DNS + HTTPS** (embedded Mozilla TLS roots via `x509roots/fallback`), **9P** (`drivers/virtio/p9`, `fs/ninep` read/write, and `tools/ninepd` TCP 9P2000.L host server), **USB CDC-ECM** (`drivers/usb/xhci/ecm.go`, `make check-usbnet`), the **kernel log** (`dmesg`, `ssh godeep dmesg`), and **profiles** (`ssh godeep pprof heap > heap.pb.gz`), all tested in `check-virt`.
+Also built: the outbound `ssh` client, pprof over ssh, 9P (`fs/ninep`, virtio-9p `host:` and `tools/ninepd` over TCP).
 
 Not yet: `window-change` handling beyond acknowledging it, and the Mac transport layers (steps 5 and 6 below). The sections below are the original plan; where the code differs, the code is right.
 
@@ -83,7 +81,7 @@ Not yet: `window-change` handling beyond acknowledging it, and the Mac transport
 | virtio-mmio probing | probe only | `drivers/virtio/mmio` (reports the device ID; no net/rng driver yet) |
 | TCP/IP | no | gVisor netstack via `usbarmory/go-net` (`docs/ReUsingGVisor.md` §2) |
 | Real entropy | **no** | the RNG is seeded from the boot-time counter (`board/*/rng.go`) |
-| A UART with input on the Mac | no | `drivers/apple/uart` (`docs/Using2Computers.md` §6) |
+| A UART with input on the Mac | no | `drivers/apple/uart` (reachable only through m1n1's hypervisor and a second computer, a workflow dropped 2026-11-26) |
 | USB Ethernet on the Mac | no | DWC3 device mode + CDC-ECM (`docs/TargetMyMac.md`, M4) |
 | `x/crypto/ssh` | not in `go.mod` | `go get golang.org/x/crypto/ssh` |
 
@@ -111,7 +109,7 @@ Check: `ssh -p 2222 localhost` reaches godeep's port 22, even if the handshake f
 
 ### 2.2 IP on the Mac: USB-C gadget Ethernet (milestone M4)
 
-A DWC3 device-mode driver plus CDC-ECM framing turns the USB-C cable into an Ethernet link, and the same netstack and the same `sshd` run on it. The PC sees a USB network adapter (in WSL, attach it with usbipd as in `docs/Using2Computers.md` §3.5, or let Windows own it and route). This is the largest piece of the whole plan (§11).
+A DWC3 device-mode driver plus CDC-ECM framing turns the USB-C cable into an Ethernet link, and the same netstack and the same `sshd` run on it. The PC sees a USB network adapter. This is the largest piece of the whole plan (§11).
 
 ### 2.3 A serial line: SSH without TCP/IP
 
@@ -135,7 +133,7 @@ One SSH connection multiplexes channels, so a single serial line still carries s
 | Connections | many, plus port forwarding | one SSH connection (many channels inside it) |
 | Conflicts | none | the UART can't also be the plain-text console. Pick one at boot (a `godeep.uart=ssh` boot argument) |
 
-The serial path is the bridge: it gives SSH on the real Mac **weeks** earlier, through the hypervisor loop that `docs/Using2Computers.md` already sets up.
+The serial path is the bridge: it gives SSH on the real Mac **weeks** earlier, through m1n1's hypervisor loop (dropped 2026-11-26 for the single-Mac workflow).
 
 ---
 
@@ -300,18 +298,18 @@ Host godeep
 
 ### Next steps that build on it
 
-1. ✅ **scp/sftp → loading programs:** push WASM programs (the planned wazero loader) and run them without rebuilding the kernel. That's the real dev-cycle win: only kernel changes need a reboot.
+1. ✅ **scp/sftp** onto writable volumes. (Loading WASM programs this way worked until the WASM runtime was removed on 2026-11-28; every program is now compiled in.)
 2. ✅ **Logs:** `ssh godeep dmesg` (`dmesg -f` follows).
 3. ✅ **pprof** (goroutine, heap…, and `profile` for CPU): serve `net/http/pprof` on the netstack, or stream profiles over an SSH `exec` channel, then run `go tool pprof` on the PC. It works with godeep's existing `pid`/`proc` goroutine labels.
 4. ✅ **Files:** 9P over virtio (`drivers/virtio/p9`) and over TCP (`fs/ninep` read/write + `tools/ninepd` host server), so godeep can read and write a directory on the dev host.
-5. **Kernel updates without a disk write:** an `sshd` subcommand that receives a new Image and hands it to m1n1 or a kexec-like path. This is further out; until then, use `linux.py` through the m1n1 proxy (`docs/Using2Computers.md` §5).
+5. **Kernel updates without a disk write:** an `sshd` subcommand that receives a new Image and hands it to a kexec path. `board/virt` has kexec; `board/applem1` doesn't yet (`docs/NativeMac.md` Phase 0).
 
 ---
 
 ## 9. What SSH won't replace
 
 - **Early-boot and fault debugging.** Nothing runs before the network does. Keep the boot-stage squares, the fault screen and m1n1's hypervisor.
-- **Kernel rebuilds.** Use the chainload loop for those (`docs/Using2Computers.md` §5).
+- **Kernel rebuilds.** Until kexec reaches `board/applem1` (`docs/NativeMac.md` Phase 0), each one is a `make native` and a reboot.
 - **Timing-sensitive driver work.** An SSH session is extra load on a single core with `GOMAXPROCS=1`. Disconnect when measuring idle or polling behaviour.
 
 ---
@@ -324,7 +322,7 @@ Host godeep
 4. ✅ **pty + tty discipline**, ^C, `exec`, kill-on-disconnect, sessions owning their tty goroutine.
 5. **On the Mac, the bridge:** `drivers/apple/uart` with RX, `godeep.uart=ssh`, and SSH over `/dev/ttyACM1` under m1n1's hypervisor (§2.3).
 6. **On the Mac, the real link:** DWC3 gadget + CDC-ECM (M4). The same `sshd` then works over the USB-C cable at USB speed, without the hypervisor.
-7. ✅ sftp → ✅ WASM program loading → ✅ pprof → ✅ 9P (virtio-9p + `tools/ninepd` over TCP).
+7. ✅ sftp → ✅ pprof → ✅ 9P (virtio-9p + `tools/ninepd` over TCP).
 
 ---
 
@@ -382,7 +380,7 @@ prlsrvctl net set Shared --nat-tcp-del godeep-ssh
 ```
 
 - If `prlsrvctl` doesn't accept the VM's name in the rule, use its UUID (`prlctl list -i GoDeep | grep '^ID'`).
-- Use a port other than 2222: `make parallels`/`make macapp` listen on 127.0.0.1:2222, and check-virt on 2223.
+- Use a port other than 2222: `make macapp` listens on 127.0.0.1:2222.
 - If the macOS firewall is on (System Settings → Network → Firewall), allow incoming connections for Parallels' NAT service when macOS asks, or under the firewall's Options.
 - It only works while the Mac is awake and the VM is running.
 

@@ -63,7 +63,7 @@ func init() {
 	dev.Register(virtionet.PCIDriver(window, virtionet.Options{Poll: 2 * time.Millisecond, IdlePoll: 20 * time.Millisecond}))
 	dev.Register(pci.Driver(window))
 	// A disk with serial "godeep-mac" rehearses the Mac SSD's write fence:
-	// writes only to the GODEEPDATA FAT32 partition (make check-pcie).
+	// writes only to the GODEEPDATA FAT32 partition (block.Fence, tested on the host).
 	dev.Register(nvme.Driver(window, func(serial string) block.Policy {
 		if serial == "godeep-mac" {
 			return block.BasicDataFAT32("GODEEPDATA")

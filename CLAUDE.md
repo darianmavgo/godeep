@@ -20,7 +20,7 @@ Isolation comes from the language: everything runs in one address space, and Go'
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
-Full roadmap: `docs/architecture.md`.
+Native Mac status and plan: `docs/NativeMac.md`. Original design: `docs/architecture.md`.
 
 ## Toolchain setup (one time)
 
@@ -57,7 +57,8 @@ Full package/driver/tool tour: **`docs/Layout.md`** (read it before working in a
 - `kernel/…` portable core, **no board imports** (`proc`, `tty`, `ipc`, `dev`, `irq`, `dma`, `vfs`, `cap`, `klog`, `pstore`, `wm`, `vt`, …)
 - `drivers/<vendor>/<device>` portable drivers on `mmio.Regs`, host-tested (see `docs/DriverModel.md`)
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
-- `apps/…` `initd`, `sh` (+ builtins), `sshd`, `wasm`, `coreutils`
+- `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
+- `pkg/…` `ca`, `compositor`, `qlink`, `sqlvfs` (SQLite on godeep volumes)
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
 - `tools/…` host tools (mkimage, efiboot, pdcheck, pdlook, m1n1boot, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check
@@ -81,5 +82,5 @@ Board-specific constraints: `board/virt/CLAUDE.md`.
 
 - **CPU faults are panics:** page 0 is unmapped (`pgtable.NilGuard`), and a synchronous fault in Go code goes vector → `faultPanic` (`arch/arm64/cpu_arm64.s`, board sets `arm64.FaultPanics`) → `runtime·godeepFault` → `runtime.sigpanic` (`sigpanic_godeep.go`), so it kills only its Proc, any number of times. SError, hangs, throws and memory corruption remain machine-wide: `docs/UnderstandingGoRoutineFailure.md`. `crash` (coreutils) faults on purpose
 - **Kill is cooperative.** Go cannot preempt-kill a goroutine. A cancelled Proc dies at its next blocking kernel call.
-- `GOOS=godeep` has no cgo, no `plugin` and no `os/exec`. Dynamic programs run via the `wazero` WASI interpreter (`apps/wasm`).
+- `GOOS=godeep` has no cgo, no `plugin` and no `os/exec`. Every program is compiled into the image; there is no dynamic loading (the WASM runtime was removed 2026-11-28).
 - Single address space means trust: only memory-safe Go (no `unsafe` outside `board/*`, `kernel/dev`, `kernel/mmio` and `kernel/dma`'s word accessors).

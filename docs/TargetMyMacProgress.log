@@ -231,3 +231,22 @@ NOTES FROM THE 2026-12-01 SAFE-MODE RUN (screens/IMG_2367..2381 + text note), co
 - Desktop: a tap of Command alone opens the menu, typing closes the menu/cheat sheet, workspaces 2-4 start with top, lsdev, dmesg; shell Tab completion, ^L, `clear`; the line editor takes UTF-8.
 - 2D: virtio-gpu hardware cursor, kernel/gpu 2D toolkit, gpu demo/bench (Parallels only so far).
 
+=== 2026-12-01T23:18:29-0500 ===
+RTKIT ENDPOINT-MAP BUG FOUND (code only, not yet booted on the Mac):
+kernel/rtkit epmapReply set LAST (bit 51) on every reply, so after the
+firmware's first endpoint-map page godeep told it the map was done. Linux
+(apple_rtkit_management_rx_epmap) and m1n1 set MORE (bit 0) on a non-final
+page and LAST only on the last. That matches the SSD (ANS2) failure seen on
+2026-11-26 and 2026-12-01 exactly ("2 sent / 2 received": HELLO and its
+reply, page 0 and its reply, then silence). Fixed; the ANS fake firmware now
+pages its map and goes quiet on a malformed reply, so the old code fails its
+host test with the same 20 s timeout. Not an explanation for the SMC ("INIT
+sent, nothing back"), which never got as far as HELLO.
+Also for the next boot: every ASC mailbox records its last 16 messages each
+way, shown in the driver's error (lsdev, selftest TestRTKit); the autorun is
+now run by init before the desktop (before, a normal boot's desktop
+swallowed it, so lsdev/selftest never ran there) and ends with selftest,
+whose results also go to dmesg and godeep/log.txt.
+Next boot: make native (normal, not safe mode); photo the selftest lines,
+or read GODEEPDATA/godeep/log.txt from macOS if the SSD comes up.
+

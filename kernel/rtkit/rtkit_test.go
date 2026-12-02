@@ -47,12 +47,12 @@ func fakeIOP(t *testing.T, p *pipe, crash <-chan struct{}) {
 	}
 	// endpoints: crashlog, syslog, ioreport, SMC (0x20)
 	send(EPManagement, withType(mgmtEPMap)|put(0, 34, 32)|1<<EPCrashlog|1<<EPSyslog|1<<EPIOReport) // not last
-	if reply := expect(EPManagement, mgmtEPMap); reply&1 == 0 {
-		t.Errorf("AP did not ask for more endpoints after a non-final page")
+	if reply := expect(EPManagement, mgmtEPMap); reply&1 == 0 || reply&(1<<51) != 0 {
+		t.Errorf("reply to a non-final page %#x: want MORE (bit 0) and not LAST (bit 51)", reply)
 	}
 	send(EPManagement, withType(mgmtEPMap)|put(1, 34, 32)|1<<0|1<<51) // base 1, bit 0 = ep 0x20, LAST
-	if reply := expect(EPManagement, mgmtEPMap); reply&1 != 0 {
-		t.Errorf("AP asked for more endpoints after the LAST page")
+	if reply := expect(EPManagement, mgmtEPMap); reply&1 != 0 || reply&(1<<51) == 0 {
+		t.Errorf("reply to the LAST page %#x: want LAST (bit 51) and not MORE (bit 0)", reply)
 	}
 	for range []uint8{EPCrashlog, EPSyslog, EPIOReport} {
 		expect(EPManagement, mgmtStartEP)

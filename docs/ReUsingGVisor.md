@@ -123,7 +123,7 @@ A `tap` device needs root and Linux-style setup. On macOS, use Parallels' **user
 | Device address | The old microvm board hard-coded the net device at virtio-mmio slot `+0x2e00`. Once godeep adds more virtio devices (blk, 9p, rng), it should **probe** the slots (read `DeviceID`: 1 = net, 2 = blk, 4 = rng, 9 = 9p, 16 = gpu) instead. |
 | License | gVisor is Apache-2.0. Importing it is fine; if you copy or port code, keep its license headers and NOTICE. |
 
-**Verdict: do it first.** It unlocks remote shells (SSH into godeep), an HTTP server, NTP time, and the GPU-offload option in `GoGpuSupport.md`.
+**Verdict: do it first.** It unlocks remote shells (SSH into godeep), an HTTP server, and NTP time.
 
 ---
 
@@ -166,7 +166,7 @@ The godeep Go fork gives `os.Open`/`os.WriteFile` an **in-memory Unix-like files
 
 | Option | How | Persistent? | Effort | Notes |
 |---|---|---|---|---|
-| **S1. memfs** | godeep `kernel/vfs/memfs` (shaped like gVisor tmpfs) | no | small | Needed anyway for `/tmp`, and as the test double for everything else. |
+| **S1. memfs** | godeep `fs/memfs` (shaped like gVisor tmpfs) | no | small | Needed anyway for `/tmp`, and as the test double for everything else. |
 | **S2. 9P host share** ⭐ | Parallels `virtio-9p-device` exports a Mac folder. godeep writes a small virtio-9p transport (on `drivers/virtio/mmio`) plus a 9P2000.L client. | yes (files live on your Mac) | medium | **Best developer experience**: edit on the Mac, read and write in godeep, no disk images. `github.com/Harvey-OS/ninep` is a starting point for the 9P message encoding. |
 | **S3. virtio-blk + a filesystem** | Write a virtio-blk driver (~300 lines on `drivers/virtio/mmio`: one request queue, sector read/write), expose it as `io.ReaderAt`/`io.WriterAt`, then mount a filesystem on it. | yes (a disk image) | medium–large | **FAT32** is the pragmatic first filesystem: simple, and your Mac can create and read the images (`hdiutil`, `brew install dosfstools mtools`). Check pure-Go libraries such as `github.com/diskfs/go-diskfs` for whether they build on `GOOS=godeep` (some reach for `os`/`syscall` device calls). ext4 read-only or a custom log-structured filesystem come later. |
 
@@ -226,7 +226,7 @@ Effort: XS = hours, S = days, M = 1–3 weeks, L = a month+, XXL = a separate pr
 
 | Step | Deliverable | Demo |
 |---|---|---|
-| **N1** | virtio-mmio **slot probing** in `board/microvm` (prerequisite for multiple devices) | `lsdev` program lists net / blk / 9p / rng devices |
+| **N1** | virtio-mmio **slot probing** in `board/microvm` (removed 2026-11-28; prerequisite for multiple devices) | `lsdev` program lists net / blk / 9p / rng devices |
 | **N2** | **Networking**: virtio-net + gVisor stack, Parallels user-net with port forwards, `cap.Net` | `curl localhost:8080` from your Mac returns a page served by a godeep process; `httpd` shows up in `ps` |
 | **N3** | **SSH shell** using `golang.org/x/crypto/ssh` | `ssh -p 2222 localhost` gets you a `godeep$` prompt; two shells at once, each its own process |
 | **N4** | **VFS + memfs + procfs + devfs**, `cap.FS`, shell `ls cat echo>`, pipes | `cat /proc/3/goroutines`; `ps \| cat` |
@@ -245,4 +245,3 @@ N1–N3 together are roughly the network stage (Phase 4) of `docs/architecture.m
 - godeep Go fork: `src/net/net_godeep.go` (`net.SocketFunc`), `src/syscall/fs_godeep.go` (built-in in-memory FS, `MkDev`).
 - `drivers/virtio/mmio`: godeep's virtio-mmio transport and virtqueues.
 - virtio spec v1.2: §5.1 network, §5.2 block, §5.4 entropy, §5.3 console; 9P2000.L protocol docs.
-- `GoGpuSupport.md`: the GPU host-offload option depends on N2.

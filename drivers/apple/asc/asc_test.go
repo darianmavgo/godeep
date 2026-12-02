@@ -2,6 +2,8 @@ package asc_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,6 +39,28 @@ func TestRTKitOverMailbox(t *testing.T) {
 	}
 	if in := r.Info(); in.Version != 12 || in.IOP != rtkit.PwrOn || in.AP != rtkit.PwrOn {
 		t.Fatalf("info %+v", in)
+	}
+	// the trace shows the handshake in order: HELLO in, HELLO reply out, ...
+	tr := mb.Trace()
+	if len(tr) < 4 || !strings.Contains(tr[0], "< ep 0x00 0x00100000000c000b") || !strings.Contains(tr[1], "> ep 0x00 0x002") {
+		t.Fatalf("trace %q", tr)
+	}
+	if d := mb.Diag(); !strings.Contains(d, "last: +") {
+		t.Fatalf("Diag without the trace: %s", d)
+	}
+}
+
+func TestTraceKeepsTheLast(t *testing.T) {
+	model := asctest.NewModel(func(rtkit.Message) []rtkit.Message { return nil })
+	mb := asc.New(model.F)
+	for i := range 40 {
+		if err := mb.Send(context.Background(), rtkit.Message{EP: 0x20, Data: uint64(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr := mb.Trace()
+	if len(tr) != 16 || !strings.HasSuffix(tr[0], fmt.Sprintf("%#016x", 24)) || !strings.HasSuffix(tr[15], fmt.Sprintf("%#016x", 39)) {
+		t.Fatalf("trace %q", tr)
 	}
 }
 

@@ -124,90 +124,38 @@ route to host" and an incomplete ARP entry on the Mac; with a fresh address
 the Mac resolved the VM at once, so it looked like a stale entry, not a
 guest problem.
 
-## Two profiles: parallelsmax and parallelsnative (2026-11-28)
+## Booting like the Mac: `godeep.native`
 
-**Since 2026-11-29 there is one target:** `make parallels` boots with what
-was parallelsmax's profile (host cores - 2, ~62% of RAM, `max` mode, Retina,
-`--faster-vm on --pmu-virt on`) and `check-parallels` runs the merged checks.
-`parallelsnative` no longer exists; `make parallels BOOTARGS=godeep.native`
-gives its boot policy at the max profile's cores. The history below is kept.
+There is one target, `make parallels`: host cores - 2, ~62% of RAM, `max`
+display mode, Retina, `--faster-vm on --pmu-virt on`. `make parallels
+BOOTARGS=godeep.native` gives it the Mac's boot policy instead:
 
-| | `make parallels` | `make parallelsmax` | `make parallelsnative` |
-|---|---|---|---|
-| Purpose | everyday | everything godeep can do in Parallels without starving the host | the most relevant test short of the Mac |
-| vCPUs | `PD_CPUS` (4) | host cores - 2 (8 on this Mac; macOS keeps 2) | 10, like the M1 Pro |
-| Cores running at boot | all | all | **1**; `enable smp` (or `godeep.smp`) starts the rest |
-| Autorun + desktop | no | no | the Mac's (`kernel.NativeAutorun`, `DesktopAutorun`); `godeep.nodesktop` skips it |
-| Display mode asked for | firmware's | `max` | `3456x2234` (the Mac's panel) |
-| Retina video (`--high-resolution`) | off | on | on |
-| Network, ssh | on | on | on; `godeep.nonet` turns it off |
-| Bootargs | `BOOTARGS` | `BOOTARGS` | `godeep.native` + `BOOTARGS` |
-| Check | `check-parallels` | `check-parallelsmax`: 8 cores, `burn 8` uses 8.0 host cores, Go compiler (`go version`/`build`/`run`/`test` over 9P), desktop with 2 terminals | `check-parallelsnative` (over ssh: the desktop owns the console): GOMAXPROCS=1, `enable` says smp off, `term1` up, `enable smp` gives 10 cores |
+- one core at boot; `enable smp` (or `godeep.smp`) starts the rest at run time
+- the Mac's autorun typed into the console (`kernel.NativeAutorun`), then the
+  desktop (`godeep.nodesktop` skips it)
+- `godeep.nonet` turns the network off, as on a Mac with no adapter
 
-All three passed on 2026-11-28. How it works:
+How it works: `make parallels` passes `BOOTARGS` to `mkdtb -bootargs`
+(`/chosen/bootargs`), and board/virt reads them with `kernel/fdt.HasArg`,
+the same as board/applem1. `parallels` sets the VM's cores to match the
+tree every time (a tree with more cores than the VM makes `CPU_ON` fail).
+`PD_MODE` writes `\godeep.mode` on the boot disk; efiboot sets that GOP mode.
 
-- `make parallels` now passes `BOOTARGS` to `mkdtb -bootargs` (`/chosen/bootargs`).
-  board/virt reads them (`kernel/fdt.HasArg`, shared with the Mac board).
-- `parallels` sets the VM's cores to match the tree every time: a tree with
-  more cores than the VM makes `CPU_ON` fail.
-- `PD_MODE` writes `\godeep.mode` on the boot disk. efiboot lists the GOP
-  modes on the serial port and sets the requested one (`max`, or the
-  closest to `WxH`).
-- `godeep.native` (board/virt `NewBoard`): SMP off, the Mac's autorun typed
-  into `consoleIn`, a note in the banner. The `features` device offers
-  `smp` on every board/virt boot (`enable smp` starts `startSMP` once, at run
-  time).
+**What Parallels can't tell you about the Mac.** Parallels runs board/virt,
+not board/applem1: a GIC instead of AIC2, PSCI instead of m1n1's spin
+table, virtio instead of Apple's coprocessors. Nothing here exercises the
+m1n1 handoff, the SPI keyboard, RTKit firmware (SSD, SMC, DCP, GPU), DART
+or the USB-C PHYs. The QEMU rehearsal of the Mac image (`fakem1n1`,
+`check-applem1`) was removed on 2026-11-28, so the Mac's board code is
+only tested on the host and on the Mac itself (`docs/NativeMac.md`).
 
-**Limits found:**
-
-- **GOP's display is 1024x768** (its only mode, with either adapter); the
-  real size comes after boot from the virtio-gpu (next section).
-- **RAM stays 4 GB**: board/virt's map is fixed at 0x40000000-0x13fffffff
-  (ParallelsImitateNative.md §4.6).
-- **10 vCPUs on a 10-core host** is fine while godeep idles (WFI). A
-  10-core `burn` in parallelsnative takes the whole host for its duration.
-  parallelsmax's cap (cores - 2) is the safe maximum for load.
-
-## Parallels vs the Mac image on Parallels (2026-11-28)
-
-The same checks were run on both: `make check-parallels` (which now also
-runs `enable` and a `desktop` and screenshots it into
-`bin/parallels/desktop.png`) and `make check-applem1` (the Mac image on
-Parallels `sbsa-ref` through `tools/fakem1n1`). They're two different kernels.
-Parallels boots the `board/virt` Image. fakem1n1 boots
-`bin/godeep-arm64/godeep-applem1.img`, the image `make native` installs on the Mac.
-Both passed.
-
-| | Parallels (board/virt) | Parallels sbsa-ref + fakem1n1 (board/applem1) |
-|---|---|---|
-| Speed | Hypervisor.framework, native | TCG (sbsa-ref needs EL3), emulated |
-| Entry | EL1, from tools/efiboot (UEFI) | EL2 with VHE (E2H=1) from the m1n1 stand-in, dropped to EL1 |
-| Device tree | static, from mkdtb (transcribed ACPI): 3 board devices + PCI | m1n1-style, Apple nodes: 22 devices from the tree, 25 in all |
-| Cores at boot | all (4): PSCI `CPU_ON`, GIC SGIs | **1**: SMP is off by default on the Mac image |
-| `enable` | "this board has no optional features" | `smp` and `agx`; `enable smp` releases 10 of 10 cores at run time |
-| GPU | none (Parallels' virtio-gpu not enabled) | no AGX node in fakem1n1's tree: `enable agx` says "no GPU in the device tree" |
-| Desktop | started by hand (`desktop`), or by check-parallels | starts from autorun (`godeep.nodesktop` skips it) |
-| Framebuffer | GOP 1024x768 x8r8g8b8: desktop at scale 1 | 3456x2234 x2r10g10b10: same desktop, larger window, same theme |
-| Keyboard/pointer | USB (xHCI: HID boot keyboard, tablet, mouse) | PL011 serial only. The SPI keyboard path runs over preloaded RAM pages, so you can't type through it |
-| Interrupts | GICv3; UART in irq mode | AIC2 polled every 1 ms; no GIC |
-| Idle | WFI + virtual timer | WFE + event stream every 66 µs; under TCG it barely sleeps (~280k wake-ups/s; ~1,500/s on the Mac) |
-| Network | legacy virtio-net over PCI, DHCP, ssh to 10.211.55.x | none (the Mac needs a USB Ethernet adapter) |
-| Entropy | none yet (no RNG device) | 72 bytes of /chosen seeds |
-| After boot | 14.8 MiB heap, 57 goroutines (network, sshd, 4 cores) | 2 MiB heap, 30 goroutines |
-
-What each one can tell you: Parallels is the fast loop for anything above
-the board (shell, desktop, wm, network, SMP scheduling on real
-virtualization). fakem1n1 is the only rehearsal of the Mac's boot path
-(m1n1 handoff, EL2/VHE drop, spin-table release, Apple device tree,
-fault screen). Neither one exercises the Mac's own hardware: AGX, the SPI
-keyboard's timing, the SSD, or what m1n1 really leaves in the caches. A
-failure seen only on the Mac lies in that gap.
+**Limits:** GOP's display is 1024x768 (its only mode); the real size comes
+from virtio-gpu after boot (next section). RAM is capped at 4 GB: board/virt's
+map is fixed at 0x40000000-0x13fffffff.
 
 Gotcha: `prlctl stop --kill` does nothing to a **suspended** VM, and
 `prlctl start` then *resumes* the old kernel instead of booting the new
-image (the checks passed against a stale kernel until `enable` came back
-"command not found"). `make parallels` now resumes a suspended VM before it
-kills it.
+image. `make parallels` resumes a suspended VM before it kills it.
 
 ## The display follows the window: virtio-gpu (2026-11-29)
 

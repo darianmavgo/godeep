@@ -55,12 +55,18 @@ func helloReply(lo, hi int) uint64 {
 func epmapFields(v uint64) (base int, bitmap uint32, last bool) {
 	return int(field(v, 34, 32)), uint32(field(v, 31, 0)), field(v, 51, 51) == 1
 }
+
+// epmapReply acknowledges one page of the endpoint map: bit 0 (MORE)
+// after a page that wasn't the last, bit 51 (LAST) after the last one,
+// never both (Linux rtkit.c apple_rtkit_management_rx_epmap, m1n1
+// rtkit.c). Setting LAST on every reply, as godeep did until 2026-12-01,
+// tells the firmware the map is done after its first page.
 func epmapReply(base int, more bool) uint64 {
-	m := withType(mgmtEPMap) | put(uint64(base), 34, 32) | 1<<51
+	m := withType(mgmtEPMap) | put(uint64(base), 34, 32)
 	if more {
-		m |= 1
+		return m | 1
 	}
-	return m
+	return m | 1<<51
 }
 func startEP(ep uint8) uint64         { return withType(mgmtStartEP) | put(uint64(ep), 39, 32) | 1<<1 }
 func pwrState(t uint64, s int) uint64 { return withType(t) | put(uint64(s), 15, 0) }

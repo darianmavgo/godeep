@@ -73,7 +73,7 @@ Drivers on Parallels (`board/virt`) today:
 | `rng0` | `virtio,device4` | virtio-rng: seeds the board's random generator (`crypto/rand`) at start, `Read` for more |
 | `share0` | `virtio,device9` | virtio-9p: mounts Parallels' host share as the volume named by its tag (`host:`) |
 | `usbdisk0` | `godeep,usb-storage` | a USB stick the xHCI driver found (behind hubs too): a `block.Device` + `block.Writer` (`READ(10)`/`WRITE(10)` + `REQUEST SENSE` recovery) |
-| `usbnet0` | `godeep,usb-ecm` | USB CDC-ECM Ethernet adapter (`-device usb-net`, tested via `make check-usbnet`): publishes a `netdev.NIC` |
+| `usbnet0` | `godeep,usb-ecm` | USB CDC-ECM Ethernet adapter: publishes a `netdev.NIC` |
 | `fbcon` | `godeep,fbcon` | the framebuffer console's state: size, history, scroll position, pointer, selection (Parallels: ramfb; the Mac: m1n1's framebuffer) |
 | `net0` | `virtio,device1` | virtio-net: publishes a `netdev.NIC`; `netd` runs the TCP/IP stack on it (`ifconfig`, `sshd`). Interrupts, or polled under HVF |
 | `ptimer` | `arm,armv8-ptimer-probe` | interrupt-latency probe |

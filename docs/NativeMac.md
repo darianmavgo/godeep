@@ -1,0 +1,127 @@
+# godeep on this Mac: what works, and the plan to finish
+
+The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](TargetMyMacProgress.log) (`tools/progress-log.sh`).
+
+Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built and host-tested, never run on the Mac. **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
+
+Status as of **2026-12-01**.
+
+## 1. The native boots so far
+
+| Date | What happened | Evidence |
+|---|---|---|
+| 2026-11-25 | First boot: m1n1 → godeep at EL2, shell text on the built-in display. No input | `screens/IMG_2341.JPG` |
+| 2026-11-26 | Internal keyboard types into the shell (SPI-HID, 121/121 packets CRC-ok), trackpad multitouch on, WFE idle, watchdog armed | `IMG_2342` |
+| 2026-11-26 evening | Shell, keyboard, idle (50.7% idle, 748 wake-ups/s), watchdog, SPMI, keyboard backlight ready, the three USB-C ports waiting for a cable. **✗ SMC** and **✗ SSD (ANS2)**: RTKit handshake never finished | `IMG_2343..2346` |
+| 2026-11-27 | **Hung before the shell** (first build with SMP + ANS2 reset every boot); watchdog reset → iBoot recovery screen | log entry 2026-11-27 14:52 |
+| 2026-11-27 evening | Looped on the boot icon, no godeep output | `IMG_2348..2351` |
+| 2026-11-28 → 12-01 | SMP and AGX made opt-in; safe mode (`godeep.safe`) added | progress log |
+| 2026-12-01 morning | Goroutine dump on screen: `drv/nvme0` blocked in `rtkit.Boot`, a USB-C port looping in `dwc3.resetAssert`; AGX handoff crash → risky drivers opt-in again | `IMG_2367..2371` |
+| 2026-12-01 afternoon | **Desktop runs natively** (wm, terminals, bar, fonts on the m1n1 framebuffer). Safe-mode run: **✗ `enable smp`** force-restarts the Mac; **✗ SSD** "RTKit deadline exceeded, 2 sent / 2 received"; **✗ SMC** "INIT sent, nothing back"; no network (nothing plugged in) | `IMG_2372..2381`, `screens/text-*.txt` |
+
+## 2. Status by subsystem
+
+| Subsystem | Code | Native | Notes |
+|---|---|---|---|
+| m1n1 handoff, EL2→EL1, relocation, 4-level MMU, RAM at 1 TB | `board/applem1`, `kernel/pgtable` | ✅ 11-25 | |
+| Boot breadcrumbs + previous boot's log after a warm reset (pstore) | `board/applem1/bootlog.go` | ◐ | shows in grey at the bottom of the screen and `ram:/bootlog.prev.txt` |
+| Fault → panic of one Proc (page 0 unmapped, `FaultPanics`) | `arch/arm64`, runtime | ◐ | |
+| Framebuffer console (m1n1's framebuffer, 3456x2234) | `drivers/simplefb` | ✅ 11-25 | |
+| Internal keyboard + trackpad (SPI-HID, polled) | `drivers/apple/{spi,spihid,gpio,pmgr}` | ✅ 11-26 | |
+| Idle (WFE + timer event stream) | `board/applem1/idle*.go` | ✅ 11-26 | ~750 wake-ups/s; WFI needs real interrupts |
+| Watchdog, `reboot` | `drivers/apple/wdt` | ✅ 11-26 | |
+| SPMI, keyboard backlight | `drivers/apple/{spmi,fpwm}` | ✅ 11-26 (ready) | `kbdlight` not exercised |
+| Desktop: wm, workspaces, terminals, bar, fonts, emoji | `kernel/wm`, `apps/sh/desktop.go` | ✅ 12-01 | today's menu/Tab/`clear`/UTF-8 changes not yet run natively |
+| Safe mode (`make native SAFE=1`), `enable NAME` | `board/applem1/safemode.go`, `features.go` | ✅ 12-01 | feature list trimmed 12-01, not yet run |
+| **More cores (SMP)** | `board/applem1/smp*.go` | ✗ 12-01 | per-core IRQ stack (TPIDR_EL1) fix built 12-01, unverified |
+| **Interrupts (AIC2)** | `drivers/apple/aic` | ◐ | events polled every 1 ms; no IRQ/FIQ exceptions yet |
+| **RTKit coprocessors (ASC mailbox)** | `drivers/apple/asc`, `kernel/rtkit` | ✗ | the common failure under SMC and the SSD. 12-01: endpoint-map reply bug fixed (explains the SSD's stall), unverified; mailboxes now trace their last 16 messages into the error |
+| **SMC**: power off, battery, lid, power button, RTC, Wi-Fi power GPIO | `drivers/apple/smc` | ✗ 11-26, 12-01 | |
+| **Internal SSD (ANS2 + SART)**, GODEEPDATA, `godeep/log.txt` | `drivers/apple/{ans,sart}`, `drivers/nvme` | ✗ 11-26, 12-01 | writes fenced to GODEEPDATA, on (`ssdWrites`) |
+| Entropy from `/chosen` seeds | `board/applem1/rng.go` | ◐ | |
+| USB-C host (DWC3, CD321x, I²C, DART, ATC PHY) → keyboards, sticks, Ethernet | `drivers/apple/{dwc3,cd321x,i2c,dart}`, `drivers/usb/xhci` | ◐ | ports reach "waiting for a cable" (11-26); nothing ever plugged in |
+| USB-C gadget (the Mac as a network adapter for another computer) | `drivers/apple/dwc3/gadget.go` | ◐ | |
+| Network stack, DHCP, sshd, SFTP, debug server (`godeep.debughost` → `tools/logrecv`) | `net/netstack`, `apps/sshd`, `kernel/debugd.go` | ◐ | works on Parallels; needs a NIC on the Mac |
+| Debug UART | `drivers/apple/uart` | ◐ | |
+| PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ◐ | firmware not embedded; driver only probes (`WiFi.md`) |
+| Display coprocessor (DCP): brightness, vsync, page flips | `drivers/apple/dcp` | ◐ off | `enable dcp` |
+| Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working |
+| Temperature sensors, DP→HDMI bridge, media engines | `drivers/apple/{tmp103,dp855,media}` | ◐ on | |
+| GPU (AGX) | `drivers/apple/agx` | ✗ 12-01 | handoff crash; off (`enable agx`) |
+| Thunderbolt (ACIO), camera (ISP), Neural Engine | `drivers/apple/{acio,isp,ane}` | ◐ off | |
+| Touch ID / SEP, NOR flash | — | won't build | |
+
+## 3. What "complete" means
+
+godeep is a usable OS on this Mac when a normal boot (not safe mode) gives:
+
+1. **all 10 cores** and **real interrupts** (AIC2 IRQ/FIQ, WFI idle);
+2. the **internal SSD**: GODEEPDATA read/write, the kernel log on it, `selftest` (including `TestSQLite` on fat32) passing;
+3. **power**: `halt` powers off, power button, lid, battery level, keyboard backlight, temperatures;
+4. **network without cables**: Wi-Fi joins WPA2 and sshd answers; USB-C Ethernet as the fallback;
+5. **display through DCP**: brightness keys, vsync-paced desktop; the boot framebuffer only as a fallback;
+6. **audio out** through the speakers and headphone jack;
+7. **USB-C host** for keyboards, sticks, hubs and Ethernet (USB 3 where the PHY allows);
+8. a **dev loop without photos**: logs and `selftest` results come back over the network or the SSD, and new kernels arrive without a reboot through iBoot.
+
+The GPU (AGX), external displays, camera, Neural Engine and Thunderbolt tunnels come after that, in that order. Touch ID never.
+
+## 4. The plan
+
+Order is by leverage: each phase unblocks the ones after it. One risky change per native boot; anything that can be tested on the host is, first.
+
+### Phase 0: make every boot report itself (the loop)
+
+Today each native boot ends in phone photos of a screen. Fix that first.
+
+1. ◐ **Autorun `selftest` on the Mac** (built 2026-12-01). init now runs the autorun before the desktop (before, a normal boot's desktop swallowed the typed autorun, so it never ran) and it ends with `selftest`, whose lines also go to `dmesg` and `godeep/log.txt`. `TestRTKit` fails with each coprocessor's error and last mailbox messages. Still to add: `TestUSBPorts`, `TestAIC`.
+2. **Get logs off the Mac without the SSD**: plug a USB stick formatted FAT32 labelled `GODEEPDATA`. dwc3 + xHCI + `logd` already write `godeep/log.txt` there. Exit: the log is readable in macOS after a godeep boot. This is also the first real test of the USB-C host stack.
+3. **Network on a cable**: a USB-C Ethernet adapter (CDC NCM/ECM, e.g. RTL8153) on the same router as the other computer, which runs `tools/logrecv` (`godeep.debughost=IP:5642`) and ssh. Exit: `ssh root@<mac>` runs `lsdev` and `dmesg`.
+4. **kexec on `board/applem1`** (board/virt has `kexec.go`): push a new image over SFTP and jump to it, keeping m1n1's device tree. Exit: one Mac boot, many kernels.
+
+### Phase 1: RTKit (SMC and the SSD)
+
+Both fail at the same place, which is also the base of DCP, SIO, AGX, ISP and ANE: the ASC mailbox and RTKit handshake. Highest-leverage fix in the tree.
+
+0. ◐ **Found by reading Linux and m1n1 (2026-12-01):** godeep set LAST on every endpoint-map reply, so the firmware stopped after the first page: exactly the SSD's "2 sent / 2 received" stall. Fixed and host-tested; the next normal boot shows whether the SSD now starts. The SMC never sends HELLO at all, so it has a different cause: steps 1–2.
+1. **Get a reference trace on this exact Mac**: boot Omarchy (Asahi Linux, already installed). Its SMC and NVMe drivers work. Capture the RTKit messages with dynamic debug on `apple-rtkit`/`apple-mailbox` (`dmesg`). Compare them message by message with godeep's (Phase 0 gives godeep's log).
+2. Check the known suspects against that trace: the ASC CPU start (`CPU_CONTROL` run bit, what m1n1 leaves running), mailbox A2I/I2A control and empty flags (single 32-bit accesses), the IOP power-state handshake order, endpoint map paging, and the ANS2 reset sequence (`ps_ans2`) versus leaving iBoot's firmware running.
+3. Exit: `lsdev smc nvme0` both ready; `halt` powers off; the SSD's GPT lists; **GODEEPDATA mounts from the SSD**; `selftest SQLite` prints `(fat32)`; `godeep/log.txt` appears in macOS.
+
+### Phase 2: all cores
+
+1. `enable smp` in safe mode with the 12-01 TPIDR_EL1 fix. If it still restarts: release one core at a time (`enable smp1`), with breadcrumbs per core in pstore.
+2. Exit: `selftest SMP` 10 cores, `burn 10` steady for a minute; then make SMP the default.
+
+### Phase 3: real interrupts
+
+1. AIC2 as a true `irq.Controller`: IRQ and FIQ exceptions on EL1, the timer FIQ, per-core IPIs for wake-ups (instead of event-stream polling).
+2. Exit: idle wake-ups drop from ~750/s to near the timer rate; keyboard and mailbox latency measured; WFI idle.
+
+### Phase 4: power, sensors, input polish
+
+SMC notifications (power button, lid, AC), battery percent in the bar, `kbdlight`, `tmp103` readings, RTC wall time. Lid closed → backlight off. Exit: each shows in `lsdev` and the desktop bar.
+
+### Phase 5: network without cables
+
+1. Wi-Fi: SMC GPIO powers the slot → `enable pcie` → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi.
+2. Then `pcie` on by default, Bluetooth HCI up, SD reader.
+
+### Phase 6: display (DCP)
+
+`enable dcp`: RTKit display endpoint, `swap_submit` of the desktop's surface, vsync channel, brightness. Exit: the desktop presents through DCP at the panel's refresh; brightness keys work; falls back to simplefb if DCP fails.
+
+### Phase 7: audio and USB
+
+Speakers and headphones through MCA/ADMAC/TAS2764/CS42L84 (a `play` command and a test tone); USB 3 on the ATC PHY, hubs on the SuperSpeed side, role switching from CD321x.
+
+### Phase 8: GPU and the rest
+
+AGX stage by stage (`AGX.md`), starting from the 12-01 handoff crash, only after DCP and RTKit are solid. Then DP855 external displays, ISP, ANE, ACIO tunnels.
+
+## 5. Working rules for native work
+
+- Boot the **default image** first; if it fails, **safe mode** and `enable` one feature at a time. Never two new risky drivers in one boot.
+- Every native result goes into the progress log the same day (`tools/progress-log.sh`), and this file's tables get updated from it.
+- Port from Asahi Linux / m1n1 for this machine's device tree only; no fallbacks for other SoCs.
+- Note which toolchain and commit built each image (the banner shows the version).

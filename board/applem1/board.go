@@ -24,13 +24,9 @@ import (
 // set by cpuinit (entry_arm64.s)
 var bootFDT, bootEL, bootE2H uint64
 
-// Autorun is typed into the shell at boot, before anything from the
-// keyboard; Desktop follows it (godeep.nodesktop skips it). Shared with
-// Parallels' godeep.native boots (kernel/autorun.go).
-var (
-	Autorun = kernel.NativeAutorun
-	Desktop = kernel.DesktopAutorun
-)
+// Autorun is run by init at boot, before the desktop (kernel/autorun.go;
+// shared with Parallels' godeep.native boots).
+var Autorun = kernel.NativeAutorun
 
 // Typeahead from the keyboard beyond this is dropped (counted in lsdev).
 const keyBuffer = 256
@@ -127,17 +123,9 @@ func NewBoard() kernel.Board {
 		devices = append(devices, "no device tree from the boot loader")
 	}
 
-	// One input stream: autorun first, then the keyboard driver's bytes (and
-	// or the serial port's).
-	// Never closed.
-	autorun := Autorun
-	if root == nil || !bootArg(root, "godeep.nodesktop") && !bootArg(root, safeArg) {
-		autorun += Desktop
-	}
-	in := make(chan byte, len(autorun)+keyBuffer)
-	for i := 0; i < len(autorun); i++ {
-		in <- autorun[i]
-	}
+	// One input stream: the keyboard driver's bytes (and or the serial
+	// port's). Never closed.
+	in := make(chan byte, keyBuffer)
 
 	shutdown := make(chan struct{}, 1)
 	b := kernel.Board{
@@ -145,6 +133,7 @@ func NewBoard() kernel.Board {
 			model, el, nodes, joinInfo(info), joinInfo(devices)),
 		Console:  kernel.Console{In: in, Out: out, Echo: true},
 		Shutdown: shutdown,
+		Autorun:  Autorun,
 		NetWait:  -1, // until a USB Ethernet adapter is plugged in
 		// The kernel log goes to godeep/log.txt on GODEEPDATA (once
 		// ssdWrites is on), or on any USB stick formatted FAT32 with that label.

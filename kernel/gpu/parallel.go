@@ -11,7 +11,7 @@ import (
 
 // Bands runs fn over r split into horizontal bands, one goroutine of p per
 // core (GOMAXPROCS), and returns when every band is drawn: the CPU's cores
-// as the "GPU" (docs/GoGpuSupport.md option 4). fn must touch only the
+// as the "GPU". fn must touch only the
 // pixels of its band. It returns ctx's error if ctx ends first (bands
 // still running finish on their own), or proc.ErrKilled if p is dying.
 func Bands(ctx context.Context, p *proc.Proc, r image.Rectangle, fn func(band image.Rectangle)) error {

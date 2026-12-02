@@ -112,7 +112,7 @@ The installer then tells you to **shut down and finish in recoveryOS**:
 
 When it finishes, the Mac reboots into the new entry, which runs m1n1 → U-Boot.
 
-> **For driver development:** the installer also offers **"Tethered boot (m1n1, for development)"** (option A in `TargetMyMac.md` §5; see `Using2Computers.md`). That entry waits for a second computer over USB-C, which can push kernels and run them under m1n1's hypervisor with every hardware access logged. Add it alongside the same way.
+> **For driver development:** the installer also offers **"Tethered boot (m1n1, for development)"** (option A in `TargetMyMac.md` §5; the two-computer workflow it serves was dropped 2026-11-26). That entry waits for a second computer over USB-C, which can push kernels and run them under m1n1's hypervisor with every hardware access logged. Add it alongside the same way.
 
 ### 6.6 Step 3 (optional): the GODEEPDATA partition
 
@@ -139,7 +139,7 @@ The startup picker (hold the power button at boot) should show **Macintosh HD, O
 
 ### 6.8 Step 5: put godeep on its ESP and boot it
 
-The Mac image (`bin/godeep-arm64/godeep-applem1.img`, see `TargetMyMac.md` §3.1) boots to the shell under Parallels with an m1n1-style hand-off (`make check-applem1`), and boots natively on this Mac: first boot on 2026-11-25 (`screens/IMG_2341.JPG`), interactive keyboard and trackpad on 2026-11-26 (`screens/IMG_2342.JPG`, `TargetMyMac.md` §3.3).
+The Mac image (`bin/godeep-arm64/godeep-applem1.img`, see `TargetMyMac.md` §3.1) boots natively on this Mac: first boot on 2026-11-25 (`screens/IMG_2341.JPG`), interactive keyboard and trackpad on 2026-11-26 (`screens/IMG_2342.JPG`, `TargetMyMac.md` §3.3).
 
 **Easy way:** `tools/godeep-partition.sh finish`, or `tools/godeep-partition.sh install` to update godeep later. It builds `bin/godeep-arm64/godeep-applem1.img` if it's missing or stale, copies it to the godeep boot partition as `godeep.img` (keeping the previous one as `godeep.img.prev`), and **makes m1n1 boot godeep directly, without U-Boot**.
 
@@ -149,7 +149,7 @@ Check a `boot.bin` by hand: `go run ./tools/m1n1boot -info boot.bin` reports whe
 
 **The ESP needs root to mount** (`sudo diskutil mount`). Its `diskN sN` number can **change after a reboot**: partitions added in a session get temporary identifiers, so on this Mac the godeep ESP showed as `disk0s10` right after partitioning and `disk0s4` after a reboot. Run `tools/godeep-partition.sh status` to get the current one.
 
-**Rehearse in Parallels first: `make check-applem1`.** Parallels' `sbsa-ref` machine has RAM at 1 TB, the same base as this Mac's DRAM, so the *same* `bin/godeep-arm64/godeep-applem1.img` runs there unmodified. `tools/fakem1n1` hands it over the way m1n1 does: entry at EL2 with E2H=1, loaded away from its link address (so it self-relocates), and an m1n1-style device tree with the panel's 3456×2234 `x2r10g10b10` framebuffer. The check boots to the shell and saves the screen as a PNG. It also forces a fault at stages 1 and 3 and checks that the red fault screen appears. `make parallels` runs the same thing interactively.
+**No rehearsal before the Mac.** The QEMU rehearsal (`fakem1n1`, `make check-applem1`) was removed on 2026-11-28, and Parallels runs a different board (`board/virt`). `make native` runs the host tests, then installs; if the boot fails, `make native SAFE=1` and `enable NAME` one driver at a time (`NativeMac.md`).
 
 What to expect on the Mac: the framebuffer clears to dark blue-grey, the boot banner and the `board:` line appear (it says `entered at EL2 (VHE, E2H=1)`), then the autorun output (`lsdev` with this Mac's devices from m1n1's tree, then `ps`, `mem`, `uptime`). About 5 s later, `lsdev idle watchdog hid` prints three rows that say whether idle sleeps, the watchdog is armed, and how far the keyboard got (`TargetMyMac.md` §3.3); then type. If the Mac reboots by itself about 30 s in, the watchdog fired: godeep stopped scheduling. If U-Boot's text or another OS appears, you didn't boot the godeep entry.
 
@@ -165,7 +165,7 @@ What to expect on the Mac: the framebuffer clears to dark blue-grey, the boot ba
 | 3 yellow | Hwinit1: CPU, caches, timers | runtime start: goroutines, `main`, the kernel's init |
 | 4 purple | Go runtime up, board setup started | console creation (`drivers/simplefb`) |
 
-A **red screen** titled `GODEEP EARLY FAULT` means the CPU took an exception. Take a photo: it shows the stage plus **ESR** (why: e.g. `96000004` is a data abort, translation fault), **ELR** (the faulting instruction: look it up with `go tool objdump` on an unstripped build) and **FAR** (the address it touched). Then a second computer with m1n1's hypervisor (`Using2Computers.md`) can show the rest. Hold the power button to get back.
+A **red screen** titled `GODEEP EARLY FAULT` means the CPU took an exception. Take a photo: it shows the stage plus **ESR** (why: e.g. `96000004` is a data abort, translation fault), **ELR** (the faulting instruction: look it up with `go tool objdump` on an unstripped build) and **FAR** (the address it touched). `NativeMac.md` Phase 0 is about getting the rest off the Mac as text. Hold the power button to get back.
 
 With U-Boot restored (`--no-autoboot`), boot the godeep entry and, at the U-Boot prompt:
 
