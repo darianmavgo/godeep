@@ -542,3 +542,76 @@ The describer marks such a reply as WRONG in rtkitdiff. Host tests pass 50x
 under -race (rtkit, smc, linuxref). Not tested against the real SMC: needs
 gosmc.sh run 3.
 
+=== 2026-12-02T22:15:59-0500 ===
+The native loop without macOS (built on Omarchy, 2026-12-02 evening):
+- The godeep toolchain now builds on Omarchy. Two fixes were needed. The fork's
+  cmd/dist linked the new library package cmd/go/invoke as a command
+  (dist's rule: every cmd/... package without /internal/ is one); fixed with
+  an exception in src/cmd/dist/build.go, uncommitted in the fork. And mise
+  exports GOROOT for the host Go, which overrode the fork's: the Makefile's
+  GODEEP_ENV now pins GOROOT to the godeep toolchain.
+- make image BOARD=applem1 builds on Omarchy (13 s). This is also the first
+  GOOS=godeep build of the rtkit changes of 12-02 (describe, trace, the
+  buffer fix): it compiles.
+- tools/omarchy/native.sh: build, write godeep.img (+ .prev) and m1n1/boot.bin
+  (built from boot.bin.uboot) to godeep's boot partition (nvme0n1p4, "EFI -
+  GODEE"; refuses Omarchy's), asahi-bless --next godeep, optional reboot.
+  Dry run checked (the boot.bin it builds reads back as m1n1 + godeep).
+  The real install, asahi-bless --next, and booting from it are not run yet.
+  Note: the default boot volume is "godeep", so godeep's reboot returns to godeep.
+
+=== 2026-12-02T22:18:29-0500 ===
+Default boot volume set to Omarchy (asahi-bless --set-boot Omarchy), at the user's request. godeep boots only through native.sh's asahi-bless --next, and its reboot or a watchdog reset returns to Omarchy.
+
+=== 2026-12-02T22:33:29-0500 ===
+Native boot from Omarchy via tools/omarchy/native.sh, 22:21-22:24 (photos
+screens/IMG_2390..2392; IMG_2389/screen1.jpg are the Omarchy desktop).
+- SMC WORKS, first time on this Mac: after the 12-02 rtkit buffer fix (no
+  reply to firmware-addressed buffer requests) every ep 0x20 message is
+  answered. Key reads decode: TB0T and Ts0P return floats 0x41ee6666 (~29.8 C)
+  and 0x41eff800 (~30.0 C); godeep then reads CLKM once a second and gets a
+  reply each time (to 29.95 s and still going). Not yet checked: halt
+  powering off through the SMC.
+- sio: failed, "rtkit sio: no HELLO from the firmware: context deadline
+  exceeded (mailbox sent 1, received 0, a2i 0x400401, i2a 0x20001)": the
+  same symptom the SMC had before.
+- enable pcie / isp / dcp each printed "on" with no error on screen; no
+  network (wifi not joined, nothing plugged in).
+- SSD: unknown. Nothing shows whether nvme0 came up (lsdev/df not run). `ls`
+  listed log.txt 63K, mode 0444, 1980-01-01 (fs/fat's fixed values), so a
+  FAT volume, volume not shown. GODEEPDATA (nvme0n1p5) checked from Omarchy
+  afterwards: no godeep/ folder, nothing written by godeep. The Mac was
+  power-cycled (Omarchy up 22:25:25), not halted. Either the SSD never
+  started (GODEEPDATA was the RAM fallback), or writes were lost: the ANS
+  driver sends no NVMe Flush. Next boot: pwd; df; lsdev nvme0; write
+  GODEEPDATA:hello.txt ...; halt.
+
+=== 2026-12-02T22:42:28-0500 ===
+SIO driver rewritten after the 22:21 boot's "no HELLO" (drivers/apple/sio,
+drivers/apple/dart). Compared with Linux's apple-sio.c (Asahi tree) and
+Linux's SIO trace on this Mac (testdata/linuxref/20261202-215842-boot/rtkit/
+sio.boot.trace), godeep's driver was wrong at every step:
+- bring-up: SIO is cold after iBoot. Linux sets CPU_CONTROL RUN and waits
+  for the firmware's HELLO; godeep sent a wake (IOP power 0x220) first. The
+  screen showed that message never even taken from the mailbox (a2i not
+  empty), i.e. the firmware wasn't running.
+- DART: godeep pointed SIO's DART at its own tables, which hold only the
+  DMA window, so the firmware lost the mappings of its own code and data
+  (asc-firmware at bus 0x200000/0x220000, sio-firmware-data at 0x30000,
+  0x34000, 0x54000, 0x58000: reserved-memory iommu-addresses from m1n1).
+  And SIO sits behind two DARTs (0x39b004000, 0x39b008000); godeep set up
+  the first only. Now: dart.Tables.Map adds the firmware regions to the
+  same tables, attached to every DART in iommus.
+- messages: the layout is ep 7:0, tag 13:8, type 23:16, param 31:24, data
+  63:32 (godeep had type in the low byte), and the types are START 2,
+  SETUP 3, CONFIGURE 5, ISSUE 6, TERMINATE 8, ACK 0x65, NACK 0x66,
+  STARTED 0x67, REPORT 0x68 (godeep's were invented).
+- missing: apple,sio-firmware-params sent as SETUP (key's high byte in ep),
+  then the 4 KB shared buffer (SETUP param 1 = bus >> 12, param 2 = size).
+The channel API (open/issue/terminate) was removed: it matched nothing in
+Linux and nothing used it. SIO DMA transfers are not implemented.
+Host tests (message encoding against Linux's real messages, the device
+tree parse) pass 50x under -race; both bare-metal images build. Not
+tested against the real SIO: needs a native boot (lsdev sio).
+Also: NativeMac.md SMC row now ✓ for boot and key reads.
+

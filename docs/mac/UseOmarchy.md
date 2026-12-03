@@ -40,6 +40,10 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
 
 `sh setup.sh --undo` puts Omarchy's boot configuration back.
 
+### Native godeep from Omarchy, without macOS
+
+`sh tools/omarchy/native.sh` builds the Mac image here and installs it as `make native` does from macOS, then runs `asahi-bless --next` so the next boot (only that one) is godeep. `-r` reboots, `-t` adds `godeep.rtkittrace`, `-s` safe mode, `-b ARGS` more boot arguments, `-n` a dry run. It needs `m1n1/boot.bin.uboot` on godeep's boot partition (the first `make native` from macOS leaves it there) and the godeep toolchain (`make goos-godeep-goarch-arm64`, one time). Which system comes up after godeep's own `reboot` depends on the default boot volume (`sudo asahi-bless --get-boot`). The host tests aren't run: run `make test` yourself.
+
 ## What the kit records
 
 | File (per capture) | What | Feeds |

@@ -36,7 +36,7 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | **More cores (SMP)** | `board/applem1/smp*.go` | ✗ 12-01 | per-core IRQ stack (TPIDR_EL1) fix built 12-01, unverified |
 | **Interrupts (AIC2)** | `drivers/apple/aic` | ◐ | events polled every 1 ms; no IRQ/FIQ exceptions yet |
 | **RTKit coprocessors (ASC mailbox)** | `drivers/apple/asc`, `kernel/rtkit` | ✗ | the common failure under SMC and the SSD. 12-01: endpoint-map reply bug fixed (explains the SSD's stall), unverified; mailboxes now trace their last 16 messages into the error |
-| **SMC**: power off, battery, lid, power button, RTC, Wi-Fi power GPIO | `drivers/apple/smc` | ✗ 11-26, 12-01 | |
+| **SMC**: power off, battery, lid, power button, RTC, Wi-Fi power GPIO | `drivers/apple/smc` | ✓ 12-02 boots, key reads work | 12-02 22:21: every message answered after the rtkit buffer fix; `TB0T`/`Ts0P` ≈ 30 °C, `CLKM` read each second. Power off on `halt`, notifications, battery: not checked yet |
 | **Internal SSD (ANS2 + SART)**, GODEEPDATA, `godeep/log.txt` | `drivers/apple/{ans,sart}`, `drivers/nvme` | ✗ 11-26, 12-01 | writes fenced to GODEEPDATA, on (`ssdWrites`) |
 | Entropy from `/chosen` seeds | `board/applem1/rng.go` | ◐ | |
 | USB-C host (DWC3, CD321x, I²C, DART, ATC PHY) → keyboards, sticks, Ethernet | `drivers/apple/{dwc3,cd321x,i2c,dart}`, `drivers/usb/xhci` | ◐ | ports reach "waiting for a cable" (11-26); nothing ever plugged in |
@@ -45,7 +45,7 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | Debug UART | `drivers/apple/uart` | ◐ | |
 | PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ◐ | firmware not embedded; driver only probes (`WiFi.md`) |
 | Display coprocessor (DCP): brightness, vsync, page flips | `drivers/apple/dcp` | ◐ off | `enable dcp` |
-| Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working |
+| Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working. SIO ✗ 12-02 "no HELLO"; rewritten 12-02 after Linux's apple-sio.c and its trace on this Mac (cold boot, firmware regions in both DARTs, real message layout, params, shared buffer), not tested on the Mac yet; SIO DMA transfers not implemented |
 | Temperature sensors, DP→HDMI bridge, media engines | `drivers/apple/{tmp103,dp855,media}` | ◐ on | |
 | GPU (AGX) | `drivers/apple/agx` | ✗ 12-01 | handoff crash; off (`enable agx`) |
 | Thunderbolt (ACIO), camera (ISP), Neural Engine | `drivers/apple/{acio,isp,ane}` | ◐ off | |

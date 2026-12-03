@@ -46,45 +46,62 @@ const (
 
 func pte(pa uint64) uint64 { return (pa >> 14) << 10 } // offset field, bits 39:10
 
-// Tables maps [Bus, Bus+Size) onto physical [Phys, Phys+Size).
+// Tables maps [Bus, Bus+Size) onto physical [Phys, Phys+Size), plus any
+// fixed ranges added with Map (a coprocessor's firmware, where the device
+// tree's iommu-addresses put it).
 type Tables struct {
 	Bus, Phys uint64
 	Size      int
+	alloc     *dma.Allocator
 	l1        *dma.Buffer
 	l2        []*dma.Buffer
+	l2At      map[uint64]*dma.Buffer // by L1 index
 }
 
 // Build allocates and fills the page tables (from a, untranslated: the
 // DART walks physical memory). Addresses and size must be 16 KB aligned.
 func Build(a *dma.Allocator, phys uint64, size int, bus uint64) (*Tables, error) {
-	if phys%PageSize != 0 || bus%PageSize != 0 || size%PageSize != 0 || size <= 0 {
-		return nil, fmt.Errorf("dart: %#x+%#x at bus %#x is not 16 KB aligned", phys, size, bus)
-	}
-	if bus+uint64(size) > ttbrSpan {
-		return nil, fmt.Errorf("dart: bus range %#x+%#x past one TTBR", bus, size)
-	}
-	t := &Tables{Bus: bus, Phys: phys, Size: size}
+	t := &Tables{Bus: bus, Phys: phys, Size: size, alloc: a, l2At: map[uint64]*dma.Buffer{}}
 	var err error
 	if t.l1, err = a.Alloc(PageSize, PageSize); err != nil {
 		return nil, err
 	}
-	l2s := map[uint64]*dma.Buffer{}
+	if err := t.Map(phys, size, bus); err != nil {
+		t.Free()
+		return nil, err
+	}
+	return t, nil
+}
+
+// Map adds [bus, bus+size) -> [phys, phys+size) to the tables. It refuses
+// a range that overlaps one already mapped. Call it before Attach, or
+// Invalidate afterwards.
+func (t *Tables) Map(phys uint64, size int, bus uint64) error {
+	if phys%PageSize != 0 || bus%PageSize != 0 || size%PageSize != 0 || size <= 0 {
+		return fmt.Errorf("dart: %#x+%#x at bus %#x is not 16 KB aligned", phys, size, bus)
+	}
+	if bus+uint64(size) > ttbrSpan {
+		return fmt.Errorf("dart: bus range %#x+%#x past one TTBR", bus, size)
+	}
 	for off := uint64(0); off < uint64(size); off += PageSize {
 		iova := bus + off
 		i1, i2 := iova>>25&(entries-1), iova>>14&(entries-1)
-		l2 := l2s[i1]
+		l2 := t.l2At[i1]
 		if l2 == nil {
-			if l2, err = a.Alloc(PageSize, PageSize); err != nil {
-				t.Free()
-				return nil, err
+			var err error
+			if l2, err = t.alloc.Alloc(PageSize, PageSize); err != nil {
+				return err
 			}
-			l2s[i1] = l2
+			t.l2At[i1] = l2
 			t.l2 = append(t.l2, l2)
 			binary.LittleEndian.PutUint64(t.l1.Bytes[8*i1:], pte(l2.Phys)|PTE_VALID)
 		}
+		if binary.LittleEndian.Uint64(l2.Bytes[8*i2:])&PTE_VALID != 0 {
+			return fmt.Errorf("dart: bus %#x is already mapped", iova)
+		}
 		binary.LittleEndian.PutUint64(l2.Bytes[8*i2:], pte(phys+off)|pteSubpageEnd|PTE_VALID)
 	}
-	return t, nil
+	return nil
 }
 
 // Free releases the tables (only once no DART uses them).
@@ -94,7 +111,7 @@ func (t *Tables) Free() {
 			b.Free()
 		}
 	}
-	t.l1, t.l2 = nil, nil
+	t.l1, t.l2, t.l2At = nil, nil, nil
 }
 
 // Attach points stream of the DART at r at the tables and turns

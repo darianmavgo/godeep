@@ -22,7 +22,7 @@ GODEEP_GO_SRC ?= $(CURDIR)/goos-godeep-goarch-arm64
 GODEEP_GO     ?= $(if $(wildcard $(CURDIR)/goos-godeep-goarch-arm64/bin/go),$(CURDIR)/goos-godeep-goarch-arm64/bin/go,$(GODEEP_GO_SRC)/bin/go)
 ARCH          := arm64
 
-GODEEP_ENV = GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd
+GODEEP_ENV = GOROOT=$(abspath $(dir $(GODEEP_GO))..) GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd # GOROOT: mise (Omarchy) exports the host Go's
 
 # bin/ has one folder per target, named GOOS-GOARCH: bin/darwin-arm64/
 # (this Mac: godeep-hosted, GoDeep.app, gofar), bin/linux-amd64/, ...,

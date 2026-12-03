@@ -1,16 +1,30 @@
 // Package sio drives the Apple Silicon Smart I/O (SIO) DMA coprocessor
-// ("apple,t6000-sio" / "apple,sio", e.g. sio@39bc00000 on M1 Pro), after
-// Asahi Linux's drivers/dma/apple-sio.c.
+// ("apple,t6000-sio" / "apple,sio", sio@39bc00000 on M1 Pro), after Asahi
+// Linux's drivers/dma/apple-sio.c.
 //
-// SIO runs Apple's RTKit firmware behind a DART IOMMU and provides general
-// peripheral DMA channels (audio, DisplayPort, SPI, UART). Applications open
-// a channel, configure its peripheral parameters, and issue DMA transfers
-// whose descriptors live in DART-mapped DMA memory.
+// SIO runs Apple's RTKit firmware behind two DARTs and moves data for
+// peripherals (audio, DisplayPort audio, SPI, UART). iBoot leaves its
+// firmware in memory but not running; m1n1 records where the firmware
+// expects to see it (reserved-memory nodes with iommu-addresses). Bring-up,
+// as Linux does it and as recorded on this Mac (testdata/linuxref/
+// 20261202-215842-boot/rtkit/sio.boot.trace):
+//
+//  1. map the firmware's regions in every SIO DART at their fixed bus
+//     addresses, beside godeep's DMA window;
+//  2. set CPU_CONTROL RUN; the firmware sends HELLO by itself (no wake
+//     message first, unlike the SMC, which iBoot leaves running);
+//  3. RTKit boot, start endpoint 0x20;
+//  4. MsgStart, answered by MsgStarted (data: SIO protocol version);
+//  5. every apple,sio-firmware-params key/value as MsgSetup;
+//  6. a 4 KB shared buffer: MsgSetup param 1 = its bus address >> 12,
+//     param 2 = its size.
+//
+// DMA transfers (Linux's configure/issue/report with descriptors in the
+// shared buffer) are not implemented: nothing in godeep uses SIO yet.
 package sio
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"sync"
@@ -32,93 +46,104 @@ const (
 	CompatibleBase = "apple,sio"
 
 	Endpoint = 0x20
+	// IOVABase is where godeep's DMA window sits in SIO's bus space, above
+	// the firmware's fixed regions (0x30000..0x318000 on M1 Pro).
 	IOVABase = 0x1000_0000
 
 	BootTimeout = 3 * time.Second
-	CmdTimeout  = 500 * time.Millisecond
+	CmdTimeout  = 100 * time.Millisecond // Linux's SIO_CALL_TIMEOUT_MS
+
+	ShmemSize = 0x1000
 )
 
-// SIO RTKit protocol message types (Asahi Linux drivers/dma/apple-sio.c).
+// SIO message types (apple-sio.c).
 const (
-	MsgGetParam   uint8 = 2
-	MsgSetParam   uint8 = 3
-	MsgStart      uint8 = 5
-	MsgSetup      uint8 = 6
-	MsgConfigure  uint8 = 7
-	MsgIssue      uint8 = 8
-	MsgTerminate  uint8 = 9
-	MsgComplete   uint8 = 10
-	MsgAck        uint8 = 101
-	MsgNack       uint8 = 102
-	MsgAsyncError uint8 = 103
+	MsgStart     uint8 = 0x02
+	MsgSetup     uint8 = 0x03
+	MsgConfigure uint8 = 0x05
+	MsgIssue     uint8 = 0x06
+	MsgTerminate uint8 = 0x08
+	MsgAck       uint8 = 0x65
+	MsgNack      uint8 = 0x66
+	MsgStarted   uint8 = 0x67 // the reply to MsgStart: data is the protocol version
+	MsgReport    uint8 = 0x68
 )
 
-// Well-known SIO parameter IDs.
+// Shared-buffer parameters of MsgSetup.
 const (
-	ParamNChan   uint8 = 0x0d
-	ParamFIFO    uint8 = 0x10
-	ParamTimeout uint8 = 0x11
-	ParamLimit   uint8 = 0x12
-	ParamDepth   uint8 = 0x13
+	ParamShmemPage uint8 = 1 // bus address >> 12
+	ParamShmemSize uint8 = 2
 )
 
-// PackMsg encodes a 64-bit SIO RTKit message.
-func PackMsg(typ, ch, tag, param uint8, data uint32) uint64 {
-	return uint64(typ) | uint64(ch)<<8 | uint64(tag)<<16 | uint64(param)<<24 | uint64(data)<<32
+// ntags: tag 0 is never used, so 1..15.
+const ntags = 16
+
+// Msg is one SIO message on endpoint 0x20: data in bits 63:32, param
+// 31:24, type 23:16, tag 13:8, and ep 7:0 (a channel, or the high byte of
+// a setup key).
+type Msg struct {
+	EP, Tag, Type, Param uint8
+	Data                 uint32
 }
 
-// UnpackMsg decodes a 64-bit SIO RTKit message.
-func UnpackMsg(v uint64) (typ, ch, tag, param uint8, data uint32) {
-	return uint8(v), uint8(v >> 8), uint8(v >> 16), uint8(v >> 24), uint32(v >> 32)
+// Pack encodes m.
+func (m Msg) Pack() uint64 {
+	return uint64(m.Data)<<32 | uint64(m.Param)<<24 | uint64(m.Type)<<16 | uint64(m.Tag&0x3f)<<8 | uint64(m.EP)
 }
+
+// Unpack decodes a message.
+func Unpack(v uint64) Msg {
+	return Msg{EP: uint8(v), Tag: uint8(v>>8) & 0x3f, Type: uint8(v >> 16), Param: uint8(v >> 24), Data: uint32(v >> 32)}
+}
+
+// SetupMsg is the MsgSetup for an apple,sio-firmware-params key: its low
+// byte goes in param, the rest in ep.
+func SetupMsg(key, value uint32) Msg {
+	return Msg{EP: uint8(key >> 8), Type: MsgSetup, Param: uint8(key), Data: value}
+}
+
+// DART is one IOMMU in front of SIO.
+type DART struct {
+	Base   uint64
+	Stream int
+}
+
+// Region is a firmware region: physical memory the firmware expects at Bus.
+type Region struct {
+	Phys, Bus, Size uint64
+}
+
+// Param is one apple,sio-firmware-params pair.
+type Param struct{ Key, Value uint32 }
 
 // Config is what the board resolves from the device tree.
 type Config struct {
 	CPU, Mailbox uint64
-	DART         uint64
-	DARTStream   int
+	DARTs        []DART
+	Firmware     []Region
+	Params       []Param
 	Power        []pmgr.Domain
 	MailboxIRQs  []int
 	Trace        bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
 }
 
-// Completion reports the result of an issued DMA transfer on a channel.
-type Completion struct {
-	Channel uint8
-	Tag     uint8
-	Bytes   uint32
-	Err     error
-}
-
-// ChannelConfig holds per-channel peripheral FIFO configuration.
-type ChannelConfig struct {
-	FIFO    uint32
-	Timeout uint32
-	Limit   uint32
-	Depth   uint32
-}
-
-// SIO is the published Smart I/O DMA controller service.
+// SIO is the published Smart I/O service.
 type SIO struct {
-	mu       sync.Mutex
-	send     func(context.Context, uint64) error
-	recv     <-chan uint64
-	replies  chan uint64
-	pumping  atomic.Bool
-	alloc    *dma.Allocator
-	rtInfo   func() rtkit.Info
-	dartRegs mmio.Regs
+	mu    sync.Mutex // one call at a time
+	send  func(context.Context, uint64) error
+	recv  <-chan uint64
+	tag   uint8
+	alloc *dma.Allocator
+	shmem *dma.Buffer
 
-	tag      uint8
-	nchan    int
-	chMu     sync.Mutex
-	chans    map[uint8]chan Completion
-	issued   atomic.Uint64
-	finished atomic.Uint64
-	errs     atomic.Uint64
+	rtInfo   func() rtkit.Info
+	darts    []mmio.Regs
+	version  uint32
+	reports  atomic.Uint64
+	unknown  atomic.Uint64
+	lastWarn atomic.Pointer[string]
 }
 
-// Drivers returns device drivers for both t6000 and generic Apple SIO strings.
 func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{driverFor(Compatible, regs), driverFor(CompatibleBase, regs)}
 }
@@ -138,20 +163,36 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			}
 		}
 		alloc := d.DMA
-		var dartRegs mmio.Regs
-		if c.DART != 0 && alloc != nil {
-			dartRegs = regs(c.DART)
-			base, size := alloc.Region()
-			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
-			if err != nil {
-				return fmt.Errorf("sio: dart build: %w", err)
-			}
-			defer dt.Free()
-			if err := dart.Attach(dartRegs, c.DARTStream, dt); err != nil {
-				return fmt.Errorf("sio: dart attach: %w", err)
-			}
-			alloc = alloc.Translated(IOVABase)
+		if alloc == nil {
+			return errors.New("sio: no DMA region")
 		}
+		if len(c.DARTs) == 0 {
+			return errors.New("sio: no DART in the device tree")
+		}
+		// One set of tables for every DART: godeep's DMA window plus the
+		// firmware's regions. Without the firmware's, the coprocessor
+		// can't fetch its own code once its DART points at our tables.
+		base, size := alloc.Region()
+		dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
+		if err != nil {
+			return fmt.Errorf("sio: dart build: %w", err)
+		}
+		defer dt.Free()
+		for _, r := range c.Firmware {
+			if err := dt.Map(r.Phys, int(r.Size), r.Bus); err != nil {
+				return fmt.Errorf("sio: firmware region %#x at bus %#x: %w", r.Phys, r.Bus, err)
+			}
+		}
+		var darts []mmio.Regs
+		for _, x := range c.DARTs {
+			r := regs(x.Base)
+			if err := dart.Attach(r, x.Stream, dt); err != nil {
+				return fmt.Errorf("sio: dart %#x: %w", x.Base, err)
+			}
+			darts = append(darts, r)
+		}
+		alloc = alloc.Translated(IOVABase)
+
 		mb := asc.New(regs(c.Mailbox))
 		if c.Trace {
 			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
@@ -164,222 +205,144 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 				d.Proc.Kill()
 			}
 		})
-		asc.StartCPU(regs(c.CPU))
-		s, err := Start(ctx, rk, alloc)
-		if err != nil {
-			return fmt.Errorf("%w (%s)", err, mb.Diag())
+		bctx, cancel := context.WithTimeout(ctx, BootTimeout)
+		defer cancel()
+		cpu := regs(c.CPU)
+		if asc.CPURunning(cpu) {
+			// Not how iBoot leaves it on this Mac, but a warm restart
+			// of the driver would: ask the running firmware over.
+			err = rk.Wake(bctx)
+		} else {
+			asc.StartCPU(cpu)
+			err = rk.Boot(bctx)
 		}
-		s.dartRegs = dartRegs
-		s.pumping.Store(true)
-		d.Proc.Go(s.Pump)
+		if err != nil {
+			return fmt.Errorf("sio: firmware: %w (%s)%s", err, mb.Diag(), dartFaults(darts))
+		}
+		s, err := Start(bctx, rk, alloc, c.Params)
+		if err != nil {
+			return fmt.Errorf("%w (%s)%s", err, mb.Diag(), dartFaults(darts))
+		}
+		defer s.shmem.Free()
+		s.darts = darts
 		d.Ready(s)
-		<-ctx.Done()
-		return nil
+		for { // nothing calls SIO after bring-up: count what it sends
+			select {
+			case <-ctx.Done():
+				return nil
+			case v, ok := <-s.recv:
+				if !ok {
+					return errors.New("sio: endpoint closed")
+				}
+				if Unpack(v).Type == MsgReport {
+					s.reports.Add(1)
+				} else {
+					s.warn(v)
+				}
+			}
+		}
 	}}
 }
 
-// Start wakes SIO's RTKit firmware, opens Endpoint 0x20, starts SIO, and
-// queries the channel count.
-func Start(ctx context.Context, rk *rtkit.RTKit, alloc *dma.Allocator) (*SIO, error) {
-	bctx, cancel := context.WithTimeout(ctx, BootTimeout)
-	defer cancel()
-	if err := rk.Wake(bctx); err != nil {
-		return nil, fmt.Errorf("sio: firmware: %w", err)
+func dartFaults(darts []mmio.Regs) string {
+	var out string
+	for i, r := range darts {
+		if f := dart.Fault(r); f != "" {
+			out += fmt.Sprintf("; DART %d %s", i, f)
+		}
 	}
-	recv, send, err := rk.Endpoint(bctx, Endpoint)
+	return out
+}
+
+// Start opens endpoint 0x20 on booted firmware and runs SIO's own
+// bring-up: MsgStart, the firmware parameters, the shared buffer.
+func Start(ctx context.Context, rk *rtkit.RTKit, alloc *dma.Allocator, params []Param) (*SIO, error) {
+	recv, send, err := rk.Endpoint(ctx, Endpoint)
 	if err != nil {
 		return nil, err
 	}
-	s := &SIO{
-		send:    send,
-		recv:    recv,
-		replies: make(chan uint64, 16),
-		alloc:   alloc,
-		rtInfo:  rk.Info,
-		chans:   make(map[uint8]chan Completion),
-	}
-	if _, err := s.rpc(bctx, MsgStart, 0, 0, 0); err != nil {
+	s := &SIO{send: send, recv: recv, alloc: alloc, rtInfo: rk.Info}
+	r, err := s.call(ctx, Msg{Type: MsgStart})
+	if err != nil {
 		return nil, fmt.Errorf("sio: start: %w", err)
 	}
-	if n, err := s.GetParam(bctx, 0, ParamNChan); err == nil && n > 0 && n <= 128 {
-		s.nchan = int(n)
+	s.version = r.Data
+	for _, p := range params {
+		if _, err := s.call(ctx, SetupMsg(p.Key, p.Value)); err != nil {
+			return nil, fmt.Errorf("sio: parameter %#x = %#x: %w", p.Key, p.Value, err)
+		}
+	}
+	if s.shmem, err = alloc.Alloc(ShmemSize, dart.PageSize); err != nil {
+		return nil, fmt.Errorf("sio: shared buffer: %w", err)
+	}
+	if _, err := s.call(ctx, Msg{Type: MsgSetup, Param: ParamShmemPage, Data: uint32(s.shmem.Bus >> 12)}); err != nil {
+		s.shmem.Free()
+		return nil, fmt.Errorf("sio: shared buffer at %#x: %w", s.shmem.Bus, err)
+	}
+	if _, err := s.call(ctx, Msg{Type: MsgSetup, Param: ParamShmemSize, Data: ShmemSize}); err != nil {
+		s.shmem.Free()
+		return nil, fmt.Errorf("sio: shared buffer size: %w", err)
 	}
 	return s, nil
 }
 
-// Pump routes incoming RTKit messages to waiting RPCs or channel completion queues.
-func (s *SIO) Pump(ctx context.Context) {
-	s.pumping.Store(true)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case v, ok := <-s.recv:
-			if !ok {
-				return
-			}
-			typ, ch, tag, _, data := UnpackMsg(v)
-			switch typ {
-			case MsgComplete:
-				s.finished.Add(1)
-				s.deliver(Completion{Channel: ch, Tag: tag, Bytes: data})
-			case MsgAsyncError:
-				s.errs.Add(1)
-				s.deliver(Completion{Channel: ch, Tag: tag, Err: fmt.Errorf("sio: ch %d async error %#x", ch, data)})
-			default:
-				select {
-				case s.replies <- v:
-				case <-ctx.Done():
-					return
-				}
-			}
-		}
-	}
-}
-
-func (s *SIO) deliver(c Completion) {
-	s.chMu.Lock()
-	ch := s.chans[c.Channel]
-	s.chMu.Unlock()
-	if ch != nil {
-		select {
-		case ch <- c:
-		default:
-		}
-	}
-}
-
-func (s *SIO) rpc(ctx context.Context, typ, ch, param uint8, data uint32) (uint32, error) {
+// call sends m with the next tag and waits for its ACK (or, for
+// MsgStart, MsgStarted). A NACK is an error. Reports and unknown messages
+// that arrive meanwhile are counted.
+func (s *SIO) call(ctx context.Context, m Msg) (Msg, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.tag++
-	tag := s.tag
+	s.tag = s.tag%(ntags-1) + 1
+	m.Tag = s.tag
 	ctx, cancel := context.WithTimeout(ctx, CmdTimeout)
 	defer cancel()
-	if err := s.send(ctx, PackMsg(typ, ch, tag, param, data)); err != nil {
-		return 0, err
-	}
-	in := s.recv
-	if s.pumping.Load() {
-		in = s.replies
+	if err := s.send(ctx, m.Pack()); err != nil {
+		return Msg{}, err
 	}
 	for {
 		select {
-		case v := <-in:
-			rtyp, rch, rtag, _, rdata := UnpackMsg(v)
-			if rtyp == MsgComplete {
-				s.finished.Add(1)
-				s.deliver(Completion{Channel: rch, Tag: rtag, Bytes: rdata})
-				continue
+		case v, ok := <-s.recv:
+			if !ok {
+				return Msg{}, errors.New("sio: endpoint closed")
 			}
-			if rtyp == MsgAsyncError {
-				s.errs.Add(1)
-				s.deliver(Completion{Channel: rch, Tag: rtag, Err: fmt.Errorf("sio: ch %d async error %#x", rch, rdata)})
-				continue
-			}
-			if rtag != tag {
-				continue
-			}
-			if rtyp == MsgNack {
-				return 0, fmt.Errorf("sio: nack on msg %d ch %d (code %#x)", typ, ch, rdata)
-			}
-			if rtyp == MsgAck {
-				return rdata, nil
+			r := Unpack(v)
+			switch {
+			case r.Type == MsgReport:
+				s.reports.Add(1)
+			case r.Tag != m.Tag:
+				s.warn(v)
+			case r.Type == MsgAck, r.Type == MsgStarted:
+				return r, nil
+			case r.Type == MsgNack:
+				return r, fmt.Errorf("sio: NACK for %#016x (data %#x)", m.Pack(), r.Data)
+			default:
+				s.warn(v)
 			}
 		case <-ctx.Done():
-			return 0, fmt.Errorf("sio: msg %d ch %d: %w", typ, ch, ctx.Err())
+			return Msg{}, fmt.Errorf("sio: %#016x: %w", m.Pack(), ctx.Err())
 		}
 	}
 }
 
-// GetParam reads a global or per-channel firmware parameter.
-func (s *SIO) GetParam(ctx context.Context, ch, param uint8) (uint32, error) {
-	return s.rpc(ctx, MsgGetParam, ch, param, 0)
+func (s *SIO) warn(v uint64) {
+	s.unknown.Add(1)
+	w := fmt.Sprintf("unexpected message %#016x", v)
+	s.lastWarn.Store(&w)
 }
 
-// SetParam writes a per-channel firmware parameter.
-func (s *SIO) SetParam(ctx context.Context, ch, param uint8, val uint32) error {
-	_, err := s.rpc(ctx, MsgSetParam, ch, param, val)
-	return err
-}
-
-// OpenChannel initializes an SIO DMA channel, configures its parameters, and
-// returns its completion notification channel.
-func (s *SIO) OpenChannel(ctx context.Context, ch uint8, cfg ChannelConfig) (<-chan Completion, error) {
-	c := make(chan Completion, 16)
-	s.chMu.Lock()
-	s.chans[ch] = c
-	s.chMu.Unlock()
-	if _, err := s.rpc(ctx, MsgSetup, ch, 0, 0); err != nil {
-		return nil, err
-	}
-	if cfg.FIFO != 0 {
-		if err := s.SetParam(ctx, ch, ParamFIFO, cfg.FIFO); err != nil {
-			return nil, err
-		}
-	}
-	if cfg.Timeout != 0 {
-		if err := s.SetParam(ctx, ch, ParamTimeout, cfg.Timeout); err != nil {
-			return nil, err
-		}
-	}
-	if cfg.Limit != 0 {
-		if err := s.SetParam(ctx, ch, ParamLimit, cfg.Limit); err != nil {
-			return nil, err
-		}
-	}
-	if cfg.Depth != 0 {
-		if err := s.SetParam(ctx, ch, ParamDepth, cfg.Depth); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := s.rpc(ctx, MsgConfigure, ch, 0, 0); err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-// Issue submits a DMA transfer on ch for buf (length n bytes, mapped at buf.Bus).
-// Returns the descriptor buffer (which the caller frees after completion) and
-// the firmware transfer tag.
-func (s *SIO) Issue(ctx context.Context, ch uint8, buf *dma.Buffer, n uint32) (*dma.Buffer, error) {
-	if s.alloc == nil {
-		return nil, errors.New("sio: no DMA allocator")
-	}
-	desc, err := s.alloc.Alloc(64, 64)
-	if err != nil {
-		return nil, err
-	}
-	binary.LittleEndian.PutUint64(desc.Bytes[0:], buf.Bus)
-	binary.LittleEndian.PutUint32(desc.Bytes[8:], n)
-	if _, err := s.rpc(ctx, MsgIssue, ch, 0, uint32(desc.Bus)); err != nil {
-		desc.Free()
-		return nil, err
-	}
-	s.issued.Add(1)
-	return desc, nil
-}
-
-// Terminate aborts any active transfers on channel ch.
-func (s *SIO) Terminate(ctx context.Context, ch uint8) error {
-	_, err := s.rpc(ctx, MsgTerminate, ch, 0, 0)
-	return err
-}
-
-// Channels returns the channel count reported by firmware.
-func (s *SIO) Channels() int { return s.nchan }
+// Version is the SIO protocol version MsgStarted reported.
+func (s *SIO) Version() uint32 { return s.version }
 
 // Devices reports SIO status for lsdev.
 func (s *SIO) Devices() []string {
 	in := s.rtInfo()
-	out := []string{
-		fmt.Sprintf("RTKit v%d, %d DMA channels; issued %d, completed %d, errors %d",
-			in.Version, s.nchan, s.issued.Load(), s.finished.Load(), s.errs.Load()),
+	out := []string{fmt.Sprintf("RTKit v%d, SIO protocol v%d, shared buffer at bus %#x; reports %d, unexpected %d",
+		in.Version, s.version, s.shmem.Bus, s.reports.Load(), s.unknown.Load())}
+	if w := s.lastWarn.Load(); w != nil {
+		out = append(out, *w)
 	}
-	if s.dartRegs != nil {
-		if f := dart.Fault(s.dartRegs); f != "" {
-			out = append(out, "DART fault: "+f)
-		}
+	if f := dartFaults(s.darts); f != "" {
+		out = append(out, f[2:])
 	}
 	return out
 }
