@@ -57,7 +57,7 @@ func ncmConfigDesc() []byte {
 		5, 0x24, 0x06, 0, 1, // CDC Union: control 0, data 1
 		13, 0x24, 0x0f, 3, 0, 0, 0, 0, 0xea, 0x05, 0, 0, 0, // Ethernet: MAC str 3, max seg 1514
 		6, 0x24, 0x1a, 0x00, 0x01, 0x00, // NCM Functional Descriptor v1.00
-		7, 5, 0x81, 3, 16, 0, 9, // interrupt IN (NETWORK_CONNECTION / SPEED_CHANGE)
+		7, 5, 0x81, 3, 64, 0, 9, // interrupt IN 64B (so 16B SPEED_CHANGE and 8B NETWORK_CONNECTION are short packets)
 		9, 4, 1, 0, 0, 0x0a, 0x00, 0x01, 0, // data interface alt 0: NTB protocol 0x01, no EPs
 		9, 4, 1, 1, 2, 0x0a, 0x00, 0x01, 0, // data interface alt 1: bulk IN and OUT
 		7, 5, 0x82, 2, 0x00, 0x02, 0, // bulk IN 512

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"os"
 
@@ -11,7 +12,10 @@ import (
 )
 
 func main() {
-	if err := kernel.Boot(context.Background(), hosted.NewBoard()); err != nil {
+	headless := flag.Bool("headless", false, "run without opening a GUI window")
+	flag.Parse()
+
+	if err := hosted.Run(context.Background(), *headless, kernel.Boot); err != nil {
 		fmt.Fprintln(os.Stderr, "godeep:", err)
 		os.Exit(1)
 	}

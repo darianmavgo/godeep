@@ -198,10 +198,11 @@ type gadget struct {
 	ep0OutReq byte   // bRequest for control OUT data phase
 	altData   int
 	pending   []byte // a frame waiting for bulk IN
-	ncmSeq    uint16
-	ntbInSize uint32
-	intrQueue [][]byte // pending interrupt IN notifications (CDC NCM)
-	strings   [4][]byte
+	ncmSeq       uint16
+	ntbInSize    uint32
+	intrQueue    [][]byte // pending interrupt IN notifications (CDC NCM)
+	intrNotified bool     // sent initial speed+link notification on pIntrIn
+	strings      [4][]byte
 }
 
 // ep0 states (m1n1's, plus 3-stage control OUT data/status phases for NCM).
@@ -349,7 +350,7 @@ func (x *gadget) init(a *dma.Allocator) error {
 		return err
 	}
 	for _, c := range []struct{ n, typ, mps int }{{pEP0Out, epControl, 64}, {pEP0In, epControl, 64},
-		{pIntrIn, epIntr, 16}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
+		{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
 		if err := x.configure(c.n, c.typ, c.mps); err != nil {
 			return err
 		}
@@ -403,6 +404,7 @@ func (x *gadget) event(e uint32) {
 			x.ntbInSize = ntbMaxSize
 			x.pending = nil
 			x.intrQueue = nil
+			x.intrNotified = false
 			x.g.linkUp.Store(false)
 			x.g.setState("reset by the host")
 		case devtConnectDone:
@@ -455,6 +457,12 @@ func (x *gadget) event(e uint32) {
 	case kind == evXferComplete && n == pIntrIn:
 		x.done(n)
 		x.kickIntr()
+	case kind == evXferNotReady && n == pIntrIn:
+		if x.g.ncm && !x.intrNotified && !x.eps[pIntrIn].busy {
+			x.intrNotified = true
+			x.queueIntr(ncmNotifySpeed(480_000_000))
+			x.queueIntr(ncmNotifyConn(true))
+		}
 	}
 }
 
@@ -630,11 +638,22 @@ func (x *gadget) setup(p []byte) {
 		ok()
 	case typ == 0x00 && req == 9: // SET_CONFIGURATION
 		if val == 1 {
+			// Re-allocate transfer resources (XferRscIdx=2) and reset data toggles
+			// for non-EP0 endpoints per DWC3 §9.1.5 before enabling them.
+			_ = x.cmd(pEP0Out, cmdStartConfig|2<<16, 0, 0, 0)
+			for _, c := range []struct{ n, typ, mps int }{{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
+				x.eps[c.n].busy = false
+				_ = x.configure(c.n, c.typ, c.mps)
+			}
+			x.intrQueue = nil
+			x.intrNotified = false
 			x.r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In|1<<pIntrIn|1<<pBulkOt|1<<pBulkIn)
 			x.g.setState("configured")
 		} else {
 			x.r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In)
 			x.altData = 0
+			x.intrQueue = nil
+			x.intrNotified = false
 			x.g.linkUp.Store(false)
 		}
 		ok()
@@ -651,6 +670,7 @@ func (x *gadget) setup(p []byte) {
 				x.g.setState("link up")
 				if x.g.ncm {
 					// CDC NCM 1.0 §7.2: report link speed, then connected.
+					x.intrNotified = true
 					x.queueIntr(ncmNotifySpeed(480_000_000))
 					x.queueIntr(ncmNotifyConn(true))
 				}

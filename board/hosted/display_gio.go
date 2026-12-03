@@ -158,22 +158,19 @@ func runGioWindow(win *app.Window, gd *gioDisplay, gi *input.Broadcaster, keyCh 
 				}
 			}
 
-			// Drain keyboard events.
+			// Drain keyboard events (Focus: nil matches unconditionally whenever the window is active;
+			// Tab must also be matched explicitly per Gio's key.Filter docs).
+			const allMods = key.ModCtrl | key.ModShift | key.ModAlt | key.ModSuper | key.ModCommand
 			for {
 				ev, ok := gtx.Event(
-					key.Filter{Focus: &inputTag, Optional: key.ModCtrl | key.ModShift | key.ModAlt | key.ModSuper | key.ModCommand},
-					key.EditEvent{},
+					key.Filter{Optional: allMods},
+					key.Filter{Name: key.NameTab, Optional: allMods},
 				)
 				if !ok {
 					break
 				}
-				switch ke := ev.(type) {
-				case key.Event:
+				if ke, ok := ev.(key.Event); ok {
 					handleKeyEvent(ke, gi, keyCh)
-				case key.EditEvent:
-					for _, b := range []byte(ke.Text) {
-						sendByte(keyCh, b)
-					}
 				}
 			}
 
@@ -305,6 +302,8 @@ func gioKeyToHID(name key.Name) byte {
 			return 0x27
 		}
 		switch c {
+		case ' ':
+			return 0x2c
 		case '-':
 			return 0x2d
 		case '=':
