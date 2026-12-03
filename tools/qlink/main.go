@@ -7,9 +7,20 @@
 //	go run ./tools/qlink 10.211.55.4:5640 shot bin/qlink-shot.jpg
 //	go run ./tools/qlink 10.211.55.4:5640 view
 //	go run ./tools/qlink 10.211.55.4:5640 demo
+//	go run ./tools/qlink usb push bin/godeep-arm64/godeep-applem1.img -reboot
+//	go run ./tools/qlink usb put LOCAL VOLUME:PATH
+//
+// "usb" is godeep on a USB-C cable (the Mac's gadget, dwc3.GadgetAddr):
+// 169.254.15.15:5640.
+//
+// push puts a kernel in the Mac's latest boot slot (docs/mac/DevStation.md):
+// gzipped to GODEEPDATA:/godeep/latest/Image.gz, with info.txt beside it
+// (its bootargs line kept: tools/omarchy/native.sh -P reads it), then with
+// -reboot reboots godeep, whose next boot loads it.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,6 +28,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,11 +38,14 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintf(os.Stderr, "usage: qlink HOST:PORT <exec CMD... | logs | shot OUT.jpg | view | demo>\n")
+		fmt.Fprintf(os.Stderr, "usage: qlink HOST:PORT|usb <exec CMD... | logs | shot OUT.jpg | view | demo | put LOCAL VOLUME:PATH | push IMAGE [-reboot]>\n")
 		os.Exit(2)
 	}
 	addr := os.Args[1]
 	sub := os.Args[2]
+	if addr == "usb" {
+		addr = qlink.USBAddr
+	}
 
 	pc, err := net.ListenPacket("udp", ":0")
 	if err != nil {
@@ -40,8 +55,11 @@ func main() {
 	defer pc.Close()
 
 	timeout := 15 * time.Second
-	if sub == "view" || sub == "demo" {
+	switch sub {
+	case "view", "demo":
 		timeout = 24 * time.Hour
+	case "push", "put":
+		timeout = 10 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -106,14 +124,74 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Printf("qlink: saved %s (%d bytes)\n", outPath, len(frame))
+	case "put":
+		if len(os.Args) != 5 {
+			fmt.Fprintln(os.Stderr, "usage: qlink HOST:PORT put LOCAL VOLUME:PATH")
+			os.Exit(2)
+		}
+		data, err := os.ReadFile(os.Args[3])
+		if err == nil {
+			err = cl.Put(ctx, os.Args[4], bytes.NewReader(data), int64(len(data)))
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "qlink: put: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("qlink: %s -> %s (%d bytes)\n", os.Args[3], os.Args[4], len(data))
+	case "push":
+		if err := push(ctx, cl, os.Args[3:]); err != nil {
+			fmt.Fprintf(os.Stderr, "qlink: push: %v\n", err)
+			os.Exit(1)
+		}
 	case "view":
 		runViewer(ctx, cl, nil)
 	case "demo":
 		runDemo(ctx, cl)
 	default:
-		fmt.Fprintf(os.Stderr, "unknown subcommand %q (want exec, logs, shot, view, demo)\n", sub)
+		fmt.Fprintf(os.Stderr, "unknown subcommand %q (want exec, logs, shot, view, demo, put, push)\n", sub)
 		os.Exit(2)
 	}
+}
+
+// push puts a kernel Image (or Image.gz) in the latest slot and, with
+// -reboot, reboots into it.
+func push(ctx context.Context, cl *qlink.Client, args []string) error {
+	reboot := false
+	var file string
+	for _, a := range args {
+		switch {
+		case a == "-reboot":
+			reboot = true
+		case file == "" && !strings.HasPrefix(a, "-"):
+			file = a
+		default:
+			return fmt.Errorf("usage: push IMAGE [-reboot]")
+		}
+	}
+	if file == "" {
+		file = filepath.Join("bin", "godeep-arm64", "godeep-applem1.img")
+	}
+	img, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	st, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+	host, _ := os.Hostname()
+	res, err := cl.Push(ctx, img, st.ModTime(), host)
+	if err != nil {
+		return fmt.Errorf("%s: %w", file, err)
+	}
+	fmt.Printf("qlink: %s -> %s: %d KB in %.1fs (%.1f MB/s)\n", file, qlink.SlotImage, res.Gzipped/1024, res.Took.Seconds(), float64(res.Gzipped)/res.Took.Seconds()/1e6)
+	if !reboot {
+		fmt.Println("qlink: the next boot of the latest slot runs it (qlink usb exec reboot)")
+		return nil
+	}
+	fmt.Println("qlink: rebooting godeep")
+	cl.Reboot(ctx)
+	return nil
 }
 
 type captionState struct {

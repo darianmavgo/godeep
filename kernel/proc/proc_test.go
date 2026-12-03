@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sync"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -72,6 +72,22 @@ func TestPanicKillsOnlyTheProc(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kaboom") {
 		t.Fatalf("want panic error, got %v", err)
 	}
+}
+
+//go:noinline
+func nilDeref(p *Spec) string { return p.Name }
+
+func TestPanicSaysWhere(t *testing.T) {
+	tab := NewTable()
+	p := tab.Spawn(context.Background(), 0, Spec{Name: "nil", Main: func(ctx context.Context, p *Proc) error {
+		_ = nilDeref(nil)
+		return nil
+	}})
+	err := p.Wait(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "nil pointer") || !strings.Contains(err.Error(), "proc.nilDeref (proc_test.go:") {
+		t.Fatalf("want a nil dereference at proc.nilDeref, got %v", err)
+	}
+	t.Log(err)
 }
 
 func TestMainReturnEndsProc(t *testing.T) {

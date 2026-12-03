@@ -5,6 +5,7 @@ package hosted
 
 import (
 	"bufio"
+	"fmt"
 	"godeep/kernel/entropy"
 	"os"
 	"os/signal"
@@ -12,7 +13,9 @@ import (
 	"godeep/kernel"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
+	"godeep/kernel/vfs"
 	"godeep/net/hostnet"
+	"godeep/pkg/qlink"
 )
 
 // NewConsole returns the host terminal as a console. The terminal stays in
@@ -64,5 +67,18 @@ func NewBoard() kernel.Board {
 		<-term
 		close(shut)
 	})
-	return kernel.Board{Console: NewConsole(), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: hciDevices()}
+	b := kernel.Board{Console: NewConsole(), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: hciDevices(),
+		QlinkAddr: fmt.Sprintf("127.0.0.1:%d", qlink.DefaultPort)}
+	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
+	// for the dev station (docs/mac/DevStation.md)
+	dir := os.Getenv("GODEEP_HOST_DIR")
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	if h, err := OpenHostDir(dir); err == nil {
+		b.Volumes = map[string]vfs.Volume{"host": h}
+	} else {
+		fmt.Fprintf(os.Stderr, "godeep: no host: volume: %v\n", err)
+	}
+	return b
 }

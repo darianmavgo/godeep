@@ -6,6 +6,8 @@
 //	assets/logo/favicon.ico          16, 32, 48 px (website)
 //	assets/logo/favicon-16.png, favicon-32.png, apple-touch-icon.png (180),
 //	assets/logo/icon-192.png, icon-512.png (web app manifest sizes)
+//	assets/logo/m1n1.logo            m1n1's custom logo payload: the logo m1n1
+//	                                 draws at boot (tools/m1n1boot -logo)
 //	kernel/wm/logo.png               128 px, embedded in the desktop's top bar
 //	tools/logrecv/favicon.ico        the debug dashboard's tab icon (embedded)
 //	docs/favicon.ico, favicon-32.png, apple-touch-icon.png, logo.png
@@ -75,6 +77,7 @@ func main() {
 	write(p("favicon.ico"), fav)
 	write(p("godeep.ico"), ico(logo, 16, 24, 32, 48, 64, 128, 256))
 	write(p("godeep.icns"), icns(inset(logo, 824.0/1024)))
+	write(p("m1n1.logo"), m1n1Logo(logo))
 	write(*wmOut, encode(scale(tight(logo), 128)))
 	write(*logrecv, fav)
 	if *site != "" {
@@ -197,6 +200,27 @@ func inset(src *image.NRGBA, frac float64) *image.NRGBA {
 	o := (n - s) / 2
 	draw.CatmullRom.Scale(dst, image.Rect(o, o, o+s, o+s), src, src.Bounds(), draw.Src, nil)
 	return dst
+}
+
+// m1n1Logo writes m1n1's custom logo payload (omacom/m1n1 src/payload.c):
+// the magic, then the logo at 256x256 (Retina screens) and 128x128, 4 bytes
+// a pixel: R, G, B and one m1n1 ignores. m1n1 copies the pixels as they
+// are, so the transparent corners are composited onto black, the colour of
+// the screen it draws on.
+func m1n1Logo(logo *image.NRGBA) []byte {
+	var b bytes.Buffer
+	b.WriteString("m1n1_logo_256128")
+	for _, px := range []int{256, 128} {
+		img := scale(logo, px)
+		for y := 0; y < px; y++ {
+			for x := 0; x < px; x++ {
+				c := img.NRGBAAt(x, y)
+				over := func(v uint8) byte { return byte((uint32(v)*uint32(c.A) + 127) / 255) }
+				b.Write([]byte{over(c.R), over(c.G), over(c.B), 0})
+			}
+		}
+	}
+	return b.Bytes()
 }
 
 func encode(img image.Image) []byte {

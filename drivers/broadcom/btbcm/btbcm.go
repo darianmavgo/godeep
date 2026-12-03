@@ -92,7 +92,12 @@ func Driver(regs func(base uint64) mmio.Regs, board func() Board) dev.Driver {
 			if err, ok := d.Config.(error); ok {
 				return err
 			}
-			return errors.New("btbcm: no PCI function")
+			// the device tree's node for the module (bluetooth@0,1 under
+			// the PCIe port) has this compatible too: it only carries the
+			// calibration (btBoard); the PCI function is the device
+			d.Ready(dtNode{})
+			<-ctx.Done()
+			return nil
 		}
 		if fn.Vendor != VendorBroadcom || fn.Device != DeviceBCM4387 {
 			return fmt.Errorf("btbcm: unsupported %04x:%04x", fn.Vendor, fn.Device)
@@ -118,6 +123,11 @@ func Driver(regs func(base uint64) mmio.Regs, board func() Board) dev.Driver {
 		return hci.Serve(ctx, d, bluetooth.Config{Transport: c, Setup: c.setup, Name: "BCM4387 " + c.stepping})
 	}}
 }
+
+// dtNode is the service of the device tree's node for the module.
+type dtNode struct{}
+
+func (dtNode) String() string { return "device tree node: calibration for the PCI function (bt0)" }
 
 type xferRing struct {
 	spec       xferSpec
@@ -210,6 +220,9 @@ func (c *ctl) probe(ctx context.Context, regs func(uint64) mmio.Regs) error {
 	if c.fn.BARs[0].Size < otpOffset+otpSize || c.fn.BARs[2].Size < bar2RTIWinSz+4 {
 		return fmt.Errorf("btbcm: BARs too small (BAR0 %#x, BAR2 %#x)", c.fn.BARs[0].Size, c.fn.BARs[2].Size)
 	}
+	if c.fn.BARs[0].CPU == 0 || c.fn.BARs[2].CPU == 0 {
+		return fmt.Errorf("btbcm: BARs not assigned (BAR0 %#x, BAR2 %#x)", c.fn.BARs[0].CPU, c.fn.BARs[2].CPU)
+	}
 	c.bar0, c.bar2 = regs(c.fn.BARs[0].CPU), regs(c.fn.BARs[2].CPU)
 	otp := make([]byte, otpSize)
 	for i := 0; i < otpSize; i += 4 {
@@ -219,7 +232,8 @@ func (c *ctl) probe(ctx context.Context, regs func(uint64) mmio.Regs) error {
 	if c.stepping, c.vendor, err = parseOTP(otp); err != nil {
 		return err
 	}
-	c.logf("btbcm: BCM4387 stepping %s, module vendor %s, board %s", c.stepping, c.vendor, c.board.Type)
+	c.logf("btbcm: BCM4387 stepping %s, module vendor %s, board %s (BAR0 %#x+%#x, BAR2 %#x+%#x)", c.stepping, c.vendor, c.board.Type,
+		c.fn.BARs[0].CPU, c.fn.BARs[0].Size, c.fn.BARs[2].CPU, c.fn.BARs[2].Size)
 	if err := c.allocate(); err != nil {
 		return err
 	}

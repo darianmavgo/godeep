@@ -1,0 +1,95 @@
+# Dev station and boot slots
+
+Started 2026-12-03. The goal is a faster driver loop on the Mac. Kernels are built on a separate dev station (Windows 11 to start with) and go to the Mac over a USB-C cable, so each try needs no trip through Omarchy. A known-good godeep stays one switch away.
+
+```
+ Windows 11 dev station                      USB-C cable                 MacBook Pro (M1 Pro)
+ ┌───────────────────────────────┐   CDC-NCM (UsbNcm.sys, inbox)  ┌──────────────────────────────┐
+ │ godeep-hosted.exe  (godeep$)  │   169.254.x.y ⇄ 169.254.15.15  │ godeep (latest or stable)    │
+ │  host: = the build directory  │ ─────────── QUIC ────────────▶ │  qlinkd :5640                │
+ │  target sh / logs / shot      │   qlink: exec, logs, frames,   │  dwc3 gadget (USB device)    │
+ │  target push [-reboot]        │   put (new, StreamPut)         │  writes GODEEPDATA (p5)      │
+ │ qlink.exe (same, one-shot)    │                                │                              │
+ └───────────────────────────────┘                                └──────────────────────────────┘
+```
+
+## Boot slots: stable and latest
+
+Omarchy's m1n1 (the aurora fork, commit `bc79acc`) can load a kernel from a FAT partition on the internal SSD. A `boot=` line among its payloads does this (`src/boot_storage.c`, `rust/src/chainload.rs`):
+
+```
+boot=<GPT partition UUID>;<Image or Image.gz>;<dtb>;-
+```
+
+godeep uses this for two slots on two partitions. Their GPT partition names are **bootgodeep1** (p4, the boot partition, FAT label `BOOTGODEEP1`, called "EFI - GODEE" by the Asahi installer until 2026-12-03) and **bootgodeep2** (p5, FAT label still `GODEEPDATA`: godeep finds its log partition by that label). Boot doesn't depend on any of these names: Asahi's stage 1 and the `boot=` line find the partitions by PARTUUID.
+
+| slot | where the kernel is | what `m1n1/boot.bin` is |
+|---|---|---|
+| **stable** | inside `godeep/stable.bin` on the boot partition bootgodeep1 (p4) | m1n1 + logo + device trees + gzip(godeep): the way every boot worked before 12-03 |
+| **latest** | `godeep/latest/Image.gz` + `board.dtb` on **GODEEPDATA** (bootgodeep2, p5) | m1n1 + logo + device trees + `boot=<p5 PARTUUID>;godeep/latest/Image.gz;godeep/latest/board.dtb;-` |
+
+The boot partition's `m1n1/boot.bin` is a copy of one of `godeep/stable.bin` and `godeep/latest.bin`. Switching slots means copying the other one over it. A new latest kernel only changes files on GODEEPDATA. godeep's own NVMe driver is allowed to write there (it writes nowhere else), so a running godeep can take a new kernel from the dev station and reboot into it.
+
+From Omarchy:
+
+```
+make native                     # build -> latest slot, switch to it (the first time, the embedded boot.bin becomes stable)
+make native STABLE=1            # build -> stable slot (embedded, as before), switch to it
+make slots                      # what each slot holds, which is active
+make slot SLOT=stable           # switch back (no build)      [REBOOT=1] [DEFAULT=godeep]
+make promote                    # latest's kernel -> stable slot (keeps godeep/stable.prev.bin)
+make native DEFAULT=godeep      # godeep becomes the default boot, so its own reboot returns to godeep
+```
+
+`tools/omarchy/native.sh` does the work (`-k`, `-S`, `-P`, `-l`, `-d`/`-D`); `tools/m1n1boot -boot SPEC` builds the latest `boot.bin` and `-dtb apple,j316s` extracts this Mac's device tree from Omarchy's `boot.bin`.
+
+**If the latest slot doesn't boot:** when m1n1 can't load the files, it waits on USB-C as its proxy instead of booting, and the screen shows m1n1's text. Hold the power button, pick Omarchy, then `make slot SLOT=stable`. If godeep itself crashes or hangs, the watchdog reboots the default volume. If that's godeep (`DEFAULT=godeep`), the bad latest kernel runs again; the picker is the way out.
+
+## The dev station
+
+`godeep-hosted` is the same kernel and shell as on the Mac, run as an ordinary program. Two additions make it a dev station:
+
+- **`host:`**: the directory it was started in (or `GODEEP_HOST_DIR`) as a writable volume (`board/hosted/hostfs.go`, an `os.Root`: nothing outside it is reachable). The image `make image BOARD=applem1` built is `host:/bin/godeep-arm64/godeep-applem1.img`.
+- **`target`** (shell builtin, `apps/sh/target.go`): drives another godeep over qlink. The default is the Mac on the cable (`169.254.15.15:5640`); `-a HOST:PORT` or `TARGET=` picks another.
+
+```
+godeep$ target sh lsdev
+godeep$ target logs
+godeep$ target shot host:/shots/now.jpg
+godeep$ target push -reboot           # host:/bin/godeep-arm64/godeep-applem1.img -> latest slot, reboot
+godeep$ target put host:/x.txt GODEEPDATA:/x.txt
+```
+
+`target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts there is `tools/qlink` (`qlink usb push IMAGE -reboot`, `qlink usb exec CMD`, `qlink usb logs`, `qlink usb view`), and `make push` builds the image and pushes it.
+
+The hosted build's own qlinkd now listens on **127.0.0.1 only**. It has no authentication, and its shell can now write `host:` files, so it must not answer the network. On the Mac, qlinkd still listens on every address. That's acceptable on a point-to-point cable, but not over Wi-Fi: qlink has mTLS (`qlink.ServerConfig.AuthorizedKeys`), and godeep doesn't use it yet. **Open:** use the sshd keys for qlinkd's mTLS before qlinkd serves Wi-Fi.
+
+## The link: why CDC-NCM over USB-C
+
+- Windows 11 has an inbox CDC-NCM driver (`UsbNcm.sys`) but no CDC-ECM driver. godeep's gadget speaks NCM with the IAD descriptor Windows needs (`drivers/apple/dwc3/ncm.go`). No driver installs, no cables beyond USB-C.
+- There's no DHCP on the cable. godeep sits at `169.254.15.15`, and Windows gives itself a 169.254 address after about a minute.
+- QUIC (qlink) runs over it: one UDP connection carries commands, logs, screen frames and file pushes, and a dropped cable doesn't leave half-open TCP state.
+- **Faster later:** USB4/Thunderbolt networking (ACIO is parked: no USB4 device here); a USB-C Ethernet adapter (needs xHCI host mode working).
+- **Lower level, later:** m1n1's own USB proxy (CDC-ACM; Windows has `usbser.sys`). When a boot fails, m1n1 already waits there. A Go client for m1n1's proxy protocol in the dev station could load a kernel into RAM over the cable with no disk write at all, and recover from a dead latest slot without Omarchy. Not built.
+
+## What's tested and what isn't
+
+| piece | state |
+|---|---|
+| `m1n1boot -boot`, `-dtb`, `-info` | host tests (`go test -race -count=50 ./tools/m1n1boot`); run on Omarchy's real `boot.bin`: j316s DTB extracted (103 KB, `fdtget` reads it), latest `boot.bin` built |
+| `native.sh` slots | `-l` and `-n` (dry run) run against the real partitions; **an install, a switch and a promote have not run yet** |
+| aurora m1n1 `boot=` on this Mac | **not tested**: aurora's own qualification says `hardware_tested: false`. The first boot of the latest slot is the test. godeep's Image passes `boot_image_header`'s checks (text_offset 0xff000, image_size ≥ file, flags) |
+| live SSD controller after `boot=` | **not tested**: with `boot=`, m1n1 leaves ANS running for the OS; godeep's ans driver stops and resets it whatever state it's in (as Linux does) |
+| qlink Put, qlinkd `putFile` (write to `.part`, rename) | host tests over real loopback UDP and on `ram:` |
+| `host:` volume | host test on a real directory, including `..` and symlink escapes |
+| `target` | run end to end on Linux: hosted godeep pushed a 43 MB kernel into its own `GODEEPDATA:/godeep/latest/` over loopback QUIC |
+| hosted godeep on Windows 11 | builds for windows/amd64 and windows/arm64; **not run on Windows** |
+| USB-C gadget (NCM) to Windows 11 | **not tested against a real host**: NativeMac.md lists the gadget as ◐, never connected to another computer |
+
+## First run, in order
+
+1. On Omarchy: `make native` puts this build in latest and keeps the current boot as stable. Then `make slots` to check.
+2. Reboot. If godeep comes up, the latest slot works: aurora's `boot=` and the live ANS hand-off both passed. If m1n1 waits instead, boot Omarchy, run `make slot SLOT=stable`, and read m1n1's screen output.
+3. Connect the USB-C cable from the Mac to the Windows PC. On godeep, `ifconfig` should show the gadget; on Windows, Device Manager should show a "UsbNcm Host Device" network adapter, and `ipconfig` its 169.254 address.
+4. On Windows: run `godeep-hosted.exe` from the repo directory (`make everywhere64` builds `bin/windows-amd64/` and `bin/windows-arm64/`; or `GOOS=windows go build ./cmd/godeep-hosted`), then `target sh uptime`. Building the Mac kernel on Windows needs the godeep toolchain built there (`goos-godeep-goarch-arm64`, `make.bat`); until then, build on Omarchy or WSL and push from the dev station.
+5. `make native DEFAULT=godeep` once, so that `target push -reboot` comes back to godeep.

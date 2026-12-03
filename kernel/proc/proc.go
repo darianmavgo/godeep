@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"runtime/pprof"
 	"sort"
 	"strconv"
@@ -239,7 +240,7 @@ func (p *Proc) run(fn func() error, isMain bool) {
 	defer p.release()
 	defer func() {
 		if r := recover(); r != nil {
-			err := fmt.Errorf("panic: %v", r)
+			err := panicError(r)
 			if p.Stdout != nil {
 				fmt.Fprintf(p.Stdout, "[pid %d %s] %v\n", p.PID, p.Name, err)
 			}
@@ -253,6 +254,56 @@ func (p *Proc) run(fn func() error, isMain bool) {
 		p.setErr(err)
 		p.cancel(nil)
 	}
+}
+
+// panicError describes a recovered panic with where it happened, since the
+// stack is gone once the Proc dies: the fault address of a CPU fault (the
+// runtime's Addr, FAR_EL1 on godeep) and the innermost frames outside the
+// runtime. Called from the deferred recover, so the panicking frames are
+// still on the stack.
+func panicError(r any) error {
+	msg := fmt.Sprint(r)
+	if a, ok := r.(interface{ Addr() uintptr }); ok {
+		msg += fmt.Sprintf(" [addr %#x]", a.Addr())
+	}
+	if where := panicFrames(3); where != "" {
+		msg += " at " + where
+	}
+	return errors.New("panic: " + msg)
+}
+
+// panicFrames is up to n frames of the panicking code, innermost first:
+// the frames below runtime.gopanic (or runtime.sigpanic), skipping the
+// runtime's own.
+func panicFrames(n int) string {
+	pcs := make([]uintptr, 64)
+	pcs = pcs[:runtime.Callers(1, pcs)]
+	frames := runtime.CallersFrames(pcs)
+	var out []string
+	seen := false // past gopanic
+	for {
+		f, more := frames.Next()
+		if f.Function == "runtime.gopanic" || f.Function == "runtime.sigpanic" {
+			seen = true
+		} else if seen && !strings.HasPrefix(f.Function, "runtime.") {
+			file := f.File
+			if i := strings.LastIndexByte(file, '/'); i >= 0 {
+				file = file[i+1:]
+			}
+			fn := f.Function
+			if i := strings.LastIndexByte(fn, '/'); i >= 0 {
+				fn = fn[i+1:]
+			}
+			out = append(out, fmt.Sprintf("%s (%s:%d)", fn, file, f.Line))
+			if len(out) == n {
+				break
+			}
+		}
+		if !more {
+			break
+		}
+	}
+	return strings.Join(out, " < ")
 }
 
 func (p *Proc) setErr(err error) {

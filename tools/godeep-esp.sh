@@ -1,5 +1,5 @@
 #!/bin/bash
-# godeep-esp.sh: mount godeep's boot partition (EFI - GODEE…) without a
+# godeep-esp.sh: mount godeep's boot partition (BOOTGODEEP1, or EFI - GODEE… before 2026-12-03) without a
 # password, owned by you, so `make native` / godeep-partition.sh install
 # copy onto it without sudo.
 #
@@ -25,14 +25,14 @@ DISK=${DISK:-disk0}
 
 die() { echo "godeep-esp: $*" >&2; exit 1; }
 
-esp_id() { diskutil list "$DISK" | awk '/EFI - GODEE/ { print $NF }'; }
+esp_id() { diskutil list "$DISK" | awk '/EFI - GODEE|BOOTGODEEP1/ { print $NF }'; }
 
 installed() { [ -x "$HELPER" ] && [ -f "$RULE" ]; }
 
 setup() {
 	local id uuid tmp
 	id=$(esp_id)
-	[ -n "$id" ] || die "no 'EFI - GODEE…' partition on $DISK (run tools/godeep-partition.sh first)"
+	[ -n "$id" ] || die "no 'BOOTGODEEP1' (or 'EFI - GODEE…') partition on $DISK (run tools/godeep-partition.sh first)"
 	uuid=$(diskutil info "$id" | awk -F': *' '/Disk \/ Partition UUID/ { print $2 }')
 	[[ "$uuid" =~ ^[0-9A-F-]{36}$ ]] || die "can't read the partition UUID of $id"
 	tmp=$(mktemp -d)

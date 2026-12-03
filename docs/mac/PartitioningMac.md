@@ -6,6 +6,8 @@ This runbook sets up a bootable **godeep** entry in the Apple Silicon startup pi
 
 The sections below document what the script does, for reference or for running the steps by hand. (Section numbering `6.1`–`6.10` is preserved to match references in `tools/godeep-partition.sh` and other docs.)
 
+> **Renamed 2026-12-03:** godeep's boot partition is now FAT label `BOOTGODEEP1` (GPT name `bootgodeep1`), and GODEEPDATA's GPT name is `bootgodeep2` (its FAT label stays `GODEEPDATA`). The installer still creates "EFI - GODEE…"; the scripts accept either label. Below, "EFI - GODEE…" means that partition. Why two "boot" names: `docs/mac/DevStation.md` (boot slots).
+
 ## Contents
 
 - [6.1 What you'll end up with](#61-what-youll-end-up-with)

@@ -90,7 +90,8 @@ IMAGE="$REPO/bin/godeep-arm64/godeep-applem1.img"
 
 layout() { diskutil list "$DISK"; }
 has() { layout | grep -q "$1"; }
-godeep_esp() { layout | awk 'toupper($0) ~ /EFI - GODEE/ { print $NF }'; }
+# godeep's boot partition: BOOTGODEEP1 since 2026-12-03, "EFI - GODEE…" as the Asahi installer names it
+godeep_esp() { layout | awk 'toupper($0) ~ /EFI - GODEE|BOOTGODEEP1/ { print $NF }'; }
 godeep_container() { # container whose volume is named "godeep"
 	diskutil apfs list | awk '
 		/APFS Container Reference:/ { c = $NF }
@@ -344,7 +345,7 @@ volume_icon() {
 finish() {
 	local esp f mnt
 	esp=$(godeep_esp || true)
-	[ -n "$esp" ] || die "no godeep boot partition (EFI - GODEE…) yet: run tools/godeep-partition.sh first and finish the installer"
+	[ -n "$esp" ] || die "no godeep boot partition (BOOTGODEEP1 or EFI - GODEE…) yet: run tools/godeep-partition.sh first and finish the installer"
 
 	step "GODEEPDATA partition"
 	if has GODEEPDATA; then
@@ -441,7 +442,7 @@ install_image() {
 			case "$what" in *", U-Boot") ;; *) die "m1n1/boot.bin's payload isn't U-Boot and there's no boot.bin.uboot: not touching it" ;; esac
 		fi
 		newboot="$tool/boot.bin"
-		what=$("$tool/m1n1boot" -base "$base" -kernel "$IMAGE" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
+		what=$("$tool/m1n1boot" -base "$base" -kernel "$IMAGE" -logo "$REPO/assets/logo/m1n1.logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
 		say "  $what"
 		confirm "Make m1n1 boot godeep directly (U-Boot's m1n1/boot.bin is kept as boot.bin.uboot)?"
 	elif [ "$AUTOBOOT" = 1 ]; then
@@ -542,7 +543,7 @@ setup) setup ;;
 finish) finish ;;
 install)
 	esp=$(godeep_esp || true)
-	[ -n "$esp" ] || die "no godeep boot partition (EFI - GODEE…) yet: run tools/godeep-partition.sh first"
+	[ -n "$esp" ] || die "no godeep boot partition (BOOTGODEEP1 or EFI - GODEE…) yet: run tools/godeep-partition.sh first"
 	install_image "$esp"
 	volume_icon
 	boot_help "$esp"

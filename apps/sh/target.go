@@ -1,0 +1,168 @@
+package sh
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"strings"
+	"time"
+
+	"godeep/kernel/cap"
+	"godeep/kernel/proc"
+	"godeep/pkg/qlink"
+)
+
+const targetUsage = `usage: target [-a HOST:PORT] COMMAND
+drive another godeep over qlink (default: the Mac on a USB-C cable, ` + qlink.USBAddr + `;
+TARGET=HOST:PORT or -a for another):
+  target sh CMD...                 run a shell command there
+  target logs                      its kernel log
+  target shot VOLUME:PATH          save its screen (JPEG)
+  target put VOLUME:PATH VOLUME:PATH   copy a file there (local, then remote)
+  target push [VOLUME:PATH] [-reboot]  a kernel into its latest boot slot
+                                   (default host:/bin/godeep-arm64/godeep-applem1.img)
+  target reboot                    reboot it`
+
+// targetCmd makes this godeep a client of another one: the dev station
+// (godeep-hosted on the computer that builds) driving the Mac
+// (docs/mac/DevStation.md).
+func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	addr := qlink.USBAddr
+	for _, kv := range env.EnvVars {
+		if v, ok := strings.CutPrefix(kv, "TARGET="); ok && v != "" {
+			addr = v
+		}
+	}
+	if len(args) >= 2 && args[0] == "-a" {
+		addr, args = args[1], args[2:]
+	}
+	if len(args) == 0 {
+		return errors.New(targetUsage)
+	}
+	if !strings.Contains(addr, ":") {
+		addr = fmt.Sprintf("%s:%d", addr, qlink.DefaultPort)
+	}
+	sub, args := args[0], args[1:]
+	switch sub {
+	case "sh", "logs", "shot", "put", "push", "reboot":
+	default:
+		return errors.New(targetUsage)
+	}
+	if env.Net == nil {
+		return errors.New("no network")
+	}
+	n, err := cap.Ready(ctx, env.Net)
+	if err != nil {
+		return err
+	}
+	pc, err := cap.ListenPacket(ctx, n, "udp", ":0")
+	if err != nil {
+		return err
+	}
+	defer pc.Close()
+	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	cl, err := qlink.Dial(dctx, pc, addr)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("%s: %w (is the cable in, and godeep up on the other side?)", addr, err)
+	}
+	defer cl.Close()
+	out := env.out()
+
+	switch sub {
+	case "sh":
+		if len(args) == 0 {
+			return errors.New("usage: target sh CMD...")
+		}
+		b, err := cl.Exec(ctx, strings.Join(args, " "))
+		out.Write(b)
+		return err
+	case "logs":
+		b, err := cl.Logs(ctx)
+		out.Write(b)
+		return err
+	case "shot":
+		if len(args) != 1 {
+			return errors.New("usage: target shot VOLUME:PATH")
+		}
+		frame, err := cl.Frame(ctx)
+		if err != nil {
+			return err
+		}
+		if len(frame) == 0 {
+			return errors.New("no screen (the other side has no display)")
+		}
+		if err := writeShellFile(ctx, env, args[0], frame); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s: %d bytes\n", args[0], len(frame))
+	case "put":
+		if len(args) != 2 {
+			return errors.New("usage: target put VOLUME:PATH VOLUME:PATH")
+		}
+		data, err := readShellFile(ctx, env, args[0])
+		if err != nil {
+			return err
+		}
+		if err := cl.Put(ctx, args[1], bytes.NewReader(data), int64(len(data))); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s -> %s %s (%d bytes)\n", args[0], addr, args[1], len(data))
+	case "push":
+		file, reboot := "host:/bin/godeep-arm64/godeep-applem1.img", false
+		for _, a := range args {
+			if a == "-reboot" {
+				reboot = true
+			} else {
+				file = a
+			}
+		}
+		data, err := readShellFile(ctx, env, file)
+		if err != nil {
+			return err
+		}
+		built := time.Now()
+		if f, p, err := openPath(ctx, env, file); err == nil {
+			if st, err := fs.Stat(f, p); err == nil {
+				built = st.ModTime()
+			}
+		}
+		res, err := cl.Push(ctx, data, built, "godeep (target push)")
+		if err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		fmt.Fprintf(out, "%s -> %s %s: %d KB in %.1fs (%.1f MB/s)\n", file, addr, qlink.SlotImage,
+			res.Gzipped/1024, res.Took.Seconds(), float64(res.Gzipped)/res.Took.Seconds()/1e6)
+		if reboot {
+			fmt.Fprintln(out, "rebooting it into the latest slot")
+			cl.Reboot(ctx)
+		}
+	case "reboot":
+		cl.Reboot(ctx)
+	}
+	return nil
+}
+
+func readShellFile(ctx context.Context, env Env, arg string) ([]byte, error) {
+	f, p, err := openPath(ctx, env, arg)
+	if err != nil {
+		return nil, err
+	}
+	file, err := f.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(ctxReader{ctx, file}, qlink.MaxPut+1))
+}
+
+func writeShellFile(ctx context.Context, env Env, arg string, data []byte) error {
+	w, p, err := writable(ctx, env, arg)
+	if err != nil {
+		return err
+	}
+	return w.WriteFile(p, data)
+}

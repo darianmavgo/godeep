@@ -21,9 +21,9 @@ import (
 // binds starts at boot (testdata/linuxref/*/bindings.tsv), except where
 // godeep's driver is known to break the boot:
 //
-//	smp   on   every core (smp.go, smppolicy.go): godeep.smp=N caps them,
-//	           godeep.nosmp keeps one; a boot that died in SMP leaves
-//	           the next one on one core. Preemption without interrupts:
+//	smp   off: SMP at boot black-screened the 12-03 boots; godeep.smp
+//	           starts every core, godeep.smp=N caps them (smp.go,
+//	           smppolicy.go). Preemption without interrupts:
 //	           preemptibleloops + godeep.Retake from idle
 //	agx   off: the GPU handoff crashed the 12-01 boot
 //	dcp   on   the Display Coprocessor as dcp0

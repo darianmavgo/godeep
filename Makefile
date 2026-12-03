@@ -5,6 +5,9 @@
 #   make native                test, build bin/godeep-arm64/godeep-applem1.img, install on this Mac (DRY=1: dry run).
 #                              Risky drivers (agx/dcp/pcie/acio/isp/ane) stay off; opt in with
 #                              BOOTARGS='godeep.agx …' or `enable agx` after boot.
+#   make native               …goes in the latest boot slot; STABLE=1: the stable slot (docs/mac/DevStation.md)
+#   make slots | slot SLOT=stable|latest | promote   list, switch, latest -> stable (from Omarchy)
+#   make push                  from the dev station: build, push to the Mac over USB-C, reboot it into it
 #   make native SAFE=1         safe mode (godeep.safe): only the screen, keyboard, USB-C networking,
 #                              Wi-Fi and the watchdog; `enable` lists what's off (board/applem1/safemode.go)
 #   make parallels             boot godeep in Parallels (GoDeep VM) at its max, then a visual check
@@ -273,12 +276,38 @@ logrecv:
 		go run ./tools/logrecv; \
 	fi
 
+# Boot slots on the Mac (docs/mac/DevStation.md): make native installs in
+# the latest slot (STABLE=1: the stable one); DEFAULT=godeep makes godeep
+# the default boot (DEFAULT=omarchy undoes it).
+NATIVE_FLAGS = $(if $(DRY),-n) $(if $(SAFE),-s) $(if $(REBOOT),-r) $(if $(STABLE),-k stable) \
+	$(if $(filter godeep,$(DEFAULT)),-d) $(if $(filter omarchy,$(DEFAULT)),-D)
+
+.PHONY: slots slot promote push
+slots:      # list the stable and latest slots
+	@sh tools/omarchy/native.sh -l
+slot:       # make native-style switch: make slot SLOT=stable|latest [REBOOT=1] [DEFAULT=godeep]
+	@test -n "$(SLOT)" || { echo "make slot SLOT=stable|latest"; exit 1; }
+	@sh tools/omarchy/native.sh -S $(SLOT) $(NATIVE_FLAGS)
+promote:    # the latest slot's kernel becomes the stable slot's
+	@sh tools/omarchy/native.sh -P $(if $(DRY),-n)
+# From the dev station: build, push into the Mac's latest slot over USB-C
+# (qlink, TARGET=usb or HOST:PORT) and reboot it into it.
+TARGET ?= usb
+push:
+	@$(MAKE) -s image BOARD=applem1
+	go run ./tools/qlink $(TARGET) push $(KERNEL_BIN)/godeep-applem1.img $(if $(NOREBOOT),,-reboot)
+
 native:
 	@$(MAKE) -s test
+ifeq ($(shell uname -s),Linux)
+	@# the firmware the image embeds, fresh from Omarchy's /lib/firmware (gitignored)
+	@sh tools/omarchy/wififw.sh >/dev/null
+	@sh tools/omarchy/btfw.sh >/dev/null
+endif
 	@$(MAKE) -s image BOARD=applem1
 	@echo "built $(KERNEL_BIN)/godeep-applem1.img"
 ifeq ($(shell uname -s),Linux)
-	sh tools/omarchy/native.sh $(if $(DRY),-n) $(if $(SAFE),-s) $(if $(REBOOT),-r) -b "$(strip $(if $(DEBUG),godeep.debug) $(BOOTARGS))"
+	sh tools/omarchy/native.sh $(NATIVE_FLAGS) -b "$(strip $(if $(DEBUG),godeep.debug) $(BOOTARGS))"
 else
 	BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(if $(DEBUG),godeep.debug) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 endif
@@ -287,7 +316,7 @@ install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
 	@test -f $(KERNEL_BIN)/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
 ifeq ($(shell uname -s),Linux)
-	@sh tools/omarchy/native.sh $(if $(DRY),-n) $(if $(SAFE),-s) $(if $(REBOOT),-r) -b "$(strip $(BOOTARGS))"
+	@sh tools/omarchy/native.sh $(NATIVE_FLAGS) -b "$(strip $(BOOTARGS))"
 else
 	@BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
 endif

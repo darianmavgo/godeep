@@ -96,6 +96,13 @@ type Board struct {
 	// can't. nil: no kexec on this board.
 	KexecCheck func(image []byte) error
 	Kexec      func(image []byte) error
+	// Volumes are the board's own filesystems, mounted by name at boot
+	// (the hosted build: "host", a directory of the host computer).
+	Volumes map[string]vfs.Volume
+	// QlinkAddr is where qlinkd listens ("": every address, UDP
+	// qlink.DefaultPort). The hosted build listens on loopback only: its
+	// qlinkd has no authentication and its shell can write host files.
+	QlinkAddr string
 	// Pstore is the console record kept across resets (the board copies
 	// console and runtime output into it). nil: none.
 	Pstore *pstore.Ring
@@ -152,6 +159,9 @@ func Boot(ctx context.Context, b Board) error {
 	env.FS.Mount("ram", memfs.New("ram"))
 	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
 	env.FS.Mount("sys", procfs.Sys(mgr))
+	for name, v := range b.Volumes {
+		env.FS.Mount(name, v)
+	}
 	dataLabel := b.LogLabel
 	if dataLabel == "" {
 		dataLabel = "GODEEPDATA"
@@ -228,7 +238,7 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startQlinkd(ctx, tab, mgr, env, con.Input, qKeys)
+		startQlinkd(ctx, tab, mgr, env, b.QlinkAddr, con.Input, qKeys)
 	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once

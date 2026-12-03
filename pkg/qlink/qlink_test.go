@@ -1,7 +1,10 @@
 package qlink
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"strings"
 	"crypto/ed25519"
 	"crypto/rand"
 	"io"
@@ -86,5 +89,65 @@ func TestQlinkMTLSAndServerPinning(t *testing.T) {
 		if out, err := badCl.Exec(dctx, "ping"); err == nil {
 			t.Fatalf("expected unauthorized client to be rejected, but Exec succeeded: %q", string(out))
 		}
+	}
+}
+
+func TestPut(t *testing.T) {
+	srvPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("udp loopback unavailable in sandbox: %v", err)
+	}
+	defer srvPC.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := make(chan []byte, 1)
+	go func() {
+		_ = Serve(ctx, srvPC, Handlers{
+			Put: func(_ context.Context, path string, size int64, r io.Reader) error {
+				if path == "bad:x" {
+					return errors.New("read-only volume")
+				}
+				if path == "short:x" { // a handler that stops early yet says it stored the file
+					_, err := io.ReadFull(r, make([]byte, size/2))
+					return err
+				}
+				b, err := io.ReadAll(r)
+				got <- append([]byte(path+"="), b...)
+				return err
+			},
+		})
+	}()
+	cliPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cliPC.Close()
+	dctx, dcancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dcancel()
+	cl, err := Dial(dctx, cliPC, srvPC.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	data := make([]byte, 3<<20+7) // several flow-control windows
+	rand.Read(data)
+	if err := cl.Put(dctx, "GODEEPDATA:/godeep/latest/Image.gz", bytes.NewReader(data), int64(len(data))); err != nil {
+		t.Fatal(err)
+	}
+	if b := <-got; !bytes.Equal(b, append([]byte("GODEEPDATA:/godeep/latest/Image.gz="), data...)) {
+		t.Fatalf("stored %d bytes, not what was sent", len(b))
+	}
+	if err := cl.Put(dctx, "bad:x", bytes.NewReader(data[:10]), 10); err == nil || !strings.Contains(err.Error(), "read-only volume") {
+		t.Fatalf("want the handler's error, got %v", err)
+	}
+	if err := cl.Put(dctx, "short:x", bytes.NewReader(data[:10]), 10); err == nil || !strings.Contains(err.Error(), "stored 5 of 10") {
+		t.Fatalf("want stored 5 of 10, got %v", err)
+	}
+	if err := cl.Put(dctx, "x:y", bytes.NewReader(data[:10]), 11); err == nil || !strings.Contains(err.Error(), "read 10 of 11") {
+		t.Fatalf("want a short-read error, got %v", err)
+	}
+	if err := cl.Put(dctx, "x:y", bytes.NewReader(nil), MaxPut+1); err == nil {
+		t.Fatal("sent over MaxPut")
 	}
 }

@@ -11,8 +11,28 @@
 // so choosing "godeep" at startup boots godeep no matter what U-Boot would have
 // scanned (on a Mac with Omarchy, U-Boot finds Omarchy's ESP first).
 //
-//	go run ./tools/m1n1boot -base boot.bin.uboot -kernel bin/godeep-arm64/godeep-applem1.img -o boot.bin
+// With -logo it also puts a custom logo payload (assets/logo/m1n1.logo, from
+// tools/mklogo) first among the payloads, where m1n1 looks for one, so m1n1
+// draws the godeep logo instead of its built-in one. That needs the
+// "AURALOAD" load header of Omarchy's m1n1 (omacom/m1n1), which gives the
+// image's size: where the payloads start. Without it the logo is left out.
+//
+//	go run ./tools/m1n1boot -base boot.bin.uboot -kernel bin/godeep-arm64/godeep-applem1.img -logo assets/logo/m1n1.logo -o boot.bin
 //	go run ./tools/m1n1boot -info boot.bin
+//
+// Boot slots (docs/mac/DevStation.md): with -boot instead of -kernel the
+// boot.bin carries no kernel, only a "boot=" line, and m1n1 (Omarchy's
+// aurora fork, src/boot_storage.c) loads the kernel and device tree from a
+// FAT partition on the internal SSD:
+//
+//	boot=<GPT partition UUID>;<Image or Image.gz>;<dtb>;-
+//
+// so a new kernel is installed by writing files on that partition, with no
+// change to the boot partition. -dtb extracts the device tree m1n1 would
+// pick for a machine (its compatible, e.g. apple,j316s) to put beside it:
+//
+//	go run ./tools/m1n1boot -base boot.bin.uboot -dtb apple,j316s -o j316s.dtb
+//	go run ./tools/m1n1boot -base boot.bin.uboot -boot "UUID;godeep/latest/Image.gz;godeep/latest/board.dtb;-" -logo assets/logo/m1n1.logo -o latest.bin
 package main
 
 import (
@@ -25,12 +45,26 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"godeep/kernel/fdt"
 )
 
 const (
 	imageMagic    = 0x644d5241 // "ARM\x64" at offset 0x38 of an arm64 Image
 	maxPayload    = 256 << 20  // decompression limit when probing
 	imageHdrBytes = 64
+
+	// m1n1's load header (omacom/m1n1 src/start.S, chainload.h): "AURALOAD",
+	// version, flags, then the image footprint (_end - _base), which is
+	// where m1n1 looks for its first payload (_payload_start).
+	loadHdrOff       = 0x808
+	loadHdrMagic     = "AURALOAD"
+	loadHdrFootprint = loadHdrOff + 16
+
+	// m1n1's custom logo payload (src/payload.c): this magic, then a
+	// 256x256 and a 128x128 image, 4 bytes a pixel (R, G, B, unused).
+	logoMagic = "m1n1_logo_256128"
+	logoSize  = len(logoMagic) + 4*(256*256+128*128)
 )
 
 func main() {
@@ -39,29 +73,63 @@ func main() {
 	out := flag.String("o", "", "output boot.bin")
 	info := flag.String("info", "", "describe a boot.bin's kernel payload and exit")
 	bootargs := flag.String("bootargs", "", "kernel arguments for /chosen/bootargs (e.g. godeep.nosmp): a chosen.bootargs= line m1n1 reads before the kernel")
+	logoFile := flag.String("logo", "", "m1n1 custom logo payload (assets/logo/m1n1.logo, make logo) for m1n1 to draw instead of its own")
+	bootSpec := flag.String("boot", "", "instead of -kernel: m1n1 loads the kernel from storage, boot=PARTUUID;IMAGE;DTB;- (docs/mac/DevStation.md)")
+	dtbCompat := flag.String("dtb", "", "write the base's device tree for this machine compatible (e.g. apple,j316s) to -o and exit")
 	flag.Parse()
+
+	if *dtbCompat != "" {
+		if *base == "" || *out == "" {
+			flag.Usage()
+			os.Exit(2)
+		}
+		b, err := os.ReadFile(*base)
+		check(err)
+		d, err := findDTB(b, *dtbCompat)
+		check(err)
+		check(os.WriteFile(*out, d, 0o644))
+		fmt.Printf("%s: %s device tree, %d bytes\n", *out, *dtbCompat, len(d))
+		return
+	}
 
 	if *info != "" {
 		data, err := os.ReadFile(*info)
 		check(err)
+		if spec, off, ok := findBootSpec(data); ok {
+			fmt.Printf("%s: m1n1 (%s) + payloads %d bytes, no kernel: boot=%s, storage\n", *info, describeLogo(data, off), off, spec)
+			return
+		}
 		p, err := findKernel(data)
 		check(err)
-		fmt.Printf("%s: m1n1 + payloads %d bytes, kernel payload at %#x: %d bytes gzipped, %d bytes Image, %s\n",
-			*info, p.Off, p.Off, p.Compressed, len(p.Image), identify(p.Image))
+		// The kernel's name stays last: install scripts match "*, U-Boot".
+		fmt.Printf("%s: m1n1 (%s) + payloads %d bytes, kernel payload at %#x: %d bytes gzipped, %d bytes Image, %s\n",
+			*info, describeLogo(data, p.Off), p.Off, p.Off, p.Compressed, len(p.Image), identify(p.Image))
 		return
 	}
-	if *base == "" || *kernel == "" || *out == "" {
+	if *base == "" || (*kernel == "") == (*bootSpec == "") || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
 	b, err := os.ReadFile(*base)
 	check(err)
+	var logo []byte
+	if *logoFile != "" {
+		logo, err = os.ReadFile(*logoFile)
+		check(err)
+	}
+	if *bootSpec != "" {
+		res, kept, logoNote, err := buildBoot(b, *bootSpec, *bootargs, logo)
+		check(err)
+		check(os.WriteFile(*out, res, 0o644))
+		fmt.Printf("%s: m1n1 + payloads from %s (%d bytes) + boot=%s = %d bytes; %s\n", *out, *base, kept, *bootSpec, len(res), logoNote)
+		return
+	}
 	k, err := os.ReadFile(*kernel)
 	check(err)
-	res, kept, err := build(b, k, *bootargs)
+	res, kept, logoNote, err := build(b, k, *bootargs, logo)
 	check(err)
 	check(os.WriteFile(*out, res, 0o644))
-	fmt.Printf("%s: m1n1 + payloads from %s (%d bytes) + gzip(%s) = %d bytes\n", *out, *base, kept, *kernel, len(res))
+	fmt.Printf("%s: m1n1 + payloads from %s (%d bytes) + gzip(%s) = %d bytes; %s\n", *out, *base, kept, *kernel, len(res), logoNote)
 }
 
 func check(err error) {
@@ -128,37 +196,220 @@ func identify(img []byte) string {
 	return "unknown kernel"
 }
 
-// build returns base with its kernel payload replaced by gzip(kernel),
-// preceded by a "chosen.bootargs=ARGS" line if bootargs is set (m1n1 sets
-// /chosen properties from chosen.NAME=VALUE lines among its payloads).
-// It also returns how many bytes of base (m1n1 and its other payloads) it kept.
-func build(base, kernel []byte, bootargs string) ([]byte, int, error) {
-	if strings.ContainsAny(bootargs, "\n\x00") {
-		return nil, 0, errors.New("bootargs: one line, no NUL")
+// m1n1End returns where m1n1's image ends in a boot.bin, which is where its
+// payloads start, from its load header; ok is false for an m1n1 without one.
+func m1n1End(data []byte, limit int) (int, bool) {
+	if len(data) < loadHdrFootprint+8 || string(data[loadHdrOff:loadHdrOff+len(loadHdrMagic)]) != loadHdrMagic {
+		return 0, false
 	}
-	if !isImage(kernel) {
-		return nil, 0, errors.New("kernel is not an arm64 Image (build it with make image BOARD=applem1)")
+	end := binary.LittleEndian.Uint64(data[loadHdrFootprint:])
+	if end < loadHdrFootprint+8 || end > uint64(limit) {
+		return 0, false
+	}
+	return int(end), true
+}
+
+// hasLogo reports whether a custom logo payload starts at off.
+func hasLogo(data []byte, off int) bool {
+	return off+logoSize <= len(data) && string(data[off:off+len(logoMagic)]) == logoMagic
+}
+
+// describeLogo says which logo m1n1 will draw for a boot.bin.
+func describeLogo(data []byte, kernelOff int) string {
+	end, ok := m1n1End(data, kernelOff)
+	switch {
+	case !ok:
+		return "logo: unknown (no AURALOAD header in m1n1)"
+	case hasLogo(data, end):
+		return "logo: custom payload"
+	}
+	return "logo: m1n1's built-in"
+}
+
+// prefix is what build and buildBoot keep of base: m1n1 and its payloads
+// before the kernel, with logo (if any) right after m1n1, replacing one
+// already there. It also returns how many bytes of base that was and a note
+// on the logo.
+func prefix(base []byte, bootargs string, logo []byte) ([]byte, int, string, error) {
+	if strings.ContainsAny(bootargs, "\n\x00") {
+		return nil, 0, "", errors.New("bootargs: one line, no NUL")
+	}
+	if len(logo) > 0 && (len(logo) != logoSize || !hasLogo(logo, 0)) {
+		return nil, 0, "", fmt.Errorf("logo: not an m1n1 custom logo payload (%d bytes starting %q; make logo writes one)", logoSize, logoMagic)
 	}
 	p, err := findKernel(base)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	if !hasFDT(base[:p.Off]) {
-		return nil, 0, errors.New("no device tree before the kernel payload; m1n1 would have nothing to pass godeep")
+		return nil, 0, "", errors.New("no device tree before the kernel payload; m1n1 would have nothing to pass godeep")
+	}
+	kept := base[:p.Off]
+	note := describeLogo(base, p.Off)
+	if len(logo) > 0 {
+		end, ok := m1n1End(base, p.Off)
+		if ok {
+			rest := kept[end:]
+			if hasLogo(kept, end) {
+				rest = kept[end+logoSize:]
+			}
+			kept = append(append(append([]byte{}, kept[:end]...), logo...), rest...)
+			note = "logo: custom payload"
+		} else {
+			note = "logo: left out (this m1n1 has no AURALOAD header to say where its payloads start)"
+		}
 	}
 	var out bytes.Buffer
-	out.Write(base[:p.Off])
+	out.Write(kept)
 	if bootargs != "" {
 		out.WriteString("chosen.bootargs=" + bootargs + "\n")
 	}
-	zw, _ := gzip.NewWriterLevel(&out, gzip.BestCompression)
+	return out.Bytes(), p.Off, note, nil
+}
+
+// build returns base with its kernel payload replaced by gzip(kernel),
+// preceded by a "chosen.bootargs=ARGS" line if bootargs is set (m1n1 sets
+// /chosen properties from chosen.NAME=VALUE lines among its payloads).
+// A non-empty logo (a custom logo payload) goes right after m1n1, replacing
+// one already there. It also returns how many bytes of base (m1n1 and its
+// other payloads) it kept and a note on the logo.
+func build(base, kernel []byte, bootargs string, logo []byte) ([]byte, int, string, error) {
+	if !isImage(kernel) {
+		return nil, 0, "", errors.New("kernel is not an arm64 Image (build it with make image BOARD=applem1)")
+	}
+	head, kept, note, err := prefix(base, bootargs, logo)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	out := bytes.NewBuffer(head)
+	zw, _ := gzip.NewWriterLevel(out, gzip.BestCompression)
 	if _, err := zw.Write(kernel); err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
 	if err := zw.Close(); err != nil {
-		return nil, 0, err
+		return nil, 0, "", err
 	}
-	return out.Bytes(), p.Off, nil
+	return out.Bytes(), kept, note, nil
+}
+
+// buildBoot is build without a kernel: a "boot=SPEC" line after the other
+// payloads, then the end marker (4 zero bytes). m1n1 loads the kernel and
+// device tree SPEC names from the internal SSD (aurora's boot_storage.c);
+// if it can't, it waits for a host on USB (its proxy) instead of booting.
+func buildBoot(base []byte, spec, bootargs string, logo []byte) ([]byte, int, string, error) {
+	if err := checkBootSpec(spec); err != nil {
+		return nil, 0, "", err
+	}
+	head, kept, note, err := prefix(base, bootargs, logo)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	out := append(head, "boot="+spec+"\n"...)
+	return append(out, 0, 0, 0, 0), kept, note, nil
+}
+
+// checkBootSpec checks SPEC as aurora's boot_storage_load and
+// rust_load_image do: a partition UUID, the Image and the device tree as
+// FAT paths, and "-" (no initramfs) or a third path.
+func checkBootSpec(spec string) error {
+	f := strings.Split(spec, ";")
+	if len(f) != 4 {
+		return fmt.Errorf("boot=%s: want PARTUUID;IMAGE;DTB;- (4 fields, got %d)", spec, len(f))
+	}
+	if !isUUID(f[0]) {
+		return fmt.Errorf("boot=%s: %q is not a partition UUID", spec, f[0])
+	}
+	for i, path := range f[1:] {
+		if i == 2 && path == "-" {
+			continue
+		}
+		if path == "-" || !validFATPath(path) { // "-" means "none" only for the initramfs
+			return fmt.Errorf("boot=%s: %q is not a path m1n1 accepts (printable ASCII, no \\ ; . .. or empty parts)", spec, path)
+		}
+	}
+	return nil
+}
+
+func isUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// validFATPath is aurora's valid_fat_path (rust/src/chainload.rs).
+func validFATPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	for i := 0; i < len(path); i++ {
+		if c := path[i]; c < 0x20 || c >= 0x7f || c == ';' || c == '\\' {
+			return false
+		}
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// findBootSpec finds a "boot=" line among a boot.bin's payloads (one
+// buildBoot wrote: it follows the last device tree), and where m1n1's
+// payloads before it end.
+func findBootSpec(data []byte) (string, int, bool) {
+	j := bytes.LastIndex(data, []byte("boot="))
+	if j < 0 {
+		return "", 0, false
+	}
+	end := bytes.IndexByte(data[j:], '\n')
+	if end < 0 || !allZero(data[j+end+1:]) {
+		return "", 0, false
+	}
+	spec := string(data[j+len("boot=") : j+end])
+	if checkBootSpec(spec) != nil {
+		return "", 0, false
+	}
+	return spec, j, true
+}
+
+// findDTB returns the device tree among b's payloads whose root is
+// compatible with compat (what m1n1 matches against the machine's
+// target-type), e.g. apple,j316s.
+func findDTB(b []byte, compat string) ([]byte, error) {
+	var seen int
+	for i := 0; i+40 <= len(b); i++ {
+		if binary.BigEndian.Uint32(b[i:]) != 0xd00dfeed {
+			continue
+		}
+		size := int(binary.BigEndian.Uint32(b[i+4:]))
+		if size < 40 || size > len(b)-i {
+			continue
+		}
+		root, err := fdt.Parse(b[i : i+size])
+		if err != nil {
+			continue
+		}
+		seen++
+		if root.Compatible(compat) {
+			return append([]byte{}, b[i:i+size]...), nil
+		}
+		i += size - 1
+	}
+	return nil, fmt.Errorf("no device tree for %s among %d in the base", compat, seen)
 }
 
 // hasFDT reports whether b contains a plausible flattened device tree header.

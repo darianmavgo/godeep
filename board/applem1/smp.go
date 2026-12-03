@@ -128,10 +128,10 @@ func spinTable(root *fdt.Node) (cpus []spinCPU, others int) {
 	return cpus, others
 }
 
-// smpDefault decides at boot (smpPolicy): every core by default, unless
-// godeep.nosmp, or the previous boot died in SMP bring-up (its log has
-// "smp: releasing" and no "smp: stable"); godeep.smp=N caps the cores and,
-// like godeep.smp, overrides that guard. The shell's `enable smp` starts
+// smpDefault decides at boot (smpPolicy): one core by default (SMP at boot
+// black-screened the Mac on 12-03); godeep.smp starts every core,
+// godeep.smp=N caps them, and both override the guard against a previous
+// boot that died in SMP bring-up. The shell's `enable smp` starts
 // them later.
 func smpDefault(root *fdt.Node) {
 	setSMPInfo("1 core")

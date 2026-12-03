@@ -2,8 +2,11 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"path"
+	"strings"
 	"time"
 
 	"godeep/apps/sh"
@@ -11,6 +14,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 	"godeep/pkg/qlink"
 )
 
@@ -37,7 +41,10 @@ type byteTyper interface {
 
 // startQlinkd starts godeep's unified QUIC peer server on UDP :5640 once the
 // network stack is ready.
-func startQlinkd(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, conInput InputHandler, qKeys *input.Broadcaster) {
+func startQlinkd(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, conInput InputHandler, qKeys *input.Broadcaster) {
+	if addr == "" {
+		addr = fmt.Sprintf(":%d", qlink.DefaultPort)
+	}
 	if env.Net == nil {
 		return
 	}
@@ -53,16 +60,16 @@ func startQlinkd(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.
 			if err != nil {
 				return nil
 			}
-			pc, err := cap.ListenPacket(pctx, n, "udp", fmt.Sprintf(":%d", qlink.DefaultPort))
+			pc, err := cap.ListenPacket(pctx, n, "udp", addr)
 			if err != nil {
 				if env.Log != nil {
-					env.Log.Printf("qlinkd: listen udp :%d: %v", qlink.DefaultPort, err)
+					env.Log.Printf("qlinkd: listen udp %s: %v", addr, err)
 				}
 				return err
 			}
 			defer pc.Close()
 			if env.Log != nil {
-				env.Log.Printf("qlinkd: listening on udp :%d (QUIC ALPN %s)", qlink.DefaultPort, qlink.ALPN)
+				env.Log.Printf("qlinkd: listening on udp %s (QUIC ALPN %s)", addr, qlink.ALPN)
 			}
 
 			dbg := newDebugRecorder(DebugConfig{Enabled: true}, mgr, env.FS, env.Log, nil)
@@ -95,6 +102,9 @@ func startQlinkd(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.
 						typer.TypeBytes(b)
 					}
 				},
+				Put: func(pctx context.Context, path string, _ int64, r io.Reader) error {
+					return putFile(pctx, env.FS, path, r)
+				},
 				Key: func(code uint16, mods byte) {
 					now := time.Now()
 					qKeys.Send(input.Event{Kind: input.KeyDown, Code: code, Mods: mods, Time: now})
@@ -103,4 +113,60 @@ func startQlinkd(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.
 			})
 		},
 	})
+}
+
+// putFile stores a qlink Put at VOLUME:PATH: into PATH.part, then renamed
+// over PATH, so a reader (m1n1 loading the latest slot's Image.gz) never
+// sees half a file. Missing directories are made. It's no more authority
+// than Exec, whose shell can already write files.
+func putFile(ctx context.Context, ns *vfs.NS, arg string, r io.Reader) error {
+	if ns == nil {
+		return errors.New("no filesystems")
+	}
+	v, rel, err := ns.Resolve(ctx, arg)
+	if err != nil {
+		return err
+	}
+	if rel == "." || strings.HasSuffix(arg, "/") {
+		return fmt.Errorf("%s: not a file name", arg)
+	}
+	if !vfs.IsWritable(v) {
+		return fmt.Errorf("%s: %w", arg, vfs.ErrReadOnly)
+	}
+	w := v.(vfs.Writable)
+	dir := ""
+	for _, part := range strings.Split(path.Dir(rel), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		dir = path.Join(dir, part)
+		w.Mkdir(dir) // exists already: fine
+	}
+	tmp := rel + ".part"
+	f, err := w.Create(tmp)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, ctxReader{ctx, r})
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		w.Remove(tmp)
+		return err
+	}
+	return w.Rename(tmp, rel)
+}
+
+// ctxReader stops a copy when ctx is cancelled (kill).
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }

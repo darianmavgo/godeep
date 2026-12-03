@@ -859,3 +859,94 @@ SMP on the Mac by default, with preemption that needs no interrupts.
   synchronous preemption points; no interrupt to inject from on the Mac).
 - Not tested on the Mac yet: next native boot.
 
+=== 2026-12-03T09:30:25-0500 ===
+- Native boot of 1125052 (SMP at boot, first time on the Mac): black screen
+  during boot, then a watchdog reset that came up in Omarchy (asahi-bless
+  --next is one boot only). Never reached logd: GODEEPDATA godeep/log.txt
+  is still the previous single-core image's. The RAM boot log (pstore) was
+  overwritten by Linux, so the crash-loop guard cannot work in this loop:
+  the next godeep boot will try SMP again. How far bring-up got: unknown.
+- Next: boot with godeep.nosmp, then `enable smp` from the shell with the
+  console up; or godeep.smp=2 to try a single secondary core.
+
+=== 2026-12-03T10:34:01-0500 ===
+- Native boot with the godeep m1n1 logo (logo payload works: m1n1 drew it),
+  then black screen again: same SMP-at-boot hang as 09:30. GODEEPDATA
+  godeep/log.txt is still the old single-core boot's (GOMAXPROCS=1), so
+  this boot never reached logd either.
+- SMP is off by default on the Mac again (smppolicy.go): the crash-loop
+  guard can't work while Omarchy overwrites the RAM boot log. godeep.smp /
+  godeep.smp=N at boot, or `enable smp` from the shell, to try it.
+  Host tests pass; built, not booted yet.
+
+=== 2026-12-03T10:52:13-0500 ===
+--help
+
+=== 2026-12-03T10:52:23-0500 ===
+- (The "--help" entry just above is a mistake: the script took the flag
+  as an entry.)
+- Native boot of the one-core default (10:49 build): boots, logd saves to
+  GODEEPDATA, selftest runs. 1 of 10 cores as intended. Bluetooth fails two
+  ways:
+  1. bluetooth@0,1 (the device tree node, compatible pci14e4,5f71 like the
+     PCI function) bound btbcm with no PCI function: "btbcm: no PCI
+     function", 3 restarts, failed; TestDevices FAIL. Fixed: btbcm marks a
+     non-PCI node ready (it only carries calibration, read by btBoard).
+  2. bt0 (the PCI function): OTP read works ("BCM4387 stepping c2, module
+     vendor u, board apple,madagascar"), then "panic: invalid memory
+     address or nil pointer dereference" before the firmware boot log, 4
+     times. The panic text had no location: proc.run dropped the stack.
+     Now a Proc's panic error carries the fault address (FAR, via the
+     runtime's Addr) and the three innermost non-runtime frames
+     (host-tested, TestPanicSaysWhere). Suspect: the first BAR2 access
+     (c.boot reads bar2Bootstage) faulting; the probe line now prints both
+     BARs and refuses unassigned ones. Not tested on the Mac yet: next boot.
+- Also failing, not looked at: TestRTKit (sio: stopped: killed), isp0 (no
+  HELLO), dcp0 (DART locked by the boot loader), codec@4b (i2c timeout),
+  mmc0 (no SD card: expected).
+- Installed (make native); next boot is godeep.
+
+=== 2026-12-03T11:38:51-0500 ===
+- Boot slots + dev station (docs/mac/DevStation.md).
+  Slots: Omarchy's m1n1 (aurora bc79acc) has a boot= line,
+  "boot=PARTUUID;IMAGE;DTB;-", that loads the kernel from a FAT partition
+  (src/boot_storage.c, read from the fork's source). stable = kernel inside
+  m1n1/boot.bin as before (godeep/stable.bin on EFI - GODEE); latest =
+  godeep/latest.bin, a boot.bin with no kernel and a boot= line pointing
+  at GODEEPDATA (p5) godeep/latest/{Image.gz,board.dtb}. m1n1/boot.bin is
+  a copy of one of them. tools/m1n1boot -boot / -dtb (host-tested);
+  native.sh -k/-S/-P/-l/-d; make slots, slot SLOT=, promote, push.
+  Installed on this Mac: stable = the 10:52 bt-diagnostics build (saved
+  from m1n1/boot.bin), latest = 11:38 build; switched latest -> stable ->
+  latest for real; next boot is godeep on the latest slot.
+  NOT TESTED: aurora boot= on this Mac (its own qualification says
+  hardware_tested: false), and m1n1 leaving ANS running with boot= (godeep's
+  ans driver resets it whatever its state). If m1n1 can't load the files it
+  waits on USB (proxy): boot Omarchy, make slot SLOT=stable.
+- Dev station: qlink StreamPut (path, size, bytes; host-tested over
+  loopback UDP); qlinkd stores it as PATH.part then renames (host-tested on
+  ram:). godeep-hosted gets host: (os.Root over its start dir, escape tests)
+  and binds qlinkd to 127.0.0.1 (no auth + host: writes). Shell `target`
+  sh/logs/shot/put/push/reboot drives another godeep (default the Mac on
+  USB-C, 169.254.15.15:5640). Ran end to end on Linux (hosted pushing a
+  43 MB kernel into its own GODEEPDATA slot over QUIC). godeep-hosted builds
+  for windows/amd64 and arm64; not run on Windows. The USB-C NCM gadget has
+  never been connected to another computer: the dev station link is
+  untested.
+- Open: qlinkd on the Mac has no auth (mTLS exists in pkg/qlink, unused);
+  a Go m1n1-proxy client would let the dev station load a kernel to RAM
+  with no disk write and recover a dead latest slot without Omarchy.
+
+=== 2026-12-03T11:45:50-0500 ===
+- Partitions renamed (GPT partition names, which were empty):
+  p4 = bootgodeep1, p5 = bootgodeep2 (sfdisk --part-label; starts, sizes,
+  types and UUIDs unchanged, checked against a dump taken first:
+  bin/partition-backup/nvme0n1-20261203-114528.sfdisk). p4's FAT label
+  "EFI - GODEE" -> BOOTGODEEP1 (fatlabel; fsck.fat -n clean). p5's FAT
+  label stays GODEEPDATA: the kernel (logd, selftest, bt, qlink slot paths)
+  finds it by that label. native.sh, godeep-esp.sh and godeep-partition.sh
+  accept BOOTGODEEP1 or the old label; godeep-esp.sh/godeep-partition.sh
+  run on macOS and weren't run. native.sh -l finds both after the rename.
+  Boot is by PARTUUID (Asahi stage 1, boot=), so it shouldn't change;
+  not booted since.
+

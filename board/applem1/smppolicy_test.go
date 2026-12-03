@@ -14,8 +14,8 @@ func TestSMPPolicy(t *testing.T) {
 		limit      int
 		why        string
 	}{
-		{"", "", true, 0, ""},
-		{"", ok, true, 0, ""},
+		{"", "", false, 0, "off by default"},
+		{"", ok, false, 0, "off by default"},
 		{"", died, false, 0, "previous boot died in SMP (last: smp: core 0x10100 step 2 (MMU on))"},
 		{"godeep.smp", died, true, 0, ""},
 		{"godeep.smp=2", died, true, 2, ""},
@@ -23,7 +23,7 @@ func TestSMPPolicy(t *testing.T) {
 		{"godeep.smp=x", "", false, 0, "bad godeep.smp=x"},
 		{"godeep.nosmp", "", false, 0, "godeep.nosmp"},
 		{"godeep.nosmp godeep.smp", "", false, 0, "godeep.nosmp"},
-		{"", "smp: start\nsmp: 1 of 10 cores\n", true, 0, ""}, // a one-core boot released nothing
+		{"", "smp: start\nsmp: 1 of 10 cores\n", false, 0, "off by default"}, // a one-core boot released nothing
 	} {
 		start, limit, why := smpPolicy(c.args, c.prev)
 		if start != c.start || limit != c.limit || !strings.Contains(why, c.why) || (c.why == "" && why != "") {

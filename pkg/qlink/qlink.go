@@ -17,6 +17,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -35,7 +36,11 @@ const (
 	StreamClip  byte = 4 // client -> server: op (0=get, 1=set) + uint32 len + data
 	StreamType  byte = 5 // client -> server: uint16 len + bytes typed into focused terminal
 	StreamKey   byte = 6 // client -> server: uint16 hidCode + uint8 mods (KeyDown+KeyUp)
+	StreamPut   byte = 7 // client -> server: uint16 len + path, uint64 size, size bytes; server -> client: "ok\n" or "error: ...\n"
 )
+
+// MaxPut is the largest file a Put sends (a gzipped kernel is ~20 MB).
+const MaxPut = 512 << 20
 
 // Handlers are the server-side callbacks wired by godeep's kernel.
 type Handlers struct {
@@ -46,6 +51,9 @@ type Handlers struct {
 	ClipSet func([]byte)
 	Type    func([]byte)
 	Key     func(code uint16, mods byte)
+	// Put writes size bytes from r to path (a godeep VOLUME:PATH); it must
+	// read all of them, and return only once they're stored.
+	Put func(ctx context.Context, path string, size int64, r io.Reader) error
 }
 
 // ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for qlink.
@@ -208,6 +216,12 @@ func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
 			h.Type(buf)
 		}
 		_, _ = st.Write([]byte{0})
+	case StreamPut:
+		if err := servePut(ctx, st, h.Put); err != nil {
+			fmt.Fprintf(st, "error: %v\n", err)
+		} else {
+			io.WriteString(st, "ok\n")
+		}
 	case StreamKey:
 		var code uint16
 		var mods [1]byte
@@ -225,6 +239,46 @@ func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
 }
 
 // Client is a connected qlink peer.
+func servePut(ctx context.Context, st io.Reader, put func(context.Context, string, int64, io.Reader) error) error {
+	var n uint16
+	if err := binary.Read(st, binary.BigEndian, &n); err != nil {
+		return err
+	}
+	path := make([]byte, n)
+	if _, err := io.ReadFull(st, path); err != nil {
+		return err
+	}
+	var size uint64
+	if err := binary.Read(st, binary.BigEndian, &size); err != nil {
+		return err
+	}
+	if size > MaxPut {
+		return fmt.Errorf("%d bytes: over the %d-byte limit", size, MaxPut)
+	}
+	if put == nil {
+		return errors.New("this peer takes no files")
+	}
+	r := &countReader{r: io.LimitReader(st, int64(size))}
+	if err := put(ctx, string(path), int64(size), r); err != nil {
+		return err
+	}
+	if r.n != int64(size) {
+		return fmt.Errorf("stored %d of %d bytes", r.n, size)
+	}
+	return nil
+}
+
+type countReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
 type Client struct {
 	tr   *quic.Transport
 	conn *quic.Conn
@@ -286,6 +340,43 @@ func (c *Client) Exec(ctx context.Context, cmd string) ([]byte, error) {
 }
 
 // Logs fetches the remote peer's kernel log.
+// Put sends size bytes from r to the peer's path and returns once the peer
+// stored them.
+func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) error {
+	if len(path) > 65535 {
+		return errors.New("qlink: path too long")
+	}
+	if size < 0 || size > MaxPut {
+		return fmt.Errorf("qlink: %d bytes: over the %d-byte limit", size, MaxPut)
+	}
+	st, err := c.conn.OpenStreamSync(ctx)
+	if err != nil {
+		return err
+	}
+	hdr := []byte{StreamPut}
+	hdr = binary.BigEndian.AppendUint16(hdr, uint16(len(path)))
+	hdr = append(hdr, path...)
+	hdr = binary.BigEndian.AppendUint64(hdr, uint64(size))
+	if _, err := st.Write(hdr); err != nil {
+		return err
+	}
+	if n, err := io.Copy(st, io.LimitReader(r, size)); err != nil {
+		return err
+	} else if n != size {
+		st.CancelWrite(1)
+		return fmt.Errorf("qlink: put %s: read %d of %d bytes", path, n, size)
+	}
+	_ = st.Close()
+	resp, err := io.ReadAll(st)
+	if err != nil {
+		return err
+	}
+	if line := strings.TrimSpace(string(resp)); line != "ok" {
+		return fmt.Errorf("qlink: put %s: %s", path, strings.TrimPrefix(line, "error: "))
+	}
+	return nil
+}
+
 func (c *Client) Logs(ctx context.Context) ([]byte, error) {
 	st, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {
