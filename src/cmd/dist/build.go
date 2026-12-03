@@ -748,7 +748,7 @@ func runInstall(pkg string, ch chan struct{}) {
 	// ispkg predicts whether the package should be linked as a binary, based
 	// on the name. There should be no "main" packages in vendor, since
 	// 'go mod vendor' will only copy imported packages there.
-	ispkg := !strings.HasPrefix(pkg, "cmd/") || strings.Contains(pkg, "/internal/") || strings.Contains(pkg, "/vendor/")
+	ispkg := !strings.HasPrefix(pkg, "cmd/") || strings.Contains(pkg, "/internal/") || strings.Contains(pkg, "/vendor/") || pkg == "cmd/go/invoke" // godeep: cmd/go as a library
 
 	// Start final link command line.
 	// Note: code below knows that link.p[targ] is the target.

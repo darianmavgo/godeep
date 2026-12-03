@@ -85,6 +85,7 @@ func getCPUCount() int32 {
 func osinit() {
 	physPageSize = 4096
 	numCPUStartup = 1
+	godeep.Retake = godeepRetake
 
 	if godeep.Bloc != 0 {
 		bloc = godeep.Bloc

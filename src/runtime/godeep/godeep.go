@@ -45,6 +45,15 @@ var (
 	Task        func(sp, mp, gp, fn unsafe.Pointer)
 	Exit        func(int32)
 
+	// Retake is set by the runtime, not the board: sysmon's timeslice
+	// check, for a board with no timer interrupt to run it from (the Mac
+	// calls it from its idle loop). It marks a goroutine that has kept
+	// its P for 10 ms for preemption; with GOEXPERIMENT=preemptibleloops
+	// the goroutine yields at its next loop back-edge or call. It takes
+	// no locks and returns at once if another core is running it or it
+	// ran less than 1 ms ago.
+	Retake func()
+
 	// Executable code memory hooks (backed by a board NormalExec pool + I-cache sync).
 	AllocExec   func(size int) ([]byte, error)
 	ProtectExec func(b []byte) error

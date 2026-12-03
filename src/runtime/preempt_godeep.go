@@ -8,6 +8,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/runtime/atomic"
 	"internal/goarch"
 	"runtime/godeep"
 	"unsafe"
@@ -66,5 +67,68 @@ func godeepHandleIRQGo(gp *g, flags uint32, f *godeep.InterruptFrame) {
 	if flags&godeep.IRQPreempt != 0 {
 		mp.preemptGen.Add(1)
 		mp.signalPending.Store(0)
+	}
+}
+
+var (
+	godeepRetakeBusy atomic.Uint32
+	godeepRetakeLast atomic.Int64
+)
+
+// godeepRetake is retake's timeslice half (proc.go) for boards without a
+// timer interrupt (godeep.Retake). It runs on an idle core's g0 inside
+// semasleep, so it must not lock (lock2 sleeps in semasleep), allocate or
+// grow its stack: it reads allp without allpLock. procresize rewrites
+// allp only while the world is stopped (sched.gcwaiting), and then this
+// does nothing; a P it reads stays valid memory (Ps are never freed).
+// pp.sysmontick is free for it: godeep has no sysmon.
+//
+//go:nowritebarrierrec
+//go:nosplit
+func godeepRetake() {
+	now := nanotime()
+	if now-godeepRetakeLast.Load() < 1000*1000 || !godeepRetakeBusy.CompareAndSwap(0, 1) {
+		return
+	}
+	godeepRetakeLast.Store(now)
+	if !sched.gcwaiting.Load() {
+		ps := allp
+		for i := 0; i < len(ps); i++ {
+			pp := ps[i]
+			if pp == nil || atomic.Load(&pp.status) != _Prunning {
+				continue
+			}
+			pd := &pp.sysmontick
+			if t := pp.schedtick; pd.schedtick != t {
+				pd.schedtick = t
+				pd.schedwhen = now
+			} else if pd.schedwhen != 0 && now-pd.schedwhen >= forcePreemptNS {
+				godeepPreemptOne(pp)
+				pd.schedwhen = now
+			}
+		}
+	}
+	godeepRetakeBusy.Store(0)
+}
+
+// godeepPreemptOne is preemptone, nosplit, with preemptM's IPI only if
+// the board has one.
+//
+//go:nowritebarrierrec
+//go:nosplit
+func godeepPreemptOne(pp *p) {
+	mp := pp.m.ptr()
+	if mp == nil || mp == getg().m {
+		return
+	}
+	gp := mp.curg
+	if gp == nil || gp == mp.g0 {
+		return
+	}
+	gp.preempt = true
+	gp.stackguard0 = stackPreempt
+	pp.preempt = true
+	if godeep.Preempt != nil && mp.signalPending.CompareAndSwap(0, 1) {
+		godeep.Preempt(mp.procid)
 	}
 }
