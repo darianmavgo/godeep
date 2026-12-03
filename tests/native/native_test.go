@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/drivers/apple/smc"
 	"godeep/kernel/rtkit"
 	"godeep/tests/target"
 )
@@ -160,7 +161,11 @@ func TestNativeRTKit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report, same := rtkit.CompareTraces(le, ge)
+			var app func() rtkit.AppDescriber
+			if name == "smc" {
+				app = smc.NewDescriber
+			}
+			report, same := rtkit.CompareTraces(le, ge, app)
 			if !same {
 				t.Fatalf("differs from Linux (%s):\n%s", ref, report)
 			}

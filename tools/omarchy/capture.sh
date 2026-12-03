@@ -55,6 +55,7 @@ else
 	note "no tracefs"
 fi
 grep -i 'rtkit\|mailbox\|mbox' "$OUT/dmesg.txt" >"$OUT/rtkit-dmesg.txt" 2>/dev/null
+mailboxes >"$OUT/mailboxes.tsv" # which coprocessor each mailbox serves (mbox_tx)
 
 # ---- the device tree m1n1 gave Linux ----
 copy fdt.dtb "/sys/firmware/fdt"

@@ -49,8 +49,8 @@ On Omarchy, from a clone of this repository, with Go installed (`sudo pacman -S 
   - `TestOmarchyMachine`: this is the J316s / t6000
   - `SetupDryRun`: `setup.sh --dry-run` knows the bootloader
   - `Capture`: `capture.sh` into a temporary directory; the files godeep needs are there, `macsmc` is bound to `apple,t6000-smc`, and `linuxref import` takes it
-  - `Trace`: `trace.sh` for 5 s; every line parses, or it's skipped when the kernel can't be probed
-  - `BootTrace`: with `setup.sh --boot-trace` in effect, the SMC's and SSD's boot traces start with the firmware's HELLO
+  - `Trace`: `trace.sh` for 5 s; every line parses and `mbox_tx` events are there, or it's skipped when the kernel can't be probed
+  - `BootTrace`: with `setup.sh --boot-trace` in effect (kit 2: `godeep.capture=4`), the SMC's and SSD's boot traces have the firmware's HELLO and Linux's HELLO reply (the AP's side, which only the `mbox_tx` probe sees)
 - Captures go to temporary directories. The real captures for godeep's work go to GODEEPDATA with the kit itself (`docs/mac/UseOmarchy.md`).
 - First run on Omarchy 2026-12-02 (kernel 7.2.11): `Machine`, `SetupDryRun`, `Capture` and `Trace` pass (`Trace` saw 911 mailbox messages in 5 s: AOP, DCP, GPU). **Not run yet:** `BootTrace`, which skips until `setup.sh --boot-trace` and a reboot.
 

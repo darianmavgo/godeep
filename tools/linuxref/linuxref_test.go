@@ -163,3 +163,39 @@ func keys(m map[string][]linuxMsg) []string {
 	}
 	return out
 }
+
+// Kit 2's mbox_tx probe: rtkit.c's own sends appear only as mbox_tx
+// (named by mailbox); a send through apple_rtkit_send_message appears as
+// rtkit_tx then mbox_tx, and is kept once. mailboxes.tsv maps the SSD's
+// mailbox, which isn't at its coprocessor's address + 0x8000 (this Mac:
+// 38f408000.mbox serves 393cc0000.nvme).
+func TestMailboxTx(t *testing.T) {
+	lines := strings.Split(`     kworker/0:1-12      [000] d..1.     1.000100: rtkit_rx: (apple_rtkit_rx+0x0/0x2a0) rtk=0xffff000081230000 msg=0x00100000000c000b ep=0 n8="(fault)" n16="290400000.smc"
+     kworker/0:1-12      [000] d..1.     1.000150: mbox_tx: (apple_mbox_send+0x0/0x1c0) mbox=0xffff000070000000 msg=0x00200000000c000c ep=0 name="290408000.mbox"
+     kworker/1:2-40      [001] d..1.     1.000200: rtkit_rx: (apple_rtkit_rx+0x0/0x2a0) rtk=0xffff000099990000 msg=0x00100000000c000b ep=0 n8="(fault)" n16="393cc0000.nvme"
+     kworker/1:2-40      [001] d..1.     1.000250: mbox_tx: (apple_mbox_send+0x0/0x1c0) mbox=0xffff000071000000 msg=0x00200000000c000c ep=0 name="38f408000.mbox"
+     kworker/0:1-12      [000] d..1.     1.000300: rtkit_tx: (apple_rtkit_send_message+0x0/0x1d8) rtk=0xffff000081230000 ep=32 msg=0x0000000000000017 n8="(fault)" n16="290400000.smc"
+     kworker/0:1-12      [000] d..1.     1.000301: mbox_tx: (apple_mbox_send+0x0/0x1c0) mbox=0xffff000070000000 msg=0x0000000000000017 ep=32 name="290408000.mbox"
+     kworker/0:1-12      [000] d..1.     1.000400: mbox_tx: (apple_mbox_send+0x0/0x1c0) mbox=0xffff000072000000 msg=0x1 ep=0 name="406408000.mbox"`, "\n")
+	msgs, err := parseLinuxTrace(lines)
+	if err != nil || len(msgs) != 7 || !msgs[1].mbox || !msgs[1].out || msgs[1].dev != "290408000.mbox" {
+		t.Fatalf("parsed %+v %v", msgs, err)
+	}
+	mb := map[string]string{"290408000.mbox": "290400000.smc", "38f408000.mbox": "393cc0000.nvme"}
+	by := splitByDevice(resolveMailboxes(msgs, mb))
+	smc := godeepFormat(by["smc"])
+	if want := "+0s < ep 0x00 0x00100000000c000b\n+0s > ep 0x00 0x00200000000c000c\n+0s > ep 0x20 0x0000000000000017\n"; smc != want {
+		t.Errorf("smc:\n%s\nwant:\n%s", smc, want)
+	}
+	if len(by["nvme"]) != 2 || !by["nvme"][1].out {
+		t.Errorf("nvme: %+v", by["nvme"])
+	}
+	if len(by["mbox"]) != 1 { // a mailbox mailboxes.tsv doesn't list stays apart
+		t.Errorf("unmapped mailbox: %v", keys(by))
+	}
+	// with no mailboxes.tsv, a mailbox is named after the rtkit_tx it followed
+	by = splitByDevice(resolveMailboxes(msgs, nil))
+	if len(by["smc"]) != 3 {
+		t.Errorf("without the map, smc: %+v (all: %v)", by["smc"], keys(by))
+	}
+}

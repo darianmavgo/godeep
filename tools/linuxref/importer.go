@@ -15,7 +15,7 @@ import (
 var importable = map[string]bool{
 	"MANIFEST": true, "dmesg.txt": true, "journal-kernel.txt": true,
 	"rtkit-boot.trace": true, "rtkit.trace": true, "rtkit-dmesg.txt": true, "kprobe_events.txt": true,
-	"devicetree.dts": true, "bindings.tsv": true, "lsmod.txt": true,
+	"devicetree.dts": true, "bindings.tsv": true, "mailboxes.tsv": true, "lsmod.txt": true,
 	"interrupts-0.txt": true, "interrupts-1.txt": true, "iomem.txt": true,
 	"pm_genpd_summary.txt": true, "clk_summary.txt": true, "regulator_summary.txt": true, "dyndbg-sites.txt": true,
 	"lspci.txt": true, "lsusb.txt": true, "typec.txt": true, "i2c.txt": true, "sensors.txt": true,

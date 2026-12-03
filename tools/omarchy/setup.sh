@@ -33,9 +33,9 @@ run() { if [ "$DRY" = 1 ]; then say "would run: $*"; else "$@"; fi; }
 STATE=${OMARCHY_STATE:-/var/lib/godeep-omarchy}
 # MARK is in every argument set we add. Its number changes whenever the
 # arguments do (2: the double-load name probes and <module>.dyndbg=+p;
-# 3: trace_options=nooverwrite), so an older kit's set is recognised and not
-# mistaken for the current one.
-MARK=godeep.capture=3
+# 3: trace_options=nooverwrite; 4: the mbox_tx probe), so an older kit's set
+# is recognised and not mistaken for the current one.
+MARK=godeep.capture=4
 
 # ---- the machine ----
 compat=$(tr '\0' ' ' <"/proc/device-tree/compatible" 2>/dev/null)
@@ -134,7 +134,7 @@ D=$(debugfs)
 [ -e "$D/dynamic_debug/control" ] && say "ok: dynamic debug" || warn "no dynamic debug"
 [ -n "$T" ] && [ -e "$T/kprobe_events" ] && say "ok: kprobe events" || warn "no kprobe events"
 case "$API" in
-soc) say "ok: RTKit probes: apple_rtkit_send_message + apple_rtkit_rx (soc mailbox, message by value)" ;;
+soc) say "ok: RTKit probes: apple_mbox_send + apple_rtkit_send_message + apple_rtkit_rx (soc mailbox, message by value)" ;;
 mbox) say "ok: RTKit probes: apple_rtkit_send_message + apple_rtkit_rx (mailbox framework, message by pointer)" ;;
 none) warn "apple_rtkit_rx isn't in /proc/kallsyms (inlined, or rtkit is a module not loaded): RTKit traces fall back to dynamic debug, which logs events, not raw messages" ;;
 esac

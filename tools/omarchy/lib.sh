@@ -10,7 +10,7 @@
 # is no way to run the kit against a stand-in machine: it's tested by
 # running it on Omarchy (CLAUDE.md, "No fake hardware").
 
-KIT_VERSION=1
+KIT_VERSION=2
 
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -81,7 +81,21 @@ mailbox_api() {
 # kernels); a wrong guess reads "(fault)" or nonsense, and tools/linuxref
 # keeps whichever reads as a device name. On 7.2.11 (Asahi, Omarchy
 # 2026-12-02) it is +16 and reads "290400000.smc".
+#
+# rtkit_tx alone misses most of what the AP sends: rtkit.c's own sends
+# (the whole management handshake, buffer replies, the IOReport echo) call
+# apple_rtkit_send_message from inside rtkit.c, where the compiler inlined
+# it, so the probe on the exported symbol never fires for them (7.2.11:
+# apple_rtkit_management_send and apple_rtkit_ioreport_rx aren't even in
+# /proc/kallsyms; the 2026-12-02 boot trace has no AP message on endpoints
+# 0-4 for any coprocessor). mbox_tx probes apple_mbox_send in
+# drivers/soc/apple/mailbox.c, another file with no LTO, so every send
+# passes it: x0 is struct apple_mbox (its first field the mailbox's struct
+# device, include/linux/soc/apple/mailbox.h; three loads: mbox->dev,
+# dev->kobj.name, the characters), x1/x2 the 16-byte
+# apple_mbox_msg by value (msg0, then msg1 = the endpoint).
 probes() {
+	mtx='p:godeep/mbox_tx apple_mbox_send mbox=%x0 msg=%x1:x64 ep=%x2:u8 name=+0(+0(+0(%x0))):string'
 	tx='p:godeep/rtkit_tx apple_rtkit_send_message rtk=%x0 ep=%x1:u8 msg=%x2:x64 n8=+0(+0(+8(%x0))):string n16=+0(+0(+16(%x0))):string'
 	case "$1" in
 	soc) rx='p:godeep/rtkit_rx apple_rtkit_rx rtk=%x3 msg=%x1:x64 ep=%x2:u8 n8=+0(+0(+8(%x3))):string n16=+0(+0(+16(%x3))):string' ;;
@@ -90,6 +104,19 @@ probes() {
 	esac
 	ksym apple_rtkit_send_message && printf '%s\n' "$tx"
 	printf '%s\n' "$rx"
+	[ "$1" = soc ] && ksym apple_mbox_send && printf '%s\n' "$mtx"
+	return 0
+}
+
+# mailboxes prints "MAILBOX<tab>CONSUMER" for every device that uses an
+# Apple mailbox, from sysfs's device links ("290408000.mbox 290400000.smc",
+# "38f408000.mbox 393cc0000.nvme"): mbox_tx names the mailbox, and
+# tools/linuxref uses this to file each message under its coprocessor.
+mailboxes() {
+	for l in /sys/bus/platform/devices/*/supplier:platform:*.mbox; do
+		[ -e "$l" ] || continue
+		printf '%s\t%s\n' "${l##*supplier:platform:}" "$(basename "$(dirname "$l")")"
+	done
 }
 
 # drivers_of_interest are the Linux modules whose dev_dbg lines say what

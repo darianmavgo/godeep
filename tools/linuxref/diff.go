@@ -2,8 +2,10 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 
+	"godeep/drivers/apple/smc"
 	"godeep/kernel/rtkit"
 )
 
@@ -42,8 +44,17 @@ func diffFiles(linuxPath, godeepPath, dev string, mgmtOnly bool) (string, bool, 
 	if mgmtOnly {
 		le, ge = onlyEP(le, rtkit.EPManagement), onlyEP(ge, rtkit.EPManagement)
 	}
-	out, same := rtkit.CompareTraces(le, ge)
+	out, same := rtkit.CompareTraces(le, ge, appDescriber(linuxPath, dev))
 	return out, same, nil
+}
+
+// appDescriber picks the describer for a coprocessor's own endpoints, by
+// godeep's device name or the Linux trace's file name (smc.boot.trace).
+func appDescriber(linuxPath, dev string) func() rtkit.AppDescriber {
+	if dev == "smc" || strings.HasPrefix(filepath.Base(linuxPath), "smc.") {
+		return smc.NewDescriber
+	}
+	return nil
 }
 
 func onlyEP(ev []rtkit.TraceEvent, ep uint8) []rtkit.TraceEvent {

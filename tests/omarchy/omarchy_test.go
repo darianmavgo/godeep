@@ -139,14 +139,18 @@ func TestOmarchyTrace(t *testing.T) {
 		t.Skipf("the kernel can't be probed (MANIFEST:\n%s): only dynamic debug events, no raw messages", m)
 	}
 	t.Log(linuxref(t, "rtkit", dirs[0]))
+	tr, _ := os.ReadFile(filepath.Join(dirs[0], "rtkit.trace"))
+	if strings.Contains(string(m), "mailbox_api=soc") && !strings.Contains(string(tr), "mbox_tx:") {
+		t.Errorf("no mbox_tx events in 5 s (lib.sh probes): the AP's own RTKit sends go unrecorded")
+	}
 }
 
 // TestOmarchyBootTrace: with setup.sh --boot-trace in effect, the boot's
 // trace has the SMC's and the SSD's handshakes (HELLO from the firmware).
 func TestOmarchyBootTrace(t *testing.T) {
 	cmd, _ := os.ReadFile("/proc/cmdline")
-	if !strings.Contains(string(cmd), "godeep.capture=3") { // setup.sh MARK
-		t.Skip("this boot has no current boot-time trace (godeep.capture=3): sudo sh tools/omarchy/setup.sh --undo, then --boot-trace, reboot, run again")
+	if !strings.Contains(string(cmd), "godeep.capture=4") { // setup.sh MARK
+		t.Skip("this boot has no current boot-time trace (godeep.capture=4): sudo sh tools/omarchy/setup.sh --undo, then --boot-trace, reboot, run again")
 	}
 	dir := capture(t, "boottrace")
 	t.Log(linuxref(t, "rtkit", dir))
@@ -158,6 +162,11 @@ func TestOmarchyBootTrace(t *testing.T) {
 		}
 		if !strings.Contains(string(b), "< ep 0x00 0x001") { // management type 1: HELLO
 			t.Errorf("%s's boot trace has no HELLO from the firmware:\n%.1000s", dev, b)
+		}
+		// the AP's side of the handshake, which only the mbox_tx probe sees
+		// (lib.sh probes): before kit 2 no capture had it
+		if !strings.Contains(string(b), "> ep 0x00 0x002") { // management type 2: HELLO reply
+			t.Errorf("%s's boot trace has no HELLO reply from Linux: is the mbox_tx probe in kprobe_events.txt?\n%.1000s", dev, b)
 		}
 	}
 }

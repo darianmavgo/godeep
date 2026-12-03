@@ -6,8 +6,8 @@
 #   sh trace.sh idle 10
 #   sh trace.sh brightness 8 brightnessctl set 30%
 #
-# kprobes on apple_rtkit_send_message and apple_rtkit_rx give every message
-# raw; without them, dynamic debug of rtkit.c gives its event lines. The
+# kprobes on apple_mbox_send, apple_rtkit_send_message and apple_rtkit_rx
+# give every message raw (lib.sh probes); without them, dynamic debug of rtkit.c gives its event lines. The
 # probes this script adds are removed when it ends; boot-time ones
 # (setup.sh --boot-trace) are left alone. It records into its own tracefs
 # instance, never the top-level buffer: that one holds the boot trace
@@ -41,8 +41,7 @@ cleanup() {
 	fi
 	I=""
 	if [ "$added" = 1 ]; then
-		echo '-:godeep/rtkit_tx' >>"$T/kprobe_events" 2>/dev/null
-		echo '-:godeep/rtkit_rx' >>"$T/kprobe_events" 2>/dev/null
+		for e in rtkit_tx rtkit_rx mbox_tx; do echo "-:godeep/$e" >>"$T/kprobe_events" 2>/dev/null; done
 		added=0
 	fi
 }
@@ -54,11 +53,15 @@ if [ -n "$T" ] && [ -e "$T/kprobe_events" ] && [ "$API" != none ]; then
 	# --boot-trace) read the device name one load short and record nonsense:
 	# replace them. The kernel lists a probe with its fetch arguments, so the
 	# current name fetch's text identifies the current definition.
-	if grep -q 'godeep/rtkit_rx' "$T/kprobe_events" && ! grep -q '+0(+0(+16(' "$T/kprobe_events"; then
+	# Kit 2 adds mbox_tx (its name fetch is three loads); a set without
+	# that is an older kit's too.
+	want_mbox=0
+	probes "$API" | grep -q godeep/mbox_tx && want_mbox=1
+	if grep -q 'godeep/rtkit_rx' "$T/kprobe_events" &&
+		{ ! grep -q '+0(+0(+16(' "$T/kprobe_events" || { [ "$want_mbox" = 1 ] && ! grep -q 'name=+0(+0(+0(' "$T/kprobe_events"; }; }; then
 		warn "replacing godeep probes from an older kit"
 		echo 0 >"$T/events/godeep/enable" 2>/dev/null
-		echo '-:godeep/rtkit_tx' >>"$T/kprobe_events" 2>/dev/null
-		echo '-:godeep/rtkit_rx' >>"$T/kprobe_events" 2>/dev/null
+		for e in rtkit_tx rtkit_rx mbox_tx; do echo "-:godeep/$e" >>"$T/kprobe_events" 2>/dev/null; done
 	fi
 	if ! grep -q 'godeep/rtkit_rx' "$T/kprobe_events"; then
 		probes "$API" >>"$T/kprobe_events" || die "the kernel refused the probes (see dmesg)"
@@ -85,6 +88,7 @@ before=$(dmesg | wc -l)
 	echo "mode=$mode"
 	echo "command=$*"
 } >"$OUT/MANIFEST"
+mailboxes >"$OUT/mailboxes.tsv"
 
 say "tracing RTKit ($mode) for ${SECS}s${*:+ while: $*}"
 if [ $# -gt 0 ]; then
@@ -99,5 +103,5 @@ if [ "$mode" = kprobe ]; then
 fi
 cleanup
 dmesg | tail -n +"$((before + 1))" >"$OUT/dmesg.txt"
-n=$(grep -c 'godeep_rtkit\|rtkit_\(tx\|rx\):' "$OUT/rtkit.trace" 2>/dev/null || echo 0)
+n=$(grep -c 'rtkit_\(tx\|rx\):\|mbox_tx:' "$OUT/rtkit.trace" 2>/dev/null || echo 0)
 say "done: $n mailbox messages, $(wc -l <"$OUT/dmesg.txt" | tr -d ' ') new kernel log lines in $OUT"

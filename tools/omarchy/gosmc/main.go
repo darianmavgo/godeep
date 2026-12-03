@@ -101,7 +101,14 @@ func run(listen time.Duration) error {
 	t0 := time.Now()
 	s, err := smc.Start(ctx, rk, sram, c.SRAM, c.SRAMSize)
 	if err != nil {
-		return fmt.Errorf("%w (CPU control was %#x; %s)", err, was, mb.Diag())
+		err = fmt.Errorf("%w (CPU control was %#x; %s)", err, was, mb.Diag())
+		// A firmware left mid-handshake doesn't answer macsmc's wake (run 1,
+		// 2026-12-02: "endpoint discovery failed: -62", then a reboot).
+		// Asking it to quiesce may bring it back to where Linux's unbind
+		// left it; if it doesn't answer, nothing is lost.
+		say("start failed; asking the SMC to quiesce anyway, so macsmc can wake it")
+		handBack(rk, nil)
+		return err
 	}
 	in := rk.Info()
 	say("ready in %v: RTKit v%d, endpoints %x", time.Since(t0).Round(time.Millisecond), in.Version, in.Endpoints)
@@ -147,17 +154,36 @@ func run(listen time.Duration) error {
 		}
 	}
 
-	// Hand back as Linux's unbind leaves it.
-	hctx, hcancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer hcancel()
-	check("NTAP off", s.WriteFlag(hctx, "NTAP", false))
-	check("AP power quiesced", rk.SetAPPower(hctx, rtkit.PwrQuiesced))
-	check("IOP power quiesced", rk.SetIOPPower(hctx, rtkit.PwrQuiesced))
-	say("handed back (quiesced); %s", mb.Diag())
+	failed += handBack(rk, s)
+	say("%s", mb.Diag())
 	if failed > 0 {
 		return fmt.Errorf("%d step(s) failed", failed)
 	}
 	return nil
+}
+
+// handBack leaves the SMC as Linux's unbind does (apple_rtkit_quiesce):
+// notifications off (if the SMC endpoint is up), AP and IOP power
+// QUIESCED, so macsmc's probe can wake it. Each step has its own 2 s, and
+// a Ctrl-C doesn't skip them. It returns how many failed.
+func handBack(rk *rtkit.RTKit, s *smc.SMC) (failed int) {
+	step := func(what string, f func(context.Context) error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if err := f(ctx); err != nil {
+			failed++
+			say("✗ %s: %v", what, err)
+		}
+	}
+	if s != nil {
+		step("NTAP off", func(ctx context.Context) error { return s.WriteFlag(ctx, "NTAP", false) })
+	}
+	step("AP power quiesced", func(ctx context.Context) error { return rk.SetAPPower(ctx, rtkit.PwrQuiesced) })
+	step("IOP power quiesced", func(ctx context.Context) error { return rk.SetIOPPower(ctx, rtkit.PwrQuiesced) })
+	if failed == 0 {
+		say("handed back (quiesced)")
+	}
+	return failed
 }
 
 // config finds the SMC and its mailbox in the device tree Linux booted

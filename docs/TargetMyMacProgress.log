@@ -472,3 +472,54 @@ went black. Two separate causes:
   and Wi-Fi never came back. Fix: kernel/rtkit echoes IOReport types 8/0xc.
   Not yet tested against the real SMC; needs gosmc.sh run 2 (over ssh).
 
+=== 2026-12-02T21:05:02-0500 ===
+Overnight, no hardware touched (no root, no gosmc run): the driver dev loop.
+Write-up: docs/mac/DriverDevLoop.md. Findings:
+- Linux's SMC boot trace has 1 IOReport 0xc then 12 IOReport 0x8 before the
+  IOP power ack; gosmc run 1 got one 0x8, then silence. Consistent with the
+  echo fix (kernel/rtkit, 2026-12-02); run 2 is the test.
+- Every boot trace so far lacks the AP's messages on endpoints 0x00-0x04 (smc
+  544 AP messages, none there; nvme none at all): rtkit.c's own sends were
+  inlined (apple_rtkit_management_send, apple_rtkit_ioreport_rx not in
+  kallsyms), so the apple_rtkit_send_message kprobe never fired for them.
+  Kit 2 adds a probe on apple_mbox_send (mailbox.c, no LTO) and
+  mailboxes.tsv (sysfs links: 38f408000.mbox serves 393cc0000.nvme).
+- macsmc's rebind after run 1 failed because the firmware was left mid-boot
+  ("endpoint discovery failed: -62"); gosmc now asks it to quiesce on a
+  failed start too, and gosmc.sh reboots (log synced) when macsmc doesn't
+  come back (-k to stay).
+- Only the SMC's firmware supplies its own buffer addresses (SRAM); AOP,
+  SIO, nvme, DCP, GPU ask for AP-allocated (DART) buffers, so /dev/mem
+  userspace can only drive the SMC. PMP (28ec08000.mbox) is an RTKit
+  coprocessor Linux leaves disabled.
+Changes: kernel/rtkit Describe + CompareTraces per endpoint (blind-endpoint
+aware, "firmware went quiet" summary); smc.NewDescriber; linuxref mbox_tx
+import; gosmc.sh appends rtkitdiff to each log; omarchy tests check the AP
+side. Host tests pass 50x under -race; nofakes, vet, go test ./... pass.
+Not tested against the real kernel or SMC: the mbox_tx probe (needs
+setup.sh --undo, --boot-trace, reboot, capture.sh boot), gosmc's quiesce on
+failure and gosmc.sh's reboot path (need run 2). GOOS=godeep build
+unchecked (no godeep toolchain on Omarchy).
+Correction to the entry of 2026-12-02T20:07: "gosmc.sh run 2 (over ssh)" is
+wrong while Wi-Fi is the network: the SMC's GPIOs feed the Wi-Fi PCIe port,
+so Wi-Fi goes down for the run; ssh needs a USB-C Ethernet adapter.
+
+=== 2026-12-02T21:15:36-0500 ===
+Kit 2 checked live on Omarchy (sudo granted for 24 h):
+- trace.sh with the mbox_tx probe on the running kernel: it fires (1475 in
+  5 s idle) but the first version read the mailbox name one load short
+  ("@\tv"): a kprobe :string fetch takes the address of the characters, so
+  it needs mbox->dev, dev->kobj.name, then the string: +0(+0(+0(%x0))).
+  Fixed in lib.sh (trace.sh replaces probes without it); rerun reads
+  290408000.mbox / 38bc08000.mbox / 406408000.mbox.
+- linuxref rtkit on that live trace: 1562 sends seen by both probes kept
+  once, 2701 messages all filed under smc/dcp/gpu/aop, none unattributed.
+- Idle and a brightness change had no traffic on endpoints 0-4 in either
+  direction, so "mbox_tx sees what rtkit_tx misses" is still unconfirmed:
+  the boot trace (next boot) is the test.
+- make check-omarchy: Machine, SetupDryRun, Capture, Trace pass; BootTrace
+  skips until the next boot.
+- setup.sh --undo then --boot-trace: UKI rebuilt; its .cmdline has root/LUKS
+  intact, godeep.capture=4 and the three probes (fixed name fetch). Takes
+  effect next boot.
+
