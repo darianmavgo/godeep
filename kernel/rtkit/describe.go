@@ -60,7 +60,11 @@ func Describe(e TraceEvent) string {
 			if e.Out {
 				what = "buffer reply"
 			}
-			return fmt.Sprintf("%s: %#x bytes at %#x", what, pages<<12, iova)
+			d := fmt.Sprintf("%s: %#x bytes at %#x", what, pages<<12, iova)
+			if e.Out && iova != 0 {
+				d += " (WRONG: the firmware supplied this buffer; Linux replies to none of those)"
+			}
+			return d
 		}
 		switch {
 		case e.EP == EPCrashlog && t == 2:

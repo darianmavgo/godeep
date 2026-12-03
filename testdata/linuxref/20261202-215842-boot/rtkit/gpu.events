@@ -1,0 +1,14 @@
+[    0.869368] asahi 406400000.gpu: RTKit: waiting for boot to finish
+[    0.869381] asahi 406400000.gpu: RTKit: Min ver 12, max ver 12
+[    0.869383] asahi 406400000.gpu: RTKit: Initializing (protocol version 12)
+[    0.869429] asahi 406400000.gpu: RTKit: received endpoint bitmap 0x3 with base 0x0
+[    0.869431] asahi 406400000.gpu: RTKit: Discovered endpoint 0x00
+[    0.869432] asahi 406400000.gpu: RTKit: Discovered endpoint 0x01
+[    0.869457] asahi 406400000.gpu: RTKit: received endpoint bitmap 0x3 with base 0x1
+[    0.869457] asahi 406400000.gpu: RTKit: Discovered endpoint 0x20
+[    0.869458] asahi 406400000.gpu: RTKit: Discovered endpoint 0x21
+[    0.869461] asahi 406400000.gpu: RTKit: Starting system endpoint 0x01
+[    0.869466] asahi 406400000.gpu: RTKit: waiting for IOP power state ACK
+[    0.869492] asahi 406400000.gpu: RTKit: buffer request for 0x2000 bytes at 0x0000000000000000
+[    0.869557] asahi 406400000.gpu: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.869587] asahi 406400000.gpu: RTKit: AP power state transition: 0x0 -> 0x20

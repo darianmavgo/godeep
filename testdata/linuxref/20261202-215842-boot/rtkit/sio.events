@@ -1,0 +1,22 @@
+[    9.505585] apple-sio 39bc00000.sio: RTKit: waiting for boot to finish
+[    9.506778] apple-sio 39bc00000.sio: RTKit: Min ver 12, max ver 12
+[    9.506780] apple-sio 39bc00000.sio: RTKit: Initializing (protocol version 12)
+[    9.506818] apple-sio 39bc00000.sio: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    9.506819] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x00
+[    9.506820] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x01
+[    9.506820] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x02
+[    9.506821] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x03
+[    9.506821] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x04
+[    9.506843] apple-sio 39bc00000.sio: RTKit: received endpoint bitmap 0x1 with base 0x1
+[    9.506844] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x20
+[    9.506847] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x01
+[    9.506849] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x02
+[    9.506851] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x03
+[    9.506862] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x04
+[    9.506869] apple-sio 39bc00000.sio: RTKit: waiting for IOP power state ACK
+[    9.506891] apple-sio 39bc00000.sio: RTKit: buffer request for 0x10000 bytes at 0x0000000000000000
+[    9.507056] apple-sio 39bc00000.sio: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    9.507686] apple-sio 39bc00000.sio: RTKit: IOP power state transition: 0x0 -> 0x20
+[    9.507747] apple-sio 39bc00000.sio: RTKit: syslog initialized: entries: 16, msg_size: 80
+[    9.507749] apple-sio 39bc00000.sio: RTKit: buffer request for 0x1000 bytes at 0x0000000000000000
+[    9.507837] apple-sio 39bc00000.sio: RTKit: AP power state transition: 0x0 -> 0x20

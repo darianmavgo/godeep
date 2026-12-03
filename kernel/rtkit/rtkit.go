@@ -187,8 +187,17 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 		if ep == EPCrashlog && r.haveBuffer(ep) {
 			return fmt.Errorf("rtkit %s: coprocessor crashed (crashlog at iova %#x)", r.Name, iova)
 		}
-		if iova != 0 { // firmware supplied its own buffer: just acknowledge
-			return r.send(ctx, ep, bufferReply(pages, iova))
+		if iova != 0 {
+			// The firmware supplied its own buffer (the SMC's, in its SRAM).
+			// Linux maps it (macsmc's shmem_setup sets is_mapped) and sends
+			// no reply; godeep's reply crashed the SMC (gosmc run 2 on
+			// Omarchy, 2026-12-02: its next message was a second crashlog
+			// request). Remember it, so a second crashlog request is seen
+			// as the crash it is.
+			r.mu.Lock()
+			r.iovas[ep] = iova
+			r.mu.Unlock()
+			return nil
 		}
 		io, err := r.buffer(ep, pages*4096)
 		if err != nil {
@@ -280,7 +289,8 @@ func (r *RTKit) has(ep uint8) bool {
 func (r *RTKit) haveBuffer(ep uint8) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.buffers[ep] != nil
+	_, ok := r.iovas[ep] // allocated by godeep, or supplied by the firmware
+	return ok
 }
 
 func (r *RTKit) freeBuffers() {
@@ -292,8 +302,8 @@ func (r *RTKit) freeBuffers() {
 		}
 		b.Free()
 		delete(r.buffers, ep)
-		delete(r.iovas, ep)
 	}
+	clear(r.iovas)
 }
 
 // Boot waits for the handshake and endpoint discovery, for the firmware

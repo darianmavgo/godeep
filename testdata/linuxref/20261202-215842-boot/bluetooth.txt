@@ -1,0 +1,10 @@
+Index list with 1 item
+hci0:	Primary controller
+	addr xx:xx:xx:xx:xx:xx version 11 manufacturer 15 class 0x6c010c
+	supported settings: powered connectable fast-connectable discoverable bondable link-security ssp br/edr le advertising secure-conn debug-keys privacy configuration static-addr phy-configuration ll-privacy 
+	current settings: powered bondable ssp br/edr le secure-conn ll-privacy 
+	name darianmac
+	short name 
+hci0:	Configuration options
+	supported options: public-address 
+	missing options: 

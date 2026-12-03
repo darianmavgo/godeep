@@ -51,7 +51,7 @@ func TestDescribe(t *testing.T) {
 		{TraceEvent{EP: 0, Data: 0x0070000000000020}, "IOP power is 0x20 (on)"},
 		{TraceEvent{EP: 0, Data: 0x00b0000000000020}, "AP power ack 0x20 (on)"},
 		{TraceEvent{EP: 1, Data: 0x0010400291e60000}, "buffer request: 0x4000 bytes at 0x291e60000"},
-		{TraceEvent{Out: true, EP: 4, Data: 0x0010100291e68000}, "buffer reply: 0x1000 bytes at 0x291e68000"},
+		{TraceEvent{Out: true, EP: 4, Data: 0x0010100291e68000}, "buffer reply: 0x1000 bytes at 0x291e68000 (WRONG: the firmware supplied this buffer; Linux replies to none of those)"},
 		{TraceEvent{EP: 2, Data: 0x0080000060000020}, "syslog init: 32 entries of 96 bytes"},
 		{TraceEvent{EP: 4, Data: 0x0080000000000000}, "IOReport 0x8 (the AP must echo it: Linux apple_rtkit_ioreport_rx)"},
 		{TraceEvent{Out: true, EP: 4, Data: 0x00c0000000000000}, "IOReport 0xc echoed"},

@@ -1,0 +1,8 @@
+kit=2
+tag=probe-syslog
+date=2026-12-03T02:14:11Z
+kernel=7.2.11-14-1-ARCH
+mailbox_api=soc
+mode=kprobe
+command=sh -c brightnessctl -q set 30%; sleep 1; brightnessctl -q set 80%; sleep 1; brightnessctl -q set 175
+exit=0

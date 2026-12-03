@@ -1,0 +1,10 @@
+kit=2
+tag=boot
+date=2026-12-03T02:58:42Z
+kernel=7.2.11-14-1-ARCH
+cmdline=root=UUID=00000000-0000-0000-0000-000000000000 rw rootflags=subvol=@,x-systemd.device-timeout=0 zswap.enabled=0 rootfstype=btrfs user4k=on rd.luks.name=00000000-0000-0000-0000-000000000000=root godeep.capture=4 trace_buf_size=8M trace_options=nooverwrite apple_rtkit.dyndbg=+p apple_mailbox.dyndbg=+p nvme_apple.dyndbg=+p macsmc.dyndbg=+p kprobe_event=p:godeep/rtkit_tx,apple_rtkit_send_message,rtk=%x0,ep=%x1:u8,msg=%x2:x64,n8=+0(+0(+8(%x0))):string,n16=+0(+0(+16(%x0))):string;p:godeep/rtkit_rx,apple_rtkit_rx,rtk=%x3,msg=%x1:x64,ep=%x2:u8,n8=+0(+0(+8(%x3))):string,n16=+0(+0(+16(%x3))):string;p:godeep/mbox_tx,apple_mbox_send,mbox=%x0,msg=%x1:x64,ep=%x2:u8,name=+0(+0(+0(%x0))):string quiet splash loglevel=0 systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.ignore-serial-consoles
+compatible=apple,j316s apple,t6000 apple,arm-platform 
+mailbox_api=soc
+failed alsa-controls.txt: amixer contents
+empty alsa-controls.txt
+files=37

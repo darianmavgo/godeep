@@ -523,3 +523,22 @@ Kit 2 checked live on Omarchy (sudo granted for 24 h):
   intact, godeep.capture=4 and the three probes (fixed name fetch). Takes
   effect next boot.
 
+=== 2026-12-02T22:00:24-0500 ===
+gosmc.sh run 2 (bin/omarchy/gosmc-20261202-214532.log): FAIL, screen black,
+gosmc.sh rebooted the Mac by itself as designed. The IOReport echo worked:
+the firmware moved past the 0xc/0x8 messages. Then its next message was a
+second crashlog buffer request (ep 0x01 0x0010200291e60000), i.e. the SMC
+crashed. godeep didn't see the crash because it only remembered buffers it
+had allocated itself.
+Cause, confirmed with the first kit-2 boot trace (testdata/linuxref/
+20261202-215842-boot, mbox_tx probe working): Linux sends NO reply to the
+SMC's buffer requests (crashlog, IOReport, syslog: all carry SRAM addresses;
+macsmc's shmem_setup sets is_mapped, so rtkit.c stays silent). godeep echoed
+each one back. Linux's sequence: no buffer replies, echo every IOReport
+0xc/0x8, IOP power ack 0x20, set AP power 0x20, ep 0x20 INIT.
+Fix (kernel/rtkit): a buffer request with a firmware-supplied address gets no
+reply and is remembered, so a second crashlog request counts as a crash.
+The describer marks such a reply as WRONG in rtkitdiff. Host tests pass 50x
+under -race (rtkit, smc, linuxref). Not tested against the real SMC: needs
+gosmc.sh run 3.
+

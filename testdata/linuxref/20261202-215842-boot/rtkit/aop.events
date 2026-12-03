@@ -1,0 +1,48 @@
+[    1.175591] apple_aop 293c00000.aop: RTKit: waiting for boot to finish
+[    1.184089] apple_aop 293c00000.aop: RTKit: Min ver 12, max ver 12
+[    1.184091] apple_aop 293c00000.aop: RTKit: Initializing (protocol version 12)
+[    1.184195] apple_aop 293c00000.aop: RTKit: received endpoint bitmap 0x517 with base 0x0
+[    1.184196] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x00
+[    1.184197] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x01
+[    1.184198] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x02
+[    1.184198] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x04
+[    1.184199] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x08
+[    1.184200] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x0a
+[    1.184243] apple_aop 293c00000.aop: RTKit: received endpoint bitmap 0xfff with base 0x1
+[    1.184244] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x20
+[    1.184245] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x21
+[    1.184246] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x22
+[    1.184246] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x23
+[    1.184247] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x24
+[    1.184248] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x25
+[    1.184248] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x26
+[    1.184249] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x27
+[    1.184250] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x28
+[    1.184250] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x29
+[    1.184251] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x2a
+[    1.184251] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x2b
+[    1.184258] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x01
+[    1.184267] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x02
+[    1.184275] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x04
+[    1.184284] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x08
+[    1.184292] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x0a
+[    1.184313] apple_aop 293c00000.aop: RTKit: waiting for IOP power state ACK
+[    1.184374] apple_aop 293c00000.aop: RTKit: buffer request for 0x2000 bytes at 0x0000000000000000
+[    1.184534] apple_aop 293c00000.aop: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    1.185839] apple_aop 293c00000.aop: RTKit: IOP power state transition: 0x0 -> 0x20
+[    1.185900] apple_aop 293c00000.aop: RTKit: syslog initialized: entries: 16, msg_size: 80
+[    1.185908] apple_aop 293c00000.aop: RTKit: buffer request for 0x1000 bytes at 0x0000000000000000
+[    1.186017] apple_aop 293c00000.aop: RTKit: AP power state transition: 0x0 -> 0x20
+[    1.186255] apple_aop 293c00000.aop: RTKit: syslog message: AOP_oslog_init.cpp:96: Start AOP OSLog init
+[    1.186354] apple_aop 293c00000.aop: RTKit: buffer request for 0x10000 bytes at 0x0000000000000000
+[    1.186561] apple_aop 293c00000.aop: RTKit: syslog message: P_os_log_support.cpp:60: AOP os log initialized
+[    1.209334] apple_aop 293c00000.aop: RTKit: syslog message: ALSVD6286.cpp:80: [ALS1] VD6286 device found. Calibration Override:0
+[    1.221694] apple_aop 293c00000.aop: RTKit: syslog message: ClientInfo.cpp:184: exp "inCallbackAction(it.key(), inRef)" fail, RunActionOnClientManagers(), ln 1
+[    1.225988] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:150: PDMDev<pdm0> wake notification. Prev AP state 1
+[    1.229291] apple_aop 293c00000.aop: RTKit: syslog message: iggerController.cpp:129: VoiceTrig ready!! <AppleAOPVoiceTriggerController v240.2 built: Jun 30 202317:4
+[    1.229531] apple_aop 293c00000.aop: RTKit: syslog message: ClientInfo.cpp:184: exp "inCallbackAction(it.key(), inRef)" fail, RunActionOnClientManagers(), ln 1
+[    1.229688] apple_aop 293c00000.aop: RTKit: syslog message: Controller.cpp:160: RTKitAudioFramework v240.4 (built Jun 30 2023 17:51:05) ready!! {12 nodes}
+[    1.229750] apple_aop 293c00000.aop: RTKit: syslog message: Controller.cpp:251: aop-audio v240.10 (built Jun 30 2023 17:56:19, debug 0x0) ready!!
+[    1.230045] apple_aop 293c00000.aop: RTKit: syslog message: SPU_init.cpp:320: ===( AOP IS READY )===
+[    9.491513] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:115: PDMDev<pdm0> LPClkCfg=Src:pll ,Freq:2400000
+[    9.491597] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:554: PDMDev<pdm0> off ->xi0 , 0->2400000 AP state 1

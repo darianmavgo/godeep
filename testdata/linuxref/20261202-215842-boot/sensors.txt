@@ -1,0 +1,292 @@
+/sys/class/hwmon/hwmon0/name: tps6598x_source_psy_0_003a
+/sys/class/hwmon/hwmon0/uevent: OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3a
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+/sys/class/hwmon/hwmon1/name: nvme
+/sys/class/hwmon/hwmon1/temp1_alarm: 0
+/sys/class/hwmon/hwmon1/temp1_input: 29850
+/sys/class/hwmon/hwmon1/temp1_label: Composite
+/sys/class/hwmon/hwmon1/uevent: OF_NAME=nvme
+OF_FULLNAME=/soc/nvme@393cc0000
+OF_COMPATIBLE_0=apple,t6000-nvme-ans2
+OF_COMPATIBLE_1=apple,nvme-ans2
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon10/name: tas2764
+/sys/class/hwmon/hwmon10/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon10/temp1_input: 31000
+/sys/class/hwmon/hwmon10/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b04c000/codec@3d
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon11/name: tps6598x_source_psy_0_003b
+/sys/class/hwmon/hwmon11/uevent: OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3b
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+/sys/class/hwmon/hwmon12/name: tas2764
+/sys/class/hwmon/hwmon12/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon12/temp1_input: 28000
+/sys/class/hwmon/hwmon12/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b04c000/codec@3b
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon13/name: tas2764
+/sys/class/hwmon/hwmon13/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon13/temp1_input: 29000
+/sys/class/hwmon/hwmon13/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b04c000/codec@3c
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon14/name: hidpp_battery_0
+/sys/class/hwmon/hwmon14/uevent: 
+/sys/class/hwmon/hwmon2/curr1_input: 0
+/sys/class/hwmon/hwmon2/in0_input: 12741
+/sys/class/hwmon/hwmon2/in0_max: 13007
+/sys/class/hwmon/hwmon2/in0_min: 9403
+/sys/class/hwmon/hwmon2/name: macsmc_battery
+/sys/class/hwmon/hwmon2/power1_input: 0
+/sys/class/hwmon/hwmon2/temp1_input: 28800
+/sys/class/hwmon/hwmon2/temp1_label: temp
+/sys/class/hwmon/hwmon2/uevent: OF_NAME=smc
+OF_FULLNAME=/soc/smc@290400000
+OF_COMPATIBLE_0=apple,t6000-smc
+OF_COMPATIBLE_1=apple,smc
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon3/curr1_input: 420
+/sys/class/hwmon/hwmon3/curr1_label: AC Input Current
+/sys/class/hwmon/hwmon3/fan1_input: 0
+/sys/class/hwmon/hwmon3/fan1_label: Fan 1
+/sys/class/hwmon/hwmon3/fan1_max: 4296
+/sys/class/hwmon/hwmon3/fan1_min: 1499
+/sys/class/hwmon/hwmon3/fan1_target: 0
+/sys/class/hwmon/hwmon3/fan2_input: 0
+/sys/class/hwmon/hwmon3/fan2_label: Fan 2
+/sys/class/hwmon/hwmon3/fan2_max: 4744
+/sys/class/hwmon/hwmon3/fan2_min: 1499
+/sys/class/hwmon/hwmon3/fan2_target: 0
+/sys/class/hwmon/hwmon3/in0_input: 27982
+/sys/class/hwmon/hwmon3/in0_label: Charger Input Voltage
+/sys/class/hwmon/hwmon3/in1_input: 12741
+/sys/class/hwmon/hwmon3/in1_label: Battery Voltage
+/sys/class/hwmon/hwmon3/name: macsmc_hwmon
+/sys/class/hwmon/hwmon3/power1_input: 11929963
+/sys/class/hwmon/hwmon3/power1_label: Total System Power
+/sys/class/hwmon/hwmon3/power2_input: 11755052
+/sys/class/hwmon/hwmon3/power2_label: AC Input Power
+/sys/class/hwmon/hwmon3/power3_input: 6098298
+/sys/class/hwmon/hwmon3/power3_label: 3.8 V Rail Power
+/sys/class/hwmon/hwmon3/power4_input: 5242846
+/sys/class/hwmon/hwmon3/power4_label: Heatpipe Power
+/sys/class/hwmon/hwmon3/temp1_input: 30761
+/sys/class/hwmon/hwmon3/temp1_label: NAND Flash Temperature
+/sys/class/hwmon/hwmon3/temp2_input: 28799
+/sys/class/hwmon/hwmon3/temp2_label: Battery Hotspot
+/sys/class/hwmon/hwmon3/temp3_input: 34131
+/sys/class/hwmon/hwmon3/temp3_label: Charge Regulator Temp
+/sys/class/hwmon/hwmon3/temp4_input: 36058
+/sys/class/hwmon/hwmon3/temp4_label: WiFi/BT Module Temp
+/sys/class/hwmon/hwmon3/uevent: OF_NAME=hwmon
+OF_FULLNAME=/soc/smc@290400000/hwmon
+OF_COMPATIBLE_0=apple,smc-hwmon
+OF_COMPATIBLE_N=1
+/sys/class/hwmon/hwmon4/name: macsmc_ac
+/sys/class/hwmon/hwmon4/uevent: OF_NAME=smc
+OF_FULLNAME=/soc/smc@290400000
+OF_COMPATIBLE_0=apple,t6000-smc
+OF_COMPATIBLE_1=apple,smc
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon5/name: tas2764
+/sys/class/hwmon/hwmon5/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon5/temp1_input: 29000
+/sys/class/hwmon/hwmon5/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b044000/codec@3a
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon6/name: tas2764
+/sys/class/hwmon/hwmon6/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon6/temp1_input: 30000
+/sys/class/hwmon/hwmon6/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b044000/codec@38
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon7/name: tas2764
+/sys/class/hwmon/hwmon7/temp1_fault: -140735310742760
+/sys/class/hwmon/hwmon7/temp1_input: 29000
+/sys/class/hwmon/hwmon7/uevent: OF_NAME=codec
+OF_FULLNAME=/soc/i2c@39b044000/codec@39
+OF_COMPATIBLE_0=ti,sn012776
+OF_COMPATIBLE_1=ti,tas2764
+OF_COMPATIBLE_N=2
+/sys/class/hwmon/hwmon8/name: tps6598x_source_psy_0_0038
+/sys/class/hwmon/hwmon8/uevent: OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@38
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+/sys/class/hwmon/hwmon9/name: tps6598x_source_psy_0_003f
+/sys/class/hwmon/hwmon9/uevent: OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3f
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+/sys/class/power_supply/hidpp_battery_0/capacity: 85
+/sys/class/power_supply/hidpp_battery_0/manufacturer: Logitech
+/sys/class/power_supply/hidpp_battery_0/model_name: MX Master 3S
+/sys/class/power_supply/hidpp_battery_0/online: 1
+/sys/class/power_supply/hidpp_battery_0/scope: Device
+/sys/class/power_supply/hidpp_battery_0/serial_number: xx:xx:xx:xx:xx:xx
+/sys/class/power_supply/hidpp_battery_0/status: Discharging
+/sys/class/power_supply/hidpp_battery_0/type: Battery
+/sys/class/power_supply/hidpp_battery_0/uevent: DEVTYPE=power_supply
+POWER_SUPPLY_NAME=hidpp_battery_0
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_STATUS=Discharging
+POWER_SUPPLY_ONLINE=1
+POWER_SUPPLY_CAPACITY=85
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_SCOPE=Device
+POWER_SUPPLY_MODEL_NAME=MX Master 3S
+POWER_SUPPLY_MANUFACTURER=Logitech
+POWER_SUPPLY_SERIAL_NUMBER=xx:xx:xx:xx:xx:xx
+/sys/class/power_supply/macsmc-ac/input_power_limit: 139720000
+/sys/class/power_supply/macsmc-ac/online: 1
+/sys/class/power_supply/macsmc-ac/type: Mains
+/sys/class/power_supply/macsmc-ac/uevent: DEVTYPE=power_supply
+POWER_SUPPLY_NAME=macsmc-ac
+POWER_SUPPLY_TYPE=Mains
+POWER_SUPPLY_ONLINE=1
+POWER_SUPPLY_INPUT_POWER_LIMIT=139720000
+POWER_SUPPLY_TYPE=Mains
+/sys/class/power_supply/macsmc-battery/capacity: 100
+/sys/class/power_supply/macsmc-battery/capacity_level: Full
+/sys/class/power_supply/macsmc-battery/charge_behaviour: [auto] inhibit-charge auto-discharge
+/sys/class/power_supply/macsmc-battery/charge_control_end_threshold: 100
+/sys/class/power_supply/macsmc-battery/charge_control_start_threshold: 100
+/sys/class/power_supply/macsmc-battery/charge_counter: -465
+/sys/class/power_supply/macsmc-battery/charge_full: 7147000
+/sys/class/power_supply/macsmc-battery/charge_full_design: 8694000
+/sys/class/power_supply/macsmc-battery/charge_now: 7147000
+/sys/class/power_supply/macsmc-battery/charge_term_current: 244000
+/sys/class/power_supply/macsmc-battery/constant_charge_current_max: 0
+/sys/class/power_supply/macsmc-battery/constant_charge_voltage: 12825000
+/sys/class/power_supply/macsmc-battery/current_now: 0
+/sys/class/power_supply/macsmc-battery/cycle_count: 475
+/sys/class/power_supply/macsmc-battery/energy_full: 81475800
+/sys/class/power_supply/macsmc-battery/energy_full_design: 99111600
+/sys/class/power_supply/macsmc-battery/energy_now: 81475800
+/sys/class/power_supply/macsmc-battery/health: Good
+/sys/class/power_supply/macsmc-battery/manufacture_day: 3
+/sys/class/power_supply/macsmc-battery/manufacture_month: 4
+/sys/class/power_supply/macsmc-battery/manufacture_year: 2022
+/sys/class/power_supply/macsmc-battery/model_name: bq40z651
+/sys/class/power_supply/macsmc-battery/power_now: 0
+/sys/class/power_supply/macsmc-battery/present: 1
+/sys/class/power_supply/macsmc-battery/scope: System
+/sys/class/power_supply/macsmc-battery/serial_number: F5D214736Y00VC5BP
+/sys/class/power_supply/macsmc-battery/status: Full
+/sys/class/power_supply/macsmc-battery/temp: 287
+/sys/class/power_supply/macsmc-battery/time_to_empty_now: 
+/sys/class/power_supply/macsmc-battery/time_to_full_now: 
+/sys/class/power_supply/macsmc-battery/type: Battery
+/sys/class/power_supply/macsmc-battery/uevent: DEVTYPE=power_supply
+POWER_SUPPLY_NAME=macsmc-battery
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_STATUS=Full
+POWER_SUPPLY_HEALTH=Good
+POWER_SUPPLY_PRESENT=1
+POWER_SUPPLY_CYCLE_COUNT=475
+POWER_SUPPLY_VOLTAGE_MAX=13007000
+POWER_SUPPLY_VOLTAGE_MIN=9403000
+POWER_SUPPLY_VOLTAGE_MAX_DESIGN=12825000
+POWER_SUPPLY_VOLTAGE_MIN_DESIGN=9000000
+POWER_SUPPLY_VOLTAGE_NOW=12742000
+POWER_SUPPLY_CURRENT_NOW=0
+POWER_SUPPLY_POWER_NOW=0
+POWER_SUPPLY_CHARGE_FULL_DESIGN=8694000
+POWER_SUPPLY_CHARGE_FULL=7147000
+POWER_SUPPLY_CHARGE_NOW=7147000
+POWER_SUPPLY_CHARGE_COUNTER=-465
+POWER_SUPPLY_CONSTANT_CHARGE_CURRENT_MAX=0
+POWER_SUPPLY_CONSTANT_CHARGE_VOLTAGE=12825000
+POWER_SUPPLY_CHARGE_CONTROL_START_THRESHOLD=100
+POWER_SUPPLY_CHARGE_CONTROL_END_THRESHOLD=100
+POWER_SUPPLY_CHARGE_BEHAVIOUR=auto
+POWER_SUPPLY_ENERGY_FULL_DESIGN=99111600
+POWER_SUPPLY_ENERGY_FULL=81475800
+POWER_SUPPLY_ENERGY_NOW=81475800
+POWER_SUPPLY_CAPACITY=100
+POWER_SUPPLY_CAPACITY_LEVEL=Full
+POWER_SUPPLY_TEMP=287
+POWER_SUPPLY_TYPE=Battery
+POWER_SUPPLY_SCOPE=System
+POWER_SUPPLY_CHARGE_TERM_CURRENT=244000
+POWER_SUPPLY_MANUFACTURE_YEAR=2022
+POWER_SUPPLY_MANUFACTURE_MONTH=4
+POWER_SUPPLY_MANUFACTURE_DAY=3
+POWER_SUPPLY_MODEL_NAME=bq40z651
+POWER_SUPPLY_SERIAL_NUMBER=F5D214736Y00VC5BP
+/sys/class/power_supply/macsmc-battery/voltage_max: 13007000
+/sys/class/power_supply/macsmc-battery/voltage_max_design: 12825000
+/sys/class/power_supply/macsmc-battery/voltage_min: 9403000
+/sys/class/power_supply/macsmc-battery/voltage_min_design: 9000000
+/sys/class/power_supply/macsmc-battery/voltage_now: 12742000
+/sys/class/power_supply/tps6598x-source-psy-0-0038/online: 0
+/sys/class/power_supply/tps6598x-source-psy-0-0038/type: USB
+/sys/class/power_supply/tps6598x-source-psy-0-0038/uevent: DEVTYPE=power_supply
+OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@38
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=tps6598x-source-psy-0-0038
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_ONLINE=0
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_USB_TYPE=[C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-0038/usb_type: [C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-0038/waiting_for_supplier: 0
+/sys/class/power_supply/tps6598x-source-psy-0-003a/online: 1
+/sys/class/power_supply/tps6598x-source-psy-0-003a/type: USB
+/sys/class/power_supply/tps6598x-source-psy-0-003a/uevent: DEVTYPE=power_supply
+OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3a
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=tps6598x-source-psy-0-003a
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_ONLINE=1
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_USB_TYPE=C [PD]
+/sys/class/power_supply/tps6598x-source-psy-0-003a/usb_type: C [PD]
+/sys/class/power_supply/tps6598x-source-psy-0-003a/waiting_for_supplier: 0
+/sys/class/power_supply/tps6598x-source-psy-0-003b/online: 0
+/sys/class/power_supply/tps6598x-source-psy-0-003b/type: USB
+/sys/class/power_supply/tps6598x-source-psy-0-003b/uevent: DEVTYPE=power_supply
+OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3b
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=tps6598x-source-psy-0-003b
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_ONLINE=0
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_USB_TYPE=[C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-003b/usb_type: [C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-003b/waiting_for_supplier: 0
+/sys/class/power_supply/tps6598x-source-psy-0-003f/online: 0
+/sys/class/power_supply/tps6598x-source-psy-0-003f/type: USB
+/sys/class/power_supply/tps6598x-source-psy-0-003f/uevent: DEVTYPE=power_supply
+OF_NAME=usb-pd
+OF_FULLNAME=/soc/i2c@39b040000/usb-pd@3f
+OF_COMPATIBLE_0=apple,cd321x
+OF_COMPATIBLE_N=1
+POWER_SUPPLY_NAME=tps6598x-source-psy-0-003f
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_ONLINE=0
+POWER_SUPPLY_TYPE=USB
+POWER_SUPPLY_USB_TYPE=[C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-003f/usb_type: [C] PD
+/sys/class/power_supply/tps6598x-source-psy-0-003f/waiting_for_supplier: 0
