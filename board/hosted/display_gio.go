@@ -124,6 +124,10 @@ func runGioWindow(win *app.Window, gd *gioDisplay, gi *input.Broadcaster, keyCh 
 		switch e := win.Event().(type) {
 		case app.DestroyEvent:
 			return
+		case app.Win32ViewEvent:
+			if e.Valid() {
+				setWindowIcon(e.HWND)
+			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			if e.Size.X > 0 && e.Size.Y > 0 {
@@ -174,12 +178,20 @@ func runGioWindow(win *app.Window, gd *gioDisplay, gi *input.Broadcaster, keyCh 
 				}
 			}
 
-			// Paint the current framebuffer surface (or dark background before first frame).
+			// Paint the current framebuffer surface (or centered godeep logo while booting).
 			if img := gd.snapshotForPaint(); img != nil {
 				paint.NewImageOp(img).Add(gtx.Ops)
 				paint.PaintOp{}.Add(gtx.Ops)
 			} else {
 				paint.Fill(gtx.Ops, color.NRGBA{R: 0x1a, G: 0x1b, B: 0x26, A: 0xff})
+				if lg := splashLogo(); lg != nil {
+					lb := lg.Bounds()
+					off := image.Pt((e.Size.X-lb.Dx())/2, (e.Size.Y-lb.Dy())/2)
+					st := op.Offset(off).Push(gtx.Ops)
+					paint.NewImageOp(lg).Add(gtx.Ops)
+					paint.PaintOp{}.Add(gtx.Ops)
+					st.Pop()
+				}
 			}
 
 			area.Pop()
@@ -257,6 +269,43 @@ func handleKeyEvent(ke key.Event, gi *input.Broadcaster, keyCh chan<- byte) {
 
 	// Emit console bytes on key press (unless Super/Win is held, which is a desktop shortcut).
 	if ke.State != key.Press || mods&(input.ModLGUI|input.ModRGUI) != 0 {
+		return
+	}
+	// Ctrl+Shift+V: paste directly from the native Windows 11 clipboard.
+	if ke.Name == "V" && mods&(input.ModLCtrl|input.ModRCtrl) != 0 && mods&(input.ModLShift|input.ModRShift) != 0 {
+		if text := readWindowsClipboard(); text != "" {
+			for _, b := range []byte(text) {
+				if b == '\n' {
+					b = '\r'
+				}
+				if b == '\r' || b >= 0x20 || b == '\t' {
+					sendByte(keyCh, b)
+				}
+			}
+		}
+		return
+	}
+	// Navigation keys not in kernel/input.Translate.
+	switch ke.Name {
+	case key.NameHome:
+		for _, c := range []byte("\x1b[H") {
+			sendByte(keyCh, c)
+		}
+		return
+	case key.NameEnd:
+		for _, c := range []byte("\x1b[F") {
+			sendByte(keyCh, c)
+		}
+		return
+	case key.NamePageUp:
+		for _, c := range []byte("\x1b[5~") {
+			sendByte(keyCh, c)
+		}
+		return
+	case key.NamePageDown:
+		for _, c := range []byte("\x1b[6~") {
+			sendByte(keyCh, c)
+		}
 		return
 	}
 	if usage != 0 {
@@ -377,7 +426,7 @@ func gioKeyToHID(name key.Name) byte {
 	return 0
 }
 
-// --- gpu.Display + gpu.Resizer backed by a Gio window ---
+// --- gpu.Display + gpu.Resizer + gpu.Cursor backed by a Gio window ---
 
 type gioDisplay struct {
 	win *app.Window
@@ -387,7 +436,19 @@ type gioDisplay struct {
 	shown    *gioSurface
 	history  []*gioSurface
 	rgba     *image.RGBA
+	paintBuf *image.RGBA
+	dirty    bool
 	watchers map[chan image.Point]struct{}
+}
+
+// SetCursor and MoveCursor implement gpu.Cursor so kernel/wm lets Windows 11
+// draw the native hardware cursor instead of a duplicate software arrow.
+func (d *gioDisplay) SetCursor(ctx context.Context, img *image.NRGBA, hot, at image.Point) error {
+	return nil
+}
+
+func (d *gioDisplay) MoveCursor(ctx context.Context, p image.Point) error {
+	return nil
 }
 
 func newGioDisplay(win *app.Window, initial image.Point) *gioDisplay {
@@ -524,19 +585,26 @@ func (d *gioDisplay) copyToRGBALocked(sf *gioSurface, r image.Rectangle) {
 			dp[4*i+3] = 0xff      // A
 		}
 	}
+	d.dirty = true
 }
 
-// snapshotForPaint returns a fresh *image.RGBA copy for Gio's PaintOp (which
-// assumes immutable backing pixels).
+// snapshotForPaint returns a *image.RGBA for Gio's PaintOp, reusing paintBuf
+// to avoid allocating megabytes on every frame.
 func (d *gioDisplay) snapshotForPaint() *image.RGBA {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.rgba == nil {
 		return nil
 	}
-	cp := image.NewRGBA(d.rgba.Bounds())
-	copy(cp.Pix, d.rgba.Pix)
-	return cp
+	if d.paintBuf == nil || d.paintBuf.Bounds() != d.rgba.Bounds() {
+		d.paintBuf = image.NewRGBA(d.rgba.Bounds())
+		d.dirty = true
+	}
+	if d.dirty {
+		copy(d.paintBuf.Pix, d.rgba.Pix)
+		d.dirty = false
+	}
+	return d.paintBuf
 }
 
 // SnapshotPixels returns a copy of the current XRGB8888 framebuffer for

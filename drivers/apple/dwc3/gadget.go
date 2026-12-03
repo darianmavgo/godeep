@@ -103,8 +103,12 @@ type Gadget struct {
 	down     chan struct{}
 	linkUp   atomic.Bool
 	state    atomic.Pointer[string]
+	intrErr  atomic.Pointer[string]
 	rxN, txN atomic.Uint64
 	drops    atomic.Uint64
+	intrSent atomic.Uint64
+	intrDone atomic.Uint64
+	intrNRdy atomic.Uint64
 }
 
 var _ netdev.NIC = (*Gadget)(nil)
@@ -158,11 +162,19 @@ func (g *Gadget) Devices() []string {
 	if g.ncm {
 		proto = "CDC NCM"
 	}
-	return []string{fmt.Sprintf("%s, USB device mode (%s): %s; rx %d frames (%d dropped), tx %d frames",
-		net.HardwareAddr(g.mac[:]), proto, st, g.rxN.Load(), g.drops.Load(), g.txN.Load())}
+	line := fmt.Sprintf("%s, USB device mode (%s): %s; rx %d frames (%d dropped), tx %d frames",
+		net.HardwareAddr(g.mac[:]), proto, st, g.rxN.Load(), g.drops.Load(), g.txN.Load())
+	if g.ncm {
+		line += fmt.Sprintf("; intr sent %d done %d nrdy %d", g.intrSent.Load(), g.intrDone.Load(), g.intrNRdy.Load())
+		if e := g.intrErr.Load(); e != nil && *e != "" {
+			line += " err=" + *e
+		}
+	}
+	return []string{line}
 }
 
-func (g *Gadget) setState(s string) { g.state.Store(&s) }
+func (g *Gadget) setState(s string)   { g.state.Store(&s) }
+func (g *Gadget) setIntrErr(s string) { g.intrErr.Store(&s) }
 
 // GadgetDriver publishes a gadget a port found (Config: *Gadget).
 func GadgetDriver() dev.Driver {
@@ -254,10 +266,13 @@ func (x *gadget) cmd(n int, c, p0, p1, p2 uint32) error {
 
 func (x *gadget) configure(n, typ, mps int) error {
 	p0 := uint32(typ)<<1 | uint32(mps)<<3
-	if typ != epControl && n&1 == 1 {
-		p0 |= uint32(n>>1) << 17 // TX FIFO number (0=EP0 IN, 1=EP1 IN, 2=EP2 IN)
+	if typ != epControl {
+		p0 |= uint32(n) << 17 // FIFO number (matches m1n1 on Apple M1 DWC3)
 	}
 	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events
+	if typ == epIntr {
+		p1 |= 8 << 16 // bInterval_m1 for bInterval=9 (CDC NCM interrupt IN)
+	}
 	if err := x.cmd(n, cmdSetEPConfig, p0, p1, 0); err != nil {
 		return err
 	}
@@ -395,6 +410,9 @@ func (x *gadget) event(e uint32) {
 			for n := range x.eps {
 				if x.eps[n] != nil {
 					x.eps[n].busy = false
+					if n > 0 {
+						_ = x.cmd(n, cmdClearStall, 0, 0, 0)
+					}
 				}
 			}
 			mmio.Modify(x.r, DCFG, DCFG_ADDR_MASK, 0)
@@ -456,14 +474,23 @@ func (x *gadget) event(e uint32) {
 		x.g.txN.Add(1)
 	case kind == evXferComplete && n == pIntrIn:
 		x.done(n)
+		x.g.intrDone.Add(1)
 		x.kickIntr()
 	case kind == evXferNotReady && n == pIntrIn:
+		x.g.intrNRdy.Add(1)
 		if x.g.ncm && !x.intrNotified && !x.eps[pIntrIn].busy {
-			x.intrNotified = true
-			x.queueIntr(ncmNotifySpeed(480_000_000))
-			x.queueIntr(ncmNotifyConn(true))
+			x.notifyLinkUp()
 		}
 	}
+}
+
+func (x *gadget) notifyLinkUp() {
+	x.intrNotified = true
+	// Send SPEED -> CONN -> SPEED so both CDC NCM §7.2 (speed before connect)
+	// and Linux f_ncm (connect before speed) host expectations are satisfied.
+	x.queueIntr(ncmNotifySpeed(480_000_000))
+	x.queueIntr(ncmNotifyConn(true))
+	x.queueIntr(ncmNotifySpeed(480_000_000))
 }
 
 func (x *gadget) queueIntr(msg []byte) {
@@ -478,7 +505,11 @@ func (x *gadget) kickIntr() {
 	msg := x.intrQueue[0]
 	x.intrQueue = x.intrQueue[1:]
 	copy(x.eps[pIntrIn].buf.Bytes, msg)
-	_ = x.start(pIntrIn, trbNormal, len(msg))
+	if err := x.start(pIntrIn, trbNormal, len(msg)); err != nil {
+		x.g.setIntrErr(err.Error())
+		return
+	}
+	x.g.intrSent.Add(1)
 }
 
 // kick starts a pending frame on bulk IN.
@@ -638,13 +669,6 @@ func (x *gadget) setup(p []byte) {
 		ok()
 	case typ == 0x00 && req == 9: // SET_CONFIGURATION
 		if val == 1 {
-			// Re-allocate transfer resources (XferRscIdx=2) and reset data toggles
-			// for non-EP0 endpoints per DWC3 §9.1.5 before enabling them.
-			_ = x.cmd(pEP0Out, cmdStartConfig|2<<16, 0, 0, 0)
-			for _, c := range []struct{ n, typ, mps int }{{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
-				x.eps[c.n].busy = false
-				_ = x.configure(c.n, c.typ, c.mps)
-			}
 			x.intrQueue = nil
 			x.intrNotified = false
 			x.r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In|1<<pIntrIn|1<<pBulkOt|1<<pBulkIn)
@@ -665,14 +689,13 @@ func (x *gadget) setup(p []byte) {
 		if idx == 1 {
 			x.altData = int(val)
 			if val == 1 {
-				x.start(pBulkOt, trbNormal, frameBuf)
+				if err := x.start(pBulkOt, trbNormal, frameBuf); err != nil {
+					x.g.setIntrErr("bulkOt: " + err.Error())
+				}
 				x.g.linkUp.Store(true)
 				x.g.setState("link up")
 				if x.g.ncm {
-					// CDC NCM 1.0 §7.2: report link speed, then connected.
-					x.intrNotified = true
-					x.queueIntr(ncmNotifySpeed(480_000_000))
-					x.queueIntr(ncmNotifyConn(true))
+					x.notifyLinkUp()
 				}
 			} else {
 				wasUp := x.g.linkUp.Swap(false)
@@ -698,6 +721,9 @@ func (x *gadget) setup(p []byte) {
 			ok()
 		}
 	case typ == 0x21 && req == 0x43: // SET_ETHERNET_PACKET_FILTER
+		if x.g.ncm && x.g.linkUp.Load() && x.g.intrDone.Load() == 0 && !x.eps[pIntrIn].busy {
+			x.notifyLinkUp()
+		}
 		ok()
 	case x.g.ncm && typ == 0xa1 && req == reqGetNTBParams:
 		x.send(ncmNTBParameters(), length)

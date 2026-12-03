@@ -32,10 +32,20 @@ function Fail($m) { Write-Host "ERR $m" -ForegroundColor Red }
 
 # ---------- 1. USB CDC-NCM device check ----------
 Step "USB CDC-NCM gadget (VID_1209&PID_0002)"
-$usbDevs = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object {
-    $_.InstanceId -match 'VID_1209&PID_0002' -or $_.FriendlyName -match 'UsbNcm'
+$usbDevs = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+    $_.InstanceId -match 'VID_1209&PID_0002' -or $_.FriendlyName -match 'UsbNcm|godeep USB Ethernet'
 })
 if ($usbDevs.Count -eq 0) {
+    $badUsb = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+        $_.Class -eq "USB" -and $_.Status -ne "OK"
+    })
+    if ($badUsb.Count -gt 0) {
+        foreach ($b in $badUsb) {
+            Fail "$($b.FriendlyName) [$($b.Class)] -> $($b.Status): $($b.Problem) ($($b.InstanceId))"
+        }
+        Warn "USB enumeration failed on this port. Unplug the USB-C cable for 2 seconds, then replug it."
+        exit 1
+    }
     Fail "No godeep USB-C gadget (VID_1209&PID_0002 / UsbNcm) detected."
     Warn "Make sure the Mac is booted into godeep and the USB-C data cable is plugged in (left-rear port)."
     exit 1
