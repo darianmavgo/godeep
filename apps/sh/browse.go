@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"godeep/apps/gofar"
+	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
+	"godeep/kernel/input"
 	"godeep/kernel/proc"
 )
 
@@ -84,7 +86,35 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 	}
 
-	return gofar.RenderDisplay(ctx, disp, keys, doc)
+	// Fan in pointer/wheel events from input devices so links and scrolling work with the mouse.
+	var inputs chan input.Event
+	if env.Dev != nil {
+		inputs = make(chan input.Event, 64)
+		ictx, icancel := context.WithCancel(ctx)
+		defer icancel()
+		for _, s := range env.Dev.List() {
+			if s.State != dev.Ready {
+				continue
+			}
+			for _, src := range input.All(s.Service) {
+				ch := src.Subscribe(ictx)
+				proc.Kthread("gofar-input", func() {
+					for ev := range ch {
+						select {
+						case inputs <- ev:
+						default:
+						}
+					}
+				})
+			}
+		}
+	}
+
+	navigate := func(nctx context.Context, nextTarget string) (*gofar.Document, error) {
+		return gofar.Open(nctx, nextTarget, readLocal, fetch)
+	}
+
+	return gofar.RenderDisplayInteractive(ctx, disp, keys, inputs, doc, navigate)
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {

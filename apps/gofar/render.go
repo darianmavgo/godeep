@@ -13,14 +13,20 @@ import (
 	"godeep/kernel/gpu"
 )
 
+type linkBox struct {
+	rect image.Rectangle
+	href string
+}
+
 // pageItem is a laid-out visual block in GoFar's graphical renderer.
 type pageItem interface {
 	height() int
-	draw(surf gpu.Surface, clip image.Rectangle, y int)
+	draw(surf gpu.Surface, clip image.Rectangle, y int) []linkBox
 }
 
 type textBlock struct {
 	text   string
+	href   string
 	face   *font.Face
 	weight font.Style
 	col    color.RGBA
@@ -34,9 +40,9 @@ type textBlock struct {
 
 func (t *textBlock) height() int { return t.h }
 
-func (t *textBlock) draw(surf gpu.Surface, clip image.Rectangle, y int) {
+func (t *textBlock) draw(surf gpu.Surface, clip image.Rectangle, y int) []linkBox {
 	if t.text == "" {
-		return
+		return nil
 	}
 	tw := t.face.Width(t.text)
 	x := t.x
@@ -48,13 +54,24 @@ func (t *textBlock) draw(surf gpu.Surface, clip image.Rectangle, y int) {
 		r := image.Rect(x-px, y, x+tw+px, y+t.face.Height+2*py)
 		gpu.Fill(surf, r.Intersect(clip), t.pillBg)
 		t.face.String(surf.Pix(), surf.Stride(), clip, x, y+py, t.text, t.weight, t.col)
-		return
+		if t.href != "" {
+			return []linkBox{{rect: r.Intersect(clip), href: t.href}}
+		}
+		return nil
 	}
 	t.face.String(surf.Pix(), surf.Stride(), clip, x, y, t.text, t.weight, t.col)
+	if t.href != "" {
+		r := image.Rect(x, y, x+tw, y+t.face.Height+4).Intersect(clip)
+		if !r.Empty() {
+			return []linkBox{{rect: r, href: t.href}}
+		}
+	}
+	return nil
 }
 
 type imageBlock struct {
 	img    *image.NRGBA
+	href   string
 	x      int
 	center bool
 	winW   int
@@ -63,19 +80,27 @@ type imageBlock struct {
 
 func (b *imageBlock) height() int { return b.h }
 
-func (b *imageBlock) draw(surf gpu.Surface, clip image.Rectangle, y int) {
+func (b *imageBlock) draw(surf gpu.Surface, clip image.Rectangle, y int) []linkBox {
 	if b.img == nil {
-		return
+		return nil
 	}
 	x := b.x
 	if b.center {
 		x = max(16, (b.winW-b.img.Bounds().Dx())/2)
 	}
 	gpu.DrawImage(surf, image.Pt(x, y), b.img, clip)
+	if b.href != "" {
+		r := image.Rect(x, y, x+b.img.Bounds().Dx(), y+b.img.Bounds().Dy()).Intersect(clip)
+		if !r.Empty() {
+			return []linkBox{{rect: r, href: b.href}}
+		}
+	}
+	return nil
 }
 
 type mediaCard struct {
 	thumb    *image.NRGBA
+	href     string
 	duration string
 	title    []string
 	meta     string
@@ -95,10 +120,11 @@ type cardGridRow struct {
 
 func (r *cardGridRow) height() int { return r.rowH }
 
-func (r *cardGridRow) draw(surf gpu.Surface, clip image.Rectangle, y int) {
+func (r *cardGridRow) draw(surf gpu.Surface, clip image.Rectangle, y int) []linkBox {
 	titleFg := color.RGBA{0xf3, 0xf4, 0xf6, 0xff}
 	metaFg := color.RGBA{0x9c, 0xa3, 0xaf, 0xff}
 	badgeBg := color.RGBA{0x0a, 0x0a, 0x0e, 0xff}
+	var out []linkBox
 
 	for i, c := range r.cards {
 		x := r.padX + i*(r.colW+r.gap)
@@ -123,7 +149,14 @@ func (r *cardGridRow) draw(surf gpu.Surface, clip image.Rectangle, y int) {
 		if c.meta != "" {
 			r.fMeta.String(surf.Pix(), surf.Stride(), clip, x, ty+2, c.meta, font.Regular, metaFg)
 		}
+		if c.href != "" {
+			cr := image.Rect(x, y, x+r.colW, y+r.rowH-12).Intersect(clip)
+			if !cr.Empty() {
+				out = append(out, linkBox{rect: cr, href: c.href})
+			}
+		}
 	}
+	return out
 }
 
 // buildPageLayout turns doc.Lines into rich visual blocks (centered hero,
@@ -172,6 +205,7 @@ func buildPageLayout(doc *Document, winW int, fHero, fHead, fBody, fMeta *font.F
 				thumbH := colW * 9 / 16
 				var cards []mediaCard
 				for i < n && doc.Lines[i].Image != nil {
+					cardHref := doc.Lines[i].Href
 					img := scaleCover(doc.Lines[i].Image, colW, thumbH)
 					i++
 					var captionParts []string
@@ -181,6 +215,9 @@ func buildPageLayout(doc *Document, winW int, fHero, fHead, fBody, fMeta *font.F
 							i++
 							break
 						}
+						if cardHref == "" && doc.Lines[i].Href != "" {
+							cardHref = doc.Lines[i].Href
+						}
 						captionParts = append(captionParts, t)
 						i++
 					}
@@ -189,7 +226,7 @@ func buildPageLayout(doc *Document, winW int, fHero, fHead, fBody, fMeta *font.F
 					if len(titleLines) > 2 {
 						titleLines = titleLines[:2]
 					}
-					cards = append(cards, mediaCard{thumb: img, duration: dur, title: titleLines, meta: meta})
+					cards = append(cards, mediaCard{thumb: img, href: cardHref, duration: dur, title: titleLines, meta: meta})
 				}
 				for start := 0; start < len(cards); start += cols {
 					end := min(len(cards), start+cols)
@@ -247,7 +284,7 @@ func buildPageLayout(doc *Document, winW int, fHero, fHead, fBody, fMeta *font.F
 		// CTA pill button inside hero (e.g. "Subscribe on YouTube")
 		if inHero && l.Link && len(l.Text) > 0 && len(l.Text) <= 32 {
 			items = append(items, &textBlock{
-				text: l.Text, face: fBody, weight: font.Bold, col: headFg,
+				text: l.Text, href: l.Href, face: fBody, weight: font.Bold, col: headFg,
 				center: true, pill: true, pillBg: ctaBg, winW: winW, h: fBody.Height + 34,
 			})
 			inHero = false
@@ -269,7 +306,7 @@ func buildPageLayout(doc *Document, winW int, fHero, fHead, fBody, fMeta *font.F
 			col = linkFg
 		}
 		items = append(items, &textBlock{
-			text: l.Text, face: fBody, weight: font.Regular, col: col,
+			text: l.Text, href: l.Href, face: fBody, weight: font.Regular, col: col,
 			x: padX, center: inHero, winW: winW, h: fBody.Height + 6,
 		})
 		i++
@@ -427,7 +464,7 @@ func RenderToRGBA(doc *Document, w, h, scrollY int) (*image.RGBA, error) {
 	barH := fBody.Height + 16
 	viewH := max(1, h-barH)
 	maxScroll := max(0, totalH-viewH+24)
-	paintPage(surf, w, h, barH, scrollY, maxScroll, doc.Title, fBody, items, yOff)
+	paintPage(surf, w, h, barH, scrollY, maxScroll, doc.Title, false, fBody, items, yOff)
 
 	out := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
@@ -443,12 +480,15 @@ func RenderToRGBA(doc *Document, w, h, scrollY int) (*image.RGBA, error) {
 	return out, nil
 }
 
-func paintPage(surf gpu.Surface, w, h, barH, scrollY, maxScroll int, title string, fBody *font.Face, items []pageItem, yOff []int) {
+func paintPage(surf gpu.Surface, w, h, barH, scrollY, maxScroll int, title string, canBack bool, fBody *font.Face, items []pageItem, yOff []int) []linkBox {
 	bg := color.RGBA{0x0d, 0x0e, 0x12, 0xff}
 	barBg := color.RGBA{0x16, 0x17, 0x1d, 0xff}
 	barBorder := color.RGBA{0x27, 0x29, 0x35, 0xff}
 	accentFg := color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
+	btnBg := color.RGBA{0x24, 0x28, 0x3b, 0xff}
+	white := color.RGBA{0xff, 0xff, 0xff, 0xff}
 
+	var links []linkBox
 	gpu.Fill(surf, surf.Bounds(), bg)
 	clip := image.Rect(0, barH, w, h)
 	for i, it := range items {
@@ -460,14 +500,23 @@ func paintPage(surf gpu.Surface, w, h, barH, scrollY, maxScroll int, title strin
 		if y >= h {
 			break
 		}
-		it.draw(surf, clip, y)
+		links = append(links, it.draw(surf, clip, y)...)
 	}
 	gpu.Fill(surf, image.Rect(0, 0, w, barH), barBg)
 	gpu.Fill(surf, image.Rect(0, barH-1, w, barH), barBorder)
+	hx := 12
+	if canBack {
+		br := image.Rect(8, 4, 78, barH-4)
+		gpu.Fill(surf, br, btnBg)
+		fBody.String(surf.Pix(), surf.Stride(), surf.Bounds(), 16, 8, "← Back", font.Bold, white)
+		links = append(links, linkBox{rect: br, href: "__back__"})
+		hx = 88
+	}
 	pct := 100
 	if maxScroll > 0 {
 		pct = scrollY * 100 / maxScroll
 	}
-	hdr := fmt.Sprintf(" GoFar  |  %s  (%d%%)  —  ↑/↓ j/k scroll, q/Esc quit", title, pct)
-	fBody.String(surf.Pix(), surf.Stride(), surf.Bounds(), 12, 8, hdr, font.Bold, accentFg)
+	hdr := fmt.Sprintf("GoFar  |  %s  (%d%%)  —  click links, Backspace: back, ↑/↓ scroll, q: quit", title, pct)
+	fBody.String(surf.Pix(), surf.Stride(), surf.Bounds(), hx, 8, hdr, font.Bold, accentFg)
+	return links
 }

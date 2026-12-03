@@ -28,6 +28,7 @@ import (
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
+	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
 )
@@ -549,7 +550,7 @@ func parseHTML(data []byte) (title string, lines []Line) {
 					if alt != "" {
 						label = "[IMG: " + alt + "]"
 					}
-					lines = append(lines, Line{Text: label, ImageSrc: src})
+					lines = append(lines, Line{Text: label, ImageSrc: src, Link: link, Href: href})
 				}
 				return
 			case "a":
@@ -640,10 +641,26 @@ func RenderText(w io.Writer, doc *Document) error {
 
 // RenderDisplay renders doc interactively on a godeep gpu.Display.
 func RenderDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc *Document) error {
+	return RenderDisplayInteractive(ctx, disp, keys, nil, doc, nil)
+}
+
+// RenderDisplayInteractive renders doc on disp with clickable links, mouse
+// wheel scrolling, and Back history when inputs and navigate are provided.
+func RenderDisplayInteractive(
+	ctx context.Context,
+	disp gpu.Display,
+	keys <-chan byte,
+	inputs <-chan input.Event,
+	doc *Document,
+	navigate func(context.Context, string) (*Document, error),
+) error {
+	if doc == nil {
+		return errors.New("gofar: nil document")
+	}
 	if doc.Kind == KindImage && doc.Image != nil {
 		return renderImageDisplay(ctx, disp, keys, doc)
 	}
-	return renderLinesDisplay(ctx, disp, keys, doc)
+	return renderLinesDisplay(ctx, disp, keys, inputs, doc, navigate)
 }
 
 func renderImageDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc *Document) error {
@@ -702,7 +719,14 @@ func renderImageDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 	return waitExit(ctx, keys)
 }
 
-func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte, doc *Document) error {
+func renderLinesDisplay(
+	ctx context.Context,
+	disp gpu.Display,
+	keys <-chan byte,
+	inputs <-chan input.Event,
+	doc *Document,
+	navigate func(context.Context, string) (*Document, error),
+) error {
 	size := disp.Size()
 	surf, err := disp.NewSurface(ctx, size.X, size.Y)
 	if err != nil {
@@ -730,20 +754,70 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 
 	lineH := fBody.Height + 6
 	barH := fBody.Height + 16
-	items, yOff, totalH := buildPageLayout(doc, size.X, fHero, fHead, fBody, fMeta)
 	viewH := max(1, size.Y-barH)
-	maxScroll := max(0, totalH-viewH+24)
 
-	scrollY := 0
+	var (
+		history   []*Document
+		items     []pageItem
+		yOff      []int
+		totalH    int
+		maxScroll int
+		scrollY   int
+		links     []linkBox
+		ptr       image.Point
+		statusMsg string
+	)
+
+	layoutDoc := func(d *Document) {
+		doc = d
+		items, yOff, totalH = buildPageLayout(doc, size.X, fHero, fHead, fBody, fMeta)
+		maxScroll = max(0, totalH-viewH+24)
+		scrollY = 0
+		statusMsg = ""
+	}
+	layoutDoc(doc)
+
 	draw := func() error {
-		paintPage(surf, size.X, size.Y, barH, scrollY, maxScroll, doc.Title, fBody, items, yOff)
+		title := doc.Title
+		if statusMsg != "" {
+			title = statusMsg
+		}
+		links = paintPage(surf, size.X, size.Y, barH, scrollY, maxScroll, title, len(history) > 0, fBody, items, yOff)
 		return surf.Present(ctx, surf.Bounds())
+	}
+
+	goTo := func(href string) {
+		if navigate == nil || href == "" {
+			return
+		}
+		target := resolveHref(doc.Target, href)
+		statusMsg = "Loading " + target + " ..."
+		_ = draw()
+		nextDoc, err := navigate(ctx, target)
+		if err != nil {
+			statusMsg = "Error: " + err.Error()
+			_ = draw()
+			return
+		}
+		history = append(history, doc)
+		layoutDoc(nextDoc)
+		_ = draw()
+	}
+
+	goBack := func() {
+		if len(history) == 0 {
+			return
+		}
+		prev := history[len(history)-1]
+		history = history[:len(history)-1]
+		layoutDoc(prev)
+		_ = draw()
 	}
 
 	if err := draw(); err != nil {
 		return err
 	}
-	if keys == nil {
+	if keys == nil && inputs == nil {
 		return nil
 	}
 	esc := 0
@@ -751,6 +825,33 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case ev, ok := <-inputs:
+			if !ok {
+				inputs = nil
+				continue
+			}
+			switch ev.Kind {
+			case input.Absolute:
+				ptr = image.Pt(int(ev.X)*(size.X-1)/input.AbsMax, int(ev.Y)*(size.Y-1)/input.AbsMax)
+			case input.Wheel:
+				if ev.DY != 0 {
+					scrollY = min(maxScroll, max(0, scrollY-int(ev.DY)*lineH*3))
+					_ = draw()
+				}
+			case input.Button:
+				if ev.Code == 0 && ev.Down {
+					for _, lb := range links {
+						if ptr.In(lb.rect) {
+							if lb.href == "__back__" {
+								goBack()
+							} else {
+								goTo(lb.href)
+							}
+							break
+						}
+					}
+				}
+			}
 		case b, ok := <-keys:
 			if !ok || b == 'q' || b == 'Q' || b == 0x03 {
 				return nil
@@ -797,6 +898,8 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 				}
 			}
 			switch b {
+			case 0x7f, 0x08, 'b': // Backspace or 'b': Back
+				goBack()
 			case 'j':
 				scrollY = min(maxScroll, scrollY+lineH*2)
 				_ = draw()
@@ -815,6 +918,21 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 			}
 		}
 	}
+}
+
+func resolveHref(baseTarget, href string) string {
+	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") || strings.HasPrefix(href, "file://") {
+		return href
+	}
+	baseURL, err := url.Parse(baseTarget)
+	if err != nil {
+		return href
+	}
+	ref, err := url.Parse(href)
+	if err != nil {
+		return href
+	}
+	return baseURL.ResolveReference(ref).String()
 }
 
 func waitExit(ctx context.Context, keys <-chan byte) error {
