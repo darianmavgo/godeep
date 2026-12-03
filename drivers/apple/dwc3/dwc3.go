@@ -585,8 +585,15 @@ func (p *port) up(ctx context.Context, host bool) error {
 	r.Write32(CIO_BW_NGT_OFFSET, 0xfc00fc0)
 	mmio.Modify(r, CIO_LINK_TIMER, 0xffffff, 0x14<<16|0xa<<8|0x10)
 
-	mmio.Modify(r, GUSB2PHYCFG, 0, USB2PHY_SUSPHY)
-	mmio.Modify(r, GUSB3PIPECTL, 0, USB3PIPE_SUSPHY)
+	if host {
+		mmio.Modify(r, GUSB2PHYCFG, 0, USB2PHY_SUSPHY)
+		mmio.Modify(r, GUSB3PIPECTL, 0, USB3PIPE_SUSPHY)
+	} else {
+		// m1n1 keeps SUSPHY clear in device mode so the PHY stays awake for
+		// interrupt/bulk transfers.
+		mmio.Modify(r, GUSB2PHYCFG, USB2PHY_SUSPHY, 0)
+		mmio.Modify(r, GUSB3PIPECTL, USB3PIPE_SUSPHY, 0)
+	}
 	return nil
 }
 

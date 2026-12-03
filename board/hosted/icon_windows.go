@@ -22,9 +22,13 @@ var (
 	procPostMessageW             = user32.NewProc("PostMessageW")
 	procOpenClipboard            = user32.NewProc("OpenClipboard")
 	procCloseClipboard           = user32.NewProc("CloseClipboard")
+	procEmptyClipboard           = user32.NewProc("EmptyClipboard")
 	procGetClipboardData         = user32.NewProc("GetClipboardData")
+	procSetClipboardData         = user32.NewProc("SetClipboardData")
+	procGetKeyState              = user32.NewProc("GetKeyState")
 
 	kernel32         = windows.NewLazySystemDLL("kernel32.dll")
+	procGlobalAlloc  = kernel32.NewProc("GlobalAlloc")
 	procGlobalLock   = kernel32.NewProc("GlobalLock")
 	procGlobalUnlock = kernel32.NewProc("GlobalUnlock")
 
@@ -90,6 +94,41 @@ func readWindowsClipboard() string {
 	}
 	defer procGlobalUnlock.Call(h)
 	return windows.UTF16PtrToString((*uint16)(unsafe.Pointer(ptr)))
+}
+
+// writeWindowsClipboard puts text (UTF-8) onto the native Windows 11 clipboard.
+func writeWindowsClipboard(text string) {
+	u16, err := windows.UTF16FromString(text)
+	if err != nil || len(u16) == 0 {
+		return
+	}
+	r, _, _ := procOpenClipboard.Call(0)
+	if r == 0 {
+		return
+	}
+	defer procCloseClipboard.Call()
+	procEmptyClipboard.Call()
+	const gmemMoveable = 0x0002
+	nbytes := uintptr(len(u16) * 2)
+	h, _, _ := procGlobalAlloc.Call(gmemMoveable, nbytes)
+	if h == 0 {
+		return
+	}
+	ptr, _, _ := procGlobalLock.Call(h)
+	if ptr == 0 {
+		return
+	}
+	dst := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), len(u16))
+	copy(dst, u16)
+	procGlobalUnlock.Call(h)
+	procSetClipboardData.Call(cfUnicodeText, h)
+}
+
+// isCapsLockOn reports whether Windows Caps Lock (VK_CAPITAL = 0x14) is toggled on.
+func isCapsLockOn() bool {
+	const vkCapital = 0x14
+	r, _, _ := procGetKeyState.Call(vkCapital)
+	return r&1 != 0
 }
 
 // loadICOFromBytes picks the ICO entry closest to targetPx (width/height) and

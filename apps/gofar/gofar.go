@@ -16,11 +16,13 @@ import (
 	_ "image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
 
 	_ "golang.org/x/image/bmp"
+	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 	"golang.org/x/net/html"
@@ -65,15 +67,17 @@ func (k Kind) String() string {
 	}
 }
 
-// Line is a single styled line or table row in a document.
+// Line is a single styled line, inline image, or table row in a document.
 type Line struct {
 	Text      string
 	Heading   bool
 	Link      bool
 	Href      string
 	Code      bool
-	Cells     []string // non-empty for table rows (<th>/<td> or Markdown tables)
-	HeaderRow bool     // true for <thead>/<th> or Markdown table header row
+	Cells     []string    // non-empty for table rows (<th>/<td> or Markdown tables)
+	HeaderRow bool        // true for <thead>/<th> or Markdown table header row
+	ImageSrc  string      // non-empty for <img> elements
+	Image     image.Image // decoded inline image (populated by Open when fetchable)
 }
 
 // Document is the parsed, display-ready representation of a local file or URL.
@@ -120,7 +124,51 @@ func Open(
 	if err != nil {
 		return nil, err
 	}
-	return DetectAndParse(target, raw)
+	doc, err := DetectAndParse(target, raw)
+	if err != nil {
+		return nil, err
+	}
+	if doc.Kind == KindHTML && fetchHTTP != nil {
+		loadInlineImages(ctx, target, doc, fetchHTTP)
+	}
+	return doc, nil
+}
+
+// loadInlineImages fetches and decodes up to 12 inline <img> elements for
+// graphical rendering, resolving relative URLs against baseTarget.
+func loadInlineImages(ctx context.Context, baseTarget string, doc *Document, fetchHTTP func(context.Context, string) ([]byte, error)) {
+	baseURL, err := url.Parse(baseTarget)
+	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") {
+		return
+	}
+	const maxImages = 12
+	loaded := 0
+	for i := range doc.Lines {
+		if loaded >= maxImages || ctx.Err() != nil {
+			break
+		}
+		src := doc.Lines[i].ImageSrc
+		if src == "" || strings.HasPrefix(src, "data:") {
+			continue
+		}
+		ref, err := url.Parse(src)
+		if err != nil {
+			continue
+		}
+		resolved := baseURL.ResolveReference(ref).String()
+		ictx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		raw, err := fetchHTTP(ictx, resolved)
+		cancel()
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		img, _, err := image.Decode(bytes.NewReader(raw))
+		if err != nil {
+			continue
+		}
+		doc.Lines[i].Image = img
+		loaded++
+	}
 }
 
 // DetectAndParse inspects raw bytes (and filename hints) and parses the content
@@ -494,20 +542,21 @@ func parseHTML(data []byte) (title string, lines []Line) {
 				flush()
 				inPre = true
 			case "img":
-				alt := attrVal(n, "alt")
-				src := attrVal(n, "src")
+				alt := strings.TrimSpace(attrVal(n, "alt"))
+				src := strings.TrimSpace(attrVal(n, "src"))
 				if alt != "" || src != "" {
-					if cur.Len() > 0 {
-						cur.WriteByte(' ')
-					}
+					flush()
+					label := "[IMG: " + src + "]"
 					if alt != "" {
-						cur.WriteString("[IMG: " + alt + "]")
-					} else {
-						cur.WriteString("[IMG: " + src + "]")
+						label = "[IMG: " + alt + "]"
 					}
+					lines = append(lines, Line{Text: label, ImageSrc: src})
 				}
 				return
 			case "a":
+				if cur.Len() > 0 && !strings.HasSuffix(cur.String(), " ") && !strings.HasSuffix(cur.String(), "(") {
+					cur.WriteString("  ")
+				}
 				link = true
 				curLink = true
 				href = attrVal(n, "href")
@@ -663,39 +712,115 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 	if err := disp.Show(ctx, surf); err != nil {
 		return err
 	}
-	f, err := font.UI(15)
+	fBody, err := font.UI(15)
 	if err != nil {
 		return err
 	}
+	fHead, err := font.UI(22)
+	if err != nil {
+		fHead = fBody
+	}
 
-	lineH := f.Height + 6
-	barH := lineH + 12
-	rows := max(1, (size.Y-barH-8)/lineH)
+	lineH := fBody.Height + 6
+	headH := fHead.Height + 10
+	barH := fBody.Height + 16
+	padX := 24
 
-	bg := color.RGBA{0x1a, 0x1b, 0x26, 0xff}
-	barBg := color.RGBA{0x24, 0x28, 0x3b, 0xff}
+	bg := color.RGBA{0x12, 0x13, 0x1a, 0xff}
+	barBg := color.RGBA{0x1f, 0x23, 0x35, 0xff}
+	barBorder := color.RGBA{0x29, 0x2e, 0x42, 0xff}
 	fg := color.RGBA{0xc0, 0xca, 0xf5, 0xff}
-	headFg := color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
+	headFg := color.RGBA{0xff, 0xff, 0xff, 0xff}
 	linkFg := color.RGBA{0x7d, 0xcf, 0xff, 0xff}
+	accentFg := color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
 
-	scroll := 0
+	// Pre-scale inline images once so scrolling is silky-smooth.
+	type scaledImg struct {
+		img *image.NRGBA
+		h   int
+	}
+	scaled := make([]scaledImg, len(doc.Lines))
+	maxImgW := min(360, max(120, size.X-2*padX))
+	maxImgH := 200
+	for i, l := range doc.Lines {
+		if l.Image == nil {
+			continue
+		}
+		b := l.Image.Bounds()
+		iw, ih := b.Dx(), b.Dy()
+		if iw <= 0 || ih <= 0 {
+			continue
+		}
+		dw, dh := iw, ih
+		if dw > maxImgW {
+			dh = dh * maxImgW / dw
+			dw = maxImgW
+		}
+		if dh > maxImgH {
+			dw = dw * maxImgH / dh
+			dh = maxImgH
+		}
+		dw, dh = max(1, dw), max(1, dh)
+		dst := image.NewNRGBA(image.Rect(0, 0, dw, dh))
+		xdraw.BiLinear.Scale(dst, dst.Bounds(), l.Image, b, xdraw.Src, nil)
+		scaled[i] = scaledImg{img: dst, h: dh + 10}
+	}
+
+	// Compute Y offsets for pixel-accurate scrolling.
+	yOff := make([]int, len(doc.Lines)+1)
+	for i, l := range doc.Lines {
+		h := lineH
+		switch {
+		case scaled[i].img != nil:
+			h = scaled[i].h
+		case l.Heading:
+			h = headH
+		case l.Text == "":
+			h = lineH / 2
+		}
+		yOff[i+1] = yOff[i] + h
+	}
+	totalH := yOff[len(doc.Lines)]
+	viewH := max(1, size.Y-barH)
+	maxScroll := max(0, totalH-viewH+24)
+
+	scrollY := 0
 	draw := func() error {
 		gpu.Fill(surf, surf.Bounds(), bg)
-		gpu.Fill(surf, image.Rect(0, 0, size.X, barH), barBg)
-		hdr := fmt.Sprintf(" %s [%s] (%d/%d) — j/k scroll, q/Esc quit", doc.Title, doc.Kind, scroll+1, max(len(doc.Lines), 1))
-		f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 8, 6, hdr, font.Bold, headFg)
-		for i := 0; i < rows && scroll+i < len(doc.Lines); i++ {
-			l := doc.Lines[scroll+i]
-			c := fg
-			st := font.Regular
-			if l.Heading {
-				c = headFg
-				st = font.Bold
-			} else if l.Link {
-				c = linkFg
+		contentClip := image.Rect(0, barH, size.X, size.Y)
+		for i, l := range doc.Lines {
+			y := barH + 12 + yOff[i] - scrollY
+			h := yOff[i+1] - yOff[i]
+			if y+h < barH {
+				continue
 			}
-			f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 12, barH+6+i*lineH, l.Text, st, c)
+			if y >= size.Y {
+				break
+			}
+			if scaled[i].img != nil {
+				gpu.DrawImage(surf, image.Pt(padX, y), scaled[i].img, contentClip)
+				continue
+			}
+			if l.Text == "" {
+				continue
+			}
+			if l.Heading {
+				fHead.String(surf.Pix(), surf.Stride(), contentClip, padX, y, l.Text, font.Bold, headFg)
+			} else if l.Link {
+				fBody.String(surf.Pix(), surf.Stride(), contentClip, padX, y, l.Text, font.Regular, linkFg)
+			} else {
+				fBody.String(surf.Pix(), surf.Stride(), contentClip, padX, y, l.Text, font.Regular, fg)
+			}
 		}
+		// Top browser bar
+		gpu.Fill(surf, image.Rect(0, 0, size.X, barH), barBg)
+		gpu.Fill(surf, image.Rect(0, barH-1, size.X, barH), barBorder)
+		pct := 100
+		if maxScroll > 0 {
+			pct = scrollY * 100 / maxScroll
+		}
+		hdr := fmt.Sprintf(" GoFar  |  %s  (%d%%)  —  ↑/↓ j/k scroll, q/Esc quit", doc.Title, pct)
+		fBody.String(surf.Pix(), surf.Stride(), surf.Bounds(), 10, 7, hdr, font.Bold, accentFg)
 		return surf.Present(ctx, surf.Bounds())
 	}
 
@@ -705,25 +830,72 @@ func renderLinesDisplay(ctx context.Context, disp gpu.Display, keys <-chan byte,
 	if keys == nil {
 		return nil
 	}
+	esc := 0
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case b, ok := <-keys:
-			if !ok || b == 'q' || b == 'Q' || b == 0x1b || b == 0x03 {
+			if !ok || b == 'q' || b == 'Q' || b == 0x03 {
 				return nil
 			}
+			if esc == 1 {
+				if b == '[' {
+					esc = 2
+					continue
+				}
+				return nil // bare Esc
+			}
+			if esc == 2 {
+				esc = 0
+				switch b {
+				case 'A': // Up arrow
+					scrollY = max(0, scrollY-lineH*2)
+					_ = draw()
+				case 'B': // Down arrow
+					scrollY = min(maxScroll, scrollY+lineH*2)
+					_ = draw()
+				case '5': // PageUp
+					scrollY = max(0, scrollY-viewH*3/4)
+					_ = draw()
+				case '6': // PageDown
+					scrollY = min(maxScroll, scrollY+viewH*3/4)
+					_ = draw()
+				}
+				continue
+			}
+			if b == 0x1b {
+				// Peek briefly for CSI arrow/page sequences; bare Esc quits.
+				select {
+				case next, ok := <-keys:
+					if !ok {
+						return nil
+					}
+					if next == '[' {
+						esc = 2
+						continue
+					}
+					return nil
+				case <-time.After(15 * time.Millisecond):
+					return nil
+				}
+			}
 			switch b {
-			case 'j', ' ':
-				if scroll+rows < len(doc.Lines) {
-					scroll++
-					_ = draw()
-				}
+			case 'j':
+				scrollY = min(maxScroll, scrollY+lineH*2)
+				_ = draw()
 			case 'k':
-				if scroll > 0 {
-					scroll--
-					_ = draw()
-				}
+				scrollY = max(0, scrollY-lineH*2)
+				_ = draw()
+			case ' ':
+				scrollY = min(maxScroll, scrollY+viewH*3/4)
+				_ = draw()
+			case 'g':
+				scrollY = 0
+				_ = draw()
+			case 'G':
+				scrollY = maxScroll
+				_ = draw()
 			}
 		}
 	}

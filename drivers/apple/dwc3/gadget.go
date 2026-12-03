@@ -109,6 +109,7 @@ type Gadget struct {
 	intrSent atomic.Uint64
 	intrDone atomic.Uint64
 	intrNRdy atomic.Uint64
+	diag     atomic.Pointer[string]
 }
 
 var _ netdev.NIC = (*Gadget)(nil)
@@ -166,6 +167,9 @@ func (g *Gadget) Devices() []string {
 		net.HardwareAddr(g.mac[:]), proto, st, g.rxN.Load(), g.drops.Load(), g.txN.Load())
 	if g.ncm {
 		line += fmt.Sprintf("; intr sent %d done %d nrdy %d", g.intrSent.Load(), g.intrDone.Load(), g.intrNRdy.Load())
+		if d := g.diag.Load(); d != nil && *d != "" {
+			line += " (" + *d + ")"
+		}
 		if e := g.intrErr.Load(); e != nil && *e != "" {
 			line += " err=" + *e
 		}
@@ -175,6 +179,7 @@ func (g *Gadget) Devices() []string {
 
 func (g *Gadget) setState(s string)   { g.state.Store(&s) }
 func (g *Gadget) setIntrErr(s string) { g.intrErr.Store(&s) }
+func (g *Gadget) setDiag(s string)    { g.diag.Store(&s) }
 
 // GadgetDriver publishes a gadget a port found (Config: *Gadget).
 func GadgetDriver() dev.Driver {
@@ -214,6 +219,7 @@ type gadget struct {
 	ntbInSize    uint32
 	intrQueue    [][]byte // pending interrupt IN notifications (CDC NCM)
 	intrNotified bool     // sent initial speed+link notification on pIntrIn
+	diagTick     int
 	strings      [4][]byte
 }
 
@@ -258,8 +264,8 @@ func (x *gadget) cmd(n int, c, p0, p1, p2 uint32) error {
 			return fmt.Errorf("gadget: endpoint %d command %#x timed out", n, c)
 		}
 	}
-	if x.r.Read32(DEPCMD+o)>>15&1 != 0 {
-		return fmt.Errorf("gadget: endpoint %d command %#x failed", n, c)
+	if st := x.r.Read32(DEPCMD+o) >> 12 & 0xf; st != 0 {
+		return fmt.Errorf("gadget: ep %d cmd %#x status %#x", n, c, st)
 	}
 	return nil
 }
@@ -269,10 +275,7 @@ func (x *gadget) configure(n, typ, mps int) error {
 	if typ != epControl {
 		p0 |= uint32(n) << 17 // FIFO number (matches m1n1 on Apple M1 DWC3)
 	}
-	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events
-	if typ == epIntr {
-		p1 |= 8 << 16 // bInterval_m1 for bInterval=9 (CDC NCM interrupt IN)
-	}
+	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events (bInterval_m1=0 like m1n1)
 	if err := x.cmd(n, cmdSetEPConfig, p0, p1, 0); err != nil {
 		return err
 	}
@@ -398,6 +401,13 @@ func (x *gadget) poll() {
 		x.r.Write32(GEVNTCOUNT, uint32(4*n))
 	}
 	x.kick()
+	if x.g.ncm {
+		x.diagTick++
+		if x.diagTick >= 500 {
+			x.diagTick = 0
+			x.updateDiag()
+		}
+	}
 }
 
 func (x *gadget) event(e uint32) {
@@ -506,10 +516,20 @@ func (x *gadget) kickIntr() {
 	x.intrQueue = x.intrQueue[1:]
 	copy(x.eps[pIntrIn].buf.Bytes, msg)
 	if err := x.start(pIntrIn, trbNormal, len(msg)); err != nil {
-		x.g.setIntrErr(err.Error())
+		x.g.setIntrErr("intr: " + err.Error())
 		return
 	}
 	x.g.intrSent.Add(1)
+	x.updateDiag()
+}
+
+func (x *gadget) updateDiag() {
+	dal := x.r.Read32(DALEPENA)
+	dsts := x.r.Read32(DSTS)
+	ihwo := x.eps[pIntrIn].trb.Load32(12) & 1
+	bhwo := x.eps[pBulkIn].trb.Load32(12) & 1
+	ohwo := x.eps[pBulkOt].trb.Load32(12) & 1
+	x.g.setDiag(fmt.Sprintf("dal=%#x dsts=%#x hwo=i%d/bi%d/bo%d", dal, dsts, ihwo, bhwo, ohwo))
 }
 
 // kick starts a pending frame on bulk IN.
@@ -548,8 +568,10 @@ func (x *gadget) kick() {
 			n++
 		}
 	}
-	if x.start(pBulkIn, trbNormal, n) == nil {
+	if err := x.start(pBulkIn, trbNormal, n); err == nil {
 		x.pending = nil
+	} else {
+		x.g.setIntrErr("bulkIn: " + err.Error())
 	}
 }
 

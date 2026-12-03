@@ -839,7 +839,7 @@ func (m *Manager) movePointer(p image.Point) {
 		m.hover = hover
 	}
 	if w != nil && p.In(w.content()) {
-		l := p.Sub(w.at)
+		l := p.Sub(w.content().Min)
 		send(w, input.Event{Kind: input.Absolute, X: int32(l.X), Y: int32(l.Y)})
 	}
 }

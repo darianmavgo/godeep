@@ -20,6 +20,7 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 
+	"godeep/apps/sh"
 	"godeep/kernel"
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
@@ -67,6 +68,7 @@ func Run(ctx context.Context, headless bool, boot func(context.Context, kernel.B
 	if headless || os.Getenv("GODEEP_HEADLESS") == "1" {
 		return boot(ctx, NewBoard())
 	}
+	sh.HostClipboardWrite = writeWindowsClipboard
 
 	win := new(app.Window)
 	win.Option(
@@ -310,7 +312,7 @@ func handleKeyEvent(ke key.Event, gi *input.Broadcaster, keyCh chan<- byte) {
 		return
 	}
 	if usage != 0 {
-		if b := input.Translate(usage, mods, false); len(b) > 0 {
+		if b := input.Translate(usage, mods, isCapsLockOn()); len(b) > 0 {
 			for _, c := range b {
 				sendByte(keyCh, c)
 			}

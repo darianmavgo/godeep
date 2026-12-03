@@ -966,6 +966,10 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	return nil
 }
 
+// HostClipboardWrite, if set by a hosted board (e.g. Windows 11 Gio),
+// writes selected terminal text directly to the host OS clipboard.
+var HostClipboardWrite func(text string)
+
 // render draws the screen's changed rows into the window, at most every
 // frame interval (output storms coalesce), and handles scrolling back. When
 // the compositor gives the window a new size (tiling, or the display itself
@@ -1001,6 +1005,50 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 	back := 0
 	lastCY := -1
 	title := ""
+	var (
+		ptrCell   image.Point
+		selA      image.Point
+		selB      image.Point
+		selecting bool
+		hasSel    bool
+	)
+	normSel := func() (image.Point, image.Point) {
+		a, b := selA, selB
+		if a.Y > b.Y || (a.Y == b.Y && a.X > b.X) {
+			a, b = b, a
+		}
+		return a, b
+	}
+	extractSel := func() string {
+		a, b := normSel()
+		var sb strings.Builder
+		screen.View(back, func(s vt.Screen) {
+			for y := max(0, a.Y); y <= min(len(s.Rows)-1, b.Y); y++ {
+				row := s.Rows[y]
+				x0 := 0
+				if y == a.Y {
+					x0 = max(0, a.X)
+				}
+				x1 := len(row) - 1
+				if y == b.Y {
+					x1 = min(len(row)-1, b.X)
+				}
+				var line strings.Builder
+				for x := x0; x <= x1 && x < len(row); x++ {
+					r := row[x].R
+					if r == 0 {
+						r = ' '
+					}
+					line.WriteRune(r)
+				}
+				if y > a.Y {
+					sb.WriteByte('\n')
+				}
+				sb.WriteString(strings.TrimRight(line.String(), " "))
+			}
+		})
+		return sb.String()
+	}
 	for {
 		if dk.style.Load() != st { // the display's scale changed
 			if !relayout(win.ContentSize(ctx)) {
@@ -1010,16 +1058,28 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 			back, lastCY = 0, -1
 		}
 		var damage image.Rectangle
+		sa, sbPt := normSel()
 		screen.View(back, func(s vt.Screen) {
 			for y := range s.Rows {
-				if !s.Dirty[y] && y != lastCY && y != s.CursorY {
+				if !s.Dirty[y] && y != lastCY && y != s.CursorY && !hasSel {
 					continue
 				}
 				cursorX := -1
 				if s.CursorOn && y == s.CursorY {
 					cursorX = s.CursorX
 				}
-				dk.drawRow(st, pix, stride, y, s.Rows[y], cursorX)
+				selX0, selX1 := -1, -1
+				if hasSel && y >= sa.Y && y <= sbPt.Y {
+					selX0 = 0
+					if y == sa.Y {
+						selX0 = sa.X
+					}
+					selX1 = len(s.Rows[y]) - 1
+					if y == sbPt.Y {
+						selX1 = sbPt.X
+					}
+				}
+				dk.drawRow(st, pix, stride, y, s.Rows[y], cursorX, selX0, selX1)
 				damage = damage.Union(image.Rect(0, pad+y*ch, win.Bounds().Dx(), pad+(y+1)*ch))
 			}
 			lastCY = s.CursorY
@@ -1053,11 +1113,42 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 			back, lastCY = 0, -1
 			continue
 		case e := <-win.Events():
-			if e.Kind == input.Wheel && e.DY != 0 {
-				nb := min(max(0, back+int(e.DY)*3), screen.Scrollback())
-				if nb != back {
-					back = nb
-					screen.Invalidate()
+			switch e.Kind {
+			case input.Wheel:
+				if e.DY != 0 {
+					nb := min(max(0, back+int(e.DY)*3), screen.Scrollback())
+					if nb != back {
+						back = nb
+						screen.Invalidate()
+					}
+				}
+			case input.Absolute:
+				cw := max(1, st.mono.Advance)
+				ptrCell = image.Pt(max(0, (int(e.X)-pad)/cw), max(0, (int(e.Y)-pad)/max(1, ch)))
+				if selecting {
+					if ptrCell != selB {
+						selB = ptrCell
+						hasSel = selA != selB
+						screen.Invalidate()
+					}
+				}
+			case input.Button:
+				if e.Code == 0 {
+					if e.Down {
+						selecting = true
+						selA, selB = ptrCell, ptrCell
+						if hasSel {
+							hasSel = false
+							screen.Invalidate()
+						}
+					} else if selecting {
+						selecting = false
+						if hasSel {
+							if text := extractSel(); text != "" && HostClipboardWrite != nil {
+								HostClipboardWrite(text)
+							}
+						}
+					}
 				}
 			}
 			continue // no frame wait for input
@@ -1072,9 +1163,9 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 	}
 }
 
-// drawRow paints one row of cells: backgrounds, glyphs, underline, and the
-// cursor (a block, the cell inverted) at cursorX (-1: none).
-func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Cell, cursorX int) {
+// drawRow paints one row of cells: backgrounds, glyphs, underline, selection,
+// and the cursor (a block, the cell inverted) at cursorX (-1: none).
+func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Cell, cursorX, selX0, selX1 int) {
 	pad := st.pad
 	cw, ch := st.mono.Advance, st.mono.Height
 	y0 := pad + y*ch
@@ -1092,7 +1183,9 @@ func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Ce
 		if c.Attr&vt.Reverse != 0 {
 			fg, bgc = bgc, fg
 		}
-		if x == cursorX {
+		if selX0 >= 0 && x >= selX0 && x <= selX1 {
+			fg, bgc = [3]uint8{0x1a, 0x1b, 0x26}, [3]uint8{0x7d, 0xcf, 0xff}
+		} else if x == cursorX {
 			fg, bgc = st.bg, st.cursor
 		}
 		cell := image.Rect(pad+x*cw, y0, pad+(x+1)*cw, y0+ch)
