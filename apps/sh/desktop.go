@@ -17,6 +17,7 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/tty"
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
@@ -36,10 +37,14 @@ import (
 // focused one, Q leaves. A click on the empty desktop opens a terminal.
 
 func init() {
-	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves", desktopCmd}
+	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves; -s picks the style sheet (" + strings.Join(wm.StyleNames(), ", ") + "; default " + defaultStyle + ")", desktopCmd}
 }
 
-// Tokyo Night, for the terminals.
+// defaultStyle is the desktop's style sheet (kernel/wm/styles): the
+// gopher's blue-green on charcoal.
+const defaultStyle = "godeep"
+
+// Tokyo Night: the terminals' colors where a style sheet doesn't set them.
 var (
 	termBG     = [3]uint8{0x1a, 0x1b, 0x26}
 	termFG     = [3]uint8{0xc0, 0xca, 0xf5}
@@ -117,19 +122,23 @@ type desktop struct {
 	parent *proc.Proc
 	m      *wm.Manager
 	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
+	sheet  *style.Sheet              // the style sheet the styles come from
 
 	mu    sync.Mutex
 	terms map[*wm.Window]*terminal
 	n     int // terminals opened so far (names)
 }
 
-// deskStyle is the desktop's look at one scale: the compositor's theme,
-// the terminals' font and padding.
+// deskStyle is the desktop's look at one scale, from its style sheet: the
+// compositor's theme, the terminals' font, padding and colors.
 type deskStyle struct {
 	scale int
 	theme wm.Theme
 	mono  *font.Face
 	pad   int
+
+	fg, bg, cursor [3]uint8
+	ansi           [16][3]uint8
 }
 
 // scaleFor is the UI scale for a screen. godeep's screens are Retina
@@ -140,16 +149,36 @@ type deskStyle struct {
 // per further 1728 px.
 func scaleFor(size image.Point) int { return max(1, (size.X+1727)/1728) }
 
-func newStyle(scale int) (*deskStyle, error) {
-	theme, err := wm.Omarchy(scale)
+func newStyle(sheet *style.Sheet, scale int) (*deskStyle, error) {
+	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
 		return nil, err
 	}
-	mono, err := font.Mono(float64(15 * scale))
+	size, pad := 15.0, 10.0
+	if l, ok := sheet.Length("terminal", "font-size"); ok && l >= 4 {
+		size = l
+	}
+	if l, ok := sheet.Length("terminal", "padding"); ok {
+		pad = l
+	}
+	mono, err := font.Mono(size * float64(scale))
 	if err != nil {
 		return nil, err
 	}
-	return &deskStyle{scale: scale, theme: theme, mono: mono, pad: 10 * scale}, nil
+	st := &deskStyle{scale: scale, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
+		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}
+	rgb := func(prop string, dst *[3]uint8) {
+		if c, ok := sheet.Color("terminal", prop); ok {
+			*dst = [3]uint8{c.R, c.G, c.B}
+		}
+	}
+	rgb("color", &st.fg)
+	rgb("background", &st.bg)
+	rgb("cursor-color", &st.cursor)
+	for i := range st.ansi {
+		rgb("color-"+strconv.Itoa(i), &st.ansi[i])
+	}
+	return st, nil
 }
 
 // restyle follows the display: when its new size calls for another scale
@@ -160,7 +189,7 @@ func (dk *desktop) restyle(ctx context.Context, size image.Point) {
 	if scaleFor(size) == dk.style.Load().scale {
 		return
 	}
-	st, err := newStyle(scaleFor(size))
+	st, err := newStyle(dk.sheet, scaleFor(size))
 	if err != nil {
 		return
 	}
@@ -190,10 +219,10 @@ type terminal struct {
 }
 
 func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	n, secs, apps := 1, 0.0, true
+	n, secs, apps, styleName := 1, 0.0, true, defaultStyle
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
-			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0]")
+			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]")
 		}
 		var err error
 		switch args[i] {
@@ -209,10 +238,16 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 			}
 		case "-a":
 			apps = args[i+1] != "0"
+		case "-s":
+			styleName = args[i+1]
 		default:
-			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0]")
+			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]")
 		}
 		i++
+	}
+	sheet, err := wm.Style(styleName)
+	if err != nil {
+		return err
 	}
 	settleDisplays(ctx, env, 3*time.Second)
 	d, name, err := findDisplay(env)
@@ -244,7 +279,7 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 			}
 		}
 	}
-	return runDesktop(ctx, env, p, d, keys, n, started)
+	return runDesktop(ctx, env, p, d, sheet, keys, n, started)
 }
 
 // desktopAction is a command dispatched from the compositor key/bar handler
@@ -302,15 +337,15 @@ var omarchyMenuLines = []string{
 // runDesktop runs the desktop on d with keys as the keyboard and n
 // terminals to start with, until Super+Q or ctx ends. started (tests) gets
 // the desktop once its compositor runs.
-func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, keys <-chan byte, n int, started func(*desktop)) error {
+func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet *style.Sheet, keys <-chan byte, n int, started func(*desktop)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	st, err := newStyle(scaleFor(d.Size()))
+	st, err := newStyle(sheet, scaleFor(d.Size()))
 	if err != nil {
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}}
+	dk := &desktop{env: env, parent: p, sheet: sheet, terms: map[*wm.Window]*terminal{}}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
@@ -933,7 +968,7 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 	st := dk.style.Load()
 	pad, ch := st.pad, st.mono.Height
 	pix, stride := win.Pix(), win.Stride()
-	bg := color.RGBA{termBG[0], termBG[1], termBG[2], 0xff}
+	bg := color.RGBA{st.bg[0], st.bg[1], st.bg[2], 0xff}
 	gpu.Fill(win, win.Bounds(), bg)
 	// A failed Present (ctx ended) may still be copying the pixels on the
 	// compositor's goroutine: stop drawing.
@@ -1038,19 +1073,19 @@ func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Ce
 	width := stride / 4
 	clip := image.Rect(0, 0, width, len(pix)/stride)
 	// the padding beside the row
-	fillRect(pix, stride, image.Rect(0, y0, pad, y0+ch), termBG)
-	fillRect(pix, stride, image.Rect(pad+len(row)*cw, y0, width, y0+ch), termBG)
+	fillRect(pix, stride, image.Rect(0, y0, pad, y0+ch), st.bg)
+	fillRect(pix, stride, image.Rect(pad+len(row)*cw, y0, width, y0+ch), st.bg)
 	for x, c := range row {
-		fg := vt.Palette(c.FG, &termANSI, termFG)
+		fg := vt.Palette(c.FG, &st.ansi, st.fg)
 		if c.Attr&vt.Bold != 0 && c.FG < 8 {
-			fg = termANSI[c.FG+8]
+			fg = st.ansi[c.FG+8]
 		}
-		bgc := vt.Palette(c.BG, &termANSI, termBG)
+		bgc := vt.Palette(c.BG, &st.ansi, st.bg)
 		if c.Attr&vt.Reverse != 0 {
 			fg, bgc = bgc, fg
 		}
 		if x == cursorX {
-			fg, bgc = termBG, termCursor
+			fg, bgc = st.bg, st.cursor
 		}
 		cell := image.Rect(pad+x*cw, y0, pad+(x+1)*cw, y0+ch)
 		fillRect(pix, stride, cell, bgc)

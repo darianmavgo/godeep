@@ -78,6 +78,7 @@ Apps can't safely share one framebuffer, so each draws into its own surface and 
 | Core Animation-style layer tree and compositor (`pkg/ca`, `pkg/compositor`, display backend interface) | ✅ 2026-11-28 21:56 | ✅ 2026-12-01 14:47 (one flattened plane) | |
 | Omarchy-style desktop: tiling, gaps, workspaces 1–10, Super binds with macOS shortcuts kept, top bar (Mavgo) with clock and power | ✅ 2026-11-28 23:20 | ✅ 2026-12-01 14:47 | commit 12a5534; `screens/IMG_2372..2377.JPG` |
 | Keybindings cheat sheet (Super+K) and menu (Super+Space) | ✅ 2026-11-28 23:20 | ✅ 2026-12-01 14:47 | `screens/IMG_2372.JPG`, `IMG_2373.JPG` |
+| Style sheets (`.gss`, `kernel/style`): the look as data; `desktop -s NAME`; default `godeep` (gopher blue-green on charcoal); Omarchy captured by `tools/omarchystyle` | ◐ 2026-12-02: host tests only, not yet looked at | ◐ not run natively | `StyleSheets.md` |
 | Logo in the bar | ✅ 2026-12-01 09:46 | ✅ 2026-12-01 14:47 | commit 3cba8bd |
 | Copy and paste with the Mac's clipboard (`clipd`) | ✅ 2026-12-01 04:20 | n/a | commit 4c40804 |
 | Visual regression checks on every Parallels boot (`pdlook`: guest frame vs. what Parallels shows, layout findings) | ✅ 2026-11-29 10:28; 9 shots, 0 findings 2026-12-01 16:11 | n/a | `bin/parallels/look/latest/report.md` |

@@ -1,0 +1,53 @@
+/* godeep's Night theme (wm.Night) written as a style sheet: floating
+   windows with title bars and [x], no bar. Format: docs/os/StyleSheets.md. */
+
+@name "godeep-night";
+@source "wm.Night, by hand";
+
+:root {
+	--bg: #1a1b26;
+	--fg: #c0caf5;
+	--muted: #565f89;
+	--accent: #7aa2f7;
+	--red: #f7768e;
+}
+
+desktop {
+	background: #1f2335 #10111a;
+	hint-color: #414868;
+}
+
+window {
+	layout: float;
+	cascade-step: 36px;
+	border-width: 1px;
+	border-color: #292e42;
+	title-height: 28px;
+	title-background: #16161e;
+	title-color: var(--muted);
+	font-size: 14px;
+	shadow: 6px #08090e;
+}
+
+window:focus {
+	border-color: var(--accent);
+	title-background: #24283b;
+	title-color: var(--fg);
+}
+
+close-button { display: show; background: var(--red); color: var(--bg); }
+close-button:hover { background: #ff9eb0; }
+
+bar { display: none; }
+
+terminal {
+	font-size: 15px;
+	padding: 10px;
+	color: var(--fg);
+	background: var(--bg);
+	cursor-color: var(--fg);
+	color-0: #15161e;  color-1: var(--red); color-2: #9ece6a; color-3: #e0af68;
+	color-4: var(--accent); color-5: #bb9af7; color-6: #7dcfff; color-7: #a9b1d6;
+	color-8: #414868;  color-9: var(--red); color-10: #9ece6a; color-11: #e0af68;
+	color-12: var(--accent); color-13: #bb9af7; color-14: #7dcfff; color-15: var(--fg);
+}

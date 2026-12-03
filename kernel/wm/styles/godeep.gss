@@ -1,0 +1,70 @@
+/* godeep's default look: text in the gopher's blue-green (#00bcd7, the
+   face in assets/logo/godeep-1024.png) on charcoal grey. Tiling with a top
+   bar, like the Omarchy desktop it grew from. Format: docs/os/StyleSheets.md. */
+
+@name "godeep";
+@source "by hand, 2026-12-02";
+
+:root {
+	--gopher: #00bcd7;        /* the logo's gopher: the default text color */
+	--gopher-light: #5ee0ef;
+	--charcoal: #2b2d31;      /* the default background */
+	--charcoal-dark: #232427;
+	--charcoal-light: #3a3d42;
+	--grey: #6b7078;
+	--gold: #e0af68;
+	--red: #f7768e;
+}
+
+desktop {
+	background: var(--charcoal);
+	hint-color: var(--grey);
+}
+
+window {
+	layout: tile;
+	gaps-in: 6px;
+	gaps-out: 8px;
+	border-width: 2px;
+	border-color: var(--charcoal-light);
+	background: var(--charcoal);
+	title-height: 0;
+	title-background: var(--charcoal-dark);
+	title-color: var(--grey);
+	font-size: 13px;
+	shadow: none;
+}
+
+window:focus {
+	border-color: var(--gopher) var(--gopher-light);
+	title-color: var(--gopher);
+}
+
+close-button { display: none; background: var(--red); color: var(--charcoal); }
+
+bar {
+	display: show;
+	position: top;
+	height: 28px;
+	background: var(--charcoal-dark);
+	border-color: var(--charcoal-light);
+	color: var(--gopher);
+	accent: var(--gopher);
+	accent-2: var(--gold);
+	muted: var(--grey);
+	alert: var(--red);
+}
+
+terminal {
+	font-size: 15px;
+	padding: 10px;
+	color: var(--gopher);
+	background: var(--charcoal);
+	cursor-color: var(--gopher-light);
+	selection-color: #e6e6e6;
+	selection-background: var(--charcoal-light);
+	color-0: #1e1f22;  color-1: var(--red); color-2: #9ece6a; color-3: var(--gold);
+	color-4: #7aa2f7;  color-5: #bb9af7;    color-6: var(--gopher); color-7: #c5c8c6;
+	color-8: #5c6370;  color-9: #ff7a93;    color-10: #b9f27c; color-11: #ff9e64;
+	color-12: #7da6ff; color-13: #c8a8ff;   color-14: var(--gopher-light); color-15: #e6e6e6;
+}
