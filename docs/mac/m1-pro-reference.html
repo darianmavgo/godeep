@@ -313,7 +313,7 @@
               SEP / NVRAM
             </text>
             <text x="164" y="231" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
-              • <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">bputil</tspan> / SEP-signed LocalPolicy permits a custom third-party Mach-O payload on the godeep APFS stub.
+              • <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">bputil</tspan> / SEP LocalPolicy allows a third-party Mach-O on the APFS stub.
             </text>
             <text x="164" y="253" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
               • iBoot2 loads <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">m1n1.macho</tspan> from the dedicated APFS stub volume / <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">ESP</tspan> and jumps to it.
@@ -339,7 +339,7 @@
               • Converts Apple's proprietary ADT into a standard Linux/BSD Flattened Device Tree (<tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">FDT</tspan>).
             </text>
             <text x="164" y="399" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
-              • Enables USB-C serial/proxy console, wakes secondary CPU cores, and configures PCIe/USB clocks.
+              • Enables the USB-C serial console, wakes secondary cores, and sets PCIe/USB clocks.
             </text>
             <text x="164" y="420" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
               • Loads raw arm64 <tspan fill="#34d399" font-family="JetBrains Mono, monospace">Image</tspan> (stripped from godeep <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">ELF</tspan>) into RAM and enters at <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">EL2</tspan>.
@@ -389,7 +389,7 @@
             <rect x="140" y="675" width="620" height="122" rx="10" fill="#0f172a" stroke="#10b981" stroke-width="1.75" />
             <rect x="140" y="675" width="6" height="122" rx="3" fill="#34d399" />
             <text x="164" y="700" fill="#f1f5f9" font-family="Inter, sans-serif" font-size="15" font-weight="700">
-              5. godeep Bare-Metal Runtime &amp; Kernel Init (<tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/fdt</tspan>, <tspan fill="#34d399" font-family="JetBrains Mono, monospace">kernel/dev</tspan>)
+              5. Bare-Metal Runtime &amp; Kernel Init
             </text>
             <rect x="630" y="684" width="114" height="22" rx="5" fill="#064e3b" stroke="#10b981" />
             <text x="687" y="699" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">
@@ -399,10 +399,10 @@
               • Parses <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">FDT</tspan> <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">compatible</tspan> strings to enumerate M1 Pro (<tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">apple,t6000</tspan>) MMIO bases &amp; IRQ lines.
             </text>
             <text x="164" y="745" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
-              • Initializes ARM Generic Timer (<tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">CNTFRQ_EL0 = 24 MHz</tspan>) for Go scheduler preemption &amp; <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">time.Now()</tspan>.
+              • Starts the Generic Timer (<tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">CNTFRQ_EL0 = 24 MHz</tspan>) for Go preemption and <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">time.Now()</tspan>.
             </text>
             <text x="164" y="766" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="12.5">
-              • Seeds Go <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">crypto/rand</tspan> DRBG from <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">/chosen/random-seed</tspan> &amp; arms <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">wdt,t6000</tspan> hardware watchdog.
+              • Seeds <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">crypto/rand</tspan> from <tspan fill="#38bdf8" font-family="JetBrains Mono, monospace">/chosen/random-seed</tspan> and arms <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">wdt,t6000</tspan>.
             </text>
 
             <!-- Connector 5 -> 6 -->
@@ -415,7 +415,7 @@
             <rect x="140" y="848" width="620" height="136" rx="10" fill="#064e3b" fill-opacity="0.35" stroke="#34d399" stroke-width="2.2" />
             <rect x="140" y="848" width="8" height="136" rx="4" fill="#10b981" />
             <text x="164" y="874" fill="#ecfdf5" font-family="Inter, sans-serif" font-size="15.5" font-weight="700">
-              6. Early Interactive Console (Current Milestone — Built 2026-11-26)
+              6. Early Interactive Console
             </text>
             <rect x="614" y="857" width="130" height="22" rx="5" fill="#10b981" />
             <text x="679" y="872" text-anchor="middle" fill="#022c22" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">
@@ -425,10 +425,10 @@
               • <tspan font-weight="600" fill="#ffffff">Display Output:</tspan> Binds pre-configured linear framebuffer (<tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">disp0</tspan>) for crisp text console rendering.
             </text>
             <text x="164" y="921" fill="#d1fae5" font-family="Inter, sans-serif" font-size="12.5">
-              • <tspan font-weight="600" fill="#ffffff">Human Input:</tspan> Polled <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">SPI-HID</tspan> driver (<tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">spi-1,spimc</tspan>) reads internal keyboard &amp; multitouch trackpad.
+              • <tspan font-weight="600" fill="#ffffff">Human Input:</tspan> Polled <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">SPI-HID</tspan> (<tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">spi-1,spimc</tspan>) reads the keyboard and trackpad.
             </text>
             <text x="164" y="943" fill="#d1fae5" font-family="Inter, sans-serif" font-size="12.5">
-              • <tspan font-weight="600" fill="#ffffff">Low-Power Idle:</tspan> Uses <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">WFE</tspan> idle loop — zero dependency on <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">AIC2</tspan> interrupts or full <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">DCP</tspan> display bringup.
+              • <tspan font-weight="600" fill="#ffffff">Low-Power Idle:</tspan> <tspan fill="#6ee7b7" font-family="JetBrains Mono, monospace">WFE</tspan> loop, with no <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">AIC2</tspan> IRQs or full <tspan fill="#fbbf24" font-family="JetBrains Mono, monospace">DCP</tspan> bringup.
             </text>
 
             <!-- Connector 6 -> 7 (Branching to 3 Foundational Adapters) -->
