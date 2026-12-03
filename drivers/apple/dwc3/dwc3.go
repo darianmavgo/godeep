@@ -20,6 +20,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"godeep/drivers/usb4"
 	"strings"
 	"sync"
 	"time"
@@ -116,8 +117,13 @@ type Config struct {
 	Power       []pmgr.Domain
 	I2C         string // the port controller's bus (device name); "": none, assume a cable
 	HPM         byte   // the port controller's I2C address
-	Keys        chan<- byte
-	Names       *xhci.Names // shared by every port
+	HPMPath     string // the port controller's device-tree path
+	// ACIO is the device name of this port's USB4/Thunderbolt host router
+	// (drivers/apple/acio), "" if none: started for a USB4 or
+	// Thunderbolt partner, after the PHY is in USB4 mode.
+	ACIO  string
+	Keys  chan<- byte
+	Names *xhci.Names // shared by every port
 	// USB 3: the Type-C PHY's "core" and "axi2af" windows and m1n1's
 	// tunables. Without tunables the port runs USB 2 only.
 	ATC, AXI2AF uint64
@@ -261,6 +267,7 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 	// with another computer as the host; flipped says the plug is upside
 	// down (the SuperSpeed lanes swap).
 	flipped, device := false, false
+	var status uint32 // CD321x STATUS at the last look
 	plugged := func() (bool, error) {
 		if bus == nil {
 			return true, nil
@@ -271,6 +278,7 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 			return false, err
 		}
 		st := binary.LittleEndian.Uint32(b)
+		status = st
 		desc := "no cable"
 		switch {
 		case st&hpmPlugPresent != 0 && st&hpmDataRoleDFP != 0:
@@ -344,7 +352,24 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 		}
 		mode := "host, USB 2"
 		usb3 := false
-		if phy3 != nil {
+		var router tbtRouter // non-nil while this port's host router runs
+		tbt := usb4.ModeNone
+		if bus != nil && c.ACIO != "" && phy3 != nil {
+			var info uint32
+			var err error
+			if info, tbt, err = cableInfo(ctx, bus, c.HPM, status); err != nil {
+				mode, tbt = "host, USB 2 (port controller: "+err.Error()+")", usb4.ModeNone
+			}
+			if tbt != usb4.ModeNone {
+				if router, err = startRouter(ctx, d, c.ACIO, phy3, flipped, info); err != nil {
+					mode = "host, USB 2 (" + tbt.String() + ": " + err.Error() + ")"
+					tbt = usb4.ModeNone
+				} else {
+					mode = "host, " + tbt.String() + " via " + c.ACIO + " (devices behind it not enumerated yet)"
+				}
+			}
+		}
+		if tbt == usb4.ModeNone && phy3 != nil && router == nil {
 			if err := phy3.powerOn(flipped); err != nil {
 				mode = "host, USB 2 (" + err.Error() + ")"
 				phy3.powerOff()
@@ -353,6 +378,9 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 			}
 		}
 		err := p.up(cctx, true)
+		if err == nil && tbt == usb4.ModeUSB4 {
+			phy3.pipeUSB4() // USB 3 tunnelled over the link
+		}
 		if err == nil && usb3 {
 			if err3 := phy3.pipeUSB3Host(); err3 != nil {
 				mode = "host, USB 2 (" + err3.Error() + ")"
@@ -376,11 +404,23 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 				}})
 		}
 		cancel()
-		if usb3 {
+		if router != nil {
+			// The router goes first: its blocks vanish from the bus
+			// with the PHY (apple.c's ordering rule).
+			// Not ctx: the router must go off even when this driver is
+			// being stopped; bounded in case its driver is gone.
+			sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
+			err := router.SetCable(sctx, 0)
+			scancel()
+			if err != nil {
+				d.Logf("stopping %s: %v", c.ACIO, err)
+			}
+		}
+		if usb3 || tbt == usb4.ModeUSB4 {
 			phy3.pipeDummy()
 		}
 		p.resetAssert()
-		if usb3 {
+		if usb3 || router != nil {
 			phy3.powerOff()
 		}
 		fault()
@@ -400,6 +440,61 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 			}
 		}
 	}
+}
+
+// tbtRouter is the part of acio.Host the port uses.
+type tbtRouter interface {
+	SetCable(ctx context.Context, info uint32) error
+}
+
+// cableInfo reads what the CD321x knows about a USB4 or Thunderbolt
+// partner (cd321x_read_data_status) and builds the router's cable
+// information. ModeNone for anything else.
+func cableInfo(ctx context.Context, bus *i2c.Bus, addr byte, status uint32) (uint32, usb4.Mode, error) {
+	b, err := bus.ReadReg(ctx, addr, usb4.CD321xDataStatus, 4)
+	if err != nil || len(b) < 4 {
+		return 0, usb4.ModeNone, fmt.Errorf("data status: %v", err)
+	}
+	ds := binary.LittleEndian.Uint32(b)
+	var u4, vid []byte
+	switch usb4.DataMode(ds) {
+	case usb4.ModeUSB4:
+		if u4, err = bus.ReadReg(ctx, addr, usb4.CD321xUSB4Status, usb4.USB4StatusLen); err != nil {
+			return 0, usb4.ModeNone, fmt.Errorf("USB4 status: %w", err)
+		}
+	case usb4.ModeTBT:
+		if vid, err = bus.ReadReg(ctx, addr, usb4.CD321xIntelVIDStat, usb4.IntelVIDStatusLen); err != nil {
+			return 0, usb4.ModeNone, fmt.Errorf("Intel VID status: %w", err)
+		}
+	default:
+		return 0, usb4.ModeNone, nil
+	}
+	return usb4.CableInfo(status, ds, u4, vid)
+}
+
+// startRouter puts the PHY in USB4 mode and then starts the host router
+// (Linux: typec_mux_set, then typec_thunderbolt_switch_set). On failure
+// the PHY is powered off again.
+func startRouter(ctx context.Context, d *dev.Device, name string, phy *atc, flipped bool, info uint32) (tbtRouter, error) {
+	v, err := d.Lookup(ctx, name)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w (enable acio?)", name, err)
+	}
+	r, ok := v.(tbtRouter)
+	if !ok {
+		return nil, fmt.Errorf("%s is not a USB4 host router", name)
+	}
+	if err := phy.powerUSB4(flipped); err != nil {
+		phy.powerOff()
+		return nil, err
+	}
+	// No timeout of our own: the router's start is bounded, and giving up
+	// early would power the PHY off under a router still starting.
+	if err := r.SetCable(ctx, info); err != nil {
+		phy.powerOff()
+		return nil, err
+	}
+	return r, nil
 }
 
 // newGadget makes the port's device-mode NIC, with a locally administered

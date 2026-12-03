@@ -40,6 +40,9 @@ cleanup() {
 		rmdir "$I" 2>/dev/null || warn "couldn't remove the tracefs instance $I"
 	fi
 	I=""
+	if [ -n "${TRACE_DYNDBG:-}" ] && [ -e "$D/dynamic_debug/control" ]; then
+		for m in $TRACE_DYNDBG; do echo "module $m -p" >"$D/dynamic_debug/control" 2>/dev/null; done
+	fi
 	if [ "$added" = 1 ]; then
 		for e in rtkit_tx rtkit_rx mbox_tx; do echo "-:godeep/$e" >>"$T/kprobe_events" 2>/dev/null; done
 		added=0
@@ -76,6 +79,8 @@ if [ -n "$T" ] && [ -e "$T/kprobe_events" ] && [ "$API" != none ]; then
 fi
 if [ -e "$D/dynamic_debug/control" ]; then
 	for f in $DYNDBG_FILES; do echo "file $f +p" >"$D/dynamic_debug/control" 2>/dev/null; done
+	# TRACE_DYNDBG: more modules for this trace only (scenarios.sh), off again at the end
+	for m in ${TRACE_DYNDBG:-}; do echo "module $m +p" >"$D/dynamic_debug/control" 2>/dev/null || warn "no dynamic debug for $m"; done
 fi
 before=$(dmesg | wc -l)
 
@@ -92,7 +97,7 @@ mailboxes >"$OUT/mailboxes.tsv"
 
 say "tracing RTKit ($mode) for ${SECS}s${*:+ while: $*}"
 if [ $# -gt 0 ]; then
-	"$@" >"$OUT/command.out" 2>&1 &
+	TRACE_OUT=$OUT "$@" >"$OUT/command.out" 2>&1 &
 	cmd=$!
 fi
 sleep "$SECS"

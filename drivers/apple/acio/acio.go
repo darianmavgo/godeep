@@ -1,279 +1,443 @@
-// Package acio drives Apple's USB4 / Thunderbolt 4 Native Host Interface (NHI)
-// controller ("apple,t6000-acio" / "acio"), after Linux's drivers/thunderbolt/nhi.c.
+// Package acio drives the USB4/Thunderbolt host router of an Apple Silicon
+// Type-C port ("apple,t6000-usb4-acio"), after Linux's
+// drivers/thunderbolt/apple.c (Sven Peter).
 //
-// ACIO exposes TX and RX DMA descriptor rings (behind DART) carrying USB4
-// control-channel packets (configuration space reads/writes, plug events, and
-// PCIe/DisplayPort/USB3 tunnel paths).
+// ACIO is a Cortex-M3 coprocessor (RTKit, behind an M3 mailbox) with its
+// own blocks: the Native Host Interface (NHI), its DART, the adapters for
+// PCIe, USB 3 and DisplayPort tunnels. It may only be powered after the
+// port's Type-C PHY is in USB4/Thunderbolt mode, and must be powered off
+// before the PHY leaves it; out of order, the SoC takes an SError or
+// resets. So, as in Linux, the driver binds at boot and powers nothing:
+// the port driver (drivers/apple/dwc3), which owns the PHY and reads the
+// CD321x, calls Host.SetCable when a USB4 or Thunderbolt partner is
+// plugged in and SetCable(0) before it powers the PHY down.
+//
+// Bring-up per cable: power domains, CIO reset release, M3 start, RTKit
+// boot, firmware ready, tunables, then the NHI: DART, control ring 0,
+// root router enumeration, Apple capability, adapters unlocked, cable
+// information written (which trains the link). After that the driver
+// answers hot-plug events on the control channel. Not done yet: the
+// connection manager beyond the root router (enumerating devices behind
+// the link, PCIe/USB3/DP tunnels), and interrupts (rings are polled).
 package acio
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
+	"time"
 
+	"godeep/drivers/apple/asc"
 	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/pmgr"
+	"godeep/drivers/usb4"
 	"godeep/kernel/dev"
-	"godeep/kernel/dma"
-	"godeep/kernel/fdt"
 	"godeep/kernel/mmio"
+	"godeep/kernel/rtkit"
 )
 
-// Compatible strings for Apple ACIO / USB4 host routers.
+// Compatible strings of the host router node.
 const (
-	Compatible     = "apple,t6000-acio"
-	CompatibleBase = "acio"
-
-	IOVABase = 0x1000_0000
-
-	// Standard USB4 NHI MMIO registers (Linux nhi_regs.h).
-	REG_TX_RING_BASE    = 0x00000 // + 16*hop: phys_lo, phys_hi, prod/cons, ring_size
-	REG_RX_RING_BASE    = 0x08000
-	REG_TX_OPTIONS_BASE = 0x19800 // + 32*hop: VALID | RAW
-	REG_RX_OPTIONS_BASE = 0x29800
-	REG_RING_INT_CLEAR  = 0x37800
-	REG_RING_INT_MASK   = 0x38200
-	REG_HOP_COUNT       = 0x39640 // bits [10:0] = max hops/rings
-
-	RING_FLAG_VALID = 1 << 31
-	RING_FLAG_RAW   = 1 << 30
-	DESC_DONE       = 1 << 1
-
-	// USB4 control PDF (Packet Descriptor Field) types.
-	PDFReadReq  uint8 = 1
-	PDFWriteReq uint8 = 2
-	PDFNotify   uint8 = 3
-	PDFHotPlug  uint8 = 5
-
-	ringSize = 32
-	descSize = 16
-	pktSize  = 256
+	Compatible     = "apple,t6000-usb4-acio"
+	CompatibleBase = "apple,t8103-usb4-acio"
 )
 
-// Config is what the board resolves from the device tree.
-type Config struct {
-	DART       uint64
-	DARTStream int
-	Power      []pmgr.Domain
-}
+// "rc" registers and timing (apple.c).
+const (
+	rcM3Ctrl      = 0x0c
+	m3CtrlStart   = 1 << 1
+	rcM3Stat      = 0xa8
+	m3StatState   = 0x7f << 24
+	startRetries  = 5
+	startRetryGap = 100 * time.Millisecond
+	readyTimeout  = 500 * time.Millisecond
+	bootTimeout   = 10 * time.Second // APPLE_CIO_NHI_BOOT_TIMEOUT_MS
+	resetTimeout  = 100 * time.Millisecond
+	pollEvery     = 5 * time.Millisecond
 
-// ConfigFromFDT resolves an apple,t6000-acio node.
-func ConfigFromFDT(n *fdt.Node) (Config, error) {
-	var c Config
-	if iommus, err := n.Refs("iommus", "#iommu-cells"); err == nil && len(iommus) > 0 {
-		if dr := iommus[0].Node.Reg(); len(dr) > 0 {
-			c.DART = dr[0].Base
-			if len(iommus[0].Args) > 0 {
-				c.DARTStream = int(iommus[0].Args[0])
-			}
-		}
-	}
-	doms, err := pmgr.FromFDT(n)
-	if err != nil {
-		return c, err
-	}
-	c.Power = doms
-	return c, nil
-}
+	// IOVABase is where the NHI sees godeep's DMA region through its DART.
+	IOVABase = 0x8000_0000
+)
 
-// ControlPacket is one USB4 control-channel packet.
-type ControlPacket struct {
-	PDF     uint8
-	Payload []byte
-}
+// Host is the published service: one host router.
+type Host struct {
+	req chan cableReq
 
-// Router owns an ACIO NHI controller and its Ring 0 control channel.
-type Router struct {
 	mu       sync.Mutex
-	r        mmio.Regs
-	alloc    *dma.Allocator
+	state    string
+	info     uint32 // the cable information in force (0: off)
+	root     rootRouter
+	starts   int
+	events   []string // the last hot-plug events and notifications
+	lastErr  string
+	dropped  int
 	dartRegs mmio.Regs
-	hops     int
-
-	txDesc, txBuf *dma.Buffer
-	rxDesc, rxBuf *dma.Buffer
-	txProd        uint16
-	rxCons        uint16
-	txPkts        atomic.Uint64
-	rxPkts        atomic.Uint64
 }
 
-// New initializes NHI Ring 0 (control channel) in DMA memory and programs its
-// MMIO ring base and option registers.
-func New(r mmio.Regs, alloc *dma.Allocator) (*Router, error) {
-	if alloc == nil {
-		return nil, errors.New("acio: no DMA allocator")
-	}
-	hops := int(r.Read32(REG_HOP_COUNT) & 0x7ff)
-	if hops == 0 {
-		hops = 12
-	}
-	rt := &Router{r: r, alloc: alloc, hops: hops}
-	var err error
-	if rt.txDesc, err = alloc.Alloc(ringSize*descSize, 4096); err != nil {
-		return nil, err
-	}
-	if rt.txBuf, err = alloc.Alloc(ringSize*pktSize, 4096); err != nil {
-		rt.Close()
-		return nil, err
-	}
-	if rt.rxDesc, err = alloc.Alloc(ringSize*descSize, 4096); err != nil {
-		rt.Close()
-		return nil, err
-	}
-	if rt.rxBuf, err = alloc.Alloc(ringSize*pktSize, 4096); err != nil {
-		rt.Close()
-		return nil, err
-	}
-
-	// Pre-populate RX descriptors pointing at rxBuf slots.
-	for i := 0; i < ringSize; i++ {
-		d := rt.rxDesc.Bytes[i*descSize:]
-		addr := rt.rxBuf.Bus + uint64(i*pktSize)
-		binary.LittleEndian.PutUint64(d[0:], addr)
-		binary.LittleEndian.PutUint32(d[8:], pktSize)
-		binary.LittleEndian.PutUint32(d[12:], 0)
-	}
-
-	// Program TX Ring 0.
-	r.Write32(REG_TX_RING_BASE+0, uint32(rt.txDesc.Bus))
-	r.Write32(REG_TX_RING_BASE+4, uint32(rt.txDesc.Bus>>32))
-	r.Write32(REG_TX_RING_BASE+8, 0)
-	r.Write32(REG_TX_RING_BASE+12, ringSize)
-	r.Write32(REG_TX_OPTIONS_BASE, RING_FLAG_VALID|RING_FLAG_RAW)
-
-	// Program RX Ring 0 (producer at ringSize-1).
-	r.Write32(REG_RX_RING_BASE+0, uint32(rt.rxDesc.Bus))
-	r.Write32(REG_RX_RING_BASE+4, uint32(rt.rxDesc.Bus>>32))
-	r.Write32(REG_RX_RING_BASE+8, uint32(ringSize-1)<<16)
-	r.Write32(REG_RX_RING_BASE+12, uint32(pktSize)<<16|ringSize)
-	r.Write32(REG_RX_OPTIONS_BASE, RING_FLAG_VALID|RING_FLAG_RAW)
-	return rt, nil
+type cableReq struct {
+	info uint32
+	done chan error
 }
 
-// Close disables Ring 0 and frees all DMA ring buffers.
-func (rt *Router) Close() {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if rt.r != nil {
-		rt.r.Write32(REG_TX_OPTIONS_BASE, 0)
-		rt.r.Write32(REG_RX_OPTIONS_BASE, 0)
+// SetCable is typec_thunderbolt_switch_set: info is the Apple
+// cable-information dword (usb4.CableInfo), 0 when the USB4/Thunderbolt
+// partner is gone. It returns once the router is up (or failed and was
+// powered off again) or down. A change from one cable to another without
+// 0 in between is refused and powers the router off, as in Linux.
+func (h *Host) SetCable(ctx context.Context, info uint32) error {
+	r := cableReq{info: info, done: make(chan error, 1)}
+	select {
+	case h.req <- r:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	for _, b := range []*dma.Buffer{rt.txDesc, rt.txBuf, rt.rxDesc, rt.rxBuf} {
-		if b != nil {
-			b.Free()
+	select {
+	case err := <-r.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (h *Host) set(f func(h *Host)) { h.mu.Lock(); f(h); h.mu.Unlock() }
+
+// Devices reports the router for lsdev.
+func (h *Host) Devices() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := []string{fmt.Sprintf("USB4/Thunderbolt host router: %s (started %d times)", h.state, h.starts)}
+	if h.info != 0 {
+		rt := h.root
+		out = append(out, fmt.Sprintf("  cable info %#x; router %04x:%04x USB4 v%d, %d adapters (%d were locked)",
+			h.info, rt.hdr.Vendor, rt.hdr.Device, rt.hdr.USB4Version(), len(rt.ports), rt.locked))
+		for _, p := range rt.ports {
+			out = append(out, fmt.Sprintf("    port %d: %v", p.Number, p.Type))
 		}
 	}
-	rt.txDesc, rt.txBuf, rt.rxDesc, rt.rxBuf = nil, nil, nil, nil
-}
-
-// SendControl posts one USB4 control packet on TX Ring 0 and advances the producer index.
-func (rt *Router) SendControl(pkt ControlPacket) error {
-	if len(pkt.Payload) > pktSize {
-		return fmt.Errorf("acio: packet %d exceeds %d bytes", len(pkt.Payload), pktSize)
+	if h.lastErr != "" {
+		out = append(out, "  last error: "+h.lastErr)
 	}
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	slot := int(rt.txProd)
-	copy(rt.txBuf.Bytes[slot*pktSize:], pkt.Payload)
-	d := rt.txDesc.Bytes[slot*descSize:]
-	binary.LittleEndian.PutUint64(d[0:], rt.txBuf.Bus+uint64(slot*pktSize))
-	binary.LittleEndian.PutUint32(d[8:], uint32(len(pkt.Payload))|uint32(pkt.PDF)<<16)
-	binary.LittleEndian.PutUint32(d[12:], 0)
-	rt.txProd = (rt.txProd + 1) % ringSize
-	rt.r.Write32(REG_TX_RING_BASE+8, uint32(rt.txProd)<<16)
-	rt.txPkts.Add(1)
-	return nil
-}
-
-// PollControl checks RX Ring 0 for one completed inbound USB4 control packet.
-func (rt *Router) PollControl() (ControlPacket, bool) {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	slot := int(rt.rxCons)
-	flags := rt.rxDesc.Load32(slot*descSize + 8)
-	if flags&DESC_DONE == 0 {
-		return ControlPacket{}, false
+	for _, e := range h.events {
+		out = append(out, "  event: "+e)
 	}
-	length := int(flags & 0xfff)
-	if length > pktSize {
-		length = pktSize
+	if h.dropped > 0 {
+		out = append(out, fmt.Sprintf("  %d control frames dropped", h.dropped))
 	}
-	pdf := uint8(flags >> 16 & 0xf)
-	payload := append([]byte(nil), rt.rxBuf.Bytes[slot*pktSize:slot*pktSize+length]...)
-	// Repost RX descriptor.
-	rt.rxDesc.Store32(slot*descSize+8, pktSize)
-	rt.rxCons = (rt.rxCons + 1) % ringSize
-	rt.r.Write32(REG_RX_RING_BASE+8, uint32(rt.rxCons)<<16)
-	rt.rxPkts.Add(1)
-	return ControlPacket{PDF: pdf, Payload: payload}, true
-}
-
-// Devices reports USB4/Thunderbolt NHI status for lsdev.
-func (rt *Router) Devices() []string {
-	out := []string{
-		fmt.Sprintf("Apple ACIO USB4/Thunderbolt NHI (%d hops, Ring 0 active): tx %d pkts, rx %d pkts",
-			rt.hops, rt.txPkts.Load(), rt.rxPkts.Load()),
-	}
-	if rt.dartRegs != nil {
-		if f := dart.Fault(rt.dartRegs); f != "" {
-			out = append(out, "DART fault: "+f)
+	if h.dartRegs != nil && h.info != 0 {
+		if f := dart.Fault(h.dartRegs); f != "" {
+			out = append(out, "  DART fault: "+f)
 		}
 	}
 	return out
 }
 
-// Drivers returns device drivers for Apple ACIO USB4/Thunderbolt controllers.
-func Drivers(regs func(base uint64) mmio.Regs) []dev.Driver {
+// Drivers returns the host router driver for both compatibles.
+func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{driverFor(Compatible, regs), driverFor(CompatibleBase, regs)}
 }
 
-func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
+func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 	return dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
-		if len(d.Reg) == 0 {
-			return errors.New("acio: no registers")
-		}
-		var cfg Config
-		switch c := d.Config.(type) {
+		var c Config
+		switch x := d.Config.(type) {
 		case Config:
-			cfg = c
+			c = x
 		case error:
-			return c
-		case nil:
+			return x
 		default:
-			return fmt.Errorf("acio: unexpected config %T", d.Config)
+			return errors.New("acio: no configuration from the board")
 		}
-		for _, p := range cfg.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
-				return fmt.Errorf("acio: power domain %s: %w", p.Name, err)
+		if d.DMA == nil {
+			return errors.New("acio: the board has no DMA region")
+		}
+		h := &Host{req: make(chan cableReq), state: "off, waiting for a USB4/Thunderbolt cable"}
+		d.Ready(h) // nothing is powered: the port driver asks
+		var s *session
+		defer func() {
+			if s != nil {
+				s.stop(context.Background())
+			}
+		}()
+		tick := time.NewTicker(pollEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-tick.C:
+				if s != nil {
+					s.poll()
+				}
+			case r := <-h.req:
+				var err error
+				switch cur := h.current(); {
+				case r.info == cur:
+				case cur != 0 && r.info != 0:
+					err = fmt.Errorf("acio: cable changed from %#x to %#x without going away; powered off", cur, r.info)
+					s.stop(ctx)
+					s = nil
+				case r.info != 0:
+					s, err = start(ctx, d, regs, c, h, r.info)
+				default:
+					s.stop(ctx)
+					s = nil
+				}
+				if err != nil {
+					h.set(func(h *Host) { h.lastErr = err.Error() })
+					d.Logf("%v", err)
+				}
+				r.done <- err
 			}
 		}
-		alloc := d.DMA
-		var dartRegs mmio.Regs
-		if cfg.DART != 0 && alloc != nil {
-			dartRegs = regs(cfg.DART)
-			base, size := alloc.Region()
-			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
-			if err != nil {
-				return fmt.Errorf("acio: dart build: %w", err)
-			}
-			defer dt.Free()
-			if err := dart.Attach(dartRegs, cfg.DARTStream, dt); err != nil {
-				return fmt.Errorf("acio: dart attach: %w", err)
-			}
-			alloc = alloc.Translated(IOVABase)
-		}
-		rt, err := New(regs(d.Reg[0].Base), alloc)
-		if err != nil {
-			return err
-		}
-		defer rt.Close()
-		rt.dartRegs = dartRegs
-		d.Ready(rt)
-		<-ctx.Done()
-		return nil
 	}}
+}
+
+func (h *Host) current() uint32 { h.mu.Lock(); defer h.mu.Unlock(); return h.info }
+
+// session is one cable's worth of a running router.
+type session struct {
+	h       *Host
+	regs    func(uint64) mmio.Regs64
+	c       Config
+	cancel  context.CancelFunc // stops the mailbox and RTKit goroutines
+	rk      *rtkit.RTKit
+	tables  *dart.Tables
+	tx, rx  *ring
+	ctl     *ctl
+	powered bool
+}
+
+// start is apple_cio_start followed by apple_nhi_probe. On failure it
+// undoes what it did, ending with the power off.
+func start(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs64, c Config, h *Host, info uint32) (s *session, err error) {
+	h.set(func(h *Host) { h.state, h.lastErr = "starting", ""; h.starts++ })
+	s = &session{h: h, regs: regs, c: c}
+	defer func() {
+		if err != nil {
+			s.stop(ctx)
+			h.set(func(h *Host) { h.state = "off (start failed), waiting for a cable" })
+			s = nil
+		}
+	}()
+	step := func(what string) { h.set(func(h *Host) { h.state = "starting: " + what }) }
+
+	step("power")
+	s.powered = true // from here on, stop powers it off
+	for _, p := range c.Power {
+		if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+			return s, fmt.Errorf("acio: power domain %s: %w", p.Name, err)
+		}
+	}
+	step("CIO reset")
+	var rerr error
+	for i := 0; i < startRetries; i++ {
+		if rerr = deassertReset(ctx, regs(c.ResetCtl), c.ResetID); rerr == nil {
+			break
+		}
+		if err := sleep(ctx, startRetryGap); err != nil {
+			return s, err
+		}
+	}
+	if rerr != nil {
+		return s, fmt.Errorf("acio: block failed to start: %w", rerr)
+	}
+
+	step("M3 firmware")
+	rc := regs(c.RC)
+	mmio.Modify(rc, rcM3Ctrl, 0, m3CtrlStart)
+	mb := asc.NewM3(regs(c.Mailbox))
+	sctx, cancel := context.WithCancel(ctx)
+	s.cancel = cancel
+	d.Proc.Go(func(context.Context) { mb.Run(sctx, nil) })
+	s.rk = rtkit.New("acio", mb, nil, nil) // buffers live in ACIO's SRAM: the firmware names them
+	d.Proc.Go(func(context.Context) { s.rk.Run(sctx) })
+	bctx, bcancel := context.WithTimeout(ctx, bootTimeout)
+	defer bcancel()
+	if err := s.rk.Boot(bctx); err != nil {
+		return s, fmt.Errorf("acio: M3 RTKit boot: %w (%s; LSTX %#x, FW state %#x)", err, mb.Diag(), rc.Read32(rcM3Ctrl), rc.Read32(rcM3Stat))
+	}
+	deadline := time.Now().Add(readyTimeout)
+	for rc.Read32(rcM3Stat)&m3StatState == 0 {
+		if time.Now().After(deadline) {
+			return s, fmt.Errorf("acio: M3 firmware never ready (FW state %#x)", rc.Read32(rcM3Stat))
+		}
+		if err := sleep(ctx, 100*time.Microsecond); err != nil {
+			return s, err
+		}
+	}
+	apply(rc, c.RCTunables)
+
+	// The NHI and its DART are on the bus now.
+	step("NHI")
+	nhi, pdf := regs(c.NHI), regs(c.PDF)
+	apply(nhi, c.NHITunables)
+	if hops := int(nhi.Read32(nhiHopCount) & 0x3ff); hops != c.Rings {
+		return s, fmt.Errorf("acio: NHI has %d hops, the tree %d ring interrupts", hops, c.Rings)
+	}
+	base, size := d.DMA.Region()
+	if s.tables, err = dart.Build(d.DMA, base, size&^(dart.PageSize-1), IOVABase); err != nil {
+		return s, fmt.Errorf("acio: DART tables: %w", err)
+	}
+	dr := regs(c.DART)
+	for _, st := range c.Streams {
+		if err := dart.Attach(dr, st, s.tables); err != nil {
+			return s, fmt.Errorf("acio: DART stream %d: %w", st, err)
+		}
+	}
+	h.set(func(h *Host) { h.dartRegs = dr })
+	alloc := d.DMA.Translated(IOVABase)
+	nhi.Write32(nhiIRQEnable, 0) // polled
+	if s.tx, err = newRing(nhi, pdf, alloc, true, 0, usb4.CtlRingFrames); err != nil {
+		return s, err
+	}
+	if s.rx, err = newRing(nhi, pdf, alloc, false, 0, usb4.CtlRingFrames); err != nil {
+		return s, err
+	}
+	s.ctl = &ctl{tx: s.tx, rx: s.rx, events: s.event}
+
+	step("root router")
+	rt, err := s.ctl.bringUp(ctx, info)
+	if err != nil {
+		return s, fmt.Errorf("acio: %w%s", err, s.faults())
+	}
+	h.set(func(h *Host) {
+		h.info, h.root = info, rt
+		h.state = fmt.Sprintf("up, %s", describe(info))
+	})
+	return s, nil
+}
+
+// poll answers what arrived on the control channel since the last tick.
+func (s *session) poll() {
+	if s.ctl == nil {
+		return
+	}
+	s.ctl.poll(nil)
+	s.h.set(func(h *Host) { h.dropped = s.ctl.bad })
+}
+
+func (s *session) event(p usb4.Packet) {
+	var e string
+	switch {
+	case p.Type == usb4.PktEvent && p.Plug < 0:
+		e = fmt.Sprintf("unplug at router %#x port %d", uint64(p.Route), p.Port)
+	case p.Type == usb4.PktEvent:
+		e = fmt.Sprintf("plug at router %#x port %d (not enumerated: no connection manager yet)", uint64(p.Route), p.Port)
+	case p.Type == usb4.PktXDomainReq:
+		e = fmt.Sprintf("XDomain request from %#x (another host; not answered)", uint64(p.Route))
+	default:
+		e = fmt.Sprintf("%v from router %#x port %d", p.Err, uint64(p.Route), p.Port)
+	}
+	s.h.set(func(h *Host) {
+		h.events = append(h.events, e)
+		if len(h.events) > 8 {
+			h.events = h.events[1:]
+		}
+	})
+}
+
+func (s *session) faults() string {
+	if f := dart.Fault(s.regs(s.c.DART)); f != "" {
+		return "; DART fault: " + f
+	}
+	return ""
+}
+
+// stop is apple_cio_stop: rings off, firmware off, power off. The NHI
+// and its DART are gone from the bus after this, so nothing may touch
+// them.
+func (s *session) stop(ctx context.Context) {
+	if s == nil {
+		return
+	}
+	if s.tx != nil {
+		s.tx.stop()
+	}
+	if s.rx != nil {
+		s.rx.stop()
+	}
+	if s.rk != nil {
+		sctx, cancel := context.WithTimeout(ctx, time.Second)
+		if err := s.rk.SetAPPower(sctx, rtkit.PwrOff); err == nil {
+			s.rk.SetIOPPower(sctx, rtkit.PwrOff)
+		}
+		cancel()
+	}
+	if s.cancel != nil {
+		s.cancel()
+	}
+	if s.tables != nil {
+		s.tables.Free()
+	}
+	if s.powered {
+		for i := len(s.c.Listed) - 1; i >= 0; i-- {
+			p := s.c.Listed[i]
+			pmgr.Off(ctx, s.regs(p.Addr), p)
+		}
+	}
+	s.h.set(func(h *Host) {
+		h.info, h.root, h.dartRegs = 0, rootRouter{}, nil
+		h.state = "off, waiting for a USB4/Thunderbolt cable"
+	})
+}
+
+// deassertReset is t6000_cio_deassert: wait for a reconfiguration in
+// flight (advisory), request this port's bit, wait for busy to clear.
+// The register is shared by every port; writing a request bit sets the
+// port's busy bit until the block is up. It can't be asserted again
+// except by cutting power.
+func deassertReset(ctx context.Context, r mmio.Regs, id int) error {
+	busy := uint32(1) << (16 + id)
+	waitIdle(ctx, r, busy) // a warning in Linux
+	r.Write32(0, 1<<id)
+	if !waitIdle(ctx, r, busy) {
+		return fmt.Errorf("CIO reset %d still busy (%#x)", id, r.Read32(0))
+	}
+	return nil
+}
+
+func waitIdle(ctx context.Context, r mmio.Regs, busy uint32) bool {
+	deadline := time.Now().Add(resetTimeout)
+	for r.Read32(0)&busy != 0 {
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return false
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
+	return true
+}
+
+func apply(r mmio.Regs, ts []Tunable) {
+	for _, t := range ts {
+		mmio.Modify(r, uint64(t.Off), t.Mask, t.Val) // apple_tunable_apply
+	}
+}
+
+func describe(info uint32) string {
+	s := "USB4"
+	if info&usb4.CableTBT23 != 0 {
+		s = "Thunderbolt 3"
+	}
+	if info&usb4.Cable20Gbps != 0 {
+		s += ", 20 Gb/s lanes"
+	}
+	if info&usb4.CableActive != 0 {
+		s += ", active cable"
+	}
+	if info&usb4.CableReversed != 0 {
+		s += ", plug flipped"
+	}
+	return s
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }

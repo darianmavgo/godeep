@@ -47,16 +47,16 @@ func TestSafeTurnsOnPCIe(t *testing.T) {
 		args string
 		held bool
 	}{
-		{"", true},                          // normal boot: pcie opt-in
+		{"", false},                         // normal boot: on by default, as Linux
 		{"godeep.safe", false},              // safe mode: on for Wi-Fi
 		{"godeep.safe godeep.nopcie", true}, // no* wins
 		{"godeep.pcie", false},
 	} {
-		if got := featureHeldSafe(c.args, "pcie", "godeep.pcie", true); got != c.held {
+		if got := featureHeldSafe(c.args, "pcie", "godeep.pcie", true, true); got != c.held {
 			t.Errorf("%q: held = %v, want %v", c.args, got, c.held)
 		}
 	}
-	if !featureHeldSafe("godeep.safe", "agx", "godeep.agx", false) {
+	if !featureHeldSafe("godeep.safe", "agx", "godeep.agx", false, false) {
 		t.Error("safe mode turned on agx")
 	}
 }

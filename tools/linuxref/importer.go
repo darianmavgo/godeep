@@ -22,6 +22,7 @@ var importable = map[string]bool{
 	"alsa-cards.txt": true, "alsa-controls.txt": true, "drm-modes.txt": true, "drm.txt": true, "backlight.txt": true,
 	"input-devices.txt": true, "wifi-dmesg.txt": true, "iw.txt": true, "bluetooth.txt": true,
 	"nvme-id-ctrl.txt": true, "nvme-smart.txt": true, "command.out": true,
+	"tbt-plugged.txt": true, "tbt-unplugged.txt": true, // scenarios.sh thunderbolt (tbt.sh)
 }
 
 // importAll copies every capture in from that isn't in to yet, sanitized,

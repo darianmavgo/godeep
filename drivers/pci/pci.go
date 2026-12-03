@@ -315,6 +315,8 @@ func (s *scanner) bus(b int) (int, error) {
 				short = "bridge"
 			} else if f.Vendor == 0x14e4 && f.Device == 0x4433 {
 				short = "wlan" // BCM4387; drivers/broadcom/brcmfmac
+			} else if f.Vendor == 0x14e4 && f.Device == 0x5f71 {
+				short = "bt" // BCM4387's Bluetooth function (same class as its Wi-Fi)
 			}
 			f.Name = fmt.Sprintf("%s%d", short, s.counts[short])
 			s.counts[short]++
@@ -506,7 +508,11 @@ func Publish(d *dev.Device, fns []*Function, dmaAlloc *dma.Allocator, msi MSI) [
 		if f.Bridge || f.Class>>8 == 0x0600 || f.Class>>8 == 0x0604 { // bridges and the host bridge itself
 			continue
 		}
-		n := dev.Node{Name: f.Name, Compatible: f.Compatible(), Config: f}
+		compat := f.Compatible()
+		if id := fmt.Sprintf("pci%04x,%04x", f.Vendor, f.Device); dev.HasDriver(id) {
+			compat = id // a driver for this exact device (one of several functions sharing a class)
+		}
+		n := dev.Node{Name: f.Name, Compatible: compat, Config: f}
 		for _, b := range f.BARs {
 			if b.Size != 0 {
 				n.Reg = append(n.Reg, dev.Range{Base: b.CPU, Size: b.Size})

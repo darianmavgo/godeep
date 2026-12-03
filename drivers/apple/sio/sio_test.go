@@ -3,6 +3,7 @@ package sio
 import (
 	"testing"
 
+	"godeep/drivers/apple/dart"
 	"godeep/kernel/fdt"
 )
 
@@ -94,10 +95,10 @@ func TestConfigFromFDT(t *testing.T) {
 	if c.CPU != 0x39bc00000 || c.Mailbox != 0x39bc08000 {
 		t.Fatalf("Config = %+v", c)
 	}
-	if len(c.DARTs) != 2 || c.DARTs[0] != (DART{Base: 0x39b004000}) || c.DARTs[1] != (DART{Base: 0x39b008000}) {
+	if len(c.DARTs) != 2 || c.DARTs[0] != (dart.Stream{Base: 0x39b004000}) || c.DARTs[1] != (dart.Stream{Base: 0x39b008000}) {
 		t.Errorf("DARTs = %+v", c.DARTs)
 	}
-	want := []Region{{Phys: 0x10001620000, Bus: 0x200000, Size: 0x1c000}, {Phys: 0x103d9e64000, Bus: 0x30000, Size: 0x4000}}
+	want := []dart.Region{{Phys: 0x10001620000, Bus: 0x200000, Size: 0x1c000}, {Phys: 0x103d9e64000, Bus: 0x30000, Size: 0x4000}}
 	if len(c.Firmware) != len(want) || c.Firmware[0] != want[0] || c.Firmware[1] != want[1] {
 		t.Errorf("Firmware = %+v, want %+v", c.Firmware, want)
 	}

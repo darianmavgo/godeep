@@ -52,6 +52,10 @@ func (p *Partition) WriteBlocks(ctx context.Context, lba uint64, b []byte) error
 // touches are read (if not cached), changed and written back, and the cache
 // keeps the new contents, so later reads see the write. Implements
 // io.WriterAt.
+// Sync flushes the device's write cache (Flush): every write so far is on
+// stable media when it returns nil.
+func (r *Reader) Sync() error { return Flush(r.ctx, r.d) }
+
 func (r *Reader) WriteAt(p []byte, off int64) (int, error) {
 	w, ok := r.d.(Writer)
 	if !ok || !Writable(r.d) {

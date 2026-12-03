@@ -32,7 +32,7 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | Watchdog, `reboot` | `drivers/apple/wdt` | ✅ 11-26 | |
 | SPMI, keyboard backlight | `drivers/apple/{spmi,fpwm}` | ✅ 11-26 (ready) | `kbdlight` not exercised |
 | Desktop: wm, workspaces, terminals, bar, fonts, emoji | `kernel/wm`, `apps/sh/desktop.go` | ✅ 12-01 | today's menu/Tab/`clear`/UTF-8 changes not yet run natively |
-| Safe mode (`make native SAFE=1`), `enable NAME` | `board/applem1/safemode.go`, `features.go` | ✅ 12-01 | feature list trimmed 12-01, not yet run |
+| Safe mode (`make native SAFE=1`), `enable NAME` | `board/applem1/safemode.go`, `features.go` | ✅ 12-01 | 12-03: defaults follow Linux's bindings on this Mac: dcp, pcie, isp, ane on at boot (godeep.noNAME keeps one off); smp and agx stay off (known to break the boot); acio binds too but powers nothing without a USB4/Thunderbolt cable. Not yet booted this way |
 | **More cores (SMP)** | `board/applem1/smp*.go` | ✗ 12-01 | per-core IRQ stack (TPIDR_EL1) fix built 12-01, unverified |
 | **Interrupts (AIC2)** | `drivers/apple/aic` | ◐ | events polled every 1 ms; no IRQ/FIQ exceptions yet |
 | **RTKit coprocessors (ASC mailbox)** | `drivers/apple/asc`, `kernel/rtkit` | ✗ | the common failure under SMC and the SSD. 12-01: endpoint-map reply bug fixed (explains the SSD's stall), unverified; mailboxes now trace their last 16 messages into the error |
@@ -43,12 +43,13 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | USB-C gadget (the Mac as a network adapter for another computer) | `drivers/apple/dwc3/gadget.go` | ◐ | |
 | Network stack, DHCP, sshd, SFTP, debug server (`godeep.debughost` → `tools/logrecv`) | `net/netstack`, `apps/sshd`, `kernel/debugd.go` | ◐ | works on Parallels; needs a NIC on the Mac |
 | Debug UART | `drivers/apple/uart` | ◐ | |
-| PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ◐ | firmware not embedded; driver only probes (`WiFi.md`) |
+| PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ◐ | Wi-Fi: driver only probes (`WiFi.md`). Bluetooth: `btbcm` (port of `hci_bcm4377.c`, 2026-12-03) is not tested against the real controller yet; needs a native boot (pcie and bt0 start by default; autorun's `bt` loads the bonds). The host stack above it is tested against this controller through Linux |
 | Display coprocessor (DCP): brightness, vsync, page flips | `drivers/apple/dcp` | ◐ off | `enable dcp` |
 | Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working. SIO ✗ 12-02 "no HELLO"; rewritten 12-02 after Linux's apple-sio.c and its trace on this Mac (cold boot, firmware regions in both DARTs, real message layout, params, shared buffer), not tested on the Mac yet; SIO DMA transfers not implemented |
 | Temperature sensors, DP→HDMI bridge, media engines | `drivers/apple/{tmp103,dp855,media}` | ◐ on | |
 | GPU (AGX) | `drivers/apple/agx` | ✗ 12-01 | handoff crash; off (`enable agx`) |
-| Thunderbolt (ACIO), camera (ISP), Neural Engine | `drivers/apple/{acio,isp,ane}` | ◐ off | |
+| Thunderbolt/USB4 host routers (ACIO) | `drivers/apple/acio`, `drivers/usb4`, `drivers/apple/dwc3` (PHY USB4 mode, CD321x data status) | ◐ | 12-03 rewritten after Linux's `thunderbolt/apple.c`: binds `apple,t6000-usb4-acio` as acio0..2, powered only while its port reports a USB4/TB3 partner; per cable: PHY USB4 mode → power → CIO reset → M3 RTKit (M3 mailbox) → tunables → NHI DART + control ring 0 → root router enumerated, Apple cable info written. Protocol (packets, CRC32C, DROM, cable info) host-tested, incl. this Mac's DROMs; config tested on this Mac's real DTB. **Not tested against real ACIO; needs a USB4 or Thunderbolt device on a port, and there is none here (12-03): parked.** With a plain USB device the port reads the CD321x and stays on USB, as Linux does (checked live on Omarchy 12-03). Missing: connection manager past the root router (no devices, no PCIe/USB3/DP tunnels), pinctrl, interrupts (polled) |
+| Camera (ISP), Neural Engine | `drivers/apple/{isp,ane}` | ◐ | |
 | Touch ID / SEP, NOR flash | — | won't build | |
 
 ## 3. What "complete" means
@@ -104,8 +105,8 @@ SMC notifications (power button, lid, AC), battery percent in the bar, `kbdlight
 
 ### Phase 5: network without cables
 
-1. Wi-Fi: SMC GPIO powers the slot → `enable pcie` → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi.
-2. Then `pcie` on by default, Bluetooth HCI up, SD reader.
+1. Wi-Fi: SMC GPIO powers the slot → pcie (on by default) → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi.
+2. Then Bluetooth HCI up (pcie is on by default since 12-03), SD reader.
 
 ### Phase 6: display (DCP)
 

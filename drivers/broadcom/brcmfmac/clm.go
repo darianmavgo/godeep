@@ -5,15 +5,19 @@ import (
 	"encoding/binary"
 )
 
-// Regulatory download, the chunked iovar Linux brcmfmac uses after the
-// firmware is running (firmware.c: DL_BEGIN / DL_END, dload_type CLM).
+// Blob download (CLM, TxCap, calibration), the chunked iovar Linux
+// brcmfmac uses after the firmware is running (common.c brcmf_c_download,
+// fwil_types.h): every chunk carries the downloader version in the flag's
+// top nibble, dload_type CLM whatever the blob, and crc 0.
 const (
-	dlBegin   = 0x0002
-	dlEnd     = 0x0004
-	blobChunk = 1024
+	dlBegin      = 0x0002
+	dlEnd        = 0x0004
+	dlHandlerVer = 1 << 12 // DLOAD_HANDLER_VER << DLOAD_FLAG_VER_SHIFT
+	blobChunk    = 1400    // MAX_CHUNK_LEN
 
-	BlobCLM   uint16 = 2
-	BlobTxCap uint16 = 3
+	BlobCLM uint16 = 2 // DL_TYPE_CLM: Linux sends it for every blob
+	// BlobTxCap was 3; Linux has no such type and sends CLM for txcap too.
+	BlobTxCap = BlobCLM
 )
 
 // LoadBlob downloads blob through iovar in blobChunk pieces. An empty blob
@@ -43,26 +47,10 @@ func (w *Device) LoadBlob(ctx context.Context, iovar string, kind uint16, blob [
 
 func encodeBlobChunk(flag, kind uint16, data []byte) []byte {
 	b := make([]byte, 12+len(data))
-	binary.LittleEndian.PutUint16(b[0:], flag)
+	binary.LittleEndian.PutUint16(b[0:], flag|dlHandlerVer)
 	binary.LittleEndian.PutUint16(b[2:], kind)
 	binary.LittleEndian.PutUint32(b[4:], uint32(len(data)))
-	binary.LittleEndian.PutUint32(b[8:], ieeeCRC(data))
+	binary.LittleEndian.PutUint32(b[8:], 0) // crc: Linux sends 0
 	copy(b[12:], data)
 	return b
-}
-
-// ieeeCRC is the IEEE CRC the firmware checks on a download chunk.
-func ieeeCRC(data []byte) uint32 {
-	var c uint32 = 0xffffffff
-	for _, b := range data {
-		c ^= uint32(b)
-		for i := 0; i < 8; i++ {
-			if c&1 != 0 {
-				c = (c >> 1) ^ 0xedb88320
-			} else {
-				c >>= 1
-			}
-		}
-	}
-	return ^c
 }

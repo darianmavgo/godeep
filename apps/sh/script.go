@@ -3,6 +3,7 @@ package sh
 import (
 	"bufio"
 	"context"
+	"embed"
 	"errors"
 	"fmt"
 	"io"
@@ -210,7 +211,7 @@ func needsLegacy(line string) bool {
 		first = t[:i]
 	}
 	switch first {
-	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "help", "nc", "ping", "enable":
+	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "micro", "help", "nc", "ping", "enable":
 		return true
 	}
 	return false
@@ -293,17 +294,21 @@ func runItem(ctx context.Context, env Env, p *proc.Proc, it item) error {
 
 func init() {
 	for name, b := range map[string]builtin{
-		"set":    {"set: shell variables (NAME=VALUE sets one, $NAME uses it)", setCmd},
-		"unset":  {"unset NAME...: forget shell variables", unset},
-		"source": {"source VOLUME:PATH [ARGS...]: run a script in this shell ($1.. are ARGS; also: . FILE)", source},
-		".":      {"same as source", source},
-		"jobs":   {"background jobs (started with &)", jobs},
-		"wait":   {"wait [%N|PID...]: wait for background jobs (all by default); ^C stops waiting", waitCmd},
-		"fg":     {"fg [%N|PID]: wait for a job in the foreground; ^C kills it (it gets no terminal input)", fg},
-		"true":   {"succeed", func(context.Context, Env, *proc.Proc, []string) error { return nil }},
-		"false":  {"fail (status 1)", func(context.Context, Env, *proc.Proc, []string) error { return statusErr(1) }},
-		"test":   {"test EXPR: -e/-f/-d VOLUME:PATH, -n/-z S, S = S, S != S, N -eq/-ne/-lt/-le/-gt/-ge N, ! EXPR", testCmd},
-		"[":      {"[ EXPR ]: test", bracket},
+		"set":     {"set: shell variables (NAME=VALUE sets one, $NAME uses it)", setCmd},
+		"unset":   {"unset NAME...: forget shell variables", unset},
+		"source":  {"source VOLUME:PATH [ARGS...]: run a script in this shell ($1.. are ARGS; also: . FILE); a bare NAME is one built into the image (scripts)", source},
+		"scripts": {"the scripts built into the image (run one with its name or source NAME)", scriptsCmd},
+		"nextboot": {"nextboot [NETWORK PASSPHRASE]: the native-boot checklist (SSD, SMC, Wi-Fi, display), saving to GODEEPDATA:godeep/", func(ctx context.Context, env Env, p *proc.Proc, args []string) error {
+			return source(ctx, env, p, append([]string{"nextboot"}, args...))
+		}},
+		".":     {"same as source", source},
+		"jobs":  {"background jobs (started with &)", jobs},
+		"wait":  {"wait [%N|PID...]: wait for background jobs (all by default); ^C stops waiting", waitCmd},
+		"fg":    {"fg [%N|PID]: wait for a job in the foreground; ^C kills it (it gets no terminal input)", fg},
+		"true":  {"succeed", func(context.Context, Env, *proc.Proc, []string) error { return nil }},
+		"false": {"fail (status 1)", func(context.Context, Env, *proc.Proc, []string) error { return statusErr(1) }},
+		"test":  {"test EXPR: -e/-f/-d VOLUME:PATH, -n/-z S, S = S, S != S, N -eq/-ne/-lt/-le/-gt/-ge N, ! EXPR", testCmd},
+		"[":     {"[ EXPR ]: test", bracket},
 	} {
 		builtins[name] = b
 	}
@@ -333,6 +338,27 @@ func unset(_ context.Context, env Env, _ *proc.Proc, args []string) error {
 
 const maxSourceDepth = 16
 
+// Scripts built into the image (apps/sh/scripts/NAME.sh), run by NAME:
+// they work before, or without, any disk.
+//
+//go:embed scripts/*.sh
+var builtinScripts embed.FS
+
+func builtinScript(name string) ([]byte, error) {
+	if strings.ContainsAny(name, ":/") {
+		return nil, fs.ErrNotExist
+	}
+	return builtinScripts.ReadFile("scripts/" + name + ".sh")
+}
+
+func scriptsCmd(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
+	ents, _ := builtinScripts.ReadDir("scripts")
+	for _, e := range ents {
+		fmt.Fprintln(env.out(), strings.TrimSuffix(e.Name(), ".sh"))
+	}
+	return nil
+}
+
 // source runs a script line by line in this shell: its variables are the
 // shell's; $0 is the file, $1... the arguments. It stops at ^C (or when
 // killed) and returns the last line's status.
@@ -340,14 +366,16 @@ func source(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: source VOLUME:PATH [ARGS...]")
 	}
-	f, err := openIn(ctx, env, args[0])
+	b, err := builtinScript(args[0])
 	if err != nil {
-		return err
-	}
-	defer f.Close()
-	b, err := io.ReadAll(ctxReader{ctx, f})
-	if err != nil {
-		return err
+		f, err := openIn(ctx, env, args[0])
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		if b, err = io.ReadAll(ctxReader{ctx, f}); err != nil {
+			return err
+		}
 	}
 	sh := env.Sh
 	sh.mu.Lock()

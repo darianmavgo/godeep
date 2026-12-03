@@ -12,10 +12,12 @@ package kernel
 // one PASS/FAIL/SKIP line per subsystem, with the reason under each failure
 // (TestRTKit carries the SMC's and SSD's last mailbox messages), into the
 // kernel log too, so one photo, dmesg or log.txt covers the boot
-// (docs/mac/NativeMac.md, Phase 0). `enable` lists what the board left off.
+// (docs/mac/NativeMac.md, Phase 0). `enable` lists what the board left off;
+// `bt` loads the Bluetooth bonds from GODEEPDATA.
 // Init then starts the desktop unless godeep.nodesktop is in the bootargs.
 var NativeAutorun = []string{
 	"lsdev", "ps", "mem", "uptime", "sleep 5",
 	"lsdev idle watchdog hid usb nvme smc rtc kbdlight",
 	"selftest", "enable",
+	"bt", // Bluetooth status; loads the saved bonds, so bonded mice reconnect
 }

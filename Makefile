@@ -274,12 +274,20 @@ native:
 	@$(MAKE) -s test
 	@$(MAKE) -s image BOARD=applem1
 	@echo "built $(KERNEL_BIN)/godeep-applem1.img"
+ifeq ($(shell uname -s),Linux)
+	sh tools/omarchy/native.sh $(if $(DRY),-n) $(if $(SAFE),-s) $(if $(REBOOT),-r) -b "$(strip $(if $(DEBUG),godeep.debug) $(BOOTARGS))"
+else
 	BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(if $(DEBUG),godeep.debug) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+endif
 
 install:
 ifeq ($(filter native,$(MAKECMDGOALS)),)
 	@test -f $(KERNEL_BIN)/godeep-applem1.img || $(MAKE) -s image BOARD=applem1
+ifeq ($(shell uname -s),Linux)
+	@sh tools/omarchy/native.sh $(if $(DRY),-n) $(if $(SAFE),-s) $(if $(REBOOT),-r) -b "$(strip $(BOOTARGS))"
+else
 	@BOOTARGS="$(strip $(if $(SAFE),godeep.safe) $(BOOTARGS))" tools/godeep-partition.sh install --yes $(if $(DRY),--dry-run)
+endif
 else
 	@:
 endif

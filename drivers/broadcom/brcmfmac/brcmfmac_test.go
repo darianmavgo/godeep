@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"hash/crc32"
 	"os"
 
 	"testing"
@@ -103,10 +102,11 @@ func TestLoadFirmwareOptional(t *testing.T) {
 func TestBlobChunkHeader(t *testing.T) {
 	data := []byte{1, 2, 3, 4}
 	b := encodeBlobChunk(dlBegin|dlEnd, BlobCLM, data)
-	if binary.LittleEndian.Uint16(b[0:]) != dlBegin|dlEnd || binary.LittleEndian.Uint16(b[2:]) != BlobCLM {
+	// Linux: flag | DLOAD_HANDLER_VER<<12, type DL_TYPE_CLM (2), crc 0
+	if binary.LittleEndian.Uint16(b[0:]) != 0x1006 || binary.LittleEndian.Uint16(b[2:]) != 2 {
 		t.Fatalf("flags/type = %x", b[:4])
 	}
-	if binary.LittleEndian.Uint32(b[4:]) != uint32(len(data)) || binary.LittleEndian.Uint32(b[8:]) != crc32.ChecksumIEEE(data) {
+	if binary.LittleEndian.Uint32(b[4:]) != uint32(len(data)) || binary.LittleEndian.Uint32(b[8:]) != 0 {
 		t.Fatalf("len/crc header = %x", b[:12])
 	}
 	if !bytes.Equal(b[12:], data) {
@@ -145,4 +145,27 @@ func TestSendBeforeAssociation(t *testing.T) {
 	if _, ok := any(unbooted{w}).(netdev.NIC); ok || nic.MTU() != 1500 {
 		t.Fatal("unbooted must not be a NIC")
 	}
+}
+
+// Linux brcmf_alloc_rtlv for the random seed: footer {0x100, 0xfeedc0de}
+// in the 8 bytes below the NVRAM, the 256 seed bytes below the footer.
+func TestSeedFooter(t *testing.T) {
+	footerAt, footer, seedAt := seedFooter(0x7c0000)
+	if footerAt != 0x7bfff8 || seedAt != 0x7bfef8 {
+		t.Fatalf("footer at %#x, seed at %#x", footerAt, seedAt)
+	}
+	if binary.LittleEndian.Uint32(footer[0:]) != 0x100 || binary.LittleEndian.Uint32(footer[4:]) != 0xfeedc0de {
+		t.Fatalf("footer = %x", footer)
+	}
+	if ramBaseFor(t, 0x4387) != 0x740000 || !needsSeed(0x4387) {
+		t.Fatal("BCM4387: RAM base 0x740000 and a seed, as Linux")
+	}
+}
+
+func ramBaseFor(t *testing.T, chip uint16) uint32 {
+	b, ok := ramBase(chip)
+	if !ok {
+		t.Fatalf("no RAM base for %#x", chip)
+	}
+	return b
 }

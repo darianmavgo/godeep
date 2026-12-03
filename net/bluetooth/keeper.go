@@ -1,0 +1,308 @@
+package bluetooth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"time"
+)
+
+// UseStore loads the bonds in s (once per store) and saves to s from now
+// on; bonded devices are then reconnected whenever they advertise.
+func (h *Host) UseStore(ctx context.Context, s BondStore) error {
+	h.mu.Lock()
+	same := h.store == s
+	h.mu.Unlock()
+	if same {
+		return nil
+	}
+	bonds, err := s.Load(ctx)
+	if err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.store = s
+	for i := range bonds {
+		b := bonds[i]
+		a, err := b.address()
+		if err != nil {
+			continue
+		}
+		h.bonds[a] = &b
+	}
+	h.mu.Unlock()
+	h.kick()
+	return nil
+}
+
+// HasStore reports whether UseStore has been given a store.
+func (h *Host) HasStore() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.store != nil
+}
+
+// Bonds lists the bonds.
+func (h *Host) Bonds() []Bond {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []Bond
+	for _, b := range h.bonds {
+		out = append(out, *b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Addr < out[j].Addr })
+	return out
+}
+
+// AddBond adds or replaces a bond (an import) and saves.
+func (h *Host) AddBond(ctx context.Context, b Bond) error {
+	a, err := b.address()
+	if err != nil {
+		return err
+	}
+	if _, err := b.key(); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.bonds[a] = &b
+	h.mu.Unlock()
+	h.kick()
+	return h.save(ctx)
+}
+
+// Forget removes a bond, disconnecting the device.
+func (h *Host) Forget(ctx context.Context, peer Addr) error {
+	h.mu.Lock()
+	var found bool
+	for a := range h.bonds {
+		if a.B == peer.B {
+			delete(h.bonds, a)
+			found = true
+		}
+	}
+	h.mu.Unlock()
+	if !found {
+		return fmt.Errorf("bluetooth: %s isn't bonded", peer)
+	}
+	h.kick()
+	if c := h.connTo(peer); c != nil {
+		c.Disconnect(ctx)
+	}
+	return h.save(ctx)
+}
+
+func (h *Host) save(ctx context.Context) error {
+	h.mu.Lock()
+	s := h.store
+	var bs []Bond
+	for _, b := range h.bonds {
+		bs = append(bs, *b)
+	}
+	h.mu.Unlock()
+	if s == nil {
+		return errors.New("bluetooth: no bond store (bonds last until reboot)")
+	}
+	sort.Slice(bs, func(i, j int) bool { return bs[i].Addr < bs[j].Addr })
+	return s.Save(ctx, bs)
+}
+
+func (h *Host) bondFor(peer Addr) *Bond {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for a, b := range h.bonds {
+		if a.B == peer.B {
+			return b
+		}
+	}
+	return nil
+}
+
+// kick makes autoconnect start over (the bond list changed, or someone
+// needs the initiator).
+func (h *Host) kick() {
+	h.mu.Lock()
+	cancel := h.cancelIni
+	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// keeper keeps bonded devices connected: the controller's accept list
+// holds the bonded addresses, and one LE Create Connection waits for
+// whichever of them advertises (a mouse does when it's moved).
+func (h *Host) keeper(ctx context.Context) {
+	for ctx.Err() == nil {
+		var want []Addr
+		h.mu.Lock()
+		for a := range h.bonds {
+			connected := false
+			for _, c := range h.conns {
+				if c.Peer.B == a.B {
+					connected = true
+				}
+			}
+			if !connected {
+				want = append(want, a)
+			}
+		}
+		ictx, cancel := context.WithCancel(ctx)
+		h.cancelIni = cancel
+		h.mu.Unlock()
+		if len(want) == 0 {
+			select { // until a bond appears or a connection drops
+			case <-ictx.Done():
+			case <-time.After(2 * time.Second):
+			}
+			cancel()
+			continue
+		}
+		c, err := h.connectAcceptList(ictx, want)
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
+				h.cfg.Logf("bluetooth: autoconnect: %v", err)
+				sleep(ctx, 2*time.Second)
+			}
+			continue
+		}
+		if err := h.attach(ctx, c, ""); err != nil {
+			h.cfg.Logf("bluetooth: %s: %v", c.Peer, err)
+			c.Disconnect(ctx)
+			sleep(ctx, 2*time.Second)
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+func (h *Host) connectAcceptList(ctx context.Context, peers []Addr) (*Conn, error) {
+	h.initMu.Lock()
+	_, err := h.Command(ctx, OpLEClearAcceptList, nil)
+	for _, a := range peers {
+		if err != nil {
+			break
+		}
+		_, err = h.Command(ctx, OpLEAddAcceptList, append([]byte{a.typeByte()}, a.B[:]...))
+	}
+	h.initMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return h.connect(ctx, nil)
+}
+
+// attach makes a fresh connection useful: with a bond it encrypts, then
+// sets up HID. A device that lost our key reports Key Missing.
+func (h *Host) attach(ctx context.Context, c *Conn, name string) error {
+	b := h.bondFor(c.Peer)
+	if b == nil {
+		return errors.New("not bonded")
+	}
+	ltk, err := b.key()
+	if err != nil {
+		return err
+	}
+	if err := c.Encrypt(ctx, ltk, b.EDiv, b.Rand); err != nil {
+		var se *StatusError
+		if errors.As(err, &se) && se.Status == errKeyMissing {
+			return fmt.Errorf("it no longer has our key (pair again: bt pair %s): %w", c.Peer, err)
+		}
+		return fmt.Errorf("encrypting: %w", err)
+	}
+	if name == "" {
+		name = b.Name
+	}
+	if err := h.setupHID(ctx, c, name); err != nil {
+		return err
+	}
+	h.cfg.Logf("bluetooth: %s %s ready (%s)", c.Peer, name, c.hidLine())
+	return nil
+}
+
+func (c *Conn) hidLine() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hid
+}
+
+// Connect connects to a bonded device now (autoconnect would when it
+// advertises) and sets it up.
+func (h *Host) Connect(ctx context.Context, peer Addr) error {
+	if c := h.connTo(peer); c != nil {
+		return nil
+	}
+	if b := h.bondFor(peer); b != nil {
+		if a, err := b.address(); err == nil {
+			peer = a
+		}
+	} else {
+		return fmt.Errorf("bluetooth: %s isn't bonded (bt pair %s)", peer, peer)
+	}
+	h.kick()
+	c, err := h.connect(ctx, &peer)
+	if err != nil {
+		return err
+	}
+	if err := h.attach(ctx, c, ""); err != nil {
+		c.Disconnect(ctx)
+		return err
+	}
+	return nil
+}
+
+// Pair connects to peer (advertising and in pairing mode), pairs, saves
+// the bond and sets the device up.
+func (h *Host) Pair(ctx context.Context, peer Addr, name string) (*Bond, error) {
+	if c := h.connTo(peer); c != nil {
+		c.Disconnect(ctx)
+		sleep(ctx, 500*time.Millisecond)
+	}
+	h.kick()
+	c, err := h.connect(ctx, &peer)
+	if err != nil {
+		return nil, err
+	}
+	b, err := c.Pair(ctx)
+	if err != nil {
+		c.Disconnect(ctx)
+		return nil, err
+	}
+	b.Name = name
+	a, err := b.address()
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	for old := range h.bonds { // the identity address may differ from the one paired at
+		if old.B == peer.B || old.B == a.B {
+			delete(h.bonds, old)
+		}
+	}
+	h.bonds[a] = b
+	h.mu.Unlock()
+	serr := h.save(ctx)
+	if err := h.setupHID(ctx, c, name); err != nil {
+		return b, fmt.Errorf("paired, but HID: %w", err)
+	}
+	h.cfg.Logf("bluetooth: paired with %s %s (%s)", c.Peer, name, c.hidLine())
+	return b, serr
+}
+
+// Disconnect ends the connection to peer; autoconnect brings a bonded
+// device back when it next advertises.
+func (h *Host) Disconnect(ctx context.Context, peer Addr) error {
+	c := h.connTo(peer)
+	if c == nil {
+		return fmt.Errorf("bluetooth: %s isn't connected", peer)
+	}
+	return c.Disconnect(ctx)
+}

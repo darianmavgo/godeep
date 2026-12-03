@@ -49,3 +49,5 @@ go.work.sum
 # The README stays so go:embed has a directory when the blobs are absent.
 /drivers/broadcom/brcmfmac/fw/*
 !/drivers/broadcom/brcmfmac/fw/README.md
+/drivers/broadcom/btbcm/fw/*
+!/drivers/broadcom/btbcm/fw/README.md

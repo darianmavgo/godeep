@@ -44,7 +44,7 @@ make ssh-parallels     # ssh into godeep running in Parallels
 make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
 make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
-make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview)
+make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
 make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make keys              # dev SSH keys in bin/ssh, copied into apps/sshd/keys/ (gitignored)

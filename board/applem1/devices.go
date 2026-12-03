@@ -167,6 +167,18 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 	names := &xhci.Names{} // usbdisk<N>, usbnet<N>: shared by every port
 	byName := map[string]*fdt.Node{}
 	root.Walk(func(n *fdt.Node) { byName[n.Name] = n })
+	// Each USB-C port's USB4/Thunderbolt host router, by the port
+	// controller both are wired to: acio0..2 by their CIO reset bit, the
+	// hardware port number.
+	acioName := func(c acio.Config) string { return fmt.Sprintf("acio%d", c.ResetID) }
+	acioByHPM := map[string]string{}
+	root.Walk(func(n *fdt.Node) {
+		if n.Compatible(acio.Compatible) || n.Compatible(acio.CompatibleBase) {
+			if c, err := acio.ConfigFromFDT(n); err == nil && c.HPM != "" {
+				acioByHPM[c.HPM] = acioName(c)
+			}
+		}
+	})
 	for i := range nodes {
 		n := &nodes[i]
 		fn := byName[n.Name]
@@ -253,9 +265,12 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := acio.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
+				n.Name = acioName(c)
 				n.Config = c
 			}
-			acioDev.hold(root, n) // off until enable acio / godeep.acio
+			// Bound at boot like Linux; it powers nothing until its port
+			// finds a USB4/Thunderbolt partner. godeep.noacio leaves it out.
+			acioDev.hold(root, n)
 		case isp.Compatible, isp.CompatibleBase:
 			n.Name = "isp0"
 			if c, err := isp.ConfigFromFDT(fn); err != nil {
@@ -354,6 +369,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			}
 			c.Keys, c.Names = keys, names
 			c.GadgetNCM = !bootArg(root, "godeep.ecm")
+			c.ACIO = acioByHPM[c.HPMPath]
 			if c.I2C != "" {
 				n.Needs = append(n.Needs, c.I2C)
 			}

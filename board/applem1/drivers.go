@@ -5,6 +5,7 @@ package applem1
 import (
 	"godeep/drivers/sdhci"
 	"godeep/drivers/simplefb"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -36,6 +37,7 @@ import (
 	"godeep/drivers/broadcom/btbcm"
 	"godeep/drivers/usb/xhci"
 	"godeep/kernel/dev"
+	"godeep/kernel/fdt"
 	"godeep/kernel/mmio"
 )
 
@@ -92,7 +94,7 @@ func init() {
 	for _, d := range dp855.Drivers() {
 		dev.Register(d)
 	}
-	for _, d := range acio.Drivers(window) {
+	for _, d := range acio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
 		dev.Register(d)
 	}
 	for _, d := range isp.Drivers(win64) {
@@ -115,12 +117,34 @@ func init() {
 	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi/BT on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))
-	dev.Register(brcmfmac.Driver(window))
-	dev.Register(btbcm.Driver(window))
+	dev.Register(brcmfmac.DriverWith(window, wifiCalBlob))
+	dev.Register(btbcm.Driver(window, btBoard))
 	dev.Register(sdhci.Driver(window, sdhci.Compatible))
 	dev.Register(sdhci.Driver(window, sdhci.CompatibleDMA))
 	// PL011 serial input when present (the Mac has no PL011).
 	dev.Register(pl011.Driver(window))
+}
+
+// btBoard is the Bluetooth module's device tree node (pci14e4,5f71 under
+// the internal PCIe): its board type picks the firmware, its calibration
+// blobs and address are sent to the controller.
+func btBoard() btbcm.Board {
+	var b btbcm.Board
+	if bootRoot == nil {
+		return b
+	}
+	bootRoot.Walk(func(n *fdt.Node) {
+		if b.Type != "" || len(n.Props["brcm,taurus-cal-blob"]) == 0 {
+			return
+		}
+		b.Type = strings.TrimRight(string(n.Props["brcm,board-type"]), "\x00")
+		b.Cal = append([]byte(nil), n.Props["brcm,taurus-cal-blob"]...)
+		b.BFCal = append([]byte(nil), n.Props["brcm,taurus-bf-cal-blob"]...)
+		if a := n.Props["local-bd-address"]; len(a) == 6 {
+			b.Address = append([]byte(nil), a...)
+		}
+	})
+	return b
 }
 
 // stopWatchdog keeps the screen as it is: on halt, and on a fault or panic
@@ -130,4 +154,21 @@ func stopWatchdog() {
 	if w := watchdog.Load(); w != nil {
 		w.Stop()
 	}
+}
+
+// wifiCalBlob is the Wi-Fi module's calibration from the device tree
+// (brcm,cal-blob on the wifi node behind PCIe port 0; m1n1 copies it from
+// Apple's ADT). Linux loads it after CLM and TxCap; without it the radio
+// runs uncalibrated. nil if there's none.
+func wifiCalBlob() []byte {
+	if bootRoot == nil {
+		return nil
+	}
+	var blob []byte
+	bootRoot.Walk(func(n *fdt.Node) {
+		if b := n.Props["brcm,cal-blob"]; blob == nil && len(b) > 0 {
+			blob = append([]byte(nil), b...)
+		}
+	})
+	return blob
 }

@@ -102,25 +102,14 @@ func SetupMsg(key, value uint32) Msg {
 	return Msg{EP: uint8(key >> 8), Type: MsgSetup, Param: uint8(key), Data: value}
 }
 
-// DART is one IOMMU in front of SIO.
-type DART struct {
-	Base   uint64
-	Stream int
-}
-
-// Region is a firmware region: physical memory the firmware expects at Bus.
-type Region struct {
-	Phys, Bus, Size uint64
-}
-
 // Param is one apple,sio-firmware-params pair.
 type Param struct{ Key, Value uint32 }
 
 // Config is what the board resolves from the device tree.
 type Config struct {
 	CPU, Mailbox uint64
-	DARTs        []DART
-	Firmware     []Region
+	DARTs        []dart.Stream
+	Firmware     []dart.Region
 	Params       []Param
 	Power        []pmgr.Domain
 	MailboxIRQs  []int
@@ -178,10 +167,8 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			return fmt.Errorf("sio: dart build: %w", err)
 		}
 		defer dt.Free()
-		for _, r := range c.Firmware {
-			if err := dt.Map(r.Phys, int(r.Size), r.Bus); err != nil {
-				return fmt.Errorf("sio: firmware region %#x at bus %#x: %w", r.Phys, r.Bus, err)
-			}
+		if err := dt.MapRegions(c.Firmware); err != nil {
+			return fmt.Errorf("sio: %w", err)
 		}
 		var darts []mmio.Regs
 		for _, x := range c.DARTs {

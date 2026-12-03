@@ -14,7 +14,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 need_root "$@"
 
-ALL="idle brightness audio lid power-button usb-c wifi camera suspend"
+ALL="idle brightness audio lid power-button usb-c thunderbolt wifi camera suspend"
 
 trace() { sh "$here/trace.sh" "$@"; }
 
@@ -45,6 +45,15 @@ run_one() {
 		ask "power button: tap the power button once, briefly (SMC). Don't hold it" && trace power-button 10 ;;
 	usb-c)
 		ask "USB-C: plug a USB device into a USB-C port, wait, unplug it (CD321x, ATC PHY, DWC3)" && trace usb-c 25 ;;
+	thunderbolt)
+		# ACIO only runs while a USB4/Thunderbolt partner is plugged in:
+		# its RTKit boot, the NHI and the root router are all here. The
+		# thunderbolt module's own debug lines give the connection manager's
+		# steps (tb.c, switch.c, tunnel.c, ctl.c); tbt.sh dumps the routers'
+		# configuration space from debugfs while it is up.
+		ask "thunderbolt: plug a USB4/Thunderbolt device in when asked, unplug it when asked (ACIO, NHI, CD321x, ATC PHY)" &&
+			TRACE_DYNDBG="thunderbolt thunderbolt_apple tps6598x_core tps6598x phy_apple_atc" \
+				trace thunderbolt 5 sh "$here/tbt.sh" wait ;;
 	wifi)
 		w=$(wifidev)
 		[ -n "$w" ] || { warn "no Wi-Fi interface"; return; }

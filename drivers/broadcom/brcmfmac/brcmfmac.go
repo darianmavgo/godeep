@@ -29,6 +29,7 @@ type Firmware struct {
 	Image []byte // firmware.bin (TRX or raw)
 	NVRAM []byte // nvram.txt (plain text; packed via PackNVRAM)
 	CLM   []byte // clm.blob
+	Cal   []byte // the platform's calibration blob (device tree brcm,cal-blob), not a file
 	TxCap []byte // txcap.blob
 }
 
@@ -78,26 +79,47 @@ func (w *Device) Cores() []Core { return append([]Core(nil), w.cores...) }
 // Backplane returns the synchronized BAR0 backplane accessor.
 func (w *Device) Backplane() *Backplane { return w.bp }
 
-// UploadFirmware loads a firmware image (at offset 0) and packed NVRAM (at the
-// top of tcmSize) into BAR2 TCM using 32-bit word writes.
-func (w *Device) UploadFirmware(fw Firmware, tcmSize uint64) error {
-	if w.tcm == nil || tcmSize < 4096 {
-		return errors.New("brcmfmac: TCM window unavailable")
-	}
+// UploadFirmware writes the firmware at the chip's RAM base and the packed
+// NVRAM at the top of its RAM, with the random seed below the NVRAM on
+// chips that want one (brcmf_pcie_download_fw_nvram). The ARM must be
+// halted (setPassive). It returns the reset vector (the image's first word).
+func (w *Device) UploadFirmware(fw Firmware, l layout) (uint32, error) {
 	payload, err := ParseTRX(fw.Image)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	if len(payload) < 4 {
+		return 0, errors.New("brcmfmac: firmware image too short")
 	}
 	nvram := PackNVRAM(fw.NVRAM)
-	if uint64(len(payload)+len(nvram)) > tcmSize {
-		return fmt.Errorf("brcmfmac: firmware (%d) + nvram (%d) exceeds TCM (%d)", len(payload), len(nvram), tcmSize)
+	top := l.ramBase + l.ramSize
+	// the bootloader's heap sits above the firmware; nothing may go below it
+	heapEnd := (l.ramBase+uint32(len(payload))+blHeapStartGap+3)&^3 + blHeapSize
+	low := top - uint32(len(nvram))
+	if l.seed {
+		low -= 8 + randomSeedLength
 	}
-	writeWords(w.tcm, 0, payload)
-	writeWords(w.tcm, tcmSize-uint64(len(nvram)), nvram)
+	if uint64(len(payload)+len(nvram)) > uint64(l.ramSize) || low < heapEnd {
+		return 0, fmt.Errorf("brcmfmac: firmware (%d) + nvram (%d) don't fit in RAM %#x+%#x", len(payload), len(nvram), l.ramBase, l.ramSize)
+	}
+	writeWords(w.tcm, uint64(l.ramBase), payload)
+	// the firmware puts its shared-info address here once it runs
+	w.tcm.Write32(uint64(top-4), 0)
+	addr := top - uint32(len(nvram))
+	writeWords(w.tcm, uint64(addr), nvram)
+	if l.seed {
+		seed, err := randomSeed()
+		if err != nil {
+			return 0, err
+		}
+		footerAt, footer, seedAt := seedFooter(addr)
+		writeWords(w.tcm, uint64(footerAt), footer[:])
+		writeWords(w.tcm, uint64(seedAt), seed)
+	}
 	w.mu.Lock()
-	w.state = fmt.Sprintf("firmware loaded (%d B code, %d B NVRAM)", len(payload), len(nvram))
+	w.state = fmt.Sprintf("firmware loaded (%d B code at %#x, %d B NVRAM, seed %v)", len(payload), l.ramBase, len(nvram), l.seed)
 	w.mu.Unlock()
-	return nil
+	return binary.LittleEndian.Uint32(payload), nil
 }
 
 func writeWords(r mmio.Regs, base uint64, data []byte) {
@@ -123,7 +145,13 @@ func (w *Device) Devices() []string {
 }
 
 // Driver returns the PCI driver for Broadcom FullMAC Wi-Fi controllers.
-func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
+func Driver(regs func(base uint64) mmio.Regs) dev.Driver { return DriverWith(regs, nil) }
+
+// DriverWith is Driver with the platform's calibration blob: calBlob, if
+// not nil, returns it when the driver starts (the device tree's
+// brcm,cal-blob on Apple machines, which m1n1 copies from Apple's ADT;
+// Linux's "Calibration blob provided by platform").
+func DriverWith(regs func(base uint64) mmio.Regs, calBlob func() []byte) dev.Driver {
 	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
 		fn, ok := d.Config.(*pci.Function)
 		if !ok {
@@ -134,6 +162,13 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		}
 		if fn.Vendor != VendorBroadcom {
 			return fmt.Errorf("brcmfmac: unsupported vendor %04x:%04x", fn.Vendor, fn.Device)
+		}
+		if fn.Device != DeviceBCM4387 {
+			// BCM4387's Bluetooth function (14e4:5f71) has the same class;
+			// it is not a FullMAC radio and has no driver yet
+			d.Ready(otherFunction{fn})
+			<-ctx.Done()
+			return nil
 		}
 		if fn.BARs[0].Size == 0 {
 			return errors.New("brcmfmac: BAR0 not assigned")
@@ -160,6 +195,9 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		fw, err := LoadFirmware()
 		if err != nil {
 			return err
+		}
+		if calBlob != nil {
+			fw.Cal = calBlob()
 		}
 		if len(fw.Image) == 0 || len(fw.NVRAM) == 0 {
 			svc.state = "probed, no firmware in the image (make wififw, then rebuild)"
@@ -196,6 +234,14 @@ type unbooted struct{ w *Device }
 
 func (u unbooted) Devices() []string { return u.w.Devices() }
 
+// otherFunction is the lsdev service of a Broadcom function this driver
+// does not run.
+type otherFunction struct{ fn *pci.Function }
+
+func (o otherFunction) Devices() []string {
+	return []string{fmt.Sprintf("PCI %04x:%04x: not Wi-Fi (Bluetooth on BCM4387), no driver yet", o.fn.Vendor, o.fn.Device)}
+}
+
 // bringUp boots the firmware, downloads regulatory blobs, and reads the MAC.
 // On success the Device is a netdev.NIC that sends once it has associated.
 func (w *Device) bringUp(ctx context.Context, fw Firmware, tcmSize uint64) error {
@@ -207,6 +253,10 @@ func (w *Device) bringUp(ctx context.Context, fw Firmware, tcmSize uint64) error
 	}
 	if err := w.LoadBlob(ctx, "txcapload", BlobTxCap, fw.TxCap); err != nil {
 		return fmt.Errorf("brcmfmac: txcap: %w", err)
+	}
+	// after CLM and TxCap, as Linux's brcmf_c_preinit_dcmds
+	if err := w.LoadBlob(ctx, "calload", BlobCLM, fw.Cal); err != nil {
+		return fmt.Errorf("brcmfmac: calibration: %w", err)
 	}
 	mac, err := w.ReadMAC(ctx)
 	if err != nil {

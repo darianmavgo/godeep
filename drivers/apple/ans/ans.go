@@ -71,6 +71,7 @@ const (
 	opDeleteCQ = 0x04
 	opIdentify = 0x06
 	opRead     = 0x02
+	opFlush    = 0x00 // I/O queue (0x00 on the admin queue is Delete SQ)
 	opWrite    = 0x01
 
 	tcbToDevice   = 1 << 1
@@ -117,6 +118,7 @@ type Disk struct {
 	info     string
 	reads    atomic.Uint64
 	writes   atomic.Uint64
+	flushes  atomic.Uint64
 	writable bool
 }
 
@@ -124,6 +126,7 @@ type req struct {
 	lba   uint64
 	p     []byte
 	write bool
+	flush bool
 	done  chan error
 }
 
@@ -134,7 +137,7 @@ func (k *Disk) Blocks() uint64 { return k.blocks }
 func (k *Disk) Devices() []string {
 	mode := "read-only"
 	if k.writable {
-		mode = fmt.Sprintf("%d writes", k.writes.Load())
+		mode = fmt.Sprintf("%d writes, %d flushes", k.writes.Load(), k.flushes.Load())
 	}
 	return []string{fmt.Sprintf("%s, %d reads, %s", k.info, k.reads.Load(), mode)}
 }
@@ -144,6 +147,21 @@ type writer struct{ *Disk }
 
 func (w writer) WriteBlocks(ctx context.Context, lba uint64, p []byte) error {
 	return w.do(ctx, lba, p, true)
+}
+
+// Flush puts every completed write on flash (NVMe Flush). The SSD's write
+// cache is volatile (Identify: VWC = 1, seen from Linux on this Mac), so a
+// power cut can lose writes that completed but weren't flushed.
+func (k *Disk) Flush(ctx context.Context) error {
+	r := &req{flush: true, done: make(chan error, 1)}
+	select {
+	case k.reqs <- r:
+	case <-k.down:
+		return errors.New("ans: controller stopped")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return <-r.done
 }
 
 func (k *Disk) ReadBlocks(ctx context.Context, lba uint64, p []byte) error {
@@ -299,10 +317,14 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs64, c Co
 			d.Ready(f)
 		case q := <-k.reqs:
 			var err error
-			if q.write {
+			switch {
+			case q.flush:
+				_, err = cl.exec(ctx, cl.io, cmd{op: opFlush, nsid: 1})
+				k.flushes.Add(1)
+			case q.write:
 				err = cl.write(ctx, k, q.lba, q.p)
 				k.writes.Add(1)
-			} else {
+			default:
 				err = cl.read(ctx, k, q.lba, q.p)
 				k.reads.Add(1)
 			}

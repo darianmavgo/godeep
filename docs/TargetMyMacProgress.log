@@ -615,3 +615,221 @@ tree parse) pass 50x under -race; both bare-metal images build. Not
 tested against the real SIO: needs a native boot (lsdev sio).
 Also: NativeMac.md SMC row now ✓ for boot and key reads.
 
+=== 2026-12-02T23:57:32-0500 ===
+More fixes from the 22:21 boot and the Linux reference data, before the
+next native boot (all built for applem1 and virt; make test passes):
+- SSD flush. The SSD's write cache is volatile (nvme-id-ctrl from Linux on
+  this Mac: vwc 0x1), and nothing in godeep ever flushed it: block.Flush
+  existed with no caller, and the ANS driver had no Flush command. A write
+  could complete and still be lost on a power cut, one explanation for the
+  22:21 boot leaving nothing on GODEEPDATA. Now: ans.Disk.Flush (NVMe Flush,
+  opcode 0 on the I/O queue, no data), block.Fenced passes it through,
+  block.Reader.Sync calls it, and fs/fat syncs after WriteFile, Close,
+  Mkdir, Remove, Rename and Truncate, so logd's saves and `write` reach
+  flash. lsdev nvme0 counts flushes. Not tested on the Mac yet.
+- DART fixed regions, shared: dart.Streams, dart.FixedRegions (memory-region
+  + iommu-addresses) and Tables.MapRegions, used by SIO, DCP and ISP.
+  DCP's regions (Linux DT) include its firmware data at bus 0 and the
+  framebuffer at 0x1744000: godeep's DCP driver replaced its DART tables
+  with only the DMA window, which would take away the running firmware's
+  memory and the screen's framebuffer the moment `enable dcp` attached.
+  ISP: firmware at bus 0 and 0x980000, heap at 0xca4000; it sits behind
+  three DARTs and godeep attached the first only. Both now map their
+  regions, ISP attaches every DART. Not tested on the Mac yet.
+- Checked against Linux's boot traces: DCP, SMC and AOP are woken (running
+  already), the GPU, NVMe and SIO boot cold; godeep's DCP, SMC, AGX and ANS
+  already match, SIO was fixed earlier today.
+- board/applem1 NewDCP (dcp.New with DART attach) has no callers; left alone.
+
+=== 2026-12-03T00:07:37-0500 ===
+Wi-Fi (BCM4387) from Omarchy, compared with Asahi Linux's brcmfmac (pcie.c,
+chip.c, common.c, firmware.c) and Linux's boot on this Mac:
+- Firmware without macOS: tools/omarchy/wififw.sh copies Asahi's files for
+  this module (/lib/firmware/brcm/brcmfmac4387c2-pcie.apple,madagascar.*,
+  board type from the device tree) into drivers/broadcom/brcmfmac/fw/
+  (gitignored). Version 20.96.31.0.8.7.148, the one Linux reported booting.
+  Done; the applem1 image now embeds it.
+- Download layout was wrong: godeep wrote the image at BAR2 offset 0 and
+  the NVRAM at the end of the BAR2 window. Linux: image at the chip's RAM
+  base (0x740000 for BCM4387), NVRAM at rambase+ramsize (ramsize summed
+  from the ARM CR4's TCM banks), shared-info word at rambase+ramsize-4,
+  reset vector (image word 0) written at backplane 0 before the ARM starts.
+- Missing: the 256-byte random seed rTLV (magic 0xfeedc0de) below the NVRAM;
+  BCM4387 is a WCC_SEED chip in Linux, "Some Apple chips/firmwares expect a
+  buffer of random data".
+- ARM control: Linux halts it out of reset with CPUHALT (disable_arm), and
+  disables the D11 cores leaving them to the firmware ("releasing reset
+  ourselves breaks BCM4387"); godeep held it in reset. Now as Linux
+  (resetcore/coredisable).
+- Blob download: chunk header now as Linux (flag | 1<<12, dload_type 2 for
+  every blob, crc 0, 1400-byte chunks; godeep had 1024, type 3 for txcap,
+  a real CRC). The calibration blob (device tree brcm,cal-blob, which Linux
+  loads after CLM and TxCap) is now sent as "calload".
+Still different from Linux, not done: IRQ masking in enter_download_state,
+OTP reading, and everything after boot (rings, ioctls) is unchecked.
+Host tests pass 50x under -race; both images build. Not tested on the Mac:
+needs a boot with `enable pcie`, then `lsdev` for the Wi-Fi state.
+
+=== 2026-12-03T00:15:28-0500 ===
+Driver load now follows Linux on this Mac (user's direction, 12-03: "make
+the driver load of godeep match the driver load of linux", unless it
+breaks something).
+- Device tree: tools/omarchy/native.sh builds godeep's m1n1/boot.bin from
+  Omarchy's own (/boot/efi/m1n1/boot.bin: the same m1n1 and the device trees
+  of the running kernel, t6000-j316s.dtb from 7.2.11), not from the
+  install-time boot.bin.uboot on godeep's partition, whose trees are older
+  (`enable` reported ane "not in the device tree"; Linux's tree has it).
+  -o keeps the old base. m1n1boot checked on a base assembled as
+  update-m1n1 does (m1n1-aurora + 115 dtbs + gzip U-Boot): godeep in place.
+  Not yet booted: the newer m1n1 (aurora) has never started godeep.
+- Defaults (board/applem1/features.go): every device Linux binds starts at
+  boot: dcp, pcie, isp, ane. Off: smp (force restart 12-01) and agx (handoff
+  crash 12-01). godeep.noNAME keeps one off; safe mode ignores defaults.
+- acio: Linux binds apple,t6000-usb4-acio (regs rc + sram, DART as a child
+  node); godeep's acio driver targets a different node shape (NHI rings at
+  reg[0]), so it is not bound to it: writing ring registers into "rc"
+  risks a machine-wide fault. Needs a driver after Linux's
+  thunderbolt-apple-acio. Also no godeep driver yet for dcpext (external
+  display DCPs), dpaudio, aop/als, pmp.
+- Order: kernel/dev waits for a dependency that isn't in the device list
+  yet (as Linux defers a probe) instead of failing the driver for good;
+  host test TestNeedsAddedLater, 50x -race.
+
+=== 2026-12-03T00:35:00-0500 ===
+Thunderbolt/USB4 (12-03, user: "build out thunderbolt for godeep"), after
+Linux's drivers/thunderbolt/apple.c (omacom/linux-aurora 7.2.11), ctl.c,
+nhi.c, eeprom.c, cap.c, tipd/core.c, phy/apple/atc.c, reset-apple-cio.c.
+- drivers/usb4 (new, pure logic, host tests 50x -race): control packets
+  (read/write/error/event, route strings, seq), CRC32C framing, router and
+  adapter headers, capability walk, Apple VSE cable info from the CD321x
+  (DATA_STATUS, USB4 status EUDO, Intel VID status), NHI descriptors, host
+  DROM. The DROM parser checks this Mac's three DROMs from the device tree:
+  UID CRC8 and data CRC32C match, "Apple Inc." / "iOS".
+- drivers/apple/acio rewritten: the old driver targeted a node that
+  doesn't exist (apple,t6000-acio, Intel NHI register layout). Now binds
+  apple,t6000-usb4-acio as acio0..2 (by CIO reset bit) and powers nothing
+  until its USB-C port asks: Linux's ordering rule is PHY in USB4 mode
+  first, ACIO off before the PHY, or SError/SoC reset. Per cable: power
+  domains, CIO reset (t6000 shared register), M3 START, RTKit over the M3
+  mailbox (asc.NewM3), firmware ready, rc tunables, NHI (Apple layout:
+  rings 0x4000 apart), DART streams 1+2, control ring 0, root router
+  enumerated, Apple VSE found, lane adapters unlocked, cable info written.
+  Then polls hot-plug events and acks them. Off: rings, RTKit off, listed
+  power domains off (pmgr.Off, new). Config tested against this Mac's
+  real DTB (testdata/j316s-linux.dtb from the 12-02 Linux dump).
+- dwc3: reads CD321x DATA_STATUS; for a USB4/TB3 partner puts the Type-C
+  PHY in USB4 mode (lane*-cio tunables, crossbar USB4), starts the router,
+  routes PIPE to USB4 for tunnelled USB 3; on unplug stops the router
+  before the PHY.
+- features: a deferred feature now holds all its nodes (it kept only the
+  last one: 3 ACIOs, 3 DCPs).
+Not tested against real ACIO: needs a USB4 or Thunderbolt device plugged
+into a port during a native boot. Not done: connection manager beyond the
+root router (no device enumeration, no PCIe/USB3/DP tunnels), pinctrl,
+ring interrupts.
+
+=== 2026-12-03T07:04:30-0500 ===
+Omarchy, 12-03 ("what else can you get working while in omarchy?"):
+Thunderbolt. Linux binds thunderbolt-apple-acio on all three ports here,
+but ACIO starts only with a USB4/Thunderbolt device plugged in, and none
+is (/sys/bus/thunderbolt empty), so the boot capture has nothing of it.
+- New scenario `thunderbolt` (scenarios.sh, tools/omarchy/tbt.sh): asks
+  for a device to be plugged in and out; records ACIO's RTKit exchange,
+  dynamic debug of thunderbolt, thunderbolt_apple, tps6598x, phy_apple_atc,
+  and tbt-plugged.txt/tbt-unplugged.txt: Type-C partners and alt modes,
+  router attributes, and each router's and adapter's configuration space
+  from debugfs (read-only on this kernel). Those are the values godeep's
+  root-router bring-up assumes. trace.sh takes TRACE_DYNDBG (off at the end)
+  and gives its command TRACE_OUT; the importer accepts tbt-*.txt.
+  Not run yet: needs root and a USB4/Thunderbolt device.
+- dwc3 TestUSB4PortsThisMac (real DTB): all three USB-C ports pair with
+  their host router by port controller and have lane0/1-cio tunables.
+
+=== 2026-12-03T07:07:53-0500 ===
+Omarchy, 12-03: CD321x registers read live as root (i2ctransfer -f, read
+only; bus 0: 0x38 port2, 0x3a port0, 0x3b port1, 0x3f port3). The headset
+on port2 (USB 2, 12 Mb/s): STATUS 0x100248fd, DATA_STATUS 0x73 (no TBT bit
+16, no USB4 bit 23). godeep's usb4.CableInfo on those values: mode none,
+plug reversed, the same as Linux (plain USB, ACIO not started). Lengths the
+chip reports: STATUS 4, DATA_STATUS 5, USB4_STATUS 9, INTEL_VID_STATUS 11;
+Linux and godeep read the first 9 of VID status (struct
+tps6598x_intel_vid_status_reg), and godeep's TI read keeps the first n
+bytes when the chip has more. Every port advertises Intel's TBT alt mode
+(svid 8087); none has a Thunderbolt partner, so ACIO is still unexercised.
+
+=== 2026-12-03T07:14:00-0500 ===
+12-03: `nextboot` (user: "put it in a script that godeep can access"):
+the native-boot checklist is built into the image as apps/sh/scripts/
+nextboot.sh (embedded, so it runs even when the SSD doesn't). `nextboot
+[NETWORK PASSPHRASE]` runs it: lsdev nvme0 sio smc, an SSD write, enable
+pcie + lsdev (+ wifi join if given), dmesg, then enable dcp last; pauses
+20 s for photos; saves lsdev/dmesg to GODEEPDATA:godeep/nextboot-*.txt when
+the SSD writes. `source NAME` runs any built-in script, `scripts` lists
+them; on the Mac the shell's greeting names nextboot. Host test parses
+every line and checks every command exists. Not run on the Mac yet.
+
+=== 2026-12-03T07:41:22-0500 ===
+Native boot 12-03 (nextboot ran; read from GODEEPDATA in Omarchy): the
+internal SSD works. GODEEPDATA mounted from nvme0p5, logd wrote
+godeep/log.txt, nextboot wrote nextboot-*.txt and hello.txt, selftest
+TestSQLite PASS on fat32 (selftest.db). Also ready: SMC (battery, charger,
+lid, temps), SMC RTC, watchdog, SPI keyboard (87 packets, CRC ok), I2C,
+SPMI, all four CD321x, dwc3 host on Left Back with the headset enumerated
+(0b0e:0e36, full speed), PCIe link up on both ports, ACIO x3 waiting,
+ANE, AVD, ADMAC x2, MCA, kbdlight, s5l-uart. Selftest: Cores Heap Spawn
+Kill Ping RAM Display SMP SQLite pass. TestDevices, TestNet, TestRTKit fail.
+Failures: dcp0 "dart: locked by the boot loader" (enable dcp changed
+nothing); isp0 no HELLO (mailbox reads ~2M empty messages, all ep 0 = 0);
+codec@4b cs42l84 i2c timeout; sio killed; mmc0 no card; brcmfmac:
+"BCM4387 rev 7 has no ARM core", 1 AXI core found.
+Fixes from this, not run on the Mac yet: brcmfmac's EROM parser had the
+slave-type (bits 6-7) and size-type (bits 4-5) fields swapped, so
+wrappers were never recorded and master-wrapper entries made it read a
+size word that wasn't there; it also stopped at the first invalid word.
+Rewritten after Linux brcmf_chip_dmp_erom_scan/get_regaddr. The BCM4387's
+Bluetooth function 14e4:5f71 has class 028000 here (not 0d11), so PCI
+named it net0 and brcmfmac claimed it (TestNet "net0: service is not a
+NIC"). Now named bt0 and brcmfmac leaves it alone. btbcm binds
+pciclass,0d1100, so it still never binds the Bluetooth function here.
+
+=== 2026-12-03T08:20:34-0500 ===
+--help
+
+=== 2026-12-03T08:21:12-0500 ===
+Correction: the "--help" entry just above is a mistaken run of
+tools/progress-log.sh (it takes no flags but --check), not a note.
+
+Bluetooth LE host (net/bluetooth) and the BCM4387 Bluetooth driver.
+- net/bluetooth: HCI, LE connections + accept-list autoconnect, L2CAP,
+  ATT/GATT client, SMP initiator (Just Works, LE Secure Connections and
+  legacy), HID over GATT into input sources, bonds (JSON, BlueZ import).
+  Crypto checked against RFC 4493 and the Core spec's SMP sample data
+  (host tests, -race -count=50).
+- Tested hosted on Omarchy through Linux's HCI user channel
+  (GODEEP_HCI=hci0) against this Mac's real BCM4387: reset, address
+  34:B1:EB:F3:26:12, HCI 11 / manufacturer 15, 15 x 251-byte LE buffers,
+  active scan listing nearby devices with names. The bond for the MX
+  Master 3S (D9:DB:FC:07:93:16, SC key from BlueZ) loads, but the mouse was
+  asleep and never advertised, so connect/encrypt/HID is NOT tested yet:
+  needs the mouse moved during a run.
+- drivers/broadcom/btbcm rewritten as a port of Linux hci_bcm4377.c
+  (FLR, cfg windows, OTP stepping/vendor, firmware boot by DMA, RTI,
+  converged-IPC rings, calibration + PTB, address from the device tree),
+  polling the completion rings instead of MSI. Binds pci14e4,5f71: PCI now
+  publishes pciVVVV,DDDD when that exact id has a driver. Firmware from
+  tools/omarchy/btfw.sh (brcmbt4387c2-apple,madagascar-u.bin/.ptb). NOT
+  tested against the real controller: needs a native boot, enable pcie,
+  then bt (bonds from GODEEPDATA:godeep/bt/bonds.json; tools/btbond writes
+  it from BlueZ's).
+- micro editor builtin (third_party/micro + tcell, changes in
+  third_party/micro/README.godeep.md): tested hosted over SSH (edit, save
+  back to ram:, quit, three runs in a row). Not run on the Mac yet.
+
+=== 2026-12-03T08:25:01-0500 ===
+Correction to the entry above: pcie (and so bt0) is on by default on the
+Mac (features.go defaultOn), so "enable pcie" is not needed. Every
+deferred driver now starts by default except agx (dcp, pcie, acio, isp,
+ane); smp stays off (not a driver; never released on the Mac since the
+12-01 force restart). The Mac's autorun now ends with `bt`, which loads
+GODEEPDATA:godeep/bt/bonds.json so bonded mice reconnect at boot.
+

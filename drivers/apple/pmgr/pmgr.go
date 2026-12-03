@@ -4,7 +4,8 @@
 // Each domain is one 32-bit register inside a PMGR block. Software writes a
 // target power state; the hardware reports the state it reached. Domains
 // form a tree ("power-domains" points at the parents) and a child can only
-// be on if its parents are. godeep only ever turns domains on.
+// be on if its parents are. Off is for blocks that must be power-cycled
+// (Thunderbolt's ACIO, between cables); everything else stays on.
 package pmgr
 
 import (
@@ -23,10 +24,13 @@ const (
 	DEV_DISABLE  = 1 << 10
 	WAS_CLKGATED = 1 << 9 // write 1 to clear
 	WAS_PWRGATED = 1 << 8 // write 1 to clear
+	PS_RESET     = 1 << 12
+	BUSY         = 1 << 11
 	PS_ACTUAL    = 0xf << 4
 	PS_TARGET    = 0xf
 
-	ACTIVE = 0xf
+	ACTIVE  = 0xf
+	PWRGATE = 0x0
 )
 
 // Timeout for a domain to reach the target state.
@@ -36,6 +40,12 @@ const Timeout = 100 * time.Millisecond
 type Domain struct {
 	Name string // device-tree node name, e.g. "power-controller@208"
 	Addr uint64 // physical address of its register
+
+	// What Off must respect (Linux's apple-pmgr-pwrstate properties).
+	Keep         bool  // apple,always-on or apple,firmware-owned: never off
+	MinState     uint8 // apple,min-state: never below this
+	ForceDisable bool  // apple,force-disable: set DEV_DISABLE before power-down
+	ForceReset   bool  // apple,force-reset: set reset before power-down
 }
 
 // On brings the domain at r to ACTIVE. It writes only if the domain isn't
@@ -62,6 +72,83 @@ func On(ctx context.Context, r mmio.Regs) (switched bool, err error) {
 		}
 		time.Sleep(50 * time.Microsecond)
 	}
+}
+
+// Off powers a domain down (Linux's apple_pmgr_ps_power_off): its
+// disable and reset bits first if the tree asks for them, then the target
+// state PWRGATE (or its minimum state), waiting for the hardware to get
+// there. Domains marked always-on or firmware-owned are left alone.
+func Off(ctx context.Context, r mmio.Regs, d Domain) error {
+	if d.Keep {
+		return nil
+	}
+	v := r.Read32(0)
+	if d.ForceDisable || d.ForceReset {
+		pre := v &^ (WAS_CLKGATED | WAS_PWRGATED | BUSY)
+		if d.ForceDisable {
+			pre |= DEV_DISABLE
+		}
+		if d.ForceReset {
+			pre |= PS_RESET
+		}
+		r.Write32(0, pre)
+		v = r.Read32(0)
+	}
+	target := uint32(PWRGATE)
+	if uint32(d.MinState) > target {
+		target = uint32(d.MinState)
+	}
+	v &^= DEV_DISABLE | PS_RESET | WAS_CLKGATED | WAS_PWRGATED | BUSY | PS_TARGET
+	r.Write32(0, v|target)
+	deadline := time.Now().Add(Timeout)
+	for {
+		v = r.Read32(0)
+		if (v&PS_ACTUAL)>>4 == target {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("pmgr: %s still in state %#x after %v (register %#x)", d.Name, (v&PS_ACTUAL)>>4, Timeout, v)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		time.Sleep(50 * time.Microsecond)
+	}
+}
+
+// Listed returns only the domains dev names in its own "power-domains"
+// (not their parents): the ones a driver that power-cycles its block
+// turns off, children before parents being the caller's order.
+func Listed(dev *fdt.Node) ([]Domain, error) {
+	refs, err := dev.Refs("power-domains", "#power-domain-cells")
+	if err != nil {
+		return nil, err
+	}
+	var out []Domain
+	for _, ref := range refs {
+		d, err := domain(ref.Node)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+func has(n *fdt.Node, prop string) bool { _, ok := n.Props[prop]; return ok }
+
+func domain(n *fdt.Node) (Domain, error) {
+	addr, err := regAddr(n)
+	if err != nil {
+		return Domain{}, err
+	}
+	d := Domain{Name: n.Name, Addr: addr,
+		Keep:         has(n, "apple,always-on") || has(n, "apple,firmware-owned"),
+		ForceDisable: has(n, "apple,force-disable"), ForceReset: has(n, "apple,force-reset")}
+	if m := n.U32s("apple,min-state"); len(m) == 1 {
+		d.MinState = uint8(m[0] & 0xf)
+	}
+	return d, nil
 }
 
 // Reset pulses the domain's reset (Linux's apple_pmgr_reset_assert and
@@ -107,11 +194,11 @@ func FromFDT(dev *fdt.Node) ([]Domain, error) {
 			if err := visit(d, depth+1); err != nil { // parents first
 				return err
 			}
-			addr, err := regAddr(d)
+			dom, err := domain(d)
 			if err != nil {
 				return err
 			}
-			out = append(out, Domain{Name: d.Name, Addr: addr})
+			out = append(out, dom)
 		}
 		return nil
 	}

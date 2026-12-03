@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"godeep/drivers/apple/aic"
+	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/pmgr"
 	"godeep/kernel/fdt"
 )
@@ -28,22 +29,14 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		c.Mailbox = c.CPU + 0x8000
 		c.MailboxIRQs, _ = aic.IRQs(n)
 	}
-	if iommus, err := n.Refs("iommus", "#iommu-cells"); err == nil {
-		for _, r := range iommus {
-			dr := r.Node.Reg()
-			if len(dr) == 0 {
-				continue
-			}
-			d := DART{Base: dr[0].Base}
-			if len(r.Args) > 0 {
-				d.Stream = int(r.Args[0])
-			}
-			c.DARTs = append(c.DARTs, d)
-		}
-	}
+	c.DARTs = dart.Streams(n)
 	var err error
-	if c.Firmware, err = firmwareRegions(n); err != nil {
+	if c.Firmware, err = dart.FixedRegions(n); err != nil {
 		return c, err
+	}
+	if len(c.Firmware) == 0 {
+		// m1n1 fills these in; without them the firmware can't run
+		return c, fmt.Errorf("sio: %s: no memory-region with iommu-addresses (m1n1 didn't record the firmware)", n.Path)
 	}
 	p := n.U32s("apple,sio-firmware-params")
 	if len(p)%2 != 0 {
@@ -58,40 +51,4 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	}
 	c.Power = doms
 	return c, nil
-}
-
-// firmwareRegions reads n's memory-region list: each region's physical
-// range, and the bus address its iommu-addresses give it for n
-// (<phandle addr-hi addr-lo size-hi size-lo> entries).
-func firmwareRegions(n *fdt.Node) ([]Region, error) {
-	self := n.Phandle()
-	var out []Region
-	for _, h := range n.U32s("memory-region") {
-		m := n.ByPhandle(h)
-		if m == nil {
-			return nil, fmt.Errorf("sio: memory-region %#x: no such node", h)
-		}
-		reg := m.Reg()
-		if len(reg) == 0 {
-			return nil, fmt.Errorf("sio: %s has no reg", m.Path)
-		}
-		ia := m.U32s("iommu-addresses")
-		found := false
-		for i := 0; i+5 <= len(ia); i += 5 {
-			if ia[i] != self {
-				continue
-			}
-			bus := uint64(ia[i+1])<<32 | uint64(ia[i+2])
-			size := uint64(ia[i+3])<<32 | uint64(ia[i+4])
-			if size != reg[0].Size {
-				return nil, fmt.Errorf("sio: %s: iommu-addresses size %#x, reg size %#x", m.Path, size, reg[0].Size)
-			}
-			out = append(out, Region{Phys: reg[0].Base, Bus: bus, Size: size})
-			found = true
-		}
-		if !found {
-			return nil, fmt.Errorf("sio: %s has no iommu-addresses for %s", m.Path, n.Path)
-		}
-	}
-	return out, nil
 }

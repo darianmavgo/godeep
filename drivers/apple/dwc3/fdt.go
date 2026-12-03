@@ -73,7 +73,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		if len(r) != 1 || hpm.Parent == nil {
 			return c, fmt.Errorf("dwc3: port controller %s has no I2C address", hpm.Path)
 		}
-		c.I2C, c.HPM = hpm.Parent.Name, byte(r[0])
+		c.I2C, c.HPM, c.HPMPath = hpm.Parent.Name, byte(r[0]), hpm.Path
 		if l := conn.Strings("label"); len(l) > 0 {
 			c.Label = l[0]
 		}
@@ -158,6 +158,12 @@ func tunables(n *fdt.Node) *Tunables {
 	}
 	if !ok {
 		return nil
+	}
+	// USB4/Thunderbolt lanes: optional, the port works without them.
+	c0, ok0 := read("lane0-cio")
+	c1, ok1 := read("lane1-cio")
+	if ok0 && ok1 {
+		t.LaneCIO = [2][]Tunable{c0, c1}
 	}
 	return &t
 }

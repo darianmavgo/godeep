@@ -114,6 +114,8 @@ func (m *Manager) add(n Node) bool {
 	e := &entry{node: n, state: st, changed: make(chan struct{})}
 	e.supervised = ok
 	m.entries[n.Name] = e
+	close(m.added) // wake drivers waiting for this device to exist
+	m.added = make(chan struct{})
 	mgr := m.devmgr
 	m.mu.Unlock()
 	if ok {
@@ -226,6 +228,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	entries map[string]*entry
+	added   chan struct{} // closed (and replaced) whenever a device is added
 	devmgr  *proc.Proc // set by Start; Add runs new drivers under it
 
 	log atomic.Pointer[io.Writer] // the kernel log (SetLog); nil: none
@@ -258,7 +261,7 @@ func (d *Device) Logf(format string, args ...any) {
 
 func NewManager(tab *proc.Table, b *irq.Bridge, a *dma.Allocator) *Manager {
 	return &Manager{MaxRestarts: 3, Backoff: 100 * time.Millisecond,
-		tab: tab, irq: b, dma: a, entries: map[string]*entry{}}
+		tab: tab, irq: b, dma: a, entries: map[string]*entry{}, added: make(chan struct{})}
 }
 
 // ErrNoDevice is returned by Get for an unknown device.
@@ -291,6 +294,27 @@ func (m *Manager) Start(ctx context.Context, nodes []Node) *proc.Proc {
 	}})
 }
 
+// waitExists returns once a device named name is in the list. A
+// dependency that isn't there yet (a device `enable` adds later, or one a
+// bus driver publishes when it finds it) is waited for, as Linux defers a
+// probe, instead of failing the driver that needs it.
+func (m *Manager) waitExists(ctx context.Context, name string) error {
+	for {
+		m.mu.Lock()
+		_, ok := m.entries[name]
+		ch := m.added
+		m.mu.Unlock()
+		if ok {
+			return nil
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func (m *Manager) entry(name string) *entry {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -307,6 +331,9 @@ func (m *Manager) supervise(ctx context.Context, mgr *proc.Proc, drv Driver, e *
 	needs := e.node.Needs
 	e.mu.Unlock()
 	for _, dep := range needs {
+		if err := m.waitExists(ctx, dep); err != nil {
+			return // cancelled
+		}
 		if _, err := m.Get(ctx, dep); err != nil {
 			if ctx.Err() == nil {
 				e.set(Failed, nil, fmt.Errorf("dependency %s: %w", dep, err))

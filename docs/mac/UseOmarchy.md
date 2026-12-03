@@ -42,7 +42,7 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
 
 ### Native godeep from Omarchy, without macOS
 
-`sh tools/omarchy/native.sh` builds the Mac image here and installs it as `make native` does from macOS, then runs `asahi-bless --next` so the next boot (only that one) is godeep. `-r` reboots, `-t` adds `godeep.rtkittrace`, `-s` safe mode, `-b ARGS` more boot arguments, `-n` a dry run. It needs `m1n1/boot.bin.uboot` on godeep's boot partition (the first `make native` from macOS leaves it there) and the godeep toolchain (`make goos-godeep-goarch-arm64`, one time). Which system comes up after godeep's own `reboot` depends on the default boot volume (`sudo asahi-bless --get-boot`). The host tests aren't run: run `make test` yourself.
+`make native` (host tests first) or `sh tools/omarchy/native.sh` builds the Mac image here and installs it as `make native` does from macOS, then runs `asahi-bless --next` so the next boot (only that one) is godeep. `-r` reboots, `-t` adds `godeep.rtkittrace`, `-s` safe mode, `-b ARGS` more boot arguments, `-n` a dry run. Its `m1n1/boot.bin` starts from Omarchy's own (`/boot/efi/m1n1/boot.bin`): the same m1n1 and the device trees of the kernel Omarchy runs, so godeep sees exactly the devices Linux sees (the install-time trees lack the Neural Engine node, for one). `-o` uses godeep's partition's install-time `m1n1/boot.bin.uboot` instead. It needs the godeep toolchain (`make goos-godeep-goarch-arm64`, one time). Wi-Fi firmware without macOS: `sh tools/omarchy/wififw.sh`. Which system comes up after godeep's own `reboot` depends on the default boot volume (`sudo asahi-bless --get-boot`). The host tests aren't run: run `make test` yourself.
 
 ## What the kit records
 
@@ -61,6 +61,7 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
 | `drm*.txt` | display modes | DCP modes |
 | `wifi-dmesg.txt`, `iw.txt`, `bluetooth.txt` | firmware files loaded, interfaces | brcmfmac/btbcm |
 | `nvme-*.txt` | the SSD's identify data | ANS2 |
+| `tbt-plugged.txt`, `tbt-unplugged.txt` (scenario `thunderbolt`, `tbt.sh`) | Type-C partners and alternate modes, every USB4/Thunderbolt router's sysfs attributes, and from debugfs each router's and adapter's configuration space, with a device in and after it's out | `drivers/apple/acio` root-router bring-up (header, capability list, Apple capability, adapter types), `drivers/usb4` |
 
 Only those text files are imported, after sanitizing: MAC and Bluetooth addresses, serial numbers, chip IDs, partition UUIDs and identifying device-tree properties are removed. The binary device tree and anything else stay on GODEEPDATA, outside the repository.
 
@@ -88,6 +89,7 @@ In the order `NativeMac.md` works in. "Scenario" is a `scenarios.sh` step (`sh s
 | **Audio** (AOP, SIO, MCA, ADMAC, TAS2764, CS42L84) | `apple-aop`, `apple-sio`, `mca`, `apple-admac`, codecs | scenario `audio`; `alsa-*.txt` | `drivers/apple/{audio,sio,mca,admac}` | the SIO/AOP exchanges, codec setup (Phase 7) |
 | **Wi-Fi / Bluetooth** (BCM4387 on PCIe) | `brcmfmac`, `hci_bcm4377`, `pcie-apple` | scenario `wifi`; `lspci.txt`, `wifi-dmesg.txt` | `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/apple/pcie` | firmware files and order, PCIe bring-up (Phase 5) |
 | **USB-C** (CD3217, ATC PHY, DWC3) | `tps6598x`, `atcphy`, `dwc3` | scenario `usb-c`; `typec.txt`, `lsusb.txt` | `drivers/apple/{cd321x,dwc3}` | port states, role switching |
+| **Thunderbolt/USB4** (ACIO, NHI) | `thunderbolt_apple`, `thunderbolt` | scenario `thunderbolt` (needs a USB4 or Thunderbolt device): ACIO's RTKit boot in `rtkit.trace`, the connection manager's steps in `dmesg.txt`, `tbt-*.txt` | `drivers/apple/acio`, `drivers/usb4` | ACIO only starts with a device plugged in, so nothing at boot shows it |
 | **Camera** (ISP) | `apple-isp` | scenario `camera` | `drivers/apple/isp` | ISP firmware messages |
 | **GPU** (AGX) | `asahi` DRM (`apple,agx-t6000`) | boot trace (the GPU firmware's RTKit side) | `drivers/apple/agx` | after DCP; also build Mesa's `asahi_clc` on Omarchy (`AGX.md`) |
 | **Power domains, clocks** (PMGR) | `apple-pmgr-pwrstate`, clocks | `pm_genpd_summary.txt`, `clk_summary.txt` | `drivers/apple/pmgr` | what each device needs powered |

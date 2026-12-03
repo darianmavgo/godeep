@@ -37,6 +37,15 @@ const (
 	CONTROL_FULL  = 1 << 16
 	CONTROL_EMPTY = 1 << 17
 
+	// The M3 mailbox (apple,m3-mailbox-v2: ACIO's Cortex-M3) has the same
+	// queues at other offsets (Linux's apple_mbox_m3_hw).
+	M3_A2I_CONTROL = 0x50
+	M3_A2I_SEND0   = 0x60
+	M3_A2I_SEND1   = 0x68
+	M3_I2A_CONTROL = 0x80
+	M3_I2A_RECV0   = 0xa0
+	M3_I2A_RECV1   = 0xa8
+
 	PollFast    = time.Millisecond
 	PollIdle    = 20 * time.Millisecond
 	SendTimeout = 200 * time.Millisecond
@@ -47,9 +56,18 @@ func CPURunning(cpu mmio.Regs) bool { return cpu.Read32(CPU_CONTROL)&CPU_RUN != 
 func StartCPU(cpu mmio.Regs)        { cpu.Write32(CPU_CONTROL, cpu.Read32(CPU_CONTROL)|CPU_RUN) }
 func StopCPU(cpu mmio.Regs)         { cpu.Write32(CPU_CONTROL, cpu.Read32(CPU_CONTROL)&^CPU_RUN) }
 
+// layout is where a mailbox variant keeps its queues.
+type layout struct{ a2iControl, a2iSend0, a2iSend1, i2aControl, i2aRecv0, i2aRecv1 uint64 }
+
+var (
+	ascLayout = layout{A2I_CONTROL, A2I_SEND0, A2I_SEND1, I2A_CONTROL, I2A_RECV0, I2A_RECV1}
+	m3Layout  = layout{M3_A2I_CONTROL, M3_A2I_SEND0, M3_A2I_SEND1, M3_I2A_CONTROL, M3_I2A_RECV0, M3_I2A_RECV1}
+)
+
 // Mailbox is an rtkit.Mailbox over the ASC's registers.
 type Mailbox struct {
 	r    mmio.Regs64
+	l    layout
 	mu   sync.Mutex // one sender at a time
 	recv chan rtkit.Message
 
@@ -126,7 +144,13 @@ var _ rtkit.Mailbox = (*Mailbox)(nil)
 
 // New returns the mailbox; Run must be running for Recv to deliver.
 func New(r mmio.Regs64) *Mailbox {
-	return &Mailbox{r: r, recv: make(chan rtkit.Message, 64)}
+	return &Mailbox{r: r, l: ascLayout, recv: make(chan rtkit.Message, 64)}
+}
+
+// NewM3 is New for an M3 mailbox (apple,m3-mailbox-v2), polled: its
+// interrupt enables are left as they are.
+func NewM3(r mmio.Regs64) *Mailbox {
+	return &Mailbox{r: r, l: m3Layout, recv: make(chan rtkit.Message, 64)}
 }
 
 // Send waits for room in the AP-to-coprocessor queue and posts m: the
@@ -135,7 +159,7 @@ func (m *Mailbox) Send(ctx context.Context, msg rtkit.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	deadline := time.Now().Add(SendTimeout)
-	for m.r.Read32(A2I_CONTROL)&CONTROL_FULL != 0 {
+	for m.r.Read32(m.l.a2iControl)&CONTROL_FULL != 0 {
 		if time.Now().After(deadline) {
 			return errors.New("asc: mailbox full")
 		}
@@ -144,8 +168,8 @@ func (m *Mailbox) Send(ctx context.Context, msg rtkit.Message) error {
 		}
 		time.Sleep(10 * time.Microsecond)
 	}
-	m.r.Write64(A2I_SEND0, msg.Data)
-	m.r.Write64(A2I_SEND1, uint64(msg.EP))
+	m.r.Write64(m.l.a2iSend0, msg.Data)
+	m.r.Write64(m.l.a2iSend1, uint64(msg.EP))
 	m.Sent.Add(1)
 	m.record(true, msg)
 	return nil
@@ -159,7 +183,7 @@ func (m *Mailbox) Recv() <-chan rtkit.Message { return m.recv }
 // handshake stopped.
 func (m *Mailbox) Diag() string {
 	d := fmt.Sprintf("mailbox sent %d, received %d, a2i %#x, i2a %#x",
-		m.Sent.Load(), m.Received.Load(), m.r.Read32(A2I_CONTROL), m.r.Read32(I2A_CONTROL))
+		m.Sent.Load(), m.Received.Load(), m.r.Read32(m.l.a2iControl), m.r.Read32(m.l.i2aControl))
 	if t := m.Trace(); len(t) > 0 {
 		d += "; last: " + strings.Join(t, ", ")
 	}
@@ -227,9 +251,9 @@ func RecvLine(b *irq.Bridge, irqs []int, name string) *irq.Line {
 
 // drain hands every queued message to Recv; false if ctx ended.
 func (m *Mailbox) drain(ctx context.Context) bool {
-	for m.r.Read32(I2A_CONTROL)&CONTROL_EMPTY == 0 {
-		d := m.r.Read64(I2A_RECV0)
-		ep := uint8(m.r.Read64(I2A_RECV1))
+	for m.r.Read32(m.l.i2aControl)&CONTROL_EMPTY == 0 {
+		d := m.r.Read64(m.l.i2aRecv0)
+		ep := uint8(m.r.Read64(m.l.i2aRecv1))
 		msg := rtkit.Message{EP: ep, Data: d}
 		m.record(false, msg) // read from the queue: traced even if never delivered
 		select {
@@ -246,12 +270,12 @@ func (m *Mailbox) drain(ctx context.Context) bool {
 // last act before power goes: no locks, no timers). It gives up after
 // about a second of a full queue.
 func (m *Mailbox) SendNow(msg rtkit.Message) bool {
-	for i := 0; m.r.Read32(A2I_CONTROL)&CONTROL_FULL != 0; i++ {
+	for i := 0; m.r.Read32(m.l.a2iControl)&CONTROL_FULL != 0; i++ {
 		if i > 1e7 {
 			return false
 		}
 	}
-	m.r.Write64(A2I_SEND0, msg.Data)
-	m.r.Write64(A2I_SEND1, uint64(msg.EP))
+	m.r.Write64(m.l.a2iSend0, msg.Data)
+	m.r.Write64(m.l.a2iSend1, uint64(msg.EP))
 	return true
 }

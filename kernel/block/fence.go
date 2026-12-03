@@ -57,6 +57,14 @@ func (f *Fenced) WriteBlocks(ctx context.Context, lba uint64, p []byte) error {
 	return f.w.WriteBlocks(ctx, lba, p)
 }
 
+// Flush passes a flush on to the disk, if it has a write cache.
+func (f *Fenced) Flush(ctx context.Context) error {
+	if fl, ok := f.w.(Flusher); ok {
+		return fl.Flush(ctx)
+	}
+	return nil
+}
+
 // ReadOnly: the disk as a whole can't be written.
 func (f *Fenced) ReadOnly() bool { return true }
 

@@ -43,19 +43,26 @@ const (
 	AI_IOCTRL_CLOCK = 0x0001
 	AI_RESET_ACTIVE = 0x0001
 
-	// EROM entry descriptors.
-	eromValid   = 0x1
-	eromEnd     = 0xf
-	eromType    = 0x6
-	eromCI      = 0x0 // Component Identification
-	eromAddr    = 0x4 // Address Descriptor
-	eromADType  = 0x0000_0030
-	eromADSlave = 0x0000_0000
-	eromADWrapS = 0x0000_0020
-	eromADWrapM = 0x0000_0030
-	eromAD64    = 0x0000_0008
-	eromSZMask  = 0x0000_00c0
-	eromSZDesc  = 0x0000_00c0
+	// EROM descriptors (Linux brcmfmac chip.c DMP_*). The low four bits
+	// give the type; an address descriptor's slave type is bits 6-7 and
+	// its size type bits 4-5.
+	eromValid      = 0x1
+	eromTypeMask   = 0xf
+	eromEmpty      = 0x0
+	eromComponent  = 0x1
+	eromMasterPort = 0x3
+	eromAddress    = 0x5 // | eromAD64
+	eromEOT        = 0xf
+	eromAD64       = 0x8
+	eromSlaveType  = 0xc0
+	eromSlave      = 0x00
+	eromSWrap      = 0x80
+	eromMWrap      = 0xc0
+	eromSizeType   = 0x30
+	eromSize8K     = 0x10
+	eromSizeDesc   = 0x30
+	eromNumMWrap   = 0x0007_c000 // in the component's second word
+	eromNumSWrap   = 0x00f8_0000
 )
 
 // ConfigSpace is the PCI config-space accessor required for BAR0 windowing.
@@ -143,50 +150,69 @@ func (b *Backplane) EnumerateCores(eromPtr uint32) []Core {
 	if eromPtr == 0 || eromPtr == 0xffffffff {
 		return nil
 	}
+	return parseEROM(b.Read32, eromPtr)
+}
+
+// parseEROM walks an EROM table the way Linux's brcmf_chip_dmp_erom_scan
+// does: invalid and empty words are skipped, a component is two words, and
+// its address descriptors give the core's registers (first slave port) and
+// its wrapper (master wrapper if the core has one, else slave wrapper).
+func parseEROM(read func(uint32) uint32, p uint32) []Core {
 	var cores []Core
-	p := eromPtr
-	var cur *Core
-	for steps := 0; steps < 512; steps++ {
-		ent := b.Read32(p)
-		p += 4
-		if ent == eromEnd || ent&eromValid == 0 {
+	next := func() uint32 { v := read(p); p += 4; return v }
+	for steps := 0; steps < 1024; steps++ {
+		ent := next()
+		typ := ent & eromTypeMask
+		if typ == eromEOT {
 			break
 		}
-		switch ent & eromType {
-		case eromCI:
-			// Component ID spans two 32-bit entries (CIA, CIB).
-			cib := b.Read32(p)
-			p += 4
-			coreID := uint16(ent >> 8 & 0xfff)
-			rev := uint8(cib >> 24 & 0xff)
-			cores = append(cores, Core{ID: coreID, Rev: rev})
-			cur = &cores[len(cores)-1]
-		case eromAddr:
-			if cur == nil {
+		if ent&eromValid == 0 || typ != eromComponent {
+			continue
+		}
+		cib := next()
+		if cib&eromTypeMask != eromComponent {
+			break // Linux: -EFAULT
+		}
+		c := Core{ID: uint16(ent >> 8 & 0xfff), Rev: uint8(cib >> 24)}
+		wrap := uint32(eromSWrap)
+		if cib&eromNumMWrap != 0 {
+			wrap = eromMWrap
+		}
+		for ; steps < 1024; steps++ {
+			ent = read(p)
+			typ = ent & eromTypeMask
+			if typ == eromMasterPort {
+				p += 4
 				continue
 			}
-			addr := ent & 0xffff_f000
-			if ent&eromAD64 != 0 {
-				p += 4 // skip upper 32 bits
+			if typ&^eromAD64 != eromAddress {
+				break // the next component or the end: leave it for the outer loop
 			}
-			if ent&eromSZMask == eromSZDesc {
-				sz := b.Read32(p)
-				p += 4
-				if sz&eromAD64 != 0 {
+			p += 4
+			if ent&eromAD64 != 0 {
+				p += 4 // upper 32 bits of the base
+			}
+			if ent&eromSizeType == eromSizeDesc {
+				if sz := next(); sz&eromAD64 != 0 {
 					p += 4
 				}
 			}
-			switch ent & eromADType {
-			case eromADSlave:
-				if cur.Base == 0 {
-					cur.Base = addr
+			if ent&eromSizeType > eromSize8K {
+				continue // registers are 4 or 8 KB regions (Linux)
+			}
+			addr := ent & 0xffff_f000
+			switch ent & eromSlaveType {
+			case eromSlave:
+				if c.Base == 0 {
+					c.Base = addr
 				}
-			case eromADWrapS, eromADWrapM:
-				if cur.WrapBase == 0 {
-					cur.WrapBase = addr
+			case wrap:
+				if c.WrapBase == 0 {
+					c.WrapBase = addr
 				}
 			}
 		}
+		cores = append(cores, c)
 	}
 	return cores
 }

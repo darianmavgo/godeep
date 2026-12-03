@@ -586,12 +586,13 @@ func (f *FS) file(op, name string, create bool) (*node, error) {
 }
 
 // WriteFile creates or replaces a file.
-func (f *FS) WriteFile(name string, data []byte) error {
+func (f *FS) WriteFile(name string, data []byte) (err error) {
 	if err := f.begin("write", name); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.synced(&err)
 	n, err := f.file("write", name, true)
 	if err != nil {
 		return err
@@ -623,7 +624,31 @@ func (w *writer) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *writer) Close() error { return nil }
+// Close flushes the device's write cache: the file is on stable media.
+func (w *writer) Close() error {
+	w.f.mu.Lock()
+	defer w.f.mu.Unlock()
+	return w.f.sync()
+}
+
+// sync asks the device to put every completed write on stable media, if
+// it can be asked (block.Reader.Sync: an NVMe Flush on the Mac's SSD,
+// whose write cache is volatile). Called with f.mu held, after every
+// change that completes an operation, so a power cut right afterwards
+// keeps it.
+func (f *FS) sync() error {
+	if s, ok := f.w.(interface{ Sync() error }); ok {
+		return s.Sync()
+	}
+	return nil
+}
+
+// synced runs sync after an operation that succeeded (defer f.synced(&err)).
+func (f *FS) synced(err *error) {
+	if *err == nil {
+		*err = f.sync()
+	}
+}
 
 // WriteAt writes into an existing file, growing it as needed.
 func (f *FS) WriteAt(name string, p []byte, off int64) (int, error) {
@@ -688,7 +713,7 @@ func (f *FS) truncate(n *node, size int64) error {
 }
 
 // Truncate sets a file's size.
-func (f *FS) Truncate(name string, size int64) error {
+func (f *FS) Truncate(name string, size int64) (err error) {
 	if err := f.begin("truncate", name); err != nil {
 		return err
 	}
@@ -697,6 +722,7 @@ func (f *FS) Truncate(name string, size int64) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.synced(&err)
 	n, err := f.file("truncate", name, false)
 	if err != nil {
 		return err
@@ -705,12 +731,13 @@ func (f *FS) Truncate(name string, size int64) error {
 }
 
 // Mkdir makes a directory (with its "." and ".." entries).
-func (f *FS) Mkdir(name string) error {
+func (f *FS) Mkdir(name string) (err error) {
 	if err := f.begin("mkdir", name); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.synced(&err)
 	parent, n, err := f.lookup(name)
 	if err == nil && n != nil {
 		return &fs.PathError{Op: "mkdir", Path: name, Err: fs.ErrExist}
@@ -735,12 +762,13 @@ func (f *FS) Mkdir(name string) error {
 }
 
 // Remove removes a file or an empty directory.
-func (f *FS) Remove(name string) error {
+func (f *FS) Remove(name string) (err error) {
 	if err := f.begin("remove", name); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.synced(&err)
 	_, n, err := f.lookup(name)
 	if err != nil {
 		return &fs.PathError{Op: "remove", Path: name, Err: err}
@@ -761,7 +789,7 @@ func (f *FS) Remove(name string) error {
 }
 
 // Rename moves a file or directory, replacing a file at the target.
-func (f *FS) Rename(from, to string) error {
+func (f *FS) Rename(from, to string) (err error) {
 	if err := f.begin("rename", from); err != nil {
 		return err
 	}
@@ -773,6 +801,7 @@ func (f *FS) Rename(from, to string) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	defer f.synced(&err)
 	oldParent, n, err := f.lookup(from)
 	if err != nil {
 		return &fs.PathError{Op: "rename", Path: from, Err: err}

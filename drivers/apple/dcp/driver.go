@@ -31,6 +31,7 @@ type FDTConfig struct {
 	Mailbox     uint64
 	DART        uint64
 	DARTStream  int
+	Fixed       []dart.Region // firmware, its data and the framebuffer, at the bus addresses iBoot gave them
 	Power       []pmgr.Domain
 	MailboxIRQs []int
 	Trace       bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
@@ -63,6 +64,11 @@ func ConfigFromFDT(n *fdt.Node, mode image.Point) (FDTConfig, error) {
 			}
 		}
 	}
+	fixed, err := dart.FixedRegions(n)
+	if err != nil {
+		return c, err
+	}
+	c.Fixed = fixed
 	doms, err := pmgr.FromFDT(n)
 	if err != nil {
 		return c, err
@@ -131,6 +137,11 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 				return fmt.Errorf("dcp: dart build: %w", err)
 			}
 			defer dt.Free()
+			// Without these the running firmware loses its code and data
+			// and the screen its framebuffer the moment the DART switches.
+			if err := dt.MapRegions(c.Fixed); err != nil {
+				return fmt.Errorf("dcp: %w", err)
+			}
 			if err := dart.Attach(dartRegs, c.DARTStream, dt); err != nil {
 				return fmt.Errorf("dcp: dart attach: %w", err)
 			}

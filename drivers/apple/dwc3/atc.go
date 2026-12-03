@@ -8,8 +8,9 @@ import (
 	"godeep/kernel/mmio"
 )
 
-// The Type-C PHY's SuperSpeed half (Linux's phy-apple-atc.c, USB 3 host
-// mode on t6000 only: no DisplayPort, USB4 or device mode). Per cable:
+// The Type-C PHY's SuperSpeed half (Linux's phy-apple-atc.c on t6000:
+// USB 3 host mode, and USB4/Thunderbolt mode with all four lanes for the
+// port's host router, drivers/apple/acio; no DisplayPort or device mode). Per cable:
 // power the PHY up, apply the tunables m1n1 copies into the device tree,
 // set the lanes and crossbar for the plug's orientation, take the PHY out
 // of reset; after the core is up, run the pipehandler's BIST sequence and
@@ -46,7 +47,10 @@ const (
 	PMAFSM_PCS_OV     = 1 << 0
 	PMAFSM_PCS_REQ    = 1 << 9
 
-	laneUSB3, laneDP           = 1, 2
+	laneUSB4, laneUSB3, laneDP = 0, 1, 2
+	crossbarUSB4               = 0x0
+	crossbarUSB4Swapped        = 0x1
+	pipeMuxUSB4                = 2<<3 | 1 // clock USB4 (2), data USB4 (1)
 	crossbarUSB3DP             = 0x10
 	crossbarUSB3DPSwapped      = 0x11
 	crossbarSinglePMA          = 0x008 << 5
@@ -77,6 +81,7 @@ type Tunable struct{ Off, Mask, Val uint32 }
 type Tunables struct {
 	AXI2AF, CommonA, CommonB []Tunable
 	LaneUSB, LaneDP          [2][]Tunable
+	LaneCIO                  [2][]Tunable // USB4/Thunderbolt; nil if the tree has none
 }
 
 func apply(r mmio.Regs, ts []Tunable) {
@@ -107,7 +112,19 @@ type atc struct {
 
 // powerOn wakes the PHY and configures it for USB 3 (plus a DP lane, as
 // Linux does: USB3/USB3 doesn't work) in the plug's orientation.
-func (a *atc) powerOn(swap bool) error {
+func (a *atc) powerOn(swap bool) error { return a.configure(swap, false) }
+
+// powerUSB4 configures the PHY for USB4 or Thunderbolt: both lanes to the
+// host router (APPLE_ATCPHY_MODE_USB4/_TBT, which differ only in the
+// pipehandler). The router may only be started after this.
+func (a *atc) powerUSB4(swap bool) error {
+	if a.t.LaneCIO[0] == nil || a.t.LaneCIO[1] == nil {
+		return errors.New("atc: no USB4 lane tunables (apple,tunable-lane*-cio) in the tree")
+	}
+	return a.configure(swap, true)
+}
+
+func (a *atc) configure(swap, usb4 bool) error {
 	c := a.core
 	mmio.Modify(c, ATCPHY_MISC, 0, MISC_RESET_N)
 	mmio.Modify(c, ATCPHY_POWER_CTRL, 0, POWER_SLEEP_SMALL)
@@ -128,8 +145,13 @@ func (a *atc) powerOn(swap bool) error {
 	apply(c, a.t.CommonA)
 	apply(a.axi2af, a.t.AXI2AF)
 	apply(c, a.t.CommonB)
-	apply(c, a.t.LaneUSB[lane0])
-	apply(c, a.t.LaneDP[lane1])
+	if usb4 {
+		apply(c, a.t.LaneCIO[lane0])
+		apply(c, a.t.LaneCIO[lane1])
+	} else {
+		apply(c, a.t.LaneUSB[lane0])
+		apply(c, a.t.LaneDP[lane1])
+	}
 
 	// post-tunable (t8103 generation, which t6000 is)
 	mmio.Modify(c, AUSPLL_FSM_CTRL, 0, 0x1fe000)
@@ -150,19 +172,26 @@ func (a *atc) powerOn(swap bool) error {
 	mmio.Modify(c, CIO3PLL_CLK_CTRL, 0, 1<<1) // PCLK
 	mmio.Modify(c, CIO3PLL_CLK_CTRL, 0, 1<<5) // REFCLK
 
-	// lanes: USB 3 on the plug's lane, DP on the other
-	m0, m1, xbar := uint32(laneUSB3), uint32(laneDP), uint32(crossbarUSB3DP)
+	// lanes: USB 3 on the plug's lane, DP on the other; or USB4 on both,
+	// the orientation in the crossbar only (Linux: set_swap stays false)
+	m0, m1, xbar := uint32(laneUSB3), uint32(laneDP), uint32(crossbarUSB3DP|crossbarSinglePMA)
 	if swap {
-		m0, m1, xbar = laneDP, laneUSB3, crossbarUSB3DPSwapped
+		m0, m1, xbar = laneDP, laneUSB3, crossbarUSB3DPSwapped|crossbarSinglePMA
+	}
+	setSwap, dp := swap, [2]bool{!swap, swap} // which lane carries DP
+	if usb4 {
+		m0, m1, xbar, setSwap, dp = laneUSB4, laneUSB4, crossbarUSB4, false, [2]bool{}
+		if swap {
+			xbar = crossbarUSB4Swapped
+		}
 	}
 	mmio.Modify(c, ACIOPHY_LANE_MODE, laneModeMask, m0|m0<<3|m1<<6|m1<<9)
-	mmio.Modify(c, ACIOPHY_CROSSBAR, crossbarMask, xbar|crossbarSinglePMA)
-	if swap {
+	mmio.Modify(c, ACIOPHY_CROSSBAR, crossbarMask, xbar)
+	if setSwap {
 		mmio.Modify(c, ATCPHY_MISC, 0, MISC_LANE_SWAP)
 	} else {
 		mmio.Modify(c, ATCPHY_MISC, MISC_LANE_SWAP, 0)
 	}
-	dp := [2]bool{!swap, swap} // which lane carries DP
 	for i, off := range []uint64{LN0_RX_PMAFSM, LN1_RX_PMAFSM} {
 		if dp[i] {
 			mmio.Modify(c, off, 0, PMAFSM_PCS_OV)
@@ -268,6 +297,22 @@ func (a *atc) pipeUSB3Host() error {
 		return fmt.Errorf("atc: USB 3 BIST: %w", bistErr)
 	}
 	return nil
+}
+
+// pipeUSB4 routes the PIPE interface to the host router, for USB 3
+// tunnelled over USB4 (atcphy_configure_pipehandler_usb4). The lock is
+// best effort here: the handshake is clocked by dwc3's PIPE clock, which
+// stops once the lanes belong to the router.
+func (a *atc) pipeUSB4() {
+	p := a.pipe
+	mmio.Modify(p, PIPE_OVERRIDE_VALUES, pipeValRxDet0|pipeValRxD1, 0)
+	mmio.Modify(p, PIPE_OVERRIDE, 0, pipeRxValid)
+	mmio.Modify(p, PIPE_OVERRIDE, 0, pipeRxDetect)
+	a.lock()
+	a.setMux(pipeMuxUSB4)
+	mmio.Modify(p, PIPE_OVERRIDE, pipeRxValid, 0)
+	mmio.Modify(p, PIPE_OVERRIDE, pipeRxDetect, 0)
+	a.unlock()
 }
 
 // pipeDummy puts the PIPE interface back on the dummy PHY.

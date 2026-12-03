@@ -65,35 +65,35 @@ func (w *Device) Boot(ctx context.Context, fw Firmware, tcmSize uint64) error {
 	if pcieCore, ok := w.findCore(CorePCIe2); ok {
 		w.pcie2Base = pcieCore.Base
 	}
-	armCore, hasARM := w.findCore(CoreARMCA7, CoreARMCR4)
-	if hasARM && armCore.WrapBase != 0 {
-		// Hold ARM core in reset while loading firmware + NVRAM into TCM.
-		w.bp.Write32(armCore.WrapBase+AI_IOCTRL, AI_IOCTRL_FGC|AI_IOCTRL_CLOCK)
-		w.bp.Write32(armCore.WrapBase+AI_RESETCTRL, AI_RESET_ACTIVE)
+	arm, ok := w.findCore(CoreARMCR4, CoreARMCA7)
+	if !ok || arm.WrapBase == 0 {
+		return fmt.Errorf("brcmfmac: %s has no ARM core", w.chip)
 	}
-
-	// Clear top-of-TCM shared-info pointer before upload so we detect firmware's write.
-	w.tcm.Write32(tcmSize-4, 0)
-	if err := w.UploadFirmware(fw, tcmSize); err != nil {
+	l, err := w.ramLayout(arm, tcmSize)
+	if err != nil {
 		return err
 	}
-
-	if hasARM && armCore.WrapBase != 0 {
-		// Release ARM core reset so firmware boots out of TCM.
-		w.bp.Write32(armCore.WrapBase+AI_RESETCTRL, 0)
-		w.bp.Write32(armCore.WrapBase+AI_IOCTRL, AI_IOCTRL_CLOCK)
+	// Halt the ARM (in Linux's way: out of reset, CPUHALT set), load,
+	// then start it at the image's reset vector.
+	w.setPassive(arm)
+	rstvec, err := w.UploadFirmware(fw, l)
+	if err != nil {
+		return err
 	}
+	shAddr := uint64(l.ramBase + l.ramSize - 4)
+	written := w.tcm.Read32(shAddr)
+	w.setActive(arm, rstvec)
 
-	// Wait for firmware to publish its SharedInfo address at TCM top - 4.
+	// Wait for the firmware to replace that word with its shared-info address.
 	deadline := time.Now().Add(BootPollTimeout)
 	var sharedPtr uint32
 	for {
-		sharedPtr = w.tcm.Read32(tcmSize - 4)
-		if sharedPtr != 0 && uint64(sharedPtr)+28 <= tcmSize {
+		sharedPtr = w.tcm.Read32(shAddr)
+		if sharedPtr != written {
 			break
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("brcmfmac: firmware boot timed out (sharedPtr=%#x)", sharedPtr)
+			return fmt.Errorf("brcmfmac: firmware didn't start (shared-info word still %#x at %#x)", sharedPtr, shAddr)
 		}
 		t := time.NewTimer(2 * time.Millisecond)
 		select {
@@ -102,6 +102,9 @@ func (w *Device) Boot(ctx context.Context, fw Firmware, tcmSize uint64) error {
 			t.Stop()
 			return ctx.Err()
 		}
+	}
+	if sharedPtr < l.ramBase || sharedPtr >= l.ramBase+l.ramSize || uint64(sharedPtr)+28 > tcmSize {
+		return fmt.Errorf("brcmfmac: invalid shared RAM address %#x", sharedPtr)
 	}
 
 	var rawShared [28]byte

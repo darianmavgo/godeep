@@ -14,22 +14,26 @@ import (
 	"godeep/kernel/fdt"
 )
 
-// Features the Mac leaves off at boot, turned on from the shell with
-// `enable NAME` (apps/sh/enable.go): a boot that hangs or crash-loops
-// can't be debugged, a shell can. Bootargs turn them on at boot instead:
-// godeep.smp, godeep.agx, godeep.dcp, godeep.pcie, …
+// Features the shell can turn on and off with `enable NAME`
+// (apps/sh/enable.go), and the bootargs godeep.NAME / godeep.noNAME.
 //
-//	smp   release the other 9 cores (smp.go)
-//	agx   start the GPU driver (drivers/apple/agx) as gpu0
-//	dcp   start the Display Coprocessor as dcp0
-//	pcie  start the internal PCIe root complex (Wi-Fi, BT, SD reader)
-//	acio  Thunderbolt/USB4 NHI
-//	isp   FaceTime HD Camera
-//	ane   Apple Neural Engine
+// The Mac's default follows Linux on this machine: every device Asahi Linux
+// binds starts at boot (testdata/linuxref/*/bindings.tsv), except where
+// godeep's driver is known to break the boot:
 //
-// make native / make native install leave these off (empty BOOTARGS). A
-// crash in one of them (e.g. agx handoff on 2026-12-01) must not stop a
-// boot that only needs the console, keyboard, SSD, USB, and sshd.
+//	smp   off: `enable smp` force-restarted the Mac (12-01); no
+//	      preemption on the Mac yet (smp.go)
+//	agx   off: the GPU handoff crashed the 12-01 boot
+//	dcp   on   the Display Coprocessor as dcp0
+//	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)
+//	acio  on   USB4/Thunderbolt host routers (acio0..2): bound, but each
+//	           powered only while its port has a USB4/Thunderbolt partner
+//	isp   on   FaceTime HD Camera
+//	ane   on   Apple Neural Engine
+//
+// godeep.noNAME keeps one off; safe mode (godeep.safe) starts only what it
+// needs. A driver that fails is restarted and then left failed by devmgr,
+// without stopping the boot; a fault kills only its Proc.
 
 const featuresCompatible = "godeep,applem1-features"
 
@@ -40,18 +44,19 @@ var bootRoot *fdt.Node // the device tree, for enable smp
 type deferred struct {
 	name, help, onBoot string
 	safe               bool      // safe mode (godeep.safe) turns it on too
+	defaultOn          bool      // starts at boot (Linux binds it on this Mac); godeep.noNAME keeps it off
 	present            bool      // the tree has the device
-	off                *dev.Node // non-nil while it is off
+	off                []dev.Node // its devices while it is off (one per controller: three ACIOs)
 }
 
 var (
 	deferredMu sync.Mutex
 	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx"}
-	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp"}
-	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true} // Wi-Fi
-	acioDev    = &deferred{name: "acio", help: "start Thunderbolt/USB4 NHI host router as acio0 (lsdev acio)", onBoot: "godeep.acio"}
-	ispDev     = &deferred{name: "isp", help: "start FaceTime HD Camera ISP as isp0 (RTKit/DART; lsdev isp0)", onBoot: "godeep.isp"}
-	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (DART TQ; lsdev ane0)", onBoot: "godeep.ane"}
+	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp", defaultOn: true}
+	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true, defaultOn: true} // Wi-Fi
+	acioDev    = &deferred{name: "acio", help: "bind the USB4/Thunderbolt host routers as acio0..2 (powered only while a USB4/Thunderbolt cable is in; lsdev acio0)", onBoot: "godeep.acio", defaultOn: true}
+	ispDev     = &deferred{name: "isp", help: "start FaceTime HD Camera ISP as isp0 (RTKit/DART; lsdev isp0)", onBoot: "godeep.isp", defaultOn: true}
+	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (DART TQ; lsdev ane0)", onBoot: "godeep.ane", defaultOn: true}
 	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )
 
@@ -61,12 +66,12 @@ func (f *deferred) hold(root *fdt.Node, n *dev.Node) {
 	deferredMu.Lock()
 	defer deferredMu.Unlock()
 	f.present = true
-	if featureHeldSafe(fdt.Bootargs(root), f.name, f.onBoot, f.safe) {
+	if featureHeldSafe(fdt.Bootargs(root), f.name, f.onBoot, f.safe, f.defaultOn) {
 		off := *n
 		if fdt.HasArg(fdt.Bootargs(root), "godeep.rtkittrace") {
 			off.Config = rtkitTrace(off.Config)
 		}
-		f.off = &off
+		f.off = append(f.off, off)
 	}
 }
 
@@ -76,8 +81,8 @@ func heldNames() map[string]bool {
 	defer deferredMu.Unlock()
 	out := map[string]bool{}
 	for _, f := range deferreds {
-		if f.off != nil {
-			out[f.off.Name] = true
+		for _, n := range f.off {
+			out[n.Name] = true
 		}
 	}
 	return out
@@ -230,7 +235,7 @@ func (x deferredFeature) State() string {
 	switch {
 	case !x.f.present:
 		return "not in the device tree"
-	case x.f.off != nil:
+	case len(x.f.off) > 0:
 		return "off"
 	}
 	return "on"
@@ -242,10 +247,12 @@ func (x deferredFeature) Enable(ctx context.Context) error {
 	switch {
 	case !x.f.present:
 		return errors.New("not in the device tree")
-	case x.f.off == nil:
+	case len(x.f.off) == 0:
 		return nil // already on
 	}
-	x.d.Add(*x.f.off)
+	for _, n := range x.f.off {
+		x.d.Add(n)
+	}
 	x.f.off = nil
 	return nil
 }

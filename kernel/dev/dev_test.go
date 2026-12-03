@@ -243,3 +243,27 @@ func TestLogFailuresAndLogf(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A dependency that doesn't exist yet is waited for (Linux's deferred
+// probe), and the driver starts once it's added and ready.
+func TestNeedsAddedLater(t *testing.T) {
+	m := NewManager(proc.NewTable(), nil, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx, []Node{{Name: "user", Compatible: "test,user", Needs: []string{"base"}}})
+	time.Sleep(10 * time.Millisecond)
+	for _, s := range m.List() {
+		if s.Name == "user" && s.State != Waiting {
+			t.Fatalf("user is %s before base exists, want waiting", s.State)
+		}
+	}
+	if !m.add(Node{Name: "base", Compatible: "test,base"}) {
+		t.Fatal("add base")
+	}
+	wctx, wcancel := context.WithTimeout(ctx, 5*time.Second)
+	defer wcancel()
+	svc, err := m.Get(wctx, "user")
+	if err != nil || svc != "user of base-service" {
+		t.Fatalf("user: %v %v", svc, err)
+	}
+}

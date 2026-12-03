@@ -48,8 +48,8 @@ const (
 // Config holds board-resolved hardware resources for an ISP node.
 type Config struct {
 	CPU, Mailbox uint64
-	DART         uint64
-	DARTStream   int
+	DARTs        []dart.Stream // ISP sits behind three
+	Fixed        []dart.Region // firmware and heap, at the bus addresses iBoot gave them
 	Power        []pmgr.Domain
 	MailboxIRQs  []int
 	Trace        bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
@@ -70,14 +70,12 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		c.Mailbox = c.CPU + 0x8000
 		c.MailboxIRQs, _ = aic.IRQs(n)
 	}
-	if iommus, err := n.Refs("iommus", "#iommu-cells"); err == nil && len(iommus) > 0 {
-		if dr := iommus[0].Node.Reg(); len(dr) > 0 {
-			c.DART = dr[0].Base
-			if len(iommus[0].Args) > 0 {
-				c.DARTStream = int(iommus[0].Args[0])
-			}
-		}
+	c.DARTs = dart.Streams(n)
+	fixed, err := dart.FixedRegions(n)
+	if err != nil {
+		return c, err
 	}
+	c.Fixed = fixed
 	doms, err := pmgr.FromFDT(n)
 	if err != nil {
 		return c, err
@@ -240,16 +238,26 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 		alloc := d.DMA
 		var dartRegs mmio.Regs
-		if c.DART != 0 && alloc != nil {
-			dartRegs = regs(c.DART)
+		if len(c.DARTs) > 0 && alloc != nil {
 			base, size := alloc.Region()
 			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
 			if err != nil {
 				return fmt.Errorf("isp: dart build: %w", err)
 			}
 			defer dt.Free()
-			if err := dart.Attach(dartRegs, c.DARTStream, dt); err != nil {
-				return fmt.Errorf("isp: dart attach: %w", err)
+			// the firmware's code and heap, where iBoot put them
+			if err := dt.MapRegions(c.Fixed); err != nil {
+				return fmt.Errorf("isp: %w", err)
+			}
+			// one set of tables for every DART in front of the ISP
+			for _, x := range c.DARTs {
+				r := regs(x.Base)
+				if err := dart.Attach(r, x.Stream, dt); err != nil {
+					return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
+				}
+				if dartRegs == nil {
+					dartRegs = r
+				}
 			}
 			alloc = alloc.Translated(IOVABase)
 		}

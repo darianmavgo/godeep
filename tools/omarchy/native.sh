@@ -1,17 +1,22 @@
 #!/bin/sh
-# native.sh [-n] [-r] [-s] [-t] [-b ARGS]: the native loop without macOS.
+# native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS]: the native loop without macOS.
 # Build godeep for this Mac on Omarchy, put it on godeep's boot partition,
 # and make the next boot (only that one) godeep.
 #   -n       dry run: build and show what would change, touch nothing
 #   -r       reboot when done
 #   -s       safe mode (godeep.safe)
 #   -t       record RTKit mailbox traffic (godeep.rtkittrace)
+#   -o       old base: build boot.bin from godeep's own m1n1/boot.bin.uboot
+#            (the m1n1 and device trees from install time) instead of
+#            Omarchy's
 #   -b ARGS  more boot arguments
 #
 # The same as tools/godeep-partition.sh install (which needs macOS):
 #   1. make image BOARD=applem1 (the godeep toolchain: make goos-godeep-goarch-arm64)
-#   2. builds m1n1/boot.bin from U-Boot's (m1n1/boot.bin.uboot), with godeep
-#      in place of U-Boot, as you, before anything is mounted
+#   2. builds m1n1/boot.bin from the one Omarchy boots with (its ESP's
+#      m1n1/boot.bin: the same m1n1 and the current kernel's device trees,
+#      so godeep sees the devices Linux sees), with godeep in place of
+#      U-Boot. -o uses godeep's partition's m1n1/boot.bin.uboot instead.
 #   3. mounts godeep's boot partition (label "EFI - GODEE"; refuses
 #      Omarchy's), keeps the previous godeep.img as godeep.img.prev, copies
 #      the new image and boot.bin, unmounts
@@ -22,15 +27,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 repo=$(cd "$here/../.." && pwd)
 
-DRY=0 REBOOT=0 ARGS=""
-while getopts nrstb: o; do
+DRY=0 REBOOT=0 OLD=0 ARGS=""
+while getopts nrstob: o; do
 	case $o in
 	n) DRY=1 ;;
 	r) REBOOT=1 ;;
 	s) ARGS="$ARGS godeep.safe" ;;
 	t) ARGS="$ARGS godeep.rtkittrace" ;;
+	o) OLD=1 ;;
 	b) ARGS="$ARGS $OPTARG" ;;
-	*) die "usage: native.sh [-n] [-r] [-s] [-t] [-b ARGS]" ;;
+	*) die "usage: native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS]" ;;
 	esac
 done
 ARGS=$(echo $ARGS)
@@ -56,13 +62,23 @@ cleanup() { mountpoint -q "$mnt" && sudo umount "$mnt"; rmdir "$mnt" 2>/dev/null
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-# Read U-Boot's boot.bin (the base) from a read-only mount first.
-sudo mount -o ro "$esp" "$mnt" || die "can't mount $esp"
-[ -f "$mnt/m1n1/boot.bin.uboot" ] || die "$esp has no m1n1/boot.bin.uboot: set it up once from macOS (make native)"
-what=$("$work/m1n1boot" -info "$mnt/m1n1/boot.bin.uboot") || die "m1n1/boot.bin.uboot isn't in the format m1n1boot knows"
-case "$what" in *", U-Boot") ;; *) die "m1n1/boot.bin.uboot's payload isn't U-Boot: $what" ;; esac
-cp "$mnt/m1n1/boot.bin.uboot" "$work/boot.bin.uboot"
-sudo umount "$mnt"
+# The base: Omarchy's m1n1/boot.bin (m1n1 + the device trees Linux boots
+# with + gzipped U-Boot), unless -o; then godeep's partition's copy.
+base_ok() { case "$("$work/m1n1boot" -info "$1" 2>/dev/null)" in *", U-Boot") return 0 ;; esac; return 1; }
+if [ "$OLD" = 0 ]; then
+	ours=$(findmnt -n -o TARGET /boot/efi 2>/dev/null || true)
+	[ -n "$ours" ] || die "Omarchy's ESP isn't mounted at /boot/efi (use -o for godeep's own base)"
+	sudo cat "$ours/m1n1/boot.bin" >"$work/boot.bin.uboot" || die "can't read $ours/m1n1/boot.bin"
+	base_ok "$work/boot.bin.uboot" || die "Omarchy's m1n1/boot.bin doesn't end in a gzipped U-Boot (m1n1 config lines after it?); use -o"
+	say "  base: Omarchy's m1n1/boot.bin ($(sha256sum "$work/boot.bin.uboot" | cut -c1-12))"
+else
+	sudo mount -o ro "$esp" "$mnt" || die "can't mount $esp"
+	[ -f "$mnt/m1n1/boot.bin.uboot" ] || die "$esp has no m1n1/boot.bin.uboot: set it up once from macOS (make native)"
+	cp "$mnt/m1n1/boot.bin.uboot" "$work/boot.bin.uboot"
+	sudo umount "$mnt"
+	base_ok "$work/boot.bin.uboot" || die "m1n1/boot.bin.uboot's payload isn't U-Boot"
+	say "  base: godeep's m1n1/boot.bin.uboot (install-time m1n1 and device trees)"
+fi
 what=$("$work/m1n1boot" -base "$work/boot.bin.uboot" -kernel "$img" -bootargs "$ARGS" -o "$work/boot.bin") || die "couldn't build m1n1/boot.bin"
 
 say "--- install on $esp (godeep's boot partition)"
