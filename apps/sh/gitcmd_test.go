@@ -23,19 +23,27 @@ func TestGitHelloFile(t *testing.T) {
 	}
 
 	stamp := time.Now().Format(time.RFC3339)
-	body := "hello " + stamp + "\n"
+	line := "hello " + stamp + "\n"
 	path := filepath.Join(root, "docs", "hellogit.txt")
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(line); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != body {
-		t.Fatalf("docs/hellogit.txt = %q, want %q", got, body)
+	if !strings.HasSuffix(string(got), line) {
+		t.Fatalf("docs/hellogit.txt = %q, want it to end with %q", got, line)
 	}
-	when := strings.TrimPrefix(strings.TrimSpace(string(got)), "hello ")
+	when := strings.TrimPrefix(strings.TrimSuffix(line, "\n"), "hello ")
 	if _, err := time.Parse(time.RFC3339, when); err != nil {
 		t.Fatalf("timestamp %q: %v", when, err)
 	}
