@@ -21,8 +21,10 @@ import (
 // binds starts at boot (testdata/linuxref/*/bindings.tsv), except where
 // godeep's driver is known to break the boot:
 //
-//	smp   off: `enable smp` force-restarted the Mac (12-01); no
-//	      preemption on the Mac yet (smp.go)
+//	smp   on   every core (smp.go, smppolicy.go): godeep.smp=N caps them,
+//	           godeep.nosmp keeps one; a boot that died in SMP leaves
+//	           the next one on one core. Preemption without interrupts:
+//	           preemptibleloops + godeep.Retake from idle
 //	agx   off: the GPU handoff crashed the 12-01 boot
 //	dcp   on   the Display Coprocessor as dcp0
 //	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)
@@ -216,7 +218,7 @@ func (smpFeature) Enable(ctx context.Context) error {
 		return nil
 	}
 	blog("smp: start (enable smp)\n")
-	startSMP(bootRoot)
+	startSMP(bootRoot, 0)
 	blog("smp: " + SMPInfo() + "\n")
 	return nil
 }

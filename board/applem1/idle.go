@@ -80,9 +80,16 @@ func idle(until int64) {
 	var n uint64
 	core := coreIndex()
 	woken := &smpWoken[core]
+	retake := godeep.Retake
 	for nanotime() < end {
 		if atomic.SwapUint32(woken, 0) != 0 {
 			break // godeep.Wake: there's work for this core
+		}
+		// No timer interrupt here: every idle core does sysmon's
+		// timeslice check (throttled to 1 ms inside); a goroutine marked
+		// yields at its next loop back-edge (GOEXPERIMENT=preemptibleloops)
+		if retake != nil {
+			retake()
 		}
 		wfe()
 		n++
@@ -116,13 +123,47 @@ func (idleStats) Devices() []string {
 	}
 	freq := read_cntfrq()
 	secs := float64(total) / float64(freq)
-	return []string{SMPInfo(), fmt.Sprintf("WFE + event stream every %v: %.1f%% idle (all cores), %.0f wake-ups/s",
+	info := SMPInfo()
+	if st := smpSteps(); st != "" {
+		info += "; not running Go yet: " + st
+	}
+	return []string{info, fmt.Sprintf("WFE + event stream every %v: %.1f%% idle (all cores), %.0f wake-ups/s",
 		time.Duration(evntPeriod*uint64(time.Second)/freq).Round(time.Microsecond),
 		100*float64(idleTicks.Load())/float64(total)/float64(max(1, runtime.GOMAXPROCS(0))), float64(idleWakes.Load())/secs)}
 }
 
+// smpStableAfter is how long the cores must run before SMP counts as
+// stable for the next boot's crash-loop guard (smpPolicy).
+const smpStableAfter = 20 * time.Second
+
 func runIdleStats(ctx context.Context, d *dev.Device) error {
 	d.Ready(dev.Lister(idleStats{}))
+	// Once the cores run: after a while, two garbage collections (each
+	// stops the world on every core), then mark SMP stable in the boot
+	// log. A boot that dies before this leaves the next one on one core.
+	select {
+	case <-smpUp:
+	case <-ctx.Done():
+		return nil
+	}
+	t := time.NewTimer(smpStableAfter)
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+		t.Stop()
+		return nil
+	}
+	runtime.GC()
+	runtime.GC()
+	running := 0
+	for i := 1; i < int(atomic.LoadUint32(&smpN)) && i < maxCPUs; i++ {
+		if atomic.LoadUint32(&smpStep[i]) >= 5 {
+			running++
+		}
+	}
+	msg := fmt.Sprintf("%s (%s; %d other cores ran Go; 2 GCs across them)", smpMarkStable, SMPInfo(), running)
+	blog(msg + "\n")
+	d.Logf("%s", msg)
 	<-ctx.Done()
 	return nil
 }

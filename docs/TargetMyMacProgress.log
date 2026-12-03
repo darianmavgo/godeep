@@ -833,3 +833,29 @@ ane); smp stays off (not a driver; never released on the Mac since the
 12-01 force restart). The Mac's autorun now ends with `bt`, which loads
 GODEEPDATA:godeep/bt/bonds.json so bonded mice reconnect at boot.
 
+=== 2026-12-03T08:53:30-0500 ===
+SMP on the Mac by default, with preemption that needs no interrupts.
+- Why SMP likely died on 12-01: the Mac takes no interrupts, so
+  godeep.Preempt was nil and nothing could stop a goroutine looping on
+  another core; the first stop-the-world GC after `enable smp` would wait
+  forever on every core until the 30 s watchdog reset the Mac.
+- Runtime fork: godeep.Retake (preempt_godeep.go godeepRetake), sysmon's
+  10 ms timeslice check, nosplit and lock-free (reads allp, skips while
+  sched.gcwaiting), throttled to 1 ms, one core at a time. board/applem1
+  idle() calls it on every WFE wake-up, so idle cores act as sysmon.
+- Kernels build with GOEXPERIMENT=simd,preemptibleloops: a stackguard0
+  check on every loop back-edge (checked: a loop gets goschedguarded calls
+  only with the experiment), so STW and the timeslice reach busy cores.
+  Applies to Parallels too: built, not run (no Parallels from Omarchy).
+- board/applem1: SMP starts at boot (smppolicy.go, host-tested): godeep.smp=N
+  caps cores, godeep.nosmp keeps one. Crash-loop guard: "smp: releasing"
+  before the first release, "smp: stable" after 20 s and two GCs across
+  the cores (idle device); a boot whose previous log has releasing but not
+  stable stays on one core and says why. Bring-up steps per core
+  (entered with MMU off, MMU on, alive, got an M, running Go) go to the
+  persistent boot log as they happen and to lsdev idle.
+- Not built: Apple FIQ timer + fast IPIs (needs a handler proven on the
+  hardware first); forced kill by injected panic (needs stack surgery at
+  synchronous preemption points; no interrupt to inject from on the Mac).
+- Not tested on the Mac yet: next native boot.
+

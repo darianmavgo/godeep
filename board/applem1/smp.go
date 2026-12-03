@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/godeep"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -39,6 +40,22 @@ const maxCPUs = 16
 var (
 	smpBoot  [6]uint64 // TTBR0, TCR, MAIR, SCTLR, VBAR, CNTKCTL
 	smpMPIDR [maxCPUs]uint64
+)
+
+// Bring-up progress, so a boot that dies releasing a core says how far it
+// got (each change goes to the boot log, which survives a reset).
+// smpEntered[smpEnteredSlot] gets the raw MPIDR of the last core to reach
+// secondaryEntry, stored with its MMU off (straight to memory): the boot
+// core cleans that line before any release and never writes it again,
+// so no dirty copy of ours can overwrite it. smpStep[slot] is stored once
+// the core's MMU is on (coherent): 2 MMU on, 3 alive, 4 got an M, 5 running
+// Go (smpStepName).
+const smpEnteredSlot = 16 // its cache line lies inside the array
+
+var (
+	smpEntered [32]uint64
+	smpStep    [maxCPUs]uint32
+	smpUp      = make(chan struct{}) // closed when cores started (stable check)
 )
 
 var (
@@ -111,10 +128,11 @@ func spinTable(root *fdt.Node) (cpus []spinCPU, others int) {
 	return cpus, others
 }
 
-// smpDefault decides at boot: the Mac stays on its boot core unless
-// /chosen/bootargs has godeep.smp (releasing the other cores has hung a
-// boot on the hardware: never debugged); the shell's `enable smp` releases
-// them later. godeep.nosmp, the old opt-out, is still accepted.
+// smpDefault decides at boot (smpPolicy): every core by default, unless
+// godeep.nosmp, or the previous boot died in SMP bring-up (its log has
+// "smp: releasing" and no "smp: stable"); godeep.smp=N caps the cores and,
+// like godeep.smp, overrides that guard. The shell's `enable smp` starts
+// them later.
 func smpDefault(root *fdt.Node) {
 	setSMPInfo("1 core")
 	if root == nil {
@@ -124,20 +142,24 @@ func smpDefault(root *fdt.Node) {
 	if len(cpus)+others < 2 {
 		return
 	}
-	if bootArg(root, "godeep.smp") && !bootArg(root, "godeep.nosmp") {
-		startSMP(root)
+	start, limit, why := smpPolicy(fdt.Bootargs(root), prevBootLog())
+	if start {
+		startSMP(root, limit)
 		return
 	}
-	setSMPInfo(fmt.Sprintf("1 of %d cores (smp off: `enable smp`, or godeep.smp in bootargs)", len(cpus)+others))
+	if why == "" {
+		why = "smp off"
+	}
+	setSMPInfo(fmt.Sprintf("1 of %d cores (%s; `enable smp` starts them)", len(cpus)+others, why))
 }
 
 // smpStarted: startSMP ran (once only: the cores it released are ours).
 var smpStarted atomic.Bool
 
-// startSMP releases every parked core and sets GOMAXPROCS to match. It
-// runs once, at boot (godeep.smp) or from `enable smp`; later calls do
-// nothing.
-func startSMP(root *fdt.Node) {
+// startSMP releases the parked cores (at most limit cores in all, the
+// boot core included; 0: all) and sets GOMAXPROCS to match. It runs once,
+// at boot or from `enable smp`; later calls do nothing.
+func startSMP(root *fdt.Node, limit int) {
 	if root == nil || !smpStarted.CompareAndSwap(false, true) {
 		return
 	}
@@ -152,11 +174,21 @@ func startSMP(root *fdt.Node) {
 		smpIRQStack[i] = arm64.CoreIRQStackTop(i)
 	}
 	dcache_clean(uint64(uintptr(unsafe.Pointer(&smpIRQStack))), uint64(unsafe.Sizeof(smpIRQStack)))
+	// no line of smpEntered may sit dirty in our cache once a core can
+	// write it with its MMU off
+	for a := uint64(uintptr(unsafe.Pointer(&smpEntered))); a < uint64(uintptr(unsafe.Pointer(&smpEntered)))+uint64(unsafe.Sizeof(smpEntered)); a += 64 {
+		dcache_civac(a)
+	}
+	blog(smpMarkReleasing + "\n")
 	n := uint32(1)
 	var failed []string
 	for _, c := range cpus {
 		if c.aff == self {
 			continue
+		}
+		if limit > 0 && int(n) >= limit {
+			failed = append(failed, fmt.Sprintf("%d held back (godeep.smp=%d)", len(cpus)-int(n), limit))
+			break
 		}
 		if n == maxCPUs {
 			failed = append(failed, fmt.Sprintf("%#x: over %d cores", c.aff, maxCPUs))
@@ -181,7 +213,19 @@ func startSMP(root *fdt.Node) {
 		dcache_civac(c.release)
 		sev()
 		alive := false
+		seen := uint32(0)
 		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+			step := atomic.LoadUint32(&smpStep[n])
+			if step == 0 {
+				dcache_civac(uint64(uintptr(unsafe.Pointer(&smpEntered[smpEnteredSlot]))))
+				if affinity(atomic.LoadUint64(&smpEntered[smpEnteredSlot])) == c.aff {
+					step = 1
+				}
+			}
+			if step > seen {
+				seen = step
+				blog(": " + smpStepName(step))
+			}
 			if atomic.LoadUint32(&smpAlive[n]) != 0 {
 				alive = true
 				break
@@ -214,6 +258,7 @@ func startSMP(root *fdt.Node) {
 	}
 	if alive < 2 {
 		setSMPInfo(fmt.Sprintf("1 of %d cores (%v)", len(cpus)+others, failed))
+		blog(smpMarkStable + " (no other core started)\n") // nothing runs there: not a crash risk
 		return
 	}
 	atomic.StoreUint32(&smpN, n)
@@ -230,13 +275,40 @@ func startSMP(root *fdt.Node) {
 		info += fmt.Sprintf(" (%v)", failed)
 	}
 	setSMPInfo(info)
+	close(smpUp)
 }
 
 // smpDead marks slots whose core didn't start: Task skips them.
 var smpDead uint32
 
+// procID is godeep.ProcID, called by minit on each new M's core: that
+// core now runs Go (step 5).
+//
 //go:nosplit
-func procID() uint64 { return uint64(coreIndex()) }
+func procID() uint64 {
+	i := coreIndex()
+	if i > 0 && atomic.LoadUint32(&smpStep[i]) < 5 {
+		atomic.StoreUint32(&smpStep[i], 5)
+	}
+	return uint64(i)
+}
+
+// smpSteps lists the cores that haven't reached Go yet ("" if none): an M
+// starts on a core only when there's work for it, so early on this is
+// normal; long after boot it means a core is stuck.
+func smpSteps() string {
+	n := int(atomic.LoadUint32(&smpN))
+	var out []string
+	for i := 1; i < n && i < maxCPUs; i++ {
+		if smpDead&(1<<i) != 0 {
+			continue
+		}
+		if st := atomic.LoadUint32(&smpStep[i]); st < 5 {
+			out = append(out, fmt.Sprintf("%#x %s", smpMPIDR[i], smpStepName(st)))
+		}
+	}
+	return strings.Join(out, ", ")
+}
 
 // task hands an M to the next started core (godeep.Task).
 //

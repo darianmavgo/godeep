@@ -62,6 +62,12 @@ TEXT ·read_mpidr(SB),NOSPLIT,$0-8
 // secondaryEntry: m1n1 releases a parked core here, at EL2 (E2H=1 on
 // Apple cores), MMU off. Same EL2 -> EL1 drop as cpuinit (entry_arm64.s).
 TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
+	// step 1 for the boot core's log: this core got here (MMU off, so the
+	// store goes to memory; the boot core cleaned that line beforehand)
+	MRS	MPIDR_EL1, R0
+	MOVD	$·smpEntered(SB), R1
+	MOVD	R0, 128(R1)		// smpEntered[smpEnteredSlot]
+	DSB	$15
 	MRS	CurrentEL, R20
 	LSR	$2, R20, R20
 	AND	$3, R20, R20
@@ -142,6 +148,10 @@ found:
 	MOVD	24(R2), R1
 	MSR	R1, SCTLR_EL1		// MMU and caches on
 	ISB	$15
+	MOVD	$·smpStep(SB), R2	// step 2: MMU on
+	ADD	R19<<2, R2, R2
+	MOVW	$2, R1
+	STLRW	R1, (R2)
 
 	// This core's private IRQ stack (arch/arm64 handleInterrupt takes it
 	// from TPIDR_EL1). Without it the core's first interrupt ran on
@@ -151,6 +161,10 @@ found:
 	MSR	R1, TPIDR_EL1
 	ISB	$15
 
+	MOVD	$·smpStep(SB), R2	// step 3: alive
+	ADD	R19<<2, R2, R2
+	MOVW	$3, R1
+	STLRW	R1, (R2)
 	MOVD	$·smpAlive(SB), R2
 	MOVW	$1, R1
 	ADD	R19<<2, R2, R2
@@ -164,6 +178,10 @@ wait:
 	WFE
 	B	wait
 run:
+	MOVD	$·smpStep(SB), R6	// step 4: got an M
+	ADD	R19<<2, R6, R6
+	MOVW	$4, R7
+	STLRW	R7, (R6)
 	MOVD	8(R3), R5
 	MOVD	R5, RSP
 	MOVD	16(R3), g
