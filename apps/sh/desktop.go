@@ -149,6 +149,13 @@ type deskStyle struct {
 // per further 1728 px.
 func scaleFor(size image.Point) int { return max(1, (size.X+1727)/1728) }
 
+func displayScale(d gpu.Display, size image.Point) int {
+	if sc, ok := d.(gpu.Scaler); ok {
+		return max(1, sc.Scale())
+	}
+	return scaleFor(size)
+}
+
 func newStyle(sheet *style.Sheet, scale int) (*deskStyle, error) {
 	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
@@ -185,11 +192,12 @@ func newStyle(sheet *style.Sheet, scale int) (*deskStyle, error) {
 // (Parallels reports GOP's 1024x768 first, then the window's Retina size),
 // the compositor gets the theme at that scale and every terminal re-lays
 // itself out with the new font.
-func (dk *desktop) restyle(ctx context.Context, size image.Point) {
-	if scaleFor(size) == dk.style.Load().scale {
+func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point) {
+	sc := displayScale(d, size)
+	if sc == dk.style.Load().scale {
 		return
 	}
-	st, err := newStyle(dk.sheet, scaleFor(size))
+	st, err := newStyle(dk.sheet, sc)
 	if err != nil {
 		return
 	}
@@ -340,7 +348,7 @@ var omarchyMenuLines = []string{
 func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet *style.Sheet, keys <-chan byte, n int, started func(*desktop)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	st, err := newStyle(sheet, scaleFor(d.Size()))
+	st, err := newStyle(sheet, displayScale(d, d.Size()))
 	if err != nil {
 		return err
 	}
@@ -568,13 +576,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			for {
 				select {
 				case sz := <-resized:
-					dk.restyle(ctx, sz)
+					dk.restyle(ctx, d, sz)
 				case <-ctx.Done():
 					return
 				}
 			}
 		})
-		dk.restyle(ctx, d.Size()) // a change before the watch began
+		dk.restyle(ctx, d, d.Size()) // a change before the watch began
 	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) { wmInput(ctx, env.Dev, dk.m, p) })

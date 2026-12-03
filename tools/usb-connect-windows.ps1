@@ -17,7 +17,7 @@
 param(
     [string]$Target      = "usb",
     [string]$Cmd         = "uptime; ifconfig; lsdev usbgadget",
-    [int]$WaitSeconds    = 70,
+    [int]$WaitSeconds    = 10,
     [switch]$Rebuild,
     [switch]$Shell
 )

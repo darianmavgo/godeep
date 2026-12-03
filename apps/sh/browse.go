@@ -21,6 +21,10 @@ import (
 )
 
 func init() {
+	builtins["gofar"] = builtin{
+		"gofar URL|PATH: GoFar graphical browser & file viewer (j/k scroll, q/Esc quit)",
+		browseCmd,
+	}
 	builtins["browse"] = builtin{
 		"browse URL|PATH: open with GoFar (j/k scroll, q/Esc quit)",
 		browseCmd,
@@ -39,7 +43,7 @@ type docLine struct {
 
 func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: open|browse URL | PATH")
+		return errors.New("usage: gofar|open|browse URL | PATH")
 	}
 	target := args[0]
 
@@ -52,6 +56,13 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	}
 	fetch := func(fctx context.Context, u string) ([]byte, error) {
 		return fetchURL(fctx, env, u)
+	}
+
+	// If target has no scheme and isn't a local file, treat domain-like inputs as https://.
+	if !strings.Contains(target, "://") && !strings.HasPrefix(target, "/") && !strings.Contains(target, ":") {
+		if _, err := readLocal(target); err != nil && strings.Contains(target, ".") {
+			target = "https://" + target
+		}
 	}
 
 	doc, err := gofar.Open(ctx, target, readLocal, fetch)

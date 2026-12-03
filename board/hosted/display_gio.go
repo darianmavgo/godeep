@@ -130,6 +130,7 @@ func runGioWindow(win *app.Window, gd *gioDisplay, gi *input.Broadcaster, keyCh 
 			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
+			gd.setScale(e.Metric.PxPerDp)
 			if e.Size.X > 0 && e.Size.Y > 0 {
 				gd.setSize(e.Size)
 			}
@@ -433,12 +434,32 @@ type gioDisplay struct {
 
 	mu       sync.Mutex
 	size     image.Point
+	scale    int
 	shown    *gioSurface
 	history  []*gioSurface
 	rgba     *image.RGBA
 	paintBuf *image.RGBA
 	dirty    bool
 	watchers map[chan image.Point]struct{}
+}
+
+func (d *gioDisplay) Scale() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.scale < 1 {
+		return 1
+	}
+	return d.scale
+}
+
+func (d *gioDisplay) setScale(pxPerDp float32) {
+	s := int(pxPerDp + 0.5)
+	if s < 1 {
+		s = 1
+	}
+	d.mu.Lock()
+	d.scale = s
+	d.mu.Unlock()
 }
 
 // SetCursor and MoveCursor implement gpu.Cursor so kernel/wm lets Windows 11

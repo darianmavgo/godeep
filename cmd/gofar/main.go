@@ -18,13 +18,14 @@ import (
 )
 
 func main() {
-	gui := flag.Bool("gui", false, "open the Chromium-style Web Components tabbed GUI window")
+	gui := flag.Bool("gui", true, "open the Chromium-style Web Components tabbed GUI window")
+	textMode := flag.Bool("text", false, "render target(s) as plain text to stdout instead of opening the GUI")
 	addr := flag.String("addr", "127.0.0.1:8088", "listen address for --gui mode")
 	noOpen := flag.Bool("no-open", false, "do not auto-launch the desktop window in --gui mode")
 	flag.Parse()
 
 	args := flag.Args()
-	if *gui || len(args) == 0 {
+	if !*textMode && *gui {
 		ln, err := net.Listen("tcp", *addr)
 		if err != nil {
 			// Fall back to an ephemeral port if the default port is already in use.

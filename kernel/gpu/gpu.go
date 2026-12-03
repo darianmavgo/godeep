@@ -43,6 +43,12 @@ type Resizer interface {
 	Watch(ctx context.Context) <-chan image.Point
 }
 
+// Scaler is a Display that reports its own integer UI scale factor (e.g.
+// from the host OS DPI) instead of guessing scale from pixel width.
+type Scaler interface {
+	Scale() int
+}
+
 // Backgrounder is a Display that shows a background surface whenever no
 // other surface is shown: the text console on Parallels' virtio-gpu, so
 // quitting the desktop leaves the console on screen, not its last frame.

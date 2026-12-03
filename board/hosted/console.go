@@ -14,7 +14,6 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
-	"godeep/kernel/vfs"
 	"godeep/net/hostnet"
 	"godeep/pkg/qlink"
 )
@@ -100,8 +99,9 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 	if dir == "" {
 		dir, _ = os.Getwd()
 	}
+	b.Volumes = hostedExtraVolumes()
 	if h, err := OpenHostDir(dir); err == nil {
-		b.Volumes = map[string]vfs.Volume{"host": h}
+		b.Volumes["host"] = h
 	} else {
 		fmt.Fprintf(os.Stderr, "godeep: no host: volume: %v\n", err)
 	}
