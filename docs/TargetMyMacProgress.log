@@ -379,3 +379,23 @@ gpu 489). SKIP TestOmarchyBootTrace: this boot had no boot-time trace (needs
 setup.sh --boot-trace, reboot, run again). make check (Parallels) can't run here:
 no prlctl on Linux, as expected.
 
+=== 2026-12-02T19:05:42-0500 ===
+make check-omarchy AFTER THE FIRST --boot-trace REBOOT (2026-12-02): /proc/cmdline
+had godeep.capture=2 and both kprobe_event= probes (apple-rtkit and
+apple-mailbox are built into 7.2.11-14-1-ARCH, so boot probes can attach).
+Machine, SetupDryRun, Capture, Trace PASS; BootTrace FAIL: no smc or nvme
+boot trace, only rtkit/aop.boot.trace with 30 messages, the same 30 as
+TestOmarchyTrace's 5 s trace just before it. Cause: trace.sh cleared the
+top-level tracefs buffer (": >$T/trace"), which is where the boot trace
+lives, and disabled the godeep events at the end, so the boot probes
+stopped recording too. The boot trace of this boot is lost.
+FIX: trace.sh records into its own tracefs instance
+(instances/godeep-trace-PID, removed at exit, also on ^C, before removing
+probes it added) and never touches the top-level buffer or its enables.
+setup.sh --boot-trace adds trace_options=nooverwrite (keep the oldest
+events when the 8M/CPU buffer fills: GPU/DCP traffic would otherwise push
+the handshakes out) and its MARK is now godeep.capture=3; the test looks
+for =3. Checked only with sh -n and go vet; not yet run on Omarchy. Next:
+sudo sh tools/omarchy/setup.sh --undo, then --boot-trace, reboot,
+make check-omarchy.
+

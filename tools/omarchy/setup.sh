@@ -32,9 +32,10 @@ done
 run() { if [ "$DRY" = 1 ]; then say "would run: $*"; else "$@"; fi; }
 STATE=${OMARCHY_STATE:-/var/lib/godeep-omarchy}
 # MARK is in every argument set we add. Its number changes whenever the
-# arguments do (2: the double-load name probes and <module>.dyndbg=+p), so
-# an older kit's set is recognised and not mistaken for the current one.
-MARK=godeep.capture=2
+# arguments do (2: the double-load name probes and <module>.dyndbg=+p;
+# 3: trace_options=nooverwrite), so an older kit's set is recognised and not
+# mistaken for the current one.
+MARK=godeep.capture=3
 
 # ---- the machine ----
 compat=$(tr '\0' ' ' <"/proc/device-tree/compatible" 2>/dev/null)
@@ -148,7 +149,10 @@ mkdir -p "$STATE" 2>/dev/null
 [ "$BOOT" = 1 ] || { say "done. For boot-time traces: sh $0 --boot-trace"; exit 0; }
 
 # ---- --boot-trace: the kernel command line ----
-args="$MARK trace_buf_size=8M"
+# nooverwrite: when the buffer fills, keep the oldest events (the boot's
+# handshakes) rather than the newest; the GPU and DCP send hundreds of
+# messages a second and would push them out before capture.sh boot runs.
+args="$MARK trace_buf_size=8M trace_options=nooverwrite"
 for m in $DYNDBG_MODULES; do args="$args $m.dyndbg=+p"; done
 if [ "$API" != none ]; then
 	# kprobe_event=: the same definitions, spaces as commas, ';' between them;

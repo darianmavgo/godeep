@@ -9,7 +9,9 @@
 # kprobes on apple_rtkit_send_message and apple_rtkit_rx give every message
 # raw; without them, dynamic debug of rtkit.c gives its event lines. The
 # probes this script adds are removed when it ends; boot-time ones
-# (setup.sh --boot-trace) are left alone.
+# (setup.sh --boot-trace) are left alone. It records into its own tracefs
+# instance, never the top-level buffer: that one holds the boot trace
+# (capture.sh boot reads it), so it is never cleared or switched off here.
 
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,6 +30,24 @@ T=$(tracefs) || T=""
 D=$(debugfs)
 added=0
 mode=dyndbg
+I=""
+# cleanup removes our instance, then the probes if we added them (a probe
+# can't be removed while an instance has it enabled). Also on ^C, so an
+# interrupted trace doesn't leave probes behind.
+cleanup() {
+	if [ -n "$I" ] && [ -d "$I" ]; then
+		echo 0 >"$I/events/godeep/enable" 2>/dev/null
+		rmdir "$I" 2>/dev/null || warn "couldn't remove the tracefs instance $I"
+	fi
+	I=""
+	if [ "$added" = 1 ]; then
+		echo '-:godeep/rtkit_tx' >>"$T/kprobe_events" 2>/dev/null
+		echo '-:godeep/rtkit_rx' >>"$T/kprobe_events" 2>/dev/null
+		added=0
+	fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 if [ -n "$T" ] && [ -e "$T/kprobe_events" ] && [ "$API" != none ]; then
 	mode=kprobe
 	# Probes left by an older kit (an interrupted trace.sh, or an old
@@ -44,8 +64,12 @@ if [ -n "$T" ] && [ -e "$T/kprobe_events" ] && [ "$API" != none ]; then
 		probes "$API" >>"$T/kprobe_events" || die "the kernel refused the probes (see dmesg)"
 		added=1
 	fi
-	echo 1 >"$T/events/godeep/enable"
-	: >"$T/trace" # clear
+	# A private instance: a fresh, empty buffer whose events are enabled only
+	# here, so the boot trace in the top-level buffer stays intact.
+	I="$T/instances/godeep-trace-$$"
+	mkdir "$I" || { I=""; die "can't make the tracefs instance $T/instances/godeep-trace-$$"; }
+	echo 4096 >"$I/buffer_size_kb" 2>/dev/null
+	echo 1 >"$I/events/godeep/enable" || die "can't enable the godeep probes in $I"
 fi
 if [ -e "$D/dynamic_debug/control" ]; then
 	for f in $DYNDBG_FILES; do echo "file $f +p" >"$D/dynamic_debug/control" 2>/dev/null; done
@@ -71,13 +95,9 @@ sleep "$SECS"
 [ $# -gt 0 ] && { wait "$cmd" 2>/dev/null; echo "exit=$?" >>"$OUT/MANIFEST"; }
 
 if [ "$mode" = kprobe ]; then
-	cat "$T/trace" >"$OUT/rtkit.trace"
-	echo 0 >"$T/events/godeep/enable"
-	if [ "$added" = 1 ]; then
-		echo '-:godeep/rtkit_tx' >>"$T/kprobe_events" 2>/dev/null
-		echo '-:godeep/rtkit_rx' >>"$T/kprobe_events" 2>/dev/null
-	fi
+	cat "$I/trace" >"$OUT/rtkit.trace"
 fi
+cleanup
 dmesg | tail -n +"$((before + 1))" >"$OUT/dmesg.txt"
 n=$(grep -c 'godeep_rtkit\|rtkit_\(tx\|rx\):' "$OUT/rtkit.trace" 2>/dev/null || echo 0)
 say "done: $n mailbox messages, $(wc -l <"$OUT/dmesg.txt" | tr -d ' ') new kernel log lines in $OUT"
