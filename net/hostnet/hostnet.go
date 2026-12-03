@@ -50,12 +50,18 @@ func (Net) Listen(ctx context.Context, network, addr string) (net.Listener, erro
 	return &listener{l, stop}, nil
 }
 
-// ListenPacket opens a UDP port on the loopback interface (low ports moved
-// like Listen's); it closes when ctx is done.
+// ListenPacket opens a UDP port: fixed ports are confined to the loopback
+// interface (low ports moved like Listen's), while an ephemeral ":0" socket
+// (used by outbound QUIC clients such as `target`) binds all interfaces so it
+// can reach peers on USB-C (169.254.15.15) or the LAN.
 func (Net) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
 	a, err := HostAddr(addr)
 	if err != nil {
 		return nil, err
+	}
+	host, port, _ := net.SplitHostPort(addr)
+	if port == "0" && (host == "" || host == "0.0.0.0" || host == "::") {
+		a = net.JoinHostPort(host, "0")
 	}
 	c, err := (&net.ListenConfig{}).ListenPacket(ctx, network, a)
 	if err != nil {

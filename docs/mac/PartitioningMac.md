@@ -57,7 +57,7 @@ The space comes from shrinking Macintosh HD's container, which is 75% unallocate
 
 New partitions get the next free *entry numbers* (`disk0s8`, `disk0s9`, …) even though they sit physically between `s2` and `s3`. Always go by **name and size**, never by number alone.
 
-**Choosing the size.** The godeep stub (2.5 GB) and its ESP (0.5 GB) need about 3 GB. The rest becomes `GODEEPDATA`, for godeep's disk driver and FAT32 filesystem work (`ReUsingGVisor.md` §5) and as a drop box shared with macOS and Omarchy. 12 GB gives about 9 GB of data space. Use 4 GB if you only want the boot entry.
+**Choosing the size.** The godeep stub (2.5 GB) and its ESP (0.5 GB) need about 3 GB. The rest becomes `GODEEPDATA`, for godeep's disk driver and FAT32 filesystem work ([`docs/research/ReUsingGVisor.md`](../research/ReUsingGVisor.md) §5) and as a drop box shared with macOS and Omarchy. 12 GB gives about 9 GB of data space. Use 4 GB if you only want the boot entry.
 
 ### 6.2 Safety first
 

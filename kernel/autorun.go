@@ -3,7 +3,7 @@ package kernel
 // NativeAutorun is what a native boot runs before the desktop
 // (Board.Autorun, run by init one line at a time): the Mac (board/applem1)
 // always, Parallels under godeep.native (board/virt), so both start the
-// same way (docs/tooling/Parallels.md, "Booting like the Mac").
+// same way (docs/parallels/Parallels.md, "Booting like the Mac").
 //
 // It shows, after a few idle seconds, the devices, processes, memory, the
 // idle loop's wake-up rate, the watchdog, and how far the keyboard and USB

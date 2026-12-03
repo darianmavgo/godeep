@@ -2,7 +2,7 @@
 
 // Package applem1 is the godeep board for this MacBook Pro (14-inch 2021,
 // Apple M1 Pro, t6000, J316sAP), booted by m1n1 (directly or via U-Boot).
-// See docs/TargetMyMac.md. First milestone: output only. The shell's
+// See docs/mac/TargetMyMac.md. First milestone: output only. The shell's
 // startup commands are typed by the board (autorun) and drawn on the
 // framebuffer m1n1 leaves set up; there's no keyboard driver yet.
 package applem1

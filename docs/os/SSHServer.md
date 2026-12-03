@@ -16,7 +16,7 @@ make check         # includes an ssh login to the VM
 
 | Piece | Where | Notes |
 |---|---|---|
-| NIC | `drivers/virtio/net` | Parallels' NIC is legacy virtio-net on PCI (`net.PCIDriver`, `docs/tooling/Parallels.md`); publishes a `netdev.NIC` |
+| NIC | `drivers/virtio/net` | Parallels' NIC is legacy virtio-net on PCI (`net.PCIDriver`, `docs/parallels/Parallels.md`); publishes a `netdev.NIC` |
 | TCP/IP | `net/netstack` (gVisor) | `gonet` listeners and conns; DHCP with lease renewal, DNS, HTTPS with embedded Mozilla roots |
 | network capability | `kernel/cap` (`Net`, `PendingNet`), `kernel/net.go` (`netd`), `net/hostnet` | `netd` follows the NIC across driver restarts; network commands wait at most 20 s for it; hosted uses host sockets |
 | sshd | `apps/sshd`, keys from `make keys` | pty sessions on `tty.NewFor` + `sh`, `exec` (`sh -c`), exit status, ^C, kill-on-disconnect; SFTP v3 (`sftp.go`) onto writable volumes; `FuzzPreAuth` |
@@ -339,7 +339,7 @@ Host godeep
 
 ## 12. Parallels: ssh from another computer on the LAN
 
-godeep on Parallels Desktop (`docs/tooling/Parallels.md`) sits on Parallels' **Shared** network by default: the VM gets `10.211.55.x` from Parallels' DHCP, behind NAT. The Mac itself reaches that address directly (`make ssh-parallels`, tested). Other computers on the LAN can't, so pick one of the two ways below. Either one puts a root shell on your LAN, so read the security notes first.
+godeep on Parallels Desktop (`docs/parallels/Parallels.md`) sits on Parallels' **Shared** network by default: the VM gets `10.211.55.x` from Parallels' DHCP, behind NAT. The Mac itself reaches that address directly (`make ssh-parallels`, tested). Other computers on the LAN can't, so pick one of the two ways below. Either one puts a root shell on your LAN, so read the security notes first.
 
 Status (2026-11-27): the Mac-side path (`make ssh-parallels`, `scp` into `ram:`) is tested. The two LAN setups below are written from Parallels' CLI and haven't been run yet: they open the VM to the LAN, so you run them.
 

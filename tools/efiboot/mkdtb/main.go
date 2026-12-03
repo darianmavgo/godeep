@@ -1,5 +1,5 @@
 // Command mkdtb writes the device tree tools/efiboot passes to godeep on
-// Parallels Desktop (docs/tooling/Parallels.md). Parallels describes its arm64 VMs
+// Parallels Desktop (docs/parallels/Parallels.md). Parallels describes its arm64 VMs
 // only with ACPI; this tree carries what board/virt needs, transcribed
 // from the ACPI tables of Parallels Desktop 27.1 (efiboot's probe):
 //

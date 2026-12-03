@@ -11,6 +11,7 @@ import (
 	"os/signal"
 
 	"godeep/kernel"
+	"godeep/kernel/dev"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
@@ -20,7 +21,11 @@ import (
 
 // NewConsole returns the host terminal as a console. The terminal stays in
 // cooked mode (it echoes and edits lines itself); SIGINT is delivered as ^C.
-func NewConsole() kernel.Console {
+func NewConsole() kernel.Console { return NewConsoleWith(nil) }
+
+// NewConsoleWith is like NewConsole, also merging bytes from extra (e.g. a
+// hosted GUI window's keyboard) into Console.In.
+func NewConsoleWith(extra <-chan byte) kernel.Console {
 	in := make(chan byte, 256)
 	stdin := make(chan byte)
 	sig := make(chan os.Signal, 1)
@@ -43,8 +48,22 @@ func NewConsole() kernel.Console {
 			select {
 			case b, ok := <-stdin:
 				if !ok {
-					close(in)
-					return
+					if extra == nil {
+						close(in)
+						return
+					}
+					stdin = nil
+					continue
+				}
+				in <- b
+			case b, ok := <-extra:
+				if !ok {
+					if stdin == nil {
+						close(in)
+						return
+					}
+					extra = nil
+					continue
 				}
 				in <- b
 			case <-sig:
@@ -58,16 +77,22 @@ func NewConsole() kernel.Console {
 // NewBoard returns the host as a board: the terminal is the console, and
 // SIGTERM/SIGHUP (e.g. `kill <pid>`, closing the terminal) is a power-off
 // request, so godeep shuts its processes down cleanly before exiting.
-func NewBoard() kernel.Board {
+func NewBoard() kernel.Board { return newBoardWith(nil, nil, nil) }
+
+func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan struct{}) kernel.Board {
 	entropy.HostOS()
 	shut := make(chan struct{})
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, shutdownSignals...)
 	proc.Kthread("power", func() {
-		<-term
+		select {
+		case <-term:
+		case <-extraShut:
+		}
 		close(shut)
 	})
-	b := kernel.Board{Console: NewConsole(), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: hciDevices(),
+	devs := append(hciDevices(), extraDevs...)
+	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
 		QlinkAddr: fmt.Sprintf("127.0.0.1:%d", qlink.DefaultPort)}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)

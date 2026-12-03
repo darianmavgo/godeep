@@ -615,7 +615,7 @@ tools/               mkimage, mkdisk, efiboot, pdlook, m1n1boot, ninepd, logrecv
 assets/logo/         the godeep logo in every size: .icns (Mac), .ico (Windows, favicon), PNGs (make logo)
 goos-godeep-goarch-arm64/  the GOOS=godeep GOARCH=arm64 Go fork (runtime, net, os, syscall)
 docs/                design, driver, SSH and Mac bring-up docs (see docs/README.md)
-CLAUDE.md, GEMINI.md rules and notes for AI-assisted development
+CLAUDE.md, GEMINI.md, GROK.md  rules and notes for AI-assisted development
 ```
 
 ### Make targets
@@ -662,11 +662,14 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 
 ## 12. Documentation
 
-Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout.md`](docs/os/Layout.md) · Rules & constraints: [`CLAUDE.md`](CLAUDE.md) / [`GEMINI.md`](GEMINI.md)
+Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout.md`](docs/os/Layout.md) · Rules & constraints: [`CLAUDE.md`](CLAUDE.md) / [`GEMINI.md`](GEMINI.md) / [`GROK.md`](GROK.md)
 
 ### The Mac (native) — `docs/mac/`
 - [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md) — **Start here.** Every native boot so far, subsystem status with evidence, what "complete" means, and the phased plan
+- [`docs/mac/DevStation.md`](docs/mac/DevStation.md) — Dev station workflow (USB-C CDC-NCM `qlink`) and `stable`/`latest` boot slots
+- [`docs/mac/DriverDevLoop.md`](docs/mac/DriverDevLoop.md) — Driver dev loop notes (`gosmc`, `rtkitdiff`, trace blind spots)
 - [`docs/mac/UseOmarchy.md`](docs/mac/UseOmarchy.md) — Omarchy (Asahi Linux on this Mac) as reference: capturing traces, diffing RTKit, and swapping Linux drivers for Go userspace drivers
+- [`docs/mac/LinuxCoverage.md`](docs/mac/LinuxCoverage.md) — Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`)
 - [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md) — M1 Pro hardware inventory, Go driver coverage, driver foundation, and boot path
 - [`docs/mac/PartitioningMac.md`](docs/mac/PartitioningMac.md) — Runbook: godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages, fault screen
 - [`docs/TargetMyMacProgress.log`](docs/TargetMyMacProgress.log) — Append-only dated log of native work (append via `tools/progress-log.sh`)
@@ -679,6 +682,7 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 ### Parallels Desktop (VM) — `docs/parallels/`
 - [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) — **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps
 - [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
+- [`board/virt/CLAUDE.md`](board/virt/CLAUDE.md) — `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints
 
 ### Building & tools — `docs/tooling/`
 - [`docs/tooling/BinBuilds.md`](docs/tooling/BinBuilds.md) — `bin/` layout and every host binary
@@ -695,6 +699,7 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`docs/os/ShellUpgrades.md`](docs/os/ShellUpgrades.md) — The shell: `mvdan.cc/sh/v3`, POSIX paths
 - [`docs/os/GUI.md`](docs/os/GUI.md) — Plan for an Omarchy-caliber desktop
 - [`docs/os/GUIProgress.md`](docs/os/GUIProgress.md) — Graphics layer by layer, with timestamps on Parallels and the Mac
+- [`docs/os/StyleSheets.md`](docs/os/StyleSheets.md) — Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`)
 - [`docs/os/gofar.md`](docs/os/gofar.md) — GoFar, the pure-Go web browser
 - [`docs/os/architecture.md`](docs/os/architecture.md) — Original Phase-0 design, with a status note
 

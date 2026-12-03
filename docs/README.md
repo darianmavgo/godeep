@@ -1,13 +1,16 @@
 # godeep documentation index
 
-Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md`](../CLAUDE.md) / [`GEMINI.md`](../GEMINI.md) for the rules, build commands and constraints. Package tour: [`os/Layout.md`](os/Layout.md).
+Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md`](../CLAUDE.md) / [`GEMINI.md`](../GEMINI.md) / [`GROK.md`](../GROK.md) for the rules, build commands and constraints. Package tour: [`os/Layout.md`](os/Layout.md).
 
 ## The Mac (native) — `docs/mac/`
 
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
-| [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, replay it in tests, diff godeep against it |
+| [`mac/DevStation.md`](mac/DevStation.md) | Dev station workflow (Windows 11 / hosted `godeep-hosted` + `qlink` over USB-C CDC-NCM) and `stable`/`latest` boot slots |
+| [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |
+| [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, diff godeep against it |
+| [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
 | [`mac/TargetMyMac.md`](mac/TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
 | [`mac/PartitioningMac.md`](mac/PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
 | [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only dated log of native work. **Never edit**: append with `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
@@ -23,6 +26,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 |---|---|
 | [`parallels/TargetParallels.md`](parallels/TargetParallels.md) | **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps |
 | [`parallels/Parallels.md`](parallels/Parallels.md) | The GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge, and gotchas |
+| [`board/virt/CLAUDE.md`](../board/virt/CLAUDE.md) | `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints |
 
 ## Building & tools — `docs/tooling/`
 
@@ -37,6 +41,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`Testing.md`](Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
+| [`os/Layout.md`](os/Layout.md) | Detailed package, driver, and tool tour |
 | [`os/DriverModel.md`](os/DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
 | [`os/UnderstandingGoRoutineFailure.md`](os/UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`os/ProcessesvsGoRoutines.md`](os/ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |
@@ -44,6 +49,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/ShellUpgrades.md`](os/ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
 | [`os/GUI.md`](os/GUI.md) | The plan for an Omarchy-caliber desktop |
 | [`os/GUIProgress.md`](os/GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
+| [`os/StyleSheets.md`](os/StyleSheets.md) | Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`, `tools/omarchystyle`) |
 | [`os/gofar.md`](os/gofar.md) | GoFar, the pure-Go web browser |
 | [`os/architecture.md`](os/architecture.md) | The original Phase-0 design, with a status note |
 
@@ -57,4 +63,17 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`research/XNUPort.md`](research/XNUPort.md) | What would differ had godeep started as an XNU-to-Go port |
 | [`research/storage-safety-layers.html`](research/storage-safety-layers.html) | Storage safety layers across OS and runtime stacks |
 
-Removed 2026-12-01 as obsolete (in git history): `GoGpuSupport.md` (QEMU-era display options; see `os/GUI.md`, `os/GUIProgress.md`, `mac/AGX.md`), `ParallelsImitateNative.md` (now `tooling/Parallels.md`), `Using2Computers.md` (the tethered two-machine workflow, dropped), `GUI_ideas.md` (a stub).
+## Component READMEs & Agent Skills
+
+| Document | What it covers |
+|---|---|
+| [`apps/gofar/README.md`](../apps/gofar/README.md) | GoFar browser package notes |
+| [`apps/sshd/keys/README.md`](../apps/sshd/keys/README.md) | Embedded dev SSH key directory (`make keys`) |
+| [`drivers/broadcom/brcmfmac/README.md`](../drivers/broadcom/brcmfmac/README.md) | Broadcom BCM4387 Wi-Fi driver notes |
+| [`drivers/broadcom/brcmfmac/fw/README.md`](../drivers/broadcom/brcmfmac/fw/README.md) | Wi-Fi firmware staging directory (`make wififw`) |
+| [`drivers/broadcom/btbcm/fw/README.md`](../drivers/broadcom/btbcm/fw/README.md) | Bluetooth firmware staging directory (`tools/omarchy/btfw.sh`) |
+| [`fs/testdata/README.md`](../fs/testdata/README.md) | Filesystem reference test images (`tools/mktestfs.sh`) |
+| [`.agents/skills/no-fakes/SKILL.md`](../.agents/skills/no-fakes/SKILL.md) / [`.claude/skills/no-fakes/SKILL.md`](../.claude/skills/no-fakes/SKILL.md) | No-fakes audit and ban procedure |
+| [`.claude/skills/look/SKILL.md`](../.claude/skills/look/SKILL.md) | Parallels desktop visual inspection (`tools/pdlook`) |
+
+Removed 2026-12-01 as obsolete (in git history): `GoGpuSupport.md` (QEMU-era display options; see `os/GUI.md`, `os/GUIProgress.md`, `mac/AGX.md`), `ParallelsImitateNative.md` (now `parallels/Parallels.md`), `Using2Computers.md` (the tethered two-machine workflow, dropped), `GUI_ideas.md` (a stub).

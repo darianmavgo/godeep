@@ -9,7 +9,7 @@ import (
 )
 
 // This Image runs on Parallels Desktop (arm64 virt)
-// (docs/tooling/Parallels.md). Parallels has no device tree of its own: its UEFI
+// (docs/parallels/Parallels.md). Parallels has no device tree of its own: its UEFI
 // loader (tools/efiboot) passes one written from its ACPI tables, with a
 // different UART, GIC, PSCI conduit and no PL031. On Parallels an access to
 // an address where no device answers stops the VM, so these come from the

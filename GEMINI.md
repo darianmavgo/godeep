@@ -154,13 +154,23 @@ make clean           # remove bin/
 ## Documentation Index
 
 - `README.md`: Getting-started tutorial and shell walkthrough.
-- `docs/README.md`: Full documentation index with status tags (current, active roadmap, historical).
+- `CLAUDE.md`, `GROK.md`, `board/virt/CLAUDE.md`: Agent instructions and `board/virt` HVF/SMP constraints.
+- `docs/README.md`: Full documentation index (including component READMEs).
+- `docs/Testing.md`: **No fake hardware** policy and real-environment test coverage (Host, Parallels, Omarchy, Native Mac).
+- `docs/os/Layout.md`: Full package, driver, and tool tour.
 - `docs/os/architecture.md`: Current phase status and original Phase-0 design proposal.
 - `docs/os/DriverModel.md`: Driver rules, DMA, IRQ bridge, device manager, RTKit, and hardware bugs found.
-- `docs/tooling/Parallels.md`: Parallels Desktop ARM64 VM workflow and native parity (`godeep.native`).
+- `docs/os/UnderstandingGoRoutineFailure.md`: Which goroutine failures kill one process vs. stop the machine.
+- `docs/os/ProcessesvsGoRoutines.md`: Processes and threads in Linux/macOS vs. goroutines.
+- `docs/os/GUI.md`, `docs/os/GUIProgress.md`, `docs/os/StyleSheets.md`: Core Animation (`pkg/ca`), `pkg/compositor`, `.gss` style sheets, and Omarchy desktop design.
+- `docs/os/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
+- `docs/os/ShellUpgrades.md` & `docs/os/gofar.md`: Shell (`mvdan.cc/sh/v3`, POSIX paths) and GoFar pure-Go browser (`apps/gofar/README.md`).
+- `docs/parallels/TargetParallels.md` & `docs/parallels/Parallels.md`: Parallels Desktop ARM64 VM hardware inventory, workflow, and native parity (`godeep.native`).
+- `docs/mac/NativeMac.md`: Native Mac status and the plan to finish it.
+- `docs/mac/DevStation.md` & `docs/mac/DriverDevLoop.md`: Dev station (USB-C CDC-NCM `qlink`), `stable`/`latest` boot slots, and the driver dev loop.
+- `docs/mac/UseOmarchy.md` & `docs/mac/LinuxCoverage.md`: Omarchy reference captures, RTKit trace diffing, and Linux vs. godeep driver coverage.
 - `docs/mac/TargetMyMac.md`: M1 Pro hardware inventory, Go driver coverage, native boot status, and milestones.
 - `docs/mac/PartitioningMac.md`: macOS partitioning runbook, ESP install, and boot/fault diagnostics.
-- `docs/os/GUI.md` & `docs/os/GUIProgress.md`: Core Animation (`pkg/ca`), `pkg/compositor`, and Omarchy desktop design.
-- `docs/os/SSHServer.md`: `sshd`, networking, SFTP, and SSH client.
-- `docs/mac/AGX.md`: Apple AGX GPU roadmap.
-- `docs/mac/NativeMac.md`: native Mac status and the plan to finish it.
+- `docs/mac/AGX.md`, `docs/mac/WiFi.md`, `docs/mac/SMPComparison.md`, `docs/mac/SQLiteFileSystemForAppleSilicon.md`: GPU, BCM4387 Wi-Fi, SMP, and raw SQLite filesystem docs.
+- `docs/tooling/BinBuilds.md`, `docs/tooling/DevTools.md`, `docs/tooling/GoToolchain.md`: `bin/` layout, Delve/debugging, and self-hosting Go toolchain.
+- `docs/research/GoDeepQandA.md`, `docs/research/ReUsingGVisor.md`, `docs/research/TinyGoAssessment.md`, `docs/research/XNUPort.md`: Research assessments and Q&A.

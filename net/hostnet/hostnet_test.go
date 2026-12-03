@@ -2,6 +2,7 @@ package hostnet
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 )
@@ -11,6 +12,31 @@ func TestHostAddr(t *testing.T) {
 		if got, err := HostAddr(in); err != nil || got != want {
 			t.Errorf("HostAddr(%q) = %q, %v; want %q", in, got, err, want)
 		}
+	}
+}
+
+func TestListenPacketEphemeralWildcard(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Outbound ephemeral UDP socket must not be trapped on 127.0.0.1.
+	pc, err := Net{}.ListenPacket(ctx, "udp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	if ip := pc.LocalAddr().(*net.UDPAddr).IP; ip.IsLoopback() {
+		t.Fatalf("ListenPacket(\":0\") bound loopback %v; outbound peers would be unreachable", ip)
+	}
+
+	// Explicit loopback ephemeral and fixed ports remain confined to loopback.
+	lp, err := Net{}.ListenPacket(ctx, "udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lp.Close()
+	if ip := lp.LocalAddr().(*net.UDPAddr).IP; !ip.IsLoopback() {
+		t.Fatalf("ListenPacket(\"127.0.0.1:0\") bound %v; want loopback", ip)
 	}
 }
 

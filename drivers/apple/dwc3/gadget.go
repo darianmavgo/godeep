@@ -68,7 +68,10 @@ const (
 	trbNormal                      = 1 << 4
 	trbSetup                       = 2 << 4
 	trbStatus2                     = 3 << 4
+	trbStatus3                     = 4 << 4
 	trbData                        = 5 << 4
+
+	ep0MPS = 64
 
 	evXferComplete, evXferNotReady = 1, 3
 	devtDisconnect, devtReset      = 0, 1
@@ -201,7 +204,7 @@ type gadget struct {
 	strings   [4][]byte
 }
 
-// ep0 states (m1n1's, plus control OUT data phase for NCM SET_NTB_INPUT_SIZE).
+// ep0 states (m1n1's, plus 3-stage control OUT data/status phases for NCM).
 const (
 	sIdle = iota
 	sSetup
@@ -212,6 +215,7 @@ const (
 	sDataRecvStatus
 	sDataRecvStatusDone
 	sSendStatus
+	sSendStatus3
 	sSendStatusDone
 )
 
@@ -249,8 +253,8 @@ func (x *gadget) cmd(n int, c, p0, p1, p2 uint32) error {
 
 func (x *gadget) configure(n, typ, mps int) error {
 	p0 := uint32(typ)<<1 | uint32(mps)<<3
-	if typ != epControl {
-		p0 |= uint32(n) << 17 // FIFO number
+	if typ != epControl && n&1 == 1 {
+		p0 |= uint32(n>>1) << 17 // TX FIFO number (0=EP0 IN, 1=EP1 IN, 2=EP2 IN)
 	}
 	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events
 	if err := x.cmd(n, cmdSetEPConfig, p0, p1, 0); err != nil {
@@ -288,7 +292,13 @@ func (x *gadget) done(n int) int {
 
 func (x *gadget) stall() {
 	x.cmd(pEP0Out, cmdSetStall, 0, 0, 0)
-	x.ep0State = sIdle
+	x.eps[pEP0Out].busy = false
+	x.eps[pEP0In].busy = false
+	if x.start(pEP0Out, trbSetup, 8) == nil {
+		x.ep0State = sSetup
+	} else {
+		x.ep0State = sIdle
+	}
 }
 
 // init starts device mode: soft reset of the device side, event buffer,
@@ -388,6 +398,11 @@ func (x *gadget) event(e uint32) {
 			}
 			mmio.Modify(x.r, DCFG, DCFG_ADDR_MASK, 0)
 			x.r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In)
+			x.altData = 0
+			x.ep0State = sIdle
+			x.ntbInSize = ntbMaxSize
+			x.pending = nil
+			x.intrQueue = nil
 			x.g.linkUp.Store(false)
 			x.g.setState("reset by the host")
 		case devtConnectDone:
@@ -410,7 +425,7 @@ func (x *gadget) event(e uint32) {
 		x.ep0Done(got)
 	case kind == evXferNotReady && n <= pEP0In:
 		if !x.eps[n].busy {
-			x.ep0NotReady()
+			x.ep0NotReady(n)
 		}
 	case kind == evXferComplete && n == pBulkOt:
 		got := x.done(n)
@@ -482,9 +497,10 @@ func (x *gadget) kick() {
 			return
 		}
 		x.ncmSeq++
-		if n%512 == 0 && n < len(e.buf.Bytes) {
+		if n%512 == 0 && n < limit {
 			e.buf.Bytes[n] = 0
 			n++
+			binary.LittleEndian.PutUint16(e.buf.Bytes[8:], uint16(n))
 		}
 	} else {
 		n = copy(e.buf.Bytes, x.pending)
@@ -505,11 +521,11 @@ func (x *gadget) ep0Done(got int) {
 	case sDataRecvDone:
 		if x.ep0OutReq == reqSetNTBInputSize && got >= 4 {
 			sz := binary.LittleEndian.Uint32(x.eps[pEP0Out].buf.Bytes[:4])
-			if sz >= ntbMaxSize && sz <= frameBuf {
-				x.ntbInSize = sz
+			if sz >= ntbMaxSize {
+				x.ntbInSize = min(sz, frameBuf)
 			}
 		}
-		x.ep0State = sSendStatus
+		x.ep0State = sSendStatus3
 	case sDataRecvStatusDone, sSendStatusDone:
 		x.start(pEP0Out, trbSetup, 8)
 		x.ep0State = sSetup
@@ -520,24 +536,52 @@ func (x *gadget) ep0Done(got int) {
 	}
 }
 
-func (x *gadget) ep0NotReady() {
+// ep0OutTRBLen rounds an EP0 OUT data stage length up to a multiple of ep0MPS
+// (64 bytes), as required by Synopsys DWC3 hardware.
+func ep0OutTRBLen(reqLen int) int {
+	n := min(reqLen, ep0Buf)
+	if n <= 0 {
+		return ep0MPS
+	}
+	if rem := n % ep0MPS; rem != 0 {
+		n += ep0MPS - rem
+	}
+	return min(n, ep0Buf)
+}
+
+func (x *gadget) ep0NotReady(n int) {
 	switch x.ep0State {
 	case sIdle:
-		x.start(pEP0Out, trbSetup, 8)
-		x.ep0State = sSetup
+		if n == pEP0Out {
+			x.start(pEP0Out, trbSetup, 8)
+			x.ep0State = sSetup
+		}
 	case sDataSend:
-		copy(x.eps[pEP0In].buf.Bytes, x.ep0Data)
-		x.start(pEP0In, trbData, len(x.ep0Data))
-		x.ep0State = sDataSendDone
+		if n == pEP0In {
+			copy(x.eps[pEP0In].buf.Bytes, x.ep0Data)
+			x.start(pEP0In, trbData, len(x.ep0Data))
+			x.ep0State = sDataSendDone
+		}
 	case sDataRecv:
-		x.start(pEP0Out, trbData, min(x.ep0OutLen, ep0Buf))
-		x.ep0State = sDataRecvDone
+		if n == pEP0Out {
+			x.start(pEP0Out, trbData, ep0OutTRBLen(x.ep0OutLen))
+			x.ep0State = sDataRecvDone
+		}
 	case sDataRecvStatus:
-		x.start(pEP0Out, trbStatus2, 0)
-		x.ep0State = sDataRecvStatusDone
+		if n == pEP0Out {
+			x.start(pEP0Out, trbStatus3, 0)
+			x.ep0State = sDataRecvStatusDone
+		}
+	case sSendStatus3:
+		if n == pEP0In {
+			x.start(pEP0In, trbStatus3, 0)
+			x.ep0State = sSendStatusDone
+		}
 	case sSendStatus:
-		x.start(pEP0In, trbStatus2, 0)
-		x.ep0State = sSendStatusDone
+		if n == pEP0In {
+			x.start(pEP0In, trbStatus2, 0)
+			x.ep0State = sSendStatusDone
+		}
 	}
 }
 
@@ -606,13 +650,14 @@ func (x *gadget) setup(p []byte) {
 				x.g.linkUp.Store(true)
 				x.g.setState("link up")
 				if x.g.ncm {
-					x.queueIntr(ncmNotifyConn(true))
+					// CDC NCM 1.0 §7.2: report link speed, then connected.
 					x.queueIntr(ncmNotifySpeed(480_000_000))
+					x.queueIntr(ncmNotifyConn(true))
 				}
 			} else {
-				x.g.linkUp.Store(false)
+				wasUp := x.g.linkUp.Swap(false)
 				x.g.setState("configured, data interface off")
-				if x.g.ncm {
+				if x.g.ncm && wasUp {
 					x.queueIntr(ncmNotifyConn(false))
 				}
 			}
@@ -624,6 +669,14 @@ func (x *gadget) setup(p []byte) {
 			x.cmd(n, cmdClearStall, 0, 0, 0)
 		}
 		ok()
+	case typ == 0x21 && req == reqSetMulticast: // SET_ETHERNET_MULTICAST_FILTERS
+		if length > 0 {
+			x.ep0OutLen = int(length)
+			x.ep0OutReq = reqSetMulticast
+			x.ep0State = sDataRecv
+		} else {
+			ok()
+		}
 	case typ == 0x21 && req == 0x43: // SET_ETHERNET_PACKET_FILTER
 		ok()
 	case x.g.ncm && typ == 0xa1 && req == reqGetNTBParams:
@@ -632,6 +685,14 @@ func (x *gadget) setup(p []byte) {
 		host := x.g.mac
 		host[5] ^= 1
 		x.send(host[:], length)
+	case x.g.ncm && typ == 0x21 && req == reqSetNetAddress:
+		if length > 0 {
+			x.ep0OutLen = int(length)
+			x.ep0OutReq = reqSetNetAddress
+			x.ep0State = sDataRecv
+		} else {
+			ok()
+		}
 	case x.g.ncm && typ == 0xa1 && req == reqGetNTBFormat:
 		x.send([]byte{0, 0}, length)
 	case x.g.ncm && typ == 0x21 && req == reqSetNTBFormat:
@@ -645,12 +706,30 @@ func (x *gadget) setup(p []byte) {
 		binary.LittleEndian.PutUint32(b[:], x.ntbInSize)
 		x.send(b[:], length)
 	case x.g.ncm && typ == 0x21 && req == reqSetNTBInputSize:
-		if length >= 4 {
+		if length > 0 {
 			x.ep0OutLen = int(length)
 			x.ep0OutReq = reqSetNTBInputSize
 			x.ep0State = sDataRecv
 		} else {
 			ok()
+		}
+	case x.g.ncm && typ == 0xa1 && req == reqGetMaxDatagram:
+		x.send([]byte{0xea, 0x05}, length) // 1514
+	case x.g.ncm && typ == 0x21 && req == reqSetMaxDatagram:
+		if length > 0 {
+			x.ep0OutLen = int(length)
+			x.ep0OutReq = reqSetMaxDatagram
+			x.ep0State = sDataRecv
+		} else {
+			ok()
+		}
+	case x.g.ncm && typ == 0xa1 && req == reqGetCRCMode:
+		x.send([]byte{0, 0}, length)
+	case x.g.ncm && typ == 0x21 && req == reqSetCRCMode:
+		if val == 0 {
+			ok()
+		} else {
+			x.stall()
 		}
 	default:
 		x.stall()

@@ -2,7 +2,7 @@
 
 The plan and status for `drivers/apple/agx`, a native driver for this Mac's GPU (Apple AGX G13S, `apple,agx-t6000`, 2 clusters × 8 cores).
 
-**Reference:** Asahi Linux's `drivers/gpu/drm/asahi` (Rust, about 17,700 lines, licensed "GPL-2.0-only OR MIT"; godeep uses it under MIT and says so in the package doc), Asahi's device trees (`t600x-die0.dtsi`, `t6000.dtsi`), and m1n1 (`src/kboot_gpu.c`, `proxyclient/m1n1/agx`). The open-source XNU has no GPU driver (`XNUPort.md`).
+**Reference:** Asahi Linux's `drivers/gpu/drm/asahi` (Rust, about 17,700 lines, licensed "GPL-2.0-only OR MIT"; godeep uses it under MIT and says so in the package doc), Asahi's device trees (`t600x-die0.dtsi`, `t6000.dtsi`), and m1n1 (`src/kboot_gpu.c`, `proxyclient/m1n1/agx`). The open-source XNU has no GPU driver ([`XNUPort.md`](../research/XNUPort.md)).
 
 ## How the GPU works
 

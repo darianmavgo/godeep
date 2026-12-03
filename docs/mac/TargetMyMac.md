@@ -180,7 +180,7 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | Hardware | Go code | Reference to port | Effort |
 |---|---|---|---|
 | **Boot framebuffer** (screen, as set up by iBoot/m1n1) | `drivers/simplefb` | **Built and running on the Mac.** Text console with 2000 lines of scrollback; the trackpad moves a pointer, two-finger scroll goes back through history, click-drag selects (`simplefb.Mouse`, fed by `inputd`) | — |
-| **Debug UART (Samsung)** | **`drivers/apple/uart`** (built 2026-11-29) | Built from Linux `samsung_tty.c` and m1n1 `uart.c`: keeps m1n1's baud rate, powers its domains, feeds the console channel or a `net.Conn` for serial SSH. Not yet run on the Mac. Was: **next driver** (`serial@39b200000`, `apple,s5l-uart`, in the tree). Linux `samsung_tty.c`, m1n1 `uart.c`; ~100 lines. Natively it needs Apple debug-USB tooling or a second Apple Silicon Mac (`macvdmtool`); under m1n1's hypervisor it's forwarded to a second computer as a USB serial port (a workflow dropped 2026-11-26), which gives text console and even SSH (`SSHServer.md` §2.3) | XS |
+| **Debug UART (Samsung)** | **`drivers/apple/uart`** (built 2026-11-29) | Built from Linux `samsung_tty.c` and m1n1 `uart.c`: keeps m1n1's baud rate, powers its domains, feeds the console channel or a `net.Conn` for serial SSH. Not yet run on the Mac. Was: **next driver** (`serial@39b200000`, `apple,s5l-uart`, in the tree). Linux `samsung_tty.c`, m1n1 `uart.c`; ~100 lines. Natively it needs Apple debug-USB tooling or a second Apple Silicon Mac (`macvdmtool`); under m1n1's hypervisor it's forwarded to a second computer as a USB serial port (a workflow dropped 2026-11-26), which gives text console and even SSH ([`docs/os/SSHServer.md`](../os/SSHServer.md) §2.3) | XS |
 | Watchdog | `drivers/apple/wdt` | Built from Linux `apple_wdt.c`; **armed and petted on the Mac** (2026-11-26), `reboot`. Left: confirm it stays up past 30 s | XS |
 | GPIO / pin control | `drivers/apple/gpio` | Outputs, input levels, pin mux (Linux `pinctrl-apple-gpio.c`, U-Boot `pinctrl-apple.c`); no interrupts yet | S |
 | I²C | **`drivers/apple/i2c`** (built 2026-11-26) | Polled PA Semi controller, TI-style register reads only (what the **CD321x** USB-C port controllers need: `usb-pd@38/3a/3b/3f`). Keeps m1n1's clock setup. Not yet run on the Mac | — |
@@ -531,7 +531,7 @@ Until rung 3 has run, an Apple driver's status is **not tested against real hard
 A driver counts as done on the Mac (and its `NativeMac.md` row turns ✅) when:
 1. a native boot (rung 3) shows it `ready` in `lsdev` and doing its job (a `selftest` test where one can be written), with the result in the progress log;
 2. `kill <drv pid>` is followed by a clean restart, and idle CPU is unchanged;
-3. its `NativeMac.md` row, `docs/Testing.md`, `DriverModel.md` and any new service interface are updated.
+3. its `NativeMac.md` row, `docs/Testing.md`, [`docs/os/DriverModel.md`](../os/DriverModel.md) and any new service interface are updated.
 
 ## 8. Status and plan
 
@@ -546,4 +546,4 @@ Moved to [`NativeMac.md`](NativeMac.md): every native boot so far, the status of
 - Linux / Asahi kernel drivers named in the tables above (`drivers/irqchip/irq-apple-aic.c`, `drivers/mailbox/apple-mailbox.c`, `drivers/soc/apple/rtkit*.c`, `drivers/nvme/host/apple.c`, `drivers/iommu/apple-dart.c`, `drivers/pci/controller/pcie-apple.c`, …)
 - usbarmory `go-net` (incl. `go-net/imx-usb`, CDC-ECM reference)
 - `diskutil apfs resizeContainer`, `diskutil addPartition`, `diskutil apfs deleteContainer` (`diskutil <verb>` with no arguments prints usage)
-- godeep: [`DriverModel.md`](../os/DriverModel.md) (the §3 foundation), `board/virt` (the Parallels arm64 board an M1 board would sit next to), `ReUsingGVisor.md`
+- godeep: [`DriverModel.md`](../os/DriverModel.md) (the §3 foundation), `board/virt` (the Parallels arm64 board an M1 board would sit next to), [`docs/research/ReUsingGVisor.md`](../research/ReUsingGVisor.md)

@@ -18,12 +18,18 @@ const (
 	ntbMaxSize = 2048
 
 	// CDC-NCM class-specific requests (USB CDC NCM 1.0 §6.2).
+	reqSetMulticast    = 0x40
 	reqGetNTBParams    = 0x80
 	reqGetNetAddress   = 0x81
+	reqSetNetAddress   = 0x82
 	reqGetNTBFormat    = 0x83
 	reqSetNTBFormat    = 0x84
 	reqGetNTBInputSize = 0x85
 	reqSetNTBInputSize = 0x86
+	reqGetMaxDatagram  = 0x87
+	reqSetMaxDatagram  = 0x88
+	reqGetCRCMode      = 0x89
+	reqSetCRCMode      = 0x8a
 )
 
 // Device descriptor for CDC-NCM: Miscellaneous / IAD class (0xef/0x02/0x01),

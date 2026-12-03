@@ -331,7 +331,7 @@ goos-godeep-goarch-arm64:
 	cd "$(GODEEP_GO_SRC)/src" && ./make.bash >/dev/null
 	@echo "$(GODEEP_GO_SRC)/bin/go: GOOS=godeep GOARCH=arm64 toolchain ready"
 
-# Parallels Desktop (docs/tooling/Parallels.md): the same arm64 Image, loaded by
+# Parallels Desktop (docs/parallels/Parallels.md): the same arm64 Image, loaded by
 # tools/efiboot (a UEFI app: clang --target=aarch64-windows + lld-link,
 # `brew install lld`) with a device tree from tools/efiboot/mkdtb. PD_VM is
 # an arm64 VM ("Other" OS, 4 GB: RAM must be 0x40000000-0x13fffffff);

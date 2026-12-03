@@ -1,7 +1,7 @@
 // Package pci is the virtio PCI transport, legacy interface only (virtio
 // 0.9.5, "transitional" devices without the 1.0 capabilities). It exists
 // for Parallels Desktop on Apple silicon, whose virtio-net is such a device
-// with its register block in memory BAR0 (docs/tooling/Parallels.md).
+// with its register block in memory BAR0 (docs/parallels/Parallels.md).
 //
 // Legacy register block (BAR0), little-endian:
 //

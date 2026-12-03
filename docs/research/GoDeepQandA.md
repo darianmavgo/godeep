@@ -261,7 +261,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 
 ### 5.1 One Parallels target, two boot policies
 
-There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/tooling/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
+There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/parallels/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
 
 ---
 

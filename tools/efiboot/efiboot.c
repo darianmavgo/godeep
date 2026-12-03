@@ -1,5 +1,5 @@
 // efiboot: UEFI loader that boots a godeep arm64 Image on Parallels Desktop
-// (docs/tooling/Parallels.md). Freestanding C: clang --target=aarch64-windows +
+// (docs/parallels/Parallels.md). Freestanding C: clang --target=aarch64-windows +
 // lld-link, no libraries.
 //
 // It loads \godeep.img (make image) and \parallels.dtb (tools/efiboot/mkdtb)
@@ -10,7 +10,7 @@
 //
 // Without \godeep.img it is a probe: it reports the CPU, the memory map,
 // GOP, Parallels' config mailbox, PCI bus 0 and every ACPI table, and
-// hex-dumps the tables on the SPCR UART (docs/tooling/Parallels.md has the commands
+// hex-dumps the tables on the SPCR UART (docs/parallels/Parallels.md has the commands
 // that turn the dump back into tables).
 
 #include "efi.h"

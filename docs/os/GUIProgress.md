@@ -30,7 +30,7 @@ The CPU computes every pixel and writes it into a linear buffer the display alre
 
 | Milestone | Parallels | Native | Evidence |
 |---|---|---|---|
-| Text console on the boot framebuffer (`drivers/simplefb`), boot banner and shell output | ✅ 2026-11-27 (first Parallels boot, GOP) | ✅ 2026-11-25 19:15 (first native boot, 3456x2234) | `screens/IMG_2341.JPG`; `Parallels.md` |
+| Text console on the boot framebuffer (`drivers/simplefb`), boot banner and shell output | ✅ 2026-11-27 (first Parallels boot, GOP) | ✅ 2026-11-25 19:15 (first native boot, 3456x2234) | `screens/IMG_2341.JPG`; [`docs/parallels/Parallels.md`](../parallels/Parallels.md) |
 | Keyboard typing into the console | ✅ 2026-11-27 | ✅ 2026-11-26 09:16 (SPI-HID, polled) | `screens/IMG_2342.JPG` |
 | 10-bit framebuffer (`x2r10g10b10`) converted on the fly | n/a | ✅ 2026-11-25 | the console runs on it |
 | Pointer, select and paste in the console (gpm-style) | ✅ 2026-11-27 | ◐ trackpad in multitouch mode 2026-11-26; pointer not yet checked on screen | `drivers/simplefb/mouse.go` (commit 2026-11-26 12:05) |
@@ -47,7 +47,7 @@ The display controller is separate from the 3D GPU. It reads buffers from memory
 |---|---|---|---|
 | A `gpu.Display` on a real display device: surfaces, `SET_SCANOUT`, damage flushes | ✅ 2026-11-27 11:37 (virtio-gpu 2D) | ⬜ | `drivers/virtio/gpu`; `kernel/gpu` |
 | Switching surfaces on screen (a page flip by another name: `SET_SCANOUT` to another resource) | ✅ 2026-11-27 | ⬜ | `gpu test`, the desktop |
-| The display follows the window: resize events, Retina full screen | ✅ 2026-11-29 | n/a | `Parallels.md` "The display follows the window" |
+| The display follows the window: resize events, Retina full screen | ✅ 2026-11-29 | n/a | [`docs/parallels/Parallels.md`](../parallels/Parallels.md) "The display follows the window" |
 | A background surface (the console) when nothing else is shown | ✅ 2026-11-29 | n/a | `drivers/virtio/gpu/background_test.go` |
 | **Hardware cursor plane** (virtio-gpu cursor queue): moving the pointer is one small command instead of a recomposite and upload | ◐ 2026-12-01 16:45: the device accepts the commands (`lsdev gpu0`: "hardware cursor commands"); `prlctl capture` doesn't show cursor planes, so it still needs a look at the Parallels window | ⬜ needs DCP | `TestCursor` (deleted 2026-12-02: it used a fake), `TestHardwareCursor` (deleted 2026-12-02: it used a fake) |
 | DCP driver: RTKit display endpoint, `swap_submit` planes, vsync as a channel | n/a | ◐ built 2026-11-28 21:56, fake-tested (tests deleted 2026-12-02), never run (off: `enable dcp`) | `drivers/apple/dcp` |
@@ -114,8 +114,8 @@ At the top, the CPU stops drawing and only records command buffers (state, geome
 | Milestone | Parallels | Native | Evidence |
 |---|---|---|---|
 | A 3D device to develop against | ⬜ Parallels exposes no virtio-gpu 3D (virgl/Venus) to godeep | n/a | |
-| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27 18:04, fake-tested (tests deleted 2026-12-02); on the Mac the handoff crashed the machine 2026-12-01, so it's off by default (`enable agx`) | `AGX.md`; progress log 2026-12-01 |
-| AGX stage 2, firmware boot: RTKit over UAT, InitData, firmware log | n/a | ◐ built 2026-11-27, tested against a simulated firmware | `AGX.md` |
+| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27 18:04, fake-tested (tests deleted 2026-12-02); on the Mac the handoff crashed the machine 2026-12-01, so it's off by default (`enable agx`) | [`docs/mac/AGX.md`](../mac/AGX.md); progress log 2026-12-01 |
+| AGX stage 2, firmware boot: RTKit over UAT, InitData, firmware log | n/a | ◐ built 2026-11-27, tested against a simulated firmware | [`docs/mac/AGX.md`](../mac/AGX.md) |
 | AGX stages 3–5: compute jobs, shaders, rendering, a GPU `gpu.Display` | n/a | ◐ scaffolding 2026-11-29 22:36, placeholder shaders | `drivers/apple/agx/display.go` |
 | A compute job runs on the GPU and writes a buffer | n/a | ⬜ | |
 | A GPU-rendered frame on screen | n/a | ⬜ | |
