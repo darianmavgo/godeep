@@ -329,6 +329,7 @@ var omarchyCheatSheet = []string{
 var omarchyMenuLines = []string{
 	"Mavgo Quick Actions (click an item or press shortcut):",
 	"  Super+Return / Super+N\tOpen new terminal",
+	"  GoFar Browser\tOpen GoFar (darianhickman.com)",
 	"  Super+1..0\tSwitch workspace",
 	"  Super+T\tToggle tile / float",
 	"  Super+J\tFlip horizontal / vertical split",
@@ -741,12 +742,16 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						overlayKind = ""
 						_ = dk.m.ClearOverlay(ctx)
 						dk.open(ctx)
-					case 6: // Keybindings cheat sheet
+					case 2: // Open GoFar Browser
+						overlayKind = ""
+						_ = dk.m.ClearOverlay(ctx)
+						dk.openApp(ctx, 0, "gofar darianhickman.com")
+					case 7: // Keybindings cheat sheet
 						overlayKind = "help"
 						_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
-					case 8: // Quit Desktop (console)
+					case 9: // Quit Desktop (console)
 						return nil
-					case 9, 10: // Restart... / Shut Down... -> Quit confirmation dialog
+					case 10, 11: // Restart... / Shut Down... -> Quit confirmation dialog
 						overlayKind = "quit"
 						quitting.Store(true)
 						_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))

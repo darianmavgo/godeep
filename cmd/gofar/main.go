@@ -10,6 +10,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"image/png"
 	"net"
 	"net/http"
 	"os"
@@ -20,11 +21,37 @@ import (
 func main() {
 	gui := flag.Bool("gui", true, "open the Chromium-style Web Components tabbed GUI window")
 	textMode := flag.Bool("text", false, "render target(s) as plain text to stdout instead of opening the GUI")
+	renderPNG := flag.String("render-png", "", "render the first target to a 1280x960 PNG file and exit")
 	addr := flag.String("addr", "127.0.0.1:8088", "listen address for --gui mode")
 	noOpen := flag.Bool("no-open", false, "do not auto-launch the desktop window in --gui mode")
 	flag.Parse()
 
 	args := flag.Args()
+	if *renderPNG != "" && len(args) > 0 {
+		doc, err := gofar.Open(context.Background(), args[0], os.ReadFile, gofar.DefaultHTTPFetch)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
+			os.Exit(1)
+		}
+		img, err := gofar.RenderToRGBA(doc, 1280, 960, 0)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
+			os.Exit(1)
+		}
+		f, err := os.Create(*renderPNG)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
+			os.Exit(1)
+		}
+		if err := png.Encode(f, img); err != nil {
+			f.Close()
+			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
+			os.Exit(1)
+		}
+		f.Close()
+		fmt.Printf("rendered %s -> %s\n", args[0], *renderPNG)
+		return
+	}
 	if !*textMode && *gui {
 		ln, err := net.Listen("tcp", *addr)
 		if err != nil {
