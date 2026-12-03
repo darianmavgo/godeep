@@ -1,0 +1,82 @@
+            CPU0       CPU1       CPU2       CPU3       CPU4       CPU5       CPU6       CPU7       CPU8       CPU9       
+  33:          0          0          0          0          0          0          0          0          0          0  AIC-FIQ                 6 Level     vgic
+  34:          0          0          0          0          0          0          0          0          0          0  KVM                     0 Level     kvm guest ptimer
+  35:          0          0          0          0          0          0          0          0          0          0  KVM                     1 Level     kvm guest vtimer
+  37:      96560      94487      20239      20733      19504      17222      22875      17618      18842      24187  AIC-FIQ                 1 Level     arch_timer
+  38:        215        140        115        146         85         99         98         66         61         52  AIC2                 66293 Level     290408000.mbox-recv
+  39:          0          0          0          0          0          0          0          0          0          0  AIC2                 66290 Level     290408000.mbox-send
+  40:        592       1281         40         51         37         24         36         72         34         31  AIC2                 66121 Level     293408000.mbox-recv
+  41:          0          0          0          0          0          0          0          0          0          0  AIC2                 66118 Level     293408000.mbox-send
+  42:          0          0          0          0          0          0          0          0          0          0  AIC2                 66084 Level     396408000.mbox-recv
+  43:          0          0          0          0          0          0          0          0          0          0  AIC2                 66081 Level     396408000.mbox-send
+  44:       7446       6590        641        527        313        341        444        343        269        305  AIC2                 66598 Level     406408000.mbox-recv
+  45:          0          0          0          0          0          0          0          0          0          0  AIC2                 66595 Level     406408000.mbox-send
+  46:          0          0          0          0          0          0          0          0          0          0  AIC2                 66850 Level     701100000.mailbox-recv
+  47:          0          0          0          0          0          0          0          0          0          0  AIC2                 66847 Level     701100000.mailbox-send
+  48:          0          0          0          0          0          0          0          0          0          0  AIC2                 66898 Level     b01100000.mailbox-recv
+  49:          0          0          0          0          0          0          0          0          0          0  AIC2                 66895 Level     b01100000.mailbox-send
+  50:          0          0          0          0          0          0          0          0          0          0  AIC2                 66946 Level     f01100000.mailbox-recv
+  51:          0          0          0          0          0          0          0          0          0          0  AIC2                 66943 Level     f01100000.mailbox-send
+  53:          0          0          0          0          0          0          0          0          0          0  AIC2                 66307 Level     apple-dart fault handler, apple-dart fault handler, apple-dart fault handler
+  54:          0          0          0          0          0          0          0          0          0          0  AIC2                 66546 Level     apple-dart fault handler
+  55:          0          0          0          0          0          0          0          0          0          0  AIC2                 66133 Level     apple-dart fault handler
+  56:          0          0          0          0          0          0          0          0          0          0  AIC2                 66357 Level     apple-dart fault handler, apple-dart fault handler
+  57:          0          0          0          0          0          0          0          0          0          0  AIC2                 66087 Level     apple-dart fault handler
+  58:          0          0          0          0          0          0          0          0          0          0  AIC2                 66079 Level     apple-dart fault handler, apple-dart fault handler, apple-dart fault handler
+  59:          0          0          0          0          0          0          0          0          0          0  AIC2                 66807 Level     apple-dart fault handler
+  60:          0          0          0          0          0          0          0          0          0          0  AIC2                 66810 Level     apple-dart fault handler
+  61:          0          0          0          0          0          0          0          0          0          0  AIC2                 66554 Level     apple-dart fault handler
+  62:          0          0          0          0          0          0          0          0          0          0  AIC2                 66409 Level     apple-dart fault handler, apple-dart fault handler
+  63:          0          0          0          0          0          0          0          0          0          0  AIC2                 66445 Level     apple-dart fault handler, apple-dart fault handler
+  64:          0          0          0          0          0          0          0          0          0          0  AIC2                 66730 Level     apple-dart fault handler, apple-dart fault handler
+  65:          0          0          0          0          0          0          0          0          0          0  AIC2                 66747 Level     apple-dart fault handler, apple-dart fault handler
+  66:          0          0          0          0          0          0          0          0          0          0  AIC2                 66764 Level     apple-dart fault handler, apple-dart fault handler
+  67:          0          0          0          0          0          0          0          0          0          0  AIC-FIQ                 5 Level     arm-pmu, arm-pmu
+  68:          0          0          0          0          0          0          0          0          0          0  AIC2                 66545 Level     28ec08000.mbox-recv
+  69:          0          0          0          0          0          0          0          0          0          0  AIC2                 66542 Level     28ec08000.mbox-send
+  70:       5459       4967        624        459        251        275        314        230        218        242  AIC2                 66381 Level     38bc08000.mbox-recv
+  71:          0          0          0          0          0          0          0          0          0          0  AIC2                 66378 Level     38bc08000.mbox-send
+  72:         20          1         45          8        146          4          0          1          2          0  AIC2                 66433 Level     289c08000.mbox-recv
+  73:          0          0          0          0          0          0          0          0          0          0  AIC2                 66430 Level     289c08000.mbox-send
+  74:        170          8         25          7          6          0          0          1          1          0  AIC2                 66469 Level     28cc08000.mbox-recv
+  75:          0          0          0          0          0          0          0          0          0          0  AIC2                 66466 Level     28cc08000.mbox-send
+  76:         11          1          5         15          7          2          8          3         16          3  AIC2                 66608 Level     38f408000.mbox-recv
+  77:          0          0          0          0          0          0          0          0          0          0  AIC2                 66605 Level     38f408000.mbox-send
+  78:          0          0          0          0          0          0          0          0          0          0  AIC2                 66666 Level     apple-dart fault handler, apple-dart fault handler
+  79:          1          0          4         10          6          5          0          5          2          5  AIC2                 66686 Level     39bc08000.mbox-recv
+  80:          0          0          0          0          0          0          0          0          0          0  AIC2                 66683 Level     39bc08000.mbox-send
+ 107:       2087       1553       1472       1762       1087       1712        644        685        584        711  AIC2                 67149 Level     nvme-apple
+ 110:          2          1         14         39         18         35         12         10          6          6  AIC2                 66655 Level     pasemi_apple_i2c
+ 111:          6          5         55         54         29         48         19         14         28         22  AIC2                 66656 Level     pasemi_apple_i2c
+ 112:          1          1         32         19         19         17         10          6          8         10  AIC2                 66657 Level     pasemi_apple_i2c
+ 113:          1          0         67         65         33         57         21          6         19         13  AIC2                 66658 Level     pasemi_apple_i2c
+ 114:          0          0          0          0          0          0          0          0          0          0  Apple-GPIO            174 Level     0-003a, 0-003b, 0-0038, 0-003f
+ 116:          0          0          0          0          0          0          0          0          0          0  PCIe                   12 Edge      Link up
+ 117:          0          0          0          0          0          0          0          0          0          0  PCIe                   14 Edge      Link down
+ 119:          0          0          0          0          0          0          0          0          0          0  PCIe                   12 Edge      Link up
+ 120:          0          0          0          0          0          0          0          0          0          0  PCIe                   14 Edge      Link down
+ 122:          0          0          0          0          0          0          0          0          0          0  PCI-MSI-0000:00:00.0    0 Edge      PCIe PME, aerdrv, PCIe bwctrl
+ 124:          0          0          0          0          0          0          0          0          0          0  PCI-MSI-0000:00:01.0    0 Edge      PCIe PME, aerdrv, PCIe bwctrl
+ 125:          0          0          0          0          0          0          0          0          0          0  Apple-GPIO             15 Edge      dp2hdmi-hpd-irq
+ 127:          0          0          0          0          0          0          0          0          0          0  PCI-MSI-0000:02:00.0    0 Edge      mmc0
+ 128:          0          0          0          0          0          0          0          0          0          0  AIC2                 66643 Level     39b104000.spi
+ 129:          0          0          0          0          0          0          0          0          0          0  AIC2                 66644 Level     39b108000.spi
+ 130:       1795       2061        464        257        329        169        422        432        261      11074  AIC2                 66645 Level     39b10c000.spi
+ 131:        301        576         22         17         39         16         22         31          9         32  Apple-GPIO              6 Level     spi-hid-apple-irq
+ 133:          0          0          0          0          0          0          0          0          0          0  AIC2                 66136 Level     293980000.dma-controller
+ 134:          3          0         11         16          7         12         23         10         10         12  AIC2                 66654 Level     39b400000.dma-controller
+ 135:          0          0          0          0          0          0          0          0          0          0  AIC2                 66548 Level     287080000.avd
+ 136:          0          0          0          0          0          0          0          0          0          0  Apple-GPIO            179 Level     tas2764, tas2764, tas2764, tas2764, tas2764, tas2764
+ 137:          0          0          0          1          0          1          0          0          0          0  Apple-GPIO            180 Level     cs42l84
+ 140:       1754       1897        368        303        369        260        442        412        371        305  PCI-MSI-0000:01:00.0    0 Edge      brcmf_pcie_intr
+ 141:        542        641         24         29         13         13         36         20         22         84  PCI-MSI-0000:01:00.1    0 Edge      bcm4377
+ 142:        487       1314        380       1261        402        388        222        328        251        193  AIC2                 66726 Level     xhci-hcd:usb1
+IPI0:       5713       6961       2883       2646       2414       2723       3106       2674       2816       2751  Rescheduling interrupts
+IPI1:      53332      54845      17411      14572      13596      14262      21311      13972      15018      21873  Function call interrupts
+IPI2:          0          0          0          0          0          0          0          0          0          0  CPU stop interrupts
+IPI3:          0          0          0          0          0          0          0          0          0          0  CPU stop NMIs
+IPI4:          0          0          0          0          0          0          0          0          0          0  Timer broadcast interrupts
+IPI5:         35         57         38         51         29         38         37         34         46         52  IRQ work interrupts
+IPI6:          0          0          0          0          0          0          0          0          0          0  CPU backtrace interrupts
+IPI7:          0          0          0          0          0          0          0          0          0          0  KGDB roundup interrupts
+ Err:          0

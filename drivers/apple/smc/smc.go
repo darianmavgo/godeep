@@ -161,8 +161,7 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 		}
 		s.now = mb.SendNow
 		s.onEvent = c.OnEvent
-		s.pumping.Store(true)
-		d.Proc.Go(s.Pump)
+		s.StartPump(d.Proc.Go)
 		d.Ready(s)
 		if ready != nil {
 			ready(s)
@@ -228,6 +227,15 @@ func (s *SMC) recordNotify(raw uint32) {
 	if s.onEvent != nil {
 		s.onEvent(ev)
 	}
+}
+
+// StartPump marks the SMC as pumped, so commands wait on Pump's replies
+// rather than the endpoint itself, and only then starts Pump with start
+// (d.Proc.Go in the driver): set the other way round, a command issued
+// before Pump runs could lose its reply to it.
+func (s *SMC) StartPump(start func(func(context.Context)) bool) {
+	s.pumping.Store(true)
+	start(s.Pump)
 }
 
 // Pump drains the SMC RTKit endpoint, delivering async notifications to
@@ -395,6 +403,20 @@ func (s *SMC) WriteU32(ctx context.Context, key string, v uint32) error {
 	defer s.mu.Unlock()
 	s.sram.Write32(s.shmem, v)
 	_, err := s.cmd(ctx, msgWriteKey, Key(key), 4, 0)
+	return err
+}
+
+// WriteFlag writes a 1-byte flag key (Linux's apple_smc_write_flag), such
+// as NTAP: 1 asks the SMC to send notifications (power button, lid).
+func (s *SMC) WriteFlag(ctx context.Context, key string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var v uint32
+	if on {
+		v = 1
+	}
+	s.sram.Write32(s.shmem, v) // the byte is the word's first (little-endian)
+	_, err := s.cmd(ctx, msgWriteKey, Key(key), 1, 0)
 	return err
 }
 

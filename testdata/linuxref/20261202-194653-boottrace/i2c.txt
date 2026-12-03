@@ -1,0 +1,4 @@
+i2c-0	i2c       	PA Semi SMBus adapter (39b040000.i2c)	I2C adapter
+i2c-1	i2c       	PA Semi SMBus adapter (39b044000.i2c)	I2C adapter
+i2c-2	i2c       	PA Semi SMBus adapter (39b048000.i2c)	I2C adapter
+i2c-3	i2c       	PA Semi SMBus adapter (39b04c000.i2c)	I2C adapter

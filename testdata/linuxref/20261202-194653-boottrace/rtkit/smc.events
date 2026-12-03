@@ -1,0 +1,22 @@
+[    0.827148] macsmc 290400000.smc: RTKit: waiting for boot to finish
+[    0.827365] macsmc 290400000.smc: RTKit: Min ver 11, max ver 12
+[    0.827367] macsmc 290400000.smc: RTKit: Initializing (protocol version 12)
+[    0.827442] macsmc 290400000.smc: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    0.827443] macsmc 290400000.smc: RTKit: Discovered endpoint 0x00
+[    0.827444] macsmc 290400000.smc: RTKit: Discovered endpoint 0x01
+[    0.827445] macsmc 290400000.smc: RTKit: Discovered endpoint 0x02
+[    0.827446] macsmc 290400000.smc: RTKit: Discovered endpoint 0x03
+[    0.827446] macsmc 290400000.smc: RTKit: Discovered endpoint 0x04
+[    0.827508] macsmc 290400000.smc: RTKit: received endpoint bitmap 0x1 with base 0x1
+[    0.827510] macsmc 290400000.smc: RTKit: Discovered endpoint 0x20
+[    0.827518] macsmc 290400000.smc: RTKit: Starting system endpoint 0x01
+[    0.827527] macsmc 290400000.smc: RTKit: Starting system endpoint 0x02
+[    0.827535] macsmc 290400000.smc: RTKit: Starting system endpoint 0x03
+[    0.827544] macsmc 290400000.smc: RTKit: Starting system endpoint 0x04
+[    0.827555] macsmc 290400000.smc: RTKit: waiting for IOP power state ACK
+[    0.827636] macsmc 290400000.smc: RTKit: buffer request for 0x4000 bytes at 0x0000000291e60000
+[    0.827645] macsmc 290400000.smc: RTKit: buffer request for 0x1000 bytes at 0x0000000291e68000
+[    0.829356] macsmc 290400000.smc: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.829427] macsmc 290400000.smc: RTKit: syslog initialized: entries: 32, msg_size: 96
+[    0.829434] macsmc 290400000.smc: RTKit: buffer request for 0x1000 bytes at 0x0000000291e64000
+[    0.829442] macsmc 290400000.smc: RTKit: AP power state transition: 0x0 -> 0x20

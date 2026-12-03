@@ -399,3 +399,59 @@ for =3. Checked only with sh -n and go vet; not yet run on Omarchy. Next:
 sudo sh tools/omarchy/setup.sh --undo, then --boot-trace, reboot,
 make check-omarchy.
 
+=== 2026-12-02T19:26:24-0500 ===
+make check-omarchy WITH THE trace.sh INSTANCE FIX (2026-12-02, same boot,
+godeep.capture=2 still on the command line): Machine, SetupDryRun, Capture,
+Trace PASS; BootTrace SKIP (looks for =3 now). trace.sh recording into its own
+tracefs instance works: 1144 mailbox messages in 5 s, split into aop (30),
+dcp (408), gpu (706). Next: setup.sh --undo, --boot-trace (=3, nooverwrite),
+reboot, make check-omarchy before any other trace.
+
+=== 2026-12-02T19:45:59-0500 ===
+make check-omarchy ON A --boot-trace BOOT (2026-12-02, godeep.capture=3,
+trace_options=nooverwrite, run 2 min after boot): all 5 PASS, BootTrace ran
+(no skip). Boot-time RTKit trace per coprocessor: aop 303, dcp 2469, gpu 1400,
+nvme 79, sio 55, smc 1116 messages; smc and nvme both have the firmware HELLO
+(mgmt type 1). The test's copy was in a t.TempDir (gone); the top-level trace
+buffer still holds the boot trace. Next: sudo sh tools/omarchy/capture.sh
+boottrace, go run ./tools/linuxref import into testdata/linuxref, then
+setup.sh --undo.
+
+=== 2026-12-02T19:48:00-0500 ===
+BOOT TRACE KEPT (2026-12-02): capture.sh boottrace on the same boot ->
+/mnt/godeepdata/omarchy/20261202-194653-boottrace, imported with
+linuxref import -from /mnt/godeepdata/omarchy into
+testdata/linuxref/20261202-194653-boottrace. Same counts as the test (aop 303,
+dcp 2469, gpu 1400, nvme 79, sio 55, smc 1116). capture.sh prints harmless
+"No such file" for platform devices with no of_node (dcp:piodma, macsmc-*,
+cpuidle, efivars, xhci). Next: setup.sh --undo, reboot; compare godeep's
+nvme/smc handshake against these traces (linuxref rtkitdiff).
+
+=== 2026-12-02T19:48:11-0500 ===
+NOTES FROM THE BOOT-TRACE SESSION (2026-12-02): on Omarchy, anything that
+needs sudo (make check-omarchy, capture.sh, setup.sh) must be run in the
+user's own terminal: Claude Code's "!" commands have no TTY, so sudo can't ask
+for the password. linuxref import defaults to the macOS path
+/Volumes/GODEEPDATA/omarchy; on Omarchy pass -from /mnt/godeepdata/omarchy.
+State at this entry: boot tracing still on (setup.sh --undo not yet run);
+the boot trace and these log entries are not yet committed.
+
+=== 2026-12-02T19:55:22-0500 ===
+GODEEP'S SMC DRIVER ON LINUX (2026-12-02, built, NOT RUN YET): to test
+drivers/apple/smc on the real SMC without a native boot, tools/omarchy/
+gosmc.sh swaps Linux's macsmc for it on a running Omarchy: unbinds macsmc
+and the SMC's apple-mailbox (290400000.smc, 290408000.mbox), runs
+tools/omarchy/gosmc (the driver's own steps: StartCPU, Wake, ep 0x20, INIT,
+shared buffer; reads #KEY, battery, lid, temps, CLKM; NTAP on and prints
+events; hands back quiesced as Linux's unbind does), then rebinds every
+device that lost its driver. Registers come from /dev/mem through the new
+mmio.DevMem (kernel/mmio/devmem_linux.go; this kernel has IO_STRICT_DEVMEM
+off); the mailbox is polled. Cost while it runs: macsmc-gpio feeds the PCIe
+root ports (Wi-Fi, BT, SD) and dcpext (HDMI), and Linux unbinds them first.
+Driver changes: smc.WriteFlag (1-byte keys, NTAP), smc.StartPump (driver
+uses it, same behaviour). Native godeep never sets NTAP, so it would get no
+power-button/lid events. Checked: go build/vet on linux/arm64, sh -n,
+nofakes; the GOOS=godeep build is unchecked here (no godeep toolchain on
+Omarchy). Next: run sh tools/omarchy/gosmc.sh in a terminal, read
+bin/omarchy/gosmc-*.log, rtkitdiff -dev smc against the boot trace.
+

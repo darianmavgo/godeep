@@ -1,0 +1,359 @@
+domain                          status          children        performance
+    /device                         runtime status                  managed by
+------------------------------------------------------------------------------
+sio_cpu                         on                              0
+    39b004000.iommu                 active                      0           SW
+    39b008000.iommu                 active                      0           SW
+    39bc08000.mbox                  active                      0           SW
+    39bc00000.sio                   suspended                   0           SW
+apcie_st1_sys                   on                              0
+    genpd:2:393cc0000.nvme          active                      0           SW
+apcie_st_sys                    on                              0
+    genpd:1:393cc0000.nvme          active                      0           SW
+c1_usb31drd                     off-0                           0
+c0_usb31drd                     off-0                           0
+gpio                            on                              0
+    39b028000.pinctrl               unsupported                 0           SW
+pmp-avd-sys                     off-0                           0
+pmp-dispext1                    off-0                           0
+pmp-dispext0                    off-0                           0
+pmp-disp0                       off-0                           0
+pmp-isp-sys                     off-0                           0
+atc3_usb                        on                              0
+    130304c000.mux                  unsupported                 0           SW
+    1303000000.phy                  unsupported                 0           SW
+atc2_usb                        on                              0
+    f02f00000.iommu                 active                      0           SW
+    f02f80000.iommu                 active                      0           SW
+    f0304c000.mux                   unsupported                 0           SW
+    f03000000.phy                   unsupported                 0           SW
+    f02280000.usb                   unsupported                 0           SW
+atc1_usb                        on                              0
+    b02f00000.iommu                 active                      0           SW
+    b02f80000.iommu                 active                      0           SW
+    b0304c000.mux                   unsupported                 0           SW
+    b03000000.phy                   unsupported                 0           SW
+    b02280000.usb                   unsupported                 0           SW
+atc0_usb                        on                              0
+    702f00000.iommu                 active                      0           SW
+    702f80000.iommu                 active                      0           SW
+    70304c000.mux                   unsupported                 0           SW
+    703000000.phy                   unsupported                 0           SW
+    702280000.usb                   active                      0           SW
+debug_auth                      on                              0
+debug_usb                       on                              0
+nub_sram                        on                              0
+nub_fabric                      on                              0
+gp_usb_aon                      off-0                           0
+atc3_usb_aon                    on                              0
+                                                atc3_usb
+atc2_usb_aon                    on                              0
+                                                atc2_usb
+atc1_usb_aon                    on                              0
+                                                atc1_usb
+atc0_usb_aon                    on                              0
+                                                atc0_usb
+nub_gpio                        on                              0
+    2921f0000.pinctrl               unsupported                 0           SW
+msg                             on                              0
+nub_aon                         on                              0
+nub_spmi1                       on                              0
+nub_spmi0                       on                              0
+debug                           on                              0
+                                                debug_usb, debug_auth
+isp_set8                        off-0                           0
+    genpd:9:384000000.isp           suspended                   0           SW
+isp_set7                        off-0                           0
+    genpd:8:384000000.isp           suspended                   0           SW
+isp_set6                        off-0                           0
+    genpd:7:384000000.isp           suspended                   0           SW
+isp_set5                        off-0                           0
+    genpd:6:384000000.isp           suspended                   0           SW
+isp_set4                        off-0                           0
+    genpd:5:384000000.isp           suspended                   0           SW
+isp_set3                        off-0                           0
+    genpd:4:384000000.isp           suspended                   0           SW
+ps_isp_fe                       off-0                           0
+    genpd:3:384000000.isp           suspended                   0           SW
+isp_set1                        off-0                           0
+    genpd:2:384000000.isp           suspended                   0           SW
+isp_set0                        off-0                           0
+    genpd:1:384000000.isp           suspended                   0           SW
+venc_me1                        off-0                           0
+venc_me0                        off-0                           0
+                                                venc_me1
+venc_pipe5                      off-0                           0
+                                                venc_me0
+venc_pipe4                      off-0                           0
+                                                venc_me0
+venc_dma                        off-0                           0
+                                                venc_pipe4, venc_pipe5
+sep                             on                              0
+gfx                             on                              0
+    406400000.gpu                   unsupported                 0           SW
+ans2                            on                              0
+                                                apcie_st_sys, apcie_st1_sys
+    38f408000.mbox                  active                      0           SW
+    393c50000.sart                  unsupported                 0           SW
+    genpd:0:393cc0000.nvme          active                      0           SW
+venc_sys                        off-0                           0
+                                                venc_dma
+isp_sys                         off-0                           0
+                                                pmp-isp-sys
+    3860e8000.iommu                 suspended                   0           SW
+    3860f4000.iommu                 suspended                   0           SW
+    3860fc000.iommu                 suspended                   0           SW
+    genpd:0:384000000.isp           suspended                   0           SW
+msr0_ase_core                   off-0                           0
+msr0                            off-0                           0
+                                                msr0_ase_core
+jpg                             off-0                           0
+mipi_dsi                        off-0                           0
+dispdfr_be                      off-0                           0
+                                                mipi_dsi
+dispdfr_fe                      off-0                           0
+                                                dispdfr_be
+disp0_cpu0                      on                              0
+                                                pmp-disp0
+    38b304000.iommu                 active                      0           SW
+    38b30c000.iommu                 active                      0           SW
+    38bc08000.mbox                  active                      0           SW
+    38bc00000.dcp                   unsupported                 0           SW
+disp0_fe                        on                              0
+                                                disp0_cpu0
+dcs_15                          on                              0
+dcs_14                          on                              0
+dcs_13                          on                              0
+dcs_12                          on                              0
+dcs_07                          on                              0
+dcs_06                          on                              0
+dcs_05                          on                              0
+dcs_04                          on                              0
+amcc3                           on                              0
+amcc1                           on                              0
+aes                             off-0                           0
+dpa4                            off-0                           0
+dpa3                            off-0                           0
+dpa2                            off-0                           0
+    39b580000.audio-controller      suspended                   0           SW
+dpa1                            off-0                           0
+    39b540000.audio-controller      suspended                   0           SW
+dpa0                            off-0                           0
+mca3                            off-0                           0
+    genpd:4:39b600000.mca           suspended                   0           SW
+mca2                            on                              0
+    genpd:3:39b600000.mca           active                      0           SW
+mca1                            off-0                           0
+    genpd:2:39b600000.mca           suspended                   0           SW
+mca0                            off-0                           0
+    genpd:1:39b600000.mca           suspended                   0           SW
+sio_adma                        on                              0
+                                                mca0, mca1, mca2, mca3
+    39b400000.dma-controller        unsupported                 0           SW
+audio_p                         on                              0
+                                                sio_adma, mca0, mca1, mca2, mca3, dpa0, dpa1, dpa2, dpa3, dpa4, sio_cpu
+    genpd:0:39b600000.mca           active                      0           SW
+uart7                           off-0                           0
+uart6                           off-0                           0
+uart4                           off-0                           0
+uart3                           off-0                           0
+uart2                           off-0                           0
+uart1                           off-0                           0
+uart0                           off-0                           0
+    39b200000.serial                suspended                   0           SW
+uart_n                          off-0                           0
+uart_p                          on                              0
+                                                uart_n, uart0, uart1, uart2, uart3, uart4, uart6, uart7, sio_cpu
+sio_spmi2                       off-0                           0
+sio_spmi1                       off-0                           0
+sio_spmi0                       off-0                           0
+spi4                            off-0                           0
+spi3                            off-0                           0
+    39b10c000.spi                   suspended                   0           SW
+spi2                            off-0                           0
+    39b108000.spi                   suspended                   0           SW
+spi1                            off-0                           0
+    39b104000.spi                   suspended                   0           SW
+spi0                            off-0                           0
+spi_p                           on                              0
+                                                spi0, spi1, spi2, spi3, spi4, sio_cpu
+i2c7                            off-0                           0
+i2c6                            off-0                           0
+i2c5                            off-0                           0
+i2c4                            off-0                           0
+i2c3                            on                              0
+    39b04c000.i2c                   unsupported                 0           SW
+i2c2                            on                              0
+    39b048000.i2c                   unsupported                 0           SW
+i2c1                            on                              0
+    39b044000.i2c                   unsupported                 0           SW
+i2c0                            on                              0
+    39b040000.i2c                   unsupported                 0           SW
+fpwm2                           off-0                           0
+fpwm1                           off-0                           0
+fpwm0                           on                              0
+    39b030000.pwm                   unsupported                 0           SW
+sio                             on                              0
+                                                fpwm0, fpwm1, fpwm2, i2c0, i2c1, i2c2, i2c3, i2c4, i2c5, i2c6, i2c7, spi_p, sio_spmi0, sio_spmi1, sio_spmi2, uart_p, audio_p, sio_adma, aes, gpio, sio_cpu
+afnc3_lw0                       on                              0
+afnc3_ls                        on                              0
+                                                afnc3_lw0
+afnc3_ioa                       on                              0
+                                                afnc3_ls
+afnc2_lw1                       on                              0
+                                                sio, dispdfr_fe, isp_sys
+afnc2_lw0                       on                              0
+                                                disp0_fe, ans2
+afnc2_ls                        on                              0
+                                                afnc2_lw0, afnc2_lw1
+afnc2_ioa                       on                              0
+                                                afnc2_ls
+ispsens3                        off-0                           0
+ispsens2                        off-0                           0
+ispsens1                        off-0                           0
+ispsens0                        off-0                           0
+clvr_spmi4                      on                              0
+clvr_spmi3                      on                              0
+clvr_spmi2                      on                              0
+clvr_spmi1                      on                              0
+clvr_spmi0                      on                              0
+ane_set4                        off-0                           0
+    genpd:4:285c04000.ane           suspended                   0           SW
+ane_set3                        off-0                           0
+    genpd:3:285c04000.ane           suspended                   0           SW
+ane_set2                        off-0                           0
+    genpd:2:285c04000.ane           suspended                   0           SW
+ane_set1                        off-0                           0
+    genpd:1:285c04000.ane           suspended                   0           SW
+ane_base                        off-0                           0
+                                                ane_set1, ane_set2, ane_set3, ane_set4
+ane_set0                        off-0                           0
+                                                ane_base
+trace_fab                       off-0                           0
+atc3_cio_usb                    off-0                           0
+atc3_cio_pcie                   off-0                           0
+atc2_cio_usb                    off-0                           0
+    genpd:2:f01ac0000.cio           suspended                   0           SW
+atc2_cio_pcie                   off-0                           0
+    genpd:1:f01ac0000.cio           suspended                   0           SW
+atc1_cio_usb                    off-0                           0
+    genpd:2:b01ac0000.cio           suspended                   0           SW
+atc1_cio_pcie                   off-0                           0
+    genpd:1:b01ac0000.cio           suspended                   0           SW
+atc0_cio_usb                    off-0                           0
+    genpd:2:701ac0000.cio           suspended                   0           SW
+atc0_cio_pcie                   off-0                           0
+    genpd:1:701ac0000.cio           suspended                   0           SW
+c1_usbctl                       off-0                           0
+c0_usbctl                       off-0                           0
+atc3_pcie                       on                              0
+atc3_cio                        off-0                           0
+                                                atc3_cio_pcie, atc3_cio_usb
+atc2_pcie                       on                              0
+    genpd:3:f01ac0000.cio           suspended                   0           SW
+atc2_cio                        off-0                           0
+                                                atc2_cio_pcie, atc2_cio_usb
+    genpd:0:f01ac0000.cio           suspended                   0           SW
+atc1_pcie                       on                              0
+    genpd:3:b01ac0000.cio           suspended                   0           SW
+atc1_cio                        off-0                           0
+                                                atc1_cio_pcie, atc1_cio_usb
+    genpd:0:b01ac0000.cio           suspended                   0           SW
+atc0_pcie                       on                              0
+    genpd:3:701ac0000.cio           suspended                   0           SW
+atc0_cio                        off-0                           0
+                                                atc0_cio_pcie, atc0_cio_usb
+    genpd:0:701ac0000.cio           suspended                   0           SW
+apcie_gp_sys                    on                              0
+    581008000.iommu                 active                      0           SW
+    582008000.iommu                 active                      0           SW
+    590000000.pcie                  unsupported                 0           SW
+usb                             off-0                           0
+                                                c0_usbctl, c1_usbctl, c0_usb31drd, c1_usb31drd
+atc3_common                     on                              0
+                                                atc3_cio, atc3_pcie, atc3_usb
+atc2_common                     on                              0
+                                                atc2_cio, atc2_pcie, atc2_usb
+pms_sram                        on                              0
+    28e3c0000.pmp_report            unsupported                 0           SW
+pmp                             on                              0
+    28e300000.iommu                 suspended                   0           SW
+ane_sys_cpu                     on                              0
+                                                ane_set0
+    285810000.iommu                 suspended                   0           SW
+    285820000.iommu                 suspended                   0           SW
+    genpd:0:285c04000.ane           suspended                   0           SW
+dispext1_cpu0                   on                              0
+                                                pmp-dispext1
+    28c304000.iommu                 active                      0           SW
+    28c30c000.iommu                 active                      0           SW
+    28cc08000.mbox                  active                      0           SW
+    28cc00000.dcp                   unsupported                 0           SW
+dispext0_cpu0                   on                              0
+                                                pmp-dispext0
+    289304000.iommu                 active                      0           SW
+    28930c000.iommu                 active                      0           SW
+    289c08000.mbox                  active                      0           SW
+    289c00000.dcp                   unsupported                 0           SW
+avd_sys                         off-0                           0
+                                                pmp-avd-sys
+    287010000.iommu                 suspended                   0           SW
+    287080000.avd                   suspended                   0           SW
+ane_sys                         on                              0
+                                                ane_sys_cpu
+    285800000.iommu                 suspended                   0           SW
+dispext1_fe                     on                              0
+                                                dispext1_cpu0
+dispext0_fe                     on                              0
+                                                dispext0_cpu0
+atc1_common                     on                              0
+                                                atc1_cio, atc1_pcie, atc1_usb
+atc0_common                     on                              0
+                                                atc0_cio, atc0_pcie, atc0_usb
+scodec                          off-0                           0
+afnc0_lw0                       on                              0
+afnc1_lw2                       on                              0
+                                                usb, apcie_gp_sys
+afnc1_lw1                       on                              0
+                                                atc0_common, atc1_common, atc2_common, atc3_common
+afnc1_lw0                       on                              0
+                                                scodec
+afnc0_ls                        on                              0
+                                                afnc0_lw0
+afnc1_ls                        on                              0
+                                                afnc1_lw0, afnc1_lw1, afnc1_lw2
+afnc0_ioa                       on                              0
+                                                afnc0_ls
+afnc1_ioa                       on                              0
+                                                afnc1_ls
+afr                             on                              0
+                                                ane_sys, avd_sys, jpg, msr0, venc_sys, gfx
+afc                             on                              0
+afi                             on                              0
+                                                afnc1_ioa, afnc0_ioa, dispext0_fe, dispext1_fe, afnc2_ioa, afnc3_ioa
+dcs_11                          on                              0
+dcs_10                          on                              0
+dcs_09                          on                              0
+dcs_08                          on                              0
+dcs_03                          on                              0
+dcs_02                          on                              0
+dcs_01                          on                              0
+dcs_00                          on                              0
+amcc2                           on                              0
+amcc0                           on                              0
+devc0_ivdmc                     off-0                           0
+apcie_gp                        on                              0
+                                                apcie_gp_sys
+apcie_st                        on                              0
+                                                apcie_st_sys, apcie_st1_sys
+pcie1_ref                       on                              0
+                                                apcie_st
+pcie0_ref                       on                              0
+                                                apcie_gp
+pmgr_soc_ocla                   off-0                           0
+soc_dpe                         on                              0
+pms                             on                              0
+                                                pmgr_soc_ocla, gpio
+dwi                             on                              0
+aic                             on                              0
+pms_bridge                      on                              0

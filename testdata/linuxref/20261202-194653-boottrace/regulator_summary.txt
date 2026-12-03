@@ -1,0 +1,10 @@
+ regulator                      use open bypass  opmode voltage current     min     max
+---------------------------------------------------------------------------------------
+ regulator-dummy                  8    7      0 unknown     0mV     0mA     0mV     0mV 
+    3-003c-SDZ                    1                                 0mA     0mV     0mV
+    3-003b-SDZ                    1                                 0mA     0mV     0mV
+    3-003d-SDZ                    1                                 0mA     0mV     0mV
+    1-0039-SDZ                    1                                 0mA     0mV     0mV
+    spi0.0-vcc                    1                                 0mA     0mV     0mV
+    1-0038-SDZ                    1                                 0mA     0mV     0mV
+    1-003a-SDZ                    1                                 0mA     0mV     0mV

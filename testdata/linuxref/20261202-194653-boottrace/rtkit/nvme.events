@@ -1,0 +1,35 @@
+[    0.855049] nvme-apple 393cc0000.nvme: RTKit: waiting for boot to finish
+[    0.855199] nvme-apple 393cc0000.nvme: RTKit: Min ver 11, max ver 12
+[    0.855202] nvme-apple 393cc0000.nvme: RTKit: Initializing (protocol version 12)
+[    0.855756] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x51f with base 0x0
+[    0.855759] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x00
+[    0.855760] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x01
+[    0.855761] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x02
+[    0.855761] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x03
+[    0.855762] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x04
+[    0.855763] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x08
+[    0.855763] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x0a
+[    0.855780] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x3 with base 0x1
+[    0.855782] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x20
+[    0.855782] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x21
+[    0.855784] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x01
+[    0.855786] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x02
+[    0.855788] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x03
+[    0.855790] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x04
+[    0.855793] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x08
+[    0.855795] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x0a
+[    0.855811] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x8000 bytes at 0x0000000000000000
+[    0.855817] nvme-apple 393cc0000.nvme: RTKit: waiting for IOP power state ACK
+[    0.856209] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    0.924097] nvme-apple 393cc0000.nvme: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.924123] nvme-apple 393cc0000.nvme: RTKit: syslog initialized: entries: 16, msg_size: 128
+[    0.924125] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    0.924168] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[0]: PMU=Ocarina, PWR=0
+[    0.924172] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[1]: PMU=Ocarina, PWR=0
+[    0.924174] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:6546:  boot mode normal
+[    0.924177] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8254: NVMe shutdown start seg->lba: 0, seg->size: 0
+[    0.924180] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8282: seg->lba 0 saveCtx 1 took 102 ms - clog 7852319
+[    0.924182] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[0]: PMU=Ocarina, PWR=0
+[    0.924185] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[1]: PMU=Ocarina, PWR=0
+[    0.924187] nvme-apple 393cc0000.nvme: RTKit: AP power state transition: 0x0 -> 0x20
+[    0.937837] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:6546:  boot mode normal

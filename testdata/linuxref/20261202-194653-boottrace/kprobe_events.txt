@@ -1,0 +1,2 @@
+p:godeep/rtkit_tx apple_rtkit_send_message rtk=%x0 ep=%x1:u8 msg=%x2:x64 n8=+0(+0(+8(%x0))):string n16=+0(+0(+16(%x0))):string
+p:godeep/rtkit_rx apple_rtkit_rx rtk=%x3 msg=%x1:x64 ep=%x2:u8 n8=+0(+0(+8(%x3))):string n16=+0(+0(+16(%x3))):string

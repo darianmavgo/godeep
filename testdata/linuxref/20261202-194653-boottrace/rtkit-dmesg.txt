@@ -1,0 +1,338 @@
+[    0.000000] Kernel command line: root=UUID=00000000-0000-0000-0000-000000000000 rw rootflags=subvol=@,x-systemd.device-timeout=0 zswap.enabled=0 rootfstype=btrfs user4k=on rd.luks.name=00000000-0000-0000-0000-000000000000=root godeep.capture=3 trace_buf_size=8M trace_options=nooverwrite apple_rtkit.dyndbg=+p apple_mailbox.dyndbg=+p nvme_apple.dyndbg=+p macsmc.dyndbg=+p kprobe_event=p:godeep/rtkit_tx,apple_rtkit_send_message,rtk=%x0,ep=%x1:u8,msg=%x2:x64,n8=+0(+0(+8(%x0))):string,n16=+0(+0(+16(%x0))):string;p:godeep/rtkit_rx,apple_rtkit_rx,rtk=%x3,msg=%x1:x64,ep=%x2:u8,n8=+0(+0(+8(%x3))):string,n16=+0(+0(+16(%x3))):string quiet splash loglevel=0 systemd.show_status=false rd.udev.log_level=0 vt.global_cursor_default=0 plymouth.ignore-serial-consoles
+[    0.827148] macsmc 290400000.smc: RTKit: waiting for boot to finish
+[    0.827365] macsmc 290400000.smc: RTKit: Min ver 11, max ver 12
+[    0.827367] macsmc 290400000.smc: RTKit: Initializing (protocol version 12)
+[    0.827442] macsmc 290400000.smc: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    0.827443] macsmc 290400000.smc: RTKit: Discovered endpoint 0x00
+[    0.827444] macsmc 290400000.smc: RTKit: Discovered endpoint 0x01
+[    0.827445] macsmc 290400000.smc: RTKit: Discovered endpoint 0x02
+[    0.827446] macsmc 290400000.smc: RTKit: Discovered endpoint 0x03
+[    0.827446] macsmc 290400000.smc: RTKit: Discovered endpoint 0x04
+[    0.827508] macsmc 290400000.smc: RTKit: received endpoint bitmap 0x1 with base 0x1
+[    0.827510] macsmc 290400000.smc: RTKit: Discovered endpoint 0x20
+[    0.827518] macsmc 290400000.smc: RTKit: Starting system endpoint 0x01
+[    0.827527] macsmc 290400000.smc: RTKit: Starting system endpoint 0x02
+[    0.827535] macsmc 290400000.smc: RTKit: Starting system endpoint 0x03
+[    0.827544] macsmc 290400000.smc: RTKit: Starting system endpoint 0x04
+[    0.827555] macsmc 290400000.smc: RTKit: waiting for IOP power state ACK
+[    0.827636] macsmc 290400000.smc: RTKit: buffer request for 0x4000 bytes at 0x0000000291e60000
+[    0.827645] macsmc 290400000.smc: RTKit: buffer request for 0x1000 bytes at 0x0000000291e68000
+[    0.829356] macsmc 290400000.smc: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.829427] macsmc 290400000.smc: RTKit: syslog initialized: entries: 32, msg_size: 96
+[    0.829434] macsmc 290400000.smc: RTKit: buffer request for 0x1000 bytes at 0x0000000291e64000
+[    0.829442] macsmc 290400000.smc: RTKit: AP power state transition: 0x0 -> 0x20
+[    0.855049] nvme-apple 393cc0000.nvme: RTKit: waiting for boot to finish
+[    0.855199] nvme-apple 393cc0000.nvme: RTKit: Min ver 11, max ver 12
+[    0.855202] nvme-apple 393cc0000.nvme: RTKit: Initializing (protocol version 12)
+[    0.855756] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x51f with base 0x0
+[    0.855759] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x00
+[    0.855760] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x01
+[    0.855761] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x02
+[    0.855761] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x03
+[    0.855762] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x04
+[    0.855763] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x08
+[    0.855763] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x0a
+[    0.855780] nvme-apple 393cc0000.nvme: RTKit: received endpoint bitmap 0x3 with base 0x1
+[    0.855782] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x20
+[    0.855782] nvme-apple 393cc0000.nvme: RTKit: Discovered endpoint 0x21
+[    0.855784] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x01
+[    0.855786] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x02
+[    0.855788] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x03
+[    0.855790] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x04
+[    0.855793] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x08
+[    0.855795] nvme-apple 393cc0000.nvme: RTKit: Starting system endpoint 0x0a
+[    0.855811] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x8000 bytes at 0x0000000000000000
+[    0.855817] nvme-apple 393cc0000.nvme: RTKit: waiting for IOP power state ACK
+[    0.856209] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    0.873792] asahi 406400000.gpu: RTKit: waiting for boot to finish
+[    0.873801] asahi 406400000.gpu: RTKit: Min ver 12, max ver 12
+[    0.873804] asahi 406400000.gpu: RTKit: Initializing (protocol version 12)
+[    0.873841] asahi 406400000.gpu: RTKit: received endpoint bitmap 0x3 with base 0x0
+[    0.873842] asahi 406400000.gpu: RTKit: Discovered endpoint 0x00
+[    0.873843] asahi 406400000.gpu: RTKit: Discovered endpoint 0x01
+[    0.873865] asahi 406400000.gpu: RTKit: received endpoint bitmap 0x3 with base 0x1
+[    0.873865] asahi 406400000.gpu: RTKit: Discovered endpoint 0x20
+[    0.873866] asahi 406400000.gpu: RTKit: Discovered endpoint 0x21
+[    0.873868] asahi 406400000.gpu: RTKit: Starting system endpoint 0x01
+[    0.873876] asahi 406400000.gpu: RTKit: waiting for IOP power state ACK
+[    0.873897] asahi 406400000.gpu: RTKit: buffer request for 0x2000 bytes at 0x0000000000000000
+[    0.873992] asahi 406400000.gpu: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.874023] asahi 406400000.gpu: RTKit: AP power state transition: 0x0 -> 0x20
+[    0.924097] nvme-apple 393cc0000.nvme: RTKit: IOP power state transition: 0x0 -> 0x20
+[    0.924123] nvme-apple 393cc0000.nvme: RTKit: syslog initialized: entries: 16, msg_size: 128
+[    0.924125] nvme-apple 393cc0000.nvme: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    0.924168] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[0]: PMU=Ocarina, PWR=0
+[    0.924172] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[1]: PMU=Ocarina, PWR=0
+[    0.924174] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:6546:  boot mode normal
+[    0.924177] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8254: NVMe shutdown start seg->lba: 0, seg->size: 0
+[    0.924180] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:8282: seg->lba 0 saveCtx 1 took 102 ms - clog 7852319
+[    0.924182] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[0]: PMU=Ocarina, PWR=0
+[    0.924185] nvme-apple 393cc0000.nvme: RTKit: syslog message: apcie.c:954: power up done[1]: PMU=Ocarina, PWR=0
+[    0.924187] nvme-apple 393cc0000.nvme: RTKit: AP power state transition: 0x0 -> 0x20
+[    0.937837] nvme-apple 393cc0000.nvme: RTKit: syslog message: cmd.c:6546:  boot mode normal
+[    1.153636] apple_aop 293c00000.aop: RTKit: waiting for boot to finish
+[    1.159694] apple_aop 293c00000.aop: RTKit: Min ver 12, max ver 12
+[    1.159697] apple_aop 293c00000.aop: RTKit: Initializing (protocol version 12)
+[    1.159797] apple_aop 293c00000.aop: RTKit: received endpoint bitmap 0x517 with base 0x0
+[    1.159799] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x00
+[    1.159800] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x01
+[    1.159800] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x02
+[    1.159801] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x04
+[    1.159802] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x08
+[    1.159802] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x0a
+[    1.159843] apple_aop 293c00000.aop: RTKit: received endpoint bitmap 0xfff with base 0x1
+[    1.159844] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x20
+[    1.159845] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x21
+[    1.159845] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x22
+[    1.159846] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x23
+[    1.159847] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x24
+[    1.159847] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x25
+[    1.159848] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x26
+[    1.159849] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x27
+[    1.159849] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x28
+[    1.159850] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x29
+[    1.159851] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x2a
+[    1.159851] apple_aop 293c00000.aop: RTKit: Discovered endpoint 0x2b
+[    1.159858] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x01
+[    1.159866] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x02
+[    1.159874] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x04
+[    1.159883] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x08
+[    1.159891] apple_aop 293c00000.aop: RTKit: Starting system endpoint 0x0a
+[    1.159906] apple_aop 293c00000.aop: RTKit: waiting for IOP power state ACK
+[    1.159991] apple_aop 293c00000.aop: RTKit: buffer request for 0x2000 bytes at 0x0000000000000000
+[    1.160151] apple_aop 293c00000.aop: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    1.161428] apple_aop 293c00000.aop: RTKit: IOP power state transition: 0x0 -> 0x20
+[    1.161486] apple_aop 293c00000.aop: RTKit: syslog initialized: entries: 16, msg_size: 80
+[    1.161494] apple_aop 293c00000.aop: RTKit: buffer request for 0x1000 bytes at 0x0000000000000000
+[    1.161600] apple_aop 293c00000.aop: RTKit: AP power state transition: 0x0 -> 0x20
+[    1.161795] apple_aop 293c00000.aop: RTKit: syslog message: AOP_oslog_init.cpp:96: Start AOP OSLog init
+[    1.161889] apple_aop 293c00000.aop: RTKit: buffer request for 0x10000 bytes at 0x0000000000000000
+[    1.162107] apple_aop 293c00000.aop: RTKit: syslog message: P_os_log_support.cpp:60: AOP os log initialized
+[    1.184841] apple_aop 293c00000.aop: RTKit: syslog message: ALSVD6286.cpp:80: [ALS1] VD6286 device found. Calibration Override:0
+[    1.197208] apple_aop 293c00000.aop: RTKit: syslog message: ClientInfo.cpp:184: exp "inCallbackAction(it.key(), inRef)" fail, RunActionOnClientManagers(), ln 1
+[    1.201580] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:150: PDMDev<pdm0> wake notification. Prev AP state 1
+[    1.204992] apple_aop 293c00000.aop: RTKit: syslog message: iggerController.cpp:129: VoiceTrig ready!! <AppleAOPVoiceTriggerController v240.2 built: Jun 30 202317:4
+[    1.205227] apple_aop 293c00000.aop: RTKit: syslog message: ClientInfo.cpp:184: exp "inCallbackAction(it.key(), inRef)" fail, RunActionOnClientManagers(), ln 1
+[    1.205384] apple_aop 293c00000.aop: RTKit: syslog message: Controller.cpp:160: RTKitAudioFramework v240.4 (built Jun 30 2023 17:51:05) ready!! {12 nodes}
+[    1.205448] apple_aop 293c00000.aop: RTKit: syslog message: Controller.cpp:251: aop-audio v240.10 (built Jun 30 2023 17:56:19, debug 0x0) ready!!
+[    1.205763] apple_aop 293c00000.aop: RTKit: syslog message: SPU_init.cpp:320: ===( AOP IS READY )===
+[    1.290347] apple-dcp 38bc00000.dcp: RTKit: waiting for boot to finish
+[    1.290447] apple-dcp 38bc00000.dcp: RTKit: Min ver 12, max ver 12
+[    1.290451] apple-dcp 38bc00000.dcp: RTKit: Initializing (protocol version 12)
+[    1.290506] apple-dcp 38bc00000.dcp: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    1.290509] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x00
+[    1.290510] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x01
+[    1.290512] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x02
+[    1.290513] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x03
+[    1.290514] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x04
+[    1.290552] apple-dcp 38bc00000.dcp: RTKit: received endpoint bitmap 0x800fff with base 0x1
+[    1.290554] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x20
+[    1.290555] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x21
+[    1.290557] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x22
+[    1.290558] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x23
+[    1.290559] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x24
+[    1.290561] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x25
+[    1.290562] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x26
+[    1.290563] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x27
+[    1.290564] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x28
+[    1.290565] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x29
+[    1.290567] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x2a
+[    1.290568] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x2b
+[    1.290569] apple-dcp 38bc00000.dcp: RTKit: Discovered endpoint 0x37
+[    1.290571] apple-dcp 38bc00000.dcp: RTKit: Starting system endpoint 0x01
+[    1.290574] apple-dcp 38bc00000.dcp: RTKit: Starting system endpoint 0x02
+[    1.290575] apple-dcp 38bc00000.dcp: RTKit: Starting system endpoint 0x03
+[    1.290577] apple-dcp 38bc00000.dcp: RTKit: Starting system endpoint 0x04
+[    1.290584] apple-dcp 38bc00000.dcp: RTKit: waiting for IOP power state ACK
+[    1.290624] apple-dcp 38bc00000.dcp: RTKit: buffer request for 0x10000 bytes at 0x000001f000248000
+[    1.290649] apple-dcp 38bc00000.dcp: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    1.292025] apple-dcp 38bc00000.dcp: RTKit: IOP power state transition: 0x0 -> 0x20
+[    1.292061] apple-dcp 38bc00000.dcp: RTKit: syslog initialized: entries: 63, msg_size: 128
+[    1.292065] apple-dcp 38bc00000.dcp: RTKit: buffer request for 0x3000 bytes at 0x0000000000000000
+[    1.292196] apple-dcp 38bc00000.dcp: RTKit: AP power state transition: 0x0 -> 0x20
+[    1.292404] apple-dcp 289c00000.dcp: RTKit: waiting for boot to finish
+[    1.292427] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:2611: IOMFB LACS_ERROR: DCP took too long to respond to LAS stats
+[    1.292484] apple-dcp 289c00000.dcp: RTKit: Min ver 12, max ver 12
+[    1.292486] apple-dcp 289c00000.dcp: RTKit: Initializing (protocol version 12)
+[    1.292536] apple-dcp 289c00000.dcp: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    1.292538] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x00
+[    1.292540] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x01
+[    1.292541] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x02
+[    1.292543] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x03
+[    1.292544] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x04
+[    1.292580] apple-dcp 289c00000.dcp: RTKit: received endpoint bitmap 0x800fff with base 0x1
+[    1.292582] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x20
+[    1.292583] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x21
+[    1.292585] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x22
+[    1.292586] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x23
+[    1.292587] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x24
+[    1.292588] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x25
+[    1.292590] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x26
+[    1.292591] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x27
+[    1.292592] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x28
+[    1.292593] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x29
+[    1.292595] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x2a
+[    1.292596] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x2b
+[    1.292597] apple-dcp 289c00000.dcp: RTKit: Discovered endpoint 0x37
+[    1.292599] apple-dcp 289c00000.dcp: RTKit: Starting system endpoint 0x01
+[    1.292601] apple-dcp 289c00000.dcp: RTKit: Starting system endpoint 0x02
+[    1.292603] apple-dcp 289c00000.dcp: RTKit: Starting system endpoint 0x03
+[    1.292605] apple-dcp 289c00000.dcp: RTKit: Starting system endpoint 0x04
+[    1.292612] apple-dcp 289c00000.dcp: RTKit: waiting for IOP power state ACK
+[    1.292649] apple-dcp 289c00000.dcp: RTKit: buffer request for 0x10000 bytes at 0x000001f000248000
+[    1.292662] apple-dcp 289c00000.dcp: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    1.293965] apple-dcp 289c00000.dcp: RTKit: IOP power state transition: 0x0 -> 0x20
+[    1.294021] apple-dcp 289c00000.dcp: RTKit: syslog initialized: entries: 63, msg_size: 128
+[    1.294024] apple-dcp 289c00000.dcp: RTKit: buffer request for 0x3000 bytes at 0x0000000000000000
+[    1.294137] apple-dcp 289c00000.dcp: RTKit: AP power state transition: 0x0 -> 0x20
+[    1.294510] apple-dcp 28cc00000.dcp: RTKit: waiting for boot to finish
+[    1.294595] apple-dcp 28cc00000.dcp: RTKit: Min ver 12, max ver 12
+[    1.294598] apple-dcp 28cc00000.dcp: RTKit: Initializing (protocol version 12)
+[    1.294648] apple-dcp 28cc00000.dcp: RTKit: received endpoint bitmap 0x1f with base 0x0
+[    1.294650] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x00
+[    1.294652] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x01
+[    1.294653] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x02
+[    1.294654] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x03
+[    1.294656] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x04
+[    1.294692] apple-dcp 28cc00000.dcp: RTKit: received endpoint bitmap 0x800fff with base 0x1
+[    1.294694] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x20
+[    1.294695] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x21
+[    1.294697] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x22
+[    1.294698] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x23
+[    1.294699] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x24
+[    1.294700] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x25
+[    1.294702] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x26
+[    1.294703] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x27
+[    1.294704] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x28
+[    1.294705] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x29
+[    1.294707] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x2a
+[    1.294708] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x2b
+[    1.294709] apple-dcp 28cc00000.dcp: RTKit: Discovered endpoint 0x37
+[    1.294711] apple-dcp 28cc00000.dcp: RTKit: Starting system endpoint 0x01
+[    1.294713] apple-dcp 28cc00000.dcp: RTKit: Starting system endpoint 0x02
+[    1.294715] apple-dcp 28cc00000.dcp: RTKit: Starting system endpoint 0x03
+[    1.294717] apple-dcp 28cc00000.dcp: RTKit: Starting system endpoint 0x04
+[    1.294725] apple-dcp 28cc00000.dcp: RTKit: waiting for IOP power state ACK
+[    1.294759] apple-dcp 28cc00000.dcp: RTKit: buffer request for 0x10000 bytes at 0x000001f000248000
+[    1.294769] apple-dcp 28cc00000.dcp: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[    1.298015] apple-dcp 28cc00000.dcp: RTKit: IOP power state transition: 0x0 -> 0x20
+[    1.298075] apple-dcp 28cc00000.dcp: RTKit: syslog initialized: entries: 63, msg_size: 128
+[    1.298078] apple-dcp 28cc00000.dcp: RTKit: buffer request for 0x3000 bytes at 0x0000000000000000
+[    1.298189] apple-dcp 28cc00000.dcp: RTKit: AP power state transition: 0x0 -> 0x20
+[    1.299174] apple-dcp 38bc00000.dcp: RTKit: syslog message: ap_link.c:299: shared memory dva: 0xfbe00000 0xffffffff00658000
+[    1.299225] apple-dcp 38bc00000.dcp: RTKit: syslog message: ap_link.c:276: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+[    1.300371] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4191: IOMFB: Could not find Backlight service
+[    1.300411] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4199: IOMFB: Could not find nvram service
+[    1.300415] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1838: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+[    1.300440] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1864: start_ios_gated: trigger pending HPD notification
+[    1.303208] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1871: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+[    1.303619] apple-dcp 38bc00000.dcp: RTKit: syslog message: ableCompensator.cpp:903: IOMFB setup_table: Could not find table 'display-backlight-compensation-v1' in registry. Using default table.
+[    1.303830] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11092: IOMFB updateFrequencies: minimum-frequency property not found, using getClockFrequency(0) instead.
+[    1.303903] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11109: IOMFB updateFrequencies EDT ERROR: getClockFrequency(0) (237333328) < videoClock 521064960! Giving up on frequencies.
+[    1.304135] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPPipeDCP_H13P.cpp:1532: IOMFB: videoClock is zero, defaulting to 521065000
+[    1.304674] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 1
+[    1.304832] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11092: IOMFB updateFrequencies: minimum-frequency property not found, using getClockFrequency(0) instead.
+[    1.304902] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11109: IOMFB updateFrequencies EDT ERROR: getClockFrequency(0) (237333328) < videoClock 521064960! Giving up on frequencies.
+[    1.305196] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10490: set_run_mode_safe: deferring: 2 -> 4
+[    1.305204] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10395: virtual IOMFBStatus IOMFB::UPPipeDCP_H13P::ready_for_run_mode_change(IOMFB::AppleRegisterStream *): initiating deferred run mod
+[    1.305693] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 IMem : size 0x7960
+[    1.305855] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 DMem : size 0x70ac
+[    1.305998] apple-dcp 38bc00000.dcp: RTKit: syslog message: CAHandler.cpp:188: IOMFB load_ca_data: Unrecognized data version 0 (expected 1 or 2)
+[    1.311816] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:14085: IOMFB Int RTBandwidth: program_M3_rt_config: Using Dashboard 28e3d0988
+[    1.312129] apple-dcp 38bc00000.dcp: RTKit: syslog message: dpointInterface.cpp:606: [AFK][AFKMailboxSharedMemoryEndpointInterface:#59] if:1 inCmd:0 inResp:0 outRepErr:0 outCmdErr:0 t:345386898
+[    1.312241] apple-dcp 38bc00000.dcp: RTKit: syslog message: dpointInterface.cpp:606: [AFK][AFKMailboxSharedMemoryEndpointInterface:#62] if:3 inCmd:0 inResp:0 outRepErr:0 outCmdErr:0 t:345390687
+[    1.314256] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:133: IOMFB: clearing M3 reset
+[    1.314343] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQ_Hal_v1.cpp:349: IOMFB: timebase_offset = 4
+[    1.331166] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:105: IOMFB: switch to normal mode succeeded
+[    1.335990] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:2611: IOMFB LACS_ERROR: DCP took too long to respond to LAS stats
+[    2.349763] apple-dcp 289c00000.dcp: RTKit: syslog message: ap_link.c:299: shared memory dva: 0xfbe00000 0xffffffff00027000
+[    2.349781] apple-dcp 289c00000.dcp: RTKit: syslog message: ap_link.c:276: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+[    2.350951] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4191: IOMFB: Could not find Backlight service
+[    2.351020] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4199: IOMFB: Could not find nvram service
+[    2.351025] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1838: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+[    2.354084] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1871: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+[    2.354683] apple-dcp 289c00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11122: IOMFB setup_video_limits called on secondary display with no timing set
+[    2.355871] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 1
+[    2.356047] apple-dcp 289c00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11122: IOMFB setup_video_limits called on secondary display with no timing set
+[    2.357724] apple-dcp 289c00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 2 -> 1
+[    2.357835] apple-dcp 289c00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 0
+[    2.358366] apple-dcp 289c00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 0
+[    3.437570] apple-dcp 28cc00000.dcp: RTKit: syslog message: ap_link.c:299: shared memory dva: 0xfbe00000 0xffffffff00027000
+[    3.437628] apple-dcp 28cc00000.dcp: RTKit: syslog message: ap_link.c:276: ap_link: IOMFB: DCP heap size: 0x1030000 [iBoot:0x1030000] [LinkService:0x0]
+[    3.438686] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4191: IOMFB: Could not find Backlight service
+[    3.438749] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:4199: IOMFB: Could not find nvram service
+[    3.438752] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1838: virtual bool UnifiedPipeline::start_ios_gated(): Created AP Services
+[    3.439106] apple-dcp 289c00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:1962: IOMFB: swap_submit_dcp: swallowed swap ID 2 as fControllerPowerState is 0 for External Display
+[    3.439121] apple-dcp 289c00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:1967: IOMFB: swap_submit_dcp: swallowed swap ID 2 as timinsg are not enabled for External Display
+[    3.441793] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1871: virtual bool UnifiedPipeline::start_ios_gated(): Flushed RTPs
+[    3.442381] apple-dcp 28cc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11122: IOMFB setup_video_limits called on secondary display with no timing set
+[    3.443580] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 1
+[    3.443748] apple-dcp 28cc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11122: IOMFB setup_video_limits called on secondary display with no timing set
+[    3.445380] apple-dcp 28cc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 2 -> 1
+[    3.445491] apple-dcp 28cc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 0
+[    3.446013] apple-dcp 28cc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 0
+[    3.652476] apple-dcp 38bc00000.dcp: RTKit: syslog message: FramebufferDCP.cpp:5931: IOMFBParameter_adaptive_sync Req minRR = 0x0, mediaTargetRate = 0x0, Fractional Rate = 0
+[    3.652527] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7462: set_digital_out_mode: Modeset requested for colorID: 1, timingID: 2
+[    3.652555] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:18011: Dual pipe disabled offset 0
+[    3.652907] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10490: set_run_mode_safe: deferring: 4 -> 1
+[    3.652940] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10395: virtual IOMFBStatus IOMFB::UPPipeDCP_H13P::ready_for_run_mode_change(IOMFB::AppleRegisterStream *): initiating deferred run mod
+[    3.652963] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:150: IOMFBStatus IOMFB::UPTSQManager::power_down_M3(IOMFB::AppleRegisterStream *, UPTSQManager::ModeChangeWaiter *): request mode ch
+[    3.656149] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:162: IOMFBStatus IOMFB::UPTSQManager::power_down_M3(IOMFB::AppleRegisterStream *, UPTSQManager::ModeChangeWaiter *): disabling M3
+[    3.656485] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 0
+[    3.656567] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:3300: Quiescing callback
+[    3.736096] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 1, requested state: 0
+[    3.736315] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7700: set_mode: timingID: 2 colorID: 1
+[    3.738492] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11092: IOMFB updateFrequencies: minimum-frequency property not found, using getClockFrequency(0) instead.
+[    3.738599] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:11109: IOMFB updateFrequencies EDT ERROR: getClockFrequency(0) (237333328) < videoClock 521064960! Giving up on frequencies.
+[    3.739025] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:7356: IOMFBStatus UnifiedPipeline::mode_set_gated(uint32_t, uint32_t): 3456x2234@120 Hz link: 1
+[    3.739080] apple-dcp 38bc00000.dcp: RTKit: syslog message: nifiedPipeline.cpp:1356: set_device_enabled_gated: current state: 0, requested state: 1
+[    3.739399] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 0 -> 1
+[    3.739432] apple-dcp 38bc00000.dcp: RTKit: syslog message: ock_Tunables_v1.cpp:651: IOMFB: Writing tunables with target 4
+[    3.740024] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_Config_H13P.cpp:1771: program_frame_size: pixel_clock 1042130000, vid0 521065000, 00020910 0000007e
+[    3.740284] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LED M3 IMem : size 0x7b88
+[    3.740709] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LED M3 DMem : size 0x102e0
+[    3.741801] apple-dcp 38bc00000.dcp: RTKit: syslog message: ock_PCC2DLTM_v4.cpp:324: IOMFBStatus IOMFB::UPBlock_PCC2DLTM_v4::set_mcpu_power(IOMFB::AppleRegisterStream *, bool) Loading M3 Hal
+[    3.741849] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LTM M3 IMem : size 0x73b4
+[    3.742207] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load LTM M3 DMem : size 0xd194
+[    3.742615] apple-dcp 38bc00000.dcp: RTKit: syslog message: ck_PCC2DBlm_v5.cpp:4938: [set_lts_buffer] buffer 0x1f001680000 Add_lo = 0x1680000, Add_hi = 0x1f0, size 0x2900 stride 0x100
+[    3.749921] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10468: set_run_mode_safe: no need to defer: 1 -> 2
+[    3.750188] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPPipeDCP_H13P.cpp:1532: IOMFB: videoClock is zero, defaulting to 521065000
+[    3.750271] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load BLM M3 IMem : size 0x7598
+[    3.750673] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load BLM M3 DMem : size 0xaf5c
+[    3.750934] apple-dcp 38bc00000.dcp: RTKit: syslog message: FBPropertyManager.h:189: value_t<P> IOMFB::PropMgr::getVal(IOMFB::RuntimeProperty) [P = IOMFB::RuntimePropertyType::boolean]: WARNING - type mismatch on
+[    3.751318] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10490: set_run_mode_safe: deferring: 2 -> 4
+[    3.751334] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:10395: virtual IOMFBStatus IOMFB::UPPipeDCP_H13P::ready_for_run_mode_change(IOMFB::AppleRegisterStream *): initiating deferred run mod
+[    3.751389] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 IMem : size 0x7960
+[    3.751543] apple-dcp 38bc00000.dcp: RTKit: syslog message: M3Hal_v1.cpp:197: IOMFB: load APT M3 DMem : size 0x70ac
+[    3.751680] apple-dcp 38bc00000.dcp: RTKit: syslog message: CAHandler.cpp:188: IOMFB load_ca_data: Unrecognized data version 0 (expected 1 or 2)
+[    3.752395] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:14085: IOMFB Int RTBandwidth: program_M3_rt_config: Using Dashboard 28e3d0988
+[    3.752468] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:133: IOMFB: clearing M3 reset
+[    3.752536] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQ_Hal_v1.cpp:349: IOMFB: timebase_offset = 4
+[    3.766165] apple-dcp 38bc00000.dcp: RTKit: syslog message: UPTSQManager.cpp:105: IOMFB: switch to normal mode succeeded
+[    3.766534] apple-dcp 38bc00000.dcp: RTKit: syslog message: eoInterfaceIOAV.cpp:296: IOMFB: VideoInterfaceIOAV::power_on: m_power_ctrl->setPower( 1 )
+[    3.772618] apple-dcp 38bc00000.dcp: RTKit: syslog message: MMailboxHandler.cpp:214: pcc firmware: MailBox Printf is enabled in BLM Pipe Line Init
+[    3.772775] apple-dcp 38bc00000.dcp: RTKit: syslog message: PPipeDCP_H13P.cpp:17179: handle_stage1_enable blm_en 1 ltm_en 0
+[   11.333376] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:115: PDMDev<pdm0> LPClkCfg=Src:pll ,Freq:2400000
+[   11.333459] apple_aop 293c00000.aop: RTKit: syslog message: udioPDMNodeBase.cpp:554: PDMDev<pdm0> off ->xi0 , 0->2400000 AP state 1
+[   11.368151] apple-sio 39bc00000.sio: RTKit: waiting for boot to finish
+[   11.369705] apple-sio 39bc00000.sio: RTKit: Min ver 12, max ver 12
+[   11.369706] apple-sio 39bc00000.sio: RTKit: Initializing (protocol version 12)
+[   11.369737] apple-sio 39bc00000.sio: RTKit: received endpoint bitmap 0x1f with base 0x0
+[   11.369738] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x00
+[   11.369738] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x01
+[   11.369739] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x02
+[   11.369739] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x03
+[   11.369739] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x04
+[   11.369757] apple-sio 39bc00000.sio: RTKit: received endpoint bitmap 0x1 with base 0x1
+[   11.369757] apple-sio 39bc00000.sio: RTKit: Discovered endpoint 0x20
+[   11.369760] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x01
+[   11.369761] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x02
+[   11.369762] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x03
+[   11.369764] apple-sio 39bc00000.sio: RTKit: Starting system endpoint 0x04
+[   11.369768] apple-sio 39bc00000.sio: RTKit: waiting for IOP power state ACK
+[   11.369799] apple-sio 39bc00000.sio: RTKit: buffer request for 0x10000 bytes at 0x0000000000000000
+[   11.369964] apple-sio 39bc00000.sio: RTKit: buffer request for 0x4000 bytes at 0x0000000000000000
+[   11.370643] apple-sio 39bc00000.sio: RTKit: IOP power state transition: 0x0 -> 0x20
+[   11.370731] apple-sio 39bc00000.sio: RTKit: syslog initialized: entries: 16, msg_size: 80
+[   11.370737] apple-sio 39bc00000.sio: RTKit: buffer request for 0x1000 bytes at 0x0000000000000000
+[   11.370833] apple-sio 39bc00000.sio: RTKit: AP power state transition: 0x0 -> 0x20

@@ -1,0 +1,322 @@
+device	compatible	driver	of_node
+100059f0000.flash	phram	phram	/reserved-memory/flash@100059f0000
+103d9e88000.flash	phram	phram	/reserved-memory/flash@103d9e88000
+1303000000.phy	apple,t6000-atcphy apple,t8103-atcphy	phy-apple-atc	/soc/phy@1303000000
+130304c000.mux	apple,t6000-display-crossbar	apple-display-crossbar	/soc/mux@130304c000
+210e20000.cpufreq	apple,t6000-cluster-cpufreq apple,t8103-cluster-cpufreq apple,cluster-cpufreq	-	/soc/cpufreq@210e20000
+211e20000.cpufreq	apple,t6000-cluster-cpufreq apple,t8103-cluster-cpufreq apple,cluster-cpufreq	-	/soc/cpufreq@211e20000
+212e20000.cpufreq	apple,t6000-cluster-cpufreq apple,t8103-cluster-cpufreq apple,cluster-cpufreq	-	/soc/cpufreq@212e20000
+285800000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@285800000
+285810000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@285810000
+285820000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@285820000
+285c04000.ane	apple,t6000-ane	ane	/soc/ane@285c04000
+287010000.iommu	apple,t8110-dart	apple-dart	/soc/iommu@287010000
+287080000.avd	apple,t6000-avd	avd	/soc/avd@287080000
+289304000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@289304000
+28930c000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@28930c000
+289c00000.dcp	apple,t6000-dcpext apple,dcpext	apple-dcp	/soc/dcp@289c00000
+289c00000.dcp:piodma	-	-	/soc/dcp@289c00000/piodma
+289c08000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@289c08000
+28c304000.iommu	apple,t6000-dart apple,t8110-dart	apple-dart	/soc/iommu@28c304000
+28c30c000.iommu	apple,t6000-dart apple,t8110-dart	apple-dart	/soc/iommu@28c30c000
+28cc00000.dcp	apple,t6000-dcpext apple,dcpext	apple-dcp	/soc/dcp@28cc00000
+28cc00000.dcp:piodma	-	-	/soc/dcp@28cc00000/piodma
+28cc08000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@28cc08000
+28e03c000.clock-controller	apple,t6000-nco apple,nco	apple-nco	/soc/clock-controller@28e03c000
+28e080000.power-management	apple,t6000-pmgr apple,pmgr syscon simple-mfd	simple-pm-bus	/soc/power-management@28e080000
+28e080000.power-management:power-controller@100	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@100
+28e080000.power-management:power-controller@108	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@108
+28e080000.power-management:power-controller@110	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@110
+28e080000.power-management:power-controller@118	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@118
+28e080000.power-management:power-controller@120	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@120
+28e080000.power-management:power-controller@128	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@128
+28e080000.power-management:power-controller@130	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@130
+28e080000.power-management:power-controller@138	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@138
+28e080000.power-management:power-controller@140	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@140
+28e080000.power-management:power-controller@148	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@148
+28e080000.power-management:power-controller@150	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@150
+28e080000.power-management:power-controller@180	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@180
+28e080000.power-management:power-controller@188	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@188
+28e080000.power-management:power-controller@190	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@190
+28e080000.power-management:power-controller@198	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@198
+28e080000.power-management:power-controller@1a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1a0
+28e080000.power-management:power-controller@1a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1a8
+28e080000.power-management:power-controller@1b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1b0
+28e080000.power-management:power-controller@1b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1b8
+28e080000.power-management:power-controller@1c0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1c0
+28e080000.power-management:power-controller@1c8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1c8
+28e080000.power-management:power-controller@1d0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1d0
+28e080000.power-management:power-controller@1d8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1d8
+28e080000.power-management:power-controller@1e0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1e0
+28e080000.power-management:power-controller@1e8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1e8
+28e080000.power-management:power-controller@1f0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1f0
+28e080000.power-management:power-controller@1f8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@1f8
+28e080000.power-management:power-controller@200	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@200
+28e080000.power-management:power-controller@208	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@208
+28e080000.power-management:power-controller@210	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@210
+28e080000.power-management:power-controller@218	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@218
+28e080000.power-management:power-controller@220	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@220
+28e080000.power-management:power-controller@228	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@228
+28e080000.power-management:power-controller@230	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@230
+28e080000.power-management:power-controller@238	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@238
+28e080000.power-management:power-controller@240	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@240
+28e080000.power-management:power-controller@248	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@248
+28e080000.power-management:power-controller@250	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@250
+28e080000.power-management:power-controller@258	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@258
+28e080000.power-management:power-controller@260	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@260
+28e080000.power-management:power-controller@268	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@268
+28e080000.power-management:power-controller@270	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@270
+28e080000.power-management:power-controller@280	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@280
+28e080000.power-management:power-controller@2a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2a8
+28e080000.power-management:power-controller@2c8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2c8
+28e080000.power-management:power-controller@2d8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2d8
+28e080000.power-management:power-controller@2e0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2e0
+28e080000.power-management:power-controller@2e8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2e8
+28e080000.power-management:power-controller@2f0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2f0
+28e080000.power-management:power-controller@2f8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@2f8
+28e080000.power-management:power-controller@300	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@300
+28e080000.power-management:power-controller@318	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@318
+28e080000.power-management:power-controller@320	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@320
+28e080000.power-management:power-controller@328	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@328
+28e080000.power-management:power-controller@330	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@330
+28e080000.power-management:power-controller@338	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@338
+28e080000.power-management:power-controller@340	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@340
+28e080000.power-management:power-controller@348	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@348
+28e080000.power-management:power-controller@350	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@350
+28e080000.power-management:power-controller@358	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@358
+28e080000.power-management:power-controller@360	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@360
+28e080000.power-management:power-controller@368	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@368
+28e080000.power-management:power-controller@370	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@370
+28e080000.power-management:power-controller@378	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@378
+28e080000.power-management:power-controller@380	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@380
+28e080000.power-management:power-controller@388	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@388
+28e080000.power-management:power-controller@390	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@390
+28e080000.power-management:power-controller@398	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@398
+28e080000.power-management:power-controller@3a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@3a0
+28e080000.power-management:power-controller@3a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@3a8
+28e080000.power-management:power-controller@3b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@3b0
+28e080000.power-management:power-controller@3b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@3b8
+28e080000.power-management:power-controller@c000	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c000
+28e080000.power-management:power-controller@c008	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c008
+28e080000.power-management:power-controller@c010	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c010
+28e080000.power-management:power-controller@c018	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c018
+28e080000.power-management:power-controller@c020	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c020
+28e080000.power-management:power-controller@c028	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e080000/power-controller@c028
+28e080000.power-management:reset-controller@1a034	apple,t6000-cio-reset	apple-cio-reset	/soc/power-management@28e080000/reset-controller@1a034
+28e20c000.power-management	apple,t6000-pmgr-misc	apple-pmgr-misc	/soc/power-management@28e20c000
+28e300000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@28e300000
+28e3c0000.pmp_report	apple,t6000-pmp-v2-report	apple-pmp-report	/soc/pmp_report@28e3c0000
+28e3c0000.pmp_report:report@11	apple,t6000-pmp-v2-report-entry	apple-pmp-report-entry	/soc/pmp_report@28e3c0000/report@11
+28e3c0000.pmp_report:report@b	apple,t6000-pmp-v2-report-entry	apple-pmp-report-entry	/soc/pmp_report@28e3c0000/report@b
+28e3c0000.pmp_report:report@c	apple,t6000-pmp-v2-report-entry	apple-pmp-report-entry	/soc/pmp_report@28e3c0000/report@c
+28e3c0000.pmp_report:report@d	apple,t6000-pmp-v2-report-entry	apple-pmp-report-entry	/soc/pmp_report@28e3c0000/report@d
+28e3c0000.pmp_report:report@e	apple,t6000-pmp-v2-report-entry	apple-pmp-report-entry	/soc/pmp_report@28e3c0000/report@e
+28e580000.power-management	apple,t6000-pmgr apple,pmgr syscon simple-mfd	simple-pm-bus	/soc/power-management@28e580000
+28e580000.power-management:power-controller@100	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@100
+28e580000.power-management:power-controller@108	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@108
+28e580000.power-management:power-controller@110	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@110
+28e580000.power-management:power-controller@118	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@118
+28e580000.power-management:power-controller@120	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@120
+28e580000.power-management:power-controller@128	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@128
+28e580000.power-management:power-controller@130	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@130
+28e580000.power-management:power-controller@138	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@138
+28e580000.power-management:power-controller@140	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@140
+28e580000.power-management:power-controller@148	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@148
+28e580000.power-management:power-controller@150	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@150
+28e580000.power-management:power-controller@158	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@158
+28e580000.power-management:power-controller@160	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@160
+28e580000.power-management:power-controller@168	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@168
+28e580000.power-management:power-controller@170	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@170
+28e580000.power-management:power-controller@178	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@178
+28e580000.power-management:power-controller@180	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@180
+28e580000.power-management:power-controller@188	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@188
+28e580000.power-management:power-controller@190	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@190
+28e580000.power-management:power-controller@198	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@198
+28e580000.power-management:power-controller@1a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1a0
+28e580000.power-management:power-controller@1a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1a8
+28e580000.power-management:power-controller@1b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1b0
+28e580000.power-management:power-controller@1b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1b8
+28e580000.power-management:power-controller@1c0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1c0
+28e580000.power-management:power-controller@1c8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1c8
+28e580000.power-management:power-controller@1d0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1d0
+28e580000.power-management:power-controller@1d8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1d8
+28e580000.power-management:power-controller@1e0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1e0
+28e580000.power-management:power-controller@1e8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1e8
+28e580000.power-management:power-controller@1f0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1f0
+28e580000.power-management:power-controller@1f8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@1f8
+28e580000.power-management:power-controller@200	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@200
+28e580000.power-management:power-controller@208	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@208
+28e580000.power-management:power-controller@210	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@210
+28e580000.power-management:power-controller@218	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@218
+28e580000.power-management:power-controller@220	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@220
+28e580000.power-management:power-controller@228	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@228
+28e580000.power-management:power-controller@230	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@230
+28e580000.power-management:power-controller@238	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@238
+28e580000.power-management:power-controller@240	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@240
+28e580000.power-management:power-controller@248	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@248
+28e580000.power-management:power-controller@250	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@250
+28e580000.power-management:power-controller@258	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@258
+28e580000.power-management:power-controller@260	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@260
+28e580000.power-management:power-controller@268	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@268
+28e580000.power-management:power-controller@270	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@270
+28e580000.power-management:power-controller@278	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@278
+28e580000.power-management:power-controller@280	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@280
+28e580000.power-management:power-controller@288	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@288
+28e580000.power-management:power-controller@290	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@290
+28e580000.power-management:power-controller@298	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@298
+28e580000.power-management:power-controller@2a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2a0
+28e580000.power-management:power-controller@2a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2a8
+28e580000.power-management:power-controller@2b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2b0
+28e580000.power-management:power-controller@2b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2b8
+28e580000.power-management:power-controller@2c0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2c0
+28e580000.power-management:power-controller@2c8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2c8
+28e580000.power-management:power-controller@2d0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2d0
+28e580000.power-management:power-controller@2d8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2d8
+28e580000.power-management:power-controller@2e0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2e0
+28e580000.power-management:power-controller@2e8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2e8
+28e580000.power-management:power-controller@2f0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2f0
+28e580000.power-management:power-controller@2f8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@2f8
+28e580000.power-management:power-controller@300	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@300
+28e580000.power-management:power-controller@308	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@308
+28e580000.power-management:power-controller@310	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@310
+28e580000.power-management:power-controller@318	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@318
+28e580000.power-management:power-controller@320	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@320
+28e580000.power-management:power-controller@328	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@328
+28e580000.power-management:power-controller@350	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@350
+28e580000.power-management:power-controller@378	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@378
+28e580000.power-management:power-controller@380	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@380
+28e580000.power-management:power-controller@388	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@388
+28e580000.power-management:power-controller@390	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@390
+28e580000.power-management:power-controller@398	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@398
+28e580000.power-management:power-controller@3a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@3a0
+28e580000.power-management:power-controller@3a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@3a8
+28e580000.power-management:power-controller@3b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@3b0
+28e580000.power-management:power-controller@3b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@3b8
+28e580000.power-management:power-controller@3c0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@3c0
+28e580000.power-management:power-controller@4000	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4000
+28e580000.power-management:power-controller@4008	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4008
+28e580000.power-management:power-controller@4010	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4010
+28e580000.power-management:power-controller@4018	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4018
+28e580000.power-management:power-controller@4020	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4020
+28e580000.power-management:power-controller@4028	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4028
+28e580000.power-management:power-controller@4030	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4030
+28e580000.power-management:power-controller@4038	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4038
+28e580000.power-management:power-controller@4040	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@4040
+28e580000.power-management:power-controller@8000	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@8000
+28e580000.power-management:power-controller@8008	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@8008
+28e580000.power-management:power-controller@8010	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@8010
+28e580000.power-management:power-controller@8018	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@8018
+28e580000.power-management:power-controller@8020	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@8020
+28e580000.power-management:power-controller@c00	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@28e580000/power-controller@c00
+28ec08000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@28ec08000
+290400000.smc	apple,t6000-smc apple,smc	macsmc	/soc/smc@290400000
+290408000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@290408000
+290820000.pinctrl	apple,t6000-pinctrl apple,pinctrl	apple-gpio-pinctrl	/soc/pinctrl@290820000
+2920a1300.spmi	apple,t6000-spmi apple,spmi	apple-spmi	/soc/spmi@2920a1300
+2921f0000.pinctrl	apple,t6000-pinctrl apple,pinctrl	apple-gpio-pinctrl	/soc/pinctrl@2921f0000
+292280000.power-management	apple,t6000-pmgr apple,pmgr syscon simple-mfd	simple-pm-bus	/soc/power-management@292280000
+292280000.power-management:power-controller@58	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@58
+292280000.power-management:power-controller@60	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@60
+292280000.power-management:power-controller@68	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@68
+292280000.power-management:power-controller@70	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@70
+292280000.power-management:power-controller@78	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@78
+292280000.power-management:power-controller@80	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@80
+292280000.power-management:power-controller@88	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@88
+292280000.power-management:power-controller@90	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@90
+292280000.power-management:power-controller@98	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@98
+292280000.power-management:power-controller@a0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@a0
+292280000.power-management:power-controller@a8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@a8
+292280000.power-management:power-controller@b0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@b0
+292280000.power-management:power-controller@b8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@b8
+292280000.power-management:power-controller@c0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@c0
+292280000.power-management:power-controller@c8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@c8
+292280000.power-management:power-controller@d0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@d0
+292280000.power-management:power-controller@d8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@d8
+292280000.power-management:power-controller@e0	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@e0
+292280000.power-management:power-controller@e8	apple,t6000-pmgr-pwrstate apple,pmgr-pwrstate	apple-pmgr-pwrstate	/soc/power-management@292280000/power-controller@e8
+2922b0000.watchdog	apple,t6000-wdt apple,wdt	apple-watchdog	/soc/watchdog@2922b0000
+293408000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@293408000
+293808000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@293808000
+293820000.pinctrl	apple,t6000-pinctrl apple,pinctrl	apple-gpio-pinctrl	/soc/pinctrl@293820000
+293980000.dma-controller	apple,t6000-admac apple,admac	apple-admac	/soc/dma-controller@293980000
+293c00000.aop	apple,t6000-aop	apple_aop	/soc/aop@293c00000
+384000000.isp	apple,t6000-isp apple,isp	apple-isp	/soc/isp@384000000
+3860e8000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@3860e8000
+3860f4000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@3860f4000
+3860fc000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@3860fc000
+38b304000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@38b304000
+38b30c000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@38b30c000
+38bc00000.dcp	apple,t6000-dcp apple,dcp	apple-dcp	/soc/dcp@38bc00000
+38bc00000.dcp:piodma	-	-	/soc/dcp@38bc00000/piodma
+38bc08000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@38bc08000
+38f408000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@38f408000
+393c50000.sart	apple,t6000-sart	apple-sart	/soc/sart@393c50000
+393cc0000.nvme	apple,t6000-nvme-ans2 apple,nvme-ans2	nvme-apple	/soc/nvme@393cc0000
+3952c0000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@3952c0000
+396400000.sep	apple,sep	-	/soc/sep@396400000
+396408000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@396408000
+39b004000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@39b004000
+39b008000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@39b008000
+39b028000.pinctrl	apple,t6000-pinctrl apple,pinctrl	apple-gpio-pinctrl	/soc/pinctrl@39b028000
+39b030000.pwm	apple,t6000-fpwm apple,s5l-fpwm	apple-pwm	/soc/pwm@39b030000
+39b040000.i2c	apple,t6000-i2c apple,i2c	i2c-apple	/soc/i2c@39b040000
+39b044000.i2c	apple,t6000-i2c apple,i2c	i2c-apple	/soc/i2c@39b044000
+39b048000.i2c	apple,t6000-i2c apple,i2c	i2c-apple	/soc/i2c@39b048000
+39b04c000.i2c	apple,t6000-i2c apple,i2c	i2c-apple	/soc/i2c@39b04c000
+39b104000.spi	apple,t6000-spi apple,spi	apple-spi	/soc/spi@39b104000
+39b108000.spi	apple,t6000-spi apple,spi	apple-spi	/soc/spi@39b108000
+39b10c000.spi	apple,t6000-spi apple,spi	apple-spi	/soc/spi@39b10c000
+39b200000.serial	apple,s5l-uart	samsung-uart	/soc/serial@39b200000
+39b400000.dma-controller	apple,t6000-admac apple,admac	apple-admac	/soc/dma-controller@39b400000
+39b540000.audio-controller	apple,t6000-dpaudio apple,dpaudio	dcp-dp-audio	/soc/audio-controller@39b540000
+39b580000.audio-controller	apple,t6000-dpaudio apple,dpaudio	dcp-dp-audio	/soc/audio-controller@39b580000
+39b600000.mca	apple,t6000-mca apple,mca	apple-mca	/soc/mca@39b600000
+39bc00000.sio	apple,t6000-sio apple,sio	apple-sio	/soc/sio@39bc00000
+39bc08000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@39bc08000
+406400000.gpu	apple,agx-t6000 apple,agx-g13x	asahi	/soc/gpu@406400000
+406408000.mbox	apple,t6000-asc-mailbox apple,asc-mailbox-v4	apple-mailbox	/soc/mbox@406408000
+581008000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@581008000
+582008000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@582008000
+590000000.pcie	apple,t6000-pcie apple,pcie	pcie-apple	/soc/pcie@590000000
+701100000.mailbox	apple,t6000-m3-mailbox apple,m3-mailbox-v2	apple-mailbox	/soc/mailbox@701100000
+701ac0000.cio	apple,t6000-usb4-acio apple,t8103-usb4-acio	thunderbolt-apple-acio	/soc/cio@701ac0000
+702280000.usb	apple,t6000-dwc3 apple,t8103-dwc3	dwc3-apple	/soc/usb@702280000
+702f00000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@702f00000
+702f80000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@702f80000
+703000000.phy	apple,t6000-atcphy apple,t8103-atcphy	phy-apple-atc	/soc/phy@703000000
+70304c000.mux	apple,t6000-display-crossbar	apple-display-crossbar	/soc/mux@70304c000
+als.1.auto	apple,t6000-aop-als apple,aop-als	iio_aop_als	/soc/aop@293c00000/als
+audio.2.auto	apple,t6000-aop-audio apple,aop-audio	snd_soc_apple_aop	/soc/aop@293c00000/audio
+b01100000.mailbox	apple,t6000-m3-mailbox apple,m3-mailbox-v2	apple-mailbox	/soc/mailbox@b01100000
+b01ac0000.cio	apple,t6000-usb4-acio apple,t8103-usb4-acio	thunderbolt-apple-acio	/soc/cio@b01ac0000
+b02280000.usb	apple,t6000-dwc3 apple,t8103-dwc3	dwc3-apple	/soc/usb@b02280000
+b02f00000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@b02f00000
+b02f80000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@b02f80000
+b03000000.phy	apple,t6000-atcphy apple,t8103-atcphy	phy-apple-atc	/soc/phy@b03000000
+b0304c000.mux	apple,t6000-display-crossbar	apple-display-crossbar	/soc/mux@b0304c000
+cpuidle-apple	-	cpuidle-apple	-
+efivars.0	-	-	-
+f01100000.mailbox	apple,t6000-m3-mailbox apple,m3-mailbox-v2	apple-mailbox	/soc/mailbox@f01100000
+f01ac0000.cio	apple,t6000-usb4-acio apple,t8103-usb4-acio	thunderbolt-apple-acio	/soc/cio@f01ac0000
+f02280000.usb	apple,t6000-dwc3 apple,t8103-dwc3	dwc3-apple	/soc/usb@f02280000
+f02f00000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@f02f00000
+f02f80000.iommu	apple,t6000-dart	apple-dart	/soc/iommu@f02f80000
+f03000000.phy	apple,t6000-atcphy apple,t8103-atcphy	phy-apple-atc	/soc/phy@f03000000
+f0304c000.mux	apple,t6000-display-crossbar	apple-display-crossbar	/soc/mux@f0304c000
+las.0.auto	apple,t6000-aop-las apple,aop-las	iio_aop_las	/soc/aop@293c00000/las
+led-controller	pwm-leds	leds_pwm	/led-controller
+macsmc-gpio	apple,smc-gpio	macsmc-gpio	/soc/smc@290400000/gpio
+macsmc-hwmon	apple,smc-hwmon	macsmc-hwmon	/soc/smc@290400000/hwmon
+macsmc-input	-	macsmc-input	-
+macsmc-power	-	macsmc-power	-
+macsmc-reboot	apple,smc-reboot	macsmc-reboot	/soc/smc@290400000/reboot
+macsmc-rtc	apple,smc-rtc	macsmc-rtc	/soc/smc@290400000/rtc
+pmu-e	apple,icestorm-pmu	apple-m1-cpu-pmu	/pmu-e
+pmu-p	apple,firestorm-pmu	apple-m1-cpu-pmu	/pmu-p
+psci-cpuidle	-	-	-
+smbios	u-boot,sysinfo-smbios	-	/smbios
+soc	simple-bus	simple-pm-bus	/soc
+soc:display-subsystem	apple,display-subsystem	apple-drm	/soc/display-subsystem
+sound	apple,j316-macaudio apple,macaudio	snd-soc-macaudio	/sound
+timer	arm,armv8-timer	-	/timer
+xhci-hcd.3.auto	-	xhci-hcd	-

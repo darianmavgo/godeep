@@ -1,0 +1,153 @@
+trying to open device '/dev/dri/card2'... done
+opened device `Apple display controller DRM driver` on driver `apple` (version 1.0.0 at 0)
+Connectors:
+id	encoder	status		name		size (mm)	modes	encoders
+47	46	connected	eDP-1          	346x223		6	46
+  modes:
+	index name refresh (Hz) hdisp hss hse htot vdisp vss vse vtot
+  #0 3456x2234 120.00 3456 3464 3496 3536 2234 2352 2360 2456 1042130 flags: ; type: preferred, driver
+  #1 3456x2234 60.00 3456 3464 3496 3536 2234 2352 2360 2456 521065 flags: ; type: driver
+  #2 3456x2234 59.94 3456 3464 3496 3536 2234 2352 2360 2456 520544 flags: ; type: driver
+  #3 3456x2234 50.00 3456 3464 3496 3536 2234 2842 2850 2946 520853 flags: ; type: driver
+  #4 3456x2234 48.00 3456 3464 3496 3536 2234 2352 2360 2456 416852 flags: ; type: driver
+  #5 3456x2234 47.95 3456 3464 3496 3536 2234 2352 2360 2456 416435 flags: ; type: driver
+  props:
+	1 EDID:
+		flags: immutable blob
+		blobs:
+
+		value:
+	2 DPMS:
+		flags: enum
+		enums: On=0 Standby=1 Suspend=2 Off=3
+		value: 0
+	5 link-status:
+		flags: enum
+		enums: Good=0 Bad=1
+		value: 0
+	7 non-desktop:
+		flags: immutable range
+		values: 0 1
+		value: 0
+	4 TILE:
+		flags: immutable blob
+		blobs:
+
+		value:
+	48 vrr_capable:
+		flags: immutable range
+		values: 0 1
+		value: 1
+61	0	disconnected	HDMI-A-1       	0x0		0	60
+  props:
+	1 EDID:
+		flags: immutable blob
+		blobs:
+
+		value:
+	2 DPMS:
+		flags: enum
+		enums: On=0 Standby=1 Suspend=2 Off=3
+		value: 0
+	5 link-status:
+		flags: enum
+		enums: Good=0 Bad=1
+		value: 0
+	7 non-desktop:
+		flags: immutable range
+		values: 0 1
+		value: 0
+	4 TILE:
+		flags: immutable blob
+		blobs:
+
+		value:
+	62 vrr_capable:
+		flags: immutable range
+		values: 0 1
+		value: 0
+74	0	disconnected	DP-1           	0x0		0	76
+  props:
+	1 EDID:
+		flags: immutable blob
+		blobs:
+
+		value:
+	2 DPMS:
+		flags: enum
+		enums: On=0 Standby=1 Suspend=2 Off=3
+		value: 0
+	5 link-status:
+		flags: enum
+		enums: Good=0 Bad=1
+		value: 0
+	7 non-desktop:
+		flags: immutable range
+		values: 0 1
+		value: 0
+	4 TILE:
+		flags: immutable blob
+		blobs:
+
+		value:
+	75 vrr_capable:
+		flags: immutable range
+		values: 0 1
+		value: 0
+77	0	disconnected	DP-2           	0x0		0	79
+  props:
+	1 EDID:
+		flags: immutable blob
+		blobs:
+
+		value:
+	2 DPMS:
+		flags: enum
+		enums: On=0 Standby=1 Suspend=2 Off=3
+		value: 0
+	5 link-status:
+		flags: enum
+		enums: Good=0 Bad=1
+		value: 0
+	7 non-desktop:
+		flags: immutable range
+		values: 0 1
+		value: 0
+	4 TILE:
+		flags: immutable blob
+		blobs:
+
+		value:
+	78 vrr_capable:
+		flags: immutable range
+		values: 0 1
+		value: 0
+80	0	disconnected	DP-3           	0x0		0	82
+  props:
+	1 EDID:
+		flags: immutable blob
+		blobs:
+
+		value:
+	2 DPMS:
+		flags: enum
+		enums: On=0 Standby=1 Suspend=2 Off=3
+		value: 0
+	5 link-status:
+		flags: enum
+		enums: Good=0 Bad=1
+		value: 0
+	7 non-desktop:
+		flags: immutable range
+		values: 0 1
+		value: 0
+	4 TILE:
+		flags: immutable blob
+		blobs:
+
+		value:
+	81 vrr_capable:
+		flags: immutable range
+		values: 0 1
+		value: 0
+
