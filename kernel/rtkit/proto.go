@@ -27,6 +27,8 @@ const (
 	bufferRequest = 1 // system endpoints: firmware asks for a shared buffer
 	syslogInit    = 8
 	syslogLog     = 5
+	ioreportAck1  = 8   // IOReport messages Linux calls UNKNOWN1/UNKNOWN2: the
+	ioreportAck2  = 0xc // firmware stalls (no IOP power ack) until each is echoed
 
 	MinVersion = 11
 	MaxVersion = 12

@@ -204,6 +204,11 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 
 	case ep == EPSyslog && msgType(v) == syslogLog:
 		return r.send(ctx, ep, v) // ack by echoing the index back
+
+	case ep == EPIOReport && (msgType(v) == ioreportAck1 || msgType(v) == ioreportAck2):
+		// Linux's apple_rtkit_ioreport_rx echoes these. Without it the SMC
+		// never acks IOP power on (gosmc on Omarchy, 2026-12-02).
+		return r.send(ctx, ep, v)
 	}
 	return nil
 }

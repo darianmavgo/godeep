@@ -6,7 +6,11 @@
 #   2. snapshots which driver every platform and PCI device is bound to
 #   3. unbinds macsmc and the SMC's apple-mailbox. Linux first unbinds what
 #      uses the SMC's GPIOs: the PCIe root ports (Wi-Fi, Bluetooth, SD
-#      reader) and the HDMI port's DCP (dcpext). The built-in screen stays.
+#      reader) and the HDMI port's DCP (dcpext). The built-in screen goes
+#      BLACK too: both DCPs are components of one appledrm device, so
+#      dcpext's unbind tears down the whole DRM device. It comes back only
+#      if macsmc binds again (then dcpext, then appledrm); if not, reboot.
+#      Run it over ssh (make ssh from another machine) to watch it live.
 #   4. runs gosmc: godeep's driver on the real SMC through /dev/mem
 #   5. binds the mailbox and macsmc back, then every device that lost its
 #      driver to the driver it had, and waits for Wi-Fi
@@ -49,7 +53,8 @@ done | sort >"$before"
 klog0=$(dmesg | wc -l)
 
 say "godeep SMC driver test: $SMC (mailbox $MBOX); log $log"
-say "While it runs: no Wi-Fi, Bluetooth, SD reader, HDMI, battery status or power button."
+say "While it runs: BLACK SCREEN (built-in and HDMI), no Wi-Fi, Bluetooth, SD reader,"
+say "battery status or power button. The screen returns only if macsmc rebinds; else reboot."
 if [ "$YES" != 1 ]; then
 	printf 'Save your work, then press Enter to start (Ctrl-C cancels): '
 	read -r _

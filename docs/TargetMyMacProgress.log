@@ -455,3 +455,20 @@ nofakes; the GOOS=godeep build is unchecked here (no godeep toolchain on
 Omarchy). Next: run sh tools/omarchy/gosmc.sh in a terminal, read
 bin/omarchy/gosmc-*.log, rtkitdiff -dev smc against the boot trace.
 
+=== 2026-12-02T20:07:28-0500 ===
+gosmc.sh run 1 (bin/omarchy/gosmc-20261202-195744.log): FAIL, and the screen
+went black. Two separate causes:
+- Black screen: unbinding macsmc removes gpio_macsmc, whose consumer dcpext
+  (289c00000.dcp) unbinds, and dcp_platform_remove -> apple_drm_unbind tears
+  down the whole appledrm device, internal panel DCP (38bc00000) included
+  ("Console: switching to colour dummy device"). The script's "built-in screen
+  stays" was wrong; corrected. It can't stay: one DRM device for both DCPs.
+  It returns only if macsmc rebinds.
+- godeep's driver: SMC sent IOReport (ep 0x04) 0x00c0... and 0x0080... and
+  stalled waiting for them to be echoed (Linux apple_rtkit_ioreport_rx acks
+  types 8 and 0xc "or the co-processor will hang"); godeep's rtkit ignored
+  them, so no IOP power ack -> timeout. The wedged SMC then also failed
+  macsmc's re-probe ("endpoint discovery failed: -62"), so dcpext, the screen
+  and Wi-Fi never came back. Fix: kernel/rtkit echoes IOReport types 8/0xc.
+  Not yet tested against the real SMC; needs gosmc.sh run 2 (over ssh).
+
