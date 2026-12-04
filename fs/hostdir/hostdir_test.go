@@ -1,6 +1,6 @@
 //go:build !godeep
 
-package hosted
+package hostdir
 
 import (
 	"context"
@@ -12,11 +12,11 @@ import (
 	"godeep/kernel/vfs"
 )
 
-var _ vfs.Writable = (*HostDir)(nil)
+var _ vfs.Writable = (*Dir)(nil)
 
 func TestHostDir(t *testing.T) {
 	dir := t.TempDir()
-	h, err := OpenHostDir(dir)
+	h, err := Open(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

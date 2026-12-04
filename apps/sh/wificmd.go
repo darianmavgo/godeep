@@ -40,6 +40,15 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		fmt.Fprintf(env.out(), "saved %s in %s; wifi auto joins it at boot\n", n.SSID, savedNetworks)
 		return nil
 	}
+	if len(args) > 0 && args[0] == "export" { // needs no radio
+		return wifiExport(ctx, env, args[1:])
+	}
+	if len(args) > 0 && args[0] == "import" {
+		if len(args) != 2 {
+			return errors.New(wifiExportUsage)
+		}
+		return wifiImport(ctx, env, args[1])
+	}
 	if len(args) > 0 && args[0] == "auto" {
 		if len(args) != 1 {
 			return errors.New("usage: wifi auto")
@@ -101,13 +110,14 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		return radio.Disconnect(ctx)
 	default:
-		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE]]")
+		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]")
 	}
 }
 
 // Saved networks live in godeep's settings database on GODEEPDATA
 // (pkg/settings: GODEEPDATA:godeep/godeep.db, namespace wifi.networks),
-// written by `wifi save` and, from Omarchy, tools/wifinet. Passphrases are
+// written by `wifi save`, `wifi export` / `wifi import` and, from
+// Omarchy, tools/wifinet. Passphrases are
 // in the clear there, like the Bluetooth keys beside them. legacyNetworks
 // is the JSON file used before 2026-12-04, imported once.
 const (

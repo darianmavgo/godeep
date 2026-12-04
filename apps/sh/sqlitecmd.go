@@ -1,5 +1,3 @@
-//go:build !godeep
-
 package sh
 
 import (
@@ -8,13 +6,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ncruces/go-sqlite3"
+
 	"godeep/kernel/proc"
 	"godeep/pkg/sqlvfs"
 )
 
 func init() {
 	builtins["sqlite"] = builtin{
-		usage: "sqlite VOLUME:PATH SQL [SQL...]   run SQL via modernc.org/sqlite",
+		usage: "sqlite VOLUME:PATH SQL [SQL...]   run SQL on any SQLite file (ncruces/go-sqlite3)",
 		run:   sqliteCmd,
 	}
 }
@@ -34,60 +34,56 @@ func sqliteCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	if err != nil {
 		return fmt.Errorf("sqlite: open volume %s: %w", volName, err)
 	}
-	v, err := sqlvfs.RegisterModernc(vol)
+	v, err := sqlvfs.Register(vol)
 	if err != nil {
 		return err
 	}
 	defer v.Close()
 
-	db, err := v.Open(rel)
+	db, err := sqlite3.Open(v.URI(rel))
 	if err != nil {
 		return fmt.Errorf("sqlite: open %s: %w", args[0], err)
 	}
 	defer db.Close()
+	db.SetInterrupt(ctx) // kill works mid-query
 
 	out := env.out()
-	for _, stmt := range args[1:] {
-		rows, err := db.QueryContext(ctx, stmt)
-		if err != nil {
-			return fmt.Errorf("sqlite: %w", err)
-		}
-		cols, err := rows.Columns()
-		if err != nil {
-			rows.Close()
-			return fmt.Errorf("sqlite: %w", err)
-		}
-		if len(cols) > 0 {
-			fmt.Fprintln(out, strings.Join(cols, "\t"))
-			vals := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
-			for i := range vals {
-				ptrs[i] = &vals[i]
+	for _, sql := range args[1:] {
+		for rest := strings.TrimSpace(sql); rest != ""; rest = strings.TrimSpace(rest) {
+			st, tail, err := db.Prepare(rest)
+			if err != nil {
+				return fmt.Errorf("sqlite: %w", err)
 			}
-			for rows.Next() {
-				if err := rows.Scan(ptrs...); err != nil {
-					rows.Close()
-					return fmt.Errorf("sqlite: %w", err)
+			rest = tail
+			if st == nil { // a comment or a lone ;
+				continue
+			}
+			n := st.ColumnCount()
+			if n > 0 {
+				cols := make([]string, n)
+				for i := range cols {
+					cols[i] = st.ColumnName(i)
 				}
-				parts := make([]string, len(cols))
-				for i, val := range vals {
-					if val == nil {
-						parts[i] = "NULL"
-					} else if b, ok := val.([]byte); ok {
-						parts[i] = string(b)
+				fmt.Fprintln(out, strings.Join(cols, "\t"))
+			}
+			row := make([]string, n)
+			for st.Step() {
+				for i := range row {
+					if st.ColumnType(i) == sqlite3.NULL {
+						row[i] = "NULL"
 					} else {
-						parts[i] = fmt.Sprint(val)
+						row[i] = st.ColumnText(i)
 					}
 				}
-				fmt.Fprintln(out, strings.Join(parts, "\t"))
+				fmt.Fprintln(out, strings.Join(row, "\t"))
 			}
-		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return fmt.Errorf("sqlite: %w", err)
-		}
-		if err := rows.Close(); err != nil {
-			return fmt.Errorf("sqlite: %w", err)
+			err = st.Err()
+			if cerr := st.Close(); err == nil {
+				err = cerr
+			}
+			if err != nil {
+				return fmt.Errorf("sqlite: %w", err)
+			}
 		}
 	}
 	return nil

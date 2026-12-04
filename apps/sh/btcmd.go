@@ -27,11 +27,15 @@ import (
 const legacyBonds = "godeep/bt/bonds.json"
 
 const btUsage = `usage: bt [status | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
-          forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH]
+          forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH | export [TARGET...]]
   bonds are kept in GODEEPDATA:godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
+  export (godeep-hosted on Linux, with sudo): every BlueZ bond into GODEEPDATA and MACDATA (the Mac's), or TARGET
   scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)`
 
 func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	if len(args) > 0 && args[0] == "export" { // needs no controller
+		return btExport(ctx, env, args[1:])
+	}
 	h, err := findBluetooth(env)
 	if err != nil {
 		return err

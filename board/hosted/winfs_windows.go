@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"godeep/fs/hostdir"
 	"godeep/kernel/vfs"
 )
 
@@ -20,25 +21,11 @@ import (
 func hostedExtraVolumes() map[string]vfs.Volume {
 	vols := map[string]vfs.Volume{}
 
-	if dataDir := chromeStyleDataDir(); dataDir != "" {
-		if err := os.MkdirAll(dataDir, 0o755); err == nil {
-			if h, err := OpenHostDir(dataDir); err == nil {
-				vols["GODEEPDATA"] = h
-			}
-		}
+	if h, err := hostdir.OpenUserData(); err == nil {
+		vols["GODEEPDATA"] = h
 	}
 	vols["win"] = &WinReadOnlyFS{base: `C:\`}
 	return vols
-}
-
-func chromeStyleDataDir() string {
-	if base := os.Getenv("LOCALAPPDATA"); base != "" {
-		return filepath.Join(base, "GoDeep", "User Data")
-	}
-	if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
-		return filepath.Join(cfg, "GoDeep", "User Data")
-	}
-	return ""
 }
 
 // WinReadOnlyFS exposes a Windows drive (e.g. C:\) as a read-only godeep VFS

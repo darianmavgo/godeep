@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/fs/memfs"
 	"godeep/kernel/vfs"
 	"godeep/net/bluetooth"
@@ -184,4 +185,77 @@ func TestWifiAutoBanner(t *testing.T) {
 	if err == nil || !strings.Contains(out.String(), want) {
 		t.Fatalf("got %q %v\nwant %q", out, err, want)
 	}
+}
+
+// wifi import merges another settings database (a volume's godeep.db or a
+// carried .db file) into GODEEPDATA's; same SSID: the imported one wins.
+func TestWifiImport(t *testing.T) {
+	ctx := context.Background()
+	env, _, out := settingsEnv(t)
+	usb := memfs.New("USB")
+	env.FS.Mount("USB", usb)
+	if err := wifiCmd(ctx, env, nil, []string{"save", "home", "old passphrase"}); err != nil {
+		t.Fatal(err)
+	}
+	carried := settings.OpenFile(usb, "wifi.db")
+	if err := carried.PutAll(ctx, settings.WiFiNetworks, map[string]any{
+		"home": brcmfmac.Network{SSID: "home", Passphrase: "new passphrase"},
+		"cafe": brcmfmac.Network{SSID: "cafe"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wifiCmd(ctx, env, nil, []string{"import", "USB:wifi.db"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "imported cafe, home from USB:wifi.db into GODEEPDATA:godeep/godeep.db") {
+		t.Fatalf("output: %q", out)
+	}
+	ns, err := loadNetworks(ctx, env)
+	if err != nil || len(ns) != 2 || ns[0].SSID != "cafe" || ns[1].Passphrase != "new passphrase" {
+		t.Fatalf("after import: %+v, %v", ns, err)
+	}
+	// a volume name means its godeep.db
+	if err := settings.Open(usb).Put(ctx, settings.WiFiNetworks, "lab", brcmfmac.Network{SSID: "lab", Passphrase: "12345678"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := wifiCmd(ctx, env, nil, []string{"import", "USB"}); err != nil {
+		t.Fatal(err)
+	}
+	if ns, _ := loadNetworks(ctx, env); len(ns) != 3 {
+		t.Fatalf("after importing USB's godeep.db: %+v", ns)
+	}
+	for _, bad := range [][]string{{"import", "GODEEPDATA"}, {"import", "USB:none.db"}, {"import"}} {
+		if err := wifiCmd(ctx, env, nil, bad); err == nil {
+			t.Errorf("wifi %v: no error", bad)
+		}
+	}
+	// a bad network in the source stops the import before anything is written
+	settings.OpenFile(usb, "bad.db").Put(ctx, settings.WiFiNetworks, "x", brcmfmac.Network{SSID: "x", Passphrase: "short"})
+	if err := wifiCmd(ctx, env, nil, []string{"import", "USB:bad.db"}); err == nil {
+		t.Error("a 5-character passphrase was imported")
+	}
+	// godeep native has no host Wi-Fi to export
+	if err := wifiCmd(ctx, env, nil, []string{"export"}); err == nil || !strings.Contains(err.Error(), "godeep-hosted on Linux") {
+		t.Errorf("export without HostWiFi: %v", err)
+	}
+}
+
+// bt export needs no controller; without the host's BlueZ it says why.
+func TestBtExportNoHost(t *testing.T) {
+	env, _, _ := settingsEnv(t)
+	for _, cmd := range []string{"bt", "bluetooth"} {
+		err := runBuiltin(t, env, cmd, "export")
+		if err == nil || !strings.Contains(err.Error(), "godeep-hosted on Linux") {
+			t.Errorf("%s export without HostBluetooth: %v", cmd, err)
+		}
+	}
+}
+
+func runBuiltin(t *testing.T, env Env, name string, args ...string) error {
+	t.Helper()
+	b, ok := builtins[name]
+	if !ok {
+		t.Fatalf("no builtin %s", name)
+	}
+	return b.run(context.Background(), env, nil, args)
 }

@@ -23,8 +23,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"godeep/board/hosted"
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
 )
 
@@ -91,7 +91,7 @@ func run(out, conn string) error {
 	if _, err := brcmfmac.EncodeNetworks([]brcmfmac.Network{n}); err != nil { // validates
 		return err
 	}
-	vol, err := hosted.OpenHostDir(out)
+	vol, err := hostdir.Open(out)
 	if err != nil {
 		return err
 	}

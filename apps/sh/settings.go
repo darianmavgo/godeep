@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -63,10 +64,13 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings rm NS KEY                forget one
        settings sql [-w] SQL             run SQL on godeep.db (-w: may change it; one transaction)
        settings cat NAME                 a config file (godeep.conf, rc)
-       settings put NAME VOLUME:PATH     store a file as config file NAME`
+       settings put NAME VOLUME:PATH     store a file as config file NAME
+       settings cache                    the cache table's namespaces and sizes (gofar's HTTP cache: http)
+       settings cache prune NS BYTES     evict NS's least recently used entries down to BYTES (e.g. 50M)
+       settings cache clear NS           empty cache namespace NS`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, wifi_networks, bluetooth_bonds, env, config_files, packages"
+const settingsViews = "namespaces, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)
@@ -124,6 +128,8 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		}
 		_, err = out.Write(b)
 		return err
+	case args[0] == "cache":
+		return settingsCache(ctx, out, st, args[1:])
 	case args[0] == "put" && len(args) == 3:
 		fsys, rel, err := openPath(ctx, env, args[2])
 		if err != nil {
@@ -140,6 +146,71 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		return nil
 	}
 	return errors.New(settingsUsage)
+}
+
+// settingsCache is `settings cache …`: the blob cache table.
+func settingsCache(ctx context.Context, out io.Writer, st *settings.Store, args []string) error {
+	switch {
+	case len(args) == 0:
+		u, err := st.CacheUsage(ctx)
+		if err != nil {
+			return err
+		}
+		if len(u) == 0 {
+			fmt.Fprintln(out, "cache: empty")
+			return nil
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAMESPACE\tENTRIES\tBYTES")
+		for _, c := range u {
+			fmt.Fprintf(tw, "%s\t%d\t%s\n", c.NS, c.Entries, humanBytes(c.Bytes))
+		}
+		return tw.Flush()
+	case args[0] == "prune" && len(args) == 3:
+		max, err := parseBytes(args[2])
+		if err != nil {
+			return err
+		}
+		n, err := st.Cache(args[1]).Prune(ctx, max)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "cache %s: evicted %d\n", args[1], n)
+		return nil
+	case args[0] == "clear" && len(args) == 2:
+		return st.Cache(args[1]).Clear(ctx)
+	}
+	return errors.New(settingsUsage)
+}
+
+// parseBytes reads a size: 1048576, 512K, 50M, 2G.
+func parseBytes(s string) (int64, error) {
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(s, "K"):
+		mult, s = 1<<10, strings.TrimSuffix(s, "K")
+	case strings.HasSuffix(s, "M"):
+		mult, s = 1<<20, strings.TrimSuffix(s, "M")
+	case strings.HasSuffix(s, "G"):
+		mult, s = 1<<30, strings.TrimSuffix(s, "G")
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("settings: bad size %q (bytes, or a number with K, M or G)", s)
+	}
+	return n * mult, nil
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.1fG", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1fM", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1fK", float64(n)/(1<<10))
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 // settingsValue is VALUE as JSON: itself if it is JSON, else a string.
@@ -180,6 +251,10 @@ func namespaceWhat(ns string) string {
 		return "environment variables (setenv)"
 	case ns == settings.ConfigFiles:
 		return "config files (settings put, godeep.conf, rc)"
+	case ns == settings.DevBuild:
+		return "dev tool variables (gd config, gd vars)"
+	case ns == settings.DevSSH:
+		return "dev SSH keys and known_hosts (gd keys, gd ssh)"
 	case strings.HasPrefix(ns, settings.Package("")):
 		return "package " + strings.TrimPrefix(ns, settings.Package(""))
 	}

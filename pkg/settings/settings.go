@@ -9,6 +9,9 @@
 //	environment variables    env                 env               s.Env, s.SetEnv, s.UnsetEnv
 //	config files             config.files        config_files      s.ReadConfig, s.WriteConfig (godeep.conf, rc)
 //	any package's own data   pkg.<import path>   packages          settings.ForPackage[T](s, "godeep/apps/foo")
+//	dev build variables      dev.build           dev_build         cmd/gd (gd config, gd vars)
+//	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/gd (gd keys, gd ssh)
+//	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
 // Underneath it is one table of JSON values by namespace and key:
@@ -61,6 +64,8 @@ const (
 	BluetoothBonds = "bluetooth.bonds" // key: address; value: bluetooth.Bond
 	Env            = "env"             // key: variable name; value: a JSON string
 	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
+	DevBuild       = "dev.build"       // key: a cmd/gd variable (BOARD, PD_CPUS, …); value: a JSON string
+	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -108,6 +113,31 @@ var migrations = []string{
 	CREATE VIEW packages AS
 		SELECT substr(ns, 5) AS package, key, value, updated
 		FROM settings WHERE ns GLOB 'pkg.*';`,
+	// 3: the dev tool's variables and keys (cmd/gd), and a cache of blobs:
+	// files an app fetched or made and can make again (gofar's HTTP
+	// cache), by namespace and key, evicted least recently used first.
+	`DROP VIEW IF EXISTS dev_build;
+	CREATE VIEW dev_build AS
+		SELECT key AS name, json_extract(value, '$') AS value, updated
+		FROM settings WHERE ns = 'dev.build';
+	DROP VIEW IF EXISTS dev_ssh;
+	CREATE VIEW dev_ssh AS
+		SELECT key AS name, updated FROM settings WHERE ns = 'dev.ssh';
+	CREATE TABLE IF NOT EXISTS cache (
+		ns      TEXT NOT NULL,
+		key     TEXT NOT NULL,
+		value   BLOB NOT NULL,
+		meta    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),
+		size    INTEGER NOT NULL,
+		used    INTEGER NOT NULL,
+		updated TEXT NOT NULL,
+		PRIMARY KEY (ns, key)
+	) WITHOUT ROWID;
+	CREATE INDEX IF NOT EXISTS cache_lru ON cache (ns, used);
+	DROP VIEW IF EXISTS cache_usage;
+	CREATE VIEW cache_usage AS
+		SELECT ns, count(*) AS entries, sum(size) AS bytes, max(updated) AS updated
+		FROM cache GROUP BY ns;`,
 }
 
 // SchemaVersion is the user_version this godeep writes.
@@ -122,6 +152,11 @@ type Store struct {
 // Open is the store on vol (GODEEPDATA). The database is made on the
 // first write.
 func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File} }
+
+// OpenFile is a settings database at another path on vol: a copy carried
+// between machines (`wifi export host:wifi.db`, `wifi import USB:wifi.db`).
+// It has the same schema and views as godeep.db.
+func OpenFile(vol vfs.Volume, file string) *Store { return &Store{vol: vol, file: file} }
 
 // Path is where the database is, for messages: "GODEEPDATA:godeep/godeep.db".
 func (s *Store) Path() string { return s.vol.Label() + ":" + s.file }
@@ -302,6 +337,22 @@ func (s *Store) Put(ctx context.Context, ns, key string, v any) error {
 	}
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		return put(db, ns, map[string][]byte{key: b}, true)
+	})
+}
+
+// PutAll stores every item in ns in one transaction, replacing those keys
+// and keeping the namespace's others (Replace drops them).
+func (s *Store) PutAll(ctx context.Context, ns string, items map[string]any) error {
+	enc := make(map[string][]byte, len(items))
+	for k, v := range items {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		enc[k] = b
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return put(db, ns, enc, true)
 	})
 }
 

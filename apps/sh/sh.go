@@ -29,16 +29,18 @@ import (
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
 type Env struct {
-	Table      *proc.Table
-	TTY        *tty.TTY
-	Boot       time.Time
-	Dev        *dev.Manager
-	DeviceTree *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
-	IRQ        *irq.Bridge    // nil on boards without interrupts (hosted)
-	DMA        *dma.Allocator // nil on boards without a DMA region
-	Net        cap.Net        // nil if the board has no network
-	FS         *vfs.NS        // volumes: ram, disks and partitions
-	Log        *klog.Log      // the kernel log (dmesg); nil: none
+	Table         *proc.Table
+	TTY           *tty.TTY
+	Boot          time.Time
+	Dev           *dev.Manager
+	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
+	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)
+	DMA           *dma.Allocator // nil on boards without a DMA region
+	Net           cap.Net        // nil if the board has no network
+	HostWiFi      HostWiFi       // the host OS's saved Wi-Fi networks (godeep-hosted on Linux); nil: none
+	HostBluetooth HostBluetooth  // the host OS's Bluetooth bonds (godeep-hosted on Linux); nil: none
+	FS            *vfs.NS        // volumes: ram, disks and partitions
+	Log           *klog.Log      // the kernel log (dmesg); nil: none
 	// EnvVars holds per-command KEY=VALUE overrides (leading assignments).
 	EnvVars []string
 	// Clock is the wall clock (NTP, an RTC, or the system clock); nil: the
@@ -124,45 +126,46 @@ func halt(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 
 func init() {
 	for name, b := range map[string]builtin{
-		"help":     {"list commands", help},
-		"ps":       {"ps [-g] [PID]: processes, or goroutines with -g", ps},
-		"kill":     {"kill PID...: cancel processes", kill},
-		"uptime":   {"time since boot", uptime},
-		"mem":      {"memory and scheduler stats", mem},
-		"selftest": {"selftest [NAME]: run the in-guest test suite (cores, spawn, kill, ram, devices)", selftestCmd},
-		"halt":     {"power off (stops every process and driver first)", halt},
-		"reboot":   {"reset the machine (needs a reboot device, e.g. a watchdog)", reboot},
-		"kexec":    {"kexec VOLUME:PATH: stop everything (like halt), then boot that godeep Image instead of powering off", kexecCmd},
-		"exit":     {"exit this shell (init starts a new one)", nil},
-		"lsdev":    {"lsdev [NAME...]: devices (or those whose name starts with NAME), drivers, state", lsdev},
-		"irqstat":  {"interrupt lines and counts", irqstat},
-		"irqlat":   {"irqlat [N]: measure interrupt-to-goroutine latency", irqlat},
-		"dmastat":  {"DMA memory usage", dmastat},
-		"date":     {"wall-clock time", date},
-		"kbdlight": {"kbdlight [0-100]: show or set the keyboard backlight", kbdlight},
-		"ntp":      {"ntp [SERVER]: set the date from an NTP server (default pool.ntp.org)", ntpCmd},
-		"lsblk":    {"disks, partitions and their filesystems", lsblk},
-		"evtest":   {"evtest [SECONDS]: input devices and their events (^C stops)", evtest},
-		"ls":       {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
-		"cat":      {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
-		"ifconfig": {"network interface: address, MAC, traffic", ifconfig},
-		"bt":       {"bt [status | scan | pair ADDR | connect ADDR | forget ADDR | bonds | load | import ADDR FILE]: Bluetooth LE and classic devices (mice, keyboards, controllers)", btCmd},
-		"target":   {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep (default: the Mac on USB-C)", targetCmd},
-		"wifi":     {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE]]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, or join a saved network", wifiCmd},
-		"pprof":    {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
-		"kbd":      {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
-		"dmesg":    {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
-		"host":     {"host NAME: look a name up (DNS)", hostCmd},
-		"get":      {"get http[s]://HOST/PATH: fetch a URL, print the body", getCmd},
-		"curl":     {"curl [-X M] [-H H] [-d D] [-o F] [-iIvLfsSk] [-m S] [-w FMT] URL: HTTP(S) requests for network tests (curl -h)", curlCmd},
-		"mount9p":  {"mount9p HOST:PORT NAME: mount a 9P2000.L TCP share (e.g. tools/ninepd)", mount9pCmd},
-		"umount":   {"umount NAME: unmount a mounted volume", umount},
-		"df":       {"volumes: ram, disks and partitions with a filesystem", df},
-		"cp":       {"cp VOLUME:FROM VOLUME:TO: copy a file (to a writable volume)", cp},
-		"mv":       {"mv VOLUME:FROM VOLUME:TO: rename in a writable volume", mv},
-		"rm":       {"rm VOLUME:PATH...: remove files or empty directories (writable volume)", rm},
-		"mkdir":    {"mkdir VOLUME:PATH...: make directories (writable volume)", mkdir},
-		"write":    {"write VOLUME:PATH TEXT...: write a line to a file (writable volume)", write},
+		"help":      {"list commands", help},
+		"ps":        {"ps [-g] [PID]: processes, or goroutines with -g", ps},
+		"kill":      {"kill PID...: cancel processes", kill},
+		"uptime":    {"time since boot", uptime},
+		"mem":       {"memory and scheduler stats", mem},
+		"selftest":  {"selftest [NAME]: run the in-guest test suite (cores, spawn, kill, ram, devices)", selftestCmd},
+		"halt":      {"power off (stops every process and driver first)", halt},
+		"reboot":    {"reset the machine (needs a reboot device, e.g. a watchdog)", reboot},
+		"kexec":     {"kexec VOLUME:PATH: stop everything (like halt), then boot that godeep Image instead of powering off", kexecCmd},
+		"exit":      {"exit this shell (init starts a new one)", nil},
+		"lsdev":     {"lsdev [NAME...]: devices (or those whose name starts with NAME), drivers, state", lsdev},
+		"irqstat":   {"interrupt lines and counts", irqstat},
+		"irqlat":    {"irqlat [N]: measure interrupt-to-goroutine latency", irqlat},
+		"dmastat":   {"DMA memory usage", dmastat},
+		"date":      {"wall-clock time", date},
+		"kbdlight":  {"kbdlight [0-100]: show or set the keyboard backlight", kbdlight},
+		"ntp":       {"ntp [SERVER]: set the date from an NTP server (default pool.ntp.org)", ntpCmd},
+		"lsblk":     {"disks, partitions and their filesystems", lsblk},
+		"evtest":    {"evtest [SECONDS]: input devices and their events (^C stops)", evtest},
+		"ls":        {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
+		"cat":       {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
+		"ifconfig":  {"network interface: address, MAC, traffic", ifconfig},
+		"bt":        {"bt [status | scan | pair ADDR | connect ADDR | forget ADDR | bonds | load | import ADDR FILE | export [TARGET...]]: Bluetooth LE and classic devices (mice, keyboards, controllers); export: the host's BlueZ bonds (godeep-hosted on Linux)", btCmd},
+		"bluetooth": {"bluetooth ...: the same as bt", btCmd},
+		"target":    {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep (default: the Mac on USB-C)", targetCmd},
+		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
+		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
+		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
+		"dmesg":     {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
+		"host":      {"host NAME: look a name up (DNS)", hostCmd},
+		"get":       {"get http[s]://HOST/PATH: fetch a URL, print the body", getCmd},
+		"curl":      {"curl [-X M] [-H H] [-d D] [-o F] [-iIvLfsSk] [-m S] [-w FMT] URL: HTTP(S) requests for network tests (curl -h)", curlCmd},
+		"mount9p":   {"mount9p HOST:PORT NAME: mount a 9P2000.L TCP share (e.g. tools/ninepd)", mount9pCmd},
+		"umount":    {"umount NAME: unmount a mounted volume", umount},
+		"df":        {"volumes: ram, disks and partitions with a filesystem", df},
+		"cp":        {"cp VOLUME:FROM VOLUME:TO: copy a file (to a writable volume)", cp},
+		"mv":        {"mv VOLUME:FROM VOLUME:TO: rename in a writable volume", mv},
+		"rm":        {"rm VOLUME:PATH...: remove files or empty directories (writable volume)", rm},
+		"mkdir":     {"mkdir VOLUME:PATH...: make directories (writable volume)", mkdir},
+		"write":     {"write VOLUME:PATH TEXT...: write a line to a file (writable volume)", write},
 	} {
 		builtins[name] = b
 	}

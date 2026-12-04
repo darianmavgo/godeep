@@ -101,7 +101,7 @@ make clean           # remove bin/
 - `net/`: `netstack` (gVisor `pkg/tcpip` + `gonet`, DHCP with renewal, DNS), `hostnet` (hosted `cap.Net` on `127.0.0.1`).
 - `apps/`: `initd` (PID 1 — launches `desktop` by default when a `gpu.Display` is present, falls through to `sh`), `sh` (`mvdan.cc/sh/v3` POSIX/Bash shell with `cd`/`pwd`/`ls` over `/` VFS, `desktop`, `ssh` client, `curl`, `nc`, `ping`, `pbcopy`/`pbpaste`, `edit`, `ps`, `kill`, `lsdev`, `lsblk`, `df`, `dmesg`, `pprof`, `reboot`, `halt`, etc.), `sshd` (`x/crypto/ssh` + SFTP v3), `edit`, `coreutils`, `hello`.
 - `board/`: platform code behind build tags (`virt`, `applem1`, `hosted`).
-- `tools/`: `mkimage`, `mkdisk`, `efiboot`, `m1n1boot`, `clipd`, `ninepd`, `air-parallels.sh`, `godeep-partition.sh`, `progress-log.sh`, `mktestfs.sh`, `parallels/GoDeep.config.pvs`, `githooks/pre-commit`.
+- `tools/`: `mkimage`, `mkdisk`, `efiboot`, `m1n1boot`, `clipd`, `ninepd`, `godeep-partition.sh`, `progress-log.sh`, `mktestfs.sh`, `parallels/GoDeep.config.pvs`, `githooks/pre-commit`.
 - `docs/`: design & hardware docs (see `docs/README.md`).
 
 ---

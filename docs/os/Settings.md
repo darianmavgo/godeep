@@ -4,11 +4,14 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 
 | What | Namespace | SQL view | Go | Shell |
 |---|---|---|---|---|
-| Wi-Fi networks | `wifi.networks` | `wifi_networks` | `settings.Of[brcmfmac.Network](st, settings.WiFiNetworks)` | `wifi save`, `wifi auto` |
-| Bluetooth bonds (LE keys, link keys) | `bluetooth.bonds` | `bluetooth_bonds` | `settings.Of[bluetooth.Bond](st, settings.BluetoothBonds)` | `bt pair`, `bt import`, `bt forget` |
+| Wi-Fi networks | `wifi.networks` | `wifi_networks` | `settings.Of[brcmfmac.Network](st, settings.WiFiNetworks)` | `wifi save`, `wifi auto`, `wifi export`, `wifi import` |
+| Bluetooth bonds (LE keys, link keys) | `bluetooth.bonds` | `bluetooth_bonds` | `settings.Of[bluetooth.Bond](st, settings.BluetoothBonds)` | `bt pair`, `bt import`, `bt forget`, `bt export` |
 | Environment variables | `env` | `env` | `st.Env`, `st.SetEnv`, `st.UnsetEnv` | `setenv NAME VALUE`, `setenv -u NAME` |
 | Config files (`godeep.conf`, `rc`, …) | `config.files` | `config_files` | `st.ReadConfig`, `st.WriteConfig` | `settings cat NAME`, `settings put NAME VOLUME:PATH`, `source settings:rc` |
 | Any package's own data | `pkg.<import path>` | `packages` | `settings.ForPackage[T](st, "godeep/apps/foo")` | `settings ls pkg.godeep/apps/foo` |
+| Dev build variables (`BOARD`, `PD_CPUS`, …) | `dev.build` | `dev_build` | `cmd/gd` | `gd config set NAME VALUE`, `gd vars` (on the host) |
+| Dev SSH keys and `known_hosts` | `dev.ssh` | `dev_ssh` (names only) | `cmd/gd` keys.go | `gd keys`, `gd ssh` (on the host) |
+| Cached files: blobs an app can fetch or make again (gofar's HTTP cache: `http`) | `cache` **table** | `cache_usage` | `st.Cache("http").Get/Put/Delete/Clear/Prune`, `st.CacheUsage` | `settings cache`, `settings cache prune NS 50M`, `settings cache clear NS` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
 ## Where it is
@@ -18,7 +21,7 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | godeep | `GODEEPDATA:godeep/godeep.db` |
 | Omarchy (Linux on this Mac) | `/mnt/godeepdata/godeep/godeep.db` |
 | macOS | `/Volumes/GODEEPDATA/godeep/godeep.db` |
-| godeep-hosted | its GODEEPDATA directory (`board/hosted`) + `godeep/godeep.db` |
+| godeep-hosted, gofar and `gd` on a host | `fs/hostdir.UserData()` + `godeep/godeep.db`: `~/.config/GoDeep/User Data` (Linux), `~/Library/Application Support/GoDeep/User Data` (macOS), `%LOCALAPPDATA%\GoDeep\User Data` (Windows) |
 
 It is an ordinary SQLite 3 file, so any `sqlite3` can open it:
 
@@ -49,16 +52,32 @@ CREATE TABLE settings (
   PRIMARY KEY (ns, key)
 ) WITHOUT ROWID;
 -- + one view per kind of data (the table above)
+
+CREATE TABLE cache (                                  -- schema 3
+  ns      TEXT NOT NULL,                              -- whose cache: http, …
+  key     TEXT NOT NULL,                              -- e.g. the URL
+  value   BLOB NOT NULL,                              -- the bytes
+  meta    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),  -- the app's own (validators, freshness)
+  size    INTEGER NOT NULL,
+  used    INTEGER NOT NULL,                           -- LRU clock (unix ns); Get updates it
+  updated TEXT NOT NULL,
+  PRIMARY KEY (ns, key)
+) WITHOUT ROWID;
 ```
 
-`PRAGMA user_version` is the schema version (2 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
+Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evicts a namespace's least recently used entries in one transaction. gofar (`apps/gofar/httpcache.go`) keeps responses there and revalidates them as a private RFC 9111 cache (`max-age`, `Expires`, `no-store`, `no-cache`, `ETag`/`Last-Modified`, heuristic freshness), serves a stale copy when the network is down, and prunes to `settings.ForPackage[gofar.CacheConfig](st, "godeep/apps/gofar")` key `cache` (`max_bytes`, default 256 MB). Both `cmd/gofar` on a host and the shell's `browse`/`open` in godeep use it.
+
+`PRAGMA user_version` is the schema version (3 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
 
 ## How it is used
 
 - **One transaction per call.** Each `Store` call opens the database, runs one transaction and closes it. A `Store` holds no connection and can be shared. Writes are `BEGIN IMMEDIATE`. Two writers on one volume (the Bluetooth host and a shell, say) exclude each other through `pkg/sqlvfs`'s per-volume lock table, and readers never see half a write. `Replace` swaps a whole namespace atomically.
 - **Kill works.** Every call takes a `context.Context`. `SetInterrupt(ctx)` stops a query when the Proc is killed.
 - **Files go in once.** `Store.ImportFile` moves a file into the database and renames it `.imported`. The database copy is then the only one used. This covers JSON files from before the database (`bonds.json`, `networks.json`, where database keys win) and config files dropped on GODEEPDATA from macOS or Linux (`godeep/godeep.conf`, `godeep/rc`, where the file wins). confd imports them at boot. On a read-only volume the files are used as they are.
-- **Writing from Linux.** `tools/btbond` and `tools/wifinet` write the same file from Omarchy through `board/hosted` and the same `pkg/settings` code.
+- **Writing from Linux.** `tools/btbond` and `tools/wifinet` write the same file from Omarchy through `fs/hostdir` and the same `pkg/settings` code.
+- **The dev tool.** `cmd/gd` (what the Makefile runs) reads its variables from `dev.build` after its arguments and the environment, and keeps the dev SSH keys in `dev.ssh`, writing them out to `apps/sshd/keys/` and `bin/ssh/` only because `go:embed`, `ssh -i` and the Parallels tests need files (docs/tooling/BuildTool.md).
+- **Wi-Fi from godeep-hosted.** On Linux, godeep-hosted gets the host's saved networks as a capability (`Board.HostWiFi` → `sh.Env.HostWiFi`; `board/hosted/nmwifi_linux.go` reads every NetworkManager Wi-Fi connection with `nmcli`, no sudo). `wifi export` writes all of them (open, WPA2-PSK, and WPA3-SAE passphrases; 802.1X and the like are listed as skipped) into hosted's `GODEEPDATA:godeep/godeep.db` and, when the Mac's partition is mounted (`/mnt/godeepdata`, `/Volumes/GODEEPDATA`, or `GODEEP_MACDATA=DIR`; `off`: none), into `MACDATA:godeep/godeep.db`, which godeep native reads at boot (`wifi auto`). `wifi export VOLUME:PATH.db` writes a database file of its own to carry elsewhere; `wifi import VOLUME` or `wifi import VOLUME:PATH.db` merges one into GODEEPDATA (same SSID: the imported passphrase wins). Each target gets one transaction (`Store.PutAll`; `settings.OpenFile` for a database at another path).
+- **Bluetooth from godeep-hosted.** `bt export` (or `bluetooth export`) does the same for BlueZ's bonds (`Board.HostBluetooth`, `board/hosted/bluez_linux.go`: every device under `/var/lib/bluetooth/ADAPTER/`, LE and classic; devices without keys are listed as skipped), into the same targets. BlueZ keeps that directory root's only, so this one needs `sudo bin/linux-arm64/godeep-hosted`; it needs no Bluetooth controller (no `GODEEP_HCI`).
 - **Privacy.** Nothing is encrypted. Wi-Fi passphrases and Bluetooth keys are readable by anything that mounts GODEEPDATA.
 
 ## Adding a new kind of data
@@ -69,4 +88,4 @@ CREATE TABLE settings (
 
 ## Tests
 
-`pkg/settings` (views, typed tables, env, config files, `Query` read-only vs `-w` atomicity, migration from v1, `ErrNewer`, `ImportFile`, two stores writing at once), `apps/sh` `TestSettingsCmd` (the `settings`, `setenv` and `source settings:` commands, and saved env reaching new shells in both runners) and `kernel` `TestConfigFilesInDB` are host tests, run with `-race -count=50`. They use `fs/memfs` volumes through the real `pkg/sqlvfs` and the real SQLite. confd's boot path has not been run on the Mac or Parallels yet.
+`pkg/settings` (views, typed tables, the cache table's put/get, LRU prune and concurrent writers, the dev views, env, config files, `Query` read-only vs `-w` atomicity, migration from v1, `ErrNewer`, `ImportFile`, two stores writing at once), `apps/sh` `TestSettingsCmd` (the `settings`, `setenv` and `source settings:` commands, and saved env reaching new shells in both runners) and `kernel` `TestConfigFilesInDB` are host tests, run with `-race -count=50`. They use `fs/memfs` volumes through the real `pkg/sqlvfs` and the real SQLite. `apps/gofar` `TestCachePolicy` checks the freshness rules on plain headers; the cache itself was checked against the real network from `cmd/gofar` on Linux (go.dev, example.com: stored, then served fresh). confd's boot path, and `browse` through the cache in godeep, have not been run on the Mac or Parallels yet.

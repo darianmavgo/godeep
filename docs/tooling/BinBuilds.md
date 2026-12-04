@@ -8,13 +8,13 @@
 | `bin/godeep-arm64/` (bare metal) | `godeep-virt.elf`/`.img` (Parallels), `godeep-applem1.elf`/`.img` (this Mac, booted by m1n1) | `make image`, `make image BOARD=applem1` |
 | `bin/<os>-<arch>/` for every other 64-bit target | `godeep-hosted` (`.exe` on Windows, `.wasm` for `js/wasm` and `wasip1/wasm`), and `gofar` for the five `make gofar-all` targets | `make everywhere64` |
 
-`bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make qlink-dist`) hold state and release files, not per-target builds.
+`bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys, written out from godeep.db by `gd keys`) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make qlink-dist`) hold state and release files, not per-target builds.
 
 ## `make everywhere64`
 
-Builds `godeep-hosted` (the whole kernel as an ordinary process, `board/hosted`) for every 64-bit `GOOS/GOARCH` in `go tool dist list` (32 with Go 1.27: amd64, arm64, loong64, mips64(le), ppc64(le), riscv64, s390x and wasm on aix, android, darwin, dragonfly, freebsd, illumos, ios, js, linux, netbsd, openbsd, plan9, solaris, wasip1 and windows), in parallel, with `CGO_ENABLED=0`. Then it builds both bare-metal images. It takes about 15 s.
+Builds `godeep-hosted` (the whole kernel as an ordinary process, `board/hosted`) for every 64-bit `GOOS/GOARCH` in `go tool dist list` (32 with Go 1.27: amd64, arm64, loong64, mips64(le), ppc64(le), riscv64, s390x and wasm on aix, android, darwin, dragonfly, freebsd, illumos, ios, js, linux, netbsd, openbsd, plan9, solaris, wasip1 and windows), in parallel (one `go build` per core, `cmd/gd` build.go), with `CGO_ENABLED=0`, and prints an ok/skip/FAIL line per target. Then it builds both bare-metal images. It takes about 90 s from a cold cache on a 10-core arm64 host.
 
-`android/amd64`, `ios/amd64` and `ios/arm64` link only through cgo, so they're skipped with a note unless you run it with `CGO_ENABLED=1` and a `CC` for them (the Android NDK's clang, or Xcode's iOS SDK). That leaves 29 hosted builds, plus the 2 images.
+`android/amd64`, `ios/amd64` and `ios/arm64` link only through cgo, so they're skipped with a note unless you run it with `CGO_ENABLED=1` and a `CC` for them (the Android NDK's clang, or Xcode's iOS SDK). That leaves 29 hosted builds, plus the 2 images; all 29 build (2026-12-04). Getting there took one SQLite driver (`ncruces/go-sqlite3`, WASM-based, builds everywhere; `modernc.org/sqlite`'s libc doesn't build on aix, dragonfly, js, mips64, plan9, solaris or wasip1), the shell's `git` left out on aix, plan9 and wasip1 (go-git doesn't build there), and micro's terminal stubs on js and wasip1.
 
 The targets compile and link. Only `darwin-arm64` is run regularly. `js/wasm` needs Node and `wasm_exec.js`, and `wasip1/wasm` needs a WASI runtime (wasmtime, wazero).
 
@@ -22,7 +22,7 @@ The targets compile and link. Only `darwin-arm64` is run regularly. `js/wasm` ne
 
 This builds every `package main` in the module **for the host**, writing one executable per package, named after the package's last path element. It produces **16 binaries**: two programs from `cmd/` and fourteen host tools from `tools/`. None of them is the bare-metal kernel (every file in `cmd/godeep` has `//go:build godeep`, so the host build skips it), and `bin/parallels/BOOTAA64.EFI` is C (`tools/efiboot`, clang + lld-link, built by `make parallels`).
 
-The Makefile usually runs the tools with `go run ./tools/<name>` rather than from `bin/`, so these binaries are a convenience. They do not drive any `make` target.
+`gd` usually runs the tools with `go run ./tools/<name>` rather than from `bin/`, so these binaries are a convenience. They do not drive any `make` target.
 
 ## The binaries
 

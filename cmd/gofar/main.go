@@ -14,8 +14,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"time"
 
 	"godeep/apps/gofar"
+	"godeep/fs/hostdir"
+	"godeep/pkg/settings"
 )
 
 func main() {
@@ -24,11 +27,13 @@ func main() {
 	renderPNG := flag.String("render-png", "", "render the first target to a 1280x960 PNG file and exit")
 	addr := flag.String("addr", "127.0.0.1:8088", "listen address for --gui mode")
 	noOpen := flag.Bool("no-open", false, "do not auto-launch the desktop window in --gui mode")
+	noCache := flag.Bool("no-cache", false, "fetch without godeep.db's HTTP cache")
 	flag.Parse()
+	fetch := hostFetch(*noCache)
 
 	args := flag.Args()
 	if *renderPNG != "" && len(args) > 0 {
-		doc, err := gofar.Open(context.Background(), args[0], os.ReadFile, gofar.DefaultHTTPFetch)
+		doc, err := gofar.Open(context.Background(), args[0], os.ReadFile, fetch)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
 			os.Exit(1)
@@ -67,7 +72,7 @@ func main() {
 		if !*noOpen {
 			openAppWindow(url)
 		}
-		h := gofar.NewHTTPHandler(os.ReadFile, gofar.DefaultHTTPFetch)
+		h := gofar.NewHTTPHandler(os.ReadFile, fetch)
 		if err := http.Serve(ln, h); err != nil {
 			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
 			os.Exit(1)
@@ -80,7 +85,7 @@ func main() {
 		if i > 0 {
 			fmt.Println()
 		}
-		doc, err := gofar.Open(ctx, target, os.ReadFile, gofar.DefaultHTTPFetch)
+		doc, err := gofar.Open(ctx, target, os.ReadFile, fetch)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "gofar: %s: %v\n", target, err)
 			os.Exit(1)
@@ -90,4 +95,18 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+// hostFetch fetches through the cache table of this host's godeep.db
+// (hostdir.UserData), shared with godeep-hosted; without a data
+// directory, or with -no-cache, it fetches directly.
+func hostFetch(noCache bool) func(ctx context.Context, u string) ([]byte, error) {
+	if noCache {
+		return gofar.DefaultHTTPFetch
+	}
+	vol, err := hostdir.OpenUserData()
+	if err != nil {
+		return gofar.DefaultHTTPFetch
+	}
+	return gofar.CachedFetch(settings.Open(vol), &http.Client{Timeout: 20 * time.Second}, "GoFar/0.1", 16<<20)
 }

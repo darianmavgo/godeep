@@ -1,5 +1,5 @@
-//go:build nacl || plan9 || windows || godeep
-// +build nacl plan9 windows godeep
+//go:build nacl || plan9 || windows || godeep || js || wasip1
+// +build nacl plan9 windows godeep js wasip1
 
 // Copyright 2015 The TCell Authors
 //

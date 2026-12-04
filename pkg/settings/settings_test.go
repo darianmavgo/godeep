@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -128,7 +129,7 @@ func TestViews(t *testing.T) {
 		{"SELECT name, size, text FROM config_files", "godeep.conf 21 ntp = time.apple.com\n"},
 		{"SELECT package, key, value FROM packages", "godeep/apps/foo count 7"},
 		{"SELECT ns, items FROM namespaces WHERE ns = 'env'", "env 1"},
-		{"PRAGMA user_version", "2"},
+		{"PRAGMA user_version", strconv.Itoa(SchemaVersion)},
 	} {
 		res, err := s.Query(ctx, c.sql, false)
 		if err != nil {
@@ -241,7 +242,7 @@ func TestMigrate(t *testing.T) {
 	if err := s.SetEnv(ctx, "NEW", "x"); err != nil {
 		t.Fatal(err)
 	}
-	if res, _ := s.Query(ctx, "PRAGMA user_version", false); res.Rows[0][0] != "2" {
+	if res, _ := s.Query(ctx, "PRAGMA user_version", false); res.Rows[0][0] != strconv.Itoa(SchemaVersion) {
 		t.Fatalf("user_version %v", res.Rows)
 	}
 	res, err := s.Query(ctx, "SELECT name, value FROM env WHERE name = 'OLD'", false)
@@ -288,5 +289,39 @@ func TestImportFile(t *testing.T) {
 	}
 	if m, _ := Of[string](s, "k").Map(ctx); m["a"] != "file" {
 		t.Fatalf("overwrite: %v", m)
+	}
+}
+
+// PutAll adds and replaces keys in one transaction and keeps the
+// namespace's others; OpenFile is a database at a path of its own.
+func TestPutAllOpenFile(t *testing.T) {
+	ctx := context.Background()
+	vol := memfs.New("USB")
+	s := OpenFile(vol, "carry/wifi.db")
+	if s.Path() != "USB:carry/wifi.db" {
+		t.Fatalf("Path = %s", s.Path())
+	}
+	if err := s.Put(ctx, WiFiNetworks, "old", map[string]string{"ssid": "old"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutAll(ctx, WiFiNetworks, map[string]any{
+		"old": map[string]string{"ssid": "old", "passphrase": "new pass"},
+		"b":   map[string]string{"ssid": "b"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.List(ctx, WiFiNetworks)
+	if err != nil || len(items) != 2 || items[1].Key != "old" || !strings.Contains(string(items[1].Value), "new pass") {
+		t.Fatalf("after PutAll: %+v, %v", items, err)
+	}
+	if _, err := fs.Stat(vol, File); err == nil {
+		t.Fatal("OpenFile wrote godeep/godeep.db too")
+	}
+	if items, err := Open(vol).List(ctx, WiFiNetworks); err != nil || len(items) != 0 {
+		t.Fatalf("godeep.db: %+v, %v", items, err)
+	}
+	res, err := s.Query(ctx, "SELECT ssid FROM wifi_networks ORDER BY ssid", false)
+	if err != nil || len(res.Rows) != 2 {
+		t.Fatalf("view in the carried file: %+v, %v", res, err)
 	}
 }

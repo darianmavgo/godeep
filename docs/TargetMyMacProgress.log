@@ -1067,3 +1067,53 @@ made obvious: docs/os/Settings.md, a CLAUDE.md rule (no new state files).
   GODEEPDATA is still mounted root-owned here: godeep.db doesn't exist
   until nosudo.sh + make native (or wifinet with sudo) writes it.
 
+=== 2026-12-04T08:21:56-0500 ===
+wifi export / wifi import: all of Linux's saved Wi-Fi networks into godeep.db.
+- godeep-hosted on Linux gets the host's saved networks as a capability:
+  Board.HostWiFi -> sh.Env.HostWiFi (board/hosted/nmwifi_linux.go: every
+  NetworkManager Wi-Fi connection via nmcli, no sudo; nil on every other
+  board). Open, WPA2-PSK and WPA3-SAE passphrases are kept; 802.1X etc.
+  are listed as skipped.
+- `wifi export` writes them, one transaction per target (settings
+  Store.PutAll), into hosted's GODEEPDATA:godeep/godeep.db and, when the
+  Mac's partition is mounted, MACDATA:godeep/godeep.db (board/hosted
+  mounts /mnt/godeepdata or /Volumes/GODEEPDATA as MACDATA;
+  GODEEP_MACDATA=DIR|off), which godeep native's `wifi auto` reads at
+  boot. `wifi export VOLUME:PATH.db` writes a carry-along database
+  (settings.OpenFile); `wifi import VOLUME[:PATH.db]` merges one into
+  GODEEPDATA on any godeep.
+- Tested: host tests -race -count=50 (nmcli terse parsing, PutAll/OpenFile,
+  wifi import), make test, make kernel. For real on Omarchy: godeep-hosted
+  -headless `wifi export` read patrick-eero (WPA2-PSK, active) from
+  NetworkManager and wrote it to hosted GODEEPDATA and host:carry/wifi.db
+  (sqlite3 reads the wifi_networks view). MACDATA write refused:
+  /mnt/godeepdata is still root-owned (nosudo.sh not run); the error says
+  so. Not run on the Mac: wifi import, and native reading an exported db.
+
+=== 2026-12-04T10:03:01-0500 ===
+bt export (alias: `bluetooth export`): BlueZ bonds into godeep.db from godeep-hosted.
+- Board.HostBluetooth -> sh.Env.HostBluetooth (board/hosted/bluez_linux.go
+  reads /var/lib/bluetooth/ADAPTER/DEVICE/info with ParseBlueZInfo, every
+  adapter, LE and classic; keyless devices skipped). Same targets as
+  wifi export (shared exportTo: GODEEPDATA + MACDATA, or VOLUME[:PATH.db]).
+  Runs before the controller lookup, so no GODEEP_HCI needed. Needs root:
+  /var/lib/bluetooth is 0700; without it the error says to use sudo.
+- nosudo.sh has now been run here (by the user): /mnt/godeepdata is the
+  user's, and a plain `wifi export` wrote patrick-eero to MACDATA.
+- For real on Omarchy: sudo godeep-hosted `bluetooth export MACDATA` wrote
+  D9:DB:FC:07:93:16 MX Master 3S (LE random, adapter 34:B1:EB:F3:26:12)
+  into /mnt/godeepdata/godeep/godeep.db; sqlite3 reads it from the
+  bluetooth_bonds view. Host test: bt/bluetooth export without a host
+  says why (-race -count=50). Not run on the Mac: the mouse connecting
+  under godeep native with the exported bond.
+
+=== 2026-12-04T14:48:17-0500 ===
+Direction change (user, 2026-12-04): godeep is also a suite of Go tools/apps for every OS and arch, not only the bare-metal Mac OS. Rule: what can be Go is Go; config, env, caches, settings go in SQLite. Milestone 1 "foundation" done:
+- make everywhere64 builds all 29 non-cgo hosted targets + both images (was 15 failures): modernc.org/sqlite dropped (the shell's sqlite builtin uses ncruces, now also in godeep), git builtin off aix/plan9/wasip1, micro/tcell stubs for js/wasip1.
+- cmd/gd: every Makefile target in Go; Makefile is a shim. Variables: args > env > godeep.db dev.build (gd config) > defaults. Dev SSH keys in godeep.db dev.ssh (gd keys imported bin/ssh unchanged); gd ssh is a pure-Go client. air and its .air*.toml replaced by gd hot*; progress-log.sh and hot-windows.ps1 wrap gd.
+- fs/hostdir (HostDir moved out of board/hosted) + UserData(): one host data dir for godeep-hosted, gofar, gd.
+- pkg/settings schema 3: views dev_build, dev_ssh; cache table (LRU Prune) + cache_usage; settings cache in the shell. gofar keeps HTTP responses there (RFC 9111 private cache), cmd/gofar and browse.
+- fs/fat.Format (FAT32): replaces mformat for the Parallels boot disk; checked by hand with fsck.fat/fatlabel, no kept test (nofakes: image as stand-in disk).
+Tested on Linux arm64: make test, gd vars/config/keys/ssh against godeep-hosted, make kernel, make everywhere64, hot-gofar, gofar cache against the real network.
+Not tested against real Parallels: gd parallels / parallels-setup / parallels-data / efiboot / ssh-parallels, fs/fat.Format on a new boot disk; needs make parallels + make check on the Mac. gd native on macOS (godeep-partition.sh path) untested.
+

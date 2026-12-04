@@ -99,6 +99,12 @@ type Board struct {
 	// Volumes are the board's own filesystems, mounted by name at boot
 	// (the hosted build: "host", a directory of the host computer).
 	Volumes map[string]vfs.Volume
+	// HostWiFi is the host OS's saved Wi-Fi networks, for `wifi export`
+	// (godeep-hosted on Linux: NetworkManager). nil: none.
+	HostWiFi sh.HostWiFi
+	// HostBluetooth is the host OS's Bluetooth bonds, for `bt export`
+	// (godeep-hosted on Linux: BlueZ). nil: none.
+	HostBluetooth sh.HostBluetooth
 	// QlinkAddr is where qlinkd listens ("": every address, UDP
 	// qlink.DefaultPort). The hosted build listens on loopback only: its
 	// qlinkd has no authentication and its shell can write host files.
@@ -152,7 +158,7 @@ func Boot(ctx context.Context, b Board) error {
 	mgr.Start(ctx, devices)
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
-		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, FS: vfs.New(ctx, mgr)}
+		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
 	}

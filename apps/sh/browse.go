@@ -129,6 +129,10 @@ func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {
 		TLSClientConfig: &tls.Config{Time: wallNow(env)},
 	}
 	c := &http.Client{Timeout: 20 * time.Second, Transport: tr}
+	// Through godeep.db's cache table when GODEEPDATA is there.
+	if st, err := godeepDB(ctx, env); err == nil {
+		return gofar.CachedFetch(st, c, "godeep-browse/0.1", 2<<20)(ctx, u)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err

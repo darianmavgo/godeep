@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"godeep/board/hosted"
+	"godeep/fs/hostdir"
 	"godeep/net/bluetooth"
 	"godeep/pkg/settings"
 )
@@ -87,7 +87,7 @@ func run(data string, asJSON bool, dir, adapter string, addrs []string) error {
 		_, err = os.Stdout.Write(out)
 		return err
 	}
-	vol, err := hosted.OpenHostDir(data)
+	vol, err := hostdir.Open(data)
 	if err != nil {
 		return err
 	}

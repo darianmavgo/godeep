@@ -1,4 +1,4 @@
-//go:build plan9 || nacl || windows || godeep
+//go:build plan9 || nacl || windows || godeep || aix || js || wasip1
 
 package action
 

@@ -1,4 +1,4 @@
-//go:build !godeep
+//go:build !godeep && !aix && !plan9 && !wasip1
 
 package sh
 

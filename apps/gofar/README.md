@@ -97,9 +97,8 @@ go test ./apps/gofar/...
 - `tools/wptrun/baseline.txt` will hold the set of passing tests, so the run
   can flag any test that used to pass and now fails. `-update-baseline`
   rewrites it, and `-run <glob>` runs only matching tests.
-- `make hot-gofar` will use air to rerun the suite on every save. Right
-  now `.air.gofar.toml` still hot-reloads the `--gui` server, and will be
-  switched over once the harness exists.
+- `make hot-gofar` (cmd/gd, no air) hot-reloads the `--gui` server; it
+  will rerun the suite on every save once the harness exists.
 
 This file will be updated with real per-chapter pass rates after the first
 suite run.

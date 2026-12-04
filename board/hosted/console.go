@@ -4,6 +4,8 @@
 package hosted
 
 import (
+	"godeep/fs/hostdir"
+
 	"bufio"
 	"fmt"
 	"godeep/kernel/entropy"
@@ -92,7 +94,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 	})
 	devs := append(hciDevices(), extraDevs...)
 	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
-		QlinkAddr: fmt.Sprintf("127.0.0.1:%d", qlink.DefaultPort)}
+		QlinkAddr: fmt.Sprintf("127.0.0.1:%d", qlink.DefaultPort), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)
 	dir := os.Getenv("GODEEP_HOST_DIR")
@@ -100,7 +102,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 		dir, _ = os.Getwd()
 	}
 	b.Volumes = hostedExtraVolumes()
-	if h, err := OpenHostDir(dir); err == nil {
+	if h, err := hostdir.Open(dir); err == nil {
 		b.Volumes["host"] = h
 	} else {
 		fmt.Fprintf(os.Stderr, "godeep: no host: volume: %v\n", err)
