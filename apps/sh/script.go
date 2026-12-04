@@ -296,7 +296,7 @@ func init() {
 	for name, b := range map[string]builtin{
 		"set":     {"set: shell variables (NAME=VALUE sets one, $NAME uses it)", setCmd},
 		"unset":   {"unset NAME...: forget shell variables", unset},
-		"source":  {"source VOLUME:PATH [ARGS...]: run a script in this shell ($1.. are ARGS; also: . FILE); a bare NAME is one built into the image (scripts)", source},
+		"source":  {"source VOLUME:PATH [ARGS...]: run a script in this shell ($1.. are ARGS; also: . FILE); a bare NAME is one built into the image (scripts), settings:NAME a config file in godeep.db", source},
 		"scripts": {"the scripts built into the image (run one with its name or source NAME)", scriptsCmd},
 		"nextboot": {"nextboot [NETWORK PASSPHRASE]: the native-boot checklist (SSD, SMC, Wi-Fi, display), saving to GODEEPDATA:godeep/", func(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			return source(ctx, env, p, append([]string{"nextboot"}, args...))
@@ -367,7 +367,11 @@ func source(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return errors.New("usage: source VOLUME:PATH [ARGS...]")
 	}
 	b, err := builtinScript(args[0])
-	if err != nil {
+	if name, ok := strings.CutPrefix(args[0], "settings:"); ok { // a config file in godeep.db (rc)
+		if b, err = configScript(ctx, env, name); err != nil {
+			return err
+		}
+	} else if err != nil {
 		f, err := openIn(ctx, env, args[0])
 		if err != nil {
 			return err

@@ -1,43 +1,50 @@
-// Command btbond copies Linux's Bluetooth LE bonds into godeep's bonds file,
-// so a mouse paired under Omarchy connects under godeep without pairing
-// again (both use this Mac's controller and its public address).
+// Command btbond copies Linux's Bluetooth bonds (LE and classic) into
+// godeep's settings database, so a device paired under Omarchy connects
+// under godeep without pairing again (both use this Mac's controller and
+// its public address).
 //
-//	sudo go run ./tools/btbond -o /path/to/GODEEPDATA/godeep/bt/bonds.json D9:DB:FC:07:93:16
-//	sudo go run ./tools/btbond -json D9:DB:FC:07:93:16   # one line, for: write ram:bonds.json ...
+//	go build -o bin/linux-arm64/btbond ./tools/btbond
+//	sudo bin/linux-arm64/btbond D9:DB:FC:07:93:16          # into /mnt/godeepdata/godeep/godeep.db
+//	sudo bin/linux-arm64/btbond -data DIR ADDR...           # another GODEEPDATA (hosted: ~/.config/GoDeep/User Data)
+//	sudo bin/linux-arm64/btbond -json ADDR...               # print a JSON bonds file instead (bt load PATH.json)
 //
-// It reads /var/lib/bluetooth/ADAPTER/DEVICE/info (root only) and merges
-// into the output file if it exists. The output holds the link keys: keep
-// it as private as BlueZ's directory.
+// It reads /var/lib/bluetooth/ADAPTER/DEVICE/info (root only) and puts
+// each bond in the database (pkg/settings, namespace bluetooth.bonds),
+// replacing that device's. The database holds the keys: keep the
+// partition as private as BlueZ's directory.
 package main
 
 import (
-	"encoding/json"
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
+	"godeep/board/hosted"
 	"godeep/net/bluetooth"
+	"godeep/pkg/settings"
 )
 
 func main() {
-	out := flag.String("o", "", "bonds file to write (merged if it exists); default stdout")
-	oneLine := flag.Bool("json", false, "print compact one-line JSON")
+	data := flag.String("data", "/mnt/godeepdata", "GODEEPDATA's mount point (the database is godeep/godeep.db in it)")
+	asJSON := flag.Bool("json", false, "print a JSON bonds file to stdout instead of writing the database")
 	dir := flag.String("dir", "/var/lib/bluetooth", "BlueZ storage directory")
 	adapter := flag.String("adapter", "", "adapter address (default: the only one)")
 	flag.Parse()
 	if flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: btbond [-o FILE] [-json] [-adapter ADDR] DEVICE-ADDR...")
+		fmt.Fprintln(os.Stderr, "usage: btbond [-data DIR | -json] [-adapter ADDR] DEVICE-ADDR...")
 		os.Exit(2)
 	}
-	if err := run(*out, *oneLine, *dir, *adapter, flag.Args()); err != nil {
+	if err := run(*data, *asJSON, *dir, *adapter, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "btbond:", err)
 		os.Exit(1)
 	}
 }
 
-func run(out string, oneLine bool, dir, adapter string, addrs []string) error {
+func run(data string, asJSON bool, dir, adapter string, addrs []string) error {
 	if adapter == "" {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
@@ -55,13 +62,6 @@ func run(out string, oneLine bool, dir, adapter string, addrs []string) error {
 		adapter = found[0]
 	}
 	var bonds []bluetooth.Bond
-	if out != "" {
-		if data, err := os.ReadFile(out); err == nil {
-			if bonds, err = bluetooth.DecodeBonds(data); err != nil {
-				return fmt.Errorf("%s: %w", out, err)
-			}
-		}
-	}
 	for _, a := range addrs {
 		a = strings.ToUpper(a)
 		info, err := os.ReadFile(filepath.Join(dir, adapter, a, "info"))
@@ -72,36 +72,46 @@ func run(out string, oneLine bool, dir, adapter string, addrs []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", a, err)
 		}
-		replaced := false
-		for i := range bonds {
-			if strings.EqualFold(bonds[i].Addr, b.Addr) {
-				bonds[i], replaced = b, true
-			}
+		bonds = append(bonds, b)
+		kind := b.AddrType
+		if b.Classic() {
+			kind = "BR/EDR"
 		}
-		if !replaced {
-			bonds = append(bonds, b)
+		fmt.Fprintf(os.Stderr, "btbond: %s %s (%s)\n", b.Addr, b.Name, kind)
+	}
+	if asJSON {
+		out, err := bluetooth.EncodeBonds(bonds)
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(os.Stderr, "btbond: %s %s (%s)\n", b.Addr, b.Name, b.AddrType)
+		_, err = os.Stdout.Write(out)
+		return err
 	}
-	var data []byte
-	var err error
-	if oneLine {
-		data, err = json.Marshal(struct {
-			Bonds []bluetooth.Bond `json:"bonds"`
-		}{bonds})
-		data = append(data, '\n')
-	} else {
-		data, err = bluetooth.EncodeBonds(bonds)
-	}
+	vol, err := hosted.OpenHostDir(data)
 	if err != nil {
 		return err
 	}
-	if out == "" {
-		_, err = os.Stdout.Write(data)
-		return err
+	st := settings.Open(vol)
+	ctx := context.Background()
+	for _, b := range bonds {
+		if err := st.Put(ctx, settings.BluetoothBonds, b.Addr, b); err != nil {
+			return err
+		}
 	}
-	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
-		return err
+	giveBack(filepath.Join(data, "godeep"), filepath.Join(data, settings.File))
+	fmt.Fprintf(os.Stderr, "btbond: %d bond(s) in %s\n", len(bonds), filepath.Join(data, settings.File))
+	return nil
+}
+
+// giveBack hands files made under sudo to the user who ran it (on FAT the
+// mount decides, and this changes nothing).
+func giveBack(paths ...string) {
+	uid, err1 := strconv.Atoi(os.Getenv("SUDO_UID"))
+	gid, err2 := strconv.Atoi(os.Getenv("SUDO_GID"))
+	if err1 != nil || err2 != nil {
+		return
 	}
-	return os.WriteFile(out, data, 0o600)
+	for _, p := range paths {
+		os.Lchown(p, uid, gid)
+	}
 }

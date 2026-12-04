@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"mvdan.cc/sh/v3/expand"
 	"mvdan.cc/sh/v3/interp"
 	"mvdan.cc/sh/v3/syntax"
 
@@ -138,13 +140,17 @@ func getOrCreateRunner(env Env, p *proc.Proc) (*interp.Runner, error) {
 		}
 	}
 
-	r, err := interp.New(
+	opts := []interp.RunnerOption{
 		interp.ExecHandlers(godeepExecHandler(env, p)),
 		interp.OpenHandler(godeepOpenHandler(env)),
 		interp.ReadDirHandler2(godeepReadDirHandler(env)),
 		interp.StatHandler(godeepStatHandler(env)),
 		interp.AccessHandler(godeepAccessHandler(env)),
-	)
+	}
+	if env.Sh != nil {
+		opts = append(opts, interp.Env(shellEnviron{env.Sh, expand.ListEnviron(os.Environ()...)}))
+	}
+	r, err := interp.New(opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -438,3 +444,38 @@ type vfsWriteCloser struct {
 func (f *vfsWriteCloser) Read([]byte) (int, error)  { return 0, io.EOF }
 func (f *vfsWriteCloser) Write(p []byte) (int, error) { return f.buf.Write(p) }
 func (f *vfsWriteCloser) Close() error              { return f.wfs.WriteFile(f.rel, f.buf.Bytes()) }
+
+// shellEnviron is the POSIX runner's environment underneath its own
+// assignments: the shell's variables (the ones setenv saves in godeep.db
+// and every shell starts with, pkg/settings), then the process's.
+type shellEnviron struct {
+	sh   *State
+	base expand.Environ
+}
+
+func (e shellEnviron) Get(name string) expand.Variable {
+	e.sh.mu.Lock()
+	v, ok := e.sh.vars[name]
+	e.sh.mu.Unlock()
+	if ok {
+		return expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: v}
+	}
+	return e.base.Get(name)
+}
+
+func (e shellEnviron) Each(fn func(name string, vr expand.Variable) bool) {
+	e.sh.mu.Lock()
+	vars := maps.Clone(e.sh.vars)
+	e.sh.mu.Unlock()
+	for k, v := range vars {
+		if !fn(k, expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: v}) {
+			return
+		}
+	}
+	e.base.Each(func(name string, vr expand.Variable) bool {
+		if _, ok := vars[name]; ok {
+			return true
+		}
+		return fn(name, vr)
+	})
+}

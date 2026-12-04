@@ -1,0 +1,187 @@
+package sh
+
+import (
+	"bytes"
+	"context"
+	"io/fs"
+	"strings"
+	"testing"
+
+	"godeep/fs/memfs"
+	"godeep/kernel/vfs"
+	"godeep/net/bluetooth"
+	"godeep/pkg/settings"
+)
+
+func settingsEnv(t *testing.T) (Env, *memfs.FS, *bytes.Buffer) {
+	t.Helper()
+	ctx := context.Background()
+	data := memfs.New("GODEEPDATA")
+	ns := vfs.New(ctx, nil)
+	ns.Mount("GODEEPDATA", data)
+	var out bytes.Buffer
+	return Env{FS: ns, Out: &out}, data, &out
+}
+
+// The JSON files from before the settings database are imported once and
+// renamed; later saves go to the database only.
+func TestWifiSettingsImport(t *testing.T) {
+	ctx := context.Background()
+	env, data, out := settingsEnv(t)
+	data.Mkdir("godeep")
+	data.Mkdir("godeep/wifi")
+	data.WriteFile(legacyNetworks, []byte(`{"networks":[{"ssid":"home","passphrase":"correct horse"}]}`))
+	ns, err := loadNetworks(ctx, env)
+	if err != nil || len(ns) != 1 || ns[0].SSID != "home" || ns[0].Passphrase != "correct horse" {
+		t.Fatalf("import: %+v, %v", ns, err)
+	}
+	if _, err := fs.Stat(data, legacyNetworks); err == nil {
+		t.Fatal("the JSON file is still there after the import")
+	}
+	if _, err := fs.Stat(data, legacyNetworks+".imported"); err != nil {
+		t.Fatal("no .imported copy")
+	}
+	if err := wifiCmd(ctx, env, nil, []string{"save", "cafe", "battery staple"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "saved cafe") {
+		t.Fatalf("output: %q", out)
+	}
+	ns, err = loadNetworks(ctx, env)
+	if err != nil || len(ns) != 2 || ns[0].SSID != "cafe" || ns[1].SSID != "home" {
+		t.Fatalf("after save: %+v, %v", ns, err)
+	}
+	if err := wifiCmd(ctx, env, nil, []string{"save", "x", "short"}); err == nil {
+		t.Fatal("a 5-character WPA2 passphrase was saved")
+	}
+}
+
+func TestBondSettings(t *testing.T) {
+	ctx := context.Background()
+	env, data, _ := settingsEnv(t)
+	data.Mkdir("godeep")
+	data.Mkdir("godeep/bt")
+	old := bluetooth.Bond{Addr: "D9:DB:FC:07:93:16", AddrType: "random", Name: "MX Master 3S", LTK: "0f0e0d0c0b0a09080706050403020100", SC: true}
+	j, _ := bluetooth.EncodeBonds([]bluetooth.Bond{old})
+	data.WriteFile(legacyBonds, j)
+	vol, _ := godeepData(ctx, env)
+	s := settingsBonds{vol: vol}
+	bs, err := s.Load(ctx)
+	if err != nil || len(bs) != 1 || bs[0].Name != "MX Master 3S" || bs[0].LTK != old.LTK {
+		t.Fatalf("import: %+v, %v", bs, err)
+	}
+	kb := bluetooth.Bond{Addr: "04:4B:ED:00:11:22", AddrType: "bredr", Name: "Magic Keyboard", LinkKey: "00112233445566778899aabbccddeeff", KeyType: 5}
+	if err := s.Save(ctx, []bluetooth.Bond{bs[0], kb}); err != nil {
+		t.Fatal(err)
+	}
+	// forgetting everything stays forgotten: the JSON file doesn't come back
+	if err := s.Save(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if bs, err := s.Load(ctx); err != nil || len(bs) != 0 {
+		t.Fatalf("after forgetting all: %+v, %v", bs, err)
+	}
+	if err := s.Save(ctx, []bluetooth.Bond{kb}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := settings.Open(vol).List(ctx, settings.BluetoothBonds)
+	if err != nil || len(items) != 1 || items[0].Key != kb.Addr || !strings.Contains(string(items[0].Value), `"link_key"`) {
+		t.Fatalf("rows: %+v, %v", items, err)
+	}
+	if s != (settingsBonds{vol: vol}) {
+		t.Fatal("two stores on one volume aren't equal: UseStore would reload")
+	}
+}
+
+// settings shows and changes godeep.db; setenv's variables reach every
+// new shell, in both the POSIX runner and godeep's own.
+func TestSettingsCmd(t *testing.T) {
+	ctx := context.Background()
+	env, data, out := settingsEnv(t)
+	env.Sh = NewState()
+	run := func(args ...string) string {
+		t.Helper()
+		out.Reset()
+		if err := settingsCmd(ctx, env, nil, args); err != nil {
+			t.Fatalf("settings %v: %v", args, err)
+		}
+		return out.String()
+	}
+	if s := run(); !strings.Contains(s, "GODEEPDATA:godeep/godeep.db (SQLite)") || !strings.Contains(s, "empty") {
+		t.Fatalf("overview: %q", s)
+	}
+	run("set", "pkg.godeep/apps/foo", "prefs", `{"dark":true}`)
+	run("set", "pkg.godeep/apps/foo", "greeting", "hello", "world")
+	if s := run("get", "pkg.godeep/apps/foo", "greeting"); s != "\"hello world\"\n" {
+		t.Fatalf("get: %q", s)
+	}
+	if err := setenvCmd(ctx, env, nil, []string{"EDITOR", "micro"}); err != nil {
+		t.Fatal(err)
+	}
+	data.WriteFile("rc.txt", []byte("echo rc:$EDITOR\n"))
+	run("put", "rc", "GODEEPDATA:rc.txt")
+	if s := run("cat", "rc"); s != "echo rc:$EDITOR\n" {
+		t.Fatalf("cat: %q", s)
+	}
+	s := run()
+	for _, w := range []string{"pkg.godeep/apps/foo", "package godeep/apps/foo", "env", "config.files", "wifi_networks"} {
+		if !strings.Contains(s, w) {
+			t.Fatalf("overview lacks %q: %q", w, s)
+		}
+	}
+	if s := run("sql", "SELECT", "package,", "key", "FROM", "packages", "ORDER", "BY", "key"); !strings.Contains(s, "godeep/apps/foo  greeting") {
+		t.Fatalf("sql: %q", s)
+	}
+	if err := settingsCmd(ctx, env, nil, []string{"sql", "DELETE FROM settings"}); err == nil {
+		t.Fatal("settings sql without -w changed the database")
+	}
+	run("rm", "pkg.godeep/apps/foo", "prefs")
+	if err := settingsCmd(ctx, env, nil, []string{"get", "pkg.godeep/apps/foo", "prefs"}); err == nil {
+		t.Fatal("rm didn't")
+	}
+
+	// a new shell starts with EDITOR, in both runners
+	env2 := env
+	env2.Sh = NewState()
+	if err := loadSavedEnv(ctx, env2); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runLine(ctx, env2, nil, "echo $EDITOR"); err != nil || out.String() != "micro\n" {
+		t.Fatalf("POSIX runner: %q %v", out, err)
+	}
+	out.Reset()
+	if err := source(ctx, env2, nil, []string{"settings:rc"}); err != nil || out.String() != "rc:micro\n" {
+		t.Fatalf("source settings:rc: %q %v", out, err)
+	}
+	// setenv -u forgets it, here and in later shells
+	if err := setenvCmd(ctx, env2, nil, []string{"-u", "EDITOR"}); err != nil {
+		t.Fatal(err)
+	}
+	env3 := env
+	env3.Sh = NewState()
+	loadSavedEnv(ctx, env3)
+	if env3.Sh.lookup("EDITOR") != "" || env2.Sh.lookup("EDITOR") != "" {
+		t.Fatal("setenv -u didn't forget")
+	}
+}
+
+// wifi auto's last line names the saved network and where it came from,
+// connected or not (here: no radio on the host).
+func TestWifiAutoBanner(t *testing.T) {
+	ctx := context.Background()
+	env, _, out := settingsEnv(t)
+	err := wifiCmd(ctx, env, nil, []string{"auto"})
+	if err == nil || !strings.Contains(out.String(), "==> Wi-Fi: NOT connected: no saved networks") {
+		t.Fatalf("empty: %q %v", out, err)
+	}
+	if err := wifiCmd(ctx, env, nil, []string{"save", "patrick-eero", "correct horse"}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = wifiCmd(ctx, env, nil, []string{"auto"})
+	want := "==> Wi-Fi: NOT connected to patrick-eero (saved in GODEEPDATA:godeep/godeep.db, table wifi_networks): no radio"
+	if err == nil || !strings.Contains(out.String(), want) {
+		t.Fatalf("got %q %v\nwant %q", out, err, want)
+	}
+}

@@ -88,6 +88,7 @@ func (w *Device) noteEvent(raw []byte) {
 	switch ev.Type {
 	case EventLink:
 		w.linkUp = up
+		w.associated = up
 		if up {
 			w.rejoins = 0
 			w.pendingRejoin = false
@@ -102,6 +103,7 @@ func (w *Device) noteEvent(raw []byte) {
 		}
 	case EventDeauth, EventDisassoc:
 		w.linkUp = false
+		w.associated = false
 		w.state = "link down"
 		if w.joinSSID != "" && w.rejoins < maxRejoins {
 			w.pendingRejoin = true

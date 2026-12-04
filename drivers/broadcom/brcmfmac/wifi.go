@@ -257,6 +257,7 @@ func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 	w.joinSSID = ssid
 	w.joinPass = passphrase
 	w.linkUp = true
+	w.associated = false // until the firmware's link-up event
 	w.rejoins = 0
 	w.state = fmt.Sprintf("connected to %q (%s)", ssid, net.HardwareAddr(w.mac[:]))
 	w.mu.Unlock()
@@ -268,6 +269,7 @@ func (w *Device) Disconnect(ctx context.Context) error {
 	_, err := w.Ioctl(ctx, WLC_DISASSOC, nil, 0)
 	w.mu.Lock()
 	w.linkUp = false
+	w.associated = false
 	w.ssid = ""
 	w.joinSSID = ""
 	w.joinPass = ""
@@ -327,6 +329,15 @@ func (w *Device) LinkUp() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.linkUp
+}
+
+// Associated reports whether the firmware has said the join worked (a
+// link-up event since the last Connect): what `wifi auto` waits for
+// before it says it is connected.
+func (w *Device) Associated() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.associated
 }
 
 // MTU implements netdev.NIC.

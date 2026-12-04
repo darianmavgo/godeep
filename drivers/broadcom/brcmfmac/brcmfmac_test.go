@@ -129,7 +129,7 @@ func TestLinkDownSchedulesRejoin(t *testing.T) {
 	}
 	raw[12], raw[13] = 1, 0
 	w.noteEvent(raw[:])
-	if !w.linkUp || w.rejoins != 0 {
+	if !w.linkUp || w.rejoins != 0 || !w.Associated() {
 		t.Fatalf("link up did not clear the retry count: %+v", w)
 	}
 }

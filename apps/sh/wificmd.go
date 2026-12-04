@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"strings"
 	"time"
 
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/proc"
+	"godeep/pkg/settings"
 )
 
 // wifiRadio is the booted BCM4387. The shell talks to it through the device
@@ -25,6 +28,23 @@ type wifiRadio interface {
 func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 1 && args[0] == "check" {
 		return wifiCheck(ctx, env)
+	}
+	if len(args) > 0 && args[0] == "save" { // needs no radio
+		if len(args) < 2 {
+			return errors.New("usage: wifi save SSID [PASSPHRASE]")
+		}
+		n := brcmfmac.Network{SSID: args[1], Passphrase: strings.Join(args[2:], " ")}
+		if err := saveNetwork(ctx, env, n); err != nil {
+			return err
+		}
+		fmt.Fprintf(env.out(), "saved %s in %s; wifi auto joins it at boot\n", n.SSID, savedNetworks)
+		return nil
+	}
+	if len(args) > 0 && args[0] == "auto" {
+		if len(args) != 1 {
+			return errors.New("usage: wifi auto")
+		}
+		return wifiAuto(ctx, env)
 	}
 	radio, name, probed, err := findWifi(env)
 	if err != nil {
@@ -81,8 +101,157 @@ func wifiCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		return radio.Disconnect(ctx)
 	default:
-		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave]")
+		return errors.New("usage: wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE]]")
 	}
+}
+
+// Saved networks live in godeep's settings database on GODEEPDATA
+// (pkg/settings: GODEEPDATA:godeep/godeep.db, namespace wifi.networks),
+// written by `wifi save` and, from Omarchy, tools/wifinet. Passphrases are
+// in the clear there, like the Bluetooth keys beside them. legacyNetworks
+// is the JSON file used before 2026-12-04, imported once.
+const (
+	savedNetworks  = "GODEEPDATA:godeep/godeep.db"
+	legacyNetworks = "godeep/wifi/networks.json"
+)
+
+func loadNetworks(ctx context.Context, env Env) ([]brcmfmac.Network, error) {
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if err := importLegacy(ctx, vol, settings.WiFiNetworks, legacyNetworks, func(data []byte) (map[string]any, error) {
+		ns, err := brcmfmac.DecodeNetworks(data)
+		m := map[string]any{}
+		for _, n := range ns {
+			m[n.SSID] = n
+		}
+		return m, err
+	}); err != nil {
+		return nil, err
+	}
+	items, err := settings.Open(vol).List(ctx, settings.WiFiNetworks)
+	if err != nil {
+		return nil, err
+	}
+	return settings.Decode[brcmfmac.Network](items)
+}
+
+func saveNetwork(ctx context.Context, env Env, n brcmfmac.Network) error {
+	if _, err := brcmfmac.EncodeNetworks([]brcmfmac.Network{n}); err != nil { // validates
+		return err
+	}
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return err
+	}
+	if _, err := loadNetworks(ctx, env); err != nil { // the legacy file first
+		return err
+	}
+	return settings.Open(vol).Put(ctx, settings.WiFiNetworks, n.SSID, n)
+}
+
+// wifiAuto joins a saved network from godeep.db: the strongest in range,
+// or with a single saved network (or a scan that fails), that one. It is
+// in the Mac's boot autorun, so it ends with one line that says plainly
+// whether this boot is on Wi-Fi, which network, and that the network came
+// from the database (wifiBanner).
+func wifiAuto(ctx context.Context, env Env) error {
+	saved, err := loadNetworks(ctx, env)
+	if err != nil {
+		return wifiBanner(env, "", fmt.Errorf("can't read the saved networks: %w", err))
+	}
+	if len(saved) == 0 {
+		return wifiBanner(env, "", errors.New("no saved networks (wifi save SSID PASS, or make native from Omarchy)"))
+	}
+	radio, _, probed, err := findWifi(env)
+	if err == nil && radio == nil {
+		err = errors.New(probed)
+	}
+	if err != nil {
+		return wifiBanner(env, saved[0].SSID, fmt.Errorf("no radio: %w", err))
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	n := saved[0]
+	if len(saved) > 1 {
+		if seen, err := radio.Scan(ctx); err == nil {
+			p, ok := brcmfmac.PickNetwork(saved, seen)
+			if !ok {
+				return wifiBanner(env, saved[0].SSID, fmt.Errorf("none of the %d saved networks is in range", len(saved)))
+			}
+			n = p
+		}
+	}
+	fmt.Fprintf(env.out(), "wifi auto: joining %s (saved in %s, wifi_networks)\n", n.SSID, savedNetworks)
+	if err := radio.Connect(ctx, n.SSID, n.Passphrase); err != nil {
+		return wifiBanner(env, n.SSID, err)
+	}
+	// Connect only asks the firmware; the link-up event says it worked
+	if a, ok := radio.(interface{ Associated() bool }); ok {
+		if !pollUntil(ctx, a.Associated) {
+			return wifiBanner(env, n.SSID, errors.New("the access point never accepted the join (no link-up event in 60 s: wrong passphrase, or out of range)"))
+		}
+	}
+	return wifiBanner(env, n.SSID, nil, wifiAddr(ctx, env))
+}
+
+// wifiBanner is wifi auto's last word, made to be seen in a boot log:
+//
+//	==> Wi-Fi: CONNECTED to patrick-eero (saved in GODEEPDATA:godeep/godeep.db, table wifi_networks), address 192.168.4.31/22
+//	==> Wi-Fi: NOT connected to patrick-eero (saved in GODEEPDATA:godeep/godeep.db, table wifi_networks): no radio: ...
+func wifiBanner(env Env, ssid string, err error, addr ...string) error {
+	from := "(saved in " + savedNetworks + ", table wifi_networks)"
+	switch {
+	case err == nil:
+		a := "waiting for an address (DHCP)"
+		if len(addr) > 0 && addr[0] != "" {
+			a = "address " + addr[0]
+		}
+		fmt.Fprintf(env.out(), "==> Wi-Fi: CONNECTED to %s %s, %s\n", ssid, from, a)
+		return nil
+	case ssid == "":
+		fmt.Fprintf(env.out(), "==> Wi-Fi: NOT connected: %v\n", err)
+	default:
+		fmt.Fprintf(env.out(), "==> Wi-Fi: NOT connected to %s %s: %v\n", ssid, from, err)
+	}
+	return fmt.Errorf("wifi auto: %w", err)
+}
+
+// pollUntil polls cond until it holds or ctx ends.
+func pollUntil(ctx context.Context, cond func() bool) bool {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for !cond() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+		}
+	}
+	return true
+}
+
+// wifiAddr waits up to 20 s for the network stack to get an address
+// (DHCP over the new link); "" if it has none by then.
+func wifiAddr(ctx context.Context, env Env) string {
+	if env.Net == nil {
+		return ""
+	}
+	n, err := cap.Underlying(ctx, env.Net)
+	if err != nil {
+		return ""
+	}
+	a, ok := n.(interface{ Addr() netip.Prefix })
+	if !ok {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if pollUntil(ctx, func() bool { return a.Addr().IsValid() }) {
+		return a.Addr().String()
+	}
+	return ""
 }
 
 // wifiCheck turns the internal PCIe root complex on, then reports whether

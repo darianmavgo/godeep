@@ -48,6 +48,7 @@ type Device struct {
 	shared        SharedInfo
 	booted        bool
 	linkUp        bool
+	associated    bool // the firmware said link up (EventLink); linkUp is also set optimistically by Connect
 	ssid          string
 	joinSSID      string
 	joinPass      string

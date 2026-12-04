@@ -13,11 +13,13 @@ package kernel
 // (TestRTKit carries the SMC's and SSD's last mailbox messages), into the
 // kernel log too, so one photo, dmesg or log.txt covers the boot
 // (docs/mac/NativeMac.md, Phase 0). `enable` lists what the board left off;
-// `bt` loads the Bluetooth bonds from GODEEPDATA.
+// `bt` loads the Bluetooth bonds and `wifi auto` joins a
+// saved Wi-Fi network, both from the settings database on GODEEPDATA.
 // Init then starts the desktop unless godeep.nodesktop is in the bootargs.
 var NativeAutorun = []string{
 	"lsdev", "ps", "mem", "uptime", "sleep 5",
 	"lsdev idle watchdog hid usb nvme smc rtc kbdlight",
 	"selftest", "enable",
-	"bt", // Bluetooth status; loads the saved bonds, so bonded mice reconnect
+	"bt",        // Bluetooth status; loads the saved bonds, so bonded mice reconnect
+	"wifi auto", // joins a saved network from godeep.db (wifi_networks); its last line, "==> Wi-Fi: CONNECTED to ..." or "NOT connected", says how it went
 }

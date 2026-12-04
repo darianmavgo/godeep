@@ -52,6 +52,11 @@
 #      slot's file and m1n1/boot.bin, unmounts
 #   5. asahi-bless --next: the next boot only is godeep. Which system boots
 #      after godeep's own reboot is the default boot volume (shown below).
+#
+# No password: run `sudo tools/omarchy/nosudo.sh` once. It mounts both
+# godeep partitions as you through /etc/fstab (/mnt/godeepdata, and
+# /mnt/bootgodeep1 on demand) and allows passwordless sudo for only
+# asahi-bless and reading Omarchy's /boot/efi/m1n1/boot.bin.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -79,8 +84,12 @@ done
 case $KIND in stable | latest) ;; *) die "-k: stable or latest, not $KIND" ;; esac
 case $SWITCH in "" | stable | latest) ;; *) die "-S: stable or latest, not $SWITCH" ;; esac
 ARGS=$(echo $ARGS)
-[ "$(id -u)" != 0 ] || die "run as yourself (it uses sudo only to mount, copy and bless)"
+[ "$(id -u)" != 0 ] || die "run as yourself, not root"
 have asahi-bless || die "no asahi-bless"
+mnt=/mnt/bootgodeep1   # godeep's boot partition (fstab: noauto, user)
+dataroot=/mnt/godeepdata # GODEEPDATA (fstab: user, owned by you)
+grep -q '^[^#]*[[:space:]]/mnt/bootgodeep1[[:space:]]' /etc/fstab && sudo -n -l /usr/bin/asahi-bless >/dev/null 2>&1 ||
+	die "one-time setup needed (then no password): sudo tools/omarchy/nosudo.sh"
 
 img="$repo/bin/godeep-arm64/godeep-applem1.img"
 work="$repo/bin/omarchy/native"
@@ -89,22 +98,22 @@ mkdir -p "$work"
 go build -C "$repo" -o "$work/m1n1boot" ./tools/m1n1boot || die "can't build tools/m1n1boot"
 
 # godeep's boot partition: BOOTGODEEP1 (the Asahi installer named it "EFI - GODEE")
-esp=$(sudo blkid -t LABEL=BOOTGODEEP1 -o device || sudo blkid -t LABEL="EFI - GODEE" -o device) || die "no partition labelled BOOTGODEEP1 (or \"EFI - GODEE\")"
-[ "$(echo "$esp" | wc -l)" = 1 ] || die "more than one godeep boot partition: $esp"
+[ -e /dev/disk/by-label/BOOTGODEEP1 ] || die "no partition labelled BOOTGODEEP1"
+esp=$(readlink -f /dev/disk/by-label/BOOTGODEEP1)
 omarchy=$(findmnt -n -o SOURCE /boot/efi 2>/dev/null || true)
 [ "$esp" != "$omarchy" ] || die "refusing: $esp is Omarchy's boot partition"
-findmnt -n "$esp" >/dev/null && die "$esp is mounted; unmount it first"
-data=$(sudo blkid -t LABEL=GODEEPDATA -o device) || die "no partition labelled GODEEPDATA"
-[ "$(echo "$data" | wc -l)" = 1 ] || die "more than one GODEEPDATA: $data"
-datauuid=$(sudo blkid -s PARTUUID -o value "$data") || die "can't read GODEEPDATA's partition UUID"
+if findmnt -n "$esp" >/dev/null; then
+	[ "$(findmnt -n -o TARGET "$esp")" = "$mnt" ] && umount "$mnt" || die "$esp is mounted; unmount it first"
+fi
+[ -e /dev/disk/by-label/GODEEPDATA ] || die "no partition labelled GODEEPDATA"
+data=$(readlink -f /dev/disk/by-label/GODEEPDATA)
+datauuid=$(lsblk -dno PARTUUID "$data") && [ -n "$datauuid" ] || die "can't read GODEEPDATA's partition UUID"
 spec="$datauuid;godeep/latest/Image.gz;godeep/latest/board.dtb;-"
 
-mnt=$(mktemp -d)
 dmnt="" # GODEEPDATA, when this script mounted it
 cleanup() {
-	mountpoint -q "$mnt" && sudo umount "$mnt"
-	rmdir "$mnt" 2>/dev/null
-	[ -n "$dmnt" ] && mountpoint -q "$dmnt" && sudo umount "$dmnt" && rmdir "$dmnt"
+	mountpoint -q "$mnt" && umount "$mnt"
+	[ -n "$dmnt" ] && mountpoint -q "$dmnt" && umount "$dmnt"
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
@@ -112,12 +121,12 @@ trap 'exit 1' INT TERM
 # datadir sets d to where GODEEPDATA is mounted, mounting it if it isn't
 # (not in a subshell: cleanup must see dmnt, and die must exit).
 datadir() {
-	d=$(findmnt -rn -o TARGET -S "$data" | head -n 1)
-	if [ -z "$d" ]; then
-		dmnt=$(mktemp -d)
-		sudo mount -o rw,sync "$data" "$dmnt" || die "can't mount $data"
-		d=$dmnt
+	d=$dataroot
+	if ! mountpoint -q "$d"; then
+		mount "$d" || die "can't mount GODEEPDATA at $d"
+		dmnt=$d
 	fi
+	[ -w "$d" ] || die "$d isn't writable by you: rerun sudo tools/omarchy/nosudo.sh"
 }
 
 # active names the slot m1n1/boot.bin is (on the mounted boot partition).
@@ -130,7 +139,7 @@ active() {
 
 # activate SLOT copies godeep/SLOT.bin to m1n1/boot.bin and checks it.
 activate() {
-	sudo cp "$mnt/godeep/$1.bin" "$mnt/m1n1/boot.bin" || die "copy failed: m1n1/boot.bin may be partial; rerun before rebooting"
+	cp "$mnt/godeep/$1.bin" "$mnt/m1n1/boot.bin" || die "copy failed: m1n1/boot.bin may be partial; rerun before rebooting"
 	cmp -s "$mnt/godeep/$1.bin" "$mnt/m1n1/boot.bin" || die "m1n1/boot.bin doesn't match after copying; rerun before rebooting"
 	say "  m1n1/boot.bin is now the $1 slot"
 }
@@ -138,11 +147,11 @@ activate() {
 bless() {
 	say "--- next boot"
 	case $DEFAULT in
-	godeep) sudo asahi-bless --set-boot godeep --yes || die "asahi-bless --set-boot godeep failed" ;;
-	omarchy) sudo asahi-bless --set-boot Omarchy --yes || die "asahi-bless --set-boot Omarchy failed" ;;
+	godeep) sudo -n asahi-bless --set-boot godeep --yes || die "asahi-bless --set-boot godeep failed" ;;
+	omarchy) sudo -n asahi-bless --set-boot Omarchy --yes || die "asahi-bless --set-boot Omarchy failed" ;;
 	esac
-	sudo asahi-bless --next --set-boot godeep --yes || die "asahi-bless failed: choose godeep in the boot picker (hold the power button)"
-	say "  next boot: $(sudo asahi-bless --get-boot --next 2>&1); after that: $(sudo asahi-bless --get-boot 2>&1)"
+	sudo -n asahi-bless --next --set-boot godeep --yes || die "asahi-bless failed: choose godeep in the boot picker (hold the power button)"
+	say "  next boot: $(sudo -n asahi-bless --get-boot --next 2>&1); after that: $(sudo -n asahi-bless --get-boot 2>&1)"
 	if [ "$REBOOT" = 1 ]; then
 		say "rebooting into godeep in 5 s (Ctrl-C to stay)"
 		sleep 5 && systemctl reboot
@@ -152,7 +161,7 @@ bless() {
 }
 
 if [ "$LIST" = 1 ]; then
-	sudo mount -o ro "$esp" "$mnt" || die "can't mount $esp"
+	mount "$mnt" || die "can't mount $esp at $mnt"
 	say "boot partition $esp: m1n1/boot.bin is $(active)"
 	for k in stable latest; do
 		if [ -f "$mnt/godeep/$k.bin" ]; then
@@ -181,13 +190,13 @@ if [ -n "$SWITCH" ]; then
 			[ -s "$d/godeep/latest/$f" ] || die "GODEEPDATA has no godeep/latest/$f: install a latest first (native.sh)"
 		done
 	fi
-	sudo mount -o rw,sync "$esp" "$mnt" || die "can't mount $esp read-write"
+	mount "$mnt" || die "can't mount $esp at $mnt"
 	[ -f "$mnt/godeep/$SWITCH.bin" ] || die "$esp has no godeep/$SWITCH.bin"
 	say "  was: $(active)"
 	[ "$DRY" = 1 ] && { say "  dry run: would copy godeep/$SWITCH.bin to m1n1/boot.bin"; exit 0; }
 	activate "$SWITCH"
 	sync
-	sudo umount "$mnt"
+	umount "$mnt"
 	bless
 	exit 0
 fi
@@ -198,14 +207,15 @@ base_ok() { case "$("$work/m1n1boot" -info "$1" 2>/dev/null)" in *", U-Boot") re
 if [ "$OLD" = 0 ]; then
 	ours=$(findmnt -n -o TARGET /boot/efi 2>/dev/null || true)
 	[ -n "$ours" ] || die "Omarchy's ESP isn't mounted at /boot/efi (use -o for godeep's own base)"
-	sudo cat "$ours/m1n1/boot.bin" >"$work/boot.bin.uboot" || die "can't read $ours/m1n1/boot.bin"
+	[ "$ours" = /boot/efi ] || die "Omarchy's ESP is at $ours, not /boot/efi (the sudo rule names /boot/efi)"
+	sudo -n cat /boot/efi/m1n1/boot.bin >"$work/boot.bin.uboot" || die "can't read /boot/efi/m1n1/boot.bin (sudo tools/omarchy/nosudo.sh)"
 	base_ok "$work/boot.bin.uboot" || die "Omarchy's m1n1/boot.bin doesn't end in a gzipped U-Boot (m1n1 config lines after it?); use -o"
 	base_note="Omarchy's m1n1/boot.bin ($(sha256sum "$work/boot.bin.uboot" | cut -c1-12))"
 else
-	sudo mount -o ro "$esp" "$mnt" || die "can't mount $esp"
+	mount "$mnt" || die "can't mount $esp at $mnt"
 	[ -f "$mnt/m1n1/boot.bin.uboot" ] || die "$esp has no m1n1/boot.bin.uboot: set it up once from macOS (make native)"
 	cp "$mnt/m1n1/boot.bin.uboot" "$work/boot.bin.uboot"
-	sudo umount "$mnt"
+	umount "$mnt"
 	base_ok "$work/boot.bin.uboot" || die "m1n1/boot.bin.uboot's payload isn't U-Boot"
 	base_note="godeep's m1n1/boot.bin.uboot (install-time m1n1 and device trees)"
 fi
@@ -224,18 +234,18 @@ if [ "$PROMOTE" = 1 ]; then
 	say "  godeep/latest: $(tr '\n' ' ' <"$d/godeep/latest/info.txt" 2>/dev/null)"
 	say "  stable.bin: $what"
 	[ "$DRY" = 1 ] && { say "  dry run: would write godeep/stable.bin (godeep/stable.prev.bin keeps the old one)"; exit 0; }
-	sudo mount -o rw,sync "$esp" "$mnt" || die "can't mount $esp read-write"
-	sudo mkdir -p "$mnt/godeep"
+	mount "$mnt" || die "can't mount $esp at $mnt"
+	mkdir -p "$mnt/godeep"
 	was=$(active)
-	[ -f "$mnt/godeep/stable.bin" ] && { sudo cp "$mnt/godeep/stable.bin" "$mnt/godeep/stable.prev.bin" || die "backup failed"; }
-	sudo cp "$work/stable.bin" "$mnt/godeep/stable.bin" && cmp -s "$work/stable.bin" "$mnt/godeep/stable.bin" || die "copy failed"
+	[ -f "$mnt/godeep/stable.bin" ] && { cp "$mnt/godeep/stable.bin" "$mnt/godeep/stable.prev.bin" || die "backup failed"; }
+	cp "$work/stable.bin" "$mnt/godeep/stable.bin" && cmp -s "$work/stable.bin" "$mnt/godeep/stable.bin" || die "copy failed"
 	if [ "$was" = stable ]; then
 		activate stable # it booted the stable slot: it still does, the new one
 	else
 		say "  m1n1/boot.bin is $was, unchanged (native.sh -S stable to switch)"
 	fi
 	sync
-	sudo umount "$mnt"
+	umount "$mnt"
 	say "  promoted"
 	exit 0
 fi
@@ -255,15 +265,15 @@ if [ "$KIND" = stable ]; then
 		say "  dry run: would write godeep/stable.bin (stable.prev.bin keeps the old one) and switch m1n1/boot.bin to it"
 		exit 0
 	fi
-	sudo mount -o rw,sync "$esp" "$mnt" || die "can't mount $esp read-write"
-	sudo mkdir -p "$mnt/godeep"
-	[ -f "$mnt/godeep/stable.bin" ] && { sudo cp "$mnt/godeep/stable.bin" "$mnt/godeep/stable.prev.bin" || die "backup failed"; }
-	sudo cp "$work/boot.bin" "$mnt/godeep/stable.bin" && cmp -s "$work/boot.bin" "$mnt/godeep/stable.bin" || die "copy failed"
-	[ -f "$mnt/godeep.img" ] && { sudo cp "$mnt/godeep.img" "$mnt/godeep.img.prev" || die "backup failed"; }
-	sudo cp "$img" "$mnt/godeep.img" || die "copy failed"
+	mount "$mnt" || die "can't mount $esp at $mnt"
+	mkdir -p "$mnt/godeep"
+	[ -f "$mnt/godeep/stable.bin" ] && { cp "$mnt/godeep/stable.bin" "$mnt/godeep/stable.prev.bin" || die "backup failed"; }
+	cp "$work/boot.bin" "$mnt/godeep/stable.bin" && cmp -s "$work/boot.bin" "$mnt/godeep/stable.bin" || die "copy failed"
+	[ -f "$mnt/godeep.img" ] && { cp "$mnt/godeep.img" "$mnt/godeep.img.prev" || die "backup failed"; }
+	cp "$img" "$mnt/godeep.img" || die "copy failed"
 	activate stable
 	sync
-	sudo umount "$mnt"
+	umount "$mnt"
 	say "  installed"
 	bless
 	exit 0
@@ -293,30 +303,39 @@ if [ "$DRY" = 1 ]; then
 	exit 0
 fi
 datadir
-sudo mkdir -p "$d/godeep/latest" "$d/godeep/latest.prev" || die "can't make godeep/latest on GODEEPDATA"
+mkdir -p "$d/godeep/latest" "$d/godeep/latest.prev" || die "can't make godeep/latest on GODEEPDATA"
 for f in Image.gz board.dtb info.txt; do
-	[ -f "$d/godeep/latest/$f" ] && { sudo cp "$d/godeep/latest/$f" "$d/godeep/latest.prev/$f" || die "backup failed"; }
+	[ -f "$d/godeep/latest/$f" ] && { cp "$d/godeep/latest/$f" "$d/godeep/latest.prev/$f" || die "backup failed"; }
 done
 for f in Image.gz board.dtb info.txt; do
-	sudo cp "$work/$f" "$d/godeep/latest/$f" && cmp -s "$work/$f" "$d/godeep/latest/$f" || die "copy of $f to GODEEPDATA failed"
+	cp "$work/$f" "$d/godeep/latest/$f" && cmp -s "$work/$f" "$d/godeep/latest/$f" || die "copy of $f to GODEEPDATA failed"
 done
+# the Wi-Fi network Omarchy is on goes into godeep.db (wifi_networks), so
+# the next boot's `wifi auto` joins it (WIFI=0 skips)
+if [ "${WIFI:-1}" = 1 ]; then
+	if go build -C "$repo" -o "$work/wifinet" ./tools/wifinet && "$work/wifinet" -data "$d"; then
+		say "  Wi-Fi: saved in $d/godeep/godeep.db (wifi_networks); godeep joins it at boot"
+	else
+		warn "Wi-Fi network not saved in godeep.db (tools/wifinet failed): godeep won't join Wi-Fi at boot"
+	fi
+fi
 sync
 
 say "--- boot partition $esp"
-sudo mount -o rw,sync "$esp" "$mnt" || die "can't mount $esp read-write"
-sudo mkdir -p "$mnt/godeep"
+mount "$mnt" || die "can't mount $esp at $mnt"
+mkdir -p "$mnt/godeep"
 if [ ! -f "$mnt/godeep/stable.bin" ]; then
 	# the boot.bin from before slots: if it has a kernel inside, it's the known-good one
 	if "$work/m1n1boot" -info "$mnt/m1n1/boot.bin" 2>/dev/null | grep -q ", godeep$"; then
-		sudo cp "$mnt/m1n1/boot.bin" "$mnt/godeep/stable.bin" || die "couldn't save the current boot.bin as the stable slot"
+		cp "$mnt/m1n1/boot.bin" "$mnt/godeep/stable.bin" || die "couldn't save the current boot.bin as the stable slot"
 		say "  saved the current m1n1/boot.bin as the stable slot (godeep/stable.bin)"
 	else
 		warn "no stable slot: the current m1n1/boot.bin isn't an embedded godeep (native.sh -k stable makes one)"
 	fi
 fi
-sudo cp "$work/latest.bin" "$mnt/godeep/latest.bin" && cmp -s "$work/latest.bin" "$mnt/godeep/latest.bin" || die "copy of latest.bin failed"
+cp "$work/latest.bin" "$mnt/godeep/latest.bin" && cmp -s "$work/latest.bin" "$mnt/godeep/latest.bin" || die "copy of latest.bin failed"
 activate latest
 sync
-sudo umount "$mnt"
+umount "$mnt"
 say "  installed"
 bless

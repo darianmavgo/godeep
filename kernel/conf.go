@@ -3,6 +3,7 @@ package kernel
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"godeep/kernel/block"
 	"godeep/kernel/cap"
@@ -17,6 +19,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
+	"godeep/pkg/settings"
 )
 
 // godeep.conf: settings on the board's data volume (the FAT32 partition
@@ -30,12 +33,22 @@ import (
 //	ntp = time.apple.com     time server (off: none)
 //	run = lsdev usb          a shell command run at boot, repeatable
 //
-// After those, godeep/rc on the same volume, if there is one, runs as a
-// shell script (source: variables, ;, &&, ||, test...). Either file alone
-// is enough for confd to pick the volume.
+// After those, rc, if there is one, runs as a shell script (source:
+// variables, ;, &&, ||, test...).
+//
+// Both live in godeep's SQLite database (pkg/settings: config files
+// "godeep.conf" and "rc" in GODEEPDATA:godeep/godeep.db, the config_files
+// view), like everything else godeep keeps. A godeep/godeep.conf or
+// godeep/rc file dropped on the volume from macOS or Linux is imported
+// into the database at boot (replacing the stored one) and renamed
+// .imported; `settings cat godeep.conf` and `settings put godeep.conf
+// VOLUME:PATH` read and change them from godeep. On a read-only volume the
+// files are used as they are.
 const (
 	confFile = "godeep/godeep.conf"
 	rcFile   = "godeep/rc"
+	confName = "godeep.conf" // their names in config.files
+	rcName   = "rc"
 )
 
 // ConfWait is how long confd looks for the data volume (USB sticks and the
@@ -113,10 +126,10 @@ type confd struct {
 	once sync.Once
 }
 
-// find returns the volume holding godeep.conf or godeep/rc, the conf
-// file's contents (nil: none) and whether there's an rc script.
-func (c *confd) find(ctx context.Context) (vol string, conf []byte, rc bool, found bool) {
-	for name, d := range vfs.Disks(c.mgr) {
+// find returns the data volume (labelled c.label) that holds godeep.db,
+// godeep.conf or rc.
+func (c *confd) find(ctx context.Context) (name string, vol vfs.Volume, found bool) {
+	for disk, d := range vfs.Disks(c.mgr) {
 		parts, _, err := block.Partitions(ctx, d)
 		if err != nil {
 			continue
@@ -125,32 +138,70 @@ func (c *confd) find(ctx context.Context) (vol string, conf []byte, rc bool, fou
 			if block.FAT32Label(ctx, p) != c.label {
 				continue
 			}
-			vol := fmt.Sprintf("%sp%d", name, p.Index)
-			v, err := c.fs.Open(ctx, vol)
+			name := fmt.Sprintf("%sp%d", disk, p.Index)
+			v, err := c.fs.Open(ctx, name)
 			if err != nil {
 				continue
 			}
-			b, cerr := fs.ReadFile(v, confFile)
-			_, rerr := fs.Stat(v, rcFile)
-			if cerr == nil || rerr == nil {
-				return vol, b, rerr == nil, true
+			for _, f := range []string{settings.File, confFile, rcFile} {
+				if _, err := fs.Stat(v, f); err == nil {
+					return name, v, true
+				}
 			}
 		}
 	}
-	return "", nil, false, false
+	return "", nil, false
+}
+
+// configFiles imports dropped godeep.conf/rc files into the database and
+// returns both from it (nil: none). On a read-only volume, or if the
+// database can't be used, the files themselves.
+func configFiles(ctx context.Context, vol vfs.Volume, log io.Writer) (conf, rc []byte, from string) {
+	st := settings.Open(vol)
+	for _, f := range []struct{ file, name string }{{confFile, confName}, {rcFile, rcName}} {
+		ok, err := st.ImportFile(ctx, f.file, settings.ConfigFiles, true, func(b []byte) (map[string]any, error) {
+			if !utf8.Valid(b) {
+				return nil, errors.New("not UTF-8 text")
+			}
+			return map[string]any{f.name: string(b)}, nil
+		})
+		if err != nil {
+			fmt.Fprintf(log, "confd: %s: %v\n", f.file, err)
+		} else if ok {
+			fmt.Fprintf(log, "confd: %s imported into %s (config file %s)\n", f.file, st.Path(), f.name)
+		}
+	}
+	conf, okc, errc := st.ReadConfig(ctx, confName)
+	rc, okr, errr := st.ReadConfig(ctx, rcName)
+	if errc == nil && errr == nil && (okc || okr) {
+		if !okc {
+			conf = nil
+		}
+		if !okr {
+			rc = nil
+		}
+		return conf, rc, st.Path()
+	}
+	if err := errors.Join(errc, errr); err != nil {
+		fmt.Fprintf(log, "confd: %v; using the files\n", err)
+	}
+	conf, _ = fs.ReadFile(vol, confFile) // read-only volume: not imported
+	rc, _ = fs.ReadFile(vol, rcFile)
+	return conf, rc, vol.Label() + ":" + "godeep/"
 }
 
 func (c *confd) start(ctx context.Context, tab *proc.Table) {
 	tab.Spawn(ctx, 0, proc.Spec{Name: "confd", Main: func(ctx context.Context, p *proc.Proc) error {
 		deadline := time.Now().Add(ConfWait)
 		for {
-			if vol, b, rc, ok := c.find(ctx); ok {
-				if b != nil {
-					c.apply(ctx, vol, ParseConf(strings.NewReader(string(b))))
+			if name, vol, ok := c.find(ctx); ok {
+				conf, rc, from := configFiles(ctx, vol, c.log)
+				if conf != nil {
+					c.apply(ctx, from, ParseConf(strings.NewReader(string(conf))))
 				}
-				if rc {
-					fmt.Fprintf(c.log, "confd: source %s:/%s\n", vol, rcFile)
-					c.run(ctx, fmt.Sprintf("source %s:/%s", vol, rcFile))
+				if rc != nil {
+					fmt.Fprintf(c.log, "confd: rc from %s\n", from)
+					c.runScript(ctx, name, rc)
 				}
 				return nil
 			}
@@ -168,11 +219,23 @@ func (c *confd) start(ctx context.Context, tab *proc.Table) {
 	}})
 }
 
+// runScript runs rc: from the database (source settings:rc reads it
+// there), or, when it is only a file, that file.
+func (c *confd) runScript(ctx context.Context, vol string, rc []byte) {
+	if v, err := c.fs.Open(ctx, "GODEEPDATA"); err == nil {
+		if b, ok, _ := settings.Open(v).ReadConfig(ctx, rcName); ok && string(b) == string(rc) {
+			c.run(ctx, "source settings:"+rcName)
+			return
+		}
+	}
+	c.run(ctx, fmt.Sprintf("source %s:/%s", vol, rcFile))
+}
+
 type pinner interface {
 	Pin(cfg netstack.Config, source string) error
 }
 
-func (c *confd) apply(ctx context.Context, vol string, cf Conf) {
+func (c *confd) apply(ctx context.Context, from string, cf Conf) {
 	n := 0
 	if cf.Net.Addr.IsValid() {
 		n++
@@ -180,7 +243,7 @@ func (c *confd) apply(ctx context.Context, vol string, cf Conf) {
 	if cf.NTP != "" {
 		n++
 	}
-	fmt.Fprintf(c.log, "confd: %s:/%s: %d settings, %d commands\n", vol, confFile, n, len(cf.Run))
+	fmt.Fprintf(c.log, "confd: godeep.conf (%s): %d settings, %d commands\n", from, n, len(cf.Run))
 	for _, e := range cf.Errs {
 		fmt.Fprintf(c.log, "confd: %s\n", e)
 	}

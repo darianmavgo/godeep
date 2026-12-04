@@ -986,3 +986,84 @@ Bluetooth made broadly useful (host stack), not yet run against hardware.
   (needs setcap + the BlueZ bond copied by tools/btbond), then a classic
   device; then a native boot for btbcm.
 
+=== 2026-12-03T23:23:42-0500 ===
+Saved Wi-Fi networks for native boots.
+- GODEEPDATA:godeep/wifi/networks.json ({"networks":[{ssid, passphrase}]},
+  passphrases in the clear like the BT bonds). `wifi save SSID [PASS]`
+  writes it from godeep; tools/wifinet writes it from Omarchy out of
+  NetworkManager (the active connection by default; open and WPA2-PSK
+  only). Run as the user it read patrick-eero (WPA2-PSK) correctly.
+- `wifi auto` joins the strongest saved network in range (one saved: no
+  scan); the Mac's autorun now ends with it, after `bt`.
+- Host tests: format round trip, validation, choice (-race -count=50).
+  Never joined on the Mac: the BCM4387 firmware hasn't booted there yet
+  (WiFi.md W2-W5), so at boot it will most likely report that instead.
+
+=== 2026-12-03T23:37:00-0500 ===
+make native without a password (Omarchy). tools/omarchy/nosudo.sh, run
+once with sudo: fstab mounts GODEEPDATA at /mnt/godeepdata owned by the
+user (was uid 0) and BOOTGODEEP1 at /mnt/bootgodeep1 (noauto, user, sync),
+both nofail, old fstab kept as /etc/fstab.before-godeep; and
+/etc/sudoers.d/godeep-native allows NOPASSWD only for /usr/bin/asahi-bless
+and `cat /boot/efi/m1n1/boot.bin` (Omarchy's ESP is root-only). native.sh
+now finds partitions via /dev/disk/by-label and lsblk, mounts through
+fstab, copies as the user, and uses sudo -n only for those two; without
+the setup it stops and names the script. Checked: native.sh -l stops
+with that message before setup; the generated fstab diff and
+findmnt --verify on a copy. nosudo.sh itself not run yet (needs the
+user's password once).
+
+=== 2026-12-03T23:45:33-0500 ===
+SQLite is godeep's default data store (pkg/settings).
+- Confirmed SQLite in godeep: pkg/sqlvfs runs github.com/ncruces/go-sqlite3
+  (pure Go) on godeep volumes; the 10:52 native boot's selftest passed
+  TestSQLite on GODEEPDATA (FAT, 128 ms), and the selftest.db it left
+  opens with Linux's sqlite3, integrity_check ok.
+- pkg/settings: GODEEPDATA:godeep/godeep.db, one table
+  settings(ns, key, value JSON, updated), a transaction per call on a fresh
+  connection, ctx interrupts queries. Namespaces wifi.networks (by SSID) and
+  bluetooth.bonds (by address). bt and wifi use it; their JSON files
+  (godeep/bt/bonds.json, godeep/wifi/networks.json) are imported once and
+  renamed .imported (the ones copied to GODEEPDATA today will be on the
+  next boot). tools/btbond and tools/wifinet write the same database from
+  Omarchy (board/hosted HostDir + the same code), -data DIR, default
+  /mnt/godeepdata.
+- pkg/sqlvfs: the lock table is now per volume, not per registration, so
+  two owners of one database (the BT host, a shell) exclude each other
+  (TestTwoRegistrationsShareLocks).
+- Tested: pkg/settings and pkg/sqlvfs -race -count=50 (incl. two stores
+  writing at once); the shell import/forget path; for real: wifinet ->
+  godeep.db read by Linux sqlite3, and godeep-hosted `wifi save` over ssh
+  -> its GODEEPDATA's godeep.db read by Linux sqlite3 (test row removed).
+  make test and both kernels pass. Not run on the Mac yet.
+
+=== 2026-12-04T00:17:39-0500 ===
+SQLite is godeep's one store (pkg/settings, GODEEPDATA:godeep/godeep.db),
+made obvious: docs/os/Settings.md, a CLAUDE.md rule (no new state files).
+- Namespaces + one SQL view each: wifi.networks/wifi_networks,
+  bluetooth.bonds/bluetooth_bonds, env/env, config.files/config_files,
+  pkg.<import path>/packages, plus namespaces. Schema v2 via
+  user_version; append-only, rerunnable migrations inside the first write
+  transaction; a newer database is read, never written (ErrNewer).
+- Go: typed settings.Of[T] / ForPackage[T]; Store.Env/SetEnv,
+  ReadConfig/WriteConfig, Query (read-only, or -w in one transaction),
+  Namespaces, ImportFile (file -> rows once, renamed .imported).
+- Shell: `settings [ls|get|set|rm|sql [-w]|cat|put]`, `setenv` (saved env
+  that every new shell starts with, in both runners), `source settings:rc`.
+- confd: godeep.conf and rc live in config.files; files dropped on
+  GODEEPDATA are imported at boot (file wins), read-only volume: files.
+- Wi-Fi at boot: `wifi auto` waits for the firmware's link-up event
+  (brcmfmac Device.Associated, new) and a DHCP address, then prints
+  "==> Wi-Fi: CONNECTED to SSID (saved in GODEEPDATA:godeep/godeep.db,
+  table wifi_networks), address ..." or "==> Wi-Fi: NOT connected to SSID
+  (...): why". make native (tools/omarchy/native.sh) now saves Omarchy's
+  active NetworkManager network (patrick-eero) with tools/wifinet; WIFI=0
+  skips.
+- Tested: host tests -race -count=50 (pkg/settings, apps/sh settings/env/
+  rc/banner, kernel TestConfigFilesInDB, brcmfmac), make test, the
+  bare-metal kernel builds. Not run on the Mac: confd's db path and
+  wifi auto. The last native boot's wlan0 stopped at the CLM download
+  (ioctl 263 timeout), so Wi-Fi has not yet joined anything for real.
+  GODEEPDATA is still mounted root-owned here: godeep.db doesn't exist
+  until nosudo.sh + make native (or wifinet with sudo) writes it.
+

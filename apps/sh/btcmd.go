@@ -7,23 +7,28 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 	"godeep/net/bluetooth"
+	"godeep/pkg/settings"
 )
 
-// defaultBonds is where bonds live on the Mac: the FAT data partition
-// both godeep and macOS/Linux can read. The keys in it let anyone with the
-// file impersonate this Mac to the bonded devices (or decrypt captured
-// traffic), the same trust as BlueZ's /var/lib/bluetooth.
-const defaultBonds = "GODEEPDATA:godeep/bt/bonds.json"
+// Bonds live in godeep's settings database on GODEEPDATA
+// (pkg/settings: GODEEPDATA:godeep/godeep.db, namespace bluetooth.bonds),
+// which godeep and Linux (tools/btbond) both write. The keys in it let
+// anyone with the partition impersonate this Mac to the bonded devices
+// (or decrypt captured traffic), the same trust as BlueZ's
+// /var/lib/bluetooth. legacyBonds is the JSON file used before
+// 2026-12-04: imported into the database once, then renamed .imported.
+const legacyBonds = "godeep/bt/bonds.json"
 
 const btUsage = `usage: bt [status | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
-          forget ADDR | bonds | load [VOLUME:PATH] | import ADDR VOLUME:PATH]
+          forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH]
+  bonds are kept in GODEEPDATA:godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
   scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)`
 
 func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -35,7 +40,7 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if !h.HasStore() && (len(args) == 0 || args[0] != "load") {
 		// the first bt after boot brings the saved bonds back (a missing
 		// file is no bonds; a volume that isn't there is said by bt load)
-		btUseStore(ctx, env, h, "")
+		btUseStore(ctx, env, h)
 	}
 	if len(args) == 0 || args[0] == "status" {
 		fmt.Fprint(out, h.Status())
@@ -83,7 +88,7 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := btUseStore(ctx, env, h, ""); err != nil {
+		if err := btUseStore(ctx, env, h); err != nil {
 			fmt.Fprintf(out, "bt: %v (the bond lasts until reboot)\n", err)
 		}
 		name := strings.Join(args[2:], " ")
@@ -155,12 +160,27 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		return nil
 	case "load":
-		p := ""
-		if len(args) > 1 {
-			p = args[1]
-		}
-		if err := btUseStore(ctx, env, h, p); err != nil {
+		if err := btUseStore(ctx, env, h); err != nil {
 			return err
+		}
+		if len(args) > 1 { // a JSON bonds file (tools/btbond -json, or an old bonds.json)
+			fsys, rel, err := openPath(ctx, env, args[1])
+			if err != nil {
+				return err
+			}
+			data, err := fs.ReadFile(fsys, rel)
+			if err != nil {
+				return err
+			}
+			bs, err := bluetooth.DecodeBonds(data)
+			if err != nil {
+				return err
+			}
+			for _, b := range bs {
+				if err := h.AddBond(ctx, b); err != nil {
+					return fmt.Errorf("%s: %w", b.Addr, err)
+				}
+			}
 		}
 		fmt.Fprintf(out, "%d bonds\n", len(h.Bonds()))
 		return nil
@@ -184,7 +204,7 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := btUseStore(ctx, env, h, ""); err != nil {
+		if err := btUseStore(ctx, env, h); err != nil {
 			fmt.Fprintf(out, "bt: %v (the bond lasts until reboot)\n", err)
 		}
 		if err := h.AddBond(ctx, b); err != nil && !strings.Contains(err.Error(), "no bond store") {
@@ -266,52 +286,44 @@ func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {
 	return ""
 }
 
-// btUseStore points the host at a bonds file (default defaultBonds) and
-// loads it. A missing file is an empty one; its directory is made on the
-// first save.
-func btUseStore(ctx context.Context, env Env, h *bluetooth.Host, p string) error {
-	if p == "" {
-		p = defaultBonds
-	}
-	return h.UseStore(ctx, &volumeBonds{env: env, path: p})
-}
-
-type volumeBonds struct {
-	env  Env
-	path string
-}
-
-func (v *volumeBonds) Load(ctx context.Context) ([]bluetooth.Bond, error) {
-	fsys, rel, err := openPath(ctx, v.env, v.path)
-	if err != nil {
-		return nil, err
-	}
-	data, err := fs.ReadFile(fsys, rel)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return bluetooth.DecodeBonds(data)
-}
-
-func (v *volumeBonds) Save(ctx context.Context, bonds []bluetooth.Bond) error {
-	data, err := bluetooth.EncodeBonds(bonds)
+// btUseStore points the host at the settings database on GODEEPDATA and
+// loads its bonds.
+func btUseStore(ctx context.Context, env Env, h *bluetooth.Host) error {
+	vol, err := godeepData(ctx, env)
 	if err != nil {
 		return err
 	}
-	w, rel, err := writable(ctx, v.env, v.path)
-	if err != nil {
-		return err
-	}
-	dir := ""
-	for _, part := range strings.Split(path.Dir(rel), "/") {
-		if part == "" || part == "." {
-			continue
+	return h.UseStore(ctx, settingsBonds{vol: vol})
+}
+
+// settingsBonds keeps bonds in the settings database, one row per device
+// keyed by address. A comparable value (the volume), so UseStore loads it
+// once.
+type settingsBonds struct{ vol vfs.Volume }
+
+func (b settingsBonds) Load(ctx context.Context) ([]bluetooth.Bond, error) {
+	st := settings.Open(b.vol)
+	if err := importLegacy(ctx, b.vol, settings.BluetoothBonds, legacyBonds, func(data []byte) (map[string]any, error) {
+		bs, err := bluetooth.DecodeBonds(data)
+		m := map[string]any{}
+		for _, x := range bs {
+			m[x.Addr] = x
 		}
-		dir = path.Join(dir, part)
-		w.Mkdir(dir) // exists already: fine
+		return m, err
+	}); err != nil {
+		return nil, err
 	}
-	return w.WriteFile(rel, data)
+	items, err := st.List(ctx, settings.BluetoothBonds)
+	if err != nil {
+		return nil, err
+	}
+	return settings.Decode[bluetooth.Bond](items)
+}
+
+func (b settingsBonds) Save(ctx context.Context, bonds []bluetooth.Bond) error {
+	m := map[string]any{}
+	for _, x := range bonds {
+		m[x.Addr] = x
+	}
+	return settings.Open(b.vol).Replace(ctx, settings.BluetoothBonds, m)
 }

@@ -213,9 +213,10 @@ wififw:
 	tools/wififw.sh
 
 # The Mac itself: host tests, build bin/godeep-arm64/godeep-applem1.img, then install it on the godeep boot partition so m1n1
-# boots it directly. The install asks you to type "godeep" and for your
-# sudo password, so run it in a terminal. DRY=1 shows the install steps
-# without changing anything.
+# boots it directly. On Omarchy it needs no password once
+# `sudo tools/omarchy/nosudo.sh` has run (fstab mounts for both godeep
+# partitions, passwordless sudo for asahi-bless only). DRY=1 shows the
+# install steps without changing anything.
 .PHONY: native install logrecv debug-dist qlink qlink-hot qlink-view qlink-demo qlink-dist
 
 QLINK_ADDR ?= 10.211.55.4:5640

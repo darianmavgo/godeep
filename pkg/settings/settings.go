@@ -1,0 +1,644 @@
+// Package settings is godeep's database: everything godeep keeps between
+// boots lives in ONE SQLite file, GODEEPDATA:godeep/godeep.db
+// (/mnt/godeepdata/godeep/godeep.db under Omarchy, /Volumes/GODEEPDATA/…
+// on macOS). There are no other config files, JSON files or dotfiles:
+//
+//	what                     namespace           SQL view          Go
+//	Wi-Fi networks           wifi.networks       wifi_networks     settings.Of[brcmfmac.Network](s, settings.WiFiNetworks)
+//	Bluetooth bonds          bluetooth.bonds     bluetooth_bonds   settings.Of[bluetooth.Bond](s, settings.BluetoothBonds)
+//	environment variables    env                 env               s.Env, s.SetEnv, s.UnsetEnv
+//	config files             config.files        config_files      s.ReadConfig, s.WriteConfig (godeep.conf, rc)
+//	any package's own data   pkg.<import path>   packages          settings.ForPackage[T](s, "godeep/apps/foo")
+//	(all of the above)       -                   namespaces        s.Namespaces
+//
+// Underneath it is one table of JSON values by namespace and key:
+//
+//	CREATE TABLE settings (ns TEXT, key TEXT, value TEXT CHECK (json_valid(value)), updated TEXT, PRIMARY KEY (ns, key))
+//
+// and the views above make each kind readable by name, from godeep's
+// shell (`settings sql 'SELECT * FROM wifi_networks'`) or any sqlite3:
+//
+//	sqlite3 /mnt/godeepdata/godeep/godeep.db 'SELECT addr, name FROM bluetooth_bonds'
+//
+// A new kind of data gets a namespace (a constant here, or ForPackage)
+// and, if people will look at it, a view in a new migration. New code
+// never writes its own file to keep state.
+//
+// Each call opens the database, runs one transaction and closes it, so a
+// Store holds no connection between calls and is safe to share. Writers
+// take an IMMEDIATE transaction; two Stores on one volume (the Bluetooth
+// host and a shell) exclude each other through the volume's SQLite locks
+// (pkg/sqlvfs), and a reader never sees half of a write. The schema is
+// versioned with PRAGMA user_version and migrated inside the first write
+// transaction; a database from a newer godeep is read but not written.
+// The values are as private as the volume: Wi-Fi passphrases and
+// Bluetooth keys are readable by anything that mounts GODEEPDATA.
+package settings
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ncruces/go-sqlite3"
+
+	"godeep/kernel/vfs"
+	"godeep/pkg/sqlvfs"
+)
+
+// File is the database's path on the volume.
+const File = "godeep/godeep.db"
+
+// Namespaces in use. Every one has a view of its own (see migrations).
+const (
+	WiFiNetworks   = "wifi.networks"   // key: SSID; value: brcmfmac.Network
+	BluetoothBonds = "bluetooth.bonds" // key: address; value: bluetooth.Bond
+	Env            = "env"             // key: variable name; value: a JSON string
+	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
+	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
+)
+
+// Package is the namespace of a package's own data: "pkg." + its import
+// path, so `SELECT * FROM packages WHERE package = 'godeep/apps/foo'`
+// finds it.
+func Package(importPath string) string { return pkgPrefix + importPath }
+
+// migrations[i] takes the schema from user_version i to i+1. Append only:
+// a shipped migration is never changed (databases on GODEEPDATA already
+// ran it). Each can run again safely (IF NOT EXISTS, DROP VIEW first).
+var migrations = []string{
+	// 1: the table
+	`CREATE TABLE IF NOT EXISTS settings (
+		ns      TEXT NOT NULL,
+		key     TEXT NOT NULL,
+		value   TEXT NOT NULL CHECK (json_valid(value)),
+		updated TEXT NOT NULL,
+		PRIMARY KEY (ns, key)
+	) WITHOUT ROWID;`,
+	// 2: a view per kind of data, so the file explains itself
+	`DROP VIEW IF EXISTS namespaces;
+	CREATE VIEW namespaces AS
+		SELECT ns, count(*) AS items, max(updated) AS updated FROM settings GROUP BY ns;
+	DROP VIEW IF EXISTS wifi_networks;
+	CREATE VIEW wifi_networks AS
+		SELECT key AS ssid, json_extract(value, '$.passphrase') AS passphrase, updated
+		FROM settings WHERE ns = 'wifi.networks';
+	DROP VIEW IF EXISTS bluetooth_bonds;
+	CREATE VIEW bluetooth_bonds AS
+		SELECT key AS addr, json_extract(value, '$.addr_type') AS addr_type,
+			json_extract(value, '$.name') AS name, json_extract(value, '$.from') AS source,
+			updated, value AS bond
+		FROM settings WHERE ns = 'bluetooth.bonds';
+	DROP VIEW IF EXISTS env;
+	CREATE VIEW env AS
+		SELECT key AS name, json_extract(value, '$') AS value, updated
+		FROM settings WHERE ns = 'env';
+	DROP VIEW IF EXISTS config_files;
+	CREATE VIEW config_files AS
+		SELECT key AS name, length(json_extract(value, '$')) AS size, updated,
+			json_extract(value, '$') AS text
+		FROM settings WHERE ns = 'config.files';
+	DROP VIEW IF EXISTS packages;
+	CREATE VIEW packages AS
+		SELECT substr(ns, 5) AS package, key, value, updated
+		FROM settings WHERE ns GLOB 'pkg.*';`,
+}
+
+// SchemaVersion is the user_version this godeep writes.
+var SchemaVersion = len(migrations)
+
+// Store is the settings database on one volume.
+type Store struct {
+	vol  vfs.Volume
+	file string
+}
+
+// Open is the store on vol (GODEEPDATA). The database is made on the
+// first write.
+func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File} }
+
+// Path is where the database is, for messages: "GODEEPDATA:godeep/godeep.db".
+func (s *Store) Path() string { return s.vol.Label() + ":" + s.file }
+
+// Item is one stored value.
+type Item struct {
+	Key     string
+	Value   json.RawMessage
+	Updated time.Time
+}
+
+var errNoDB = errors.New("settings: no database yet")
+
+// ErrNewer: the database was written by a newer godeep; this one only reads it.
+var ErrNewer = errors.New("settings: the database is from a newer godeep (read only)")
+
+// tx runs fn in one transaction on a fresh connection. write: an
+// IMMEDIATE transaction, after making the file and migrating its schema.
+func (s *Store) tx(ctx context.Context, write bool, fn func(*sqlite3.Conn) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !write {
+		if _, err := fs.Stat(s.vol, s.file); err != nil {
+			return errNoDB // nothing stored yet
+		}
+	} else if w, ok := s.vol.(vfs.Writable); ok {
+		if d := path.Dir(s.file); d != "." {
+			w.Mkdir(d) // exists already: fine
+		}
+	}
+	v, err := sqlvfs.Register(s.vol)
+	if err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	defer v.Close()
+	uri := v.URI(s.file)
+	if !write {
+		uri += "&mode=ro"
+	}
+	db, err := sqlite3.Open(uri)
+	if err != nil {
+		return fmt.Errorf("settings: %s: %w", s.Path(), err)
+	}
+	defer db.Close()
+	if err := db.BusyTimeout(10 * time.Second); err != nil {
+		return err
+	}
+	db.SetInterrupt(ctx) // kill works mid-query
+	begin := "BEGIN"
+	if write {
+		begin = "BEGIN IMMEDIATE" // the write lock now: no upgrade deadlock
+	}
+	if err := db.Exec(begin); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+	if write {
+		err = migrate(db)
+	}
+	if err == nil {
+		err = fn(db)
+	}
+	if err != nil {
+		db.Exec("ROLLBACK")
+		return err
+	}
+	if err := db.Exec("COMMIT"); err != nil {
+		db.Exec("ROLLBACK")
+		return fmt.Errorf("settings: commit: %w", err)
+	}
+	return nil
+}
+
+// migrate brings the schema to SchemaVersion, inside the caller's write
+// transaction (two godeeps migrating at once: the second sees it done).
+func migrate(db *sqlite3.Conn) error {
+	v, err := userVersion(db)
+	if err != nil {
+		return err
+	}
+	if v > SchemaVersion {
+		return ErrNewer
+	}
+	for ; v < SchemaVersion; v++ {
+		if err := db.Exec(migrations[v]); err != nil {
+			return fmt.Errorf("settings: schema %d: %w", v+1, err)
+		}
+	}
+	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion))
+}
+
+func userVersion(db *sqlite3.Conn) (int, error) {
+	st, _, err := db.Prepare("PRAGMA user_version")
+	if err != nil {
+		return 0, err
+	}
+	defer st.Close()
+	v := 0
+	if st.Step() {
+		v = st.ColumnInt(0)
+	}
+	return v, st.Err()
+}
+
+// noTable: a database file without the settings table yet reads as empty.
+func noTable(err error) bool { return err != nil && strings.Contains(err.Error(), "no such table") }
+
+// read runs a read transaction; no database (or no table) yet is nothing.
+func (s *Store) read(ctx context.Context, fn func(*sqlite3.Conn) error) error {
+	err := s.tx(ctx, false, fn)
+	if errors.Is(err, errNoDB) || noTable(err) {
+		return nil
+	}
+	return err
+}
+
+// List returns namespace ns's items, by key.
+func (s *Store) List(ctx context.Context, ns string) ([]Item, error) {
+	var out []Item
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT key, value, updated FROM settings WHERE ns = ? ORDER BY key`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, ns)
+		for st.Step() {
+			out = append(out, scanItem(st))
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+func scanItem(st *sqlite3.Stmt) Item {
+	it := Item{Key: st.ColumnText(0), Value: json.RawMessage(st.ColumnText(1))}
+	it.Updated, _ = time.Parse(time.RFC3339, st.ColumnText(2))
+	return it
+}
+
+// Lookup returns ns/key's item; false if there is none.
+func (s *Store) Lookup(ctx context.Context, ns, key string) (Item, bool, error) {
+	var it Item
+	found := false
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT key, value, updated FROM settings WHERE ns = ? AND key = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, ns)
+		st.BindText(2, key)
+		if st.Step() {
+			it, found = scanItem(st), true
+		}
+		return st.Err()
+	})
+	return it, found, err
+}
+
+// Get decodes ns/key into v; false if there is none.
+func (s *Store) Get(ctx context.Context, ns, key string, v any) (bool, error) {
+	it, ok, err := s.Lookup(ctx, ns, key)
+	if !ok || err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(it.Value, v); err != nil {
+		return true, fmt.Errorf("settings: %s/%s: %w", ns, key, err)
+	}
+	return true, nil
+}
+
+// Put stores v (as JSON) under ns/key, replacing what was there.
+func (s *Store) Put(ctx context.Context, ns, key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return put(db, ns, map[string][]byte{key: b}, true)
+	})
+}
+
+// Delete removes ns/key (nothing there is not an error).
+func (s *Store) Delete(ctx context.Context, ns, key string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return exec(db, `DELETE FROM settings WHERE ns = ? AND key = ?`, ns, key)
+	})
+}
+
+// Replace makes namespace ns hold exactly items (key -> value), in one
+// transaction: a reader never sees half of it.
+func (s *Store) Replace(ctx context.Context, ns string, items map[string]any) error {
+	enc := map[string][]byte{}
+	for k, v := range items {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		enc[k] = b
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		if err := exec(db, `DELETE FROM settings WHERE ns = ?`, ns); err != nil {
+			return err
+		}
+		return put(db, ns, enc, true)
+	})
+}
+
+func exec(db *sqlite3.Conn, sql string, args ...string) error {
+	st, _, err := db.Prepare(sql)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for i, a := range args {
+		st.BindText(i+1, a)
+	}
+	return st.Exec()
+}
+
+// put writes items into ns with one prepared statement; without
+// overwrite, keys already there keep their values.
+func put(db *sqlite3.Conn, ns string, items map[string][]byte, overwrite bool) error {
+	if ns == "" {
+		return errors.New("settings: empty namespace")
+	}
+	verb := "INSERT OR IGNORE"
+	if overwrite {
+		verb = "INSERT OR REPLACE"
+	}
+	st, _, err := db.Prepare(verb + ` INTO settings (ns, key, value, updated) VALUES (?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	now := time.Now().UTC().Format(time.RFC3339)
+	for key, value := range items {
+		if key == "" {
+			return errors.New("settings: " + ns + ": empty key")
+		}
+		st.BindText(1, ns)
+		st.BindText(2, key)
+		st.BindText(3, string(value))
+		st.BindText(4, now)
+		if err := st.Exec(); err != nil {
+			return fmt.Errorf("settings: %s/%s: %w", ns, key, err)
+		}
+		st.Reset()
+	}
+	return nil
+}
+
+// Decode turns a namespace's items into values of type T, in key order.
+func Decode[T any](items []Item) ([]T, error) {
+	out := make([]T, 0, len(items))
+	for _, it := range items {
+		var v T
+		if err := json.Unmarshal(it.Value, &v); err != nil {
+			return nil, fmt.Errorf("settings: %s: %w", it.Key, err)
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Namespace is one namespace's summary (the namespaces view).
+type Namespace struct {
+	Name    string
+	Items   int
+	Updated time.Time
+}
+
+// Namespaces lists what the database holds, by namespace.
+func (s *Store) Namespaces(ctx context.Context) ([]Namespace, error) {
+	var out []Namespace
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT ns, count(*), max(updated) FROM settings GROUP BY ns ORDER BY ns`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for st.Step() {
+			n := Namespace{Name: st.ColumnText(0), Items: st.ColumnInt(1)}
+			n.Updated, _ = time.Parse(time.RFC3339, st.ColumnText(2))
+			out = append(out, n)
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+// Result is what Query returns: column names and rows as text (NULL is
+// "NULL").
+type Result struct {
+	Columns []string
+	Rows    [][]string
+}
+
+// Query runs SQL (one or more statements) against the database: the
+// shell's `settings sql`. Without write it is a read-only transaction, so
+// a SELECT can't change anything; with write it is an IMMEDIATE one, on
+// the migrated schema, all or nothing. The last statement that returns
+// columns is the result.
+func (s *Store) Query(ctx context.Context, sql string, write bool) (Result, error) {
+	var res Result
+	run := func(db *sqlite3.Conn) error {
+		for rest := strings.TrimSpace(sql); rest != ""; rest = strings.TrimSpace(rest) {
+			st, tail, err := db.Prepare(rest)
+			if err != nil {
+				return fmt.Errorf("settings: %w", err)
+			}
+			if st == nil { // a comment or a lone ;
+				rest = tail
+				continue
+			}
+			var r Result
+			for i := range st.ColumnCount() {
+				r.Columns = append(r.Columns, st.ColumnName(i))
+			}
+			for st.Step() {
+				row := make([]string, len(r.Columns))
+				for i := range row {
+					if st.ColumnType(i) == sqlite3.NULL {
+						row[i] = "NULL"
+					} else {
+						row[i] = st.ColumnText(i)
+					}
+				}
+				r.Rows = append(r.Rows, row)
+			}
+			err = st.Err()
+			st.Close()
+			if err != nil {
+				return fmt.Errorf("settings: %w", err)
+			}
+			if len(r.Columns) > 0 {
+				res = r
+			}
+			rest = tail
+		}
+		return nil
+	}
+	if write {
+		return res, s.tx(ctx, true, run)
+	}
+	err := s.tx(ctx, false, run)
+	if errors.Is(err, errNoDB) {
+		return res, fmt.Errorf("settings: %s doesn't exist yet (the first write makes it)", s.Path())
+	}
+	return res, err
+}
+
+// Table is one namespace holding values of type T, keyed by string: the
+// typed way to keep anything in the database.
+//
+//	nets := settings.Of[brcmfmac.Network](st, settings.WiFiNetworks)
+//	nets.Put(ctx, n.SSID, n)
+type Table[T any] struct {
+	s  *Store
+	ns string
+}
+
+// Of is namespace ns of s as values of type T.
+func Of[T any](s *Store, ns string) Table[T] { return Table[T]{s, ns} }
+
+// ForPackage is a package's own namespace (Package(importPath)): how any
+// package keeps its state, instead of a file of its own.
+//
+//	prefs := settings.ForPackage[Prefs](st, "godeep/apps/foo")
+func ForPackage[T any](s *Store, importPath string) Table[T] {
+	return Of[T](s, Package(importPath))
+}
+
+// Namespace is the table's namespace.
+func (t Table[T]) Namespace() string { return t.ns }
+
+// Get returns key's value; false if there is none.
+func (t Table[T]) Get(ctx context.Context, key string) (T, bool, error) {
+	var v T
+	ok, err := t.s.Get(ctx, t.ns, key, &v)
+	return v, ok, err
+}
+
+// Put stores v under key.
+func (t Table[T]) Put(ctx context.Context, key string, v T) error {
+	return t.s.Put(ctx, t.ns, key, v)
+}
+
+// Delete removes key.
+func (t Table[T]) Delete(ctx context.Context, key string) error {
+	return t.s.Delete(ctx, t.ns, key)
+}
+
+// All returns every value, in key order.
+func (t Table[T]) All(ctx context.Context) ([]T, error) {
+	items, err := t.s.List(ctx, t.ns)
+	if err != nil {
+		return nil, err
+	}
+	return Decode[T](items)
+}
+
+// Map returns every value by key.
+func (t Table[T]) Map(ctx context.Context) (map[string]T, error) {
+	items, err := t.s.List(ctx, t.ns)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]T, len(items))
+	for _, it := range items {
+		var v T
+		if err := json.Unmarshal(it.Value, &v); err != nil {
+			return nil, fmt.Errorf("settings: %s/%s: %w", t.ns, it.Key, err)
+		}
+		out[it.Key] = v
+	}
+	return out, nil
+}
+
+// Replace makes the table hold exactly m, in one transaction.
+func (t Table[T]) Replace(ctx context.Context, m map[string]T) error {
+	a := make(map[string]any, len(m))
+	for k, v := range m {
+		a[k] = v
+	}
+	return t.s.Replace(ctx, t.ns, a)
+}
+
+// Env returns the saved environment variables: every shell starts with
+// them.
+func (s *Store) Env(ctx context.Context) (map[string]string, error) {
+	return Of[string](s, Env).Map(ctx)
+}
+
+// SetEnv saves an environment variable.
+func (s *Store) SetEnv(ctx context.Context, name, value string) error {
+	if !ValidEnvName(name) {
+		return fmt.Errorf("settings: bad variable name %q", name)
+	}
+	return s.Put(ctx, Env, name, value)
+}
+
+// UnsetEnv forgets a saved environment variable.
+func (s *Store) UnsetEnv(ctx context.Context, name string) error {
+	return s.Delete(ctx, Env, name)
+}
+
+// ValidEnvName: a shell variable name, [A-Za-z_][A-Za-z0-9_]*.
+func ValidEnvName(name string) bool {
+	for i, c := range name {
+		if !(c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || i > 0 && c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return name != ""
+}
+
+// ReadConfig returns config file name's text; false if there is none.
+func (s *Store) ReadConfig(ctx context.Context, name string) ([]byte, bool, error) {
+	text, ok, err := Of[string](s, ConfigFiles).Get(ctx, name)
+	return []byte(text), ok, err
+}
+
+// WriteConfig stores config file name. Config files are text (UTF-8):
+// they are JSON strings in the database, readable in the config_files
+// view.
+func (s *Store) WriteConfig(ctx context.Context, name string, data []byte) error {
+	if name == "" || strings.ContainsAny(name, ":") {
+		return fmt.Errorf("settings: bad config file name %q", name)
+	}
+	if !utf8.Valid(data) {
+		return fmt.Errorf("settings: config file %s isn't UTF-8 text", name)
+	}
+	return s.Put(ctx, ConfigFiles, name, string(data))
+}
+
+// RemoveConfig deletes config file name.
+func (s *Store) RemoveConfig(ctx context.Context, name string) error {
+	return s.Delete(ctx, ConfigFiles, name)
+}
+
+// ImportFile moves a file on the store's volume into the database, once:
+// decode turns its bytes into namespace ns's items, which are added (with
+// overwrite, replacing the same keys; without, only keys the database
+// doesn't have yet), then the file is renamed FILE.imported, so the
+// database is the only copy that is used. This is how files from before
+// the database (bonds.json, networks.json), and files dropped onto
+// GODEEPDATA from macOS or Linux (godeep.conf), get in. A missing file is
+// nothing to do; on a read-only volume it does nothing and returns false.
+func (s *Store) ImportFile(ctx context.Context, file, ns string, overwrite bool, decode func([]byte) (map[string]any, error)) (bool, error) {
+	data, err := fs.ReadFile(s.vol, file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	w, ok := s.vol.(vfs.Writable)
+	if !ok || !vfs.IsWritable(s.vol) {
+		return false, nil
+	}
+	m, err := decode(data)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", file, err)
+	}
+	enc := map[string][]byte{}
+	for k, v := range m {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return false, err
+		}
+		enc[k] = b
+	}
+	if err := s.tx(ctx, true, func(db *sqlite3.Conn) error { return put(db, ns, enc, overwrite) }); err != nil {
+		return false, err
+	}
+	w.Remove(file + ".imported") // an older import: the new file wins
+	return true, w.Rename(file, file+".imported")
+}

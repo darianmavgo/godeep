@@ -85,3 +85,50 @@ func TestMissingFileWithoutCreate(t *testing.T) {
 		t.Fatal("opened a missing file without OPEN_CREATE")
 	}
 }
+
+// Two VFSes registered on the same volume (two owners of one database:
+// the Bluetooth host and a shell) share the volume's locks.
+func TestTwoRegistrationsShareLocks(t *testing.T) {
+	vol := memfs.New("GODEEPDATA")
+	v1, err := Register(vol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v1.Close()
+	v2, err := Register(vol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := sqlite3.Open(v1.URI("shared.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, err := sqlite3.Open(v2.URI("shared.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, a, `CREATE TABLE t (b BLOB)`)
+	exec(t, a, `BEGIN IMMEDIATE; INSERT INTO t VALUES (x'01')`)
+	if err := b.Exec(`BEGIN IMMEDIATE`); !errors.Is(err, sqlite3.BUSY) {
+		t.Fatalf("writer through the second registration: %v, want BUSY", err)
+	}
+	exec(t, a, `COMMIT`)
+	if n := count(t, b); n != 1 {
+		t.Fatalf("second registration sees %d rows, want 1", n)
+	}
+	b.Close()
+	v2.Close() // the first registration keeps the table
+	if err := a.Exec(`INSERT INTO t VALUES (x'02')`); err != nil {
+		t.Fatal(err)
+	}
+	// a different volume has its own table
+	v3, err := Register(memfs.New("OTHER"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v3.Close()
+	if v3.lt == v1.lt {
+		t.Fatal("two volumes share a lock table")
+	}
+}

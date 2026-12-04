@@ -1,0 +1,292 @@
+package settings
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"strings"
+	"sync"
+	"testing"
+
+	"godeep/fs/memfs"
+)
+
+type net struct {
+	SSID string `json:"ssid"`
+	Pass string `json:"pass"`
+}
+
+func TestPutListReplace(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if items, err := s.List(ctx, WiFiNetworks); err != nil || len(items) != 0 {
+		t.Fatalf("empty store: %v, %v", items, err)
+	}
+	if err := s.Put(ctx, WiFiNetworks, "home", net{"home", "pw1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, WiFiNetworks, "cafe", net{"cafe", ""}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, WiFiNetworks, "home", net{"home", "pw2"}); err != nil { // replaces
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, BluetoothBonds, "AA", map[string]string{"x": "y"}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.List(ctx, WiFiNetworks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns, err := Decode[net](items)
+	if err != nil || len(ns) != 2 || ns[0].SSID != "cafe" || ns[1].Pass != "pw2" || items[1].Updated.IsZero() {
+		t.Fatalf("list: %+v %+v %v", items, ns, err)
+	}
+	var one net
+	if ok, err := s.Get(ctx, WiFiNetworks, "home", &one); !ok || err != nil || one.Pass != "pw2" {
+		t.Fatalf("get: %v %v %+v", ok, err, one)
+	}
+	if err := s.Replace(ctx, WiFiNetworks, map[string]any{"work": net{"work", "pw3"}}); err != nil {
+		t.Fatal(err)
+	}
+	items, _ = s.List(ctx, WiFiNetworks)
+	if len(items) != 1 || items[0].Key != "work" {
+		t.Fatalf("after replace: %+v", items)
+	}
+	if b, _ := s.List(ctx, BluetoothBonds); len(b) != 1 {
+		t.Fatalf("replace touched another namespace: %+v", b)
+	}
+	if err := s.Delete(ctx, WiFiNetworks, "work"); err != nil {
+		t.Fatal(err)
+	}
+	if items, _ := s.List(ctx, WiFiNetworks); len(items) != 0 {
+		t.Fatalf("after delete: %+v", items)
+	}
+}
+
+// Two stores on one volume (the Bluetooth host and a shell) writing at
+// once: every write lands.
+func TestConcurrentStores(t *testing.T) {
+	ctx := context.Background()
+	vol := memfs.New("GODEEPDATA")
+	var wg sync.WaitGroup
+	errs := make(chan error, 40)
+	for i := 0; i < 2; i++ {
+		s := Open(vol)
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 20; j++ {
+				errs <- s.Put(ctx, "test", string(rune('a'+i))+string(rune('a'+j)), j)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := Open(vol).List(ctx, "test")
+	if err != nil || len(items) != 40 {
+		t.Fatalf("%d items, %v; want 40", len(items), err)
+	}
+}
+
+func TestCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Open(memfs.New("X")).Put(ctx, "a", "b", 1); err == nil {
+		t.Fatal("a cancelled Put ran")
+	}
+}
+
+// Every kind of data has a view named for it, readable with plain SQL.
+func TestViews(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if err := s.Put(ctx, WiFiNetworks, "home", map[string]string{"ssid": "home", "passphrase": "correct horse"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, BluetoothBonds, "D9:DB:FC:07:93:16", map[string]string{"addr": "D9:DB:FC:07:93:16", "addr_type": "random", "name": "MX Master 3S", "from": "pairing"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEnv(ctx, "EDITOR", "micro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteConfig(ctx, "godeep.conf", []byte("ntp = time.apple.com\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ForPackage[int](s, "godeep/apps/foo").Put(ctx, "count", 7); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ sql, want string }{
+		{"SELECT ssid, passphrase FROM wifi_networks", "home correct horse"},
+		{"SELECT addr, addr_type, name, source FROM bluetooth_bonds", "D9:DB:FC:07:93:16 random MX Master 3S pairing"},
+		{"SELECT name, value FROM env", "EDITOR micro"},
+		{"SELECT name, size, text FROM config_files", "godeep.conf 21 ntp = time.apple.com\n"},
+		{"SELECT package, key, value FROM packages", "godeep/apps/foo count 7"},
+		{"SELECT ns, items FROM namespaces WHERE ns = 'env'", "env 1"},
+		{"PRAGMA user_version", "2"},
+	} {
+		res, err := s.Query(ctx, c.sql, false)
+		if err != nil {
+			t.Fatalf("%s: %v", c.sql, err)
+		}
+		if len(res.Rows) != 1 || strings.Join(res.Rows[0], " ") != c.want {
+			t.Fatalf("%s: %v %q, want %q", c.sql, res.Columns, res.Rows, c.want)
+		}
+	}
+}
+
+func TestTypedTables(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	nets := Of[net](s, WiFiNetworks)
+	if _, ok, err := nets.Get(ctx, "home"); ok || err != nil {
+		t.Fatalf("empty: %v %v", ok, err)
+	}
+	if err := nets.Replace(ctx, map[string]net{"home": {"home", "a"}, "cafe": {"cafe", "b"}}); err != nil {
+		t.Fatal(err)
+	}
+	n, ok, err := nets.Get(ctx, "cafe")
+	if !ok || err != nil || n.Pass != "b" {
+		t.Fatalf("get: %+v %v %v", n, ok, err)
+	}
+	all, err := nets.All(ctx)
+	if err != nil || len(all) != 2 || all[0].SSID != "cafe" {
+		t.Fatalf("all: %+v %v", all, err)
+	}
+	if err := nets.Delete(ctx, "cafe"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := nets.Map(ctx)
+	if err != nil || len(m) != 1 || m["home"].Pass != "a" {
+		t.Fatalf("map: %+v %v", m, err)
+	}
+	if ForPackage[int](s, "godeep/x").Namespace() != "pkg.godeep/x" {
+		t.Fatal("package namespace")
+	}
+}
+
+func TestEnvAndConfig(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if err := s.SetEnv(ctx, "1BAD", "x"); err == nil {
+		t.Fatal("a variable name starting with a digit was saved")
+	}
+	s.SetEnv(ctx, "PATH_X", "a b")
+	s.SetEnv(ctx, "LANG", "en_US.UTF-8")
+	s.UnsetEnv(ctx, "LANG")
+	if m, err := s.Env(ctx); err != nil || len(m) != 1 || m["PATH_X"] != "a b" {
+		t.Fatalf("env: %v %v", m, err)
+	}
+	if err := s.WriteConfig(ctx, "bin", []byte{0xff, 0xfe}); err == nil {
+		t.Fatal("non-UTF-8 config file stored")
+	}
+	rc := []byte("echo hi\nwifi auto\n")
+	if err := s.WriteConfig(ctx, "rc", rc); err != nil {
+		t.Fatal(err)
+	}
+	if b, ok, err := s.ReadConfig(ctx, "rc"); !ok || err != nil || string(b) != string(rc) {
+		t.Fatalf("rc: %q %v %v", b, ok, err)
+	}
+	s.RemoveConfig(ctx, "rc")
+	if _, ok, _ := s.ReadConfig(ctx, "rc"); ok {
+		t.Fatal("removed config file still there")
+	}
+}
+
+// Query without -w can't change the database; with it, all statements
+// commit or none do.
+func TestQuery(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if _, err := s.Query(ctx, "SELECT 1", false); err == nil {
+		t.Fatal("read of a database that doesn't exist yet")
+	}
+	s.SetEnv(ctx, "A", "1")
+	if _, err := s.Query(ctx, "DELETE FROM settings", false); err == nil {
+		t.Fatal("a read-only query deleted")
+	}
+	if _, err := s.Query(ctx, "INSERT INTO settings VALUES ('env','B','\"2\"','x'); INSERT INTO settings VALUES ('env','C','not json','x')", true); err == nil {
+		t.Fatal("invalid JSON accepted")
+	}
+	if m, _ := s.Env(ctx); len(m) != 1 {
+		t.Fatalf("half a failed write committed: %v", m)
+	}
+	res, err := s.Query(ctx, "-- comment\nUPDATE settings SET value = '\"9\"' WHERE ns = 'env'; SELECT value FROM env;", true)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0][0] != "9" {
+		t.Fatalf("write: %+v %v", res, err)
+	}
+	res, err = s.Query(ctx, "SELECT NULL AS n", false)
+	if err != nil || res.Columns[0] != "n" || res.Rows[0][0] != "NULL" {
+		t.Fatalf("null: %+v %v", res, err)
+	}
+}
+
+// A version 1 database (2026-12-04, before the views) is migrated on the
+// next write; one from a newer godeep is read but never written.
+func TestMigrate(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if _, err := s.Query(ctx, migrations[0]+`
+		INSERT INTO settings VALUES ('env', 'OLD', '"yes"', '2026-12-04T00:00:00Z');
+		PRAGMA user_version = 1;`, true); err != nil {
+		t.Fatal(err)
+	}
+	// that write migrated to 1 then put user_version back: the next write
+	// migrates again; the row survives and the views exist
+	if err := s.SetEnv(ctx, "NEW", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := s.Query(ctx, "PRAGMA user_version", false); res.Rows[0][0] != "2" {
+		t.Fatalf("user_version %v", res.Rows)
+	}
+	res, err := s.Query(ctx, "SELECT name, value FROM env WHERE name = 'OLD'", false)
+	if err != nil || len(res.Rows) != 1 || res.Rows[0][1] != "yes" {
+		t.Fatalf("after migration: %+v %v", res, err)
+	}
+	if _, err := s.Query(ctx, "PRAGMA user_version = 99", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEnv(ctx, "NEWER", "x"); !errors.Is(err, ErrNewer) {
+		t.Fatalf("wrote a newer database: %v", err)
+	}
+	if m, err := s.Env(ctx); err != nil || m["OLD"] != "yes" {
+		t.Fatalf("can't read a newer database: %v %v", m, err)
+	}
+}
+
+// ImportFile: overwrite replaces the same keys (a new godeep.conf), fill
+// keeps what the database has (an old bonds.json); the file is renamed
+// either way, once.
+func TestImportFile(t *testing.T) {
+	ctx := context.Background()
+	vol := memfs.New("GODEEPDATA")
+	s := Open(vol)
+	s.Put(ctx, "k", "a", "db")
+	vol.WriteFile("f", []byte("x"))
+	dec := func(b []byte) (map[string]any, error) { return map[string]any{"a": "file", "b": "file"}, nil }
+	if ok, err := s.ImportFile(ctx, "f", "k", false, dec); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	m, _ := Of[string](s, "k").Map(ctx)
+	if m["a"] != "db" || m["b"] != "file" {
+		t.Fatalf("fill: %v", m)
+	}
+	if _, err := fs.Stat(vol, "f.imported"); err != nil {
+		t.Fatal("not renamed")
+	}
+	if ok, _ := s.ImportFile(ctx, "f", "k", true, dec); ok {
+		t.Fatal("imported twice")
+	}
+	vol.WriteFile("f", []byte("y"))
+	if ok, err := s.ImportFile(ctx, "f", "k", true, dec); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if m, _ := Of[string](s, "k").Map(ctx); m["a"] != "file" {
+		t.Fatalf("overwrite: %v", m)
+	}
+}

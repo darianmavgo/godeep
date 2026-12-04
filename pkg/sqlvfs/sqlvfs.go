@@ -6,7 +6,10 @@
 // SQLite's own VFS can't reach GODEEPDATA or any disk. This one maps
 // SQLite's file calls onto a volume's path-based ReadAt/WriteAt/Truncate. Locks are kept in memory, per VFS: every
 // connection to a volume shares them, which is all of them, since only
-// this kernel writes the volume.
+// this kernel writes the volume. The lock table belongs to the volume, not
+// to one registration: every VFS registered on the same volume shares it,
+// so two owners of one database (the Bluetooth host and a shell, say)
+// still exclude each other.
 //
 //	v, _ := sqlvfs.Register(vol)   // vol: a vfs.Writable
 //	defer v.Close()
@@ -33,9 +36,29 @@ import (
 type VFS struct {
 	name string
 	vol  gvfs.Writable
+	key  string
+	lt   *lockTable
+}
 
+// lockTable is a volume's SQLite locks, by file name.
+type lockTable struct {
 	mu    sync.Mutex
-	locks map[string]*lockState // by file name
+	locks map[string]*lockState
+	refs  int // VFSes using it
+}
+
+// tables holds the lock table of every volume some VFS is registered on,
+// like an OS kernel's file lock table: process-wide because the files are.
+var tables = struct {
+	mu sync.Mutex
+	m  map[string]*lockTable
+}{m: map[string]*lockTable{}}
+
+// volumeKey names a volume for the lock tables. Volumes are cached by the
+// namespace, so one disk is one value; type and label also tell volumes
+// apart where a caller made its own.
+func volumeKey(vol gvfs.Volume) string {
+	return fmt.Sprintf("%s|%s|%p", vol.Type(), vol.Label(), vol)
 }
 
 var seq atomic.Int64
@@ -47,7 +70,16 @@ func Register(vol gvfs.Volume) (*VFS, error) {
 	if !ok || !gvfs.IsWritable(vol) {
 		return nil, fmt.Errorf("sqlvfs: %s volume %q is read-only", vol.Type(), vol.Label())
 	}
-	v := &VFS{name: fmt.Sprintf("godeep%d", seq.Add(1)), vol: w, locks: map[string]*lockState{}}
+	v := &VFS{name: fmt.Sprintf("godeep%d", seq.Add(1)), vol: w, key: volumeKey(vol)}
+	tables.mu.Lock()
+	lt := tables.m[v.key]
+	if lt == nil {
+		lt = &lockTable{locks: map[string]*lockState{}}
+		tables.m[v.key] = lt
+	}
+	lt.refs++
+	v.lt = lt
+	tables.mu.Unlock()
 	vfs.Register(v.name, v)
 	return v, nil
 }
@@ -63,6 +95,14 @@ func (v *VFS) URI(file string) string {
 // Close unregisters the VFS. Close its connections first.
 func (v *VFS) Close() error {
 	vfs.Unregister(v.name)
+	tables.mu.Lock()
+	if v.lt != nil {
+		if v.lt.refs--; v.lt.refs == 0 && tables.m[v.key] == v.lt {
+			delete(tables.m, v.key)
+		}
+		v.lt = nil
+	}
+	tables.mu.Unlock()
 	return nil
 }
 
@@ -129,23 +169,23 @@ type lockState struct {
 }
 
 func (v *VFS) lockFor(name string) *lockState {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	ls := v.locks[name]
+	v.lt.mu.Lock()
+	defer v.lt.mu.Unlock()
+	ls := v.lt.locks[name]
 	if ls == nil {
 		ls = &lockState{}
-		v.locks[name] = ls
+		v.lt.locks[name] = ls
 	}
 	ls.refs++
 	return ls
 }
 
 func (v *VFS) dropLock(name string) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if ls := v.locks[name]; ls != nil {
+	v.lt.mu.Lock()
+	defer v.lt.mu.Unlock()
+	if ls := v.lt.locks[name]; ls != nil {
 		if ls.refs--; ls.refs == 0 {
-			delete(v.locks, name)
+			delete(v.lt.locks, name)
 		}
 	}
 }
@@ -221,8 +261,8 @@ func (f *file) Lock(lock vfs.LockLevel) error {
 	if f.readOnly && lock >= vfs.LOCK_RESERVED {
 		return sqlite3.IOERR_LOCK
 	}
-	f.v.mu.Lock()
-	defer f.v.mu.Unlock()
+	f.v.lt.mu.Lock()
+	defer f.v.lt.mu.Unlock()
 	ls := f.ls
 	switch lock {
 	case vfs.LOCK_SHARED:
@@ -259,8 +299,8 @@ func (f *file) Unlock(lock vfs.LockLevel) error {
 	if f.lock <= lock {
 		return nil
 	}
-	f.v.mu.Lock()
-	defer f.v.mu.Unlock()
+	f.v.lt.mu.Lock()
+	defer f.v.lt.mu.Unlock()
 	ls := f.ls
 	if f.lock >= vfs.LOCK_RESERVED {
 		ls.reserved = false
@@ -279,8 +319,8 @@ func (f *file) Unlock(lock vfs.LockLevel) error {
 }
 
 func (f *file) CheckReservedLock() (bool, error) {
-	f.v.mu.Lock()
-	defer f.v.mu.Unlock()
+	f.v.lt.mu.Lock()
+	defer f.v.lt.mu.Unlock()
 	return f.ls.reserved || f.ls.pending || f.ls.excl, nil
 }
 
