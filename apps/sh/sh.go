@@ -146,7 +146,7 @@ func init() {
 		"ls":       {"ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)", ls},
 		"cat":      {"cat [VOLUME:PATH...]: print files (e.g. cat nvme0p2:/hello.txt), or stdin", cat},
 		"ifconfig": {"network interface: address, MAC, traffic", ifconfig},
-		"bt":       {"bt [status | scan | pair ADDR | connect ADDR | forget ADDR | bonds | load | import ADDR FILE]: Bluetooth LE devices (mice)", btCmd},
+		"bt":       {"bt [status | scan | pair ADDR | connect ADDR | forget ADDR | bonds | load | import ADDR FILE]: Bluetooth LE and classic devices (mice, keyboards, controllers)", btCmd},
 		"target":   {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep (default: the Mac on USB-C)", targetCmd},
 		"wifi":     {"wifi [check | scan | join SSID [PASSPHRASE] | leave]: BCM4387 status, the native PCIe check, scan, or WPA2-PSK join", wifiCmd},
 		"pprof":    {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},

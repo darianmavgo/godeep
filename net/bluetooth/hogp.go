@@ -17,6 +17,8 @@ const (
 	uuidReport      = 0x2a4d
 	uuidCCCD        = 0x2902
 	uuidReportRef   = 0x2908
+	uuidBatterySvc  = 0x180f
+	uuidBatteryLvl  = 0x2a19
 	reportTypeInput = 1
 	propNotify      = 0x10
 )
@@ -28,13 +30,15 @@ type hidSource struct {
 	name string
 }
 
-func (h *Host) source(peer Addr, name string) *hidSource {
+// source is peer's input source, made with kind the first time (Kind is
+// never written after inputd may be reading it).
+func (h *Host) source(peer Addr, name, kind string) *hidSource {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.mice[peer]
 	if s == nil {
 		s = &hidSource{name: name}
-		s.Kind = "mouse"
+		s.Kind = kind
 		h.mice[peer] = s
 	}
 	return s
@@ -106,23 +110,22 @@ func (h *Host) setupHID(ctx context.Context, c *Conn, name string) error {
 	if len(ids) == 0 {
 		return errors.New("no input reports")
 	}
-	src := h.source(c.Peer, name)
+	kind := "mouse"
 	if k := desc.Kind(); k != "" && !hasRelativeXY(desc) {
-		src.Kind = k
+		kind = k
 	}
+	src := h.source(c.Peer, name, kind)
 	dev := &usb.HIDDevice{Desc: desc, Events: &src.Broadcaster}
 	withID := desc.HasReportIDs()
-	c.OnNotify(func(handle uint16, value []byte) {
-		id, ok := ids[handle]
-		if !ok {
-			return
-		}
-		r := value
-		if withID {
-			r = append([]byte{id}, value...)
-		}
-		dev.Report(r, time.Now())
-	})
+	for handle, id := range ids {
+		c.OnNotify(handle, func(value []byte) {
+			r := value
+			if withID {
+				r = append([]byte{id}, value...)
+			}
+			dev.Report(r, time.Now())
+		})
+	}
 	c.mu.Lock()
 	c.hid = fmt.Sprintf("HID %s, %d input reports", src.Kind, len(ids))
 	c.mu.Unlock()
@@ -140,4 +143,48 @@ func hasRelativeXY(d *usb.ReportDesc) bool {
 		}
 	}
 	return false
+}
+
+// watchBattery reads the Battery Service's level and keeps it current
+// through notifications, when the device has one (most mice and
+// keyboards). Errors only mean no battery shown.
+func (c *Conn) watchBattery(ctx context.Context) error {
+	svcs, err := c.FindServices(ctx, uuidBatterySvc)
+	if err != nil || len(svcs) == 0 {
+		return err
+	}
+	chars, err := c.Characteristics(ctx, svcs[0])
+	if err != nil {
+		return err
+	}
+	for _, ch := range chars {
+		if ch.UUID16 != uuidBatteryLvl {
+			continue
+		}
+		set := func(v []byte) {
+			if len(v) >= 1 && v[0] <= 100 {
+				c.mu.Lock()
+				c.battery = int(v[0])
+				c.mu.Unlock()
+			}
+		}
+		if v, err := c.Read(ctx, ch.Value); err == nil {
+			set(v)
+		}
+		if ch.Props&propNotify == 0 {
+			return nil
+		}
+		c.OnNotify(ch.Value, set)
+		ds, err := c.Descriptors(ctx, ch)
+		if err != nil {
+			return err
+		}
+		for _, d := range ds {
+			if d.UUID16 == uuidCCCD {
+				return c.Write(ctx, d.Handle, []byte{1, 0})
+			}
+		}
+		return nil
+	}
+	return nil
 }

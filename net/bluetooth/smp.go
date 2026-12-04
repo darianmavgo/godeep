@@ -103,15 +103,89 @@ func addr7(a Addr) (r [7]byte) {
 	return
 }
 
-// Pair runs SMP as initiator with Just Works (this host has no display
-// or keyboard of its own to compare numbers on), LE Secure Connections if
-// the peer offers it, else legacy pairing. It encrypts the link and
-// returns the bond.
-func (c *Conn) Pair(ctx context.Context) (*Bond, error) {
+// Agent answers what pairing asks the user. With no agent this host
+// pairs Just Works only (it says it has no display and no keyboard).
+type Agent interface {
+	// DisplayPasskey shows the six-digit passkey to type on the device
+	// (a keyboard: digits, then Enter).
+	DisplayPasskey(peer Addr, passkey uint32)
+	// Confirm asks whether the device shows the same six-digit number.
+	Confirm(ctx context.Context, peer Addr, number uint32) (bool, error)
+	// EnterPasskey asks for the passkey the device shows.
+	EnterPasskey(ctx context.Context, peer Addr) (uint32, error)
+}
+
+// SMP IO capabilities.
+const (
+	smpIODisplayOnly     = 0x00
+	smpIODisplayYesNo    = 0x01
+	smpIOKeyboardOnly    = 0x02
+	smpIOKeyboardDisplay = 0x04
+	smpAuthMITM          = 0x04
+)
+
+// method is how a pairing authenticates.
+type method int
+
+const (
+	justWorks   method = iota
+	numericCmp         // both show a number; the user confirms they match
+	passkeyShow        // we show a passkey, the user types it on the peer
+	passkeyType        // the peer shows it, the user types it here
+	passkeyBoth        // the user types the same passkey on both
+)
+
+func (m method) String() string {
+	return [...]string{"Just Works", "numeric comparison", "passkey entry", "passkey entry", "passkey entry"}[m]
+}
+
+// pairingMethod is the Core spec's mapping of IO capabilities to a method
+// (Vol 3 Part H 2.3.5.1, tables 2.7 and 2.8), for this host as
+// initiator with IO capability ini and the responder's rsp.
+func pairingMethod(ini, rsp byte, sc, mitm bool) method {
+	if !mitm || ini > smpIOKeyboardDisplay || rsp > smpIOKeyboardDisplay {
+		return justWorks
+	}
+	const (
+		jw = justWorks
+		pi = passkeyType // the initiator types, the responder displays
+		pr = passkeyShow // the responder types, the initiator displays
+		pb = passkeyBoth
+		nc = numericCmp
+	)
+	// [responder][initiator]; the second table replaces the first's
+	// entries under LE Secure Connections.
+	legacy := [5][5]method{
+		{jw, jw, pi, jw, pi},
+		{jw, jw, pi, jw, pi},
+		{pr, pr, pb, jw, pr},
+		{jw, jw, jw, jw, jw},
+		{pr, pr, pi, jw, pr},
+	}
+	m := legacy[rsp][ini]
+	if sc {
+		yesno := func(io byte) bool { return io == smpIODisplayYesNo || io == smpIOKeyboardDisplay }
+		if yesno(ini) && yesno(rsp) {
+			m = nc
+		}
+	}
+	return m
+}
+
+// Pair runs SMP as initiator. With an agent this host says it has a
+// keyboard and a display, so the Core spec's table picks Just Works,
+// numeric comparison or passkey entry from what the peer has; without one
+// it pairs Just Works only. LE Secure Connections if the peer offers it,
+// else legacy pairing. It encrypts the link and returns the bond.
+func (c *Conn) Pair(ctx context.Context, agent Agent) (*Bond, error) {
 	for len(c.smp) > 0 { // anything stale (a Security Request)
 		<-c.smp
 	}
-	preq := [7]byte{smpPairingReq, smpIONoInputNoOutput, 0, smpAuthBonding | smpAuthSC, 16, 0, smpDistEncKey | smpDistIDKey}
+	io, auth := byte(smpIONoInputNoOutput), byte(smpAuthBonding|smpAuthSC)
+	if agent != nil {
+		io, auth = smpIOKeyboardDisplay, auth|smpAuthMITM
+	}
+	preq := [7]byte{smpPairingReq, io, 0, auth, 16, 0, smpDistEncKey | smpDistIDKey}
 	if err := c.send(ctx, cidSMP, preq[:]); err != nil {
 		return nil, err
 	}
@@ -127,11 +201,17 @@ func (c *Conn) Pair(ctx context.Context) (*Bond, error) {
 	if pres[4] < 7 || pres[4] > 16 {
 		return nil, c.smpFail(ctx, 0x06, fmt.Errorf("smp: key size %d", pres[4]))
 	}
-	bond := &Bond{Addr: c.Peer.String(), AddrType: c.Peer.TypeName(), From: "pairing"}
-	if pres[3]&smpAuthSC != 0 {
-		err = c.pairSC(ctx, preq, pres, bond)
+	sc := pres[3]&smpAuthSC != 0
+	m := pairingMethod(preq[1], pres[1], sc, (preq[3]|pres[3])&smpAuthMITM != 0)
+	if m != justWorks && agent == nil {
+		return nil, c.smpFail(ctx, 0x03, errors.New("smp: the device wants a passkey or a number confirmed, and nobody is asked"))
+	}
+	bond := &Bond{Addr: c.Peer.String(), AddrType: c.Peer.TypeName(), From: "pairing", Auth: m != justWorks}
+	pa := &pairing{c: c, agent: agent, method: m}
+	if sc {
+		err = pa.sc(ctx, preq, pres, bond)
 	} else {
-		err = c.pairLegacy(ctx, preq, pres, bond)
+		err = pa.legacy(ctx, preq, pres, bond)
 	}
 	if err != nil {
 		return nil, err
@@ -139,7 +219,32 @@ func (c *Conn) Pair(ctx context.Context) (*Bond, error) {
 	return bond, nil
 }
 
-func (c *Conn) pairSC(ctx context.Context, preq, pres [7]byte, bond *Bond) error {
+// pairing is one Pair's state.
+type pairing struct {
+	c      *Conn
+	agent  Agent
+	method method
+}
+
+// passkey gets the passkey for a passkey entry method: made up and shown,
+// or typed by the user.
+func (pa *pairing) passkey(ctx context.Context) (uint32, error) {
+	if pa.method == passkeyShow {
+		var b [4]byte
+		rand.Read(b[:])
+		k := binary.LittleEndian.Uint32(b[:]) % 1000000
+		pa.agent.DisplayPasskey(pa.c.Peer, k)
+		return k, nil
+	}
+	k, err := pa.agent.EnterPasskey(ctx, pa.c.Peer)
+	if err == nil && k > 999999 {
+		err = errors.New("smp: a passkey has six digits")
+	}
+	return k, err
+}
+
+func (pa *pairing) sc(ctx context.Context, preq, pres [7]byte, bond *Bond) error {
+	c := pa.c
 	priv, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return err
@@ -164,29 +269,38 @@ func (c *Conn) pairSC(ctx context.Context, preq, pres [7]byte, bond *Bond) error
 	if subtle.ConstantTimeCompare(pkA, pkB) == 1 {
 		return c.smpFail(ctx, 0x0a, errors.New("smp: the peer sent our own public key"))
 	}
-	// Just Works: the responder commits first.
-	p, err = c.smpRecv(ctx, smpConfirm)
-	if err != nil {
-		return err
-	}
-	if len(p) < 17 {
-		return c.smpFail(ctx, 0x0a, errors.New("smp: short confirm"))
-	}
-	var cb, na, nb [16]byte
-	copy(cb[:], p[1:17])
-	rand.Read(na[:])
-	if err := c.send(ctx, cidSMP, append([]byte{smpRandom}, na[:]...)); err != nil {
-		return err
-	}
-	if p, err = c.smpRecv(ctx, smpRandom); err != nil {
-		return err
-	}
-	if len(p) < 17 {
-		return c.smpFail(ctx, 0x0a, errors.New("smp: short random"))
-	}
-	copy(nb[:], p[1:17])
-	if want := f4(pkB[:32], pkA[:32], nb, 0); subtle.ConstantTimeCompare(want[:], cb[:]) != 1 {
-		return c.smpFail(ctx, 0x04, &PairingError{Reason: 0x04})
+	var na, nb, r [16]byte
+	switch pa.method {
+	case justWorks, numericCmp:
+		// the responder commits first
+		if na, nb, err = pa.exchange(ctx, nil, func(nb [16]byte) [16]byte { return f4(pkB[:32], pkA[:32], nb, 0) }); err != nil {
+			return err
+		}
+		if pa.method == numericCmp {
+			v := g2(pkA[:32], pkB[:32], na, nb)
+			ok, err := pa.agent.Confirm(ctx, c.Peer, v)
+			if err != nil {
+				return c.smpFail(ctx, 0x0c, err)
+			}
+			if !ok {
+				return c.smpFail(ctx, 0x0c, &PairingError{Reason: 0x0c})
+			}
+		}
+	default:
+		k, err := pa.passkey(ctx)
+		if err != nil {
+			return c.smpFail(ctx, 0x01, err)
+		}
+		binary.LittleEndian.PutUint32(r[:], k)
+		// 20 rounds, one per bit of the passkey; we commit first
+		for i := 0; i < 20; i++ {
+			z := byte(0x80 | k>>i&1)
+			if na, nb, err = pa.exchange(ctx,
+				func(na [16]byte) [16]byte { return f4(pkA[:32], pkB[:32], na, z) },
+				func(nb [16]byte) [16]byte { return f4(pkB[:32], pkA[:32], nb, z) }); err != nil {
+				return err
+			}
+		}
 	}
 	dh, err := priv.ECDH(peerPub)
 	if err != nil {
@@ -194,11 +308,10 @@ func (c *Conn) pairSC(ctx context.Context, preq, pres [7]byte, bond *Bond) error
 	}
 	a, b := addr7(c.Own), addr7(c.Peer)
 	mackey, ltk := f5(reversed(dh), na, nb, a, b)
-	var zero [16]byte
 	var ioA, ioB [3]byte
 	copy(ioA[:], preq[1:4])
 	copy(ioB[:], pres[1:4])
-	ea := f6(mackey, na, nb, zero, ioA, a, b)
+	ea := f6(mackey, na, nb, r, ioA, a, b)
 	if err := c.send(ctx, cidSMP, append([]byte{smpDHKeyCheck}, ea[:]...)); err != nil {
 		return err
 	}
@@ -208,7 +321,7 @@ func (c *Conn) pairSC(ctx context.Context, preq, pres [7]byte, bond *Bond) error
 	if len(p) < 17 {
 		return c.smpFail(ctx, 0x0a, errors.New("smp: short DHKey check"))
 	}
-	if eb := f6(mackey, nb, na, zero, ioB, b, a); subtle.ConstantTimeCompare(eb[:], p[1:17]) != 1 {
+	if eb := f6(mackey, nb, na, r, ioB, b, a); subtle.ConstantTimeCompare(eb[:], p[1:17]) != 1 {
 		return c.smpFail(ctx, 0x0b, &PairingError{Reason: 0x0b})
 	}
 	size := int(pres[4])
@@ -222,8 +335,58 @@ func (c *Conn) pairSC(ctx context.Context, preq, pres [7]byte, bond *Bond) error
 	return c.receiveKeys(ctx, pres[6]&^smpDistEncKey, bond)
 }
 
-func (c *Conn) pairLegacy(ctx context.Context, preq, pres [7]byte, bond *Bond) error {
+// exchange is one confirm/random exchange; it returns both randoms. With
+// ourConf we send our confirm (ourConf of our random) first (passkey
+// entry); without, the peer's confirm comes first and we send none (Just
+// Works, numeric comparison). The peer's confirm must be peerConf of its
+// random.
+func (pa *pairing) exchange(ctx context.Context, ourConf, peerConf func([16]byte) [16]byte) (na, nb [16]byte, err error) {
+	c := pa.c
+	rand.Read(na[:])
+	if ourConf != nil {
+		ca := ourConf(na)
+		if err = c.send(ctx, cidSMP, append([]byte{smpConfirm}, ca[:]...)); err != nil {
+			return
+		}
+	}
+	p, err := c.smpRecv(ctx, smpConfirm)
+	if err != nil {
+		return
+	}
+	if len(p) < 17 {
+		err = c.smpFail(ctx, 0x0a, errors.New("smp: short confirm"))
+		return
+	}
+	var cb [16]byte
+	copy(cb[:], p[1:17])
+	if err = c.send(ctx, cidSMP, append([]byte{smpRandom}, na[:]...)); err != nil {
+		return
+	}
+	if p, err = c.smpRecv(ctx, smpRandom); err != nil {
+		return
+	}
+	if len(p) < 17 {
+		err = c.smpFail(ctx, 0x0a, errors.New("smp: short random"))
+		return
+	}
+	copy(nb[:], p[1:17])
+	if want := peerConf(nb); subtle.ConstantTimeCompare(want[:], cb[:]) != 1 {
+		err = c.smpFail(ctx, 0x04, &PairingError{Reason: 0x04})
+	}
+	return
+}
+
+func (pa *pairing) legacy(ctx context.Context, preq, pres [7]byte, bond *Bond) error {
+	c := pa.c
 	var tk, mrand, srand, sconf [16]byte // Just Works: TK is 0
+	if pa.method != justWorks {
+		// legacy has no numeric comparison (the table never picks it)
+		k, err := pa.passkey(ctx)
+		if err != nil {
+			return c.smpFail(ctx, 0x01, err)
+		}
+		binary.LittleEndian.PutUint32(tk[:], k)
+	}
 	rand.Read(mrand[:])
 	iat, rat := c.Own.typeByte(), c.Peer.typeByte()
 	mconf := c1(tk, mrand, preq, pres, iat, rat, c.Own.B, c.Peer.B)

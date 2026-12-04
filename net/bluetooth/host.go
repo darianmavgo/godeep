@@ -45,8 +45,7 @@ type Host struct {
 	conns     map[uint16]*Conn
 	addr      Addr
 	version   string
-	aclLen    int
-	aclCredit int
+	le, bredr *pool         // the controller's ACL buffers (the same pool if LE shares BR/EDR's)
 	aclWake   chan struct{} // closed and replaced when credits return
 	state     string
 	err       error
@@ -56,9 +55,14 @@ type Host struct {
 	store     BondStore
 	mice      map[Addr]*hidSource // stable per device across reconnects
 	work      chan func(ctx context.Context)
-	keeperOn  chan struct{} // closed while autoconnect may initiate
+	hold      int           // Pair/Connect calls keeping autoconnect off the initiator
+	holdDone  chan struct{} // closed when hold drops to 0
 	initMu    sync.Mutex    // one LE Create Connection at a time
 	cancelIni context.CancelFunc
+	resolving string                    // the bonds in the controller's resolving list ("" none)
+	classic   bool                      // BR/EDR is on (initBREDR)
+	bpair     map[[6]byte]*bredrPairing // classic pairings in progress
+	paging    map[[6]byte]int           // classic devices createConn is paging
 	stats     struct{ evts, acl, aclOut, dropped int }
 }
 
@@ -76,6 +80,8 @@ func NewHost(cfg Config) *Host {
 		adv:     map[Addr]*Adv{},
 		bonds:   map[Addr]*Bond{},
 		mice:    map[Addr]*hidSource{},
+		bpair:   map[[6]byte]*bredrPairing{},
+		paging:  map[[6]byte]int{},
 		aclWake: make(chan struct{}),
 		work:    make(chan func(context.Context), 64),
 		state:   "starting",
@@ -193,8 +199,7 @@ func (h *Host) handleEvent(e event) {
 		if len(e.params) >= 4 && e.params[0] == 0 {
 			handle := binary.LittleEndian.Uint16(e.params[1:]) & 0x0fff
 			h.mu.Lock()
-			c := h.conns[handle]
-			delete(h.conns, handle)
+			c := h.dropConnLocked(handle)
 			h.mu.Unlock()
 			if c != nil {
 				c.closeWith(e.params[3])
@@ -209,12 +214,23 @@ func (h *Host) handleEvent(e event) {
 			if c := h.conns[handle]; c != nil {
 				c.mu.Lock()
 				c.encrypted = on
+				if on {
+					select {
+					case <-c.encOn:
+					default:
+						close(c.encOn)
+					}
+				}
 				c.mu.Unlock()
 			}
 			h.mu.Unlock()
 		}
 	case evHardwareError:
 		h.cfg.Logf("bluetooth: controller hardware error %x", e.params)
+	case evInquiryResult, evInquiryResultRSSI, evExtInquiryResult, evConnRequest, evConnComplete,
+		evLinkKeyRequest, evIOCapRequest, evIOCapResponse, evUserConfirmRequest, evUserPasskeyRequest,
+		evUserPasskeyNotify, evPINCodeRequest, evSimplePairingDone, evLinkKeyNotify:
+		h.classicEvent(e)
 	case evLEMeta:
 		if len(e.params) > 0 {
 			switch e.params[0] {
@@ -258,6 +274,11 @@ func (h *Host) unexpect(w *waiter) {
 }
 
 func (h *Host) wait(ctx context.Context, w *waiter, timeout time.Duration) (event, error) {
+	return h.waitOr(ctx, w, timeout, nil)
+}
+
+// waitOr is wait that also gives up when stop closes.
+func (h *Host) waitOr(ctx context.Context, w *waiter, timeout time.Duration, stop <-chan struct{}) (event, error) {
 	var tc <-chan time.Time
 	if timeout > 0 {
 		t := time.NewTimer(timeout)
@@ -270,6 +291,9 @@ func (h *Host) wait(ctx context.Context, w *waiter, timeout time.Duration) (even
 	case <-tc:
 		h.unexpect(w)
 		return event{}, errors.New("bluetooth: no answer from the controller")
+	case <-stop:
+		h.unexpect(w)
+		return event{}, errors.New("bluetooth: stopped waiting")
 	case <-ctx.Done():
 		h.unexpect(w)
 		return event{}, ctx.Err()
@@ -344,8 +368,10 @@ func (h *Host) init(ctx context.Context) error {
 		return fmt.Errorf("event mask: %w", err)
 	}
 	// LE: Connection Complete, Advertising Report, Connection Update
-	// Complete, Read Remote Features Complete.
-	if _, err := h.Command(ctx, OpLESetEventMask, le64(0x0f)); err != nil {
+	// Complete, Read Remote Features Complete, Enhanced Connection Complete
+	// (which carries the identity address of a peer the controller
+	// resolved from its private address).
+	if _, err := h.Command(ctx, OpLESetEventMask, le64(0x0f|1<<9)); err != nil {
 		return fmt.Errorf("LE event mask: %w", err)
 	}
 	// A dual-mode controller runs LE for a host that says it supports it.
@@ -358,7 +384,8 @@ func (h *Host) init(ctx context.Context) error {
 	if len(b) >= 3 {
 		n, count = int(binary.LittleEndian.Uint16(b)), int(b[2])
 	}
-	if n == 0 || count == 0 { // LE shares the BR/EDR buffers
+	shared := n == 0 || count == 0
+	if shared { // LE shares the BR/EDR buffers
 		b, err := h.Command(ctx, OpReadBufferSize, nil)
 		if err != nil || len(b) < 7 {
 			return fmt.Errorf("buffer size: %v", err)
@@ -366,10 +393,20 @@ func (h *Host) init(ctx context.Context) error {
 		n, count = int(binary.LittleEndian.Uint16(b)), int(binary.LittleEndian.Uint16(b[3:]))
 	}
 	h.mu.Lock()
-	h.aclLen, h.aclCredit = n, count
+	h.le = &pool{size: n, credit: count}
+	h.bredr = h.le
 	h.mu.Unlock()
 	h.cfg.Logf("bluetooth: %s at %s, %s; LE ACL %d x %d bytes", h.cfg.Name, h.Address(), h.version, count, n)
+	if err := h.initBREDR(ctx, shared); err != nil {
+		h.cfg.Logf("bluetooth: no BR/EDR (classic) support: %v", err)
+	}
 	return nil
+}
+
+// pool is a set of the controller's ACL buffers: one credit per packet
+// in flight. h.mu guards it.
+type pool struct {
+	size, credit int
 }
 
 func le64(v uint64) []byte {
@@ -395,7 +432,13 @@ func (h *Host) numCompleted(p []byte) {
 	}
 	h.mu.Lock()
 	for i := 0; i < n; i++ {
-		h.aclCredit += int(binary.LittleEndian.Uint16(p[1+4*i+2:]))
+		handle := binary.LittleEndian.Uint16(p[1+4*i:]) & 0x0fff
+		done := int(binary.LittleEndian.Uint16(p[1+4*i+2:]))
+		if c := h.conns[handle]; c != nil {
+			done = min(done, c.inFlight) // a gone connection's were reclaimed
+			c.inFlight -= done
+			h.poolOf(c).credit += done
+		}
 	}
 	close(h.aclWake)
 	h.aclWake = make(chan struct{})
@@ -408,7 +451,13 @@ func (h *Host) sendACL(ctx context.Context, handle uint16, pdu []byte) error {
 	first := true
 	for first || len(pdu) > 0 {
 		h.mu.Lock()
-		for h.aclCredit == 0 {
+		c := h.conns[handle]
+		if c == nil {
+			h.mu.Unlock()
+			return fmt.Errorf("bluetooth: connection %#x is gone", handle)
+		}
+		pl := h.poolOf(c)
+		for pl.credit == 0 {
 			wake := h.aclWake
 			h.mu.Unlock()
 			select {
@@ -419,16 +468,24 @@ func (h *Host) sendACL(ctx context.Context, handle uint16, pdu []byte) error {
 				return errors.New("bluetooth: controller returned no ACL buffers")
 			}
 			h.mu.Lock()
+			if h.conns[handle] != c {
+				h.mu.Unlock()
+				return fmt.Errorf("bluetooth: connection %#x is gone", handle)
+			}
 		}
-		h.aclCredit--
-		max := h.aclLen
+		pl.credit--
+		c.inFlight++
+		max := pl.size
 		h.stats.aclOut++
 		h.mu.Unlock()
 		n := len(pdu)
 		if n > max {
 			n = max
 		}
-		pb := uint16(0x0000) // first non-flushable
+		pb := uint16(0x0000) // first non-flushable (LE)
+		if c.bredr {
+			pb = 0x2000 // first automatically flushable (BR/EDR)
+		}
 		if !first {
 			pb = 0x1000 // continuing
 		}
@@ -466,6 +523,29 @@ func (h *Host) handleACL(p []byte) {
 	if pdu := c.reassemble(pb, p[4:4+n]); pdu != nil {
 		c.l2cap(pdu)
 	}
+}
+
+// poolOf is the buffer pool c's packets use. h.mu held.
+func (h *Host) poolOf(c *Conn) *pool {
+	if c.bredr {
+		return h.bredr
+	}
+	return h.le
+}
+
+// dropConn forgets a connection, giving back the buffers its packets held
+// (the controller frees them on disconnection). h.mu held.
+func (h *Host) dropConnLocked(handle uint16) *Conn {
+	c := h.conns[handle]
+	if c == nil {
+		return nil
+	}
+	delete(h.conns, handle)
+	h.poolOf(c).credit += c.inFlight
+	c.inFlight = 0
+	close(h.aclWake)
+	h.aclWake = make(chan struct{})
+	return c
 }
 
 // Devices is the controller's lsdev line and one line per connection.

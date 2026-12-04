@@ -74,6 +74,9 @@ const (
 	OpLEAddAcceptList    = 0x2011
 	OpLEConnUpdate       = 0x2013
 	OpLEStartEncryption  = 0x2019
+	OpLEAddResolving     = 0x2027
+	OpLEClearResolving   = 0x2029
+	OpLESetResolution    = 0x202d
 )
 
 // HCI error codes the host acts on.

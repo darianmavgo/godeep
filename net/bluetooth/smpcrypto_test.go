@@ -100,3 +100,58 @@ func rev6(t *testing.T, s string) (r [6]byte) {
 	copy(r[:], reversed(unhex(t, s)))
 	return
 }
+
+// Linux's net/bluetooth/smp.c self-test values (the Core spec's sample data).
+func TestG2(t *testing.T) {
+	got := g2(unhex(t, vecU), unhex(t, vecV), b16(t, vecX), b16(t, "cfc43dfff78365216e5fa725cce7e8a6"))
+	if want := uint32(0x2f9ed5ba % 1000000); got != want {
+		t.Fatalf("g2 = %d, want %d", got, want)
+	}
+}
+
+func TestAH(t *testing.T) {
+	got := ah(b16(t, "9b7d390aa610103405adc857a33402ec"), [3]byte{0x94, 0x81, 0x70})
+	if want := [3]byte{0xaa, 0xfb, 0x0d}; got != want {
+		t.Fatalf("ah = %x, want %x", got, want)
+	}
+}
+
+func TestPairingMethod(t *testing.T) {
+	const (
+		do, dyn, ko, nio, kd = smpIODisplayOnly, smpIODisplayYesNo, smpIOKeyboardOnly, smpIONoInputNoOutput, smpIOKeyboardDisplay
+	)
+	for _, tc := range []struct {
+		ini, rsp byte
+		sc, mitm bool
+		want     method
+	}{
+		{kd, ko, true, true, passkeyShow},  // a keyboard: we show, it types
+		{kd, ko, false, true, passkeyShow}, // the same, legacy
+		{kd, ko, true, false, justWorks},   // nobody asked for MITM protection
+		{kd, nio, true, true, justWorks},   // a mouse
+		{kd, dyn, true, true, numericCmp},  // a phone
+		{kd, dyn, false, true, passkeyType},
+		{kd, kd, true, true, numericCmp},
+		{kd, kd, false, true, passkeyShow},
+		{kd, do, true, true, passkeyType}, // it shows, we type
+		{nio, ko, true, true, justWorks},
+		{ko, ko, true, true, passkeyBoth},
+		{dyn, dyn, false, true, justWorks},
+	} {
+		if got := pairingMethod(tc.ini, tc.rsp, tc.sc, tc.mitm); got != tc.want {
+			t.Errorf("pairingMethod(ini %d, rsp %d, sc %v, mitm %v) = %v (%d), want %d", tc.ini, tc.rsp, tc.sc, tc.mitm, got, got, tc.want)
+		}
+	}
+}
+
+func TestResolves(t *testing.T) {
+	irk := b16(t, "9b7d390aa610103405adc857a33402ec")
+	a := Addr{B: [6]byte{0xaa, 0xfb, 0x0d, 0x94, 0x81, 0x70}, Random: true}
+	if !resolves(irk, a) {
+		t.Fatal("the spec's address doesn't resolve")
+	}
+	a.B[0] ^= 1
+	if resolves(irk, a) {
+		t.Fatal("a changed hash still resolves")
+	}
+}

@@ -3,6 +3,7 @@ package bluetooth
 import (
 	"crypto/aes"
 	"crypto/subtle"
+	"encoding/binary"
 )
 
 // SMP's cryptographic functions (Core 5.3, Vol 3, Part H, §2.2). Every
@@ -148,4 +149,24 @@ func s1(k, r1, r2 [16]byte) [16]byte {
 	copy(r[:8], r2[:8])
 	copy(r[8:], r1[:8])
 	return smpE(k, r)
+}
+
+// g2 is LE Secure Connections' numeric comparison value: the six digits
+// both sides show.
+func g2(u, v []byte, x, y [16]byte) uint32 {
+	m := make([]byte, 0, 80)
+	m = append(m, y[:]...)
+	m = append(m, v...)
+	m = append(m, u...)
+	out := smpCMAC(x[:], m)
+	return binary.LittleEndian.Uint32(out[:]) % 1000000
+}
+
+// ah is the random address hash: a resolvable private address prand||hash
+// belongs to the device whose IRK gives ah(irk, prand) == hash.
+func ah(irk [16]byte, prand [3]byte) [3]byte {
+	var r [16]byte
+	copy(r[:], prand[:])
+	e := smpE(irk, r)
+	return [3]byte{e[0], e[1], e[2]}
 }

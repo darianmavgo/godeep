@@ -3,6 +3,7 @@ package bluetooth
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,10 +19,18 @@ type Adv struct {
 	RSSI        int8
 	Connectable bool
 	Seen        time.Time
+	Bonded      string // the bond's identity address when this is a bonded device ("" none)
+	Classic     bool   // found by a BR/EDR inquiry, not LE advertising
+	Class       uint32 // BR/EDR class of device
+	psrm        byte   // BR/EDR page scan repetition mode
+	clock       uint16 // BR/EDR clock offset
 }
 
 // HID reports whether the device offers HID over GATT or looks like one.
 func (a *Adv) HID() bool {
+	if a.Classic {
+		return a.Class>>8&0x1f == 0x05 // peripheral
+	}
 	for _, u := range a.Services {
 		if u == uuidHIDService {
 			return true
@@ -31,15 +40,28 @@ func (a *Adv) HID() bool {
 }
 
 func (a *Adv) String() string {
-	s := fmt.Sprintf("%s %-6s %4d dBm", a.Addr, a.Addr.TypeName(), a.RSSI)
+	typ := a.Addr.TypeName()
+	if a.Classic {
+		typ = "BR/EDR"
+	}
+	s := fmt.Sprintf("%s %-6s %4d dBm", a.Addr, typ, a.RSSI)
 	if a.Name != "" {
 		s += "  " + a.Name
 	}
-	if a.HID() {
+	if n := ClassName(a.Class); a.Classic && n != "" {
+		s += "  (" + n + ")"
+	} else if a.HID() {
 		s += "  (HID)"
 	}
 	if !a.Connectable {
 		s += "  (not connectable)"
+	}
+	if a.Bonded != "" {
+		s += "  (bonded"
+		if a.Bonded != a.Addr.String() {
+			s += " as " + a.Bonded
+		}
+		s += ")"
 	}
 	return s
 }
@@ -114,11 +136,38 @@ func (h *Host) advReports(p []byte) {
 			h.adv[addr] = a
 		}
 		a.RSSI, a.Seen = rssi, time.Now()
+		if a.Bonded == "" {
+			a.Bonded = h.identityLocked(addr)
+		}
 		if evType <= 0x01 { // ADV_IND, ADV_DIRECT_IND
 			a.Connectable = true
 		}
 		parseAD(a, data)
 	}
+}
+
+// identityLocked is the identity address of the bond addr belongs to: the
+// bond's own address, or one whose IRK resolves addr (a resolvable private
+// address: random, top bits 01). "" if none. h.mu held.
+func (h *Host) identityLocked(addr Addr) string {
+	rpa := addr.Random && addr.B[5]>>6 == 1
+	for id, b := range h.bonds {
+		if id.B == addr.B {
+			return id.String()
+		}
+		if !rpa || b.IRK == "" {
+			continue
+		}
+		if irk, err := hex.DecodeString(b.IRK); err == nil && len(irk) == 16 && resolves([16]byte(irk), addr) {
+			return id.String()
+		}
+	}
+	return ""
+}
+
+// resolves reports whether irk generated the resolvable private address a.
+func resolves(irk [16]byte, a Addr) bool {
+	return ah(irk, [3]byte{a.B[3], a.B[4], a.B[5]}) == [3]byte{a.B[0], a.B[1], a.B[2]}
 }
 
 // Scan scans actively for d and returns what advertised, strongest first.
@@ -153,11 +202,27 @@ func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
 			h.Command(cctx, OpLESetScanEnable, []byte{0, 0})
 		}()
 	}
+	h.mu.Lock()
+	classic := h.classic
+	h.mu.Unlock()
+	inq := make(chan error, 1)
+	if classic && first {
+		ictx, cancel := context.WithTimeout(ctx, d)
+		defer cancel()
+		if !h.cfg.Go(func(context.Context) { inq <- h.scanClassic(ictx, d) }) {
+			inq <- nil
+		}
+	} else {
+		inq <- nil
+	}
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
 	case <-ctx.Done():
+	}
+	if err := <-inq; err != nil {
+		h.cfg.Logf("bluetooth: inquiry: %v", err)
 	}
 	h.mu.Lock()
 	var out []*Adv
@@ -168,6 +233,19 @@ func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
 	h.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].RSSI > out[j].RSSI })
 	return out, ctx.Err()
+}
+
+// LastScan is what the last scan found (pair uses it to tell classic
+// devices from LE ones).
+func (h *Host) LastScan() []*Adv {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []*Adv
+	for _, a := range h.adv {
+		c := *a
+		out = append(out, &c)
+	}
+	return out
 }
 
 // cleanName drops the NUL and space padding some devices advertise.

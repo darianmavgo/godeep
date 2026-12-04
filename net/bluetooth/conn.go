@@ -27,27 +27,61 @@ type Conn struct {
 	smp    chan []byte // SMP PDUs
 	closed chan struct{}
 
+	bredr    bool // a BR/EDR (classic) ACL link, not LE
+	inFlight int  // ACL packets the controller holds for us (h.mu)
+
 	mu        sync.Mutex
 	reason    byte
 	encrypted bool
 	interval  uint16 // in 1.25 ms
 	rx        []byte // L2CAP PDU being reassembled
 	rxWant    int
-	notify    func(handle uint16, value []byte)
+	notify    map[uint16]func(value []byte)
 	attMu     sync.Mutex // one ATT request at a time
 	mtu       int
-	hid       string // what HOGP set up, for lsdev
+	hid       string        // what HOGP set up, for lsdev
+	battery   int           // percent, -1 unknown
+	encOn     chan struct{} // closed when encryption comes on
+
+	// BR/EDR: L2CAP channels and HID (l2cap.go, hidp.go)
+	chans            map[uint16]*Chan
+	sigID            byte
+	sigWait          map[byte]chan []byte
+	hidCtrl, hidIntr *Chan
+	hidIn            func(report []byte)
+	hidStarted       bool
+	hidUp            chan struct{} // closed when HID reports flow
+}
+
+func newConn(h *Host, handle uint16) *Conn {
+	return &Conn{
+		h:       h,
+		Handle:  handle,
+		att:     make(chan []byte, 8),
+		smp:     make(chan []byte, 8),
+		closed:  make(chan struct{}),
+		encOn:   make(chan struct{}),
+		hidUp:   make(chan struct{}),
+		mtu:     23,
+		battery: -1,
+	}
 }
 
 func (c *Conn) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s := fmt.Sprintf("%s (%s) handle %#x, interval %.2f ms", c.Peer, c.Peer.TypeName(), c.Handle, float64(c.interval)*1.25)
+	if c.bredr {
+		s = fmt.Sprintf("%s (BR/EDR) handle %#x", c.Peer, c.Handle)
+	}
 	if c.encrypted {
 		s += ", encrypted"
 	}
 	if c.hid != "" {
 		s += ", " + c.hid
+	}
+	if c.battery >= 0 {
+		s += fmt.Sprintf(", battery %d%%", c.battery)
 	}
 	return s
 }
@@ -70,6 +104,9 @@ func (c *Conn) closeWith(reason byte) {
 	default:
 		c.reason = reason
 		close(c.closed)
+		for _, ch := range c.chans {
+			ch.dropLocked()
+		}
 	}
 }
 
@@ -105,14 +142,7 @@ func (h *Host) connComplete(p []byte) {
 		return
 	}
 	enhanced := p[0] == leEnhConnComplete
-	c := &Conn{
-		h:      h,
-		Handle: binary.LittleEndian.Uint16(p[2:]) & 0x0fff,
-		att:    make(chan []byte, 8),
-		smp:    make(chan []byte, 8),
-		closed: make(chan struct{}),
-		mtu:    23,
-	}
+	c := newConn(h, binary.LittleEndian.Uint16(p[2:])&0x0fff)
 	c.Peer.Random = p[5]&1 == 1
 	copy(c.Peer.B[:], p[6:12])
 	off := 12
@@ -236,6 +266,27 @@ func (c *Conn) reassemble(pb uint16, frag []byte) []byte {
 func (c *Conn) l2cap(pdu []byte) {
 	cid := binary.LittleEndian.Uint16(pdu[2:])
 	payload := pdu[4:]
+	if c.bredr {
+		if cid == cidBREDRSignaling {
+			c.signalingBREDR(payload)
+			return
+		}
+		c.mu.Lock()
+		ch := c.chans[cid]
+		c.mu.Unlock()
+		if ch == nil {
+			return
+		}
+		if ch.onData != nil {
+			ch.onData(payload)
+			return
+		}
+		select {
+		case ch.rx <- append([]byte(nil), payload...):
+		default:
+		}
+		return
+	}
 	switch cid {
 	case cidATT:
 		c.attIn(payload)
@@ -293,6 +344,13 @@ func (c *Conn) signaling(p []byte) {
 			c.send(ctx, cidSignaling, []byte{0x01, id, 2, 0, 0, 0}) // command not understood
 		})
 	}
+}
+
+// Battery is the device's battery level in percent (-1: unknown).
+func (c *Conn) Battery() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.battery
 }
 
 // Encrypt starts encryption with ltk (ediv and rand 0 for LE Secure

@@ -950,3 +950,39 @@ SMP on the Mac by default, with preemption that needs no interrupts.
   Boot is by PARTUUID (Asahi stage 1, boot=), so it shouldn't change;
   not booted since.
 
+=== 2026-12-03T21:21:41-0500 ===
+Bluetooth made broadly useful (host stack), not yet run against hardware.
+- btbcm (Mac): the 10:52 native boot's log on GODEEPDATA shows the OTP read
+  through BAR0 working, then the first BAR2 read (boot stage at
+  0x5c2600454) faulting on all 4 tries. Config writes match Linux's
+  hci_bcm4377.c line for line; Linux places BAR2 at 0x5c1000000 (below
+  BAR0), godeep at 0x5c2400000 (above). Cause unknown. The driver now reads
+  BAR2 with the fault recovered (godeep faults are panics), logs which
+  offsets read, and retries once without the FLR after 500 ms. Needs the
+  next native boot.
+- net/bluetooth LE: SMP with an Agent (KeyboardDisplay + MITM): the Core
+  spec's IO-capability table picks Just Works, numeric comparison (g2) or
+  passkey entry (SC: 20 rounds; legacy: passkey TK), so keyboards and
+  phones can pair, not only mice. Bonds record Auth. Bonded IRKs go into
+  the controller's resolving list (address resolution on) so devices with
+  resolvable private addresses reconnect; bt scan resolves them (ah).
+  Battery Service level in bt status/lsdev. Notifications routed per
+  handle. Fixed: Pair/Connect could wait forever for initMu while the
+  keeper re-took the initiator (holdKeeper). ACL credits: separate LE and
+  BR/EDR pools, reclaimed when a connection drops.
+- net/bluetooth BR/EDR (new): inquiry (extended results, EIR names, class
+  of device), Create/Accept Connection, Secure Simple Pairing (DisplayYesNo:
+  passkey notification, numeric comparison, Just Works; PINs for pre-2.1),
+  link keys, page scan so bonded devices connect in, L2CAP basic-mode
+  channels + signaling, SDP client for the HID report descriptor (stored
+  in the bond), HIDP control/interrupt into the same input sources,
+  virtual cable unplug forgets the bond. BlueZ [LinkKey] import.
+- Host tests (-race -count=50): g2 and ah against the spec's sample data,
+  the method table, SDP data elements/records/continuation, class names,
+  BlueZ classic import. Fuzzed: SDP parser (5M execs), BR/EDR signaling
+  (3.4M). Both kernels build.
+- NOT tested against a real controller or device yet: everything above.
+  Next: hosted on Omarchy over the HCI user channel with the MX Master
+  (needs setcap + the BlueZ bond copied by tools/btbond), then a classic
+  device; then a native boot for btbcm.
+

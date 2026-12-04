@@ -21,7 +21,12 @@ type Bond struct {
 	Rand     uint64 `json:"rand"`
 	IRK      string `json:"irk,omitempty"`
 	SC       bool   `json:"sc"`             // LE Secure Connections
+	Auth     bool   `json:"auth,omitempty"` // paired with a passkey or a compared number (MITM-protected)
 	From     string `json:"from,omitempty"` // "pairing", "bluez import"
+	// BR/EDR (AddrType "bredr")
+	LinkKey string `json:"link_key,omitempty"` // 16 bytes, hex, as HCI carries it
+	KeyType int    `json:"key_type,omitempty"` // HCI link key type
+	HIDDesc string `json:"hid_desc,omitempty"` // the report descriptor (SDP), hex
 }
 
 // address parses the bond's address with its type.
@@ -36,6 +41,14 @@ func (b *Bond) address() (Addr, error) {
 
 func (b *Bond) key() ([16]byte, error) {
 	var k [16]byte
+	if b.Classic() {
+		v, err := hex.DecodeString(b.LinkKey)
+		if err != nil || len(v) != 16 {
+			return k, fmt.Errorf("bluetooth: bond %s: bad link key", b.Addr)
+		}
+		copy(k[:], v)
+		return k, nil
+	}
 	v, err := hex.DecodeString(b.LTK)
 	if err != nil || len(v) != 16 {
 		return k, fmt.Errorf("bluetooth: bond %s: bad key", b.Addr)
@@ -120,7 +133,21 @@ func ParseBlueZInfo(addr string, info []byte) (Bond, error) {
 		}
 	}
 	if ltk == nil {
-		return Bond{}, errors.New("bluetooth: no long-term key in the BlueZ file (BR/EDR-only device?)")
+		// a classic device: BlueZ keeps the link key as HCI carries it
+		lk := sections["LinkKey"]
+		if lk == nil || lk["Key"] == "" {
+			return Bond{}, errors.New("bluetooth: no long-term key or link key in the BlueZ file")
+		}
+		key, err := keyHex(lk["Key"])
+		if err != nil {
+			return Bond{}, err
+		}
+		b.AddrType, b.LinkKey = "bredr", key
+		if t, err := strconv.Atoi(lk["Type"]); err == nil {
+			b.KeyType = t
+			b.Auth, b.SC = authenticatedKey(byte(t)), t >= 7
+		}
+		return b, nil // the HID descriptor is read over SDP at the first connection
 	}
 	key, err := keyHex(ltk["Key"])
 	if err != nil {

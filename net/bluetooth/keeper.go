@@ -2,9 +2,12 @@ package bluetooth
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -129,6 +132,34 @@ func (h *Host) kick() {
 	}
 }
 
+// holdKeeper takes the initiator from autoconnect until the returned
+// release is called (Pair and Connect use it).
+func (h *Host) holdKeeper() (release func()) {
+	h.mu.Lock()
+	h.hold++
+	if h.hold == 1 {
+		h.holdDone = make(chan struct{})
+	}
+	cancel := h.cancelIni
+	h.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	h.initMu.Lock() // autoconnect has let go of the initiator
+	h.initMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			h.mu.Lock()
+			h.hold--
+			if h.hold == 0 {
+				close(h.holdDone)
+			}
+			h.mu.Unlock()
+		})
+	}
+}
+
 // keeper keeps bonded devices connected: the controller's accept list
 // holds the bonded addresses, and one LE Create Connection waits for
 // whichever of them advertises (a mouse does when it's moved).
@@ -136,7 +167,19 @@ func (h *Host) keeper(ctx context.Context) {
 	for ctx.Err() == nil {
 		var want []Addr
 		h.mu.Lock()
-		for a := range h.bonds {
+		if h.hold > 0 { // Pair or Connect has the initiator
+			done := h.holdDone
+			h.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+			}
+			continue
+		}
+		for a, b := range h.bonds {
+			if b.Classic() { // classic devices connect to us (page scan)
+				continue
+			}
 			connected := false
 			for _, c := range h.conns {
 				if c.Peer.B == a.B {
@@ -186,6 +229,7 @@ func sleep(ctx context.Context, d time.Duration) {
 
 func (h *Host) connectAcceptList(ctx context.Context, peers []Addr) (*Conn, error) {
 	h.initMu.Lock()
+	h.syncResolving(ctx, peers)
 	_, err := h.Command(ctx, OpLEClearAcceptList, nil)
 	for _, a := range peers {
 		if err != nil {
@@ -198,6 +242,73 @@ func (h *Host) connectAcceptList(ctx context.Context, peers []Addr) (*Conn, erro
 		return nil, err
 	}
 	return h.connect(ctx, nil)
+}
+
+// syncResolving puts the IRKs of the bonds among peers into the
+// controller's resolving list and turns address resolution on, so a
+// device that advertises from resolvable private addresses (phones, Apple
+// and many newer peripherals) matches its identity address on the accept
+// list. Runs with initMu held and no connection attempt pending; a
+// controller that refuses (no LL privacy, or a scan running) only loses
+// reconnection of such devices, so it is logged, not fatal.
+func (h *Host) syncResolving(ctx context.Context, peers []Addr) {
+	type entry struct {
+		a   Addr
+		irk [16]byte
+	}
+	var es []entry
+	var key strings.Builder
+	for _, a := range peers {
+		b := h.bondFor(a)
+		if b == nil || b.IRK == "" {
+			continue
+		}
+		v, err := hex.DecodeString(b.IRK)
+		if err != nil || len(v) != 16 {
+			continue
+		}
+		var e entry
+		e.a = a
+		copy(e.irk[:], v)
+		es = append(es, e)
+		fmt.Fprintf(&key, "%s/%s/%s;", a, a.TypeName(), b.IRK)
+	}
+	h.mu.Lock()
+	same := h.resolving == key.String()
+	h.mu.Unlock()
+	if same {
+		return
+	}
+	err := func() error {
+		if _, err := h.Command(ctx, OpLESetResolution, []byte{0}); err != nil {
+			return err
+		}
+		if _, err := h.Command(ctx, OpLEClearResolving, nil); err != nil {
+			return err
+		}
+		for _, e := range es {
+			p := make([]byte, 39) // identity type, identity, peer IRK, local IRK (zero: we use no privacy)
+			p[0] = e.a.typeByte()
+			copy(p[1:7], e.a.B[:])
+			copy(p[7:23], e.irk[:])
+			if _, err := h.Command(ctx, OpLEAddResolving, p); err != nil {
+				return err
+			}
+		}
+		if len(es) > 0 {
+			if _, err := h.Command(ctx, OpLESetResolution, []byte{1}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}()
+	if err != nil {
+		h.cfg.Logf("bluetooth: resolving list: %v (devices with private addresses won't reconnect)", err)
+		return
+	}
+	h.mu.Lock()
+	h.resolving = key.String()
+	h.mu.Unlock()
 }
 
 // attach makes a fresh connection useful: with a bond it encrypts, then
@@ -224,6 +335,7 @@ func (h *Host) attach(ctx context.Context, c *Conn, name string) error {
 	if err := h.setupHID(ctx, c, name); err != nil {
 		return err
 	}
+	c.watchBattery(ctx)
 	h.cfg.Logf("bluetooth: %s %s ready (%s)", c.Peer, name, c.hidLine())
 	return nil
 }
@@ -240,14 +352,17 @@ func (h *Host) Connect(ctx context.Context, peer Addr) error {
 	if c := h.connTo(peer); c != nil {
 		return nil
 	}
-	if b := h.bondFor(peer); b != nil {
+	if b := h.bondFor(peer); b != nil && b.Classic() {
+		return h.connectClassic(ctx, peer)
+	} else if b != nil {
 		if a, err := b.address(); err == nil {
 			peer = a
 		}
 	} else {
 		return fmt.Errorf("bluetooth: %s isn't bonded (bt pair %s)", peer, peer)
 	}
-	h.kick()
+	release := h.holdKeeper()
+	defer release()
 	c, err := h.connect(ctx, &peer)
 	if err != nil {
 		return err
@@ -260,18 +375,27 @@ func (h *Host) Connect(ctx context.Context, peer Addr) error {
 }
 
 // Pair connects to peer (advertising and in pairing mode), pairs, saves
-// the bond and sets the device up.
-func (h *Host) Pair(ctx context.Context, peer Addr, name string) (*Bond, error) {
+// the bond and sets the device up. agent shows or asks for a passkey or
+// a number to compare (nil: Just Works only).
+func (h *Host) Pair(ctx context.Context, peer Addr, name string, agent Agent) (*Bond, error) {
+	h.mu.Lock()
+	seen := h.adv[peer]
+	classic := seen != nil && seen.Classic
+	h.mu.Unlock()
+	if classic {
+		return h.PairClassic(ctx, peer, name, agent)
+	}
 	if c := h.connTo(peer); c != nil {
 		c.Disconnect(ctx)
 		sleep(ctx, 500*time.Millisecond)
 	}
-	h.kick()
+	release := h.holdKeeper()
+	defer release()
 	c, err := h.connect(ctx, &peer)
 	if err != nil {
 		return nil, err
 	}
-	b, err := c.Pair(ctx)
+	b, err := c.Pair(ctx, agent)
 	if err != nil {
 		c.Disconnect(ctx)
 		return nil, err
@@ -293,6 +417,7 @@ func (h *Host) Pair(ctx context.Context, peer Addr, name string) (*Bond, error) 
 	if err := h.setupHID(ctx, c, name); err != nil {
 		return b, fmt.Errorf("paired, but HID: %w", err)
 	}
+	c.watchBattery(ctx)
 	h.cfg.Logf("bluetooth: paired with %s %s (%s)", c.Peer, name, c.hidLine())
 	return b, serr
 }

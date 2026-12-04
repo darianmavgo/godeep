@@ -1,9 +1,11 @@
 package sh
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
 	"strconv"
@@ -21,7 +23,8 @@ import (
 const defaultBonds = "GODEEPDATA:godeep/bt/bonds.json"
 
 const btUsage = `usage: bt [status | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
-          forget ADDR | bonds | load [VOLUME:PATH] | import ADDR VOLUME:PATH]`
+          forget ADDR | bonds | load [VOLUME:PATH] | import ADDR VOLUME:PATH]
+  scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)`
 
 func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	h, err := findBluetooth(env)
@@ -87,16 +90,31 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if name == "" {
 			name = btNameFromScan(h, a)
 		}
-		fmt.Fprintf(out, "pairing with %s (%s); put it in pairing mode if it isn't...\n", a, a.TypeName())
+		how := a.TypeName()
+		for _, adv := range h.LastScan() {
+			if adv.Addr.B == a.B && adv.Classic {
+				how = "BR/EDR"
+			}
+		}
+		fmt.Fprintf(out, "pairing with %s (%s); put it in pairing mode if it isn't...\n", a, how)
 		pctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		b, err := h.Pair(pctx, a, name)
+		b, err := h.Pair(pctx, a, name, btAgent{env: env, out: out})
 		if b != nil {
-			kind := "legacy"
-			if b.SC {
+			kind := "LE legacy"
+			switch {
+			case b.Classic() && b.SC:
+				kind = "BR/EDR Secure Connections"
+			case b.Classic():
+				kind = "BR/EDR"
+			case b.SC:
 				kind = "LE Secure Connections"
 			}
-			fmt.Fprintf(out, "paired with %s %s (%s, Just Works)\n", b.Addr, b.Name, kind)
+			how := "Just Works"
+			if b.Auth {
+				how = "authenticated"
+			}
+			fmt.Fprintf(out, "paired with %s %s (%s, %s)\n", b.Addr, b.Name, kind, how)
 		}
 		return err
 	case "connect":
@@ -129,6 +147,9 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			sc := "legacy"
 			if b.SC {
 				sc = "SC"
+			}
+			if b.Auth {
+				sc += "+auth"
 			}
 			fmt.Fprintf(out, "%s %-6s %-6s %-12s %s\n", b.Addr, b.AddrType, sc, b.From, b.Name)
 		}
@@ -173,6 +194,50 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		return nil
 	}
 	return errors.New(btUsage)
+}
+
+// btAgent answers pairing on the terminal: it shows passkeys and asks
+// for confirmation or a passkey there.
+type btAgent struct {
+	env Env
+	out io.Writer
+}
+
+func (a btAgent) DisplayPasskey(peer bluetooth.Addr, k uint32) {
+	fmt.Fprintf(a.out, "type %06d on %s, then Enter\n", k, peer)
+}
+
+func (a btAgent) Confirm(ctx context.Context, peer bluetooth.Addr, n uint32) (bool, error) {
+	fmt.Fprintf(a.out, "does %s show %06d? [y/n] ", peer, n)
+	line, err := a.line(ctx)
+	if err != nil {
+		return false, err
+	}
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y"), nil
+}
+
+func (a btAgent) EnterPasskey(ctx context.Context, peer bluetooth.Addr) (uint32, error) {
+	fmt.Fprintf(a.out, "passkey %s shows: ", peer)
+	line, err := a.line(ctx)
+	if err != nil {
+		return 0, err
+	}
+	k, err := strconv.ParseUint(strings.TrimSpace(line), 10, 32)
+	if err != nil || k > 999999 {
+		return 0, fmt.Errorf("bt: %q is not a six-digit passkey", strings.TrimSpace(line))
+	}
+	return uint32(k), nil
+}
+
+func (a btAgent) line(ctx context.Context) (string, error) {
+	if a.env.In != nil {
+		r := bufio.NewReader(a.env.In)
+		return r.ReadString('\n')
+	}
+	if a.env.TTY == nil {
+		return "", errors.New("bt: no terminal to ask on")
+	}
+	return a.env.TTY.ReadLine(ctx)
 }
 
 // findBluetooth is the first Bluetooth host among the devices.

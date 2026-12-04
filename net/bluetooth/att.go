@@ -72,10 +72,10 @@ func (c *Conn) attIn(p []byte) {
 		}
 		handle := binary.LittleEndian.Uint16(p[1:])
 		c.mu.Lock()
-		fn := c.notify
+		fn := c.notify[handle]
 		c.mu.Unlock()
 		if fn != nil {
-			fn(handle, p[3:])
+			fn(p[3:])
 		}
 		if op == attIndicate {
 			c.h.later(func(ctx context.Context) { c.send(ctx, cidATT, []byte{attConfirm}) })
@@ -176,10 +176,13 @@ func (c *Conn) Write(ctx context.Context, handle uint16, value []byte) error {
 	return err
 }
 
-// OnNotify sets the handler for notifications and indications. It runs on
-// the reader and must not block.
-func (c *Conn) OnNotify(fn func(handle uint16, value []byte)) {
+// OnNotify sets the handler for notifications and indications of the
+// attribute handle. It runs on the reader and must not block.
+func (c *Conn) OnNotify(handle uint16, fn func(value []byte)) {
 	c.mu.Lock()
-	c.notify = fn
+	if c.notify == nil {
+		c.notify = map[uint16]func([]byte){}
+	}
+	c.notify[handle] = fn
 	c.mu.Unlock()
 }

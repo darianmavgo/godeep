@@ -150,3 +150,34 @@ func TestParseEvent(t *testing.T) {
 		t.Error("truncated event accepted")
 	}
 }
+
+func TestParseBlueZInfoClassic(t *testing.T) {
+	info := []byte(`[General]
+Name=Magic Keyboard
+Class=0x002540
+SupportedTechnologies=BR/EDR;
+Trusted=true
+
+[LinkKey]
+Key=0F0E0D0C0B0A09080706050403020100
+Type=5
+PINLength=0
+`)
+	b, err := ParseBlueZInfo("04:4b:ed:00:11:22", info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.Classic() || b.Addr != "04:4B:ED:00:11:22" || b.Name != "Magic Keyboard" {
+		t.Errorf("identity: %+v", b)
+	}
+	if b.LinkKey != "0f0e0d0c0b0a09080706050403020100" || b.KeyType != 5 || !b.Auth || b.SC {
+		t.Errorf("key: %+v", b)
+	}
+	if k, err := b.key(); err != nil || k[0] != 0x0f {
+		t.Errorf("key(): %x, %v", k, err)
+	}
+	a, err := b.address()
+	if err != nil || a.Random {
+		t.Errorf("address: %v (random %v)", err, a.Random)
+	}
+}

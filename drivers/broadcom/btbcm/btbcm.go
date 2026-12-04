@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -111,7 +112,7 @@ func Driver(regs func(base uint64) mmio.Regs, board func() Board) dev.Driver {
 		}
 		c := &ctl{fn: fn, board: b, logf: d.Logf}
 		if err := c.probe(ctx, regs); err != nil {
-			return err
+			return err // buffers stay allocated: the chip may still write them
 		}
 		defer c.free()
 		if !d.Proc.Go(c.poll) {
@@ -200,11 +201,61 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // probe resets the function, sets up its windows, reads the OTP, boots the
 // firmware and starts RTI (bcm4377_probe).
+//
+// The 12-03 native boot faulted on the first BAR2 read (BAR0 had worked),
+// cause unknown. So BAR2 is read with faults caught first, the result is
+// logged, and when it faults the probe runs once more without the FLR and
+// with a longer wait before it gives up.
 func (c *ctl) probe(ctx context.Context, regs func(uint64) mmio.Regs) error {
-	if err := c.flr(ctx); err != nil {
-		c.logf("btbcm: function reset: %v; continuing", err)
+	err := c.probeOnce(ctx, regs, true, 100*time.Millisecond)
+	if !errors.Is(err, errBAR2) {
+		return err
 	}
-	if err := sleep(ctx, 100*time.Millisecond); err != nil { // the BARs crash the chip if touched sooner
+	c.logf("%v; trying again without the function reset", err)
+	return c.probeOnce(ctx, regs, false, 500*time.Millisecond)
+}
+
+var errBAR2 = errors.New("btbcm: BAR2 faults")
+
+// read32 reads one register, returning a bus fault (godeep turns it into a
+// panic in this goroutine) as an error instead of dying.
+func read32(r mmio.Regs, off uint64) (v uint32, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%v", p)
+		}
+	}()
+	return r.Read32(off), nil
+}
+
+// checkBAR2 reads a few BAR2 offsets, up to the boot registers, and says
+// which fault.
+func (c *ctl) checkBAR2() error {
+	var lines []string
+	bad := false
+	for _, off := range []uint64{0, 0x1000, 0x100000, 0x200000, bar2Bootstage, bar2RTIStatus} {
+		v, err := read32(c.bar2, off)
+		if err != nil {
+			bad = true
+			lines = append(lines, fmt.Sprintf("%#x: fault", off))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%#x: %#x", off, v))
+	}
+	c.logf("btbcm: BAR2 reads %s", strings.Join(lines, ", "))
+	if bad {
+		return errBAR2
+	}
+	return nil
+}
+
+func (c *ctl) probeOnce(ctx context.Context, regs func(uint64) mmio.Regs, reset bool, wait time.Duration) error {
+	if reset {
+		if err := c.flr(ctx); err != nil {
+			c.logf("btbcm: function reset: %v; continuing", err)
+		}
+	}
+	if err := sleep(ctx, wait); err != nil { // the BARs crash the chip if touched sooner
 		return err
 	}
 	// memory, bus master, and INTx off (this driver polls; Linux uses MSI)
@@ -234,8 +285,13 @@ func (c *ctl) probe(ctx context.Context, regs func(uint64) mmio.Regs) error {
 	}
 	c.logf("btbcm: BCM4387 stepping %s, module vendor %s, board %s (BAR0 %#x+%#x, BAR2 %#x+%#x)", c.stepping, c.vendor, c.board.Type,
 		c.fn.BARs[0].CPU, c.fn.BARs[0].Size, c.fn.BARs[2].CPU, c.fn.BARs[2].Size)
-	if err := c.allocate(); err != nil {
+	if err := c.checkBAR2(); err != nil {
 		return err
+	}
+	if c.xfer[0] == nil {
+		if err := c.allocate(); err != nil {
+			return err
+		}
 	}
 	if err := c.boot(ctx); err != nil {
 		return err
