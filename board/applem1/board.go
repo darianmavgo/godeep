@@ -182,6 +182,11 @@ func NewBoard() kernel.Board {
 			b.Info += fmt.Sprintf("; SAFE MODE (godeep.safe): screen, keyboard, USB-C networking; %d devices off (enable lists them)", len(off))
 			blog("board: safe mode\n")
 		}
+		if bootArg(root, smpProbeArg) { // smpprobe.go
+			b.Autorun = SMPProbeAutorun
+			b.Info += "; SMP PROBE (" + smpProbeArg + "): probe smp, selftest SMP, then reboot"
+			blog("board: smp probe\n")
+		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root)
 		b.Info += "; " + irqInfo

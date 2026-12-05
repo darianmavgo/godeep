@@ -229,6 +229,7 @@ func Boot(ctx context.Context, b Board) error {
 	if b.LogLabel != "" {
 		saver = &logSaver{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, crash: crash}
 		startLogd(ctx, tab, saver)
+		env.SaveLog = saver.save
 		cd := &confd{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, clock: clockOf(env)}
 		if pn, ok := env.Net.(*cap.PendingNet); ok {
 			cd.net = pn

@@ -176,13 +176,19 @@ func kbdlight(_ context.Context, env Env, _ *proc.Proc, args []string) error {
 	return errors.New("no keyboard backlight on this board")
 }
 
-func reboot(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
+func reboot(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 	if env.NoPower {
 		return errors.New("not permitted")
 	}
 	for _, s := range env.Dev.List() {
 		if r, ok := s.Service.(dev.Rebooter); ok {
 			fmt.Fprintf(env.out(), "rebooting via %s\n", s.Name)
+			if env.SaveLog != nil { // a reset skips logd's next save
+				if env.Log != nil {
+					env.Log.Printf("reboot: via %s", s.Name)
+				}
+				env.SaveLog(ctx)
+			}
 			r.Reboot()
 			time.Sleep(time.Second)
 			return errors.New("still running a second after the reset request")

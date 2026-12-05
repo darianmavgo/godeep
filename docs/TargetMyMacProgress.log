@@ -1146,3 +1146,16 @@ Fixes from the 12-04 native boot log (log.txt, same as log.prev.txt). Every one 
 - Not fixed: Wi-Fi. brcmfmac's msgbuf message types and doorbell don't match Linux (e.g. its MsgEvent 0x0c is IOCTL_CMPLT, MsgRxBufPost 0x0d is EVENT_BUF_POST; no IOCTLRESP_BUF_POST; doorbell to H2D_RING_DB, Linux uses H2D_MAILBOX_0), so the first ioctl (clmload) can't complete. Needs a port of Linux msgbuf.c and pcie.c's ring code.
 - Tested: make test (nofakes, vet, all host tests); isp, pci, audio, proc, sdhci -race -count=20..50; make kernel BOARD=applem1 and BOARD=virt.
 
+=== 2026-12-04T20:29:22-0500 ===
+SMP probe for the Mac: one boot walks SMP on step by step and saves each step to disk before taking it. Code only, not booted yet.
+- Why: `enable smp` blacks the screen and the Mac reboots ~3 s later (user, 12-04). That is a hardware reset: the watchdog is 30 s and godeep.Exit powers off (SMC off1), it doesn't reboot. NOGC=1 changed nothing, so the 12-01 theory (first GC's stop-the-world waiting on a core) is out. The board's blog lines go to pstore and the screen only, never to log.txt, and Omarchy overwrites pstore, so no crashed boot ever said how far it got.
+- dev.Prober + shell `probe FEATURE`: every step is printed to the kernel log and saved with logd (new sh.Env.SaveLog) before it runs; refuses to start without the log disk. `reboot` now saves the log first.
+- board/applem1 smpprobe.go: release each core alone (line before, line after with its last bring-up step; cores named E/P and cluster from MPIDR), park 3 s, then GOMAXPROCS 2..n one at a time with a GC after each, then two GCs on all. startSMP takes a report hook; finishSMP's runtime hooks split into smpHooks.
+- godeep.smpprobe: autorun is only sleep 5, probe smp, lsdev idle smp, selftest SMP, reboot, so the Mac returns to Omarchy by itself; read `grep 'probe smp' /mnt/godeepdata/godeep/log.txt`.
+- Tested: make test, apps/sh -race -count=50, make kernel (virt, applem1). Not tested on the Mac: needs `make native BOOTARGS=godeep.smpprobe REBOOT=1`.
+
+=== 2026-12-04T20:39:14-0500 ===
+SMP probe, first native boot (make native BOOTARGS=godeep.smpprobe REBOOT=1, 12-04 20:32). The boot choice worked: asahi-bless --next --set-boot godeep ran at 20:32:23, godeep booted and logd wrote log.txt at 20:32:54. The Mac then reset by itself and the one-shot --next was used up, so it came back to Omarchy (the default), which looked like godeep never booted.
+- Result: the last saved line is 'probe smp: core 0x1 (slot 1, E-core, cluster 0): releasing (cpu-release-addr 0x10004a3c268)', with no line after it. Releasing the first secondary core resets the Mac. The core never reached a bring-up step that it reports back, so the fault happens in the hand-off itself or at the very start of secondaryEntry, before any Go code runs.
+- Same boot, unrelated to SMP: bt0 BAR2 still faults at the new address 0x5c1000000 (the Linux layout), so the BAR address was not the cause; dcp0 and sio fail with 'endpoint wants a buffer but no DMA allocator'; mmc0 'not an SD card' with an empty slot.
+

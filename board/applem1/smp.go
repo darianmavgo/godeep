@@ -145,7 +145,7 @@ func smpDefault(root *fdt.Node) {
 	start, limit, why := smpPolicy(fdt.Bootargs(root), prevBootLog())
 	smpHold = fdt.HasArg(fdt.Bootargs(root), "godeep.smp.hold")
 	if start {
-		startSMP(root, limit)
+		startSMP(root, limit, nil)
 		return
 	}
 	if why == "" {
@@ -159,8 +159,10 @@ var smpStarted atomic.Bool
 
 // startSMP releases the parked cores (at most limit cores in all, the
 // boot core included; 0: all) and sets GOMAXPROCS to match. It runs once,
-// at boot or from `enable smp`; later calls do nothing.
-func startSMP(root *fdt.Node, limit int) {
+// at boot or from `enable smp`; later calls do nothing. report, if not
+// nil, is called before each core's release and with how far it got
+// (probe smp saves each to disk before the next step).
+func startSMP(root *fdt.Node, limit int, report func(string)) {
 	if root == nil || !smpStarted.CompareAndSwap(false, true) {
 		return
 	}
@@ -198,6 +200,9 @@ func startSMP(root *fdt.Node, limit int) {
 		if c.release == 0 {
 			failed = append(failed, fmt.Sprintf("%#x: no release address", c.aff))
 			continue
+		}
+		if report != nil {
+			report(fmt.Sprintf("core %#x (slot %d, %s): releasing (cpu-release-addr %#x)", c.aff, n, coreKind(c.aff), c.release))
 		}
 		blog("smp: core ")
 		blogHex(c.aff)
@@ -237,6 +242,9 @@ func startSMP(root *fdt.Node, limit int) {
 			blog(": up\n")
 		} else {
 			blog(": didn't start\n")
+		}
+		if report != nil {
+			report(fmt.Sprintf("core %#x: %s (last step seen: %s)", c.aff, map[bool]string{true: "up, parked", false: "DIDN'T START"}[alive], smpStepName(seen)))
 		}
 		if !alive {
 			// it may still come up later and wait on its slot: leave the
@@ -292,10 +300,7 @@ var (
 // finishSMP hands the released cores to the scheduler: Ms on them,
 // GOMAXPROCS = cores, the hang monitor on.
 func finishSMP() {
-	godeep.ProcID = procID
-	godeep.Task = task
-	godeep.Wake = wake
-	startWatch()
+	smpHooks()
 	blog("smp: GOMAXPROCS ")
 	blogDec(uint64(smpAliveN))
 	blog("\n")
@@ -306,6 +311,25 @@ func finishSMP() {
 	}
 	setSMPInfo(info)
 	close(smpUp)
+}
+
+// smpHooks gives the runtime the board's per-core functions, so a larger
+// GOMAXPROCS can start Ms on the released cores.
+func smpHooks() {
+	godeep.ProcID = procID
+	godeep.Task = task
+	godeep.Wake = wake
+	startWatch()
+}
+
+// coreKind names an M1 Pro core by its MPIDR (this Mac's /cpus: 0x0 and
+// 0x1 are icestorm E-cores, 0x101xx and 0x102xx firestorm P-cores in
+// clusters 1 and 2).
+func coreKind(aff uint64) string {
+	if aff>>16&0xff == 0 {
+		return fmt.Sprintf("E-core, cluster %d", aff>>8&0xff)
+	}
+	return fmt.Sprintf("P-core, cluster %d", aff>>8&0xff)
 }
 
 // smpDead marks slots whose core didn't start: Task skips them.

@@ -494,5 +494,15 @@ type Feature interface {
 	Enable(ctx context.Context) error
 }
 
+// Prober is a Feature that can be turned on one step at a time, for one
+// whose failure resets the machine (the Mac's cores): Probe calls step with
+// each step before taking it, and step returns once that line is saved
+// where the next boot can read it (the kernel log on disk), so the last
+// saved line names the step that reset the machine. A step error stops
+// the probe.
+type Prober interface {
+	Probe(ctx context.Context, step func(msg string) error) error
+}
+
 // Features is the service of a board device that offers Features.
 type Features interface{ Features() []Feature }

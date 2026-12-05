@@ -224,7 +224,7 @@ func (smpFeature) Enable(ctx context.Context) error {
 		return nil
 	}
 	blog("smp: start (enable smp)\n")
-	startSMP(bootRoot, 0)
+	startSMP(bootRoot, 0, nil)
 	blog("smp: " + SMPInfo() + "\n")
 	return nil
 }
