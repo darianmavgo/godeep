@@ -215,6 +215,9 @@ func Boot(ctx context.Context, b Board) error {
 	} else {
 		env.Clock = &wallClock{mgr: mgr}
 	}
+	if env.FS != nil && env.Clock != nil {
+		env.FS.SetClock(env.Clock.Now) // FAT dates files by the wall clock
+	}
 	if con.Input != nil {
 		wireHostClipboard(ctx, tab, env.Net, con.Input)
 		if owner, ok := con.Input.(interface{ SetLineOwner(func() bool) }); ok && env.TTY != nil {

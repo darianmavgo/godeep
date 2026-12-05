@@ -21,7 +21,7 @@ type watch struct {
 	exts  []string // file extensions that count (.go, .s, …)
 	skip  []string // directories never looked in
 	build func(r *Run) error
-	start func(r *Run) *exec.Cmd // the program to (re)start; nil: none (gd hot boots the VM in build)
+	start func(r *Run) *exec.Cmd // the program to (re)start; nil: none (godev hot boots the VM in build)
 }
 
 func init() {
@@ -86,7 +86,6 @@ func init() {
 		})
 	}
 }
-
 
 // hotLoop builds, starts, and does it again on every change until ^C.
 func hotLoop(r *Run, w watch) error {
@@ -179,7 +178,7 @@ func hasExt(p string, exts []string) bool {
 }
 
 // startClipd runs the clipboard bridge for the session unless something
-// already listens on :5641. It ends with gd.
+// already listens on :5641. It ends with godev.
 func startClipd(r *Run) {
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:5641", 200*time.Millisecond); err == nil {
 		c.Close()

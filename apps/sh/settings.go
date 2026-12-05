@@ -252,9 +252,9 @@ func namespaceWhat(ns string) string {
 	case ns == settings.ConfigFiles:
 		return "config files (settings put, godeep.conf, rc)"
 	case ns == settings.DevBuild:
-		return "dev tool variables (gd config, gd vars)"
+		return "dev tool variables (godev config, godev vars)"
 	case ns == settings.DevSSH:
-		return "dev SSH keys and known_hosts (gd keys, gd ssh)"
+		return "dev SSH keys and known_hosts (godev keys, godev ssh)"
 	case strings.HasPrefix(ns, settings.Package("")):
 		return "package " + strings.TrimPrefix(ns, settings.Package(""))
 	}

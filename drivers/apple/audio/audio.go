@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"godeep/drivers/apple/gpio"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,9 +42,10 @@ type I2CBus interface {
 
 // I2CConfig identifies an I2C codec's parent bus, 7-bit address, and TDM slot.
 type I2CConfig struct {
-	Bus  string
-	Addr byte
-	Slot uint8
+	Bus   string
+	Addr  byte
+	Slot  uint8
+	Reset *gpio.Pin // reset-gpios, if the node has one (CS42L84)
 }
 
 // ---- TI TAS2764 Speaker Amplifier (Linux sound/soc/codecs/tas2764.c) ----
@@ -140,98 +142,66 @@ func (t *TAS2764) Devices() []string {
 	return []string{fmt.Sprintf("TI TAS2764 @%#02x (slot %d): %s, atten -%d.%d dB", t.addr, t.slot, st, vol/2, (vol%2)*5)}
 }
 
-// ---- Cirrus Logic CS42L84 Headphone Codec (Asahi sound/soc/codecs/cs42l84.c) ----
+// ---- Cirrus Logic CS42L84 Headphone Codec (Linux sound/soc/codecs/cs42l84.c) ----
+//
+// 16-bit register addresses, 8-bit values (regmap reg_bits 16). Only the
+// probe is ported: release reset, identify the chip. Plug detection,
+// volume and the ASP (the I2S link) are not, so no headphone audio yet.
+// The 12-04 native boot timed out at the first byte: the reset line
+// (reset-gpios, nub GPIO 4 on this Mac) was never released.
 
 const (
-	csRegDevID0   = 0x00 // 0x42
-	csRegDevID1   = 0x01 // 0x84
-	csRegPwrCtl   = 0x10
-	csRegASPCtl   = 0x20
-	csRegHPVolL   = 0x30
-	csRegHPVolR   = 0x31
-	csRegJackStat = 0x40 // bit 0 = jack inserted
+	csRegDevID = 0x0000 // 3 bytes: chip ID 0x42a84 in the top 20 bits
+	csRegRevID = 0x73fe
+	csChipID   = 0x42a84
+	csBootTime = 3 * time.Millisecond // CS42L84_BOOT_TIME_US
+	gpioActLow = 1                    // GPIO_ACTIVE_LOW in a binding's flags
 )
 
-// CS42L84 drives the Cirrus Logic CS42L84 headphone jack codec over I2C.
+// I2CBus16 is the raw I2C a 16-bit-register codec needs
+// (drivers/apple/i2c.Bus).
+type I2CBus16 interface {
+	ReadRaw16(ctx context.Context, addr byte, reg uint16, n int) ([]byte, error)
+	Write(ctx context.Context, addr byte, data []byte) error
+}
+
+// CS42L84 is an identified Cirrus Logic CS42L84 headphone jack codec.
 type CS42L84 struct {
-	mu      sync.Mutex
-	bus     I2CBus
-	addr    byte
-	devID   uint16
-	volume  byte
-	plugged bool
+	bus   I2CBus16
+	addr  byte
+	devID uint32
+	rev   byte
 }
 
 // NewCS42L84 wraps a CS42L84 codec on bus at addr.
-func NewCS42L84(bus I2CBus, addr byte) *CS42L84 {
-	return &CS42L84{bus: bus, addr: addr, volume: 0x20}
+func NewCS42L84(bus I2CBus16, addr byte) *CS42L84 { return &CS42L84{bus: bus, addr: addr} }
+
+// DeviceID decodes cirrus_read_device_id's three bytes.
+func DeviceID(b []byte) uint32 {
+	return uint32(b[0])<<12 | uint32(b[1])<<4 | uint32(b[2])>>4
 }
 
-// Init reads the codec device ID, configures 32-bit I2S ASP mode, and checks jack state.
+// Init identifies the codec (cs42l84_i2c_probe; reset already released).
 func (c *CS42L84) Init(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	id, err := c.bus.ReadRaw(ctx, c.addr, csRegDevID0, 2)
+	id, err := c.bus.ReadRaw16(ctx, c.addr, csRegDevID, 3)
 	if err != nil {
-		return err
+		return fmt.Errorf("cs42l84: device ID: %w", err)
 	}
-	if len(id) == 2 {
-		c.devID = uint16(id[0])<<8 | uint16(id[1])
+	if c.devID = DeviceID(id); c.devID != csChipID {
+		return fmt.Errorf("cs42l84: device ID %#x, want %#x", c.devID, csChipID)
 	}
-	if err := c.bus.Write(ctx, c.addr, []byte{csRegASPCtl, 0x03}); err != nil { // I2S 32-bit
-		return err
+	rev, err := c.bus.ReadRaw16(ctx, c.addr, csRegRevID, 1)
+	if err != nil {
+		return fmt.Errorf("cs42l84: revision: %w", err)
 	}
-	if err := c.bus.Write(ctx, c.addr, []byte{csRegHPVolL, c.volume}); err != nil {
-		return err
-	}
-	if err := c.bus.Write(ctx, c.addr, []byte{csRegHPVolR, c.volume}); err != nil {
-		return err
-	}
-	if js, err := c.bus.ReadRaw(ctx, c.addr, csRegJackStat, 1); err == nil && len(js) == 1 {
-		c.plugged = js[0]&1 != 0
-	}
+	c.rev = rev[0]
 	return nil
 }
 
-// JackInserted polls the live headphone jack detect bit.
-func (c *CS42L84) JackInserted(ctx context.Context) (bool, error) {
-	js, err := c.bus.ReadRaw(ctx, c.addr, csRegJackStat, 1)
-	if err != nil || len(js) < 1 {
-		return false, err
-	}
-	ins := js[0]&1 != 0
-	c.mu.Lock()
-	c.plugged = ins
-	c.mu.Unlock()
-	return ins, nil
-}
-
-// SetVolume sets stereo headphone output attenuation (0..100%).
-func (c *CS42L84) SetVolume(ctx context.Context, pct int) error {
-	pct = max(0, min(100, pct))
-	v := byte((100 - pct) * 2)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err := c.bus.Write(ctx, c.addr, []byte{csRegHPVolL, v}); err != nil {
-		return err
-	}
-	if err := c.bus.Write(ctx, c.addr, []byte{csRegHPVolR, v}); err != nil {
-		return err
-	}
-	c.volume = v
-	return nil
-}
-
-// Devices reports headphone codec status for lsdev.
+// Devices reports the codec for lsdev.
 func (c *CS42L84) Devices() []string {
-	c.mu.Lock()
-	id, plug, vol := c.devID, c.plugged, c.volume
-	c.mu.Unlock()
-	jack := "unplugged"
-	if plug {
-		jack = "headphones plugged"
-	}
-	return []string{fmt.Sprintf("Cirrus CS42L84 @%#02x (ID %#04x): %s, atten -%d.%d dB", c.addr, id, jack, vol/2, (vol%2)*5)}
+	return []string{fmt.Sprintf("Cirrus CS42L84 @%#02x (ID %#x, revision %#02x): identified; plug detection and playback not ported",
+		c.addr, c.devID, c.rev)}
 }
 
 // ---- Apple AOP PDM Microphone Array (RTKit over ASC) ----
@@ -356,8 +326,8 @@ func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{
 		tasDriver(CompatTAS2764),
 		tasDriver(CompatTAS2764Apple),
-		csDriver(CompatCS42L84),
-		csDriver(CompatCS42L84Apple),
+		csDriver(CompatCS42L84, regs),
+		csDriver(CompatCS42L84Apple, regs),
 		aopDriver(CompatAOPMic, regs),
 		aopDriver(CompatAOPMicApple, regs),
 	}
@@ -391,7 +361,7 @@ func tasDriver(compat string) dev.Driver {
 	}}
 }
 
-func csDriver(compat string) dev.Driver {
+func csDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 	return dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
 		c, ok := d.Config.(I2CConfig)
 		if !ok {
@@ -404,9 +374,23 @@ func csDriver(compat string) dev.Driver {
 		if err != nil {
 			return err
 		}
-		bus, ok := v.(I2CBus)
+		bus, ok := v.(I2CBus16)
 		if !ok {
-			return fmt.Errorf("cs42l84: %s does not implement raw I2C", c.Bus)
+			return fmt.Errorf("cs42l84: %s does not implement 16-bit register I2C", c.Bus)
+		}
+		if r := c.Reset; r != nil {
+			// Linux drives the line to logical 1 to run the codec and back
+			// to 0 on remove (cs42l84_i2c_probe/remove).
+			blk := gpio.Block{R: regs(r.Block)}
+			blk.Set(r.Pin, r.Flags&gpioActLow == 0)
+			defer blk.Set(r.Pin, r.Flags&gpioActLow != 0)
+			t := time.NewTimer(2 * csBootTime)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return ctx.Err()
+			case <-t.C:
+			}
 		}
 		codec := NewCS42L84(bus, c.Addr)
 		if err := codec.Init(ctx); err != nil {
@@ -441,7 +425,7 @@ func aopDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		rk := rtkit.New("aop-audio", mb, d.DMA, nil)
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Kill()
+				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
 			}
 		})
 		asc.StartCPU(regs(c.CPU))

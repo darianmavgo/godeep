@@ -30,7 +30,7 @@ func init() {
 			}
 			return sshTo(r, net.JoinHostPort(ip, "22"))
 		}
-		return errors.New("nothing to connect to: run gd macapp or gd parallels")
+		return errors.New("nothing to connect to: run godev macapp or godev parallels")
 	})
 	add("ssh-parallels", "ssh into the GoDeep VM in Parallels (CMD='lsdev net0': one command)", func(r *Run, _ []string) error {
 		ip, err := pdIP(r)

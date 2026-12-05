@@ -25,7 +25,7 @@ type Var struct {
 
 func lit(s string) func(*Run) string { return func(*Run) string { return s } }
 
-// varTable is every variable gd reads. gd config refuses names not here,
+// varTable is every variable godev reads. godev config refuses names not here,
 // so a typo is an error instead of a setting nothing reads.
 var varTable = []Var{
 	// building
@@ -177,7 +177,7 @@ func hostMemMB(r *Run) int {
 	return 0
 }
 
-// ---- gd vars, gd config ----
+// ---- godev vars, godev config ----
 
 func init() {
 	add("vars", "every variable, its value and where it came from", func(r *Run, _ []string) error {
@@ -201,7 +201,7 @@ func printVars(r *Run, docs bool) error {
 		return err
 	}
 	if r.vars.store != nil {
-		fmt.Printf("saved ones are in %s (namespace %s; gd config set NAME VALUE)\n",
+		fmt.Printf("saved ones are in %s (namespace %s; godev config set NAME VALUE)\n",
 			filepath.Join(hostdir.UserData(), settings.File), settings.DevBuild)
 	}
 	return nil
@@ -212,7 +212,7 @@ func configCmd(r *Run, args []string) error {
 	if st == nil {
 		return fmt.Errorf("this host has no data directory for godeep.db")
 	}
-	usage := fmt.Errorf("usage: gd config [list | get NAME | set NAME VALUE | unset NAME]")
+	usage := fmt.Errorf("usage: godev config [list | get NAME | set NAME VALUE | unset NAME]")
 	if len(args) == 0 || args[0] == "list" {
 		names := make([]string, 0, len(r.vars.saved))
 		for n := range r.vars.saved {
@@ -220,7 +220,7 @@ func configCmd(r *Run, args []string) error {
 		}
 		sort.Strings(names)
 		if len(names) == 0 {
-			fmt.Println("nothing saved: every variable has its default (gd vars)")
+			fmt.Println("nothing saved: every variable has its default (godev vars)")
 		}
 		for _, n := range names {
 			fmt.Printf("%s=%s\n", n, r.vars.saved[n])
@@ -232,7 +232,7 @@ func configCmd(r *Run, args []string) error {
 	}
 	name := args[1]
 	if _, ok := lookupVar(name); !ok {
-		return fmt.Errorf("no variable %s (gd vars lists them)", name)
+		return fmt.Errorf("no variable %s (godev vars lists them)", name)
 	}
 	switch {
 	case args[0] == "get" && len(args) == 2:

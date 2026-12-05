@@ -51,7 +51,8 @@ var pstoreRing atomic.Pointer[pstore.Ring]
 func NewBoard() kernel.Board {
 	stage(StageRuntime)
 	prevLog := prevBootLog()
-	ring := pstore.Open(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(PSTORE_BASE+BOOTLOG_SIZE))), PSTORE_SIZE-BOOTLOG_SIZE))
+	ring := pstore.Open(unsafe.Slice((*byte)(unsafe.Pointer(uintptr(PSTORE_RING))), PSTORE_BASE+PSTORE_SIZE-PSTORE_RING))
+	smplogRotate()
 	pstoreRing.Store(ring)
 	var root *fdt.Node
 	info := []string{}
@@ -116,6 +117,10 @@ func NewBoard() kernel.Board {
 		devices = append(devices, checkMemory(root))
 		bootRoot = root
 		blog("smp: start\n")
+		if smpDebug = bootArg(root, "godeep.smpdebug"); smpDebug {
+			blog("smp: debug (monitor panel on screen, watchdog off)\n")
+			startWatch()
+		}
 		smpDefault(root)
 		blog("smp: " + SMPInfo() + "\n")
 		devices = append(devices, SMPInfo())
@@ -187,6 +192,7 @@ func NewBoard() kernel.Board {
 		}
 	}
 	b.Devices = append(b.Devices, dev.Node{Name: "idle", Compatible: idleCompatible},
+		dev.Node{Name: "smp", Compatible: smpWatchCompatible},
 		dev.Node{Name: "features", Compatible: featuresCompatible})
 	if console != nil {
 		b.Devices = append(b.Devices, dev.Node{Name: "fbcon", Compatible: simplefb.DeviceCompatible, Config: console})

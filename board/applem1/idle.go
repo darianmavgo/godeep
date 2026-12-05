@@ -91,6 +91,7 @@ func idle(until int64) {
 		if retake != nil {
 			retake()
 		}
+		smpBeatAndWatch(core, nanotime())
 		wfe()
 		n++
 	}

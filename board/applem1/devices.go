@@ -22,6 +22,7 @@ import (
 	"godeep/drivers/apple/dp855"
 	"godeep/drivers/apple/dwc3"
 	"godeep/drivers/apple/fpwm"
+	"godeep/drivers/apple/gpio"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/mca"
@@ -247,7 +248,16 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				continue
 			}
 			n.Needs = append(n.Needs, fn.Parent.Name)
-			n.Config = audio.I2CConfig{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
+			ic := audio.I2CConfig{Bus: fn.Parent.Name, Addr: byte(fn.U32s("reg")[0])}
+			if refs, err := fn.Refs("reset-gpios", "#gpio-cells"); err == nil && len(refs) > 0 {
+				p, err := gpio.PinFromRef(refs[0])
+				if err != nil {
+					n.Config = fmt.Errorf("audio: %s reset-gpios: %w", fn.Path, err)
+					continue
+				}
+				ic.Reset = &p
+			}
+			n.Config = ic
 		case audio.CompatAOPMic, audio.CompatAOPMicApple:
 			if c, err := audio.AOPConfigFromFDT(fn); err != nil {
 				n.Config = err

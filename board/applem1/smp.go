@@ -143,6 +143,7 @@ func smpDefault(root *fdt.Node) {
 		return
 	}
 	start, limit, why := smpPolicy(fdt.Bootargs(root), prevBootLog())
+	smpHold = fdt.HasArg(fdt.Bootargs(root), "godeep.smp.hold")
 	if start {
 		startSMP(root, limit)
 		return
@@ -263,16 +264,45 @@ func startSMP(root *fdt.Node, limit int) {
 	}
 	atomic.StoreUint32(&smpN, n)
 	atomic.StoreUint32(&smpNext, 1)
+	smpAliveN, smpTotal, smpFailed = alive, len(cpus)+others, failed
+	if smpHold {
+		// godeep.smp.hold: the cores are up and parked (WFE, waiting
+		// for an M) but run no Go. If this boot is stable, bring-up is
+		// not the problem: `enable smp` then hands them Ms.
+		blog("smp: holding ")
+		blogDec(uint64(alive - 1))
+		blog(" cores parked (godeep.smp.hold)\n")
+		setSMPInfo(fmt.Sprintf("1 of %d cores running Go, %d more up and parked (godeep.smp.hold; `enable smp` runs Go on them)",
+			smpTotal, alive-1))
+		smpHeld.Store(true)
+		return
+	}
+	finishSMP()
+}
+
+// smpHold: godeep.smp.hold at boot (smpDefault).
+var (
+	smpHold   bool
+	smpHeld   atomic.Bool
+	smpAliveN uint32
+	smpTotal  int
+	smpFailed []string
+)
+
+// finishSMP hands the released cores to the scheduler: Ms on them,
+// GOMAXPROCS = cores, the hang monitor on.
+func finishSMP() {
 	godeep.ProcID = procID
 	godeep.Task = task
 	godeep.Wake = wake
+	startWatch()
 	blog("smp: GOMAXPROCS ")
-	blogDec(uint64(alive))
+	blogDec(uint64(smpAliveN))
 	blog("\n")
-	runtime.GOMAXPROCS(int(alive))
-	info := fmt.Sprintf("%d of %d cores", alive, len(cpus)+others)
-	if len(failed) > 0 {
-		info += fmt.Sprintf(" (%v)", failed)
+	runtime.GOMAXPROCS(int(smpAliveN))
+	info := fmt.Sprintf("%d of %d cores", smpAliveN, smpTotal)
+	if len(smpFailed) > 0 {
+		info += fmt.Sprintf(" (%v)", smpFailed)
 	}
 	setSMPInfo(info)
 	close(smpUp)

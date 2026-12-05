@@ -52,3 +52,31 @@ func TestConfigFromFDT(t *testing.T) {
 		t.Fatalf("mem64 %+v", w)
 	}
 }
+
+// TestPlaceOrderMatchesLinux places the Mac's bus 1 (BCM4387 Wi-Fi and
+// Bluetooth) the way Linux does on the same machine (lspci under Omarchy:
+// Wi-Fi BAR2 5c0000000, Bluetooth BAR2 5c1000000, Wi-Fi BAR0 5c1400000,
+// Bluetooth BAR0 5c1410000).
+func TestPlaceOrderMatchesLinux(t *testing.T) {
+	wlan, bt := &Function{Name: "wlan0"}, &Function{Name: "bt0"}
+	reqs := []barReq{ // scan order
+		{f: wlan, i: 0, size: 0x10000}, {f: wlan, i: 2, size: 0x1000000},
+		{f: bt, i: 0, size: 0x8000}, {f: bt, i: 2, size: 0x400000},
+	}
+	placeOrder(reqs)
+	a := &allocator{w: Window{Space: SpaceMem32, CPU: 0x5c0000000, PCI: 0xc0000000, Size: 0x40000000}, next: 0xc0000000}
+	want := []struct {
+		f   *Function
+		i   int
+		cpu uint64
+	}{{wlan, 2, 0x5c0000000}, {bt, 2, 0x5c1000000}, {wlan, 0, 0x5c1400000}, {bt, 0, 0x5c1410000}}
+	for k, r := range reqs {
+		addr, ok := a.alloc(r.size)
+		if !ok {
+			t.Fatalf("%s BAR%d didn't fit", r.f.Name, r.i)
+		}
+		if r.f != want[k].f || r.i != want[k].i || a.w.CPU+addr-a.w.PCI != want[k].cpu {
+			t.Errorf("#%d: %s BAR%d at %#x, want %s BAR%d at %#x", k, r.f.Name, r.i, a.w.CPU+addr-a.w.PCI, want[k].f.Name, want[k].i, want[k].cpu)
+		}
+	}
+}

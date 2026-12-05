@@ -146,7 +146,7 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 		rk := rtkit.New("smc", mb, nil, nil) // the SMC's buffers live in its SRAM
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Kill() // crashed: restart the driver
+				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag())) // logged, and the driver restarts
 			}
 		})
 		// As m1n1's rtkit_boot: set the CPU's run bit whatever it reads

@@ -4,6 +4,7 @@ package applem1
 
 import (
 	"runtime"
+	"runtime/godeep"
 	_ "unsafe"
 
 	"godeep/kernel/pgtable"
@@ -34,6 +35,7 @@ const tableArena = 0x4000
 //go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
 	fp_enable()
+	godeep.Env = runtimeEnv
 	blog("\nhwinit0\n") // after the entry code's letters (bootlog.go)
 	earlyScreen()       // stage 1, and the fault screen from here on
 

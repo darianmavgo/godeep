@@ -64,6 +64,14 @@ func tables_sync()
 // (make native BOOTARGS=godeep.testfault=N). 0: off.
 var testFaultAt int
 
+// earlyBootargs is /chosen/bootargs, a slice of the device-tree copy
+// (which stays in place), from Hwinit0 on.
+var earlyBootargs []byte
+
+// runtimeEnv is godeep.Env: GODEBUG=..., GOTRACEBACK=... among the boot
+// arguments become the runtime's environment (bootenv.go).
+func runtimeEnv() []string { return bootEnv(string(earlyBootargs)) }
+
 // testFaultAddr is above both the boot tables and the final tables' Limit.
 const testFaultAddr = 0x3ff_dead_0000
 
@@ -132,6 +140,7 @@ func earlyScreen() {
 		uartIsApple = true
 	}
 	testFaultAt = parseTestFault(e.Bootargs)
+	earlyBootargs = e.Bootargs
 	if len(e.Bootargs) > 0 {
 		blog("bootargs: ")
 		blog(unsafe.String(unsafe.SliceData(e.Bootargs), len(e.Bootargs)))

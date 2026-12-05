@@ -10,6 +10,6 @@
 #
 # The log is append-only: entries are never edited (append a correction),
 # parts never renamed or deleted; tools/githooks/pre-commit runs --check.
-# The work is done in Go: cmd/gd progress.go (PROGRESS_LOG_LIMIT: part size).
+# The work is done in Go: cmd/godev progress.go (PROGRESS_LOG_LIMIT: part size).
 cd "$(dirname "$0")/.." || exit 1
-exec go run ./cmd/gd progress "$@"
+exec go run ./cmd/godev progress "$@"

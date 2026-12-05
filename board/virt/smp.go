@@ -215,7 +215,9 @@ func startSMP() {
 	godeep.ProcID = procID
 	godeep.Task = task
 	godeep.Wake = wake
-	godeep.Preempt = sendPreempt
+	if !macSched { // the Mac has no preemption IPI
+		godeep.Preempt = sendPreempt
+	}
 	runtime.GOMAXPROCS(int(n))
 	info := fmt.Sprintf("%d cores", n)
 	if len(failed) > 0 {
