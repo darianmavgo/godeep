@@ -109,21 +109,45 @@ func init() {
 		return r.Go(nil, "run", "./tools/mkimage", "-ram", boardOf(r).ramBase, "-o", r.imagePath(n), r.kernelPath(n))
 	})
 
-	add("hosted", "bin/GOOS-GOARCH/godeep-hosted for this host", func(r *Run, _ []string) error {
-		return r.Go(nil, "build", "-o", hostBin()+"/godeep-hosted"+exe(runtime.GOOS), "./cmd/godeep-hosted")
+	add("hosted", "bin/GOOS-GOARCH/godeep for this host", func(r *Run, _ []string) error {
+		return r.Go(nil, "build", "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep-hosted")
 	})
 
-	add("macapp", "run godeep as an ordinary program here (sshd on 127.0.0.1:$SSH_PORT); on macOS also bin/darwin-*/GoDeep.app", func(r *Run, _ []string) error {
+	add("macapp", "run godeep as an ordinary program here (sshd on 127.0.0.1:$SSH_PORT); on macOS also bin/darwin-*/GoDeep.app and godeep.dmg", func(r *Run, _ []string) error {
 		if err := r.Need("keys", "hosted"); err != nil {
 			return err
 		}
-		bin := hostBin() + "/godeep-hosted" + exe(runtime.GOOS)
+		bin := hostBin() + "/godeep" + exe(runtime.GOOS)
 		if runtime.GOOS == "darwin" {
 			if err := macApp(r, bin); err != nil {
 				return err
 			}
+			if err := macDMG(r); err != nil {
+				return err
+			}
 		}
 		return r.Cmd(nil, r.Path(bin))
+	})
+
+	add("dmg", "bin/darwin-GOARCH/godeep.dmg installer image (macOS host)", func(r *Run, _ []string) error {
+		if runtime.GOOS != "darwin" {
+			return fmt.Errorf("dmg: creating godeep.dmg requires macOS (hdiutil)")
+		}
+		if err := r.Need("keys", "hosted"); err != nil {
+			return err
+		}
+		if err := macApp(r, hostBin()+"/godeep"); err != nil {
+			return err
+		}
+		return macDMG(r)
+	})
+
+	add("omarchy-pkg", "Arch/Omarchy pacman package (bin/linux-GOARCH/godeep-*.pkg.tar.gz)", func(r *Run, _ []string) error {
+		arch := r.V("ARCH")
+		if arch == "" {
+			arch = "arm64"
+		}
+		return buildArchPkg(r, arch)
 	})
 
 	add("gofar", "bin/GOOS-GOARCH/gofar for this host (CGO_ENABLED=0)", func(r *Run, _ []string) error {
@@ -143,7 +167,7 @@ func init() {
 		return dist(r, []string{"logrecv", "qlink"}, []string{"tools/install-windows-debug.ps1"})
 	})
 
-	add("everywhere64", "godeep-hosted for every 64-bit GOOS/GOARCH Go supports, then both bare-metal images", everywhere64)
+	add("everywhere64", "godeep for every 64-bit GOOS/GOARCH Go supports, then both bare-metal images", everywhere64)
 
 	add("logo", "every logo and icon from godeep_logo.png (tools/mklogo)", func(r *Run, _ []string) error {
 		return r.Go(nil, "run", "./tools/mklogo")
@@ -269,7 +293,7 @@ func macApp(r *Run, bin string) error {
 	}{
 		{"tools/macapp/Info.plist", "Contents/Info.plist", 0o644},
 		{"tools/macapp/GoDeep", "Contents/MacOS/GoDeep", 0o755},
-		{bin, "Contents/MacOS/godeep-hosted", 0o755},
+		{bin, "Contents/MacOS/godeep", 0o755},
 		{"assets/logo/godeep.icns", "Contents/Resources/godeep.icns", 0o644},
 	} {
 		if err := copyFile(r.Path(c.src), filepath.Join(app, c.dst), c.mode); err != nil {
@@ -460,7 +484,7 @@ func everywhere64(r *Run, _ []string) error {
 		if goarch == "wasm" {
 			ext = ".wasm"
 		}
-		return "bin/" + goos + "-" + goarch + "/godeep-hosted" + ext
+		return "bin/" + goos + "-" + goarch + "/godeep" + ext
 	}, func(goos, goarch string) string {
 		if needsCgo[goos+"/"+goarch] && !cgo {
 			return "links only with cgo (CGO_ENABLED=1 and a CC for it)"

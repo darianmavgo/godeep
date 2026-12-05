@@ -47,8 +47,8 @@ func init() {
 			},
 		})
 	})
-	add("hot-hosted", "rebuild and restart godeep-hosted whenever a .go/.s changes (the Windows Gio window, or the terminal)", func(r *Run, _ []string) error {
-		bin := hostBin() + "/godeep-hosted" + exe(runtime.GOOS)
+	add("hot-hosted", "rebuild and restart godeep whenever a .go/.s changes (the Windows Gio window, or the terminal)", func(r *Run, _ []string) error {
+		bin := hostBin() + "/godeep" + exe(runtime.GOOS)
 		return hotLoop(r, watch{
 			dirs:  []string{"."},
 			exts:  []string{".go", ".s"},

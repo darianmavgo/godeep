@@ -13,6 +13,7 @@ import (
 	_ "godeep/apps/gocmd"
 	_ "godeep/apps/gofar"
 	_ "godeep/apps/hello"
+	_ "godeep/apps/sqlitestudio"
 	"godeep/apps/initd"
 	"godeep/apps/sh"
 	"godeep/fs/memfs"

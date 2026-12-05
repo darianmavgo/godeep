@@ -2,4 +2,4 @@
 # GoDeep.app's launcher (make macapp): godeep is a console program, so
 # opening the app runs it in a Terminal window.
 here=$(cd "$(dirname "$0")" && pwd)
-exec open -a Terminal "$here/godeep-hosted"
+exec open -a Terminal "$here/godeep"
