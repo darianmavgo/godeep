@@ -40,6 +40,14 @@ func m1n1Like(t testing.TB) []byte {
 	b.PropStrings("compatible", "apple,s5l-uart")
 	b.PropRegs(2, 2, Range{Base: 0x3_9b20_0000, Size: 0x4000})
 	b.End()
+	b.Begin("cpus")
+	for _, rel := range []uint64{0, 0x100_04e3_c2a8, 0x100_04e3_c268, 0x100_04e3_c2e8} {
+		b.Begin("cpu")
+		b.PropStrings("enable-method", "spin-table")
+		b.PropU32("cpu-release-addr", uint32(rel>>32), uint32(rel)) // 0 on the boot core
+		b.End()
+	}
+	b.End()
 	b.End()
 	blob, err := b.Bytes()
 	if err != nil {
@@ -99,6 +107,9 @@ func TestScanEarlyM1n1(t *testing.T) {
 	}
 	if string(e.Bootargs) != "quiet godeep.testfault=3" {
 		t.Fatalf("bootargs = %q", e.Bootargs)
+	}
+	if e.SpinLo != 0x100_04e3_c268 || e.SpinHi != 0x100_04e3_c2e8 {
+		t.Fatalf("spin = %#x..%#x", e.SpinLo, e.SpinHi)
 	}
 }
 

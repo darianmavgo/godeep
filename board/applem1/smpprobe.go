@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+
+	"godeep/kernel/pgtable"
 )
 
 // godeep.smpprobe: the boot runs only SMPProbeAutorun, which ends in a
@@ -32,7 +34,13 @@ var SMPProbeAutorun = []string{
 // fatal-error path (that powers off). The RAM boot log doesn't survive
 // Omarchy, so step saves each line to godeep/log.txt before the step runs:
 //
-//  0. the first core's m1n1 spin table entry, then a hand-off test: it is
+//  0. memory reads, one per saved line: a control word of the DTB (also
+//     below godeep's RAM, read at every boot), then each spin table word
+//     with a byte load, a plain 64-bit load and LDAR. The 12-04 21:03 and
+//     21:04 boots reset before stage 1's line, which only read the table,
+//     so this says whether the address or the instruction kills the Mac
+//     (probeMemory);
+//  1. the first core's m1n1 spin table entry, then a hand-off test: it is
 //     released to a stub that records how it arrived (EL, MMU, stack) and
 //     returns to m1n1 (probeHandoff);
 //  1. release each core alone, the first one gated: it stops at each of
@@ -64,6 +72,9 @@ func (smpFeature) Probe(ctx context.Context, step func(string) error) error {
 	}
 	if first == nil {
 		return fmt.Errorf("no other core with a release address (%d with a spin table, %d without)", len(cpus), others)
+	}
+	if err := probeMemory(first.release, step); err != nil {
+		return err
 	}
 	if err := probeHandoff(ctx, *first, step); err != nil {
 		return err
@@ -246,6 +257,77 @@ func smpGateWalk(aff uint64, report func(string)) {
 		report(msg)
 		setGate(k, 1)
 	}
+}
+
+// probeMemory is stage 0: every read gets its own saved line before it is
+// made, so the last line names the read that reset the Mac.
+func probeMemory(release uint64, step func(string) error) error {
+	ramStart, _ := runtime.MemRegion()
+	where := func(a uint64) string {
+		pa, attr, lvl, ok := pgtable.Walk(&pm, ptRoot, a)
+		if !ok {
+			return fmt.Sprintf("%#x: NOT MAPPED (level %d)", a, lvl)
+		}
+		below := ""
+		if a < ramStart {
+			below = ", below godeep's RAM"
+		}
+		return fmt.Sprintf("%#x: maps to %#x, %s, level %d%s", a, pa, attrName(attr), lvl, below)
+	}
+	read := func(what string, a uint64, load func(uint64) uint64) error {
+		if err := step(fmt.Sprintf("0/6 %s: reading %s", what, where(a))); err != nil {
+			return err
+		}
+		v := load(a)
+		return step(fmt.Sprintf("0/6 %s: read %#x", what, v))
+	}
+	byteLoad := func(a uint64) uint64 { return uint64(*(*byte)(unsafe.Pointer(uintptr(a)))) }
+	plainLoad := func(a uint64) uint64 { return *(*uint64)(unsafe.Pointer(uintptr(a))) }
+	ldar := func(a uint64) uint64 { return atomic.LoadUint64((*uint64)(unsafe.Pointer(uintptr(a)))) }
+	if bootFDT != 0 {
+		if err := read("control: DTB byte", bootFDT, byteLoad); err != nil {
+			return err
+		}
+		if err := read("control: DTB LDR", bootFDT, plainLoad); err != nil {
+			return err
+		}
+		if err := read("control: DTB LDAR", bootFDT, ldar); err != nil {
+			return err
+		}
+	}
+	mpidr := uint64(int64(release) + spinMPIDR)
+	if err := read("spin table mpidr byte", mpidr, byteLoad); err != nil {
+		return err
+	}
+	if err := read("spin table mpidr LDR", mpidr, plainLoad); err != nil {
+		return err
+	}
+	if err := read("spin table mpidr LDAR", mpidr, ldar); err != nil {
+		return err
+	}
+	for _, w := range []struct {
+		name string
+		off  int64
+	}{{"flag", spinFlag}, {"target", 0}, {"retval", spinRetval}} {
+		if err := read("spin table "+w.name+" LDR", uint64(int64(release)+w.off), plainLoad); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func attrName(a pgtable.Attr) string {
+	switch a {
+	case pgtable.Device:
+		return "Device"
+	case pgtable.NormalNC:
+		return "Normal-NC"
+	case pgtable.Normal:
+		return "Normal"
+	case pgtable.NormalExec:
+		return "Normal exec"
+	}
+	return fmt.Sprintf("attr %d", a)
 }
 
 // spinEntry reads a core's m1n1 spin table entry around its release address.

@@ -68,6 +68,10 @@ var testFaultAt int
 // (which stays in place), from Hwinit0 on.
 var earlyBootargs []byte
 
+// earlySpinLo, earlySpinHi: the lowest and highest cpu-release-addr in the
+// tree (m1n1's spin table), 0 if none; mmu.go maps those pages cacheable.
+var earlySpinLo, earlySpinHi uint64
+
 // runtimeEnv is godeep.Env: GODEBUG=..., GOTRACEBACK=... among the boot
 // arguments become the runtime's environment (bootenv.go).
 func runtimeEnv() []string { return bootEnv(string(earlyBootargs)) }
@@ -141,6 +145,7 @@ func earlyScreen() {
 	}
 	testFaultAt = parseTestFault(e.Bootargs)
 	earlyBootargs = e.Bootargs
+	earlySpinLo, earlySpinHi = e.SpinLo, e.SpinHi
 	if len(e.Bootargs) > 0 {
 		blog("bootargs: ")
 		blog(unsafe.String(unsafe.SliceData(e.Bootargs), len(e.Bootargs)))

@@ -24,6 +24,9 @@ func (*physMem) Write64(a uint64, v uint64) { write64(a, v) }
 
 var pt pgtable.Builder
 
+// ptRoot is the kernel's translation table root (probe smp walks it).
+var ptRoot uint64
+
 // defined in mmu_arm64.s
 func read64(addr uint64) uint64
 func write64(addr uint64, v uint64)
@@ -46,7 +49,20 @@ func hwinit0() {
 	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
 	blog("tables: ")
 	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped)) // page 0 must fault (pgtable.NilGuard)
-	check("below RAM", pt.Add(DRAM_BASE, ramStart, pgtable.NormalNC)) // firmware, m1n1, U-Boot
+	// firmware, m1n1, U-Boot. m1n1's spin table gets its own 4 KB pages,
+	// write-back cacheable as m1n1 and Linux map it: a byte read of it
+	// through the 1 GB Normal-NC block reset the Mac (12-04 21:22 probe).
+	if lo, hi, ok := spinPages(ramStart); ok {
+		if lo > DRAM_BASE {
+			check("below spin table", pt.Add(DRAM_BASE, lo, pgtable.NormalNC))
+		}
+		check("spin table", pt.Add(lo, hi, pgtable.Normal))
+		if hi < ramStart {
+			check("above spin table", pt.Add(hi, ramStart, pgtable.NormalNC))
+		}
+	} else {
+		check("below RAM", pt.Add(DRAM_BASE, ramStart, pgtable.NormalNC))
+	}
 	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
 	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
 	// Non-cacheable: the USB controllers' DMA isn't cache-coherent (the
@@ -57,10 +73,22 @@ func hwinit0() {
 	check("above EXEC", pt.Add(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE, pgtable.NormalNC)) // framebuffer, carve-outs
 	root, err := pt.Build()
 	check("build", err)
+	ptRoot = root
 	blog("built, switching\n")
 	mmu_switch(root)
 	uartReady = uartBase != 0 // below Limit, so mapped as Device
 	stage(StageTables)
+}
+
+// spinPages is the page range holding every core's m1n1 spin table entry
+// (cpu-release-addr-0x10 up to retval's end), if it lies below godeep's RAM.
+func spinPages(ramStart uint64) (lo, hi uint64, ok bool) {
+	if earlySpinLo == 0 {
+		return 0, 0, false
+	}
+	lo = uint64(int64(earlySpinLo)+spinMPIDR) &^ 0xfff
+	hi = (uint64(int64(earlySpinHi)+spinRetval+8) + 0xfff) &^ 0xfff
+	return lo, hi, lo >= DRAM_BASE && hi <= ramStart && hi-lo <= 1<<20
 }
 
 // check: no console exists this early on the Mac. Stop here; the screen

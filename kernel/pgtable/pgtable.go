@@ -94,7 +94,7 @@ type Region struct {
 }
 
 // MaxRegions is how many regions a Builder takes (fixed: no allocation).
-const MaxRegions = 8
+const MaxRegions = 10
 
 // Builder lays out tables in an arena of physical memory.
 type Builder struct {

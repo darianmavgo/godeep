@@ -1167,3 +1167,28 @@ SMP probe, finer steps (docs/mac/SMPDebug.md "probe smp"). Code only, not booted
 - smpPre (secondary-written) and smpGate (boot-core-written) each use one whole cache line of their own. The asm helpers use only R10-R14 (disassembly checked: no R27), so the stub can return into m1n1's C code.
 - Tested: board/applem1 host tests -race -count=50 (smphandoff_test: entry decoding), make kernel BOARD=applem1. Not tested on the Mac: needs `make native BOOTARGS=godeep.smpprobe REBOOT=1`.
 
+=== 2026-12-04T21:12:33-0500 ===
+SMP probe, boots of 12-04 ~21:03 and ~21:04 (rev b628b71, godeep.smpprobe): both logs end at 'probe smp: waiting for the log disk' (saved); stage 1/6's line never reached disk. Stage 1 only reads m1n1's spin table entry (LDAR via the Normal-NC "below RAM" map) before saving, so the Mac reset on that read or during the save after it. The 20:32 boot's first access to that memory was the release store. New lead: touching m1n1's spin table resets the Mac, not the core release.
+- probe smp stage 0/6 (probeMemory): one saved line before and after each read, each naming the page-table walk (PA, attribute, level): control reads of the DTB (byte, LDR, LDAR), then the spin table's mpidr word (byte, LDR, LDAR), then flag, target, retval (LDR). The last line says whether the address or the instruction kills it. board/applem1 keeps the table root (ptRoot).
+- Tested: make kernel BOARD=applem1, make test (novulkan). Not tested on the Mac: needs `make native BOOTARGS=godeep.smpprobe REBOOT=1`.
+
+=== 2026-12-04T21:29:25-0500 ===
+--help
+
+=== 2026-12-04T21:29:36-0500 ===
+(Correction: the 21:29:25 entry "--help" is a mistake, from running tools/progress-log.sh --help; ignore it.)
+SMP probe, boot of 12-04 21:22 (rev b628b71-dirty, godeep.smpprobe), stage 0/6: the three DTB control reads at 0x10200000000 (Normal-NC, 2 MB block, above godeep's RAM) all worked (0xd0, 0xdf8f0200edfe0dd0 twice). The next line, 'spin table mpidr byte: reading 0x10004e3c258: maps to 0x10004e3c258, Normal-NC, level 1, below godeep's RAM', is the last: one byte load from m1n1's spin table resets the Mac. So the instruction isn't the cause (a byte load suffices); the address or the way it's mapped is. Note the DTB is not below RAM, so nothing in [DRAM_BASE, ramStart) had been read before.
+- Lead: godeep maps the whole 4 GB below its RAM as 1 GB Normal-NC blocks. m1n1 itself and Linux (ioremap_cache) use write-back cacheable memory for the spin table. Two suspects: an NC load of a line m1n1 left dirty in the cache (mismatched attributes), or prefetch within a 1 GB block reaching an iBoot carve-out.
+- Change: fdt.ScanEarly returns SpinLo/SpinHi (the lowest and highest cpu-release-addr). hwinit0 maps those 4 KB pages as Normal (write-back, XN) and the rest below RAM as Normal-NC as before (pgtable.MaxRegions 8 -> 10). The release path already cleans with dc civac. The probe's walk line should now say 'Normal, level 3'.
+- Tested: GOFLAGS=-tags=novulkan make test, kernel/fdt -race -count=50 (SpinLo/Hi case in TestScanEarlyM1n1), board/applem1 -race -count=50, make kernel BOARD=applem1 and BOARD=virt. Not tested on the Mac: needs `make native BOOTARGS=godeep.smpprobe REBOOT=1`. If the read still resets, map the page as Device next, or unmap the rest below RAM.
+
+=== 2026-12-04T21:38:01-0500 ===
+SMP probe, boot of 12-04 ~21:33 (build 21:33:06, rev b628b71-dirty, godeep.smpprobe): the cacheable spin-table mapping fixes it. All 10 cores come up and run Go: 'probe smp: DONE: 10 of 10 cores'.
+- Stage 0/6: the spin table (0x10004f00258) now maps as 'Normal, level 3, below godeep's RAM'. The byte, LDR and LDAR loads of mpidr all read 0x1. flag 2, target 0, retval 0. Cause confirmed: a Normal-NC (1 GB block) load of m1n1's write-back spin table reset the Mac.
+- Stages 1-2: the hand-off stub ran on core 0x1 at EL2 (MMU, D-cache, I-cache off; E2H 1, TGE 1). It returned to m1n1 (retval 0x60d, flag 2 -> 3) and the core parked again.
+- Stage 3: core 0x1 passed all 6 secondaryEntry checkpoints (EL2 setup, ERET to EL1, smpMPIDR slot, MAIR/TCR/TTBR0/VBAR/CNTKCTL + TLB flush, MMU and caches on). Cores 0x10100-0x10103 and 0x10200-0x10203 released and parked.
+- Stages 4-6: parked cores stayed quiet 3 s. GOMAXPROCS went from 2 to 10 with a GC at each step, and each step brought one more core into Go. Then two more GCs on all 10.
+- Selftest: TestSMP PASS, TestSMPStress PASS (926ms). Ping-pong 250ns per round trip (20000 on 10 pairs). GC with 9 of 10 cores looping: 1.3-2.0 ms; 2 ms sleeps up to 471us late. /sched/latencies p99 <= 115us, but max <= 41.943ms (outlier, to look into). GC pauses p99 <= 786us.
+- Failures unrelated to SMP, as before: dcp0 and sio fail (rtkit 'no DMA allocator', then no HELLO). bt0 fails (BAR2 faults). mmc0 fails (no SD card). ntpd timed out.
+- Next: commit the mapping fix (fdt SpinLo/SpinHi, hwinit0 Normal pages, pgtable.MaxRegions 10). Look into the 42 ms scheduling outlier.
+
