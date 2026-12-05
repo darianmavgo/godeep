@@ -1,6 +1,7 @@
 package simplefb
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"strings"
@@ -111,6 +112,15 @@ type Console struct {
 	curShown  bool
 	curCol    int
 	curRow    int
+
+	// Write batches painting. deferPaint means the write scrolls by more
+	// than one line: the text buffer is updated, then the visible screen
+	// is drawn once. Otherwise dirty* is the cells to draw at the next
+	// flush (one line of a log is a few cells plus one scroll, not a
+	// cell redraw per character and a full-screen copy per line).
+	deferPaint       bool
+	dirtyLo, dirtyHi int
+	dirtyC0, dirtyC1 int
 }
 
 // pos is a character position in the whole text: absolute line, column.
@@ -181,6 +191,7 @@ func NewConsole(fb *Framebuffer, scale int) (*Console, error) {
 	if c.cols < 1 || c.rows < 1 {
 		return nil, fmt.Errorf("simplefb: %dx%d is too small for text", fb.Width, fb.Height)
 	}
+	c.dirtyLo, c.dirtyHi = c.rows, -1
 	for range c.rows {
 		l, a := c.blank()
 		c.lines = append(c.lines, l)
@@ -189,6 +200,7 @@ func NewConsole(fb *Framebuffer, scale int) (*Console, error) {
 	c.px, c.py = fb.Width/2, fb.Height/2
 	c.paintChrome()
 	c.showCursor()
+	c.fb.Sync()
 	return c, nil
 }
 
@@ -281,19 +293,9 @@ func (c *Console) fillRectRGB(r image.Rectangle, rgb [3]uint8) {
 	}
 	px := c.fb.RGB(rgb[0], rgb[1], rgb[2])
 	if c.fb.Format == X8R8G8B8 {
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			row := c.fb.Pix[y*c.fb.Stride+4*r.Min.X : y*c.fb.Stride+4*r.Max.X]
-			for i := 0; i < len(row); i += 4 {
-				row[i], row[i+1], row[i+2], row[i+3] = rgb[2], rgb[1], rgb[0], 0xff
-			}
-		}
-		return
+		px |= 0xff << 24
 	}
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			c.fb.set(x, y, px)
-		}
-	}
+	c.fb.fillRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, px)
 }
 
 func (c *Console) fillCircleRGB(cx, cy, rad int, rgb [3]uint8) {
@@ -422,6 +424,7 @@ func (c *Console) glyph(r rune, ca cellAttr, col, row int, sel, cursor bool) {
 	}
 
 	fg, bg := c.fb.RGB(fgRGB[0], fgRGB[1], fgRGB[2]), c.fb.RGB(bgRGB[0], bgRGB[1], bgRGB[2])
+	c.fb.fillRect(x0, y0, x0+c.cw, y0+c.ch, bg)
 	idx := -1
 	for _, rg := range face.Ranges {
 		if r >= rg.Low && r < rg.High {
@@ -433,15 +436,13 @@ func (c *Console) glyph(r rune, ca cellAttr, col, row int, sel, cursor bool) {
 		idx = 0 // the font's placeholder glyph
 	}
 	for gy := 0; gy < face.Height; gy++ {
-		for gx := 0; gx < face.Advance; gx++ {
-			on := gx < face.Width && face.Mask.At(gx, idx*face.Height+gy) != nil && alpha(face, gx, idx*face.Height+gy)
-			px := bg
-			if on {
-				px = fg
+		for gx := 0; gx < face.Width; gx++ {
+			if face.Mask.At(gx, idx*face.Height+gy) == nil || !alpha(face, gx, idx*face.Height+gy) {
+				continue
 			}
 			for sy := 0; sy < c.scale; sy++ {
 				for sx := 0; sx < c.scale; sx++ {
-					c.fb.set(x0+gx*c.scale+sx, y0+gy*c.scale+sy, px)
+					c.fb.set(x0+gx*c.scale+sx, y0+gy*c.scale+sy, fg)
 				}
 			}
 		}
@@ -461,9 +462,59 @@ func (c *Console) cell(col, row int) {
 }
 
 func (c *Console) drawRow(row int) {
+	i := c.top() - c.view + row
+	if c.plainRow(i) {
+		// One rectangle for the row, then ink only where there is a
+		// character. A blank row scrolled in at the bottom used to
+		// repaint every cell a pixel at a time.
+		y0 := c.textY0 + row*c.ch
+		c.fillRectRGB(image.Rect(c.textX0, y0, c.textX0+c.cols*c.cw, y0+c.ch), c.bgRGB)
+		line := c.lines[i]
+		for col := 0; col < c.cols; col++ {
+			r := line[col]
+			if r != ' ' && r != 0 {
+				c.glyph(r, defaultAttr, col, row, false, false)
+			}
+		}
+		return
+	}
 	for col := 0; col < c.cols; col++ {
 		c.cell(col, row)
 	}
+}
+
+// plainRow is a row with the default pen, no reverse cells and no selection,
+// so its background is one colour.
+func (c *Console) plainRow(i int) bool {
+	if i < 0 || i >= len(c.lines) {
+		return false
+	}
+	if c.rowSelected(i) {
+		return false
+	}
+	for _, a := range c.attrs[i] {
+		if a != defaultAttr {
+			return false
+		}
+	}
+	for _, r := range c.lines[i] {
+		if r&revBit != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Console) rowSelected(i int) bool {
+	if !c.sel {
+		return false
+	}
+	line := c.base + i
+	a, b := c.selA, c.selB
+	if b.less(a) {
+		a, b = b, a
+	}
+	return line >= a.line && line <= b.line
 }
 
 func (c *Console) redraw() {
@@ -479,8 +530,10 @@ func (c *Console) shiftRows(n int) {
 		used := c.rows * line
 		if n > 0 {
 			copy(c.fb.Pix[:used-n*line], c.fb.Pix[n*line:used])
+			c.fb.touch(0, used-n*line)
 		} else {
 			copy(c.fb.Pix[-n*line:used], c.fb.Pix[:used+n*line])
+			c.fb.touch(-n*line, used+n*line)
 		}
 		return
 	}
@@ -495,6 +548,9 @@ func (c *Console) shiftRows(n int) {
 			src := (c.textY0+y+shiftPx)*c.fb.Stride + xOff
 			copy(c.fb.Pix[dst:dst+rowBytes], c.fb.Pix[src:src+rowBytes])
 		}
+		if totalH > shiftPx {
+			c.fb.touch(c.textY0*c.fb.Stride+xOff, (totalH-shiftPx-1)*c.fb.Stride+rowBytes)
+		}
 	} else if shiftPx < 0 {
 		d := -shiftPx
 		for y := totalH - 1; y >= d; y-- {
@@ -502,14 +558,15 @@ func (c *Console) shiftRows(n int) {
 			src := (c.textY0+y-d)*c.fb.Stride + xOff
 			copy(c.fb.Pix[dst:dst+rowBytes], c.fb.Pix[src:src+rowBytes])
 		}
+		if totalH > d {
+			c.fb.touch((c.textY0+d)*c.fb.Stride+xOff, (totalH-d-1)*c.fb.Stride+rowBytes)
+		}
 	}
 }
 
-func (c *Console) newline() {
-	c.col = 0
-	if c.row++; c.row < c.rows {
-		return
-	}
+// scrollLine keeps the cursor on the last row and appends a blank line to
+// the text. It does not move pixels.
+func (c *Console) scrollLine() {
 	c.row = c.rows - 1
 	l, a := c.blank()
 	c.lines = append(c.lines, l)
@@ -522,15 +579,85 @@ func (c *Console) newline() {
 			c.sel = false // scrolled out of history
 		}
 	}
-	c.shiftRows(1)
-	c.drawRow(c.rows - 1)
+}
+
+func (c *Console) newline() {
+	c.col = 0
+	if c.row++; c.row < c.rows {
+		return
+	}
+	if !c.deferPaint {
+		// Paint the line that is about to leave the bottom, then slide
+		// the pixels up once. The new blank row is drawn by the flush
+		// after this write (or by the next characters on it).
+		c.flushDirty()
+		c.shiftRows(1)
+	}
+	c.scrollLine()
+	if !c.deferPaint {
+		c.markRow(c.rows - 1)
+	}
+}
+
+func (c *Console) markCell(row, col int) {
+	if c.deferPaint || row < 0 || row >= c.rows || col < 0 || col >= c.cols {
+		return
+	}
+	if c.dirtyHi < c.dirtyLo {
+		c.dirtyLo, c.dirtyHi = row, row
+		c.dirtyC0, c.dirtyC1 = col, col+1
+		return
+	}
+	if row < c.dirtyLo {
+		c.dirtyLo = row
+	}
+	if row > c.dirtyHi {
+		c.dirtyHi = row
+	}
+	if c.dirtyLo == c.dirtyHi {
+		if col < c.dirtyC0 {
+			c.dirtyC0 = col
+		}
+		if col+1 > c.dirtyC1 {
+			c.dirtyC1 = col + 1
+		}
+	}
+}
+
+func (c *Console) markRow(row int) {
+	c.markCell(row, 0)
+	c.markCell(row, c.cols-1)
+}
+
+func (c *Console) flushDirty() {
+	if c.dirtyHi < c.dirtyLo {
+		return
+	}
+	full := c.dirtyC0 == 0 && c.dirtyC1 == c.cols
+	if c.dirtyLo == c.dirtyHi && !full {
+		for col := c.dirtyC0; col < c.dirtyC1; col++ {
+			c.cell(col, c.dirtyLo)
+		}
+	} else if c.dirtyLo == c.dirtyHi {
+		c.drawRow(c.dirtyLo)
+	} else {
+		for row := c.dirtyLo; row <= c.dirtyHi; row++ {
+			c.drawRow(row)
+		}
+	}
+	c.dirtyLo, c.dirtyHi = c.rows, -1
 }
 
 // Write draws text. It understands \n, \r, \b, \t and ANSI escape sequences.
 // Output returns a scrolled-back view to the live screen.
+//
+// Characters land in the text buffer first. A single line paints its cells
+// once and, if the screen scrolls, copies the framebuffer once. A multi-line
+// write (the boot log) paints the visible screen once at the end.
 func (c *Console) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	c.hidePointer()
 	defer c.showPointer()
 	c.hideCursor()
@@ -540,6 +667,8 @@ func (c *Console) Write(p []byte) (int, error) {
 		c.drawTitleBar()
 		c.redraw()
 	}
+	c.deferPaint = bytes.Count(p, []byte{'\n'}) > 1
+	defer func() { c.deferPaint = false }()
 	put := func(r rune) {
 		if c.reverse {
 			r |= revBit
@@ -547,7 +676,7 @@ func (c *Console) Write(p []byte) (int, error) {
 		idx := c.top() + c.row
 		c.lines[idx][c.col] = r
 		c.attrs[idx][c.col] = c.pen
-		c.cell(c.col, c.row)
+		c.markCell(c.row, c.col)
 		c.col++
 	}
 	for _, b := range string(p) {
@@ -579,6 +708,11 @@ func (c *Console) Write(p []byte) (int, error) {
 			put(b)
 		}
 	}
+	if c.deferPaint {
+		c.redraw()
+	} else {
+		c.flushDirty()
+	}
 	return len(p), nil
 }
 
@@ -587,6 +721,7 @@ func (c *Console) Write(p []byte) (int, error) {
 func (c *Console) ScrollView(n int) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	v := min(max(c.view+n, 0), c.top())
 	d := v - c.view
 	if d == 0 {
@@ -705,14 +840,26 @@ func (c *Console) showPointer() {
 func (c *Console) MovePointer(dx, dy int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	oldY := c.py
 	c.hidePointer()
 	c.ptrOn = true
 	c.px = min(max(c.px+dx, 0), c.fb.Width-1)
 	c.py = min(max(c.py+dy, 0), c.fb.Height-1)
-	if c.sel && c.dragging() {
+	drag := c.sel && c.dragging()
+	if drag {
 		c.extend(c.pointerPos())
 	}
 	c.showPointer()
+	if drag {
+		c.fb.Sync()
+		return
+	}
+	s := c.ptrScale()
+	top, bot := oldY, c.py
+	if bot < top {
+		top, bot = bot, top
+	}
+	c.fb.SyncRect(0, top, c.fb.Width, bot+len(arrow)*s)
 }
 
 // PointTo moves the pointer to a position given as a fraction of the
@@ -723,14 +870,26 @@ func (c *Console) PointTo(x, y, max int) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	oldY := c.py
 	c.hidePointer()
 	c.ptrOn = true
 	c.px = min(max0(x)*(c.fb.Width-1)/max, c.fb.Width-1)
 	c.py = min(max0(y)*(c.fb.Height-1)/max, c.fb.Height-1)
-	if c.sel && c.dragging() {
+	drag := c.sel && c.dragging()
+	if drag {
 		c.extend(c.pointerPos())
 	}
 	c.showPointer()
+	if drag {
+		c.fb.Sync()
+		return
+	}
+	s := c.ptrScale()
+	top, bot := oldY, c.py
+	if bot < top {
+		top, bot = bot, top
+	}
+	c.fb.SyncRect(0, top, c.fb.Width, bot+len(arrow)*s)
 }
 
 func max0(v int) int {
@@ -793,6 +952,7 @@ func (c *Console) extend(p pos) {
 func (c *Console) SelectAll() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	c.hidePointer()
 	defer c.showPointer()
 	if len(c.lines) == 0 {
@@ -810,6 +970,7 @@ func (c *Console) SelectAll() string {
 func (c *Console) SelectStart() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	c.hidePointer()
 	defer c.showPointer()
 	c.clearSelection()
@@ -823,6 +984,7 @@ func (c *Console) SelectStart() {
 func (c *Console) SelectEnd() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	c.hidePointer()
 	defer c.showPointer()
 	c.drag = false
@@ -840,6 +1002,7 @@ func (c *Console) SelectEnd() string {
 func (c *Console) ClearSelection() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	defer c.fb.Sync()
 	c.hidePointer()
 	defer c.showPointer()
 	c.clearSelection()

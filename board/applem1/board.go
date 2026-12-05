@@ -14,6 +14,7 @@ import (
 
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/simplefb"
+	"godeep/drivers/xnufb"
 	"godeep/kernel"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
@@ -69,14 +70,23 @@ func NewBoard() kernel.Board {
 	}
 
 	var out writer = discard{}
+	var xfb *xnufb.FB
 	if root != nil {
-		if fb, err := framebuffer(root); err == nil {
+		if fb, x, err := framebuffer(root); err == nil {
+			xfb = x
+			if fbCacheable {
+				fb.Flush = fbFlush(fb.Pix)
+			}
 			if c, err := simplefb.NewConsole(fb, 0); err == nil {
 				// the console clears the screen: show the boot log so far
 				// on it (blog prints there from now on)
 				fmt.Fprintf(c, "boot log (this boot):\n%s", curBootLog())
 				console, out = c, c
-				info = append(info, fmt.Sprintf("framebuffer %dx%d %s", fb.Width, fb.Height, fb.Format))
+				line := fmt.Sprintf("framebuffer %dx%d %s", fb.Width, fb.Height, fb.Format)
+				if x != nil {
+					line += fmt.Sprintf(", xnufb depth %d", x.Enc.Depth)
+				}
+				info = append(info, line)
 			} else {
 				blog("console: " + err.Error() + "\n")
 			}
@@ -182,6 +192,11 @@ func NewBoard() kernel.Board {
 			b.Info += fmt.Sprintf("; SAFE MODE (godeep.safe): screen, keyboard, USB-C networking; %d devices off (enable lists them)", len(off))
 			blog("board: safe mode\n")
 		}
+		if bootArg(root, smpProbeArg) { // smpprobe.go
+			b.Autorun = SMPProbeAutorun
+			b.Info += "; SMP PROBE (" + smpProbeArg + "): probe smp, selftest SMP, then reboot"
+			blog("board: smp probe\n")
+		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root)
 		b.Info += "; " + irqInfo
@@ -196,6 +211,9 @@ func NewBoard() kernel.Board {
 		dev.Node{Name: "features", Compatible: featuresCompatible})
 	if console != nil {
 		b.Devices = append(b.Devices, dev.Node{Name: "fbcon", Compatible: simplefb.DeviceCompatible, Config: console})
+	}
+	if xfb != nil {
+		b.Devices = append(b.Devices, dev.Node{Name: "xnufb", Compatible: xnufb.Compatible, Config: xfb})
 	}
 	blog("board: ")
 	blogDec(uint64(len(b.Devices)))

@@ -60,6 +60,10 @@ func (e *Early) Color(r, g, b uint8) uint32 { return e.rgb(r, g, b) }
 
 // Rect fills [x0,x1) x [y0,y1), clipped to the screen.
 //
+// The fill stores one pixel and then grows the span with copy. The
+// framebuffer is Normal non-cacheable until the final page tables, and a
+// byte store there is its own bus transaction. copy is a wide move.
+//
 //go:nosplit
 func (e *Early) Rect(x0, y0, x1, y1 int, c uint32) {
 	if !e.Valid() {
@@ -67,15 +71,25 @@ func (e *Early) Rect(x0, y0, x1, y1 int, c uint32) {
 	}
 	x0, y0 = max(x0, 0), max(y0, 0)
 	x1, y1 = min(x1, e.Width), min(y1, e.Height)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	bpp := e.bpp
 	for y := y0; y < y1; y++ {
-		row := y * e.Stride
-		for x := x0; x < x1; x++ {
-			o := row + x*e.bpp
-			if e.bpp == 2 {
-				e.Pix[o], e.Pix[o+1] = byte(c), byte(c>>8)
-			} else {
-				e.Pix[o], e.Pix[o+1], e.Pix[o+2], e.Pix[o+3] = byte(c), byte(c>>8), byte(c>>16), byte(c>>24)
+		off := y*e.Stride + x0*bpp
+		span := e.Pix[off : off+(x1-x0)*bpp]
+		if bpp == 2 {
+			span[0], span[1] = byte(c), byte(c>>8)
+		} else {
+			span[0], span[1], span[2], span[3] = byte(c), byte(c>>8), byte(c>>16), byte(c>>24)
+		}
+		for n := bpp; n < len(span); {
+			m := n
+			if m > len(span)-n {
+				m = len(span) - n
 			}
+			copy(span[n:n+m], span[:m])
+			n += m
 		}
 	}
 }
@@ -178,18 +192,45 @@ func (e *Early) Hex(x, y, sc int, v uint64, digits int, c uint32) {
 
 //go:nosplit
 func (e *Early) glyph(x, y, sc int, ch byte, c uint32) {
-	if ch >= 128 {
+	if ch >= 128 || sc < 1 {
 		return
 	}
 	if ch >= 'a' && ch <= 'z' {
 		ch -= 'a' - 'A' // the font is upper case only
 	}
 	g := &font5x7[ch]
+	bpp := e.bpp
+	b0, b1, b2, b3 := byte(c), byte(c>>8), byte(c>>16), byte(c>>24)
 	for row := 0; row < 7; row++ {
 		bits := g[row]
 		for col := 0; col < 5; col++ {
-			if bits&(0x10>>col) != 0 {
-				e.Rect(x+col*sc, y+row*sc, x+(col+1)*sc, y+(row+1)*sc, c)
+			if bits&(0x10>>col) == 0 {
+				continue
+			}
+			x0, y0 := x+col*sc, y+row*sc
+			x1, y1 := x0+sc, y0+sc
+			if x0 < 0 {
+				x0 = 0
+			}
+			if y0 < 0 {
+				y0 = 0
+			}
+			if x1 > e.Width {
+				x1 = e.Width
+			}
+			if y1 > e.Height {
+				y1 = e.Height
+			}
+			for yy := y0; yy < y1; yy++ {
+				rowb := yy * e.Stride
+				for xx := x0; xx < x1; xx++ {
+					o := rowb + xx*bpp
+					if bpp == 2 {
+						e.Pix[o], e.Pix[o+1] = b0, b1
+					} else {
+						e.Pix[o], e.Pix[o+1], e.Pix[o+2], e.Pix[o+3] = b0, b1, b2, b3
+					}
+				}
 			}
 		}
 	}

@@ -24,6 +24,10 @@ type Early struct {
 	RTC              uint64 // base of the first "arm,pl031", 0 if none
 	PSCI             []byte // "method" ("hvc", "smc") of the first "arm,psci*" node, nil if none
 	MemBase, MemSize uint64 // first device_type="memory" node reg, 0 if none
+
+	// SpinLo, SpinHi: the lowest and highest nonzero 64-bit
+	// cpu-release-addr (spin-table cores, m1n1 on the Mac), 0 if none.
+	SpinLo, SpinHi uint64
 }
 
 const earlyMaxDepth = 16
@@ -175,6 +179,15 @@ func ScanEarly(b []byte) (e Early) {
 				n.stride = val
 			case eq(name, "bootargs") && n.chosen:
 				e.Bootargs = trimNUL(val)
+			case eq(name, "cpu-release-addr") && l == 8:
+				if a := be.Uint64(val); a != 0 {
+					if e.SpinLo == 0 || a < e.SpinLo {
+						e.SpinLo = a
+					}
+					if a > e.SpinHi {
+						e.SpinHi = a
+					}
+				}
 			}
 		case tNop:
 		case tEnd:

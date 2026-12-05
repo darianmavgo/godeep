@@ -19,8 +19,9 @@ import (
 //   - live on the framebuffer under the stage squares, until the console
 //     exists (then on the console, which takes the screen over);
 //   - the previous boot's log: on the next boot's screen at stage 1 (in
-//     grey, from the bottom up), on its console and in its kernel log
-//     (dmesg, godeep/log.txt on GODEEPDATA), and as ram:/bootlog.prev.txt.
+//     grey, from the bottom up), in its kernel log (dmesg, godeep/log.txt
+//     on GODEEPDATA, not painted again on the console), and as
+//     ram:/bootlog.prev.txt.
 
 //go:nosplit
 func bootlogHalf(base uint64) []byte {
@@ -102,6 +103,59 @@ func blogDec(v uint64) {
 // stops (the previous boot's log is drawn below).
 var logX, logY, logBottom int
 
+// fbCacheable is set once the final page tables map the framebuffer
+// write-back. Before that, stores are Normal non-cacheable and the display
+// sees them without a clean.
+var fbCacheable bool
+
+// cleanFBSpan writes back rows [y0,y1) so the display, which reads DRAM,
+// sees what the CPU just stored in the cache. No-op until fbCacheable.
+//
+//go:nosplit
+func cleanFBSpan(y0, y1 int) {
+	if !fbCacheable || !screen.Valid() {
+		return
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	if y1 > screen.Height {
+		y1 = screen.Height
+	}
+	if y0 >= y1 || len(screen.Pix) == 0 {
+		return
+	}
+	base := uint64(uintptr(unsafe.Pointer(&screen.Pix[0])))
+	off := uint64(y0 * screen.Stride)
+	n := uint64((y1 - y0) * screen.Stride)
+	if off >= uint64(len(screen.Pix)) {
+		return
+	}
+	if off+n > uint64(len(screen.Pix)) {
+		n = uint64(len(screen.Pix)) - off
+	}
+	dcache_clean(base+off, n)
+}
+
+// fbFlush is the console's Framebuffer.Flush: same clean, for draws that
+// happen after the console exists (the early screen uses cleanFBSpan).
+func fbFlush(pix []byte) func(off, n int) {
+	if len(pix) == 0 {
+		return nil
+	}
+	base := uint64(uintptr(unsafe.Pointer(&pix[0])))
+	nall := len(pix)
+	return func(off, n int) {
+		if off < 0 || n <= 0 || off >= nall {
+			return
+		}
+		if off+n > nall {
+			n = nall - off
+		}
+		dcache_clean(base+uint64(off), uint64(n))
+	}
+}
+
 //go:nosplit
 func logScale() int { return max(1, screen.Width/640) }
 
@@ -120,6 +174,7 @@ func screenLog(s string, prev bool) {
 		_, y := screen.MarkOrigin(1)
 		logX, logY = left, y+screen.MarkSize()+lh
 	}
+	y0 := logY - sc
 	c := uint32(0xffffff)
 	if prev {
 		c = 0x808080
@@ -133,7 +188,8 @@ func screenLog(s string, prev bool) {
 			}
 		}
 		if bottom := logBottom; logY+lh > screen.Height || (!prev && bottom > 0 && logY+lh > bottom) {
-			return // full: the console will show the rest
+			cleanFBSpan(y0, logY+lh) // full: the console will show the rest
+			return
 		}
 		// on its own background: the screen still shows whatever the
 		// firmware drew (the Apple logo)
@@ -141,6 +197,7 @@ func screenLog(s string, prev bool) {
 		screen.Text(logX, logY, sc, s[i:i+1], c)
 		logX += cw
 	}
+	cleanFBSpan(y0, logY+lh)
 }
 
 //go:nosplit

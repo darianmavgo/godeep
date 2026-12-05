@@ -19,6 +19,7 @@ import (
 	"godeep/arch/arm64/gic"
 
 	"godeep/drivers/simplefb"
+	"godeep/drivers/xnufb"
 	"godeep/kernel"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
@@ -163,12 +164,15 @@ func NewBoard() kernel.Board {
 		info += "; bootargs: " + args
 	}
 	con := NewConsole(Bridge)
-	if fb, note := framebuffer(nodes, alloc); fb != nil {
+	if fb, xfb, note := framebuffer(nodes, alloc); fb != nil {
 		// Text goes to both the framebuffer and the UART; the USB mouse
 		// drives the framebuffer console (pointer, scrollback, select/paste).
 		con.Out = tee{fb, con.Out}
 		con.Input = &simplefb.Mouse{C: fb, Paste: simplefb.PasteTo(consoleIn)}
 		nodes = append(nodes, dev.Node{Name: "fbcon", Compatible: simplefb.DeviceCompatible, Config: fb})
+		if xfb != nil {
+			nodes = append(nodes, dev.Node{Name: "xnufb", Compatible: xnufb.Compatible, Config: xfb})
+		}
 		info += "; " + note
 	} else if note != "" {
 		info += "; " + note
@@ -211,18 +215,39 @@ const fbWidth, fbHeight = 1280, 800
 
 // framebuffer sets up a console on the firmware framebuffer, through
 // the fw_cfg device in the tree. No ramfb: nil and no note.
-func framebuffer(nodes []dev.Node, a *dma.Allocator) (*simplefb.Console, string) {
+// The XNU framebuffer is the same pixels, stored the way XNU's boot
+// console stores them, when the format is one it has a depth for.
+func framebuffer(nodes []dev.Node, a *dma.Allocator) (*simplefb.Console, *xnufb.FB, string) {
 	if hasFB { // the loader's (Parallels: UEFI GOP), mapped by hwinit0
 		f := earlyFB
-		c, err := simplefb.NewConsole(&simplefb.Framebuffer{
-			Pix:   unsafe.Slice((*byte)(unsafe.Pointer(uintptr(f.Base))), f.Size),
-			Width: int(f.Width), Height: int(f.Height), Stride: int(f.Stride), Format: simplefb.Format(f.Format)}, 0)
-		if err != nil {
-			return nil, "framebuffer: " + err.Error()
+		sfb := &simplefb.Framebuffer{
+			Pix:    unsafe.Slice((*byte)(unsafe.Pointer(uintptr(f.Base))), f.Size),
+			Width:  int(f.Width),
+			Height: int(f.Height),
+			Stride: int(f.Stride),
+			Format: simplefb.Format(f.Format),
 		}
-		return c, fmt.Sprintf("framebuffer %dx%d %s console", f.Width, f.Height, f.Format)
+		var xfb *xnufb.FB
+		note := fmt.Sprintf("framebuffer %dx%d %s console", f.Width, f.Height, f.Format)
+		if depth, ok := xnufb.DepthOf(string(f.Format)); ok {
+			x, err := xnufb.Open(sfb.Pix, xnufb.Video{
+				Base: f.Base, RowBytes: int(f.Stride), Width: int(f.Width), Height: int(f.Height),
+				Depth: xnufb.Pack(depth, 0, 0, 1),
+			})
+			if err != nil {
+				return nil, nil, "framebuffer: " + err.Error()
+			}
+			sfb.UseXNU(x.Enc)
+			xfb = x
+			note += fmt.Sprintf(", xnufb depth %d", x.Enc.Depth)
+		}
+		c, err := simplefb.NewConsole(sfb, 0)
+		if err != nil {
+			return nil, nil, "framebuffer: " + err.Error()
+		}
+		return c, xfb, note
 	}
-	return nil, ""
+	return nil, nil, ""
 }
 
 // pstoreRing gets the runtime's output too (printk: panics, throws).
