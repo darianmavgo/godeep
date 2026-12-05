@@ -648,13 +648,21 @@ func (h *Host) Status() string {
 	}
 	h.mu.Lock()
 	var bonds []*Bond
+	up := map[string]bool{}
 	for _, bd := range h.bonds {
 		bonds = append(bonds, bd)
+	}
+	for _, c := range h.conns {
+		up[c.Peer.String()] = true
 	}
 	h.mu.Unlock()
 	sort.Slice(bonds, func(i, j int) bool { return bonds[i].Addr < bonds[j].Addr })
 	for _, bd := range bonds {
-		fmt.Fprintf(&b, "bonded: %s %s %s\n", bd.Addr, bd.AddrType, bd.Name)
+		note := ""
+		if !bd.Classic() && !up[strings.ToUpper(bd.Addr)] {
+			note = " (move it to connect)"
+		}
+		fmt.Fprintf(&b, "bonded: %s %s %s%s\n", bd.Addr, bd.AddrType, bd.Name, note)
 	}
 	return b.String()
 }

@@ -533,6 +533,40 @@ type MSI interface {
 	Free(data uint32, n int)
 }
 
+// MemWindow is the root port's memory base/limit register (config 0x20)
+// for the bus-0 bridge whose subtree holds f. The second result is false
+// when no such bridge is on bus 0.
+func (f *Function) MemWindow() (uint32, bool) {
+	if f == nil || f.cfg == nil {
+		return 0, false
+	}
+	for d := 0; d < 32; d++ {
+		for fn := 0; fn < 8; fn++ {
+			off := uint64(d)<<15 | uint64(fn)<<12
+			id := f.cfg.Read32(off + VENDOR_ID)
+			if id&0xffff == 0xffff {
+				if fn == 0 {
+					break
+				}
+				continue
+			}
+			ht := f.cfg.Read32(off+HEADER_TYPE) >> 16 & 0xff
+			if ht&0x7f == 1 {
+				busreg := f.cfg.Read32(off + BUS_NUMBERS)
+				sec := int(busreg >> 8 & 0xff)
+				sub := int(busreg >> 16 & 0xff)
+				if sec != 0 && f.Bus >= sec && f.Bus <= sub {
+					return f.cfg.Read32(off + MEM_BASE), true
+				}
+			}
+			if fn == 0 && ht&0x80 == 0 {
+				break
+			}
+		}
+	}
+	return 0, false
+}
+
 // RootPort is the bridge on bus 0 whose subtree holds f (f itself for a
 // root port), or nil.
 func RootPort(fns []*Function, f *Function) *Function {

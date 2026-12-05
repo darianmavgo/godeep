@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/kernel/dev"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/net/bluetooth"
@@ -36,7 +37,7 @@ func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) > 0 && args[0] == "export" { // needs no controller
 		return btExport(ctx, env, args[1:])
 	}
-	h, err := findBluetooth(env)
+	h, err := findBluetooth(ctx, env)
 	if err != nil {
 		return err
 	}
@@ -264,21 +265,58 @@ func (a btAgent) line(ctx context.Context) (string, error) {
 	return a.env.TTY.ReadLine(ctx)
 }
 
-// findBluetooth is the first Bluetooth host among the devices.
-func findBluetooth(env Env) (*bluetooth.Host, error) {
+// findBluetooth is the first Bluetooth host among the devices. The
+// controller is still booting firmware for a while after the PCI function
+// appears; the boot autorun's `bt` waits that out so the saved bonds are
+// loaded and the mouse connects when it is moved. A controller that has
+// already failed is reported at once.
+func findBluetooth(ctx context.Context, env Env) (*bluetooth.Host, error) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		h, pending, err := lookupBluetooth(env)
+		if err == nil || !pending {
+			return h, err
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		t := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+func lookupBluetooth(env Env) (*bluetooth.Host, bool, error) {
 	if env.Dev == nil {
-		return nil, errors.New("no devices")
+		return nil, false, errors.New("no devices")
 	}
 	var why string
+	pending := false
 	for _, s := range env.Dev.List() {
 		if h, ok := s.Service.(*bluetooth.Host); ok {
-			return h, nil
+			return h, false, nil
 		}
-		if strings.HasPrefix(s.Name, "bt") && s.Err != nil {
+		if !strings.HasPrefix(s.Name, "bt") {
+			continue
+		}
+		switch s.State {
+		case dev.Starting, dev.Waiting, dev.Restarting:
+			pending = true
+		case dev.Failed:
 			why = fmt.Sprintf(": %s: %v", s.Name, s.Err)
 		}
 	}
-	return nil, errors.New("no Bluetooth controller" + why)
+	if why != "" {
+		return nil, false, errors.New("no Bluetooth controller" + why)
+	}
+	if pending {
+		return nil, true, errors.New("no Bluetooth controller (still starting)")
+	}
+	return nil, false, errors.New("no Bluetooth controller")
 }
 
 func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {

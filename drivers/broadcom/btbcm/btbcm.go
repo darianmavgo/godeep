@@ -19,7 +19,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -199,70 +198,50 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// probe resets the function, sets up its windows, reads the OTP, boots the
-// firmware and starts RTI (bcm4377_probe).
+// probe sets up the chip's windows, reads the OTP, boots the firmware and
+// starts RTI (bcm4377_probe).
 //
-// The 12-03 native boot faulted on the first BAR2 read (BAR0 had worked),
-// cause unknown. So BAR2 is read with faults caught first, the result is
-// logged, and when it faults the probe runs once more without the FLR and
-// with a longer wait before it gives up.
+// Linux resets the function, waits 100 ms, writes the windows, and only
+// then reads the boot stage at BAR2 0x200454. It never reads BAR2 offset
+// 0: that access crashes the chip, and every later read faults too. The
+// boots through 12-05 did the reset first and then read those low
+// offsets, so the retry without a reset ran on a chip that was already
+// crashed. This tries the chip as m1n1 left it, and reads only the boot
+// stage. One function reset follows only if that read faults or the chip
+// is not at stage 0.
 func (c *ctl) probe(ctx context.Context, regs func(uint64) mmio.Regs) error {
-	err := c.probeOnce(ctx, regs, true, 100*time.Millisecond)
-	if !errors.Is(err, errBAR2) {
+	err := c.probeOnce(ctx, regs, false)
+	if err == nil || (!errors.Is(err, errBAR2) && !errors.Is(err, errNeedReset)) {
 		return err
 	}
-	c.logf("%v; trying again without the function reset", err)
-	return c.probeOnce(ctx, regs, false, 500*time.Millisecond)
+	c.logf("%v; resetting the function once", err)
+	return c.probeOnce(ctx, regs, true)
 }
 
-var errBAR2 = errors.New("btbcm: BAR2 faults")
+var (
+	errBAR2      = errors.New("btbcm: BAR2 faults")
+	errNeedReset = errors.New("btbcm: chip is not at boot stage 0")
+)
 
 // read32 reads one register, returning a bus fault (godeep turns it into a
-// panic in this goroutine) as an error instead of dying.
+// panic in this goroutine) as an error instead of dying. The panic's
+// address is FAR_EL1.
 func read32(r mmio.Regs, off uint64) (v uint32, err error) {
 	defer func() {
 		if p := recover(); p != nil {
-			err = fmt.Errorf("%v", p)
+			msg := fmt.Sprint(p)
+			if a, ok := p.(interface{ Addr() uintptr }); ok {
+				msg += fmt.Sprintf(" [addr %#x]", a.Addr())
+			}
+			err = errors.New(msg)
 		}
 	}()
 	return r.Read32(off), nil
 }
 
-// checkBAR2 reads a few BAR2 offsets, up to the boot registers, and says
-// which fault.
-func (c *ctl) checkBAR2() error {
-	var lines []string
-	bad := false
-	for _, off := range []uint64{0, 0x1000, 0x100000, 0x200000, bar2Bootstage, bar2RTIStatus} {
-		v, err := read32(c.bar2, off)
-		if err != nil {
-			if !bad { // the first fault in full: which exception, which address
-				lines = append(lines, fmt.Sprintf("%#x: fault (%v)", off, err))
-			} else {
-				lines = append(lines, fmt.Sprintf("%#x: fault", off))
-			}
-			bad = true
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("%#x: %#x", off, v))
-	}
-	c.logf("btbcm: BAR2 reads %s", strings.Join(lines, ", "))
-	if bad {
-		return errBAR2
-	}
-	return nil
-}
-
-func (c *ctl) probeOnce(ctx context.Context, regs func(uint64) mmio.Regs, reset bool, wait time.Duration) error {
-	if reset {
-		if err := c.flr(ctx); err != nil {
-			c.logf("btbcm: function reset: %v; continuing", err)
-		}
-	}
-	if err := sleep(ctx, wait); err != nil { // the BARs crash the chip if touched sooner
-		return err
-	}
-	// memory, bus master, and INTx off (this driver polls; Linux uses MSI)
+// windows maps the backplane the way Linux's bcm4377_init_cfg does, then
+// logs the readback, the raw BAR dwords, and the root port's memory window.
+func (c *ctl) windows() {
 	cmd := c.fn.ConfigRead32(pci.COMMAND) & 0xffff
 	c.fn.ConfigWrite32(pci.COMMAND, cmd|pci.CMD_MEMORY|pci.CMD_BUS_MASTER|1<<10)
 	c.fn.ConfigWrite32(cfgBar0Window1, bar0Window1)
@@ -272,6 +251,29 @@ func (c *ctl) probeOnce(ctx context.Context, regs func(uint64) mmio.Regs, reset 
 	c.fn.ConfigWrite32(cfgBar2Window, 0x19000000)
 	ctrl := c.fn.ConfigRead32(cfgSubsysCtrl)
 	c.fn.ConfigWrite32(cfgSubsysCtrl, ctrl&^(1<<19)|1<<16)
+	root := "none"
+	if w, ok := c.fn.MemWindow(); ok {
+		root = fmt.Sprintf("%#08x", w)
+	}
+	c.logf("btbcm: windows bar0 %#08x %#08x core2 %#08x %#08x bar2 %#08x (want 0x19000000) subsys %#08x",
+		c.fn.ConfigRead32(cfgBar0Window1), c.fn.ConfigRead32(cfgBar0Window2),
+		c.fn.ConfigRead32(cfgCore2Window1), c.fn.ConfigRead32(cfgCore2Window2),
+		c.fn.ConfigRead32(cfgBar2Window), c.fn.ConfigRead32(cfgSubsysCtrl))
+	c.logf("btbcm: cfg BAR0 %#08x %#08x BAR2 %#08x %#08x root MEM_BASE %s",
+		c.fn.ConfigRead32(pci.BAR0), c.fn.ConfigRead32(pci.BAR0+4),
+		c.fn.ConfigRead32(pci.BAR0+8), c.fn.ConfigRead32(pci.BAR0+12), root)
+}
+
+func (c *ctl) probeOnce(ctx context.Context, regs func(uint64) mmio.Regs, reset bool) error {
+	if reset {
+		if err := c.flr(ctx); err != nil {
+			c.logf("btbcm: function reset: %v; continuing", err)
+		}
+		if err := sleep(ctx, 100*time.Millisecond); err != nil { // the BARs crash the chip if touched sooner
+			return err
+		}
+	}
+	c.windows()
 	if c.fn.BARs[0].Size < otpOffset+otpSize || c.fn.BARs[2].Size < bar2RTIWinSz+4 {
 		return fmt.Errorf("btbcm: BARs too small (BAR0 %#x, BAR2 %#x)", c.fn.BARs[0].Size, c.fn.BARs[2].Size)
 	}
@@ -289,8 +291,13 @@ func (c *ctl) probeOnce(ctx context.Context, regs func(uint64) mmio.Regs, reset 
 	}
 	c.logf("btbcm: BCM4387 stepping %s, module vendor %s, board %s (BAR0 %#x+%#x, BAR2 %#x+%#x)", c.stepping, c.vendor, c.board.Type,
 		c.fn.BARs[0].CPU, c.fn.BARs[0].Size, c.fn.BARs[2].CPU, c.fn.BARs[2].Size)
-	if err := c.checkBAR2(); err != nil {
-		return err
+	stage, err := read32(c.bar2, bar2Bootstage)
+	if err != nil {
+		return fmt.Errorf("%w: boot stage %#x: %v", errBAR2, bar2Bootstage, err)
+	}
+	c.logf("btbcm: boot stage %#x", stage)
+	if stage != 0 && !reset {
+		return fmt.Errorf("%w: %#x", errNeedReset, stage)
 	}
 	if c.xfer[0] == nil {
 		if err := c.allocate(); err != nil {
