@@ -47,3 +47,16 @@ To keep reports across a reset without a photo, make godeep the default boot (`m
 ## Without the Mac: `godeep.macsched` on Parallels
 
 `make parallels BOOTARGS=godeep.macsched` schedules the way the Mac does: no timer-tick preemption and no preemption IPI. Idle cores run `godeep.Retake` at least once a millisecond, and `preemptibleloops` does the rest. That exercises the runtime half of Mac SMP (Retake, back-edge preemption, wake-ups) on 8 cores with ssh and logs, then `selftest SMP`. It doesn't exercise the Mac-only parts (spin-table release, WFE idle). Built, not yet booted.
+
+## `probe smp` (`godeep.smpprobe`): the hand-off, one checkpoint at a time
+
+The first probe boot (2026-12-04 20:32) reset the Mac at once on releasing core 0x1. Its last saved line was the one before the release, so it said nothing about how far that core got. The probe now has six stages, and each line is saved to `godeep/log.txt` before the next step runs:
+
+1. **Spin table**: core 0x1's m1n1 `struct spin_table` around its `cpu-release-addr` (`mpidr` at -0x10, `flag` at -0x8, `target`). It stops if the entry isn't that core's or isn't parked.
+2. **Hand-off test**: core 0x1 is released to `smpStubEntry`, which records how m1n1 handed it over (MPIDR, EL, SCTLR_EL2 with its MMU and cache bits, HCR_EL2 with E2H and TGE, SP, LR) and *returns* to m1n1. m1n1 then stores the stub's return value 0x60d in `retval`, clears `target` and parks the core again. If the Mac resets here, the cause is the release itself (m1n1's side, the store or the SEV), not anything godeep does on that core.
+3. **Gated release**: core 0x1 then runs the real `secondaryEntry` and stops at each checkpoint until the boot core has saved it: 1 entered, 2 EL2 set up (ERET next), 3 at EL1, 4 slot found, 5 registers loaded (MMU on next), 6 MMU on. The other cores are released ungated, as before.
+4.–6. Parked for 3 s, then GOMAXPROCS 2..n with a GC each, then two GCs on every core (as before).
+
+How it works: `smpPre` is the secondary's cache line (it writes, the boot core cleans and invalidates it before each read), and `smpGate` is the boot core's (it writes, then cleans it to memory). They are on separate lines, so neither side's write-back can overwrite the other. The helpers in `smp_arm64.s` use only R10–R14, so the stub can return into m1n1's C code.
+
+Run: `make native BOOTARGS=godeep.smpprobe REBOOT=1`, then back in Omarchy `grep 'probe smp' /mnt/godeepdata/godeep/log.txt`. The last line names the step that killed the machine.

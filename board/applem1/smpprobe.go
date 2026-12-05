@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"time"
+	"unsafe"
 )
 
 // godeep.smpprobe: the boot runs only SMPProbeAutorun, which ends in a
@@ -31,8 +32,13 @@ var SMPProbeAutorun = []string{
 // fatal-error path (that powers off). The RAM boot log doesn't survive
 // Omarchy, so step saves each line to godeep/log.txt before the step runs:
 //
-//  1. release each core alone (as godeep.smp.hold: it parks, runs no Go),
-//     one line before and one after with the last bring-up step seen;
+//  0. the first core's m1n1 spin table entry, then a hand-off test: it is
+//     released to a stub that records how it arrived (EL, MMU, stack) and
+//     returns to m1n1 (probeHandoff);
+//  1. release each core alone, the first one gated: it stops at each of
+//     secondaryEntry's checkpoints until that one is saved (smpGateWalk);
+//     as godeep.smp.hold, each parks and runs no Go; one line before and
+//     one after with the last bring-up step seen;
 //  2. wait with every core parked;
 //  3. GOMAXPROCS 2, 3, … one at a time, each followed by a GC (its
 //     workers start an M on every P, and its stop-the-world reaches every
@@ -49,12 +55,29 @@ func (smpFeature) Probe(ctx context.Context, step func(string) error) error {
 	}
 	cpus, others := spinTable(bootRoot)
 	self := affinity(read_mpidr())
-	if err := step(fmt.Sprintf("1/4 release: %d cores with a spin table, %d without; boot core %#x (%s)",
-		len(cpus), others, self, coreKind(self))); err != nil {
+	var first *spinCPU
+	for i := range cpus {
+		if cpus[i].aff != self && cpus[i].release != 0 {
+			first = &cpus[i]
+			break
+		}
+	}
+	if first == nil {
+		return fmt.Errorf("no other core with a release address (%d with a spin table, %d without)", len(cpus), others)
+	}
+	if err := probeHandoff(ctx, *first, step); err != nil {
+		return err
+	}
+	if w := readPre(); w[preStep] != smpStubDone {
+		return errors.New("hand-off failed: not releasing any core into godeep")
+	}
+	if err := step(fmt.Sprintf("3/6 release: %d cores with a spin table, %d without; boot core %#x (%s); core %#x steps through secondaryEntry one checkpoint at a time",
+		len(cpus), others, self, coreKind(self), first.aff)); err != nil {
 		return err
 	}
 	var stepErr error
 	smpHold = true
+	smpGateNext.Store(true)
 	startSMP(bootRoot, 0, func(msg string) {
 		if stepErr == nil {
 			stepErr = step(msg)
@@ -66,7 +89,7 @@ func (smpFeature) Probe(ctx context.Context, step func(string) error) error {
 	if !smpHeld.Load() {
 		return fmt.Errorf("no other core started: %s", SMPInfo())
 	}
-	if err := step(fmt.Sprintf("2/4 parked: %s; waiting 3 s", SMPInfo())); err != nil {
+	if err := step(fmt.Sprintf("4/6 parked: %s; waiting 3 s", SMPInfo())); err != nil {
 		return err
 	}
 	if err := sleepCtx(ctx, 3*time.Second); err != nil {
@@ -74,7 +97,7 @@ func (smpFeature) Probe(ctx context.Context, step func(string) error) error {
 	}
 	smpHeld.Store(false)
 	smpHooks()
-	if err := step("3/4 Ms: parked cores stayed quiet 3 s; runtime hooks set (ProcID, Task, Wake), hang monitor on"); err != nil {
+	if err := step("5/6 Ms: parked cores stayed quiet 3 s; runtime hooks set (ProcID, Task, Wake), hang monitor on"); err != nil {
 		return err
 	}
 	for k := 2; k <= int(smpAliveN); k++ {
@@ -104,7 +127,7 @@ func (smpFeature) Probe(ctx context.Context, step func(string) error) error {
 			return err
 		}
 	}
-	if err := step(fmt.Sprintf("4/4 all %d cores: two more GCs", smpAliveN)); err != nil {
+	if err := step(fmt.Sprintf("6/6 all %d cores: two more GCs", smpAliveN)); err != nil {
 		return err
 	}
 	runtime.GC()
@@ -139,4 +162,144 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
+}
+
+// The hand-off probe (stages 1-2 of Probe) and gated bring-up (stage 3).
+// smpPre is written only by secondaries (with their MMU off: straight to
+// memory) and only read by the boot core, which cleans and invalidates it
+// before each read; smpGate only by the boot core, which cleans it to
+// memory after each write. Each uses its one whole cache line (smpLine),
+// so no other variable's write-back can overwrite it.
+var (
+	smpPre      [16]uint64
+	smpGate     [16]uint64 // line word 0: highest checkpoint passed; 1: gating on
+	smpGateNext atomic.Bool
+)
+
+func smpLine(a *[16]uint64) *[8]uint64 {
+	off := (64 - uintptr(unsafe.Pointer(a))%64) % 64
+	return (*[8]uint64)(unsafe.Add(unsafe.Pointer(a), off))
+}
+
+func lineAddr(l *[8]uint64) uint64 { return uint64(uintptr(unsafe.Pointer(l))) }
+
+// readPre returns the secondary's line as it is in memory.
+func readPre() [8]uint64 {
+	l := smpLine(&smpPre)
+	dcache_civac(lineAddr(l))
+	var w [8]uint64
+	for i := range w {
+		w[i] = atomic.LoadUint64(&l[i])
+	}
+	return w
+}
+
+// clearPre zeroes the secondary's line in memory. Only while no secondary
+// can write it (none released, or the released one parked back in m1n1).
+func clearPre() {
+	l := smpLine(&smpPre)
+	for i := range l {
+		atomic.StoreUint64(&l[i], 0)
+	}
+	dcache_civac(lineAddr(l))
+}
+
+func setGate(pass, on uint64) {
+	l := smpLine(&smpGate)
+	atomic.StoreUint64(&l[0], pass)
+	atomic.StoreUint64(&l[1], on)
+	dcache_clean(lineAddr(l), 64)
+}
+
+// smpGateArm runs just before the gated core's release.
+func smpGateArm() {
+	clearPre()
+	setGate(0, 1)
+}
+
+// smpGateWalk steps the released core through secondaryEntry's checkpoints
+// 1-6: each is reported (probe smp saves it to disk) before the core may
+// go on. A checkpoint not reached within 2 s ends the walk; the gate is
+// then opened so the rest of startSMP sees the core as before.
+func smpGateWalk(aff uint64, report func(string)) {
+	defer setGate(^uint64(0), 0)
+	for k := uint64(1); k <= 6; k++ {
+		var w [8]uint64
+		for deadline := time.Now().Add(2 * time.Second); ; {
+			if w = readPre(); w[preStep] >= k {
+				break
+			}
+			if time.Now().After(deadline) {
+				report(fmt.Sprintf("core %#x: checkpoint %d (%s) not reached in 2 s; last: %d (%s)",
+					aff, k, smpCheckpointName(k), w[preStep], smpCheckpointName(w[preStep])))
+				return
+			}
+			runtime.Gosched()
+		}
+		msg := fmt.Sprintf("core %#x: checkpoint %d: %s", aff, k, smpCheckpointName(k))
+		if k == 1 {
+			msg += " (" + smpDescribeEntry(w) + ")"
+		}
+		if k < 6 {
+			msg += "; letting it go on"
+		}
+		report(msg)
+		setGate(k, 1)
+	}
+}
+
+// spinEntry reads a core's m1n1 spin table entry around its release address.
+func spinEntry(release uint64) (mpidr, flag, target, retval uint64) {
+	at := func(off int64) uint64 {
+		return atomic.LoadUint64((*uint64)(unsafe.Pointer(uintptr(int64(release) + off))))
+	}
+	return at(spinMPIDR), at(spinFlag), at(0), at(spinRetval)
+}
+
+// probeHandoff is stages 1-2 for the first core to release: check its spin
+// table entry, then release it to smpStubEntry, which records how it was
+// handed over and returns to m1n1. An error stops the probe before the
+// real release.
+func probeHandoff(ctx context.Context, c spinCPU, step func(string) error) error {
+	mpidr, flag, target, _ := spinEntry(c.release)
+	if err := step(fmt.Sprintf("1/6 spin table of core %#x (%s) at %#x: mpidr %#x, flag %d, target %#x",
+		c.aff, coreKind(c.aff), c.release-0x10, mpidr, flag, target)); err != nil {
+		return err
+	}
+	if mpidr != c.aff&0xffffff || target != 0 {
+		return fmt.Errorf("spin table entry isn't core %#x's, parked: want mpidr %#x and target 0", c.aff, c.aff&0xffffff)
+	}
+	if err := step(fmt.Sprintf("2/6 hand-off test: releasing core %#x to a stub (%#x) that records how it arrived and returns to m1n1",
+		c.aff, smpStubEntryAddr())); err != nil {
+		return err
+	}
+	clearPre()
+	setGate(0, 0)
+	atomic.StoreUint64((*uint64)(unsafe.Pointer(uintptr(c.release))), smpStubEntryAddr())
+	dcache_civac(c.release)
+	sev()
+	var w [8]uint64
+	var tgt, ret uint64
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		w = readPre()
+		_, _, tgt, ret = spinEntry(c.release)
+		if w[preStep] == smpStubDone && tgt == 0 {
+			break
+		}
+		if err := sleepCtx(ctx, time.Millisecond); err != nil {
+			return err
+		}
+	}
+	_, flag2, _, _ := spinEntry(c.release)
+	if w[preStep] != smpStubDone {
+		return step(fmt.Sprintf("2/6 core %#x: the stub never ran (checkpoint %d, target now %#x, flag %d -> %d): m1n1 didn't take the release",
+			c.aff, w[preStep], tgt, flag, flag2)) // the caller stops: nothing to bring up
+	}
+	msg := fmt.Sprintf("2/6 core %#x: stub ran: %s; ", c.aff, smpDescribeEntry(w))
+	if tgt == 0 && ret == smpStubRet {
+		msg += fmt.Sprintf("returned to m1n1 (retval %#x, flag %d -> %d), parked again", ret, flag, flag2)
+	} else {
+		msg += fmt.Sprintf("didn't return to m1n1 within 1 s (target %#x, retval %#x, flag %d -> %d)", tgt, ret, flag, flag2)
+	}
+	return step(msg)
 }

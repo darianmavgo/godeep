@@ -80,6 +80,7 @@ func dcache_clean(addr, size uint64)
 func dcache_civac(addr uint64)
 func sev()
 func read_mpidr() uint64
+func smpStubEntryAddr() uint64
 
 //go:nosplit
 func affinity(mpidr uint64) uint64 { return mpidr&0xffffff | (mpidr>>32&0xff)<<32 }
@@ -213,11 +214,18 @@ func startSMP(root *fdt.Node, limit int, report func(string)) {
 		// its MMU off: both must be in memory, not just in our cache
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpBoot))), uint64(unsafe.Sizeof(smpBoot)))
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpMPIDR))), uint64(unsafe.Sizeof(smpMPIDR)))
+		gated := report != nil && smpGateNext.Swap(false)
+		if gated {
+			smpGateArm() // smpprobe.go
+		}
 		// release it: the entry point at its cpu-release-addr (in m1n1's
 		// memory, mapped non-cacheable), out of every cache, then SEV
 		atomic.StoreUint64((*uint64)(unsafe.Pointer(uintptr(c.release))), secondaryEntryAddr())
 		dcache_civac(c.release)
 		sev()
+		if gated {
+			smpGateWalk(c.aff, report)
+		}
 		alive := false
 		seen := uint32(0)
 		for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {

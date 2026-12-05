@@ -62,6 +62,12 @@ TEXT ·read_mpidr(SB),NOSPLIT,$0-8
 // secondaryEntry: m1n1 releases a parked core here, at EL2 (E2H=1 on
 // Apple cores), MMU off. Same EL2 -> EL1 drop as cpuinit (entry_arm64.s).
 TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
+	// probe smp (smpprobe.go): record how m1n1 handed the core over, then
+	// checkpoint 1, where a gated bring-up waits for the boot core
+	MOVD	R30, R14
+	BL	·smpRecordEntry(SB)
+	MOVD	$1, R11
+	BL	·smpCheckpoint(SB)
 	// step 1 for the boot core's log: this core got here (MMU off, so the
 	// store goes to memory; the boot core cleaned that line beforehand)
 	MRS	MPIDR_EL1, R0
@@ -98,6 +104,8 @@ cptr:
 	WORD	$0xd51ce060		// msr cntvoff_el2, x0
 	WORD	$0xd51c1160		// msr hstr_el2, x0
 	ISB	$15
+	MOVD	$2, R11			// checkpoint 2: EL2 set up, ERET next
+	BL	·smpCheckpoint(SB)
 	MOVD	$0x3c5, R0		// SPSR: EL1h, DAIF masked
 	WORD	$0xd51c4000		// msr spsr_el2, x0
 	MOVD	$·secondaryEL1(SB), R0
@@ -106,6 +114,8 @@ cptr:
 	ERET
 
 TEXT ·secondaryEL1(SB),NOSPLIT|NOFRAME,$0
+	MOVD	$3, R11			// checkpoint 3: at EL1
+	BL	·smpCheckpoint(SB)
 	// which slot is this core? (smpMPIDR, cleaned by the boot core)
 	MRS	MPIDR_EL1, R0
 	AND	$0xffffff, R0, R1
@@ -125,6 +135,8 @@ park:					// not ours to run: stay asleep
 	WFE
 	B	park
 found:
+	MOVD	$4, R11			// checkpoint 4: slot found
+	BL	·smpCheckpoint(SB)
 	MRS	CPACR_EL1, R1		// FP/SIMD
 	ORR	$(3<<20), R1, R1
 	MSR	R1, CPACR_EL1
@@ -145,9 +157,13 @@ found:
 	TLBI	VMALLE1
 	DSB	$15
 	ISB	$15
+	MOVD	$5, R11			// checkpoint 5: registers loaded, MMU on next
+	BL	·smpCheckpoint(SB)
 	MOVD	24(R2), R1
 	MSR	R1, SCTLR_EL1		// MMU and caches on
 	ISB	$15
+	MOVD	$6, R11			// checkpoint 6: MMU on
+	BL	·smpCheckpoint(SB)
 	MOVD	$·smpStep(SB), R2	// step 2: MMU on
 	ADD	R19<<2, R2, R2
 	MOVW	$2, R1
@@ -188,3 +204,74 @@ run:
 	MOVD	$0, R29
 	MOVD	$0, R30
 	B	(R4)			// mstart
+
+// Probe helpers (smpprobe.go). They run with the MMU off, before any stack
+// of ours, and use only R10-R14 (caller-saved in m1n1's C, and never R27,
+// the assembler's temporary). smpPre's and smpGate's one whole cache line
+// each (smpLine): the secondary writes smpPre, the boot core smpGate.
+
+// smpRecordEntry: smpPre[1..6] = MPIDR, CurrentEL, HCR_EL2, SCTLR_EL2 (both
+// only at EL2), SP and the caller's LR (in R14).
+TEXT ·smpRecordEntry(SB),NOSPLIT|NOFRAME,$0
+	MOVD	$·smpPre(SB), R10
+	ADD	$63, R10, R10
+	BIC	$63, R10, R10
+	MRS	MPIDR_EL1, R11
+	MOVD	R11, 8(R10)
+	MRS	CurrentEL, R11
+	MOVD	R11, 16(R10)
+	MOVD	RSP, R11
+	MOVD	R11, 40(R10)
+	MOVD	R14, 48(R10)
+	MRS	CurrentEL, R11
+	CMP	$8, R11
+	BNE	done
+	WORD	$0xd53c110b		// mrs x11, hcr_el2
+	MOVD	R11, 24(R10)
+	WORD	$0xd53c100b		// mrs x11, sctlr_el2
+	MOVD	R11, 32(R10)
+done:
+	DSB	$15
+	RET
+
+// smpCheckpoint: smpPre[0] = R11; then, while smpGate[1] (gating) is set,
+// wait until the boot core's smpGate[0] >= R11.
+TEXT ·smpCheckpoint(SB),NOSPLIT|NOFRAME,$0
+	MOVD	$·smpPre(SB), R10
+	ADD	$63, R10, R10
+	BIC	$63, R10, R10
+	MOVD	R11, 0(R10)
+	DSB	$15
+	MOVD	$·smpGate(SB), R12
+	ADD	$63, R12, R12
+	BIC	$63, R12, R12
+	MOVD	8(R12), R13
+	CBZ	R13, done
+wait:
+	MOVD	0(R12), R13
+	CMP	R11, R13
+	BLO	wait
+done:
+	RET
+
+// smpStubEntry: the hand-off test. Released to this, a core records how
+// it arrived, sets smpPre[0] = 100 and returns to m1n1's spin loop with
+// 0x60d (m1n1 stores it in the spin table's retval and parks the core).
+TEXT ·smpStubEntry(SB),NOSPLIT|NOFRAME,$0
+	MOVD	R30, R14
+	BL	·smpRecordEntry(SB)
+	MOVD	R14, R30
+	MOVD	$·smpPre(SB), R10
+	ADD	$63, R10, R10
+	BIC	$63, R10, R10
+	MOVD	$100, R11
+	MOVD	R11, 0(R10)
+	DSB	$15
+	MOVD	$0x60d, R0
+	RET
+
+// func smpStubEntryAddr() uint64
+TEXT ·smpStubEntryAddr(SB),NOSPLIT,$0-8
+	MOVD	$·smpStubEntry(SB), R0
+	MOVD	R0, ret+0(FP)
+	RET
