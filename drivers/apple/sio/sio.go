@@ -189,7 +189,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		rk := rtkit.New("sio", mb, alloc, nil)
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Kill()
+				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
 			}
 		})
 		bctx, cancel := context.WithTimeout(ctx, BootTimeout)

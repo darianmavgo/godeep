@@ -53,9 +53,14 @@ var watchdog atomic.Pointer[wdt.Watchdog]
 
 func init() {
 	window := func(base uint64) mmio.Regs { return mmio.Window{Base: base} }
-	for _, d := range wdt.Drivers(window, WatchdogTimeout, func(w *wdt.Watchdog) { watchdog.Store(w) }) {
-		dev.Register(d)
+	// godeep.nowdt (or godeep.smpdebug) leaves the watchdog off: a hang
+	// stays on the screen instead of resetting into the default OS
+	if !hasEarlyArg(earlyBootargs, "godeep.nowdt") && !hasEarlyArg(earlyBootargs, "godeep.smpdebug") {
+		for _, d := range wdt.Drivers(window, WatchdogTimeout, func(w *wdt.Watchdog) { watchdog.Store(w) }) {
+			dev.Register(d)
+		}
 	}
+	dev.Register(dev.Driver{Compatible: smpWatchCompatible, Run: runSMPWatch})
 	dev.Register(dev.Driver{Compatible: idleCompatible, Run: runIdleStats})
 	dev.Register(dev.Driver{Compatible: featuresCompatible, Run: runFeatures})
 	dev.Register(spihid.Driver(window))

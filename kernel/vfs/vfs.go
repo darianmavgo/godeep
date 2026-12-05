@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"godeep/fs/ext4"
 	"godeep/fs/fat"
@@ -85,6 +87,39 @@ type NS struct {
 	base  *NS
 	allow map[string]bool
 	ro    bool
+
+	clock atomic.Pointer[func() time.Time] // SetClock; nil: time.Now
+}
+
+// clocked is a volume that dates what it writes (fs/fat).
+type clocked interface{ SetClock(func() time.Time) }
+
+// SetClock makes the namespace's volumes date files with now (the
+// kernel's wall clock: the SMC's RTC, then NTP), including volumes
+// opened before the clock was known.
+func (n *NS) SetClock(now func() time.Time) {
+	for n.base != nil {
+		n = n.base
+	}
+	n.clock.Store(&now)
+}
+
+// now is the namespace's clock, read at each call.
+func (n *NS) now() time.Time {
+	for n.base != nil {
+		n = n.base
+	}
+	if c := n.clock.Load(); c != nil {
+		return (*c)()
+	}
+	return time.Now()
+}
+
+// date gives v the namespace's clock if it dates files.
+func (n *NS) date(v Volume) {
+	if c, ok := v.(clocked); ok {
+		c.SetClock(n.now)
+	}
 }
 
 // ErrPermission is returned by a view for what it withholds.
@@ -161,6 +196,7 @@ func (n *NS) Mount(name string, v Volume) {
 	if !n.CanMount() {
 		return // a view can't change the namespace (check CanMount)
 	}
+	n.date(v)
 	n.mu.Lock()
 	prev := n.mounts[name]
 	n.mounts[name] = v
@@ -231,6 +267,7 @@ func (n *NS) Open(ctx context.Context, name string) (Volume, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
+	n.date(f)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if o, ok := n.open[name]; ok && same(o.disk, disk) {

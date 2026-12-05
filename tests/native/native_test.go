@@ -173,3 +173,46 @@ func TestNativeRTKit(t *testing.T) {
 		})
 	}
 }
+
+var (
+	reSMPHang  = regexp.MustCompile(`smp: HANG .*`)
+	reKlogTime = regexp.MustCompile(`^\[\s*\d+\.\d+\] ?`)
+	reSMPLine  = regexp.MustCompile(`smp: (?:core 0x[0-9a-f]+ release.*|GOMAXPROCS \d+|holding .*|stable.*|releasing|\d+ of \d+ cores.*|1 of .*|debug .*)`)
+)
+
+// TestNativeSMP: what the boot (and the one before it, from pstore) said
+// about the other cores: each core's bring-up steps, and every report of
+// the SMP hang monitor (board/applem1 smpwatch.go). A HANG report fails
+// the test with the lines under it (which goroutine held which core).
+func TestNativeSMP(t *testing.T) {
+	seen := map[string]bool{}
+	for _, m := range reSMPLine.FindAllString(logText, -1) {
+		if !seen[m] {
+			seen[m] = true
+			t.Log(m)
+		}
+	}
+	lines := strings.Split(logText, "\n")
+	var hangs []string
+	for i, l := range lines {
+		h := reSMPHang.FindString(l)
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		r := h
+		for _, more := range lines[i+1:] { // the report's indented lines
+			if !strings.HasPrefix(reKlogTime.ReplaceAllString(more, ""), "  ") {
+				break
+			}
+			r += "\n" + strings.TrimSpace(more)
+		}
+		hangs = append(hangs, r)
+	}
+	if len(seen) == 0 {
+		t.Skip("no SMP lines in the log: a one-core boot (godeep.smp, godeep.smp.hold or `enable smp` starts the cores)")
+	}
+	if len(hangs) > 0 {
+		t.Fatalf("the SMP monitor saw %d hang(s):\n%s", len(hangs), strings.Join(hangs, "\n"))
+	}
+}

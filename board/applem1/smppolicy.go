@@ -21,6 +21,9 @@ const (
 //
 //   - godeep.nosmp: stay on one core.
 //   - godeep.smp: start them, even after a failed boot.
+//   - godeep.smp.hold: start them but run no Go there (smp.go), so
+//     bring-up and scheduling can be told apart; with godeep.smp=N too,
+//     N cores in all.
 //   - godeep.smp=N: start them, at most N cores in all (the boot core
 //     included), even after a failed boot.
 //   - otherwise stay on one core: SMP at boot black-screened and reset
@@ -39,7 +42,7 @@ func smpPolicy(bootargs, prevLog string) (start bool, limit int, why string) {
 		}
 		return n > 1, n, ""
 	}
-	if fdt.HasArg(bootargs, "godeep.smp") {
+	if fdt.HasArg(bootargs, "godeep.smp") || fdt.HasArg(bootargs, "godeep.smp.hold") {
 		return true, 0, ""
 	}
 	if strings.Contains(prevLog, smpMarkReleasing) && !strings.Contains(prevLog, smpMarkStable) {

@@ -1,17 +1,17 @@
-// Command gd is godeep's build and dev tool: every target the Makefile
+// Command godev is godeep's build and dev tool: every target the Makefile
 // had, written in Go, so the workflow runs the same on macOS, Linux and
 // Windows and needs no shell, awk, sed, dd, mtools, shasum or air. The
-// Makefile is a shim that forwards to it (make parallels = gd parallels).
+// Makefile is a shim that forwards to it (make parallels = godev parallels).
 //
-//	go run ./cmd/gd help                  the targets
-//	go run ./cmd/gd vars                  the variables, their values and where each came from
-//	go run ./cmd/gd parallels PD_CPUS=4   a target, with a variable for this run
-//	go run ./cmd/gd config set BOARD applem1   a variable kept for every run
+//	go run ./cmd/godev help                  the targets
+//	go run ./cmd/godev vars                  the variables, their values and where each came from
+//	go run ./cmd/godev parallels PD_CPUS=4   a target, with a variable for this run
+//	go run ./cmd/godev config set BOARD applem1   a variable kept for every run
 //
 // Variables come from, first to last: VAR=value arguments, the
-// environment (so `make X FOO=1` and FOO=1 gd X both work), the host's
-// godeep.db (namespace dev.build: gd config), then the default. Dev keys
-// live in godeep.db too (dev.ssh: gd keys). What still runs outside Go
+// environment (so `make X FOO=1` and FOO=1 godev X both work), the host's
+// godeep.db (namespace dev.build: godev config), then the default. Dev keys
+// live in godeep.db too (dev.ssh: godev keys). What still runs outside Go
 // is only what has no Go replacement: prlctl, diskutil, asahi-bless,
 // clang for the UEFI loader (docs/tooling/BuildTool.md).
 package main
@@ -29,10 +29,10 @@ import (
 	"time"
 )
 
-// target is one thing gd does.
+// target is one thing godev does.
 type target struct {
 	doc  string
-	args bool // takes the words after it as its own arguments (gd config set X Y)
+	args bool // takes the words after it as its own arguments (godev config set X Y)
 	run  func(r *Run, args []string) error
 }
 
@@ -53,7 +53,7 @@ type Run struct {
 	ctx  context.Context
 	root string // the repository (where go.mod says module godeep)
 	vars *Vars
-	done map[string]bool // targets run so far, with this Run's variables
+	done map[string]bool   // targets run so far, with this Run's variables
 	keys map[string]string // dev SSH keys, once sshKeys has run
 }
 
@@ -61,7 +61,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "gd: %v\n", err)
+		fmt.Fprintf(os.Stderr, "godev: %v\n", err)
 		stop()
 		os.Exit(1)
 	}
@@ -84,7 +84,7 @@ func run(ctx context.Context, argv []string) error {
 		}
 		goals = append(goals, a)
 		if len(goals) == 1 && takesArgs(goals) {
-			// gd config set NAME VALUE: the rest are its own words
+			// godev config set NAME VALUE: the rest are its own words
 			goals = append(goals, argv[i+1:]...)
 			break
 		}
@@ -151,7 +151,7 @@ func repoRoot() (string, error) {
 func (r *Run) Do(name string, args ...string) error {
 	t := targets[name]
 	if t == nil {
-		return fmt.Errorf("no target %q (gd help lists them)", name)
+		return fmt.Errorf("no target %q (godev help lists them)", name)
 	}
 	if !t.args {
 		if r.done[name] {
@@ -262,7 +262,7 @@ func init() {
 			names = append(names, n)
 		}
 		sort.Strings(names)
-		fmt.Println("gd TARGET... [VAR=value...]   (make TARGET works too; gd vars: the variables)")
+		fmt.Println("godev TARGET... [VAR=value...]   (make TARGET works too; godev vars: the variables)")
 		for _, n := range names {
 			fmt.Printf("  %-26s %s\n", n, targets[n].doc)
 		}

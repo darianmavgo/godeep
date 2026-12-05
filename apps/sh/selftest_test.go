@@ -26,6 +26,9 @@ func TestSelftestOnHost(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	got := out.String()
+	if i := strings.Index(got, "--- PASS: TestSMPStress"); i >= 0 {
+		t.Log(got[i:min(len(got), i+800)]) // the host's numbers, for comparison with the Mac's
+	}
 	for _, want := range []string{
 		"--- PASS: TestCores",
 		"--- PASS: TestHeap",
@@ -36,7 +39,9 @@ func TestSelftestOnHost(t *testing.T) {
 		"--- SKIP: TestDevices",
 		"--- SKIP: TestNet",
 		"--- SKIP: TestDisplay",
-		"--- SKIP: TestSMP",
+		"--- SKIP: TestSMP (",
+		"--- PASS: TestSMPStress",
+		"GC with ",
 		"--- SKIP: TestRTKit",
 		"--- PASS: TestSQLite",
 		"ok\tgodeep",

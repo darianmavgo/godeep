@@ -17,11 +17,11 @@ import (
 // The progress log of the native-Mac work: docs/TargetMyMacProgress.log,
 // then .2.log, .3.log … (parts). Append only: an entry is never edited
 // (append a correction), a part is never renamed or deleted; the
-// pre-commit hook runs gd progress --check. tools/progress-log.sh runs this.
+// pre-commit hook runs godev progress --check. tools/progress-log.sh runs this.
 //
-//	gd progress "one-line entry"
-//	gd progress < entry.txt           a multi-line entry from stdin
-//	gd progress --check [REV] [--staged]
+//	godev progress "one-line entry"
+//	godev progress < entry.txt           a multi-line entry from stdin
+//	godev progress --check [REV] [--staged]
 //
 // A new part starts when the next entry would take the newest past
 // PROGRESS_LOG_LIMIT bytes (48 MiB, under GitHub's 50 MB).

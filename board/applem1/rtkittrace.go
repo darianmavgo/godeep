@@ -5,7 +5,6 @@ import (
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/dcp"
-	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 )
@@ -25,9 +24,6 @@ func rtkitTrace(cfg any) any {
 		c.Trace = true
 		return c
 	case audio.AOPConfig:
-		c.Trace = true
-		return c
-	case isp.Config:
 		c.Trace = true
 		return c
 	case agx.Config:

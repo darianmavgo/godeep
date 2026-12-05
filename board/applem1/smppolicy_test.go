@@ -23,6 +23,9 @@ func TestSMPPolicy(t *testing.T) {
 		{"godeep.smp=x", "", false, 0, "bad godeep.smp=x"},
 		{"godeep.nosmp", "", false, 0, "godeep.nosmp"},
 		{"godeep.nosmp godeep.smp", "", false, 0, "godeep.nosmp"},
+		{"godeep.smp.hold", died, true, 0, ""},
+		{"godeep.smp.hold godeep.smp=2", "", true, 2, ""},
+		{"godeep.nosmp godeep.smp.hold", "", false, 0, "godeep.nosmp"},
 		{"", "smp: start\nsmp: 1 of 10 cores\n", false, 0, "off by default"}, // a one-core boot released nothing
 	} {
 		start, limit, why := smpPolicy(c.args, c.prev)

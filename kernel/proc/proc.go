@@ -193,6 +193,17 @@ func (p *Proc) Kill() {
 	p.cancel(ErrKilled)
 }
 
+// Fail ends the Proc with err, as if main had returned it: what a goroutine
+// calls when the Proc can't go on (a device supervisor then logs err and
+// restarts the driver; Kill would stop it silently).
+func (p *Proc) Fail(err error) {
+	if err == nil {
+		err = errors.New("failed")
+	}
+	p.setErr(err)
+	p.cancel(err)
+}
+
 // Wait blocks until the Proc is dead or ctx is done.
 func (p *Proc) Wait(ctx context.Context) error {
 	select {

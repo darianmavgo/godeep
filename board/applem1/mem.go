@@ -42,6 +42,13 @@ const (
 	BOOTLOG_PREV = PSTORE_BASE
 	BOOTLOG_CUR  = PSTORE_BASE + 0x1000
 	BOOTLOG_SIZE = 0x2000
+
+	// Then the SMP hang monitor's log (smpwatch_godeep.go), in the same
+	// format: the previous boot's half, then this boot's. The console
+	// record starts after it.
+	SMPLOG_PREV = PSTORE_BASE + BOOTLOG_SIZE
+	SMPLOG_CUR  = SMPLOG_PREV + 0x1000
+	PSTORE_RING = PSTORE_BASE + 0x4000
 )
 
 //go:linkname ramStart runtime/godeep.RamStart

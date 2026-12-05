@@ -31,7 +31,7 @@ Native Mac status and plan: `docs/mac/NativeMac.md`. Which tests run where (host
 
 ## Build
 
-The build is Go: `cmd/gd` does every target, and the Makefile only forwards to it (`make X VAR=v` = `go run ./cmd/gd X VAR=v`). Variables come from arguments, then the environment, then the host's godeep.db (`gd config set PD_CPUS 4`; `make vars` lists them and where each came from), then defaults. New build steps go in `cmd/gd`, not in shell or the Makefile; only OS-bound tools stay external (prlctl, diskutil, asahi-bless, clang for efiboot; `docs/tooling/BuildTool.md`).
+The build is Go: `cmd/godev` does every target, and the Makefile only forwards to it (`make X VAR=v` = `go run ./cmd/godev X VAR=v`). Variables come from arguments, then the environment, then the host's godeep.db (`godev config set PD_CPUS 4`; `make vars` lists them and where each came from), then defaults. New build steps go in `cmd/godev`, not in shell or the Makefile; only OS-bound tools stay external (prlctl, diskutil, asahi-bless, clang for efiboot; `docs/tooling/BuildTool.md`).
 
 ```
 make test              # host tests: tools/nofakes, go vet ./... && go test ./... (pure logic; core packages must stay host-buildable)
@@ -41,7 +41,7 @@ make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=go
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, qlink-hot: the same for those
-make vars | make config # gd's variables; config set/get/unset keeps one in godeep.db (dev.build)
+make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
 make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)

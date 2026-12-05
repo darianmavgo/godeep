@@ -117,6 +117,12 @@ func NewBoard() kernel.Board {
 	// godeep.native (make parallels BOOTARGS=godeep.native): boot like the Mac: one core
 	// until `enable smp` (or godeep.smp), the Mac's autorun and desktop.
 	args := bootargs()
+	// godeep.macsched: schedule like the Mac, which has no timer
+	// interrupt yet: no tick preemption and no preemption IPI; idle cores
+	// run godeep.Retake about every millisecond (as the Mac's WFE event
+	// stream makes them) and GOEXPERIMENT=preemptibleloops does the rest.
+	// So the Mac's SMP scheduling can be tested here, with ssh and logs.
+	macSched = fdt.HasArg(args, "godeep.macsched")
 	native := fdt.HasArg(args, "godeep.native")
 	if native && !fdt.HasArg(args, "godeep.smp") {
 		smpOff()

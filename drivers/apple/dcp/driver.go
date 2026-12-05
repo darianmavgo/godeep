@@ -142,7 +142,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			if err := dt.MapRegions(c.Fixed); err != nil {
 				return fmt.Errorf("dcp: %w", err)
 			}
-			if err := dart.Attach(dartRegs, c.DARTStream, dt); err != nil {
+			// iBoot locks this DART: then iBoot's own L1 table takes ours.
+			mem := func(pa uint64) mmio.Regs { return regs(pa) }
+			if err := dart.AttachAny(dartRegs, mem, c.DARTStream, dt); err != nil {
 				return fmt.Errorf("dcp: dart attach: %w", err)
 			}
 			alloc = alloc.Translated(DefaultDARTBus)
@@ -157,7 +159,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		rk := rtkit.New("dcp", mb, alloc, nil)
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Kill()
+				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
 			}
 		})
 		asc.StartCPU(regs(c.CPU))
