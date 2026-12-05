@@ -7,7 +7,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
-| [`mac/DevStation.md`](mac/DevStation.md) | Dev station workflow (Windows 11 / hosted `godeep-hosted` + `qlink` over USB-C CDC-NCM) and `stable`/`latest` boot slots |
+| [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + `qlink` over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
 | [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |
 | [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, diff godeep against it |
 | [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
@@ -16,6 +16,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only dated log of native work. **Never edit**: append with `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
 | [`mac/AGX.md`](mac/AGX.md) | The GPU driver: how AGX works, stages, status |
 | [`mac/WiFi.md`](mac/WiFi.md) | BCM4387 Wi-Fi bring-up (W0–W5) |
+| [`mac/RadioDrivers.md`](mac/RadioDrivers.md) | How Linux and macOS manage this Mac's Wi-Fi and Bluetooth (FullMAC, msgbuf, HCI, and the closed XNU kexts) |
 | [`mac/SMPComparison.md`](mac/SMPComparison.md) | How m1n1, Asahi Linux and XNU start cores, send IPIs and idle |
 | [`mac/SQLiteFileSystemForAppleSilicon.md`](mac/SQLiteFileSystemForAppleSilicon.md) | Raw SQLite filesystem design for Apple Silicon (`pkg/sqlraw`, `fs/sqlfs`) |
 | [`mac/m1-pro-reference.html`](mac/m1-pro-reference.html) | Visual reference and acronym glossary for the Mac's hardware |
@@ -27,6 +28,14 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`parallels/TargetParallels.md`](parallels/TargetParallels.md) | **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps |
 | [`parallels/Parallels.md`](parallels/Parallels.md) | The GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge, and gotchas |
 | [`board/virt/CLAUDE.md`](../board/virt/CLAUDE.md) | `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints |
+
+## Windows 11 (dev station) — `docs/windows/`
+
+| Document | What it covers |
+|---|---|
+| [`windows/TargetWindows.md`](windows/TargetWindows.md) | **Start here.** Install `logrecv` and `qlink` on Windows 11, the PowerShell scripts, and the USB-C link to a Mac running godeep |
+| [`USBNetworking.md`](USBNetworking.md) | 2026-12-03 session: a Windows 11 PC cabled to this Mac's CDC-NCM gadget. No packet moved |
+| [`mac/DevStation.md`](mac/DevStation.md) | The dev-station workflow and the `stable` / `latest` boot slots. The station was a Windows 11 PC to start with |
 
 ## Building & tools — `docs/tooling/`
 

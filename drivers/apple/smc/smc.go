@@ -124,6 +124,13 @@ type SMC struct {
 	nmu     sync.Mutex
 	rtInfo  func() rtkit.Info
 	now     func(rtkit.Message) bool // asc.Mailbox.SendNow
+
+	// Last battery sample. The tray reads this copy; it does not call Read.
+	pmu        sync.Mutex
+	percent    int
+	charging   bool
+	lidClosed  bool
+	hasPercent bool
 }
 
 // Driver returns the SMC driver; ready is called with the SMC once it
@@ -166,9 +173,74 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 		if ready != nil {
 			ready(s)
 		}
+		d.Proc.Go(s.watchPower)
 		<-ctx.Done()
 		return nil
 	}}
+}
+
+// PowerStatus is the last battery sample. ok is false until a BUIC read
+// has succeeded. The tray calls this and does not call Read.
+func (s *SMC) PowerStatus() (percent int, charging, lidClosed, ok bool) {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	if !s.hasPercent {
+		return 0, false, false, false
+	}
+	return s.percent, s.charging, s.lidClosed, true
+}
+
+func (s *SMC) notePower(percent, charger, lid int, hasP, hasC, hasL bool) {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	if hasP {
+		s.percent = percent
+		s.hasPercent = true
+	}
+	if hasC {
+		s.charging = charger != 0
+	}
+	if hasL {
+		s.lidClosed = lid != 0
+	}
+}
+
+// watchPower samples BUIC, CHCE, and MSLD until ctx ends. Read blocks on
+// the command lock, so this runs on its own goroutine and the tray never
+// calls it.
+func (s *SMC) watchPower(ctx context.Context) {
+	s.readPower(ctx)
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.readPower(ctx)
+		}
+	}
+}
+
+func (s *SMC) readPower(ctx context.Context) {
+	if err := ctx.Err(); err != nil {
+		return
+	}
+	if b, err := s.Read(ctx, "BUIC", 1); err == nil && len(b) > 0 {
+		s.notePower(int(b[0]), 0, 0, true, false, false)
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
+	if b, err := s.Read(ctx, "CHCE", 1); err == nil && len(b) > 0 {
+		s.notePower(0, int(b[0]), 0, false, true, false)
+	}
+	if err := ctx.Err(); err != nil {
+		return
+	}
+	if b, err := s.Read(ctx, "MSLD", 1); err == nil && len(b) > 0 {
+		s.notePower(0, 0, int(b[0]), false, false, true)
+	}
 }
 
 // Start wakes the SMC firmware (IOP INIT, which works whether iBoot left
@@ -462,24 +534,27 @@ func (s *SMC) Devices() []string {
 	in := s.rtInfo()
 	out := []string{fmt.Sprintf("RTKit v%d, endpoints %x", in.Version, in.Endpoints)}
 	line := ""
-	if b, err := s.Read(ctx, "BUIC", 1); err == nil {
-		line += fmt.Sprintf("battery %d%%", b[0])
-	} else {
+	if b, err := s.Read(ctx, "BUIC", 1); err != nil {
 		line += fmt.Sprintf("battery: %v", err)
+	} else if len(b) > 0 {
+		line += fmt.Sprintf("battery %d%%", b[0])
+		s.notePower(int(b[0]), 0, 0, true, false, false)
 	}
-	if b, err := s.Read(ctx, "CHCE", 1); err == nil {
+	if b, err := s.Read(ctx, "CHCE", 1); err == nil && len(b) > 0 {
 		if b[0] != 0 {
 			line += ", charger connected"
 		} else {
 			line += ", on battery"
 		}
+		s.notePower(0, int(b[0]), 0, false, true, false)
 	}
-	if b, err := s.Read(ctx, "MSLD", 1); err == nil {
+	if b, err := s.Read(ctx, "MSLD", 1); err == nil && len(b) > 0 {
 		if b[0] != 0 {
 			line += ", lid closed"
 		} else {
 			line += ", lid open"
 		}
+		s.notePower(0, 0, int(b[0]), false, false, true)
 	}
 	out = append(out, line)
 	if temps := s.Temperatures(ctx); len(temps) > 0 {

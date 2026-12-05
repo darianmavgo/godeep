@@ -52,6 +52,9 @@ func TestGodeepDefault(t *testing.T) {
 	if th.Background != charcoal || th.ContentBG != charcoal {
 		t.Errorf("background %v %v, want charcoal %v", th.Background, th.ContentBG, charcoal)
 	}
+	if th.Wallpaper != WallpaperMars {
+		t.Errorf("wallpaper %q, want %s", th.Wallpaper, WallpaperMars)
+	}
 	if th.TopBarH != 56 || th.BorderW != 4 || th.GapsIn != 12 || !th.Tiling || !th.ShowBar || th.CloseButton {
 		t.Errorf("sizes at 2x: bar %d border %d gaps %d tiling %v bar %v close %v", th.TopBarH, th.BorderW, th.GapsIn, th.Tiling, th.ShowBar, th.CloseButton)
 	}
@@ -83,7 +86,10 @@ bar { position: bottom; }`)
 	if th.ShadowOff != 0 || th.GapsOut != 10 {
 		t.Errorf("shadow %d gaps-out %d", th.ShadowOff, th.GapsOut)
 	}
-	if len(notes) != 3 {
-		t.Errorf("notes %q, want the image, the corners and the bar position", notes)
+	if th.CornerRadius != 8 {
+		t.Errorf("corner radius %d, want 8", th.CornerRadius)
+	}
+	if len(notes) != 2 {
+		t.Errorf("notes %q, want the image and the bar position", notes)
 	}
 }

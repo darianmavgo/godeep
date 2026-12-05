@@ -44,8 +44,8 @@ func Style(name string) (*style.Sheet, error) {
 
 // FromSheet is the theme a style sheet describes at a display scale,
 // starting from Omarchy's for anything the sheet leaves out. notes lists
-// what the sheet asks for that godeep doesn't draw yet (rounded corners, a
-// bottom bar, wallpaper, other fonts): the theme approximates those.
+// what the sheet asks for that godeep doesn't draw yet (a bottom bar,
+// an unknown wallpaper file, other fonts): the theme approximates those.
 func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) {
 	scale = max(1, scale)
 	th, err = Omarchy(scale)
@@ -74,7 +74,11 @@ func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) 
 	}
 	col("desktop", "hint-color", &th.HintColor)
 	if img, ok := s.Word("desktop", "background-image"); ok {
-		notes = append(notes, "desktop background-image "+img+": not drawn (solid background)")
+		if KnownWallpaper(img) {
+			th.Wallpaper = img
+		} else {
+			notes = append(notes, "desktop background-image "+img+": not drawn (solid background)")
+		}
 	}
 
 	// windows
@@ -83,9 +87,7 @@ func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) 
 	if c, ok := s.Color("window", "border-color"); ok {
 		th.BorderIdle = style.Blend(c, desk) // the display has no alpha
 	}
-	if r, ok := s.Length("window", "corner-radius"); ok && r > 0 {
-		notes = append(notes, fmt.Sprintf("window corner-radius %gpx: drawn square", r))
-	}
+	px("window", "corner-radius", &th.CornerRadius)
 	px("window", "gaps-in", &th.GapsIn)
 	px("window", "gaps-out", &th.GapsOut)
 	if l, ok := s.Word("window", "layout"); ok {
@@ -138,5 +140,6 @@ func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) 
 	col("bar", "accent", &th.BarAccent)
 	col("bar", "accent-2", &th.BarAccent2)
 	col("bar", "muted", &th.BarMuted)
+	col("bar", "alert", &th.BarAlert)
 	return th, notes, nil
 }

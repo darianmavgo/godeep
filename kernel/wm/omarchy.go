@@ -51,6 +51,7 @@ func Omarchy(scale int) (Theme, error) {
 		BarAccent:    color.RGBA{0x7a, 0xa2, 0xf7, 0xff},
 		BarAccent2:   color.RGBA{0xbb, 0x9a, 0xf7, 0xff},
 		BarMuted:     color.RGBA{0x56, 0x5f, 0x89, 0xff},
+		BarAlert:     color.RGBA{0xf7, 0x76, 0x8e, 0xff},
 		Tiling:       true,
 		GapsIn:       6 * scale,
 		GapsOut:      8 * scale,
@@ -194,10 +195,35 @@ func (m *Manager) ToggleSticky(ctx context.Context, win *Window) error {
 	})
 }
 
-// ToggleSplit flips horizontal/vertical master-stack tiling split (Super+J).
+// ToggleSplit flips the next dwindle split (Super+J). On a workspace that
+// is in master-and-stack, it flips that layout's direction instead.
 func (m *Manager) ToggleSplit(ctx context.Context) error {
 	return m.do(ctx, func() {
-		m.splitVertical = !m.splitVertical
+		if m.ws >= 1 && m.masterWS[m.ws-1] {
+			m.splitVertical = !m.splitVertical
+			if m.th.Tiling {
+				m.retile()
+			}
+			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			return
+		}
+		m.flipNext = !m.flipNext
+	})
+}
+
+// ToggleLayout switches this workspace between dwindle and master-and-stack
+// (Super+Shift+J).
+func (m *Manager) ToggleLayout(ctx context.Context) error {
+	return m.do(ctx, func() {
+		if m.ws < 1 {
+			return
+		}
+		i := m.ws - 1
+		m.masterWS[i] = !m.masterWS[i]
+		if !m.masterWS[i] {
+			m.droots[i] = nil
+			m.flipNext = false
+		}
 		if m.th.Tiling {
 			m.retile()
 		}
@@ -231,10 +257,20 @@ func (m *Manager) ToggleFullscreen(ctx context.Context, win *Window, mode int) e
 	})
 }
 
-// AdjustSplit changes the master split ratio by delta (Super+= / Super+-).
+// AdjustSplit changes the focused dwindle split, or the master ratio, by
+// delta (Super+= / Super+-).
 func (m *Manager) AdjustSplit(ctx context.Context, delta float64) error {
 	return m.do(ctx, func() {
-		m.masterRatio = min(0.8, max(0.2, m.masterRatio+delta))
+		switch {
+		case m.ws >= 1 && m.masterWS[m.ws-1]:
+			m.masterRatio = clampRatio(m.masterRatio + delta)
+		case m.ws >= 1:
+			if n := parentTile(m.droots[m.ws-1], m.focus); n != nil {
+				n.ratio = clampRatio(n.ratio + delta)
+			}
+		default:
+			m.masterRatio = clampRatio(m.masterRatio + delta)
+		}
 		if m.th.Tiling {
 			m.retile()
 		}
@@ -316,6 +352,9 @@ func (m *Manager) SwapDir(ctx context.Context, dx, dy int) error {
 		}
 		if best != nil && focusIdx >= 0 && bestIdx >= 0 {
 			m.wins[focusIdx], m.wins[bestIdx] = m.wins[bestIdx], m.wins[focusIdx]
+			if m.ws >= 1 && !m.masterWS[m.ws-1] {
+				swapTileWins(m.droots[m.ws-1], m.focus, best)
+			}
 			if m.th.Tiling {
 				m.retile()
 			}
@@ -415,12 +454,15 @@ func (w *Window) notifyResize() {
 	}
 }
 
-// retile computes Hyprland-style tiled slots for visible tiled windows on the
-// active workspace, plus any fullscreen windows.
+// retile computes tiled slots for visible tiled windows on the active
+// workspace, plus any fullscreen windows. Dwindle is the layout unless
+// this workspace was switched to master-and-stack.
 func (m *Manager) retile() {
 	if m.size.X == 0 || m.size.Y == 0 {
 		return
 	}
+	target := m.splitTarget
+	m.splitTarget = nil
 	barH := m.barHeight()
 	gapsOut, gapsIn := m.th.GapsOut, m.th.GapsIn
 	if m.gapsOff {
@@ -449,6 +491,11 @@ func (m *Manager) retile() {
 
 	area := image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
 	m.damage = m.damage.Union(image.Rect(0, barH, m.size.X, m.size.Y))
+	m.gaps = nil
+	master := m.ws >= 1 && m.masterWS[m.ws-1]
+	if !master && m.ws >= 1 {
+		m.droots[m.ws-1] = syncTiles(m.droots[m.ws-1], tiled, target, &m.flipNext)
+	}
 	n := len(tiled)
 	if n == 0 {
 		return
@@ -458,8 +505,18 @@ func (m *Manager) retile() {
 		tiled[0].notifyResize()
 		return
 	}
+	if master || m.ws < 1 {
+		if master {
+			m.retileMaster(area, gapsIn, tiled)
+		}
+		return
+	}
+	m.placeDwindle(area, gapsIn, m.droots[m.ws-1])
+}
 
-	// Master + stack layout (horizontal or vertical split via Super+J).
+// retileMaster is the master-and-stack layout (Super+Shift+J).
+func (m *Manager) retileMaster(area image.Rectangle, gapsIn int, tiled []*Window) {
+	n := len(tiled)
 	if !m.splitVertical {
 		masterW := int(float64(area.Dx()-gapsIn) * m.masterRatio)
 		tiled[0].slot = image.Rect(area.Min.X, area.Min.Y, area.Min.X+masterW, area.Max.Y)
@@ -475,6 +532,15 @@ func (m *Manager) retile() {
 			}
 			tiled[i+1].slot = image.Rect(stackX, y0, area.Max.X, y1)
 		}
+		if gapsIn > 0 {
+			m.gaps = []liveGap{{
+				master: true,
+				hit: GapHit{
+					Band: image.Rect(area.Min.X+masterW, area.Min.Y, area.Min.X+masterW+gapsIn, area.Max.Y),
+					Span: image.Rect(area.Min.X, area.Min.Y, area.Max.X-gapsIn, area.Max.Y),
+				},
+			}}
+		}
 	} else {
 		masterH := int(float64(area.Dy()-gapsIn) * m.masterRatio)
 		tiled[0].slot = image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+masterH)
@@ -489,6 +555,16 @@ func (m *Manager) retile() {
 				x1 = area.Max.X
 			}
 			tiled[i+1].slot = image.Rect(x0, stackY, x1, area.Max.Y)
+		}
+		if gapsIn > 0 {
+			m.gaps = []liveGap{{
+				master: true,
+				hit: GapHit{
+					Band:      image.Rect(area.Min.X, area.Min.Y+masterH, area.Max.X, area.Min.Y+masterH+gapsIn),
+					Span:      image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Max.Y-gapsIn),
+					TopBottom: true,
+				},
+			}}
 		}
 	}
 	for _, w := range tiled {
@@ -573,43 +649,67 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		x += pillW + 3*s
 	}
 
-	// Center: clock (uses NTP-synced wall clock when provided).
-	nowFn := m.opt.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	clock := nowFn().Format("Mon 15:04")
-	clockW := len(clock) * 8 * s
-	if f != nil {
-		clockW = f.Width(clock)
-	}
-	m.drawBarText((m.size.X-clockW)/2, textY, clock, th.BarFG, r)
-
-	// Right: layout mode, shortcut hint, and clickable Power pill.
+	// Right: Power, then the tray pills sitting against it.
 	powerLabel := "Power"
-	powerTextW := len(powerLabel) * 8 * s
-	if f != nil {
-		powerTextW = f.Width(powerLabel)
-	}
 	powerPad := 8 * s
-	powerW := powerTextW + 2*powerPad
+	powerW := m.textWidth(powerLabel) + 2*powerPad
 	powerX := m.size.X - powerW - 8*s
 	m.barPowerRect = image.Rect(powerX, 3*s, powerX+powerW, th.TopBarH-3*s)
 	gpu.Fill(m.screen, m.barPowerRect.Intersect(r), th.TitleFocus)
 	m.drawBarText(powerX+powerPad, textY, powerLabel, th.Close, r)
 
-	mode := "TILE"
-	if m.gapsOff {
-		mode = "NO-GAPS"
-	} else if m.focus != nil && m.focus.floating {
-		mode = "FLOAT"
+	var st BarStatus
+	if m.opt.Status != nil {
+		st = m.opt.Status()
 	}
-	right := fmt.Sprintf("[%s]  WS %d  |  Super+K: keys", mode, m.ws)
-	rightW := len(right) * 8 * s
-	if f != nil {
-		rightW = f.Width(right)
+	m.barPills = layoutPills(st.Pills, powerX-4*s, 3*s, th.TopBarH-6*s, 4*s, powerPad, x+8*s, m.textWidth)
+	for _, h := range m.barPills {
+		bg := th.TitleFocus
+		fg := th.BarFG
+		if h.Alert {
+			fg = th.BarAlert
+			if fg.A == 0 {
+				fg = th.Close
+			}
+		}
+		gpu.Fill(m.screen, h.Rect.Intersect(r), bg)
+		m.drawBarText(h.Rect.Min.X+powerPad, textY, h.Label, fg, r)
 	}
-	m.drawBarText(powerX-rightW-12*s, textY, right, th.BarFG, r)
+
+	// Clock, centered until it would cover the tray.
+	nowFn := m.opt.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	clock := nowFn().Format("Mon 15:04")
+	clockW := m.textWidth(clock)
+	trayLeft := powerX
+	if len(m.barPills) > 0 {
+		trayLeft = m.barPills[0].Rect.Min.X
+	}
+	clockX := (m.size.X - clockW) / 2
+	if clockX+clockW+8*s > trayLeft {
+		clockX = trayLeft - 8*s - clockW
+	}
+	if clockX < x+8*s {
+		clockX = x + 8*s
+	}
+	m.drawBarText(clockX, textY, clock, th.BarFG, r)
+
+	// Focused window title, in the room between the workspaces and the clock.
+	if m.focus != nil && m.focus.visible() && m.focus.title != "" {
+		maxW := clockX - 8*s - x
+		if shown := fitText(m.focus.title, maxW, m.textWidth); shown != "" {
+			m.drawBarText(x, textY, shown, th.BarMuted, r)
+		}
+	}
+}
+
+func (m *Manager) textWidth(str string) int {
+	if m.th.Font != nil {
+		return m.th.Font.Width(str)
+	}
+	return len(str) * 8 * max(1, m.th.Scale)
 }
 
 func (m *Manager) drawBarText(x, y int, str string, c color.RGBA, clip image.Rectangle) {
@@ -624,6 +724,14 @@ func (m *Manager) handleBarClick(p image.Point) {
 	if p.In(m.barMenuRect) && m.opt.BarMenu != nil {
 		m.opt.BarMenu()
 		return
+	}
+	for _, h := range m.barPills {
+		if p.In(h.Rect) {
+			if m.opt.BarPill != nil {
+				m.opt.BarPill(h.ID)
+			}
+			return
+		}
 	}
 	if p.In(m.barPowerRect) && m.opt.BarPower != nil {
 		m.opt.BarPower()

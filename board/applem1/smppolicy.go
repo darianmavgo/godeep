@@ -26,11 +26,12 @@ const (
 //     N cores in all.
 //   - godeep.smp=N: start them, at most N cores in all (the boot core
 //     included), even after a failed boot.
-//   - otherwise stay on one core: SMP at boot black-screened and reset
-//     the Mac twice on 2026-12-03, and the guard below can't catch it in
-//     the Omarchy loop (Linux overwrites the RAM boot log). If the
-//     previous boot's log shows SMP released cores and never got to
-//     stable, say so.
+//   - otherwise start every core (limit 0) and let smp.go set
+//     GOMAXPROCS to however many come up. A previous boot that released
+//     cores and never reached stable stays on one core: the guard
+//     below. 2026-12-03 black-screened two boots; 2026-12-04 21:44 with
+//     godeep.smp ran 10 of 10. The guard still can't see a boot whose
+//     log Linux overwrote before it was saved.
 func smpPolicy(bootargs, prevLog string) (start bool, limit int, why string) {
 	if fdt.HasArg(bootargs, "godeep.nosmp") {
 		return false, 0, "godeep.nosmp"
@@ -52,7 +53,7 @@ func smpPolicy(bootargs, prevLog string) (start bool, limit int, why string) {
 		}
 		return false, 0, why + "; godeep.smp forces it"
 	}
-	return false, 0, "off by default until bring-up works on the Mac; godeep.smp at boot"
+	return true, 0, ""
 }
 
 // lastSMPLine is the last "smp: " line of a boot log.

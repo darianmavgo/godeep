@@ -6,44 +6,7 @@
 
 A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
 
-[![Windows 11 Debug App](https://img.shields.io/badge/Windows_11_Debug_App-Download_Page-7aa2f7?style=for-the-badge&logo=windows11&logoColor=white)](https://darianmavgo.github.io/godeep/)
-[![Latest Debug Binaries](https://img.shields.io/badge/Releases-debug--latest-9ece6a?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)
-
----
-
-## Windows 11 Debug App (Install in 10 Seconds)
-
-Receive live screen video (MJPEG), kernel `dmesg` logs, and goroutine stack dumps from a bare-metal Mac running `godeep` — plus run remote commands over QUIC (`qlink`). No Go toolchain or WSL required.
-
-### Option 1 — One-Line PowerShell Install (Recommended)
-
-Open **PowerShell** on Windows 11 and paste:
-
-```powershell
-irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
-```
-
-This automatically:
-1. Detects **x64** or **ARM64** and downloads `logrecv.exe` and `qlink.exe` into `%LOCALAPPDATA%\godeep\bin` (and adds it to your User `PATH`).
-2. Creates a **GoDeep Debug Dashboard** shortcut on your Desktop.
-3. Prints your Windows PC's LAN IP ready to pass to the Mac (`godeep.debughost=<WINDOWS_IP>:5642`).
-
-### Option 2 — Direct `.exe` Downloads
-
-| App | What it does | Windows 11 (x64 / Intel & AMD) | Windows 11 (ARM64 / Snapdragon) |
-|---|---|---|---|
-| **`logrecv.exe`** | Live web dashboard (`http://localhost:5643`) + log/screenshot receiver (`:5642`) | [Download `logrecv-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-amd64.exe) | [Download `logrecv-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-arm64.exe) |
-| **`qlink.exe`** | Remote QUIC shell, logs & screenshot client (`:5640`) | [Download `qlink-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-amd64.exe) | [Download `qlink-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-arm64.exe) |
-
-> Prefer a visual download page or macOS/Linux binaries? Visit the **[GoDeep Download Page](https://darianmavgo.github.io/godeep/)** or **[All Release Assets (`debug-latest`)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)** (or build locally with `make debug-dist`).
-
-### Quick Start on Windows 11
-
-1. Double-click **GoDeep Debug Dashboard** on your Desktop (or run `logrecv` in PowerShell) and allow Windows Defender Firewall on **Private networks**.
-2. Open **[http://localhost:5643](http://localhost:5643)** in your browser.
-3. Boot `godeep` on your Mac with `godeep.debughost=<WINDOWS_IP>:5642` (and optionally `godeep.ssdwrites` to also persist logs to internal `GODEEPDATA:`). Live logs, screenshots, and goroutine dumps appear automatically.
-
----
+What each directory is for: [Project layout](#9-project-layout). The Windows 11 dev station: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md).
 
 ## Design goals
 
@@ -70,7 +33,7 @@ What is Go worth as an OS kernel?
 | # | Tool | Status | Notes |
 |---|---|---|---|
 | 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/os/gofar.md`) |
-| 2 | **Network debugger service** | ready (Windows 11 / macOS / Linux) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink` — see [Windows 11 Debug App](#windows-11-debug-app-install-in-10-seconds)) |
+| 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink`). Windows install: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/tooling/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/mac/TargetMyMac.md`) |
 | 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/parallels/Parallels.md`) |
@@ -585,38 +548,252 @@ Every arrow after the hardware is a Go channel. That's the "concurrency layer": 
 
 ## 9. Project layout
 
-```
-cmd/godeep/          bare-metal entry point (built with GOOS=godeep GOARCH=arm64)
-cmd/godeep-hosted/   host entry point (normal Go)
-kernel/              portable core: never imports board/*
-  proc/              processes, goroutine inspection
-  tty/               console line discipline, cursor editing, history
-  prog/              registry of built-in programs
-  dev/               supervised device manager (devmgr)
-  irq/               oneshot interrupt bridge
-  dma/               DMA allocator outside Go heap + IOMMU interface
-  mmio/              Regs interface (Window on hardware, Fake for host tests)
-  fdt/               device-tree parser (ranges, phandles, early scan)
-  pgtable/           allocation-free 4-level 48-bit ARM64 page tables
-  block/             block devices, GPT/MBR partitions, cached Reader/Writer
-  vfs/               per-Proc volume namespace (VOLUME:PATH)
-  cap/, netdev/      capability interfaces (cap.Net) and NIC abstraction
-  input/, klog/      HID/pointer events, keymaps, 64 KB kernel log ring
-  rtkit/             Apple RTKit coprocessor protocol engine
-drivers/             portable drivers, tested on Parallels or the Mac (apple, broadcom, arm, virtio, pci, nvme, sdhci, hda, usb/xhci, simplefb, parallels/fwcfg)
-fs/                  memfs, fat (FAT16/32 read/write), ext4 (read-only), ninep (read/write), rofs
-net/                 netstack (gVisor TCP/IP + DHCP + DNS), hostnet (hosted cap.Net)
-apps/                initd, sh (shell + builtins + desktop), sshd (SSH + SFTP v3), coreutils, edit, gocmd, gofar, hello
-pkg/                 ca, compositor, qlink, sqlvfs (SQLite on godeep volumes)
-board/virt/          Parallels (`board/virt`) arm64 board  (//go:build godeep && arm64 && !applem1), the default
-board/applem1/       Apple M1 Pro MacBook Pro board (//go:build godeep && arm64 && applem1)
-board/hosted/        host-OS shims          (//go:build !godeep)
-tools/               mkimage, mkdisk, efiboot, pdlook, m1n1boot, ninepd, logrecv, qlink, scripts
-assets/logo/         the godeep logo in every size: .icns (Mac), .ico (Windows, favicon), PNGs (make logo)
-goos-godeep-goarch-arm64/  the GOOS=godeep GOARCH=arm64 Go fork (runtime, net, os, syscall)
-docs/                design, driver, SSH and Mac bring-up docs (see docs/README.md)
-CLAUDE.md, GEMINI.md, GROK.md  rules and notes for AI-assisted development
-```
+Each directory has one job. This is that map, one level down. The package-by-package tour is [`docs/os/Layout.md`](docs/os/Layout.md). Device folders under `drivers/apple/` are inventoried in [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md).
+
+The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/godev`), and the agent rule files `CLAUDE.md`, `GEMINI.md`, and `GROK.md`.
+
+| Directory | Purpose |
+|---|---|
+| [`apps/`](#apps) | Programs compiled into the image and registered with the shell |
+| [`arch/`](#arch) | Bare-metal CPU support shared by both arm64 boards |
+| [`assets/`](#assets) | Logo, icons, and the desktop key-bindings database |
+| `bin/` | Gitignored build output: hosted binaries, kernel images, VM logs |
+| [`board/`](#board) | The only platform-specific code, selected with build tags |
+| [`cmd/`](#cmd) | `main` packages: the two kernels, the build tool, and two host GUIs |
+| [`docs/`](#docs) | Design, status, and bring-up notes. Index: [`docs/README.md`](docs/README.md) |
+| [`drivers/`](#drivers) | Portable device drivers. A board registers the ones its machine has |
+| [`fs/`](#fs) | Filesystems as `io/fs.FS` |
+| `goos-godeep-goarch-arm64/` | Gitignored local clone of the `GOOS=godeep` toolchain. `make goos-godeep-goarch-arm64` builds it |
+| [`kernel/`](#kernel) | Portable OS core. Board code stays in `board/` |
+| [`net/`](#net) | TCP/IP, Bluetooth, Tailscale, and the hosted network |
+| [`pkg/`](#pkg) | Libraries shared by the kernel, the programs, and the host tools |
+| [`programs/`](#programs) | Small generators that are not programs in the image |
+| `screens/` | Photographs of this Mac's screen from native boots |
+| [`testdata/`](#testdata) | Linux driver traces imported from Omarchy, for comparison |
+| [`tests/`](#tests) | Real-machine checks. One directory and build tag per target |
+| [`third_party/`](#third_party) | The vendored `micro` editor and its `tcell` terminal library |
+| [`tools/`](#tools) | Host programs and scripts the Makefile and `godev` call |
+| [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and `qlink` |
+| [`.agents/`, `.claude/`](#repo-metadata) | Skills for agents working in this repo (`no-fakes`, `look`) |
+
+### `apps/`
+
+Programs linked into the kernel. Each registers itself from `init()`; `kernel/kernel.go` blank-imports the ones that ship.
+
+| Directory | Purpose |
+|---|---|
+| `coreutils/` | Demo programs and text filters (`crash`, `burn`, `grep`, `wc`, `head`, `tail`, `sort`, `yes`) |
+| `edit/` | Nano-like full-screen editor. The shell feeds it keys and draws `Screen()` |
+| `gocmd/` | The `go` command inside godeep, over a packed GOROOT (`docs/tooling/GoToolchain.md`) |
+| `gofar/` | Pure-Go web browser: the text UI that ships, and the `engine/` renderer still being built (`docs/os/gofar.md`) |
+| `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
+| `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
+| `less/` | Terminal pager. The shell feeds it bytes and draws `Screen()` |
+| `sh/` | The shell, its builtins, and the desktop |
+| `sqlitestudio/` | SQLite browser. The Gio GUI runs in hosted mode; bare metal points at the `sqlite` builtin |
+| `sshd/` | SSH server and SFTP v3 (`docs/os/SSHServer.md`) |
+
+### `arch/`
+
+| Directory | Purpose |
+|---|---|
+| `arm64/` | Exception vectors, synchronous fault to a Go panic, per-core IRQ stacks, cache maintenance, and the generic timer |
+| `arm64/gic/` | GICv3 |
+
+### `assets/`
+
+| Directory | Purpose |
+|---|---|
+| `logo/` | Icons generated by `make logo` from `godeep_logo.png`: macOS `.icns`, favicons, PNGs, and the m1n1 boot logo |
+| `keybindings.sqlite` | Desktop key bindings (`tools/mkkeybindings`) |
+
+### `board/`
+
+| Directory | Purpose |
+|---|---|
+| `virt/` | Parallels Desktop arm64 VM. The default board (`godeep && arm64 && !applem1`) |
+| `applem1/` | This M1 Pro MacBook Pro, booted by m1n1 (`godeep && arm64 && applem1`) |
+| `hosted/` | The same kernel as an ordinary process on macOS, Linux, or Windows (`!godeep`) |
+
+### `cmd/`
+
+| Directory | Purpose |
+|---|---|
+| `godeep/` | Bare-metal entry (`GOOS=godeep GOARCH=arm64`). Picks `board/virt` or `board/applem1` |
+| `godeep-hosted/` | Host entry |
+| `godev/` | Every build and dev command. `make X` runs `go run ./cmd/godev X` |
+| `gofar/` | Host launcher for the browser window |
+| `sqlitestudio/` | Host launcher for the SQLite GUI |
+
+### `docs/`
+
+| Directory | Purpose |
+|---|---|
+| `mac/` | This Mac: status, hardware, boot, Wi-Fi, GPU, and the dev-station slots |
+| `os/` | The portable OS: layout, drivers, shell, desktop, settings, SSH |
+| `parallels/` | The GoDeep VM: hardware coverage and the day-to-day runbook |
+| `windows/` | Windows 11 as a dev station ([`TargetWindows.md`](docs/windows/TargetWindows.md)) |
+| `research/` | Background assessments (gVisor, TinyGo, XNU, firmware) |
+| `tooling/` | `bin/` layout, the in-kernel Go toolchain, and debuggers |
+| `todo/` | Scratch notes that are not status docs |
+
+`Testing.md` says which packages run on the host, in Parallels, on Omarchy, and on the Mac. `TargetMyMacProgress.log` is the append-only native log (`tools/progress-log.sh`). `index.html` is the download page. `USBNetworking.md` is the 2026-12-03 USB-C session from a Windows PC.
+
+### `drivers/`
+
+Portable drivers on `mmio.Regs`. One goroutine owns each device. Tested on Parallels or the Mac (`docs/Testing.md`).
+
+| Directory | Purpose |
+|---|---|
+| `apple/` | M1 Pro blocks, one folder each: SMC, ANS, PCIe, DART, GPIO, SPI keyboard and trackpad, DCP, AGX, DWC3, audio, and the other coprocessors |
+| `arm/` | PL011 UART, PL031 RTC, PL061 GPIO, SMMUv3 |
+| `bluetooth/hci/` | Runs a `net/bluetooth` host on any Bluetooth transport |
+| `broadcom/brcmfmac/` | BCM4387 Wi-Fi |
+| `broadcom/btbcm/` | BCM4387 Bluetooth |
+| `hda/` | Intel HD Audio controller probe (Parallels) |
+| `nvme/` | NVMe over PCIe, read and write |
+| `pci/` | ECAM scan, BAR assignment, and publishing each function as a device |
+| `sdhci/` | SD host controller |
+| `simplefb/` | Text console and `gpu.Display` on a firmware framebuffer |
+| `usb/` | Descriptors and HID. `usb/xhci/` is the host: hubs, mass storage, UAS, CDC-ECM, CDC-NCM |
+| `usb4/` | USB4/Thunderbolt protocol used by `drivers/apple/acio` |
+| `virtio/` | virtio-mmio and virtio-pci, plus net, rng, 9p, and 2D gpu |
+| `xnufb/` | Publishes the boot framebuffer's width, height, and stride. The console writes the pixels |
+
+### `fs/`
+
+| Directory | Purpose |
+|---|---|
+| `ext4/` | ext2/3/4 read, and a limited writer |
+| `fat/` | FAT12/16/32 read, FAT16/32 write |
+| `hostdir/` | A directory on the host computer as a volume, and the host path of `godeep.db` |
+| `memfs/` | The `ram:` volume |
+| `ninep/` | 9P2000.L client, and the server `tools/ninepd` uses |
+| `procfs/` | The synthetic `proc:` and `sys:` volumes |
+| `rofs/` | Shared read-only file nodes under FAT and ext4 |
+| `sqlfs/` | A filesystem stored in SQLite on a raw partition (`pkg/sqlraw`) |
+| `synth/` | Builder for generated read-only filesystems |
+| `testdata/` | `mkfs` images the filesystem tests read (`tools/mktestfs.sh`) |
+
+### `kernel/`
+
+Boot and the long-running services live in this package itself: autorun, configuration, `netd`, `inputd`, the log writer, `debugd`, `qlinkd`, the clipboard, and the clock. The subpackages are the OS pieces.
+
+| Directory | Purpose |
+|---|---|
+| `adt/` | Parser for Apple's binary Device Tree |
+| `block/` | Block devices, GPT/MBR partitions, cached reads and writes |
+| `cap/` | Capability interfaces a process is handed (`cap.Net` and the rest) |
+| `dev/` | Device manager. Each driver is a supervised `drv/<name>` process |
+| `dma/` | DMA memory outside the Go heap, and the IOMMU interface |
+| `entropy/` | Boot-time entropy that seeds a board's random generator |
+| `fdt/` | Flattened device-tree parser |
+| `font/` | Anti-aliased TrueType text for the desktop |
+| `gpu/` | `Display` and `Surface`, plus CPU 2D drawing |
+| `input/` | Key, pointer, touch, and wheel events, and the keyboard layouts |
+| `ipc/` | Byte pipes and typed request/reply ports |
+| `irq/` | Interrupt lines as channels. The driver calls `line.Done()` when it has handled one |
+| `klog/` | The kernel log ring (`dmesg`) |
+| `mmio/` | 32-bit device-register access |
+| `netdev/` | The NIC interface drivers publish and the stack consumes |
+| `pgtable/` | 4-level 48-bit arm64 page tables, built before the Go runtime starts |
+| `proc/` | Processes: spawn, kill, `p.Go`, panic containment, and `ps` |
+| `prog/` | Registry of programs compiled into the image |
+| `pstore/` | Console text kept in RAM across reset |
+| `rtkit/` | Apple RTKit coprocessor protocol |
+| `style/` | `.gss` style sheets for the desktop |
+| `tty/` | Line discipline: echo, editing, history, typeahead, ^C |
+| `vfs/` | The volume namespace a process is given (`VOLUME:PATH`) |
+| `vt/` | Terminal emulator core (an xterm subset) |
+| `wm/` | Window compositor, built-in style sheets, and the menu logo |
+
+### `net/`
+
+| Directory | Purpose |
+|---|---|
+| `netstack/` | gVisor TCP/IP, DHCP, and DNS |
+| `hostnet/` | `cap.Net` on the host machine's own stack |
+| `bluetooth/` | Bluetooth host: HCI, LE and classic pairing, HID, and bonds in `godeep.db` |
+| `tailscale/` | A Tailscale node, with state on a volume and a router for tailnet addresses |
+
+### `pkg/`
+
+| Directory | Purpose |
+|---|---|
+| `ca/` | Retained layer tree for the UI (model, presentation, and render trees) |
+| `compositor/` | Plans hardware planes from a `ca` render tree and presents them on a display |
+| `qlink/` | QUIC session for a remote shell, logs, screen frames, and file push |
+| `settings/` | The one SQLite database kept across boots (`GODEEPDATA:godeep/godeep.db`) |
+| `sqlraw/` | SQLite laid out on a raw partition |
+| `sqlvfs/` | SQLite VFS over any writable volume |
+
+### `programs/`
+
+| Directory | Purpose |
+|---|---|
+| `gofar/` | Generator for an HTML page that exercises GoFar's image decoders |
+
+### `testdata/`
+
+| Directory | Purpose |
+|---|---|
+| `linuxref/` | Sanitized Linux traces, device trees, and driver dumps from Omarchy. `make linuxref` imports them and writes `docs/mac/LinuxCoverage.md` |
+
+### `tests/`
+
+| Directory | Purpose |
+|---|---|
+| `parallels/` | Boots the GoDeep VM and checks it (`make check`) |
+| `omarchy/` | Checks run on Asahi Linux on this Mac (`make check-omarchy`) |
+| `native/` | Checks against a native boot's log (`make check-native`) |
+| `target/` | The guest `selftest` program and the helpers the three suites share |
+
+### `third_party/`
+
+| Directory | Purpose |
+|---|---|
+| `micro/` | The `micro` editor, changed so it can run inside the kernel. Notes: `third_party/micro/README.godeep.md`. The shell builtin is `micro` |
+| `tcell/` | Terminal library `micro` draws with, including a TTY interface the shell implements |
+
+### `tools/`
+
+Host-side programs and scripts. Windows PowerShell wrappers are listed in [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md).
+
+| Directory | Purpose |
+|---|---|
+| `agxlayout/` | Turns Asahi's AGX firmware structs into Go tables for `drivers/apple/agx` |
+| `btbond/` | Copies a BlueZ Bluetooth bond into `godeep.db` |
+| `clipd/` | macOS clipboard bridge for the Parallels VM (`pbcopy` / `pbpaste` on `:5641`) |
+| `efiboot/` | UEFI loader that boots the arm64 Image in Parallels, plus the device tree it loads |
+| `fsckpart/` | Runs the host's `e2fsck` or `fsck_msdos` on one partition of a disk image |
+| `githooks/` | Pre-commit hook that refuses edits to the append-only progress log |
+| `gorootzip/` | Packs a GOROOT zip for `apps/gocmd` |
+| `linuxref/` | Imports Omarchy captures into `testdata/linuxref` and diffs RTKit traces |
+| `logrecv/` | Receives logs, goroutine stacks, and MJPEG frames, and serves the debug dashboard |
+| `m1n1boot/` | Builds the `m1n1/boot.bin` that boots godeep, including the stable and latest slots |
+| `macapp/` | Pieces of the `GoDeep.app` bundle `make macapp` assembles |
+| `mkdisk/` | Builds GPT disk images for filesystem tests, and a Mac-layout image with `-mac` |
+| `mkimage/` | Converts the kernel ELF into an arm64 Linux Image |
+| `mkkeybindings/` | Writes `assets/keybindings.sqlite` |
+| `mklogo/` | Regenerates every icon from `godeep_logo.png` |
+| `ninepd/` | Host-side 9P2000.L server |
+| `nofakes/` | Fails the build when a test stands in for hardware. Runs first in `make test` |
+| `omarchy/` | Scripts that run on Asahi Linux on this Mac: install, traces, firmware, slots |
+| `omarchystyle/` | Captures an Omarchy theme as a `.gss` style sheet |
+| `parallels/` | The GoDeep VM configuration Parallels imports |
+| `pdlook/` | Screenshots the VM desktop and writes a visual bug report |
+| `pngpix/` | Prints pixel colors from a PNG, for screenshot checks |
+| `qlink/` | QUIC client: remote shell, logs, screenshots, and pushing a kernel |
+| `wifinet/` | Saves a NetworkManager Wi-Fi network into `godeep.db` |
+
+Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `progress-log.sh`, `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
+
+### Repo metadata
+
+| Directory | Purpose |
+|---|---|
+| `.github/workflows/` | `release-debug-apps.yml` publishes `logrecv` and `qlink` (including the Windows `.exe` files). `qlink-release.yml` publishes `qlink` on a `qlink-v*` tag |
+| `.agents/skills/`, `.claude/skills/` | Agent skills. `no-fakes` is the ban on fake hardware. `look` is how to read the Parallels desktop |
 
 ### Make targets
 
@@ -683,6 +860,9 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) — **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps
 - [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
 - [`board/virt/CLAUDE.md`](board/virt/CLAUDE.md) — `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints
+
+### Windows 11 (dev station) — `docs/windows/`
+- [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) — **Start here.** Install `logrecv` and `qlink`, the PowerShell scripts, and the USB-C link to a Mac running godeep
 
 ### Building & tools — `docs/tooling/`
 - [`docs/tooling/BinBuilds.md`](docs/tooling/BinBuilds.md) — `bin/` layout and every host binary

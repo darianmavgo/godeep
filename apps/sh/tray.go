@@ -1,0 +1,461 @@
+package sh
+
+import (
+	"fmt"
+	"runtime"
+	"runtime/metrics"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/wm"
+	"godeep/net/bluetooth"
+)
+
+// Names runtime/metrics already publishes. A sample whose kind is bad is
+// left out of the tray; Wi-Fi, Bluetooth, and battery are not in this set.
+const (
+	metricGoroutines = "/sched/goroutines:goroutines"
+	metricHeap       = "/memory/classes/heap/objects:bytes"
+	metricTotal      = "/memory/classes/total:bytes"
+	metricGC         = "/gc/cycles/total:gc-cycles"
+	metricLatency    = "/sched/latencies:seconds"
+	metricUserCPU    = "/cpu/classes/user:cpu-seconds"
+)
+
+// trayState is the latest tray sample. The tick goroutine writes it; the
+// compositor reads it while drawing the bar.
+type trayState struct {
+	mu     sync.Mutex
+	st     wm.BarStatus
+	prev   []time.Duration
+	prevAt time.Time
+}
+
+func (s *trayState) get() wm.BarStatus {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.st
+}
+
+func (s *trayState) sample(env Env) {
+	st := formatTray(readFacts(env, &s.prev, &s.prevAt))
+	s.mu.Lock()
+	s.st = st
+	s.mu.Unlock()
+}
+
+type wifiSnapper interface{ Snapshot() brcmfmac.WiFiSnap }
+type btSnapper interface{ Snapshot() bluetooth.HostSnap }
+type powerSnapper interface {
+	PowerStatus() (percent int, charging, lidClosed, ok bool)
+}
+
+type trayFacts struct {
+	CPUPercent   float64
+	CPUOK        bool
+	Goroutines   uint64
+	GoroutinesOK bool
+	Heap, Total  uint64
+	HeapOK       bool
+	TotalOK      bool
+	GOMAXPROCS   int
+	GCCycles     uint64
+	GCCyclesOK   bool
+	UserSeconds  float64
+	UserOK       bool
+	LatP50       float64
+	LatP99       float64
+	LatOK        bool
+	Cores        []int
+
+	WiFi *wifiFacts
+	BT   *btFacts
+	Bat  *batFacts
+}
+
+type wifiFacts struct {
+	Booted, LinkUp, Associated bool
+	SSID, State                string
+}
+
+type btConnFact struct {
+	Name    string
+	Battery int
+}
+
+type btFacts struct {
+	State string
+	Conns []btConnFact
+	Bonds []string
+}
+
+type batFacts struct {
+	Percent   int
+	Charging  bool
+	LidClosed bool
+	OK        bool
+}
+
+func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
+	var f trayFacts
+	f.GOMAXPROCS = runtime.GOMAXPROCS(0)
+	applySamples(readMetricSamples(), &f)
+	if env.Dev == nil {
+		return f
+	}
+	if load := cpuLoad(env); load != nil && prev != nil && prevAt != nil {
+		cur := append([]time.Duration(nil), load.CPUIdle()...)
+		now := time.Now()
+		if len(*prev) > 0 {
+			if avg, cores, ok := coreBusy(*prev, cur, now.Sub(*prevAt)); ok {
+				f.CPUPercent = avg
+				f.CPUOK = true
+				f.Cores = cores
+			}
+		}
+		*prev = cur
+		*prevAt = now
+	}
+	for _, s := range env.Dev.List() {
+		if s.Service == nil {
+			continue
+		}
+		if f.WiFi == nil {
+			if w, ok := s.Service.(wifiSnapper); ok {
+				snap := w.Snapshot()
+				f.WiFi = &wifiFacts{
+					Booted: snap.Booted, LinkUp: snap.LinkUp, Associated: snap.Associated,
+					SSID: snap.SSID, State: snap.State,
+				}
+			}
+		}
+		if f.BT == nil {
+			if b, ok := s.Service.(btSnapper); ok {
+				snap := b.Snapshot()
+				bf := &btFacts{State: snap.State, Bonds: append([]string(nil), snap.Bonds...)}
+				for _, c := range snap.Conns {
+					bf.Conns = append(bf.Conns, btConnFact{Name: c.Name, Battery: c.Battery})
+				}
+				f.BT = bf
+			}
+		}
+		if f.Bat == nil {
+			if p, ok := s.Service.(powerSnapper); ok {
+				pct, ch, lid, ok := p.PowerStatus()
+				if ok {
+					f.Bat = &batFacts{Percent: pct, Charging: ch, LidClosed: lid, OK: true}
+				}
+			}
+		}
+	}
+	return f
+}
+
+func readMetricSamples() []metrics.Sample {
+	names := []string{metricGoroutines, metricHeap, metricTotal, metricGC, metricLatency, metricUserCPU}
+	s := make([]metrics.Sample, len(names))
+	for i, n := range names {
+		s[i].Name = n
+	}
+	metrics.Read(s)
+	return s
+}
+
+// applySamples copies the samples whose kind is real. A bad kind is skipped.
+func applySamples(samples []metrics.Sample, f *trayFacts) {
+	for _, s := range samples {
+		switch s.Name {
+		case metricGoroutines:
+			if v, ok := takeUint(s); ok {
+				f.Goroutines, f.GoroutinesOK = v, true
+			}
+		case metricHeap:
+			if v, ok := takeUint(s); ok {
+				f.Heap, f.HeapOK = v, true
+			}
+		case metricTotal:
+			if v, ok := takeUint(s); ok {
+				f.Total, f.TotalOK = v, true
+			}
+		case metricGC:
+			if v, ok := takeUint(s); ok {
+				f.GCCycles, f.GCCyclesOK = v, true
+			}
+		case metricUserCPU:
+			switch s.Value.Kind() {
+			case metrics.KindFloat64:
+				f.UserSeconds, f.UserOK = s.Value.Float64(), true
+			case metrics.KindUint64:
+				f.UserSeconds, f.UserOK = float64(s.Value.Uint64()), true
+			}
+		case metricLatency:
+			if s.Value.Kind() != metrics.KindFloat64Histogram {
+				continue
+			}
+			h := s.Value.Float64Histogram()
+			if h == nil {
+				continue
+			}
+			n, p50, p99, _ := histStats(h)
+			if n > 0 {
+				f.LatP50, f.LatP99, f.LatOK = p50, p99, true
+			}
+		}
+	}
+}
+
+func takeUint(s metrics.Sample) (uint64, bool) {
+	if s.Value.Kind() != metrics.KindUint64 {
+		return 0, false
+	}
+	return s.Value.Uint64(), true
+}
+
+func histStats(h *metrics.Float64Histogram) (n uint64, p50, p99, maxv float64) {
+	for _, c := range h.Counts {
+		n += c
+	}
+	if n == 0 {
+		return 0, 0, 0, 0
+	}
+	var acc uint64
+	for i, c := range h.Counts {
+		if c == 0 {
+			continue
+		}
+		hi := h.Buckets[i+1]
+		if hi > 1e9 {
+			hi = h.Buckets[i]
+		}
+		acc += c
+		if p50 == 0 && acc*2 >= n {
+			p50 = hi
+		}
+		if p99 == 0 && acc*100 >= n*99 {
+			p99 = hi
+		}
+		maxv = hi
+	}
+	return n, p50, p99, maxv
+}
+
+// coreBusy is the average busy percent, and each core's percent, over el.
+// busy = 1 - idle/elapsed, clamped to 0..1.
+func coreBusy(prev, cur []time.Duration, el time.Duration) (avg float64, cores []int, ok bool) {
+	if el <= 0 || len(prev) == 0 || len(prev) != len(cur) {
+		return 0, nil, false
+	}
+	cores = make([]int, len(prev))
+	var sum float64
+	for i := range prev {
+		b := 1 - float64(cur[i]-prev[i])/float64(el)
+		if b < 0 {
+			b = 0
+		}
+		if b > 1 {
+			b = 1
+		}
+		sum += b
+		cores[i] = int(b*100 + 0.5)
+	}
+	return 100 * sum / float64(len(prev)), cores, true
+}
+
+// formatTray turns a sample into the pills and the overlay lines. An absent
+// device, or a metric that did not read, leaves that pill out.
+func formatTray(f trayFacts) wm.BarStatus {
+	st := wm.BarStatus{Detail: map[string][]string{}}
+	if label := cpuLabel(f); label != "" {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillCPU, Label: label})
+		st.Detail[wm.PillCPU] = cpuLines(f)
+	}
+	if f.HeapOK {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillMemory, Label: "Mem " + fmtBytes(f.Heap)})
+		var lines []string
+		lines = append(lines, "heap\t"+fmtBytes(f.Heap))
+		if f.TotalOK {
+			lines = append(lines, "total\t"+fmtBytes(f.Total))
+		}
+		st.Detail[wm.PillMemory] = lines
+	}
+	if f.WiFi != nil {
+		label, alert := wifiLabel(*f.WiFi)
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillWiFi, Label: label, Alert: alert})
+		st.Detail[wm.PillWiFi] = wifiLines(*f.WiFi)
+	}
+	if f.BT != nil {
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
+		st.Detail[wm.PillBluetooth] = btLines(*f.BT)
+	}
+	if f.Bat != nil && f.Bat.OK {
+		label, alert := batLabel(*f.Bat)
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBattery, Label: label, Alert: alert})
+		st.Detail[wm.PillBattery] = batLines(*f.Bat)
+	}
+	return st
+}
+
+func cpuLabel(f trayFacts) string {
+	if f.CPUOK {
+		return fmt.Sprintf("CPU %.0f%%", f.CPUPercent)
+	}
+	if f.GoroutinesOK {
+		return fmt.Sprintf("CPU %dg", f.Goroutines)
+	}
+	return ""
+}
+
+func cpuLines(f trayFacts) []string {
+	lines := []string{fmt.Sprintf("GOMAXPROCS\t%d", f.GOMAXPROCS)}
+	if f.GoroutinesOK {
+		lines = append(lines, fmt.Sprintf("goroutines\t%d", f.Goroutines))
+	}
+	if f.LatOK {
+		lines = append(lines, "latency p50\t"+fmtSecs(f.LatP50), "latency p99\t"+fmtSecs(f.LatP99))
+	}
+	if f.GCCyclesOK {
+		lines = append(lines, fmt.Sprintf("GC cycles\t%d", f.GCCycles))
+	}
+	if f.UserOK {
+		lines = append(lines, "user cpu\t"+fmtSecs(f.UserSeconds))
+	}
+	for i, p := range f.Cores {
+		lines = append(lines, fmt.Sprintf("cpu%d\t%d%%", i, p))
+	}
+	return lines
+}
+
+func wifiLabel(w wifiFacts) (string, bool) {
+	if !w.Booted {
+		return "Wi-Fi off", false
+	}
+	if w.Associated {
+		if w.SSID != "" {
+			return clipLabel(w.SSID), false
+		}
+		return "Wi-Fi", false
+	}
+	if w.LinkUp {
+		return "Wi-Fi up", false
+	}
+	return "Wi-Fi down", true
+}
+
+func wifiLines(w wifiFacts) []string {
+	ssid := w.SSID
+	if ssid == "" {
+		ssid = "-"
+	}
+	link := "down"
+	if w.LinkUp {
+		link = "up"
+	}
+	assoc := "no"
+	if w.Associated {
+		assoc = "yes"
+	}
+	lines := []string{"SSID\t" + ssid, "associated\t" + assoc, "link\t" + link}
+	if w.State != "" {
+		lines = append(lines, "state\t"+w.State)
+	}
+	lines = append(lines, "Leave")
+	return lines
+}
+
+func btLabel(b btFacts) string {
+	if len(b.Conns) > 0 {
+		return fmt.Sprintf("BT %d", len(b.Conns))
+	}
+	low := strings.ToLower(b.State)
+	if b.State == "" || strings.Contains(low, "off") || strings.HasPrefix(b.State, "failed") {
+		return "BT off"
+	}
+	if b.State != "ready" {
+		return "BT ..."
+	}
+	return "BT 0"
+}
+
+func btLines(b btFacts) []string {
+	var lines []string
+	if len(b.Conns) == 0 {
+		lines = append(lines, "no connections")
+	}
+	for _, c := range b.Conns {
+		name := c.Name
+		if name == "" {
+			name = "device"
+		}
+		if c.Battery >= 0 {
+			lines = append(lines, fmt.Sprintf("%s\t%d%%", name, c.Battery))
+		} else {
+			lines = append(lines, name)
+		}
+	}
+	for _, name := range b.Bonds {
+		lines = append(lines, "bonded\t"+name)
+	}
+	return lines
+}
+
+func batLabel(b batFacts) (string, bool) {
+	s := fmt.Sprintf("Bat %d%%", b.Percent)
+	if b.Charging {
+		s += "+"
+	}
+	return s, b.Percent < 15
+}
+
+func batLines(b batFacts) []string {
+	ch := "on battery"
+	if b.Charging {
+		ch = "connected"
+	}
+	lid := "open"
+	if b.LidClosed {
+		lid = "closed"
+	}
+	return []string{
+		fmt.Sprintf("charge\t%d%%", b.Percent),
+		"charger\t" + ch,
+		"lid\t" + lid,
+	}
+}
+
+func fmtSecs(f float64) string {
+	if f < 0 {
+		f = 0
+	}
+	if f >= 10 {
+		return fmt.Sprintf("%.1fs", f)
+	}
+	return time.Duration(f * float64(time.Second)).Round(time.Microsecond).String()
+}
+
+func clipLabel(s string) string {
+	const n = 18
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-3]) + "..."
+}
+
+func pillTitle(id string) string {
+	switch id {
+	case wm.PillCPU:
+		return "CPU"
+	case wm.PillMemory:
+		return "Memory"
+	case wm.PillWiFi:
+		return "Wi-Fi"
+	case wm.PillBluetooth:
+		return "Bluetooth"
+	case wm.PillBattery:
+		return "Battery"
+	default:
+		return id
+	}
+}

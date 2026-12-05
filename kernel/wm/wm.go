@@ -65,22 +65,25 @@ type Theme struct {
 	Font                      *font.Face // title text; nil: the 7x13 bitmap font
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
-	Scale                     int // pointer size (1, or 2 on HiDPI)
-	Gap                       int // cascade step for new windows
+	Wallpaper                 string // built-in picture name; empty paints Background
+	Scale                     int    // pointer size (1, or 2 on HiDPI)
+	Gap                       int    // cascade step for new windows
 
 	// Omarchy / Waybar & Hyprland-style tiling extensions (zero = disabled).
-	ShowBar    bool
-	TopBarH    int
-	BarBG      color.RGBA
-	BarBorder  color.RGBA
-	BarFG      color.RGBA
-	BarAccent  color.RGBA
-	BarAccent2 color.RGBA
-	BarMuted   color.RGBA
-	Tiling     bool
-	GapsIn     int
-	GapsOut    int
-	ContentBG  color.RGBA // fill behind window content when tiled slot > surface
+	ShowBar      bool
+	TopBarH      int
+	BarBG        color.RGBA
+	BarBorder    color.RGBA
+	BarFG        color.RGBA
+	BarAccent    color.RGBA
+	BarAccent2   color.RGBA
+	BarMuted     color.RGBA
+	Tiling       bool
+	GapsIn       int
+	GapsOut      int
+	ContentBG    color.RGBA // fill behind window content when tiled slot > surface
+	CornerRadius int        // window outline; 0 draws square
+	BarAlert     color.RGBA // tray text that needs attention (Wi-Fi down, low battery)
 }
 
 // Classic is the original look (the wm demo; check-wm's pixels).
@@ -124,6 +127,12 @@ type Options struct {
 	// BarPower, if set, is called (on the compositor's goroutine) when the
 	// Power button at the far right of the top bar is clicked. Same rule as Keys.
 	BarPower func()
+	// BarPill, if set, is called (on the compositor's goroutine) with a tray
+	// pill's id when that pill is clicked. Same rule as Keys.
+	BarPill func(id string)
+	// Status, if set, is called on the compositor's goroutine while the bar
+	// is drawn. It must return promptly and must not call the Manager.
+	Status func() BarStatus
 	// OverlayClick, if set, is called (on the compositor's goroutine) when an
 	// open overlay is clicked: line is the 0-based index into overlayLines, or
 	// -1 if the click landed outside the overlay box. Same rule as Keys.
@@ -180,7 +189,23 @@ type Manager struct {
 	barWSRects    [10]image.Rectangle
 	barMenuRect   image.Rectangle
 	logo          *image.NRGBA // barLogo's cache
+	wallName      string
+	wallSize      image.Point
+	wallPix       []byte // BGRX, one full screen of Wallpaper
+	wallStride    int
 	barPowerRect  image.Rectangle
+	barPills      []pillHit
+
+	// Dwindle is the tiled layout. masterWS selects master-and-stack for
+	// that workspace. flipNext inverts the direction of the next split.
+	// Run's goroutine owns all of it.
+	masterWS    [10]bool
+	droots      [10]*tileNode
+	flipNext    bool
+	splitTarget *Window
+	gaps        []liveGap
+	gapDrag     gapDrag
+	sw          swipe
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -600,6 +625,10 @@ func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (
 			m.damageBar() // its workspace number shows it has windows
 			return
 		}
+		prev := m.focus
+		if !win.floating {
+			m.splitTarget = prev
+		}
 		m.setFocus(win)
 		if m.th.Tiling {
 			m.retile()
@@ -649,6 +678,9 @@ func (w *Window) SetTitle(ctx context.Context, title string) error {
 		if w.title != title && !w.closed {
 			w.title = title
 			w.m.damage = w.m.damage.Union(w.titleBar())
+			if w == w.m.focus {
+				w.m.damageBar()
+			}
 		}
 	})
 }
@@ -772,6 +804,7 @@ func (m *Manager) setFocus(win *Window) {
 	if win != nil {
 		m.damage = m.damage.Union(win.frame())
 	}
+	m.damageBar()
 }
 
 func (m *Manager) raise(win *Window) {
@@ -819,6 +852,18 @@ func (m *Manager) movePointer(p image.Point) {
 		m.ptr, m.ptrOn = p, true
 		m.damage = m.damage.Union(m.pointerRect(p))
 	}
+	if m.gapDrag.on {
+		r := ratioAlong(m.gapDrag.span, m.gapDrag.topBottom, p)
+		switch {
+		case m.gapDrag.master && m.masterRatio != r:
+			m.masterRatio = r
+			m.retile()
+		case m.gapDrag.node != nil && m.gapDrag.node.ratio != r:
+			m.gapDrag.node.ratio = r
+			m.retile()
+		}
+		return
+	}
 	if m.drag != nil {
 		m.damage = m.damage.Union(m.drag.outer())
 		m.drag.at = p.Sub(m.dragOff)
@@ -859,9 +904,19 @@ func (m *Manager) handle(e input.Event) {
 			m.handleOverlayClick(m.ptr)
 			return
 		}
+		if !e.Down && m.gapDrag.on {
+			m.gapDrag = gapDrag{}
+			return
+		}
 		w := m.under(m.ptr)
-		if e.Down && e.Code == 0 && w == nil && m.opt.Desktop != nil {
-			m.opt.Desktop(m.ptr)
+		if e.Down && e.Code == 0 && w == nil {
+			if g := m.gapAt(m.ptr); g != nil {
+				m.gapDrag = gapDrag{on: true, master: g.master, node: g.node, topBottom: g.hit.TopBottom, span: g.hit.Span}
+				return
+			}
+			if m.opt.Desktop != nil {
+				m.opt.Desktop(m.ptr)
+			}
 			return
 		}
 		if e.Down && e.Code == 0 && w != nil {
@@ -896,6 +951,10 @@ func (m *Manager) handle(e input.Event) {
 	case input.Wheel:
 		if w := m.under(m.ptr); w != nil {
 			send(w, e)
+		}
+	case input.Touch:
+		if d := m.sw.touch(e); d != 0 {
+			m.switchWorkspace(m.ws + d)
 		}
 	case input.KeyDown, input.KeyUp:
 		if m.opt.Keys != nil && m.opt.Keys(e) {
@@ -968,19 +1027,21 @@ func (m *Manager) flush() {
 	m.screen.Present(m.ctx, r)
 }
 
-// background paints the desktop in r: flat, or a vertical gradient, and
-// the hint text.
+// background paints the desktop in r: the theme's picture, or a flat
+// color, or a vertical gradient, then the hint text.
 func (m *Manager) background(r image.Rectangle) {
 	th := m.th
-	if th.Background == th.Background2 {
-		gpu.Fill(m.screen, r, th.Background)
-	} else {
-		h := max(1, m.size.Y-1)
-		lerp := func(a, b uint8, y int) uint8 { return uint8((int(a)*(h-y) + int(b)*y) / h) }
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			a, b := th.Background, th.Background2
-			gpu.Fill(m.screen, image.Rect(r.Min.X, y, r.Max.X, y+1),
-				color.RGBA{lerp(a.R, b.R, y), lerp(a.G, b.G, y), lerp(a.B, b.B, y), 0xff})
+	if !m.paintWallpaper(r) {
+		if th.Background == th.Background2 {
+			gpu.Fill(m.screen, r, th.Background)
+		} else {
+			h := max(1, m.size.Y-1)
+			lerp := func(a, b uint8, y int) uint8 { return uint8((int(a)*(h-y) + int(b)*y) / h) }
+			for y := r.Min.Y; y < r.Max.Y; y++ {
+				a, b := th.Background, th.Background2
+				gpu.Fill(m.screen, image.Rect(r.Min.X, y, r.Max.X, y+1),
+					color.RGBA{lerp(a.R, b.R, y), lerp(a.G, b.G, y), lerp(a.B, b.B, y), 0xff})
+			}
 		}
 	}
 	if th.Hint != "" && th.Font != nil {
@@ -999,6 +1060,7 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 	}
 	focused := w == m.focus
 	f := w.frame()
+	rad := th.CornerRadius
 	if th.ShadowOff > 0 {
 		s := f.Add(image.Pt(th.ShadowOff, th.ShadowOff))
 		// only the part not under the window itself
@@ -1010,13 +1072,21 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		}
 	}
 	if focused && th.BorderFocus2.A != 0 {
-		m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+		if rad > 0 {
+			m.fillGradientRounded(f, clip, th.BorderFocus, th.BorderFocus2, rad)
+		} else {
+			m.fillGradientBorder(f, clip, th.BorderFocus, th.BorderFocus2)
+		}
 	} else {
 		border := th.BorderIdle
 		if focused {
 			border = th.BorderFocus
 		}
-		gpu.Fill(m.screen, f.Intersect(clip), border)
+		if rad > 0 {
+			m.fillRounded(f, f, clip, rad, border)
+		} else {
+			gpu.Fill(m.screen, f.Intersect(clip), border)
+		}
 	}
 	if th.TitleH > 0 {
 		bar := w.titleBar()
@@ -1027,7 +1097,11 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		if focused {
 			title, text = th.TitleFocus, th.TextFocus
 		}
-		gpu.Fill(m.screen, bar.Intersect(clip), title)
+		if rad > 0 {
+			m.fillRounded(bar, f, clip, rad, title)
+		} else {
+			gpu.Fill(m.screen, bar.Intersect(clip), title)
+		}
 		tclip := bar.Intersect(clip)
 		if cb := w.closeBox(); !cb.Empty() {
 			tclip.Max.X = min(tclip.Max.X, cb.Min.X-th.BorderW*4)
@@ -1056,7 +1130,11 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 		return
 	}
 	if th.ContentBG.A != 0 && (contentRect.Dx() > w.w || contentRect.Dy() > w.h) {
-		gpu.Fill(m.screen, c, th.ContentBG)
+		if rad > 0 {
+			m.fillRounded(c, f, clip, rad, th.ContentBG)
+		} else {
+			gpu.Fill(m.screen, c, th.ContentBG)
+		}
 	}
 	origin := contentRect.Min
 	blitRect := image.Rect(origin.X, origin.Y, origin.X+w.w, origin.Y+w.h).Intersect(c)
@@ -1065,8 +1143,17 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 	}
 	pix, stride := m.screen.Pix(), m.screen.Stride()
 	for y := blitRect.Min.Y; y < blitRect.Max.Y; y++ {
-		src := (y-origin.Y)*4*w.w + 4*(blitRect.Min.X-origin.X)
-		copy(pix[y*stride+4*blitRect.Min.X:], w.shown[src:src+4*blitRect.Dx()])
+		x0, x1 := blitRect.Min.X, blitRect.Max.X
+		if rad > 0 {
+			sx0, sx1 := roundSpan(f, rad, y)
+			x0 = max(x0, sx0)
+			x1 = min(x1, sx1)
+			if x0 >= x1 {
+				continue
+			}
+		}
+		src := (y-origin.Y)*4*w.w + 4*(x0-origin.X)
+		copy(pix[y*stride+4*x0:], w.shown[src:src+4*(x1-x0)])
 	}
 }
 

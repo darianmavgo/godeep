@@ -340,6 +340,27 @@ func (w *Device) Associated() bool {
 	return w.associated
 }
 
+// WiFiSnap is a copy of the radio's link. The tray reads this; it does not
+// send ioctls. RSSI is not here: the firmware reports it on scan records,
+// not on the associated link.
+type WiFiSnap struct {
+	Booted     bool
+	LinkUp     bool
+	Associated bool
+	SSID       string
+	State      string
+}
+
+// Snapshot copies the link under the device lock.
+func (w *Device) Snapshot() WiFiSnap {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return WiFiSnap{
+		Booted: w.booted, LinkUp: w.linkUp, Associated: w.associated,
+		SSID: w.ssid, State: w.state,
+	}
+}
+
 // MTU implements netdev.NIC.
 func (w *Device) MTU() int { return 1500 }
 

@@ -9,7 +9,7 @@ A godeep style sheet (`.gss`) describes how the desktop looks: the window manage
 
 | Sheet | What it is |
 |---|---|
-| `godeep` | **The default.** Text in the gopher's blue-green (`#00bcd7`, sampled from the gopher's face in `assets/logo/godeep-1024.png`) on charcoal grey (`#2b2d31`). Tiling, with a top bar. |
+| `godeep` | **The default.** Text in the gopher's blue-green (`#00bcd7`, sampled from the gopher's face in `assets/logo/godeep-1024.png`) on charcoal grey (`#2b2d31`). The desktop picture is `mars-sunrise`. Tiling, with a top bar. |
 | `omarchy-tokyo-night` | Captured from Omarchy 4.0.0.alpha on this Mac on 2026-12-02: theme `tokyo-night`, Hyprland 0.56.2, foot. |
 | `godeep-night` | The old `wm.Night`, written as a sheet: floating windows with title bars and a close button, no bar. |
 
@@ -43,19 +43,17 @@ It differs from CSS in four ways:
 
 | Selector | Properties |
 |---|---|
-| `desktop` | `background` (one color, or two for a top-to-bottom gradient), `background-image`\*, `hint` (text at the bottom), `hint-color` |
-| `window` | `layout` (`tile` or `float`), `gaps-in`, `gaps-out`, `cascade-step`, `border-width`, `border-color`, `corner-radius`\*, `background` (behind content), `title-height` (0: none), `title-background`, `title-color`, `font-size` (title and bar text), `shadow` (`none` or `4px #08090e`) |
+| `desktop` | `background` (one color, or two for a top-to-bottom gradient), `background-image` (`mars-sunrise` is drawn; any other name is kept and the desktop stays the solid color), `hint` (text at the bottom), `hint-color` |
+| `window` | `layout` (`tile` or `float`), `gaps-in`, `gaps-out`, `cascade-step`, `border-width`, `border-color`, `corner-radius` (0 is square), `background` (behind content), `title-height` (0: none), `title-background`, `title-color`, `font-size` (title and bar text), `shadow` (`none` or `4px #08090e`) |
 | `window:focus` | `border-color` (one or two colors: a gradient), `title-background`, `title-color` |
 | `close-button` | `display` (`show` or `none`), `background`, `color` (the ×) |
 | `close-button:hover` | `background` |
-| `bar` | `display`, `position`\*, `height`, `background`, `border-color` (the line under it), `color`, `accent`, `accent-2`, `muted`, `alert`\* |
+| `bar` | `display`, `position`\*, `height`, `background`, `border-color` (the line under it), `color`, `accent`, `accent-2`, `muted`, `alert` (tray text for Wi-Fi down and a low battery) |
 | `terminal` | `font-family`\*, `font-size`, `padding`, `color`, `background`, `cursor-color`, `selection-color`\*, `selection-background`\*, `color-0` … `color-15` |
 
 \* **Recorded, not drawn yet.** These parse and are kept, so a capture loses nothing, but godeep doesn't draw them yet:
-- `background-image`: no wallpaper yet.
-- `corner-radius`: square corners only.
+- `background-image`: `mars-sunrise` is drawn (a butterscotch sky, a blue halo around a low sun, a dark dune line). Any other name, including a wallpaper file captured from Omarchy, stays the solid `background`.
 - `position`: the bar is always at the top.
-- `alert`: the bar has no alerting modules.
 - `font-family`: godeep has only Go Mono and Go Regular.
 - `selection-color` and `selection-background`: selection is drawn inverted.
 

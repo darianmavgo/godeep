@@ -1,0 +1,52 @@
+package wm
+
+import "testing"
+
+func TestMarsSunrise(t *testing.T) {
+	const w, h = 400, 240
+	img := RenderWallpaper(WallpaperMars, w, h)
+	if img == nil || img.Bounds().Dx() != w || img.Bounds().Dy() != h {
+		t.Fatalf("picture %v", img)
+	}
+	if RenderWallpaper("0-liftoff.webp", w, h) != nil || RenderWallpaper(WallpaperMars, 1, h) != nil {
+		t.Fatal("unknown name or a tiny size should not paint")
+	}
+
+	zenith := img.NRGBAAt(w-8, 4)
+	if zenith.R <= zenith.G || zenith.G < zenith.B || zenith.R > 120 {
+		t.Errorf("overhead sky %v, want dark rust", zenith)
+	}
+
+	// Far from the sun, just above where the dunes sit on the right.
+	skyY := marsHorizon(w-8, w, h) - 4
+	horizonSky := img.NRGBAAt(w-8, skyY)
+	if horizonSky.R < 180 || horizonSky.R <= horizonSky.G || horizonSky.G <= horizonSky.B {
+		t.Errorf("sky near the horizon %v, want pale apricot", horizonSky)
+	}
+
+	cx, cy, rad, _ := marsSun(w, h)
+	disk := img.NRGBAAt(cx, cy)
+	if disk.R < 230 || disk.G < 230 || disk.B < 230 {
+		t.Errorf("sun %v at %d,%d, want near white", disk, cx, cy)
+	}
+	halo := img.NRGBAAt(cx, cy-rad*3)
+	far := img.NRGBAAt(w-8, cy-rad*3)
+	if halo.B < far.B+40 || halo.B <= halo.R {
+		t.Errorf("halo %v should be bluer than the sky beside it %v", halo, far)
+	}
+
+	ground := img.NRGBAAt(w/2, h-6)
+	if ground.R <= ground.G || ground.G < ground.B || ground.R > 80 {
+		t.Errorf("foreground %v, want dark dust", ground)
+	}
+
+	left := marsHorizon(0, w, h)
+	mid := marsHorizon(w/2, w, h)
+	ridge := marsHorizon(w*4/5, w, h)
+	if left == mid && mid == ridge {
+		t.Fatal("dune line is flat")
+	}
+	if ridge >= mid {
+		t.Errorf("right ridge y %d should sit above the middle y %d", ridge, mid)
+	}
+}

@@ -587,6 +587,59 @@ func (h *Host) InputSources() []input.Source {
 	return out
 }
 
+// ConnSnap is one connection as the tray shows it. Battery is -1 when the
+// device has not reported a level.
+type ConnSnap struct {
+	Name    string
+	Battery int
+}
+
+// HostSnap is a copy of the host for the tray. Taking it does not send a
+// command to the controller. Status remains the text the bt command prints.
+type HostSnap struct {
+	State string
+	Bonds []string
+	Conns []ConnSnap
+}
+
+// Snapshot copies the host's state, bonds, and connections.
+func (h *Host) Snapshot() HostSnap {
+	h.mu.Lock()
+	snap := HostSnap{State: h.state}
+	for _, b := range h.bonds {
+		if b == nil {
+			continue
+		}
+		if b.Name != "" {
+			snap.Bonds = append(snap.Bonds, b.Name)
+		} else if b.Addr != "" {
+			snap.Bonds = append(snap.Bonds, b.Addr)
+		}
+	}
+	type named struct {
+		c    *Conn
+		name string
+	}
+	var cs []named
+	for _, c := range h.conns {
+		if c == nil {
+			continue
+		}
+		name := c.Peer.String()
+		if b := h.bonds[c.Peer]; b != nil && b.Name != "" {
+			name = b.Name
+		}
+		cs = append(cs, named{c, name})
+	}
+	h.mu.Unlock()
+	sort.Strings(snap.Bonds)
+	sort.Slice(cs, func(i, j int) bool { return cs[i].c.Handle < cs[j].c.Handle })
+	for _, p := range cs {
+		snap.Conns = append(snap.Conns, ConnSnap{Name: p.name, Battery: p.c.Battery()})
+	}
+	return snap
+}
+
 // Status describes the host for the bt command.
 func (h *Host) Status() string {
 	var b strings.Builder

@@ -57,7 +57,7 @@ var (
 var Schema = map[string]map[string]Prop{
 	"desktop": {
 		"background":       {Kind: Colors, Doc: "the desktop; two colors are a top-to-bottom gradient"},
-		"background-image": {Kind: String, Doc: "wallpaper (recorded; godeep doesn't draw images on the desktop yet)"},
+		"background-image": {Kind: String, Doc: "wallpaper; mars-sunrise is drawn, any other name stays the solid background"},
 		"hint":             {Kind: String, Doc: "text at the bottom of the desktop"},
 		"hint-color":       colorP("its color"),
 	},
@@ -65,7 +65,7 @@ var Schema = map[string]map[string]Prop{
 		"background":       colorP("behind a window's content when its tile is larger than its surface"),
 		"border-width":     lengthP("border width"),
 		"border-color":     colorP("idle border; a translucent one is blended over the desktop background"),
-		"corner-radius":    lengthP("rounded corners (godeep draws square ones: only 0 is drawn as written)"),
+		"corner-radius":    lengthP("rounded window corners; 0 is square"),
 		"gaps-in":          lengthP("gap between tiled windows (each side)"),
 		"gaps-out":         lengthP("gap between tiled windows and the screen edge"),
 		"layout":           {Kind: Keyword, Words: []string{"tile", "float"}, Doc: "tile (Hyprland-style) or float (cascade)"},
@@ -99,7 +99,7 @@ var Schema = map[string]map[string]Prop{
 		"accent":       colorP("the active workspace and highlights"),
 		"accent-2":     colorP("a second highlight (the bar's secondary accent)"),
 		"muted":        colorP("inactive workspaces, secondary text"),
-		"alert":        colorP("modules calling attention to themselves (recorded; godeep's bar has none yet)"),
+		"alert":        colorP("tray text that needs attention, such as Wi-Fi down or a low battery"),
 	},
 	"terminal": {
 		"font-family":          {Kind: String, Doc: "terminal font (recorded; godeep has Go Mono only)"},

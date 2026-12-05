@@ -235,6 +235,9 @@ type unbooted struct{ w *Device }
 
 func (u unbooted) Devices() []string { return u.w.Devices() }
 
+// Snapshot is the radio's link before the firmware is up (Booted is false).
+func (u unbooted) Snapshot() WiFiSnap { return u.w.Snapshot() }
+
 // otherFunction is the lsdev service of a Broadcom function this driver
 // does not run.
 type otherFunction struct{ fn *pci.Function }

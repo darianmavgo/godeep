@@ -18,13 +18,14 @@ import (
 // (apps/sh/enable.go), and the bootargs godeep.NAME / godeep.noNAME.
 //
 // The Mac's default follows Linux on this machine: every device Asahi Linux
-// binds starts at boot (testdata/linuxref/*/bindings.tsv), except where
-// godeep's driver is known to break the boot:
+// binds starts at boot (testdata/linuxref/*/bindings.tsv). agx stays off
+// because its handoff crashed a boot:
 //
-//	smp   off: SMP at boot black-screened the 12-03 boots; godeep.smp
-//	           starts every core, godeep.smp=N caps them (smp.go,
-//	           smppolicy.go). Preemption without interrupts:
-//	           preemptibleloops + godeep.Retake from idle
+//	smp   on:  every core at boot, GOMAXPROCS = cores that come up
+//	           (smp.go, smppolicy.go). godeep.nosmp stays on one,
+//	           godeep.smp=N caps them, and a boot that died in SMP
+//	           stays on one until godeep.smp. Preemption without
+//	           interrupts: preemptibleloops + godeep.Retake from idle
 //	agx   off: the GPU handoff crashed the 12-01 boot
 //	dcp   on   the Display Coprocessor as dcp0
 //	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)

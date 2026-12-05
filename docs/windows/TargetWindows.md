@@ -1,0 +1,108 @@
+# TargetWindows — Windows 11 dev station
+
+Windows 11 is a dev station for a Mac running godeep bare metal. From the PC you watch the Mac's screen, read `dmesg` and goroutine stacks, and run commands over QUIC. The same tools also build as ordinary Windows programs (`godeep-hosted`, GoFar).
+
+The boot slots and the cable protocol are [`docs/mac/DevStation.md`](../mac/DevStation.md). The 2026-12-03 USB-C session log is [`docs/USBNetworking.md`](../USBNetworking.md).
+
+[![Windows 11 Debug App](https://img.shields.io/badge/Windows_11_Debug_App-Download_Page-7aa2f7?style=for-the-badge&logo=windows11&logoColor=white)](https://darianmavgo.github.io/godeep/)
+[![Latest Debug Binaries](https://img.shields.io/badge/Releases-debug--latest-9ece6a?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)
+
+---
+
+## Debug apps (install in 10 seconds)
+
+`logrecv.exe` receives live screen video (MJPEG), kernel logs, and goroutine stack dumps from a bare-metal Mac. `qlink.exe` runs remote commands over QUIC. Neither needs a Go toolchain or WSL.
+
+### Option 1 — one-line PowerShell install
+
+Open **PowerShell** on Windows 11 and paste:
+
+```powershell
+irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
+```
+
+The script:
+
+1. Detects **x64** or **ARM64** and downloads `logrecv.exe` and `qlink.exe` into `%LOCALAPPDATA%\godeep\bin`, then adds that directory to the user `PATH`.
+2. Creates a **GoDeep Debug Dashboard** shortcut on the Desktop.
+3. Prints this PC's LAN IP, ready to pass to the Mac as `godeep.debughost=<WINDOWS_IP>:5642`.
+
+`tools/qlink/install.ps1` installs `qlink.exe` alone (no administrator rights):
+
+```powershell
+irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/qlink/install.ps1 | iex
+```
+
+### Option 2 — direct `.exe` downloads
+
+| App | What it does | Windows 11 (x64 / Intel & AMD) | Windows 11 (ARM64 / Snapdragon) |
+|---|---|---|---|
+| **`logrecv.exe`** | Live web dashboard (`http://localhost:5643`) and log/screenshot receiver (`:5642`) | [Download `logrecv-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-amd64.exe) | [Download `logrecv-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-arm64.exe) |
+| **`qlink.exe`** | Remote QUIC shell, logs, and screenshot client (`:5640`) | [Download `qlink-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-amd64.exe) | [Download `qlink-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-arm64.exe) |
+
+The download page is [`docs/index.html`](https://darianmavgo.github.io/godeep/) (published at `darianmavgo.github.io/godeep`). It also links the macOS and Linux builds of the same tools. Every asset is on the [`debug-latest` release](https://github.com/darianmavgo/godeep/releases/tag/debug-latest). `make debug-dist` builds them locally. `.github/workflows/release-debug-apps.yml` publishes `logrecv` and `qlink` for Windows, macOS, and Linux when those tools change on `main`. `qlink-release.yml` publishes `qlink` on a `qlink-v*` tag.
+
+### Quick start
+
+1. Double-click **GoDeep Debug Dashboard** on the Desktop (or run `logrecv` in PowerShell) and allow Windows Defender Firewall on **Private networks**.
+2. Open [http://localhost:5643](http://localhost:5643).
+3. Boot godeep on the Mac with `godeep.debughost=<WINDOWS_IP>:5642`. Add `godeep.ssdwrites` to also keep logs on the internal `GODEEPDATA:` volume. Live logs, screenshots, and goroutine dumps show up on their own.
+
+---
+
+## PowerShell scripts
+
+| Script | Purpose |
+|---|---|
+| `tools/install-windows-debug.ps1` | Installs `logrecv.exe` and `qlink.exe`, the user `PATH` entry, and the Desktop shortcut |
+| `tools/qlink/install.ps1` | Installs `qlink.exe` only |
+| `tools/hot-windows.ps1` | Rebuilds and restarts the hosted kernel when a `.go` or `.s` file changes (`godev hot-hosted`) |
+| `tools/usb-connect-windows.ps1` | Checks the Mac's CDC-NCM gadget (`VID_1209` `PID_0002`), waits for a `169.254` address, and probes qlink at `169.254.15.15:5640`. `-Shell` opens `godeep-hosted.exe` |
+| `tools/lan-ssh-windows.ps1` | The Windows side of `tools/lan-ssh.sh`: makes an SSH key and a `Host godeep` entry so this PC can reach godeep in the Parallels VM through the Mac |
+
+---
+
+## USB-C to the Mac
+
+godeep on the Mac can present itself as a USB Ethernet adapter (CDC-NCM, which Windows 11 binds with the inbox `UsbNcm.sys` driver). The PC then reaches `qlinkd` at `169.254.15.15:5640`. There is no DHCP on the cable: the Mac uses `169.254.15.15`, and Windows picks its own `169.254` address.
+
+```
+Windows 11 dev station                 USB-C                      MacBook Pro (M1 Pro)
+godeep-hosted.exe  (godeep$)           CDC-NCM                    godeep (latest or stable)
+  host: = the build directory          169.254.x.y ⇄ .15.15         qlinkd :5640
+  target sh / logs / shot / push       QUIC                         dwc3 gadget
+qlink.exe (the same session, one shot)
+```
+
+From a hosted shell in the repo directory:
+
+```
+godeep$ target sh uptime
+godeep$ target logs
+godeep$ target push -reboot
+```
+
+`make everywhere64` produces `bin/windows-amd64/godeep-hosted.exe` and `bin/windows-arm64/godeep-hosted.exe`. Building the Mac kernel on Windows needs the godeep toolchain built there (`goos-godeep-goarch-arm64`). Until that exists on the PC, build the image on the Mac (Omarchy) and push it from the dev station.
+
+What has been run:
+
+| Piece | State |
+|---|---|
+| `logrecv` and `qlink` `.exe` builds | Published for `windows/amd64` and `windows/arm64` by `make debug-dist` and the release workflow |
+| Hosted godeep (`godeep-hosted.exe`) | Builds for both Windows architectures. It has not been run on Windows |
+| USB-C CDC-NCM from this Mac to a Windows 11 PC | Tried on 2026-12-03. The adapter enumerated, then the link stayed down and no packet moved. Write-up: [`USBNetworking.md`](../USBNetworking.md) |
+| Boot slots, `target push`, `host:` | The slot mechanics and the hosted-Linux run are in [`DevStation.md`](../mac/DevStation.md) |
+
+---
+
+## Hosted godeep on Windows
+
+`board/hosted` is the host operating system as a board (`//go:build !godeep`). On Windows that adds:
+
+- The window icon, from `assets/logo/godeep.ico` (`board/hosted/icon_windows.go`, embedded by `assets/logo`).
+- The settings database at `%LOCALAPPDATA%\GoDeep\User Data\godeep\godeep.db`, mounted as `GODEEPDATA:` (`fs/hostdir`, `board/hosted/winfs_windows.go`).
+- A read-only `win:` volume over `C:\` (`board/hosted/winfs_windows.go`).
+
+`make hot` on Windows is `tools/hot-windows.ps1`. The desktop key-bindings database (`assets/keybindings.sqlite`, written by `tools/mkkeybindings`) has a `win11_hosted` column for the hosted GUI.
+
+GoFar's host launcher (`cmd/gofar`) builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`, the same as the macOS and Linux builds.

@@ -296,6 +296,7 @@ type desktopAction struct {
 	kind string
 	arg  int
 	flag bool
+	name string
 }
 
 var omarchyCheatSheet = []string{
@@ -319,9 +320,11 @@ var omarchyCheatSheet = []string{
 	"  Super+Arrows            Move focus left/right/up/down",
 	"  Super+Shift+Arrows      Swap window left/right/up/down",
 	"  Super+T / Super+O       Toggle floating / Sticky pop-out",
-	"  Super+J / Super+G       Toggle split / Toggle gaps",
+	"  Super+J                 Flip the next dwindle split",
+	"  Super+Shift+J           Master-and-stack on this workspace",
+	"  Super+G                 Toggle gaps",
 	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
-	"  Super+= / Super+-       Grow / Shrink master split",
+	"  Super+= / Super+-       Grow / Shrink the focused split",
 	"  Super+Space / Super+K   Mavgo menu / This cheat sheet",
 	"  Esc                     Close overlay",
 }
@@ -332,7 +335,7 @@ var omarchyMenuLines = []string{
 	"  GoFar Browser\tOpen GoFar (darianhickman.com)",
 	"  Super+1..0\tSwitch workspace",
 	"  Super+T\tToggle tile / float",
-	"  Super+J\tFlip horizontal / vertical split",
+	"  Super+J / Shift+J\tFlip next split / Master and stack",
 	"  Super+G\tToggle gaps on / off",
 	"  Super+K\tShow full keybindings cheat sheet",
 	"",
@@ -357,6 +360,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	dk := &desktop{env: env, parent: p, sheet: sheet, terms: map[*wm.Window]*terminal{}}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
+	tray := &trayState{}
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
 	var quitting atomic.Bool
 	// infoUp: the menu or the cheat sheet is up; the first key that isn't
@@ -525,8 +529,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					}
 				case 0x17: // Super+T: toggle floating
 					act("float", 0, false)
-				case 0x0d: // Super+J: toggle split orientation
-					act("split", 0, false)
+				case 0x0d: // Super+J: flip the next dwindle split; Super+Shift+J: master-and-stack
+					if shift {
+						act("layout", 0, false)
+					} else {
+						act("split", 0, false)
+					}
 				case 0x12: // Super+O: toggle sticky pop-out
 					act("sticky", 0, false)
 				case 0x2e: // Super+=: grow master split
@@ -549,23 +557,36 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			}
 			return true // Cmd/Super combinations are the desktop's
 		},
-		Desktop:      func(image.Point) { act("new", 0, false) },
-		BarMenu:      func() { act("menu", 0, false) },
-		BarPower:     func() { act("quit_ask", 0, false) },
+		Desktop:  func(image.Point) { act("new", 0, false) },
+		BarMenu:  func() { act("menu", 0, false) },
+		BarPower: func() { act("quit_ask", 0, false) },
+		BarPill: func(id string) {
+			select {
+			case actions <- desktopAction{kind: "pill", name: id}:
+			default:
+			}
+		},
+		Status:       func() wm.BarStatus { return tray.get() },
 		OverlayClick: func(line int) { act("overlay_click", line, false) },
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	// Periodically refresh the Omarchy Waybar clock (1s so NTP sync appears immediately).
+	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)
 		defer tk.Stop()
+		sample := func() {
+			tray.sample(env)
+			_ = dk.m.RedrawBar(pctx)
+			act("tray", 0, false)
+		}
+		sample()
 		for {
 			select {
 			case <-tk.C:
-				_ = dk.m.RedrawBar(pctx)
+				sample()
 			case <-pctx.Done():
 				return
 			}
@@ -668,6 +689,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.ToggleSticky(ctx, dk.m.Focused(ctx))
 			case "split":
 				_ = dk.m.ToggleSplit(ctx)
+			case "layout":
+				_ = dk.m.ToggleLayout(ctx)
 			case "fullscreen":
 				_ = dk.m.ToggleFullscreen(ctx, dk.m.Focused(ctx), a.arg)
 			case "ratio":
@@ -698,6 +721,27 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
 				}
+			case "pill":
+				quitting.Store(false)
+				lines := tray.get().Detail[a.name]
+				if lines == nil {
+					lines = []string{"no details"}
+				}
+				overlayKind = "pill:" + a.name
+				_ = dk.m.SetOverlay(ctx, pillTitle(a.name), lines)
+			case "tray":
+				id, ok := strings.CutPrefix(overlayKind, "pill:")
+				if !ok {
+					break
+				}
+				st := tray.get()
+				lines, ok := st.Detail[id]
+				if !ok {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+					break
+				}
+				_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
 			case "overlay_click":
 				if a.arg < 0 {
 					quitting.Store(false)
@@ -756,6 +800,21 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						quitting.Store(true)
 						_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
 					}
+				default:
+					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok && id == wm.PillWiFi {
+						lines := tray.get().Detail[id]
+						if a.arg >= 0 && a.arg < len(lines) && strings.HasPrefix(lines[a.arg], "Leave") {
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							p.Go(func(ctx context.Context) {
+								radio, _, _, err := findWifi(env)
+								if err != nil || radio == nil {
+									return
+								}
+								_ = radio.Disconnect(ctx)
+							})
+						}
+					}
 				}
 			case "paste":
 				if t := dk.focused(ctx); t != nil {
@@ -792,7 +851,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		case err := <-ran:
 			return err
 		}
-		infoUp.Store(overlayKind == "help" || overlayKind == "menu")
+		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || strings.HasPrefix(overlayKind, "pill:"))
 	}
 }
 

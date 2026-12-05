@@ -133,7 +133,7 @@ Running Delve's `pkg/proc` + terminal inside godeep, as a shell program that deb
 | goroutine list, stacks, variables | Delve's own code, reading `allgs` in place | M (port `proc.Target` to an in-process memory backend) |
 | breakpoints | patch `BRK #imm` into text (text pages must be writable + I-cache maintenance); the BRK exception arrives through `godeepFault` (`runtime/sigpanic_godeep.go`) | L |
 | stop **only** the goroutine that hit it | a Go-fork runtime hook: from the trap frame, save the context and park that `g` (not its core), then resume it later by re-executing or emulating the displaced instruction | XL |
-| the debugger keeps running | it runs on other cores. **Needs SMP**, which is off by default on the Mac after the 2026-11-27 hang | — |
+| the debugger keeps running | it runs on other cores. **Needs SMP**. On the Mac every core starts at boot as of 12-04 (not yet booted that way; `godeep.nosmp` stays on one) | — |
 
 **Can't be debugged this way:** the runtime, the scheduler, interrupt paths, and anything holding a lock the debugger needs. Goroutine-level stops are a better fit for godeep ("a Proc is a group of goroutines") than whole-machine stops, but they're a research project.
 

@@ -1205,3 +1205,15 @@ First normal boot with SMP that worked (12-04 ~21:44, rev d374bc5, `make native 
 === 2026-12-04T22:45:17-0500 ===
 Boot console: solid fills are wide copies, a multi-line write paints the screen once, and the previous boot log is klog.Record so it is not painted a second time. The Mac framebuffer, when it sits above the kernel, is mapped write-back after the page-table switch; draws clean only the bytes just written (dcache_clean), not the whole frame. Host: go test -race -count=50 of drivers/simplefb, kernel/klog and board/applem1 passed. applem1 kernel compiled to bin/godeep-arm64/godeep-applem1.elf. Not booted on the Mac, so the cacheable framebuffer is not confirmed on the display and the ~160ms-per-line paint cost is not remeasured.
 
+=== 2026-12-04T23:13:35-0500 ===
+Boot after 4ed329e (12-04, on the Mac display): the framebuffer console is much faster. Confirms the boot-console changes from the 22:45 entry: wide solid fills, one paint per multi-line write, the previous boot log recorded instead of painted again, and the framebuffer above the kernel mapped write-back with a clean of only the bytes just written. The picture updates, so those stores are reaching the panel. The old ~160 ms per line was not remeasured.
+
+=== 2026-12-04T23:42:33-0500 ===
+SMP is on by default on applem1. smpPolicy starts every core (limit 0) unless godeep.nosmp, a bad godeep.smp value, godeep.smp=1, or the previous boot logged "smp: releasing" and never "smp: stable". finishSMP already sets GOMAXPROCS to the cores that come up. godeep.smp and godeep.smp=N still force a start after a failed boot; godeep.smp.hold still parks them with no Go. Not booted this way. The 12-04 21:44 boot that worked was still opt-in (godeep.smp): 10 of 10, one 268 ms sched outlier. Host test: go test -race -count=50 -run TestSMPPolicy ./board/applem1 passed. The three Wi-Fi/Bluetooth fixes (wrong shared-info/ring publication, wrong msgbuf types/ioctl/doorbell, BT BAR2 after an incomplete FLR) are written up in GROK.md and are not coded.
+
+=== 2026-12-04T23:46:27-0500 ===
+Wrote docs/mac/RadioDrivers.md: how Linux (brcmfmac FullMAC + cfg80211, hci_bcm4377 Converged IPC + BlueZ) and macOS (closed AppleBCMWLAN / IOSkywalk / IOBluetooth kexts; open XNU has neither driver) manage this Mac's BCM4387. Not a code change. The three godeep mismatches stay in GROK.md and are still not coded.
+
+=== 2026-12-04T23:53:06-0500 ===
+Read Asahi's published docs (SMC, APCIe, NVRAM, open-os interop, kernel config, M1 feature support) into docs/mac/RadioDrivers.md. The site has no brcmfmac or hci_bcm4377 source: Wi-Fi upstream in 6.1 and Bluetooth in 6.2, power is SMC gP0d before the functions enumerate, firmware is vendorfw/firmware.cpio plus the naming scheme their interop page links. The three driver mismatches stay uncoded.
+

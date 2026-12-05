@@ -6,7 +6,8 @@ plugged in. Sources: Asahi Linux's kernel tree for both halves, the PCIe
 root complex (`drivers/pci/controller/pcie-apple.c`) and brcmfmac (with
 Asahi's BCM4387 patches), chosen as the most complete implementations.
 Ported files keep their original authors and licences (pcie-apple.c is
-GPL-2.0, brcmfmac ISC).
+GPL-2.0, brcmfmac ISC). How Linux and macOS manage the radio, as opposed
+to this bring-up checklist, is [`RadioDrivers.md`](RadioDrivers.md).
 
 | Phase | What | Status |
 |---|---|---|
