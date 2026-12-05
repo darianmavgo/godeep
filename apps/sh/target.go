@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 
 const targetUsage = `usage: target [-a HOST:PORT] COMMAND
 drive another godeep over qlink (default: the Mac on a USB-C cable, ` + qlink.USBAddr + `;
-TARGET=HOST:PORT or -a for another):
+TARGET=HOST:PORT, or TAILSCALE_PEER=NAME when TARGET is unset, or -a):
   target sh CMD...                 run a shell command there
   target logs                      its kernel log
   target shot VOLUME:PATH          save its screen (JPEG)
@@ -30,21 +31,14 @@ TARGET=HOST:PORT or -a for another):
 // (godeep-hosted on the computer that builds) driving the Mac
 // (docs/mac/DevStation.md).
 func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	addr := qlink.USBAddr
-	for _, kv := range env.EnvVars {
-		if v, ok := strings.CutPrefix(kv, "TARGET="); ok && v != "" {
-			addr = v
-		}
-	}
+	addr := targetPeer(env)
 	if len(args) >= 2 && args[0] == "-a" {
 		addr, args = args[1], args[2:]
 	}
 	if len(args) == 0 {
 		return errors.New(targetUsage)
 	}
-	if !strings.Contains(addr, ":") {
-		addr = fmt.Sprintf("%s:%d", addr, qlink.DefaultPort)
-	}
+	addr = withTargetPort(addr)
 	sub, args := args[0], args[1:]
 	switch sub {
 	case "sh", "logs", "shot", "put", "push", "reboot":
@@ -144,6 +138,36 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		cl.Reboot(ctx)
 	}
 	return nil
+}
+
+// targetPeer is where qlink dials. TARGET wins. TAILSCALE_PEER is the
+// tailnet name when TARGET is unset. Otherwise the USB gadget address.
+func targetPeer(env Env) string {
+	target, peer := os.Getenv("TARGET"), os.Getenv("TAILSCALE_PEER")
+	for _, kv := range env.EnvVars {
+		if v, ok := strings.CutPrefix(kv, "TARGET="); ok && v != "" {
+			target = v
+		}
+		if v, ok := strings.CutPrefix(kv, "TAILSCALE_PEER="); ok && v != "" {
+			peer = v
+		}
+	}
+	switch {
+	case target != "":
+		return target
+	case peer != "":
+		return peer
+	default:
+		return qlink.USBAddr
+	}
+}
+
+// withTargetPort adds qlink's port when addr is a host or tailnet name.
+func withTargetPort(addr string) string {
+	if strings.Contains(addr, ":") {
+		return addr
+	}
+	return fmt.Sprintf("%s:%d", addr, qlink.DefaultPort)
 }
 
 func readShellFile(ctx context.Context, env Env, arg string) ([]byte, error) {

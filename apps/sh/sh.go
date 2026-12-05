@@ -153,7 +153,7 @@ func init() {
 		"ifconfig":  {"network interface: address, MAC, traffic", ifconfig},
 		"bt":        {"bt [status | scan | pair ADDR | connect ADDR | forget ADDR | bonds | load | import ADDR FILE | export [TARGET...]]: Bluetooth LE and classic devices (mice, keyboards, controllers); export: the host's BlueZ bonds (godeep-hosted on Linux)", btCmd},
 		"bluetooth": {"bluetooth ...: the same as bt", btCmd},
-		"target":    {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep (default: the Mac on USB-C)", targetCmd},
+		"target":    {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep over QUIC (TARGET, else TAILSCALE_PEER, else the USB-C address)", targetCmd},
 		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
 		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
@@ -241,8 +241,12 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "source", "scripts", "nextboot", "jobs", "wait", "fg", "true", "false", "test"} {
-		fmt.Fprintf(w, "%s\t%s\n", n, builtins[n].usage)
+	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "tailscale", "build", "git", "host", "get", "curl", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "source", "scripts", "nextboot", "jobs", "wait", "fg", "true", "false", "test"} {
+		b, ok := builtins[n]
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(w, "%s\t%s\n", n, b.usage)
 	}
 	fmt.Fprintln(w, "\t")
 	fmt.Fprintln(w, "PROGRAM\tUSAGE")

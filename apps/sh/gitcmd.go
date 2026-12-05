@@ -6,24 +6,32 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+	"github.com/go-git/go-git/v5/plumbing/transport"
+	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
+	"github.com/sergi/go-diff/diffmatchpatch"
 
 	"godeep/kernel/proc"
 )
 
 func init() {
 	builtins["git"] = builtin{
-		"git status|log|branch|clone|remote [ARGS]: pure-Go git client (go-git/v5)",
+		"git status|diff|log|branch|remote|add|commit|clone|fetch|pull|push|ls-remote: pure-Go git (go-git). HTTPS auth: GH_TOKEN, GITHUB_TOKEN, or settings dev.git/token",
 		gitCmd,
 	}
 }
 
 func gitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: git status | log [-n N] | branch | remote | clone URL [DIR]")
+		return errors.New("usage: git status | diff [PATH...] | log [-n N] | branch | remote | add PATH... | commit -m MSG | clone URL [DIR] | fetch | pull | push | ls-remote")
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -120,6 +128,80 @@ func gitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		return nil
 
+	case "diff":
+		return gitDiff(out, cwd, args[1:])
+
+	case "add":
+		if len(args) < 2 {
+			return errors.New("usage: git add PATH...")
+		}
+		r, err := openGit(cwd)
+		if err != nil {
+			return err
+		}
+		wt, err := r.Worktree()
+		if err != nil {
+			return err
+		}
+		for _, p := range args[1:] {
+			if _, err := wt.Add(p); err != nil {
+				return fmt.Errorf("git add %s: %w", p, err)
+			}
+			fmt.Fprintln(out, p)
+		}
+		return nil
+
+	case "commit":
+		msg, err := gitCommitMessage(args[1:])
+		if err != nil {
+			return err
+		}
+		r, err := openGit(cwd)
+		if err != nil {
+			return err
+		}
+		wt, err := r.Worktree()
+		if err != nil {
+			return err
+		}
+		hash, err := wt.Commit(msg, &git.CommitOptions{Author: gitSignature(r)})
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(out, hash.String())
+		return nil
+
+	case "fetch":
+		r, err := openGit(cwd)
+		if err != nil {
+			return err
+		}
+		err = r.FetchContext(ctx, &git.FetchOptions{Auth: gitAuth(ctx, env), Progress: out})
+		return gitUpToDate(out, err)
+
+	case "pull":
+		r, err := openGit(cwd)
+		if err != nil {
+			return err
+		}
+		wt, err := r.Worktree()
+		if err != nil {
+			return err
+		}
+		err = wt.PullContext(ctx, &git.PullOptions{Auth: gitAuth(ctx, env), Progress: out})
+		return gitUpToDate(out, err)
+
+	case "push":
+		r, err := openGit(cwd)
+		if err != nil {
+			return err
+		}
+		err = r.PushContext(ctx, &git.PushOptions{Auth: gitAuth(ctx, env), Progress: out})
+		return gitUpToDate(out, err)
+
+	case "ls-remote":
+		return gitLsRemote(ctx, env, out, cwd)
+
 	case "clone":
 		if len(args) < 2 {
 			return errors.New("usage: git clone URL [DIR]")
@@ -148,11 +230,173 @@ func gitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		fmt.Fprintf(out, "Cloning %s into %s...\n", url, dir)
 		_, err := git.PlainCloneContext(ctx, dir, false, &git.CloneOptions{
 			URL:      url,
+			Auth:     gitAuth(ctx, env),
 			Progress: out,
 		})
 		return err
 
 	default:
-		return fmt.Errorf("git: unsupported subcommand %q (supported: status, log, branch, remote, clone)", args[0])
+		return fmt.Errorf("git: unsupported subcommand %q (supported: status, diff, log, branch, remote, add, commit, clone, fetch, pull, push, ls-remote)", args[0])
 	}
+}
+
+func openGit(cwd string) (*git.Repository, error) {
+	return git.PlainOpenWithOptions(cwd, &git.PlainOpenOptions{DetectDotGit: true})
+}
+
+func gitCommitMessage(args []string) (string, error) {
+	if len(args) >= 2 && args[0] == "-m" {
+		msg := strings.TrimSpace(strings.Join(args[1:], " "))
+		if msg == "" {
+			return "", errors.New("usage: git commit -m MESSAGE")
+		}
+		return msg, nil
+	}
+	return "", errors.New("usage: git commit -m MESSAGE")
+}
+
+func gitSignature(r *git.Repository) *object.Signature {
+	name, email := os.Getenv("GIT_AUTHOR_NAME"), os.Getenv("GIT_AUTHOR_EMAIL")
+	if cfg, err := r.Config(); err == nil {
+		if name == "" {
+			name = cfg.User.Name
+		}
+		if email == "" {
+			email = cfg.User.Email
+		}
+	}
+	if name == "" {
+		name = "godeep"
+	}
+	if email == "" {
+		email = "godeep@localhost"
+	}
+	return &object.Signature{Name: name, Email: email, When: time.Now()}
+}
+
+// gitAuth is HTTPS basic auth. The token is GH_TOKEN, GITHUB_TOKEN, or
+// settings namespace dev.git key token. No token means an anonymous request.
+func gitAuth(ctx context.Context, env Env) transport.AuthMethod {
+	tok := os.Getenv("GH_TOKEN")
+	if tok == "" {
+		tok = os.Getenv("GITHUB_TOKEN")
+	}
+	if tok == "" && env.FS != nil {
+		if st, err := godeepDB(ctx, env); err == nil {
+			var s string
+			if ok, err := st.Get(ctx, "dev.git", "token", &s); err == nil && ok {
+				tok = s
+			}
+		}
+	}
+	if tok == "" {
+		return nil
+	}
+	return &githttp.BasicAuth{Username: "git", Password: tok}
+}
+
+func gitUpToDate(out io.Writer, err error) error {
+	if errors.Is(err, git.NoErrAlreadyUpToDate) {
+		fmt.Fprintln(out, "already up to date")
+		return nil
+	}
+	return err
+}
+
+func gitLsRemote(ctx context.Context, env Env, out io.Writer, cwd string) error {
+	r, err := openGit(cwd)
+	if err != nil {
+		return err
+	}
+	rem, err := r.Remote("origin")
+	if err != nil {
+		return err
+	}
+	refs, err := rem.ListContext(ctx, &git.ListOptions{Auth: gitAuth(ctx, env)})
+	if err != nil {
+		return err
+	}
+	for _, ref := range refs {
+		name := ref.Name().String()
+		if name != "HEAD" && !strings.HasPrefix(name, "refs/heads/") {
+			continue
+		}
+		fmt.Fprintf(out, "%s\t%s\n", ref.Hash().String(), name)
+	}
+	return nil
+}
+
+func gitDiff(out io.Writer, cwd string, paths []string) error {
+	r, err := openGit(cwd)
+	if err != nil {
+		return err
+	}
+	root, err := gitWorkRoot(cwd)
+	if err != nil {
+		return err
+	}
+	wt, err := r.Worktree()
+	if err != nil {
+		return err
+	}
+	st, err := wt.Status()
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, p := range paths {
+		want[filepath.ToSlash(p)] = true
+	}
+	dmp := diffmatchpatch.New()
+	for name, fs := range st {
+		if len(want) > 0 && !want[name] {
+			continue
+		}
+		if fs.Worktree == git.Untracked || (fs.Worktree == git.Unmodified && fs.Staging == git.Unmodified) {
+			continue
+		}
+		old, _ := gitHeadFile(r, name)
+		var now string
+		if b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name))); err == nil {
+			now = string(b)
+		}
+		if old == now {
+			continue
+		}
+		fmt.Fprintf(out, "--- a/%s\n+++ b/%s\n", name, name)
+		fmt.Fprintln(out, dmp.PatchToText(dmp.PatchMake(old, now)))
+	}
+	return nil
+}
+
+func gitWorkRoot(cwd string) (string, error) {
+	dir := cwd
+	for {
+		st, err := os.Stat(filepath.Join(dir, ".git"))
+		if err == nil && st.IsDir() {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", errors.New("git: not a repository")
+		}
+		dir = parent
+	}
+}
+
+func gitHeadFile(r *git.Repository, name string) (string, bool) {
+	head, err := r.Head()
+	if err != nil {
+		return "", false
+	}
+	c, err := r.CommitObject(head.Hash())
+	if err != nil {
+		return "", false
+	}
+	f, err := c.File(name)
+	if err != nil {
+		return "", false
+	}
+	s, err := f.Contents()
+	return s, err == nil
 }

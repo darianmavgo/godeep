@@ -4,7 +4,7 @@ The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316s
 
 Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built, never run on the Mac: not tested against real hardware (the host tests that existed used fakes and were deleted 2026-12-02; `docs/Testing.md`). **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
 
-Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/Testing.md`](../Testing.md).
+Status as of **2026-12-05**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/Testing.md`](../Testing.md).
 
 ## 1. The native boots so far
 
@@ -18,6 +18,7 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | 2026-11-28 → 12-01 | SMP and AGX made opt-in; safe mode (`godeep.safe`) added | progress log |
 | 2026-12-01 morning | Goroutine dump on screen: `drv/nvme0` blocked in `rtkit.Boot`, a USB-C port looping in `dwc3.resetAssert`; AGX handoff crash → risky drivers opt-in again | `IMG_2367..2371` |
 | 2026-12-01 afternoon | **Desktop runs natively** (wm, terminals, bar, fonts on the m1n1 framebuffer). Safe-mode run: **✗ `enable smp`** force-restarts the Mac; **✗ SSD** "RTKit deadline exceeded, 2 sent / 2 received"; **✗ SMC** "INIT sent, nothing back"; no network (nothing plugged in) | `IMG_2372..2381`, `screens/text-*.txt` |
+| 2026-12-05 12:37 | **10 of 10 cores**, `smp: stable`. **Wi-Fi** joined `patrick-eero`, DHCP `192.168.4.44/22`. **Bluetooth** HCI up and an encrypted HID mouse connected. **SSD** `nvme0p5` mounted, `TestSQLite` pass. `sshd` on `:22`, `qlinkd` on `:5640` (no mTLS). Halt at 355 s. `sio` and `dcp0` still no HELLO. No remote login and no pointer motion in the log. Banner `godeep 0.1.0`, no git revision | `GODEEPDATA:/godeep/log.txt`, `nextboot-3-wifi.txt`, `nextboot-1-devices.txt` |
 
 ## 2. Status by subsystem
 
@@ -32,19 +33,19 @@ Status as of **2026-12-01**. Testing is on real hardware only (no fakes since 20
 | Watchdog, `reboot` | `drivers/apple/wdt` | ✅ 11-26 | |
 | SPMI, keyboard backlight | `drivers/apple/{spmi,fpwm}` | ✅ 11-26 (ready) | `kbdlight` not exercised |
 | Desktop: wm, workspaces, terminals, bar, fonts, emoji | `kernel/wm`, `apps/sh/desktop.go` | ✅ 12-01 | today's menu/Tab/`clear`/UTF-8 changes not yet run natively |
-| Safe mode (`make native SAFE=1`), `enable NAME` | `board/applem1/safemode.go`, `features.go` | ✅ 12-01 | 12-03: defaults follow Linux's bindings on this Mac: dcp, pcie, isp, ane on at boot (godeep.noNAME keeps one off); agx stays off (its handoff crashed a boot). 12-04: SMP is on at boot too (GOMAXPROCS = cores that come up), not yet booted that way. acio binds but powers nothing without a USB4/Thunderbolt cable. Not yet booted this way |
-| **More cores (SMP)** | `board/applem1/smp*.go` | ✅ 12-04 with `godeep.smp` | 12-04: **on by default**, `GOMAXPROCS` = cores that come up (`smppolicy.go`). Not yet booted as the default. `godeep.nosmp` stays on one core; `godeep.smp=N` caps; a previous boot that logged `smp: releasing` and never `smp: stable` stays on one core until `godeep.smp`. 12-04 21:44: **first normal boot with SMP that worked** (still opt-in): 10 of 10 cores run Go, `smp: stable`, TestSMP/TestSMPStress pass, ran 7 min. Cause of the resets: a Normal-NC load of m1n1's spin table; those pages are now mapped Normal WB (d374bc5). /sched/latencies max 268 ms to look into. Earlier: 12-03: SMP at boot (with preemptibleloops + `godeep.Retake`) black-screened two boots, then a watchdog reset; never reached logd. Diagnostics: [`SMPDebug.md`](SMPDebug.md) |
+| Safe mode (`make native SAFE=1`), `enable NAME` | `board/applem1/safemode.go`, `features.go` | ✅ 12-01 | 12-03: defaults follow Linux's bindings on this Mac: dcp, pcie, isp, ane on at boot (godeep.noNAME keeps one off); agx stays off (its handoff crashed a boot). 12-05 12:37 came up with `GOMAXPROCS=10` and `10 of 10 cores` on the first line (boot arguments not in the log). acio binds but powers nothing without a USB4/Thunderbolt cable |
+| **More cores (SMP)** | `board/applem1/smp*.go` | ✅ 12-04 and 12-05 | 12-04 21:44, opt-in `godeep.smp`: 10 of 10, `smp: stable`, TestSMP/TestSMPStress pass, ran 7 min, sched max 268 ms. Cause of the earlier resets: a Normal-NC load of m1n1's spin table; those pages are now Normal WB (d374bc5). 12-05 12:37: `GOMAXPROCS=10` and `10 of 10 cores` from the first line, `smp: stable` at 20 s, both SMP tests pass, selftest sched max 918 µs (later `lsdev` max 5.243 ms). Boot arguments are not in that log. Policy is on by default (`smppolicy.go`); `godeep.nosmp` stays on one core; a previous boot that logged `smp: releasing` and never `smp: stable` stays on one core until `godeep.smp`. Diagnostics: [`SMPDebug.md`](SMPDebug.md) |
 | **Interrupts (AIC2)** | `drivers/apple/aic` | ◐ | events polled every 1 ms; no IRQ/FIQ exceptions yet |
-| **RTKit coprocessors (ASC mailbox)** | `drivers/apple/asc`, `kernel/rtkit` | ✗ | the common failure under SMC and the SSD. 12-01: endpoint-map reply bug fixed (explains the SSD's stall), unverified; mailboxes now trace their last 16 messages into the error |
-| **SMC**: power off, battery, lid, power button, RTC, Wi-Fi power GPIO | `drivers/apple/smc` | ✓ 12-02 boots, key reads work | 12-02 22:21: every message answered after the rtkit buffer fix; `TB0T`/`Ts0P` ≈ 30 °C, `CLKM` read each second. Power off on `halt`, notifications, battery: not checked yet |
-| **Internal SSD (ANS2 + SART)**, GODEEPDATA, `godeep/log.txt` | `drivers/apple/{ans,sart}`, `drivers/nvme` | ✗ 11-26, 12-01 | writes fenced to GODEEPDATA, on (`ssdWrites`) |
+| **RTKit coprocessors (ASC mailbox)** | `drivers/apple/asc`, `kernel/rtkit` | ✗ on sio and dcp | 12-05 12:37: `nvme0` and `smc` reached ready. `sio` and `dcp0` still fail (no DMA allocator, then no HELLO). 12-01: endpoint-map reply bug fixed; mailboxes trace their last 16 messages into the error |
+| **SMC**: power off, battery, lid, power button, RTC, Wi-Fi power GPIO | `drivers/apple/smc` | ✓ 12-02 boots, key reads work | 12-02 22:21: every message answered after the rtkit buffer fix; `TB0T`/`Ts0P` ≈ 30 °C, `CLKM` read each second. 12-05 12:37 `lsdev`: ready, battery 100%, charger connected, lid open, temps reported. Power off on `halt` and notifications: not checked yet |
+| **Internal SSD (ANS2 + SART)**, GODEEPDATA, `godeep/log.txt` | `drivers/apple/{ans,sart}`, `drivers/nvme` | ✅ 12-05 | 12-05 12:37: `nvme0` ready (APPLE SSD AP0512R, 500 GB, RTKit v12, 103 reads, 320 writes, 17 flushes). `vfs: mounted nvme0p5 on GODEEPDATA:/`, `TestSQLite` pass, logd wrote `godeep/log.txt`. Writes still only to p5 (`bootgodeep2`). Earlier boots (11-26, 12-01) failed the RTKit handshake |
 | Entropy from `/chosen` seeds | `board/applem1/rng.go` | ◐ | |
 | USB-C host (DWC3, CD321x, I²C, DART, ATC PHY) → keyboards, sticks, Ethernet | `drivers/apple/{dwc3,cd321x,i2c,dart}`, `drivers/usb/xhci` | ◐ | ports reach "waiting for a cable" (11-26); nothing ever plugged in |
 | USB-C gadget (the Mac as a network adapter for another computer) | `drivers/apple/dwc3/gadget.go`, `ncm.go` | ◐ | the dev station's link (`docs/mac/DevStation.md`): CDC-NCM for Windows 11's inbox UsbNcm; never connected to another computer yet |
 | Boot slots: stable (kernel in `m1n1/boot.bin`) and latest (aurora m1n1 `boot=` loads it from GODEEPDATA) | `tools/m1n1boot`, `tools/omarchy/native.sh` | ◐ | 12-03: built, dry-run on the real partitions; aurora's `boot=` and m1n1 leaving ANS running are not tested on this Mac yet (`docs/mac/DevStation.md`) |
-| Network stack, DHCP, sshd, SFTP, debug server (`godeep.debughost` → `tools/logrecv`) | `net/netstack`, `apps/sshd`, `kernel/debugd.go` | ◐ | works on Parallels; needs a NIC on the Mac |
+| Network stack, DHCP, sshd, SFTP, debug server (`godeep.debughost` → `tools/logrecv`) | `net/netstack`, `apps/sshd`, `kernel/debugd.go` | ✅ DHCP 12-05 | 12-05 12:37: `netd` on `wlan0`, `192.168.4.44/22` from `192.168.4.1`, `sshd` listening on `:22`, `qlinkd` on `udp :5640`, NTP corrected the clock. No client session is in the log. SFTP and `godeep.debughost` not shown. `TestNet` skipped before the join |
 | Debug UART | `drivers/apple/uart` | ◐ | |
-| PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ◐ | Wi-Fi: driver only probes (`WiFi.md`). Bluetooth: `btbcm` (port of `hci_bcm4377.c`, 2026-12-03): on the 12-03 10:52 native boot the OTP read through BAR0 worked, then the first BAR2 read (boot stage, 0x5c2600454) faulted, every restart; cause unknown (same config writes as Linux; Linux puts BAR2 at 0x5c1000000, below BAR0). It now reads BAR2 with the fault caught, logs which offsets read, and retries once without the FLR; needs the next native boot. 12-04: still faulting at 0x5c2400000; BARs are now placed largest first, which reproduces Linux's layout on this Mac (BT BAR2 at 0x5c1000000), not yet booted. Wi-Fi 12-04: clmload ioctl timed out. 12-05: msgbuf, the doorbell, and the WPA2 `join` iovar are ported from Linux v6.12 and host-tested as byte layouts; not booted. SD: an empty slot now waits for a card. The host stack above it (LE + BR/EDR, `docs/os/Layout.md`) runs against this controller through Linux's HCI user channel |
+| PCIe → Wi-Fi (BCM4387), Bluetooth, SD reader | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ✅ Wi-Fi and Bluetooth 12-05 | 12-05 12:37: `wlan0` joined `patrick-eero` (CLM, TxCap, calibration, then DHCP). `bt0` read BAR2 at `0x5c1000000`, booted `brcmbt4387c2-apple,madagascar-u.bin`, and connected an encrypted HID mouse (MX Master 3S, battery 90% in `lsdev`). The log does not show pointer motion or a remote login. The 12-04 image died at clmload ioctl 263, and that day's BAR2 fault loop was a different image. SD: empty slot, `mmc0` CMD55 failed. Details: [`WiFi.md`](WiFi.md) |
 | Display coprocessor (DCP): brightness, vsync, page flips | `drivers/apple/dcp` | ◐ off | `enable dcp`. 12-04 boot: "dart attach: locked by the boot loader"; locked DARTs now take our tables in iBoot's L1 (as Linux), not tested on the Mac |
 | Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working. SIO ✗ 12-02 "no HELLO"; rewritten 12-02 after Linux's apple-sio.c and its trace on this Mac (cold boot, firmware regions in both DARTs, real message layout, params, shared buffer), not tested on the Mac yet; SIO DMA transfers not implemented. 12-04: sio "stopped: killed" with the cause dropped; RTKit errors now reach the log and restart the driver. Codec (CS42L84): reset GPIO released and real 16-bit registers since 12-04, probe only |
 | Temperature sensors, DP→HDMI bridge, media engines | `drivers/apple/{tmp103,dp855,media}` | ◐ on | |
@@ -83,17 +84,17 @@ Today each native boot ends in phone photos of a screen. Fix that first.
 
 ### Phase 1: RTKit (SMC and the SSD)
 
-Both fail at the same place, which is also the base of DCP, SIO, AGX, ISP and ANE: the ASC mailbox and RTKit handshake. Highest-leverage fix in the tree.
+The 12-05 12:37 boot reached ready on `smc` and `nvme0` and mounted GODEEPDATA. `sio` and `dcp0` still stop with no HELLO. The ASC mailbox is still the base of DCP, SIO, AGX, ISP and ANE.
 
-0. ◐ **Found by reading Linux and m1n1 (2026-12-01):** godeep set LAST on every endpoint-map reply, so the firmware stopped after the first page: exactly the SSD's "2 sent / 2 received" stall. Fixed; not tested against real hardware yet (the next normal boot shows whether the SSD now starts). The SMC never sends HELLO at all, so it has a different cause: steps 1–2.
+0. ◐ **Found by reading Linux and m1n1 (2026-12-01):** godeep set LAST on every endpoint-map reply, so the firmware stopped after the first page: exactly the SSD's "2 sent / 2 received" stall. Fixed. The 12-05 boot started the SSD (`nvme0` ready, `nvme0p5` mounted, `TestSQLite` pass). The log does not record which change caused that. SMC key reads were already working on 12-02; 12-05 reports battery, charger, lid and temps. `sio` and `dcp0` still have no HELLO.
 1. **Get a reference trace on this exact Mac**: boot Omarchy (Asahi Linux, already installed), where the SMC and NVMe drivers work, and record their RTKit exchange; then compare it message by message with godeep's (`godeep.rtkittrace`). Built 2026-12-02: the kit, the importer, replay tests and `rtkitdiff`, step by step in [`UseOmarchy.md`](UseOmarchy.md). The traces recorded before kit 2 (2026-12-03) miss every AP message on endpoints 0x00–0x04; why, and the loop as it stands: [`DriverDevLoop.md`](DriverDevLoop.md).
 2. Check the known suspects against that trace: the ASC CPU start (`CPU_CONTROL` run bit, what m1n1 leaves running), mailbox A2I/I2A control and empty flags (single 32-bit accesses), the IOP power-state handshake order, endpoint map paging, and the ANS2 reset sequence (`ps_ans2`) versus leaving iBoot's firmware running.
-3. Exit: `lsdev smc nvme0` both ready; `halt` powers off; the SSD's GPT lists; **GODEEPDATA mounts from the SSD**; `selftest SQLite` prints `(fat32)`; `godeep/log.txt` appears in macOS.
+3. Exit: `lsdev smc nvme0` both ready; `halt` powers off; the SSD's GPT lists; **GODEEPDATA mounts from the SSD**; `selftest SQLite` prints `(fat32)`; `godeep/log.txt` appears in macOS. 12-05 12:37: `smc` and `nvme0` ready, GODEEPDATA mounted, `TestSQLite` pass, `godeep/log.txt` on the volume, log ends `godeep: halt`. Whether `halt` powered the machine off is not a separate line in that log.
 
 ### Phase 2: all cores
 
 1. `enable smp` in safe mode with the 12-01 TPIDR_EL1 fix. If it still restarts: release one core at a time (`enable smp1`), with breadcrumbs per core in pstore.
-2. Exit: `selftest SMP` 10 cores, `burn 10` steady for a minute; then make SMP the default.
+2. Exit: `selftest SMP` 10 cores, `burn 10` steady for a minute; then make SMP the default. 12-04 21:44 and 12-05 12:37 both passed `TestSMP` and `TestSMPStress` on 10 cores. `burn 10` is not in either log. The 12-05 boot started at `GOMAXPROCS=10`; its boot arguments were not recorded.
 
 ### Phase 3: real interrupts
 
@@ -106,8 +107,8 @@ SMC notifications (power button, lid, AC), battery percent in the bar, `kbdlight
 
 ### Phase 5: network without cables
 
-1. Wi-Fi: SMC GPIO powers the slot → pcie (on by default) → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi.
-2. Then Bluetooth HCI up (pcie is on by default since 12-03), SD reader.
+1. Wi-Fi: SMC GPIO powers the slot → pcie (on by default) → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi. 12-05 12:37 met DHCP (`192.168.4.44/22` on `patrick-eero`) and `sshd` was listening. No SSH client session is in the log.
+2. Bluetooth HCI came up on that same boot (encrypted HID mouse). The SD slot was empty and `mmc0` failed CMD55.
 
 ### Phase 6: display (DCP)
 
