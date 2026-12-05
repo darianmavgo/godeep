@@ -167,8 +167,9 @@ func NewBoard() kernel.Board {
 		b.Console.Size = console.Size // the screen is the only terminal
 	}
 	if console != nil {
-		// The trackpad (and any mouse) drives the console: pointer, two-finger
-		// scroll through history, click-drag to select, right click to paste.
+		// The trackpad (and any mouse) drives the console while it is showing:
+		// pointer, two-finger scroll, click-drag to select, right click pastes
+		// the selection as typed input. The desktop owns the pointer until then.
 		b.Console.Input = &simplefb.Mouse{C: console, Paste: simplefb.PasteTo(in)}
 	}
 	b.DMA = dma.New(dma.Region{

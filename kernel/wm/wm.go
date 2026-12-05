@@ -24,6 +24,7 @@ import (
 	"image/color"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/image/font/basicfont"
@@ -153,12 +154,26 @@ type Manager struct {
 	done chan struct{}
 
 	// owned by Run's goroutine
-	screen gpu.Surface
-	size   image.Point
-	wins   []*Window // bottom to top
-	focus  *Window
-	ptr    image.Point
-	ptrOn  bool
+	screen   gpu.Surface
+	size     image.Point
+	wins     []*Window // bottom to top
+	focus    *Window
+	ptr      image.Point
+	ptrOn    bool
+	ptrDirty bool // the software cursor moved or has not been stamped yet
+	// Software cursor: the scene pixels under the arrow, so a move puts
+	// them back and draws the arrow again instead of repainting every
+	// window the arrow crossed. ptrBox is the rectangle ptrUnder covers.
+	ptrSaved bool
+	ptrBox   image.Rectangle
+	ptrUnder []byte
+	// Relative motion summed from Input (another goroutine) until Run
+	// applies it. Counts are already device pixels (scalePointer).
+	motMu     sync.Mutex
+	motDX     int32
+	motDY     int32
+	pxScale   atomic.Int32 // theme scale, for Input's goroutine
+	sceneSnap *ca.RenderNode
 	// The display's hardware pointer (gpu.Cursor), set up at the first
 	// pointer motion; nil: the arrow is drawn into the screen instead.
 	hwCursor gpu.Cursor
@@ -226,6 +241,7 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 	if m.th.Scale < 1 {
 		m.th.Scale = 1
 	}
+	m.pxScale.Store(int32(m.th.Scale))
 	if m.th.Gap == 0 {
 		m.th.Gap = 40
 	}
@@ -328,6 +344,7 @@ func (m *Manager) setupScreen(ctx context.Context) error {
 	m.sceneLayer.Pixels = s.Pix()
 	m.sceneLayer.Stride = s.Stride()
 	m.caTree = ca.NewTree(m.sceneLayer)
+	m.sceneSnap = nil
 	m.damage = s.Bounds()
 	return nil
 }
@@ -380,12 +397,68 @@ func (m *Manager) do(ctx context.Context, f func()) error {
 }
 
 // Input hands the compositor one event from an input device. It doesn't
-// block: events beyond what the queue holds are dropped.
+// block: events beyond what the queue holds are dropped. Relative motion
+// is not: the counts are summed and applied on the next frame, so a slow
+// compose loses no travel and still draws the arrow once.
 func (m *Manager) Input(e input.Event) {
+	if e.Kind == input.Motion {
+		dx, dy := scalePointer(e.DX, e.DY, m.pointerScale())
+		m.motMu.Lock()
+		m.motDX += int32(dx)
+		m.motDY += int32(dy)
+		m.motMu.Unlock()
+		e.DX, e.DY = 0, 0
+	}
 	select {
 	case m.req <- func() { m.handle(e) }:
 	default:
 	}
+}
+
+// pointerScale is the theme's device pixels per point.
+func (m *Manager) pointerScale() int {
+	if s := int(m.pxScale.Load()); s > 0 {
+		return s
+	}
+	return 1
+}
+
+// takeMotion returns pending pointer pixels and clears them.
+func (m *Manager) takeMotion(dx, dy int32) (int32, int32) {
+	m.motMu.Lock()
+	dx += m.motDX
+	dy += m.motDY
+	m.motDX, m.motDY = 0, 0
+	m.motMu.Unlock()
+	return dx, dy
+}
+
+// scalePointer turns one report's counts into device pixels. One count is
+// one point (scale pixels) so a Retina panel is not half speed. A faster
+// report accelerates: a flick crosses the screen, a slow move stays precise.
+func scalePointer(dx, dy int32, scale int) (int, int) {
+	if scale < 1 {
+		scale = 1
+	}
+	ax, ay := dx, dy
+	if ax < 0 {
+		ax = -ax
+	}
+	if ay < 0 {
+		ay = -ay
+	}
+	mag := ax
+	if ay > mag {
+		mag = ay
+	}
+	g := scale
+	switch {
+	case mag >= 30:
+		g = scale * 4
+	case mag >= 12:
+		g = scale * 2
+	}
+	return int(dx) * g, int(dy) * g
 }
 
 // Focused is the window with the keyboard focus (nil: none).
@@ -847,10 +920,11 @@ func (m *Manager) movePointer(p image.Point) {
 	p.Y = min(max(p.Y, 0), m.size.Y-1)
 	if m.hwPointer(p) {
 		m.ptr, m.ptrOn = p, true
-	} else {
-		m.damage = m.damage.Union(m.pointerRect(m.ptr))
-		m.ptr, m.ptrOn = p, true
-		m.damage = m.damage.Union(m.pointerRect(p))
+	} else if !m.ptrOn || p != m.ptr {
+		// The arrow is stamped over saved pixels in flush. A move must
+		// not damage the band between the old and new spot: that band is
+		// a full-screen cache clean on the Mac, and the arrow trails it.
+		m.ptr, m.ptrOn, m.ptrDirty = p, true, true
 	}
 	if m.gapDrag.on {
 		r := ratioAlong(m.gapDrag.span, m.gapDrag.topBottom, p)
@@ -894,7 +968,9 @@ func (m *Manager) handle(e input.Event) {
 	case input.Absolute:
 		m.movePointer(image.Pt(int(e.X)*(m.size.X-1)/input.AbsMax, int(e.Y)*(m.size.Y-1)/input.AbsMax))
 	case input.Motion:
-		m.movePointer(m.ptr.Add(image.Pt(int(e.DX), int(e.DY))))
+		if dx, dy := m.takeMotion(e.DX, e.DY); dx != 0 || dy != 0 {
+			m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
+		}
 	case input.Button:
 		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() {
 			m.handleBarClick(m.ptr)
@@ -966,65 +1042,163 @@ func (m *Manager) handle(e input.Event) {
 	}
 }
 
-// flush composes and presents what changed.
+// flush composes and presents what changed. The software cursor is not part
+// of that damage: flush puts the saved pixels back, paints the scene, then
+// stamps the arrow and presents the arrow's old and new rectangles on their
+// own. One present of the rectangle that joins them would cache-clean every
+// row the arrow crossed.
 func (m *Manager) flush() {
+	if m.screen == nil {
+		return
+	}
+	if dx, dy := m.takeMotion(0, 0); dx != 0 || dy != 0 {
+		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
+	}
 	r := m.damage.Intersect(m.screen.Bounds())
 	m.damage = image.Rectangle{}
-	if r.Empty() {
+	redrawCursor := m.ptrOn && m.hwCursor == nil && (m.ptrDirty || !m.ptrSaved || m.ptrBox.Overlaps(r))
+	m.ptrDirty = false
+	var oldCursor image.Rectangle
+	if m.ptrSaved && (m.hwCursor != nil || redrawCursor) {
+		oldCursor = m.restorePointer()
+	}
+	if !r.Empty() {
+		m.background(r)
+		hasTrueFS := false
+		for _, w := range m.wins {
+			if w.visible() && !w.floating {
+				if w.fullscreen == 2 {
+					hasTrueFS = true
+				}
+				m.drawWindow(w, r)
+			}
+		}
+		for _, w := range m.wins {
+			if w.visible() && w.floating {
+				if w.fullscreen == 2 {
+					hasTrueFS = true
+				}
+				m.drawWindow(w, r)
+			}
+		}
+		if m.th.ShowBar && !hasTrueFS {
+			m.drawBar(r)
+		}
+		if m.overlayTitle != "" {
+			m.drawOverlay(r)
+		}
+	}
+	var cur image.Rectangle
+	if redrawCursor {
+		cur = m.stampPointer()
+	}
+	m.presentRects(r, oldCursor, cur)
+}
+
+// presentRects pushes scene, then any cursor rectangle not already inside an
+// earlier one. Cursor rectangles stay separate so a long move does not
+// repaint the span between them.
+func (m *Manager) presentRects(scene image.Rectangle, extra ...image.Rectangle) {
+	var rects [3]image.Rectangle
+	n := 0
+	add := func(r image.Rectangle) {
+		r = r.Intersect(m.screen.Bounds())
+		if r.Empty() || n == len(rects) {
+			return
+		}
+		for i := range n {
+			if r.In(rects[i]) {
+				return
+			}
+		}
+		rects[n] = r
+		n++
+	}
+	add(scene)
+	for _, r := range extra {
+		add(r)
+	}
+	if n == 0 {
 		return
-	}
-	m.background(r)
-	hasTrueFS := false
-	for _, w := range m.wins {
-		if w.visible() && !w.floating {
-			if w.fullscreen == 2 {
-				hasTrueFS = true
-			}
-			m.drawWindow(w, r)
-		}
-	}
-	for _, w := range m.wins {
-		if w.visible() && w.floating {
-			if w.fullscreen == 2 {
-				hasTrueFS = true
-			}
-			m.drawWindow(w, r)
-		}
-	}
-	if m.th.ShowBar && !hasTrueFS {
-		m.drawBar(r)
-	}
-	if m.overlayTitle != "" {
-		m.drawOverlay(r)
-	}
-	if m.ptrOn && m.hwCursor == nil {
-		m.drawPointer(r)
 	}
 	if m.caTree != nil && m.comp != nil {
-		m.caTree.Commit(func(root *ca.Layer) {
-			root.Dirty = true
-			// Keep Core Animation sublayer metadata in sync with visible windows.
-			root.Sublayers = root.Sublayers[:0]
-			for i, w := range m.wins {
-				if !w.visible() {
-					continue
+		if !scene.Empty() || m.sceneSnap == nil {
+			m.caTree.Commit(func(root *ca.Layer) {
+				root.Dirty = true
+				// Keep Core Animation sublayer metadata in sync with visible windows.
+				root.Sublayers = root.Sublayers[:0]
+				for i, w := range m.wins {
+					if !w.visible() {
+						continue
+					}
+					fr := w.frame()
+					l := ca.NewLayer(w.title, image.Rect(0, 0, fr.Dx(), fr.Dy()))
+					l.PosX = float64(fr.Min.X)
+					l.PosY = float64(fr.Min.Y)
+					l.ZIndex = i + 1
+					l.Parent = root
+					root.Sublayers = append(root.Sublayers, l)
 				}
-				fr := w.frame()
-				l := ca.NewLayer(w.title, image.Rect(0, 0, fr.Dx(), fr.Dy()))
-				l.PosX = float64(fr.Min.X)
-				l.PosY = float64(fr.Min.Y)
-				l.ZIndex = i + 1
-				l.Parent = root
-				root.Sublayers = append(root.Sublayers, l)
+			})
+			m.sceneSnap, _ = m.caTree.Snapshot(time.Now())
+		}
+		for i := range n {
+			if stats, err := m.comp.ComposeDamage(m.ctx, m.sceneSnap, rects[i]); err == nil {
+				m.lastPlan = stats
 			}
-		})
-		snap, _ := m.caTree.Snapshot(time.Now())
-		if stats, err := m.comp.ComposeDamage(m.ctx, snap, r); err == nil {
-			m.lastPlan = stats
 		}
 		return
 	}
-	m.screen.Present(m.ctx, r)
+	for i := range n {
+		m.screen.Present(m.ctx, rects[i])
+	}
+}
+
+// restorePointer puts back the scene pixels under the software cursor.
+// The rectangle it returns is where the arrow was drawn.
+func (m *Manager) restorePointer() image.Rectangle {
+	if !m.ptrSaved || m.screen == nil {
+		return image.Rectangle{}
+	}
+	r := m.ptrBox
+	pix, stride := m.screen.Pix(), m.screen.Stride()
+	i := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		w := 4 * r.Dx()
+		copy(pix[y*stride+4*r.Min.X:], m.ptrUnder[i:i+w])
+		i += w
+	}
+	m.ptrSaved = false
+	return r
+}
+
+// stampPointer saves the scene under the arrow and draws it. The rectangle
+// is what a later restore puts back.
+func (m *Manager) stampPointer() image.Rectangle {
+	if !m.ptrOn || m.hwCursor != nil || m.screen == nil {
+		return image.Rectangle{}
+	}
+	r := m.pointerRect(m.ptr).Intersect(m.screen.Bounds())
+	if r.Empty() {
+		return image.Rectangle{}
+	}
+	n := 4 * r.Dx() * r.Dy()
+	if cap(m.ptrUnder) < n {
+		m.ptrUnder = make([]byte, n)
+	} else {
+		m.ptrUnder = m.ptrUnder[:n]
+	}
+	pix, stride := m.screen.Pix(), m.screen.Stride()
+	i := 0
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		w := 4 * r.Dx()
+		copy(m.ptrUnder[i:i+w], pix[y*stride+4*r.Min.X:])
+		i += w
+	}
+	m.ptrBox = r
+	m.ptrSaved = true
+	m.drawPointer(r)
+	return r
 }
 
 // background paints the desktop in r: the theme's picture, or a flat

@@ -403,6 +403,7 @@ func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
 		if th.Gap == 0 {
 			th.Gap = 40
 		}
+		m.pxScale.Store(int32(th.Scale))
 		m.opt.Theme = th
 		if m.th.Tiling {
 			m.retile()

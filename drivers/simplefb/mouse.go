@@ -18,7 +18,12 @@ const WheelLines = 3
 //     and any key returns to the live screen;
 //   - left button: press and drag to select text (drawn inverted); the text
 //     is copied when the button is released, a plain click clears;
-//   - right or middle button: paste the copied text as typed input.
+//   - right or middle button: paste the copied text as typed input. A
+//     newline in that text is Enter, so a multi-line selection runs.
+//
+// While another program owns the keyboard (the desktop), HandleInput does
+// nothing: that program has the screen, and a right click must not type
+// the selection into its terminal.
 //
 // Feed it every input event with HandleInput (keyboards' too, so a key
 // press ends scrollback).
@@ -58,6 +63,9 @@ func (m *Mouse) owned() bool {
 
 // HandleInput implements kernel.InputHandler.
 func (m *Mouse) HandleInput(e input.Event) {
+	if m.owned() {
+		return
+	}
 	switch e.Kind {
 	case input.Motion:
 		s := m.Speed
@@ -71,9 +79,6 @@ func (m *Mouse) HandleInput(e input.Event) {
 		m.C.ScrollView(int(e.DY) * WheelLines)
 	case input.KeyDown:
 		if e.Mods&(input.ModLGUI|input.ModRGUI) != 0 {
-			if m.owned() {
-				return // the desktop or a raw program handles Command
-			}
 			switch e.Code {
 			case 0x04: // Cmd+A: select all, the Mac text-field binding
 				if t := m.C.SelectAll(); t != "" {
