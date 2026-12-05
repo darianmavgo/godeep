@@ -21,6 +21,7 @@ import (
 // FS is a FAT filesystem.
 type FS struct {
 	rofs.FS
+	clock      func() time.Time // SetClock; nil: time.Now
 	r          io.ReaderAt
 	bps, spc   uint32 // bytes per sector, sectors per cluster
 	fatOff     int64  // first FAT, bytes
@@ -432,3 +433,15 @@ func (i info) Mode() fs.FileMode {
 func (i info) ModTime() time.Time { return i.n.mtime }
 func (i info) IsDir() bool        { return i.n.isDir() }
 func (i info) Sys() any           { return nil }
+
+// SetClock sets where file times come from (the kernel's wall clock: on
+// godeep time.Now counts from boot, so files were dated 1980). Call it
+// before the filesystem is shared.
+func (f *FS) SetClock(now func() time.Time) { f.clock = now }
+
+func (f *FS) now() time.Time {
+	if f.clock != nil {
+		return f.clock()
+	}
+	return time.Now()
+}

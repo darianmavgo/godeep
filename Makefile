@@ -1,5 +1,5 @@
-# godeep's build is cmd/gd, in Go; this Makefile only forwards to it, so
-# `make X VAR=value` keeps working: it runs `go run ./cmd/gd X` with VAR
+# godeep's build is cmd/godev, in Go; this Makefile only forwards to it, so
+# `make X VAR=value` keeps working: it runs `go run ./cmd/godev X` with VAR
 # in the environment. Every target and variable: make help, make vars
 # (docs/tooling/BuildTool.md).
 #
@@ -11,26 +11,26 @@
 #   make ssh [CMD='ps']        ssh into godeep: the macapp, else the GoDeep VM
 #   make everywhere64          godeep-hosted for every 64-bit GOOS/GOARCH, plus both bare-metal images
 #   make test                  nofakes, go vet, go test
-#   make config                variables kept in godeep.db (gd config set PD_CPUS 4)
+#   make config                variables kept in godeep.db (godev config set PD_CPUS 4)
 
-GD := go run ./cmd/gd
+GODEV := go run ./cmd/godev
 
-# Variables given on make's command line reach gd through the environment.
+# Variables given on make's command line reach godev through the environment.
 $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(eval export $(v))))
 
 .DEFAULT_GOAL := help
 Makefile: ;
 
-# One gd run for all the goals (make native install: install sees native
+# One godev run for all the goals (make native install: install sees native
 # already did it). The goals are phony: kernel/ and tools/ are directories.
 ifneq ($(MAKECMDGOALS),)
 .PHONY: $(MAKECMDGOALS)
 $(firstword $(MAKECMDGOALS)):
-	@$(GD) $(MAKECMDGOALS)
+	@$(GODEV) $(MAKECMDGOALS)
 $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS)):
 	@:
 else
 .PHONY: help
 help:
-	@$(GD) help
+	@$(GODEV) help
 endif

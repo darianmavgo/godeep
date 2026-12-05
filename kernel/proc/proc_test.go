@@ -216,3 +216,18 @@ func TestLimits(t *testing.T) {
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+// A goroutine's Fail is the Proc's exit error (not ErrKilled), whatever
+// main returns once cancelled: the device supervisor logs it and restarts.
+func TestFailIsTheExitError(t *testing.T) {
+	tab := NewTable()
+	boom := errors.New("firmware crashed")
+	p := tab.Spawn(context.Background(), 0, Spec{Name: "fail", Main: func(ctx context.Context, p *Proc) error {
+		p.Go(func(context.Context) { p.Fail(boom) })
+		<-ctx.Done()
+		return nil
+	}})
+	if err := p.Wait(context.Background()); !errors.Is(err, boom) {
+		t.Fatalf("want %v, got %v", boom, err)
+	}
+}

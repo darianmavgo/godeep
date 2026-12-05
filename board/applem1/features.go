@@ -45,9 +45,9 @@ var bootRoot *fdt.Node // the device tree, for enable smp
 // `enable NAME` or its onBoot bootarg (devices.go sets these up).
 type deferred struct {
 	name, help, onBoot string
-	safe               bool      // safe mode (godeep.safe) turns it on too
-	defaultOn          bool      // starts at boot (Linux binds it on this Mac); godeep.noNAME keeps it off
-	present            bool      // the tree has the device
+	safe               bool       // safe mode (godeep.safe) turns it on too
+	defaultOn          bool       // starts at boot (Linux binds it on this Mac); godeep.noNAME keeps it off
+	present            bool       // the tree has the device
 	off                []dev.Node // its devices while it is off (one per controller: three ACIOs)
 }
 
@@ -57,7 +57,7 @@ var (
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp", defaultOn: true}
 	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true, defaultOn: true} // Wi-Fi
 	acioDev    = &deferred{name: "acio", help: "bind the USB4/Thunderbolt host routers as acio0..2 (powered only while a USB4/Thunderbolt cable is in; lsdev acio0)", onBoot: "godeep.acio", defaultOn: true}
-	ispDev     = &deferred{name: "isp", help: "start FaceTime HD Camera ISP as isp0 (RTKit/DART; lsdev isp0)", onBoot: "godeep.isp", defaultOn: true}
+	ispDev     = &deferred{name: "isp", help: "start the FaceTime HD camera ISP as isp0 (firmware boot only; lsdev isp0)", onBoot: "godeep.isp", defaultOn: true}
 	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (DART TQ; lsdev ane0)", onBoot: "godeep.ane", defaultOn: true}
 	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )
@@ -213,6 +213,12 @@ func (smpFeature) State() string { return SMPInfo() }
 func (smpFeature) Enable(ctx context.Context) error {
 	if bootRoot == nil {
 		return errors.New("no device tree")
+	}
+	if smpHeld.CompareAndSwap(true, false) {
+		blog("smp: parked cores get Ms (enable smp)\n")
+		finishSMP()
+		blog("smp: " + SMPInfo() + "\n")
+		return nil
 	}
 	if smpStarted.Load() {
 		return nil

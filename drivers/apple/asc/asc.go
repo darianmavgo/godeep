@@ -72,6 +72,7 @@ type Mailbox struct {
 	recv chan rtkit.Message
 
 	Sent, Received atomic.Uint64
+	dead           atomic.Bool // drain found the registers reading 0 (Err)
 
 	tmu   sync.Mutex
 	start time.Time
@@ -184,6 +185,9 @@ func (m *Mailbox) Recv() <-chan rtkit.Message { return m.recv }
 func (m *Mailbox) Diag() string {
 	d := fmt.Sprintf("mailbox sent %d, received %d, a2i %#x, i2a %#x",
 		m.Sent.Load(), m.Received.Load(), m.r.Read32(m.l.a2iControl), m.r.Read32(m.l.i2aControl))
+	if err := m.Err(); err != nil {
+		return d + "; " + err.Error()
+	}
 	if t := m.Trace(); len(t) > 0 {
 		d += "; last: " + strings.Join(t, ", ")
 	}
@@ -249,11 +253,27 @@ func RecvLine(b *irq.Bridge, irqs []int, name string) *irq.Line {
 	return l
 }
 
-// drain hands every queued message to Recv; false if ctx ended.
+// errDead is a mailbox whose registers read all zeros: a live queue
+// always shows its empty or full bit, so these aren't a mailbox (a wrong
+// address) or the block is powered off.
+var errDead = errors.New("asc: mailbox registers read 0 (not a mailbox at this address, or its power domain is off)")
+
+// drain hands every queued message to Recv; false if ctx ended or the
+// mailbox is dead (Err).
 func (m *Mailbox) drain(ctx context.Context) bool {
-	for m.r.Read32(m.l.i2aControl)&CONTROL_EMPTY == 0 {
+	for {
+		ctl := m.r.Read32(m.l.i2aControl)
+		if ctl&CONTROL_EMPTY != 0 {
+			return true
+		}
 		d := m.r.Read64(m.l.i2aRecv0)
 		ep := uint8(m.r.Read64(m.l.i2aRecv1))
+		if ctl == 0 && ep == 0 && d == 0 && m.r.Read32(m.l.a2iControl) == 0 {
+			// The 12-04 native boot read 1.7 million of these in 3 s from
+			// the ISP (no ASC mailbox there) and starved the only core.
+			m.dead.Store(true)
+			return false
+		}
 		msg := rtkit.Message{EP: ep, Data: d}
 		m.record(false, msg) // read from the queue: traced even if never delivered
 		select {
@@ -263,7 +283,15 @@ func (m *Mailbox) drain(ctx context.Context) bool {
 			return false
 		}
 	}
-	return true
+}
+
+// Err is non-nil once Run has found the mailbox dead: its registers read
+// all zeros.
+func (m *Mailbox) Err() error {
+	if m.dead.Load() {
+		return errDead
+	}
+	return nil
 }
 
 // SendNow posts a message without waiting on other goroutines (for the

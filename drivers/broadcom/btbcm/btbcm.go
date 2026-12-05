@@ -236,8 +236,12 @@ func (c *ctl) checkBAR2() error {
 	for _, off := range []uint64{0, 0x1000, 0x100000, 0x200000, bar2Bootstage, bar2RTIStatus} {
 		v, err := read32(c.bar2, off)
 		if err != nil {
+			if !bad { // the first fault in full: which exception, which address
+				lines = append(lines, fmt.Sprintf("%#x: fault (%v)", off, err))
+			} else {
+				lines = append(lines, fmt.Sprintf("%#x: fault", off))
+			}
 			bad = true
-			lines = append(lines, fmt.Sprintf("%#x: fault", off))
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%#x: %#x", off, v))

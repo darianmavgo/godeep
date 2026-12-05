@@ -30,6 +30,12 @@ func skipf(format string, args ...any) error {
 	return skipped{fmt.Sprintf(format, args...)}
 }
 
+// passed is a pass that has something to say (measurements): printed
+// under the PASS line, so it reaches the kernel log too.
+type passed struct{ note string }
+
+func (p passed) Error() string { return p.note }
+
 // guestTest is one in-guest test. where says which real environment it is
 // for (docs/Testing.md): "any" runs everywhere godeep boots, "parallels"
 // only in the GoDeep VM, "mac" only natively on the Mac; elsewhere it is
@@ -66,6 +72,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestNet", "any", testNet},
 		{"TestDisplay", "any", testDisplay},
 		{"TestSMP", "any", testSMP},
+		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
 		{"TestSQLite", "any", testSQLite},
 	}
@@ -108,7 +115,10 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		}
 		d := time.Since(t0).Round(time.Millisecond)
 		var skip skipped
+		var pass passed
 		switch {
+		case errors.As(err, &pass):
+			fmt.Fprintf(out, "--- PASS: %s (%s)\n    %s\n", t.name, d, strings.ReplaceAll(pass.note, "\n", "\n    "))
 		case errors.As(err, &skip):
 			fmt.Fprintf(out, "--- SKIP: %s (%s)\n    %s\n", t.name, d, skip.reason)
 		case err != nil:

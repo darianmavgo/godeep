@@ -9,8 +9,8 @@
 //	environment variables    env                 env               s.Env, s.SetEnv, s.UnsetEnv
 //	config files             config.files        config_files      s.ReadConfig, s.WriteConfig (godeep.conf, rc)
 //	any package's own data   pkg.<import path>   packages          settings.ForPackage[T](s, "godeep/apps/foo")
-//	dev build variables      dev.build           dev_build         cmd/gd (gd config, gd vars)
-//	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/gd (gd keys, gd ssh)
+//	dev build variables      dev.build           dev_build         cmd/godev (godev config, godev vars)
+//	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/godev (godev keys, godev ssh)
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
@@ -64,7 +64,7 @@ const (
 	BluetoothBonds = "bluetooth.bonds" // key: address; value: bluetooth.Bond
 	Env            = "env"             // key: variable name; value: a JSON string
 	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
-	DevBuild       = "dev.build"       // key: a cmd/gd variable (BOARD, PD_CPUS, …); value: a JSON string
+	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
 	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
@@ -113,7 +113,7 @@ var migrations = []string{
 	CREATE VIEW packages AS
 		SELECT substr(ns, 5) AS package, key, value, updated
 		FROM settings WHERE ns GLOB 'pkg.*';`,
-	// 3: the dev tool's variables and keys (cmd/gd), and a cache of blobs:
+	// 3: the dev tool's variables and keys (cmd/godev), and a cache of blobs:
 	// files an app fetched or made and can make again (gofar's HTTP
 	// cache), by namespace and key, evicted least recently used first.
 	`DROP VIEW IF EXISTS dev_build;

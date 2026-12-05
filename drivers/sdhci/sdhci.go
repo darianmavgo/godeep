@@ -60,6 +60,7 @@ const (
 	HOST_VERSION   = 0xfc // high 16
 	presentInhibit = 1<<0 | 1<<1
 	presentCard    = 1 << 16
+	presentStable  = 1 << 17 // card detect has settled (debounced)
 	presentWP      = 1 << 19 // write enabled when set
 	capSDMA        = 1 << 22
 	blockSDMA512K  = 7 << 12
@@ -229,6 +230,12 @@ func RunWithOptions(ctx context.Context, d *dev.Device, r mmio.Regs, opt Options
 			}
 		}
 	}
+	if err := h.waitCard(ctx, d); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
 	c, err := h.init(ctx)
 	if err != nil {
 		return err
@@ -241,6 +248,46 @@ func RunWithOptions(ctx context.Context, d *dev.Device, r mmio.Regs, opt Options
 			return nil
 		case q := <-c.reqs:
 			q.done <- h.transfer(ctx, q.lba, q.p, q.write)
+		}
+	}
+}
+
+var errNoCard = errors.New("sdhci: no card")
+
+// settle waits for card detect to settle (PRESENT bit 17): right after a
+// controller reset the card-inserted bit isn't valid yet. The 12-04
+// native boot read "no card" first, then, after a reset, took the empty
+// slot for a card and failed at CMD55.
+// A controller that never sets the bit is read as it is after a second.
+func (h *host) settle(ctx context.Context) error {
+	_ = h.wait(ctx, "card detect to settle", time.Second, func() bool { return h.r.Read32(PRESENT)&presentStable != 0 })
+	return ctx.Err() // a timeout isn't fatal: then bit 16 is all there is
+}
+
+// waitCard returns once a card is in the slot: an empty slot is not an
+// error, the driver just waits (polling every half second) for a card.
+func (h *host) waitCard(ctx context.Context, d *dev.Device) error {
+	if err := h.reset(ctx, resetAll); err != nil {
+		return err
+	}
+	logged := false
+	for {
+		if err := h.settle(ctx); err != nil {
+			return err
+		}
+		if h.r.Read32(PRESENT)&presentCard != 0 {
+			return nil
+		}
+		if !logged && d != nil {
+			d.Logf("no card in the slot; waiting for one")
+			logged = true
+		}
+		t := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
 		}
 	}
 }
@@ -358,8 +405,11 @@ func (h *host) init(ctx context.Context) (*Card, error) {
 	if h.base == 0 {
 		return nil, errors.New("sdhci: no base clock in the capabilities")
 	}
+	if err := h.settle(ctx); err != nil {
+		return nil, err
+	}
 	if r.Read32(PRESENT)&presentCard == 0 {
-		return nil, errors.New("sdhci: no card")
+		return nil, errNoCard
 	}
 	r.Write32(HOST_CTRL, r.Read32(HOST_CTRL)&^0xff00|power33)
 	r.Write32(INT_ENABLE, 0xffffffff) // status bits, polled

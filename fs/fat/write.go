@@ -255,7 +255,7 @@ func (f *FS) update(n *node) error {
 	le.PutUint16(e[26:], uint16(n.cluster))
 	le.PutUint16(e[20:], uint16(n.cluster>>16))
 	le.PutUint32(e[28:], n.size)
-	d, t := dosStamp(time.Now())
+	d, t := dosStamp(f.now())
 	le.PutUint16(e[22:], t)
 	le.PutUint16(e[24:], d)
 	le.PutUint16(e[18:], d) // access date
@@ -338,7 +338,7 @@ func shortAliasRange(long string, taken map[string]bool, from, to int) ([11]byte
 }
 
 // entries builds the long-name entries and the short entry for a name.
-func entries(name string, short [11]byte, attr byte, cluster, size uint32) [][]byte {
+func entries(now time.Time, name string, short [11]byte, attr byte, cluster, size uint32) [][]byte {
 	le := binary.LittleEndian
 	u := utf16.Encode([]rune(name))
 	nparts := (len(u) + 12) / 13
@@ -367,7 +367,7 @@ func entries(name string, short [11]byte, attr byte, cluster, size uint32) [][]b
 	e := make([]byte, 32)
 	copy(e, short[:])
 	e[11] = attr
-	d, t := dosStamp(time.Now())
+	d, t := dosStamp(now)
 	le.PutUint16(e[14:], t)
 	le.PutUint16(e[16:], d)
 	le.PutUint16(e[18:], d)
@@ -396,7 +396,7 @@ func (f *FS) addEntry(dir *node, name string, attr byte, cluster, size uint32) (
 	if err != nil {
 		return nil, err
 	}
-	ents := entries(name, alias, attr, cluster, size)
+	ents := entries(f.now(), name, alias, attr, cluster, size)
 	need := len(ents)
 	// a run of free slots (deleted, or past the end marker)
 	start, run := -1, 0
@@ -457,7 +457,7 @@ func (f *FS) addEntry(dir *node, name string, attr byte, cluster, size uint32) (
 		}
 		offs = append(offs, off)
 	}
-	return &node{f: f, name: name, attr: attr, cluster: cluster, size: size, mtime: time.Now(),
+	return &node{f: f, name: name, attr: attr, cluster: cluster, size: size, mtime: f.now(),
 		entOff: offs[len(offs)-1], lfnOffs: offs[:len(offs)-1]}, nil
 }
 
@@ -752,8 +752,8 @@ func (f *FS) Mkdir(name string) (err error) {
 	if err != nil {
 		return err
 	}
-	dots := append(entries(".", [11]byte{'.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, attrDir, c, 0)[1],
-		entries("..", [11]byte{'.', '.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, attrDir, parent.dirCluster(), 0)[1]...)
+	dots := append(entries(f.now(), ".", [11]byte{'.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, attrDir, c, 0)[1],
+		entries(f.now(), "..", [11]byte{'.', '.', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' ', ' '}, attrDir, parent.dirCluster(), 0)[1]...)
 	if _, err := f.w.WriteAt(dots, f.clusterOff(c)); err != nil {
 		return err
 	}

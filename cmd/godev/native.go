@@ -33,7 +33,7 @@ func init() {
 		fmt.Println("built " + r.imagePath("applem1"))
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image without the tests (gd native install = gd native)", func(r *Run, _ []string) error {
+	add("install", "install the existing Mac image without the tests (godev native install = godev native)", func(r *Run, _ []string) error {
 		if r.done["native"] {
 			return nil // native installed it
 		}
@@ -50,7 +50,7 @@ func init() {
 	add("slot", "switch boot slots: SLOT=stable|latest [REBOOT=1] [DEFAULT=godeep]", func(r *Run, _ []string) error {
 		slot := r.V("SLOT")
 		if slot == "" {
-			return errors.New("gd slot SLOT=stable|latest")
+			return errors.New("godev slot SLOT=stable|latest")
 		}
 		return r.Quiet(nil, "sh", append([]string{"tools/omarchy/native.sh", "-S", slot}, nativeFlags(r)...)...)
 	})

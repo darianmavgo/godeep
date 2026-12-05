@@ -4,6 +4,7 @@ package virt
 
 import (
 	"math"
+	"runtime/godeep"
 	"sync/atomic"
 
 	"godeep/arch/arm64/gic"
@@ -23,6 +24,10 @@ const (
 	// Upper bound on one idle sleep (safety net; parked Ms and netpoll wake
 	// immediately via targeted SGI or timer deadline).
 	maxIdle = 1_000_000_000 // 1 s
+
+	// godeep.macsched (board.go): idle sleeps at most this long, so
+	// Retake runs about as often as on the Mac
+	macSchedIdle = 1_000_000
 
 	// Deadlines closer than 1/minWFI s (50 µs) aren't slept on: the
 	// scheduler loops instead. Under Apple HVF, a WFI whose virtual timer
@@ -58,7 +63,20 @@ func initIdle() {
 // profHz when CPU profiling is active) to drive async preemption and sigprof.
 // On entering idle(), the active tick is replaced by the sleep deadline (up to
 // maxIdle = 1 s) so idle cores do not take periodic ticks and stay near 0% CPU.
+// macSched: godeep.macsched (board.go).
+var macSched bool
+
 func idle(until int64) {
+	if macSched {
+		// the Mac's idle loop runs sysmon's timeslice check on each WFE
+		// wake-up (about every 0.7 ms): so does this, at most 1 ms apart
+		if r := godeep.Retake; r != nil {
+			r()
+		}
+		if end := nanotime() + macSchedIdle; until <= 0 || until > end {
+			until = end
+		}
+	}
 	self := affinity(read_mpidr())
 	idx := coreIndex(self)
 	atomic.AddUint32(&cntIdle[idx], 1)

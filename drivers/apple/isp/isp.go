@@ -1,74 +1,128 @@
-// Package isp drives the Apple Silicon FaceTime HD Camera Image Signal
-// Processor ("apple,t6000-isp" / "isp,h13-generic"), after Asahi Linux's
-// drivers/media/platform/apple/isp.
+// Package isp drives the Apple Silicon FaceTime HD camera's Image Signal
+// Processor ("apple,t6000-isp"), after Asahi Linux's
+// drivers/media/platform/apple/isp (isp-fw.c, isp-drv.c).
 //
-// ISP runs Apple's camera firmware on an ASC coprocessor behind a DART IOMMU,
-// communicating over shared-memory IPC channels (command/response and frame
-// buffer rings) triggered by ASC mailbox doorbells.
+// The ISP is not an RTKit coprocessor and has no ASC mailbox: its ARM core
+// is started through the "coproc" window (ISP_COPROC_*), the boot is a
+// handshake of magic numbers in eight "gpio" scratch registers, and the
+// firmware then talks over shared-memory IPC channels it describes in a
+// table. This driver does the boot (stages 1 to 3) and reads that table.
+// The command processor (print enable, PMU base, DSID, start) and capture
+// are not ported yet: lsdev isp0 says so.
+//
+// Not tested against the real ISP yet (needs a native boot; the 12-04 boot
+// ran the earlier, wrong RTKit driver against coproc+0x8000).
 package isp
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
-	"godeep/drivers/apple/aic"
-	"godeep/drivers/apple/asc"
 	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/pmgr"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/mmio"
-	"godeep/kernel/rtkit"
 )
 
-// Compatible strings for Apple Camera ISP.
+// Compatible strings for the Apple camera ISP.
 const (
 	Compatible     = "apple,t6000-isp"
-	CompatibleBase = "isp,h13-generic"
-
-	Endpoint    uint8  = 0x20
-	IOVABase    uint64 = 0x1000_0000
-	BootTimeout        = 3 * time.Second
-	CmdTimeout         = 2 * time.Second
-
-	// ISP IPC command opcodes.
-	CmdStartStream uint32 = 0x01
-	CmdStopStream  uint32 = 0x02
-	CmdPostBuffer  uint32 = 0x03
-	EvtFrameDone   uint32 = 0x80
-	EvtCmdAck      uint32 = 0x81
+	CompatibleBase = "apple,isp"
 )
 
-// Config holds board-resolved hardware resources for an ISP node.
+// Coprocessor control ("coproc" window; isp-regs.h).
+const (
+	COPROC_FABRIC_0   = 0x738
+	COPROC_FABRIC_1   = 0x798
+	COPROC_FABRIC_2   = 0x7f8
+	COPROC_FABRIC_3   = 0x858
+	COPROC_EDPRCR     = 0x1010310
+	COPROC_CONTROL    = 0x1400044
+	COPROC_STATUS     = 0x1400048
+	COPROC_IRQ_MASK_0 = 0x1400a00 // six masks, 4 bytes apart
+
+	COPROC_IN_WFI = 0x3
+)
+
+// Interrupt windows ("mbox", "mbox2") and the scratch registers ("gpio").
+const (
+	MBOX_IRQ_ENABLE = 0x04
+
+	GPIO_0        = 0x00 // eight, 4 bytes apart
+	GPIO_1        = 0x04
+	GPIO_3        = 0x0c
+	GPIO_7        = 0x1c
+	GPIO_CLOCK_EN = 0x20
+
+	magicReady = 0x8042006
+	magicGo    = 0xf7fbdff9
+)
+
+// IPC (isp-fw.c, isp-ipc.h).
+const (
+	ipcSize       = 0x1c000
+	dataSize      = 0x28000
+	bootArgsSize  = 0x180
+	chanDescSize  = 0x100
+	messageSize   = 64
+	flagAck       = 0x1
+	chanCommand   = 0
+	chanReply     = 1
+	chanReport    = 2
+	stageTimeout  = time.Second // ISP_FIRMWARE_MAX_TRIES x 1 ms
+	coprocRetries = 128
+)
+
+// Config holds the board-resolved resources of an ISP node.
 type Config struct {
-	CPU, Mailbox uint64
-	DARTs        []dart.Stream // ISP sits behind three
-	Fixed        []dart.Region // firmware and heap, at the bus addresses iBoot gave them
-	Power        []pmgr.Domain
-	MailboxIRQs  []int
-	Trace        bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
+	Coproc, Mbox, GPIO, Mbox2 uint64        // reg-names "coproc", "mbox", "gpio", "mbox2"
+	DARTs                     []dart.Stream // ISP sits behind three
+	Fixed                     []dart.Region // firmware and heap, at the bus addresses iBoot gave them
+	HeapTop                   uint64        // end of the "heap" region's bus range: our IOVAs start here
+	VMSize                    uint64        // apple,dart-vm-size
+	PlatformID                uint32        // apple,platform-id
+	Power                     []pmgr.Domain
 }
 
-// ConfigFromFDT resolves an apple,t6000-isp / isp,h13-generic node.
+// ConfigFromFDT resolves an apple,t6000-isp node.
 func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	var c Config
 	reg := n.Reg()
-	if len(reg) == 0 {
-		return c, fmt.Errorf("isp: %s has no registers", n.Path)
+	for i, name := range n.Strings("reg-names") {
+		if i >= len(reg) {
+			break
+		}
+		switch name {
+		case "coproc":
+			c.Coproc = reg[i].Base
+		case "mbox":
+			c.Mbox = reg[i].Base
+		case "gpio":
+			c.GPIO = reg[i].Base
+		case "mbox2":
+			c.Mbox2 = reg[i].Base
+		}
 	}
-	c.CPU = reg[0].Base
-	if mb, err := n.Refs("mboxes", "#mbox-cells"); err == nil && len(mb) > 0 && len(mb[0].Node.Reg()) > 0 {
-		c.Mailbox = mb[0].Node.Reg()[0].Base
-		c.MailboxIRQs, _ = aic.IRQs(mb[0].Node)
+	if c.Coproc == 0 || c.Mbox == 0 || c.GPIO == 0 {
+		return c, fmt.Errorf("isp: %s: reg-names lack coproc, mbox or gpio", n.Path)
+	}
+	if v := n.U32s("apple,platform-id"); len(v) == 1 {
+		c.PlatformID = v[0]
 	} else {
-		c.Mailbox = c.CPU + 0x8000
-		c.MailboxIRQs, _ = aic.IRQs(n)
+		return c, fmt.Errorf("isp: %s has no apple,platform-id", n.Path)
+	}
+	if v := n.U32s("apple,dart-vm-size"); len(v) == 2 {
+		c.VMSize = uint64(v[0])<<32 | uint64(v[1])
+	} else {
+		return c, fmt.Errorf("isp: %s has no apple,dart-vm-size", n.Path)
 	}
 	c.DARTs = dart.Streams(n)
 	fixed, err := dart.FixedRegions(n)
@@ -76,6 +130,9 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Fixed = fixed
+	if c.HeapTop, err = heapTop(n, fixed); err != nil {
+		return c, err
+	}
 	doms, err := pmgr.FromFDT(n)
 	if err != nil {
 		return c, err
@@ -84,131 +141,57 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	return c, nil
 }
 
-// FrameInfo describes one captured camera frame in DMA memory.
-type FrameInfo struct {
-	Width, Height int
-	Seq           uint32
-	Bytes         int
+// heapTop is the end of the "heap" memory region's bus range (isp-drv.c
+// apple_isp_init_iommu): the firmware owns everything below it.
+func heapTop(n *fdt.Node, fixed []dart.Region) (uint64, error) {
+	names := n.Strings("memory-region-names")
+	hs := n.U32s("memory-region")
+	for i, name := range names {
+		if name != "heap" || i >= len(hs) {
+			continue
+		}
+		m := n.ByPhandle(hs[i])
+		if m == nil || len(m.Reg()) == 0 {
+			break
+		}
+		for _, r := range fixed {
+			if r.Phys == m.Reg()[0].Base {
+				return r.Bus + r.Size, nil
+			}
+		}
+	}
+	return 0, fmt.Errorf("isp: %s: no heap memory region mapped for it", n.Path)
 }
 
-// Camera is the published ISP camera service.
+// Channel is one IPC channel the firmware described.
+type Channel struct {
+	Name           string
+	Type, Src, Num uint32
+	IOVA           uint64
+}
+
+// Camera is the published ISP service: the booted firmware's channels.
 type Camera struct {
-	mu        sync.Mutex
-	send      func(context.Context, uint64) error
-	recv      <-chan uint64
-	alloc     *dma.Allocator
-	dartRegs  mmio.Regs
-	rtInfo    func() rtkit.Info
-	streaming bool
-	width     int
-	height    int
-	fps       int
-	frames    atomic.Uint64
+	mu       sync.Mutex
+	chans    []Channel
+	dartRegs mmio.Regs
 }
 
-// Start wakes ISP's RTKit firmware and opens its command endpoint.
-func Start(ctx context.Context, rk *rtkit.RTKit, alloc *dma.Allocator) (*Camera, error) {
-	bctx, cancel := context.WithTimeout(ctx, BootTimeout)
-	defer cancel()
-	if err := rk.Wake(bctx); err != nil {
-		return nil, fmt.Errorf("isp: firmware: %w", err)
-	}
-	recv, send, err := rk.Endpoint(bctx, Endpoint)
-	if err != nil {
-		return nil, err
-	}
-	return &Camera{send: send, recv: recv, alloc: alloc, rtInfo: rk.Info}, nil
-}
-
-// StartStream starts FaceTime HD capture at width x height @ fps.
-func (c *Camera) StartStream(ctx context.Context, width, height, fps int) error {
-	if width <= 0 || height <= 0 || fps <= 0 {
-		return fmt.Errorf("isp: invalid mode %dx%d@%d", width, height, fps)
-	}
+// Channels returns the IPC channels the firmware set up.
+func (c *Camera) Channels() []Channel {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	msg := uint64(CmdStartStream)<<48 | uint64(width&0xffff)<<32 | uint64(height&0xffff)<<16 | uint64(fps&0xffff)
-	if err := c.send(ctx, msg); err != nil {
-		return err
-	}
-	cctx, cancel := context.WithTimeout(ctx, CmdTimeout)
-	defer cancel()
-	select {
-	case r := <-c.recv:
-		if uint32(r>>48) != EvtCmdAck {
-			return fmt.Errorf("isp: unexpected start reply %#x", r)
-		}
-		c.streaming = true
-		c.width, c.height, c.fps = width, height, fps
-		return nil
-	case <-cctx.Done():
-		return cctx.Err()
-	}
+	return append([]Channel(nil), c.chans...)
 }
 
-// CaptureFrame posts a DMA buffer to the ISP and waits for one completed frame.
-func (c *Camera) CaptureFrame(ctx context.Context, buf *dma.Buffer) (FrameInfo, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.streaming {
-		return FrameInfo{}, errors.New("isp: stream not active")
-	}
-	if buf == nil {
-		return FrameInfo{}, errors.New("isp: nil DMA buffer")
-	}
-	msg := uint64(CmdPostBuffer)<<48 | (buf.Bus & ((1 << 48) - 1))
-	if err := c.send(ctx, msg); err != nil {
-		return FrameInfo{}, err
-	}
-	cctx, cancel := context.WithTimeout(ctx, CmdTimeout)
-	defer cancel()
-	select {
-	case r := <-c.recv:
-		if uint32(r>>48) != EvtFrameDone {
-			return FrameInfo{}, fmt.Errorf("isp: unexpected frame reply %#x", r)
-		}
-		seq := uint32(r >> 24 & 0xffffff)
-		n := int(r & 0xffffff)
-		c.frames.Add(1)
-		_ = binary.LittleEndian // keep encoding alignment consistent
-		return FrameInfo{Width: c.width, Height: c.height, Seq: seq, Bytes: n}, nil
-	case <-cctx.Done():
-		return FrameInfo{}, cctx.Err()
-	}
-}
-
-// StopStream halts camera capture.
-func (c *Camera) StopStream(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.streaming {
-		return nil
-	}
-	if err := c.send(ctx, uint64(CmdStopStream)<<48); err != nil {
-		return err
-	}
-	cctx, cancel := context.WithTimeout(ctx, CmdTimeout)
-	defer cancel()
-	select {
-	case <-c.recv:
-		c.streaming = false
-		return nil
-	case <-cctx.Done():
-		return cctx.Err()
-	}
-}
-
-// Devices reports FaceTime HD ISP status for lsdev.
+// Devices reports the ISP for lsdev.
 func (c *Camera) Devices() []string {
-	c.mu.Lock()
-	st, w, h, fps := c.streaming, c.width, c.height, c.fps
-	c.mu.Unlock()
-	in := c.rtInfo()
-	mode := "idle"
-	if st {
-		mode = fmt.Sprintf("streaming %dx%d@%dfps", w, h, fps)
+	var names []string
+	for _, ch := range c.Channels() {
+		names = append(names, ch.Name)
 	}
-	out := []string{fmt.Sprintf("Apple FaceTime HD ISP (RTKit v%d): %s, %d frames", in.Version, mode, c.frames.Load())}
+	out := []string{fmt.Sprintf("Apple camera ISP: firmware booted, %d IPC channels (%s); command processor and capture not ported yet",
+		len(names), strings.Join(names, " "))}
 	if c.dartRegs != nil {
 		if f := dart.Fault(c.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -217,7 +200,7 @@ func (c *Camera) Devices() []string {
 	return out
 }
 
-// Drivers returns device drivers for both Apple ISP compatible strings.
+// Drivers returns the driver for both ISP compatible strings.
 func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{driverFor(Compatible, regs), driverFor(CompatibleBase, regs)}
 }
@@ -231,56 +214,274 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			}
 			return errors.New("isp: no configuration from the board")
 		}
+		if d.DMA == nil {
+			return errors.New("isp: no DMA memory from the board")
+		}
 		for _, p := range c.Power {
 			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 				return fmt.Errorf("isp: power domain %s: %w", p.Name, err)
 			}
 		}
-		alloc := d.DMA
-		var dartRegs mmio.Regs
-		if len(c.DARTs) > 0 && alloc != nil {
-			base, size := alloc.Region()
-			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
-			if err != nil {
-				return fmt.Errorf("isp: dart build: %w", err)
-			}
-			defer dt.Free()
-			// the firmware's code and heap, where iBoot put them
-			if err := dt.MapRegions(c.Fixed); err != nil {
-				return fmt.Errorf("isp: %w", err)
-			}
-			// one set of tables for every DART in front of the ISP
-			for _, x := range c.DARTs {
-				r := regs(x.Base)
-				if err := dart.Attach(r, x.Stream, dt); err != nil {
-					return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
-				}
-				if dartRegs == nil {
-					dartRegs = r
-				}
-			}
-			alloc = alloc.Translated(IOVABase)
+		base, size := d.DMA.Region()
+		iova := (c.HeapTop + dart.PageSize - 1) &^ (dart.PageSize - 1)
+		size &^= dart.PageSize - 1
+		if iova+uint64(size) > c.VMSize {
+			return fmt.Errorf("isp: DMA region %#x bytes at bus %#x is past the DART's %#x", size, iova, c.VMSize)
 		}
-		mb := asc.New(regs(c.Mailbox))
-		if c.Trace {
-			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
-		}
-		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "isp mailbox")
-		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
-		rk := rtkit.New("isp", mb, alloc, nil)
-		d.Proc.Go(func(ctx context.Context) {
-			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Kill()
-			}
-		})
-		asc.StartCPU(regs(c.CPU))
-		cam, err := Start(ctx, rk, alloc)
+		dt, err := dart.Build(d.DMA, base, size, iova)
 		if err != nil {
-			return fmt.Errorf("%w (%s)", err, mb.Diag())
+			return fmt.Errorf("isp: dart build: %w", err)
 		}
-		cam.dartRegs = dartRegs
-		d.Ready(cam)
+		defer dt.Free()
+		if err := dt.MapRegions(c.Fixed); err != nil { // the firmware's code and heap, where iBoot put them
+			return fmt.Errorf("isp: %w", err)
+		}
+		var dartRegs mmio.Regs
+		for _, x := range c.DARTs {
+			r := regs(x.Base)
+			if err := dart.Attach(r, x.Stream, dt); err != nil {
+				return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
+			}
+			if dartRegs == nil {
+				dartRegs = r
+			}
+		}
+		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova)}
+		chans, err := b.boot(ctx)
+		if err != nil {
+			b.coproc.Write32(COPROC_CONTROL, 0) // stop the core again
+			return err
+		}
+		defer b.coproc.Write32(COPROC_CONTROL, 0)
+		d.Ready(&Camera{chans: chans, dartRegs: dartRegs})
 		<-ctx.Done()
 		return nil
 	}}
+}
+
+type booter struct {
+	c                  Config
+	coproc, mbox, gpio mmio.Regs
+	alloc              *dma.Allocator
+	ipc, data, extra   *dma.Buffer
+	nchans             int
+}
+
+// wait polls r at off every millisecond until it reads want, for up to a
+// second; what names the step for the error.
+func wait(ctx context.Context, r mmio.Regs, off uint64, want uint32, what string) error {
+	deadline := time.Now().Add(stageTimeout)
+	for {
+		v := r.Read32(off)
+		if v == want {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("isp: %s: register %#x reads %#x, want %#x", what, off, v, want)
+		}
+		t := time.NewTimer(time.Millisecond)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+func (b *booter) boot(ctx context.Context) ([]Channel, error) {
+	var err error
+	if b.ipc, err = b.alloc.Alloc(ipcSize, dart.PageSize); err != nil {
+		return nil, fmt.Errorf("isp: IPC surface: %w", err)
+	}
+	if b.data, err = b.alloc.Alloc(dataSize, dart.PageSize); err != nil {
+		return nil, fmt.Errorf("isp: data surface: %w", err)
+	}
+	if err := b.stage1(ctx); err != nil {
+		return nil, fmt.Errorf("isp: boot stage 1: %w", err)
+	}
+	if err := b.stage2(ctx); err != nil {
+		return nil, fmt.Errorf("isp: boot stage 2: %w", err)
+	}
+	chans, err := b.stage3(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("isp: boot stage 3: %w", err)
+	}
+	return chans, nil
+}
+
+// resetCoproc parks the ISP's core (isp_reset_coproc).
+func (b *booter) resetCoproc(ctx context.Context) error {
+	r := b.coproc
+	r.Write32(COPROC_EDPRCR, 0x2)
+	for _, off := range []uint64{COPROC_FABRIC_0, COPROC_FABRIC_1, COPROC_FABRIC_2, COPROC_FABRIC_3} {
+		r.Write32(off, 0xff00ff)
+	}
+	for i := uint64(0); i < 6; i++ {
+		r.Write32(COPROC_IRQ_MASK_0+4*i, 0xffffffff)
+	}
+	for _, off := range []uint64{0x818, 0x81c} {
+		for i := 0; i < coprocRetries && r.Read32(off) != 0; i++ {
+		}
+	}
+	deadline := time.Now().Add(stageTimeout)
+	for {
+		st := r.Read32(COPROC_STATUS)
+		if st&COPROC_IN_WFI != 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("coprocessor not in WFI (status %#x)", st)
+		}
+		if err := sleep(ctx, time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// stage1 starts the core and waits for its first magic number.
+func (b *booter) stage1(ctx context.Context) error {
+	b.gpio.Write32(GPIO_CLOCK_EN, 1)
+	if err := b.resetCoproc(ctx); err != nil {
+		return err
+	}
+	for i := uint64(0); i < 8; i++ {
+		b.gpio.Write32(GPIO_0+4*i, 0)
+	}
+	b.mbox.Write32(MBOX_IRQ_ENABLE, 0)
+	b.coproc.Write32(COPROC_CONTROL, 0)
+	b.coproc.Write32(COPROC_CONTROL, 0x10)
+	return wait(ctx, b.gpio, GPIO_7, magicReady, "first magic number")
+}
+
+// stage2 hands the firmware its boot arguments.
+func (b *booter) stage2(ctx context.Context) error {
+	b.nchans = int(b.gpio.Read32(GPIO_0))
+	argsOff := int(b.gpio.Read32(GPIO_1))
+	extraSize := int(b.gpio.Read32(GPIO_3))
+	if b.nchans == 0 || b.nchans > 64 {
+		return fmt.Errorf("firmware offers %d IPC channels", b.nchans)
+	}
+	at := argsOff + 0x40
+	if argsOff < 0 || at+bootArgsSize > ipcSize {
+		return fmt.Errorf("boot arguments at %#x are outside the IPC surface", argsOff)
+	}
+	var err error
+	if b.extra, err = b.alloc.Alloc(max(extraSize, dart.PageSize), dart.PageSize); err != nil {
+		return fmt.Errorf("extra heap (%#x bytes): %w", extraSize, err)
+	}
+	argsIOVA := b.ipc.Bus + uint64(at)
+	a := BootArgs{
+		IPCIOVA: b.ipc.Bus, IPCSize: uint32(b.ipc.Size()),
+		SharedBase: b.c.HeapTop & 0xffffffff, ExtraIOVA: b.extra.Bus, ExtraSize: uint64(b.extra.Size()),
+		PlatformID: b.c.PlatformID, UnkIOVA1: uint32(argsIOVA + bootArgsSize - 0xc),
+	}
+	a.SharedSize = 0x10000000 - a.SharedBase
+	copy(b.ipc.Bytes[at:], a.Encode())
+	b.gpio.Write32(GPIO_0, uint32(argsIOVA))
+	b.gpio.Write32(GPIO_1, uint32(argsIOVA>>32))
+	b.gpio.Write32(GPIO_7, magicGo)
+	return wait(ctx, b.gpio, GPIO_7, magicReady, "second magic number")
+}
+
+// stage3 reads the channel table, marks the command slots free and
+// releases the firmware.
+func (b *booter) stage3(ctx context.Context) ([]Channel, error) {
+	table := uint64(b.gpio.Read32(GPIO_0)) | uint64(b.gpio.Read32(GPIO_1))<<32
+	raw, err := b.translate(table, b.nchans*chanDescSize)
+	if err != nil {
+		return nil, fmt.Errorf("channel table: %w", err)
+	}
+	chans, err := ParseChannels(raw, b.nchans)
+	if err != nil {
+		return nil, err
+	}
+	for _, ch := range chans {
+		if ch.Type != chanCommand {
+			continue
+		}
+		ring, err := b.translate(ch.IOVA, int(ch.Num)*messageSize)
+		if err != nil {
+			return nil, fmt.Errorf("channel %s: %w", ch.Name, err)
+		}
+		clear(ring)
+		for j := 0; j < int(ch.Num); j++ {
+			binary.LittleEndian.PutUint64(ring[j*messageSize:], flagAck)
+		}
+	}
+	b.gpio.Write32(GPIO_3, magicReady)
+	if err := wait(ctx, b.gpio, GPIO_3, 0, "third magic number"); err != nil {
+		return nil, err
+	}
+	return chans, nil
+}
+
+// translate is the CPU view of [iova, iova+n) in the IPC surface.
+func (b *booter) translate(iova uint64, n int) ([]byte, error) {
+	if iova < b.ipc.Bus || iova-b.ipc.Bus+uint64(n) > uint64(len(b.ipc.Bytes)) {
+		return nil, fmt.Errorf("bus %#x+%#x is outside the IPC surface %#x+%#x", iova, n, b.ipc.Bus, len(b.ipc.Bytes))
+	}
+	off := int(iova - b.ipc.Bus)
+	return b.ipc.Bytes[off : off+n], nil
+}
+
+// BootArgs is struct isp_firmware_bootargs (0x180 bytes).
+type BootArgs struct {
+	IPCIOVA, SharedBase, SharedSize, ExtraIOVA, ExtraSize uint64
+	PlatformID, IPCSize, UnkIOVA1                         uint32
+}
+
+// Encode lays the arguments out as the firmware reads them.
+func (a BootArgs) Encode() []byte {
+	b := make([]byte, bootArgsSize)
+	le := binary.LittleEndian
+	le.PutUint64(b[0x08:], a.IPCIOVA)
+	le.PutUint64(b[0x10:], a.SharedBase)
+	le.PutUint64(b[0x18:], a.SharedSize)
+	le.PutUint64(b[0x20:], a.ExtraIOVA)
+	le.PutUint64(b[0x28:], a.ExtraSize)
+	le.PutUint32(b[0x30:], a.PlatformID)
+	le.PutUint32(b[0x50:], a.IPCSize)
+	le.PutUint32(b[0x68:], 0x40) // unk5
+	le.PutUint32(b[0xa4:], 1)    // unk7
+	le.PutUint32(b[0xbc:], a.UnkIOVA1)
+	le.PutUint32(b[0x17c:], 3) // unk9
+	return b
+}
+
+// ParseChannels decodes n struct isp_chan_desc entries.
+func ParseChannels(raw []byte, n int) ([]Channel, error) {
+	if len(raw) < n*chanDescSize {
+		return nil, fmt.Errorf("isp: channel table: %d bytes for %d channels", len(raw), n)
+	}
+	le := binary.LittleEndian
+	out := make([]Channel, 0, n)
+	for i := 0; i < n; i++ {
+		d := raw[i*chanDescSize : (i+1)*chanDescSize]
+		name := d[:64]
+		if j := bytes.IndexByte(name, 0); j >= 0 {
+			name = name[:j]
+		}
+		ch := Channel{Name: string(name), Type: le.Uint32(d[0x40:]), Src: le.Uint32(d[0x44:]),
+			Num: le.Uint32(d[0x48:]), IOVA: le.Uint64(d[0x50:])}
+		if ch.Type != chanCommand && ch.Type != chanReply && ch.Type != chanReport {
+			return nil, fmt.Errorf("isp: channel %q has type %d", ch.Name, ch.Type)
+		}
+		if ch.Num == 0 || ch.Num > 1024 {
+			return nil, fmt.Errorf("isp: channel %q has %d slots", ch.Name, ch.Num)
+		}
+		out = append(out, ch)
+	}
+	return out, nil
 }

@@ -114,8 +114,9 @@ type Function struct {
 	// the host bridge has none (virtualized's generic ECAM bridge).
 	MSI MSI
 
-	cfg mmio.Regs
-	off uint64
+	cfg    mmio.Regs
+	off    uint64
+	enable bool // has a BAR placed: turn decoding on
 }
 
 // ConfigRead32 reads a config-space register of the function.
@@ -284,8 +285,15 @@ func (s *scanner) window() *allocator {
 
 // bus scans one bus and, depth first, the buses behind its bridges. It
 // returns the last bus number used.
+//
+// Like Linux, BARs are placed largest first across the bus's functions
+// (sizes are powers of two, so nothing is wasted on alignment): on the
+// Mac this gives the BCM4387 the layout Linux gives it, Wi-Fi's 16 MB
+// BAR2, then Bluetooth's 4 MB BAR2, then the two BAR0s.
 func (s *scanner) bus(b int) (int, error) {
 	cfg := s.cfg
+	var fns []*Function
+	var reqs []barReq
 	for d := 0; d < 32; d++ {
 		for fn := 0; fn < 8; fn++ {
 			off := uint64(b)<<20 | uint64(d)<<15 | uint64(fn)<<12
@@ -300,15 +308,19 @@ func (s *scanner) bus(b int) (int, error) {
 				Class: cfg.Read32(off+CLASS) >> 8, cfg: cfg, off: off}
 			ht := cfg.Read32(off+HEADER_TYPE) >> 16 & 0xff
 			f.Bridge = ht&0x7f == 1
+			nbars := 0
 			switch ht & 0x7f {
 			case 0:
-				if err := f.assign(s.mem32, s.mem64, 6); err != nil {
-					return s.lastBus, err
-				}
+				nbars = 6
 			case 1:
-				if err := f.assign(s.mem32, s.mem64, 2); err != nil {
+				nbars = 2
+			}
+			if nbars > 0 {
+				r, err := f.size(s.mem32, s.mem64, nbars)
+				if err != nil {
 					return s.lastBus, err
 				}
+				reqs = append(reqs, r...)
 			}
 			short := shortName(f.Class)
 			if f.Bridge {
@@ -321,13 +333,24 @@ func (s *scanner) bus(b int) (int, error) {
 			f.Name = fmt.Sprintf("%s%d", short, s.counts[short])
 			s.counts[short]++
 			s.out = append(s.out, f)
-			if f.Bridge {
-				if err := s.bridge(f); err != nil {
-					return s.lastBus, err
-				}
-			}
+			fns = append(fns, f)
 			if fn == 0 && ht&0x80 == 0 {
 				break // single-function device
+			}
+		}
+	}
+	if err := place(reqs, s.mem32, s.mem64); err != nil {
+		return s.lastBus, err
+	}
+	for _, f := range fns {
+		if f.enable {
+			f.ConfigWrite32(COMMAND, f.ConfigRead32(COMMAND)&0xffff|CMD_MEMORY|CMD_BUS_MASTER)
+		}
+	}
+	for _, f := range fns {
+		if f.Bridge {
+			if err := s.bridge(f); err != nil {
+				return s.lastBus, err
 			}
 		}
 	}
@@ -372,18 +395,29 @@ func (s *scanner) bridge(f *Function) error {
 	return nil
 }
 
-// assign sizes and places the function's memory BARs, then enables memory
-// decoding and bus mastering. A BAR the firmware already placed inside a
-// window (UEFI on Parallels) stays where it is: other software may already
-// use it (GOP's framebuffer is a display controller's BAR). A display
-// controller the firmware left decoding keeps decoding throughout, and its
-// prefetchable BARs (video memory, the live framebuffer) aren't sized.
-func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
+// barReq is a memory BAR that size found and place still has to put in a
+// window.
+type barReq struct {
+	f              *Function
+	i              int // BAR number
+	size           uint64
+	is64, prefetch bool
+	orig           uint32 // the BAR's low flag bits
+}
+
+// size sizes the function's memory BARs and returns those that need an
+// address; place gives them one. A BAR the firmware already placed inside
+// a window (UEFI on Parallels) stays where it is: other software may
+// already use it (GOP's framebuffer is a display controller's BAR). A
+// display controller the firmware left decoding keeps decoding throughout,
+// and its prefetchable BARs (video memory, the live framebuffer) aren't
+// sized. Decoding is turned back on (f.enable) once the bus is placed.
+func (f *Function) size(mem32, mem64 *allocator, nbars int) ([]barReq, error) {
 	live := f.ConfigRead32(COMMAND)&CMD_MEMORY != 0 && f.Class>>16 == 0x03
 	if !live { // decoding off while BARs hold sizing patterns
 		f.ConfigWrite32(COMMAND, f.ConfigRead32(COMMAND)&0xffff&^(CMD_MEMORY|CMD_BUS_MASTER))
 	}
-	assigned := false
+	var reqs []barReq
 	for i := 0; i < nbars; i++ {
 		reg := BAR0 + uint64(4*i)
 		orig := f.ConfigRead32(reg)
@@ -392,7 +426,7 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 		}
 		is64 := orig&(3<<1) == BAR_TYPE_64
 		if is64 && i == nbars-1 {
-			return fmt.Errorf("pci: %s: 64-bit BAR5 has no upper half", f)
+			return nil, fmt.Errorf("pci: %s: 64-bit BAR5 has no upper half", f)
 		}
 		origHi := uint32(0)
 		if is64 {
@@ -415,7 +449,7 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 			f.BARs[i] = BAR{CPU: fw.w.CPU + (at - fw.w.PCI), PCI: at, Size: size, Is64: is64, Prefetch: true, Unsized: true}
 			// nothing else may land on video memory: reserve the bound
 			fw.taken = append(fw.taken, [2]uint64{at, at + size})
-			assigned = true
+			f.enable = true
 			if is64 {
 				i++
 			}
@@ -437,40 +471,57 @@ func (f *Function) assign(mem32, mem64 *allocator, nbars int) error {
 			}
 			continue
 		}
-		var a *allocator
-		var addr uint64
 		if fw != nil && at&(size-1) == 0 && at+size <= fw.w.PCI+fw.w.Size {
-			a, addr = fw, at
 			fw.taken = append(fw.taken, [2]uint64{at, at + size})
+			f.setBAR(i, fw, at, size, is64, prefetch, orig)
 		} else {
-			switch {
-			case mem32 != nil:
-				a = mem32 // 64-bit BARs fit below 4 GB too, and every window is mapped
-			case is64:
-				a = mem64
-			}
-			if a == nil {
-				return fmt.Errorf("pci: %s BAR%d: no window for it", f, i)
-			}
-			var ok bool
-			if addr, ok = a.alloc(size); !ok {
-				return fmt.Errorf("pci: %s BAR%d: %#x bytes don't fit in the window", f, i, size)
-			}
+			reqs = append(reqs, barReq{f: f, i: i, size: size, is64: is64, prefetch: prefetch, orig: orig})
 		}
-		f.ConfigWrite32(reg, uint32(addr)|orig&0xf)
-		if is64 {
-			f.ConfigWrite32(reg+4, uint32(addr>>32))
-		}
-		f.BARs[i] = BAR{CPU: a.w.CPU + (addr - a.w.PCI), PCI: addr, Size: size, Is64: is64, Prefetch: prefetch}
-		assigned = true
 		if is64 {
 			i++
 		}
 	}
-	if assigned {
-		f.ConfigWrite32(COMMAND, f.ConfigRead32(COMMAND)&0xffff|CMD_MEMORY|CMD_BUS_MASTER)
+	return reqs, nil
+}
+
+// placeOrder sorts BAR requests largest first, keeping scan order among
+// equal sizes.
+func placeOrder(reqs []barReq) {
+	sort.SliceStable(reqs, func(a, b int) bool { return reqs[a].size > reqs[b].size })
+}
+
+// place gives each request an address, largest first.
+func place(reqs []barReq, mem32, mem64 *allocator) error {
+	placeOrder(reqs)
+	for _, r := range reqs {
+		var a *allocator
+		switch {
+		case mem32 != nil:
+			a = mem32 // 64-bit BARs fit below 4 GB too, and every window is mapped
+		case r.is64:
+			a = mem64
+		}
+		if a == nil {
+			return fmt.Errorf("pci: %s BAR%d: no window for it", r.f, r.i)
+		}
+		addr, ok := a.alloc(r.size)
+		if !ok {
+			return fmt.Errorf("pci: %s BAR%d: %#x bytes don't fit in the window", r.f, r.i, r.size)
+		}
+		r.f.setBAR(r.i, a, addr, r.size, r.is64, r.prefetch, r.orig)
 	}
 	return nil
+}
+
+// setBAR programs BAR i at addr in a's window and records it.
+func (f *Function) setBAR(i int, a *allocator, addr, size uint64, is64, prefetch bool, orig uint32) {
+	reg := BAR0 + uint64(4*i)
+	f.ConfigWrite32(reg, uint32(addr)|orig&0xf)
+	if is64 {
+		f.ConfigWrite32(reg+4, uint32(addr>>32))
+	}
+	f.BARs[i] = BAR{CPU: a.w.CPU + (addr - a.w.PCI), PCI: addr, Size: size, Is64: is64, Prefetch: prefetch}
+	f.enable = true
 }
 
 // MSI allocates message-signalled interrupt vectors on a host bridge.

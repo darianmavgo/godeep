@@ -12,7 +12,7 @@ import (
 // Format writes an empty FAT32 filesystem over the first size bytes of w
 // (a whole disk, no partition table: what `mformat -F` makes), labelled
 // label. It is how godeep's tools make a boot disk without mtools
-// (cmd/gd parallels). 512-byte sectors; the cluster size follows
+// (cmd/godev parallels). 512-byte sectors; the cluster size follows
 // Microsoft's FAT32 table, and too small a disk for FAT32 (fewer than
 // 65525 clusters) is an error.
 func Format(w io.WriterAt, size int64, label string) error {

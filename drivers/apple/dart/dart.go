@@ -56,6 +56,9 @@ type Tables struct {
 	l1        *dma.Buffer
 	l2        []*dma.Buffer
 	l2At      map[uint64]*dma.Buffer // by L1 index
+	// mirrors are boot-loader L1 tables a locked DART walks instead of
+	// l1 (AttachLocked): every L1 entry is written to them too.
+	mirrors []mmio.Regs
 }
 
 // Build allocates and fills the page tables (from a, untranslated: the
@@ -94,7 +97,11 @@ func (t *Tables) Map(phys uint64, size int, bus uint64) error {
 			}
 			t.l2At[i1] = l2
 			t.l2 = append(t.l2, l2)
-			binary.LittleEndian.PutUint64(t.l1.Bytes[8*i1:], pte(l2.Phys)|PTE_VALID)
+			e := pte(l2.Phys) | PTE_VALID
+			binary.LittleEndian.PutUint64(t.l1.Bytes[8*i1:], e)
+			for _, m := range t.mirrors {
+				putEntry(m, i1, e)
+			}
 		}
 		if binary.LittleEndian.Uint64(l2.Bytes[8*i2:])&PTE_VALID != 0 {
 			return fmt.Errorf("dart: bus %#x is already mapped", iova)
@@ -104,8 +111,24 @@ func (t *Tables) Map(phys uint64, size int, bus uint64) error {
 	return nil
 }
 
-// Free releases the tables (only once no DART uses them).
+// putEntry writes L1 entry i of a mirrored table: the high word first, so
+// the valid bit (bit 0) goes in last.
+func putEntry(m mmio.Regs, i, e uint64) {
+	m.Write32(8*i+4, uint32(e>>32))
+	m.Write32(8*i, uint32(e))
+}
+
+// Free releases the tables (only once no DART uses them). A boot loader's
+// table a locked DART walks is cleared first, as Linux does on detach, so
+// the DART never walks into freed memory.
 func (t *Tables) Free() {
+	for _, m := range t.mirrors {
+		for i := uint64(0); i < entries; i++ {
+			m.Write32(8*i, 0)
+			m.Write32(8*i+4, 0)
+		}
+	}
+	t.mirrors = nil
 	for _, b := range append(t.l2, t.l1) {
 		if b != nil {
 			b.Free()
@@ -121,8 +144,8 @@ func Attach(r mmio.Regs, stream int, t *Tables) error {
 	if stream < 0 || stream >= maxStreams {
 		return fmt.Errorf("dart: stream %d", stream)
 	}
-	if r.Read32(CONFIG)&CONFIG_LOCK != 0 {
-		return errors.New("dart: locked by the boot loader")
+	if Locked(r) {
+		return ErrLocked
 	}
 	ttbr := uint64(TTBR0 + 16*stream)
 	r.Write32(TCR0+4*uint64(stream), 0)
@@ -139,6 +162,51 @@ func Attach(r mmio.Regs, stream int, t *Tables) error {
 		r.Write32(ERROR, e) // a stale fault from before: clear it
 	}
 	return nil
+}
+
+// ErrLocked is Attach on a DART the boot loader locked: its TTBRs and TCRs
+// can't change (AttachLocked).
+var ErrLocked = errors.New("dart: locked by the boot loader")
+
+// Locked reports whether the boot loader locked the DART's configuration.
+func Locked(r mmio.Regs) bool { return r.Read32(CONFIG)&CONFIG_LOCK != 0 }
+
+// AttachLocked attaches t to stream of a DART the boot loader locked (iBoot
+// locks the display coprocessor's), as Linux does
+// (apple_dart_setup_translation_locked): TTBR 0 can't move, so t's L1
+// entries are copied into the table it already points at, and later Map
+// calls keep that table in step. mem gives access to physical memory: the
+// boot loader's table is outside the DMA region. t must map whatever the
+// device still uses from before (its firmware, the framebuffer: the
+// device tree's iommu-addresses), since iBoot's entries are replaced.
+func AttachLocked(r mmio.Regs, mem func(phys uint64) mmio.Regs, stream int, t *Tables) error {
+	if stream < 0 || stream >= maxStreams {
+		return fmt.Errorf("dart: stream %d", stream)
+	}
+	ttbr := r.Read32(TTBR0 + 16*uint64(stream))
+	if ttbr&TTBR_VALID == 0 {
+		return fmt.Errorf("dart: locked, and the boot loader left stream %d no table (TTBR %#x)", stream, ttbr)
+	}
+	m := mem(uint64(ttbr&^TTBR_VALID) << 12)
+	for i := uint64(0); i < entries; i++ {
+		putEntry(m, i, binary.LittleEndian.Uint64(t.l1.Bytes[8*i:]))
+	}
+	t.mirrors = append(t.mirrors, m)
+	if err := Invalidate(r, stream); err != nil {
+		return err
+	}
+	if e := r.Read32(ERROR); e&ERROR_FLAG != 0 {
+		r.Write32(ERROR, e)
+	}
+	return nil
+}
+
+// AttachAny is Attach, or AttachLocked when the boot loader locked the DART.
+func AttachAny(r mmio.Regs, mem func(phys uint64) mmio.Regs, stream int, t *Tables) error {
+	if Locked(r) {
+		return AttachLocked(r, mem, stream, t)
+	}
+	return Attach(r, stream, t)
 }
 
 // Invalidate flushes the DART's TLB for stream.

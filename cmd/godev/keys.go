@@ -20,11 +20,11 @@ import (
 // Dev SSH keys live in godeep.db (namespace dev.ssh), not in files:
 //
 //	host_ed25519, host_ed25519.pub   godeep's host key (built into every image)
-//	id_ed25519, id_ed25519.pub       the key gd ssh, pdlook and the Parallels tests log in with
-//	known_hosts                      hosts gd ssh has accepted
+//	id_ed25519, id_ed25519.pub       the key godev ssh, pdlook and the Parallels tests log in with
+//	known_hosts                      hosts godev ssh has accepted
 //	authorized_keys.extra            other machines' keys (tools/lan-ssh.sh)
 //
-// gd keys writes them out where files are still needed: apps/sshd/keys/
+// godev keys writes them out where files are still needed: apps/sshd/keys/
 // (go:embed builds them into the image) and bin/ssh/ (programs that take a
 // key file: ssh -i, tools/pdlook, tests/parallels). Lines other programs
 // add to bin/ssh/known_hosts and authorized_keys.extra are merged back in.

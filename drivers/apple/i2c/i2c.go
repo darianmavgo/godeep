@@ -63,6 +63,7 @@ const (
 type req struct {
 	kind      reqKind
 	addr, reg byte
+	regs      []byte // reqReadRaw: the register address bytes (reg alone if nil)
 	n         int
 	data      []byte
 	done      chan result
@@ -86,6 +87,15 @@ func (b *Bus) ReadRaw(ctx context.Context, addr, reg byte, n int) ([]byte, error
 		return nil, fmt.Errorf("i2c: invalid read length %d", n)
 	}
 	return b.do(ctx, &req{kind: reqReadRaw, addr: addr, reg: reg, n: n, done: make(chan result, 1)})
+}
+
+// ReadRaw16 is ReadRaw for a device with 16-bit register addresses (sent
+// high byte first, as Linux's regmap with reg_bits 16 does: CS42L84).
+func (b *Bus) ReadRaw16(ctx context.Context, addr byte, reg uint16, n int) ([]byte, error) {
+	if n <= 0 || n > 255 {
+		return nil, fmt.Errorf("i2c: invalid read length %d", n)
+	}
+	return b.do(ctx, &req{kind: reqReadRaw, addr: addr, regs: []byte{byte(reg >> 8), byte(reg)}, n: n, done: make(chan result, 1)})
 }
 
 // Write performs a standard I2C write of data to the 7-bit device address addr.
@@ -152,7 +162,11 @@ func Serve(ctx context.Context, d *dev.Device, r mmio.Regs) error {
 				v, err = c.read(q.addr, q.reg, q.n)
 				b.reads.Add(1)
 			case reqReadRaw:
-				v, err = c.readRaw(q.addr, q.reg, q.n)
+				regs := q.regs
+				if regs == nil {
+					regs = []byte{q.reg}
+				}
+				v, err = c.readRaw(q.addr, regs, q.n)
 				b.reads.Add(1)
 			case reqWrite:
 				err = c.write(q.addr, q.data)
@@ -207,12 +221,16 @@ func (c *ctl) read(addr, reg byte, n int) ([]byte, error) {
 	return out, nil
 }
 
-func (c *ctl) readRaw(addr, reg byte, n int) ([]byte, error) {
+func (c *ctl) readRaw(addr byte, regs []byte, n int) ([]byte, error) {
 	r := c.r
 	r.Write32(CONTROL, c.control|CONTROL_CLEAR_RX|CONTROL_CLEAR_TX)
 	r.Write32(STATUS, 0xffffffff)
 	r.Write32(FIFO_TX, TX_START|uint32(addr)<<1)
-	r.Write32(FIFO_TX, uint32(reg))
+	reg := uint64(0)
+	for _, b := range regs {
+		r.Write32(FIFO_TX, uint32(b))
+		reg = reg<<8 | uint64(b)
+	}
 	r.Write32(FIFO_TX, TX_START|uint32(addr)<<1|1)
 	r.Write32(FIFO_TX, TX_READ|TX_STOP|uint32(n))
 	out := make([]byte, 0, n)

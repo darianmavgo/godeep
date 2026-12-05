@@ -67,7 +67,7 @@ func newer(target string, sources ...string) bool {
 	return true
 }
 
-// bootDisk makes the boot disk if it's missing (after gd clean: the VM
+// bootDisk makes the boot disk if it's missing (after godev clean: the VM
 // keeps pointing at this path): a 64 MB plain Parallels disk, FAT32 on
 // the whole of it, with EFI/BOOT.
 func bootDisk(r *Run) error {

@@ -117,7 +117,9 @@ func irqTop() uint32 {
 			} else {
 				armTick() // re-arm active preemption / profiling tick
 				atomic.AddUint32(&cntTick[self], 1)
-				flags |= arm64.IRQFlagTick
+				if !macSched { // godeep.macsched: no tick preemption, as on the Mac
+					flags |= arm64.IRQFlagTick
+				}
 			}
 		case id == wakeSGI:
 			atomic.StoreUint32(&coreWoken[self], 1)

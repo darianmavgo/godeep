@@ -1117,3 +1117,32 @@ Direction change (user, 2026-12-04): godeep is also a suite of Go tools/apps for
 Tested on Linux arm64: make test, gd vars/config/keys/ssh against godeep-hosted, make kernel, make everywhere64, hot-gofar, gofar cache against the real network.
 Not tested against real Parallels: gd parallels / parallels-setup / parallels-data / efiboot / ssh-parallels, fs/fat.Format on a new boot disk; needs make parallels + make check on the Mac. gd native on macOS (godeep-partition.sh path) untested.
 
+=== 2026-12-04T16:39:11-0500 ===
+Build tool renamed: cmd/gd -> cmd/godev (the user's choice; gd read badly). Every reference moved (Makefile shim GODEV, CLAUDE.md, docs/tooling/BuildTool.md, docs/os/Settings.md, BinBuilds.md, progress-log.sh, hot-windows.ps1, settings comments); 'gd' in entries above means godev. Variables, godeep.db dev.build/dev.ssh and every target are unchanged. Checked: go vet + go test ./cmd/godev, make help, make vars, nofakes.
+
+=== 2026-12-04T17:08:45-0500 ===
+--help
+
+=== 2026-12-04T17:08:57-0500 ===
+(The "--help" entry just above is a mistake: the script takes any argument as an entry. Same as 2026-12-03 10:52.)
+SMP diagnostics (docs/mac/SMPDebug.md), code only, not booted on the Mac or Parallels yet.
+- Why: both SMP-at-boot tries (12-03) black-screened, then the watchdog reset into Omarchy; Linux overwrote the RAM boot log and logd never ran, so nothing said how far they got. m1n1 (upstream src/smp.c) releases a spin-table core with a C call at EL2, MMU off, on m1n1's stack, as secondaryEntry assumes; relocation copies with the MMU off, so secondaries fetch clean code.
+- Runtime fork: godeep.SchedSnapshot (lock-free, pointer-free sched/allp/allm read), godeep.FuncName/WaitReason, Retake + preemption counters, godeep.Env (goenvs: GODEBUG/GOTRACEBACK from bootargs).
+- board/applem1: hang monitor run from every idle core about every 250 ms (smpwatch.go, host-tested -race -count=50, no allocation; disassembly shows no write barrier or malloc on the idle path): STW not finishing, goroutine with no scheduling point, lost wake-up, silent core. Reports go to a new pstore SMP log (SMPLOG_CUR/PREV; console ring now starts at PSTORE_BASE+0x4000), a red framebuffer panel and the kernel log. lsdev smp: per-core state + runtime/metrics latencies. Bootargs: godeep.smpdebug (panel, monitor from boot, watchdog off), godeep.nowdt, godeep.smp.hold (cores released and parked; enable smp then hands them Ms).
+- selftest TestSMPStress (any board): ping-pong, GC with n-1 cores in call-free loops, timer lateness, wake-up latency with all cores busy; numbers printed under PASS. tests/native TestNativeSMP fails on smp: HANG.
+- board/virt godeep.macsched: Mac-style scheduling on Parallels (no tick preemption, no preempt IPI, Retake from idle every <=1 ms).
+- Tested: make test (nofakes, vet, all host tests), board/applem1 and apps/sh selftest -race -count=50, make kernel (virt, applem1), make image BOARD=applem1. Not tested against real hardware: everything above needs a native boot (order in SMPDebug.md) or make parallels BOOTARGS=godeep.macsched.
+
+=== 2026-12-04T17:57:02-0500 ===
+Fixes from the 12-04 native boot log (log.txt, same as log.prev.txt). Every one is untested against the real hardware; needs the next native boot.
+- asc: drain() spun on a mailbox whose registers read 0 (ISP: 1.7M zero "messages" in 3 s on the only core). Now stops and Diag says the registers read 0 (wrong address or block unpowered).
+- isp: the driver spoke an invented RTKit protocol to coproc+0x8000, where the ISP has no mailbox. Rewritten after Asahi's isp-fw.c: reg-names coproc/mbox/gpio/mbox2, coproc reset to WFI, the three GPIO magic-number boot stages, boot args (platform-id, heap top 0xf00000 from the heap region's iommu-addresses), IPC channel table. Our IOVAs start at heap top (Asahi's drm_mm range), not 0x10000000. Command processor and capture not ported. Host test: boot args layout, channel table parse.
+- pci: BARs placed largest first per bus, as Linux does. On this Mac that is exactly Linux's layout (lspci under Omarchy): wlan BAR2 5c0000000, bt BAR2 5c1000000, wlan BAR0 5c1400000, bt BAR0 5c1410000, mmc 5c1500000. godeep had bt BAR2 at 5c2400000, where every read faulted; whether the address was the cause is a hypothesis. btbcm now logs the first BAR2 fault's full text.
+- dart: locked DARTs (dcp0 "locked by the boot loader") handled as Linux's apple_dart_setup_translation_locked: our L1 entries copied into the table iBoot's TTBR points at, kept in step on Map, cleared on Free. dcp driver uses dart.AttachAny.
+- proc.Fail: RTKit drivers (smc, sio, dcp, audio AOP) called Proc.Kill when rtkit.Run failed: the error was dropped and the device stopped with no restart (sio "stopped: killed"). Now Fail(err) carries the error and mailbox Diag; dev logs it and restarts.
+- cs42l84 (codec@4b, i2c timeout after 0 bytes): reset-gpios (nub pin 4) now released as Linux does (logical 1, 3 ms boot); registers were invented 8-bit ones, now 16-bit (i2c ReadRaw16) and only the probe: device ID 0x42a84 at 0x0000, revision at 0x73fe. Plug detect, volume, ASP not ported.
+- sdhci: card detect read before it settled (PRESENT bit 17) took the empty slot for a card after a reset. Now waits for it to settle, and an empty slot waits for a card instead of failing.
+- fat: files were dated by time.Now (boot-relative: 1980). vfs.NS.SetClock gives volumes the kernel wall clock (SMC RTC, then NTP).
+- Not fixed: Wi-Fi. brcmfmac's msgbuf message types and doorbell don't match Linux (e.g. its MsgEvent 0x0c is IOCTL_CMPLT, MsgRxBufPost 0x0d is EVENT_BUF_POST; no IOCTLRESP_BUF_POST; doorbell to H2D_RING_DB, Linux uses H2D_MAILBOX_0), so the first ioctl (clmload) can't complete. Needs a port of Linux msgbuf.c and pcie.c's ring code.
+- Tested: make test (nofakes, vet, all host tests); isp, pci, audio, proc, sdhci -race -count=20..50; make kernel BOARD=applem1 and BOARD=virt.
+
