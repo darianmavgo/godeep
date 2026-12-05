@@ -13,9 +13,9 @@ import (
 	_ "godeep/apps/gocmd"
 	_ "godeep/apps/gofar"
 	_ "godeep/apps/hello"
-	_ "godeep/apps/sqlitestudio"
 	"godeep/apps/initd"
 	"godeep/apps/sh"
+	_ "godeep/apps/sqlitestudio"
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/cap"
@@ -116,8 +116,8 @@ type Board struct {
 	// BootLog and PrevBootLog are this boot's and the previous boot's
 	// earliest steps, for boards that record them before the console
 	// exists (board/applem1). Kept as ram:/bootlog.txt and
-	// ram:/bootlog.prev.txt; the previous one also goes in the kernel log
-	// (so logd saves it to the LogLabel volume). "": none.
+	// ram:/bootlog.prev.txt; the previous one is recorded in the kernel
+	// log (so logd saves it) without being painted on the console. "": none.
 	BootLog, PrevBootLog string
 	// NetWait is how long netd waits for a network device at boot: 0 means
 	// 10 s, negative forever (a USB Ethernet adapter plugged in later).
@@ -336,7 +336,15 @@ func saveBootLogs(ctx context.Context, env sh.Env, b Board) {
 		}
 	}
 	if b.PrevBootLog != "" {
-		env.Log.Printf("bootlog: the previous boot's earliest steps (ram:/bootlog.prev.txt):\n%s", b.PrevBootLog)
+		// Record, not Printf. Printf mirrors to the console, which
+		// repaints every line of the previous boot under this boot's
+		// own log (the same "stage", "fdt", "console" lines twice) and
+		// scrolls the framebuffer once per line.
+		s := "bootlog: the previous boot's earliest steps (ram:/bootlog.prev.txt):\n" + b.PrevBootLog
+		if s[len(s)-1] != '\n' {
+			s += "\n"
+		}
+		env.Log.Record([]byte(s))
 	}
 }
 

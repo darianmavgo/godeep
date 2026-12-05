@@ -5,6 +5,7 @@ package applem1
 import (
 	"godeep/drivers/sdhci"
 	"godeep/drivers/simplefb"
+	"godeep/drivers/xnufb"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -65,6 +66,7 @@ func init() {
 	dev.Register(dev.Driver{Compatible: featuresCompatible, Run: runFeatures})
 	dev.Register(spihid.Driver(window))
 	dev.Register(simplefb.Driver())
+	dev.Register(xnufb.Driver())
 	// USB-C ports (USB 2 host): port controllers on I2C, DWC3 + xHCI, and
 	// what gets plugged in.
 	dev.Register(i2c.Driver(window))

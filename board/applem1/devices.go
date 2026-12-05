@@ -37,6 +37,7 @@ import (
 	"godeep/drivers/apple/uart"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/usb/xhci"
+	"godeep/drivers/xnufb"
 	"godeep/kernel/dev"
 	"godeep/kernel/fdt"
 	"godeep/kernel/irq"
@@ -45,7 +46,9 @@ import (
 )
 
 // framebuffer finds m1n1's "simple-framebuffer" (under /chosen).
-func framebuffer(root *fdt.Node) (*simplefb.Framebuffer, error) {
+// The second result is the XNU-style encoding of that buffer when the
+// format is one XNU's boot framebuffer stores (32-bit xRGB, 30-bit).
+func framebuffer(root *fdt.Node) (*simplefb.Framebuffer, *xnufb.FB, error) {
 	var node *fdt.Node
 	root.Walk(func(n *fdt.Node) {
 		for _, c := range n.Strings("compatible") {
@@ -55,21 +58,34 @@ func framebuffer(root *fdt.Node) (*simplefb.Framebuffer, error) {
 		}
 	})
 	if node == nil {
-		return nil, errors.New("no simple-framebuffer in the device tree")
+		return nil, nil, errors.New("no simple-framebuffer in the device tree")
 	}
 	reg := node.Reg()
 	w, h, s := node.U32s("width"), node.U32s("height"), node.U32s("stride")
 	format := node.Strings("format")
 	if len(reg) == 0 || len(w) != 1 || len(h) != 1 || len(s) != 1 || len(format) == 0 {
-		return nil, errors.New("incomplete simple-framebuffer node")
+		return nil, nil, errors.New("incomplete simple-framebuffer node")
 	}
-	return &simplefb.Framebuffer{
+	fb := &simplefb.Framebuffer{
 		Pix:    unsafe.Slice((*byte)(unsafe.Pointer(uintptr(reg[0].Base))), reg[0].Size),
 		Width:  int(w[0]),
 		Height: int(h[0]),
 		Stride: int(s[0]),
 		Format: simplefb.Format(format[0]),
-	}, nil
+	}
+	depth, ok := xnufb.DepthOf(format[0])
+	if !ok {
+		return fb, nil, nil
+	}
+	x, err := xnufb.Open(fb.Pix, xnufb.Video{
+		Base: reg[0].Base, RowBytes: int(s[0]), Width: int(w[0]), Height: int(h[0]),
+		Depth: xnufb.Pack(depth, 0, 0, 1),
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	fb.UseXNU(x.Enc)
+	return fb, x, nil
 }
 
 // checkMemory verifies that godeep's fixed region (RAM + DMA) lies inside
@@ -334,7 +350,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 		case dcp.Compatible, dcp.CompatibleBase:
 			n.Name = "dcp0"
 			var mode image.Point
-			if fb, err := framebuffer(root); err == nil {
+			if fb, _, err := framebuffer(root); err == nil {
 				mode = image.Pt(fb.Width, fb.Height)
 			}
 			if c, err := dcp.ConfigFromFDT(fn, mode); err != nil {

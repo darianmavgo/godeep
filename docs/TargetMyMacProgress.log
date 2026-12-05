@@ -1192,3 +1192,16 @@ SMP probe, boot of 12-04 ~21:33 (build 21:33:06, rev b628b71-dirty, godeep.smppr
 - Failures unrelated to SMP, as before: dcp0 and sio fail (rtkit 'no DMA allocator', then no HELLO). bt0 fails (BAR2 faults). mmc0 fails (no SD card). ntpd timed out.
 - Next: commit the mapping fix (fdt SpinLo/SpinHi, hwinit0 Normal pages, pgtable.MaxRegions 10). Look into the 42 ms scheduling outlier.
 
+=== 2026-12-04T21:53:36-0500 ===
+--help
+
+=== 2026-12-04T21:53:47-0500 ===
+(Correction: the 21:53:36 entry "--help" is a mistake, again from running tools/progress-log.sh --help; ignore it. The script has no --help and logs any argument.)
+First normal boot with SMP that worked (12-04 ~21:44, rev d374bc5, `make native BOOTARGS=godeep.smp REBOOT=1`, no probe): GOMAXPROCS=10 from the first line, 'board: ... 10 of 10 cores', and 'idle: smp: stable (10 of 10 cores; 9 other cores ran Go; 2 GCs across them)' at 20 s. It ran ~7 min and rebooted cleanly through the watchdog at 422 s.
+- selftest: TestCores, Heap, Spawn, Kill, Ping, RAM, Display, SMP, SQLite PASS. TestSMPStress PASS (926ms): ping-pong 260ns per round trip; GC with 9 of 10 cores looping 1.1-2.1 ms; 2 ms sleeps up to 49us late; a woken goroutine waited 632us for a core with every core looping; GC pauses p99 <= 786us. /sched/latencies p99 <= 6us but max <= 268ms (21:33 probe boot: 42 ms), the outlier to look into.
+- FAIL unrelated to SMP, as before: TestDevices (bt0 BAR2 faults), TestRTKit (sio no HELLO); dcp0 fails the same way; mmc0 no card; TestNet skipped (no net device); ntpd timed out.
+- Next: make SMP the default on applem1 (smpPolicy still says off by default), after a `burn 10` minute (NativeMac.md Phase 2 exit); find the 268 ms scheduling-latency outlier.
+
+=== 2026-12-04T22:45:17-0500 ===
+Boot console: solid fills are wide copies, a multi-line write paints the screen once, and the previous boot log is klog.Record so it is not painted a second time. The Mac framebuffer, when it sits above the kernel, is mapped write-back after the page-table switch; draws clean only the bytes just written (dcache_clean), not the whole frame. Host: go test -race -count=50 of drivers/simplefb, kernel/klog and board/applem1 passed. applem1 kernel compiled to bin/godeep-arm64/godeep-applem1.elf. Not booted on the Mac, so the cacheable framebuffer is not confirmed on the display and the ~160ms-per-line paint cost is not remeasured.
+

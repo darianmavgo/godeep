@@ -72,6 +72,10 @@ var earlyBootargs []byte
 // tree (m1n1's spin table), 0 if none; mmu.go maps those pages cacheable.
 var earlySpinLo, earlySpinHi uint64
 
+// earlyFBBase, earlyFBSize: m1n1's framebuffer, 0 if none. mmu.go maps
+// those pages write-back (fbCacheable) instead of Normal non-cacheable.
+var earlyFBBase, earlyFBSize uint64
+
 // runtimeEnv is godeep.Env: GODEBUG=..., GOTRACEBACK=... among the boot
 // arguments become the runtime's environment (bootenv.go).
 func runtimeEnv() []string { return bootEnv(string(earlyBootargs)) }
@@ -88,6 +92,10 @@ func stage(n int) {
 	blogDec(uint64(n))
 	blog("\n")
 	screen.Mark(n)
+	if screen.Valid() {
+		_, y := screen.MarkOrigin(n)
+		cleanFBSpan(y, y+screen.MarkSize())
+	}
 	if n == testFaultAt {
 		read64(testFaultAddr)
 	}
@@ -155,6 +163,7 @@ func earlyScreen() {
 		blog("fb: none in the tree\n")
 		return
 	}
+	earlyFBBase, earlyFBSize = e.FB.Base, e.FB.Size
 	blog("fb: ")
 	blogHex(e.FB.Base)
 	blog(" size ")
@@ -218,6 +227,7 @@ func mapEarly(base, size uint64) bool {
 //go:nosplit
 func earlyFaultGo() {
 	screen.Fault(bootStage, faultESR, faultELR, faultFAR)
+	cleanFBSpan(0, screen.Height)
 }
 
 // lateFault replaces arch/arm64's exception handler (from Hwinit1): until the
@@ -226,6 +236,7 @@ func lateFault(pc uintptr) {
 	stopWatchdog()
 	if console == nil && atomic.AddUint64(&faultDepth, 1) == 1 {
 		screen.Fault(bootStage, read_esr(), uint64(pc), read_far())
+		cleanFBSpan(0, screen.Height)
 	}
 	arm64.DefaultExceptionHandler(pc)
 }

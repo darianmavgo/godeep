@@ -11,9 +11,10 @@ import (
 )
 
 // MMU setup (Hwinit0), as board/virt but for RAM above 1 TB. DRAM outside
-// godeep's region (firmware, m1n1, the framebuffer) is mapped Normal
-// Non-cacheable, so the framebuffer is reachable wherever m1n1 put it
-// without parsing the device tree before the Go runtime exists.
+// godeep's region (firmware, m1n1, carve-outs) is mapped Normal
+// Non-cacheable. The firmware framebuffer is the exception: its pages are
+// write-back, so console scrolling copies cache lines instead of
+// uncached DRAM. The board cleans those lines (bootlog.go) for the display.
 
 type physMem struct{}
 
@@ -70,14 +71,36 @@ func hwinit0() {
 	// they read and write.
 	check("DMA", pt.Add(DMA_BASE, DMA_BASE+DMA_SIZE, pgtable.NormalNC))
 	check("EXEC", pt.Add(EXEC_BASE, EXEC_BASE+EXEC_SIZE, pgtable.NormalExec))
-	check("above EXEC", pt.Add(EXEC_BASE+EXEC_SIZE, DRAM_BASE+DRAM_SIZE, pgtable.NormalNC)) // framebuffer, carve-outs
+	mappedWB := mapAboveExec(DRAM_BASE + DRAM_SIZE)
 	root, err := pt.Build()
 	check("build", err)
 	ptRoot = root
 	blog("built, switching\n")
 	mmu_switch(root)
+	fbCacheable = mappedWB    // cleans after this; before it the framebuffer is still non-cacheable
 	uartReady = uartBase != 0 // below Limit, so mapped as Device
 	stage(StageTables)
+}
+
+// mapAboveExec maps DRAM above the kernel. The framebuffer, if it sits
+// there, is write-back; everything else stays Normal non-cacheable.
+// mappedWB reports whether the framebuffer pages are write-back.
+func mapAboveExec(dramEnd uint64) (mappedWB bool) {
+	above := uint64(EXEC_BASE + EXEC_SIZE)
+	spans, n := fbSpans(above, dramEnd, earlyFBBase, earlyFBSize)
+	for i := 0; i < n; i++ {
+		a := pgtable.NormalNC
+		name := "above EXEC"
+		if spans[i].wb {
+			a = pgtable.Normal
+			name = "framebuffer"
+			mappedWB = true
+		} else if n > 1 {
+			name = "around framebuffer"
+		}
+		check(name, pt.Add(spans[i].start, spans[i].end, a))
+	}
+	return mappedWB
 }
 
 // spinPages is the page range holding every core's m1n1 spin table entry

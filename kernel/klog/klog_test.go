@@ -40,6 +40,18 @@ func TestLog(t *testing.T) {
 	}
 }
 
+func TestRecordSkipsConsole(t *testing.T) {
+	con := &syncBuf{}
+	l := New(con, 0)
+	l.Record([]byte("hidden\n"))
+	if con.String() != "" {
+		t.Fatalf("record mirrored to the console: %q", con.String())
+	}
+	if !strings.Contains(string(l.Bytes()), "hidden\n") {
+		t.Fatalf("not recorded: %q", l.Bytes())
+	}
+}
+
 func TestFollow(t *testing.T) {
 	l := New(nil, 0)
 	ctx, cancel := context.WithCancel(context.Background())

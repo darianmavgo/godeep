@@ -23,6 +23,7 @@ import (
 	virtionet "godeep/drivers/virtio/net"
 	virtiop9 "godeep/drivers/virtio/p9"
 	virtiorng "godeep/drivers/virtio/rng"
+	"godeep/drivers/xnufb"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
 	kmmio "godeep/kernel/mmio"
@@ -39,6 +40,7 @@ func init() {
 	dev.Register(pl031.Driver(window))
 	dev.Register(virtiommio.Driver(window))
 	dev.Register(simplefb.Driver())
+	dev.Register(xnufb.Driver())
 	dev.Register(virtiorng.Driver(window, virtiorng.Options{Seed: mixSeed}))
 	dev.Register(virtiop9.Driver(window))
 	dev.Register(virtiogpu.Driver(window))

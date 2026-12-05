@@ -26,6 +26,7 @@ func (c *Console) Suspend() {
 	c.screen = c.fb
 	shadow := *c.fb
 	shadow.Pix = make([]byte, len(c.fb.Pix))
+	shadow.Flush = nil // off-screen copy; flushing it would clean the real screen
 	c.fb = &shadow
 }
 
@@ -43,6 +44,7 @@ func (c *Console) Resume() {
 	c.redraw()
 	c.showCursor()
 	c.showPointer()
+	c.fb.Sync()
 }
 
 // real is the framebuffer on screen (the console's, unless suspended).
@@ -165,6 +167,7 @@ func (d *display) blit(s *surface, r image.Rectangle) {
 			}
 		}
 	}
+	f.SyncRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y)
 }
 
 type surface struct {
