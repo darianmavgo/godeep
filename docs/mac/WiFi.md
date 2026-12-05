@@ -13,11 +13,11 @@ to this bring-up checklist, is [`RadioDrivers.md`](RadioDrivers.md).
 |---|---|---|
 | W0 | survey: the device tree, the firmware for this Mac | **done** (below) |
 | W1 | Apple PCIe root complex → `drivers/pci` | **built, fake-tested (tests deleted 2026-12-02); needs a native boot** (`enable pcie`) |
-| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **wired** (`Driver` calls `Boot` when `make wififw` blobs are in the image); fake-tested (tests deleted 2026-12-02); not booted on the chip |
-| W3 | control: iovars, events, `wifi scan` | **wired**: `wifi scan` / `wifi join` / `wifi leave`; link events parsed and fake-tested (tests deleted 2026-12-02). Event framing is the driver's record, not yet confirmed on BCM4387 |
+| W2 | brcmfmac bus layer: chip, firmware download, msgbuf rings | **ported 2026-12-05** to the Linux v6.12 shared-info, ringmem, index, scratch, and mailbox doorbell. Host-tested as byte layouts. Not booted. The 2026-12-04 image died at clmload ioctl 263 before this port |
+| W3 | control: iovars, events, `wifi scan` | **ported 2026-12-05**: ioctl completion is type `0x0C` in the posted response buffer; `WL_EVENT` `0x0E` carries the event in the posted event buffer (Broadcom OUI, big-endian). WPA2 link-up is SET_SSID success and PSK_SUP status 6. Host-tested decoders. Not confirmed on BCM4387 |
 | W4 | join + data path → `netdev.NIC` (`wlan0`), DHCP | **wired**: PCI `14e4:4433` is named `wlan0` and, once firmware has booted, published as a `netdev.NIC`. `Send` before association is not `ErrDown`, so `netd` keeps retrying DHCP |
-| W5 | WPA2-PSK (firmware supplicant, else a host 4-way handshake) | **wired**: `DerivePMK` handed to the firmware supplicant; fake-tested (tests deleted 2026-12-02) against a model; not tried against a real AP |
-| W6b | saved networks | **wired** (2026-12-03): `wifi save SSID PASS` or, from Omarchy, `bin/linux-arm64/wifinet` (`tools/wifinet`: the active NetworkManager connection) write the settings database `GODEEPDATA:godeep/godeep.db`, namespace `wifi.networks` (pkg/settings; passphrases in the clear; the old networks.json is imported once); the Mac's autorun runs `wifi auto`, which joins the strongest saved network in range, waits for the firmware's link-up event (`Device.Associated`) and an address, and ends with one line: `==> Wi-Fi: CONNECTED to SSID (saved in GODEEPDATA:godeep/godeep.db, table wifi_networks), address ...` or `==> Wi-Fi: NOT connected to SSID (...): why`. `make native` saves Omarchy's active network (tools/wifinet; `WIFI=0` skips). Every saved network at once: `wifi export` in godeep-hosted on Omarchy writes NetworkManager's Wi-Fi connections into the Mac's godeep.db (volume `MACDATA` = /mnt/godeepdata; docs/os/Settings.md), and `wifi import VOLUME[:PATH.db]` merges a carried database on the Mac. Host-tested format, choice and the NOT-connected line; never joined on the Mac (W2-W5 first; the 2026-12-04 boot's wlan0 stopped at the CLM download, ioctl 263 timed out) |
+| W5 | WPA2-PSK (firmware supplicant) | **ported 2026-12-05**: `sup_wpa` 1, 132-byte `brcmf_wsec_pmk_le` (flags 0, key_len 32), then the `join` iovar (`WLC_SET_SSID` is the fallback). Host-tested payload layouts and the IEEE PMK vector. Not tried against a real AP |
+| W6b | saved networks | **wired** (2026-12-03): `wifi save SSID PASS` or, from Omarchy, `bin/linux-arm64/wifinet` (`tools/wifinet`: the active NetworkManager connection) write the settings database `GODEEPDATA:godeep/godeep.db`, namespace `wifi.networks` (pkg/settings; passphrases in the clear; the old networks.json is imported once); the Mac's autorun runs `wifi auto`, which joins the strongest saved network in range, waits for the firmware's link-up event (`Device.Associated`) and an address, and ends with one line: `==> Wi-Fi: CONNECTED to SSID (saved in GODEEPDATA:godeep/godeep.db, table wifi_networks), address ...` or `==> Wi-Fi: NOT connected to SSID (...): why`. `make native` saves Omarchy's active network (tools/wifinet; `WIFI=0` skips). Every saved network at once: `wifi export` in godeep-hosted on Omarchy writes NetworkManager's Wi-Fi connections into the Mac's godeep.db (volume `MACDATA` = /mnt/godeepdata; docs/os/Settings.md), and `wifi import VOLUME[:PATH.db]` merges a carried database on the Mac. Host-tested format, choice and the NOT-connected line. The Mac's `godeep.db` decodes one saved network through `settings.Open` (SSID and passphrase length only). Never joined on the Mac: the 2026-12-04 boot stopped at the CLM download, ioctl 263, before the msgbuf port |
 | W6 | reconnect, `lsdev wlan0`, halt | **wired**: link-down retries the last join up to 3 times; halt sends `WLC_DOWN`. Not booted on the Mac |
 
 ## W0: what this Mac has
@@ -92,24 +92,25 @@ RID→SID slots running out; MSI vector alignment and reuse.
 
 ## W2–W5: `drivers/broadcom/brcmfmac` (2026-11-29)
 
-Ported from Linux brcmfmac (`pcie.c`, `msgbuf.c`, `fwil.h`) with Asahi's
-BCM4387 handling. Built and fake-tested (tests deleted 2026-12-02) against a register/TCM model
-(`brcmfmac_test.go`), including a `netdev.NIC` Send/Recv round trip:
+Ported from Linux v6.12 brcmfmac (`pcie.c`, `msgbuf.c`, `fwil.c`,
+`cfg80211.c`) with Asahi's BCM4387 handling. The ring, ioctl, event, and
+WPA2 join payloads are host-tested as plain bytes (`brcmfmac_test.go`).
+Nothing below has run on the chip since that port:
 
 - `chip.go`: backplane access through BAR0, chip ID, EROM core enumeration.
 - `nvram.go`: `PackNVRAM` for the `nvram.txt` that `make wififw` copies.
 - `boot.go`: firmware + NVRAM upload into TCM (BAR2), ARM core release,
   the SharedInfo handshake at the top of TCM, ring addresses published.
 - `msgbuf.go`: DMA rings, H2D doorbells, IOCTL request/response items.
-- `wifi.go`: `Ioctl`, iovars, `ReadMAC`, `Scan`, `Connect` (open or
-  WPA2-PSK via `DerivePMK`), `Disconnect`, and `netdev.NIC`.
+- `wifi.go` / `join.go`: `Ioctl`, iovars, `ReadMAC`, `Scan`, `Connect`
+  (open or WPA2-PSK: `sup_wpa`, the 132-byte PMK, the `join` iovar),
+  `Disconnect`, and `netdev.NIC`.
 
 The registered `Driver` (on `pciclass,028000`, which the PCI scan names
-`wlan0` for `14e4:4433`) now runs that path. Capability-by-capability
-status is in `drivers/broadcom/brcmfmac/README.md`. Still true: none of it
-has run on the Mac's chip. `enable pcie` has to come up first, and the
-image has to be rebuilt after `make wififw` or `lsdev wlan0` stays at
-"no firmware".
+`wlan0` for `14e4:4433`) runs that path. Capability-by-capability status
+is in `drivers/broadcom/brcmfmac/README.md`. Still true: the join has not
+run on the Mac's chip. The image has to contain the `make wififw` blobs
+or `lsdev wlan0` stays at "no firmware".
 
 Bluetooth on the same chip has its own driver, `drivers/broadcom/btbcm`
 (port of `hci_bcm4377.c`: HCI command/event/ACL rings), also fake-tested (tests deleted 2026-12-02)

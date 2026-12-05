@@ -58,15 +58,32 @@ type Device struct {
 	state         string
 
 	transID   uint16
-	nextPktID uint32
+	nextPktID atomic.Uint32
 	h2dCtrl   *Ring
 	d2hCtrl   *Ring
 	h2dRxPost *Ring
 	d2hRxCpl  *Ring
-	h2dTxFlow *Ring
 	d2hTxCpl  *Ring
 	rxSlots   map[uint32]*dma.Buffer
 	txSlots   map[uint32]*dma.Buffer
+	ioctlBufs map[uint32]*dma.Buffer
+	eventBufs map[uint32]*dma.Buffer
+	flows     map[[6]byte]*Ring
+	idxBuf    *dma.Buffer
+	scratch   *dma.Buffer
+	ringupd   *dma.Buffer
+	idxSize   int
+	idxStride uint32
+	flowW     uint32
+	flowR     uint32
+	maxFlow   int
+	nextFlow  uint16
+	rxDataOff uint32
+	mb0       uint32
+	mb1       uint32
+	assocOK   bool
+	eapOK     bool
+	logf      func(string, ...any)
 	rxFrames  atomic.Uint64
 	txFrames  atomic.Uint64
 }
@@ -191,6 +208,7 @@ func DriverWith(regs func(base uint64) mmio.Regs, calBlob func() []byte) dev.Dri
 			chip:  chip,
 			cores: cores,
 			state: "probed, booting firmware",
+			logf:  d.Logf,
 		}
 		defer svc.CloseRings()
 		fw, err := LoadFirmware()
@@ -252,13 +270,16 @@ func (w *Device) bringUp(ctx context.Context, fw Firmware, tcmSize uint64) error
 	if err := w.Boot(ctx, fw, tcmSize); err != nil {
 		return err
 	}
+	w.setState(fmt.Sprintf("firmware booted, downloading CLM (%d bytes)", len(fw.CLM)))
 	if err := w.LoadBlob(ctx, "clmload", BlobCLM, fw.CLM); err != nil {
 		return fmt.Errorf("brcmfmac: clm: %w", err)
 	}
+	w.setState(fmt.Sprintf("CLM loaded, downloading TxCap (%d bytes)", len(fw.TxCap)))
 	if err := w.LoadBlob(ctx, "txcapload", BlobTxCap, fw.TxCap); err != nil {
 		return fmt.Errorf("brcmfmac: txcap: %w", err)
 	}
 	// after CLM and TxCap, as Linux's brcmf_c_preinit_dcmds
+	w.setState(fmt.Sprintf("TxCap loaded, downloading calibration (%d bytes)", len(fw.Cal)))
 	if err := w.LoadBlob(ctx, "calload", BlobCLM, fw.Cal); err != nil {
 		return fmt.Errorf("brcmfmac: calibration: %w", err)
 	}
@@ -266,10 +287,25 @@ func (w *Device) bringUp(ctx context.Context, fw Firmware, tcmSize uint64) error
 	if err != nil {
 		return err
 	}
-	w.mu.Lock()
-	w.state = fmt.Sprintf("up %s, not associated", netHardware(mac))
-	w.mu.Unlock()
+	w.setState(fmt.Sprintf("MAC %s, preparing station", netHardware(mac)))
+	if err := w.prepareStation(ctx); err != nil {
+		return err
+	}
+	w.setState(fmt.Sprintf("up %s, not associated", netHardware(mac)))
 	return nil
+}
+
+func (w *Device) setState(s string) {
+	w.mu.Lock()
+	w.state = s
+	w.mu.Unlock()
+	w.log(s)
+}
+
+func (w *Device) log(format string, args ...any) {
+	if w.logf != nil {
+		w.logf(format, args...)
+	}
 }
 
 func netHardware(mac [6]byte) string {

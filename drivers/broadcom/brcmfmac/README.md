@@ -23,7 +23,9 @@ wifi leave
 ```
 
 A passphrase is WPA2-PSK. The driver derives the PMK (PBKDF2-HMAC-SHA1,
-4096 rounds) and hands it to the firmware supplicant. An empty passphrase
+4096 rounds), turns on the firmware supplicant (`sup_wpa`), and sends the
+PMK as Linux's 132-byte `brcmf_wsec_pmk_le` (flags 0). The join itself is
+the `join` iovar; `WLC_SET_SSID` is only the fallback. An empty passphrase
 joins an open network. `wifi leave` clears the saved join, so a later
 link-down does not reconnect. A link-down while a join is saved is retried
 up to three times. Halt sends `WLC_DOWN` and frees the DMA rings.
@@ -32,28 +34,28 @@ up to three times. Halt sends `WLC_DOWN` and frees the DMA rings.
 
 | Capability | Implementation | Status |
 |---|---|---|
-| PCI identity `14e4:4433`, class `028000` | `Driver` binds `pciclass,028000` and rejects any other vendor | Fake-tested (tests deleted 2026-12-02). The function is named `wlan0` |
-| Chip ID and AXI core enumeration | BAR0 backplane window, ChipCommon, EROM (`chip.go`) | Fake-tested (tests deleted 2026-12-02) against a register model |
-| NVRAM packing | `PackNVRAM`: strip comments, NUL-separate, length token (`nvram.go`) | Fake-tested (tests deleted 2026-12-02), including a local `fw/nvram.txt` when `make wififw` has been run |
-| Firmware image | `ParseTRX` plus a raw image, written into BAR2 (`brcmfmac.go`) | Fake-tested (tests deleted 2026-12-02) |
-| Boot | Hold the ARM core, upload firmware and NVRAM, release reset, wait for the SharedInfo pointer at the top of TCM (`boot.go`) | Fake-tested (tests deleted 2026-12-02) against a model that publishes SharedInfo when reset is released. Not run on the chip |
-| MsgBuf rings | H2D/D2H control, RX post, RX complete, TX flow, TX complete (`msgbuf.go`) | Fake-tested (tests deleted 2026-12-02) |
-| Ioctl / iovar | `Ioctl`, `GetVar`, `SetVar` on the control rings (`wifi.go`) | Fake-tested (tests deleted 2026-12-02) |
-| MAC address | `cur_etheraddr` after boot | Fake-tested (tests deleted 2026-12-02) against the model |
-| Scan | `WLC_SCAN`, 42-byte BSS records (`wifi.go`) | Fake-tested (tests deleted 2026-12-02) against that record layout. A real firmware scan-result buffer has not been confirmed |
-| Join, open or WPA2-PSK | `WLC_UP`, infra, `wsec`, `wpa_auth`, PMK, `WLC_SET_SSID` | Fake-tested (tests deleted 2026-12-02): the model records the SSID and the PMK. Not tried against an access point |
-| PMK | `DerivePMK`, PBKDF2-HMAC-SHA1 | Fake-tested (tests deleted 2026-12-02) against the IEEE 802.11i vector (`password` / `IEEE`) |
-| CLM and TxCap | Chunked `clmload` / `txcapload` iovars, 1024-byte pieces, begin/end flags, IEEE CRC (`clm.go`) | Fake-tested (tests deleted 2026-12-02) against the ioctl model. The iovar names and chunk header follow Linux `brcmfmac` and have not been confirmed on this firmware |
-| Ethernet data path | `netdev.NIC` `Send` / `Recv`, 1500-byte MTU, RX buffers reposted | Fake-tested (tests deleted 2026-12-02) as a loopback through the model |
-| Publish to the network stack | After a successful boot the service is the `Device`, which implements `netdev.NIC`. Without firmware the service is not a NIC, so `netd` does not bind to it | Fake-tested (tests deleted 2026-12-02) (the pre-boot service is not a NIC). DHCP on a real AP is not |
-| `wifi` command | `apps/sh/wificmd.go` | Fake-tested (tests deleted 2026-12-02) with a stand-in radio |
-| Link events and reconnect | D2H `MsgEvent` (`0x0c`): type at byte 8, status at byte 12. Link status 1 is up. Deauth and disassoc drop the link. Link-down retries the saved join up to 3 times (`events.go`) | Fake-tested (tests deleted 2026-12-02) against this record. The BCM4387 msgbuf event layout has not been confirmed on the chip |
+| PCI identity `14e4:4433`, class `028000` | `Driver` binds `pciclass,028000` and rejects any other vendor | The function is named `wlan0`. Not booted with this protocol |
+| Chip ID and AXI core enumeration | BAR0 backplane window, ChipCommon, EROM (`chip.go`) | Firmware upload has succeeded on earlier boots. Not rechecked since the msgbuf port |
+| NVRAM packing | `PackNVRAM`: strip comments, NUL-separate, length token (`nvram.go`) | Host-tested layout. Not booted since the port |
+| Firmware image | `ParseTRX` plus a raw image, written into BAR2 (`brcmfmac.go`) | Upload succeeded on an earlier boot. Not rechecked since the port |
+| Boot | Hold the ARM core, upload firmware and NVRAM, release reset, publish rings from shared RAM (`boot.go`) | Linux v6.12 ringmem, index, scratch, and mailbox doorbell. Host-tested layouts. Not booted |
+| MsgBuf rings | H2D control, H2D RX post, D2H control, D2H TX complete, D2H RX complete, then one TX flow ring per destination (`msgbuf.go`) | Host-tested item layouts. Not booted |
+| Ioctl / iovar | `Ioctl`, `GetVar`, `SetVar`. Completion type `0x0C`; response bytes in the posted buffer | Host-tested. The 2026-12-04 boot timed out on clmload (ioctl 263) before this layout |
+| MAC address | `cur_etheraddr` after boot | Not reached on the chip: the same boot died at CLM |
+| Scan | `WLC_SCAN`, 42-byte BSS records (`wifi.go`) | Record layout is this driver's. A firmware scan buffer has not been confirmed |
+| Join, open or WPA2-PSK | Station prep, then `wpa_auth` / `auth` / `wsec` / `sup_wpa`, a 132-byte PMK, the `join` iovar, `WLC_SET_SSID` as fallback (`join.go`) | Host-tested payloads. Not tried against an access point |
+| PMK | `DerivePMK`, PBKDF2-HMAC-SHA1 | Host-tested against the IEEE 802.11i vector (`password` / `IEEE`) |
+| CLM and TxCap | Chunked `clmload` / `txcapload` / `calload`, 1400-byte pieces, begin/end flags (`clm.go`) | Header matches Linux. Not confirmed on this firmware since the ioctl port |
+| Ethernet data path | `netdev.NIC` `Send` / `Recv`. `Send` returns not-associated until the join events. Flow ring per destination MAC | Item layouts host-tested. No frames on the air |
+| Publish to the network stack | After a successful boot the service is the `Device`, which implements `netdev.NIC`. Without firmware the service is not a NIC, so `netd` does not bind to it | DHCP on a real AP is not done |
+| `wifi` command | `apps/sh/wificmd.go`. `wifi auto` reads `wifi.networks` from `godeep.db` | The saved row decodes on the host. The over-the-air join is not booted |
+| Link events and reconnect | `WL_EVENT` (`0x0E`): the posted event buffer, Broadcom OUI, big-endian type and status. WPA2 is up on SET_SSID success and PSK_SUP status 6. Link-down retries the saved join up to 3 times (`events.go`) | Decoder host-tested. Not confirmed on BCM4387 |
 | Halt | `WLC_DOWN`, then the rings and RX/TX buffers are freed | Code path is in `serve`. Not observed on hardware |
 | Firmware in the image | `//go:embed fw` via `LoadFirmware`. Missing files are empty, not a build error | Builds with and without `fw/*.bin` |
 
 ## Not done
 
-- No native boot. The last Mac boots predate this driver, and `enable pcie` itself has not been confirmed on this machine (`docs/mac/WiFi.md`).
-- Nothing here has associated to an AP, completed a 4-way handshake outside the model, or received a DHCP lease over the air.
-- Scan results, the CLM/TxCap iovars, and the event record are the layouts this driver speaks. A first `lsdev wlan0` on the Mac is what will show which of those the firmware actually uses.
-- Bluetooth on the same chip is a different driver (`drivers/broadcom/btbcm`) and is still probe-only.
+- Not booted since the 2026-12-05 msgbuf and join port. The 2026-12-04 native log stopped at clmload ioctl 263.
+- Nothing here has associated to an AP, completed a 4-way handshake, or received a DHCP lease over the air.
+- A first `lsdev wlan0` on the Mac is what will show whether the firmware accepts the rings, the event mask, and the `join` iovar.
+- Bluetooth on the same chip is a different driver (`drivers/broadcom/btbcm`). Its BAR2 probe is still the uncoded fix.

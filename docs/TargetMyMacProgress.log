@@ -1217,3 +1217,6 @@ Wrote docs/mac/RadioDrivers.md: how Linux (brcmfmac FullMAC + cfg80211, hci_bcm4
 === 2026-12-04T23:53:06-0500 ===
 Read Asahi's published docs (SMC, APCIe, NVRAM, open-os interop, kernel config, M1 feature support) into docs/mac/RadioDrivers.md. The site has no brcmfmac or hci_bcm4377 source: Wi-Fi upstream in 6.1 and Bluetooth in 6.2, power is SMC gP0d before the functions enumerate, firmware is vendorfw/firmware.cpio plus the naming scheme their interop page links. The three driver mismatches stay uncoded.
 
+=== 2026-12-05T11:09:31-0500 ===
+Wi-Fi: msgbuf rings, ioctl completions, events, and the WPA2 join iovar now follow Linux v6.12. Host-tested as byte layouts. godeep.db decodes the saved network (SSID patrick-eero). Not booted; the 12-04 image still died at clmload ioctl 263. Bluetooth BAR2 is still uncoded.
+

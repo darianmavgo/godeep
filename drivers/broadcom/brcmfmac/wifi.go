@@ -16,27 +16,38 @@ import (
 
 // Broadcom FullMAC WLC IOCTL command codes (Linux brcmfmac/fwil.h).
 const (
-	WLC_UP           uint32 = 2
-	WLC_DOWN         uint32 = 3
-	WLC_SET_INFRA    uint32 = 20
-	WLC_SET_AUTH     uint32 = 22
-	WLC_SET_SSID     uint32 = 26
-	WLC_SCAN         uint32 = 50
-	WLC_DISASSOC     uint32 = 52
-	WLC_SET_WSEC     uint32 = 134
-	WLC_SET_WPA_AUTH uint32 = 165
-	WLC_GET_VAR      uint32 = 262
-	WLC_SET_VAR      uint32 = 263
-	WLC_SET_WSEC_PMK uint32 = 268
+	WLC_UP                    uint32 = 2
+	WLC_DOWN                  uint32 = 3
+	WLC_SET_INFRA             uint32 = 20
+	WLC_SET_AUTH              uint32 = 22
+	WLC_SET_SSID              uint32 = 26
+	WLC_SCAN                  uint32 = 50
+	WLC_DISASSOC              uint32 = 52
+	WLC_SET_PM                uint32 = 86
+	WLC_SET_WSEC              uint32 = 134
+	WLC_SET_WPA_AUTH          uint32 = 165
+	WLC_SET_SCAN_CHANNEL_TIME uint32 = 185
+	WLC_SET_SCAN_UNASSOC_TIME uint32 = 187
+	WLC_SET_FAKEFRAG          uint32 = 219
+	WLC_SET_SCAN_PASSIVE_TIME uint32 = 258
+	WLC_GET_VAR               uint32 = 262
+	WLC_SET_VAR               uint32 = 263
+	WLC_SET_WSEC_PMK          uint32 = 268
 
 	WSEC_NONE uint32 = 0
-	WSEC_AES  uint32 = 4
+	WSEC_AES  uint32 = 4 // AES_ENABLED
 
 	WPA_AUTH_DISABLED uint32 = 0
-	WPA_AUTH_WPA2_PSK uint32 = 0x80
+	WPA_AUTH_WPA2_PSK uint32 = 0x80 // WPA2_AUTH_PSK
+
+	// PM_OFF. The radio stays awake through the 4-way handshake.
+	pmOff uint32 = 0
 
 	rxBufSize = 2048
 )
+
+// errPMKTooLong is a PMK that does not fit brcmf_wsec_pmk_le.key.
+var errPMKTooLong = errors.New("brcmfmac: PMK longer than 128 bytes")
 
 // errNotJoined is a send attempted before the firmware has associated.
 // It is not netdev.ErrDown: the device is still the NIC, it just has no BSS yet.
@@ -81,19 +92,24 @@ func DerivePMK(passphrase, ssid string) [32]byte {
 	return pmk
 }
 
-// Ioctl sends a synchronous control-plane IOCTL request over H2D/D2H MsgBuf
-// control rings and returns the firmware response bytes.
+// Ioctl sends a synchronous control-plane IOCTL request over the H2D control
+// ring and returns the firmware response bytes. The response is in the
+// posted ioctl-response buffer named by the completion's request id, not
+// in the request buffer.
 func (w *Device) Ioctl(ctx context.Context, cmd uint32, payload []byte, outLen int) ([]byte, error) {
 	w.ioctlMu.Lock()
 	defer w.ioctlMu.Unlock()
+	return w.ioctlLocked(ctx, cmd, payload, outLen)
+}
 
+func (w *Device) ioctlLocked(ctx context.Context, cmd uint32, payload []byte, outLen int) ([]byte, error) {
 	if w.h2dCtrl == nil || w.d2hCtrl == nil || w.alloc == nil {
 		return nil, errors.New("brcmfmac: control rings not initialized")
 	}
-	bufLen := max(len(payload), outLen)
-	if bufLen < 64 {
-		bufLen = 64
+	if len(payload) > CtrlBufLen {
+		return nil, fmt.Errorf("brcmfmac: ioctl payload %d exceeds %d", len(payload), CtrlBufLen)
 	}
+	bufLen := max(len(payload), 64)
 	buf, err := w.alloc.Alloc(bufLen, 64)
 	if err != nil {
 		return nil, err
@@ -103,48 +119,97 @@ func (w *Device) Ioctl(ctx context.Context, cmd uint32, payload []byte, outLen i
 
 	w.transID++
 	tid := w.transID
-	req := IoctlReq{
-		IfIdx:      0,
-		Cmd:        cmd,
-		TransID:    tid,
-		InputLen:   uint16(len(payload)),
-		OutputLen:  uint16(outLen),
-		ReqBufAddr: buf.Bus,
+	outN := max(len(payload), outLen)
+	if outN > CtrlBufLen {
+		outN = CtrlBufLen
 	}
-	if err := w.h2dCtrl.Push(req.Marshal()); err != nil {
+	req := IoctlReq{
+		Cmd:       cmd,
+		TransID:   tid,
+		InputLen:  uint16(len(payload)),
+		OutputLen: uint16(outN),
+		BufAddr:   buf.Bus,
+	}
+	if err := w.push(w.h2dCtrl, req.Marshal(), true); err != nil {
 		return nil, err
 	}
-	w.ringDoorbell(H2D_RING_CTRL, w.h2dCtrl.WIdx)
 
 	ictx, cancel := context.WithTimeout(ctx, IoctlTimeout)
 	defer cancel()
+	var got []byte
+	err = w.waitCtrl(ictx, func(raw []byte) (bool, error) {
+		if raw[0] != MsgIoctlCmplt {
+			return false, nil
+		}
+		resp, perr := ParseIoctlResp(raw)
+		if perr != nil || resp.TransID != tid {
+			return false, nil
+		}
+		if resp.Status != 0 {
+			return true, fmt.Errorf("brcmfmac: ioctl %d failed: status %d", cmd, resp.Status)
+		}
+		var terr error
+		got, terr = w.takeIoctlResp(resp)
+		return true, terr
+	})
+	if err != nil {
+		return nil, fmt.Errorf("brcmfmac: ioctl %d: %w", cmd, err)
+	}
+	return got, nil
+}
+
+// waitCtrl pulls D2H control items until match is done. Events are
+// delivered along the way. The caller holds ioctlMu.
+func (w *Device) waitCtrl(ctx context.Context, match func(raw []byte) (bool, error)) error {
 	for {
-		if raw, ok := w.d2hCtrl.Pop(); ok {
+		if raw, ok := w.pull(w.d2hCtrl); ok {
 			if raw[0] == MsgEvent {
-				w.noteEvent(raw)
-				continue
+				w.deliverEvent(raw)
 			}
-			resp, err := ParseIoctlResp(raw)
-			if err != nil {
-				continue
+			done, err := match(raw)
+			if raw[0] == MsgIoctlCmplt && len(raw) >= 8 {
+				// The firmware filled this buffer. Put it back whether or not
+				// this waiter wanted the completion.
+				w.repostCtrl(MsgIoctlRespPost, binary.LittleEndian.Uint32(raw[4:]), w.ioctlBufs)
 			}
-			if resp.TransID != tid {
-				continue
+			if done || err != nil {
+				return err
 			}
-			if resp.Status != 0 {
-				return nil, fmt.Errorf("brcmfmac: ioctl %d failed: status %d", cmd, resp.Status)
-			}
-			n := min(int(resp.RespLen), len(buf.Bytes))
-			return append([]byte(nil), buf.Bytes[:n]...), nil
+			continue
 		}
 		t := time.NewTimer(time.Millisecond)
 		select {
 		case <-t.C:
-		case <-ictx.Done():
+		case <-ctx.Done():
 			t.Stop()
-			return nil, fmt.Errorf("brcmfmac: ioctl %d: %w", cmd, ictx.Err())
+			return ctx.Err()
 		}
 	}
+}
+
+func (w *Device) takeIoctlResp(resp IoctlResp) ([]byte, error) {
+	buf := w.ioctlBufs[resp.RequestID]
+	if buf == nil {
+		if resp.RespLen == 0 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("brcmfmac: ioctl response buffer %d missing", resp.RequestID)
+	}
+	n := int(resp.RespLen)
+	if n > len(buf.Bytes) {
+		n = len(buf.Bytes)
+	}
+	out := append([]byte(nil), buf.Bytes[:n]...)
+	clear(buf.Bytes[:n])
+	return out, nil
+}
+
+func (w *Device) repostCtrl(kind uint8, id uint32, slots map[uint32]*dma.Buffer) {
+	buf := slots[id]
+	if buf == nil || w.h2dCtrl == nil {
+		return
+	}
+	_ = w.push(w.h2dCtrl, ctrlPostItem(kind, id, buf.Bus, uint16(len(buf.Bytes))), true)
 }
 
 // GetVar reads a named firmware iovar (WLC_GET_VAR).
@@ -205,63 +270,138 @@ func (w *Device) Scan(ctx context.Context) ([]BSS, error) {
 	return out, nil
 }
 
+// setVarInt writes a little-endian int iovar (WLC_SET_VAR). On bsscfg 0
+// this is also what Linux's brcmf_fil_bsscfg_int_set sends.
+func (w *Device) setVarInt(ctx context.Context, name string, v uint32) error {
+	var b [4]byte
+	binary.LittleEndian.PutUint32(b[:], v)
+	return w.SetVar(ctx, name, b[:])
+}
+
+// cmdInt sends a firmware command with a 4-byte little-endian argument,
+// which is what brcmf_fil_cmd_int_set does.
+func (w *Device) cmdInt(ctx context.Context, cmd, v uint32) error {
+	var b [4]byte
+	binary.LittleEndian.PutUint32(b[:], v)
+	_, err := w.Ioctl(ctx, cmd, b[:], 0)
+	return err
+}
+
+// prepareStation is the station setup Linux does before the first connect:
+// radio up, infrastructure mode, power save off, scan dwells, the default
+// join preference, and the WCC event mask. It runs once from bringUp.
+func (w *Device) prepareStation(ctx context.Context) error {
+	steps := []struct {
+		name string
+		fn   func() error
+	}{
+		{"up", func() error { return w.cmdInt(ctx, WLC_UP, 0) }},
+		{"infra", func() error { return w.cmdInt(ctx, WLC_SET_INFRA, 1) }},
+		{"pm", func() error { return w.cmdInt(ctx, WLC_SET_PM, pmOff) }},
+		{"scan channel time", func() error { return w.cmdInt(ctx, WLC_SET_SCAN_CHANNEL_TIME, 40) }},
+		{"scan unassoc time", func() error { return w.cmdInt(ctx, WLC_SET_SCAN_UNASSOC_TIME, 40) }},
+		{"scan passive time", func() error { return w.cmdInt(ctx, WLC_SET_SCAN_PASSIVE_TIME, 120) }},
+		{"frameburst", func() error { return w.cmdInt(ctx, WLC_SET_FAKEFRAG, 1) }},
+		{"mpc", func() error { return w.setVarInt(ctx, "mpc", 1) }},
+		{"join_pref", func() error { return w.SetVar(ctx, "join_pref", encodeJoinPref()) }},
+		{"event_msgs", func() error { return w.SetVar(ctx, "event_msgs", wccEventMask()) }},
+	}
+	for _, s := range steps {
+		if err := s.fn(); err != nil {
+			return fmt.Errorf("brcmfmac: station %s: %w", s.name, err)
+		}
+	}
+	return nil
+}
+
 // Connect joins an 802.11 infrastructure network (open or WPA2-PSK).
+// The join target is recorded before the join command so a SET_SSID or
+// PSK_SUP event that arrives while that ioctl is completing still counts.
+// The link stays down until those events say the join finished.
 func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 	if len(ssid) == 0 || len(ssid) > 32 {
 		return fmt.Errorf("brcmfmac: invalid SSID length %d", len(ssid))
 	}
-	u32 := func(v uint32) []byte {
-		var b [4]byte
-		binary.LittleEndian.PutUint32(b[:], v)
-		return b[:]
-	}
-	if _, err := w.Ioctl(ctx, WLC_UP, nil, 0); err != nil {
-		return err
-	}
-	if _, err := w.Ioctl(ctx, WLC_SET_INFRA, u32(1), 0); err != nil {
-		return err
-	}
 	if passphrase != "" {
-		if _, err := w.Ioctl(ctx, WLC_SET_WSEC, u32(WSEC_AES), 0); err != nil {
-			return err
-		}
-		if _, err := w.Ioctl(ctx, WLC_SET_WPA_AUTH, u32(WPA_AUTH_WPA2_PSK), 0); err != nil {
+		if err := w.armWPA2(ctx); err != nil {
 			return err
 		}
 		pmk := DerivePMK(passphrase, ssid)
-		// wsec_pmk_t: [0:2] key_len (32), [2:4] flags (1=passphrase/pmk), [4:36] PMK.
-		var pmkReq [36]byte
-		binary.LittleEndian.PutUint16(pmkReq[0:], 32)
-		binary.LittleEndian.PutUint16(pmkReq[2:], 1)
-		copy(pmkReq[4:], pmk[:])
-		if _, err := w.Ioctl(ctx, WLC_SET_WSEC_PMK, pmkReq[:], 0); err != nil {
+		body, err := encodeWsecPMK(pmk[:])
+		if err != nil {
 			return err
 		}
-	} else {
-		if _, err := w.Ioctl(ctx, WLC_SET_WSEC, u32(WSEC_NONE), 0); err != nil {
+		if _, err := w.Ioctl(ctx, WLC_SET_WSEC_PMK, body, 0); err != nil {
 			return err
 		}
-		if _, err := w.Ioctl(ctx, WLC_SET_WPA_AUTH, u32(WPA_AUTH_DISABLED), 0); err != nil {
-			return err
-		}
-	}
-	// wlc_ssid_t: [0:4] len, [4:36] ssid bytes.
-	var ssidReq [36]byte
-	binary.LittleEndian.PutUint32(ssidReq[0:], uint32(len(ssid)))
-	copy(ssidReq[4:], ssid)
-	if _, err := w.Ioctl(ctx, WLC_SET_SSID, ssidReq[:], 0); err != nil {
+	} else if err := w.armOpen(ctx); err != nil {
 		return err
 	}
 	w.mu.Lock()
 	w.ssid = ssid
 	w.joinSSID = ssid
 	w.joinPass = passphrase
-	w.linkUp = true
-	w.associated = false // until the firmware's link-up event
+	w.linkUp = false
+	w.associated = false // until SET_SSID and, for WPA, PSK_SUP
+	w.assocOK = false
+	w.eapOK = false
 	w.rejoins = 0
-	w.state = fmt.Sprintf("connected to %q (%s)", ssid, net.HardwareAddr(w.mac[:]))
+	w.pendingRejoin = false
+	w.state = fmt.Sprintf("joining %q (%s)", ssid, net.HardwareAddr(w.mac[:]))
+	state := w.state
 	w.mu.Unlock()
+	w.log("%s", state)
+
+	if err := w.SetVar(ctx, "join", encodeExtJoin(ssid)); err != nil {
+		w.log("join iovar: %v; trying SET_SSID", err)
+		if _, err2 := w.Ioctl(ctx, WLC_SET_SSID, encodeSSID(ssid), 0); err2 != nil {
+			w.forgetJoin()
+			return err2
+		}
+	}
 	return nil
+}
+
+// armWPA2 enables the firmware's WPA2-PSK supplicant. The order matches
+// brcmf_cfg80211_connect: wpa version, open-system auth, AES, then the
+// AKM narrowed to WPA2-PSK, then sup_wpa.
+func (w *Device) armWPA2(ctx context.Context) error {
+	if err := w.setVarInt(ctx, "wpa_auth", WPA_AUTH_WPA2_PSK|wpa2AuthUnspecified); err != nil {
+		return err
+	}
+	if err := w.setVarInt(ctx, "auth", 0); err != nil {
+		return err
+	}
+	if err := w.setVarInt(ctx, "wsec", WSEC_AES); err != nil {
+		return err
+	}
+	if err := w.setVarInt(ctx, "wpa_auth", WPA_AUTH_WPA2_PSK); err != nil {
+		return err
+	}
+	return w.setVarInt(ctx, "sup_wpa", 1)
+}
+
+func (w *Device) armOpen(ctx context.Context) error {
+	if err := w.setVarInt(ctx, "wpa_auth", WPA_AUTH_DISABLED); err != nil {
+		return err
+	}
+	if err := w.setVarInt(ctx, "auth", 0); err != nil {
+		return err
+	}
+	return w.setVarInt(ctx, "wsec", WSEC_NONE)
+}
+
+func (w *Device) forgetJoin() {
+	w.mu.Lock()
+	w.joinSSID = ""
+	w.joinPass = ""
+	w.linkUp = false
+	w.associated = false
+	w.assocOK = false
+	w.eapOK = false
+	w.pendingRejoin = false
+	w.state = "join failed"
+	w.mu.Unlock()
 }
 
 // Disconnect leaves the current Wi-Fi network.
@@ -270,6 +410,8 @@ func (w *Device) Disconnect(ctx context.Context) error {
 	w.mu.Lock()
 	w.linkUp = false
 	w.associated = false
+	w.assocOK = false
+	w.eapOK = false
 	w.ssid = ""
 	w.joinSSID = ""
 	w.joinPass = ""
@@ -289,27 +431,22 @@ func (w *Device) postRXBuffers(alloc *dma.Allocator, count int) error {
 		w.txSlots = make(map[uint32]*dma.Buffer)
 	}
 	for i := 0; i < count; i++ {
-		if err := w.postOneRXLocked(alloc); err != nil {
+		if err := w.postOneRXLocked(alloc, false); err != nil {
 			return err
 		}
 	}
-	w.ringDoorbell(H2D_RING_RXPOST, w.h2dRxPost.WIdx)
+	w.ringBell()
 	return nil
 }
 
-func (w *Device) postOneRXLocked(alloc *dma.Allocator) error {
+func (w *Device) postOneRXLocked(alloc *dma.Allocator, bell bool) error {
 	buf, err := alloc.Alloc(rxBufSize, 64)
 	if err != nil {
 		return err
 	}
-	w.nextPktID++
-	id := w.nextPktID
-	item := make([]byte, H2DRxPostSize)
-	item[0] = MsgRxBufPost
-	binary.LittleEndian.PutUint32(item[8:], id)
-	binary.LittleEndian.PutUint16(item[12:], rxBufSize)
-	binary.LittleEndian.PutUint64(item[16:], buf.Bus)
-	if err := w.h2dRxPost.Push(item); err != nil {
+	id := w.allocPktID()
+	item := rxPostItem(id, buf.Bus, rxBufSize)
+	if err := w.push(w.h2dRxPost, item, bell); err != nil {
 		buf.Free()
 		return err
 	}
@@ -364,56 +501,143 @@ func (w *Device) Snapshot() WiFiSnap {
 // MTU implements netdev.NIC.
 func (w *Device) MTU() int { return 1500 }
 
-// Send implements netdev.NIC by posting an Ethernet frame to the H2D TX flow ring.
+// Send implements netdev.NIC by posting an Ethernet frame on a TX flow ring.
+// The ring for the frame's destination is opened on first use.
 func (w *Device) Send(ctx context.Context, frame []byte) error {
 	w.mu.Lock()
-	if !w.booted || w.h2dTxFlow == nil || w.alloc == nil {
-		w.mu.Unlock()
+	booted, up := w.booted, w.linkUp
+	mac := w.mac
+	w.mu.Unlock()
+	if !booted || w.alloc == nil {
 		return netdev.ErrDown
 	}
-	if !w.linkUp {
-		w.mu.Unlock()
+	if !up {
 		return errNotJoined
 	}
-	// Reclaim completed TX slots first.
-	for w.d2hTxCpl != nil {
-		raw, ok := w.d2hTxCpl.Pop()
-		if !ok {
-			break
-		}
-		if raw[0] == MsgTxStatus {
-			pktID := binary.LittleEndian.Uint32(raw[8:])
-			if b, ok := w.txSlots[pktID]; ok {
-				b.Free()
-				delete(w.txSlots, pktID)
-			}
-		}
+	if len(frame) < 14 {
+		return errors.New("brcmfmac: short ethernet frame")
 	}
+	var da [6]byte
+	copy(da[:], frame[:6])
+	ring, err := w.flowFor(ctx, mac, da)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.reclaimTX()
 	buf, err := w.alloc.Alloc(max(len(frame), 64), 64)
 	if err != nil {
-		w.mu.Unlock()
 		return err
 	}
 	copy(buf.Bytes, frame)
-	w.nextPktID++
-	id := w.nextPktID
-	item := make([]byte, 48)
-	item[0] = MsgTxPost
-	binary.LittleEndian.PutUint32(item[8:], id)
-	binary.LittleEndian.PutUint16(item[12:], uint16(len(frame)))
-	binary.LittleEndian.PutUint64(item[24:], buf.Bus)
-	if err := w.h2dTxFlow.Push(item); err != nil {
+	id := w.allocPktID()
+	item, err := txPostItem(id, 0, frame, buf.Bus+14)
+	if err != nil {
 		buf.Free()
-		w.mu.Unlock()
 		return err
+	}
+	if err := w.push(ring, item, true); err != nil {
+		buf.Free()
+		return err
+	}
+	if w.txSlots == nil {
+		w.txSlots = map[uint32]*dma.Buffer{}
 	}
 	w.txSlots[id] = buf
 	w.txFrames.Add(1)
-	widx := w.h2dTxFlow.WIdx
+	return nil
+}
+
+func (w *Device) reclaimTX() {
+	for {
+		raw, ok := w.pull(w.d2hTxCpl)
+		if !ok {
+			return
+		}
+		if raw[0] != MsgTxStatus || len(raw) < 8 {
+			continue
+		}
+		// Linux stores pktid+1 in request_id and subtracts 1 on completion.
+		pktID := binary.LittleEndian.Uint32(raw[4:]) - 1
+		if b, ok := w.txSlots[pktID]; ok {
+			b.Free()
+			delete(w.txSlots, pktID)
+		}
+	}
+}
+
+// flowFor returns the TX flow ring for da, creating it if the firmware has
+// not been asked yet. Creation uses the control ring, so it takes ioctlMu
+// and must not run while w.mu is held.
+func (w *Device) flowFor(ctx context.Context, sa, da [6]byte) (*Ring, error) {
+	w.mu.Lock()
+	if w.flows != nil {
+		if r := w.flows[da]; r != nil {
+			w.mu.Unlock()
+			return r, nil
+		}
+	}
 	w.mu.Unlock()
 
-	w.ringDoorbell(H2D_RING_TXFLOW, widx)
-	return nil
+	w.ioctlMu.Lock()
+	defer w.ioctlMu.Unlock()
+	w.mu.Lock()
+	if w.flows != nil {
+		if r := w.flows[da]; r != nil {
+			w.mu.Unlock()
+			return r, nil
+		}
+	}
+	if int(w.nextFlow) >= w.maxFlow {
+		w.mu.Unlock()
+		return nil, errors.New("brcmfmac: no free TX flow ring")
+	}
+	id := w.nextFlow
+	w.mu.Unlock()
+
+	ring, err := NewRing(w.alloc, TxFlowItemSize, 512)
+	if err != nil {
+		return nil, err
+	}
+	ring.H2D = true
+	ring.WOff = w.flowW + uint32(id)*w.idxStride
+	ring.ROff = w.flowR + uint32(id)*w.idxStride
+	item := flowCreateItem(id, sa, da, 512, TxFlowItemSize, ring.Buf.Bus)
+	if err := w.push(w.h2dCtrl, item, true); err != nil {
+		ring.Free()
+		return nil, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, IoctlTimeout)
+	defer cancel()
+	var status int16 = -1
+	err = w.waitCtrl(cctx, func(raw []byte) (bool, error) {
+		if raw[0] != MsgFlowCreateCpl || len(raw) < 12 {
+			return false, nil
+		}
+		got := binary.LittleEndian.Uint16(raw[10:])
+		if got != id+2 {
+			return false, nil
+		}
+		status = int16(binary.LittleEndian.Uint16(raw[8:]))
+		return true, nil
+	})
+	if err != nil {
+		ring.Free()
+		return nil, fmt.Errorf("brcmfmac: flow ring: %w", err)
+	}
+	if status != 0 {
+		ring.Free()
+		return nil, fmt.Errorf("brcmfmac: flow ring create status %d", status)
+	}
+	w.mu.Lock()
+	if w.flows == nil {
+		w.flows = map[[6]byte]*Ring{}
+	}
+	w.flows[da] = ring
+	w.nextFlow++
+	w.mu.Unlock()
+	return ring, nil
 }
 
 // Recv implements netdev.NIC by polling D2H RX completions and reposting buffers.
@@ -424,10 +648,13 @@ func (w *Device) Recv(ctx context.Context) ([]byte, error) {
 			w.mu.Unlock()
 			return nil, netdev.ErrDown
 		}
-		if raw, ok := w.d2hRxCpl.Pop(); ok && raw[0] == MsgRxComplete {
-			pktID := binary.LittleEndian.Uint32(raw[8:])
-			dataLen := int(binary.LittleEndian.Uint16(raw[12:]))
-			dataOff := int(binary.LittleEndian.Uint16(raw[14:]))
+		if raw, ok := w.pull(w.d2hRxCpl); ok && raw[0] == MsgRxComplete && len(raw) >= 18 {
+			pktID := binary.LittleEndian.Uint32(raw[4:])
+			dataLen := int(binary.LittleEndian.Uint16(raw[14:]))
+			dataOff := int(binary.LittleEndian.Uint16(raw[16:]))
+			if dataOff == 0 {
+				dataOff = int(w.rxDataOff)
+			}
 			if buf, exists := w.rxSlots[pktID]; exists {
 				delete(w.rxSlots, pktID)
 				var frame []byte
@@ -436,10 +663,8 @@ func (w *Device) Recv(ctx context.Context) ([]byte, error) {
 					w.rxFrames.Add(1)
 				}
 				buf.Free()
-				_ = w.postOneRXLocked(w.alloc)
-				widx := w.h2dRxPost.WIdx
+				_ = w.postOneRXLocked(w.alloc, true)
 				w.mu.Unlock()
-				w.ringDoorbell(H2D_RING_RXPOST, widx)
 				if len(frame) > 0 {
 					return frame, nil
 				}

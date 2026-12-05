@@ -3,17 +3,29 @@ package brcmfmac
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"time"
 )
 
-// Firmware event types carried in a D2H MsgEvent item (brcmfmac fweh.h).
-// The record this driver parses is 8 bytes into the control-ring item:
-// event type at byte 8, status at byte 12. Link status 1 is up, 0 is down.
+// Firmware event codes (Linux brcmfmac/fweh.h). The bytes live in the posted
+// event buffer, after an Ethernet header and Broadcom's vendor header.
+// A WPA join is up when SET_SSID succeeds and PSK_SUP reports the 4-way
+// handshake complete. An open join is up on SET_SSID alone.
 const (
-	EventLink     uint32 = 16
-	EventDeauth   uint32 = 5
-	EventDisassoc uint32 = 11
+	EventSetSSID     uint32 = 0
+	EventDeauth      uint32 = 5
+	EventDeauthInd   uint32 = 6
+	EventDisassoc    uint32 = 11
+	EventDisassocInd uint32 = 12
+	EventLink        uint32 = 16
+	EventPSKSup      uint32 = 46
+
+	EventStatusSuccess    uint32 = 0
+	EventStatusNoNetworks uint32 = 3
+	EventFwsupCompleted   uint32 = 6
+	EventFwsupTimeout     uint32 = 7
+	EventFlagLink         uint16 = 0x01
 
 	maxRejoins = 3
 )
@@ -21,17 +33,32 @@ const (
 // Event is one firmware link notification.
 type Event struct {
 	Type   uint32
-	Status uint16
+	Status uint32
+	Reason uint32
+	Flags  uint16
 }
 
-// ParseEvent decodes a D2H control item of type MsgEvent.
-func ParseEvent(b []byte) (Event, error) {
-	if len(b) < 14 || b[0] != MsgEvent {
-		return Event{}, fmt.Errorf("brcmfmac: not an event")
+// ParseFirmwareEvent decodes a Broadcom event packet (fweh.h brcmf_event).
+// b starts at the Ethernet header, after any rx_dataoffset prefix.
+func ParseFirmwareEvent(b []byte) (Event, error) {
+	const (
+		oui    = 19
+		flags  = 26
+		typ    = 28
+		status = 32
+		reason = 36
+	)
+	if len(b) < reason+4 {
+		return Event{}, fmt.Errorf("brcmfmac: short event (%d)", len(b))
+	}
+	if b[oui] != 0x00 || b[oui+1] != 0x10 || b[oui+2] != 0x18 {
+		return Event{}, errors.New("brcmfmac: event packet has no Broadcom OUI")
 	}
 	return Event{
-		Type:   binary.LittleEndian.Uint32(b[8:]),
-		Status: binary.LittleEndian.Uint16(b[12:]),
+		Flags:  binary.BigEndian.Uint16(b[flags:]),
+		Type:   binary.BigEndian.Uint32(b[typ:]),
+		Status: binary.BigEndian.Uint32(b[status:]),
+		Reason: binary.BigEndian.Uint32(b[reason:]),
 	}, nil
 }
 
@@ -60,54 +87,102 @@ func (w *Device) serve(ctx context.Context) error {
 }
 
 func (w *Device) drainEvents() {
+	w.ioctlMu.Lock()
+	defer w.ioctlMu.Unlock()
 	for {
-		w.ioctlMu.Lock()
-		if w.d2hCtrl == nil {
-			w.ioctlMu.Unlock()
+		raw, ok := w.pull(w.d2hCtrl)
+		if !ok {
 			return
 		}
-		raw, ok := w.d2hCtrl.Peek()
-		if !ok || raw[0] != MsgEvent {
-			w.ioctlMu.Unlock()
-			return
+		if len(raw) == 0 {
+			continue
 		}
-		raw, _ = w.d2hCtrl.Pop()
-		w.ioctlMu.Unlock()
-		w.noteEvent(raw)
+		switch raw[0] {
+		case MsgEvent:
+			w.deliverEvent(raw)
+		case MsgIoctlCmplt:
+			if len(raw) >= 8 {
+				w.repostCtrl(MsgIoctlRespPost, binary.LittleEndian.Uint32(raw[4:]), w.ioctlBufs)
+			}
+		}
 	}
 }
 
-func (w *Device) noteEvent(raw []byte) {
-	ev, err := ParseEvent(raw)
-	if err != nil {
+// deliverEvent reads the posted event buffer named by the ring item and
+// reposts it. The caller holds ioctlMu.
+func (w *Device) deliverEvent(raw []byte) {
+	if len(raw) < 14 {
 		return
 	}
-	up := ev.Status == 1
+	id := binary.LittleEndian.Uint32(raw[4:])
+	n := int(binary.LittleEndian.Uint16(raw[12:]))
+	buf := w.eventBufs[id]
+	if buf == nil {
+		return
+	}
+	payload := buf.Bytes
+	if off := int(w.rxDataOff); off > 0 && off < len(payload) {
+		payload = payload[off:]
+	}
+	if n > 0 && n < len(payload) {
+		payload = payload[:n]
+	}
+	ev, err := ParseFirmwareEvent(payload)
+	clear(buf.Bytes)
+	w.repostCtrl(MsgEventPost, id, w.eventBufs)
+	if err != nil {
+		w.log("event: %v", err)
+		return
+	}
+	w.applyEvent(ev)
+}
+
+func (w *Device) applyEvent(ev Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch ev.Type {
-	case EventLink:
-		w.linkUp = up
-		w.associated = up
-		if up {
-			w.rejoins = 0
-			w.pendingRejoin = false
-			if w.ssid != "" {
-				w.state = fmt.Sprintf("connected to %q (%s)", w.ssid, netHardware(w.mac))
-			}
+	case EventSetSSID:
+		if ev.Status == EventStatusSuccess {
+			w.assocOK = true
 		} else {
-			w.state = "link down"
-			if w.joinSSID != "" && w.rejoins < maxRejoins {
-				w.pendingRejoin = true
-			}
+			w.dropLink()
+			return
 		}
-	case EventDeauth, EventDisassoc:
-		w.linkUp = false
-		w.associated = false
-		w.state = "link down"
-		if w.joinSSID != "" && w.rejoins < maxRejoins {
-			w.pendingRejoin = true
+	case EventPSKSup:
+		if ev.Status == EventFwsupCompleted {
+			w.eapOK = true
+		} else if ev.Status == EventFwsupTimeout {
+			w.dropLink()
+			return
 		}
+	case EventDeauth, EventDeauthInd, EventDisassoc, EventDisassocInd:
+		w.dropLink()
+		return
+	case EventLink:
+		if ev.Flags&EventFlagLink == 0 || ev.Status == EventStatusNoNetworks {
+			w.dropLink()
+			return
+		}
+	}
+	if w.assocOK && (w.joinPass == "" || w.eapOK) {
+		w.linkUp = true
+		w.associated = true
+		w.rejoins = 0
+		w.pendingRejoin = false
+		if w.ssid != "" {
+			w.state = fmt.Sprintf("connected to %q (%s)", w.ssid, netHardware(w.mac))
+		}
+	}
+}
+
+func (w *Device) dropLink() {
+	w.linkUp = false
+	w.associated = false
+	w.assocOK = false
+	w.eapOK = false
+	w.state = "link down"
+	if w.joinSSID != "" && w.rejoins < maxRejoins {
+		w.pendingRejoin = true
 	}
 }
 
