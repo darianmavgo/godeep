@@ -1,0 +1,355 @@
+// Package tailscale integrates Tailscale into godeep: a capability-based
+// Service managing a tailnet node, VFS-backed state persistence
+// (GODEEPDATA:/tailscale/ with ram: fallback), and a cap.Net Router that
+// transparently routes tailnet IPs (100.64.0.0/10, fd7a:115c:a1e0::/48)
+// and MagicDNS names (*.ts.net) over Tailscale.
+package tailscale
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/kernel/vfs"
+)
+
+var (
+	// ErrNotRunning is returned when an operation requires an active tailnet.
+	ErrNotRunning = errors.New("tailscale is not running (run: tailscale up)")
+	// ErrAlreadyRunning is returned when Up is called while already running.
+	ErrAlreadyRunning = errors.New("tailscale is already running")
+	// ErrUnsupported is returned on builds where tsnet is not available.
+	ErrUnsupported = errors.New("tailscale tsnet backend is not yet supported on GOOS=godeep")
+)
+
+var (
+	// TailscaleIPv4Prefix is the CGNAT range used by Tailscale (100.64.0.0/10).
+	TailscaleIPv4Prefix = netip.MustParsePrefix("100.64.0.0/10")
+	// TailscaleIPv6Prefix is the ULA range used by Tailscale (fd7a:115c:a1e0::/48).
+	TailscaleIPv6Prefix = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
+)
+
+// IsTailnetIP reports whether addr is in Tailscale's IPv4 CGNAT or IPv6 ULA range.
+func IsTailnetIP(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsValid() {
+		return false
+	}
+	return TailscaleIPv4Prefix.Contains(addr) || TailscaleIPv6Prefix.Contains(addr)
+}
+
+// Config configures a Tailscale node brought up via Service.Up.
+type Config struct {
+	Hostname   string // default "godeep"
+	AuthKey    string // optional tskey-auth-...
+	ControlURL string // optional custom control server (e.g. Headscale)
+	Ephemeral  bool
+	Logf       func(format string, args ...any)
+}
+
+// Peer describes a node on the tailnet.
+type Peer struct {
+	HostName string
+	DNSName  string
+	IPs      []netip.Addr
+	Online   bool
+	OS       string
+}
+
+// Status is a snapshot of the local Tailscale node and its peers.
+type Status struct {
+	BackendState string
+	AuthURL      string
+	Self         Peer
+	MagicDNSSuf  string
+	Peers        []Peer
+}
+
+// PingResult is the outcome of a Tailscale ping.
+type PingResult struct {
+	IP       netip.Addr
+	NodeName string
+	Latency  time.Duration
+	Direct   bool
+	DERP     string
+}
+
+// backend is the platform-specific Tailscale engine (tsnet on !godeep).
+type backend interface {
+	Up(ctx context.Context, cfg Config, fs *vfs.NS, log io.Writer) error
+	Down() error
+	Status(ctx context.Context) (Status, error)
+	Dial(ctx context.Context, network, addr string) (net.Conn, error)
+	Listen(ctx context.Context, network, addr string) (net.Listener, error)
+	Ping(ctx context.Context, target string) (PingResult, error)
+	IPs() (v4, v6 netip.Addr)
+}
+
+// Service owns the lifecycle of godeep's Tailscale node.
+// It is safe for concurrent use and passed as a capability (no globals).
+type Service struct {
+	fs  *vfs.NS
+	log io.Writer
+
+	mu        sync.RWMutex
+	b         backend
+	up        bool
+	upCh      chan struct{} // closed while up; replaced on Down
+	magicSuf  string
+	peerHosts map[string]netip.Addr
+}
+
+// NewService creates a stopped Tailscale Service backed by fs for state persistence.
+func NewService(fs *vfs.NS, log io.Writer) *Service {
+	if log == nil {
+		log = io.Discard
+	}
+	return &Service{
+		fs:        fs,
+		log:       log,
+		upCh:      make(chan struct{}),
+		peerHosts: make(map[string]netip.Addr),
+	}
+}
+
+// Up starts the Tailscale node with cfg and blocks until it is connected
+// or ctx is canceled.
+func (s *Service) Up(ctx context.Context, cfg Config) error {
+	if cfg.Hostname == "" {
+		cfg.Hostname = "godeep"
+	}
+	s.mu.Lock()
+	if s.up {
+		s.mu.Unlock()
+		return ErrAlreadyRunning
+	}
+	b, err := newBackend()
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.b = b
+	s.mu.Unlock()
+
+	if err := b.Up(ctx, cfg, s.fs, s.log); err != nil {
+		_ = b.Down()
+		s.mu.Lock()
+		if s.b == b {
+			s.b = nil
+		}
+		s.mu.Unlock()
+		return err
+	}
+
+	st, _ := b.Status(ctx)
+	s.mu.Lock()
+	s.up = true
+	s.updatePeersLocked(st)
+	close(s.upCh)
+	s.mu.Unlock()
+	return nil
+}
+
+// Down stops the Tailscale node and closes all tailnet listeners.
+func (s *Service) Down() error {
+	s.mu.Lock()
+	b := s.b
+	wasUp := s.up
+	s.b = nil
+	s.up = false
+	s.magicSuf = ""
+	s.peerHosts = make(map[string]netip.Addr)
+	if wasUp {
+		s.upCh = make(chan struct{})
+	}
+	s.mu.Unlock()
+
+	if b == nil {
+		return ErrNotRunning
+	}
+	return b.Down()
+}
+
+// Running reports whether the Tailscale node is currently up.
+func (s *Service) Running() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.up
+}
+
+// WaitUp blocks until Tailscale is up or ctx is canceled.
+func (s *Service) WaitUp(ctx context.Context) error {
+	s.mu.RLock()
+	ch := s.upCh
+	s.mu.RUnlock()
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Status returns the current tailnet status and refreshes cached peer names.
+func (s *Service) Status(ctx context.Context) (Status, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return Status{}, ErrNotRunning
+	}
+	st, err := b.Status(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	s.mu.Lock()
+	if s.b == b {
+		s.updatePeersLocked(st)
+	}
+	s.mu.Unlock()
+	return st, nil
+}
+
+// IPs returns the node's Tailscale IPv4 and IPv6 addresses.
+func (s *Service) IPs() (v4, v6 netip.Addr, ok bool) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return netip.Addr{}, netip.Addr{}, false
+	}
+	v4, v6 = b.IPs()
+	return v4, v6, v4.IsValid() || v6.IsValid()
+}
+
+// Dial connects to addr over the tailnet.
+func (s *Service) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return nil, ErrNotRunning
+	}
+	return b.Dial(ctx, network, addr)
+}
+
+// Listen opens a listener on the tailnet (e.g. ":22" for sshd).
+func (s *Service) Listen(ctx context.Context, network, addr string) (net.Listener, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return nil, ErrNotRunning
+	}
+	return b.Listen(ctx, network, addr)
+}
+
+// Ping sends a Tailscale ping to target (IP or peer name).
+func (s *Service) Ping(ctx context.Context, target string) (PingResult, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return PingResult{}, ErrNotRunning
+	}
+	return b.Ping(ctx, target)
+}
+
+// IsTailnetHost reports whether host should be routed through Tailscale:
+// a Tailscale IP, a *.ts.net name, a name matching the tailnet's MagicDNS
+// suffix, or a known peer short hostname.
+func (s *Service) IsTailnetHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return IsTailnetIP(ip)
+	}
+	if strings.HasSuffix(host, ".ts.net") {
+		return true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.up {
+		return false
+	}
+	if s.magicSuf != "" && strings.HasSuffix(host, "."+s.magicSuf) {
+		return true
+	}
+	_, ok := s.peerHosts[host]
+	return ok
+}
+
+// LookupPeer resolves a known tailnet peer name (short or FQDN) to its IP.
+func (s *Service) LookupPeer(name string) (netip.Addr, bool) {
+	key := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ip, ok := s.peerHosts[key]
+	return ip, ok
+}
+
+func (s *Service) updatePeersLocked(st Status) {
+	s.magicSuf = strings.TrimSuffix(strings.ToLower(st.MagicDNSSuf), ".")
+	m := make(map[string]netip.Addr, len(st.Peers)*2+2)
+	add := func(p Peer) {
+		if len(p.IPs) == 0 {
+			return
+		}
+		ip := p.IPs[0]
+		if p.HostName != "" {
+			m[strings.ToLower(p.HostName)] = ip
+		}
+		if p.DNSName != "" {
+			fqdn := strings.TrimSuffix(strings.ToLower(p.DNSName), ".")
+			m[fqdn] = ip
+			if short, _, ok := strings.Cut(fqdn, "."); ok && short != "" {
+				m[short] = ip
+			}
+		}
+	}
+	add(st.Self)
+	for _, p := range st.Peers {
+		add(p)
+	}
+	s.peerHosts = m
+}
+
+// FormatStatus formats st as a human-readable table for the CLI.
+func FormatStatus(st Status) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "State: %s\n", st.BackendState)
+	if st.AuthURL != "" {
+		fmt.Fprintf(&b, "AuthURL: %s\n", st.AuthURL)
+	}
+	if len(st.Self.IPs) > 0 {
+		fmt.Fprintf(&b, "Self:  %-16s %-24s %s\n", st.Self.IPs[0], st.Self.HostName, st.Self.DNSName)
+	}
+	if len(st.Peers) > 0 {
+		fmt.Fprintf(&b, "\nPeers (%d):\n", len(st.Peers))
+		for _, p := range st.Peers {
+			ip := "-"
+			if len(p.IPs) > 0 {
+				ip = p.IPs[0].String()
+			}
+			state := "offline"
+			if p.Online {
+				state = "online"
+			}
+			fmt.Fprintf(&b, "  %-16s %-24s %-8s %s\n", ip, p.HostName, state, p.OS)
+		}
+	}
+	return b.String()
+}
