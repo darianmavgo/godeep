@@ -70,7 +70,7 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings cache clear NS           empty cache namespace NS`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth"
+const settingsViews = "namespaces, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, focus_block, focus_allow, focus_session"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)

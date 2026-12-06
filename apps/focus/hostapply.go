@@ -1,0 +1,121 @@
+//go:build !godeep
+
+package focus
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+)
+
+// hostsMu keeps focusd and the shell from rewriting the hosts file at once.
+var hostsMu sync.Mutex
+
+// SyncHost makes the operating system's hosts file match the policy.
+// An inactive policy removes focus's section. A permission failure is
+// returned with the path; the caller still enforces the block inside godeep.
+// An unchanged file returns an empty message.
+func SyncHost(ctx context.Context, p Policy) (string, error) {
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+	names := HostNames(p)
+	path := hostsPath()
+	changed, err := writeHosts(path, names)
+	if err != nil && os.IsPermission(err) {
+		changed, err = elevateHosts(ctx, path, names)
+	}
+	if err != nil {
+		return "", fmt.Errorf("host file %s: %w (godeep's own network still enforces the block; system browsers need root on Linux and macOS, or an Administrator prompt on Windows)", path, err)
+	}
+	if !changed {
+		return "", nil
+	}
+	note := flushDNS(ctx)
+	if len(names) == 0 {
+		return "cleared " + path + note, nil
+	}
+	msg := fmt.Sprintf("%d names in %s%s", len(names), path, note)
+	if ips := AddressBlocks(p); len(ips) > 0 {
+		msg += "; addresses stay blocked in godeep's network (" + join(ips) + ")"
+	}
+	return msg, nil
+}
+
+func join(ss []string) string {
+	out := ss[0]
+	for _, s := range ss[1:] {
+		out += ", " + s
+	}
+	return out
+}
+
+// HostNote describes the hosts file for `focus` with no arguments.
+func HostNote() string {
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+	path := hostsPath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Sprintf("host file %s: %v", path, err)
+	}
+	n := SectionNames(string(b))
+	if len(n) == 0 {
+		return "host file " + path + ": no focus section"
+	}
+	return fmt.Sprintf("host file %s: %d names", path, len(n))
+}
+
+func writeHosts(path string, names []string) (bool, error) {
+	prev, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	next := RewriteHosts(string(prev), names)
+	if string(prev) == next {
+		return false, nil
+	}
+	mode := os.FileMode(0o644)
+	if err == nil {
+		if info, serr := os.Stat(path); serr == nil {
+			mode = info.Mode().Perm()
+		}
+	}
+	if err := writeAtomic(path, []byte(next), mode); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".godeep-focus-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_, werr := f.Write(data)
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		os.Remove(name)
+		if werr != nil {
+			return werr
+		}
+		return cerr
+	}
+	if mode == 0 {
+		mode = 0o644
+	}
+	os.Chmod(name, mode)
+	if err := os.Rename(name, path); err == nil {
+		return nil
+	}
+	if rerr := os.Remove(path); rerr == nil {
+		if err := os.Rename(name, path); err == nil {
+			return nil
+		}
+	}
+	os.Remove(name)
+	return os.WriteFile(path, data, mode)
+}

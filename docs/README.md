@@ -70,6 +70,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`research/GoDeepQandA.md`](research/GoDeepQandA.md) | Q&A: Apple Silicon firmware and RTKit, scheduling, self-hosting Go |
 | [`research/TinyGoAssessment.md`](research/TinyGoAssessment.md) | The godeep Go fork vs TinyGo |
 | [`research/XNUPort.md`](research/XNUPort.md) | What would differ had godeep started as an XNU-to-Go port |
+| [`research/GoToolchainAsOS.md`](research/GoToolchainAsOS.md) | Go toolchain, std library and runtime used as OS capabilities: an index, then each idea under done, fits, or conflicts |
 | [`research/storage-safety-layers.html`](research/storage-safety-layers.html) | Storage safety layers across OS and runtime stacks |
 
 ## Component READMEs & Agent Skills

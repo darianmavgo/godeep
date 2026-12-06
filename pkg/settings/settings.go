@@ -12,6 +12,9 @@
 //	dev build variables      dev.build           dev_build         cmd/godev (godev config, godev vars)
 //	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/godev (godev keys, godev ssh)
 //	Claude CLI OAuth         claude              claude_auth       key oauth (the view has no tokens)
+//	site blocker lists       focus.block         focus_block       apps/focus (shell: focus)
+//	                         focus.allow         focus_allow
+//	                         focus.session       focus_session     key current: start and end
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
@@ -68,6 +71,9 @@ const (
 	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
 	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
 	Claude         = "claude"          // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
+	FocusBlock     = "focus.block"     // key: host name; value: the same name. Shell: focus block
+	FocusAllow     = "focus.allow"     // key: host name that stays reachable while a block is on
+	FocusSession   = "focus.session"   // key current: when the block started and when it ends
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -149,6 +155,19 @@ var migrations = []string{
 			json_extract(value, '$.expiresAt') AS expires_at,
 			updated
 		FROM settings WHERE ns = 'claude' AND key = 'oauth';`,
+	// 5: the site blocker's lists and the timer (apps/focus, shell `focus`).
+	`DROP VIEW IF EXISTS focus_block;
+	CREATE VIEW focus_block AS
+		SELECT key AS host, updated FROM settings WHERE ns = 'focus.block';
+	DROP VIEW IF EXISTS focus_allow;
+	CREATE VIEW focus_allow AS
+		SELECT key AS host, updated FROM settings WHERE ns = 'focus.allow';
+	DROP VIEW IF EXISTS focus_session;
+	CREATE VIEW focus_session AS
+		SELECT json_extract(value, '$.start') AS start,
+			json_extract(value, '$.end') AS end,
+			updated
+		FROM settings WHERE ns = 'focus.session' AND key = 'current';`,
 }
 
 // SchemaVersion is the user_version this godeep writes.

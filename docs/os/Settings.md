@@ -12,6 +12,9 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Dev build variables (`BOARD`, `PD_CPUS`, …) | `dev.build` | `dev_build` | `cmd/godev` | `godev config set NAME VALUE`, `godev vars` (on the host) |
 | Dev SSH keys and `known_hosts` | `dev.ssh` | `dev_ssh` (names only) | `cmd/godev` keys.go | `godev keys`, `godev ssh` (on the host) |
 | Claude CLI OAuth | `claude` | `claude_auth` (subscription, tier, expiry; the tokens stay in the table) | key `oauth` | `claude`, `claude auth`, `claude auth import` |
+| Site blocker block list | `focus.block` | `focus_block` | `apps/focus` | `focus block HOST` |
+| Site blocker allow list | `focus.allow` | `focus_allow` | `apps/focus` | `focus allow HOST` |
+| Site blocker timer | `focus.session` | `focus_session` (start, end) | key `current` | `focus start 45m`, `focus stop` |
 | Cached files: blobs an app can fetch or make again (gofar's HTTP cache: `http`) | `cache` **table** | `cache_usage` | `st.Cache("http").Get/Put/Delete/Clear/Prune`, `st.CacheUsage` | `settings cache`, `settings cache prune NS 50M`, `settings cache clear NS` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
@@ -68,7 +71,7 @@ CREATE TABLE cache (                                  -- schema 3
 
 Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evicts a namespace's least recently used entries in one transaction. gofar (`apps/gofar/httpcache.go`) keeps responses there and revalidates them as a private RFC 9111 cache (`max-age`, `Expires`, `no-store`, `no-cache`, `ETag`/`Last-Modified`, heuristic freshness), serves a stale copy when the network is down, and prunes to `settings.ForPackage[gofar.CacheConfig](st, "godeep/apps/gofar")` key `cache` (`max_bytes`, default 256 MB). Both `cmd/gofar` on a host and the shell's `browse`/`open` in godeep use it.
 
-`PRAGMA user_version` is the schema version (4 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
+`PRAGMA user_version` is the schema version (5 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
 
 ## How it is used
 
@@ -79,6 +82,7 @@ Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evict
 - **The dev tool.** `cmd/godev` (what the Makefile runs) reads its variables from `dev.build` after its arguments and the environment, and keeps the dev SSH keys in `dev.ssh`, writing them out to `apps/sshd/keys/` and `bin/ssh/` only because `go:embed`, `ssh -i` and the Parallels tests need files (docs/tooling/BuildTool.md).
 - **Wi-Fi from godeep-hosted.** On Linux, godeep-hosted gets the host's saved networks as a capability (`Board.HostWiFi` → `sh.Env.HostWiFi`; `board/hosted/nmwifi_linux.go` reads every NetworkManager Wi-Fi connection with `nmcli`, no sudo). `wifi export` writes all of them (open, WPA2-PSK, and WPA3-SAE passphrases; 802.1X and the like are listed as skipped) into hosted's `GODEEPDATA:godeep/godeep.db` and, when the Mac's partition is mounted (`/mnt/godeepdata`, `/Volumes/GODEEPDATA`, or `GODEEP_MACDATA=DIR`; `off`: none), into `MACDATA:godeep/godeep.db`, which godeep native reads at boot (`wifi auto`). `wifi export VOLUME:PATH.db` writes a database file of its own to carry elsewhere; `wifi import VOLUME` or `wifi import VOLUME:PATH.db` merges one into GODEEPDATA (same SSID: the imported passphrase wins). Each target gets one transaction (`Store.PutAll`; `settings.OpenFile` for a database at another path).
 - **Bluetooth from godeep-hosted.** `bt export` (or `bluetooth export`) does the same for BlueZ's bonds (`Board.HostBluetooth`, `board/hosted/bluez_linux.go`: every device under `/var/lib/bluetooth/ADAPTER/`, LE and classic; devices without keys are listed as skipped), into the same targets. BlueZ keeps that directory root's only, so this one needs `sudo bin/linux-arm64/godeep-hosted`; it needs no Bluetooth controller (no `GODEEP_HCI`).
+- **Site blocker.** `focus` keeps its block list, allow list, and the end time of the current block in this file (`apps/focus`). While the end time is in the future the shell refuses to stop the block, shrink the block list, or grow the allow list. godeep's own network checks the lists on every dial and lookup. On a hosted build, `focusd` also writes the block into the operating system's hosts file (`/etc/hosts` on Linux and macOS, the Windows hosts file) and flushes the DNS cache, and it puts the section back if it is edited out before the time is up.
 - **Privacy.** Nothing is encrypted. Wi-Fi passphrases and Bluetooth keys are readable by anything that mounts GODEEPDATA.
 
 ## Adding a new kind of data

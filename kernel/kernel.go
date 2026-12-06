@@ -10,6 +10,7 @@ import (
 	"time"
 
 	_ "godeep/apps/coreutils"
+	"godeep/apps/focus"
 	_ "godeep/apps/gocmd"
 	_ "godeep/apps/gofar"
 	_ "godeep/apps/hello"
@@ -31,6 +32,7 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
+	"godeep/pkg/settings"
 )
 
 const Version = "0.1.0"
@@ -268,6 +270,27 @@ func Boot(ctx context.Context, b Board) error {
 			})
 			return nil
 		}
+	}
+	if env.Net != nil && env.FS != nil {
+		label := dataLabel
+		open := func(ctx context.Context) (*settings.Store, error) {
+			vol, err := env.FS.Open(ctx, label)
+			if err != nil {
+				return nil, err
+			}
+			return settings.Open(vol), nil
+		}
+		env.Net = focus.Wrap(env.Net, func(ctx context.Context) (focus.Policy, error) {
+			st, err := open(ctx)
+			if err != nil || st == nil {
+				return focus.Policy{}, nil
+			}
+			return focus.Load(ctx, st)
+		})
+		tab.Spawn(ctx, 0, proc.Spec{Name: "focusd", Main: func(ctx context.Context, _ *proc.Proc) error {
+			focus.Serve(ctx, open, env.Log.Printf)
+			return nil
+		}})
 	}
 	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun)})
 
