@@ -1,0 +1,2 @@
+I don't know yet if a go hello world can compile to a binary and land on godeepdata. 
+And then execute it. So do that. 
