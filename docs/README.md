@@ -61,6 +61,8 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/StyleSheets.md`](os/StyleSheets.md) | Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`, `tools/omarchystyle`) |
 | [`os/gofar.md`](os/gofar.md) | GoFar, the pure-Go web browser |
 | [`os/architecture.md`](os/architecture.md) | The original Phase-0 design, with a status note |
+| [`GoOSOpportunities.md`](GoOSOpportunities.md) | OS fundamentals the Go standard library and pure-Go libraries could still carry, ranked by value and effort |
+| [`vocab/README.md`](vocab/README.md) | SQLite vocabulary of OS and Go terms, and how this tree implements each one |
 
 ## Assessments (background reading) — `docs/research/`
 
