@@ -11,6 +11,7 @@
 //	any package's own data   pkg.<import path>   packages          settings.ForPackage[T](s, "godeep/apps/foo")
 //	dev build variables      dev.build           dev_build         cmd/godev (godev config, godev vars)
 //	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/godev (godev keys, godev ssh)
+//	Claude CLI OAuth         claude              claude_auth       key oauth (the view has no tokens)
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
@@ -66,6 +67,7 @@ const (
 	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
 	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
 	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
+	Claude         = "claude"          // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -138,6 +140,15 @@ var migrations = []string{
 	CREATE VIEW cache_usage AS
 		SELECT ns, count(*) AS entries, sum(size) AS bytes, max(updated) AS updated
 		FROM cache GROUP BY ns;`,
+	// 4: the Claude CLI's OAuth credential. Tokens stay in the table.
+	// claude_auth is safe to select: subscription, tier, and expiry only.
+	`DROP VIEW IF EXISTS claude_auth;
+	CREATE VIEW claude_auth AS
+		SELECT json_extract(value, '$.subscriptionType') AS subscription,
+			json_extract(value, '$.rateLimitTier') AS tier,
+			json_extract(value, '$.expiresAt') AS expires_at,
+			updated
+		FROM settings WHERE ns = 'claude' AND key = 'oauth';`,
 }
 
 // SchemaVersion is the user_version this godeep writes.

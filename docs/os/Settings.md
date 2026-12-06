@@ -11,6 +11,7 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Any package's own data | `pkg.<import path>` | `packages` | `settings.ForPackage[T](st, "godeep/apps/foo")` | `settings ls pkg.godeep/apps/foo` |
 | Dev build variables (`BOARD`, `PD_CPUS`, …) | `dev.build` | `dev_build` | `cmd/godev` | `godev config set NAME VALUE`, `godev vars` (on the host) |
 | Dev SSH keys and `known_hosts` | `dev.ssh` | `dev_ssh` (names only) | `cmd/godev` keys.go | `godev keys`, `godev ssh` (on the host) |
+| Claude CLI OAuth | `claude` | `claude_auth` (subscription, tier, expiry; the tokens stay in the table) | key `oauth` | `claude`, `claude auth`, `claude auth import` |
 | Cached files: blobs an app can fetch or make again (gofar's HTTP cache: `http`) | `cache` **table** | `cache_usage` | `st.Cache("http").Get/Put/Delete/Clear/Prune`, `st.CacheUsage` | `settings cache`, `settings cache prune NS 50M`, `settings cache clear NS` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
@@ -67,7 +68,7 @@ CREATE TABLE cache (                                  -- schema 3
 
 Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evicts a namespace's least recently used entries in one transaction. gofar (`apps/gofar/httpcache.go`) keeps responses there and revalidates them as a private RFC 9111 cache (`max-age`, `Expires`, `no-store`, `no-cache`, `ETag`/`Last-Modified`, heuristic freshness), serves a stale copy when the network is down, and prunes to `settings.ForPackage[gofar.CacheConfig](st, "godeep/apps/gofar")` key `cache` (`max_bytes`, default 256 MB). Both `cmd/gofar` on a host and the shell's `browse`/`open` in godeep use it.
 
-`PRAGMA user_version` is the schema version (3 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
+`PRAGMA user_version` is the schema version (4 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
 
 ## How it is used
 
