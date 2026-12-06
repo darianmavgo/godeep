@@ -1,2 +1,188 @@
-I don't know yet if a go hello world can compile to a binary and land on godeepdata. 
-And then execute it. So do that. 
+Goal
+====
+
+Compile a Go hello world inside a running godeep, put the ELF on
+GODEEPDATA, and then execute it.
+
+Original note: "I don't know yet if a go hello world can compile to a
+binary and land on godeepdata. And then execute it."
+
+Assessed 2026-12-06 from the tree. Nothing here was run on the Mac or
+in Parallels.
+
+Where we are
+============
+
+Close enough that `go` is a shell program and can see a GOROOT.
+Not close on the compile itself. The command still tries to exec
+`compile`, `asm`, and `link` as separate binaries, and GOOS=godeep
+cannot start a process. Landing the ELF on GODEEPDATA is a second
+gap: the go command's files live in a private RAM filesystem, not on
+the shell's volumes. Executing the ELF has not been started.
+
+Hello, for this file:
+
+    package main
+    import "fmt"
+    func main() { fmt.Println("hello") }
+
+`fmt` is in the embedded source zip. So is `runtime`, including
+`runtime/asm_arm64.s`. A from-source build of that program compiles
+the standard library too, which means the assembler as well as the
+compiler and the linker.
+
+Done
+====
+
+[x] `apps/gocmd` registers the shell program `go`.
+    Bare metal (`//go:build godeep`) calls `cmd/go/invoke.Main` inside
+    this process. The host build of the same program returns an error
+    and does not run the command.
+[x] `os.ExitHook` (fork `src/os/proc.go`) turns the go command's
+    `os.Exit` into a status. It does not power the machine off.
+    `apps/gocmd` sets the hook for the duration of one command.
+[x] One `go` at a time (`sync.Mutex`). The command keeps flags and
+    exit status in package globals.
+[x] stdout/stderr of the command go to the proc, through
+    `runtime/godeep.Stdio`.
+[x] The fork has an in-memory Unix filesystem (`src/syscall/fs_godeep.go`).
+    `go` creates `/goroot`, `/tmp/gocache`, `/go.mod`, and, if missing,
+    `/hello_test.go` (a `testing` test, not a main hello).
+    `GOROOT=/goroot`, `GOCACHE=/tmp/gocache`, `GOPROXY=off`.
+[x] `apps/gocmd/goroot.zip` is embedded and unpacked to `/goroot/src`
+    for `test`, `build`, `run`, `list`, `vet`, `fmt`, `doc`, `install`,
+    and `generate`. Measured 2026-12-06: 4.0 MB zip, 1750 files,
+    13 MB unpacked. Top packages include `runtime` (654 files, 183 of
+    them `.s`, including `runtime/asm_arm64.s`), `fmt`, `os`, `syscall`.
+    `cmd/` is not in the zip. The compiler is not source that `go build`
+    reads; it has to be linked into the image the way `cmd/go` is.
+[x] `cmd/go` on godeep does not re-exec itself for telemetry or a
+    toolchain switch (`execGoToolchain` is a fatal stub, same as js
+    and wasip1).
+[x] A missing tool binary no longer aborts the kernel during the
+    build-id probe. `toolID` returns `godeep-missing-tool` and the
+    build continues to the real tool invocation
+    (`src/cmd/go/internal/work/buildid.go`).
+[x] `cmd/go`'s mmap of archives reads the file instead
+    (`src/cmd/go/internal/mmap/mmap_other.go`, tag `godeep`).
+[x] Host check only: `apps/gocmd/gocmd_test.go` checks that `go` is
+    registered and that the host build refuses to run. `make check`
+    does not cover this. No boot log shows `go version` or `go build`.
+
+Not done, in the order a hello build hits them
+==============================================
+
+[ ] Boot check. On a running godeep, `go version` and `go env`.
+    These do not launch compile. They tell us the in-process command,
+    the exit hook, and `/goroot` actually work. Not run.
+
+[ ] Tool processes. `gcToolchain.compiler` is `base.Tool("compile")`,
+    the linker is `base.Tool("link")`, the assembler is `asm`.
+    `work.Shell.runOut` does `exec.Command` on that path.
+    `syscall.StartProcess` returns `ENOSYS`.
+    `os/exec.lookPath` returns "executable file not found" for every
+    name. `os.Pipe` returns `ENOSYS`, and `os/exec` needs a pipe to
+    capture a child's stdout even when the caller passed a buffer.
+    The host toolchain on this machine has
+    `goos-godeep-goarch-arm64/pkg/tool/linux_arm64/{compile,asm,link}`.
+    Those are Linux ELF files. There is no `pkg/tool/godeep_arm64`
+    and no `pkg/godeep_arm64` tree of standard-library archives.
+
+[ ] Re-entry. One `go build` of hello, built from the zip with no
+    prebuilt archives, runs compile once per standard package and asm
+    for every package that has `.s` files, then link once. Each of
+    those is a fresh process upstream. Linked into one kernel, the
+    second compile sees flags and package globals from the first.
+    `cmd/go` already has `base.ResetForReentry`. compile, asm, and
+    link need the same treatment before the first hello, not after.
+
+[ ] The user's file. The syscall filesystem is not the shell's
+    volumes. `go build GODEEPDATA:/hello.go` does not open the volume.
+    Today the only source the command plants itself is `/hello_test.go`.
+
+[ ] The output file. A link that succeeded would write the ELF on the
+    RAM filesystem (`/hello` or `$GOCACHE`). Nothing copies it to
+    `GODEEPDATA:`. That filesystem is gone at power off.
+
+[ ] Execute. A linked hello is a second Go runtime (its own `cmd/link`
+    output), and godeep is one address space with no ELF loader.
+    `kexec` exists on `board/virt` and boots a kernel Image, on one
+    core. `board/applem1` has no kexec. Neither one runs a user ELF.
+
+Plan
+====
+
+The compile milestone is an ELF on GODEEPDATA. Running it is the
+milestone after that. Do not start the loader while the ELF does not
+exist.
+
+1. Boot check. `go version` and `go env` on the Mac (or Parallels if
+   the Mac is not booted). Record the transcript in this file.
+   A failure here is the exit hook, stdio, or `/goroot`, and steps
+   2–5 wait.
+
+2. Prebuilt standard library, on the host, not inside godeep.
+   With the fork's `bin/go`:
+
+       GOOS=godeep GOARCH=arm64 CGO_ENABLED=0 go install std
+
+   Keep `pkg/godeep_arm64`. Hello then needs one compile of `main`
+   and one link, and does not need asm, because `runtime`'s `.s`
+   files are already inside the archives. Measure the archive tree
+   size before embedding it. If `go install std` fails, the failure
+   is a toolchain bug and it is fixed on the host before any
+   in-kernel tool work.
+
+3. Unpack those archives into the RAM filesystem where `cmd/go`
+   looks for them (`/goroot/pkg/godeep_arm64`), next to the source
+   unpack. Same embed path as `goroot.zip`, or a second zip.
+
+4. Link `cmd/compile` and `cmd/link` into the kernel. Give each an
+   entry the shell can call with argv and a stdout/stderr buffer,
+   and an exit hook of its own so `os.Exit` in the tool does not
+   replace the hook `go` installed. One mutex per tool. Call them
+   from `work.Shell.runOut` when the command is `compile` or `link`
+   and `GOOS=godeep`, instead of `exec.Command`. Leave asm for the
+   day a build has `.s` files and no matching archive. Do not build
+   a general `os/exec` in this step. `cmd/go` only needs these two
+   names for this hello.
+
+5. Plant a real hello. When the args are `build` with no package
+   path, write `/hello.go` (the program above) and build `.`.
+   Print the RAM path of the ELF. This is still not GODEEPDATA.
+   It proves compile and link.
+
+6. Copy the ELF onto the shell volume. After a successful build,
+   read the output file from the syscall filesystem and write it
+   through the proc's filesystem capability to
+   `GODEEPDATA:/hello`. `ls` on that volume must show it after
+   reboot. The RAM filesystem is not the proof.
+
+7. Execute, only after 6. Separate design. A user ELF cannot be
+   `proc.Spawn`'d: Spawn runs a `prog.Program` already linked into
+   the image. The choices, in the order to try them, are:
+   - interpret the hello with a pure-Go interpreter, and accept
+     that this skips `cmd/link`;
+   - load the ELF into a reserved address range with its own
+     runtime and a syscall table back into this kernel;
+   - kexec a new image that was rebuilt with the hello linked in.
+     That is a kernel reboot, and only `board/virt` has kexec.
+   The first proof of "execute" is the interpreter or a loader
+   printing `hello` on the console. kexec is the self-rebuild
+   path, not the hello path.
+
+Out of this milestone
+=====================
+
+`go test`, `go vet`, `go fmt`, cgo, modules downloaded from a proxy,
+and rebuilding `./cmd/godeep` on device. `go test` needs to run the
+binary it just linked, which is step 7. Vet and fmt are more tool
+names of the same shape as compile.
+
+How a step is marked done
+=========================
+
+Write the date and the evidence under the step. A host `go test` is
+enough for a parser or a copy function. "The ELF is on GODEEPDATA" is
+a boot, an `ls`, and the file still there after reboot. "It runs" is
+the console printing `hello`. Do not mark those from a host build.
