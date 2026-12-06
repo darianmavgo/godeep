@@ -16,11 +16,11 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/apps/sqlitestudio/db"
-	"godeep/apps/sqlitestudio/introspect"
-	"godeep/apps/sqlitestudio/query"
-	"godeep/apps/sqlitestudio/ui/grid"
-	"godeep/apps/sqlitestudio/ui/theme"
+	"godeep/apps/gotable/db"
+	"godeep/apps/gotable/introspect"
+	"godeep/apps/gotable/query"
+	"godeep/apps/gotable/ui/grid"
+	"godeep/apps/gotable/ui/theme"
 )
 
 type activeTab int
@@ -46,7 +46,7 @@ type workerCmd struct {
 	sqlText  string
 }
 
-// App is the top-level Gio application state for SQLite Studio.
+// App is the top-level Gio application state for GoTable.
 type App struct {
 	th     *theme.Theme
 	mgr    *db.Manager
@@ -92,7 +92,7 @@ type App struct {
 func Run(initialPath string) error {
 	w := new(app.Window)
 	w.Option(
-		app.Title("SQLite Studio — Pure Go"),
+		app.Title("GoTable — Pure Go"),
 		app.Size(unit.Dp(1280), unit.Dp(820)),
 	)
 

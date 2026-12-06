@@ -40,9 +40,9 @@ The dev SSH keys live in godeep.db, namespace `dev.ssh`: `host_ed25519` and `id_
 | `mformat`, `mmd`, `mcopy`, `mdel` (mtools) on the boot disk | `fs/fat.Format` and `fs/fat` writes (parallels.go) |
 | `dd conv=notrunc` | `io.Copy` into the disk image |
 | `sysctl`/`awk` for PD_CPUS/PD_MEM | `runtime.NumCPU`, `/proc/meminfo` or `sysctl hw.memsize` |
-| shell loops and `shasum -a 256` for `qlink-dist`/`debug-dist`/`gofar-all` | `crossBuild` and `crypto/sha256` |
+| shell loops and `shasum -a 256` for `gooutside-dist`/`debug-dist`/`gofar-all` | `crossBuild` and `crypto/sha256` |
 | recursive `make -j` for `everywhere64` | a goroutine per build, bounded by the core count, with an ok/skip/FAIL table |
-| `air` with `.air*.toml`, `tools/air-parallels.sh` | `godev hot`, `hot-gofar`, `hot-hosted`, `qlink-hot`, `logrecv-hot` (hot.go: polls file times, rebuilds, restarts) |
+| `air` with `.air*.toml`, `tools/air-parallels.sh` | `godev hot`, `hot-gofar`, `hot-hosted`, `gooutside-hot`, `logrecv-hot` (hot.go: polls file times, rebuilds, restarts) |
 | `tools/progress-log.sh` (sh, head, cmp) | `godev progress` (progress.go). The script and `tools/hot-windows.ps1` are one-line wrappers. |
 
 Still outside Go, because nothing in Go can replace these:

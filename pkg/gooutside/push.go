@@ -1,4 +1,4 @@
-package qlink
+package gooutside
 
 import (
 	"bytes"
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// USBAddr is godeep's qlinkd on a USB-C cable: the Mac's USB gadget
+// USBAddr is godeep's gooutside on a USB-C cable: the Mac's USB gadget
 // address (drivers/apple/dwc3 GadgetAddr) and DefaultPort.
 const USBAddr = "169.254.15.15:5640"
 

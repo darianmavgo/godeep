@@ -12,20 +12,20 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/apps/sqlitestudio/query"
-	"godeep/apps/sqlitestudio/ui/theme"
+	"godeep/apps/gotable/query"
+	"godeep/apps/gotable/ui/theme"
 )
 
 // Grid is a virtualized 2D data grid for SQLite query results.
 type Grid struct {
-	rowList      widget.List
-	colClicks    []widget.Clickable
-	SortCol      string
-	SortDesc     bool
-	ColWidth     unit.Dp
-	RowHeight    unit.Dp
-	SelectedRow  int
-	rowClicks    []widget.Clickable
+	rowList     widget.List
+	colClicks   []widget.Clickable
+	SortCol     string
+	SortDesc    bool
+	ColWidth    unit.Dp
+	RowHeight   unit.Dp
+	SelectedRow int
+	rowClicks   []widget.Clickable
 }
 
 // New creates a Grid with sensible defaults.

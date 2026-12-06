@@ -40,7 +40,7 @@ make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<a
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
-make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, qlink-hot: the same for those
+make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, gooutside-hot: the same for those
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
@@ -52,7 +52,7 @@ make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native installs latest (STABLE=1: stable)
 make slot SLOT=stable  # switch slots from Omarchy (make promote: latest -> stable); docs/mac/DevStation.md
-make push              # from a dev station: build, push into the Mac's latest slot over USB-C (qlink), reboot it
+make push              # from a dev station: build, push into the Mac's latest slot over USB-C (GoOutside), reboot it
 make keys              # dev SSH keys, kept in godeep.db (dev.ssh), written out to bin/ssh and apps/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)
 ```
@@ -66,7 +66,7 @@ Full package/driver/tool tour: **`docs/os/Layout.md`** (read it before working i
 - `drivers/<vendor>/<device>` portable drivers on `mmio.Regs` (see `docs/os/DriverModel.md`); tested on Parallels or the Mac, never against fake hardware
 - `fs/…` filesystems as `io/fs.FS`; `net/…` gVisor netstack + hosted net
 - `apps/…` `initd`, `sh` (+ builtins, desktop), `sshd`, `coreutils`, `gofar`
-- `pkg/…` `ca`, `compositor`, `qlink`, `settings` (**godeep.db**, see the SQLite rule below), `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
+- `pkg/…` `ca`, `compositor`, `gooutside`, `settings` (**godeep.db**, see the SQLite rule below), `sqlvfs` (SQLite on godeep volumes), `sqlraw` (SQLite on a raw partition; `fs/sqlfs` is a filesystem on it)
 - `board/*` the only platform code: `board/virt` (Parallels, constraints in `board/virt/CLAUDE.md`), `board/applem1` (this Mac), `board/hosted`
 - `tools/…` host tools (mkimage, efiboot, pdlook, m1n1boot, omarchy + linuxref for the Mac: `docs/mac/UseOmarchy.md`, …)
 - `docs/TargetMyMacProgress.log` (then `.2.log`, …): append-only progress log. Add entries only with `tools/progress-log.sh`; **never edit, rename or delete a part** (append a correction instead). The pre-commit hook (`git config core.hooksPath tools/githooks`) refuses commits that do; `tools/progress-log.sh --check` runs the same check

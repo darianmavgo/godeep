@@ -8,7 +8,7 @@ import (
 	"gioui.org/widget/material"
 )
 
-// Palette defines the Tokyo-Night-inspired dark color tokens for SQLite Studio.
+// Palette defines the Tokyo-Night-inspired dark color tokens for GoTable.
 type Palette struct {
 	Bg         color.NRGBA
 	Surface    color.NRGBA

@@ -13,11 +13,11 @@ import (
 
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
-	"godeep/pkg/qlink"
+	"godeep/pkg/gooutside"
 )
 
 const targetUsage = `usage: target [-a HOST:PORT] COMMAND
-drive another godeep over qlink (default: the Mac on a USB-C cable, ` + qlink.USBAddr + `;
+drive another godeep over GoOutside (default: the Mac on a USB-C cable, ` + gooutside.USBAddr + `;
 TARGET=HOST:PORT, or TAILSCALE_PEER=NAME when TARGET is unset, or -a):
   target sh CMD...                 run a shell command there
   target logs                      its kernel log
@@ -58,7 +58,7 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	}
 	defer pc.Close()
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	cl, err := qlink.Dial(dctx, pc, addr)
+	cl, err := gooutside.Dial(dctx, pc, addr)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("%s: %w (is the cable in, and godeep up on the other side?)", addr, err)
@@ -128,7 +128,7 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		if err != nil {
 			return fmt.Errorf("%s: %w", file, err)
 		}
-		fmt.Fprintf(out, "%s -> %s %s: %d KB in %.1fs (%.1f MB/s)\n", file, addr, qlink.SlotImage,
+		fmt.Fprintf(out, "%s -> %s %s: %d KB in %.1fs (%.1f MB/s)\n", file, addr, gooutside.SlotImage,
 			res.Gzipped/1024, res.Took.Seconds(), float64(res.Gzipped)/res.Took.Seconds()/1e6)
 		if reboot {
 			fmt.Fprintln(out, "rebooting it into the latest slot")
@@ -140,7 +140,7 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	return nil
 }
 
-// targetPeer is where qlink dials. TARGET wins. TAILSCALE_PEER is the
+// targetPeer is where GoOutside dials. TARGET wins. TAILSCALE_PEER is the
 // tailnet name when TARGET is unset. Otherwise the USB gadget address.
 func targetPeer(env Env) string {
 	target, peer := os.Getenv("TARGET"), os.Getenv("TAILSCALE_PEER")
@@ -158,16 +158,16 @@ func targetPeer(env Env) string {
 	case peer != "":
 		return peer
 	default:
-		return qlink.USBAddr
+		return gooutside.USBAddr
 	}
 }
 
-// withTargetPort adds qlink's port when addr is a host or tailnet name.
+// withTargetPort adds GoOutside's port when addr is a host or tailnet name.
 func withTargetPort(addr string) string {
 	if strings.Contains(addr, ":") {
 		return addr
 	}
-	return fmt.Sprintf("%s:%d", addr, qlink.DefaultPort)
+	return fmt.Sprintf("%s:%d", addr, gooutside.DefaultPort)
 }
 
 func readShellFile(ctx context.Context, env Env, arg string) ([]byte, error) {
@@ -180,7 +180,7 @@ func readShellFile(ctx context.Context, env Env, arg string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	return io.ReadAll(io.LimitReader(ctxReader{ctx, file}, qlink.MaxPut+1))
+	return io.ReadAll(io.LimitReader(ctxReader{ctx, file}, gooutside.MaxPut+1))
 }
 
 func writeShellFile(ctx context.Context, env Env, arg string, data []byte) error {

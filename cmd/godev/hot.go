@@ -57,34 +57,36 @@ func init() {
 			start: func(r *Run) *exec.Cmd { return r.cmdIn(r.root, r.Path(bin)) },
 		})
 	})
-	for _, t := range []struct{ name, doc string }{
-		{"qlink-hot", "rebuild and rerun qlink ($QLINK_ADDR $QLINK_SUB [CMD]) whenever tools/qlink changes"},
-		{"logrecv-hot", "rebuild and restart logrecv whenever tools/logrecv changes"},
-	} {
-		tool := strings.TrimSuffix(t.name, "-hot")
-		add(t.name, t.doc, func(r *Run, _ []string) error {
-			bin := "bin/hot/" + tool + exe(runtime.GOOS)
-			return hotLoop(r, watch{
-				dirs:  []string{"tools/" + tool, "pkg/qlink"},
-				exts:  []string{".go", ".html"},
-				build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./tools/"+tool) },
-				start: func(r *Run) *exec.Cmd {
-					var args []string
-					if tool == "qlink" {
-						args = []string{r.V("QLINK_ADDR"), r.V("QLINK_SUB")}
-						if r.V("QLINK_SUB") == "exec" {
-							cmd := r.V("CMD")
-							if cmd == "" {
-								cmd = "ps"
-							}
-							args = append(args, cmd)
-						}
+	add("gooutside-hot", "rebuild and rerun godeep-hosted gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) when the client changes", func(r *Run, _ []string) error {
+		bin := "bin/hot/godeep-hosted" + exe(runtime.GOOS)
+		return hotLoop(r, watch{
+			dirs:  []string{"cmd/godeep-hosted", "pkg/gooutside"},
+			exts:  []string{".go"},
+			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./cmd/godeep-hosted") },
+			start: func(r *Run) *exec.Cmd {
+				args := []string{"gooutside", r.V("GOOUTSIDE_ADDR"), r.V("GOOUTSIDE_SUB")}
+				if r.V("GOOUTSIDE_SUB") == "exec" {
+					cmd := r.V("CMD")
+					if cmd == "" {
+						cmd = "ps"
 					}
-					return r.cmdIn(r.root, r.Path(bin), args...)
-				},
-			})
+					args = append(args, cmd)
+				}
+				return r.cmdIn(r.root, r.Path(bin), args...)
+			},
 		})
-	}
+	})
+	add("logrecv-hot", "rebuild and restart logrecv whenever tools/logrecv changes", func(r *Run, _ []string) error {
+		bin := "bin/hot/logrecv" + exe(runtime.GOOS)
+		return hotLoop(r, watch{
+			dirs:  []string{"tools/logrecv"},
+			exts:  []string{".go", ".html"},
+			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./tools/logrecv") },
+			start: func(r *Run) *exec.Cmd {
+				return r.cmdIn(r.root, r.Path(bin))
+			},
+		})
+	})
 }
 
 // hotLoop builds, starts, and does it again on every change until ^C.

@@ -17,7 +17,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/net/hostnet"
-	"godeep/pkg/qlink"
+	"godeep/pkg/gooutside"
 )
 
 // NewConsole returns the host terminal as a console. The terminal stays in
@@ -94,7 +94,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 	})
 	devs := append(hciDevices(), extraDevs...)
 	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
-		QlinkAddr: fmt.Sprintf("127.0.0.1:%d", qlink.DefaultPort), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
+		GoOutsideAddr: fmt.Sprintf("127.0.0.1:%d", gooutside.DefaultPort), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)
 	dir := os.Getenv("GODEEP_HOST_DIR")

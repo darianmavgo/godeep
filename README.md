@@ -33,7 +33,7 @@ What is Go worth as an OS kernel?
 | # | Tool | Status | Notes |
 |---|---|---|---|
 | 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/os/gofar.md`) |
-| 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, `tools/qlink`). Windows install: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
+| 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, GoOutside inside `godeep-hosted`). Windows install: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/tooling/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/mac/TargetMyMac.md`) |
 | 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/parallels/Parallels.md`) |
@@ -573,7 +573,7 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`tests/`](#tests) | Real-machine checks. One directory and build tag per target |
 | [`third_party/`](#third_party) | The vendored `micro` editor and its `tcell` terminal library |
 | [`tools/`](#tools) | Host programs and scripts the Makefile and `godev` call |
-| [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and `qlink` |
+| [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and `godeep-hosted` (GoOutside) |
 | [`.agents/`, `.claude/`](#repo-metadata) | Skills for agents working in this repo (`no-fakes`, `look`) |
 
 ### `apps/`
@@ -586,11 +586,11 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `edit/` | Nano-like full-screen editor. The shell feeds it keys and draws `Screen()` |
 | `gocmd/` | The `go` command inside godeep, over a packed GOROOT (`docs/tooling/GoToolchain.md`) |
 | `gofar/` | Pure-Go web browser: the text UI that ships, and the `engine/` renderer still being built (`docs/os/gofar.md`) |
+| `gotable/` | GoTable, the SQLite browser. The Gio window is the host program `cmd/gotable`; inside the kernel the command tells you to use the `sqlite` builtin |
 | `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
 | `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
 | `less/` | Terminal pager. The shell feeds it bytes and draws `Screen()` |
 | `sh/` | The shell, its builtins, and the desktop |
-| `sqlitestudio/` | SQLite browser. The Gio GUI runs in hosted mode; bare metal points at the `sqlite` builtin |
 | `sshd/` | SSH server and SFTP v3 (`docs/os/SSHServer.md`) |
 
 ### `arch/`
@@ -623,7 +623,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `godeep-hosted/` | Host entry |
 | `godev/` | Every build and dev command. `make X` runs `go run ./cmd/godev X` |
 | `gofar/` | Host launcher for the browser window |
-| `sqlitestudio/` | Host launcher for the SQLite GUI |
+| `gotable/` | Host launcher for GoTable, the SQLite window |
 
 ### `docs/`
 
@@ -677,7 +677,7 @@ Portable drivers on `mmio.Regs`. One goroutine owns each device. Tested on Paral
 
 ### `kernel/`
 
-Boot and the long-running services live in this package itself: autorun, configuration, `netd`, `inputd`, the log writer, `debugd`, `qlinkd`, the clipboard, and the clock. The subpackages are the OS pieces.
+Boot and the long-running services live in this package itself: autorun, configuration, `netd`, `inputd`, the log writer, `debugd`, `gooutside`, the clipboard, and the clock. The subpackages are the OS pieces.
 
 | Directory | Purpose |
 |---|---|
@@ -722,7 +722,7 @@ Boot and the long-running services live in this package itself: autorun, configu
 |---|---|
 | `ca/` | Retained layer tree for the UI (model, presentation, and render trees) |
 | `compositor/` | Plans hardware planes from a `ca` render tree and presents them on a display |
-| `qlink/` | QUIC session for a remote shell, logs, screen frames, and file push |
+| `gooutside/` | GoOutside, the QUIC peer protocol: remote shell, logs, screen frames, and file push. The kernel serves it; `godeep-hosted gooutside` is the client |
 | `settings/` | The one SQLite database kept across boots (`GODEEPDATA:godeep/godeep.db`) |
 | `sqlraw/` | SQLite laid out on a raw partition |
 | `sqlvfs/` | SQLite VFS over any writable volume |
@@ -783,7 +783,6 @@ Host-side programs and scripts. Windows PowerShell wrappers are listed in [`docs
 | `parallels/` | The GoDeep VM configuration Parallels imports |
 | `pdlook/` | Screenshots the VM desktop and writes a visual bug report |
 | `pngpix/` | Prints pixel colors from a PNG, for screenshot checks |
-| `qlink/` | QUIC client: remote shell, logs, screenshots, and pushing a kernel |
 | `wifinet/` | Saves a NetworkManager Wi-Fi network into `godeep.db` |
 
 Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `progress-log.sh`, `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
@@ -792,7 +791,7 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 
 | Directory | Purpose |
 |---|---|
-| `.github/workflows/` | `release-debug-apps.yml` publishes `logrecv` and `qlink` (including the Windows `.exe` files). `qlink-release.yml` publishes `qlink` on a `qlink-v*` tag |
+| `.github/workflows/` | `release-debug-apps.yml` publishes `logrecv` and `godeep-hosted` (including the Windows `.exe` files). GoOutside is `godeep-hosted gooutside`. `gooutside-release.yml` publishes `godeep-hosted` on a `gooutside-v*` tag |
 | `.agents/skills/`, `.claude/skills/` | Agent skills. `no-fakes` is the ban on fake hardware. `look` is how to read the Parallels desktop |
 
 ### Make targets
@@ -843,7 +842,7 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 
 ### The Mac (native) — `docs/mac/`
 - [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md) — **Start here.** Every native boot so far, subsystem status with evidence, what "complete" means, and the phased plan
-- [`docs/mac/DevStation.md`](docs/mac/DevStation.md) — Dev station workflow (USB-C CDC-NCM `qlink`) and `stable`/`latest` boot slots
+- [`docs/mac/DevStation.md`](docs/mac/DevStation.md) — Dev station workflow (USB-C CDC-NCM GoOutside) and `stable`/`latest` boot slots
 - [`docs/mac/DriverDevLoop.md`](docs/mac/DriverDevLoop.md) — Driver dev loop notes (`gosmc`, `rtkitdiff`, trace blind spots)
 - [`docs/mac/UseOmarchy.md`](docs/mac/UseOmarchy.md) — Omarchy (Asahi Linux on this Mac) as reference: capturing traces, diffing RTKit, and swapping Linux drivers for Go userspace drivers
 - [`docs/mac/LinuxCoverage.md`](docs/mac/LinuxCoverage.md) — Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`)
@@ -862,7 +861,7 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`board/virt/CLAUDE.md`](board/virt/CLAUDE.md) — `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints
 
 ### Windows 11 (dev station) — `docs/windows/`
-- [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) — **Start here.** Install `logrecv` and `qlink`, the PowerShell scripts, and the USB-C link to a Mac running godeep
+- [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) — **Start here.** Install `logrecv` and `godeep-hosted` (GoOutside), the PowerShell scripts, and the USB-C link to a Mac running godeep
 
 ### Building & tools — `docs/tooling/`
 - [`docs/tooling/BinBuilds.md`](docs/tooling/BinBuilds.md) — `bin/` layout and every host binary

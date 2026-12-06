@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"godeep/apps/sqlitestudio/introspect"
+	"godeep/apps/gotable/introspect"
 )
 
 // CellKind categorizes a SQLite value for type-aware rendering.

@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - 'tools/logrecv/**'
-      - 'tools/qlink/**'
-      - 'pkg/qlink/**'
+      - 'cmd/godeep-hosted/**'
+      - 'pkg/gooutside/**'
       - 'tools/install-windows-debug.ps1'
       - '.github/workflows/release-debug-apps.yml'
   workflow_dispatch:
@@ -27,10 +27,12 @@ jobs:
           go-version-file: go.mod
           check-latest: true
 
-      - name: Cross-compile logrecv and qlink for Windows 11, macOS, and Linux
+      - name: Cross-compile logrecv and godeep-hosted for Windows 11, macOS, and Linux
         run: |
           mkdir -p bin/dist
-          for app in logrecv qlink; do
+          build() {
+            app="$1"
+            pkg="$2"
             for target in windows/amd64 windows/arm64 darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
               os=${target%/*}
               arch=${target#*/}
@@ -39,11 +41,13 @@ jobs:
               out="bin/dist/${app}-${os}-${arch}${ext}"
               echo "Building ${out}..."
               CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-                go build -trimpath -ldflags "-s -w" -o "$out" "./tools/${app}"
+                go build -trimpath -ldflags "-s -w" -o "$out" "$pkg"
             done
-          done
+          }
+          build logrecv ./tools/logrecv
+          build godeep-hosted ./cmd/godeep-hosted
           cp tools/install-windows-debug.ps1 bin/dist/install-windows-debug.ps1
-          (cd bin/dist && sha256sum logrecv-* qlink-* install-windows-debug.ps1 > SHA256SUMS.txt)
+          (cd bin/dist && sha256sum logrecv-* godeep-hosted-* install-windows-debug.ps1 > SHA256SUMS.txt)
           ls -lh bin/dist/
 
       - name: Publish rolling debug-latest GitHub Release
@@ -59,13 +63,13 @@ jobs:
             ```powershell
             irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
             ```
-            Installs `logrecv.exe` (live screen/log/stack receiver) + `qlink.exe` (QUIC remote control) and puts a **GoDeep Debug Dashboard** shortcut on your Desktop.
+            Installs `logrecv.exe` (live screen/log/stack receiver) and `godeep-hosted.exe`. GoOutside, the QUIC peer client, is `godeep-hosted gooutside`. The installer also puts a **GoDeep Debug Dashboard** shortcut on your Desktop.
 
             ### Direct Windows 11 Downloads
             - **Live Debug Dashboard (`logrecv`)**: `logrecv-windows-amd64.exe` (Intel/AMD PC) | `logrecv-windows-arm64.exe` (ARM PC)
-            - **QUIC Remote Client (`qlink`)**: `qlink-windows-amd64.exe` (Intel/AMD PC) | `qlink-windows-arm64.exe` (ARM PC)
+            - **GoDeep with GoOutside (`godeep-hosted`)**: `godeep-hosted-windows-amd64.exe` (Intel/AMD PC) | `godeep-hosted-windows-arm64.exe` (ARM PC). Run `godeep-hosted gooutside HOST:5640 exec "lsdev"`.
           files: |
             bin/dist/logrecv-*
-            bin/dist/qlink-*
+            bin/dist/godeep-hosted-*
             bin/dist/install-windows-debug.ps1
             bin/dist/SHA256SUMS.txt

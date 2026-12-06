@@ -167,7 +167,7 @@ make clean           # remove bin/
 - `docs/os/ShellUpgrades.md` & `docs/os/gofar.md`: Shell (`mvdan.cc/sh/v3`, POSIX paths) and GoFar pure-Go browser (`apps/gofar/README.md`).
 - `docs/parallels/TargetParallels.md` & `docs/parallels/Parallels.md`: Parallels Desktop ARM64 VM hardware inventory, workflow, and native parity (`godeep.native`).
 - `docs/mac/NativeMac.md`: Native Mac status and the plan to finish it.
-- `docs/mac/DevStation.md` & `docs/mac/DriverDevLoop.md`: Dev station (USB-C CDC-NCM `qlink`), `stable`/`latest` boot slots, and the driver dev loop.
+- `docs/mac/DevStation.md` & `docs/mac/DriverDevLoop.md`: Dev station (USB-C CDC-NCM GoOutside), `stable`/`latest` boot slots, and the driver dev loop.
 - `docs/mac/UseOmarchy.md` & `docs/mac/LinuxCoverage.md`: Omarchy reference captures, RTKit trace diffing, and Linux vs. godeep driver coverage.
 - `docs/mac/TargetMyMac.md`: M1 Pro hardware inventory, Go driver coverage, native boot status, and milestones.
 - `docs/mac/PartitioningMac.md`: macOS partitioning runbook, ESP install, and boot/fault diagnostics.

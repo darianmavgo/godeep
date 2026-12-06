@@ -36,13 +36,13 @@ var varTable = []Var{
 	{"GODEEP_LDFLAGS", "kernel link flags (default: -s -w -T TEXT_START -R 0x1000)", nil},
 	{"NOGC", "1: the kernel never runs the garbage collector", nil},
 	{"CGO_ENABLED", "1: cgo for builds that can use it (everywhere64's android/ios)", nil},
-	// ssh, qlink
+	// ssh, GoOutside
 	{"SSH_PORT", "the macapp's sshd port on 127.0.0.1", lit("2222")},
 	{"HTTP_PORT", "the macapp's httpd port", lit("8080")},
 	{"SSH_AUTHORIZED_KEYS", "more public key files for sshd's authorized_keys (space separated)", nil},
-	{"CMD", "ssh/qlink: one command to run (ssh: empty is an interactive shell)", nil},
-	{"QLINK_ADDR", "qlinkd's address", lit("10.211.55.4:5640")},
-	{"QLINK_SUB", "qlink subcommand", lit("exec")},
+	{"CMD", "ssh/gooutside: one command to run (ssh: empty is an interactive shell)", nil},
+	{"GOOUTSIDE_ADDR", "the gooutside service's address", lit("10.211.55.4:5640")},
+	{"GOOUTSIDE_SUB", "gooutside subcommand", lit("exec")},
 	{"TARGET", "push: usb or HOST:PORT", lit("usb")},
 	{"NOREBOOT", "push: 1 leaves the Mac running", nil},
 	// the Mac

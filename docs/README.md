@@ -7,7 +7,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
-| [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + `qlink` over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
+| [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + GoOutside over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
 | [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |
 | [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, diff godeep against it |
 | [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
@@ -33,7 +33,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 
 | Document | What it covers |
 |---|---|
-| [`windows/TargetWindows.md`](windows/TargetWindows.md) | **Start here.** Install `logrecv` and `qlink` on Windows 11, the PowerShell scripts, and the USB-C link to a Mac running godeep |
+| [`windows/TargetWindows.md`](windows/TargetWindows.md) | **Start here.** Install `logrecv` and `godeep-hosted` (GoOutside) on Windows 11, the PowerShell scripts, and the USB-C link to a Mac running godeep |
 | [`USBNetworking.md`](USBNetworking.md) | 2026-12-03 session: a Windows 11 PC cabled to this Mac's CDC-NCM gadget. No packet moved |
 | [`mac/DevStation.md`](mac/DevStation.md) | The dev-station workflow and the `stable` / `latest` boot slots. The station was a Windows 11 PC to start with |
 

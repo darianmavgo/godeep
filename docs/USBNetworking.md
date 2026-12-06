@@ -1,8 +1,8 @@
 # USB networking: what was tried and failed
 
-2026-12-03. Windows 11 PC (`patrick-gaming`) cabled to the M1 Pro MacBook Pro. The Mac was booted into godeep and presenting a CDC-NCM gadget (`VID_1209` `PID_0002`, “godeep USB Ethernet”) so this PC could reach qlink at `169.254.15.15:5640`. The design is `docs/mac/DevStation.md`.
+2026-12-03. Windows 11 PC (`patrick-gaming`) cabled to the M1 Pro MacBook Pro. The Mac was booted into godeep and presenting a CDC-NCM gadget (`VID_1209` `PID_0002`, “godeep USB Ethernet”) so this PC could reach GoOutside at `169.254.15.15:5640`. The design is `docs/mac/DevStation.md`.
 
-No attempt moved a packet. Windows packet counters stayed at 0 bytes in and 0 bytes out whenever the adapter existed. `ssh root@169.254.15.15` and `qlink usb` both failed. The port ended the day as **Unknown USB Device (Device Descriptor Request Failed)**.
+No attempt moved a packet. Windows packet counters stayed at 0 bytes in and 0 bytes out whenever the adapter existed. `ssh root@169.254.15.15` and `godeep-hosted gooutside usb` both failed. The port ended the day as **Unknown USB Device (Device Descriptor Request Failed)**.
 
 Two sessions: the Antigravity chat “USB cable connection”, then this Cursor session the same afternoon.
 
@@ -26,7 +26,7 @@ The Mac was booted into godeep with the cable already in USB 2 root-hub port 3 (
 - `screens/dec3.jpg`: **link up**, `rx 0`, `tx 0` on the gadget line, `intr sent 1 done 0 nrdy 0`, and `eth0` had transmitted 65 frames. EP0 had completed `SET_INTERFACE` alternate 1. Interrupt IN, bulk IN, and bulk OUT had zero completions. Further DWC3 changes (device-mode `SUSPHY` left off, FIFO numbers matched to m1n1) were put in the tree.
 - After that kernel was loaded, `usb-connect-windows.ps1` still reported Ethernet 2 Disconnected at 0 bps.
 - `screens/412.jpg`: `dal=0x3b` (EP0, interrupt IN `0x81`, bulk OUT `0x02`, bulk IN `0x82` enabled), `dsts=0x122a8` (high speed, link U0), `hwo=i1/bi1/bo1`, no `DEPCMD` errors. The three transfer descriptors were armed. Windows still did not complete them.
-- `ssh root@169.254.15.15` and `bin\qlink.exe usb exec uptime` failed immediately with an unreachable network. The disconnected adapter installs no `169.254.0.0/16` route.
+- `ssh root@169.254.15.15` and `bin\godeep-hosted.exe gooutside usb exec uptime` failed immediately with an unreachable network. The disconnected adapter installs no `169.254.0.0/16` route.
 - Windows `sudo` was off. `sudo config` failed until it was enabled in Developer Settings. After that, `sudo config --enable normal` reported Inline mode, and `sudo usbipd bind --busid 1-3` reported the device already shared.
 - `usbipd attach --wsl --busid 1-3` failed twice: “There is no WSL 2 distribution running.” Ubuntu was installed and stopped. The chat ended waiting on an open Ubuntu window, then `dmesg` and `ip a`. Linux `cdc_ncm` was never attached to this gadget.
 
@@ -57,4 +57,4 @@ Booting the Mac into Omarchy to compare with a known-good CDC-NCM gadget was dis
 
 ## Still open
 
-The gadget can enumerate, reach `link up`, and arm interrupt and bulk transfers. Windows `UsbNcm.sys` never completes those transfers, so NDIS stays at media disconnected and qlink has no route. A bus reset from this PC (`pnputil /restart-device`, then a successful hub port cycle) leaves the Mac not answering the device descriptor until the Mac reboots or the cable is replugged. Linux `cdc_ncm` via `usbipd` is still untested: attach never ran while the device was still `1209:0002`.
+The gadget can enumerate, reach `link up`, and arm interrupt and bulk transfers. Windows `UsbNcm.sys` never completes those transfers, so NDIS stays at media disconnected and GoOutside has no route. A bus reset from this PC (`pnputil /restart-device`, then a successful hub port cycle) leaves the Mac not answering the device descriptor until the Mac reboots or the cable is replugged. Linux `cdc_ncm` via `usbipd` is still untested: attach never ran while the device was still `1209:0002`.

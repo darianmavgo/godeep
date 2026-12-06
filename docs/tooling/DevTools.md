@@ -10,7 +10,7 @@ Status: assessment, 2026-11-30. Part 1's Parallels findings come from a **live p
 |---|---|---|---|
 | **0. Delve on hosted godeep** | full Delve (`dlv debug ./cmd/godeep-hosted`, `dlv test ./kernel/proc`) on everything that's host-buildable | none | works today |
 | **1. Delve over Parallels' GDB stub** | live, whole-VM debugging of the bare-metal kernel from the Mac: all goroutines with their godeep `pid`/`proc` labels, source lines, breakpoints | a debug ELF (drop `-s -w`) + a ~40-line Delve patch | **proven 2026-11-30**: patched Delve listed all 87 goroutines with labels and source lines (§1.2) |
-| **2. `dlv core` post-mortem** | inspect a crashed or hung godeep (Parallels or native) on the Mac afterwards | godeep writes a Delve-format ELF core to GODEEPDATA / over qlink (M) | Delve's core reader already accepts it with no changes (§1.4) |
+| **2. `dlv core` post-mortem** | inspect a crashed or hung godeep (Parallels or native) on the Mac afterwards | godeep writes a Delve-format ELF core to GODEEPDATA / over GoOutside (M) | Delve's core reader already accepts it with no changes (§1.4) |
 | **3. Live native debugging** | breakpoints on the Mac itself | in-kernel GDB stub or a goroutine-level Delve backend (XL), or m1n1's hypervisor + a second computer | design only |
 | **`go test` on Parallels** | real `GOOS=godeep` test runs on 8 cores | `go test -exec` wrapper (M) | design (§2.2) |
 | **`GOOS=godeep go vet`** | vet the bare-metal build, not just the hosted one | a Makefile line (XS) | **already finds problems** (§3.1) |
@@ -93,7 +93,7 @@ The VM resumed on detach (`uptime` over ssh answered afterwards). Not yet tried 
 
 - **godeep:** a `make debug-elf` (or `DEBUG=1`) that keeps `bin/godeep-arm64/godeep-$(BOARD).debug.elf` unstripped alongside the stripped kernel, plus a `make dlv-parallels` that runs `prlctl guest-debugger` and connects.
 - **Delve:** the 5 changes above, behind a `dlv connect --gdbremote HOST:PORT --exec ELF --os linux` style flag, maintained as a small patch or proposed upstream ("attach to a bare-metal GDB stub"). The `goroutines -with label pid=N` filter already exists (`pkg/terminal/command.go`), so `ps`-style views come free.
-- **Whole-VM stop is safe:** the guest clock pauses with the vCPUs. Expect the network peers (ssh, qlink) to time out during long stops.
+- **Whole-VM stop is safe:** the guest clock pauses with the vCPUs. Expect the network peers (ssh, GoOutside) to time out during long stops.
 
 ### 1.3 Native, from this Mac: not possible
 
@@ -113,7 +113,7 @@ What godeep would do (size M):
 
 - **On a fault screen, a throw, a watchdog bite, or a shell `coredump` command:** stop the other cores (an IPI, SGI 0 as SMP already uses), save each core's registers, and write `PT_LOAD` segments for the Go heap, BSS/data and the goroutine stacks. Heap spans are enough; the DMA region and MMIO stay out.
 - **Where:**
-  - Parallels: over qlink (a new stream type next to `StreamLog`/`StreamFrame`), or to `ram:` then fetched.
+  - Parallels: over GoOutside (a new stream type next to `StreamLog`/`StreamFrame`), or to `ram:` then fetched.
   - Native: to `GODEEPDATA:/godeep/core` (FAT32, readable from macOS after reboot), using the same path as `kernel/logd.go`'s `log.txt`.
 - **On the Mac:** `dlv core bin/godeep-arm64/godeep-applem1.debug.elf core`.
 
@@ -137,7 +137,7 @@ Running Delve's `pkg/proc` + terminal inside godeep, as a shell program that deb
 
 **Can't be debugged this way:** the runtime, the scheduler, interrupt paths, and anything holding a lock the debugger needs. Goroutine-level stops are a better fit for godeep ("a Proc is a group of goroutines") than whole-machine stops, but they're a research project.
 
-The cheaper middle step is an **in-kernel GDB stub**, `kernel/gdbstub`, serving the protocol of §1.2 over TCP or qlink:
+The cheaper middle step is an **in-kernel GDB stub**, `kernel/gdbstub`, serving the protocol of §1.2 over TCP or GoOutside:
 
 - **Whole-machine stop:** the trapped core holds the others in an IPI loop while one core serves packets by polling the NIC. Size L.
 - **It gives native the same Delve experience as Parallels**, but only from a second machine, so on this setup it mostly helps Parallels runs without a hypervisor stub.
@@ -174,7 +174,7 @@ Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Only
 |---|---|---|---|---|
 | **host** (today) | `make test` | seconds | — | High, but blind to board and bare-metal behaviour |
 | **Parallels, `go test -exec`** | `GOOS=godeep go test -overlay=$(tools/godeeptest overlay) -exec tools/godeeptest ./kernel/...`. The overlay adds a `zz_godeeptest_test.go` with `import _ "godeep/board/virt"`, so the test binary *is* a kernel. The exec wrapper: `mkimage` → `godeep.img` on the boot disk (as `make parallels` does), boot, read the serial socket until a `godeeptest: exit N` marker printed by an `os.Exit` hook before PSCI off, and exit N. Output streams back, so `-v`, `-run`, `-json` and `go test`'s caching all work | one VM boot per package (~5–10 s) | M | **High**: real `GOOS=godeep`, real cores (SMP races), real MMIO on Parallels' devices |
-| **Parallels, no reboot: `kexec`** | the same test Image, pushed over SFTP/qlink to `ram:` and started with the shell's `kexec` (board/virt has it: `kexec ram:/t.img`). The test kernel prints its marker, then kexecs back into the stored dev kernel, or the wrapper reboots | ~2–3 s | +S on the above | High (faster loop) |
+| **Parallels, no reboot: `kexec`** | the same test Image, pushed over SFTP/GoOutside to `ram:` and started with the shell's `kexec` (board/virt has it: `kexec ram:/t.img`). The test kernel prints its marker, then kexecs back into the stored dev kernel, or the wrapper reboots | ~2–3 s | +S on the above | High (faster loop) |
 | **native, `-exec`** | the same wrapper with `board/applem1`: install via `make native install`, reboot through m1n1, results to `GODEEPDATA:/godeep/test/<pkg>.out`, read back on macOS after the next reboot | **two reboots** per batch | M | Med: batch-only; worth it for driver tests that need real Apple hardware |
 | **native, ported (`go test` inside godeep)** | needs `cmd/go` + compile + link inside godeep (`docs/tooling/GoToolchain.md`, untested) **and** a way to run the result. A freshly linked test binary carries its own Go runtime; a second runtime in the same address space isn't viable. Only `kexec` into it works: build the test kernel inside godeep, kexec, report, kexec back | minutes | XL | Low now, High as the self-hosting milestone |
 
@@ -183,7 +183,7 @@ Today `make test` runs `go vet` + `go test` on the **host** (darwin/arm64). Only
 | Flag / feature | On godeep |
 |---|---|
 | `-race` | not available: the race detector needs cgo/TSan and a supported GOOS. Keep running `-race -count=50` on the host (CLAUDE.md rule) |
-| `-cover` | coverage counters live in the binary. Without file I/O, `GOCOVERDIR` won't work; call `runtime/coverage.WriteMeta`/`WriteCounters` to an `io.Writer` (serial or qlink) and rebuild the files on the host for `go tool covdata` (S) |
+| `-cover` | coverage counters live in the binary. Without file I/O, `GOCOVERDIR` won't work; call `runtime/coverage.WriteMeta`/`WriteCounters` to an `io.Writer` (serial or GoOutside) and rebuild the files on the host for `go tool covdata` (S) |
 | `-fuzz` | the fuzzing coordinator starts worker *processes* (`os/exec`): not on godeep. Fuzz on the host (as `apps/sshd` `FuzzPreAuth` does) |
 | `-bench` | works through `-exec` and is the main reason to bother: real timings without macOS in the way (`burn`, pipes, IRQ latency) |
 | `-timeout` | the wrapper must kill the VM: a hung kernel can't time itself out (no preemption, CLAUDE.md) |
@@ -218,7 +218,7 @@ Columns:
 | `run` | `go run -exec tools/godeeptest ./cmd/...` boots a one-off program on Parallels (same wrapper as §2.2) | needs build + exec of the result | **High** / Med | M (shared with test) / XL |
 | `telemetry` | host matter | none: no reporting from godeep | None / None | — / — |
 | `test` | **§2**: `-exec` on Parallels, batch on native | §2.2 last row | **High** / Med | M / XL |
-| `tool` | **`go tool addr2line`/`objdump`/`nm` on the debug ELF** turn fault-screen PCs and `ps -g` addresses into source lines (tried: `0x405ed208` → `board/virt/idle_arm64.s:29`). **`go tool pprof`** on profiles from the `pprof` builtin (protobuf; expose `/debug/pprof` over qlink for `go tool pprof http://…`). **`go tool trace`** once `runtime/trace` output is streamed. `covdata` for §2.3 | `pprof` text modes are pure Go (`GoToolchain.md`); `addr2line` inside godeep could symbolize fault screens on the spot (with the debug ELF on GODEEPDATA) | **High** / Med | XS–S / S |
+| `tool` | **`go tool addr2line`/`objdump`/`nm` on the debug ELF** turn fault-screen PCs and `ps -g` addresses into source lines (tried: `0x405ed208` → `board/virt/idle_arm64.s:29`). **`go tool pprof`** on profiles from the `pprof` builtin (protobuf; expose `/debug/pprof` over GoOutside for `go tool pprof http://…`). **`go tool trace`** once `runtime/trace` output is streamed. `covdata` for §2.3 | `pprof` text modes are pure Go (`GoToolchain.md`); `addr2line` inside godeep could symbolize fault screens on the spot (with the debug ELF on GODEEPDATA) | **High** / Med | XS–S / S |
 | `version` | `go version -m bin/godeep-arm64/*.elf` shows build settings and module versions in the kernel (works on the stripped ELF too: checked on `bin/godeep-arm64/godeep-applem1.elf`) | `runtime/debug.ReadBuildInfo` can do it in-kernel already | Med / Low | XS / XS |
 | `vet` | **`GOOS=godeep go vet` checks the bare-metal build**, which `make test` never does (it vets the host build). Tried 2026-11-30 (`./kernel/... ./drivers/... ./board/virt/... ./apps/...`): 8 s, and it reports `possible misuse of unsafe.Pointer` ×15 in `board/virt` (MMIO, expected: add `-unsafeptr=false` for `board/*`), `github.com/pkg/sftp` failing to type-check for `GOOS=godeep` in test builds, and `apps/sh/fscmds_test.go`: `undefined: ninep.Serve` | needs the analysis driver + file I/O | **High** / Low | XS / M |
 | `work` | as usual (`go.work` to develop the Go fork and godeep together) | — | Low / None | — / — |
@@ -254,10 +254,10 @@ Columns:
 1. **Debug ELF** (XS): keep `bin/godeep-arm64/godeep-$(BOARD).debug.elf` unstripped next to every kernel build. That unlocks `go tool addr2line`, `objdump` and Delve. Same Image, no runtime cost (§1.1).
 2. **`make vet-godeep`** (XS): `GOOS=godeep go vet -unsafeptr=false` (or per-package) next to `make test`, and fix what it reports today (§3.1 `vet`).
 3. **Delve over Parallels** (S): carry the 5-change `gdbserial` patch (§1.2) as `tools/dlv` or a fork branch; `make dlv-parallels` = `prlctl guest-debugger` + connect. Then confirm breakpoints, stepping and `print` through Delve.
-4. **pprof over qlink** (S): `go tool pprof` straight against godeep.
+4. **pprof over GoOutside** (S): `go tool pprof` straight against godeep.
 5. **`go test -exec` for Parallels** (M): `tools/godeeptest` with the board overlay; then the `kexec` fast path. Also gives `go run -exec`.
-6. **Core dumps** (M): the Delve-format core writer (§1.4) to qlink and GODEEPDATA. That's the native debugging story on a single Mac.
-7. **Later:** coverage over qlink, an in-kernel GDB stub, and the goroutine-level in-kernel debugger (§1.5).
+6. **Core dumps** (M): the Delve-format core writer (§1.4) to GoOutside and GODEEPDATA. That's the native debugging story on a single Mac.
+7. **Later:** coverage over GoOutside, an in-kernel GDB stub, and the goroutine-level in-kernel debugger (§1.5).
 
 ## Appendix: reproducing the probe
 

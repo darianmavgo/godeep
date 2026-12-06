@@ -17,16 +17,16 @@ import (
 	"github.com/go-git/go-git/v5/config"
 
 	"godeep/net/hostnet"
-	"godeep/pkg/qlink"
+	"godeep/pkg/gooutside"
 )
 
 func TestTargetPeer(t *testing.T) {
 	t.Setenv("TARGET", "")
 	t.Setenv("TAILSCALE_PEER", "")
-	if got := targetPeer(Env{}); got != qlink.USBAddr {
-		t.Fatalf("default = %q, want %s", got, qlink.USBAddr)
+	if got := targetPeer(Env{}); got != gooutside.USBAddr {
+		t.Fatalf("default = %q, want %s", got, gooutside.USBAddr)
 	}
-	if got := withTargetPort(targetPeer(Env{})); got != qlink.USBAddr {
+	if got := withTargetPort(targetPeer(Env{})); got != gooutside.USBAddr {
 		t.Fatalf("default with port = %q", got)
 	}
 

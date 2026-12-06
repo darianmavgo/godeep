@@ -8,7 +8,7 @@
 | `bin/godeep-arm64/` (bare metal) | `godeep-virt.elf`/`.img` (Parallels), `godeep-applem1.elf`/`.img` (this Mac, booted by m1n1) | `make image`, `make image BOARD=applem1` |
 | `bin/<os>-<arch>/` for every other 64-bit target | `godeep-hosted` (`.exe` on Windows, `.wasm` for `js/wasm` and `wasip1/wasm`), and `gofar` for the five `make gofar-all` targets | `make everywhere64` |
 
-`bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys, written out from godeep.db by `godev keys`) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make qlink-dist`) hold state and release files, not per-target builds.
+`bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys, written out from godeep.db by `godev keys`) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make gooutside-dist`) hold state and release files, not per-target builds.
 
 ## `make everywhere64`
 
@@ -20,7 +20,7 @@ The targets compile and link. Only `darwin-arm64` is run regularly. `js/wasm` ne
 
 ## `go build -o bin/darwin-arm64/ ./...`
 
-This builds every `package main` in the module **for the host**, writing one executable per package, named after the package's last path element. It produces **16 binaries**: two programs from `cmd/` and fourteen host tools from `tools/`. None of them is the bare-metal kernel (every file in `cmd/godeep` has `//go:build godeep`, so the host build skips it), and `bin/parallels/BOOTAA64.EFI` is C (`tools/efiboot`, clang + lld-link, built by `make parallels`).
+This builds every `package main` in the module **for the host**, writing one executable per package, named after the package's last path element. It produces **15 binaries**: two programs from `cmd/` and thirteen host tools from `tools/`. None of them is the bare-metal kernel (every file in `cmd/godeep` has `//go:build godeep`, so the host build skips it), and `bin/parallels/BOOTAA64.EFI` is C (`tools/efiboot`, clang + lld-link, built by `make parallels`). GoOutside is the `gooutside` subcommand of `godeep-hosted`, not its own binary.
 
 `godev` usually runs the tools with `go run ./tools/<name>` rather than from `bin/`, so these binaries are a convenience. They do not drive any `make` target.
 
@@ -30,7 +30,7 @@ This builds every `package main` in the module **for the host**, writing one exe
 
 | Binary | Source | What it is |
 |---|---|---|
-| `godeep-hosted` | `cmd/godeep-hosted` | The whole godeep kernel (procs, shell, sshd, vfs, net, …) running as an ordinary macOS process on `board/hosted`. Same as `make macapp`. Use it for fast development, `make ssh`, and Delve (`dlv debug ./cmd/godeep-hosted`). |
+| `godeep-hosted` | `cmd/godeep-hosted` | The whole godeep kernel (procs, shell, sshd, vfs, net, …) running as an ordinary macOS process on `board/hosted`. Same as `make macapp`. Use it for fast development, `make ssh`, and Delve (`dlv debug ./cmd/godeep-hosted`). `godeep-hosted gooutside` is the GoOutside client (remote shell, logs, screenshots, push) and does not boot the kernel. |
 | `gofar` | `cmd/gofar` | GoFar, the standalone pure-Go web browser and file renderer. With no arguments or `--gui` it opens a tabbed window, and when given paths or URLs it renders them to stdout. See `docs/os/gofar.md`. |
 
 ### Building and booting images
@@ -55,7 +55,6 @@ This builds every `package main` in the module **for the host**, writing one exe
 
 | Binary | Source | What it does | Used by |
 |---|---|---|---|
-| `qlink` | `tools/qlink` | QUIC client for godeep's `qlinkd` (:5640). Subcommands: `exec "cmd"`, `logs`, `shot FILE.jpg`, `view`, `demo`. | `make qlink`, `qlink-view`, `qlink-demo` |
 | `logrecv` | `tools/logrecv` | Receives logs, goroutine stacks and MJPEG screen frames from godeep's `debugd` (ingest :5642), saves them under `bin/debug-logs/<timestamp>/`, and serves a live dashboard (:5643). | `make logrecv` |
 | `clipd` | `tools/clipd` | Bridges the macOS clipboard (`pbcopy`/`pbpaste`) over HTTP (`GET`/`POST /clip`, :5641) for godeep in Parallels. | `make clipd`, `make hot` |
 
@@ -70,5 +69,5 @@ This builds every `package main` in the module **for the host**, writing one exe
 ## Notes
 
 - Because `go build -o DIR/ ./...` writes into one folder, two main packages with the same last path element would collide, and `go build` would refuse. The names are unique today, so keep them unique when adding a tool.
-- These binaries are host builds. `ninepd`, `qlink` and `logrecv` can also run on another computer (e.g. `logrecv` for `godeep.debughost`). Cross-build them with `make debug-dist` (into `bin/dist/`).
+- These binaries are host builds. `ninepd`, `godeep-hosted` and `logrecv` can also run on another computer (e.g. `logrecv` for `godeep.debughost`, `godeep-hosted gooutside` for the peer client). Cross-build `logrecv` and `godeep-hosted` with `make debug-dist` (into `bin/dist/`).
 - To list the set yourself, run `go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...`.

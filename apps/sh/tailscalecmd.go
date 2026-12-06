@@ -17,7 +17,7 @@ import (
 
 func init() {
 	builtins["tailscale"] = builtin{
-		"tailscale status | ip | ping HOST: the host's tailscaled (status, ip -4). ping sends one UDP packet to HOST:5640, the qlink port, from this shell's network",
+		"tailscale status | ip | ping HOST: the host's tailscaled (status, ip -4). ping sends one UDP packet to HOST:5640, the GoOutside port, from this shell's network",
 		tailscaleCmd,
 	}
 }

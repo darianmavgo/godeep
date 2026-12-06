@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"godeep/apps/sqlitestudio/db"
-	"godeep/apps/sqlitestudio/introspect"
-	"godeep/apps/sqlitestudio/query"
+	"godeep/apps/gotable/db"
+	"godeep/apps/gotable/introspect"
+	"godeep/apps/gotable/query"
 )
 
 func TestLocalSQLiteEndToEnd(t *testing.T) {

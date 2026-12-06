@@ -156,7 +156,7 @@
 
     <section class="hero-card">
       <h2>Windows 11 Debug App — Instant Install</h2>
-      <p>Paste this single command in <strong>PowerShell</strong> on Windows 11. It installs <code>logrecv.exe</code> (live screen MJPEG + dmesg + stack traces) and <code>qlink.exe</code> (QUIC remote shell), adds them to your PATH, and puts a <strong>GoDeep Debug Dashboard</strong> icon on your Desktop.</p>
+      <p>Paste this single command in <strong>PowerShell</strong> on Windows 11. It installs <code>logrecv.exe</code> (live screen MJPEG + dmesg + stack traces) and <code>godeep-hosted.exe</code> (GoOutside, the QUIC peer client: <code>godeep-hosted gooutside</code>), adds them to your PATH, and puts a <strong>GoDeep Debug Dashboard</strong> icon on your Desktop.</p>
 
       <div class="cmd-box">
         <code id="ps-cmd">irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex</code>
@@ -173,13 +173,13 @@
           <span class="dl-title">&#11015; logrecv-windows-arm64.exe</span>
           <span class="dl-meta">Windows 11 ARM64 &bull; Live Screen &amp; Log Dashboard</span>
         </a>
-        <a class="dl-btn primary" href="https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-amd64.exe">
-          <span class="dl-title">&#11015; qlink-windows-amd64.exe</span>
-          <span class="dl-meta">Windows 11 x64 &bull; QUIC Remote Shell &amp; Viewer (:5640)</span>
+        <a class="dl-btn primary" href="https://github.com/darianmavgo/godeep/releases/download/debug-latest/godeep-hosted-windows-amd64.exe">
+          <span class="dl-title">&#11015; godeep-hosted-windows-amd64.exe</span>
+          <span class="dl-meta">Windows 11 x64 &bull; GoOutside QUIC client (<code>godeep-hosted gooutside</code>)</span>
         </a>
-        <a class="dl-btn" href="https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-arm64.exe">
-          <span class="dl-title">&#11015; qlink-windows-arm64.exe</span>
-          <span class="dl-meta">Windows 11 ARM64 &bull; QUIC Remote Shell &amp; Viewer</span>
+        <a class="dl-btn" href="https://github.com/darianmavgo/godeep/releases/download/debug-latest/godeep-hosted-windows-arm64.exe">
+          <span class="dl-title">&#11015; godeep-hosted-windows-arm64.exe</span>
+          <span class="dl-meta">Windows 11 ARM64 &bull; GoOutside QUIC client</span>
         </a>
       </div>
     </section>
@@ -201,7 +201,7 @@
         <span class="step-num">3</span>
         <h3>Watch Live &amp; Run Remote Commands</h3>
         <p>Watch live MJPEG frames, dmesg, and goroutine stacks in your browser — or run shell commands over QUIC:</p>
-        <code>qlink &lt;MAC_IP&gt;:5640 exec "lsdev"</code>
+        <code>godeep-hosted gooutside &lt;MAC_IP&gt;:5640 exec "lsdev"</code>
       </div>
     </section>
 

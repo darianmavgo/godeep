@@ -1,4 +1,6 @@
-package main
+//go:build !godeep
+
+package gooutside
 
 import (
 	"os/exec"

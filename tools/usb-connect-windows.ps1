@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-  Check and connect from Windows 11 to godeep on a MacBook Pro over USB-C (CDC-NCM + qlink).
+  Check and connect from Windows 11 to godeep on a MacBook Pro over USB-C (CDC-NCM + GoOutside).
 
 .DESCRIPTION
   1. Verifies the Mac's USB CDC-NCM gadget (VID_1209&PID_0002 / UsbNcm Host Device) is present and started.
   2. Waits for the UsbNcm network adapter to be Up with an APIPA (169.254.x.y) IPv4 address.
-  3. Builds bin\qlink.exe and bin\godeep-hosted.exe if missing (or with -Rebuild).
-  4. Tests the live QUIC link to 169.254.15.15:5640 using qlink.exe.
+  3. Builds bin\godeep-hosted.exe if missing (or with -Rebuild).
+  4. Tests the live QUIC link to 169.254.15.15:5640 using `godeep-hosted gooutside`.
   5. With -Shell, launches bin\godeep-hosted.exe interactively (`target sh ...`, `target push -reboot`).
 
 .EXAMPLE
@@ -110,47 +110,40 @@ if (-not $ip) {
 }
 Ok "Windows IP: $($ip.IPAddress)/$($ip.PrefixLength)  <->  Mac target: 169.254.15.15:5640"
 
-# ---------- 3. Ensure Windows binaries exist ----------
-Step "Windows binaries (bin\qlink.exe, bin\godeep-hosted.exe)"
-$qlinkExe  = Join-Path $RepoRoot "bin\qlink.exe"
+# ---------- 3. Ensure the Windows binary exists ----------
+Step "Windows binary (bin\godeep-hosted.exe)"
 $hostedExe = Join-Path $RepoRoot "bin\godeep-hosted.exe"
 
 Push-Location $RepoRoot
 try {
-    if ($Rebuild -or -not (Test-Path $qlinkExe)) {
-        Write-Host "Building bin\qlink.exe..."
-        & go build -o $qlinkExe ./tools/qlink
-        if ($LASTEXITCODE -ne 0) { throw "go build ./tools/qlink failed" }
-    }
     if ($Rebuild -or -not (Test-Path $hostedExe)) {
         Write-Host "Building bin\godeep-hosted.exe..."
         & go build -o $hostedExe ./cmd/godeep-hosted
         if ($LASTEXITCODE -ne 0) { throw "go build ./cmd/godeep-hosted failed" }
     }
-    Ok "Ready: $qlinkExe"
     Ok "Ready: $hostedExe"
 
     # ---------- 4. Live QUIC test ----------
-    Step "Testing qlink ($Target -> 169.254.15.15:5640)"
+    Step "Testing GoOutside ($Target -> 169.254.15.15:5640)"
     $prev = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & $qlinkExe $Target exec $Cmd
+        & $hostedExe gooutside $Target exec $Cmd
         $rc = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prev
     }
     if ($rc -ne 0) {
-        Fail "qlink exec failed (exit $rc). On the Mac, check 'ifconfig' (should show 169.254.15.15/16) and 'dmesg | grep qlinkd'."
+        Fail "gooutside exec failed (exit $rc). On the Mac, check 'ifconfig' (should show 169.254.15.15/16) and 'dmesg | grep gooutside'."
         exit $rc
     }
     Ok "Connected to godeep on MacBook Pro over USB-C!"
 
     Write-Host ""
     Write-Host "Useful commands:" -ForegroundColor Cyan
-    Write-Host "  .\bin\godeep-hosted.exe                   # dev station shell (target sh ..., target logs, target push -reboot)"
-    Write-Host "  .\bin\qlink.exe usb exec `"lsdev`"          # run a single command"
-    Write-Host "  .\bin\qlink.exe usb view                  # live screen viewer at http://127.0.0.1:5644"
+    Write-Host "  .\bin\godeep-hosted.exe                              # dev station shell (target sh ..., target logs, target push -reboot)"
+    Write-Host "  .\bin\godeep-hosted.exe gooutside usb exec `"lsdev`"   # run a single command"
+    Write-Host "  .\bin\godeep-hosted.exe gooutside usb view           # live screen viewer at http://127.0.0.1:5644"
 
     if ($Shell) {
         Step "Starting godeep-hosted.exe"

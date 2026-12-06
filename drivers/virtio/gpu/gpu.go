@@ -289,7 +289,7 @@ func (d *Display) NewSurface(ctx context.Context, w, h int) (kgpu.Surface, error
 }
 
 // SnapshotPixels returns a copy of the currently shown surface pixels for
-// debugd / qlinkd live frame streaming.
+// debugd / gooutside live frame streaming.
 func (d *Display) SnapshotPixels() ([]byte, int, image.Point) {
 	var pix []byte
 	var stride int

@@ -11,7 +11,7 @@ The boot slots and the cable protocol are [`docs/mac/DevStation.md`](../mac/DevS
 
 ## Debug apps (install in 10 seconds)
 
-`logrecv.exe` receives live screen video (MJPEG), kernel logs, and goroutine stack dumps from a bare-metal Mac. `qlink.exe` runs remote commands over QUIC. Neither needs a Go toolchain or WSL.
+`logrecv.exe` receives live screen video (MJPEG), kernel logs, and goroutine stack dumps from a bare-metal Mac. `godeep-hosted.exe` is the same program as on Linux and macOS. GoOutside, the QUIC peer client, is `godeep-hosted gooutside`. Neither needs a Go toolchain or WSL.
 
 ### Option 1 — one-line PowerShell install
 
@@ -23,24 +23,20 @@ irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-wind
 
 The script:
 
-1. Detects **x64** or **ARM64** and downloads `logrecv.exe` and `qlink.exe` into `%LOCALAPPDATA%\godeep\bin`, then adds that directory to the user `PATH`.
+1. Detects **x64** or **ARM64** and downloads `logrecv.exe` and `godeep-hosted.exe` into `%LOCALAPPDATA%\godeep\bin`, then adds that directory to the user `PATH`.
 2. Creates a **GoDeep Debug Dashboard** shortcut on the Desktop.
 3. Prints this PC's LAN IP, ready to pass to the Mac as `godeep.debughost=<WINDOWS_IP>:5642`.
 
-`tools/qlink/install.ps1` installs `qlink.exe` alone (no administrator rights):
-
-```powershell
-irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/qlink/install.ps1 | iex
-```
+GoOutside is that hosted program, not a second install: `godeep-hosted gooutside HOST:5640 exec "lsdev"`.
 
 ### Option 2 — direct `.exe` downloads
 
 | App | What it does | Windows 11 (x64 / Intel & AMD) | Windows 11 (ARM64 / Snapdragon) |
 |---|---|---|---|
 | **`logrecv.exe`** | Live web dashboard (`http://localhost:5643`) and log/screenshot receiver (`:5642`) | [Download `logrecv-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-amd64.exe) | [Download `logrecv-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/logrecv-windows-arm64.exe) |
-| **`qlink.exe`** | Remote QUIC shell, logs, and screenshot client (`:5640`) | [Download `qlink-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-amd64.exe) | [Download `qlink-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/qlink-windows-arm64.exe) |
+| **`godeep-hosted.exe`** | The hosted kernel. GoOutside is `godeep-hosted gooutside` (QUIC shell, logs, and screenshots on `:5640`) | [Download `godeep-hosted-windows-amd64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/godeep-hosted-windows-amd64.exe) | [Download `godeep-hosted-windows-arm64.exe`](https://github.com/darianmavgo/godeep/releases/download/debug-latest/godeep-hosted-windows-arm64.exe) |
 
-The download page is [`docs/index.html`](https://darianmavgo.github.io/godeep/) (published at `darianmavgo.github.io/godeep`). It also links the macOS and Linux builds of the same tools. Every asset is on the [`debug-latest` release](https://github.com/darianmavgo/godeep/releases/tag/debug-latest). `make debug-dist` builds them locally. `.github/workflows/release-debug-apps.yml` publishes `logrecv` and `qlink` for Windows, macOS, and Linux when those tools change on `main`. `qlink-release.yml` publishes `qlink` on a `qlink-v*` tag.
+The download page is [`docs/index.html`](https://darianmavgo.github.io/godeep/) (published at `darianmavgo.github.io/godeep`). It also links the macOS and Linux builds of the same programs. Every asset is on the [`debug-latest` release](https://github.com/darianmavgo/godeep/releases/tag/debug-latest). `make debug-dist` builds them locally. `.github/workflows/release-debug-apps.yml` publishes `logrecv` and `godeep-hosted` for Windows, macOS, and Linux when those programs change on `main`. `gooutside-release.yml` publishes `godeep-hosted` on a `gooutside-v*` tag.
 
 ### Quick start
 
@@ -54,24 +50,23 @@ The download page is [`docs/index.html`](https://darianmavgo.github.io/godeep/) 
 
 | Script | Purpose |
 |---|---|
-| `tools/install-windows-debug.ps1` | Installs `logrecv.exe` and `qlink.exe`, the user `PATH` entry, and the Desktop shortcut |
-| `tools/qlink/install.ps1` | Installs `qlink.exe` only |
+| `tools/install-windows-debug.ps1` | Installs `logrecv.exe` and `godeep-hosted.exe`, the user `PATH` entry, and the Desktop shortcut |
 | `tools/hot-windows.ps1` | Rebuilds and restarts the hosted kernel when a `.go` or `.s` file changes (`godev hot-hosted`) |
-| `tools/usb-connect-windows.ps1` | Checks the Mac's CDC-NCM gadget (`VID_1209` `PID_0002`), waits for a `169.254` address, and probes qlink at `169.254.15.15:5640`. `-Shell` opens `godeep-hosted.exe` |
+| `tools/usb-connect-windows.ps1` | Checks the Mac's CDC-NCM gadget (`VID_1209` `PID_0002`), waits for a `169.254` address, and probes GoOutside at `169.254.15.15:5640`. `-Shell` opens `godeep-hosted.exe` |
 | `tools/lan-ssh-windows.ps1` | The Windows side of `tools/lan-ssh.sh`: makes an SSH key and a `Host godeep` entry so this PC can reach godeep in the Parallels VM through the Mac |
 
 ---
 
 ## USB-C to the Mac
 
-godeep on the Mac can present itself as a USB Ethernet adapter (CDC-NCM, which Windows 11 binds with the inbox `UsbNcm.sys` driver). The PC then reaches `qlinkd` at `169.254.15.15:5640`. There is no DHCP on the cable: the Mac uses `169.254.15.15`, and Windows picks its own `169.254` address.
+godeep on the Mac can present itself as a USB Ethernet adapter (CDC-NCM, which Windows 11 binds with the inbox `UsbNcm.sys` driver). The PC then reaches the gooutside service at `169.254.15.15:5640`. There is no DHCP on the cable: the Mac uses `169.254.15.15`, and Windows picks its own `169.254` address.
 
 ```
 Windows 11 dev station                 USB-C                      MacBook Pro (M1 Pro)
 godeep-hosted.exe  (godeep$)           CDC-NCM                    godeep (latest or stable)
-  host: = the build directory          169.254.x.y ⇄ .15.15         qlinkd :5640
+  host: = the build directory          169.254.x.y ⇄ .15.15         gooutside :5640
   target sh / logs / shot / push       QUIC                         dwc3 gadget
-qlink.exe (the same session, one shot)
+godeep-hosted gooutside (one shot, no shell)
 ```
 
 From a hosted shell in the repo directory:
@@ -88,7 +83,7 @@ What has been run:
 
 | Piece | State |
 |---|---|
-| `logrecv` and `qlink` `.exe` builds | Published for `windows/amd64` and `windows/arm64` by `make debug-dist` and the release workflow |
+| `logrecv` and `godeep-hosted` `.exe` builds | Published for `windows/amd64` and `windows/arm64` by `make debug-dist` and the release workflow. GoOutside is `godeep-hosted gooutside` |
 | Hosted godeep (`godeep-hosted.exe`) | Builds for both Windows architectures. It has not been run on Windows |
 | USB-C CDC-NCM from this Mac to a Windows 11 PC | Tried on 2026-12-03. The adapter enumerated, then the link stayed down and no packet moved. Write-up: [`USBNetworking.md`](../USBNetworking.md) |
 | Boot slots, `target push`, `host:` | The slot mechanics and the hosted-Linux run are in [`DevStation.md`](../mac/DevStation.md) |

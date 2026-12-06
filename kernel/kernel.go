@@ -13,10 +13,10 @@ import (
 	"godeep/apps/focus"
 	_ "godeep/apps/gocmd"
 	_ "godeep/apps/gofar"
+	_ "godeep/apps/gotable"
 	_ "godeep/apps/hello"
 	"godeep/apps/initd"
 	"godeep/apps/sh"
-	_ "godeep/apps/sqlitestudio"
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/cap"
@@ -108,10 +108,11 @@ type Board struct {
 	// HostBluetooth is the host OS's Bluetooth bonds, for `bt export`
 	// (godeep-hosted on Linux: BlueZ). nil: none.
 	HostBluetooth sh.HostBluetooth
-	// QlinkAddr is where qlinkd listens ("": every address, UDP
-	// qlink.DefaultPort). The hosted build listens on loopback only: its
-	// qlinkd has no authentication and its shell can write host files.
-	QlinkAddr string
+	// GoOutsideAddr is where the gooutside service listens ("": every
+	// address, UDP gooutside.DefaultPort). The hosted build listens on
+	// loopback only: its gooutside service has no authentication and its
+	// shell can write host files.
+	GoOutsideAddr string
 	// Pstore is the console record kept across resets (the board copies
 	// console and runtime output into it). nil: none.
 	Pstore *pstore.Ring
@@ -149,13 +150,13 @@ func Boot(ctx context.Context, b Board) error {
 
 	tab := proc.NewTable()
 	mgr := dev.NewManager(tab, b.IRQ, b.DMA)
-	qKeys := &input.Broadcaster{}
+	keys := &input.Broadcaster{}
 	devices := b.Devices
 	if !b.NoNet {
 		devices = append(append([]dev.Node(nil), b.Devices...), dev.Node{
-			Name:       "qlink-input",
-			Compatible: qlinkInputCompat,
-			Config:     qKeys,
+			Name:       "gooutside-input",
+			Compatible: gooutsideInputCompat,
+			Config:     keys,
 		})
 	}
 	mgr.Start(ctx, devices)
@@ -251,7 +252,7 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startQlinkd(ctx, tab, mgr, env, b.QlinkAddr, con.Input, qKeys)
+		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, con.Input, keys)
 	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once

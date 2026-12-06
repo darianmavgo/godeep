@@ -124,7 +124,7 @@ Build tags that swap in a simulated hardware backend on the host, then `-race` o
 
 ### Signed images — fits
 
-`crypto/ed25519` to verify kernel images or updates in a Go stage-2. Fits `make push`, qlink, and the `stable` / `latest` slots: sign on the dev station, verify before booting `latest`. The suggestion's hot-loaded Wasm modules are moot; the WASM runtime was removed 2026-11-28.
+`crypto/ed25519` to verify kernel images or updates in a Go stage-2. Fits `make push`, GoOutside, and the `stable` / `latest` slots: sign on the dev station, verify before booting `latest`. The suggestion's hot-loaded Wasm modules are moot; the WASM runtime was removed 2026-11-28.
 
 ### Hardware entropy — done in spirit
 

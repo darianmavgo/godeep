@@ -1,4 +1,4 @@
-package qlink
+package gooutside
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ServerConfig configures qlink server authentication and stream limits.
+// ServerConfig configures gooutside server authentication and stream limits.
 type ServerConfig struct {
 	// AuthorizedKeys lists Ed25519 client public keys allowed to connect.
 	// When non-empty, mTLS is enforced (tls.RequireAnyClientCert).
@@ -26,7 +26,7 @@ type ServerConfig struct {
 	MaxIncomingStreams int64
 }
 
-// ClientConfig configures qlink client mTLS and server key pinning.
+// ClientConfig configures gooutside client mTLS and server key pinning.
 type ClientConfig struct {
 	// ClientKey is the client's Ed25519 private key for mTLS (optional).
 	ClientKey ed25519.PrivateKey
@@ -74,22 +74,22 @@ func ServerTLSConfigWith(cfg ServerConfig) (*tls.Config, error) {
 		tc.ClientAuth = tls.RequireAnyClientCert
 		tc.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
-				return errors.New("qlink: missing client certificate")
+				return errors.New("gooutside: missing client certificate")
 			}
 			c, err := x509.ParseCertificate(rawCerts[0])
 			if err != nil {
-				return fmt.Errorf("qlink: bad client cert: %w", err)
+				return fmt.Errorf("gooutside: bad client cert: %w", err)
 			}
 			pub, ok := c.PublicKey.(ed25519.PublicKey)
 			if !ok {
-				return errors.New("qlink: client key is not Ed25519")
+				return errors.New("gooutside: client key is not Ed25519")
 			}
 			for _, k := range allowed {
 				if bytes.Equal(pub, k) {
 					return nil
 				}
 			}
-			return errors.New("qlink: unauthorized client key")
+			return errors.New("gooutside: unauthorized client key")
 		}
 	}
 	return tc, nil
@@ -114,15 +114,15 @@ func ClientTLSConfigWith(cfg ClientConfig) (*tls.Config, error) {
 		want := append(ed25519.PublicKey(nil), cfg.ServerKey...)
 		tc.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
-				return errors.New("qlink: missing server certificate")
+				return errors.New("gooutside: missing server certificate")
 			}
 			c, err := x509.ParseCertificate(rawCerts[0])
 			if err != nil {
-				return fmt.Errorf("qlink: bad server cert: %w", err)
+				return fmt.Errorf("gooutside: bad server cert: %w", err)
 			}
 			pub, ok := c.PublicKey.(ed25519.PublicKey)
 			if !ok || !bytes.Equal(pub, want) {
-				return errors.New("qlink: server public key mismatch")
+				return errors.New("gooutside: server public key mismatch")
 			}
 			return nil
 		}
@@ -163,6 +163,6 @@ func ParseSSHPrivateKey(pemBytes []byte) (ed25519.PrivateKey, error) {
 	case ed25519.PrivateKey:
 		return k, nil
 	default:
-		return nil, fmt.Errorf("qlink: expected Ed25519 private key, got %T", raw)
+		return nil, fmt.Errorf("gooutside: expected Ed25519 private key, got %T", raw)
 	}
 }

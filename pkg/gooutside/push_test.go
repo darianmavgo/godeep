@@ -1,4 +1,4 @@
-package qlink
+package gooutside
 
 import (
 	"bytes"

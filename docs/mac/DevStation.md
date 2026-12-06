@@ -6,10 +6,10 @@ Started 2026-12-03. The goal is a faster driver loop on the Mac. Kernels are bui
  Windows 11 dev station                      USB-C cable                 MacBook Pro (M1 Pro)
  ┌───────────────────────────────┐   CDC-NCM (UsbNcm.sys, inbox)  ┌──────────────────────────────┐
  │ godeep-hosted.exe  (godeep$)  │   169.254.x.y ⇄ 169.254.15.15  │ godeep (latest or stable)    │
- │  host: = the build directory  │ ─────────── QUIC ────────────▶ │  qlinkd :5640                │
- │  target sh / logs / shot      │   qlink: exec, logs, frames,   │  dwc3 gadget (USB device)    │
- │  target push [-reboot]        │   put (new, StreamPut)         │  writes GODEEPDATA (p5)      │
- │ qlink.exe (same, one-shot)    │                                │                              │
+ │  host: = the build directory  │ ─────────── QUIC ────────────▶ │  gooutside :5640             │
+ │  target sh / logs / shot      │   GoOutside: exec, logs,       │  dwc3 gadget (USB device)    │
+ │  target push [-reboot]        │   frames, put (StreamPut)      │  writes GODEEPDATA (p5)      │
+ │  godeep-hosted gooutside      │                                │                              │
  └───────────────────────────────┘                                └──────────────────────────────┘
 ```
 
@@ -50,7 +50,7 @@ make native DEFAULT=godeep      # godeep becomes the default boot, so its own re
 `godeep-hosted` is the same kernel and shell as on the Mac, run as an ordinary program. Two additions make it a dev station:
 
 - **`host:`**: the directory it was started in (or `GODEEP_HOST_DIR`) as a writable volume (`board/hosted/hostfs.go`, an `os.Root`: nothing outside it is reachable). The image `make image BOARD=applem1` built is `host:/bin/godeep-arm64/godeep-applem1.img`.
-- **`target`** (shell builtin, `apps/sh/target.go`): drives another godeep over qlink. The default is the Mac on the cable (`169.254.15.15:5640`); `-a HOST:PORT` or `TARGET=` picks another.
+- **`target`** (shell builtin, `apps/sh/target.go`): drives another godeep over GoOutside. The default is the Mac on the cable (`169.254.15.15:5640`); `-a HOST:PORT` or `TARGET=` picks another.
 
 ```
 godeep$ target sh lsdev
@@ -60,15 +60,15 @@ godeep$ target push -reboot           # host:/bin/godeep-arm64/godeep-applem1.im
 godeep$ target put host:/x.txt GODEEPDATA:/x.txt
 ```
 
-`target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts there is `tools/qlink` (`qlink usb push IMAGE -reboot`, `qlink usb exec CMD`, `qlink usb logs`, `qlink usb view`), and `make push` builds the image and pushes it.
+`target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts the same client is part of the hosted program (`godeep-hosted gooutside usb push IMAGE -reboot`, `godeep-hosted gooutside usb exec CMD`, `godeep-hosted gooutside usb logs`, `godeep-hosted gooutside usb view`), and `make push` builds the image and pushes it.
 
-The hosted build's own qlinkd now listens on **127.0.0.1 only**. It has no authentication, and its shell can now write `host:` files, so it must not answer the network. On the Mac, qlinkd still listens on every address. That's acceptable on a point-to-point cable, but not over Wi-Fi: qlink has mTLS (`qlink.ServerConfig.AuthorizedKeys`), and godeep doesn't use it yet. **Open:** use the sshd keys for qlinkd's mTLS before qlinkd serves Wi-Fi.
+The hosted build's own gooutside service listens on **127.0.0.1 only**. It has no authentication, and its shell can now write `host:` files, so it must not answer the network. On the Mac, gooutside still listens on every address. That's acceptable on a point-to-point cable, but not over Wi-Fi: GoOutside has mTLS (`gooutside.ServerConfig.AuthorizedKeys`), and godeep doesn't use it yet. **Open:** use the sshd keys for gooutside's mTLS before it serves Wi-Fi.
 
 ## The link: why CDC-NCM over USB-C
 
 - Windows 11 has an inbox CDC-NCM driver (`UsbNcm.sys`) but no CDC-ECM driver. godeep's gadget speaks NCM with the IAD descriptor Windows needs (`drivers/apple/dwc3/ncm.go`). No driver installs, no cables beyond USB-C.
 - There's no DHCP on the cable. godeep sits at `169.254.15.15`, and Windows gives itself a 169.254 address after about a minute.
-- QUIC (qlink) runs over it: one UDP connection carries commands, logs, screen frames and file pushes, and a dropped cable doesn't leave half-open TCP state.
+- QUIC (GoOutside) runs over it: one UDP connection carries commands, logs, screen frames and file pushes, and a dropped cable doesn't leave half-open TCP state.
 - **Faster later:** USB4/Thunderbolt networking (ACIO is parked: no USB4 device here); a USB-C Ethernet adapter (needs xHCI host mode working).
 - **Lower level, later:** m1n1's own USB proxy (CDC-ACM; Windows has `usbser.sys`). When a boot fails, m1n1 already waits there. A Go client for m1n1's proxy protocol in the dev station could load a kernel into RAM over the cable with no disk write at all, and recover from a dead latest slot without Omarchy. Not built.
 
@@ -80,7 +80,7 @@ The hosted build's own qlinkd now listens on **127.0.0.1 only**. It has no authe
 | `native.sh` slots | `-l` and `-n` (dry run) run against the real partitions; **an install, a switch and a promote have not run yet** |
 | aurora m1n1 `boot=` on this Mac | **not tested**: aurora's own qualification says `hardware_tested: false`. The first boot of the latest slot is the test. godeep's Image passes `boot_image_header`'s checks (text_offset 0xff000, image_size ≥ file, flags) |
 | live SSD controller after `boot=` | **not tested**: with `boot=`, m1n1 leaves ANS running for the OS; godeep's ans driver stops and resets it whatever state it's in (as Linux does) |
-| qlink Put, qlinkd `putFile` (write to `.part`, rename) | host tests over real loopback UDP and on `ram:` |
+| GoOutside Put, gooutside `putFile` (write to `.part`, rename) | host tests over real loopback UDP and on `ram:` |
 | `host:` volume | host test on a real directory, including `..` and symlink escapes |
 | `target` | run end to end on Linux: hosted godeep pushed a 43 MB kernel into its own `GODEEPDATA:/godeep/latest/` over loopback QUIC |
 | hosted godeep on Windows 11 | builds for windows/amd64 and windows/arm64; **not run on Windows** |

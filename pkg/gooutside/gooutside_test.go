@@ -1,19 +1,19 @@
-package qlink
+package gooutside
 
 import (
 	"bytes"
 	"context"
-	"errors"
-	"strings"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestQlinkMTLSAndServerPinning(t *testing.T) {
+func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
 	srvPub, srvPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)

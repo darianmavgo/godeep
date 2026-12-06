@@ -159,12 +159,15 @@ func init() {
 			func(goos, goarch string) string { return "bin/" + goos + "-" + goarch + "/gofar" + exe(goos) }, nil)
 	})
 
-	add("qlink-dist", "static qlink binaries in bin/dist with SHA256SUMS.txt", func(r *Run, _ []string) error {
-		return dist(r, []string{"qlink"}, nil)
+	add("gooutside-dist", "static godeep-hosted binaries (the GoOutside client) in bin/dist with SHA256SUMS.txt", func(r *Run, _ []string) error {
+		return dist(r, []distItem{{name: "godeep-hosted", pkg: "./cmd/godeep-hosted"}}, nil)
 	})
 
-	add("debug-dist", "static logrecv + qlink binaries and the Windows installer in bin/dist", func(r *Run, _ []string) error {
-		return dist(r, []string{"logrecv", "qlink"}, []string{"tools/install-windows-debug.ps1"})
+	add("debug-dist", "static logrecv and godeep-hosted binaries and the Windows installer in bin/dist", func(r *Run, _ []string) error {
+		return dist(r, []distItem{
+			{name: "logrecv", pkg: "./tools/logrecv"},
+			{name: "godeep-hosted", pkg: "./cmd/godeep-hosted"},
+		}, []string{"tools/install-windows-debug.ps1"})
 	})
 
 	add("everywhere64", "godeep for every 64-bit GOOS/GOARCH Go supports, then both bare-metal images", everywhere64)
@@ -178,12 +181,12 @@ func init() {
 	add("logrecv", "receive godeep's real-time logs, stacks and MJPEG", func(r *Run, _ []string) error {
 		return r.Go(nil, "run", "./tools/logrecv")
 	})
-	qlink := func(sub string) func(r *Run, _ []string) error {
+	gooutside := func(sub string) func(r *Run, _ []string) error {
 		return func(r *Run, _ []string) error {
 			if sub == "" {
-				sub = r.V("QLINK_SUB")
+				sub = r.V("GOOUTSIDE_SUB")
 			}
-			args := []string{"run", "./tools/qlink", r.V("QLINK_ADDR"), sub}
+			args := []string{"run", "./cmd/godeep-hosted", "gooutside", r.V("GOOUTSIDE_ADDR"), sub}
 			if sub == "exec" {
 				cmd := r.V("CMD")
 				if cmd == "" {
@@ -194,9 +197,9 @@ func init() {
 			return r.Go(nil, args...)
 		}
 	}
-	add("qlink", "qlink $QLINK_SUB on $QLINK_ADDR (exec: CMD, default ps)", qlink(""))
-	add("qlink-view", "qlink view", qlink("view"))
-	add("qlink-demo", "qlink demo", qlink("demo"))
+	add("gooutside", "godeep-hosted gooutside $GOOUTSIDE_SUB on $GOOUTSIDE_ADDR (exec: CMD, default ps)", gooutside(""))
+	add("gooutside-view", "godeep-hosted gooutside view", gooutside("view"))
+	add("gooutside-demo", "godeep-hosted gooutside demo", gooutside("demo"))
 
 	add("linuxref", "import an Omarchy capture into testdata/linuxref and regenerate docs/mac/LinuxCoverage.md", func(r *Run, _ []string) error {
 		return r.Go(nil, "run", "./tools/linuxref", "all", "-from", filepath.Join(r.V("GODEEPDATA_MNT"), "omarchy"))
@@ -409,20 +412,26 @@ func indent(s string) string {
 // distTargets are the release platforms of bin/dist.
 var distTargets = []string{"windows/amd64", "windows/arm64", "darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
 
-// dist builds tools/<app> for distTargets into bin/dist (flat names), adds
+// distItem is one program published into bin/dist.
+type distItem struct {
+	name string // file name before -GOOS-GOARCH
+	pkg  string // package to build
+}
+
+// dist builds each item for distTargets into bin/dist (flat names), adds
 // extra files, and writes SHA256SUMS.txt (shasum -a 256's format).
-func dist(r *Run, apps, extra []string) error {
+func dist(r *Run, apps []distItem, extra []string) error {
 	var names []string
 	for _, app := range apps {
-		err := crossBuild(r, "./tools/"+app, distTargets, func(goos, goarch string) string {
-			return "bin/dist/" + app + "-" + goos + "-" + goarch + exe(goos)
+		err := crossBuild(r, app.pkg, distTargets, func(goos, goarch string) string {
+			return "bin/dist/" + app.name + "-" + goos + "-" + goarch + exe(goos)
 		}, nil, "-ldflags", "-s -w")
 		if err != nil {
 			return err
 		}
 		for _, t := range distTargets {
 			goos, goarch, _ := strings.Cut(t, "/")
-			names = append(names, app+"-"+goos+"-"+goarch+exe(goos))
+			names = append(names, app.name+"-"+goos+"-"+goarch+exe(goos))
 		}
 	}
 	for _, e := range extra {

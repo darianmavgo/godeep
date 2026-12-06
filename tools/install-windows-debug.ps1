@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-    One-line installer for the GoDeep Windows 11 Debug Suite (logrecv + qlink).
+    One-line installer for the GoDeep Windows 11 Debug Suite (logrecv + godeep-hosted).
 
 .DESCRIPTION
     Downloads logrecv.exe (live MJPEG screen + dmesg + goroutine stack receiver)
-    and qlink.exe (QUIC remote shell/viewer) from GitHub Releases, installs them
-    to %LOCALAPPDATA%\godeep\bin, adds that folder to your User PATH, and creates
-    a Desktop shortcut ("GoDeep Debug Dashboard").
+    and godeep-hosted.exe from GitHub Releases. GoOutside, the QUIC peer client,
+    is `godeep-hosted gooutside`. Installs them to %LOCALAPPDATA%\godeep\bin,
+    adds that folder to your User PATH, and creates a Desktop shortcut
+    ("GoDeep Debug Dashboard").
 
 .EXAMPLE
     irm https://raw.githubusercontent.com/darianmavgo/godeep/main/tools/install-windows-debug.ps1 | iex
@@ -36,8 +37,8 @@ Write-Host "Logs dir    : $LogsDir"
 Write-Host ""
 
 $Apps = @(
-    @{ Name = "logrecv"; Asset = "logrecv-windows-$Arch.exe"; Dest = (Join-Path $InstallDir "logrecv.exe") },
-    @{ Name = "qlink";   Asset = "qlink-windows-$Arch.exe";   Dest = (Join-Path $InstallDir "qlink.exe") }
+    @{ Name = "logrecv"; Pkg = "./tools/logrecv"; Asset = "logrecv-windows-$Arch.exe"; Dest = (Join-Path $InstallDir "logrecv.exe") },
+    @{ Name = "godeep-hosted"; Pkg = "./cmd/godeep-hosted"; Asset = "godeep-hosted-windows-$Arch.exe"; Dest = (Join-Path $InstallDir "godeep-hosted.exe") }
 )
 
 foreach ($app in $Apps) {
@@ -55,7 +56,7 @@ foreach ($app in $Apps) {
             Push-Location $tmp
             try {
                 $env:CGO_ENABLED = "0"
-                go build -trimpath -ldflags "-s -w" -o $app.Dest "./tools/$($app.Name)"
+                go build -trimpath -ldflags "-s -w" -o $app.Dest $app.Pkg
                 Write-Host "  Built -> $($app.Dest)" -ForegroundColor Green
             } finally {
                 Pop-Location
@@ -126,6 +127,6 @@ if ($ips) {
     Write-Host "3. On your Mac, install/boot godeep with:" -ForegroundColor Cyan
     Write-Host "   make native install BOOTARGS=`"godeep.ssdwrites godeep.debughost=<WINDOWS_IP>:5642`"" -ForegroundColor White
 }
-Write-Host "4. Remote QUIC control: qlink <MAC_IP>:5640 view"
+Write-Host "4. Remote QUIC control: godeep-hosted gooutside <MAC_IP>:5640 view"
 Write-Host ""
 Write-Host "Note: When Windows Firewall prompts for logrecv.exe, click 'Allow' on Private networks (port 5642/TCP)." -ForegroundColor DarkGray

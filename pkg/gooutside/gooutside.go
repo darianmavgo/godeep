@@ -1,9 +1,9 @@
-// Package qlink implements godeep's unified QUIC peer-to-peer protocol
-// (ALPN "godeep-qlink/1") over a single TLS 1.3 multiplexed UDP connection.
+// Package gooutside implements godeep's unified QUIC peer-to-peer protocol
+// (ALPN "godeep-gooutside/1") over a single TLS 1.3 multiplexed UDP connection.
 //
-// One qlink connection replaces separate HTTP/TCP services for remote command
+// One gooutside connection replaces separate HTTP/TCP services for remote command
 // exec, live log streaming, live screen frames, and clipboard sync.
-package qlink
+package gooutside
 
 import (
 	"context"
@@ -24,11 +24,11 @@ import (
 )
 
 const (
-	ALPN        = "godeep-qlink/1"
+	ALPN        = "godeep-gooutside/1"
 	DefaultPort = 5640
 )
 
-// StreamType is the 1-byte header starting every qlink bidirectional stream.
+// StreamType is the 1-byte header starting every gooutside bidirectional stream.
 const (
 	StreamExec  byte = 1 // client -> server: uint16 len + cmd; server -> client: stdout/stderr
 	StreamLog   byte = 2 // server -> client: live dmesg / kernel log bytes
@@ -56,7 +56,7 @@ type Handlers struct {
 	Put func(ctx context.Context, path string, size int64, r io.Reader) error
 }
 
-// ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for qlink.
+// ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for gooutside.
 func ServerTLSConfig() (*tls.Config, error) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -80,7 +80,7 @@ func ServerTLSConfig() (*tls.Config, error) {
 	}, nil
 }
 
-// ClientTLSConfig returns a TLS 1.3 client config for qlink peers.
+// ClientTLSConfig returns a TLS 1.3 client config for gooutside peers.
 func ClientTLSConfig() *tls.Config {
 	return &tls.Config{
 		InsecureSkipVerify: true,
@@ -89,12 +89,12 @@ func ClientTLSConfig() *tls.Config {
 	}
 }
 
-// Serve accepts qlink QUIC connections on pc until ctx is canceled.
+// Serve accepts gooutside QUIC connections on pc until ctx is canceled.
 func Serve(ctx context.Context, pc net.PacketConn, h Handlers) error {
 	return ServeWithConfig(ctx, pc, ServerConfig{}, h)
 }
 
-// ServeWithConfig accepts qlink QUIC connections with mTLS and stream limits.
+// ServeWithConfig accepts gooutside QUIC connections with mTLS and stream limits.
 func ServeWithConfig(ctx context.Context, pc net.PacketConn, cfg ServerConfig, h Handlers) error {
 	tlsCfg, err := ServerTLSConfigWith(cfg)
 	if err != nil {
@@ -238,7 +238,6 @@ func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
 	}
 }
 
-// Client is a connected qlink peer.
 func servePut(ctx context.Context, st io.Reader, put func(context.Context, string, int64, io.Reader) error) error {
 	var n uint16
 	if err := binary.Read(st, binary.BigEndian, &n); err != nil {
@@ -279,17 +278,18 @@ func (c *countReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// Client is a connected gooutside peer.
 type Client struct {
 	tr   *quic.Transport
 	conn *quic.Conn
 }
 
-// Dial connects to a qlink server at addr ("host:5640").
+// Dial connects to a gooutside server at addr ("host:5640").
 func Dial(ctx context.Context, pc net.PacketConn, addr string) (*Client, error) {
 	return DialWithConfig(ctx, pc, addr, ClientConfig{})
 }
 
-// DialWithConfig connects to a qlink server with optional mTLS and server key pinning.
+// DialWithConfig connects to a gooutside server with optional mTLS and server key pinning.
 func DialWithConfig(ctx context.Context, pc net.PacketConn, addr string, cfg ClientConfig) (*Client, error) {
 	udpAddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
@@ -320,7 +320,7 @@ func (c *Client) Close() error {
 // Exec runs cmd on the remote peer and returns its combined output.
 func (c *Client) Exec(ctx context.Context, cmd string) ([]byte, error) {
 	if len(cmd) > 65535 {
-		return nil, errors.New("qlink: command too long")
+		return nil, errors.New("gooutside: command too long")
 	}
 	st, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {
@@ -344,10 +344,10 @@ func (c *Client) Exec(ctx context.Context, cmd string) ([]byte, error) {
 // stored them.
 func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) error {
 	if len(path) > 65535 {
-		return errors.New("qlink: path too long")
+		return errors.New("gooutside: path too long")
 	}
 	if size < 0 || size > MaxPut {
-		return fmt.Errorf("qlink: %d bytes: over the %d-byte limit", size, MaxPut)
+		return fmt.Errorf("gooutside: %d bytes: over the %d-byte limit", size, MaxPut)
 	}
 	st, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {
@@ -364,7 +364,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) 
 		return err
 	} else if n != size {
 		st.CancelWrite(1)
-		return fmt.Errorf("qlink: put %s: read %d of %d bytes", path, n, size)
+		return fmt.Errorf("gooutside: put %s: read %d of %d bytes", path, n, size)
 	}
 	_ = st.Close()
 	resp, err := io.ReadAll(st)
@@ -372,7 +372,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) 
 		return err
 	}
 	if line := strings.TrimSpace(string(resp)); line != "ok" {
-		return fmt.Errorf("qlink: put %s: %s", path, strings.TrimPrefix(line, "error: "))
+		return fmt.Errorf("gooutside: put %s: %s", path, strings.TrimPrefix(line, "error: "))
 	}
 	return nil
 }
@@ -416,7 +416,7 @@ func (c *Client) Frame(ctx context.Context) ([]byte, error) {
 // Type injects raw bytes into the remote peer's focused terminal.
 func (c *Client) Type(ctx context.Context, text string) error {
 	if len(text) > 65535 {
-		return errors.New("qlink: text too long")
+		return errors.New("gooutside: text too long")
 	}
 	st, err := c.conn.OpenStreamSync(ctx)
 	if err != nil {

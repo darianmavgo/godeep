@@ -1231,3 +1231,34 @@ Bluetooth: bt0 BAR2 at 0x5c1000000+0x400000, boot stage 0x0, booted brcmbt4387c2
 
 Same boot, besides those three: nvme0 ready (APPLE SSD AP0512R, 500 GB, RTKit v12; 103 reads, 320 writes, 17 flushes; writes only to p5 bootgodeep2). "vfs: mounted nvme0p5 on GODEEPDATA:/" and TestSQLite PASS (261ms); logd wrote this log. smc ready: battery 100%, charger connected, lid open. sio and dcp0 failed (no HELLO, no DMA allocator on the first try). mmc0 failed (empty slot, CMD55). TestDevices and TestRTKit FAIL for those. USB-C ports waiting for a cable. TestCores, Heap, Spawn, Kill, Ping, RAM, Display, SMP, SQLite PASS.
 
+=== 2026-12-06T11:07:32-0500 ===
+Catch-up after the 2026-12-05 16:39 entry. Nothing here is a new native boot. The 12:37 session (Wi-Fi joined, Bluetooth mouse connected, SMP 10 of 10) is still the latest Mac result, and that image still says qlinkd.
+
+Desktop, committed 12-05 morning (177bb93, ecb320f), not mentioned in the boot entry:
+- Window manager: a dwindle split tree (kernel/wm/dwindle.go), rounded corners, a three-finger trackpad swipe that changes workspace (swipe.go; one finger stays a pointer, two stay a scroll), and bar pills for cpu, memory, Wi-Fi, Bluetooth, and battery (tray.go; an empty label is left out). Built-in wallpaper mars-sunrise (mars.go).
+- Pointer: the software cursor saves the pixels under the arrow and puts them back on a move, instead of repainting every window the arrow crosses. Relative motion is summed until the next frame, so a slow compose drops no travel. A flick accelerates; a slow move stays one point per count, scaled for a Retina panel. On the framebuffer console, a newline in a paste is Enter, and HandleInput does nothing while the desktop owns the keyboard.
+- Host tests landed with that code (kernel/wm, drivers/simplefb). Not confirmed on the Mac display. The 12:37 log does not say the pointer moved.
+- sqlitestudio: apps/sqlitestudio is one program on every build. Inside the kernel it tells you to use the sqlite builtin. The Gio window is only the host program cmd/sqlitestudio. Not run.
+
+Shell, committed 12-05 18:58 (23f4293), host only, not booted:
+- git status|diff|log|branch|remote|add|commit|clone|fetch|pull|push|ls-remote, pure Go (go-git). HTTPS auth is GH_TOKEN, GITHUB_TOKEN, or settings dev.git/token.
+- build image | build push (!godeep): the host go runs godev image BOARD=applem1. push then runs target push -reboot.
+- tailscale status | ip | ping HOST (!godeep): the host's tailscaled. ping sends one UDP packet to HOST:5640.
+
+Claude CLI, committed 12-05 22:19 (8dafd87):
+- Shell builtin claude [-m MODEL] PROMPT, and claude auth / claude auth import. One Messages API call. No tool loop and no session file.
+- Credential is the Claude Code OAuth object in godeep.db, namespace claude, key oauth. Schema user_version 4. View claude_auth shows subscription, tier, and expires_at, and does not show the tokens.
+- A live prompt from this machine was accepted by the API and then rejected: the Pro weekly limit was already used. Not run on the Mac.
+
+Site blocker, committed 12-06 10:43 (bf67a62):
+- Shell focus [status | ls | list | block HOST... | unblock | allow | unallow | start DURATION|until TIME | stop | check HOST]. Lists and the timer are in godeep.db: namespaces focus.block, focus.allow, focus.session, views focus_block, focus_allow, focus_session. Schema user_version 5.
+- While the end time is in the future the block cannot be stopped, the block list cannot shrink, and the allow list cannot grow. Longest block is 7 days. Shortest the shell will start is 1 minute. localhost, loopback, and single-label names are rejected.
+- The kernel wraps cap.Net (focus.Guard) and a focusd proc rewrites the block. A hosted build also writes a marked section of the OS hosts file (Linux, macOS, Windows) so other programs hit it; bare metal SyncHost does nothing. A load error fails open.
+- Host tests of apps/focus passed under the race detector, including -count=50, and the package builds for GOOS=godeep. The real /etc/hosts path was not run as root. Not booted on the Mac. Browsers that use their own DNS skip the hosts file.
+
+GoOutside, in the working tree, not committed, not booted:
+- qlink is renamed. Docs say GoOutside. The package is godeep/pkg/gooutside. The kernel service is proc gooutside (kernel/gooutside.go), log prefix gooutside:, device godeep,gooutside-input. ALPN is godeep-gooutside/1, so an image from before this change will not connect.
+- It is part of godeep, not a separate app. tools/qlink is gone. The host client is godeep-hosted gooutside HOST:PORT|usb <exec|logs|shot|view|demo|put|push>. The shell command stays target. godev targets are gooutside, gooutside-view, gooutside-demo, gooutside-hot, gooutside-dist. make push runs that client. Variables are GOOUTSIDE_ADDR, GOOUTSIDE_SUB, GOOUTSIDE_KEY.
+- debug-dist publishes logrecv and godeep-hosted, not a qlink binary. The hosted service still listens on 127.0.0.1 only. The Mac service still listens on every address, and mTLS is still unused.
+- Checked here: go test -race -count=50 ./pkg/gooutside/ passed; the host kernel, the GOOS=godeep kernel, and a Windows build of godeep-hosted compiled. The 12:37 log line that says qlinkd is that boot's process name and stays as written.
+

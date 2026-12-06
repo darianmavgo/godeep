@@ -1,3 +1,4 @@
+// Command gotable is GoTable, the host window for browsing a SQLite file.
 package main
 
 import (
@@ -6,7 +7,7 @@ import (
 
 	gioapp "gioui.org/app"
 
-	"godeep/apps/sqlitestudio/ui/app"
+	"godeep/apps/gotable/ui/app"
 )
 
 func main() {
