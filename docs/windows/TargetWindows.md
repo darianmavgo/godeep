@@ -90,14 +90,24 @@ What has been run:
 
 ---
 
-## Hosted godeep on Windows
+## Native GoDeep on Windows 11 (System Tray Daemon + C# Native UI)
 
-`board/hosted` is the host operating system as a board (`//go:build !godeep`). On Windows that adds:
+On Windows 11, GoDeep splits cleanly into **two binaries** communicating over a per-user Named Pipe (`\\.\pipe\godeep-<UserSID>`):
 
-- The window icon, from `assets/logo/godeep.ico` (`board/hosted/icon_windows.go`, embedded by `assets/logo`).
-- The settings database at `%LOCALAPPDATA%\GoDeep\User Data\godeep\godeep.db`, mounted as `GODEEPDATA:` (`fs/hostdir`, `board/hosted/winfs_windows.go`).
-- A read-only `win:` volume over `C:\` (`board/hosted/winfs_windows.go`).
+1. **`godeep.exe` (Go, `cmd/godeep` + `board/hosted`)**: Runs headless in the background (`godeep.exe --tray`), tucks itself into the Windows System Tray (`board/hosted/tray_windows.go` with `assets/logo/godeep.ico`), mounts `%LOCALAPPDATA%\GoDeep\User Data` as `GODEEPDATA:` and `C:\` read-only as `win:`, and serves multiplexed host IPC (`pkg/hostipc`, `kernel/hostipc.go`).
+2. **`GoDeepUI.exe` (C# / .NET 9 WPF, `windows-app/`)**: Native Windows 11 dark desktop client replacing the bare-metal `desktop` compositor on Windows. Auto-launches `godeep.exe --tray` if not already running, discovers every compiled-in GoDeep capability (`catalog.get`), and provides native views for the Capability Hub, multi-tab `sh` Shell, Processes & Goroutines, VFS Files & Editor, GoTable SQLite, Focus & Settings, and live `dmesg`.
 
-`make hot` on Windows is `tools/hot-windows.ps1`. The desktop key-bindings database (`assets/keybindings.sqlite`, written by `tools/mkkeybindings`) has a `win11_hosted` column for the hosted GUI.
+### Build & Install for Windows Search
 
-GoFar's host launcher (`cmd/gofar`) builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`, the same as the macOS and Linux builds.
+```powershell
+# Build both bin/windows-<arch>/godeep.exe and bin/windows-<arch>/GoDeepUI.exe:
+go run ./cmd/godeep godev winapp
+# (or: go generate ./cmd/godeep)
+
+# Install to %LOCALAPPDATA%\Programs\GoDeep and add "GoDeep" to Windows Start Menu / Search:
+go run ./cmd/godeep godev winapp-install
+```
+
+Closing `GoDeepUI.exe` leaves `godeep.exe` running in the System Tray; left-clicking the tray icon (or launching **GoDeep** again from Windows Search) reopens or focuses the native UI, and right-clicking the tray icon → **Quit GoDeep** performs a clean kernel shutdown.
+
+GoFar's host launcher (`cmd/gofar`) also builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`.
