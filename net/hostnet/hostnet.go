@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+
+	"godeep/kernel/cap"
 )
 
 // PortOffset is added to ports below 1024.
@@ -47,7 +49,7 @@ func (Net) Listen(ctx context.Context, network, addr string) (net.Listener, erro
 	}
 	l, err := (&net.ListenConfig{}).Listen(ctx, network, a)
 	if err != nil {
-		return nil, err
+		return nil, wrapListenErr(err)
 	}
 	stop := context.AfterFunc(ctx, func() { l.Close() })
 	return &listener{l, stop}, nil
@@ -79,7 +81,7 @@ func (Net) ListenPacket(ctx context.Context, network, addr string) (net.PacketCo
 	}
 	c, err := (&net.ListenConfig{}).ListenPacket(ctx, network, net.JoinHostPort(bindHost, strconv.Itoa(p)))
 	if err != nil {
-		return nil, err
+		return nil, wrapListenErr(err)
 	}
 	context.AfterFunc(ctx, func() { c.Close() })
 	return c, nil
@@ -112,3 +114,15 @@ type listener struct {
 }
 
 func (l *listener) Close() error { l.stop(); return l.Listener.Close() }
+
+type addrInUseError struct{ err error }
+
+func (e addrInUseError) Error() string   { return e.err.Error() }
+func (e addrInUseError) Unwrap() []error { return []error{cap.ErrAddrInUse, e.err} }
+
+func wrapListenErr(err error) error {
+	if err != nil && isAddrInUse(err) {
+		return addrInUseError{err: err}
+	}
+	return err
+}

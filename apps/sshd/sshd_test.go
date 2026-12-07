@@ -24,8 +24,10 @@ import (
 
 	_ "godeep/apps/coreutils"
 	"godeep/apps/sh"
+	"godeep/kernel/cap"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
+	"godeep/net/hostnet"
 )
 
 // listener is a loopback TCP listener the tests dial.
@@ -457,5 +459,54 @@ func TestPprofAndDmesgOverExec(t *testing.T) {
 	out, err = sess.Output("dmesg")
 	if err != nil || !strings.Contains(string(out), "] netd: hello from the kernel log") {
 		t.Fatalf("dmesg: %q %v", out, err)
+	}
+}
+
+func TestMainFallbackOnAddrInUse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Ensure 127.0.0.1:2222 is occupied on this host (if not already held by a running daemon).
+	occ, err := hostnet.Net{}.Listen(ctx, "tcp", ":22")
+	if err == nil {
+		defer occ.Close()
+	} else if !errors.Is(err, cap.ErrAddrInUse) {
+		t.Fatalf("occupy :22: %v", err)
+	}
+
+	tab := proc.NewTable()
+	console := tty.New(make(chan byte), io.Discard, false)
+	defer console.Close()
+	host, client := signer(t), signer(t)
+	log := &syncBuf{}
+	cfg := Config{
+		Net:        hostnet.Net{},
+		Shell:      sh.Env{Table: tab, TTY: console, Boot: time.Now(), FS: testNS(), Log: testLog},
+		HostKey:    host,
+		Authorized: []ssh.PublicKey{client.PublicKey()},
+		Version:    "test",
+		Log:        log,
+	}
+
+	p := tab.Spawn(ctx, 0, proc.Spec{Name: "sshd-fallback", Main: Main(cfg)})
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(log.String(), "sshd: listening on 127.0.0.1:") {
+		if time.Now().After(deadline) {
+			t.Fatalf("sshd did not fall back to ephemeral port; log:\n%s", log.String())
+		}
+		select {
+		case <-p.Done():
+			t.Fatalf("sshd exited early: %v; log:\n%s", p.Err(), log.String())
+		default:
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if strings.Contains(log.String(), "sshd: listening on 127.0.0.1:2222,") {
+		t.Fatalf("sshd bound 127.0.0.1:2222 while it was occupied:\n%s", log.String())
+	}
+
+	cancel()
+	if err := p.Wait(context.Background()); err != nil {
+		t.Fatalf("sshd exit after cancel: %v", err)
 	}
 }

@@ -116,6 +116,9 @@ type Board struct {
 	// loopback unless this is set another way. Its shell can write host
 	// files, so a non-loopback listen without GoOutsideKeys is refused.
 	GoOutsideAddr string
+	// GoOutsideFallback, when true, falls back to an ephemeral loopback port
+	// ("127.0.0.1:0") if GoOutsideAddr is already in use (cap.ErrAddrInUse).
+	GoOutsideFallback bool
 	// GoOutsideKeys are Ed25519 client public keys. Non-empty turns on
 	// mTLS. The hosted build loads them from GODEEP_GOOUTSIDE_KEYS.
 	GoOutsideKeys []ed25519.PublicKey
@@ -271,7 +274,7 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, con.Input, keys, b.GoOutsideKeys)
+		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, b.GoOutsideFallback, con.Input, keys, b.GoOutsideKeys)
 	}
 	var uiGone <-chan struct{} // nil: never fires
 	if b.UILink != nil {

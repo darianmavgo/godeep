@@ -50,6 +50,10 @@ type Pinger interface {
 // ErrNoNetwork is returned when the system has no network to hand out.
 var ErrNoNetwork = errors.New("no network")
 
+// ErrAddrInUse is returned when a local address/port is already bound
+// (for instance, by another hosted godeep instance such as the tray daemon).
+var ErrAddrInUse = errors.New("address already in use")
+
 // PendingNet is a Net that becomes usable later: the kernel hands it out at
 // boot, before the network device and the stack exist, and Resolve fills it
 // in. Listen and Dial wait (or return ctx's error) until then.

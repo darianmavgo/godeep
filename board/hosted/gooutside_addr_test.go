@@ -22,3 +22,25 @@ func TestGoOutsideAddr(t *testing.T) {
 		}
 	}
 }
+
+func TestHostedGoOutsideIsDefault(t *testing.T) {
+	tests := []struct {
+		gooutsideEnv       string
+		godeepGooutsideEnv string
+		want               bool
+	}{
+		{"", "", true},
+		{"   ", "", true},
+		{"127.0.0.1:5640", "", false},
+		{"", "127.0.0.1:5640", false},
+		{"   ", "127.0.0.1:0", false},
+	}
+	for _, tc := range tests {
+		t.Setenv("GOOUTSIDE_ADDR", tc.gooutsideEnv)
+		t.Setenv("GODEEP_GOOUTSIDE_ADDR", tc.godeepGooutsideEnv)
+		if got := hostedGoOutsideIsDefault(); got != tc.want {
+			t.Errorf("GOOUTSIDE_ADDR=%q GODEEP_GOOUTSIDE_ADDR=%q: got %v, want %v",
+				tc.gooutsideEnv, tc.godeepGooutsideEnv, got, tc.want)
+		}
+	}
+}

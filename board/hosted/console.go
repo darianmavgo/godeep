@@ -106,7 +106,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 	})
 	devs := append(hciDevices(), extraDevs...)
 	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, UILink: link, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
-		GoOutsideAddr: hostedGoOutsideAddr(), GoOutsideKeys: hostedGoOutsideKeys(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
+		GoOutsideAddr: hostedGoOutsideAddr(), GoOutsideFallback: hostedGoOutsideIsDefault(), GoOutsideKeys: hostedGoOutsideKeys(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)
 	dir := os.Getenv("GODEEP_HOST_DIR")
@@ -145,6 +145,10 @@ func hostedGoOutsideAddr() string {
 		return v
 	}
 	return goOutsideAddr()
+}
+
+func hostedGoOutsideIsDefault() bool {
+	return os.Getenv("GODEEP_GOOUTSIDE_ADDR") == "" && strings.TrimSpace(os.Getenv("GOOUTSIDE_ADDR")) == ""
 }
 
 // hostedGoOutsideKeys reads GODEEP_GOOUTSIDE_KEYS, an OpenSSH authorized_keys

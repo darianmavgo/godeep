@@ -7,9 +7,16 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
+	"godeep/apps/sh"
 	"godeep/fs/memfs"
+	"godeep/kernel/cap"
+	"godeep/kernel/input"
+	"godeep/kernel/klog"
+	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
+	"godeep/net/hostnet"
 )
 
 func TestPutFile(t *testing.T) {
@@ -56,3 +63,60 @@ func TestPutFile(t *testing.T) {
 type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, errors.New("link went down") }
+
+func TestGoOutsideFallbackOnAddrInUse(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// Ensure 127.0.0.1:5640 is occupied on this host (if not already held by a running daemon).
+	occ, err := (hostnet.Net{}).ListenPacket(ctx, "udp", "127.0.0.1:5640")
+	if err == nil {
+		defer occ.Close()
+	} else if !errors.Is(err, cap.ErrAddrInUse) {
+		t.Fatalf("occupy 127.0.0.1:5640: %v", err)
+	}
+
+	t.Run("fallback_enabled", func(t *testing.T) {
+		pctx, pcancel := context.WithCancel(ctx)
+		defer pcancel()
+
+		tab := proc.NewTable()
+		log := klog.New(nil, 0)
+		env := sh.Env{Table: tab, Net: hostnet.Net{}, Log: log}
+		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", true, nil, &input.Broadcaster{}, nil)
+
+		deadline := time.Now().Add(3 * time.Second)
+		for !strings.Contains(string(log.Bytes()), "gooutside: listening on udp 127.0.0.1:") {
+			if time.Now().After(deadline) {
+				t.Fatalf("gooutside did not fall back to ephemeral port; log:\n%s", log.Bytes())
+			}
+			select {
+			case <-p.Done():
+				t.Fatalf("gooutside exited early: %v; log:\n%s", p.Err(), log.Bytes())
+			default:
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		s := string(log.Bytes())
+		if strings.Contains(s, "gooutside: listening on udp 127.0.0.1:5640 ") {
+			t.Fatalf("gooutside bound 127.0.0.1:5640 while it was occupied:\n%s", s)
+		}
+
+		pcancel()
+		_ = p.Wait(ctx)
+	})
+
+	t.Run("fallback_disabled", func(t *testing.T) {
+		pctx, pcancel := context.WithCancel(ctx)
+		defer pcancel()
+
+		tab := proc.NewTable()
+		log := klog.New(nil, 0)
+		env := sh.Env{Table: tab, Net: hostnet.Net{}, Log: log}
+		p := startGoOutside(pctx, tab, nil, env, "127.0.0.1:5640", false, nil, &input.Broadcaster{}, nil)
+		err := p.Wait(ctx)
+		if !errors.Is(err, cap.ErrAddrInUse) {
+			t.Fatalf("gooutside exit err = %v, want cap.ErrAddrInUse; log:\n%s", err, log.Bytes())
+		}
+	})
+}

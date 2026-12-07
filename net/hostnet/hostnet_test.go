@@ -2,10 +2,13 @@ package hostnet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"testing"
 	"time"
+
+	"godeep/kernel/cap"
 )
 
 func TestHostAddr(t *testing.T) {
@@ -89,5 +92,45 @@ func TestListenClosesWithContext(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Accept still blocked")
+	}
+}
+
+func TestListenAddrInUse(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	l1, err := Net{}.Listen(ctx, "tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l1.Close()
+
+	l2, err := Net{}.Listen(ctx, "tcp", l1.Addr().String())
+	if err == nil {
+		l2.Close()
+		t.Fatalf("second Listen(%s) succeeded", l1.Addr())
+	}
+	if !errors.Is(err, cap.ErrAddrInUse) {
+		t.Fatalf("second Listen(%s) err = %v, want cap.ErrAddrInUse", l1.Addr(), err)
+	}
+}
+
+func TestListenPacketAddrInUse(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pc1, err := Net{}.ListenPacket(ctx, "udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc1.Close()
+
+	pc2, err := Net{}.ListenPacket(ctx, "udp", pc1.LocalAddr().String())
+	if err == nil {
+		pc2.Close()
+		t.Fatalf("second ListenPacket(%s) succeeded", pc1.LocalAddr())
+	}
+	if !errors.Is(err, cap.ErrAddrInUse) {
+		t.Fatalf("second ListenPacket(%s) err = %v, want cap.ErrAddrInUse", pc1.LocalAddr(), err)
 	}
 }

@@ -58,7 +58,8 @@ const HandshakeTimeout = 30 * time.Second
 // Main returns the sshd program.
 func Main(cfg Config) proc.Main {
 	return func(ctx context.Context, p *proc.Proc) error {
-		if cfg.Addr == "" {
+		defaultAddr := cfg.Addr == ""
+		if defaultAddr {
 			cfg.Addr = ":22"
 		}
 		if cfg.Log == nil {
@@ -83,11 +84,18 @@ func Main(cfg Config) proc.Main {
 			return cap.ErrNoNetwork
 		}
 		l, err := cfg.Net.Listen(ctx, "tcp", cfg.Addr)
+		if err != nil && defaultAddr && errors.Is(err, cap.ErrAddrInUse) {
+			l, err = cfg.Net.Listen(ctx, "tcp", ":0")
+		}
 		if err != nil {
 			return err
 		}
 		defer l.Close()
-		fmt.Fprintf(cfg.Log, "sshd: listening on %s, host key %s\n", cfg.Addr, ssh.FingerprintSHA256(cfg.HostKey.PublicKey()))
+		addr := cfg.Addr
+		if l.Addr() != nil {
+			addr = l.Addr().String()
+		}
+		fmt.Fprintf(cfg.Log, "sshd: listening on %s, host key %s\n", addr, ssh.FingerprintSHA256(cfg.HostKey.PublicKey()))
 		return Serve(ctx, p, l, &cfg)
 	}
 }

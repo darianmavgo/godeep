@@ -44,19 +44,19 @@ type byteTyper interface {
 
 // startGoOutside starts godeep's unified QUIC peer server on UDP :5640 once the
 // network stack is ready. auth, when non-empty, requires those client keys.
-func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, conInput InputHandler, keys *input.Broadcaster, auth []ed25519.PublicKey) {
+func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, fallback bool, conInput InputHandler, keys *input.Broadcaster, auth []ed25519.PublicKey) *proc.Proc {
 	if addr == "" {
 		addr = fmt.Sprintf(":%d", gooutside.DefaultPort)
 	}
 	if env.Net == nil {
-		return
+		return nil
 	}
 	var typer byteTyper
 	if t, ok := conInput.(byteTyper); ok {
 		typer = t
 	}
 
-	tab.Spawn(ctx, 0, proc.Spec{
+	return tab.Spawn(ctx, 0, proc.Spec{
 		Name: "gooutside",
 		Main: func(pctx context.Context, _ *proc.Proc) error {
 			n, err := cap.Ready(pctx, env.Net)
@@ -72,6 +72,9 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 				return fmt.Errorf("gooutside: %s is not loopback and no authorized keys are set", addr)
 			}
 			pc, err := cap.ListenPacket(pctx, n, "udp", addr)
+			if err != nil && fallback && errors.Is(err, cap.ErrAddrInUse) {
+				pc, err = cap.ListenPacket(pctx, n, "udp", "127.0.0.1:0")
+			}
 			if err != nil {
 				if env.Log != nil {
 					env.Log.Printf("gooutside: listen udp %s: %v", addr, err)
