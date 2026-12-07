@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -129,7 +130,7 @@ func TestDevViews(t *testing.T) {
 		t.Errorf("dev_build: %+v %v", r, err)
 	}
 	r, err = s.Query(ctx, `SELECT * FROM dev_ssh`, false)
-	if err != nil || len(r.Rows) != 1 || len(r.Columns) != 2 {
-		t.Errorf("dev_ssh shows only names: %+v %v", r, err)
+	if err != nil || len(r.Rows) != 1 || strings.Join(r.Columns, ",") != "name,updated,target" {
+		t.Errorf("dev_ssh shows only names (and when, and for which target), never keys: %+v %v", r, err)
 	}
 }

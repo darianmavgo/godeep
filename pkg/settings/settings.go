@@ -37,7 +37,21 @@
 // host and a shell) exclude each other through the volume's SQLite locks
 // (pkg/sqlvfs), and a reader never sees half of a write. The schema is
 // versioned with PRAGMA user_version and migrated inside the first write
-// transaction; a database from a newer godeep is read but not written.
+// transaction.
+//
+// The database is as cross-platform as the Go toolchain, under three rules
+// (docs/os/Settings.md "Compatibility"; enforced by compat_test.go):
+//
+//  1. A newer schema never locks out an older godeep. The schema only
+//     grows, so an older build reads and writes the tables it knows and
+//     leaves the newer ones alone; user_version is never lowered.
+//  2. The core is frozen: the columns and keys of settings, settings_for
+//     and cache never change, and a migration only adds (tables, indexes,
+//     views, copied rows). It never drops, alters, updates or deletes.
+//  3. Values for one platform are tagged with it (settings_for, target.go)
+//     and every other platform ignores them, as Go ignores _windows.go on
+//     a Mac.
+//
 // The values are as private as the volume: Wi-Fi passphrases and
 // Bluetooth keys are readable by anything that mounts GODEEPDATA.
 package settings
@@ -183,25 +197,135 @@ var migrations = []string{
 			json_extract(value, '$.darwin_arm64') AS darwin_arm64,
 			updated
 		FROM settings WHERE ns = 'ui.target';`,
+	// 7: values for one platform (target.go): a row per target, GOOS or
+	// GOOS/GOARCH, beside the shared settings table; settings_all shows
+	// both ('' is every platform). ui.target's rows move here, one per
+	// target (the shared rows stay for the build that wrote them). Every
+	// view gains a target column.
+	`CREATE TABLE IF NOT EXISTS settings_for (
+		target  TEXT NOT NULL CHECK (target <> ''),
+		ns      TEXT NOT NULL,
+		key     TEXT NOT NULL,
+		value   TEXT NOT NULL CHECK (json_valid(value)),
+		updated TEXT NOT NULL,
+		PRIMARY KEY (ns, key, target)
+	) WITHOUT ROWID;
+	INSERT OR IGNORE INTO settings_for (target, ns, key, value, updated)
+		SELECT replace(j.key, '_', '/'), s.ns, s.key, json_quote(j.value), s.updated
+		FROM settings s, json_each(s.value) j
+		WHERE s.ns = 'ui.target' AND json_type(s.value) = 'object' AND j.type = 'text';
+	DROP VIEW IF EXISTS settings_all;
+	CREATE VIEW settings_all AS
+		SELECT '' AS target, ns, key, value, updated FROM settings
+		UNION ALL
+		SELECT target, ns, key, value, updated FROM settings_for;
+	DROP VIEW IF EXISTS namespaces;
+	CREATE VIEW namespaces AS
+		SELECT ns, count(*) AS items, max(updated) AS updated,
+			group_concat(DISTINCT nullif(target, '')) AS targets
+		FROM settings_all GROUP BY ns;
+	DROP VIEW IF EXISTS wifi_networks;
+	CREATE VIEW wifi_networks AS
+		SELECT key AS ssid, json_extract(value, '$.passphrase') AS passphrase, updated, target
+		FROM settings_all WHERE ns = 'wifi.networks';
+	DROP VIEW IF EXISTS bluetooth_bonds;
+	CREATE VIEW bluetooth_bonds AS
+		SELECT key AS addr, json_extract(value, '$.addr_type') AS addr_type,
+			json_extract(value, '$.name') AS name, json_extract(value, '$.from') AS source,
+			updated, value AS bond, target
+		FROM settings_all WHERE ns = 'bluetooth.bonds';
+	DROP VIEW IF EXISTS env;
+	CREATE VIEW env AS
+		SELECT key AS name, json_extract(value, '$') AS value, updated, target
+		FROM settings_all WHERE ns = 'env';
+	DROP VIEW IF EXISTS config_files;
+	CREATE VIEW config_files AS
+		SELECT key AS name, length(json_extract(value, '$')) AS size, updated,
+			json_extract(value, '$') AS text, target
+		FROM settings_all WHERE ns = 'config.files';
+	DROP VIEW IF EXISTS packages;
+	CREATE VIEW packages AS
+		SELECT substr(ns, 5) AS package, key, value, updated, target
+		FROM settings_all WHERE ns GLOB 'pkg.*';
+	DROP VIEW IF EXISTS dev_build;
+	CREATE VIEW dev_build AS
+		SELECT key AS name, json_extract(value, '$') AS value, updated, target
+		FROM settings_all WHERE ns = 'dev.build';
+	DROP VIEW IF EXISTS dev_ssh;
+	CREATE VIEW dev_ssh AS
+		SELECT key AS name, updated, target FROM settings_all WHERE ns = 'dev.ssh';
+	DROP VIEW IF EXISTS claude_auth;
+	CREATE VIEW claude_auth AS
+		SELECT json_extract(value, '$.subscriptionType') AS subscription,
+			json_extract(value, '$.rateLimitTier') AS tier,
+			json_extract(value, '$.expiresAt') AS expires_at,
+			updated, target
+		FROM settings_all WHERE ns = 'claude' AND key = 'oauth';
+	DROP VIEW IF EXISTS focus_block;
+	CREATE VIEW focus_block AS
+		SELECT key AS host, updated, target FROM settings_all WHERE ns = 'focus.block';
+	DROP VIEW IF EXISTS focus_allow;
+	CREATE VIEW focus_allow AS
+		SELECT key AS host, updated, target FROM settings_all WHERE ns = 'focus.allow';
+	DROP VIEW IF EXISTS focus_session;
+	CREATE VIEW focus_session AS
+		SELECT json_extract(value, '$.start') AS start,
+			json_extract(value, '$.end') AS end,
+			updated, target
+		FROM settings_all WHERE ns = 'focus.session' AND key = 'current';
+	DROP VIEW IF EXISTS ui_targets;
+	CREATE VIEW ui_targets AS
+		SELECT key AS field,
+			max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END) AS windows_amd64,
+			max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END) AS windows_arm64,
+			max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END) AS linux_amd64,
+			max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END) AS linux_arm64,
+			max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END) AS darwin_amd64,
+			max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END) AS darwin_arm64,
+			max(updated) AS updated
+		FROM settings_for WHERE ns = 'ui.target' GROUP BY key;`,
 }
 
-// SchemaVersion is the user_version this godeep writes.
+// SchemaVersion is the user_version this godeep brings a database up to.
 var SchemaVersion = len(migrations)
 
-// Store is the settings database on one volume.
+// Store is the settings database on one volume, as seen from one target.
 type Store struct {
-	vol  vfs.Volume
-	file string
+	vol    vfs.Volume
+	file   string
+	target Target
+	schema int // the migrations this build knows; 0: all of them
 }
 
-// Open is the store on vol (GODEEPDATA). The database is made on the
-// first write.
-func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File} }
+// Open is the store on vol (GODEEPDATA), for the platform this program
+// runs on. The database is made on the first write.
+func Open(vol vfs.Volume) *Store { return &Store{vol: vol, file: File, target: Here()} }
 
 // OpenFile is a settings database at another path on vol: a copy carried
 // between machines (`wifi export host:wifi.db`, `wifi import USB:wifi.db`).
 // It has the same schema and views as godeep.db.
-func OpenFile(vol vfs.Volume, file string) *Store { return &Store{vol: vol, file: file} }
+func OpenFile(vol vfs.Volume, file string) *Store {
+	return &Store{vol: vol, file: file, target: Here()}
+}
+
+// As is the same database seen from target t: reads pick t's values, and
+// writes in a scoped namespace go to t. A host writing native godeep's
+// database uses s.As(Target{"godeep", "arm64"}).
+func (s *Store) As(t Target) *Store {
+	c := *s
+	c.target = t
+	return &c
+}
+
+// Target is the platform s reads and writes for.
+func (s *Store) Target() Target { return s.target }
+
+func (s *Store) known() int {
+	if s.schema > 0 {
+		return s.schema
+	}
+	return SchemaVersion
+}
 
 // Path is where the database is, for messages: "GODEEPDATA:godeep/godeep.db".
 func (s *Store) Path() string { return s.vol.Label() + ":" + s.file }
@@ -214,9 +338,6 @@ type Item struct {
 }
 
 var errNoDB = errors.New("settings: no database yet")
-
-// ErrNewer: the database was written by a newer godeep; this one only reads it.
-var ErrNewer = errors.New("settings: the database is from a newer godeep (read only)")
 
 // tx runs fn in one transaction on a fresh connection. write: an
 // IMMEDIATE transaction, after making the file and migrating its schema.
@@ -259,7 +380,7 @@ func (s *Store) tx(ctx context.Context, write bool, fn func(*sqlite3.Conn) error
 		return fmt.Errorf("settings: %w", err)
 	}
 	if write {
-		err = migrate(db)
+		err = migrate(db, s.known())
 	}
 	if err == nil {
 		err = fn(db)
@@ -275,22 +396,25 @@ func (s *Store) tx(ctx context.Context, write bool, fn func(*sqlite3.Conn) error
 	return nil
 }
 
-// migrate brings the schema to SchemaVersion, inside the caller's write
-// transaction (two godeeps migrating at once: the second sees it done).
-func migrate(db *sqlite3.Conn) error {
+// migrate brings the schema up to known (the migrations this build has),
+// inside the caller's write transaction (two godeeps migrating at once:
+// the second sees it done). A database already past known came from a
+// newer godeep: it holds every table this build knows, because the schema
+// only grows (rule 1), so it is used as it is and its version is kept.
+func migrate(db *sqlite3.Conn, known int) error {
 	v, err := userVersion(db)
 	if err != nil {
 		return err
 	}
-	if v > SchemaVersion {
-		return ErrNewer
+	if v >= known {
+		return nil
 	}
-	for ; v < SchemaVersion; v++ {
+	for ; v < known; v++ {
 		if err := db.Exec(migrations[v]); err != nil {
 			return fmt.Errorf("settings: schema %d: %w", v+1, err)
 		}
 	}
-	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion))
+	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", known))
 }
 
 func userVersion(db *sqlite3.Conn) (int, error) {
@@ -318,22 +442,67 @@ func (s *Store) read(ctx context.Context, fn func(*sqlite3.Conn) error) error {
 	return err
 }
 
-// List returns namespace ns's items, by key.
+// List returns namespace ns's items, by key: for each key the value for
+// s's target (GOOS/GOARCH, then GOOS, then every platform).
 func (s *Store) List(ctx context.Context, ns string) ([]Item, error) {
 	var out []Item
 	err := s.read(ctx, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT key, value, updated FROM settings WHERE ns = ? ORDER BY key`)
+		var err error
+		out, err = s.resolve(db, ns, nil)
+		return err
+	})
+	return out, err
+}
+
+// The most specific row per key: r is 2 for GOOS/GOARCH, 1 for GOOS, 0
+// for the shared row; SQLite takes the bare columns from max(r)'s row.
+const resolveSQL = `SELECT key, value, updated, max(r) FROM (
+		SELECT key, value, updated, 0 AS r FROM settings WHERE ns = ?1 %[1]s
+		UNION ALL
+		SELECT key, value, updated, CASE target WHEN ?2 THEN 2 ELSE 1 END AS r
+		FROM settings_for WHERE ns = ?1 AND target IN (?2, ?3) %[1]s
+	) GROUP BY key ORDER BY key`
+
+// resolve reads ns (one key if key is set) for s's target. A database
+// from before settings_for has only shared rows.
+func (s *Store) resolve(db *sqlite3.Conn, ns string, key *string) ([]Item, error) {
+	cond := ""
+	if key != nil {
+		cond = "AND key = ?4"
+	}
+	st, _, err := db.Prepare(fmt.Sprintf(resolveSQL, cond))
+	if err != nil && strings.Contains(err.Error(), "no such table: settings_for") {
+		st, _, err = db.Prepare(`SELECT key, value, updated FROM settings WHERE ns = ?1 ` +
+			strings.ReplaceAll(cond, "?4", "?2") + ` ORDER BY key`)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		defer st.Close()
 		st.BindText(1, ns)
-		for st.Step() {
-			out = append(out, scanItem(st))
+		if key != nil {
+			st.BindText(2, *key)
 		}
-		return st.Err()
-	})
-	return out, err
+		return scanItems(st)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	st.BindText(1, ns)
+	st.BindText(2, s.target.String())
+	st.BindText(3, s.target.GOOS)
+	if key != nil {
+		st.BindText(4, *key)
+	}
+	return scanItems(st)
+}
+
+func scanItems(st *sqlite3.Stmt) ([]Item, error) {
+	var out []Item
+	for st.Step() {
+		out = append(out, scanItem(st))
+	}
+	return out, st.Err()
 }
 
 func scanItem(st *sqlite3.Stmt) Item {
@@ -342,24 +511,50 @@ func scanItem(st *sqlite3.Stmt) Item {
 	return it
 }
 
-// Lookup returns ns/key's item; false if there is none.
+// Lookup returns ns/key's item for s's target; false if there is none.
 func (s *Store) Lookup(ctx context.Context, ns, key string) (Item, bool, error) {
 	var it Item
 	found := false
 	err := s.read(ctx, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT key, value, updated FROM settings WHERE ns = ? AND key = ?`)
+		items, err := s.resolve(db, ns, &key)
+		if len(items) > 0 {
+			it, found = items[0], true
+		}
+		return err
+	})
+	return it, found, err
+}
+
+// TargetItem is a stored value and the target it is for ("" is every
+// platform).
+type TargetItem struct {
+	Target string
+	Item
+}
+
+// ListTargets returns every row of ns, for every target, by key then
+// target: what sync and the ui_targets view see.
+func (s *Store) ListTargets(ctx context.Context, ns string) ([]TargetItem, error) {
+	var out []TargetItem
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		q := `SELECT key, value, updated, '' FROM settings WHERE ns = ?1
+			UNION ALL SELECT key, value, updated, target FROM settings_for WHERE ns = ?1
+			ORDER BY 1, 4`
+		st, _, err := db.Prepare(q)
+		if err != nil && strings.Contains(err.Error(), "no such table: settings_for") {
+			st, _, err = db.Prepare(`SELECT key, value, updated, '' FROM settings WHERE ns = ?1 ORDER BY key`)
+		}
 		if err != nil {
 			return err
 		}
 		defer st.Close()
 		st.BindText(1, ns)
-		st.BindText(2, key)
-		if st.Step() {
-			it, found = scanItem(st), true
+		for st.Step() {
+			out = append(out, TargetItem{Target: st.ColumnText(3), Item: scanItem(st)})
 		}
 		return st.Err()
 	})
-	return it, found, err
+	return out, err
 }
 
 // Get decodes ns/key into v; false if there is none.
@@ -374,36 +569,34 @@ func (s *Store) Get(ctx context.Context, ns, key string, v any) (bool, error) {
 	return true, nil
 }
 
-// Put stores v (as JSON) under ns/key, replacing what was there.
+// Put stores v (as JSON) under ns/key, replacing what was there: for
+// every platform, or for s's target in a scoped namespace (ScopeOf).
 func (s *Store) Put(ctx context.Context, ns, key string, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
+	return s.putEnc(ctx, s.writeTarget(ns), ns, map[string]any{key: v}, true)
+}
+
+// PutFor stores v under ns/key for target t only (t.GOARCH "" is every
+// architecture of t.GOOS): the value t reads instead of the shared one.
+func (s *Store) PutFor(ctx context.Context, t Target, ns, key string, v any) error {
+	if _, err := ParseTarget(t.String()); err != nil {
 		return err
 	}
-	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		return put(db, ns, map[string][]byte{key: b}, true)
-	})
+	return s.putEnc(ctx, t.String(), ns, map[string]any{key: v}, true)
 }
 
 // PutAll stores every item in ns in one transaction, replacing those keys
 // and keeping the namespace's others (Replace drops them).
 func (s *Store) PutAll(ctx context.Context, ns string, items map[string]any) error {
-	enc := make(map[string][]byte, len(items))
-	for k, v := range items {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		enc[k] = b
-	}
-	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		return put(db, ns, enc, true)
-	})
+	return s.putEnc(ctx, s.writeTarget(ns), ns, items, true)
 }
 
 // PutDefaults stores the items of ns that aren't there yet, in one
 // transaction; keys already present (perhaps edited) keep their values.
 func (s *Store) PutDefaults(ctx context.Context, ns string, items map[string]any) error {
+	return s.putEnc(ctx, s.writeTarget(ns), ns, items, false)
+}
+
+func (s *Store) putEnc(ctx context.Context, target, ns string, items map[string]any, overwrite bool) error {
 	enc := make(map[string][]byte, len(items))
 	for k, v := range items {
 		b, err := json.Marshal(v)
@@ -413,19 +606,55 @@ func (s *Store) PutDefaults(ctx context.Context, ns string, items map[string]any
 		enc[k] = b
 	}
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		return put(db, ns, enc, false)
+		return put(db, target, ns, enc, overwrite)
 	})
 }
 
-// Delete removes ns/key (nothing there is not an error).
+// Delete removes ns/key (nothing there is not an error): the shared row,
+// or in a scoped namespace s's target's row and any shared row left from
+// before the namespace was scoped (else it would show through again).
 func (s *Store) Delete(ctx context.Context, ns, key string) error {
+	t := s.writeTarget(ns)
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		if t != "" {
+			if err := exec(db, `DELETE FROM settings_for WHERE ns = ? AND key = ? AND target = ?`, ns, key, t); err != nil {
+				return err
+			}
+		}
 		return exec(db, `DELETE FROM settings WHERE ns = ? AND key = ?`, ns, key)
 	})
 }
 
-// Replace makes namespace ns hold exactly items (key -> value), in one
-// transaction: a reader never sees half of it.
+// DeleteFor removes target t's own value of ns/key; t reads the shared
+// value again.
+func (s *Store) DeleteFor(ctx context.Context, t Target, ns, key string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return exec(db, `DELETE FROM settings_for WHERE ns = ? AND key = ? AND target = ?`, ns, key, t.String())
+	})
+}
+
+// DeleteIf removes ns/key, as Delete does, only while its value for s's
+// target is still value (the JSON as Lookup returned it): a compare and
+// delete in one transaction.
+func (s *Store) DeleteIf(ctx context.Context, ns, key string, value json.RawMessage) error {
+	t := s.writeTarget(ns)
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		cur, err := s.resolve(db, ns, &key)
+		if err != nil || len(cur) == 0 || string(cur[0].Value) != string(value) {
+			return err
+		}
+		if t != "" {
+			if err := exec(db, `DELETE FROM settings_for WHERE ns = ? AND key = ? AND target = ?`, ns, key, t); err != nil {
+				return err
+			}
+		}
+		return exec(db, `DELETE FROM settings WHERE ns = ? AND key = ?`, ns, key)
+	})
+}
+
+// Replace makes namespace ns hold exactly items (key -> value) for s's
+// target, in one transaction: a reader never sees half of it. Other
+// targets' own values are theirs and stay.
 func (s *Store) Replace(ctx context.Context, ns string, items map[string]any) error {
 	enc := map[string][]byte{}
 	for k, v := range items {
@@ -435,11 +664,17 @@ func (s *Store) Replace(ctx context.Context, ns string, items map[string]any) er
 		}
 		enc[k] = b
 	}
+	t := s.writeTarget(ns)
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		if t != "" {
+			if err := exec(db, `DELETE FROM settings_for WHERE ns = ? AND target = ?`, ns, t); err != nil {
+				return err
+			}
+		}
 		if err := exec(db, `DELETE FROM settings WHERE ns = ?`, ns); err != nil {
 			return err
 		}
-		return put(db, ns, enc, true)
+		return put(db, t, ns, enc, true)
 	})
 }
 
@@ -457,7 +692,8 @@ func exec(db *sqlite3.Conn, sql string, args ...string) error {
 
 // put writes items into ns with one prepared statement; without
 // overwrite, keys already there keep their values.
-func put(db *sqlite3.Conn, ns string, items map[string][]byte, overwrite bool) error {
+// target "" is the shared settings table, else settings_for.
+func put(db *sqlite3.Conn, target, ns string, items map[string][]byte, overwrite bool) error {
 	if ns == "" {
 		return errors.New("settings: empty namespace")
 	}
@@ -465,7 +701,11 @@ func put(db *sqlite3.Conn, ns string, items map[string][]byte, overwrite bool) e
 	if overwrite {
 		verb = "INSERT OR REPLACE"
 	}
-	st, _, err := db.Prepare(verb + ` INTO settings (ns, key, value, updated) VALUES (?, ?, ?, ?)`)
+	q := verb + ` INTO settings (ns, key, value, updated) VALUES (?1, ?2, ?3, ?4)`
+	if target != "" {
+		q = verb + ` INTO settings_for (ns, key, value, updated, target) VALUES (?1, ?2, ?3, ?4, ?5)`
+	}
+	st, _, err := db.Prepare(q)
 	if err != nil {
 		return err
 	}
@@ -479,6 +719,9 @@ func put(db *sqlite3.Conn, ns string, items map[string][]byte, overwrite bool) e
 		st.BindText(2, key)
 		st.BindText(3, string(value))
 		st.BindText(4, now)
+		if target != "" {
+			st.BindText(5, target)
+		}
 		if err := st.Exec(); err != nil {
 			return fmt.Errorf("settings: %s/%s: %w", ns, key, err)
 		}
@@ -511,7 +754,12 @@ type Namespace struct {
 func (s *Store) Namespaces(ctx context.Context) ([]Namespace, error) {
 	var out []Namespace
 	err := s.read(ctx, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT ns, count(*), max(updated) FROM settings GROUP BY ns ORDER BY ns`)
+		st, _, err := db.Prepare(`SELECT ns, count(*), max(updated) FROM (
+			SELECT ns, updated FROM settings UNION ALL SELECT ns, updated FROM settings_for
+		) GROUP BY ns ORDER BY ns`)
+		if err != nil && strings.Contains(err.Error(), "no such table: settings_for") {
+			st, _, err = db.Prepare(`SELECT ns, count(*), max(updated) FROM settings GROUP BY ns ORDER BY ns`)
+		}
 		if err != nil {
 			return err
 		}
@@ -748,7 +996,7 @@ func (s *Store) ImportFile(ctx context.Context, file, ns string, overwrite bool,
 		}
 		enc[k] = b
 	}
-	if err := s.tx(ctx, true, func(db *sqlite3.Conn) error { return put(db, ns, enc, overwrite) }); err != nil {
+	if err := s.tx(ctx, true, func(db *sqlite3.Conn) error { return put(db, s.writeTarget(ns), ns, enc, overwrite) }); err != nil {
 		return false, err
 	}
 	w.Remove(file + ".imported") // an older import: the new file wins

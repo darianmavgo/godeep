@@ -28,8 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         instanceLock = lock
-        // A menu bar app: no Dock icon until the window is open.
-        NSApp.setActivationPolicy(.accessory)
+        // A menu bar app: no Dock icon until the window is open (set
+        // regular in applicationWillFinishLaunching when it will be).
+        if CommandLine.arguments.contains("--background") { NSApp.setActivationPolicy(.accessory) }
         buildMainMenu()
         buildStatusItem()
         model.onShowWindow = { [weak self] page in self?.showWindow(page) }
@@ -83,8 +84,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // A reopen is always the person's (Dock click, Finder, `open`):
+        // the window comes up whether or not activation has landed yet.
         showWindow(nil)
+        frontWhenActive = false
+        window?.makeKeyAndOrderFront(nil)
         return true
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // A regular app before the launch completes, so LaunchServices
+        // activates GoDeep when the person opened it (Dock, Finder,
+        // Spotlight, `open`) and leaves it in the background otherwise
+        // (`open -g`, a build, a login item): showWindow then waits for
+        // that activation. --background is the menu bar alone.
+        if !CommandLine.arguments.contains("--background") && !CommandLine.arguments.contains("--shots") {
+            NSApp.setActivationPolicy(.regular)
+        }
     }
 
     // Closing the window leaves GoDeep in the menu bar, as closing the
@@ -263,19 +279,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.isReleasedWhenClosed = false
             w.delegate = self
             w.contentViewController = NSHostingController(rootView: RootView().environmentObject(model))
-            w.setFrameAutosaveName("GoDeepMain")
+            let shots = CommandLine.arguments.contains("--shots")
+            if !shots { w.setFrameAutosaveName("GoDeepMain") }
             if w.frame.width < 600 { w.setContentSize(NSSize(width: 1280, height: 800)) }
             w.center()
             window = w
+            if shots {
+                // Rendered, but off every screen: a 40-second shots run
+                // never covers what the person is using.
+                w.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+                w.orderFrontRegardless()
+                return
+            }
+        } else if CommandLine.arguments.contains("--shots") {
+            return
         }
         NSApp.setActivationPolicy(.regular)
-        window?.makeKeyAndOrderFront(nil)
-        // Cooperative, not ignoringOtherApps: macOS brings GoDeep forward
+        // Cooperative, not ignoringOtherApps: macOS makes GoDeep active
         // when the request follows something the person did (our menu bar
         // item, a Dock or Finder launch handed over by yieldActivation) and
-        // otherwise leaves the app they're in alone. ignoringOtherApps let
-        // any relaunch or tray event pull GoDeep over Ghostty mid-typing.
-        NSApp.activate()
+        // otherwise leaves the app they're in alone. The window comes to the
+        // front only once GoDeep is active (applicationDidBecomeActive):
+        // makeKeyAndOrderFront from an inactive app still stacks its window
+        // over the active one, so GoDeep covered Ghostty while Ghostty kept
+        // the keyboard. Until then it stays off screen (ordering it in
+        // behind doesn't hold: AppKit brings a launching app's windows
+        // forward when the launch completes); the Dock icon or the menu
+        // bar item makes GoDeep active and shows it.
+        if NSApp.isActive {
+            window?.makeKeyAndOrderFront(nil)
+        } else {
+            frontWhenActive = true
+            NSApp.activate()
+        }
+    }
+
+    /// showWindow asked for the window while another app was active.
+    private var frontWhenActive = false
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard frontWhenActive else { return }
+        frontWhenActive = false
+        window?.makeKeyAndOrderFront(nil)
     }
 
     /// Dev check (`GoDeep --shots DIR`): every page, rendered from the live

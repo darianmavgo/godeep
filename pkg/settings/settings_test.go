@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"errors"
 	"io/fs"
 	"strconv"
 	"strings"
@@ -228,7 +227,7 @@ func TestQuery(t *testing.T) {
 }
 
 // A version 1 database (2026-12-04, before the views) is migrated on the
-// next write; one from a newer godeep is read but never written.
+// next write; one from a newer godeep is used as it is.
 func TestMigrate(t *testing.T) {
 	ctx := context.Background()
 	s := Open(memfs.New("GODEEPDATA"))
@@ -252,11 +251,16 @@ func TestMigrate(t *testing.T) {
 	if _, err := s.Query(ctx, "PRAGMA user_version = 99", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetEnv(ctx, "NEWER", "x"); !errors.Is(err, ErrNewer) {
-		t.Fatalf("wrote a newer database: %v", err)
+	// A newer godeep's database is still written (compat_test.go has the
+	// rest), and its version is kept.
+	if err := s.SetEnv(ctx, "NEWER", "x"); err != nil {
+		t.Fatalf("couldn't write a newer database: %v", err)
 	}
-	if m, err := s.Env(ctx); err != nil || m["OLD"] != "yes" {
-		t.Fatalf("can't read a newer database: %v %v", m, err)
+	if m, err := s.Env(ctx); err != nil || m["OLD"] != "yes" || m["NEWER"] != "x" {
+		t.Fatalf("newer database: %v %v", m, err)
+	}
+	if res, _ := s.Query(ctx, "PRAGMA user_version", false); res.Rows[0][0] != "99" {
+		t.Fatalf("user_version lowered: %v", res.Rows)
 	}
 }
 

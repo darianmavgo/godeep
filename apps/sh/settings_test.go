@@ -259,3 +259,45 @@ func runBuiltin(t *testing.T, env Env, name string, args ...string) error {
 	}
 	return b.run(context.Background(), env, nil, args)
 }
+
+// settings -for and setenv -for keep a value for one platform; every
+// other platform reads the shared one (pkg/settings target.go).
+func TestSettingsForTarget(t *testing.T) {
+	ctx := context.Background()
+	env, data, out := settingsEnv(t)
+	if err := setenvCmd(ctx, env, nil, []string{"EDITOR", "vi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := setenvCmd(ctx, env, nil, []string{"-for", "plan9/386", "EDITOR", "acme"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsCmd(ctx, env, nil, []string{"-for", "plan9", "set", "env", "SHELL", "rc"}); err != nil {
+		t.Fatal(err)
+	}
+	st := settings.Open(data)
+	plan9, _ := st.As(settings.Target{GOOS: "plan9", GOARCH: "386"}).Env(ctx)
+	here, _ := st.Env(ctx)
+	if plan9["EDITOR"] != "acme" || plan9["SHELL"] != "rc" || here["EDITOR"] != "vi" || here["SHELL"] != "" {
+		t.Fatalf("plan9 %v, here %v", plan9, here)
+	}
+	out.Reset()
+	if err := settingsCmd(ctx, env, nil, []string{"targets", "env"}); err != nil {
+		t.Fatal(err)
+	}
+	if s := out.String(); !strings.Contains(s, "plan9/386") || !strings.Contains(s, "(all)") {
+		t.Fatalf("targets:\n%s", s)
+	}
+	out.Reset()
+	if err := settingsCmd(ctx, env, nil, []string{"-for", "plan9/386", "get", "env", "EDITOR"}); err != nil || strings.TrimSpace(out.String()) != `"acme"` {
+		t.Fatalf("get -for: %q %v", out, err)
+	}
+	if err := setenvCmd(ctx, env, nil, []string{"-for", "plan9/386", "-u", "EDITOR"}); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := st.As(settings.Target{GOOS: "plan9", GOARCH: "386"}).Env(ctx); p["EDITOR"] != "vi" {
+		t.Fatalf("after -u, plan9 reads %q", p["EDITOR"])
+	}
+	if err := settingsCmd(ctx, env, nil, []string{"-for", "bad target!", "get", "env", "X"}); err == nil {
+		t.Fatal("bad target accepted")
+	}
+}

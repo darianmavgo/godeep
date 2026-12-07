@@ -18,6 +18,7 @@ package uitarget
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"sort"
@@ -142,50 +143,68 @@ var superseded = map[string][]Field{
 }
 
 // Seed adds the default rows st doesn't have yet and upgrades rows that
-// still hold a superseded default. It never overwrites an edit.
+// still hold a superseded default. It never overwrites an edit. Each
+// target's values are its own rows (settings_for, migration 7), so data
+// for one target never touches another's.
 func Seed(ctx context.Context, st *settings.Store) error {
-	items := map[string]any{}
-	for k, f := range Defaults() {
-		items[k] = f
-	}
-	if err := st.PutDefaults(ctx, settings.UITarget, items); err != nil {
-		return err
-	}
-	if len(superseded) == 0 {
-		return nil
-	}
-	have, err := st.List(ctx, settings.UITarget)
-	if err != nil {
-		return err
-	}
-	stored, err := settings.Decode[Field](have)
-	if err != nil {
-		return err
-	}
-	upgrade := map[string]any{}
-	for i, it := range have {
-		for _, old := range superseded[it.Key] {
-			if sameField(stored[i], old) {
-				upgrade[it.Key] = Defaults()[it.Key]
+	defs := Defaults()
+	for _, target := range Targets {
+		t, err := settings.ParseTarget(target)
+		if err != nil {
+			return err
+		}
+		ts := st.As(t)
+		items := map[string]any{}
+		for k, f := range defs {
+			if v, ok := f[target]; ok {
+				items[k] = v
+			}
+		}
+		if err := ts.PutDefaults(ctx, settings.UITarget, items); err != nil {
+			return err
+		}
+		if len(superseded) == 0 {
+			continue
+		}
+		have, err := ts.List(ctx, settings.UITarget)
+		if err != nil {
+			return err
+		}
+		upgrade := map[string]any{}
+		for _, it := range have {
+			cur, ok := valueFor(it.Value, target)
+			if !ok {
+				continue
+			}
+			for _, old := range superseded[it.Key] {
+				if o, ok := old[target]; ok && o == cur {
+					upgrade[it.Key] = defs[it.Key][target]
+				}
+			}
+		}
+		if len(upgrade) > 0 {
+			if err := ts.PutAll(ctx, settings.UITarget, upgrade); err != nil {
+				return err
 			}
 		}
 	}
-	if len(upgrade) == 0 {
-		return nil
-	}
-	return st.PutAll(ctx, settings.UITarget, upgrade)
+	return nil
 }
 
-func sameField(a, b Field) bool {
-	if len(a) != len(b) {
-		return false
+// valueFor reads a stored value for target: a JSON string (a target's
+// own row), or a shared row from schema 6 holding every target's value
+// as {"<goos>_<goarch>": "…"}.
+func valueFor(raw json.RawMessage, target string) (string, bool) {
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s, true
 	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
+	var f Field
+	if json.Unmarshal(raw, &f) == nil {
+		v, ok := f[target]
+		return v, ok
 	}
-	return true
+	return "", false
 }
 
 // Column is target's column: field -> value, for every field that has one.
@@ -193,17 +212,17 @@ func Column(ctx context.Context, st *settings.Store, target string) (map[string]
 	if !Valid(target) {
 		return nil, fmt.Errorf("uitarget: unknown target %q (want one of %s)", target, strings.Join(Targets, ", "))
 	}
-	items, err := st.List(ctx, settings.UITarget)
+	t, err := settings.ParseTarget(target)
 	if err != nil {
 		return nil, err
 	}
-	fields, err := settings.Decode[Field](items)
+	items, err := st.As(t).List(ctx, settings.UITarget)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
-	for i, it := range items {
-		if v, ok := fields[i][target]; ok {
+	for _, it := range items {
+		if v, ok := valueFor(it.Value, target); ok {
 			out[it.Key] = v
 		}
 	}

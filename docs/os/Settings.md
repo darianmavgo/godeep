@@ -91,6 +91,33 @@ Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evict
 2. If people will look at it, append a migration that adds a view named for it.
 3. Don't write a file of your own to keep state. If an older file exists, import it with `ImportFile`.
 
+## Compatibility: as cross-platform as the Go toolchain
+
+Holding data for another platform, or from a newer godeep, must never break this one, just as compiling Go for another platform doesn't break the native build. Three rules (`pkg/settings` package doc), each enforced by a test in `pkg/settings/compat_test.go`:
+
+1. **A newer schema never locks out an older godeep.** `user_version` records which migrations have run; it doesn't gate access. A build opening a database past its own migrations uses it as it is: it reads and writes the tables it knows, leaves the others alone, and never lowers the version. Until 2026-12-07 a newer file made older builds read-only (`ErrNewer`); that is gone. Test: `TestNewerDatabaseWorks` runs every read and write path against a database five versions ahead, with unknown tables, views, namespaces, targets and JSON fields, and checks all of it survives. `TestEveryOlderSchema` upgrades a file from every older schema and has a build of each older schema keep working on the upgraded file. This emulates older builds (this code, migrating only that far); their own code isn't run, and what they depend on is rule 2.
+2. **The core is frozen.** The columns and keys of `settings`, `settings_for` and `cache` never change (`TestCoreIsFrozen` compares them with a fixed list). A migration may only `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP VIEW IF EXISTS` + `CREATE VIEW`, or `INSERT OR IGNORE` copies; never `DROP TABLE`, `ALTER`, `UPDATE` or `DELETE` (`TestMigrationsOnlyAdd`). New data gets a new namespace or a new table.
+3. **Values for one platform are tagged with it.** `settings` holds values for every platform; `settings_for` (migration 7) holds a value for one **target**: a GOOS (`darwin`, `godeep`) or a GOOS/GOARCH pair (`darwin/arm64`, `godeep/arm64`). A read picks the most specific row for the store's target: GOOS/GOARCH, then GOOS, then the shared row. That is how a Go build picks `foo_darwin_arm64.go` over `foo_darwin.go` over `foo.go`. Rows for every other target are kept and ignored, including targets that don't exist yet (`TestEveryTarget`).
+
+| | API | shell |
+|---|---|---|
+| this platform's view | `settings.Open(vol)` (target `settings.Here()`: `godeep/arm64` on bare metal, `darwin/arm64` on this Mac) | `settings ls/get` |
+| another platform's view | `st.As(settings.Target{"godeep", "arm64"})`: reads resolve for it, and writes in scoped namespaces go to it | `settings -for godeep/arm64 ls/get/set/rm …` |
+| a value for one platform only | `st.PutFor(t, ns, key, v)`, `st.DeleteFor(t, ns, key)` | `setenv -for darwin PATH …`, `settings -for darwin set NS KEY V` |
+| every target's rows | `st.ListTargets(ns)`, view `settings_all` (`target` '' = every platform) | `settings targets NS` |
+
+Namespaces are **scoped** when their values only mean something on one platform (`settings.ScopeOf`, `target.go`): a plain `Put`, `Delete` or `Replace` there goes to the store's own target.
+
+| scope | namespaces |
+|---|---|
+| `ForAll` (default) | `wifi.networks`, `bluetooth.bonds`, `env`, `config.files`, `dev.ssh`, `claude`, `focus.block`, `focus.allow`, `pkg.*` |
+| `ForOS` | `dev.build` (Parallels sizes mean something on macOS only) |
+| `ForTarget` | `focus.session`, `ui.target` (each native UI app's fields: migration 7 moved the per-target JSON rows into `settings_for`; the `ui_targets` view pivots them) |
+
+Shared rows written before a namespace was scoped stay readable as the fallback, and a `Delete` from any target removes them. Every view gained a `target` column in migration 7.
+
+Builds from before this change still have the lock. A native kernel built before 2026-12-07 opens a migration-7 file read-only. Before a host build writes native's database on GODEEPDATA (`wifi export`, `bt export`, `claude`), install a kernel built from this tree with `make native`.
+
 ## Tests
 
 `pkg/settings` (views, typed tables, the cache table's put/get, LRU prune and concurrent writers, the dev views, env, config files, `Query` read-only vs `-w` atomicity, migration from v1, `ErrNewer`, `ImportFile`, two stores writing at once), `apps/sh` `TestSettingsCmd` (the `settings`, `setenv` and `source settings:` commands, and saved env reaching new shells in both runners) and `kernel` `TestConfigFilesInDB` are host tests, run with `-race -count=50`. They use `fs/memfs` volumes through the real `pkg/sqlvfs` and the real SQLite. `apps/gofar` `TestCachePolicy` checks the freshness rules on plain headers; the cache itself was checked against the real network from `cmd/gofar` on Linux (go.dev, example.com: stored, then served fresh). confd's boot path, and `browse` through the cache in godeep, have not been run on the Mac or Parallels yet.

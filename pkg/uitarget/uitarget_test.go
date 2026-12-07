@@ -41,10 +41,10 @@ func TestSeedColumnAndView(t *testing.T) {
 		t.Fatalf("windows_amd64 daemon_dev_path = %q", win["daemon_dev_path"])
 	}
 
-	// An edited field survives a later Seed.
-	f := Defaults()["start_timeout_ms"]
-	f["linux_arm64"] = "30000"
-	if err := st.Put(ctx, settings.UITarget, "start_timeout_ms", f); err != nil {
+	// An edited field survives a later Seed. An edit is one target's own.
+	linux := st.As(settings.Target{GOOS: "linux", GOARCH: "arm64"})
+	mac := st.As(settings.Target{GOOS: "darwin", GOARCH: "arm64"})
+	if err := linux.Put(ctx, settings.UITarget, "start_timeout_ms", "30000"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Seed(ctx, st); err != nil {
@@ -53,6 +53,9 @@ func TestSeedColumnAndView(t *testing.T) {
 	lin, _ := Column(ctx, st, "linux_arm64")
 	if lin["start_timeout_ms"] != "30000" {
 		t.Fatalf("edit lost: %q", lin["start_timeout_ms"])
+	}
+	if c, _ := Column(ctx, st, "darwin_arm64"); c["start_timeout_ms"] != Defaults()["start_timeout_ms"]["darwin_arm64"] {
+		t.Fatalf("linux's edit reached darwin: %q", c["start_timeout_ms"])
 	}
 
 	// The view: one column per target, one row per field.
@@ -74,23 +77,21 @@ func TestSeedColumnAndView(t *testing.T) {
 
 	// A row still holding a superseded default moves to today's; an
 	// edited one doesn't.
-	if err := st.Put(ctx, settings.UITarget, "tray_menu", superseded["tray_menu"][0]); err != nil {
+	if err := mac.Put(ctx, settings.UITarget, "tray_menu", superseded["tray_menu"][0]["darwin_arm64"]); err != nil {
 		t.Fatal(err)
 	}
-	edited := Defaults()["focus_presets"]
-	edited["darwin_arm64"] = "cnn.com"
-	if err := st.Put(ctx, settings.UITarget, "focus_presets", edited); err != nil {
+	if err := mac.Put(ctx, settings.UITarget, "focus_presets", "cnn.com"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Seed(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	mac, _ := Column(ctx, st, "darwin_arm64")
-	if !strings.Contains(mac["tray_menu"], "=focus") {
-		t.Fatalf("tray_menu not upgraded: %q", mac["tray_menu"])
+	col, _ = Column(ctx, st, "darwin_arm64")
+	if !strings.Contains(col["tray_menu"], "=focus") {
+		t.Fatalf("tray_menu not upgraded: %q", col["tray_menu"])
 	}
-	if mac["focus_presets"] != "cnn.com" {
-		t.Fatalf("edited focus_presets overwritten: %q", mac["focus_presets"])
+	if col["focus_presets"] != "cnn.com" {
+		t.Fatalf("edited focus_presets overwritten: %q", col["focus_presets"])
 	}
 
 	if _, err := Column(ctx, st, "plan9_386"); err == nil {

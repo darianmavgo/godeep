@@ -67,10 +67,13 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings put NAME VOLUME:PATH     store a file as config file NAME
        settings cache                    the cache table's namespaces and sizes (gofar's HTTP cache: http)
        settings cache prune NS BYTES     evict NS's least recently used entries down to BYTES (e.g. 50M)
-       settings cache clear NS           empty cache namespace NS`
+       settings cache clear NS           empty cache namespace NS
+       settings targets NS               every target's value of NS's keys ("" is every platform)
+       settings -for TARGET ls|get|set|rm …   as target TARGET (darwin, darwin/arm64, godeep/arm64):
+                                         ls and get show what it reads; set and rm change its own value`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, focus_block, focus_allow, focus_session"
+const settingsViews = "namespaces, settings_all, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, focus_block, focus_allow, focus_session, ui_targets"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)
@@ -81,7 +84,35 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	if len(args) == 0 {
 		return settingsOverview(ctx, out, st)
 	}
+	// -for TARGET: values for another platform, as Go builds for one.
+	var forT *settings.Target
+	if len(args) >= 3 && args[0] == "-for" {
+		t, err := settings.ParseTarget(args[1])
+		if err != nil {
+			return err
+		}
+		forT, st, args = &t, st.As(t), args[2:]
+	}
 	switch {
+	case args[0] == "targets" && len(args) == 2 && forT == nil:
+		items, err := st.ListTargets(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "KEY\tTARGET\tVALUE\tUPDATED")
+		for _, it := range items {
+			tgt := it.Target
+			if tgt == "" {
+				tgt = "(all)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", it.Key, tgt, it.Value, it.Updated.Format("2006-01-02 15:04"))
+		}
+		return tw.Flush()
+	case args[0] == "set" && len(args) >= 4 && forT != nil && settings.ScopeOf(args[1]) == settings.ForAll:
+		return st.PutFor(ctx, *forT, args[1], args[2], settingsValue(strings.Join(args[3:], " ")))
+	case args[0] == "rm" && len(args) == 3 && forT != nil && settings.ScopeOf(args[1]) == settings.ForAll:
+		return st.DeleteFor(ctx, *forT, args[1], args[2])
 	case args[0] == "ls" && len(args) == 2:
 		items, err := st.List(ctx, args[1])
 		if err != nil {
@@ -278,7 +309,44 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	if err != nil {
 		return err
 	}
+	// setenv -for TARGET …: a variable for one platform only (a macOS
+	// PATH), which every other platform ignores. This shell's own
+	// variables change only when TARGET is this platform.
+	var forT *settings.Target
+	live := env.Sh
+	if len(args) >= 3 && args[0] == "-for" {
+		t, err := settings.ParseTarget(args[1])
+		if err != nil {
+			return err
+		}
+		forT, args = &t, args[2:]
+		if h := settings.Here(); t != h && t != h.OS() {
+			live = nil
+		}
+	}
 	switch {
+	case forT != nil && len(args) == 2 && args[0] == "-u":
+		if err := st.DeleteFor(ctx, *forT, settings.Env, args[1]); err != nil {
+			return err
+		}
+		if live != nil {
+			live.mu.Lock()
+			delete(live.vars, args[1])
+			live.mu.Unlock()
+		}
+		return nil
+	case forT != nil && len(args) >= 2:
+		if !settings.ValidEnvName(args[0]) {
+			return fmt.Errorf("setenv: bad variable name %q", args[0])
+		}
+		v := strings.Join(args[1:], " ")
+		if err := st.PutFor(ctx, *forT, settings.Env, args[0], v); err != nil {
+			return err
+		}
+		if live != nil {
+			live.set(args[0], v)
+		}
+		return nil
 	case len(args) == 0:
 		m, err := st.Env(ctx)
 		if err != nil {
@@ -308,7 +376,7 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		return nil
 	}
-	return errors.New("usage: setenv [NAME VALUE | -u NAME]   (saved in GODEEPDATA:godeep/godeep.db)")
+	return errors.New("usage: setenv [-for TARGET] [NAME VALUE | -u NAME]   (saved in GODEEPDATA:godeep/godeep.db; TARGET: darwin, godeep/arm64, …)")
 }
 
 // loadSavedEnv starts a shell with the variables saved by setenv. No

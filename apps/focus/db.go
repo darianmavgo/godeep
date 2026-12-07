@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"godeep/pkg/settings"
@@ -168,8 +167,7 @@ func ClearExpired(ctx context.Context, st *settings.Store, now time.Time) error 
 	if now.Before(end) {
 		return nil
 	}
-	q := `DELETE FROM settings WHERE ns = '` + settings.FocusSession + `' AND key = '` + SessionKey +
-		`' AND json_extract(value, '$.end') = '` + strings.ReplaceAll(probe.End, "'", "") + `'`
-	_, err = st.Query(ctx, q, true)
-	return err
+	// Only while it is still the timer just read (a compare and delete in
+	// one transaction): settings scopes the timer to this target.
+	return st.DeleteIf(ctx, settings.FocusSession, SessionKey, it.Value)
 }
