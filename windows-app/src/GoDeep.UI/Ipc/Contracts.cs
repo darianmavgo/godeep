@@ -160,6 +160,12 @@ public sealed class DeviceInfo
 
 public sealed class CatalogResult
 {
+    private List<CommandItem> _commands = [];
+    private List<FeatureInfo> _features = [];
+    private List<VolumeInfo> _volumes = [];
+    private List<PortInfo> _ports = [];
+    private List<DeviceInfo> _devices = [];
+
     [JsonPropertyName("version")]
     public string Version { get; set; } = "";
 
@@ -167,19 +173,19 @@ public sealed class CatalogResult
     public string Board { get; set; } = "";
 
     [JsonPropertyName("commands")]
-    public List<CommandItem> Commands { get; set; } = [];
+    public List<CommandItem> Commands { get => _commands; set => _commands = value ?? []; }
 
     [JsonPropertyName("features")]
-    public List<FeatureInfo> Features { get; set; } = [];
+    public List<FeatureInfo> Features { get => _features; set => _features = value ?? []; }
 
     [JsonPropertyName("volumes")]
-    public List<VolumeInfo> Volumes { get; set; } = [];
+    public List<VolumeInfo> Volumes { get => _volumes; set => _volumes = value ?? []; }
 
     [JsonPropertyName("ports")]
-    public List<PortInfo> Ports { get; set; } = [];
+    public List<PortInfo> Ports { get => _ports; set => _ports = value ?? []; }
 
     [JsonPropertyName("devices")]
-    public List<DeviceInfo> Devices { get; set; } = [];
+    public List<DeviceInfo> Devices { get => _devices; set => _devices = value ?? []; }
 }
 
 public sealed class ExecParams
@@ -395,6 +401,8 @@ public sealed class SqlColumnInfo
 
 public sealed class SqlTableInfo
 {
+    private List<SqlColumnInfo> _columns = [];
+
     [JsonPropertyName("name")]
     public string Name { get; set; } = "";
 
@@ -402,7 +410,7 @@ public sealed class SqlTableInfo
     public string Kind { get; set; } = "";
 
     [JsonPropertyName("columns")]
-    public List<SqlColumnInfo> Columns { get; set; } = [];
+    public List<SqlColumnInfo> Columns { get => _columns; set => _columns = value ?? []; }
 
     [JsonIgnore]
     public string Subtitle => $"{Kind.ToUpperInvariant()} · {Columns.Count} cols";

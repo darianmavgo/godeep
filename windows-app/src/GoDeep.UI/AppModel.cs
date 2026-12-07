@@ -569,11 +569,11 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
 
     public string? PageCountBadge(PageId id) => id switch
     {
-        PageId.Commands => Catalog?.Commands.Count.ToString(),
-        PageId.Devices => Catalog?.Devices.Count.ToString(),
-        PageId.Ports => Catalog?.Ports.Count.ToString(),
-        PageId.Volumes => Catalog?.Volumes.Count.ToString(),
-        PageId.Features => Catalog?.Features.Count.ToString(),
+        PageId.Commands => Catalog?.Commands?.Count.ToString(),
+        PageId.Devices => Catalog?.Devices?.Count.ToString(),
+        PageId.Ports => Catalog?.Ports?.Count.ToString(),
+        PageId.Volumes => Catalog?.Volumes?.Count.ToString(),
+        PageId.Features => Catalog?.Features?.Count.ToString(),
         PageId.Procs => Telemetry?.ProcCount.ToString(),
         PageId.Goroutines => Telemetry?.Goroutines.ToString(),
         PageId.Focus => !SystemInSync ? "Admin" : (FocusStatus?.Active == true ? "ON" : null),

@@ -16,7 +16,7 @@ public partial class SqlPage : UserControl, IGoDeepPage
         public required SqlTableInfo Info { get; init; }
         public string Name => Info.Name;
         public string Group => Info.Kind == "view" ? "VIEWS" : "TABLES";
-        public string ColCountText => Info.Columns.Count.ToString();
+        public string ColCountText => (Info.Columns?.Count ?? 0).ToString();
     }
 
     private readonly AppModel _app;
@@ -219,7 +219,7 @@ public partial class SqlPage : UserControl, IGoDeepPage
         var tbl = _tables.FirstOrDefault(t => t.Name == _app.SqlTable);
         if (tbl is null) return;
         GridSchema.Title = $"Schema · {tbl.Name}";
-        var rows = tbl.Columns.Select(c => new[]
+        var rows = (tbl.Columns ?? []).Select(c => new[]
         {
             c.Name,
             c.Type,

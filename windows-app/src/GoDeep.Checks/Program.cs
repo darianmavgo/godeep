@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using GoDeep.UI;
 using GoDeep.UI.Bootstrap;
 using GoDeep.UI.Focus;
@@ -123,6 +124,19 @@ internal static class Program
 
         Check("GoDeepAddress.PageUrl formats round-trip",
             GoDeepAddress.PageUrl("procs", new SortSpec("goroutines", true), "init") == "kernel.db/procs/-goroutines?where=init");
+
+        var catNull = JsonSerializer.Deserialize<CatalogResult>(
+            "{\"commands\":null,\"features\":null,\"volumes\":null,\"ports\":null,\"devices\":null}")!;
+        Check("CatalogResult null JSON slices deserialize to empty lists",
+            catNull.Commands is not null && catNull.Commands.Count == 0
+            && catNull.Features is not null && catNull.Features.Count == 0
+            && catNull.Volumes is not null && catNull.Volumes.Count == 0
+            && catNull.Ports is not null && catNull.Ports.Count == 0
+            && catNull.Devices is not null && catNull.Devices.Count == 0);
+
+        var tblNull = JsonSerializer.Deserialize<SqlTableInfo>("{\"name\":\"x\",\"kind\":\"table\",\"columns\":null}")!;
+        Check("SqlTableInfo null columns deserialize to empty list",
+            tblNull.Columns is not null && tblNull.Columns.Count == 0);
     }
 
     private static void RunHostsFileChecks()
@@ -242,6 +256,21 @@ internal static class Program
 
                 var checkedFw = FocusFirewall.Check(hf.Firewall ?? []);
                 Check($"FocusFirewall.Check validates daemon firewall list ({checkedFw.Count} addrs)", true);
+
+                var cat = await client.CallAsync<CatalogResult>("catalog.get");
+                Check("catalog.get returns non-null lists",
+                    cat is not null
+                    && cat.Commands is not null
+                    && cat.Features is not null
+                    && cat.Volumes is not null
+                    && cat.Ports is not null
+                    && cat.Devices is not null);
+
+                var procs = await client.CallAsync<List<ProcInfo>>("proc.list");
+                Check($"proc.list RPC succeeded ({procs?.Count ?? 0} procs)", procs is not null);
+
+                var tables = await client.CallAsync<List<SqlTableInfo>>("sql.tables", new SqlTablesParams { DbPath = "" });
+                Check($"sql.tables RPC succeeded ({tables?.Count ?? 0} tables)", tables is not null);
             }
         }
         catch (Exception ex)

@@ -81,31 +81,31 @@ public partial class CatalogPage : UserControl, IGoDeepPage
             case PageId.Commands:
                 Grid.SetSource(
                     ["name", "category", "kind", "usage"],
-                    cat.Commands.Select(c => new[] { c.Name, c.Category, c.Kind, c.Usage }).ToList());
+                    (cat.Commands ?? []).Select(c => new[] { c.Name, c.Category, c.Kind, c.Usage }).ToList());
                 break;
 
             case PageId.Devices:
                 Grid.SetSource(
                     ["name", "compatible", "state", "pid", "restarts"],
-                    cat.Devices.Select(d => new[] { d.Name, d.Compatible, d.State, d.Pid.ToString(), d.Restarts.ToString() }).ToList());
+                    (cat.Devices ?? []).Select(d => new[] { d.Name, d.Compatible, d.State, d.Pid.ToString(), d.Restarts.ToString() }).ToList());
                 break;
 
             case PageId.Ports:
                 Grid.SetSource(
                     ["name", "type", "calls", "servers"],
-                    cat.Ports.Select(p => new[] { p.Name, p.Type, p.Calls.ToString(), p.Servers.ToString() }).ToList());
+                    (cat.Ports ?? []).Select(p => new[] { p.Name, p.Type, p.Calls.ToString(), p.Servers.ToString() }).ToList());
                 break;
 
             case PageId.Volumes:
                 Grid.SetSource(
                     ["name", "type", "label", "writable"],
-                    cat.Volumes.Select(v => new[] { v.Name, v.Type, v.Label, v.Writable ? "true" : "false" }).ToList());
+                    (cat.Volumes ?? []).Select(v => new[] { v.Name, v.Type, v.Label, v.Writable ? "true" : "false" }).ToList());
                 break;
 
             case PageId.Features:
                 Grid.SetSource(
                     ["name", "state", "help"],
-                    cat.Features.Select(f => new[] { f.Name, f.State, f.Help }).ToList());
+                    (cat.Features ?? []).Select(f => new[] { f.Name, f.State, f.Help }).ToList());
                 break;
         }
     }
