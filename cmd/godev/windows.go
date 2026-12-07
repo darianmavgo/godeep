@@ -143,6 +143,7 @@ func installWinApp(r *Run, _ []string) error {
 	uiPath := filepath.Join(installDir, "GoDeepUI.exe")
 	icoPath := filepath.Join(installDir, "godeep.ico")
 
+	daemonPath := filepath.Join(installDir, "godeep.exe")
 	psShortcut := fmt.Sprintf(
 		`$ws = New-Object -ComObject WScript.Shell; `+
 			`$s = $ws.CreateShortcut('%s'); `+
@@ -151,13 +152,16 @@ func installWinApp(r *Run, _ []string) error {
 			`$s.IconLocation = '%s,0'; `+
 			`$s.Description = 'GoDeep OS — Native Windows UI + Background System Tray Daemon'; `+
 			`$s.Save(); `+
+			`$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'; `+
+			`New-Item -Path $runKey -Force | Out-Null; `+
+			`Set-ItemProperty -Path $runKey -Name 'GoDeep' -Value ('"%s" --tray'); `+
 			`$uPath = [Environment]::GetEnvironmentVariable('Path', 'User'); `+
 			`if (-not $uPath) { $uPath = '' }; `+
 			`if (($uPath -split ';') -notcontains '%s') { `+
 			`  $next = if ($uPath) { "$uPath;%s" } else { '%s' }; `+
 			`  [Environment]::SetEnvironmentVariable('Path', $next, 'User') `+
 			`}`,
-		lnkPath, uiPath, installDir, icoPath, installDir, installDir, installDir,
+		lnkPath, uiPath, installDir, icoPath, daemonPath, installDir, installDir, installDir,
 	)
 	if err := r.Quiet(nil, "powershell", "-NoProfile", "-Command", psShortcut); err != nil {
 		return fmt.Errorf("create Start Menu shortcut: %w", err)

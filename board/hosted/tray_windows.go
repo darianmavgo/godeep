@@ -67,6 +67,7 @@ const (
 	nifTip     = 0x00000004
 
 	mfString    = 0x00000000
+	mfChecked   = 0x00000008
 	mfSeparator = 0x00000800
 
 	tpmRightButton = 0x0002
@@ -77,8 +78,9 @@ const (
 	cmdOpenShell = 1002
 	cmdOpenSQL   = 1003
 	cmdOpenFiles = 1004
-	cmdOpenFocus = 1005
-	cmdQuit      = 1099
+	cmdOpenFocus     = 1005
+	cmdToggleAutoRun = 1006
+	cmdQuit          = 1099
 )
 
 type winGUID struct {
@@ -350,6 +352,13 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
 	appendItem(cmdOpenFocus, "Open Focus Blocker")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
+	autoFlags := uintptr(mfString)
+	if isAutoStartEnabled() {
+		autoFlags |= mfChecked
+	}
+	autoLabel, _ := windows.UTF16PtrFromString("Start at Windows Sign-In")
+	procAppendMenuW.Call(hMenu, autoFlags, cmdToggleAutoRun, uintptr(unsafe.Pointer(autoLabel)))
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	appendItem(cmdQuit, "Quit GoDeep")
 
 	var pt winPoint
@@ -378,6 +387,8 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 		t.openOrActivateUI("files")
 	case cmdOpenFocus:
 		t.openOrActivateUI("focus")
+	case cmdToggleAutoRun:
+		_ = setAutoStart(!isAutoStartEnabled())
 	case cmdQuit:
 		if t.onQuit != nil {
 			t.onQuit()

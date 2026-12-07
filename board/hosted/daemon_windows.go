@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"godeep/kernel"
+	"godeep/kernel/proc"
 	"godeep/pkg/hostipc"
 )
 
@@ -58,6 +59,10 @@ func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error
 	power := newDaemonPower()
 	tray := startSystemTray(hub, power.request)
 	defer tray.Stop()
+
+	proc.Kthread("win-startup-scripts", func() {
+		runWindowsStartupScripts(ctx)
+	})
 
 	b := newDaemonBoard("hosted/tray (Windows 11 background daemon)", ln, hub, power.shut)
 	return boot(ctx, b)
