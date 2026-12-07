@@ -1,4 +1,4 @@
-//go:build !windows && !linux && !godeep
+//go:build !windows && !linux && !darwin && !godeep
 
 package hosted
 
@@ -16,7 +16,7 @@ func Run(ctx context.Context, _ bool, boot func(context.Context, kernel.Board) e
 	return boot(ctx, b)
 }
 
-// RunTray falls back to Run on non-Windows hosts.
+// RunTray falls back to Run on hosts with no daemon mode.
 func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error) error {
 	return Run(ctx, true, boot)
 }

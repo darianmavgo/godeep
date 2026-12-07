@@ -81,7 +81,7 @@ func main() {
 	}
 
 	headless := flag.Bool("headless", false, "run without opening a GUI window")
-	tray := flag.Bool("tray", false, "run in the background: a tray icon and the native UI's control channel (Windows named pipe, Linux $XDG_RUNTIME_DIR/godeep/control.sock)")
+	tray := flag.Bool("tray", false, "run in the background: the native UI's control channel (Windows named pipe, Linux $XDG_RUNTIME_DIR/godeep/control.sock, macOS $TMPDIR/godeep/control.sock) and, on Windows and Linux, a tray icon (on macOS GoDeep.app owns the menu bar icon)")
 	uiFD := flag.Int("ui-fd", 0, "inherited AF_UNIX socket to a native UI (docs/os/UILink.md); the UI closing it powers godeep off")
 	flag.Parse()
 	if *uiFD != 0 {

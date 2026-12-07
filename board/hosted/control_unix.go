@@ -1,4 +1,4 @@
-//go:build linux && !godeep
+//go:build (linux || darwin) && !godeep
 
 package hosted
 
@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // ErrDaemonRunning means another godeep already owns this user's control
@@ -19,10 +17,11 @@ import (
 var ErrDaemonRunning = errors.New("godeep: a daemon is already running for this user")
 
 // controlDir is the per-user directory holding the control socket and the
-// daemon lock: $XDG_RUNTIME_DIR/godeep, else /tmp/godeep-<uid>. It is
-// created 0700, so only this user can reach the socket inside it.
+// daemon lock: <runtimeBase>/godeep ($XDG_RUNTIME_DIR on Linux, the
+// per-user $TMPDIR on macOS), else /tmp/godeep-<uid>. It is created 0700,
+// so only this user can reach the socket inside it.
 func controlDir() (string, error) {
-	base := os.Getenv("XDG_RUNTIME_DIR")
+	base := runtimeBase()
 	var dir string
 	if base != "" {
 		dir = filepath.Join(base, "godeep")
@@ -51,8 +50,8 @@ func controlDir() (string, error) {
 }
 
 // ControlSocketPath is the per-user Unix socket shared by the godeep daemon
-// and the native UI (godeep-ui), the Linux counterpart of Windows'
-// \\.\pipe\godeep-<UserSID>.
+// and the native UI (godeep-ui on Linux, GoDeep.app on macOS), the Unix
+// counterpart of Windows' \\.\pipe\godeep-<UserSID>.
 func ControlSocketPath() (string, error) {
 	dir, err := controlDir()
 	if err != nil {
@@ -133,27 +132,6 @@ func (l *controlListener) Close() error {
 	err := l.UnixListener.Close()
 	l.lock.Close() // releases the flock
 	return err
-}
-
-func peerUID(c *net.UnixConn) (int, error) {
-	raw, err := c.SyscallConn()
-	if err != nil {
-		return -1, err
-	}
-	uid := -1
-	var credErr error
-	err = raw.Control(func(fd uintptr) {
-		cred, e := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-		if e != nil {
-			credErr = e
-			return
-		}
-		uid = int(cred.Uid)
-	})
-	if err != nil {
-		return -1, err
-	}
-	return uid, credErr
 }
 
 // DialControlSocket connects to the running user's godeep daemon.

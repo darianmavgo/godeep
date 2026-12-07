@@ -42,6 +42,7 @@ make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOAR
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, gooutside-hot: the same for those
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
+make macui             # macOS menu bar app mac-app/build/GoDeep.app (Swift, from sqlswift) + godeep --tray inside it; macui-run, macui-test, macui-shots (docs/mac/TargetMacUI.md)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
 make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)

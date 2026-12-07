@@ -1,0 +1,11 @@
+#!/bin/sh
+# Renders every page of the real app, talking to a private `godeep --tray`
+# (own TMPDIR, so not yours), into DIR (default build/shots). The daemon is
+# stopped at the end.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+out=${1:-$here/build/shots}
+CONFIG=${CONFIG:-debug} "$here/bin/build"
+tmp=$(mktemp -d /tmp/gdshots.XXXXXX)
+TMPDIR=$tmp/ GODEEP_HOST_DIR=$here "$here/build/GoDeep.app/Contents/MacOS/GoDeep" --shots "$out"
+rm -rf "$tmp"

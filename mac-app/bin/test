@@ -1,0 +1,13 @@
+#!/bin/sh
+# GoDeepKit's checks: pure logic (REPEAT times), then the real `godeep --tray`
+# in a private TMPDIR over the real control socket. UNIT=1 skips the daemon.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$here/.." && pwd)
+arch=$(uname -m); [ "$arch" = x86_64 ] && goarch=amd64 || goarch=arm64
+(cd "$repo" && go build -o "bin/darwin-$goarch/godeep" ./cmd/godeep)
+cd "$here"
+swift build --product godeep-checks
+args="--repeat ${REPEAT:-1}"
+[ "${UNIT:-0}" = 1 ] && args="$args --unit"
+exec .build/debug/godeep-checks $args

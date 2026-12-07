@@ -3,10 +3,10 @@
 // Windows and needs no shell, awk, sed, dd, mtools, shasum or air. The
 // Makefile is a shim that forwards to it (make parallels = godev parallels).
 //
-//	go run ./cmd/godev help                  the targets
-//	go run ./cmd/godev vars                  the variables, their values and where each came from
-//	go run ./cmd/godev parallels PD_CPUS=4   a target, with a variable for this run
-//	go run ./cmd/godev config set BOARD applem1   a variable kept for every run
+//	go run ./cmd/godeep godev help                  the targets
+//	go run ./cmd/godeep godev vars                  the variables, their values and where each came from
+//	go run ./cmd/godeep godev parallels PD_CPUS=4   a target, with a variable for this run
+//	go run ./cmd/godeep godev config set BOARD applem1   a variable kept for every run
 //
 // Variables come from, first to last: VAR=value arguments, the
 // environment (so `make X FOO=1` and FOO=1 godev X both work), the host's
