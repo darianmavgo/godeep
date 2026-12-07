@@ -18,7 +18,8 @@ import (
 
 const targetUsage = `usage: target [-a HOST:PORT] COMMAND
 drive another godeep over GoOutside (default: the Mac on a USB-C cable, ` + gooutside.USBAddr + `;
-TARGET=HOST:PORT, or TAILSCALE_PEER=NAME when TARGET is unset, or -a):
+TARGET=HOST:PORT, or TAILSCALE_PEER=NAME when TARGET is unset, or -a;
+GOOUTSIDE_KEY=FILE is the ed25519 private key when the other side requires one):
   target sh CMD...                 run a shell command there
   target logs                      its kernel log
   target shot VOLUME:PATH          save its screen (JPEG)
@@ -57,8 +58,12 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		return err
 	}
 	defer pc.Close()
+	cfg, err := gooutsideClientConfig(env)
+	if err != nil {
+		return err
+	}
 	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	cl, err := gooutside.Dial(dctx, pc, addr)
+	cl, err := gooutside.DialWithConfig(dctx, pc, addr, cfg)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("%s: %w (is the cable in, and godeep up on the other side?)", addr, err)
@@ -160,6 +165,32 @@ func targetPeer(env Env) string {
 	default:
 		return gooutside.USBAddr
 	}
+}
+
+// gooutsideClientConfig loads GOOUTSIDE_KEY when it is set: an OpenSSH
+// ed25519 private key file the process can read. The shell's own
+// GOOUTSIDE_KEY= assignment wins over the process environment.
+func gooutsideClientConfig(env Env) (gooutside.ClientConfig, error) {
+	var cfg gooutside.ClientConfig
+	path := os.Getenv("GOOUTSIDE_KEY")
+	for _, kv := range env.EnvVars {
+		if v, ok := strings.CutPrefix(kv, "GOOUTSIDE_KEY="); ok && v != "" {
+			path = v
+		}
+	}
+	if path == "" {
+		return cfg, nil
+	}
+	pemBytes, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, fmt.Errorf("GOOUTSIDE_KEY: %w", err)
+	}
+	priv, err := gooutside.ParseSSHPrivateKey(pemBytes)
+	if err != nil {
+		return cfg, fmt.Errorf("GOOUTSIDE_KEY: %w", err)
+	}
+	cfg.ClientKey = priv
+	return cfg, nil
 }
 
 // withTargetPort adds GoOutside's port when addr is a host or tailnet name.

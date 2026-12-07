@@ -7,6 +7,7 @@ import (
 	"godeep/fs/hostdir"
 
 	"bufio"
+	"crypto/ed25519"
 	"fmt"
 	"godeep/kernel/entropy"
 	"os"
@@ -83,6 +84,16 @@ func NewBoard() kernel.Board { return newBoardWith(nil, nil, nil) }
 
 func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan struct{}) kernel.Board {
 	entropy.HostOS()
+	link, err := uiLink()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "godeep:", err)
+		os.Exit(2)
+	}
+	if link != nil && extraKeys == nil {
+		// Started by a UI, stdin is /dev/null: its EOF must not end the
+		// console. The link decides when godeep stops.
+		extraKeys = make(chan byte)
+	}
 	shut := make(chan struct{})
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, shutdownSignals...)
@@ -94,8 +105,8 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 		close(shut)
 	})
 	devs := append(hciDevices(), extraDevs...)
-	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
-		GoOutsideAddr: goOutsideAddr(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
+	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, UILink: link, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
+		GoOutsideAddr: hostedGoOutsideAddr(), GoOutsideKeys: hostedGoOutsideKeys(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)
 	dir := os.Getenv("GODEEP_HOST_DIR")
@@ -123,4 +134,38 @@ func goOutsideAddr() string {
 		return fmt.Sprintf("%s:%d", addr, gooutside.DefaultPort)
 	}
 	return addr
+}
+
+// hostedGoOutsideAddr is where this process's GoOutside server listens.
+// GODEEP_GOOUTSIDE_ADDR wins (it may be an ephemeral port, 127.0.0.1:0);
+// otherwise GOOUTSIDE_ADDR via goOutsideAddr, which defaults to loopback.
+// The kernel logs the bound address.
+func hostedGoOutsideAddr() string {
+	if v := os.Getenv("GODEEP_GOOUTSIDE_ADDR"); v != "" {
+		return v
+	}
+	return goOutsideAddr()
+}
+
+// hostedGoOutsideKeys reads GODEEP_GOOUTSIDE_KEYS, an OpenSSH authorized_keys
+// file. Empty means no mTLS. A non-loopback listen then refuses to start.
+func hostedGoOutsideKeys() []ed25519.PublicKey {
+	p := os.Getenv("GODEEP_GOOUTSIDE_KEYS")
+	if p == "" {
+		return nil
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gooutside: read GODEEP_GOOUTSIDE_KEYS %s: %v\n", p, err)
+		return nil
+	}
+	keys, err := gooutside.ParseSSHAuthorizedKeys(b)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gooutside: parse GODEEP_GOOUTSIDE_KEYS: %v\n", err)
+		return nil
+	}
+	if len(keys) == 0 {
+		fmt.Fprintf(os.Stderr, "gooutside: GODEEP_GOOUTSIDE_KEYS %s: no ed25519 keys\n", p)
+	}
+	return keys
 }

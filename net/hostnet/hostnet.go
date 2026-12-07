@@ -1,8 +1,11 @@
 // Package hostnet is cap.Net for the hosted build: the host's own sockets.
 //
-// Listening is confined to the loopback interface, and privileged ports
-// (below 1024) move up by PortOffset, so godeep's sshd on ":22" listens on
-// 127.0.0.1:2222: the default local SSH port for hosted godeep.
+// TCP listens, and UDP listens that do not name an explicit unicast host,
+// are confined to the loopback interface. Privileged ports (below 1024)
+// move up by PortOffset, so godeep's sshd on ":22" listens on
+// 127.0.0.1:2222: the default local SSH port for hosted godeep. An explicit
+// unicast UDP host is bound as given, so GoOutside can listen on a tailnet
+// address.
 package hostnet
 
 import (
@@ -50,25 +53,42 @@ func (Net) Listen(ctx context.Context, network, addr string) (net.Listener, erro
 	return &listener{l, stop}, nil
 }
 
-// ListenPacket opens a UDP port: fixed ports are confined to the loopback
-// interface (low ports moved like Listen's), while an ephemeral ":0" socket
-// (used by outbound QUIC clients such as `target`) binds all interfaces so it
-// can reach peers on USB-C (169.254.15.15) or the LAN.
+// ListenPacket opens a UDP port. An explicit unicast host is bound as given
+// (a tailnet address stays on that address). Any other fixed port is confined
+// to loopback, and ports below 1024 move up by PortOffset. An ephemeral
+// wildcard (":0", "0.0.0.0:0", "[::]:0") binds all interfaces so an outbound
+// QUIC client such as `target` can reach USB-C (169.254.15.15) or the LAN.
 func (Net) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
-	a, err := HostAddr(addr)
+	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	host, port, _ := net.SplitHostPort(addr)
-	if port == "0" && (host == "" || host == "0.0.0.0" || host == "::") {
-		a = net.JoinHostPort(host, "0")
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 0 || p > 65535 {
+		return nil, fmt.Errorf("bad port %q", port)
 	}
-	c, err := (&net.ListenConfig{}).ListenPacket(ctx, network, a)
+	if p > 0 && p < 1024 {
+		p += PortOffset
+	}
+	bindHost := "127.0.0.1"
+	switch {
+	case explicitUnicast(host):
+		bindHost = host
+	case p == 0 && (host == "" || host == "0.0.0.0" || host == "::"):
+		bindHost = host
+	}
+	c, err := (&net.ListenConfig{}).ListenPacket(ctx, network, net.JoinHostPort(bindHost, strconv.Itoa(p)))
 	if err != nil {
 		return nil, err
 	}
 	context.AfterFunc(ctx, func() { c.Close() })
 	return c, nil
+}
+
+// explicitUnicast reports whether host is one address, not a wildcard.
+func explicitUnicast(host string) bool {
+	ip := net.ParseIP(host)
+	return ip != nil && !ip.IsUnspecified()
 }
 
 func (Net) Dial(ctx context.Context, network, addr string) (net.Conn, error) {

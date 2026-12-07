@@ -1,0 +1,5 @@
+Boot two real hosted kernels (`godeep-hosted --headless`) and have one run `target sh` against the other's GoOutside listener. A `pkg/gooutside` Serve+Dial in one process is not that test.
+Loopback: set `GODEEP_GOOUTSIDE_ADDR=127.0.0.1:0`, read the bound port from `gooutside: listening on udp`, then `target -a` that address and check the remote command's output.
+A hosted listen that is not loopback is refused unless `GODEEP_GOOUTSIDE_KEYS` names an OpenSSH authorized_keys file. The shell can write host files. Bare metal with an empty address still listens on every interface.
+Tailscale, only when `tailscale ip -4` works on this machine: bind that address with those keys and dial it from the second kernel with `GOOUTSIDE_KEY`. Skip when tailscaled is down. Do not invent a tailnet. `GOOS=godeep` still has no tsnet backend.
+Keep the client's own listener on loopback so the pair does not take UDP 5640 from a godeep already running on this machine.

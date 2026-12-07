@@ -54,6 +54,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/DriverModel.md`](os/DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
 | [`os/UnderstandingGoRoutineFailure.md`](os/UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`os/ProcessesvsGoRoutines.md`](os/ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |
+| [`os/UILink.md`](os/UILink.md) | godeep-hosted as the engine of a native UI (SqlSwift): inherited AF_UNIX socketpair, protocol, IPC rules |
 | [`os/SSHServer.md`](os/SSHServer.md) | `apps/sshd` (SSH + SFTP v3), the `ssh` client, networking and 9P |
 | [`os/ShellUpgrades.md`](os/ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
 | [`os/GUI.md`](os/GUI.md) | The plan for an Omarchy-caliber desktop |

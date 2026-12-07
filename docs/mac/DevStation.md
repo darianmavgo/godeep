@@ -62,7 +62,7 @@ godeep$ target put host:/x.txt GODEEPDATA:/x.txt
 
 `target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts the same client is part of the hosted program (`godeep-hosted gooutside usb push IMAGE -reboot`, `godeep-hosted gooutside usb exec CMD`, `godeep-hosted gooutside usb logs`, `godeep-hosted gooutside usb view`), and `make push` builds the image and pushes it.
 
-The hosted build's own gooutside service listens on **127.0.0.1 only**. It has no authentication, and its shell can now write `host:` files, so it must not answer the network. On the Mac, gooutside still listens on every address. That's acceptable on a point-to-point cable, but not over Wi-Fi: GoOutside has mTLS (`gooutside.ServerConfig.AuthorizedKeys`), and godeep doesn't use it yet. **Open:** use the sshd keys for gooutside's mTLS before it serves Wi-Fi.
+The hosted build's own gooutside service listens on **127.0.0.1** unless `GODEEP_GOOUTSIDE_ADDR` says otherwise. A non-loopback address is refused unless `GODEEP_GOOUTSIDE_KEYS` is an OpenSSH `authorized_keys` file (mTLS). The shell can write `host:` files, so it must not answer the network without those keys. The client key is `GOOUTSIDE_KEY`. On the Mac, an empty address still listens on every interface. That remains acceptable on a point-to-point cable. The sshd key files are not loaded on their own: point the two variables at them before serving Wi-Fi.
 
 ## The link: why CDC-NCM over USB-C
 

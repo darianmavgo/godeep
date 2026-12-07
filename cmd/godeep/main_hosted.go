@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strconv"
 
 	"godeep/board/hosted"
 	"godeep/cmd/godev"
@@ -35,6 +36,7 @@ import (
 	"godeep/tools/omarchystyle"
 	"godeep/tools/pdlook"
 	"godeep/tools/pngpix"
+	"godeep/tools/uictl"
 	"godeep/tools/wifinet"
 )
 
@@ -60,6 +62,7 @@ var subcommands = map[string]func(){
 	"omarchystyle":  omarchystyle.Main,
 	"pdlook":        pdlook.Main,
 	"pngpix":        pngpix.Main,
+	"uictl":         uictl.Main,
 	"wifinet":       wifinet.Main,
 }
 
@@ -79,7 +82,11 @@ func main() {
 
 	headless := flag.Bool("headless", false, "run without opening a GUI window")
 	tray := flag.Bool("tray", false, "run in the background with a Windows system tray icon and Named Pipe IPC")
+	uiFD := flag.Int("ui-fd", 0, "inherited AF_UNIX socket to a native UI (docs/os/UILink.md); the UI closing it powers godeep off")
 	flag.Parse()
+	if *uiFD != 0 {
+		os.Setenv("GODEEP_UI_FD", strconv.Itoa(*uiFD))
+	}
 
 	if *tray {
 		if err := hosted.RunTray(context.Background(), kernel.Boot); err != nil {

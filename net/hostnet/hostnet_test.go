@@ -2,6 +2,7 @@ package hostnet
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"testing"
 	"time"
@@ -37,6 +38,36 @@ func TestListenPacketEphemeralWildcard(t *testing.T) {
 	defer lp.Close()
 	if ip := lp.LocalAddr().(*net.UDPAddr).IP; !ip.IsLoopback() {
 		t.Fatalf("ListenPacket(\"127.0.0.1:0\") bound %v; want loopback", ip)
+	}
+}
+
+func TestListenPacketKeepsExplicitUnicast(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// TEST-NET-1 is not a local address. Binding it must fail because the
+	// socket asked for that address. Success would mean the host was rewritten
+	// to loopback.
+	pc, err := Net{}.ListenPacket(ctx, "udp", "192.0.2.1:9")
+	if err == nil {
+		pc.Close()
+		t.Fatal(`ListenPacket("192.0.2.1:9") succeeded; the host was rewritten to loopback`)
+	}
+
+	// A wildcard fixed port stays on loopback. ":0" is the outbound exception.
+	free, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := free.LocalAddr().(*net.UDPAddr).Port
+	free.Close()
+	lp, err := Net{}.ListenPacket(ctx, "udp", fmt.Sprintf("0.0.0.0:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lp.Close()
+	if ip := lp.LocalAddr().(*net.UDPAddr).IP; !ip.IsLoopback() {
+		t.Fatalf("ListenPacket(0.0.0.0:%d) bound %v; wildcard fixed ports stay on loopback", port, ip)
 	}
 }
 

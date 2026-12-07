@@ -2,10 +2,13 @@ package kernel
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
@@ -40,8 +43,8 @@ type byteTyper interface {
 }
 
 // startGoOutside starts godeep's unified QUIC peer server on UDP :5640 once the
-// network stack is ready.
-func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, conInput InputHandler, keys *input.Broadcaster) {
+// network stack is ready. auth, when non-empty, requires those client keys.
+func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, conInput InputHandler, keys *input.Broadcaster, auth []ed25519.PublicKey) {
 	if addr == "" {
 		addr = fmt.Sprintf(":%d", gooutside.DefaultPort)
 	}
@@ -60,6 +63,14 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			if err != nil {
 				return nil
 			}
+			// The hosted shell can write host files. Bare metal keeps an
+			// empty address, which listens on every interface.
+			if runtime.GOOS != "godeep" && !gooutsideLoopback(addr) && len(auth) == 0 {
+				if env.Log != nil {
+					env.Log.Printf("gooutside: not listening on %s without authorized keys", addr)
+				}
+				return fmt.Errorf("gooutside: %s is not loopback and no authorized keys are set", addr)
+			}
 			pc, err := cap.ListenPacket(pctx, n, "udp", addr)
 			if err != nil {
 				if env.Log != nil {
@@ -69,11 +80,11 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			}
 			defer pc.Close()
 			if env.Log != nil {
-				env.Log.Printf("gooutside: listening on udp %s (QUIC ALPN %s)", addr, gooutside.ALPN)
+				env.Log.Printf("gooutside: listening on udp %s (QUIC ALPN %s, %d authorized key(s))", pc.LocalAddr(), gooutside.ALPN, len(auth))
 			}
 
 			dbg := newDebugRecorder(DebugConfig{Enabled: true}, mgr, env.FS, env.Log, nil)
-			return gooutside.Serve(pctx, pc, gooutside.Handlers{
+			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{AuthorizedKeys: auth}, gooutside.Handlers{
 				Exec: func(ectx context.Context, cmd string, out io.Writer) error {
 					cmdEnv := env
 					cmdEnv.TTY = nil
@@ -113,6 +124,17 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			})
 		},
 	})
+}
+
+// gooutsideLoopback reports whether addr is a loopback host:port.
+// An empty host listens on every interface.
+func gooutsideLoopback(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // putFile stores a gooutside Put at VOLUME:PATH: into PATH.part, then renamed

@@ -3,6 +3,7 @@ package kernel
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"io"
 	"net"
@@ -112,9 +113,12 @@ type Board struct {
 	HostBluetooth sh.HostBluetooth
 	// GoOutsideAddr is where the gooutside service listens ("": every
 	// address, UDP gooutside.DefaultPort). The hosted build listens on
-	// loopback only: its gooutside service has no authentication and its
-	// shell can write host files.
+	// loopback unless this is set another way. Its shell can write host
+	// files, so a non-loopback listen without GoOutsideKeys is refused.
 	GoOutsideAddr string
+	// GoOutsideKeys are Ed25519 client public keys. Non-empty turns on
+	// mTLS. The hosted build loads them from GODEEP_GOOUTSIDE_KEYS.
+	GoOutsideKeys []ed25519.PublicKey
 	// Pstore is the console record kept across resets (the board copies
 	// console and runtime output into it). nil: none.
 	Pstore *pstore.Ring
@@ -130,6 +134,11 @@ type Board struct {
 	// NoNet: no network stack and no sshd (bootargs godeep.nonet on
 	// Parallels: a run without a network, like the Mac without an adapter).
 	NoNet bool
+	// UILink is the byte stream to a native UI process that runs this
+	// kernel as its engine (godeep-hosted -ui-fd: an inherited AF_UNIX
+	// socketpair; docs/os/UILink.md). When the UI closes it, godeep powers
+	// off. nil: no UI link.
+	UILink io.ReadWriteCloser
 	// Debug configures native rotated text/photo/video logging and optional
 	// real-time streaming to a dev machine (tools/logrecv).
 	Debug DebugConfig
@@ -262,7 +271,11 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, con.Input, keys)
+		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, con.Input, keys, b.GoOutsideKeys)
+	}
+	var uiGone <-chan struct{} // nil: never fires
+	if b.UILink != nil {
+		uiGone = startUILink(ctx, tab, env, b.UILink)
 	}
 	halt := make(chan struct{})
 	var haltOnce sync.Once
@@ -319,6 +332,9 @@ func Boot(ctx context.Context, b Board) error {
 	case <-halt:
 		shutdown = true
 		env.Log.Printf("godeep: halt, stopping all processes")
+	case <-uiGone:
+		shutdown = true
+		env.Log.Printf("godeep: the UI closed its link, stopping all processes")
 	}
 	if shutdown && saver != nil {
 		saver.flush() // while the disk's driver still runs
