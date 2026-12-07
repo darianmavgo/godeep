@@ -14,6 +14,7 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
     private string _outputText = "";
     private int _pid;
     private bool _exited;
+    private string _lastCommand = "";
 
     public ShellSession(int number, IpcStreamHandle stream, int pid)
     {
@@ -26,6 +27,12 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
     public int Number { get; }
 
     public IpcStreamHandle Stream { get; }
+
+    public string LastCommand
+    {
+        get => _lastCommand;
+        private set { _lastCommand = value; OnPropertyChanged(); }
+    }
 
     public int Pid
     {
@@ -58,8 +65,8 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
 
     public void AppendOutput(string chunk)
     {
-        // Clean basic backspace sequences emitted by tty editor when present.
-        foreach (char c in chunk)
+        string clean = TextTable.StripAnsi(chunk).Replace("\r\n", "\n", StringComparison.Ordinal);
+        foreach (char c in clean)
         {
             if (c == '\b')
             {
@@ -67,6 +74,10 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
                 {
                     _buffer.Length--;
                 }
+            }
+            else if (c == '\r')
+            {
+                continue;
             }
             else
             {
@@ -89,6 +100,11 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
 
     public void RecordHistory(string line)
     {
+        string trimmed = line.Trim();
+        if (!string.IsNullOrEmpty(trimmed))
+        {
+            LastCommand = trimmed;
+        }
         if (!string.IsNullOrWhiteSpace(line) && (_history.Count == 0 || _history[^1] != line))
         {
             _history.Add(line);

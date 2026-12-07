@@ -12,6 +12,7 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Must run BEFORE creating the single-instance mutex so UAC elevation succeeds.
         if (e.Args.Length >= 3 && string.Equals(e.Args[0], "--apply-focus", StringComparison.OrdinalIgnoreCase))
         {
             int rc = HostsAdmin.RunElevatedHelper(e.Args[1], e.Args[2]);
@@ -19,7 +20,8 @@ public partial class App : Application
             return;
         }
 
-        string? requestedPage = ParsePageArg(e.Args);
+        string? requestedPage = ParseFlag(e.Args, "--page", "-page")?.ToLowerInvariant();
+        string? requestedGo = ParseFlag(e.Args, "--go", "-go");
 
         _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\GoDeepNativeUIWindow", out bool createdNew);
         if (!createdNew)
@@ -42,7 +44,7 @@ public partial class App : Application
             return;
         }
 
-        var win = new MainWindow(requestedPage);
+        var win = new MainWindow(requestedPage, requestedGo);
         MainWindow = win;
         win.Show();
     }
@@ -61,13 +63,13 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private static string? ParsePageArg(string[] args)
+    private static string? ParseFlag(string[] args, string longFlag, string shortFlag)
     {
         for (int i = 0; i < args.Length; i++)
         {
-            if (args[i] is "--page" or "-page" && i + 1 < args.Length)
+            if ((args[i] == longFlag || args[i] == shortFlag) && i + 1 < args.Length)
             {
-                return args[i + 1].Trim().ToLowerInvariant();
+                return args[i + 1].Trim();
             }
         }
         return null;

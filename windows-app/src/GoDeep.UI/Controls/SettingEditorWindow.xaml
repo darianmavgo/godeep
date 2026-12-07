@@ -1,0 +1,54 @@
+<Window x:Class="GoDeep.UI.Controls.SettingEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit Setting"
+        Width="540"
+        Height="340"
+        MinWidth="420"
+        MinHeight="260"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgPageBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock x:Name="TxtNamespace"
+                   Grid.Row="0"
+                   FontSize="11"
+                   FontWeight="SemiBold"
+                   Foreground="{StaticResource TextMutedBrush}"
+                   Margin="0,0,0,8" />
+
+        <TextBox x:Name="TxtKey"
+                 Grid.Row="1"
+                 FontFamily="{StaticResource MonoFont}"
+                 Margin="0,0,0,10"
+                 TextChanged="TxtKey_TextChanged" />
+
+        <TextBox x:Name="TxtValue"
+                 Grid.Row="2"
+                 FontFamily="{StaticResource MonoFont}"
+                 AcceptsReturn="True"
+                 AcceptsTab="True"
+                 VerticalScrollBarVisibility="Auto"
+                 HorizontalScrollBarVisibility="Auto"
+                 VerticalContentAlignment="Top" />
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Cancel" Style="{StaticResource SubtleButton}" Margin="0,0,8,0" Click="BtnCancel_Click" />
+                <Button x:Name="BtnSave" Content="Save" Style="{StaticResource PrimaryButton}" Click="BtnSave_Click" />
+            </StackPanel>
+            <TextBlock x:Name="TxtUpdated"
+                       FontSize="11"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+    </Grid>
+</Window>

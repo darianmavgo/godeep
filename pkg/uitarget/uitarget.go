@@ -120,9 +120,9 @@ func Defaults() map[string]Field {
 		// What the app shows.
 		"tray_owner": byOS("daemon", "daemon", "app"),
 		"tray_menu":  all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Block or Allow a Site…=focus,Quit GoDeep=!quit"),
-		"pages": byOS("hub,shell,procs,files,sql,focus,logs",
+		"pages": byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
 			"hub,shell,procs,logs",
-			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,files,devices,ports,volumes,features,focus"),
+			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus"),
 		"default_page": all("hub"),
 
 		// The Focus page's one-click sites (focus.action block; each app
@@ -136,6 +136,9 @@ func Defaults() map[string]Field {
 // is left alone. Append when a default changes.
 var superseded = map[string][]Field{
 	"tray_menu": {all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Quit GoDeep=!quit")},
+	"pages": {byOS("hub,shell,procs,files,sql,focus,logs",
+		"hub,shell,procs,logs",
+		"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,files,devices,ports,volumes,features,focus")},
 }
 
 // Seed adds the default rows st doesn't have yet and upgrades rows that

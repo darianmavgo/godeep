@@ -1,7 +1,9 @@
 using System.IO;
+using GoDeep.UI;
 using GoDeep.UI.Bootstrap;
 using GoDeep.UI.Focus;
 using GoDeep.UI.Ipc;
+using GoDeep.UI.Models;
 
 namespace GoDeep.Checks;
 
@@ -32,11 +34,95 @@ internal static class Program
         Console.WriteLine("=== FocusFirewall checks ===");
         RunFirewallChecks();
 
+        Console.WriteLine("=== Mac-aligned UI & Model checks ===");
+        RunModelAndUiChecks();
+
         Console.WriteLine("=== Live Focus IPC checks ===");
         await RunLiveIpcChecksAsync();
 
         Console.WriteLine($"\nSummary: {_passed} passed, {_failed} failed");
         return _failed == 0 ? 0 : 1;
+    }
+
+    private static void RunModelAndUiChecks()
+    {
+        Check("PageCatalog has 5 sections", PageCatalog.Sections.Count == 5);
+        Check("PageCatalog has 17 pages", PageCatalog.AllPages.Count == 17);
+        Check("PageCatalog.TryParsePage handles Mac aliases",
+            PageCatalog.TryParsePage("processes", out var p1) && p1 == PageId.Procs
+            && PageCatalog.TryParsePage("dmesg", out var p2) && p2 == PageId.Logs
+            && PageCatalog.TryParsePage("database", out var p3) && p3 == PageId.Sql
+            && PageCatalog.TryParsePage("ui_targets", out var p4) && p4 == PageId.Targets);
+
+        var krow = KernelLog.ParseRow("[   12.345] \x1b[32msshd: listening on :22\x1b[0m", 7);
+        Check("KernelLog.ParseRow parses seq/time/subsystem/message",
+            krow[0] == "7" && krow[1] == "12.345" && krow[2] == "sshd" && krow[3] == "listening on :22");
+
+        Check("CellFormat.ByteSize formats B and MB",
+            CellFormat.ByteSize(512) == "512 B" && CellFormat.ByteSize(2 * 1024 * 1024) == "2.0 MB");
+        Check("CellFormat.Duration formats ms, s, and m",
+            CellFormat.Duration(420) == "420 ms" && CellFormat.Duration(3500) == "3.50 s" && CellFormat.Duration(185_000) == "3m 5s");
+
+        var tJson = TextTable.Parse("[{\"name\":\"initd\",\"pid\":1},{\"name\":\"sh\",\"pid\":2}]");
+        Check("TextTable.Parse parses JSON array",
+            tJson.Shape == TableShape.Json && tJson.Columns.Count == 2 && tJson.Rows.Count == 2 && tJson.Rows[0][0] == "initd");
+
+        var tJsonl = TextTable.Parse("{\"a\":1}\n{\"a\":2}");
+        Check("TextTable.Parse parses JSONL",
+            tJsonl.Shape == TableShape.Json && tJsonl.Rows.Count == 2 && tJsonl.Rows[1][0] == "2");
+
+        var tTsv = TextTable.Parse("name\tstate\ninitd\trunning\nsh\tsleep");
+        Check("TextTable.Parse parses TSV",
+            tTsv.Shape == TableShape.Tsv && tTsv.Columns.SequenceEqual(["name", "state"]) && tTsv.Rows.Count == 2);
+
+        var tCsv = TextTable.Parse("name,note\n\"alpha,1\",ok\nbeta,done");
+        Check("TextTable.Parse parses CSV",
+            tCsv.Shape == TableShape.Csv && tCsv.Rows.Count == 2 && tCsv.Rows[0][0] == "alpha,1");
+
+        var tKv = TextTable.Parse("version: 0.1\nboard: hosted");
+        Check("TextTable.Parse parses key/value",
+            tKv.Shape == TableShape.KeyValue && tKv.Rows.Count == 2 && tKv.Rows[1][1] == "hosted");
+
+        var tAligned = TextTable.Parse("PID  PPID  NAME\n1    0     initd\n2    1     hostipc");
+        Check("TextTable.Parse parses aligned columns",
+            tAligned.Shape == TableShape.Columns && tAligned.Columns.SequenceEqual(["PID", "PPID", "NAME"]) && tAligned.Rows.Count == 2 && tAligned.Rows[1][2] == "hostipc");
+
+        var aHub = GoDeepAddress.Resolve("kernel.db", PageCatalog.AllKeys);
+        Check("GoDeepAddress resolves kernel.db to hub",
+            aHub is AddressTarget.PageTarget ptHub && ptHub.PageId == "hub");
+
+        var aProcs = GoDeepAddress.Resolve("kernel.db/procs/-goroutines?where=goroutines>3", PageCatalog.AllKeys);
+        Check("GoDeepAddress resolves page + sort + filter",
+            aProcs is AddressTarget.PageTarget ptProcs
+            && ptProcs.PageId == "procs"
+            && ptProcs.Intent.Sort == new SortSpec("goroutines", true)
+            && ptProcs.Intent.Filter == "goroutines>3");
+
+        var aShort = GoDeepAddress.Resolve("goroutines/-gid", PageCatalog.AllKeys);
+        Check("GoDeepAddress resolves bare page shorthand",
+            aShort is AddressTarget.PageTarget ptShort
+            && ptShort.PageId == "goroutines"
+            && ptShort.Intent.Sort == new SortSpec("gid", true));
+
+        var aDb = GoDeepAddress.Resolve("godeep.db/settings/-updated", PageCatalog.AllKeys);
+        Check("GoDeepAddress resolves godeep.db table",
+            aDb is AddressTarget.DatabaseTarget dbTarget
+            && dbTarget.DbPath == ""
+            && dbTarget.Table == "settings"
+            && dbTarget.Intent.Sort == new SortSpec("updated", true));
+
+        var aSlice = GoDeepAddress.Resolve("godeep.db/settings/-updated[0:25]", PageCatalog.AllKeys);
+        Check("GoDeepAddress composes SQL for slice",
+            aSlice is AddressTarget.DatabaseTarget dbSlice
+            && dbSlice.Intent.Sql is not null
+            && dbSlice.Intent.Sql.Contains("LIMIT 25", StringComparison.Ordinal));
+
+        var aFolder = GoDeepAddress.Resolve("GODEEPDATA/godeep/", PageCatalog.AllKeys);
+        Check("GoDeepAddress resolves folder URL",
+            aFolder is AddressTarget.FolderTarget ft && ft.VfsPath == "GODEEPDATA:godeep/");
+
+        Check("GoDeepAddress.PageUrl formats round-trip",
+            GoDeepAddress.PageUrl("procs", new SortSpec("goroutines", true), "init") == "kernel.db/procs/-goroutines?where=init");
     }
 
     private static void RunHostsFileChecks()

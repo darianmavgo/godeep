@@ -1,0 +1,58 @@
+<UserControl x:Class="GoDeep.UI.Pages.FilesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:GoDeep.UI.Controls"
+             Background="{StaticResource BgPageBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="RowGrid" Height="*" MinHeight="180" />
+            <RowDefinition x:Name="RowSplitter" Height="0" />
+            <RowDefinition x:Name="RowPreview" Height="0" />
+        </Grid.RowDefinitions>
+
+        <ctrl:TableBrowser x:Name="Grid" Grid.Row="0" />
+
+        <GridSplitter x:Name="SplitPreview"
+                      Grid.Row="1"
+                      Height="4"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Center"
+                      Visibility="Collapsed" />
+
+        <!-- File Preview / Editor -->
+        <DockPanel x:Name="PanelPreview" Grid.Row="2" Visibility="Collapsed" Background="{StaticResource BgPageBrush}">
+            <Border DockPanel.Dock="Top" Background="{StaticResource BgHeadBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="10,5">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="ChkAsTable" Content="As table" Margin="0,0,10,0" Checked="ChkAsTable_Changed" Unchecked="ChkAsTable_Changed" />
+                        <Button x:Name="BtnOpenSql" Content="Open in SQL" Style="{StaticResource SubtleButton}" Padding="8,3" Margin="0,0,6,0" Visibility="Collapsed" Click="BtnOpenSql_Click" />
+                        <Button x:Name="BtnSaveFile" Content="Save" Style="{StaticResource PrimaryButton}" Padding="9,3" Margin="0,0,6,0" IsEnabled="False" Click="BtnSaveFile_Click" />
+                        <Button Content="✕" Style="{StaticResource ToolIconButton}" ToolTip="Close preview" Click="BtnClosePreview_Click" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtPreviewPath" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                        <Border Background="#2D2F34" CornerRadius="8" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="TxtPreviewSize" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" />
+                        </Border>
+                        <Border x:Name="BadgeTruncated" Background="#3A2F1D" CornerRadius="8" Padding="6,1" Margin="6,0,0,0" Visibility="Collapsed" VerticalAlignment="Center">
+                            <TextBlock Text="truncated" FontSize="10.5" Foreground="{StaticResource AccentAmberBrush}" />
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Grid>
+                <TextBox x:Name="TxtFileEditor"
+                         AcceptsReturn="True"
+                         AcceptsTab="True"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto"
+                         FontFamily="{StaticResource MonoFont}"
+                         FontSize="12"
+                         BorderThickness="0"
+                         Padding="10" />
+                <ctrl:TableBrowser x:Name="GridPreview" Visibility="Collapsed" />
+            </Grid>
+        </DockPanel>
+    </Grid>
+</UserControl>

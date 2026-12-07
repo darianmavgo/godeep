@@ -1,0 +1,31 @@
+<UserControl x:Class="GoDeep.UI.Pages.SettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="clr-namespace:GoDeep.UI.Controls"
+             Background="{StaticResource BgPageBrush}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="210" MinWidth="170" MaxWidth="320" />
+            <ColumnDefinition Width="4" />
+            <ColumnDefinition Width="*" MinWidth="400" />
+        </Grid.ColumnDefinitions>
+
+        <DockPanel Grid.Column="0" Background="{StaticResource BgPageBrush}">
+            <TextBlock DockPanel.Dock="Top"
+                       Text="NAMESPACES"
+                       FontSize="10"
+                       FontWeight="SemiBold"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       Margin="12,10,8,6" />
+            <ListBox x:Name="LstNamespaces"
+                     BorderThickness="0"
+                     FontFamily="{StaticResource MonoFont}"
+                     FontSize="12"
+                     SelectionChanged="LstNamespaces_SelectionChanged" />
+        </DockPanel>
+
+        <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center" VerticalAlignment="Stretch" />
+
+        <ctrl:TableBrowser x:Name="Grid" Grid.Column="2" />
+    </Grid>
+</UserControl>

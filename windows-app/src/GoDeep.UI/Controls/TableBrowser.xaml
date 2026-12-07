@@ -1,0 +1,100 @@
+<UserControl x:Class="GoDeep.UI.Controls.TableBrowser"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource BgPageBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="24" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar: Title, row pill, timing badge, custom tools, filter, copy, refresh -->
+        <Border Grid.Row="0"
+                Background="{StaticResource BgHeadBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="10,6">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtTitle"
+                               Text="Table"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+                    <Border Background="#2D2F34" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="PillRows" Text="0 rows" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+                    <Border x:Name="BadgeTiming" Visibility="Collapsed" CornerRadius="4" Padding="6,1" Margin="6,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtTiming" FontSize="10.5" FontWeight="SemiBold" FontFamily="{StaticResource MonoFont}" />
+                    </Border>
+                    <StackPanel x:Name="ExtraToolbar" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBox x:Name="TxtFilter"
+                             Width="220"
+                             FontFamily="{StaticResource MonoFont}"
+                             FontSize="11.5"
+                             Padding="7,3"
+                             ToolTip="Filter rows: word, -word, col:val, col=val, col!=val, col&gt;5, a | b"
+                             TextChanged="TxtFilter_TextChanged" />
+                    <CheckBox x:Name="ChkAutoRefresh"
+                              Visibility="Collapsed"
+                              Content="Auto"
+                              Margin="8,0,0,0"
+                              Checked="ChkAutoRefresh_Changed"
+                              Unchecked="ChkAutoRefresh_Changed" />
+                    <Button x:Name="BtnCopy"
+                            Content="Copy TSV"
+                            Style="{StaticResource SubtleButton}"
+                            Padding="8,3"
+                            Margin="6,0,0,0"
+                            ToolTip="Copy filtered rows as TSV"
+                            Click="BtnCopy_Click" />
+                    <Button x:Name="BtnRefresh"
+                            Visibility="Collapsed"
+                            Content="↻"
+                            Style="{StaticResource ToolIconButton}"
+                            Margin="6,0,0,0"
+                            ToolTip="Refresh"
+                            Click="BtnRefresh_Click" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- DataGrid -->
+        <DataGrid x:Name="Grid"
+                  Grid.Row="1"
+                  FontFamily="{StaticResource MonoFont}"
+                  Sorting="Grid_Sorting"
+                  MouseDoubleClick="Grid_MouseDoubleClick"
+                  PreviewKeyDown="Grid_PreviewKeyDown"
+                  SelectionChanged="Grid_SelectionChanged" />
+
+        <!-- Status Footer -->
+        <Border Grid.Row="2"
+                Background="{StaticResource BgHeadBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="10,0">
+            <DockPanel VerticalAlignment="Center">
+                <TextBlock x:Name="TxtSelCount"
+                           DockPanel.Dock="Right"
+                           FontSize="11"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           Margin="8,0,0,0" />
+                <TextBlock x:Name="TxtError"
+                           Visibility="Collapsed"
+                           FontSize="11"
+                           Foreground="{StaticResource AccentRedBrush}"
+                           TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="TxtNote"
+                           FontSize="11"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>
