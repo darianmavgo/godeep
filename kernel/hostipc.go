@@ -27,6 +27,7 @@ import (
 	"godeep/pkg/hostipc"
 	"godeep/pkg/settings"
 	"godeep/pkg/sqlvfs"
+	"godeep/pkg/uitarget"
 )
 
 const maxVFSReadBytes = 4 << 20 // 4 MiB preview/editor cap
@@ -106,6 +107,15 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "catalog.get":
 		return s.buildCatalog(ctx), nil
+
+	case "ui.target":
+		var p hostipc.UITargetParams
+		if len(params) > 0 {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, err
+			}
+		}
+		return s.uiTarget(ctx, p.Target)
 
 	case "exec.run":
 		return s.handleExecRun(ctx, params, st)
@@ -200,6 +210,9 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "focus.status":
 		return s.focusStatus(ctx)
+
+	case "focus.hosts":
+		return s.focusHosts(ctx)
 
 	case "focus.action":
 		var fp hostipc.FocusActionParams
@@ -982,6 +995,30 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
 		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
 	}
+	if hf, err := focus.PlanHosts(pol); err == nil {
+		res.HostsInSync = &hf.InSync
+	}
+	return res, nil
+}
+
+func (s *hostIPCService) focusHosts(ctx context.Context) (hostipc.FocusHostsResult, error) {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return hostipc.FocusHostsResult{}, err
+	}
+	pol, err := focus.Load(ctx, st)
+	if err != nil {
+		return hostipc.FocusHostsResult{}, err
+	}
+	hf, err := focus.PlanHosts(pol)
+	if err != nil {
+		return hostipc.FocusHostsResult{}, err
+	}
+	res := hostipc.FocusHostsResult{Path: hf.Path, Content: hf.Want, InSync: hf.InSync, Names: hf.Names, Cleared: hf.Cleared}
+	res.Firewall, res.FirewallExempt = focus.PlanFirewall(ctx, pol)
+	if pol.Active {
+		res.EndsAt = pol.End.UTC().Format(time.RFC3339)
+	}
 	return res, nil
 }
 
@@ -991,31 +1028,40 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 		return hostipc.FocusStatusResult{}, err
 	}
 	now := time.Now()
+	// Each entry of Hosts may hold several sites ("cnn.com, foxnews.com",
+	// a pasted list, URLs). One bad site doesn't stop the rest: it is
+	// reported in Rejected, and the good ones in Changed.
+	var sites []string
+	for _, h := range fp.Hosts {
+		sites = append(sites, focus.SplitSites(h)...)
+	}
+	var changed, rejected []string
+	each := func(fn func(string) (string, error)) error {
+		if len(sites) == 0 {
+			return errors.New("focus: no site given (try cnn.com)")
+		}
+		for _, h := range sites {
+			c, err := fn(h)
+			if err != nil {
+				rejected = append(rejected, h+": "+strings.TrimPrefix(err.Error(), "focus: "))
+				continue
+			}
+			changed = append(changed, c)
+		}
+		if len(changed) == 0 {
+			return errors.New("focus: " + strings.Join(rejected, "; "))
+		}
+		return nil
+	}
 	switch fp.Action {
 	case "block":
-		for _, h := range fp.Hosts {
-			if _, err := focus.AddBlock(ctx, st, h); err != nil {
-				return hostipc.FocusStatusResult{}, err
-			}
-		}
+		err = each(func(h string) (string, error) { return focus.AddBlock(ctx, st, h) })
 	case "unblock":
-		for _, h := range fp.Hosts {
-			if _, err := focus.RemoveBlock(ctx, st, h, now); err != nil {
-				return hostipc.FocusStatusResult{}, err
-			}
-		}
+		err = each(func(h string) (string, error) { return focus.RemoveBlock(ctx, st, h, now) })
 	case "allow":
-		for _, h := range fp.Hosts {
-			if _, err := focus.AddAllow(ctx, st, h, now); err != nil {
-				return hostipc.FocusStatusResult{}, err
-			}
-		}
+		err = each(func(h string) (string, error) { return focus.AddAllow(ctx, st, h, now) })
 	case "unallow":
-		for _, h := range fp.Hosts {
-			if _, err := focus.RemoveAllow(ctx, st, h); err != nil {
-				return hostipc.FocusStatusResult{}, err
-			}
-		}
+		err = each(func(h string) (string, error) { return focus.RemoveAllow(ctx, st, h) })
 	case "start":
 		end, err := focus.ParseEnd(fp.Spec, now)
 		if err != nil {
@@ -1031,6 +1077,9 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 	default:
 		return hostipc.FocusStatusResult{}, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
+	if err != nil {
+		return hostipc.FocusStatusResult{}, err
+	}
 	res, err := s.focusStatus(ctx)
 	if err != nil {
 		return hostipc.FocusStatusResult{}, err
@@ -1043,6 +1092,7 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 		}
 		res.HostNote = focus.HostNote()
 	}
+	res.Changed, res.Rejected = changed, rejected
 	return res, nil
 }
 
@@ -1060,6 +1110,27 @@ func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, erro
 		out = append(out, n.Name)
 	}
 	return out, nil
+}
+
+// uiTarget is target's column of the ui_targets table (pkg/uitarget):
+// the fields the native UI app on that target reads. It seeds the
+// defaults first, so a new field reaches an old godeep.db.
+func (s *hostIPCService) uiTarget(ctx context.Context, target string) (hostipc.UITargetResult, error) {
+	if target == "" {
+		target = uitarget.Current()
+	}
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return hostipc.UITargetResult{}, err
+	}
+	if err := uitarget.Seed(ctx, st); err != nil {
+		return hostipc.UITargetResult{}, err
+	}
+	fields, err := uitarget.Column(ctx, st, target)
+	if err != nil {
+		return hostipc.UITargetResult{}, err
+	}
+	return hostipc.UITargetResult{Target: target, Fields: fields}, nil
 }
 
 func (s *hostIPCService) settingsList(ctx context.Context, ns string) ([]hostipc.SettingsItemDTO, error) {

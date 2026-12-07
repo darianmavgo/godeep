@@ -308,6 +308,7 @@ public partial class MainWindow : Window
                 break;
             case "focus":
                 await RefreshFocusAndSettingsAsync();
+                TxtFocusHost.Focus(); // from the tray's "Block or Allow a Site…": type and press Enter
                 break;
             case "logs":
                 if (_catalog is not null)
@@ -1160,6 +1161,7 @@ public partial class MainWindow : Window
         {
             var fs = await _client.CallAsync<FocusStatusResult>("focus.status");
             RenderFocusStatus(fs);
+            await FillFocusPresetsAsync(fs);
 
             var nss = await _client.CallAsync<List<string>>("settings.namespaces");
             LstSettingsNs.ItemsSource = nss;
@@ -1194,18 +1196,75 @@ public partial class MainWindow : Window
         LstAllowedHosts.ItemsSource = fs.AllowedHosts ?? [];
     }
 
-    private async Task RunFocusActionAsync(FocusActionParams p)
+    // Quick-block buttons from this target's focus_presets row of
+    // ui_targets (the same list the Mac and Omarchy apps show); sites
+    // already blocked are left out.
+    private async Task FillFocusPresetsAsync(FocusStatusResult fs)
     {
         if (_client is null) return;
+        List<string> sites;
+        try
+        {
+            var t = await _client.CallAsync<UITargetResult>("ui.target", new UITargetParams { Target = UITargetResult.Current });
+            sites = t.List("focus_presets");
+        }
+        catch
+        {
+            return; // an older godeep without ui.target: no presets
+        }
+        var blocked = new HashSet<string>(fs.BlockedHosts ?? []);
+        while (PnlFocusPresets.Children.Count > 1) PnlFocusPresets.Children.RemoveAt(1);
+        foreach (var site in sites.Where(s => !blocked.Contains(s)))
+        {
+            var b = new Button
+            {
+                Content = "+ " + site,
+                Tag = site,
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11.5,
+                Margin = new Thickness(0, 0, 4, 4),
+                Style = (Style)FindResource("SubtleButton"),
+            };
+            b.Click += BtnFocusPreset_Click;
+            PnlFocusPresets.Children.Add(b);
+        }
+    }
+
+    private async Task<bool> RunFocusActionAsync(FocusActionParams p)
+    {
+        if (_client is null) return false;
         try
         {
             var fs = await _client.CallAsync<FocusStatusResult>("focus.action", p);
             RenderFocusStatus(fs);
+            TxtFocusResult.Text = FocusSummary(p.Action, fs);
+            TxtFocusResult.Foreground = (Brush)FindResource("AccentCyanBrush");
+            if (p.Action is "block" or "unblock") await FillFocusPresetsAsync(fs);
+            return true;
         }
         catch (Exception ex)
         {
+            TxtFocusResult.Text = ex.Message;
+            TxtFocusResult.Foreground = (Brush)FindResource("AccentAmberBrush");
             SetStatus($"Focus: {ex.Message}");
+            return false;
         }
+    }
+
+    private static string FocusSummary(string action, FocusStatusResult fs)
+    {
+        string verb = action switch
+        {
+            "block" => "Blocked",
+            "unblock" => "Unblocked",
+            "allow" => "Allowed",
+            "unallow" => "Removed from allow list",
+            _ => "",
+        };
+        var parts = new List<string>();
+        if (fs.Changed is { Count: > 0 }) parts.Add($"{verb} {string.Join(", ", fs.Changed)}");
+        if (fs.Rejected is { Count: > 0 }) parts.Add("refused " + string.Join("; ", fs.Rejected));
+        return string.Join(" · ", parts);
     }
 
     private async void BtnFocus25m_Click(object sender, RoutedEventArgs e) =>
@@ -1235,21 +1294,29 @@ public partial class MainWindow : Window
     private async void BtnFocusStop_Click(object sender, RoutedEventArgs e) =>
         await RunFocusActionAsync(new FocusActionParams { Action = "stop" });
 
-    private async void BtnFocusAddBlock_Click(object sender, RoutedEventArgs e)
+    // The box takes one site or many (cnn.com, a URL, a pasted list);
+    // godeep splits and checks them. It is cleared only when something
+    // was added, so a typo can be fixed.
+    private async Task AddFocusSitesAsync(string action)
     {
         string h = TxtFocusHost.Text.Trim();
         if (string.IsNullOrEmpty(h)) return;
-        TxtFocusHost.Clear();
-        await RunFocusActionAsync(new FocusActionParams { Action = "block", Hosts = [h] });
+        if (await RunFocusActionAsync(new FocusActionParams { Action = action, Hosts = [h] }))
+        {
+            TxtFocusHost.Clear();
+        }
     }
 
-    private async void BtnFocusAddAllow_Click(object sender, RoutedEventArgs e)
+    private async void TxtFocusHost_KeyDown(object sender, KeyEventArgs e)
     {
-        string h = TxtFocusHost.Text.Trim();
-        if (string.IsNullOrEmpty(h)) return;
-        TxtFocusHost.Clear();
-        await RunFocusActionAsync(new FocusActionParams { Action = "allow", Hosts = [h] });
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        await AddFocusSitesAsync(Keyboard.Modifiers == ModifierKeys.Shift ? "allow" : "block");
     }
+
+    private async void BtnFocusAddBlock_Click(object sender, RoutedEventArgs e) => await AddFocusSitesAsync("block");
+
+    private async void BtnFocusAddAllow_Click(object sender, RoutedEventArgs e) => await AddFocusSitesAsync("allow");
 
     private async void BtnFocusRemoveBlock_Click(object sender, RoutedEventArgs e)
     {

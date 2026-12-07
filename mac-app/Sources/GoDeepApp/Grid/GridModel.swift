@@ -59,6 +59,7 @@ final class GridModel: ObservableObject {
             Set(selection.compactMap { display.rows.indices.contains($0) ? display.rows[$0][display.index(of: k)!] : nil })
         } ?? []
         source = t
+        if let p = pendingSelect, !t.columns.isEmpty { pendingSelect = nil; select(p) }
         loadMs = ms
         loadedAt = Date()
         error = nil
@@ -69,6 +70,24 @@ final class GridModel: ObservableObject {
     }
 
     func setError(_ e: Error) { error = e.localizedDescription }
+
+    /// Columns the Banquet Bar asked for before the data arrived.
+    private var pendingSelect: [String]??
+
+    /// A Banquet Bar address's columns, sort and filter.
+    func apply(_ i: GoDeepAddress.GridIntent) {
+        if mode != .rows { mode = .rows }
+        sortKeys = i.sort.map { [$0] } ?? []
+        filterText = i.filter
+        if source.columns.isEmpty { pendingSelect = .some(i.select) } else { select(i.select) }
+    }
+
+    /// Shows only these columns (nil: all of them).
+    private func select(_ cols: [String]?) {
+        guard let cols else { hidden = []; return }
+        let want = Set(cols.map { $0.lowercased() })
+        hidden = Set(source.columns.map(\.name).filter { !want.contains($0.lowercased()) })
+    }
 
     func recompute() {
         var t = source.filtered(TableFilter(filterText))

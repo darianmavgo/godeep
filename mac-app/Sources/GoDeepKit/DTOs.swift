@@ -182,6 +182,45 @@ public struct FocusStatusResult: Codable, Sendable {
     public var remaining_sec: Int64
     public var blocked_hosts: [String]?
     public var allowed_hosts: [String]?
+    public var host_note: String?
+    public var sync_note: String?
+    /// After block/unblock/allow/unallow: the sites changed, as stored,
+    /// and the ones refused ("site: reason").
+    public var changed: [String]?
+    public var rejected: [String]?
+    /// Hosted: whether /etc/hosts already matches the policy.
+    public var hosts_in_sync: Bool?
+
+    public init(active: Bool, ends_at: String? = nil, remaining_sec: Int64, blocked_hosts: [String]? = nil, allowed_hosts: [String]? = nil,
+                host_note: String? = nil, sync_note: String? = nil, changed: [String]? = nil, rejected: [String]? = nil) {
+        self.active = active; self.ends_at = ends_at; self.remaining_sec = remaining_sec
+        self.blocked_hosts = blocked_hosts; self.allowed_hosts = allowed_hosts
+        self.host_note = host_note; self.sync_note = sync_note; self.changed = changed; self.rejected = rejected
+    }
+
+    /// One line for the person who asked: "Blocked cnn.com, x.com · refused …".
+    public func summary(verb: String) -> String {
+        var parts: [String] = []
+        if let c = changed, !c.isEmpty { parts.append("\(verb) \(c.joined(separator: ", "))") }
+        if let r = rejected, !r.isEmpty { parts.append("refused \(r.joined(separator: "; "))") }
+        if let n = sync_note, !n.isEmpty { parts.append(n) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// focus.hosts: what /etc/hosts should hold (GoDeep.app writes it as an
+/// administrator: Touch ID or the password).
+public struct FocusHostsResult: Codable, Sendable {
+    public var path: String
+    public var content: String
+    public var in_sync: Bool
+    public var names: [String]?
+    public var cleared: String?
+    /// macOS: addresses pf refuses (FocusFirewall), the names left to the
+    /// hosts file, and when the block ends (RFC 3339).
+    public var firewall: [String]?
+    public var firewall_exempt: [String]?
+    public var ends_at: String?
 }
 
 public struct FocusActionParams: Codable, Sendable {
@@ -192,6 +231,45 @@ public struct FocusActionParams: Codable, Sendable {
         self.action = action
         self.hosts = hosts
         self.spec = spec
+    }
+}
+
+/// ui.target: one target's column of godeep.db's ui_targets table
+/// (pkg/uitarget): the fields this native app is handed.
+public struct UITargetParams: Encodable, Sendable {
+    public var target: String?
+    public init(target: String? = nil) { self.target = target }
+}
+
+public struct UITargetResult: Codable, Sendable, Equatable {
+    public var target: String
+    public var fields: [String: String]
+    public init(target: String, fields: [String: String]) { self.target = target; self.fields = fields }
+
+    /// This Mac's column name, as Go spells GOOS_GOARCH.
+    public static var current: String {
+        #if arch(arm64)
+        return "darwin_arm64"
+        #else
+        return "darwin_amd64"
+        #endif
+    }
+
+    /// tray_menu: "label=page,label=!action,…" in order.
+    public var trayMenu: [(label: String, target: String)] {
+        guard let s = fields["tray_menu"], !s.isEmpty else { return [] }
+        return s.split(separator: ",").compactMap { item in
+            let parts = item.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+            return (parts[0], parts[1])
+        }
+    }
+
+    public func int(_ key: String) -> Int? { fields[key].flatMap { Int($0) } }
+
+    /// A comma-separated field as a list (focus_presets, pages).
+    public func list(_ key: String) -> [String] {
+        (fields[key] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }
 

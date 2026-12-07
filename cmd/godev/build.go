@@ -267,6 +267,10 @@ func init() {
 		return r.Go(nil, args...)
 	})
 
+	add("check-focus", "this computer: is focus's site block really in force now (real godeep.db, hosts file, system resolver)", func(r *Run, _ []string) error {
+		return r.Go(nil, "test", "-tags", "focus", "-v", "-count=1", "./tests/focus/")
+	})
+
 	add("clean", "remove bin/", func(r *Run, _ []string) error {
 		fmt.Fprintln(os.Stderr, "rm -rf bin")
 		return os.RemoveAll(r.Path("bin"))

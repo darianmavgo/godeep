@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import GoDeepKit
 import SwiftUI
 
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let model = AppModel()
     var statusItem: NSStatusItem!
     var window: NSWindow?
+    private var pageTitle: AnyCancellable?
     let statsItem = NSMenuItem()
     let statsView = MenuStatsView()
 
@@ -39,7 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Task { await takeShots(to: args[i + 1]) }
             return
         }
-        if let i = args.firstIndex(of: "--page"), i + 1 < args.count {
+        if let i = args.firstIndex(of: "--go"), i + 1 < args.count {
+            // A Banquet Bar address: GoDeep --go kernel.db/procs/-goroutines
+            let address = args[i + 1]
+            showWindow(nil)
+            Task { @MainActor in
+                for _ in 0..<100 where model.connection != .connected { try? await Task.sleep(nanoseconds: 100_000_000) }
+                if let e = model.go(to: address) { FileHandle.standardError.write(Data("godeep: \(e)\n".utf8)) }
+            }
+        } else if let i = args.firstIndex(of: "--page"), i + 1 < args.count {
             showWindow(Page(name: args[i + 1]))
         } else if !args.contains("--background") {
             showWindow(nil)
@@ -50,6 +60,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let args = CommandLine.arguments
         let page = args.firstIndex(of: "--page").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         let ev = UIEvent(event: page == nil ? "activate" : "open_page", page: page)
+        // Cooperative activation (macOS 14): if this launch was the person's
+        // (Dock, Finder, Spotlight), this copy is active and hands that to
+        // the running one; a launch nobody asked for has nothing to hand
+        // over, so the running copy can't jump over what they're using.
+        if let id = Bundle.main.bundleIdentifier {
+            NSApp.yieldActivation(toApplicationWithBundleIdentifier: id)
+        }
         Task {
             var handled = false
             if let c = try? HostIPCClient.connect(path: ControlSocket.path()),
@@ -59,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             if !handled, let id = Bundle.main.bundleIdentifier {
                 NSRunningApplication.runningApplications(withBundleIdentifier: id)
-                    .first { $0 != .current }?.activate()
+                    .first { $0 != .current }?.activate(from: .current)
             }
             exit(0)
         }
@@ -114,13 +131,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             it.image = NSImage(systemSymbolName: p.icon, accessibilityDescription: nil)
             menu.addItem(it)
         }
-        page("Open GoDeep", .hub, "o")
-        page("Shell", .shell)
-        page("Processes", .procs)
-        page("Goroutines", .goroutines)
-        page("SQL (godeep.db)", .sql)
-        page("Command → Table", .run)
-        page("Kernel Log", .logs)
+        // The items come from this Mac's column of ui_targets (tray_menu),
+        // the same row Windows' and Omarchy's trays read; "!quit" is the
+        // Quit item below. Before the first connect, a built-in list.
+        let items = model.target?.trayMenu ?? []
+        if items.isEmpty {
+            page("Open GoDeep", .hub, "o")
+            page("Shell", .shell)
+            page("Processes", .procs)
+            page("SQL (godeep.db)", .sql)
+            page("Kernel Log", .logs)
+        } else {
+            for (i, it) in items.enumerated() where !it.target.hasPrefix("!") {
+                if let p = Page(name: it.target) { page(it.label, p, i == 0 ? "o" : "") }
+            }
+        }
+        page("Native UI Targets", .targets)
+        menu.addItem(.separator())
+        let site = NSMenuItem(title: "Block or Allow a Site…", action: #selector(blockSite), keyEquivalent: "b")
+        site.target = self
+        site.image = NSImage(systemSymbolName: "hand.raised", accessibilityDescription: nil)
+        site.isEnabled = model.client != nil
+        menu.addItem(site)
+        if !model.hostsInSync {
+            let active = model.telemetry?.focus_active == true
+            let apply = NSMenuItem(title: active ? "Block in Safari & Other Apps (Touch ID)…" : "Remove Ended Block (Touch ID)…",
+                                   action: #selector(applyHosts), keyEquivalent: "")
+            apply.target = self
+            apply.image = NSImage(systemSymbolName: "touchid", accessibilityDescription: nil)
+            menu.addItem(apply)
+        }
         menu.addItem(.separator())
         if case .failed = model.connection {
             let it = NSMenuItem(title: "Start godeep", action: #selector(reconnect), keyEquivalent: "")
@@ -150,6 +190,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func reconnect() { model.connect() }
+
+    /// Bring /etc/hosts in line with the focus policy (Touch ID or password).
+    @objc func applyHosts() {
+        Task { @MainActor in
+            guard let r = await model.applySystemHosts() else { return }
+            let a = NSAlert()
+            a.alertStyle = r.ok ? .informational : .warning
+            a.messageText = r.ok ? "Done" : "Not applied"
+            a.informativeText = r.message
+            a.runModal()
+        }
+    }
+
+    /// A small dialog straight from the menu bar: type or paste sites
+    /// (cnn.com, a URL from the clipboard, a list), then Block or Allow.
+    @objc func blockSite() {
+        let alert = NSAlert()
+        alert.messageText = "Block or Allow a Site"
+        alert.informativeText = "One or more sites, separated by commas or spaces. URLs work too: https://www.cnn.com/us blocks www.cnn.com; cnn.com blocks all of cnn.com."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.placeholderString = "cnn.com, foxnews.com"
+        if let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           clip.count < 300, clip.hasPrefix("http://") || clip.hasPrefix("https://") {
+            field.stringValue = clip
+        }
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Block")
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        NSApp.activate() // the person just chose this from our menu
+        let r = alert.runModal()
+        let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard r != .alertThirdButtonReturn, !text.isEmpty, let c = model.client else { return }
+        let action = r == .alertFirstButtonReturn ? "block" : "allow"
+        Task { @MainActor in
+            let done = NSAlert()
+            do {
+                var st = try await c.call("focus.action", FocusActionParams(action: action, hosts: [text]), as: FocusStatusResult.self)
+                var extra = ""
+                if st.hosts_in_sync == false {
+                    st.sync_note = nil
+                    if let r = await self.model.applySystemHosts() { extra = "\n\n" + r.message }
+                }
+                done.messageText = st.summary(verb: action == "block" ? "Blocked" : "Allowed")
+                done.informativeText = extra
+                done.informativeText += "\n\nBlock list: \((st.blocked_hosts ?? []).joined(separator: ", "))\nAllow list: \((st.allowed_hosts ?? []).joined(separator: ", "))"
+            } catch {
+                done.alertStyle = .warning
+                done.messageText = "Couldn't \(action) \(text)"
+                done.informativeText = error.localizedDescription
+            }
+            done.runModal()
+        }
+    }
     @objc func quitAll() { model.quitAll() }
     @objc func quitUIOnly() { NSApp.terminate(nil) }
 
@@ -159,9 +254,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let page { model.page = page }
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            w.title = "GoDeep"
+            w.title = "GoDeep — \(model.page.title)"
+            // The title bar names the page shown.
+            pageTitle = model.$page.receive(on: RunLoop.main).sink { [weak w] p in w?.title = "GoDeep — \(p.title)" }
             w.titlebarAppearsTransparent = false
             w.isReleasedWhenClosed = false
             w.delegate = self
@@ -173,7 +270,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        // Cooperative, not ignoringOtherApps: macOS brings GoDeep forward
+        // when the request follows something the person did (our menu bar
+        // item, a Dock or Finder launch handed over by yieldActivation) and
+        // otherwise leaves the app they're in alone. ignoringOtherApps let
+        // any relaunch or tray event pull GoDeep over Ghostty mid-typing.
+        NSApp.activate()
     }
 
     /// Dev check (`GoDeep --shots DIR`): every page, rendered from the live

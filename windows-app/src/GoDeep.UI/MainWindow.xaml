@@ -618,14 +618,11 @@
                                     <Button Content="Start Custom" Style="{StaticResource SubtleButton}" Margin="0,0,6,6" Click="BtnFocusCustom_Click" />
                                     <Button Content="Stop Session" Style="{StaticResource DangerButton}" Margin="0,0,0,6" Click="BtnFocusStop_Click" />
                                 </WrapPanel>
-                                <WrapPanel>
+                                <!-- Quick-block buttons: ui_targets' focus_presets (FillFocusPresets). -->
+                                <WrapPanel x:Name="PnlFocusPresets">
                                     <TextBlock Text="Quick block:" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,4" />
-                                    <Button Content="+ x.com" Style="{StaticResource SubtleButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,4" Tag="x.com" Click="BtnFocusPreset_Click" />
-                                    <Button Content="+ reddit.com" Style="{StaticResource SubtleButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,4" Tag="reddit.com" Click="BtnFocusPreset_Click" />
-                                    <Button Content="+ youtube.com" Style="{StaticResource SubtleButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,4" Tag="youtube.com" Click="BtnFocusPreset_Click" />
-                                    <Button Content="+ news.ycombinator.com" Style="{StaticResource SubtleButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,4" Tag="news.ycombinator.com" Click="BtnFocusPreset_Click" />
-                                    <Button Content="+ instagram.com" Style="{StaticResource SubtleButton}" Padding="8,3" FontSize="11.5" Margin="0,0,4,4" Tag="instagram.com" Click="BtnFocusPreset_Click" />
                                 </WrapPanel>
+                                <TextBlock x:Name="TxtFocusResult" Text="" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource AccentCyanBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
 
                             <Grid Grid.Row="2" Margin="0,0,0,10">
@@ -638,9 +635,9 @@
                                     <ColumnDefinition Width="6" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox x:Name="TxtFocusHost" Grid.Column="0" FontFamily="{StaticResource MonoFont}" ToolTip="Domain to block or allow (e.g. news.ycombinator.com)" />
-                                <Button Grid.Column="2" Content="Block Host" Style="{StaticResource SubtleButton}" Click="BtnFocusAddBlock_Click" />
-                                <Button Grid.Column="4" Content="Allow Host" Style="{StaticResource SubtleButton}" Click="BtnFocusAddAllow_Click" />
+                                <TextBox x:Name="TxtFocusHost" Grid.Column="0" FontFamily="{StaticResource MonoFont}" KeyDown="TxtFocusHost_KeyDown" ToolTip="Sites to block or allow: cnn.com, a URL, or a pasted list (commas or spaces). Enter blocks." />
+                                <Button Grid.Column="2" Content="Block" Style="{StaticResource SubtleButton}" Click="BtnFocusAddBlock_Click" />
+                                <Button Grid.Column="4" Content="Allow" Style="{StaticResource SubtleButton}" Click="BtnFocusAddAllow_Click" />
                                 <Button Grid.Column="6" Content="Remove Selected" Style="{StaticResource SubtleButton}" Click="BtnFocusRemoveBlock_Click" />
                             </Grid>
 

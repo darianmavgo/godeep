@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QSysInfo>
 
 // The kernel log view keeps the newest output, like the shell transcript.
 static constexpr int LogLimit = 512000;
@@ -43,7 +44,7 @@ Backend::~Backend() {
 }
 
 bool Backend::isPage(const QString &page) {
-    return page == "hub" || page == "shell" || page == "procs" || page == "logs";
+    return page == "hub" || page == "shell" || page == "procs" || page == "logs" || page == "focus";
 }
 
 void Backend::setPage(const QString &page) {
@@ -53,6 +54,8 @@ void Backend::setPage(const QString &page) {
     emit pageChanged();
     if (m_page == "procs" && m_connected)
         refreshProcesses();
+    if (m_page == "focus" && m_connected)
+        refreshFocus();
 }
 
 QList<QObject *> Backend::shells() const {
@@ -108,6 +111,7 @@ void Backend::onReady() {
         refreshCatalog();
         followKernelLog();
         refreshProcesses();
+        refreshFocus();
         m_procTimer.start();
         if (m_shells.isEmpty())
             newShell();
@@ -167,6 +171,81 @@ void Backend::killProcess(int pid) {
         if (!ok)
             setStatus(m_status, m_connected, tr("Could not stop pid %1: %2").arg(pid).arg(error));
         refreshProcesses();
+    });
+}
+
+QString Backend::uiTarget() {
+    const QString arch = QSysInfo::currentCpuArchitecture();
+    return arch == "arm64" ? QStringLiteral("linux_arm64") : QStringLiteral("linux_amd64");
+}
+
+QStringList Backend::focusPresets() const {
+    // Sites already blocked aren't offered again.
+    const QStringList blocked = m_focus.value("blocked_hosts").toStringList();
+    QStringList out;
+    for (const QString &s : m_presets)
+        if (!blocked.contains(s))
+            out << s;
+    return out;
+}
+
+QString Backend::focusSummary(const QString &action, const QJsonObject &result) {
+    static const QHash<QString, QString> verbs{
+        {"block", QStringLiteral("Blocked")}, {"unblock", QStringLiteral("Unblocked")},
+        {"allow", QStringLiteral("Allowed")}, {"unallow", QStringLiteral("Removed from allow list")}};
+    QStringList parts;
+    QStringList changed, rejected;
+    for (const QJsonValue &v : result.value("changed").toArray())
+        changed << v.toString();
+    for (const QJsonValue &v : result.value("rejected").toArray())
+        rejected << v.toString();
+    if (!changed.isEmpty())
+        parts << verbs.value(action, action) + " " + changed.join(", ");
+    if (!rejected.isEmpty())
+        parts << "refused " + rejected.join("; ");
+    if (!result.value("sync_note").toString().isEmpty())
+        parts << result.value("sync_note").toString();
+    return parts.join(QStringLiteral(" · "));
+}
+
+void Backend::refreshFocus() {
+    if (!m_client.isConnected())
+        return;
+    m_client.call("focus.status", {}, this, [this](bool ok, const QJsonValue &result, const QString &) {
+        if (!ok)
+            return;
+        m_focus = result.toObject().toVariantMap();
+        emit focusChanged();
+    });
+    m_client.call("ui.target", QJsonObject{{"target", uiTarget()}}, this, [this](bool ok, const QJsonValue &result, const QString &) {
+        if (!ok)
+            return; // an older godeep without ui.target: no presets
+        m_presets.clear();
+        const QString list = result.toObject().value("fields").toObject().value("focus_presets").toString();
+        for (const QString &s : list.split(',', Qt::SkipEmptyParts))
+            if (!s.trimmed().isEmpty())
+                m_presets << s.trimmed();
+        emit focusChanged();
+    });
+}
+
+void Backend::focusAction(const QString &action, const QString &sites, const QString &spec) {
+    QJsonObject p{{"action", action}};
+    if (!sites.trimmed().isEmpty())
+        p.insert("hosts", QJsonArray{sites.trimmed()});
+    if (!spec.trimmed().isEmpty())
+        p.insert("spec", spec.trimmed());
+    m_client.call("focus.action", p, this, [this, action](bool ok, const QJsonValue &result, const QString &error) {
+        if (!ok) {
+            m_focusMessage = error;
+            m_focusError = true;
+            emit focusChanged();
+            return;
+        }
+        m_focus = result.toObject().toVariantMap();
+        m_focusMessage = focusSummary(action, result.toObject());
+        m_focusError = false;
+        emit focusChanged();
     });
 }
 

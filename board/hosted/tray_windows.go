@@ -348,7 +348,7 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	appendItem(cmdOpenShell, "Open Shell Terminal")
 	appendItem(cmdOpenSQL, "Open GoTable (SQLite)")
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
-	appendItem(cmdOpenFocus, "Open Focus Blocker")
+	appendItem(cmdOpenFocus, "Block or Allow a Site…")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	appendItem(cmdQuit, "Quit GoDeep")
 

@@ -22,7 +22,8 @@ ApplicationWindow {
         { id: "hub", label: qsTr("Hub"), keys: "Ctrl+1" },
         { id: "shell", label: qsTr("Shell"), keys: "Ctrl+2" },
         { id: "procs", label: qsTr("Processes"), keys: "Ctrl+3" },
-        { id: "logs", label: qsTr("Kernel Log"), keys: "Ctrl+4" }
+        { id: "logs", label: qsTr("Kernel Log"), keys: "Ctrl+4" },
+        { id: "focus", label: qsTr("Focus"), keys: "Ctrl+5" }
     ]
     // Single-key shortcuts must not fire while something is being typed.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
@@ -45,6 +46,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+2"; context: Qt.ApplicationShortcut; onActivated: backend.page = "shell" }
     Shortcut { sequence: "Ctrl+3"; context: Qt.ApplicationShortcut; onActivated: backend.page = "procs" }
     Shortcut { sequence: "Ctrl+4"; context: Qt.ApplicationShortcut; onActivated: backend.page = "logs" }
+    Shortcut { sequence: "Ctrl+5"; context: Qt.ApplicationShortcut; onActivated: backend.page = "focus" }
     Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; enabled: !backend.connected; onActivated: backend.retry() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -121,12 +123,13 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: backend.connected
-                    currentIndex: Math.max(0, ["hub", "shell", "procs", "logs"].indexOf(backend.page))
+                    currentIndex: Math.max(0, ["hub", "shell", "procs", "logs", "focus"].indexOf(backend.page))
 
                     HubPage {}
                     ShellPage { active: backend.page === "shell" }
                     ProcessPage {}
                     KernelLogPage {}
+                    FocusPage {}
                 }
 
                 // Not connected: say why, and offer to try again.

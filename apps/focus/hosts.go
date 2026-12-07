@@ -2,6 +2,7 @@ package focus
 
 import (
 	"net/netip"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -73,6 +74,26 @@ func exempt(host string, allow []string) bool {
 // style, stay. A file that has no focus section is returned unchanged
 // when names is empty, so a quiet block does not rewrite the system file.
 func RewriteHosts(prev string, names []string) string {
+	return RewriteHostsFor(runtime.GOOS, prev, names)
+}
+
+// Sinkholes are the addresses a blocked name is pointed at on goos.
+// macOS ignores hosts-file entries for the unspecified addresses (0.0.0.0
+// and ::): its resolver falls through to DNS, so the block did nothing
+// there (seen 2026-12-07 on macOS 26.6.2: x.com in /etc/hosts as 0.0.0.0
+// still resolved to 172.66.0.227, while localhost's 127.0.0.1 line was
+// honored). Loopback works on macOS; Linux and Windows keep 0.0.0.0 and ::,
+// which fail at once instead of reaching a local server.
+func Sinkholes(goos string) (v4, v6 string) {
+	if goos == "darwin" {
+		return "127.0.0.1", "::1"
+	}
+	return "0.0.0.0", "::"
+}
+
+// RewriteHostsFor is RewriteHosts for the hosts file of goos.
+func RewriteHostsFor(goos, prev string, names []string) string {
+	v4, v6 := Sinkholes(goos)
 	if len(names) == 0 && !strings.Contains(prev, MarkBegin) {
 		return prev
 	}
@@ -94,7 +115,7 @@ func RewriteHosts(prev string, names []string) string {
 		}
 		lines = append(lines, MarkBegin, "# kept by godeep focus until the block ends")
 		for _, n := range names {
-			lines = append(lines, "0.0.0.0 "+n, ":: "+n)
+			lines = append(lines, v4+" "+n, v6+" "+n)
 		}
 		lines = append(lines, MarkEnd)
 	}
@@ -132,8 +153,8 @@ func SectionNames(text string) []string {
 			in = true
 		case t == MarkEnd:
 			in = false
-		case in && strings.HasPrefix(t, "0.0.0.0 "):
-			out = append(out, strings.TrimSpace(strings.TrimPrefix(t, "0.0.0.0")))
+		case in && (strings.HasPrefix(t, "0.0.0.0 ") || strings.HasPrefix(t, "127.0.0.1 ")):
+			out = append(out, strings.TrimSpace(t[strings.IndexByte(t, ' '):]))
 		}
 	}
 	return out

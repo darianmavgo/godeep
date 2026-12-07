@@ -1,10 +1,11 @@
 #pragma once
 
 // The window's state: the connection to the godeep daemon and what each
-// page shows. Pages are named as in hostipc.UIEvent: hub, shell, procs, logs.
+// page shows. Pages are named as in hostipc.UIEvent: hub, shell, procs, logs, focus.
 
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -28,6 +29,12 @@ class Backend : public QObject {
     Q_PROPERTY(QVariantList processes READ processes NOTIFY processesChanged)
     Q_PROPERTY(QString kernelLog READ kernelLog NOTIFY kernelLogChanged)
     Q_PROPERTY(QList<QObject *> shells READ shells NOTIFY shellsChanged)
+    // Focus page: focus.status, the quick-block sites (ui_targets'
+    // focus_presets) and the result of the last change.
+    Q_PROPERTY(QVariantMap focus READ focus NOTIFY focusChanged)
+    Q_PROPERTY(QStringList focusPresets READ focusPresets NOTIFY focusChanged)
+    Q_PROPERTY(QString focusMessage READ focusMessage NOTIFY focusChanged)
+    Q_PROPERTY(bool focusError READ focusError NOTIFY focusChanged)
 
 public:
     explicit Backend(const QString &socketPath = {}, QObject *parent = nullptr);
@@ -44,6 +51,10 @@ public:
     QVariantList processes() const { return m_processes; }
     QString kernelLog() const { return m_kernelLog; }
     QList<QObject *> shells() const;
+    QVariantMap focus() const { return m_focus; }
+    QStringList focusPresets() const;
+    QString focusMessage() const { return m_focusMessage; }
+    bool focusError() const { return m_focusError; }
 
     // Connects, starting the daemon if needed. If another godeep-ui already
     // listens for the tray, hands it initialPage and emits handedOff().
@@ -57,6 +68,15 @@ public:
     Q_INVOKABLE void closeShell(QObject *shell);
     Q_INVOKABLE void clearKernelLog();
     Q_INVOKABLE void shutdownDaemon();
+    Q_INVOKABLE void refreshFocus();
+    // action: block, unblock, allow, unallow, start, stop. sites may hold
+    // one site or many ("cnn.com, foxnews.com", URLs); godeep splits them.
+    Q_INVOKABLE void focusAction(const QString &action, const QString &sites, const QString &spec = {});
+
+    // This build's column of ui_targets: linux_amd64 or linux_arm64.
+    static QString uiTarget();
+    // "Blocked cnn.com, x.com · refused localhost: …" from a focus.action result.
+    static QString focusSummary(const QString &action, const QJsonObject &result);
 
     static bool isPage(const QString &page);
 
@@ -68,6 +88,7 @@ signals:
     void processesChanged();
     void kernelLogChanged();
     void shellsChanged();
+    void focusChanged();
     // The tray asked for this window: raise it.
     void activateRequested();
     // Another godeep-ui owns the tray link; this one should quit.
@@ -97,4 +118,8 @@ private:
     QList<QPointer<ShellSession>> m_shells;
     int m_nextShell = 1;
     QTimer m_procTimer;
+    QVariantMap m_focus;
+    QStringList m_presets;
+    QString m_focusMessage;
+    bool m_focusError = false;
 };

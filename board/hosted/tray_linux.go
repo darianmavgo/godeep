@@ -51,6 +51,7 @@ var trayMenu = []trayItem{
 	{id: 2, label: "Open Shell", page: "shell"},
 	{id: 3, label: "Processes", page: "procs"},
 	{id: 4, label: "Kernel Log", page: "logs"},
+	{id: 7, label: "Block or Allow a Site…", page: "focus"},
 	{id: 5},
 	{id: 6, label: "Quit GoDeep", quit: true},
 }

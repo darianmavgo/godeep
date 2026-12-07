@@ -5,9 +5,13 @@ package focus
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
+	"time"
 )
 
 // hostsMu keeps focusd and the shell from rewriting the hosts file at once.
@@ -65,6 +69,68 @@ func HostNote() string {
 		return "host file " + path + ": no focus section"
 	}
 	return fmt.Sprintf("host file %s: %d names", path, len(n))
+}
+
+// HostsFile is what the system hosts file should hold for a policy:
+// a desktop app that can ask for an administrator (GoDeep.app: Touch ID
+// or the password) writes Want to Path when InSync is false.
+type HostsFile struct {
+	Path   string
+	Want   string
+	InSync bool
+	Names  []string
+	// Cleared is the file without godeep's section: what it goes back to
+	// when the block ends.
+	Cleared string
+}
+
+// PlanHosts reads the hosts file and returns what it should hold for p.
+// It writes nothing.
+func PlanHosts(p Policy) (HostsFile, error) {
+	path := hostsPath()
+	names := HostNames(p)
+	prev, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return HostsFile{}, err
+	}
+	want := RewriteHosts(string(prev), names)
+	return HostsFile{Path: path, Want: want, InSync: want == string(prev), Names: names,
+		Cleared: RewriteHosts(string(prev), nil)}, nil
+}
+
+// PlanFirewall resolves the policy's blocked names, as SelfControl does
+// when a block starts, and returns the
+// addresses pf should refuse and the names kept out (FirewallExempt).
+// Only macOS has a firewall half (GoDeep.app loads it into PFAnchor);
+// elsewhere the hosts file holds and this returns nothing.
+func PlanFirewall(ctx context.Context, p Policy) (addrs, exempt []string) {
+	if runtime.GOOS != "darwin" || !p.Active {
+		return nil, nil
+	}
+	names, exempt := FirewallNames(p)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	// DNS itself, not the system resolver, which answers with the hosts
+	// file's sinkholes once the block's section holds (dnsquery.go); the
+	// resolver is the fallback when no server answers.
+	servers := dnsServers()
+	r := &net.Resolver{PreferGo: false}
+	var found []netip.Addr
+	for _, n := range names {
+		nctx, ncancel := context.WithTimeout(ctx, 2*time.Second)
+		as, err := lookupDNS(nctx, servers, n)
+		if err != nil {
+			as, err = r.LookupNetIP(nctx, "ip", n)
+		}
+		ncancel()
+		if err == nil {
+			found = append(found, as...)
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	return FirewallAddrs(p, found), exempt
 }
 
 func writeHosts(path string, names []string) (bool, error) {

@@ -62,6 +62,19 @@ func (p Policy) Locked(now time.Time) error {
 	return fmt.Errorf("focus: on until %s (%s left); it cannot be stopped or weakened before then", p.End.Local().Format("2006-01-02 15:04"), left)
 }
 
+// SplitSites splits what someone typed or pasted into separate sites:
+// "cnn.com, foxnews.com", one per line, or separated by spaces or
+// semicolons. Empty pieces are dropped; Canonical checks each one.
+func SplitSites(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool {
+		switch r {
+		case ',', ';', ' ', '\t', '\n', '\r':
+			return true
+		}
+		return false
+	})
+}
+
 // Canonical turns a user-typed site into the host the lists store.
 // https://WWW.Example.com/x and *.example.com both become example.com
 // (or www.example.com when that label was written out).
