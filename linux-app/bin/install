@@ -1,0 +1,9 @@
+#!/bin/sh
+# Packages godeep (the daemon) and godeep-ui and installs them with pacman,
+# so "GoDeep" appears in the Omarchy launcher (Super + Space).
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+"$ROOT/bin/build"
+cd "$ROOT/pkgbuild"
+exec makepkg -fsi "$@"

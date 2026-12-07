@@ -1,4 +1,4 @@
-//go:build !windows && !godeep
+//go:build !windows && !linux && !godeep
 
 package hosted
 

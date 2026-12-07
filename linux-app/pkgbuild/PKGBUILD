@@ -1,0 +1,32 @@
+# GoDeep for Omarchy: godeep (the kernel as a background daemon with a tray
+# icon) and godeep-ui (its Qt Quick window). Built from this checkout.
+pkgname=godeep
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='godeep running in the background, with a tray icon and a native window'
+arch=('x86_64' 'aarch64')
+license=('custom')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'libxkbcommon' 'libxkbcommon-x11' 'wayland' 'libglvnd' 'libx11' 'libxcursor' 'libxfixes')
+options=('!debug' '!lto')
+source=()
+sha256sums=()
+
+# bin/install (and godev linuxapp-install) run bin/build before makepkg, with
+# whatever Go and Qt the developer has (Go often comes from mise, not pacman),
+# so the package only collects those binaries and needs no build tools.
+build() {
+  cd "$startdir/.."
+  for f in build/godeep build/godeep-ui; do
+    [ -x "$f" ] || { echo "$f is missing: run linux-app/bin/build first" >&2; return 1; }
+  done
+}
+
+package() {
+  cd "$startdir/.."
+  install -Dm755 build/godeep "$pkgdir/usr/bin/godeep"
+  install -Dm755 build/godeep-ui "$pkgdir/usr/bin/godeep-ui"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 ../assets/logo/icon-512.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/godeep.png"
+  install -Dm644 ../assets/logo/icon-192.png "$pkgdir/usr/share/icons/hicolor/192x192/apps/godeep.png"
+  install -Dm644 "$startdir/godeep.desktop" "$pkgdir/usr/share/applications/godeep.desktop"
+}

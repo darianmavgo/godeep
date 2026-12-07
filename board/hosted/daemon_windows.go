@@ -6,19 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"os/signal"
-	"sync"
 
 	"golang.org/x/sys/windows"
 
-	"godeep/fs/hostdir"
 	"godeep/kernel"
-	"godeep/kernel/entropy"
-	"godeep/kernel/proc"
-	"godeep/net/hostnet"
-	"godeep/pkg/gooutside"
 	"godeep/pkg/hostipc"
 )
 
@@ -63,49 +55,10 @@ func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error
 	defer ln.Close()
 
 	hub := hostipc.NewUIHub()
-	shut := make(chan struct{})
-	var shutOnce sync.Once
-	requestShut := func() {
-		shutOnce.Do(func() { close(shut) })
-	}
-
-	term := make(chan os.Signal, 1)
-	signal.Notify(term, shutdownSignals...)
-	proc.Kthread("power", func() {
-		select {
-		case <-term:
-			requestShut()
-		case <-shut:
-		}
-	})
-
-	tray := startSystemTray(hub, requestShut)
+	power := newDaemonPower()
+	tray := startSystemTray(hub, power.request)
 	defer tray.Stop()
 
-	entropy.HostOS()
-	// Background daemon has no host stdin/stdout console; keep Console.In open
-	// so initd's fallback console shell idles cleanly instead of seeing EOF.
-	idleIn := make(chan byte)
-	b := kernel.Board{
-		Info:          "hosted/tray (Windows 11 background daemon)",
-		Console:       kernel.Console{In: idleIn, Out: io.Discard, Echo: false},
-		Shutdown:      shut,
-		Net:           hostnet.Net{},
-		Devices:       hciDevices(),
-		GoOutsideAddr: fmt.Sprintf("127.0.0.1:%d", gooutside.DefaultPort),
-		HostWiFi:      hostWiFi(),
-		HostBluetooth: hostBluetooth(),
-		Control:       ln,
-		UIHub:         hub,
-		HostPID:       os.Getpid(),
-	}
-	dir := os.Getenv("GODEEP_HOST_DIR")
-	if dir == "" {
-		dir, _ = os.Getwd()
-	}
-	b.Volumes = hostedExtraVolumes()
-	if h, herr := hostdir.Open(dir); herr == nil {
-		b.Volumes["host"] = h
-	}
+	b := newDaemonBoard("hosted/tray (Windows 11 background daemon)", ln, hub, power.shut)
 	return boot(ctx, b)
 }

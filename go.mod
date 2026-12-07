@@ -6,6 +6,7 @@ require (
 	gioui.org v0.10.3
 	github.com/Microsoft/go-winio v0.6.2
 	github.com/go-git/go-git/v5 v5.19.4
+	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 	github.com/micro-editor/micro/v2 v2.0.0-00010101000000-000000000000
 	github.com/ncruces/go-sqlite3 v0.38.2
@@ -48,7 +49,6 @@ require (
 	github.com/go-git/go-billy/v5 v5.9.2 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
 	github.com/google/go-cmp v0.7.0 // indirect

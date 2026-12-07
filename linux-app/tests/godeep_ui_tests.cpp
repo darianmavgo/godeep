@@ -1,0 +1,222 @@
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QFileInfo>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "backend.h"
+#include "daemonlauncher.h"
+#include "hostipcclient.h"
+#include "shellsession.h"
+#include "theme.h"
+#include "translator.h"
+
+// The real godeep daemon (build/godeep, made by bin/build) in a private
+// runtime and config directory. With no session bus there, it runs without
+// a tray icon, so tests never touch the desktop's bar.
+class Daemon {
+public:
+    Daemon() {
+        QVERIFY(dir.isValid());
+        const QString exe = QCoreApplication::applicationDirPath() + "/../godeep";
+        if (!QFileInfo(exe).isExecutable())
+            QSKIP("build/godeep is missing: run bin/build first");
+        QDir(dir.path()).mkpath("run");
+        QFile::setPermissions(dir.filePath("run"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("XDG_RUNTIME_DIR", dir.filePath("run"));
+        env.insert("XDG_CONFIG_HOME", dir.filePath("config"));
+        env.insert("GODEEP_HOST_DIR", dir.path());
+        env.remove("DBUS_SESSION_BUS_ADDRESS");
+        process.setProcessEnvironment(env);
+        process.setWorkingDirectory(dir.path());
+        process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        process.start(exe, {"--tray"});
+        QVERIFY(process.waitForStarted(5000));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(socketPath()), 10000);
+    }
+    ~Daemon() {
+        // SIGTERM is godeep's power-off request: it shuts down cleanly.
+        process.terminate();
+        if (!process.waitForFinished(5000))
+            process.kill();
+    }
+    QString socketPath() const { return dir.filePath("run/godeep/control.sock"); }
+
+    QTemporaryDir dir;
+    QProcess process;
+};
+
+class GodeepUiTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void frameRoundTrip()
+    {
+        QByteArray wire = hostipc::encodeFrame(7, hostipc::Data, "abc");
+        QCOMPARE(wire.size(), hostipc::HeaderLength + 3);
+        QCOMPARE(wire.left(9), QByteArray::fromHex("000000030000000703"));
+        wire += hostipc::encodeFrame(9, hostipc::Close);
+        hostipc::Frame f;
+        QVERIFY(hostipc::takeFrame(wire, f));
+        QCOMPARE(f.streamId, 7u);
+        QCOMPARE(f.kind, quint8(hostipc::Data));
+        QCOMPARE(f.payload, QByteArray("abc"));
+        QVERIFY(hostipc::takeFrame(wire, f));
+        QCOMPARE(f.streamId, 9u);
+        QVERIFY(f.payload.isEmpty());
+        QVERIFY(wire.isEmpty());
+    }
+
+    void takeFrameWaitsForWholeFrame()
+    {
+        QByteArray wire = hostipc::encodeFrame(1, hostipc::Data, "hello");
+        QByteArray partial = wire.left(11);
+        hostipc::Frame f;
+        QVERIFY(!hostipc::takeFrame(partial, f));
+        QCOMPARE(partial.size(), 11);
+    }
+
+    void takeFrameRefusesHugeFrames()
+    {
+        QByteArray wire = QByteArray::fromHex("7fffffff0000000103");
+        hostipc::Frame f;
+        QString error;
+        QVERIFY(!hostipc::takeFrame(wire, f, &error));
+        QVERIFY(!error.isEmpty());
+    }
+
+    void clientCallsAndStreams()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        HostIpcClient client;
+        // On a Unix socket, connected() can fire inside connectTo(), before
+        // a wait() would start listening.
+        QSignalSpy connected(&client, &HostIpcClient::connected);
+        client.connectTo(daemon.socketPath());
+        QTRY_COMPARE(connected.count(), 1);
+
+        bool called = false;
+        client.call("daemon.ping", {}, this, [&](bool ok, const QJsonValue &result, const QString &) {
+            called = true;
+            QVERIFY(ok);
+            QCOMPARE(result.toObject().value("host_pid").toInt(), int(daemon.process.processId()));
+        });
+        QTRY_VERIFY(called);
+
+        IpcStream *stream = client.openStream("exec.run", QJsonObject{{"cmd", "echo hello world"}});
+        QCOMPARE(stream->id() % 2, 1u); // client streams are odd
+        QByteArray out;
+        bool closed = false;
+        connect(stream, &IpcStream::data, this, [&](const QByteArray &c) { out += c; });
+        connect(stream, &IpcStream::closed, this, [&] { closed = true; });
+        bool exited = false;
+        connect(stream, &IpcStream::response, this, [&](bool ok, const QJsonValue &r, const QString &) {
+            exited = ok && r.toObject().contains("exit_code");
+        });
+        QTRY_VERIFY(exited || closed);
+        QVERIFY(out.contains("hello world"));
+
+        QString err;
+        client.call("nope", {}, this, [&](bool ok, const QJsonValue &, const QString &e) { QVERIFY(!ok); err = e; });
+        QTRY_VERIFY(err.contains("unknown method"));
+    }
+
+    void callFailsWhenNotConnected()
+    {
+        HostIpcClient client;
+        QString err;
+        client.call("daemon.ping", {}, this, [&](bool ok, const QJsonValue &, const QString &e) { QVERIFY(!ok); err = e; });
+        QTRY_VERIFY(!err.isEmpty());
+    }
+
+    void cleanOutputStripsEscapes()
+    {
+        QCOMPARE(ShellSession::cleanOutput({}, "\x1b[1;32mok\x1b[0m\r\n"), QString("ok\n"));
+        QCOMPARE(ShellSession::cleanOutput("abc", "\b\bX"), QString("aX"));
+        QCOMPARE(ShellSession::cleanOutput({}, "\x1b]0;title\x07" "done"), QString("done"));
+        QCOMPARE(ShellSession::cleanOutput("line\n", "\b"), QString("line\n"));
+    }
+
+    void shellHistory()
+    {
+        HostIpcClient client;
+        ShellSession shell(&client, 1);
+        shell.sendLine("ps");
+        shell.sendLine("ls");
+        shell.sendLine("ls");
+        QCOMPARE(shell.previous(), QString("ls"));
+        QCOMPARE(shell.previous(), QString("ps"));
+        QCOMPARE(shell.previous(), QString("ps"));
+        QCOMPARE(shell.next(), QString("ls"));
+        QCOMPARE(shell.next(), QString());
+    }
+
+    void daemonExecutablePrefersEnv()
+    {
+        qputenv("GODEEP_BIN", "/opt/godeep/godeep");
+        QCOMPARE(DaemonLauncher::daemonExecutable("/nowhere"), QString("/opt/godeep/godeep"));
+        qunsetenv("GODEEP_BIN");
+        QTemporaryDir dir;
+        QFile sibling(dir.filePath("godeep"));
+        QVERIFY(sibling.open(QIODevice::WriteOnly));
+        sibling.close();
+        sibling.setPermissions(QFile::ReadOwner | QFile::ExeOwner);
+        QCOMPARE(DaemonLauncher::daemonExecutable(dir.path()), dir.filePath("godeep"));
+    }
+
+    void backendConnectsToRunningDaemon()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        Backend backend(daemon.socketPath());
+        backend.start("procs");
+        QCOMPARE(backend.page(), QString("procs"));
+        QTRY_VERIFY(backend.connected());
+        QVERIFY(backend.windowWanted());
+        QCOMPARE(backend.ping().value("host_pid").toInt(), int(daemon.process.processId()));
+        QCOMPARE(backend.shells().size(), 1);
+        auto *shell = qobject_cast<ShellSession *>(backend.shells().first());
+        QTRY_VERIFY(shell->pid() > 0);
+        shell->sendLine("echo from-the-shell-page");
+        QTRY_VERIFY(shell->transcript().contains("from-the-shell-page\n"));
+        QTRY_VERIFY(backend.catalog().value("commands").toList().size() > 10);
+        QTRY_VERIFY(backend.kernelLog().contains("hostipc: listening"));
+        backend.setPage("nonsense");
+        QCOMPARE(backend.page(), QString("procs"));
+    }
+
+    void themeFallsBack()
+    {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        QCOMPARE(theme.accent(), QString("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QString("black"));
+    }
+
+    void translatorFollowsTheLanguageFile()
+    {
+        QTemporaryDir dir;
+        write(dir.path() + "/language", "da\n");
+        Translator translator(dir.path() + "/language", ":/i18n");
+        QCOMPARE(translator.language(), QString("da"));
+    }
+
+private:
+    static void write(const QString &path, const QByteArray &contents)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(contents);
+    }
+};
+
+QTEST_MAIN(GodeepUiTests)
+#include "godeep_ui_tests.moc"

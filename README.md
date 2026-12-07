@@ -633,6 +633,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `os/` | The portable OS: layout, drivers, shell, desktop, settings, SSH |
 | `parallels/` | The GoDeep VM: hardware coverage and the day-to-day runbook |
 | `windows/` | Windows 11 as a dev station ([`TargetWindows.md`](docs/windows/TargetWindows.md)) |
+| `linux/` | godeep in the background on Omarchy with a native window ([`TargetOmarchy.md`](docs/linux/TargetOmarchy.md), `linux-app/`) |
 | `research/` | Background assessments (gVisor, TinyGo, XNU, firmware) |
 | `tooling/` | `bin/` layout, the in-kernel Go toolchain, and debuggers |
 | `todo/` | Scratch notes that are not status docs |

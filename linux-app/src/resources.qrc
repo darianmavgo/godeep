@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="HubPage.qml">HubPage.qml</file>
+        <file alias="ShellPage.qml">ShellPage.qml</file>
+        <file alias="ProcessPage.qml">ProcessPage.qml</file>
+        <file alias="KernelLogPage.qml">KernelLogPage.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="godeep.png">../../assets/logo/icon-192.png</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

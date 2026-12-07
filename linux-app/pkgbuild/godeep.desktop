@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=GoDeep
+Comment=godeep in the background: shell, processes and kernel log
+Comment[da]=godeep i baggrunden: skal, processer og kernelog
+Exec=godeep-ui
+Icon=godeep
+Terminal=false
+Categories=Development;
+StartupWMClass=godeep
+Actions=Shell;Processes;
+
+[Desktop Action Shell]
+Name=Open Shell
+Name[da]=Åbn skal
+Exec=godeep-ui --page shell
+
+[Desktop Action Processes]
+Name=Processes
+Name[da]=Processer
+Exec=godeep-ui --page procs
+

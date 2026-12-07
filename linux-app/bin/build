@@ -1,0 +1,14 @@
+#!/bin/sh
+# Builds build/godeep-ui, and build/godeep (the daemon) beside it so the
+# window finds and starts the godeep from this checkout.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+mkdir -p "$ROOT/build"
+(cd "$ROOT/.." && go build -o "$ROOT/build/godeep" ./cmd/godeep)
+cd "$ROOT/build"
+
+qmake6 "$ROOT/godeep-ui.pro"
+make -j"$(nproc)"
+
+echo "Built $ROOT/build/godeep-ui and $ROOT/build/godeep"

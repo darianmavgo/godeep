@@ -382,28 +382,19 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	}
 }
 
-func (t *systemTray) openOrActivateUI(page string) {
-	ev := hostipc.UIEvent{Event: "activate", Page: page}
-	if page != "" {
-		ev.Event = "open_page"
-	}
-	if t.hub != nil && t.hub.Notify(ev) {
-		return
-	}
-	// UI is not running; launch GoDeepUI.exe alongside godeep.exe.
+func (t *systemTray) openOrActivateUI(page string) { openOrActivateUI(t.hub, page) }
+
+// uiCommand starts GoDeepUI.exe from beside godeep.exe.
+func uiCommand(page string) (*exec.Cmd, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return
+		return nil, err
 	}
 	uiExe := filepath.Join(filepath.Dir(exe), "GoDeepUI.exe")
 	if _, err := os.Stat(uiExe); err != nil {
-		return
+		return nil, err
 	}
-	var args []string
-	if page != "" {
-		args = []string{"--page", page}
-	}
-	cmd := exec.Command(uiExe, args...)
+	cmd := exec.Command(uiExe, uiArgs(page)...)
 	cmd.Dir = filepath.Dir(uiExe)
-	_ = cmd.Start()
+	return cmd, nil
 }
