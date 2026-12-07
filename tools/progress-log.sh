@@ -12,4 +12,4 @@
 # parts never renamed or deleted; tools/githooks/pre-commit runs --check.
 # The work is done in Go: cmd/godev progress.go (PROGRESS_LOG_LIMIT: part size).
 cd "$(dirname "$0")/.." || exit 1
-exec go run ./cmd/godev progress "$@"
+exec go run ./cmd/godeep godev progress "$@"

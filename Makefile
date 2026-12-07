@@ -1,5 +1,5 @@
 # godeep's build is cmd/godev, in Go; this Makefile only forwards to it, so
-# `make X VAR=value` keeps working: it runs `go run ./cmd/godev X` with VAR
+# `make X VAR=value` keeps working: it runs `go run ./cmd/godeep godev X` with VAR
 # in the environment. Every target and variable: make help, make vars
 # (docs/tooling/BuildTool.md).
 #

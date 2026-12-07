@@ -1,0 +1,25 @@
+#!/bin/sh
+# Builds build/GoDeep.app: the Swift menu bar app (Contents/MacOS/GoDeep) with
+# the godeep daemon in Contents/Helpers/godeep (run as `godeep --tray`).
+# CONFIG=debug for a debug build. From the repo root: `make macui`.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$here/.." && pwd)
+config=${CONFIG:-release}
+arch=$(uname -m); [ "$arch" = x86_64 ] && goarch=amd64 || goarch=arm64
+
+(cd "$repo" && go build -trimpath -o "bin/darwin-$goarch/godeep" ./cmd/godeep)
+(cd "$here" && swift build -c "$config" --product GoDeep)
+
+app="$here/build/GoDeep.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
+cp "$here/Resources/Info.plist" "$app/Contents/Info.plist"
+cp "$here/.build/$config/GoDeep" "$app/Contents/MacOS/GoDeep"
+# Helpers, not MacOS: on a case-insensitive disk MacOS/godeep is MacOS/GoDeep.
+cp "$repo/bin/darwin-$goarch/godeep" "$app/Contents/Helpers/godeep"
+cp "$repo/assets/logo/godeep.icns" "$app/Contents/Resources/godeep.icns"
+cp "$repo/assets/logo/icon-192.png" "$app/Contents/Resources/icon-192.png"
+# Ad-hoc signature, so Gatekeeper and the keychain see one stable identity.
+codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
+echo "built $app"

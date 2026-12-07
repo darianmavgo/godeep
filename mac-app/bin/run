@@ -1,0 +1,7 @@
+#!/bin/sh
+# Builds GoDeep.app and opens it (it starts `godeep --tray` if none is running).
+# Extra arguments go to the app, e.g. bin/run --page sql
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+"$here/bin/build"
+if [ $# -gt 0 ]; then open "$here/build/GoDeep.app" --args "$@"; else open "$here/build/GoDeep.app"; fi

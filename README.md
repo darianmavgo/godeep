@@ -629,7 +629,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 
 | Directory | Purpose |
 |---|---|
-| `mac/` | This Mac: status, hardware, boot, Wi-Fi, GPU, and the dev-station slots |
+| `mac/` | This Mac: status, hardware, boot, Wi-Fi, GPU, the dev-station slots, and GoDeep.app in the menu bar ([`TargetMacUI.md`](docs/mac/TargetMacUI.md), `mac-app/`) |
 | `os/` | The portable OS: layout, drivers, shell, desktop, settings, SSH |
 | `parallels/` | The GoDeep VM: hardware coverage and the day-to-day runbook |
 | `windows/` | Windows 11 as a dev station ([`TargetWindows.md`](docs/windows/TargetWindows.md)) |

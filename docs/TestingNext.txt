@@ -1,0 +1,40 @@
+
+The kit on GODEEPDATA matches the repo, and the partition is empty (8.4 GB free). main is in sync with GitHub, apart from 5 uncommitted files:
+
+  Ran 1 shell command
+
+You don't need to do anything here before booting Omarchy:
+
+- The kit is already on GODEEPDATA (godeep-omarchy/) and matches the repo. The partition has 8.4 GB free for captures.
+- GitHub already has tests/omarchy and everything it needs, from your last push. Only 5 files are uncommitted (the Parallels serial fix and your docs move), and Omarchy doesn't need them.
+
+Before you reboot, make sure you have:
+
+1. Omarchy's network: its Wi-Fi password, or a cable. setup.sh installs its tools with pacman, and the optional tests need git clone.
+2. Your Omarchy sudo password: everything in the kit runs as root.
+3. The way back: shut down, then hold the power button until the startup options appear, and pick Macintosh HD.
+4. The commands below, somewhere you can read them (a photo works). This conversation doesn't come with you.
+
+On Omarchy:
+
+# GODEEPDATA isn't mounted on first boot; the kit lives on it
+sudo mkdir -p /mnt/godeepdata && sudo mount -L GODEEPDATA /mnt/godeepdata
+
+# once: tools, fstab entry, boot-time RTKit tracing (backs up the boot config)
+sudo sh /mnt/godeepdata/godeep-omarchy/setup.sh --boot-trace
+sudo reboot                     # back into Omarchy: this boot is the one traced
+
+# after that reboot
+sudo sh /mnt/godeepdata/godeep-omarchy/capture.sh boot
+sudo sh /mnt/godeepdata/godeep-omarchy/scenarios.sh   # asks before each step; s skips
+
+# optional: the Omarchy tests (first real run)
+sudo pacman -S --needed go git
+git clone https://github.com/darianmavgo/godeep && cd godeep
+make check-omarchy
+
+Things to watch for:
+
+- Bootloader: if setup.sh says bootloader: unknown, it prints the kernel arguments instead of editing anything. Photograph that line.
+- Probe-ability: setup.sh reports whether the kernel can be probed (mailbox_api=…). Note what it says; it decides whether we get raw messages or only event lines.
+- Suspend scenario: the Mac really sleeps. Wake it with a key or the lid. If it doesn't wake, force a restart; nothing is lost because captures are written as you go.

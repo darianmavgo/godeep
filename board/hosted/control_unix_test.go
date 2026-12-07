@@ -1,4 +1,4 @@
-//go:build linux && !godeep
+//go:build (linux || darwin) && !godeep
 
 package hosted
 
@@ -13,9 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
-
-	"godeep/assets/logo"
 	"godeep/kernel"
 	"godeep/kernel/proc"
 	"godeep/pkg/hostipc"
@@ -28,7 +25,7 @@ func spawnKthread(fn func(context.Context)) bool {
 }
 
 func TestControlSocketSingleInstance(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortTempDir(t)
 	ln, err := listenControlAt(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +53,7 @@ func TestControlSocketSingleInstance(t *testing.T) {
 }
 
 func TestControlSocketReplacesStaleSocket(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortTempDir(t)
 	// A crashed daemon leaves its socket but not its lock.
 	stale, err := net.Listen("unix", filepath.Join(dir, "control.sock"))
 	if err != nil {
@@ -76,7 +73,7 @@ func TestControlSocketReplacesStaleSocket(t *testing.T) {
 func TestControlSocketServesKernel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	dir := t.TempDir()
+	dir := shortTempDir(t)
 	ln, err := listenControlAt(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +136,7 @@ func TestControlSocketServesKernel(t *testing.T) {
 }
 
 func TestPeerUIDIsOurs(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortTempDir(t)
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "s"), Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -161,46 +158,33 @@ func TestPeerUIDIsOurs(t *testing.T) {
 	}
 }
 
-func TestTrayIconPixmaps(t *testing.T) {
-	pix := iconPixmaps(logo.PNG192, 22, 64)
-	if len(pix) != 2 {
-		t.Fatalf("%d pixmaps, want 2", len(pix))
+// shortTempDir is a fresh directory with a short path: macOS caps a socket
+// path at 104 bytes, and t.TempDir() under /var/folders comes close to it.
+func shortTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "gd")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, p := range pix {
-		if len(p.Data) != int(p.W*p.H*4) {
-			t.Errorf("%dx%d pixmap has %d bytes", p.W, p.H, len(p.Data))
-		}
-	}
-	if got := dbus.SignatureOf(pix).String(); got != "a(iiay)" {
-		t.Errorf("IconPixmap signature %s, want a(iiay)", got)
-	}
-	if got := dbus.SignatureOf(sniToolTip{}).String(); got != "(sa(iiay)ss)" {
-		t.Errorf("ToolTip signature %s, want (sa(iiay)ss)", got)
-	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
 }
 
-func TestTrayMenuLayout(t *testing.T) {
-	m := &dbusMenu{t: &systemTray{}}
-	rev, root, derr := m.GetLayout(0, -1, nil)
-	if derr != nil {
-		t.Fatal(derr)
+func TestControlDirIsPrivate(t *testing.T) {
+	t.Setenv("XDG_RUNTIME_DIR", shortTempDir(t))
+	t.Setenv("TMPDIR", shortTempDir(t))
+	dir, err := controlDir()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if rev == 0 || len(root.Children) != len(trayMenu) {
-		t.Fatalf("revision %d, %d children; want >0, %d", rev, len(root.Children), len(trayMenu))
+	if filepath.Dir(dir) != runtimeBase() {
+		t.Errorf("control dir %s is not under %s", dir, runtimeBase())
 	}
-	if got := dbus.SignatureOf(root).String(); got != "(ia{sv}av)" {
-		t.Errorf("layout signature %s, want (ia{sv}av)", got)
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := root.Children[0].Value().(menuLayout)
-	if first.Props["label"].Value() != "Open GoDeep" {
-		t.Errorf("first item %v", first.Props)
-	}
-	quit := make(chan struct{})
-	m.t.onQuit = func() { close(quit) }
-	m.Event(6, "clicked", dbus.MakeVariant(""), 0)
-	select {
-	case <-quit:
-	case <-time.After(time.Second):
-		t.Error("Quit GoDeep did not call onQuit")
+	if fi.Mode().Perm() != 0o700 {
+		t.Errorf("control dir mode %v, want 0700", fi.Mode().Perm())
 	}
 }

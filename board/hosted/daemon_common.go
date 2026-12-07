@@ -1,4 +1,4 @@
-//go:build (windows || linux) && !godeep
+//go:build (windows || linux || darwin) && !godeep
 
 package hosted
 
@@ -43,7 +43,8 @@ func (p *daemonPower) request() { p.once.Do(func() { close(p.shut) }) }
 
 // newDaemonBoard is the board of a background (tray) daemon: no terminal,
 // the control listener ln serving the native UI, and hub for tray -> UI
-// navigation. Shared by Windows (godeep.exe --tray) and Linux (godeep --tray).
+// navigation. Shared by Windows (godeep.exe --tray), Linux and macOS
+// (godeep --tray).
 func newDaemonBoard(info string, ln net.Listener, hub *hostipc.UIHub, shut <-chan struct{}) kernel.Board {
 	entropy.HostOS()
 	// No host console; keep Console.In open so initd's fallback console shell

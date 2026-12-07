@@ -26,6 +26,11 @@ func tailscaleCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) err
 	if len(args) == 0 {
 		return errors.New("usage: tailscale status | ip | ping HOST")
 	}
+	// Tailscale is optional: without the host's CLI only a ping to a literal
+	// IP works, so say so plainly instead of an exec error.
+	if _, err := exec.LookPath("tailscale"); err != nil && (args[0] != "ping" || len(args) != 2 || net.ParseIP(args[1]) == nil) {
+		return errors.New("tailscale: the tailscale CLI is not installed on this host (optional; brew install tailscale)")
+	}
 	switch args[0] {
 	case "status":
 		return runTailscale(ctx, env, "status")

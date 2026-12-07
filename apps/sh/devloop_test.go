@@ -207,8 +207,10 @@ func TestTailscaleNoNetwork(t *testing.T) {
 }
 
 func TestTailscaleStatusAndPing(t *testing.T) {
+	// Live test: needs the tailscale CLI, a logged-in tailnet and the peer
+	// darianpc. Machines without the CLI (a fresh Mac) skip it.
 	if _, err := exec.LookPath("tailscale"); err != nil {
-		t.Fatal(err)
+		t.Skipf("tailscale CLI not installed: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

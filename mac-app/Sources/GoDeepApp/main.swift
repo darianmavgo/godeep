@@ -1,0 +1,326 @@
+import AppKit
+import GoDeepKit
+import SwiftUI
+
+// GoDeep.app: godeep's icon in the menu bar and its native window. The Mac
+// counterpart of GoDeepUI.exe + godeep.exe's tray icon (Windows) and
+// godeep-ui + the StatusNotifierItem (Omarchy): here one app owns both the
+// icon and the window, and `godeep --tray` is the headless engine behind
+// them, reached over $TMPDIR/godeep/control.sock (docs/mac/TargetMacUI.md).
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    let model = AppModel()
+    var statusItem: NSStatusItem!
+    var window: NSWindow?
+    let statsItem = NSMenuItem()
+    let statsView = MenuStatsView()
+
+    var instanceLock: UIInstanceLock?
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        // One GoDeep app per user: a second launch asks the first to come
+        // forward (through godeep's UIHub, which the first listens on) and quits.
+        guard let lock = UIInstanceLock.acquire() else {
+            handOffToRunningInstance()
+            return
+        }
+        instanceLock = lock
+        // A menu bar app: no Dock icon until the window is open.
+        NSApp.setActivationPolicy(.accessory)
+        buildMainMenu()
+        buildStatusItem()
+        model.onShowWindow = { [weak self] page in self?.showWindow(page) }
+        model.connect()
+
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
+            showWindow(.hub)
+            Task { await takeShots(to: args[i + 1]) }
+            return
+        }
+        if let i = args.firstIndex(of: "--page"), i + 1 < args.count {
+            showWindow(Page(name: args[i + 1]))
+        } else if !args.contains("--background") {
+            showWindow(nil)
+        }
+    }
+
+    private func handOffToRunningInstance() {
+        let args = CommandLine.arguments
+        let page = args.firstIndex(of: "--page").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        let ev = UIEvent(event: page == nil ? "activate" : "open_page", page: page)
+        Task {
+            var handled = false
+            if let c = try? HostIPCClient.connect(path: ControlSocket.path()),
+               let r = try? await c.callRaw("ui.activate", ev) {
+                handled = String(decoding: r.payload, as: UTF8.self).contains("\"handled\":true")
+                c.close()
+            }
+            if !handled, let id = Bundle.main.bundleIdentifier {
+                NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                    .first { $0 != .current }?.activate()
+            }
+            exit(0)
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow(nil)
+        return true
+    }
+
+    // Closing the window leaves GoDeep in the menu bar, as closing the
+    // window leaves godeep in the tray on Windows and Omarchy.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // MARK: Menu bar item
+
+    private func buildStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let b = statusItem.button {
+            if let logo = Logo.image {
+                let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { r in
+                    NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).addClip()
+                    logo.draw(in: r)
+                    return true
+                }
+                b.image = img
+            } else {
+                b.image = NSImage(systemSymbolName: "cpu", accessibilityDescription: "GoDeep")
+            }
+            b.toolTip = "GoDeep"
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let header = NSMenuItem(title: headerTitle(), action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        // A live table of godeep's vitals, right in the menu.
+        statsView.update(model)
+        statsItem.view = statsView
+        menu.addItem(statsItem)
+        menu.addItem(.separator())
+
+        func page(_ title: String, _ p: Page, _ key: String = "") {
+            let it = NSMenuItem(title: title, action: #selector(openPage(_:)), keyEquivalent: key)
+            it.target = self
+            it.representedObject = p.rawValue
+            it.image = NSImage(systemSymbolName: p.icon, accessibilityDescription: nil)
+            menu.addItem(it)
+        }
+        page("Open GoDeep", .hub, "o")
+        page("Shell", .shell)
+        page("Processes", .procs)
+        page("Goroutines", .goroutines)
+        page("SQL (godeep.db)", .sql)
+        page("Command → Table", .run)
+        page("Kernel Log", .logs)
+        menu.addItem(.separator())
+        if case .failed = model.connection {
+            let it = NSMenuItem(title: "Start godeep", action: #selector(reconnect), keyEquivalent: "")
+            it.target = self
+            menu.addItem(it)
+        }
+        let quitUI = NSMenuItem(title: "Hide Menu Bar Icon (godeep keeps running)", action: #selector(quitUIOnly), keyEquivalent: "")
+        quitUI.target = self
+        menu.addItem(quitUI)
+        let quit = NSMenuItem(title: "Quit GoDeep", action: #selector(quitAll), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+    }
+
+    private func headerTitle() -> String {
+        switch model.connection {
+        case .connected:
+            if let p = model.ping { return "GoDeep \(p.version) · pid \(p.host_pid)" }
+            return "GoDeep · connected"
+        case .connecting(let s): return s
+        case .failed: return "GoDeep · not running"
+        }
+    }
+
+    @objc func openPage(_ sender: NSMenuItem) {
+        showWindow((sender.representedObject as? String).flatMap(Page.init(name:)))
+    }
+
+    @objc func reconnect() { model.connect() }
+    @objc func quitAll() { model.quitAll() }
+    @objc func quitUIOnly() { NSApp.terminate(nil) }
+
+    // MARK: Window
+
+    func showWindow(_ page: Page?) {
+        if let page { model.page = page }
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 800),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                             backing: .buffered, defer: false)
+            w.title = "GoDeep"
+            w.titlebarAppearsTransparent = false
+            w.isReleasedWhenClosed = false
+            w.delegate = self
+            w.contentViewController = NSHostingController(rootView: RootView().environmentObject(model))
+            w.setFrameAutosaveName("GoDeepMain")
+            if w.frame.width < 600 { w.setContentSize(NSSize(width: 1280, height: 800)) }
+            w.center()
+            window = w
+        }
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Dev check (`GoDeep --shots DIR`): every page, rendered from the live
+    /// window into DIR/<page>.png, then the app quits. Use a private TMPDIR
+    /// to get a private daemon (bin/shots does).
+    func takeShots(to dir: String) async {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for _ in 0..<100 where model.connection != .connected { try? await Task.sleep(nanoseconds: 100_000_000) }
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        func shot(_ name: String) {
+            guard let v = window?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        for p in Page.allCases {
+            model.page = p
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            shot(p.rawValue)
+        }
+        // The grid's modes, on the goroutines table.
+        model.page = .goroutines
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        let g = model.grid("goroutines")
+        g.mode = .grouped(["state"], .count)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        shot("goroutines-grouped")
+        g.mode = .pivot(rows: "proc", columns: "state", measure: nil, .count)
+        g.numericStyle = .heat
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        shot("goroutines-pivot")
+        g.mode = .stats
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        shot("goroutines-stats")
+        g.mode = .rows
+        g.numericStyle = .bars
+        g.filterText = "state:wait gid>10"
+        g.showInspector = true
+        g.selection = IndexSet(integer: 0)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        shot("goroutines-filter-inspector")
+        print("shots written to \(dir)")
+        if ProcessInfo.processInfo.environment["GODEEP_SHOTS_KEEP_DAEMON"] == nil {
+            if let c = model.client { try? await c.call("daemon.shutdown", NoParams()) }
+        }
+        NSApp.terminate(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About GoDeep", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide GoDeep", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let close = appMenu.addItem(withTitle: "Close Window (godeep keeps running)", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        close.target = nil
+        let q = appMenu.addItem(withTitle: "Quit GoDeep", action: #selector(quitAll), keyEquivalent: "q")
+        q.target = self
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let goItem = NSMenuItem()
+        let go = NSMenu(title: "Go")
+        for (i, p) in [Page.hub, .procs, .goroutines, .run, .shell, .sql, .settings, .files, .logs].enumerated() {
+            let it = go.addItem(withTitle: p.title, action: #selector(openPage(_:)), keyEquivalent: String(i + 1))
+            it.target = self
+            it.representedObject = p.rawValue
+        }
+        goItem.submenu = go
+        main.addItem(goItem)
+
+        let winItem = NSMenuItem()
+        let win = NSMenu(title: "Window")
+        win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        winItem.submenu = win
+        main.addItem(winItem)
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = win
+    }
+}
+
+/// The menu's live vitals: a small two-column table fed by telemetry.
+final class MenuStatsView: NSView {
+    private let grid = NSGridView()
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 250, height: 110))
+        grid.translatesAutoresizingMaskIntoConstraints = false
+        grid.rowSpacing = 2
+        grid.columnSpacing = 12
+        addSubview(grid)
+        NSLayoutConstraint.activate([
+            grid.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 22),
+            grid.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -14),
+            grid.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            grid.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @MainActor func update(_ m: AppModel) {
+        while grid.numberOfRows > 0 { grid.removeRow(at: 0) }
+        var rows: [(String, String)] = []
+        if let t = m.telemetry {
+            rows = [
+                ("uptime", CellFormat.duration(ms: Double(t.uptime_ms))),
+                ("procs", String(t.proc_count)),
+                ("goroutines", String(t.goroutines)),
+                ("heap", CellFormat.byteSize(Int64(t.heap_bytes))),
+                ("GC cycles", String(t.gc_cycles)),
+                ("cores", String(t.gomaxprocs)),
+            ]
+        } else {
+            rows = [("status", "waiting for telemetry")]
+        }
+        for (k, v) in rows {
+            let a = NSTextField(labelWithString: k)
+            a.font = .systemFont(ofSize: 11)
+            a.textColor = .secondaryLabelColor
+            a.alignment = .right
+            let b = NSTextField(labelWithString: v)
+            b.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            grid.addRow(with: [a, b])
+        }
+        frame.size.height = CGFloat(rows.count) * 16 + 10
+    }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()
