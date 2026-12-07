@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"runtime"
 	"sync"
 	"time"
@@ -132,6 +133,14 @@ type Board struct {
 	// Debug configures native rotated text/photo/video logging and optional
 	// real-time streaming to a dev machine (tools/logrecv).
 	Debug DebugConfig
+	// Control is an optional host IPC listener (e.g. a Windows Named Pipe or
+	// Unix domain socket) connecting a native host UI process to this kernel.
+	Control net.Listener
+	// UIHub coordinates foreground/page events between a host system tray and
+	// connected native UI clients.
+	UIHub *hostipc.UIHub
+	// HostPID is the host OS process ID when running as a hosted daemon.
+	HostPID int
 }
 
 // Boot starts PID 1 and blocks until it exits, ctx is done, or the board
@@ -293,6 +302,9 @@ func Boot(ctx context.Context, b Board) error {
 			focus.Serve(ctx, open, env.Log.Printf)
 			return nil
 		}})
+	}
+	if b.Control != nil {
+		startHostIPC(ctx, tab, env, b)
 	}
 	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun)})
 

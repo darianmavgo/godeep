@@ -1,0 +1,1197 @@
+package kernel
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"runtime"
+	"runtime/metrics"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/ncruces/go-sqlite3"
+
+	"godeep/apps/focus"
+	"godeep/apps/sh"
+	"godeep/kernel/dev"
+	"godeep/kernel/proc"
+	"godeep/kernel/prog"
+	"godeep/kernel/tty"
+	"godeep/kernel/vfs"
+	"godeep/pkg/hostipc"
+	"godeep/pkg/settings"
+	"godeep/pkg/sqlvfs"
+)
+
+const maxVFSReadBytes = 4 << 20 // 4 MiB preview/editor cap
+
+func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) {
+	hub := b.UIHub
+	if hub == nil {
+		hub = hostipc.NewUIHub()
+	}
+	ln := b.Control
+	tab.Spawn(ctx, 0, proc.Spec{
+		Name: "hostipc",
+		Main: func(pctx context.Context, p *proc.Proc) error {
+			if env.Log != nil {
+				env.Log.Printf("hostipc: listening on %s", ln.Addr())
+			}
+			svc := &hostIPCService{
+				env:     env,
+				tab:     tab,
+				board:   b,
+				hub:     hub,
+				procCtx: pctx,
+				proc:    p,
+			}
+			return hostipc.Serve(pctx, ln, p.Go, svc.handle)
+		},
+	})
+}
+
+type hostIPCService struct {
+	env     sh.Env
+	tab     *proc.Table
+	board   Board
+	hub     *hostipc.UIHub
+	procCtx context.Context
+	proc    *proc.Proc
+}
+
+func (s *hostIPCService) handle(ctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
+	switch method {
+	case "daemon.ping":
+		return hostipc.PingResult{
+			Version:     Version,
+			GOOS:        runtime.GOOS,
+			GOARCH:      runtime.GOARCH,
+			GoVersion:   runtime.Version(),
+			GOMAXPROCS:  runtime.GOMAXPROCS(0),
+			HostPID:     s.board.HostPID,
+			BootUnixMs:  s.env.Boot.UnixMilli(),
+			UptimeMs:    time.Since(s.env.Boot).Milliseconds(),
+			UIConnected: s.hub.Connected(),
+		}, nil
+
+	case "daemon.shutdown":
+		if s.env.Halt != nil {
+			s.proc.Go(func(_ context.Context) {
+				t := time.NewTimer(80 * time.Millisecond)
+				<-t.C
+				s.env.Halt()
+			})
+		}
+		return map[string]bool{"shutting_down": true}, nil
+
+	case "ui.activate":
+		var ev hostipc.UIEvent
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &ev)
+		}
+		if ev.Event == "" {
+			ev.Event = "activate"
+		}
+		handled := s.hub.Notify(ev)
+		return map[string]bool{"handled": handled}, nil
+
+	case "ui.listen":
+		return s.handleUIListen(ctx, st)
+
+	case "catalog.get":
+		return s.buildCatalog(ctx), nil
+
+	case "exec.run":
+		return s.handleExecRun(ctx, params, st)
+
+	case "tty.open":
+		return s.handleTTYOpen(ctx, params, st)
+
+	case "tty.complete":
+		var p hostipc.CompleteParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		start, cands := sh.CompleteLine(ctx, s.env, p.Cwd, p.Line)
+		return hostipc.CompleteResult{Start: start, Candidates: cands}, nil
+
+	case "proc.list":
+		return s.listProcs(), nil
+
+	case "proc.goroutines":
+		var req struct {
+			PID *int `json:"pid,omitempty"`
+		}
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &req)
+		}
+		return s.listGoroutines(req.PID), nil
+
+	case "proc.kill":
+		var kp hostipc.KillParams
+		if err := json.Unmarshal(params, &kp); err != nil {
+			return nil, err
+		}
+		if kp.PID <= 1 {
+			return nil, fmt.Errorf("cannot kill pid %d", kp.PID)
+		}
+		if !s.tab.Kill(kp.PID) {
+			return nil, fmt.Errorf("pid %d not found", kp.PID)
+		}
+		return map[string]bool{"killed": true}, nil
+
+	case "vfs.volumes":
+		return s.listVolumes(ctx), nil
+
+	case "vfs.readdir":
+		var vp hostipc.VFSPathParams
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &vp)
+		}
+		return s.readDir(ctx, vp.Path)
+
+	case "vfs.read":
+		var vp hostipc.VFSPathParams
+		if err := json.Unmarshal(params, &vp); err != nil {
+			return nil, err
+		}
+		return s.readFile(ctx, vp.Path)
+
+	case "vfs.write":
+		var wp hostipc.VFSWriteParams
+		if err := json.Unmarshal(params, &wp); err != nil {
+			return nil, err
+		}
+		return nil, s.writeFile(ctx, wp.Path, []byte(wp.Text))
+
+	case "vfs.mkdir":
+		var vp hostipc.VFSPathParams
+		if err := json.Unmarshal(params, &vp); err != nil {
+			return nil, err
+		}
+		return nil, s.mkdirVFS(ctx, vp.Path)
+
+	case "vfs.remove":
+		var vp hostipc.VFSPathParams
+		if err := json.Unmarshal(params, &vp); err != nil {
+			return nil, err
+		}
+		return nil, s.removeVFS(ctx, vp.Path)
+
+	case "sql.tables":
+		var sp hostipc.SQLTablesParams
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &sp)
+		}
+		return s.sqlTables(ctx, sp.DBPath)
+
+	case "sql.query":
+		var sp hostipc.SQLQueryParams
+		if err := json.Unmarshal(params, &sp); err != nil {
+			return nil, err
+		}
+		return s.sqlQuery(ctx, sp)
+
+	case "focus.status":
+		return s.focusStatus(ctx)
+
+	case "focus.action":
+		var fp hostipc.FocusActionParams
+		if err := json.Unmarshal(params, &fp); err != nil {
+			return nil, err
+		}
+		return s.focusAction(ctx, fp)
+
+	case "settings.namespaces":
+		return s.settingsNamespaces(ctx)
+
+	case "settings.list":
+		var req struct {
+			Namespace string `json:"namespace"`
+		}
+		if err := json.Unmarshal(params, &req); err != nil {
+			return nil, err
+		}
+		return s.settingsList(ctx, req.Namespace)
+
+	case "settings.set":
+		var mp hostipc.SettingsMutateParams
+		if err := json.Unmarshal(params, &mp); err != nil {
+			return nil, err
+		}
+		return nil, s.settingsSet(ctx, mp)
+
+	case "settings.delete":
+		var mp hostipc.SettingsMutateParams
+		if err := json.Unmarshal(params, &mp); err != nil {
+			return nil, err
+		}
+		return nil, s.settingsDelete(ctx, mp)
+
+	case "telemetry.subscribe":
+		return s.handleTelemetrySub(ctx, params, st)
+
+	case "dmesg.subscribe":
+		return s.handleDmesgSub(ctx, st)
+
+	default:
+		return nil, fmt.Errorf("unknown method %q", method)
+	}
+}
+
+func (s *hostIPCService) handleUIListen(ctx context.Context, st *hostipc.Stream) (any, error) {
+	ch := s.hub.Subscribe(ctx)
+	if err := st.SendResponse(true, map[string]bool{"listening": true}, ""); err != nil {
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return hostipc.ErrAlreadyResponded, nil
+		case ev := <-ch:
+			if err := st.WriteJSONLine(ev); err != nil {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+		}
+	}
+}
+
+func (s *hostIPCService) buildCatalog(ctx context.Context) hostipc.CatalogResult {
+	var cmds []hostipc.CommandItem
+	seen := map[string]bool{}
+	for _, b := range sh.Builtins() {
+		if b.Name == "desktop" || b.Name == "wm" {
+			continue // replaced natively by GoDeepUI.exe on host
+		}
+		seen[b.Name] = true
+		cmds = append(cmds, hostipc.CommandItem{
+			Name:     b.Name,
+			Usage:    b.Usage,
+			Kind:     "builtin",
+			Category: categorizeCommand(b.Name),
+		})
+	}
+	for _, pg := range prog.All() {
+		if seen[pg.Name] || pg.Name == "gotable" {
+			continue
+		}
+		cmds = append(cmds, hostipc.CommandItem{
+			Name:     pg.Name,
+			Usage:    pg.Usage,
+			Kind:     "program",
+			Category: categorizeCommand(pg.Name),
+		})
+	}
+	sort.Slice(cmds, func(i, j int) bool { return cmds[i].Name < cmds[j].Name })
+
+	var feats []hostipc.FeatureInfo
+	for _, f := range sh.Features(s.env) {
+		feats = append(feats, hostipc.FeatureInfo{Name: f.Name(), State: f.State(), Help: f.Help()})
+	}
+
+	var ports []hostipc.PortInfo
+	if s.env.Ports != nil {
+		for _, pt := range s.env.Ports.List() {
+			ports = append(ports, hostipc.PortInfo{
+				Name:    pt.Name(),
+				Type:    pt.Type(),
+				Calls:   pt.Calls(),
+				Servers: pt.Servers(),
+			})
+		}
+	}
+
+	var devs []hostipc.DeviceInfo
+	if s.env.Dev != nil {
+		for _, dv := range s.env.Dev.List() {
+			devs = append(devs, hostipc.DeviceInfo{
+				Name:       dv.Name,
+				Compatible: dv.Compatible,
+				State:      string(dv.State),
+				PID:        dv.PID,
+				Restarts:   dv.Restarts,
+			})
+		}
+	}
+
+	return hostipc.CatalogResult{
+		Version:  Version,
+		Board:    s.board.Info,
+		Commands: cmds,
+		Features: feats,
+		Volumes:  s.listVolumes(ctx),
+		Ports:    ports,
+		Devices:  devs,
+	}
+}
+
+func categorizeCommand(name string) string {
+	switch name {
+	case "ps", "top", "kill", "uptime", "mem", "pprof", "selftest", "date", "jobs", "wait", "fg", "restrict", "halt", "reboot", "kexec":
+		return "Processes & Runtime"
+	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
+		return "Files & SQLite"
+	case "ifconfig", "ping", "curl", "get", "host", "nc", "ssh", "tailscale", "wifi", "bt", "bluetooth", "target", "focus", "browse", "view", "httpd":
+		return "Network, Web & Peers"
+	case "lsdev", "dmesg", "irqstat", "irqlat", "dmastat", "adt", "devtree", "rtkit", "enable", "probe", "kbd", "kbdlight", "evtest", "gpu":
+		return "Devices & Kernel"
+	case "go", "build", "git", "claude", "settings", "setenv", "ports", "kvd", "kv", "source", "scripts":
+		return "Toolchain & Config"
+	default:
+		return "General Utilities"
+	}
+}
+
+func (s *hostIPCService) handleExecRun(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
+	var ep hostipc.ExecParams
+	if err := json.Unmarshal(params, &ep); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(ep.Cmd) == "" {
+		return hostipc.ExecResult{ExitCode: 0}, nil
+	}
+	start := time.Now()
+	cmdEnv := s.env
+	cmdEnv.TTY = nil
+	cmdEnv.Out = st
+	if ep.Cwd != "" {
+		cmdEnv.Cwd = ep.Cwd
+	}
+	child := s.tab.Spawn(ctx, s.proc.PID, proc.Spec{
+		Name:   "ui-exec",
+		Args:   []string{"-c", ep.Cmd},
+		Stdout: st,
+		Main:   sh.Main(cmdEnv),
+	})
+	err := child.Wait(ctx)
+	_ = st.SendClose()
+
+	res := hostipc.ExecResult{
+		DurationMs: time.Since(start).Milliseconds(),
+	}
+	if err != nil {
+		res.ExitCode = 1
+		res.ErrorText = err.Error()
+	}
+	return res, nil
+}
+
+func (s *hostIPCService) handleTTYOpen(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
+	var tp hostipc.TTYOpenParams
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &tp)
+	}
+	if tp.Cols <= 0 {
+		tp.Cols = 120
+	}
+	if tp.Rows <= 0 {
+		tp.Rows = 36
+	}
+
+	in := make(chan byte, 512)
+	stdinEOF := make(chan struct{})
+	t := tty.NewFor(s.proc, in, st, tp.Echo)
+	defer t.Close()
+	t.SetSize(tp.Cols, tp.Rows)
+
+	s.proc.Go(func(pctx context.Context) {
+		defer close(stdinEOF)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-pctx.Done():
+				return
+			case chunk, ok := <-st.Input():
+				if !ok {
+					return
+				}
+				for i := 0; i < len(chunk); i++ {
+					b := chunk[i]
+					if b == '\r' && i+1 < len(chunk) && chunk[i+1] == '\n' {
+						continue // collapse CRLF -> LF
+					}
+					select {
+					case in <- b:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}
+	})
+
+	s.proc.Go(func(_ context.Context) {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case rp := <-st.Resizes():
+				t.SetSize(rp.Cols, rp.Rows)
+			}
+		}
+	})
+
+	sessEnv := s.env
+	sessEnv.TTY = t
+	if tp.Cwd != "" {
+		sessEnv.Cwd = tp.Cwd
+	}
+	child := s.tab.Spawn(ctx, s.proc.PID, proc.Spec{
+		Name:   "ui-sh",
+		Stdout: t,
+		Main:   sh.Main(sessEnv),
+	})
+
+	if err := st.SendResponse(true, hostipc.TTYOpenResult{PID: child.PID}, ""); err != nil {
+		child.Kill()
+		return hostipc.ErrAlreadyResponded, nil
+	}
+
+	select {
+	case <-child.Done():
+	case <-stdinEOF:
+		child.Kill()
+	case <-ctx.Done():
+		child.Kill()
+	}
+	<-child.Done()
+	_ = st.SendClose()
+	return hostipc.ErrAlreadyResponded, nil
+}
+
+func (s *hostIPCService) listProcs() []hostipc.ProcInfo {
+	gs := proc.Snapshot()
+	type tally struct {
+		n      int
+		states map[string]int
+		name   string
+	}
+	by := map[int]*tally{}
+	for _, g := range gs {
+		tl := by[g.PID]
+		if tl == nil {
+			tl = &tally{states: map[string]int{}}
+			by[g.PID] = tl
+		}
+		tl.n++
+		tl.states[g.State]++
+		if tl.name == "" {
+			tl.name = g.Labels["proc"]
+		}
+	}
+	fmtStates := func(m map[string]int) string {
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = fmt.Sprintf("%d %s", m[k], k)
+		}
+		return strings.Join(parts, ", ")
+	}
+	fmtDur := func(d time.Duration) string {
+		if d < time.Second {
+			return fmt.Sprintf("%dms", d.Milliseconds())
+		}
+		return d.Truncate(time.Second).String()
+	}
+
+	var out []hostipc.ProcInfo
+	addRow := func(pidStr string, numPID int, ppid, name, state, up string, tl *tally, killable bool) {
+		n, st := 0, ""
+		if tl != nil {
+			n, st = tl.n, fmtStates(tl.states)
+		}
+		out = append(out, hostipc.ProcInfo{
+			PID:             pidStr,
+			NumericPID:      numPID,
+			PPID:            ppid,
+			Name:            name,
+			State:           state,
+			Uptime:          up,
+			Goroutines:      n,
+			GoroutineStates: st,
+			Killable:        killable,
+		})
+	}
+
+	addRow("-", -1, "-", "[go runtime]", "running", fmtDur(time.Since(s.env.Boot)), by[-1], false)
+	if tl := by[0]; tl != nil {
+		addRow("0", 0, "-", "[kernel]", "running", fmtDur(time.Since(s.env.Boot)), tl, false)
+	}
+	live := map[int]bool{-1: true, 0: true}
+	for _, p := range s.tab.List() {
+		live[p.PID] = true
+		addRow(strconv.Itoa(p.PID), p.PID, strconv.Itoa(p.PPID), p.Name, p.State(),
+			fmtDur(time.Since(p.Started)), by[p.PID], p.PID > 1 && p.Name != "hostipc")
+	}
+	return out
+}
+
+func (s *hostIPCService) listGoroutines(filterPID *int) []hostipc.GoroutineInfo {
+	gs := proc.Snapshot()
+	sort.Slice(gs, func(i, j int) bool {
+		if gs[i].PID != gs[j].PID {
+			return gs[i].PID < gs[j].PID
+		}
+		return gs[i].ID < gs[j].ID
+	})
+	var out []hostipc.GoroutineInfo
+	for _, g := range gs {
+		if filterPID != nil && g.PID != *filterPID {
+			continue
+		}
+		name := "[go runtime]"
+		if g.PID >= 0 {
+			name = g.Labels["proc"]
+			if name == "" {
+				name = "[kernel]"
+			}
+		}
+		fn := g.Where
+		if i := strings.LastIndexByte(fn, '/'); i >= 0 {
+			fn = fn[i+1:]
+		}
+		out = append(out, hostipc.GoroutineInfo{
+			GID:      int(g.ID),
+			PID:      g.PID,
+			Proc:     name,
+			State:    g.State,
+			Waiting:  g.Waiting,
+			Function: fn,
+			Locked:   g.Locked,
+		})
+	}
+	return out
+}
+
+func (s *hostIPCService) listVolumes(ctx context.Context) []hostipc.VolumeInfo {
+	if s.env.FS == nil {
+		return nil
+	}
+	var out []hostipc.VolumeInfo
+	for _, name := range s.env.FS.Names(ctx) {
+		v, err := s.env.FS.Open(ctx, name)
+		if err != nil {
+			continue
+		}
+		out = append(out, hostipc.VolumeInfo{
+			Name:     name,
+			Type:     v.Type(),
+			Label:    v.Label(),
+			Writable: vfs.IsWritable(v),
+		})
+	}
+	return out
+}
+
+func parseVFSArg(raw string) (volName, rel string, isRoot bool, err error) {
+	p := strings.TrimSpace(raw)
+	if p == "" || p == "/" {
+		return "", ".", true, nil
+	}
+	if strings.HasPrefix(p, "/") {
+		trimmed := strings.TrimPrefix(p, "/")
+		trimmed = strings.TrimPrefix(trimmed, "Volumes/")
+		if trimmed == "" || trimmed == "Volumes" {
+			return "", ".", true, nil
+		}
+		vol, rest, ok := strings.Cut(trimmed, "/")
+		if !ok || rest == "" {
+			return vol, ".", false, nil
+		}
+		return vol, path.Clean(rest), false, nil
+	}
+	if vol, rest, ok := strings.Cut(p, ":"); ok && vol != "" {
+		rest = strings.TrimPrefix(rest, "/")
+		if rest == "" || rest == "." {
+			return vol, ".", false, nil
+		}
+		return vol, path.Clean(rest), false, nil
+	}
+	return p, ".", false, nil
+}
+
+func joinVFSPath(volName, rel, child string) string {
+	if rel == "" || rel == "." {
+		return volName + ":" + child
+	}
+	return volName + ":" + rel + "/" + child
+}
+
+func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFSEntry, error) {
+	if s.env.FS == nil {
+		return nil, errors.New("no filesystems")
+	}
+	volName, rel, isRoot, err := parseVFSArg(raw)
+	if err != nil {
+		return nil, err
+	}
+	if isRoot {
+		var out []hostipc.VFSEntry
+		for _, v := range s.listVolumes(ctx) {
+			out = append(out, hostipc.VFSEntry{
+				Name:  v.Name + ":",
+				Path:  v.Name + ":",
+				IsDir: true,
+				Mode:  v.Type(),
+			})
+		}
+		return out, nil
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return nil, err
+	}
+	ents, err := fs.ReadDir(vol, rel)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostipc.VFSEntry, 0, len(ents))
+	for _, e := range ents {
+		var sz int64
+		var mode, modTime string
+		if info, ierr := e.Info(); ierr == nil {
+			sz = info.Size()
+			mode = info.Mode().String()
+			if !info.ModTime().IsZero() {
+				modTime = info.ModTime().Local().Format("2006-01-02 15:04")
+			}
+		}
+		out = append(out, hostipc.VFSEntry{
+			Name:    e.Name(),
+			Path:    joinVFSPath(volName, rel, e.Name()),
+			IsDir:   e.IsDir(),
+			Size:    sz,
+			Mode:    mode,
+			ModTime: modTime,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+func (s *hostIPCService) readFile(ctx context.Context, raw string) (hostipc.VFSReadResult, error) {
+	volName, rel, isRoot, err := parseVFSArg(raw)
+	if err != nil || isRoot || rel == "." {
+		return hostipc.VFSReadResult{}, fmt.Errorf("%s: not a file", raw)
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return hostipc.VFSReadResult{}, err
+	}
+	f, err := vol.Open(rel)
+	if err != nil {
+		return hostipc.VFSReadResult{}, err
+	}
+	defer f.Close()
+	var totalSize int64
+	if st, serr := f.Stat(); serr == nil {
+		if st.IsDir() {
+			return hostipc.VFSReadResult{}, fmt.Errorf("%s: is a directory", raw)
+		}
+		totalSize = st.Size()
+	}
+	buf := make([]byte, maxVFSReadBytes+1)
+	n := 0
+	for n < len(buf) {
+		if ctx.Err() != nil {
+			return hostipc.VFSReadResult{}, ctx.Err()
+		}
+		r, rerr := f.Read(buf[n:])
+		n += r
+		if rerr != nil {
+			break
+		}
+	}
+	truncated := n > maxVFSReadBytes
+	if truncated {
+		n = maxVFSReadBytes
+	}
+	data := buf[:n]
+	if totalSize == 0 {
+		totalSize = int64(n)
+	}
+	isBin := false
+	for _, b := range data[:min(len(data), 8192)] {
+		if b == 0 {
+			isBin = true
+			break
+		}
+	}
+	if !isBin && !utf8.Valid(data) {
+		isBin = true
+	}
+	res := hostipc.VFSReadResult{
+		Path:      volName + ":" + rel,
+		Size:      totalSize,
+		Truncated: truncated,
+		IsBinary:  isBin,
+		Writable:  vfs.IsWritable(vol),
+	}
+	if !isBin {
+		res.Text = string(data)
+	}
+	return res, nil
+}
+
+func (s *hostIPCService) writeFile(ctx context.Context, raw string, data []byte) error {
+	volName, rel, isRoot, err := parseVFSArg(raw)
+	if err != nil || isRoot || rel == "." {
+		return fmt.Errorf("%s: invalid file path", raw)
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return err
+	}
+	if !vfs.IsWritable(vol) {
+		return fmt.Errorf("%s: %w", volName, vfs.ErrReadOnly)
+	}
+	w := vol.(vfs.Writable)
+	dir := ""
+	for _, part := range strings.Split(path.Dir(rel), "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		dir = path.Join(dir, part)
+		_ = w.Mkdir(dir)
+	}
+	return w.WriteFile(rel, data)
+}
+
+func (s *hostIPCService) mkdirVFS(ctx context.Context, raw string) error {
+	volName, rel, isRoot, err := parseVFSArg(raw)
+	if err != nil || isRoot || rel == "." {
+		return fmt.Errorf("%s: invalid directory path", raw)
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return err
+	}
+	if !vfs.IsWritable(vol) {
+		return fmt.Errorf("%s: %w", volName, vfs.ErrReadOnly)
+	}
+	return vol.(vfs.Writable).Mkdir(rel)
+}
+
+func (s *hostIPCService) removeVFS(ctx context.Context, raw string) error {
+	volName, rel, isRoot, err := parseVFSArg(raw)
+	if err != nil || isRoot || rel == "." {
+		return fmt.Errorf("%s: invalid path", raw)
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return err
+	}
+	if !vfs.IsWritable(vol) {
+		return fmt.Errorf("%s: %w", volName, vfs.ErrReadOnly)
+	}
+	return vol.(vfs.Writable).Remove(rel)
+}
+
+func (s *hostIPCService) openSQLite(ctx context.Context, dbPath string) (*sqlite3.Conn, func(), error) {
+	if strings.TrimSpace(dbPath) == "" {
+		dbPath = "GODEEPDATA:" + settings.File
+	}
+	volName, rel, isRoot, err := parseVFSArg(dbPath)
+	if err != nil || isRoot || rel == "." {
+		return nil, nil, fmt.Errorf("sqlite: expected VOLUME:PATH, got %q", dbPath)
+	}
+	// Ensure godeep.db schema exists when opening the default settings DB.
+	if volName == "GODEEPDATA" && rel == settings.File {
+		if vol, verr := s.env.FS.Open(ctx, "GODEEPDATA"); verr == nil {
+			_, _ = settings.Open(vol).Namespaces(ctx)
+		}
+	}
+	vol, err := s.env.FS.Open(ctx, volName)
+	if err != nil {
+		return nil, nil, err
+	}
+	sv, err := sqlvfs.Register(vol)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := sqlite3.Open(sv.URI(rel))
+	if err != nil {
+		sv.Close()
+		return nil, nil, err
+	}
+	db.SetInterrupt(ctx)
+	cleanup := func() {
+		_ = db.Close()
+		_ = sv.Close()
+	}
+	return db, cleanup, nil
+}
+
+func (s *hostIPCService) sqlTables(ctx context.Context, dbPath string) ([]hostipc.SQLTableInfo, error) {
+	db, cleanup, err := s.openSQLite(ctx, dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+
+	st, _, err := db.Prepare(`SELECT name, type FROM sqlite_schema WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name`)
+	if err != nil {
+		return nil, err
+	}
+	type pair struct{ name, kind string }
+	var items []pair
+	for st.Step() {
+		items = append(items, pair{name: st.ColumnText(0), kind: st.ColumnText(1)})
+	}
+	_ = st.Close()
+
+	out := make([]hostipc.SQLTableInfo, 0, len(items))
+	for _, it := range items {
+		quoted := `"` + strings.ReplaceAll(it.name, `"`, `""`) + `"`
+		cst, _, cerr := db.Prepare("PRAGMA table_info(" + quoted + ")")
+		var cols []hostipc.SQLColumnInfo
+		if cerr == nil && cst != nil {
+			for cst.Step() {
+				cols = append(cols, hostipc.SQLColumnInfo{
+					Name:       cst.ColumnText(1),
+					Type:       cst.ColumnText(2),
+					NotNull:    cst.ColumnInt(3) != 0,
+					PrimaryKey: cst.ColumnInt(5) != 0,
+				})
+			}
+			_ = cst.Close()
+		}
+		out = append(out, hostipc.SQLTableInfo{Name: it.name, Kind: it.kind, Columns: cols})
+	}
+	return out, nil
+}
+
+func (s *hostIPCService) sqlQuery(ctx context.Context, sp hostipc.SQLQueryParams) (hostipc.SQLQueryResult, error) {
+	if strings.TrimSpace(sp.SQL) == "" {
+		return hostipc.SQLQueryResult{}, errors.New("empty SQL statement")
+	}
+	limit := sp.Limit
+	if limit <= 0 || limit > 5000 {
+		limit = 500
+	}
+	start := time.Now()
+	db, cleanup, err := s.openSQLite(ctx, sp.DBPath)
+	if err != nil {
+		return hostipc.SQLQueryResult{}, err
+	}
+	defer cleanup()
+
+	var last hostipc.SQLQueryResult
+	for rest := strings.TrimSpace(sp.SQL); rest != ""; rest = strings.TrimSpace(rest) {
+		st, tail, perr := db.Prepare(rest)
+		if perr != nil {
+			return hostipc.SQLQueryResult{}, perr
+		}
+		rest = tail
+		if st == nil {
+			continue
+		}
+		colCount := st.ColumnCount()
+		cols := make([]string, colCount)
+		for i := range cols {
+			cols[i] = st.ColumnName(i)
+		}
+		var rows [][]string
+		truncated := false
+		for st.Step() {
+			if len(rows) >= limit {
+				truncated = true
+				break
+			}
+			row := make([]string, colCount)
+			for i := range row {
+				if st.ColumnType(i) == sqlite3.NULL {
+					row[i] = "NULL"
+				} else {
+					row[i] = st.ColumnText(i)
+				}
+			}
+			rows = append(rows, row)
+		}
+		serr := st.Err()
+		_ = st.Close()
+		if serr != nil {
+			return hostipc.SQLQueryResult{}, serr
+		}
+		last = hostipc.SQLQueryResult{
+			Columns:   cols,
+			Rows:      rows,
+			RowCount:  len(rows),
+			Truncated: truncated,
+			ElapsedMs: time.Since(start).Milliseconds(),
+		}
+	}
+	last.ElapsedMs = time.Since(start).Milliseconds()
+	return last, nil
+}
+
+func (s *hostIPCService) openSettings(ctx context.Context) (*settings.Store, error) {
+	if s.env.FS == nil {
+		return nil, errors.New("no filesystems")
+	}
+	vol, err := s.env.FS.Open(ctx, "GODEEPDATA")
+	if err != nil {
+		return nil, err
+	}
+	return settings.Open(vol), nil
+}
+
+func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusResult, error) {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return hostipc.FocusStatusResult{}, err
+	}
+	pol, err := focus.Load(ctx, st)
+	if err != nil {
+		return hostipc.FocusStatusResult{}, err
+	}
+	now := time.Now()
+	active := pol.Active(now)
+	res := hostipc.FocusStatusResult{
+		Active:       active,
+		BlockedHosts: pol.Block,
+		AllowedHosts: pol.Allow,
+	}
+	if active {
+		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
+		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
+	}
+	return res, nil
+}
+
+func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusActionParams) (hostipc.FocusStatusResult, error) {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return hostipc.FocusStatusResult{}, err
+	}
+	now := time.Now()
+	switch fp.Action {
+	case "block":
+		for _, h := range fp.Hosts {
+			if _, err := focus.AddBlock(ctx, st, h); err != nil {
+				return hostipc.FocusStatusResult{}, err
+			}
+		}
+	case "unblock":
+		for _, h := range fp.Hosts {
+			if _, err := focus.RemoveBlock(ctx, st, h, now); err != nil {
+				return hostipc.FocusStatusResult{}, err
+			}
+		}
+	case "allow":
+		for _, h := range fp.Hosts {
+			if _, err := focus.AddAllow(ctx, st, h, now); err != nil {
+				return hostipc.FocusStatusResult{}, err
+			}
+		}
+	case "unallow":
+		for _, h := range fp.Hosts {
+			if _, err := focus.RemoveAllow(ctx, st, h); err != nil {
+				return hostipc.FocusStatusResult{}, err
+			}
+		}
+	case "start":
+		end, err := focus.ParseEnd(fp.Spec, now)
+		if err != nil {
+			return hostipc.FocusStatusResult{}, err
+		}
+		if _, err := focus.Begin(ctx, st, now, end); err != nil {
+			return hostipc.FocusStatusResult{}, err
+		}
+	case "stop":
+		if err := focus.End(ctx, st, now); err != nil {
+			return hostipc.FocusStatusResult{}, err
+		}
+	default:
+		return hostipc.FocusStatusResult{}, fmt.Errorf("unknown focus action %q", fp.Action)
+	}
+	return s.focusStatus(ctx)
+}
+
+func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, error) {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nss, err := st.Namespaces(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(nss))
+	for _, n := range nss {
+		out = append(out, n.Namespace)
+	}
+	return out, nil
+}
+
+func (s *hostIPCService) settingsList(ctx context.Context, ns string) ([]hostipc.SettingsItemDTO, error) {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := st.List(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hostipc.SettingsItemDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, hostipc.SettingsItemDTO{
+			Namespace: ns,
+			Key:       it.Key,
+			Value:     string(it.Value),
+			Updated:   it.Updated.Local().Format("2006-01-02 15:04:05"),
+		})
+	}
+	return out, nil
+}
+
+func (s *hostIPCService) settingsSet(ctx context.Context, mp hostipc.SettingsMutateParams) error {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return err
+	}
+	raw := strings.TrimSpace(mp.Value)
+	var js json.RawMessage
+	if json.Valid([]byte(raw)) {
+		js = json.RawMessage(raw)
+	} else {
+		b, _ := json.Marshal(mp.Value)
+		js = b
+	}
+	return st.Put(ctx, mp.Namespace, mp.Key, js)
+}
+
+func (s *hostIPCService) settingsDelete(ctx context.Context, mp hostipc.SettingsMutateParams) error {
+	st, err := s.openSettings(ctx)
+	if err != nil {
+		return err
+	}
+	return st.Delete(ctx, mp.Namespace, mp.Key)
+}
+
+func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetrySnapshot {
+	names := []string{
+		"/sched/goroutines:goroutines",
+		"/memory/classes/heap/objects:bytes",
+		"/memory/classes/total:bytes",
+		"/gc/cycles/total:gc-cycles",
+		"/cpu/classes/user:cpu-seconds",
+	}
+	samples := make([]metrics.Sample, len(names))
+	for i, n := range names {
+		samples[i].Name = n
+	}
+	metrics.Read(samples)
+
+	snap := hostipc.TelemetrySnapshot{
+		UptimeMs:   time.Since(s.env.Boot).Milliseconds(),
+		GOMAXPROCS: runtime.GOMAXPROCS(0),
+		ProcCount:  len(s.tab.List()),
+	}
+	for _, sm := range samples {
+		switch sm.Name {
+		case "/sched/goroutines:goroutines":
+			if sm.Value.Kind() == metrics.KindUint64 {
+				snap.Goroutines = sm.Value.Uint64()
+			}
+		case "/memory/classes/heap/objects:bytes":
+			if sm.Value.Kind() == metrics.KindUint64 {
+				snap.HeapBytes = sm.Value.Uint64()
+			}
+		case "/memory/classes/total:bytes":
+			if sm.Value.Kind() == metrics.KindUint64 {
+				snap.TotalBytes = sm.Value.Uint64()
+			}
+		case "/gc/cycles/total:gc-cycles":
+			if sm.Value.Kind() == metrics.KindUint64 {
+				snap.GCCycles = sm.Value.Uint64()
+			}
+		case "/cpu/classes/user:cpu-seconds":
+			if sm.Value.Kind() == metrics.KindFloat64 {
+				snap.UserCPUSeconds = sm.Value.Float64()
+			}
+		}
+	}
+	if fs, err := s.focusStatus(ctx); err == nil {
+		snap.FocusActive = fs.Active
+	}
+	return snap
+}
+
+func (s *hostIPCService) handleTelemetrySub(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
+	var req struct {
+		IntervalMs int `json:"interval_ms"`
+	}
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &req)
+	}
+	iv := time.Duration(req.IntervalMs) * time.Millisecond
+	if iv < 250*time.Millisecond {
+		iv = time.Second
+	}
+	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	_ = st.WriteJSONLine(s.sampleTelemetry(ctx))
+
+	ticker := time.NewTicker(iv)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return hostipc.ErrAlreadyResponded, nil
+		case <-ticker.C:
+			if err := st.WriteJSONLine(s.sampleTelemetry(ctx)); err != nil {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+		}
+	}
+}
+
+func (s *hostIPCService) handleDmesgSub(ctx context.Context, st *hostipc.Stream) (any, error) {
+	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	if s.env.Log == nil {
+		_ = st.SendClose()
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	// Subscribe before taking initial snapshot so no lines between Bytes() and Follow() are missed.
+	ch := s.env.Log.Follow(ctx)
+	if initial := s.env.Log.Bytes(); len(initial) > 0 {
+		if err := st.WriteData(initial); err != nil {
+			return hostipc.ErrAlreadyResponded, nil
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return hostipc.ErrAlreadyResponded, nil
+		case line, ok := <-ch:
+			if !ok {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+			if err := st.WriteData(line); err != nil {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+		}
+	}
+}
+
+var _ dev.Feature
