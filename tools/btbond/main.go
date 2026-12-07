@@ -12,7 +12,7 @@
 // each bond in the database (pkg/settings, namespace bluetooth.bonds),
 // replacing that device's. The database holds the keys: keep the
 // partition as private as BlueZ's directory.
-package main
+package btbond
 
 import (
 	"context"
@@ -28,7 +28,7 @@ import (
 	"godeep/pkg/settings"
 )
 
-func main() {
+func Main() {
 	data := flag.String("data", "/mnt/godeepdata", "GODEEPDATA's mount point (the database is godeep/godeep.db in it)")
 	asJSON := flag.Bool("json", false, "print a JSON bonds file to stdout instead of writing the database")
 	dir := flag.String("dir", "/var/lib/bluetooth", "BlueZ storage directory")

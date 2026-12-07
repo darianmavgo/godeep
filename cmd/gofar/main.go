@@ -4,7 +4,7 @@
 //
 // Run with no arguments or --gui to open the Chromium-style Web Components
 // tabbed app window, or pass file paths / URLs to render them directly to stdout.
-package main
+package gofar
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	"godeep/pkg/settings"
 )
 
-func main() {
+func Main() {
 	gui := flag.Bool("gui", true, "open the Chromium-style Web Components tabbed GUI window")
 	textMode := flag.Bool("text", false, "render target(s) as plain text to stdout instead of opening the GUI")
 	renderPNG := flag.String("render-png", "", "render the first target to a 1280x960 PNG file and exit")

@@ -5,7 +5,7 @@
 // Usage:
 //
 //	go run ./tools/logrecv [-ingest :5642] [-ui :5643] [-out bin/debug-logs]
-package main
+package logrecv
 
 import (
 	_ "embed"
@@ -110,7 +110,7 @@ func (s *state) ingestFrame(b []byte) {
 	}
 }
 
-func main() {
+func Main() {
 	ingestAddr := flag.String("ingest", "0.0.0.0:5642", "ingest listen address for godeep debugd")
 	uiAddr := flag.String("ui", "127.0.0.1:5643", "live web dashboard listen address")
 	outDir := flag.String("out", "bin/debug-logs", "directory for rotated debug logs")

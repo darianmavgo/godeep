@@ -33,7 +33,7 @@
 //
 //	go run ./tools/m1n1boot -base boot.bin.uboot -dtb apple,j316s -o j316s.dtb
 //	go run ./tools/m1n1boot -base boot.bin.uboot -boot "UUID;godeep/latest/Image.gz;godeep/latest/board.dtb;-" -logo assets/logo/m1n1.logo -o latest.bin
-package main
+package m1n1boot
 
 import (
 	"bytes"
@@ -67,7 +67,7 @@ const (
 	logoSize  = len(logoMagic) + 4*(256*256+128*128)
 )
 
-func main() {
+func Main() {
 	base := flag.String("base", "", "m1n1 boot.bin whose last payload is a gzipped kernel Image (U-Boot)")
 	kernel := flag.String("kernel", "", "godeep arm64 Image (bin/godeep-arm64/godeep-applem1.img)")
 	out := flag.String("o", "", "output boot.bin")

@@ -1,5 +1,5 @@
 // Command gotable is GoTable, the host window for browsing a SQLite file.
-package main
+package gotable
 
 import (
 	"log"
@@ -10,7 +10,7 @@ import (
 	"godeep/apps/gotable/ui/app"
 )
 
-func main() {
+func Main() {
 	var initialPath string
 	if len(os.Args) > 1 {
 		initialPath = os.Args[1]

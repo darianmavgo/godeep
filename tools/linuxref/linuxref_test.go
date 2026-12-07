@@ -1,4 +1,4 @@
-package main
+package linuxref
 
 import (
 	"godeep/kernel/rtkit"
@@ -95,7 +95,7 @@ func TestImportRTKitCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"`apple,t6000-pmp` | apple-pmp | —", "`apple,t6000-smc` | macsmc | `drivers/apple/smc`", "| 23e400000.smc | 1234 | 6.0 | 160 |"} {
+	for _, want := range []string{"`apple,t6000-pmp` | apple-pmp | â€”", "`apple,t6000-smc` | macsmc | `drivers/apple/smc`", "| 23e400000.smc | 1234 | 6.0 | 160 |"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("coverage lacks %q:\n%s", want, md)
 		}

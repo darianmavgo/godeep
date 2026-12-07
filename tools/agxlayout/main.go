@@ -11,7 +11,7 @@
 // the tool checks those names against the computed offsets for G13 12.3
 // and fails if they disagree, so a parsing or alignment mistake can't go
 // unnoticed.
-package main
+package agxlayout
 
 import (
 	"bytes"
@@ -56,7 +56,7 @@ type program struct {
 	structs map[string]*def // mod.Name
 	byName  map[string][]*def
 	consts  map[string]*constDef
-	aliases map[string]string // mod.Name → type
+	aliases map[string]string // mod.Name â†’ type
 	enums   map[string]bool   // mod.Name: repr(u32) unit enums
 }
 
@@ -618,7 +618,7 @@ func check(lays map[string]*Layout) (bad []string, checked int) {
 	return bad, checked
 }
 
-func main() {
+func Main() {
 	src := flag.String("src", "", "drm/asahi's fw directory")
 	out := flag.String("out", "", "Go file to write")
 	pkg := flag.String("pkg", "fw", "Go package name")

@@ -1,4 +1,4 @@
-package main
+package linuxref
 
 import (
 	"fmt"
@@ -130,7 +130,7 @@ func coverage(dir, repo string) (string, error) {
 		}
 		compats := strings.Fields(bd.compat) // capture.sh separates them with spaces
 		key := compats[0]
-		g := "—"
+		g := "â€”"
 		for _, c := range compats {
 			if p, ok := have[c]; ok {
 				g = "`" + p + "`"
@@ -151,14 +151,14 @@ func coverage(dir, repo string) (string, error) {
 	missing := 0
 	for k, r := range rows {
 		keys = append(keys, k)
-		if r.godeep == "—" {
+		if r.godeep == "â€”" {
 			missing++
 		}
 	}
 	sort.Slice(keys, func(i, j int) bool {
 		ri, rj := rows[keys[i]], rows[keys[j]]
-		if (ri.godeep == "—") != (rj.godeep == "—") {
-			return ri.godeep == "—" // gaps first
+		if (ri.godeep == "â€”") != (rj.godeep == "â€”") {
+			return ri.godeep == "â€”" // gaps first
 		}
 		return keys[i] < keys[j]
 	})

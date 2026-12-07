@@ -1,3 +1,5 @@
+//go:build unix
+
 // ninepd serves a directory over 9P2000.L on TCP, for godeep to mount
 // (mount9p HOST:PORT NAME): the dev machine's files on the Mac or in a VM
 // through its NAT (the host is 10.0.2.2 from the guest).
@@ -8,7 +10,7 @@
 // escape it (no "..", no symlinks out). It speaks what fs/ninep uses:
 // version, attach, walk, getattr, lopen, lcreate, read, write, readdir,
 // setattr (size), mkdir, unlinkat, renameat, clunk.
-package main
+package ninepd
 
 import (
 	"errors"
@@ -21,7 +23,7 @@ import (
 	"godeep/fs/ninep"
 )
 
-func main() {
+func Main() {
 	addr := flag.String("addr", "127.0.0.1:5640", "listen address")
 	dir := flag.String("dir", ".", "directory to serve")
 	ro := flag.Bool("ro", false, "read-only")

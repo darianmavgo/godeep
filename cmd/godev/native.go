@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"errors"
@@ -65,7 +65,7 @@ func init() {
 		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
 			return err
 		}
-		args := []string{"run", "./cmd/godeep-hosted", "gooutside", r.V("TARGET"), "push", r.imagePath("applem1")}
+		args := []string{"run", "./cmd/godeep", "gooutside", r.V("TARGET"), "push", r.imagePath("applem1")}
 		if !r.On("NOREBOOT") {
 			args = append(args, "-reboot")
 		}

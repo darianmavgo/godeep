@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"errors"
@@ -203,7 +203,7 @@ func parallelsData(r *Run, _ []string) error {
 	if err := os.MkdirAll(r.Path(pdDir), 0o755); err != nil {
 		return err
 	}
-	if err := r.Go(nil, "run", "./tools/mkdisk", "-mac", "-size", "134217728", "-o", img); err != nil {
+	if err := r.Go(nil, "run", "./cmd/godeep", "mkdisk", "-mac", "-size", "134217728", "-o", img); err != nil {
 		return err
 	}
 	prlStop(r)
@@ -258,7 +258,7 @@ func parallels(r *Run, _ []string) error {
 	}
 	vm := r.V("PD_VM")
 	dtb := pdDir + "/parallels.dtb"
-	if err := r.Go(nil, "run", "./tools/efiboot/mkdtb", "-cpus", r.V("PD_CPUS"), "-mem", r.V("PD_MEM"),
+	if err := r.Go(nil, "run", "./cmd/godeep", "mkdtb", "-cpus", r.V("PD_CPUS"), "-mem", r.V("PD_MEM"),
 		"-bootargs", r.V("BOOTARGS"), "-o", dtb); err != nil {
 		return err
 	}
@@ -304,7 +304,7 @@ func parallels(r *Run, _ []string) error {
 		r.Cmd(nil, "open", "-a", "Parallels Desktop")
 	}
 	if r.V("LOOK") != "0" {
-		args := []string{"run", "./tools/pdlook", "-vm", vm, "-scenario", "tools/pdlook/scenarios/" + r.V("SCENARIO") + ".look"}
+		args := []string{"run", "./cmd/godeep", "pdlook", "-vm", vm, "-scenario", "tools/pdlook/scenarios/" + r.V("SCENARIO") + ".look"}
 		if r.On("APPROVE") {
 			args = append(args, "-approve")
 		}

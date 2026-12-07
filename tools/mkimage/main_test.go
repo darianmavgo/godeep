@@ -1,4 +1,4 @@
-package main
+package mkimage
 
 import (
 	"encoding/binary"

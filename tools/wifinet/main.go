@@ -11,7 +11,7 @@
 // that SSID's. The passphrase is in the clear there: anyone who can read
 // the partition can read it. No sudo needed once tools/omarchy/nosudo.sh
 // has made GODEEPDATA yours (NetworkManager gives the user its secrets).
-package main
+package wifinet
 
 import (
 	"context"
@@ -28,7 +28,7 @@ import (
 	"godeep/pkg/settings"
 )
 
-func main() {
+func Main() {
 	out := flag.String("data", "/mnt/godeepdata", "GODEEPDATA's mount point (the database is godeep/godeep.db in it)")
 	flag.Parse()
 	if flag.NArg() > 1 {

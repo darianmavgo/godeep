@@ -9,7 +9,7 @@
 //
 //	GET  /clip  -> returns current macOS clipboard (pbpaste)
 //	POST /clip  -> sets macOS clipboard (pbcopy)
-package main
+package clipd
 
 import (
 	"flag"
@@ -19,7 +19,7 @@ import (
 	"os/exec"
 )
 
-func main() {
+func Main() {
 	addr := flag.String("addr", "0.0.0.0:5641", "listen address for Parallels guest")
 	flag.Parse()
 

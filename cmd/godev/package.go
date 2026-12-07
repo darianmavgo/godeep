@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"archive/tar"
@@ -72,7 +72,7 @@ func buildArchPkg(r *Run, goarch string) error {
 	outDir := "bin/linux-" + goarch
 	binRel := outDir + "/godeep"
 	if err := r.Go([]string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + goarch},
-		"build", "-o", binRel, "./cmd/godeep-hosted"); err != nil {
+		"build", "-o", binRel, "./cmd/godeep"); err != nil {
 		return err
 	}
 

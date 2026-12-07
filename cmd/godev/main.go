@@ -14,7 +14,7 @@
 // live in godeep.db too (dev.ssh: godev keys). What still runs outside Go
 // is only what has no Go replacement: prlctl, diskutil, asahi-bless,
 // clang for the UEFI loader (docs/tooling/BuildTool.md).
-package main
+package godev
 
 import (
 	"context"
@@ -57,7 +57,7 @@ type Run struct {
 	keys map[string]string // dev SSH keys, once sshKeys has run
 }
 
-func main() {
+func Main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if err := run(ctx, os.Args[1:]); err != nil {
@@ -136,7 +136,7 @@ func repoRoot() (string, error) {
 		return "", err
 	}
 	for {
-		if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil && strings.HasPrefix(string(b), "module godeep\n") {
+		if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil && (strings.HasPrefix(string(b), "module godeep\n") || strings.HasPrefix(string(b), "module godeep\r\n")) {
 			return dir, nil
 		}
 		up := filepath.Dir(dir)

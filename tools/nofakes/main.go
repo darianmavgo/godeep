@@ -17,7 +17,7 @@
 // A finding that isn't hardware (a software double of a software service)
 // goes in tools/nofakes/allow.txt with the reason; the skill no-fakes says
 // how to decide.
-package main
+package nofakes
 
 import (
 	"bufio"
@@ -64,7 +64,7 @@ type finding struct {
 	name string
 }
 
-func main() {
+func Main() {
 	allow := readAllow("tools/nofakes/allow.txt")
 	var found []finding
 	filepath.Walk(".", func(p string, info os.FileInfo, err error) error {

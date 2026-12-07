@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"fmt"
@@ -18,7 +18,7 @@ import (
 // watch is one hot-reload loop.
 type watch struct {
 	dirs  []string // under the repository
-	exts  []string // file extensions that count (.go, .s, …)
+	exts  []string // file extensions that count (.go, .s, â€¦)
 	skip  []string // directories never looked in
 	build func(r *Run) error
 	start func(r *Run) *exec.Cmd // the program to (re)start; nil: none (godev hot boots the VM in build)
@@ -36,14 +36,14 @@ func init() {
 			},
 		})
 	})
-	add("hot-gofar", "rebuild and restart gofar --gui on 127.0.0.1:8088 whenever apps/gofar or cmd/gofar changes", func(r *Run, _ []string) error {
-		bin := hostBin() + "/gofar" + exe(runtime.GOOS)
+	add("hot-gofar", "rebuild and restart godeep gofar --gui on 127.0.0.1:8088 whenever apps/gofar or cmd/gofar changes", func(r *Run, _ []string) error {
+		bin := hostBin() + "/godeep" + exe(runtime.GOOS)
 		return hotLoop(r, watch{
 			dirs:  []string{"apps/gofar", "cmd/gofar"},
 			exts:  []string{".go", ".html", ".css", ".js"},
-			build: func(r *Run) error { return r.With().Do("gofar") },
+			build: func(r *Run) error { return r.With().Do("hosted") },
 			start: func(r *Run) *exec.Cmd {
-				return r.cmdIn(r.root, r.Path(bin), "--gui", "--no-open", "-addr", "127.0.0.1:8088")
+				return r.cmdIn(r.root, r.Path(bin), "gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088")
 			},
 		})
 	})
@@ -57,12 +57,12 @@ func init() {
 			start: func(r *Run) *exec.Cmd { return r.cmdIn(r.root, r.Path(bin)) },
 		})
 	})
-	add("gooutside-hot", "rebuild and rerun godeep-hosted gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) when the client changes", func(r *Run, _ []string) error {
-		bin := "bin/hot/godeep-hosted" + exe(runtime.GOOS)
+	add("gooutside-hot", "rebuild and rerun godeep gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) when the client changes", func(r *Run, _ []string) error {
+		bin := "bin/hot/godeep" + exe(runtime.GOOS)
 		return hotLoop(r, watch{
-			dirs:  []string{"cmd/godeep-hosted", "pkg/gooutside"},
+			dirs:  []string{"cmd/godeep", "pkg/gooutside"},
 			exts:  []string{".go"},
-			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./cmd/godeep-hosted") },
+			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./cmd/godeep") },
 			start: func(r *Run) *exec.Cmd {
 				args := []string{"gooutside", r.V("GOOUTSIDE_ADDR"), r.V("GOOUTSIDE_SUB")}
 				if r.V("GOOUTSIDE_SUB") == "exec" {
@@ -76,14 +76,14 @@ func init() {
 			},
 		})
 	})
-	add("logrecv-hot", "rebuild and restart logrecv whenever tools/logrecv changes", func(r *Run, _ []string) error {
-		bin := "bin/hot/logrecv" + exe(runtime.GOOS)
+	add("logrecv-hot", "rebuild and restart godeep logrecv whenever tools/logrecv changes", func(r *Run, _ []string) error {
+		bin := "bin/hot/godeep" + exe(runtime.GOOS)
 		return hotLoop(r, watch{
 			dirs:  []string{"tools/logrecv"},
 			exts:  []string{".go", ".html"},
-			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./tools/logrecv") },
+			build: func(r *Run) error { return r.Go(nil, "build", "-o", bin, "./cmd/godeep") },
 			start: func(r *Run) *exec.Cmd {
-				return r.cmdIn(r.root, r.Path(bin))
+				return r.cmdIn(r.root, r.Path(bin), "logrecv")
 			},
 		})
 	})
@@ -186,7 +186,7 @@ func startClipd(r *Run) {
 		c.Close()
 		return
 	}
-	c := r.cmdIn(r.root, "go", "run", "./tools/clipd")
+	c := r.cmdIn(r.root, "go", "run", "./cmd/godeep", "clipd")
 	if err := c.Start(); err == nil {
 		fmt.Fprintln(os.Stderr, "hot: clipd on :5641")
 	}

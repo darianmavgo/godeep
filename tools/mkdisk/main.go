@@ -1,7 +1,7 @@
 // mkdisk builds bin/disk.img, a test NVMe disk image:
 // a GPT disk with the FAT32 and ext4 test images (fs/testdata) as its two
 // partitions, so lsblk, ls and cat have something to read.
-package main
+package mkdisk
 
 import (
 	"compress/gzip"
@@ -83,7 +83,7 @@ func gunzip(path string) ([]byte, error) {
 	return io.ReadAll(z)
 }
 
-func main() {
+func Main() {
 	out := flag.String("o", "bin/disk.img", "output image")
 	data := flag.String("testdata", "fs/testdata", "directory with the filesystem images")
 	size := flag.Int64("size", 64<<20, "disk size in bytes")

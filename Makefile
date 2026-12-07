@@ -13,7 +13,7 @@
 #   make test                  nofakes, go vet, go test
 #   make config                variables kept in godeep.db (godev config set PD_CPUS 4)
 
-GODEV := go run ./cmd/godev
+GODEV := go run ./cmd/godeep godev
 
 # Variables given on make's command line reach godev through the environment.
 $(foreach v,$(.VARIABLES),$(if $(filter command line,$(origin $(v))),$(eval export $(v))))

@@ -1,0 +1,87 @@
+//go:build !godeep
+
+// Command godeep runs the godeep kernel as an ordinary host process, or
+// dispatches one of its built-in subcommands (gooutside, godev, gofar, gotable,
+// and the host tools under tools/*).
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+
+	"godeep/board/hosted"
+	"godeep/cmd/godev"
+	"godeep/cmd/gofar"
+	"godeep/cmd/gotable"
+	"godeep/kernel"
+	"godeep/pkg/gooutside"
+	"godeep/tools/agxlayout"
+	"godeep/tools/btbond"
+	"godeep/tools/clipd"
+	"godeep/tools/efiboot/mkdtb"
+	"godeep/tools/fsckpart"
+	"godeep/tools/gorootzip"
+	"godeep/tools/linuxref"
+	"godeep/tools/logrecv"
+	"godeep/tools/m1n1boot"
+	"godeep/tools/mkdisk"
+	"godeep/tools/mkimage"
+	"godeep/tools/mkkeybindings"
+	"godeep/tools/mklogo"
+	"godeep/tools/ninepd"
+	"godeep/tools/nofakes"
+	"godeep/tools/omarchystyle"
+	"godeep/tools/pdlook"
+	"godeep/tools/pngpix"
+	"godeep/tools/wifinet"
+)
+
+var subcommands = map[string]func(){
+	"godev":         godev.Main,
+	"gofar":         gofar.Main,
+	"gotable":       gotable.Main,
+	"agxlayout":     agxlayout.Main,
+	"btbond":        btbond.Main,
+	"clipd":         clipd.Main,
+	"mkdtb":         mkdtb.Main,
+	"fsckpart":      fsckpart.Main,
+	"gorootzip":     gorootzip.Main,
+	"linuxref":      linuxref.Main,
+	"logrecv":       logrecv.Main,
+	"m1n1boot":      m1n1boot.Main,
+	"mkdisk":        mkdisk.Main,
+	"mkimage":       mkimage.Main,
+	"mkkeybindings": mkkeybindings.Main,
+	"mklogo":        mklogo.Main,
+	"ninepd":        ninepd.Main,
+	"nofakes":       nofakes.Main,
+	"omarchystyle":  omarchystyle.Main,
+	"pdlook":        pdlook.Main,
+	"pngpix":        pngpix.Main,
+	"wifinet":       wifinet.Main,
+}
+
+func main() {
+	// Dispatch subcommands before flag.Parse so `godeep <subcmd> ...` does not boot the kernel.
+	if len(os.Args) > 1 {
+		sub := os.Args[1]
+		if sub == "gooutside" {
+			os.Exit(gooutside.CLI(os.Args[2:]))
+		}
+		if fn, ok := subcommands[sub]; ok {
+			os.Args = append([]string{os.Args[0] + " " + sub}, os.Args[2:]...)
+			fn()
+			return
+		}
+	}
+
+	headless := flag.Bool("headless", false, "run without opening a GUI window")
+	flag.Parse()
+
+	if err := hosted.Run(context.Background(), *headless, kernel.Boot); err != nil {
+		fmt.Fprintln(os.Stderr, "godeep:", err)
+		os.Exit(1)
+	}
+}

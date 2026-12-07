@@ -2,7 +2,7 @@
 // checker: fsckpart IMAGE N extracts partition N (GPT or MBR, as godeep
 // reads it) and runs `e2fsck -fn` (ext2/3/4) or `fsck_msdos -n` (FAT) on
 // it, e.g. after godeep wrote to a disk image.
-package main
+package fsckpart
 
 import (
 	"context"
@@ -28,7 +28,7 @@ func (i image) ReadBlocks(_ context.Context, lba uint64, p []byte) error {
 	return err
 }
 
-func main() {
+func Main() {
 	if len(os.Args) != 3 {
 		fmt.Fprintln(os.Stderr, "usage: fsckpart IMAGE PARTITION")
 		os.Exit(2)

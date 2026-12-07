@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"crypto/ed25519"

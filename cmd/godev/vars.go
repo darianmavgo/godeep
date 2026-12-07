@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"context"
@@ -53,7 +53,7 @@ var varTable = []Var{
 	{"STABLE", "native: install in the stable slot", nil},
 	{"DEFAULT", "native/slot: godeep or omarchy as the default boot", nil},
 	{"SLOT", "slot: stable or latest", nil},
-	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, …)", nil},
+	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
 	{"GODEEPDATA_MNT", "where GODEEPDATA is mounted on this host", lit("/Volumes/GODEEPDATA")},
 	{"LOG", "check-native: a log file instead of GODEEPDATA's", nil},
 	{"ADT_DEPTH", "adt: ioreg depth", nil},

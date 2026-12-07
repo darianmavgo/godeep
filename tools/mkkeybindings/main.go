@@ -1,6 +1,6 @@
 // Command mkkeybindings creates assets/keybindings.sqlite with columns per
 // environment (mac_native, win11_hosted) and one row per UI behavior.
-package main
+package mkkeybindings
 
 import (
 	"database/sql"
@@ -76,7 +76,7 @@ var bindings = []binding{
 	{"halt", "system", "Shut down godeep immediately", "Ctrl+Opt+Cmd+Q", "Ctrl+Opt+Cmd+Q", "Ctrl+Alt+Q", "Avoids Win+Ctrl+Alt+Q"},
 }
 
-func main() {
+func Main() {
 	outPath := filepath.Join("assets", "keybindings.sqlite")
 	if len(os.Args) > 1 {
 		outPath = os.Args[1]

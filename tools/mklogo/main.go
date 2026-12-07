@@ -20,7 +20,7 @@
 // at the same size as other icons in Finder and the boot picker.
 //
 // Run: go run ./tools/mklogo (make logo).
-package main
+package mklogo
 
 import (
 	"bytes"
@@ -37,7 +37,7 @@ import (
 	"golang.org/x/image/draw"
 )
 
-func main() {
+func Main() {
 	src := flag.String("src", "godeep_logo.png", "source logo (square, on white)")
 	out := flag.String("o", "assets/logo", "output directory")
 	wmOut := flag.String("wm", "kernel/wm/logo.png", "the top bar's embedded logo")
@@ -173,7 +173,7 @@ func tight(logo *image.NRGBA) *image.NRGBA {
 }
 
 // cornerCoverage is how much of the pixel centred at (x, y) lies inside a
-// size×size square with corners of radius r (1 px anti-aliasing).
+// sizeÃ—size square with corners of radius r (1 px anti-aliasing).
 func cornerCoverage(x, y, size, r float64) float64 {
 	cx := min(max(x, r), size-r)
 	cy := min(max(y, r), size-r)

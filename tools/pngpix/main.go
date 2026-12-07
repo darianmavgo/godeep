@@ -2,7 +2,7 @@
 // Screenshot pixel probe: pngpix FILE X,Y [X,Y...] prints "#rrggbb" per point.
 // With -bars N it prints the color at the middle of each of N equal
 // vertical bars, a quarter of the way down (gpu.TestPattern's bars).
-package main
+package pngpix
 
 import (
 	"flag"
@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-func main() {
+func Main() {
 	bars := flag.Int("bars", 0, "sample N vertical bars")
 	flag.Parse()
 	if flag.NArg() < 1 {

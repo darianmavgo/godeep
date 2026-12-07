@@ -6,7 +6,7 @@
 //	pdlook -scenario tools/pdlook/scenarios/desktop.look [-approve]
 //
 // Exit status 1 if a step failed or anything was found.
-package main
+package pdlook
 
 import (
 	"flag"
@@ -16,7 +16,7 @@ import (
 	"godeep/tools/pdlook/look"
 )
 
-func main() {
+func Main() {
 	var o look.Options
 	flag.StringVar(&o.VM, "vm", "GoDeep", "Parallels VM name")
 	flag.StringVar(&o.Scenario, "scenario", "tools/pdlook/scenarios/desktop.look", "scenario file")

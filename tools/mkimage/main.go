@@ -7,7 +7,7 @@
 // lowest segment address. Its first 64 bytes become the Image header; on
 // godeep the lowest segment starts with the ELF header, which is never
 // executed, so no code moves: code0 is a branch to the ELF entry point.
-package main
+package mkimage
 
 import (
 	"debug/elf"
@@ -18,7 +18,7 @@ import (
 	"sort"
 )
 
-func main() {
+func Main() {
 	ram := flag.Uint64("ram", 0x40000000, "RAM base the image is loaded relative to (2MB aligned)")
 	out := flag.String("o", "", "output Image file")
 	textOffset := flag.Int64("text-offset", -1, "override the header's text_offset (testing a kernel's self-relocation)")

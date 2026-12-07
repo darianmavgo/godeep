@@ -1,7 +1,7 @@
 // Command gorootzip packs the standard-library sources that `go test` of a
 // program importing testing needs, from the godeep toolchain, into one zip.
 // The kernel embeds that zip and unpacks it at /goroot/src.
-package main
+package gorootzip
 
 import (
 	"archive/zip"
@@ -20,7 +20,7 @@ func cmdErr(goBin string, err error) error {
 	return err
 }
 
-func main() {
+func Main() {
 	goBin := flag.String("go", "goos-godeep-goarch-arm64/bin/go", "godeep toolchain go binary")
 	out := flag.String("o", "apps/gocmd/goroot.zip", "output zip")
 	flag.Parse()

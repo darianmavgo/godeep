@@ -1,4 +1,4 @@
-package main
+package m1n1boot
 
 import (
 	"bytes"

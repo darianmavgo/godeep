@@ -11,7 +11,7 @@
 //
 // Run from the repository root, on macOS (GODEEPDATA mounts at
 // /Volumes/GODEEPDATA).
-package main
+package linuxref
 
 import (
 	"flag"
@@ -27,7 +27,7 @@ const (
 	coverageDoc = "docs/mac/LinuxCoverage.md"
 )
 
-func main() {
+func Main() {
 	if len(os.Args) < 2 {
 		usage()
 	}

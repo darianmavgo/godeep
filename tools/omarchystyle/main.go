@@ -8,7 +8,7 @@
 // It reads the current theme (~/.local/state/omarchy/current), the user's
 // foot and shell configuration and Hyprland's live options (hyprctl), and
 // checks the sheet parses (kernel/style) before writing it.
-package main
+package omarchystyle
 
 import (
 	"encoding/json"
@@ -24,7 +24,7 @@ import (
 	"godeep/kernel/wm"
 )
 
-func main() {
+func Main() {
 	home, _ := os.UserHomeDir()
 	state := flag.String("state", filepath.Join(home, ".local/state/omarchy/current"), "Omarchy's current theme state")
 	config := flag.String("config", filepath.Join(home, ".config"), "the user's configuration")

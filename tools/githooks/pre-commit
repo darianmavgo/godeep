@@ -5,7 +5,7 @@ top="$(git rev-parse --show-toplevel)"
 # No fake hardware (CLAUDE.md): refuse a commit that brings a stand-in for
 # a device, its registers, firmware, a disk or a display back in.
 if git diff --cached --name-only | grep -q '\.go$'; then
-	(cd "$top" && go run ./tools/nofakes >&2) || exit 1
+	(cd "$top" && go run ./cmd/godeep nofakes >&2) || exit 1
 fi
 
 # Refuse commits that edit (rather than append to) the progress log, or

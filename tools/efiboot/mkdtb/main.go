@@ -13,7 +13,7 @@
 //
 // The framebuffer's address, size and geometry come from GOP at boot:
 // efiboot replaces the placeholder cells (0xfbfb000N) with GOP's values.
-package main
+package mkdtb
 
 import (
 	"crypto/rand"
@@ -37,7 +37,7 @@ const (
 	phSizeLo = 0xfbfb0007
 )
 
-func main() {
+func Main() {
 	out := flag.String("o", "bin/parallels/parallels.dtb", "output file")
 	cpus := flag.Int("cpus", 4, "cores (the VM's cpu count)")
 	memMB := flag.Uint64("mem", 4096, "RAM in MB (the VM's memory size)")

@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 )
 
 // The progress log of the native-Mac work: docs/TargetMyMacProgress.log,
-// then .2.log, .3.log … (parts). Append only: an entry is never edited
+// then .2.log, .3.log â€¦ (parts). Append only: an entry is never edited
 // (append a correction), a part is never renamed or deleted; the
 // pre-commit hook runs godev progress --check. tools/progress-log.sh runs this.
 //

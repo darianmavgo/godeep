@@ -1,4 +1,4 @@
-package main
+package godev
 
 import (
 	"crypto/sha256"
@@ -65,7 +65,7 @@ func (r *Run) godeepEnv() []string {
 
 func init() {
 	add("test", "host tests: nofakes, go vet ./..., go test ./...", func(r *Run, _ []string) error {
-		if err := r.Go(nil, "run", "./tools/nofakes"); err != nil {
+		if err := r.Go(nil, "run", "./cmd/godeep", "nofakes"); err != nil {
 			return err
 		}
 		if err := r.Go(nil, "vet", "./..."); err != nil {
@@ -78,7 +78,7 @@ func init() {
 		if _, err := os.Stat(r.Path("apps/gocmd/goroot.zip")); err == nil {
 			return nil
 		}
-		return r.Go(nil, "run", "./tools/gorootzip", "-go", r.V("GODEEP_GO"), "-o", "apps/gocmd/goroot.zip")
+		return r.Go(nil, "run", "./cmd/godeep", "gorootzip", "-go", r.V("GODEEP_GO"), "-o", "apps/gocmd/goroot.zip")
 	})
 
 	add("kernel", "bin/godeep-arm64/godeep-$BOARD.elf (GOOS=godeep GOARCH=arm64)", func(r *Run, _ []string) error {
@@ -106,11 +106,11 @@ func init() {
 			return err
 		}
 		n := r.V("BOARD")
-		return r.Go(nil, "run", "./tools/mkimage", "-ram", boardOf(r).ramBase, "-o", r.imagePath(n), r.kernelPath(n))
+		return r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", boardOf(r).ramBase, "-o", r.imagePath(n), r.kernelPath(n))
 	})
 
 	add("hosted", "bin/GOOS-GOARCH/godeep for this host", func(r *Run, _ []string) error {
-		return r.Go(nil, "build", "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep-hosted")
+		return r.Go(nil, "build", "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep")
 	})
 
 	add("macapp", "run godeep as an ordinary program here (sshd on 127.0.0.1:$SSH_PORT); on macOS also bin/darwin-*/GoDeep.app and godeep.dmg", func(r *Run, _ []string) error {
@@ -150,43 +150,33 @@ func init() {
 		return buildArchPkg(r, arch)
 	})
 
-	add("gofar", "bin/GOOS-GOARCH/gofar for this host (CGO_ENABLED=0)", func(r *Run, _ []string) error {
-		return r.Go([]string{"CGO_ENABLED=0"}, "build", "-o", hostBin()+"/gofar"+exe(runtime.GOOS), "./cmd/gofar")
+	add("gooutside-dist", "static godeep binaries (with gooutside subcommand) in bin/dist with SHA256SUMS.txt", func(r *Run, _ []string) error {
+		return dist(r, []distItem{{name: "godeep", pkg: "./cmd/godeep"}}, nil)
 	})
 
-	add("gofar-all", "gofar for macOS, Windows and Linux (arm64, amd64)", func(r *Run, _ []string) error {
-		return crossBuild(r, "./cmd/gofar", []string{"darwin/arm64", "windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64"},
-			func(goos, goarch string) string { return "bin/" + goos + "-" + goarch + "/gofar" + exe(goos) }, nil)
-	})
-
-	add("gooutside-dist", "static godeep-hosted binaries (the GoOutside client) in bin/dist with SHA256SUMS.txt", func(r *Run, _ []string) error {
-		return dist(r, []distItem{{name: "godeep-hosted", pkg: "./cmd/godeep-hosted"}}, nil)
-	})
-
-	add("debug-dist", "static logrecv and godeep-hosted binaries and the Windows installer in bin/dist", func(r *Run, _ []string) error {
+	add("debug-dist", "static godeep binaries (with logrecv and gooutside subcommands) and the Windows installer in bin/dist", func(r *Run, _ []string) error {
 		return dist(r, []distItem{
-			{name: "logrecv", pkg: "./tools/logrecv"},
-			{name: "godeep-hosted", pkg: "./cmd/godeep-hosted"},
+			{name: "godeep", pkg: "./cmd/godeep"},
 		}, []string{"tools/install-windows-debug.ps1"})
 	})
 
 	add("everywhere64", "godeep for every 64-bit GOOS/GOARCH Go supports, then both bare-metal images", everywhere64)
 
 	add("logo", "every logo and icon from godeep_logo.png (tools/mklogo)", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./tools/mklogo")
+		return r.Go(nil, "run", "./cmd/godeep", "mklogo")
 	})
 	add("clipd", "macOS clipboard bridge for godeep (:5641)", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./tools/clipd")
+		return r.Go(nil, "run", "./cmd/godeep", "clipd")
 	})
 	add("logrecv", "receive godeep's real-time logs, stacks and MJPEG", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./tools/logrecv")
+		return r.Go(nil, "run", "./cmd/godeep", "logrecv")
 	})
 	gooutside := func(sub string) func(r *Run, _ []string) error {
 		return func(r *Run, _ []string) error {
 			if sub == "" {
 				sub = r.V("GOOUTSIDE_SUB")
 			}
-			args := []string{"run", "./cmd/godeep-hosted", "gooutside", r.V("GOOUTSIDE_ADDR"), sub}
+			args := []string{"run", "./cmd/godeep", "gooutside", r.V("GOOUTSIDE_ADDR"), sub}
 			if sub == "exec" {
 				cmd := r.V("CMD")
 				if cmd == "" {
@@ -202,7 +192,7 @@ func init() {
 	add("gooutside-demo", "godeep-hosted gooutside demo", gooutside("demo"))
 
 	add("linuxref", "import an Omarchy capture into testdata/linuxref and regenerate docs/mac/LinuxCoverage.md", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./tools/linuxref", "all", "-from", filepath.Join(r.V("GODEEPDATA_MNT"), "omarchy"))
+		return r.Go(nil, "run", "./cmd/godeep", "linuxref", "all", "-from", filepath.Join(r.V("GODEEPDATA_MNT"), "omarchy"))
 	})
 
 	add("omarchy-kit", "copy tools/omarchy/*.sh onto GODEEPDATA, to run from Omarchy", func(r *Run, _ []string) error {
@@ -488,7 +478,7 @@ func everywhere64(r *Run, _ []string) error {
 		}
 	}
 	cgo := r.V("CGO_ENABLED") == "1" || os.Getenv("CGO_ENABLED") == "1"
-	err = crossBuild(r, "./cmd/godeep-hosted", list, func(goos, goarch string) string {
+	err = crossBuild(r, "./cmd/godeep", list, func(goos, goarch string) string {
 		ext := exe(goos)
 		if goarch == "wasm" {
 			ext = ".wasm"
