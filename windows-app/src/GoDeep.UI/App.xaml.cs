@@ -1,4 +1,5 @@
 using System.Windows;
+using GoDeep.UI.Focus;
 using GoDeep.UI.Ipc;
 
 namespace GoDeep.UI;
@@ -10,6 +11,13 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        if (e.Args.Length >= 3 && string.Equals(e.Args[0], "--apply-focus", StringComparison.OrdinalIgnoreCase))
+        {
+            int rc = HostsAdmin.RunElevatedHelper(e.Args[1], e.Args[2]);
+            Shutdown(rc);
+            return;
+        }
 
         string? requestedPage = ParsePageArg(e.Args);
 

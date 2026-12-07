@@ -183,7 +183,9 @@ func TestFirewall(t *testing.T) {
 	res := []netip.Addr{
 		netip.MustParseAddr("172.66.0.227"), netip.MustParseAddr("::ffff:172.66.0.227"),
 		netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1"), netip.MustParseAddr("0.0.0.0"),
-		netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("fe80::1%en0"), netip.MustParseAddr("2606:4700::6810:1"),
+		netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("100.118.30.16"),
+		netip.MustParseAddr("fec0:0:0:ffff::1"),
+		netip.MustParseAddr("fe80::1%en0"), netip.MustParseAddr("2606:4700::6810:1"),
 	}
 	got := FirewallAddrs(p, res)
 	if strings.Join(got, ",") != "172.66.0.227,203.0.113.9,2606:4700::6810:1" {

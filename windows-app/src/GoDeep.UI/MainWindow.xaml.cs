@@ -1,5 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Data;
+using System.Globalization;
+using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +13,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using GoDeep.UI.Bootstrap;
+using GoDeep.UI.Focus;
 using GoDeep.UI.Ipc;
 using GoDeep.UI.Models;
 
@@ -34,6 +38,11 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ShellSession> _shells = [];
     private int _nextShellNumber = 1;
     private readonly DispatcherTimer _procTimer;
+    private bool _systemInSync = true;
+    private bool? _lastFocusActive;
+    private FocusStatusResult? _lastFocusStatus;
+    private DateTimeOffset? _lastFocusEndUtc;
+    private bool _applyingSystemHosts;
 
     public MainWindow(string? initialPage = null)
     {
@@ -135,6 +144,7 @@ public partial class MainWindow : Window
             StartDmesgStream();
 
             await LoadCatalogAsync();
+            await RefreshFocusSyncStateAsync();
 
             SetStatus(startedFresh
                 ? $"Started godeep.exe --tray (PID {ping.HostPid}) in background & connected via \\\\.\\pipe\\{GoDeepPipeClient.GetPipeName()}"
@@ -211,8 +221,27 @@ public partial class MainWindow : Window
                             PillProcs.Text = $"Procs: {snap.ProcCount}";
                             PillGoroutines.Text = $"Goroutines: {snap.Goroutines}";
                             PillHeap.Text = $"Heap: {snap.HeapBytes / (1024.0 * 1024.0):F1} MB";
-                            PillFocus.Text = snap.FocusActive ? "Focus: ON" : "Focus: Off";
-                            PillFocus.Foreground = (Brush)FindResource(snap.FocusActive ? "AccentAmberBrush" : "TextMutedBrush");
+                            UpdateFocusPill(snap.FocusActive);
+
+                            bool activeChanged = _lastFocusActive != snap.FocusActive;
+                            if (activeChanged)
+                            {
+                                _lastFocusActive = snap.FocusActive;
+                                _ = RefreshFocusOnStateChangeAsync();
+                            }
+                            else if (PageFocus.Visibility == Visibility.Visible && _lastFocusStatus?.Active == true && _lastFocusEndUtc is not null)
+                            {
+                                var rem = _lastFocusEndUtc.Value - DateTimeOffset.UtcNow;
+                                if (rem <= TimeSpan.Zero)
+                                {
+                                    _lastFocusEndUtc = null;
+                                    _ = RefreshFocusAndSettingsAsync();
+                                }
+                                else
+                                {
+                                    TxtFocusBanner.Text = $"ACTIVE until {_lastFocusStatus.EndsAt} ({(int)rem.TotalHours:D2}:{rem.Minutes:D2}:{rem.Seconds:D2} left — locked)";
+                                }
+                            }
                         });
                     }
                 }
@@ -1154,6 +1183,141 @@ public partial class MainWindow : Window
 
     // ==================== FOCUS & SETTINGS ====================
 
+    private static string FocusAppliedStampPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GoDeep", "focus-applied.txt");
+
+    private static string ReadAppliedStamp()
+    {
+        try
+        {
+            return File.Exists(FocusAppliedStampPath) ? File.ReadAllText(FocusAppliedStampPath).Trim() : "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static void WriteAppliedStamp(string stamp)
+    {
+        try
+        {
+            string? dir = Path.GetDirectoryName(FocusAppliedStampPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+            File.WriteAllText(FocusAppliedStampPath, stamp);
+        }
+        catch
+        {
+            // Best-effort local stamp persistence.
+        }
+    }
+
+    private static string ComputeAppliedStamp(FocusStatusResult fs)
+    {
+        string endsAt = fs.EndsAt ?? "";
+        string blocked = string.Join(",", (fs.BlockedHosts ?? []).OrderBy(s => s, StringComparer.Ordinal));
+        string allowed = string.Join(",", (fs.AllowedHosts ?? []).OrderBy(s => s, StringComparer.Ordinal));
+        return $"{endsAt}|{blocked}|{allowed}";
+    }
+
+    private static bool CheckSystemInSync(FocusStatusResult fs)
+    {
+        if (fs.HostsInSync == false)
+        {
+            return false;
+        }
+        FirewallStatus fw = FocusFirewall.QueryStatus();
+        if (!fs.Active)
+        {
+            return fw.RuleCount == 0;
+        }
+        bool needsFirewall = (fs.BlockedHosts ?? []).Any(h =>
+            IPAddress.TryParse(h, out _) || !FocusFirewall.FirewallExempt(h));
+        if (!needsFirewall)
+        {
+            return true;
+        }
+        return fw.RuleCount > 0
+            && string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal);
+    }
+
+    private void UpdateFocusPill(bool focusActive)
+    {
+        if (!_systemInSync)
+        {
+            PillFocus.Text = "Focus: Needs Admin";
+            PillFocus.Foreground = (Brush)FindResource("AccentAmberBrush");
+        }
+        else if (focusActive)
+        {
+            PillFocus.Text = "Focus: ON";
+            PillFocus.Foreground = (Brush)FindResource("AccentAmberBrush");
+        }
+        else
+        {
+            PillFocus.Text = "Focus: Off";
+            PillFocus.Foreground = (Brush)FindResource("TextMutedBrush");
+        }
+    }
+
+    private void UpdateFocusSyncUi(FocusStatusResult? fs)
+    {
+        _systemInSync = fs is null || CheckSystemInSync(fs);
+        UpdateFocusPill(fs?.Active ?? (_lastFocusActive ?? false));
+
+        if (fs is null || _systemInSync)
+        {
+            BorderFocusSyncBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        BorderFocusSyncBanner.Visibility = Visibility.Visible;
+        if (fs.Active)
+        {
+            TxtFocusSyncBanner.Text = "Chrome, Edge and other apps aren't blocked yet: hosts and Windows Defender Firewall need Administrator approval.";
+            BtnFocusApplySystem.Content = "Block in All Apps (Admin)...";
+        }
+        else
+        {
+            TxtFocusSyncBanner.Text = "The block has ended, but Windows hosts or Focus firewall rules are still present.";
+            BtnFocusApplySystem.Content = "Remove Block from Hosts & Firewall (Admin)...";
+        }
+    }
+
+    private async Task RefreshFocusSyncStateAsync()
+    {
+        if (_client is null) return;
+        try
+        {
+            var fs = await _client.CallAsync<FocusStatusResult>("focus.status");
+            _lastFocusStatus = fs;
+            _lastFocusActive = fs.Active;
+            _lastFocusEndUtc = fs.Active
+                ? DateTimeOffset.UtcNow.AddSeconds(Math.Max(0, fs.RemainingSec))
+                : null;
+            UpdateFocusSyncUi(fs);
+        }
+        catch
+        {
+            // Ignore transient IPC errors during refresh.
+        }
+    }
+
+    private async Task RefreshFocusOnStateChangeAsync()
+    {
+        if (PageFocus.Visibility == Visibility.Visible)
+        {
+            await RefreshFocusAndSettingsAsync();
+        }
+        else
+        {
+            await RefreshFocusSyncStateAsync();
+        }
+    }
+
     private async Task RefreshFocusAndSettingsAsync()
     {
         if (_client is null) return;
@@ -1178,14 +1342,18 @@ public partial class MainWindow : Window
 
     private void RenderFocusStatus(FocusStatusResult fs)
     {
+        _lastFocusStatus = fs;
+        _lastFocusActive = fs.Active;
         if (fs.Active)
         {
             var rem = TimeSpan.FromSeconds(Math.Max(0, fs.RemainingSec));
+            _lastFocusEndUtc = DateTimeOffset.UtcNow.Add(rem);
             TxtFocusBanner.Text = $"ACTIVE until {fs.EndsAt} ({(int)rem.TotalHours:D2}:{rem.Minutes:D2}:{rem.Seconds:D2} left — locked)";
             TxtFocusBanner.Foreground = (Brush)FindResource("AccentAmberBrush");
         }
         else
         {
+            _lastFocusEndUtc = null;
             TxtFocusBanner.Text = "Inactive — add distraction hosts and start a timer";
             TxtFocusBanner.Foreground = (Brush)FindResource("AccentCyanBrush");
         }
@@ -1194,6 +1362,70 @@ public partial class MainWindow : Window
             : $"{fs.HostNote} · {fs.SyncNote}";
         LstBlockedHosts.ItemsSource = fs.BlockedHosts ?? [];
         LstAllowedHosts.ItemsSource = fs.AllowedHosts ?? [];
+        UpdateFocusSyncUi(fs);
+    }
+
+    private async Task<(string Message, bool Ok)?> ApplySystemHostsAsync()
+    {
+        if (_client is null || _applyingSystemHosts) return null;
+        _applyingSystemHosts = true;
+        BtnFocusApplySystem.IsEnabled = false;
+        try
+        {
+            var hf = await _client.CallAsync<FocusHostsResult>("focus.hosts");
+            var st = await _client.CallAsync<FocusStatusResult>("focus.status");
+            if (CheckSystemInSync(st))
+            {
+                UpdateFocusSyncUi(st);
+                return null;
+            }
+            if (!string.Equals(Path.GetFullPath(hf.Path), Path.GetFullPath(HostsFile.Path), StringComparison.OrdinalIgnoreCase))
+            {
+                return ($"godeep asked to write {hf.Path}, not {HostsFile.Path}", false);
+            }
+
+            DateTimeOffset? endsAt = null;
+            if (!string.IsNullOrWhiteSpace(hf.EndsAt)
+                && DateTimeOffset.TryParse(hf.EndsAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedEnd))
+            {
+                endsAt = parsedEnd;
+            }
+            else if (st.Active)
+            {
+                endsAt = DateTimeOffset.UtcNow.AddSeconds(Math.Max(1, st.RemainingSec));
+            }
+
+            AppliedResult applied = await HostsAdmin.ApplyAsync(hf, st.Active ? endsAt : null);
+            WriteAppliedStamp(st.Active ? ComputeAppliedStamp(st) : "");
+            await RefreshFocusSyncStateAsync();
+
+            if (!st.Active || (applied.Names == 0 && applied.Addrs == 0))
+            {
+                return ("Block ended for the whole PC: hosts cleared and Windows Firewall rules removed", true);
+            }
+
+            string msg = $"Blocked in all Windows apps: {applied.Addrs} addresses in Windows Firewall ({applied.RuleCount} rules), {applied.Names} names in hosts";
+            var exemptShown = applied.Exempt.Where(e => !e.StartsWith("www.", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (exemptShown.Count > 0)
+            {
+                msg += $" · {string.Join(", ", exemptShown)} hosts-only (shares Google's servers)";
+            }
+            if (!applied.FirewallEnabled)
+            {
+                msg += " (warning: Windows Defender Firewall is disabled on the active network profile)";
+            }
+            return (msg, true);
+        }
+        catch (Exception ex)
+        {
+            await RefreshFocusSyncStateAsync();
+            return (ex.Message, false);
+        }
+        finally
+        {
+            BtnFocusApplySystem.IsEnabled = true;
+            _applyingSystemHosts = false;
+        }
     }
 
     // Quick-block buttons from this target's focus_presets row of
@@ -1236,9 +1468,32 @@ public partial class MainWindow : Window
         try
         {
             var fs = await _client.CallAsync<FocusStatusResult>("focus.action", p);
+            var parts = new List<string>();
+            string actionSummary = FocusSummary(p.Action, fs);
+            if (!string.IsNullOrEmpty(actionSummary))
+            {
+                parts.Add(actionSummary);
+            }
+
+            bool applyFailed = false;
+            if (!CheckSystemInSync(fs))
+            {
+                fs.SyncNote = null;
+                var sys = await ApplySystemHostsAsync();
+                if (sys is not null)
+                {
+                    parts.Add(sys.Value.Message);
+                    applyFailed = !sys.Value.Ok;
+                    if (sys.Value.Ok)
+                    {
+                        fs = await _client.CallAsync<FocusStatusResult>("focus.status");
+                    }
+                }
+            }
+
             RenderFocusStatus(fs);
-            TxtFocusResult.Text = FocusSummary(p.Action, fs);
-            TxtFocusResult.Foreground = (Brush)FindResource("AccentCyanBrush");
+            TxtFocusResult.Text = string.Join(" · ", parts);
+            TxtFocusResult.Foreground = (Brush)FindResource(applyFailed ? "AccentAmberBrush" : "AccentCyanBrush");
             if (p.Action is "block" or "unblock") await FillFocusPresetsAsync(fs);
             return true;
         }
@@ -1249,6 +1504,18 @@ public partial class MainWindow : Window
             SetStatus($"Focus: {ex.Message}");
             return false;
         }
+    }
+
+    private async void BtnFocusApplySystem_Click(object sender, RoutedEventArgs e)
+    {
+        var sys = await ApplySystemHostsAsync();
+        if (sys is not null)
+        {
+            TxtFocusResult.Text = sys.Value.Message;
+            TxtFocusResult.Foreground = (Brush)FindResource(sys.Value.Ok ? "AccentCyanBrush" : "AccentAmberBrush");
+            SetStatus(sys.Value.Message);
+        }
+        await RefreshFocusAndSettingsAsync();
     }
 
     private static string FocusSummary(string action, FocusStatusResult fs)

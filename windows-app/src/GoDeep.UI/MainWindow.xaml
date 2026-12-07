@@ -622,6 +622,30 @@
                                 <WrapPanel x:Name="PnlFocusPresets">
                                     <TextBlock Text="Quick block:" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,4" />
                                 </WrapPanel>
+                                <Border x:Name="BorderFocusSyncBanner"
+                                        Visibility="Collapsed"
+                                        Background="#2A2215"
+                                        BorderBrush="#8C6A2E"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,8"
+                                        Margin="0,6,0,2">
+                                    <DockPanel>
+                                        <Button x:Name="BtnFocusApplySystem"
+                                                DockPanel.Dock="Right"
+                                                Content="Block in All Apps (Admin)..."
+                                                Style="{StaticResource PrimaryButton}"
+                                                Margin="10,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Click="BtnFocusApplySystem_Click" />
+                                        <TextBlock x:Name="TxtFocusSyncBanner"
+                                                   Text="Chrome, Edge and other apps aren't blocked yet: hosts and Windows Firewall need Administrator approval."
+                                                   FontSize="12"
+                                                   Foreground="{StaticResource AccentAmberBrush}"
+                                                   TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Border>
                                 <TextBlock x:Name="TxtFocusResult" Text="" FontSize="11.5" FontFamily="{StaticResource MonoFont}" Foreground="{StaticResource AccentCyanBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                             </StackPanel>
 

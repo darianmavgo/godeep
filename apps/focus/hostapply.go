@@ -100,11 +100,12 @@ func PlanHosts(p Policy) (HostsFile, error) {
 
 // PlanFirewall resolves the policy's blocked names, as SelfControl does
 // when a block starts, and returns the
-// addresses pf should refuse and the names kept out (FirewallExempt).
-// Only macOS has a firewall half (GoDeep.app loads it into PFAnchor);
-// elsewhere the hosts file holds and this returns nothing.
+// addresses the host firewall should refuse and the names kept out (FirewallExempt).
+// Supported on macOS (GoDeep.app loads it into PFAnchor) and Windows (GoDeepUI.exe
+// loads it into Windows Defender Firewall); elsewhere the hosts file holds and
+// this returns nothing.
 func PlanFirewall(ctx context.Context, p Policy) (addrs, exempt []string) {
-	if runtime.GOOS != "darwin" || !p.Active {
+	if (runtime.GOOS != "darwin" && runtime.GOOS != "windows") || !p.Active {
 		return nil, nil
 	}
 	names, exempt := FirewallNames(p)

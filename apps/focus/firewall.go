@@ -52,8 +52,13 @@ func FirewallNames(p Policy) (names, exempt []string) {
 // FirewallAddrs is the sorted, distinct addresses pf should refuse:
 // the policy's own address entries and the resolved ones, less any that
 // would cut this computer off from itself or its network (loopback,
-// unspecified, private, link-local, multicast): a hosts-file sinkhole
-// coming back from the resolver is one of those.
+// unspecified, private, CGNAT, link-local, site-local, multicast): a hosts-file
+// sinkhole coming back from the resolver is one of those.
+var (
+	cgnatPrefix       = netip.MustParsePrefix("100.64.0.0/10")
+	siteLocalV6Prefix = netip.MustParsePrefix("fec0::/10")
+)
+
 func FirewallAddrs(p Policy, resolved []netip.Addr) []string {
 	all := append([]netip.Addr(nil), resolved...)
 	for _, s := range AddressBlocks(p) {
@@ -66,6 +71,7 @@ func FirewallAddrs(p Policy, resolved []netip.Addr) []string {
 	for _, a := range all {
 		a = a.Unmap().WithZone("")
 		if !a.IsValid() || a.IsLoopback() || a.IsUnspecified() || a.IsPrivate() ||
+			cgnatPrefix.Contains(a) || siteLocalV6Prefix.Contains(a) ||
 			a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsInterfaceLocalMulticast() || seen[a] {
 			continue
 		}

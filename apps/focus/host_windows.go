@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 )
 
 func hostsPath() string {
@@ -23,7 +24,9 @@ func flushDNS(ctx context.Context) string {
 		root = `C:\Windows`
 	}
 	ipconfig := filepath.Join(root, "System32", "ipconfig.exe")
-	if exec.CommandContext(ctx, ipconfig, "/flushdns").Run() != nil {
+	cmd := exec.CommandContext(ctx, ipconfig, "/flushdns")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if cmd.Run() != nil {
 		return ""
 	}
 	return "; dns cache flushed"

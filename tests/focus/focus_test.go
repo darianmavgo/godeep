@@ -168,11 +168,11 @@ func TestBlockedSitesCantConnect(t *testing.T) {
 			continue
 		}
 		why := ""
-		if runtime.GOOS == "darwin" {
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 			if focus.FirewallExempt(n) {
-				why = " (kept out of the firewall: it shares Google's servers; macOS's resolver ignores /etc/hosts for it)"
+				why = " (kept out of the firewall: it shares Google's servers; only the hosts file blocks it)"
 			} else {
-				why = " (the firewall half isn't in force: GoDeep's Focus page, Block in All Apps…)"
+				why = " (the firewall half isn't in force: open GoDeep's Focus page and apply Administrator block)"
 			}
 		}
 		t.Errorf("%s:443 connected to %s: the site is reachable%s", n, remote, why)

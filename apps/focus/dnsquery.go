@@ -3,14 +3,12 @@
 package focus
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"net"
 	"net/netip"
-	"os"
 	"strings"
 	"time"
 
@@ -20,27 +18,30 @@ import (
 // The firewall needs what DNS says a blocked name is, not what the hosts
 // file says: once the block's own section is in force every resolver
 // (Go's, and macOS's when it honors the file) answers with its sinkholes,
-// and pf would get nothing to refuse. SelfControl dodges this by resolving
-// before it writes /etc/hosts; godeep re-plans on every apply, so it asks
-// the network's DNS servers directly.
+// and the firewall would get nothing to refuse. SelfControl dodges this by
+// resolving before it writes the hosts file; godeep re-plans on every apply,
+// so it asks the network's DNS servers directly.
 
-// dnsServers reads the nameservers from resolv.conf (macOS keeps
-// /etc/resolv.conf in step with the current network).
-func dnsServers() []string {
-	f, err := os.Open("/etc/resolv.conf")
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var out []string
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		fs := strings.Fields(sc.Text())
-		if len(fs) >= 2 && fs[0] == "nameserver" {
-			if a, err := netip.ParseAddr(fs[1]); err == nil {
-				out = append(out, netip.AddrPortFrom(a, 53).String())
-			}
+var winSiteLocalDNS = netip.MustParsePrefix("fec0::/10")
+
+// parseDNSServerList extracts valid, usable DNS server IP addresses from a
+// whitespace-, comma-, or semicolon-separated list, filtering out unspecified
+// addresses and deprecated Windows IPv6 site-local DNS placeholders (fec0::/10).
+func parseDNSServerList(raw string) []netip.Addr {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ',' || r == ';' || r == '\r' || r == '\n'
+	})
+	var out []netip.Addr
+	for _, f := range fields {
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			continue
 		}
+		a = a.Unmap().WithZone("")
+		if !a.IsValid() || a.IsUnspecified() || winSiteLocalDNS.Contains(a) {
+			continue
+		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -48,7 +49,7 @@ func dnsServers() []string {
 // lookupDNS asks the first nameserver that answers for name's A and AAAA
 // records, following CNAMEs within the answer.
 func lookupDNS(ctx context.Context, servers []string, name string) ([]netip.Addr, error) {
-	var lastErr error = errors.New("no DNS server in /etc/resolv.conf")
+	var lastErr error = errors.New("no DNS server configured")
 	for _, srv := range servers {
 		var out []netip.Addr
 		ok := false

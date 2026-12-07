@@ -1091,6 +1091,9 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 			res.SyncNote = msg
 		}
 		res.HostNote = focus.HostNote()
+		if hf, herr := focus.PlanHosts(pol); herr == nil {
+			res.HostsInSync = &hf.InSync
+		}
 	}
 	res.Changed, res.Rejected = changed, rejected
 	return res, nil

@@ -302,9 +302,9 @@ type FocusHostsResult struct {
 	Names   []string `json:"names"`
 	// Cleared is the file without godeep's section, for the end of the block.
 	Cleared string `json:"cleared,omitempty"`
-	// macOS: the firewall half of the block (apps/focus firewall.go).
-	// Firewall is the addresses pf refuses, resolved now; FirewallExempt
-	// the names left to the hosts file; EndsAt when the block ends
+	// macOS and Windows: the firewall half of the block (apps/focus firewall.go).
+	// Firewall is the addresses pf / Windows Defender Firewall refuses, resolved now;
+	// FirewallExempt the names left to the hosts file; EndsAt when the block ends
 	// (RFC 3339), for the app's end-of-block cleanup.
 	Firewall       []string `json:"firewall,omitempty"`
 	FirewallExempt []string `json:"firewall_exempt,omitempty"`

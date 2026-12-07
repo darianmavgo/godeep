@@ -468,6 +468,37 @@ public sealed class FocusStatusResult
     /// <summary>The sites refused, each "site: reason".</summary>
     [JsonPropertyName("rejected")]
     public List<string>? Rejected { get; set; }
+
+    /// <summary>Hosted only: whether the system hosts file already matches the policy.</summary>
+    [JsonPropertyName("hosts_in_sync")]
+    public bool? HostsInSync { get; set; }
+}
+
+public sealed class FocusHostsResult
+{
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = "";
+
+    [JsonPropertyName("content")]
+    public string Content { get; set; } = "";
+
+    [JsonPropertyName("in_sync")]
+    public bool InSync { get; set; }
+
+    [JsonPropertyName("names")]
+    public List<string>? Names { get; set; }
+
+    [JsonPropertyName("cleared")]
+    public string? Cleared { get; set; }
+
+    [JsonPropertyName("firewall")]
+    public List<string>? Firewall { get; set; }
+
+    [JsonPropertyName("firewall_exempt")]
+    public List<string>? FirewallExempt { get; set; }
+
+    [JsonPropertyName("ends_at")]
+    public string? EndsAt { get; set; }
 }
 
 /// <summary>ui.target: one target's column of godeep.db's ui_targets (pkg/uitarget).</summary>

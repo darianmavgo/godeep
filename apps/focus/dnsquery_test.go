@@ -44,3 +44,17 @@ func TestAnswerAddrs(t *testing.T) {
 		t.Fatalf("answers: %v", got)
 	}
 }
+
+func TestParseDNSServerList(t *testing.T) {
+	raw := "192.168.1.1, 1.1.1.1; 0.0.0.0 :: fec0:0:0:ffff::1 fec0:0:0:ffff::2 2606:4700:4700::1111 not-an-ip ::ffff:8.8.8.8"
+	got := parseDNSServerList(raw)
+	want := []string{"192.168.1.1", "1.1.1.1", "2606:4700:4700::1111", "8.8.8.8"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i].String() != want[i] {
+			t.Fatalf("got[%d] = %s, want %s", i, got[i], want[i])
+		}
+	}
+}
