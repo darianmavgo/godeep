@@ -193,7 +193,7 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 						return err
 					}
-					if errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "broken pipe") {
+					if isClosedPipeErr(err) {
 						return nil
 					}
 					var se statusErr
@@ -222,7 +222,7 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 						return err
 					}
-					if errors.Is(err, io.ErrClosedPipe) || strings.Contains(err.Error(), "broken pipe") {
+					if isClosedPipeErr(err) {
 						return nil
 					}
 					var se statusErr
@@ -240,11 +240,29 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 	}
 }
 
+func isClosedPipeErr(err error) bool {
+	if errors.Is(err, io.ErrClosedPipe) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "pipe has been ended") ||
+		strings.Contains(msg, "pipe is being closed")
+}
+
 // resolveShellPath resolves either a VOLUME:PATH string or a POSIX path
 // (absolute like "/GODEEPDATA/godeep" or relative to env.Cwd) into a volume
 // name and an io/fs path. When the target is the virtual root "/", isRoot is
 // true.
 func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err error) {
+	p = strings.ReplaceAll(p, "\\", "/")
+	// Strip host Windows drive prefix (e.g. "C:/Volumes/...") if mvdan's filepath.Abs added one.
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && (len(p) == 2 || p[2] == '/') {
+		p = p[2:]
+		if p == "" {
+			p = "/"
+		}
+	}
 	if i := strings.IndexByte(p, ':'); i >= 0 {
 		// mvdan's absPath prepends cwd ("/" or "/GODEEPDATA/") to VOLUME:PATH
 		// because it doesn't start with '/'. Strip any directory prefix before
@@ -259,7 +277,10 @@ func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err erro
 		p = "."
 	}
 	if !strings.HasPrefix(p, "/") {
-		cwd := env.Cwd
+		cwd := strings.ReplaceAll(env.Cwd, "\\", "/")
+		if len(cwd) >= 2 && cwd[1] == ':' && ((cwd[0] >= 'A' && cwd[0] <= 'Z') || (cwd[0] >= 'a' && cwd[0] <= 'z')) {
+			cwd = cwd[2:]
+		}
 		if cwd == "" {
 			cwd = "/"
 		}

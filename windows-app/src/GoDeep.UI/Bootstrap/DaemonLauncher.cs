@@ -60,28 +60,45 @@ public static class DaemonLauncher
 
     public static string LocateDaemonExecutable()
     {
-        string baseDir = AppContext.BaseDirectory;
-
-        // 1. Installed / published side-by-side in the same folder (bin/windows-amd64 or %LOCALAPPDATA%\Programs\GoDeep).
-        string sideBySide = Path.Combine(baseDir, "godeep.exe");
-        if (File.Exists(sideBySide))
+        // IMPORTANT: In PublishSingleFile builds with native extraction, AppContext.BaseDirectory
+        // points to %TEMP%\.net\... whereas Environment.ProcessPath points to the real GoDeepUI.exe!
+        var searchRoots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))
         {
-            return sideBySide;
+            string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+            if (!string.IsNullOrWhiteSpace(exeDir))
+            {
+                searchRoots.Add(exeDir);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(AppContext.BaseDirectory))
+        {
+            searchRoots.Add(AppContext.BaseDirectory);
         }
 
-        // 2. Developer run (`dotnet run` inside windows-app/src/GoDeep.UI/bin/...): walk up to repo root -> bin/windows-<arch>/godeep.exe.
-        DirectoryInfo? dir = new DirectoryInfo(baseDir);
-        while (dir is not null)
+        foreach (string root in searchRoots.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            foreach (string arch in new[] { "windows-amd64", "windows-arm64" })
+            // 1. Installed / published side-by-side in the same folder.
+            string sideBySide = Path.Combine(root, "godeep.exe");
+            if (File.Exists(sideBySide))
             {
-                string candidate = Path.Combine(dir.FullName, "bin", arch, "godeep.exe");
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
+                return sideBySide;
             }
-            dir = dir.Parent;
+
+            // 2. Developer run: walk up to repo root -> bin/windows-<arch>/godeep.exe.
+            DirectoryInfo? dir = new DirectoryInfo(root);
+            while (dir is not null)
+            {
+                foreach (string arch in new[] { "windows-amd64", "windows-arm64" })
+                {
+                    string candidate = Path.Combine(dir.FullName, "bin", arch, "godeep.exe");
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                }
+                dir = dir.Parent;
+            }
         }
 
         throw new FileNotFoundException(
