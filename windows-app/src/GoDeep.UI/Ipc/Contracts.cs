@@ -454,6 +454,12 @@ public sealed class FocusStatusResult
 
     [JsonPropertyName("allowed_hosts")]
     public List<string>? AllowedHosts { get; set; }
+
+    [JsonPropertyName("host_note")]
+    public string? HostNote { get; set; }
+
+    [JsonPropertyName("sync_note")]
+    public string? SyncNote { get; set; }
 }
 
 public sealed class FocusActionParams

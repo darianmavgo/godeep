@@ -211,6 +211,8 @@ public partial class MainWindow : Window
                             PillProcs.Text = $"Procs: {snap.ProcCount}";
                             PillGoroutines.Text = $"Goroutines: {snap.Goroutines}";
                             PillHeap.Text = $"Heap: {snap.HeapBytes / (1024.0 * 1024.0):F1} MB";
+                            PillFocus.Text = snap.FocusActive ? "Focus: ON" : "Focus: Off";
+                            PillFocus.Foreground = (Brush)FindResource(snap.FocusActive ? "AccentAmberBrush" : "TextMutedBrush");
                         });
                     }
                 }
@@ -602,6 +604,8 @@ public partial class MainWindow : Window
         Clipboard.SetText(TxtRunnerOutput.Text ?? "");
         SetStatus("Copied command output to Windows clipboard.");
     }
+
+    private void BtnPillFocus_Click(object sender, RoutedEventArgs e) => SwitchToPage("focus");
 
     private void QuickCardShell_Click(object sender, RoutedEventArgs e) => SwitchToPage("shell");
     private void QuickCardFiles_Click(object sender, RoutedEventArgs e) => SwitchToPage("files");
@@ -1172,10 +1176,22 @@ public partial class MainWindow : Window
 
     private void RenderFocusStatus(FocusStatusResult fs)
     {
-        TxtFocusBanner.Text = fs.Active
-            ? $"ACTIVE until {fs.EndsAt} ({fs.RemainingSec / 60}m left — locked)"
-            : "Inactive — add distraction hosts and start a timer";
+        if (fs.Active)
+        {
+            var rem = TimeSpan.FromSeconds(Math.Max(0, fs.RemainingSec));
+            TxtFocusBanner.Text = $"ACTIVE until {fs.EndsAt} ({(int)rem.TotalHours:D2}:{rem.Minutes:D2}:{rem.Seconds:D2} left — locked)";
+            TxtFocusBanner.Foreground = (Brush)FindResource("AccentAmberBrush");
+        }
+        else
+        {
+            TxtFocusBanner.Text = "Inactive — add distraction hosts and start a timer";
+            TxtFocusBanner.Foreground = (Brush)FindResource("AccentCyanBrush");
+        }
+        TxtFocusHostNote.Text = string.IsNullOrWhiteSpace(fs.SyncNote)
+            ? (fs.HostNote ?? "")
+            : $"{fs.HostNote} · {fs.SyncNote}";
         LstBlockedHosts.ItemsSource = fs.BlockedHosts ?? [];
+        LstAllowedHosts.ItemsSource = fs.AllowedHosts ?? [];
     }
 
     private async Task RunFocusActionAsync(FocusActionParams p)
@@ -1201,6 +1217,21 @@ public partial class MainWindow : Window
     private async void BtnFocus2h_Click(object sender, RoutedEventArgs e) =>
         await RunFocusActionAsync(new FocusActionParams { Action = "start", Spec = "2h" });
 
+    private async void BtnFocusCustom_Click(object sender, RoutedEventArgs e)
+    {
+        string spec = TxtFocusCustomSpec.Text.Trim();
+        if (string.IsNullOrEmpty(spec)) return;
+        await RunFocusActionAsync(new FocusActionParams { Action = "start", Spec = spec });
+    }
+
+    private async void BtnFocusPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string host && !string.IsNullOrEmpty(host))
+        {
+            await RunFocusActionAsync(new FocusActionParams { Action = "block", Hosts = [host] });
+        }
+    }
+
     private async void BtnFocusStop_Click(object sender, RoutedEventArgs e) =>
         await RunFocusActionAsync(new FocusActionParams { Action = "stop" });
 
@@ -1212,10 +1243,25 @@ public partial class MainWindow : Window
         await RunFocusActionAsync(new FocusActionParams { Action = "block", Hosts = [h] });
     }
 
+    private async void BtnFocusAddAllow_Click(object sender, RoutedEventArgs e)
+    {
+        string h = TxtFocusHost.Text.Trim();
+        if (string.IsNullOrEmpty(h)) return;
+        TxtFocusHost.Clear();
+        await RunFocusActionAsync(new FocusActionParams { Action = "allow", Hosts = [h] });
+    }
+
     private async void BtnFocusRemoveBlock_Click(object sender, RoutedEventArgs e)
     {
-        if (LstBlockedHosts.SelectedItem is not string h) return;
-        await RunFocusActionAsync(new FocusActionParams { Action = "unblock", Hosts = [h] });
+        if (LstBlockedHosts.SelectedItem is string blocked)
+        {
+            await RunFocusActionAsync(new FocusActionParams { Action = "unblock", Hosts = [blocked] });
+            return;
+        }
+        if (LstAllowedHosts.SelectedItem is string allowed)
+        {
+            await RunFocusActionAsync(new FocusActionParams { Action = "unallow", Hosts = [allowed] });
+        }
     }
 
     private async void BtnRefreshSettings_Click(object sender, RoutedEventArgs e) =>

@@ -976,6 +976,7 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 		Active:       active,
 		BlockedHosts: pol.Block,
 		AllowedHosts: pol.Allow,
+		HostNote:     focus.HostNote(),
 	}
 	if active {
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
@@ -1030,7 +1031,19 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 	default:
 		return hostipc.FocusStatusResult{}, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
-	return s.focusStatus(ctx)
+	res, err := s.focusStatus(ctx)
+	if err != nil {
+		return hostipc.FocusStatusResult{}, err
+	}
+	if pol, lerr := focus.Load(ctx, st); lerr == nil {
+		if msg, serr := focus.SyncHost(ctx, pol); serr != nil {
+			res.SyncNote = serr.Error()
+		} else if msg != "" {
+			res.SyncNote = msg
+		}
+		res.HostNote = focus.HostNote()
+	}
+	return res, nil
 }
 
 func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, error) {

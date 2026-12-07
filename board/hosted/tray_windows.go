@@ -77,6 +77,7 @@ const (
 	cmdOpenShell = 1002
 	cmdOpenSQL   = 1003
 	cmdOpenFiles = 1004
+	cmdOpenFocus = 1005
 	cmdQuit      = 1099
 )
 
@@ -347,6 +348,7 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	appendItem(cmdOpenShell, "Open Shell Terminal")
 	appendItem(cmdOpenSQL, "Open GoTable (SQLite)")
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
+	appendItem(cmdOpenFocus, "Open Focus Blocker")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	appendItem(cmdQuit, "Quit GoDeep")
 
@@ -374,6 +376,8 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 		t.openOrActivateUI("sql")
 	case cmdOpenFiles:
 		t.openOrActivateUI("files")
+	case cmdOpenFocus:
+		t.openOrActivateUI("focus")
 	case cmdQuit:
 		if t.onQuit != nil {
 			t.onQuit()

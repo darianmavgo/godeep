@@ -1,0 +1,5 @@
+my geekiest idea yet: go binaries already have the go runtime baked into them. can my go kernel load an existing third party go binary and run the binary using the existing, already running runtime instead of the runtime baked into the go binary?
+
+See if I can build existing apps as shared library and use them with my existing runtime
+2. The Official Go Route (-buildmode=shared / plugin)
+Go actually has a built-in mechanism for sharing one runtime across multiple binaries. If a binary is compiled with -buildmode=plugin or -linkshared against a shared libstd.so, it omits its own runtime and dynamically links against the host's runtime—automatically doing the addmoduledata and type-deduplication dance for you. The catch is that it still requires the third-party binary to be compiled specifically for your kernel's exact Go version and build flags.

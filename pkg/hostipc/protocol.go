@@ -278,6 +278,8 @@ type FocusStatusResult struct {
 	RemainingSec int64    `json:"remaining_sec"`
 	BlockedHosts []string `json:"blocked_hosts"`
 	AllowedHosts []string `json:"allowed_hosts"`
+	HostNote     string   `json:"host_note,omitempty"`
+	SyncNote     string   `json:"sync_note,omitempty"`
 }
 
 type FocusActionParams struct {
