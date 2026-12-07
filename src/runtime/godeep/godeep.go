@@ -54,6 +54,11 @@ var (
 	// ran less than 1 ms ago.
 	Retake func()
 
+	// Env, if set, is the runtime's environment (os.Environ at start),
+	// read once in schedinit after the heap exists: GODEBUG and
+	// GOTRACEBACK there take effect as on any other OS.
+	Env func() []string
+
 	// Executable code memory hooks (backed by a board NormalExec pool + I-cache sync).
 	AllocExec   func(size int) ([]byte, error)
 	ProtectExec func(b []byte) error

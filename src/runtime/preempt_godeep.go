@@ -92,6 +92,7 @@ func godeepRetake() {
 	}
 	godeepRetakeLast.Store(now)
 	if !sched.gcwaiting.Load() {
+		godeepRetakes.Add(1)
 		ps := allp
 		for i := 0; i < len(ps); i++ {
 			pp := ps[i]
@@ -128,6 +129,7 @@ func godeepPreemptOne(pp *p) {
 	gp.preempt = true
 	gp.stackguard0 = stackPreempt
 	pp.preempt = true
+	godeepPreempts.Add(1)
 	if godeep.Preempt != nil && mp.signalPending.CompareAndSwap(0, 1) {
 		godeep.Preempt(mp.procid)
 	}

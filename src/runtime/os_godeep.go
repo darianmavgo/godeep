@@ -39,7 +39,13 @@ func CallOnG0(func())
 type sigset struct{}
 type gsignalStack struct{}
 
-func goenvs()                        {}
+// goenvs takes the environment from the board (godeep.Env), so GODEBUG
+// and GOTRACEBACK can come from the boot arguments.
+func goenvs() {
+	if godeep.Env != nil {
+		envs = godeep.Env()
+	}
+}
 func sigsave(p *sigset)              {}
 func msigrestore(sigmask sigset)     {}
 func clearSignalHandlers()           {}
@@ -86,6 +92,9 @@ func osinit() {
 	physPageSize = 4096
 	numCPUStartup = 1
 	godeep.Retake = godeepRetake
+	godeep.SchedSnapshot = godeepSchedSnapshot
+	godeep.FuncName = godeepFuncName
+	godeep.WaitReason = godeepWaitReason
 
 	if godeep.Bloc != 0 {
 		bloc = godeep.Bloc
