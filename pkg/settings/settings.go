@@ -74,6 +74,7 @@ const (
 	FocusBlock     = "focus.block"     // key: host name; value: the same name. Shell: focus block
 	FocusAllow     = "focus.allow"     // key: host name that stays reachable while a block is on
 	FocusSession   = "focus.session"   // key current: when the block started and when it ends
+	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -168,6 +169,20 @@ var migrations = []string{
 			json_extract(value, '$.end') AS end,
 			updated
 		FROM settings WHERE ns = 'focus.session' AND key = 'current';`,
+	// 6: what each native UI app (windows-app, linux-app, mac-app) is
+	// handed: one row per field, one column per target it runs on
+	// (pkg/uitarget, docs/os/NativeUIDuplication.md).
+	`DROP VIEW IF EXISTS ui_targets;
+	CREATE VIEW ui_targets AS
+		SELECT key AS field,
+			json_extract(value, '$.windows_amd64') AS windows_amd64,
+			json_extract(value, '$.windows_arm64') AS windows_arm64,
+			json_extract(value, '$.linux_amd64') AS linux_amd64,
+			json_extract(value, '$.linux_arm64') AS linux_arm64,
+			json_extract(value, '$.darwin_amd64') AS darwin_amd64,
+			json_extract(value, '$.darwin_arm64') AS darwin_arm64,
+			updated
+		FROM settings WHERE ns = 'ui.target';`,
 }
 
 // SchemaVersion is the user_version this godeep writes.
@@ -383,6 +398,22 @@ func (s *Store) PutAll(ctx context.Context, ns string, items map[string]any) err
 	}
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		return put(db, ns, enc, true)
+	})
+}
+
+// PutDefaults stores the items of ns that aren't there yet, in one
+// transaction; keys already present (perhaps edited) keep their values.
+func (s *Store) PutDefaults(ctx context.Context, ns string, items map[string]any) error {
+	enc := make(map[string][]byte, len(items))
+	for k, v := range items {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		enc[k] = b
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return put(db, ns, enc, false)
 	})
 }
 

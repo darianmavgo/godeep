@@ -8,7 +8,7 @@ Rectangle {
     color: Qt.rgba(0, 0, 0, 0.72)
 
     readonly property var shortcuts: [
-        ["Ctrl+1 … Ctrl+4", qsTr("Hub, Shell, Processes, Kernel Log")],
+        ["Ctrl+1 … Ctrl+5", qsTr("Hub, Shell, Processes, Kernel Log, Focus")],
         ["Ctrl+T", qsTr("New shell")],
         ["Ctrl+W", qsTr("Close shell")],
         ["Ctrl+PgUp / Ctrl+PgDown", qsTr("Previous / next shell")],

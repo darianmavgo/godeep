@@ -308,6 +308,8 @@ struct FocusPage: View {
     @State private var host = ""
     @State private var spec = "25m"
     @State private var error: String?
+    @State private var message: String?
+    @FocusState private var siteFocused: Bool
 
     var body: some View {
         let g = app.grid("focus.hosts")
@@ -321,36 +323,118 @@ struct FocusPage: View {
                 Button(status?.active == true ? "Stop" : "Start") {
                     act(FocusActionParams(action: status?.active == true ? "stop" : "start", spec: spec), g)
                 }
-                Divider().frame(height: 16)
-                TextField("host", text: $host).frame(width: 160)
-                Button("Block") { act(FocusActionParams(action: "block", hosts: [host]), g) }.disabled(host.isEmpty)
-                Button("Allow") { act(FocusActionParams(action: "allow", hosts: [host]), g) }.disabled(host.isEmpty)
             }
             .padding(10)
             .background(Color.gdHead)
-            if let error { Text(error).foregroundStyle(Color.gdError).font(.system(size: 11)).padding(6) }
+            // Add sites: type or paste one or many (cnn.com, a URL, a list),
+            // Return blocks them.
+            HStack(spacing: 8) {
+                Image(systemName: "hand.raised").foregroundStyle(Color.gdDim)
+                TextField("Sites to block or allow: cnn.com, https://x.com/home, … (Return blocks)", text: $host)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($siteFocused)
+                    .onSubmit { add("block", g) }
+                Button("Block") { add("block", g) }.disabled(host.isEmpty)
+                Button("Allow") { add("allow", g) }.disabled(host.isEmpty)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            presets(g)
+            if !app.hostsInSync {
+                // The block (or its end) hasn't reached the rest of the Mac
+                // (/etc/hosts and the firewall): godeep's own network has
+                // it, Safari and Chrome don't yet.
+                HStack(spacing: 8) {
+                    Image(systemName: "touchid").foregroundStyle(Color.gdWarn)
+                    Text(status?.active == true ? "Safari, Chrome and other apps aren't blocked yet: the firewall and /etc/hosts need an administrator."
+                                               : "The block has ended, but Safari, Chrome and other apps may still be blocked.")
+                        .font(.system(size: 11.5))
+                    Spacer()
+                    Button(status?.active == true ? "Block in All Apps…" : "Remove from /etc/hosts…") { applyHosts(g) }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .help("macOS asks for Touch ID or your password")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.gdWarn.opacity(0.10))
+            }
+            if let message { Text(message).foregroundStyle(Color.gdOK).font(.system(size: 11)).padding(.horizontal, 10).padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading) }
+            if let error { Text(error).foregroundStyle(Color.gdError).font(.system(size: 11)).padding(.horizontal, 10).padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading) }
             Divider()
             TableBrowser(model: g, title: "Hosts", refresh: { await load(g) },
                          onDelete: { rows in
                              for r in rows { act(FocusActionParams(action: r[1] == "blocked" ? "unblock" : "unallow", hosts: [r[0]]), g) }
                          })
         }
-        .task { await load(g) }
+        .task { await load(g); siteFocused = true }
     }
 
-    private func act(_ p: FocusActionParams, _ g: GridModel) {
+    /// One-click sites from ui_targets' focus_presets; ones already
+    /// blocked are hidden.
+    @ViewBuilder private func presets(_ g: GridModel) -> some View {
+        let blocked = Set(status?.blocked_hosts ?? [])
+        let sites = (app.target?.list("focus_presets") ?? []).filter { !blocked.contains($0) }
+        if !sites.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    Text("Quick block:").font(.system(size: 11)).foregroundStyle(Color.gdDim)
+                    ForEach(sites, id: \.self) { site in
+                        Button("+ \(site)") { act(FocusActionParams(action: "block", hosts: [site]), g) }
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                .padding(.horizontal, 10)
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func add(_ action: String, _ g: GridModel) {
+        let text = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        act(FocusActionParams(action: action, hosts: [text]), g) { ok in if ok { host = "" } }
+    }
+
+    private func act(_ p: FocusActionParams, _ g: GridModel, done: ((Bool) -> Void)? = nil) {
         Task {
             do {
-                status = try await client.call("focus.action", p, as: FocusStatusResult.self)
-                error = nil
+                var st = try await client.call("focus.action", p, as: FocusStatusResult.self)
+                let verbs = ["block": "Blocked", "unblock": "Unblocked", "allow": "Allowed", "unallow": "Removed from allow list", "start": "Started", "stop": "Stopped"]
+                var parts: [String] = []
+                if !app.systemInSync(st) {
+                    // The daemon couldn't write /etc/hosts (no prompt from
+                    // a daemon): ask macOS for Touch ID or the password.
+                    st.sync_note = nil
+                    if let r = await app.applySystemHosts() {
+                        if r.ok { parts.append(r.message) } else { error = r.message }
+                    }
+                    if let fresh = try? await client.call("focus.status", as: FocusStatusResult.self) { st.blocked_hosts = fresh.blocked_hosts; st.allowed_hosts = fresh.allowed_hosts }
+                } else { error = nil }
+                status = st
+                let line = st.summary(verb: verbs[p.action] ?? p.action)
+                if !line.isEmpty { parts.insert(line, at: 0) }
+                message = parts.isEmpty ? nil : parts.joined(separator: " · ")
                 fill(g)
-            } catch { self.error = error.localizedDescription }
+                done?(true)
+            } catch {
+                self.error = error.localizedDescription
+                message = nil
+                done?(false)
+            }
+        }
+    }
+
+    private func applyHosts(_ g: GridModel) {
+        Task {
+            if let r = await app.applySystemHosts() {
+                if r.ok { message = r.message; error = nil } else { error = r.message }
+            }
+            await load(g)
         }
     }
 
     private func load(_ g: GridModel) async {
         do {
             status = try await client.call("focus.status", as: FocusStatusResult.self)
+            app.hostsInSync = status.map(app.systemInSync) ?? true
             fill(g)
         } catch { g.setError(error) }
     }

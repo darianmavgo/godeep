@@ -48,6 +48,110 @@ func frameChecks() {
     check((try? bad.next()) == nil, "oversized frame accepted")
 }
 
+func uiTargetChecks() {
+    let t = UITargetResult(target: "darwin_arm64", fields: ["tray_menu": "Open GoDeep=hub, Shell=shell,bad,=x,Quit GoDeep=!quit", "poll_ms": "150"])
+    eq(t.trayMenu.map(\.label), ["Open GoDeep", "Shell", "Quit GoDeep"], "tray_menu labels")
+    eq(t.trayMenu.map(\.target), ["hub", "shell", "!quit"], "tray_menu targets")
+    eq(t.int("poll_ms"), 150, "int field")
+    check(UITargetResult(target: "x", fields: [:]).trayMenu.isEmpty, "no tray_menu")
+    eq(UITargetResult(target: "x", fields: ["focus_presets": " cnn.com, ,x.com "]).list("focus_presets"), ["cnn.com", "x.com"], "list field")
+    let fr = FocusStatusResult(active: false, remaining_sec: 0, changed: ["cnn.com"], rejected: ["localhost: stays reachable"])
+    eq(fr.summary(verb: "Blocked"), "Blocked cnn.com · refused localhost: stays reachable", "focus summary")
+}
+
+func focusFirewallChecks() {
+    typealias F = FocusFirewall
+    eq(F.publicAddress("172.66.0.227"), "172.66.0.227", "v4 public")
+    eq(F.publicAddress("2606:4700:0:0::6810:1"), "2606:4700::6810:1", "v6 canonical")
+    eq(F.publicAddress("::ffff:172.66.0.227"), "172.66.0.227", "mapped v4")
+    for bad in ["127.0.0.1", "0.0.0.0", "::", "::1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.1.1", "224.0.0.1",
+                "fe80::1", "fd00::1", "ff02::1", "x.com", "1.2.3.0/24", "1.2.3.4; rm -rf /", "1.2.3.4 ", ""] {
+        eq(F.publicAddress(bad), nil, "refused address \(bad)")
+    }
+    eq(try? F.check(["2.2.2.2", "1.1.1.1", "1.1.1.1"]), ["1.1.1.1", "2.2.2.2"], "check sorts and dedupes")
+    check((try? F.check(["1.1.1.1", "127.0.0.1"])) == nil, "check refuses the whole list on one bad address")
+    eq(F.rules(["1.1.1.1", "2606:4700::6810:1"]),
+       "table <godeep_focus> const { 1.1.1.1, 2606:4700::6810:1 }\nblock return out quick proto { tcp, udp } from any to <godeep_focus>\n",
+       "rules text matches apps/focus PFRules")
+    eq(F.rules([]), "", "no rules for no addresses")
+    let on = F.command(checked: ["1.1.1.1"], hostsTmp: "/tmp/x/hosts", hosts: "h", cleared: "it's cleared", endsIn: 90)
+    check(on.contains("pfctl -q -a 'com.apple/250.godeep.focus' -f -") && on.contains("pfctl -E") && on.contains("/bin/sleep 90"), "block command loads, enables and schedules the end")
+    check(on.contains("'it'\\''s cleared'"), "inline text is shell-quoted")
+    check(!on.contains("pkill"), "no pkill -f (it would match the root shell running the command)")
+    let off = F.command(checked: [], hostsTmp: "/tmp/x/hosts", hosts: nil, cleared: "", endsIn: 0)
+    check(off.contains("-F all") && off.contains("pfctl -q -X") && !off.contains("/bin/cp '/tmp"), "end command empties the anchor, gives back the token, leaves hosts alone when unchanged")
+    eq(F.report("x\nrules=1 Status: Enabled").rules, 1, "report rules")
+    check(F.report("rules=1 Status: Enabled").enabled && !F.report("rules=0 Status: Disabled").enabled, "report status")
+    eq(ISO8601DateFormatter.lenient("2026-12-07T21:04:11.170547Z") != nil && ISO8601DateFormatter.lenient("2026-12-07T21:04:11Z") != nil, true, "dates with and without fractions")
+    let base = "127.0.0.1 localhost\n"
+    eq(HostsFile.refusal(current: base + "\n# godeep-focus begin\n127.0.0.1 x.com\n# godeep-focus end\n", proposed: base), nil, "the end-of-block hosts file passes the check")
+}
+
+func hostsFileChecks() {
+    let base = "##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\n"
+    let section = "\n# godeep-focus begin\n# kept by godeep focus until the block ends\n0.0.0.0 cnn.com\n:: cnn.com\n0.0.0.0 x.com\n:: x.com\n# godeep-focus end\n"
+    let blocked = base + section
+    eq(HostsFile.refusal(current: base, proposed: blocked), nil, "adding godeep's section is allowed")
+    eq(HostsFile.refusal(current: blocked, proposed: base), nil, "removing it is allowed")
+    eq(HostsFile.refusal(current: blocked, proposed: blocked.replacingOccurrences(of: "x.com", with: "reddit.com")), nil, "changing it is allowed")
+    eq(HostsFile.blockedNames(blocked), ["cnn.com", "x.com"], "blocked names")
+    check(HostsFile.refusal(current: base, proposed: base + "1.2.3.4 bank.com\n" + section) != nil, "a line outside the section is refused")
+    check(HostsFile.refusal(current: base, proposed: base.replacingOccurrences(of: "127.0.0.1", with: "10.0.0.1") + section) != nil, "editing a system line is refused")
+    check(HostsFile.refusal(current: base, proposed: base + section.replacingOccurrences(of: "0.0.0.0 cnn.com", with: "6.6.6.6 cnn.com")) != nil, "redirecting to an address is refused")
+    check(HostsFile.refusal(current: base, proposed: base + section.replacingOccurrences(of: "x.com", with: "localhost")) != nil, "blocking localhost is refused")
+    check(HostsFile.refusal(current: base, proposed: base + "# godeep-focus begin\n0.0.0.0 cnn.com\n") != nil, "an unclosed section is refused")
+    check(HostsFile.refusal(current: base, proposed: base + section + section) != nil, "two sections are refused")
+    let loop = section.replacingOccurrences(of: "0.0.0.0 ", with: "127.0.0.1 ").replacingOccurrences(of: ":: ", with: "::1 ")
+    eq(HostsFile.refusal(current: blocked, proposed: base + loop), nil, "moving to loopback is allowed")
+    eq(HostsFile.blockedNames(base + loop), ["cnn.com", "x.com"], "loopback blocked names")
+    check(HostsFile.refusal(current: base, proposed: base + loop.replacingOccurrences(of: "127.0.0.1 cnn", with: "127.0.0.2 cnn")) != nil, "other loopback addresses are refused")
+    eq(HostsFile.refusal(current: base.replacingOccurrences(of: "\n", with: "\r\n"), proposed: (base + section).replacingOccurrences(of: "\n", with: "\r\n")), nil, "CRLF files")
+}
+
+func banquetChecks() {
+    let pages = ["hub", "procs", "goroutines", "sql", "files", "commands"]
+    typealias A = GoDeepAddress
+    // kernel tables
+    eq(try? A.resolve("kernel.db/procs/name,-goroutines?where=goroutines>3", pages: pages),
+       .page("procs", .init(select: ["name", "goroutines"], sort: SortKey("goroutines", ascending: false), filter: "goroutines>3")), "kernel table address")
+    eq(try? A.resolve("procs/-goroutines", pages: pages), .page("procs", .init(sort: SortKey("goroutines", ascending: false))), "page shorthand")
+    eq(try? A.resolve("", pages: pages), .page("hub", .init()), "empty is the overview")
+    eq(try? A.resolve("kernel.db", pages: pages), .page("hub", .init()), "kernel.db is the overview")
+    check((try? A.resolve("kernel.db/nope", pages: pages)) == nil, "unknown kernel table refused")
+    eq(try? A.resolve("kernel.db/goroutines?where=init wait", pages: pages), .page("goroutines", .init(filter: "init wait")), "filter language in where")
+    // databases
+    eq(try? A.resolve("godeep.db/settings/-updated", pages: pages), .database(dbPath: "", table: "settings", .init(sort: SortKey("updated", ascending: false))), "godeep.db shorthand")
+    eq(try? A.resolve("GODEEPDATA:godeep/godeep.db/settings", pages: pages), .database(dbPath: "", table: "settings", .init()), "vfs spelling of godeep.db")
+    eq(try? A.resolve("host/x/app.sqlite/users?where=age>30", pages: pages), .database(dbPath: "host:x/app.sqlite", table: "users", .init(filter: "age>30")), "other database")
+    if case .database(_, _, let i)? = try? A.resolve("godeep.db/settings?where=length(value)>100", pages: pages) {
+        eq(i.sql, "SELECT * FROM \"settings\" WHERE length(value)>100", "untranslatable where runs as SQL")
+    } else { check(false, "untranslatable where") }
+    if case .database(_, _, let i)? = try? A.resolve("godeep.db/settings/-updated[0:25]", pages: pages) {
+        eq(i.sql, "SELECT * FROM \"settings\" ORDER BY \"updated\" DESC LIMIT 25 OFFSET 0", "slice runs as SQL")
+    } else { check(false, "slice") }
+    // folders
+    eq(try? A.resolve("GODEEPDATA/godeep/", pages: pages), .folder("GODEEPDATA:godeep/"), "folder")
+    eq(A.folderURL("host:Documents"), "host/Documents/", "folder url")
+    eq(A.folderURL("host:"), "host/", "volume root url")
+    // place → text, and back
+    let cols = ["pid", "name", "goroutines", "state"]
+    let u = A.pageURL("procs", columns: cols, visible: ["name", "goroutines"], sort: [SortKey("goroutines", ascending: false)], filter: "goroutines>3 name:init")
+    eq(u, "kernel.db/procs/name,-goroutines?where=goroutines>3 AND name LIKE '%init%'", "page url")
+    eq(try? A.resolve(u, pages: pages), .page("procs", .init(select: ["name", "goroutines"], sort: SortKey("goroutines", ascending: false), filter: "goroutines>3 name:init")), "page url round trip")
+    eq(A.pageURL("hub", columns: [], visible: [], sort: [], filter: ""), "kernel.db", "hub url")
+    eq(A.pageURL("goroutines", columns: cols, visible: cols, sort: [], filter: "wait"), "kernel.db/goroutines?where=wait", "word filter stays filter text")
+    eq(A.databaseURL(dbPath: "", table: "settings", columns: ["ns"], visible: ["ns"], sort: [], filter: ""), "godeep.db/settings", "godeep.db url")
+    eq(A.databaseURL(dbPath: "host:a/b.db", table: nil, columns: [], visible: [], sort: [], filter: ""), "host/a/b.db", "database url")
+    // filter ⇄ where
+    eq(A.whereClause(fromFilter: "state=\"chan receive\" | state=select"), "state='chan receive' OR state='select'", "or groups")
+    eq(A.whereClause(fromFilter: "-name=init gid>=10"), "NOT name='init' AND gid>=10", "negation")
+    eq(A.whereClause(fromFilter: "name~^i"), nil, "regex has no SQL")
+    eq(A.filter(fromWhere: "state='chan receive' OR state='select'"), "state=\"chan receive\" | state=select", "where to filter")
+    eq(A.filter(fromWhere: "name LIKE '%in''it%' AND gid<>3"), "name:in'it gid!=3", "LIKE and <>")
+    eq(A.filter(fromWhere: "note IS NOT NULL"), "-note:", "is not null")
+    eq(A.filter(fromWhere: "(a=1)"), nil, "parentheses are SQL only")
+}
+
 func requestChecks() {
     let p = String(decoding: try! HostIPCClient.requestPayload("exec.run", ExecParams(cmd: "ps")), as: UTF8.self)
     check(p.contains("\"method\":\"exec.run\"") && p.contains("\"cmd\":\"ps\""), "request payload \(p)")
@@ -215,6 +319,56 @@ func daemonChecks() async {
         let cmdTable = DataTable.from(cat.commands ?? [])
         check(cmdTable.grouped(by: ["category"]).rowCount >= 3, "commands by category")
 
+        // ui.target: this Mac's column of godeep.db's ui_targets.
+        let tgt = try await client.call("ui.target", UITargetParams(target: UITargetResult.current), as: UITargetResult.self)
+        eq(tgt.target, UITargetResult.current, "ui.target target")
+        eq(tgt.fields["ui_app"], "GoDeep.app", "ui.target ui_app")
+        eq(tgt.fields["daemon_beside_ui"], "Contents/Helpers/godeep", "ui.target daemon_beside_ui")
+        check(tgt.trayMenu.first?.target == "hub", "ui.target tray_menu \(tgt.trayMenu.map(\.label))")
+        let win = try await client.call("ui.target", UITargetParams(target: "windows_amd64"), as: UITargetResult.self)
+        eq(win.fields["daemon_dev_path"], "bin/windows-amd64/godeep.exe", "ui.target windows column")
+        let view = try await client.call("sql.query",
+            SQLQueryParams(dbPath: "", sql: "SELECT * FROM ui_targets WHERE field = 'ui_app'", limit: 10), as: SQLQueryResult.self)
+        eq(view.columns ?? [], ["field", "windows_amd64", "windows_arm64", "linux_amd64", "linux_arm64", "darwin_amd64", "darwin_arm64", "updated"], "ui_targets columns")
+        do {
+            _ = try await client.call("ui.target", UITargetParams(target: "plan9_386"), as: UITargetResult.self)
+            check(false, "ui.target accepted plan9_386")
+        } catch { check(true, "") }
+
+        // focus.action takes a pasted list (commas, spaces, URLs), adds
+        // the good ones and reports each bad one. Throwaway .example sites,
+        // removed again; skipped while a block runs (removal is refused then).
+        eq(tgt.list("focus_presets").first, "cnn.com", "focus_presets")
+        let fs0 = try await client.call("focus.status", as: FocusStatusResult.self)
+        // focus.hosts proposes a file the app's safety check accepts (with
+        // or without a block running).
+        let hf = try await client.call("focus.hosts", as: FocusHostsResult.self)
+        eq(hf.path, "/etc/hosts", "focus.hosts path")
+        let curHosts = (try? String(contentsOfFile: "/etc/hosts", encoding: .utf8)) ?? ""
+        eq(HostsFile.refusal(current: curHosts, proposed: hf.content), nil, "focus.hosts proposal passes the check")
+        eq(hf.in_sync, curHosts == hf.content, "in_sync matches the file")
+        check(fs0.hosts_in_sync == hf.in_sync, "focus.status hosts_in_sync")
+        if fs0.active { check(!(hf.names ?? []).isEmpty, "an active block proposes names") }
+        if !fs0.active {
+            let r = try await client.call("focus.action",
+                FocusActionParams(action: "block", hosts: ["godeep-check-a.example, https://www.godeep-check-b.example/path?q=1 localhost"]),
+                as: FocusStatusResult.self)
+            eq(r.changed ?? [], ["godeep-check-a.example", "www.godeep-check-b.example"], "focus block changed")
+            eq(r.rejected?.count, 1, "focus block rejected \(r.rejected ?? [])")
+            check(r.rejected?.first?.hasPrefix("localhost") == true, "localhost refused")
+            check(Set(r.blocked_hosts ?? []).isSuperset(of: ["godeep-check-a.example", "www.godeep-check-b.example"]), "block list has them")
+            check(r.hosts_in_sync != nil, "focus.action reports hosts_in_sync")
+            let u = try await client.call("focus.action",
+                FocusActionParams(action: "unblock", hosts: ["godeep-check-a.example www.godeep-check-b.example"]), as: FocusStatusResult.self)
+            check(!(u.blocked_hosts ?? []).contains { $0.hasPrefix("godeep-check") || $0.hasPrefix("www.godeep-check") }, "unblocked again")
+            do {
+                _ = try await client.call("focus.action", FocusActionParams(action: "block", hosts: [" , "]), as: FocusStatusResult.self)
+                check(false, "empty site list accepted")
+            } catch { check(true, "") }
+        } else {
+            print("focus: a block is running; skipping the block/unblock checks")
+        }
+
         let procs = try await client.call("proc.list", as: [ProcInfo].self)
         check(procs.contains { $0.name.contains("init") }, "proc.list has init: \(procs.map(\.name))")
         let pt = DataTable.from(procs)
@@ -300,6 +454,16 @@ func daemonChecks() async {
 // MARK: Main
 
 let args = CommandLine.arguments
+// Dev aid: godeep-checks --banquet URL… prints how each URL parses.
+if let i = args.firstIndex(of: "--banquet") {
+    for u in args[(i + 1)...] {
+        do {
+            let b = try BanquetParser.parse(u)
+            print("\(u)\n  dataset=\(b.dataSetPath) coll=\(b.isCollection) table=\(b.table) select=\(b.select) sort=\(b.sortColumn ?? "-")\(b.isSortDesc ? " desc" : "") where=\(b.whereClause ?? "-") limit=\(b.limit.map(String.init) ?? "-") offset=\(b.offset.map(String.init) ?? "-") scheme=\(b.scheme ?? "-")\n  canonical=\(BanquetSerializer.canonicalString(for: b))")
+        } catch { print("\(u)\n  error: \(error)") }
+    }
+    exit(0)
+}
 let unitOnly = args.contains("--unit")
 var repeats = 1
 if let i = args.firstIndex(of: "--repeat"), i + 1 < args.count { repeats = Int(args[i + 1]) ?? 1 }
@@ -307,6 +471,10 @@ if let i = args.firstIndex(of: "--repeat"), i + 1 < args.count { repeats = Int(a
 for _ in 0..<repeats {
     frameChecks()
     requestChecks()
+    uiTargetChecks()
+    hostsFileChecks()
+    focusFirewallChecks()
+    banquetChecks()
     tableChecks()
     textTableChecks()
     formatChecks()

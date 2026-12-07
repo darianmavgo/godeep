@@ -1,0 +1,218 @@
+// Package uitarget is what each native UI app is handed: the fields that
+// differ between GoDeepUI.exe (Windows), godeep-ui (Omarchy) and GoDeep.app
+// (macOS), kept as rows in godeep.db so the apps read them instead of
+// hard-coding them (docs/os/NativeUIDuplication.md).
+//
+// Storage is the settings table's usual shape: namespace ui.target, one row
+// per field, value {"<goos>_<goarch>": "…"}. The ui_targets view
+// (pkg/settings migration 6) shows it as the table people read:
+//
+//	field            windows_amd64  windows_arm64  linux_amd64  linux_arm64  darwin_amd64  darwin_arm64
+//	start_timeout_ms 15000          15000          15000        15000        15000         15000
+//	daemon_dev_path  bin/windows-…  bin/windows-…  bin/linux-…  …
+//
+// Defaults are seeded with INSERT OR IGNORE, so a field someone edited
+// (shell `settings set ui.target …`, or SQL) keeps its value; a field added
+// in a newer godeep arrives on its next start.
+package uitarget
+
+import (
+	"context"
+	"fmt"
+	"runtime"
+	"sort"
+	"strings"
+
+	"godeep/pkg/settings"
+)
+
+// Targets are the view's columns: every GOOS_GOARCH a native UI app is
+// built for.
+var Targets = []string{"windows_amd64", "windows_arm64", "linux_amd64", "linux_arm64", "darwin_amd64", "darwin_arm64"}
+
+// Current is the target this process runs on, as a column name.
+func Current() string { return runtime.GOOS + "_" + runtime.GOARCH }
+
+// Valid reports whether t is one of Targets.
+func Valid(t string) bool {
+	for _, x := range Targets {
+		if x == t {
+			return true
+		}
+	}
+	return false
+}
+
+// Field is one row: its value on each target.
+type Field map[string]string
+
+// all is the same value on every target.
+func all(v string) Field {
+	f := Field{}
+	for _, t := range Targets {
+		f[t] = v
+	}
+	return f
+}
+
+// byOS is one value per OS, the same on both architectures.
+func byOS(windows, linux, darwin string) Field {
+	f := Field{}
+	for _, t := range Targets {
+		switch {
+		case strings.HasPrefix(t, "windows_"):
+			f[t] = windows
+		case strings.HasPrefix(t, "linux_"):
+			f[t] = linux
+		default:
+			f[t] = darwin
+		}
+	}
+	return f
+}
+
+// byTarget computes each column from its goos and goarch.
+func byTarget(fn func(goos, goarch string) string) Field {
+	f := Field{}
+	for _, t := range Targets {
+		goos, goarch, _ := strings.Cut(t, "_")
+		f[t] = fn(goos, goarch)
+	}
+	return f
+}
+
+// Defaults are the rows a fresh godeep.db gets. Lists are comma-separated;
+// a tray item is "label=page", or "label=!action" (quit).
+func Defaults() map[string]Field {
+	return map[string]Field{
+		// The app and how it is built and installed.
+		"ui_app":     byOS("GoDeepUI.exe", "godeep-ui", "GoDeep.app"),
+		"ui_toolkit": byOS("WPF (.NET 9)", "Qt Quick 6", "AppKit + SwiftUI"),
+		"ui_source":  byOS("windows-app/", "linux-app/", "mac-app/"),
+		"ui_build":   byOS("godev winapp", "godev linuxapp", "godev macui"),
+		"ui_install": byOS(`%LOCALAPPDATA%\Programs\GoDeep`, "/usr/bin (makepkg)", "/Applications"),
+
+		// The daemon the app starts: where to find it, how to run it.
+		"daemon_binary":    byOS("godeep.exe", "godeep", "godeep"),
+		"daemon_beside_ui": byOS("godeep.exe", "godeep", "Contents/Helpers/godeep"),
+		"daemon_dev_path": byTarget(func(goos, goarch string) string {
+			exe := ""
+			if goos == "windows" {
+				exe = ".exe"
+			}
+			return fmt.Sprintf("bin/%s-%s/godeep%s", goos, goarch, exe)
+		}),
+		"daemon_args":      all("--tray"),
+		"daemon_bin_env":   all("GODEEP_BIN"),
+		"daemon_search":    all("env,beside,dev,path"),
+		"daemon_log":       byOS(`%LOCALAPPDATA%\GoDeep\daemon.log`, "$XDG_RUNTIME_DIR/godeep/daemon.log", "$TMPDIR/godeep/daemon.log"),
+		"daemon_host_dir":  byOS("%USERPROFILE%", "$HOME", "$HOME"),
+		"start_timeout_ms": all("15000"),
+		"poll_ms":          all("150"),
+
+		// The channel between them.
+		"control_channel": byOS(`\\.\pipe\godeep-<UserSID>`, "$XDG_RUNTIME_DIR/godeep/control.sock", "$TMPDIR/godeep/control.sock"),
+		"single_instance": byOS(`mutex Local\GoDeepNativeUIWindow`, "ui.activate hand-off", "flock ui.lock + ui.activate"),
+		"settings_db": byOS(`%LOCALAPPDATA%\GoDeep\User Data\godeep\godeep.db`,
+			"~/.config/GoDeep/User Data/godeep/godeep.db",
+			"~/Library/Application Support/GoDeep/User Data/godeep/godeep.db"),
+
+		// What the app shows.
+		"tray_owner": byOS("daemon", "daemon", "app"),
+		"tray_menu":  all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Block or Allow a Site…=focus,Quit GoDeep=!quit"),
+		"pages": byOS("hub,shell,procs,files,sql,focus,logs",
+			"hub,shell,procs,logs",
+			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,files,devices,ports,volumes,features,focus"),
+		"default_page": all("hub"),
+
+		// The Focus page's one-click sites (focus.action block; each app
+		// shows them as "+ site" buttons). Comma-separated, like a paste.
+		"focus_presets": all("cnn.com,foxnews.com,x.com,reddit.com,youtube.com,news.ycombinator.com,instagram.com,facebook.com,tiktok.com"),
+	}
+}
+
+// superseded are earlier defaults, by field. A row still holding one
+// was never edited, so Seed moves it to today's default; an edited row
+// is left alone. Append when a default changes.
+var superseded = map[string][]Field{
+	"tray_menu": {all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Quit GoDeep=!quit")},
+}
+
+// Seed adds the default rows st doesn't have yet and upgrades rows that
+// still hold a superseded default. It never overwrites an edit.
+func Seed(ctx context.Context, st *settings.Store) error {
+	items := map[string]any{}
+	for k, f := range Defaults() {
+		items[k] = f
+	}
+	if err := st.PutDefaults(ctx, settings.UITarget, items); err != nil {
+		return err
+	}
+	if len(superseded) == 0 {
+		return nil
+	}
+	have, err := st.List(ctx, settings.UITarget)
+	if err != nil {
+		return err
+	}
+	stored, err := settings.Decode[Field](have)
+	if err != nil {
+		return err
+	}
+	upgrade := map[string]any{}
+	for i, it := range have {
+		for _, old := range superseded[it.Key] {
+			if sameField(stored[i], old) {
+				upgrade[it.Key] = Defaults()[it.Key]
+			}
+		}
+	}
+	if len(upgrade) == 0 {
+		return nil
+	}
+	return st.PutAll(ctx, settings.UITarget, upgrade)
+}
+
+func sameField(a, b Field) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// Column is target's column: field -> value, for every field that has one.
+func Column(ctx context.Context, st *settings.Store, target string) (map[string]string, error) {
+	if !Valid(target) {
+		return nil, fmt.Errorf("uitarget: unknown target %q (want one of %s)", target, strings.Join(Targets, ", "))
+	}
+	items, err := st.List(ctx, settings.UITarget)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := settings.Decode[Field](items)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for i, it := range items {
+		if v, ok := fields[i][target]; ok {
+			out[it.Key] = v
+		}
+	}
+	return out, nil
+}
+
+// Fields lists Defaults' field names, sorted (for docs and checks).
+func Fields() []string {
+	var out []string
+	for k := range Defaults() {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

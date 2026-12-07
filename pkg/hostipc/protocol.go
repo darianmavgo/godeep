@@ -280,12 +280,41 @@ type FocusStatusResult struct {
 	AllowedHosts []string `json:"allowed_hosts"`
 	HostNote     string   `json:"host_note,omitempty"`
 	SyncNote     string   `json:"sync_note,omitempty"`
+	// After focus.action block/unblock/allow/unallow: the sites it changed
+	// (as stored: https://www.cnn.com/x -> www.cnn.com) and the ones it
+	// refused, each "site: reason".
+	Changed  []string `json:"changed,omitempty"`
+	Rejected []string `json:"rejected,omitempty"`
+	// Hosted only: whether the system hosts file already matches the
+	// policy. False means system browsers aren't blocked (or unblocked)
+	// yet: an app that can ask for an administrator applies focus.hosts.
+	HostsInSync *bool `json:"hosts_in_sync,omitempty"`
+}
+
+// FocusHostsResult (focus.hosts) is what the system hosts file should
+// hold. The daemon can't raise a password or Touch ID prompt; the desktop
+// app checks that Content differs from the file only in godeep's section
+// and writes it as an administrator.
+type FocusHostsResult struct {
+	Path    string   `json:"path"`
+	Content string   `json:"content"`
+	InSync  bool     `json:"in_sync"`
+	Names   []string `json:"names"`
+	// Cleared is the file without godeep's section, for the end of the block.
+	Cleared string `json:"cleared,omitempty"`
+	// macOS: the firewall half of the block (apps/focus firewall.go).
+	// Firewall is the addresses pf refuses, resolved now; FirewallExempt
+	// the names left to the hosts file; EndsAt when the block ends
+	// (RFC 3339), for the app's end-of-block cleanup.
+	Firewall       []string `json:"firewall,omitempty"`
+	FirewallExempt []string `json:"firewall_exempt,omitempty"`
+	EndsAt         string   `json:"ends_at,omitempty"`
 }
 
 type FocusActionParams struct {
-	Action string   `json:"action"` // "block", "unblock", "allow", "unallow", "start", "stop"
-	Hosts  []string `json:"hosts,omitempty"`
-	Spec   string   `json:"spec,omitempty"` // duration or "until HH:MM"
+	Action string   `json:"action"`          // "block", "unblock", "allow", "unallow", "start", "stop"
+	Hosts  []string `json:"hosts,omitempty"` // each may list several sites: "cnn.com, foxnews.com"
+	Spec   string   `json:"spec,omitempty"`  // duration or "until HH:MM"
 }
 
 type SettingsItemDTO struct {
@@ -319,3 +348,15 @@ type UIEvent struct {
 }
 
 var ErrClosed = errors.New("hostipc: connection closed")
+
+// UITargetParams asks for one target's column of the ui_targets table
+// (pkg/uitarget). Target is "<goos>_<goarch>"; empty means the daemon's own.
+type UITargetParams struct {
+	Target string `json:"target,omitempty"`
+}
+
+// UITargetResult is that column: field -> value.
+type UITargetResult struct {
+	Target string            `json:"target"`
+	Fields map[string]string `json:"fields"`
+}

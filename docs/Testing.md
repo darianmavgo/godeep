@@ -8,6 +8,7 @@ Every test starts with `go test`. Which machine it needs is in the path and the 
 | **Parallels** | macOS, with the GoDeep VM | `go test -tags parallels -v ./tests/parallels/` | `make check` | boots godeep in the VM and drives it over the serial console and ssh |
 | **Omarchy** | Omarchy (Asahi Linux) on this Mac | `sudo -E go test -tags omarchy -v ./tests/omarchy/` | `make check-omarchy` | the capture kit and the Linux reference, on the real hardware |
 | **godeep native** | macOS, after a native boot | `go test -tags native -v ./tests/native/` | `make check-native` | reads what the native boot left: its `selftest` report, driver failures, RTKit traces vs Linux |
+| **focus (this computer)** | macOS, Linux or Windows, live | `go test -tags focus -v -count=1 ./tests/focus/` | `make check-focus` | is the site block in force now: real godeep.db policy, the real hosts file, names resolved by the system resolver (`netdns=cgo`), port 443 refused, allow-list exceptions still resolve |
 
 Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative…`), so a `-v` log reads on its own. Each target's `TestMain` refuses to run on the wrong machine and says why. The shared pieces (the serial console, ssh with a time limit, Parallels, reading a `selftest` report) are in `tests/target`.
 

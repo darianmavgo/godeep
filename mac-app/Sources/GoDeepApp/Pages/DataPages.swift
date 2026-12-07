@@ -13,7 +13,6 @@ struct SQLPage: View {
     @AppStorage("sql.query") private var query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC"
     @AppStorage("sql.tab") private var tab = 0
     @State private var tables: [SQLTableInfo] = []
-    @State private var selected: String?
     @State private var tableSearch = ""
     @State private var total: Int?
     @State private var loadedRows = 0
@@ -36,7 +35,7 @@ struct SQLPage: View {
                 }
                 .padding(8)
                 TextField("Find table", text: $tableSearch).textFieldStyle(.roundedBorder).padding(.horizontal, 8)
-                List(selection: $selected) {
+                List(selection: $app.sqlTable) {
                     ForEach(["table", "view"], id: \.self) { kind in
                         let ts = tables.filter { $0.kind == kind && (tableSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(tableSearch)) }
                         if !ts.isEmpty {
@@ -68,9 +67,9 @@ struct SQLPage: View {
                 Divider()
                 switch tab {
                 case 1: queryView(result)
-                case 2: TableBrowser(model: schema, title: "Schema · \(selected ?? "")")
+                case 2: TableBrowser(model: schema, title: "Schema · \(app.sqlTable ?? "")")
                 default:
-                    TableBrowser(model: browse, title: selected ?? "Pick a table", refresh: { await browseTable(browse, reset: true) }) {
+                    TableBrowser(model: browse, title: app.sqlTable ?? "Pick a table", refresh: { await browseTable(browse, reset: true) }) {
                         if let total, loadedRows < total {
                             Button("Load \(min(Self.page, total - loadedRows)) more") { Task { await browseTable(browse, reset: false) } }
                             Button("Load all \(total)") { Task { await browseAll(browse) } }
@@ -79,13 +78,37 @@ struct SQLPage: View {
                 }
             }
         }
-        .task { await loadTables() }
-        .onChange(of: selected) { _, _ in
+        .task { await reloadTables(browse, schema) }
+        .onChange(of: dbPath) { _, _ in Task { await reloadTables(browse, schema) } }
+        .onChange(of: app.pendingSQL) { _, _ in runPending(result) }
+        .onAppear { runPending(result) }
+        .onChange(of: app.sqlTable) { _, _ in
             Task {
                 await browseTable(browse, reset: true)
                 fillSchema(schema)
             }
         }
+    }
+
+    /// Lists the tables; when the table was already chosen (by the Banquet
+    /// Bar, or before the page last closed) it is browsed here, since its
+    /// onChange won't fire.
+    private func reloadTables(_ browse: GridModel, _ schema: GridModel) async {
+        let before = app.sqlTable
+        await loadTables()
+        if before != nil, app.sqlTable == before {
+            await browseTable(browse, reset: true)
+            fillSchema(schema)
+        }
+    }
+
+    /// SQL from the Banquet Bar (an address the grid can't show as is).
+    private func runPending(_ result: GridModel) {
+        guard let sql = app.pendingSQL else { return }
+        app.pendingSQL = nil
+        tab = 1
+        query = sql
+        Task { await run(result) }
     }
 
     private func queryView(_ result: GridModel) -> some View {
@@ -105,7 +128,7 @@ struct SQLPage: View {
                     Menu("Snippets") {
                         Button("Settings by namespace") { query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC" }
                         Button("Schema objects") { query = "SELECT name, type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name" }
-                        if let s = selected { Button("SELECT * FROM \(s)") { query = "SELECT * FROM \"\(s)\" LIMIT 1000" } }
+                        if let s = app.sqlTable { Button("SELECT * FROM \(s)") { query = "SELECT * FROM \"\(s)\" LIMIT 1000" } }
                     }
                     .fixedSize()
                     Spacer()
@@ -123,8 +146,8 @@ struct SQLPage: View {
         do {
             tables = try await client.call("sql.tables", SQLTablesParams(dbPath: dbPath), as: [SQLTableInfo]?.self) ?? []
             error = nil
-            if selected == nil || !tables.contains(where: { $0.name == selected }) {
-                selected = tables.first { $0.name == "settings" }?.name ?? tables.first?.name
+            if app.sqlTable == nil || !tables.contains(where: { $0.name == app.sqlTable }) {
+                app.sqlTable = tables.first { $0.name == "settings" }?.name ?? tables.first?.name
             }
         } catch { self.error = error.localizedDescription }
     }
@@ -136,7 +159,7 @@ struct SQLPage: View {
     private static func ident(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
 
     private func browseTable(_ g: GridModel, reset: Bool) async {
-        guard let t = selected else { return }
+        guard let t = app.sqlTable else { return }
         do {
             if reset {
                 total = Int(try await q("SELECT count(*) FROM \(Self.ident(t))").rows?.first?.first ?? "")
@@ -160,7 +183,7 @@ struct SQLPage: View {
     }
 
     private func fillSchema(_ g: GridModel) {
-        guard let t = tables.first(where: { $0.name == selected }) else { return }
+        guard let t = tables.first(where: { $0.name == app.sqlTable }) else { return }
         g.setSource(DataTable.from(t.columns ?? [], columns: ["name", "type", "not_null", "primary_key"]))
     }
 
@@ -341,6 +364,7 @@ struct FilesPage: View {
             if g.sortKeys.isEmpty { g.sortKeys = [SortKey("is_dir", ascending: false), SortKey("name")] }
             await load(g)
         }
+        .onChange(of: path) { _, _ in Task { await load(g) } }
     }
 
     private func load(_ g: GridModel) async {
@@ -383,5 +407,62 @@ struct FilesPage: View {
         if let i = p.lastIndex(of: "/") { return String(p[..<i]) }
         if let c = p.firstIndex(of: ":") { return String(p[...c]) }
         return ""
+    }
+}
+
+// MARK: Native UI targets (godeep.db ui_targets)
+
+/// The ui_targets view: one row per field a native UI app is handed, one
+/// column per GOOS_GOARCH it runs on (pkg/uitarget). This Mac's column is
+/// what the app itself reads (ui.target). Double-click a row to edit it.
+struct TargetsPage: View {
+    @EnvironmentObject var app: AppModel
+    var client: HostIPCClient
+    @State private var editing: SettingsItem?
+
+    var body: some View {
+        let g = app.grid("targets")
+        TableBrowser(model: g, title: "ui_targets · this app reads \(UITargetResult.current)",
+                     refresh: { await load(g) },
+                     onActivate: { row in edit(row, g) })
+            .task { await load(g) }
+            .sheet(item: Binding(get: { editing.map { SettingsPage.EditBox(item: $0) } }, set: { editing = $0?.item })) { box in
+                SettingEditor(item: box.item) { item in
+                    Task {
+                        do {
+                            try await client.call("settings.set", SettingsMutateParams(namespace: item.namespace, key: item.key, value: item.value))
+                            await load(g)
+                            await app.refreshTarget()
+                        } catch { g.setError(error) }
+                    }
+                }
+            }
+    }
+
+    private func load(_ g: GridModel) async {
+        // ui.target seeds the defaults, so the view is never empty.
+        await app.refreshTarget()
+        do {
+            let t0 = Date()
+            let r = try await client.call("sql.query",
+                SQLQueryParams(dbPath: "", sql: "SELECT * FROM ui_targets ORDER BY field", limit: 1000),
+                as: SQLQueryResult.self)
+            g.setSource(DataTable(names: r.columns ?? [], rows: r.rows ?? []), ms: Int64(Date().timeIntervalSince(t0) * 1000))
+            g.note = "\(r.row_count) fields · ns ui.target"
+        } catch { g.setError(error) }
+    }
+
+    /// The row as the settings value it is stored as: {"<target>": "…"}.
+    private func edit(_ row: [String], _ g: GridModel) {
+        let names = g.display.columns.map(\.name)
+        guard let fi = names.firstIndex(of: "field") else { return }
+        var obj: [String: String] = [:]
+        for (i, n) in names.enumerated() where n != "field" && n != "updated" && i < row.count {
+            obj[n] = row[i]
+        }
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys, .prettyPrinted]
+        let json = (try? enc.encode(obj)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        editing = SettingsItem(namespace: "ui.target", key: row[fi], value: json, updated: "")
     }
 }

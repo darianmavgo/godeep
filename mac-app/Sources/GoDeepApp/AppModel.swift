@@ -6,7 +6,7 @@ import SwiftUI
 /// UIEvent uses ("hub", "shell", "procs", "files", "sql", "focus", "logs"),
 /// plus the Mac's extra tables.
 enum Page: String, CaseIterable, Identifiable {
-    case hub, procs, goroutines, run, shell, sql, settings, files, logs, telemetry, commands, devices, ports, volumes, features, focus
+    case hub, procs, goroutines, run, shell, sql, settings, targets, files, logs, telemetry, commands, devices, ports, volumes, features, focus
 
     var id: String { rawValue }
 
@@ -19,6 +19,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .shell: return "Shell"
         case .sql: return "SQL"
         case .settings: return "Settings"
+        case .targets: return "Native UI Targets"
         case .files: return "Files"
         case .logs: return "Kernel Log"
         case .telemetry: return "Telemetry"
@@ -40,6 +41,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .shell: return "terminal"
         case .sql: return "cylinder.split.1x2"
         case .settings: return "slider.horizontal.3"
+        case .targets: return "square.grid.3x3.topleft.filled"
         case .files: return "folder"
         case .logs: return "text.alignleft"
         case .telemetry: return "chart.xyaxis.line"
@@ -56,7 +58,7 @@ enum Page: String, CaseIterable, Identifiable {
         ("godeep", [.hub, .telemetry, .logs]),
         ("Processes", [.procs, .goroutines]),
         ("Run", [.run, .shell, .commands]),
-        ("Data", [.sql, .settings, .files]),
+        ("Data", [.sql, .settings, .targets, .files]),
         ("System", [.devices, .ports, .volumes, .features, .focus]),
     ]
 
@@ -67,6 +69,7 @@ enum Page: String, CaseIterable, Identifiable {
         case "processes", "ps": self = .procs
         case "log", "dmesg": self = .logs
         case "db", "database": self = .sql
+        case "target", "ui_targets": self = .targets
         default: return nil
         }
     }
@@ -88,13 +91,61 @@ final class AppModel: ObservableObject {
     @Published var telemetry: TelemetrySnapshot?
     @Published var telemetryHistory: [(Date, TelemetrySnapshot)] = []
     @Published var catalog: CatalogResult?
+    /// This app's column of ui_targets (ui.target), read after connecting.
+    @Published var target: UITargetResult?
+    /// False when /etc/hosts doesn't match the focus policy yet (a block
+    /// started or ended and nobody approved the change): the menu bar and
+    /// the Focus page then offer to apply it with Touch ID.
+    @Published var hostsInSync = true
+    private var lastFocusActive: Bool?
     @Published var page: Page = .hub
+    /// The SQL page's table (the Banquet Bar sets and shows it).
+    @Published var sqlTable: String?
+    /// SQL the SQL page should run when it appears (from the Banquet Bar).
+    @Published var pendingSQL: String?
     /// A command the Command → Table page should run when it appears.
     @Published var pendingCommand: String?
     /// Goroutines page filter, set from a process row.
     @Published var goroutineFilter: String?
 
     var onShowWindow: ((Page?) -> Void)?
+
+    /// The grid a page's address describes (columns, sort, filter).
+    static func primaryGrid(_ p: Page) -> String? {
+        switch p {
+        case .hub, .shell: return nil
+        case .sql: return "sql.browse"
+        case .focus: return "focus.hosts"
+        case .commands, .devices, .ports, .volumes, .features: return "catalog.\(p.rawValue)"
+        default: return p.rawValue
+        }
+    }
+
+    /// Goes where a Banquet Bar address says. Returns why not, or nil.
+    func go(to text: String) -> String? {
+        let target: GoDeepAddress.Target
+        do { target = try GoDeepAddress.resolve(text, pages: Page.allCases.map(\.rawValue)) } catch {
+            return error.localizedDescription
+        }
+        switch target {
+        case .page(let id, let intent):
+            guard let p = Page(rawValue: id) else { return "no page \(id)" }
+            page = p
+            if let gid = Self.primaryGrid(p) { grid(gid).apply(intent) }
+        case .database(let db, let table, let intent):
+            UserDefaults.standard.set(db, forKey: "sql.db")
+            sqlTable = table
+            page = .sql
+            if let sql = intent.sql { pendingSQL = sql } else {
+                UserDefaults.standard.set(0, forKey: "sql.tab")
+                grid("sql.browse").apply(intent)
+            }
+        case .folder(let path):
+            UserDefaults.standard.set(path, forKey: "files.path")
+            page = .files
+        }
+        return nil
+    }
     /// Each grid's state lives as long as the app, so switching pages keeps
     /// filters, sorts, groupings and selections.
     private var grids: [String: GridModel] = [:]
@@ -131,6 +182,8 @@ final class AppModel: ObservableObject {
                 self.connection = .connected
                 self.ping = try? await c.call("daemon.ping", as: PingResult.self)
                 self.catalog = try? await c.call("catalog.get", as: CatalogResult.self)
+                await self.refreshTarget()
+                await self.refreshHostsState()
                 self.startStreams(c)
             } catch {
                 self.connection = .failed(error.localizedDescription)
@@ -154,11 +207,81 @@ final class AppModel: ObservableObject {
                 await MainActor.run {
                     guard let self else { return }
                     self.telemetry = snap
+                    if self.lastFocusActive != snap.focus_active {
+                        self.lastFocusActive = snap.focus_active
+                        Task { await self.refreshHostsState() }
+                    }
                     self.telemetryHistory.append((Date(), snap))
                     if self.telemetryHistory.count > 3600 { self.telemetryHistory.removeFirst(self.telemetryHistory.count - 3600) }
                 }
             }
         })
+    }
+
+    func refreshHostsState() async {
+        guard let c = client, let st = try? await c.call("focus.status", as: FocusStatusResult.self) else { return }
+        hostsInSync = systemInSync(st)
+    }
+
+    /// Whether the rest of the Mac matches the block: /etc/hosts (the
+    /// daemon can tell) and the firewall half, which only root can read,
+    /// so the app remembers which block it applied, on which boot (pf
+    /// forgets its rules at a restart; the end timer undoes them on time).
+    func systemInSync(_ st: FocusStatusResult) -> Bool {
+        guard st.hosts_in_sync ?? true else { return false }
+        let applied = UserDefaults.standard.string(forKey: Self.appliedKey) ?? ""
+        if st.active { return applied == Self.appliedStamp(st.ends_at ?? "") }
+        // Ended: in sync unless a block we applied would still be in force.
+        let parts = applied.split(separator: "|").map(String.init)
+        guard parts.count == 2, parts[1] == Self.bootStamp(),
+              let end = ISO8601DateFormatter.lenient(parts[0]) else { return true }
+        return end <= Date()
+    }
+
+    static let appliedKey = "focus.applied"
+    static func appliedStamp(_ endsAt: String) -> String { endsAt + "|" + bootStamp() }
+    static func bootStamp() -> String {
+        var tv = timeval(), size = MemoryLayout<timeval>.size
+        sysctlbyname("kern.boottime", &tv, &size, nil, 0)
+        return String(tv.tv_sec)
+    }
+
+    /// Makes /etc/hosts match the focus policy, asking macOS for an
+    /// administrator (Touch ID or password). Returns a line for the person,
+    /// or nil when there was nothing to do.
+    func applySystemHosts() async -> (message: String, ok: Bool)? {
+        guard let c = client else { return nil }
+        let hf: FocusHostsResult
+        do { hf = try await c.call("focus.hosts", as: FocusHostsResult.self) } catch {
+            return (error.localizedDescription, false)
+        }
+        guard let st = try? await c.call("focus.status", as: FocusStatusResult.self) else { return nil }
+        if systemInSync(st) { hostsInSync = true; return nil }
+        guard hf.path == HostsFile.path else { return ("godeep asked to write \(hf.path), not \(HostsFile.path)", false) }
+        do {
+            let end = hf.ends_at.flatMap(ISO8601DateFormatter.lenient)
+            let a = try HostsAdmin.apply(hf, endsAt: st.active ? end : nil)
+            UserDefaults.standard.set(st.active ? Self.appliedStamp(st.ends_at ?? "") : "", forKey: Self.appliedKey)
+            await refreshHostsState()
+            if !st.active || (a.names == 0 && a.addrs == 0) {
+                return ("Block ended for the whole Mac: every site opens again", true)
+            }
+            var line = "Blocked in every app: \(a.addrs) addresses in the firewall, \(a.names) names in /etc/hosts"
+            if !a.exempt.isEmpty {
+                line += " · \(a.exempt.filter { !$0.hasPrefix("www.") }.joined(separator: ", ")) only in /etc/hosts (shares Google's servers)"
+            }
+            return (line, true)
+        } catch {
+            await refreshHostsState()
+            return (error.localizedDescription, false)
+        }
+    }
+
+    func refreshTarget() async {
+        guard let c = client else { return }
+        if let t = try? await c.call("ui.target", UITargetParams(target: UITargetResult.current), as: UITargetResult.self) {
+            target = t
+        }
     }
 
     func refreshCatalog() async {

@@ -460,6 +460,40 @@ public sealed class FocusStatusResult
 
     [JsonPropertyName("sync_note")]
     public string? SyncNote { get; set; }
+
+    /// <summary>After block/unblock/allow/unallow: the sites changed, as stored.</summary>
+    [JsonPropertyName("changed")]
+    public List<string>? Changed { get; set; }
+
+    /// <summary>The sites refused, each "site: reason".</summary>
+    [JsonPropertyName("rejected")]
+    public List<string>? Rejected { get; set; }
+}
+
+/// <summary>ui.target: one target's column of godeep.db's ui_targets (pkg/uitarget).</summary>
+public sealed class UITargetParams
+{
+    [JsonPropertyName("target")]
+    public string? Target { get; set; }
+}
+
+public sealed class UITargetResult
+{
+    [JsonPropertyName("target")]
+    public string Target { get; set; } = "";
+
+    [JsonPropertyName("fields")]
+    public Dictionary<string, string>? Fields { get; set; }
+
+    /// <summary>A comma-separated field as a list (focus_presets, pages).</summary>
+    public List<string> List(string key) =>
+        Fields is not null && Fields.TryGetValue(key, out var v)
+            ? v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+            : [];
+
+    /// <summary>This process's column: windows_amd64 or windows_arm64.</summary>
+    public static string Current =>
+        "windows_" + (System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "amd64");
 }
 
 public sealed class FocusActionParams

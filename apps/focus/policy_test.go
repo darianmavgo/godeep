@@ -1,6 +1,7 @@
 package focus
 
 import (
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -119,14 +120,14 @@ func TestRewriteHosts(t *testing.T) {
 	if strings.Join(names, ",") != "example.com" {
 		t.Fatalf("names: %q", names)
 	}
-	next := RewriteHosts(prev, names)
+	next := RewriteHostsFor("linux", prev, names)
 	if !strings.Contains(next, "127.0.0.1 localhost") || !strings.Contains(next, "\r\n") {
 		t.Fatalf("lost the original file:\n%s", next)
 	}
 	if !strings.Contains(next, "0.0.0.0 example.com") || strings.Contains(next, "www.example.com") {
 		t.Fatalf("section:\n%s", next)
 	}
-	again := RewriteHosts(next, names)
+	again := RewriteHostsFor("linux", next, names)
 	if again != next {
 		t.Fatal("rewriting the same section changed the file")
 	}
@@ -136,5 +137,66 @@ func TestRewriteHosts(t *testing.T) {
 	}
 	if got := SectionNames(next); len(got) != 1 || got[0] != "example.com" {
 		t.Fatalf("section names: %q", got)
+	}
+
+	// macOS ignores 0.0.0.0 and :: in its hosts file: loopback there.
+	mac := RewriteHostsFor("darwin", prev, names)
+	if !strings.Contains(mac, "127.0.0.1 example.com") || !strings.Contains(mac, "::1 example.com") || strings.Contains(mac, "0.0.0.0") {
+		t.Fatalf("darwin section:\n%s", mac)
+	}
+	if got := SectionNames(mac); len(got) != 1 || got[0] != "example.com" {
+		t.Fatalf("darwin section names: %q", got)
+	}
+	// A section written the old way is replaced, not kept beside the new one.
+	if moved := RewriteHostsFor("darwin", next, names); moved != mac {
+		t.Fatalf("old section not replaced:\n%s", moved)
+	}
+	if RewriteHostsFor("darwin", mac, nil) != prev {
+		t.Fatal("clearing the darwin section changed the rest of the file")
+	}
+}
+
+func TestSplitSites(t *testing.T) {
+	for in, want := range map[string]string{
+		"cnn.com":              "cnn.com",
+		"cnn.com, foxnews.com": "cnn.com|foxnews.com",
+		" https://www.cnn.com/us\nreddit.com;x.com ": "https://www.cnn.com/us|reddit.com|x.com",
+		"\t ,, \n": "",
+	} {
+		if got := strings.Join(SplitSites(in), "|"); got != want {
+			t.Errorf("SplitSites(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for _, s := range SplitSites("https://edition.cnn.com/world?x=1, CNN.com.") {
+		if _, err := Canonical(s); err != nil {
+			t.Errorf("Canonical(%q): %v", s, err)
+		}
+	}
+}
+
+func TestFirewall(t *testing.T) {
+	p := Policy{Active: true, Block: []string{"x.com", "youtube.com", "203.0.113.9"}, Allow: []string{}}
+	names, exempt := FirewallNames(p)
+	if strings.Join(names, ",") != "www.x.com,x.com" || strings.Join(exempt, ",") != "www.youtube.com,youtube.com" {
+		t.Fatalf("names %q exempt %q", names, exempt)
+	}
+	res := []netip.Addr{
+		netip.MustParseAddr("172.66.0.227"), netip.MustParseAddr("::ffff:172.66.0.227"),
+		netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1"), netip.MustParseAddr("0.0.0.0"),
+		netip.MustParseAddr("192.168.1.1"), netip.MustParseAddr("fe80::1%en0"), netip.MustParseAddr("2606:4700::6810:1"),
+	}
+	got := FirewallAddrs(p, res)
+	if strings.Join(got, ",") != "172.66.0.227,203.0.113.9,2606:4700::6810:1" {
+		t.Fatalf("addrs %q", got)
+	}
+	r := PFRules(got)
+	if !strings.Contains(r, "{ 172.66.0.227, 203.0.113.9, 2606:4700::6810:1 }") || !strings.Contains(r, "block return out quick proto { tcp, udp }") {
+		t.Fatalf("rules:\n%s", r)
+	}
+	if PFRules(nil) != "" || len(FirewallAddrs(Policy{}, nil)) != 0 {
+		t.Fatal("an empty block has rules")
+	}
+	if !FirewallExempt("WWW.YouTube.com.") || FirewallExempt("notyoutube.com") {
+		t.Fatal("exempt suffix match")
 	}
 }

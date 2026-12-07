@@ -59,6 +59,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/UILink.md`](os/UILink.md) | godeep-hosted as the engine of a native UI (SqlSwift): inherited AF_UNIX socketpair, protocol, IPC rules |
 | [`os/SSHServer.md`](os/SSHServer.md) | `apps/sshd` (SSH + SFTP v3), the `ssh` client, networking and 9P |
 | [`os/ShellUpgrades.md`](os/ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
+| [`os/NativeUIDuplication.md`](os/NativeUIDuplication.md) | Code duplicated across the Windows, Omarchy and macOS native apps: what can be removed, what becomes SQLite config (`ui.*` in godeep.db), what stays |
 | [`os/GUI.md`](os/GUI.md) | The plan for an Omarchy-caliber desktop |
 | [`os/GUIProgress.md`](os/GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
 | [`os/StyleSheets.md`](os/StyleSheets.md) | Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`, `tools/omarchystyle`) |

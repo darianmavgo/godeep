@@ -1,5 +1,6 @@
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QFileInfo>
@@ -126,6 +127,60 @@ private slots:
         QString err;
         client.call("nope", {}, this, [&](bool ok, const QJsonValue &, const QString &e) { QVERIFY(!ok); err = e; });
         QTRY_VERIFY(err.contains("unknown method"));
+    }
+
+    // focus.action takes a pasted list; good sites are added, bad ones
+    // reported. Throwaway .example sites, removed again.
+    void focusBlocksAPastedList()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        HostIpcClient client;
+        QSignalSpy connected(&client, &HostIpcClient::connected);
+        client.connectTo(daemon.socketPath());
+        QTRY_COMPARE(connected.count(), 1);
+
+        bool active = true, got = false;
+        client.call("focus.status", {}, this, [&](bool ok, const QJsonValue &r, const QString &) {
+            got = ok;
+            active = r.toObject().value("active").toBool();
+        });
+        QTRY_VERIFY(got);
+        if (active)
+            QSKIP("a focus block is running");
+
+        QJsonObject result;
+        got = false;
+        const QJsonObject p{{"action", "block"}, {"hosts", QJsonArray{"godeep-check-a.example, https://www.godeep-check-b.example/x localhost"}}};
+        client.call("focus.action", p, this, [&](bool ok, const QJsonValue &r, const QString &) {
+            got = ok;
+            result = r.toObject();
+        });
+        QTRY_VERIFY(got);
+        QCOMPARE(result.value("changed").toArray(), (QJsonArray{"godeep-check-a.example", "www.godeep-check-b.example"}));
+        QCOMPARE(result.value("rejected").toArray().size(), 1);
+        QVERIFY(Backend::focusSummary("block", result).startsWith("Blocked godeep-check-a.example, www.godeep-check-b.example · refused localhost"));
+
+        got = false;
+        client.call("focus.action", QJsonObject{{"action", "unblock"}, {"hosts", QJsonArray{"godeep-check-a.example www.godeep-check-b.example"}}},
+                    this, [&](bool ok, const QJsonValue &, const QString &) { got = ok; });
+        QTRY_VERIFY(got);
+
+        got = false;
+        QString presets;
+        client.call("ui.target", QJsonObject{{"target", Backend::uiTarget()}}, this, [&](bool ok, const QJsonValue &r, const QString &) {
+            got = ok;
+            presets = r.toObject().value("fields").toObject().value("focus_presets").toString();
+        });
+        QTRY_VERIFY(got);
+        QVERIFY(presets.startsWith("cnn.com,"));
+    }
+
+    void focusIsAPage()
+    {
+        QVERIFY(Backend::isPage("focus"));
+        QVERIFY(Backend::uiTarget().startsWith("linux_"));
     }
 
     void callFailsWhenNotConnected()

@@ -3,9 +3,18 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var app: AppModel
+    @AppStorage("ui.sidebar") private var showSidebar = true
 
     var body: some View {
-        NavigationSplitView {
+        // The Banquet Bar across the top (BanquetBar.swift), then
+        // a plain split view, not NavigationSplitView: on macOS 26 that one
+        // floats the sidebar as a rounded glass panel and gives the window a
+        // toolbar (and its larger corner radius). This keeps a flush sidebar
+        // under a real title bar that names the page (AppDelegate sets it).
+        VStack(spacing: 0) {
+        BanquetBar()
+        HSplitView {
+            if showSidebar {
             List(selection: Binding(get: { app.page }, set: { if let p = $0 { app.page = p } })) {
                 ForEach(Page.sections, id: \.0) { section in
                     Section(section.0) {
@@ -20,9 +29,10 @@ struct RootView: View {
                     }
                 }
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 215)
+            .listStyle(.sidebar)
             .safeAreaInset(edge: .bottom) { ConnectionFooter() }
-        } detail: {
+            .frame(minWidth: 190, idealWidth: 215, maxWidth: 320)
+            }
             Group {
                 switch app.connection {
                 case .connected:
@@ -41,7 +51,8 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .navigationTitle(app.page.title)
+            .frame(minWidth: 600, maxWidth: .infinity, maxHeight: .infinity)
+        }
         }
         .frame(minWidth: 820, minHeight: 480)
     }
@@ -103,6 +114,7 @@ struct PageView: View {
         case .shell: ShellPage(client: client)
         case .sql: SQLPage(client: client)
         case .settings: SettingsPage(client: client)
+        case .targets: TargetsPage(client: client)
         case .files: FilesPage(client: client)
         case .logs: KernelLogPage(client: client)
         case .telemetry: TelemetryPage()
