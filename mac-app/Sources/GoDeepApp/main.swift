@@ -16,7 +16,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let statsItem = NSMenuItem()
     let statsView = MenuStatsView()
 
+    var instanceLock: UIInstanceLock?
+
     func applicationDidFinishLaunching(_ note: Notification) {
+        // One GoDeep app per user: a second launch asks the first to come
+        // forward (through godeep's UIHub, which the first listens on) and quits.
+        guard let lock = UIInstanceLock.acquire() else {
+            handOffToRunningInstance()
+            return
+        }
+        instanceLock = lock
         // A menu bar app: no Dock icon until the window is open.
         NSApp.setActivationPolicy(.accessory)
         buildMainMenu()
@@ -34,6 +43,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             showWindow(Page(name: args[i + 1]))
         } else if !args.contains("--background") {
             showWindow(nil)
+        }
+    }
+
+    private func handOffToRunningInstance() {
+        let args = CommandLine.arguments
+        let page = args.firstIndex(of: "--page").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+        let ev = UIEvent(event: page == nil ? "activate" : "open_page", page: page)
+        Task {
+            var handled = false
+            if let c = try? HostIPCClient.connect(path: ControlSocket.path()),
+               let r = try? await c.callRaw("ui.activate", ev) {
+                handled = String(decoding: r.payload, as: UTF8.self).contains("\"handled\":true")
+                c.close()
+            }
+            if !handled, let id = Bundle.main.bundleIdentifier {
+                NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                    .first { $0 != .current }?.activate()
+            }
+            exit(0)
         }
     }
 

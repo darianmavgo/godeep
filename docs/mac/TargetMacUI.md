@@ -28,6 +28,7 @@ headless. Everything else matches the other two hosts:
 |---|---|---|---|
 | Channel | `\\.\pipe\godeep-<SID>` | `$XDG_RUNTIME_DIR/godeep/control.sock` | `$TMPDIR/godeep/control.sock` (per-user, 0700 dir, 0600 socket) |
 | One daemon per user | `Local\GoDeepDaemon` mutex | `flock daemon.lock` | `flock daemon.lock` (same code: `control_unix.go`) |
+| One window app per user | single-instance check | `ui.activate` hand-off | `flock ui.lock`; a second launch (even the binary run directly, which skips Launch Services) sends `ui.activate` to the first and exits |
 | Peer check | pipe DACL | `SO_PEERCRED` | `LOCAL_PEERCRED` |
 | Icon | daemon | daemon | **app** |
 | Window | `GoDeepUI.exe` | `godeep-ui` | `GoDeep.app` |

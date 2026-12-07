@@ -132,3 +132,29 @@ public struct DaemonLauncher: Sendable {
         Thread.detachNewThread { var st: Int32 = 0; waitpid(p, &st, 0) }
     }
 }
+
+/// One GoDeep window app per user, however it was started (Finder, `open`,
+/// or the binary run directly, which skips Launch Services' own check): an
+/// exclusive flock on ui.lock beside the control socket, held for the app's
+/// life. The kernel drops it when the process exits, so a crash never
+/// leaves it stuck. The daemon's daemon.lock works the same way.
+public final class UIInstanceLock: @unchecked Sendable {
+    private let fd: Int32
+
+    /// The lock, or nil if another GoDeep app holds it.
+    public static func acquire(directory: String = ControlSocket.directory()) -> UIInstanceLock? {
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let fd = open((directory as NSString).appendingPathComponent("ui.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return nil
+        }
+        return UIInstanceLock(fd: fd)
+    }
+
+    private init(fd: Int32) { self.fd = fd }
+
+    deinit { close(fd) }  // releases the flock
+}

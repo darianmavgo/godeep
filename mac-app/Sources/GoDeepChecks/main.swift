@@ -164,6 +164,15 @@ func formatChecks() {
     eq(CellFormat.kind(forColumn: "uptime_ms", columnKind: .integer), .millis, "ms kind")
     eq(CellFormat.pretty("{\"b\":2,\"a\":\"x\"}", kind: .json), "a: x · b: 2", "json summary")
     eq(ControlSocket.path(environment: ["TMPDIR": "/var/folders/x/T/"]), "/var/folders/x/T/godeep/control.sock", "socket path")
+    let lockDir = "/tmp/gdlock-\(getpid())"
+    do {
+        let first = UIInstanceLock.acquire(directory: lockDir)
+        check(first != nil, "first UI lock")
+        check(UIInstanceLock.acquire(directory: lockDir) == nil, "second UI refused while the first runs")
+        _ = first
+    }
+    check(UIInstanceLock.acquire(directory: lockDir) != nil, "UI lock free again after release")
+    try? FileManager.default.removeItem(atPath: lockDir)
     eq(ControlSocket.path(environment: [:]), "/tmp/godeep-\(getuid())/control.sock", "socket fallback")
 }
 
