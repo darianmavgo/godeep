@@ -30,7 +30,7 @@ func init() {
 		return hotLoop(r, watch{
 			dirs: []string{"."},
 			exts: []string{".go", ".s", ".c", ".h"},
-			skip: []string{"bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git"},
+			skip: []string{"bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "windows-app"},
 			build: func(r *Run) error {
 				return r.With().Do("parallels")
 			},
@@ -47,12 +47,12 @@ func init() {
 			},
 		})
 	})
-	add("hot-hosted", "rebuild and restart godeep whenever a .go/.s changes (the Windows Gio window, or the terminal)", func(r *Run, _ []string) error {
+	add("hot-hosted", "rebuild and restart godeep whenever a .go/.s changes", func(r *Run, _ []string) error {
 		bin := hostBin() + "/godeep" + exe(runtime.GOOS)
 		return hotLoop(r, watch{
 			dirs:  []string{"."},
 			exts:  []string{".go", ".s"},
-			skip:  []string{"bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git"},
+			skip:  []string{"bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "windows-app"},
 			build: func(r *Run) error { return r.With().Do("hosted") },
 			start: func(r *Run) *exec.Cmd { return r.cmdIn(r.root, r.Path(bin)) },
 		})

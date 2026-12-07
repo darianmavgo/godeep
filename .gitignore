@@ -17,6 +17,11 @@ goos-godeep-goarch-arm64/
 *.out
 coverage.out
 
+# C# Windows native UI build outputs (windows-app/)
+/windows-app/**/bin/
+/windows-app/**/obj/
+/windows-app/.vs/
+
 # Go workspace / local overrides
 go.work
 go.work.sum

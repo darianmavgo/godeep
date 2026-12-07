@@ -78,7 +78,16 @@ func main() {
 	}
 
 	headless := flag.Bool("headless", false, "run without opening a GUI window")
+	tray := flag.Bool("tray", false, "run in the background with a Windows system tray icon and Named Pipe IPC")
 	flag.Parse()
+
+	if *tray {
+		if err := hosted.RunTray(context.Background(), kernel.Boot); err != nil {
+			fmt.Fprintln(os.Stderr, "godeep:", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if err := hosted.Run(context.Background(), *headless, kernel.Boot); err != nil {
 		fmt.Fprintln(os.Stderr, "godeep:", err)

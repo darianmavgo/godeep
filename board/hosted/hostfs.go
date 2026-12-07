@@ -28,6 +28,7 @@ func OpenHostDir(dir string) (*HostDir, error) {
 	return &HostDir{root: r, fs: r.FS()}, nil
 }
 
+func (h *HostDir) Close() error                 { return h.root.Close() }
 func (h *HostDir) Open(name string) (fs.File, error)          { return h.fs.Open(name) }
 func (h *HostDir) ReadDir(name string) ([]fs.DirEntry, error) { return fs.ReadDir(h.fs, name) }
 func (h *HostDir) Stat(name string) (fs.FileInfo, error)      { return h.root.Stat(name) }

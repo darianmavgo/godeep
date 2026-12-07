@@ -20,6 +20,7 @@ func TestHostDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer h.Close()
 	ns := vfs.New(context.Background(), nil)
 	ns.Mount("host", h)
 	v, rel, err := ns.Resolve(context.Background(), "host:/bin/k.txt")

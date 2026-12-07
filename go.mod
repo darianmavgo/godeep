@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	gioui.org v0.10.3
+	github.com/Microsoft/go-winio v0.6.2
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
 	github.com/micro-editor/micro/v2 v2.0.0-00010101000000-000000000000
@@ -27,7 +28,6 @@ require (
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	gioui.org/shader v1.0.9 // indirect
-	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect

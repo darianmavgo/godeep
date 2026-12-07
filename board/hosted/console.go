@@ -11,6 +11,7 @@ import (
 	"godeep/kernel/entropy"
 	"os"
 	"os/signal"
+	"strings"
 
 	"godeep/kernel"
 	"godeep/kernel/dev"
@@ -94,7 +95,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 	})
 	devs := append(hciDevices(), extraDevs...)
 	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
-		GoOutsideAddr: fmt.Sprintf("127.0.0.1:%d", gooutside.DefaultPort), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
+		GoOutsideAddr: goOutsideAddr(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)
 	dir := os.Getenv("GODEEP_HOST_DIR")
@@ -108,4 +109,18 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 		fmt.Fprintf(os.Stderr, "godeep: no host: volume: %v\n", err)
 	}
 	return b
+}
+
+// goOutsideAddr returns the UDP address for hosted godeep's GoOutside service.
+// It defaults to loopback (127.0.0.1:5640) so unauthenticated hosts are not
+// exposed to the LAN; set GOOUTSIDE_ADDR (e.g. a Tailscale IP) to override.
+func goOutsideAddr() string {
+	addr := strings.TrimSpace(os.Getenv("GOOUTSIDE_ADDR"))
+	if addr == "" {
+		return fmt.Sprintf("127.0.0.1:%d", gooutside.DefaultPort)
+	}
+	if !strings.Contains(addr, ":") {
+		return fmt.Sprintf("%s:%d", addr, gooutside.DefaultPort)
+	}
+	return addr
 }

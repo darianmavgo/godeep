@@ -73,7 +73,7 @@ func Main() {
 		}
 		if info.IsDir() {
 			switch info.Name() {
-			case "goos-godeep-goarch-arm64", ".git", "bin", "vendor", "node_modules", "testdata":
+			case "goos-godeep-goarch-arm64", ".git", "bin", "vendor", "node_modules", "testdata", "windows-app":
 				return filepath.SkipDir
 			}
 			return nil
@@ -86,7 +86,7 @@ func Main() {
 	sort.Slice(found, func(i, j int) bool { return found[i].pos < found[j].pos })
 	bad := 0
 	for _, f := range found {
-		file := f.pos[:strings.Index(f.pos, ":")]
+		file := filepath.ToSlash(f.pos[:strings.Index(f.pos, ":")])
 		if allow[file+":"+f.name] {
 			continue
 		}

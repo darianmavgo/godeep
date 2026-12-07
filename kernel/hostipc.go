@@ -141,8 +141,8 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 		if kp.PID <= 1 {
 			return nil, fmt.Errorf("cannot kill pid %d", kp.PID)
 		}
-		if !s.tab.Kill(kp.PID) {
-			return nil, fmt.Errorf("pid %d not found", kp.PID)
+		if err := s.tab.Kill(kp.PID); err != nil {
+			return nil, err
 		}
 		return map[string]bool{"killed": true}, nil
 
@@ -643,7 +643,7 @@ func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFS
 				Name:  v.Name + ":",
 				Path:  v.Name + ":",
 				IsDir: true,
-				Mode:  v.Type(),
+				Mode:  v.Type,
 			})
 		}
 		return out, nil
@@ -811,15 +811,24 @@ func (s *hostIPCService) openSQLite(ctx context.Context, dbPath string) (*sqlite
 	if err != nil || isRoot || rel == "." {
 		return nil, nil, fmt.Errorf("sqlite: expected VOLUME:PATH, got %q", dbPath)
 	}
-	// Ensure godeep.db schema exists when opening the default settings DB.
-	if volName == "GODEEPDATA" && rel == settings.File {
-		if vol, verr := s.env.FS.Open(ctx, "GODEEPDATA"); verr == nil {
-			_, _ = settings.Open(vol).Namespaces(ctx)
-		}
-	}
 	vol, err := s.env.FS.Open(ctx, volName)
 	if err != nil {
 		return nil, nil, err
+	}
+	if vfs.IsWritable(vol) {
+		w := vol.(vfs.Writable)
+		dir := ""
+		for _, part := range strings.Split(path.Dir(rel), "/") {
+			if part == "" || part == "." {
+				continue
+			}
+			dir = path.Join(dir, part)
+			_ = w.Mkdir(dir)
+		}
+	}
+	// Ensure godeep.db schema exists when opening the default settings DB.
+	if volName == "GODEEPDATA" && rel == settings.File {
+		_, _ = settings.Open(vol).Query(ctx, "SELECT 1", true)
 	}
 	sv, err := sqlvfs.Register(vol)
 	if err != nil {
@@ -962,7 +971,7 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 		return hostipc.FocusStatusResult{}, err
 	}
 	now := time.Now()
-	active := pol.Active(now)
+	active := pol.Active && now.Before(pol.End)
 	res := hostipc.FocusStatusResult{
 		Active:       active,
 		BlockedHosts: pol.Block,
@@ -1035,7 +1044,7 @@ func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, erro
 	}
 	out := make([]string, 0, len(nss))
 	for _, n := range nss {
-		out = append(out, n.Namespace)
+		out = append(out, n.Name)
 	}
 	return out, nil
 }
