@@ -1,0 +1,27 @@
+# Air hot-reload config for the native ./bin/darwin-arm64/gofar GUI on macOS/Linux.
+#
+# Usage:
+#   make hot-gofar
+#   # or: air -c .air.gofar.toml
+
+root = "."
+tmp_dir = "bin/air-gofar"
+
+[build]
+  cmd = "CGO_ENABLED=0 go build -o bin/darwin-arm64/gofar ./cmd/gofar"
+  entrypoint = ["./bin/darwin-arm64/gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088"]
+  delay = 300
+  include_dir = ["apps/gofar", "cmd/gofar"]
+  include_ext = ["go", "html", "css", "js"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "300ms"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false

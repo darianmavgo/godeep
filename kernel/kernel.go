@@ -32,6 +32,7 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
+	"godeep/pkg/hostipc"
 	"godeep/pkg/settings"
 )
 

@@ -1,0 +1,28 @@
+# Air hot-reload config for the Windows 11 hosted Gio build.
+#
+# Usage:
+#   air -c .air.windows.toml
+#   # or without installing air:
+#   powershell -ExecutionPolicy Bypass -File .\tools\hot-windows.ps1
+
+root = "."
+tmp_dir = "bin/air-windows"
+
+[build]
+  cmd = "go build -o bin/windows-amd64/godeep-hosted.exe ./cmd/godeep-hosted"
+  bin = "bin/windows-amd64/godeep-hosted.exe"
+  delay = 300
+  include_dir = ["apps", "assets/logo", "board/hosted", "cmd/godeep-hosted", "fs", "kernel", "net", "pkg"]
+  include_ext = ["go", "gss", "png", "ico"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = false
+  kill_delay = "300ms"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false
