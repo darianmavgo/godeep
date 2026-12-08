@@ -36,6 +36,46 @@ type FDTConfig struct {
 	Power       []pmgr.Domain
 	MailboxIRQs []int
 	Trace       bool // godeep.rtkittrace: every mailbox message to the kernel log (Device.Logf)
+
+	// For IOMFB (iomfb.go).
+	Firmware    string        // apple,firmware-version ("13.5.0")
+	Compat      string        // apple,firmware-compat
+	NotchHeight int           // apple,notch-height: panel rows beside the notch
+	Panel       Panel         // the built-in panel (absent on dcpext)
+	DispRegs    []dart.Region // disp-0..3 then the bw-scratch page (Phys, Size; Bus unset), indexed as the firmware's map_reg asks
+	BWScratch   uint64        // physical address of the bandwidth scratch register (apple,bw-scratch)
+	ClockHz     uint64        // the disp0 clock (get_frequency)
+	Display     DARTUse       // the display pipe's DART (display-subsystem): where swap surfaces live
+	PIODMA      DARTUse       // the piodma child's DART stream
+	Boot        BootFB        // iBoot's whole-panel framebuffer (m1n1's simplefb sits NotchHeight rows into it)
+	IOMFB       bool          // godeep.iomfb: bring IOMFB up at boot (else: shell dcp up)
+}
+
+// Panel is the built-in display's node (dcp/panel).
+type Panel struct {
+	WidthMM, HeightMM, MaxBrightness int
+	MiniLED                          bool
+}
+
+// DARTUse is a DART stream a part of the display uses, and the regions the
+// boot loader left mapped there (kept when godeep takes the stream over).
+type DARTUse struct {
+	Base   uint64
+	Stream int
+	Fixed  []dart.Region
+}
+
+// BootFB is iBoot's framebuffer: the whole panel, notch rows included.
+// Bus is its address in the display DART (iommu-addresses); Pix is the
+// CPU's view (nil if the board couldn't map it). Width/Height/Stride
+// describe the panel-sized image at its start; Format is the simplefb
+// format string.
+type BootFB struct {
+	Phys, Bus, Size uint64
+	Width, Height   int
+	Stride          int
+	Format          string
+	Pix             []byte
 }
 
 // ConfigFromFDT resolves an apple,t6000-dcp node's ASC CPU/mailbox registers,
@@ -75,6 +115,7 @@ func ConfigFromFDT(n *fdt.Node, mode image.Point) (FDTConfig, error) {
 		return c, err
 	}
 	c.Power = doms
+	iomfbFromFDT(n, &c)
 	return c, nil
 }
 
@@ -102,7 +143,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 
 		alloc := d.DMA
+		raw := d.DMA
 		var dartRegs mmio.Regs
+		var tables *dart.Tables
 		if c.DART != 0 {
 			dartRegs = regs(c.DART)
 			base, size := alloc.Region()
@@ -111,6 +154,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 				return fmt.Errorf("dcp: dart build: %w", err)
 			}
 			defer dt.Free()
+			tables = dt
 			// Without these the running firmware loses its code and data
 			// and the screen its framebuffer the moment the DART switches.
 			if err := dt.MapRegions(c.Fixed); err != nil {
@@ -150,7 +194,13 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			return fmt.Errorf("dcp: firmware: %w (%s)", err, mb.Diag())
 		}
 		cancel()
-		d.Ready(&Status{rk: rk, dart: dartRegs})
+		disp := newDisplay(c, d, rk, raw, alloc, regs, tables, dartRegs)
+		d.Ready(&Status{rk: rk, dart: dartRegs, disp: disp})
+		if c.IOMFB { // godeep.iomfb
+			if err := disp.Up(ctx); err != nil {
+				d.Logf("iomfb: %v", err)
+			}
+		}
 		<-ctx.Done()
 		return nil
 	}}

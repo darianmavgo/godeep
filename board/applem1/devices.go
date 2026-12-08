@@ -358,6 +358,8 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := dcp.ConfigFromFDT(fn, mode); err != nil {
 				n.Config = err
 			} else {
+				dcpBootFB(root, &c)
+				c.IOMFB = bootArg(root, "godeep.iomfb")
 				n.Config = c
 			}
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
@@ -560,3 +562,33 @@ const ssdWrites = true
 
 // bootArg reports whether word is one of /chosen/bootargs' words.
 func bootArg(root *fdt.Node, word string) bool { return fdt.HasArg(fdt.Bootargs(root), word) }
+
+// dcpBootFB describes iBoot's whole-panel framebuffer for the DCP: m1n1's
+// simple-framebuffer starts NotchHeight rows into it (this Mac: 74 rows of
+// 0x3600 bytes = 0xf9c00), and the rows above it are the ones beside the
+// notch. Pix covers only those rows; it is left nil unless the two
+// descriptions agree exactly.
+func dcpBootFB(root *fdt.Node, c *dcp.FDTConfig) {
+	var node *fdt.Node
+	root.Walk(func(n *fdt.Node) {
+		if node == nil && n.Compatible("simple-framebuffer") {
+			node = n
+		}
+	})
+	if node == nil || c.Boot.Phys == 0 || c.NotchHeight <= 0 {
+		return
+	}
+	reg := node.Reg()
+	w, h, s := node.U32s("width"), node.U32s("height"), node.U32s("stride")
+	format := node.Strings("format")
+	if len(reg) == 0 || len(w) != 1 || len(h) != 1 || len(s) != 1 || len(format) == 0 {
+		return
+	}
+	notch := uint64(c.NotchHeight) * uint64(s[0])
+	if reg[0].Base != c.Boot.Phys+notch || reg[0].Base+reg[0].Size > c.Boot.Phys+c.Boot.Size {
+		return
+	}
+	c.Boot.Width, c.Boot.Height, c.Boot.Stride = int(w[0]), int(h[0])+c.NotchHeight, int(s[0])
+	c.Boot.Format = format[0]
+	c.Boot.Pix = unsafe.Slice((*byte)(unsafe.Pointer(uintptr(c.Boot.Phys))), notch)
+}

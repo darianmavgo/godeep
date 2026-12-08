@@ -1,6 +1,6 @@
 # DCP: the display coprocessor, from RTKit to a bar beside the notch
 
-Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **Nothing below is written yet.** The first visible result is godeep's bar drawn in the 74 rows beside the notch, as a DCP surface of its own.
+Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **2026-12-08: steps 1–3 written, not tested against real DCP** (see "Written 12-08" below). The first visible result is godeep's bar drawn in the 74 rows beside the notch, as a DCP surface of its own.
 
 ## What we know about this Mac's DCP
 
@@ -16,6 +16,16 @@ Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). *
 | Mailbox word for 0x37: type in bits 3:0 (0 SET_SHMEM, 1 init, 2 message), ACK bit 6, context in bits 11:8, offset in 31:16, length in 63:32. This matches Asahi's `dcp-internal.h`, and every message in the trace decodes with it | the trace, decoded |
 | The trace has **no shared-memory contents**: the tags and payloads have to come from Asahi's source (`drivers/gpu/drm/apple/`: `iomfb.c`, `iomfb_template.c`, `iomfb_v13_3.h` for 13.x, `parser.c`, `afk.c`, `systemep.c`) | |
 | This Omarchy kernel's appledrm also has an `iomfb_v26_6` path (`dyndbg-sites.txt`). Newer stubs bring newer firmware; godeep starts with 13.5 only and refuses any other version | |
+
+## Written 12-08 (not yet run on the Mac)
+
+Read from Asahi's `drivers/gpu/drm/apple` at commit 201be96d (sparse checkout in `~/Work/asahi/linux`, outside the repo; ported by reading).
+
+- `drivers/apple/dcp/iomfb`: the mailbox words, contexts and areas, packet headers and tags (`wire.go`); the 13.5 calls and callback answers (`v13.go`); the `swap_submit` request, 6276 bytes, offsets checked by a test against the field sizes (`swap.go`); the firmware's serialized dictionaries and TimingElements → modes (`dict.go`, fuzzed); `Conn`, one goroutine owning endpoint 0x37, calls answered synchronously with nested callbacks on a per-context stack (`conn.go`). An unknown callback is acked with zeroes and logged once.
+- `drivers/apple/dcp/display.go`: Asahi's 13.x start sequence (start_signal with the D120 boot calls inside it, color remap, power savings off, first client open, is_main_display, set_display_device, set_power_state 1). map_reg and map_physical map the display register blocks (disp-0..3 and the bw-scratch page, from the device tree) into the DCP's DART from bus 0x40000000 up; allocate_buffer comes from the DMA window; map_piodma attaches the display DART (0x38b304000) streams 0 and 4 to godeep's tables, keeping iBoot's framebuffer, region94, region157 and region95 mapped. The system endpoint 0x20 (AFK/EPIC) is **not** started: Linux uses it only for logging and powerlog. If IOMFB stalls without it, that's the next thing to add.
+- **The notch rows need no DCP at all, maybe.** iBoot's framebuffer region (0x103de2fc000, bus 0x1744000) starts exactly 74 rows (0xf9c00 = 74 × 0x3600) before m1n1's simplefb. `dcp notch ruler` paints those rows directly: if the panel scans out the whole region, coloured bands appear beside the notch with no IOMFB. `dcp swap` then swaps that whole 3456x2234 buffer in as surface 0 (format L10R) at its own bus address, so nothing new is mapped for the first swap.
+- Shell: `dcp`, `dcp up`, `dcp modes`, `dcp mode N`, `dcp swap`, `dcp notch [bar|off|ruler|RRGGBB]`. `godeep.iomfb` brings IOMFB up at boot. nextboot step 6/7 runs notch → up → modes → swap → notch, saving `GODEEPDATA:godeep/nextboot-6-iomfb.txt`.
+- No modeset is done automatically: `dcp mode 0` is a separate step (Linux always modesets; on this laptop iBoot already set the mode).
 
 ## Steps
 

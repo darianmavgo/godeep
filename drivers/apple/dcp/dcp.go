@@ -15,8 +15,10 @@
 package dcp
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"godeep/drivers/apple/dart"
 	"godeep/kernel/mmio"
@@ -36,6 +38,7 @@ const (
 type Status struct {
 	rk   *rtkit.RTKit
 	dart mmio.Regs
+	disp *display
 }
 
 // Devices reports the firmware's state for lsdev.
@@ -47,7 +50,11 @@ func (s *Status) Devices() []string {
 	}
 	out := []string{
 		fmt.Sprintf("Apple DCP: RTKit v%d, IOP %#x, AP %#x, endpoints %s", in.Version, in.IOP, in.AP, strings.Join(eps, " ")),
-		"display protocol (IOMFB, endpoint 0x37) not written yet: the boot framebuffer is the display",
+	}
+	if s.disp != nil {
+		c := s.disp.cfg
+		out = append(out, fmt.Sprintf("firmware %s (compat %s), notch %d rows, panel %dx%d mm", c.Firmware, c.Compat, c.NotchHeight, c.Panel.WidthMM, c.Panel.HeightMM))
+		out = append(out, s.disp.lines()...)
 	}
 	if s.dart != nil {
 		if f := dart.Fault(s.dart); f != "" {
@@ -55,4 +62,35 @@ func (s *Status) Devices() []string {
 		}
 	}
 	return out
+}
+
+// The shell's dcp command drives these (apps/sh/dcpcmd.go).
+
+// IOMFBUp brings the display protocol up (once).
+func (s *Status) IOMFBUp(ctx context.Context) error { return s.disp.Up(ctx) }
+
+// IOMFBSwapBoot swaps iBoot's whole-panel framebuffer in as surface 0.
+func (s *Status) IOMFBSwapBoot(ctx context.Context) (time.Duration, error) {
+	return s.disp.SwapBoot(ctx)
+}
+
+// IOMFBModes lists the panel's timing modes, best first.
+func (s *Status) IOMFBModes() []string {
+	var out []string
+	for i, m := range s.disp.Modes() {
+		out = append(out, fmt.Sprintf("%d: %s", i, m))
+	}
+	return out
+}
+
+// IOMFBSetMode sets mode i of IOMFBModes.
+func (s *Status) IOMFBSetMode(ctx context.Context, i int) (string, error) {
+	m, err := s.disp.SetMode(ctx, i)
+	return m.String(), err
+}
+
+// Notch paints the rows beside the notch straight into iBoot's
+// framebuffer (spec: bar, off, ruler or RRGGBB).
+func (s *Status) Notch(spec string) error {
+	return paintNotch(s.disp.cfg.Boot, s.disp.cfg.NotchHeight, spec)
 }
