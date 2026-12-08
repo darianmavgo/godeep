@@ -35,6 +35,7 @@ var varTable = []Var{
 	{"GODEEP_GO_SRC", "where the godeep Go toolchain's source is", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64") }},
 	{"GODEEP_LDFLAGS", "kernel link flags (default: -s -w -T TEXT_START -R 0x1000)", nil},
 	{"NOGC", "1: the kernel never runs the garbage collector", nil},
+	{"NOFW", "1: build the applem1 kernel even without the Wi-Fi/Bluetooth firmware it embeds", nil},
 	{"CGO_ENABLED", "1: cgo for builds that can use it (everywhere64's android/ios)", nil},
 	// ssh, GoOutside
 	{"SSH_PORT", "the macapp's sshd port on 127.0.0.1", lit("2222")},

@@ -85,6 +85,11 @@ func init() {
 		if err := r.Need("keys", "goroot.zip"); err != nil {
 			return err
 		}
+		if r.V("BOARD") == "applem1" && !r.On("NOFW") {
+			if missing := missingMacFirmware(r.root); len(missing) > 0 {
+				return fmt.Errorf("kernel: the Mac's image would have no %s firmware (gitignored, so a fresh checkout has none): run make native on Omarchy (it copies it from /lib/firmware/brcm), or copy drivers/broadcom/{brcmfmac,btbcm}/fw/ from a checkout that has it; NOFW=1 builds without it", strings.Join(missing, " or "))
+			}
+		}
 		b := boardOf(r)
 		ld := r.V("GODEEP_LDFLAGS")
 		if ld == "" {
@@ -231,7 +236,7 @@ func init() {
 	add("goos-godeep-goarch-arm64", "build (or rebuild) the GOOS=godeep toolchain in $GODEEP_GO_SRC", func(r *Run, _ []string) error {
 		src := filepath.Join(r.V("GODEEP_GO_SRC"), "src")
 		if _, err := os.Stat(src); err != nil {
-			return fmt.Errorf("%s not found: clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 to goos-godeep-goarch-arm64", src)
+			return fmt.Errorf("%s not found: the toolchain source is part of the godeep repo (goos-godeep-goarch-arm64/); is GODEEP_GO_SRC right?", src)
 		}
 		fmt.Fprintln(os.Stderr, "cd", src, "&& ./make.bash")
 		c := r.cmdIn(src, "./make.bash")
