@@ -29,5 +29,8 @@ dmesg > GODEEPDATA:godeep/nextboot-dmesg.txt
 echo "=== nextboot 5/6: saved. PHOTO now (10 s) ==="
 echo "(if the screen is black: wait 30 s, then hold the power button)"
 sleep 10
+echo "--- the first 5 dcp log lines ---"
+dmesg | grep dcp | head -5
+sleep 10
 echo "=== nextboot 6/6: silicon, the live chip map (^C stops, then type: halt) ==="
 silicon

@@ -1328,3 +1328,6 @@ New shell command silicon [SECONDS] (apps/sh/silicon.go): a full-screen live map
 === 2026-12-08T07:59:24-0500 ===
 nextboot now ends in silicon (step 6/6, after a 10 s PHOTO pause; ^C stops it, then halt); the old step 5 'done' became 5/6. silicon logs 'silicon: started on WxH' so a boot log shows whether it ran (the 12-07 22:19 boot couldn't tell). go vet + sh script/silicon tests -race ok; make native installed the latest slot (6515fb61-dirty). Not run on the Mac yet: boot, type nextboot.
 
+=== 2026-12-08T08:02:19-0500 ===
+nextboot step 5/6 now also prints the first 5 dcp lines of the kernel log (dmesg | grep dcp | head -5) and waits 10 s before silicon. Script test ok; make native reinstalled the latest slot. Not run on the Mac yet.
+
