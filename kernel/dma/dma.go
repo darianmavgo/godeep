@@ -226,3 +226,11 @@ type Identity struct{}
 
 func (Identity) Map(b *Buffer, _ Direction) (uint64, error) { return b.Phys, nil }
 func (Identity) Unmap(uint64, int) error                    { return nil }
+
+// Bus is the IOMMU of a device whose DART already maps an allocator's whole
+// window linearly (dart.Build over Allocator.Region, then Translated): a
+// buffer's device address is its Bus address, and there is nothing to map.
+type Bus struct{}
+
+func (Bus) Map(b *Buffer, _ Direction) (uint64, error) { return b.Bus, nil }
+func (Bus) Unmap(uint64, int) error                    { return nil }

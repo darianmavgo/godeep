@@ -42,19 +42,21 @@ type RTKit struct {
 
 	booted chan struct{} // closed when the EPMAP is complete and system EPs started
 
-	mu        sync.Mutex
-	version   int
-	endpoints map[uint8]bool        // advertised by firmware
-	apps      map[uint8]chan uint64 // started application endpoints
-	buffers   map[uint8]*dma.Buffer // shared buffers by endpoint
-	iovas     map[uint8]uint64      // where each is mapped for the coprocessor
-	syslog    struct{ entries, size int }
-	err       error
-	iopState  int           // last IOP power state the firmware acknowledged (-1: none yet)
-	apState   int           // last AP power state acknowledged (-1: none yet)
-	pwrChange chan struct{} // closed and replaced on every ack
-	hellos    int           // HELLOs seen (diagnostics: how far a boot got)
-	epmaps    int           // EPMAP pages seen
+	mu          sync.Mutex
+	version     int
+	endpoints   map[uint8]bool        // advertised by firmware
+	apps        map[uint8]chan uint64 // started application endpoints
+	buffers     map[uint8]*dma.Buffer // shared buffers by endpoint
+	iovas       map[uint8]uint64      // where each is mapped for the coprocessor
+	syslog      struct{ entries, size int }
+	err         error
+	iopState    int           // last IOP power state the firmware acknowledged (-1: none yet)
+	apState     int           // last AP power state acknowledged (-1: none yet)
+	pwrChange   chan struct{} // closed and replaced on every ack
+	hellos      int           // HELLOs seen (diagnostics: how far a boot got)
+	syslogOut   func(string)  // SetSyslog: where the firmware's syslog goes
+	syslogLines int
+	epmaps      int // EPMAP pages seen
 }
 
 // New prepares an RTKit client. Run must be started before Boot.
@@ -212,6 +214,7 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 		return nil
 
 	case ep == EPSyslog && msgType(v) == syslogLog:
+		r.logSyslog(v)
 		return r.send(ctx, ep, v) // ack by echoing the index back
 
 	case ep == EPIOReport && (msgType(v) == ioreportAck1 || msgType(v) == ioreportAck2):

@@ -186,7 +186,11 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "sio mailbox")
 		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
-		rk := rtkit.New("sio", mb, alloc, nil)
+		// the DARTs map godeep's whole DMA window at IOVABase: a buffer's
+		// device address is its bus address (the crashlog buffer SIO asks
+		// for at boot needs one)
+		rk := rtkit.New("sio", mb, alloc, dma.Bus{})
+		rk.SetSyslog(func(l string) { d.Logf("fw: %s", l) })
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
 				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))

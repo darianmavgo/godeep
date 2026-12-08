@@ -28,13 +28,29 @@ type Early struct {
 	// SpinLo, SpinHi: the lowest and highest nonzero 64-bit
 	// cpu-release-addr (spin-table cores, m1n1 on the Mac), 0 if none.
 	SpinLo, SpinHi uint64
+
+	// WB is reserved memory m1n1 left write-back: the GPU's UAT handoff,
+	// page tables and slot table, and the calibration blobs the driver
+	// reads. A Normal non-cacheable load of those pages resets the Mac,
+	// the same way the spin table did. NWB is how many WB holds.
+	WB  [MaxEarlyWB]EarlyRange
+	NWB int
 }
+
+// EarlyRange is a physical range ScanEarly found without allocating.
+type EarlyRange struct{ Base, Size uint64 }
+
+// MaxEarlyWB is how many write-back reserved regions ScanEarly keeps.
+// This Mac has six: uat-handoff, uat-pagetables, uat-ttbs, hw-cal-a,
+// hw-cal-b, globals.
+const MaxEarlyWB = 6
 
 const earlyMaxDepth = 16
 
 // earlyNode collects the properties ScanEarly needs from one node.
 type earlyNode struct {
 	addrCells, sizeCells  uint32 // for this node's children
+	name                  []byte // node name, including any @address
 	compat, reg, format   []byte
 	devType               []byte
 	method                []byte
@@ -79,6 +95,12 @@ func ScanEarly(b []byte) (e Early) {
 		n := &stack[depth]
 		n.done = true
 		ac, sc := parentCells()
+		if e.NWB < MaxEarlyWB && gpuWBName(n.name) {
+			if base, size, ok := firstReg(n.reg, ac, sc); ok && base != 0 && size != 0 {
+				e.WB[e.NWB] = EarlyRange{Base: base, Size: size}
+				e.NWB++
+			}
+		}
 		if !e.HasFB && hasString(n.compat, "simple-framebuffer") {
 			base, size, ok := firstReg(n.reg, ac, sc)
 			if ok && len(n.width) == 4 && len(n.height) == 4 && len(n.stride) == 4 && len(n.format) > 0 {
@@ -137,7 +159,7 @@ func ScanEarly(b []byte) (e Early) {
 				return
 			}
 			depth++
-			stack[depth] = earlyNode{addrCells: 2, sizeCells: 1, chosen: depth == 1 && eq(name, "chosen")}
+			stack[depth] = earlyNode{name: name, addrCells: 2, sizeCells: 1, chosen: depth == 1 && eq(name, "chosen")}
 		case tEndNode:
 			finish()
 			if depth < 0 {
@@ -212,6 +234,27 @@ func cstr(b []byte) []byte {
 func trimNUL(b []byte) []byte { return cstr(b) }
 
 func eq(b []byte, s string) bool { return string(b) == s }
+
+// gpuWBName reports whether a node name (optional @address) is one of the
+// GPU reserved-memory regions m1n1 leaves write-back.
+func gpuWBName(name []byte) bool {
+	return nameIs(name, "uat-handoff") || nameIs(name, "uat-ttbs") || nameIs(name, "uat-pagetables") ||
+		nameIs(name, "hw-cal-a") || nameIs(name, "hw-cal-b") || nameIs(name, "globals")
+}
+
+// nameIs reports whether name, ignoring a trailing @address, equals s.
+// It allocates nothing: ScanEarly runs before the heap exists.
+func nameIs(name []byte, s string) bool {
+	if len(name) < len(s) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if name[i] != s[i] {
+			return false
+		}
+	}
+	return len(name) == len(s) || name[len(s)] == '@' || name[len(s)] == 0
+}
 
 // hasString reports whether a NUL-separated string list contains s.
 func hasString(list []byte, s string) bool {
