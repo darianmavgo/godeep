@@ -591,6 +591,10 @@ func (m *Manager) fillGradientBorder(f, clip image.Rectangle, c1, c2 color.RGBA)
 }
 
 func (m *Manager) drawBar(clip image.Rectangle) {
+	if m.barDoc != nil {
+		m.drawGDLBar(clip)
+		return
+	}
 	th := m.th
 	barRect := image.Rect(0, 0, m.size.X, th.TopBarH)
 	r := barRect.Intersect(clip)

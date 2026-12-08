@@ -1,0 +1,46 @@
+/* The top bar, as data (docs/os/GDL.md). Colors are the theme's, as
+   var(--bar-*): the style sheet (.gss) sets the look, this file the
+   structure. Edit it live with the shell's `ui` command; `ui reset bar`
+   puts this one back. */
+@doc "bar";
+bar: row { align: center; padding: 0 8px 0 6px; gap: 3px;
+  background: var(--bar-bg); border-bottom: 1px; border-color: var(--bar-border);
+
+  menu: row { align: center; gap: 6px; padding: 0 6px 0 4px; height: 24px; radius: 5px; shrink: 0;
+    on-click: "menu";
+    :hover { background: var(--title-focus); }
+    logo: icon { src: "gopher"; size: 22px; }
+    badge: text { text: "Mavgo"; color: var(--bar-accent); }
+  }
+  spacer { width: 8px; grow: 0; shrink: 0; }
+
+  ws: list { bind: signal(workspaces); item: "ws-pill"; gap: 3px; align: center; shrink: 0;
+    ws-pill: row { width: 22px; height: 22px; justify: center; align: center; radius: 5px;
+      on-click: "workspace {n}";
+      :occupied { background: var(--title-focus); }
+      :active { background: var(--bar-accent); }
+      :hover { background: var(--bar-border); }
+      ws-label: text { bind: item.label; color: var(--bar-muted);
+        :occupied { color: var(--bar-fg); }
+        :active { color: #10111a; weight: bold; }
+      }
+    }
+  }
+
+  title: text { bind: signal(focus).title; color: var(--bar-muted); grow: 1; shrink: 4; margin: 0 8px; }
+  clock: text { bind: signal(clock); format: "Mon 15:04"; color: var(--bar-fg); shrink: 0; }
+  spacer { grow: 1; }
+
+  tray: list { bind: signal(tray); item: "tray-pill"; gap: 4px; align: center; shrink: 0; margin: 0 4px 0 0;
+    tray-pill: row { height: 22px; padding: 0 8px; align: center; radius: 5px; background: var(--title-focus);
+      on-click: "pill {id}";
+      :hover { background: var(--bar-border); }
+      tray-label: text { bind: item.label; color: var(--bar-fg); :alert { color: var(--bar-alert); } }
+    }
+  }
+  power: row { height: 22px; padding: 0 8px; align: center; radius: 5px; background: var(--title-focus); shrink: 0;
+    on-click: "power";
+    :hover { background: var(--bar-border); }
+    power-label: text { text: "Power"; color: var(--close); }
+  }
+}

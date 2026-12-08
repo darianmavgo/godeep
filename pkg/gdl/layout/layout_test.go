@@ -123,3 +123,18 @@ r: row { a: box { width: 10px; } b: box { width: 10px; } }`)
 		t.Errorf("hit outside %v", h)
 	}
 }
+
+func TestShrinkWeights(t *testing.T) {
+	d := doc(t, `@doc "d";
+r: row {
+  title: text { text: "aaaaaaaaaa"; shrink: 3; }
+  clock: text { text: "12:00"; shrink: 0; }
+  rest: text { text: "bbbbb"; }
+}`)
+	b := Layout(d, image.Rect(0, 0, 120, 20), Env{Measure: mono8})
+	// 80+40+40 = 160 in 120: weights 80*3 and 40*1 share the 40 over:
+	// title gives up 40*240/280, rest 40*40/280; the clock keeps 40.
+	want(t, b, "title", image.Rect(0, 0, 46, 20))
+	want(t, b, "clock", image.Rect(46, 0, 86, 20))
+	want(t, b, "rest", image.Rect(86, 0, 120, 20))
+}

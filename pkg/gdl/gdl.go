@@ -43,6 +43,10 @@ type Node struct {
 	Actions  map[string]string   // event (click, hover, key) -> command line
 	Children []*Node
 	Line     int // where it starts in the .gdl text (0 when loaded from rows)
+
+	// Item is the list row this node was repeated for (Expand); nil
+	// outside a list. Not stored: it exists only in an expanded tree.
+	Item map[string]string
 }
 
 // Type is a property's value type.
@@ -84,6 +88,7 @@ var common = map[string]Prop{
 	"border-bottom": {Type: Length, Doc: "a line along the bottom edge, in border-color"},
 	"opacity":       {Type: Number, Doc: "0 to 1"},
 	"grow":          {Type: Number, Doc: "share of the free space along the parent's axis"},
+	"shrink":        {Type: Number, Doc: "share of the overflow it gives up when the parent is too small (default 1; 0 keeps its size)"},
 	"align-self":    {Type: Word, Words: align},
 	"shadow":        {Type: Length, Doc: "drop-shadow blur radius"},
 	"shadow-color":  {Type: Color},

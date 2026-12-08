@@ -215,3 +215,29 @@ func quote(s string) string {
 	b, _ := json.Marshal(s) // a JSON string is a valid Go-quoted string for unquote
 	return string(b)
 }
+
+// Set changes one declaration of n as it would be written in .gdl
+// (Set("height", "40px"), Set("background:hover", "#333"), Set("bind",
+// "signal(clock)"), Set("on-click", `"cal"`)), with the same checks. An
+// empty value removes it.
+func (n *Node) Set(name, value string) error {
+	if value == "" {
+		switch {
+		case name == "bind":
+			n.Bind = ""
+		case len(name) > 3 && name[:3] == "on-":
+			delete(n.Actions, name[3:])
+		default:
+			delete(n.Props, name)
+		}
+		return nil
+	}
+	toks, err := tokens(value)
+	if err != nil {
+		return err
+	}
+	if name == "bind" {
+		n.Bind = "" // replacing is not setting twice
+	}
+	return n.declare(name, toks)
+}

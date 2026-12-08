@@ -1,0 +1,73 @@
+package sh
+
+import (
+	"context"
+	"time"
+
+	"godeep/kernel/proc"
+	"godeep/kernel/wm"
+	"godeep/pkg/gdl"
+)
+
+// uiPoll is how often the desktop re-reads its documents from godeep.db,
+// so an edit (shell ui, settings sql -w, sqlite3 on another machine) shows
+// up on screen. Each read opens the database: the settings Store keeps no
+// connection, so SQLite's data_version can't see another writer.
+const uiPoll = time.Second
+
+// watchBarDoc draws the bar from document "bar" in godeep.db: seeded from
+// the image (wm.Doc) unless someone saved their own, and re-read every
+// uiPoll. Without the database (no GODEEPDATA) it draws the built-in one;
+// a document that doesn't load keeps the last good one on screen and says
+// why in the kernel log, once per change.
+func watchBarDoc(ctx context.Context, env Env, p *proc.Proc, m *wm.Manager) {
+	logf := func(f string, a ...any) {
+		if env.Log != nil {
+			env.Log.Printf("desktop: "+f, a...)
+		}
+	}
+	builtin, err := wm.Doc("bar")
+	if err != nil {
+		logf("built-in bar.gdl: %v (the Go bar is drawn)", err)
+		return
+	}
+	_ = m.SetBarDoc(ctx, builtin)
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		return // no database: the built-in document stays
+	}
+	if _, err := st.SeedUIDoc(ctx, builtin); err != nil {
+		logf("ui: seeding bar: %v", err)
+	}
+	p.Go(func(pctx context.Context) {
+		shown := gdl.Format(builtin)
+		lastErr := ""
+		tk := time.NewTicker(uiPoll)
+		defer tk.Stop()
+		for {
+			d, err := st.UIDoc(pctx, "bar")
+			switch {
+			case err != nil:
+				if pctx.Err() != nil {
+					return
+				}
+				if msg := err.Error(); msg != lastErr {
+					logf("ui: bar: %v (keeping the last good one)", err)
+					lastErr = msg
+				}
+			default:
+				lastErr = ""
+				if f := gdl.Format(d); f != shown {
+					if m.SetBarDoc(pctx, d) == nil {
+						shown = f
+					}
+				}
+			}
+			select {
+			case <-tk.C:
+			case <-pctx.Done():
+				return
+			}
+		}
+	})
+}

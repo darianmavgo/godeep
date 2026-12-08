@@ -1,6 +1,6 @@
 # An Omarchy-caliber desktop on godeep
 
-What it would take to give godeep a desktop on the level of [Omarchy](https://github.com/basecamp/omarchy), DHH's Arch + Hyprland setup, which this Mac also boots (U-Boot autoboots it). Written 2026-11-27; nothing here is built yet beyond what §1 lists. **What's built since, layer by layer with timestamps on Parallels and the Mac: [`GUIProgress.md`](GUIProgress.md).**
+What it would take to give godeep a desktop on the level of [Omarchy](https://github.com/basecamp/omarchy), DHH's Arch + Hyprland setup, which this Mac also boots (U-Boot autoboots it). Written 2026-11-27 and updated 2026-12-07. **What's built since, layer by layer with timestamps on Parallels and the Mac: [`GUIProgress.md`](GUIProgress.md).** The desktop's UI is now declared as data in godeep.db ([`GDL.md`](GDL.md), §9). How it is meant to use the Mac's framebuffer, DCP and AGX is in §2.
 
 ## TL;DR
 
@@ -82,9 +82,12 @@ The design consequences are the same whatever the number turns out to be:
 - **The 10-bit framebuffer** (`x2r10g10b10`) means converting from XRGB8888 on present, or composing in 10-bit; simplefb already handles both formats.
 
 **The GPU path (polish).**
-- `drivers/apple/agx` has stages 1–2 built: bring-up and firmware boot (`docs/mac/AGX.md`), not yet run on the Mac. Stage 3 is compute jobs, stage 4 shaders (precompiled with Mesa), stage 5 rendering plus a GPU-backed `gpu.Display`.
-- With stage 5, compositing moves to the GPU: textured quads per window, blur and shadows as shaders, and the CPU freed for clients. That's what makes Hyprland-style effects affordable.
-- It's the largest single item in this document: Asahi's driver is about 17,700 lines of Rust, plus Mesa's shader compiler, which godeep would use offline.
+- `drivers/apple/agx`: on the Mac (2026-12-07 20:24) the UAT handoff is answered and RTKit is up; the firmware hasn't reported itself initialised yet (`docs/mac/AGX.md`). AGX is on by default (`godeep.noagx` turns it off). Next: compute jobs, shaders, rendering.
+- **Plan (2026-12-07): compute only.** GDL's display list (§9) is rasterized by compute kernels in the style of Vello (binning, coarse tiles, fine tiles), not by the vertex/tiling/fragment pipeline. That needs only compute jobs, the smallest part of the firmware interface.
+- Shaders come from a small Go assembler for the USC instructions needed (`pkg/agxasm`, from dougallj's applegpu ISA notes), not from Mesa. The first kernels: fill, blit/blend, path and glyph coverage, blur.
+- Each GPU result is checked on the Mac against the CPU rasterizer's output for the same list. Any failed layer falls back to the CPU.
+- Then composition moves to the GPU for more layers than DCP has planes: blur and shadows as kernels, and the CPU freed for clients. That's what makes Hyprland-style effects affordable.
+- It's the largest single item in this document: Asahi's driver is about 17,700 lines of Rust, plus Mesa's compiler.
 
 **DCP (the display coprocessor).** Mode setting, vsync, the 120 Hz ProMotion modes, brightness and the backlight all belong to DCP, another RTKit coprocessor with a large, version-specific protocol (Asahi's `dcp` driver). Until it exists:
 - the screen is whatever m1n1 set up
@@ -92,6 +95,28 @@ The design consequences are the same whatever the number turns out to be:
 - there's no external display
 
 It's independent of AGX and can come first: vsync and brightness matter more to feel than blur does.
+
+Status 2026-12-07: DCP's RTKit boots on the Mac (`dcp0`, with the firmware's own log lines), and `sio` is ready. The display protocol itself, **IOMFB** on endpoint 0x37, is not written. It starts with SET_SHMEM at a DART address, then tagged calls and callbacks in shared memory, acked with 0x42, with the system EPIC endpoint 0x20 set up first. Linux's traffic on this Mac is the reference: `testdata/linuxref/20261202-215842-boot/rtkit/dcp.boot.trace`.
+
+**What DCP can give the desktop**, in the order to build it (from Asahi's driver and Apple's behaviour; none of it tested in godeep yet):
+
+| Feature | In the desktop | How sure |
+|---|---|---|
+| Swaps with frame-done timestamps | no tearing; a real vsync channel paces `pkg/ca` animations | high |
+| Brightness | brightness keys, fades, dimming when idle | high |
+| The notch rows | the panel is 3456x2234, but m1n1's framebuffer is 3456x2160. The 74 rows beside the notch can hold the bar, as macOS's menu bar, and windows get the full 2160 | high (both sizes are in our boot logs) |
+| Several hardware planes per frame, each with position, alpha and format | bar, launcher, pointer and video as planes: moving or fading one costs no rasterizing. GDL's `layer: own` maps onto them, through `pkg/compositor`'s plane planner | high |
+| ProMotion 24–120 Hz | 120 Hz animation, and a low rate while nothing moves (power) | medium |
+| Colour matrix and gamma tables | Night Shift and warmth in hardware, as a `.gss` property | medium-high |
+| Hardware scaling | render at half resolution on battery or during heavy animation; DCP scales | high that it exists |
+| XDR/HDR headroom (mini-LED, 1000 nits sustained, 1600 peak) | accents brighter than white (focus, alerts) | low-medium: unexplored |
+| Scanning out AGX-compressed buffers | less memory bandwidth once AGX renders | low |
+| External displays (`dcpext`, `drivers/apple/dp855`) | the same UI on a second screen | high that the hardware exists |
+
+**Nothing else uses this hardware directly** (checked 2026-12-07):
+- Gio, Fyne and Ebiten reach AGX and DCP only through the host OS: Metal and WindowServer on macOS; Mesa, drm/asahi and KMS (apple-dcp) on Asahi Linux. None of them run on bare-metal godeep.
+- Gio, as far as known, no longer has a CPU renderer.
+- So godeep keeps its own small renderer, and Gio stays for host apps (`apps/gotable`).
 
 ## 3. The compositor: from `wm` to "hypr-like"
 
@@ -175,13 +200,29 @@ Omarchy themes are a palette plus a wallpaper plus per-app config. godeep needs:
 
 About 0.3k lines plus theme files.
 
-## 9. A toolkit for apps
+## 9. A toolkit for apps: GDL, the UI as data
 
 Settings panes, a file browser, a system monitor: anything beyond a terminal needs widgets. Off-the-shelf Go toolkits assume an OS graphics stack:
 - **Fyne and Ebiten** need OpenGL.
-- **Gio** has GPU renderers and a CPU fallback; whether that fallback builds without cgo for `GOOS=godeep` is unverified.
+- **Gio** needs a GPU API (Metal, Vulkan, OpenGL, D3D) and reaches this Mac's hardware only through the host OS (§2).
 
-The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surface` with the font layer and `golang.org/x/image/vector`: labels, buttons, lists, text input, scroll views, split panes. It's written once and used by native and WASM apps alike (through the WASM SDK). About 2–3k lines for a useful set.
+**Decided 2026-12-07: GDL** ([`GDL.md`](GDL.md)). The UI is declared in documents whose rows live in godeep.db (`ui_doc`, `ui_node`, `ui_bind`, `ui_action`, view `ui_tree`). Their text form is `.gdl`, which is as strict as `.gss`.
+
+Pipeline:
+1. `pkg/gdl` reads the document, and `Expand` repeats list items per data row.
+2. `pkg/gdl/layout` lays out flex rows, columns and stacks.
+3. `pkg/gdl/paint` turns the boxes into a display list, with `:hover`/`:active`… states and opacity resolved.
+4. `pkg/gdl/raster` draws the list on the CPU. AGX is meant to draw the same list later.
+5. The result goes to `pkg/ca` layers and the compositor, then to DCP planes.
+
+Where it stands:
+- **Built 2026-12-07, host-tested, not yet seen on a screen:** the top bar is `kernel/wm/docs/bar.gdl`. The desktop seeds it into godeep.db and re-reads it every second, and the shell's `ui` command edits it.
+- **Next:**
+  - the launcher, cheat sheet, OSD and notifications as documents
+  - `sql()` binds
+  - transitions
+  - `layer: own` onto DCP planes
+  - `surface` nodes for app windows
 
 ## 10. The walls
 
@@ -208,9 +249,9 @@ The pragmatic route is a small **immediate-mode** widget set drawn on `gpu.Surfa
 |---|---|---|---|
 | **G1 Look and flow** | a `gpu.Display` on the firmware framebuffer (Parallels GOP, the Mac's m1n1 framebuffer), so `wm` runs there; `fbbench`; font layer + glyph cache + embedded Nerd font; `Theme`; tiling layouts, workspaces, Super binds, gaps and borders in `wm`; `kernel/vt` + terminal windows; Super+Return / Super+W | 4–6k lines | host tests (layouts, VT streams, glyph cache); `check-wm`-style screendump pixel checks on Parallels (`tools/pngpix`); `prlctl capture` on Parallels |
 | **G2 Shell** | bar (workspaces, clock, CPU, net, battery on the Mac), launcher, notifications port, lock screen (cosmetic until entropy) | 2–3k | the same; on the Mac, the bar shows battery from SMC |
-| **G3 Apps** | window capability for Procs; `godeep:gui` WASM host module + Go SDK; immediate-mode widgets; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a GUI app compiled into the image runs in a window (WASM apps would need a WASM runtime again) |
-| **G4 Display** | DCP driver: vsync, brightness keys, 120 Hz modes, external display later | large (Asahi's DCP driver is substantial; the protocol is version-specific like AGX's) | on the Mac: brightness keys work, no tearing |
-| **G5 GPU** | AGX stages 3–5, a GPU `gpu.Display`, then GPU composition: blur, shadows, animations at 120 Hz | very large | `docs/mac/AGX.md`'s per-stage checks, then `wm` on the GPU |
+| **G3 Apps** | window capability for Procs; GDL documents (§9) for the shell's own UI (bar ◐ 2026-12-07, launcher, cheat sheet, OSD), then `surface` nodes and GDL for apps; a sample app or two (system monitor on `dev.CPULoad`, file browser on vfs) | 3–4k | a GDL document drawn on Parallels and the Mac; a live `ui set` edit shows on screen |
+| **G4 Display** | DCP IOMFB (RTKit up 2026-12-07): swaps with vsync, brightness, the bar beside the notch as its own plane, pointer and launcher planes, ProMotion, Night Shift through the colour matrix; external display later (§2 table) | large (Asahi's DCP driver is substantial; the protocol is version-specific like AGX's) | on the Mac: brightness keys work, no tearing, plane stats in the log |
+| **G5 GPU** | AGX (firmware up 2026-12-07): compute jobs, a Go USC assembler, compute rasterization of GDL's display list (Vello-style), then GPU composition: blur, shadows, animations at 120 Hz | very large | `docs/mac/AGX.md`'s per-stage checks; AGX output equal to the CPU rasterizer's for the same list |
 | **G6 Remote apps** | VNC client window, then Moonlight (with H.264 decode) | 1.5k (VNC) to large (Moonlight) | a browser on another machine, in a godeep window |
 
 G1 and G2 give the Omarchy *experience* minus the effects and the apps. G3 makes godeep a platform. G4–G5 are the polish and depend on Apple-specific reverse-engineered drivers. G6 is the practical answer to "my apps".

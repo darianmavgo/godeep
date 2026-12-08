@@ -221,6 +221,8 @@ type Manager struct {
 	gaps        []liveGap
 	gapDrag     gapDrag
 	sw          swipe
+
+	gdlBar // the bar drawn from a gdl document (gdlbar.go)
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -944,6 +946,9 @@ func (m *Manager) movePointer(p image.Point) {
 		m.damage = m.damage.Union(m.drag.outer())
 		return
 	}
+	if m.barDoc != nil && m.th.ShowBar {
+		m.gdlBarHover(p)
+	}
 	w := m.under(p)
 	hover := w
 	if w == nil || !p.In(w.closeBox()) {
@@ -973,6 +978,10 @@ func (m *Manager) handle(e input.Event) {
 		}
 	case input.Button:
 		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() {
+			if m.barDoc != nil {
+				m.gdlBarClick(m.ptr)
+				return
+			}
 			m.handleBarClick(m.ptr)
 			return
 		}

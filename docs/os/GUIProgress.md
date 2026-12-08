@@ -104,6 +104,7 @@ Apps rarely set individual pixels. They describe shapes, curves, text and transf
 | Tear-free animation | ⬜ (no vsync; captures can show tearing) | ⬜ DCP | |
 | HTML/CSS rendering (GoFar engine on `tdewolff/canvas`) | ◐ 2026-11-30 20:18, full screen | ⬜ | `apps/gofar`, `browse` |
 | Immediate-mode widgets (buttons, lists, text input) | ⬜ | ⬜ | `GUI.md` §9 |
+| Declarative UI from godeep.db (GDL): the top bar drawn from `bar.gdl` (layout, states, binds, CPU raster), live edits with `ui set` | ◐ 2026-12-07: host tests only, not yet looked at | ◐ not run natively | [`GDL.md`](GDL.md) |
 | Text shaping for proportional and complex scripts | ⬜ | ⬜ | |
 | Known gaps | a terminal cuts long lines when its window narrows and doesn't restore them when it widens; some characters (✓, 漢字) draw as odd sprites | same | seen 2026-12-01 16:28 |
 

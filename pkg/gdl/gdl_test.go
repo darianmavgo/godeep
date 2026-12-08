@@ -225,3 +225,27 @@ func reverse[T any](s []T) []T {
 	}
 	return out
 }
+
+func TestSet(t *testing.T) {
+	d, err := Parse(bar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := d.Root.Find("clock")
+	for _, s := range [][2]string{{"color", "#fff"}, {"color:hover", "#000"}, {"bind", "signal(workspace)"}, {"on-click", `"x y"`}, {"weight", ""}} {
+		if err := c.Set(s[0], s[1]); err != nil {
+			t.Fatalf("Set(%q, %q): %v", s[0], s[1], err)
+		}
+	}
+	if c.Value("color") != "#fff" || c.Value("color:hover") != "#000" || c.Bind != "signal(workspace)" || c.Actions["click"] != "x y" || c.Value("weight") != "" {
+		t.Fatalf("after Set: %+v", c)
+	}
+	for _, s := range [][2]string{{"color", "red"}, {"colour", "#fff"}, {"color:wobble", "#fff"}, {"bind:hover", "signal(clock)"}, {"height", "1px 2px"}} {
+		if err := c.Set(s[0], s[1]); err == nil {
+			t.Errorf("Set(%q, %q) accepted", s[0], s[1])
+		}
+	}
+	if _, err := Parse(Format(d)); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -32,9 +32,10 @@ const (
 
 // Face is one family at one size, Regular and Bold.
 type Face struct {
-	Advance int // monospace cell width (the width of 'M' for proportional faces)
-	Ascent  int // baseline below the top of a line
-	Height  int // line height
+	Advance int     // monospace cell width (the width of 'M' for proportional faces)
+	Ascent  int     // baseline below the top of a line
+	Height  int     // line height
+	Size    float64 // the size it was made at, in pixels
 
 	mu     sync.Mutex
 	faces  [2]xfont.Face // opentype faces aren't safe for concurrent use
@@ -55,9 +56,9 @@ type glyph struct {
 }
 
 var (
-	parseOnce              sync.Once
+	parseOnce      sync.Once
 	mono, monoBold *opentype.Font
-	parseErr               error
+	parseErr       error
 )
 
 func parse() {
@@ -93,7 +94,7 @@ func UI(size float64) (*Face, error) {
 }
 
 func newFace(size float64, regular, bold *opentype.Font) (*Face, error) {
-	f := &Face{glyphs: map[glyphKey]*glyph{}}
+	f := &Face{glyphs: map[glyphKey]*glyph{}, Size: size}
 	for i, src := range []*opentype.Font{regular, bold} {
 		face, err := opentype.NewFace(src, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: xfont.HintingFull})
 		if err != nil {

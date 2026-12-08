@@ -26,7 +26,8 @@ type Env struct {
 	Text func(n *gdl.Node) string
 }
 
-// DefaultTextSize is a text node's size without one, in logical pixels.
+// DefaultTextSize is a text node's size without one, in logical pixels,
+// unless the style sheet sets --font-size.
 const DefaultTextSize = 14
 
 // Box is a laid-out node.
@@ -165,6 +166,9 @@ func TextStyle(n *gdl.Node, vars map[string]string, scale float64) (font string,
 	size, ok := l.length(n, "size")
 	if !ok {
 		size = DefaultTextSize * l.env.Scale
+		if v, err := style.ParseLength(strings.TrimSpace(vars["font-size"])); err == nil && v > 0 {
+			size = v * l.env.Scale
+		}
 	}
 	return l.word(n, "font", "ui"), n.Value("weight") == "bold", size
 }
@@ -311,12 +315,12 @@ func (l *lay) place(s *sized, x, y, w, h float64) *Box {
 		if row {
 			used += k.w + mg[1] + mg[3]
 			if !l.hasLen(k.n, "width") {
-				shrinkable += k.w
+				shrinkable += k.w * l.number(k.n, "shrink", 1)
 			}
 		} else {
 			used += k.h + mg[0] + mg[2]
 			if !l.hasLen(k.n, "height") {
-				shrinkable += k.h
+				shrinkable += k.h * l.number(k.n, "shrink", 1)
 			}
 		}
 		grows += l.grow(k.n)
@@ -353,7 +357,7 @@ func (l *lay) place(s *sized, x, y, w, h float64) *Box {
 		case free > 0 && grows > 0:
 			size += free * l.grow(k.n) / grows
 		case free < 0 && !fixed && shrinkable > 0:
-			size = math.Max(size+free*size/shrinkable, 0)
+			size = math.Max(size+free*size*l.number(k.n, "shrink", 1)/shrinkable, 0)
 		}
 		dim := "width"
 		if !row {
