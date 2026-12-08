@@ -207,6 +207,9 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		p.Go(func(context.Context) {
 			select {
 			case <-intr:
+				if env.Log != nil {
+					env.Log.Printf("silicon: ^C")
+				}
 				cancel()
 			case <-ctx.Done():
 			}
@@ -287,7 +290,20 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	}
 	var devs []devSnap
 	frames := 0
+	// Paced, not flat out: a loop that keeps every core drawing leaves no
+	// idle core to run the Mac's timeslice check (godeep.Retake), so the
+	// keyboard's ^C and the GC's stop-the-world wait behind it.
+	pace := time.NewTimer(0)
+	defer pace.Stop()
 	for ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-pace.C:
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		pace.Reset(max(siliconMinGap, siliconFrame-v.lastT))
 		select {
 		case devs = <-snaps:
 		default:
@@ -312,14 +328,26 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 			}
 			return err
 		}
+		v.lastT = time.Since(t0)
 		frames++
 		v.frames = frames
 	}
 	el := time.Since(v.start)
-	fmt.Fprintf(env.out(), "silicon: %d frames in %v, %.1f fps; %d log lines from devices\n",
-		frames, el.Round(time.Millisecond), float64(frames)/el.Seconds(), v.total)
+	msg := fmt.Sprintf("silicon: %d frames in %v, %.1f fps (last frame %v); %d log lines from devices",
+		frames, el.Round(time.Millisecond), float64(frames)/el.Seconds(), v.lastT.Round(time.Millisecond), v.total)
+	if env.Log != nil {
+		env.Log.Printf("%s", msg) // the screen goes back to the console after this
+	}
+	fmt.Fprintln(env.out(), msg)
 	return nil
 }
+
+// Frame pacing: about 30 frames a second at most, and always a short gap
+// between frames so other goroutines (the keyboard, the GC) get cores.
+const (
+	siliconFrame  = 33 * time.Millisecond
+	siliconMinGap = 4 * time.Millisecond
+)
 
 // siliconView is the map's state between frames; one goroutine owns it.
 type siliconView struct {
@@ -331,6 +359,7 @@ type siliconView struct {
 	start         time.Time
 	frames        int
 	drawT         time.Duration
+	lastT         time.Duration // the last frame, drawn and presented
 	load          dev.CPULoad
 	idle0         []time.Duration
 	t0            time.Time

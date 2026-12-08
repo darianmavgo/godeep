@@ -129,6 +129,14 @@ func TestPipelines(t *testing.T) {
 	if _, err := s.run("echo x > proc:/1/status"); err == nil {
 		t.Fatalf("write to proc: expected error")
 	}
+	// Here-strings and command substitution: in-memory pipes too
+	// (third_party/mvdan-sh), as on GOOS=godeep, which has no os.Pipe.
+	if got := s.must("wc <<< abc"); got != "1 1 4\n" {
+		t.Fatalf("here-string: %q", got)
+	}
+	if got := s.must(`echo "[$(echo hi | wc -l)]"`); got != "[1]\n" {
+		t.Fatalf("command substitution: %q", got)
+	}
 	// Every stage is gone once the line returns.
 	waitFor(t, func() bool { return len(s.env.Table.List()) == 1 })
 }

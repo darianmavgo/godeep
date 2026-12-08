@@ -41,20 +41,13 @@ func runMvdan(ctx context.Context, env Env, p *proc.Proc, line string) error {
 	}
 
 	// Update per-command stdio so redirections / pipes / subshells see the
-	// current env.out(). Pass nil for stdin when it isn't an *os.File so
-	// mvdan's StdIO doesn't call os.Pipe() (which is unsupported on GOOS=godeep);
-	// godeepExecHandler falls back to env.In / p.Stdin when hc.Stdin is nil.
-	var stdinFile *os.File
-	if f, ok := env.In.(*os.File); ok {
-		stdinFile = f
-	} else if p != nil {
-		if f, ok := p.Stdin.(*os.File); ok {
-			stdinFile = f
-		}
-	}
+	// current env.out(). Any reader works as stdin: godeep's copy of mvdan
+	// (third_party/mvdan-sh) pipes in memory, never through os.Pipe.
 	var in io.Reader
-	if stdinFile != nil {
-		in = stdinFile
+	if env.In != nil {
+		in = env.In
+	} else if p != nil && p.Stdin != nil {
+		in = p.Stdin
 	}
 	out := env.out()
 	if err := interp.StdIO(in, out, out)(r); err != nil {

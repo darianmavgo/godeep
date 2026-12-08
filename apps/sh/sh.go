@@ -2,6 +2,7 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -162,7 +163,7 @@ func init() {
 		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
 		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
-		"dmesg":     {"dmesg [-f]: the kernel log (-f: follow it until ^C)", dmesg},
+		"dmesg":     {"dmesg [-f] [-n N] [WORD]: the kernel log, or its lines containing WORD, the first N (-f: follow it until ^C)", dmesg},
 		"host":      {"host NAME: look a name up (DNS)", hostCmd},
 		"get":       {"get http[s]://HOST/PATH: fetch a URL, print the body", getCmd},
 		"curl":      {"curl [-X M] [-H H] [-d D] [-o F] [-iIvLfsSk] [-m S] [-w FMT] URL: HTTP(S) requests for network tests (curl -h)", curlCmd},
@@ -355,15 +356,18 @@ func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if env.Log == nil {
 		return errors.New("no kernel log")
 	}
-	follow := len(args) == 1 && args[0] == "-f"
+	follow, word, limit, err := dmesgArgs(args)
+	if err != nil {
+		return err
+	}
 	var c <-chan []byte
 	if follow {
 		c = env.Log.Follow(ctx) // before printing, so no line falls in between
 	}
-	if n := env.Log.Dropped(); n > 0 {
+	if n := env.Log.Dropped(); n > 0 && word == "" {
 		fmt.Fprintf(env.out(), "(%d bytes of older log dropped)\n", n)
 	}
-	env.out().Write(env.Log.Bytes())
+	env.out().Write(dmesgFilter(env.Log.Bytes(), word, limit))
 	if !follow {
 		return nil
 	}
@@ -377,13 +381,57 @@ func dmesg(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			if !ok {
 				return nil
 			}
-			env.out().Write(line)
+			env.out().Write(dmesgFilter(line, word, 0))
 		case <-intr:
 			return nil
 		case <-ctx.Done():
 			return nil
 		}
 	}
+}
+
+// dmesgArgs parses dmesg [-f] [-n N] [WORD]. Scripts filter with WORD and
+// -n instead of a pipe: mvdan's pipes need os.Pipe, which godeep lacks.
+func dmesgArgs(args []string) (follow bool, word string, limit int, err error) {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-f":
+			follow = true
+		case a == "-n" && i+1 < len(args):
+			i++
+			if limit, err = strconv.Atoi(args[i]); err != nil || limit < 1 {
+				return false, "", 0, fmt.Errorf("dmesg: bad -n %q", args[i])
+			}
+		case word == "" && !strings.HasPrefix(a, "-"):
+			word = a
+		default:
+			return false, "", 0, errors.New("usage: dmesg [-f] [-n N] [WORD]")
+		}
+	}
+	return follow, word, limit, nil
+}
+
+// dmesgFilter keeps the lines of b containing word ("": all), the first
+// limit of them (0: no limit).
+func dmesgFilter(b []byte, word string, limit int) []byte {
+	if word == "" && limit == 0 {
+		return b
+	}
+	var out []byte
+	n := 0
+	for len(b) > 0 && (limit == 0 || n < limit) {
+		line := b
+		if i := bytes.IndexByte(b, '\n'); i >= 0 {
+			line, b = b[:i+1], b[i+1:]
+		} else {
+			b = nil
+		}
+		if word == "" || bytes.Contains(line, []byte(word)) {
+			out = append(out, line...)
+			n++
+		}
+	}
+	return out
 }
 
 // pprofCmd writes a runtime profile. Through ssh (no terminal) the

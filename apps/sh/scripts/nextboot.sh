@@ -30,7 +30,8 @@ echo "=== nextboot 5/7: saved. PHOTO now (10 s) ==="
 echo "(if the screen is black: wait 30 s, then hold the power button)"
 sleep 10
 echo "--- the first 5 dcp log lines ---"
-dmesg | grep dcp | head -5
+dmesg -n 5 dcp
+echo "pipes: $(echo one two | wc) (want: 1 2 8)"
 sleep 10
 echo "=== nextboot 6/7: IOMFB (the display protocol) ==="
 echo "notch ruler: coloured bands beside the notch if the panel scans out iBoot's rows above m1n1's framebuffer"
@@ -45,7 +46,7 @@ dcp modes >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
 dcp swap
 dcp swap >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
 dcp >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
-dmesg | grep iomfb >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
+dmesg iomfb >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
 dcp notch ruler
 echo "PHOTO now (15 s): after the swap, the ruler strip beside the notch?"
 sleep 15

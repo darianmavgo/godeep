@@ -113,4 +113,5 @@ replace (
 	github.com/micro-editor/micro/v2 => ./third_party/micro
 	github.com/micro-editor/tcell/v2 => ./third_party/tcell
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
+	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )
