@@ -35,7 +35,7 @@ bin="$repo/bin/omarchy/gosmc"
 
 if [ "$(id -u)" != 0 ]; then
 	mkdir -p "$repo/bin/omarchy"
-	(cd "$repo" && go build -o "$bin" ./tools/omarchy/gosmc && go build -o "$repo/bin/omarchy/linuxref" ./tools/linuxref) || die "build failed"
+	(cd "$repo" && go build -o "$bin" ./tools/omarchy/gosmc && go build -o "$repo/bin/omarchy/godeep" ./cmd/godeep) || die "build failed"
 	exec sudo -E sh "$0" "$@"
 fi
 [ -x "$bin" ] || die "no $bin: run gosmc.sh as yourself (it asks for sudo)"
@@ -122,8 +122,8 @@ restore() {
 	sync
 } 2>&1 | tee "$log"
 ref=$(ls "$repo"/testdata/linuxref/*/rtkit/smc.boot.trace 2>/dev/null | sort | tail -n 1)
-if [ -n "$ref" ] && [ -x "$repo/bin/omarchy/linuxref" ]; then
-	diff=$("$repo/bin/omarchy/linuxref" rtkitdiff -dev smc "$ref" "$log" 2>&1)
+if [ -n "$ref" ] && [ -x "$repo/bin/omarchy/godeep" ]; then
+	diff=$("$repo/bin/omarchy/godeep" linuxref rtkitdiff -dev smc "$ref" "$log" 2>&1)
 	printf -- '--- compared with Linux (%s)\n%s\n' "${ref#"$repo"/}" "$diff" | tee -a "$log"
 else
 	warn "no Linux SMC boot trace in testdata/linuxref to compare with"

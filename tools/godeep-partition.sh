@@ -400,7 +400,8 @@ install_image() {
 	local tool="" newboot=""
 	if [ "$DIRECT" = 1 ] && [ "$DRY" = 0 ]; then
 		tool=$(mktemp -d /tmp/godeep-m1n1boot.XXXXXX)
-		(cd "$REPO" && go build -o "$tool/m1n1boot" ./tools/m1n1boot) || die "can't build tools/m1n1boot"
+		# tools/m1n1boot is a godeep subcommand (cmd/godeep), not a program of its own
+		(cd "$REPO" && go build -o "$tool/godeep" ./cmd/godeep) || die "can't build godeep (for godeep m1n1boot)"
 	fi
 	was_mounted=$(diskutil info -plist "$esp" | plist MountPoint || true)
 	# EFI partitions need root to mount on current macOS. With
@@ -437,12 +438,12 @@ install_image() {
 		local base="$saved" what
 		if [ ! -f "$saved" ]; then
 			base="$boot"
-			what=$("$tool/m1n1boot" -info "$boot") || die "m1n1/boot.bin isn't in the format m1n1boot knows: not touching it"
+			what=$("$tool/godeep" m1n1boot -info "$boot") || die "m1n1/boot.bin isn't in the format m1n1boot knows: not touching it"
 			say "  $what"
 			case "$what" in *", U-Boot") ;; *) die "m1n1/boot.bin's payload isn't U-Boot and there's no boot.bin.uboot: not touching it" ;; esac
 		fi
 		newboot="$tool/boot.bin"
-		what=$("$tool/m1n1boot" -base "$base" -kernel "$IMAGE" -logo "$REPO/assets/logo/m1n1.logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
+		what=$("$tool/godeep" m1n1boot -base "$base" -kernel "$IMAGE" -logo "$REPO/assets/logo/m1n1.logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
 		say "  $what"
 		confirm "Make m1n1 boot godeep directly (U-Boot's m1n1/boot.bin is kept as boot.bin.uboot)?"
 	elif [ "$AUTOBOOT" = 1 ]; then

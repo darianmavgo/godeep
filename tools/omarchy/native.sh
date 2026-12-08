@@ -95,7 +95,8 @@ img="$repo/bin/godeep-arm64/godeep-applem1.img"
 work="$repo/bin/omarchy/native"
 mkdir -p "$work"
 
-go build -C "$repo" -o "$work/m1n1boot" ./tools/m1n1boot || die "can't build tools/m1n1boot"
+# m1n1boot and wifinet are godeep subcommands (cmd/godeep), not programs of their own
+go build -C "$repo" -o "$work/godeep" ./cmd/godeep || die "can't build godeep (for godeep m1n1boot)"
 
 # godeep's boot partition: BOOTGODEEP1 (the Asahi installer named it "EFI - GODEE")
 [ -e /dev/disk/by-label/BOOTGODEEP1 ] || die "no partition labelled BOOTGODEEP1"
@@ -165,7 +166,7 @@ if [ "$LIST" = 1 ]; then
 	say "boot partition $esp: m1n1/boot.bin is $(active)"
 	for k in stable latest; do
 		if [ -f "$mnt/godeep/$k.bin" ]; then
-			say "  $k: $("$work/m1n1boot" -info "$mnt/godeep/$k.bin" 2>&1 | sed 's/^[^:]*: //')"
+			say "  $k: $("$work/godeep" m1n1boot -info "$mnt/godeep/$k.bin" 2>&1 | sed 's/^[^:]*: //')"
 		else
 			say "  $k: (none)"
 		fi
@@ -203,7 +204,7 @@ fi
 
 # The base: Omarchy's m1n1/boot.bin (m1n1 + the device trees Linux boots
 # with + gzipped U-Boot), unless -o; then godeep's partition's copy.
-base_ok() { case "$("$work/m1n1boot" -info "$1" 2>/dev/null)" in *", U-Boot") return 0 ;; esac; return 1; }
+base_ok() { case "$("$work/godeep" m1n1boot -info "$1" 2>/dev/null)" in *", U-Boot") return 0 ;; esac; return 1; }
 if [ "$OLD" = 0 ]; then
 	ours=$(findmnt -n -o TARGET /boot/efi 2>/dev/null || true)
 	[ -n "$ours" ] || die "Omarchy's ESP isn't mounted at /boot/efi (use -o for godeep's own base)"
@@ -229,7 +230,7 @@ if [ "$PROMOTE" = 1 ]; then
 	[ -s "$d/godeep/latest/Image.gz" ] || die "GODEEPDATA has no godeep/latest/Image.gz"
 	gzip -dc "$d/godeep/latest/Image.gz" >"$work/promote.img" || die "can't decompress godeep/latest/Image.gz"
 	pargs=$(sed -n 's/^bootargs: //p' "$d/godeep/latest/info.txt" 2>/dev/null)
-	what=$("$work/m1n1boot" -base "$work/boot.bin.uboot" -kernel "$work/promote.img" -logo "$logo" -bootargs "$pargs" -o "$work/stable.bin") || die "couldn't build godeep/stable.bin"
+	what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -kernel "$work/promote.img" -logo "$logo" -bootargs "$pargs" -o "$work/stable.bin") || die "couldn't build godeep/stable.bin"
 	say "  base: $base_note"
 	say "  godeep/latest: $(tr '\n' ' ' <"$d/godeep/latest/info.txt" 2>/dev/null)"
 	say "  stable.bin: $what"
@@ -256,7 +257,7 @@ say "  base: $base_note"
 rev=$(git -C "$repo" describe --always --dirty 2>/dev/null || echo unknown)
 
 if [ "$KIND" = stable ]; then
-	what=$("$work/m1n1boot" -base "$work/boot.bin.uboot" -kernel "$img" -logo "$logo" -bootargs "$ARGS" -o "$work/boot.bin") || die "couldn't build m1n1/boot.bin"
+	what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -kernel "$img" -logo "$logo" -bootargs "$ARGS" -o "$work/boot.bin") || die "couldn't build m1n1/boot.bin"
 	say "--- install in the stable slot on $esp (godeep's boot partition)"
 	say "  $(basename "$img"): $(($(stat -c %s "$img") / 1024)) KB, built $(date -r "$img" '+%F %T'), $rev"
 	say "  godeep/stable.bin: $what"
@@ -283,8 +284,8 @@ fi
 gzip -9 -c "$img" >"$work/Image.gz" || die "gzip failed"
 compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
 [ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
-"$work/m1n1boot" -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
-what=$("$work/m1n1boot" -base "$work/boot.bin.uboot" -boot "$spec" -logo "$logo" -bootargs "$ARGS" -o "$work/latest.bin") || die "couldn't build godeep/latest.bin"
+"$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
+what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$logo" -bootargs "$ARGS" -o "$work/latest.bin") || die "couldn't build godeep/latest.bin"
 {
 	echo "built: $(date -r "$img" '+%F %T')"
 	echo "rev: $rev"
@@ -313,7 +314,7 @@ done
 # the Wi-Fi network Omarchy is on goes into godeep.db (wifi_networks), so
 # the next boot's `wifi auto` joins it (WIFI=0 skips)
 if [ "${WIFI:-1}" = 1 ]; then
-	if go build -C "$repo" -o "$work/wifinet" ./tools/wifinet && "$work/wifinet" -data "$d"; then
+	if "$work/godeep" wifinet -data "$d"; then
 		say "  Wi-Fi: saved in $d/godeep/godeep.db (wifi_networks); godeep joins it at boot"
 	else
 		warn "Wi-Fi network not saved in godeep.db (tools/wifinet failed): godeep won't join Wi-Fi at boot"
@@ -326,7 +327,7 @@ mount "$mnt" || die "can't mount $esp at $mnt"
 mkdir -p "$mnt/godeep"
 if [ ! -f "$mnt/godeep/stable.bin" ]; then
 	# the boot.bin from before slots: if it has a kernel inside, it's the known-good one
-	if "$work/m1n1boot" -info "$mnt/m1n1/boot.bin" 2>/dev/null | grep -q ", godeep$"; then
+	if "$work/godeep" m1n1boot -info "$mnt/m1n1/boot.bin" 2>/dev/null | grep -q ", godeep$"; then
 		cp "$mnt/m1n1/boot.bin" "$mnt/godeep/stable.bin" || die "couldn't save the current boot.bin as the stable slot"
 		say "  saved the current m1n1/boot.bin as the stable slot (godeep/stable.bin)"
 	else
