@@ -30,6 +30,7 @@ func Open(dir string) (*Dir, error) {
 	return &Dir{root: r, fs: r.FS()}, nil
 }
 
+func (h *Dir) Close() error                       { return h.root.Close() }
 func (h *Dir) Open(name string) (fs.File, error)          { return h.fs.Open(name) }
 func (h *Dir) ReadDir(name string) ([]fs.DirEntry, error) { return fs.ReadDir(h.fs, name) }
 func (h *Dir) Stat(name string) (fs.FileInfo, error)      { return h.root.Stat(name) }

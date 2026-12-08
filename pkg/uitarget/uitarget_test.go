@@ -40,6 +40,13 @@ func TestSeedColumnAndView(t *testing.T) {
 	if win["daemon_dev_path"] != `bin/windows-amd64/godeep.exe` {
 		t.Fatalf("windows_amd64 daemon_dev_path = %q", win["daemon_dev_path"])
 	}
+	iosCol, err := Column(ctx, st, "ios_arm64")
+	if err != nil {
+		t.Fatalf("ios_arm64 column: %v", err)
+	}
+	if iosCol["ui_app"] != "GoDeep.app" || iosCol["daemon_binary"] != "GoDeepCore.xcframework" {
+		t.Fatalf("ios_arm64 column: %v", iosCol)
+	}
 
 	// An edited field survives a later Seed. An edit is one target's own.
 	linux := st.As(settings.Target{GOOS: "linux", GOARCH: "arm64"})

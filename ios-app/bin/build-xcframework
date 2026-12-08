@@ -1,0 +1,50 @@
+#!/bin/sh
+# Builds bin/ios-arm64/GoDeepCore.xcframework containing the embedded godeep
+# kernel (-buildmode=c-archive of ./cmd/godeep-ios) for iOS device (iphoneos)
+# and iOS arm64 simulator (iphonesimulator).
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$here/.." && pwd)
+out="$repo/bin/ios-arm64/GoDeepCore.xcframework"
+work="$here/build/xcframework"
+
+rm -rf "$work" "$out"
+mkdir -p "$work/iphoneos/Headers" "$work/iphonesimulator/Headers" "$repo/bin/ios-arm64"
+
+build_slice() {
+	sdk=$1
+	minflag=$2
+	dir="$work/$sdk"
+	sdk_path=$(xcrun --sdk "$sdk" --show-sdk-path)
+	cc=$(xcrun --sdk "$sdk" --find clang)
+
+	echo "building GoDeepCore ($sdk arm64)..."
+	(
+		cd "$repo"
+		GOOS=ios \
+		GOARCH=arm64 \
+		CGO_ENABLED=1 \
+		CC="$cc -isysroot $sdk_path -arch arm64 $minflag" \
+		CGO_CFLAGS="-isysroot $sdk_path -arch arm64 $minflag" \
+		CGO_LDFLAGS="-isysroot $sdk_path -arch arm64 $minflag" \
+		go build -buildmode=c-archive -trimpath -o "$dir/libgodeep.a" ./cmd/godeep-ios
+	)
+	mv "$dir/libgodeep.h" "$dir/Headers/libgodeep.h"
+	cat >"$dir/Headers/module.modulemap" <<'EOF'
+module GoDeepCore {
+    header "libgodeep.h"
+    export *
+}
+EOF
+}
+
+build_slice iphoneos "-mios-version-min=17.0"
+build_slice iphonesimulator "-mios-simulator-version-min=17.0"
+
+xcodebuild -create-xcframework \
+	-library "$work/iphoneos/libgodeep.a" -headers "$work/iphoneos/Headers" \
+	-library "$work/iphonesimulator/libgodeep.a" -headers "$work/iphonesimulator/Headers" \
+	-output "$out"
+
+echo "built $out"

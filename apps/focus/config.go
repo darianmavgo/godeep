@@ -21,6 +21,7 @@ var ConfigTargets = []settings.Target{
 	{GOOS: "linux", GOARCH: "arm64"},
 	{GOOS: "darwin", GOARCH: "amd64"},
 	{GOOS: "darwin", GOARCH: "arm64"},
+	{GOOS: "ios", GOARCH: "arm64"},
 	{GOOS: "godeep", GOARCH: "arm64"},
 }
 
@@ -52,6 +53,15 @@ func DefaultConfig(t settings.Target) map[string]string {
 			"firewall":        "none",
 			"elevation":       "sudo",
 			"dns_flush":       "resolvectl flush-caches",
+			"firewall_exempt": "none",
+		}
+	case "ios":
+		return map[string]string{
+			"hosts_file":      "",
+			"enforcement":     "in-app",
+			"firewall":        "none",
+			"elevation":       "none",
+			"dns_flush":       "none",
 			"firewall_exempt": "none",
 		}
 	case "godeep":

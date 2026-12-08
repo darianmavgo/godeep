@@ -36,6 +36,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`windows/TargetWindows.md`](windows/TargetWindows.md) | **Start here.** Install `logrecv` and `godeep-hosted` (GoOutside) on Windows 11, the PowerShell scripts, and the USB-C link to a Mac running godeep |
 | [`linux/TargetOmarchy.md`](linux/TargetOmarchy.md) | godeep in the background on Omarchy: `godeep --tray` (tray icon, control socket) and `godeep-ui`, the Qt Quick window in `linux-app/` |
 | [`mac/TargetMacUI.md`](mac/TargetMacUI.md) | godeep in the macOS menu bar: GoDeep.app (`mac-app/`, Swift, from sqlswift) with `godeep --tray` inside, tables everywhere (group, pivot, stats, filter language) |
+| [`ios/TargetiOS.md`](ios/TargetiOS.md) | godeep hosted on iPhone & iPad: `GoDeepCore.xcframework` (`c-archive` in-process kernel over `AF_UNIX` socketpair) + `ios-app/` SwiftUI app |
 | [`USBNetworking.md`](USBNetworking.md) | 2026-12-03 session: a Windows 11 PC cabled to this Mac's CDC-NCM gadget. No packet moved |
 | [`mac/DevStation.md`](mac/DevStation.md) | The dev-station workflow and the `stable` / `latest` boot slots. The station was a Windows 11 PC to start with |
 

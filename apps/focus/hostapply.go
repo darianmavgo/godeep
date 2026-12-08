@@ -35,6 +35,9 @@ func SyncHostStore(ctx context.Context, st *settings.Store, p Policy) (string, e
 func defaultHostsPath() string { return hostsPath() }
 
 func syncHostAt(ctx context.Context, p Policy, path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
 	hostsMu.Lock()
 	defer hostsMu.Unlock()
 	names := HostNames(p)
@@ -78,6 +81,9 @@ func HostNoteStore(ctx context.Context, st *settings.Store) string {
 }
 
 func hostNoteAt(path string) string {
+	if path == "" {
+		return "in-app network only (no host file on this platform)"
+	}
 	hostsMu.Lock()
 	defer hostsMu.Unlock()
 	b, err := os.ReadFile(path)
@@ -117,6 +123,9 @@ func PlanHostsStore(ctx context.Context, st *settings.Store, p Policy) (HostsFil
 
 func planHostsAt(p Policy, path string) (HostsFile, error) {
 	names := HostNames(p)
+	if path == "" {
+		return HostsFile{InSync: true, Names: names}, nil
+	}
 	prev, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return HostsFile{}, err

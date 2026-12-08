@@ -1,0 +1,36 @@
+#!/bin/sh
+# Builds the iOS app (ios-app/GoDeep.xcodeproj -> ios-app/build/).
+# Set SKIP_GO=1 to skip rebuilding GoDeepCore.xcframework.
+# Set IOS_SDK=iphoneos to build for a physical iPhone/iPad (default: iphonesimulator).
+set -eu
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+sdk=${IOS_SDK:-iphonesimulator}
+config=${CONFIG:-Debug}
+
+if [ "${SKIP_GO:-0}" != "1" ]; then
+	"$here/bin/build-xcframework"
+fi
+
+if ! command -v xcodegen >/dev/null 2>&1; then
+	echo "xcodegen not found: install with \`brew install xcodegen\`" >&2
+	exit 1
+fi
+
+(cd "$here" && xcodegen generate)
+
+sign_flag=""
+if [ "$sdk" = "iphonesimulator" ]; then
+	sign_flag="CODE_SIGNING_ALLOWED=NO"
+fi
+
+xcodebuild \
+	-project "$here/GoDeep.xcodeproj" \
+	-scheme GoDeep \
+	-sdk "$sdk" \
+	-configuration "$config" \
+	-derivedDataPath "$here/build/DerivedData" \
+	$sign_flag \
+	build
+
+echo "built GoDeep for $sdk ($config) in $here/build/DerivedData"

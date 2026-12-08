@@ -27,6 +27,7 @@ public enum PageId
     Settings,
     Targets,
     Files,
+    GoShare,
     Devices,
     Ports,
     Volumes,
@@ -65,6 +66,7 @@ public static class PageCatalog
             new(PageId.Settings, "settings", "Settings", "\uE713", "Data"),
             new(PageId.Targets, "targets", "Native UI Targets", "\uE80A", "Data"),
             new(PageId.Files, "files", "Files", "\uE8B7", "Data"),
+            new(PageId.GoShare, "goshare", "GoShare", "\uE898", "Data"),
         ]),
         new("System",
         [
@@ -118,6 +120,11 @@ public static class PageCatalog
             case "ui_targets":
                 id = PageId.Targets;
                 return true;
+            case "share":
+            case "airdrop":
+            case "drop":
+                id = PageId.GoShare;
+                return true;
             default:
                 return false;
         }
@@ -152,6 +159,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     private IpcStreamHandle? _telemetryStream;
     private IpcStreamHandle? _dmesgStream;
     private IpcStreamHandle? _uiListenStream;
+    private IpcStreamHandle? _goShareStream;
 
     private ConnectionStatus _connection = ConnectionStatus.Connecting;
     private string _connectionMessage = "Connecting to godeep…";
@@ -171,6 +179,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     public FocusStatusResult? FocusStatus { get; private set; }
     public DateTimeOffset? FocusEndUtc { get; private set; }
     public IReadOnlyList<string> PlannedFirewallAddrs { get; private set; } = [];
+    public GoShareStatusResult? GoShareStatus { get; private set; }
 
     public string? PendingCommand { get; set; }
     public string? PendingSql { get; set; }
@@ -224,6 +233,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     public event Action? DmesgUpdated;
     public event Action? CatalogUpdated;
     public event Action? FocusUpdated;
+    public event Action? GoShareUpdated;
     public event Action<PageId?>? ActivateWindowRequested;
     public event Action? AddressRefreshRequested;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -271,6 +281,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
 
             await RefreshTargetAsync();
             await RefreshFocusSyncStateAsync();
+            await RefreshGoShareStatusAsync();
             StartStreams(client);
         }
         catch (Exception ex)
@@ -305,6 +316,50 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         StartUiActivationStream(client);
         StartTelemetryStream(client);
         StartDmesgStream(client);
+        StartGoShareStream(client);
+    }
+
+    private void StartGoShareStream(GoDeepPipeClient client)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var stream = await client.OpenStreamAsync("goshare.subscribe");
+                _goShareStream = stream;
+                _ = await stream.ResponseTask;
+                await foreach (byte[] chunk in stream.ReadDataAsync())
+                {
+                    foreach (string line in Encoding.UTF8.GetString(chunk).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        _ = line;
+                        await RefreshGoShareStatusAsync();
+                    }
+                }
+            }
+            catch
+            {
+                // Closed on teardown.
+            }
+        });
+    }
+
+    public async Task RefreshGoShareStatusAsync()
+    {
+        if (Client is null) return;
+        try
+        {
+            var gs = await Client.CallAsync<GoShareStatusResult>("goshare.status");
+            Dispatch(() =>
+            {
+                GoShareStatus = gs;
+                GoShareUpdated?.Invoke();
+            });
+        }
+        catch
+        {
+            // Ignore when daemon has no GoShare (e.g. NoNet).
+        }
     }
 
     private void StartUiActivationStream(GoDeepPipeClient client)
@@ -579,6 +634,11 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         PageId.Features => Catalog?.Features?.Count.ToString(),
         PageId.Procs => Telemetry?.ProcCount.ToString(),
         PageId.Goroutines => Telemetry?.Goroutines.ToString(),
+        PageId.GoShare => (GoShareStatus?.PendingCount ?? Telemetry?.GoSharePending ?? 0) > 0
+            ? $"{GoShareStatus?.PendingCount ?? Telemetry?.GoSharePending ?? 0}!"
+            : ((GoShareStatus?.Peers.Count ?? Telemetry?.GoSharePeers ?? 0) > 0
+                ? (GoShareStatus?.Peers.Count ?? Telemetry?.GoSharePeers ?? 0).ToString()
+                : null),
         PageId.Focus => !SystemInSync ? "Admin" : (FocusStatus?.Active == true ? "ON" : null),
         _ => null,
     };
@@ -774,6 +834,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         if (_telemetryStream is not null) { await _telemetryStream.DisposeAsync(); _telemetryStream = null; }
         if (_dmesgStream is not null) { await _dmesgStream.DisposeAsync(); _dmesgStream = null; }
         if (_uiListenStream is not null) { await _uiListenStream.DisposeAsync(); _uiListenStream = null; }
+        if (_goShareStream is not null) { await _goShareStream.DisposeAsync(); _goShareStream = null; }
     }
 
     public async ValueTask DisposeAsync()

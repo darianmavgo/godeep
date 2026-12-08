@@ -1,0 +1,232 @@
+<UserControl x:Class="GoDeep.UI.Pages.GoSharePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource BgPageBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Bar -->
+        <Border Grid.Row="0"
+                Background="{StaticResource BgHeadBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="12,9">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="BorderTailscalePill"
+                            Background="{StaticResource BgPageBrush}"
+                            BorderBrush="{StaticResource BorderStrongBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="8,3"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtTailscalePill"
+                                   Text="LAN only"
+                                   FontSize="11"
+                                   FontFamily="{StaticResource MonoFont}"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </Border>
+                    <Button x:Name="BtnScan"
+                            Content="Scan"
+                            Style="{StaticResource SubtleButton}"
+                            Margin="0,0,6,0"
+                            Click="BtnScan_Click" />
+                    <Button x:Name="BtnOpenInbox"
+                            Content="Open Inbox"
+                            Style="{StaticResource PrimaryButton}"
+                            Click="BtnOpenInbox_Click" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="DotStatus"
+                             Width="9"
+                             Height="9"
+                             Fill="{StaticResource AccentGreenBrush}"
+                             Margin="0,0,8,0"
+                             VerticalAlignment="Center" />
+                    <TextBlock x:Name="TxtHeader"
+                               Text="GoShare"
+                               FontSize="13.5"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Config Bar -->
+        <Border Grid.Row="1"
+                Background="{StaticResource BgZebraBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="12,8">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="170" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="Name:" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                    <TextBox x:Name="TxtDeviceName" Grid.Column="1" FontFamily="{StaticResource MonoFont}" Padding="6,3" />
+                    <TextBlock Grid.Column="3" Text="Inbox:" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" />
+                    <TextBox x:Name="TxtInbox" Grid.Column="4" FontFamily="{StaticResource MonoFont}" Padding="6,3" ToolTip="VFS path (GODEEPDATA:/goshare, host:/screens) or Windows folder (C:\...)" />
+                    <Button Grid.Column="6" Content="Browse…" Style="{StaticResource SubtleButton}" Click="BtnBrowseInbox_Click" />
+                    <Button Grid.Column="8" Content="host:/screens" Style="{StaticResource SubtleButton}" Click="BtnPresetScreens_Click" ToolTip="Save incoming photos straight into the repo's screens/ folder" />
+                    <Button x:Name="BtnSaveConfig" Grid.Column="10" Content="Save" Style="{StaticResource PrimaryButton}" Click="BtnSaveConfig_Click" />
+                </Grid>
+                <DockPanel Margin="0,6,0,0">
+                    <CheckBox x:Name="ChkAutoTrustTailscale"
+                              Content="Auto-accept verified devices on my Tailscale account"
+                              Foreground="{StaticResource TextPrimaryBrush}"
+                              FontSize="12"
+                              VerticalAlignment="Center" />
+                    <TextBlock x:Name="TxtConfigStatus"
+                               DockPanel.Dock="Right"
+                               HorizontalAlignment="Right"
+                               FontSize="11.5"
+                               FontFamily="{StaticResource MonoFont}"
+                               Foreground="{StaticResource AccentGreenBrush}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Main Scroll Content -->
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="12">
+            <StackPanel>
+                <!-- Incoming Pending Offers -->
+                <Border x:Name="BorderPending"
+                        Visibility="Collapsed"
+                        Background="#2A2215"
+                        BorderBrush="#8C6A2E"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="12,10"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="INCOMING GOSHARE OFFERS"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentAmberBrush}"
+                                   Margin="0,0,0,8" />
+                        <StackPanel x:Name="PnlPending" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Nearby & Tailscale Peers -->
+                <Border Background="{StaticResource BgHeadBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="12,10"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="NEARBY &amp; TAILSCALE PEERS"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock DockPanel.Dock="Right"
+                                       HorizontalAlignment="Right"
+                                       Text="Drop files onto any peer row, or click Send Files…"
+                                       FontSize="11"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <StackPanel x:Name="PnlPeers" />
+
+                        <TextBlock x:Name="TxtNoPeers"
+                                   Text="No GoDeep peers discovered yet. Keep GoDeep running on another device on the same LAN or Tailscale tailnet, or send directly by host/IP below."
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,8" />
+
+                        <!-- Manual Direct Send -->
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="Direct host / Tailscale:"
+                                       FontSize="12"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0" />
+                            <TextBox x:Name="TxtManualTarget"
+                                     Grid.Column="1"
+                                     FontFamily="{StaticResource MonoFont}"
+                                     Padding="6,4"
+                                     ToolTip="Peer name, Tailscale IP/MagicDNS, or host:port (e.g. 100.x.y.z:5644 or 192.168.1.50:5644)" />
+                            <Button Grid.Column="3"
+                                    Content="Send Files…"
+                                    Style="{StaticResource SubtleButton}"
+                                    Click="BtnManualSend_Click" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Trusted Devices -->
+                <Border x:Name="BorderTrusted"
+                        Background="{StaticResource BgHeadBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="12,10"
+                        Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="TRUSTED DEVICES"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,0,0,6" />
+                        <WrapPanel x:Name="PnlTrusted" />
+                        <TextBlock x:Name="TxtNoTrusted"
+                                   Text="No trusted devices saved yet. Accepting an offer with 'Accept &amp; Trust' adds it here."
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Recent & Active Transfers -->
+                <Border Background="{StaticResource BgHeadBrush}"
+                        BorderBrush="{StaticResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="7"
+                        Padding="12,10">
+                    <StackPanel>
+                        <TextBlock Text="TRANSFERS"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,0,0,8" />
+                        <StackPanel x:Name="PnlTransfers" />
+                        <TextBlock x:Name="TxtNoTransfers"
+                                   Text="No transfers yet."
+                                   FontSize="12"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

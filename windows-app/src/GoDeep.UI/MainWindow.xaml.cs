@@ -38,6 +38,7 @@ public partial class MainWindow : Window
         _app.TelemetryUpdated += UpdateSidebarBadgesAndFocusPill;
         _app.CatalogUpdated += UpdateSidebarBadgesAndFocusPill;
         _app.FocusUpdated += UpdateSidebarBadgesAndFocusPill;
+        _app.GoShareUpdated += UpdateSidebarBadgesAndFocusPill;
         _app.AddressRefreshRequested += RefreshAddressBar;
         _app.PageChanged += async page => await ShowPageAsync(page);
         _app.ActivateWindowRequested += async page =>
@@ -243,6 +244,10 @@ public partial class MainWindow : Window
                 {
                     item.BadgeText.Foreground = (Brush)FindResource(_app.SystemInSync ? "AccentGreenBrush" : "AccentAmberBrush");
                 }
+                else if (id == PageId.GoShare)
+                {
+                    item.BadgeText.Foreground = (Brush)FindResource(count.EndsWith('!') ? "AccentAmberBrush" : "AccentGreenBrush");
+                }
                 else
                 {
                     item.BadgeText.Foreground = (Brush)FindResource("TextMutedBrush");
@@ -348,6 +353,7 @@ public partial class MainWindow : Window
         PageId.Settings => new SettingsPage(_app),
         PageId.Targets => new TargetsPage(_app),
         PageId.Files => new FilesPage(_app),
+        PageId.GoShare => new GoSharePage(_app),
         PageId.Focus => new FocusPage(_app),
         _ => new OverviewPage(_app),
     };

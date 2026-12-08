@@ -153,6 +153,8 @@ type Board struct {
 	UIHub *hostipc.UIHub
 	// HostPID is the host OS process ID when running as a hosted daemon.
 	HostPID int
+	// Notify delivers optional desktop toast/balloon notifications (e.g. from GoShare).
+	Notify func(title, body, page string)
 }
 
 // Boot starts PID 1 and blocks until it exits, ctx is done, or the board
@@ -318,6 +320,9 @@ func Boot(ctx context.Context, b Board) error {
 			focus.Serve(ctx, open, env.Log.Printf)
 			return nil
 		}})
+	}
+	if env.Net != nil && !b.NoNet {
+		env.GoShare = startGoShare(ctx, tab, env, dataLabel, b.Notify)
 	}
 	// The native UI apps' service: the board's socket or pipe if it has
 	// one, and sshd's forwards (env.HostIPC) for other computers.

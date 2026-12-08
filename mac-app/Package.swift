@@ -7,7 +7,7 @@ import PackageDescription
 
 let package = Package(
     name: "GoDeepMac",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v14), .iOS(.v17)],
     products: [
         .library(name: "GoDeepKit", targets: ["GoDeepKit"]),
         .executable(name: "GoDeep", targets: ["GoDeepApp"]),

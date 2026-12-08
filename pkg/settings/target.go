@@ -78,10 +78,12 @@ const (
 // them before they were scoped stay readable as the fallback, and are
 // removed by a Delete or Replace of the same key from any target.
 var scopes = map[string]Scope{
-	DevBuild:     ForOS,
-	FocusSession: ForTarget,
-	FocusConfig:  ForTarget,
-	UITarget:     ForTarget,
+	DevBuild:       ForOS,
+	FocusSession:   ForTarget,
+	FocusConfig:    ForTarget,
+	UITarget:       ForTarget,
+	GoShareConfig:  ForTarget,
+	GoShareTrusted: ForTarget,
 }
 
 // ScopeOf is ns's scope.

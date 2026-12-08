@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/netip"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -21,9 +22,17 @@ type ServerConfig struct {
 	AuthorizedKeys []ed25519.PublicKey
 	// HostKey is the server's Ed25519 private key (ephemeral if nil).
 	HostKey ed25519.PrivateKey
+	// TLSConfig overrides ServerTLSConfigWith when already constructed (e.g. ShareServerTLSConfig).
+	TLSConfig *tls.Config
 	// MaxIncomingStreams caps concurrent bidirectional streams per connection
 	// (default 64) to protect single-address-space kernels from OOM.
 	MaxIncomingStreams int64
+	// Spawn launches supervised goroutines for accepted sessions/streams.
+	Spawn SpawnFunc
+	// TransportName labels sessions accepted on this listener (default "quic").
+	TransportName string
+	// TailscaleLookup optionally resolves remote peer IPs to Tailscale peers.
+	TailscaleLookup func(netip.Addr) (TailscalePeer, bool)
 }
 
 // ClientConfig configures gooutside client mTLS and server key pinning.

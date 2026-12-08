@@ -137,6 +137,51 @@ public final class HostIPCClient: @unchecked Sendable {
         return c
     }
 
+    /// Wraps an already-connected socket descriptor (such as one end of an
+    /// in-process AF_UNIX socketpair on iOS) and starts its reader thread.
+    public static func attach(fd: Int32, label: String = "in-process") throws -> HostIPCClient {
+        guard fd >= 0 else { throw IPCError.connect("invalid socket fd (\(fd))") }
+        var one: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        let c = HostIPCClient(fd: fd, path: label)
+        c.startReader()
+        return c
+    }
+
+    /// Connects to a remote hostipc TCP endpoint (e.g. a tunneled or LAN godeep).
+    public static func connect(host: String, port: UInt16) throws -> HostIPCClient {
+        var hints = addrinfo()
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        hints.ai_protocol = IPPROTO_TCP
+        var res: UnsafeMutablePointer<addrinfo>?
+        let rc = getaddrinfo(host, String(port), &hints, &res)
+        guard rc == 0, let head = res else {
+            throw IPCError.connect("resolve \(host):\(port): \(String(cString: gai_strerror(rc)))")
+        }
+        defer { freeaddrinfo(head) }
+        var lastError = "no addresses"
+        var cur: UnsafeMutablePointer<addrinfo>? = head
+        while let info = cur {
+            let fd = socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
+            if fd >= 0 {
+                var one: Int32 = 1
+                setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+                if Darwin.connect(fd, info.pointee.ai_addr, info.pointee.ai_addrlen) == 0 {
+                    let c = HostIPCClient(fd: fd, path: "tcp://\(host):\(port)")
+                    c.startReader()
+                    return c
+                }
+                lastError = String(cString: strerror(errno))
+                Darwin.close(fd)
+            } else {
+                lastError = String(cString: strerror(errno))
+            }
+            cur = info.pointee.ai_next
+        }
+        throw IPCError.connect("connect \(host):\(port): \(lastError)")
+    }
+
     private init(fd: Int32, path: String) {
         self.fd = fd
         self.socketPath = path

@@ -602,6 +602,12 @@ public sealed class TelemetrySnapshot
 
     [JsonPropertyName("focus_active")]
     public bool FocusActive { get; set; }
+
+    [JsonPropertyName("goshare_pending")]
+    public int GoSharePending { get; set; }
+
+    [JsonPropertyName("goshare_peers")]
+    public int GoSharePeers { get; set; }
 }
 
 public sealed class UiEvent
@@ -611,4 +617,245 @@ public sealed class UiEvent
 
     [JsonPropertyName("page")]
     public string? Page { get; set; }
+}
+
+// --- GoShare (over GoOutside) DTOs ---
+
+public sealed class GoShareFileDto
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("size")]
+    public long Size { get; set; }
+
+    [JsonPropertyName("mime")]
+    public string? Mime { get; set; }
+}
+
+public sealed class GoSharePeerDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("pub_key")]
+    public string? PubKey { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("os")]
+    public string Os { get; set; } = "";
+
+    [JsonPropertyName("addr")]
+    public string Addr { get; set; } = "";
+
+    [JsonPropertyName("port")]
+    public int Port { get; set; }
+
+    [JsonPropertyName("transport")]
+    public string Transport { get; set; } = "";
+
+    [JsonPropertyName("tailscale_dns")]
+    public string? TailscaleDns { get; set; }
+
+    [JsonPropertyName("on_tailnet")]
+    public bool OnTailnet { get; set; }
+
+    [JsonPropertyName("same_user")]
+    public bool SameUser { get; set; }
+
+    [JsonPropertyName("online")]
+    public bool Online { get; set; }
+
+    [JsonPropertyName("trusted")]
+    public bool Trusted { get; set; }
+
+    [JsonPropertyName("last_seen")]
+    public string LastSeen { get; set; } = "";
+}
+
+public sealed class GoShareTrustedDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("pub_key")]
+    public string PubKey { get; set; } = "";
+
+    [JsonPropertyName("tailscale_node")]
+    public string? TailscaleNode { get; set; }
+
+    [JsonPropertyName("added_at")]
+    public string AddedAt { get; set; } = "";
+}
+
+public sealed class GoShareTransferDto
+{
+    private List<GoShareFileDto> _files = [];
+    private List<string> _savedPaths = [];
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("direction")]
+    public string Direction { get; set; } = "";
+
+    [JsonPropertyName("peer_id")]
+    public string PeerId { get; set; } = "";
+
+    [JsonPropertyName("peer_name")]
+    public string PeerName { get; set; } = "";
+
+    [JsonPropertyName("peer_os")]
+    public string? PeerOs { get; set; }
+
+    [JsonPropertyName("peer_addr")]
+    public string? PeerAddr { get; set; }
+
+    [JsonPropertyName("transport")]
+    public string? Transport { get; set; }
+
+    [JsonPropertyName("files")]
+    public List<GoShareFileDto> Files { get => _files; set => _files = value ?? []; }
+
+    [JsonPropertyName("saved_paths")]
+    public List<string> SavedPaths { get => _savedPaths; set => _savedPaths = value ?? []; }
+
+    [JsonPropertyName("total_bytes")]
+    public long TotalBytes { get; set; }
+
+    [JsonPropertyName("done_bytes")]
+    public long DoneBytes { get; set; }
+
+    [JsonPropertyName("state")]
+    public string State { get; set; } = "";
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+
+    [JsonPropertyName("created_at")]
+    public string CreatedAt { get; set; } = "";
+
+    [JsonPropertyName("updated_at")]
+    public string UpdatedAt { get; set; } = "";
+
+    [JsonPropertyName("trusted")]
+    public bool Trusted { get; set; }
+}
+
+public sealed class GoShareStatusResult
+{
+    private List<string> _transports = [];
+    private List<GoSharePeerDto> _peers = [];
+    private List<GoShareTrustedDto> _trusted = [];
+    private List<GoShareTransferDto> _transfers = [];
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("pub_key")]
+    public string PubKey { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("os")]
+    public string Os { get; set; } = "";
+
+    [JsonPropertyName("listen_addr")]
+    public string ListenAddr { get; set; } = "";
+
+    [JsonPropertyName("listen_port")]
+    public int ListenPort { get; set; }
+
+    [JsonPropertyName("http_port")]
+    public int HttpPort { get; set; }
+
+    [JsonPropertyName("inbox")]
+    public string Inbox { get; set; } = "";
+
+    [JsonPropertyName("inbox_host_path")]
+    public string? InboxHostPath { get; set; }
+
+    [JsonPropertyName("auto_trust_tailscale")]
+    public bool AutoTrustTailscale { get; set; }
+
+    [JsonPropertyName("tailscale_running")]
+    public bool TailscaleRunning { get; set; }
+
+    [JsonPropertyName("tailscale_ip")]
+    public string? TailscaleIp { get; set; }
+
+    [JsonPropertyName("tailscale_dns")]
+    public string? TailscaleDns { get; set; }
+
+    [JsonPropertyName("transports")]
+    public List<string> Transports { get => _transports; set => _transports = value ?? []; }
+
+    [JsonPropertyName("peers")]
+    public List<GoSharePeerDto> Peers { get => _peers; set => _peers = value ?? []; }
+
+    [JsonPropertyName("trusted")]
+    public List<GoShareTrustedDto> Trusted { get => _trusted; set => _trusted = value ?? []; }
+
+    [JsonPropertyName("transfers")]
+    public List<GoShareTransferDto> Transfers { get => _transfers; set => _transfers = value ?? []; }
+
+    [JsonPropertyName("pending_count")]
+    public int PendingCount { get; set; }
+}
+
+public sealed class GoShareSendParams
+{
+    [JsonPropertyName("target")]
+    public string Target { get; set; } = "";
+
+    [JsonPropertyName("paths")]
+    public List<string> Paths { get; set; } = [];
+}
+
+public sealed class GoShareRespondParams
+{
+    [JsonPropertyName("transfer_id")]
+    public string TransferId { get; set; } = "";
+
+    [JsonPropertyName("accept")]
+    public bool Accept { get; set; }
+
+    [JsonPropertyName("trust")]
+    public bool Trust { get; set; }
+}
+
+public sealed class GoShareUntrustParams
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+}
+
+public sealed class GoShareConfigParams
+{
+    [JsonPropertyName("device_name")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("inbox")]
+    public string? Inbox { get; set; }
+
+    [JsonPropertyName("auto_trust_tailscale")]
+    public bool? AutoTrustTailscale { get; set; }
+}
+
+public sealed class GoShareEventDto
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "";
+
+    [JsonPropertyName("transfer")]
+    public GoShareTransferDto? Transfer { get; set; }
+
+    [JsonPropertyName("peer")]
+    public GoSharePeerDto? Peer { get; set; }
 }

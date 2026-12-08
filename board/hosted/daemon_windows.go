@@ -62,6 +62,7 @@ func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error
 	defer tray.Stop()
 
 	b := newDaemonBoard("hosted/tray (Windows 11 background daemon)", ln, hub, power.shut)
+	b.Notify = tray.Notify
 	var dataVol vfs.Volume
 	if b.Volumes != nil {
 		dataVol = b.Volumes["GODEEPDATA"]

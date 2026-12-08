@@ -14,6 +14,9 @@ import (
 // Data (~/.config on Linux, ~/Library/Application Support on macOS).
 // The database is settings.File inside it. "" when the host has none.
 func UserData() string {
+	if dir := os.Getenv("GODEEP_USER_DATA"); dir != "" {
+		return dir
+	}
 	if runtime.GOOS == "windows" {
 		if base := os.Getenv("LOCALAPPDATA"); base != "" {
 			return filepath.Join(base, "GoDeep", "User Data")

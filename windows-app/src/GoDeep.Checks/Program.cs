@@ -48,12 +48,14 @@ internal static class Program
     private static void RunModelAndUiChecks()
     {
         Check("PageCatalog has 5 sections", PageCatalog.Sections.Count == 5);
-        Check("PageCatalog has 17 pages", PageCatalog.AllPages.Count == 17);
+        Check("PageCatalog has 18 pages", PageCatalog.AllPages.Count == 18);
         Check("PageCatalog.TryParsePage handles Mac aliases",
             PageCatalog.TryParsePage("processes", out var p1) && p1 == PageId.Procs
             && PageCatalog.TryParsePage("dmesg", out var p2) && p2 == PageId.Logs
             && PageCatalog.TryParsePage("database", out var p3) && p3 == PageId.Sql
-            && PageCatalog.TryParsePage("ui_targets", out var p4) && p4 == PageId.Targets);
+            && PageCatalog.TryParsePage("ui_targets", out var p4) && p4 == PageId.Targets
+            && PageCatalog.TryParsePage("goshare", out var p5) && p5 == PageId.GoShare
+            && PageCatalog.TryParsePage("share", out var p6) && p6 == PageId.GoShare);
 
         var krow = KernelLog.ParseRow("[   12.345] \x1b[32msshd: listening on :22\x1b[0m", 7);
         Check("KernelLog.ParseRow parses seq/time/subsystem/message",
@@ -333,6 +335,15 @@ internal static class Program
                     ts.Rows is { Count: 1 }
                     && ts.Rows[0].Count == 3
                     && ts.Rows[0][2] == "netstack");
+
+                var gs = await client.CallAsync<GoShareStatusResult>("goshare.status");
+                Check("goshare.status RPC succeeded",
+                    gs is not null
+                    && !string.IsNullOrWhiteSpace(gs.Id)
+                    && !string.IsNullOrWhiteSpace(gs.Inbox)
+                    && gs.Peers is not null
+                    && gs.Trusted is not null
+                    && gs.Transfers is not null);
             }
         }
         catch (Exception ex)

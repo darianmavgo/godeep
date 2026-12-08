@@ -29,7 +29,7 @@ import (
 
 // Targets are the view's columns: every GOOS_GOARCH a native UI app is
 // built for.
-var Targets = []string{"windows_amd64", "windows_arm64", "linux_amd64", "linux_arm64", "darwin_amd64", "darwin_arm64"}
+var Targets = []string{"windows_amd64", "windows_arm64", "linux_amd64", "linux_arm64", "darwin_amd64", "darwin_arm64", "ios_arm64"}
 
 // Current is the target this process runs on, as a column name.
 func Current() string { return runtime.GOOS + "_" + runtime.GOARCH }
@@ -57,7 +57,7 @@ func all(v string) Field {
 }
 
 // byOS is one value per OS, the same on both architectures.
-func byOS(windows, linux, darwin string) Field {
+func byOS(windows, linux, darwin, ios string) Field {
 	f := Field{}
 	for _, t := range Targets {
 		switch {
@@ -65,6 +65,8 @@ func byOS(windows, linux, darwin string) Field {
 			f[t] = windows
 		case strings.HasPrefix(t, "linux_"):
 			f[t] = linux
+		case strings.HasPrefix(t, "ios_"):
+			f[t] = ios
 		default:
 			f[t] = darwin
 		}
@@ -87,43 +89,48 @@ func byTarget(fn func(goos, goarch string) string) Field {
 func Defaults() map[string]Field {
 	return map[string]Field{
 		// The app and how it is built and installed.
-		"ui_app":     byOS("GoDeepUI.exe", "godeep-ui", "GoDeep.app"),
-		"ui_toolkit": byOS("WPF (.NET 9)", "Qt Quick 6", "AppKit + SwiftUI"),
-		"ui_source":  byOS("windows-app/", "linux-app/", "mac-app/"),
-		"ui_build":   byOS("godev winapp", "godev linuxapp", "godev macui"),
-		"ui_install": byOS(`%LOCALAPPDATA%\Programs\GoDeep`, "/usr/bin (makepkg)", "/Applications"),
+		"ui_app":     byOS("GoDeepUI.exe", "godeep-ui", "GoDeep.app", "GoDeep.app"),
+		"ui_toolkit": byOS("WPF (.NET 9)", "Qt Quick 6", "AppKit + SwiftUI", "SwiftUI (iOS 17+)"),
+		"ui_source":  byOS("windows-app/", "linux-app/", "mac-app/", "ios-app/"),
+		"ui_build":   byOS("godev winapp", "godev linuxapp", "godev macui", "godev ios"),
+		"ui_install": byOS(`%LOCALAPPDATA%\Programs\GoDeep`, "/usr/bin (makepkg)", "/Applications", "Xcode / TestFlight"),
 
 		// The daemon the app starts: where to find it, how to run it.
-		"daemon_binary":    byOS("godeep.exe", "godeep", "godeep"),
-		"daemon_beside_ui": byOS("godeep.exe", "godeep", "Contents/Helpers/godeep"),
+		"daemon_binary":    byOS("godeep.exe", "godeep", "godeep", "GoDeepCore.xcframework"),
+		"daemon_beside_ui": byOS("godeep.exe", "godeep", "Contents/Helpers/godeep", "Frameworks/GoDeepCore.xcframework"),
 		"daemon_dev_path": byTarget(func(goos, goarch string) string {
+			if goos == "ios" {
+				return fmt.Sprintf("bin/%s-%s/GoDeepCore.xcframework", goos, goarch)
+			}
 			exe := ""
 			if goos == "windows" {
 				exe = ".exe"
 			}
 			return fmt.Sprintf("bin/%s-%s/godeep%s", goos, goarch, exe)
 		}),
-		"daemon_args":      all("--tray"),
-		"daemon_bin_env":   all("GODEEP_BIN"),
-		"daemon_search":    all("env,beside,dev,path"),
-		"daemon_log":       byOS(`%LOCALAPPDATA%\GoDeep\daemon.log`, "$XDG_RUNTIME_DIR/godeep/daemon.log", "$TMPDIR/godeep/daemon.log"),
-		"daemon_host_dir":  byOS("%USERPROFILE%", "$HOME", "$HOME"),
+		"daemon_args":      byOS("--tray", "--tray", "--tray", "in-process"),
+		"daemon_bin_env":   byOS("GODEEP_BIN", "GODEEP_BIN", "GODEEP_BIN", "none"),
+		"daemon_search":    byOS("env,beside,dev,path", "env,beside,dev,path", "env,beside,dev,path", "in-process"),
+		"daemon_log":       byOS(`%LOCALAPPDATA%\GoDeep\daemon.log`, "$XDG_RUNTIME_DIR/godeep/daemon.log", "$TMPDIR/godeep/daemon.log", "$TMPDIR/godeep/daemon.log"),
+		"daemon_host_dir":  byOS("%USERPROFILE%", "$HOME", "$HOME", "$HOME/Documents"),
 		"start_timeout_ms": all("15000"),
 		"poll_ms":          all("150"),
 
 		// The channel between them.
-		"control_channel": byOS(`\\.\pipe\godeep-<UserSID>`, "$XDG_RUNTIME_DIR/godeep/control.sock", "$TMPDIR/godeep/control.sock"),
-		"single_instance": byOS(`mutex Local\GoDeepNativeUIWindow`, "ui.activate hand-off", "flock ui.lock + ui.activate"),
+		"control_channel": byOS(`\\.\pipe\godeep-<UserSID>`, "$XDG_RUNTIME_DIR/godeep/control.sock", "$TMPDIR/godeep/control.sock", "in-process AF_UNIX socketpair"),
+		"single_instance": byOS(`mutex Local\GoDeepNativeUIWindow`, "ui.activate hand-off", "flock ui.lock + ui.activate", "iOS single-process app"),
 		"settings_db": byOS(`%LOCALAPPDATA%\GoDeep\User Data\godeep\godeep.db`,
 			"~/.config/GoDeep/User Data/godeep/godeep.db",
-			"~/Library/Application Support/GoDeep/User Data/godeep/godeep.db"),
+			"~/Library/Application Support/GoDeep/User Data/godeep/godeep.db",
+			"$HOME/Library/Application Support/GoDeep/User Data/godeep/godeep.db"),
 
 		// What the app shows.
-		"tray_owner": byOS("daemon", "daemon", "app"),
+		"tray_owner": byOS("daemon", "daemon", "app", "none"),
 		"tray_menu":  all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Block or Allow a Site…=focus,Quit GoDeep=!quit"),
-		"pages": byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
+		"pages": byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,goshare,devices,ports,volumes,features,focus",
 			"hub,shell,procs,logs",
-			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus"),
+			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
+			"hub,shell,procs,sql,files,logs,settings"),
 		"default_page": all("hub"),
 
 		// The Focus page's one-click sites (focus.action block; each app
@@ -137,9 +144,16 @@ func Defaults() map[string]Field {
 // is left alone. Append when a default changes.
 var superseded = map[string][]Field{
 	"tray_menu": {all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Quit GoDeep=!quit")},
-	"pages": {byOS("hub,shell,procs,files,sql,focus,logs",
-		"hub,shell,procs,logs",
-		"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,files,devices,ports,volumes,features,focus")},
+	"pages": {
+		byOS("hub,shell,procs,files,sql,focus,logs",
+			"hub,shell,procs,logs",
+			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,files,devices,ports,volumes,features,focus",
+			"hub,shell,procs,sql,files,logs,settings"),
+		byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
+			"hub,shell,procs,logs",
+			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
+			"hub,shell,procs,sql,files,logs,settings"),
+	},
 }
 
 // Seed adds the default rows st doesn't have yet and upgrades rows that

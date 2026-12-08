@@ -1,5 +1,6 @@
 import Foundation
 
+#if os(macOS)
 /// Where `godeep --tray` listens, as board/hosted/control_unix.go and
 /// peercred_darwin.go make it: `$TMPDIR/godeep/control.sock`, else
 /// `/tmp/godeep-<uid>/control.sock`.
@@ -180,3 +181,4 @@ public final class UIInstanceLock: @unchecked Sendable {
 
     deinit { close(fd) }  // releases the flock
 }
+#endif

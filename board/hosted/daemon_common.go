@@ -1,4 +1,4 @@
-//go:build (windows || linux || darwin) && !godeep
+//go:build (windows || linux || (darwin && !ios)) && !godeep
 
 package hosted
 

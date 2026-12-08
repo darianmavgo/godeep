@@ -346,6 +346,8 @@ type TelemetrySnapshot struct {
 	GCCycles       uint64  `json:"gc_cycles"`
 	UserCPUSeconds float64 `json:"user_cpu_seconds"`
 	FocusActive    bool    `json:"focus_active"`
+	GoSharePending int     `json:"goshare_pending,omitempty"`
+	GoSharePeers   int     `json:"goshare_peers,omitempty"`
 }
 
 type UIEvent struct {
@@ -365,4 +367,103 @@ type UITargetParams struct {
 type UITargetResult struct {
 	Target string            `json:"target"`
 	Fields map[string]string `json:"fields"`
+}
+
+// --- GoShare (over GoOutside) DTOs ---
+
+type GoShareFileDTO struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	MIME string `json:"mime,omitempty"`
+}
+
+type GoSharePeerDTO struct {
+	ID           string `json:"id"`
+	PubKey       string `json:"pub_key,omitempty"`
+	Name         string `json:"name"`
+	OS           string `json:"os"`
+	Addr         string `json:"addr"`
+	Port         int    `json:"port"`
+	Transport    string `json:"transport"`
+	TailscaleDNS string `json:"tailscale_dns,omitempty"`
+	OnTailnet    bool   `json:"on_tailnet"`
+	SameUser     bool   `json:"same_user"`
+	Online       bool   `json:"online"`
+	Trusted      bool   `json:"trusted"`
+	LastSeen     string `json:"last_seen"`
+}
+
+type GoShareTrustedDTO struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	PubKey        string `json:"pub_key"`
+	TailscaleNode string `json:"tailscale_node,omitempty"`
+	AddedAt       string `json:"added_at"`
+}
+
+type GoShareTransferDTO struct {
+	ID         string           `json:"id"`
+	Direction  string           `json:"direction"`
+	PeerID     string           `json:"peer_id"`
+	PeerName   string           `json:"peer_name"`
+	PeerOS     string           `json:"peer_os,omitempty"`
+	PeerAddr   string           `json:"peer_addr,omitempty"`
+	Transport  string           `json:"transport,omitempty"`
+	Files      []GoShareFileDTO `json:"files"`
+	SavedPaths []string         `json:"saved_paths"`
+	TotalBytes int64            `json:"total_bytes"`
+	DoneBytes  int64            `json:"done_bytes"`
+	State      string           `json:"state"`
+	Error      string           `json:"error,omitempty"`
+	CreatedAt  string           `json:"created_at"`
+	UpdatedAt  string           `json:"updated_at"`
+	Trusted    bool             `json:"trusted"`
+}
+
+type GoShareStatusResult struct {
+	ID                 string               `json:"id"`
+	PubKey             string               `json:"pub_key"`
+	Name               string               `json:"name"`
+	OS                 string               `json:"os"`
+	ListenAddr         string               `json:"listen_addr"`
+	ListenPort         int                  `json:"listen_port"`
+	HTTPPort           int                  `json:"http_port,omitempty"`
+	Inbox              string               `json:"inbox"`
+	InboxHostPath      string               `json:"inbox_host_path,omitempty"`
+	AutoTrustTailscale bool                 `json:"auto_trust_tailscale"`
+	TailscaleRunning   bool                 `json:"tailscale_running"`
+	TailscaleIP        string               `json:"tailscale_ip,omitempty"`
+	TailscaleDNS       string               `json:"tailscale_dns,omitempty"`
+	Transports         []string             `json:"transports"`
+	Peers              []GoSharePeerDTO     `json:"peers"`
+	Trusted            []GoShareTrustedDTO  `json:"trusted"`
+	Transfers          []GoShareTransferDTO `json:"transfers"`
+	PendingCount       int                  `json:"pending_count"`
+}
+
+type GoShareSendParams struct {
+	Target string   `json:"target"`
+	Paths  []string `json:"paths"`
+}
+
+type GoShareRespondParams struct {
+	TransferID string `json:"transfer_id"`
+	Accept     bool   `json:"accept"`
+	Trust      bool   `json:"trust"`
+}
+
+type GoShareUntrustParams struct {
+	ID string `json:"id"`
+}
+
+type GoShareConfigParams struct {
+	DeviceName         string `json:"device_name,omitempty"`
+	Inbox              string `json:"inbox,omitempty"`
+	AutoTrustTailscale *bool  `json:"auto_trust_tailscale,omitempty"`
+}
+
+type GoShareEventDTO struct {
+	Kind     string              `json:"kind"`
+	Transfer *GoShareTransferDTO `json:"transfer,omitempty"`
+	Peer     *GoSharePeerDTO     `json:"peer,omitempty"`
 }

@@ -1,4 +1,4 @@
-//go:build darwin && !godeep
+//go:build darwin && !ios && !godeep
 
 package hosted
 

@@ -65,18 +65,31 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
             var session = new ShellSession(_nextNumber++, stream, pid);
             session.PropertyChanged += (_, args) =>
             {
-                if (args.PropertyName == nameof(ShellSession.OutputText) && ReferenceEquals(LstTabs.SelectedItem, session))
+                if (args.PropertyName == nameof(ShellSession.OutputText))
                 {
-                    Dispatcher.BeginInvoke(() =>
+                    void UpdateTranscript()
                     {
-                        TxtTranscript.Text = session.OutputText;
-                        TxtTranscript.ScrollToEnd();
-                    });
+                        if (ReferenceEquals(LstTabs.SelectedItem, session))
+                        {
+                            TxtTranscript.Text = session.OutputText;
+                            TxtTranscript.ScrollToEnd();
+                        }
+                    }
+
+                    if (Dispatcher.CheckAccess())
+                    {
+                        UpdateTranscript();
+                    }
+                    else
+                    {
+                        Dispatcher.BeginInvoke(UpdateTranscript);
+                    }
                 }
             };
 
             _sessions.Add(session);
             LstTabs.SelectedItem = session;
+            TxtInput.Focus();
 
             _ = Task.Run(async () =>
             {
@@ -84,7 +97,8 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
                 {
                     await foreach (byte[] chunk in stream.ReadDataAsync())
                     {
-                        session.AppendOutput(Encoding.UTF8.GetString(chunk));
+                        string text = Encoding.UTF8.GetString(chunk);
+                        await Dispatcher.InvokeAsync(() => session.AppendOutput(text));
                     }
                 }
                 catch
@@ -110,6 +124,7 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
             TxtTranscript.Text = session.OutputText;
             TxtTranscript.ScrollToEnd();
         }
+        TxtInput.Focus();
     }
 
     private async void BtnNewTab_Click(object sender, RoutedEventArgs e) => await OpenNewTabAsync();
@@ -136,6 +151,7 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
             session.ClearOutput();
             TxtTranscript.Clear();
         }
+        TxtInput.Focus();
     }
 
     private async void BtnCtrlC_Click(object sender, RoutedEventArgs e)
@@ -144,6 +160,7 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
         {
             await session.Stream.SendDataAsync(new byte[] { 0x03 });
         }
+        TxtInput.Focus();
     }
 
     private void BtnAsTable_Click(object sender, RoutedEventArgs e)
@@ -154,7 +171,11 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
         }
     }
 
-    private async void BtnSend_Click(object sender, RoutedEventArgs e) => await SendLineAsync();
+    private async void BtnSend_Click(object sender, RoutedEventArgs e)
+    {
+        await SendLineAsync();
+        TxtInput.Focus();
+    }
 
     private async void TxtInput_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -211,7 +232,7 @@ public partial class ShellPage : UserControl, IGoDeepPage, IAsyncDisposable
         TxtCompletions.Text = "";
 
         session.RecordHistory(line);
-        session.AppendOutput($"godeep$ {line}\n");
+        session.AppendOutput($"{line}\n");
         await session.Stream.SendDataAsync(Encoding.UTF8.GetBytes(line + "\n"));
     }
 

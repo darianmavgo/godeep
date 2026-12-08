@@ -246,12 +246,20 @@ public struct UITargetResult: Codable, Sendable, Equatable {
     public var fields: [String: String]
     public init(target: String, fields: [String: String]) { self.target = target; self.fields = fields }
 
-    /// This Mac's column name, as Go spells GOOS_GOARCH.
+    /// This target's column name, as Go spells GOOS_GOARCH.
     public static var current: String {
+        #if os(iOS)
+        #if arch(arm64)
+        return "ios_arm64"
+        #else
+        return "ios_amd64"
+        #endif
+        #else
         #if arch(arm64)
         return "darwin_arm64"
         #else
         return "darwin_amd64"
+        #endif
         #endif
     }
 

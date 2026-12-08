@@ -25,6 +25,7 @@ import (
 	"godeep/kernel/prog"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
+	"godeep/pkg/gooutside"
 	"godeep/pkg/hostipc"
 	"godeep/pkg/settings"
 	"godeep/pkg/sqlvfs"
@@ -296,6 +297,43 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "dmesg.subscribe":
 		return s.handleDmesgSub(ctx, st)
+
+	case "goshare.status":
+		return s.goShareStatus(ctx)
+
+	case "goshare.subscribe":
+		return s.handleGoShareSub(ctx, st)
+
+	case "goshare.scan":
+		return s.goShareScan(ctx)
+
+	case "goshare.send":
+		var p hostipc.GoShareSendParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return s.goShareSend(ctx, p)
+
+	case "goshare.respond":
+		var p hostipc.GoShareRespondParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return s.goShareRespond(ctx, p)
+
+	case "goshare.untrust":
+		var p hostipc.GoShareUntrustParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return s.goShareUntrust(ctx, p)
+
+	case "goshare.config":
+		var p hostipc.GoShareConfigParams
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return s.goShareConfig(ctx, p)
 
 	default:
 		return nil, fmt.Errorf("unknown method %q", method)
@@ -1273,6 +1311,11 @@ func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetryS
 	if fs, err := s.focusStatus(ctx); err == nil {
 		snap.FocusActive = fs.Active
 	}
+	if s.env.GoShare != nil {
+		gs := s.env.GoShare.Status(ctx)
+		snap.GoSharePending = gs.PendingCount
+		snap.GoSharePeers = len(gs.Peers)
+	}
 	return snap
 }
 
@@ -1337,3 +1380,179 @@ func (s *hostIPCService) handleDmesgSub(ctx context.Context, st *hostipc.Stream)
 }
 
 var _ dev.Feature
+
+func (s *hostIPCService) goShareStatus(ctx context.Context) (hostipc.GoShareStatusResult, error) {
+	if s.env.GoShare == nil {
+		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+	}
+	st := s.env.GoShare.Status(ctx)
+	peers := make([]hostipc.GoSharePeerDTO, 0, len(st.Peers))
+	for _, p := range st.Peers {
+		peers = append(peers, toPeerDTO(p))
+	}
+	trusted := make([]hostipc.GoShareTrustedDTO, 0, len(st.Trusted))
+	for _, t := range st.Trusted {
+		trusted = append(trusted, hostipc.GoShareTrustedDTO{
+			ID:            t.ID,
+			Name:          t.Name,
+			PubKey:        t.PubKey,
+			TailscaleNode: t.TailscaleNode,
+			AddedAt:       t.AddedAt.Format(time.RFC3339),
+		})
+	}
+	transfers := make([]hostipc.GoShareTransferDTO, 0, len(st.Transfers))
+	for _, tr := range st.Transfers {
+		transfers = append(transfers, toTransferDTO(tr))
+	}
+	transports := append([]string{}, st.Transports...)
+	if transports == nil {
+		transports = []string{}
+	}
+	return hostipc.GoShareStatusResult{
+		ID:                 st.ID,
+		PubKey:             st.PubKey,
+		Name:               st.Name,
+		OS:                 st.OS,
+		ListenAddr:         st.ListenAddr,
+		ListenPort:         st.ListenPort,
+		HTTPPort:           st.HTTPPort,
+		Inbox:              st.Inbox,
+		InboxHostPath:      st.InboxHostPath,
+		AutoTrustTailscale: st.AutoTrustTailscale,
+		TailscaleRunning:   st.TailscaleRunning,
+		TailscaleIP:        st.TailscaleIP,
+		TailscaleDNS:       st.TailscaleDNS,
+		Transports:         transports,
+		Peers:              peers,
+		Trusted:            trusted,
+		Transfers:          transfers,
+		PendingCount:       st.PendingCount,
+	}, nil
+}
+
+func (s *hostIPCService) goShareScan(ctx context.Context) (hostipc.GoShareStatusResult, error) {
+	if s.env.GoShare == nil {
+		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+	}
+	s.env.GoShare.RefreshPeers(ctx)
+	return s.goShareStatus(ctx)
+}
+
+func (s *hostIPCService) goShareSend(ctx context.Context, p hostipc.GoShareSendParams) (hostipc.GoShareTransferDTO, error) {
+	if s.env.GoShare == nil {
+		return hostipc.GoShareTransferDTO{}, errors.New("goshare: service not running")
+	}
+	tr, err := s.env.GoShare.SendFiles(ctx, p.Target, p.Paths)
+	if err != nil {
+		return hostipc.GoShareTransferDTO{}, err
+	}
+	return toTransferDTO(tr), nil
+}
+
+func (s *hostIPCService) goShareRespond(ctx context.Context, p hostipc.GoShareRespondParams) (map[string]bool, error) {
+	if s.env.GoShare == nil {
+		return nil, errors.New("goshare: service not running")
+	}
+	if err := s.env.GoShare.Respond(ctx, p.TransferID, p.Accept, p.Trust); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+func (s *hostIPCService) goShareUntrust(ctx context.Context, p hostipc.GoShareUntrustParams) (map[string]bool, error) {
+	if s.env.GoShare == nil {
+		return nil, errors.New("goshare: service not running")
+	}
+	if err := s.env.GoShare.Untrust(ctx, p.ID); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
+}
+
+func (s *hostIPCService) goShareConfig(ctx context.Context, p hostipc.GoShareConfigParams) (hostipc.GoShareStatusResult, error) {
+	if s.env.GoShare == nil {
+		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+	}
+	if err := s.env.GoShare.SetConfig(ctx, p.DeviceName, p.Inbox, p.AutoTrustTailscale); err != nil {
+		return hostipc.GoShareStatusResult{}, err
+	}
+	return s.goShareStatus(ctx)
+}
+
+func (s *hostIPCService) handleGoShareSub(ctx context.Context, st *hostipc.Stream) (any, error) {
+	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	if s.env.GoShare == nil {
+		_ = st.SendClose()
+		return hostipc.ErrAlreadyResponded, nil
+	}
+	ch := s.env.GoShare.Subscribe(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return hostipc.ErrAlreadyResponded, nil
+		case ev, ok := <-ch:
+			if !ok {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+			dto := hostipc.GoShareEventDTO{Kind: ev.Kind}
+			if ev.Transfer != nil {
+				td := toTransferDTO(*ev.Transfer)
+				dto.Transfer = &td
+			}
+			if ev.Peer != nil {
+				pd := toPeerDTO(*ev.Peer)
+				dto.Peer = &pd
+			}
+			if err := st.WriteJSONLine(dto); err != nil {
+				return hostipc.ErrAlreadyResponded, nil
+			}
+		}
+	}
+}
+
+func toPeerDTO(p gooutside.PeerRecord) hostipc.GoSharePeerDTO {
+	return hostipc.GoSharePeerDTO{
+		ID:           p.ID,
+		PubKey:       p.PubKey,
+		Name:         p.Name,
+		OS:           p.OS,
+		Addr:         p.Addr,
+		Port:         p.Port,
+		Transport:    p.Transport,
+		TailscaleDNS: p.TailscaleDNS,
+		OnTailnet:    p.OnTailnet,
+		SameUser:     p.SameUser,
+		Online:       p.Online,
+		Trusted:      p.Trusted,
+		LastSeen:     p.LastSeen.Format(time.RFC3339),
+	}
+}
+
+func toTransferDTO(tr gooutside.ShareTransfer) hostipc.GoShareTransferDTO {
+	files := make([]hostipc.GoShareFileDTO, 0, len(tr.Files))
+	for _, f := range tr.Files {
+		files = append(files, hostipc.GoShareFileDTO{Name: f.Name, Size: f.Size, MIME: f.MIME})
+	}
+	saved := make([]string, len(tr.SavedPaths))
+	copy(saved, tr.SavedPaths)
+	return hostipc.GoShareTransferDTO{
+		ID:         tr.ID,
+		Direction:  tr.Direction,
+		PeerID:     tr.PeerID,
+		PeerName:   tr.PeerName,
+		PeerOS:     tr.PeerOS,
+		PeerAddr:   tr.PeerAddr,
+		Transport:  tr.Transport,
+		Files:      files,
+		SavedPaths: saved,
+		TotalBytes: tr.TotalBytes,
+		DoneBytes:  tr.DoneBytes,
+		State:      tr.State,
+		Error:      tr.Error,
+		CreatedAt:  tr.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:  tr.UpdatedAt.Format(time.RFC3339),
+		Trusted:    tr.Trusted,
+	}
+}

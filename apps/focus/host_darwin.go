@@ -1,4 +1,4 @@
-//go:build !godeep && darwin
+//go:build !godeep && darwin && !ios
 
 package focus
 

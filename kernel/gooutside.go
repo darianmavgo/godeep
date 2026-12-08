@@ -10,6 +10,7 @@ import (
 	"path"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/apps/sh"
@@ -19,6 +20,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/gooutside"
+	"godeep/pkg/settings"
 )
 
 const gooutsideInputCompat = "godeep,gooutside-input"
@@ -58,7 +60,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 
 	return tab.Spawn(ctx, 0, proc.Spec{
 		Name: "gooutside",
-		Main: func(pctx context.Context, _ *proc.Proc) error {
+		Main: func(pctx context.Context, p *proc.Proc) error {
 			n, err := cap.Ready(pctx, env.Net)
 			if err != nil {
 				return nil
@@ -87,7 +89,10 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			}
 
 			dbg := newDebugRecorder(DebugConfig{Enabled: true}, mgr, env.FS, env.Log, nil)
-			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{AuthorizedKeys: auth}, gooutside.Handlers{
+			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{
+				AuthorizedKeys: auth,
+				Spawn:          p.Go,
+			}, gooutside.Handlers{
 				Exec: func(ectx context.Context, cmd string, out io.Writer) error {
 					cmdEnv := env
 					cmdEnv.TTY = nil
@@ -124,9 +129,111 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 					keys.Send(input.Event{Kind: input.KeyDown, Code: code, Mods: mods, Time: now})
 					keys.Send(input.Event{Kind: input.KeyUp, Code: code, Mods: mods, Time: now})
 				},
+				Hello: func(_ context.Context, peer gooutside.PeerInfo) gooutside.HelloInfo {
+					return gooutside.HelloInfo{
+						OS:           runtime.GOOS,
+						Transport:    peer.Transport,
+						Capabilities: []string{"exec", "logs", "frame", "type", "key", "put", "desktop", "hello"},
+					}
+				},
+				Desktop: func(dctx context.Context, _ gooutside.PeerInfo, st gooutside.Stream) error {
+					return gooutside.ServeDesktopFrames(dctx, st, p.Go, func(context.Context) []byte {
+						dbg.lastHash = 0
+						b, _ := dbg.captureFrame()
+						return b
+					}, func(inp gooutside.DesktopInput) {
+						deliverDesktopInput(keys, inp)
+					})
+				},
 			})
 		},
 	})
+}
+
+func deliverDesktopInput(keys *input.Broadcaster, inp gooutside.DesktopInput) {
+	if keys == nil {
+		return
+	}
+	now := time.Now()
+	switch inp.Kind {
+	case "move":
+		if inp.DX != 0 || inp.DY != 0 {
+			keys.Send(input.Event{Kind: input.Motion, DX: int32(inp.DX), DY: int32(inp.DY), Time: now})
+		} else {
+			keys.Send(input.Event{Kind: input.Absolute, X: int32(inp.X), Y: int32(inp.Y), Time: now})
+		}
+	case "button":
+		keys.Send(input.Event{Kind: input.Button, Code: uint16(inp.Button), Down: inp.Down, Time: now})
+	case "wheel":
+		keys.Send(input.Event{Kind: input.Wheel, DX: int32(inp.DX), DY: int32(inp.DY), Time: now})
+	case "key":
+		kind := input.KeyUp
+		if inp.Down {
+			kind = input.KeyDown
+		}
+		keys.Send(input.Event{Kind: kind, Code: inp.KeyCode, Down: inp.Down, Mods: inp.Mods, Time: now})
+	}
+}
+
+func startGoShare(ctx context.Context, tab *proc.Table, env sh.Env, dataLabel string, notify func(title, body, page string)) *gooutside.ShareService {
+	var openStore func(context.Context) (*settings.Store, error)
+	if env.FS != nil {
+		openStore = func(sctx context.Context) (*settings.Store, error) {
+			vol, err := env.FS.Open(sctx, dataLabel)
+			if err != nil {
+				return nil, err
+			}
+			return settings.Open(vol), nil
+		}
+	}
+
+	var procMu sync.RWMutex
+	var shareProc *proc.Proc
+	spawn := func(fn func(context.Context)) bool {
+		procMu.RLock()
+		p := shareProc
+		procMu.RUnlock()
+		if p == nil {
+			return false
+		}
+		return p.Go(fn)
+	}
+
+	var logf func(string, ...any)
+	if env.Log != nil {
+		logf = env.Log.Printf
+	}
+	svc, err := gooutside.NewShareService(ctx, gooutside.ShareOptions{
+		Net:       env.Net,
+		FS:        env.FS,
+		OpenStore: openStore,
+		Spawn:     spawn,
+		Logf:      logf,
+		OnNotify:  notify,
+	})
+	if err != nil {
+		if env.Log != nil {
+			env.Log.Printf("gooutside/share: init: %v", err)
+		}
+		return nil
+	}
+
+	tab.Spawn(ctx, 0, proc.Spec{
+		Name: "goshared",
+		Main: func(pctx context.Context, p *proc.Proc) error {
+			procMu.Lock()
+			shareProc = p
+			procMu.Unlock()
+			if _, err := cap.Ready(pctx, env.Net); err != nil {
+				return nil
+			}
+			if err := svc.Run(pctx); err != nil && pctx.Err() == nil && env.Log != nil {
+				env.Log.Printf("gooutside/share: %v", err)
+			}
+			return nil
+		},
+	})
+	return svc
 }
 
 // gooutsideLoopback reports whether addr is a loopback host:port.

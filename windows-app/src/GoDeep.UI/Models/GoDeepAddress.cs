@@ -236,6 +236,7 @@ public static class GoDeepAddress
             "log" or "dmesg" => pages.Contains("logs") ? "logs" : null,
             "db" or "database" => pages.Contains("sql") ? "sql" : null,
             "target" or "ui_targets" => pages.Contains("targets") ? "targets" : null,
+            "share" or "airdrop" or "drop" => pages.Contains("goshare") ? "goshare" : null,
             _ => null,
         };
     }

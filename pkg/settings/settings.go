@@ -93,6 +93,8 @@ const (
 	FocusSession   = "focus.session"   // key current: when the block started and when it ends
 	FocusConfig    = "focus.config"    // per-target Focus configuration (hosts_file, enforcement, firewall, elevation, dns_flush, firewall_exempt)
 	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
+	GoShareConfig  = "goshare.config"  // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
+	GoShareTrusted = "goshare.trusted" // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -392,6 +394,85 @@ var migrations = []string{
 		WHERE ns = 'focus.config'
 		GROUP BY key
 		ORDER BY key;`,
+	// 10: add ios/arm64 column to ui_targets, target_settings, and focus_config.
+	`DROP VIEW IF EXISTS ui_targets;
+	CREATE VIEW ui_targets AS
+		SELECT key AS field,
+			max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END) AS windows_amd64,
+			max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END) AS windows_arm64,
+			max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END) AS linux_amd64,
+			max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END) AS linux_arm64,
+			max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END) AS darwin_amd64,
+			max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END) AS darwin_arm64,
+			max(CASE target WHEN 'ios/arm64' THEN json_extract(value, '$') END) AS ios_arm64,
+			max(updated) AS updated
+		FROM settings_for WHERE ns = 'ui.target' GROUP BY key;
+	DROP VIEW IF EXISTS target_settings;
+	CREATE VIEW target_settings AS
+		SELECT ns, key,
+			max(CASE target WHEN '' THEN json_extract(value, '$') END) AS shared,
+			coalesce(max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_amd64,
+			coalesce(max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_arm64,
+			coalesce(max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_amd64,
+			coalesce(max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_arm64,
+			coalesce(max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_amd64,
+			coalesce(max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_arm64,
+			coalesce(max(CASE target WHEN 'ios/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'ios' THEN json_extract(value, '$') END)) AS ios_arm64,
+			coalesce(max(CASE target WHEN 'godeep/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'godeep' THEN json_extract(value, '$') END)) AS godeep_arm64,
+			max(updated) AS updated
+		FROM settings_all
+		WHERE (ns, key) IN (SELECT DISTINCT ns, key FROM settings_for)
+		GROUP BY ns, key
+		ORDER BY ns, key;
+	DROP VIEW IF EXISTS focus_config;
+	CREATE VIEW focus_config AS
+		SELECT key AS setting,
+			coalesce(max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_amd64,
+			coalesce(max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_arm64,
+			coalesce(max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_amd64,
+			coalesce(max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_arm64,
+			coalesce(max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_amd64,
+			coalesce(max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_arm64,
+			coalesce(max(CASE target WHEN 'ios/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'ios' THEN json_extract(value, '$') END)) AS ios_arm64,
+			coalesce(max(CASE target WHEN 'godeep/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'godeep' THEN json_extract(value, '$') END)) AS godeep_arm64,
+			max(updated) AS updated
+		FROM settings_for
+		WHERE ns = 'focus.config'
+		GROUP BY key
+		ORDER BY key;`,
+	// 11: GoShare per-target configuration (excluding identity private key)
+	// and trusted peer views.
+	`DROP VIEW IF EXISTS goshare_config;
+	CREATE VIEW goshare_config AS
+		SELECT key, json_extract(value, '$') AS value, updated, target
+		FROM settings_all
+		WHERE ns = 'goshare.config' AND key <> 'identity';
+	DROP VIEW IF EXISTS goshare_trusted;
+	CREATE VIEW goshare_trusted AS
+		SELECT key AS id,
+			json_extract(value, '$.name') AS name,
+			json_extract(value, '$.pub_key') AS pub_key,
+			json_extract(value, '$.tailscale_node') AS tailscale_node,
+			json_extract(value, '$.added_at') AS added_at,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'goshare.trusted';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

@@ -65,6 +65,11 @@ const (
 	nifMessage = 0x00000001
 	nifIcon    = 0x00000002
 	nifTip     = 0x00000004
+	nifInfo    = 0x00000010
+
+	niifInfo = 0x00000001
+
+	ninBalloonUserClick = wmUser + 5
 
 	mfString    = 0x00000000
 	mfChecked   = 0x00000008
@@ -74,12 +79,13 @@ const (
 	tpmReturnCmd   = 0x0100
 	tpmNonotify    = 0x0080
 
-	cmdOpenHub   = 1001
-	cmdOpenShell = 1002
-	cmdOpenSQL   = 1003
-	cmdOpenFiles = 1004
+	cmdOpenHub       = 1001
+	cmdOpenShell     = 1002
+	cmdOpenSQL       = 1003
+	cmdOpenFiles     = 1004
 	cmdOpenFocus     = 1005
 	cmdToggleAutoRun = 1006
+	cmdOpenGoShare   = 1007
 	cmdQuit          = 1099
 )
 
@@ -143,6 +149,7 @@ type systemTray struct {
 	hwnd         uintptr
 	nid          notifyIconDataW
 	wmTaskbarNew uint32
+	notifyPage   string
 	done         chan struct{}
 }
 
@@ -234,7 +241,7 @@ func (t *systemTray) runLoop(ready chan<- struct{}) {
 		UCallbackMessage: wmTrayCallback,
 		HIcon:            getTrayIcon(),
 	}
-	setTipUTF16(&t.nid.SzTip, "GoDeep OS — Running in background")
+	setTipUTF16(t.nid.SzTip[:], "GoDeep OS — Running in background")
 	nidCopy := t.nid
 	t.mu.Unlock()
 
@@ -279,24 +286,51 @@ func (t *systemTray) refreshTooltip() {
 		t.mu.Unlock()
 		return
 	}
-	setTipUTF16(&t.nid.SzTip, tip)
+	setTipUTF16(t.nid.SzTip[:], tip)
 	nidCopy := t.nid
 	t.mu.Unlock()
 	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nidCopy)))
 }
 
-func setTipUTF16(dst *[128]uint16, s string) {
+// Notify displays a Windows system tray notification balloon without leaving
+// nifInfo set on t.nid (so periodic tooltip updates never re-trigger it).
+func (t *systemTray) Notify(title, body, page string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	if t.hwnd == 0 {
+		t.mu.Unlock()
+		return
+	}
+	if page != "" {
+		t.notifyPage = page
+	}
+	nidCopy := t.nid
+	t.mu.Unlock()
+
+	nidCopy.UFlags = nifInfo
+	nidCopy.DwInfoFlags = niifInfo
+	setTipUTF16(nidCopy.SzInfoTitle[:], title)
+	setTipUTF16(nidCopy.SzInfo[:], body)
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nidCopy)))
+}
+
+func setTipUTF16(dst []uint16, s string) {
 	u16, err := windows.UTF16FromString(s)
 	if err != nil {
 		return
 	}
-	clear(dst[:])
+	clear(dst)
+	if len(dst) == 0 {
+		return
+	}
 	if len(u16) >= len(dst) {
 		copy(dst[:len(dst)-1], u16[:len(dst)-1])
 		dst[len(dst)-1] = 0
 		return
 	}
-	copy(dst[:], u16)
+	copy(dst, u16)
 }
 
 func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
@@ -320,6 +354,17 @@ func trayWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		case wmRButtonUp, wmContextMenu:
 			if t != nil {
 				t.showContextMenu(hwnd)
+			}
+			return 0
+		case ninBalloonUserClick:
+			if t != nil {
+				t.mu.Lock()
+				page := t.notifyPage
+				t.mu.Unlock()
+				if page == "" {
+					page = "goshare"
+				}
+				t.openOrActivateUI(page)
 			}
 			return 0
 		}
@@ -350,6 +395,7 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	appendItem(cmdOpenShell, "Open Shell Terminal")
 	appendItem(cmdOpenSQL, "Open GoTable (SQLite)")
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
+	appendItem(cmdOpenGoShare, "Open GoShare")
 	appendItem(cmdOpenFocus, "Block or Allow a Site…")
 	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	autoFlags := uintptr(mfString)
@@ -385,6 +431,8 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 		t.openOrActivateUI("sql")
 	case cmdOpenFiles:
 		t.openOrActivateUI("files")
+	case cmdOpenGoShare:
+		t.openOrActivateUI("goshare")
 	case cmdOpenFocus:
 		t.openOrActivateUI("focus")
 	case cmdToggleAutoRun:

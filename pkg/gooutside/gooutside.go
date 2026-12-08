@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,17 +27,21 @@ import (
 const (
 	ALPN        = "godeep-gooutside/1"
 	DefaultPort = 5640
+	SharePort   = 5644
 )
 
 // StreamType is the 1-byte header starting every gooutside bidirectional stream.
 const (
-	StreamExec  byte = 1 // client -> server: uint16 len + cmd; server -> client: stdout/stderr
-	StreamLog   byte = 2 // server -> client: live dmesg / kernel log bytes
-	StreamFrame byte = 3 // server -> client: uint32 len + JPEG frame bytes
-	StreamClip  byte = 4 // client -> server: op (0=get, 1=set) + uint32 len + data
-	StreamType  byte = 5 // client -> server: uint16 len + bytes typed into focused terminal
-	StreamKey   byte = 6 // client -> server: uint16 hidCode + uint8 mods (KeyDown+KeyUp)
-	StreamPut   byte = 7 // client -> server: uint16 len + path, uint64 size, size bytes; server -> client: "ok\n" or "error: ...\n"
+	StreamExec    byte = 1  // client -> server: uint16 len + cmd; server -> client: stdout/stderr
+	StreamLog     byte = 2  // server -> client: live dmesg / kernel log bytes
+	StreamFrame   byte = 3  // server -> client: uint32 len + JPEG frame bytes
+	StreamClip    byte = 4  // client -> server: op (0=get, 1=set) + uint32 len + data
+	StreamType    byte = 5  // client -> server: uint16 len + bytes typed into focused terminal
+	StreamKey     byte = 6  // client -> server: uint16 hidCode + uint8 mods (KeyDown+KeyUp)
+	StreamPut     byte = 7  // client -> server: uint16 len + path, uint64 size, size bytes; server -> client: "ok\n" or "error: ...\n"
+	StreamShare   byte = 8  // GoShare batch file transfer: Offer -> Decision -> file streams + SHA-256 -> Receipt
+	StreamHello   byte = 9  // client -> server: JSON HelloInfo capability & identity handshake
+	StreamDesktop byte = 10 // persistent RDP stream: DesktopConfig, paced DesktopFrame, DesktopAck, DesktopInput
 )
 
 // MaxPut is the largest file a Put sends (a gzipped kernel is ~20 MB).
@@ -53,7 +58,10 @@ type Handlers struct {
 	Key     func(code uint16, mods byte)
 	// Put writes size bytes from r to path (a godeep VOLUME:PATH); it must
 	// read all of them, and return only once they're stored.
-	Put func(ctx context.Context, path string, size int64, r io.Reader) error
+	Put     func(ctx context.Context, path string, size int64, r io.Reader) error
+	Share   func(ctx context.Context, peer PeerInfo, st Stream) error
+	Hello   func(ctx context.Context, peer PeerInfo) HelloInfo
+	Desktop func(ctx context.Context, peer PeerInfo, st Stream) error
 }
 
 // ServerTLSConfig generates an ephemeral Ed25519 TLS 1.3 config for gooutside.
@@ -96,13 +104,25 @@ func Serve(ctx context.Context, pc net.PacketConn, h Handlers) error {
 
 // ServeWithConfig accepts gooutside QUIC connections with mTLS and stream limits.
 func ServeWithConfig(ctx context.Context, pc net.PacketConn, cfg ServerConfig, h Handlers) error {
-	tlsCfg, err := ServerTLSConfigWith(cfg)
-	if err != nil {
-		return err
+	tlsCfg := cfg.TLSConfig
+	if tlsCfg == nil {
+		var err error
+		tlsCfg, err = ServerTLSConfigWith(cfg)
+		if err != nil {
+			return err
+		}
 	}
 	maxStreams := cfg.MaxIncomingStreams
 	if maxStreams <= 0 {
 		maxStreams = 64
+	}
+	spawn := cfg.Spawn
+	if spawn == nil {
+		spawn = defaultSpawn
+	}
+	tname := cfg.TransportName
+	if tname == "" {
+		tname = "quic"
 	}
 	tr := &quic.Transport{Conn: pc}
 	defer tr.Close()
@@ -111,6 +131,7 @@ func ServeWithConfig(ctx context.Context, pc net.PacketConn, cfg ServerConfig, h
 		MaxIdleTimeout:     60 * time.Second,
 		KeepAlivePeriod:    15 * time.Second,
 		MaxIncomingStreams: maxStreams,
+		EnableDatagrams:    true,
 	})
 	if err != nil {
 		return err
@@ -125,22 +146,38 @@ func ServeWithConfig(ctx context.Context, pc net.PacketConn, cfg ServerConfig, h
 			}
 			return err
 		}
-		go handleConn(ctx, conn, h)
+		sess := wrapQUICSession(conn, nil, nil, tname, cfg.TailscaleLookup)
+		if !spawn(func(cctx context.Context) {
+			ServeSession(cctx, sess, spawn, h)
+		}) {
+			_ = sess.Close()
+		}
 	}
 }
 
-func handleConn(ctx context.Context, conn *quic.Conn, h Handlers) {
-	defer conn.CloseWithError(0, "done")
+// ServeSession dispatches all streams on an established GoOutside Session across
+// any transport (QUIC, TLS/TCP, or future Bluetooth/SSH/Wi-Fi transports).
+func ServeSession(ctx context.Context, sess Session, spawn SpawnFunc, h Handlers) {
+	defer sess.Close()
+	if spawn == nil {
+		spawn = defaultSpawn
+	}
+	peer := sess.PeerInfo()
 	for {
-		st, err := conn.AcceptStream(ctx)
+		st, err := sess.AcceptStream(ctx)
 		if err != nil {
 			return
 		}
-		go handleStream(ctx, st, h)
+		if !spawn(func(sctx context.Context) {
+			handleStream(sctx, peer, st, h)
+		}) {
+			_ = st.Close()
+			return
+		}
 	}
 }
 
-func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
+func handleStream(ctx context.Context, peer PeerInfo, st Stream, h Handlers) {
 	defer st.Close()
 	var hdr [1]byte
 	if _, err := io.ReadFull(st, hdr[:]); err != nil {
@@ -235,6 +272,25 @@ func handleStream(ctx context.Context, st *quic.Stream, h Handlers) {
 			h.Key(code, mods[0])
 		}
 		_, _ = st.Write([]byte{0})
+	case StreamShare:
+		if h.Share != nil {
+			_ = h.Share(ctx, peer, st)
+		}
+	case StreamHello:
+		var info HelloInfo
+		if h.Hello != nil {
+			info = h.Hello(ctx, peer)
+		} else {
+			info = HelloInfo{Transport: peer.Transport}
+		}
+		if b, err := json.Marshal(info); err == nil {
+			_ = binary.Write(st, binary.BigEndian, uint32(len(b)))
+			_, _ = st.Write(b)
+		}
+	case StreamDesktop:
+		if h.Desktop != nil {
+			_ = h.Desktop(ctx, peer, st)
+		}
 	}
 }
 
@@ -278,11 +334,18 @@ func (c *countReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Client is a connected gooutside peer.
+// Client is a connected gooutside peer over any Session transport.
 type Client struct {
-	tr   *quic.Transport
-	conn *quic.Conn
+	sess Session
 }
+
+// NewClient wraps an established Session in a GoOutside Client.
+func NewClient(sess Session) *Client {
+	return &Client{sess: sess}
+}
+
+// Session returns the underlying GoOutside Session.
+func (c *Client) Session() Session { return c.sess }
 
 // Dial connects to a gooutside server at addr ("host:5640").
 func Dial(ctx context.Context, pc net.PacketConn, addr string) (*Client, error) {
@@ -303,18 +366,62 @@ func DialWithConfig(ctx context.Context, pc net.PacketConn, addr string, cfg Cli
 	conn, err := tr.Dial(ctx, udpAddr, tlsCfg, &quic.Config{
 		MaxIdleTimeout:  30 * time.Second,
 		KeepAlivePeriod: 10 * time.Second,
+		EnableDatagrams: true,
 	})
 	if err != nil {
 		tr.Close()
 		return nil, err
 	}
-	return &Client{tr: tr, conn: conn}, nil
+	return &Client{sess: wrapQUICSession(conn, tr, nil, "quic", nil)}, nil
 }
 
-// Close shuts down the QUIC connection and transport.
+// Close shuts down the underlying session and transport.
 func (c *Client) Close() error {
-	_ = c.conn.CloseWithError(0, "bye")
-	return c.tr.Close()
+	if c.sess == nil {
+		return nil
+	}
+	return c.sess.Close()
+}
+
+// Hello fetches peer identity and capability metadata over StreamHello.
+func (c *Client) Hello(ctx context.Context) (HelloInfo, error) {
+	st, err := c.sess.OpenStream(ctx)
+	if err != nil {
+		return HelloInfo{}, err
+	}
+	defer st.Close()
+	if _, err := st.Write([]byte{StreamHello}); err != nil {
+		return HelloInfo{}, err
+	}
+	var n uint32
+	if err := binary.Read(st, binary.BigEndian, &n); err != nil {
+		return HelloInfo{}, err
+	}
+	if n > MaxJSONFrame {
+		return HelloInfo{}, fmt.Errorf("gooutside: hello %d bytes over limit", n)
+	}
+	buf := make([]byte, n)
+	if _, err := io.ReadFull(st, buf); err != nil {
+		return HelloInfo{}, err
+	}
+	var info HelloInfo
+	if err := json.Unmarshal(buf, &info); err != nil {
+		return HelloInfo{}, err
+	}
+	return info, nil
+}
+
+// OpenShareStream opens a bidirectional GoShare transfer stream (StreamShare).
+func (c *Client) OpenShareStream(ctx context.Context) (Stream, error) {
+	st, err := c.sess.OpenStream(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.Write([]byte{StreamShare}); err != nil {
+		_ = st.Close()
+		return nil, err
+	}
+	return st, nil
 }
 
 // Exec runs cmd on the remote peer and returns its combined output.
@@ -322,7 +429,7 @@ func (c *Client) Exec(ctx context.Context, cmd string) ([]byte, error) {
 	if len(cmd) > 65535 {
 		return nil, errors.New("gooutside: command too long")
 	}
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +456,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) 
 	if size < 0 || size > MaxPut {
 		return fmt.Errorf("gooutside: %d bytes: over the %d-byte limit", size, MaxPut)
 	}
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return err
 	}
@@ -378,7 +485,7 @@ func (c *Client) Put(ctx context.Context, path string, r io.Reader, size int64) 
 }
 
 func (c *Client) Logs(ctx context.Context) ([]byte, error) {
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +498,7 @@ func (c *Client) Logs(ctx context.Context) ([]byte, error) {
 
 // Frame fetches a live JPEG screenshot from the remote peer.
 func (c *Client) Frame(ctx context.Context) ([]byte, error) {
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -418,7 +525,7 @@ func (c *Client) Type(ctx context.Context, text string) error {
 	if len(text) > 65535 {
 		return errors.New("gooutside: text too long")
 	}
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return err
 	}
@@ -440,7 +547,7 @@ func (c *Client) Type(ctx context.Context, text string) error {
 // Key injects a HID key press+release (code + modifier bitmask) into the
 // remote peer's desktop window manager.
 func (c *Client) Key(ctx context.Context, code uint16, mods byte) error {
-	st, err := c.conn.OpenStreamSync(ctx)
+	st, err := c.sess.OpenStream(ctx)
 	if err != nil {
 		return err
 	}
