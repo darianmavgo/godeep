@@ -16,6 +16,7 @@
 //	                         focus.allow         focus_allow
 //	                         focus.session       focus_session     key current: start and end
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
+//	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
 // Underneath it is one table of JSON values by namespace and key:
@@ -284,6 +285,44 @@ var migrations = []string{
 			max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END) AS darwin_arm64,
 			max(updated) AS updated
 		FROM settings_for WHERE ns = 'ui.target' GROUP BY key;`,
+	// 8: declarative UI documents (pkg/gdl, ui.go): a tree of nodes per
+	// document, each node's data source and its event commands; ui_doc
+	// says where a document came from (builtin: seeded from the image,
+	// user: written by someone) and when. ui_tree is the one to read.
+	`CREATE TABLE IF NOT EXISTS ui_doc (
+		name    TEXT PRIMARY KEY,
+		source  TEXT NOT NULL,
+		updated TEXT NOT NULL
+	) WITHOUT ROWID;
+	CREATE TABLE IF NOT EXISTS ui_node (
+		doc    TEXT NOT NULL,
+		id     TEXT NOT NULL,
+		parent TEXT NOT NULL DEFAULT '',
+		ord    INTEGER NOT NULL DEFAULT 0,
+		kind   TEXT NOT NULL,
+		props  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(props)),
+		PRIMARY KEY (doc, id)
+	) WITHOUT ROWID;
+	CREATE TABLE IF NOT EXISTS ui_bind (
+		doc    TEXT NOT NULL,
+		node   TEXT NOT NULL,
+		source TEXT NOT NULL,
+		PRIMARY KEY (doc, node)
+	) WITHOUT ROWID;
+	CREATE TABLE IF NOT EXISTS ui_action (
+		doc   TEXT NOT NULL,
+		node  TEXT NOT NULL,
+		event TEXT NOT NULL,
+		run   TEXT NOT NULL,
+		PRIMARY KEY (doc, node, event)
+	) WITHOUT ROWID;
+	DROP VIEW IF EXISTS ui_tree;
+	CREATE VIEW ui_tree AS
+		SELECT n.doc, n.id, n.parent, n.ord, n.kind, n.props, b.source AS bind,
+			(SELECT group_concat(a.event || ': ' || a.run, ', ') FROM ui_action a
+				WHERE a.doc = n.doc AND a.node = n.id) AS actions
+		FROM ui_node n LEFT JOIN ui_bind b ON b.doc = n.doc AND b.node = n.id
+		ORDER BY n.doc, n.parent, n.ord;`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

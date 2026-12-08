@@ -18,17 +18,16 @@ import (
 // (apps/sh/enable.go), and the bootargs godeep.NAME / godeep.noNAME.
 //
 // The Mac's default follows Linux on this machine: every device Asahi Linux
-// binds starts at boot (testdata/linuxref/*/bindings.tsv). agx stays off
-// until a boot shows the firmware up. The 12-01 reset was a Normal-NC
-// load of m1n1's write-back UAT pages; those pages are write-back now:
+// binds starts at boot (testdata/linuxref/*/bindings.tsv), and so does agx
+// since the 12-07 20:24 boot showed its firmware up (handoff answered,
+// RTKit up) with the UAT pages mapped write-back:
 //
 //	smp   on:  every core at boot, GOMAXPROCS = cores that come up
 //	           (smp.go, smppolicy.go). godeep.nosmp stays on one,
 //	           godeep.smp=N caps them, and a boot that died in SMP
 //	           stays on one until godeep.smp. Preemption without
 //	           interrupts: preemptibleloops + godeep.Retake from idle
-//	agx   off: godeep.agx. The 12-01 handoff reset is fixed in the
-//	           page tables; not booted since.
+//	agx   on   the GPU as gpu0 (12-07: handoff + RTKit up on the Mac)
 //	dcp   on   the Display Coprocessor as dcp0
 //	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)
 //	acio  on   USB4/Thunderbolt host routers (acio0..2): bound, but each
@@ -56,7 +55,7 @@ type deferred struct {
 
 var (
 	deferredMu sync.Mutex
-	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx"}
+	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx", defaultOn: true}
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp", defaultOn: true}
 	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true, defaultOn: true} // Wi-Fi
 	acioDev    = &deferred{name: "acio", help: "bind the USB4/Thunderbolt host routers as acio0..2 (powered only while a USB4/Thunderbolt cable is in; lsdev acio0)", onBoot: "godeep.acio", defaultOn: true}

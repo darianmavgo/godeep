@@ -316,14 +316,38 @@ func gitLsRemote(ctx context.Context, env Env, out io.Writer, cwd string) error 
 	if err != nil {
 		return err
 	}
+	// GitHub advertises HEAD as a symref. Its Hash() is zero; the commit is
+	// the hash of the target branch, which is what git ls-remote prints.
+	byName := make(map[plumbing.ReferenceName]plumbing.Hash, len(refs))
+	for _, ref := range refs {
+		if !ref.Hash().IsZero() {
+			byName[ref.Name()] = ref.Hash()
+		}
+	}
 	for _, ref := range refs {
 		name := ref.Name().String()
 		if name != "HEAD" && !strings.HasPrefix(name, "refs/heads/") {
 			continue
 		}
-		fmt.Fprintf(out, "%s\t%s\n", ref.Hash().String(), name)
+		hash, ok := lsRemoteHash(ref, byName)
+		if !ok {
+			return fmt.Errorf("git: ls-remote: %s has no commit", name)
+		}
+		fmt.Fprintf(out, "%s\t%s\n", hash, name)
 	}
 	return nil
+}
+
+func lsRemoteHash(ref *plumbing.Reference, byName map[plumbing.ReferenceName]plumbing.Hash) (string, bool) {
+	if !ref.Hash().IsZero() {
+		return ref.Hash().String(), true
+	}
+	if ref.Type() == plumbing.SymbolicReference {
+		if h, ok := byName[ref.Target()]; ok && !h.IsZero() {
+			return h.String(), true
+		}
+	}
+	return "", false
 }
 
 func gitDiff(out io.Writer, cwd string, paths []string) error {

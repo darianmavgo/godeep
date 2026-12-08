@@ -96,6 +96,9 @@ func TestGitRoundTrip(t *testing.T) {
 	if !strings.Contains(remote, "refs/heads/master") || !strings.Contains(remote, hash) {
 		t.Fatalf("ls-remote:\n%s", remote)
 	}
+	if strings.Contains(remote, "0000000000000000000000000000000000000000") {
+		t.Fatalf("ls-remote printed an unresolved ref:\n%s", remote)
+	}
 
 	if err := os.WriteFile("hello.txt", []byte("one\ntwo\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -153,7 +156,6 @@ func TestGitRoundTrip(t *testing.T) {
 
 func TestGitLsRemoteGitHub(t *testing.T) {
 	root := godeepRepo(t)
-	head := repoHEAD(t, root)
 	t.Chdir(root)
 
 	tok := os.Getenv("GH_TOKEN")
@@ -190,13 +192,25 @@ func TestGitLsRemoteGitHub(t *testing.T) {
 	if strings.Contains(buf.String(), tok) {
 		t.Fatal("ls-remote output included the token")
 	}
-	if !strings.Contains(text, "refs/heads/main") {
-		t.Fatalf("ls-remote:\n%s", clip(text))
+	mainHash, ok := lsRemoteLine(text, "refs/heads/main")
+	headHash, headOK := lsRemoteLine(text, "HEAD")
+	if !ok || strings.Trim(mainHash, "0") == "" {
+		t.Fatalf("ls-remote did not list refs/heads/main:\n%s", clip(text))
 	}
-	if !strings.Contains(text, head) {
-		t.Fatalf("ls-remote did not list local HEAD %s\n%s", head, clip(text))
+	if !headOK || headHash != mainHash {
+		t.Fatalf("ls-remote HEAD = %q, refs/heads/main = %s\n%s", headHash, mainHash, clip(text))
 	}
-	t.Logf("origin HEAD matches local %s", head[:12])
+	t.Logf("origin HEAD %s", mainHash[:12])
+}
+
+func lsRemoteLine(text, name string) (string, bool) {
+	for _, line := range strings.Split(text, "\n") {
+		hash, ref, ok := strings.Cut(line, "\t")
+		if ok && ref == name {
+			return hash, hash != ""
+		}
+	}
+	return "", false
 }
 
 func TestTailscaleNoNetwork(t *testing.T) {

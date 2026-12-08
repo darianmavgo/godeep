@@ -1,0 +1,2 @@
+go test fuzz v1
+string("@doc\"0\";row{text{text:\"0\x81\"}}")
