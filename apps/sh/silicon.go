@@ -190,6 +190,10 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	if err != nil {
 		return err
 	}
+	if env.Log != nil {
+		sz := d.Size()
+		env.Log.Printf("silicon: started on %dx%d", sz.X, sz.Y)
+	}
 	sctx, release := context.WithCancel(ctx)
 	defer release()
 	ctx, cancel := context.WithCancel(ctx)
