@@ -94,9 +94,10 @@ type Region struct {
 }
 
 // MaxRegions is how many regions a Builder takes (fixed: no allocation).
-// applem1's boot map uses 11: the usual ranges, plus the framebuffer
-// split out of the Normal-NC window above the kernel so it can be write-back.
-const MaxRegions = 12
+// applem1's boot map can use about 23: the usual ranges, the spin-table
+// split, and the framebuffer plus the GPU's write-back UAT regions split
+// out of the Normal-NC windows.
+const MaxRegions = 32
 
 // Builder lays out tables in an arena of physical memory.
 type Builder struct {

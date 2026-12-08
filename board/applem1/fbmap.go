@@ -1,10 +1,21 @@
 package applem1
 
-// fbSpan is one piece of the DRAM window above the kernel.
+// fbSpan is one piece of a DRAM window.
 type fbSpan struct {
 	start, end uint64
-	wb         bool // write-back (the framebuffer); false is Normal non-cacheable
+	wb         bool // write-back; false is Normal non-cacheable
 }
+
+// wbHole is a physical range to map write-back inside a non-cacheable window.
+type wbHole struct{ base, size uint64 }
+
+// maxWBHoles is the framebuffer or the spin table, plus the GPU regions
+// ScanEarly keeps. maxWBSpans is the alternating pieces one window can
+// become when every hole sits inside it and none touch.
+const (
+	maxWBHoles = 8
+	maxWBSpans = maxWBHoles*2 + 1
+)
 
 // fbSpans splits [above, dramEnd) so the firmware framebuffer is write-back
 // and the rest of that window stays Normal non-cacheable. A write-back
@@ -15,29 +26,78 @@ type fbSpan struct {
 // non-cacheable, as before). Otherwise the framebuffer pages are one
 // write-back span and the non-cacheable memory is on either side.
 func fbSpans(above, dramEnd, fbBase, fbSize uint64) (out [3]fbSpan, n int) {
-	whole := [3]fbSpan{{above, dramEnd, false}}
-	if fbSize == 0 || above >= dramEnd || fbBase < above || fbBase >= dramEnd {
-		return whole, 1
+	var holes [1]wbHole
+	nh := 0
+	if fbSize != 0 {
+		holes[0] = wbHole{fbBase, fbSize}
+		nh = 1
 	}
-	lo := fbBase &^ 0xfff
-	hi := (fbBase + fbSize + 0xfff) &^ 0xfff
-	if lo < above {
-		lo = above
+	spans, ns := carveWB(above, dramEnd, holes[:nh])
+	if ns > len(out) {
+		ns = len(out) // one hole yields at most three spans
 	}
-	if hi > dramEnd {
-		hi = dramEnd
-	}
+	copy(out[:], spans[:ns])
+	return out, ns
+}
+
+// carveWB splits [lo, hi) into Normal non-cacheable spans with write-back
+// holes. Each hole is rounded out to 4 KB pages, clipped to the window,
+// and merged with any it touches. holes need not be sorted. The spans
+// cover [lo, hi) exactly, in order, or n is 0 when the window is empty.
+func carveWB(lo, hi uint64, holes []wbHole) (out [maxWBSpans]fbSpan, n int) {
 	if hi <= lo {
-		return whole, 1
+		return out, 0
 	}
-	if lo > above {
-		out[n] = fbSpan{above, lo, false}
+	var rs [maxWBHoles]struct{ a, b uint64 }
+	nr := 0
+	for _, h := range holes {
+		if h.size == 0 || nr == maxWBHoles {
+			continue
+		}
+		a := h.base &^ 0xfff
+		b := (h.base + h.size + 0xfff) &^ 0xfff
+		if a < lo {
+			a = lo
+		}
+		if b > hi {
+			b = hi
+		}
+		if b <= a {
+			continue
+		}
+		rs[nr].a, rs[nr].b = a, b
+		nr++
+	}
+	for i := 1; i < nr; i++ {
+		j := i
+		for j > 0 && rs[j].a < rs[j-1].a {
+			rs[j], rs[j-1] = rs[j-1], rs[j]
+			j--
+		}
+	}
+	w := 0
+	for i := 0; i < nr; i++ {
+		if w > 0 && rs[i].a <= rs[w-1].b {
+			if rs[i].b > rs[w-1].b {
+				rs[w-1].b = rs[i].b
+			}
+			continue
+		}
+		rs[w] = rs[i]
+		w++
+	}
+	cur := lo
+	for i := 0; i < w; i++ {
+		if rs[i].a > cur {
+			out[n] = fbSpan{cur, rs[i].a, false}
+			n++
+		}
+		out[n] = fbSpan{rs[i].a, rs[i].b, true}
 		n++
+		cur = rs[i].b
 	}
-	out[n] = fbSpan{lo, hi, true}
-	n++
-	if hi < dramEnd {
-		out[n] = fbSpan{hi, dramEnd, false}
+	if cur < hi {
+		out[n] = fbSpan{cur, hi, false}
 		n++
 	}
 	return out, n

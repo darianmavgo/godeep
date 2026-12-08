@@ -36,7 +36,8 @@ type fwLog struct {
 	mu      sync.Mutex
 	lines   []string // last maxLog
 	total   int
-	dropped int // malformed entries
+	dropped int          // malformed entries
+	emit    func(string) // a copy of each line, for the kernel log
 }
 
 const maxLog = 64
@@ -44,12 +45,17 @@ const maxLog = 64
 var logLevels = []string{"debug", "info", "notice", "warn", "err", "crit"}
 
 func (l *fwLog) add(sub int, s string) {
+	line := fmt.Sprintf("[%s] %s", logLevels[sub], s)
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	l.total++
-	l.lines = append(l.lines, fmt.Sprintf("[%s] %s", logLevels[sub], s))
+	l.lines = append(l.lines, line)
 	if len(l.lines) > maxLog {
 		l.lines = l.lines[len(l.lines)-maxLog:]
+	}
+	emit := l.emit
+	l.mu.Unlock()
+	if emit != nil {
+		emit(line)
 	}
 }
 

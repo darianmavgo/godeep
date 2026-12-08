@@ -162,6 +162,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err := h.Init(ctx); err != nil {
 		return fmt.Errorf("%s: %w", id, err)
 	}
+	d.Logf("UAT handoff answered")
 	phys := win(0)
 	pages := &DMAPages{A: d.DMA}
 	lower, err := NewPageTable(phys, pages, hw.OAS, UserBase, UserTop)
@@ -179,6 +180,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	g.kernTTB, g.lowerTTB = kern.TTB(), lower.TTB()
 	g.vms = NewVMManager(phys, pages, d.DMA, h, ttbs, kern.TTB(), hw.OAS)
 	g.stage = "UAT handed off"
+	d.Logf("UAT handed off, TTB1 %#x TTB0 %#x", kern.TTB(), lower.TTB())
 	d.Ready(g)
 
 	// Stage 2: the firmware's memory, channels and InitData.
@@ -207,6 +209,10 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	g.calib = calib
 	g.mu.Unlock()
 	g.setStage("InitData built; booting RTKit")
+	d.Logf("InitData at %#x; booting RTKit", init.Root.VA)
+	for _, line := range calib {
+		d.Logf("%s", line)
+	}
 
 	// RTKit, as for the SSD: the mailbox and RTKit outlive ctx so the
 	// firmware can be put to sleep on halt.
@@ -219,7 +225,12 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "agx mailbox")
 	d.Proc.Go(func(context.Context) { mb.Run(mctx, line) })
 	rk := rtkit.New("agx", mb, d.DMA, RTKitIOMMU{k})
-	d.Proc.Go(func(context.Context) { rk.Run(mctx) })
+	rk.SetSyslog(func(l string) { d.Logf("syslog: %s", l) })
+	d.Proc.Go(func(context.Context) {
+		if err := rk.Run(mctx); err != nil && mctx.Err() == nil {
+			d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
+		}
+	})
 
 	// Queue Initialize before booting, as drm/asahi does.
 	op := make([]byte, DeviceControlMsgSize)
@@ -233,6 +244,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err != nil {
 		return fmt.Errorf("agx: %s: %w (mailbox %s)", id, err, mb.Diag())
 	}
+	d.Logf("RTKit up")
 	defer func() {
 		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		rk.Shutdown(sctx)
@@ -255,6 +267,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	g.stamps = stamps
 	g.dbSend = dbSend
 	g.mu.Unlock()
+	g.log.emit = func(s string) { d.Logf("fw: %s", s) }
 	d.Proc.Go(func(ctx context.Context) { firmwareLoop(ctx, fwRecv, ch, g) })
 	if err := fwSend(ctx, MsgInit|init.Root.VA&initDataMask); err != nil {
 		return err

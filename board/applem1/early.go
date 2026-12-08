@@ -76,6 +76,13 @@ var earlySpinLo, earlySpinHi uint64
 // those pages write-back (fbCacheable) instead of Normal non-cacheable.
 var earlyFBBase, earlyFBSize uint64
 
+// earlyWB is the GPU reserved memory m1n1 left write-back (UAT handoff,
+// page tables, calibration blobs). mmu.go maps those pages write-back.
+var (
+	earlyWB  [fdt.MaxEarlyWB]fdt.EarlyRange
+	earlyNWB int
+)
+
 // runtimeEnv is godeep.Env: GODEBUG=..., GOTRACEBACK=... among the boot
 // arguments become the runtime's environment (bootenv.go).
 func runtimeEnv() []string { return bootEnv(string(earlyBootargs)) }
@@ -154,6 +161,12 @@ func earlyScreen() {
 	testFaultAt = parseTestFault(e.Bootargs)
 	earlyBootargs = e.Bootargs
 	earlySpinLo, earlySpinHi = e.SpinLo, e.SpinHi
+	earlyNWB = copy(earlyWB[:], e.WB[:e.NWB])
+	if earlyNWB > 0 {
+		blog("uat: ")
+		blogDec(uint64(earlyNWB))
+		blog(" write-back\n")
+	}
 	if len(e.Bootargs) > 0 {
 		blog("bootargs: ")
 		blog(unsafe.String(unsafe.SliceData(e.Bootargs), len(e.Bootargs)))

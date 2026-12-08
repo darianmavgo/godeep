@@ -50,20 +50,11 @@ func hwinit0() {
 	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
 	blog("tables: ")
 	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped)) // page 0 must fault (pgtable.NilGuard)
-	// firmware, m1n1, U-Boot. m1n1's spin table gets its own 4 KB pages,
-	// write-back cacheable as m1n1 and Linux map it: a byte read of it
-	// through the 1 GB Normal-NC block reset the Mac (12-04 21:22 probe).
-	if lo, hi, ok := spinPages(ramStart); ok {
-		if lo > DRAM_BASE {
-			check("below spin table", pt.Add(DRAM_BASE, lo, pgtable.NormalNC))
-		}
-		check("spin table", pt.Add(lo, hi, pgtable.Normal))
-		if hi < ramStart {
-			check("above spin table", pt.Add(hi, ramStart, pgtable.NormalNC))
-		}
-	} else {
-		check("below RAM", pt.Add(DRAM_BASE, ramStart, pgtable.NormalNC))
-	}
+	// firmware, m1n1, U-Boot. m1n1's spin table and the GPU's UAT regions
+	// are write-back, as m1n1 and Linux map them: a Normal-NC load of the
+	// spin table reset the Mac (12-04 21:22), and the same load of the
+	// UAT handoff is the 12-01 GPU reset.
+	mapBelowRAM(ramStart)
 	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
 	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
 	// Non-cacheable: the USB controllers' DMA isn't cache-coherent (the
@@ -82,25 +73,73 @@ func hwinit0() {
 	stage(StageTables)
 }
 
-// mapAboveExec maps DRAM above the kernel. The framebuffer, if it sits
-// there, is write-back; everything else stays Normal non-cacheable.
-// mappedWB reports whether the framebuffer pages are write-back.
+// mapBelowRAM maps [DRAM_BASE, ramStart). The spin table and any GPU
+// write-back regions that sit there get 4 KB write-back pages; the rest
+// stays Normal non-cacheable.
+func mapBelowRAM(ramStart uint64) {
+	holes, n := earlyHoles()
+	if lo, hi, ok := spinPages(ramStart); ok && n < len(holes) {
+		holes[n] = wbHole{lo, hi - lo}
+		n++
+	}
+	addWBWindow(DRAM_BASE, ramStart, holes[:n], "below RAM", "spin table")
+}
+
+// mapAboveExec maps DRAM above the kernel. The framebuffer and the GPU's
+// UAT regions, if they sit there, are write-back; everything else stays
+// Normal non-cacheable. mappedWB reports whether the framebuffer pages
+// are write-back (the console then cleans the lines it writes).
 func mapAboveExec(dramEnd uint64) (mappedWB bool) {
 	above := uint64(EXEC_BASE + EXEC_SIZE)
-	spans, n := fbSpans(above, dramEnd, earlyFBBase, earlyFBSize)
-	for i := 0; i < n; i++ {
+	holes, n := earlyHoles()
+	if earlyFBSize != 0 && n < len(holes) {
+		holes[n] = wbHole{earlyFBBase, earlyFBSize}
+		n++
+	}
+	fbLo := earlyFBBase &^ 0xfff
+	fbHi := (earlyFBBase + earlyFBSize + 0xfff) &^ 0xfff
+	spans, ns := carveWB(above, dramEnd, holes[:n])
+	for i := 0; i < ns; i++ {
 		a := pgtable.NormalNC
 		name := "above EXEC"
 		if spans[i].wb {
 			a = pgtable.Normal
-			name = "framebuffer"
-			mappedWB = true
-		} else if n > 1 {
+			if earlyFBSize != 0 && spans[i].start < fbHi && spans[i].end > fbLo {
+				name = "framebuffer"
+				mappedWB = true
+			} else {
+				name = "uat"
+			}
+		} else if ns > 1 {
 			name = "around framebuffer"
 		}
 		check(name, pt.Add(spans[i].start, spans[i].end, a))
 	}
 	return mappedWB
+}
+
+// earlyHoles is the GPU reserved memory ScanEarly found, as write-back holes.
+func earlyHoles() (h [maxWBHoles]wbHole, n int) {
+	for i := 0; i < earlyNWB && n < len(h); i++ {
+		h[n] = wbHole{earlyWB[i].Base, earlyWB[i].Size}
+		n++
+	}
+	return h, n
+}
+
+// addWBWindow maps [lo, hi) Normal non-cacheable, with holes write-back.
+// wbName is the boot-log label of a write-back span.
+func addWBWindow(lo, hi uint64, holes []wbHole, ncName, wbName string) {
+	spans, n := carveWB(lo, hi, holes)
+	for i := 0; i < n; i++ {
+		a := pgtable.NormalNC
+		name := ncName
+		if spans[i].wb {
+			a = pgtable.Normal
+			name = wbName
+		}
+		check(name, pt.Add(spans[i].start, spans[i].end, a))
+	}
 }
 
 // spinPages is the page range holding every core's m1n1 spin table entry

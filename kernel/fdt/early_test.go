@@ -113,6 +113,56 @@ func TestScanEarlyM1n1(t *testing.T) {
 	}
 }
 
+func TestScanEarlyGPURegions(t *testing.T) {
+	// This Mac's reserved-memory nodes (testdata/linuxref/.../devicetree.dts).
+	want := []EarlyRange{
+		{0x103_fff7_0000, 0x4000},   // uat-handoff
+		{0x103_fff7_8000, 0x4_0000}, // uat-pagetables
+		{0x103_fffb_8000, 0x4000},   // uat-ttbs
+		{0x103_d9e8_0000, 0x8000},   // hw-cal-a
+		{0x103_d9e7_c000, 0x4000},   // hw-cal-b
+		{0x103_d9e6_8000, 0x1_4000}, // globals
+	}
+	var b Builder
+	b.Begin("")
+	b.PropU32("#address-cells", 2)
+	b.PropU32("#size-cells", 2)
+	b.Begin("reserved-memory")
+	b.PropU32("#address-cells", 2)
+	b.PropU32("#size-cells", 2)
+	names := []string{"uat-handoff@10", "uat-pagetables@20", "uat-ttbs@30", "hw-cal-a", "hw-cal-b", "globals"}
+	for i, r := range want {
+		b.Begin(names[i])
+		b.PropRegs(2, 2, Range{Base: r.Base, Size: r.Size})
+		b.PropStrings("status", "okay")
+		b.End()
+	}
+	b.Begin("globals-extra")
+	b.PropRegs(2, 2, Range{Base: 0x103_0000_0000, Size: 0x1000})
+	b.End()
+	b.Begin("uat-handoff-old@1")
+	b.PropRegs(2, 2, Range{Base: 0x103_1000_0000, Size: 0x1000})
+	b.End()
+	b.End()
+	b.End()
+	blob, err := b.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := ScanEarly(blob)
+	if e.NWB != len(want) {
+		t.Fatalf("NWB = %d, want %d", e.NWB, len(want))
+	}
+	for i, r := range want {
+		if e.WB[i] != r {
+			t.Errorf("WB[%d] = %#x+%#x, want %#x+%#x", i, e.WB[i].Base, e.WB[i].Size, r.Base, r.Size)
+		}
+	}
+	if n := testing.AllocsPerRun(100, func() { ScanEarly(blob) }); n != 0 {
+		t.Fatalf("ScanEarly allocates (%v per run)", n)
+	}
+}
+
 func TestScanEarlyVirtDTB(t *testing.T) {
 	blob, err := os.ReadFile("testdata/virt.dtb")
 	if err != nil {

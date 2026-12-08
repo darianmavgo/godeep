@@ -19,14 +19,16 @@ import (
 //
 // The Mac's default follows Linux on this machine: every device Asahi Linux
 // binds starts at boot (testdata/linuxref/*/bindings.tsv). agx stays off
-// because its handoff crashed a boot:
+// until a boot shows the firmware up. The 12-01 reset was a Normal-NC
+// load of m1n1's write-back UAT pages; those pages are write-back now:
 //
 //	smp   on:  every core at boot, GOMAXPROCS = cores that come up
 //	           (smp.go, smppolicy.go). godeep.nosmp stays on one,
 //	           godeep.smp=N caps them, and a boot that died in SMP
 //	           stays on one until godeep.smp. Preemption without
 //	           interrupts: preemptibleloops + godeep.Retake from idle
-//	agx   off: the GPU handoff crashed the 12-01 boot
+//	agx   off: godeep.agx. The 12-01 handoff reset is fixed in the
+//	           page tables; not booted since.
 //	dcp   on   the Display Coprocessor as dcp0
 //	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)
 //	acio  on   USB4/Thunderbolt host routers (acio0..2): bound, but each

@@ -345,7 +345,9 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = c
 			}
 			// Off by default: godeep.agx / `enable agx` (features.go).
-			// Crashed the 2026-12-01 native boot in handoff; keep it opt-in.
+			// The 12-01 handoff reset was a Normal-NC load of m1n1's
+			// write-back UAT pages. Those pages are write-back now.
+			// Still opt-in until a boot shows the firmware up.
 			agxDev.hold(root, n)
 		case dcp.Compatible, dcp.CompatibleBase:
 			n.Name = "dcp0"

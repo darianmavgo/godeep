@@ -92,6 +92,10 @@ func (h *Handoff) CurrentSlot() (uint32, bool) {
 
 // Init announces the kernel and waits for the firmware's magic (Asahi:
 // Handoff::init). The coprocessor must already be running.
+//
+// The handoff pages must be write-back. m1n1 leaves them cached, and a
+// Normal non-cacheable load of them resets the Mac (the 12-01 boot).
+// board/applem1 maps the region write-back before the driver runs.
 func (h *Handoff) Init(ctx context.Context) error {
 	h.m.Write64(hoMagicAP, PPLMagic)
 	h.m.Write32(hoCurSlot, 0)
