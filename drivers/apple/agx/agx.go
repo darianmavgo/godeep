@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,7 +22,8 @@ const rtkitBootTimeout = 5 * time.Second
 
 // compareBlob compares a structure we built with m1n1's calibration blob
 // of it (what a known-good driver built), if there is one.
-func compareBlob(name string, o *Object, size int, r Region, win func(uint64) mmio.Shared) string {
+func compareBlob(name string, o *Object, lay fw.Layout, r Region, win func(uint64) mmio.Shared) string {
+	size := lay.Size
 	if r.Size == 0 {
 		return name + ": no calibration blob to compare"
 	}
@@ -31,12 +33,48 @@ func compareBlob(name string, o *Object, size int, r Region, win func(uint64) mm
 		return fmt.Sprintf("%s: %#x bytes, calibration blob %#x: different layout?", name, size, r.Size)
 	}
 	n := uint64(size) &^ 3
+	blob := make([]uint32, n/4)
 	for off := uint64(0); off < n; off += 4 {
-		if m.Read32(off) != binary.LittleEndian.Uint32(ours[off:]) {
-			return fmt.Sprintf("%s: differs from the calibration blob at %#x (blob %#x bytes)", name, off, r.Size)
-		}
+		blob[off/4] = m.Read32(off)
 	}
-	return fmt.Sprintf("%s: matches the calibration blob (%#x bytes compared)", name, n)
+	diffs := blobDiffs(ours[:n], blob, lay)
+	if len(diffs) == 0 {
+		return fmt.Sprintf("%s: matches the calibration blob (%#x bytes compared)", name, n)
+	}
+	return fmt.Sprintf("%s: differs from the calibration blob in %s", name, strings.Join(diffs, "; "))
+}
+
+// blobDiffs names the words where ours and the blob differ (at most 8,
+// then a count): offset, the field there, godeep's value and the blob's.
+func blobDiffs(ours []byte, blob []uint32, lay fw.Layout) []string {
+	var out []string
+	more := 0
+	for i, b := range blob {
+		off := 4 * i
+		v := binary.LittleEndian.Uint32(ours[off:])
+		if v == b {
+			continue
+		}
+		if len(out) == 8 {
+			more++
+			continue
+		}
+		field := "?"
+		for _, f := range lay.Fields {
+			if off >= f.Off && off < f.Off+f.Size {
+				field = f.Name
+				if off != f.Off {
+					field += fmt.Sprintf("+%#x", off-f.Off)
+				}
+				break
+			}
+		}
+		out = append(out, fmt.Sprintf("%#x %s: godeep %#x, blob %#x", off, field, v, b))
+	}
+	if more > 0 {
+		out = append(out, fmt.Sprintf("and %d more words", more))
+	}
+	return out
 }
 
 // Driver returns the GPU driver. win maps a physical window; win(0) is
@@ -201,9 +239,9 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 		return fmt.Errorf("agx: InitData: %w", err)
 	}
 	calib := []string{
-		compareBlob("HwDataA", init.HwA, L.Get("initdata.HwDataA").Size, c.CalA, win),
-		compareBlob("HwDataB", init.HwB, L.Get("initdata.HwDataB").Size, c.CalB, win),
-		compareBlob("Globals", init.Globals, L.Get("initdata.Globals").Size, c.CalGlobals, win),
+		compareBlob("HwDataA", init.HwA, L.Get("initdata.HwDataA"), c.CalA, win),
+		compareBlob("HwDataB", init.HwB, L.Get("initdata.HwDataB"), c.CalB, win),
+		compareBlob("Globals", init.Globals, L.Get("initdata.Globals"), c.CalGlobals, win),
 	}
 	g.mu.Lock()
 	g.calib = calib
@@ -278,7 +316,14 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err := dbSend(ctx, MsgTxDoorbell|DoorbellKickFW); err != nil {
 		return err
 	}
-	g.setStage(fmt.Sprintf("firmware initialized (InitData at %#x); compute/render ready", init.Root.VA))
+	// Nothing comes back on the mailbox until work is submitted (Linux's
+	// trace: the first firmware message ~11 s after MSG_INIT). What shows
+	// the firmware running is its power loop rewriting HwDataA, and a
+	// crash shows as FwStatus halted / halt_count.
+	g.setStage(fmt.Sprintf("MSG_INIT sent (InitData at %#x); waiting for the firmware's power loop", init.Root.VA))
+	live := newLiveness(init, L)
+	sent := time.Now()
+	alive := false
 
 	// Report MMU faults (the firmware has the kernel VM; nothing of ours
 	// is mapped yet, so any fault here is the firmware's).
@@ -291,6 +336,23 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
+			st := live.sample()
+			switch {
+			case st.halted && !live.reportedHalt:
+				live.reportedHalt = true
+				d.Logf("firmware halted (halt_count %d) %v after MSG_INIT", st.haltCount, time.Since(sent).Round(time.Millisecond))
+				g.setStage(fmt.Sprintf("firmware HALTED (halt_count %d); InitData at %#x", st.haltCount, init.Root.VA))
+			case st.running && !alive:
+				alive = true
+				d.Logf("firmware initialized: power loop running %v after MSG_INIT (%s)", time.Since(sent).Round(time.Millisecond), st)
+				g.setStage(fmt.Sprintf("firmware initialized, running (InitData at %#x): %s", init.Root.VA, st))
+			case alive:
+				g.setStage(fmt.Sprintf("firmware initialized, running (InitData at %#x): %s", init.Root.VA, st))
+			case time.Since(sent) > 5*time.Second && !live.reportedSilent:
+				live.reportedSilent = true
+				d.Logf("firmware silent 5 s after MSG_INIT: HwDataA unchanged (%s)", st)
+				g.setStage(fmt.Sprintf("MSG_INIT sent, firmware silent: HwDataA unchanged (%s)", st))
+			}
 			info := sgx.Read64(FAULT_INFO)
 			if info == last {
 				continue

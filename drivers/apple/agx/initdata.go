@@ -115,17 +115,18 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	}
 	p := b.pwr
 	periodMS := p.PowerSamplePeriod
-	periodS := float32(periodMS) / 1000
+	// Floats are computed as macOS does (softf32.go), not by the CPU.
+	periodS := sfInt(int64(periodMS)).div(sfOf(1000))
 	ppmTCPeriods := p.PPMFilterTimeConstantMS / periodMS
 	ppmTCmsRounded := ppmTCPeriods * periodMS
-	ppmA := 1 / float32(ppmTCPeriods)
-	perfA := 1 / float32(p.PerfFilterTimeConstant)
-	perfA2 := 1 / float32(p.PerfFilterTimeConstant2)
-	avgTgtA := 1 / float32(p.AvgPowerTargetFilterTC)
+	ppmA := sfDivInt(int64(ppmTCPeriods))
+	perfA := sfDivInt(int64(p.PerfFilterTimeConstant))
+	perfA2 := sfDivInt(int64(p.PerfFilterTimeConstant2))
+	avgTgtA := sfDivInt(int64(p.AvgPowerTargetFilterTC))
 	avgTCPeriods := p.AvgPowerFilterTCms / periodMS
 	avgTCmsRounded := avgTCPeriods * periodMS
-	avgA := 1 / float32(avgTCPeriods)
-	pwrA := 1 / float32(p.PwrFilterTimeConstant)
+	avgA := sfDivInt(int64(avgTCPeriods))
+	pwrA := sfDivInt(int64(p.PwrFilterTimeConstant))
 	baseScaled := 100 * p.PerfBasePState
 	maxScaled := 100 * p.PerfMaxPState
 	boostCount := p.PerfMaxPState - p.PerfBasePState
@@ -145,21 +146,21 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	w.Set("max_pstate_scaled", ms)
 	w.Set("min_pstate_scaled", 100)
 	w.Set("unk_64c", 625)
-	w.F32("pwr_filter_a_neg", 1-pwrA)
-	w.F32("pwr_filter_a", pwrA)
+	w.F32("pwr_filter_a_neg", pwrA.oneMinus().f32())
+	w.F32("pwr_filter_a", pwrA.f32())
 	w.F32("pwr_integral_gain", p.PwrIntegralGain)
 	w.Set("pwr_integral_min_clamp", int64(p.PwrIntegralMinClamp))
 	w.Set("max_power_1", maxPwr)
 	w.F32("pwr_proportional_gain", p.PwrProportionalGain)
-	w.F32("pwr_pstate_related_k", -float32(maxScaled)/float32(p.MaxPowerMW))
+	w.F32("pwr_pstate_related_k", sfInt(int64(maxScaled)).neg().div(sfInt(int64(p.MaxPowerMW))).f32())
 	w.Set("pwr_pstate_max_dc_offset", int64(int32(p.PwrMinDutyCycle)-int32(maxScaled)))
 	w.Set("max_pstate_scaled_2", ms)
 	w.Set("max_power_2", maxPwr)
 	w.Set("max_pstate_scaled_3", ms)
 	w.Set("ppm_filter_tc_periods_x4", int64(ppmTCPeriods*4))
-	w.F32("ppm_filter_a_neg", 1-ppmA)
-	w.F32("ppm_filter_a", ppmA)
-	w.F32("ppm_ki_dt", p.PPMKi*periodS)
+	w.F32("ppm_filter_a_neg", ppmA.oneMinus().f32())
+	w.F32("ppm_filter_a", ppmA.f32())
+	w.F32("ppm_ki_dt", sfOf(p.PPMKi).mul(periodS).f32())
 	w.F32("unk_6fc", 65536)
 	w.F32("ppm_kp", p.PPMKp)
 	w.Set("pwr_min_duty_cycle", int64(p.PwrMinDutyCycle))
@@ -176,17 +177,17 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	w.Set("unk_774", 6)
 	w.Set("unk_778", 1)
 	w.Set("perf_filter_drop_threshold", int64(p.PerfFilterDropThreshold))
-	w.F32("perf_filter_a_neg", 1-perfA)
-	w.F32("perf_filter_a2_neg", 1-perfA2)
-	w.F32("perf_filter_a", perfA)
-	w.F32("perf_filter_a2", perfA2)
+	w.F32("perf_filter_a_neg", perfA.oneMinus().f32())
+	w.F32("perf_filter_a2_neg", perfA2.oneMinus().f32())
+	w.F32("perf_filter_a", perfA.f32())
+	w.F32("perf_filter_a2", perfA2.f32())
 	w.F32("perf_ki", p.PerfIntegralGain)
 	w.F32("perf_ki2", p.PerfIntegralGain2)
 	w.Set("perf_integral_min_clamp", int64(p.PerfIntegralMinClamp))
 	w.F32("unk_79c", 95)
 	w.F32("perf_kp", p.PerfProportionalGain)
 	w.F32("perf_kp2", p.PerfProportionalGain2)
-	w.F32("boost_state_unk_k", float32(boostCount)/0.95)
+	w.F32("boost_state_unk_k", sfInt(int64(boostCount)).div(sfOf(0.95)).f32())
 	w.Set("base_pstate_scaled_2", int64(baseScaled))
 	w.Set("max_pstate_scaled_5", ms)
 	w.Set("base_pstate_scaled_3", int64(baseScaled))
@@ -206,7 +207,7 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	w.Set("unk_87c", int64(b.hw.DA87C))
 	w.Set("unk_880", 4)
 	w.F32("unk_894", 1)
-	w.F32("fast_die0_ki_dt", p.FastDie0IntegralGain*periodS)
+	w.F32("fast_die0_ki_dt", sfOf(p.FastDie0IntegralGain).mul(periodS).f32())
 	w.F32("unk_8a8", 65536)
 	w.F32("fast_die0_kp", p.FastDie0ProportionalGain)
 	w.Set("pwr_min_duty_cycle_4", int64(p.PwrMinDutyCycle))
@@ -221,15 +222,15 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	w.Set("max_power_4", maxPwr)
 	w.Set("max_power_5", maxPwr)
 	w.Set("max_power_6", maxPwr)
-	w.F32("avg_power_target_filter_a_neg", 1-avgTgtA)
-	w.F32("avg_power_target_filter_a", avgTgtA)
+	w.F32("avg_power_target_filter_a_neg", avgTgtA.oneMinus().f32())
+	w.F32("avg_power_target_filter_a", avgTgtA.f32())
 	w.Set("avg_power_target_filter_tc_x4", int64(4*p.AvgPowerTargetFilterTC))
 	w.Set("avg_power_target_filter_tc_xperiod", int64(periodMS*p.AvgPowerTargetFilterTC))
 	w.Set("avg_power_target_filter_tc_clks", int64(periodMS*p.AvgPowerTargetFilterTC*baseKHz))
 	w.Set("avg_power_filter_tc_periods_x4", int64(4*avgTCPeriods))
-	w.F32("avg_power_filter_a_neg", 1-avgA)
-	w.F32("avg_power_filter_a", avgA)
-	w.F32("avg_power_ki_dt", p.AvgPowerKiOnly*periodS)
+	w.F32("avg_power_filter_a_neg", avgA.oneMinus().f32())
+	w.F32("avg_power_filter_a", avgA.f32())
+	w.F32("avg_power_ki_dt", sfOf(p.AvgPowerKiOnly).mul(periodS).f32())
 	w.F32("unk_d20", 65536)
 	w.F32("avg_power_kp", p.AvgPowerKp)
 	w.Set("avg_power_min_duty_cycle", int64(p.AvgPowerMinDutyCycle))
@@ -243,8 +244,8 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	// t81xx_data: nothing on t600x.
 	if b.v13() {
 		e := w.At("unk_e10_0", "initdata.HwDataA130Extra", b.L)
-		fa := 1 / float32(p.SEFilterTimeConstant)
-		f1a := 1 / float32(p.SEFilterTimeConstant1)
+		fa := sfDivInt(int64(p.SEFilterTimeConstant))
+		f1a := sfDivInt(int64(p.SEFilterTimeConstant1))
 		e.Set("unk_38", 4)
 		e.Set("unk_3c", 8000)
 		e.Set("gpu_se_inactive_threshold", int64(p.SEInactiveThreshold))
@@ -252,12 +253,12 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 		e.Set("gpu_se_reset_criteria", int64(p.SEResetCriteria))
 		e.Set("unk_54", 50)
 		e.Set("unk_58", 1)
-		e.F32("gpu_se_filter_a_neg", 1-fa)
-		e.F32("gpu_se_filter_1_a_neg", 1-f1a)
-		e.F32("gpu_se_filter_a", fa)
-		e.F32("gpu_se_filter_1_a", f1a)
-		e.F32("gpu_se_ki_dt", p.SEKi*periodS)
-		e.F32("gpu_se_ki_1_dt", p.SEKi1*periodS)
+		e.F32("gpu_se_filter_a_neg", fa.oneMinus().f32())
+		e.F32("gpu_se_filter_1_a_neg", f1a.oneMinus().f32())
+		e.F32("gpu_se_filter_a", fa.f32())
+		e.F32("gpu_se_filter_1_a", f1a.f32())
+		e.F32("gpu_se_ki_dt", sfOf(p.SEKi).mul(periodS).f32())
+		e.F32("gpu_se_ki_1_dt", sfOf(p.SEKi1).mul(periodS).f32())
 		e.F32("unk_7c", 65536)
 		e.F32("gpu_se_kp", p.SEKp)
 		e.F32("gpu_se_kp_1", p.SEKp1)
@@ -309,13 +310,13 @@ func (b *initBuilder) hwDataA() (*Object, error) {
 	}
 	for i, pz := range p.PowerZones {
 		z := w.AtIndex("power_zones", i, "initdata.PowerZone", b.L)
-		fa := 1 / float32(pz.FilterTC)
+		fa := sfDivInt(int64(pz.FilterTC))
 		z.Set("target", int64(pz.Target))
 		z.Set("target_off", int64(pz.Target-pz.TargetOffset))
 		z.Set("filter_tc_x4", int64(4*pz.FilterTC))
 		z.Set("filter_tc_xperiod", int64(periodMS*pz.FilterTC))
-		z.F32("filter_a", fa)
-		z.F32("filter_a_neg", 1-fa)
+		z.F32("filter_a", fa.f32())
+		z.F32("filter_a_neg", fa.oneMinus().f32())
 		if b.v13() {
 			z.Set("unk_10", 1320000000)
 		}
@@ -426,26 +427,13 @@ func (b *initBuilder) iomap(rec *fw.Writer, m *IOMap) error {
 	if m.PerDie {
 		dies = b.hw.NumDies
 	}
-	off := m.Base & (PageSize - 1)
-	base := m.Base - off
-	end := (m.Base + m.Size + PageSize - 1) &^ (PageSize - 1)
-	mapSize := end - base
-	if !(off == 0 && mapSize == m.Size || m.Count == 1 && !m.PerDie) || m.Count == 0 {
-		return fmt.Errorf("agx: I/O mapping %#x isn't aligned", m.Base)
+	phys, mapSize, off, err := planIOMap(m, dies)
+	if err != nil {
+		return err
 	}
-	var first uint64
-	for die := 0; die < dies; die++ {
-		for i := 0; i < m.Count; i++ {
-			va, err := b.k.MapMMIO(base+uint64(die)*0x20_0000_0000+uint64(i)*m.Stride, mapSize, m.Writable)
-			if err != nil {
-				return err
-			}
-			if die == 0 && i == 0 {
-				first = va
-			} else if va != first+uint64(die*m.Count+i)*(mapSize+PageSize) {
-				return fmt.Errorf("agx: I/O mapping %#x isn't contiguous", m.Base)
-			}
-		}
+	first, err := b.k.MapMMIOArray(phys, mapSize, m.Writable)
+	if err != nil {
+		return err
 	}
 	rec.Set("phys_addr", int64(m.Base))
 	rec.Set("virt_addr", int64(first+off))
@@ -455,6 +443,25 @@ func (b *initBuilder) iomap(rec *fw.Writer, m *IOMap) error {
 		rec.Set("readwrite", 1)
 	}
 	return nil
+}
+
+// planIOMap is where m's elements are (one per die and count, in that
+// order), the page-rounded size each is mapped with, and m.Base's offset
+// into its first page (Asahi: GpuManager::iomap).
+func planIOMap(m *IOMap, dies int) (phys []uint64, mapSize, off uint64, err error) {
+	off = m.Base & (PageSize - 1)
+	base := m.Base - off
+	end := (m.Base + m.Size + PageSize - 1) &^ (PageSize - 1)
+	mapSize = end - base
+	if !(off == 0 && mapSize == m.Size || m.Count == 1 && !m.PerDie) || m.Count == 0 {
+		return nil, 0, 0, fmt.Errorf("agx: I/O mapping %#x isn't aligned", m.Base)
+	}
+	for die := 0; die < dies; die++ {
+		for i := 0; i < m.Count; i++ {
+			phys = append(phys, base+uint64(die)*0x20_0000_0000+uint64(i)*m.Stride)
+		}
+	}
+	return phys, mapSize, off, nil
 }
 
 // revisionID is GpuRevisionID: A0 = 1 … C1 = 6.
@@ -535,7 +542,7 @@ func (b *initBuilder) globals() (*Object, error) {
 	}
 	p := b.pwr
 	periodMS := p.PowerSamplePeriod
-	periodS := float32(periodMS) / 1000
+	periodS := sfInt(int64(periodMS)).div(sfOf(1000))
 	ms := int64(100 * p.PerfMaxPState)
 
 	w.Set("ktrace_enable", 0)
@@ -560,7 +567,7 @@ func (b *initBuilder) globals() (*Object, error) {
 	w.Set("max_pstate_scaled_3", ms)
 	w.Set("power_zone_count", int64(len(p.PowerZones)))
 	w.Set("avg_power_filter_tc_periods", int64(p.AvgPowerFilterTCms/periodMS))
-	w.F32("avg_power_ki_dt", p.AvgPowerKiOnly*periodS)
+	w.F32("avg_power_ki_dt", sfOf(p.AvgPowerKiOnly).mul(periodS).f32())
 	w.F32("avg_power_kp", p.AvgPowerKp)
 	w.Set("avg_power_min_duty_cycle", int64(p.AvgPowerMinDutyCycle))
 	w.Set("avg_power_target_filter_tc", int64(p.AvgPowerTargetFilterTC))
@@ -569,11 +576,11 @@ func (b *initBuilder) globals() (*Object, error) {
 	w.Set("unk_89c4", int64(b.hw.DA87C))
 	w.Set("fast_die0_prop_tgt_delta", int64(100*p.FastDie0PropTgtDelta))
 	w.F32("fast_die0_kp", p.FastDie0ProportionalGain)
-	w.F32("fast_die0_ki_dt", p.FastDie0IntegralGain*periodS)
+	w.F32("fast_die0_ki_dt", sfOf(p.FastDie0IntegralGain).mul(periodS).f32())
 	w.Set("unk_89e0", 1)
 	w.Set("max_power_2", int64(p.MaxPowerMW))
 	w.F32("ppm_kp", p.PPMKp)
-	w.F32("ppm_ki_dt", p.PPMKi*periodS)
+	w.F32("ppm_ki_dt", sfOf(p.PPMKi).mul(periodS).f32())
 	w.Set("unk_89f4_8", 1)
 	w.Set("unk_89f4", 0)
 	b.hwShared(w)

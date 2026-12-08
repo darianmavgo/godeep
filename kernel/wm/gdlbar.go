@@ -164,7 +164,44 @@ func (m *Manager) layoutBar() *layout.Box {
 		Measure: m.barFaces.Measure,
 		Text:    func(n *gdl.Node) string { return gdl.Text(n, vals) },
 	}
-	return layout.Layout(&gdl.Doc{Name: m.barDoc.Name, Root: root}, image.Rect(0, 0, m.size.X, m.th.TopBarH), env)
+	full := image.Rect(0, 0, m.size.X, m.th.TopBarH)
+	box := layout.Layout(&gdl.Doc{Name: m.barDoc.Name, Root: root}, full, env)
+	return splitAtNotch(box, root, m.notch(), full, func(n *gdl.Node, r image.Rectangle) *layout.Box {
+		return layout.Layout(&gdl.Doc{Name: m.barDoc.Name, Root: n}, r, env)
+	})
+}
+
+// splitAtNotch lays the bar out again around a notch: the root's children
+// whose box (laid out over the whole width) is centred left of the notch's
+// centre go in a row from the left edge to the notch, the rest from the
+// notch to the right edge, and the root alone, with no children, paints
+// the background across all of it. Without a notch inside the bar, box is
+// returned as it is.
+func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, lay func(*gdl.Node, image.Rectangle) *layout.Box) *layout.Box {
+	if notch.Empty() || notch.Min.X <= full.Min.X || notch.Max.X >= full.Max.X || len(box.Children) == 0 {
+		return box
+	}
+	mid := (notch.Min.X + notch.Max.X) / 2
+	var left, right []*gdl.Node
+	for _, c := range box.Children {
+		if (c.Rect.Min.X+c.Rect.Max.X)/2 < mid {
+			left = append(left, c.Node)
+		} else {
+			right = append(right, c.Node)
+		}
+	}
+	half := func(kids []*gdl.Node, r image.Rectangle) *layout.Box {
+		n := *root
+		n.Children = kids
+		return lay(&n, r)
+	}
+	bg := *root
+	bg.Children = nil
+	return &layout.Box{Node: &gdl.Node{Kind: "stack"}, Rect: full, Inner: full, Children: []*layout.Box{
+		lay(&bg, full),
+		half(left, image.Rect(full.Min.X, full.Min.Y, notch.Min.X, full.Max.Y)),
+		half(right, image.Rect(notch.Max.X, full.Min.Y, full.Max.X, full.Max.Y)),
+	}}
 }
 
 func (m *Manager) drawGDLBar(clip image.Rectangle) {

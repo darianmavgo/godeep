@@ -59,6 +59,24 @@ func Omarchy(scale int) (Theme, error) {
 	}, nil
 }
 
+// notch is the display's notch (gpu.Notch) in device pixels; empty: none.
+func (m *Manager) notch() image.Rectangle {
+	if n, ok := m.d.(gpu.Notch); ok {
+		if r := n.NotchRect(); !r.Empty() && r.Min.Y == 0 {
+			return r
+		}
+	}
+	return image.Rectangle{}
+}
+
+// fitNotch makes the bar exactly as tall as the notch, so it fills the
+// rows beside it and windows start below it.
+func (m *Manager) fitNotch() {
+	if n := m.notch(); !n.Empty() {
+		m.th.TopBarH = n.Max.Y
+	}
+}
+
 func (m *Manager) barHeight() int {
 	if !m.th.ShowBar {
 		return 0
@@ -405,6 +423,7 @@ func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
 		}
 		m.pxScale.Store(int32(th.Scale))
 		m.opt.Theme = th
+		m.fitNotch()
 		if m.th.Tiling {
 			m.retile()
 		}

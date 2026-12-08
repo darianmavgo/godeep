@@ -41,6 +41,17 @@ type Status struct {
 	disp *display
 }
 
+// Display is dcp0's service once IOMFB is up: the Status (lsdev, the
+// shell's dcp command) and the panel as a gpu.Display with its notch
+// (gpu.Notch) and swap-complete times (gpu.Vsync).
+type Display struct {
+	*Status
+	*screen
+}
+
+// Devices adds the display's line to the Status's.
+func (d *Display) Devices() []string { return append(d.Status.Devices(), d.screen.status()) }
+
 // Devices reports the firmware's state for lsdev.
 func (s *Status) Devices() []string {
 	in := s.rk.Info()

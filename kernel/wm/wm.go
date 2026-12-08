@@ -243,6 +243,7 @@ func NewWith(d gpu.Display, opt Options) *Manager {
 	if m.th.Scale < 1 {
 		m.th.Scale = 1
 	}
+	m.fitNotch()
 	m.pxScale.Store(int32(m.th.Scale))
 	if m.th.Gap == 0 {
 		m.th.Gap = 40
@@ -340,6 +341,7 @@ func (m *Manager) setupScreen(ctx context.Context) error {
 	}
 	m.comp, m.compCancel = compositor.New(backend, nil), cancel
 	m.size = size
+	m.fitNotch()
 	s := newSceneSurface(m.size)
 	m.screen = s
 	m.sceneLayer = ca.NewLayer("desktop.scene", s.Bounds())

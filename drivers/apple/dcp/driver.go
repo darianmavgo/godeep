@@ -195,7 +195,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 		cancel()
 		disp := newDisplay(c, d, rk, raw, alloc, regs, tables, dartRegs)
-		d.Ready(&Status{rk: rk, dart: dartRegs, disp: disp})
+		st := &Status{rk: rk, dart: dartRegs, disp: disp}
+		disp.status = st
+		d.Ready(st)
 		if c.IOMFB { // godeep.iomfb
 			if err := disp.Up(ctx); err != nil {
 				d.Logf("iomfb: %v", err)

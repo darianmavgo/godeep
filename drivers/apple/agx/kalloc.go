@@ -150,26 +150,33 @@ func (r RTKitIOMMU) Unmap(iova uint64, size int) error {
 	return r.K.pt.Unmap(iova, (uint64(size)+PageSize-1)&^(PageSize-1))
 }
 
-// MapMMIO maps size bytes of device registers at phys (page-aligned) for
-// the firmware, read-only unless writable. It returns the address.
-func (k *KernelAlloc) MapMMIO(phys, size uint64, writable bool) (uint64, error) {
-	if (phys|size)&(PageSize-1) != 0 || size == 0 {
-		return 0, fmt.Errorf("agx: unaligned MMIO mapping %#x+%#x", phys, size)
+// MapMMIOArray maps register ranges of size bytes each, one per phys,
+// back to back in one block of the kernel VM with one guard page after the
+// whole block (Asahi: alloc_mmio_iova once per I/O mapping). The firmware
+// finds element i at va + i*size, so the elements must be contiguous.
+func (k *KernelAlloc) MapMMIOArray(phys []uint64, size uint64, writable bool) (uint64, error) {
+	for _, p := range phys {
+		if (p|size)&(PageSize-1) != 0 || size == 0 {
+			return 0, fmt.Errorf("agx: unaligned MMIO mapping %#x+%#x", p, size)
+		}
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	va := k.nextMMIO
-	if va+size > mmioHi {
+	total := size * uint64(len(phys))
+	if len(phys) == 0 || va+total > mmioHi {
 		return 0, fmt.Errorf("agx: MMIO range full")
 	}
 	p := ProtFWMMIORO
 	if writable {
 		p = ProtFWMMIORW
 	}
-	if err := k.pt.Map(va, phys, size, p); err != nil {
-		return 0, err
+	for i, ph := range phys {
+		if err := k.pt.Map(va+uint64(i)*size, ph, size, p); err != nil {
+			return 0, err
+		}
 	}
-	k.nextMMIO = va + size + PageSize
+	k.nextMMIO = va + total + PageSize
 	return va, nil
 }
 

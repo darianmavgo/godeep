@@ -12,6 +12,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"time"
 )
 
 // Surface is a drawable image: 32-bit pixels, B, G, R, X bytes in memory
@@ -67,6 +68,21 @@ type Backgrounder interface {
 type Cursor interface {
 	SetCursor(ctx context.Context, img *image.NRGBA, hot, at image.Point) error
 	MoveCursor(ctx context.Context, p image.Point) error
+}
+
+// Notch is a Display whose top rows are cut by a camera housing (the
+// MacBook Pro's notch). NotchRect is the hidden rectangle in device pixels:
+// its height is the rows the bar sits in, and nothing should be drawn
+// across its width. An empty rectangle: no notch.
+type Notch interface {
+	NotchRect() image.Rectangle
+}
+
+// Vsync is a Display that reports when each frame reached the panel: a
+// timestamp per completed swap (only the latest if the reader is slow),
+// until ctx ends.
+type Vsync interface {
+	Vsync(ctx context.Context) <-chan time.Time
 }
 
 // Set writes one pixel.

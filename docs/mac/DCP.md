@@ -1,6 +1,6 @@
 # DCP: the display coprocessor, from RTKit to a bar beside the notch
 
-Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **2026-12-08: steps 1–3 written, not tested against real DCP** (see "Written 12-08" below). The first visible result is godeep's bar drawn in the 74 rows beside the notch, as a DCP surface of its own.
+Plan written 2026-12-07. Status: RTKit boots on the Mac (`dcp0`, 12-07 20:24). **2026-12-08 09:32 boot: steps 1–3 work on the Mac**: IOMFB ready in 587 ms, 6 modes, swaps of iBoot's buffer complete in 8.2 ms (`nextboot-6-iomfb.txt`); the ruler photo (`screens/IMG_2433.JPG`) puts the notch over x 1536–1920. **Step 4 written 12-08, not tested on the Mac** (see "Step 4, written 12-08"). The first visible result is godeep's bar drawn in the 74 rows beside the notch, as a DCP surface of its own.
 
 ## What we know about this Mac's DCP
 
@@ -26,6 +26,13 @@ Read from Asahi's `drivers/gpu/drm/apple` at commit 201be96d (sparse checkout in
 - **The notch rows need no DCP at all, maybe.** iBoot's framebuffer region (0x103de2fc000, bus 0x1744000) starts exactly 74 rows (0xf9c00 = 74 × 0x3600) before m1n1's simplefb. `dcp notch ruler` paints those rows directly: if the panel scans out the whole region, coloured bands appear beside the notch with no IOMFB. `dcp swap` then swaps that whole 3456x2234 buffer in as surface 0 (format L10R) at its own bus address, so nothing new is mapped for the first swap.
 - Shell: `dcp`, `dcp up`, `dcp modes`, `dcp mode N`, `dcp swap`, `dcp notch [bar|off|ruler|RRGGBB]`. `godeep.iomfb` brings IOMFB up at boot. nextboot step 6/7 runs notch → up → modes → swap → notch, saving `GODEEPDATA:godeep/nextboot-6-iomfb.txt`.
 - No modeset is done automatically: `dcp mode 0` is a separate step (Linux always modesets; on this laptop iBoot already set the mode).
+
+## Step 4, written 12-08 (not yet run on the Mac)
+
+- `drivers/apple/dcp/screen.go`: once IOMFB is up, dcp0's service becomes `dcp.Display` (the Status plus a `gpu.Display` of the whole 3456x2234 panel). Surfaces live in cached memory; Present copies the damaged rows (plus what that buffer missed) into the back one of two BGRA scanout buffers from the DMA window and swaps it in as surface 0. When the last surface ends, iBoot's buffer is swapped back and the console is the screen again.
+- `gpu.Notch` (`NotchRect`: x 1528–1928, rows 0–74: the measured notch plus 8 px each side) and `gpu.Vsync` (swap_complete times). `findDisplay` prefers a display with Vsync.
+- `kernel/wm`: with a notch, the bar is exactly the notch's height and the GDL bar is laid out in two halves around it (`splitAtNotch`).
+- Check: nextboot 7/8 runs `desktop -t 30 -a 0` on dcp0 and saves `nextboot-7-dcpdisplay.txt` (frames, last swap time).
 
 ## Steps
 

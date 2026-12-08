@@ -65,6 +65,15 @@ func findDisplay(env Env) (gpu.Display, string, error) {
 	}
 	var fallback gpu.Display
 	var fallbackName string
+	// A display that controls scanout (DCP: swaps, vsync) before one that
+	// only writes the firmware's framebuffer (xnufb).
+	for _, s := range env.Dev.List() {
+		if _, ok := s.Service.(gpu.Vsync); ok && s.State == dev.Ready {
+			if g, ok := s.Service.(gpu.Display); ok {
+				return g, s.Name, nil
+			}
+		}
+	}
 	for _, s := range env.Dev.List() {
 		g, ok := s.Service.(gpu.Display)
 		if !ok || s.State != dev.Ready {

@@ -44,6 +44,9 @@ type display struct {
 
 	upOnce sync.Once
 	upErr  error
+	status *Status // dcp0's service before IOMFB (set by the driver)
+	scr    *screen // the panel as a gpu.Display, once IOMFB is up
+	vsyncs map[chan time.Time]struct{}
 
 	mu        sync.Mutex
 	state     string
@@ -124,8 +127,32 @@ func (x *display) lines() []string {
 // start sequence, power on (Asahi's 13.x order). The screen keeps iBoot's
 // framebuffer: nothing is swapped.
 func (x *display) Up(ctx context.Context) error {
-	x.upOnce.Do(func() { x.upErr = x.up(ctx) })
+	x.upOnce.Do(func() {
+		x.upErr = x.up(ctx)
+		if x.upErr == nil && x.cfg.Boot.Width > 0 && x.status != nil {
+			// dcp0 becomes a display: the desktop prefers it to xnufb.
+			x.scr = newScreen(x)
+			x.d.Ready(&Display{Status: x.status, screen: x.scr})
+		}
+	})
 	return x.upErr
+}
+
+// vsync subscribes to swap_complete times until ctx ends.
+func (x *display) vsync(ctx context.Context) <-chan time.Time {
+	ch := make(chan time.Time, 1)
+	x.mu.Lock()
+	if x.vsyncs == nil {
+		x.vsyncs = map[chan time.Time]struct{}{}
+	}
+	x.vsyncs[ch] = struct{}{}
+	x.mu.Unlock()
+	context.AfterFunc(ctx, func() {
+		x.mu.Lock()
+		delete(x.vsyncs, ch)
+		x.mu.Unlock()
+	})
+	return ch
 }
 
 func (x *display) up(ctx context.Context) error {
@@ -452,8 +479,16 @@ func (x *display) handlers() {
 		if !ok {
 			return
 		}
+		now := time.Now()
 		x.mu.Lock()
 		x.completes++
+		for ch := range x.vsyncs {
+			select { // keep only the latest
+			case <-ch:
+			default:
+			}
+			ch <- now
+		}
 		x.mu.Unlock()
 		select {
 		case x.swapDone <- id:
