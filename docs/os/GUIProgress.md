@@ -114,7 +114,7 @@ At the top, the CPU stops drawing and only records command buffers (state, geome
 | Milestone | Parallels | Native | Evidence |
 |---|---|---|---|
 | A 3D device to develop against | ⬜ Parallels exposes no virtio-gpu 3D (virgl/Venus) to godeep | n/a | |
-| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27 18:04, fake-tested (tests deleted 2026-12-02); on the Mac the handoff crashed the machine 2026-12-01, so it's off by default (`enable agx`) | [`docs/mac/AGX.md`](../mac/AGX.md); progress log 2026-12-01 |
+| AGX stage 1, bring-up: GPU identity, UAT page tables, firmware handoff | n/a | ◐ built 2026-11-27; the 12-01 boot reset in the handoff (Normal-NC load of m1n1's write-back UAT pages). Those pages are write-back now. Not booted since. Off until then (`enable agx`) | [`docs/mac/AGX.md`](../mac/AGX.md) |
 | AGX stage 2, firmware boot: RTKit over UAT, InitData, firmware log | n/a | ◐ built 2026-11-27, tested against a simulated firmware | [`docs/mac/AGX.md`](../mac/AGX.md) |
 | AGX stages 3–5: compute jobs, shaders, rendering, a GPU `gpu.Display` | n/a | ◐ scaffolding 2026-11-29 22:36, placeholder shaders | `drivers/apple/agx/display.go` |
 | A compute job runs on the GPU and writes a buffer | n/a | ⬜ | |
