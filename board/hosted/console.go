@@ -123,12 +123,12 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 }
 
 // goOutsideAddr returns the UDP address for hosted godeep's GoOutside service.
-// It defaults to loopback (127.0.0.1:5640) so unauthenticated hosts are not
+// It defaults to loopback ([::1]:5640) so unauthenticated hosts are not
 // exposed to the LAN; set GOOUTSIDE_ADDR (e.g. a Tailscale IP) to override.
 func goOutsideAddr() string {
 	addr := strings.TrimSpace(os.Getenv("GOOUTSIDE_ADDR"))
 	if addr == "" {
-		return fmt.Sprintf("127.0.0.1:%d", gooutside.DefaultPort)
+		return fmt.Sprintf("[::1]:%d", gooutside.DefaultPort)
 	}
 	if !strings.Contains(addr, ":") {
 		return fmt.Sprintf("%s:%d", addr, gooutside.DefaultPort)
@@ -137,7 +137,7 @@ func goOutsideAddr() string {
 }
 
 // hostedGoOutsideAddr is where this process's GoOutside server listens.
-// GODEEP_GOOUTSIDE_ADDR wins (it may be an ephemeral port, 127.0.0.1:0);
+// GODEEP_GOOUTSIDE_ADDR wins (it may be an ephemeral port, [::1]:0);
 // otherwise GOOUTSIDE_ADDR via goOutsideAddr, which defaults to loopback.
 // The kernel logs the bound address.
 func hostedGoOutsideAddr() string {

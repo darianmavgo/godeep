@@ -33,8 +33,8 @@ type Link interface {
 	LinkUp() bool
 }
 
-// Fallback is a NIC with its own address for when DHCP fails, instead of
-// one derived from its MAC: a point-to-point link whose address the other
+// Fallback is a NIC with its own fixed address, beside the one derived
+// from its MAC: a point-to-point link whose address the other
 // end must know in advance.
 type Fallback interface {
 	FallbackAddr() netip.Prefix

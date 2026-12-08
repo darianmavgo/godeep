@@ -9,12 +9,12 @@ import (
 
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
-	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
 	"gvisor.dev/gvisor/pkg/waiter"
 )
 
-// Ping sends one ICMP echo request with size bytes of data to host (an
+// Ping sends one ICMPv6 echo request with size bytes of data to host (an
 // address or a name) and waits for the reply, until ctx is done. It
 // implements cap.Pinger: an ICMP "ping socket", like Linux's unprivileged
 // ones (the stack picks the identifier).
@@ -26,9 +26,9 @@ func (st *Stack) Ping(ctx context.Context, host string, seq uint16, size int) (n
 	if err != nil {
 		return netip.Addr{}, 0, err
 	}
-	to := netip.AddrFrom4(fa.Addr.As4())
+	to := netip.AddrFrom16(fa.Addr.As16())
 	var wq waiter.Queue
-	ep, terr := st.s.NewEndpoint(icmp.ProtocolNumber4, ipv4.ProtocolNumber, &wq)
+	ep, terr := st.s.NewEndpoint(icmp.ProtocolNumber6, ipv6.ProtocolNumber, &wq)
 	if terr != nil {
 		return to, 0, fmt.Errorf("ping: %s", terr)
 	}
@@ -44,12 +44,12 @@ func (st *Stack) Ping(ctx context.Context, host string, seq uint16, size int) (n
 	stop := context.AfterFunc(ctx, func() { conn.SetReadDeadline(time.Now()) })
 	defer stop()
 
-	msg := make([]byte, header.ICMPv4MinimumSize+size)
-	h := header.ICMPv4(msg)
-	h.SetType(header.ICMPv4Echo)
+	msg := make([]byte, header.ICMPv6EchoMinimumSize+size)
+	h := header.ICMPv6(msg)
+	h.SetType(header.ICMPv6EchoRequest)
 	h.SetSequence(seq)
-	for i := range msg[header.ICMPv4MinimumSize:] {
-		msg[header.ICMPv4MinimumSize+i] = byte(i)
+	for i := range msg[header.ICMPv6EchoMinimumSize:] {
+		msg[header.ICMPv6EchoMinimumSize+i] = byte(i)
 	}
 	start := time.Now()
 	if _, err := conn.Write(msg); err != nil {
@@ -64,8 +64,8 @@ func (st *Stack) Ping(ctx context.Context, host string, seq uint16, size int) (n
 			}
 			return to, 0, fmt.Errorf("ping %s: %w", to, err)
 		}
-		r := header.ICMPv4(buf[:n])
-		if n >= header.ICMPv4MinimumSize && r.Type() == header.ICMPv4EchoReply && r.Sequence() == seq {
+		r := header.ICMPv6(buf[:n])
+		if n >= header.ICMPv6EchoMinimumSize && r.Type() == header.ICMPv6EchoReply && r.Sequence() == seq {
 			return to, time.Since(start), nil
 		}
 	}

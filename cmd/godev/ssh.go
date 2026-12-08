@@ -18,7 +18,7 @@ import (
 
 func init() {
 	add("ssh", "ssh into godeep: the macapp on 127.0.0.1:$SSH_PORT if it's running, else the Parallels VM (CMD='ps': one command)", func(r *Run, _ []string) error {
-		addr := net.JoinHostPort("127.0.0.1", r.V("SSH_PORT"))
+		addr := net.JoinHostPort("::1", r.V("SSH_PORT"))
 		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			c.Close()
 			return sshTo(r, addr)

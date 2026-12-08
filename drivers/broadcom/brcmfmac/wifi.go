@@ -305,6 +305,11 @@ func (w *Device) prepareStation(ctx context.Context) error {
 		{"mpc", func() error { return w.setVarInt(ctx, "mpc", 1) }},
 		{"join_pref", func() error { return w.SetVar(ctx, "join_pref", encodeJoinPref()) }},
 		{"event_msgs", func() error { return w.SetVar(ctx, "event_msgs", wccEventMask()) }},
+		// IPv6 runs on multicast (router advertisements to ff02::1,
+		// neighbor solicitations to ff02::1:ffXX:XXXX); the firmware
+		// drops multicast frames unless told otherwise. Linux brcmfmac
+		// sets the same iovar (brcmf_set_multicast_list).
+		{"allmulti", func() error { return w.setVarInt(ctx, "allmulti", 1) }},
 	}
 	for _, s := range steps {
 		if err := s.fn(); err != nil {

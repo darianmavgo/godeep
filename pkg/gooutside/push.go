@@ -14,7 +14,7 @@ import (
 
 // USBAddr is godeep's gooutside on a USB-C cable: the Mac's USB gadget
 // address (drivers/apple/dwc3 GadgetAddr) and DefaultPort.
-const USBAddr = "169.254.15.15:5640"
+const USBAddr = "[fe80::15:15]:5640"
 
 // The Mac's latest boot slot (docs/mac/DevStation.md): m1n1 loads the
 // kernel from here when godeep/latest.bin is the boot partition's

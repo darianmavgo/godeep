@@ -471,7 +471,7 @@ func TestMainFallbackOnAddrInUse(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Ensure 127.0.0.1:2222 is occupied on this host (if not already held by a running daemon).
+	// Ensure [::1]:2222 is occupied on this host (if not already held by a running daemon).
 	occ, err := hostnet.Net{}.Listen(ctx, "tcp", ":22")
 	if err == nil {
 		defer occ.Close()
@@ -495,7 +495,7 @@ func TestMainFallbackOnAddrInUse(t *testing.T) {
 
 	p := tab.Spawn(ctx, 0, proc.Spec{Name: "sshd-fallback", Main: Main(cfg)})
 	deadline := time.Now().Add(3 * time.Second)
-	for !strings.Contains(log.String(), "sshd: listening on 127.0.0.1:") {
+	for !strings.Contains(log.String(), "sshd: listening on [::1]:") {
 		if time.Now().After(deadline) {
 			t.Fatalf("sshd did not fall back to ephemeral port; log:\n%s", log.String())
 		}
@@ -506,8 +506,8 @@ func TestMainFallbackOnAddrInUse(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if strings.Contains(log.String(), "sshd: listening on 127.0.0.1:2222,") {
-		t.Fatalf("sshd bound 127.0.0.1:2222 while it was occupied:\n%s", log.String())
+	if strings.Contains(log.String(), "sshd: listening on [::1]:2222,") {
+		t.Fatalf("sshd bound [::1]:2222 while it was occupied:\n%s", log.String())
 	}
 
 	cancel()

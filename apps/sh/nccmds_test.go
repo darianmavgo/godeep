@@ -19,7 +19,7 @@ import (
 )
 
 func freePort(t *testing.T) string {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func freePort(t *testing.T) string {
 func TestNCDial(t *testing.T) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,17 +47,17 @@ func TestNCDial(t *testing.T) {
 		io.WriteString(c, "reply 1\nreply 2\n")
 	}()
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
-	out := s.must("echo hello there | nc 127.0.0.1 " + port + " | wc -l")
+	out := s.must("echo hello there | nc ::1 " + port + " | wc -l")
 	if out != "2\n" {
 		t.Fatalf("nc output: %q", out)
 	}
 	if g := <-got; g != "hello there\n" {
 		t.Fatalf("server got %q", g)
 	}
-	if _, err := s.run("nc 127.0.0.1 " + freePort(t)); err == nil {
+	if _, err := s.run("nc ::1 " + freePort(t)); err == nil {
 		t.Fatal("dial to a closed port")
 	}
-	if _, err := s.run("restrict -net none nc 127.0.0.1 1"); err == nil {
+	if _, err := s.run("restrict -net none nc ::1 1"); err == nil {
 		t.Fatal("nc without a network")
 	}
 }
@@ -65,7 +65,7 @@ func TestNCDial(t *testing.T) {
 func TestNCInterrupt(t *testing.T) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestNCInterrupt(t *testing.T) {
 		io.Copy(io.Discard, c)
 	}()
 	done := make(chan error, 1)
-	go func() { _, err := s.run("nc 127.0.0.1 " + port); done <- err }()
+	go func() { _, err := s.run("nc ::1 " + port); done <- err }()
 	select {
 	case <-accepted:
 	case <-time.After(2 * time.Second):
@@ -133,7 +133,7 @@ func TestNCListen(t *testing.T) {
 	var c net.Conn
 	waitFor(t, func() bool {
 		var err error
-		c, err = net.Dial("tcp", "127.0.0.1:"+port)
+		c, err = net.Dial("tcp", "[::1]:"+port)
 		return err == nil
 	})
 	io.WriteString(c, "over the wire\n")
@@ -190,7 +190,7 @@ func TestPingCmd(t *testing.T) {
 func TestNCUDP(t *testing.T) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := net.ListenPacket("udp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestNCUDP(t *testing.T) {
 	}()
 	port := strconv.Itoa(pc.LocalAddr().(*net.UDPAddr).Port)
 	start := time.Now()
-	if got := s.must("echo hello | nc -u -w 0.3 127.0.0.1 " + port); got != "HELLO\n" {
+	if got := s.must("echo hello | nc -u -w 0.3 ::1 " + port); got != "HELLO\n" {
 		t.Fatalf("udp: %q", got)
 	}
 	if d := time.Since(start); d > 3*time.Second {
@@ -217,7 +217,7 @@ func TestNCUDP(t *testing.T) {
 	// listening: print what arrives, answer the sender with stdin
 	lport := freeUDPPort(t)
 	s.must("nc -u -l " + lport + " > ram:/udp &")
-	c, err := net.Dial("udp", "127.0.0.1:"+lport)
+	c, err := net.Dial("udp", "[::1]:"+lport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestNCUDP(t *testing.T) {
 }
 
 func freeUDPPort(t *testing.T) string {
-	c, err := net.ListenPacket("udp", "127.0.0.1:0")
+	c, err := net.ListenPacket("udp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestHTTPD(t *testing.T) {
 		var resp *http.Response
 		waitFor(t, func() bool {
 			var err error
-			resp, err = http.Get("http://127.0.0.1:" + port + path)
+			resp, err = http.Get("http://[::1]:" + port + path)
 			return err == nil
 		})
 		defer resp.Body.Close()
@@ -279,7 +279,7 @@ func TestHTTPD(t *testing.T) {
 	if code, _ := get("/nosuch/x"); code != 404 {
 		t.Fatalf("missing volume: %d", code)
 	}
-	resp, err := http.Post("http://127.0.0.1:"+port+"/ram/x", "text/plain", strings.NewReader("x"))
+	resp, err := http.Post("http://[::1]:"+port+"/ram/x", "text/plain", strings.NewReader("x"))
 	if err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Fatalf("POST: %v %v", resp.StatusCode, err)
 	}

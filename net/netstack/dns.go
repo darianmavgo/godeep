@@ -10,11 +10,11 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
-	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 )
 
-// LookupHost resolves a name to IPv4 addresses with the configured name
-// servers (A records over UDP; CNAMEs are followed by the server's answer).
+// LookupHost resolves a name to IPv6 addresses with the configured name
+// servers (AAAA records over UDP; CNAMEs are followed by the server's answer).
 // An address literal is returned as is.
 func (st *Stack) LookupHost(ctx context.Context, name string) ([]netip.Addr, error) {
 	if ip, err := netip.ParseAddr(name); err == nil {
@@ -52,7 +52,7 @@ func dnsName(n string) string {
 }
 
 func (st *Stack) query(ctx context.Context, srv netip.Addr, q dnsmessage.Name) ([]netip.Addr, error) {
-	conn, err := gonet.DialUDP(st.s, nil, &tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFrom4(srv.As4()), Port: 53}, ipv4.ProtocolNumber)
+	conn, err := gonet.DialUDP(st.s, nil, &tcpip.FullAddress{NIC: nicID, Addr: addr6(srv), Port: 53}, ipv6.ProtocolNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func (st *Stack) query(ctx context.Context, srv netip.Addr, q dnsmessage.Name) (
 	id := uint16(time.Now().UnixNano())
 	msg := dnsmessage.Message{
 		Header:    dnsmessage.Header{ID: id, RecursionDesired: true},
-		Questions: []dnsmessage.Question{{Name: q, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET}},
+		Questions: []dnsmessage.Question{{Name: q, Type: dnsmessage.TypeAAAA, Class: dnsmessage.ClassINET}},
 	}
 	b, err := msg.Pack()
 	if err != nil {
@@ -87,12 +87,12 @@ func (st *Stack) query(ctx context.Context, srv netip.Addr, q dnsmessage.Name) (
 		}
 		var out []netip.Addr
 		for _, a := range r.Answers {
-			if rr, ok := a.Body.(*dnsmessage.AResource); ok {
-				out = append(out, netip.AddrFrom4(rr.A))
+			if rr, ok := a.Body.(*dnsmessage.AAAAResource); ok {
+				out = append(out, netip.AddrFrom16(rr.AAAA))
 			}
 		}
 		if len(out) == 0 {
-			return nil, errors.New("no address records")
+			return nil, errors.New("no IPv6 (AAAA) address records")
 		}
 		return out, nil
 	}

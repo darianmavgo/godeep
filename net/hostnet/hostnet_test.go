@@ -12,7 +12,7 @@ import (
 )
 
 func TestHostAddr(t *testing.T) {
-	for in, want := range map[string]string{":22": "127.0.0.1:2222", "0.0.0.0:8080": "127.0.0.1:8080", ":0": "127.0.0.1:0"} {
+	for in, want := range map[string]string{":22": "[::1]:2222", "0.0.0.0:8080": "[::1]:8080", ":0": "[::1]:0"} {
 		if got, err := HostAddr(in); err != nil || got != want {
 			t.Errorf("HostAddr(%q) = %q, %v; want %q", in, got, err, want)
 		}
@@ -23,7 +23,7 @@ func TestListenPacketEphemeralWildcard(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Outbound ephemeral UDP socket must not be trapped on 127.0.0.1.
+	// Outbound ephemeral UDP socket must not be trapped on ::1.
 	pc, err := Net{}.ListenPacket(ctx, "udp", ":0")
 	if err != nil {
 		t.Fatal(err)
@@ -34,13 +34,13 @@ func TestListenPacketEphemeralWildcard(t *testing.T) {
 	}
 
 	// Explicit loopback ephemeral and fixed ports remain confined to loopback.
-	lp, err := Net{}.ListenPacket(ctx, "udp", "127.0.0.1:0")
+	lp, err := Net{}.ListenPacket(ctx, "udp", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lp.Close()
-	if ip := lp.LocalAddr().(*net.UDPAddr).IP; !ip.IsLoopback() {
-		t.Fatalf("ListenPacket(\"127.0.0.1:0\") bound %v; want loopback", ip)
+	if ip := lp.LocalAddr().(*net.UDPAddr).IP; !ip.IsLoopback() || ip.To4() != nil {
+		t.Fatalf("ListenPacket(\"[::1]:0\") bound %v; want ::1", ip)
 	}
 }
 
@@ -48,17 +48,17 @@ func TestListenPacketKeepsExplicitUnicast(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// TEST-NET-1 is not a local address. Binding it must fail because the
-	// socket asked for that address. Success would mean the host was rewritten
-	// to loopback.
-	pc, err := Net{}.ListenPacket(ctx, "udp", "192.0.2.1:9")
+	// 2001:db8::/32 (documentation) is not a local address. Binding it must
+	// fail because the socket asked for that address. Success would mean the
+	// host was rewritten to loopback.
+	pc, err := Net{}.ListenPacket(ctx, "udp", "[2001:db8::1]:9")
 	if err == nil {
 		pc.Close()
-		t.Fatal(`ListenPacket("192.0.2.1:9") succeeded; the host was rewritten to loopback`)
+		t.Fatal(`ListenPacket("[2001:db8::1]:9") succeeded; the host was rewritten to loopback`)
 	}
 
 	// A wildcard fixed port stays on loopback. ":0" is the outbound exception.
-	free, err := net.ListenPacket("udp", "127.0.0.1:0")
+	free, err := net.ListenPacket("udp6", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestListenPacketAddrInUse(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	pc1, err := Net{}.ListenPacket(ctx, "udp", "127.0.0.1:0")
+	pc1, err := Net{}.ListenPacket(ctx, "udp", "[::1]:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,5 +132,21 @@ func TestListenPacketAddrInUse(t *testing.T) {
 	}
 	if !errors.Is(err, cap.ErrAddrInUse) {
 		t.Fatalf("second ListenPacket(%s) err = %v, want cap.ErrAddrInUse", pc1.LocalAddr(), err)
+	}
+}
+
+func TestIPv4Refused(t *testing.T) {
+	ctx := context.Background()
+	for _, try := range []func() error{
+		func() error { _, err := Net{}.Listen(ctx, "tcp4", ":0"); return err },
+		func() error { _, err := Net{}.Listen(ctx, "tcp", "127.0.0.1:0"); return err },
+		func() error { _, err := Net{}.Dial(ctx, "tcp", "127.0.0.1:9"); return err },
+		func() error { _, err := Net{}.Dial(ctx, "udp", "[::ffff:127.0.0.1]:9"); return err },
+		func() error { _, err := Net{}.ListenPacket(ctx, "udp", "127.0.0.1:0"); return err },
+		func() error { _, err := Net{}.ListenPacket(ctx, "udp4", ":0"); return err },
+	} {
+		if err := try(); !errors.Is(err, ErrIPv4) {
+			t.Errorf("err = %v, want ErrIPv4", err)
+		}
 	}
 }

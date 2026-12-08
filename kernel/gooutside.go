@@ -73,7 +73,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			}
 			pc, err := cap.ListenPacket(pctx, n, "udp", addr)
 			if err != nil && fallback && errors.Is(err, cap.ErrAddrInUse) {
-				pc, err = cap.ListenPacket(pctx, n, "udp", "127.0.0.1:0")
+				pc, err = cap.ListenPacket(pctx, n, "udp", "[::1]:0")
 			}
 			if err != nil {
 				if env.Log != nil {

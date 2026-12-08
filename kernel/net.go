@@ -15,18 +15,19 @@ import (
 	"godeep/net/netstack"
 )
 
-// nicWait is how long netd waits for a network device to appear; dhcpWait
-// how long it tries DHCP before falling back to the static setup.
+// nicWait is how long netd waits for a network device to appear; raWait
+// how long it waits for an IPv6 router advertisement before handing out
+// the stack with only its link-local address.
 const (
-	nicWait   = 10 * time.Second
-	dhcpWait  = 8 * time.Second
-	dhcpRetry = 30 * time.Second
+	nicWait = 10 * time.Second
+	raWait  = 8 * time.Second
 )
 
 // startNet starts "netd": it waits for the first device whose service is a
 // netdev.NIC, runs the TCP/IP stack on it, configures it (cfg if it has an
-// address; else DHCP, then fallback if DHCP fails), and resolves the
+// address; else router advertisements), and resolves the
 // returned PendingNet with it (or with the error saying why there is none).
+// IPv6 only: link-local at once, SLAAC from router advertisements.
 func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netstack.Config, wait time.Duration, log io.Writer) *cap.PendingNet {
 	switch {
 	case wait == 0:
@@ -54,29 +55,25 @@ func startNet(ctx context.Context, tab *proc.Table, mgr *dev.Manager, cfg netsta
 		})
 		p.Go(func(ctx context.Context) { st.RunTX(ctx) })
 		if !cfg.Addr.IsValid() {
-			dctx, cancel := context.WithTimeout(ctx, dhcpWait)
-			lease, err := st.DHCP(dctx)
-			cancel()
-			if err == nil && lease.Time > 0 {
-				p.Go(func(ctx context.Context) { renew(ctx, st, lease, log) })
+			if f, ok := nic.(netdev.Fallback); ok {
+				// A NIC with its own well-known address (the USB-C
+				// gadget): add it beside the MAC's link-local one.
+				if err := st.Configure(netstack.Config{Addr: f.FallbackAddr()}, "fixed link-local"); err != nil {
+					fmt.Fprintf(log, "netd: %v\n", err)
+				}
 			}
+			// IPv6 only: no DHCP. The link-local address works at once;
+			// a router advertisement adds a routable address, the default
+			// route and name servers whenever one arrives.
+			rctx, cancel := context.WithTimeout(ctx, raWait)
+			err := st.WaitRouted(rctx)
+			cancel()
 			if err != nil {
 				if ctx.Err() != nil {
-					// netd is going away before the stack was handed out.
-					// Resolve, or every PendingNet waiter blocks forever.
 					pn.Resolve(nil, ctx.Err())
 					return nil
 				}
-				fallback := netstack.LinkLocal(nic.MAC())
-				if f, ok := nic.(netdev.Fallback); ok {
-					fallback = netstack.Config{Addr: f.FallbackAddr()}
-				}
-				fmt.Fprintf(log, "netd: DHCP failed (%v); using link-local %s, DHCP retried every %v\n", err, fallback.Addr, dhcpRetry)
-				if err := st.Configure(fallback, "link-local (DHCP failed)"); err != nil {
-					pn.Resolve(nil, err)
-					return err
-				}
-				p.Go(func(ctx context.Context) { retryDHCP(ctx, st, log) })
+				fmt.Fprintf(log, "netd: no IPv6 router advertisement in %v; link-local only until one comes\n", raWait)
 			}
 		}
 		pn.Resolve(st, nil)
@@ -196,59 +193,6 @@ func (f *followNIC) rebind(ctx context.Context, old netdev.NIC) error {
 		case <-ctx.Done():
 			t.Stop()
 			return ctx.Err()
-		}
-	}
-}
-
-// renew renews a DHCP lease at half its time, retrying every minute if the
-// server doesn't answer (the address stays in use meanwhile).
-func renew(ctx context.Context, st *netstack.Stack, lease netstack.Lease, log io.Writer) {
-	wait := lease.Time / 2
-	for {
-		t := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C:
-		}
-		dctx, cancel := context.WithTimeout(ctx, dhcpWait)
-		l, err := st.DHCP(dctx)
-		cancel()
-		switch {
-		case err != nil:
-			fmt.Fprintf(log, "netd: DHCP renewal failed (%v); retrying in a minute\n", err)
-			wait = time.Minute
-		case l.Addr != lease.Addr:
-			fmt.Fprintf(log, "netd: DHCP renewal moved us from %s to %s\n", lease.Addr, l.Addr)
-			lease, wait = l, l.Time/2
-		default:
-			lease, wait = l, l.Time/2
-		}
-	}
-}
-
-// retryDHCP keeps asking for a lease while the stack runs on its
-// link-local fallback (a cable plugged into a network later); the first
-// lease replaces the fallback and is renewed from then on.
-func retryDHCP(ctx context.Context, st *netstack.Stack, log io.Writer) {
-	for {
-		t := time.NewTimer(dhcpRetry)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C:
-		}
-		dctx, cancel := context.WithTimeout(ctx, dhcpWait)
-		lease, err := st.DHCP(dctx)
-		cancel()
-		if err == nil {
-			fmt.Fprintf(log, "netd: DHCP answered at last: %s\n", lease.Addr)
-			if lease.Time > 0 {
-				renew(ctx, st, lease, log)
-			}
-			return
 		}
 	}
 }

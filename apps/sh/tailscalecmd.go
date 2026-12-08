@@ -53,13 +53,13 @@ func runTailscale(ctx context.Context, env Env, args ...string) error {
 	return cmd.Run()
 }
 
-// tailscalePing resolves host to a Tailscale IPv4 address and writes one UDP
+// tailscalePing resolves host to a Tailscale IPv6 address and writes one UDP
 // datagram to port 5640. A timeout or refusal still means the packet left
 // this process; the error text says which.
 func tailscalePing(ctx context.Context, env Env, host string) error {
 	ip := host
 	if net.ParseIP(host) == nil {
-		out, err := exec.CommandContext(ctx, "tailscale", "ip", "-4", host).Output()
+		out, err := exec.CommandContext(ctx, "tailscale", "ip", "-6", host).Output()
 		if err != nil {
 			return fmt.Errorf("tailscale ip %s: %w", host, err)
 		}

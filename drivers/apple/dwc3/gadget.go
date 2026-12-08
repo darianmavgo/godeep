@@ -20,10 +20,9 @@ import (
 // host, the port becomes a USB Ethernet adapter (CDC ECM, which Linux and
 // macOS drive without extra drivers), after m1n1's usb_dwc3.c gadget.
 // High speed only. Frames go one per transfer; the host computer reaches
-// godeep at whatever address netd gives it (with no DHCP server on the
-// cable, GadgetAddr: the other computer gives itself a 169.254.x.y
-// address after a minute without DHCP, as Windows, macOS and Linux do, and
-// reaches godeep there with no setup).
+// godeep at its IPv6 link-local addresses (GadgetAddr, fe80::15:15, or
+// the one made from the MAC): the other computer has its own fe80:: address
+// on the cable as soon as the interface is up, with no DHCP.
 
 // Device-mode registers.
 const (
@@ -114,10 +113,11 @@ type Gadget struct {
 
 var _ netdev.NIC = (*Gadget)(nil)
 
-// GadgetAddr is godeep's address on a USB-C cable to another computer
-// when nothing there answers DHCP: fixed, so `ssh root@169.254.15.15`
-// works without reading it off the screen first.
-var GadgetAddr = netip.MustParsePrefix("169.254.15.15/16")
+// GadgetAddr is godeep's fixed IPv6 link-local address on a USB-C cable to
+// another computer, beside the one made from the MAC: `ssh
+// root@fe80::15:15%IFACE` (IFACE: the other computer's name for the cable's
+// interface) works without reading anything off the screen first.
+var GadgetAddr = netip.MustParsePrefix("fe80::15:15/64")
 
 func (g *Gadget) MAC() [6]byte { return g.mac }
 

@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"net"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,9 +32,21 @@ func curlServer(t *testing.T) *httptest.Server {
 		case <-r.Context().Done():
 		}
 	})
-	s := httptest.NewServer(mux)
+	s := httptest.NewUnstartedServer(mux)
+	s.Listener = listen6(t)
+	s.Start()
 	t.Cleanup(s.Close)
 	return s
+}
+
+// listen6 is a test server's listener on ::1: the ipv6only build refuses
+// httptest's default 127.0.0.1.
+func listen6(t *testing.T) net.Listener {
+	l, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }
 
 func status(err error) int { return exitStatus(err) }
@@ -103,7 +116,7 @@ func TestCurl(t *testing.T) {
 	if _, err := s.run("curl -s -m 0.3 " + u + "/slow"); status(err) != 28 {
 		t.Fatalf("-m: status %d (%v)", status(err), err)
 	}
-	if _, err := s.run("curl -s http://127.0.0.1:" + freePort(t) + "/"); status(err) != 7 {
+	if _, err := s.run("curl -s http://[::1]:" + freePort(t) + "/"); status(err) != 7 {
 		t.Fatalf("refused: status %d (%v)", status(err), err)
 	}
 	if _, err := s.run("curl -s ftp://example.com/"); status(err) != 3 {
@@ -120,7 +133,9 @@ func TestCurl(t *testing.T) {
 func TestCurlTLS(t *testing.T) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "secure\n") }))
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "secure\n") }))
+	srv.Listener = listen6(t)
+	srv.StartTLS()
 	defer srv.Close()
 	if _, err := s.run("curl -s " + srv.URL); status(err) != 60 {
 		t.Fatalf("self-signed without -k: status %d (%v)", status(err), err)

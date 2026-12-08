@@ -44,13 +44,16 @@ func TestLinkLocal(t *testing.T) {
 	a := LinkLocal([6]byte{0x52, 0x54, 0, 0x12, 0x34, 0x56})
 	b := LinkLocal([6]byte{0x52, 0x54, 0, 0x12, 0x34, 0x57})
 	for _, c := range []Config{a, b} {
-		ip := c.Addr.Addr().As4()
-		if ip[0] != 169 || ip[1] != 254 || ip[2] == 0 || ip[2] == 255 || c.Addr.Bits() != 16 || c.Gateway.IsValid() {
+		if !c.Addr.Addr().IsLinkLocalUnicast() || !c.Addr.Addr().Is6() || c.Addr.Bits() != 64 || c.Gateway.IsValid() {
 			t.Fatalf("%v", c)
 		}
 	}
 	if a.Addr == b.Addr {
 		t.Fatal("two MACs, one address")
+	}
+	// RFC 4291 modified EUI-64: flip the U/L bit, put ff:fe in the middle.
+	if got := a.Addr.String(); got != "fe80::5054:ff:fe12:3456/64" {
+		t.Fatalf("got %s", got)
 	}
 	if LinkLocal([6]byte{1}).Addr != LinkLocal([6]byte{1}).Addr {
 		t.Fatal("not stable")

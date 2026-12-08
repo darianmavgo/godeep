@@ -1346,3 +1346,6 @@ Photos of the 12-08 09:32 boot (screens/IMG_2431-2435). (1) dcp notch ruler: the
 === 2026-12-08T10:20:47-0500 ===
 Shell scripts can pipe on godeep. mvdan.cc/sh is vendored in third_party/mvdan-sh (v3.14.1, go.mod replace; README.godeep.md). Its in-process pipe variant (upstream's js/wasm one: io.Pipe, any reader as stdin) is now the only one, so pipelines, here-strings and $(...) no longer call os.Pipe (ENOSYS on GOOS=godeep, which has no file descriptors: commands are builtins and Procs given Go values). Hosted builds use the same path, so host tests cover it: TestPipelines adds a here-string and a command substitution, -race -count=50 ok; make test ok; virt kernel builds; make native installed the latest slot. apps/sh/mvdan.go passes any reader as stdin. nextboot step 5 prints 'pipes: $(echo one two | wc)' (want 1 2 8) to check it on the Mac. Not run on the Mac yet. Cost: a 'read' blocked on an empty pipe ignores cancellation until the next write.
 
+=== 2026-12-08T10:53:34-0500 ===
+ipv6only branch: godeep with IPv4 off (netstack IPv6/SLAAC/RDNSS, no DHCPv4; USB-C gadget fe80::15:15; brcmfmac allmulti; hostnet ::1, tcp6/udp6 only). Host tests pass, virt and applem1 kernels build; hosted checked on Omarchy. Bare metal not tested against real hardware or Parallels: needs make parallels and a native boot. Findings: docs/os/IPv6Only.md
+

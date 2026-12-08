@@ -12,7 +12,8 @@ import (
 
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
-	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/header"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
 )
 
 // SNTP (RFC 4330): one request, one answer, the clock offset from the four
@@ -82,7 +83,7 @@ func (st *Stack) SNTP(ctx context.Context, server string) (offset, rtt time.Dura
 		}
 		ip = addrs[0]
 	}
-	conn, err := gonet.DialUDP(st.s, nil, &tcpip.FullAddress{NIC: nicID, Addr: tcpip.AddrFrom4(ip.As4()), Port: uint16(port)}, ipv4.ProtocolNumber)
+	conn, err := gonet.DialUDP(st.s, nil, &tcpip.FullAddress{NIC: nicID, Addr: addr6(ip), Port: uint16(port)}, ipv6.ProtocolNumber)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -106,15 +107,11 @@ func (st *Stack) SNTP(ctx context.Context, server string) (offset, rtt time.Dura
 	}
 }
 
-// LinkLocal is the fallback when DHCP fails: an IPv4 link-local address
-// (169.254.1.0 - 169.254.254.255, RFC 3927) derived from the MAC, no
-// gateway. A computer on the other end of a cable without DHCP picks one
-// too, so the two can talk.
+// LinkLocal is the interface's fe80::/64 address made from the MAC
+// (modified EUI-64, RFC 4291), the one the stack configures by itself.
+// A computer on the other end of a cable makes one too, so the two can
+// talk with no DHCP and no router.
 func LinkLocal(mac [6]byte) Config {
-	h := uint32(2166136261)
-	for _, c := range mac {
-		h = (h ^ uint32(c)) * 16777619
-	}
-	third := byte(1 + h%254)
-	return Config{Addr: netip.PrefixFrom(netip.AddrFrom4([4]byte{169, 254, third, byte(h >> 8)}), 16)}
+	a := header.LinkLocalAddr(tcpip.LinkAddress(mac[:]))
+	return Config{Addr: netip.PrefixFrom(netip.AddrFrom16(a.As16()), 64)}
 }

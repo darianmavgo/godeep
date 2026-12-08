@@ -27,9 +27,9 @@ import (
 // boot even when the volume is read-only:
 //
 //	# comments
-//	net = 192.168.1.50/24    static address (DHCP no longer changes it)
-//	gateway = 192.168.1.1
-//	dns = 192.168.1.1        repeatable
+//	net = fd00::50/64        static IPv6 address (beside link-local and SLAAC)
+//	gateway = fe80::1
+//	dns = fd00::1            repeatable
 //	ntp = time.apple.com     time server (off: none)
 //	run = lsdev usb          a shell command run at boot, repeatable
 //
@@ -82,8 +82,8 @@ func ParseConf(r io.Reader) Conf {
 		switch strings.ToLower(k) {
 		case "net":
 			p, err := netip.ParsePrefix(v)
-			if err != nil || !p.Addr().Is4() {
-				bad("net: want an IPv4 address/prefix, like 192.168.1.50/24")
+			if err != nil || !p.Addr().Is6() || p.Addr().Is4In6() {
+				bad("net: want an IPv6 address/prefix, like fd00::50/64 (ipv6only build)")
 				continue
 			}
 			c.Net.Addr = p
