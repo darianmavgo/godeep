@@ -86,10 +86,9 @@ Install Go and `lld` (for building the Parallels UEFI bootloader `tools/efiboot`
 brew install go lld
 ```
 
-Clone and build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain (takes about a minute):
+Build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain, whose source is in this repository under `goos-godeep-goarch-arm64/` (takes about a minute):
 
 ```sh
-git clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 goos-godeep-goarch-arm64
 make goos-godeep-goarch-arm64
 ```
 
@@ -563,7 +562,7 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`docs/`](#docs) | Design, status, and bring-up notes. Index: [`docs/README.md`](docs/README.md) |
 | [`drivers/`](#drivers) | Portable device drivers. A board registers the ones its machine has |
 | [`fs/`](#fs) | Filesystems as `io/fs.FS` |
-| `goos-godeep-goarch-arm64/` | Gitignored local clone of the `GOOS=godeep` toolchain. `make goos-godeep-goarch-arm64` builds it |
+| `goos-godeep-goarch-arm64/` | The `GOOS=godeep` toolchain (Go 1.27.4 fork, merged in with its history; its `bin/` and `pkg/` are gitignored). `make goos-godeep-goarch-arm64` builds it |
 | [`kernel/`](#kernel) | Portable OS core. Board code stays in `board/` |
 | [`net/`](#net) | TCP/IP, Bluetooth, Tailscale, and the hosted network |
 | [`pkg/`](#pkg) | Libraries shared by the kernel, the programs, and the host tools |

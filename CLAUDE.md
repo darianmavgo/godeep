@@ -25,8 +25,7 @@ Native Mac status and plan: `docs/mac/NativeMac.md`. Which tests run where (host
 ## Toolchain setup (one time)
 
 - Host Go: `brew install go`
-- Bare-metal Go (`GOOS=godeep GOARCH=arm64`):
-  `git clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 goos-godeep-goarch-arm64 && make goos-godeep-goarch-arm64`
+- Bare-metal Go (`GOOS=godeep GOARCH=arm64`): `make goos-godeep-goarch-arm64` (the fork's source is in this repo, `goos-godeep-goarch-arm64/`; change the runtime there and commit it with the kernel)
 - UEFI bootloader tools (Parallels): `brew install lld`
 
 ## Build

@@ -27,8 +27,7 @@ The same portable core builds for:
 - **Host Go**: `brew install go` (matches `go.mod`: Go 1.27.x)
 - **Bare-metal Go (`GOOS=godeep GOARCH=arm64`)**:
   ```sh
-  git clone https://github.com/darianmavgo/goos-godeep-goarch-arm64 goos-godeep-goarch-arm64
-  make goos-godeep-goarch-arm64
+  make goos-godeep-goarch-arm64   # source is in the repo (goos-godeep-goarch-arm64/)
   ```
 - **UEFI bootloader tools (Parallels)**: `brew install lld` (for `tools/efiboot`)
 - **Git hooks** (enforces append-only `docs/TargetMyMacProgress.log`):

@@ -1,6 +1,5 @@
 # Compiled binaries and bare-metal images
 /bin/
-goos-godeep-goarch-arm64/
 *.elf
 *.bin
 *.img
@@ -56,3 +55,8 @@ go.work.sum
 !/drivers/broadcom/brcmfmac/fw/README.md
 /drivers/broadcom/btbcm/fw/*
 !/drivers/broadcom/btbcm/fw/README.md
+
+# The GOOS=godeep toolchain (Go fork) is part of this tree; its own .gitignore
+# keeps out its build outputs (bin/, pkg/). The patterns above (*.out, *.test,
+# *.log, ...) do not apply to its sources (Go keeps testdata with those names).
+!/goos-godeep-goarch-arm64/src/**
