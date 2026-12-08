@@ -12,7 +12,17 @@ public enum ControlSocket {
     }
 
     public static func path(environment env: [String: String] = ProcessInfo.processInfo.environment) -> String {
-        (directory(environment: env) as NSString).appendingPathComponent("control.sock")
+        if let remote = remotePath(environment: env) { return remote }
+        return (directory(environment: env) as NSString).appendingPathComponent("control.sock")
+    }
+
+    /// $GODEEP_CONTROL_SOCKET: a godeep on another machine (native, or
+    /// Parallels), through its sshd: `ssh -N -L PATH:localhost:5643
+    /// root@HOST` (pkg/hostipc SSHForwardPort). The app then starts no
+    /// daemon and never sends daemon.shutdown.
+    public static func remotePath(environment env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        guard let p = env["GODEEP_CONTROL_SOCKET"], !p.isEmpty else { return nil }
+        return p
     }
 }
 
@@ -60,9 +70,21 @@ public struct DaemonLauncher: Sendable {
 
     public enum Progress: Sendable { case connecting, starting(String), connected }
 
+    /// A godeep on another machine ($GODEEP_CONTROL_SOCKET).
+    public var remote: Bool { ControlSocket.remotePath(environment: environment) != nil }
+
     /// Connects, starting the daemon if needed. progress reports each step.
     public func connect(progress: @Sendable (Progress) -> Void = { _ in }) async throws -> HostIPCClient {
         progress(.connecting)
+        if remote {
+            do {
+                let c = try HostIPCClient.connect(path: socketPath)
+                progress(.connected)
+                return c
+            } catch {
+                throw IPCError.connect("No tunnel at \(socketPath): run ssh -N -L \(socketPath):localhost:5643 root@HOST (\(error.localizedDescription))")
+            }
+        }
         if let c = try? HostIPCClient.connect(path: socketPath) {
             progress(.connected)
             return c

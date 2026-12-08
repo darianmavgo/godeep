@@ -36,6 +36,7 @@ import (
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
+	"godeep/pkg/hostipc"
 )
 
 // Config is what sshd is given.
@@ -50,6 +51,11 @@ type Config struct {
 	Version string
 	// Log receives one line per connection and error (the console).
 	Log io.Writer
+	// IPC serves a forward to localhost:hostipc.SSHForwardPort (sh.Env
+	// HostIPC): the native UI apps on another computer, through
+	// `ssh -L …:localhost:5643`. nil: no forwarding at all. No other
+	// destination is ever forwarded, so sshd is not a way into the LAN.
+	IPC func(ctx context.Context, conn net.Conn) error
 }
 
 // HandshakeTimeout bounds key exchange and authentication.
@@ -156,6 +162,10 @@ func serveConn(ctx context.Context, p *proc.Proc, c net.Conn, sc *ssh.ServerConf
 	p.Go(func(context.Context) { conn.Wait(); close(gone) })
 	p.Go(func(context.Context) { ssh.DiscardRequests(reqs) })
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" {
+			forwardIPC(p, conn, nc, cfg)
+			continue
+		}
 		if nc.ChannelType() != "session" {
 			nc.Reject(ssh.UnknownChannelType, "only session channels")
 			continue
@@ -343,3 +353,52 @@ func NewHostKey() (ssh.Signer, error) {
 	}
 	return ssh.NewSignerFromKey(k)
 }
+
+// forwardIPC accepts a direct-tcpip channel to localhost:SSHForwardPort and
+// hands it to cfg.IPC; every other destination is refused.
+func forwardIPC(p *proc.Proc, conn *ssh.ServerConn, nc ssh.NewChannel, cfg *Config) {
+	var dst struct {
+		Host     string
+		Port     uint32
+		OrigHost string
+		OrigPort uint32
+	}
+	if err := ssh.Unmarshal(nc.ExtraData(), &dst); err != nil {
+		nc.Reject(ssh.ConnectionFailed, "bad direct-tcpip request")
+		return
+	}
+	if cfg.IPC == nil || dst.Port != hostipc.SSHForwardPort ||
+		(dst.Host != "localhost" && dst.Host != "127.0.0.1" && dst.Host != "::1") {
+		nc.Reject(ssh.Prohibited, fmt.Sprintf("only localhost:%d (godeep's IPC) is forwarded", hostipc.SSHForwardPort))
+		return
+	}
+	ch, reqs, err := nc.Accept()
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(cfg.Log, "sshd: %s@%s: IPC forward\n", conn.User(), conn.RemoteAddr())
+	c := &chanConn{Channel: ch, local: conn.LocalAddr(), remote: conn.RemoteAddr()}
+	if !p.Go(func(ctx context.Context) {
+		p.Go(func(context.Context) { ssh.DiscardRequests(reqs) })
+		if err := cfg.IPC(ctx, c); err != nil {
+			fmt.Fprintf(cfg.Log, "sshd: IPC forward: %v\n", err)
+			c.Close()
+		}
+	}) {
+		c.Close()
+	}
+}
+
+// chanConn is an SSH channel as a net.Conn, for hostipc.ServeConn.
+// Deadlines are accepted and ignored: closing the channel (the client
+// leaving, or sshd killed) is what ends a connection.
+type chanConn struct {
+	ssh.Channel
+	local, remote net.Addr
+}
+
+func (c *chanConn) LocalAddr() net.Addr              { return c.local }
+func (c *chanConn) RemoteAddr() net.Addr             { return c.remote }
+func (c *chanConn) SetDeadline(time.Time) error      { return nil }
+func (c *chanConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *chanConn) SetWriteDeadline(time.Time) error { return nil }

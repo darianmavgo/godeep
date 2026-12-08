@@ -98,7 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Spotlight, `open`) and leaves it in the background otherwise
         // (`open -g`, a build, a login item): showWindow then waits for
         // that activation. --background is the menu bar alone.
-        if !CommandLine.arguments.contains("--background") && !CommandLine.arguments.contains("--shots") {
+        if CommandLine.arguments.contains("--shots") {
+            // A shots run renders off screen and must never take the
+            // keyboard from the app in use (launched from a terminal, a
+            // regular app is activated).
+            NSApp.setActivationPolicy(.prohibited)
+        } else if !CommandLine.arguments.contains("--background") {
             NSApp.setActivationPolicy(.regular)
         }
     }
@@ -362,7 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         try? await Task.sleep(nanoseconds: 800_000_000)
         shot("goroutines-filter-inspector")
         print("shots written to \(dir)")
-        if ProcessInfo.processInfo.environment["GODEEP_SHOTS_KEEP_DAEMON"] == nil {
+        if ProcessInfo.processInfo.environment["GODEEP_SHOTS_KEEP_DAEMON"] == nil && !model.launcher.remote {
             if let c = model.client { try? await c.call("daemon.shutdown", NoParams()) }
         }
         NSApp.terminate(nil)

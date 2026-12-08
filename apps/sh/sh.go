@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"runtime"
 	"runtime/pprof"
@@ -71,6 +72,10 @@ type Env struct {
 	// Halt asks the kernel for a clean shutdown: every process (drivers
 	// included) stops, then the board powers off. nil: halt exits at once.
 	Halt func()
+	// HostIPC serves one connection of the native UI apps' protocol
+	// (pkg/hostipc) as a remote client: sshd hands it the forwards to
+	// localhost:hostipc.SSHForwardPort. nil: not offered.
+	HostIPC func(ctx context.Context, conn net.Conn) error
 }
 
 // WallClock is the kernel's date source.

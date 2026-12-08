@@ -35,7 +35,7 @@ func Main(env sh.Env, version string, autorun []string) proc.Main {
 			if env.Log != nil {
 				log = env.Log
 			}
-			cfg := sshd.Config{Net: env.Net, Shell: env, Version: version, Log: log}
+			cfg := sshd.Config{Net: env.Net, Shell: env, Version: version, Log: log, IPC: env.HostIPC}
 			env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sshd", Stdout: env.TTY, Main: func(ctx context.Context, p *proc.Proc) error {
 				err := sshd.Main(cfg)(ctx, p)
 				if errors.Is(err, cap.ErrNoNetwork) {

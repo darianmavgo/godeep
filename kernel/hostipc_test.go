@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/apps/sh"
 	"godeep/kernel/proc"
 	"godeep/pkg/hostipc"
 )
@@ -131,5 +132,47 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 	close(shutCh)
 	if err := <-bootDone; err != nil {
 		t.Fatalf("Boot returned error: %v", err)
+	}
+}
+
+// On native (no Board.Control) the service is reached only through the
+// function startHostIPC returns, which sshd's forwards use (sh.Env
+// HostIPC). Those clients are remote: their daemon.shutdown is refused,
+// since it would power off the machine under whoever is using it.
+func TestHostIPCRemoteConn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tab := proc.NewTable()
+	halted := make(chan struct{}, 1)
+	env := sh.Env{Table: tab, Boot: time.Now(), Halt: func() { halted <- struct{}{} }}
+	serve := startHostIPC(ctx, tab, env, Board{Info: "native-like"})
+
+	srv, cli := net.Pipe()
+	if err := serve(ctx, srv); err != nil {
+		t.Fatal(err)
+	}
+	runner := tab.Spawn(ctx, 0, proc.Spec{Name: "remote-ui", Main: func(pctx context.Context, p *proc.Proc) error {
+		cl := hostipc.NewClient(cli, p.Go)
+		defer cl.Close()
+		var ping hostipc.PingResult
+		if err := cl.Call(pctx, "daemon.ping", nil, &ping); err != nil || ping.Version != Version {
+			t.Errorf("ping: %+v %v", ping, err)
+		}
+		var out map[string]bool
+		err := cl.Call(pctx, "daemon.shutdown", nil, &out)
+		if err == nil || !strings.Contains(err.Error(), "not over ssh") {
+			t.Errorf("remote daemon.shutdown: %v %v", out, err)
+		}
+		return nil
+	}})
+	<-runner.Done()
+	select {
+	case <-halted:
+		t.Fatal("a remote client halted the machine")
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
+	if err := serve(context.Background(), srv); err == nil {
+		t.Error("a stopped service took a connection")
 	}
 }

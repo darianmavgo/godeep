@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"path"
 	"runtime"
 	"runtime/metrics"
@@ -32,18 +33,23 @@ import (
 
 const maxVFSReadBytes = 4 << 20 // 4 MiB preview/editor cap
 
-func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) {
+// startHostIPC starts the hostipc process, which owns the service the
+// native UI apps (mac-app, windows-app, linux-app) talk to. It serves
+// b.Control, a host's own socket or pipe, when the board has one, and every
+// connection handed to the function it returns: sshd's forwards to
+// localhost:hostipc.SSHForwardPort (env.HostIPC), which is how another
+// computer drives godeep native or Parallels. Those are remote: they can't
+// power the machine off.
+func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) func(context.Context, net.Conn) error {
 	hub := b.UIHub
 	if hub == nil {
 		hub = hostipc.NewUIHub()
 	}
 	ln := b.Control
-	tab.Spawn(ctx, 0, proc.Spec{
+	conns := make(chan net.Conn)
+	hp := tab.Spawn(ctx, 0, proc.Spec{
 		Name: "hostipc",
 		Main: func(pctx context.Context, p *proc.Proc) error {
-			if env.Log != nil {
-				env.Log.Printf("hostipc: listening on %s", ln.Addr())
-			}
 			svc := &hostIPCService{
 				env:     env,
 				tab:     tab,
@@ -52,9 +58,40 @@ func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) {
 				procCtx: pctx,
 				proc:    p,
 			}
-			return hostipc.Serve(pctx, ln, p.Go, svc.handle)
+			remote := *svc
+			remote.remote = true
+			if ln != nil {
+				if env.Log != nil {
+					env.Log.Printf("hostipc: listening on %s", ln.Addr())
+				}
+				p.Go(func(c context.Context) {
+					if err := hostipc.Serve(c, ln, p.Go, svc.handle); err != nil && env.Log != nil {
+						env.Log.Printf("hostipc: %v", err)
+					}
+				})
+			}
+			for {
+				select {
+				case <-pctx.Done():
+					return nil
+				case c := <-conns:
+					if !p.Go(func(cctx context.Context) { hostipc.ServeConn(cctx, c, p.Go, remote.handle) }) {
+						c.Close()
+					}
+				}
+			}
 		},
 	})
+	return func(ctx context.Context, c net.Conn) error {
+		select {
+		case conns <- c:
+			return nil
+		case <-hp.Done():
+			return errors.New("hostipc: not running")
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 type hostIPCService struct {
@@ -64,6 +101,8 @@ type hostIPCService struct {
 	hub     *hostipc.UIHub
 	procCtx context.Context
 	proc    *proc.Proc
+	// remote: a connection forwarded by sshd from another computer.
+	remote bool
 }
 
 func (s *hostIPCService) handle(ctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
@@ -82,6 +121,11 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 		}, nil
 
 	case "daemon.shutdown":
+		if s.remote {
+			// A desktop app's Quit, from another computer: halting here
+			// would power the machine off under whoever is using it.
+			return nil, errors.New("daemon.shutdown: not over ssh, it would power off this machine (run halt in its shell)")
+		}
 		if s.env.Halt != nil {
 			s.proc.Go(func(_ context.Context) {
 				t := time.NewTimer(80 * time.Millisecond)

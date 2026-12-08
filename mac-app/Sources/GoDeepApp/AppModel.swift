@@ -294,7 +294,9 @@ final class AppModel: ObservableObject {
     /// on Windows and Linux).
     func quitAll() {
         Task {
-            if let c = client { try? await c.call("daemon.shutdown", NoParams()) }
+            // A remote godeep keeps running: its daemon.shutdown would power
+            // that machine off (the service refuses it anyway).
+            if let c = client, !launcher.remote { try? await c.call("daemon.shutdown", NoParams()) }
             NSApp.terminate(nil)
         }
     }

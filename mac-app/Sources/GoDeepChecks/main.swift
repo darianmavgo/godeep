@@ -59,6 +59,12 @@ func uiTargetChecks() {
     eq(fr.summary(verb: "Blocked"), "Blocked cnn.com · refused localhost: stays reachable", "focus summary")
 }
 
+func remoteSocketChecks() {
+    eq(ControlSocket.path(environment: ["GODEEP_CONTROL_SOCKET": "/tmp/gd-remote.sock", "TMPDIR": "/t/"]), "/tmp/gd-remote.sock", "remote socket overrides the local one")
+    eq(ControlSocket.path(environment: ["GODEEP_CONTROL_SOCKET": "", "TMPDIR": "/t/"]), "/t/godeep/control.sock", "empty override is the local socket")
+    check(DaemonLauncher(environment: ["GODEEP_CONTROL_SOCKET": "/x"]).remote && !DaemonLauncher(environment: [:]).remote, "launcher knows it is remote")
+}
+
 func focusFirewallChecks() {
     typealias F = FocusFirewall
     eq(F.publicAddress("172.66.0.227"), "172.66.0.227", "v4 public")
@@ -474,6 +480,7 @@ for _ in 0..<repeats {
     uiTargetChecks()
     hostsFileChecks()
     focusFirewallChecks()
+    remoteSocketChecks()
     banquetChecks()
     tableChecks()
     textTableChecks()

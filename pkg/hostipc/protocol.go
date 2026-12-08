@@ -311,6 +311,12 @@ type FocusHostsResult struct {
 	EndsAt         string   `json:"ends_at,omitempty"`
 }
 
+// SSHForwardPort is where another computer reaches this service through
+// godeep's sshd: `ssh -N -L 127.0.0.1:5643:localhost:5643 root@HOST`, then
+// connect to 127.0.0.1:5643 (or forward a Unix socket: -L /tmp/g.sock:…).
+// sshd hands the forward to the service in-process; nothing listens on 5643.
+const SSHForwardPort = 5643
+
 type FocusActionParams struct {
 	Action string   `json:"action"`          // "block", "unblock", "allow", "unallow", "start", "stop"
 	Hosts  []string `json:"hosts,omitempty"` // each may list several sites: "cnn.com, foxnews.com"

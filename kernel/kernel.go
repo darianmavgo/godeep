@@ -319,9 +319,9 @@ func Boot(ctx context.Context, b Board) error {
 			return nil
 		}})
 	}
-	if b.Control != nil {
-		startHostIPC(ctx, tab, env, b)
-	}
+	// The native UI apps' service: the board's socket or pipe if it has
+	// one, and sshd's forwards (env.HostIPC) for other computers.
+	env.HostIPC = startHostIPC(ctx, tab, env, b)
 	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun)})
 
 	var shutdown bool

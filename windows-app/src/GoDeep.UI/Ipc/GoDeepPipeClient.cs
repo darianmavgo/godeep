@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Security.Principal;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -71,7 +72,10 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
     private const int MaxFrameSize = 16 * 1024 * 1024;
     private const int HeaderSize = 9;
 
-    private readonly NamedPipeClientStream _pipe;
+    // The named pipe to the local godeep.exe, or a TCP stream to a godeep on
+    // another machine through its sshd (GODEEP_CONTROL, see RemoteEndpoint).
+    private readonly Stream _pipe;
+    private readonly Func<bool> _streamConnected;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly ConcurrentDictionary<uint, StreamSlot> _streams = new();
     private readonly CancellationTokenSource _cts = new();
@@ -83,15 +87,33 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
         TaskCompletionSource<ResponseHeader> FirstResponse,
         TaskCompletionSource<ResponseHeader> FinalResponse);
 
-    private GoDeepPipeClient(NamedPipeClientStream pipe)
+    private GoDeepPipeClient(Stream stream, Func<bool> connected)
     {
-        _pipe = pipe;
+        _pipe = stream;
+        _streamConnected = connected;
         _readLoopTask = Task.Run(ReadLoopAsync);
     }
 
     public event Action? Disconnected;
 
-    public bool IsConnected => _pipe.IsConnected && !_cts.IsCancellationRequested;
+    public bool IsConnected => _streamConnected() && !_cts.IsCancellationRequested;
+
+    /// <summary>
+    /// GODEEP_CONTROL=tcp://127.0.0.1:5643: a godeep on another machine (the
+    /// Mac running godeep native, or Parallels), through its sshd:
+    /// <c>ssh -N -L 127.0.0.1:5643:localhost:5643 root@HOST</c>
+    /// (pkg/hostipc SSHForwardPort). Then no local godeep.exe is started and
+    /// Quit never sends daemon.shutdown. null: the local named pipe.
+    /// </summary>
+    public static Uri? RemoteEndpoint()
+    {
+        string? v = Environment.GetEnvironmentVariable("GODEEP_CONTROL");
+        if (string.IsNullOrWhiteSpace(v)) return null;
+        if (Uri.TryCreate(v, UriKind.Absolute, out var u) && u.Scheme == "tcp" && u.Port > 0) return u;
+        throw new InvalidOperationException($"GODEEP_CONTROL={v}: want tcp://HOST:PORT, e.g. tcp://127.0.0.1:5643");
+    }
+
+    public static bool IsRemote => RemoteEndpoint() is not null;
 
     public static string GetPipeName()
     {
@@ -102,6 +124,24 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
 
     public static async Task<GoDeepPipeClient> ConnectAsync(int timeoutMs = 500, CancellationToken ct = default)
     {
+        if (RemoteEndpoint() is Uri remote)
+        {
+            var sock = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Math.Max(timeoutMs, 2000));
+            try
+            {
+                await sock.ConnectAsync(remote.Host, remote.Port, timeout.Token).ConfigureAwait(false);
+                var ns = new NetworkStream(sock, ownsSocket: true);
+                return new GoDeepPipeClient(ns, () => sock.Connected);
+            }
+            catch
+            {
+                sock.Dispose();
+                throw;
+            }
+        }
+
         var pipe = new NamedPipeClientStream(
             serverName: ".",
             pipeName: GetPipeName(),
@@ -111,7 +151,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
         try
         {
             await pipe.ConnectAsync(timeoutMs, ct).ConfigureAwait(false);
-            return new GoDeepPipeClient(pipe);
+            return new GoDeepPipeClient(pipe, () => pipe.IsConnected);
         }
         catch
         {
@@ -245,7 +285,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
         byte[] hdr = new byte[HeaderSize];
         try
         {
-            while (!_cts.IsCancellationRequested && _pipe.IsConnected)
+            while (!_cts.IsCancellationRequested && _streamConnected())
             {
                 await ReadExactAsync(_pipe, hdr, _cts.Token).ConfigureAwait(false);
                 uint length = BinaryPrimitives.ReadUInt32BigEndian(hdr.AsSpan(0, 4));

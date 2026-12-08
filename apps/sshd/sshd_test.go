@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"github.com/pkg/sftp"
 	"godeep/fs/memfs"
@@ -28,6 +29,7 @@ import (
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
 	"godeep/net/hostnet"
+	"godeep/pkg/hostipc"
 )
 
 // listener is a loopback TCP listener the tests dial.
@@ -76,7 +78,9 @@ func signer(t testing.TB) ssh.Signer {
 	return s
 }
 
-func startServer(t testing.TB) *server {
+func startServer(t testing.TB) *server { t.Helper(); return startServerIPC(t, nil) }
+
+func startServerIPC(t testing.TB, ipc func(context.Context, net.Conn) error) *server {
 	t.Helper()
 	tab := proc.NewTable()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -89,6 +93,7 @@ func startServer(t testing.TB) *server {
 		Authorized: []ssh.PublicKey{client.PublicKey()},
 		Version:    "test",
 		Log:        s.log,
+		IPC:        ipc,
 	}
 	s.sshd = tab.Spawn(ctx, 0, proc.Spec{Name: "sshd", Main: func(ctx context.Context, p *proc.Proc) error {
 		return Serve(ctx, p, s.l, cfg)
@@ -508,5 +513,77 @@ func TestMainFallbackOnAddrInUse(t *testing.T) {
 	cancel()
 	if err := p.Wait(context.Background()); err != nil {
 		t.Fatalf("sshd exit after cancel: %v", err)
+	}
+}
+
+// The native UI apps on another computer reach the IPC service through a
+// forward to localhost:5643 (ssh -L): sshd hands the channel to cfg.IPC.
+// Here IPC is hostipc.ServeConn with a small handler; kernel/hostipc_test.go
+// checks the kernel's own service behind it.
+func TestIPCForward(t *testing.T) {
+	served := make(chan struct{}, 4)
+	ipc := func(ctx context.Context, c net.Conn) error {
+		go func() { // the test's stand-in for the kernel's hostipc process
+			hostipc.ServeConn(ctx, c, func(fn func(context.Context)) bool { go fn(ctx); return true },
+				func(ctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
+					if method == "daemon.ping" {
+						return hostipc.PingResult{Version: "forwarded"}, nil
+					}
+					return nil, errors.New("no method " + method)
+				})
+			served <- struct{}{}
+		}()
+		return nil
+	}
+	s := startServerIPC(t, ipc)
+	cl, err := s.connect(t, s.client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	for _, addr := range []string{"localhost:5643", "127.0.0.1:5643"} {
+		c, err := cl.Dial("tcp", addr)
+		if err != nil {
+			t.Fatalf("forward to %s refused: %v", addr, err)
+		}
+		ic := hostipc.NewClient(c, func(fn func(context.Context)) bool { go fn(context.Background()); return true })
+		var ping hostipc.PingResult
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = ic.Call(ctx, "daemon.ping", nil, &ping)
+		cancel()
+		if err != nil || ping.Version != "forwarded" {
+			t.Fatalf("daemon.ping over %s: %+v %v", addr, ping, err)
+		}
+		ic.Close()
+		select { // closing the client ends the server's side
+		case <-served:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the server side didn't end when the client closed")
+		}
+	}
+	// Nothing else is forwarded: sshd is not a way into the LAN.
+	for _, addr := range []string{"localhost:22", "127.0.0.1:5644", "192.168.1.1:5643", "example.com:443"} {
+		if c, err := cl.Dial("tcp", addr); err == nil {
+			c.Close()
+			t.Errorf("forwarded %s", addr)
+		}
+	}
+	if !strings.Contains(s.log.String(), "IPC forward") {
+		t.Errorf("log: %s", s.log)
+	}
+}
+
+// Without IPC (sh.Env.HostIPC nil) sshd forwards nothing at all.
+func TestNoIPCNoForward(t *testing.T) {
+	s := startServer(t)
+	cl, err := s.connect(t, s.client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if c, err := cl.Dial("tcp", "localhost:5643"); err == nil {
+		c.Close()
+		t.Fatal("forwarded without an IPC service")
 	}
 }

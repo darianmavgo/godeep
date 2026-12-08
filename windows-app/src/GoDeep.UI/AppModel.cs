@@ -286,7 +286,9 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     {
         try
         {
-            if (Client is not null && Client.IsConnected)
+            // A remote godeep keeps running: there daemon.shutdown would power
+            // the machine off (the service refuses it over ssh anyway).
+            if (Client is not null && Client.IsConnected && !GoDeepPipeClient.IsRemote)
             {
                 await Client.CallVoidAsync("daemon.shutdown");
             }

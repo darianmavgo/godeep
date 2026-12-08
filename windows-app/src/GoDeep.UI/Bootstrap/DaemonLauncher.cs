@@ -10,6 +10,21 @@ public static class DaemonLauncher
         Action<string>? onProgress = null,
         CancellationToken ct = default)
     {
+        // A godeep on another machine (GODEEP_CONTROL): connect, never start one.
+        if (GoDeepPipeClient.RemoteEndpoint() is Uri remote)
+        {
+            onProgress?.Invoke($"Connecting to {remote.Host}:{remote.Port} (ssh tunnel)...");
+            try
+            {
+                return (await GoDeepPipeClient.ConnectAsync(timeoutMs: 3000, ct).ConfigureAwait(false), false);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"Nothing answers on {remote.Host}:{remote.Port}. Start the tunnel first: ssh -i bin\\ssh\\id_ed25519 -N -L {remote.Host}:{remote.Port}:localhost:5643 root@MAC-IP ({ex.Message})", ex);
+            }
+        }
+
         // Fast path: godeep.exe is already running in the Windows System Tray.
         try
         {
