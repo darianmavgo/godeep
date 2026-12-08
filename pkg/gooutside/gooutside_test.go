@@ -13,7 +13,26 @@ import (
 	"time"
 )
 
+// eachLoopback runs fn over IPv4 loopback and IPv6 loopback; the IPv6 run is
+// skipped on a host without ::1.
+func eachLoopback(t *testing.T, fn func(t *testing.T, host string)) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			pc, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+			if err != nil {
+				t.Skipf("udp %s loopback unavailable: %v", host, err)
+			}
+			pc.Close()
+			fn(t, host)
+		})
+	}
+}
+
 func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
+	eachLoopback(t, testGoOutsideMTLSAndServerPinning)
+}
+
+func testGoOutsideMTLSAndServerPinning(t *testing.T, host string) {
 	srvPub, srvPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +46,7 @@ func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srvPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	srvPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Skipf("udp loopback unavailable in sandbox: %v", err)
 	}
@@ -51,7 +70,7 @@ func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
 	addr := srvPC.LocalAddr().String()
 
 	// 1. Authorized client with pinned server key succeeds.
-	cliPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	cliPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +95,7 @@ func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
 	cl.Close()
 
 	// 2. Unauthorized client is rejected by mTLS (either during Dial or on first stream).
-	badPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	badPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +111,10 @@ func TestGoOutsideMTLSAndServerPinning(t *testing.T) {
 	}
 }
 
-func TestPut(t *testing.T) {
-	srvPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+func TestPut(t *testing.T) { eachLoopback(t, testPut) }
+
+func testPut(t *testing.T, host string) {
+	srvPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Skipf("udp loopback unavailable in sandbox: %v", err)
 	}
@@ -117,7 +138,7 @@ func TestPut(t *testing.T) {
 			},
 		})
 	}()
-	cliPC, err := net.ListenPacket("udp", "127.0.0.1:0")
+	cliPC, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}

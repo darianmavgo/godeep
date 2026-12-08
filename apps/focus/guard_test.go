@@ -27,14 +27,21 @@ func TestGuardBlocksBeforeDial(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// IP literals are not names the policy can block: both families pass.
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+		if err != nil {
+			if host == "::1" {
+				t.Logf("no ::1 loopback: %v", err)
+				continue
+			}
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		c, err := g.Dial(ctx, "tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatalf("dial %s: %v", ln.Addr(), err)
+		}
+		c.Close()
 	}
-	defer ln.Close()
-	c, err := g.Dial(ctx, "tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Close()
 }

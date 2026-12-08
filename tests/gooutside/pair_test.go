@@ -32,19 +32,37 @@ func TestTwoKernels(t *testing.T) {
 		execEcho(t, bin, "127.0.0.1:0", "", "")
 	})
 
-	t.Run("off-loopback without keys", func(t *testing.T) {
-		k := startKernel(t, bin, "GODEEP_GOOUTSIDE_ADDR=192.0.2.1:9")
-		k.waitFor(t, "gooutside: not listening on 192.0.2.1:9 without authorized keys", 2*time.Minute)
-		if strings.Contains(k.text(), "gooutside: listening on udp") {
-			t.Fatalf("listened without keys:\n%s", k.tail())
-		}
+	t.Run("loopback6", func(t *testing.T) {
+		needIPv6Loopback(t)
+		execEcho(t, bin, "[::1]:0", "", "")
 	})
 
-	t.Run("tailscale", func(t *testing.T) {
-		ip := tailscaleIPv4(t)
-		priv, auth := writeKeypair(t)
-		execEcho(t, bin, net.JoinHostPort(ip, "0"), auth, priv)
-	})
+	for _, addr := range []string{"192.0.2.1:9", "[2001:db8::1]:9"} {
+		t.Run("off-loopback without keys "+addr, func(t *testing.T) {
+			k := startKernel(t, bin, "GODEEP_GOOUTSIDE_ADDR="+addr)
+			k.waitFor(t, "gooutside: not listening on "+addr+" without authorized keys", 2*time.Minute)
+			if strings.Contains(k.text(), "gooutside: listening on udp") {
+				t.Fatalf("listened without keys:\n%s", k.tail())
+			}
+		})
+	}
+
+	for _, family := range []string{"-4", "-6"} {
+		t.Run("tailscale"+family, func(t *testing.T) {
+			ip := tailscaleIP(t, family)
+			priv, auth := writeKeypair(t)
+			execEcho(t, bin, net.JoinHostPort(ip, "0"), auth, priv)
+		})
+	}
+}
+
+func needIPv6Loopback(t *testing.T) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no ::1 loopback: %v", err)
+	}
+	pc.Close()
 }
 
 // execEcho starts a server on listenAddr and a client whose shell runs
@@ -117,17 +135,18 @@ func listenAddrOf(t *testing.T, k *kernelProc) string {
 	return addr
 }
 
-func tailscaleIPv4(t *testing.T) string {
+// tailscaleIP is this host's tailnet address; family is "-4" or "-6".
+func tailscaleIP(t *testing.T, family string) string {
 	t.Helper()
-	out, err := exec.Command("tailscale", "ip", "-4").Output()
+	out, err := exec.Command("tailscale", "ip", family).Output()
 	if err != nil {
-		t.Skipf("tailscale ip -4: %v", err)
+		t.Skipf("tailscale ip %s: %v", family, err)
 	}
 	line := strings.TrimSpace(string(out))
 	line, _, _ = strings.Cut(line, "\n")
 	ip := net.ParseIP(line)
-	if ip == nil || ip.To4() == nil {
-		t.Skipf("tailscale ip -4 returned %q", strings.TrimSpace(string(out)))
+	if ip == nil || (ip.To4() != nil) != (family == "-4") {
+		t.Skipf("tailscale ip %s returned %q", family, strings.TrimSpace(string(out)))
 	}
 	return ip.String()
 }

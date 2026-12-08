@@ -2,6 +2,7 @@ package sh
 
 import (
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -103,9 +104,12 @@ func TestCurl(t *testing.T) {
 	if _, err := s.run("curl -s -m 0.3 " + u + "/slow"); status(err) != 28 {
 		t.Fatalf("-m: status %d (%v)", status(err), err)
 	}
-	if _, err := s.run("curl -s http://127.0.0.1:" + freePort(t) + "/"); status(err) != 7 {
-		t.Fatalf("refused: status %d (%v)", status(err), err)
-	}
+	eachLoopback(t, func(t *testing.T, host string) {
+		u := "http://" + net.JoinHostPort(host, freePortOn(t, host)) + "/"
+		if _, err := s.run("curl -s " + u); status(err) != 7 {
+			t.Fatalf("refused %s: status %d (%v)", u, status(err), err)
+		}
+	})
 	if _, err := s.run("curl -s ftp://example.com/"); status(err) != 3 {
 		t.Fatalf("ftp: status %d", status(err))
 	}
@@ -114,6 +118,27 @@ func TestCurl(t *testing.T) {
 	}
 	if _, err := s.run("restrict -net none curl -s " + u + "/hello"); err == nil {
 		t.Fatal("curl worked without a network capability")
+	}
+}
+
+// curl takes bracketed IPv6 literals and dials over IPv6.
+func TestCurlIPv6(t *testing.T) {
+	l, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("no ::1 loopback: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "hello from "+r.Host+"\n")
+	}))
+	srv.Listener.Close()
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	s := newShell(t)
+	s.env.Net = hostnet.Net{}
+	u := srv.URL // http://[::1]:port
+	if got := s.must("curl -s " + u + "/"); got != "hello from "+strings.TrimPrefix(u, "http://")+"\n" {
+		t.Fatalf("GET %s: %q", u, got)
 	}
 }
 

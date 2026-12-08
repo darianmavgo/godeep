@@ -27,10 +27,37 @@ func freePort(t *testing.T) string {
 	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 }
 
-func TestNCDial(t *testing.T) {
+// eachLoopback runs fn once over IPv4 loopback and once over IPv6 loopback;
+// the IPv6 run is skipped on a host without ::1.
+func eachLoopback(t *testing.T, fn func(t *testing.T, host string)) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			if l, err := net.Listen("tcp", net.JoinHostPort(host, "0")); err != nil {
+				t.Skipf("no %s loopback: %v", host, err)
+			} else {
+				l.Close()
+			}
+			fn(t, host)
+		})
+	}
+}
+
+// freePortOn is a TCP port nothing listens on at host.
+func freePortOn(t *testing.T, host string) string {
+	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+}
+
+func TestNCDial(t *testing.T) { eachLoopback(t, testNCDial) }
+
+func testNCDial(t *testing.T, host string) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,25 +74,27 @@ func TestNCDial(t *testing.T) {
 		io.WriteString(c, "reply 1\nreply 2\n")
 	}()
 	port := strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
-	out := s.must("echo hello there | nc 127.0.0.1 " + port + " | wc -l")
+	out := s.must("echo hello there | nc " + host + " " + port + " | wc -l")
 	if out != "2\n" {
 		t.Fatalf("nc output: %q", out)
 	}
 	if g := <-got; g != "hello there\n" {
 		t.Fatalf("server got %q", g)
 	}
-	if _, err := s.run("nc 127.0.0.1 " + freePort(t)); err == nil {
+	if _, err := s.run("nc " + host + " " + freePortOn(t, host)); err == nil {
 		t.Fatal("dial to a closed port")
 	}
-	if _, err := s.run("restrict -net none nc 127.0.0.1 1"); err == nil {
+	if _, err := s.run("restrict -net none nc " + host + " 1"); err == nil {
 		t.Fatal("nc without a network")
 	}
 }
 
-func TestNCInterrupt(t *testing.T) {
+func TestNCInterrupt(t *testing.T) { eachLoopback(t, testNCInterrupt) }
+
+func testNCInterrupt(t *testing.T, host string) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +111,7 @@ func TestNCInterrupt(t *testing.T) {
 		io.Copy(io.Discard, c)
 	}()
 	done := make(chan error, 1)
-	go func() { _, err := s.run("nc 127.0.0.1 " + port); done <- err }()
+	go func() { _, err := s.run("nc " + host + " " + port); done <- err }()
 	select {
 	case <-accepted:
 	case <-time.After(2 * time.Second):
@@ -187,10 +216,12 @@ func TestPingCmd(t *testing.T) {
 	}
 }
 
-func TestNCUDP(t *testing.T) {
+func TestNCUDP(t *testing.T) { eachLoopback(t, testNCUDP) }
+
+func testNCUDP(t *testing.T, host string) {
 	s := newShell(t)
 	s.env.Net = hostnet.Net{}
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	pc, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,14 +238,15 @@ func TestNCUDP(t *testing.T) {
 	}()
 	port := strconv.Itoa(pc.LocalAddr().(*net.UDPAddr).Port)
 	start := time.Now()
-	if got := s.must("echo hello | nc -u -w 0.3 127.0.0.1 " + port); got != "HELLO\n" {
+	if got := s.must("echo hello | nc -u -w 0.3 " + host + " " + port); got != "HELLO\n" {
 		t.Fatalf("udp: %q", got)
 	}
 	if d := time.Since(start); d > 3*time.Second {
 		t.Fatalf("took %v", d)
 	}
 
-	// listening: print what arrives, answer the sender with stdin
+	// listening: print what arrives, answer the sender with stdin.
+	// nc -l binds loopback through hostnet, which listens on 127.0.0.1.
 	lport := freeUDPPort(t)
 	s.must("nc -u -l " + lport + " > ram:/udp &")
 	c, err := net.Dial("udp", "127.0.0.1:"+lport)
