@@ -342,3 +342,70 @@ func TestParseTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetViews(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if err := s.SetEnv(ctx, "LANG", "C.UTF-8"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.As(Target{"darwin", "arm64"}).Put(ctx, DevBuild, "PD_CPUS", "8"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.As(Target{"windows", "amd64"}).Put(ctx, FocusConfig, "hosts_file", `C:\Windows\System32\drivers\etc\hosts`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.As(Target{"godeep", "arm64"}).Put(ctx, FocusConfig, "hosts_file", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.As(Target{"godeep", "arm64"}).Put(ctx, FocusConfig, "enforcement", "netstack"); err != nil {
+		t.Fatal(err)
+	}
+
+	// settings_by_target splits shared, OS-level, and OS/arch rows clearly.
+	res, err := s.Query(ctx, `SELECT os, arch, scope, ns, key FROM settings_by_target ORDER BY scope, os, arch, ns, key`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotByTarget []string
+	for _, r := range res.Rows {
+		gotByTarget = append(gotByTarget, strings.Join(r, "|"))
+	}
+	wantByTarget := []string{
+		"darwin|all|os|dev.build|PD_CPUS",
+		"godeep|arm64|os/arch|focus.config|enforcement",
+		"godeep|arm64|os/arch|focus.config|hosts_file",
+		"windows|amd64|os/arch|focus.config|hosts_file",
+		"all|all|shared|env|LANG",
+	}
+	if strings.Join(gotByTarget, "\n") != strings.Join(wantByTarget, "\n") {
+		t.Fatalf("settings_by_target mismatch:\ngot:\n%s\nwant:\n%s", strings.Join(gotByTarget, "\n"), strings.Join(wantByTarget, "\n"))
+	}
+
+	// target_settings pivots per-OS and per-OS/arch settings into columns.
+	res, err = s.Query(ctx, `SELECT ns, key, darwin_amd64, darwin_arm64, windows_amd64, godeep_arm64 FROM target_settings ORDER BY ns, key`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotMatrix []string
+	for _, r := range res.Rows {
+		gotMatrix = append(gotMatrix, strings.Join(r, "|"))
+	}
+	wantMatrix := []string{
+		"dev.build|PD_CPUS|8|8|NULL|NULL",
+		"focus.config|enforcement|NULL|NULL|NULL|netstack",
+		`focus.config|hosts_file|NULL|NULL|C:\Windows\System32\drivers\etc\hosts|`,
+	}
+	if strings.Join(gotMatrix, "\n") != strings.Join(wantMatrix, "\n") {
+		t.Fatalf("target_settings mismatch:\ngot:\n%s\nwant:\n%s", strings.Join(gotMatrix, "\n"), strings.Join(wantMatrix, "\n"))
+	}
+
+	// focus_config pivots focus.config keys side-by-side by target.
+	res, err = s.Query(ctx, `SELECT setting, windows_amd64, godeep_arm64 FROM focus_config ORDER BY setting`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Rows) != 2 || strings.Join(res.Rows[0], "|") != "enforcement|NULL|netstack" || strings.Join(res.Rows[1], "|") != `hosts_file|C:\Windows\System32\drivers\etc\hosts|` {
+		t.Fatalf("focus_config mismatch: %v", res.Rows)
+	}
+}

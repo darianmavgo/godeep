@@ -1023,6 +1023,7 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 	if err != nil {
 		return hostipc.FocusStatusResult{}, err
 	}
+	_ = focus.SeedConfig(ctx, st)
 	pol, err := focus.Load(ctx, st)
 	if err != nil {
 		return hostipc.FocusStatusResult{}, err
@@ -1033,13 +1034,13 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 		Active:       active,
 		BlockedHosts: pol.Block,
 		AllowedHosts: pol.Allow,
-		HostNote:     focus.HostNote(),
+		HostNote:     focus.HostNoteStore(ctx, st),
 	}
 	if active {
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
 		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
 	}
-	if hf, err := focus.PlanHosts(pol); err == nil {
+	if hf, err := focus.PlanHostsStore(ctx, st, pol); err == nil {
 		res.HostsInSync = &hf.InSync
 	}
 	return res, nil
@@ -1050,11 +1051,12 @@ func (s *hostIPCService) focusHosts(ctx context.Context) (hostipc.FocusHostsResu
 	if err != nil {
 		return hostipc.FocusHostsResult{}, err
 	}
+	_ = focus.SeedConfig(ctx, st)
 	pol, err := focus.Load(ctx, st)
 	if err != nil {
 		return hostipc.FocusHostsResult{}, err
 	}
-	hf, err := focus.PlanHosts(pol)
+	hf, err := focus.PlanHostsStore(ctx, st, pol)
 	if err != nil {
 		return hostipc.FocusHostsResult{}, err
 	}
@@ -1129,13 +1131,13 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 		return hostipc.FocusStatusResult{}, err
 	}
 	if pol, lerr := focus.Load(ctx, st); lerr == nil {
-		if msg, serr := focus.SyncHost(ctx, pol); serr != nil {
+		if msg, serr := focus.SyncHostStore(ctx, st, pol); serr != nil {
 			res.SyncNote = serr.Error()
 		} else if msg != "" {
 			res.SyncNote = msg
 		}
-		res.HostNote = focus.HostNote()
-		if hf, herr := focus.PlanHosts(pol); herr == nil {
+		res.HostNote = focus.HostNoteStore(ctx, st)
+		if hf, herr := focus.PlanHostsStore(ctx, st, pol); herr == nil {
 			res.HostsInSync = &hf.InSync
 		}
 	}

@@ -170,6 +170,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     public List<string[]> DmesgRows { get; } = [];
     public FocusStatusResult? FocusStatus { get; private set; }
     public DateTimeOffset? FocusEndUtc { get; private set; }
+    public IReadOnlyList<string> PlannedFirewallAddrs { get; private set; } = [];
 
     public string? PendingCommand { get; set; }
     public string? PendingSql { get; set; }
@@ -624,7 +625,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         return $"{endsAt}|{blocked}|{allowed}";
     }
 
-    public static bool CheckSystemInSync(FocusStatusResult fs)
+    public static bool CheckSystemInSync(FocusStatusResult fs, IReadOnlyList<string>? plannedFirewall = null)
     {
         if (fs.HostsInSync == false)
         {
@@ -641,18 +642,41 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         {
             return true;
         }
-        return fw.RuleCount > 0
-            && string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal);
+        if (fw.RuleCount == 0
+            || !string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal))
+        {
+            return false;
+        }
+        if (plannedFirewall is { Count: > 0 })
+        {
+            foreach (string raw in plannedFirewall)
+            {
+                string? ip = FocusFirewall.PublicAddress(raw);
+                if (ip is not null && !fw.BlockedAddrs.Contains(ip))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
-    public void UpdateFocusStatusSnapshot(FocusStatusResult fs)
+    public void UpdateFocusStatusSnapshot(FocusStatusResult fs, IReadOnlyList<string>? plannedFirewall = null)
     {
         FocusStatus = fs;
         _lastFocusActive = fs.Active;
         FocusEndUtc = fs.Active
             ? DateTimeOffset.UtcNow.AddSeconds(Math.Max(0, fs.RemainingSec))
             : null;
-        SystemInSync = CheckSystemInSync(fs);
+        if (!fs.Active)
+        {
+            PlannedFirewallAddrs = [];
+        }
+        else if (plannedFirewall is not null)
+        {
+            PlannedFirewallAddrs = plannedFirewall;
+        }
+        SystemInSync = CheckSystemInSync(fs, PlannedFirewallAddrs);
         FocusUpdated?.Invoke();
     }
 
@@ -662,7 +686,20 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         try
         {
             var fs = await Client.CallAsync<FocusStatusResult>("focus.status");
-            UpdateFocusStatusSnapshot(fs);
+            IReadOnlyList<string>? planned = null;
+            if (fs.Active)
+            {
+                try
+                {
+                    var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
+                    planned = hf.Firewall ?? [];
+                }
+                catch
+                {
+                    // Keep previously known planned addresses on transient errors.
+                }
+            }
+            UpdateFocusStatusSnapshot(fs, planned);
         }
         catch
         {
@@ -678,9 +715,10 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         {
             var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
             var st = await Client.CallAsync<FocusStatusResult>("focus.status");
-            if (CheckSystemInSync(st))
+            IReadOnlyList<string> planned = hf.Firewall ?? [];
+            if (CheckSystemInSync(st, planned))
             {
-                UpdateFocusStatusSnapshot(st);
+                UpdateFocusStatusSnapshot(st, planned);
                 return null;
             }
             if (!string.Equals(Path.GetFullPath(hf.Path), Path.GetFullPath(HostsFile.Path), StringComparison.OrdinalIgnoreCase))

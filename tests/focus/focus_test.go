@@ -177,6 +177,19 @@ func TestBlockedSitesCantConnect(t *testing.T) {
 		}
 		t.Errorf("%s:443 connected to %s: the site is reachable%s", n, remote, why)
 	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		addrs, _ := focus.PlanFirewall(context.Background(), pol)
+		d := net.Dialer{Timeout: 2 * time.Second}
+		for _, ip := range addrs {
+			c, err := d.Dial("tcp", net.JoinHostPort(ip, "443"))
+			if err != nil {
+				t.Logf("  ip %-26s refused (%s)", ip, shortErr(err))
+				continue
+			}
+			c.Close()
+			t.Errorf("firewall bypass: direct IP %s:443 connected (a DoH browser like Chrome will bypass hosts and reach it)", ip)
+		}
+	}
 }
 
 func TestAllowedExceptionsStillResolve(t *testing.T) {

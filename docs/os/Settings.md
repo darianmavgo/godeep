@@ -15,6 +15,8 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Site blocker block list | `focus.block` | `focus_block` | `apps/focus` | `focus block HOST` |
 | Site blocker allow list | `focus.allow` | `focus_allow` | `apps/focus` | `focus allow HOST` |
 | Site blocker timer | `focus.session` | `focus_session` (start, end) | key `current` | `focus start 45m`, `focus stop` |
+| Site blocker platform config | `focus.config` | `focus_config` (per OS/arch: `hosts_file`, `enforcement`, `firewall`, `elevation`, `dns_flush`, `firewall_exempt`) | `apps/focus` (`SeedConfig`, `ConfiguredHostsPath`) | `settings sql 'SELECT * FROM focus_config'` |
+| Target-organized views | – | `settings_by_target` (every row with `os`, `arch`, `scope`), `target_settings` (side-by-side matrix by OS/arch) | `pkg/settings` (migration 9) | `settings sql 'SELECT * FROM target_settings'` |
 | Cached files: blobs an app can fetch or make again (gofar's HTTP cache: `http`) | `cache` **table** | `cache_usage` | `st.Cache("http").Get/Put/Delete/Clear/Prune`, `st.CacheUsage` | `settings cache`, `settings cache prune NS 50M`, `settings cache clear NS` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
@@ -112,7 +114,7 @@ Namespaces are **scoped** when their values only mean something on one platform 
 |---|---|
 | `ForAll` (default) | `wifi.networks`, `bluetooth.bonds`, `env`, `config.files`, `dev.ssh`, `claude`, `focus.block`, `focus.allow`, `pkg.*` |
 | `ForOS` | `dev.build` (Parallels sizes mean something on macOS only) |
-| `ForTarget` | `focus.session`, `ui.target` (each native UI app's fields: migration 7 moved the per-target JSON rows into `settings_for`; the `ui_targets` view pivots them) |
+| `ForTarget` | `focus.session`, `focus.config` (per-target hosts file, enforcement, firewall, elevation, DNS flush), `ui.target` (each native UI app's fields: migration 7 moved the per-target JSON rows into `settings_for`; `ui_targets`, `target_settings`, and `focus_config` pivot them by target; `settings_by_target` adds explicit `os`, `arch`, and `scope` columns) |
 
 Shared rows written before a namespace was scoped stay readable as the fallback, and a `Delete` from any target removes them. Every view gained a `target` column in migration 7.
 

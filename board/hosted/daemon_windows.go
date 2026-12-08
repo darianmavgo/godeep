@@ -12,6 +12,7 @@ import (
 
 	"godeep/kernel"
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 	"godeep/pkg/hostipc"
 )
 
@@ -60,10 +61,14 @@ func RunTray(ctx context.Context, boot func(context.Context, kernel.Board) error
 	tray := startSystemTray(hub, power.request)
 	defer tray.Stop()
 
+	b := newDaemonBoard("hosted/tray (Windows 11 background daemon)", ln, hub, power.shut)
+	var dataVol vfs.Volume
+	if b.Volumes != nil {
+		dataVol = b.Volumes["GODEEPDATA"]
+	}
 	proc.Kthread("win-startup-scripts", func() {
-		runWindowsStartupScripts(ctx)
+		runWindowsStartupScripts(ctx, dataVol)
 	})
 
-	b := newDaemonBoard("hosted/tray (Windows 11 background daemon)", ln, hub, power.shut)
 	return boot(ctx, b)
 }

@@ -80,6 +80,7 @@ const (
 var scopes = map[string]Scope{
 	DevBuild:     ForOS,
 	FocusSession: ForTarget,
+	FocusConfig:  ForTarget,
 	UITarget:     ForTarget,
 }
 

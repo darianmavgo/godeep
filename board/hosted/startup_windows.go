@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"godeep/fs/hostdir"
+	"godeep/kernel/vfs"
 	"godeep/pkg/settings"
 )
 
@@ -54,10 +55,13 @@ func setAutoStart(enable bool) error {
 // runWindowsStartupScripts ensures the `startup_scripts` SQLite table exists in
 // GODEEPDATA:godeep/godeep.db, seeds the default taskbar-pinning script once,
 // and executes all enabled startup scripts.
-func runWindowsStartupScripts(ctx context.Context) {
-	vol, err := hostdir.OpenUserData()
-	if err != nil {
-		return
+func runWindowsStartupScripts(ctx context.Context, vol vfs.Volume) {
+	if vol == nil {
+		var err error
+		vol, err = hostdir.OpenUserData()
+		if err != nil {
+			return
+		}
 	}
 	st := settings.Open(vol)
 

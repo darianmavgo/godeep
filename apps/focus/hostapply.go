@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"sync"
 	"time"
+
+	"godeep/pkg/settings"
 )
 
 // hostsMu keeps focusd and the shell from rewriting the hosts file at once.
@@ -22,10 +24,20 @@ var hostsMu sync.Mutex
 // returned with the path; the caller still enforces the block inside godeep.
 // An unchanged file returns an empty message.
 func SyncHost(ctx context.Context, p Policy) (string, error) {
+	return syncHostAt(ctx, p, hostsPath())
+}
+
+// SyncHostStore is SyncHost using the configured hosts_file from st when set.
+func SyncHostStore(ctx context.Context, st *settings.Store, p Policy) (string, error) {
+	return syncHostAt(ctx, p, ConfiguredHostsPath(ctx, st))
+}
+
+func defaultHostsPath() string { return hostsPath() }
+
+func syncHostAt(ctx context.Context, p Policy, path string) (string, error) {
 	hostsMu.Lock()
 	defer hostsMu.Unlock()
 	names := HostNames(p)
-	path := hostsPath()
 	changed, err := writeHosts(path, names)
 	if err != nil && os.IsPermission(err) {
 		changed, err = elevateHosts(ctx, path, names)
@@ -57,9 +69,17 @@ func join(ss []string) string {
 
 // HostNote describes the hosts file for `focus` with no arguments.
 func HostNote() string {
+	return hostNoteAt(hostsPath())
+}
+
+// HostNoteStore is HostNote using the configured hosts_file from st when set.
+func HostNoteStore(ctx context.Context, st *settings.Store) string {
+	return hostNoteAt(ConfiguredHostsPath(ctx, st))
+}
+
+func hostNoteAt(path string) string {
 	hostsMu.Lock()
 	defer hostsMu.Unlock()
-	path := hostsPath()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Sprintf("host file %s: %v", path, err)
@@ -87,7 +107,15 @@ type HostsFile struct {
 // PlanHosts reads the hosts file and returns what it should hold for p.
 // It writes nothing.
 func PlanHosts(p Policy) (HostsFile, error) {
-	path := hostsPath()
+	return planHostsAt(p, hostsPath())
+}
+
+// PlanHostsStore is PlanHosts using the configured hosts_file from st when set.
+func PlanHostsStore(ctx context.Context, st *settings.Store, p Policy) (HostsFile, error) {
+	return planHostsAt(p, ConfiguredHostsPath(ctx, st))
+}
+
+func planHostsAt(p Policy, path string) (HostsFile, error) {
 	names := HostNames(p)
 	prev, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -109,18 +137,20 @@ func PlanFirewall(ctx context.Context, p Policy) (addrs, exempt []string) {
 		return nil, nil
 	}
 	names, exempt := FirewallNames(p)
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// DNS itself, not the system resolver, which answers with the hosts
 	// file's sinkholes once the block's section holds (dnsquery.go); the
-	// resolver is the fallback when no server answers.
-	servers := dnsServers()
+	// resolver is the fallback when no server answers. Merge system and public
+	// resolvers and query authoritative NSes so rotating CDN pools yield all IPs.
+	servers := mergeDNSServers(dnsServers())
+	nsCache := make(map[string][]string, len(names))
 	r := &net.Resolver{PreferGo: false}
 	var found []netip.Addr
 	for _, n := range names {
-		nctx, ncancel := context.WithTimeout(ctx, 2*time.Second)
-		as, err := lookupDNS(nctx, servers, n)
-		if err != nil {
+		nctx, ncancel := context.WithTimeout(ctx, 3*time.Second)
+		as, err := lookupAllDNS(nctx, servers, n, nsCache)
+		if (err != nil || len(as) == 0) && ctx.Err() == nil {
 			as, err = r.LookupNetIP(nctx, "ip", n)
 		}
 		ncancel()

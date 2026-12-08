@@ -21,6 +21,7 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if err != nil {
 		return err
 	}
+	_ = focus.SeedConfig(ctx, st)
 	out := env.out()
 	if len(args) == 0 || args[0] == "status" {
 		return focusStatus(ctx, out, st)
@@ -94,13 +95,13 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		fmt.Fprintf(out, "on until %s (%s left)\n", p.End.Local().Format("2006-01-02 15:04"), p.End.Sub(now).Truncate(time.Second))
 		fmt.Fprintln(out, "focus stop will refuse before then")
-		return focusSyncPolicy(ctx, out, p)
+		return focusSyncPolicy(ctx, out, st, p)
 	case "stop":
 		if err := focus.End(ctx, st, now); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "off")
-		msg, err := focus.SyncHost(ctx, focus.Policy{})
+		msg, err := focus.SyncHostStore(ctx, st, focus.Policy{})
 		if msg != "" {
 			fmt.Fprintln(out, msg)
 		}
@@ -144,7 +145,7 @@ func focusStatus(ctx context.Context, out io.Writer, st *settings.Store) error {
 	} else {
 		fmt.Fprintln(out, ": "+strings.Join(p.Allow, " "))
 	}
-	fmt.Fprintln(out, focus.HostNote())
+	fmt.Fprintln(out, focus.HostNoteStore(ctx, st))
 	if ips := focus.AddressBlocks(p); len(ips) > 0 {
 		fmt.Fprintf(out, "addresses, blocked in godeep's network: %s\n", strings.Join(ips, " "))
 	}
@@ -217,11 +218,11 @@ func focusSync(ctx context.Context, out io.Writer, st *settings.Store) error {
 	if !p.Active {
 		return nil
 	}
-	return focusSyncPolicy(ctx, out, p)
+	return focusSyncPolicy(ctx, out, st, p)
 }
 
-func focusSyncPolicy(ctx context.Context, out io.Writer, p focus.Policy) error {
-	msg, err := focus.SyncHost(ctx, p)
+func focusSyncPolicy(ctx context.Context, out io.Writer, st *settings.Store, p focus.Policy) error {
+	msg, err := focus.SyncHostStore(ctx, st, p)
 	if msg != "" {
 		fmt.Fprintln(out, msg)
 	}

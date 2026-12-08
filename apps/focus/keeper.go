@@ -15,6 +15,9 @@ func Serve(ctx context.Context, open func(context.Context) (*settings.Store, err
 	if open == nil {
 		return
 	}
+	if st, err := open(ctx); err == nil && st != nil {
+		_ = SeedConfig(ctx, st)
+	}
 	var last string
 	for {
 		if ctx.Err() != nil {
@@ -49,7 +52,7 @@ func reconcile(ctx context.Context, open func(context.Context) (*settings.Store,
 			return err.Error()
 		}
 	}
-	msg, err := SyncHost(ctx, p)
+	msg, err := SyncHostStore(ctx, st, p)
 	if err != nil {
 		return err.Error()
 	}

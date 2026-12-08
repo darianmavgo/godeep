@@ -58,3 +58,46 @@ func TestParseDNSServerList(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeDNSServers(t *testing.T) {
+	got := mergeDNSServers([]string{"192.168.1.1:53", "1.1.1.1:53", "", "192.168.1.1:53"})
+	want := []string{"192.168.1.1:53", "1.1.1.1:53", "8.8.8.8:53", "9.9.9.9:53"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestAnswerNS(t *testing.T) {
+	qName := dnsmessage.MustNewName("x.com.")
+	ns1 := dnsmessage.MustNewName("a.r06.twtrdns.net.")
+	ns2 := dnsmessage.MustNewName("b.r06.twtrdns.net.")
+	msg := dnsmessage.Message{
+		Header:    dnsmessage.Header{ID: 42, Response: true},
+		Questions: []dnsmessage.Question{{Name: qName, Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}},
+		Answers: []dnsmessage.Resource{
+			{Header: dnsmessage.ResourceHeader{Name: qName, Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}, Body: &dnsmessage.NSResource{NS: ns1}},
+			{Header: dnsmessage.ResourceHeader{Name: qName, Type: dnsmessage.TypeNS, Class: dnsmessage.ClassINET}, Body: &dnsmessage.NSResource{NS: ns2}},
+		},
+	}
+	pkt, err := msg.Pack()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p dnsmessage.Parser
+	if _, err := p.Start(pkt); err != nil {
+		t.Fatal(err)
+	}
+	got, err := answerNS(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a.r06.twtrdns.net", "b.r06.twtrdns.net"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

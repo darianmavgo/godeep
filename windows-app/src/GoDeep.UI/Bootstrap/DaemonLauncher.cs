@@ -75,6 +75,12 @@ public static class DaemonLauncher
 
     public static string LocateDaemonExecutable()
     {
+        string? envBin = Environment.GetEnvironmentVariable("GODEEP_BIN");
+        if (!string.IsNullOrWhiteSpace(envBin) && File.Exists(envBin))
+        {
+            return envBin;
+        }
+
         // IMPORTANT: In PublishSingleFile builds with native extraction, AppContext.BaseDirectory
         // points to %TEMP%\.net\... whereas Environment.ProcessPath points to the real GoDeepUI.exe!
         var searchRoots = new List<string>();

@@ -231,6 +231,30 @@ internal static class Program
 
         FirewallStatus fw = FocusFirewall.QueryStatus();
         Check($"FocusFirewall.QueryStatus live COM succeeded (rules={fw.RuleCount}, enabled={fw.Enabled})", fw.RuleCount >= 0);
+
+        var parsedFw = FocusFirewall.ParseRemoteAddresses("162.159.140.229/255.255.255.255,172.66.0.227/32,127.0.0.1/32,2606:4700::1/128,10.0.0.1-10.0.0.1,198.51.100.2-198.51.100.2");
+        Check("FocusFirewall.ParseRemoteAddresses handles masks, CIDRs, and ranges",
+            parsedFw.Contains("162.159.140.229")
+            && parsedFw.Contains("172.66.0.227")
+            && parsedFw.Contains("2606:4700::1")
+            && parsedFw.Contains("198.51.100.2")
+            && !parsedFw.Contains("127.0.0.1")
+            && !parsedFw.Contains("10.0.0.1"));
+
+        string? prevBinEnv = Environment.GetEnvironmentVariable("GODEEP_BIN");
+        string tmpBin = Path.Combine(Path.GetTempPath(), $"godeep-env-test-{Guid.NewGuid():N}.exe");
+        try
+        {
+            File.WriteAllText(tmpBin, "");
+            Environment.SetEnvironmentVariable("GODEEP_BIN", tmpBin);
+            Check("DaemonLauncher.LocateDaemonExecutable honors GODEEP_BIN",
+                string.Equals(DaemonLauncher.LocateDaemonExecutable(), tmpBin, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GODEEP_BIN", prevBinEnv);
+            try { File.Delete(tmpBin); } catch { }
+        }
     }
 
     private static async Task RunLiveIpcChecksAsync()
@@ -271,6 +295,44 @@ internal static class Program
 
                 var tables = await client.CallAsync<List<SqlTableInfo>>("sql.tables", new SqlTablesParams { DbPath = "" });
                 Check($"sql.tables RPC succeeded ({tables?.Count ?? 0} tables)", tables is not null);
+
+                var fc = await client.CallAsync<SqlQueryResult>("sql.query", new SqlQueryParams
+                {
+                    DbPath = "",
+                    Sql = "SELECT setting, windows_amd64, godeep_arm64 FROM focus_config WHERE setting = 'hosts_file'",
+                    Limit = 10,
+                });
+                Check("focus_config view returns hosts_file for windows_amd64 and godeep_arm64",
+                    fc.Columns is not null
+                    && fc.Columns.Contains("windows_amd64")
+                    && fc.Columns.Contains("godeep_arm64")
+                    && fc.Rows is { Count: 1 }
+                    && fc.Rows[0].Count == 3
+                    && fc.Rows[0][0] == "hosts_file"
+                    && fc.Rows[0][1].EndsWith(@"\hosts", StringComparison.OrdinalIgnoreCase)
+                    && fc.Rows[0][2] == "");
+
+                var sbt = await client.CallAsync<SqlQueryResult>("sql.query", new SqlQueryParams
+                {
+                    DbPath = "",
+                    Sql = "SELECT os, arch, scope, ns, key FROM settings_by_target WHERE ns = 'focus.config' LIMIT 10",
+                    Limit = 10,
+                });
+                Check("settings_by_target view returns os/arch/scope rows",
+                    sbt.Columns is not null
+                    && sbt.Columns.Take(3).SequenceEqual(["os", "arch", "scope"])
+                    && sbt.Rows is { Count: > 0 });
+
+                var ts = await client.CallAsync<SqlQueryResult>("sql.query", new SqlQueryParams
+                {
+                    DbPath = "",
+                    Sql = "SELECT ns, key, godeep_arm64 FROM target_settings WHERE ns = 'focus.config' AND key = 'enforcement'",
+                    Limit = 10,
+                });
+                Check("target_settings view includes godeep_arm64 enforcement=netstack",
+                    ts.Rows is { Count: 1 }
+                    && ts.Rows[0].Count == 3
+                    && ts.Rows[0][2] == "netstack");
             }
         }
         catch (Exception ex)

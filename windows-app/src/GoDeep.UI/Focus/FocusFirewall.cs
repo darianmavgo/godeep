@@ -8,7 +8,7 @@ namespace GoDeep.UI.Focus;
 
 public sealed class FocusFirewallException(string message) : Exception(message);
 
-public readonly record struct FirewallStatus(int RuleCount, bool Enabled);
+public readonly record struct FirewallStatus(int RuleCount, bool Enabled, IReadOnlySet<string> BlockedAddrs);
 
 /// <summary>
 /// Windows Defender Firewall half of a focus block, mirroring mac-app's
@@ -278,14 +278,60 @@ public static class FocusFirewall
     /// Non-admin read of Windows Defender Firewall via HNetCfg.FwPolicy2 COM to
     /// inspect active profile state and enabled GoDeep Focus rules.
     /// </summary>
+    /// <summary>
+    /// Parses Windows Defender Firewall's COM <c>RemoteAddresses</c> string
+    /// (for example <c>162.159.140.229/255.255.255.255</c> or comma-separated
+    /// host ranges) into canonical public IP strings.
+    /// </summary>
+    public static HashSet<string> ParseRemoteAddresses(string? raw)
+    {
+        var outSet = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return outSet;
+        }
+        foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int slash = part.IndexOf('/');
+            if (slash > 0)
+            {
+                string mask = part[(slash + 1)..].Trim();
+                if (mask is "255.255.255.255" or "32" or "128" or "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+                {
+                    string? ip = PublicAddress(part[..slash]);
+                    if (ip is not null) outSet.Add(ip);
+                }
+                continue;
+            }
+            int dash = part.IndexOf('-');
+            if (dash > 0)
+            {
+                string? a = PublicAddress(part[..dash]);
+                string? b = PublicAddress(part[(dash + 1)..]);
+                if (a is not null && string.Equals(a, b, StringComparison.Ordinal))
+                {
+                    outSet.Add(a);
+                }
+                continue;
+            }
+            string? single = PublicAddress(part);
+            if (single is not null)
+            {
+                outSet.Add(single);
+            }
+        }
+        return outSet;
+    }
+
     public static FirewallStatus QueryStatus()
     {
+        var blocked = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             Type? fwType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
             if (fwType is null)
             {
-                return new FirewallStatus(0, false);
+                return new FirewallStatus(0, false, blocked);
             }
             dynamic fw = Activator.CreateInstance(fwType)!;
             try
@@ -317,6 +363,10 @@ public static class FocusFirewall
                         if (isOurs && (bool)rule.Enabled)
                         {
                             count++;
+                            foreach (string addr in ParseRemoteAddresses(rule.RemoteAddresses as string))
+                            {
+                                blocked.Add(addr);
+                            }
                         }
                     }
                     finally
@@ -327,7 +377,7 @@ public static class FocusFirewall
                         }
                     }
                 }
-                return new FirewallStatus(count, enabled);
+                return new FirewallStatus(count, enabled, blocked);
             }
             finally
             {
@@ -339,7 +389,7 @@ public static class FocusFirewall
         }
         catch
         {
-            return new FirewallStatus(0, false);
+            return new FirewallStatus(0, false, blocked);
         }
     }
 }

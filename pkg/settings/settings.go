@@ -15,8 +15,10 @@
 //	site blocker lists       focus.block         focus_block       apps/focus (shell: focus)
 //	                         focus.allow         focus_allow
 //	                         focus.session       focus_session     key current: start and end
+//	                         focus.config        focus_config      per-target enforcement (hosts_file, firewall, ...)
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
 //	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
+//	target-organized views   -                   settings_by_target, target_settings
 //	(all of the above)       -                   namespaces        s.Namespaces
 //
 // Underneath it is one table of JSON values by namespace and key:
@@ -89,6 +91,7 @@ const (
 	FocusBlock     = "focus.block"     // key: host name; value: the same name. Shell: focus block
 	FocusAllow     = "focus.allow"     // key: host name that stays reachable while a block is on
 	FocusSession   = "focus.session"   // key current: when the block started and when it ends
+	FocusConfig    = "focus.config"    // per-target Focus configuration (hosts_file, enforcement, firewall, elevation, dns_flush, firewall_exempt)
 	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
@@ -323,6 +326,72 @@ var migrations = []string{
 				WHERE a.doc = n.doc AND a.node = n.id) AS actions
 		FROM ui_node n LEFT JOIN ui_bind b ON b.doc = n.doc AND b.node = n.id
 		ORDER BY n.doc, n.parent, n.ord;`,
+	// 9: make per-OS/arch settings obvious when browsing godeep.db, plus
+	// per-target Focus configuration (hosts_file, firewall, elevation, …).
+	`DROP VIEW IF EXISTS settings_by_target;
+	CREATE VIEW settings_by_target AS
+		SELECT CASE
+				WHEN target = '' THEN 'all'
+				WHEN instr(target, '/') > 0 THEN substr(target, 1, instr(target, '/') - 1)
+				ELSE target
+			END AS os,
+			CASE
+				WHEN target = '' OR instr(target, '/') = 0 THEN 'all'
+				ELSE substr(target, instr(target, '/') + 1)
+			END AS arch,
+			CASE
+				WHEN target = '' THEN 'shared'
+				WHEN instr(target, '/') > 0 THEN 'os/arch'
+				ELSE 'os'
+			END AS scope,
+			target, ns, key, value, updated
+		FROM settings_all
+		ORDER BY os, arch, ns, key;
+	DROP VIEW IF EXISTS target_settings;
+	CREATE VIEW target_settings AS
+		SELECT ns, key,
+			max(CASE target WHEN '' THEN json_extract(value, '$') END) AS shared,
+			coalesce(max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_amd64,
+			coalesce(max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_arm64,
+			coalesce(max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_amd64,
+			coalesce(max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_arm64,
+			coalesce(max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_amd64,
+			coalesce(max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_arm64,
+			coalesce(max(CASE target WHEN 'godeep/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'godeep' THEN json_extract(value, '$') END)) AS godeep_arm64,
+			max(updated) AS updated
+		FROM settings_all
+		WHERE (ns, key) IN (SELECT DISTINCT ns, key FROM settings_for)
+		GROUP BY ns, key
+		ORDER BY ns, key;
+	DROP VIEW IF EXISTS focus_config;
+	CREATE VIEW focus_config AS
+		SELECT key AS setting,
+			coalesce(max(CASE target WHEN 'windows/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_amd64,
+			coalesce(max(CASE target WHEN 'windows/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'windows' THEN json_extract(value, '$') END)) AS windows_arm64,
+			coalesce(max(CASE target WHEN 'linux/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_amd64,
+			coalesce(max(CASE target WHEN 'linux/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'linux' THEN json_extract(value, '$') END)) AS linux_arm64,
+			coalesce(max(CASE target WHEN 'darwin/amd64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_amd64,
+			coalesce(max(CASE target WHEN 'darwin/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'darwin' THEN json_extract(value, '$') END)) AS darwin_arm64,
+			coalesce(max(CASE target WHEN 'godeep/arm64' THEN json_extract(value, '$') END),
+				max(CASE target WHEN 'godeep' THEN json_extract(value, '$') END)) AS godeep_arm64,
+			max(updated) AS updated
+		FROM settings_for
+		WHERE ns = 'focus.config'
+		GROUP BY key
+		ORDER BY key;`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

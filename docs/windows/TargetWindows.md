@@ -106,6 +106,9 @@ go run ./cmd/godeep godev winapp
 
 # Install to %LOCALAPPDATA%\Programs\GoDeep and add "GoDeep" to Windows Start Menu / Search:
 go run ./cmd/godeep godev winapp-install
+
+# Hot-reload both godeep.exe --tray (Go) and GoDeepUI.exe (C# Debug build):
+go run ./cmd/godeep godev winapp-hot
 ```
 
 Closing `GoDeepUI.exe` leaves `godeep.exe` running in the System Tray; left-clicking the tray icon (or launching **GoDeep** again from Windows Search) reopens or focuses the native UI, and right-clicking the tray icon → **Quit GoDeep** performs a clean kernel shutdown.
