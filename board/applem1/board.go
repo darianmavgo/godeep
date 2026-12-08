@@ -76,6 +76,9 @@ func NewBoard() kernel.Board {
 			xfb = x
 			if fbCacheable {
 				fb.Flush = fbFlush(fb.Pix)
+				if x != nil {
+					x.Flush = fb.Flush
+				}
 			}
 			if c, err := simplefb.NewConsole(fb, 0); err == nil {
 				// the console clears the screen: show the boot log so far
@@ -214,7 +217,13 @@ func NewBoard() kernel.Board {
 		b.Devices = append(b.Devices, dev.Node{Name: "fbcon", Compatible: simplefb.DeviceCompatible, Config: console})
 	}
 	if xfb != nil {
-		b.Devices = append(b.Devices, dev.Node{Name: "xnufb", Compatible: xnufb.Compatible, Config: xfb})
+		// the display programs draw on (desktop, silicon); the console
+		// pauses while one of them holds the screen
+		scr := &xnufb.Screen{FB: xfb}
+		if console != nil {
+			scr.Console = console
+		}
+		b.Devices = append(b.Devices, dev.Node{Name: "xnufb", Compatible: xnufb.Compatible, Config: scr})
 	}
 	blog("board: ")
 	blogDec(uint64(len(b.Devices)))
