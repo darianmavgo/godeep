@@ -331,7 +331,7 @@ var (
 )
 
 func bootstrapFixImports(srcFile string) string {
-	text := readfile(srcFile)
+	text := strings.ReplaceAll(readfile(srcFile), "\r\n", "\n")
 	lines := strings.SplitAfter(text, "\n")
 	inBlock := false
 	inComment := false

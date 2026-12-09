@@ -19,15 +19,25 @@ func Serve(ctx context.Context, open func(context.Context) (*settings.Store, err
 		_ = SeedConfig(ctx, st)
 	}
 	var last string
+	var lastTok settings.ChangeToken
+	var hasTok, activeBlock bool
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		line := reconcile(ctx, open)
-		if line != "" && line != last && logf != nil {
-			logf("focus: %s", line)
+		if st, err := open(ctx); err == nil && st != nil {
+			tok := st.ChangeToken()
+			if activeBlock || !hasTok || tok != lastTok {
+				hasTok = true
+				lastTok = tok
+				var line string
+				line, activeBlock = reconcile(ctx, st)
+				if line != "" && line != last && logf != nil {
+					logf("focus: %s", line)
+				}
+				last = line
+			}
 		}
-		last = line
 		timer := time.NewTimer(15 * time.Second)
 		select {
 		case <-ctx.Done():
@@ -38,23 +48,22 @@ func Serve(ctx context.Context, open func(context.Context) (*settings.Store, err
 	}
 }
 
-func reconcile(ctx context.Context, open func(context.Context) (*settings.Store, error)) string {
-	st, err := open(ctx)
-	if err != nil || st == nil {
-		return ""
+func reconcile(ctx context.Context, st *settings.Store) (string, bool) {
+	if st == nil {
+		return "", false
 	}
 	p, err := Load(ctx, st)
 	if err != nil {
-		return err.Error()
+		return err.Error(), false
 	}
 	if !p.Active {
 		if err := ClearExpired(ctx, st, time.Now()); err != nil {
-			return err.Error()
+			return err.Error(), false
 		}
 	}
 	msg, err := SyncHostStore(ctx, st, p)
 	if err != nil {
-		return err.Error()
+		return err.Error(), p.Active
 	}
-	return msg
+	return msg, p.Active
 }

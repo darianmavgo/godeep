@@ -1,5 +1,3 @@
-//go:build !godeep
-
 package tailscale
 
 import (
@@ -10,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,9 +21,10 @@ import (
 )
 
 type tsnetBackend struct {
-	srv    *tsnet.Server
-	lc     *local.Client
-	tmpDir string
+	srv        *tsnet.Server
+	lc         *local.Client
+	tmpDir     string
+	selfUserID tailcfg.UserID
 }
 
 func newBackend() (backend, error) {
@@ -49,7 +49,16 @@ func (a ipnStore) WriteState(id ipn.StateKey, bs []byte) error {
 }
 
 func (b *tsnetBackend) Up(ctx context.Context, cfg Config, fs *vfs.NS, log io.Writer) error {
-	dir, err := os.MkdirTemp("", "godeep-tsnet-*")
+	var (
+		dir string
+		err error
+	)
+	if runtime.GOOS == "godeep" {
+		dir = "/tmp/godeep-tsnet"
+		err = os.MkdirAll(dir, 0o700)
+	} else {
+		dir, err = os.MkdirTemp("", "godeep-tsnet-*")
+	}
 	if err != nil {
 		return err
 	}
@@ -84,9 +93,11 @@ func (b *tsnetBackend) Up(ctx context.Context, cfg Config, fs *vfs.NS, log io.Wr
 		return err
 	}
 	b.lc = lc
-
-	if st != nil && st.Self != nil && len(st.Self.TailscaleIPs) > 0 {
-		fmt.Fprintf(log, "tailscale: up as %s (%s)\n", st.Self.HostName, st.Self.TailscaleIPs[0])
+	if st != nil && st.Self != nil {
+		b.selfUserID = st.Self.UserID
+		if len(st.Self.TailscaleIPs) > 0 {
+			fmt.Fprintf(log, "tailscale: up as %s (%s)\n", st.Self.HostName, st.Self.TailscaleIPs[0])
+		}
 	}
 	return nil
 }
@@ -121,12 +132,15 @@ func (b *tsnetBackend) Status(ctx context.Context) (Status, error) {
 		out.MagicDNSSuf = st.CurrentTailnet.MagicDNSSuffix
 	}
 	if st.Self != nil {
+		b.selfUserID = st.Self.UserID
 		out.Self = Peer{
 			HostName: st.Self.HostName,
 			DNSName:  st.Self.DNSName,
 			IPs:      append([]netip.Addr(nil), st.Self.TailscaleIPs...),
 			Online:   st.Self.Online,
 			OS:       st.Self.OS,
+			UserID:   int64(st.Self.UserID),
+			SameUser: true,
 		}
 	}
 	for _, p := range st.Peer {
@@ -136,6 +150,8 @@ func (b *tsnetBackend) Status(ctx context.Context) (Status, error) {
 			IPs:      append([]netip.Addr(nil), p.TailscaleIPs...),
 			Online:   p.Online,
 			OS:       p.OS,
+			UserID:   int64(p.UserID),
+			SameUser: st.Self != nil && st.Self.UserID != 0 && p.UserID == st.Self.UserID,
 		})
 	}
 	return out, nil
@@ -152,7 +168,50 @@ func (b *tsnetBackend) Listen(ctx context.Context, network, addr string) (net.Li
 	if b.srv == nil {
 		return nil, ErrNotRunning
 	}
-	return b.srv.Listen(network, addr)
+	ln, err := b.srv.Listen(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	context.AfterFunc(ctx, func() { ln.Close() })
+	return ln, nil
+}
+
+func (b *tsnetBackend) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
+	if b.srv == nil {
+		return nil, ErrNotRunning
+	}
+	pc, err := b.srv.ListenPacket(network, addr)
+	if err != nil {
+		return nil, err
+	}
+	context.AfterFunc(ctx, func() { pc.Close() })
+	return pc, nil
+}
+
+func (b *tsnetBackend) WhoIs(ctx context.Context, remoteAddr string) (WhoIsInfo, error) {
+	if b.lc == nil {
+		return WhoIsInfo{}, ErrNotRunning
+	}
+	res, err := b.lc.WhoIs(ctx, remoteAddr)
+	if err != nil {
+		return WhoIsInfo{}, err
+	}
+	var info WhoIsInfo
+	if res.Node != nil {
+		info.NodeName = res.Node.ComputedName
+		info.DNSName = res.Node.Name
+		info.Addresses = append([]netip.Prefix(nil), res.Node.Addresses...)
+		info.UserID = int64(res.Node.User)
+		info.SameUser = b.selfUserID != 0 && res.Node.User == b.selfUserID
+	}
+	if res.UserProfile != nil {
+		info.LoginName = res.UserProfile.LoginName
+		if info.UserID == 0 {
+			info.UserID = int64(res.UserProfile.ID)
+			info.SameUser = b.selfUserID != 0 && res.UserProfile.ID == b.selfUserID
+		}
+	}
+	return info, nil
 }
 
 func (b *tsnetBackend) Ping(ctx context.Context, target string) (PingResult, error) {

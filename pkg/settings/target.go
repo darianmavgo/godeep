@@ -82,8 +82,9 @@ var scopes = map[string]Scope{
 	FocusSession:   ForTarget,
 	FocusConfig:    ForTarget,
 	UITarget:       ForTarget,
-	GoShareConfig:  ForTarget,
-	GoShareTrusted: ForTarget,
+	GoShareConfig:   ForTarget,
+	GoShareTrusted:  ForTarget,
+	TailscaleConfig: ForTarget,
 }
 
 // ScopeOf is ns's scope.

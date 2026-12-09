@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"path"
 	"runtime"
 	"strings"
@@ -89,10 +90,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 			}
 
 			dbg := newDebugRecorder(DebugConfig{Enabled: true}, mgr, env.FS, env.Log, nil)
-			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{
-				AuthorizedKeys: auth,
-				Spawn:          p.Go,
-			}, gooutside.Handlers{
+			handlers := gooutside.Handlers{
 				Exec: func(ectx context.Context, cmd string, out io.Writer) error {
 					cmdEnv := env
 					cmdEnv.TTY = nil
@@ -145,7 +143,67 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 						deliverDesktopInput(keys, inp)
 					})
 				},
-			})
+			}
+
+			if env.Tailscale != nil {
+				p.Go(func(tctx context.Context) {
+					listenPort := fmt.Sprintf(":%d", gooutside.DefaultPort)
+					if _, pStr, err := net.SplitHostPort(addr); err == nil && pStr != "" && pStr != "0" {
+						listenPort = ":" + pStr
+					}
+					for tctx.Err() == nil {
+						if err := env.Tailscale.WaitUp(tctx); err != nil {
+							return
+						}
+						tpc, err := env.Tailscale.ListenPacket(tctx, "udp", listenPort)
+						if err != nil {
+							if env.Log != nil {
+								env.Log.Printf("gooutside/tailscale: listen udp %s: %v", listenPort, err)
+							}
+							select {
+							case <-time.After(2 * time.Second):
+							case <-tctx.Done():
+								return
+							}
+							continue
+						}
+						if env.Log != nil {
+							env.Log.Printf("gooutside/tailscale: listening on udp %s (QUIC ALPN %s, %d authorized key(s))", tpc.LocalAddr(), gooutside.ALPN, len(auth))
+						}
+						_ = gooutside.ServeWithConfig(tctx, tpc, gooutside.ServerConfig{
+							AuthorizedKeys: auth,
+							Spawn:          p.Go,
+							TransportName:  "tailscale-quic",
+							TailscaleLookup: func(ip netip.Addr) (gooutside.TailscalePeer, bool) {
+								if info, werr := env.Tailscale.WhoIs(tctx, ip.String()); werr == nil {
+									return gooutside.TailscalePeer{
+										HostName: info.NodeName,
+										DNSName:  strings.TrimSuffix(info.DNSName, "."),
+										IP:       ip.String(),
+										UserID:   info.UserID,
+										SameUser: info.SameUser,
+										Online:   true,
+									}, true
+								}
+								return gooutside.TailscalePeer{}, false
+							},
+						}, handlers)
+						_ = tpc.Close()
+						if env.Tailscale.Running() {
+							select {
+							case <-time.After(2 * time.Second):
+							case <-tctx.Done():
+								return
+							}
+						}
+					}
+				})
+			}
+
+			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{
+				AuthorizedKeys: auth,
+				Spawn:          p.Go,
+			}, handlers)
 		},
 	})
 }
@@ -210,6 +268,7 @@ func startGoShare(ctx context.Context, tab *proc.Table, env sh.Env, dataLabel st
 		Spawn:     spawn,
 		Logf:      logf,
 		OnNotify:  notify,
+		Tailscale: gooutside.NewEmbeddedTailscaleProvider(env.Tailscale),
 	})
 	if err != nil {
 		if env.Log != nil {

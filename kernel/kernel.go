@@ -34,11 +34,20 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
 	"godeep/net/netstack"
+	"godeep/net/tailscale"
 	"godeep/pkg/hostipc"
 	"godeep/pkg/settings"
 )
 
 const Version = "0.1.0"
+
+// Commit is set at link time via -ldflags "-X godeep/kernel.Commit=...".
+var Commit = "dev"
+
+// Header returns the boot/console banner label: "GoDeep {version} {commit}".
+func Header() string {
+	return "GoDeep " + Version + " " + Commit
+}
 
 // How long processes get to exit after a shutdown request.
 const shutdownGrace = 2 * time.Second
@@ -294,7 +303,8 @@ func Boot(ctx context.Context, b Board) error {
 		dbg.Start(ctx, tab)
 	}
 	if env.Net != nil && !b.NoNet {
-		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, b.GoOutsideFallback, con.Input, keys, b.GoOutsideKeys)
+		env.Tailscale = tailscale.NewService(env.FS, env.Log)
+		env.Net = tailscale.NewRouter(env.Net, env.Tailscale)
 	}
 	var uiGone <-chan struct{} // nil: never fires
 	if b.UILink != nil {
@@ -341,6 +351,7 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	if env.Net != nil && !b.NoNet {
 		env.GoShare = startGoShare(ctx, tab, env, dataLabel, b.Notify)
+		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, b.GoOutsideFallback, con.Input, keys, b.GoOutsideKeys)
 	}
 	// The native UI apps' service: the board's socket or pipe if it has
 	// one, and sshd's forwards (env.HostIPC) for other computers.

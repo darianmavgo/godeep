@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +16,7 @@ AirDrop-style local & Tailscale file sharing over GoOutside:
   goshare status                 identity, inbox, Tailscale status, peers, transfers
   goshare peers                  list nearby LAN & Tailscale GoDeep peers
   goshare scan                   probe LAN & refresh Tailscale peers
+  goshare ping PEER              verify GoShare QUIC/Tailscale reachability & RTT
   goshare send PEER FILE...      send file(s) to peer name/ID or host:port
   goshare pending                list incoming offers waiting for approval
   goshare accept ID              accept incoming transfer once
@@ -183,6 +185,32 @@ func goshareCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 			return fmt.Errorf("goshare tailscale-trust: expected on or off, got %q", args[0])
 		}
 		return svc.SetConfig(ctx, "", "", &on)
+
+	case "ping":
+		jsonOut := false
+		var target string
+		for _, a := range args {
+			if a == "--json" {
+				jsonOut = true
+				continue
+			}
+			if target != "" {
+				return errors.New("usage: goshare ping [--json] PEER")
+			}
+			target = a
+		}
+		if target == "" {
+			return errors.New("usage: goshare ping [--json] PEER")
+		}
+		res := svc.PingPeer(ctx, target)
+		if jsonOut {
+			enc := json.NewEncoder(out)
+			return enc.Encode(res)
+		}
+		if !res.Reachable {
+			return fmt.Errorf("goshare ping %s (%s): %s", res.Peer, res.Addr, res.Error)
+		}
+		fmt.Fprintf(out, "pong %s (%s) via %s in %.1f ms (os=%s)\n", res.Peer, res.Addr, res.Transport, res.RTTMs, res.OS)
 
 	default:
 		return errors.New(goshareUsage)

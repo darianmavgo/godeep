@@ -60,7 +60,9 @@ godeep$ target push -reboot           # host:/bin/godeep-arm64/godeep-applem1.im
 godeep$ target put host:/x.txt GODEEPDATA:/x.txt
 ```
 
-`target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts the same client is part of the hosted program (`godeep-hosted gooutside usb push IMAGE -reboot`, `godeep-hosted gooutside usb exec CMD`, `godeep-hosted gooutside usb logs`, `godeep-hosted gooutside usb view`), and `make push` builds the image and pushes it.
+`target` works from any godeep, so the Mac could drive another godeep in the same way. For scripts the same client is part of the hosted program (`godeep-hosted gooutside usb push IMAGE`, `godeep-hosted gooutside usb exec CMD`, `godeep-hosted gooutside usb logs`, `godeep-hosted gooutside usb view`), and `make push` builds the image and pushes it.
+
+**Non-reboot dev workflow:** By default, push without `-reboot` (`godeep gooutside <ip>:5640 push bin/godeep-arm64/godeep-applem1.img`) after backing up `GODEEPDATA:/godeep/latest` to `latest.prev`, so live native sessions are never interrupted unexpectedly. Only pass `-reboot` when the user explicitly requests a reboot (hot `kexec` on `board/applem1` requires parking SMP secondary cores and quiescing RTKit/PCIe bus masters first). GoDeep is also deliberately single-user (often run inside a VM or personal dev machine).
 
 The hosted build's own gooutside service listens on **127.0.0.1** unless `GODEEP_GOOUTSIDE_ADDR` says otherwise. A non-loopback address is refused unless `GODEEP_GOOUTSIDE_KEYS` is an OpenSSH `authorized_keys` file (mTLS). The shell can write `host:` files, so it must not answer the network without those keys. The client key is `GOOUTSIDE_KEY`. On the Mac, an empty address still listens on every interface. That remains acceptable on a point-to-point cable. The sshd key files are not loaded on their own: point the two variables at them before serving Wi-Fi.
 

@@ -16,19 +16,12 @@ import (
 // History is how many lines scrolled off the top the console keeps.
 const History = 2000
 
-// Tokyo Night palette matching apps/sh/desktop.go and kernel/wm.Night.
+// Tokyo Night console palette matching drivers/simplefb splash & kernel/wm.
 var (
-	tnBackdropTop = [3]uint8{0x1f, 0x23, 0x35}
-	tnBackdropBot = [3]uint8{0x10, 0x11, 0x1a}
-	tnTitleBG     = [3]uint8{0x24, 0x28, 0x3b}
-	tnTitleLine   = [3]uint8{0x29, 0x2e, 0x42}
-	tnBorder      = [3]uint8{0x7a, 0xa2, 0xf7}
-	tnShadow      = [3]uint8{0x08, 0x09, 0x0e}
-	tnDotRed      = [3]uint8{0xf7, 0x76, 0x8e}
-	tnDotYellow   = [3]uint8{0xe0, 0xaf, 0x68}
-	tnDotGreen    = [3]uint8{0x9e, 0xce, 0x6a}
-	tnMuted       = [3]uint8{0x56, 0x5f, 0x89}
-	tnAccent      = [3]uint8{0x7a, 0xa2, 0xf7}
+	tnTitleBG   = [3]uint8{0x24, 0x28, 0x3b}
+	tnTitleLine = [3]uint8{0x29, 0x2e, 0x42}
+	tnMuted     = [3]uint8{0x56, 0x5f, 0x89}
+	tnAccent    = [3]uint8{0x7a, 0xa2, 0xf7}
 
 	tnBG     = [3]uint8{0x1a, 0x1b, 0x26}
 	tnFG     = [3]uint8{0xc0, 0xca, 0xf5}
@@ -68,16 +61,17 @@ type Console struct {
 	dispOnce sync.Once
 	disp     *display
 	scale    int
-	styled   bool       // true: Tokyo Night TrueType chrome + anti-aliased Go Mono
+	styled   bool       // true: full-screen Tokyo Night TrueType console
+	header   string     // top strip label (e.g. "GoDeep 0.1.0 <commit>")
 	mono     *font.Face // Go Mono (Regular/Bold) when styled
-	ui       *font.Face // Go Regular for title bar when styled
+	ui       *font.Face // Go Regular for top strip when styled
 
-	// Window & text viewport geometry (in pixels).
-	winRect        image.Rectangle // outer window rect (inside border)
-	titleH         int             // title bar height (0 when !styled)
-	borderW        int             // border thickness (0 when !styled)
-	shadowOff      int             // drop shadow offset (0 when !styled)
-	textX0, textY0 int             // top-left pixel of cell (0, 0)
+	// Console viewport geometry (in pixels).
+	winRect        image.Rectangle // full-screen viewport
+	titleH         int             // single top status strip height (0 when !styled)
+	borderW        int
+	shadowOff      int
+	textX0, textY0 int // top-left pixel of cell (0, 0)
 
 	cw, ch       int // character cell in pixels
 	cols         int
@@ -173,19 +167,17 @@ func NewConsole(fb *Framebuffer, scale int) (*Console, error) {
 		ui, err2 := font.UI(float64(13 * scale))
 		if err1 == nil && err2 == nil && mono.Advance > 0 && mono.Height > 0 {
 			c.styled = true
+			c.header = "GoDeep"
 			c.mono = mono
 			c.ui = ui
 			c.cw, c.ch = mono.Advance, mono.Height
-			c.borderW = scale
-			c.shadowOff = 6 * scale
-			c.titleH = 28 * scale
-			margin := 10 * scale
+			c.titleH = 26 * scale
 			pad := 10 * scale
-			c.winRect = image.Rect(margin, margin, fb.Width-margin, fb.Height-margin)
-			c.textX0 = c.winRect.Min.X + c.borderW + pad
-			c.textY0 = c.winRect.Min.Y + c.borderW + c.titleH + pad
-			availW := c.winRect.Max.X - c.borderW - pad - c.textX0
-			availH := c.winRect.Max.Y - c.borderW - pad - c.textY0
+			c.winRect = image.Rect(0, 0, fb.Width, fb.Height)
+			c.textX0 = pad
+			c.textY0 = c.titleH + pad
+			availW := fb.Width - pad - c.textX0
+			availH := fb.Height - pad - c.textY0
 			c.cols = availW / c.cw
 			c.rows = availH / c.ch
 			c.cursorOn = true
@@ -228,31 +220,30 @@ func (c *Console) Size() (cols, rows int) { return c.cols, c.rows }
 // top is the index in lines of the live screen's first row.
 func (c *Console) top() int { return len(c.lines) - c.rows }
 
-// paintChrome paints the backdrop, window shadow/border, title bar, and inner
-// terminal background (or a flat background in compact bitmap mode).
-func (c *Console) paintChrome() {
+// SetHeader sets the single-line header shown at the top of the boot console
+// (for example "GoDeep 0.1.0 abc1234").
+func (c *Console) SetHeader(s string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s == "" {
+		s = "GoDeep"
+	}
+	c.header = s
 	if !c.styled {
-		c.fb.fill(0, c.fb.Height, c.bg)
 		return
 	}
-	// 1. Subtle Tokyo Night desktop gradient (matches wm.Night).
-	h := max(1, c.fb.Height-1)
-	for y := 0; y < c.fb.Height; y++ {
-		r := uint8(int(tnBackdropTop[0]) + (int(tnBackdropBot[0])-int(tnBackdropTop[0]))*y/h)
-		g := uint8(int(tnBackdropTop[1]) + (int(tnBackdropBot[1])-int(tnBackdropTop[1]))*y/h)
-		b := uint8(int(tnBackdropTop[2]) + (int(tnBackdropBot[2])-int(tnBackdropTop[2]))*y/h)
-		c.fillRectRGB(image.Rect(0, y, c.fb.Width, y+1), [3]uint8{r, g, b})
+	c.drawTitleBar()
+	if c.screen == nil {
+		c.fb.SyncRect(0, 0, c.fb.Width, c.titleH)
 	}
-	// 2. Drop shadow behind the console window.
-	if c.shadowOff > 0 {
-		c.fillRectRGB(c.winRect.Add(image.Pt(c.shadowOff, c.shadowOff)), tnShadow)
+}
+
+// paintChrome paints the flat full-screen Tokyo Night console background and header.
+func (c *Console) paintChrome() {
+	c.fb.fill(0, c.fb.Height, c.bg)
+	if !c.styled {
+		return
 	}
-	// 3. Crisp Tokyo Night focused border around the window.
-	c.fillRectRGB(c.winRect, tnBorder)
-	inner := c.winRect.Inset(c.borderW)
-	// 4. Inner terminal background (#1a1b26).
-	c.fillRectRGB(inner, tnBG)
-	// 5. Title bar.
 	c.drawTitleBar()
 }
 
@@ -260,37 +251,25 @@ func (c *Console) drawTitleBar() {
 	if !c.styled {
 		return
 	}
-	inner := c.winRect.Inset(c.borderW)
-	bar := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+c.titleH)
+	bar := image.Rect(0, 0, c.fb.Width, c.titleH)
 	c.fillRectRGB(bar, tnTitleBG)
-	// Hairline divider between title bar and terminal body.
-	c.fillRectRGB(image.Rect(bar.Min.X, bar.Max.Y-c.scale, bar.Max.X, bar.Max.Y), tnTitleLine)
+	c.fillRectRGB(image.Rect(0, c.titleH-c.scale, c.fb.Width, c.titleH), tnTitleLine)
 
-	// Three window indicator dots (Tokyo Night coral, amber, green).
-	dotR := 4 * c.scale
-	dotY := bar.Min.Y + c.titleH/2
-	dotX := bar.Min.X + 14*c.scale
-	for i, col := range [3][3]uint8{tnDotRed, tnDotYellow, tnDotGreen} {
-		c.fillCircleRGB(dotX+i*(18*c.scale), dotY, dotR, col)
+	title := c.header
+	if title == "" {
+		title = "GoDeep"
 	}
-
-	// Title text (Go Regular, anti-aliased).
-	title := "godeep · console"
-	ty := bar.Min.Y + (c.titleH-c.ui.Height)/2
-	tx := dotX + 3*(18*c.scale) + 4*c.scale
+	ty := (c.titleH - c.ui.Height) / 2
+	tx := 12 * c.scale
 	c.drawStringUI(bar, tx, ty, title, tnFG, tnTitleBG)
 
-	// Right-aligned status badge: scrollback indicator when scrolled, else geometry.
-	right := fmt.Sprintf("%dx%d · Tokyo Night", c.cols, c.rows)
-	rightCol := tnMuted
 	if c.view > 0 {
-		right = fmt.Sprintf("SCROLL -%d", c.view)
-		rightCol = tnAccent
-	}
-	rw := c.ui.Width(right)
-	rx := bar.Max.X - rw - 12*c.scale
-	if rx > tx+c.ui.Width(title)+16*c.scale {
-		c.drawStringUI(bar, rx, ty, right, rightCol, tnTitleBG)
+		right := fmt.Sprintf("SCROLL -%d", c.view)
+		rw := c.ui.Width(right)
+		rx := bar.Max.X - rw - 12*c.scale
+		if rx > tx+c.ui.Width(title)+16*c.scale {
+			c.drawStringUI(bar, rx, ty, right, tnAccent, tnTitleBG)
+		}
 	}
 }
 
@@ -304,26 +283,6 @@ func (c *Console) fillRectRGB(r image.Rectangle, rgb [3]uint8) {
 		px |= 0xff << 24
 	}
 	c.fb.fillRect(r.Min.X, r.Min.Y, r.Max.X, r.Max.Y, px)
-}
-
-func (c *Console) fillCircleRGB(cx, cy, rad int, rgb [3]uint8) {
-	px := c.fb.RGB(rgb[0], rgb[1], rgb[2])
-	r2 := rad * rad
-	for dy := -rad; dy <= rad; dy++ {
-		y := cy + dy
-		if y < 0 || y >= c.fb.Height {
-			continue
-		}
-		for dx := -rad; dx <= rad; dx++ {
-			x := cx + dx
-			if x < 0 || x >= c.fb.Width {
-				continue
-			}
-			if dx*dx+dy*dy <= r2 {
-				c.fb.set(x, y, px)
-			}
-		}
-	}
 }
 
 func blend8(dst, src uint8, a uint32) uint8 {

@@ -31,7 +31,7 @@ var varTable = []Var{
 	// building
 	{"BOARD", "bare-metal board: virt (Parallels) or applem1 (this Mac)", lit("virt")},
 	{"GODEEP_TAGS", "build tags for the kernel (default: the board's)", func(r *Run) string { return boardOf(r).tags }},
-	{"GODEEP_GO", "the GOOS=godeep go command", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64/bin/go") }},
+	{"GODEEP_GO", "the GOOS=godeep go command", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64/bin/go" + exe(runtime.GOOS)) }},
 	{"GODEEP_GO_SRC", "where the godeep Go toolchain's source is", func(r *Run) string { return r.Path("goos-godeep-goarch-arm64") }},
 	{"GODEEP_LDFLAGS", "kernel link flags (default: -s -w -T TEXT_START -R 0x1000)", nil},
 	{"NOGC", "1: the kernel never runs the garbage collector", nil},

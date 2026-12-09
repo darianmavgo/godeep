@@ -3,9 +3,11 @@ package godev
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -63,6 +65,92 @@ func (r *Run) godeepEnv() []string {
 	}
 }
 
+// gitShortCommit reads the checked-out HEAD short SHA from .git without spawning git.
+func gitShortCommit(root string) string {
+	headBytes, err := os.ReadFile(filepath.Join(root, ".git", "HEAD"))
+	if err != nil {
+		return ""
+	}
+	head := strings.TrimSpace(string(headBytes))
+	sha := head
+	if strings.HasPrefix(head, "ref:") {
+		ref := strings.TrimSpace(strings.TrimPrefix(head, "ref:"))
+		if b, err := os.ReadFile(filepath.Join(root, ".git", filepath.FromSlash(ref))); err == nil {
+			sha = strings.TrimSpace(string(b))
+		} else if packed, err := os.ReadFile(filepath.Join(root, ".git", "packed-refs")); err == nil {
+			for _, line := range strings.Split(string(packed), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "^") {
+					continue
+				}
+				fields := strings.Fields(line)
+				if len(fields) >= 2 && fields[1] == ref {
+					sha = fields[0]
+					break
+				}
+			}
+		}
+	}
+	if len(sha) >= 7 && !strings.HasPrefix(sha, "ref:") {
+		return sha[:7]
+	}
+	return ""
+}
+
+// tsnetOverlay generates a Go -overlay JSON mapping tailscale.com/net/tstun's
+// wrap_injection_errno.go (whose !tamago tag collides with tamago) to our
+// GOOS=godeep stub so tailscale.com/tsnet compiles natively on bare metal.
+func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
+	stub := r.Path("tools/godeep-overlay/tstun_errno.go")
+	if _, err := os.Stat(stub); err != nil {
+		return "", nil, nil
+	}
+	goBin, err := goPath()
+	if err != nil {
+		goBin = r.V("GODEEP_GO")
+	}
+	modPkgDir := func(pkg string) (string, error) {
+		cmd := exec.CommandContext(r.ctx, goBin, "list", "-f", "{{.Dir}}", pkg)
+		cmd.Dir = r.root
+		out, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("locate %s for overlay: %w", pkg, err)
+		}
+		return strings.TrimSpace(string(out)), nil
+	}
+	tstunDir, err := modPkgDir("tailscale.com/net/tstun")
+	if err != nil {
+		return "", nil, err
+	}
+	neterrDir, err := modPkgDir("tailscale.com/net/neterror")
+	if err != nil {
+		return "", nil, err
+	}
+	overlay := struct {
+		Replace map[string]string
+	}{
+		Replace: map[string]string{
+			filepath.Join(tstunDir, "wrap_injection_errno.go"): stub,
+			filepath.Join(neterrDir, "neterror_godeep.go"):     r.Path("tools/godeep-overlay/neterror_godeep.go"),
+		},
+	}
+	bs, err := json.Marshal(overlay)
+	if err != nil {
+		return "", nil, err
+	}
+	f, err := os.CreateTemp("", "godeep-overlay-*.json")
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := f.Write(bs); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", nil, err
+	}
+	f.Close()
+	return f.Name(), func() { os.Remove(f.Name()) }, nil
+}
+
 // forkTests are packages godeep wrote inside its forks of other modules
 // (third_party), which go test ./... doesn't reach.
 var forkTests = []string{"gioui.org/cpurender"}
@@ -103,12 +191,26 @@ func init() {
 		if ld == "" {
 			ld = "-s -w -T " + b.textStart + " -R 0x1000"
 		}
+		if sha := gitShortCommit(r.root); sha != "" {
+			ld += " -X godeep/kernel.Commit=" + sha
+		}
 		if r.On("NOGC") {
 			ld += " -X main.noGC=1"
 		}
-		args := []string{"build"}
-		if tags := r.V("GODEEP_TAGS"); tags != "" {
-			args = append(args, "-tags", tags)
+		tags := "tamago"
+		if extra := r.V("GODEEP_TAGS"); extra != "" {
+			tags = extra + ",tamago"
+		}
+		overlay, cleanup, err := r.tsnetOverlay()
+		if err != nil {
+			return err
+		}
+		if cleanup != nil {
+			defer cleanup()
+		}
+		args := []string{"build", "-tags", tags}
+		if overlay != "" {
+			args = append(args, "-overlay", overlay)
 		}
 		args = append(args, "-trimpath", "-ldflags", ld, "-o", r.kernelPath(r.V("BOARD")), "./cmd/godeep")
 		return r.Cmd(r.godeepEnv(), r.V("GODEEP_GO"), args...)
@@ -123,7 +225,12 @@ func init() {
 	})
 
 	add("hosted", "bin/GOOS-GOARCH/godeep for this host", func(r *Run, _ []string) error {
-		return r.Go(nil, "build", "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep")
+		args := []string{"build"}
+		if sha := gitShortCommit(r.root); sha != "" {
+			args = append(args, "-ldflags", "-X godeep/kernel.Commit="+sha)
+		}
+		args = append(args, "-o", hostBin()+"/godeep"+exe(runtime.GOOS), "./cmd/godeep")
+		return r.Go(nil, args...)
 	})
 
 	add("macapp", "run godeep as an ordinary program here (sshd on 127.0.0.1:$SSH_PORT); on macOS also bin/darwin-*/GoDeep.app and godeep.dmg", func(r *Run, _ []string) error {
@@ -246,13 +353,17 @@ func init() {
 		if _, err := os.Stat(src); err != nil {
 			return fmt.Errorf("%s not found: the toolchain source is part of the godeep repo (goos-godeep-goarch-arm64/); is GODEEP_GO_SRC right?", src)
 		}
-		fmt.Fprintln(os.Stderr, "cd", src, "&& ./make.bash")
-		c := r.cmdIn(src, "./make.bash")
+		name, args := "./make.bash", []string(nil)
+		if runtime.GOOS == "windows" {
+			name, args = "cmd", []string{"/c", "make.bat"}
+		}
+		fmt.Fprintln(os.Stderr, "cd", src, "&&", name, strings.Join(args, " "))
+		c := r.cmdIn(src, name, args...)
 		c.Stdout, c.Stderr = io.Discard, os.Stderr
 		if err := c.Run(); err != nil {
 			return err
 		}
-		fmt.Println(filepath.Join(r.V("GODEEP_GO_SRC"), "bin/go") + ": GOOS=godeep GOARCH=arm64 toolchain ready")
+		fmt.Println(filepath.Join(r.V("GODEEP_GO_SRC"), "bin/go"+exe(runtime.GOOS)) + ": GOOS=godeep GOARCH=arm64 toolchain ready")
 		return nil
 	})
 

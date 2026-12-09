@@ -35,11 +35,25 @@ import (
 // Renderer draws frames. Its zero value is ready; keep one per window so
 // its buffers are reused between frames. It is not safe for concurrent use.
 type Renderer struct {
-	reader ops.Reader
-	z      vector.Rasterizer
-	trans  []f32.Affine2D
-	states []f32.Affine2D
-	opac   []float32
+	reader      ops.Reader
+	z           vector.Rasterizer
+	trans       []f32.Affine2D
+	states      []f32.Affine2D
+	opac        []float32
+	rgbaScratch *image.RGBA
+}
+
+func (r *Renderer) scratchRGBA(area image.Rectangle) *image.RGBA {
+	w, h := area.Dx(), area.Dy()
+	need := w * h * 4
+	if r.rgbaScratch == nil || cap(r.rgbaScratch.Pix) < need {
+		r.rgbaScratch = image.NewRGBA(area)
+		return r.rgbaScratch
+	}
+	r.rgbaScratch.Pix = r.rgbaScratch.Pix[:need]
+	r.rgbaScratch.Stride = w * 4
+	r.rgbaScratch.Rect = area
+	return r.rgbaScratch
 }
 
 // clipState is the current clip: a pixel rectangle and, unless the clip is
@@ -311,11 +325,11 @@ func (r *Renderer) paint(dst *image.RGBA, st *state, opacity float32) {
 	case matColor:
 		draw.DrawMask(dst, area, image.NewUniform(st.color), image.Point{}, mask, area.Min, draw.Over)
 	case matGradient:
-		src := image.NewRGBA(area)
+		src := r.scratchRGBA(area)
 		gradient(src, st)
 		draw.DrawMask(dst, area, src, area.Min, mask, area.Min, draw.Over)
 	case matImage:
-		src := image.NewRGBA(area)
+		src := r.scratchRGBA(area)
 		a, b, c, d, e, f := st.t.Elems()
 		s2d := f64.Aff3{float64(a), float64(b), float64(c), float64(d), float64(e), float64(f)}
 		sr := st.img.Rect

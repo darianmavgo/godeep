@@ -859,3 +859,27 @@ public sealed class GoShareEventDto
     [JsonPropertyName("peer")]
     public GoSharePeerDto? Peer { get; set; }
 }
+
+public sealed class GoSharePingResult
+{
+    [JsonPropertyName("reachable")]
+    public bool Reachable { get; set; }
+
+    [JsonPropertyName("peer")]
+    public string Peer { get; set; } = "";
+
+    [JsonPropertyName("addr")]
+    public string? Addr { get; set; }
+
+    [JsonPropertyName("transport")]
+    public string? Transport { get; set; }
+
+    [JsonPropertyName("rtt_ms")]
+    public double RttMs { get; set; }
+
+    [JsonPropertyName("os")]
+    public string? Os { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}

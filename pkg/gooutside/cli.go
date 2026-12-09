@@ -30,6 +30,17 @@ func CLI(args []string) int {
 	sub := args[1]
 	if addr == "usb" {
 		addr = USBAddr
+	} else {
+		host, port := addr, fmt.Sprintf("%d", DefaultPort)
+		if h, p, err := net.SplitHostPort(addr); err == nil {
+			host, port = h, p
+		}
+		if net.ParseIP(host) == nil {
+			if tp, ok := newTailscaleTracker(false, nil).ResolvePeer(host); ok && tp.IP != "" {
+				host = tp.IP
+			}
+		}
+		addr = net.JoinHostPort(host, port)
 	}
 
 	pc, err := net.ListenPacket("udp", ":0")

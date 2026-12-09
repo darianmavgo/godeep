@@ -89,6 +89,7 @@ func NewBoard() kernel.Board {
 				}
 			}
 			if c, err := simplefb.NewConsole(fb, 0); err == nil {
+				c.SetHeader(kernel.Header())
 				// The boot screen (a logo and a progress bar) in place of
 				// the text, unless godeep.verbose asks for the text.
 				if root == nil || !bootArg(root, "godeep.verbose") {

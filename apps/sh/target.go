@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
+	"net/netip"
 	"os"
 	"strings"
 	"time"
 
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
+	"godeep/net/tailscale"
 	"godeep/pkg/gooutside"
 )
 
@@ -49,11 +52,33 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	if env.Net == nil {
 		return errors.New("no network")
 	}
-	n, err := cap.Ready(ctx, env.Net)
-	if err != nil {
-		return err
+	var pc net.PacketConn
+	var err error
+	host, port, _ := net.SplitHostPort(addr)
+	ip, parseErr := netip.ParseAddr(strings.TrimSuffix(host, "."))
+	useTS := parseErr == nil && tailscale.IsTailnetIP(ip)
+	if env.Tailscale != nil && env.Tailscale.Running() {
+		if parseErr != nil {
+			if tsp, ok := env.Tailscale.LookupPeer(host); ok {
+				addr = net.JoinHostPort(tsp.String(), port)
+				useTS = true
+			} else if _, serr := env.Tailscale.Status(ctx); serr == nil {
+				if tsp, ok := env.Tailscale.LookupPeer(host); ok {
+					addr = net.JoinHostPort(tsp.String(), port)
+					useTS = true
+				}
+			}
+		}
 	}
-	pc, err := cap.ListenPacket(ctx, n, "udp", ":0")
+	if useTS && env.Tailscale != nil && env.Tailscale.Running() {
+		pc, err = env.Tailscale.ListenPacket(ctx, "udp", ":0")
+	} else {
+		n, rerr := cap.Ready(ctx, env.Net)
+		if rerr != nil {
+			return rerr
+		}
+		pc, err = cap.ListenPacket(ctx, n, "udp", ":0")
+	}
 	if err != nil {
 		return err
 	}

@@ -27,4 +27,5 @@ var NativeAutorun = []string{
 	"selftest", "enable",
 	"bt",        // Bluetooth status; loads the saved bonds, so bonded mice reconnect
 	"wifi auto", // joins a saved network from godeep.db (wifi_networks); its last line, "==> Wi-Fi: CONNECTED to ..." or "NOT connected", says how it went
+	"tailscale auto",
 }

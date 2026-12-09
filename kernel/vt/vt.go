@@ -206,11 +206,13 @@ func (t *Term) Title() string {
 
 // Screen describes what to draw.
 type Screen struct {
-	Rows     [][]Cell // the visible rows (the live screen, or scrollback when scrolled)
-	Dirty    []bool   // rows changed since the last View
-	CursorX  int
-	CursorY  int
-	CursorOn bool // the cursor is visible (and the view is the live screen)
+	Rows      [][]Cell // the visible rows (the live screen, or scrollback when scrolled)
+	AboveRows [][]Cell // rows immediately above the viewport in history (for frozen table headers)
+	AltScreen bool     // true when displaying the alternate screen buffer (full-screen TUIs)
+	Dirty     []bool   // rows changed since the last View
+	CursorX   int
+	CursorY   int
+	CursorOn  bool // the cursor is visible (and the view is the live screen)
 }
 
 // View calls f with the screen scrolled back by back lines (0: live), with
@@ -226,7 +228,24 @@ func (t *Term) View(back int, f func(Screen)) {
 		rows = append(append([][]Cell(nil), h...), (*t.cur)[:t.rows-min(back, t.rows)]...)
 		rows = rows[:t.rows]
 	}
-	f(Screen{Rows: rows, Dirty: t.dirty, CursorX: min(t.x, t.cols-1), CursorY: t.y, CursorOn: t.cursorOn && back == 0})
+	var above [][]Cell
+	alt := t.cur == &t.alt
+	if !alt {
+		histEnd := len(t.hist) - back
+		if histEnd > 0 {
+			histStart := max(0, histEnd-64)
+			above = t.hist[histStart:histEnd]
+		}
+	}
+	f(Screen{
+		Rows:      rows,
+		AboveRows: above,
+		AltScreen: alt,
+		Dirty:     t.dirty,
+		CursorX:   min(t.x, t.cols-1),
+		CursorY:   t.y,
+		CursorOn:  t.cursorOn && back == 0,
+	})
 	for i := range t.dirty {
 		t.dirty[i] = false
 	}
@@ -237,7 +256,21 @@ func (t *Term) View(back int, f func(Screen)) {
 func (t *Term) Peek(f func(Screen)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	f(Screen{Rows: *t.cur, Dirty: t.dirty, CursorX: min(t.x, t.cols-1), CursorY: t.y, CursorOn: t.cursorOn})
+	var above [][]Cell
+	alt := t.cur == &t.alt
+	if !alt && len(t.hist) > 0 {
+		histStart := max(0, len(t.hist)-64)
+		above = t.hist[histStart:]
+	}
+	f(Screen{
+		Rows:      *t.cur,
+		AboveRows: above,
+		AltScreen: alt,
+		Dirty:     t.dirty,
+		CursorX:   min(t.x, t.cols-1),
+		CursorY:   t.y,
+		CursorOn:  t.cursorOn,
+	})
 }
 
 // Scrollback is how many lines of history the view can go back.

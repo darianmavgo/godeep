@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,6 +16,7 @@ public partial class GoSharePage : UserControl, IGoDeepPage
     private readonly AppModel _app;
     private GoShareStatusResult? _status;
     private bool _configDirty;
+    private readonly Dictionary<string, (string Text, bool Ok)> _pingStatus = new(StringComparer.Ordinal);
 
     public event Action? AddressChanged;
 
@@ -71,7 +74,10 @@ public partial class GoSharePage : UserControl, IGoDeepPage
         TxtHeader.Text = $"GoShare · {st.Name} ({st.Id}) · UDP :{st.ListenPort}";
         if (st.TailscaleRunning && !string.IsNullOrWhiteSpace(st.TailscaleIp))
         {
-            TxtTailscalePill.Text = $"Tailscale: {st.TailscaleIp}";
+            string dnsShort = (st.TailscaleDns ?? "").Split('.', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            TxtTailscalePill.Text = string.IsNullOrWhiteSpace(dnsShort)
+                ? $"Tailscale · {st.TailscaleIp}"
+                : $"Tailscale · {dnsShort} · {st.TailscaleIp}";
             TxtTailscalePill.Foreground = (Brush)FindResource("AccentGreenBrush");
             BorderTailscalePill.BorderBrush = (Brush)FindResource("AccentBrush");
         }
@@ -225,6 +231,15 @@ public partial class GoSharePage : UserControl, IGoDeepPage
                 right.Children.Add(MakePill("trusted", "AccentGreenBrush"));
             }
 
+            var btnPing = new Button
+            {
+                Content = "Ping",
+                Style = (Style)FindResource("SecondaryButton"),
+                Margin = new Thickness(6, 0, 0, 0),
+            };
+            btnPing.Click += async (_, _) => await PingPeerAsync(targetKey);
+            right.Children.Add(btnPing);
+
             var btnSend = new Button
             {
                 Content = "Send Files…",
@@ -254,6 +269,18 @@ public partial class GoSharePage : UserControl, IGoDeepPage
                 Foreground = (Brush)FindResource("TextMutedBrush"),
                 Margin = new Thickness(0, 2, 8, 0),
             });
+            if (_pingStatus.TryGetValue(targetKey, out var pingState))
+            {
+                left.Children.Add(new TextBlock
+                {
+                    Text = pingState.Text,
+                    FontSize = 11,
+                    FontFamily = (FontFamily)FindResource("MonoFont"),
+                    Foreground = (Brush)FindResource(pingState.Ok ? "AccentGreenBrush" : "AccentRedBrush"),
+                    Margin = new Thickness(0, 2, 8, 0),
+                    TextWrapping = TextWrapping.Wrap,
+                });
+            }
             dock.Children.Add(left);
             row.Child = dock;
             PnlPeers.Children.Add(row);
@@ -573,4 +600,51 @@ public partial class GoSharePage : UserControl, IGoDeepPage
         }
         await PickAndSendAsync(target);
     }
+
+    private async Task PingPeerAsync(string target)
+    {
+        var c = _app.Client;
+        if (c is null) return;
+
+        _pingStatus[target] = ("Pinging…", true);
+        if (_status is { } cur) RenderPeers(cur.Peers);
+
+        try
+        {
+            var stream = await c.OpenStreamAsync("exec.run", new ExecParams
+            {
+                Cmd = $"goshare ping --json {QuoteShellArg(target)}",
+            });
+            var buf = new StringBuilder();
+            await foreach (byte[] chunk in stream.ReadDataAsync())
+            {
+                buf.Append(Encoding.UTF8.GetString(chunk));
+            }
+            _ = await stream.ResponseTask;
+
+            string raw = buf.ToString().Trim();
+            var res = string.IsNullOrEmpty(raw) ? null : JsonSerializer.Deserialize<GoSharePingResult>(raw);
+            if (res is null)
+            {
+                _pingStatus[target] = ("Empty ping response", false);
+            }
+            else if (res.Reachable)
+            {
+                _pingStatus[target] = ($"{res.RttMs:F1} ms via {res.Transport} ({res.Addr})", true);
+            }
+            else
+            {
+                _pingStatus[target] = (string.IsNullOrWhiteSpace(res.Error) ? "Unreachable" : res.Error!, false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _pingStatus[target] = (ex.Message, false);
+        }
+
+        if (_status is { } after) RenderPeers(after.Peers);
+    }
+
+    private static string QuoteShellArg(string value) =>
+        "'" + value.Replace("'", "'\\''") + "'";
 }

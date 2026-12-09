@@ -27,6 +27,7 @@ import (
 	"godeep/kernel/prog"
 	"godeep/kernel/tty"
 	"godeep/kernel/vfs"
+	"godeep/net/tailscale"
 	"godeep/pkg/gooutside"
 )
 
@@ -93,6 +94,8 @@ type Env struct {
 	HostIPC func(ctx context.Context, conn net.Conn) error
 	// GoShare is GoOutside's peer-to-peer discovery and file-sharing service.
 	GoShare *gooutside.ShareService
+	// Tailscale is the node's tailnet service when initialized by the kernel.
+	Tailscale *tailscale.Service
 }
 
 // WallClock is the kernel's date source.

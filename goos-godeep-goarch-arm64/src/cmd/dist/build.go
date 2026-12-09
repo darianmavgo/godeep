@@ -461,7 +461,7 @@ func findgoversion() string {
 // (toolchain1 must be built with requiredBootstrapVersion(goModVersion))
 func goModVersion() string {
 	goMod := readfile(pathf("%s/src/go.mod", goroot))
-	m := regexp.MustCompile(`(?m)^go (1.\d+)$`).FindStringSubmatch(goMod)
+	m := regexp.MustCompile(`(?m)^go (1.\d+)\r?$`).FindStringSubmatch(goMod)
 	if m == nil {
 		fatalf("std go.mod does not contain go 1.X")
 	}

@@ -71,6 +71,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -98,8 +99,9 @@ const (
 	FocusConfig    = "focus.config"    // per-target Focus configuration (hosts_file, enforcement, firewall, elevation, dns_flush, firewall_exempt)
 	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
 	GoShareConfig  = "goshare.config"  // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
-	GoShareTrusted = "goshare.trusted" // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
-	DesktopStyles  = "desktop.styles"  // key: style name; value: StyleSheet (a .gss and where it came from)
+	GoShareTrusted  = "goshare.trusted"  // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
+	TailscaleConfig = "tailscale.config" // per-target Tailscale configuration (hostname, auth_key, control_url, auto)
+	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle   = "desktop.style"   // key current: the style name the desktop uses when not given -s
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
@@ -525,6 +527,12 @@ var migrations = []string{
 	CREATE VIEW fonts_usage AS
 		SELECT ns, family, group_concat(style, ', ') AS styles, sum(size) AS bytes, max(updated) AS updated
 		FROM fonts GROUP BY ns, family;`,
+	// 14: Tailscale per-target configuration view (omits auth_key).
+	`DROP VIEW IF EXISTS tailscale_config;
+	CREATE VIEW tailscale_config AS
+		SELECT key, json_extract(value, '$') AS value, updated, target
+		FROM settings_all
+		WHERE ns = 'tailscale.config' AND key <> 'auth_key';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
@@ -536,6 +544,32 @@ type Store struct {
 	file   string
 	target Target
 	schema int // the migrations this build knows; 0: all of them
+}
+
+var writeGen atomic.Uint64
+
+// ChangeToken is a lightweight snapshot of database file metadata and the
+// in-process write generation so periodic pollers skip reopening SQLite when
+// nothing has changed.
+type ChangeToken struct {
+	Gen     uint64
+	Size    int64
+	ModUnix int64
+	Exists  bool
+}
+
+// ChangeToken returns the current ChangeToken for s without opening SQLite.
+func (s *Store) ChangeToken() ChangeToken {
+	tok := ChangeToken{Gen: writeGen.Load()}
+	if s == nil || s.vol == nil {
+		return tok
+	}
+	if fi, err := fs.Stat(s.vol, s.file); err == nil {
+		tok.Exists = true
+		tok.Size = fi.Size()
+		tok.ModUnix = fi.ModTime().UnixNano()
+	}
+	return tok
 }
 
 // Open is the store on vol (GODEEPDATA), for the platform this program
@@ -633,6 +667,9 @@ func (s *Store) tx(ctx context.Context, write bool, fn func(*sqlite3.Conn) error
 	if err := db.Exec("COMMIT"); err != nil {
 		db.Exec("ROLLBACK")
 		return fmt.Errorf("settings: commit: %w", err)
+	}
+	if write {
+		writeGen.Add(1)
 	}
 	return nil
 }

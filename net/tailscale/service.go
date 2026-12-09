@@ -60,6 +60,18 @@ type Peer struct {
 	IPs      []netip.Addr
 	Online   bool
 	OS       string
+	UserID   int64
+	SameUser bool
+}
+
+// WhoIsInfo describes a Tailscale peer identified by remote address.
+type WhoIsInfo struct {
+	NodeName  string
+	DNSName   string
+	Addresses []netip.Prefix
+	UserID    int64
+	LoginName string
+	SameUser  bool
 }
 
 // Status is a snapshot of the local Tailscale node and its peers.
@@ -80,14 +92,16 @@ type PingResult struct {
 	DERP     string
 }
 
-// backend is the platform-specific Tailscale engine (tsnet on !godeep).
+// backend is the platform-specific Tailscale engine (tsnet).
 type backend interface {
 	Up(ctx context.Context, cfg Config, fs *vfs.NS, log io.Writer) error
 	Down() error
 	Status(ctx context.Context) (Status, error)
 	Dial(ctx context.Context, network, addr string) (net.Conn, error)
 	Listen(ctx context.Context, network, addr string) (net.Listener, error)
+	ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error)
 	Ping(ctx context.Context, target string) (PingResult, error)
+	WhoIs(ctx context.Context, remoteAddr string) (WhoIsInfo, error)
 	IPs() (v4, v6 netip.Addr)
 }
 
@@ -252,6 +266,38 @@ func (s *Service) Listen(ctx context.Context, network, addr string) (net.Listene
 		return nil, ErrNotRunning
 	}
 	return b.Listen(ctx, network, addr)
+}
+
+// ListenPacket opens a packet listener on the tailnet (e.g. "udp", ":5640").
+func (s *Service) ListenPacket(ctx context.Context, network, addr string) (net.PacketConn, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return nil, ErrNotRunning
+	}
+	return b.ListenPacket(ctx, network, addr)
+}
+
+// WhoIs identifies a Tailscale peer from its remote ip:port or IP address.
+func (s *Service) WhoIs(ctx context.Context, remoteAddr string) (WhoIsInfo, error) {
+	s.mu.RLock()
+	b := s.b
+	up := s.up
+	s.mu.RUnlock()
+	if !up || b == nil {
+		return WhoIsInfo{}, ErrNotRunning
+	}
+	return b.WhoIs(ctx, remoteAddr)
+}
+
+// HasSavedState reports whether persisted Tailscale node state exists in VFS.
+func (s *Service) HasSavedState() bool {
+	if s == nil {
+		return false
+	}
+	return newVFSStore(s.fs).HasSavedState()
 }
 
 // Ping sends a Tailscale ping to target (IP or peer name).

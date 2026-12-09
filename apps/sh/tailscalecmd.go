@@ -1,101 +1,337 @@
-//go:build !godeep
-
 package sh
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"os/exec"
+	"net/netip"
+	"runtime"
 	"strings"
 	"time"
 
 	"godeep/kernel/cap"
 	"godeep/kernel/proc"
+	"godeep/net/tailscale"
+	"godeep/pkg/settings"
 )
 
 func init() {
 	builtins["tailscale"] = builtin{
-		"tailscale status | ip | ping HOST: the host's tailscaled (status, ip -4). ping sends one UDP packet to HOST:5640, the GoOutside port, from this shell's network",
+		"tailscale up | save | auto | down | status | ip | ping HOST: connect to your tailnet (native tsnet or host fallback)",
 		tailscaleCmd,
 	}
 }
 
 func tailscaleCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: tailscale status | ip | ping HOST")
-	}
-	// Tailscale is optional: without the host's CLI only a ping to a literal
-	// IP works, so say so plainly instead of an exec error.
-	if _, err := exec.LookPath("tailscale"); err != nil && (args[0] != "ping" || len(args) != 2 || net.ParseIP(args[1]) == nil) {
-		return errors.New("tailscale: the tailscale CLI is not installed on this host (optional; brew install tailscale)")
+		return errors.New("usage: tailscale up | save | auto | down | status | ip | ping HOST")
 	}
 	switch args[0] {
+	case "up":
+		return tailscaleUpCmd(ctx, env, args[1:])
+	case "save":
+		return tailscaleSaveCmd(ctx, env, args[1:])
+	case "auto":
+		if len(args) != 1 {
+			return errors.New("usage: tailscale auto")
+		}
+		return tailscaleAutoCmd(ctx, env)
+	case "down":
+		if len(args) != 1 {
+			return errors.New("usage: tailscale down")
+		}
+		if env.Tailscale == nil || !env.Tailscale.Running() {
+			fmt.Fprintln(env.out(), "tailscale: not running")
+			return nil
+		}
+		return env.Tailscale.Down()
 	case "status":
-		return runTailscale(ctx, env, "status")
+		if env.Tailscale != nil && env.Tailscale.Running() {
+			st, err := env.Tailscale.Status(ctx)
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(env.out(), tailscale.FormatStatus(st))
+			return nil
+		}
+		return runHostTailscaleStatus(ctx, env)
 	case "ip":
-		return runTailscale(ctx, env, "ip", "-4")
+		if env.Tailscale != nil && env.Tailscale.Running() {
+			v4, v6, ok := env.Tailscale.IPs()
+			if !ok {
+				return tailscale.ErrNotRunning
+			}
+			if v4.IsValid() {
+				fmt.Fprintln(env.out(), v4)
+			}
+			if v6.IsValid() {
+				fmt.Fprintln(env.out(), v6)
+			}
+			return nil
+		}
+		return runHostTailscaleIP(ctx, env)
 	case "ping":
 		if len(args) != 2 {
 			return errors.New("usage: tailscale ping HOST")
 		}
+		if env.Tailscale != nil && env.Tailscale.Running() {
+			res, err := env.Tailscale.Ping(ctx, args[1])
+			if err != nil {
+				return err
+			}
+			mode := "direct"
+			if !res.Direct {
+				mode = "derp:" + res.DERP
+			}
+			fmt.Fprintf(env.out(), "pong from %s (%s) in %s (%s)\n", res.NodeName, res.IP, res.Latency.Round(time.Millisecond), mode)
+			return nil
+		}
 		return tailscalePing(ctx, env, args[1])
 	default:
-		return fmt.Errorf("tailscale: unsupported %q (status, ip, ping)", args[0])
+		return fmt.Errorf("tailscale: unsupported %q (up, save, auto, down, status, ip, ping)", args[0])
 	}
 }
 
-func runTailscale(ctx context.Context, env Env, args ...string) error {
-	cmd := exec.CommandContext(ctx, "tailscale", args...)
-	cmd.Stdout = env.out()
-	cmd.Stderr = env.out()
-	return cmd.Run()
+type tailscaleSavedConfig struct {
+	Hostname   string
+	AuthKey    string
+	ControlURL string
+	Auto       string
 }
 
-// tailscalePing resolves host to a Tailscale IPv4 address and writes one UDP
-// datagram to port 5640. A timeout or refusal still means the packet left
-// this process; the error text says which.
-func tailscalePing(ctx context.Context, env Env, host string) error {
-	ip := host
-	if net.ParseIP(host) == nil {
-		out, err := exec.CommandContext(ctx, "tailscale", "ip", "-4", host).Output()
-		if err != nil {
-			return fmt.Errorf("tailscale ip %s: %w", host, err)
+func loadTailscaleConfig(ctx context.Context, env Env) (tailscaleSavedConfig, error) {
+	var cfg tailscaleSavedConfig
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return cfg, err
+	}
+	st := settings.Open(vol)
+	_, _ = st.Get(ctx, settings.TailscaleConfig, "hostname", &cfg.Hostname)
+	_, _ = st.Get(ctx, settings.TailscaleConfig, "auth_key", &cfg.AuthKey)
+	_, _ = st.Get(ctx, settings.TailscaleConfig, "control_url", &cfg.ControlURL)
+	_, _ = st.Get(ctx, settings.TailscaleConfig, "auto", &cfg.Auto)
+	return cfg, nil
+}
+
+func parseTailscaleFlags(args []string) (tailscaleSavedConfig, bool, bool, error) {
+	var cfg tailscaleSavedConfig
+	var autoSet, ephemeral bool
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		nextVal := func(name string) (string, error) {
+			if i+1 >= len(args) {
+				return "", fmt.Errorf("%s requires a value", name)
+			}
+			i++
+			return args[i], nil
 		}
-		ip = strings.TrimSpace(string(out))
-		ip, _, _ = strings.Cut(ip, "\n")
-		if net.ParseIP(ip) == nil {
-			return fmt.Errorf("tailscale ip %s: %q", host, ip)
+		switch {
+		case arg == "--hostname" || arg == "-hostname":
+			v, err := nextVal(arg)
+			if err != nil {
+				return cfg, autoSet, ephemeral, err
+			}
+			cfg.Hostname = v
+		case strings.HasPrefix(arg, "--hostname="):
+			cfg.Hostname = strings.TrimPrefix(arg, "--hostname=")
+		case arg == "--authkey" || arg == "-authkey":
+			v, err := nextVal(arg)
+			if err != nil {
+				return cfg, autoSet, ephemeral, err
+			}
+			cfg.AuthKey = v
+		case strings.HasPrefix(arg, "--authkey="):
+			cfg.AuthKey = strings.TrimPrefix(arg, "--authkey=")
+		case arg == "--control" || arg == "-control":
+			v, err := nextVal(arg)
+			if err != nil {
+				return cfg, autoSet, ephemeral, err
+			}
+			cfg.ControlURL = v
+		case strings.HasPrefix(arg, "--control="):
+			cfg.ControlURL = strings.TrimPrefix(arg, "--control=")
+		case arg == "--ephemeral":
+			ephemeral = true
+		case arg == "--auto":
+			cfg.Auto = "true"
+			autoSet = true
+		case strings.HasPrefix(arg, "--auto="):
+			cfg.Auto = strings.TrimPrefix(arg, "--auto=")
+			autoSet = true
+		default:
+			return cfg, autoSet, ephemeral, fmt.Errorf("tailscale: unknown flag %q", arg)
 		}
 	}
-	if env.Net == nil {
-		return errors.New("no network")
+	return cfg, autoSet, ephemeral, nil
+}
+
+func tailscaleUpCmd(ctx context.Context, env Env, args []string) error {
+	if env.Tailscale == nil {
+		return errors.New("tailscale: service is not initialized (no network)")
 	}
-	n, err := cap.Ready(ctx, env.Net)
-	if err != nil {
-		return err
-	}
-	pc, err := cap.ListenPacket(ctx, n, "udp", ":0")
-	if err != nil {
-		return err
-	}
-	defer pc.Close()
-	dst, err := net.ResolveUDPAddr("udp", net.JoinHostPort(ip, "5640"))
-	if err != nil {
-		return err
-	}
-	if _, err := pc.WriteTo([]byte("godeep"), dst); err != nil {
-		return fmt.Errorf("udp %s:5640: %w", ip, err)
-	}
-	_ = pc.SetReadDeadline(time.Now().Add(2 * time.Second))
-	buf := make([]byte, 64)
-	_, from, err := pc.ReadFrom(buf)
-	out := env.out()
-	if err != nil {
-		fmt.Fprintf(out, "udp %s:5640 from %s: probe sent, no reply (%v)\n", ip, pc.LocalAddr(), err)
+	if env.Tailscale.Running() {
+		v4, _, _ := env.Tailscale.IPs()
+		fmt.Fprintf(env.out(), "tailscale: already running (%s)\n", v4)
 		return nil
 	}
-	fmt.Fprintf(out, "udp %s:5640 from %s: reply from %s\n", ip, pc.LocalAddr(), from)
+	flags, _, ephemeral, err := parseTailscaleFlags(args)
+	if err != nil {
+		return err
+	}
+	saved, _ := loadTailscaleConfig(ctx, env)
+	hostname := firstNonEmpty(flags.Hostname, saved.Hostname, defaultTailscaleHostname())
+	authKey := firstNonEmpty(flags.AuthKey, saved.AuthKey)
+	controlURL := firstNonEmpty(flags.ControlURL, saved.ControlURL)
+
+	if env.Net != nil {
+		rctx, rcancel := context.WithTimeout(ctx, 15*time.Second)
+		_, rerr := cap.Ready(rctx, env.Net)
+		rcancel()
+		if rerr != nil {
+			return fmt.Errorf("tailscale: network not ready: %w", rerr)
+		}
+	}
+
+	out := env.out()
+	fmt.Fprintf(out, "tailscale: connecting as %q...\n", hostname)
+	uctx, ucancel := context.WithTimeout(ctx, 60*time.Second)
+	defer ucancel()
+	err = env.Tailscale.Up(uctx, tailscale.Config{
+		Hostname:   hostname,
+		AuthKey:    authKey,
+		ControlURL: controlURL,
+		Ephemeral:  ephemeral,
+		Logf: func(format string, a ...any) {
+			msg := fmt.Sprintf(format, a...)
+			if strings.Contains(msg, "login.tailscale.com") || strings.Contains(msg, "http") || strings.Contains(msg, "AuthURL") {
+				fmt.Fprintf(out, "tailscale: %s\n", msg)
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	v4, v6, _ := env.Tailscale.IPs()
+	var ips []netip.Addr
+	if v4.IsValid() {
+		ips = append(ips, v4)
+	}
+	if v6.IsValid() {
+		ips = append(ips, v6)
+	}
+	fmt.Fprintf(out, "tailscale: connected as %s (%v)\n", hostname, ips)
 	return nil
+}
+
+func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
+	flags, autoSet, _, err := parseTailscaleFlags(args)
+	if err != nil {
+		return err
+	}
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return err
+	}
+	st := settings.Open(vol)
+	if flags.Hostname != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "hostname", flags.Hostname); err != nil {
+			return err
+		}
+	}
+	if flags.AuthKey != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "auth_key", flags.AuthKey); err != nil {
+			return err
+		}
+	}
+	if flags.ControlURL != "" {
+		if err := st.Put(ctx, settings.TailscaleConfig, "control_url", flags.ControlURL); err != nil {
+			return err
+		}
+	}
+	if autoSet {
+		if err := st.Put(ctx, settings.TailscaleConfig, "auto", flags.Auto); err != nil {
+			return err
+		}
+	} else {
+		var cur string
+		if ok, err := st.Get(ctx, settings.TailscaleConfig, "auto", &cur); err != nil || !ok || cur == "" {
+			if err := st.Put(ctx, settings.TailscaleConfig, "auto", "true"); err != nil {
+				return err
+			}
+		}
+	}
+	fmt.Fprintf(env.out(), "saved Tailscale config in %s (tailscale_config); tailscale auto joins at boot\n", savedNetworks)
+	return nil
+}
+
+func tailscaleAutoCmd(ctx context.Context, env Env) error {
+	out := env.out()
+	if env.Tailscale == nil {
+		fmt.Fprintln(out, "==> Tailscale: skipped (no tailscale service)")
+		return nil
+	}
+	if env.Tailscale.Running() {
+		v4, _, _ := env.Tailscale.IPs()
+		fmt.Fprintf(out, "==> Tailscale: CONNECTED (%s)\n", v4)
+		return nil
+	}
+	saved, err := loadTailscaleConfig(ctx, env)
+	hasState := env.Tailscale.HasSavedState()
+	if saved.Auto == "false" {
+		fmt.Fprintln(out, "==> Tailscale: skipped (auto=false)")
+		return nil
+	}
+	shouldStart := saved.Auto == "true"
+	if !shouldStart && runtime.GOOS == "godeep" {
+		shouldStart = saved.AuthKey != "" || hasState
+	}
+	if !shouldStart {
+		reason := "not configured (run: tailscale save --hostname godeep-mac --authkey tskey-...)"
+		if err != nil && !hasState {
+			reason = "not configured (no saved config/state)"
+		}
+		fmt.Fprintf(out, "==> Tailscale: %s\n", reason)
+		return nil
+	}
+
+	hostname := firstNonEmpty(saved.Hostname, defaultTailscaleHostname())
+	if env.Net != nil {
+		rctx, rcancel := context.WithTimeout(ctx, 15*time.Second)
+		_, rerr := cap.Ready(rctx, env.Net)
+		rcancel()
+		if rerr != nil {
+			fmt.Fprintf(out, "==> Tailscale: NOT connected (network not ready: %v)\n", rerr)
+			return rerr
+		}
+	}
+
+	uctx, ucancel := context.WithTimeout(ctx, 45*time.Second)
+	defer ucancel()
+	if err := env.Tailscale.Up(uctx, tailscale.Config{
+		Hostname:   hostname,
+		AuthKey:    saved.AuthKey,
+		ControlURL: saved.ControlURL,
+	}); err != nil {
+		fmt.Fprintf(out, "==> Tailscale: NOT connected (%v)\n", err)
+		return err
+	}
+	v4, _, _ := env.Tailscale.IPs()
+	fmt.Fprintf(out, "==> Tailscale: CONNECTED as %s (%s)\n", hostname, v4)
+	return nil
+}
+
+func defaultTailscaleHostname() string {
+	if runtime.GOOS == "godeep" {
+		return "godeep-mac"
+	}
+	return "godeep-hosted"
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

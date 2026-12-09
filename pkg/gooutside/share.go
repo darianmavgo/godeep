@@ -136,9 +136,21 @@ type ShareOptions struct {
 	ListenPort       int // 0 = SharePort (5644); <0 = ephemeral :0
 	DiscoveryPort    int // 0 = DiscoveryPort (5645); <0 = disabled
 	DisableTailscale bool
+	Tailscale        TailscaleProvider
 	AcceptTimeout    time.Duration
 	Router           *Router
 	OnDesktop        func(ctx context.Context, peer PeerInfo, st Stream) error
+}
+
+// PingPeerResult is returned by ShareService.PingPeer.
+type PingPeerResult struct {
+	Reachable bool    `json:"reachable"`
+	Peer      string  `json:"peer"`
+	Addr      string  `json:"addr,omitempty"`
+	Transport string  `json:"transport,omitempty"`
+	RTTMs     float64 `json:"rtt_ms,omitempty"`
+	OS        string  `json:"os,omitempty"`
+	Error     string  `json:"error,omitempty"`
 }
 
 type pendingOffer struct {
@@ -161,6 +173,7 @@ type ShareService struct {
 	opts   ShareOptions
 	spawn  SpawnFunc
 	id     Identity
+	tsProv TailscaleProvider
 	ts     *tailscaleTracker
 	router *Router
 
@@ -235,16 +248,17 @@ func NewShareService(ctx context.Context, opts ShareOptions) (*ShareService, err
 		inbox = DefaultInbox
 	}
 
-	ts := newTailscaleTracker(opts.DisableTailscale)
+	ts := newTailscaleTracker(opts.DisableTailscale, opts.Tailscale)
 	router := opts.Router
 	if router == nil {
-		router = NewDefaultRouter(opts.Net, opts.Spawn, ts.LookupIP)
+		router = NewDefaultRouterWith(opts.Net, opts.Spawn, ts.LookupIP, opts.Tailscale)
 	}
 
 	s := &ShareService{
 		opts:               opts,
 		spawn:              opts.Spawn,
 		id:                 id,
+		tsProv:             opts.Tailscale,
 		ts:                 ts,
 		router:             router,
 		deviceName:         devName,
@@ -358,6 +372,12 @@ func (s *ShareService) Run(ctx context.Context) error {
 		_ = s.ts.Snapshot(tctx, true)
 	})
 
+	if s.tsProv != nil && s.tsProv.UsesEmbeddedStack() && !s.opts.DisableTailscale {
+		s.spawn(func(tsCtx context.Context) {
+			s.serveTailscaleLoop(tsCtx, prefPort, handlers)
+		})
+	}
+
 	return ServeWithConfig(ctx, pc, ServerConfig{
 		TLSConfig:          tlsCfg,
 		MaxIncomingStreams: 32,
@@ -365,6 +385,128 @@ func (s *ShareService) Run(ctx context.Context) error {
 		TransportName:      "lan-quic",
 		TailscaleLookup:    s.ts.LookupIP,
 	}, handlers)
+}
+
+func (s *ShareService) serveTailscaleLoop(ctx context.Context, prefPort int, handlers Handlers) {
+	tsPort := SharePort
+	if prefPort > 0 {
+		tsPort = prefPort
+	}
+	for ctx.Err() == nil {
+		if err := s.tsProv.WaitUp(ctx); err != nil {
+			return
+		}
+		_ = s.ts.Snapshot(ctx, true)
+		tlsCfg, err := ShareServerTLSConfig(s.id)
+		if err != nil {
+			return
+		}
+		tpc, err := s.tsProv.ListenPacket(ctx, "udp", fmt.Sprintf(":%d", tsPort))
+		if err != nil && tsPort != 0 {
+			tpc, err = s.tsProv.ListenPacket(ctx, "udp", ":0")
+		}
+		if err != nil {
+			if s.opts.Logf != nil {
+				s.opts.Logf("gooutside/share/tailscale: listen udp :%d: %v", tsPort, err)
+			}
+			select {
+			case <-time.After(2 * time.Second):
+			case <-ctx.Done():
+				return
+			}
+			continue
+		}
+		if tln, lerr := s.tsProv.Listen(ctx, "tcp", fmt.Sprintf(":%d", tsPort)); lerr == nil {
+			s.spawn(func(tctx context.Context) {
+				_ = ServeTLS(tctx, tln, tlsCfg, s.spawn, handlers, s.ts.LookupIP)
+			})
+		}
+		if s.opts.Logf != nil {
+			s.opts.Logf("gooutside/share/tailscale: listening on udp %s (tailscale-quic)", tpc.LocalAddr())
+		}
+		_ = ServeWithConfig(ctx, tpc, ServerConfig{
+			TLSConfig:          tlsCfg,
+			MaxIncomingStreams: 32,
+			Spawn:              s.spawn,
+			TransportName:      "tailscale-quic",
+			TailscaleLookup:    s.ts.LookupIP,
+		}, handlers)
+		_ = tpc.Close()
+		if s.tsProv.Running() {
+			select {
+			case <-time.After(2 * time.Second):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+}
+
+// PingPeer measures GoOutside/GoShare QUIC Hello latency to target (LAN or Tailscale).
+func (s *ShareService) PingPeer(ctx context.Context, target string) PingPeerResult {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return PingPeerResult{Peer: target, Error: "peer required"}
+	}
+	dialTarget, peerRec := s.resolveSendTarget(ctx, target)
+	dialTarget.ClientConfig.ClientKey = s.id.Priv
+	dialTarget.TailscaleLookup = s.ts.LookupIP
+	dialTarget.Tailscale = s.tsProv
+
+	peerLabel := peerRec.Name
+	if peerLabel == "" {
+		peerLabel = target
+	}
+
+	pctx, pcancel := context.WithTimeout(ctx, 8*time.Second)
+	defer pcancel()
+
+	start := time.Now()
+	cl, chosenTransport, err := s.router.DialAuto(pctx, dialTarget)
+	if err != nil {
+		res := PingPeerResult{
+			Reachable: false,
+			Peer:      peerLabel,
+			Addr:      dialTarget.Address,
+			Error:     err.Error(),
+		}
+		if s.tsProv != nil && s.tsProv.Running() && dialTarget.OnTailnet {
+			if lat, direct, derp, perr := s.tsProv.Ping(pctx, target); perr == nil {
+				mode := "direct"
+				if !direct && derp != "" {
+					mode = "derp:" + derp
+				}
+				res.Error = fmt.Sprintf("%s (tailscale ICMP ping ok: %.1f ms %s)", err, float64(lat.Microseconds())/1000.0, mode)
+			}
+		}
+		return res
+	}
+	defer cl.Close()
+
+	hi, herr := cl.Hello(pctx)
+	rtt := float64(time.Since(start).Microseconds()) / 1000.0
+	if herr != nil {
+		return PingPeerResult{
+			Reachable: false,
+			Peer:      peerLabel,
+			Addr:      dialTarget.Address,
+			Transport: chosenTransport,
+			RTTMs:     rtt,
+			Error:     herr.Error(),
+		}
+	}
+	remoteOS := hi.OS
+	if remoteOS == "" {
+		remoteOS = peerRec.OS
+	}
+	return PingPeerResult{
+		Reachable: true,
+		Peer:      peerLabel,
+		Addr:      dialTarget.Address,
+		Transport: chosenTransport,
+		RTTMs:     rtt,
+		OS:        remoteOS,
+	}
 }
 
 func (s *ShareService) selfBeacon() Beacon {
@@ -795,6 +937,7 @@ func (s *ShareService) SendFiles(ctx context.Context, target string, paths []str
 	dialTarget, peerRec := s.resolveSendTarget(ctx, target)
 	dialTarget.ClientConfig.ClientKey = s.id.Priv
 	dialTarget.TailscaleLookup = s.ts.LookupIP
+	dialTarget.Tailscale = s.tsProv
 
 	dctx, dcancel := context.WithTimeout(ctx, 15*time.Second)
 	cl, chosenTransport, err := s.router.DialAuto(dctx, dialTarget)

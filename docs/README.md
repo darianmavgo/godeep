@@ -67,6 +67,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/GUIProgress.md`](os/GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
 | [`os/StyleSheets.md`](os/StyleSheets.md) | Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`, `tools/omarchystyle`) |
 | [`os/gofar.md`](os/gofar.md) | GoFar, the pure-Go web browser |
+| [`capability3d/WebGLViewerRoadmap.md`](capability3d/WebGLViewerRoadmap.md) | Milestones from GoDeep today (2026-12-09) to viewing `godeep_capability_3d.html` in GoFar (Software WebGL ES 2.0 & AGX/DCP hardware acceleration) |
 | [`os/architecture.md`](os/architecture.md) | The original Phase-0 design, with a status note |
 
 ## Assessments (background reading) — `docs/research/`

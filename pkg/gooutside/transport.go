@@ -93,6 +93,9 @@ type Target struct {
 	ClientConfig     ClientConfig
 	// Optional Tailscale metadata lookup used by DialAuto and incoming verification.
 	TailscaleLookup func(ip netip.Addr) (TailscalePeer, bool)
+	// Optional TailscaleProvider used on embedded-stack OSes (GOOS=godeep) to
+	// route QUIC over the in-process Tailscale netstack.
+	Tailscale TailscaleProvider
 }
 
 // Transport dials a Target and returns an encrypted multiplexed Session.
@@ -123,10 +126,16 @@ func NewRouter(transports ...Transport) *Router {
 // NewDefaultRouter registers GoOutside's built-in transports:
 // usb-quic, tailscale-quic, lan-quic, and https (TLS 1.3 over TCP fallback).
 func NewDefaultRouter(netCap cap.Net, spawn SpawnFunc, lookup func(netip.Addr) (TailscalePeer, bool)) *Router {
+	return NewDefaultRouterWith(netCap, spawn, lookup, nil)
+}
+
+// NewDefaultRouterWith registers GoOutside's built-in transports wired with an
+// optional TailscaleProvider for dialing Tailscale peers over tsnet.
+func NewDefaultRouterWith(netCap cap.Net, spawn SpawnFunc, lookup func(netip.Addr) (TailscalePeer, bool), ts TailscaleProvider) *Router {
 	return NewRouter(
-		&QUICTransport{name: "usb-quic", netCap: netCap, tailscaleLookup: lookup},
-		&QUICTransport{name: "tailscale-quic", netCap: netCap, tailscaleLookup: lookup},
-		&QUICTransport{name: "lan-quic", netCap: netCap, tailscaleLookup: lookup},
+		&QUICTransport{name: "usb-quic", netCap: netCap, tailscaleLookup: lookup, tailscale: ts},
+		&QUICTransport{name: "tailscale-quic", netCap: netCap, tailscaleLookup: lookup, tailscale: ts},
+		&QUICTransport{name: "lan-quic", netCap: netCap, tailscaleLookup: lookup, tailscale: ts},
 		&TLSTransport{netCap: netCap, spawn: spawn, tailscaleLookup: lookup},
 	)
 }
@@ -305,6 +314,7 @@ type QUICTransport struct {
 	name            string
 	netCap          cap.Net
 	tailscaleLookup func(netip.Addr) (TailscalePeer, bool)
+	tailscale       TailscaleProvider
 }
 
 func (q *QUICTransport) Name() string { return q.name }
@@ -341,25 +351,51 @@ func (q *QUICTransport) Score(target Target) int {
 
 func (q *QUICTransport) Dial(ctx context.Context, target Target) (Session, error) {
 	addr := normalizeTargetAddr(target.Address, target.Port, SharePort)
+	ts := target.Tailscale
+	if ts == nil {
+		ts = q.tailscale
+	}
+	host, port, _ := net.SplitHostPort(addr)
+	ip, parseErr := netip.ParseAddr(strings.TrimSuffix(host, "."))
+	isTS := target.OnTailnet || strings.HasSuffix(strings.ToLower(host), ".ts.net") || (parseErr == nil && isTailscaleAddr(ip.Unmap()))
+	if ts != nil && ts.Running() && parseErr != nil {
+		want := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+		snap := ts.Snapshot(ctx)
+		for _, p := range snap.Peers {
+			dns := strings.TrimSuffix(strings.ToLower(p.DNSName), ".")
+			short, _, _ := strings.Cut(dns, ".")
+			if (strings.ToLower(p.HostName) == want || dns == want || (short != "" && short == want)) && p.IP != "" {
+				addr = net.JoinHostPort(p.IP, port)
+				isTS = true
+				break
+			}
+		}
+	}
+
 	udpAddr, err := net.ResolveUDPAddr("udp", addr)
 	if err != nil {
 		return nil, err
 	}
+	if uaIP, ok := netip.AddrFromSlice(udpAddr.IP); ok && isTailscaleAddr(uaIP.Unmap()) {
+		isTS = true
+	}
+
 	var pc net.PacketConn
-	if q.netCap != nil {
-		n, err := cap.Ready(ctx, q.netCap)
-		if err != nil {
-			return nil, err
+	switch {
+	case isTS && ts != nil && ts.UsesEmbeddedStack() && ts.Running():
+		// Use context.Background() so post-handshake dialCtx cancel does not close the active QUIC socket.
+		pc, err = ts.ListenPacket(context.Background(), "udp", ":0")
+	case q.netCap != nil:
+		n, rerr := cap.Ready(ctx, q.netCap)
+		if rerr != nil {
+			return nil, rerr
 		}
-		pc, err = cap.ListenPacket(ctx, n, "udp4", "0.0.0.0:0")
-		if err != nil {
-			return nil, err
-		}
-	} else {
+		pc, err = cap.ListenPacket(context.Background(), n, "udp4", "0.0.0.0:0")
+	default:
 		pc, err = net.ListenPacket("udp4", "0.0.0.0:0")
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	tlsCfg, err := ClientTLSConfigWith(target.ClientConfig)
 	if err != nil {

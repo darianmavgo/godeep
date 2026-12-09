@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"strings"
 	"sync"
 
 	"godeep/kernel/vfs"
@@ -82,6 +83,7 @@ func (s *vfsStore) Write(key string, bs []byte) error {
 		if !ok {
 			continue
 		}
+		_ = w.Mkdir("tailscale")
 		if err := w.WriteFile(rel, bs); err == nil {
 			return nil
 		} else {
@@ -92,4 +94,28 @@ func (s *vfsStore) Write(key string, bs []byte) error {
 		return lastErr
 	}
 	return errors.New("no writable volume for tailscale state")
+}
+
+// HasSavedState reports whether persistent Tailscale state exists on GODEEPDATA.
+func (s *vfsStore) HasSavedState() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.ns == nil {
+		return len(s.mem) > 0
+	}
+	v, err := s.ns.Open(context.Background(), "GODEEPDATA")
+	if err != nil {
+		return false
+	}
+	entries, err := fs.ReadDir(v, "tailscale")
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".state") {
+			return true
+		}
+	}
+	return false
 }

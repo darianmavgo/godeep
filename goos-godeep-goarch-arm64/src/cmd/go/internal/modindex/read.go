@@ -131,6 +131,9 @@ var (
 // using the index, for instance because the index is disabled, or the package
 // is not in a module.
 func GetPackage(modroot, pkgdir string) (*IndexPackage, error) {
+	if _, replaced := fsys.DirContainsReplacement(pkgdir); replaced {
+		return nil, ErrNotIndexed
+	}
 	mi, err := GetModule(modroot)
 	if err == nil {
 		return mi.Package(relPath(pkgdir, modroot)), nil

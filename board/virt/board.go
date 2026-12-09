@@ -255,6 +255,7 @@ func framebuffer(nodes []dev.Node, a *dma.Allocator) (*simplefb.Console, *xnufb.
 		if err != nil {
 			return nil, nil, "framebuffer: " + err.Error()
 		}
+		c.SetHeader(kernel.Header())
 		return c, xfb, note
 	}
 	return nil, nil, ""

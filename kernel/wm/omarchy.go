@@ -632,21 +632,15 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		textY = (th.TopBarH - f.Height) / 2
 	}
 
-	// Left: the godeep logo + label (the menu badge).
+	// Left: the godeep logo (the menu badge).
 	x := 10 * s
 	iconS := th.TopBarH - 6*s
 	iconY := (th.TopBarH - iconS) / 2
 	if logo := m.barLogo(iconS); logo != nil {
 		gpu.DrawImage(m.screen, image.Pt(x, iconY), logo, r)
 	}
-	badge := "Mavgo"
-	badgeW := len(badge) * 8 * s
-	if f != nil {
-		badgeW = f.Width(badge)
-	}
-	m.barMenuRect = image.Rect(x-4*s, 2*s, x+iconS+6*s+badgeW+6*s, th.TopBarH-2*s)
-	m.drawBarText(x+iconS+6*s, textY, badge, th.BarAccent, r)
-	x += iconS + 6*s + badgeW + 14*s
+	m.barMenuRect = image.Rect(x-4*s, 2*s, x+iconS+4*s, th.TopBarH-2*s)
+	x += iconS + 12*s
 
 	// Workspace pills 1..10.
 	occupied := [11]bool{}

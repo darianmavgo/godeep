@@ -36,6 +36,7 @@ import (
 	"gvisor.dev/gvisor/pkg/tcpip/transport/icmp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
 	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+	"gvisor.dev/gvisor/pkg/waiter"
 )
 
 // NIC is the device the stack runs on.
@@ -119,6 +120,7 @@ func (st *Stack) Configure(cfg Config, source string) error {
 	}
 	st.s.SetRouteTable(routes)
 	st.cfg, st.source = cfg, source
+	st.installStdNetLocked(cfg)
 	return nil
 }
 
@@ -307,10 +309,17 @@ func (st *Stack) ListenPacket(ctx context.Context, network, addr string) (net.Pa
 	if err != nil {
 		return nil, err
 	}
-	c, err := gonet.DialUDP(st.s, &fa, nil, ipv4.ProtocolNumber)
-	if err != nil {
-		return nil, err
+	var wq waiter.Queue
+	ep, tcperr := st.s.NewEndpoint(udp.ProtocolNumber, ipv4.ProtocolNumber, &wq)
+	if tcperr != nil {
+		return nil, fmt.Errorf("listen %s %s: %s", network, addr, tcperr)
 	}
+	ep.SocketOptions().SetBroadcast(true)
+	if tcperr := ep.Bind(fa); tcperr != nil {
+		ep.Close()
+		return nil, fmt.Errorf("bind %s %s: %s", network, addr, tcperr)
+	}
+	c := gonet.NewUDPConn(&wq, ep)
 	context.AfterFunc(ctx, func() { c.Close() })
 	return c, nil
 }

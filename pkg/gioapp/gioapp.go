@@ -66,6 +66,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		frame(gtx)
 		router.Frame(&ops)
+		tr.imeSel = router.EditorState().Selection.Range
 		r.Render(buf, &ops)
 		toBGRX(w.Pix(), w.Stride(), buf, b)
 		// Gio asks for the next frame (an animation, a blinking caret).

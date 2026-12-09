@@ -28,3 +28,25 @@ Instead of maintaining separate protocols per link, GoOutside separates stream m
 - `StreamShare` (`8`): Offer -> Approval/Trust Decision -> streaming file bytes + trailing 32-byte SHA-256 -> Receipt.
 - `StreamHello` (`9`): Identity, OS, transport, and capability advertisement.
 - `StreamDesktop` (`10`): Persistent bidirectional remote desktop protocol (`desktop.go`) with `DesktopConfig` (HiDPI scale, FPS, codec negotiation), ack-paced `DesktopFrame` delivery (`< 2` frames in flight to eliminate bufferbloat), full `DesktopInput` events, and QUIC datagrams enabled (`EnableDatagrams: true`) for low-latency pointer motion.
+
+## 4. Windows 11 Dev Station <-> GoDeep Native over Tailscale
+
+On bare-metal `GOOS=godeep GOARCH=arm64` (`board/applem1`, `board/virt`), GoDeep embeds `tailscale.com/tsnet` (`net/tailscale`) directly over `net/netstack`:
+
+1. `net/netstack.Stack.Configure` registers `InstallStdNet()` (`net/netstack/stdnet_godeep.go`), wiring Go stdlib's `net.SocketFunc`, `net.SetDefaultNS`, `net.InterfaceTableFunc`, and `net.InterfaceAddrTableFunc`, plus enabling UDP broadcast on `ListenPacket`.
+2. Tailscale node state is persisted in `GODEEPDATA:/tailscale/*.state` and node settings (`hostname`, `auth_key`, `control_url`, `auto`) in `GODEEPDATA:/godeep/godeep.db` (`tailscale_config`, `settings.TailscaleConfig`).
+3. Both GoOutside admin (`udp :5640`) and GoShare (`udp :5644` + TLS fallback) bind listeners on the active Tailscale `tsnet` stack alongside their LAN listeners (`kernel/gooutside.go`, `pkg/gooutside/share.go`).
+4. On Windows 11, `godeep-hosted` (`GoDeep.UI.exe`) automatically uses the host Tailscale daemon and displays Tailscale status, a per-peer **Ping** button (`goshare ping --json`), and one-click file transfers on the **GoShare** page.
+
+### Quick setup (Mac <-> Windows 11)
+1. On GoDeep Native (once Wi-Fi/DHCP is up), save credentials to `godeep.db`:
+   ```sh
+   tailscale save --hostname godeep-mac --authkey tskey-auth-... --auto
+   tailscale up
+   ```
+   On subsequent boots, `NativeAutorun` runs `tailscale auto` automatically right after `wifi auto`.
+2. From Windows 11 (host Tailscale running):
+   - In `GoDeep.UI.exe` -> **GoShare**, click **Ping** or **Send Files…** on `godeep-mac`.
+   - From shell/CLI: `goshare ping godeep-mac`, `goshare send godeep-mac photo.jpg`, or `godeep-hosted gooutside godeep-mac exec dmesg`.
+
+> **Native test status:** Compiled for `GOOS=godeep GOARCH=arm64` and host-tested on Windows 11; not yet booted on native Mac hardware.

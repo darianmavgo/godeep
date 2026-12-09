@@ -31,14 +31,13 @@ func Main() {
 }
 
 func run(goBin, out string) error {
-	env := append(os.Environ(), "GOOS=godeep", "GOARCH=arm64", "GO111MODULE=off")
-	rootCmd := exec.Command(goBin, "env", "GOROOT")
-	rootCmd.Env = env
-	rootOut, err := rootCmd.Output()
+	absBin, err := filepath.Abs(goBin)
 	if err != nil {
-		return cmdErr(goBin, err)
+		return err
 	}
-	srcRoot := filepath.Join(strings.TrimSpace(string(rootOut)), "src")
+	goroot := filepath.Dir(filepath.Dir(absBin))
+	env := append(os.Environ(), "GOROOT="+goroot, "GOOS=godeep", "GOARCH=arm64", "GO111MODULE=off")
+	srcRoot := filepath.Join(goroot, "src")
 
 	cmd := exec.Command(goBin, "list", "-f", "{{.Dir}}", "-deps", "testing")
 	cmd.Env = env

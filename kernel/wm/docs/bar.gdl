@@ -10,7 +10,6 @@ bar: row { align: center; padding: 0 8px 0 6px; gap: 3px;
     on-click: "menu";
     :hover { background: var(--title-focus); }
     logo: icon { src: "gopher"; size: 22px; }
-    badge: text { text: "Mavgo"; color: var(--bar-accent); }
   }
   spacer { width: 8px; grow: 0; shrink: 0; }
 

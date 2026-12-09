@@ -5,9 +5,17 @@ import (
 	"testing"
 
 	"gioui.org/f32"
+	"gioui.org/font/gofont"
 	"gioui.org/io/event"
+	giouiinput "gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op"
+	giouitext "gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
 
 	"godeep/kernel/input"
 )
@@ -88,5 +96,54 @@ func TestToBGRX(t *testing.T) {
 	toBGRX(dst, 8, src, src.Rect)
 	if want := []byte{3, 2, 1, 0xff, 7, 6, 5, 0xff}; string(dst) != string(want) {
 		t.Errorf("%v, want %v", dst, want)
+	}
+}
+
+func TestEditorTypingOrder(t *testing.T) {
+	th := material.NewTheme()
+	th.Shaper = giouitext.NewShaper(giouitext.NoSystemFonts(), giouitext.WithCollection(gofont.Collection()))
+	var ed widget.Editor
+	ed.SingleLine = true
+	var router giouiinput.Router
+	var ops op.Ops
+	var tr translator
+
+	draw := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(400, 100)),
+		}
+		ed.Update(gtx)
+		material.Editor(th, &ed, "").Layout(gtx)
+		router.Frame(&ops)
+		tr.imeSel = router.EditorState().Selection.Range
+	}
+
+	draw()
+	// Focus the editor with a click inside it.
+	router.Queue(tr.events(input.Event{Kind: input.Absolute, X: 20, Y: 20})...)
+	router.Queue(tr.events(input.Event{Kind: input.Button, Code: 0, Down: true})...)
+	router.Queue(tr.events(input.Event{Kind: input.Button, Code: 0, Down: false})...)
+	draw()
+
+	// HID usages for h, e, l, l, o.
+	codes := []uint16{0x0b, 0x08, 0x0f, 0x0f, 0x12}
+	for _, code := range codes[:3] {
+		router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: code})...)
+		router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: code})...)
+		draw()
+	}
+	// Remaining letters batched in a single frame.
+	for _, code := range codes[3:] {
+		router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: code})...)
+		router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: code})...)
+	}
+	draw()
+
+	if got := ed.Text(); got != "hello" {
+		t.Fatalf("editor text = %q, want %q", got, "hello")
 	}
 }

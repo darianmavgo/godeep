@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -349,7 +350,7 @@ var omarchyCheatSheet = []string{
 	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
 	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
 	"",
-	"Mavgo Shortcuts (added):",
+	"GoDeep Shortcuts (added):",
 	"  Super+1..0              Switch workspace 1..10",
 	"  Super+Shift+1..0        Move window to workspace (+follow)",
 	"  Super+Shift+Alt+1..0    Move window to workspace (no follow)",
@@ -361,26 +362,64 @@ var omarchyCheatSheet = []string{
 	"  Super+G                 Toggle gaps",
 	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
 	"  Super+= / Super+-       Grow / Shrink the focused split",
-	"  Super+Space / Super+K   Mavgo menu / This cheat sheet",
+	"  Super+` / Super+Space   System Panel with menu",
+	"  Super+K                 This cheat sheet",
 	"  Esc                     Close overlay",
 }
 
-var omarchyMenuLines = []string{
-	"Mavgo Quick Actions (click an item or press shortcut):",
-	"  Super+Return / Super+N\tOpen new terminal",
-	"  Super+D\tGio demo app (apps are Gio)",
-	"  GoFar Browser\tOpen GoFar (darianhickman.com)",
-	"  Super+1..0\tSwitch workspace",
-	"  Super+T\tToggle tile / float",
-	"  Super+J / Shift+J\tFlip next split / Master and stack",
-	"  Super+G\tToggle gaps on / off",
-	"  Super+K\tShow full keybindings cheat sheet",
-	"",
-	"  Shift+Cmd+Q / Opt+Cmd+Esc\tQuit Desktop (console)",
-	"  Cmd+Q -> R\tRestart...",
-	"  Ctrl+Opt+Cmd+Q\tShut Down...",
-	"",
-	"Press Esc or click outside to close.",
+func systemPanelLines(env Env, tray *trayState) []string {
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	procs := 0
+	if env.Table != nil {
+		procs = len(env.Table.List())
+	}
+	up := time.Duration(0)
+	if !env.Boot.IsZero() {
+		up = time.Since(env.Boot).Round(time.Second)
+	}
+	lines := []string{
+		fmt.Sprintf("System: Go %s · up %s · %d procs · %d goroutines", runtime.Version(), up, procs, runtime.NumGoroutine()),
+		fmt.Sprintf("Memory: heap %d MB · sys %d MB · OS %s/%s", ms.HeapAlloc>>20, ms.Sys>>20, runtime.GOOS, runtime.GOARCH),
+	}
+	if tray != nil {
+		st := tray.get()
+		if len(st.Pills) > 0 {
+			var parts []string
+			for _, p := range st.Pills {
+				if p.Label != "" {
+					parts = append(parts, p.Label)
+				}
+			}
+			if len(parts) > 0 {
+				lines = append(lines, "Status: "+strings.Join(parts, " · "))
+			}
+		}
+	}
+	if env.Tailscale != nil {
+		if v4, _, ok := env.Tailscale.IPs(); ok && v4.IsValid() {
+			lines = append(lines, "Tailscale: connected ("+v4.String()+")")
+		} else {
+			lines = append(lines, "Tailscale: offline (run: tailscale up)")
+		}
+	}
+	lines = append(lines,
+		"",
+		"Actions (click an item or press shortcut):",
+		"  Super+Return / Super+N\tOpen new terminal",
+		"  Super+D\tGio demo app (apps are Gio)",
+		"  GoFar Browser\tOpen GoFar (darianhickman.com)",
+		"  System: top\tOpen top (processes & memory)",
+		"  System: lsdev\tOpen lsdev (hardware & drivers)",
+		"  Super+K\tShow full keybindings cheat sheet",
+		"",
+		"  Shift+Cmd+Q / Opt+Cmd+Esc\tQuit Desktop (console)",
+		"  Cmd+Q -> R\tRestart...",
+		"  Ctrl+Opt+Cmd+Q\tShut Down...",
+		"",
+		"Press Esc or click outside to close.",
+	)
+	return lines
 }
 
 // runDesktop runs the desktop on d with keys as the keyboard and n
@@ -494,7 +533,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					} else {
 						act("quit_ask", 0, false)
 					}
-				case 0x35, 0x2b: // Cmd+` / Cmd+Tab: cycle windows (Shift reverses)
+				case 0x35: // Super+`: open System Panel with Menu
+					act("menu", 0, false)
+				case 0x2b: // Super+Tab: cycle windows (Shift reverses)
 					if shift {
 						act("cycle", -1, false)
 					} else {
@@ -744,14 +785,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.AdjustSplit(ctx, float64(a.arg)*0.05)
 			case "gaps":
 				_ = dk.m.ToggleGaps(ctx)
-			case "help", "keys":
+				case "help", "keys":
 				quitting.Store(false)
 				if overlayKind == "help" {
 					overlayKind = ""
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
+					_ = dk.m.SetOverlay(ctx, "GoDeep + macOS Keybindings (Super+K)", omarchyCheatSheet)
 				}
 			case "menu":
 				quitting.Store(false)
@@ -760,7 +801,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "menu"
-					_ = dk.m.SetOverlay(ctx, "Mavgo Menu (Super+Space)", omarchyMenuLines)
+					_ = dk.m.SetOverlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
 				}
 			case "esc":
 				quitting.Store(false)
@@ -828,24 +869,40 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						}
 					}
 				case "menu":
-					switch a.arg {
-					case 1: // Open new terminal
-						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
-						dk.open(ctx)
-					case 2: // Open GoFar Browser
-						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
-						dk.openApp(ctx, 0, "gofar darianhickman.com")
-					case 7: // Keybindings cheat sheet
-						overlayKind = "help"
-						_ = dk.m.SetOverlay(ctx, "Mavgo + macOS Keybindings (Super+K)", omarchyCheatSheet)
-					case 9: // Quit Desktop (console)
-						return nil
-					case 10, 11: // Restart... / Shut Down... -> Quit confirmation dialog
-						overlayKind = "quit"
-						quitting.Store(true)
-						_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+					panel := systemPanelLines(dk.env, tray)
+					if a.arg >= 0 && a.arg < len(panel) {
+						line := panel[a.arg]
+						switch {
+						case strings.Contains(line, "Open new terminal"):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							dk.open(ctx)
+						case strings.Contains(line, "Gio demo app"):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							dk.openGio(ctx)
+						case strings.Contains(line, "GoFar Browser"):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							dk.openApp(ctx, 0, "gofar darianhickman.com")
+						case strings.Contains(line, "Open top"):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							dk.openApp(ctx, 0, "top")
+						case strings.Contains(line, "Open lsdev"):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							dk.openApp(ctx, 0, "lsdev")
+						case strings.Contains(line, "keybindings cheat sheet"):
+							overlayKind = "help"
+							_ = dk.m.SetOverlay(ctx, "GoDeep + macOS Keybindings (Super+K)", omarchyCheatSheet)
+						case strings.Contains(line, "Quit Desktop"):
+							return nil
+						case strings.Contains(line, "Restart...") || strings.Contains(line, "Shut Down..."):
+							overlayKind = "quit"
+							quitting.Store(true)
+							_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+						}
 					}
 				default:
 					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok && id == wm.PillWiFi {
@@ -1117,6 +1174,7 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 	back := 0
 	lastCY := -1
 	title := ""
+	lastTableKey := ""
 	var (
 		ptrCell   image.Point
 		selA      image.Point
@@ -1172,8 +1230,15 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 		var damage image.Rectangle
 		sa, sbPt := normSel()
 		screen.View(back, func(s vt.Screen) {
+			ft := detectFrozenTable(s)
+			tableKey := ""
+			if ft != nil {
+				tableKey = fmt.Sprintf("%s|%d|%d|%d|%v", ft.headerText, ft.headerVisRow, ft.dataStartVis, ft.dataEndVis, ft.pinned)
+			}
+			forceAll := tableKey != lastTableKey
+			lastTableKey = tableKey
 			for y := range s.Rows {
-				if !s.Dirty[y] && y != lastCY && y != s.CursorY && !hasSel {
+				if !forceAll && !s.Dirty[y] && y != lastCY && y != s.CursorY && !hasSel {
 					continue
 				}
 				cursorX := -1
@@ -1191,7 +1256,23 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 						selX1 = sbPt.X
 					}
 				}
-				dk.drawRow(st, pix, stride, y, s.Rows[y], cursorX, selX0, selX1)
+				rowCells := s.Rows[y]
+				rowBG := st.bg
+				isHeader := false
+				if ft != nil {
+					if ft.pinned && y == 0 {
+						rowCells = ft.header
+						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						isHeader = true
+						cursorX = -1
+					} else if y == ft.headerVisRow {
+						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						isHeader = true
+					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.dataStartVis)%2 == 1 {
+						rowBG = [3]uint8{0x1e, 0x20, 0x30}
+					}
+				}
+				dk.drawRowStyled(st, pix, stride, y, rowCells, cursorX, selX0, selX1, rowBG, isHeader)
 				damage = damage.Union(image.Rect(0, pad+y*ch, win.Bounds().Dx(), pad+(y+1)*ch))
 			}
 			lastCY = s.CursorY
@@ -1278,20 +1359,30 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 // drawRow paints one row of cells: backgrounds, glyphs, underline, selection,
 // and the cursor (a block, the cell inverted) at cursorX (-1: none).
 func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Cell, cursorX, selX0, selX1 int) {
+	dk.drawRowStyled(st, pix, stride, y, row, cursorX, selX0, selX1, st.bg, false)
+}
+
+func (dk *desktop) drawRowStyled(st *deskStyle, pix []byte, stride, y int, row []vt.Cell, cursorX, selX0, selX1 int, defaultBG [3]uint8, isTableHeader bool) {
 	pad := st.pad
 	cw, ch := st.mono.Advance, st.mono.Height
 	y0 := pad + y*ch
 	width := stride / 4
 	clip := image.Rect(0, 0, width, len(pix)/stride)
 	// the padding beside the row
-	fillRect(pix, stride, image.Rect(0, y0, pad, y0+ch), st.bg)
-	fillRect(pix, stride, image.Rect(pad+len(row)*cw, y0, width, y0+ch), st.bg)
+	fillRect(pix, stride, image.Rect(0, y0, pad, y0+ch), defaultBG)
+	fillRect(pix, stride, image.Rect(pad+len(row)*cw, y0, width, y0+ch), defaultBG)
 	for x, c := range row {
 		fg := vt.Palette(c.FG, &st.ansi, st.fg)
 		if c.Attr&vt.Bold != 0 && c.FG < 8 {
 			fg = st.ansi[c.FG+8]
 		}
-		bgc := vt.Palette(c.BG, &st.ansi, st.bg)
+		bgc := defaultBG
+		if c.BG != vt.Default {
+			bgc = vt.Palette(c.BG, &st.ansi, defaultBG)
+		}
+		if isTableHeader {
+			fg = [3]uint8{0x7a, 0xa2, 0xf7}
+		}
 		if c.Attr&vt.Reverse != 0 {
 			fg, bgc = bgc, fg
 		}
@@ -1304,7 +1395,7 @@ func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Ce
 		fillRect(pix, stride, cell, bgc)
 		if c.R != ' ' && c.R != 0 {
 			weight := font.Regular
-			if c.Attr&vt.Bold != 0 {
+			if isTableHeader || c.Attr&vt.Bold != 0 {
 				weight = font.Bold
 			}
 			st.mono.Glyph(pix, stride, cell.Intersect(clip), cell.Min.X, y0, c.R, weight, color.RGBA{fg[0], fg[1], fg[2], 0xff})
@@ -1313,6 +1404,10 @@ func (dk *desktop) drawRow(st *deskStyle, pix []byte, stride, y int, row []vt.Ce
 			u := max(1, st.scale)
 			fillRect(pix, stride, image.Rect(cell.Min.X, y0+st.mono.Ascent+2*u, cell.Max.X, y0+st.mono.Ascent+3*u), fg)
 		}
+	}
+	if isTableHeader {
+		u := max(1, st.scale)
+		fillRect(pix, stride, image.Rect(0, y0+ch-u, width, y0+ch), [3]uint8{0x29, 0x2e, 0x42})
 	}
 }
 

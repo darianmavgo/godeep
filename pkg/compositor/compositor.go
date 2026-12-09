@@ -74,6 +74,7 @@ type Compositor struct {
 	dmaPool *dma.Allocator // optional; if non-nil, software fallback uses a DMA PixelBuffer
 	swDMA   *dma.PixelBuffer
 	swImg   *image.RGBA
+	swPix   []byte
 }
 
 // New creates a Compositor targeting backend. If dmaPool is non-nil, the
@@ -287,7 +288,10 @@ func (c *Compositor) renderSoftware(nodes []*ca.RenderNode, caps BackendCaps) (P
 
 	// Linear XRGB8888 fallback for gpu.Display / hosted tests.
 	stride := w * 4
-	pix := make([]byte, h*stride)
+	if cap(c.swPix) < h*stride {
+		c.swPix = make([]byte, h*stride)
+	}
+	pix := c.swPix[:h*stride]
 	for y := 0; y < h; y++ {
 		srcRow := c.swImg.Pix[y*c.swImg.Stride:]
 		dstRow := pix[y*stride:]

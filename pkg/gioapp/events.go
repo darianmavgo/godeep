@@ -3,6 +3,7 @@ package gioapp
 import (
 	"image"
 	"time"
+	"unicode/utf8"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -20,6 +21,7 @@ type translator struct {
 	buttons pointer.Buttons
 	scale   float32 // pixels per dp, for the wheel's step
 	start   time.Time
+	imeSel  key.Range
 }
 
 // wheelStepDp is how far one wheel click scrolls, in dp.
@@ -74,7 +76,30 @@ func (t *translator) events(e input.Event) []event.Event {
 		}
 		if e.Kind == input.KeyDown {
 			if s := text(byte(e.Code), e.Mods); s != "" {
-				out = append(out, key.EditEvent{Text: s, Range: key.Range{Start: -1, End: -1}})
+				start, end := t.imeSel.Start, t.imeSel.End
+				if start < 0 {
+					start = 0
+				}
+				if end < 0 {
+					end = 0
+				}
+				if start > end {
+					start, end = end, start
+				}
+				next := start + utf8.RuneCountInString(s)
+				out = append(out,
+					key.EditEvent{Text: s, Range: key.Range{Start: start, End: end}},
+					key.SelectionEvent(key.Range{Start: next, End: next}),
+				)
+				t.imeSel = key.Range{Start: next, End: next}
+			} else if ok && name == key.NameDeleteBackward {
+				if t.imeSel.Start != t.imeSel.End {
+					lo := max(0, min(t.imeSel.Start, t.imeSel.End))
+					t.imeSel = key.Range{Start: lo, End: lo}
+				} else if t.imeSel.Start > 0 {
+					t.imeSel.Start--
+					t.imeSel.End = t.imeSel.Start
+				}
 			}
 		}
 		return out
