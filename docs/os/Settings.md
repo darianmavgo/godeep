@@ -6,13 +6,17 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 |---|---|---|---|---|
 | Wi-Fi networks | `wifi.networks` | `wifi_networks` | `settings.Of[brcmfmac.Network](st, settings.WiFiNetworks)` | `wifi save`, `wifi auto`, `wifi export`, `wifi import` |
 | Bluetooth bonds (LE keys, link keys) | `bluetooth.bonds` | `bluetooth_bonds` | `settings.Of[bluetooth.Bond](st, settings.BluetoothBonds)` | `bt pair`, `bt import`, `bt forget`, `bt export` |
-| Environment variables | `env` | `env` | `st.Env`, `st.SetEnv`, `st.UnsetEnv` | `setenv NAME VALUE`, `setenv -u NAME` |
+| Environment variables | `env` | `env` | `st.Env`, `st.SetEnv`, `st.UnsetEnv` | `setenv NAME VALUE`, `setenv -u NAME`. A first boot seeds `HOME=/`, `EDITOR=edit`, `DOCUMENTS=/Documents` and the XDG paths (`SeedDefaults`); later boots leave what you set |
+| Standard paths (`Home`, `Documents`) | `fs.paths` | `fs_paths` | `settings.PathsConfig`, `DefaultPaths` | `settings sql 'SELECT * FROM fs_paths'`. `Documents:` is `GODEEPDATA:/Documents`, mounted by `logd` |
+| Wall-clock display | `clock.config` | `clock_config` | key `date_format` (for example `yyyy-MM-dd hh:mm`) | `settings sql 'SELECT * FROM clock_config'` |
+| Tailscale node | `tailscale.config` | `tailscale_config` (the view omits `auth_key`) | `settings.TailscaleConfig` | `tailscale save`, `tailscale up` |
+| GoShare | `goshare.config`, `goshare.trusted` | `goshare_config`, `goshare_trusted` | `pkg/gooutside` | `goshare` |
 | Config files (`godeep.conf`, `rc`, …) | `config.files` | `config_files` | `st.ReadConfig`, `st.WriteConfig` | `settings cat NAME`, `settings put NAME VOLUME:PATH`, `source settings:rc` |
 | Any package's own data | `pkg.<import path>` | `packages` | `settings.ForPackage[T](st, "godeep/apps/foo")` | `settings ls pkg.godeep/apps/foo` |
 | Dev build variables (`BOARD`, `PD_CPUS`, …) | `dev.build` | `dev_build` | `cmd/godev` | `godev config set NAME VALUE`, `godev vars` (on the host) |
 | Dev SSH keys and `known_hosts` | `dev.ssh` | `dev_ssh` (names only) | `cmd/godev` keys.go | `godev keys`, `godev ssh` (on the host) |
 | Claude CLI OAuth | `claude` | `claude_auth` (subscription, tier, expiry; the tokens stay in the table) | key `oauth` | `claude`, `claude auth`, `claude auth import` |
-| Grok / Antigravity / AI | `grok`, `antigravity`, `ai.sessions`, `ai.config` | `grok_auth`, `antigravity_auth`, `ai_auth`, `ai_sessions` (keys/tokens redacted) | `apps/sh/ai_*.go` | `grok`, `antigravity`, `gemini`, `ai status`, `ai sync` |
+| Grok / Antigravity / AI | `grok`, `antigravity`, `ai.sessions`, `ai.config` | `grok_auth`, `antigravity_auth`, `ai_auth`, `ai_sessions` (keys and tokens redacted) | `pkg/ai` (HTTP client), `apps/sh/ai_*.go` (credentials and tool handlers) | `claude` is the shell command that calls an API today. Grok and Antigravity credentials can be stored in these namespaces; `grok` / `antigravity` / `ai` are not registered as builtins yet |
 | Site blocker block list | `focus.block` | `focus_block` | `apps/focus` | `focus block HOST` |
 | Site blocker allow list | `focus.allow` | `focus_allow` | `apps/focus` | `focus allow HOST` |
 | Site blocker timer | `focus.session` | `focus_session` (start, end) | key `current` | `focus start 45m`, `focus stop` |
@@ -77,7 +81,7 @@ CREATE TABLE cache (                                  -- schema 3
 
 Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evicts a namespace's least recently used entries in one transaction. gofar (`apps/gofar/httpcache.go`) keeps responses there and revalidates them as a private RFC 9111 cache (`max-age`, `Expires`, `no-store`, `no-cache`, `ETag`/`Last-Modified`, heuristic freshness), serves a stale copy when the network is down, and prunes to `settings.ForPackage[gofar.CacheConfig](st, "godeep/apps/gofar")` key `cache` (`max_bytes`, default 256 MB). Both `cmd/gofar` on a host and the shell's `browse`/`open` in godeep use it.
 
-`PRAGMA user_version` is the schema version (5 today). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
+`PRAGMA user_version` is the schema version (17 today: images, fonts, Tailscale, the clock, `fs.paths`, and the AI views are 12 through 17). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
 
 ## How it is used
 
@@ -116,9 +120,9 @@ Namespaces are **scoped** when their values only mean something on one platform 
 
 | scope | namespaces |
 |---|---|
-| `ForAll` (default) | `wifi.networks`, `bluetooth.bonds`, `env`, `config.files`, `dev.ssh`, `claude`, `focus.block`, `focus.allow`, `pkg.*` |
+| `ForAll` (default) | `wifi.networks`, `bluetooth.bonds`, `env`, `fs.paths`, `clock.config`, `config.files`, `dev.ssh`, `claude`, `grok`, `antigravity`, `ai.sessions`, `ai.config`, `focus.block`, `focus.allow`, `pkg.*` |
 | `ForOS` | `dev.build` (Parallels sizes mean something on macOS only) |
-| `ForTarget` | `focus.session`, `focus.config` (per-target hosts file, enforcement, firewall, elevation, DNS flush), `ui.target` (each native UI app's fields: migration 7 moved the per-target JSON rows into `settings_for`; `ui_targets`, `target_settings`, and `focus_config` pivot them by target; `settings_by_target` adds explicit `os`, `arch`, and `scope` columns) |
+| `ForTarget` | `focus.session`, `focus.config` (per-target hosts file, enforcement, firewall, elevation, DNS flush), `ui.target`, `goshare.config`, `goshare.trusted`, `tailscale.config` (migration 7 moved per-target JSON into `settings_for`; `ui_targets`, `target_settings`, and `focus_config` pivot them by target; `settings_by_target` adds explicit `os`, `arch`, and `scope` columns) |
 
 Shared rows written before a namespace was scoped stay readable as the fallback, and a `Delete` from any target removes them. Every view gained a `target` column in migration 7.
 

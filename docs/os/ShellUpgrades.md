@@ -6,7 +6,7 @@ An assessment of existing shells and shell libraries written in Go as potential 
 
 ## 1. Current State & `godeep` Constraints
 
-Today, `godeep` runs its own custom Go shell in [`apps/sh/`](../../apps/sh/) (used by both the local console/desktop terminals and `sshd`). It already supports pipelines (`|`), redirections (`>`, `>>`, `<`), background jobs (`&`), `&&`/`||`/`;`, variables (`$VAR`), and basic scripting (`if`/`for`/`while` in `apps/sh/script.go`).
+As of 2026-12-09 the shell in [`apps/sh/`](../../apps/sh/) (console, desktop terminals and `sshd`) runs ordinary lines through [`mvdan.cc/sh/v3`](https://pkg.go.dev/mvdan.cc/sh/v3) (`apps/sh/mvdan.go`, `runLine` in `script.go`). Job control (`&`, `jobs`, `fg`, `wait`), `restrict`, and a few builtins the library also claims (`enable`) still take the older runner. `git` is a builtin (`apps/sh/gitcmd.go`, go-git on the shell's volumes), not an external binary. The constraints below are unchanged.
 
 Any Go shell upgrade must work within **`godeep`'s bare-metal kernel constraints**:
 1. **No `os/exec` or `fork`/`exec`:** Commands run in-process as supervised goroutine groups (`proc.Spawn` / `proc.Proc`), not external POSIX binaries.

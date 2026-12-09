@@ -1,10 +1,10 @@
 # godeep on this Mac: what works, and the plan to finish
 
-The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](../os/GUIProgress.md). Dated facts go in the append-only [`TargetMyMacProgress.log`](../TargetMyMacProgress.log) (`tools/progress-log.sh`).
+The single place for **native status** (MacBook Pro 14", M1 Pro, `t6000`, `J316sAP`, booted by m1n1 with `make native`). Hardware inventory, driver references and the boot path stay in [`TargetMyMac.md`](TargetMyMac.md); partitioning in [`PartitioningMac.md`](PartitioningMac.md); graphics layers in [`GUIProgress.md`](../os/GUIProgress.md). New dated facts go in the progress table (`godev progress set`, view [`Progress.md`](../Progress.md)). [`TargetMyMacProgress.log`](../TargetMyMacProgress.log) is the log before 2026-12-09 and is frozen.
 
 Rules for this file: **✅ only from a native boot** (a photo in `screens/`, a log, or ssh output), with its date. **◐** built, never run on the Mac: not tested against real hardware (the host tests that existed used fakes and were deleted 2026-12-02; `docs/Testing.md`). **✗** ran on the Mac and failed. Parallels results never count here: Parallels runs `board/virt` (GIC, PSCI, virtio), not the Mac's hardware, and the QEMU rehearsal of the Mac image (`fakem1n1`) was removed on 2026-11-28.
 
-Status as of **2026-12-05**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/Testing.md`](../Testing.md).
+Status as of **2026-12-09**. Testing is on real hardware only (no fakes since 2026-12-02); which packages are tested where: [`docs/Testing.md`](../Testing.md).
 
 ## 1. The native boots so far
 
@@ -19,6 +19,8 @@ Status as of **2026-12-05**. Testing is on real hardware only (no fakes since 20
 | 2026-12-01 morning | Goroutine dump on screen: `drv/nvme0` blocked in `rtkit.Boot`, a USB-C port looping in `dwc3.resetAssert`; AGX handoff crash → risky drivers opt-in again | `IMG_2367..2371` |
 | 2026-12-01 afternoon | **Desktop runs natively** (wm, terminals, bar, fonts on the m1n1 framebuffer). Safe-mode run: **✗ `enable smp`** force-restarts the Mac; **✗ SSD** "RTKit deadline exceeded, 2 sent / 2 received"; **✗ SMC** "INIT sent, nothing back"; no network (nothing plugged in) | `IMG_2372..2381`, `screens/text-*.txt` |
 | 2026-12-05 12:37 | **10 of 10 cores**, `smp: stable`. **Wi-Fi** joined `patrick-eero`, DHCP `192.168.4.44/22`. **Bluetooth** HCI up and an encrypted HID mouse connected. **SSD** `nvme0p5` mounted, `TestSQLite` pass. `sshd` on `:22`, `gooutside` on `:5640` (no mTLS). Halt at 355 s. `sio` and `dcp0` still no HELLO. No remote login and no pointer motion in the log. Banner `godeep 0.1.0`, no git revision | `GODEEPDATA:/godeep/log.txt`, `nextboot-3-wifi.txt`, `nextboot-1-devices.txt` |
+| 2026-12-08 11:47 and 22:14 | **DCP**: IOMFB up (560 ms, then 720 ms at boot) and the desktop drawn through `dcp0` (43 swaps, then 392 frames, swaps complete). Brightness is built and was not part of these boots | section 2, DCP row; [`DCP.md`](DCP.md) |
+| 2026-12-09 | On `192.168.4.28`, up over 32 minutes: **GoOutside** (`udp :5640`) and **GoShare** (`udp :5644`) answered a Windows 11 dev station on Wi-Fi (`goshare ping` 25.5 ms over `lan-quic`; `hello-from-win11.txt` landed on `GODEEPDATA:/goshare`). `tailscale up` reached `controlplane.tailscale.com` and stopped on a wall-clock of 1970-01-01. The `latest` slot (`godeep/latest/Image.gz`) booted. `slot-a` / `slot-b` are built and not booted | section 2, Tailscale and boot-slot rows |
 
 ## 2. Status by subsystem
 
@@ -52,7 +54,7 @@ Status as of **2026-12-05**. Testing is on real hardware only (no fakes since 20
 | Display coprocessor (DCP): brightness, vsync, page flips | `drivers/apple/dcp` | ◐ IOMFB + desktop on dcp0 12-08 | 12-08 11:47 boot: IOMFB ready in 560 ms, the desktop drew through dcp0 (43 swaps, all complete, 12 ms each), silicon ran on it. Since 12-08 evening (built, not run on the Mac): IOMFB starts at boot (`godeep.noiomfb` keeps it down) and the desktop waits for it (`gpu.Pending`, at most 3 s) instead of settling on xnufb; brightness through the swap's backlight value (`iomfb/backlight.go`, Asahi's MIT-licensed nits→DAC tables), shell `dcp brightness [NITS|+N|-N]`, F1/F2 in the desktop. 12-08 22:14 boot: IOMFB up at boot in 720 ms and the desktop drew on dcp0 (392 frames, all swaps complete). Since 22:50 (built, not run on the Mac): the boot goes straight to the desktop, which opens `notes` (apps/notes, kept in godeep.db) beside the first terminal on workspace 1; `nextboot` is gone (`checkup` is a read-only device summary). Earlier, 12-08: IOMFB written for firmware 13.5 (`drivers/apple/dcp/iomfb`: transport, callback table, TimingElements parser, swap encoder; driver side `display.go`: map_reg/map_physical into the DCP DART above the DMA window, allocate_buffer, piodma and display-pipe DART on godeep's tables, swaps) and the shell `dcp` command (`dcp up`, `dcp modes`, `dcp mode N`, `dcp swap`, `dcp notch ruler`); nextboot step 6/7 runs them. **Not tested against real DCP**: needs a native boot and nextboot; host tests cover encoders, layouts and the device-tree reading only. 12-07 20:24: RTKit boots on the Mac (firmware lines `dcp0: fw: ... LACS_ERROR: DCP took too long to respond to LAS stats`, harmless until IOMFB runs). Before that: the 12-07 19:26 boot failed on endpoint 4's IOReport buffer (no IOMMU given to RTKit); now `dma.Bus` (the DART maps the DMA window linearly) and the firmware's syslog goes to the log (`dcp0: fw: ...`). Plan for IOMFB, to a bar beside the notch: [`DCP.md`](DCP.md). The made-up swap protocol (endpoint 0x25) is removed: the real one is IOMFB on endpoint 0x37 (SET_SHMEM, then tagged calls/callbacks in shared memory; system EPIC on 0x20 first), not written. Linux's traffic: `testdata/linuxref/20261202-215842-boot/rtkit/dcp.boot.trace`. The boot framebuffer stays the display |
 | Audio (MCA, ADMAC, amps, codec, mics), SIO | `drivers/apple/{mca,admac,audio,sio}` | ◐ on | on at boot, never seen working. SIO ✗ 12-02 "no HELLO"; rewritten 12-02 after Linux's apple-sio.c and its trace on this Mac (cold boot, firmware regions in both DARTs, real message layout, params, shared buffer), not tested on the Mac yet; SIO DMA transfers not implemented. 12-04: sio "stopped: killed" with the cause dropped; RTKit errors now reach the log and restart the driver. Codec (CS42L84): reset GPIO released and real 16-bit registers since 12-04, probe only |
 | Temperature sensors, DP→HDMI bridge, media engines | `drivers/apple/{tmp103,dp855,media}` | ◐ on | |
-| GPU (AGX) | `drivers/apple/agx` | ◐ firmware up 12-07 | 12-07 20:24 (`enable agx`): UAT handoff answered, TTB1 0x103fff78000, InitData built, HwDataA/HwDataB differ from the calibration blobs (Globals match), RTKit up; ran ~54 s with no fault until the reboot. Now on by default (`godeep.noagx` keeps it off). No firmware init message, no compute/render yet. 12-01 reset in the handoff was a Normal-NC load of m1n1's write-back UAT pages, fixed |
+| GPU (AGX) | `drivers/apple/agx` | ◐ firmware initialized 12-08 | 12-07 20:24 (`enable agx`): UAT handoff answered, TTB1 0x103fff78000, InitData built, RTKit up; ran ~54 s with no fault. On by default since (`godeep.noagx`). 12-08 11:47 (`nextboot-5-agx.txt`): "firmware initialized", power loop running, HwDataA and Globals match the calibration blobs. No firmware log lines and no compute job. 12-01 reset in the handoff was a Normal-NC load of m1n1's write-back UAT pages, fixed |
 | Thunderbolt/USB4 host routers (ACIO) | `drivers/apple/acio`, `drivers/usb4`, `drivers/apple/dwc3` (PHY USB4 mode, CD321x data status) | ◐ | 12-03 rewritten after Linux's `thunderbolt/apple.c`: binds `apple,t6000-usb4-acio` as acio0..2, powered only while its port reports a USB4/TB3 partner; per cable: PHY USB4 mode → power → CIO reset → M3 RTKit (M3 mailbox) → tunables → NHI DART + control ring 0 → root router enumerated, Apple cable info written. Protocol (packets, CRC32C, DROM, cable info) host-tested, incl. this Mac's DROMs; config tested on this Mac's real DTB. **Not tested against real ACIO; needs a USB4 or Thunderbolt device on a port, and there is none here (12-03): parked.** With a plain USB device the port reads the CD321x and stays on USB, as Linux does (checked live on Omarchy 12-03). Missing: connection manager past the root router (no devices, no PCIe/USB3/DP tunnels), pinctrl, interrupts (polled) |
 | Camera (ISP), Neural Engine | `drivers/apple/{isp,ane}` | ◐ | ISP rewritten 12-04 after Asahi's isp-fw.c (it is not RTKit: coproc start, GPIO magic-number boot, IPC channel table); boot only, no command processor or capture; not tested on the Mac |
 | Touch ID / SEP, NOR flash | — | won't build | |
@@ -75,6 +77,8 @@ The GPU (AGX), external displays, camera, Neural Engine and Thunderbolt tunnels 
 ## 4. The plan
 
 Order is by leverage: each phase unblocks the ones after it. One risky change per native boot; anything that can be tested on the host is, first.
+
+As of 2026-12-09, phase 1 (SMC reads, the SSD, GODEEPDATA, SQLite, `log.txt`), phase 2 (10 cores, on by default), phase 5's Wi-Fi DHCP, and the desktop-through-DCP part of phase 6 have landed. Section 2 has the evidence. The steps below keep the original order, with those exits noted where a boot already met them.
 
 ### Phase 0: make every boot report itself (the loop)
 
@@ -115,7 +119,7 @@ SMC notifications (power button, lid, AC), battery percent in the bar, `kbdlight
 
 ### Phase 6: display (DCP)
 
-`enable dcp`: RTKit display endpoint, `swap_submit` of the desktop's surface, vsync channel, brightness. Exit: the desktop presents through DCP at the panel's refresh; brightness keys work; falls back to simplefb if DCP fails.
+`enable dcp`: RTKit display endpoint, `swap_submit` of the desktop's surface, vsync channel, brightness. Exit: the desktop presents through DCP at the panel's refresh; brightness keys work; falls back to simplefb if DCP fails. 12-08: IOMFB starts at boot and the desktop's swaps go through `dcp0` (392 frames at 22:14, all complete). Brightness (`dcp brightness`, F1/F2) and vsync-paced presents are built and have not been confirmed on the Mac.
 
 ### Phase 7: audio and USB
 
@@ -123,7 +127,7 @@ Speakers and headphones through MCA/ADMAC/TAS2764/CS42L84 (a `play` command and 
 
 ### Phase 8: GPU and the rest
 
-AGX stage by stage (`AGX.md`), starting from the 12-01 handoff crash, only after DCP and RTKit are solid. Then DP855 external displays, ISP, ANE, ACIO tunnels.
+AGX stage by stage (`AGX.md`). 12-08 11:47: "firmware initialized" and the power loop running (`nextboot-5-agx.txt`); on by default (`godeep.noagx`). No compute job yet. After that: DP855 external displays, ISP, ANE, ACIO tunnels.
 
 ## 5. Working rules for native work
 

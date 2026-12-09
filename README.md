@@ -35,7 +35,7 @@ What is Go worth as an OS kernel?
 | 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/os/gofar.md`) |
 | 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, GoOutside inside `godeep-hosted`). Windows install: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
 | 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/tooling/GoToolchain.md`) |
-| 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo, and most of the tokens spent. Apple publishes little about its hardware, so this is mostly porting Asahi Linux drivers, and occasionally XNU research (`docs/mac/TargetMyMac.md`) |
+| 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo. On this Mac as of 2026-12-09: all 10 cores, the SSD, SMC reads, Wi-Fi with DHCP, Bluetooth, and the desktop through DCP. Interrupts are still polled; brightness, audio, USB devices, and GPU compute are not confirmed. Apple publishes little, so this is mostly Asahi Linux drivers plus occasional XNU research (`docs/mac/NativeMac.md`) |
 | 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/parallels/Parallels.md`) |
 | 6 | **Filesystem** | working | FAT16/32 read/write, ext4 read (write: limited), RAM, 9P; SQLite databases on any writable volume (`pkg/sqlvfs`, `selftest SQLite`) |
 
@@ -195,6 +195,21 @@ workers   workers [N]: N goroutines doing periodic work until killed
 
 - **Builtins** run inside the shell.
 - **Programs** run as new processes.
+
+The listing above is the early tour. `help` on a current build also includes, among others:
+
+| Command | What it does |
+|---|---|
+| `git` | Pure-Go git (go-git) on godeep volumes (`ram:`, `GODEEPDATA:`, `host:`) and over HTTPS |
+| `claude` | One Claude Messages API call. Credentials live in `godeep.db` (`claude auth`) |
+| `tailscale` | A Tailscale node (`tsnet`) on godeep's own netstack. State on `GODEEPDATA:`, settings in `godeep.db` |
+| `goshare` | File sharing over GoOutside, on the LAN and over Tailscale |
+| `slot` | A/B boot slots on the `BOOTGODEEP1` volume (`slot status`, `slot install`, `slot switch`) |
+| `dcp` | The Mac display coprocessor: modes, swaps, brightness |
+| `notes` | Notes kept in `godeep.db` |
+| `settings`, `setenv` | The SQLite database, and environment variables saved in it |
+| `desktop -g 1` | Opens the Gio demo (Cmd+D). A native boot does this on its own |
+| `focus` | Site blocker. The lists and the timer are in `godeep.db` |
 
 Try a few:
 
@@ -654,7 +669,7 @@ Portable drivers on `mmio.Regs`. One goroutine owns each device. Tested on Paral
 | `nvme/` | NVMe over PCIe, read and write |
 | `pci/` | ECAM scan, BAR assignment, and publishing each function as a device |
 | `sdhci/` | SD host controller |
-| `simplefb/` | Text console and `gpu.Display` on a firmware framebuffer |
+| `simplefb/` | Text console and `gpu.Display` on a firmware framebuffer. On the Mac the boot screen is a logo and a progress bar (`godeep.verbose` keeps the text) |
 | `usb/` | Descriptors and HID. `usb/xhci/` is the host: hubs, mass storage, UAS, CDC-ECM, CDC-NCM |
 | `usb4/` | USB4/Thunderbolt protocol used by `drivers/apple/acio` |
 | `virtio/` | virtio-mmio and virtio-pci, plus net, rng, 9p, and 2D gpu |
@@ -693,7 +708,7 @@ Boot and the long-running services live in this package itself: autorun, configu
 | `input/` | Key, pointer, touch, and wheel events, and the keyboard layouts |
 | `ipc/` | Byte pipes and typed request/reply ports |
 | `irq/` | Interrupt lines as channels. The driver calls `line.Done()` when it has handled one |
-| `klog/` | The kernel log ring (`dmesg`) |
+| `klog/` | The kernel log ring (`dmesg`), and a 32 MB console tape saved as `godeep/console.txt` |
 | `mmio/` | 32-bit device-register access |
 | `netdev/` | The NIC interface drivers publish and the stack consumes |
 | `pgtable/` | 4-level 48-bit arm64 page tables, built before the Go runtime starts |
@@ -722,7 +737,12 @@ Boot and the long-running services live in this package itself: autorun, configu
 |---|---|
 | `ca/` | Retained layer tree for the UI (model, presentation, and render trees) |
 | `compositor/` | Plans hardware planes from a `ca` render tree and presents them on a display |
-| `gooutside/` | GoOutside, the QUIC peer protocol: remote shell, logs, screen frames, and file push. The kernel serves it; `godeep-hosted gooutside` is the client |
+| `ai/` | HTTP clients for Claude, Grok, and Antigravity/Gemini (streaming and tool calls). Credentials stay in `godeep.db`. The shell command that calls one today is `claude` |
+| `bootslot/` | The Mac's A/B boot-slot ring (`slot-a` / `slot-b`, plus `latest` and `stable`) |
+| `gdl/` | Desktop chrome as documents in `godeep.db` (the bar, tray, menus), rasterized on the CPU |
+| `gioapp/` | A Gio UI inside a desktop window, drawn on the CPU (`third_party/gioui` `cpurender`) |
+| `gooutside/` | GoOutside, the QUIC peer protocol: remote shell, logs, screen frames, and file push. The kernel serves it; `godeep-hosted gooutside` is the client. GoShare is the file-sharing side (`docs/os/GoOutside.md`) |
+| `hostipc/` | Protobuf control plane for the native UI apps (macOS, Windows, Linux, iOS) |
 | `settings/` | The one SQLite database kept across boots (`GODEEPDATA:godeep/godeep.db`) |
 | `sqlraw/` | SQLite laid out on a raw partition |
 | `sqlvfs/` | SQLite VFS over any writable volume |
@@ -752,6 +772,7 @@ Boot and the long-running services live in this package itself: autorun, configu
 
 | Directory | Purpose |
 |---|---|
+| `gioui/` | Gio v0.10.3 plus `cpurender`, CPU drawing of a Gio frame. Notes: `third_party/gioui/README.godeep.md` |
 | `micro/` | The `micro` editor, changed so it can run inside the kernel. Notes: `third_party/micro/README.godeep.md`. The shell builtin is `micro` |
 | `tcell/` | Terminal library `micro` draws with, including a TTY interface the shell implements |
 
@@ -830,9 +851,18 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 
 ## 11. Roadmap
 
-- **Parallels (`board/virt`):** the daily environment. Boots on all of the VM's cores; virtio-gpu desktop, network, ssh/SFTP, NVMe, USB, 9P host share, sound.
-- **This Mac (`board/applem1`):** boots through m1n1 to the shell and the desktop on the built-in display, with the internal keyboard and trackpad. The SSD, SMC, other cores, interrupts and networking are not working yet. Status and the plan to finish: [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md).
-- **The OS:** processes, capabilities, the volume namespace, the shell and the desktop are built; per-process quotas and narrower capability scoping remain. The original design is [`docs/os/architecture.md`](docs/os/architecture.md).
+Status as of **2026-12-09**. Per-driver dates are in [`docs/Progress.md`](docs/Progress.md). What a native boot has actually shown is in [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md).
+
+- **Parallels (`board/virt`):** the daily environment. Boots on all of the VM's cores; virtio-gpu desktop, network, ssh/SFTP, USB, 9P host share, sound. The VM still has no data disk attached.
+- **This Mac (`board/applem1`):** a normal boot reaches the shell and the desktop. Seen on the hardware: all 10 cores, the internal keyboard, the SSD (`GODEEPDATA`, SQLite, the kernel log), SMC battery, lid and temperatures, Wi-Fi with DHCP, Bluetooth firmware and an encrypted mouse, and the desktop drawn through DCP (2026-12-08, 392 frames). On 2026-12-09 GoOutside and GoShare answered a Windows 11 dev station on the LAN. Still open: real AIC interrupts, `halt` powering the machine off, DCP brightness and vsync, audio, a USB device actually plugged in, AGX past firmware boot, and a finished Tailscale login (that attempt reached the control plane; the wall-clock fix is staged and needs a reboot).
+- **The OS, 2026-12-08 and 2026-12-09.** Built and host-tested. Not all of it has been on a screen yet:
+  - Boot splash (logo and a progress bar) and a 32 MB console tape saved as `godeep/console.txt`.
+  - Desktop style, wallpapers and the terminal font live in `godeep.db` (WebP pictures, JetBrains Mono Nerd Font). The top bar uses that font.
+  - Gio apps drawn on the CPU (`pkg/gioapp`). A native boot opens the demo; Esc closes it, Cmd+D opens it again.
+  - Pure-Go `git` on godeep's volumes. `Documents:` is `GODEEPDATA:/Documents`. A first boot seeds `HOME`, `EDITOR` and the XDG paths into `godeep.db`.
+  - Tailscale (`tsnet`) and GoShare on the same netstack as the LAN. A/B boot slots (`slot`, on `BOOTGODEEP1`).
+  - `pkg/ai`: Claude, Grok and Antigravity/Gemini over HTTPS, with credentials in `godeep.db`. The shell command that calls one today is `claude`.
+- **Still open in the OS:** per-process quotas and narrower capability scoping. The original design is [`docs/os/architecture.md`](docs/os/architecture.md).
 
 ---
 
@@ -876,7 +906,9 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`docs/os/UnderstandingGoRoutineFailure.md`](docs/os/UnderstandingGoRoutineFailure.md) — Which goroutine failures kill one process vs. stop the machine
 - [`docs/os/ProcessesvsGoRoutines.md`](docs/os/ProcessesvsGoRoutines.md) — Processes and threads in Linux/macOS vs. goroutines
 - [`docs/os/SSHServer.md`](docs/os/SSHServer.md) — `apps/sshd` (SSH + SFTP v3), `ssh` client, networking, and 9P
-- [`docs/os/ShellUpgrades.md`](docs/os/ShellUpgrades.md) — The shell: `mvdan.cc/sh/v3`, POSIX paths
+- [`docs/os/ShellUpgrades.md`](docs/os/ShellUpgrades.md) — The shell runs POSIX lines through `mvdan.cc/sh/v3`; `git` is a builtin
+- [`docs/os/GoOutside.md`](docs/os/GoOutside.md) — GoOutside and GoShare: LAN, USB-C and Tailscale
+- [`docs/os/Settings.md`](docs/os/Settings.md) — The one SQLite database (`godeep.db`)
 - [`docs/os/GUI.md`](docs/os/GUI.md) — Plan for an Omarchy-caliber desktop
 - [`docs/os/GUIProgress.md`](docs/os/GUIProgress.md) — Graphics layer by layer, with timestamps on Parallels and the Mac
 - [`docs/os/StyleSheets.md`](docs/os/StyleSheets.md) — Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`)

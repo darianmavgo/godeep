@@ -60,7 +60,7 @@ On Omarchy, from a clone of this repository, with Go installed (`sudo pacman -S 
 
 godeep runs alone on the Mac, so a host test can't drive it live. `make native`, boot godeep, let the autorun finish (it ends with `selftest`), then bring its kernel log back to macOS and run `make check-native`:
 
-- the default log is `/Volumes/GODEEPDATA/godeep/log.txt`, written by `logd` to a writable FAT32 partition labelled GODEEPDATA. That's the SSD's once it starts, or a USB stick formatted FAT32 with that label until then;
+- the default log is `/Volumes/GODEEPDATA/godeep/log.txt`, written by `logd` to the SSD's FAT32 partition labelled GODEEPDATA (mounted on the 2026-12-05 and 2026-12-09 boots). A USB stick with that label is the fallback when the SSD is not up;
 - beside it, `godeep/console.txt` is **everything the console printed** this boot (autorun output included), as plain UTF-8 with escapes stripped: `klog.Tape`, up to 32 MB in memory, written by `logd` as soon as it finds the disk (it looks every 0.5 s until then, then saves every 5 s); `console.prev.txt` is the boot before. On the Mac the screen shows the boot screen instead of this text (`godeep.verbose` on the boot line shows the text);
 - `make check-native LOG=FILE` reads any saved log: `dmesg` copied over ssh when there's a network, `rtkit -o` output, a log from the stick.
 
@@ -69,7 +69,7 @@ It runs:
 - `TestNativeDrivers`: every driver the device manager gave up on (`NAME: failed: …`) is a failure; restarts are logged
 - `TestNativeRTKit`: with `godeep.rtkittrace` in the boot args, each traced coprocessor compared message by message with Linux's boot trace from Omarchy (`testdata/linuxref/*/rtkit/*.boot.trace`)
 
-**Not run yet:** no native boot has produced a log this can read (the SSD doesn't start, and no USB stick has been used). With no log it fails and says where it looked.
+The 2026-12-05 boot wrote `GODEEPDATA:/godeep/log.txt` (SQLite passed, Wi-Fi joined, 10 cores). Whether `make check-native` has been pointed at that file is a separate step: with no log it fails and says where it looked. `godeep/console.txt` (the console tape) is written by the same `logd` path; it has not been read back from a boot yet.
 
 ## Inside godeep: `selftest`
 
@@ -96,8 +96,8 @@ The guest suite (`apps/sh/selftest.go`) runs inside godeep wherever it boots: fr
 | `drivers/arm/pl011` | ◐ | the serial console `make check` types into; input only |
 | `drivers/arm/pl061` (power button) | ✗ | not tested against the VM's power button; needs a `prlctl` power-button test in `tests/parallels` |
 | `drivers/hda` | ✗ | starts at boot; not tested against real sound output; needs a playback check on Parallels |
-| `drivers/nvme`, `kernel/block`, `fs/fat`, `fs/ext4`, `fs/sqlfs`, `pkg/sqlraw` | ✗ | **not tested against a real disk.** The GoDeep VM has no data disk: Parallels refused to attach one (2026-12-01). Needs the NVMe data disk attached in Parallels Desktop's settings (`make parallels-data`), then `selftest` steps that read, write and fsck it. On the Mac they also need the SSD to start (NativeMac Phase 1), and sqlfs needs a write-fence rule |
-| `pkg/sqlvfs` | ◐ | `selftest SQLite` on GODEEPDATA in the guest; on Parallels that's RAM (memfs), not a disk |
+| `drivers/nvme`, `kernel/block`, `fs/fat`, `fs/ext4`, `fs/sqlfs`, `pkg/sqlraw` | ✗ on Parallels | **not tested against a Parallels disk.** The GoDeep VM has no data disk: Parallels refused to attach one (2026-12-01). Needs the NVMe data disk attached (`make parallels-data`), then `selftest` steps that read, write and fsck it. On the Mac, NVMe and FAT on GODEEPDATA are ✅ (2026-12-05, below). `sqlfs` still needs a raw partition and a write fence |
+| `pkg/sqlvfs` | ◐ | `selftest SQLite` on GODEEPDATA in the guest. On Parallels that volume is RAM (memfs). On the Mac it is the SSD (2026-12-05, `TestSQLite` pass) |
 
 ### On the Mac (`make native`, checked with `make check-native`)
 
@@ -105,17 +105,22 @@ Status from `docs/mac/NativeMac.md` (photos and logs of real boots). Every row w
 
 | Package | Status | Evidence / what's missing |
 |---|---|---|
-| `board/applem1`, `drivers/simplefb`, `drivers/apple/{spi,spihid,gpio,pmgr,wdt}` | ✅ | native boots 2026-11-25/26, 2026-12-01 |
-| `drivers/apple/{spmi,fpwm}` | ◐ | "ready" on the Mac (2026-11-26); not exercised |
-| `drivers/apple/aic` | ◐ | runs polled; no interrupt tested |
-| `drivers/apple/{asc,smc,ans,sart}` | ✗ | **fail on the Mac** (RTKit handshake); compare with Linux: `docs/mac/UseOmarchy.md` |
-| `drivers/apple/{dart,i2c,cd321x,dwc3,uart}`, `drivers/usb/xhci` on the Mac | ✗ | never run with a device plugged in |
-| `drivers/apple/{pcie,dcp,agx,isp,ane,acio,sio,audio,mca,admac,media,tmp103,dp855}`, `drivers/broadcom/{brcmfmac,btbcm}`, `drivers/sdhci` | ✗ | never run on the Mac (several held back until `enable`) |
-| `tools/m1n1boot` | ✅ | `make native` rebuilds the real `m1n1/boot.bin` on the godeep ESP at every install |
+| `board/applem1`, `drivers/simplefb`, `drivers/apple/{spi,spihid,gpio,pmgr,wdt}` | ✅ | native boots 2026-11-25/26, 2026-12-01. SMP: 10 of 10, stable, 2026-12-04 and 2026-12-05 |
+| `drivers/apple/{spmi,fpwm}` | ◐ | "ready" on the Mac (2026-11-26); `kbdlight` not exercised |
+| `drivers/apple/aic` | ◐ | events polled every 1 ms; no IRQ/FIQ exception tested |
+| `drivers/apple/{asc,smc,ans,sart}`, `drivers/nvme`, `pkg/sqlvfs` on GODEEPDATA | ✅ | 2026-12-05 12:37: `smc` and `nvme0` ready, `nvme0p5` mounted, `TestSQLite` pass, `godeep/log.txt` written. `halt` powering the machine off is not a separate line in that log. `BOOTGODEEP1` fence (2026-12-09) is built and not booted |
+| `drivers/apple/{dart,sio}` | ✅ RTKit path | 2026-12-07 20:24: `dma.Bus` let `sio` and `dcp0` finish RTKit boot. SIO DMA transfers and audio are not shown working |
+| `drivers/apple/dcp` | ◐ | 2026-12-08: IOMFB at boot, desktop swaps through `dcp0` (392 frames). Brightness and vsync pacing not run |
+| `drivers/apple/agx` | ◐ | 2026-12-07 20:24: UAT handoff and RTKit up, ~54 s, no fault. No compute job |
+| `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}` | ✅ | 2026-12-05 12:37: Wi-Fi joined and DHCP; Bluetooth firmware up and an encrypted HID mouse connected. No pointer motion and no SSH client in that log |
+| `drivers/apple/{i2c,cd321x,dwc3}`, `drivers/usb/xhci` on the Mac | ◐ | ports reach "waiting for a cable" (2026-11-26); nothing has been plugged in |
+| `drivers/apple/{isp,ane,acio,audio,mca,admac,media,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
+| `pkg/gooutside` on the Mac | ✅ LAN | 2026-12-09: `gooutside` and `goshare` answered Windows 11 over Wi-Fi. Tailscale reached the control plane and did not finish login (`docs/os/GoOutside.md`) |
+| `tools/m1n1boot` | ✅ | `make native` rebuilds the real `m1n1/boot.bin`. 2026-12-09: the `latest` slot booted; `slot-a` / `slot-b` are unit-tested and not booted |
 
 ### On the host (pure logic, `make test`)
 
-Still host-tested (run `go test ./...`): the shell language and builtins that need no device, the process table, tty, vt, klog, fonts, the device manager, capabilities, `vfs` with `memfs`, `ninep`'s protocol, SQLite on `memfs` (`pkg/sqlvfs`), `rtkit` trace parsing and matching, `sqlraw`'s layout and superblock encoding, FDT/ADT parsing, `tools/linuxref` parsing and reports, `tools/nofakes`.
+Still host-tested (run `go test ./...`): the shell language and builtins that need no device, the process table, tty, vt, klog (including the console tape), fonts, the device manager, capabilities, `vfs` with `memfs` (including `Documents:` as a subvolume), `ninep`'s protocol, SQLite on `memfs` (`pkg/sqlvfs`), `pkg/settings` through schema 17, `pkg/ai` request encoding, `pkg/gioapp` and Gio `cpurender`, `pkg/bootslot`, `pkg/gooutside` discovery on one host, `rtkit` trace parsing and matching, `sqlraw`'s layout and superblock encoding, FDT/ADT parsing, `tools/linuxref` parsing and reports, `tools/nofakes`. Host tests do not stand in for a Parallels window or a native boot.
 
 ## Adding a test
 

@@ -56,12 +56,14 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 |---|---|
 | [`Testing.md`](Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
 | [`os/Layout.md`](os/Layout.md) | Detailed package, driver, and tool tour |
+| [`os/GoOutside.md`](os/GoOutside.md) | GoOutside and GoShare: one peer protocol, LAN / USB-C / Tailscale transports, and the 2026-12-09 native LAN session |
+| [`os/Settings.md`](os/Settings.md) | The one SQLite database (`GODEEPDATA:godeep/godeep.db`): Wi-Fi, env, styles, fonts, Tailscale, AI credentials |
 | [`os/DriverModel.md`](os/DriverModel.md) | Driver rules, `kernel/dma`, `kernel/irq`, `kernel/dev`, `kernel/rtkit`, portable `drivers/*`, hardware bugs met |
 | [`os/UnderstandingGoRoutineFailure.md`](os/UnderstandingGoRoutineFailure.md) | Which goroutine failures kill one process and which stop the machine |
 | [`os/ProcessesvsGoRoutines.md`](os/ProcessesvsGoRoutines.md) | Processes and threads in Linux/macOS vs goroutines |
 | [`os/UILink.md`](os/UILink.md) | godeep-hosted as the engine of a native UI (SqlSwift): inherited AF_UNIX socketpair, protocol, IPC rules |
 | [`os/SSHServer.md`](os/SSHServer.md) | `apps/sshd` (SSH + SFTP v3), the `ssh` client, networking and 9P |
-| [`os/ShellUpgrades.md`](os/ShellUpgrades.md) | The shell: `mvdan.cc/sh/v3`, POSIX paths |
+| [`os/ShellUpgrades.md`](os/ShellUpgrades.md) | The shell runs POSIX lines through `mvdan.cc/sh/v3` (2026-12-09); `git` is a builtin |
 | [`os/NativeUIDuplication.md`](os/NativeUIDuplication.md) | Code duplicated across the Windows, Omarchy and macOS native apps: what can be removed, what becomes SQLite config (`ui.*` in godeep.db), what stays |
 | [`os/GUI.md`](os/GUI.md) | The plan for an Omarchy-caliber desktop |
 | [`os/GUIProgress.md`](os/GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
