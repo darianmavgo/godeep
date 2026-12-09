@@ -23,12 +23,15 @@ func init() {
 	builtins["pbcopy"] = builtin{"pbcopy [HOST:PORT]: copy stdin to the macOS host clipboard (via tools/clipd)", pbcopyCmd}
 }
 
-func clipClient(env Env) (*http.Client, error) {
+func clipClient(env Env, timeout time.Duration) (*http.Client, error) {
 	if env.Net == nil {
 		return nil, errors.New("no network on this board")
 	}
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
 	return &http.Client{
-		Timeout: 3 * time.Second,
+		Timeout: timeout,
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return env.Net.Dial(ctx, network, addr)
@@ -37,15 +40,28 @@ func clipClient(env Env) (*http.Client, error) {
 	}, nil
 }
 
-func clipAddr(args []string) string {
+func explicitClipAddr(args []string) string {
 	if len(args) > 0 && args[0] != "" {
 		return args[0]
 	}
-	return defaultClipdAddr
+	return ""
 }
 
-func fetchHostClipboard(ctx context.Context, env Env, addr string) ([]byte, error) {
-	c, err := clipClient(env)
+func onParallelsSubnet(Env) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if strings.HasPrefix(a.String(), "10.211.55.") {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchHostClipboard(ctx context.Context, env Env, addr string, timeout time.Duration) ([]byte, error) {
+	c, err := clipClient(env, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +80,8 @@ func fetchHostClipboard(ctx context.Context, env Env, addr string) ([]byte, erro
 	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 }
 
-func setHostClipboard(ctx context.Context, env Env, addr string, data []byte) error {
-	c, err := clipClient(env)
+func setHostClipboard(ctx context.Context, env Env, addr string, data []byte, timeout time.Duration) error {
+	c, err := clipClient(env, timeout)
 	if err != nil {
 		return err
 	}
@@ -84,8 +100,47 @@ func setHostClipboard(ctx context.Context, env Env, addr string, data []byte) er
 	return nil
 }
 
+func copyClipboard(ctx context.Context, env Env, explicitAddr string, data []byte) error {
+	if env.Clipboard != nil {
+		env.Clipboard.Set(data)
+	}
+	if HostClipboardWrite != nil && len(data) > 0 {
+		HostClipboardWrite(string(data))
+	}
+	if explicitAddr != "" {
+		return setHostClipboard(ctx, env, explicitAddr, data, 3*time.Second)
+	}
+	if onParallelsSubnet(env) {
+		rctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		_ = setHostClipboard(rctx, env, defaultClipdAddr, data, 250*time.Millisecond)
+		cancel()
+	}
+	return nil
+}
+
+func pasteClipboard(ctx context.Context, env Env, explicitAddr string) ([]byte, error) {
+	if explicitAddr != "" {
+		return fetchHostClipboard(ctx, env, explicitAddr, 3*time.Second)
+	}
+	if onParallelsSubnet(env) {
+		rctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+		data, err := fetchHostClipboard(rctx, env, defaultClipdAddr, 250*time.Millisecond)
+		cancel()
+		if err == nil {
+			if env.Clipboard != nil {
+				env.Clipboard.Set(data)
+			}
+			return data, nil
+		}
+	}
+	if env.Clipboard != nil {
+		return env.Clipboard.Get(), nil
+	}
+	return nil, errors.New("clipboard empty")
+}
+
 func pbpasteCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	data, err := fetchHostClipboard(ctx, env, clipAddr(args))
+	data, err := pasteClipboard(ctx, env, explicitClipAddr(args))
 	if err != nil {
 		return err
 	}
@@ -107,7 +162,7 @@ func pbcopyCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	if err != nil {
 		return err
 	}
-	return setHostClipboard(ctx, env, clipAddr(args), data)
+	return copyClipboard(ctx, env, explicitClipAddr(args), data)
 }
 
 // Unused import guard for cap in case future callers need cap.Net directly.

@@ -61,7 +61,19 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		}
 		th := gioTheme(st.theme, dk.assets.mono, dk.assets.bold)
 		demo := &gioDemo{th: th, close: cancel}
-		err = gioapp.Run(ctx, win, gioapp.Options{Scale: float32(st.scale)}, demo.frame)
+		err = gioapp.Run(ctx, win, gioapp.Options{
+			Scale: float32(st.scale),
+			ReadClipboard: func() []byte {
+				data, err := pasteClipboard(ctx, dk.env, "")
+				if err != nil {
+					return nil
+				}
+				return data
+			},
+			WriteClipboard: func(data []byte) {
+				_ = copyClipboard(ctx, dk.env, "", data)
+			},
+		}, demo.frame)
 		if demo.closed {
 			return nil // Esc: closed by the user
 		}

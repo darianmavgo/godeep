@@ -57,6 +57,18 @@ func (m *Manager) SetBarDoc(ctx context.Context, d *gdl.Doc) error {
 	})
 }
 
+// SetDateFormat updates the Go time layout used by the bar's clock and
+// redraws the bar. An empty layout reverts to the bar document's format.
+func (m *Manager) SetDateFormat(ctx context.Context, layout string) error {
+	return m.do(ctx, func() {
+		if m.dateFmt == layout {
+			return
+		}
+		m.dateFmt = layout
+		m.damageBar()
+	})
+}
+
 // gdlBar is the bar's document state, owned by Run's goroutine.
 type gdlBar struct {
 	barDoc   *gdl.Doc
@@ -65,6 +77,7 @@ type gdlBar struct {
 	barFaces raster.Faces
 	iconsFor []byte // the font iconsOK is about
 	iconsOK  bool
+	dateFmt  string // Go time layout from settings clock.config date_format
 }
 
 func hexColor(c color.RGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
@@ -185,7 +198,7 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 func (m *Manager) layoutBar() *layout.Box {
 	m.barFaces.Use("ui", m.th.BarFont, m.th.BarFontBold)
 	d := m.barSample()
-	vals := gdl.Values{Signal: m.barSignal(d), Now: m.opt.Now}
+	vals := gdl.Values{Signal: m.barSignal(d), Now: m.opt.Now, ClockFormat: m.dateFmt}
 	root := gdl.Expand(m.barDoc.Root, m.barRows(d))
 	env := layout.Env{
 		Vars: m.barVars(), Scale: float64(max(1, m.th.Scale)),

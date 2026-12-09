@@ -114,6 +114,8 @@ type Board struct {
 	// Desktop is the command line init starts the desktop with ("":
 	// "desktop"); NativeDesktop on the Mac and under godeep.native.
 	Desktop string
+	// BootSlot identifies the currently running boot ring slot ("a" or "b", "" if legacy).
+	BootSlot string
 	// KexecCheck says whether Kexec could boot an image now; Kexec boots
 	// it (after the kernel stopped everything) and returns only if it
 	// can't. nil: no kexec on this board.
@@ -205,7 +207,7 @@ func Boot(ctx context.Context, b Board) error {
 		b.Splash.Progress(0.10, "Starting drivers")
 	}
 
-	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
+	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(), BootSlot: b.BootSlot,
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
@@ -272,8 +274,9 @@ func Boot(ctx context.Context, b Board) error {
 	if b.Splash != nil {
 		b.Splash.Progress(0.18, "Starting the network")
 	}
+	env.Clipboard = &cap.MemClipboard{}
 	if con.Input != nil {
-		wireHostClipboard(ctx, tab, env.Net, con.Input)
+		wireHostClipboard(ctx, tab, env.Net, con.Input, env.Clipboard)
 		if owner, ok := con.Input.(interface{ SetLineOwner(func() bool) }); ok && env.TTY != nil {
 			owner.SetLineOwner(env.TTY.RawHeld)
 		}

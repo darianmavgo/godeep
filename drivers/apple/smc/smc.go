@@ -583,10 +583,9 @@ type RTCConfig struct {
 }
 
 // RTC is a dev.Clock: the SMC's counter (CLKM) plus the offset the PMIC
-// keeps, as Linux's rtc-macsmc does. godeep's system clock still counts
-// from boot (the runtime derives wall time from the timer every Go timer uses,
-// so moving it mid-boot would fire every pending timeout); `date` and TLS
-// ask this clock instead.
+// keeps, as Linux's rtc-macsmc does. kernel/clock uses it at boot to seed
+// runtime/godeep.WallOffset so stdlib time.Now() tracks wall time without
+// moving monotonic Nanotime() or firing pending Go timers.
 type RTC struct {
 	smc    *SMC
 	offset uint64

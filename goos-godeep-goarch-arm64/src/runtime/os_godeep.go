@@ -164,9 +164,13 @@ func syscall_now() (sec int64, nsec int32) {
 
 //go:nosplit
 func walltime() (sec int64, nsec int32) {
-	nano := nanotime()
+	nano := nanotime() + atomic.Loadint64(&godeep.WallOffset)
 	sec = nano / 1000000000
 	nsec = int32(nano % 1000000000)
+	if nsec < 0 {
+		sec--
+		nsec += 1000000000
+	}
 	return
 }
 

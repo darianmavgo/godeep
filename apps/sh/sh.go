@@ -45,6 +45,7 @@ type Env struct {
 	Table         *proc.Table
 	TTY           *tty.TTY
 	Boot          time.Time
+	BootSlot      string         // running boot ring slot ("a" or "b", "" if legacy)
 	Dev           *dev.Manager
 	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)
@@ -96,6 +97,8 @@ type Env struct {
 	GoShare *gooutside.ShareService
 	// Tailscale is the node's tailnet service when initialized by the kernel.
 	Tailscale *tailscale.Service
+	// Clipboard is the in-OS clipboard shared across terminals, Gio apps, and pbcopy/pbpaste.
+	Clipboard cap.Clipboard
 }
 
 // WallClock is the kernel's date source.
@@ -209,12 +212,12 @@ func Main(env Env) proc.Main {
 		env.Sh = NewState()
 		t := env.TTY
 		if err := loadSavedEnv(ctx, env); err != nil { // setenv's variables, from godeep.db
-			report(t, "sh", err)
+			report(env.errOut(), "sh", err)
 		}
 		if len(p.Args) >= 1 && p.Args[0] == "-c" {
 			line := strings.Join(p.Args[1:], " ")
 			err := runLine(ctx, env, p, line)
-			report(t, firstWord(line), err)
+			report(env.errOut(), firstWord(line), err)
 			return err
 		}
 		fmt.Fprintln(t, "type 'help' for commands; Tab completes")
@@ -241,7 +244,7 @@ func Main(env Env) proc.Main {
 			if w := firstWord(line); w == "exit" && len(strings.Fields(line)) == 1 {
 				return nil
 			}
-			report(t, firstWord(line), runLine(ctx, env, p, line))
+			report(env.errOut(), firstWord(line), runLine(ctx, env, p, line))
 		}
 	}
 }

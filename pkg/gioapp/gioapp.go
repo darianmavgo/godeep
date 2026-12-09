@@ -10,12 +10,15 @@
 package gioapp
 
 import (
+	"bytes"
 	"context"
 	"image"
+	"io"
 	"time"
 
 	"gioui.org/cpurender"
 	"gioui.org/io/input"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -28,6 +31,10 @@ type Options struct {
 	// Scale is pixels per dp and per sp: the display's scale (2 on the
 	// Mac's Retina panel). Zero means 1.
 	Scale float32
+	// ReadClipboard returns UTF-8 clipboard bytes for Gio's Ctrl/Cmd+V paste.
+	ReadClipboard func() []byte
+	// WriteClipboard stores UTF-8 clipboard bytes from Gio's Ctrl/Cmd+C/X.
+	WriteClipboard func([]byte)
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -67,10 +74,13 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		frame(gtx)
 		router.Frame(&ops)
 		tr.imeSel = router.EditorState().Selection.Range
+		pasted := handleClipboard(&router, opt)
 		r.Render(buf, &ops)
 		toBGRX(w.Pix(), w.Stride(), buf, b)
 		// Gio asks for the next frame (an animation, a blinking caret).
-		if at, ok := router.WakeupTime(); ok {
+		if pasted {
+			timer.Reset(0)
+		} else if at, ok := router.WakeupTime(); ok {
 			timer.Reset(max(0, time.Until(at)))
 		}
 		return w.Present(ctx, b)
@@ -105,4 +115,21 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 			return err
 		}
 	}
+}
+
+func handleClipboard(router *input.Router, opt Options) bool {
+	if _, content, ok := router.WriteClipboard(); ok && opt.WriteClipboard != nil {
+		opt.WriteClipboard(content)
+	}
+	if router.ClipboardRequested() && opt.ReadClipboard != nil {
+		data := opt.ReadClipboard()
+		router.Queue(transfer.DataEvent{
+			Type: "application/text",
+			Open: func() io.ReadCloser {
+				return io.NopCloser(bytes.NewReader(data))
+			},
+		})
+		return true
+	}
+	return false
 }

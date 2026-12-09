@@ -30,9 +30,10 @@ func ParseSource(bind string) Source {
 // fields) and the first column of a SQL bind's first row. A nil func
 // answers "".
 type Values struct {
-	Signal func(name, field string) string
-	SQL    func(query string) string
-	Now    func() time.Time // signal(clock); nil is time.Now
+	Signal      func(name, field string) string
+	SQL         func(query string) string
+	Now         func() time.Time // signal(clock); nil is time.Now
+	ClockFormat string           // Go time layout override for signal(clock); "" uses GDL node format
 }
 
 // Text is what a text node shows: its bound value through its format, or
@@ -58,6 +59,9 @@ func Text(n *Node, v Values) string {
 			now := time.Now
 			if v.Now != nil {
 				now = v.Now
+			}
+			if v.ClockFormat != "" {
+				format = v.ClockFormat
 			}
 			if format == "" {
 				format = "15:04"

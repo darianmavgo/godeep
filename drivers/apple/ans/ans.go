@@ -93,8 +93,13 @@ type Config struct {
 	Writes bool
 }
 
-// Fence is the write policy for the SSD: godeep's own FAT32 partition.
-var Fence = block.BasicDataFAT32("GODEEPDATA")
+// Fence is the write policy for the SSD: godeep's data partition (GODEEPDATA)
+// and godeep's own boot partition (BOOTGODEEP1, so self-hosted slot updates
+// can switch m1n1/boot.bin cleanly without touching iBoot/macOS/Omarchy).
+var Fence = block.AnyOf(
+	block.BasicDataFAT32("GODEEPDATA"),
+	block.EFISystemFAT32("BOOTGODEEP1"),
+)
 
 // Driver returns the SSD driver.
 func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {

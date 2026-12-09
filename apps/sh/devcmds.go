@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"godeep/kernel/dev"
 	"godeep/kernel/proc"
+	"godeep/pkg/settings"
 )
 
 func lsdev(_ context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -117,10 +119,58 @@ func dmastat(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	return w.Flush()
 }
 
-func date(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
+func date(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	if len(args) >= 1 && args[0] == "format" {
+		st, err := godeepDB(ctx, env)
+		if err != nil {
+			return err
+		}
+		if len(args) == 1 {
+			var cur string
+			ok, err := st.Get(ctx, settings.ClockConfig, "date_format", &cur)
+			if err != nil {
+				return err
+			}
+			if !ok || strings.TrimSpace(cur) == "" {
+				fmt.Fprintln(env.out(), "(default)")
+				return nil
+			}
+			fmt.Fprintln(env.out(), cur)
+			return nil
+		}
+		pat := strings.TrimSpace(strings.Join(args[1:], " "))
+		if err := st.Put(ctx, settings.ClockConfig, "date_format", pat); err != nil {
+			return err
+		}
+		now := wallNow(env)()
+		if runtime.GOOS == "godeep" {
+			now = now.In(time.FixedZone("EST", -5*3600))
+		} else {
+			now = now.Local()
+		}
+		layout := settings.FormatTimeLayout(pat)
+		if layout == "" {
+			layout = "Mon Jan 2 15:04:05 UTC 2006"
+		}
+		fmt.Fprintf(env.out(), "date_format = %q (layout %q, now: %s)\n", pat, layout, now.Format(layout))
+		return nil
+	}
 	now, src := time.Now(), "system clock"
 	if env.Clock != nil {
 		now, src = env.Clock.Now(), env.Clock.Source()
+	}
+	if st, err := godeepDB(ctx, env); err == nil {
+		var pat string
+		if ok, err := st.Get(ctx, settings.ClockConfig, "date_format", &pat); err == nil && ok {
+			if layout := settings.FormatTimeLayout(pat); layout != "" {
+				disp := now.Local()
+				if runtime.GOOS == "godeep" {
+					disp = now.In(time.FixedZone("EST", -5*3600))
+				}
+				fmt.Fprintf(env.out(), "%s (%s)\n", disp.Format(layout), src)
+				return nil
+			}
+		}
 	}
 	fmt.Fprintf(env.out(), "%s (%s)\n", now.UTC().Format("Mon Jan 2 15:04:05 UTC 2006"), src)
 	return nil

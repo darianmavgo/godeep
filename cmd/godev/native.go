@@ -1,11 +1,19 @@
 package godev
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
+
+	"godeep/pkg/bootslot"
+	"godeep/pkg/gooutside"
+	"godeep/tools/m1n1boot"
 )
 
 // The Mac itself (docs/mac/DevStation.md). Installing still goes through
@@ -61,12 +69,12 @@ func init() {
 		}
 		return r.Quiet(nil, "sh", args...)
 	})
-	add("push", "from the dev station: build, push into the Mac's latest slot over USB-C (TARGET), reboot it (NOREBOOT=1: don't)", func(r *Run, _ []string) error {
+	add("push", "from the dev station: build, push into the Mac's latest slot over USB-C (TARGET; REBOOT=1 to reboot)", func(r *Run, _ []string) error {
 		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
 			return err
 		}
 		args := []string{"run", "./cmd/godeep", "gooutside", r.V("TARGET"), "push", r.imagePath("applem1")}
-		if !r.On("NOREBOOT") {
+		if r.On("REBOOT") {
 			args = append(args, "-reboot")
 		}
 		return r.Go(nil, args...)
@@ -90,6 +98,8 @@ func nativeFlags(r *Run) []string {
 	}
 	if r.On("STABLE") {
 		f = append(f, "-k", "stable")
+	} else if s := r.V("SLOT"); s != "" {
+		f = append(f, "-k", s)
 	}
 	switch r.V("DEFAULT") {
 	case "godeep":
@@ -110,6 +120,9 @@ func installNative(r *Run, debug bool) error {
 			words = append(words, w)
 		}
 	}
+	if runtime.GOOS == "godeep" {
+		return installNativeSelfHosted(r, debug)
+	}
 	if runtime.GOOS == "linux" {
 		addw(debug && r.On("DEBUG"), "godeep.debug")
 		addw(r.V("BOOTARGS") != "", r.V("BOOTARGS"))
@@ -125,4 +138,111 @@ func installNative(r *Run, debug bool) error {
 		args = append(args, "--dry-run")
 	}
 	return r.Cmd([]string{"BOOTARGS=" + strings.Join(words, " ")}, "tools/godeep-partition.sh", args...)
+}
+
+// installNativeSelfHosted runs on GOOS=godeep itself: it builds into the opposite
+// ring slot (slot-a <-> slot-b) on /GODEEPDATA and /BOOTGODEEP1 without ever
+// touching the currently booted slot or rebooting automatically.
+func installNativeSelfHosted(r *Run, debug bool) error {
+	const (
+		dataRoot = "/GODEEPDATA"
+		bootRoot = "/BOOTGODEEP1"
+	)
+	curBoot, _ := os.ReadFile(filepath.Join(bootRoot, "m1n1/boot.bin"))
+	var running bootslot.Slot
+	if curBoot != nil {
+		if bA, err := os.ReadFile(filepath.Join(bootRoot, bootslot.SlotLoader(bootslot.SlotA))); err == nil && bytes.Equal(curBoot, bA) {
+			running = bootslot.SlotA
+		} else if bB, err := os.ReadFile(filepath.Join(bootRoot, bootslot.SlotLoader(bootslot.SlotB))); err == nil && bytes.Equal(curBoot, bB) {
+			running = bootslot.SlotB
+		}
+	}
+	target := bootslot.Next(running)
+	if s := r.V("SLOT"); s != "" {
+		if parsed, ok := bootslot.ParseSlot(s); ok {
+			target = parsed
+		}
+	}
+	raw, err := os.ReadFile(r.Path(r.imagePath("applem1")))
+	if err != nil {
+		return fmt.Errorf("native self-host: read image: %w", err)
+	}
+	gz, rawSize, err := gooutside.GzipImage(raw)
+	if err != nil {
+		return err
+	}
+	var base []byte
+	var partUUID, prevArgs string
+	for _, cand := range []string{"godeep/latest.bin", bootslot.SlotLoader(bootslot.SlotA), bootslot.SlotLoader(bootslot.SlotB), "m1n1/boot.bin"} {
+		b, rerr := os.ReadFile(filepath.Join(bootRoot, cand))
+		if rerr != nil {
+			continue
+		}
+		if spec, off, ok := m1n1boot.FindBootSpec(b); ok {
+			if u := m1n1boot.PartUUIDFromSpec(spec); u != "" {
+				base, partUUID = b, u
+				if idx := bytes.LastIndex(b[:off], []byte("chosen.bootargs=")); idx >= 0 {
+					rest := b[idx+len("chosen.bootargs="):off]
+					if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+						prevArgs = string(rest[:nl])
+					}
+				}
+				break
+			}
+		}
+	}
+	if partUUID == "" {
+		return errors.New("native self-host: no existing boot= loader with GODEEPDATA PARTUUID on /BOOTGODEEP1")
+	}
+	var dtb []byte
+	for _, p := range []string{bootslot.SlotDTB(running), bootslot.SlotDTB(target), "godeep/latest/board.dtb"} {
+		if p == "" {
+			continue
+		}
+		if b, rerr := os.ReadFile(filepath.Join(dataRoot, p)); rerr == nil && len(b) >= 40 {
+			dtb = b
+			break
+		}
+	}
+	if len(dtb) < 40 {
+		return errors.New("native self-host: no board.dtb on /GODEEPDATA")
+	}
+	bootargs := prevArgs
+	if debug && r.On("DEBUG") && !strings.Contains(bootargs, "godeep.debug") {
+		bootargs = strings.TrimSpace(bootargs + " godeep.debug")
+	}
+	if extra := r.V("BOOTARGS"); extra != "" {
+		bootargs = strings.TrimSpace(bootargs + " " + extra)
+	}
+	bootargs = bootslot.WithSlotArg(bootargs, target)
+	if err := os.MkdirAll(filepath.Join(dataRoot, bootslot.SlotDir(target)), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotDTB(target)), dtb, 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotImage(target)), gz, 0o644); err != nil {
+		return err
+	}
+	info := fmt.Sprintf("slot: slot-%s\nbuilt: %s\nbootargs: %s\nimage: %d bytes, Image.gz %d bytes, sha256 %x\n",
+		target, time.Now().UTC().Format("2006-01-02 15:04:05"), bootargs, rawSize, len(gz), sha256.Sum256(gz))
+	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotInfo(target)), []byte(info), 0o644); err != nil {
+		return err
+	}
+	spec := bootslot.BootSpec(partUUID, target)
+	loader, _, _, err := m1n1boot.BuildBoot(base, spec, bootargs, nil)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(bootRoot, "godeep"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(bootRoot, bootslot.SlotLoader(target)), loader, 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(bootRoot, "m1n1/boot.bin"), loader, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("installed slot-%s -> /BOOTGODEEP1/m1n1/boot.bin (boot=%s)\n", target, spec)
+	return nil
 }

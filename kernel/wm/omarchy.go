@@ -127,6 +127,7 @@ func (m *Manager) switchWorkspace(ws int) {
 			break
 		}
 	}
+	m.focusAtomic.Store(m.focus)
 	if m.th.Tiling {
 		m.retile()
 	}
@@ -157,6 +158,7 @@ func (m *Manager) MoveToWorkspace(ctx context.Context, win *Window, ws int, foll
 						break
 					}
 				}
+				m.focusAtomic.Store(m.focus)
 			}
 			if m.th.Tiling {
 				m.retile()
@@ -699,7 +701,11 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	clock := nowFn().Format("Mon 15:04")
+	clockFmt := m.dateFmt
+	if clockFmt == "" {
+		clockFmt = "Mon 15:04"
+	}
+	clock := nowFn().Format(clockFmt)
 	clockW := m.textWidth(clock)
 	trayLeft := powerX
 	if len(m.barPills) > 0 {

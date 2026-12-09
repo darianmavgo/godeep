@@ -1,11 +1,15 @@
 package sh
 
 import (
+	"bytes"
+	"context"
 	"errors"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/kernel/proc"
 )
 
 func TestLexVars(t *testing.T) {
@@ -236,5 +240,28 @@ func TestTimePrefix(t *testing.T) {
 	}
 	if _, err := s.run("time"); err == nil {
 		t.Fatal("bare time")
+	}
+}
+
+func TestMainDashCNilTTYReportsError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tab := proc.NewTable()
+	var buf bytes.Buffer
+	env := Env{
+		Table: tab,
+		Out:   &buf,
+	}
+	p := tab.Spawn(ctx, 0, proc.Spec{
+		Name:   "gooutside-sh",
+		Args:   []string{"-c", "nosuchcmd_xyz"},
+		Stdout: &buf,
+		Main:   Main(env),
+	})
+	if err := p.Wait(ctx); err == nil {
+		t.Fatal("expected error for unknown command, got nil")
+	}
+	if !strings.Contains(buf.String(), "nosuchcmd_xyz") {
+		t.Fatalf("expected error output naming nosuchcmd_xyz, got %q", buf.String())
 	}
 }

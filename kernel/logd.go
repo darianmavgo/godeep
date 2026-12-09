@@ -59,6 +59,7 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 		defer t.Stop()
 		for {
 			mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
+			mountLabeled(ctx, s.mgr, s.fs, "BOOTGODEEP1", s.log)
 			if s.save(ctx) == nil && every != LogEvery {
 				every = LogEvery
 				t.Reset(every)

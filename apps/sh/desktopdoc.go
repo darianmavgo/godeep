@@ -38,6 +38,22 @@ func watchBarDoc(ctx context.Context, env Env, p *proc.Proc, m *wm.Manager) {
 	if _, err := st.SeedUIDoc(ctx, builtin); err != nil {
 		logf("ui: seeding bar: %v", err)
 	}
+	lastDateFmt := ""
+	syncDateFormat := func(dctx context.Context) {
+		var df string
+		if ok, err := st.Get(dctx, settings.ClockConfig, "date_format", &df); err == nil && ok {
+			if layout := settings.FormatTimeLayout(df); layout != lastDateFmt {
+				if m.SetDateFormat(dctx, layout) == nil {
+					lastDateFmt = layout
+				}
+			}
+		} else if err == nil && lastDateFmt != "" {
+			if m.SetDateFormat(dctx, "") == nil {
+				lastDateFmt = ""
+			}
+		}
+	}
+	syncDateFormat(ctx)
 	p.Go(func(pctx context.Context) {
 		shown := gdl.Format(builtin)
 		lastErr := ""
@@ -50,6 +66,7 @@ func watchBarDoc(ctx context.Context, env Env, p *proc.Proc, m *wm.Manager) {
 			if !hasTok || tok != lastTok {
 				hasTok = true
 				lastTok = tok
+				syncDateFormat(pctx)
 				d, err := st.UIDoc(pctx, "bar")
 				switch {
 				case err != nil:

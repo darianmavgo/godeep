@@ -67,4 +67,10 @@ var (
 	// Stdio, if set, handles a write to standard output (fd 1) or standard
 	// error (fd 2). Returning handled false sends the bytes to the console.
 	Stdio func(fd int, p []byte) (n int, err error, handled bool)
+
+	// WallOffset is added to Nanotime() by runtime.walltime() to produce
+	// Unix wall-clock time (nanoseconds since 1970-01-01 UTC) without
+	// disturbing monotonic Nanotime() or Go timers. Updated atomically by
+	// kernel clock sync (RTC / NTP).
+	WallOffset int64
 )

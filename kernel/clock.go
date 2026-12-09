@@ -12,22 +12,23 @@ import (
 	"godeep/kernel/dev"
 )
 
-// wallClock is the date the shell and TLS use. The runtime's own clock counts
-// from the timer every Go timer runs on, so it can't be moved after boot
-// without firing every pending timeout; instead the wall clock is the
-// system clock plus an offset, from the best source available: NTP, else
-// a board RTC device named "rtc" (the Mac's SMC), else the system clock as
-// it is (set from the hardware RTC at boot).
+// wallClock is the date the shell and TLS use. On GOOS=godeep, RTC and NTP
+// updates shift runtime/godeep.WallOffset (which adjusts runtime.walltime()
+// and stdlib time.Now() for crypto/x509 and tsnet without moving monotonic
+// nanotime() or firing pending Go timers); hosted builds keep c.offset in
+// user space. The time source is NTP, else a board RTC device named "rtc"
+// (the Mac's SMC), else the system clock as it is.
 type wallClock struct {
 	mgr *dev.Manager
 	net *cap.PendingNet
 
 	kick chan string // a new time server (godeep.conf): sync now
 
-	mu     sync.Mutex
-	offset time.Duration
-	source string // "" until NTP has answered
-	synced time.Time
+	mu        sync.Mutex
+	offset    time.Duration
+	source    string // "" until NTP has answered
+	synced    time.Time
+	rtcSeeded bool
 }
 
 type sntpNet interface {
@@ -39,6 +40,40 @@ func (c *wallClock) Now() time.Time {
 	return now
 }
 
+func (c *wallClock) rtcNow() time.Time {
+	if c.mgr == nil {
+		return time.Time{}
+	}
+	for _, s := range c.mgr.List() {
+		if clk, ok := s.Service.(dev.Clock); ok && s.Name == "rtc" && s.State == dev.Ready {
+			if t := clk.Now(); !t.IsZero() {
+				return t
+			}
+		}
+	}
+	return time.Time{}
+}
+
+func (c *wallClock) seedFromRTC() {
+	c.mu.Lock()
+	already := c.rtcSeeded || c.source != ""
+	c.mu.Unlock()
+	if already {
+		return
+	}
+	t := c.rtcNow()
+	if t.IsZero() || t.Year() < 2020 {
+		return
+	}
+	c.mu.Lock()
+	if !c.rtcSeeded && c.source == "" {
+		if setRuntimeWallClock(t) {
+			c.rtcSeeded = true
+		}
+	}
+	c.mu.Unlock()
+}
+
 func (c *wallClock) now() (time.Time, string) {
 	c.mu.Lock()
 	off, src := c.offset, c.source
@@ -46,14 +81,11 @@ func (c *wallClock) now() (time.Time, string) {
 	if src != "" {
 		return time.Now().Add(off), src
 	}
-	if c.mgr != nil {
-		for _, s := range c.mgr.List() {
-			if clk, ok := s.Service.(dev.Clock); ok && s.Name == "rtc" && s.State == dev.Ready {
-				if t := clk.Now(); !t.IsZero() {
-					return t, "rtc"
-				}
-			}
+	if t := c.rtcNow(); !t.IsZero() {
+		if t.Year() >= 2020 {
+			c.seedFromRTC()
 		}
+		return t, "rtc"
 	}
 	return time.Now(), "system clock"
 }
@@ -83,7 +115,13 @@ func (c *wallClock) Sync(ctx context.Context, server string) (time.Duration, err
 		return 0, err
 	}
 	c.mu.Lock()
-	c.offset, c.source, c.synced = off, fmt.Sprintf("ntp %s (±%v)", server, (rtt/2).Round(time.Millisecond)), time.Now()
+	applied := adjustRuntimeWallClock(off)
+	if applied {
+		c.offset = 0
+	} else {
+		c.offset = off
+	}
+	c.source, c.synced = fmt.Sprintf("ntp %s (±%v)", server, (rtt/2).Round(time.Millisecond)), time.Now()
 	c.mu.Unlock()
 	return off, nil
 }
@@ -105,6 +143,7 @@ func (c *wallClock) setServer(server string) {
 // ntpd syncs once the network is up, then every NTPEvery (every minute
 // until the first answer).
 func (c *wallClock) ntpd(ctx context.Context, server string, log io.Writer) {
+	c.seedFromRTC()
 	wait := time.Duration(0)
 	for {
 		t := time.NewTimer(wait)
@@ -122,6 +161,7 @@ func (c *wallClock) ntpd(ctx context.Context, server string, log io.Writer) {
 			server = s
 		}
 		sctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		c.seedFromRTC()
 		off, err := c.Sync(sctx, server)
 		cancel()
 		if err != nil {

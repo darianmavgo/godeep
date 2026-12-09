@@ -21,6 +21,7 @@ import (
 	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
 	"godeep/kernel/pstore"
+	"godeep/pkg/bootslot"
 )
 
 // set by cpuinit (entry_arm64.s)
@@ -171,6 +172,7 @@ func NewBoard() kernel.Board {
 		Shutdown: shutdown,
 		Autorun:  Autorun,
 		Desktop:  kernel.NativeDesktop,
+		BootSlot: string(bootslot.BootSlotFromArgs(fdt.Bootargs(root))),
 		// What the console prints, for godeep/console.txt.
 		ConsoleLog: consoleTape,
 		NetWait:    -1, // until a USB Ethernet adapter is plugged in

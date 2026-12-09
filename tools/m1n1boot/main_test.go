@@ -130,3 +130,29 @@ func TestCheckBootSpec(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRebaseBootSpec(t *testing.T) {
+	b := base(t)
+	first, _, _, err := BuildBoot(b, spec, "godeep.slot=a", nil)
+	if err != nil {
+		t.Fatalf("first BuildBoot: %v", err)
+	}
+	specB := "dbd76c1b-2935-4bfa-8368-5ae92759252d;godeep/slot-b/Image.gz;godeep/slot-b/board.dtb;-"
+	second, _, _, err := BuildBoot(first, specB, "godeep.debug godeep.slot=b", nil)
+	if err != nil {
+		t.Fatalf("rebase BuildBoot: %v", err)
+	}
+	gotSpec, off, ok := FindBootSpec(second)
+	if !ok || gotSpec != specB {
+		t.Fatalf("FindBootSpec = (%q, %v), want %q", gotSpec, ok, specB)
+	}
+	if uuid := PartUUIDFromSpec(gotSpec); uuid != "dbd76c1b-2935-4bfa-8368-5ae92759252d" {
+		t.Fatalf("PartUUIDFromSpec = %q", uuid)
+	}
+	if bytes.Count(second[:off], []byte("chosen.bootargs=")) != 1 {
+		t.Fatalf("expected 1 chosen.bootargs line after rebase, got %d", bytes.Count(second[:off], []byte("chosen.bootargs=")))
+	}
+	if !bytes.Contains(second[:off], []byte("chosen.bootargs=godeep.debug godeep.slot=b\n")) {
+		t.Fatal("missing updated chosen.bootargs line")
+	}
+}

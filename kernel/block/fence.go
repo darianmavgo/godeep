@@ -125,3 +125,23 @@ func BasicDataFAT32(label string) Policy {
 		return p.Type == typeNames[TypeBasicData] && FAT32Label(ctx, p) == label
 	}
 }
+
+// EFISystemFAT32 allows EFI System partitions whose FAT32 volume label is label
+// (e.g. BOOTGODEEP1, never Apple's or Linux's ESP).
+func EFISystemFAT32(label string) Policy {
+	return func(ctx context.Context, p *Partition) bool {
+		return p.Type == typeNames[TypeEFI] && FAT32Label(ctx, p) == label
+	}
+}
+
+// AnyOf allows a partition if any of policies accepts it.
+func AnyOf(policies ...Policy) Policy {
+	return func(ctx context.Context, p *Partition) bool {
+		for _, pol := range policies {
+			if pol != nil && pol(ctx, p) {
+				return true
+			}
+		}
+		return false
+	}
+}

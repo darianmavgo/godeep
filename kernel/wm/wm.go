@@ -161,8 +161,9 @@ type Manager struct {
 	// owned by Run's goroutine
 	screen   gpu.Surface
 	size     image.Point
-	wins     []*Window // bottom to top
-	focus    *Window
+	wins        []*Window // bottom to top
+	focus       *Window
+	focusAtomic atomic.Pointer[Window]
 	ptr      image.Point
 	ptrOn    bool
 	ptrDirty bool // the software cursor moved or has not been stamped yet
@@ -476,6 +477,12 @@ func (m *Manager) Focused(ctx context.Context) *Window {
 	var w *Window
 	m.do(ctx, func() { w = m.focus })
 	return w
+}
+
+// FocusedNow returns the latest focused window lock-free (safe to call from
+// wm.Options.Keys on the compositor's goroutine without deadlocking m.do).
+func (m *Manager) FocusedNow() *Window {
+	return m.focusAtomic.Load()
 }
 
 // TileMode selects a window placement preset (Apple window tiling shortcuts).
@@ -865,6 +872,7 @@ func (m *Manager) remove(win *Window) {
 	}
 	if m.focus == win {
 		m.focus = nil
+		m.focusAtomic.Store(nil)
 		for i := len(m.wins) - 1; i >= 0; i-- {
 			if m.wins[i].visible() {
 				m.setFocus(m.wins[i])
@@ -884,6 +892,7 @@ func (m *Manager) setFocus(win *Window) {
 		m.damage = m.damage.Union(m.focus.frame())
 	}
 	m.focus = win
+	m.focusAtomic.Store(win)
 	if win != nil {
 		m.damage = m.damage.Union(win.frame())
 	}

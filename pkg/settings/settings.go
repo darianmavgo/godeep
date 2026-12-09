@@ -101,6 +101,7 @@ const (
 	GoShareConfig  = "goshare.config"  // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
 	GoShareTrusted  = "goshare.trusted"  // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
 	TailscaleConfig = "tailscale.config" // per-target Tailscale configuration (hostname, auth_key, control_url, auto)
+	ClockConfig     = "clock.config"     // wall-clock display preferences (key: date_format, e.g. "yyyy-MM-dd hh:mm")
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle   = "desktop.style"   // key current: the style name the desktop uses when not given -s
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
@@ -533,6 +534,12 @@ var migrations = []string{
 		SELECT key, json_extract(value, '$') AS value, updated, target
 		FROM settings_all
 		WHERE ns = 'tailscale.config' AND key <> 'auth_key';`,
+	// 15: Clock configuration view (e.g. date_format).
+	`DROP VIEW IF EXISTS clock_config;
+	CREATE VIEW clock_config AS
+		SELECT key, json_extract(value, '$') AS value, updated, target
+		FROM settings_all
+		WHERE ns = 'clock.config';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

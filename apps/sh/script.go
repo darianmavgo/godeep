@@ -162,7 +162,7 @@ func (e *cmdError) Unwrap() error { return e.err }
 // report prints a command's error, unless it needs none.
 func report(w io.Writer, fallback string, err error) {
 	var se statusErr
-	if err == nil || errors.As(err, &se) || errors.Is(err, errInterrupted) {
+	if w == nil || err == nil || errors.As(err, &se) || errors.Is(err, errInterrupted) {
 		return
 	}
 	name := fallback

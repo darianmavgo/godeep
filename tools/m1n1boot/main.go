@@ -227,9 +227,9 @@ func describeLogo(data []byte, kernelOff int) string {
 }
 
 // prefix is what build and buildBoot keep of base: m1n1 and its payloads
-// before the kernel, with logo (if any) right after m1n1, replacing one
-// already there. It also returns how many bytes of base that was and a note
-// on the logo.
+// before the kernel (or before a prior boot= spec when rebasing latest.bin or
+// slot-*.bin), with logo (if any) right after m1n1, replacing one already there.
+// It also returns how many bytes of base that was and a note on the logo.
 func prefix(base []byte, bootargs string, logo []byte) ([]byte, int, string, error) {
 	if strings.ContainsAny(bootargs, "\n\x00") {
 		return nil, 0, "", errors.New("bootargs: one line, no NUL")
@@ -237,17 +237,21 @@ func prefix(base []byte, bootargs string, logo []byte) ([]byte, int, string, err
 	if len(logo) > 0 && (len(logo) != logoSize || !hasLogo(logo, 0)) {
 		return nil, 0, "", fmt.Errorf("logo: not an m1n1 custom logo payload (%d bytes starting %q; make logo writes one)", logoSize, logoMagic)
 	}
-	p, err := findKernel(base)
-	if err != nil {
+	payloadOff := 0
+	if p, err := findKernel(base); err == nil {
+		payloadOff = p.Off
+	} else if _, off, ok := findBootSpec(base); ok {
+		payloadOff = off
+	} else {
 		return nil, 0, "", err
 	}
-	if !hasFDT(base[:p.Off]) {
+	if !hasFDT(base[:payloadOff]) {
 		return nil, 0, "", errors.New("no device tree before the kernel payload; m1n1 would have nothing to pass godeep")
 	}
-	kept := base[:p.Off]
-	note := describeLogo(base, p.Off)
+	kept := stripTrailingBootargs(base[:payloadOff])
+	note := describeLogo(base, payloadOff)
 	if len(logo) > 0 {
-		end, ok := m1n1End(base, p.Off)
+		end, ok := m1n1End(base, payloadOff)
 		if ok {
 			rest := kept[end:]
 			if hasLogo(kept, end) {
@@ -264,7 +268,22 @@ func prefix(base []byte, bootargs string, logo []byte) ([]byte, int, string, err
 	if bootargs != "" {
 		out.WriteString("chosen.bootargs=" + bootargs + "\n")
 	}
-	return out.Bytes(), p.Off, note, nil
+	return out.Bytes(), payloadOff, note, nil
+}
+
+// stripTrailingBootargs removes an immediately trailing "chosen.bootargs=...\n"
+// line so rebasing an existing boot.bin replaces its bootargs rather than stacking.
+func stripTrailingBootargs(b []byte) []byte {
+	const prefix = "chosen.bootargs="
+	for bytes.HasSuffix(b, []byte("\n")) {
+		idx := bytes.LastIndex(b[:len(b)-1], []byte(prefix))
+		if idx >= 0 && bytes.IndexByte(b[idx:len(b)-1], '\n') < 0 {
+			b = b[:idx]
+			continue
+		}
+		break
+	}
+	return b
 }
 
 // build returns base with its kernel payload replaced by gzip(kernel),
@@ -290,6 +309,32 @@ func build(base, kernel []byte, bootargs string, logo []byte) ([]byte, int, stri
 		return nil, 0, "", err
 	}
 	return out.Bytes(), kept, note, nil
+}
+
+// BuildBoot produces a storage-chainloading m1n1 boot.bin (boot=SPEC, no
+// embedded kernel) from base (either a kernel-bearing boot.bin or an existing
+// boot= loader binary).
+func BuildBoot(base []byte, spec, bootargs string, logo []byte) ([]byte, int, string, error) {
+	return buildBoot(base, spec, bootargs, logo)
+}
+
+// FindBootSpec returns the boot=SPEC payload line and its offset in an
+// existing storage-chainloading boot.bin.
+func FindBootSpec(data []byte) (spec string, off int, ok bool) {
+	return findBootSpec(data)
+}
+
+// PartUUIDFromSpec extracts the GPT partition UUID from a boot=SPEC string.
+func PartUUIDFromSpec(spec string) string {
+	i := strings.IndexByte(spec, ';')
+	if i <= 0 {
+		return ""
+	}
+	u := spec[:i]
+	if !isUUID(u) {
+		return ""
+	}
+	return u
 }
 
 // buildBoot is build without a kernel: a "boot=SPEC" line after the other

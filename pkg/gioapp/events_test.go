@@ -17,6 +17,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"godeep/kernel/cap"
 	"godeep/kernel/input"
 )
 
@@ -145,5 +146,71 @@ func TestEditorTypingOrder(t *testing.T) {
 
 	if got := ed.Text(); got != "hello" {
 		t.Fatalf("editor text = %q, want %q", got, "hello")
+	}
+}
+
+func TestEditorClipboardCopyPaste(t *testing.T) {
+	th := material.NewTheme()
+	th.Shaper = giouitext.NewShaper(giouitext.NoSystemFonts(), giouitext.WithCollection(gofont.Collection()))
+	var ed widget.Editor
+	ed.SingleLine = true
+	var router giouiinput.Router
+	var ops op.Ops
+	var tr translator
+	clip := &cap.MemClipboard{}
+	opt := Options{
+		ReadClipboard:  clip.Get,
+		WriteClipboard: clip.Set,
+	}
+
+	draw := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(image.Pt(400, 100)),
+		}
+		ed.Update(gtx)
+		material.Editor(th, &ed, "").Layout(gtx)
+		router.Frame(&ops)
+		tr.imeSel = router.EditorState().Selection.Range
+		handleClipboard(&router, opt)
+	}
+
+	draw()
+	router.Queue(tr.events(input.Event{Kind: input.Absolute, X: 20, Y: 20})...)
+	router.Queue(tr.events(input.Event{Kind: input.Button, Code: 0, Down: true})...)
+	router.Queue(tr.events(input.Event{Kind: input.Button, Code: 0, Down: false})...)
+	draw()
+
+	shortcutMod := byte(input.ModLGUI)
+	if key.ModShortcut == key.ModCtrl {
+		shortcutMod = input.ModLCtrl
+	}
+
+	// Type "hi", select all (ModShortcut+A), copy (ModShortcut+C), move to end (End), paste (ModShortcut+V).
+	for _, code := range []uint16{0x0b, 0x0c} { // 'h', 'i'
+		router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: code})...)
+		router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: code})...)
+		draw()
+	}
+	for _, code := range []uint16{0x04, 0x06} { // A, C
+		router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: code, Mods: shortcutMod})...)
+		router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: code, Mods: shortcutMod})...)
+		draw()
+	}
+	if string(clip.Get()) != "hi" {
+		t.Fatalf("clipboard after shortcut+A, shortcut+C = %q, want %q", clip.Get(), "hi")
+	}
+	router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: 0x4d})...) // End
+	router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: 0x4d})...)
+	draw()
+	router.Queue(tr.events(input.Event{Kind: input.KeyDown, Code: 0x19, Mods: shortcutMod})...) // V
+	router.Queue(tr.events(input.Event{Kind: input.KeyUp, Code: 0x19, Mods: shortcutMod})...)
+	draw()
+	draw() // process queued transfer.DataEvent
+	if got := ed.Text(); got != "hihi" {
+		t.Fatalf("editor text after Cmd+V = %q, want %q", got, "hihi")
 	}
 }

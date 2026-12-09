@@ -239,12 +239,38 @@ func (dk *desktop) list() []*terminal {
 	return out
 }
 
+func (dk *desktop) isTermWindow(w *wm.Window) bool {
+	if w == nil {
+		return false
+	}
+	dk.mu.Lock()
+	_, ok := dk.terms[w]
+	dk.mu.Unlock()
+	return ok
+}
+
 type terminal struct {
 	p      *proc.Proc
 	sh     *proc.Proc
 	in     chan byte
 	win    *wm.Window
 	screen *vt.Term
+
+	selMu   sync.Mutex
+	selText string
+}
+
+func (t *terminal) setSel(s string) {
+	t.selMu.Lock()
+	t.selText = s
+	t.selMu.Unlock()
+}
+
+func (t *terminal) getSel() string {
+	t.selMu.Lock()
+	s := t.selText
+	t.selMu.Unlock()
+	return s
 }
 
 const desktopUsage = "usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE] [-g 1]"
@@ -509,7 +535,31 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				if e.Kind == input.KeyDown && infoUp.Load() {
 					act("esc", 0, false) // typing closes the menu / cheat sheet
 				}
+				// Ctrl+Shift+C / Ctrl+Shift+V copy/paste in terminal windows.
+				ctrl := e.Mods&(input.ModLCtrl|input.ModRCtrl) != 0
+				shift := e.Mods&(input.ModLShift|input.ModRShift) != 0
+				if ctrl && shift && dk.isTermWindow(dk.m.FocusedNow()) {
+					switch e.Code {
+					case 0x06: // C
+						if e.Kind == input.KeyDown {
+							act("copy", 0, false)
+						}
+						return true
+					case 0x19: // V
+						if e.Kind == input.KeyDown {
+							act("paste", 0, false)
+						}
+						return true
+					}
+				}
 				return false
+			}
+			// Let Gio/GUI apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
+			if e.Mods&(input.ModLCtrl|input.ModRCtrl|input.ModLAlt|input.ModRAlt) == 0 && !dk.isTermWindow(dk.m.FocusedNow()) {
+				switch e.Code {
+				case 0x04, 0x06, 0x19, 0x1b, 0x1d: // A, C, V, X, Z
+					return false
+				}
 			}
 			if e.Kind == input.KeyDown {
 				shift := e.Mods&(input.ModLShift|input.ModRShift) != 0
@@ -923,7 +973,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "paste":
 				if t := dk.focused(ctx); t != nil {
 					p.Go(func(pctx context.Context) {
-						data, err := fetchHostClipboard(pctx, dk.env, defaultClipdAddr)
+						data, err := pasteClipboard(pctx, dk.env, "")
 						if err != nil {
 							return
 						}
@@ -944,8 +994,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "copy":
 				if t := dk.focused(ctx); t != nil {
 					p.Go(func(pctx context.Context) {
-						if text := t.screen.Text(); len(text) > 0 {
-							_ = setHostClipboard(pctx, dk.env, defaultClipdAddr, []byte(text))
+						text := t.getSel()
+						if text == "" {
+							text = t.screen.Text()
+						}
+						if len(text) > 0 {
+							_ = copyClipboard(pctx, dk.env, "", []byte(text))
 						}
 					})
 				}
@@ -1123,7 +1177,7 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 		delete(dk.terms, win)
 		dk.mu.Unlock()
 	}()
-	p.Go(func(context.Context) { dk.render(ctx, win, screen, name, tt.SetSize) })
+	p.Go(func(context.Context) { dk.render(ctx, t, win, screen, name, tt.SetSize) })
 	select {
 	case <-t.sh.Done():
 	case <-win.CloseRequests():
@@ -1144,7 +1198,7 @@ var HostClipboardWrite func(text string)
 // the compositor gives the window a new size (tiling, or the display itself
 // resized: Parallels' window), it reallocates the window and resizes the
 // terminal (and, through setSize, the tty) to fit.
-func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, name string, setSize func(cols, rows int)) {
+func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, screen *vt.Term, name string, setSize func(cols, rows int)) {
 	const frame = 12 * time.Millisecond
 	st := dk.style.Load()
 	pad, ch := st.pad, st.mono.Height
@@ -1330,6 +1384,7 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 					if e.Down {
 						selecting = true
 						selA, selB = ptrCell, ptrCell
+						dt.setSel("")
 						if hasSel {
 							hasSel = false
 							screen.Invalidate()
@@ -1337,8 +1392,9 @@ func (dk *desktop) render(ctx context.Context, win *wm.Window, screen *vt.Term, 
 					} else if selecting {
 						selecting = false
 						if hasSel {
-							if text := extractSel(); text != "" && HostClipboardWrite != nil {
-								HostClipboardWrite(text)
+							if text := extractSel(); text != "" {
+								dt.setSel(text)
+								_ = copyClipboard(ctx, dk.env, "", []byte(text))
 							}
 						}
 					}

@@ -62,8 +62,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 repo=$(cd "$here/../.." && pwd)
 
-DRY=0 REBOOT=0 OLD=0 ARGS="" KIND=latest SWITCH="" PROMOTE=0 LIST=0 DEFAULT=""
-usage="usage: native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS] [-k stable|latest] [-d|-D] | -S stable|latest | -P | -l"
+DRY=0 REBOOT=0 OLD=0 ARGS="" KIND="${SLOT:-latest}" KIND_SET=0 SWITCH="" PROMOTE=0 LIST=0 DEFAULT=""
+usage="usage: native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS] [-k stable|latest|a|b|next] [-d|-D] | -S stable|latest|a|b | -P | -l"
 while getopts nrstob:k:S:PldD o; do
 	case $o in
 	n) DRY=1 ;;
@@ -72,7 +72,7 @@ while getopts nrstob:k:S:PldD o; do
 	t) ARGS="$ARGS godeep.rtkittrace" ;;
 	o) OLD=1 ;;
 	b) ARGS="$ARGS $OPTARG" ;;
-	k) KIND=$OPTARG ;;
+	k) KIND=$OPTARG; KIND_SET=1 ;;
 	S) SWITCH=$OPTARG ;;
 	P) PROMOTE=1 ;;
 	l) LIST=1 ;;
@@ -81,8 +81,8 @@ while getopts nrstob:k:S:PldD o; do
 	*) die "$usage" ;;
 	esac
 done
-case $KIND in stable | latest) ;; *) die "-k: stable or latest, not $KIND" ;; esac
-case $SWITCH in "" | stable | latest) ;; *) die "-S: stable or latest, not $SWITCH" ;; esac
+case $KIND in stable | latest | a | b | slot-a | slot-b | next) ;; *) die "-k: stable, latest, a, b, or next, not $KIND" ;; esac
+case $SWITCH in "" | stable | latest | a | b | slot-a | slot-b) ;; *) die "-S: stable, latest, a, or b, not $SWITCH" ;; esac
 ARGS=$(echo $ARGS)
 [ "$(id -u)" != 0 ] || die "run as yourself, not root"
 have asahi-bless || die "no asahi-bless"
@@ -132,7 +132,7 @@ datadir() {
 
 # active names the slot m1n1/boot.bin is (on the mounted boot partition).
 active() {
-	for k in stable latest; do
+	for k in slot-a slot-b stable latest; do
 		[ -f "$mnt/godeep/$k.bin" ] && cmp -s "$mnt/godeep/$k.bin" "$mnt/m1n1/boot.bin" && { echo "$k"; return; }
 	done
 	echo "neither slot (an older install: the next native.sh saves it as stable)"
@@ -164,7 +164,7 @@ bless() {
 if [ "$LIST" = 1 ]; then
 	mount "$mnt" || die "can't mount $esp at $mnt"
 	say "boot partition $esp: m1n1/boot.bin is $(active)"
-	for k in stable latest; do
+	for k in slot-a slot-b stable latest; do
 		if [ -f "$mnt/godeep/$k.bin" ]; then
 			say "  $k: $("$work/godeep" m1n1boot -info "$mnt/godeep/$k.bin" 2>&1 | sed 's/^[^:]*: //')"
 		else
@@ -173,7 +173,7 @@ if [ "$LIST" = 1 ]; then
 	done
 	datadir
 	say "GODEEPDATA $data (PARTUUID $datauuid):"
-	for k in latest latest.prev; do
+	for k in slot-a slot-b latest latest.prev; do
 		if [ -f "$d/godeep/$k/info.txt" ]; then
 			say "  godeep/$k: $(tr '\n' ' ' <"$d/godeep/$k/info.txt")"
 		else
@@ -184,18 +184,32 @@ if [ "$LIST" = 1 ]; then
 fi
 
 if [ -n "$SWITCH" ]; then
-	say "--- switch to the $SWITCH slot"
-	if [ "$SWITCH" = latest ]; then
+	case $SWITCH in
+	a | slot-a)
+		SW_BIN="slot-a"
+		SW_DIR="slot-a"
+		;;
+	b | slot-b)
+		SW_BIN="slot-b"
+		SW_DIR="slot-b"
+		;;
+	*)
+		SW_BIN="$SWITCH"
+		SW_DIR="$SWITCH"
+		;;
+	esac
+	say "--- switch to the $SW_BIN slot"
+	if [ "$SW_BIN" = latest ] || [ "$SW_BIN" = slot-a ] || [ "$SW_BIN" = slot-b ]; then
 		datadir
 		for f in Image.gz board.dtb; do
-			[ -s "$d/godeep/latest/$f" ] || die "GODEEPDATA has no godeep/latest/$f: install a latest first (native.sh)"
+			[ -s "$d/godeep/$SW_DIR/$f" ] || die "GODEEPDATA has no godeep/$SW_DIR/$f"
 		done
 	fi
 	mount "$mnt" || die "can't mount $esp at $mnt"
-	[ -f "$mnt/godeep/$SWITCH.bin" ] || die "$esp has no godeep/$SWITCH.bin"
+	[ -f "$mnt/godeep/$SW_BIN.bin" ] || die "$esp has no godeep/$SW_BIN.bin"
 	say "  was: $(active)"
-	[ "$DRY" = 1 ] && { say "  dry run: would copy godeep/$SWITCH.bin to m1n1/boot.bin"; exit 0; }
-	activate "$SWITCH"
+	[ "$DRY" = 1 ] && { say "  dry run: would copy godeep/$SW_BIN.bin to m1n1/boot.bin"; exit 0; }
+	activate "$SW_BIN"
 	sync
 	umount "$mnt"
 	bless
@@ -280,36 +294,77 @@ if [ "$KIND" = stable ]; then
 	exit 0
 fi
 
-# latest: Image.gz + board.dtb on GODEEPDATA, a boot= boot.bin on the ESP
+if [ "$KIND_SET" = 0 ] && [ -z "${SLOT:-}" ]; then
+	mount "$mnt" || die "can't mount $esp at $mnt"
+	cur_active=$(active)
+	umount "$mnt"
+	case $cur_active in
+	slot-a) KIND=b ;;
+	slot-b) KIND=a ;;
+	esac
+fi
+if [ "$KIND" = next ]; then
+	mount "$mnt" || die "can't mount $esp at $mnt"
+	cur_active=$(active)
+	umount "$mnt"
+	if [ "$cur_active" = slot-a ]; then
+		KIND=b
+	else
+		KIND=a
+	fi
+fi
+
+# Resolve slot-a / slot-b ring targets (or default latest).
+TARGET_DIR="latest"
+TARGET_BIN="latest"
+SLOT_ARGS="$ARGS"
+case $KIND in
+a | slot-a)
+	TARGET_DIR="slot-a"
+	TARGET_BIN="slot-a"
+	spec="$datauuid;godeep/slot-a/Image.gz;godeep/slot-a/board.dtb;-"
+	SLOT_ARGS=$(echo "$ARGS godeep.slot=a")
+	;;
+b | slot-b)
+	TARGET_DIR="slot-b"
+	TARGET_BIN="slot-b"
+	spec="$datauuid;godeep/slot-b/Image.gz;godeep/slot-b/board.dtb;-"
+	SLOT_ARGS=$(echo "$ARGS godeep.slot=b")
+	;;
+esac
+
+# latest / slot-a / slot-b: Image.gz + board.dtb on GODEEPDATA, boot= boot.bin on ESP
 gzip -9 -c "$img" >"$work/Image.gz" || die "gzip failed"
 compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
 [ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
 "$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
-what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$logo" -bootargs "$ARGS" -o "$work/latest.bin") || die "couldn't build godeep/latest.bin"
+what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$logo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
 {
 	echo "built: $(date -r "$img" '+%F %T')"
 	echo "rev: $rev"
-	echo "bootargs: $ARGS"
+	echo "bootargs: $SLOT_ARGS"
 	echo "image: $(stat -c %s "$img") bytes, Image.gz $(stat -c %s "$work/Image.gz") bytes"
 	echo "dtb: $compat"
 } >"$work/info.txt"
 
-say "--- install in the latest slot"
+say "--- install in the $TARGET_BIN slot"
 say "  $(basename "$img"): $(($(stat -c %s "$img") / 1024)) KB ($(($(stat -c %s "$work/Image.gz") / 1024)) KB gzipped), built $(date -r "$img" '+%F %T'), $rev"
-say "  GODEEPDATA $data: godeep/latest/{Image.gz,board.dtb ($compat),info.txt}"
-say "  godeep/latest.bin: $what"
-say "  boot arguments: ${ARGS:-(none)}"
+say "  GODEEPDATA $data: godeep/$TARGET_DIR/{Image.gz,board.dtb ($compat),info.txt}"
+say "  godeep/$TARGET_BIN.bin: $what"
+say "  boot arguments: ${SLOT_ARGS:-(none)}"
 if [ "$DRY" = 1 ]; then
-	say "  dry run: would copy them, write godeep/latest.bin and switch m1n1/boot.bin to it"
+	say "  dry run: would copy them, write godeep/$TARGET_BIN.bin and switch m1n1/boot.bin to it"
 	exit 0
 fi
 datadir
-mkdir -p "$d/godeep/latest" "$d/godeep/latest.prev" || die "can't make godeep/latest on GODEEPDATA"
+mkdir -p "$d/godeep/$TARGET_DIR" "$d/godeep/latest.prev" || die "can't make godeep/$TARGET_DIR on GODEEPDATA"
+if [ "$TARGET_DIR" = latest ]; then
+	for f in Image.gz board.dtb info.txt; do
+		[ -f "$d/godeep/latest/$f" ] && { cp "$d/godeep/latest/$f" "$d/godeep/latest.prev/$f" || die "backup failed"; }
+	done
+fi
 for f in Image.gz board.dtb info.txt; do
-	[ -f "$d/godeep/latest/$f" ] && { cp "$d/godeep/latest/$f" "$d/godeep/latest.prev/$f" || die "backup failed"; }
-done
-for f in Image.gz board.dtb info.txt; do
-	cp "$work/$f" "$d/godeep/latest/$f" && cmp -s "$work/$f" "$d/godeep/latest/$f" || die "copy of $f to GODEEPDATA failed"
+	cp "$work/$f" "$d/godeep/$TARGET_DIR/$f" && cmp -s "$work/$f" "$d/godeep/$TARGET_DIR/$f" || die "copy of $f to GODEEPDATA failed"
 done
 # the Wi-Fi network Omarchy is on goes into godeep.db (wifi_networks), so
 # the next boot's `wifi auto` joins it (WIFI=0 skips)
@@ -334,8 +389,8 @@ if [ ! -f "$mnt/godeep/stable.bin" ]; then
 		warn "no stable slot: the current m1n1/boot.bin isn't an embedded godeep (native.sh -k stable makes one)"
 	fi
 fi
-cp "$work/latest.bin" "$mnt/godeep/latest.bin" && cmp -s "$work/latest.bin" "$mnt/godeep/latest.bin" || die "copy of latest.bin failed"
-activate latest
+cp "$work/$TARGET_BIN.bin" "$mnt/godeep/$TARGET_BIN.bin" && cmp -s "$work/$TARGET_BIN.bin" "$mnt/godeep/$TARGET_BIN.bin" || die "copy of $TARGET_BIN.bin failed"
+activate "$TARGET_BIN"
 sync
 umount "$mnt"
 say "  installed"

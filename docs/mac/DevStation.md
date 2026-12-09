@@ -27,16 +27,18 @@ godeep uses this for two slots on two partitions. Their GPT partition names are 
 |---|---|---|
 | **stable** | inside `godeep/stable.bin` on the boot partition bootgodeep1 (p4) | m1n1 + logo + device trees + gzip(godeep): the way every boot worked before 12-03 |
 | **latest** | `godeep/latest/Image.gz` + `board.dtb` on **GODEEPDATA** (bootgodeep2, p5) | m1n1 + logo + device trees + `boot=<p5 PARTUUID>;godeep/latest/Image.gz;godeep/latest/board.dtb;-` |
+| **slot-a** / **slot-b** | `godeep/slot-{a,b}/Image.gz` + `board.dtb` on **GODEEPDATA** (p5), loader `godeep/slot-{a,b}.bin` on **BOOTGODEEP1** (p4) | A/B ring for self-hosted `make native` and `slot install`: booting `godeep.slot=a` installs into `slot-b` (and vice versa), updating `BOOTGODEEP1:/m1n1/boot.bin` without touching the running slot. Apple ANS write fence (`drivers/apple/ans`) allows writes only to `GODEEPDATA` and `BOOTGODEEP1`. |
 
 The boot partition's `m1n1/boot.bin` is a copy of one of `godeep/stable.bin` and `godeep/latest.bin`. Switching slots means copying the other one over it. A new latest kernel only changes files on GODEEPDATA. godeep's own NVMe driver is allowed to write there (it writes nowhere else), so a running godeep can take a new kernel from the dev station and reboot into it.
 
 From Omarchy:
 
 ```
-make native                     # build -> latest slot, switch to it (the first time, the embedded boot.bin becomes stable)
+make native                     # build -> opposite ring slot if on slot-a/slot-b, else latest slot
+make native SLOT=next           # explicitly initialize/alternate the A/B ring (slot-a <-> slot-b)
 make native STABLE=1            # build -> stable slot (embedded, as before), switch to it
-make slots                      # what each slot holds, which is active
-make slot SLOT=stable           # switch back (no build)      [REBOOT=1] [DEFAULT=godeep]
+make slots                      # what each slot holds (slot-a, slot-b, latest, stable), which is active
+make slot SLOT=a|b|latest|stable # switch slot (no build)      [REBOOT=1] [DEFAULT=godeep]
 make promote                    # latest's kernel -> stable slot (keeps godeep/stable.prev.bin)
 make native DEFAULT=godeep      # godeep becomes the default boot, so its own reboot returns to godeep
 ```
