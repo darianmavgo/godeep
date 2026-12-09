@@ -126,12 +126,24 @@ func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// go-git (the shell's git): billy's osfs and go-git's worktree have
+	// per-GOOS files with no GOOS=godeep case.
+	osfsDir, err := modPkgDir("github.com/go-git/go-billy/v5/osfs")
+	if err != nil {
+		return "", nil, err
+	}
+	gitDir, err := modPkgDir("github.com/go-git/go-git/v5")
+	if err != nil {
+		return "", nil, err
+	}
 	overlay := struct {
 		Replace map[string]string
 	}{
 		Replace: map[string]string{
 			filepath.Join(tstunDir, "wrap_injection_errno.go"): stub,
 			filepath.Join(neterrDir, "neterror_godeep.go"):     r.Path("tools/godeep-overlay/neterror_godeep.go"),
+			filepath.Join(osfsDir, "os_posix.go"):              r.Path("tools/godeep-overlay/osfs_godeep.go"),
+			filepath.Join(gitDir, "worktree_godeep.go"):        r.Path("tools/godeep-overlay/worktree_godeep.go"),
 		},
 	}
 	bs, err := json.Marshal(overlay)
