@@ -22,6 +22,7 @@ import (
 	"godeep/kernel/tty"
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
+	"godeep/pkg/ai"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's
@@ -389,6 +390,9 @@ var omarchyCheatSheet = []string{
 	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
 	"  Super+= / Super+-       Grow / Shrink the focused split",
 	"  Super+` / Super+Space   System Panel with menu",
+	"  Super+A                 Claude (AI chat in a terminal)",
+	"  Super+Shift+A           Grok",
+	"  Super+Alt+A             Antigravity (Gemini)",
 	"  Super+K                 This cheat sheet",
 	"  Esc                     Close overlay",
 }
@@ -437,6 +441,12 @@ func systemPanelLines(env Env, tray *trayState) []string {
 		"  GoFar Browser\tOpen GoFar (darianhickman.com)",
 		"  System: top\tOpen top (processes & memory)",
 		"  System: lsdev\tOpen lsdev (hardware & drivers)",
+		"",
+		"AI:",
+		"  Super+A\tAI: Claude",
+		"  Super+Shift+A\tAI: Grok",
+		"  Super+Alt+A\tAI: Antigravity",
+		"",
 		"  Super+K\tShow full keybindings cheat sheet",
 		"",
 		"  Shift+Cmd+Q / Opt+Cmd+Esc\tQuit Desktop (console)",
@@ -555,9 +565,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				return false
 			}
 			// Let Gio/GUI apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
+			// (Super+Shift+A stays the desktop's: Grok.)
 			if e.Mods&(input.ModLCtrl|input.ModRCtrl|input.ModLAlt|input.ModRAlt) == 0 && !dk.isTermWindow(dk.m.FocusedNow()) {
 				switch e.Code {
-				case 0x04, 0x06, 0x19, 0x1b, 0x1d: // A, C, V, X, Z
+				case 0x04: // A
+					if e.Mods&(input.ModLShift|input.ModRShift) == 0 {
+						return false
+					}
+				case 0x06, 0x19, 0x1b, 0x1d: // C, V, X, Z
 					return false
 				}
 			}
@@ -680,6 +695,15 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					act("gaps", 0, false)
 				case 0x0e: // Super+K: toggle keybindings cheat sheet
 					act("help", 0, false)
+				case 0x04: // Super+A: Claude; Super+Shift+A: Grok; Super+Alt+A: Antigravity (Omarchy's AI keys)
+					switch {
+					case alt:
+						act("ai", 2, false)
+					case shift:
+						act("ai", 1, false)
+					default:
+						act("ai", 0, false)
+					}
 				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
 					act("menu", 0, false)
 				case 0x29: // Opt+Cmd+Esc: force quit UI; Super+Escape: toggle Mavgo menu
@@ -764,6 +788,15 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.open(ctx)
 			case "gio":
 				dk.openGio(ctx)
+			case "ai":
+				quitting.Store(false)
+				if overlayKind != "" {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+				}
+				if all := ai.AllProviders(); a.arg >= 0 && a.arg < len(all) {
+					dk.openApp(ctx, 0, string(all[a.arg]))
+				}
 			case "close":
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
@@ -835,7 +868,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				_ = dk.m.AdjustSplit(ctx, float64(a.arg)*0.05)
 			case "gaps":
 				_ = dk.m.ToggleGaps(ctx)
-				case "help", "keys":
+			case "help", "keys":
 				quitting.Store(false)
 				if overlayKind == "help" {
 					overlayKind = ""
@@ -943,6 +976,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
 							dk.openApp(ctx, 0, "lsdev")
+						case strings.Contains(line, "\tAI: "):
+							overlayKind = ""
+							_ = dk.m.ClearOverlay(ctx)
+							_, name, _ := strings.Cut(line, "\tAI: ")
+							if p, err := ai.ParseProvider(name); err == nil {
+								dk.openApp(ctx, 0, string(p))
+							}
 						case strings.Contains(line, "keybindings cheat sheet"):
 							overlayKind = "help"
 							_ = dk.m.SetOverlay(ctx, "GoDeep + macOS Keybindings (Super+K)", omarchyCheatSheet)

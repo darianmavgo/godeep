@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"godeep/fs/memfs"
+	"godeep/pkg/ai"
 	"godeep/pkg/settings"
 )
 
@@ -42,7 +43,7 @@ func TestClaudeParseAndExpiry(t *testing.T) {
 	hdr := http.Header{}
 	hdr.Set("retry-after", "10")
 	hdr.Set("anthropic-ratelimit-unified-7d-status", "rejected")
-	_, err = claudeReply([]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"weekly cap"}}`), 429, hdr)
+	_, err = ai.ParseAnthropicResponse([]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"weekly cap"}}`), 429, hdr)
 	if err == nil || !strings.Contains(err.Error(), "weekly cap") || !strings.Contains(err.Error(), "weekly limit reached") || !strings.Contains(err.Error(), "retry after 10s") {
 		t.Fatalf("rate limit error: %v", err)
 	}

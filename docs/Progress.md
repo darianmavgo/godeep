@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-91 capabilities of 63 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+92 capabilities of 64 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+
+## `apps/sh`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | claude, grok, antigravity (gemini) and ai are shell builtins over pkg/ai: interactive chat with streamed replies, file/shell tools that ask before writing or running, chats kept in godeep.db ai.sessions; Super+A / Super+Shift+A / Super+Alt+A and the System Panel's AI section open each in a terminal. Host build, vet, nofakes and unit tests pass; not run on Parallels or the Mac yet, and no live API call made (needs credentials via ai sync on the target). The bare-metal build was not checked on this machine, and HEAD's apps/sh fails to build without gh helpers missing from the git-port commit. |
 
 ## `board/applem1/smp`
 

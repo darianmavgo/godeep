@@ -16,63 +16,25 @@ import (
 	_ "golang.org/x/crypto/x509roots/fallback"
 
 	"godeep/kernel/proc"
+	"godeep/pkg/ai"
 	"godeep/pkg/settings"
 )
 
-// claude is the Claude CLI inside godeep. Credentials live in godeep.db
-// (namespace claude, key oauth): the same OAuth object Claude Code stores
-// in its own credentials file. A prompt is one Messages API call. There is
-// no tool loop and no session file.
+// Claude's credentials in godeep.db (namespace claude, key oauth): the same
+// OAuth object Claude Code stores in its own credentials file, refreshed
+// here. The claude command itself is the shared agent in ai.go.
 
 const (
-	claudeClientID    = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
-	claudeTokenURL    = "https://platform.claude.com/v1/oauth/token"
-	claudeMessagesURL = "https://api.anthropic.com/v1/messages"
-	claudeOAuthBeta   = "oauth-2025-04-20"
-	claudeAPIVersion  = "2023-06-01"
-	claudeModel       = "claude-sonnet-5"
-	claudeKey         = "oauth"
+	claudeClientID   = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+	claudeTokenURL   = "https://platform.claude.com/v1/oauth/token"
+	claudeOAuthBeta  = "oauth-2025-04-20"
+	claudeAPIVersion = "2023-06-01"
+	claudeKey        = "oauth"
 )
 
-func init() {
-	builtins["claude"] = builtin{
-		"claude [-m MODEL] [-p] PROMPT: ask Claude. Credentials are the OAuth object in godeep.db (claude auth, claude auth import)",
-		claudeCmd,
-	}
-}
-
-func claudeCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) > 0 && args[0] == "auth" {
-		return claudeAuth(ctx, env, args[1:])
-	}
-	model := claudeModel
-	var prompt []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch a {
-		case "-p", "--print":
-		case "-m", "--model":
-			if i+1 >= len(args) {
-				return errors.New("usage: claude [-m MODEL] PROMPT")
-			}
-			i++
-			model = args[i]
-		default:
-			prompt = append(prompt, a)
-		}
-	}
-	text := strings.TrimSpace(strings.Join(prompt, " "))
-	if text == "" && env.In != nil {
-		b, err := io.ReadAll(io.LimitReader(env.In, 1<<20))
-		if err != nil {
-			return err
-		}
-		text = strings.TrimSpace(string(b))
-	}
-	if text == "" {
-		return errors.New("usage: claude [-m MODEL] PROMPT")
-	}
-	return claudePrompt(ctx, env, model, text)
+// claudeCmd is the claude builtin (kept by name for claude_live_test).
+func claudeCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
+	return aiAgentCmd(ai.ProviderClaude)(ctx, env, p, args)
 }
 
 func claudeAuth(ctx context.Context, env Env, args []string) error {
@@ -121,48 +83,6 @@ func claudeAuth(ctx context.Context, env Env, args []string) error {
 		strings.Join(paths, ", "),
 		oauthString(oauth, "subscriptionType"), oauthString(oauth, "rateLimitTier"),
 		claudeExpiryText(oauth, time.Now()))
-	return nil
-}
-
-func claudePrompt(ctx context.Context, env Env, model, prompt string) error {
-	oauth, apiKey, err := claudeLoad(ctx, env)
-	if err != nil {
-		return err
-	}
-	var tok string
-	bearer := true
-	if apiKey != "" {
-		tok = apiKey
-		bearer = false
-	} else {
-		if !claudeTokenFresh(oauth, time.Now()) {
-			if err := claudeRefresh(ctx, env, oauth); err != nil {
-				return err
-			}
-			// The refresh token works once. Keep the new pair before the prompt.
-			if err := claudeSave(ctx, env, oauth); err != nil {
-				return err
-			}
-		}
-		tok = oauthString(oauth, "accessToken")
-	}
-	body, err := json.Marshal(map[string]any{
-		"model":      model,
-		"max_tokens": 4096,
-		"messages":   []map[string]string{{"role": "user", "content": prompt}},
-	})
-	if err != nil {
-		return err
-	}
-	resp, status, hdr, err := claudeDo(ctx, env, http.MethodPost, claudeMessagesURL, body, tok, bearer)
-	if err != nil {
-		return err
-	}
-	text, err := claudeReply(resp, status, hdr)
-	if err != nil {
-		return errors.New(redactClaude(err.Error(), oauth, tok))
-	}
-	fmt.Fprintln(env.out(), text)
 	return nil
 }
 
@@ -292,45 +212,6 @@ func claudeRefresh(ctx context.Context, env Env, oauth map[string]any) error {
 	return nil
 }
 
-func claudeReply(body []byte, status int, hdr http.Header) (string, error) {
-	var resp struct {
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		Error json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return "", fmt.Errorf("claude: HTTP %d: %s", status, clipClaude(body))
-	}
-	if status < 200 || status >= 300 {
-		msg := claudeErrMessage(resp.Error)
-		if msg == "" {
-			msg = clipClaude(body)
-		}
-		if status == 429 {
-			if hdr.Get("anthropic-ratelimit-unified-7d-status") == "rejected" {
-				msg += " (weekly limit reached)"
-			}
-			if ra := hdr.Get("retry-after"); ra != "" {
-				msg += "; retry after " + ra + "s"
-			}
-		}
-		return "", fmt.Errorf("claude: HTTP %d: %s", status, msg)
-	}
-	var b strings.Builder
-	for _, c := range resp.Content {
-		if c.Type == "text" {
-			b.WriteString(c.Text)
-		}
-	}
-	text := strings.TrimSpace(b.String())
-	if text == "" {
-		return "", fmt.Errorf("claude: empty reply: %s", clipClaude(body))
-	}
-	return text, nil
-}
-
 func claudeDo(ctx context.Context, env Env, method, url string, body []byte, tok string, bearer bool) ([]byte, int, http.Header, error) {
 	n, err := network(ctx, env)
 	if err != nil {
@@ -371,20 +252,6 @@ func claudeDo(ctx context.Context, env Env, method, url string, body []byte, tok
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	return b, resp.StatusCode, resp.Header, err
-}
-
-func claudeErrMessage(raw json.RawMessage) string {
-	var obj struct {
-		Message string `json:"message"`
-	}
-	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
-		return obj.Message
-	}
-	s := strings.TrimSpace(string(raw))
-	if s == "" || s == "null" {
-		return ""
-	}
-	return s
 }
 
 func parseClaudeCredentials(raw []byte) (map[string]any, error) {
