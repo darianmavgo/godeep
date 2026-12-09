@@ -1,10 +1,10 @@
 #include "backend.h"
 
 #include "daemonlauncher.h"
+#include "pbjson.h"
 #include "shellsession.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
@@ -121,15 +121,13 @@ void Backend::onReady() {
 void Backend::listenForTray() {
     IpcStream *stream = m_client.openStream("ui.listen");
     connect(stream, &IpcStream::data, this, [this](const QByteArray &chunk) {
-        // One JSON object per line: {"event": "activate"|"open_page", "page": ...}
-        for (const QByteArray &line : chunk.split('\n')) {
-            const QJsonObject ev = QJsonDocument::fromJson(line).object();
-            if (ev.isEmpty())
-                continue;
-            setPage(ev.value("page").toString());
-            emit activateRequested();
-            raiseWithHyprland();
-        }
+        // One UIEvent protobuf message per frame.
+        const QJsonObject ev = hostipc::decodeData(QStringLiteral("ui.listen"), chunk).toObject();
+        if (ev.isEmpty())
+            return;
+        setPage(ev.value("page").toString());
+        emit activateRequested();
+        raiseWithHyprland();
     });
 }
 

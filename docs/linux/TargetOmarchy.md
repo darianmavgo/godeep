@@ -4,6 +4,8 @@ On Omarchy (and other Linux desktops with a tray), hosted godeep runs the way it
 does on Windows 11: `godeep --tray` is a background daemon with an icon in the
 bar's tray, and `godeep-ui` (`linux-app/`, Qt Quick) is its native window. They
 talk `pkg/hostipc`, the protocol `GoDeepUI.exe` speaks to `godeep.exe --tray`.
+Requests, responses, resize and the ui.listen, telemetry and goshare events
+are protobuf. tty, exec and dmesg data frames stay raw bytes.
 
 ```
 godeep-ui (Qt Quick, linux-app/)                 godeep --tray (Go)

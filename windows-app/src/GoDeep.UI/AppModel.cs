@@ -330,11 +330,9 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
                 _ = await stream.ResponseTask;
                 await foreach (byte[] chunk in stream.ReadDataAsync())
                 {
-                    foreach (string line in Encoding.UTF8.GetString(chunk).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        _ = line;
-                        await RefreshGoShareStatusAsync();
-                    }
+                    // One GoShareEvent per frame. The page re-reads status.
+                    if (chunk.Length == 0) continue;
+                    await RefreshGoShareStatusAsync();
                 }
             }
             catch
@@ -373,13 +371,10 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
                 _ = await stream.ResponseTask;
                 await foreach (byte[] chunk in stream.ReadDataAsync())
                 {
-                    foreach (string line in Encoding.UTF8.GetString(chunk).Split('\n', StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        var ev = JsonSerializer.Deserialize<UiEvent>(line);
-                        if (ev is null) continue;
-                        PageId? page = PageCatalog.TryParsePage(ev.Page, out var parsed) ? parsed : null;
-                        Dispatch(() => ActivateWindowRequested?.Invoke(page));
-                    }
+                    UiEvent? ev = PbCodec.DecodeData<UiEvent>("UIEvent", chunk);
+                    if (ev is null) continue;
+                    PageId? page = PageCatalog.TryParsePage(ev.Page, out var parsed) ? parsed : null;
+                    Dispatch(() => ActivateWindowRequested?.Invoke(page));
                 }
             }
             catch
@@ -400,28 +395,25 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
                 _ = await stream.ResponseTask;
                 await foreach (byte[] chunk in stream.ReadDataAsync())
                 {
-                    foreach (string line in Encoding.UTF8.GetString(chunk).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                    TelemetrySnapshot? snap = PbCodec.DecodeData<TelemetrySnapshot>("TelemetrySnapshot", chunk);
+                    if (snap is null) continue;
+                    Dispatch(() =>
                     {
-                        var snap = JsonSerializer.Deserialize<TelemetrySnapshot>(line);
-                        if (snap is null) continue;
-                        Dispatch(() =>
+                        Telemetry = snap;
+                        TelemetryHistory.Add((DateTime.Now, snap));
+                        if (TelemetryHistory.Count > MaxTelemetrySamples)
                         {
-                            Telemetry = snap;
-                            TelemetryHistory.Add((DateTime.Now, snap));
-                            if (TelemetryHistory.Count > MaxTelemetrySamples)
-                            {
-                                TelemetryHistory.RemoveRange(0, TelemetryHistory.Count - MaxTelemetrySamples);
-                            }
+                            TelemetryHistory.RemoveRange(0, TelemetryHistory.Count - MaxTelemetrySamples);
+                        }
 
-                            bool activeChanged = _lastFocusActive != snap.FocusActive;
-                            if (activeChanged)
-                            {
-                                _lastFocusActive = snap.FocusActive;
-                                _ = RefreshFocusSyncStateAsync();
-                            }
-                            TelemetryUpdated?.Invoke();
-                        });
-                    }
+                        bool activeChanged = _lastFocusActive != snap.FocusActive;
+                        if (activeChanged)
+                        {
+                            _lastFocusActive = snap.FocusActive;
+                            _ = RefreshFocusSyncStateAsync();
+                        }
+                        TelemetryUpdated?.Invoke();
+                    });
                 }
             }
             catch

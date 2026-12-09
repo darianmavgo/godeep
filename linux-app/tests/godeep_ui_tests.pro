@@ -5,5 +5,7 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 
+include(../protobuf.pri)
+
 HEADERS += ../src/hostipcclient.h ../src/shellsession.h ../src/daemonlauncher.h ../src/backend.h ../src/theme.h ../src/translator.h
 SOURCES += godeep_ui_tests.cpp ../src/hostipcclient.cpp ../src/shellsession.cpp ../src/daemonlauncher.cpp ../src/backend.cpp ../src/theme.cpp ../src/translator.cpp

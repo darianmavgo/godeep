@@ -12,7 +12,12 @@ icon in the tray, and a native window drives it over a private local socket.
 | `godeep-ui` | C++ / Qt Quick | `./src` | The window. Starts `godeep --tray` if nothing answers on the socket, then talks hostipc to it (`src/hostipcclient.cpp`) |
 
 The protocol is `pkg/hostipc`, the same one `GoDeepUI.exe` speaks over a
-named pipe on Windows. Details: `docs/linux/TargetOmarchy.md`.
+named pipe on Windows. Requests, responses, resize and the ui.listen,
+telemetry and goshare events are protobuf (`pkg/hostipc/hostipc.proto`).
+tty, exec and dmesg data frames stay raw bytes. Details: `docs/linux/TargetOmarchy.md`.
+
+Building godeep-ui needs libprotobuf (`pacman -S protobuf`; pkg-config name
+`protobuf`).
 
 ## Build, test, install
 

@@ -94,7 +94,7 @@ What has been run:
 
 On Windows 11, GoDeep splits cleanly into **two binaries** communicating over a per-user Named Pipe (`\\.\pipe\godeep-<UserSID>`):
 
-1. **`godeep.exe` (Go, `cmd/godeep` + `board/hosted`)**: Runs headless in the background (`godeep.exe --tray`), tucks itself into the Windows System Tray (`board/hosted/tray_windows.go` with `assets/logo/godeep.ico`), mounts `%LOCALAPPDATA%\GoDeep\User Data` as `GODEEPDATA:` and `C:\` read-only as `win:`, and serves multiplexed host IPC (`pkg/hostipc`, `kernel/hostipc.go`).
+1. **`godeep.exe` (Go, `cmd/godeep` + `board/hosted`)**: Runs headless in the background (`godeep.exe --tray`), tucks itself into the Windows System Tray (`board/hosted/tray_windows.go` with `assets/logo/godeep.ico`), mounts `%LOCALAPPDATA%\GoDeep\User Data` as `GODEEPDATA:` and `C:\` read-only as `win:`, and serves multiplexed host IPC (`pkg/hostipc`, `kernel/hostipc.go`; protobuf for requests, responses, resize and event streams, raw bytes for tty, exec and dmesg).
 2. **`GoDeepUI.exe` (C# / .NET 9 WPF, `windows-app/`)**: Native Windows 11 dark desktop client replacing the bare-metal `desktop` compositor on Windows. Auto-launches `godeep.exe --tray` if not already running, discovers every compiled-in GoDeep capability (`catalog.get`), and provides native views for the Capability Hub, multi-tab `sh` Shell, Processes & Goroutines, VFS Files & Editor, GoTable SQLite, Focus & Settings, and live `dmesg`.
 
 ### Build & Install for Windows Search

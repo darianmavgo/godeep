@@ -16,6 +16,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Google.Protobuf" Version="3.36.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Resource Include="..\..\..\assets\logo\icon-192.png" Link="Assets\icon-192.png" />
   </ItemGroup>
 

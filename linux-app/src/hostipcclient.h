@@ -8,9 +8,11 @@
 //
 // Wire format, one frame: [uint32 BE payload length][uint32 BE stream id]
 // [uint8 kind][payload]. A client opens a stream with a Request frame whose
-// payload is {"method": ..., "params": ...}; the server answers with one
-// Response frame ({"ok", "result", "error"}) and, for streaming methods,
-// Data frames and a final Close.
+// payload is a protobuf RequestHeader; the server answers with one
+// Response frame (ResponseHeader) and, for streaming methods, Data frames
+// and a final Close. tty, exec and dmesg Data frames are raw bytes. ui.listen,
+// telemetry.subscribe and goshare.subscribe Data frames are one protobuf
+// message each.
 
 #include <QByteArray>
 #include <QHash>
@@ -57,6 +59,7 @@ class IpcStream : public QObject {
 
 public:
     quint32 id() const { return m_id; }
+    QString method() const { return m_method; }
     bool isClosed() const { return m_closed; }
 
     void write(const QByteArray &data);
@@ -71,11 +74,12 @@ signals:
 
 private:
     friend class HostIpcClient;
-    IpcStream(HostIpcClient *client, quint32 id);
+    IpcStream(HostIpcClient *client, quint32 id, const QString &method);
     void finish();
 
     QPointer<HostIpcClient> m_client;
     quint32 m_id;
+    QString m_method;
     bool m_closed = false;
 };
 

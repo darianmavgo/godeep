@@ -20,6 +20,7 @@ require (
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
+	google.golang.org/protobuf v1.36.12
 	gvisor.dev/gvisor v0.0.0-20261126070802-b1c44a434dad
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.14.1
@@ -110,10 +111,10 @@ require (
 )
 
 replace (
+	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
 	github.com/kballard/go-shellquote => github.com/micro-editor/go-shellquote v0.0.0-20250101105543-feb6c39314f5
 	github.com/micro-editor/micro/v2 => ./third_party/micro
 	github.com/micro-editor/tcell/v2 => ./third_party/tcell
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
-	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )

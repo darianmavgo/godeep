@@ -2,7 +2,8 @@
 
 On macOS, hosted godeep runs the way it does on Windows 11 and Omarchy:
 `godeep --tray` is a background daemon, and a native window drives it over
-`pkg/hostipc`. The window is **GoDeep.app** (`mac-app/`, Swift 6 + AppKit/SwiftUI,
+`pkg/hostipc` (protobuf for requests, responses, resize, ui.listen and telemetry;
+raw bytes for tty, exec and dmesg). The window is **GoDeep.app** (`mac-app/`, Swift 6 + AppKit/SwiftUI,
 zero dependencies), started from **sqlswift**: its design tokens, its smart
 cell formatting and its grid chrome (count pills, timing badge, status bar).
 

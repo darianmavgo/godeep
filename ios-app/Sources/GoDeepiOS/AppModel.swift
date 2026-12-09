@@ -175,9 +175,8 @@ final class AppModel: ObservableObject {
     private func startTelemetry(_ c: HostIPCClient) {
         let t = Task { [weak self] in
             guard let st = try? c.open("telemetry.subscribe", TelemetryParams(intervalMs: 1000)) else { return }
-            for await line in st.events.lines() {
+            for await snap in st.events.protobuf(TelemetrySnapshot.self, message: "TelemetrySnapshot") {
                 if Task.isCancelled { break }
-                guard let snap = try? JSONDecoder().decode(TelemetrySnapshot.self, from: Data(line.utf8)) else { continue }
                 await MainActor.run {
                     guard let self, self.client === c else { return }
                     self.telemetry = snap

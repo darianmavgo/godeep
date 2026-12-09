@@ -159,15 +159,46 @@ func banquetChecks() {
 }
 
 func requestChecks() {
-    let p = String(decoding: try! HostIPCClient.requestPayload("exec.run", ExecParams(cmd: "ps")), as: UTF8.self)
-    check(p.contains("\"method\":\"exec.run\"") && p.contains("\"cmd\":\"ps\""), "request payload \(p)")
-    let q = String(decoding: try! HostIPCClient.requestPayload("daemon.ping", NoParams()), as: UTF8.self)
-    eq(q, "{\"method\":\"daemon.ping\"}", "no params")
-    let r = IPCResponse(payload: Data(#"{"ok":true,"result":{"start":3,"candidates":["ls","lsdev"]}}"#.utf8))
+    let p = try! HostIPCClient.requestPayload("exec.run", ExecParams(cmd: "ps"))
+    eq(hex(p), "0a08657865632e72756e12040a027073", "exec.run request")
+    let q = try! HostIPCClient.requestPayload("daemon.ping", NoParams())
+    eq(hex(q), "0a0b6461656d6f6e2e70696e67", "no params")
+    // CompleteResult { start: 3, candidates: ["ls", "lsdev"] } inside ResponseHeader ok.
+    let result = Data([0x08, 0x03, 0x12, 0x02, 0x6c, 0x73, 0x12, 0x05, 0x6c, 0x73, 0x64, 0x65, 0x76])
+    var payload = Data([0x08, 0x01, 0x12, 0x0d])
+    payload.append(result)
+    let r = IPCResponse(method: "tty.complete", payload: payload)
+    eq((try? r.decode(CompleteResult.self))?.start, 3, "response start")
     eq((try? r.decode(CompleteResult.self))?.candidates ?? [], ["ls", "lsdev"], "response decode")
-    let bad = IPCResponse(payload: Data(#"{"ok":false,"error":"unknown method \"x\""}"#.utf8))
+    // ExecResult with exit 0 is an empty protobuf. Defaults still decode.
+    let zero = IPCResponse(method: "exec.run", payload: Data([0x08, 0x01]))
+    eq((try? zero.decode(ExecResult.self))?.exit_code, 0, "zero exit")
+    let vols = IPCResponse(method: "vfs.volumes", payload: Data([0x08, 0x01]))
+    eq((try? vols.decode([VolumeInfo].self))?.count, 0, "empty volume list")
+    let focus = IPCResponse(method: "focus.status", payload: Data([0x08, 0x01]))
+    check((try? focus.decode(FocusStatusResult.self))?.hosts_in_sync == nil, "hosts_in_sync absent")
+    // SQL row is a StringRow on the wire and an array of cells in the DTO.
+    let row = Data([0x0a, 0x01, 0x31, 0x0a, 0x03, 0x74, 0x77, 0x6f])
+    var sql = Data([
+        0x0a, 0x03, 0x6f, 0x6e, 0x65,
+        0x0a, 0x03, 0x74, 0x77, 0x6f,
+        0x12, 0x08,
+    ])
+    sql.append(row)
+    sql.append(contentsOf: [0x18, 0x01])
+    var sqlPayload = Data([0x08, 0x01, 0x12, UInt8(sql.count)])
+    sqlPayload.append(sql)
+    let table = try? IPCResponse(method: "sql.query", payload: sqlPayload).decode(SQLQueryResult.self)
+    eq(table?.columns ?? [], ["one", "two"], "sql columns")
+    eq(table?.rows ?? [], [["1", "two"]], "sql rows")
+    let err = Data("unknown method \"x\"".utf8)
+    var badPayload = Data([0x1a, UInt8(err.count)])
+    badPayload.append(err)
+    let bad = IPCResponse(method: "no.such", payload: badPayload)
     check(!bad.ok && bad.error == "unknown method \"x\"", "error response")
 }
+
+func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 
 let procs = DataTable(names: ["pid", "name", "state", "goroutines", "heap_bytes"], rows: [
     ["1", "initd", "running", "3", "2048"],
@@ -411,25 +442,25 @@ func daemonChecks() async {
         let unknown = try await client.callRaw("no.such.method", NoParams())
         check(!unknown.ok && unknown.error.contains("unknown method"), "unknown method: \(unknown.error)")
 
-        // Telemetry streams JSON lines; take two and cancel.
+        // Telemetry is one protobuf TelemetrySnapshot per data frame.
         let tel = try client.open("telemetry.subscribe", TelemetryParams(intervalMs: 250))
         var snaps = 0
-        for await line in tel.events.lines() {
-            if (try? JSONDecoder().decode(TelemetrySnapshot.self, from: Data(line.utf8))) != nil { snaps += 1 }
+        for await _ in tel.events.protobuf(TelemetrySnapshot.self, message: "TelemetrySnapshot") {
+            snaps += 1
             if snaps == 2 { break }
         }
         tel.cancel()
         eq(snaps, 2, "telemetry snapshots")
 
         // ui.activate with nobody listening, then with a listener.
-        let none = try await client.callRaw("ui.activate", UIEvent(event: "open_page", page: "procs"))
-        check(none.ok && !String(decoding: none.payload, as: UTF8.self).contains("\"handled\":true"), "activate without UI")
+        let none = try await client.call("ui.activate", UIEvent(event: "open_page", page: "procs"), as: HandledResult.self)
+        eq(none.handled, false, "activate without UI")
         let listen = try client.open("ui.listen")
-        var it = listen.events.lines().makeAsyncIterator()
+        var it = listen.events.protobuf(UIEvent.self, message: "UIEvent").makeAsyncIterator()
         try await Task.sleep(nanoseconds: 100_000_000)
         _ = try await client.callRaw("ui.activate", UIEvent(event: "open_page", page: "sql"))
-        if let line = await it.next() {
-            eq(try? JSONDecoder().decode(UIEvent.self, from: Data(line.utf8)), UIEvent(event: "open_page", page: "sql"), "ui event")
+        if let ev = await it.next() {
+            eq(ev, UIEvent(event: "open_page", page: "sql"), "ui event")
         } else {
             check(false, "ui.listen ended")
         }

@@ -4,7 +4,6 @@ package hosted
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -34,8 +33,8 @@ func TestWindowsNamedPipeOwnerDACLAndIPC(t *testing.T) {
 	srv := tab.Spawn(ctx, 0, proc.Spec{
 		Name: "pipe-srv",
 		Main: func(pctx context.Context, p *proc.Proc) error {
-			return hostipc.Serve(pctx, ln, p.Go, func(_ context.Context, method string, _ json.RawMessage, _ *hostipc.Stream) (any, error) {
-				return map[string]string{"method": method, "sid": sid}, nil
+			return hostipc.Serve(pctx, ln, p.Go, func(_ context.Context, method string, _ []byte, _ *hostipc.Stream) (any, error) {
+				return &hostipc.ExecResult{ErrorText: sid}, nil
 			})
 		},
 	})
@@ -52,12 +51,12 @@ func TestWindowsNamedPipeOwnerDACLAndIPC(t *testing.T) {
 		Main: func(pctx context.Context, p *proc.Proc) error {
 			cl := hostipc.NewClient(conn, p.Go)
 			defer cl.Close()
-			var got map[string]string
+			var got hostipc.ExecResult
 			if err := cl.Call(pctx, "daemon.ping", nil, &got); err != nil {
 				return err
 			}
-			if got["sid"] != sid {
-				t.Errorf("sid = %q, want %q", got["sid"], sid)
+			if got.ErrorText != sid {
+				t.Errorf("sid = %q, want %q", got.ErrorText, sid)
 			}
 			return nil
 		},

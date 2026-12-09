@@ -103,7 +103,11 @@ struct CommandTablePage: View {
             raw = TextTable.stripANSI(String(decoding: out, as: UTF8.self))
             let (t, s) = TextTable.parse(raw)
             shape = s.rawValue
-            exitInfo = result.map { "exit \($0.exit_code) · \($0.duration_ms) ms" + ($0.error_text.map { " · \($0)" } ?? "") } ?? ""
+            exitInfo = result.map { r in
+                var s = "exit \(r.exit_code) · \(r.duration_ms) ms"
+                if let e = r.error_text, !e.isEmpty { s += " · \(e)" }
+                return s
+            } ?? ""
             if g.source.columns.map(\.name) != t.columns.map(\.name) {
                 g.mode = .rows
                 g.sortKeys = []

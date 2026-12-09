@@ -4,6 +4,8 @@ CONFIG += c++17 release
 TARGET = godeep-ui
 TEMPLATE = app
 
+include(protobuf.pri)
+
 HEADERS += \
     src/backend.h \
     src/daemonlauncher.h \

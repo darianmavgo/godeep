@@ -1,6 +1,6 @@
 # TargetiOS — godeep hosted on iPhone & iPad
 
-On iOS and iPadOS, apps cannot spawn child processes (`posix_spawn` / `godeep --tray` is forbidden by the sandbox). Instead, **GoDeep.app** (`ios-app/`, Swift 6 + SwiftUI, iOS 17+) links the godeep kernel in-process as a static XCFramework (`GoDeepCore.xcframework`, compiled with `-buildmode=c-archive`) and talks `pkg/hostipc` to it over an in-process `AF_UNIX` `socketpair`.
+On iOS and iPadOS, apps cannot spawn child processes (`posix_spawn` / `godeep --tray` is forbidden by the sandbox). Instead, **GoDeep.app** (`ios-app/`, Swift 6 + SwiftUI, iOS 17+) links the godeep kernel in-process as a static XCFramework (`GoDeepCore.xcframework`, compiled with `-buildmode=c-archive`) and talks `pkg/hostipc` to it over an in-process `AF_UNIX` `socketpair` (protobuf for requests, responses, resize and telemetry; raw bytes for tty, exec and dmesg).
 
 ```
 GoDeep.app (ios-app/, SwiftUI + GoDeepKit)            GoDeepCore.xcframework (cmd/godeep-ios, Go c-archive)

@@ -4,10 +4,10 @@ import Foundation
 /// protocol GoDeepUI.exe and godeep-ui also speak. One frame:
 /// `[uint32 BE payload length][uint32 BE stream id][uint8 kind][payload]`.
 public enum FrameKind: UInt8, Sendable {
-    case request = 1   // JSON {"method","params"} (client -> server)
-    case response = 2  // JSON {"ok","result","error"} (server -> client)
-    case data = 3      // stream bytes, or one JSON event per line
-    case resize = 4    // JSON {"cols","rows"} for tty streams
+    case request = 1   // protobuf RequestHeader (client -> server)
+    case response = 2  // protobuf ResponseHeader (server -> client)
+    case data = 3      // raw bytes, or one protobuf message (ui.listen, telemetry)
+    case resize = 4    // protobuf ResizePayload for tty streams
     case cancel = 5    // cancel the stream's context
     case close = 6     // end of a stream's data, either way
 }

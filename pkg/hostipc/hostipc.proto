@@ -1,0 +1,456 @@
+// hostipc is the wire schema between godeep and a native UI process
+// (mac-app, ios-app, linux-app, windows-app).
+//
+// A frame is still [uint32be length][uint32be stream id][uint8 kind][payload].
+// Request, Response and Resize payloads are these protobuf messages.
+// One FrameData on ui.listen, telemetry.subscribe and goshare.subscribe is
+// one protobuf message (UIEvent, TelemetrySnapshot, GoShareEvent).
+// FrameData on tty.open, exec.run and dmesg.subscribe is raw bytes.
+//
+// Regenerate Go with protoc 29.x and protoc-gen-go (API_OPEN). A newer
+// protoc rewrites the generated Go against a different runtime API.
+// Regenerate C++ with the protoc that matches the installed libprotobuf.
+// Regenerate C# with that same protoc. Swift is hand-written in
+// mac-app/Sources/GoDeepKit/Proto.swift (the DTOs stay snake_case).
+//
+//	PATH="/tmp/protoc-inst/bin:$PATH" protoc --proto_path=pkg/hostipc \
+//	  --go_out=pkg/hostipc --go_opt=paths=source_relative --go_opt=default_api_level=API_OPEN \
+//	  pkg/hostipc/hostipc.proto
+//	protoc --proto_path=pkg/hostipc --cpp_out=linux-app/src \
+//	  --csharp_out=windows-app/src/GoDeep.UI/Ipc pkg/hostipc/hostipc.proto
+syntax = "proto3";
+
+package godeep.hostipc;
+
+option go_package = "godeep/pkg/hostipc";
+// Pb, not GoDeep.UI.Ipc: the hand-written DTOs in that namespace keep their names.
+option csharp_namespace = "GoDeep.UI.Ipc.Pb";
+option swift_prefix = "";
+
+// Request is a FrameRequest payload.
+message RequestHeader {
+  string method = 1;
+  // Params is the protobuf encoding of that method's parameter message.
+  // Empty when the method takes none.
+  bytes params = 2;
+}
+
+// Response is a FrameResponse payload.
+message ResponseHeader {
+  bool ok = 1;
+  // Result is the protobuf encoding of that method's result message.
+  bytes result = 2;
+  string error = 3;
+}
+
+// Resize is a FrameResize payload.
+message ResizePayload {
+  int32 cols = 1;
+  int32 rows = 2;
+}
+
+message PingResult {
+  string version = 1;
+  string goos = 2;
+  string goarch = 3;
+  string go_version = 4;
+  int32 gomaxprocs = 5;
+  int32 host_pid = 6;
+  int64 boot_unix_ms = 7;
+  int64 uptime_ms = 8;
+  bool ui_connected = 9;
+}
+
+message CommandItem {
+  string name = 1;
+  string usage = 2;
+  string kind = 3;
+  string category = 4;
+}
+
+message FeatureInfo {
+  string name = 1;
+  string state = 2;
+  string help = 3;
+}
+
+message VolumeInfo {
+  string name = 1;
+  string type = 2;
+  string label = 3;
+  bool writable = 4;
+}
+
+message PortInfo {
+  string name = 1;
+  string type = 2;
+  int64 calls = 3;
+  int32 servers = 4;
+}
+
+message DeviceInfo {
+  string name = 1;
+  string compatible = 2;
+  string state = 3;
+  int32 pid = 4;
+  int32 restarts = 5;
+}
+
+message CatalogResult {
+  string version = 1;
+  string board = 2;
+  repeated CommandItem commands = 3;
+  repeated FeatureInfo features = 4;
+  repeated VolumeInfo volumes = 5;
+  repeated PortInfo ports = 6;
+  repeated DeviceInfo devices = 7;
+}
+
+message ExecParams {
+  string cmd = 1;
+  string cwd = 2;
+}
+
+message ExecResult {
+  int32 exit_code = 1;
+  int64 duration_ms = 2;
+  string error_text = 3;
+}
+
+message TTYOpenParams {
+  int32 cols = 1;
+  int32 rows = 2;
+  string cwd = 3;
+  bool echo = 4;
+}
+
+message TTYOpenResult {
+  int32 pid = 1;
+}
+
+message CompleteParams {
+  string line = 1;
+  string cwd = 2;
+}
+
+message CompleteResult {
+  int32 start = 1;
+  repeated string candidates = 2;
+}
+
+message ProcInfo {
+  string pid = 1;
+  int32 numeric_pid = 2;
+  string ppid = 3;
+  string name = 4;
+  string state = 5;
+  string uptime = 6;
+  int32 goroutines = 7;
+  string goroutine_states = 8;
+  bool killable = 9;
+}
+
+message ProcList {
+  repeated ProcInfo procs = 1;
+}
+
+message GoroutineInfo {
+  int64 gid = 1;
+  int32 pid = 2;
+  string proc = 3;
+  string state = 4;
+  string waiting = 5;
+  string function = 6;
+  bool locked = 7;
+}
+
+message GoroutineList {
+  repeated GoroutineInfo goroutines = 1;
+}
+
+// GoroutineQuery is proc.goroutines. An absent pid lists every goroutine.
+message GoroutineQuery {
+  optional int32 pid = 1;
+}
+
+message KillParams {
+  int32 pid = 1;
+}
+
+message KilledResult {
+  bool killed = 1;
+}
+
+message ShutdownResult {
+  bool shutting_down = 1;
+}
+
+message HandledResult {
+  bool handled = 1;
+}
+
+message OKResult {
+  bool ok = 1;
+}
+
+message Subscribed {
+  bool subscribed = 1;
+}
+
+message VFSPathParams {
+  string path = 1;
+}
+
+message VFSEntry {
+  string name = 1;
+  string path = 2;
+  bool is_dir = 3;
+  int64 size = 4;
+  string mode = 5;
+  string mod_time = 6;
+}
+
+message VFSDir {
+  repeated VFSEntry entries = 1;
+}
+
+message VolumeList {
+  repeated VolumeInfo volumes = 1;
+}
+
+message VFSReadResult {
+  string path = 1;
+  int64 size = 2;
+  bool truncated = 3;
+  bool is_binary = 4;
+  string text = 5;
+  bool writable = 6;
+}
+
+message VFSWriteParams {
+  string path = 1;
+  string text = 2;
+}
+
+message SQLTablesParams {
+  string db_path = 1;
+}
+
+message SQLColumnInfo {
+  string name = 1;
+  string type = 2;
+  bool not_null = 3;
+  bool primary_key = 4;
+}
+
+message SQLTableInfo {
+  string name = 1;
+  string kind = 2;
+  repeated SQLColumnInfo columns = 3;
+}
+
+message SQLTableList {
+  repeated SQLTableInfo tables = 1;
+}
+
+message SQLQueryParams {
+  string db_path = 1;
+  string sql = 2;
+  int32 limit = 3;
+}
+
+message StringRow {
+  repeated string cells = 1;
+}
+
+message SQLQueryResult {
+  repeated string columns = 1;
+  repeated StringRow rows = 2;
+  int32 row_count = 3;
+  bool truncated = 4;
+  int64 elapsed_ms = 5;
+}
+
+message FocusStatusResult {
+  bool active = 1;
+  string ends_at = 2;
+  int64 remaining_sec = 3;
+  repeated string blocked_hosts = 4;
+  repeated string allowed_hosts = 5;
+  string host_note = 6;
+  string sync_note = 7;
+  repeated string changed = 8;
+  repeated string rejected = 9;
+  optional bool hosts_in_sync = 10;
+}
+
+message FocusHostsResult {
+  string path = 1;
+  string content = 2;
+  bool in_sync = 3;
+  repeated string names = 4;
+  string cleared = 5;
+  repeated string firewall = 6;
+  repeated string firewall_exempt = 7;
+  string ends_at = 8;
+}
+
+message FocusActionParams {
+  string action = 1;
+  repeated string hosts = 2;
+  string spec = 3;
+}
+
+message SettingsItemDTO {
+  string namespace = 1;
+  string key = 2;
+  string value = 3;
+  string updated = 4;
+}
+
+message SettingsList {
+  repeated SettingsItemDTO items = 1;
+}
+
+message NamespaceList {
+  repeated string namespaces = 1;
+}
+
+message NamespaceQuery {
+  string namespace = 1;
+}
+
+message SettingsMutateParams {
+  string namespace = 1;
+  string key = 2;
+  string value = 3;
+}
+
+message TelemetrySnapshot {
+  int64 uptime_ms = 1;
+  int32 gomaxprocs = 2;
+  uint64 goroutines = 3;
+  int32 proc_count = 4;
+  uint64 heap_bytes = 5;
+  uint64 total_bytes = 6;
+  uint64 gc_cycles = 7;
+  double user_cpu_seconds = 8;
+  bool focus_active = 9;
+  int32 goshare_pending = 10;
+  int32 goshare_peers = 11;
+}
+
+message TelemetryQuery {
+  int32 interval_ms = 1;
+}
+
+message UIEvent {
+  string event = 1;
+  string page = 2;
+}
+
+message UITargetParams {
+  string target = 1;
+}
+
+message UITargetResult {
+  string target = 1;
+  map<string, string> fields = 2;
+}
+
+message GoShareFileDTO {
+  string name = 1;
+  int64 size = 2;
+  string mime = 3;
+}
+
+message GoSharePeerDTO {
+  string id = 1;
+  string pub_key = 2;
+  string name = 3;
+  string os = 4;
+  string addr = 5;
+  int32 port = 6;
+  string transport = 7;
+  string tailscale_dns = 8;
+  bool on_tailnet = 9;
+  bool same_user = 10;
+  bool online = 11;
+  bool trusted = 12;
+  string last_seen = 13;
+}
+
+message GoShareTrustedDTO {
+  string id = 1;
+  string name = 2;
+  string pub_key = 3;
+  string tailscale_node = 4;
+  string added_at = 5;
+}
+
+message GoShareTransferDTO {
+  string id = 1;
+  string direction = 2;
+  string peer_id = 3;
+  string peer_name = 4;
+  string peer_os = 5;
+  string peer_addr = 6;
+  string transport = 7;
+  repeated GoShareFileDTO files = 8;
+  repeated string saved_paths = 9;
+  int64 total_bytes = 10;
+  int64 done_bytes = 11;
+  string state = 12;
+  string error = 13;
+  string created_at = 14;
+  string updated_at = 15;
+  bool trusted = 16;
+}
+
+message GoShareStatusResult {
+  string id = 1;
+  string pub_key = 2;
+  string name = 3;
+  string os = 4;
+  string listen_addr = 5;
+  int32 listen_port = 6;
+  int32 http_port = 7;
+  string inbox = 8;
+  string inbox_host_path = 9;
+  bool auto_trust_tailscale = 10;
+  bool tailscale_running = 11;
+  string tailscale_ip = 12;
+  string tailscale_dns = 13;
+  repeated string transports = 14;
+  repeated GoSharePeerDTO peers = 15;
+  repeated GoShareTrustedDTO trusted = 16;
+  repeated GoShareTransferDTO transfers = 17;
+  int32 pending_count = 18;
+}
+
+message GoShareSendParams {
+  string target = 1;
+  repeated string paths = 2;
+}
+
+message GoShareRespondParams {
+  string transfer_id = 1;
+  bool accept = 2;
+  bool trust = 3;
+}
+
+message GoShareUntrustParams {
+  string id = 1;
+}
+
+message GoShareConfigParams {
+  string device_name = 1;
+  string inbox = 2;
+  optional bool auto_trust_tailscale = 3;
+}
+
+message GoShareEventDTO {
+  string kind = 1;
+  GoShareTransferDTO transfer = 2;
+  GoSharePeerDTO peer = 3;
+}

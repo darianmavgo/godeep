@@ -28,8 +28,10 @@ import (
 	"godeep/pkg/gooutside"
 	"godeep/pkg/hostipc"
 	"godeep/pkg/settings"
+
 	"godeep/pkg/sqlvfs"
 	"godeep/pkg/uitarget"
+	"google.golang.org/protobuf/proto"
 )
 
 const maxVFSReadBytes = 4 << 20 // 4 MiB preview/editor cap
@@ -106,19 +108,19 @@ type hostIPCService struct {
 	remote bool
 }
 
-func (s *hostIPCService) handle(ctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
+func (s *hostIPCService) handle(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
 	switch method {
 	case "daemon.ping":
-		return hostipc.PingResult{
+		return &hostipc.PingResult{
 			Version:     Version,
-			GOOS:        runtime.GOOS,
-			GOARCH:      runtime.GOARCH,
+			Goos:        runtime.GOOS,
+			Goarch:      runtime.GOARCH,
 			GoVersion:   runtime.Version(),
-			GOMAXPROCS:  runtime.GOMAXPROCS(0),
-			HostPID:     s.board.HostPID,
+			Gomaxprocs:  int32(runtime.GOMAXPROCS(0)),
+			HostPid:     int32(s.board.HostPID),
 			BootUnixMs:  s.env.Boot.UnixMilli(),
 			UptimeMs:    time.Since(s.env.Boot).Milliseconds(),
-			UIConnected: s.hub.Connected(),
+			UiConnected: s.hub.Connected(),
 		}, nil
 
 	case "daemon.shutdown":
@@ -134,18 +136,18 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 				s.env.Halt()
 			})
 		}
-		return map[string]bool{"shutting_down": true}, nil
+		return &hostipc.ShutdownResult{ShuttingDown: true}, nil
 
 	case "ui.activate":
-		var ev hostipc.UIEvent
-		if len(params) > 0 {
-			_ = json.Unmarshal(params, &ev)
+		ev := &hostipc.UIEvent{}
+		if err := proto.Unmarshal(params, ev); err != nil {
+			return nil, err
 		}
 		if ev.Event == "" {
 			ev.Event = "activate"
 		}
 		handled := s.hub.Notify(ev)
-		return map[string]bool{"handled": handled}, nil
+		return &hostipc.HandledResult{Handled: handled}, nil
 
 	case "ui.listen":
 		return s.handleUIListen(ctx, st)
@@ -156,7 +158,7 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 	case "ui.target":
 		var p hostipc.UITargetParams
 		if len(params) > 0 {
-			if err := json.Unmarshal(params, &p); err != nil {
+			if err := proto.Unmarshal(params, &p); err != nil {
 				return nil, err
 			}
 		}
@@ -170,71 +172,74 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "tty.complete":
 		var p hostipc.CompleteParams
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := proto.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
 		start, cands := sh.CompleteLine(ctx, s.env, p.Cwd, p.Line)
-		return hostipc.CompleteResult{Start: start, Candidates: cands}, nil
+		return &hostipc.CompleteResult{Start: int32(start), Candidates: cands}, nil
 
 	case "proc.list":
 		return s.listProcs(), nil
 
 	case "proc.goroutines":
-		var req struct {
-			PID *int `json:"pid,omitempty"`
+		var req hostipc.GoroutineQuery
+		if err := proto.Unmarshal(params, &req); err != nil {
+			return nil, err
 		}
-		if len(params) > 0 {
-			_ = json.Unmarshal(params, &req)
+		var pid *int
+		if req.Pid != nil {
+			v := int(*req.Pid)
+			pid = &v
 		}
-		return s.listGoroutines(req.PID), nil
+		return s.listGoroutines(pid), nil
 
 	case "proc.kill":
 		var kp hostipc.KillParams
-		if err := json.Unmarshal(params, &kp); err != nil {
+		if err := proto.Unmarshal(params, &kp); err != nil {
 			return nil, err
 		}
-		if kp.PID <= 1 {
-			return nil, fmt.Errorf("cannot kill pid %d", kp.PID)
+		if kp.Pid <= 1 {
+			return nil, fmt.Errorf("cannot kill pid %d", kp.Pid)
 		}
-		if err := s.tab.Kill(kp.PID); err != nil {
+		if err := s.tab.Kill(int(kp.Pid)); err != nil {
 			return nil, err
 		}
-		return map[string]bool{"killed": true}, nil
+		return &hostipc.KilledResult{Killed: true}, nil
 
 	case "vfs.volumes":
-		return s.listVolumes(ctx), nil
+		return &hostipc.VolumeList{Volumes: s.listVolumes(ctx)}, nil
 
 	case "vfs.readdir":
 		var vp hostipc.VFSPathParams
 		if len(params) > 0 {
-			_ = json.Unmarshal(params, &vp)
+			_ = proto.Unmarshal(params, &vp)
 		}
 		return s.readDir(ctx, vp.Path)
 
 	case "vfs.read":
 		var vp hostipc.VFSPathParams
-		if err := json.Unmarshal(params, &vp); err != nil {
+		if err := proto.Unmarshal(params, &vp); err != nil {
 			return nil, err
 		}
 		return s.readFile(ctx, vp.Path)
 
 	case "vfs.write":
 		var wp hostipc.VFSWriteParams
-		if err := json.Unmarshal(params, &wp); err != nil {
+		if err := proto.Unmarshal(params, &wp); err != nil {
 			return nil, err
 		}
 		return nil, s.writeFile(ctx, wp.Path, []byte(wp.Text))
 
 	case "vfs.mkdir":
 		var vp hostipc.VFSPathParams
-		if err := json.Unmarshal(params, &vp); err != nil {
+		if err := proto.Unmarshal(params, &vp); err != nil {
 			return nil, err
 		}
 		return nil, s.mkdirVFS(ctx, vp.Path)
 
 	case "vfs.remove":
 		var vp hostipc.VFSPathParams
-		if err := json.Unmarshal(params, &vp); err != nil {
+		if err := proto.Unmarshal(params, &vp); err != nil {
 			return nil, err
 		}
 		return nil, s.removeVFS(ctx, vp.Path)
@@ -242,16 +247,16 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 	case "sql.tables":
 		var sp hostipc.SQLTablesParams
 		if len(params) > 0 {
-			_ = json.Unmarshal(params, &sp)
+			_ = proto.Unmarshal(params, &sp)
 		}
-		return s.sqlTables(ctx, sp.DBPath)
+		return s.sqlTables(ctx, sp.DbPath)
 
 	case "sql.query":
 		var sp hostipc.SQLQueryParams
-		if err := json.Unmarshal(params, &sp); err != nil {
+		if err := proto.Unmarshal(params, &sp); err != nil {
 			return nil, err
 		}
-		return s.sqlQuery(ctx, sp)
+		return s.sqlQuery(ctx, &sp)
 
 	case "focus.status":
 		return s.focusStatus(ctx)
@@ -261,36 +266,34 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "focus.action":
 		var fp hostipc.FocusActionParams
-		if err := json.Unmarshal(params, &fp); err != nil {
+		if err := proto.Unmarshal(params, &fp); err != nil {
 			return nil, err
 		}
-		return s.focusAction(ctx, fp)
+		return s.focusAction(ctx, &fp)
 
 	case "settings.namespaces":
 		return s.settingsNamespaces(ctx)
 
 	case "settings.list":
-		var req struct {
-			Namespace string `json:"namespace"`
-		}
-		if err := json.Unmarshal(params, &req); err != nil {
+		var req hostipc.NamespaceQuery
+		if err := proto.Unmarshal(params, &req); err != nil {
 			return nil, err
 		}
 		return s.settingsList(ctx, req.Namespace)
 
 	case "settings.set":
 		var mp hostipc.SettingsMutateParams
-		if err := json.Unmarshal(params, &mp); err != nil {
+		if err := proto.Unmarshal(params, &mp); err != nil {
 			return nil, err
 		}
-		return nil, s.settingsSet(ctx, mp)
+		return nil, s.settingsSet(ctx, &mp)
 
 	case "settings.delete":
 		var mp hostipc.SettingsMutateParams
-		if err := json.Unmarshal(params, &mp); err != nil {
+		if err := proto.Unmarshal(params, &mp); err != nil {
 			return nil, err
 		}
-		return nil, s.settingsDelete(ctx, mp)
+		return nil, s.settingsDelete(ctx, &mp)
 
 	case "telemetry.subscribe":
 		return s.handleTelemetrySub(ctx, params, st)
@@ -309,31 +312,31 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 	case "goshare.send":
 		var p hostipc.GoShareSendParams
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := proto.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return s.goShareSend(ctx, p)
+		return s.goShareSend(ctx, &p)
 
 	case "goshare.respond":
 		var p hostipc.GoShareRespondParams
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := proto.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return s.goShareRespond(ctx, p)
+		return s.goShareRespond(ctx, &p)
 
 	case "goshare.untrust":
 		var p hostipc.GoShareUntrustParams
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := proto.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return s.goShareUntrust(ctx, p)
+		return s.goShareUntrust(ctx, &p)
 
 	case "goshare.config":
 		var p hostipc.GoShareConfigParams
-		if err := json.Unmarshal(params, &p); err != nil {
+		if err := proto.Unmarshal(params, &p); err != nil {
 			return nil, err
 		}
-		return s.goShareConfig(ctx, p)
+		return s.goShareConfig(ctx, &p)
 
 	default:
 		return nil, fmt.Errorf("unknown method %q", method)
@@ -342,7 +345,7 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params json.
 
 func (s *hostIPCService) handleUIListen(ctx context.Context, st *hostipc.Stream) (any, error) {
 	ch := s.hub.Subscribe(ctx)
-	if err := st.SendResponse(true, map[string]bool{"listening": true}, ""); err != nil {
+	if err := st.SendResponse(true, &hostipc.Subscribed{Subscribed: true}, ""); err != nil {
 		return hostipc.ErrAlreadyResponded, nil
 	}
 	for {
@@ -350,22 +353,22 @@ func (s *hostIPCService) handleUIListen(ctx context.Context, st *hostipc.Stream)
 		case <-ctx.Done():
 			return hostipc.ErrAlreadyResponded, nil
 		case ev := <-ch:
-			if err := st.WriteJSONLine(ev); err != nil {
+			if err := st.WriteMessage(ev); err != nil {
 				return hostipc.ErrAlreadyResponded, nil
 			}
 		}
 	}
 }
 
-func (s *hostIPCService) buildCatalog(ctx context.Context) hostipc.CatalogResult {
-	var cmds []hostipc.CommandItem
+func (s *hostIPCService) buildCatalog(ctx context.Context) *hostipc.CatalogResult {
+	var cmds []*hostipc.CommandItem
 	seen := map[string]bool{}
 	for _, b := range sh.Builtins() {
 		if b.Name == "desktop" || b.Name == "wm" {
 			continue // replaced natively by GoDeepUI.exe on host
 		}
 		seen[b.Name] = true
-		cmds = append(cmds, hostipc.CommandItem{
+		cmds = append(cmds, &hostipc.CommandItem{
 			Name:     b.Name,
 			Usage:    b.Usage,
 			Kind:     "builtin",
@@ -376,7 +379,7 @@ func (s *hostIPCService) buildCatalog(ctx context.Context) hostipc.CatalogResult
 		if seen[pg.Name] || pg.Name == "gotable" {
 			continue
 		}
-		cmds = append(cmds, hostipc.CommandItem{
+		cmds = append(cmds, &hostipc.CommandItem{
 			Name:     pg.Name,
 			Usage:    pg.Usage,
 			Kind:     "program",
@@ -385,37 +388,37 @@ func (s *hostIPCService) buildCatalog(ctx context.Context) hostipc.CatalogResult
 	}
 	sort.Slice(cmds, func(i, j int) bool { return cmds[i].Name < cmds[j].Name })
 
-	var feats []hostipc.FeatureInfo
+	var feats []*hostipc.FeatureInfo
 	for _, f := range sh.Features(s.env) {
-		feats = append(feats, hostipc.FeatureInfo{Name: f.Name(), State: f.State(), Help: f.Help()})
+		feats = append(feats, &hostipc.FeatureInfo{Name: f.Name(), State: f.State(), Help: f.Help()})
 	}
 
-	var ports []hostipc.PortInfo
+	var ports []*hostipc.PortInfo
 	if s.env.Ports != nil {
 		for _, pt := range s.env.Ports.List() {
-			ports = append(ports, hostipc.PortInfo{
+			ports = append(ports, &hostipc.PortInfo{
 				Name:    pt.Name(),
 				Type:    pt.Type(),
 				Calls:   pt.Calls(),
-				Servers: pt.Servers(),
+				Servers: int32(pt.Servers()),
 			})
 		}
 	}
 
-	var devs []hostipc.DeviceInfo
+	var devs []*hostipc.DeviceInfo
 	if s.env.Dev != nil {
 		for _, dv := range s.env.Dev.List() {
-			devs = append(devs, hostipc.DeviceInfo{
+			devs = append(devs, &hostipc.DeviceInfo{
 				Name:       dv.Name,
 				Compatible: dv.Compatible,
 				State:      string(dv.State),
-				PID:        dv.PID,
-				Restarts:   dv.Restarts,
+				Pid:        int32(dv.PID),
+				Restarts:   int32(dv.Restarts),
 			})
 		}
 	}
 
-	return hostipc.CatalogResult{
+	return &hostipc.CatalogResult{
 		Version:  Version,
 		Board:    s.board.Info,
 		Commands: cmds,
@@ -443,13 +446,13 @@ func categorizeCommand(name string) string {
 	}
 }
 
-func (s *hostIPCService) handleExecRun(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
+func (s *hostIPCService) handleExecRun(ctx context.Context, params []byte, st *hostipc.Stream) (any, error) {
 	var ep hostipc.ExecParams
-	if err := json.Unmarshal(params, &ep); err != nil {
+	if err := proto.Unmarshal(params, &ep); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(ep.Cmd) == "" {
-		return hostipc.ExecResult{ExitCode: 0}, nil
+		return &hostipc.ExecResult{ExitCode: 0}, nil
 	}
 	start := time.Now()
 	cmdEnv := s.env
@@ -467,7 +470,7 @@ func (s *hostIPCService) handleExecRun(ctx context.Context, params json.RawMessa
 	err := child.Wait(ctx)
 	_ = st.SendClose()
 
-	res := hostipc.ExecResult{
+	res := &hostipc.ExecResult{
 		DurationMs: time.Since(start).Milliseconds(),
 	}
 	if err != nil {
@@ -477,10 +480,10 @@ func (s *hostIPCService) handleExecRun(ctx context.Context, params json.RawMessa
 	return res, nil
 }
 
-func (s *hostIPCService) handleTTYOpen(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
+func (s *hostIPCService) handleTTYOpen(ctx context.Context, params []byte, st *hostipc.Stream) (any, error) {
 	var tp hostipc.TTYOpenParams
 	if len(params) > 0 {
-		_ = json.Unmarshal(params, &tp)
+		_ = proto.Unmarshal(params, &tp)
 	}
 	if tp.Cols <= 0 {
 		tp.Cols = 120
@@ -493,7 +496,7 @@ func (s *hostIPCService) handleTTYOpen(ctx context.Context, params json.RawMessa
 	stdinEOF := make(chan struct{})
 	t := tty.NewFor(s.proc, in, st, tp.Echo)
 	defer t.Close()
-	t.SetSize(tp.Cols, tp.Rows)
+	t.SetSize(int(tp.Cols), int(tp.Rows))
 
 	s.proc.Go(func(pctx context.Context) {
 		defer close(stdinEOF)
@@ -544,7 +547,7 @@ func (s *hostIPCService) handleTTYOpen(ctx context.Context, params json.RawMessa
 		Main:   sh.Main(sessEnv),
 	})
 
-	if err := st.SendResponse(true, hostipc.TTYOpenResult{PID: child.PID}, ""); err != nil {
+	if err := st.SendResponse(true, &hostipc.TTYOpenResult{Pid: int32(child.PID)}, ""); err != nil {
 		child.Kill()
 		return hostipc.ErrAlreadyResponded, nil
 	}
@@ -561,7 +564,7 @@ func (s *hostIPCService) handleTTYOpen(ctx context.Context, params json.RawMessa
 	return hostipc.ErrAlreadyResponded, nil
 }
 
-func (s *hostIPCService) listProcs() []hostipc.ProcInfo {
+func (s *hostIPCService) listProcs() *hostipc.ProcList {
 	gs := proc.Snapshot()
 	type tally struct {
 		n      int
@@ -600,20 +603,20 @@ func (s *hostIPCService) listProcs() []hostipc.ProcInfo {
 		return d.Truncate(time.Second).String()
 	}
 
-	var out []hostipc.ProcInfo
+	var out []*hostipc.ProcInfo
 	addRow := func(pidStr string, numPID int, ppid, name, state, up string, tl *tally, killable bool) {
 		n, st := 0, ""
 		if tl != nil {
 			n, st = tl.n, fmtStates(tl.states)
 		}
-		out = append(out, hostipc.ProcInfo{
-			PID:             pidStr,
-			NumericPID:      numPID,
-			PPID:            ppid,
+		out = append(out, &hostipc.ProcInfo{
+			Pid:             pidStr,
+			NumericPid:      int32(numPID),
+			Ppid:            ppid,
 			Name:            name,
 			State:           state,
 			Uptime:          up,
-			Goroutines:      n,
+			Goroutines:      int32(n),
 			GoroutineStates: st,
 			Killable:        killable,
 		})
@@ -629,10 +632,10 @@ func (s *hostIPCService) listProcs() []hostipc.ProcInfo {
 		addRow(strconv.Itoa(p.PID), p.PID, strconv.Itoa(p.PPID), p.Name, p.State(),
 			fmtDur(time.Since(p.Started)), by[p.PID], p.PID > 1 && p.Name != "hostipc")
 	}
-	return out
+	return &hostipc.ProcList{Procs: out}
 }
 
-func (s *hostIPCService) listGoroutines(filterPID *int) []hostipc.GoroutineInfo {
+func (s *hostIPCService) listGoroutines(filterPID *int) *hostipc.GoroutineList {
 	gs := proc.Snapshot()
 	sort.Slice(gs, func(i, j int) bool {
 		if gs[i].PID != gs[j].PID {
@@ -640,7 +643,7 @@ func (s *hostIPCService) listGoroutines(filterPID *int) []hostipc.GoroutineInfo 
 		}
 		return gs[i].ID < gs[j].ID
 	})
-	var out []hostipc.GoroutineInfo
+	var out []*hostipc.GoroutineInfo
 	for _, g := range gs {
 		if filterPID != nil && g.PID != *filterPID {
 			continue
@@ -656,9 +659,9 @@ func (s *hostIPCService) listGoroutines(filterPID *int) []hostipc.GoroutineInfo 
 		if i := strings.LastIndexByte(fn, '/'); i >= 0 {
 			fn = fn[i+1:]
 		}
-		out = append(out, hostipc.GoroutineInfo{
-			GID:      int(g.ID),
-			PID:      g.PID,
+		out = append(out, &hostipc.GoroutineInfo{
+			Gid:      int64(g.ID),
+			Pid:      int32(g.PID),
 			Proc:     name,
 			State:    g.State,
 			Waiting:  g.Waiting,
@@ -666,20 +669,20 @@ func (s *hostIPCService) listGoroutines(filterPID *int) []hostipc.GoroutineInfo 
 			Locked:   g.Locked,
 		})
 	}
-	return out
+	return &hostipc.GoroutineList{Goroutines: out}
 }
 
-func (s *hostIPCService) listVolumes(ctx context.Context) []hostipc.VolumeInfo {
+func (s *hostIPCService) listVolumes(ctx context.Context) []*hostipc.VolumeInfo {
 	if s.env.FS == nil {
 		return nil
 	}
-	var out []hostipc.VolumeInfo
+	var out []*hostipc.VolumeInfo
 	for _, name := range s.env.FS.Names(ctx) {
 		v, err := s.env.FS.Open(ctx, name)
 		if err != nil {
 			continue
 		}
-		out = append(out, hostipc.VolumeInfo{
+		out = append(out, &hostipc.VolumeInfo{
 			Name:     name,
 			Type:     v.Type(),
 			Label:    v.Label(),
@@ -723,7 +726,7 @@ func joinVFSPath(volName, rel, child string) string {
 	return volName + ":" + rel + "/" + child
 }
 
-func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFSEntry, error) {
+func (s *hostIPCService) readDir(ctx context.Context, raw string) (*hostipc.VFSDir, error) {
 	if s.env.FS == nil {
 		return nil, errors.New("no filesystems")
 	}
@@ -732,16 +735,16 @@ func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFS
 		return nil, err
 	}
 	if isRoot {
-		var out []hostipc.VFSEntry
+		var out []*hostipc.VFSEntry
 		for _, v := range s.listVolumes(ctx) {
-			out = append(out, hostipc.VFSEntry{
+			out = append(out, &hostipc.VFSEntry{
 				Name:  v.Name + ":",
 				Path:  v.Name + ":",
 				IsDir: true,
 				Mode:  v.Type,
 			})
 		}
-		return out, nil
+		return &hostipc.VFSDir{Entries: out}, nil
 	}
 	vol, err := s.env.FS.Open(ctx, volName)
 	if err != nil {
@@ -751,7 +754,7 @@ func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFS
 	if err != nil {
 		return nil, err
 	}
-	out := make([]hostipc.VFSEntry, 0, len(ents))
+	out := make([]*hostipc.VFSEntry, 0, len(ents))
 	for _, e := range ents {
 		var sz int64
 		var mode, modTime string
@@ -762,7 +765,7 @@ func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFS
 				modTime = info.ModTime().Local().Format("2006-01-02 15:04")
 			}
 		}
-		out = append(out, hostipc.VFSEntry{
+		out = append(out, &hostipc.VFSEntry{
 			Name:    e.Name(),
 			Path:    joinVFSPath(volName, rel, e.Name()),
 			IsDir:   e.IsDir(),
@@ -777,27 +780,27 @@ func (s *hostIPCService) readDir(ctx context.Context, raw string) ([]hostipc.VFS
 		}
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
-	return out, nil
+	return &hostipc.VFSDir{Entries: out}, nil
 }
 
-func (s *hostIPCService) readFile(ctx context.Context, raw string) (hostipc.VFSReadResult, error) {
+func (s *hostIPCService) readFile(ctx context.Context, raw string) (*hostipc.VFSReadResult, error) {
 	volName, rel, isRoot, err := parseVFSArg(raw)
 	if err != nil || isRoot || rel == "." {
-		return hostipc.VFSReadResult{}, fmt.Errorf("%s: not a file", raw)
+		return nil, fmt.Errorf("%s: not a file", raw)
 	}
 	vol, err := s.env.FS.Open(ctx, volName)
 	if err != nil {
-		return hostipc.VFSReadResult{}, err
+		return nil, err
 	}
 	f, err := vol.Open(rel)
 	if err != nil {
-		return hostipc.VFSReadResult{}, err
+		return nil, err
 	}
 	defer f.Close()
 	var totalSize int64
 	if st, serr := f.Stat(); serr == nil {
 		if st.IsDir() {
-			return hostipc.VFSReadResult{}, fmt.Errorf("%s: is a directory", raw)
+			return nil, fmt.Errorf("%s: is a directory", raw)
 		}
 		totalSize = st.Size()
 	}
@@ -805,7 +808,7 @@ func (s *hostIPCService) readFile(ctx context.Context, raw string) (hostipc.VFSR
 	n := 0
 	for n < len(buf) {
 		if ctx.Err() != nil {
-			return hostipc.VFSReadResult{}, ctx.Err()
+			return nil, ctx.Err()
 		}
 		r, rerr := f.Read(buf[n:])
 		n += r
@@ -831,7 +834,7 @@ func (s *hostIPCService) readFile(ctx context.Context, raw string) (hostipc.VFSR
 	if !isBin && !utf8.Valid(data) {
 		isBin = true
 	}
-	res := hostipc.VFSReadResult{
+	res := &hostipc.VFSReadResult{
 		Path:      volName + ":" + rel,
 		Size:      totalSize,
 		Truncated: truncated,
@@ -942,7 +945,7 @@ func (s *hostIPCService) openSQLite(ctx context.Context, dbPath string) (*sqlite
 	return db, cleanup, nil
 }
 
-func (s *hostIPCService) sqlTables(ctx context.Context, dbPath string) ([]hostipc.SQLTableInfo, error) {
+func (s *hostIPCService) sqlTables(ctx context.Context, dbPath string) (*hostipc.SQLTableList, error) {
 	db, cleanup, err := s.openSQLite(ctx, dbPath)
 	if err != nil {
 		return nil, err
@@ -960,14 +963,14 @@ func (s *hostIPCService) sqlTables(ctx context.Context, dbPath string) ([]hostip
 	}
 	_ = st.Close()
 
-	out := make([]hostipc.SQLTableInfo, 0, len(items))
+	out := make([]*hostipc.SQLTableInfo, 0, len(items))
 	for _, it := range items {
 		quoted := `"` + strings.ReplaceAll(it.name, `"`, `""`) + `"`
 		cst, _, cerr := db.Prepare("PRAGMA table_info(" + quoted + ")")
-		var cols []hostipc.SQLColumnInfo
+		var cols []*hostipc.SQLColumnInfo
 		if cerr == nil && cst != nil {
 			for cst.Step() {
-				cols = append(cols, hostipc.SQLColumnInfo{
+				cols = append(cols, &hostipc.SQLColumnInfo{
 					Name:       cst.ColumnText(1),
 					Type:       cst.ColumnText(2),
 					NotNull:    cst.ColumnInt(3) != 0,
@@ -976,31 +979,31 @@ func (s *hostIPCService) sqlTables(ctx context.Context, dbPath string) ([]hostip
 			}
 			_ = cst.Close()
 		}
-		out = append(out, hostipc.SQLTableInfo{Name: it.name, Kind: it.kind, Columns: cols})
+		out = append(out, &hostipc.SQLTableInfo{Name: it.name, Kind: it.kind, Columns: cols})
 	}
-	return out, nil
+	return &hostipc.SQLTableList{Tables: out}, nil
 }
 
-func (s *hostIPCService) sqlQuery(ctx context.Context, sp hostipc.SQLQueryParams) (hostipc.SQLQueryResult, error) {
-	if strings.TrimSpace(sp.SQL) == "" {
-		return hostipc.SQLQueryResult{}, errors.New("empty SQL statement")
+func (s *hostIPCService) sqlQuery(ctx context.Context, sp *hostipc.SQLQueryParams) (*hostipc.SQLQueryResult, error) {
+	if strings.TrimSpace(sp.Sql) == "" {
+		return nil, errors.New("empty SQL statement")
 	}
 	limit := sp.Limit
 	if limit <= 0 || limit > 5000 {
 		limit = 500
 	}
 	start := time.Now()
-	db, cleanup, err := s.openSQLite(ctx, sp.DBPath)
+	db, cleanup, err := s.openSQLite(ctx, sp.DbPath)
 	if err != nil {
-		return hostipc.SQLQueryResult{}, err
+		return nil, err
 	}
 	defer cleanup()
 
-	var last hostipc.SQLQueryResult
-	for rest := strings.TrimSpace(sp.SQL); rest != ""; rest = strings.TrimSpace(rest) {
+	var last *hostipc.SQLQueryResult
+	for rest := strings.TrimSpace(sp.Sql); rest != ""; rest = strings.TrimSpace(rest) {
 		st, tail, perr := db.Prepare(rest)
 		if perr != nil {
-			return hostipc.SQLQueryResult{}, perr
+			return nil, perr
 		}
 		rest = tail
 		if st == nil {
@@ -1011,10 +1014,10 @@ func (s *hostIPCService) sqlQuery(ctx context.Context, sp hostipc.SQLQueryParams
 		for i := range cols {
 			cols[i] = st.ColumnName(i)
 		}
-		var rows [][]string
+		var rows []*hostipc.StringRow
 		truncated := false
 		for st.Step() {
-			if len(rows) >= limit {
+			if int32(len(rows)) >= limit {
 				truncated = true
 				break
 			}
@@ -1026,20 +1029,23 @@ func (s *hostIPCService) sqlQuery(ctx context.Context, sp hostipc.SQLQueryParams
 					row[i] = st.ColumnText(i)
 				}
 			}
-			rows = append(rows, row)
+			rows = append(rows, &hostipc.StringRow{Cells: row})
 		}
 		serr := st.Err()
 		_ = st.Close()
 		if serr != nil {
-			return hostipc.SQLQueryResult{}, serr
+			return nil, serr
 		}
-		last = hostipc.SQLQueryResult{
+		last = &hostipc.SQLQueryResult{
 			Columns:   cols,
 			Rows:      rows,
-			RowCount:  len(rows),
+			RowCount:  int32(len(rows)),
 			Truncated: truncated,
 			ElapsedMs: time.Since(start).Milliseconds(),
 		}
+	}
+	if last == nil {
+		last = &hostipc.SQLQueryResult{}
 	}
 	last.ElapsedMs = time.Since(start).Milliseconds()
 	return last, nil
@@ -1056,19 +1062,19 @@ func (s *hostIPCService) openSettings(ctx context.Context) (*settings.Store, err
 	return settings.Open(vol), nil
 }
 
-func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusResult, error) {
+func (s *hostIPCService) focusStatus(ctx context.Context) (*hostipc.FocusStatusResult, error) {
 	st, err := s.openSettings(ctx)
 	if err != nil {
-		return hostipc.FocusStatusResult{}, err
+		return nil, err
 	}
 	_ = focus.SeedConfig(ctx, st)
 	pol, err := focus.Load(ctx, st)
 	if err != nil {
-		return hostipc.FocusStatusResult{}, err
+		return nil, err
 	}
 	now := time.Now()
 	active := pol.Active && now.Before(pol.End)
-	res := hostipc.FocusStatusResult{
+	res := &hostipc.FocusStatusResult{
 		Active:       active,
 		BlockedHosts: pol.Block,
 		AllowedHosts: pol.Allow,
@@ -1084,21 +1090,21 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (hostipc.FocusStatusRe
 	return res, nil
 }
 
-func (s *hostIPCService) focusHosts(ctx context.Context) (hostipc.FocusHostsResult, error) {
+func (s *hostIPCService) focusHosts(ctx context.Context) (*hostipc.FocusHostsResult, error) {
 	st, err := s.openSettings(ctx)
 	if err != nil {
-		return hostipc.FocusHostsResult{}, err
+		return nil, err
 	}
 	_ = focus.SeedConfig(ctx, st)
 	pol, err := focus.Load(ctx, st)
 	if err != nil {
-		return hostipc.FocusHostsResult{}, err
+		return nil, err
 	}
 	hf, err := focus.PlanHostsStore(ctx, st, pol)
 	if err != nil {
-		return hostipc.FocusHostsResult{}, err
+		return nil, err
 	}
-	res := hostipc.FocusHostsResult{Path: hf.Path, Content: hf.Want, InSync: hf.InSync, Names: hf.Names, Cleared: hf.Cleared}
+	res := &hostipc.FocusHostsResult{Path: hf.Path, Content: hf.Want, InSync: hf.InSync, Names: hf.Names, Cleared: hf.Cleared}
 	res.Firewall, res.FirewallExempt = focus.PlanFirewall(ctx, pol)
 	if pol.Active {
 		res.EndsAt = pol.End.UTC().Format(time.RFC3339)
@@ -1106,10 +1112,10 @@ func (s *hostIPCService) focusHosts(ctx context.Context) (hostipc.FocusHostsResu
 	return res, nil
 }
 
-func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusActionParams) (hostipc.FocusStatusResult, error) {
+func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActionParams) (*hostipc.FocusStatusResult, error) {
 	st, err := s.openSettings(ctx)
 	if err != nil {
-		return hostipc.FocusStatusResult{}, err
+		return nil, err
 	}
 	now := time.Now()
 	// Each entry of Hosts may hold several sites ("cnn.com, foxnews.com",
@@ -1149,24 +1155,24 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 	case "start":
 		end, err := focus.ParseEnd(fp.Spec, now)
 		if err != nil {
-			return hostipc.FocusStatusResult{}, err
+			return nil, err
 		}
 		if _, err := focus.Begin(ctx, st, now, end); err != nil {
-			return hostipc.FocusStatusResult{}, err
+			return nil, err
 		}
 	case "stop":
 		if err := focus.End(ctx, st, now); err != nil {
-			return hostipc.FocusStatusResult{}, err
+			return nil, err
 		}
 	default:
-		return hostipc.FocusStatusResult{}, fmt.Errorf("unknown focus action %q", fp.Action)
+		return nil, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
 	if err != nil {
-		return hostipc.FocusStatusResult{}, err
+		return nil, err
 	}
 	res, err := s.focusStatus(ctx)
 	if err != nil {
-		return hostipc.FocusStatusResult{}, err
+		return nil, err
 	}
 	if pol, lerr := focus.Load(ctx, st); lerr == nil {
 		if msg, serr := focus.SyncHostStore(ctx, st, pol); serr != nil {
@@ -1183,7 +1189,7 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp hostipc.FocusAction
 	return res, nil
 }
 
-func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, error) {
+func (s *hostIPCService) settingsNamespaces(ctx context.Context) (*hostipc.NamespaceList, error) {
 	st, err := s.openSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -1196,31 +1202,31 @@ func (s *hostIPCService) settingsNamespaces(ctx context.Context) ([]string, erro
 	for _, n := range nss {
 		out = append(out, n.Name)
 	}
-	return out, nil
+	return &hostipc.NamespaceList{Namespaces: out}, nil
 }
 
 // uiTarget is target's column of the ui_targets table (pkg/uitarget):
 // the fields the native UI app on that target reads. It seeds the
 // defaults first, so a new field reaches an old godeep.db.
-func (s *hostIPCService) uiTarget(ctx context.Context, target string) (hostipc.UITargetResult, error) {
+func (s *hostIPCService) uiTarget(ctx context.Context, target string) (*hostipc.UITargetResult, error) {
 	if target == "" {
 		target = uitarget.Current()
 	}
 	st, err := s.openSettings(ctx)
 	if err != nil {
-		return hostipc.UITargetResult{}, err
+		return nil, err
 	}
 	if err := uitarget.Seed(ctx, st); err != nil {
-		return hostipc.UITargetResult{}, err
+		return nil, err
 	}
 	fields, err := uitarget.Column(ctx, st, target)
 	if err != nil {
-		return hostipc.UITargetResult{}, err
+		return nil, err
 	}
-	return hostipc.UITargetResult{Target: target, Fields: fields}, nil
+	return &hostipc.UITargetResult{Target: target, Fields: fields}, nil
 }
 
-func (s *hostIPCService) settingsList(ctx context.Context, ns string) ([]hostipc.SettingsItemDTO, error) {
+func (s *hostIPCService) settingsList(ctx context.Context, ns string) (*hostipc.SettingsList, error) {
 	st, err := s.openSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -1229,19 +1235,19 @@ func (s *hostIPCService) settingsList(ctx context.Context, ns string) ([]hostipc
 	if err != nil {
 		return nil, err
 	}
-	out := make([]hostipc.SettingsItemDTO, 0, len(items))
+	out := make([]*hostipc.SettingsItemDTO, 0, len(items))
 	for _, it := range items {
-		out = append(out, hostipc.SettingsItemDTO{
+		out = append(out, &hostipc.SettingsItemDTO{
 			Namespace: ns,
 			Key:       it.Key,
 			Value:     string(it.Value),
 			Updated:   it.Updated.Local().Format("2006-01-02 15:04:05"),
 		})
 	}
-	return out, nil
+	return &hostipc.SettingsList{Items: out}, nil
 }
 
-func (s *hostIPCService) settingsSet(ctx context.Context, mp hostipc.SettingsMutateParams) error {
+func (s *hostIPCService) settingsSet(ctx context.Context, mp *hostipc.SettingsMutateParams) error {
 	st, err := s.openSettings(ctx)
 	if err != nil {
 		return err
@@ -1257,7 +1263,7 @@ func (s *hostIPCService) settingsSet(ctx context.Context, mp hostipc.SettingsMut
 	return st.Put(ctx, mp.Namespace, mp.Key, js)
 }
 
-func (s *hostIPCService) settingsDelete(ctx context.Context, mp hostipc.SettingsMutateParams) error {
+func (s *hostIPCService) settingsDelete(ctx context.Context, mp *hostipc.SettingsMutateParams) error {
 	st, err := s.openSettings(ctx)
 	if err != nil {
 		return err
@@ -1265,7 +1271,7 @@ func (s *hostIPCService) settingsDelete(ctx context.Context, mp hostipc.Settings
 	return st.Delete(ctx, mp.Namespace, mp.Key)
 }
 
-func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetrySnapshot {
+func (s *hostIPCService) sampleTelemetry(ctx context.Context) *hostipc.TelemetrySnapshot {
 	names := []string{
 		"/sched/goroutines:goroutines",
 		"/memory/classes/heap/objects:bytes",
@@ -1279,10 +1285,10 @@ func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetryS
 	}
 	metrics.Read(samples)
 
-	snap := hostipc.TelemetrySnapshot{
+	snap := &hostipc.TelemetrySnapshot{
 		UptimeMs:   time.Since(s.env.Boot).Milliseconds(),
-		GOMAXPROCS: runtime.GOMAXPROCS(0),
-		ProcCount:  len(s.tab.List()),
+		Gomaxprocs: int32(runtime.GOMAXPROCS(0)),
+		ProcCount:  int32(len(s.tab.List())),
 	}
 	for _, sm := range samples {
 		switch sm.Name {
@@ -1300,11 +1306,11 @@ func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetryS
 			}
 		case "/gc/cycles/total:gc-cycles":
 			if sm.Value.Kind() == metrics.KindUint64 {
-				snap.GCCycles = sm.Value.Uint64()
+				snap.GcCycles = sm.Value.Uint64()
 			}
 		case "/cpu/classes/user:cpu-seconds":
 			if sm.Value.Kind() == metrics.KindFloat64 {
-				snap.UserCPUSeconds = sm.Value.Float64()
+				snap.UserCpuSeconds = sm.Value.Float64()
 			}
 		}
 	}
@@ -1313,27 +1319,25 @@ func (s *hostIPCService) sampleTelemetry(ctx context.Context) hostipc.TelemetryS
 	}
 	if s.env.GoShare != nil {
 		gs := s.env.GoShare.Status(ctx)
-		snap.GoSharePending = gs.PendingCount
-		snap.GoSharePeers = len(gs.Peers)
+		snap.GosharePending = int32(gs.PendingCount)
+		snap.GosharePeers = int32(len(gs.Peers))
 	}
 	return snap
 }
 
-func (s *hostIPCService) handleTelemetrySub(ctx context.Context, params json.RawMessage, st *hostipc.Stream) (any, error) {
-	var req struct {
-		IntervalMs int `json:"interval_ms"`
-	}
-	if len(params) > 0 {
-		_ = json.Unmarshal(params, &req)
+func (s *hostIPCService) handleTelemetrySub(ctx context.Context, params []byte, st *hostipc.Stream) (any, error) {
+	var req hostipc.TelemetryQuery
+	if err := proto.Unmarshal(params, &req); err != nil {
+		return nil, err
 	}
 	iv := time.Duration(req.IntervalMs) * time.Millisecond
 	if iv < 250*time.Millisecond {
 		iv = time.Second
 	}
-	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+	if err := st.SendResponse(true, &hostipc.Subscribed{Subscribed: true}, ""); err != nil {
 		return hostipc.ErrAlreadyResponded, nil
 	}
-	_ = st.WriteJSONLine(s.sampleTelemetry(ctx))
+	_ = st.WriteMessage(s.sampleTelemetry(ctx))
 
 	ticker := time.NewTicker(iv)
 	defer ticker.Stop()
@@ -1342,7 +1346,7 @@ func (s *hostIPCService) handleTelemetrySub(ctx context.Context, params json.Raw
 		case <-ctx.Done():
 			return hostipc.ErrAlreadyResponded, nil
 		case <-ticker.C:
-			if err := st.WriteJSONLine(s.sampleTelemetry(ctx)); err != nil {
+			if err := st.WriteMessage(s.sampleTelemetry(ctx)); err != nil {
 				return hostipc.ErrAlreadyResponded, nil
 			}
 		}
@@ -1350,7 +1354,7 @@ func (s *hostIPCService) handleTelemetrySub(ctx context.Context, params json.Raw
 }
 
 func (s *hostIPCService) handleDmesgSub(ctx context.Context, st *hostipc.Stream) (any, error) {
-	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+	if err := st.SendResponse(true, &hostipc.Subscribed{Subscribed: true}, ""); err != nil {
 		return hostipc.ErrAlreadyResponded, nil
 	}
 	if s.env.Log == nil {
@@ -1381,26 +1385,26 @@ func (s *hostIPCService) handleDmesgSub(ctx context.Context, st *hostipc.Stream)
 
 var _ dev.Feature
 
-func (s *hostIPCService) goShareStatus(ctx context.Context) (hostipc.GoShareStatusResult, error) {
+func (s *hostIPCService) goShareStatus(ctx context.Context) (*hostipc.GoShareStatusResult, error) {
 	if s.env.GoShare == nil {
-		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+		return nil, errors.New("goshare: service not running")
 	}
 	st := s.env.GoShare.Status(ctx)
-	peers := make([]hostipc.GoSharePeerDTO, 0, len(st.Peers))
+	peers := make([]*hostipc.GoSharePeerDTO, 0, len(st.Peers))
 	for _, p := range st.Peers {
 		peers = append(peers, toPeerDTO(p))
 	}
-	trusted := make([]hostipc.GoShareTrustedDTO, 0, len(st.Trusted))
+	trusted := make([]*hostipc.GoShareTrustedDTO, 0, len(st.Trusted))
 	for _, t := range st.Trusted {
-		trusted = append(trusted, hostipc.GoShareTrustedDTO{
-			ID:            t.ID,
+		trusted = append(trusted, &hostipc.GoShareTrustedDTO{
+			Id:            t.ID,
 			Name:          t.Name,
 			PubKey:        t.PubKey,
 			TailscaleNode: t.TailscaleNode,
 			AddedAt:       t.AddedAt.Format(time.RFC3339),
 		})
 	}
-	transfers := make([]hostipc.GoShareTransferDTO, 0, len(st.Transfers))
+	transfers := make([]*hostipc.GoShareTransferDTO, 0, len(st.Transfers))
 	for _, tr := range st.Transfers {
 		transfers = append(transfers, toTransferDTO(tr))
 	}
@@ -1408,79 +1412,79 @@ func (s *hostIPCService) goShareStatus(ctx context.Context) (hostipc.GoShareStat
 	if transports == nil {
 		transports = []string{}
 	}
-	return hostipc.GoShareStatusResult{
-		ID:                 st.ID,
+	return &hostipc.GoShareStatusResult{
+		Id:                 st.ID,
 		PubKey:             st.PubKey,
 		Name:               st.Name,
-		OS:                 st.OS,
+		Os:                 st.OS,
 		ListenAddr:         st.ListenAddr,
-		ListenPort:         st.ListenPort,
-		HTTPPort:           st.HTTPPort,
+		ListenPort:         int32(st.ListenPort),
+		HttpPort:           int32(st.HTTPPort),
 		Inbox:              st.Inbox,
 		InboxHostPath:      st.InboxHostPath,
 		AutoTrustTailscale: st.AutoTrustTailscale,
 		TailscaleRunning:   st.TailscaleRunning,
-		TailscaleIP:        st.TailscaleIP,
-		TailscaleDNS:       st.TailscaleDNS,
+		TailscaleIp:        st.TailscaleIP,
+		TailscaleDns:       st.TailscaleDNS,
 		Transports:         transports,
 		Peers:              peers,
 		Trusted:            trusted,
 		Transfers:          transfers,
-		PendingCount:       st.PendingCount,
+		PendingCount:       int32(st.PendingCount),
 	}, nil
 }
 
-func (s *hostIPCService) goShareScan(ctx context.Context) (hostipc.GoShareStatusResult, error) {
+func (s *hostIPCService) goShareScan(ctx context.Context) (*hostipc.GoShareStatusResult, error) {
 	if s.env.GoShare == nil {
-		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+		return nil, errors.New("goshare: service not running")
 	}
 	s.env.GoShare.RefreshPeers(ctx)
 	return s.goShareStatus(ctx)
 }
 
-func (s *hostIPCService) goShareSend(ctx context.Context, p hostipc.GoShareSendParams) (hostipc.GoShareTransferDTO, error) {
+func (s *hostIPCService) goShareSend(ctx context.Context, p *hostipc.GoShareSendParams) (*hostipc.GoShareTransferDTO, error) {
 	if s.env.GoShare == nil {
-		return hostipc.GoShareTransferDTO{}, errors.New("goshare: service not running")
+		return nil, errors.New("goshare: service not running")
 	}
 	tr, err := s.env.GoShare.SendFiles(ctx, p.Target, p.Paths)
 	if err != nil {
-		return hostipc.GoShareTransferDTO{}, err
+		return nil, err
 	}
 	return toTransferDTO(tr), nil
 }
 
-func (s *hostIPCService) goShareRespond(ctx context.Context, p hostipc.GoShareRespondParams) (map[string]bool, error) {
+func (s *hostIPCService) goShareRespond(ctx context.Context, p *hostipc.GoShareRespondParams) (*hostipc.OKResult, error) {
 	if s.env.GoShare == nil {
 		return nil, errors.New("goshare: service not running")
 	}
-	if err := s.env.GoShare.Respond(ctx, p.TransferID, p.Accept, p.Trust); err != nil {
+	if err := s.env.GoShare.Respond(ctx, p.TransferId, p.Accept, p.Trust); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, nil
+	return &hostipc.OKResult{Ok: true}, nil
 }
 
-func (s *hostIPCService) goShareUntrust(ctx context.Context, p hostipc.GoShareUntrustParams) (map[string]bool, error) {
+func (s *hostIPCService) goShareUntrust(ctx context.Context, p *hostipc.GoShareUntrustParams) (*hostipc.OKResult, error) {
 	if s.env.GoShare == nil {
 		return nil, errors.New("goshare: service not running")
 	}
-	if err := s.env.GoShare.Untrust(ctx, p.ID); err != nil {
+	if err := s.env.GoShare.Untrust(ctx, p.Id); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, nil
+	return &hostipc.OKResult{Ok: true}, nil
 }
 
-func (s *hostIPCService) goShareConfig(ctx context.Context, p hostipc.GoShareConfigParams) (hostipc.GoShareStatusResult, error) {
+func (s *hostIPCService) goShareConfig(ctx context.Context, p *hostipc.GoShareConfigParams) (*hostipc.GoShareStatusResult, error) {
 	if s.env.GoShare == nil {
-		return hostipc.GoShareStatusResult{}, errors.New("goshare: service not running")
+		return nil, errors.New("goshare: service not running")
 	}
 	if err := s.env.GoShare.SetConfig(ctx, p.DeviceName, p.Inbox, p.AutoTrustTailscale); err != nil {
-		return hostipc.GoShareStatusResult{}, err
+		return nil, err
 	}
 	return s.goShareStatus(ctx)
 }
 
 func (s *hostIPCService) handleGoShareSub(ctx context.Context, st *hostipc.Stream) (any, error) {
-	if err := st.SendResponse(true, map[string]bool{"subscribed": true}, ""); err != nil {
+	if err := st.SendResponse(true, &hostipc.Subscribed{Subscribed: true}, ""); err != nil {
 		return hostipc.ErrAlreadyResponded, nil
 	}
 	if s.env.GoShare == nil {
@@ -1496,32 +1500,30 @@ func (s *hostIPCService) handleGoShareSub(ctx context.Context, st *hostipc.Strea
 			if !ok {
 				return hostipc.ErrAlreadyResponded, nil
 			}
-			dto := hostipc.GoShareEventDTO{Kind: ev.Kind}
+			dto := &hostipc.GoShareEventDTO{Kind: ev.Kind}
 			if ev.Transfer != nil {
-				td := toTransferDTO(*ev.Transfer)
-				dto.Transfer = &td
+				dto.Transfer = toTransferDTO(*ev.Transfer)
 			}
 			if ev.Peer != nil {
-				pd := toPeerDTO(*ev.Peer)
-				dto.Peer = &pd
+				dto.Peer = toPeerDTO(*ev.Peer)
 			}
-			if err := st.WriteJSONLine(dto); err != nil {
+			if err := st.WriteMessage(dto); err != nil {
 				return hostipc.ErrAlreadyResponded, nil
 			}
 		}
 	}
 }
 
-func toPeerDTO(p gooutside.PeerRecord) hostipc.GoSharePeerDTO {
-	return hostipc.GoSharePeerDTO{
-		ID:           p.ID,
+func toPeerDTO(p gooutside.PeerRecord) *hostipc.GoSharePeerDTO {
+	return &hostipc.GoSharePeerDTO{
+		Id:           p.ID,
 		PubKey:       p.PubKey,
 		Name:         p.Name,
-		OS:           p.OS,
+		Os:           p.OS,
 		Addr:         p.Addr,
-		Port:         p.Port,
+		Port:         int32(p.Port),
 		Transport:    p.Transport,
-		TailscaleDNS: p.TailscaleDNS,
+		TailscaleDns: p.TailscaleDNS,
 		OnTailnet:    p.OnTailnet,
 		SameUser:     p.SameUser,
 		Online:       p.Online,
@@ -1530,19 +1532,19 @@ func toPeerDTO(p gooutside.PeerRecord) hostipc.GoSharePeerDTO {
 	}
 }
 
-func toTransferDTO(tr gooutside.ShareTransfer) hostipc.GoShareTransferDTO {
-	files := make([]hostipc.GoShareFileDTO, 0, len(tr.Files))
+func toTransferDTO(tr gooutside.ShareTransfer) *hostipc.GoShareTransferDTO {
+	files := make([]*hostipc.GoShareFileDTO, 0, len(tr.Files))
 	for _, f := range tr.Files {
-		files = append(files, hostipc.GoShareFileDTO{Name: f.Name, Size: f.Size, MIME: f.MIME})
+		files = append(files, &hostipc.GoShareFileDTO{Name: f.Name, Size: f.Size, Mime: f.MIME})
 	}
 	saved := make([]string, len(tr.SavedPaths))
 	copy(saved, tr.SavedPaths)
-	return hostipc.GoShareTransferDTO{
-		ID:         tr.ID,
+	return &hostipc.GoShareTransferDTO{
+		Id:         tr.ID,
 		Direction:  tr.Direction,
-		PeerID:     tr.PeerID,
+		PeerId:     tr.PeerID,
 		PeerName:   tr.PeerName,
-		PeerOS:     tr.PeerOS,
+		PeerOs:     tr.PeerOS,
 		PeerAddr:   tr.PeerAddr,
 		Transport:  tr.Transport,
 		Files:      files,

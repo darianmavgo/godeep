@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"errors"
 	"github.com/pkg/sftp"
 	"godeep/fs/memfs"
@@ -525,9 +524,9 @@ func TestIPCForward(t *testing.T) {
 	ipc := func(ctx context.Context, c net.Conn) error {
 		go func() { // the test's stand-in for the kernel's hostipc process
 			hostipc.ServeConn(ctx, c, func(fn func(context.Context)) bool { go fn(ctx); return true },
-				func(ctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
+				func(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
 					if method == "daemon.ping" {
-						return hostipc.PingResult{Version: "forwarded"}, nil
+						return &hostipc.PingResult{Version: "forwarded"}, nil
 					}
 					return nil, errors.New("no method " + method)
 				})
@@ -553,7 +552,7 @@ func TestIPCForward(t *testing.T) {
 		err = ic.Call(ctx, "daemon.ping", nil, &ping)
 		cancel()
 		if err != nil || ping.Version != "forwarded" {
-			t.Fatalf("daemon.ping over %s: %+v %v", addr, ping, err)
+			t.Fatalf("daemon.ping over %s: version=%q err=%v", addr, ping.Version, err)
 		}
 		ic.Close()
 		select { // closing the client ends the server's side

@@ -1,8 +1,8 @@
 #include "hostipcclient.h"
 
+#include "pbjson.h"
+
 #include <QDir>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QtEndian>
 #include <unistd.h>
 
@@ -37,7 +37,8 @@ bool takeFrame(QByteArray &buffer, Frame &frame, QString *error) {
 
 } // namespace hostipc
 
-IpcStream::IpcStream(HostIpcClient *client, quint32 id) : QObject(client), m_client(client), m_id(id) {}
+IpcStream::IpcStream(HostIpcClient *client, quint32 id, const QString &method)
+    : QObject(client), m_client(client), m_id(id), m_method(method) {}
 
 void IpcStream::write(const QByteArray &data) {
     if (!m_closed && m_client && !data.isEmpty())
@@ -46,8 +47,7 @@ void IpcStream::write(const QByteArray &data) {
 
 void IpcStream::resize(int cols, int rows) {
     if (!m_closed && m_client)
-        m_client->send(m_id, hostipc::Resize,
-                       QJsonDocument(QJsonObject{{"cols", cols}, {"rows", rows}}).toJson(QJsonDocument::Compact));
+        m_client->send(m_id, hostipc::Resize, hostipc::encodeResize(cols, rows));
 }
 
 void IpcStream::cancel() {
@@ -110,12 +110,9 @@ IpcStream *HostIpcClient::openStream(const QString &method, const QJsonValue &pa
     // Client streams are odd, as in pkg/hostipc's Go client.
     const quint32 id = m_nextId;
     m_nextId += 2;
-    auto *stream = new IpcStream(this, id);
+    auto *stream = new IpcStream(this, id, method);
     m_streams.insert(id, stream);
-    QJsonObject request{{"method", method}};
-    if (!params.isUndefined() && !params.isNull())
-        request.insert("params", params);
-    send(id, hostipc::Request, QJsonDocument(request).toJson(QJsonDocument::Compact));
+    send(id, hostipc::Request, hostipc::encodeRequest(method, params));
     if (!isConnected()) {
         // Let the caller connect its signals before it hears the stream died.
         QMetaObject::invokeMethod(stream, [stream] {
@@ -154,8 +151,8 @@ void HostIpcClient::onReadyRead() {
             continue;
         switch (frame.kind) {
         case hostipc::Response: {
-            const QJsonObject header = QJsonDocument::fromJson(frame.payload).object();
-            emit stream->response(header.value("ok").toBool(), header.value("result"), header.value("error").toString());
+            const hostipc::DecodedResponse header = hostipc::decodeResponse(stream->method(), frame.payload);
+            emit stream->response(header.ok, header.result, header.error);
             break;
         }
         case hostipc::Data:

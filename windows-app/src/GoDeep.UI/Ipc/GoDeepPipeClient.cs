@@ -40,7 +40,7 @@ public sealed class IpcStreamHandle : IAsyncDisposable
 
     public Task SendResizeAsync(int cols, int rows, CancellationToken ct = default)
     {
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new ResizePayload { Cols = cols, Rows = rows });
+        byte[] payload = PbCodec.EncodeResize(cols, rows);
         return _client.WriteFrameAsync(StreamId, FrameKind.Resize, payload, ct);
     }
 
@@ -85,7 +85,8 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
     private sealed record StreamSlot(
         Channel<byte[]> Data,
         TaskCompletionSource<ResponseHeader> FirstResponse,
-        TaskCompletionSource<ResponseHeader> FinalResponse);
+        TaskCompletionSource<ResponseHeader> FinalResponse,
+        string Method);
 
     private GoDeepPipeClient(Stream stream, Func<bool> connected)
     {
@@ -182,7 +183,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
     private async Task<JsonElement?> CallRawAsync(string method, object? @params, CancellationToken ct)
     {
         uint id = AllocateStreamId();
-        var slot = CreateSlot();
+        var slot = CreateSlot(method);
         _streams[id] = slot;
 
         await using var reg = ct.Register(() =>
@@ -216,7 +217,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
     public async Task<IpcStreamHandle> OpenStreamAsync(string method, object? @params = null, CancellationToken ct = default)
     {
         uint id = AllocateStreamId();
-        var slot = CreateSlot();
+        var slot = CreateSlot(method);
         _streams[id] = slot;
 
         byte[] payload = SerializeRequest(method, @params);
@@ -224,7 +225,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
         return new IpcStreamHandle(id, this, slot.Data, slot.FirstResponse);
     }
 
-    private static StreamSlot CreateSlot()
+    private static StreamSlot CreateSlot(string method)
     {
         var ch = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(256)
         {
@@ -235,21 +236,14 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
         return new StreamSlot(
             ch,
             new TaskCompletionSource<ResponseHeader>(TaskCreationOptions.RunContinuationsAsynchronously),
-            new TaskCompletionSource<ResponseHeader>(TaskCreationOptions.RunContinuationsAsynchronously));
+            new TaskCompletionSource<ResponseHeader>(TaskCreationOptions.RunContinuationsAsynchronously),
+            method);
     }
 
     private static byte[] SerializeRequest(string method, object? @params)
     {
-        JsonElement? elem = null;
-        if (@params is not null)
-        {
-            elem = JsonSerializer.SerializeToElement(@params);
-        }
-        return JsonSerializer.SerializeToUtf8Bytes(new RequestHeader
-        {
-            Method = method,
-            Params = elem,
-        });
+        JsonElement? elem = @params is null ? null : JsonSerializer.SerializeToElement(@params);
+        return PbCodec.EncodeRequest(method, elem);
     }
 
     internal async Task WriteFrameAsync(uint streamId, FrameKind kind, ReadOnlyMemory<byte> payload, CancellationToken ct)
@@ -311,8 +305,7 @@ public sealed class GoDeepPipeClient : IAsyncDisposable
                 switch (kind)
                 {
                     case FrameKind.Response:
-                        var rh = JsonSerializer.Deserialize<ResponseHeader>(payload)
-                                 ?? new ResponseHeader { Ok = false, Error = "Empty response" };
+                        var rh = PbCodec.DecodeResponse(slot.Method, payload);
                         if (!slot.FirstResponse.TrySetResult(rh))
                         {
                             slot.FinalResponse.TrySetResult(rh);

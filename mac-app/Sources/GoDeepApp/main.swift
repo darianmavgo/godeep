@@ -72,7 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             var handled = false
             if let c = try? HostIPCClient.connect(path: ControlSocket.path()),
                let r = try? await c.callRaw("ui.activate", ev) {
-                handled = String(decoding: r.payload, as: UTF8.self).contains("\"handled\":true")
+                handled = (try? r.decode(HandledResult.self))?.handled == true
                 c.close()
             }
             if !handled, let id = Bundle.main.bundleIdentifier {

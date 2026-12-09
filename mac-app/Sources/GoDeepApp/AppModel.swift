@@ -195,15 +195,13 @@ final class AppModel: ObservableObject {
         // The tray menu's "open page" arrives here (godeep's UIHub).
         tasks.append(Task { [weak self] in
             guard let st = try? c.open("ui.listen") else { return }
-            for await line in st.events.lines() {
-                guard let ev = try? JSONDecoder().decode(UIEvent.self, from: Data(line.utf8)) else { continue }
+            for await ev in st.events.protobuf(UIEvent.self, message: "UIEvent") {
                 await MainActor.run { self?.onShowWindow?(ev.page.flatMap(Page.init(name:))) }
             }
         })
         tasks.append(Task { [weak self] in
             guard let st = try? c.open("telemetry.subscribe", TelemetryParams(intervalMs: 1000)) else { return }
-            for await line in st.events.lines() {
-                guard let snap = try? JSONDecoder().decode(TelemetrySnapshot.self, from: Data(line.utf8)) else { continue }
+            for await snap in st.events.protobuf(TelemetrySnapshot.self, message: "TelemetrySnapshot") {
                 await MainActor.run {
                     guard let self else { return }
                     self.telemetry = snap

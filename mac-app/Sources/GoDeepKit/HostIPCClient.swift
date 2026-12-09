@@ -1,27 +1,32 @@
 import Foundation
 
-/// One server reply on a stream. `payload` is the whole
-/// `{"ok","result","error"}` object, kept raw so the caller decodes `result`
-/// into its own type.
+/// One server reply on a stream. `resultJSON` is the result message as JSON
+/// (list wrappers already unwrapped) so the caller decodes it into its DTO.
 public struct IPCResponse: Sendable {
     public let ok: Bool
     public let error: String
-    public let payload: Data
+    public let resultJSON: Data
 
-    public init(payload: Data) {
-        self.payload = payload
-        let obj = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any]
-        ok = obj?["ok"] as? Bool ?? false
-        error = obj?["error"] as? String ?? (obj == nil ? "invalid response JSON" : "")
+    public init(ok: Bool, error: String = "", resultJSON: Data = Data()) {
+        self.ok = ok
+        self.error = error
+        self.resultJSON = resultJSON
+    }
+
+    /// Parses a protobuf ResponseHeader. `method` selects the result message.
+    public init(method: String, payload: Data) {
+        let d = Proto.decodeResponse(method: method, payload: payload)
+        ok = d.ok
+        error = d.error
+        resultJSON = d.resultJSON
     }
 
     /// `result`, decoded as T.
     public func decode<T: Decodable>(_: T.Type) throws -> T {
-        if !ok { throw IPCError.remote(error) }
-        return try JSONDecoder().decode(Envelope<T>.self, from: payload).result
+        if !ok { throw IPCError.remote(error.isEmpty ? "call failed" : error) }
+        let data = resultJSON.isEmpty ? Data("{}".utf8) : resultJSON
+        return try JSONDecoder().decode(T.self, from: data)
     }
-
-    private struct Envelope<T: Decodable>: Decodable { let result: T }
 }
 
 public enum IPCError: Error, LocalizedError, Equatable {
@@ -44,12 +49,7 @@ public enum StreamEvent: Sendable {
     case closed
 }
 
-struct RequestHeader<Q: Encodable>: Encodable {
-    let method: String
-    let params: Q?
-}
-
-/// Empty params, encoded as no "params" key.
+/// Empty params: the request carries the method and no parameter message.
 public struct NoParams: Encodable, Sendable { public init() {} }
 
 /// A client-opened stream: `events` yields the server's responses, data and
@@ -58,14 +58,16 @@ public struct NoParams: Encodable, Sendable { public init() {} }
 /// a response have arrived.
 public final class IPCStream: @unchecked Sendable {
     public let id: UInt32
+    public let method: String
     public let events: AsyncStream<StreamEvent>
     fileprivate let continuation: AsyncStream<StreamEvent>.Continuation
     fileprivate var sawResponse = false
     fileprivate var sawClose = false
     private weak var client: HostIPCClient?
 
-    fileprivate init(id: UInt32, client: HostIPCClient) {
+    fileprivate init(id: UInt32, method: String, client: HostIPCClient) {
         self.id = id
+        self.method = method
         self.client = client
         (events, continuation) = AsyncStream.makeStream(of: StreamEvent.self, bufferingPolicy: .unbounded)
     }
@@ -74,8 +76,7 @@ public final class IPCStream: @unchecked Sendable {
     public func write(_ text: String) { write(Data(text.utf8)) }
 
     public func resize(cols: Int, rows: Int) {
-        let body = try? JSONSerialization.data(withJSONObject: ["cols": cols, "rows": rows])
-        client?.send(Frame(streamID: id, kind: .resize, payload: body ?? Data()))
+        client?.send(Frame(streamID: id, kind: .resize, payload: Proto.encodeResize(cols: cols, rows: rows)))
     }
 
     /// Half-close: no more input from this side.
@@ -221,7 +222,7 @@ public final class HostIPCClient: @unchecked Sendable {
             if closed { throw IPCError.disconnected }
             let id = nextID
             nextID &+= 2  // odd ids, as the Go and Qt clients use
-            let st = IPCStream(id: id, client: self)
+            let st = IPCStream(id: id, method: method, client: self)
             streams[id] = st
             return st
         }
@@ -262,8 +263,13 @@ public final class HostIPCClient: @unchecked Sendable {
     // MARK: Plumbing
 
     public static func requestPayload<P: Encodable>(_ method: String, _ params: P) throws -> Data {
-        let enc = JSONEncoder()
-        return try enc.encode(RequestHeader(method: method, params: params is NoParams ? nil : params))
+        let body: Data
+        if params is NoParams {
+            body = Data()
+        } else {
+            body = try Proto.encodeParams(method: method, json: JSONEncoder().encode(params))
+        }
+        return Proto.encodeRequest(method: method, params: body)
     }
 
     func send(_ f: Frame) {
@@ -326,7 +332,7 @@ public final class HostIPCClient: @unchecked Sendable {
         switch f.kind {
         case .response:
             st.sawResponse = true
-            st.continuation.yield(.response(IPCResponse(payload: f.payload)))
+            st.continuation.yield(.response(IPCResponse(method: st.method, payload: f.payload)))
             if st.sawClose { finish(st) }
         case .data:
             st.continuation.yield(.data(f.payload))
@@ -346,7 +352,23 @@ public final class HostIPCClient: @unchecked Sendable {
 }
 
 extension AsyncStream where Element == StreamEvent {
-    /// Data chunks split into lines (for dmesg, telemetry, ui.listen).
+    /// One protobuf FrameData message per element (ui.listen, telemetry.subscribe).
+    public func protobuf<T: Decodable>(_: T.Type, message: String) -> AsyncStream<T> {
+        AsyncStream<T> { cont in
+            let task = Task {
+                for await ev in self {
+                    guard case .data(let d) = ev else { continue }
+                    guard let json = Proto.messageJSON(message, d, top: true),
+                          let value = try? JSONDecoder().decode(T.self, from: json) else { continue }
+                    cont.yield(value)
+                }
+                cont.finish()
+            }
+            cont.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Data chunks split into lines. For raw text (dmesg), not protobuf events.
     public func lines() -> AsyncStream<String> {
         AsyncStream<String> { cont in
             let task = Task {

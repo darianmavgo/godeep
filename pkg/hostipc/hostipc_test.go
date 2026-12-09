@@ -3,11 +3,12 @@ package hostipc_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"godeep/kernel/proc"
 	"godeep/pkg/hostipc"
@@ -27,14 +28,14 @@ func TestHostIPCConcurrentCallsStreamsAndCancel(t *testing.T) {
 	srv := tab.Spawn(ctx, 0, proc.Spec{
 		Name: "test-hostipc",
 		Main: func(pctx context.Context, p *proc.Proc) error {
-			return hostipc.Serve(pctx, ln, p.Go, func(sctx context.Context, method string, params json.RawMessage, st *hostipc.Stream) (any, error) {
+			return hostipc.Serve(pctx, ln, p.Go, func(sctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
 				switch method {
 				case "echo":
-					var in map[string]string
-					_ = json.Unmarshal(params, &in)
-					return map[string]string{"reply": in["msg"]}, nil
+					var in hostipc.ExecParams
+					_ = proto.Unmarshal(params, &in)
+					return &hostipc.ExecResult{ErrorText: in.Cmd}, nil
 				case "upper_stream":
-					if err := st.SendResponse(true, map[string]bool{"ready": true}, ""); err != nil {
+					if err := st.SendResponse(true, &hostipc.Subscribed{Subscribed: true}, ""); err != nil {
 						return hostipc.ErrAlreadyResponded, nil
 					}
 					for {
@@ -78,12 +79,12 @@ func TestHostIPCConcurrentCallsStreamsAndCancel(t *testing.T) {
 			for i := range workers {
 				msg := strings.Repeat("x", i+1)
 				p.Go(func(wctx context.Context) {
-					var out map[string]string
-					if err := cl.Call(wctx, "echo", map[string]string{"msg": msg}, &out); err != nil {
+					var out hostipc.ExecResult
+					if err := cl.Call(wctx, "echo", &hostipc.ExecParams{Cmd: msg}, &out); err != nil {
 						errs <- err
 						return
 					}
-					if out["reply"] != msg {
+					if out.ErrorText != msg {
 						errs <- context.DeadlineExceeded
 						return
 					}
@@ -102,7 +103,7 @@ func TestHostIPCConcurrentCallsStreamsAndCancel(t *testing.T) {
 				return err
 			}
 			rh := <-respCh
-			if !rh.OK {
+			if rh == nil || !rh.Ok {
 				return context.Canceled
 			}
 			if err := cl.SendData(id, []byte("hello godeep")); err != nil {

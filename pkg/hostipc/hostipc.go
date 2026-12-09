@@ -3,12 +3,13 @@ package hostipc
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"sync"
 	"sync/atomic"
+
+	"google.golang.org/protobuf/proto"
 )
 
 // SpawnFunc launches a supervised goroutine (such as proc.Proc.Go) and reports
@@ -20,7 +21,7 @@ type SpawnFunc func(fn func(context.Context)) bool
 type Stream struct {
 	ID      uint32
 	in      chan []byte
-	resizes chan ResizePayload
+	resizes chan TermSize
 	w       *connWriter
 	closed  atomic.Bool
 }
@@ -33,13 +34,12 @@ func (s *Stream) WriteData(p []byte) error {
 	return s.w.write(Frame{StreamID: s.ID, Kind: FrameData, Payload: p})
 }
 
-// WriteJSONLine marshals v as compact JSON + '\n' and sends it as FrameData.
-func (s *Stream) WriteJSONLine(v any) error {
-	b, err := json.Marshal(v)
+// WriteMessage sends one protobuf message as a single FrameData payload.
+func (s *Stream) WriteMessage(m proto.Message) error {
+	b, err := proto.Marshal(m)
 	if err != nil {
 		return err
 	}
-	b = append(b, '\n')
 	return s.WriteData(b)
 }
 
@@ -61,18 +61,18 @@ func (s *Stream) Write(p []byte) (int, error) {
 	return total, nil
 }
 
-// SendResponse sends a FrameResponse on this stream.
-func (s *Stream) SendResponse(ok bool, result any, errMsg string) error {
-	var raw json.RawMessage
+// SendResponse sends a FrameResponse on this stream. result is nil or a
+// protobuf message; its bytes are ResponseHeader.Result.
+func (s *Stream) SendResponse(ok bool, result proto.Message, errMsg string) error {
+	var raw []byte
 	if result != nil {
-		b, err := json.Marshal(result)
+		b, err := proto.Marshal(result)
 		if err != nil {
 			return err
 		}
 		raw = b
 	}
-	hdr := ResponseHeader{OK: ok, Result: raw, Error: errMsg}
-	payload, err := json.Marshal(hdr)
+	payload, err := proto.Marshal(&ResponseHeader{Ok: ok, Result: raw, Error: errMsg})
 	if err != nil {
 		return err
 	}
@@ -87,8 +87,15 @@ func (s *Stream) SendClose() error {
 // Input returns incoming client FrameData payloads until client FrameClose or cancellation.
 func (s *Stream) Input() <-chan []byte { return s.in }
 
+// TermSize is a decoded FrameResize. Cols and Rows are copied out of the
+// protobuf message so the value can move on a channel.
+type TermSize struct {
+	Cols int
+	Rows int
+}
+
 // Resizes returns incoming client FrameResize events.
-func (s *Stream) Resizes() <-chan ResizePayload { return s.resizes }
+func (s *Stream) Resizes() <-chan TermSize { return s.resizes }
 
 func (s *Stream) closeInput() {
 	if s.closed.CompareAndSwap(false, true) {
@@ -96,9 +103,12 @@ func (s *Stream) closeInput() {
 	}
 }
 
-// Handler processes one multiplexed request/stream. When Handler returns, any
-// unwritten response or close is handled automatically based on the return value.
-type Handler func(ctx context.Context, method string, params json.RawMessage, st *Stream) (any, error)
+// Handler processes one multiplexed request/stream. params is the protobuf
+// encoding of that method's parameter message (empty when it takes none).
+// A successful result must be a proto.Message or nil. Return
+// ErrAlreadyResponded, with a nil error, when the handler already sent its
+// own FrameResponse.
+type Handler func(ctx context.Context, method string, params []byte, st *Stream) (any, error)
 
 type connWriter struct {
 	mu   sync.Mutex
@@ -175,16 +185,16 @@ func ServeConn(ctx context.Context, conn net.Conn, spawn SpawnFunc, h Handler) {
 		switch f.Kind {
 		case FrameRequest:
 			var req RequestHeader
-			if err := json.Unmarshal(f.Payload, &req); err != nil {
+			if err := proto.Unmarshal(f.Payload, &req); err != nil {
 				st := &Stream{ID: f.StreamID, w: cw}
-				_ = st.SendResponse(false, nil, fmt.Sprintf("invalid request JSON: %v", err))
+				_ = st.SendResponse(false, nil, fmt.Sprintf("invalid request protobuf: %v", err))
 				continue
 			}
 			sctx, scancel := context.WithCancel(connCtx)
 			st := &Stream{
 				ID:      f.StreamID,
 				in:      make(chan []byte, 64),
-				resizes: make(chan ResizePayload, 8),
+				resizes: make(chan TermSize, 8),
 				w:       cw,
 			}
 			as := &activeStream{st: st, cancel: scancel}
@@ -209,7 +219,12 @@ func ServeConn(ctx context.Context, conn net.Conn, spawn SpawnFunc, h Handler) {
 				if herr != nil {
 					_ = st.SendResponse(false, nil, herr.Error())
 				} else if res != ErrAlreadyResponded {
-					_ = st.SendResponse(true, res, "")
+					msg, _ := res.(proto.Message)
+					if res != nil && msg == nil {
+						_ = st.SendResponse(false, nil, fmt.Sprintf("internal: %T is not a protobuf message", res))
+					} else {
+						_ = st.SendResponse(true, msg, "")
+					}
 				}
 			})
 			if !ok {
@@ -238,9 +253,9 @@ func ServeConn(ctx context.Context, conn net.Conn, spawn SpawnFunc, h Handler) {
 			mu.Unlock()
 			if as != nil {
 				var rp ResizePayload
-				if json.Unmarshal(f.Payload, &rp) == nil {
+				if proto.Unmarshal(f.Payload, &rp) == nil {
 					select {
-					case as.st.resizes <- rp:
+					case as.st.resizes <- TermSize{Cols: int(rp.Cols), Rows: int(rp.Rows)}:
 					default:
 					}
 				}
@@ -276,16 +291,16 @@ var ErrAlreadyResponded = errors.New("already responded")
 // loop and any connected native UI window(s) listening on "ui.listen".
 type UIHub struct {
 	mu   sync.Mutex
-	subs map[chan UIEvent]struct{}
+	subs map[chan *UIEvent]struct{}
 }
 
 func NewUIHub() *UIHub {
-	return &UIHub{subs: map[chan UIEvent]struct{}{}}
+	return &UIHub{subs: map[chan *UIEvent]struct{}{}}
 }
 
 // Subscribe registers a UI event listener until ctx ends.
-func (h *UIHub) Subscribe(ctx context.Context) <-chan UIEvent {
-	ch := make(chan UIEvent, 16)
+func (h *UIHub) Subscribe(ctx context.Context) <-chan *UIEvent {
+	ch := make(chan *UIEvent, 16)
 	h.mu.Lock()
 	h.subs[ch] = struct{}{}
 	h.mu.Unlock()
@@ -309,7 +324,7 @@ func (h *UIHub) Connected() bool {
 
 // Notify broadcasts ev to connected UI windows and returns true if at least
 // one connected UI received it (so the tray knows whether to spawn a new UI).
-func (h *UIHub) Notify(ev UIEvent) bool {
+func (h *UIHub) Notify(ev *UIEvent) bool {
 	if h == nil {
 		return false
 	}
@@ -339,7 +354,7 @@ type Client struct {
 }
 
 type clientStream struct {
-	respCh chan ResponseHeader
+	respCh chan *ResponseHeader
 	dataCh chan []byte
 	closed atomic.Bool
 }
@@ -402,9 +417,9 @@ func (c *Client) readLoop() {
 		}
 		switch f.Kind {
 		case FrameResponse:
-			var rh ResponseHeader
-			if err := json.Unmarshal(f.Payload, &rh); err != nil {
-				rh = ResponseHeader{OK: false, Error: err.Error()}
+			rh := &ResponseHeader{}
+			if err := proto.Unmarshal(f.Payload, rh); err != nil {
+				rh = &ResponseHeader{Ok: false, Error: err.Error()}
 			}
 			select {
 			case cs.respCh <- rh:
@@ -424,39 +439,42 @@ func (c *Client) readLoop() {
 	}
 }
 
-// Call performs a unary RPC and unmarshals the JSON result into out (if non-nil).
-func (c *Client) Call(ctx context.Context, method string, params any, out any) error {
+// Call performs a unary RPC. params and out are protobuf messages; out may be nil.
+func (c *Client) Call(ctx context.Context, method string, params proto.Message, out proto.Message) error {
 	_, rh, err := c.open(ctx, method, params, false)
 	if err != nil {
 		return err
 	}
-	if !rh.OK {
+	if !rh.Ok {
+		if rh.Error == "" {
+			return errors.New("hostipc: call failed")
+		}
 		return errors.New(rh.Error)
 	}
 	if out != nil && len(rh.Result) > 0 {
-		return json.Unmarshal(rh.Result, out)
+		return proto.Unmarshal(rh.Result, out)
 	}
 	return nil
 }
 
 // OpenStream starts a streaming or bidirectional RPC and returns the stream ID,
 // incoming FrameData channel, initial/final response channel, and write helpers.
-func (c *Client) OpenStream(ctx context.Context, method string, params any) (id uint32, data <-chan []byte, resp <-chan ResponseHeader, err error) {
+func (c *Client) OpenStream(ctx context.Context, method string, params proto.Message) (id uint32, data <-chan []byte, resp <-chan *ResponseHeader, err error) {
 	id = c.allocID()
-	var raw json.RawMessage
+	var raw []byte
 	if params != nil {
-		b, merr := json.Marshal(params)
+		b, merr := proto.Marshal(params)
 		if merr != nil {
 			return 0, nil, nil, merr
 		}
 		raw = b
 	}
-	payload, err := json.Marshal(RequestHeader{Method: method, Params: raw})
+	payload, err := proto.Marshal(&RequestHeader{Method: method, Params: raw})
 	if err != nil {
 		return 0, nil, nil, err
 	}
 	cs := &clientStream{
-		respCh: make(chan ResponseHeader, 2),
+		respCh: make(chan *ResponseHeader, 2),
 		dataCh: make(chan []byte, 128),
 	}
 	c.mu.Lock()
@@ -486,7 +504,10 @@ func (c *Client) SendData(id uint32, p []byte) error {
 }
 
 func (c *Client) SendResize(id uint32, cols, rows int) error {
-	b, _ := json.Marshal(ResizePayload{Cols: cols, Rows: rows})
+	b, err := proto.Marshal(&ResizePayload{Cols: int32(cols), Rows: int32(rows)})
+	if err != nil {
+		return err
+	}
 	return c.w.write(Frame{StreamID: id, Kind: FrameResize, Payload: b})
 }
 
@@ -494,10 +515,10 @@ func (c *Client) SendClose(id uint32) error {
 	return c.w.write(Frame{StreamID: id, Kind: FrameClose})
 }
 
-func (c *Client) open(ctx context.Context, method string, params any, keep bool) (uint32, ResponseHeader, error) {
+func (c *Client) open(ctx context.Context, method string, params proto.Message, keep bool) (uint32, *ResponseHeader, error) {
 	id, _, respCh, err := c.OpenStream(ctx, method, params)
 	if err != nil {
-		return 0, ResponseHeader{}, err
+		return 0, nil, err
 	}
 	if !keep {
 		defer func() {
@@ -513,8 +534,8 @@ func (c *Client) open(ctx context.Context, method string, params any, keep bool)
 	case rh := <-respCh:
 		return id, rh, nil
 	case <-c.done:
-		return 0, ResponseHeader{}, ErrClosed
+		return 0, nil, ErrClosed
 	case <-ctx.Done():
-		return 0, ResponseHeader{}, ctx.Err()
+		return 0, nil, ctx.Err()
 	}
 }

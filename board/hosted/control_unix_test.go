@@ -115,11 +115,11 @@ func TestControlSocketServesKernel(t *testing.T) {
 	if err := c.Call(ctx, "daemon.ping", nil, &ping); err != nil {
 		t.Fatal(err)
 	}
-	if ping.HostPID != os.Getpid() {
-		t.Errorf("ping over the control socket: host_pid %d, want %d", ping.HostPID, os.Getpid())
+	if ping.HostPid != int32(os.Getpid()) {
+		t.Errorf("ping over the control socket: host_pid %d, want %d", ping.HostPid, os.Getpid())
 	}
 
-	_, data, _, err := c.OpenStream(ctx, "exec.run", hostipc.ExecParams{Cmd: "echo over-the-socket"})
+	_, data, _, err := c.OpenStream(ctx, "exec.run", &hostipc.ExecParams{Cmd: "echo over-the-socket"})
 	if err != nil {
 		t.Fatal(err)
 	}

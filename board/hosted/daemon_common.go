@@ -51,19 +51,19 @@ func newDaemonBoard(info string, ln net.Listener, hub *hostipc.UIHub, shut <-cha
 	// idles instead of seeing EOF and powering off.
 	idleIn := make(chan byte)
 	b := kernel.Board{
-		Info:          info,
-		Console:       kernel.Console{In: idleIn, Out: io.Discard, Echo: false},
-		Shutdown:      shut,
-		Net:           hostnet.Net{},
-		Devices:       hciDevices(),
+		Info:              info,
+		Console:           kernel.Console{In: idleIn, Out: io.Discard, Echo: false},
+		Shutdown:          shut,
+		Net:               hostnet.Net{},
+		Devices:           hciDevices(),
 		GoOutsideAddr:     hostedGoOutsideAddr(),
 		GoOutsideFallback: hostedGoOutsideIsDefault(),
 		GoOutsideKeys:     hostedGoOutsideKeys(),
-		HostWiFi:      hostWiFi(),
-		HostBluetooth: hostBluetooth(),
-		Control:       ln,
-		UIHub:         hub,
-		HostPID:       os.Getpid(),
+		HostWiFi:          hostWiFi(),
+		HostBluetooth:     hostBluetooth(),
+		Control:           ln,
+		UIHub:             hub,
+		HostPID:           os.Getpid(),
 	}
 	dir := os.Getenv("GODEEP_HOST_DIR")
 	if dir == "" {
@@ -81,7 +81,7 @@ func newDaemonBoard(info string, ln net.Listener, hub *hostipc.UIHub, shut <-cha
 // openOrActivateUI asks a connected native UI to come forward (on page, if
 // set). With no UI subscribed to ui.listen, it starts one.
 func openOrActivateUI(hub *hostipc.UIHub, page string) {
-	ev := hostipc.UIEvent{Event: "activate", Page: page}
+	ev := &hostipc.UIEvent{Event: "activate", Page: page}
 	if page != "" {
 		ev.Event = "open_page"
 	}

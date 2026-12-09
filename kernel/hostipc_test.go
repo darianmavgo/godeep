@@ -67,8 +67,8 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 				t.Errorf("ping: %v", err)
 				return err
 			}
-			if ping.HostPID != 4242 {
-				t.Errorf("HostPID = %d, want 4242", ping.HostPID)
+			if ping.HostPid != 4242 {
+				t.Errorf("HostPid = %d, want 4242", ping.HostPid)
 			}
 
 			var cat hostipc.CatalogResult
@@ -81,7 +81,7 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 			}
 
 			// Write and read a file in ram: via VFS RPC.
-			if err := cl.Call(pctx, "vfs.write", hostipc.VFSWriteParams{
+			if err := cl.Call(pctx, "vfs.write", &hostipc.VFSWriteParams{
 				Path: "ram:hello.txt",
 				Text: "native-ui-vfs-check",
 			}, nil); err != nil {
@@ -89,7 +89,7 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 				return err
 			}
 			var rf hostipc.VFSReadResult
-			if err := cl.Call(pctx, "vfs.read", hostipc.VFSPathParams{Path: "ram:hello.txt"}, &rf); err != nil {
+			if err := cl.Call(pctx, "vfs.read", &hostipc.VFSPathParams{Path: "ram:hello.txt"}, &rf); err != nil {
 				t.Errorf("vfs.read: %v", err)
 				return err
 			}
@@ -98,7 +98,7 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 			}
 
 			// Streaming exec.run.
-			_, dataCh, respCh, err := cl.OpenStream(pctx, "exec.run", hostipc.ExecParams{Cmd: "cat ram:hello.txt"})
+			_, dataCh, respCh, err := cl.OpenStream(pctx, "exec.run", &hostipc.ExecParams{Cmd: "cat ram:hello.txt"})
 			if err != nil {
 				return err
 			}
@@ -107,19 +107,23 @@ func TestKernelHostIPCEndToEnd(t *testing.T) {
 				out.Write(chunk)
 			}
 			rh := <-respCh
-			if !rh.OK || !strings.Contains(out.String(), "native-ui-vfs-check") {
-				t.Errorf("exec.run ok=%v out=%q err=%s", rh.OK, out.String(), rh.Error)
+			if rh == nil || !rh.Ok || !strings.Contains(out.String(), "native-ui-vfs-check") {
+				errText := ""
+				if rh != nil {
+					errText = rh.Error
+				}
+				t.Errorf("exec.run ok=%v out=%q err=%s", rh != nil && rh.Ok, out.String(), errText)
 			}
 
 			// SQLite query on GODEEPDATA:godeep/godeep.db.
 			var sq hostipc.SQLQueryResult
-			if err := cl.Call(pctx, "sql.query", hostipc.SQLQueryParams{
-				SQL: "SELECT 1 + 1 AS sum",
+			if err := cl.Call(pctx, "sql.query", &hostipc.SQLQueryParams{
+				Sql: "SELECT 1 + 1 AS sum",
 			}, &sq); err != nil {
 				t.Errorf("sql.query: %v", err)
 				return err
 			}
-			if len(sq.Rows) != 1 || sq.Rows[0][0] != "2" {
+			if len(sq.Rows) != 1 || len(sq.Rows[0].GetCells()) < 1 || sq.Rows[0].Cells[0] != "2" {
 				t.Errorf("sql.query rows = %v", sq.Rows)
 			}
 			return nil
@@ -156,12 +160,11 @@ func TestHostIPCRemoteConn(t *testing.T) {
 		defer cl.Close()
 		var ping hostipc.PingResult
 		if err := cl.Call(pctx, "daemon.ping", nil, &ping); err != nil || ping.Version != Version {
-			t.Errorf("ping: %+v %v", ping, err)
+			t.Errorf("ping: version=%q err=%v", ping.Version, err)
 		}
-		var out map[string]bool
-		err := cl.Call(pctx, "daemon.shutdown", nil, &out)
+		err := cl.Call(pctx, "daemon.shutdown", nil, nil)
 		if err == nil || !strings.Contains(err.Error(), "not over ssh") {
-			t.Errorf("remote daemon.shutdown: %v %v", out, err)
+			t.Errorf("remote daemon.shutdown: %v", err)
 		}
 		return nil
 	}})

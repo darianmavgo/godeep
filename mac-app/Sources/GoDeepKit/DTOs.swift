@@ -1,7 +1,7 @@
 import Foundation
 
-// The DTOs of pkg/hostipc/protocol.go, field for field (snake_case JSON).
-// Every field the Go side may omit is optional or defaulted.
+// The DTOs of pkg/hostipc, field for field. Names match the protobuf
+// schema (snake_case). HostIPCClient turns them into binary protobuf.
 
 public struct PingResult: Codable, Sendable {
     public var version: String
@@ -322,6 +322,10 @@ public struct TelemetrySnapshot: Codable, Sendable {
 public struct TelemetryParams: Codable, Sendable {
     public var interval_ms: Int
     public init(intervalMs: Int) { interval_ms = intervalMs }
+}
+
+public struct HandledResult: Codable, Sendable {
+    public var handled: Bool
 }
 
 public struct UIEvent: Codable, Sendable, Equatable {
