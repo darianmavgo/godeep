@@ -11,3 +11,17 @@ Time to assess w
 
 Remove Mavgo in Top Bar. Keep Gofer Lion . Make super + ` Open a System Panel with Menu.
 Time to make a default 2D Graphical UI experience for apps that started as cli.
+
+The default terminal app is pretty good already.
+What is sh vs term1, term2, term3
+
+What does hostipc do when running on native?
+
+Make the default term or sh a table view with frozen header.  Then just hide header by default on one column commands.
+
+Kill the fake buttons in the boot console or framebuffer; kill the entire header;
+Replace console header with GoDeep {version} {commit id}. I don't have separate version for main sqlite db.
+
+Deliberately doesn't support multiple users because it will frequently get ran inside a vm.
+
+Boot is definitely slower but more pretty.
