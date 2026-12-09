@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GoDeep 3D Capability Graph (SQLite + WebGL / OpenGL ES)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .canvas-wrap { position: relative; width: 100%; height: 640px; min-height: 460px; user-select: none; }
+    @media (max-width: 768px) { .canvas-wrap { height: 460px; min-height: 360px; } }
+    .canvas-wrap > canvas#glCanvas, .canvas-wrap > canvas#overlayCanvas {
+      position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 0.75rem;
+    }
+    #glCanvas { cursor: grab; touch-action: none; }
+    #glCanvas.is-hover-node { cursor: pointer; }
+    #glCanvas.is-grabbing { cursor: grabbing; }
+    #overlayCanvas { pointer-events: none; }
+    .pill-active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+    .cam-btn {
+      width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 0.45rem; border: 1px solid var(--border); background: var(--background);
+      color: var(--foreground); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .cam-btn:hover { border-color: var(--primary); }
+    .cam-btn:active { transform: scale(0.95); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-4 m-0">
+  <div class="max-w-[1540px] mx-auto space-y-3">
+    <!-- Top Header + Axis KPI Cards -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <img id="headerLogo" alt="GoDeep" class="w-9 h-9 rounded-lg border border-[var(--border)] bg-[var(--background)] object-contain p-0.5 hidden" />
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-semibold tracking-tight">GoDeep 3D Capability Graph</h1>
+              <span id="glBadge" class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-mono">WebGL ES 2.0</span>
+              <span id="sqliteBadge" class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-mono">SQLite-fed</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              <strong>Z (Up):</strong> Apple Silicon Native Depth (Dependency Order &rarr; Replace m1n1 + GPU/NPU) &middot;
+              <strong>Y:</strong> Secure Protocols (Zero Insecure) &middot;
+              <strong>X:</strong> MIME &amp; Rendering (Plain Text &rarr; Google Meet)
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="reloadSqliteBtn" class="hidden text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Reload SQLite</button>
+          <button id="toggleSpinBtn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Auto-Orbit: Off</button>
+          <button id="resetCamBtn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Reset Camera (R)</button>
+        </div>
+      </div>
+
+      <!-- Axis Summary Strip queried from v_axis_summary -->
+      <div id="axisCards" class="grid grid-cols-1 md:grid-cols-3 gap-2.5"></div>
+    </div>
+
+    <!-- Main Split: WebGL 3D Viewport + SQLite/Node Inspector -->
+    <div class="grid grid-cols-1 lg:grid-cols-[1fr_390px] gap-3 items-start">
+      <!-- Left: 3D WebGL Canvas + Controls -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[var(--muted-foreground)] mr-1">Camera:</span>
+            <button data-preset="iso" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)] pill-active">3D Isometric</button>
+            <button data-preset="zx" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)]">Z-X (Silicon vs MIME)</button>
+            <button data-preset="zy" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)]">Z-Y (Silicon vs Proto)</button>
+            <button data-preset="xy" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)]">X-Y (Top Floor)</button>
+            <button data-preset="apex" class="preset-btn px-2.5 py-1 rounded-md border border-[var(--border)]">100% Apex</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[var(--muted-foreground)]">Labels:</span>
+            <select id="labelDensity" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] text-xs">
+              <option value="clean" selected>Clean (Landmarks)</option>
+              <option value="all">All Visible</option>
+              <option value="icons">Icons Only</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs pb-1 border-b border-[var(--border)]">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-[var(--muted-foreground)] mr-1">Status:</span>
+            <button data-status="all" class="status-btn px-2 py-0.5 rounded border border-[var(--border)] pill-active">All</button>
+            <button data-status="native_verified" class="status-btn px-2 py-0.5 rounded border border-[var(--border)]">Native Verified</button>
+            <button data-status="implemented" class="status-btn px-2 py-0.5 rounded border border-[var(--border)]">Implemented</button>
+            <button data-status="partial" class="status-btn px-2 py-0.5 rounded border border-[var(--border)]">Partial</button>
+            <button data-status="planned" class="status-btn px-2 py-0.5 rounded border border-[var(--border)]">Planned</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-[var(--border)]">
+              <input id="chkZDeps" type="checkbox" checked class="accent-[var(--primary)]" /> Z Deps
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-[var(--border)]">
+              <input id="chkXYDeps" type="checkbox" class="accent-[var(--primary)]" /> X/Y Layers
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-[var(--border)]">
+              <input id="chkCross" type="checkbox" class="accent-[var(--primary)]" /> Cross-Axis
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-[var(--border)]">
+              <input id="chkExcluded" type="checkbox" checked class="accent-[var(--primary)]" /> Excluded (Y&lt;0)
+            </label>
+            <label class="inline-flex items-center gap-1 cursor-pointer select-none px-2 py-0.5 rounded border border-[var(--border)]">
+              <input id="chkFrontier" type="checkbox" checked class="accent-[var(--primary)]" /> Frontier Box
+            </label>
+          </div>
+        </div>
+
+        <div id="canvasWrap" class="canvas-wrap">
+          <canvas id="glCanvas"></canvas>
+          <canvas id="overlayCanvas"></canvas>
+          <div id="tooltip" class="hidden absolute pointer-events-none z-20 max-w-xs px-2.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs shadow-lg"></div>
+
+          <!-- Top-right live 3D Axis Compass Gizmo -->
+          <div class="absolute top-3 right-3 z-10 flex flex-col items-center gap-1.5 p-2 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 backdrop-blur-sm shadow">
+            <canvas id="compassCanvas" width="84" height="84" class="block"></canvas>
+            <div class="grid grid-cols-4 gap-1 text-[10px] font-mono">
+              <button data-snap="iso" class="compass-snap px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">3D</button>
+              <button data-snap="zx" class="compass-snap px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">Z-X</button>
+              <button data-snap="zy" class="compass-snap px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">Z-Y</button>
+              <button data-snap="xy" class="compass-snap px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)]">Top</button>
+            </div>
+          </div>
+
+          <!-- Bottom-left Tactile Camera Control Pad -->
+          <div class="absolute bottom-3 left-3 z-10 p-2.5 rounded-xl border border-[var(--border)] bg-[var(--card)]/90 backdrop-blur-sm shadow space-y-1.5">
+            <div class="flex items-center gap-2">
+              <div class="grid grid-cols-3 gap-1">
+                <span></span>
+                <button id="camUp" class="cam-btn" title="Tilt Up (W / Up Arrow)">&#9650;</button>
+                <span></span>
+                <button id="camLeft" class="cam-btn" title="Orbit Left (A / Left Arrow)">&#9664;</button>
+                <button id="camReset" class="cam-btn" title="Reset Camera (R)">&#8982;</button>
+                <button id="camRight" class="cam-btn" title="Orbit Right (D / Right Arrow)">&#9654;</button>
+                <span></span>
+                <button id="camDown" class="cam-btn" title="Tilt Down (S / Down Arrow)">&#9660;</button>
+                <span></span>
+              </div>
+              <div class="flex flex-col gap-1">
+                <button id="camZoomIn" class="cam-btn" title="Zoom In (+)">+</button>
+                <button id="camZoomOut" class="cam-btn" title="Zoom Out (-)">&minus;</button>
+                <button id="camSpin" class="cam-btn" title="Toggle Auto-Orbit (Space)">&#10227;</button>
+              </div>
+            </div>
+            <div class="text-[11px] text-[var(--muted-foreground)] leading-tight">
+              Drag: Orbit &middot; Shift/Right-Drag: Pan &middot; Wheel: Zoom &middot; Click Node: 2&times; Zoom &amp; Center &middot; Double-Click: Reset
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact Legend -->
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-[var(--muted-foreground)] pt-1">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#3ddc94"></span>Native Verified (Mac)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#2eb8f5"></span>Implemented (Host/Parallels)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#e0ad47"></span>Partial / Untested on Mac</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#73809e"></span>Planned (Up to 100%)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#f05261"></span>Excluded Insecure (Y &lt; 0)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-0.5 inline-block" style="background:#fac740"></span>XYZ Progress Trajectory</span>
+        </div>
+      </div>
+
+      <!-- Right: Inspector / Excluded Protocols / SQLite Source -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 space-y-3">
+        <div class="flex items-center gap-1 border-b border-[var(--border)] pb-2 text-xs overflow-x-auto whitespace-nowrap">
+          <button data-tab="inspector" class="tab-btn px-2.5 py-1 rounded-md border border-[var(--border)] pill-active">Node Inspector</button>
+          <button data-tab="excluded" class="tab-btn px-2.5 py-1 rounded-md border border-[var(--border)]">Excluded Protocols (8)</button>
+          <button data-tab="sqlite" class="tab-btn px-2.5 py-1 rounded-md border border-[var(--border)]">SQLite Model</button>
+        </div>
+
+        <div id="tab-inspector" class="space-y-3 text-xs">
+          <div>
+            <input id="searchBox" type="text" placeholder="Search milestone, MIME, protocol, driver..." class="w-full px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] placeholder-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+          </div>
+          <div id="inspectorCard" class="p-3 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-2"></div>
+          <div class="space-y-1">
+            <div class="text-[var(--muted-foreground)] font-medium">Milestones (<span id="listCount">0</span>)</div>
+            <div id="milestoneList" class="space-y-1 max-h-[300px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+
+        <div id="tab-excluded" class="hidden space-y-2 text-xs">
+          <p class="text-[var(--muted-foreground)]">
+            These insecure protocols are intentionally banned from GoDeep&apos;s Y-axis and placed in the crimson negative zone (Y = -14, Z = 0) in SQLite <code class="font-mono">v_opengl_nodes</code>.
+          </p>
+          <div id="excludedList" class="space-y-2 max-h-[530px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <div id="tab-sqlite" class="hidden space-y-2.5 text-xs">
+          <div id="sqliteMeta" class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1 font-mono"></div>
+          <div>
+            <div class="font-medium text-[var(--muted-foreground)] mb-1">Nodes SQL View (joins tech_logos + RGB)</div>
+            <pre id="sqlNodes" class="p-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-[11px] overflow-x-auto whitespace-pre-wrap"></pre>
+          </div>
+          <div>
+            <div class="font-medium text-[var(--muted-foreground)] mb-1">Edges SQL View (feeds 3D Bézier dependency arcs)</div>
+            <pre id="sqlEdges" class="p-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-[11px] overflow-x-auto whitespace-pre-wrap"></pre>
+          </div>
+          <div>
+            <div class="font-medium text-[var(--muted-foreground)] mb-1">Axis Summary SQL View</div>
+            <pre id="sqlSummary" class="p-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-mono text-[11px] overflow-x-auto whitespace-pre-wrap"></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const SQLITE_MODEL = {"databasePath":"docs/capability3d/godeep_capability_3d.sqlite","generatedAt":"2026-12-09T02:59:33Z","axes":[{"code":"X","name":"MIME Types \u0026 Rendering (Go / GoDeep)","zeroLabel":"Plain text (text/plain)","apexLabel":"Live Google Meet streaming (WebRTC + Opus + VP9/AV1 + JS/DOM + Camera/Mic)","description":"All file types and MIME types Go/GoDeep can decode, interpret, and display/render from simple UTF-8 text up to real-time bidirectional browser video conferencing."},{"code":"Y","name":"Secure Protocols (Send \u0026 Receive)","zeroLabel":"Raw link frames","apexLabel":"Full modern secure stack (SSH, QUIC, Bluetooth, S3, HTTPS, HTTP/3, WireGuard, WebRTC) — zero insecure protocols (no Telnet, FTP, TFTP, RSH, SMBv1, SSL/TLS\u003c1.2, WEP)","description":"Network and transport protocols GoDeep can send and receive. Deliberately excludes cleartext and broken legacy protocols."},{"code":"Z","name":"Apple Silicon Native Depth (Dependency Order)","zeroLabel":"Hosted / Parallels VM only","apexLabel":"Complete native Mac takeover: m1n1 hypervisor replaced, GPU (AGX), NPU (ANE) \u0026 all coprocessor APIs implemented","description":"Hardware bring-up depth on Apple M1 Pro (t6000 / J316sAP) ordered strictly by hardware dependency from EL2/MMU boot through RTKit coprocessors, GPU/NPU APIs, and replacing m1n1."}],"summaries":[{"axis":"X","totalCount":17,"verifiedCount":3,"implementedCount":5,"partialCount":4,"plannedCount":5,"verifiedPct":40,"builtPct":76},{"axis":"Y","totalCount":17,"verifiedCount":6,"implementedCount":5,"partialCount":2,"plannedCount":4,"verifiedPct":53,"builtPct":77},{"axis":"Z","totalCount":17,"verifiedCount":8,"implementedCount":0,"partialCount":8,"plannedCount":1,"verifiedPct":50,"builtPct":93}],"milestones":[{"id":"z01_el2_mmu","axis":"Z","sortOrder":1,"pct":4,"x":0,"y":0,"z":4,"name":"iBoot/m1n1 Handoff, EL2-\u003eEL1 VHE Drop \u0026 4-Level MMU","shortLabel":"EL2-\u003eEL1 + MMU (1TB)","category":"Boot \u0026 MMU","status":"native_verified","package":"board/applem1, kernel/pgtable","specOrMime":"ARM64 EL2 VHE / 48-bit VA","evidence":"Native boot 2026-11-25 (IMG_2341.JPG)","notes":"Self-relocation, VHE-aware HCR_EL2.E2H=1 drop to EL1, allocation-free 4-level page tables mapping DRAM at 0x100_0000_0000.","logoKey":"apple","r":0.24,"g":0.86,"b":0.58},{"id":"z02_pmgr_gpio_wdt","axis":"Z","sortOrder":2,"pct":9,"x":0,"y":0,"z":9,"name":"PMGR Power Gates, GPIO, Watchdog \u0026 WFE Idle","shortLabel":"PMGR + GPIO + WDT","category":"Core SoC","status":"native_verified","package":"drivers/apple/{pmgr,gpio,wdt}, board/applem1","specOrMime":"t6000 PMGR / WDT / WFE","evidence":"Native boot 2026-11-26 (IMG_2342.JPG)","notes":"Power domain dependency gating, pin muxing, 30s hardware watchdog (reboot), and generic timer event-stream WFE idle.","logoKey":"apple","r":0.24,"g":0.86,"b":0.58},{"id":"z03_spihid_spmi","axis":"Z","sortOrder":3,"pct":14,"x":0,"y":0,"z":14,"name":"SPI-HID Keyboard, Multitouch Trackpad \u0026 SPMI/PWM","shortLabel":"SPI-HID + SPMI/PWM","category":"Built-in Input","status":"native_verified","package":"drivers/apple/{spi,spihid,spmi,fpwm}","specOrMime":"Apple SPI HID / SPMI","evidence":"Native boot 2026-11-26 (121/121 CRC-ok)","notes":"Internal keyboard and multitouch trackpad over SPI3 + ready GPIO, SPMI PMIC bus, and FPWM keyboard backlight.","logoKey":"keyboard","r":0.24,"g":0.86,"b":0.58},{"id":"z04_smp_10core","axis":"Z","sortOrder":4,"pct":20,"x":0,"y":0,"z":20,"name":"10-Core SMP (8 Firestorm + 2 Icestorm)","shortLabel":"10-Core SMP","category":"SMP Scheduler","status":"native_verified","package":"board/applem1/smp*.go, runtime","specOrMime":"Spin-table + TPIDR_EL1","evidence":"Native boot 2026-12-05 (10/10 cores, TestSMP pass)","notes":"All 10 cores active with GOMAXPROCS=10, per-core IRQ stacks, Normal-WB spin table, and crash-loop policy guard.","logoKey":"arm","r":0.24,"g":0.86,"b":0.58},{"id":"z05_aic2_irq","axis":"Z","sortOrder":5,"pct":26,"x":0,"y":0,"z":26,"name":"AIC2 Real EL1 IRQ/FIQ, Timer FIQ \u0026 WFI Idle","shortLabel":"AIC2 Real IRQ/FIQ","category":"Interrupts","status":"partial","package":"drivers/apple/aic, kernel/irq","specOrMime":"Apple Interrupt Controller v2","evidence":"Polled 1 ms event loop built; real EL1 IRQ/FIQ pending","notes":"Replacing 1 ms polling with true EL1 IRQ/FIQ exceptions, timer FIQ, per-core IPIs, and low-wake WFI idle.","logoKey":"arm","r":0.88,"g":0.68,"b":0.28},{"id":"z06_dart_sart_rtkit","axis":"Z","sortOrder":6,"pct":32,"x":0,"y":0,"z":32,"name":"DART IOMMU, SART \u0026 ASC RTKit Mailbox","shortLabel":"DART + SART + RTKit","category":"IOMMU \u0026 Coproc Base","status":"native_verified","package":"drivers/apple/{dart,sart,asc}, kernel/rtkit","specOrMime":"DART t6000 / RTKit v11-12","evidence":"Native boot 2026-12-07 (nvme0, smc, sio, dcp0 up)","notes":"16 KB-aligned DART IOMMU translation, SART address filter, and ASC mailbox protocol unlocking all Apple coprocessors.","logoKey":"apple","r":0.24,"g":0.86,"b":0.58},{"id":"z07_smc","axis":"Z","sortOrder":7,"pct":38,"x":0,"y":0,"z":38,"name":"SMC Coprocessor (Battery, Thermals, Lid, Power GPIO)","shortLabel":"SMC Power \u0026 Sensors","category":"Power Management","status":"native_verified","package":"drivers/apple/smc","specOrMime":"Apple SMC over RTKit","evidence":"Native boot 2026-12-05 (battery, temps, lid, Wi-Fi GPIO)","notes":"Reads key sensors, battery/charger, lid state, and drives Wi-Fi power GPIO; full halt power-off verification remaining.","logoKey":"apple","r":0.24,"g":0.86,"b":0.58},{"id":"z08_ans2_nvme","axis":"Z","sortOrder":8,"pct":44,"x":0,"y":0,"z":44,"name":"ANS2 NVMe SSD, GODEEPDATA FAT32 \u0026 SQLFS","shortLabel":"ANS2 SSD + Storage","category":"Storage","status":"native_verified","package":"drivers/apple/ans, drivers/nvme, fs/sqlfs","specOrMime":"Apple Fabric ANS2 / NVMMU","evidence":"Native boot 2026-12-05 (nvme0p5 mounted, TestSQLite pass)","notes":"500 GB APPLE SSD AP0512R read/write fenced strictly to GODEEPDATA partition, plus raw SQLite filesystem (sqlfs).","logoKey":"nvme","r":0.24,"g":0.86,"b":0.58},{"id":"z09_pcie_wifi_bt","axis":"Z","sortOrder":9,"pct":50,"x":0,"y":0,"z":50,"name":"PCIe Root Complex -\u003e BCM4387 Wi-Fi \u0026 Bluetooth","shortLabel":"PCIe + Wi-Fi + BT","category":"Wireless \u0026 PCIe","status":"native_verified","package":"drivers/apple/pcie, drivers/broadcom/{brcmfmac,btbcm}","specOrMime":"Apple PCIe / Broadcom 4387","evidence":"Native boot 2026-12-05 (DHCP Wi-Fi + BT encrypted mouse)","notes":"PCIe root complex with RID-\u003eSID DARTs, BCM4387 Wi-Fi 6 WPA2 DHCP, and Bluetooth HCI with encrypted HID mouse.","logoKey":"wifi","r":0.24,"g":0.86,"b":0.58},{"id":"z10_usbc_dwc3","axis":"Z","sortOrder":10,"pct":56,"x":0,"y":0,"z":56,"name":"USB-C PD (I2C/CD3217) \u0026 DWC3 Host/Gadget CDC-NCM","shortLabel":"USB-C PD + DWC3","category":"USB-C","status":"partial","package":"drivers/apple/{i2c,cd321x,dwc3}, drivers/usb/xhci","specOrMime":"DWC3 DRD / TI CD3217","evidence":"Waiting-for-cable verified 11-26; USB3 ATC PHY \u0026 gadget untested","notes":"PASemi I2C, CD321x PD status, USB2 xHCI host (HID/hubs/storage/ECM), and CDC-NCM gadget link code built.","logoKey":"usbc","r":0.88,"g":0.68,"b":0.28},{"id":"z11_sio_audio","axis":"Z","sortOrder":11,"pct":62,"x":0,"y":0,"z":62,"name":"SIO Coprocessor \u0026 Audio (MCA, ADMAC, TAS2764, CS42L84, AOP)","shortLabel":"SIO + Audio Stack","category":"Audio \u0026 Smart I/O","status":"partial","package":"drivers/apple/{sio,mca,admac,audio}","specOrMime":"RTKit SIO v9 / I2S / TDM","evidence":"SIO RTKit v9 ready 2026-12-07; DMA/speaker playback untested","notes":"Smart I/O coprocessor online with shared DMA buffer; MCA, ADMAC, 6x TAS2764 amps, CS42L84 jack, AOP mics pending.","logoKey":"audio","r":0.88,"g":0.68,"b":0.28},{"id":"z12_dcp_iomfb","axis":"Z","sortOrder":12,"pct":68,"x":0,"y":0,"z":68,"name":"DCP Display Coprocessor (IOMFB 13.5, VSync, Brightness)","shortLabel":"DCP + IOMFB Display","category":"Display Coprocessor","status":"partial","package":"drivers/apple/dcp, pkg/compositor","specOrMime":"DCP RTKit + IOMFB 13.5","evidence":"DCP RTKit up 12-07; IOMFB transport written 12-08 (untested)","notes":"Replaces m1n1 simplefb with hardware display planes, VSync channel, mode setting, and panel brightness control.","logoKey":"display","r":0.88,"g":0.68,"b":0.28},{"id":"z13_acio_dp855","axis":"Z","sortOrder":13,"pct":74,"x":0,"y":0,"z":74,"name":"Thunderbolt 4 / USB4 (ACIO) \u0026 External Display (DP855)","shortLabel":"Thunderbolt/USB4 + HDMI","category":"External I/O","status":"partial","package":"drivers/apple/{acio,dp855}, drivers/usb4","specOrMime":"USB4 NHI / Parade DP855","evidence":"Host-tested packets \u0026 DROMs; no real TB4/HDMI hardware run yet","notes":"M3 RTKit, NHI control ring, root router enumeration, and DP-over-USB4 / HDMI bridge; connection-manager tunnels pending.","logoKey":"thunderbolt","r":0.88,"g":0.68,"b":0.28},{"id":"z14_media_isp","axis":"Z","sortOrder":14,"pct":80,"x":0,"y":0,"z":80,"name":"Hardware Video Engines (AVD/AVE/JPEG) \u0026 ISP Camera","shortLabel":"AVD/AVE Media + ISP","category":"Media \u0026 Camera","status":"partial","package":"drivers/apple/{media,isp}","specOrMime":"AVD/AVE/JPEG / Apple ISP","evidence":"Scaffolding built; firmware capture/decode jobs not yet run","notes":"Hardware video encode/decode, scaler, JPEG engine, and FaceTime HD ISP camera firmware boot \u0026 frame rings.","logoKey":"camera","r":0.88,"g":0.68,"b":0.28},{"id":"z15_agx_gpu","axis":"Z","sortOrder":15,"pct":86,"x":0,"y":0,"z":86,"name":"Apple AGX GPU (UAT, Firmware Init, Compute \u0026 3D Render APIs)","shortLabel":"AGX 16-Core GPU APIs","category":"GPU","status":"partial","package":"drivers/apple/agx, drivers/apple/agx/fw","specOrMime":"AGX G13S / UAT / Metal-class","evidence":"UAT handoff + RTKit up 54s on Mac 12-07; render/compute pending","notes":"16-core GPU firmware boot, UAT page tables, kernel channels, and full compute/3D command submission + shader APIs.","logoKey":"gpu","r":0.88,"g":0.68,"b":0.28},{"id":"z16_ane_npu","axis":"Z","sortOrder":16,"pct":93,"x":0,"y":0,"z":93,"name":"Apple Neural Engine (ANE / NPU) Compute \u0026 Graph API","shortLabel":"ANE (NPU) APIs","category":"Neural Engine","status":"partial","package":"drivers/apple/ane","specOrMime":"Apple ANE Task Queue","evidence":"Task Queue \u0026 DART descriptor scaffolding built; untested on Mac","notes":"Direct NPU task submission, DART-mapped weight/tensor descriptors, and Go inference graph API.","logoKey":"npu","r":0.88,"g":0.68,"b":0.28},{"id":"z17_replace_m1n1","axis":"Z","sortOrder":17,"pct":100,"x":0,"y":0,"z":100,"name":"Full m1n1 Hypervisor Replacement (Native iBoot Stage-1, EL2 VHE, ADT, kexec)","shortLabel":"Replace m1n1 100%","category":"Hypervisor / Firmware Apex","status":"planned","package":"board/applem1, kernel/adt, tools/m1n1boot","specOrMime":"Mach-O/iBoot Payload + ADT + EL2","evidence":"Currently relies on m1n1 stage-1 for ADT-\u003eFDT, spin-table \u0026 simplefb","notes":"Apex: GoDeep boots straight from iBoot without m1n1, parses Apple ADT directly, initializes all cores/memory/MMIO, and owns EL2.","logoKey":"m1n1","r":0.45,"g":0.5,"b":0.62},{"id":"y01_arp_ip_icmp","axis":"Y","sortOrder":1,"pct":5,"x":0,"y":5,"z":0,"name":"ARP / IPv4 / ICMP","shortLabel":"ARP / IPv4 / ICMP","category":"Link \u0026 Network","status":"native_verified","package":"net/netstack","specOrMime":"RFC 826 / 791 / 792","evidence":"Parallels + Mac native boot 2026-12-05","notes":"gVisor TCP/IP link \u0026 network layer with ICMP ping capability.","logoKey":"network","r":0.24,"g":0.86,"b":0.58},{"id":"y02_dhcp_sntp","axis":"Y","sortOrder":2,"pct":10,"x":0,"y":10,"z":0,"name":"DHCPv4 \u0026 SNTP/NTP","shortLabel":"DHCP + NTP","category":"Bootstrap \u0026 Time","status":"native_verified","package":"net/netstack/{dhcp,sntp}.go","specOrMime":"RFC 2131 / 4330","evidence":"Mac native boot 2026-12-05 (192.168.4.44/22 + clock sync)","notes":"DHCP lease acquisition + half-lease renewal and SNTP wall-clock synchronization.","logoKey":"network","r":0.24,"g":0.86,"b":0.58},{"id":"y03_tcp_udp","axis":"Y","sortOrder":3,"pct":16,"x":0,"y":16,"z":0,"name":"TCP \u0026 UDP (gVisor Netstack)","shortLabel":"TCP \u0026 UDP","category":"Transport","status":"native_verified","package":"net/netstack, kernel/cap","specOrMime":"RFC 9293 / 768","evidence":"Parallels + Mac native boot 2026-12-05","notes":"Capability-gated Listen/Dial sockets via cap.Net and gonet.","logoKey":"network","r":0.24,"g":0.86,"b":0.58},{"id":"y04_dns_doh_dot","axis":"Y","sortOrder":4,"pct":22,"x":0,"y":22,"z":0,"name":"DNS -\u003e Encrypted DNS (DoH / DoT)","shortLabel":"DNS / DoH / DoT","category":"Name Resolution","status":"implemented","package":"net/netstack/dns.go, apps/focus","specOrMime":"RFC 1035 / 8484 / 7858","evidence":"Host + Parallels; Focus DNS policy engine tested","notes":"UDP/TCP DNS resolver with capability gating; moving toward DoH/DoT encrypted defaults.","logoKey":"network","r":0.18,"g":0.72,"b":0.96},{"id":"y05_tls13","axis":"Y","sortOrder":5,"pct":28,"x":0,"y":28,"z":0,"name":"TLS 1.3 \u0026 X.509 (Mozilla Root Bundle, mTLS)","shortLabel":"TLS 1.3 / mTLS","category":"Transport Security","status":"implemented","package":"crypto/tls, x/crypto/x509roots/fallback","specOrMime":"RFC 8446","evidence":"Embedded Mozilla roots + GoOutside mTLS tested","notes":"Modern TLS 1.2/1.3 only with ARM64 AES/SHA/PMULL hardware crypto; SSLv2/3 and TLS 1.0/1.1 excluded.","logoKey":"tls","r":0.18,"g":0.72,"b":0.96},{"id":"y06_https","axis":"Y","sortOrder":6,"pct":34,"x":0,"y":34,"z":0,"name":"HTTPS (HTTP/1.1 \u0026 HTTP/2 over TLS)","shortLabel":"HTTPS (H1/H2)","category":"Web \u0026 API","status":"implemented","package":"net/http, apps/sh/{curl,httpd}.go, apps/gofar","specOrMime":"RFC 9110 / 9113","evidence":"curl, httpd, and GoFar HTTP fetch pass host \u0026 Parallels checks","notes":"Full HTTP/1.1 and HTTP/2 client/server with TLS verification.","logoKey":"https","r":0.18,"g":0.72,"b":0.96},{"id":"y07_ssh_sftp","axis":"Y","sortOrder":7,"pct":40,"x":0,"y":40,"z":0,"name":"SSH v2 \u0026 SFTP v3","shortLabel":"SSH + SFTP","category":"Remote Shell \u0026 Files","status":"native_verified","package":"apps/sshd, apps/sh/sshcmd.go","specOrMime":"RFC 4251-4254 / SFTP v3","evidence":"sshd listening on :22 on Mac 12-05; SSH + SFTP verified on Parallels","notes":"Public-key Ed25519 SSH server/client, SFTP v3 server, and IPC forwarding; replaces insecure Telnet/RSH/FTP.","logoKey":"ssh","r":0.24,"g":0.86,"b":0.58},{"id":"y08_quic_gooutside","axis":"Y","sortOrder":8,"pct":47,"x":0,"y":47,"z":0,"name":"QUIC (RFC 9000) \u0026 GoOutside / GoShare","shortLabel":"QUIC + GoOutside","category":"Multiplexed UDP / P2P","status":"native_verified","package":"pkg/gooutside, github.com/quic-go/quic-go","specOrMime":"RFC 9000 / ALPN godeep-gooutside/1","evidence":"GoOutside UDP :5640 up on Mac 12-05; remote desktop/share on Parallels","notes":"Single TLS 1.3 QUIC connection for exec, dmesg, screen streaming, clipboard, file push, and GoShare AirDrop-style transfer.","logoKey":"quic","r":0.24,"g":0.86,"b":0.58},{"id":"y09_bluetooth","axis":"Y","sortOrder":9,"pct":53,"x":0,"y":53,"z":0,"name":"Bluetooth LE \u0026 BR/EDR (HCI, L2CAP, SMP SC, GATT, HIDP)","shortLabel":"Bluetooth LE \u0026 Classic","category":"Wireless PAN","status":"native_verified","package":"net/bluetooth, drivers/broadcom/btbcm","specOrMime":"Bluetooth Core 5.x / SMP P-256","evidence":"Native boot 2026-12-05 (MX Master 3S encrypted HID connected)","notes":"Pure-Go LE + BR/EDR host with LE Secure Connections (P-256 + AES-CMAC), SSP, GATT, and HIDP.","logoKey":"bluetooth","r":0.24,"g":0.86,"b":0.58},{"id":"y10_9p2000l","axis":"Y","sortOrder":10,"pct":59,"x":0,"y":59,"z":0,"name":"9P2000.L Filesystem Protocol","shortLabel":"9P2000.L","category":"Distributed Filesystem","status":"implemented","package":"fs/ninep, drivers/virtio/p9, tools/ninepd","specOrMime":"Plan 9 9P2000.L","evidence":"Parallels host: share + mount9p over cap.Net","notes":"Read/write 9P2000.L client and server over virtio or TCP without insecure SMBv1.","logoKey":"plan9","r":0.18,"g":0.72,"b":0.96},{"id":"y11_git_https_ssh","axis":"Y","sortOrder":11,"pct":65,"x":0,"y":65,"z":0,"name":"Git Smart Protocol (HTTPS / SSH)","shortLabel":"Git (HTTPS/SSH)","category":"Code Transport","status":"implemented","package":"apps/sh/gitcmd.go, go-git/v5","specOrMime":"Git Packfile / Smart HTTP/SSH","evidence":"Pure-Go go-git clone/fetch/pull/push on hosted build","notes":"Authenticated repository sync over HTTPS/SSH; bare-metal VFS wiring pending.","logoKey":"git","r":0.18,"g":0.72,"b":0.96},{"id":"y12_wireguard_tailscale","axis":"Y","sortOrder":12,"pct":71,"x":0,"y":71,"z":0,"name":"WireGuard \u0026 Tailscale Mesh","shortLabel":"WireGuard / Tailscale","category":"Encrypted Mesh VPN","status":"partial","package":"net/tailscale, tailscale.com, wireguard-go","specOrMime":"Noise_IKpsk2 / Tailscale","evidence":"Hosted tsnet works; godeep bare-metal backend returns ErrUnsupported","notes":"Zero-trust mesh networking; needs GOOS=godeep netstack backend integration.","logoKey":"wireguard","r":0.88,"g":0.68,"b":0.28},{"id":"y13_websocket_wss","axis":"Y","sortOrder":13,"pct":77,"x":0,"y":77,"z":0,"name":"WebSocket Secure (WSS, RFC 6455)","shortLabel":"WebSocket (WSS)","category":"Realtime Messaging","status":"partial","package":"github.com/coder/websocket","specOrMime":"RFC 6455 over TLS 1.3","evidence":"Library in go.mod; GoFar browser API wiring pending","notes":"Full-duplex encrypted framing over HTTPS for interactive web apps.","logoKey":"websocket","r":0.88,"g":0.68,"b":0.28},{"id":"y14_http3_grpc","axis":"Y","sortOrder":14,"pct":83,"x":0,"y":83,"z":0,"name":"HTTP/3 \u0026 gRPC (Protobuf over H2/H3)","shortLabel":"HTTP/3 \u0026 gRPC","category":"Modern Web \u0026 RPC","status":"planned","package":"github.com/quic-go/quic-go/http3","specOrMime":"RFC 9114 / gRPC","evidence":"quic-go already in go.mod; HTTP/3 transport not wired in curl/gofar","notes":"0-RTT / QPACK HTTP/3 and typed RPC services over QUIC and HTTP/2.","logoKey":"quic","r":0.45,"g":0.5,"b":0.62},{"id":"y15_s3_sigv4","axis":"Y","sortOrder":15,"pct":89,"x":0,"y":89,"z":0,"name":"S3 Object Storage API (AWS SigV4 over HTTPS)","shortLabel":"S3 (SigV4 HTTPS)","category":"Cloud Object Storage","status":"planned","package":"planned (net/http + HMAC-SHA256)","specOrMime":"S3 REST / AWS4-HMAC-SHA256","evidence":"Not yet implemented; HTTPS \u0026 SHA-256 primitives exist","notes":"Send/receive cloud object blobs and VFS S3 mount with SigV4 request signing.","logoKey":"s3","r":0.45,"g":0.5,"b":0.62},{"id":"y16_mdns_jmap_dav","axis":"Y","sortOrder":16,"pct":94,"x":0,"y":94,"z":0,"name":"mDNS/DNS-SD, CalDAV/CardDAV \u0026 JMAP/SMTP+TLS","shortLabel":"mDNS + JMAP/SMTP+TLS","category":"Discovery \u0026 Messaging","status":"planned","package":"planned","specOrMime":"RFC 6762 / 8620 / 8314","evidence":"Not yet implemented (GoOutside uses custom LAN probe)","notes":"Encrypted mail/calendar/contact sync and local service discovery without cleartext POP3/IMAP.","logoKey":"network","r":0.45,"g":0.5,"b":0.62},{"id":"y17_webrtc","axis":"Y","sortOrder":17,"pct":100,"x":0,"y":100,"z":0,"name":"WebRTC (ICE/STUN/TURN, DTLS-SRTP, SCTP DataChannels)","shortLabel":"WebRTC (Meet Stack)","category":"Realtime A/V Apex","status":"planned","package":"planned (pure-Go ICE/DTLS/SRTP/RTP)","specOrMime":"RFC 8445 / 5764 / 8831","evidence":"Not yet implemented; prerequisite for 100% X-axis Google Meet","notes":"Encrypted peer-to-peer / SFU media \u0026 data streaming with DTLS-SRTP and congestion control.","logoKey":"webrtc","r":0.45,"g":0.5,"b":0.62},{"id":"x01_plain_text","axis":"X","sortOrder":1,"pct":4,"x":4,"y":0,"z":0,"name":"Plain Text \u0026 ANSI Terminal","shortLabel":"Plain Text / ANSI","category":"Text \u0026 Console","status":"native_verified","package":"drivers/simplefb, kernel/vt, apps/less","specOrMime":"text/plain, text/x-ansi","evidence":"Native boot 2026-11-25 \u0026 12-01 (2000-line scrollback + VT100)","notes":"UTF-8 console text, 16/256/24-bit ANSI SGR sequences, scrollback, and pager.","logoKey":"text","r":0.24,"g":0.86,"b":0.58},{"id":"x02_structured_text","axis":"X","sortOrder":2,"pct":10,"x":10,"y":0,"z":0,"name":"JSON, CSV, TSV, YAML, GDL \u0026 GSS Stylesheets","shortLabel":"JSON / CSV / GDL / GSS","category":"Structured Data \u0026 UI","status":"implemented","package":"encoding/json, pkg/gdl, kernel/style","specOrMime":"application/json, text/csv, text/x-gdl","evidence":"Host + Parallels unit tests and desktop bar rendering","notes":"Structured configs, declarative UI layout documents (.gdl), and GoDeep stylesheets (.gss).","logoKey":"json","r":0.18,"g":0.72,"b":0.96},{"id":"x03_markdown_code","axis":"X","sortOrder":3,"pct":16,"x":16,"y":0,"z":0,"name":"Markdown \u0026 Syntax-Highlighted Source Code","shortLabel":"Markdown \u0026 Code","category":"Documents \u0026 Editor","status":"implemented","package":"third_party/micro, apps/gofar","specOrMime":"text/markdown, text/x-go","evidence":"micro editor + GoFar Markdown tables/headings tested","notes":"Full terminal syntax-highlighted editing and formatted Markdown tables/links in GoFar.","logoKey":"golang","r":0.18,"g":0.72,"b":0.96},{"id":"x04_sqlite3","axis":"X","sortOrder":4,"pct":22,"x":22,"y":0,"z":0,"name":"SQLite3 Databases (Tables, Views \u0026 Queries)","shortLabel":"SQLite3 Inspector","category":"Databases","status":"native_verified","package":"pkg/sqlvfs, apps/gofar, apps/gotable","specOrMime":"application/vnd.sqlite3","evidence":"TestSQLite passed on Mac SSD 12-05; GoFar/GoTable render DBs","notes":"Pure-Go SQLite3 reader/renderer inspecting schemas, views, and live table rows.","logoKey":"sqlite","r":0.24,"g":0.86,"b":0.58},{"id":"x05_core_raster","axis":"X","sortOrder":5,"pct":28,"x":28,"y":0,"z":0,"name":"Core Raster Images: PNG, JPEG, Animated GIF","shortLabel":"PNG / JPEG / GIF","category":"Raster Images","status":"implemented","package":"image/{png,jpeg,gif}, apps/sh/media.go, apps/gofar","specOrMime":"image/png, image/jpeg, image/gif","evidence":"view builtin + GoFar render PNG/JPEG/GIF on gpu.Display","notes":"Stdlib pure-Go image decoding with frame-paced animated GIF playback.","logoKey":"image","r":0.18,"g":0.72,"b":0.96},{"id":"x06_ext_raster","axis":"X","sortOrder":6,"pct":34,"x":34,"y":0,"z":0,"name":"Extended Raster: BMP, TIFF, WebP (VP8/VP8L)","shortLabel":"BMP / TIFF / WebP","category":"Raster Images","status":"implemented","package":"golang.org/x/image/{bmp,tiff,webp}, apps/gofar","specOrMime":"image/bmp, image/tiff, image/webp","evidence":"Compiled and wired into GoFar image decoder","notes":"Lossy VP8 and lossless VP8L WebP plus BMP and TIFF decoding in pure Go.","logoKey":"image","r":0.18,"g":0.72,"b":0.96},{"id":"x07_fonts_emoji","axis":"X","sortOrder":7,"pct":40,"x":40,"y":0,"z":0,"name":"TrueType/OpenType Fonts \u0026 Color UTF-8 Emoji","shortLabel":"TTF/OTF + Color Emoji","category":"Typography","status":"native_verified","package":"kernel/font, go-text/typesetting","specOrMime":"font/ttf, font/otf","evidence":"Native desktop 2026-12-01 (Go Mono/Regular + emoji.go)","notes":"Anti-aliased glyph cache and built-in color UTF-8 emoji rendering.","logoKey":"font","r":0.24,"g":0.86,"b":0.58},{"id":"x08_html5_basic","axis":"X","sortOrder":8,"pct":46,"x":46,"y":0,"z":0,"name":"HTML5 (Flattened Text, Tables \u0026 Inline Images)","shortLabel":"HTML5 Basic (GoFar)","category":"Web Documents","status":"implemented","package":"apps/gofar/gofar.go, golang.org/x/net/html","specOrMime":"text/html, application/xhtml+xml","evidence":"GoFar unit tests + HTTP cache + desktop display","notes":"WHATWG HTML5 parser rendering headings, links, code blocks, tables, and inline images.","logoKey":"html5","r":0.18,"g":0.72,"b":0.96},{"id":"x09_svg_vector","axis":"X","sortOrder":9,"pct":52,"x":52,"y":0,"z":0,"name":"SVG \u0026 2D Vector Graphics","shortLabel":"SVG / 2D Vector","category":"Vector Graphics","status":"partial","package":"kernel/gpu/draw.go, golang.org/x/image/vector","specOrMime":"image/svg+xml","evidence":"Anti-aliased path/circle rasterizer exists; oksvg/canvas not wired","notes":"Pure-Go vector paths and gradients exist in kernel/gpu; full SVG DOM/path decoder planned.","logoKey":"svg","r":0.88,"g":0.68,"b":0.28},{"id":"x10_pdf","axis":"X","sortOrder":10,"pct":58,"x":58,"y":0,"z":0,"name":"PDF Documents (Parse -\u003e Full Page Raster)","shortLabel":"PDF Viewer","category":"Paginated Docs","status":"partial","package":"apps/gofar/gofar.go","specOrMime":"application/pdf","evidence":"GoFar detects PDF version \u0026 streams; full content-stream raster pending","notes":"Header/metadata extraction today; full pdfcpu + canvas content-stream rasterizer next.","logoKey":"pdf","r":0.88,"g":0.68,"b":0.28},{"id":"x11_audio_codecs","axis":"X","sortOrder":11,"pct":64,"x":64,"y":0,"z":0,"name":"Audio: WAV Waveform -\u003e MP3, Opus, FLAC, Ogg","shortLabel":"WAV -\u003e Opus/MP3/FLAC","category":"Audio Media","status":"partial","package":"apps/sh/media.go","specOrMime":"audio/wav, audio/opus, audio/mpeg, audio/flac","evidence":"WAV RIFF waveform visualizer works; compressed codecs \u0026 DAC out pending","notes":"Pure-Go waveform viewer built; Opus/MP3/FLAC/Vorbis decoders feed ADMAC/MCA audio output.","logoKey":"audio","r":0.88,"g":0.68,"b":0.28},{"id":"x12_nextgen_images","axis":"X","sortOrder":12,"pct":70,"x":70,"y":0,"z":0,"name":"Next-Gen Images: AVIF, HEIC, JPEG XL, PSD, ICO/ICNS","shortLabel":"AVIF / HEIC / JXL","category":"Modern Images","status":"planned","package":"planned (pure-Go + wazero WASM codecs)","specOrMime":"image/avif, image/heic, image/jxl","evidence":"Cataloged in docs/os/gofar.md; decoders not yet added to go.mod","notes":"Zero-cgo modern image formats via pure Go or wazero interpreter.","logoKey":"image","r":0.45,"g":0.5,"b":0.62},{"id":"x13_css_layout","axis":"X","sortOrder":13,"pct":76,"x":76,"y":0,"z":0,"name":"Full CSS2.1/CSS3 + Flexbox/Grid Layout (WPT/Acid2)","shortLabel":"CSS2.1/3 Layout Engine","category":"Browser Layout","status":"partial","package":"apps/gofar/engine","specOrMime":"text/css, text/html","evidence":"Tokenizer/selectors/cascade/block layout written; inline/paint/WPT pending","notes":"Pure-Go GoFar engine targeting \u003e=90% CSS2 WPT reftests + Acid2 + pkg/ca layer painting.","logoKey":"css3","r":0.88,"g":0.68,"b":0.28},{"id":"x14_wasm_js","axis":"X","sortOrder":14,"pct":82,"x":82,"y":0,"z":0,"name":"WebAssembly \u0026 ES2020+ JavaScript + Web APIs","shortLabel":"WASM + ES2020 JS + DOM","category":"Scripting \u0026 Web APIs","status":"planned","package":"planned (goja / wazero + DOM)","specOrMime":"application/wasm, application/javascript","evidence":"Designed in docs/os/gofar.md; runtime not yet integrated","notes":"Cooperative-cancel JS VM + WebAssembly interpreter + Fetch/Canvas/MediaDevices Web APIs.","logoKey":"wasm","r":0.45,"g":0.5,"b":0.62},{"id":"x15_video_decode","axis":"X","sortOrder":15,"pct":88,"x":88,"y":0,"z":0,"name":"Video Containers \u0026 Codecs: MP4/WebM (H.264, VP9, AV1)","shortLabel":"MP4/WebM (H264/VP9/AV1)","category":"Video Playback","status":"planned","package":"planned (go-mp4/ebml + dav1d/openh264 wasm + AVD)","specOrMime":"video/mp4, video/webm","evidence":"Not yet implemented; Apple AVD media scaffolding exists","notes":"Demuxing and YUV-\u003eRGBA frame presentation into pkg/ca layers \u0026 DCP/AGX planes.","logoKey":"video","r":0.45,"g":0.5,"b":0.62},{"id":"x16_3d_webgl_webgpu","axis":"X","sortOrder":16,"pct":94,"x":94,"y":0,"z":0,"name":"3D Models \u0026 Shaders: glTF, OpenGL ES, WebGL/WebGPU","shortLabel":"glTF / WebGL / WebGPU","category":"3D Rendering","status":"planned","package":"planned (drivers/apple/agx + pkg/ca)","specOrMime":"model/gltf+json, model/gltf-binary","evidence":"AGX GPU firmware up only; 3D shader/canvas pipeline pending","notes":"Hardware-accelerated 3D scenes \u0026 WebGL/WebGPU canvas backed by Apple AGX.","logoKey":"opengl","r":0.45,"g":0.5,"b":0.62},{"id":"x17_google_meet","axis":"X","sortOrder":17,"pct":100,"x":100,"y":0,"z":0,"name":"Live Google Meet Streaming (WebRTC + Opus + VP9/AV1 + Live DOM/Canvas + Camera/Mic)","shortLabel":"Google Meet (100% X)","category":"Interactive Web Apex","status":"planned","package":"planned (GoFar + WebRTC + ISP + Audio + AGX)","specOrMime":"application/x-webrtc-meet","evidence":"Apex target combining full browser DOM/JS, WebRTC, A/V codecs, ISP \u0026 Audio","notes":"Real-time multi-party encrypted video/audio call inside GoFar on native Apple Silicon.","logoKey":"gmeet","r":0.45,"g":0.5,"b":0.62},{"id":"v01_boot1","axis":"XYZ","sortOrder":1,"pct":4,"x":4,"y":0,"z":8,"name":"2026-11-25 First Native Mac Boot","shortLabel":"11-25 First Boot","category":"Trajectory","status":"native_verified","package":"board/applem1, drivers/simplefb","specOrMime":"text/plain on simplefb","evidence":"screens/IMG_2341.JPG","notes":"m1n1 -\u003e EL2-\u003eEL1, 4-level MMU at 1 TB, shell text on 3456x2234 XDR display.","logoKey":"godeep","r":0.24,"g":0.86,"b":0.58},{"id":"v02_boot2","axis":"XYZ","sortOrder":2,"pct":7,"x":6,"y":0,"z":15,"name":"2026-11-26 Native Keyboard \u0026 Trackpad","shortLabel":"11-26 Input + WFE","category":"Trajectory","status":"native_verified","package":"drivers/apple/{spihid,wdt,spmi}","specOrMime":"SPI-HID + WFE","evidence":"screens/IMG_2342.JPG","notes":"Internal keyboard, multitouch trackpad, watchdog, SPMI, and WFE idle verified on Mac.","logoKey":"godeep","r":0.24,"g":0.86,"b":0.58},{"id":"v03_desktop","axis":"XYZ","sortOrder":3,"pct":19,"x":25,"y":10,"z":22,"name":"2026-12-01 Native Desktop \u0026 Fonts","shortLabel":"12-01 Desktop","category":"Trajectory","status":"native_verified","package":"kernel/wm, kernel/font, pkg/ca","specOrMime":"TTF + Emoji + PNG + VT100","evidence":"screens/IMG_2372..2381","notes":"Omarchy Tokyo Night desktop, terminal windows, and TrueType fonts running natively.","logoKey":"godeep","r":0.24,"g":0.86,"b":0.58},{"id":"v04_smp_net_ssd","axis":"XYZ","sortOrder":4,"pct":46,"x":38,"y":52,"z":48,"name":"2026-12-05 10 Cores + SSD + Wi-Fi + BT + SSH/QUIC","shortLabel":"12-05 10-Core+Net+SSD","category":"Trajectory","status":"native_verified","package":"board/applem1, ans, brcmfmac, btbcm, sshd, gooutside","specOrMime":"SQLite3 + FAT32 + Wi-Fi/BT/SSH/QUIC","evidence":"GODEEPDATA:/godeep/log.txt (12-05 12:37)","notes":"Breakthrough native boot: 10/10 cores, nvme0p5 mounted, TestSQLite pass, Wi-Fi DHCP, BT mouse, sshd \u0026 GoOutside.","logoKey":"godeep","r":0.24,"g":0.86,"b":0.58},{"id":"v05_current_frontier","axis":"XYZ","sortOrder":5,"pct":53,"x":46,"y":58,"z":54,"name":"2026-12-08 Current Verified Frontier (RTKit SIO/DCP/AGX Up)","shortLabel":"12-08 Frontier (Now)","category":"Trajectory","status":"native_verified","package":"sio, dcp, agx, gofar, sqlfs","specOrMime":"HTML5/PNG/PDF-detect + Secure QUIC/SSH/BT","evidence":"12-07 20:24 boot (sio, dcp0, agx RTKit up) + 12-08 IOMFB","notes":"Current position of GoDeep: core native hardware + secure networking + GoFar base viewer.","logoKey":"godeep","r":0.24,"g":0.86,"b":0.58},{"id":"v06_daily_driver","axis":"XYZ","sortOrder":6,"pct":80,"x":78,"y":85,"z":76,"name":"Target: Daily-Driver Mac OS (DCP + Audio + AIC2 + S3 + H3 + Full CSS/JS)","shortLabel":"Target Daily Driver","category":"Trajectory","status":"planned","package":"aic, dcp, audio, dwc3, net, gofar/engine","specOrMime":"Full CSS/PDF/Audio + H3/S3/WireGuard","evidence":"Defined in NativeMac.md section 3","notes":"Usable daily-driver OS on MacBook Pro with hardware display, speakers, USB-C, AIC2 IRQs, and full web/S3.","logoKey":"godeep","r":0.45,"g":0.5,"b":0.62},{"id":"v07_singularity","axis":"XYZ","sortOrder":7,"pct":100,"x":100,"y":100,"z":100,"name":"100% Apex: m1n1 Replaced + GPU/NPU + All Secure Protocols + Google Meet","shortLabel":"100% Apex","category":"Trajectory","status":"planned","package":"Full GoDeep Native Stack","specOrMime":"All MIMEs incl. Google Meet","evidence":"End-state goal across X, Y, Z","notes":"Zero dependency on m1n1, full GPU/NPU/coprocessor APIs, complete secure protocol suite, and live Google Meet.","logoKey":"godeep","r":0.45,"g":0.5,"b":0.62},{"id":"ex_telnet","axis":"EXCLUDED","sortOrder":1,"pct":0,"x":8,"y":-14,"z":0,"name":"Telnet (EXCLUDED)","shortLabel":"Telnet","category":"Remote Shell","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Cleartext credentials \u0026 keystrokes (TCP 23)","evidence":"Replaced by SSH v2 (apps/sshd)","notes":"Insecure protocol excluded from GoDeep Y-axis: Cleartext credentials \u0026 keystrokes (TCP 23)","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_ftp","axis":"EXCLUDED","sortOrder":2,"pct":0,"x":20.2,"y":-14,"z":0,"name":"FTP (EXCLUDED)","shortLabel":"FTP","category":"File Transfer","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Cleartext auth \u0026 unencrypted data channels (TCP 20/21)","evidence":"Replaced by SFTP v3 / GoShare QUIC","notes":"Insecure protocol excluded from GoDeep Y-axis: Cleartext auth \u0026 unencrypted data channels (TCP 20/21)","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_tftp","axis":"EXCLUDED","sortOrder":3,"pct":0,"x":32.4,"y":-14,"z":0,"name":"TFTP (EXCLUDED)","shortLabel":"TFTP","category":"Boot / File Transfer","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Unauthenticated, unencrypted UDP file transfer (UDP 69)","evidence":"Replaced by GoOutside StreamPut / SFTP","notes":"Insecure protocol excluded from GoDeep Y-axis: Unauthenticated, unencrypted UDP file transfer (UDP 69)","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_rsh","axis":"EXCLUDED","sortOrder":4,"pct":0,"x":44.6,"y":-14,"z":0,"name":"RSH / Rlogin / Rexec (EXCLUDED)","shortLabel":"RSH / Rlogin / Rexec","category":"Remote Execution","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Host-trust spoofing \u0026 cleartext session (TCP 512-514)","evidence":"Replaced by SSH v2 + GoOutside StreamExec","notes":"Insecure protocol excluded from GoDeep Y-axis: Host-trust spoofing \u0026 cleartext session (TCP 512-514)","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_legacy_tls","axis":"EXCLUDED","sortOrder":5,"pct":0,"x":56.8,"y":-14,"z":0,"name":"SSLv2 / SSLv3 / TLS 1.0 / TLS 1.1 (EXCLUDED)","shortLabel":"SSLv2 / SSLv3 / TLS 1.0 / TLS 1.1","category":"Transport Crypto","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Broken ciphers, POODLE/BEAST, deprecated by RFC 8996","evidence":"Replaced by TLS 1.3 (min TLS 1.2) + QUIC","notes":"Insecure protocol excluded from GoDeep Y-axis: Broken ciphers, POODLE/BEAST, deprecated by RFC 8996","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_smbv1","axis":"EXCLUDED","sortOrder":6,"pct":0,"x":69,"y":-14,"z":0,"name":"SMBv1 / CIFS (EXCLUDED)","shortLabel":"SMBv1 / CIFS","category":"Network File Sharing","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Legacy unencrypted/vulnerable dialect (EternalBlue class)","evidence":"Replaced by 9P2000.L / SFTP / S3 SigV4","notes":"Insecure protocol excluded from GoDeep Y-axis: Legacy unencrypted/vulnerable dialect (EternalBlue class)","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_wep_tkip","axis":"EXCLUDED","sortOrder":7,"pct":0,"x":81.2,"y":-14,"z":0,"name":"WEP \u0026 WPA1-TKIP (EXCLUDED)","shortLabel":"WEP \u0026 WPA1-TKIP","category":"Wireless Link","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Trivially crackable RC4 keystream recovery","evidence":"Replaced by WPA2-AES/CCMP \u0026 WPA3-SAE","notes":"Insecure protocol excluded from GoDeep Y-axis: Trivially crackable RC4 keystream recovery","logoKey":"banned","r":0.94,"g":0.32,"b":0.38},{"id":"ex_cleartext_mail","axis":"EXCLUDED","sortOrder":8,"pct":0,"x":93.4,"y":-14,"z":0,"name":"Cleartext POP3 / IMAP / LDAP / HTTP Basic (EXCLUDED)","shortLabel":"Cleartext POP3 / IMAP / LDAP / HTTP Basic","category":"Messaging \u0026 Directory","status":"excluded_insecure","package":"deliberately omitted","specOrMime":"Unencrypted plaintext passwords and payloads","evidence":"Replaced by JMAP+TLS / IMAPS / LDAPS / HTTPS","notes":"Insecure protocol excluded from GoDeep Y-axis: Unencrypted plaintext passwords and payloads","logoKey":"banned","r":0.94,"g":0.32,"b":0.38}],"edges":[{"id":1,"fromId":"z01_el2_mmu","toId":"z02_pmgr_gpio_wdt","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":4,"x2":0,"y2":0,"z2":9},{"id":2,"fromId":"z02_pmgr_gpio_wdt","toId":"z03_spihid_spmi","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":9,"x2":0,"y2":0,"z2":14},{"id":3,"fromId":"z01_el2_mmu","toId":"z04_smp_10core","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":4,"x2":0,"y2":0,"z2":20},{"id":4,"fromId":"z04_smp_10core","toId":"z05_aic2_irq","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":20,"x2":0,"y2":0,"z2":26},{"id":5,"fromId":"z01_el2_mmu","toId":"z06_dart_sart_rtkit","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":4,"x2":0,"y2":0,"z2":32},{"id":6,"fromId":"z02_pmgr_gpio_wdt","toId":"z06_dart_sart_rtkit","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":9,"x2":0,"y2":0,"z2":32},{"id":7,"fromId":"z06_dart_sart_rtkit","toId":"z07_smc","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":38},{"id":8,"fromId":"z06_dart_sart_rtkit","toId":"z08_ans2_nvme","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":44},{"id":9,"fromId":"z07_smc","toId":"z09_pcie_wifi_bt","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":38,"x2":0,"y2":0,"z2":50},{"id":10,"fromId":"z06_dart_sart_rtkit","toId":"z09_pcie_wifi_bt","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":50},{"id":11,"fromId":"z06_dart_sart_rtkit","toId":"z10_usbc_dwc3","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":56},{"id":12,"fromId":"z02_pmgr_gpio_wdt","toId":"z10_usbc_dwc3","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":9,"x2":0,"y2":0,"z2":56},{"id":13,"fromId":"z06_dart_sart_rtkit","toId":"z11_sio_audio","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":62},{"id":14,"fromId":"z06_dart_sart_rtkit","toId":"z12_dcp_iomfb","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":68},{"id":15,"fromId":"z10_usbc_dwc3","toId":"z13_acio_dp855","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":56,"x2":0,"y2":0,"z2":74},{"id":16,"fromId":"z12_dcp_iomfb","toId":"z13_acio_dp855","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":68,"x2":0,"y2":0,"z2":74},{"id":17,"fromId":"z06_dart_sart_rtkit","toId":"z14_media_isp","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":80},{"id":18,"fromId":"z06_dart_sart_rtkit","toId":"z15_agx_gpu","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":86},{"id":19,"fromId":"z12_dcp_iomfb","toId":"z15_agx_gpu","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":68,"x2":0,"y2":0,"z2":86},{"id":20,"fromId":"z06_dart_sart_rtkit","toId":"z16_ane_npu","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":32,"x2":0,"y2":0,"z2":93},{"id":21,"fromId":"z05_aic2_irq","toId":"z17_replace_m1n1","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":26,"x2":0,"y2":0,"z2":100},{"id":22,"fromId":"z08_ans2_nvme","toId":"z17_replace_m1n1","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":44,"x2":0,"y2":0,"z2":100},{"id":23,"fromId":"z12_dcp_iomfb","toId":"z17_replace_m1n1","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":68,"x2":0,"y2":0,"z2":100},{"id":24,"fromId":"z15_agx_gpu","toId":"z17_replace_m1n1","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":86,"x2":0,"y2":0,"z2":100},{"id":25,"fromId":"z16_ane_npu","toId":"z17_replace_m1n1","relation":"requires","fromAxis":"Z","toAxis":"Z","x1":0,"y1":0,"z1":93,"x2":0,"y2":0,"z2":100},{"id":26,"fromId":"y01_arp_ip_icmp","toId":"y02_dhcp_sntp","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":5,"z1":0,"x2":0,"y2":10,"z2":0},{"id":27,"fromId":"y01_arp_ip_icmp","toId":"y03_tcp_udp","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":5,"z1":0,"x2":0,"y2":16,"z2":0},{"id":28,"fromId":"y03_tcp_udp","toId":"y04_dns_doh_dot","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":16,"z1":0,"x2":0,"y2":22,"z2":0},{"id":29,"fromId":"y03_tcp_udp","toId":"y05_tls13","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":16,"z1":0,"x2":0,"y2":28,"z2":0},{"id":30,"fromId":"y05_tls13","toId":"y06_https","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":28,"z1":0,"x2":0,"y2":34,"z2":0},{"id":31,"fromId":"y03_tcp_udp","toId":"y07_ssh_sftp","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":16,"z1":0,"x2":0,"y2":40,"z2":0},{"id":32,"fromId":"y05_tls13","toId":"y08_quic_gooutside","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":28,"z1":0,"x2":0,"y2":47,"z2":0},{"id":33,"fromId":"y06_https","toId":"y11_git_https_ssh","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":34,"z1":0,"x2":0,"y2":65,"z2":0},{"id":34,"fromId":"y07_ssh_sftp","toId":"y11_git_https_ssh","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":40,"z1":0,"x2":0,"y2":65,"z2":0},{"id":35,"fromId":"y03_tcp_udp","toId":"y12_wireguard_tailscale","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":16,"z1":0,"x2":0,"y2":71,"z2":0},{"id":36,"fromId":"y05_tls13","toId":"y13_websocket_wss","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":28,"z1":0,"x2":0,"y2":77,"z2":0},{"id":37,"fromId":"y08_quic_gooutside","toId":"y14_http3_grpc","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":47,"z1":0,"x2":0,"y2":83,"z2":0},{"id":38,"fromId":"y06_https","toId":"y15_s3_sigv4","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":34,"z1":0,"x2":0,"y2":89,"z2":0},{"id":39,"fromId":"y05_tls13","toId":"y16_mdns_jmap_dav","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":28,"z1":0,"x2":0,"y2":94,"z2":0},{"id":40,"fromId":"y05_tls13","toId":"y17_webrtc","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":28,"z1":0,"x2":0,"y2":100,"z2":0},{"id":41,"fromId":"y08_quic_gooutside","toId":"y17_webrtc","relation":"requires","fromAxis":"Y","toAxis":"Y","x1":0,"y1":47,"z1":0,"x2":0,"y2":100,"z2":0},{"id":42,"fromId":"x01_plain_text","toId":"x02_structured_text","relation":"requires","fromAxis":"X","toAxis":"X","x1":4,"y1":0,"z1":0,"x2":10,"y2":0,"z2":0},{"id":43,"fromId":"x01_plain_text","toId":"x03_markdown_code","relation":"requires","fromAxis":"X","toAxis":"X","x1":4,"y1":0,"z1":0,"x2":16,"y2":0,"z2":0},{"id":44,"fromId":"x02_structured_text","toId":"x04_sqlite3","relation":"requires","fromAxis":"X","toAxis":"X","x1":10,"y1":0,"z1":0,"x2":22,"y2":0,"z2":0},{"id":45,"fromId":"x05_core_raster","toId":"x06_ext_raster","relation":"requires","fromAxis":"X","toAxis":"X","x1":28,"y1":0,"z1":0,"x2":34,"y2":0,"z2":0},{"id":46,"fromId":"x01_plain_text","toId":"x07_fonts_emoji","relation":"requires","fromAxis":"X","toAxis":"X","x1":4,"y1":0,"z1":0,"x2":40,"y2":0,"z2":0},{"id":47,"fromId":"x07_fonts_emoji","toId":"x08_html5_basic","relation":"requires","fromAxis":"X","toAxis":"X","x1":40,"y1":0,"z1":0,"x2":46,"y2":0,"z2":0},{"id":48,"fromId":"x05_core_raster","toId":"x08_html5_basic","relation":"requires","fromAxis":"X","toAxis":"X","x1":28,"y1":0,"z1":0,"x2":46,"y2":0,"z2":0},{"id":49,"fromId":"x08_html5_basic","toId":"x09_svg_vector","relation":"requires","fromAxis":"X","toAxis":"X","x1":46,"y1":0,"z1":0,"x2":52,"y2":0,"z2":0},{"id":50,"fromId":"x09_svg_vector","toId":"x10_pdf","relation":"requires","fromAxis":"X","toAxis":"X","x1":52,"y1":0,"z1":0,"x2":58,"y2":0,"z2":0},{"id":51,"fromId":"x06_ext_raster","toId":"x12_nextgen_images","relation":"requires","fromAxis":"X","toAxis":"X","x1":34,"y1":0,"z1":0,"x2":70,"y2":0,"z2":0},{"id":52,"fromId":"x08_html5_basic","toId":"x13_css_layout","relation":"requires","fromAxis":"X","toAxis":"X","x1":46,"y1":0,"z1":0,"x2":76,"y2":0,"z2":0},{"id":53,"fromId":"x13_css_layout","toId":"x14_wasm_js","relation":"requires","fromAxis":"X","toAxis":"X","x1":76,"y1":0,"z1":0,"x2":82,"y2":0,"z2":0},{"id":54,"fromId":"x11_audio_codecs","toId":"x15_video_decode","relation":"requires","fromAxis":"X","toAxis":"X","x1":64,"y1":0,"z1":0,"x2":88,"y2":0,"z2":0},{"id":55,"fromId":"x12_nextgen_images","toId":"x15_video_decode","relation":"requires","fromAxis":"X","toAxis":"X","x1":70,"y1":0,"z1":0,"x2":88,"y2":0,"z2":0},{"id":56,"fromId":"x14_wasm_js","toId":"x16_3d_webgl_webgpu","relation":"requires","fromAxis":"X","toAxis":"X","x1":82,"y1":0,"z1":0,"x2":94,"y2":0,"z2":0},{"id":57,"fromId":"x14_wasm_js","toId":"x17_google_meet","relation":"requires","fromAxis":"X","toAxis":"X","x1":82,"y1":0,"z1":0,"x2":100,"y2":0,"z2":0},{"id":58,"fromId":"x15_video_decode","toId":"x17_google_meet","relation":"requires","fromAxis":"X","toAxis":"X","x1":88,"y1":0,"z1":0,"x2":100,"y2":0,"z2":0},{"id":59,"fromId":"x16_3d_webgl_webgpu","toId":"x17_google_meet","relation":"requires","fromAxis":"X","toAxis":"X","x1":94,"y1":0,"z1":0,"x2":100,"y2":0,"z2":0},{"id":60,"fromId":"z09_pcie_wifi_bt","toId":"y09_bluetooth","relation":"enables","fromAxis":"Z","toAxis":"Y","x1":0,"y1":0,"z1":50,"x2":0,"y2":53,"z2":0},{"id":61,"fromId":"z09_pcie_wifi_bt","toId":"y08_quic_gooutside","relation":"enables","fromAxis":"Z","toAxis":"Y","x1":0,"y1":0,"z1":50,"x2":0,"y2":47,"z2":0},{"id":62,"fromId":"z08_ans2_nvme","toId":"x04_sqlite3","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":44,"x2":22,"y2":0,"z2":0},{"id":63,"fromId":"y06_https","toId":"x08_html5_basic","relation":"enables","fromAxis":"Y","toAxis":"X","x1":0,"y1":34,"z1":0,"x2":46,"y2":0,"z2":0},{"id":64,"fromId":"z11_sio_audio","toId":"x11_audio_codecs","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":62,"x2":64,"y2":0,"z2":0},{"id":65,"fromId":"z14_media_isp","toId":"x15_video_decode","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":80,"x2":88,"y2":0,"z2":0},{"id":66,"fromId":"z15_agx_gpu","toId":"x16_3d_webgl_webgpu","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":86,"x2":94,"y2":0,"z2":0},{"id":67,"fromId":"z11_sio_audio","toId":"x17_google_meet","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":62,"x2":100,"y2":0,"z2":0},{"id":68,"fromId":"z12_dcp_iomfb","toId":"x17_google_meet","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":68,"x2":100,"y2":0,"z2":0},{"id":69,"fromId":"z14_media_isp","toId":"x17_google_meet","relation":"enables","fromAxis":"Z","toAxis":"X","x1":0,"y1":0,"z1":80,"x2":100,"y2":0,"z2":0},{"id":70,"fromId":"y17_webrtc","toId":"x17_google_meet","relation":"enables","fromAxis":"Y","toAxis":"X","x1":0,"y1":100,"z1":0,"x2":100,"y2":0,"z2":0},{"id":71,"fromId":"v01_boot1","toId":"v02_boot2","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":4,"y1":0,"z1":8,"x2":6,"y2":0,"z2":15},{"id":72,"fromId":"v02_boot2","toId":"v03_desktop","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":6,"y1":0,"z1":15,"x2":25,"y2":10,"z2":22},{"id":73,"fromId":"v03_desktop","toId":"v04_smp_net_ssd","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":25,"y1":10,"z1":22,"x2":38,"y2":52,"z2":48},{"id":74,"fromId":"v04_smp_net_ssd","toId":"v05_current_frontier","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":38,"y1":52,"z1":48,"x2":46,"y2":58,"z2":54},{"id":75,"fromId":"v05_current_frontier","toId":"v06_daily_driver","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":46,"y1":58,"z1":54,"x2":78,"y2":85,"z2":76},{"id":76,"fromId":"v06_daily_driver","toId":"v07_singularity","relation":"progression","fromAxis":"XYZ","toAxis":"XYZ","x1":78,"y1":85,"z1":76,"x2":100,"y2":100,"z2":100}],"excludedProtocols":[{"id":"ex_telnet","name":"Telnet","category":"Remote Shell","risk":"Cleartext credentials \u0026 keystrokes (TCP 23)","replacement":"SSH v2 (apps/sshd)","logoKey":"banned","sortOrder":1},{"id":"ex_ftp","name":"FTP","category":"File Transfer","risk":"Cleartext auth \u0026 unencrypted data channels (TCP 20/21)","replacement":"SFTP v3 / GoShare QUIC","logoKey":"banned","sortOrder":2},{"id":"ex_tftp","name":"TFTP","category":"Boot / File Transfer","risk":"Unauthenticated, unencrypted UDP file transfer (UDP 69)","replacement":"GoOutside StreamPut / SFTP","logoKey":"banned","sortOrder":3},{"id":"ex_rsh","name":"RSH / Rlogin / Rexec","category":"Remote Execution","risk":"Host-trust spoofing \u0026 cleartext session (TCP 512-514)","replacement":"SSH v2 + GoOutside StreamExec","logoKey":"banned","sortOrder":4},{"id":"ex_legacy_tls","name":"SSLv2 / SSLv3 / TLS 1.0 / TLS 1.1","category":"Transport Crypto","risk":"Broken ciphers, POODLE/BEAST, deprecated by RFC 8996","replacement":"TLS 1.3 (min TLS 1.2) + QUIC","logoKey":"banned","sortOrder":5},{"id":"ex_smbv1","name":"SMBv1 / CIFS","category":"Network File Sharing","risk":"Legacy unencrypted/vulnerable dialect (EternalBlue class)","replacement":"9P2000.L / SFTP / S3 SigV4","logoKey":"banned","sortOrder":6},{"id":"ex_wep_tkip","name":"WEP \u0026 WPA1-TKIP","category":"Wireless Link","risk":"Trivially crackable RC4 keystream recovery","replacement":"WPA2-AES/CCMP \u0026 WPA3-SAE","logoKey":"banned","sortOrder":7},{"id":"ex_cleartext_mail","name":"Cleartext POP3 / IMAP / LDAP / HTTP Basic","category":"Messaging \u0026 Directory","risk":"Unencrypted plaintext passwords and payloads","replacement":"JMAP+TLS / IMAPS / LDAPS / HTTPS","logoKey":"banned","sortOrder":8}],"logos":[{"key":"apple","label":"Apple Silicon","colorHex":"#e2e8f0","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#e2e8f0\" d=\"M16.6 12.7c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.6-1.3-.1-2.5.8-3.1.8-.6 0-1.6-.8-2.7-.7-1.4 0-2.7.8-3.4 2-1.5 2.5-.4 6.2 1 8.2.7 1 1.5 2.1 2.6 2 1 0 1.4-.7 2.7-.7 1.3 0 1.6.7 2.7.7 1.1 0 1.8-1 2.5-2 .8-1.1 1.1-2.2 1.1-2.3-.1 0-2.2-.8-2.2-3.2z\"/\u003e\u003cpath fill=\"#3ddc94\" d=\"M14.5 6.3c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjZTJlOGYwIiBkPSJNMTYuNiAxMi43YzAtMi4xIDEuNy0zLjEgMS44LTMuMi0xLTEuNC0yLjUtMS42LTMtMS42LTEuMy0uMS0yLjUuOC0zLjEuOC0uNiAwLTEuNi0uOC0yLjctLjctMS40IDAtMi43LjgtMy40IDItMS41IDIuNS0uNCA2LjIgMSA4LjIuNyAxIDEuNSAyLjEgMi42IDIgMSAwIDEuNC0uNyAyLjctLjcgMS4zIDAgMS42LjcgMi43LjcgMS4xIDAgMS44LTEgMi41LTIgLjgtMS4xIDEuMS0yLjIgMS4xLTIuMy0uMSAwLTIuMi0uOC0yLjItMy4yeiIvPjxwYXRoIGZpbGw9IiMzZGRjOTQiIGQ9Ik0xNC41IDYuM2MuNi0uNyAxLTEuNy45LTIuNy0uOSAwLTEuOS42LTIuNSAxLjMtLjUuNi0xIDEuNi0uOSAyLjYgMSAuMSAyLS41IDIuNS0xLjJ6Ii8+PC9zdmc+"},{"key":"arm","label":"ARM64 Multi-Core","colorHex":"#0091bd","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\" fill=\"#0091bd\"/\u003e\u003crect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\" fill=\"#0f172a\"/\u003e\u003cpath stroke=\"#7dd3fc\" stroke-width=\"1.6\" d=\"M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI2IiB5PSI2IiB3aWR0aD0iMTIiIGhlaWdodD0iMTIiIHJ4PSIyIiBmaWxsPSIjMDA5MWJkIi8+PHJlY3QgeD0iOSIgeT0iOSIgd2lkdGg9IjYiIGhlaWdodD0iNiIgcng9IjEiIGZpbGw9IiMwZjE3MmEiLz48cGF0aCBzdHJva2U9IiM3ZGQzZmMiIHN0cm9rZS13aWR0aD0iMS42IiBkPSJNOSAzdjNNMTIgM3YzTTE1IDN2M005IDE4djNNMTIgMTh2M00xNSAxOHYzTTMgOWgzTTMgMTJoM00zIDE1aDNNMTggOWgzTTE4IDEyaDNNMTggMTVoMyIvPjwvc3ZnPg=="},{"key":"audio","label":"Apple Audio / I2S","colorHex":"#ec4899","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#ec4899\" d=\"M4 9.5h4l5-4v13l-5-4H4z\"/\u003e\u003cpath fill=\"none\" stroke=\"#f472b6\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjZWM0ODk5IiBkPSJNNCA5LjVoNGw1LTR2MTNsLTUtNEg0eiIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y0NzJiNiIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTE2IDguNWE1IDUgMCAwIDEgMCA3TTE4LjUgNmE4LjUgOC41IDAgMCAxIDAgMTIiLz48L3N2Zz4="},{"key":"banned","label":"Excluded Insecure","colorHex":"#f05261","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#450a0a\" stroke=\"#f05261\" stroke-width=\"2\"/\u003e\u003cpath stroke=\"#f05261\" stroke-width=\"2.2\" stroke-linecap=\"round\" d=\"M6.5 6.5l11 11\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjNDUwYTBhIiBzdHJva2U9IiNmMDUyNjEiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIHN0cm9rZT0iI2YwNTI2MSIgc3Ryb2tlLXdpZHRoPSIyLjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTYuNSA2LjVsMTEgMTEiLz48L3N2Zz4="},{"key":"bluetooth","label":"Bluetooth LE \u0026 Classic","colorHex":"#2563eb","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"4\" y=\"2.5\" width=\"16\" height=\"19\" rx=\"7\" fill=\"#1d4ed8\"/\u003e\u003cpath fill=\"none\" stroke=\"#ffffff\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8.5 8.5l6.5 6.2-3.3 3.1V6.2l3.3 3.1-6.5 6.2\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI0IiB5PSIyLjUiIHdpZHRoPSIxNiIgaGVpZ2h0PSIxOSIgcng9IjciIGZpbGw9IiMxZDRlZDgiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGQ9Ik04LjUgOC41bDYuNSA2LjItMy4zIDMuMVY2LjJsMy4zIDMuMS02LjUgNi4yIi8+PC9zdmc+"},{"key":"camera","label":"ISP Camera","colorHex":"#a855f7","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"6.5\" width=\"18\" height=\"13\" rx=\"2.5\" fill=\"#3b0764\" stroke=\"#a855f7\" stroke-width=\"1.6\"/\u003e\u003ccircle cx=\"12\" cy=\"13\" r=\"4\" fill=\"#0f172a\" stroke=\"#d8b4fe\" stroke-width=\"1.6\"/\u003e\u003ccircle cx=\"12\" cy=\"13\" r=\"1.6\" fill=\"#d8b4fe\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI2LjUiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxMyIgcng9IjIuNSIgZmlsbD0iIzNiMDc2NCIgc3Ryb2tlPSIjYTg1NWY3IiBzdHJva2Utd2lkdGg9IjEuNiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTMiIHI9IjQiIGZpbGw9IiMwZjE3MmEiIHN0cm9rZT0iI2Q4YjRmZSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEzIiByPSIxLjYiIGZpbGw9IiNkOGI0ZmUiLz48L3N2Zz4="},{"key":"css3","label":"CSS3 Layout","colorHex":"#264de4","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#264de4\" d=\"M4 3h16l-1.5 16.2L12 21l-6.5-1.8z\"/\u003e\u003cpath fill=\"#fff\" d=\"M7.5 7h9l-.3 2.3H9.7l.2 2.1h6.1l-.5 5.1-3.5 1.1-3.5-1.1-.2-2.4h2.2l.1 1.1 1.4.4 1.4-.4.2-1.8H7.9z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjMjY0ZGU0IiBkPSJNNCAzaDE2bC0xLjUgMTYuMkwxMiAyMWwtNi41LTEuOHoiLz48cGF0aCBmaWxsPSIjZmZmIiBkPSJNNy41IDdoOWwtLjMgMi4zSDkuN2wuMiAyLjFoNi4xbC0uNSA1LjEtMy41IDEuMS0zLjUtMS4xLS4yLTIuNGgyLjJsLjEgMS4xIDEuNC40IDEuNC0uNC4yLTEuOEg3Ljl6Ii8+PC9zdmc+"},{"key":"display","label":"Retina XDR / DCP","colorHex":"#60a5fa","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"2.5\" y=\"4\" width=\"19\" height=\"13\" rx=\"2\" fill=\"#1e3a8a\" stroke=\"#60a5fa\" stroke-width=\"1.7\"/\u003e\u003cpath stroke=\"#93c5fd\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M8 20h8M12 17v3\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIyLjUiIHk9IjQiIHdpZHRoPSIxOSIgaGVpZ2h0PSIxMyIgcng9IjIiIGZpbGw9IiMxZTNhOGEiIHN0cm9rZT0iIzYwYTVmYSIgc3Ryb2tlLXdpZHRoPSIxLjciLz48cGF0aCBzdHJva2U9IiM5M2M1ZmQiIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik04IDIwaDhNMTIgMTd2MyIvPjwvc3ZnPg=="},{"key":"font","label":"TTF/OTF \u0026 Emoji","colorHex":"#f472b6","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\" fill=\"#31102f\" stroke=\"#f472b6\" stroke-width=\"1.5\"/\u003e\u003ctext x=\"12\" y=\"15.5\" text-anchor=\"middle\" fill=\"#fbcfe8\" font-family=\"Georgia,serif\" font-size=\"11\" font-weight=\"700\"\u003eAa\u003c/text\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI0IiB3aWR0aD0iMTgiIGhlaWdodD0iMTYiIHJ4PSIyLjUiIGZpbGw9IiMzMTEwMmYiIHN0cm9rZT0iI2Y0NzJiNiIgc3Ryb2tlLXdpZHRoPSIxLjUiLz48dGV4dCB4PSIxMiIgeT0iMTUuNSIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZiY2ZlOCIgZm9udC1mYW1pbHk9Ikdlb3JnaWEsc2VyaWYiIGZvbnQtc2l6ZT0iMTEiIGZvbnQtd2VpZ2h0PSI3MDAiPkFhPC90ZXh0Pjwvc3ZnPg=="},{"key":"git","label":"Git Smart Protocol","colorHex":"#f05032","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3.5\" transform=\"rotate(45 12 12)\" fill=\"#f05032\"/\u003e\u003ccircle cx=\"12\" cy=\"7.8\" r=\"1.5\" fill=\"#fff\"/\u003e\u003ccircle cx=\"12\" cy=\"15.8\" r=\"1.5\" fill=\"#fff\"/\u003e\u003ccircle cx=\"15.5\" cy=\"11.8\" r=\"1.5\" fill=\"#fff\"/\u003e\u003cpath stroke=\"#fff\" stroke-width=\"1.6\" d=\"M12 9.3v5M12 9.8l3.5 2\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI0IiB5PSI0IiB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHJ4PSIzLjUiIHRyYW5zZm9ybT0icm90YXRlKDQ1IDEyIDEyKSIgZmlsbD0iI2YwNTAzMiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iNy44IiByPSIxLjUiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE1LjgiIHI9IjEuNSIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjE1LjUiIGN5PSIxMS44IiByPSIxLjUiIGZpbGw9IiNmZmYiLz48cGF0aCBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMS42IiBkPSJNMTIgOS4zdjVNMTIgOS44bDMuNSAyIi8+PC9zdmc+"},{"key":"gmeet","label":"Google Meet","colorHex":"#34a853","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"6\" width=\"12.5\" height=\"12\" rx=\"2.5\" fill=\"#00ac47\"/\u003e\u003cpath fill=\"#00832d\" d=\"M15.5 10l5.5-3.5v11L15.5 14z\"/\u003e\u003crect x=\"5\" y=\"8\" width=\"4\" height=\"4\" rx=\"0.8\" fill=\"#ffba00\"/\u003e\u003crect x=\"5\" y=\"12\" width=\"4\" height=\"4\" rx=\"0.8\" fill=\"#0066da\"/\u003e\u003crect x=\"9\" y=\"8\" width=\"4.5\" height=\"4\" rx=\"0.8\" fill=\"#ea4335\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI2IiB3aWR0aD0iMTIuNSIgaGVpZ2h0PSIxMiIgcng9IjIuNSIgZmlsbD0iIzAwYWM0NyIvPjxwYXRoIGZpbGw9IiMwMDgzMmQiIGQ9Ik0xNS41IDEwbDUuNS0zLjV2MTFMMTUuNSAxNHoiLz48cmVjdCB4PSI1IiB5PSI4IiB3aWR0aD0iNCIgaGVpZ2h0PSI0IiByeD0iMC44IiBmaWxsPSIjZmZiYTAwIi8+PHJlY3QgeD0iNSIgeT0iMTIiIHdpZHRoPSI0IiBoZWlnaHQ9IjQiIHJ4PSIwLjgiIGZpbGw9IiMwMDY2ZGEiLz48cmVjdCB4PSI5IiB5PSI4IiB3aWR0aD0iNC41IiBoZWlnaHQ9IjQiIHJ4PSIwLjgiIGZpbGw9IiNlYTQzMzUiLz48L3N2Zz4="},{"key":"godeep","label":"GoDeep","colorHex":"#3ddc94","kind":"png","svgMarkup":"","dataUri":"data:image/png;base64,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"},{"key":"golang","label":"Go / Markdown","colorHex":"#00add8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9.5\" fill=\"#00add8\"/\u003e\u003ctext x=\"12\" y=\"15.3\" text-anchor=\"middle\" fill=\"#ffffff\" font-family=\"ui-sans-serif,Arial,sans-serif\" font-size=\"9.5\" font-weight=\"800\"\u003eGO\u003c/text\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5LjUiIGZpbGw9IiMwMGFkZDgiLz48dGV4dCB4PSIxMiIgeT0iMTUuMyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZmlsbD0iI2ZmZmZmZiIgZm9udC1mYW1pbHk9InVpLXNhbnMtc2VyaWYsQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSI5LjUiIGZvbnQtd2VpZ2h0PSI4MDAiPkdPPC90ZXh0Pjwvc3ZnPg=="},{"key":"gpu","label":"Apple AGX GPU","colorHex":"#22d3ee","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpolygon points=\"12,3 20.5,7.8 20.5,16.2 12,21 3.5,16.2 3.5,7.8\" fill=\"#083344\" stroke=\"#22d3ee\" stroke-width=\"1.7\"/\u003e\u003cpolygon points=\"12,3 20.5,7.8 12,12.5 3.5,7.8\" fill=\"#06b6d4\" opacity=\"0.65\"/\u003e\u003cpath stroke=\"#a5f3fc\" stroke-width=\"1.3\" d=\"M12 12.5V21\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cG9seWdvbiBwb2ludHM9IjEyLDMgMjAuNSw3LjggMjAuNSwxNi4yIDEyLDIxIDMuNSwxNi4yIDMuNSw3LjgiIGZpbGw9IiMwODMzNDQiIHN0cm9rZT0iIzIyZDNlZSIgc3Ryb2tlLXdpZHRoPSIxLjciLz48cG9seWdvbiBwb2ludHM9IjEyLDMgMjAuNSw3LjggMTIsMTIuNSAzLjUsNy44IiBmaWxsPSIjMDZiNmQ0IiBvcGFjaXR5PSIwLjY1Ii8+PHBhdGggc3Ryb2tlPSIjYTVmM2ZjIiBzdHJva2Utd2lkdGg9IjEuMyIgZD0iTTEyIDEyLjVWMjEiLz48L3N2Zz4="},{"key":"html5","label":"HTML5","colorHex":"#e34f26","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#e34f26\" d=\"M4 3h16l-1.5 16.2L12 21l-6.5-1.8z\"/\u003e\u003cpath fill=\"#fff\" d=\"M12 6.5H7.6l.3 3.4H12v2.2H9.6l.2 2.1L12 15l2.2-.8.3-2.5H12V9.9h4.6l.3-3.4z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjZTM0ZjI2IiBkPSJNNCAzaDE2bC0xLjUgMTYuMkwxMiAyMWwtNi41LTEuOHoiLz48cGF0aCBmaWxsPSIjZmZmIiBkPSJNMTIgNi41SDcuNmwuMyAzLjRIMTJ2Mi4ySDkuNmwuMiAyLjFMMTIgMTVsMi4yLS44LjMtMi41SDEyVjkuOWg0LjZsLjMtMy40eiIvPjwvc3ZnPg=="},{"key":"https","label":"HTTPS / HTTP2","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#0c4a6e\" stroke=\"#38bdf8\" stroke-width=\"1.7\" d=\"M12 3l7.5 3v5.8c0 4.5-3.2 7.8-7.5 9.2-4.3-1.4-7.5-4.7-7.5-9.2V6z\"/\u003e\u003cpath fill=\"none\" stroke=\"#bae6fd\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M8.8 12.2l2.1 2.1 4.4-4.5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjMGM0YTZlIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMS43IiBkPSJNMTIgM2w3LjUgM3Y1LjhjMCA0LjUtMy4yIDcuOC03LjUgOS4yLTQuMy0xLjQtNy41LTQuNy03LjUtOS4yVjZ6Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYmFlNmZkIiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNOC44IDEyLjJsMi4xIDIuMSA0LjQtNC41Ii8+PC9zdmc+"},{"key":"image","label":"Raster Images","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3.5\" y=\"4.5\" width=\"17\" height=\"15\" rx=\"2\" fill=\"#0f172a\" stroke=\"#38bdf8\" stroke-width=\"1.6\"/\u003e\u003ccircle cx=\"8.5\" cy=\"9.2\" r=\"1.7\" fill=\"#facc15\"/\u003e\u003cpath fill=\"#22c55e\" d=\"M5 17.5l4.5-5 3.2 3.2 2.8-2.8 3.5 4.6z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzLjUiIHk9IjQuNSIgd2lkdGg9IjE3IiBoZWlnaHQ9IjE1IiByeD0iMiIgZmlsbD0iIzBmMTcyYSIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNiIvPjxjaXJjbGUgY3g9IjguNSIgY3k9IjkuMiIgcj0iMS43IiBmaWxsPSIjZmFjYzE1Ii8+PHBhdGggZmlsbD0iIzIyYzU1ZSIgZD0iTTUgMTcuNWw0LjUtNSAzLjIgMy4yIDIuOC0yLjggMy41IDQuNnoiLz48L3N2Zz4="},{"key":"json","label":"JSON / GDL / GSS","colorHex":"#eab308","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\" fill=\"#1e293b\" stroke=\"#eab308\" stroke-width=\"1.6\"/\u003e\u003cpath fill=\"none\" stroke=\"#fde047\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M9.5 8c-1.5 0-1.5 1.2-1.5 2.5S7 12 6.5 12c.5 0 1.5.2 1.5 1.5S8 16 9.5 16M14.5 8c1.5 0 1.5 1.2 1.5 2.5s1 1.5 1.5 1.5c-.5 0-1.5.2-1.5 1.5s0 2.5-1.5 2.5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI0IiB3aWR0aD0iMTgiIGhlaWdodD0iMTYiIHJ4PSIyLjUiIGZpbGw9IiMxZTI5M2IiIHN0cm9rZT0iI2VhYjMwOCIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiNmZGUwNDciIHN0cm9rZS13aWR0aD0iMS44IiBzdHJva2UtbGluZWNhcD0icm91bmQiIGQ9Ik05LjUgOGMtMS41IDAtMS41IDEuMi0xLjUgMi41UzcgMTIgNi41IDEyYy41IDAgMS41LjIgMS41IDEuNVM4IDE2IDkuNSAxNk0xNC41IDhjMS41IDAgMS41IDEuMiAxLjUgMi41czEgMS41IDEuNSAxLjVjLS41IDAtMS41LjItMS41IDEuNXMwIDIuNS0xLjUgMi41Ii8+PC9zdmc+"},{"key":"keyboard","label":"SPI-HID Input","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"2.5\" y=\"6\" width=\"19\" height=\"12\" rx=\"2.5\" fill=\"#1e293b\" stroke=\"#38bdf8\" stroke-width=\"1.6\"/\u003e\u003cpath fill=\"#38bdf8\" d=\"M5 9h2v2H5zm3 0h2v2H8zm3 0h2v2h-2zm3 0h2v2h-2zm3 0h2v2h-2zM5 12h2v2H5zm3 0h8v2H8zm9 0h2v2h-2zM7 15h10v1.5H7z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIyLjUiIHk9IjYiIHdpZHRoPSIxOSIgaGVpZ2h0PSIxMiIgcng9IjIuNSIgZmlsbD0iIzFlMjkzYiIgc3Ryb2tlPSIjMzhiZGY4IiBzdHJva2Utd2lkdGg9IjEuNiIvPjxwYXRoIGZpbGw9IiMzOGJkZjgiIGQ9Ik01IDloMnYySDV6bTMgMGgydjJIOHptMyAwaDJ2MmgtMnptMyAwaDJ2MmgtMnptMyAwaDJ2MmgtMnpNNSAxMmgydjJINXptMyAwaDh2Mkg4em05IDBoMnYyaC0yek03IDE1aDEwdjEuNUg3eiIvPjwvc3ZnPg=="},{"key":"m1n1","label":"m1n1 Replacement Apex","colorHex":"#facc15","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#422006\" stroke=\"#facc15\" stroke-width=\"1.7\" d=\"M12 3l8 3.2v5.5c0 4.7-3.4 8.2-8 9.8-4.6-1.6-8-5.1-8-9.8V6.2z\"/\u003e\u003cpath fill=\"#fde047\" d=\"M12 6.8l4.5 2v3.3c0 2.7-1.9 4.9-4.5 5.9-2.6-1-4.5-3.2-4.5-5.9V8.8z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjNDIyMDA2IiBzdHJva2U9IiNmYWNjMTUiIHN0cm9rZS13aWR0aD0iMS43IiBkPSJNMTIgM2w4IDMuMnY1LjVjMCA0LjctMy40IDguMi04IDkuOC00LjYtMS42LTgtNS4xLTgtOS44VjYuMnoiLz48cGF0aCBmaWxsPSIjZmRlMDQ3IiBkPSJNMTIgNi44bDQuNSAydjMuM2MwIDIuNy0xLjkgNC45LTQuNSA1LjktMi42LTEtNC41LTMuMi00LjUtNS45VjguOHoiLz48L3N2Zz4="},{"key":"network","label":"TCP/IP / Netstack","colorHex":"#818cf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#1e1b4b\" stroke=\"#818cf8\" stroke-width=\"1.7\"/\u003e\u003cellipse cx=\"12\" cy=\"12\" rx=\"4.2\" ry=\"9\" fill=\"none\" stroke=\"#a5b4fc\" stroke-width=\"1.3\"/\u003e\u003cpath stroke=\"#a5b4fc\" stroke-width=\"1.3\" d=\"M3.5 9h17M3.5 15h17\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjMWUxYjRiIiBzdHJva2U9IiM4MThjZjgiIHN0cm9rZS13aWR0aD0iMS43Ii8+PGVsbGlwc2UgY3g9IjEyIiBjeT0iMTIiIHJ4PSI0LjIiIHJ5PSI5IiBmaWxsPSJub25lIiBzdHJva2U9IiNhNWI0ZmMiIHN0cm9rZS13aWR0aD0iMS4zIi8+PHBhdGggc3Ryb2tlPSIjYTViNGZjIiBzdHJva2Utd2lkdGg9IjEuMyIgZD0iTTMuNSA5aDE3TTMuNSAxNWgxNyIvPjwvc3ZnPg=="},{"key":"npu","label":"Apple Neural Engine","colorHex":"#c084fc","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"6\" cy=\"7\" r=\"2.2\" fill=\"#c084fc\"/\u003e\u003ccircle cx=\"6\" cy=\"17\" r=\"2.2\" fill=\"#c084fc\"/\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"2.6\" fill=\"#e879f9\"/\u003e\u003ccircle cx=\"18\" cy=\"7\" r=\"2.2\" fill=\"#c084fc\"/\u003e\u003ccircle cx=\"18\" cy=\"17\" r=\"2.2\" fill=\"#c084fc\"/\u003e\u003cpath stroke=\"#a855f7\" stroke-width=\"1.5\" d=\"M7.8 8.2l2.6 2.4M7.8 15.8l2.6-2.4M16.2 8.2l-2.6 2.4M16.2 15.8l-2.6-2.4\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSI2IiBjeT0iNyIgcj0iMi4yIiBmaWxsPSIjYzA4NGZjIi8+PGNpcmNsZSBjeD0iNiIgY3k9IjE3IiByPSIyLjIiIGZpbGw9IiNjMDg0ZmMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIyLjYiIGZpbGw9IiNlODc5ZjkiLz48Y2lyY2xlIGN4PSIxOCIgY3k9IjciIHI9IjIuMiIgZmlsbD0iI2MwODRmYyIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iMTciIHI9IjIuMiIgZmlsbD0iI2MwODRmYyIvPjxwYXRoIHN0cm9rZT0iI2E4NTVmNyIgc3Ryb2tlLXdpZHRoPSIxLjUiIGQ9Ik03LjggOC4ybDIuNiAyLjRNNy44IDE1LjhsMi42LTIuNE0xNi4yIDguMmwtMi42IDIuNE0xNi4yIDE1LjhsLTIuNi0yLjQiLz48L3N2Zz4="},{"key":"nvme","label":"NVMe / ANS2 SSD","colorHex":"#22c55e","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"7\" width=\"18\" height=\"10\" rx=\"1.8\" fill=\"#14532d\" stroke=\"#22c55e\" stroke-width=\"1.6\"/\u003e\u003crect x=\"6\" y=\"9.5\" width=\"4\" height=\"5\" rx=\"0.6\" fill=\"#4ade80\"/\u003e\u003crect x=\"12\" y=\"9.5\" width=\"4\" height=\"5\" rx=\"0.6\" fill=\"#4ade80\"/\u003e\u003cpath stroke=\"#bbf7d0\" stroke-width=\"1.5\" d=\"M18 9v6\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI3IiB3aWR0aD0iMTgiIGhlaWdodD0iMTAiIHJ4PSIxLjgiIGZpbGw9IiMxNDUzMmQiIHN0cm9rZT0iIzIyYzU1ZSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48cmVjdCB4PSI2IiB5PSI5LjUiIHdpZHRoPSI0IiBoZWlnaHQ9IjUiIHJ4PSIwLjYiIGZpbGw9IiM0YWRlODAiLz48cmVjdCB4PSIxMiIgeT0iOS41IiB3aWR0aD0iNCIgaGVpZ2h0PSI1IiByeD0iMC42IiBmaWxsPSIjNGFkZTgwIi8+PHBhdGggc3Ryb2tlPSIjYmJmN2QwIiBzdHJva2Utd2lkdGg9IjEuNSIgZD0iTTE4IDl2NiIvPjwvc3ZnPg=="},{"key":"opengl","label":"OpenGL / WebGL","colorHex":"#06b6d4","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpolygon points=\"12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5\" fill=\"#0e7490\" stroke=\"#67e8f9\" stroke-width=\"1.6\"/\u003e\u003ctext x=\"12\" y=\"14.5\" text-anchor=\"middle\" fill=\"#ecfeff\" font-family=\"ui-sans-serif,Arial,sans-serif\" font-size=\"7\" font-weight=\"800\"\u003eGL\u003c/text\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cG9seWdvbiBwb2ludHM9IjEyLDMgMjAsNy41IDIwLDE2LjUgMTIsMjEgNCwxNi41IDQsNy41IiBmaWxsPSIjMGU3NDkwIiBzdHJva2U9IiM2N2U4ZjkiIHN0cm9rZS13aWR0aD0iMS42Ii8+PHRleHQgeD0iMTIiIHk9IjE0LjUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNlY2ZlZmYiIGZvbnQtZmFtaWx5PSJ1aS1zYW5zLXNlcmlmLEFyaWFsLHNhbnMtc2VyaWYiIGZvbnQtc2l6ZT0iNyIgZm9udC13ZWlnaHQ9IjgwMCI+R0w8L3RleHQ+PC9zdmc+"},{"key":"pdf","label":"PDF Document","colorHex":"#ef4444","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\" fill=\"#991b1b\" stroke=\"#f87171\" stroke-width=\"1.5\"/\u003e\u003ctext x=\"12\" y=\"15\" text-anchor=\"middle\" fill=\"#ffffff\" font-family=\"ui-sans-serif,Arial,sans-serif\" font-size=\"7.2\" font-weight=\"800\"\u003ePDF\u003c/text\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI0IiB5PSIzIiB3aWR0aD0iMTYiIGhlaWdodD0iMTgiIHJ4PSIyIiBmaWxsPSIjOTkxYjFiIiBzdHJva2U9IiNmODcxNzEiIHN0cm9rZS13aWR0aD0iMS41Ii8+PHRleHQgeD0iMTIiIHk9IjE1IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjZmZmZmZmIiBmb250LWZhbWlseT0idWktc2Fucy1zZXJpZixBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjcuMiIgZm9udC13ZWlnaHQ9IjgwMCI+UERGPC90ZXh0Pjwvc3ZnPg=="},{"key":"plan9","label":"9P2000.L Protocol","colorHex":"#fb923c","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpolygon points=\"12,3.5 19.5,7.8 19.5,16.2 12,20.5 4.5,16.2 4.5,7.8\" fill=\"#431407\" stroke=\"#fb923c\" stroke-width=\"1.6\"/\u003e\u003cpath stroke=\"#fdba74\" stroke-width=\"1.5\" d=\"M4.5 7.8L12 12l7.5-4.2M12 12v8.5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cG9seWdvbiBwb2ludHM9IjEyLDMuNSAxOS41LDcuOCAxOS41LDE2LjIgMTIsMjAuNSA0LjUsMTYuMiA0LjUsNy44IiBmaWxsPSIjNDMxNDA3IiBzdHJva2U9IiNmYjkyM2MiIHN0cm9rZS13aWR0aD0iMS42Ii8+PHBhdGggc3Ryb2tlPSIjZmRiYTc0IiBzdHJva2Utd2lkdGg9IjEuNSIgZD0iTTQuNSA3LjhMMTIgMTJsNy41LTQuMk0xMiAxMnY4LjUiLz48L3N2Zz4="},{"key":"quic","label":"QUIC / HTTP3","colorHex":"#a855f7","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#3b0764\" stroke=\"#c084fc\" stroke-width=\"1.7\"/\u003e\u003cpath fill=\"#facc15\" d=\"M13 5l-5 8h4l-1 6 5-8h-4z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjM2IwNzY0IiBzdHJva2U9IiNjMDg0ZmMiIHN0cm9rZS13aWR0aD0iMS43Ii8+PHBhdGggZmlsbD0iI2ZhY2MxNSIgZD0iTTEzIDVsLTUgOGg0bC0xIDYgNS04aC00eiIvPjwvc3ZnPg=="},{"key":"s3","label":"S3 Object Storage","colorHex":"#ea580c","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#ea580c\" d=\"M5 6l7-2.5L19 6l-1.5 12.5-5.5 2-5.5-2z\"/\u003e\u003cellipse cx=\"12\" cy=\"6\" rx=\"7\" ry=\"2.2\" fill=\"#fdba74\"/\u003e\u003cpath fill=\"none\" stroke=\"#7c2d12\" stroke-width=\"1.3\" d=\"M6.2 11.5c2 1.2 9.6 1.2 11.6 0\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjZWE1ODBjIiBkPSJNNSA2bDctMi41TDE5IDZsLTEuNSAxMi41LTUuNSAyLTUuNS0yeiIvPjxlbGxpcHNlIGN4PSIxMiIgY3k9IjYiIHJ4PSI3IiByeT0iMi4yIiBmaWxsPSIjZmRiYTc0Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2MyZDEyIiBzdHJva2Utd2lkdGg9IjEuMyIgZD0iTTYuMiAxMS41YzIgMS4yIDkuNiAxLjIgMTEuNiAwIi8+PC9zdmc+"},{"key":"sqlite","label":"SQLite3","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cellipse cx=\"12\" cy=\"6.5\" rx=\"7\" ry=\"2.8\" fill=\"#0284c7\" stroke=\"#bae6fd\" stroke-width=\"1.4\"/\u003e\u003cpath fill=\"#0369a1\" stroke=\"#bae6fd\" stroke-width=\"1.4\" d=\"M5 6.5v11c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-11\"/\u003e\u003cpath fill=\"none\" stroke=\"#7dd3fc\" stroke-width=\"1.3\" d=\"M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48ZWxsaXBzZSBjeD0iMTIiIGN5PSI2LjUiIHJ4PSI3IiByeT0iMi44IiBmaWxsPSIjMDI4NGM3IiBzdHJva2U9IiNiYWU2ZmQiIHN0cm9rZS13aWR0aD0iMS40Ii8+PHBhdGggZmlsbD0iIzAzNjlhMSIgc3Ryb2tlPSIjYmFlNmZkIiBzdHJva2Utd2lkdGg9IjEuNCIgZD0iTTUgNi41djExYzAgMS41IDMuMSAyLjggNyAyLjhzNy0xLjMgNy0yLjh2LTExIi8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjN2RkM2ZjIiBzdHJva2Utd2lkdGg9IjEuMyIgZD0iTTUgMTJjMCAxLjUgMy4xIDIuOCA3IDIuOHM3LTEuMyA3LTIuOCIvPjwvc3ZnPg=="},{"key":"ssh","label":"SSH v2 / SFTP","colorHex":"#4ade80","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"2.5\" fill=\"#052e16\" stroke=\"#4ade80\" stroke-width=\"1.7\"/\u003e\u003cpath fill=\"none\" stroke=\"#86efac\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M6.8 9.5l3 2.5-3 2.5M11.5 14.5h5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI0LjUiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxNSIgcng9IjIuNSIgZmlsbD0iIzA1MmUxNiIgc3Ryb2tlPSIjNGFkZTgwIiBzdHJva2Utd2lkdGg9IjEuNyIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzg2ZWZhYyIgc3Ryb2tlLXdpZHRoPSIxLjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZD0iTTYuOCA5LjVsMyAyLjUtMyAyLjVNMTEuNSAxNC41aDUiLz48L3N2Zz4="},{"key":"svg","label":"SVG Vector","colorHex":"#ffb13b","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#422006\" stroke=\"#ffb13b\" stroke-width=\"1.6\"/\u003e\u003cpath stroke=\"#fde047\" stroke-width=\"1.8\" stroke-linecap=\"round\" d=\"M12 5.5v13M5.5 12h13M7.4 7.4l9.2 9.2M16.6 7.4l-9.2 9.2\"/\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"2.6\" fill=\"#ffb13b\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjNDIyMDA2IiBzdHJva2U9IiNmZmIxM2IiIHN0cm9rZS13aWR0aD0iMS42Ii8+PHBhdGggc3Ryb2tlPSIjZmRlMDQ3IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMTIgNS41djEzTTUuNSAxMmgxM003LjQgNy40bDkuMiA5LjJNMTYuNiA3LjRsLTkuMiA5LjIiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIyLjYiIGZpbGw9IiNmZmIxM2IiLz48L3N2Zz4="},{"key":"text","label":"Plain Text / ANSI","colorHex":"#94a3b8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"4.5\" y=\"3.5\" width=\"15\" height=\"17\" rx=\"2\" fill=\"#1e293b\" stroke=\"#94a3b8\" stroke-width=\"1.6\"/\u003e\u003cpath stroke=\"#cbd5e1\" stroke-width=\"1.6\" stroke-linecap=\"round\" d=\"M7.5 8h9M7.5 12h9M7.5 16h5.5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI0LjUiIHk9IjMuNSIgd2lkdGg9IjE1IiBoZWlnaHQ9IjE3IiByeD0iMiIgZmlsbD0iIzFlMjkzYiIgc3Ryb2tlPSIjOTRhM2I4IiBzdHJva2Utd2lkdGg9IjEuNiIvPjxwYXRoIHN0cm9rZT0iI2NiZDVlMSIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZD0iTTcuNSA4aDlNNy41IDEyaDlNNy41IDE2aDUuNSIvPjwvc3ZnPg=="},{"key":"thunderbolt","label":"Thunderbolt 4 / USB4","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9.5\" fill=\"#0c4a6e\" stroke=\"#38bdf8\" stroke-width=\"1.6\"/\u003e\u003cpath fill=\"#7dd3fc\" d=\"M13.5 4.5L7.5 13h4l-1.5 6.5 6.5-8.5h-4z\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5LjUiIGZpbGw9IiMwYzRhNmUiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48cGF0aCBmaWxsPSIjN2RkM2ZjIiBkPSJNMTMuNSA0LjVMNy41IDEzaDRsLTEuNSA2LjUgNi41LTguNWgtNHoiLz48L3N2Zz4="},{"key":"tls","label":"TLS 1.3 Security","colorHex":"#34d399","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"5\" y=\"10\" width=\"14\" height=\"10\" rx=\"2\" fill=\"#064e3b\" stroke=\"#34d399\" stroke-width=\"1.7\"/\u003e\u003cpath fill=\"none\" stroke=\"#6ee7b7\" stroke-width=\"1.8\" d=\"M8 10V7.5a4 4 0 0 1 8 0V10\"/\u003e\u003ccircle cx=\"12\" cy=\"15\" r=\"1.6\" fill=\"#6ee7b7\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSI1IiB5PSIxMCIgd2lkdGg9IjE0IiBoZWlnaHQ9IjEwIiByeD0iMiIgZmlsbD0iIzA2NGUzYiIgc3Ryb2tlPSIjMzRkMzk5IiBzdHJva2Utd2lkdGg9IjEuNyIvPjxwYXRoIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzZlZTdiNyIgc3Ryb2tlLXdpZHRoPSIxLjgiIGQ9Ik04IDEwVjcuNWE0IDQgMCAwIDEgOCAwVjEwIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSIxNSIgcj0iMS42IiBmaWxsPSIjNmVlN2I3Ii8+PC9zdmc+"},{"key":"usbc","label":"USB-C / DWC3","colorHex":"#f59e0b","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"8\" width=\"18\" height=\"8\" rx=\"4\" fill=\"#1e293b\" stroke=\"#f59e0b\" stroke-width=\"1.8\"/\u003e\u003crect x=\"7\" y=\"11\" width=\"10\" height=\"2\" rx=\"1\" fill=\"#fbbf24\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI4IiB3aWR0aD0iMTgiIGhlaWdodD0iOCIgcng9IjQiIGZpbGw9IiMxZTI5M2IiIHN0cm9rZT0iI2Y1OWUwYiIgc3Ryb2tlLXdpZHRoPSIxLjgiLz48cmVjdCB4PSI3IiB5PSIxMSIgd2lkdGg9IjEwIiBoZWlnaHQ9IjIiIHJ4PSIxIiBmaWxsPSIjZmJiZjI0Ii8+PC9zdmc+"},{"key":"video","label":"MP4 / WebM Video","colorHex":"#fb7185","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003crect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2.5\" fill=\"#4c0519\" stroke=\"#fb7185\" stroke-width=\"1.6\"/\u003e\u003cpolygon points=\"10,8.5 16.5,12 10,15.5\" fill=\"#fda4af\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI1IiB3aWR0aD0iMTgiIGhlaWdodD0iMTQiIHJ4PSIyLjUiIGZpbGw9IiM0YzA1MTkiIHN0cm9rZT0iI2ZiNzE4NSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48cG9seWdvbiBwb2ludHM9IjEwLDguNSAxNi41LDEyIDEwLDE1LjUiIGZpbGw9IiNmZGE0YWYiLz48L3N2Zz4="},{"key":"wasm","label":"WebAssembly + JS","colorHex":"#654ff0","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"#654ff0\" d=\"M4 4h5.3a2.7 2.7 0 0 0 5.4 0H20v16H4z\"/\u003e\u003ctext x=\"12\" y=\"16\" text-anchor=\"middle\" fill=\"#ffffff\" font-family=\"ui-sans-serif,Arial,sans-serif\" font-size=\"7.5\" font-weight=\"800\"\u003eWA\u003c/text\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjNjU0ZmYwIiBkPSJNNCA0aDUuM2EyLjcgMi43IDAgMCAwIDUuNCAwSDIwdjE2SDR6Ii8+PHRleHQgeD0iMTIiIHk9IjE2IiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjZmZmZmZmIiBmb250LWZhbWlseT0idWktc2Fucy1zZXJpZixBcmlhbCxzYW5zLXNlcmlmIiBmb250LXNpemU9IjcuNSIgZm9udC13ZWlnaHQ9IjgwMCI+V0E8L3RleHQ+PC9zdmc+"},{"key":"webrtc","label":"WebRTC Stack","colorHex":"#f43f5e","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"9.2\" cy=\"9.2\" r=\"3.2\" fill=\"none\" stroke=\"#f43f5e\" stroke-width=\"2\"/\u003e\u003ccircle cx=\"14.8\" cy=\"9.2\" r=\"3.2\" fill=\"none\" stroke=\"#f59e0b\" stroke-width=\"2\"/\u003e\u003ccircle cx=\"12\" cy=\"14.6\" r=\"3.2\" fill=\"none\" stroke=\"#22c55e\" stroke-width=\"2\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSI5LjIiIGN5PSI5LjIiIHI9IjMuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZjQzZjVlIiBzdHJva2Utd2lkdGg9IjIiLz48Y2lyY2xlIGN4PSIxNC44IiBjeT0iOS4yIiByPSIzLjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2Y1OWUwYiIgc3Ryb2tlLXdpZHRoPSIyIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSIxNC42IiByPSIzLjIiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzIyYzU1ZSIgc3Ryb2tlLXdpZHRoPSIyIi8+PC9zdmc+"},{"key":"websocket","label":"WebSocket Secure","colorHex":"#2dd4bf","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"9\" fill=\"#042f2e\" stroke=\"#2dd4bf\" stroke-width=\"1.6\"/\u003e\u003cpath fill=\"none\" stroke=\"#5eead4\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" d=\"M7 9.5h9l-2.5-2.5M17 14.5H8l2.5 2.5\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSI5IiBmaWxsPSIjMDQyZjJlIiBzdHJva2U9IiMyZGQ0YmYiIHN0cm9rZS13aWR0aD0iMS42Ii8+PHBhdGggZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNWVlYWQ0IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBkPSJNNyA5LjVoOWwtMi41LTIuNU0xNyAxNC41SDhsMi41IDIuNSIvPjwvc3ZnPg=="},{"key":"wifi","label":"Wi-Fi 6 (802.11ax)","colorHex":"#38bdf8","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003cpath fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2\" stroke-linecap=\"round\" d=\"M3 9.5a13 13 0 0 1 18 0M6.2 13a8.5 8.5 0 0 1 11.6 0M9.5 16.5a4 4 0 0 1 5 0\"/\u003e\u003ccircle cx=\"12\" cy=\"19.5\" r=\"1.6\" fill=\"#38bdf8\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSJub25lIiBzdHJva2U9IiMzOGJkZjgiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBkPSJNMyA5LjVhMTMgMTMgMCAwIDEgMTggME02LjIgMTNhOC41IDguNSAwIDAgMSAxMS42IDBNOS41IDE2LjVhNCA0IDAgMCAxIDUgMCIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTkuNSIgcj0iMS42IiBmaWxsPSIjMzhiZGY4Ii8+PC9zdmc+"},{"key":"wireguard","label":"Tailscale / WireGuard","colorHex":"#64748b","kind":"svg","svgMarkup":"\u003csvg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" width=\"24\" height=\"24\"\u003e\u003ccircle cx=\"6.5\" cy=\"6.5\" r=\"1.8\" fill=\"#94a3b8\"/\u003e\u003ccircle cx=\"12\" cy=\"6.5\" r=\"1.8\" fill=\"#94a3b8\"/\u003e\u003ccircle cx=\"17.5\" cy=\"6.5\" r=\"1.8\" fill=\"#94a3b8\"/\u003e\u003ccircle cx=\"6.5\" cy=\"12\" r=\"1.8\" fill=\"#f8fafc\"/\u003e\u003ccircle cx=\"12\" cy=\"12\" r=\"1.8\" fill=\"#f8fafc\"/\u003e\u003ccircle cx=\"17.5\" cy=\"12\" r=\"1.8\" fill=\"#f8fafc\"/\u003e\u003ccircle cx=\"6.5\" cy=\"17.5\" r=\"1.8\" fill=\"#94a3b8\"/\u003e\u003ccircle cx=\"12\" cy=\"17.5\" r=\"1.8\" fill=\"#f8fafc\"/\u003e\u003ccircle cx=\"17.5\" cy=\"17.5\" r=\"1.8\" fill=\"#94a3b8\"/\u003e\u003c/svg\u003e","dataUri":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSI2LjUiIGN5PSI2LjUiIHI9IjEuOCIgZmlsbD0iIzk0YTNiOCIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iNi41IiByPSIxLjgiIGZpbGw9IiM5NGEzYjgiLz48Y2lyY2xlIGN4PSIxNy41IiBjeT0iNi41IiByPSIxLjgiIGZpbGw9IiM5NGEzYjgiLz48Y2lyY2xlIGN4PSI2LjUiIGN5PSIxMiIgcj0iMS44IiBmaWxsPSIjZjhmYWZjIi8+PGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMS44IiBmaWxsPSIjZjhmYWZjIi8+PGNpcmNsZSBjeD0iMTcuNSIgY3k9IjEyIiByPSIxLjgiIGZpbGw9IiNmOGZhZmMiLz48Y2lyY2xlIGN4PSI2LjUiIGN5PSIxNy41IiByPSIxLjgiIGZpbGw9IiM5NGEzYjgiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjE3LjUiIHI9IjEuOCIgZmlsbD0iI2Y4ZmFmYyIvPjxjaXJjbGUgY3g9IjE3LjUiIGN5PSIxNy41IiByPSIxLjgiIGZpbGw9IiM5NGEzYjgiLz48L3N2Zz4="}],"verifiedFrontier":{"x":46,"y":58,"z":54},"builtHorizon":{"x":76,"y":77,"z":93},"sqlSnippets":{"schema":"\nPRAGMA journal_mode = DELETE;\nPRAGMA foreign_keys = ON;\n\nCREATE TABLE meta (\n\tkey   TEXT PRIMARY KEY,\n\tvalue TEXT NOT NULL\n);\n\nCREATE TABLE tech_logos (\n\tkey        TEXT PRIMARY KEY,\n\tlabel      TEXT NOT NULL,\n\tcolor_hex  TEXT NOT NULL,\n\tkind       TEXT NOT NULL CHECK (kind IN ('png', 'svg')),\n\tsvg_markup TEXT NOT NULL,\n\tdata_uri   TEXT NOT NULL\n);\n\nCREATE TABLE axes (\n\tcode        TEXT PRIMARY KEY CHECK (code IN ('X', 'Y', 'Z')),\n\tname        TEXT NOT NULL,\n\tzero_label  TEXT NOT NULL,\n\tapex_label  TEXT NOT NULL,\n\tdescription TEXT NOT NULL\n);\n\nCREATE TABLE milestones (\n\tid           TEXT PRIMARY KEY,\n\taxis         TEXT NOT NULL CHECK (axis IN ('X', 'Y', 'Z', 'XYZ')),\n\tsort_order   INTEGER NOT NULL,\n\tpct          REAL NOT NULL CHECK (pct \u003e= 0 AND pct \u003c= 100),\n\tx            REAL NOT NULL CHECK (x \u003e= 0 AND x \u003c= 100),\n\ty            REAL NOT NULL CHECK (y \u003e= 0 AND y \u003c= 100),\n\tz            REAL NOT NULL CHECK (z \u003e= 0 AND z \u003c= 100),\n\tname         TEXT NOT NULL,\n\tshort_label  TEXT NOT NULL,\n\tcategory     TEXT NOT NULL,\n\tstatus       TEXT NOT NULL CHECK (status IN ('native_verified', 'implemented', 'partial', 'planned')),\n\tpackage      TEXT NOT NULL,\n\tspec_or_mime TEXT NOT NULL,\n\tevidence     TEXT NOT NULL,\n\tnotes        TEXT NOT NULL,\n\tlogo_key     TEXT NOT NULL REFERENCES tech_logos(key)\n);\n\nCREATE TABLE dependencies (\n\tid       INTEGER PRIMARY KEY AUTOINCREMENT,\n\tfrom_id  TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,\n\tto_id    TEXT NOT NULL REFERENCES milestones(id) ON DELETE CASCADE,\n\trelation TEXT NOT NULL CHECK (relation IN ('requires', 'enables', 'progression'))\n);\n\nCREATE TABLE excluded_protocols (\n\tid          TEXT PRIMARY KEY,\n\tname        TEXT NOT NULL,\n\tcategory    TEXT NOT NULL,\n\trisk        TEXT NOT NULL,\n\treplacement TEXT NOT NULL,\n\tlogo_key    TEXT NOT NULL REFERENCES tech_logos(key),\n\tsort_order  INTEGER NOT NULL\n);\n\nCREATE INDEX idx_milestones_axis_order ON milestones (axis, sort_order);\nCREATE INDEX idx_dependencies_from_to ON dependencies (from_id, to_id);\n\nCREATE VIEW v_axis_summary AS\nSELECT\n\taxis,\n\tCOUNT(*) AS total_count,\n\tSUM(CASE WHEN status = 'native_verified' THEN 1 ELSE 0 END) AS verified_count,\n\tSUM(CASE WHEN status = 'implemented' THEN 1 ELSE 0 END) AS implemented_count,\n\tSUM(CASE WHEN status = 'partial' THEN 1 ELSE 0 END) AS partial_count,\n\tSUM(CASE WHEN status = 'planned' THEN 1 ELSE 0 END) AS planned_count,\n\tROUND(COALESCE(MAX(CASE WHEN status = 'native_verified' THEN pct END), 0), 1) AS verified_pct,\n\tROUND(COALESCE(MAX(CASE WHEN status IN ('native_verified', 'implemented', 'partial') THEN pct END), 0), 1) AS built_pct\nFROM milestones\nWHERE axis IN ('X', 'Y', 'Z')\nGROUP BY axis\nORDER BY axis;\n\nCREATE VIEW v_opengl_nodes AS\nSELECT\n\tid,\n\taxis,\n\tsort_order,\n\tpct,\n\tx,\n\ty,\n\tz,\n\tname,\n\tshort_label,\n\tcategory,\n\tstatus,\n\tpackage,\n\tspec_or_mime,\n\tevidence,\n\tnotes,\n\tlogo_key,\n\tCASE status\n\t\tWHEN 'native_verified' THEN 0.24\n\t\tWHEN 'implemented'     THEN 0.18\n\t\tWHEN 'partial'         THEN 0.88\n\t\tELSE 0.45\n\tEND AS r,\n\tCASE status\n\t\tWHEN 'native_verified' THEN 0.86\n\t\tWHEN 'implemented'     THEN 0.72\n\t\tWHEN 'partial'         THEN 0.68\n\t\tELSE 0.50\n\tEND AS g,\n\tCASE status\n\t\tWHEN 'native_verified' THEN 0.58\n\t\tWHEN 'implemented'     THEN 0.96\n\t\tWHEN 'partial'         THEN 0.28\n\t\tELSE 0.62\n\tEND AS b\nFROM milestones\nUNION ALL\nSELECT\n\tid,\n\t'EXCLUDED' AS axis,\n\tsort_order,\n\t0.0 AS pct,\n\tROUND(8.0 + (sort_order - 1) * 12.2, 2) AS x,\n\t-14.0 AS y,\n\t0.0 AS z,\n\tname || ' (EXCLUDED)' AS name,\n\tname AS short_label,\n\tcategory,\n\t'excluded_insecure' AS status,\n\t'deliberately omitted' AS package,\n\trisk AS spec_or_mime,\n\t'Replaced by ' || replacement AS evidence,\n\t'Insecure protocol excluded from GoDeep Y-axis: ' || risk AS notes,\n\tlogo_key,\n\t0.94 AS r,\n\t0.32 AS g,\n\t0.38 AS b\nFROM excluded_protocols;\n\nCREATE VIEW v_opengl_edges AS\nSELECT\n\td.id,\n\td.from_id,\n\td.to_id,\n\td.relation,\n\tf.axis AS from_axis,\n\tt.axis AS to_axis,\n\tf.x AS x1,\n\tf.y AS y1,\n\tf.z AS z1,\n\tt.x AS x2,\n\tt.y AS y2,\n\tt.z AS z2\nFROM dependencies d\nJOIN milestones f ON f.id = d.from_id\nJOIN milestones t ON t.id = d.to_id\nORDER BY d.id;\n","nodesQuery":"SELECT id, axis, sort_order, pct, x, y, z, name, short_label, category, status, package, spec_or_mime, evidence, notes, logo_key, r, g, b FROM v_opengl_nodes ORDER BY CASE axis WHEN 'Z' THEN 1 WHEN 'Y' THEN 2 WHEN 'X' THEN 3 WHEN 'XYZ' THEN 4 ELSE 5 END, sort_order","edgesQuery":"SELECT id, from_id, to_id, relation, from_axis, to_axis, x1, y1, z1, x2, y2, z2 FROM v_opengl_edges ORDER BY id","summaryView":"SELECT axis, total_count, verified_count, implemented_count, partial_count, planned_count, verified_pct, built_pct FROM v_axis_summary ORDER BY axis"}};
+
+(function () {
+  let MODEL = SQLITE_MODEL;
+  let gl = null;
+  let useWebGL = false;
+  let progSolid = null;
+  let progLine = null;
+  let octaBuffers = null;
+  const logoMap = {};
+  const logoImages = {};
+
+  const glCanvas = document.getElementById('glCanvas');
+  const overlay = document.getElementById('overlayCanvas');
+  const ctx2d = overlay.getContext('2d');
+  const compassCanvas = document.getElementById('compassCanvas');
+  const compassCtx = compassCanvas.getContext('2d');
+  const tooltip = document.getElementById('tooltip');
+
+  const DEFAULT_CAM = { yaw: -128, pitch: 22, radius: 250, target: { x: 48, y: 48, z: 48 } };
+  const state = {
+    yaw: DEFAULT_CAM.yaw,
+    pitch: DEFAULT_CAM.pitch,
+    radius: DEFAULT_CAM.radius,
+    target: { x: DEFAULT_CAM.target.x, y: DEFAULT_CAM.target.y, z: DEFAULT_CAM.target.z },
+    autoOrbit: false,
+    dragging: false,
+    panning: false,
+    lastX: 0,
+    lastY: 0,
+    showZDeps: true,
+    showXYDeps: false,
+    showCross: false,
+    showExcluded: true,
+    showFrontier: true,
+    labelDensity: 'clean',
+    statusFilter: 'all',
+    selectedId: 'v05_current_frontier',
+    hoveredId: null,
+    search: '',
+    projectedNodes: [],
+    lastMVP: null,
+    animId: 0,
+  };
+
+  function indexLogos() {
+    for (const lg of (MODEL.logos || [])) {
+      logoMap[lg.key] = lg;
+      if (!logoImages[lg.key] && lg.dataUri) {
+        const img = new Image();
+        img.onload = () => draw();
+        img.src = lg.dataUri;
+        logoImages[lg.key] = img;
+      }
+    }
+    const hdr = document.getElementById('headerLogo');
+    if (logoMap.godeep && logoMap.godeep.dataUri) {
+      hdr.src = logoMap.godeep.dataUri;
+      hdr.classList.remove('hidden');
+    }
+  }
+
+  if (window.location && window.location.protocol && window.location.protocol.startsWith('http')) {
+    const btn = document.getElementById('reloadSqliteBtn');
+    btn.classList.remove('hidden');
+    btn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/model');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        MODEL = await res.json();
+        indexLogos();
+        initUI();
+        draw();
+      } catch (err) {
+        alert('SQLite reload error: ' + err.message);
+      }
+    });
+  }
+
+  // --- Matrix Math (Column-Major 4x4 matching OpenGL, Z-UP) ---
+  function mat4Mul(a, b) {
+    const out = new Float32Array(16);
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        let s = 0;
+        for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+        out[c * 4 + r] = s;
+      }
+    }
+    return out;
+  }
+
+  function mat4Perspective(fovyDeg, aspect, near, far) {
+    const f = 1 / Math.tan((fovyDeg * Math.PI / 180) / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / Math.max(aspect, 0.01), 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0,
+    ]);
+  }
+
+  function mat4LookAt(eye, ctr, up) {
+    let fx = ctr.x - eye.x, fy = ctr.y - eye.y, fz = ctr.z - eye.z;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fx /= fl; fy /= fl; fz /= fl;
+    let sx = fy * up.z - fz * up.y, sy = fz * up.x - fx * up.z, sz = fx * up.y - fy * up.x;
+    const sl = Math.hypot(sx, sy, sz) || 1;
+    sx /= sl; sy /= sl; sz /= sl;
+    const ux = sy * fz - sz * fy, uy = sz * fx - sx * fz, uz = sx * fy - sy * fx;
+    return new Float32Array([
+      sx, ux, -fx, 0,
+      sy, uy, -fy, 0,
+      sz, uz, -fz, 0,
+      -(sx * eye.x + sy * eye.y + sz * eye.z),
+      -(ux * eye.x + uy * eye.y + uz * eye.z),
+      (fx * eye.x + fy * eye.y + fz * eye.z),
+      1,
+    ]);
+  }
+
+  function mat4ModelTransform(tx, ty, tz, scale) {
+    return new Float32Array([
+      scale, 0, 0, 0,
+      0, scale, 0, 0,
+      0, 0, scale, 0,
+      tx, ty, tz, 1,
+    ]);
+  }
+
+  function project(mvp, p, w, h) {
+    const x = mvp[0] * p.x + mvp[4] * p.y + mvp[8] * p.z + mvp[12];
+    const y = mvp[1] * p.x + mvp[5] * p.y + mvp[9] * p.z + mvp[13];
+    const z = mvp[2] * p.x + mvp[6] * p.y + mvp[10] * p.z + mvp[14];
+    const cw = mvp[3] * p.x + mvp[7] * p.y + mvp[11] * p.z + mvp[15];
+    if (cw <= 1e-5) return null;
+    const nx = x / cw, ny = y / cw, nz = z / cw;
+    return {
+      sx: (nx * 0.5 + 0.5) * w,
+      sy: (1 - (ny * 0.5 + 0.5)) * h,
+      nz,
+    };
+  }
+
+  function edgeControlPoint(e) {
+    const mx = (e.x1 + e.x2) * 0.5;
+    const my = (e.y1 + e.y2) * 0.5;
+    const mz = (e.z1 + e.z2) * 0.5;
+    if (e.fromAxis === 'Z' && e.toAxis === 'Z') {
+      const arch = Math.max(4.5, Math.abs(e.z2 - e.z1) * 0.30);
+      return { x: mx - arch * 0.75, y: my - arch * 0.75, z: mz };
+    }
+    if (e.fromAxis === 'Y' && e.toAxis === 'Y') {
+      const arch = Math.max(4.5, Math.abs(e.y2 - e.y1) * 0.28);
+      return { x: mx - arch * 0.55, y: my, z: mz + arch * 0.80 };
+    }
+    if (e.fromAxis === 'X' && e.toAxis === 'X') {
+      const arch = Math.max(4.5, Math.abs(e.x2 - e.x1) * 0.28);
+      return { x: mx, y: my - arch * 0.65, z: mz + arch * 0.70 };
+    }
+    if (e.relation === 'enables') {
+      return { x: mx, y: my, z: mz + 10.0 };
+    }
+    return { x: mx, y: my, z: mz };
+  }
+
+  function quadBezier3D(p0, p1, p2, t) {
+    const u = 1 - t;
+    return {
+      x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+      y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
+      z: u * u * p0.z + 2 * u * t * p1.z + t * t * p2.z,
+    };
+  }
+
+  // --- Smooth Camera Flight ---
+  function flyTo(opts) {
+    if (state.animId) cancelAnimationFrame(state.animId);
+    const start = {
+      yaw: state.yaw,
+      pitch: state.pitch,
+      radius: state.radius,
+      tx: state.target.x,
+      ty: state.target.y,
+      tz: state.target.z,
+    };
+    const end = {
+      yaw: opts.yaw !== undefined ? opts.yaw : start.yaw,
+      pitch: opts.pitch !== undefined ? opts.pitch : start.pitch,
+      radius: opts.radius !== undefined ? opts.radius : start.radius,
+      tx: opts.target ? opts.target.x : start.tx,
+      ty: opts.target ? opts.target.y : start.ty,
+      tz: opts.target ? opts.target.z : start.tz,
+    };
+    // Shortest angular path for yaw
+    let dy = ((end.yaw - start.yaw + 540) % 360) - 180;
+    const t0 = performance.now();
+    const dur = 340;
+    function step(now) {
+      const k = Math.min(1, (now - t0) / dur);
+      const ease = 1 - Math.pow(1 - k, 3);
+      state.yaw = start.yaw + dy * ease;
+      state.pitch = start.pitch + (end.pitch - start.pitch) * ease;
+      state.radius = start.radius + (end.radius - start.radius) * ease;
+      state.target.x = start.tx + (end.tx - start.tx) * ease;
+      state.target.y = start.ty + (end.ty - start.ty) * ease;
+      state.target.z = start.tz + (end.tz - start.tz) * ease;
+      draw();
+      if (k < 1) state.animId = requestAnimationFrame(step);
+      else state.animId = 0;
+    }
+    state.animId = requestAnimationFrame(step);
+  }
+
+  function applyPreset(name) {
+    document.querySelectorAll('.preset-btn').forEach(b => {
+      b.classList.toggle('pill-active', b.dataset.preset === name);
+    });
+    switch (name) {
+      case 'iso': flyTo(DEFAULT_CAM); break;
+      case 'zx': flyTo({ yaw: -90, pitch: 8, radius: 230, target: { x: 48, y: 48, z: 48 } }); break;
+      case 'zy': flyTo({ yaw: 0, pitch: 8, radius: 230, target: { x: 48, y: 48, z: 48 } }); break;
+      case 'xy': flyTo({ yaw: -90, pitch: 86, radius: 230, target: { x: 48, y: 48, z: 48 } }); break;
+      case 'apex': flyTo({ yaw: -132, pitch: 20, radius: 165, target: { x: 74, y: 74, z: 74 } }); break;
+    }
+  }
+
+  // --- WebGL Setup ---
+  function initWebGL() {
+    gl = glCanvas.getContext('webgl', { antialias: true, alpha: true }) ||
+         glCanvas.getContext('experimental-webgl', { antialias: true, alpha: true });
+    const badge = document.getElementById('glBadge');
+    if (!gl) {
+      badge.textContent = '2D Projected Fallback';
+      useWebGL = false;
+      return;
+    }
+    useWebGL = true;
+    badge.textContent = 'WebGL (OpenGL ES 2.0)';
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    }
+    function link(vsSrc, fsSrc) {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    progSolid = link(
+      'attribute vec3 aPos; attribute vec3 aNorm; uniform mat4 uMVP; varying vec3 vNorm; void main(){ vNorm = aNorm; gl_Position = uMVP * vec4(aPos, 1.0); }',
+      'precision mediump float; uniform vec4 uColor; varying vec3 vNorm; void main(){ vec3 n = normalize(vNorm); vec3 l = normalize(vec3(0.45, 0.55, 0.85)); float diff = max(dot(n, l), 0.0) * 0.65 + 0.35; gl_FragColor = vec4(uColor.rgb * diff, uColor.a); }'
+    );
+    progLine = link(
+      'attribute vec3 aPos; attribute vec4 aCol; uniform mat4 uMVP; varying vec4 vCol; void main(){ vCol = aCol; gl_Position = uMVP * vec4(aPos, 1.0); }',
+      'precision mediump float; varying vec4 vCol; void main(){ gl_FragColor = vCol; }'
+    );
+
+    // Z-UP octahedron
+    const top = [0, 0, 1], bot = [0, 0, -1], px = [1, 0, 0], nx = [-1, 0, 0], py = [0, 1, 0], ny = [0, -1, 0];
+    const tris = [
+      [top, ny, px], [top, px, py], [top, py, nx], [top, nx, ny],
+      [bot, px, ny], [bot, py, px], [bot, nx, py], [bot, ny, nx],
+    ];
+    const pos = [], norm = [];
+    for (const [a, b, c] of tris) {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      let nxv = uy * vz - uz * vy, nyv = uz * vx - ux * vz, nzv = ux * vy - uy * vx;
+      const nl = Math.hypot(nxv, nyv, nzv) || 1;
+      nxv /= nl; nyv /= nl; nzv /= nl;
+      for (const p of [a, b, c]) {
+        pos.push(p[0], p[1], p[2]);
+        norm.push(nxv, nyv, nzv);
+      }
+    }
+    const posBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+
+    const normBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norm), gl.STATIC_DRAW);
+
+    // Translucent unit box [0..1]^3
+    const bPos = new Float32Array([
+      0,0,1, 1,0,1, 1,1,1,  0,0,1, 1,1,1, 0,1,1,
+      1,0,0, 1,1,0, 1,1,1,  1,0,0, 1,1,1, 1,0,1,
+      0,1,0, 1,1,0, 1,1,1,  0,1,0, 1,1,1, 0,1,1,
+      0,0,0, 1,0,0, 1,0,1,  0,0,0, 1,0,1, 0,0,1,
+      0,0,0, 0,0,1, 0,1,1,  0,0,0, 0,1,1, 0,1,0,
+    ]);
+    const bNorm = new Float32Array([
+      0,0,1, 0,0,1, 0,0,1,  0,0,1, 0,0,1, 0,0,1,
+      1,0,0, 1,0,0, 1,0,0,  1,0,0, 1,0,0, 1,0,0,
+      0,1,0, 0,1,0, 0,1,0,  0,1,0, 0,1,0, 0,1,0,
+      0,-1,0,0,-1,0,0,-1,0, 0,-1,0,0,-1,0,0,-1,0,
+      -1,0,0,-1,0,0,-1,0,0, -1,0,0,-1,0,0,-1,0,0,
+    ]);
+    const boxPosBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, boxPosBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, bPos, gl.STATIC_DRAW);
+    const boxNormBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, boxNormBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, bNorm, gl.STATIC_DRAW);
+
+    const lineBuf = gl.createBuffer();
+    octaBuffers = { posBuf, normBuf, count: 24, boxPosBuf, boxNormBuf, boxCount: 30, lineBuf };
+  }
+
+  function themeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const isLight = document.documentElement.classList.contains('light');
+    return {
+      isLight,
+      bg: isLight ? [0.96, 0.97, 0.99, 1] : [0.06, 0.07, 0.11, 1],
+      grid: isLight ? [0.72, 0.76, 0.85, 0.55] : [0.20, 0.25, 0.37, 0.55],
+      cube: isLight ? [0.56, 0.62, 0.74, 0.45] : [0.28, 0.34, 0.49, 0.48],
+      text: (cs.getPropertyValue('--foreground') || (isLight ? '#111827' : '#eef2ff')).trim(),
+      muted: (cs.getPropertyValue('--muted-foreground') || (isLight ? '#4b5563' : '#9aa5c4')).trim(),
+      pillBg: isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15,18,28,0.90)',
+      pillBorder: isLight ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.65)',
+    };
+  }
+
+  function nodeVisible(n) {
+    if (n.axis === 'EXCLUDED') return state.showExcluded;
+    if (state.statusFilter !== 'all' && n.status !== state.statusFilter) return false;
+    return true;
+  }
+
+  function isFocusedEdge(e) {
+    const focusId = state.hoveredId || state.selectedId;
+    return focusId && (e.fromId === focusId || e.toId === focusId);
+  }
+
+  function edgeVisible(e) {
+    if (e.relation === 'progression') return true;
+    if (isFocusedEdge(e)) return true; // always reveal full dependency chain of selected/hovered node
+    if (e.relation === 'enables') return state.showCross;
+    if (e.fromAxis === 'Z' && e.toAxis === 'Z') return state.showZDeps;
+    if ((e.fromAxis === 'X' && e.toAxis === 'X') || (e.fromAxis === 'Y' && e.toAxis === 'Y')) return state.showXYDeps;
+    return state.showCross;
+  }
+
+  function buildLineData(tc) {
+    const verts = [];
+    const cols = [];
+    function seg(x1, y1, z1, x2, y2, z2, c) {
+      verts.push(x1, y1, z1, x2, y2, z2);
+      cols.push(c[0], c[1], c[2], c[3], c[0], c[1], c[2], c[3]);
+    }
+    // Z-UP floor grid on X-Y plane (Z = 0)
+    for (let i = 0; i <= 100; i += 20) {
+      seg(i, 0, 0, i, 100, 0, tc.grid);
+      seg(0, i, 0, 100, i, 0, tc.grid);
+    }
+    // Outer cube edges
+    const cube = [
+      [0,0,100, 100,0,100], [100,0,100, 100,100,100], [100,100,100, 0,100,100], [0,100,100, 0,0,100],
+      [100,0,0, 100,0,100], [100,100,0, 100,100,100], [0,100,0, 0,100,100],
+    ];
+    for (const c of cube) seg(c[0], c[1], c[2], c[3], c[4], c[5], tc.cube);
+
+    // Axes X (cyan), Y (violet), Z (emerald)
+    seg(0, 0, 0, 106, 0, 0, [0.16, 0.78, 0.96, 1]);
+    seg(0, 0, 0, 0, 106, 0, [0.68, 0.46, 0.98, 1]);
+    seg(0, 0, 0, 0, 0, 106, [0.24, 0.86, 0.58, 1]);
+
+    // Excluded insecure zone line at Y = -14, Z = 0
+    if (state.showExcluded) {
+      seg(0, -14, 0, 100, -14, 0, [0.94, 0.32, 0.38, 0.75]);
+      seg(0, 0, 0, 0, -14, 0, [0.94, 0.32, 0.38, 0.55]);
+    }
+
+    // Verified Frontier wireframe
+    if (state.showFrontier && MODEL.verifiedFrontier) {
+      const fx = MODEL.verifiedFrontier.x, fy = MODEL.verifiedFrontier.y, fz = MODEL.verifiedFrontier.z;
+      const fc = [0.24, 0.86, 0.58, 0.85];
+      const fbox = [
+        [0,0,0, fx,0,0], [fx,0,0, fx,fy,0], [fx,fy,0, 0,fy,0], [0,fy,0, 0,0,0],
+        [0,0,fz, fx,0,fz], [fx,0,fz, fx,fy,fz], [fx,fy,fz, 0,fy,fz], [0,fy,fz, 0,0,fz],
+        [0,0,0, 0,0,fz], [fx,0,0, fx,0,fz], [fx,fy,0, fx,fy,fz], [0,fy,0, 0,fy,fz],
+      ];
+      for (const b of fbox) seg(b[0], b[1], b[2], b[3], b[4], b[5], fc);
+    }
+
+    // Curved 3D Bézier edges from SQLite v_opengl_edges
+    for (const e of MODEL.edges) {
+      if (!edgeVisible(e)) continue;
+      let c = [0.35, 0.72, 0.95, 0.40];
+      if (e.relation === 'progression') c = [0.98, 0.78, 0.25, 0.98];
+      else if (e.fromAxis === 'Z' && e.toAxis === 'Z') c = [0.24, 0.86, 0.58, 0.75];
+      else if (e.fromAxis === 'Y' && e.toAxis === 'Y') c = [0.68, 0.46, 0.98, 0.75];
+      else if (e.fromAxis === 'X' && e.toAxis === 'X') c = [0.16, 0.78, 0.96, 0.75];
+      if (isFocusedEdge(e)) {
+        c = [1.0, 0.88, 0.30, 1.0];
+      }
+      const p0 = { x: e.x1, y: e.y1, z: e.z1 };
+      const p1 = edgeControlPoint(e);
+      const p2 = { x: e.x2, y: e.y2, z: e.z2 };
+      const segs = 10;
+      let prev = p0;
+      for (let i = 1; i <= segs; i++) {
+        const cur = quadBezier3D(p0, p1, p2, i / segs);
+        seg(prev.x, prev.y, prev.z, cur.x, cur.y, cur.z, c);
+        prev = cur;
+      }
+    }
+
+    return { verts: new Float32Array(verts), cols: new Float32Array(cols), count: verts.length / 3 };
+  }
+
+  function resizeCanvases() {
+    const wrap = document.getElementById('canvasWrap');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(300, wrap.clientWidth);
+    const h = Math.max(340, wrap.clientHeight);
+    if (glCanvas.width !== Math.floor(w * dpr) || glCanvas.height !== Math.floor(h * dpr)) {
+      glCanvas.width = Math.floor(w * dpr);
+      glCanvas.height = Math.floor(h * dpr);
+      overlay.width = Math.floor(w * dpr);
+      overlay.height = Math.floor(h * dpr);
+    }
+    return { w, h, dpr };
+  }
+
+  function drawCompass(viewMat) {
+    const cw = compassCanvas.width, ch = compassCanvas.height;
+    const cx = cw / 2, cy = ch / 2;
+    const tc = themeColors();
+    compassCtx.clearRect(0, 0, cw, ch);
+
+    const axes = [
+      { label: 'X', vx: viewMat[0], vy: viewMat[1], vz: viewMat[2], col: '#29c7f5' },
+      { label: 'Y', vx: viewMat[4], vy: viewMat[5], vz: viewMat[6], col: '#ae75fa' },
+      { label: 'Z', vx: viewMat[8], vy: viewMat[9], vz: viewMat[10], col: '#3ddc94' },
+    ];
+    axes.sort((a, b) => a.vz - b.vz);
+    for (const a of axes) {
+      const ex = cx + a.vx * 26;
+      const ey = cy - a.vy * 26;
+      compassCtx.strokeStyle = a.col;
+      compassCtx.lineWidth = 2.4;
+      compassCtx.beginPath();
+      compassCtx.moveTo(cx, cy);
+      compassCtx.lineTo(ex, ey);
+      compassCtx.stroke();
+      compassCtx.fillStyle = a.col;
+      compassCtx.beginPath();
+      compassCtx.arc(ex, ey, 8, 0, Math.PI * 2);
+      compassCtx.fill();
+      compassCtx.fillStyle = tc.isLight ? '#ffffff' : '#0b0e16';
+      compassCtx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+      compassCtx.textAlign = 'center';
+      compassCtx.textBaseline = 'middle';
+      compassCtx.fillText(a.label, ex, ey + 0.5);
+    }
+    compassCtx.textAlign = 'left';
+    compassCtx.textBaseline = 'alphabetic';
+  }
+
+  function draw() {
+    const { w, h, dpr } = resizeCanvases();
+    const tc = themeColors();
+
+    const yawR = state.yaw * Math.PI / 180;
+    const pitchR = state.pitch * Math.PI / 180;
+    const cp = Math.cos(pitchR);
+    const eye = {
+      x: state.target.x + state.radius * cp * Math.cos(yawR),
+      y: state.target.y + state.radius * cp * Math.sin(yawR),
+      z: state.target.z + state.radius * Math.sin(pitchR),
+    };
+    const proj = mat4Perspective(42, w / h, 1, 900);
+    const view = mat4LookAt(eye, state.target, { x: 0, y: 0, z: 1 });
+    const vp = mat4Mul(proj, view);
+    state.lastMVP = vp;
+
+    drawCompass(view);
+
+    if (useWebGL && gl) {
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      gl.clearColor(tc.bg[0], tc.bg[1], tc.bg[2], tc.bg[3]);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      // 1. Draw lines (grid, cube, axes, curved Bézier edges)
+      const ld = buildLineData(tc);
+      gl.useProgram(progLine);
+      gl.uniformMatrix4fv(gl.getUniformLocation(progLine, 'uMVP'), false, vp);
+
+      const posLocL = gl.getAttribLocation(progLine, 'aPos');
+      const colLocL = gl.getAttribLocation(progLine, 'aCol');
+      const interleaved = new Float32Array(ld.count * 7);
+      for (let i = 0; i < ld.count; i++) {
+        interleaved[i * 7 + 0] = ld.verts[i * 3 + 0];
+        interleaved[i * 7 + 1] = ld.verts[i * 3 + 1];
+        interleaved[i * 7 + 2] = ld.verts[i * 3 + 2];
+        interleaved[i * 7 + 3] = ld.cols[i * 4 + 0];
+        interleaved[i * 7 + 4] = ld.cols[i * 4 + 1];
+        interleaved[i * 7 + 5] = ld.cols[i * 4 + 2];
+        interleaved[i * 7 + 6] = ld.cols[i * 4 + 3];
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, octaBuffers.lineBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(posLocL);
+      gl.vertexAttribPointer(posLocL, 3, gl.FLOAT, false, 28, 0);
+      gl.enableVertexAttribArray(colLocL);
+      gl.vertexAttribPointer(colLocL, 4, gl.FLOAT, false, 28, 12);
+      gl.drawArrays(gl.LINES, 0, ld.count);
+
+      // 2. Draw 3D milestone octahedra underneath logo badges
+      gl.useProgram(progSolid);
+      const posLocS = gl.getAttribLocation(progSolid, 'aPos');
+      const normLocS = gl.getAttribLocation(progSolid, 'aNorm');
+      const mvpLocS = gl.getUniformLocation(progSolid, 'uMVP');
+      const colLocS = gl.getUniformLocation(progSolid, 'uColor');
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, octaBuffers.posBuf);
+      gl.enableVertexAttribArray(posLocS);
+      gl.vertexAttribPointer(posLocS, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, octaBuffers.normBuf);
+      gl.enableVertexAttribArray(normLocS);
+      gl.vertexAttribPointer(normLocS, 3, gl.FLOAT, false, 0, 0);
+
+      for (const n of MODEL.milestones) {
+        if (!nodeVisible(n)) continue;
+        let s = n.axis === 'XYZ' ? 2.4 : 1.5;
+        if (n.id === state.selectedId || n.id === state.hoveredId) s *= 1.35;
+        const mvp = mat4Mul(vp, mat4ModelTransform(n.x, n.y, n.z, s));
+        gl.uniformMatrix4fv(mvpLocS, false, mvp);
+        gl.uniform4f(colLocS, n.r, n.g, n.b, 0.85);
+        gl.drawArrays(gl.TRIANGLES, 0, octaBuffers.count);
+      }
+
+      // 3. Draw translucent frontier box
+      if (state.showFrontier && MODEL.verifiedFrontier) {
+        const f = MODEL.verifiedFrontier;
+        const boxM = new Float32Array([
+          f.x, 0, 0, 0,
+          0, f.y, 0, 0,
+          0, 0, f.z, 0,
+          0, 0, 0, 1,
+        ]);
+        gl.depthMask(false);
+        gl.bindBuffer(gl.ARRAY_BUFFER, octaBuffers.boxPosBuf);
+        gl.vertexAttribPointer(posLocS, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, octaBuffers.boxNormBuf);
+        gl.vertexAttribPointer(normLocS, 3, gl.FLOAT, false, 0, 0);
+        gl.uniformMatrix4fv(mvpLocS, false, mat4Mul(vp, boxM));
+        gl.uniform4f(colLocS, 0.24, 0.86, 0.58, 0.11);
+        gl.drawArrays(gl.TRIANGLES, 0, octaBuffers.boxCount);
+        gl.depthMask(true);
+      }
+    }
+
+    // 4. 2D Projected Overlay: Arrowheads, Tech Logo Badges & Crisp Pill Labels
+    ctx2d.save();
+    ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx2d.clearRect(0, 0, w, h);
+
+    if (!useWebGL) {
+      ctx2d.fillStyle = tc.isLight ? '#f5f7fb' : '#0f121c';
+      ctx2d.fillRect(0, 0, w, h);
+    }
+
+    // Arrowheads at end of curved Bézier edges
+    for (const e of MODEL.edges) {
+      if (!edgeVisible(e)) continue;
+      if (e.relation !== 'requires' && e.relation !== 'progression') continue;
+      const p0 = { x: e.x1, y: e.y1, z: e.z1 };
+      const cp1 = edgeControlPoint(e);
+      const p2 = { x: e.x2, y: e.y2, z: e.z2 };
+      const pNear = quadBezier3D(p0, cp1, p2, 0.85);
+      const s1 = project(vp, pNear, w, h);
+      const s2 = project(vp, p2, w, h);
+      if (!s1 || !s2) continue;
+      const dx = s2.sx - s1.sx, dy = s2.sy - s1.sy;
+      const len = Math.hypot(dx, dy);
+      if (len < 6) continue;
+      const ux = dx / len, uy = dy / len;
+      const ax = s2.sx - ux * 15, ay = s2.sy - uy * 15;
+      ctx2d.fillStyle = isFocusedEdge(e) ? '#ffd644' :
+        (e.relation === 'progression' ? '#fac740' :
+         (e.fromAxis === 'Z' ? 'rgba(61,220,148,0.88)' :
+          e.fromAxis === 'Y' ? 'rgba(174,117,250,0.88)' : 'rgba(41,199,245,0.88)'));
+      ctx2d.beginPath();
+      ctx2d.moveTo(s2.sx - ux * 10, s2.sy - uy * 10);
+      ctx2d.lineTo(ax - uy * 4, ay + ux * 4);
+      ctx2d.lineTo(ax + uy * 4, ay - ux * 4);
+      ctx2d.closePath();
+      ctx2d.fill();
+    }
+
+    // Project all visible nodes back-to-front
+    const projected = [];
+    for (const n of MODEL.milestones) {
+      if (!nodeVisible(n)) continue;
+      const p = project(vp, { x: n.x, y: n.y, z: n.z }, w, h);
+      if (!p) continue;
+      projected.push({ n, sx: p.sx, sy: p.sy, nz: p.nz });
+    }
+    projected.sort((a, b) => b.nz - a.nz);
+    state.projectedNodes = projected;
+
+    // Draw circular Tech Logo badges on every 3D node
+    for (const item of projected) {
+      const { n, sx, sy } = item;
+      const isSelected = n.id === state.selectedId;
+      const isHovered = n.id === state.hoveredId;
+      const r = (n.axis === 'XYZ' || isSelected || isHovered) ? 13 : 10.5;
+      const ringCol = isSelected ? '#fac740' : (isHovered ? '#ffffff' : statusBadgeColor(n.status));
+
+      ctx2d.save();
+      ctx2d.beginPath();
+      ctx2d.arc(sx, sy, r + 1.5, 0, Math.PI * 2);
+      ctx2d.fillStyle = tc.isLight ? 'rgba(255,255,255,0.94)' : 'rgba(15,18,28,0.92)';
+      ctx2d.fill();
+      ctx2d.lineWidth = (isSelected || isHovered) ? 2.5 : 1.8;
+      ctx2d.strokeStyle = ringCol;
+      ctx2d.stroke();
+
+      const img = logoImages[n.logoKey];
+      if (img && img.complete && img.naturalWidth > 0) {
+        ctx2d.beginPath();
+        ctx2d.arc(sx, sy, r - 1.5, 0, Math.PI * 2);
+        ctx2d.clip();
+        const sz = (r - 1.5) * 2;
+        ctx2d.drawImage(img, sx - sz / 2, sy - sz / 2, sz, sz);
+      } else {
+        ctx2d.fillStyle = ringCol;
+        ctx2d.beginPath();
+        ctx2d.arc(sx, sy, r * 0.45, 0, Math.PI * 2);
+        ctx2d.fill();
+      }
+      ctx2d.restore();
+    }
+
+    // Subtle percentage ticks along Z, Y, X
+    ctx2d.font = '600 10px ui-monospace, monospace';
+    ctx2d.fillStyle = tc.muted;
+    for (const pct of [20, 40, 60, 80, 100]) {
+      const pz = project(vp, { x: -3, y: -3, z: pct }, w, h);
+      if (pz) ctx2d.fillText(pct + '%', pz.sx - 24, pz.sy + 3);
+    }
+
+    // Axis endpoint banners
+    ctx2d.font = '700 12px ui-sans-serif, system-ui, sans-serif';
+    const axDefs = [
+      { p: { x: 108, y: 0, z: 0 }, label: 'X: 100% MIME (Google Meet)', col: '#29c7f5' },
+      { p: { x: 0, y: 108, z: 0 }, label: 'Y: 100% Secure Protocols', col: '#ae75fa' },
+      { p: { x: 0, y: 0, z: 108 }, label: 'Z: 100% Apple Silicon (m1n1 Replaced + GPU/NPU)', col: '#3ddc94' },
+    ];
+    for (const ax of axDefs) {
+      const pr = project(vp, ax.p, w, h);
+      if (!pr) continue;
+      const tw = ctx2d.measureText(ax.label).width;
+      const bx = Math.min(Math.max(8, pr.sx + 8), w - tw - 18);
+      const by = Math.min(Math.max(22, pr.sy), h - 14);
+      drawPill(ctx2d, bx, by, ax.label, tc.pillBg, ax.col, ax.col);
+    }
+
+    // Crisp pill labels with collision avoidance
+    if (state.labelDensity !== 'icons') {
+      ctx2d.font = '600 11.5px ui-sans-serif, system-ui, sans-serif';
+      const placed = [];
+      const keyIds = new Set([
+        'z01_el2_mmu', 'z04_smp_10core', 'z06_dart_sart_rtkit', 'z09_pcie_wifi_bt',
+        'z12_dcp_iomfb', 'z15_agx_gpu', 'z16_ane_npu', 'z17_replace_m1n1',
+        'y01_arp_ip_icmp', 'y07_ssh_sftp', 'y08_quic_gooutside', 'y09_bluetooth', 'y15_s3_sigv4', 'y17_webrtc',
+        'x01_plain_text', 'x04_sqlite3', 'x08_html5_basic', 'x10_pdf', 'x14_wasm_js', 'x17_google_meet',
+        'ex_telnet', 'ex_ftp', 'ex_smbv1',
+      ]);
+      for (let i = projected.length - 1; i >= 0; i--) {
+        const item = projected[i];
+        const { n, sx, sy } = item;
+        const mustShow = n.id === state.selectedId || n.id === state.hoveredId || n.axis === 'XYZ';
+        const inRegion = state.radius < 155 && Math.hypot(n.x - state.target.x, n.y - state.target.y, n.z - state.target.z) < 28;
+        if (state.labelDensity === 'clean' && !mustShow && !keyIds.has(n.id) && !inRegion) continue;
+
+        const txt = n.shortLabel + (n.axis !== 'EXCLUDED' ? ' ' + Math.round(n.pct) + '%' : '');
+        const tw = ctx2d.measureText(txt).width;
+        const padX = 6, boxH = 18;
+        let lx = sx + 16, ly = sy + 4;
+        if (n.axis === 'Z') lx = sx + 16;
+        if (lx + tw + padX * 2 > w - 12) lx = sx - tw - padX * 2 - 16;
+        if (lx < 6 || ly < 20 || ly > h - 8) continue;
+
+        const rectBox = { x1: lx - 2, y1: ly - 13, x2: lx + tw + padX * 2, y2: ly + 5 };
+        let overlap = false;
+        if (!mustShow) {
+          for (const b of placed) {
+            if (rectBox.x1 < b.x2 && rectBox.x2 > b.x1 && rectBox.y1 < b.y2 && rectBox.y2 > b.y1) {
+              overlap = true;
+              break;
+            }
+          }
+        }
+        if (overlap) continue;
+        placed.push(rectBox);
+
+        const col = n.axis === 'XYZ' ? '#fac740' : (n.axis === 'EXCLUDED' ? '#f05261' : tc.text);
+        const borderCol = (n.id === state.selectedId) ? '#fac740' : tc.pillBorder;
+        drawPill(ctx2d, lx, ly, txt, tc.pillBg, borderCol, col, boxH, padX);
+      }
+    }
+    ctx2d.restore();
+  }
+
+  function drawPill(ctx, x, y, text, bg, border, fg, h = 19, padX = 7) {
+    const tw = ctx.measureText(text).width;
+    const rx = x, ry = y - h + 5, rw = tw + padX * 2, rh = h, r = 5;
+    ctx.beginPath();
+    ctx.moveTo(rx + r, ry);
+    ctx.lineTo(rx + rw - r, ry);
+    ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
+    ctx.lineTo(rx + rw, ry + rh - r);
+    ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
+    ctx.lineTo(rx + r, ry + rh);
+    ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
+    ctx.lineTo(rx, ry + r);
+    ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+    ctx.closePath();
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = border;
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    ctx.fillText(text, x + padX, y);
+  }
+
+  // --- Interaction: Mouse, Touch, Keyboard, On-Screen Pad ---
+  function pickNode(clientX, clientY) {
+    const rect = glCanvas.getBoundingClientRect();
+    const mx = clientX - rect.left, my = clientY - rect.top;
+    let best = null, bestD = 22;
+    for (const item of state.projectedNodes) {
+      const d = Math.hypot(item.sx - mx, item.sy - my);
+      if (d < bestD) { bestD = d; best = item.n; }
+    }
+    return { node: best, mx, my };
+  }
+
+  glCanvas.addEventListener('contextmenu', e => e.preventDefault());
+  glCanvas.addEventListener('mousedown', e => {
+    state.dragging = true;
+    state.panning = (e.button === 2 || e.shiftKey);
+    state.lastX = e.clientX;
+    state.lastY = e.clientY;
+    state._moved = 0;
+    glCanvas.classList.add('is-grabbing');
+  });
+  window.addEventListener('mouseup', e => {
+    if (state.dragging && state._moved < 5) {
+      const { node } = pickNode(e.clientX, e.clientY);
+      if (node) selectMilestone(node.id, true);
+    }
+    state.dragging = false;
+    glCanvas.classList.remove('is-grabbing');
+  });
+  glCanvas.addEventListener('dblclick', e => {
+    const { node } = pickNode(e.clientX, e.clientY);
+    if (!node) applyPreset('iso');
+  });
+  glCanvas.addEventListener('mouseleave', () => {
+    if (state.hoveredId !== null) {
+      state.hoveredId = null;
+      draw();
+    }
+    glCanvas.classList.remove('is-hover-node');
+    tooltip.classList.add('hidden');
+  });
+  window.addEventListener('mousemove', e => {
+    if (state.dragging) {
+      const dx = e.clientX - state.lastX;
+      const dy = e.clientY - state.lastY;
+      state._moved += Math.hypot(dx, dy);
+      if (state.panning) {
+        const yr = state.yaw * Math.PI / 180;
+        state.target.x += dx * Math.sin(yr) * 0.20;
+        state.target.y -= dx * Math.cos(yr) * 0.20;
+        state.target.z += dy * 0.20;
+      } else {
+        state.yaw -= dx * 0.45;
+        state.pitch = Math.max(-86, Math.min(86, state.pitch + dy * 0.45));
+      }
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      draw();
+      return;
+    }
+    const rect = glCanvas.getBoundingClientRect();
+    if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+      const { node, mx, my } = pickNode(e.clientX, e.clientY);
+      const prev = state.hoveredId;
+      state.hoveredId = node ? node.id : null;
+      glCanvas.classList.toggle('is-hover-node', !!node);
+      if (node) {
+        const lg = logoMap[node.logoKey];
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = Math.min(mx + 16, rect.width - 260) + 'px';
+        tooltip.style.top = Math.min(my + 16, rect.height - 105) + 'px';
+        tooltip.innerHTML =
+          '<div class="flex items-center gap-2">' +
+            (lg && lg.dataUri ? '<img src="' + lg.dataUri + '" class="w-5 h-5 rounded object-contain shrink-0" />' : '') +
+            '<div class="font-semibold">' + esc(node.name) + '</div>' +
+          '</div>' +
+          '<div class="text-[var(--muted-foreground)] mt-0.5">' + esc(node.axis) + ' &middot; (' +
+          Math.round(node.x) + '%, ' + Math.round(node.y) + '%, ' + Math.round(node.z) + '%) &middot; ' +
+          esc(statusLabel(node.status)) + '</div>' +
+          '<div class="mt-1 font-mono text-[11px]">' + esc(node.specOrMime) + '</div>';
+      } else {
+        tooltip.classList.add('hidden');
+      }
+      if (prev !== state.hoveredId) draw();
+    } else {
+      glCanvas.classList.remove('is-hover-node');
+      tooltip.classList.add('hidden');
+    }
+  });
+  glCanvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    state.radius = Math.max(40, Math.min(440, state.radius + e.deltaY * 0.14));
+    draw();
+  }, { passive: false });
+
+  // Touch drag + pinch zoom
+  let touchDist = 0;
+  glCanvas.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      state.dragging = true;
+      state.panning = false;
+      state.lastX = e.touches[0].clientX;
+      state.lastY = e.touches[0].clientY;
+      state._moved = 0;
+    } else if (e.touches.length === 2) {
+      state.dragging = false;
+      touchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+  glCanvas.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length === 1 && state.dragging) {
+      const dx = e.touches[0].clientX - state.lastX;
+      const dy = e.touches[0].clientY - state.lastY;
+      state._moved += Math.hypot(dx, dy);
+      state.yaw -= dx * 0.5;
+      state.pitch = Math.max(-86, Math.min(86, state.pitch + dy * 0.5));
+      state.lastX = e.touches[0].clientX;
+      state.lastY = e.touches[0].clientY;
+      draw();
+    } else if (e.touches.length === 2) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (touchDist > 0) {
+        state.radius = Math.max(40, Math.min(440, state.radius - (d - touchDist) * 0.45));
+        draw();
+      }
+      touchDist = d;
+    }
+  }, { passive: false });
+  glCanvas.addEventListener('touchend', e => {
+    if (e.touches.length === 0 && state.dragging && state._moved < 6 && e.changedTouches.length > 0) {
+      const { node } = pickNode(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+      if (node) selectMilestone(node.id, true);
+    }
+    state.dragging = false;
+  });
+
+  // Press-and-hold tactile camera buttons
+  function bindHoldButton(id, stepFn) {
+    const el = document.getElementById(id);
+    let timer = 0;
+    const stop = () => { if (timer) { clearInterval(timer); timer = 0; } };
+    const start = e => {
+      e.preventDefault();
+      stepFn();
+      draw();
+      stop();
+      timer = setInterval(() => { stepFn(); draw(); }, 40);
+    };
+    el.addEventListener('mousedown', start);
+    el.addEventListener('touchstart', start, { passive: false });
+    window.addEventListener('mouseup', stop);
+    window.addEventListener('touchend', stop);
+  }
+  bindHoldButton('camLeft', () => { state.yaw -= 3.5; });
+  bindHoldButton('camRight', () => { state.yaw += 3.5; });
+  bindHoldButton('camUp', () => { state.pitch = Math.min(86, state.pitch + 3); });
+  bindHoldButton('camDown', () => { state.pitch = Math.max(-86, state.pitch - 3); });
+  bindHoldButton('camZoomIn', () => { state.radius = Math.max(40, state.radius - 7); });
+  bindHoldButton('camZoomOut', () => { state.radius = Math.min(440, state.radius + 7); });
+  document.getElementById('camReset').addEventListener('click', () => applyPreset('iso'));
+  document.getElementById('camSpin').addEventListener('click', toggleSpin);
+
+  // Keyboard navigation
+  window.addEventListener('keydown', e => {
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    let handled = true;
+    switch (e.key) {
+      case 'ArrowLeft': case 'a': case 'A': state.yaw -= 6; break;
+      case 'ArrowRight': case 'd': case 'D': state.yaw += 6; break;
+      case 'ArrowUp': case 'w': case 'W': state.pitch = Math.min(86, state.pitch + 5); break;
+      case 'ArrowDown': case 's': case 'S': state.pitch = Math.max(-86, state.pitch - 5); break;
+      case '+': case '=': state.radius = Math.max(40, state.radius - 14); break;
+      case '-': case '_': state.radius = Math.min(440, state.radius + 14); break;
+      case 'r': case 'R': applyPreset('iso'); return;
+      case ' ': toggleSpin(); break;
+      default: handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      draw();
+    }
+  });
+
+  function statusLabel(s) {
+    switch (s) {
+      case 'native_verified': return 'Native Verified (Mac)';
+      case 'implemented': return 'Implemented (Host/Parallels)';
+      case 'partial': return 'Partial / Untested on Mac';
+      case 'excluded_insecure': return 'Excluded Insecure Protocol';
+      default: return 'Planned Target';
+    }
+  }
+  function statusBadgeColor(s) {
+    switch (s) {
+      case 'native_verified': return '#3ddc94';
+      case 'implemented': return '#2eb8f5';
+      case 'partial': return '#e0ad47';
+      case 'excluded_insecure': return '#f05261';
+      default: return '#73809e';
+    }
+  }
+  function esc(str) {
+    return String(str || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  }
+
+  function zoomToNode(n) {
+    if (!n) return;
+    const nextRadius = Math.max(40, state.radius * 0.5);
+    flyTo({ target: { x: n.x, y: n.y, z: n.z }, radius: nextRadius });
+  }
+
+  function selectMilestone(id, shouldZoom = false) {
+    state.selectedId = id;
+    renderInspector();
+    renderMilestoneList();
+    if (shouldZoom) {
+      const n = MODEL.milestones.find(x => x.id === id);
+      if (n) {
+        zoomToNode(n);
+        return;
+      }
+    }
+    draw();
+  }
+
+  function renderAxisCards() {
+    const el = document.getElementById('axisCards');
+    const axisInfo = {};
+    for (const a of MODEL.axes) axisInfo[a.code] = a;
+    const colors = { X: '#29c7f5', Y: '#ae75fa', Z: '#3ddc94' };
+    el.innerHTML = MODEL.summaries.map(s => {
+      const info = axisInfo[s.axis] || { name: s.axis };
+      const col = colors[s.axis] || '#9ca3af';
+      return (
+        '<div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1.5">' +
+          '<div class="flex items-center justify-between gap-2 text-xs font-medium">' +
+            '<span style="color:' + col + '">' + esc(s.axis) + '-Axis: ' + esc(info.name) + '</span>' +
+            '<span class="font-mono tabular-nums">' + s.verifiedPct + '% native / ' + s.builtPct + '% built</span>' +
+          '</div>' +
+          '<div class="w-full h-2 rounded-full bg-[var(--card)] overflow-hidden relative">' +
+            '<div class="h-full opacity-35" style="width:' + s.builtPct + '%;background:' + col + '"></div>' +
+            '<div class="h-full absolute top-0 left-0" style="width:' + s.verifiedPct + '%;background:' + col + '"></div>' +
+          '</div>' +
+          '<div class="flex justify-between text-[11px] text-[var(--muted-foreground)] gap-2">' +
+            '<span>' + s.verifiedCount + ' verified, ' + s.implementedCount + ' impl, ' + s.partialCount + ' partial, ' + s.plannedCount + ' planned</span>' +
+            '<span>0%&rarr;100%</span>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function renderInspector() {
+    const card = document.getElementById('inspectorCard');
+    const n = MODEL.milestones.find(x => x.id === state.selectedId) || MODEL.milestones[0];
+    if (!n) return;
+    const lg = logoMap[n.logoKey];
+    const incoming = MODEL.edges.filter(e => e.toId === n.id);
+    const outgoing = MODEL.edges.filter(e => e.fromId === n.id);
+    const col = statusBadgeColor(n.status);
+    const linkBtn = (id, prefix) => {
+      const m = MODEL.milestones.find(x => x.id === id);
+      const mlg = m ? logoMap[m.logoKey] : null;
+      return '<button data-jump="' + esc(id) + '" class="jump-btn inline-flex items-center gap-1 text-left px-1.5 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)] font-mono text-[11px]">' +
+        (mlg && mlg.dataUri ? '<img src="' + mlg.dataUri + '" class="w-3.5 h-3.5 rounded object-contain" />' : '') +
+        '<span>' + prefix + ' ' + esc(m ? m.shortLabel : id) + '</span></button>';
+    };
+    card.innerHTML =
+      '<div class="flex items-start justify-between gap-2">' +
+        '<div class="flex items-center gap-2.5 min-w-0">' +
+          (lg && lg.dataUri ? '<img src="' + lg.dataUri + '" alt="' + esc(lg.label) + '" class="w-8 h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1 object-contain shrink-0" />' : '') +
+          '<div class="font-semibold text-sm leading-snug">' + esc(n.name) + '</div>' +
+        '</div>' +
+        '<span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-medium" style="background:' + col + '22;color:' + col + ';border:1px solid ' + col + '55">' + esc(statusLabel(n.status)) + '</span>' +
+      '</div>' +
+      '<div class="flex items-center justify-between gap-2 pt-1">' +
+        '<span class="font-mono text-[11px] text-[var(--muted-foreground)]">' + esc(n.axis) + ' (' + Math.round(n.x) + '%, ' + Math.round(n.y) + '%, ' + Math.round(n.z) + '%) &middot; ' + esc(n.category) + '</span>' +
+        '<button id="flyNodeBtn" class="px-2 py-0.5 rounded border border-[var(--border)] hover:border-[var(--primary)] text-[11px] font-medium">Zoom 2&times; Here</button>' +
+      '</div>' +
+      '<div class="space-y-1 text-[11px] pt-1">' +
+        '<div><span class="text-[var(--muted-foreground)]">MIME / Spec:</span> <span class="font-mono">' + esc(n.specOrMime) + '</span></div>' +
+        '<div><span class="text-[var(--muted-foreground)]">GoDeep Code:</span> <span class="font-mono">' + esc(n.package) + '</span></div>' +
+        '<div><span class="text-[var(--muted-foreground)]">Evidence:</span> ' + esc(n.evidence) + '</div>' +
+      '</div>' +
+      '<p class="text-[var(--muted-foreground)] leading-relaxed">' + esc(n.notes) + '</p>' +
+      (incoming.length ? '<div class="pt-1"><div class="text-[var(--muted-foreground)] mb-1">Depends on:</div><div class="flex flex-wrap gap-1">' + incoming.map(e => linkBtn(e.fromId, '<-')).join('') + '</div></div>' : '') +
+      (outgoing.length ? '<div class="pt-1"><div class="text-[var(--muted-foreground)] mb-1">Unlocks / Feeds:</div><div class="flex flex-wrap gap-1">' + outgoing.map(e => linkBtn(e.toId, '->')).join('') + '</div></div>' : '');
+
+    document.getElementById('flyNodeBtn').addEventListener('click', () => {
+      zoomToNode(n);
+    });
+    card.querySelectorAll('.jump-btn').forEach(b => {
+      b.addEventListener('click', () => selectMilestone(b.dataset.jump, true));
+    });
+  }
+
+  function renderMilestoneList() {
+    const q = state.search.trim().toLowerCase();
+    const list = MODEL.milestones.filter(n => {
+      if (!nodeVisible(n)) return false;
+      if (!q) return true;
+      return (n.name + ' ' + n.specOrMime + ' ' + n.package + ' ' + n.category + ' ' + n.axis).toLowerCase().includes(q);
+    });
+    document.getElementById('listCount').textContent = String(list.length);
+    const el = document.getElementById('milestoneList');
+    el.innerHTML = list.map(n => {
+      const active = n.id === state.selectedId;
+      const col = statusBadgeColor(n.status);
+      const lg = logoMap[n.logoKey];
+      return (
+        '<button data-id="' + esc(n.id) + '" class="ms-row w-full text-left px-2 py-1.5 rounded-lg border transition flex items-center justify-between gap-2 ' +
+        (active ? 'border-[var(--primary)] bg-[var(--card)]' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]') + '">' +
+          '<span class="flex items-center gap-2 min-w-0">' +
+            (lg && lg.dataUri ? '<img src="' + lg.dataUri + '" class="w-4 h-4 rounded object-contain shrink-0" />' : '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:' + col + '"></span>') +
+            '<span class="truncate font-medium">' + esc(n.shortLabel) + '</span>' +
+          '</span>' +
+          '<span class="shrink-0 font-mono text-[11px] flex items-center gap-1.5">' +
+            '<span class="w-2 h-2 rounded-full inline-block" style="background:' + col + '"></span>' +
+            '<span class="text-[var(--muted-foreground)]">' + esc(n.axis) + ' ' + Math.round(n.pct) + '%</span>' +
+          '</span>' +
+        '</button>'
+      );
+    }).join('');
+    el.querySelectorAll('.ms-row').forEach(b => {
+      b.addEventListener('click', () => selectMilestone(b.dataset.id, true));
+    });
+  }
+
+  function renderExcludedAndSQLite() {
+    document.getElementById('excludedList').innerHTML = MODEL.excludedProtocols.map(ex => {
+      const lg = logoMap[ex.logoKey];
+      return '<div class="p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] space-y-1">' +
+        '<div class="flex items-center justify-between gap-2">' +
+          '<span class="flex items-center gap-2 font-semibold text-[#f05261]">' +
+            (lg && lg.dataUri ? '<img src="' + lg.dataUri + '" class="w-4 h-4 object-contain" />' : '') +
+            esc(ex.name) +
+          '</span>' +
+          '<span class="text-[11px] text-[var(--muted-foreground)]">' + esc(ex.category) + '</span>' +
+        '</div>' +
+        '<div class="text-[var(--muted-foreground)]">' + esc(ex.risk) + '</div>' +
+        '<div><span class="text-[var(--muted-foreground)]">Replaced by:</span> <span class="font-mono text-[#3ddc94]">' + esc(ex.replacement) + '</span></div>' +
+      '</div>';
+    }).join('');
+
+    document.getElementById('sqliteBadge').textContent =
+      'SQLite: ' + MODEL.milestones.length + ' nodes, ' + MODEL.edges.length + ' edges, ' + (MODEL.logos || []).length + ' logos';
+    document.getElementById('sqliteMeta').innerHTML =
+      '<div>DB File: ' + esc(MODEL.databasePath) + '</div>' +
+      '<div>Generated: ' + esc(MODEL.generatedAt) + '</div>' +
+      '<div>Tables/Views: ' + MODEL.milestones.length + ' v_opengl_nodes, ' + MODEL.edges.length + ' v_opengl_edges, ' + (MODEL.logos || []).length + ' tech_logos</div>';
+    document.getElementById('sqlNodes').textContent = MODEL.sqlSnippets.nodesQuery;
+    document.getElementById('sqlEdges').textContent = MODEL.sqlSnippets.edgesQuery;
+    document.getElementById('sqlSummary').textContent = MODEL.sqlSnippets.summaryView;
+  }
+
+  function initUI() {
+    renderAxisCards();
+    renderInspector();
+    renderMilestoneList();
+    renderExcludedAndSQLite();
+  }
+
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+  });
+  document.querySelectorAll('.compass-snap').forEach(btn => {
+    btn.addEventListener('click', () => applyPreset(btn.dataset.snap));
+  });
+
+  document.querySelectorAll('.status-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.status-btn').forEach(b => b.classList.remove('pill-active'));
+      btn.classList.add('pill-active');
+      state.statusFilter = btn.dataset.status;
+      renderMilestoneList();
+      draw();
+    });
+  });
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('pill-active'));
+      btn.classList.add('pill-active');
+      ['inspector', 'excluded', 'sqlite'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== btn.dataset.tab);
+      });
+    });
+  });
+
+  [
+    ['chkZDeps', 'showZDeps'],
+    ['chkXYDeps', 'showXYDeps'],
+    ['chkCross', 'showCross'],
+    ['chkExcluded', 'showExcluded'],
+    ['chkFrontier', 'showFrontier'],
+  ].forEach(([id, key]) => {
+    document.getElementById(id).addEventListener('change', e => {
+      state[key] = e.target.checked;
+      renderMilestoneList();
+      draw();
+    });
+  });
+
+  document.getElementById('labelDensity').addEventListener('change', e => {
+    state.labelDensity = e.target.value;
+    draw();
+  });
+
+  document.getElementById('searchBox').addEventListener('input', e => {
+    state.search = e.target.value;
+    renderMilestoneList();
+  });
+
+  document.getElementById('resetCamBtn').addEventListener('click', () => applyPreset('iso'));
+
+  const spinBtn = document.getElementById('toggleSpinBtn');
+  function toggleSpin() {
+    state.autoOrbit = !state.autoOrbit;
+    spinBtn.textContent = 'Auto-Orbit: ' + (state.autoOrbit ? 'On' : 'Off');
+    if (state.autoOrbit) tick();
+  }
+  spinBtn.addEventListener('click', toggleSpin);
+
+  function tick() {
+    if (!state.autoOrbit) return;
+    if (!state.dragging) {
+      state.yaw = (state.yaw + 0.30) % 360;
+      draw();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  window.addEventListener('resize', draw);
+  window.addEventListener('themechange', draw);
+
+  indexLogos();
+  initWebGL();
+  initUI();
+  draw();
+})();
+</script>
+</body>
+</html>

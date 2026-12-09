@@ -1,0 +1,13 @@
+Just rebooted into native GoDeep and it's now visually gorgeous. I feel like Im in Omarchy now.
+
+Just had grok kill json ipc and replace with profobuf ipc. I don't know if that will have any visible improvement, I just hate JSON.
+
+Bugs:
+Gio on godeep demo renders typed text backwards in the input field.
+
+Design Challenge:
+Memory climbs from under 500 MB in a few seconds to a little over 900 MB and then I guess garbage collection drops it down to 484 consistently. New record 445. The vast majority of routines running are just drivers for all the hardware in the apple silicon.
+Time to assess w
+
+Remove Mavgo in Top Bar. Keep Gofer Lion . Make super + ` Open a System Panel with Menu.
+Time to make a default 2D Graphical UI experience for apps that started as cli.
