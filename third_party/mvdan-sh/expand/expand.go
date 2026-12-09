@@ -952,7 +952,11 @@ func (cfg *Config) expandUser(field string, moreFields bool) (prefix, rest strin
 		// to use cfg.Env, and we always want to check "HOME" first.
 
 		if vr := cfg.Env.Get("HOME"); vr.IsSet() {
-			return vr.String(), rest
+			home := vr.String()
+			if home == "/" && strings.HasPrefix(rest, "/") {
+				return "", rest
+			}
+			return home, rest
 		}
 
 		if runtime.GOOS == "windows" {

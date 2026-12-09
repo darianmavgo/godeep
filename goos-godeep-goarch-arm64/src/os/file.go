@@ -623,7 +623,7 @@ func UserHomeDir() (string, error) {
 	switch runtime.GOOS {
 	case "android":
 		return "/sdcard", nil
-	case "ios":
+	case "ios", "godeep":
 		return "/", nil
 	}
 	return "", errors.New(enverr + " is not defined")

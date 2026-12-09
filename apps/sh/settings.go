@@ -8,6 +8,8 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"os"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,7 +75,7 @@ const settingsUsage = `usage: settings                           what godeep.db 
                                          ls and get show what it reads; set and rm change its own value`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets"
+const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, fs_paths, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)
@@ -280,6 +282,8 @@ func namespaceWhat(ns string) string {
 		return "Bluetooth bonds (bt pair, bt import)"
 	case ns == settings.Env:
 		return "environment variables (setenv)"
+	case ns == settings.PathsConfig:
+		return "standard filesystem paths (Home, Documents)"
 	case ns == settings.ConfigFiles:
 		return "config files (settings put, godeep.conf, rc)"
 	case ns == settings.DevBuild:
@@ -334,6 +338,9 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 			delete(live.vars, args[1])
 			live.mu.Unlock()
 		}
+		if runtime.GOOS == "godeep" {
+			_ = os.Unsetenv(args[1])
+		}
 		return nil
 	case forT != nil && len(args) >= 2:
 		if !settings.ValidEnvName(args[0]) {
@@ -345,6 +352,9 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		if live != nil {
 			live.set(args[0], v)
+		}
+		if runtime.GOOS == "godeep" {
+			_ = os.Setenv(args[0], v)
 		}
 		return nil
 	case len(args) == 0:
@@ -365,6 +375,9 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 			delete(env.Sh.vars, args[1])
 			env.Sh.mu.Unlock()
 		}
+		if runtime.GOOS == "godeep" {
+			_ = os.Unsetenv(args[1])
+		}
 		return nil
 	case len(args) >= 2 && args[0] != "-u":
 		v := strings.Join(args[1:], " ")
@@ -373,6 +386,9 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		if env.Sh != nil {
 			env.Sh.set(args[0], v)
+		}
+		if runtime.GOOS == "godeep" {
+			_ = os.Setenv(args[0], v)
 		}
 		return nil
 	}
@@ -393,6 +409,11 @@ func loadSavedEnv(ctx context.Context, env Env) error {
 	env.Sh.mu.Lock()
 	maps.Copy(env.Sh.vars, m)
 	env.Sh.mu.Unlock()
+	if runtime.GOOS == "godeep" {
+		for k, v := range m {
+			_ = os.Setenv(k, v)
+		}
+	}
 	return nil
 }
 

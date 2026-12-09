@@ -228,6 +228,7 @@ func Boot(ctx context.Context, b Board) error {
 		// by mountLabeled if a real GODEEPDATA partition appears later.
 		env.FS.Mount(dataLabel, memfs.New(dataLabel))
 	}
+	mountDocumentsAndSeed(ctx, env.FS, dataLabel, nil)
 	if b.Splash != nil {
 		b.Splash.Progress(0.14, "Finding disks")
 	}

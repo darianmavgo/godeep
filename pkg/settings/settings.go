@@ -102,6 +102,7 @@ const (
 	GoShareTrusted  = "goshare.trusted"  // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
 	TailscaleConfig = "tailscale.config" // per-target Tailscale configuration (hostname, auth_key, control_url, auto)
 	ClockConfig     = "clock.config"     // wall-clock display preferences (key: date_format, e.g. "yyyy-MM-dd hh:mm")
+	PathsConfig     = "fs.paths"         // standard virtual root paths (Home -> /, Documents -> GODEEPDATA:/Documents)
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle   = "desktop.style"   // key current: the style name the desktop uses when not given -s
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
@@ -540,6 +541,12 @@ var migrations = []string{
 		SELECT key, json_extract(value, '$') AS value, updated, target
 		FROM settings_all
 		WHERE ns = 'clock.config';`,
+	// 16: Standard filesystem paths view (Home, Documents).
+	`DROP VIEW IF EXISTS fs_paths;
+	CREATE VIEW fs_paths AS
+		SELECT key AS name, json_extract(value, '$') AS path, updated, target
+		FROM settings_all
+		WHERE ns = 'fs.paths' AND key <> 'env_initialized';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

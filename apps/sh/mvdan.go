@@ -249,6 +249,11 @@ func isClosedPipeErr(err error) bool {
 // true.
 func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err error) {
 	p = strings.ReplaceAll(p, "\\", "/")
+	if p == "~" {
+		p = "/"
+	} else if strings.HasPrefix(p, "~/") {
+		p = "/" + strings.TrimPrefix(p, "~/")
+	}
 	// Strip host Windows drive prefix (e.g. "C:/Volumes/...") if mvdan's filepath.Abs added one.
 	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && (len(p) == 2 || p[2] == '/') {
 		p = p[2:]
@@ -473,6 +478,9 @@ func (e shellEnviron) Get(name string) expand.Variable {
 	e.sh.mu.Unlock()
 	if ok {
 		return expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: v}
+	}
+	if name == "HOME" {
+		return expand.Variable{Set: true, Exported: true, Kind: expand.String, Str: "/"}
 	}
 	return e.base.Get(name)
 }

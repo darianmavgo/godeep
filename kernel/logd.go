@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
+	"godeep/pkg/settings"
 )
 
 // logd saves the kernel log to a FAT32 partition with a given label (the
@@ -58,7 +61,13 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
-			mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
+			hadData := false
+			if v, err := s.fs.Open(ctx, s.label); err == nil && v.Type() != "memfs" {
+				hadData = true
+			}
+			if mountLabeled(ctx, s.mgr, s.fs, s.label, s.log) && !hadData {
+				mountDocumentsAndSeed(ctx, s.fs, s.label, s.log)
+			}
 			mountLabeled(ctx, s.mgr, s.fs, "BOOTGODEEP1", s.log)
 			if s.save(ctx) == nil && every != LogEvery {
 				every = LogEvery
@@ -104,6 +113,40 @@ func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label strin
 		}
 	}
 	return false
+}
+
+// mountDocumentsAndSeed exposes <dataLabel>:/Documents as the top-level
+// /Documents volume and seeds default environment variables and standard paths in
+// <dataLabel>:godeep/godeep.db once writable storage is present.
+func mountDocumentsAndSeed(ctx context.Context, fs *vfs.NS, dataLabel string, log *klog.Log) {
+	if fs == nil || dataLabel == "" {
+		return
+	}
+	vol, err := fs.Open(ctx, dataLabel)
+	if err != nil {
+		return
+	}
+	if w, ok := vol.(vfs.Writable); ok && vfs.IsWritable(vol) {
+		_ = w.Mkdir("Documents")
+	}
+	fs.Mount("Documents", vfs.SubVolume(vol, "Documents", "Documents"))
+	if w, ok := vol.(vfs.Writable); ok && vfs.IsWritable(vol) {
+		_ = w
+		st := settings.Open(vol)
+		if err := st.SeedDefaults(ctx); err != nil {
+			if log != nil {
+				log.Printf("settings: seed defaults: %v", err)
+			}
+			return
+		}
+		if runtime.GOOS == "godeep" {
+			if m, err := st.Env(ctx); err == nil {
+				for k, v := range m {
+					_ = os.Setenv(k, v)
+				}
+			}
+		}
+	}
 }
 
 // find returns the volume to write to: a writable FAT32 partition labelled
