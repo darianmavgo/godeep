@@ -81,7 +81,10 @@ func TestGitRoundTrip(t *testing.T) {
 		t.Fatal("git commit without -m")
 	}
 	mustGit(t, "add", "hello.txt")
-	hash := strings.TrimSpace(mustGit(t, "commit", "-m", "say one"))
+	if sum := mustGit(t, "commit", "-m", "say one"); !strings.HasSuffix(strings.TrimSpace(sum), "] say one") {
+		t.Fatalf("commit summary %q", sum)
+	}
+	hash := strings.TrimSpace(mustGit(t, "rev-parse", "HEAD"))
 	if len(hash) != 40 {
 		t.Fatalf("commit hash %q", hash)
 	}

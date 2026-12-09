@@ -89,8 +89,8 @@ func godeepRepo(t *testing.T) string {
 		modPath := filepath.Join(dir, "go.mod")
 		if st, err := os.Stat(gitPath); err == nil && st.IsDir() {
 			mod, err := os.ReadFile(modPath)
-			modText := strings.TrimSpace(string(mod))
-			if err == nil && (modText == "module godeep" || strings.HasPrefix(modText, "module godeep\n")) {
+			first, _, _ := strings.Cut(string(mod), "\n")
+			if err == nil && strings.TrimSpace(first) == "module godeep" { // CRLF on a Windows checkout
 				if _, err := os.Stat(filepath.Join(gitPath, "HEAD")); err != nil {
 					t.Fatalf("%s has no HEAD: %v", gitPath, err)
 				}

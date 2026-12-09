@@ -56,15 +56,15 @@ func init() {
 	client.InstallProtocol("file", gitFileTransport{})
 }
 
-func gitDial(ctx context.Context, network, addr string) (net.Conn, error) {
+func gitDial(ctx context.Context, proto, addr string) (net.Conn, error) {
 	if env, ok := gitEnvFromCtx(ctx); ok && env.Net != nil {
 		n, err := network(ctx, env)
 		if err != nil {
 			return nil, err
 		}
-		return n.Dial(ctx, network, addr)
+		return n.Dial(ctx, proto, addr)
 	}
-	return gitHostDial(ctx, network, addr)
+	return gitHostDial(ctx, proto, addr)
 }
 
 // gitHTTPTransport is an *http.Transport (go-git clones it for per-remote

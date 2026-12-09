@@ -95,6 +95,7 @@ const (
 	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
 	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
 	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
+	DevGit         = "dev.git"         // keys user.name, user.email, token: the shell git's global config and HTTPS token (view omits the token)
 	Claude         = "claude"          // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
 	Grok           = "grok"            // keys api_key, model, base_url: xAI Grok credentials & config (view omits api_key).
 	Antigravity    = "antigravity"     // keys oauth, api_key, model, base_url: Google Antigravity/Gemini auth & config (view omits secrets).
@@ -593,6 +594,14 @@ var migrations = []string{
 			updated, target
 		FROM settings_all
 		WHERE ns = 'ai.sessions';`,
+	// dev.git: the shell git's global user.name/user.email and its HTTPS
+	// token. The view never shows the token.
+	`DROP VIEW IF EXISTS dev_git;
+	CREATE VIEW dev_git AS
+		SELECT key AS name,
+			CASE WHEN key = 'token' THEN '[configured]' ELSE json_extract(value, '$') END AS value,
+			updated, target
+		FROM settings_all WHERE ns = 'dev.git';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
