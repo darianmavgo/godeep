@@ -38,6 +38,8 @@ type screen struct {
 	history []*surface // shown, oldest first, still alive
 	frames  int
 	last    time.Duration // the last swap's submit-to-complete
+	copyT   time.Duration // the last present's copy into the scanout buffer
+	copyB   int           // its bytes
 }
 
 // notchMargin widens the measured notch on both sides: its edges were
@@ -169,6 +171,7 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 	}
 	b := s.bufs[back].Bytes
 	stride := 4 * s.size.X
+	t0 := time.Now()
 	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
 		row := b[y*stride+4*dirty.Min.X : y*stride+4*dirty.Max.X]
 		if y >= sf.h || dirty.Min.X >= sf.w {
@@ -178,6 +181,7 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 		n := copy(row, sf.pix[y*4*sf.w+4*dirty.Min.X:y*4*sf.w+4*min(dirty.Max.X, sf.w)])
 		clear(row[n:])
 	}
+	s.copyT, s.copyB = time.Since(t0), 4*dirty.Dx()*dirty.Dy()
 	full := image.Rectangle{Max: s.size}
 	d, err := s.x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
 		ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
@@ -195,6 +199,24 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 	return nil
 }
 
+// reswap swaps what is on screen in again (iBoot's buffer or the front
+// one), unchanged: a brightness change takes effect with it.
+func (s *screen) reswap(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.front < 0 {
+		_, err := s.x.SwapBoot(ctx)
+		return err
+	}
+	full := image.Rectangle{Max: s.size}
+	_, err := s.x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+		ID: 1, IOVA: s.bufs[s.front].Bus, Format: iomfb.FormatBGRA,
+		Width: s.size.X, Height: s.size.Y, Stride: 4 * s.size.X,
+		Src: full, Dst: full, Opaque: true,
+	}}})
+	return err
+}
+
 func (s *screen) status() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -202,8 +224,8 @@ func (s *screen) status() string {
 	if s.front >= 0 {
 		on = fmt.Sprintf("godeep buffer %d", s.front)
 	}
-	return fmt.Sprintf("display %dx%d, notch %v, on screen: %s, %d frames, last swap %v",
-		s.size.X, s.size.Y, s.notch, on, s.frames, s.last.Round(10*time.Microsecond))
+	return fmt.Sprintf("display %dx%d, notch %v, on screen: %s, %d frames, last swap %v, last copy %v for %d KB",
+		s.size.X, s.size.Y, s.notch, on, s.frames, s.last.Round(10*time.Microsecond), s.copyT.Round(10*time.Microsecond), s.copyB>>10)
 }
 
 // SnapshotPixels copies the shown surface as B, G, R, X bytes (debugd).

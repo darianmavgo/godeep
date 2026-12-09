@@ -102,18 +102,26 @@ func settleDisplays(ctx context.Context, env Env, max time.Duration) {
 		return
 	}
 	for end := time.Now().Add(max); time.Now().Before(end); {
-		settling := false
+		settling, real, pending := false, false, false
 		for _, s := range env.Dev.List() {
+			if p, ok := s.Service.(gpu.Pending); ok && p.DisplayPending() {
+				pending = true
+			}
 			if _, ok := s.Service.(gpu.Display); ok && s.State == dev.Ready {
+				if _, vsync := s.Service.(gpu.Vsync); vsync {
+					return // one that controls scanout: the best there is
+				}
 				if _, console := s.Service.(interface{ ConsoleDisplay() }); !console {
-					return // a real display: use it
+					real = true
 				}
 			}
 			if s.State == dev.Starting || s.State == dev.Waiting {
 				settling = true
 			}
 		}
-		if !settling {
+		// A real display is enough unless a better one is on its way
+		// (dcp0's IOMFB at boot, about 0.6 s).
+		if real && !pending || !settling && !pending {
 			return
 		}
 		t := time.NewTimer(50 * time.Millisecond)

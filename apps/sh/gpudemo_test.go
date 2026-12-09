@@ -2,7 +2,6 @@ package sh
 
 import (
 	"context"
-	"image"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +21,7 @@ func TestGPUBenchWithoutDisplay(t *testing.T) {
 }
 
 func TestDemoFrameDraws(t *testing.T) {
-	s := &offscreen{b: image.Rect(0, 0, 320, 200), pix: make([]byte, 4*320*200)}
+	s := gpu.NewOffscreen(320, 200)
 	face, err := font.UI(14)
 	if err != nil {
 		t.Fatal(err)

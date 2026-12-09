@@ -43,7 +43,7 @@ echo "notch ruler: coloured bands beside the notch if the panel scans out iBoot'
 dcp notch ruler
 echo "PHOTO now (15 s): is there a strip of coloured bands at the very top?"
 sleep 15
-echo "dcp up: the DCP start sequence (the screen may blank; the log still saves)"
+echo "dcp up: the DCP start sequence (already up since boot unless godeep.noiomfb; the log still saves)"
 dcp up > GODEEPDATA:godeep/nextboot-6-iomfb.txt
 dcp up
 dcp modes
@@ -55,6 +55,15 @@ dmesg iomfb >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
 dcp notch ruler
 echo "PHOTO now (15 s): after the swap, the ruler strip beside the notch?"
 sleep 15
+echo "brightness (F1/F2 do this in the desktop): dim to 40 nits for 5 s, bright to 400 for 5 s, then back"
+dcp brightness >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
+dcp brightness 40
+dcp brightness 40 >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
+sleep 5
+dcp brightness 400
+sleep 5
+dcp brightness 140
+dcp >> GODEEPDATA:godeep/nextboot-6-iomfb.txt
 echo "=== nextboot 7/8: godeep draws through DCP (its own buffers, swapped in) ==="
 echo "a second desktop on dcp0 for 30 s: the bar should sit beside the notch, windows below it"
 gpu

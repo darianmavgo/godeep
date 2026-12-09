@@ -121,6 +121,8 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 // wmInput subscribes the compositor to every input source, like inputd
 // (rescanning for devices that appear later).
 func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc) {
+	steps := make(chan int, 8)
+	p.Go(func(context.Context) { brightnessKeys(ctx, mgr, steps) })
 	subs := map[input.Source]bool{}
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
@@ -137,6 +139,13 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc)
 				c := src.Subscribe(ctx)
 				p.Go(func(context.Context) {
 					for e := range c {
+						if d := brightnessStep(e); d != 0 {
+							select {
+							case steps <- d:
+							default: // a burst of presses: drop the extras
+							}
+							continue
+						}
 						m.Input(e)
 					}
 				})
@@ -146,6 +155,64 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc)
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// Brightness keys: F1 down, F2 up, as on a Mac whose function keys are
+// media keys (macOS's default; the Mac's keyboard sends them as F1 and F2).
+// With any modifier held they stay F1 and F2.
+const (
+	keyF1 = 0x3a
+	keyF2 = 0x3b
+)
+
+// brightnessStep is -1 or +1 for a brightness key press, else 0.
+func brightnessStep(e input.Event) int {
+	if e.Kind != input.KeyDown || e.Mods != 0 {
+		return 0
+	}
+	switch e.Code {
+	case keyF1:
+		return -1
+	case keyF2:
+		return 1
+	}
+	return 0
+}
+
+// backlight is a display with a brightness control (dcp0 on the Mac).
+type backlight interface {
+	SetBrightness(ctx context.Context, nits int) (int, error)
+	Brightness() int
+}
+
+// nextNits is one brightness step from cur nits: a sixth more or less,
+// so steps feel even from dim to bright, at least one nit.
+func nextNits(cur, dir int) int {
+	d := max(1, cur/6)
+	return cur + dir*d
+}
+
+// brightnessKeys applies brightness steps, one at a time, to the first
+// device that has a backlight.
+func brightnessKeys(ctx context.Context, mgr *dev.Manager, steps <-chan int) {
+	for {
+		var dir int
+		select {
+		case <-ctx.Done():
+			return
+		case dir = <-steps:
+		}
+		for _, s := range mgr.List() {
+			b, ok := s.Service.(backlight)
+			if !ok || s.State != dev.Ready {
+				continue
+			}
+			if cur := b.Brightness(); cur > 0 {
+				b.SetBrightness(ctx, nextNits(cur, dir))
+			}
+			break
 		}
 	}
 }

@@ -21,8 +21,10 @@ import (
 const rtkitBootTimeout = 5 * time.Second
 
 // compareBlob compares a structure we built with m1n1's calibration blob
-// of it (what a known-good driver built), if there is one.
-func compareBlob(name string, o *Object, lay fw.Layout, r Region, win func(uint64) mmio.Shared) string {
+// of it (what a known-good driver built), if there is one. Fields named in
+// skip are left out: drm/asahi compares before it fills them, so the blob
+// has zeroes there.
+func compareBlob(name string, o *Object, lay fw.Layout, r Region, win func(uint64) mmio.Shared, skip ...string) string {
 	size := lay.Size
 	if r.Size == 0 {
 		return name + ": no calibration blob to compare"
@@ -37,9 +39,21 @@ func compareBlob(name string, o *Object, lay fw.Layout, r Region, win func(uint6
 	for off := uint64(0); off < n; off += 4 {
 		blob[off/4] = m.Read32(off)
 	}
-	diffs := blobDiffs(ours[:n], blob, lay)
+	cmp := append([]byte(nil), ours[:n]...)
+	var skipped []string
+	for _, f := range skip {
+		if fl, ok := lay.Field(f); ok {
+			clear(cmp[min(uint64(fl.Off), n):min(uint64(fl.Off+fl.Size), n)])
+			skipped = append(skipped, f)
+		}
+	}
+	diffs := blobDiffs(cmp, blob, lay)
 	if len(diffs) == 0 {
-		return fmt.Sprintf("%s: matches the calibration blob (%#x bytes compared)", name, n)
+		msg := fmt.Sprintf("%s: matches the calibration blob (%#x bytes compared", name, n)
+		if len(skipped) > 0 {
+			msg += ", " + strings.Join(skipped, ", ") + " left out"
+		}
+		return msg + ")"
 	}
 	return fmt.Sprintf("%s: differs from the calibration blob in %s", name, strings.Join(diffs, "; "))
 }
@@ -240,7 +254,8 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	}
 	calib := []string{
 		compareBlob("HwDataA", init.HwA, L.Get("initdata.HwDataA"), c.CalA, win),
-		compareBlob("HwDataB", init.HwB, L.Get("initdata.HwDataB"), c.CalB, win),
+		// Asahi fills io_mappings after its comparison (gpu.rs iomap).
+		compareBlob("HwDataB", init.HwB, L.Get("initdata.HwDataB"), c.CalB, win, "io_mappings"),
 		compareBlob("Globals", init.Globals, L.Get("initdata.Globals"), c.CalGlobals, win),
 	}
 	g.mu.Lock()

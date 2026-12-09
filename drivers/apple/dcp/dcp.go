@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -39,7 +40,13 @@ type Status struct {
 	rk   *rtkit.RTKit
 	dart mmio.Regs
 	disp *display
+	// pending: IOMFB is coming up at boot, so dcp0 will be a display soon
+	// (gpu.Pending).
+	pending atomic.Bool
 }
+
+// DisplayPending says IOMFB is still starting (gpu.Pending).
+func (s *Status) DisplayPending() bool { return s.pending.Load() }
 
 // Display is dcp0's service once IOMFB is up: the Status (lsdev, the
 // shell's dcp command) and the panel as a gpu.Display with its notch
@@ -86,6 +93,14 @@ func (s *Status) IOMFBSwapBoot(ctx context.Context) (time.Duration, error) {
 }
 
 // IOMFBModes lists the panel's timing modes, best first.
+// SetBrightness sets the panel's backlight in nits (shell dcp brightness).
+func (s *Status) SetBrightness(ctx context.Context, nits int) (int, error) {
+	return s.disp.SetBrightness(ctx, nits)
+}
+
+// Brightness is the panel's brightness in nits (0: unknown).
+func (s *Status) Brightness() int { return s.disp.Brightness() }
+
 func (s *Status) IOMFBModes() []string {
 	var out []string
 	for i, m := range s.disp.Modes() {

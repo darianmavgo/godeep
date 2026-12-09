@@ -359,7 +359,10 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = err
 			} else {
 				dcpBootFB(root, &c)
-				c.IOMFB = bootArg(root, "godeep.iomfb")
+				// IOMFB at boot since the 12-08 boots (ready in ~560 ms, swaps
+				// complete); if it fails dcp0 stays a plain device and the
+				// desktop uses xnufb. godeep.noiomfb keeps it down.
+				c.IOMFB = !bootArg(root, "godeep.noiomfb")
 				n.Config = c
 			}
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp

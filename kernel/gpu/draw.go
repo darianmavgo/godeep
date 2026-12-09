@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"math"
@@ -30,17 +31,28 @@ func Blend(s Surface, r image.Rectangle, c color.NRGBA) image.Rectangle {
 	pix, stride := s.Pix(), s.Stride()
 	a := uint32(c.A)
 	inv := 255 - a
-	cb, cg, cr := uint32(c.B)*a, uint32(c.G)*a, uint32(c.R)*a
+	// Each pixel is one little-endian word B, G, R, X; blue and red are
+	// mixed together in its two 16-bit halves, green alone.
+	crb := (uint32(c.B) | uint32(c.R)<<16) * a
+	cg := uint32(c.G) * a
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		row := pix[y*stride+4*r.Min.X : y*stride+4*r.Max.X]
-		for i := 0; i < len(row); i += 4 {
-			row[i] = byte((cb + uint32(row[i])*inv + 127) / 255)
-			row[i+1] = byte((cg + uint32(row[i+1])*inv + 127) / 255)
-			row[i+2] = byte((cr + uint32(row[i+2])*inv + 127) / 255)
-			row[i+3] = 0xff
+		for i := 0; i+4 <= len(row); i += 4 {
+			p := binary.LittleEndian.Uint32(row[i:])
+			rb := div255x2(crb + (p&0x00ff00ff)*inv)
+			g := div255x2(cg + (p>>8&0xff)*inv)
+			binary.LittleEndian.PutUint32(row[i:], rb|g<<8|0xff000000)
 		}
 	}
 	return r
+}
+
+// div255x2 is (v+127)/255 in each 16-bit half of x, each half at most
+// 255*255: the identity (v+127)/255 = (t + t>>8) >> 8 with t = v+128 is
+// exact there, and t + t>>8 still fits in 16 bits.
+func div255x2(x uint32) uint32 {
+	t := x + 0x00800080
+	return (t + (t>>8)&0x00ff00ff) >> 8 & 0x00ff00ff
 }
 
 // Mask paints c through mask (coverage 0..255, e.g. a rasterized shape or
@@ -260,10 +272,41 @@ func Ring(s Surface, cx, cy, r, width float32, c color.NRGBA) image.Rectangle {
 }
 
 // FillRoundRect paints r with rounded corners.
+//
+// Only the four corners go through the rasterizer; the rest is three plain
+// rectangles, whose edges lie on pixel boundaries and so are fully covered.
+// Rasterizing the whole panel and blending it through a mask cost most of a
+// full-screen frame (silicon on the Mac's 3456x2234 panel, 12-08).
 func FillRoundRect(s Surface, r image.Rectangle, rad float32, c color.NRGBA) image.Rectangle {
+	r = r.Canon()
+	if r.Empty() || c.A == 0 {
+		return image.Rectangle{}
+	}
+	rad = min(rad, float32(r.Dx())/2, float32(r.Dy())/2)
+	k := int(math.Ceil(float64(rad)))
+	if k <= 0 {
+		return Blend(s, r, c)
+	}
+	// Corner boxes: k square, but never overlapping (a rect narrower than
+	// 2k splits at its middle).
+	lx, rx := r.Min.X+min(k, r.Dx()/2), r.Max.X-min(k, r.Dx()-r.Dx()/2)
+	ty, by := r.Min.Y+min(k, r.Dy()/2), r.Max.Y-min(k, r.Dy()-r.Dy()/2)
 	var p Path
 	p.RoundRect(r, rad)
-	return FillPath(s, &p, c)
+	for _, q := range [4]image.Rectangle{
+		image.Rect(r.Min.X, r.Min.Y, lx, ty),
+		image.Rect(rx, r.Min.Y, r.Max.X, ty),
+		image.Rect(r.Min.X, by, lx, r.Max.Y),
+		image.Rect(rx, by, r.Max.X, r.Max.Y),
+	} {
+		if mask, at := p.Rasterize(q.Intersect(s.Bounds())); mask != nil {
+			Mask(s, at, mask, c)
+		}
+	}
+	Blend(s, image.Rect(lx, r.Min.Y, rx, ty), c)
+	Blend(s, image.Rect(r.Min.X, ty, r.Max.X, by), c)
+	Blend(s, image.Rect(lx, by, rx, r.Max.Y), c)
+	return r.Intersect(s.Bounds())
 }
 
 // Gradient fills r with a linear gradient from c0 to c1, top to bottom

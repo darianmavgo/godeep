@@ -57,13 +57,14 @@ type chipMap struct {
 	Tiles            []image.Rectangle
 	BusY             int // the fabric: a horizontal line between the rows
 	BusMinX, BusMaxX int
+	Size             image.Point // the whole screen
 }
 
 // layoutChip places the blocks: a header, CPU / GPU / DCP across the
 // middle, n tiles along the bottom, the fabric in the gap between.
 func layoutChip(w, h, n int) chipMap {
 	m := max(4, min(w, h)/40)
-	var c chipMap
+	c := chipMap{Size: image.Pt(w, h)}
 	c.Header = image.Rect(m, m, w-m, m+h*7/100)
 	top := c.Header.Max.Y + m/2
 	mid := top + (h-top)*64/100
@@ -333,8 +334,8 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		v.frames = frames
 	}
 	el := time.Since(v.start)
-	msg := fmt.Sprintf("silicon: %d frames in %v, %.1f fps (last frame %v); %d log lines from devices",
-		frames, el.Round(time.Millisecond), float64(frames)/el.Seconds(), v.lastT.Round(time.Millisecond), v.total)
+	msg := fmt.Sprintf("silicon: %d frames in %v, %.1f fps (last frame %v: drawn in %v, the rest presenting); %d log lines from devices",
+		frames, el.Round(time.Millisecond), float64(frames)/el.Seconds(), v.lastT.Round(time.Millisecond), v.drawT.Round(100*time.Microsecond), v.total)
 	if env.Log != nil {
 		env.Log.Printf("%s", msg) // the screen goes back to the console after this
 	}
@@ -370,6 +371,7 @@ type siliconView struct {
 	total         int
 	pulses        []pulse
 	anchors       map[string]image.Point // device → where its pulses leave
+	now           time.Time              // the frame's time: every band draws the same instant
 }
 
 // note takes one log line from a device: kept for its block, flashes it,
@@ -425,23 +427,82 @@ func (v *siliconView) text(f *font.Face, x, y int, s string, st font.Style, c co
 	return f.String(v.s.Pix(), v.s.Stride(), b, x, y, s, st, c)
 }
 
+// frame updates the view once, then paints it on every core: each band
+// paints the whole picture clipped to its rows. Painting only reads the
+// view (font faces lock their own caches).
 func (v *siliconView) frame(ctx context.Context, devs []devSnap) error {
-	s, b := v.s, v.s.Bounds()
-	t := time.Since(v.start).Seconds()
-	// the die: a dark gradient with the faint grid of a floor plan
-	if err := gpu.Bands(ctx, v.p, b, func(band image.Rectangle) {
-		gpu.Gradient(s, band, mix(cBG0, cBG1, float64(band.Min.Y)/float64(b.Dy())), mix(cBG0, cBG1, float64(band.Max.Y)/float64(b.Dy())), true)
-		step := max(8, b.Dy()/54)
-		for y := band.Min.Y - band.Min.Y%step + step; y < band.Max.Y; y += step {
-			gpu.Blend(s, image.Rect(b.Min.X, y, b.Max.X, y+1), color.NRGBA{0x30, 0x50, 0x90, 0x14})
+	v.update(devs)
+	return gpu.Bands(ctx, v.p, v.s.Bounds(), func(band image.Rectangle) {
+		w := *v
+		w.s = clipSurface{v.s, band}
+		w.paint(devs)
+	})
+}
+
+// update advances what changes between frames: the time, the CPUs' load,
+// where pulses leave from and which pulses have arrived.
+func (v *siliconView) update(devs []devSnap) {
+	v.now = time.Now()
+	if el := v.now.Sub(v.t0); v.load != nil && el >= 100*time.Millisecond {
+		cur := v.load.CPUIdle()
+		if len(cur) == len(v.idle0) {
+			for i := range cur {
+				busy := 1 - float64(cur[i]-v.idle0[i])/float64(el)
+				busy = min(1, max(0, busy))
+				v.busy[i] = v.busy[i]*0.6 + busy*0.4
+			}
 		}
-		for x := step; x < b.Max.X; x += step {
-			gpu.Blend(s, image.Rect(x, band.Min.Y, x+1, band.Max.Y), color.NRGBA{0x30, 0x50, 0x90, 0x14})
-		}
-	}); err != nil {
-		return err
+		v.idle0, v.t0 = cur, v.now
 	}
-	v.anchors = map[string]image.Point{}
+	r := v.m.CPU
+	v.anchors = map[string]image.Point{"cpu": image.Pt((r.Min.X+r.Max.X)/2, r.Max.Y)}
+	blocks := []chipBlock{chipGPU, chipDCP}
+	rects := []image.Rectangle{v.m.GPU, v.m.DCP}
+	for i, c := range chipTiles {
+		if i < len(v.m.Tiles) {
+			blocks, rects = append(blocks, c), append(rects, v.m.Tiles[i])
+		}
+	}
+	for i, c := range blocks {
+		if d, ok := c.find(devs); ok {
+			r := rects[i]
+			v.anchors[d.name] = image.Pt((r.Min.X+r.Max.X)/2, r.Min.Y)
+			if r.Max.Y < v.m.BusY {
+				v.anchors[d.name] = image.Pt((r.Min.X+r.Max.X)/2, r.Max.Y)
+			}
+		}
+	}
+	keep := v.pulses[:0]
+	for _, pl := range v.pulses {
+		if _, _, ok := v.pulseAt(pl); ok {
+			keep = append(keep, pl)
+		}
+	}
+	v.pulses = keep
+}
+
+// clipSurface is a surface seen through a rectangle: drawing on it
+// touches only those pixels.
+type clipSurface struct {
+	gpu.Surface
+	r image.Rectangle
+}
+
+func (c clipSurface) Bounds() image.Rectangle { return c.r }
+
+func (v *siliconView) paint(devs []devSnap) {
+	s, b := v.s, v.s.Bounds()
+	full := image.Rectangle{Max: v.m.Size}
+	t := v.now.Sub(v.start).Seconds()
+	// the die: a dark gradient with the faint grid of a floor plan
+	gpu.Gradient(s, b, mix(cBG0, cBG1, float64(b.Min.Y)/float64(full.Dy())), mix(cBG0, cBG1, float64(b.Max.Y)/float64(full.Dy())), true)
+	step := max(8, full.Dy()/54)
+	for y := b.Min.Y - b.Min.Y%step + step; y < b.Max.Y; y += step {
+		gpu.Blend(s, image.Rect(b.Min.X, y, b.Max.X, y+1), color.NRGBA{0x30, 0x50, 0x90, 0x14})
+	}
+	for x := step; x < b.Max.X; x += step {
+		gpu.Blend(s, image.Rect(x, b.Min.Y, x+1, b.Max.Y), color.NRGBA{0x30, 0x50, 0x90, 0x14})
+	}
 	v.header(t)
 	v.fabric(t)
 	v.cpu(t)
@@ -456,14 +517,13 @@ func (v *siliconView) frame(ctx context.Context, devs []devSnap) error {
 		}
 	}
 	v.drawPulses()
-	return nil
 }
 
 func (v *siliconView) header(t float64) {
 	h := v.m.Header
 	x := v.text(v.f, h.Min.X, h.Min.Y, "Apple M1 Pro", font.Bold, cText, 0)
 	v.text(v.fm, x+v.f.Advance, h.Min.Y+(v.f.Height-v.fm.Height)/2+v.fm.Height/6, "running godeep: one Go program, ten cores, every coprocessor a goroutine away", font.Regular, cDim, h.Max.X-x-v.f.Advance)
-	up := time.Since(v.start).Truncate(time.Second)
+	up := v.now.Sub(v.start).Truncate(time.Second)
 	fps := 0.0
 	if t > 0 {
 		fps = float64(v.frames) / t
@@ -509,23 +569,10 @@ func (v *siliconView) cpu(t float64) {
 	r := v.m.CPU
 	v.panel(r, color.NRGBA{0x7a, 0x8c, 0xff, 0xff}, 0.25)
 	pad := v.fs.Height
-	v.anchors["cpu"] = image.Pt((r.Min.X+r.Max.X)/2, r.Max.Y)
 	v.text(v.fm, r.Min.X+pad, r.Min.Y+pad*2/3, "CPU", font.Bold, cText, 0)
 	if v.load == nil && len(v.busy) == 0 {
 		v.text(v.fs, r.Min.X+pad, r.Min.Y+pad*2/3+v.fm.Height, "this board reports no per-core load", font.Regular, cDim, r.Dx()-2*pad)
 		return
-	}
-	now := time.Now()
-	if el := now.Sub(v.t0); v.load != nil && el >= 100*time.Millisecond {
-		cur := v.load.CPUIdle()
-		if len(cur) == len(v.idle0) {
-			for i := range cur {
-				busy := 1 - float64(cur[i]-v.idle0[i])/float64(el)
-				busy = min(1, max(0, busy))
-				v.busy[i] = v.busy[i]*0.6 + busy*0.4
-			}
-		}
-		v.idle0, v.t0 = cur, now
 	}
 	total := 0.0
 	for _, b := range v.busy {
@@ -573,14 +620,10 @@ func (v *siliconView) block(c chipBlock, r image.Rectangle, d devSnap, ok bool, 
 	if ok {
 		edge = stateColor(d.state)
 		state = d.name + " · " + string(d.state)
-		v.anchors[d.name] = image.Pt((r.Min.X+r.Max.X)/2, r.Min.Y)
-		if r.Max.Y < v.m.BusY {
-			v.anchors[d.name] = image.Pt((r.Min.X+r.Max.X)/2, r.Max.Y)
-		}
 	}
 	glow := 0.0
 	if a, seen := v.active[d.name]; ok && seen {
-		glow = math.Max(0, 1-time.Since(a).Seconds()/0.8)
+		glow = math.Max(0, 1-v.now.Sub(a).Seconds()/0.8)
 	}
 	if ok && d.state == dev.Ready {
 		glow = math.Max(glow, 0.15+0.1*math.Sin(t*2+float64(r.Min.X)))
@@ -708,39 +751,38 @@ func (v *siliconView) dcpArt(r image.Rectangle, d devSnap, t float64) {
 	v.text(v.fo, r.Min.X, p.Max.Y+v.fo.Height/4, "3456x2234 panel; the 74 rows beside the notch await IOMFB (endpoint 0x37)", font.Regular, cFaint, r.Dx())
 }
 
-// drawPulses moves each pulse down its link, along the bus and up to
-// the CPUs, and drops the ones that arrived.
-func (v *siliconView) drawPulses() {
+// pulseAt is where a pulse is now: down its link, along the bus and up
+// to the CPUs; false once it has arrived.
+func (v *siliconView) pulseAt(pl pulse) (x, y float64, ok bool) {
 	dst, ok := v.anchors["cpu"]
 	if !ok {
-		v.pulses = v.pulses[:0]
-		return
+		return 0, 0, false
 	}
 	const speed = 1.6 // screen heights a second
-	px := speed * float64(v.s.Bounds().Dy())
-	keep := v.pulses[:0]
-	for _, pl := range v.pulses {
-		dist := time.Since(pl.start).Seconds() * px
-		leg1 := math.Abs(float64(v.m.BusY - pl.from.Y))
-		leg2 := math.Abs(float64(dst.X - pl.from.X))
-		leg3 := math.Abs(float64(dst.Y - v.m.BusY))
-		var x, y float64
-		switch {
-		case dist < leg1:
-			x, y = float64(pl.from.X), float64(pl.from.Y)+math.Copysign(dist, float64(v.m.BusY-pl.from.Y))
-		case dist < leg1+leg2:
-			x, y = float64(pl.from.X)+math.Copysign(dist-leg1, float64(dst.X-pl.from.X)), float64(v.m.BusY)
-		case dist < leg1+leg2+leg3:
-			x, y = float64(dst.X), float64(v.m.BusY)+math.Copysign(dist-leg1-leg2, float64(dst.Y-v.m.BusY))
-		default:
-			continue
-		}
-		rad := float32(v.fs.Height) / 3
-		gpu.Circle(v.s, float32(x), float32(y), rad*2.5, withA(pl.c, 0x30))
-		gpu.Circle(v.s, float32(x), float32(y), rad, pl.c)
-		keep = append(keep, pl)
+	dist := v.now.Sub(pl.start).Seconds() * speed * float64(v.m.Size.Y)
+	leg1 := math.Abs(float64(v.m.BusY - pl.from.Y))
+	leg2 := math.Abs(float64(dst.X - pl.from.X))
+	leg3 := math.Abs(float64(dst.Y - v.m.BusY))
+	switch {
+	case dist < leg1:
+		return float64(pl.from.X), float64(pl.from.Y) + math.Copysign(dist, float64(v.m.BusY-pl.from.Y)), true
+	case dist < leg1+leg2:
+		return float64(pl.from.X) + math.Copysign(dist-leg1, float64(dst.X-pl.from.X)), float64(v.m.BusY), true
+	case dist < leg1+leg2+leg3:
+		return float64(dst.X), float64(v.m.BusY) + math.Copysign(dist-leg1-leg2, float64(dst.Y-v.m.BusY)), true
 	}
-	v.pulses = keep
+	return 0, 0, false
+}
+
+// drawPulses draws the pulses still on their way.
+func (v *siliconView) drawPulses() {
+	rad := float32(v.fs.Height) / 3
+	for _, pl := range v.pulses {
+		if x, y, ok := v.pulseAt(pl); ok {
+			gpu.Circle(v.s, float32(x), float32(y), rad*2.5, withA(pl.c, 0x30))
+			gpu.Circle(v.s, float32(x), float32(y), rad, pl.c)
+		}
+	}
 }
 
 func mix(a, b color.NRGBA, f float64) color.NRGBA {

@@ -210,7 +210,7 @@ func gpuBench(ctx context.Context, env Env, p *proc.Proc, _ []string) error {
 			return err
 		}
 	} else {
-		s = &offscreen{b: image.Rect(0, 0, sz.X, sz.Y), pix: make([]byte, 4*sz.X*sz.Y)}
+		s = gpu.NewOffscreen(sz.X, sz.Y)
 	}
 	b := s.Bounds()
 	mp := float64(b.Dx()*b.Dy()) / 1e6
@@ -261,14 +261,3 @@ func gpuBench(ctx context.Context, env Env, p *proc.Proc, _ []string) error {
 	}
 	return nil
 }
-
-// offscreen is an off-screen gpu.Surface (gpu bench without a display).
-type offscreen struct {
-	b   image.Rectangle
-	pix []byte
-}
-
-func (m *offscreen) Bounds() image.Rectangle                        { return m.b }
-func (m *offscreen) Pix() []byte                                    { return m.pix }
-func (m *offscreen) Stride() int                                    { return 4 * m.b.Dx() }
-func (m *offscreen) Present(context.Context, image.Rectangle) error { return nil }

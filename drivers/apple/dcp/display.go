@@ -60,6 +60,8 @@ type display struct {
 	lastSwap  uint32
 	events    []string // the last few notable callbacks
 	swapDone  chan uint32
+	blSet     int    // brightness godeep asked for, in nits (0: never)
+	blDAC     uint32 // its backlight value, waiting for the next swap (0: none)
 }
 
 const (
@@ -104,6 +106,9 @@ func (x *display) lines() []string {
 	}
 	if x.nits != 0 {
 		out = append(out, fmt.Sprintf("brightness %d nits (scale %d)", x.nits/max(x.scale, 1), x.scale))
+	}
+	if x.blSet != 0 {
+		out = append(out, fmt.Sprintf("brightness set by godeep: %d nits", x.blSet))
 	}
 	if x.swaps > 0 {
 		out = append(out, fmt.Sprintf("swaps %d, completed %d, last %d", x.swaps, x.completes, x.lastSwap))
@@ -582,6 +587,37 @@ func (x *display) attachDisplayDART() error {
 	return nil
 }
 
+// SetBrightness sets the panel's backlight in nits (clamped to the range
+// Asahi's table covers) and swaps whatever is on screen again so it takes
+// effect now; a swap already on its way carries it too.
+func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
+	nits = min(max(nits, iomfb.MinNits), iomfb.MaxNits)
+	x.mu.Lock()
+	x.blSet, x.blDAC = nits, iomfb.NitsToDAC(nits)
+	x.mu.Unlock()
+	var err error
+	if x.scr != nil {
+		err = x.scr.reswap(ctx)
+	} else {
+		_, err = x.SwapBoot(ctx)
+	}
+	return nits, err
+}
+
+// Brightness is the last brightness in nits: godeep's if it set one, else
+// what the firmware reported (0: unknown).
+func (x *display) Brightness() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.blSet != 0 {
+		return x.blSet
+	}
+	if x.nits != 0 {
+		return int(x.nits / max(x.scale, 1))
+	}
+	return 0
+}
+
 // SwapBoot swaps iBoot's whole-panel framebuffer in as surface 0, notch
 // rows included: the first swap godeep makes, with nothing new to map.
 func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
@@ -605,6 +641,12 @@ func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
 func (x *display) Swap(ctx context.Context, s iomfb.Swap) (time.Duration, error) {
 	if x.conn == nil {
 		return 0, errors.New("IOMFB is not up (dcp up)")
+	}
+	x.mu.Lock()
+	bl := x.blDAC
+	x.mu.Unlock()
+	if s.Brightness == 0 {
+		s.Brightness = bl // a brightness change rides on the next swap, as Linux's does
 	}
 	var id uint32
 	var t0 time.Time
@@ -632,6 +674,9 @@ func (x *display) Swap(ctx context.Context, s iomfb.Swap) (time.Duration, error)
 	x.mu.Lock()
 	x.swaps++
 	x.lastSwap = id
+	if err == nil && bl != 0 && x.blDAC == bl {
+		x.blDAC = 0 // sent
+	}
 	x.mu.Unlock()
 	if err != nil {
 		return 0, err

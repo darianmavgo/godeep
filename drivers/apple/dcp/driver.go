@@ -48,7 +48,7 @@ type FDTConfig struct {
 	Display     DARTUse       // the display pipe's DART (display-subsystem): where swap surfaces live
 	PIODMA      DARTUse       // the piodma child's DART stream
 	Boot        BootFB        // iBoot's whole-panel framebuffer (m1n1's simplefb sits NotchHeight rows into it)
-	IOMFB       bool          // godeep.iomfb: bring IOMFB up at boot (else: shell dcp up)
+	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
 }
 
 // Panel is the built-in display's node (dcp/panel).
@@ -197,11 +197,13 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		disp := newDisplay(c, d, rk, raw, alloc, regs, tables, dartRegs)
 		st := &Status{rk: rk, dart: dartRegs, disp: disp}
 		disp.status = st
+		st.pending.Store(c.IOMFB)
 		d.Ready(st)
-		if c.IOMFB { // godeep.iomfb
+		if c.IOMFB { // at boot unless godeep.noiomfb
 			if err := disp.Up(ctx); err != nil {
 				d.Logf("iomfb: %v", err)
 			}
+			st.pending.Store(false)
 		}
 		<-ctx.Done()
 		return nil

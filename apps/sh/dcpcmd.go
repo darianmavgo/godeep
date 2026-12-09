@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	builtins["dcp"] = builtin{"dcp [up | swap | modes | mode N | notch [bar|off|ruler|RRGGBB]]: the display coprocessor's IOMFB protocol on the Mac (dcp alone: its state)", dcpCmd}
+	builtins["dcp"] = builtin{"dcp [up | swap | modes | mode N | notch [bar|off|ruler|RRGGBB] | brightness [NITS|+N|-N]]: the display coprocessor's IOMFB protocol on the Mac (dcp alone: its state)", dcpCmd}
 }
 
 // dcpControl is what dcp0 offers (drivers/apple/dcp Status).
@@ -23,6 +23,8 @@ type dcpControl interface {
 	IOMFBModes() []string
 	IOMFBSetMode(ctx context.Context, i int) (string, error)
 	Notch(spec string) error
+	SetBrightness(ctx context.Context, nits int) (int, error)
+	Brightness() int
 }
 
 func dcpCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -82,6 +84,28 @@ func dcpCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			return err
 		}
 		fmt.Fprintf(out, "swapped iBoot's whole-panel framebuffer in as surface 0: complete after %v\n", dt.Round(time.Microsecond))
+		return nil
+	case "brightness":
+		if len(args) == 1 {
+			fmt.Fprintf(out, "%d nits\n", d.Brightness())
+			return nil
+		}
+		v, err := strconv.Atoi(args[1])
+		if err != nil {
+			return fmt.Errorf("dcp brightness: %q is not a number of nits", args[1])
+		}
+		if c := args[1][0]; c == '+' || c == '-' {
+			cur := d.Brightness()
+			if cur == 0 {
+				return errors.New("dcp brightness: current brightness unknown; give a number of nits")
+			}
+			v += cur
+		}
+		set, err := d.SetBrightness(ctx, v)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "brightness %d nits\n", set)
 		return nil
 	case "notch":
 		spec := ""

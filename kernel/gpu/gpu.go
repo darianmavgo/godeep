@@ -85,6 +85,31 @@ type Vsync interface {
 	Vsync(ctx context.Context) <-chan time.Time
 }
 
+// Pending is a device that is still bringing up a display with its own
+// scanout (Vsync): dcp0 while IOMFB starts at boot. The desktop waits a
+// little for it rather than settle on a plain framebuffer.
+type Pending interface {
+	DisplayPending() bool
+}
+
+// Offscreen is a surface in memory that no display shows: drawing done
+// ahead (a picture to copy into a window, a frame to measure). Present
+// does nothing.
+type Offscreen struct {
+	b   image.Rectangle
+	pix []byte
+}
+
+// NewOffscreen makes a w by h offscreen surface, all zero.
+func NewOffscreen(w, h int) *Offscreen {
+	return &Offscreen{b: image.Rect(0, 0, w, h), pix: make([]byte, 4*w*h)}
+}
+
+func (o *Offscreen) Bounds() image.Rectangle                        { return o.b }
+func (o *Offscreen) Pix() []byte                                    { return o.pix }
+func (o *Offscreen) Stride() int                                    { return 4 * o.b.Dx() }
+func (o *Offscreen) Present(context.Context, image.Rectangle) error { return nil }
+
 // Set writes one pixel.
 func Set(s Surface, x, y int, c color.RGBA) {
 	if !(image.Point{x, y}.In(s.Bounds())) {
