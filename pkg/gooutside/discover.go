@@ -18,6 +18,12 @@ const (
 	peerTTL       = 12 * time.Second
 )
 
+// discoveryGroup is an IPv4 Local Scope group (RFC 2365, 239.255.0.0/16).
+// Several listeners can share DiscoveryPort. Linux then hands a unicast or
+// a broadcast to only one of them, which drops the other peer on a single
+// machine. A group joined by every socket is delivered to all of them.
+var discoveryGroup = net.IPv4(239, 255, 56, 45).To4()
+
 // Beacon is the LAN UDP presence packet announced by GoOutside / GoShare peers.
 type Beacon struct {
 	Magic       string `json:"magic"`
@@ -69,6 +75,7 @@ func runDiscovery(
 		}
 		return
 	}
+	joinDiscoveryGroup(pc)
 	defer pc.Close()
 
 	stop := context.AfterFunc(ctx, func() { _ = pc.Close() })
@@ -83,16 +90,12 @@ func runDiscovery(
 		if err != nil {
 			return
 		}
-		for _, dst := range broadcastTargets(port) {
-			_, _ = pc.WriteTo(raw, dst)
-		}
+		writeAnnounce(pc, port, raw)
 	}
 
 	sendProbe := func() {
 		raw, _ := json.Marshal(Beacon{Magic: ProbeMagic, ID: selfBeacon().ID})
-		for _, dst := range broadcastTargets(port) {
-			_, _ = pc.WriteTo(raw, dst)
-		}
+		writeAnnounce(pc, port, raw)
 	}
 
 	if spawn == nil {
@@ -153,6 +156,45 @@ func runDiscovery(
 			sendBeacon()
 		}
 	}
+}
+
+func writeAnnounce(pc net.PacketConn, port int, raw []byte) {
+	for _, dst := range broadcastTargets(port) {
+		_, _ = pc.WriteTo(raw, dst)
+	}
+	sendMulticast(pc, port, raw)
+}
+
+func ipv4IfaceAddrs() []net.IP {
+	seen := map[string]bool{}
+	var out []net.IP
+	ifaces, _ := net.Interfaces()
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipn.IP.To4()
+			if ip4 == nil {
+				continue
+			}
+			s := ip4.String()
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, ip4)
+		}
+	}
+	if !seen["127.0.0.1"] {
+		out = append(out, net.IPv4(127, 0, 0, 1).To4())
+	}
+	return out
 }
 
 func broadcastTargets(port int) []*net.UDPAddr {

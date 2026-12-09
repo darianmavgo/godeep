@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-90 capabilities of 62 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+91 capabilities of 63 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
 
 ## `board/applem1/smp`
 
@@ -393,6 +393,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  |  | Decided: Gio for apps, GDL for chrome. Fork third_party/gioui adds cpurender (rects, rounded rects, paths, strokes, clips, opacity, gradients, images, Material text and buttons; host tests 50x race); pkg/gioapp maps input/resizes and presents (translation host-tested); Cmd+D opens a demo in the desktop style. Builds for GOOS=godeep; kernel +4.7 MB. Not tested in a real window: needs a Parallels or native desktop run. |
 | Gio demo by default at a native boot | 2026-12-09 09:36 |  |  | Board.Desktop: init runs kernel.NativeDesktop (desktop -g 1) on the Mac and under godeep.native; the demo opens after the boot's terminals so it is on top with the keyboard; Esc closes it (host test: also with the text field focused), Cmd+D reopens. Both kernels build. Not run yet: needs a native boot or Parallels godeep.native. |
+
+## `pkg/gooutside`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other. Linux gives a shared UDP port's unicast and broadcast to only one socket, so NodeAlpha missed NodeBeta (TestGoShareLoopbackDiscovery). Beacons also go to 239.255.56.45, which every listener joins, and the socket no longer sets SO_REUSEPORT. go test -count=20 of that test passed, and pkg/gooutside plus tests/gooutside passed on this host. Not seen on Parallels or a native boot. |
 
 ## `pkg/hostipc`
 
