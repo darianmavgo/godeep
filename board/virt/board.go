@@ -25,6 +25,7 @@ import (
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/irq"
+	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/pstore"
 )
@@ -131,8 +132,10 @@ func NewBoard() kernel.Board {
 		startSMP()
 	}
 	var autorun []string
+	desktop := ""
 	if native {
 		autorun = kernel.NativeAutorun // run by init before the desktop
+		desktop = kernel.NativeDesktop // and the Gio demo on top of it
 	}
 	nodes, root, source := devices()
 	// Seed crypto/rand before any driver or sshd: /chosen/rng-seed (mkdtb
@@ -178,6 +181,11 @@ func NewBoard() kernel.Board {
 		info += "; " + note
 	}
 	con.Out = tee{ring, con.Out}
+	// Everything the console prints, as UTF-8 text, for godeep/console.txt
+	// (as on the Mac; Parallels has no boot screen: its console is
+	// mirrored to virtio-gpu).
+	tape := klog.NewTape(klog.TapeSize)
+	con.Out = tee{tape, con.Out}
 	return kernel.Board{
 		Info:       info,
 		Console:    con,
@@ -194,6 +202,8 @@ func NewBoard() kernel.Board {
 		NoNet:      fdt.HasArg(args, "godeep.nonet"),
 		Debug:      debugConfig(args),
 		Autorun:    autorun,
+		Desktop:    desktop,
+		ConsoleLog: tape,
 	}
 }
 

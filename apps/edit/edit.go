@@ -52,6 +52,8 @@ const (
 	CtrlQ
 	CtrlS
 	CtrlU
+	CtrlD // not the editor's: for programs around it (apps/notes)
+	CtrlN
 )
 
 // Action is what the caller must do after a key.
@@ -129,6 +131,10 @@ func (e *Editor) Failed(err error) { e.msg = "not saved: " + err.Error() }
 
 // Message shows a one-off message in the status line.
 func (e *Editor) Message(s string) { e.msg = s }
+
+// Prompting reports a question on the status line (^F, ^G), which
+// takes Enter and Escape.
+func (e *Editor) Prompting() bool { return e.prompt != nil }
 
 // Cursor is the cursor's line and rune index (0-based).
 func (e *Editor) Cursor() (row, col int) { return e.row, e.col }

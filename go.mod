@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	gioui.org v0.10.3
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/deepteams/webp v1.2.9
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
@@ -113,5 +114,6 @@ replace (
 	github.com/micro-editor/micro/v2 => ./third_party/micro
 	github.com/micro-editor/tcell/v2 => ./third_party/tcell
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
+	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )

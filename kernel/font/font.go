@@ -1,7 +1,9 @@
 // Package font draws anti-aliased TrueType text into godeep surfaces
-// (B, G, R, X bytes, gpu.Surface's layout). The fonts are Go's own (Go
-// Mono; BSD licence, golang.org/x/image/font/gofont), rasterized
-// by golang.org/x/image/font/opentype: pure Go, nothing to load at run time.
+// (B, G, R, X bytes, gpu.Surface's layout). The built-in fonts are Go's
+// own (Go Mono; BSD licence, golang.org/x/image/font/gofont); MonoFrom
+// makes a face from a font file kept in godeep.db (a style's terminal
+// font), with Go Mono behind it. Rasterized by
+// golang.org/x/image/font/opentype: pure Go.
 //
 // A Face caches each glyph's coverage mask the first time it's drawn, so
 // a terminal redrawing a screen of text only blends masks. Faces are safe
@@ -37,9 +39,10 @@ type Face struct {
 	Height  int     // line height
 	Size    float64 // the size it was made at, in pixels
 
-	mu     sync.Mutex
-	faces  [2]xfont.Face // opentype faces aren't safe for concurrent use
-	glyphs map[glyphKey]*glyph
+	mu       sync.Mutex
+	faces    [2]xfont.Face // opentype faces aren't safe for concurrent use
+	fallback *Face         // for runes faces lacks (Go Mono under a loaded font); nil: none
+	glyphs   map[glyphKey]*glyph
 }
 
 type glyphKey struct {
@@ -53,6 +56,7 @@ type glyph struct {
 	mask    *image.Alpha
 	off     image.Point
 	advance int
+	missing bool // no font has r: this is the replacement character
 }
 
 var (
@@ -81,6 +85,30 @@ func Mono(size float64) (*Face, error) {
 		return nil, parseErr
 	}
 	return newFace(size, mono, monoBold)
+}
+
+// MonoFrom returns a monospace face made from TrueType or OpenType files
+// (a terminal font kept in godeep.db) at size pixels, with Go Mono behind
+// it for any rune the font lacks. bold may be nil: Regular is used for both.
+func MonoFrom(regular, bold []byte, size float64) (*Face, error) {
+	reg, err := opentype.Parse(regular)
+	if err != nil {
+		return nil, err
+	}
+	b := reg
+	if len(bold) > 0 {
+		if b, err = opentype.Parse(bold); err != nil {
+			return nil, err
+		}
+	}
+	f, err := newFace(size, reg, b)
+	if err != nil {
+		return nil, err
+	}
+	if f.fallback, err = Mono(size); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
 
 // UI returns the UI font at size pixels: title bars and labels. It is Go
@@ -122,10 +150,23 @@ func (f *Face) get(r rune, s Style) *glyph {
 	}
 	face := f.faces[s&1]
 	dr, mask, mp, adv, ok := face.Glyph(fixed.P(0, 0), r)
+	if !ok && f.fallback != nil {
+		// Not in this font: Go Mono's glyph (offsets are from the
+		// baseline, so it sits on the same line).
+		f.mu.Unlock()
+		g := f.fallback.get(r, s) // under the fallback's own lock
+		f.mu.Lock()
+		if old, ok := f.glyphs[k]; ok {
+			return old // another caller got there first
+		}
+		f.glyphs[k] = g
+		return g
+	}
+	missing := !ok
 	if !ok {
 		dr, mask, mp, adv, ok = face.Glyph(fixed.P(0, 0), 0xfffd) // replacement character
 	}
-	g := &glyph{advance: adv.Round()}
+	g := &glyph{advance: adv.Round(), missing: missing}
 	if ok && !dr.Empty() {
 		a := image.NewAlpha(image.Rect(0, 0, dr.Dx(), dr.Dy()))
 		draw.Draw(a, a.Bounds(), mask, mp, draw.Src)
@@ -149,7 +190,7 @@ func (f *Face) Glyph(pix []byte, stride int, clip image.Rectangle, x, y int, r r
 	if isZeroWidthEmojiMod(r) {
 		return 0
 	}
-	if IsEmoji(r) {
+	if f.asEmoji(r) {
 		return f.drawEmoji(pix, stride, clip, x, y, r)
 	}
 	g := f.get(r, s)
@@ -202,11 +243,28 @@ func (f *Face) Width(s string) int {
 		if isZeroWidthEmojiMod(r) {
 			continue
 		}
-		if IsEmoji(r) {
+		if f.asEmoji(r) {
 			w += max(f.Advance, max(8, f.Height-2))
 			continue
 		}
 		w += f.get(r, Regular).advance
 	}
 	return w
+}
+
+// Has reports whether f (or its fallback) has a glyph for r.
+func (f *Face) Has(r rune) bool { return !f.get(r, Regular).missing }
+
+// asEmoji reports whether r draws as a color sprite: an emoji godeep has a
+// sprite for, or one no font of f has a glyph for. A symbol the font
+// draws itself (✓, ★, ☀ in JetBrains Mono or Go Mono) stays text, in the
+// text's color, as terminals show it.
+func (f *Face) asEmoji(r rune) bool {
+	if !IsEmoji(r) {
+		return false
+	}
+	if _, ok := emojiSprites[r]; ok {
+		return true
+	}
+	return f.get(r, Regular).missing
 }

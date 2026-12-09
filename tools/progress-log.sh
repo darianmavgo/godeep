@@ -1,15 +1,14 @@
 #!/bin/sh
-# Append an entry to the progress log of the native-Mac work:
-# docs/TargetMyMacProgress.log, then .2.log, .3.log ... (parts).
+# The progress log (docs/TargetMyMacProgress.log and its parts) is frozen
+# since 2026-12-09; progress is the table in docs/progress.db:
 #
-#   tools/progress-log.sh "one-line entry"
-#   tools/progress-log.sh <<'END'        a multi-line entry from stdin
-#   ...
-#   END
-#   tools/progress-log.sh --check [REV] [--staged]   every part only grew since REV
+#   go run ./cmd/godeep godev progress set DRIVER CAPABILITY --native "YYYY-MM-DD HH:MM" --notes "..."
+#   go run ./cmd/godeep godev progress commit
 #
-# The log is append-only: entries are never edited (append a correction),
-# parts never renamed or deleted; tools/githooks/pre-commit runs --check.
-# The work is done in Go: cmd/godev progress.go (PROGRESS_LOG_LIMIT: part size).
+# What's left here is the hook's check that no part was edited:
+#
+#   tools/progress-log.sh --check [REV] [--staged]
+#
+# The work is done in Go: cmd/godev progress.go and progressdb.go.
 cd "$(dirname "$0")/.." || exit 1
 exec go run ./cmd/godeep godev progress "$@"

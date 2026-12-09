@@ -61,6 +61,7 @@ On Omarchy, from a clone of this repository, with Go installed (`sudo pacman -S 
 godeep runs alone on the Mac, so a host test can't drive it live. `make native`, boot godeep, let the autorun finish (it ends with `selftest`), then bring its kernel log back to macOS and run `make check-native`:
 
 - the default log is `/Volumes/GODEEPDATA/godeep/log.txt`, written by `logd` to a writable FAT32 partition labelled GODEEPDATA. That's the SSD's once it starts, or a USB stick formatted FAT32 with that label until then;
+- beside it, `godeep/console.txt` is **everything the console printed** this boot (autorun output included), as plain UTF-8 with escapes stripped: `klog.Tape`, up to 32 MB in memory, written by `logd` as soon as it finds the disk (it looks every 0.5 s until then, then saves every 5 s); `console.prev.txt` is the boot before. On the Mac the screen shows the boot screen instead of this text (`godeep.verbose` on the boot line shows the text);
 - `make check-native LOG=FILE` reads any saved log: `dmesg` copied over ssh when there's a network, `rtkit -o` output, a log from the stick.
 
 It runs:
@@ -120,6 +121,6 @@ Still host-tested (run `go test ./...`): the shell language and builtins that ne
 
 1. **Pure logic** (no device behind it, plain data in and out)? A host test next to the code, run 50× under `-race`.
 2. **Something Parallels has** (the kernel, virtio devices, the desktop, the network)? A `TestParallels…` in `tests/parallels`, or a guest test in `apps/sh/selftest*.go` (`where: "any"` or `"parallels"`), which `TestParallelsSelftest` runs.
-3. **Mac hardware?** A guest test with `where: "mac"`. The Mac's autorun runs it; `tests/native` reads the result. Record it in `docs/mac/NativeMac.md` and the progress log.
+3. **Mac hardware?** A guest test with `where: "mac"`. The Mac's autorun runs it; `tests/native` reads the result. Record it in `docs/mac/NativeMac.md` and the progress table (`godev progress set ... --native`).
 4. **Linux's behaviour on this Mac** (the reference)? A `TestOmarchy…` in `tests/omarchy`.
 5. **None of these yet?** No test. Write it down in the tables above and in the status doc: **not tested against real X; needs Y**. Never fake it.

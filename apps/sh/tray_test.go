@@ -122,3 +122,32 @@ func TestCoreBusy(t *testing.T) {
 		t.Fatal("empty sample accepted")
 	}
 }
+
+// TestIconLabels: with a Nerd Font the tray labels are icons and numbers.
+func TestIconLabels(t *testing.T) {
+	f := trayFacts{
+		CPUPercent: 12, CPUOK: true, Heap: 3 << 20, HeapOK: true,
+		WiFi: &wifiFacts{Booted: true, LinkUp: true, Associated: true, SSID: "home"},
+		BT:   &btFacts{State: "ready"},
+		Bat:  &batFacts{Percent: 47, OK: true},
+	}
+	st := formatTray(f)
+	iconLabels(&st, f)
+	want := map[string]string{
+		wm.PillCPU: icCPU + " 12%", wm.PillMemory: icMemory + " " + fmtBytes(3<<20),
+		wm.PillWiFi: icWiFi, wm.PillBluetooth: icBT, wm.PillBattery: "\U000F007E 47%",
+	}
+	for _, p := range st.Pills {
+		if p.Label != want[p.ID] {
+			t.Errorf("%s: %q, want %q", p.ID, p.Label, want[p.ID])
+		}
+	}
+	for pct, want := range map[int]string{0: "\U000F007A", 14: "\U000F007A", 15: "\U000F007B", 94: "\U000F0082", 95: icBatFull, 100: icBatFull} {
+		if got := batIcon(pct, false); got != want {
+			t.Errorf("batIcon(%d) = %U, want %U", pct, []rune(got), []rune(want))
+		}
+	}
+	if batIcon(50, true) != icBatCharge {
+		t.Error("charging")
+	}
+}

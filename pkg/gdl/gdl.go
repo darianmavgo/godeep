@@ -132,7 +132,8 @@ var Kinds = map[string]map[string]Prop{
 // (":active { background: #fff; }") and stored as "background:active".
 // hover and press follow the pointer; the others are true when the list
 // item the node belongs to has that field set (signal(workspaces).active).
-var States = []string{"hover", "press", "active", "occupied", "alert", "focus", "on", "charging", "muted"}
+// When several are true the later one in this list wins: weakest first.
+var States = []string{"occupied", "on", "charging", "muted", "focus", "alert", "active", "hover", "press"}
 
 // Events are the on-* declarations a node can carry.
 var Events = []string{"click", "hover", "key", "scroll"}

@@ -17,6 +17,10 @@
 //	                         focus.session       focus_session     key current: start and end
 //	                         focus.config        focus_config      per-target enforcement (hosts_file, firewall, ...)
 //	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
+//	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
+//	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
+//	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
+//	fonts (terminal fonts)   fonts table         fonts_usage       s.Fonts("omarchy-tokyo-night").Get/Put/List
 //	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
 //	target-organized views   -                   settings_by_target, target_settings
 //	(all of the above)       -                   namespaces        s.Namespaces
@@ -95,6 +99,8 @@ const (
 	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
 	GoShareConfig  = "goshare.config"  // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
 	GoShareTrusted = "goshare.trusted" // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
+	DesktopStyles  = "desktop.styles"  // key: style name; value: StyleSheet (a .gss and where it came from)
+	DesktopStyle   = "desktop.style"   // key current: the style name the desktop uses when not given -s
 	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -473,6 +479,52 @@ var migrations = []string{
 			updated, target
 		FROM settings_all
 		WHERE ns = 'goshare.trusted';`,
+	// 12: images kept with the settings (a style's wallpapers, captured
+	// from Omarchy by tools/omarchystyle), and a view of the style sheets.
+	// Unlike cache, nothing evicts them.
+	`CREATE TABLE IF NOT EXISTS images (
+		ns      TEXT NOT NULL,
+		name    TEXT NOT NULL,
+		mime    TEXT NOT NULL,
+		width   INTEGER NOT NULL,
+		height  INTEGER NOT NULL,
+		data    BLOB NOT NULL,
+		size    INTEGER NOT NULL,
+		meta    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),
+		updated TEXT NOT NULL,
+		PRIMARY KEY (ns, name)
+	) WITHOUT ROWID;
+	DROP VIEW IF EXISTS images_usage;
+	CREATE VIEW images_usage AS
+		SELECT ns, count(*) AS images, sum(size) AS bytes, max(updated) AS updated
+		FROM images GROUP BY ns;
+	DROP VIEW IF EXISTS desktop_styles;
+	CREATE VIEW desktop_styles AS
+		SELECT key AS name,
+			json_extract(value, '$.source') AS source,
+			json_extract(value, '$.theme') AS theme,
+			json_extract(value, '$.captured') AS captured,
+			key = (SELECT json_extract(value, '$') FROM settings WHERE ns = 'desktop.style' AND key = 'current') AS current,
+			(SELECT count(*) FROM images WHERE images.ns = settings.key) AS images,
+			updated
+		FROM settings
+		WHERE ns = 'desktop.styles';`,
+	// 13: font files kept with the settings (a style's terminal font,
+	// captured from Omarchy by tools/omarchystyle).
+	`CREATE TABLE IF NOT EXISTS fonts (
+		ns      TEXT NOT NULL,
+		style   TEXT NOT NULL,
+		family  TEXT NOT NULL,
+		data    BLOB NOT NULL,
+		size    INTEGER NOT NULL,
+		meta    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),
+		updated TEXT NOT NULL,
+		PRIMARY KEY (ns, style)
+	) WITHOUT ROWID;
+	DROP VIEW IF EXISTS fonts_usage;
+	CREATE VIEW fonts_usage AS
+		SELECT ns, family, group_concat(style, ', ') AS styles, sum(size) AS bytes, max(updated) AS updated
+		FROM fonts GROUP BY ns, family;`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

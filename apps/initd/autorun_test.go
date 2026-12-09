@@ -41,7 +41,7 @@ func TestAutorunRunsFirst(t *testing.T) {
 	defer term.Close()
 	tab := proc.NewTable()
 	env := sh.Env{Table: tab, TTY: term, Boot: time.Now()}
-	init := tab.Spawn(ctx, 0, proc.Spec{Name: "init", Main: Main(env, "test", []string{"echo one", "nosuchcommand", "echo two"})})
+	init := tab.Spawn(ctx, 0, proc.Spec{Name: "init", Main: Main(env, "test", []string{"echo one", "nosuchcommand", "echo two"}, "")})
 	defer init.Kill()
 	deadline := time.Now().Add(5 * time.Second)
 	for !strings.Contains(out.String(), "type 'help'") {
@@ -54,5 +54,16 @@ func TestAutorunRunsFirst(t *testing.T) {
 	i1, ie, i2, ish := strings.Index(s, "godeep$ echo one\none\n"), strings.Index(s, "nosuchcommand"), strings.Index(s, "godeep$ echo two\ntwo\n"), strings.Index(s, "type 'help'")
 	if i1 < 0 || ie < i1 || i2 < ie || ish < i2 {
 		t.Fatalf("autorun out of order or missing:\n%s", s)
+	}
+}
+
+func TestStepLabel(t *testing.T) {
+	for line, want := range map[string]string{
+		"lsdev idle watchdog": "Counting devices", "wifi auto": "Joining Wi-Fi", "sleep 5": "Letting the gopher stretch",
+		"bt": "Calling Bluetooth friends", "  ": "Getting ready", "checkup": "Running checkup",
+	} {
+		if got := stepLabel(line); got != want {
+			t.Errorf("stepLabel(%q) = %q, want %q", line, got, want)
+		}
 	}
 }

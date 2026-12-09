@@ -17,9 +17,17 @@ import (
 
 // Suspend points the console's drawing at an off-screen buffer of the same
 // geometry: the screen is someone else's until Resume.
+//
+// A compositor calls it (simplefb's and xnufb's displays): that ends the
+// boot screen, and the compositor resumes the console when it is done.
 func (c *Console) Suspend() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.splash, c.splashOwns = nil, false
+	c.suspendLocked()
+}
+
+func (c *Console) suspendLocked() {
 	if c.screen != nil {
 		return
 	}
@@ -38,7 +46,8 @@ func (c *Console) Resume() {
 		return
 	}
 	c.fb, c.screen = c.screen, nil
-	c.ptrShown, c.under = false, nil // those pixels were the shadow's
+	c.splash, c.splashOwns = nil, false // the text is back: no boot screen over it
+	c.ptrShown, c.under = false, nil    // those pixels were the shadow's
 	c.curShown = false
 	c.paintChrome()
 	c.redraw()
@@ -139,7 +148,7 @@ func (d *display) Show(ctx context.Context, s gpu.Surface) error {
 	if !ok || sf.d != d {
 		return errors.New("simplefb: not this display's surface")
 	}
-	d.c.Suspend()
+	d.c.Suspend() // ends the boot screen too: this surface has the screen
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.shown = sf

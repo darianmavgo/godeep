@@ -27,7 +27,7 @@ func ops(t *testing.T, hover string) []Op {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows := []map[string]string{{"label": "1", "active": "true"}, {"label": "2", "occupied": "true"}, {"label": "3"}}
+	rows := []map[string]string{{"label": "1", "active": "true", "occupied": "true"}, {"label": "2", "occupied": "true"}, {"label": "3"}} // 1: active wins over occupied
 	root := gdl.Expand(d.Root, func(*gdl.Node) []map[string]string { return rows })
 	vars := map[string]string{"bg": "#1a1b26"}
 	b := layout.Layout(&gdl.Doc{Name: d.Name, Root: root}, image.Rect(0, 0, 100, 20), layout.Env{

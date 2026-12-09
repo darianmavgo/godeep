@@ -18,6 +18,9 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Site blocker platform config | `focus.config` | `focus_config` (per OS/arch: `hosts_file`, `enforcement`, `firewall`, `elevation`, `dns_flush`, `firewall_exempt`) | `apps/focus` (`SeedConfig`, `ConfiguredHostsPath`) | `settings sql 'SELECT * FROM focus_config'` |
 | Target-organized views | – | `settings_by_target` (every row with `os`, `arch`, `scope`), `target_settings` (side-by-side matrix by OS/arch) | `pkg/settings` (migration 9) | `settings sql 'SELECT * FROM target_settings'` |
 | Cached files: blobs an app can fetch or make again (gofar's HTTP cache: `http`) | `cache` **table** | `cache_usage` | `st.Cache("http").Get/Put/Delete/Clear/Prune`, `st.CacheUsage` | `settings cache`, `settings cache prune NS 50M`, `settings cache clear NS` |
+| Desktop style sheets (captured from Omarchy) | `desktop.styles`, `desktop.style` (key `current`) | `desktop_styles` | `settings.StyleSheet`; `apps/sh/deskstyle.go` | `omarchystyle` (host), `desktop -s NAME` |
+| Pictures kept with the settings (a style's wallpapers): WebP, PNG or JPEG (`PictureMIME`); converted to lossless WebP only when that is smaller | `images` **table** (schema 12) | `images_usage` | `st.Images(style).Get/Put/List` | `settings sql 'SELECT * FROM images_usage'` |
+| Font files kept with the settings (a style's terminal font) | `fonts` **table** (schema 13) | `fonts_usage` | `st.Fonts(style).Get/Put/List` | `settings sql 'SELECT * FROM fonts_usage'` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 
 ## Where it is

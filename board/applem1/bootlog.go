@@ -54,6 +54,7 @@ func blog(s string) {
 //go:noinline
 func consoleLog(s string) {
 	console.Write([]byte(s))
+	consoleTape.Write([]byte(s))
 }
 
 // blogHex appends v in hex ("0x...", no leading zeros).

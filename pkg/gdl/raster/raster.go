@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"math"
 	"sync"
+	"unicode/utf8"
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -19,6 +20,38 @@ import (
 type Faces struct {
 	mu    sync.Mutex
 	faces map[faceKey]*font.Face
+	data  map[string][2][]byte // family -> TrueType regular, bold (Use)
+}
+
+// Use sets family ("ui" or "mono") in the TrueType font regular (and bold,
+// nil for synthetic bold) instead of the built-in one; nil regular goes
+// back to the built-in. Faces made before are dropped only if the font
+// changed, so it is cheap to call on every layout.
+func (f *Faces) Use(family string, regular, bold []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	old := f.data[family]
+	if Same(old[0], regular) && Same(old[1], bold) {
+		return
+	}
+	if f.data == nil {
+		f.data = map[string][2][]byte{}
+	}
+	if regular == nil {
+		delete(f.data, family)
+	} else {
+		f.data[family] = [2][]byte{regular, bold}
+	}
+	for k := range f.faces {
+		if k.family == family {
+			delete(f.faces, k)
+		}
+	}
+}
+
+// Same reports whether a and b are the same bytes in memory (not just equal).
+func Same(a, b []byte) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 type faceKey struct {
@@ -37,7 +70,9 @@ func (f *Faces) Face(family string, size float64) *font.Face {
 	}
 	var face *font.Face
 	var err error
-	if family == "mono" {
+	if d, ok := f.data[family]; ok {
+		face, err = font.MonoFrom(d[0], d[1], float64(k.size))
+	} else if family == "mono" {
 		face, err = font.Mono(float64(k.size))
 	} else {
 		face, err = font.UI(float64(k.size))
@@ -58,7 +93,25 @@ func (f *Faces) Measure(family string, bold bool, size float64, s string) (float
 	if face == nil {
 		return float64(len(s)) * size * 0.6, size * 1.25
 	}
-	return float64(face.Width(s)), float64(face.Height)
+	return float64(inkWidth(face, s)), float64(face.Height)
+}
+
+// inkWidth is s's advance, widened when its last glyph draws past its own
+// advance (a Nerd Font icon is wider than its cell and is meant to spill
+// into the space after it), so a label ending in one isn't cut off.
+func inkWidth(face *font.Face, s string) int {
+	w := face.Width(s)
+	if s == "" {
+		return w
+	}
+	r, _ := utf8.DecodeLastRuneInString(s)
+	mask, off, adv := face.Raster(r, font.Regular)
+	if mask != nil {
+		if over := off.X + mask.Bounds().Dx() - adv; over > 0 {
+			w += over
+		}
+	}
+	return w
 }
 
 // Icons returns the named icon scaled to px by px, or nil.

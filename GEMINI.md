@@ -100,7 +100,7 @@ make clean           # remove bin/
 - `net/`: `netstack` (gVisor `pkg/tcpip` + `gonet`, DHCP with renewal, DNS), `hostnet` (hosted `cap.Net` on `127.0.0.1`).
 - `apps/`: `initd` (PID 1 — launches `desktop` by default when a `gpu.Display` is present, falls through to `sh`), `sh` (`mvdan.cc/sh/v3` POSIX/Bash shell with `cd`/`pwd`/`ls` over `/` VFS, `desktop`, `ssh` client, `curl`, `nc`, `ping`, `pbcopy`/`pbpaste`, `edit`, `ps`, `kill`, `lsdev`, `lsblk`, `df`, `dmesg`, `pprof`, `reboot`, `halt`, etc.), `sshd` (`x/crypto/ssh` + SFTP v3), `edit`, `coreutils`, `hello`.
 - `board/`: platform code behind build tags (`virt`, `applem1`, `hosted`).
-- `tools/`: `mkimage`, `mkdisk`, `efiboot`, `m1n1boot`, `clipd`, `ninepd`, `godeep-partition.sh`, `progress-log.sh`, `mktestfs.sh`, `parallels/GoDeep.config.pvs`, `githooks/pre-commit`.
+- `tools/`: `mkimage`, `mkdisk`, `efiboot`, `m1n1boot`, `clipd`, `ninepd`, `godeep-partition.sh`, `mktestfs.sh`, `parallels/GoDeep.config.pvs`, `githooks/pre-commit`.
 - `docs/`: design & hardware docs (see `docs/README.md`).
 
 ---
@@ -120,13 +120,35 @@ make clean           # remove bin/
    - Service interrupts via `<-line.C` followed by `line.Done()` (oneshot).
    - Use single 32-bit/64-bit atomic MMIO accesses (`mmio.Window` / `atomic.LoadUint32` / `StoreUint32`); never read-modify-write write-1-to-set/clear (W1S/W1C) registers.
    - Put FDT/ADT resolution helpers in the driver package, and pass results (or resolution errors) through `dev.Node.Config`.
-8. **No fake hardware**: Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress log (`tools/progress-log.sh`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+8. **No fake hardware**: Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
 9. **Testing**:
    - Run `make test` (`go run ./tools/nofakes`, `go vet ./...`, `go test ./...`).
    - Stress-test pure-logic and concurrency changes with `go test -race -count=50 ./<pkg>`; hardware-facing code is tested on Parallels or the Mac only.
    - Verify bare-metal regressions with `make check` (Parallels, `tests/parallels`); on Omarchy `make check-omarchy`; after a native boot `make check-native`. Which tests run where: `docs/Testing.md`.
-10. **Append-only progress log**: `docs/TargetMyMacProgress.log` is strictly append-only. Add entries only via `tools/progress-log.sh`; never edit, rename, or delete it.
+10. **Progress table**: record progress only with `godev progress set` (see "Progress table" below) and commit each dev cycle with `godev progress commit`. `docs/TargetMyMacProgress.log` is frozen history: never edit, rename, or delete it.
 11. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make check-parallels`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
+
+---
+
+## Progress table: update it and commit after every dev cycle
+
+Progress is kept as rows in **`docs/progress.db`** (SQLite, in git): one row per driver or subsystem (`drivers/apple/dcp`, `kernel/wm`) and capability (`brightness`), with three milestones: **started**, **parallels** (first seen working on Parallels) and **native** (confirmed by a native boot of the Mac). `docs/Progress.md` is generated from it; never edit that file by hand. The old `docs/TargetMyMacProgress.log` is frozen history (still guarded by the pre-commit hook; `godev progress "entry"` now refuses).
+
+A dev cycle is one piece of work that builds and passes its tests. At the end of **every** one:
+
+1. Update the rows it touched, as `gemini`:
+   ```
+   go run ./cmd/godeep godev progress set DRIVER "CAPABILITY" --agent gemini [--started now] [--parallels now|DATE|n/a] [--native "YYYY-MM-DD HH:MM"|n/a] --notes "evidence; what's left"
+   ```
+   A new capability is a new row. `--parallels` only when you saw it work on Parallels; `--native` only from a native boot's evidence (log, photo, ssh), with that boot's time. Built-but-not-run is said in `--notes` ("not tested against real X; needs Y"), never as a date. `godev progress ls [DRIVER]` shows rows.
+2. Stage the files of this cycle by name (`git add PATH...`; never `git add -A`, never secrets), then commit with the message the table makes:
+   ```
+   go run ./cmd/godeep godev progress message                      # preview
+   go run ./cmd/godeep godev progress commit --trailer "Co-Authored-By: Gemini <noreply@google.com>"
+   ```
+   `progress commit` stages `docs/progress.db` and `docs/Progress.md`, writes the subject from the changed rows (milestones first, then the notes' first sentence) and a body per row, and commits what is staged. If the commit fails, the changes stay pending.
+
+This is standing permission to commit at the end of each dev cycle, and only then: don't push, and don't commit someone else's unstaged work.
 
 ---
 

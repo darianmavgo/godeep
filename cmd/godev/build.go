@@ -63,15 +63,23 @@ func (r *Run) godeepEnv() []string {
 	}
 }
 
+// forkTests are packages godeep wrote inside its forks of other modules
+// (third_party), which go test ./... doesn't reach.
+var forkTests = []string{"gioui.org/cpurender"}
+
 func init() {
-	add("test", "host tests: nofakes, go vet ./..., go test ./...", func(r *Run, _ []string) error {
+	add("test", "host tests: nofakes, go vet ./..., go test ./... and godeep's packages in its forks", func(r *Run, _ []string) error {
 		if err := r.Go(nil, "run", "./cmd/godeep", "nofakes"); err != nil {
 			return err
 		}
 		if err := r.Go(nil, "vet", "./..."); err != nil {
 			return err
 		}
-		return r.Go(nil, "test", "./...")
+		if err := r.Go(nil, "test", "./..."); err != nil {
+			return err
+		}
+		// ./... stops at third_party's modules: test what godeep added there.
+		return r.Go(nil, append([]string{"test"}, forkTests...)...)
 	})
 
 	add("goroot.zip", "the in-kernel go command's GOROOT sources (apps/gocmd/goroot.zip), when missing", func(r *Run, _ []string) error {

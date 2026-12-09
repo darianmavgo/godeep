@@ -19,11 +19,19 @@ import (
 // photographed: godeep/log.txt is this boot (rewritten every LogEvery while
 // it grows, and on halt), godeep/log.prev.txt the one before.
 const (
-	LogEvery   = 5 * time.Second
-	logDir     = "godeep"
-	logFile    = "godeep/log.txt"
-	logPrev    = "godeep/log.prev.txt"
-	logCrash   = "godeep/crash.txt" // the last output of a boot that didn't halt cleanly
+	LogEvery = 5 * time.Second
+	logDir   = "godeep"
+	logFile  = "godeep/log.txt"
+	logPrev  = "godeep/log.prev.txt"
+	logCrash = "godeep/crash.txt" // the last output of a boot that didn't halt cleanly
+	// consoleFile is everything the console printed this boot, as plain
+	// UTF-8 (klog.Tape, up to klog.TapeSize): the boot screen hides it
+	// from the screen, so this is where it is read. consolePrev: the boot before.
+	consoleFile = "godeep/console.txt"
+	consolePrev = "godeep/console.prev.txt"
+	// logFind is how often logd looks for the disk until it has found it,
+	// so the boot's log reaches it as soon as it can.
+	logFind    = 500 * time.Millisecond
 	logTimeout = 3 * time.Second
 )
 
@@ -32,26 +40,33 @@ type logSaver struct {
 	mgr   *dev.Manager
 	fs    *vfs.NS
 	log   *klog.Log
-	crash []byte // written once as logCrash (nil: none)
+	tape  *klog.Tape // the console's text, saved as consoleFile (nil: none)
+	crash []byte     // written once as logCrash (nil: none)
 
 	mu      sync.Mutex
 	vol     string // the partition found ("nvme0p2")
 	rotated bool
-	saved   int // log bytes (ever) at the last write
+	saved   int   // log bytes (ever) at the last write
+	taped   int64 // tape bytes (ever) at the last write
 }
 
 func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 	tab.Spawn(ctx, 0, proc.Spec{Name: "logd", Main: func(ctx context.Context, p *proc.Proc) error {
-		mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
-		t := time.NewTicker(LogEvery)
+		// Every logFind until the disk is there and the first save made
+		// it (the boot's log so far, at once), then every LogEvery.
+		every := logFind
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
+			mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
+			if s.save(ctx) == nil && every != LogEvery {
+				every = LogEvery
+				t.Reset(every)
+			}
 			select {
 			case <-ctx.Done():
 				return nil
 			case <-t.C:
-				mountLabeled(ctx, s.mgr, s.fs, s.label, s.log)
-				s.save(ctx)
 			}
 		}
 	}})
@@ -114,7 +129,7 @@ func (s *logSaver) save(ctx context.Context) error {
 	defer s.mu.Unlock()
 	b := s.log.Bytes()
 	total := len(b) + s.log.Dropped() // grows even once the ring is full
-	if total == s.saved && s.vol != "" {
+	if total == s.saved && s.vol != "" && (s.tape == nil || s.tape.Total() == s.taped) {
 		return nil
 	}
 	if s.vol == "" {
@@ -139,6 +154,10 @@ func (s *logSaver) save(ctx context.Context) error {
 		w.Mkdir(logDir) // exists after the first boot
 		w.Remove(logPrev)
 		w.Rename(logFile, logPrev)
+		if s.tape != nil {
+			w.Remove(consolePrev)
+			w.Rename(consoleFile, consolePrev)
+		}
 		s.rotated = true
 	}
 	if s.crash != nil {
@@ -152,6 +171,15 @@ func (s *logSaver) save(ctx context.Context) error {
 		return err
 	}
 	s.saved = total
+	if s.tape != nil {
+		if n := s.tape.Total(); n != s.taped {
+			if err := w.WriteFile(consoleFile, s.tape.Bytes()); err != nil {
+				s.vol = ""
+				return err
+			}
+			s.taped = n
+		}
+	}
 	return nil
 }
 

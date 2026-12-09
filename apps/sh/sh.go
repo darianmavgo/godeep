@@ -31,6 +31,15 @@ import (
 )
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
+// BootSplash is a boot screen: Progress moves its bar (0..1, never back)
+// and names the step; DropSplash stops drawing it (the desktop is taking
+// the screen); EndSplash puts the console's text back on screen.
+type BootSplash interface {
+	Progress(frac float64, label string)
+	DropSplash()
+	EndSplash()
+}
+
 type Env struct {
 	Table         *proc.Table
 	TTY           *tty.TTY
@@ -47,6 +56,10 @@ type Env struct {
 	// SaveLog writes the kernel log to its disk now (logd's
 	// godeep/log.txt), for steps that may reset the machine; nil: no log disk.
 	SaveLog func(ctx context.Context) error
+	// Splash is the boot screen (the Mac's: a logo and a progress bar in
+	// place of the console's text), nil when there is none. init moves its
+	// bar; a compositor taking the screen ends it.
+	Splash BootSplash
 	// EnvVars holds per-command KEY=VALUE overrides (leading assignments).
 	EnvVars []string
 	// Clock is the wall clock (NTP, an RTC, or the system clock); nil: the
@@ -202,9 +215,6 @@ func Main(env Env) proc.Main {
 			return err
 		}
 		fmt.Fprintln(t, "type 'help' for commands; Tab completes")
-		if guestTarget(env) == "mac" {
-			fmt.Fprintln(t, "native boot checklist: type 'nextboot' (with Wi-Fi: nextboot NETWORK PASSPHRASE)")
-		}
 		if t != nil {
 			old := t.SetCompleter(completer{env})
 			defer t.SetCompleter(old)
@@ -251,7 +261,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "source", "scripts", "nextboot", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "source", "scripts", "checkup", "notes", "jobs", "wait", "fg", "true", "false", "test"} {
 		b, ok := builtins[n]
 		if !ok {
 			continue

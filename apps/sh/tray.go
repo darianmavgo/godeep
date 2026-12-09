@@ -31,6 +31,7 @@ type trayState struct {
 	st     wm.BarStatus
 	prev   []time.Duration
 	prevAt time.Time
+	icons  bool // the bar's font has Nerd Font icons: labels are icons (iconLabels)
 }
 
 func (s *trayState) get() wm.BarStatus {
@@ -40,7 +41,11 @@ func (s *trayState) get() wm.BarStatus {
 }
 
 func (s *trayState) sample(env Env) {
-	st := formatTray(readFacts(env, &s.prev, &s.prevAt))
+	f := readFacts(env, &s.prev, &s.prevAt)
+	st := formatTray(f)
+	if s.icons {
+		iconLabels(&st, f)
+	}
 	s.mu.Lock()
 	s.st = st
 	s.mu.Unlock()
@@ -295,6 +300,72 @@ func formatTray(f trayFacts) wm.BarStatus {
 		st.Detail[wm.PillBattery] = batLines(*f.Bat)
 	}
 	return st
+}
+
+// Nerd Font Material Design icons the tray uses, as Omarchy's bar does.
+const (
+	icCPU        = "\U000F0EE0" // cpu-64-bit
+	icMemory     = "\U000F035B" // memory
+	icWiFi       = "\U000F0928" // wifi-strength-4
+	icWiFiWeak   = "\U000F091F" // wifi-strength-1: link up, not associated
+	icWiFiOff    = "\U000F05AA" // wifi-off
+	icBT         = "\U000F00AF" // bluetooth
+	icBTConn     = "\U000F00B1" // bluetooth-connect
+	icBTOff      = "\U000F00B2" // bluetooth-off
+	icBatCharge  = "\U000F0084" // battery-charging
+	icBatFull    = "\U000F0079" // battery
+	icBatTenths0 = 0xF007A      // battery-10 … battery-90 are F007A … F0082
+)
+
+// batIcon is the battery icon for percent: one per 10%, full from 95%.
+func batIcon(percent int, charging bool) string {
+	switch {
+	case charging:
+		return icBatCharge
+	case percent >= 95:
+		return icBatFull
+	}
+	tenth := max(1, min(9, (percent+5)/10))
+	return string(rune(icBatTenths0 + tenth - 1))
+}
+
+// iconLabels turns st's word labels into icons with the number beside
+// them (Wi-Fi keeps its SSID in the click-through detail, not the bar).
+func iconLabels(st *wm.BarStatus, f trayFacts) {
+	for i := range st.Pills {
+		p := &st.Pills[i]
+		switch p.ID {
+		case wm.PillCPU:
+			if f.CPUOK {
+				p.Label = fmt.Sprintf("%s %.0f%%", icCPU, f.CPUPercent)
+			} else {
+				p.Label = fmt.Sprintf("%s %dg", icCPU, f.Goroutines)
+			}
+		case wm.PillMemory:
+			p.Label = icMemory + " " + fmtBytes(f.Heap)
+		case wm.PillWiFi:
+			w := *f.WiFi
+			switch {
+			case w.Associated:
+				p.Label = icWiFi
+			case w.Booted && w.LinkUp:
+				p.Label = icWiFiWeak
+			default:
+				p.Label = icWiFiOff
+			}
+		case wm.PillBluetooth:
+			switch b := *f.BT; {
+			case len(b.Conns) > 0:
+				p.Label = fmt.Sprintf("%s %d", icBTConn, len(b.Conns))
+			case b.State == "ready":
+				p.Label = icBT
+			default:
+				p.Label = icBTOff
+			}
+		case wm.PillBattery:
+			p.Label = fmt.Sprintf("%s %d%%", batIcon(f.Bat.Percent, f.Bat.Charging), f.Bat.Percent)
+		}
+	}
 }
 
 func cpuLabel(f trayFacts) string {

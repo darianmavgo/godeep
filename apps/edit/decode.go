@@ -66,6 +66,8 @@ func decode(b []byte) (Key, int) {
 		return Key{Code: CtrlA}, 1
 	case 0x03:
 		return Key{Code: CtrlC}, 1
+	case 0x04:
+		return Key{Code: CtrlD}, 1
 	case 0x05:
 		return Key{Code: CtrlE}, 1
 	case 0x06:
@@ -74,6 +76,8 @@ func decode(b []byte) (Key, int) {
 		return Key{Code: CtrlG}, 1
 	case 0x0b:
 		return Key{Code: CtrlK}, 1
+	case 0x0e:
+		return Key{Code: CtrlN}, 1
 	case 0x11:
 		return Key{Code: CtrlQ}, 1
 	case 0x13:

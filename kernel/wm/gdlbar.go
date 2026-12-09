@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"godeep/kernel/font"
 	"image"
 	"image/color"
 	"path"
@@ -62,9 +63,30 @@ type gdlBar struct {
 	barBox   *layout.Box // the last layout, for clicks and hover
 	barHover string      // the node under the pointer
 	barFaces raster.Faces
+	iconsFor []byte // the font iconsOK is about
+	iconsOK  bool
 }
 
 func hexColor(c color.RGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+
+// barIcons reports whether the bar's font draws Nerd Font icons, so the
+// power pill can be an icon. Checked once per font (compositor goroutine).
+func (m *Manager) barIcons() bool {
+	if f := m.th.BarFont; !raster.Same(f, m.iconsFor) {
+		m.iconsFor, m.iconsOK = f, HasNerdIcons(f)
+	}
+	return m.iconsOK
+}
+
+// HasNerdIcons reports whether TrueType font data has the Nerd Font
+// Material Design icons (it checks the power and Wi-Fi ones).
+func HasNerdIcons(ttf []byte) bool {
+	if len(ttf) == 0 {
+		return false
+	}
+	f, err := font.MonoFrom(ttf, nil, 12)
+	return err == nil && f.Has(0xF0425) && f.Has(0xF0928)
+}
 
 // barVars are the theme's colors as style variables for the document.
 func (m *Manager) barVars() map[string]string {
@@ -143,6 +165,11 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 			return ""
 		case "workspace":
 			return strconv.Itoa(m.ws)
+		case "power":
+			if m.barIcons() {
+				return "\U000F0425" // nf-md-power
+			}
+			return "Power"
 		case "wifi":
 			return d.pill[PillWiFi]
 		case "bluetooth":
@@ -156,6 +183,7 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 
 // layoutBar lays the document out over the bar's rectangle.
 func (m *Manager) layoutBar() *layout.Box {
+	m.barFaces.Use("ui", m.th.BarFont, m.th.BarFontBold)
 	d := m.barSample()
 	vals := gdl.Values{Signal: m.barSignal(d), Now: m.opt.Now}
 	root := gdl.Expand(m.barDoc.Root, m.barRows(d))

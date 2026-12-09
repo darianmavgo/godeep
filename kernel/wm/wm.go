@@ -66,9 +66,14 @@ type Theme struct {
 	Font                      *font.Face // title text; nil: the 7x13 bitmap font
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
-	Wallpaper                 string // built-in picture name; empty paints Background
-	Scale                     int    // pointer size (1, or 2 on HiDPI)
-	Gap                       int    // cascade step for new windows
+	Wallpaper                 string // picture name: built in (mars-sunrise), or WallpaperImage's; empty paints Background
+	// BarFont and BarFontBold, if set, are a TrueType font the GDL bar
+	// sets its text in, like Omarchy's bar in the terminal font (a Nerd
+	// Font there, so the tray can show icons; BarIcons).
+	BarFont, BarFontBold []byte
+	WallpaperImage       image.Image // a decoded picture (from godeep.db), scaled to cover the screen; nil: Wallpaper is built in
+	Scale                int         // pointer size (1, or 2 on HiDPI)
+	Gap                  int         // cascade step for new windows
 
 	// Omarchy / Waybar & Hyprland-style tiling extensions (zero = disabled).
 	ShowBar      bool
@@ -205,6 +210,7 @@ type Manager struct {
 	barMenuRect   image.Rectangle
 	logo          *image.NRGBA // barLogo's cache
 	wallName      string
+	wallImg       image.Image
 	wallSize      image.Point
 	wallPix       []byte // BGRX, one full screen of Wallpaper
 	wallStride    int

@@ -180,8 +180,17 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 	if name == "" || m.size.X < 2 || m.size.Y < 2 {
 		return nil, 0, false
 	}
-	if m.wallName == name && m.wallSize == m.size && m.wallPix != nil {
+	if m.wallName == name && m.wallImg == m.th.WallpaperImage && m.wallSize == m.size && m.wallPix != nil {
 		return m.wallPix, m.wallStride, true
+	}
+	if m.th.WallpaperImage != nil {
+		buf := CoverBGRX(m.th.WallpaperImage, m.size.X, m.size.Y)
+		if buf == nil {
+			m.wallPix = nil
+			return nil, 0, false
+		}
+		m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, m.th.WallpaperImage, m.size, buf, m.size.X*4
+		return buf, m.wallStride, true
 	}
 	img := RenderWallpaper(name, m.size.X, m.size.Y)
 	if img == nil {
@@ -200,7 +209,7 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 			dp[4*x+3] = 0xff
 		}
 	}
-	m.wallName, m.wallSize, m.wallPix, m.wallStride = name, m.size, buf, stride
+	m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, nil, m.size, buf, stride
 	return buf, stride, true
 }
 

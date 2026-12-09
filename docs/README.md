@@ -8,12 +8,14 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
 | [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + GoOutside over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
+| [`mac/KeyboardSymbols.md`](mac/KeyboardSymbols.md) | The keyboard's symbols (⌘ ⌥ ⇧, F-row icons): their Unicode code points and which godeep fonts draw them |
 | [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |
 | [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, diff godeep against it |
 | [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
 | [`mac/TargetMyMac.md`](mac/TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
 | [`mac/PartitioningMac.md`](mac/PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
-| [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | Append-only dated log of native work. **Never edit**: append with `tools/progress-log.sh` (enforced by `tools/githooks/pre-commit`) |
+| [`Progress.md`](Progress.md) | Progress by driver and capability (started, Parallels, native), generated from `progress.db`. **Never edit**: `godev progress set`, then `godev progress commit` |
+| [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | The dated log of native work until 2026-12-09. Frozen: never edit (enforced by `tools/githooks/pre-commit`) |
 | [`mac/AGX.md`](mac/AGX.md) | The GPU driver: how AGX works, stages, status |
 | [`mac/WiFi.md`](mac/WiFi.md) | BCM4387 Wi-Fi bring-up (W0–W5) |
 | [`mac/RadioDrivers.md`](mac/RadioDrivers.md) | How Linux and macOS manage this Mac's Wi-Fi and Bluetooth (FullMAC, msgbuf, HCI, and the closed XNU kexts) |

@@ -187,6 +187,7 @@ func siliconCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	if env.Dev == nil {
 		return errors.New("no devices")
 	}
+	settleDisplays(ctx, env, 3*time.Second) // dcp0 over xnufb, as the desktop does
 	d, _, err := findDisplay(env)
 	if err != nil {
 		return err

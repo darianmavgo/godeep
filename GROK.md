@@ -4,17 +4,37 @@ Instructions for Grok working in this repository. The full project rules, build 
 
 ## No fake hardware
 
-No fake hardware. Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress log (`tools/progress-log.sh`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+No fake hardware. Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
 
 ## The rest, in brief
 
 - Every kernel API takes `context.Context` first and returns promptly when it's cancelled.
 - No bare `go` statements in kernel or program code: `p.Go(fn)`.
 - Platform code only in `board/*`; `kernel/*` never imports `board/*`.
-- `docs/TargetMyMacProgress.log` is append-only: add entries only with `tools/progress-log.sh`.
-- Commit only when the user asks.
+- Progress goes in the progress table (`docs/progress.db`, below), not the frozen `docs/TargetMyMacProgress.log`.
+- Commit only at the end of a dev cycle with `godev progress commit` (below), or when the user asks.
 - Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log).
 - Native Mac status and plan: `docs/mac/NativeMac.md`. Package tour: `docs/os/Layout.md`.
+
+## Progress table: update it and commit after every dev cycle
+
+Progress is kept as rows in **`docs/progress.db`** (SQLite, in git): one row per driver or subsystem (`drivers/apple/dcp`, `kernel/wm`) and capability (`brightness`), with three milestones: **started**, **parallels** (first seen working on Parallels) and **native** (confirmed by a native boot of the Mac). `docs/Progress.md` is generated from it; never edit that file by hand. The old `docs/TargetMyMacProgress.log` is frozen history (still guarded by the pre-commit hook; `godev progress "entry"` now refuses).
+
+A dev cycle is one piece of work that builds and passes its tests. At the end of **every** one:
+
+1. Update the rows it touched, as `grok`:
+   ```
+   go run ./cmd/godeep godev progress set DRIVER "CAPABILITY" --agent grok [--started now] [--parallels now|DATE|n/a] [--native "YYYY-MM-DD HH:MM"|n/a] --notes "evidence; what's left"
+   ```
+   A new capability is a new row. `--parallels` only when you saw it work on Parallels; `--native` only from a native boot's evidence (log, photo, ssh), with that boot's time. Built-but-not-run is said in `--notes` ("not tested against real X; needs Y"), never as a date. `godev progress ls [DRIVER]` shows rows.
+2. Stage the files of this cycle by name (`git add PATH...`; never `git add -A`, never secrets), then commit with the message the table makes:
+   ```
+   go run ./cmd/godeep godev progress message                      # preview
+   go run ./cmd/godeep godev progress commit --trailer "Co-Authored-By: Grok <noreply@x.ai>"
+   ```
+   `progress commit` stages `docs/progress.db` and `docs/Progress.md`, writes the subject from the changed rows (milestones first, then the notes' first sentence) and a body per row, and commits what is staged. If the commit fails, the changes stay pending.
+
+This is standing permission to commit at the end of each dev cycle, and only then: don't push, and don't commit someone else's unstaged work.
 
 ## Mac bring-up notes (2026-12-05)
 

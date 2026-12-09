@@ -9,6 +9,7 @@
 //	assets/logo/m1n1.logo            m1n1's custom logo payload: the logo m1n1
 //	                                 draws at boot (tools/m1n1boot -logo)
 //	kernel/wm/logo.png               128 px, embedded in the desktop's top bar
+//	drivers/simplefb/logo.png        320 px, the boot screen's logo (splash.go)
 //	tools/logrecv/favicon.ico        the debug dashboard's tab icon (embedded)
 //	docs/favicon.ico, favicon-32.png, apple-touch-icon.png, logo.png
 //	                                 the GitHub Pages site (docs/index.html)
@@ -41,6 +42,7 @@ func Main() {
 	src := flag.String("src", "godeep_logo.png", "source logo (square, on white)")
 	out := flag.String("o", "assets/logo", "output directory")
 	wmOut := flag.String("wm", "kernel/wm/logo.png", "the top bar's embedded logo")
+	splashOut := flag.String("splash", "drivers/simplefb/logo.png", "the boot screen's embedded logo")
 	site := flag.String("site", "docs", "website directory (GitHub Pages)")
 	logrecv := flag.String("logrecv", "tools/logrecv/favicon.ico", "the debug dashboard's favicon")
 	flag.Parse()
@@ -79,6 +81,7 @@ func Main() {
 	write(p("godeep.icns"), icns(inset(logo, 824.0/1024)))
 	write(p("m1n1.logo"), m1n1Logo(logo))
 	write(*wmOut, encode(scale(tight(logo), 128)))
+	write(*splashOut, encode(scale(tight(logo), 320)))
 	write(*logrecv, fav)
 	if *site != "" {
 		write(filepath.Join(*site, "favicon.ico"), fav)

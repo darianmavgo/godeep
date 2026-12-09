@@ -88,7 +88,8 @@ type painter struct {
 }
 
 // value is n's property for its current states: the last matching state
-// in gdl.States order wins over the plain value.
+// in gdl.States order (weakest first: a workspace that is occupied and
+// active looks active, and hover shows over both) wins over the plain value.
 func (p *painter) value(n *gdl.Node, prop string) []string {
 	v := n.Props[prop]
 	for _, st := range gdl.States {

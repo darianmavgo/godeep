@@ -19,6 +19,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
+	"godeep/kernel/klog"
 	"godeep/kernel/pstore"
 )
 
@@ -44,6 +45,13 @@ func printk(c byte) {
 	}
 	pstoreRing.Load().WriteByte(c) // nil until NewBoard: no-op
 }
+
+// consoleTape is everything the console prints this boot, as UTF-8 text,
+// up to klog.TapeSize: the boot screen keeps it off the screen, and logd
+// writes it to GODEEPDATA's godeep/console.txt as soon as the disk is up.
+// (The runtime's own prints, printk, stay out: they can come from inside
+// a panic, where nothing may allocate; pstore keeps those.)
+var consoleTape = klog.NewTape(klog.TapeSize)
 
 // pstoreRing records the console and runtime output across resets.
 var pstoreRing atomic.Pointer[pstore.Ring]
@@ -81,9 +89,17 @@ func NewBoard() kernel.Board {
 				}
 			}
 			if c, err := simplefb.NewConsole(fb, 0); err == nil {
-				// the console clears the screen: show the boot log so far
-				// on it (blog prints there from now on)
-				fmt.Fprintf(c, "boot log (this boot):\n%s", curBootLog())
+				// The boot screen (a logo and a progress bar) in place of
+				// the text, unless godeep.verbose asks for the text.
+				if root == nil || !bootArg(root, "godeep.verbose") {
+					c.StartSplash()
+				}
+				// The boot log so far goes in the console's text (off
+				// screen under the splash; blog writes there from now on)
+				// and in the tape.
+				early := "boot log (this boot):\n" + curBootLog()
+				c.Write([]byte(early))
+				consoleTape.Write([]byte(early))
 				console, out = c, c
 				line := fmt.Sprintf("framebuffer %dx%d %s", fb.Width, fb.Height, fb.Format)
 				if x != nil {
@@ -109,6 +125,7 @@ func NewBoard() kernel.Board {
 		out = tee{out, uartWriter{}}
 	}
 	out = tee{out, ring}
+	out = tee{out, consoleTape}
 
 	el := "EL1"
 	if bootEL == 2 {
@@ -152,7 +169,10 @@ func NewBoard() kernel.Board {
 		Console:  kernel.Console{In: in, Out: out, Echo: true},
 		Shutdown: shutdown,
 		Autorun:  Autorun,
-		NetWait:  -1, // until a USB Ethernet adapter is plugged in
+		Desktop:  kernel.NativeDesktop,
+		// What the console prints, for godeep/console.txt.
+		ConsoleLog: consoleTape,
+		NetWait:    -1, // until a USB Ethernet adapter is plugged in
 		// The kernel log goes to godeep/log.txt on GODEEPDATA (once
 		// ssdWrites is on), or on any USB stick formatted FAT32 with that label.
 		LogLabel: "GODEEPDATA",
@@ -165,6 +185,10 @@ func NewBoard() kernel.Board {
 			Host:    fdt.ArgValue(fdt.Bootargs(root), "godeep.debughost"),
 			Label:   "GODEEPDATA",
 		},
+	}
+	if console != nil && console.Splashing() {
+		b.Splash = console
+		console.Progress(0.05, "Waking the gopher")
 	}
 	if console != nil && !uartReady {
 		b.Console.Size = console.Size // the screen is the only terminal

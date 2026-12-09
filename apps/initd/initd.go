@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"godeep/apps/sh"
@@ -25,10 +26,43 @@ func consoleDesktop(bootargs string) bool {
 	return !fdt.HasArg(bootargs, "godeep.nodesktop")
 }
 
+// stepLabel is what the boot screen says while init runs an autorun line:
+// a friendly name for the steps the Mac's boot runs, else the command.
+func stepLabel(line string) string {
+	cmd, _, _ := strings.Cut(strings.TrimSpace(line), " ")
+	switch cmd {
+	case "lsdev":
+		return "Counting devices"
+	case "ps":
+		return "Taking attendance"
+	case "mem":
+		return "Measuring memory"
+	case "uptime":
+		return "Checking the clock"
+	case "sleep":
+		return "Letting the gopher stretch"
+	case "selftest":
+		return "Testing myself"
+	case "enable":
+		return "Switching things on"
+	case "bt":
+		return "Calling Bluetooth friends"
+	case "wifi":
+		return "Joining Wi-Fi"
+	case "":
+		return "Getting ready"
+	}
+	return "Running " + cmd
+}
+
 // Main is PID 1: sshd, then the board's autorun (each line through sh -c,
 // shown like typed commands), then the desktop if there's a display, then
 // the console shell for good.
-func Main(env sh.Env, version string, autorun []string) proc.Main {
+// desktop is the command line that starts the desktop ("": "desktop").
+func Main(env sh.Env, version string, autorun []string, desktop string) proc.Main {
+	if desktop == "" {
+		desktop = "desktop"
+	}
 	return func(ctx context.Context, p *proc.Proc) error {
 		if env.Net != nil {
 			var log io.Writer = env.TTY
@@ -55,9 +89,12 @@ func Main(env sh.Env, version string, autorun []string) proc.Main {
 			}})
 		}
 		// The board's autorun first, before anything can take the keyboard.
-		for _, line := range autorun {
+		for i, line := range autorun {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if env.Splash != nil {
+				env.Splash.Progress(0.20+0.68*float64(i)/float64(len(autorun)), stepLabel(line))
 			}
 			if env.TTY != nil {
 				fmt.Fprintf(env.TTY, "godeep$ %s\n", line)
@@ -75,9 +112,12 @@ func Main(env sh.Env, version string, autorun []string) proc.Main {
 		// falls through to the console shell below. godeep.nodesktop skips
 		// this so the console shell is the serial prompt.
 		if consoleDesktop(fdt.Bootargs(env.DeviceTree)) && waitForDisplay(ctx, env.Dev, 500*time.Millisecond) {
+			if env.Splash != nil {
+				env.Splash.Progress(0.92, "Opening the desktop") // it takes the screen from the splash
+			}
 			d := env.Table.Spawn(ctx, p.PID, proc.Spec{
 				Name:   "desktop",
-				Args:   []string{"-c", "desktop"},
+				Args:   []string{"-c", desktop},
 				Stdout: env.TTY,
 				Main:   sh.Main(env),
 			})
@@ -87,6 +127,11 @@ func Main(env sh.Env, version string, autorun []string) proc.Main {
 			}
 		}
 
+		// No desktop (or it ended): the console's text on screen again, for
+		// its shell.
+		if env.Splash != nil {
+			env.Splash.EndSplash()
+		}
 		for {
 			s := env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sh", Stdout: env.TTY, Main: sh.Main(env)})
 			err := s.Wait(ctx)

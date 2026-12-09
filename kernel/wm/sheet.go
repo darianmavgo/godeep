@@ -74,10 +74,9 @@ func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) 
 	}
 	col("desktop", "hint-color", &th.HintColor)
 	if img, ok := s.Word("desktop", "background-image"); ok {
-		if KnownWallpaper(img) {
-			th.Wallpaper = img
-		} else {
-			notes = append(notes, "desktop background-image "+img+": not drawn (solid background)")
+		th.Wallpaper = img // a picture from godeep.db is set by the caller (WallpaperImage)
+		if !KnownWallpaper(img) {
+			notes = append(notes, "desktop background-image "+img+": not built in (drawn only from a picture in godeep.db)")
 		}
 	}
 

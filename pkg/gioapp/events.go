@@ -1,0 +1,171 @@
+package gioapp
+
+import (
+	"image"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+
+	"godeep/kernel/input"
+)
+
+// translator turns a window's input.Events into Gio events. It keeps the
+// pointer's position and buttons between events (a Button event has no
+// position of its own). One per window, used by the window's goroutine.
+type translator struct {
+	pos     f32.Point
+	buttons pointer.Buttons
+	scale   float32 // pixels per dp, for the wheel's step
+	start   time.Time
+}
+
+// wheelStepDp is how far one wheel click scrolls, in dp.
+const wheelStepDp = 40
+
+func (t *translator) when(e input.Event) time.Duration {
+	if t.start.IsZero() || e.Time.IsZero() {
+		return 0
+	}
+	return e.Time.Sub(t.start)
+}
+
+// events are e as Gio events: none for what Gio has no use for.
+func (t *translator) events(e input.Event) []event.Event {
+	switch e.Kind {
+	case input.Absolute: // window coordinates (wm.Window.Events)
+		t.pos = f32.Pt(float32(e.X), float32(e.Y))
+		kind := pointer.Move
+		if t.buttons != 0 {
+			kind = pointer.Drag
+		}
+		return []event.Event{t.ptr(kind, e)}
+	case input.Button:
+		b := buttonOf(e.Code)
+		if b == 0 {
+			return nil
+		}
+		if e.Down {
+			t.buttons |= b
+			return []event.Event{t.ptr(pointer.Press, e)}
+		}
+		t.buttons &^= b
+		return []event.Event{t.ptr(pointer.Release, e)}
+	case input.Wheel:
+		pe := t.ptr(pointer.Scroll, e)
+		// DY > 0 is away from the user: the content moves down, Gio's
+		// scroll goes up (negative).
+		pe.Scroll = f32.Pt(0, -float32(e.DY)*wheelStepDp*max(1, t.scale))
+		return []event.Event{pe}
+	case input.KeyDown, input.KeyUp:
+		if input.IsModifier(e.Code) {
+			return nil
+		}
+		name, ok := keyName(byte(e.Code))
+		state := key.Press
+		if e.Kind == input.KeyUp {
+			state = key.Release
+		}
+		var out []event.Event
+		if ok {
+			out = append(out, key.Event{Name: name, Modifiers: modifiers(e.Mods), State: state})
+		}
+		if e.Kind == input.KeyDown {
+			if s := text(byte(e.Code), e.Mods); s != "" {
+				out = append(out, key.EditEvent{Text: s, Range: key.Range{Start: -1, End: -1}})
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func (t *translator) ptr(kind pointer.Kind, e input.Event) pointer.Event {
+	return pointer.Event{Kind: kind, Source: pointer.Mouse, Position: t.pos, Buttons: t.buttons, Time: t.when(e)}
+}
+
+// buttonOf maps input's button numbers (0 left, 1 right, 2 middle).
+func buttonOf(code uint16) pointer.Buttons {
+	switch code {
+	case 0:
+		return pointer.ButtonPrimary
+	case 1:
+		return pointer.ButtonSecondary
+	case 2:
+		return pointer.ButtonTertiary
+	}
+	return 0
+}
+
+// modifiers maps HID modifier bits; the Mac's Command (GUI) is Gio's
+// ModCommand, its shortcut key on godeep (third_party/gioui io/key).
+func modifiers(m byte) key.Modifiers {
+	var k key.Modifiers
+	if m&(input.ModLCtrl|input.ModRCtrl) != 0 {
+		k |= key.ModCtrl
+	}
+	if m&(input.ModLShift|input.ModRShift) != 0 {
+		k |= key.ModShift
+	}
+	if m&(input.ModLAlt|input.ModRAlt) != 0 {
+		k |= key.ModAlt
+	}
+	if m&(input.ModLGUI|input.ModRGUI) != 0 {
+		k |= key.ModCommand
+	}
+	return k
+}
+
+// keyName is a HID keyboard usage as a Gio key name.
+func keyName(k byte) (key.Name, bool) {
+	switch {
+	case k >= 0x04 && k <= 0x1d: // a..z: Gio names letters in upper case
+		return key.Name(rune('A' + k - 0x04)), true
+	case k >= 0x1e && k <= 0x27:
+		return key.Name("1234567890"[k-0x1e : k-0x1e+1]), true
+	case k >= 0x3a && k <= 0x45: // F1..F12
+		return []key.Name{key.NameF1, key.NameF2, key.NameF3, key.NameF4, key.NameF5, key.NameF6,
+			key.NameF7, key.NameF8, key.NameF9, key.NameF10, key.NameF11, key.NameF12}[k-0x3a], true
+	}
+	n, ok := keyNames[k]
+	return n, ok
+}
+
+var keyNames = map[byte]key.Name{
+	0x28: key.NameReturn, 0x29: key.NameEscape, 0x2a: key.NameDeleteBackward, 0x2b: key.NameTab,
+	0x2c: key.NameSpace, 0x4c: key.NameDeleteForward,
+	0x4a: key.NameHome, 0x4d: key.NameEnd, 0x4b: key.NamePageUp, 0x4e: key.NamePageDown,
+	0x4f: key.NameRightArrow, 0x50: key.NameLeftArrow, 0x51: key.NameDownArrow, 0x52: key.NameUpArrow,
+	0x58: key.NameEnter,
+	0x2d: "-", 0x2e: "=", 0x2f: "[", 0x30: "]", 0x31: "\\", 0x33: ";", 0x34: "'", 0x35: "`",
+	0x36: ",", 0x37: ".", 0x38: "/",
+}
+
+// text is what typing k inserts in a text field: a printable character,
+// or "" (shortcuts with Ctrl or Command type nothing). US layout, as
+// input.Translate.
+func text(k, mods byte) string {
+	if mods&(input.ModLCtrl|input.ModRCtrl|input.ModLGUI|input.ModRGUI) != 0 {
+		return ""
+	}
+	b := input.Translate(k, mods&^(input.ModLAlt|input.ModRAlt), false)
+	if len(b) != 1 || b[0] < 0x20 || b[0] == 0x7f {
+		return ""
+	}
+	return string(b)
+}
+
+// toBGRX copies r of src (RGBA) into a window's pixels (B, G, R, X).
+func toBGRX(dst []byte, stride int, src *image.RGBA, r image.Rectangle) {
+	r = r.Intersect(src.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		s := src.Pix[src.PixOffset(r.Min.X, y):]
+		d := dst[y*stride+4*r.Min.X:]
+		for x := 0; x < r.Dx(); x++ {
+			i := 4 * x
+			d[i], d[i+1], d[i+2], d[i+3] = s[i+2], s[i+1], s[i], 0xff
+		}
+	}
+}

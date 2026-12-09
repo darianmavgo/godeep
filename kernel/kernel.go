@@ -97,6 +97,14 @@ type Board struct {
 	// godeep.native). Run by init rather than typed into the console, so a
 	// desktop that takes the keyboard can't swallow it.
 	Autorun []string
+	// Splash is the board's boot screen (nil: the console shows the boot
+	// as text). ConsoleLog records what the console prints (nil: nothing),
+	// saved with the kernel log as godeep/console.txt.
+	Splash     sh.BootSplash
+	ConsoleLog *klog.Tape
+	// Desktop is the command line init starts the desktop with ("":
+	// "desktop"); NativeDesktop on the Mac and under godeep.native.
+	Desktop string
 	// KexecCheck says whether Kexec could boot an image now; Kexec boots
 	// it (after the kernel stopped everything) and returns only if it
 	// can't. nil: no kexec on this board.
@@ -184,6 +192,9 @@ func Boot(ctx context.Context, b Board) error {
 		})
 	}
 	mgr.Start(ctx, devices)
+	if b.Splash != nil {
+		b.Splash.Progress(0.10, "Starting drivers")
+	}
 
 	env := sh.Env{Table: tab, TTY: tty.New(con.In, con.Out, con.Echo), Boot: time.Now(),
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
@@ -206,9 +217,13 @@ func Boot(ctx context.Context, b Board) error {
 		// by mountLabeled if a real GODEEPDATA partition appears later.
 		env.FS.Mount(dataLabel, memfs.New(dataLabel))
 	}
+	if b.Splash != nil {
+		b.Splash.Progress(0.14, "Finding disks")
+	}
 	env.Ports = ipc.NewNamespace()
 	defer env.TTY.Close()
 	env.Log = klog.New(env.TTY, 0)
+	env.Splash = b.Splash
 	mgr.SetLog(env.Log) // driver failures, restarts and traces into dmesg
 	env.Log.Record([]byte(banner))
 	saveBootLogs(ctx, env, b)
@@ -245,6 +260,9 @@ func Boot(ctx context.Context, b Board) error {
 	if env.FS != nil && env.Clock != nil {
 		env.FS.SetClock(env.Clock.Now) // FAT dates files by the wall clock
 	}
+	if b.Splash != nil {
+		b.Splash.Progress(0.18, "Starting the network")
+	}
 	if con.Input != nil {
 		wireHostClipboard(ctx, tab, env.Net, con.Input)
 		if owner, ok := con.Input.(interface{ SetLineOwner(func() bool) }); ok && env.TTY != nil {
@@ -254,7 +272,7 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	var saver *logSaver
 	if b.LogLabel != "" {
-		saver = &logSaver{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, crash: crash}
+		saver = &logSaver{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, tape: b.ConsoleLog, crash: crash}
 		startLogd(ctx, tab, saver)
 		env.SaveLog = saver.save
 		cd := &confd{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, clock: clockOf(env)}
@@ -327,7 +345,7 @@ func Boot(ctx context.Context, b Board) error {
 	// The native UI apps' service: the board's socket or pipe if it has
 	// one, and sshd's forwards (env.HostIPC) for other computers.
 	env.HostIPC = startHostIPC(ctx, tab, env, b)
-	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun)})
+	init := env.Table.Spawn(ctx, 0, proc.Spec{Name: "init", Stdout: env.TTY, Main: initd.Main(env, Version, b.Autorun, b.Desktop)})
 
 	var shutdown bool
 	select {

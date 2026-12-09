@@ -298,8 +298,8 @@ func init() {
 		"unset":   {"unset NAME...: forget shell variables", unset},
 		"source":  {"source VOLUME:PATH [ARGS...]: run a script in this shell ($1.. are ARGS; also: . FILE); a bare NAME is one built into the image (scripts), settings:NAME a config file in godeep.db", source},
 		"scripts": {"the scripts built into the image (run one with its name or source NAME)", scriptsCmd},
-		"nextboot": {"nextboot [NETWORK PASSPHRASE]: the native-boot checklist (SSD, SMC, Wi-Fi, display), saving to GODEEPDATA:godeep/", func(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-			return source(ctx, env, p, append([]string{"nextboot"}, args...))
+		"checkup": {"checkup: how this boot's hardware is doing (devices, their last log lines, memory); read-only", func(ctx context.Context, env Env, p *proc.Proc, args []string) error {
+			return source(ctx, env, p, append([]string{"checkup"}, args...))
 		}},
 		".":     {"same as source", source},
 		"jobs":  {"background jobs (started with &)", jobs},

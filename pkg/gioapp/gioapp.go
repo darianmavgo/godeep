@@ -1,0 +1,107 @@
+// Package gioapp runs a Gio UI (gioui.org: layout, widgets, Material) in a
+// godeep window. Apps are Gio; the desktop's chrome (bar, tray, menus) is
+// GDL (docs/os/GUI.md §9, decided 2026-12-09).
+//
+// Gio's own app package needs a host OS and a GPU API. Here the window's
+// goroutine owns the whole loop instead: it lays out a frame, draws it on
+// the CPU (third_party/gioui cpurender), copies it into the wm.Window's
+// pixels and presents it, then waits for input, a resize or Gio's next
+// animation tick. One goroutine, one window, one rectangle.
+package gioapp
+
+import (
+	"context"
+	"image"
+	"time"
+
+	"gioui.org/cpurender"
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"godeep/kernel/wm"
+)
+
+// Options for Run.
+type Options struct {
+	// Scale is pixels per dp and per sp: the display's scale (2 on the
+	// Mac's Retina panel). Zero means 1.
+	Scale float32
+}
+
+// Run shows frame in w until ctx ends (it returns ctx's error) or the
+// window's close button is clicked (it returns nil; closing the window is
+// then the caller's: end w's ctx). frame lays out one frame; it runs on
+// Run's goroutine, so it may keep state without locks.
+//
+// Every frame starts white: paint a background (paint.Fill) to change it.
+func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.Context)) error {
+	scale := opt.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	var (
+		router input.Router
+		ops    op.Ops
+		r      cpurender.Renderer
+		tr     = translator{scale: scale, start: time.Now()}
+		buf    *image.RGBA
+		timer  = time.NewTimer(time.Hour)
+	)
+	defer timer.Stop()
+	draw := func() error {
+		b := w.Bounds()
+		if buf == nil || buf.Rect != b {
+			buf = image.NewRGBA(b)
+		}
+		for i := range buf.Pix {
+			buf.Pix[i] = 0xff
+		}
+		ops.Reset()
+		gtx := layout.Context{
+			Ops: &ops, Now: time.Now(), Source: router.Source(),
+			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+			Constraints: layout.Exact(b.Size()),
+		}
+		frame(gtx)
+		router.Frame(&ops)
+		r.Render(buf, &ops)
+		toBGRX(w.Pix(), w.Stride(), buf, b)
+		// Gio asks for the next frame (an animation, a blinking caret).
+		if at, ok := router.WakeupTime(); ok {
+			timer.Reset(max(0, time.Until(at)))
+		}
+		return w.Present(ctx, b)
+	}
+	if err := draw(); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-w.CloseRequests():
+			return nil
+		case sz := <-w.Resizes():
+			if err := w.Resize(ctx, sz.X, sz.Y); err != nil {
+				return err
+			}
+		case e := <-w.Events():
+			router.Queue(tr.events(e)...)
+			// Take what else is waiting before drawing: one frame per batch.
+			for more := true; more; {
+				select {
+				case e := <-w.Events():
+					router.Queue(tr.events(e)...)
+				default:
+					more = false
+				}
+			}
+		case <-timer.C:
+		}
+		if err := draw(); err != nil {
+			return err
+		}
+	}
+}

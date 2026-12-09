@@ -1,0 +1,156 @@
+package sh
+
+import (
+	"context"
+	"fmt"
+	"image/color"
+	"time"
+
+	"gioui.org/font/gofont"
+	"gioui.org/font/opentype"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op/paint"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"godeep/kernel/proc"
+	"godeep/kernel/wm"
+	"godeep/pkg/gioapp"
+)
+
+// Apps are Gio, the desktop's chrome is GDL (docs/os/GUI.md §9). openGio
+// opens the Gio demo (Cmd+D; desktop -g 1 at the Mac's boot) as a process
+// of its own, like a terminal: its goroutine owns the window until the
+// window is closed or Esc is pressed in it.
+func (dk *desktop) openGio(ctx context.Context) { dk.openGioAfter(ctx, 0, 0) }
+
+// openGioAfter opens the Gio demo once at least terms terminals have
+// their windows, waiting at most wait for them (new windows take the
+// focus, so the demo opens on top of the ones the boot starts).
+func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Duration) {
+	dk.mu.Lock()
+	dk.n++
+	name := fmt.Sprintf("gio%d", dk.n)
+	dk.mu.Unlock()
+	dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel() // closes the window
+		deadline := time.Now().Add(wait)
+		for time.Now().Before(deadline) {
+			dk.mu.Lock()
+			up := len(dk.terms)
+			dk.mu.Unlock()
+			if up >= terms {
+				break
+			}
+			select {
+			case <-time.After(20 * time.Millisecond):
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		st := dk.style.Load()
+		sz := dk.m.Size()
+		w, h := max(200, sz.X/2), max(200, sz.Y/2)
+		win, err := dk.m.NewWindow(ctx, name+" · Gio", w, h)
+		if err != nil {
+			return err
+		}
+		th := gioTheme(st.theme, dk.assets.mono, dk.assets.bold)
+		demo := &gioDemo{th: th, close: cancel}
+		err = gioapp.Run(ctx, win, gioapp.Options{Scale: float32(st.scale)}, demo.frame)
+		if demo.closed {
+			return nil // Esc: closed by the user
+		}
+		return err
+	}})
+}
+
+// gioTheme is a Material theme in the desktop style's colors and font, so
+// a Gio app looks like the chrome around it. The style's font (from
+// godeep.db) comes first, Go's fonts behind it.
+func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
+	th := material.NewTheme()
+	faces := gofont.Collection()
+	for _, b := range [][]byte{bold, mono} {
+		if len(b) == 0 {
+			continue
+		}
+		if f, err := opentype.ParseCollection(b); err == nil {
+			faces = append(f, faces...)
+		}
+	}
+	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
+	if len(mono) > 0 {
+		if f, err := opentype.ParseCollection(mono); err == nil && len(f) > 0 {
+			th.Face = f[0].Font.Typeface
+		}
+	}
+	nrgba := func(c color.RGBA) color.NRGBA { return color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xff} }
+	th.Palette = material.Palette{
+		Bg: nrgba(t.Background), Fg: nrgba(t.TextFocus),
+		ContrastBg: nrgba(t.BarAccent), ContrastFg: nrgba(t.Background),
+	}
+	if t.Background.A == 0 {
+		th.Palette = material.NewTheme().Palette
+	}
+	return th
+}
+
+// gioDemo is a small Material screen: a title, a counter button and a
+// text field. Its state is the frame's own (one goroutine, no locks).
+type gioDemo struct {
+	th     *material.Theme
+	close  func() // ends the window's process (Esc)
+	closed bool
+	clicks int
+	btn    widget.Clickable
+	field  widget.Editor
+	list   widget.List
+}
+
+func (d *gioDemo) frame(gtx layout.Context) {
+	// Esc closes the demo, whichever widget has the focus.
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press && !d.closed {
+			d.closed = true
+			if d.close != nil {
+				d.close()
+			}
+		}
+	}
+	paint.Fill(gtx.Ops, d.th.Bg)
+	for d.btn.Clicked(gtx) {
+		d.clicks++
+	}
+	d.field.SingleLine = true
+	d.list.Axis = layout.Vertical
+	in := layout.UniformInset(unit.Dp(24))
+	rows := []layout.Widget{
+		material.H4(d.th, "Gio on godeep").Layout,
+		material.Body1(d.th, "Laid out by Gio, drawn on the CPU (cpurender), owned by this window's goroutine.").Layout,
+		material.Caption(d.th, "Esc closes this demo · Cmd+D opens it again").Layout,
+		func(gtx layout.Context) layout.Dimensions {
+			return material.Button(d.th, &d.btn, fmt.Sprintf("Clicked %d times", d.clicks)).Layout(gtx)
+		},
+		func(gtx layout.Context) layout.Dimensions {
+			e := material.Editor(d.th, &d.field, "Type here")
+			return widget.Border{Color: d.th.ContrastBg, CornerRadius: unit.Dp(6), Width: unit.Dp(1)}.Layout(gtx,
+				func(gtx layout.Context) layout.Dimensions {
+					return layout.UniformInset(unit.Dp(8)).Layout(gtx, e.Layout)
+				})
+		},
+	}
+	in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return material.List(d.th, &d.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+			return layout.Inset{Bottom: unit.Dp(16)}.Layout(gtx, rows[i])
+		})
+	})
+}

@@ -54,7 +54,7 @@ func TestBuiltinScripts(t *testing.T) {
 			})
 		}
 	}
-	if _, err := builtinScript("GODEEPDATA:nextboot"); err == nil {
+	if _, err := builtinScript("GODEEPDATA:checkup"); err == nil {
 		t.Error("a VOLUME:PATH must not resolve to a built-in script")
 	}
 }

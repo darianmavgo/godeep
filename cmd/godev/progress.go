@@ -4,44 +4,35 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
-	"time"
 )
 
-// The progress log of the native-Mac work: docs/TargetMyMacProgress.log,
-// then .2.log, .3.log â€¦ (parts). Append only: an entry is never edited
-// (append a correction), a part is never renamed or deleted; the
-// pre-commit hook runs godev progress --check. tools/progress-log.sh runs this.
+// The old progress log of the native-Mac work: docs/TargetMyMacProgress.log
+// (and .2.log, … parts). Frozen since 2026-12-09: progress is recorded in
+// the progress table (progressdb.go, docs/progress.db). The log stays as
+// history, still guarded: a part is never edited, renamed or deleted, and
+// the pre-commit hook runs godev progress --check (tools/progress-log.sh).
 //
-//	godev progress "one-line entry"
-//	godev progress < entry.txt           a multi-line entry from stdin
 //	godev progress --check [REV] [--staged]
-//
-// A new part starts when the next entry would take the newest past
-// PROGRESS_LOG_LIMIT bytes (48 MiB, under GitHub's 50 MB).
 
 const progressBase = "TargetMyMacProgress"
 
 var progressPart = regexp.MustCompile(`^docs/` + progressBase + `(\.[0-9]+)?\.log$`)
 
-func partName(n int) string {
-	if n == 1 {
-		return progressBase + ".log"
-	}
-	return progressBase + "." + strconv.Itoa(n) + ".log"
-}
-
 func init() {
-	addArgs("progress", "progress \"entry\" | --check [REV] [--staged]: the append-only progress log", progress)
+	addArgs("progress", "progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] | ls [DRIVER] | message | commit [--trailer LINE] | md [--check] | --check [REV] [--staged]: the progress table (docs/progress.db, docs/Progress.md)", progress)
 }
 
 func progress(r *Run, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "set", "ls", "md", "message", "commit":
+			return progressDBCmd(r, args)
+		}
+	}
 	if len(args) > 0 && args[0] == "--check" {
 		rev, staged := "HEAD", false
 		for _, a := range args[1:] {
@@ -53,68 +44,8 @@ func progress(r *Run, args []string) error {
 		}
 		return progressCheck(r, rev, staged)
 	}
-	body := strings.Join(args, " ")
-	if len(args) == 0 {
-		b, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		body = strings.TrimRight(string(b), "\n")
-	}
-	if strings.TrimSpace(body) == "" {
-		return errors.New("empty entry")
-	}
-	limit := int64(48 << 20)
-	if s := os.Getenv("PROGRESS_LOG_LIMIT"); s != "" {
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			return fmt.Errorf("PROGRESS_LOG_LIMIT: %w", err)
-		}
-		limit = n
-	}
-	name, err := progressAppend(r.Path("docs"), body, time.Now(), limit)
-	if err != nil {
-		return err
-	}
-	fmt.Println("appended to docs/" + name)
-	return nil
-}
-
-// progressAppend adds one entry to the newest part of the log in dir,
-// starting a new part when it would pass limit, and returns the part's name.
-func progressAppend(dir, body string, now time.Time, limit int64) (string, error) {
-	stamp := now.Format("2006-01-02T15:04:05-0700")
-	entry := fmt.Sprintf("=== %s ===\n%s\n\n", stamp, body)
-	n := 1
-	for {
-		if _, err := os.Stat(filepath.Join(dir, partName(n+1))); err != nil {
-			break
-		}
-		n++
-	}
-	log := filepath.Join(dir, partName(n))
-	var size int64
-	if fi, err := os.Stat(log); err == nil {
-		size = fi.Size()
-	}
-	if size > 0 && size+int64(len(entry)) > limit {
-		prev := partName(n)
-		n++
-		log = filepath.Join(dir, partName(n))
-		head := fmt.Sprintf("=== %s ===\nPart %d of the progress log; continues %s.\n\n", stamp, n, prev)
-		if err := os.WriteFile(log, []byte(head), 0o644); err != nil {
-			return "", err
-		}
-	}
-	f, err := os.OpenFile(log, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return "", err
-	}
-	if _, err := f.WriteString(entry); err != nil {
-		f.Close()
-		return "", err
-	}
-	return partName(n), f.Close()
+	// The log is frozen (2026-12-09): progress goes in docs/progress.db.
+	return errors.New("the progress log is frozen since 2026-12-09: record progress with `godev progress set DRIVER CAPABILITY --started/--parallels/--native T --notes TEXT` (docs/Progress.md)")
 }
 
 // progressCheck: every part in rev only grew (in the index with staged,

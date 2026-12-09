@@ -121,6 +121,14 @@ type Console struct {
 	deferPaint       bool
 	dirtyLo, dirtyHi int
 	dirtyC0, dirtyC1 int
+
+	// splash is the boot screen while it is up (splash.go): the console is
+	// suspended and draws off screen meanwhile.
+	splash *splash
+	// splashOwns: the splash suspended the console and nobody else has
+	// since, so EndSplash must give the screen back (Resume). A compositor's
+	// Suspend takes that over: its Show(nil) resumes.
+	splashOwns bool
 }
 
 // pos is a character position in the whole text: absolute line, column.
@@ -655,6 +663,7 @@ func (c *Console) flushDirty() {
 // once and, if the screen scrolls, copies the framebuffer once. A multi-line
 // write (the boot log) paints the visible screen once at the end.
 func (c *Console) Write(p []byte) (int, error) {
+	defer c.splashWrote(p) // after the text is in, with c.mu free
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	defer c.fb.Sync()
@@ -1058,7 +1067,10 @@ func (c *Console) Status() string {
 	if c.sel {
 		s += fmt.Sprintf(", %d characters selected", len(c.selectionText()))
 	}
-	if c.screen != nil {
+	switch {
+	case c.splash != nil:
+		s += ", boot screen up (the text is off screen)"
+	case c.screen != nil:
 		s += ", screen lent to a compositor"
 	}
 	return s

@@ -31,16 +31,16 @@ bar: row { align: center; padding: 0 8px 0 6px; gap: 3px;
   clock: text { bind: signal(clock); format: "Mon 15:04"; color: var(--bar-fg); shrink: 0; }
   spacer { grow: 1; }
 
-  tray: list { bind: signal(tray); item: "tray-pill"; gap: 4px; align: center; shrink: 0; margin: 0 4px 0 0;
-    tray-pill: row { height: 22px; padding: 0 8px; align: center; radius: 5px; background: var(--title-focus);
+  tray: list { bind: signal(tray); item: "tray-pill"; gap: 2px; align: center; shrink: 0; margin: 0 4px 0 0;
+    tray-pill: row { height: 22px; padding: 0 8px; align: center; radius: 5px;
       on-click: "pill {id}";
       :hover { background: var(--bar-border); }
       tray-label: text { bind: item.label; color: var(--bar-fg); :alert { color: var(--bar-alert); } }
     }
   }
-  power: row { height: 22px; padding: 0 8px; align: center; radius: 5px; background: var(--title-focus); shrink: 0;
+  power: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
     on-click: "power";
     :hover { background: var(--bar-border); }
-    power-label: text { text: "Power"; color: var(--close); }
+    power-label: text { bind: signal(power); color: var(--close); }
   }
 }

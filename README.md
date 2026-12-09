@@ -92,7 +92,7 @@ Build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain, whose source is in
 make goos-godeep-goarch-arm64
 ```
 
-Check the setup by running the tests, and enable the repo's pre-commit hook (which protects the append-only native progress log):
+Check the setup by running the tests, and enable the repo's pre-commit hook (which guards the frozen progress log and keeps `docs/Progress.md` in step with `docs/progress.db`):
 
 ```sh
 cd ~/Documents/godeep
@@ -637,7 +637,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `tooling/` | `bin/` layout, the in-kernel Go toolchain, and debuggers |
 | `todo/` | Scratch notes that are not status docs |
 
-`Testing.md` says which packages run on the host, in Parallels, on Omarchy, and on the Mac. `TargetMyMacProgress.log` is the append-only native log (`tools/progress-log.sh`). `index.html` is the download page. `USBNetworking.md` is the 2026-12-03 USB-C session from a Windows PC.
+`Testing.md` says which packages run on the host, in Parallels, on Omarchy, and on the Mac. `progress.db` is the progress table, one row per driver and capability (`godev progress set`; view: `Progress.md`); `TargetMyMacProgress.log` is the old log, frozen 2026-12-09. `index.html` is the download page. `USBNetworking.md` is the 2026-12-03 USB-C session from a Windows PC.
 
 ### `drivers/`
 
@@ -766,7 +766,7 @@ Host-side programs and scripts. Windows PowerShell wrappers are listed in [`docs
 | `clipd/` | macOS clipboard bridge for the Parallels VM (`pbcopy` / `pbpaste` on `:5641`) |
 | `efiboot/` | UEFI loader that boots the arm64 Image in Parallels, plus the device tree it loads |
 | `fsckpart/` | Runs the host's `e2fsck` or `fsck_msdos` on one partition of a disk image |
-| `githooks/` | Pre-commit hook that refuses edits to the append-only progress log |
+| `githooks/` | Pre-commit hook: no fakes, the frozen progress log unedited, `docs/Progress.md` matching `docs/progress.db` |
 | `gorootzip/` | Packs a GOROOT zip for `apps/gocmd` |
 | `linuxref/` | Imports Omarchy captures into `testdata/linuxref` and diffs RTKit traces |
 | `logrecv/` | Receives logs, goroutine stacks, and MJPEG frames, and serves the debug dashboard |
@@ -848,7 +848,8 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`docs/mac/LinuxCoverage.md`](docs/mac/LinuxCoverage.md) — Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`)
 - [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md) — M1 Pro hardware inventory, Go driver coverage, driver foundation, and boot path
 - [`docs/mac/PartitioningMac.md`](docs/mac/PartitioningMac.md) — Runbook: godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages, fault screen
-- [`docs/TargetMyMacProgress.log`](docs/TargetMyMacProgress.log) — Append-only dated log of native work (append via `tools/progress-log.sh`)
+- [`docs/Progress.md`](docs/Progress.md) — Progress by driver and capability: started, on Parallels, confirmed native (generated from `docs/progress.db`; `godev progress set`)
+- [`docs/TargetMyMacProgress.log`](docs/TargetMyMacProgress.log) — The dated log of native work until 2026-12-09 (frozen)
 - [`docs/mac/AGX.md`](docs/mac/AGX.md) — Apple AGX GPU driver: how it works, stages, status
 - [`docs/mac/WiFi.md`](docs/mac/WiFi.md) — BCM4387 Wi-Fi bring-up (W0–W5)
 - [`docs/mac/SMPComparison.md`](docs/mac/SMPComparison.md) — How m1n1, Asahi Linux, and XNU start cores, send IPIs, and idle

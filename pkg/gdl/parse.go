@@ -495,6 +495,7 @@ var Signals = map[string][]string{
 	"focus":      {"title", "app"},
 	"volume":     {"percent", "muted"},
 	"brightness": {"percent"},
+	"power":      nil, // the power button's label: an icon when the font has it, else "Power"
 }
 
 var (

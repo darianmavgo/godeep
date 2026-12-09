@@ -16,10 +16,10 @@ godeep.db ui_* rows ─ settings.UIDoc ─▶ gdl.Doc ─ gdl.Expand (list rows)
 |---|---|
 | `pkg/gdl` | documents: parse/format `.gdl`, strict schema (`Kinds`, `States`, `Signals`, `Events`), rows (`ToRows`/`FromRows`), `Expand`, `Text`, `Node.Set`. Fuzzed (`FuzzParse`) |
 | `pkg/gdl/layout` | flex row/col/stack/list: grow, shrink, gap, justify, align, padding, margin, min/max; `Hit` |
-| `pkg/gdl/paint` | boxes → display list (`Fill`, `Shadow`, `Text`, `Icon`), with states (`:hover`, `:active`, …) and opacity resolved |
+| `pkg/gdl/paint` | boxes → display list (`Fill`, `Shadow`, `Text`, `Icon`), with states (`:hover`, `:active`, …) and opacity resolved; when several states hold, the later in `gdl.States` wins (weakest first: `:occupied` < … < `:active` < `:hover` < `:press`) |
 | `pkg/gdl/raster` | the CPU rasterizer of that list. A GPU (AGX) one is to take the same list |
 | `pkg/settings` `ui.go` | migration 8: `ui_doc`, `ui_node`, `ui_bind`, `ui_action`, view `ui_tree`; `UIDoc`, `SaveUIDoc`, `SeedUIDoc`, `DeleteUIDoc` |
-| `kernel/wm` `gdlbar.go`, `docs/*.gdl` | built-in documents; the bar's signals (workspaces, tray, focus, clock), click actions (`menu`, `power`, `pill ID`, `workspace N`) and hover |
+| `kernel/wm` `gdlbar.go`, `docs/*.gdl` | built-in documents; the bar's signals (workspaces, tray, focus, clock, power: an icon when the bar's font has Nerd Font icons, else "Power"), click actions (`menu`, `power`, `pill ID`, `workspace N`) and hover |
 | `apps/sh` `ui.go`, `desktopdoc.go` | the `ui` command; the desktop seeds `bar` and re-reads it every second |
 
 ## The language

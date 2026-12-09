@@ -37,7 +37,7 @@ import (
 // focused one, Q leaves. A click on the empty desktop opens a terminal.
 
 func init() {
-	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves; -s picks the style sheet (" + strings.Join(wm.StyleNames(), ", ") + "; default " + defaultStyle + ")", desktopCmd}
+	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE] [-g 1]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves; -g 1 opens the Gio demo on top (Esc closes it, Cmd+D opens it again; a native boot does this); -s picks the style sheet (one stored in godeep.db, such as one captured from Omarchy by omarchystyle, or built in: " + strings.Join(wm.StyleNames(), ", ") + "; default: godeep.db's desktop.style current, else " + defaultStyle + ")", desktopCmd}
 }
 
 // defaultStyle is the desktop's style sheet (kernel/wm/styles): the
@@ -140,6 +140,7 @@ type desktop struct {
 	m      *wm.Manager
 	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
 	sheet  *style.Sheet              // the style sheet the styles come from
+	assets deskAssets                // its wallpaper and terminal font, from godeep.db
 
 	mu    sync.Mutex
 	terms map[*wm.Window]*terminal
@@ -173,11 +174,13 @@ func displayScale(d gpu.Display, size image.Point) int {
 	return scaleFor(size)
 }
 
-func newStyle(sheet *style.Sheet, scale int) (*deskStyle, error) {
+func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) {
 	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
 		return nil, err
 	}
+	theme.WallpaperImage = as.pic
+	theme.BarFont, theme.BarFontBold = as.mono, as.bold // Omarchy's bar is in the terminal font
 	size, pad := 15.0, 10.0
 	if l, ok := sheet.Length("terminal", "font-size"); ok && l >= 4 {
 		size = l
@@ -185,7 +188,7 @@ func newStyle(sheet *style.Sheet, scale int) (*deskStyle, error) {
 	if l, ok := sheet.Length("terminal", "padding"); ok {
 		pad = l
 	}
-	mono, err := font.Mono(size * float64(scale))
+	mono, err := terminalFont(as, size*float64(scale))
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +217,7 @@ func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point)
 	if sc == dk.style.Load().scale {
 		return
 	}
-	st, err := newStyle(dk.sheet, sc)
+	st, err := newStyle(dk.sheet, dk.assets, sc)
 	if err != nil {
 		return
 	}
@@ -243,11 +246,15 @@ type terminal struct {
 	screen *vt.Term
 }
 
+const desktopUsage = "usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE] [-g 1]"
+
+// desktopCmd is the desktop. -g 1 opens the Gio demo once it is up (the
+// Mac's boot does: kernel.NativeDesktop; Esc closes it).
 func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	n, secs, apps, styleName := 1, 0.0, true, defaultStyle
+	n, secs, apps, styleName, gioDemo := 1, 0.0, true, "", false
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
-			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]")
+			return errors.New(desktopUsage)
 		}
 		var err error
 		switch args[i] {
@@ -265,12 +272,14 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 			apps = args[i+1] != "0"
 		case "-s":
 			styleName = args[i+1]
+		case "-g":
+			gioDemo = args[i+1] != "0"
 		default:
-			return errors.New("usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE]")
+			return errors.New(desktopUsage)
 		}
 		i++
 	}
-	sheet, err := wm.Style(styleName)
+	sheet, assets, err := desktopStyle(ctx, env, styleName)
 	if err != nil {
 		return err
 	}
@@ -297,14 +306,23 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		fmt.Fprintf(env.out(), "desktop: on %s %dx%d\n", name, d.Size().X, d.Size().Y)
 	}
 	var started func(*desktop)
-	if apps {
+	if apps || gioDemo {
 		started = func(dk *desktop) {
-			for _, a := range deskApps {
-				dk.openApp(ctx, a.ws, a.cmd)
+			terms := n
+			if apps {
+				for _, a := range deskApps {
+					dk.openApp(ctx, a.ws, a.cmd)
+				}
+				terms += len(deskApps)
+			}
+			if gioDemo {
+				// After the boot's terminals have their windows, so the demo
+				// opens last: on top, with the keyboard (Esc closes it).
+				dk.openGioAfter(ctx, terms, 5*time.Second)
 			}
 		}
 	}
-	return runDesktop(ctx, env, p, d, sheet, keys, n, started)
+	return runDesktop(ctx, env, p, d, sheet, assets, keys, n, started)
 }
 
 // desktopAction is a command dispatched from the compositor key/bar handler
@@ -319,6 +337,7 @@ type desktopAction struct {
 var omarchyCheatSheet = []string{
 	"macOS Shortcuts (preserved):",
 	"  Cmd+N / Cmd+Return      New terminal",
+	"  Cmd+D                   Gio demo app (apps are Gio)",
 	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
 	"  Cmd+Q                   Quit / Power dialog (shut down, restart, console)",
 	"  Shift+Cmd+Q             Quit desktop immediately (to console)",
@@ -349,6 +368,7 @@ var omarchyCheatSheet = []string{
 var omarchyMenuLines = []string{
 	"Mavgo Quick Actions (click an item or press shortcut):",
 	"  Super+Return / Super+N\tOpen new terminal",
+	"  Super+D\tGio demo app (apps are Gio)",
 	"  GoFar Browser\tOpen GoFar (darianhickman.com)",
 	"  Super+1..0\tSwitch workspace",
 	"  Super+T\tToggle tile / float",
@@ -366,18 +386,23 @@ var omarchyMenuLines = []string{
 // runDesktop runs the desktop on d with keys as the keyboard and n
 // terminals to start with, until Super+Q or ctx ends. started (tests) gets
 // the desktop once its compositor runs.
-func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet *style.Sheet, keys <-chan byte, n int, started func(*desktop)) error {
+func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet *style.Sheet, assets deskAssets, keys <-chan byte, n int, started func(*desktop)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	st, err := newStyle(sheet, displayScale(d, d.Size()))
+	if env.Splash != nil {
+		// The desktop has the screen now. On the Mac's DCP it isn't the
+		// console's framebuffer, so nothing else would stop the boot screen.
+		env.Splash.DropSplash()
+	}
+	st, err := newStyle(sheet, assets, displayScale(d, d.Size()))
 	if err != nil {
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, sheet: sheet, terms: map[*wm.Window]*terminal{}}
+	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
-	tray := &trayState{}
+	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
 	var quitting atomic.Bool
 	// infoUp: the menu or the cheat sheet is up; the first key that isn't
@@ -544,6 +569,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					} else {
 						act("ws", ws, false)
 					}
+				case 0x07: // Cmd+D: the Gio demo app (apps are Gio: pkg/gioapp)
+					act("gio", 0, false)
 				case 0x17: // Super+T: toggle floating
 					act("float", 0, false)
 				case 0x0d: // Super+J: flip the next dwindle split; Super+Shift+J: master-and-stack
@@ -644,6 +671,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			switch a.kind {
 			case "new":
 				dk.open(ctx)
+			case "gio":
+				dk.openGio(ctx)
 			case "close":
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
@@ -965,6 +994,7 @@ var deskApps = []struct {
 	ws  int
 	cmd string
 }{
+	{1, "notes"}, // beside the first terminal
 	{2, "top"},   // what is running
 	{3, "lsdev"}, // the devices and their drivers
 	{4, "dmesg"}, // the kernel log

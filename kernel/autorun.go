@@ -16,6 +16,11 @@ package kernel
 // `bt` loads the Bluetooth bonds and `wifi auto` joins a
 // saved Wi-Fi network, both from the settings database on GODEEPDATA.
 // Init then starts the desktop unless godeep.nodesktop is in the bootargs.
+// NativeDesktop is the desktop at a native boot: it opens the Gio demo
+// (apps are Gio: pkg/gioapp) on top once the terminals are up. Esc in it
+// closes it; Cmd+D opens it again.
+const NativeDesktop = "desktop -g 1"
+
 var NativeAutorun = []string{
 	"lsdev", "ps", "mem", "uptime", "sleep 5",
 	"lsdev idle watchdog hid usb nvme smc rtc kbdlight",

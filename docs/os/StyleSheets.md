@@ -4,8 +4,44 @@ A godeep style sheet (`.gss`) describes how the desktop looks: the window manage
 
 - **Parser:** `kernel/style`. Pure logic, with host tests (50× under the race detector) and fuzzing (`FuzzParse`).
 - **Built-in sheets:** `kernel/wm/styles/*.gss`, embedded in the image. `wm.Style(name)` parses one, and `wm.FromSheet(sheet, scale)` makes a `wm.Theme`. The desktop also reads the `terminal` rule for its terminals.
-- **Using one:** `desktop -s NAME`. With no `-s`, the desktop uses `godeep`.
-- **Capturing one from Omarchy:** run `go run ./tools/omarchystyle` on Omarchy, inside its Hyprland session.
+- **Using one:** `desktop -s NAME`. With no `-s`, the desktop uses the style godeep.db names (`desktop.style` key `current`), else `godeep`. A sheet stored in godeep.db wins over a built-in one of the same name.
+- **Capturing one from Omarchy:** run `godeep-hosted omarchystyle` (or `go run ./cmd/godeep omarchystyle`) on Omarchy, inside its Hyprland session. It stores the sheet **and every picture of the theme** in godeep.db (below) and makes it the desktop's style; `-o FILE.gss` writes only the sheet to a file, as before.
+
+## Styles and pictures in godeep.db
+
+Since 2026-12-08 a captured style lives in godeep.db (`pkg/settings`, schema 12), so the desktop on Parallels or the Mac picks it up without a rebuild:
+
+| What | Where | Read with |
+|---|---|---|
+| the sheet (`.gss` text, source, theme, when) | namespace `desktop.styles`, key `omarchy-THEME` (`settings.StyleSheet`) | view `desktop_styles` |
+| which style the desktop uses | namespace `desktop.style`, key `current` | `desktop_styles.current` |
+| pictures (backgrounds, previews, lock screen pictures), **all WebP**: a WebP file byte for byte, a PNG or JPEG converted lossless (`6-oma-cityscape.jpg` → `6-oma-cityscape.webp`) | table `images`, namespace = the style's name, key = file name | view `images_usage`; `st.Images(name).Get` |
+| a screen-sized lossy WebP (quality 90) of each picture larger than the Mac's panel (`NAME.screen.webp`, scaled to cover 3456x2234 without cropping) | table `images`, beside the original | `wm.RenditionName`, `wm.Rendition` |
+| the terminal font's files (foot's `font=` family, regular and bold, found with `fc-match`) | table `fonts` (schema 13), namespace = the style's name, key = `regular`/`bold` | view `fonts_usage`; `st.Fonts(name).Get` |
+| the same font for the top bar, as Omarchy's bar is in the terminal font | `wm.Theme.BarFont`/`BarFontBold` (`apps/sh` `newStyle`) | with a Nerd Font (JetBrainsMono Nerd Font here) the tray and power button are icons (`wm.HasNerdIcons`, `apps/sh` `iconLabels`); with the built-in fonts they stay words |
+
+`omarchystyle` writes to `/mnt/godeepdata/godeep/godeep.db` when GODEEPDATA is mounted, else the host's (`-db PATH` picks another, `-use=false` stores without switching). A recapture replaces that style's pictures. The desktop decodes the sheet's `background-image` from the `images` table, its `.screen.webp` copy first (on Omarchy: 115 ms instead of 691 ms for the 8192x4608 `0-liftoff.webp`), (`wm.DecodePicture`: WebP, JPEG, PNG up to 8192×8192) and scales it to cover the screen (`wm.CoverBGRX`, Hyprland's "cover"). A stored style that doesn't parse, or a picture that doesn't decode, is reported and the desktop starts with the built-in style or a solid background.
+
+```
+sqlite3 /mnt/godeepdata/godeep/godeep.db 'SELECT * FROM desktop_styles; SELECT * FROM images_usage'
+```
+
+### Pictures: WebP unless converting would be worse
+
+The rule (2026-12-09): **convert a picture only when the result is no worse in quality and better in size.** `omarchystyle` keeps a WebP as it is. It encodes a PNG or JPEG as lossless WebP (every pixel kept, checked by decoding it back) and keeps the WebP only if it is smaller; otherwise the file stays as it came. So PNGs become WebP (`preview-unlock`: 662 KB → 210 KB, same pixels) and JPEGs stay JPEG: a lossless copy of a JPEG's decoded pixels is several times bigger (`6-oma-cityscape`: 1375 KB JPEG, 6347 KB lossless WebP), and lossy WebP would lose detail a second time. `Images.Put` takes WebP, PNG or JPEG (`PictureMIME`); `wm.DecodePicture` decodes all three. Screen copies are always lossy WebP (quality 90): they are made again from the original on each capture, and WebP is smaller than JPEG at the same quality (795 KB against 1217 KB).
+
+The encoder is **`github.com/deepteams/webp`** (MIT, no dependencies, no cgo; arm64/amd64 assembly and some `unsafe`, which is why it is used only by the host tool and never compiled into the kernel). Chosen 2026-12-09 from a benchmark on this theme's pictures, every output decoded by `golang.org/x/image/webp` and lossless ones compared pixel by pixel:
+
+| Encoder | PNG 2560x1440 lossless | JPEG 3160x1778 lossless | screen copy 3972x2234 lossy q90 | Notes |
+|---|---|---|---|---|
+| **deepteams/webp** | **223 KB**, 430 ms | **6347 KB**, 950 ms | **795 KB**, 471 ms | best pure-Go sizes, fastest lossy |
+| gen2brain/webp | 192 KB, 283 ms | 5869 KB, 4.6 s | 818 KB, 633 ms | libwebp compiled to WASM (wazero): a large runtime dependency |
+| HugoSmits86/nativewebp | 295 KB, 353 ms | 6503 KB, 2.0 s | — | lossless only |
+| linzeyan/webp-go | 317 KB, 258 ms | 6489 KB, 1.7 s | 1391 KB, 389 ms | lossy files much larger |
+| mayahiro/go-webp | 490 KB, 796 ms | 10428 KB, 1.7 s | 836 KB, 3.6 s | slowest, largest lossless |
+| kolesa-team/go-webp v1.0.6 | — | — | — | cgo (libwebp): excluded |
+
+All were exact when lossless. Lossy PSNR against the source was within 0.6 dB across encoders (libwebp's own included).
 
 | Sheet | What it is |
 |---|---|
@@ -52,9 +88,9 @@ It differs from CSS in four ways:
 | `terminal` | `font-family`\*, `font-size`, `padding`, `color`, `background`, `cursor-color`, `selection-color`\*, `selection-background`\*, `color-0` … `color-15` |
 
 \* **Recorded, not drawn yet.** These parse and are kept, so a capture loses nothing, but godeep doesn't draw them yet:
-- `background-image`: `mars-sunrise` is drawn (a butterscotch sky, a blue halo around a low sun, a dark dune line). Any other name, including a wallpaper file captured from Omarchy, stays the solid `background`.
+- `background-image`: `mars-sunrise` is drawn (a butterscotch sky, a blue halo around a low sun, a dark dune line), and so is a picture of a style stored in godeep.db. Any other name stays the solid `background`.
 - `position`: the bar is always at the top.
-- `font-family`: godeep has only Go Mono and Go Regular.
+- `font-family`: drawn when the style is stored in godeep.db with its font files (`fonts` table; `font.MonoFrom`, with Go Mono behind it for missing glyphs). A built-in sheet's `font-family` is only recorded: the built-ins have Go Mono only. Symbols in the emoji ranges that the font has (✓ in JetBrains Mono) draw as text; only those with a sprite, or that no font has, draw as color sprites.
 - `selection-color` and `selection-background`: selection is drawn inverted.
 
 `wm.FromSheet` returns a note for each one of these whose value godeep can't show, and `omarchystyle` prints those notes.
