@@ -329,3 +329,75 @@ func TestPutAllOpenFile(t *testing.T) {
 		t.Fatalf("view in the carried file: %+v, %v", res, err)
 	}
 }
+
+func TestAIViewsRedactSecrets(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if err := s.Put(ctx, Claude, "oauth", map[string]any{
+		"accessToken":      "sk-ant-oat-secret-1",
+		"refreshToken":     "sk-ant-ort-secret-2",
+		"expiresAt":        int64(1_800_000_000_000),
+		"subscriptionType": "max",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, Grok, "api_key", "xai-secret-key-999"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, Grok, "model", "grok-4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, Antigravity, "oauth", map[string]any{
+		"access_token":  "ya29.secret-google-token",
+		"refresh_token": "1//secret-google-refresh",
+		"expiry_date":   int64(1_800_000_123_000),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, Antigravity, "api_key", "AIzaSecretKey12345"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Put(ctx, AISessions, "s1", map[string]any{
+		"provider": "grok",
+		"model":    "grok-4",
+		"title":    "check kernel",
+		"cwd":      "/GODEEPDATA",
+		"messages": []map[string]string{{"role": "user", "text": "hello"}, {"role": "assistant", "text": "hi"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, q := range []string{
+		"SELECT key, value FROM grok_auth ORDER BY key",
+		"SELECT key, expires_at, value FROM antigravity_auth ORDER BY key",
+		"SELECT provider, key, summary, expires_at FROM ai_auth ORDER BY provider, key",
+	} {
+		res, err := s.Query(ctx, q, false)
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if len(res.Rows) == 0 {
+			t.Fatalf("%s: empty", q)
+		}
+		for _, row := range res.Rows {
+			joined := strings.Join(row, " ")
+			for _, secret := range []string{
+				"sk-ant-oat-secret-1", "sk-ant-ort-secret-2",
+				"xai-secret-key-999",
+				"ya29.secret-google-token", "1//secret-google-refresh", "AIzaSecretKey12345",
+			} {
+				if strings.Contains(joined, secret) {
+					t.Fatalf("%s leaked secret %q in %q", q, secret, joined)
+				}
+			}
+		}
+	}
+
+	res, err := s.Query(ctx, "SELECT id, provider, model, title, messages, cwd FROM ai_sessions", false)
+	if err != nil || len(res.Rows) != 1 {
+		t.Fatalf("ai_sessions: %+v %v", res, err)
+	}
+	if got := strings.Join(res.Rows[0], "|"); got != "s1|grok|grok-4|check kernel|2|/GODEEPDATA" {
+		t.Fatalf("ai_sessions row = %q", got)
+	}
+}

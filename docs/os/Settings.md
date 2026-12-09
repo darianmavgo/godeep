@@ -12,6 +12,7 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Dev build variables (`BOARD`, `PD_CPUS`, …) | `dev.build` | `dev_build` | `cmd/godev` | `godev config set NAME VALUE`, `godev vars` (on the host) |
 | Dev SSH keys and `known_hosts` | `dev.ssh` | `dev_ssh` (names only) | `cmd/godev` keys.go | `godev keys`, `godev ssh` (on the host) |
 | Claude CLI OAuth | `claude` | `claude_auth` (subscription, tier, expiry; the tokens stay in the table) | key `oauth` | `claude`, `claude auth`, `claude auth import` |
+| Grok / Antigravity / AI | `grok`, `antigravity`, `ai.sessions`, `ai.config` | `grok_auth`, `antigravity_auth`, `ai_auth`, `ai_sessions` (keys/tokens redacted) | `apps/sh/ai_*.go` | `grok`, `antigravity`, `gemini`, `ai status`, `ai sync` |
 | Site blocker block list | `focus.block` | `focus_block` | `apps/focus` | `focus block HOST` |
 | Site blocker allow list | `focus.allow` | `focus_allow` | `apps/focus` | `focus allow HOST` |
 | Site blocker timer | `focus.session` | `focus_session` (start, end) | key `current` | `focus start 45m`, `focus stop` |

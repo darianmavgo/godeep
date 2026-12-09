@@ -12,6 +12,9 @@
 //	dev build variables      dev.build           dev_build         cmd/godev (godev config, godev vars)
 //	dev SSH keys, known_hosts dev.ssh            dev_ssh           cmd/godev (godev keys, godev ssh)
 //	Claude CLI OAuth         claude              claude_auth       key oauth (the view has no tokens)
+//	Grok / Antigravity / AI  grok, antigravity,  grok_auth,        API keys / OAuth / models / sessions
+//	                         ai.sessions,        antigravity_auth, (views redact all tokens and keys)
+//	                         ai.config           ai_auth, ai_sessions
 //	site blocker lists       focus.block         focus_block       apps/focus (shell: focus)
 //	                         focus.allow         focus_allow
 //	                         focus.session       focus_session     key current: start and end
@@ -93,6 +96,10 @@ const (
 	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
 	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
 	Claude         = "claude"          // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
+	Grok           = "grok"            // keys api_key, model, base_url: xAI Grok credentials & config (view omits api_key).
+	Antigravity    = "antigravity"     // keys oauth, api_key, model, base_url: Google Antigravity/Gemini auth & config (view omits secrets).
+	AISessions     = "ai.sessions"     // key: session ID; value: JSON ai.Session (messages, provider, model, cwd).
+	AIConfig       = "ai.config"       // keys default_provider, auto_approve, max_turns.
 	FocusBlock     = "focus.block"     // key: host name; value: the same name. Shell: focus block
 	FocusAllow     = "focus.allow"     // key: host name that stays reachable while a block is on
 	FocusSession   = "focus.session"   // key current: when the block started and when it ends
@@ -547,6 +554,45 @@ var migrations = []string{
 		SELECT key AS name, json_extract(value, '$') AS path, updated, target
 		FROM settings_all
 		WHERE ns = 'fs.paths' AND key <> 'env_initialized';`,
+	// 17: Grok, Antigravity, unified AI auth, and AI session views (all tokens and API keys redacted).
+	`DROP VIEW IF EXISTS grok_auth;
+	CREATE VIEW grok_auth AS
+		SELECT key,
+			CASE WHEN key = 'api_key' THEN '[configured]' ELSE json_extract(value, '$') END AS value,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'grok';
+	DROP VIEW IF EXISTS antigravity_auth;
+	CREATE VIEW antigravity_auth AS
+		SELECT key,
+			coalesce(json_extract(value, '$.expiresAt'), json_extract(value, '$.expiry_date')) AS expires_at,
+			CASE WHEN key IN ('oauth', 'api_key') THEN '[configured]' ELSE json_extract(value, '$') END AS value,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'antigravity';
+	DROP VIEW IF EXISTS ai_auth;
+	CREATE VIEW ai_auth AS
+		SELECT ns AS provider, key,
+			CASE
+				WHEN key = 'oauth' THEN coalesce(json_extract(value, '$.subscriptionType'), 'oauth')
+				WHEN key = 'api_key' THEN '[configured]'
+				ELSE json_extract(value, '$')
+			END AS summary,
+			coalesce(json_extract(value, '$.expiresAt'), json_extract(value, '$.expiry_date')) AS expires_at,
+			updated, target
+		FROM settings_all
+		WHERE ns IN ('claude', 'grok', 'antigravity');
+	DROP VIEW IF EXISTS ai_sessions;
+	CREATE VIEW ai_sessions AS
+		SELECT key AS id,
+			json_extract(value, '$.provider') AS provider,
+			json_extract(value, '$.model') AS model,
+			json_extract(value, '$.title') AS title,
+			json_array_length(value, '$.messages') AS messages,
+			json_extract(value, '$.cwd') AS cwd,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'ai.sessions';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
