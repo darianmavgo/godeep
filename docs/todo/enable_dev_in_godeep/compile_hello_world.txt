@@ -76,25 +76,37 @@ Not done, in the order a hello build hits them
     These do not launch compile. They tell us the in-process command,
     the exit hook, and `/goroot` actually work. Not run.
 
-[ ] Tool processes. `gcToolchain.compiler` is `base.Tool("compile")`,
-    the linker is `base.Tool("link")`, the assembler is `asm`.
-    `work.Shell.runOut` does `exec.Command` on that path.
-    `syscall.StartProcess` returns `ENOSYS`.
-    `os/exec.lookPath` returns "executable file not found" for every
-    name. `os.Pipe` returns `ENOSYS`, and `os/exec` needs a pipe to
-    capture a child's stdout even when the caller passed a buffer.
-    The host toolchain on this machine has
-    `goos-godeep-goarch-arm64/pkg/tool/linux_arm64/{compile,asm,link}`.
-    Those are Linux ELF files. There is no `pkg/tool/godeep_arm64`
-    and no `pkg/godeep_arm64` tree of standard-library archives.
+[x] Tool processes (2026-12-10; host only, not run on a boot).
+    compile, asm and link are linked into the kernel and run as
+    functions: `cmd/{compile,asm,link}/invoke.Main` (each tool's
+    `main` calls it), run by `cmd/go/inproc.Run` (arguments, a new
+    `flag.CommandLine`, working directory, environment, stdout and
+    stderr through a temp file, `os.Exit` as a status). The go
+    command's `runOut` and `toolID` call a `base.ToolRunner` instead of
+    `exec.Command`; `apps/gocmd` passes one that runs each tool as a
+    child Proc named after it (`proc.(*Proc).Spawn`), so ps shows it.
+    The embedded zip now also holds `pkg/include` (asm headers) and
+    unpacks to `/goroot`.
 
-[ ] Re-entry. One `go build` of hello, built from the zip with no
-    prebuilt archives, runs compile once per standard package and asm
-    for every package that has `.s` files, then link once. Each of
-    those is a fresh process upstream. Linked into one kernel, the
-    second compile sees flags and package globals from the first.
-    `cmd/go` already has `base.ResetForReentry`. compile, asm, and
-    link need the same treatment before the first hello, not after.
+[x] Re-entry (2026-12-10; host only, not run on a boot). The kernel is
+    linked with `-fresh=cmd/go/invoke;cmd/compile/invoke,
+    cmd/asm/invoke,cmd/link/invoke` (cmd/godev `goFresh`). The linker
+    lays out the variables of the packages only the go command and its
+    tools use together, leaves them out of the kernel's own init, and
+    `cmd/internal/fresh.Start` (runtime `freshStart`) puts their data
+    back as the binary holds it, clears their bss and runs their init:
+    each go command and each tool run starts as a new process of it
+    would. No per-package code; see cmd/link/internal/ld/fresh.go and
+    runtime/fresh.go in the fork.
+    Evidence: fork test `cmd/internal/fresh` TestBuild builds a fmt
+    program three times in one process (goinproc, linked with -fresh),
+    each from an empty build cache, all three byte-identical to the
+    go command's own build; again with pkg/tool's compile, asm and link
+    moved away (nothing started a tool binary). Both kernels link
+    (89 and 93 MB ELF, about 22 MB more than before).
+    Guest check written, not run: `selftest TestGoBuild` (apps/sh)
+    builds that program twice in the kernel. Needs a Parallels boot
+    (make check) or a native boot.
 
 [ ] The user's file. The syscall filesystem is not the shell's
     volumes. `go build GODEEPDATA:/hello.go` does not open the volume.

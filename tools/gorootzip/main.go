@@ -1,6 +1,7 @@
 // Command gorootzip packs the standard-library sources that `go test` of a
 // program importing testing needs, from the godeep toolchain, into one zip.
-// The kernel embeds that zip and unpacks it at /goroot/src.
+// The kernel embeds that zip and unpacks it at /goroot (src/... and
+// pkg/include, the assembler's headers).
 package gorootzip
 
 import (
@@ -85,12 +86,12 @@ func run(goBin, out string) error {
 				continue
 			}
 			full := filepath.Join(dir, name)
-			rel, err := filepath.Rel(srcRoot, full)
+			rel, err := filepath.Rel(goroot, full)
 			if err != nil {
 				return err
 			}
 			rel = filepath.ToSlash(rel)
-			if rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, "/../") {
+			if !strings.HasPrefix(rel, "src/") || strings.Contains(rel, "/../") {
 				return fmt.Errorf("%s is outside %s", full, srcRoot)
 			}
 			body, err := os.ReadFile(full)
@@ -106,6 +107,29 @@ func run(goBin, out string) error {
 			}
 			n++
 		}
+	}
+	// The assembler's headers (go tool asm -I $GOROOT/pkg/include).
+	inc := filepath.Join(goroot, "pkg", "include")
+	entries, err := os.ReadDir(inc)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".h" {
+			continue
+		}
+		body, err := os.ReadFile(filepath.Join(inc, e.Name()))
+		if err != nil {
+			return err
+		}
+		w, err := zw.Create("pkg/include/" + e.Name())
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(body); err != nil {
+			return err
+		}
+		n++
 	}
 	if err := zw.Close(); err != nil {
 		return err

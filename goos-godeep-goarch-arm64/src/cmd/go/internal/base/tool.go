@@ -19,6 +19,9 @@ import (
 // If the tool cannot be found, Tool exits the process.
 func Tool(toolName string) string {
 	toolPath, err := ToolPath(toolName)
+	if err != nil && RunsTool(toolName) {
+		return toolPath // the ToolRunner runs it; there is no binary
+	}
 	if err != nil && len(cfg.BuildToolexec) == 0 {
 		// Give a nice message if there is no tool with that name.
 		fmt.Fprintf(os.Stderr, "go: no such tool %q\n", toolName)

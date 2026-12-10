@@ -75,6 +75,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
 		{"TestSQLite", "any", testSQLite},
+		{"TestGoBuild", "any", testGoBuild},
 	}
 	here := guestTarget(env)
 	if len(args) == 1 && args[0] == "-list" {

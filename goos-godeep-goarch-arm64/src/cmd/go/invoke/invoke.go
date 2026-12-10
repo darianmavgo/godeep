@@ -44,6 +44,7 @@ import (
 	"cmd/go/internal/vet"
 	"cmd/go/internal/work"
 	"cmd/go/internal/workcmd"
+	"cmd/internal/fresh"
 	"cmd/internal/telemetry"
 	"cmd/internal/telemetry/counter"
 )
@@ -92,13 +93,24 @@ func init() {
 	}
 }
 
-
 var counterErrorsGOPATHEntryRelative = counter.New("go/errors:gopath-entry-relative")
 
 // Main runs the go command with args, which include the program name
 // ("go"). The godeep kernel calls this inside one process; the standalone
 // go binary calls it from main.
 func Main(argv []string) {
+	MainTools(argv, nil, nil)
+}
+
+// MainTools is Main, running the tools named with run instead of
+// starting their binaries. In a program linked with
+// -fresh=cmd/go/invoke (the godeep kernel), each call starts with the go
+// command's packages as a new process of it has them (cmd/internal/fresh).
+func MainTools(argv []string, tools []string, run base.ToolRunner) {
+	fresh.Start("cmd/go/invoke")
+	if run != nil {
+		base.SetToolRunner(tools, run)
+	}
 	os.Args = append([]string(nil), argv...)
 	// A trimmed kernel binary has no baked-in GOROOT. /goroot is the
 	// directory the godeep image provides for this command.

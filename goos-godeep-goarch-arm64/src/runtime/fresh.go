@@ -22,10 +22,10 @@ import "unsafe"
 // freshPkg is a fresh package's variables: [data, edata) and so on, in
 // each section. The linker writes these.
 type freshPkg struct {
-	data, edata         uintptr
+	data, edata           uintptr
 	noptrdata, enoptrdata uintptr
-	bss, ebss           uintptr
-	noptrbss, enoptrbss uintptr
+	bss, ebss             uintptr
+	noptrbss, enoptrbss   uintptr
 }
 
 // freshRoot is a root: its package path, the fresh packages it uses, and
@@ -43,7 +43,7 @@ var fresh_roots []freshRoot
 // The fresh packages' data and noptrdata as the binary has them, from
 // lo to hi in each section (fresh packages are laid out together).
 var freshSaved struct {
-	data, noptrdata []byte
+	data, noptrdata     []byte
 	dataLo, noptrdataLo uintptr
 }
 

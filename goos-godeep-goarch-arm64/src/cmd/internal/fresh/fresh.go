@@ -15,6 +15,12 @@
 // initialisation, every time.
 package fresh
 
+// GoCommand is the -fresh value for a program that runs the go command
+// and its tools in-process (cmd/go/inproc): the go command's packages are
+// reset for each go command, and each tool's, apart from those the go
+// command uses, for each run of the tool.
+const GoCommand = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invoke"
+
 // Start resets the packages of root (an import path given to -fresh) and
 // runs their initialisation. It reports whether root is a fresh root of
 // this program; if not (a program linked without -fresh, such as the

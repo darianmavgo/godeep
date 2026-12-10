@@ -214,6 +214,12 @@ func (p *Proc) Wait(ctx context.Context) error {
 	}
 }
 
+// Spawn starts a child of p: a Proc in p's table whose lifetime is bounded
+// by p's and whose limits are narrowed by p's.
+func (p *Proc) Spawn(s Spec) *Proc {
+	return p.table.Spawn(p.ctx, p.PID, s)
+}
+
 // Go starts an accounted goroutine in the Proc. A panic in fn kills the Proc,
 // not the kernel. It returns false if the Proc is already dead, or already
 // has as many goroutines as its Limits allow.

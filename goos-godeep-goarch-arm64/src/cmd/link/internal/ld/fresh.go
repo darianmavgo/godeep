@@ -143,12 +143,19 @@ func (ctxt *Link) freshPackages() {
 }
 
 // freshRank is the layout rank of s: 0 unless s is a variable of a fresh
-// package, which are laid out together, package by package.
+// package, which are laid out together, package by package. Its
+// variables are the symbols named for it; others its object holds (type
+// data such as GC masks the runtime fills in) are the runtime's.
 func (ctxt *Link) freshRank(s loader.Sym) int32 {
 	if ctxt.fresh == nil {
 		return 0
 	}
-	return ctxt.fresh.rank[ctxt.loader.SymPkg(s)]
+	pkg := ctxt.loader.SymPkg(s)
+	r := ctxt.fresh.rank[pkg]
+	if r == 0 || !strings.HasPrefix(ctxt.loader.SymName(s), objabi.PathToPrefix(pkg)+".") {
+		return 0
+	}
+	return r
 }
 
 // isFreshTask reports whether s is the init task of a fresh package.
@@ -247,6 +254,7 @@ func (ctxt *Link) freshAddress() {
 	type placed struct {
 		addr, end int64
 		rank      int32
+		s         loader.Sym
 	}
 	var all [len(freshKinds)][]placed
 	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
@@ -258,8 +266,11 @@ func (ctxt *Link) freshAddress() {
 			continue
 		}
 		addr, size := ldr.SymValue(s), ldr.SymSize(s)
+		if uint64(addr) < Segdata.Vaddr || uint64(addr) >= Segdata.Vaddr+Segdata.Length {
+			continue // not laid out here (merged into another, or not data)
+		}
 		rank := ctxt.freshRank(s)
-		all[k] = append(all[k], placed{addr, addr + size, rank})
+		all[k] = append(all[k], placed{addr, addr + size, rank, s})
 		if rank == 0 || size == 0 {
 			continue
 		}
@@ -277,16 +288,40 @@ func (ctxt *Link) freshAddress() {
 			for r := int32(1); r < int32(len(spans)); r++ {
 				sp := spans[r][k]
 				if p.rank != r && p.end > p.addr && p.addr < sp.hi && p.end > sp.lo {
-					Exitf("-fresh: %s variables of %s are not laid out together", freshKindNames[k], ctxt.fresh.pkgs[r-1])
+					Exitf("-fresh: %s variables of %s are not laid out together: %s (%s) is at %#x in [%#x, %#x)",
+						freshKindNames[k], ctxt.fresh.pkgs[r-1], ldr.SymName(p.s), ldr.SymPkg(p.s), p.addr, sp.lo, sp.hi)
 				}
 			}
+		}
+	}
+	var sects [len(freshKinds)]*sym.Section
+	for _, sect := range Segdata.Sections {
+		for k, name := range freshKindNames {
+			if sect.Name == "."+name {
+				sects[k] = sect
+			}
+		}
+	}
+	for k, sect := range sects {
+		if sect == nil {
+			Exitf("-fresh: no .%s section", freshKindNames[k])
 		}
 	}
 	for i, p := range ctxt.fresh.pkgs {
 		for k := range freshKinds {
 			sp := spans[i+1][k]
-			ctxt.xdefine(freshBound(p, freshKindNames[k], ""), freshKinds[k], sp.lo)
-			ctxt.xdefine(freshBound(p, freshKindNames[k], "e"), freshKinds[k], sp.hi)
+			if sp.lo == 0 { // nothing in this section: an empty span at its start
+				sp.lo = int64(sects[k].Vaddr)
+				sp.hi = sp.lo
+			}
+			for _, b := range []struct {
+				end string
+				v   int64
+			}{{"", sp.lo}, {"e", sp.hi}} {
+				s := ctxt.xdefine(freshBound(p, freshKindNames[k], b.end), freshKinds[k], b.v)
+				ldr.SetSymSect(s, sects[k])
+				ldr.SetAttrNotInSymbolTable(s, true)
+			}
 		}
 	}
 }
