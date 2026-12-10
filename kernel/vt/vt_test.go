@@ -279,3 +279,24 @@ func TestPalette(t *testing.T) {
 		t.Fatal("cube/gray")
 	}
 }
+
+// Writes counts output only: the desktop leaves scrollback on new output,
+// and the wheel's own Invalidate (which also fires Changed) must not count.
+func TestWritesNotInvalidate(t *testing.T) {
+	term := New(10, 3)
+	w0 := term.Writes()
+	term.Invalidate()
+	term.Resize(12, 4)
+	if term.Writes() != w0 {
+		t.Fatalf("Invalidate/Resize counted as writes: %d -> %d", w0, term.Writes())
+	}
+	select {
+	case <-term.Changed():
+	default:
+		t.Fatal("Invalidate did not signal Changed")
+	}
+	term.Write([]byte("x"))
+	if term.Writes() != w0+1 {
+		t.Fatalf("Write: writes %d, want %d", term.Writes(), w0+1)
+	}
+}

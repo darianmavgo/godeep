@@ -1259,6 +1259,7 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		return win.Present(ctx, win.Bounds()) == nil
 	}
 	back := 0
+	lastWrites := screen.Writes()
 	lastCY := -1
 	title := ""
 	lastTableKey := ""
@@ -1355,7 +1356,9 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 					} else if y == ft.headerVisRow {
 						rowBG = [3]uint8{0x24, 0x28, 0x3b}
 						isHeader = true
-					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.dataStartVis)%2 == 1 {
+					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.headerVisRow-1)%2 == 1 {
+						// Stripes follow the data rows, not the screen: they
+						// stay put on the text as it scrolls.
 						rowBG = [3]uint8{0x1e, 0x20, 0x30}
 					}
 				}
@@ -1382,9 +1385,14 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		}
 		select {
 		case <-screen.Changed():
-			if back != 0 { // new output returns to the live screen
-				back = 0
-				screen.Invalidate()
+			// New output returns to the live screen. Changed also fires
+			// for the wheel's own Invalidate: that must not undo the scroll.
+			if w := screen.Writes(); w != lastWrites {
+				lastWrites = w
+				if back != 0 {
+					back = 0
+					screen.Invalidate()
+				}
 			}
 		case sz := <-win.Resizes():
 			if !relayout(sz) {

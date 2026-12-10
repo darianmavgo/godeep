@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-96 capabilities of 66 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+97 capabilities of 66 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/sh`
 
@@ -12,6 +12,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
+| terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 
 ## `board/applem1/smp`
 

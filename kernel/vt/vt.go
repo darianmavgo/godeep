@@ -72,6 +72,7 @@ type Term struct {
 	title      string
 	dirty      []bool
 	changed    chan struct{}
+	writes     uint64 // Write calls: output, as opposed to Invalidate or Resize
 
 	// parser
 	state  int
@@ -130,6 +131,14 @@ func (t *Term) notify() {
 	case t.changed <- struct{}{}:
 	default:
 	}
+}
+
+// Writes counts Write calls. Changed also fires for Invalidate and
+// Resize; a renderer that leaves scrollback on new output compares Writes.
+func (t *Term) Writes() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.writes
 }
 
 // Changed receives a value after writes change the screen.
@@ -323,6 +332,7 @@ func (t *Term) Write(p []byte) (int, error) {
 	for _, b := range p {
 		t.byte(b)
 	}
+	t.writes++
 	t.mu.Unlock()
 	t.notify()
 	return len(p), nil
