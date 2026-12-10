@@ -84,17 +84,7 @@ public partial class FocusPage : UserControl, IGoDeepPage
         try
         {
             var fs = await c.CallAsync<FocusStatusResult>("focus.status");
-            IReadOnlyList<string>? planned = null;
-            if (fs.Active)
-            {
-                try
-                {
-                    var hf = await c.CallAsync<FocusHostsResult>("focus.hosts");
-                    planned = hf.Firewall ?? [];
-                }
-                catch { }
-            }
-            _app.UpdateFocusStatusSnapshot(fs, planned);
+            _app.UpdateFocusStatusSnapshot(fs);
             RenderStatus(fs);
             FillPresets(fs);
         }
@@ -179,22 +169,12 @@ public partial class FocusPage : UserControl, IGoDeepPage
         try
         {
             var fs = await c.CallAsync<FocusStatusResult>("focus.action", p);
-            IReadOnlyList<string>? planned = null;
-            if (fs.Active)
-            {
-                try
-                {
-                    var hf = await c.CallAsync<FocusHostsResult>("focus.hosts");
-                    planned = hf.Firewall ?? [];
-                }
-                catch { }
-            }
             var parts = new List<string>();
             string summary = FocusSummary(p.Action, fs);
             if (!string.IsNullOrEmpty(summary)) parts.Add(summary);
 
             bool applyFailed = false;
-            if (!AppModel.CheckSystemInSync(fs, planned ?? _app.PlannedFirewallAddrs))
+            if (!AppModel.CheckSystemInSync(fs))
             {
                 fs.SyncNote = null;
                 var sys = await _app.ApplySystemHostsAsync();
@@ -205,20 +185,11 @@ public partial class FocusPage : UserControl, IGoDeepPage
                     if (sys.Value.Ok)
                     {
                         fs = await c.CallAsync<FocusStatusResult>("focus.status");
-                        if (fs.Active)
-                        {
-                            try
-                            {
-                                var hf = await c.CallAsync<FocusHostsResult>("focus.hosts");
-                                planned = hf.Firewall ?? [];
-                            }
-                            catch { }
-                        }
                     }
                 }
             }
 
-            _app.UpdateFocusStatusSnapshot(fs, planned);
+            _app.UpdateFocusStatusSnapshot(fs);
             RenderStatus(fs);
             if (p.Action is "block" or "unblock") FillPresets(fs);
 

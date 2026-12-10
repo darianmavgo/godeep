@@ -60,6 +60,10 @@ type DesktopAck struct {
 	QueueDepth int    `json:"queue_depth,omitempty"`
 }
 
+// DesktopAbsMax is the top of a remote pointer's X and Y. It matches
+// kernel/input.AbsMax, which is how an Absolute event is scaled onto the screen.
+const DesktopAbsMax = 32767
+
 // DesktopInput delivers pointer, wheel, keyboard, or resize events to the remote host.
 type DesktopInput struct {
 	Kind    string  `json:"kind"` // "move", "button", "wheel", "key", "resize"

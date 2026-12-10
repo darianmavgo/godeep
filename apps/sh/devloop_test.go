@@ -16,6 +16,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
 
+	"godeep/kernel/cap"
 	"godeep/net/hostnet"
 	"godeep/pkg/gooutside"
 )
@@ -166,44 +167,56 @@ func TestGitLsRemoteGitHub(t *testing.T) {
 		tok = os.Getenv("GITHUB_TOKEN")
 	}
 	if tok == "" {
-		out, err := exec.Command("gh", "auth", "token").Output()
-		if err != nil {
-			t.Fatalf("gh auth token: %v", err)
+		if out, err := exec.Command("gh", "auth", "token").Output(); err == nil {
+			tok = strings.TrimSpace(string(out))
+			if tok != "" {
+				t.Setenv("GH_TOKEN", tok)
+			}
 		}
-		tok = strings.TrimSpace(string(out))
-		if tok == "" {
-			t.Fatal("gh auth token returned an empty token")
-		}
-		t.Setenv("GH_TOKEN", tok)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	var buf bytes.Buffer
-	err := gitCmd(ctx, Env{Out: &buf}, nil, []string{"ls-remote"})
-	text := buf.String()
+	cmds := [][]string{{"ls-remote", "https://github.com/octocat/Hello-World.git"}}
 	if tok != "" {
-		text = strings.ReplaceAll(text, tok, "[token]")
+		cmds = append(cmds, []string{"ls-remote"})
 	}
-	if err != nil {
-		msg := err.Error()
-		if tok != "" {
-			msg = strings.ReplaceAll(msg, tok, "[token]")
+	for _, n := range []cap.Net{nil, hostnet.Net{}} {
+		for _, args := range cmds {
+			var buf bytes.Buffer
+			err := gitCmd(ctx, Env{Out: &buf, Net: n}, nil, args)
+			text := buf.String()
+			if tok != "" {
+				text = strings.ReplaceAll(text, tok, "[token]")
+			}
+			if err != nil {
+				msg := err.Error()
+				if tok != "" {
+					msg = strings.ReplaceAll(msg, tok, "[token]")
+				}
+				t.Fatalf("git %s (godeep net %v): %s\n%s", strings.Join(args, " "), n != nil, msg, clip(text))
+			}
+			if tok != "" && strings.Contains(buf.String(), tok) {
+				t.Fatal("ls-remote output included the token")
+			}
+			if len(args) == 1 {
+				mainHash, ok := lsRemoteLine(text, "refs/heads/main")
+				headHash, headOK := lsRemoteLine(text, "HEAD")
+				if !ok || strings.Trim(mainHash, "0") == "" {
+					t.Fatalf("ls-remote did not list refs/heads/main:\n%s", clip(text))
+				}
+				if !headOK || headHash != mainHash {
+					t.Fatalf("ls-remote HEAD = %q, refs/heads/main = %s\n%s", headHash, mainHash, clip(text))
+				}
+				t.Logf("origin HEAD %s (godeep net %v)", mainHash[:12], n != nil)
+				continue
+			}
+			if _, ok := lsRemoteLine(text, "HEAD"); !ok || !strings.Contains(text, "refs/heads/") {
+				t.Fatalf("public ls-remote:\n%s", clip(text))
+			}
+			t.Logf("github public HEAD (godeep net %v)", n != nil)
 		}
-		t.Fatalf("git ls-remote: %s\n%s", msg, clip(text))
 	}
-	if strings.Contains(buf.String(), tok) {
-		t.Fatal("ls-remote output included the token")
-	}
-	mainHash, ok := lsRemoteLine(text, "refs/heads/main")
-	headHash, headOK := lsRemoteLine(text, "HEAD")
-	if !ok || strings.Trim(mainHash, "0") == "" {
-		t.Fatalf("ls-remote did not list refs/heads/main:\n%s", clip(text))
-	}
-	if !headOK || headHash != mainHash {
-		t.Fatalf("ls-remote HEAD = %q, refs/heads/main = %s\n%s", headHash, mainHash, clip(text))
-	}
-	t.Logf("origin HEAD %s", mainHash[:12])
 }
 
 func lsRemoteLine(text, name string) (string, bool) {

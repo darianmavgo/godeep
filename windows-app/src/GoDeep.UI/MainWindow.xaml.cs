@@ -354,6 +354,7 @@ public partial class MainWindow : Window
         PageId.Targets => new TargetsPage(_app),
         PageId.Files => new FilesPage(_app),
         PageId.GoShare => new GoSharePage(_app),
+        PageId.Screen => new ScreenPage(_app),
         PageId.Focus => new FocusPage(_app),
         _ => new OverviewPage(_app),
     };

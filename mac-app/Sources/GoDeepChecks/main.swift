@@ -408,6 +408,9 @@ func daemonChecks() async {
 
         let procs = try await client.call("proc.list", as: [ProcInfo].self)
         check(procs.contains { $0.name.contains("init") }, "proc.list has init: \(procs.map(\.name))")
+        try await client.call("vfs.write", VFSWriteParams(path: "ram:finish14.txt", text: "from-mac"))
+        let file = try await client.call("vfs.read", VFSPathParams(path: "ram:finish14.txt"), as: VFSReadResult.self)
+        eq(file.text, "from-mac", "vfs.read")
         let pt = DataTable.from(procs)
         eq(pt.columns.first { $0.name == "numeric_pid" }?.kind, .integer, "proc table numeric pid")
 

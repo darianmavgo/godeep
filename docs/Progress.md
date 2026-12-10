@@ -4,14 +4,14 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-93 capabilities of 64 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+94 capabilities of 64 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
 
 ## `apps/sh`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | claude, grok, antigravity (gemini) and ai are shell builtins over pkg/ai: interactive chat with streamed replies, file/shell tools that ask before writing or running, chats kept in godeep.db ai.sessions; Super+A / Super+Shift+A / Super+Alt+A and the System Panel's AI section open each in a terminal. Host build, vet, nofakes and unit tests pass; not run on Parallels or the Mac yet, and no live API call made (needs credentials via ai sync on the target). |
-| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | gh auth login\|status\|logout keeps the GitHub token in godeep.db dev.git (view dev_git hides it); GH_TOKEN/GITHUB_TOKEN still win. Adds the helpers the git port called but never defined, so apps/sh builds again. Host tests: git round trip and hello-file pass; ls-remote against github.com not run here (no token on this machine). Not run on Parallels or the Mac. |
+| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
+| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | ls-remote https://github.com/octocat/Hello-World.git returns refs on the host dial and through cap.Net. A dev.git token is sent as HTTPS basic auth on both paths (local git HTTP). This machine had no GH_TOKEN and no gh, so the private origin was not fetched. Not run on Parallels or the Mac. |
 
 ## `board/applem1/smp`
 
@@ -406,12 +406,13 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other. Linux gives a shared UDP port's unicast and broadcast to only one socket, so NodeAlpha missed NodeBeta (TestGoShareLoopbackDiscovery). Beacons also go to 239.255.56.45, which every listener joins, and the socket no longer sets SO_REUSEPORT. go test -count=20 of that test passed, and pkg/gooutside plus tests/gooutside passed on this host. Not seen on Parallels or a native boot. |
+| remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
 ## `pkg/hostipc`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| protobuf | 2026-12-09 10:54 |  |  | Native UIs speak protobuf on the control plane. Requests, responses, resize, ui.listen, telemetry.subscribe and goshare.subscribe are protobuf (pkg/hostipc/hostipc.proto). tty.open, exec.run and dmesg.subscribe data frames stay raw bytes. Settings values in godeep.db stay JSON. Linux godeep-ui tests reported 15 passed, 0 failed on this Omarchy host. Swift and C# codecs compiled on Linux and matched proto.Marshal golden bytes. Go tests for pkg/hostipc and kernel hostipc passed. Mac GoDeep.app, iOS GoDeep.app and Windows GoDeepUI.exe were not built or run. Not seen on Parallels or a native boot. |
+| protobuf | 2026-12-09 10:54 |  |  | Windows GoDeep.Checks built and ran here: 80 passed, including tty.open (the shell printed a command), proc.list, and vfs.read of a file just written. The iOS embedded kernel test opened a shell, listed processes, and read a file. Mac GoDeepChecks now does that vfs write and read; it was not built here. Not seen on Parallels or a native boot. |
 
 ## `pkg/settings`
 

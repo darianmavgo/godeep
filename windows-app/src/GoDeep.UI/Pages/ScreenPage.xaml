@@ -1,0 +1,50 @@
+<UserControl x:Class="GoDeep.UI.Pages.ScreenPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource BgPageBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{StaticResource BgHeadBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="12,9">
+            <DockPanel>
+                <Button x:Name="BtnConnect"
+                        DockPanel.Dock="Right"
+                        Content="Connect"
+                        Style="{StaticResource PrimaryButton}"
+                        Click="BtnConnect_Click" />
+                <TextBox x:Name="TxtAddr"
+                         Margin="0,0,8,0"
+                         VerticalContentAlignment="Center"
+                         FontFamily="{StaticResource MonoFont}"
+                         Text="192.168.4.28:5640" />
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Row="1" Background="Black" Margin="0">
+            <Image x:Name="ImageScreen"
+                   Stretch="Uniform"
+                   Cursor="Cross"
+                   MouseLeftButtonUp="ImageScreen_MouseLeftButtonUp" />
+        </Border>
+
+        <Border Grid.Row="2"
+                Background="{StaticResource BgHeadBrush}"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="12,6">
+            <TextBlock x:Name="TxtStatus"
+                       FontFamily="{StaticResource MonoFont}"
+                       FontSize="12"
+                       Foreground="{StaticResource TextMutedBrush}"
+                       Text="Connect shows the remote screen. A click goes back to it." />
+        </Border>
+    </Grid>
+</UserControl>

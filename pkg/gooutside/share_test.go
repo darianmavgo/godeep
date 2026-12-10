@@ -440,13 +440,26 @@ func TestStreamDesktopRoundTripOverQUIC(t *testing.T) {
 	if err := WriteDesktopJSON(st, DesktopMsgInput, DesktopInput{Kind: "move", X: 320, Y: 240}); err != nil {
 		t.Fatalf("WriteDesktopInput: %v", err)
 	}
-	select {
-	case inp := <-inputGot:
-		if inp.Kind != "move" || inp.X != 320 || inp.Y != 240 {
-			t.Fatalf("unexpected input %+v", inp)
+	if err := WriteDesktopJSON(st, DesktopMsgInput, DesktopInput{Kind: "button", X: 320, Y: 240, Button: 0, Down: true}); err != nil {
+		t.Fatalf("WriteDesktopInput down: %v", err)
+	}
+	if err := WriteDesktopJSON(st, DesktopMsgInput, DesktopInput{Kind: "button", X: 320, Y: 240, Button: 0, Down: false}); err != nil {
+		t.Fatalf("WriteDesktopInput up: %v", err)
+	}
+	want := []DesktopInput{
+		{Kind: "move", X: 320, Y: 240},
+		{Kind: "button", X: 320, Y: 240, Button: 0, Down: true},
+		{Kind: "button", X: 320, Y: 240, Button: 0, Down: false},
+	}
+	for i, w := range want {
+		select {
+		case inp := <-inputGot:
+			if inp.Kind != w.Kind || inp.X != w.X || inp.Y != w.Y || inp.Button != w.Button || inp.Down != w.Down {
+				t.Fatalf("input %d = %+v, want %+v", i, inp, w)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for desktop input %d (%s)", i, w.Kind)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for DesktopInput")
 	}
 }
 

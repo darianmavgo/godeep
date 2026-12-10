@@ -377,6 +377,19 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 	return fmt.Errorf("%s: stopped after %d tool rounds (ai.config max_turns)", p, maxTurns)
 }
 
+// aiHotkeyArg is which provider Super+A opens: Claude, Shift for Grok,
+// Alt for Antigravity. The index matches ai.AllProviders.
+func aiHotkeyArg(alt, shift bool) int {
+	switch {
+	case alt:
+		return 2
+	case shift:
+		return 1
+	default:
+		return 0
+	}
+}
+
 // aiApprove asks before a tool that writes or runs something. Without a
 // terminal there is no one to ask, so the call is declined.
 func aiApprove(ctx context.Context, env Env, tc ai.ToolCall) (ok, always bool, err error) {

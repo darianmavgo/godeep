@@ -28,6 +28,7 @@ public enum PageId
     Targets,
     Files,
     GoShare,
+    Screen,
     Devices,
     Ports,
     Volumes,
@@ -67,6 +68,7 @@ public static class PageCatalog
             new(PageId.Targets, "targets", "Native UI Targets", "\uE80A", "Data"),
             new(PageId.Files, "files", "Files", "\uE8B7", "Data"),
             new(PageId.GoShare, "goshare", "GoShare", "\uE898", "Data"),
+            new(PageId.Screen, "screen", "Screen", "\uE7F4", "Data"),
         ]),
         new("System",
         [
@@ -178,7 +180,6 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     public List<string[]> DmesgRows { get; } = [];
     public FocusStatusResult? FocusStatus { get; private set; }
     public DateTimeOffset? FocusEndUtc { get; private set; }
-    public IReadOnlyList<string> PlannedFirewallAddrs { get; private set; } = [];
     public GoShareStatusResult? GoShareStatus { get; private set; }
 
     public string? PendingCommand { get; set; }
@@ -677,7 +678,14 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         return $"{endsAt}|{blocked}|{allowed}";
     }
 
-    public static bool CheckSystemInSync(FocusStatusResult fs, IReadOnlyList<string>? plannedFirewall = null)
+    /// <summary>
+    /// Whether Windows (hosts file and Defender Firewall) already holds the block
+    /// godeep wants. Like mac-app's systemInSync, this compares a stamp of the block
+    /// that was last applied (end time and site lists) rather than re-resolving DNS:
+    /// CDN-hosted sites rotate addresses, so a fresh lookup nearly always turns up one
+    /// the firewall doesn't list yet, which made every approval ask for another.
+    /// </summary>
+    public static bool CheckSystemInSync(FocusStatusResult fs)
     {
         if (fs.HostsInSync == false)
         {
@@ -694,41 +702,18 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         {
             return true;
         }
-        if (fw.RuleCount == 0
-            || !string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal))
-        {
-            return false;
-        }
-        if (plannedFirewall is { Count: > 0 })
-        {
-            foreach (string raw in plannedFirewall)
-            {
-                string? ip = FocusFirewall.PublicAddress(raw);
-                if (ip is not null && !fw.BlockedAddrs.Contains(ip))
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
+        return fw.RuleCount > 0
+            && string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal);
     }
 
-    public void UpdateFocusStatusSnapshot(FocusStatusResult fs, IReadOnlyList<string>? plannedFirewall = null)
+    public void UpdateFocusStatusSnapshot(FocusStatusResult fs)
     {
         FocusStatus = fs;
         _lastFocusActive = fs.Active;
         FocusEndUtc = fs.Active
             ? DateTimeOffset.UtcNow.AddSeconds(Math.Max(0, fs.RemainingSec))
             : null;
-        if (!fs.Active)
-        {
-            PlannedFirewallAddrs = [];
-        }
-        else if (plannedFirewall is not null)
-        {
-            PlannedFirewallAddrs = plannedFirewall;
-        }
-        SystemInSync = CheckSystemInSync(fs, PlannedFirewallAddrs);
+        SystemInSync = CheckSystemInSync(fs);
         FocusUpdated?.Invoke();
     }
 
@@ -737,21 +722,7 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         if (Client is null) return;
         try
         {
-            var fs = await Client.CallAsync<FocusStatusResult>("focus.status");
-            IReadOnlyList<string>? planned = null;
-            if (fs.Active)
-            {
-                try
-                {
-                    var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
-                    planned = hf.Firewall ?? [];
-                }
-                catch
-                {
-                    // Keep previously known planned addresses on transient errors.
-                }
-            }
-            UpdateFocusStatusSnapshot(fs, planned);
+            UpdateFocusStatusSnapshot(await Client.CallAsync<FocusStatusResult>("focus.status"));
         }
         catch
         {
@@ -765,14 +736,14 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         _applyingSystemHosts = true;
         try
         {
-            var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
             var st = await Client.CallAsync<FocusStatusResult>("focus.status");
-            IReadOnlyList<string> planned = hf.Firewall ?? [];
-            if (CheckSystemInSync(st, planned))
+            if (CheckSystemInSync(st))
             {
-                UpdateFocusStatusSnapshot(st, planned);
+                UpdateFocusStatusSnapshot(st);
                 return null;
             }
+            // Resolves the blocked sites' addresses: only worth doing when applying.
+            var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
             if (!string.Equals(Path.GetFullPath(hf.Path), Path.GetFullPath(HostsFile.Path), StringComparison.OrdinalIgnoreCase))
             {
                 return ($"godeep asked to write {hf.Path}, not {HostsFile.Path}", false);

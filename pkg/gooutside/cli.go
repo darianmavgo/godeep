@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image/jpeg"
 	"io"
 	"net"
 	"net/http"
@@ -217,6 +219,174 @@ func (c *captionState) last3() []string {
 	return out
 }
 
+const viewerListenAddr = "127.0.0.1:5645"
+
+// desktopView is the client's half of StreamDesktop: the latest JPEG, and
+// clicks written back on the same stream.
+type desktopView struct {
+	cl   *Client
+	mu   sync.Mutex
+	wmu  sync.Mutex
+	st   Stream
+	jpeg []byte
+	w, h int
+}
+
+func startDesktopView(ctx context.Context, cl *Client) *desktopView {
+	v := &desktopView{cl: cl}
+	st, err := cl.OpenDesktopStream(ctx, DesktopConfig{MaxFPS: 8, Codecs: []string{"jpeg"}})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gooutside: desktop stream: %v (screenshots still work; clicks need the stream)\n", err)
+		return v
+	}
+	v.st = st
+	go func() {
+		defer st.Close()
+		for ctx.Err() == nil {
+			kind, _, frame, _, _, rerr := ReadDesktopMsg(st)
+			if rerr != nil {
+				return
+			}
+			if kind != DesktopMsgFrame || frame == nil || len(frame.Data) == 0 {
+				continue
+			}
+			w, h := frame.Width, frame.Height
+			if w <= 0 || h <= 0 {
+				if cfg, derr := jpeg.DecodeConfig(bytes.NewReader(frame.Data)); derr == nil {
+					w, h = cfg.Width, cfg.Height
+				}
+			}
+			v.mu.Lock()
+			v.jpeg = append([]byte(nil), frame.Data...)
+			v.w, v.h = w, h
+			v.mu.Unlock()
+			_ = v.writeMsg(DesktopMsgAck, DesktopAck{Seq: frame.Seq})
+		}
+	}()
+	return v
+}
+
+func (v *desktopView) writeMsg(kind DesktopMsgKind, msg any) error {
+	v.wmu.Lock()
+	defer v.wmu.Unlock()
+	if v.st == nil {
+		return errors.New("gooutside: no desktop stream")
+	}
+	return WriteDesktopJSON(v.st, kind, msg)
+}
+
+func (v *desktopView) frame() (b []byte, w, h int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return append([]byte(nil), v.jpeg...), v.w, v.h
+}
+
+// click maps pixel x,y on the latest frame into DesktopAbsMax and sends a
+// move plus a left-button press and release.
+func (v *desktopView) click(x, y float64) error {
+	_, w, h := v.frame()
+	if w <= 1 || h <= 1 {
+		return errors.New("gooutside: no frame size yet")
+	}
+	ax := x * float64(DesktopAbsMax) / float64(w-1)
+	ay := y * float64(DesktopAbsMax) / float64(h-1)
+	if err := v.writeMsg(DesktopMsgInput, DesktopInput{Kind: "move", X: float32(ax), Y: float32(ay)}); err != nil {
+		return err
+	}
+	down := DesktopInput{Kind: "button", X: float32(ax), Y: float32(ay), Button: 0, Down: true}
+	if err := v.writeMsg(DesktopMsgInput, down); err != nil {
+		return err
+	}
+	down.Down = false
+	return v.writeMsg(DesktopMsgInput, down)
+}
+
+func viewerMux(ctx context.Context, cl *Client, caps *captionState, view *desktopView) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, viewerHTML)
+	})
+	mux.HandleFunc("/captions", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(caps.last3())
+	})
+	writeFrame := func(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+		b, _, _ := view.frame()
+		if len(b) == 0 && cl != nil {
+			var err error
+			b, err = cl.Frame(r.Context())
+			if err != nil || len(b) == 0 {
+				return nil, false
+			}
+		}
+		if len(b) == 0 {
+			return nil, false
+		}
+		return b, true
+	}
+	mux.HandleFunc("/frame.jpg", func(w http.ResponseWriter, r *http.Request) {
+		b, ok := writeFrame(w, r)
+		if !ok {
+			http.Error(w, "no frame", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
+	mux.HandleFunc("/click", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			X float64 `json:"x"`
+			Y float64 `json:"y"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := view.click(body.X, body.Y); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/live.mjpeg", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+		flusher, _ := w.(http.Flusher)
+		t := time.NewTicker(200 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				frame, ok := writeFrame(w, r)
+				if !ok {
+					continue
+				}
+				_, err := fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame))
+				if err != nil {
+					return
+				}
+				if _, err := w.Write(frame); err != nil {
+					return
+				}
+				_, _ = io.WriteString(w, "\r\n")
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+		}
+	})
+	return mux
+}
+
 func runViewer(ctx context.Context, cl *Client, caps *captionState) {
 	if caps == nil {
 		caps = &captionState{}
@@ -245,48 +415,13 @@ func runViewer(ctx context.Context, cl *Client, caps *captionState) {
 		}
 	}()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, viewerHTML)
-	})
-	mux.HandleFunc("/captions", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(caps.last3())
-	})
-	mux.HandleFunc("/live.mjpeg", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
-		flusher, _ := w.(http.Flusher)
-		t := time.NewTicker(200 * time.Millisecond) // 5 fps
-		defer t.Stop()
-		for {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-t.C:
-				frame, err := cl.Frame(r.Context())
-				if err != nil || len(frame) == 0 {
-					continue
-				}
-				_, err = fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame))
-				if err != nil {
-					return
-				}
-				if _, err := w.Write(frame); err != nil {
-					return
-				}
-				_, _ = io.WriteString(w, "\r\n")
-				if flusher != nil {
-					flusher.Flush()
-				}
-			}
-		}
-	})
-
-	addr := "127.0.0.1:5644"
-	fmt.Printf("GoOutside viewer: http://%s (live QUIC video + 3-line captions)\n", addr)
-	openBrowser("http://" + addr)
-	_ = http.ListenAndServe(addr, mux)
+	view := startDesktopView(ctx, cl)
+	addr := viewerListenAddr
+	fmt.Printf("GoOutside viewer: http://%s (live QUIC video; click the picture to click the remote screen)\n", addr)
+	if os.Getenv("GOOUTSIDE_VIEW_NO_BROWSER") == "" {
+		openBrowser("http://" + addr)
+	}
+	_ = http.ListenAndServe(addr, viewerMux(ctx, cl, caps, view))
 }
 
 func runDemo(ctx context.Context, cl *Client) {
@@ -358,7 +493,7 @@ const viewerHTML = `<!doctype html>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: #000; overflow: hidden; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #wrap { position: relative; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; }
-#video { max-width: 100%; max-height: 100%; object-fit: contain; }
+#video { max-width: 100%; max-height: 100%; object-fit: contain; cursor: crosshair; }
 #captions {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
   width: min(92vw, 960px);
@@ -390,4 +525,14 @@ async function poll() {
 }
 setInterval(poll, 400);
 poll();
+const video = document.getElementById('video');
+video.addEventListener('click', (ev) => {
+  const r = video.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const nw = video.naturalWidth || r.width;
+  const nh = video.naturalHeight || r.height;
+  const x = (ev.clientX - r.left) * (nw / r.width);
+  const y = (ev.clientY - r.top) * (nh / r.height);
+  fetch('/click', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({x, y})});
+});
 </script></body></html>`

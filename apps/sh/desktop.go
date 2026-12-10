@@ -696,14 +696,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				case 0x0e: // Super+K: toggle keybindings cheat sheet
 					act("help", 0, false)
 				case 0x04: // Super+A: Claude; Super+Shift+A: Grok; Super+Alt+A: Antigravity (Omarchy's AI keys)
-					switch {
-					case alt:
-						act("ai", 2, false)
-					case shift:
-						act("ai", 1, false)
-					default:
-						act("ai", 0, false)
-					}
+					act("ai", aiHotkeyArg(alt, shift), false)
 				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
 					act("menu", 0, false)
 				case 0x29: // Opt+Cmd+Esc: force quit UI; Super+Escape: toggle Mavgo menu

@@ -91,6 +91,51 @@ func TestEmbeddedKernelIPC(t *testing.T) {
 		t.Fatalf("unexpected ui.target(ios_arm64): target=%q daemon_binary=%q", uiTarget.Target, uiTarget.Fields["daemon_binary"])
 	}
 
+	if err := c1.Call(ctx, "vfs.write", &hostipc.VFSWriteParams{Path: "ram:finish14.txt", Text: "from-ios"}, nil); err != nil {
+		t.Fatalf("vfs.write: %v", err)
+	}
+	var rf hostipc.VFSReadResult
+	if err := c1.Call(ctx, "vfs.read", &hostipc.VFSPathParams{Path: "ram:finish14.txt"}, &rf); err != nil {
+		t.Fatalf("vfs.read: %v", err)
+	}
+	if rf.Text != "from-ios" {
+		t.Fatalf("vfs.read text = %q", rf.Text)
+	}
+
+	ttyID, ttyData, ttyResp, err := c1.OpenStream(ctx, "tty.open", &hostipc.TTYOpenParams{Cols: 40, Rows: 10})
+	if err != nil {
+		t.Fatalf("tty.open: %v", err)
+	}
+	select {
+	case rh := <-ttyResp:
+		if rh == nil || !rh.Ok {
+			errText := ""
+			if rh != nil {
+				errText = rh.Error
+			}
+			t.Fatalf("tty.open response: %s", errText)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("tty.open: no response")
+	}
+	if err := c1.SendData(ttyID, []byte("echo hello-ios-shell\n")); err != nil {
+		t.Fatalf("tty write: %v", err)
+	}
+	var shellOut strings.Builder
+	ttyDeadline := time.After(8 * time.Second)
+	for !strings.Contains(shellOut.String(), "hello-ios-shell") {
+		select {
+		case chunk, ok := <-ttyData:
+			if !ok {
+				t.Fatalf("tty closed, out=%q", shellOut.String())
+			}
+			shellOut.Write(chunk)
+		case <-ttyDeadline:
+			t.Fatalf("tty.open output %q", shellOut.String())
+		}
+	}
+	_ = c1.SendClose(ttyID)
+
 	_, dataCh, respCh, err := c1.OpenStream(ctx, "exec.run", &hostipc.ExecParams{Cmd: "echo hello-ios"})
 	if err != nil {
 		t.Fatalf("exec.run: %v", err)

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using GoDeep.UI;
 using GoDeep.UI.Bootstrap;
@@ -48,7 +49,7 @@ internal static class Program
     private static void RunModelAndUiChecks()
     {
         Check("PageCatalog has 5 sections", PageCatalog.Sections.Count == 5);
-        Check("PageCatalog has 18 pages", PageCatalog.AllPages.Count == 18);
+        Check("PageCatalog has 19 pages", PageCatalog.AllPages.Count == 19);
         Check("PageCatalog.TryParsePage handles Mac aliases",
             PageCatalog.TryParsePage("processes", out var p1) && p1 == PageId.Procs
             && PageCatalog.TryParsePage("dmesg", out var p2) && p2 == PageId.Logs
@@ -344,6 +345,39 @@ internal static class Program
                     && gs.Peers is not null
                     && gs.Trusted is not null
                     && gs.Transfers is not null);
+
+                Check("proc.list names a process",
+                    procs is { Count: > 0 } && procs.Any(p => !string.IsNullOrWhiteSpace(p.Name)),
+                    procs is null ? "null" : string.Join(",", procs.Select(p => p.Name)));
+
+                await client.CallVoidAsync("vfs.write", new VfsWriteParams { Path = "ram:finish14.txt", Text = "from-windows" });
+                var file = await client.CallAsync<VfsReadResult>("vfs.read", new VfsPathParams { Path = "ram:finish14.txt" });
+                Check("vfs.read returns the written file", file.Text == "from-windows", file.Text);
+
+                await using var shell = await client.OpenStreamAsync("tty.open", new TtyOpenParams { Cols = 80, Rows = 24, Echo = false });
+                ResponseHeader opened = await shell.ResponseTask.WaitAsync(TimeSpan.FromSeconds(8));
+                int shellPid = opened.Result?.Deserialize<TtyOpenResult>()?.Pid ?? 0;
+                Check("tty.open returns a shell pid", opened.Ok && shellPid > 0, opened.Error);
+                await shell.SendDataAsync(Encoding.UTF8.GetBytes("echo hello-windows-shell\n"));
+                var transcript = new StringBuilder();
+                using var readStop = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                try
+                {
+                    await foreach (byte[] chunk in shell.ReadDataAsync(readStop.Token))
+                    {
+                        transcript.Append(Encoding.UTF8.GetString(chunk));
+                        if (transcript.ToString().Contains("hello-windows-shell", StringComparison.Ordinal))
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                Check("tty.open shell printed the command",
+                    transcript.ToString().Contains("hello-windows-shell", StringComparison.Ordinal),
+                    transcript.ToString());
             }
         }
         catch (Exception ex)
