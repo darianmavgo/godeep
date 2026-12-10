@@ -429,3 +429,7 @@ func configScript(ctx context.Context, env Env, name string) ([]byte, error) {
 	}
 	return b, err
 }
+
+// Store is the settings database the shell uses (GODEEPDATA's godeep.db),
+// for programs that start shells: init's startd.
+func Store(ctx context.Context, env Env) (*settings.Store, error) { return godeepDB(ctx, env) }

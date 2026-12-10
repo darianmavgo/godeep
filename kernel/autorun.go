@@ -18,19 +18,19 @@ package kernel
 // reason under each failure (TestRTKit carries the SMC's and SSD's last
 // mailbox messages), into the kernel log too, so one photo, dmesg or
 // log.txt covers the boot (docs/mac/NativeMac.md, Phase 0). `enable` lists
-// what the board left off. `bt` loads the Bluetooth bonds and `wifi auto`
-// joins a saved Wi-Fi network, both from the settings database on
-// GODEEPDATA; neither needs the other or the report.
+// what the board left off. `bt` loads the Bluetooth bonds from the
+// settings database on GODEEPDATA; it doesn't need the report.
 //
-// Tailscale is not started at boot: `tailscale up` (or `tailscale auto`)
-// blocks until the control server answers, which can take many seconds.
-// Run it by hand once the desktop is up.
+// Wi-Fi and Tailscale aren't part of the boot: they are startup services
+// (the startup_services table in godeep.db, shell `startup`), which init's
+// startd runs once every chain here has finished: `wifi auto`, then
+// `tailscale auto` after it (Tailscale blocks until the control server
+// answers, which can take many seconds).
 var NativeAutorun = [][]string{
 	{"lsdev", "ps", "mem", "uptime", "sleep 5",
 		"lsdev idle watchdog hid usb nvme smc rtc kbdlight",
 		"selftest", "enable"},
-	{"bt"},        // Bluetooth status; loads the saved bonds, so bonded mice reconnect
-	{"wifi auto"}, // joins a saved network from godeep.db (wifi_networks); its last line, "==> Wi-Fi: CONNECTED to ..." or "NOT connected", says how it went
+	{"bt"}, // Bluetooth status; loads the saved bonds, so bonded mice reconnect
 }
 
 // NativeDesktop is the desktop at a native boot: it opens the Gio demo

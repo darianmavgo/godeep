@@ -4,13 +4,14 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-99 capabilities of 67 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+100 capabilities of 67 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/initd`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | concurrent boot autorun | 2026-12-09 21:11 |  |  | Autorun is chains run at the same time (report+selftest, bt, wifi auto); the desktop and console shell no longer wait for them, so sleep 5/selftest/Wi-Fi don't delay the desktop. Drivers were already started in parallel with explicit Needs. Host test TestAutorunChains (race x50); both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot to confirm the desktop comes up early and selftest still reaches log.txt. |
+| startup services | 2026-12-10 04:13 |  |  | New table startup_services in godeep.db (migration 19; name, run, after, delay_ms, enabled, note), seeded wifi (wifi auto) then tailscale (after wifi). init's startd runs it in waves once every autorun chain has finished; wifi auto left NativeAutorun. Shell 'startup' shows the order. Host tests: TestStartServices (boot, then wifi, then tailscale; disabled skipped), StartupOrder loops/missing deps. Both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot. |
 
 ## `apps/sh`
 

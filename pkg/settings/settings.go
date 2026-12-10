@@ -602,6 +602,22 @@ var migrations = []string{
 			CASE WHEN key = 'token' THEN '[configured]' ELSE json_extract(value, '$') END AS value,
 			updated, target
 		FROM settings_all WHERE ns = 'dev.git';`,
+	// startup_services: what godeep starts once the boot is done, like a
+	// login item (startup.go). after names the service that must finish
+	// first; delay_ms waits that long more. Seeded with Wi-Fi, then
+	// Tailscale after it: neither is part of the boot.
+	`CREATE TABLE IF NOT EXISTS startup_services (
+		name     TEXT PRIMARY KEY,
+		run      TEXT NOT NULL,
+		after    TEXT NOT NULL DEFAULT '',
+		delay_ms INTEGER NOT NULL DEFAULT 0 CHECK (delay_ms >= 0),
+		enabled  INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+		note     TEXT NOT NULL DEFAULT '',
+		updated  TEXT NOT NULL
+	) WITHOUT ROWID;
+	INSERT OR IGNORE INTO startup_services (name, run, after, delay_ms, enabled, note, updated) VALUES
+		('wifi', 'wifi auto', '', 0, 1, 'joins a saved network (wifi_networks)', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+		('tailscale', 'tailscale auto', 'wifi', 0, 1, 'joins the tailnet with tailscale_config, once Wi-Fi is done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

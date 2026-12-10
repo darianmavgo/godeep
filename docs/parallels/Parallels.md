@@ -132,7 +132,8 @@ BOOTARGS=godeep.native` gives it the Mac's boot policy instead:
 
 - one core at boot; `enable smp` (or `godeep.smp`) starts the rest at run time
 - the Mac's autorun (`kernel.NativeAutorun`: chains that run at the same
-  time) and, without waiting for it, the desktop (`godeep.nodesktop` skips it)
+  time) and, without waiting for it, the desktop (`godeep.nodesktop` skips it);
+  once the chains are done, the startup services (`startup`: Wi-Fi, then Tailscale)
 - `godeep.nonet` turns the network off, as on a Mac with no adapter
 
 How it works: `make parallels` passes `BOOTARGS` to `mkdtb -bootargs`

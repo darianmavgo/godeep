@@ -439,7 +439,7 @@ func categorizeCommand(name string) string {
 		return "Network, Web & Peers"
 	case "lsdev", "dmesg", "irqstat", "irqlat", "dmastat", "adt", "devtree", "rtkit", "enable", "probe", "kbd", "kbdlight", "evtest", "gpu":
 		return "Devices & Kernel"
-	case "go", "build", "git", "claude", "settings", "setenv", "ports", "kvd", "kv", "source", "scripts":
+	case "go", "build", "git", "claude", "settings", "startup", "setenv", "ports", "kvd", "kv", "source", "scripts":
 		return "Toolchain & Config"
 	default:
 		return "General Utilities"
