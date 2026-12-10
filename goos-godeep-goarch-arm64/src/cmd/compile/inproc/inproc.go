@@ -1,42 +1,68 @@
-// Copyright 2026 The Go Authors. All rights reserved.
+// Copyright 2015 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Package inproc runs the compiler as a function, for a go command that
-// cannot start processes (GOOS=godeep).
+// Package inproc is the compile program as a function, which the go command
+// calls instead of starting compile when a program imports this package
+// (cmd/internal/inproc).
 package inproc
 
 import (
-	"flag"
+	"cmd/compile/internal/amd64"
+	"cmd/compile/internal/arm"
+	"cmd/compile/internal/arm64"
+	"cmd/compile/internal/base"
+	"cmd/compile/internal/gc"
+	"cmd/compile/internal/loong64"
+	"cmd/compile/internal/mips"
+	"cmd/compile/internal/mips64"
+	"cmd/compile/internal/ppc64"
+	"cmd/compile/internal/riscv64"
+	"cmd/compile/internal/s390x"
+	"cmd/compile/internal/ssagen"
+	"cmd/compile/internal/wasm"
+	"cmd/compile/internal/x86"
+	"cmd/internal/inproc"
+	"fmt"
+	"internal/buildcfg"
 	"log"
 	"os"
-
-	"cmd/compile/internal/arm64"
-	"cmd/compile/internal/gc"
-	"cmd/internal/reinit"
 )
 
-type exitCode int
+var archInits = map[string]func(*ssagen.ArchInfo){
+	"386":      x86.Init,
+	"amd64":    amd64.Init,
+	"arm":      arm.Init,
+	"arm64":    arm64.Init,
+	"loong64":  loong64.Init,
+	"mips":     mips.Init,
+	"mipsle":   mips.Init,
+	"mips64":   mips64.Init,
+	"mips64le": mips64.Init,
+	"ppc64":    ppc64.Init,
+	"ppc64le":  ppc64.Init,
+	"riscv64":  riscv64.Init,
+	"s390x":    s390x.Init,
+	"wasm":     wasm.Init,
+}
 
-// Main runs `compile args...` and returns its exit status.
-func Main(args []string) (code int) {
-	prevArgs, prevHook, prevFlags := os.Args, os.ExitHook, flag.CommandLine
-	os.Args = append([]string{"compile"}, args...)
-	flag.CommandLine = flag.NewFlagSet("compile", flag.ExitOnError)
-	os.ExitHook = func(c int) { panic(exitCode(c)) }
+func init() {
+	inproc.Register("compile", Main)
+}
+
+// Main is the compile program's main function.
+func Main() {
+	// disable timestamps for reproducible output
 	log.SetFlags(0)
 	log.SetPrefix("compile: ")
-	defer func() {
-		os.Args, os.ExitHook, flag.CommandLine = prevArgs, prevHook, prevFlags
-		if r := recover(); r != nil {
-			c, ok := r.(exitCode)
-			if !ok {
-				panic(r)
-			}
-			code = int(c)
-		}
-	}()
-	reinit.Reset() // the compiler's packages as a fresh process has them
-	gc.Main(arm64.Init)
-	return 0
+
+	buildcfg.Check()
+	archInit, ok := archInits[buildcfg.GOARCH]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "compile: unknown architecture %q\n", buildcfg.GOARCH)
+		os.Exit(2)
+	}
+
+	gc.Main(archInit)
+	base.Exit(0)
 }

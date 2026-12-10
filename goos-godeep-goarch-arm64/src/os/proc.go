@@ -65,15 +65,18 @@ var ExitHook func(code int)
 //
 // For portability, the status code should be in the range [0, 125].
 func Exit(code int) {
+	// The hook ends a program that runs inside another (the go command's
+	// tools in-process), not the process, so it comes before the test's
+	// guard against exiting.
+	if ExitHook != nil {
+		ExitHook(code)
+		panic("os.Exit hook returned")
+	}
 	if code == 0 && testlog.PanicOnExit0() {
 		// We were told to panic on calls to os.Exit(0).
 		// This is used to fail tests that make an early
 		// unexpected call to os.Exit(0).
 		panic("unexpected call to os.Exit(0) during test")
-	}
-	if ExitHook != nil {
-		ExitHook(code)
-		panic("os.Exit hook returned")
 	}
 
 	// Inform the runtime that os.Exit is being called. If -race is

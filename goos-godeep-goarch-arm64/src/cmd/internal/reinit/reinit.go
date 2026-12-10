@@ -16,12 +16,24 @@
 package reinit
 
 import (
+	"flag"
 	"sync"
 	_ "unsafe" // linkname
 )
 
 // rerun is runtime.reinitPackages.
 func rerun(match func(pkg string) bool)
+
+//go:linkname allowRedefine flag.allowRedefine
+func allowRedefine(*flag.FlagSet)
+
+// The toolchain's packages define their flags on the program's
+// CommandLine when it starts, several of them with the same names
+// (compile's, asm's and link's -o). Each run gets a fresh CommandLine
+// (cmd/internal/inproc); the program's own is never parsed for them.
+func init() {
+	allowRedefine(flag.CommandLine)
+}
 
 var (
 	mu    sync.Mutex
@@ -68,16 +80,24 @@ func SaveSlice[E any](p *[]E) func() {
 	return func() { *p = h; copy(h, c) }
 }
 
-// Reset returns every registered package to its state at program start.
-func Reset() {
+// Reset returns the packages of the program tool (go, compile, asm,
+// link, ...) to their state at program start, and reruns the initialisation of
+// the packages named in also (which registered nothing, such as
+// internal/buildcfg, whose variables come from the environment).
+func Reset(tool string, also ...string) {
 	mu.Lock()
 	pkgs := make(map[string]bool, len(zeros))
 	fns := make([]func(), 0, len(zeros))
-	for p, f := range zeros {
-		pkgs[p] = true
-		fns = append(fns, f)
+	for _, p := range groups[tool] {
+		if f, ok := zeros[p]; ok {
+			pkgs[p] = true
+			fns = append(fns, f)
+		}
 	}
 	mu.Unlock()
+	for _, p := range also {
+		pkgs[p] = true
+	}
 	for _, f := range fns {
 		f()
 	}
