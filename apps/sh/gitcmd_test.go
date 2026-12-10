@@ -15,6 +15,7 @@ import (
 // TestGitHelloFile uses the shell's git builtin on this godeep checkout.
 // It writes docs/hellogit.txt into the real worktree and checks that
 // git status and git log read that same repository. There is no other repo.
+// The file is removed again when the test ends.
 func TestGitHelloFile(t *testing.T) {
 	root := godeepRepo(t)
 	head := repoHEAD(t, root)
@@ -25,6 +26,15 @@ func TestGitHelloFile(t *testing.T) {
 	stamp := time.Now().Format(time.RFC3339)
 	line := "hello " + stamp + "\n"
 	path := filepath.Join(root, "docs", "hellogit.txt")
+	// Leave the worktree as it was: remove the file, or restore what it held.
+	orig, origErr := os.ReadFile(path)
+	t.Cleanup(func() {
+		if origErr == nil {
+			os.WriteFile(path, orig, 0o644)
+		} else {
+			os.Remove(path)
+		}
+	})
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
