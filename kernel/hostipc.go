@@ -439,7 +439,7 @@ func categorizeCommand(name string) string {
 	switch name {
 	case "ps", "top", "kill", "uptime", "mem", "pprof", "selftest", "date", "jobs", "wait", "fg", "restrict", "halt", "reboot", "kexec":
 		return "Processes & Runtime"
-	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
+	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "doc", "notes", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
 		return "Files & SQLite"
 	case "ifconfig", "ping", "curl", "get", "host", "nc", "ssh", "tailscale", "wifi", "bt", "bluetooth", "target", "focus", "browse", "view", "httpd":
 		return "Network, Web & Peers"

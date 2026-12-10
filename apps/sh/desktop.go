@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/widget/material"
+
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -143,6 +145,8 @@ type desktop struct {
 	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
 	sheet  *style.Sheet              // the style sheet the styles come from
 	assets deskAssets                // its wallpaper and terminal font, from godeep.db
+
+	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
 	mu    sync.Mutex
 	terms map[*wm.Window]*terminal
@@ -474,7 +478,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}}
+	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
@@ -1183,6 +1187,9 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	tt.SetSize(cols, rows)
 	env := dk.env
 	env.TTY, env.Out, env.In = tt, nil, nil
+	env.OpenGio = func(_ context.Context, name string, mk func(th *material.Theme, close func()) GioApp) error {
+		return dk.openGioApp(name, mk)
+	}
 	t.sh = dk.env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sh", Stdout: tt, Main: Main(env)})
 	if cmd != "" { // typed at its first prompt, as if by hand
 		p.Go(func(ctx context.Context) {

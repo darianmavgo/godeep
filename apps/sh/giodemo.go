@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"time"
@@ -79,6 +80,45 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		}
 		return err
 	}})
+}
+
+// openGioApp opens app in a window of its own, as a process under the
+// desktop (it outlives the terminal command that asked for it). Esc is
+// the app's, not a close key: closing is the window's [x] or the app's
+// own close.
+func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close func()) GioApp) error {
+	ctx := dk.ctx
+	if ctx == nil {
+		return errors.New("no desktop")
+	}
+	dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel() // closes the window
+		st := dk.style.Load()
+		sz := dk.m.Size()
+		win, err := dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		if err != nil {
+			return err
+		}
+		app := mk(gioTheme(st.theme, dk.assets.mono, dk.assets.bold), cancel)
+		defer app.Closed()
+		err = gioapp.Run(ctx, win, gioapp.Options{
+			Scale: float32(st.scale),
+			ReadClipboard: func() []byte {
+				data, err := pasteClipboard(ctx, dk.env, "")
+				if err != nil {
+					return nil
+				}
+				return data
+			},
+			WriteClipboard: func(data []byte) { _ = copyClipboard(ctx, dk.env, "", data) },
+		}, app.Frame)
+		if ctx.Err() != nil {
+			return nil // closed by the app
+		}
+		return err
+	}})
+	return nil
 }
 
 // gioTheme is a Material theme in the desktop style's colors and font, so

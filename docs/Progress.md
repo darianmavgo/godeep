@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-102 capabilities of 69 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+103 capabilities of 70 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+
+## `apps/doc`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| table-backed document editor | 2026-12-10 05:42 |  |  | doc command: lines are rows of content_doc<id> with a hidden style column, tables of 2+ columns are SQLite tables content_doc<id>_table<n>, one level only; Enter splits a line or goes down a table row (a new row at the end), Ctrl+T, Ctrl+G borders, markdown shortcuts, undo. Tested: model and storage host tests (50x race, fuzzed), terminal editing over a real hosted-godeep TTY (tty.open) writing the expected rows. Gio window (docgio) builds but not seen yet; needs a Parallels desktop run. Also: notes now routes to the legacy runner like edit (it got no TTY from the POSIX runner). |
 
 ## `apps/focus`
 

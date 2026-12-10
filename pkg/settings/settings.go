@@ -618,6 +618,18 @@ var migrations = []string{
 	INSERT OR IGNORE INTO startup_services (name, run, after, delay_ms, enabled, note, updated) VALUES
 		('wifi', 'wifi auto', '', 0, 1, 'joins a saved network (wifi_networks)', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
 		('tailscale', 'tailscale auto', 'wifi', 0, 1, 'joins the tailnet with tailscale_config, once Wi-Fi is done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));`,
+	// documents: the doc app's documents (docs.go). Each one's lines are
+	// rows of its own table, named in lines_table (content_doc<id>: pos,
+	// text, style, content_table); a line that is a table of two or more
+	// columns names a table of its own (content_doc<id>_table<n>: pos,
+	// style, c1..cN). Those content tables are made at run time, not here.
+	`CREATE TABLE IF NOT EXISTS documents (
+		id          INTEGER PRIMARY KEY,
+		title       TEXT NOT NULL,
+		lines_table TEXT NOT NULL UNIQUE,
+		created     TEXT NOT NULL,
+		updated     TEXT NOT NULL
+	)`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

@@ -81,6 +81,12 @@ CREATE TABLE cache (                                  -- schema 3
 
 `startup_services` (a table of its own, not a namespace: rows people edit with SQL) is what godeep starts once the boot is done, like login items: `name`, `run` (a shell line), `after` (the service that must finish first), `delay_ms`, `enabled`, `note`. New databases get `wifi` (`wifi auto`) and `tailscale` (`tailscale auto`, after `wifi`). init's startd runs it when the boot's autorun chains have finished; shell `startup` shows the order, and `settings sql -w "UPDATE startup_services SET enabled = 0 WHERE name = 'tailscale'"` turns one off.
 
+`documents` lists the doc app's documents (`apps/doc`, shell `doc`): `id`, `title`, `lines_table`, `created`, `updated`. Each document is tables of its own, all named `content_…`, made at run time rather than by a migration:
+- `content_doc<id>` has one row per line: `pos`, `text`, `style` (hidden in the editor: `h1`…`h3`, `bullet`, `todo`, `done`, `quote`, `code`, plus `bold` and `italic`) and `content_table`.
+- A line that is a table of two or more columns names `content_doc<id>_table<n>`: `pos`, `style`, then `c1`…`cN`.
+
+Tables don't nest, and a table cut down to one column becomes lines again. `settings sql 'SELECT * FROM content_doc1'` reads a document as rows.
+
 Settings are kept; the cache is what may be thrown away: `Prune(maxBytes)` evicts a namespace's least recently used entries in one transaction. gofar (`apps/gofar/httpcache.go`) keeps responses there and revalidates them as a private RFC 9111 cache (`max-age`, `Expires`, `no-store`, `no-cache`, `ETag`/`Last-Modified`, heuristic freshness), serves a stale copy when the network is down, and prunes to `settings.ForPackage[gofar.CacheConfig](st, "godeep/apps/gofar")` key `cache` (`max_bytes`, default 256 MB). Both `cmd/gofar` on a host and the shell's `browse`/`open` in godeep use it.
 
 `PRAGMA user_version` is the schema version (17 today: images, fonts, Tailscale, the clock, `fs.paths`, and the AI views are 12 through 17). `pkg/settings` `migrations` is append-only. Each migration can be run again safely, and runs inside the first write transaction. A godeep that finds a newer version reads the database but never writes it (`ErrNewer`).
