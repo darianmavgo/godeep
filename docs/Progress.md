@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-111 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+112 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -23,6 +23,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | compile, asm and link run in the kernel as child Procs of go (cmd/go/inproc, base.ToolRunner); each go command and tool run starts with its packages as a new process has them (linker -fresh + runtime freshStart; no per-package code). Host evidence: fork test cmd/internal/fresh TestBuild, three in-process builds from empty caches byte-identical to go build, also with the tool binaries moved away. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild. Builds still land in the RAM filesystem; next: output to GODEEPDATA, then build image + slot install. |
+| go build reads and writes volumes | 2026-12-10 10:05 |  |  | go mounts the shell's volumes at /mnt/NAME while it runs (fork syscall.Mount, kernel/vfs.Files) and turns VOLUME:PATH arguments into those paths, so sources and -o can be on GODEEPDATA. Host evidence: vfs.Files tests on memfs and a host directory, argument rewriting, race x50. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild (builds from and onto ram:). GODEEPDATA (FAT) not tried; GOCACHE stays in RAM. |
 
 ## `apps/initd`
 

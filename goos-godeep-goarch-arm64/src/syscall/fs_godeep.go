@@ -28,12 +28,15 @@ func now() (sec int64, nsec int32)
 // the global lock mu protects the whole file system state,
 // and that's okay.
 type fsys struct {
-	mu   sync.Mutex
-	root *inode                    // root directory
-	cwd     *inode // process current directory
-	cwdPath string // absolute path of cwd; "/" at startup
-	inum uint64                    // number of inodes created
-	dev  []func() (DevFile, error) // table for opening devices
+	mu      sync.Mutex
+	root    *inode                    // root directory
+	cwd     *inode                    // process current directory
+	cwdPath string                    // absolute path of cwd; "/" at startup
+	inum    uint64                    // number of inodes created
+	dev     []func() (DevFile, error) // table for opening devices
+
+	mounts  []*mount // directories served by a Mounter (mount_godeep.go)
+	nextDev int64
 }
 
 // DevFile is the implementation required of device files
@@ -203,6 +206,10 @@ func (fs *fsys) namei(path string, parent bool) (ip *inode, elem string, err err
 		return nil, "", EINVAL
 	}
 
+	if path[0] != '/' && fs.cwdInMount() {
+		// The working directory is in a mount; this name leaves it.
+		path = cleanAbs(fs.cwdPath, path)
+	}
 	if path[0] == '/' {
 		ip = fs.root
 	} else {
@@ -370,6 +377,9 @@ func (f *fsysFile) read(b []byte) (int, error) {
 }
 
 func ReadDirent(fd int, buf []byte) (int, error) {
+	if mf, ok := fdToMountFile(fd); ok {
+		return mf.readDirent(buf)
+	}
 	f, err := fdToFsysFile(fd)
 	if err != nil {
 		return 0, err
@@ -521,6 +531,13 @@ func (f *fsysFile) pwriteLocked(b []byte, offset int64) (int, error) {
 
 func Open(path string, openmode int, perm uint32) (fd int, err error) {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		f, err := mt.open(cleanAbs(fs.cwdPathOrRoot(), path), name, openmode)
+		if err != nil {
+			return -1, err
+		}
+		return newFD(f), nil
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	f, err := fs.open(path, openmode, perm&0777|S_IFREG)
@@ -531,6 +548,12 @@ func Open(path string, openmode int, perm uint32) (fd int, err error) {
 }
 
 func Mkdir(path string, perm uint32) error {
+	if mt, name, ok := fs.mounted(path); ok {
+		if _, err := mt.stat(name); err == nil {
+			return EEXIST
+		}
+		return mountErr(mt.m.Mkdir(name))
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	_, err := fs.open(path, O_CREATE|O_EXCL, perm&0777|S_IFDIR)
@@ -544,6 +567,14 @@ func Getcwd(buf []byte) (n int, err error) {
 
 func Stat(path string, st *Stat_t) error {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		ms, err := mt.stat(name)
+		if err != nil {
+			return err
+		}
+		mt.fill(name, ms, st)
+		return nil
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -560,6 +591,22 @@ func Lstat(path string, st *Stat_t) error {
 
 func unlink(path string, isdir bool) error {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		if name == "." {
+			return EBUSY
+		}
+		ms, err := mt.stat(name)
+		if err != nil {
+			return err
+		}
+		switch {
+		case isdir && !ms.Dir:
+			return ENOTDIR
+		case !isdir && ms.Dir:
+			return EISDIR
+		}
+		return mountErr(mt.m.Remove(name))
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	dp, elem, err := fs.namei(path, true)
@@ -602,6 +649,10 @@ func Rmdir(path string) error {
 
 func Chmod(path string, mode uint32) error {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		_, err := mt.stat(name) // a mount's files keep their modes
+		return err
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -613,6 +664,9 @@ func Chmod(path string, mode uint32) error {
 }
 
 func Fchmod(fd int, mode uint32) error {
+	if _, ok := fdToMountFile(fd); ok {
+		return nil
+	}
 	f, err := fdToFsysFile(fd)
 	if err != nil {
 		return err
@@ -625,6 +679,10 @@ func Fchmod(fd int, mode uint32) error {
 
 func Chown(path string, uid, gid int) error {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		_, err := mt.stat(name)
+		return err
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -641,6 +699,9 @@ func Chown(path string, uid, gid int) error {
 }
 
 func Fchown(fd int, uid, gid int) error {
+	if _, ok := fdToMountFile(fd); ok {
+		return nil
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	f, err := fdToFsysFile(fd)
@@ -664,6 +725,10 @@ func UtimesNano(path string, ts []Timespec) error {
 		return EINVAL
 	}
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		_, err := mt.stat(name) // a mount's files keep their times
+		return err
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -686,6 +751,9 @@ func UtimesNano(path string, ts []Timespec) error {
 
 func Link(path, link string) error {
 	fsinit()
+	if _, _, _, ok, _ := fs.mountPair(path, link); ok {
+		return EXDEV // a mount has no hard links
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -726,6 +794,12 @@ func (fs *fsys) subtreeContains(dir, p *inode) bool {
 
 func Rename(from, to string) error {
 	fsinit()
+	if mt, fname, tname, ok, err := fs.mountPair(from, to); ok {
+		if err != nil {
+			return err
+		}
+		return mountErr(mt.m.Rename(fname, tname))
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	fdp, felem, err := fs.namei(from, true)
@@ -817,6 +891,9 @@ func (fs *fsys) truncate(ip *inode, length int64) error {
 
 func Truncate(path string, length int64) error {
 	fsinit()
+	if mt, name, ok := fs.mounted(path); ok {
+		return mountErr(mt.m.Truncate(name, length))
+	}
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	ip, _, err := fs.namei(path, false)
@@ -827,6 +904,12 @@ func Truncate(path string, length int64) error {
 }
 
 func Ftruncate(fd int, length int64) error {
+	if mf, ok := fdToMountFile(fd); ok {
+		if mf.dir || mf.openmode&O_ACCMODE == O_RDONLY {
+			return EINVAL
+		}
+		return mountErr(mf.mt.m.Truncate(mf.name, length))
+	}
 	f, err := fdToFsysFile(fd)
 	if err != nil {
 		return err
@@ -844,6 +927,20 @@ func Chdir(path string) error {
 func chdir(path string) error {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
+	if mt, name, ok := fs.mountedLocked(path); ok {
+		abs := cleanAbs(fs.cwdPathOrRoot(), path)
+		fs.mu.Unlock()
+		ms, err := mt.stat(name)
+		fs.mu.Lock()
+		if err != nil {
+			return err
+		}
+		if !ms.Dir {
+			return ENOTDIR
+		}
+		fs.cwd, fs.cwdPath = fs.root, abs // names are resolved from cwdPath
+		return nil
+	}
 	ip, _, err := fs.namei(path, false)
 	if err != nil {
 		return err
@@ -907,6 +1004,15 @@ func splitPath(path string) []string {
 }
 
 func Fchdir(fd int) error {
+	if mf, ok := fdToMountFile(fd); ok {
+		if !mf.dir {
+			return ENOTDIR
+		}
+		fs.mu.Lock()
+		fs.cwd, fs.cwdPath = fs.root, mf.abs
+		fs.mu.Unlock()
+		return nil
+	}
 	f, err := fdToFsysFile(fd)
 	if err != nil {
 		return err
@@ -984,6 +1090,15 @@ func (f randomFile) Pread(b []byte, offset int64) (int, error) {
 
 func (f randomFile) Pwrite(b []byte, offset int64) (int, error) {
 	return 0, EPERM
+}
+
+func fdToMountFile(fd int) (*mountFile, bool) {
+	f, err := fdToFile(fd)
+	if err != nil {
+		return nil, false
+	}
+	mf, ok := f.impl.(*mountFile)
+	return mf, ok
 }
 
 func fdToFsysFile(fd int) (*fsysFile, error) {

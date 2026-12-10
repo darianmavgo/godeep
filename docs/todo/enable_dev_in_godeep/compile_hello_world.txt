@@ -108,13 +108,23 @@ Not done, in the order a hello build hits them
     builds that program twice in the kernel. Needs a Parallels boot
     (make check) or a native boot.
 
-[ ] The user's file. The syscall filesystem is not the shell's
-    volumes. `go build GODEEPDATA:/hello.go` does not open the volume.
-    Today the only source the command plants itself is `/hello_test.go`.
+[x] The user's file and the output file (2026-12-10; host only, not
+    run on a boot). The fork's file system has mounts
+    (`src/syscall/mount_godeep.go`: `syscall.Mount(dir, Mounter)`): a
+    directory served by the kernel. The shell passes its volumes to the
+    programs it starts (`vfs.NewContext`, apps/sh `programContext`), and
+    `go` mounts each at /mnt/NAME while it runs (`vfs.Files`) and turns
+    VOLUME:PATH arguments into those paths, so
 
-[ ] The output file. A link that succeeded would write the ELF on the
-    RAM filesystem (`/hello` or `$GOCACHE`). Nothing copies it to
-    `GODEEPDATA:`. That filesystem is gone at power off.
+        go -C GODEEPDATA:/src/hello build -o GODEEPDATA:/bin/hello .
+
+    reads the sources from the disk and leaves the ELF there.
+    Evidence: host tests of `vfs.Files` on a RAM volume and a host
+    directory, and of the argument rewriting (race, 50 runs). The mount
+    code itself only runs on godeep: `selftest TestGoBuild` builds from
+    and onto ram: and compares with the in-memory build. Needs a
+    Parallels boot (make check) or a native boot; GODEEPDATA (FAT) not
+    tried yet.
 
 [ ] Execute. A linked hello is a second Go runtime (its own `cmd/link`
     output), and godeep is one address space with no ELF loader.

@@ -204,7 +204,7 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				if parent != nil {
 					parentPID = parent.PID
 				}
-				child := baseEnv.Table.Spawn(ctx, parentPID, proc.Spec{
+				child := baseEnv.Table.Spawn(programContext(ctx, baseEnv), parentPID, proc.Spec{
 					Name:   name,
 					Args:   rest,
 					Stdin:  stdin,

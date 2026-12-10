@@ -5,6 +5,7 @@ import (
 	"context"
 	"debug/elf"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"strings"
@@ -12,12 +13,16 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
+	"godeep/kernel/vfs"
 )
 
 // testGoBuild builds a program with the go command in this kernel, twice,
 // each from an empty build cache: the standard library it needs is
 // compiled, assembled and linked in the kernel both times (apps/gocmd,
-// cmd/go/inproc). Both builds must give the same godeep/arm64 ELF.
+// cmd/go/inproc). Both builds must give the same godeep/arm64 ELF. A third
+// build reads its sources from the ram: volume and writes the binary there
+// (the volumes are mounted under /mnt for the go command), and gives the
+// same ELF, read back through the volume.
 func testGoBuild(ctx context.Context, env Env) error {
 	if guestTarget(env) == "host" {
 		return skipf("the hosted go command starts the host's tools")
@@ -79,6 +84,13 @@ func testGoBuild(ctx context.Context, env Env) error {
 	if !bytes.Equal(outs[0], outs[1]) {
 		return fmt.Errorf("the two builds differ (%d and %d bytes)", len(outs[0]), len(outs[1]))
 	}
+	onVolume, tookVol, err := goBuildOnVolume(ctx, env, gocmd, files)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(onVolume, outs[0]) {
+		return fmt.Errorf("the build on ram: differs (%d and %d bytes)", len(onVolume), len(outs[0]))
+	}
 	f, err := elf.NewFile(bytes.NewReader(outs[0]))
 	if err != nil {
 		return fmt.Errorf("not an ELF: %v", err)
@@ -86,6 +98,47 @@ func testGoBuild(ctx context.Context, env Env) error {
 	if f.Machine != elf.EM_AARCH64 {
 		return fmt.Errorf("built for %v, want arm64", f.Machine)
 	}
-	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte godeep/arm64 binary, built twice from an empty cache: %v, %v",
-		len(outs[0]), took[0].Round(time.Millisecond), took[1].Round(time.Millisecond)))}
+	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte godeep/arm64 binary, built twice from an empty cache: %v, %v; on ram: %v",
+		len(outs[0]), took[0].Round(time.Millisecond), took[1].Round(time.Millisecond), tookVol.Round(time.Millisecond)))}
+}
+
+// goBuildOnVolume builds files from ram:/selftest-gobuild into
+// ram:/selftest-gobuild/hello, as a shell would run go, and returns the
+// binary read through the volume.
+func goBuildOnVolume(ctx context.Context, env Env, gocmd prog.Program, files map[string]string) ([]byte, time.Duration, error) {
+	if env.FS == nil {
+		return nil, 0, fmt.Errorf("no volumes")
+	}
+	vol, err := env.FS.Open(ctx, "ram")
+	if err != nil {
+		return nil, 0, err
+	}
+	ram, ok := vol.(vfs.Writable)
+	if !ok {
+		return nil, 0, fmt.Errorf("ram: is not writable")
+	}
+	_ = ram.Mkdir("selftest-gobuild")
+	_ = ram.Remove("selftest-gobuild/hello")
+	for name, body := range files {
+		if err := ram.WriteFile("selftest-gobuild/"+name, []byte(body)); err != nil {
+			return nil, 0, err
+		}
+	}
+	var log bytes.Buffer
+	t0 := time.Now()
+	p := env.Table.Spawn(programContext(ctx, env), 0, proc.Spec{
+		Name:   "go",
+		Args:   []string{"-C", "ram:/selftest-gobuild", "build", "-trimpath", "-o", "ram:/selftest-gobuild/hello", "."},
+		Stdout: &log,
+		Main:   gocmd.Main,
+	})
+	if err := p.Wait(ctx); err != nil {
+		return nil, 0, fmt.Errorf("build on ram: %v\n%s", err, log.String())
+	}
+	took := time.Since(t0)
+	b, err := fs.ReadFile(vol, "selftest-gobuild/hello")
+	if err != nil {
+		return nil, 0, fmt.Errorf("build on ram: %v\n%s", err, log.String())
+	}
+	return b, took, nil
 }

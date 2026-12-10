@@ -440,8 +440,9 @@ func execute(ctx context.Context, env Env, p *proc.Proc, pl *pipeline) error {
 	}
 
 	children := make([]*proc.Proc, n)
+	pctx := programContext(ctx, env)
 	for i := range specs {
-		children[i] = env.Table.Spawn(ctx, p.PID, specs[i])
+		children[i] = env.Table.Spawn(pctx, p.PID, specs[i])
 	}
 	if pl.bg {
 		files = nil // the processes close them (Ends)

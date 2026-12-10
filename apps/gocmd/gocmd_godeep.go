@@ -21,6 +21,7 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/kernel/prog"
+	"godeep/kernel/vfs"
 )
 
 //go:embed goroot.zip
@@ -153,11 +154,21 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		panic(r)
 	}()
 
+	// The caller's volumes, under /mnt for as long as this command runs:
+	// sources, GOCACHE and -o can be on a disk (GODEEPDATA:/bin/hello is
+	// /mnt/GODEEPDATA/bin/hello).
+	args := p.Args
+	if ns, ok := vfs.FromContext(ctx); ok {
+		mounted, undo := mountVolumes(ctx, ns)
+		defer undo()
+		args = volumeArgs(args, func(vol string) bool { return mounted[vol] })
+	}
+
 	// The go command stats GOROOT before it will do anything else.
 	// The directory is empty until a source tree is mounted there.
 	_ = syscall.Mkdir("/goroot", 0o755)
 	_ = syscall.Mkdir("/goroot/src", 0o755)
-	if needsStdlib(p.Args) {
+	if needsStdlib(args) {
 		if p.Stdout != nil && !stdlibReady {
 			fmt.Fprintf(p.Stdout, "go: unpacking GOROOT\n")
 		}
@@ -182,7 +193,7 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		_ = os.WriteFile("/go.mod", []byte("module example.com/root\n\ngo 1.27\n"), 0o644)
 		_ = os.WriteFile("/hello_test.go", []byte(helloTest), 0o644)
 	}
-	invoke.MainTools(append([]string{"go"}, p.Args...), inproc.Tools, toolRunner(ctx, p))
+	invoke.MainTools(append([]string{"go"}, args...), inproc.Tools, toolRunner(ctx, p))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -211,4 +222,124 @@ func toolRunner(ctx context.Context, p *proc.Proc) func(name, dir string, env, a
 		}
 		return err
 	}
+}
+
+// mountVolumes mounts each of ns's volumes at /mnt/NAME in the Go runtime's
+// file system, which package os (and so the go command) uses. undo
+// unmounts them: the next go command may come from a shell with other
+// volumes.
+func mountVolumes(ctx context.Context, ns *vfs.NS) (mounted map[string]bool, undo func()) {
+	mounted = map[string]bool{}
+	var dirs []string
+	for _, name := range ns.Names(ctx) {
+		if name == "" || strings.ContainsAny(name, "/:") {
+			continue
+		}
+		dir := path.Join(mountDir, name)
+		if err := syscall.Mount(dir, volume{ns: ns, name: name}); err != nil {
+			continue
+		}
+		mounted[name] = true
+		dirs = append(dirs, dir)
+	}
+	return mounted, func() {
+		for _, d := range dirs {
+			_ = syscall.Unmount(d)
+		}
+	}
+}
+
+// volume is one of the shell's volumes as a syscall.Mounter. The volume is
+// opened at each call (the namespace keeps it open), so a disk that is
+// not there fails the file operation, not the mount.
+type volume struct {
+	ns   *vfs.NS
+	name string
+}
+
+func (v volume) files() (vfs.Files, error) {
+	vol, err := v.ns.Open(v.ns.Context(), v.name)
+	return vfs.Files{V: vol}, err
+}
+
+func mountStat(st vfs.FileStat) syscall.MountStat {
+	return syscall.MountStat{Name: st.Name, Size: st.Size, Dir: st.Dir, Mode: st.Mode, Mtime: st.Mtime}
+}
+
+func (v volume) Stat(name string) (syscall.MountStat, error) {
+	f, err := v.files()
+	if err != nil {
+		return syscall.MountStat{}, err
+	}
+	st, err := f.Stat(name)
+	return mountStat(st), err
+}
+
+func (v volume) ReadDir(name string) ([]syscall.MountStat, error) {
+	f, err := v.files()
+	if err != nil {
+		return nil, err
+	}
+	list, err := f.ReadDir(name)
+	out := make([]syscall.MountStat, len(list))
+	for i, st := range list {
+		out[i] = mountStat(st)
+	}
+	return out, err
+}
+
+func (v volume) ReadAt(name string, p []byte, off int64) (int, error) {
+	f, err := v.files()
+	if err != nil {
+		return 0, err
+	}
+	return f.ReadAt(name, p, off)
+}
+
+func (v volume) WriteAt(name string, p []byte, off int64) (int, error) {
+	f, err := v.files()
+	if err != nil {
+		return 0, err
+	}
+	return f.WriteAt(name, p, off)
+}
+
+func (v volume) Create(name string) error {
+	f, err := v.files()
+	if err != nil {
+		return err
+	}
+	return f.Create(name)
+}
+
+func (v volume) Truncate(name string, size int64) error {
+	f, err := v.files()
+	if err != nil {
+		return err
+	}
+	return f.Truncate(name, size)
+}
+
+func (v volume) Mkdir(name string) error {
+	f, err := v.files()
+	if err != nil {
+		return err
+	}
+	return f.Mkdir(name)
+}
+
+func (v volume) Remove(name string) error {
+	f, err := v.files()
+	if err != nil {
+		return err
+	}
+	return f.Remove(name)
+}
+
+func (v volume) Rename(from, to string) error {
+	f, err := v.files()
+	if err != nil {
+		return err
+	}
+	return f.Rename(from, to)
 }
