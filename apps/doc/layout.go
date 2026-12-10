@@ -31,7 +31,7 @@ type View struct {
 }
 
 // Marks drawn before a styled line's text.
-var prefixes = map[string]string{"bullet": "• ", "todo": "☐ ", "done": "☑ ", "quote": "▎ "}
+var prefixes = map[string]string{"bullet": "• ", "todo": "[ ] ", "done": "[x] ", "quote": "│ "} // glyphs Go Mono has
 
 // Layout lays the document out; width gives the columns a row of a style
 // has (a heading's bigger letters fit fewer).

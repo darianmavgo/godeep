@@ -25,6 +25,7 @@ import (
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
 	"godeep/pkg/ai"
+	"godeep/pkg/settings"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's
@@ -439,12 +440,12 @@ func systemPanelLines(env Env, tray *trayState) []string {
 	}
 	lines = append(lines,
 		"",
-		"Actions (click an item or press shortcut):",
-		"  Super+Return / Super+N\tOpen new terminal",
-		"  Super+D\tGio demo app (apps are Gio)",
-		"  GoFar Browser\tOpen GoFar (darianhickman.com)",
-		"  System: top\tOpen top (processes & memory)",
-		"  System: lsdev\tOpen lsdev (hardware & drivers)",
+		"Apps (click one):",
+	)
+	for _, a := range menuApps {
+		lines = append(lines, a.line())
+	}
+	lines = append(lines,
 		"",
 		"AI:",
 		"  Super+A\tAI: Claude",
@@ -953,26 +954,10 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					if a.arg >= 0 && a.arg < len(panel) {
 						line := panel[a.arg]
 						switch {
-						case strings.Contains(line, "Open new terminal"):
+						case menuApp(line) != nil:
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
-							dk.open(ctx)
-						case strings.Contains(line, "Gio demo app"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openGio(ctx)
-						case strings.Contains(line, "GoFar Browser"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "gofar darianhickman.com")
-						case strings.Contains(line, "Open top"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "top")
-						case strings.Contains(line, "Open lsdev"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "lsdev")
+							menuApp(line).open(ctx, dk)
 						case strings.Contains(line, "\tAI: "):
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
@@ -1129,6 +1114,67 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 	dk.mu.Lock()
 	defer dk.mu.Unlock()
 	return dk.terms[w]
+}
+
+// deskApp is an app in the System Panel's Apps (Super+` or the bar's
+// menu): what it is called, its shortcut or command, and how it opens.
+type deskApp struct {
+	key, label string
+	open       func(ctx context.Context, dk *desktop)
+}
+
+func (a deskApp) line() string { return "  " + a.key + "\t" + a.label }
+
+// inTerminal opens a terminal that runs cmd.
+func inTerminal(cmd string) func(context.Context, *desktop) {
+	return func(ctx context.Context, dk *desktop) { dk.openApp(ctx, 0, cmd) }
+}
+
+// menuApps are every app godeep has, in the order the menu shows them.
+// Gio apps get a window of their own; the others run in a terminal.
+var menuApps = []deskApp{
+	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
+	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
+	{"Notes", "Notes, saved as you type (notes)", inTerminal("notes")},
+	{"Micro", "Text editor on a scratch file in RAM (micro)", inTerminal("micro ram:scratch.txt")},
+	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
+	{"GoFar", "Browser: darianhickman.com (gofar)", inTerminal("gofar darianhickman.com")},
+	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
+	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
+	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
+	{"top", "Processes and memory (top)", inTerminal("top")},
+	{"lsdev", "Hardware and drivers (lsdev)", inTerminal("lsdev")},
+	{"dmesg", "The kernel log (dmesg)", inTerminal("dmesg")},
+	{"Super+D", "Gio demo (apps are Gio)", func(ctx context.Context, dk *desktop) { dk.openGio(ctx) }},
+	{"Countdown", "Two goroutines counting down (countdown)", inTerminal("countdown 10")},
+}
+
+// menuApp is the app on a line of the panel, or nil.
+func menuApp(line string) *deskApp {
+	for i := range menuApps {
+		if menuApps[i].line() == line {
+			return &menuApps[i]
+		}
+	}
+	return nil
+}
+
+// openDoc opens the document changed last (a new one if there is none) in
+// a window.
+func (dk *desktop) openDoc(ctx context.Context) {
+	st, err := godeepDB(ctx, dk.env)
+	var d *settings.Doc
+	if err == nil {
+		d, err = latestDoc(ctx, st)
+	}
+	if err == nil {
+		err = openDocWindow(ctx, st, d, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+			return dk.openGioApp(name, mk)
+		})
+	}
+	if err != nil {
+		_ = dk.m.SetOverlay(ctx, "Doc", []string{"", "  " + err.Error()})
+	}
 }
 
 // open starts a terminal process.

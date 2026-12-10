@@ -69,22 +69,43 @@ func docCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 		}
 	}
+	if env.OpenGio != nil && env.In == nil && env.Out == nil {
+		return openDocWindow(ctx, st, d, env.OpenGio)
+	}
 	ed := doc.New(d)
 	save := func(ctx context.Context) error {
 		d.Title = ed.Title()
 		return st.SaveDoc(ctx, d)
 	}
-	if env.OpenGio != nil && env.In == nil && env.Out == nil {
-		return env.OpenGio(ctx, "doc · "+d.Title, func(th *material.Theme, close func()) GioApp {
-			return docgio.New(th, ed, func() error {
-				// Still written while the window closes.
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				return save(ctx)
-			}, close)
-		})
-	}
 	return docTerminal(ctx, env, ed, save)
+}
+
+// openDocWindow shows d in a Gio window of the desktop (open is
+// Env.OpenGio), saving as it is edited and when the window closes.
+func openDocWindow(ctx context.Context, st *settings.Store, d *settings.Doc, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+	ed := doc.New(d)
+	return open(ctx, "doc · "+d.Title, func(th *material.Theme, close func()) GioApp {
+		return docgio.New(th, ed, func() error {
+			// Still written while the window closes.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			d.Title = ed.Title()
+			return st.SaveDoc(ctx, d)
+		}, close)
+	})
+}
+
+// latestDoc is the document changed last, or a new one when there is none
+// (the App Menu's Doc).
+func latestDoc(ctx context.Context, st *settings.Store) (*settings.Doc, error) {
+	all, err := st.Docs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(all) == 0 {
+		return st.NewDoc(ctx, "Untitled")
+	}
+	return st.Doc(ctx, all[0].ID)
 }
 
 // docTerminal edits on the terminal: ^S saves, ^Q quits (saving), and it

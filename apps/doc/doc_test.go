@@ -156,6 +156,11 @@ func TestUndo(t *testing.T) {
 
 func TestPaste(t *testing.T) {
 	e := newEd()
+	e.Insert("# Pasted title\n- item\nplain # not")
+	if got := texts(e); got != "h1:Pasted title\nbullet:item\nbullet:plain # not" {
+		t.Fatalf("pasted marks %q", got)
+	}
+	e = newEd()
 	e.Insert("one\r\ntwo\nthree")
 	if texts(e) != ":one\n:two\n:three" || e.Cur != (Pos{Line: 2, Off: 5}) {
 		t.Fatalf("%q %+v", texts(e), e.Cur)

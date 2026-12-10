@@ -345,11 +345,12 @@ func (e *Editor) Insert(s string) {
 		if part != "" {
 			e.change(first && !strings.ContainsAny(s, "\n\t"))
 			first = false
+			start := e.Cur.Off
 			a, b := splitAt(e.text(), e.Cur.Off)
 			e.setText(a + part + b)
 			e.Cur.Off += runes(part)
-			if part == " " {
-				e.shortcut()
+			if strings.Contains(part, " ") {
+				e.shortcut(start)
 			}
 		}
 		if i < 0 {
@@ -369,18 +370,27 @@ func (e *Editor) Insert(s string) {
 	e.goal = e.Cur.Off
 }
 
-// shortcut turns "# " and the like at a plain line's start into its style.
-func (e *Editor) shortcut() {
+// marks are the markdown starts that become a line's style.
+var marks = []struct{ mark, block string }{
+	{"### ", "h3"}, {"## ", "h2"}, {"# ", "h1"}, {"- ", "bullet"}, {"* ", "bullet"},
+	{"> ", "quote"}, {"``` ", "code"}, {"[ ] ", "todo"}, {"[] ", "todo"},
+}
+
+// shortcut turns "# " and the like at a plain line's start into its
+// style, when the text just inserted (from rune start) finished the mark.
+func (e *Editor) shortcut(start int) {
 	if e.inTable() || Block(*e.style()) != "" {
 		return
 	}
-	marks := map[string]string{"# ": "h1", "## ": "h2", "### ": "h3", "- ": "bullet", "* ": "bullet",
-		"> ": "quote", "``` ": "code", "[] ": "todo", "[ ] ": "todo"}
-	a, b := splitAt(e.text(), e.Cur.Off)
-	if blk, ok := marks[a]; ok {
-		e.setText(b)
-		e.Cur.Off = 0
-		*e.style() = SetBlock(*e.style(), blk)
+	text := e.text()
+	for _, m := range marks {
+		n := runes(m.mark)
+		if strings.HasPrefix(text, m.mark) && start < n && n <= e.Cur.Off {
+			e.setText(text[len(m.mark):])
+			e.Cur.Off -= n
+			*e.style() = SetBlock(*e.style(), m.block)
+			return
+		}
 	}
 }
 

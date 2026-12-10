@@ -4,13 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-103 capabilities of 70 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+104 capabilities of 70 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| table-backed document editor | 2026-12-10 05:42 |  |  | doc command: lines are rows of content_doc<id> with a hidden style column, tables of 2+ columns are SQLite tables content_doc<id>_table<n>, one level only; Enter splits a line or goes down a table row (a new row at the end), Ctrl+T, Ctrl+G borders, markdown shortcuts, undo. Tested: model and storage host tests (50x race, fuzzed), terminal editing over a real hosted-godeep TTY (tty.open) writing the expected rows. Gio window (docgio) builds but not seen yet; needs a Parallels desktop run. Also: notes now routes to the legacy runner like edit (it got no TTY from the POSIX runner). |
+| table-backed document editor | 2026-12-10 05:42 |  |  | Gio window rendered through gioapp's CPU renderer to PNG and checked by eye: gutter, current line, caret, headings, lists, quotes, to-dos, borderless tables and Ctrl+G borders. Fixed: pasted markdown marks now style the line; quote and to-do marks use glyphs Go Mono has. Terminal editing tested over a real hosted TTY. Not yet run on a godeep desktop (Parallels or the Mac). |
 
 ## `apps/focus`
 
@@ -30,6 +30,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
+| desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |

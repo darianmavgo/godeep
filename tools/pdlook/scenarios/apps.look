@@ -1,0 +1,21 @@
+# The App Menu (System Panel) and the doc editor's window.
+desktop:1
+waittext:godeep$
+key:super+`
+sleep:600ms
+shot:app-menu
+key:escape
+sleep:300ms
+type:doc Look test\n
+sleep:2s
+shot:doc-empty
+type:# Plans\nname | when
+key:ctrl+t
+type:ship\tfriday\n
+key:down
+type:- milk\neggs\n
+sleep:500ms
+shot:doc-typed
+key:ctrl+g
+sleep:300ms
+shot:doc-borders
