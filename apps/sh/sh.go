@@ -46,7 +46,8 @@ type BootSplash interface {
 
 // GioApp is a Gio app in a desktop window (Env.OpenGio): Frame lays out a
 // frame, Closed runs once the window is gone. Both run on the window's
-// goroutine.
+// goroutine. An app whose own goroutines finish work (a page loading)
+// also has Wake() <-chan struct{}: a send on it draws a new frame.
 type GioApp interface {
 	Frame(gtx layout.Context)
 	Closed()

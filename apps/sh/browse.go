@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"image"
 	"image/color"
 	"io"
 	"io/fs"
@@ -14,7 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/widget/material"
+
 	"godeep/apps/gofar"
+	"godeep/apps/gofar/gofargio"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -24,18 +28,21 @@ import (
 
 func init() {
 	builtins["gofar"] = builtin{
-		"gofar URL|PATH: GoFar graphical browser & file viewer (j/k scroll, q/Esc quit)",
+		"gofar [URL|PATH|BANQUET]: GoFar, the browser: in a desktop terminal it opens a window (a Banquet bar, a navigator, pages 4 layers deep with images, SQLite files as grids: sample.db/table/-col[0:100]); else full screen (j/k scroll, q/Esc quit)",
 		browseCmd,
 	}
 	builtins["browse"] = builtin{
-		"browse URL|PATH: open with GoFar (j/k scroll, q/Esc quit)",
+		"browse URL|PATH: open with GoFar (a window in the desktop)",
 		browseCmd,
 	}
 	builtins["open"] = builtin{
-		"open PATH|URL: open a local file or URL with GoFar",
+		"open PATH|URL: open a local file or URL with GoFar (a window in the desktop)",
 		browseCmd,
 	}
 }
+
+// gofarHome is what a GoFar window opens without a target.
+const gofarHome = "darianhickman.com"
 
 type docLine struct {
 	text    string
@@ -43,29 +50,51 @@ type docLine struct {
 	link    bool
 }
 
-func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: gofar|open|browse URL | PATH")
-	}
-	target := args[0]
-
-	readLocal := func(path string) ([]byte, error) {
+// gofarIO is how GoFar reads files (the shell's volumes) and the network.
+func gofarIO(env Env) (readLocal func(ctx context.Context, path string) ([]byte, error), fetch func(context.Context, string) ([]byte, error)) {
+	readLocal = func(ctx context.Context, path string) ([]byte, error) {
 		f, rel, err := openPath(ctx, env, path)
 		if err != nil {
 			return nil, err
 		}
 		return fs.ReadFile(f, rel)
 	}
-	fetch := func(fctx context.Context, u string) ([]byte, error) {
-		return fetchURL(fctx, env, u)
+	fetch = func(ctx context.Context, u string) ([]byte, error) {
+		return fetchURL(ctx, env, u)
 	}
+	return readLocal, fetch
+}
 
-	// If target has no scheme and isn't a local file, treat domain-like inputs as https://.
-	if !strings.Contains(target, "://") && !strings.HasPrefix(target, "/") && !strings.Contains(target, ":") {
-		if _, err := readLocal(target); err != nil && strings.Contains(target, ".") {
-			target = "https://" + target
-		}
+// gofarTarget makes a domain typed alone ("example.com/about") a https
+// URL, unless it is a local file or a Banquet URL into one.
+func gofarTarget(target string, exists func(string) bool) string {
+	if strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
+		return target
 	}
+	if exists(target) {
+		return target
+	}
+	if b, ok := gofar.ParseBanquet(target); ok && exists(b.Dataset) {
+		return target
+	}
+	return "https://" + target
+}
+
+func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+	if len(args) > 1 || len(args) == 0 && env.OpenGio == nil {
+		return errors.New("usage: gofar|open|browse URL | PATH | BANQUET")
+	}
+	target := gofarHome
+	if len(args) == 1 {
+		target = args[0]
+	}
+	// In a desktop terminal (not a pipe), GoFar is a window.
+	if env.OpenGio != nil && env.In == nil && env.Out == nil {
+		return openGoFarWindow(ctx, env, target, env.OpenGio)
+	}
+	read, fetch := gofarIO(env)
+	readLocal := func(path string) ([]byte, error) { return read(ctx, path) }
+	target = gofarTarget(target, func(p string) bool { _, err := readLocal(p); return err == nil })
 
 	doc, err := gofar.Open(ctx, target, readLocal, fetch)
 	if err != nil {
@@ -115,6 +144,27 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 	}
 
 	return gofar.RenderDisplayInteractive(ctx, disp, keys, inputs, doc, navigate)
+}
+
+// openGoFarWindow opens GoFar on target in a Gio window of the desktop
+// (open is Env.OpenGio). The window's loads run on kernel threads; each
+// reads through the window's own context, so closing it stops them.
+func openGoFarWindow(_ context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+	read, fetch := gofarIO(env)
+	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
+		return gofargio.New(th, gofargio.Options{
+			Open: func(ctx context.Context, t string) (*gofar.Document, error) {
+				readLocal := func(p string) ([]byte, error) { return read(ctx, p) }
+				t = gofarTarget(t, func(p string) bool { _, err := readLocal(p); return err == nil })
+				return gofar.OpenPage(ctx, t, readLocal, fetch)
+			},
+			Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
+				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
+			},
+			Go:    proc.Kthread,
+			Close: close,
+		}, target)
+	})
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {

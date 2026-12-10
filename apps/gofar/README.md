@@ -1,6 +1,60 @@
 # GoFar
 
-GoFar is godeep's web browser. It has two parts:
+GoFar is godeep's web browser.
+
+## In the desktop: a window
+
+In the godeep desktop, `gofar [URL|PATH|BANQUET]` (and `open`, `browse`, the
+App Menu's GoFar) opens a Gio window (`gofargio/`), laid out like sqlswift:
+
+| Part | What it is |
+|---|---|
+| Banquet bar (40 dp) | ≡ navigator, ← → back and forward, reload, the address field, a pill (rows and time, or format and size). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, ⌘\\ hides the navigator, Esc stops a load |
+| Navigator (255 dp) | a page's OUTLINE, IMAGES and LINKS; a SQLite file's TABLES and VIEWS with row counts; HISTORY |
+| Content | an HTML page, an image, a SQLite grid (click a header to sort), or text |
+| Status bar (22 dp) | the timing badge (load time, images, scripts run and their errors), the grid's pager, the hovered link |
+
+The address is a URL, a path (`ram:site/index.html`), a domain
+(`example.com` becomes `https://example.com`) or a **Banquet URL** into a
+SQLite file: `sample.db/telemetry/id,-temperature[0:100]?device_id=3`
+(`banquet.go`, hand-written against the standard like sqlswift's). The
+file is read into memory and queried read-only (ncruces' memdb VFS, which
+runs on bare metal too); values in conditions are always bound.
+
+Outside the desktop (a pipe, ssh, the console) it draws full screen or
+prints text, as before.
+
+### HTML: four layers of tags
+
+`blocks.go` lays a page out as boxes **four layers deep**, counting from
+`<body>`'s children (`MaxLayers`). A deeper element gets no box: its text,
+links and images flow into its layer-4 ancestor, a line apart, so deep
+markup still reads and still clicks. Inline tags (`<a>`, `<em>`,
+`<code>`, …) and tags the parser makes up (`<tbody>`) aren't layers. Boxes
+are headings, paragraphs, lists, quotes, tables, `<pre>`, rules and
+images; `<script>`, `<style>`, hidden elements and form controls aren't
+drawn. Images (`<img>`, `srcset`, `data:` URLs, files beside a local page)
+load after the text, up to 48 a page.
+
+### JavaScript (goja)
+
+Page scripts run with [goja](https://github.com/dop251/goja) (pure Go) on
+the parsed page before it is laid out (`script.go`): inline and `src`
+scripts in order, then `DOMContentLoaded`, `load` and the timers they set
+(run in order on a clock of their own, at most 500 callbacks). A page's
+scripts get 3 s in all (`ScriptBudget`); a script that throws is logged
+and the next one runs. The DOM covers finding elements (`getElementById`,
+`querySelector(All)` with tag, id, class, attribute, descendant and child
+selectors), text, HTML, attributes, `classList`, `style`, `dataset`,
+building and moving nodes, `document.write`, `title`, `location`,
+`console`, and `localStorage` for the visit. Not yet: layout
+(sizes, `getComputedStyle` values), events after the load (a click runs
+no handler), `fetch`/`XMLHttpRequest`, ES modules (`type="module"` is
+skipped).
+
+## The engine
+
+It has two parts:
 
 - **`gofar.go` / `ui.go`**: the browser that ships today. It flattens
   HTML into styled text lines (`parseHTML` → `[]Line`) and draws them with

@@ -46,6 +46,8 @@ require (
 	github.com/creachadair/msync v0.10.1 // indirect
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
+	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
+	github.com/dop251/goja v0.0.0-20261210182859-bc3d2a2b584b // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/fatih/color v1.19.0 // indirect
@@ -56,6 +58,7 @@ require (
 	github.com/go-errors/errors v1.4.2 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
+	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
@@ -122,12 +125,12 @@ require (
 
 replace (
 	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
+	github.com/darianmavgo/mksqlite => ../mksqlite // local checkout: yaml/toml/xml/ini tree converter
 	github.com/kballard/go-shellquote => github.com/micro-editor/go-shellquote v0.0.0-20250101105543-feb6c39314f5
 	github.com/micro-editor/micro/v2 => ./third_party/micro
 	github.com/micro-editor/tcell/v2 => ./third_party/tcell
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
-	github.com/darianmavgo/mksqlite => ../mksqlite // local checkout: yaml/toml/xml/ini tree converter
 )
 
 tool github.com/air-verse/air

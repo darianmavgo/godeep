@@ -35,6 +35,9 @@ type Options struct {
 	ReadClipboard func() []byte
 	// WriteClipboard stores UTF-8 clipboard bytes from Gio's Ctrl/Cmd+C/X.
 	WriteClipboard func([]byte)
+	// Wake, when it is set, asks for a new frame: the app's own
+	// goroutines send on it when they have news (a page loaded).
+	Wake <-chan struct{}
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -110,6 +113,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 				}
 			}
 		case <-timer.C:
+		case <-opt.Wake:
 		}
 		if err := draw(); err != nil {
 			return err

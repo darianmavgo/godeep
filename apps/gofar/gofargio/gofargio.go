@@ -1,0 +1,959 @@
+// Package gofargio is GoFar in a Gio window: a browser laid out like
+// sqlswift. A Banquet bar across the top (the address: a URL, a path or a
+// Banquet URL into a SQLite file), a 255 dp navigator on the left (the
+// page's outline, links and images, or the dataset's tables), the page or
+// the grid in the middle, and a status bar with a timing badge.
+//
+// HTML is drawn from gofar's blocks, MaxLayers (4) deep, with its images;
+// a SQLite file is a grid of one Banquet query. One goroutine, the
+// window's, owns all of it: loads run on goroutines Options.Go starts and
+// hand their results back over channels, waking the window.
+package gofargio
+
+import (
+	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"strings"
+	"time"
+
+	"golang.org/x/image/draw"
+
+	"gioui.org/font"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
+	"gioui.org/widget"
+	"gioui.org/widget/material"
+
+	"godeep/apps/gofar"
+)
+
+// Options are what the window needs from its host.
+type Options struct {
+	// Open reads a target as typed in the bar (a URL, a path, a domain,
+	// a Banquet URL) without its images.
+	Open func(ctx context.Context, target string) (*gofar.Document, error)
+	// Images loads doc's inline images (gofar.LoadImages), calling put
+	// for each from its own goroutine.
+	Images func(ctx context.Context, doc *gofar.Document, put func(src string, img image.Image))
+	// Go starts fn on a goroutine accounted to the window's process.
+	Go func(name string, fn func())
+	// Close closes the window.
+	Close func()
+}
+
+// Sizes, from sqlswift's design tokens (config/seed.sql).
+const (
+	barH      = unit.Dp(40)
+	statusH   = unit.Dp(22)
+	sideW     = unit.Dp(255)
+	rowH      = unit.Dp(28)
+	cellPadX  = unit.Dp(10)
+	gutterW   = unit.Dp(64)
+	colMinW   = unit.Dp(56)
+	colMaxW   = unit.Dp(460)
+	pageMaxW  = unit.Dp(760) // a page's text column
+	indentW   = unit.Dp(22)
+	maxImageW = 1600 // pixels an image keeps after loading
+)
+
+// palette is sqlswift's: page, ink, dim, rule, head, accent.
+type palette struct {
+	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar color.NRGBA
+}
+
+func rgb(c uint32) color.NRGBA {
+	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
+}
+
+var (
+	dark = palette{
+		page: rgb(0x202124), ink: rgb(0xe8eaed), dim: rgb(0x9aa0a6), rule: rgb(0x35373b),
+		ruleStrong: rgb(0x4a4d52), head: rgb(0x292a2d), accent: rgb(0x0f9d58),
+		link: rgb(0x8ab4f8), code: rgb(0xf28b82), bar: rgb(0x1b1c1f),
+	}
+	light = palette{
+		page: rgb(0xffffff), ink: rgb(0x202124), dim: rgb(0x5f6368), rule: rgb(0xe3e5e8),
+		ruleStrong: rgb(0xc8cbcf), head: rgb(0xf5f6f7), accent: rgb(0x0f9d58),
+		link: rgb(0x1a73e8), code: rgb(0xc5221f), bar: rgb(0xeceef0),
+	}
+)
+
+var (
+	sans = font.Font{Typeface: "Go"}
+	mono = font.Font{Typeface: "Go Mono"}
+)
+
+// Window is the browser's state.
+type Window struct {
+	th   *material.Theme
+	opt  Options
+	pal  palette
+	wake chan struct{}
+
+	ctx     context.Context // ends when the window closes
+	stop    context.CancelFunc
+	cancel  context.CancelFunc // the running load
+	seq     int
+	pages   chan loaded
+	imgs    chan loadedImage
+	loading bool
+	started time.Time
+	took    time.Duration
+
+	bar                         widget.Editor
+	sideBtn, backBtn, fwdBtn    widget.Clickable
+	reloadBtn, prevBtn, nextBtn widget.Clickable
+	history                     []string
+	at                          int // history[at] is shown
+
+	doc    *gofar.Document
+	err    error
+	rows   []row
+	images map[string]paint.ImageOp
+	sizes  map[string]image.Point
+
+	pageList, sideList widget.List
+	gridList           layout.List
+	links              map[linkKey]*widget.Clickable
+	sideClicks         map[string]*widget.Clickable
+	colClicks          []widget.Clickable
+	colW               []int // grid column widths, dp
+	showSide           bool
+	hover              string
+}
+
+type loaded struct {
+	seq    int
+	target string
+	doc    *gofar.Document
+	err    error
+	took   time.Duration
+}
+
+type loadedImage struct {
+	seq int
+	src string
+	img image.Image
+}
+
+type linkKey struct {
+	b      *gofar.Block
+	span   int
+	word   int
+	row    int
+	inCell bool
+}
+
+// New makes the window and starts loading target.
+func New(th *material.Theme, opt Options, target string) *Window {
+	ctx, stop := context.WithCancel(context.Background())
+	w := &Window{
+		th: th, opt: opt, pal: pick(th),
+		wake: make(chan struct{}, 1),
+		ctx:  ctx, stop: stop,
+		pages: make(chan loaded, 4),
+		imgs:  make(chan loadedImage, 64),
+		links: map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
+		images: map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
+		showSide: true,
+	}
+	w.bar.SingleLine, w.bar.Submit = true, true
+	w.pageList.Axis = layout.Vertical
+	w.sideList.Axis = layout.Vertical
+	w.gridList.Axis = layout.Vertical
+	if target != "" {
+		w.navigate(target, true)
+	}
+	return w
+}
+
+// pick is the light or the dark palette, whichever the desktop's is.
+func pick(th *material.Theme) palette {
+	bg := th.Palette.Bg
+	if int(bg.R)+int(bg.G)+int(bg.B) > 3*0x80 {
+		return light
+	}
+	return dark
+}
+
+// Wake is sent to when a load finishes: the host redraws then.
+func (w *Window) Wake() <-chan struct{} { return w.wake }
+
+// Closed stops the loads.
+func (w *Window) Closed() { w.stop() }
+
+func (w *Window) poke() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// navigate loads target; push adds it to the history.
+func (w *Window) navigate(target string, push bool) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return
+	}
+	if push {
+		w.history = append(w.history[:min(w.at+1, len(w.history))], target)
+		w.at = len(w.history) - 1
+	}
+	if w.cancel != nil {
+		w.cancel()
+	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.cancel = cancel
+	w.seq++
+	seq := w.seq
+	w.loading, w.started = true, time.Now()
+	w.bar.SetText(target)
+	w.opt.Go("gofar-load", func() {
+		start := time.Now()
+		doc, err := w.opt.Open(ctx, target)
+		l := loaded{seq: seq, target: target, doc: doc, err: err, took: time.Since(start)}
+		select {
+		case w.pages <- l:
+		case <-ctx.Done():
+			return
+		}
+		w.poke()
+		if err != nil || doc.Kind != gofar.KindHTML || w.opt.Images == nil {
+			return
+		}
+		w.opt.Images(ctx, doc, func(src string, img image.Image) {
+			img = shrink(img)
+			select {
+			case w.imgs <- loadedImage{seq: seq, src: src, img: img}:
+				w.poke()
+			case <-ctx.Done():
+			}
+		})
+	})
+}
+
+// shrink scales an image wider than maxImageW down once, so frames don't
+// scale the whole of it every time.
+func shrink(img image.Image) image.Image {
+	b := img.Bounds()
+	if b.Dx() <= maxImageW {
+		return img
+	}
+	h := max(1, b.Dy()*maxImageW/b.Dx())
+	dst := image.NewRGBA(image.Rect(0, 0, maxImageW, h))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
+	return dst
+}
+
+// receive takes the finished loads: pages first, since a page's images
+// are only sent after it.
+func (w *Window) receive() {
+	for {
+		select {
+		case l := <-w.pages:
+			w.showPage(l)
+			continue
+		default:
+		}
+		select {
+		case li := <-w.imgs:
+			if li.seq == w.seq {
+				w.images[li.src] = paint.NewImageOp(li.img)
+				w.sizes[li.src] = li.img.Bounds().Size()
+			}
+		default:
+			return
+		}
+	}
+}
+
+// showPage shows a loaded page.
+func (w *Window) showPage(l loaded) {
+	if l.seq != w.seq {
+		return
+	}
+	w.loading, w.took = false, l.took
+	w.doc, w.err = l.doc, l.err
+	w.rows, w.colW = nil, nil
+	w.links = map[linkKey]*widget.Clickable{}
+	w.images = map[string]paint.ImageOp{}
+	w.sizes = map[string]image.Point{}
+	w.pageList.Position = layout.Position{}
+	w.gridList.Position = layout.Position{}
+	w.hover = ""
+	if l.doc == nil {
+		return
+	}
+	shown := l.doc.Target
+	if g := l.doc.Grid; g != nil {
+		shown = g.Banquet.String()
+	}
+	if w.at < len(w.history) {
+		w.history[w.at] = shown
+	}
+	w.bar.SetText(shown)
+	if l.doc.Blocks != nil {
+		w.rows = flatten(l.doc.Blocks)
+	}
+}
+
+// Frame lays out one frame.
+func (w *Window) Frame(gtx layout.Context) {
+	w.receive()
+	w.keys(gtx)
+	w.buttons(gtx)
+	paint.Fill(gtx.Ops, w.pal.page)
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(w.topBar),
+		layout.Rigid(w.progress),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !w.showSide {
+						return layout.Dimensions{}
+					}
+					return w.navigator(gtx)
+				}),
+				layout.Flexed(1, w.content),
+			)
+		}),
+		layout.Rigid(w.statusBar),
+	)
+}
+
+func (w *Window) keys(gtx layout.Context) {
+	event.Op(gtx.Ops, w)
+	for {
+		ev, ok := gtx.Event(
+			key.Filter{Name: "L", Required: key.ModShortcut},
+			key.Filter{Name: "R", Required: key.ModShortcut},
+			key.Filter{Name: "W", Required: key.ModShortcut},
+			key.Filter{Name: "[", Required: key.ModShortcut},
+			key.Filter{Name: "]", Required: key.ModShortcut},
+			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
+			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
+			key.Filter{Name: "\\", Required: key.ModShortcut},
+			key.Filter{Name: key.NameEscape},
+		)
+		if !ok {
+			break
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		switch e.Name {
+		case "L":
+			gtx.Execute(key.FocusCmd{Tag: &w.bar})
+			w.bar.SetCaret(w.bar.Len(), 0)
+		case "R":
+			w.reload()
+		case "W":
+			if w.opt.Close != nil {
+				w.opt.Close()
+			}
+		case "[", key.NameLeftArrow:
+			w.goBack(-1)
+		case "]", key.NameRightArrow:
+			w.goBack(1)
+		case "\\":
+			w.showSide = !w.showSide
+		case key.NameEscape:
+			if w.loading && w.cancel != nil {
+				w.cancel()
+				w.loading = false
+			}
+		}
+	}
+	for {
+		ev, ok := w.bar.Update(gtx)
+		if !ok {
+			break
+		}
+		if s, ok := ev.(widget.SubmitEvent); ok {
+			w.navigate(s.Text, true)
+			gtx.Execute(key.FocusCmd{Tag: nil})
+		}
+	}
+}
+
+func (w *Window) buttons(gtx layout.Context) {
+	if w.sideBtn.Clicked(gtx) {
+		w.showSide = !w.showSide
+	}
+	if w.backBtn.Clicked(gtx) {
+		w.goBack(-1)
+	}
+	if w.fwdBtn.Clicked(gtx) {
+		w.goBack(1)
+	}
+	if w.reloadBtn.Clicked(gtx) {
+		w.reload()
+	}
+	if g := w.grid(); g != nil {
+		b := g.Banquet
+		n := b.Limit() - b.Start
+		if w.prevBtn.Clicked(gtx) && b.Start > 0 {
+			b.Start, b.End, b.HasSlice = max(0, b.Start-n), max(0, b.Start-n)+n, true
+			w.navigate(b.String(), true)
+		}
+		if w.nextBtn.Clicked(gtx) && int64(b.Limit()) < g.Total {
+			b.Start, b.End, b.HasSlice = b.Limit(), b.Limit()+n, true
+			w.navigate(b.String(), true)
+		}
+	}
+}
+
+func (w *Window) goBack(d int) {
+	if i := w.at + d; i >= 0 && i < len(w.history) {
+		w.at = i
+		w.navigate(w.history[i], false)
+	}
+}
+
+func (w *Window) reload() {
+	if w.at < len(w.history) {
+		w.navigate(w.history[w.at], false)
+	}
+}
+
+func (w *Window) grid() *gofar.Grid {
+	if w.doc == nil {
+		return nil
+	}
+	return w.doc.Grid
+}
+
+// ---- the Banquet bar
+
+func (w *Window) topBar(gtx layout.Context) layout.Dimensions {
+	h := gtx.Dp(barH)
+	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
+	fill(gtx, w.pal.bar, gtx.Constraints.Max)
+	hline(gtx, w.pal.rule, h-1, gtx.Constraints.Max.X)
+	return layout.Inset{Left: 8, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceEnd}.Layout(gtx,
+			layout.Rigid(w.toolButton(&w.sideBtn, "≡", w.showSide)),
+			layout.Rigid(gap(4)),
+			layout.Rigid(w.toolButton(&w.backBtn, "←", false)),
+			layout.Rigid(gap(2)),
+			layout.Rigid(w.toolButton(&w.fwdBtn, "→", false)),
+			layout.Rigid(gap(2)),
+			layout.Rigid(w.reloadButton),
+			layout.Rigid(gap(8)),
+			layout.Flexed(1, w.field),
+			layout.Rigid(gap(8)),
+			layout.Rigid(w.barMeta),
+		)
+	})
+}
+
+func gap(dp unit.Dp) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return layout.Dimensions{Size: image.Pt(gtx.Dp(dp), 0)}
+	}
+}
+
+// toolButton is one of sqlswift's 28 dp toolbar buttons.
+func (w *Window) toolButton(c *widget.Clickable, glyph string, on bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
+			switch {
+			case on:
+				w.rounded(gtx, sz, withAlpha(w.pal.accent, 0x40))
+			case c.Hovered():
+				w.rounded(gtx, sz, w.pal.head)
+			}
+			gtx.Constraints = layout.Exact(sz)
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				col := w.pal.dim
+				if on {
+					col = w.pal.ink
+				}
+				return w.text(gtx, glyph, sans, 16, col, font.Normal)
+			})
+		})
+	}
+}
+
+// reloadButton draws its arrow, which the Go fonts have no glyph for.
+func (w *Window) reloadButton(gtx layout.Context) layout.Dimensions {
+	return w.reloadBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
+		if w.reloadBtn.Hovered() {
+			w.rounded(gtx, sz, w.pal.head)
+		}
+		r := float32(gtx.Dp(6))
+		c := layout.FPt(sz).Mul(0.5)
+		var p clip.Path
+		p.Begin(gtx.Ops)
+		p.MoveTo(c.Add(pt(r, 0)))
+		p.ArcTo(c, c, 5.0) // most of a turn
+		spec := p.End()
+		paint.FillShape(gtx.Ops, w.pal.dim, clip.Stroke{Path: spec, Width: float32(gtx.Dp(1.6))}.Op())
+		var a clip.Path
+		a.Begin(gtx.Ops)
+		tip := c.Add(pt(r, 0))
+		a.MoveTo(tip.Add(pt(-float32(gtx.Dp(3)), -float32(gtx.Dp(3)))))
+		a.LineTo(tip.Add(pt(float32(gtx.Dp(3)), -float32(gtx.Dp(3)))))
+		a.LineTo(tip.Add(pt(0, float32(gtx.Dp(1)))))
+		a.Close()
+		paint.FillShape(gtx.Ops, w.pal.dim, clip.Outline{Path: a.End()}.Op())
+		return layout.Dimensions{Size: sz}
+	})
+}
+
+// field is the bar's text field: the address, always editable.
+func (w *Window) field(gtx layout.Context) layout.Dimensions {
+	h := gtx.Dp(28)
+	sz := image.Pt(gtx.Constraints.Max.X, h)
+	border := w.pal.rule
+	if gtx.Focused(&w.bar) {
+		border = w.pal.accent
+	}
+	w.rounded(gtx, sz, border)
+	inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
+	w.rounded(gtx, sz.Sub(image.Pt(2, 2)), w.pal.page)
+	inner.Pop()
+	gtx.Constraints = layout.Exact(sz)
+	return layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			e := material.Editor(w.th, &w.bar, "URL, path or Banquet URL (sample.db/table/-col[0:100])")
+			e.Font, e.TextSize = mono, 13
+			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.dim, withAlpha(w.pal.accent, 0x60)
+			return e.Layout(gtx)
+		})
+	})
+}
+
+// barMeta is the pill right of the field: rows and time for a grid, the
+// format and size for a page.
+func (w *Window) barMeta(gtx layout.Context) layout.Dimensions {
+	var s string
+	switch {
+	case w.loading:
+		s = "loading…"
+	case w.doc == nil:
+		return layout.Dimensions{}
+	case w.doc.Grid != nil:
+		s = fmt.Sprintf("%s rows  %s", thousands(w.doc.Grid.Total), ms(w.took))
+	default:
+		s = fmt.Sprintf("%s  %s", w.doc.Format, bytesize(w.doc.Size))
+	}
+	return w.pill(gtx, s, w.pal.dim)
+}
+
+func (w *Window) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {
+	m := op.Record(gtx.Ops)
+	d := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return w.text(gtx, s, mono, 11, col, font.Normal)
+	})
+	call := m.Stop()
+	w.rounded(gtx, d.Size, w.pal.head)
+	call.Add(gtx.Ops)
+	return d
+}
+
+// progress is the hairline under the bar: accent while loading.
+func (w *Window) progress(gtx layout.Context) layout.Dimensions {
+	h := gtx.Dp(2)
+	sz := image.Pt(gtx.Constraints.Max.X, h)
+	if !w.loading {
+		return layout.Dimensions{Size: image.Pt(sz.X, 0)}
+	}
+	// A bar that grows towards the right as the load takes longer.
+	f := 1 - 1/(1+time.Since(w.started).Seconds())
+	fill(gtx, w.pal.accent, image.Pt(int(float64(sz.X)*f), h))
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
+	return layout.Dimensions{Size: sz}
+}
+
+// ---- the navigator
+
+type sideItem struct {
+	section string // a section header when set
+	label   string
+	count   string
+	active  bool
+	key     string
+	act     func()
+}
+
+func (w *Window) sideItems() []sideItem {
+	var items []sideItem
+	add := func(it sideItem) { items = append(items, it) }
+	d := w.doc
+	switch {
+	case d == nil:
+	case d.Grid != nil:
+		g := d.Grid
+		var tables, views []gofar.TableInfo
+		for _, t := range g.Tables {
+			if t.View {
+				views = append(views, t)
+			} else {
+				tables = append(tables, t)
+			}
+		}
+		add(sideItem{section: strings.ToUpper(base(g.Banquet.Dataset))})
+		for _, part := range []struct {
+			name string
+			ts   []gofar.TableInfo
+		}{{"TABLES", tables}, {"VIEWS", views}} {
+			if len(part.ts) == 0 {
+				continue
+			}
+			add(sideItem{section: part.name, count: fmt.Sprint(len(part.ts))})
+			for _, t := range part.ts {
+				next := gofar.Banquet{Dataset: g.Banquet.Dataset, Table: t.Name}
+				count := ""
+				if t.Rows >= 0 {
+					count = short(t.Rows)
+				}
+				add(sideItem{label: t.Name, count: count, active: t.Name == g.Banquet.Table,
+					key: "t:" + t.Name, act: func() { w.navigate(next.String(), true) }})
+			}
+		}
+	case d.Blocks != nil:
+		var heads, links, imgs []sideItem
+		seen := map[string]bool{}
+		for i, r := range w.rows {
+			switch {
+			case r.kind == gofar.BlockHeading && len(heads) < 60:
+				t := spansText(r.spans)
+				if t == "" {
+					continue
+				}
+				i := i
+				heads = append(heads, sideItem{label: strings.Repeat("  ", max(0, r.level-1)) + t,
+					key: fmt.Sprintf("h:%d", i), act: func() { w.pageList.Position = layout.Position{First: i} }})
+			case r.kind == gofar.BlockImage:
+				i := i
+				imgs = append(imgs, sideItem{label: imageName(r.b), key: fmt.Sprintf("i:%d", i),
+					act: func() { w.pageList.Position = layout.Position{First: i} }})
+			}
+			for _, s := range r.spans {
+				if s.Href == "" || seen[s.Href] || len(links) >= 80 || strings.HasPrefix(s.Href, "#") {
+					continue
+				}
+				seen[s.Href] = true
+				href := gofar.ResolveHref(d.Target, s.Href)
+				label := strings.TrimSpace(s.Text)
+				if label == "" {
+					label = s.Href
+				}
+				links = append(links, sideItem{label: label, key: "l:" + s.Href, act: func() { w.navigate(href, true) }})
+			}
+		}
+		for _, part := range []struct {
+			name  string
+			items []sideItem
+		}{{"OUTLINE", heads}, {"IMAGES", imgs}, {"LINKS", links}} {
+			if len(part.items) == 0 {
+				continue
+			}
+			add(sideItem{section: part.name, count: fmt.Sprint(len(part.items))})
+			items = append(items, part.items...)
+		}
+	}
+	if len(w.history) > 1 {
+		add(sideItem{section: "HISTORY", count: fmt.Sprint(len(w.history))})
+		for i := len(w.history) - 1; i >= 0 && i >= len(w.history)-12; i-- {
+			i := i
+			add(sideItem{label: w.history[i], active: i == w.at, key: fmt.Sprintf("hist:%d", i),
+				act: func() { w.at = i; w.navigate(w.history[i], false) }})
+		}
+	}
+	return items
+}
+
+func imageName(b *gofar.Block) string {
+	if b.Alt != "" {
+		return b.Alt
+	}
+	return base(b.Src)
+}
+
+func base(s string) string {
+	s = strings.TrimRight(s, "/")
+	if i := strings.LastIndexAny(s, "/:"); i >= 0 && i < len(s)-1 {
+		return s[i+1:]
+	}
+	return s
+}
+
+func (w *Window) navigator(gtx layout.Context) layout.Dimensions {
+	width := gtx.Dp(sideW)
+	gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
+	fill(gtx, w.pal.head, gtx.Constraints.Max)
+	vline(gtx, w.pal.rule, width-1, gtx.Constraints.Max.Y)
+	items := w.sideItems()
+	if len(items) == 0 {
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	for _, it := range items {
+		if it.act != nil && w.side(it.key).Clicked(gtx) {
+			it.act()
+		}
+	}
+	gtx.Constraints.Max.X -= 1
+	layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return material.List(w.th, &w.sideList).Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
+			it := items[i]
+			if it.section != "" {
+				return w.sectionHeader(gtx, it.section, it.count, i > 0)
+			}
+			return w.sideRow(gtx, it)
+		})
+	})
+	return layout.Dimensions{Size: image.Pt(width, gtx.Constraints.Max.Y)}
+}
+
+func (w *Window) side(key string) *widget.Clickable {
+	c := w.sideClicks[key]
+	if c == nil {
+		c = new(widget.Clickable)
+		w.sideClicks[key] = c
+	}
+	return c
+}
+
+// sectionHeader is an uppercase section title with its count on the right.
+func (w *Window) sectionHeader(gtx layout.Context, name, count string, gapAbove bool) layout.Dimensions {
+	top := unit.Dp(4)
+	if gapAbove {
+		top = 14
+	}
+	return layout.Inset{Top: top, Bottom: 4, Left: 4, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				d := w.text(gtx, name, sans, 11, w.pal.dim, font.Bold)
+				d.Size.X = gtx.Constraints.Max.X
+				return d
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return w.text(gtx, count, mono, 11, w.pal.dim, font.Normal)
+			}),
+		)
+	})
+}
+
+func (w *Window) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
+	c := w.side(it.key)
+	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(25))
+		switch {
+		case it.active:
+			w.rounded(gtx, sz, w.pal.accent)
+		case c.Hovered():
+			w.rounded(gtx, sz, withAlpha(w.pal.ink, 0x14))
+		}
+		ink, dim := w.pal.ink, w.pal.dim
+		if it.active {
+			ink, dim = rgb(0xffffff), rgb(0xe8f5ee)
+		}
+		gtx.Constraints = layout.Exact(sz)
+		layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.Y = sz.Y
+					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return w.text(gtx, it.label, mono, 12.5, ink, font.Normal)
+					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if it.count == "" {
+						return layout.Dimensions{}
+					}
+					return w.text(gtx, it.count, mono, 11, dim, font.Normal)
+				}),
+			)
+		})
+		return layout.Dimensions{Size: sz}
+	})
+}
+
+// ---- the content
+
+func (w *Window) content(gtx layout.Context) layout.Dimensions {
+	size := gtx.Constraints.Max
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	switch {
+	case w.err != nil:
+		w.message(gtx, "Could not open it", w.err.Error())
+	case w.doc == nil && w.loading:
+		w.message(gtx, "Loading…", w.bar.Text())
+	case w.doc == nil:
+		w.message(gtx, "GoFar", "Type a URL, a path or a Banquet URL in the bar (⌘L).")
+	case w.doc.Grid != nil:
+		w.gridView(gtx, w.doc.Grid)
+	case w.doc.Kind == gofar.KindImage && w.doc.Image != nil:
+		w.imageView(gtx)
+	case len(w.rows) > 0:
+		w.pageView(gtx)
+	default:
+		w.linesView(gtx)
+	}
+	return layout.Dimensions{Size: size}
+}
+
+func (w *Window) message(gtx layout.Context, title, detail string) {
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
+		gtx.Constraints.Min = image.Point{}
+		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return w.text(gtx, title, sans, 20, w.pal.ink, font.Bold)
+			}),
+			layout.Rigid(gap(8)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				l := material.Label(w.th, 13, detail)
+				l.Font, l.Color, l.Alignment = mono, w.pal.dim, 1 // text.Middle
+				return l.Layout(gtx)
+			}),
+		)
+	})
+}
+
+// imageView shows an image file, scaled down to fit.
+func (w *Window) imageView(gtx layout.Context) {
+	img := w.doc.Image
+	src := w.doc.Target
+	if _, ok := w.images[src]; !ok {
+		img = shrink(img)
+		w.images[src] = paint.NewImageOp(img)
+		w.sizes[src] = img.Bounds().Size()
+	}
+	sz := w.sizes[src]
+	maxSz := gtx.Constraints.Max.Sub(image.Pt(gtx.Dp(48), gtx.Dp(48)))
+	fit := fitIn(image.Pt(gtx.Dp(unit.Dp(sz.X)), gtx.Dp(unit.Dp(sz.Y))), maxSz)
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(fit)
+		return widget.Image{Src: w.images[src], Fit: widget.Fill}.Layout(gtx)
+	})
+}
+
+func fitIn(sz, max image.Point) image.Point {
+	if sz.X <= 0 || sz.Y <= 0 {
+		return image.Point{}
+	}
+	if sz.X > max.X {
+		sz = image.Pt(max.X, sz.Y*max.X/sz.X)
+	}
+	if sz.Y > max.Y && max.Y > 0 {
+		sz = image.Pt(sz.X*max.Y/sz.Y, max.Y)
+	}
+	return sz
+}
+
+// linesView is a text, Markdown, PDF or unreadable SQLite document: its lines.
+func (w *Window) linesView(gtx layout.Context) {
+	lines := w.doc.Lines
+	material.List(w.th, &w.pageList).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
+		l := lines[i]
+		return layout.Inset{Left: 24, Right: 24, Top: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if l.Text == "" {
+				return layout.Dimensions{Size: image.Pt(0, gtx.Dp(10))}
+			}
+			f, size, col, wt := mono, unit.Sp(13), w.pal.ink, font.Normal
+			if l.Heading {
+				f, size, wt = sans, 18, font.Bold
+			}
+			if len(l.Cells) > 0 {
+				return w.text(gtx, strings.Join(l.Cells, "  │  "), mono, 13, col, wt)
+			}
+			lb := material.Label(w.th, size, l.Text)
+			lb.Font, lb.Color = f, col
+			lb.Font.Weight = wt
+			return lb.Layout(gtx)
+		})
+	})
+}
+
+// ---- text helpers
+
+func (w *Window) text(gtx layout.Context, s string, f font.Font, size unit.Sp, col color.NRGBA, wt font.Weight) layout.Dimensions {
+	l := material.Label(w.th, size, s)
+	l.Font = f
+	l.Font.Weight = wt
+	l.Color = col
+	l.MaxLines = 1
+	gtx.Constraints.Min = image.Point{}
+	return l.Layout(gtx)
+}
+
+func fill(gtx layout.Context, c color.NRGBA, sz image.Point) {
+	defer clip.Rect{Max: sz}.Push(gtx.Ops).Pop()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func fillAt(gtx layout.Context, c color.NRGBA, r image.Rectangle) {
+	defer clip.Rect(r).Push(gtx.Ops).Pop()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func hline(gtx layout.Context, c color.NRGBA, y, w int) {
+	fillAt(gtx, c, image.Rect(0, y, w, y+1))
+}
+
+func vline(gtx layout.Context, c color.NRGBA, x, h int) {
+	fillAt(gtx, c, image.Rect(x, 0, x+1, h))
+}
+
+func (w *Window) rounded(gtx layout.Context, sz image.Point, c color.NRGBA) {
+	r := gtx.Dp(4)
+	defer clip.UniformRRect(image.Rectangle{Max: sz}, r).Push(gtx.Ops).Pop()
+	paint.ColorOp{Color: c}.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}
+
+func withAlpha(c color.NRGBA, a uint8) color.NRGBA {
+	c.A = a
+	return c
+}
+
+func thousands(n int64) string {
+	s := fmt.Sprint(n)
+	var out []byte
+	for i := range s {
+		if i > 0 && (len(s)-i)%3 == 0 && s[i-1] != '-' {
+			out = append(out, ',')
+		}
+		out = append(out, s[i])
+	}
+	return string(out)
+}
+
+func short(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 10_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	}
+	return thousands(n)
+}
+
+func ms(d time.Duration) string {
+	return fmt.Sprintf("%.1f ms", float64(d.Microseconds())/1000)
+}
+
+func bytesize(n int) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}

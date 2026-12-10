@@ -102,7 +102,12 @@ func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close fun
 		}
 		app := mk(gioTheme(st.theme, dk.assets.mono, dk.assets.bold), cancel)
 		defer app.Closed()
+		var wake <-chan struct{}
+		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
+			wake = wk.Wake()
+		}
 		err = gioapp.Run(ctx, win, gioapp.Options{
+			Wake:  wake,
 			Scale: float32(st.scale),
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")

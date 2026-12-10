@@ -1140,7 +1140,7 @@ var menuApps = []deskApp{
 	{"Notes", "Notes, saved as you type (notes)", inTerminal("notes")},
 	{"Micro", "Text editor on a scratch file in RAM (micro)", inTerminal("micro ram:scratch.txt")},
 	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
-	{"GoFar", "Browser: darianhickman.com (gofar)", inTerminal("gofar darianhickman.com")},
+	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
@@ -1159,6 +1159,16 @@ func menuApp(line string) *deskApp {
 		}
 	}
 	return nil
+}
+
+// openGoFar opens a GoFar window on target.
+func (dk *desktop) openGoFar(ctx context.Context, target string) {
+	err := openGoFarWindow(ctx, dk.env, target, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+		return dk.openGioApp(name, mk)
+	})
+	if err != nil {
+		_ = dk.m.SetOverlay(ctx, "GoFar", []string{"", "  " + err.Error()})
+	}
 }
 
 // openDoc opens the document changed last (a new one if there is none) in

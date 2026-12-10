@@ -6,6 +6,7 @@ package gofar
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -88,10 +90,47 @@ type Document struct {
 	Format string // e.g. "png", "jpeg", "webp", "pdf-1.7", "sqlite3"
 	Lines  []Line
 	Image  image.Image
+	Blocks *Block // an HTML page as boxes, MaxLayers deep (KindHTML)
+	Grid   *Grid  // a SQLite file's query (KindSQLite), nil if it could not be read
+	Size   int    // bytes read
+	// Scripts is what the page's JavaScript did (nil: it had none). Blocks
+	// and Lines show the page as its scripts left it.
+	Scripts *ScriptLog
 }
 
-// Open loads and parses a local file path, file:// URL, or http(s):// URL.
+// Open loads and parses a local file path, file:// URL, or http(s):// URL,
+// with its inline images.
 func Open(
+	ctx context.Context,
+	target string,
+	readLocal func(path string) ([]byte, error),
+	fetchHTTP func(ctx context.Context, u string) ([]byte, error),
+) (*Document, error) {
+	doc, err := OpenPage(ctx, target, readLocal, fetchHTTP)
+	if err != nil {
+		return nil, err
+	}
+	LoadImages(ctx, doc, readLocal, fetchHTTP, func(src string, img image.Image) {
+		for i := range doc.Lines {
+			if doc.Lines[i].ImageSrc == src {
+				doc.Lines[i].Image = img
+			}
+		}
+		if doc.Blocks != nil {
+			doc.Blocks.Walk(func(b *Block) {
+				if b.Kind == BlockImage && b.Src == src {
+					b.Image = img
+				}
+			})
+		}
+	})
+	return doc, nil
+}
+
+// OpenPage is Open without the inline images (LoadImages loads them). A
+// local target that isn't a file may be a Banquet URL into a SQLite file
+// (sample.db/telemetry/-temperature): then it reads that file.
+func OpenPage(
 	ctx context.Context,
 	target string,
 	readLocal func(path string) ([]byte, error),
@@ -110,65 +149,145 @@ func Open(
 			return nil, errors.New("gofar: network fetch unavailable")
 		}
 		raw, err = fetchHTTP(ctx, target)
-	case strings.HasPrefix(target, "file://"):
-		if readLocal == nil {
-			return nil, errors.New("gofar: local filesystem unavailable")
-		}
-		raw, err = readLocal(strings.TrimPrefix(target, "file://"))
 	default:
 		if readLocal == nil {
 			return nil, errors.New("gofar: local filesystem unavailable")
 		}
-		raw, err = readLocal(target)
+		path := strings.TrimPrefix(target, "file://")
+		raw, err = readLocal(path)
+		if err != nil {
+			if b, ok := ParseBanquet(path); ok && b.Dataset != path {
+				if data, derr := readLocal(b.Dataset); derr == nil {
+					raw, err = data, nil
+				}
+			}
+		}
 	}
 	if err != nil {
 		return nil, err
 	}
 	doc, err := DetectAndParse(target, raw)
-	if err != nil {
-		return nil, err
+	if err != nil || doc.Kind != KindHTML {
+		return doc, err
 	}
-	if doc.Kind == KindHTML && fetchHTTP != nil {
-		loadInlineImages(ctx, target, doc, fetchHTTP)
-	}
+	runPageScripts(ctx, doc, raw, readLocal, fetchHTTP)
 	return doc, nil
 }
 
-// loadInlineImages fetches and decodes up to 12 inline <img> elements for
-// graphical rendering, resolving relative URLs against baseTarget.
-func loadInlineImages(ctx context.Context, baseTarget string, doc *Document, fetchHTTP func(context.Context, string) ([]byte, error)) {
-	baseURL, err := url.Parse(baseTarget)
-	if err != nil || (baseURL.Scheme != "http" && baseURL.Scheme != "https") {
+// runPageScripts runs doc's scripts (script.go) and lays the page out
+// again from the DOM they leave.
+func runPageScripts(
+	ctx context.Context, doc *Document, raw []byte,
+	readLocal func(path string) ([]byte, error),
+	fetchHTTP func(ctx context.Context, u string) ([]byte, error),
+) {
+	root, err := html.Parse(bytes.NewReader(raw))
+	if err != nil {
 		return
 	}
-	const maxImages = 12
-	loaded := 0
-	for i := range doc.Lines {
-		if loaded >= maxImages || ctx.Err() != nil {
-			break
+	load := func(ctx context.Context, src string) ([]byte, error) {
+		return readResource(ctx, doc.Target, src, readLocal, fetchHTTP)
+	}
+	doc.Scripts = runScripts(ctx, root, doc.Target, load)
+	if doc.Scripts == nil {
+		return
+	}
+	doc.Blocks = BuildBlocks(root)
+	var b bytes.Buffer
+	if html.Render(&b, root) == nil {
+		if title, lines := parseHTML(b.Bytes()); len(lines) > 0 {
+			doc.Lines = lines
+			if title != "" {
+				doc.Title = title
+			}
 		}
-		src := doc.Lines[i].ImageSrc
-		if src == "" || strings.HasPrefix(src, "data:") {
-			continue
+	}
+}
+
+// maxImages is how many inline images a page loads.
+const maxImages = 48
+
+// LoadImages loads doc's inline images (<img>), in page order, and hands
+// each one that decodes to put with its src as written. Relative srcs
+// resolve against the page: a URL, or a local path through readLocal;
+// data: URLs decode in place. It returns when all are tried or ctx ends.
+func LoadImages(
+	ctx context.Context,
+	doc *Document,
+	readLocal func(path string) ([]byte, error),
+	fetchHTTP func(ctx context.Context, u string) ([]byte, error),
+	put func(src string, img image.Image),
+) {
+	if doc.Kind != KindHTML {
+		return
+	}
+	var srcs []string
+	seen := map[string]bool{}
+	add := func(src string) {
+		if src != "" && !seen[src] && len(srcs) < maxImages {
+			seen[src] = true
+			srcs = append(srcs, src)
 		}
-		ref, err := url.Parse(src)
-		if err != nil {
-			continue
+	}
+	if doc.Blocks != nil {
+		doc.Blocks.Walk(func(b *Block) {
+			if b.Kind == BlockImage {
+				add(b.Src)
+			}
+		})
+	}
+	for _, l := range doc.Lines {
+		add(l.ImageSrc)
+	}
+	for _, src := range srcs {
+		if ctx.Err() != nil {
+			return
 		}
-		resolved := baseURL.ResolveReference(ref).String()
-		ictx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		raw, err := fetchHTTP(ictx, resolved)
+		ictx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		raw, err := readResource(ictx, doc.Target, src, readLocal, fetchHTTP)
 		cancel()
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		img, _, err := image.Decode(bytes.NewReader(raw))
-		if err != nil {
-			continue
+		if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
+			put(src, img)
 		}
-		doc.Lines[i].Image = img
-		loaded++
 	}
+}
+
+// readResource reads src, a resource of the page at base.
+func readResource(
+	ctx context.Context, base, src string,
+	readLocal func(string) ([]byte, error),
+	fetchHTTP func(context.Context, string) ([]byte, error),
+) ([]byte, error) {
+	if strings.HasPrefix(src, "data:") {
+		return decodeDataURL(src)
+	}
+	u := ResolveHref(base, src)
+	switch {
+	case strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://"):
+		if fetchHTTP == nil {
+			return nil, errors.New("no network")
+		}
+		return fetchHTTP(ctx, u)
+	case readLocal != nil:
+		return readLocal(strings.TrimPrefix(u, "file://"))
+	}
+	return nil, errors.New("no file system")
+}
+
+func decodeDataURL(s string) ([]byte, error) {
+	meta, data, ok := strings.Cut(strings.TrimPrefix(s, "data:"), ",")
+	if !ok {
+		return nil, errors.New("bad data URL")
+	}
+	if strings.HasSuffix(meta, ";base64") {
+		clean := strings.Join(strings.Fields(data), "")
+		return base64.RawStdEncoding.DecodeString(strings.TrimRight(clean, "="))
+	}
+	u, err := url.PathUnescape(data)
+	return []byte(u), err
 }
 
 // DetectAndParse inspects raw bytes (and filename hints) and parses the content
@@ -208,13 +327,18 @@ func DetectAndParse(target string, data []byte) (*Document, error) {
 		if title == "" {
 			title = target
 		}
-		return &Document{
+		doc := &Document{
 			Target: target,
 			Title:  title,
 			Kind:   KindHTML,
 			Format: "html5",
 			Lines:  lines,
-		}, nil
+			Size:   len(data),
+		}
+		if root, err := html.Parse(bytes.NewReader(data)); err == nil {
+			doc.Blocks = BuildBlocks(root)
+		}
+		return doc, nil
 	}
 
 	// 5. Markdown (.md, .markdown).
@@ -260,17 +384,30 @@ func parseSQLite(target string, data []byte) *Document {
 	case 3:
 		enc = "UTF-16be"
 	}
-	return &Document{
+	doc := &Document{
 		Target: target,
 		Title:  fmt.Sprintf("%s (SQLite3)", target),
 		Kind:   KindSQLite,
 		Format: "sqlite3",
+		Size:   len(data),
 		Lines: []Line{
 			{Text: fmt.Sprintf("SQLite3 Database: %s", target), Heading: true},
 			{Text: fmt.Sprintf("Page size: %d bytes | Pages: %d | Encoding: %s", pageSize, pageCount, enc)},
 			{Text: fmt.Sprintf("Total size: %d bytes", len(data))},
 		},
 	}
+	b, ok := ParseBanquet(strings.TrimPrefix(target, "file://"))
+	if !ok {
+		b = Banquet{Dataset: target}
+	}
+	g, err := QuerySQLite(data, b)
+	if err != nil {
+		doc.Lines = append(doc.Lines, Line{Text: "Could not read it: " + err.Error()})
+		return doc
+	}
+	doc.Grid = g
+	doc.Title = g.Banquet.String()
+	return doc
 }
 
 func parsePDF(target string, data []byte) *Document {
@@ -790,7 +927,7 @@ func renderLinesDisplay(
 		if navigate == nil || href == "" {
 			return
 		}
-		target := resolveHref(doc.Target, href)
+		target := ResolveHref(doc.Target, href)
 		statusMsg = "Loading " + target + " ..."
 		_ = draw()
 		nextDoc, err := navigate(ctx, target)
@@ -920,9 +1057,22 @@ func renderLinesDisplay(
 	}
 }
 
-func resolveHref(baseTarget, href string) string {
+// ResolveHref resolves href, a link on the page at baseTarget (a URL or a
+// local path).
+func ResolveHref(baseTarget, href string) string {
 	if strings.HasPrefix(href, "http://") || strings.HasPrefix(href, "https://") || strings.HasPrefix(href, "file://") {
 		return href
+	}
+	if !strings.Contains(baseTarget, "://") {
+		// A local page: a path on a volume ("ram:site/index.html") or the host.
+		href, _, _ = strings.Cut(href, "#")
+		switch {
+		case href == "":
+			return baseTarget
+		case strings.HasPrefix(href, "/") || strings.Contains(href, ":"):
+			return href
+		}
+		return pathpkg.Join(pathpkg.Dir(baseTarget), href)
 	}
 	baseURL, err := url.Parse(baseTarget)
 	if err != nil {
