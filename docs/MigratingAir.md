@@ -19,7 +19,7 @@
 |---|---|
 | **Zero external dependencies** | `air` is not in `go.mod`; `hotLoop` uses only the Go standard library (`io/fs`, `os/exec`, `path/filepath`). |
 | **Cross-platform & Windows-ready** | Works identically on Windows 11, macOS, and Linux without `.air*.toml` shell-script differences (`cmd` vs `sh`). |
-| **Understands `godev` targets natively** | Can call `r.With().Do("parallels")` or `r.With().Do("winapp")` directly, including starting `clipd` or `godeep` subcommands. |
+| **Understands `godev` targets natively** | Can call `r.With().Do("parallels")` or `r.With().Do("win11")` directly, including starting `clipd` or `godeep` subcommands. |
 | **Multi-language friendly (`Go` + `C#`)** | Can watch `windows-app/src` (`.cs`, `.xaml`, `.csproj`) and restart only `GoDeepUI.exe` while `godeep.exe --tray` stays alive in the system tray. |
 | **No `fsnotify` / `inotify` watcher limits** | Polling avoids OS file-watcher handle exhaustion and Windows directory-locking issues during `dotnet` / `go` builds. |
 

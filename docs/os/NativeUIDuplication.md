@@ -207,7 +207,7 @@ The same easy path in every app, served by Go:
 
 **Not tested:**
 
-- **Windows:** the WPF changes have not been built: no .NET SDK on this Mac. Needs `godev winapp` on Windows.
+- **Windows:** the WPF changes have not been built: no .NET SDK on this Mac. Needs `godev win11` on Windows.
 - **Omarchy:** the Qt changes have not been built: no Qt here. Needs a `qmake6 && make` build and `tests/godeep_ui_tests` (new: `focusBlocksAPastedList`, `focusIsAPage`) on Omarchy.
 
 ## 6. Options, ranked by payoff and cost

@@ -28,8 +28,8 @@ bin/install    # makepkg -fsi: godeep + godeep-ui in /usr/bin, "GoDeep" in the l
 build/godeep-ui --page shell   # try it from the checkout
 ```
 
-From the repository root the same steps are `godev linuxapp`,
-`godev linuxapp-test`, `godev linuxapp-install` and `godev linuxapp-run`.
+From the repository root the same steps are `godev linux`,
+`godev linux-test`, `godev linux-install` and `godev linux-run`.
 
 ## Using it
 

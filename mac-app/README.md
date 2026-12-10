@@ -20,8 +20,8 @@ bin/test             # REPEAT=50, UNIT=1
 bin/shots            # every page rendered against a private daemon → build/shots/
 ```
 
-From the repo root: `make macui`, `make macui-run`, `make macui-test`,
-`make macui-shots`. Design and status: [`docs/mac/TargetMacUI.md`](../docs/mac/TargetMacUI.md).
+From the repo root: `make macos`, `make macos-run`, `make macos-test`,
+`make macos-shots`. Design and status: [`docs/mac/TargetMacUI.md`](../docs/mac/TargetMacUI.md).
 
 | Key | Does |
 |---|---|

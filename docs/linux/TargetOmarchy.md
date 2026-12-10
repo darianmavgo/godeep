@@ -37,7 +37,7 @@ godeep-ui (Qt Quick, linux-app/)                 godeep --tray (Go)
 ## Use it
 
 ```sh
-godev linuxapp-install     # or: linux-app/bin/install
+godev linux-install     # or: linux-app/bin/install
 ```
 
 Then open **GoDeep** from the launcher. The window starts the daemon the first

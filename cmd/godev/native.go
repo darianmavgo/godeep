@@ -182,7 +182,7 @@ func installNativeSelfHosted(r *Run, debug bool) error {
 			if u := m1n1boot.PartUUIDFromSpec(spec); u != "" {
 				base, partUUID = b, u
 				if idx := bytes.LastIndex(b[:off], []byte("chosen.bootargs=")); idx >= 0 {
-					rest := b[idx+len("chosen.bootargs="):off]
+					rest := b[idx+len("chosen.bootargs=") : off]
 					if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
 						prevArgs = string(rest[:nl])
 					}

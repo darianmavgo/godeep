@@ -101,14 +101,14 @@ On Windows 11, GoDeep splits cleanly into **two binaries** communicating over a 
 
 ```powershell
 # Build both bin/windows-<arch>/godeep.exe and bin/windows-<arch>/GoDeepUI.exe:
-go run ./cmd/godeep godev winapp
+go run ./cmd/godeep godev win11
 # (or: go generate ./cmd/godeep)
 
 # Install to %LOCALAPPDATA%\Programs\GoDeep and add "GoDeep" to Windows Start Menu / Search:
-go run ./cmd/godeep godev winapp-install
+go run ./cmd/godeep godev win11-install
 
 # Hot-reload both godeep.exe --tray (Go) and GoDeepUI.exe (C# Debug build):
-go run ./cmd/godeep godev winapp-hot
+go run ./cmd/godeep godev win11-hot
 ```
 
 Closing `GoDeepUI.exe` leaves `godeep.exe` running in the System Tray; left-clicking the tray icon (or launching **GoDeep** again from Windows Search) reopens or focuses the native UI, and right-clicking the tray icon → **Quit GoDeep** performs a clean kernel shutdown.

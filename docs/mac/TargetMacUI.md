@@ -72,10 +72,10 @@ open as tables), Devices, IPC Ports, Volumes, Features, Focus.
 ## Build, test, run
 
 ```sh
-make macui          # mac-app/build/GoDeep.app (release), godeep inside it
-make macui-run      # build and open it
-make macui-test     # go test -race board/hosted + pkg/hostipc, then GoDeepKit's checks
-make macui-shots    # every page rendered from the live app into mac-app/build/shots/
+make macos          # mac-app/build/GoDeep.app (release), godeep inside it
+make macos-run      # build and open it
+make macos-test     # go test -race board/hosted + pkg/hostipc, then GoDeepKit's checks
+make macos-shots    # every page rendered from the live app into mac-app/build/shots/
 ```
 
 Inside `mac-app/`: `bin/build`, `bin/run [--page sql]`, `bin/test` (`UNIT=1`,

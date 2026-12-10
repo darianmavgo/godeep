@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-106 capabilities of 72 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+107 capabilities of 72 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -51,6 +51,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| native app targets | 2026-12-10 06:24 |  |  | make linux, make macos and make win11 (with -run, -test, -install, -hot, -shots) replace linuxapp, macui and winapp. linux-run and macos-run first stop an older godeep --tray over its control socket (daemon.shutdown), so the app starts the build just made. make linux and make linux-test (17/17) pass on Omarchy, and stopDaemon was checked against a private daemon. macos and win11 are not built here: no Swift or .NET on Omarchy. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 
 ## `drivers/apple/acio`

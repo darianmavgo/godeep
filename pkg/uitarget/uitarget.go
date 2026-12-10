@@ -92,7 +92,7 @@ func Defaults() map[string]Field {
 		"ui_app":     byOS("GoDeepUI.exe", "godeep-ui", "GoDeep.app", "GoDeep.app"),
 		"ui_toolkit": byOS("WPF (.NET 9)", "Qt Quick 6", "AppKit + SwiftUI", "SwiftUI (iOS 17+)"),
 		"ui_source":  byOS("windows-app/", "linux-app/", "mac-app/", "ios-app/"),
-		"ui_build":   byOS("godev winapp", "godev linuxapp", "godev macui", "godev ios"),
+		"ui_build":   byOS("godev win11", "godev linux", "godev macos", "godev ios"),
 		"ui_install": byOS(`%LOCALAPPDATA%\Programs\GoDeep`, "/usr/bin (makepkg)", "/Applications", "Xcode / TestFlight"),
 
 		// The daemon the app starts: where to find it, how to run it.
