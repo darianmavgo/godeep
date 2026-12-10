@@ -190,7 +190,7 @@ func init() {
 	})
 
 	add("kernel", "bin/godeep-arm64/godeep-$BOARD.elf (GOOS=godeep GOARCH=arm64)", func(r *Run, _ []string) error {
-		if err := r.Need("keys", "goroot.zip"); err != nil {
+		if err := r.Need("keys", "secrets", "goroot.zip"); err != nil {
 			return err
 		}
 		if r.V("BOARD") == "applem1" && !r.On("NOFW") {

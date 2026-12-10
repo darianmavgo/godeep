@@ -630,6 +630,14 @@ var migrations = []string{
 		created     TEXT NOT NULL,
 		updated     TEXT NOT NULL
 	)`,
+	// secrets (secrets.go): API keys and tokens by environment variable
+	// name; the view never shows a value.
+	`CREATE VIEW IF NOT EXISTS secrets AS
+		SELECT key AS name,
+			json_extract(value, '$.source') AS source,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'secrets'`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

@@ -47,6 +47,8 @@ go.work.sum
 # sshd development keys (make keys); only the README is tracked
 /apps/sshd/keys/*
 !/apps/sshd/keys/README.md
+/apps/sh/secrets/*
+!/apps/sh/secrets/README.md
 # Standard library sources packed for the in-kernel go command (make kernel).
 /apps/gocmd/goroot.zip
 # Apple Wi-Fi firmware, copied from macOS by make wififw (never committed).
