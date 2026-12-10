@@ -16,13 +16,18 @@
 #include "viewhost.h"
 
 int main(int argc, char *argv[]) {
+    // The app id, set before the application exists: Qt gives it to the
+    // desktop portal (host Registry) and to Wayland as the window's app id,
+    // so Hyprland and the launcher match the window to godeep.desktop and
+    // its icon, and the tray can find it to raise it. Set any later, Qt's
+    // first portal call (the theme's Settings.ReadAll) can come before the
+    // registration, and the portal refuses it ("Connection already
+    // associated with an application ID").
+    QGuiApplication::setDesktopFileName("godeep");
     QGuiApplication app(argc, argv);
     app.setApplicationName("godeep-ui");
     app.setApplicationVersion("0.1.0");
 
-    // The Wayland app id, so Hyprland and the launcher match the window to
-    // godeep.desktop and its icon, and the tray can find it to raise it.
-    app.setDesktopFileName("godeep");
     app.setWindowIcon(QIcon::fromTheme("godeep"));
 
     QCommandLineParser parser;

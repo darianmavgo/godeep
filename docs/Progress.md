@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-108 capabilities of 72 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+109 capabilities of 72 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -422,6 +422,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| native window |  |  |  | Fixed the qt.qpa.services warning 'Failed to register with host portal: Connection already associated with an application ID': setDesktopFileName now comes before QGuiApplication is built, so Qt registers the app id with the portal before its theme's first portal call (Settings.ReadAll). Seen with dbus-monitor on Omarchy: Register is now the first portal call. |
 | window | 2026-12-10 06:09 | n/a | n/a | The window has Files, Devices, a vitals strip and per-process goroutines. Pages are hub, shell, files, procs, devices, logs, focus. linux-app/bin/test: 17 passed against a real private-runtime daemon, including a volume click and back. godeep-ui is open on this Omarchy session. Monospace is an installed face (JetBrains Mono). |
 
 ## `net/netstack`
