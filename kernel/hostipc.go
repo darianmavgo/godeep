@@ -1084,9 +1084,10 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (*hostipc.FocusStatusR
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
 		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
 	}
-	if hf, err := focus.PlanHostsStore(ctx, st, pol); err == nil {
-		res.HostsInSync = &hf.InSync
-	}
+	// The whole computer: the hosts file and what godeep last applied as
+	// an administrator (focus.action apply).
+	inSync := focus.SystemInSync(ctx, st, pol, now)
+	res.HostsInSync = &inSync
 	return res, nil
 }
 
@@ -1164,6 +1165,21 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 		if err := focus.End(ctx, st, now); err != nil {
 			return nil, err
 		}
+	case "apply":
+		// The rest of the computer (system browsers, other apps): godeep
+		// writes the hosts file and the firewall as an administrator, one
+		// prompt, and leaves a root timer that undoes both at the end.
+		a, aerr := focus.ApplySystem(ctx, st)
+		res, err := s.focusStatus(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if aerr != nil {
+			res.SyncNote = aerr.Error()
+		} else {
+			res.SyncNote = a.Line()
+		}
+		return res, nil
 	default:
 		return nil, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
@@ -1181,9 +1197,8 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 			res.SyncNote = msg
 		}
 		res.HostNote = focus.HostNoteStore(ctx, st)
-		if hf, herr := focus.PlanHostsStore(ctx, st, pol); herr == nil {
-			res.HostsInSync = &hf.InSync
-		}
+		inSync := focus.SystemInSync(ctx, st, pol, now)
+		res.HostsInSync = &inSync
 	}
 	res.Changed, res.Rejected = changed, rejected
 	return res, nil

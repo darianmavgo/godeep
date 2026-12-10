@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-100 capabilities of 67 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+101 capabilities of 68 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+
+## `apps/focus`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| system apply in godeep | 2026-12-10 04:19 |  |  | godeep now applies a block to the whole computer itself: ApplySystem writes a RootPlan, elevates its own binary (macOS osascript admin dialog, Windows UAC, Linux pkexec/sudo -n) as 'godeep focus-root apply', which re-checks it as root (CheckRootPlan: public addresses only, hosts changes only inside godeep's section), writes hosts + pf (macOS) / Defender Firewall group 'GoDeep Focus' (Windows), and leaves 'godeep focus-root end' (root process / SYSTEM task) to undo both at the block's end. Applied record moved from UserDefaults/focus-applied.txt into godeep.db (focus.session applied). focus.action apply in hostipc; Mac HostsAdmin/FocusFirewall/HostsFile and Windows Focus/*.cs deleted. Host tests: CheckAddrs, HostsRefusal, CheckRootPlan, FirewallChunks (race x50). Not run on a real macOS/Windows/Linux root yet, and Swift/C# not compiled here: needs make macui + check-focus on the Mac, a Windows build, and a Linux run of focus.action apply. Linux has no firewall half (nftables not written). |
 
 ## `apps/initd`
 

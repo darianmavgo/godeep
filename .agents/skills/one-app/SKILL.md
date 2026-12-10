@@ -84,14 +84,8 @@ file paths, sidebar and command/shell histories (now in memory only);
 Still open, needing a decision because removing them loses a feature until
 godeep does it:
 
-- **Focus "apply to the whole computer"** is planned in Go
-  (`apps/focus` `PlanHosts`, `PlanFirewall`) but carried out with logic of
-  its own in the UIs: `mac-app` `HostsAdmin.swift`,
-  `GoDeepKit/FocusFirewall.swift`, `GoDeepKit/HostsFile.swift`, the
-  `focus.applied` UserDefaults stamp in `AppModel.swift`; `windows-app`
-  `Focus/HostsAdmin.cs`, `Focus/HostsFile.cs`, `Focus/FocusFirewall.cs`,
-  `focus-applied.txt` (`AppModel.cs`). Target: godeep applies it
-  (`apps/focus` elevation exists for Linux and macOS, not Windows) and the
-  UI only shows the result.
+- ~~Focus "apply to the whole computer"~~ moved into godeep 2026-12-10
+  (`apps/focus` `system.go`, `root_*.go`; `godeep focus-root`); the Mac and
+  Windows copies are deleted and the UIs call `focus.action apply`.
 - The duplicated logic listed in `docs/os/NativeUIDuplication.md`
   (escape cleaning, completion, page lists, presets and snippets, DTOs).

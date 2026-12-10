@@ -12,6 +12,7 @@ import (
 	"os"
 	"strconv"
 
+	"godeep/apps/focus"
 	"godeep/board/hosted"
 	"godeep/cmd/godev"
 	"godeep/cmd/gofar"
@@ -42,6 +43,7 @@ import (
 
 var subcommands = map[string]func(){
 	"godev":         godev.Main,
+	"focus-root":    focus.RootMain, // a focus block's administrator side (apps/focus root.go)
 	"gofar":         gofar.Main,
 	"gotable":       gotable.Main,
 	"agxlayout":     agxlayout.Main,

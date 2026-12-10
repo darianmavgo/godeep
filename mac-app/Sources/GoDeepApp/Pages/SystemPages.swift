@@ -399,9 +399,9 @@ struct FocusPage: View {
                 var st = try await client.call("focus.action", p, as: FocusStatusResult.self)
                 let verbs = ["block": "Blocked", "unblock": "Unblocked", "allow": "Allowed", "unallow": "Removed from allow list", "start": "Started", "stop": "Stopped"]
                 var parts: [String] = []
-                if !app.systemInSync(st) {
-                    // The daemon couldn't write /etc/hosts (no prompt from
-                    // a daemon): ask macOS for Touch ID or the password.
+                if !(st.hosts_in_sync ?? true) {
+                    // The rest of the Mac doesn't match yet: godeep asks
+                    // macOS for an administrator and applies it.
                     st.sync_note = nil
                     if let r = await app.applySystemHosts() {
                         if r.ok { parts.append(r.message) } else { error = r.message }
@@ -434,7 +434,7 @@ struct FocusPage: View {
     private func load(_ g: GridModel) async {
         do {
             status = try await client.call("focus.status", as: FocusStatusResult.self)
-            app.hostsInSync = status.map(app.systemInSync) ?? true
+            app.hostsInSync = status?.hosts_in_sync ?? true
             fill(g)
         } catch { g.setError(error) }
     }

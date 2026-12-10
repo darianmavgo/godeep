@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.Json;
 using System.Windows;
 using GoDeep.UI.Bootstrap;
-using GoDeep.UI.Focus;
 using GoDeep.UI.Ipc;
 using GoDeep.UI.Models;
 
@@ -636,75 +635,13 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         _ => null,
     };
 
-    // ==================== FOCUS SYNC & WINDOWS UAC ====================
+    // ==================== FOCUS: THE WHOLE PC ====================
+    // godeep decides and does it all (apps/focus system.go, root_windows.go):
+    // the hosts file, Windows Defender Firewall rules, the UAC prompt, and
+    // the SYSTEM task that undoes them when the block ends. This window only
+    // shows focus.status's hosts_in_sync and asks with focus.action apply.
 
-    private static string FocusAppliedStampPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GoDeep", "focus-applied.txt");
-
-    private static string ReadAppliedStamp()
-    {
-        try
-        {
-            return File.Exists(FocusAppliedStampPath) ? File.ReadAllText(FocusAppliedStampPath).Trim() : "";
-        }
-        catch
-        {
-            return "";
-        }
-    }
-
-    private static void WriteAppliedStamp(string stamp)
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(FocusAppliedStampPath);
-            if (!string.IsNullOrWhiteSpace(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            File.WriteAllText(FocusAppliedStampPath, stamp);
-        }
-        catch
-        {
-            // Best-effort local stamp persistence.
-        }
-    }
-
-    public static string ComputeAppliedStamp(FocusStatusResult fs)
-    {
-        string endsAt = fs.EndsAt ?? "";
-        string blocked = string.Join(",", (fs.BlockedHosts ?? []).OrderBy(s => s, StringComparer.Ordinal));
-        string allowed = string.Join(",", (fs.AllowedHosts ?? []).OrderBy(s => s, StringComparer.Ordinal));
-        return $"{endsAt}|{blocked}|{allowed}";
-    }
-
-    /// <summary>
-    /// Whether Windows (hosts file and Defender Firewall) already holds the block
-    /// godeep wants. Like mac-app's systemInSync, this compares a stamp of the block
-    /// that was last applied (end time and site lists) rather than re-resolving DNS:
-    /// CDN-hosted sites rotate addresses, so a fresh lookup nearly always turns up one
-    /// the firewall doesn't list yet, which made every approval ask for another.
-    /// </summary>
-    public static bool CheckSystemInSync(FocusStatusResult fs)
-    {
-        if (fs.HostsInSync == false)
-        {
-            return false;
-        }
-        FirewallStatus fw = FocusFirewall.QueryStatus();
-        if (!fs.Active)
-        {
-            return fw.RuleCount == 0;
-        }
-        bool needsFirewall = (fs.BlockedHosts ?? []).Any(h =>
-            IPAddress.TryParse(h, out _) || !FocusFirewall.FirewallExempt(h));
-        if (!needsFirewall)
-        {
-            return true;
-        }
-        return fw.RuleCount > 0
-            && string.Equals(ReadAppliedStamp(), ComputeAppliedStamp(fs), StringComparison.Ordinal);
-    }
+    public static bool CheckSystemInSync(FocusStatusResult fs) => fs.HostsInSync != false;
 
     public void UpdateFocusStatusSnapshot(FocusStatusResult fs)
     {
@@ -736,50 +673,9 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
         _applyingSystemHosts = true;
         try
         {
-            var st = await Client.CallAsync<FocusStatusResult>("focus.status");
-            if (CheckSystemInSync(st))
-            {
-                UpdateFocusStatusSnapshot(st);
-                return null;
-            }
-            // Resolves the blocked sites' addresses: only worth doing when applying.
-            var hf = await Client.CallAsync<FocusHostsResult>("focus.hosts");
-            if (!string.Equals(Path.GetFullPath(hf.Path), Path.GetFullPath(HostsFile.Path), StringComparison.OrdinalIgnoreCase))
-            {
-                return ($"godeep asked to write {hf.Path}, not {HostsFile.Path}", false);
-            }
-
-            DateTimeOffset? endsAt = null;
-            if (!string.IsNullOrWhiteSpace(hf.EndsAt)
-                && DateTimeOffset.TryParse(hf.EndsAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsedEnd))
-            {
-                endsAt = parsedEnd;
-            }
-            else if (st.Active)
-            {
-                endsAt = DateTimeOffset.UtcNow.AddSeconds(Math.Max(1, st.RemainingSec));
-            }
-
-            AppliedResult applied = await HostsAdmin.ApplyAsync(hf, st.Active ? endsAt : null);
-            WriteAppliedStamp(st.Active ? ComputeAppliedStamp(st) : "");
-            await RefreshFocusSyncStateAsync();
-
-            if (!st.Active || (applied.Names == 0 && applied.Addrs == 0))
-            {
-                return ("Block ended for the whole PC: hosts cleared and Windows Firewall rules removed", true);
-            }
-
-            string msg = $"Blocked in all Windows apps: {applied.Addrs} addresses in Windows Firewall ({applied.RuleCount} rules), {applied.Names} names in hosts";
-            var exemptShown = applied.Exempt.Where(e => !e.StartsWith("www.", StringComparison.OrdinalIgnoreCase)).ToList();
-            if (exemptShown.Count > 0)
-            {
-                msg += $" · {string.Join(", ", exemptShown)} hosts-only (shares Google's servers)";
-            }
-            if (!applied.FirewallEnabled)
-            {
-                msg += " (warning: Windows Defender Firewall is disabled on the active network profile)";
-            }
-            return (msg, true);
+            var st = await Client.CallAsync<FocusStatusResult>("focus.action", new FocusActionParams { Action = "apply" });
+            UpdateFocusStatusSnapshot(st);
+            return string.IsNullOrWhiteSpace(st.SyncNote) ? null : (st.SyncNote!, SystemInSync);
         }
         catch (Exception ex)
         {

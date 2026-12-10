@@ -88,8 +88,8 @@ func FirewallAddrs(p Policy, resolved []netip.Addr) []string {
 
 // PFRules is the anchor's text for addrs: one table and one rule.
 // "block return" answers at once (a TCP reset, ICMP unreachable) so a
-// browser fails fast instead of hanging. GoDeep.app builds the same text
-// itself from addresses it has checked (FocusFirewall.rules).
+// browser fails fast instead of hanging. The elevated side (root_darwin.go)
+// loads it from addresses it has checked (CheckAddrs).
 func PFRules(addrs []string) string {
 	if len(addrs) == 0 {
 		return ""

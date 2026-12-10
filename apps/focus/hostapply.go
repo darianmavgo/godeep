@@ -98,8 +98,8 @@ func hostNoteAt(path string) string {
 }
 
 // HostsFile is what the system hosts file should hold for a policy:
-// a desktop app that can ask for an administrator (GoDeep.app: Touch ID
-// or the password) writes Want to Path when InSync is false.
+// ApplySystem (system.go) has it written, as an administrator, when
+// InSync is false.
 type HostsFile struct {
 	Path   string
 	Want   string
@@ -138,9 +138,9 @@ func planHostsAt(p Policy, path string) (HostsFile, error) {
 // PlanFirewall resolves the policy's blocked names, as SelfControl does
 // when a block starts, and returns the
 // addresses the host firewall should refuse and the names kept out (FirewallExempt).
-// Supported on macOS (GoDeep.app loads it into PFAnchor) and Windows (GoDeepUI.exe
-// loads it into Windows Defender Firewall); elsewhere the hosts file holds and
-// this returns nothing.
+// Supported on macOS (pf, PFAnchor) and Windows (Windows Defender Firewall),
+// both loaded by godeep's own elevated side (root_*.go); elsewhere the
+// hosts file holds and this returns nothing.
 func PlanFirewall(ctx context.Context, p Policy) (addrs, exempt []string) {
 	if (runtime.GOOS != "darwin" && runtime.GOOS != "windows") || !p.Active {
 		return nil, nil
