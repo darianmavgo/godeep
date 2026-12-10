@@ -61,7 +61,8 @@ native windows are views onto it.
    + `GoDeepKit/ViewDoc.swift`) over `ui.view` (the document once, then
    patches to components by id: objectName, x:Name, `.id("…")`) and
    `ui.input` (id, event, value). The view's `Input` decides what a click
-   means. Focus is the first; never add page logic to a host.
+   means. Focus is the first; never add page logic to a host
+   (`docs/os/NativeViews.md`).
 7. **Only godeep opens godeep.db** (and kernel.db, its live tables): the
    daemon and its own subcommands (`godev`, `focus-root`, …). A UI, a
    script or another tool goes through `pkg/hostipc` or a shell command.
