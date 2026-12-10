@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-112 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+113 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -59,6 +59,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| make toolchain (GOROOT and godeep source on GODEEPDATA) | 2026-12-10 10:14 |  |  | make toolchain writes GODEEPDATA:/go/root (fork src, 88 MB) and go/godeep (both kernels' sources, vendored modules, overlay applied, 59 MB); secrets.json written as {}. Written to this Mac's GODEEPDATA from Omarchy (4 s; a second run writes nothing). Host: both kernels built from a copy of the tree with an empty module cache and GOPROXY=off. In godeep, go uses /mnt/GODEEPDATA/go/root as GOROOT when present. Not tested against real Parallels or Mac: no build from inside godeep yet; Parallels' data disk (128 MiB) is too small. |
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 

@@ -162,13 +162,22 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		mounted, undo := mountVolumes(ctx, ns)
 		defer undo()
 		args = volumeArgs(args, func(vol string) bool { return mounted[vol] })
+		// make toolchain's GOROOT on GODEEPDATA: the whole standard
+		// library, for this command (GOROOT set by the caller wins).
+		if mounted["GODEEPDATA"] && os.Getenv("GOROOT") == "" {
+			if _, err := os.Stat(diskGOROOT + "/VERSION"); err == nil {
+				os.Setenv("GOROOT", diskGOROOT)
+				defer os.Unsetenv("GOROOT")
+			}
+		}
 	}
+	diskRoot := os.Getenv("GOROOT") == diskGOROOT
 
 	// The go command stats GOROOT before it will do anything else.
 	// The directory is empty until a source tree is mounted there.
 	_ = syscall.Mkdir("/goroot", 0o755)
 	_ = syscall.Mkdir("/goroot/src", 0o755)
-	if needsStdlib(args) {
+	if !diskRoot && needsStdlib(args) {
 		if p.Stdout != nil && !stdlibReady {
 			fmt.Fprintf(p.Stdout, "go: unpacking GOROOT\n")
 		}
@@ -223,6 +232,9 @@ func toolRunner(ctx context.Context, p *proc.Proc) func(name, dir string, env, a
 		return err
 	}
 }
+
+// diskGOROOT is where make toolchain puts GOROOT (GODEEPDATA:/go/root).
+const diskGOROOT = mountDir + "/GODEEPDATA/go/root"
 
 // mountVolumes mounts each of ns's volumes at /mnt/NAME in the Go runtime's
 // file system, which package os (and so the go command) uses. undo

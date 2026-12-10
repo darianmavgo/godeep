@@ -1,0 +1,393 @@
+package godev
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// make toolchain: what the go command in the kernel needs to build godeep
+// itself, written as a directory tree onto GODEEPDATA (docs/tooling/Toolchain.md):
+//
+//	go/root    GOROOT: the godeep Go fork's src (no tests, no testdata),
+//	           pkg/include, VERSION, go.env
+//	go/godeep  the godeep module: every file go build reads for either
+//	           kernel (virt, applem1), its modules in vendor/ with
+//	           vendor/modules.txt, and the overlay files (tsnetOverlay)
+//	           written in place, so it builds offline with -mod=vendor
+//
+// Only files that changed are written, and files no longer part of the
+// tree are removed.
+
+func init() {
+	add("toolchain", "the Go source tree and godeep's own source, with its modules, onto GODEEPDATA (go/root, go/godeep; TOOLCHAIN_DIR): what the go command in the kernel builds godeep from", func(r *Run, _ []string) error {
+		if err := r.Need("keys", "goroot.zip"); err != nil {
+			return err
+		}
+		dest := r.V("TOOLCHAIN_DIR")
+		if dest == "" {
+			return errors.New("toolchain: GODEEPDATA is not mounted here; set TOOLCHAIN_DIR (or GODEEPDATA_MNT)")
+		}
+		root, err := r.gorootTree()
+		if err != nil {
+			return err
+		}
+		mod, err := r.moduleTree()
+		if err != nil {
+			return err
+		}
+		for _, t := range []struct {
+			name  string
+			files map[string]treeFile
+		}{{"root", root}, {"godeep", mod}} {
+			dir := filepath.Join(dest, t.name)
+			st, err := syncTree(dir, t.files)
+			if err != nil {
+				return fmt.Errorf("toolchain: %s: %w", dir, err)
+			}
+			fmt.Fprintf(os.Stderr, "toolchain: %s: %d files, %d MB; %d written, %d removed\n",
+				dir, len(t.files), (st.bytes+1<<20-1)>>20, st.written, st.removed)
+		}
+		return nil
+	})
+}
+
+// toolchainDir is TOOLCHAIN_DIR's default: go/ on GODEEPDATA when it is
+// mounted here (at GODEEPDATA_MNT, or Omarchy's /mnt/godeepdata).
+func toolchainDir(r *Run) string {
+	mnt, from := r.vars.lookup(r, "GODEEPDATA_MNT")
+	places := []string{mnt}
+	if from == "default" {
+		places = append(places, "/mnt/godeepdata")
+	}
+	for _, m := range places {
+		if fi, err := os.Stat(filepath.Join(m, "godeep")); m != "" && err == nil && fi.IsDir() {
+			return filepath.Join(m, "go")
+		}
+	}
+	return ""
+}
+
+// A treeFile is one file of a tree: a file on this host, or data.
+type treeFile struct {
+	src  string
+	data []byte
+}
+
+// gorootTree is GOROOT for the kernel's go command.
+func (r *Run) gorootTree() (map[string]treeFile, error) {
+	goroot := r.V("GODEEP_GO_SRC")
+	files := map[string]treeFile{}
+	for _, f := range []string{"VERSION", "go.env"} {
+		files[f] = treeFile{src: filepath.Join(goroot, f)}
+	}
+	for _, sub := range []string{"src", "pkg/include"} {
+		base := filepath.Join(goroot, filepath.FromSlash(sub))
+		err := filepath.WalkDir(base, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			name := d.Name()
+			if d.IsDir() {
+				if name == "testdata" || p != base && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")) {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !d.Type().IsRegular() || strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, ".") {
+				return nil
+			}
+			rel, _ := filepath.Rel(goroot, p)
+			files[filepath.ToSlash(rel)] = treeFile{src: p}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// listPkg is what moduleTree reads of go list -json.
+type listPkg struct {
+	Dir, ImportPath string
+	Standard        bool
+	Module          *struct {
+		Path string
+		Main bool
+	}
+	GoFiles, CgoFiles, SFiles, HFiles, EmbedFiles []string
+	IgnoredGoFiles, IgnoredOtherFiles             []string
+	Error                                         *struct{ Err string }
+}
+
+// moduleTree is the godeep module as the kernel builds read it.
+func (r *Run) moduleTree() (map[string]treeFile, error) {
+	overlay, cleanup, err := r.tsnetOverlay()
+	if err != nil {
+		return nil, err
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+	replace := map[string]string{} // file as go list names it -> its stand-in
+	if overlay != "" {
+		b, err := os.ReadFile(overlay)
+		if err != nil {
+			return nil, err
+		}
+		var o struct{ Replace map[string]string }
+		if err := json.Unmarshal(b, &o); err != nil {
+			return nil, err
+		}
+		replace = o.Replace
+	}
+	files := map[string]treeFile{}
+	for _, tags := range []string{"tamago", boards["applem1"].tags + ",tamago"} {
+		args := []string{"list", "-deps", "-json", "-tags", tags}
+		if overlay != "" {
+			args = append(args, "-overlay", overlay)
+		}
+		args = append(args, "./cmd/godeep")
+		pkgs, err := r.goList(args)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range pkgs {
+			if p.Standard {
+				continue
+			}
+			if p.Error != nil {
+				return nil, fmt.Errorf("go list %s: %s", p.ImportPath, p.Error.Err)
+			}
+			if p.Module == nil {
+				return nil, fmt.Errorf("go list: %s has no module", p.ImportPath)
+			}
+			var dir string // in the tree
+			if p.Module.Main {
+				rel, err := filepath.Rel(r.root, p.Dir)
+				if err != nil || strings.HasPrefix(rel, "..") {
+					return nil, fmt.Errorf("go list: %s is outside the module (%s)", p.ImportPath, p.Dir)
+				}
+				dir = filepath.ToSlash(rel)
+			} else {
+				dir = "vendor/" + p.ImportPath
+			}
+			for _, name := range pkgFiles(p) {
+				src := filepath.Join(p.Dir, filepath.FromSlash(name))
+				f := treeFile{src: src}
+				if s, ok := replace[src]; ok {
+					f.src = s
+				}
+				files[path.Join(dir, name)] = f
+			}
+		}
+	}
+	for _, f := range []string{"go.mod", "go.sum"} {
+		files[f] = treeFile{src: r.Path(f)}
+	}
+	// API keys stay in godeep.db: a kernel built from this tree seeds none.
+	if _, ok := files[imageSecretsFile]; ok {
+		files[imageSecretsFile] = treeFile{data: []byte("{}\n")}
+	}
+	mt, err := r.modulesTxt()
+	if err != nil {
+		return nil, err
+	}
+	files["vendor/modules.txt"] = treeFile{data: mt}
+	for rel, f := range files {
+		if f.data == nil {
+			if _, err := os.Stat(f.src); err != nil {
+				return nil, fmt.Errorf("%s: %w", rel, err)
+			}
+		}
+	}
+	return files, nil
+}
+
+// pkgFiles are the files of p's directory that a build reads with any tags.
+func pkgFiles(p listPkg) []string {
+	var out []string
+	for _, l := range [][]string{p.GoFiles, p.CgoFiles, p.SFiles, p.HFiles, p.EmbedFiles, p.IgnoredGoFiles, p.IgnoredOtherFiles} {
+		for _, f := range l {
+			if strings.HasSuffix(f, "_test.go") {
+				continue
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// capture runs a program in the repository, its standard output to out.
+func (r *Run) capture(env []string, out io.Writer, name string, args ...string) error {
+	c := exec.CommandContext(r.ctx, name, args...)
+	c.Dir = r.root
+	c.Stdout, c.Stderr = out, os.Stderr
+	c.Env = append(os.Environ(), env...)
+	return c.Run()
+}
+
+func (r *Run) goList(args []string) ([]listPkg, error) {
+	var out bytes.Buffer
+	if err := r.capture(r.godeepEnv(), &out, r.V("GODEEP_GO"), args...); err != nil {
+		return nil, err
+	}
+	var pkgs []listPkg
+	dec := json.NewDecoder(&out)
+	for {
+		var p listPkg
+		if err := dec.Decode(&p); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		pkgs = append(pkgs, p)
+	}
+	return pkgs, nil
+}
+
+// modulesTxt is vendor/modules.txt as go mod vendor writes it.
+func (r *Run) modulesTxt() ([]byte, error) {
+	tmp, err := os.MkdirTemp("", "godeep-vendor-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	dir := filepath.Join(tmp, "vendor")
+	if err := r.capture(append(r.godeepEnv(), "GOFLAGS=-mod=mod"), io.Discard, r.V("GODEEP_GO"), "mod", "vendor", "-o", dir); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Join(dir, "modules.txt"))
+}
+
+// fatName reports why name can't be a FAT file name, or "".
+func fatName(name string) string {
+	if name == "" || name == "." || name == ".." || len(name) > 255 {
+		return "length"
+	}
+	if strings.ContainsAny(name, `"*:<>?\|`) {
+		return "a character FAT can't hold"
+	}
+	for _, c := range name {
+		if c < 0x20 {
+			return "a control character"
+		}
+	}
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
+		return "a trailing dot or space"
+	}
+	return ""
+}
+
+// checkTree refuses a tree FAT can't hold: bad names, and names that are
+// the same when case is ignored (FAT keeps one of them).
+func checkTree(files map[string]treeFile) error {
+	seen := map[string]string{}
+	var errs []string
+	for rel := range files {
+		for _, el := range strings.Split(rel, "/") {
+			if why := fatName(el); why != "" {
+				errs = append(errs, fmt.Sprintf("%s: %s", rel, why))
+				break
+			}
+		}
+		k := strings.ToLower(rel)
+		if other, ok := seen[k]; ok {
+			errs = append(errs, fmt.Sprintf("%s and %s differ only in case", other, rel))
+		}
+		seen[k] = rel
+	}
+	// Directories too: a/B/x and a/b/y would share a directory on FAT.
+	dirs := map[string]string{}
+	for rel := range files {
+		for d := path.Dir(rel); d != "."; d = path.Dir(d) {
+			k := strings.ToLower(d)
+			if other, ok := dirs[k]; ok && other != d {
+				errs = append(errs, fmt.Sprintf("directories %s and %s differ only in case", other, d))
+			}
+			dirs[k] = d
+		}
+	}
+	if len(errs) > 0 {
+		sort.Strings(errs)
+		if len(errs) > 10 {
+			errs = append(errs[:10], fmt.Sprintf("and %d more", len(errs)-10))
+		}
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+type syncStats struct {
+	written, removed int
+	bytes            int64
+}
+
+// syncTree makes dir hold exactly files: it writes those that differ and
+// removes the rest.
+func syncTree(dir string, files map[string]treeFile) (syncStats, error) {
+	var st syncStats
+	if err := checkTree(files); err != nil {
+		return st, err
+	}
+	for rel, f := range files {
+		data := f.data
+		if data == nil {
+			b, err := os.ReadFile(f.src)
+			if err != nil {
+				return st, err
+			}
+			data = b
+		}
+		st.bytes += int64(len(data))
+		dst := filepath.Join(dir, filepath.FromSlash(rel))
+		if old, err := os.ReadFile(dst); err == nil && bytes.Equal(old, data) {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return st, err
+		}
+		if err := os.WriteFile(dst, data, 0o644); err != nil {
+			return st, err
+		}
+		st.written++
+	}
+	var dirs []string
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if rel != "." {
+				dirs = append(dirs, p)
+			}
+			return nil
+		}
+		if _, ok := files[rel]; ok {
+			return nil
+		}
+		st.removed++
+		return os.Remove(p)
+	})
+	if err != nil {
+		return st, err
+	}
+	// Deepest first, so a directory is empty when its turn comes.
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, d := range dirs {
+		_ = os.Remove(d) // fails while it has files: kept
+	}
+	return st, nil
+}

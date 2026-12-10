@@ -56,6 +56,7 @@ var varTable = []Var{
 	{"SLOT", "slot: stable or latest", nil},
 	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
 	{"GODEEPDATA_MNT", "where GODEEPDATA is mounted on this host", lit("/Volumes/GODEEPDATA")},
+	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here)", toolchainDir},
 	{"LOG", "check-native: a log file instead of GODEEPDATA's", nil},
 	{"ADT_DEPTH", "adt: ioreg depth", nil},
 	{"ADT_NAME", "adt: ioreg node name", nil},

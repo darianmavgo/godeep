@@ -1,0 +1,33 @@
+# The toolchain on GODEEPDATA
+
+`make toolchain` writes what the go command in the kernel (`apps/gocmd`)
+needs to build godeep itself onto GODEEPDATA, under `go/`:
+
+| Path | What |
+|---|---|
+| `go/root` | GOROOT: the fork's `src` (no `_test.go`, no `testdata`), `pkg/include`, `VERSION`, `go.env`. About 5,800 files, 88 MB |
+| `go/godeep` | the godeep module: every file `go build ./cmd/godeep` reads for either board, its modules in `vendor/` with `vendor/modules.txt`, and the `-overlay` files written in place. About 4,550 files, 59 MB |
+
+`go/godeep` builds offline: `-mod=vendor`, no module cache and no network.
+The tool binaries come from the kernel, not from `go/root` (there is no
+`pkg/tool`).
+
+- Where: `TOOLCHAIN_DIR`, by default `go/` on GODEEPDATA when it is mounted
+  on this host (`GODEEPDATA_MNT`, or `/mnt/godeepdata` on Omarchy).
+- Again: only changed files are written; files no longer in the tree are
+  removed. A second run writes nothing.
+- FAT: names FAT can't hold, and paths that differ only in case, stop the
+  run before anything is written.
+- API keys are not copied: `apps/sh/secrets/secrets.json` is written as
+  `{}`. A kernel built from this tree seeds no secrets; the running
+  machine's godeep.db already has them. The sshd keys and the Mac's Wi-Fi
+  and Bluetooth firmware are copied, because the kernel embeds them.
+
+In godeep, `go` mounts the shell's volumes under `/mnt` while it runs, and
+uses `/mnt/GODEEPDATA/go/root` as GOROOT when it is there and GOROOT is not
+set (otherwise the small GOROOT embedded in the kernel, `apps/gocmd/goroot.zip`).
+
+Status (2026-12-10): written to this Mac's GODEEPDATA from Omarchy. On the
+host, both kernels built from a copy of the tree with an empty module cache
+and GOPROXY=off. Not yet built from inside godeep: that needs a boot (and
+the Parallels data disk is 128 MiB, too small for the tree).
