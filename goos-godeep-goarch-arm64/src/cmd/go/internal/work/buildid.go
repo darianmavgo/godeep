@@ -6,9 +6,7 @@ package work
 
 import (
 	"bytes"
-	"cmd/internal/inproc"
 	"fmt"
-	"go/build"
 	"os"
 	"os/exec"
 	"runtime"
@@ -164,11 +162,7 @@ func (b *Builder) toolID(name string) string {
 		var stdout, stderr strings.Builder
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
-		run := cmd.Run
-		if tool, ok := inproc.Lookup(build.ToolDir, cmdline[0]); ok {
-			run = func() error { return inproc.Run(tool, "", nil, cmdline, &stdout) }
-		}
-		if err := run(); err != nil {
+		if err := cmd.Run(); err != nil {
 			if stderr.Len() > 0 {
 				os.Stderr.WriteString(stderr.String())
 			}

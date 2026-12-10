@@ -38,13 +38,15 @@ import (
 // and given that restriction, orders the inittasks in
 // lexicographic order.
 func (ctxt *Link) inittasks() {
+	ctxt.freshPackages()
 	switch ctxt.BuildMode {
 	case BuildModeExe, BuildModePIE, BuildModeCArchive, BuildModeCShared:
 		// Normally the inittask list will be run on program startup.
-		ctxt.mainInittasks = ctxt.inittaskSym([]string{"main..inittask"}, "go:main.inittasks")
+		// Fresh packages initialise when their root starts (fresh.go).
+		ctxt.mainInittasks = ctxt.inittaskSym([]string{"main..inittask"}, "go:main.inittasks", ctxt.isFreshTask)
 	case BuildModePlugin:
 		// For plugins, the list will be run on plugin load.
-		ctxt.mainInittasks = ctxt.inittaskSym([]string{fmt.Sprintf("%s..inittask", objabi.PathToPrefix(*flagPluginPath))}, "go:plugin.inittasks")
+		ctxt.mainInittasks = ctxt.inittaskSym([]string{fmt.Sprintf("%s..inittask", objabi.PathToPrefix(*flagPluginPath))}, "go:plugin.inittasks", nil)
 		// Make symbol local so multiple plugins don't clobber each other's inittask list.
 		ctxt.loader.SetAttrLocal(ctxt.mainInittasks, true)
 	case BuildModeShared:
@@ -53,7 +55,7 @@ func (ctxt *Link) inittasks() {
 		for _, lib := range ctxt.Library {
 			roots = append(roots, fmt.Sprintf("%s..inittask", objabi.PathToPrefix(lib.Pkg)))
 		}
-		ctxt.mainInittasks = ctxt.inittaskSym(roots, "go:shlib.inittasks")
+		ctxt.mainInittasks = ctxt.inittaskSym(roots, "go:shlib.inittasks", nil)
 		// Make symbol local so multiple plugins don't clobber each other's inittask list.
 		ctxt.loader.SetAttrLocal(ctxt.mainInittasks, true)
 	default:
@@ -64,7 +66,7 @@ func (ctxt *Link) inittasks() {
 	// initialize the runtime_inittasks variable.
 	ldr := ctxt.loader
 	if ldr.Lookup("runtime.runtime_inittasks", 0) != 0 {
-		t := ctxt.inittaskSym([]string{"runtime..inittask"}, "go:runtime.inittasks")
+		t := ctxt.inittaskSym([]string{"runtime..inittask"}, "go:runtime.inittasks", nil)
 
 		// This slice header is already defined in runtime/proc.go, so we update it here with new contents.
 		sh := ldr.Lookup("runtime.runtime_inittasks", 0)
@@ -75,11 +77,13 @@ func (ctxt *Link) inittasks() {
 		sb.AddUint(ctxt.Arch, uint64(ldr.SymSize(t)/int64(ctxt.Arch.PtrSize)))
 		sb.AddUint(ctxt.Arch, uint64(ldr.SymSize(t)/int64(ctxt.Arch.PtrSize)))
 	}
+	ctxt.freshTasks()
 }
 
 // inittaskSym builds a symbol containing pointers to all the inittasks
-// that need to be run, given a list of root inittask symbols.
-func (ctxt *Link) inittaskSym(rootNames []string, symName string) loader.Sym {
+// that need to be run, given a list of root inittask symbols. Tasks for
+// which skip is true are ordered but left out.
+func (ctxt *Link) inittaskSym(rootNames []string, symName string, skip func(loader.Sym) bool) loader.Sym {
 	ldr := ctxt.loader
 	var roots []loader.Sym
 	for _, n := range rootNames {
@@ -158,7 +162,7 @@ func (ctxt *Link) inittaskSym(rootNames []string, symName string) loader.Sym {
 		s := h.pop(ldr)
 
 		// Add s to the schedule.
-		if ldr.SymSize(s) > 8 {
+		if ldr.SymSize(s) > 8 && (skip == nil || !skip(s)) {
 			// Note: don't add s if it has no functions to run. We need
 			// s during linking to compute an ordering, but the runtime
 			// doesn't need to know about it. About 1/2 of stdlib packages

@@ -94,7 +94,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	_ "unsafe" // linkname
 )
 
 // ErrHelp is the error returned if the -help or -h flag is invoked
@@ -403,17 +402,7 @@ type FlagSet struct {
 	errorHandling ErrorHandling
 	output        io.Writer         // nil means stderr; use Output() accessor
 	undef         map[string]string // flags which didn't exist at the time of Set
-	redefine      bool              // a flag defined again replaces the first (allowRedefine)
 }
-
-// allowRedefine lets f's flags be defined more than once, the last
-// definition winning. cmd/internal/reinit sets it on the program's
-// CommandLine: the toolchain's packages define their flags when they
-// start, and a program that runs compile, asm and link in-process holds
-// all of them, defining the same names, but never parses that set.
-//
-//go:linkname allowRedefine
-func allowRedefine(f *FlagSet) { f.redefine = true }
 
 // A Flag represents the state of a flag.
 type Flag struct {
@@ -1029,7 +1018,7 @@ func (f *FlagSet) Var(value Value, name string, usage string) {
 	// Remember the default value as a string; it won't change.
 	flag := &Flag{name, usage, value, value.String()}
 	_, alreadythere := f.formal[name]
-	if alreadythere && !f.redefine {
+	if alreadythere {
 		var msg string
 		if f.name == "" {
 			msg = f.sprintf("flag redefined: %s", name)

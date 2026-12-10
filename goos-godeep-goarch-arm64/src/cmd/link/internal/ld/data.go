@@ -2342,6 +2342,7 @@ func (state *dodataState) allocateSEHSections(ctxt *Link) {
 }
 
 type symNameSize struct {
+	fresh      int32 // freshRank: fresh packages' variables go last, package by package
 	name       string
 	sz         int64
 	val        int64
@@ -2361,10 +2362,17 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 	// we skip size comparison and do the name comparison instead
 	// (conveniently, .got sorts before .toc).
 	sortBySize := symn != sym.SELFGOT
+	fresh := false
+	for _, k := range freshKinds {
+		fresh = fresh || symn == k
+	}
 
 	for k, s := range syms {
 		ss := ldr.SymSize(s)
 		sl[k] = symNameSize{sz: ss, sym: s}
+		if fresh {
+			sl[k].fresh = ctxt.freshRank(s)
+		}
 		if !sortBySize {
 			sl[k].name = ldr.SymName(s)
 		}
@@ -2415,6 +2423,9 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 		isz, jsz := sl[i].sz, sl[j].sz
 		if ret, matched := sortHeadTail(si, sj); matched {
 			return ret
+		}
+		if sl[i].fresh != sl[j].fresh {
+			return sl[i].fresh < sl[j].fresh
 		}
 		if sortBySize {
 			switch {
