@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-121 capabilities of 75 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+122 capabilities of 76 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -461,6 +461,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | No longer started at boot: 'tailscale auto' left NativeAutorun because Up blocks until the control server answers (up to 15 s + login). Run tailscale auto by hand after boot. Earlier: native boots 12-09 16:03 and 18:34 reached the control server, state NeedsLogin. |
+
+## `pkg/banquetframe`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Banquet bar frame (shared Gio app window) | 2026-12-10 16:35 |  |  | One Gio frame for every app window: Banquet bar (canonical address per darianmavgo/banquet standards, Esc reverts, Ctrl+L), tool buttons, meta pill, filterable navigator (sections, rows with detail and count pills, Alt+Up/Down), status line; colours match linux-app's Qt window. Host tests drive Gio's real router and CPU renderer (race x50). No app uses it yet: next GoFar, Notes, sh; not yet seen in the desktop on Parallels or the Mac. |
 
 ## `pkg/gdl`
 
