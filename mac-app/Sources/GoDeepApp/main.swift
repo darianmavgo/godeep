@@ -249,15 +249,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             let done = NSAlert()
             do {
-                var st = try await c.call("focus.action", FocusActionParams(action: action, hosts: [text]), as: FocusStatusResult.self)
-                var extra = ""
-                if st.hosts_in_sync == false {
-                    st.sync_note = nil
-                    if let r = await self.model.applySystemHosts() { extra = "\n\n" + r.message }
-                }
+                let st = try await c.call("focus.action", FocusActionParams(action: action, hosts: [text]), as: FocusStatusResult.self)
                 done.messageText = st.summary(verb: action == "block" ? "Blocked" : "Allowed")
-                done.informativeText = extra
-                done.informativeText += "\n\nBlock list: \((st.blocked_hosts ?? []).joined(separator: ", "))\nAllow list: \((st.allowed_hosts ?? []).joined(separator: ", "))"
+                done.informativeText = "Block list: \((st.blocked_hosts ?? []).joined(separator: ", "))\nAllow list: \((st.allowed_hosts ?? []).joined(separator: ", "))"
             } catch {
                 done.alertStyle = .warning
                 done.messageText = "Couldn't \(action) \(text)"

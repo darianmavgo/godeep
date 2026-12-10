@@ -102,7 +102,7 @@ godeep does it:
 - ~~Focus page logic~~ 2026-12-10: the Focus page on Linux, Windows and
   macOS is godeep's `focus` view (rule 6); iOS has no Focus page yet.
 - ~~Focus "apply to the whole computer"~~ moved into godeep 2026-12-10
-  (`apps/focus` `system.go`, `root_*.go`; `godeep focus-root`); the Mac and
-  Windows copies are deleted and the UIs call `focus.action apply`.
+  (`apps/focus` `system.go`, `root_*.go`; `godeep focus-root`). Starting or
+  changing a block applies the hosts file and the firewall itself.
 - The duplicated logic listed in `docs/os/NativeUIDuplication.md`
   (escape cleaning, completion, page lists, presets and snippets, DTOs).

@@ -173,7 +173,7 @@ func TestBlockedSitesCantConnect(t *testing.T) {
 			if focus.FirewallExempt(n) {
 				why = " (kept out of the firewall: it shares Google's servers; only the hosts file blocks it)"
 			} else {
-				why = " (the firewall half isn't in force: open GoDeep's Focus page and apply the block)"
+				why = " (the firewall half isn't in force)"
 			}
 		}
 		t.Errorf("%s:443 connected to %s: the site is reachable%s", n, remote, why)

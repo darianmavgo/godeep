@@ -1095,8 +1095,8 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (*hostipc.FocusStatusR
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
 		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
 	}
-	// The whole computer: the hosts file and what godeep last applied as
-	// an administrator (focus.action apply).
+	// The whole computer: the hosts file and the firewall godeep applied
+	// with the block (ApplyIfNeeded).
 	inSync := focus.SystemInSync(ctx, st, pol, now)
 	res.HostsInSync = &inSync
 	return res, nil
@@ -1155,6 +1155,7 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 		}
 		return nil
 	}
+	var fresh bool
 	switch fp.Action {
 	case "block":
 		err = each(func(h string) (string, error) { return focus.AddBlock(ctx, st, h) })
@@ -1169,46 +1170,45 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 		if err != nil {
 			return nil, err
 		}
+		before, lerr := focus.Load(ctx, st)
+		if lerr != nil {
+			return nil, lerr
+		}
 		if _, err := focus.Begin(ctx, st, now, end); err != nil {
 			return nil, err
 		}
+		// A block that was not already running is undone if the computer
+		// does not take it, so the same length can be started again.
+		fresh = !before.Active || !now.Before(before.End)
 	case "stop":
 		if err := focus.End(ctx, st, now); err != nil {
 			return nil, err
 		}
 	case "apply":
-		// The rest of the computer (system browsers, other apps): godeep
-		// writes the hosts file and the firewall as an administrator, one
-		// prompt, and leaves a root timer that undoes both at the end.
-		a, aerr := focus.ApplySystem(ctx, st)
-		res, err := s.focusStatus(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if aerr != nil {
-			res.SyncNote = aerr.Error()
-		} else {
-			res.SyncNote = a.Line()
-		}
-		return res, nil
+		// The block already applies itself. This remains for a computer
+		// that fell out of step afterwards.
 	default:
 		return nil, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
 	if err != nil {
 		return nil, err
 	}
+	msg, aerr := focus.ApplyIfNeeded(ctx, st)
+	if aerr != nil && fresh {
+		_ = focus.AbandonStart(ctx, st)
+	}
 	res, err := s.focusStatus(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if aerr != nil {
+		res.SyncNote = aerr.Error()
+	} else if msg != "" {
+		res.SyncNote = msg
+	}
 	if pol, lerr := focus.Load(ctx, st); lerr == nil {
-		if msg, serr := focus.SyncHostStore(ctx, st, pol); serr != nil {
-			res.SyncNote = serr.Error()
-		} else if msg != "" {
-			res.SyncNote = msg
-		}
 		res.HostNote = focus.HostNoteStore(ctx, st)
-		inSync := focus.SystemInSync(ctx, st, pol, now)
+		inSync := focus.SystemInSync(ctx, st, pol, time.Now())
 		res.HostsInSync = &inSync
 	}
 	res.Changed, res.Rejected = changed, rejected

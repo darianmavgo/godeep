@@ -24,7 +24,6 @@ ColumnLayout {
         Button { objectName: "start_2h"; text: "2 hours"; enabled: {{not .Active}}; onClicked: godeep.input(objectName, "click", "") }
         Button { objectName: "stop"; text: "Stop"; enabled: {{.Active}}; onClicked: godeep.input(objectName, "click", "") }
     }
-    Button { objectName: "apply"; text: {{.ApplyLabel}}; enabled: {{not .InSync}}; onClicked: godeep.input(objectName, "click", "") }
     Label { objectName: "note"; text: {{.Note}}; wrapMode: Text.Wrap; Layout.fillWidth: true }
     Label { text: "Blocked sites"; font.bold: true }
     ColumnLayout {

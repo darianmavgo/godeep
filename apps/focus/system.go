@@ -54,8 +54,8 @@ func (a Applied) Line() string {
 
 // ApplySystem makes the whole computer match the policy in st: the
 // hosts file and the firewall, as an administrator (one prompt), with a
-// root timer that undoes both when the block ends. godeep does all of it;
-// a native UI only asks (focus.action apply) and shows the result.
+// root timer that undoes both when the block ends. Starting or changing
+// a block calls it (ApplyIfNeeded); there is no separate apply step.
 func ApplySystem(ctx context.Context, st *settings.Store) (Applied, error) {
 	p, err := Load(ctx, st)
 	if err != nil {
@@ -123,6 +123,45 @@ func ApplySystem(ctx context.Context, st *settings.Store) (Applied, error) {
 		return Applied{}, err
 	}
 	return Applied{Names: len(hf.Names), Addrs: len(addrs), Rules: res.Rules, Enabled: res.Enabled, Exempt: exempt, Ended: !active, Note: res.Note}, nil
+}
+
+// ApplyIfNeeded makes the whole computer match st when this database's
+// block requires it. A running block that the hosts file or the firewall
+// does not yet match is applied. A block this database applied, and then
+// ended, is taken back down. A database that is not blocking and never
+// applied one does nothing, so editing a list before a block starts does
+// not prompt, and neither does another database on the same computer.
+func ApplyIfNeeded(ctx context.Context, st *settings.Store) (string, error) {
+	p, err := Load(ctx, st)
+	if err != nil {
+		return "", err
+	}
+	if !shouldApply(ctx, st, p, time.Now()) {
+		return "", nil
+	}
+	a, err := ApplySystem(ctx, st)
+	if err != nil {
+		return "", err
+	}
+	return a.Line(), nil
+}
+
+// shouldApply reports whether ApplySystem has work that belongs to st.
+func shouldApply(ctx context.Context, st *settings.Store, p Policy, now time.Time) bool {
+	active := p.Active && now.Before(p.End)
+	if active {
+		return !SystemInSync(ctx, st, p, now)
+	}
+	var s appliedStamp
+	ok, _ := st.Get(ctx, settings.FocusSession, AppliedKey, &s)
+	if !ok || s.Boot != hostBoot() || s.EndsAt == "" {
+		return false
+	}
+	if hf, err := PlanHostsStore(ctx, st, p); err == nil && !hf.InSync {
+		return true
+	}
+	end, err := time.Parse(time.RFC3339, s.EndsAt)
+	return err == nil && end.After(now)
 }
 
 // SystemInSync reports whether the rest of the computer matches the

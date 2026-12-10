@@ -15,7 +15,6 @@
     <Button x:Name="start_2h" Content="2 hours" Margin="8,0,0,0" Padding="12,2" IsEnabled="{{not .Active}}"/>
     <Button x:Name="stop" Content="Stop" Margin="8,0,0,0" Padding="12,2" IsEnabled="{{.Active}}"/>
   </StackPanel>
-  <Button x:Name="apply" Margin="0,12,0,0" HorizontalAlignment="Left" Padding="12,2" Content="{{.ApplyLabel}}" IsEnabled="{{not .InSync}}"/>
   <TextBlock x:Name="note" Margin="0,8,0,0" TextWrapping="Wrap" Text="{{.Note}}"/>
   <TextBlock Margin="0,16,0,4" FontWeight="SemiBold" Text="Blocked sites"/>
   <StackPanel x:Name="blocked">{{range .Blocked}}

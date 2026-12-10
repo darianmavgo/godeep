@@ -93,9 +93,9 @@ final class AppModel: ObservableObject {
     @Published var catalog: CatalogResult?
     /// This app's column of ui_targets (ui.target), read after connecting.
     @Published var target: UITargetResult?
-    /// False when /etc/hosts doesn't match the focus policy yet (a block
-    /// started or ended and nobody approved the change): the menu bar and
-    /// the Focus page then offer to apply it with Touch ID.
+    /// False when the rest of the Mac does not match a block godeep already
+    /// tried to apply. Starting or changing a block applies it; the menu
+    /// shows a retry only when that did not land.
     @Published var hostsInSync = true
     private var lastFocusActive: Bool?
     @Published var page: Page = .hub
@@ -227,11 +227,9 @@ final class AppModel: ObservableObject {
         hostsInSync = st.hosts_in_sync ?? true
     }
 
-    /// Asks godeep to make the rest of the Mac match the block
-    /// (focus.action apply): godeep shows macOS's administrator prompt,
-    /// writes /etc/hosts and pf, and undoes both when the block ends
-    /// (apps/focus system.go, root_darwin.go). The app only shows godeep's
-    /// line; nil when there was nothing to say.
+    /// Retry when the rest of the Mac does not match a block godeep already
+    /// tried to apply. Starting or changing a block applies it (one
+    /// administrator prompt). nil when there was nothing to say.
     func applySystemHosts() async -> (message: String, ok: Bool)? {
         guard let c = client else { return nil }
         do {

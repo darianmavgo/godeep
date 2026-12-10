@@ -15,7 +15,6 @@ VStack(alignment: .leading, spacing: 8) {
         Button("2 hours").disabled({{.Active}}).id("start_2h")
         Button("Stop").disabled({{not .Active}}).id("stop")
     }
-    Button({{.ApplyLabel}}).disabled({{.InSync}}).id("apply")
     Text({{.Note}}).id("note")
     Text("Blocked sites").bold()
     VStack(alignment: .leading) {

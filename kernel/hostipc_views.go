@@ -95,9 +95,9 @@ var sharedNotes viewNotes
 type focusSite struct{ Name, ID string }
 
 type focusViewData struct {
-	Title, Remaining, ApplyLabel, Note string
-	Active, InSync                     bool
-	Blocked, Allowed, Presets          []focusSite
+	Title, Remaining, Note    string
+	Active                    bool
+	Blocked, Allowed, Presets []focusSite
 }
 
 func sites(names []string, skip map[string]bool) []focusSite {
@@ -119,18 +119,13 @@ func (s *hostIPCService) focusView() *uiview.View {
 			if err != nil {
 				return nil, err
 			}
-			d := focusViewData{Active: st.Active, InSync: st.HostsInSync == nil || *st.HostsInSync, Note: sharedNotes.get("focus")}
+			d := focusViewData{Active: st.Active, Note: sharedNotes.get("focus")}
 			if st.Active {
 				d.Title = "Focus: blocking until " + st.EndsAt
 				d.Remaining = (time.Duration(st.RemainingSec) * time.Second).String() + " left"
 			} else {
 				d.Title = "Focus: off"
-				d.Remaining = "Pick sites, then a length of time."
-			}
-			if d.InSync {
-				d.ApplyLabel = "Whole computer: in step"
-			} else {
-				d.ApplyLabel = "Apply to the whole computer (administrator)…"
+				d.Remaining = "Pick sites, then a length of time. A block covers the whole computer."
 			}
 			d.Blocked = sites(st.BlockedHosts, nil)
 			d.Allowed = sites(st.AllowedHosts, nil)
@@ -156,8 +151,6 @@ func (s *hostIPCService) focusView() *uiview.View {
 				fp = hostipc.FocusActionParams{Action: "start", Spec: strings.TrimPrefix(id, "start_")}
 			case id == "stop" && event == "click":
 				fp = hostipc.FocusActionParams{Action: "stop"}
-			case id == "apply" && event == "click":
-				fp = hostipc.FocusActionParams{Action: "apply"}
 			case event == "click" && (strings.HasPrefix(id, "unblock_") || strings.HasPrefix(id, "unallow_") || strings.HasPrefix(id, "preset_")):
 				action, h, _ := strings.Cut(id, "_")
 				name, err := hex.DecodeString(h)

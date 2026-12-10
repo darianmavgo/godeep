@@ -27,4 +27,7 @@ func ApplySystem(context.Context, *settings.Store) (Applied, error) {
 	return Applied{}, errors.New("focus: godeep's own network is the whole computer here; the block already holds")
 }
 
+// ApplyIfNeeded has nothing to do on bare metal: Guard is the block.
+func ApplyIfNeeded(context.Context, *settings.Store) (string, error) { return "", nil }
+
 func SystemInSync(context.Context, *settings.Store, Policy, time.Time) bool { return true }

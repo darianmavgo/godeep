@@ -16,7 +16,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| system apply in godeep | 2026-12-10 04:19 |  |  | On this Omarchy machine a block of x.com is in force until 06:30 local: nftables table inet godeep_focus refuses 162.159.140.229 and 172.66.0.227 (connection refused on 443), /etc/hosts sinks x.com and www.x.com, and curl through DNS-over-HTTPS cannot open https://x.com. example.com still answers. make check-focus passed. The block cannot be stopped before its end; a root timer (godeep focus-root end) undoes the hosts file and the table then. macOS pf and Windows Firewall are still not run on those machines. |
+| system apply in godeep | 2026-12-10 04:19 |  |  | The separate whole-computer button is gone: starting or changing a block applies the hosts file and the firewall. The Focus page from the restarted tray daemon has no apply control. The x.com block already in force was left running (root timer until 11:59:39Z; hosts still sink x.com and www.x.com). A start the administrator prompt cancels is dropped so it can be started again. macOS pf and Windows Firewall were not run on those machines. |
 
 ## `apps/initd`
 

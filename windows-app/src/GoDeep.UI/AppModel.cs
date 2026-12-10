@@ -638,8 +638,8 @@ public sealed class AppModel : INotifyPropertyChanged, IAsyncDisposable
     // ==================== FOCUS: THE WHOLE PC ====================
     // godeep decides and does it all (apps/focus system.go, root_windows.go):
     // the hosts file, Windows Defender Firewall rules, the UAC prompt, and
-    // the SYSTEM task that undoes them when the block ends. This window only
-    // shows focus.status's hosts_in_sync and asks with focus.action apply.
+    // the SYSTEM task that undoes them when the block ends. Starting or
+    // changing a block applies that itself. hosts_in_sync is whether it landed.
 
     public static bool CheckSystemInSync(FocusStatusResult fs) => fs.HostsInSync != false;
 

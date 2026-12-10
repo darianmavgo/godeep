@@ -44,7 +44,7 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 			fmt.Fprintf(out, "block %s\n", name)
 		}
-		return focusSync(ctx, out, st)
+		return focusApply(ctx, out, st)
 	case "unblock":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: focus unblock HOST...")
@@ -56,7 +56,7 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 			fmt.Fprintf(out, "unblocked %s\n", name)
 		}
-		return nil
+		return focusApply(ctx, out, st)
 	case "allow":
 		if len(args) < 2 {
 			return focusList(ctx, out, st, settings.FocusAllow, "allow")
@@ -68,7 +68,7 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 			fmt.Fprintf(out, "allow %s\n", name)
 		}
-		return nil
+		return focusApply(ctx, out, st)
 	case "unallow":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: focus unallow HOST...")
@@ -80,7 +80,7 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 			fmt.Fprintf(out, "unallowed %s\n", name)
 		}
-		return focusSync(ctx, out, st)
+		return focusApply(ctx, out, st)
 	case "start":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: focus start 45m | focus start until 17:00")
@@ -89,23 +89,35 @@ func focusCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if err != nil {
 			return err
 		}
+		before, err := focus.Load(ctx, st)
+		if err != nil {
+			return err
+		}
+		fresh := !before.Active || !now.Before(before.End)
 		p, err := focus.Begin(ctx, st, now, end)
 		if err != nil {
 			return err
 		}
+		msg, aerr := focus.ApplyIfNeeded(ctx, st)
+		if aerr != nil && fresh {
+			_ = focus.AbandonStart(ctx, st)
+			return aerr
+		}
 		fmt.Fprintf(out, "on until %s (%s left)\n", p.End.Local().Format("2006-01-02 15:04"), p.End.Sub(now).Truncate(time.Second))
 		fmt.Fprintln(out, "focus stop will refuse before then")
-		return focusSyncPolicy(ctx, out, st, p)
+		if msg != "" {
+			fmt.Fprintln(out, msg)
+		}
+		if aerr != nil {
+			fmt.Fprintln(out, aerr.Error())
+		}
+		return nil
 	case "stop":
 		if err := focus.End(ctx, st, now); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "off")
-		msg, err := focus.SyncHostStore(ctx, st, focus.Policy{})
-		if msg != "" {
-			fmt.Fprintln(out, msg)
-		}
-		return err
+		return focusApply(ctx, out, st)
 	case "check":
 		if len(args) != 2 {
 			return fmt.Errorf("usage: focus check HOST")
@@ -208,21 +220,11 @@ func focusCheck(out io.Writer, p focus.Policy, host string) error {
 	return nil
 }
 
-// focusSync rewrites the hosts file when a block is already running,
-// so a site added mid-block is blocked in browsers too.
-func focusSync(ctx context.Context, out io.Writer, st *settings.Store) error {
-	p, err := focus.Load(ctx, st)
-	if err != nil {
-		return err
-	}
-	if !p.Active {
-		return nil
-	}
-	return focusSyncPolicy(ctx, out, st, p)
-}
-
-func focusSyncPolicy(ctx context.Context, out io.Writer, st *settings.Store, p focus.Policy) error {
-	msg, err := focus.SyncHostStore(ctx, st, p)
+// focusApply makes the whole computer match the block when this database
+// has one that the computer does not. Editing a list while focus is off
+// does not prompt.
+func focusApply(ctx context.Context, out io.Writer, st *settings.Store) error {
+	msg, err := focus.ApplyIfNeeded(ctx, st)
 	if msg != "" {
 		fmt.Fprintln(out, msg)
 	}

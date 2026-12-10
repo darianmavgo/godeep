@@ -12,10 +12,10 @@ import (
 // and a change of data is patches, not a new document.
 func TestFocusViewTemplates(t *testing.T) {
 	v := &uiview.View{Name: "focus", Templates: focusTemplates()}
-	off := focusViewData{Title: "Focus: off", Remaining: `x"<&>'{`, ApplyLabel: "Apply", InSync: true,
+	off := focusViewData{Title: "Focus: off", Remaining: `x"<&>'{`,
 		Blocked: []focusSite{{Name: "x.com", ID: "782e636f6d"}}}
 	on := off
-	on.Title, on.Active, on.InSync = "Focus: blocking", true, false
+	on.Title, on.Active = "Focus: blocking", true
 	on.Blocked = append(on.Blocked, focusSite{Name: "cnn.com", ID: "636e6e2e636f6d"})
 	for _, f := range []string{"xaml", "qml", "swiftui"} {
 		a, ta, err := v.Render(f, off)
@@ -23,7 +23,7 @@ func TestFocusViewTemplates(t *testing.T) {
 			t.Fatalf("%s: %v\n%s", f, err, a)
 		}
 		ids := strings.Join(ta.IDs(), ",")
-		for _, id := range []string{"root", "title", "remaining", "site", "block", "start_25m", "start_1h", "start_2h", "apply", "note", "blocked", "unblock_782e636f6d"} {
+		for _, id := range []string{"root", "title", "remaining", "site", "block", "start_25m", "start_1h", "start_2h", "stop", "note", "blocked", "unblock_782e636f6d"} {
 			if !strings.Contains(","+ids+",", ","+id+",") {
 				t.Errorf("%s: no id %s in %s", f, id, ids)
 			}
@@ -40,8 +40,11 @@ func TestFocusViewTemplates(t *testing.T) {
 		for _, p := range ps {
 			got[p.Op+" "+p.ID] = true
 		}
-		if !got["set title"] || !got["replace blocked"] || !got["set apply"] {
+		if !got["set title"] || !got["replace blocked"] || !got["set start_25m"] {
 			t.Errorf("%s: patches %+v", f, ps)
+		}
+		if strings.Contains(a, "whole computer") || strings.Contains(b, "Apply to the whole") {
+			t.Errorf("%s: the page still has a separate whole-computer step", f)
 		}
 	}
 }
