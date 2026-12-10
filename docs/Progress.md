@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-122 capabilities of 76 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+123 capabilities of 76 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -441,6 +441,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Notes page in the Banquet bar frame | 2026-12-10 17:07 |  |  | kernel/hostipc_notes.go + views/notes.qml: navigator of notes (newest first, filter), editor that saves as you type to godeep.db (same rows as the shell's notes), Banquet addresses notes/, notes/ID, notes?words; + New (Ctrl+N), Delete asks twice. Seen live on Omarchy via make linux-run; 18 Qt tests pass offscreen. Windows/macOS templates not written yet. |
 | native window |  |  |  | Fixed the qt.qpa.services warning 'Failed to register with host portal: Connection already associated with an application ID': setDesktopFileName now comes before QGuiApplication is built, so Qt registers the app id with the portal before its theme's first portal call (Settings.ReadAll). Seen with dbus-monitor on Omarchy: Register is now the first portal call. |
 | window | 2026-12-10 06:09 | n/a | n/a | The window has Files, Devices, a vitals strip and per-process goroutines. Pages are hub, shell, files, procs, devices, logs, focus. linux-app/bin/test: 17 passed against a real private-runtime daemon, including a volume click and back. godeep-ui is open on this Omarchy session. Monospace is an installed face (JetBrains Mono). |
 
@@ -466,7 +467,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Banquet bar frame (shared Gio app window) | 2026-12-10 16:35 |  |  | One Gio frame for every app window: Banquet bar (canonical address per darianmavgo/banquet standards, Esc reverts, Ctrl+L), tool buttons, meta pill, filterable navigator (sections, rows with detail and count pills, Alt+Up/Down), status line; colours match linux-app's Qt window. Host tests drive Gio's real router and CPU renderer (race x50). No app uses it yet: next GoFar, Notes, sh; not yet seen in the desktop on Parallels or the Mac. |
+| Banquet bar frame (shared Gio app window) | 2026-12-10 16:35 |  |  | One Model, two renderers: Gio (Frame) for godeep's desktop and QML (qml/frame.qml via View/Data/Input) for the Linux window. First user: the Notes view in godeep-ui (Ctrl+8). Qt test grabs it offscreen against a real daemon; seen running in make linux-run on Omarchy. Gio side not yet used by an app or seen on Parallels/Mac. |
 
 ## `pkg/gdl`
 

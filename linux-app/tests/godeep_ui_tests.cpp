@@ -20,6 +20,8 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QQmlContext>
 
 // The real godeep daemon (build/godeep, made by bin/build) in a private
 // runtime and config directory. With no session bus there, it runs without
@@ -133,6 +135,71 @@ private slots:
         host->input("stop", "click", "");
         QTRY_VERIFY(!host->findChild<QQuickItem *>("note")->property("text").toString().isEmpty());
         QCOMPARE(host->error(), QString());
+    }
+
+    // Notes is a full-window view in the Banquet bar frame
+    // (pkg/banquetframe, kernel/views/notes.qml): bar, navigator, editor,
+    // status line. Typing makes a note in the daemon's godeep.db and the
+    // navigator shows it. With GODEEP_UI_SHOTS=DIR the window is saved as
+    // DIR/notes.png, as `make launch linux` draws it.
+    void notesViewInBanquetFrame()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        Backend backend(daemon.socketPath());
+        backend.start("notes");
+        QTRY_VERIFY(backend.connected());
+        ViewHost::setBackend(&backend);
+        qmlRegisterType<ViewHost>("GoDeep", 1, 0, "GoDeepView");
+        Theme theme;
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("theme", &theme);
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\nimport QtQuick.Controls\nimport QtQuick.Controls.Material\nimport GoDeep 1.0\n"
+                  "ApplicationWindow { width: 1100; height: 640; visible: true; color: \"#0e0e10\"\n"
+                  "  Material.theme: Material.Dark; Material.accent: theme.accent\n"
+                  "  property alias host: v\n"
+                  "  GoDeepView { id: v; view: \"notes\"; anchors.fill: parent; fill: true } }",
+                  QUrl("qrc:/test-notes.qml"));
+        std::unique_ptr<QObject> obj(c.create());
+        QVERIFY2(obj, qPrintable(c.errorString()));
+        auto *window = qobject_cast<QQuickWindow *>(obj.get());
+        QVERIFY(window);
+        auto *host = obj->property("host").value<ViewHost *>();
+        QVERIFY(host);
+        QQuickItem *bar = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((bar = host->findChild<QQuickItem *>("bar_0")) != nullptr, 10000);
+        QCOMPARE(host->error(), QString());
+        QCOMPARE(bar->property("text").toString(), QString("notes/"));
+        auto *root = host->findChild<QQuickItem *>("root");
+        QVERIFY(root);
+        QCOMPARE(root->height(), 640.0); // the view fills the page
+
+        // Type two notes the way the editor's onTextChanged does.
+        QQuickItem *ed = nullptr;
+        auto editor = [&] {
+            for (auto *i : host->findChildren<QQuickItem *>())
+                if (i->objectName().startsWith("ed_"))
+                    return i;
+            return (QQuickItem *)nullptr;
+        };
+        QTRY_VERIFY((ed = editor()) != nullptr);
+        host->input(ed->objectName(), "change", "Trip to Lisbon\nflights on the 14th, hotel in Alfama");
+        QTRY_VERIFY_WITH_TIMEOUT(host->findChild<QQuickItem *>("status")->property("text").toString().startsWith("Saved"), 10000);
+        const QString first = ed->objectName(); // ed is deleted when it is replaced
+        host->input("b_" + QByteArray("new").toHex(), "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(editor() && editor()->objectName() != first, 10000);
+        ed = editor();
+        host->input(ed->objectName(), "change", "Groceries\neggs, milk, coffee beans");
+        ed->setProperty("text", "Groceries\neggs, milk, coffee beans");
+        QTRY_VERIFY_WITH_TIMEOUT(bar->property("text").toString().startsWith("notes/2"), 10000);
+        QTest::qWait(400); // the list's patches
+        QCOMPARE(host->error(), QString());
+
+        const QString dir = qEnvironmentVariable("GODEEP_UI_SHOTS");
+        if (!dir.isEmpty())
+            QVERIFY(window->grabWindow().save(dir + "/notes.png"));
     }
 
     // Files and Devices are the same kind of view as Focus: godeep sends

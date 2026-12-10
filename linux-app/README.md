@@ -42,7 +42,8 @@ that window forward instead of opening a second one.
 
 | Key | Does |
 |---|---|
-| Ctrl+1 … Ctrl+7 | Hub, Shell, Files, Processes, Devices, Kernel Log, Focus |
+| Ctrl+1 … Ctrl+8 | Hub, Shell, Files, Processes, Devices, Kernel Log, Focus, Notes |
+| Ctrl+N (Notes) | New note; Ctrl+L the Banquet bar, Alt+Up/Down the previous/next note |
 | Ctrl+T / Ctrl+W | New shell / close shell |
 | Ctrl+PgUp / Ctrl+PgDown | Previous / next shell |
 | Ctrl+L | Clear the shell |

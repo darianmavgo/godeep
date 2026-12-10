@@ -8,6 +8,7 @@
         <file alias="FocusPage.qml">FocusPage.qml</file>
         <file alias="FilesPage.qml">FilesPage.qml</file>
         <file alias="DevicesPage.qml">DevicesPage.qml</file>
+        <file alias="ViewPage.qml">ViewPage.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="godeep.png">../../assets/logo/icon-192.png</file>
         <file alias="i18n/en.json">i18n/en.json</file>

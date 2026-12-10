@@ -61,6 +61,7 @@ func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) fun
 				procCtx: pctx,
 				proc:    p,
 				browse:  &browseState{},
+				notes:   &notesState{},
 			}
 			remote := *svc
 			remote.remote = true
@@ -111,6 +112,8 @@ type hostIPCService struct {
 	// forwarded connection share it without copying the mutex, and so two
 	// windows on one machine see the same place.
 	browse *browseState
+	// notes is the Notes view's state, shared as browse is.
+	notes *notesState
 }
 
 func (s *hostIPCService) handle(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {

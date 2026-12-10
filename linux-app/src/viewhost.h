@@ -21,6 +21,9 @@ class ViewHost : public QQuickItem {
     Q_PROPERTY(QString view READ view WRITE setView NOTIFY viewChanged)
     // The view couldn't be rendered or loaded (empty when it is fine).
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // fill: the view takes the item's whole height (a full-window view in
+    // the Banquet bar frame) instead of its own implicit height.
+    Q_PROPERTY(bool fill READ fill WRITE setFill NOTIFY fillChanged)
 
 public:
     explicit ViewHost(QQuickItem *parent = nullptr);
@@ -31,6 +34,8 @@ public:
     QString view() const { return m_view; }
     void setView(const QString &view);
     QString error() const { return m_error; }
+    bool fill() const { return m_fill; }
+    void setFill(bool fill);
 
     // Called by the view's own QML (godeep.input(objectName, "click", "")).
     // A click carries the view's text fields as {objectName: text} when
@@ -40,6 +45,7 @@ public:
 signals:
     void viewChanged();
     void errorChanged();
+    void fillChanged();
 
 protected:
     void componentComplete() override;
@@ -66,4 +72,5 @@ private:
     QQmlContext *m_context = nullptr;
     QList<QJsonObject> m_ops;
     bool m_busy = false;
+    bool m_fill = false;
 };

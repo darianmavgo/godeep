@@ -44,7 +44,7 @@ Backend::~Backend() {
 }
 
 bool Backend::isPage(const QString &page) {
-    return page == "hub" || page == "shell" || page == "files" || page == "procs" || page == "devices" || page == "logs" || page == "focus";
+    return page == "hub" || page == "shell" || page == "files" || page == "procs" || page == "devices" || page == "logs" || page == "focus" || page == "notes";
 }
 
 void Backend::setPage(const QString &page) {

@@ -117,7 +117,8 @@ type Item struct {
 // square glyph button, a longer one as a word.
 type Button struct {
 	Key, Label string
-	On         bool // shown pressed (a toggle that is on)
+	Shortcut   string // "Ctrl+N": the key that presses it too ("" : none)
+	On         bool   // shown pressed (a toggle that is on)
 	Disabled   bool
 }
 
@@ -143,9 +144,10 @@ type Event struct {
 	Text string // Submit, Change
 }
 
-// Frame is the frame's widget state and what the app sets each frame.
-type Frame struct {
-	Theme       Theme
+// Model is what the app shows in the frame. It is the same for every
+// renderer: Frame draws it with Gio in godeep's desktop, and View sends it
+// to a native window (the Linux app's Qt) through pkg/uiview.
+type Model struct {
 	Title       string // over the navigator
 	Address     string // the canonical address of what is shown
 	Placeholder string // the bar's hint
@@ -158,6 +160,13 @@ type Frame struct {
 	Status      string
 	StatusRight string
 	HideNav     bool
+}
+
+// Frame draws a Model with Gio: the app sets the Model's fields each
+// frame, and the Frame keeps the widgets' state.
+type Frame struct {
+	Model
+	Theme Theme
 
 	// Bar is the Banquet bar's editor: SetText to show an address, Text
 	// to read it.
@@ -263,6 +272,21 @@ func (f *Frame) Update(gtx layout.Context) []Event {
 			break
 		}
 	}
+	for _, b := range append(append([]Button(nil), f.Leading...), f.Trailing...) {
+		name, ok := shortcutKey(b.Shortcut)
+		if !ok || b.Disabled {
+			continue
+		}
+		for {
+			ev, ok := gtx.Event(key.Filter{Name: name, Required: key.ModShortcut})
+			if !ok {
+				break
+			}
+			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+				evs = append(evs, Event{Kind: Press, Key: b.Key})
+			}
+		}
+	}
 	if f.navToggle.Clicked(gtx) {
 		f.HideNav = !f.HideNav
 	}
@@ -277,6 +301,16 @@ func (f *Frame) Update(gtx layout.Context) []Event {
 		}
 	}
 	return evs
+}
+
+// shortcutKey is the key of a "Ctrl+X" shortcut (Ctrl is the
+// platform's shortcut modifier, ⌘ on a Mac).
+func shortcutKey(s string) (key.Name, bool) {
+	k, ok := strings.CutPrefix(s, "Ctrl+")
+	if !ok || k == "" {
+		return "", false
+	}
+	return key.Name(strings.ToUpper(k)), true
 }
 
 // Filter is items less the rows whose label and detail don't contain q

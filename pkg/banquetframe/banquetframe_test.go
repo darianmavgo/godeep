@@ -70,8 +70,8 @@ func TestNeighbor(t *testing.T) {
 		{nav, 1, 2},   // a → b
 		{nav, -1, -1}, // a is the first
 		{[]Item{{Section: "s"}, {Key: "x"}, {Section: "t"}, {Key: "y", Active: true}}, -1, 1}, // over a section
-		{[]Item{{Section: "s"}, {Key: "x"}, {Label: "no key"}, {Key: "y"}}, 1, 1},          // none active: the first
-		{[]Item{{Section: "s"}, {Key: "x"}, {Key: "y"}, {Label: "no key"}}, -1, 2},         // none active: the last pickable
+		{[]Item{{Section: "s"}, {Key: "x"}, {Label: "no key"}, {Key: "y"}}, 1, 1},             // none active: the first
+		{[]Item{{Section: "s"}, {Key: "x"}, {Key: "y"}, {Label: "no key"}}, -1, 2},            // none active: the last pickable
 		{nil, 1, -1},
 	} {
 		if got := Neighbor(c.items, c.d); got != c.want {

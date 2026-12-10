@@ -49,8 +49,19 @@ void ViewHost::geometryChange(const QRectF &n, const QRectF &o) {
 }
 
 void ViewHost::layoutRoot() {
-    if (m_root)
-        m_root->setWidth(width());
+    if (!m_root)
+        return;
+    m_root->setWidth(width());
+    if (m_fill)
+        m_root->setHeight(height());
+}
+
+void ViewHost::setFill(bool fill) {
+    if (fill == m_fill)
+        return;
+    m_fill = fill;
+    emit fillChanged();
+    layoutRoot();
 }
 
 void ViewHost::setError(const QString &error) {

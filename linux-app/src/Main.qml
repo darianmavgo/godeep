@@ -25,7 +25,8 @@ ApplicationWindow {
         { id: "procs", label: qsTr("Processes"), keys: "Ctrl+4" },
         { id: "devices", label: qsTr("Devices"), keys: "Ctrl+5" },
         { id: "logs", label: qsTr("Kernel Log"), keys: "Ctrl+6" },
-        { id: "focus", label: qsTr("Focus"), keys: "Ctrl+7" }
+        { id: "focus", label: qsTr("Focus"), keys: "Ctrl+7" },
+        { id: "notes", label: qsTr("Notes"), keys: "Ctrl+8" }
     ]
     // Single-key shortcuts must not fire while something is being typed.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
@@ -51,6 +52,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+5"; context: Qt.ApplicationShortcut; onActivated: backend.page = "devices" }
     Shortcut { sequence: "Ctrl+6"; context: Qt.ApplicationShortcut; onActivated: backend.page = "logs" }
     Shortcut { sequence: "Ctrl+7"; context: Qt.ApplicationShortcut; onActivated: backend.page = "focus" }
+    Shortcut { sequence: "Ctrl+8"; context: Qt.ApplicationShortcut; onActivated: backend.page = "notes" }
     Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; enabled: !backend.connected; onActivated: backend.retry() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -155,7 +157,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: backend.connected
-                    currentIndex: Math.max(0, ["hub", "shell", "files", "procs", "devices", "logs", "focus"].indexOf(backend.page))
+                    currentIndex: Math.max(0, ["hub", "shell", "files", "procs", "devices", "logs", "focus", "notes"].indexOf(backend.page))
 
                     HubPage {}
                     ShellPage { active: backend.page === "shell" }
@@ -164,6 +166,7 @@ ApplicationWindow {
                     DevicesPage {}
                     KernelLogPage {}
                     FocusPage {}
+                    ViewPage { view: "notes" }
                 }
 
                 // Not connected: say why, and offer to try again.
