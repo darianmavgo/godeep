@@ -146,6 +146,32 @@ func TestHashEvictsLeastRecentlyUsedToLowWatermark(t *testing.T) {
 	}
 }
 
+// Writes in the same millisecond leave in the order they came, whatever
+// their keys hash to.
+func TestHashBurstEvictsInWriteOrder(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	h := s.Hash()
+	val := bytes.Repeat([]byte{1}, 100)
+	var tot HashTotal
+	for i := range 40 {
+		var err error
+		if tot, err = h.Put(ctx, fmt.Sprintf("http://127.0.0.1:%d/blob/%02d", 40000+i%7, i), val, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	size := tot.Bytes / 40
+	if _, err := h.Evict(ctx, 30*size, 20*size); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 40 {
+		_, ok, _ := h.Get(ctx, fmt.Sprintf("http://127.0.0.1:%d/blob/%02d", 40000+i%7, i))
+		if want := i >= 20; ok != want {
+			t.Errorf("blob %d kept %v, want %v", i, ok, want)
+		}
+	}
+}
+
 func TestHashEvictMendsTotal(t *testing.T) {
 	ctx := context.Background()
 	s := Open(memfs.New("GODEEPDATA"))

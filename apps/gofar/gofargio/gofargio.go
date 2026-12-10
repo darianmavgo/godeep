@@ -65,7 +65,7 @@ const (
 
 // palette is sqlswift's: page, ink, dim, rule, head, accent.
 type palette struct {
-	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar color.NRGBA
+	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar, strip color.NRGBA
 }
 
 func rgb(c uint32) color.NRGBA {
@@ -76,12 +76,12 @@ var (
 	dark = palette{
 		page: rgb(0x202124), ink: rgb(0xe8eaed), dim: rgb(0x9aa0a6), rule: rgb(0x35373b),
 		ruleStrong: rgb(0x4a4d52), head: rgb(0x292a2d), accent: rgb(0x0f9d58),
-		link: rgb(0x8ab4f8), code: rgb(0xf28b82), bar: rgb(0x1b1c1f),
+		link: rgb(0x8ab4f8), code: rgb(0xf28b82), bar: rgb(0x1b1c1f), strip: rgb(0x121314),
 	}
 	light = palette{
 		page: rgb(0xffffff), ink: rgb(0x202124), dim: rgb(0x5f6368), rule: rgb(0xe3e5e8),
 		ruleStrong: rgb(0xc8cbcf), head: rgb(0xf5f6f7), accent: rgb(0x0f9d58),
-		link: rgb(0x1a73e8), code: rgb(0xc5221f), bar: rgb(0xeceef0),
+		link: rgb(0x1a73e8), code: rgb(0xc5221f), bar: rgb(0xeceef0), strip: rgb(0xdadce0),
 	}
 )
 
@@ -90,8 +90,9 @@ var (
 	mono = font.Font{Typeface: "Go Mono"}
 )
 
-// Window is the browser's state.
-type Window struct {
+// Tab is one tab's state: its page, history and loads.
+type Tab struct {
+	win  *Window
 	th   *material.Theme
 	opt  Options
 	pal  palette
@@ -151,18 +152,18 @@ type linkKey struct {
 	inCell bool
 }
 
-// New makes the window and starts loading target.
-func New(th *material.Theme, opt Options, target string) *Window {
+// newTab makes a tab of win and starts loading target.
+func newTab(win *Window, target string) *Tab {
 	ctx, stop := context.WithCancel(context.Background())
-	w := &Window{
-		th: th, opt: opt, pal: pick(th),
-		wake: make(chan struct{}, 1),
+	w := &Tab{
+		win: win, th: win.th, opt: win.opt, pal: win.pal,
+		wake: win.wake,
 		ctx:  ctx, stop: stop,
 		pages: make(chan loaded, 4),
 		imgs:  make(chan loadedImage, 64),
 		links: map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
 		images: map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
-		showSide: true,
+		showSide: win.showSide,
 	}
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.pageList.Axis = layout.Vertical
@@ -183,13 +184,25 @@ func pick(th *material.Theme) palette {
 	return dark
 }
 
-// Wake is sent to when a load finishes: the host redraws then.
-func (w *Window) Wake() <-chan struct{} { return w.wake }
+// close stops the tab's loads.
+func (w *Tab) close() { w.stop() }
 
-// Closed stops the loads.
-func (w *Window) Closed() { w.stop() }
+// title is what the tab strip shows.
+func (w *Tab) title() string {
+	switch {
+	case w.doc != nil && w.doc.Grid != nil:
+		return w.doc.Grid.Banquet.Table + " · " + base(w.doc.Grid.Banquet.Dataset)
+	case w.doc != nil && strings.TrimSpace(w.doc.Title) != "":
+		return strings.TrimSpace(w.doc.Title)
+	case w.err != nil:
+		return "Could not open it"
+	case w.loading:
+		return w.bar.Text()
+	}
+	return "New tab"
+}
 
-func (w *Window) poke() {
+func (w *Tab) poke() {
 	select {
 	case w.wake <- struct{}{}:
 	default:
@@ -197,7 +210,7 @@ func (w *Window) poke() {
 }
 
 // navigate loads target; push adds it to the history.
-func (w *Window) navigate(target string, push bool) {
+func (w *Tab) navigate(target string, push bool) {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return
@@ -254,7 +267,7 @@ func shrink(img image.Image) image.Image {
 
 // receive takes the finished loads: pages first, since a page's images
 // are only sent after it.
-func (w *Window) receive() {
+func (w *Tab) receive() {
 	for {
 		select {
 		case l := <-w.pages:
@@ -275,7 +288,7 @@ func (w *Window) receive() {
 }
 
 // showPage shows a loaded page.
-func (w *Window) showPage(l loaded) {
+func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
 		return
 	}
@@ -304,9 +317,8 @@ func (w *Window) showPage(l loaded) {
 	}
 }
 
-// Frame lays out one frame.
-func (w *Window) Frame(gtx layout.Context) {
-	w.receive()
+// frame lays out the tab under the tab strip.
+func (w *Tab) frame(gtx layout.Context) {
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
@@ -328,13 +340,12 @@ func (w *Window) Frame(gtx layout.Context) {
 	)
 }
 
-func (w *Window) keys(gtx layout.Context) {
+func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	for {
 		ev, ok := gtx.Event(
 			key.Filter{Name: "L", Required: key.ModShortcut},
 			key.Filter{Name: "R", Required: key.ModShortcut},
-			key.Filter{Name: "W", Required: key.ModShortcut},
 			key.Filter{Name: "[", Required: key.ModShortcut},
 			key.Filter{Name: "]", Required: key.ModShortcut},
 			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
@@ -355,16 +366,13 @@ func (w *Window) keys(gtx layout.Context) {
 			w.bar.SetCaret(w.bar.Len(), 0)
 		case "R":
 			w.reload()
-		case "W":
-			if w.opt.Close != nil {
-				w.opt.Close()
-			}
 		case "[", key.NameLeftArrow:
 			w.goBack(-1)
 		case "]", key.NameRightArrow:
 			w.goBack(1)
 		case "\\":
 			w.showSide = !w.showSide
+			w.win.showSide = w.showSide
 		case key.NameEscape:
 			if w.loading && w.cancel != nil {
 				w.cancel()
@@ -384,9 +392,10 @@ func (w *Window) keys(gtx layout.Context) {
 	}
 }
 
-func (w *Window) buttons(gtx layout.Context) {
+func (w *Tab) buttons(gtx layout.Context) {
 	if w.sideBtn.Clicked(gtx) {
 		w.showSide = !w.showSide
+		w.win.showSide = w.showSide
 	}
 	if w.backBtn.Clicked(gtx) {
 		w.goBack(-1)
@@ -411,20 +420,20 @@ func (w *Window) buttons(gtx layout.Context) {
 	}
 }
 
-func (w *Window) goBack(d int) {
+func (w *Tab) goBack(d int) {
 	if i := w.at + d; i >= 0 && i < len(w.history) {
 		w.at = i
 		w.navigate(w.history[i], false)
 	}
 }
 
-func (w *Window) reload() {
+func (w *Tab) reload() {
 	if w.at < len(w.history) {
 		w.navigate(w.history[w.at], false)
 	}
 }
 
-func (w *Window) grid() *gofar.Grid {
+func (w *Tab) grid() *gofar.Grid {
 	if w.doc == nil {
 		return nil
 	}
@@ -433,7 +442,7 @@ func (w *Window) grid() *gofar.Grid {
 
 // ---- the Banquet bar
 
-func (w *Window) topBar(gtx layout.Context) layout.Dimensions {
+func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	h := gtx.Dp(barH)
 	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
 	fill(gtx, w.pal.bar, gtx.Constraints.Max)
@@ -462,7 +471,7 @@ func gap(dp unit.Dp) layout.Widget {
 }
 
 // toolButton is one of sqlswift's 28 dp toolbar buttons.
-func (w *Window) toolButton(c *widget.Clickable, glyph string, on bool) layout.Widget {
+func (w *Tab) toolButton(c *widget.Clickable, glyph string, on bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
@@ -485,7 +494,7 @@ func (w *Window) toolButton(c *widget.Clickable, glyph string, on bool) layout.W
 }
 
 // reloadButton draws its arrow, which the Go fonts have no glyph for.
-func (w *Window) reloadButton(gtx layout.Context) layout.Dimensions {
+func (w *Tab) reloadButton(gtx layout.Context) layout.Dimensions {
 	return w.reloadBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
 		if w.reloadBtn.Hovered() {
@@ -512,7 +521,7 @@ func (w *Window) reloadButton(gtx layout.Context) layout.Dimensions {
 }
 
 // field is the bar's text field: the address, always editable.
-func (w *Window) field(gtx layout.Context) layout.Dimensions {
+func (w *Tab) field(gtx layout.Context) layout.Dimensions {
 	h := gtx.Dp(28)
 	sz := image.Pt(gtx.Constraints.Max.X, h)
 	border := w.pal.rule
@@ -536,7 +545,7 @@ func (w *Window) field(gtx layout.Context) layout.Dimensions {
 
 // barMeta is the pill right of the field: rows and time for a grid, the
 // format and size for a page.
-func (w *Window) barMeta(gtx layout.Context) layout.Dimensions {
+func (w *Tab) barMeta(gtx layout.Context) layout.Dimensions {
 	var s string
 	switch {
 	case w.loading:
@@ -551,7 +560,7 @@ func (w *Window) barMeta(gtx layout.Context) layout.Dimensions {
 	return w.pill(gtx, s, w.pal.dim)
 }
 
-func (w *Window) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {
+func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {
 	m := op.Record(gtx.Ops)
 	d := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return w.text(gtx, s, mono, 11, col, font.Normal)
@@ -563,7 +572,7 @@ func (w *Window) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dime
 }
 
 // progress is the hairline under the bar: accent while loading.
-func (w *Window) progress(gtx layout.Context) layout.Dimensions {
+func (w *Tab) progress(gtx layout.Context) layout.Dimensions {
 	h := gtx.Dp(2)
 	sz := image.Pt(gtx.Constraints.Max.X, h)
 	if !w.loading {
@@ -587,7 +596,7 @@ type sideItem struct {
 	act     func()
 }
 
-func (w *Window) sideItems() []sideItem {
+func (w *Tab) sideItems() []sideItem {
 	var items []sideItem
 	add := func(it sideItem) { items = append(items, it) }
 	d := w.doc
@@ -690,7 +699,7 @@ func base(s string) string {
 	return s
 }
 
-func (w *Window) navigator(gtx layout.Context) layout.Dimensions {
+func (w *Tab) navigator(gtx layout.Context) layout.Dimensions {
 	width := gtx.Dp(sideW)
 	gtx.Constraints = layout.Exact(image.Pt(width, gtx.Constraints.Max.Y))
 	fill(gtx, w.pal.head, gtx.Constraints.Max)
@@ -717,7 +726,7 @@ func (w *Window) navigator(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: image.Pt(width, gtx.Constraints.Max.Y)}
 }
 
-func (w *Window) side(key string) *widget.Clickable {
+func (w *Tab) side(key string) *widget.Clickable {
 	c := w.sideClicks[key]
 	if c == nil {
 		c = new(widget.Clickable)
@@ -727,7 +736,7 @@ func (w *Window) side(key string) *widget.Clickable {
 }
 
 // sectionHeader is an uppercase section title with its count on the right.
-func (w *Window) sectionHeader(gtx layout.Context, name, count string, gapAbove bool) layout.Dimensions {
+func (w *Tab) sectionHeader(gtx layout.Context, name, count string, gapAbove bool) layout.Dimensions {
 	top := unit.Dp(4)
 	if gapAbove {
 		top = 14
@@ -746,7 +755,7 @@ func (w *Window) sectionHeader(gtx layout.Context, name, count string, gapAbove 
 	})
 }
 
-func (w *Window) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
+func (w *Tab) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
 	c := w.side(it.key)
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(25))
@@ -783,7 +792,7 @@ func (w *Window) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
 
 // ---- the content
 
-func (w *Window) content(gtx layout.Context) layout.Dimensions {
+func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	switch {
@@ -805,7 +814,7 @@ func (w *Window) content(gtx layout.Context) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-func (w *Window) message(gtx layout.Context, title, detail string) {
+func (w *Tab) message(gtx layout.Context, title, detail string) {
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(560))
 		gtx.Constraints.Min = image.Point{}
@@ -824,7 +833,7 @@ func (w *Window) message(gtx layout.Context, title, detail string) {
 }
 
 // imageView shows an image file, scaled down to fit.
-func (w *Window) imageView(gtx layout.Context) {
+func (w *Tab) imageView(gtx layout.Context) {
 	img := w.doc.Image
 	src := w.doc.Target
 	if _, ok := w.images[src]; !ok {
@@ -855,7 +864,7 @@ func fitIn(sz, max image.Point) image.Point {
 }
 
 // linesView is a text, Markdown, PDF or unreadable SQLite document: its lines.
-func (w *Window) linesView(gtx layout.Context) {
+func (w *Tab) linesView(gtx layout.Context) {
 	lines := w.doc.Lines
 	material.List(w.th, &w.pageList).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
 		l := lines[i]
@@ -880,7 +889,7 @@ func (w *Window) linesView(gtx layout.Context) {
 
 // ---- text helpers
 
-func (w *Window) text(gtx layout.Context, s string, f font.Font, size unit.Sp, col color.NRGBA, wt font.Weight) layout.Dimensions {
+func (w *Tab) text(gtx layout.Context, s string, f font.Font, size unit.Sp, col color.NRGBA, wt font.Weight) layout.Dimensions {
 	l := material.Label(w.th, size, s)
 	l.Font = f
 	l.Font.Weight = wt
@@ -910,7 +919,7 @@ func vline(gtx layout.Context, c color.NRGBA, x, h int) {
 	fillAt(gtx, c, image.Rect(x, 0, x+1, h))
 }
 
-func (w *Window) rounded(gtx layout.Context, sz image.Point, c color.NRGBA) {
+func (w *Tab) rounded(gtx layout.Context, sz image.Point, c color.NRGBA) {
 	r := gtx.Dp(4)
 	defer clip.UniformRRect(image.Rectangle{Max: sz}, r).Push(gtx.Ops).Pop()
 	paint.ColorOp{Color: c}.Add(gtx.Ops)

@@ -118,10 +118,12 @@ func TestSelectors(t *testing.T) {
 				out.push(document.querySelector("p.x:first-child").textContent);
 				out.push(document.getElementsByClassName("x").length);
 				out.push(document.querySelector("section p").closest("#box").id);
+				out.push(atob(btoa("h\u00e9llo")) === "h\u00e9llo" ? btoa("hi") : "atob broken");
+				try { btoa("\u20ac"); out.push("no throw"); } catch (e) { out.push(e.name); }
 				document.body.appendChild(document.createTextNode(out.join("|")));
 			</script></body>`,
 	}, "page.html")
-	if text := doc.Blocks.Text(); !strings.Contains(text, "2|1|2|v|1|3|box") {
+	if text := doc.Blocks.Text(); !strings.Contains(text, "2|1|2|v|1|3|box|aGk=|TypeError") {
 		t.Errorf("got %s", text)
 	}
 }

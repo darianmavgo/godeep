@@ -9,6 +9,7 @@ App Menu's GoFar) opens a Gio window (`gofargio/`), laid out like sqlswift:
 
 | Part | What it is |
 |---|---|
+| Tab strip (34 dp) | one tab per page, each with its own history and loads (tabs in the back keep loading). ⌘T new tab, ⌘W closes one (the last closes the window), ⌃Tab / ⌃⇧Tab next and previous, ⌘1–⌘8 pick, ⌘9 the last, ⌘-click a link opens it in a tab behind, ⌘⇧-click in front; new tabs go right of the shown one in the order opened, as Chromium |
 | Banquet bar (40 dp) | ≡ navigator, ← → back and forward, reload, the address field, a pill (rows and time, or format and size). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, ⌘\\ hides the navigator, Esc stops a load |
 | Navigator (255 dp) | a page's OUTLINE, IMAGES and LINKS; a SQLite file's TABLES and VIEWS with row counts; HISTORY |
 | Content | an HTML page, an image, a SQLite grid (click a header to sort), or text |

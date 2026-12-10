@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-119 capabilities of 75 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+121 capabilities of 75 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -29,9 +29,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | gofar keeps every fetched file in the hash table: FNV-1a 64 keys, LRU eviction past 4 GiB (3 GiB on FAT) down to 95%, entries over max/8 not kept, Vary, Pragma, uncapped 10% heuristic, header-only 304 updates; the hash_lru index measured 230x faster for eviction. Host tests pass (-race x50) against a real loopback HTTP server, and make kernel builds. Not run against the real network or on Parallels or the Mac yet. |
+| HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | Fixed: entries written in the same second were evicted in hash order (by the random URL port in TestCachedFetchEvicts, which made it flaky). used is now a millisecond clock that every write moves past the newest entry, so the write order is the LRU order; TestHashBurstEvictsInWriteOrder covers it. Tested on the host; not run on Parallels or the Mac. |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
 | desktop window: Banquet bar, navigator, 4-layer HTML, images, SQLite grids | 2026-12-10 13:42 |  |  | gofar opens a Gio window in the desktop (apps/gofar/gofargio), laid out like sqlswift; host tests render it through cpurender and pass (page, grid), and make kernel builds. Not tested in a desktop on Parallels or the Mac yet; needs make parallels and a look at gofar there. |
+| live web tests (tests/web) | 2026-12-10 14:31 |  |  | make check-web: GoFar against mavgo.com, darianhickman.com and google.com/gmail over the real network on a temporary godeep.db, run on Linux 2026-12-10: all 3 sites load, have a title, text and links, at most 4 layers, and are drawn by cpurender. Second visits fetched fewer bytes (37 KB -> 34 KB, 788 KB -> 68 KB, 947 KB -> 944 KB: Gmail's sign-in page is no-store). Gmail's script error (atob) is fixed: atob and btoa were added. Page requests to localhost are refused and flagged. TestWebLocalhostListeners fails with REVIEW lines for every localhost listener (Linux /proc; the macOS lsof and Windows netstat paths have not been run). |
+| tabs | 2026-12-10 14:31 |  |  | The GoFar window has a tab strip (gofargio/tabs.go): every tab has its own page, history and loads, and tabs in the back keep loading. ⌘T, ⌘W (the last tab closes the window), ⌃Tab/⌃⇧Tab, ⌘1-9, ⌘-click and ⌘⇧-click on links; new tabs go in Chromium's order. Tested by TestTabs (cpurender) and by tests/web TestWebTabs, a window of 3 live sites on Linux. Not run on Parallels or the Mac yet; keys and clicks have not been driven by a real pointer. |
 
 ## `apps/initd`
 

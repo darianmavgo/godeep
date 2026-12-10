@@ -20,7 +20,7 @@ import (
 
 // gridView is sqlswift's grid: a gutter of row numbers, a header that
 // sorts on a click, zebra rows, monospace cells.
-func (w *Window) gridView(gtx layout.Context, g *gofar.Grid) {
+func (w *Tab) gridView(gtx layout.Context, g *gofar.Grid) {
 	if len(g.Columns) == 0 {
 		w.message(gtx, "No rows", g.Banquet.String())
 		return
@@ -78,7 +78,7 @@ func (w *Window) gridView(gtx layout.Context, g *gofar.Grid) {
 	st.Pop()
 }
 
-func (w *Window) gridHeader(gtx layout.Context, g *gofar.Grid, rh, gw int) {
+func (w *Tab) gridHeader(gtx layout.Context, g *gofar.Grid, rh, gw int) {
 	fill(gtx, w.pal.head, image.Pt(gtx.Constraints.Max.X, rh))
 	w.cellText(gtx, image.Pt(0, 0), gw-gtx.Dp(cellPadX), "#", w.pal.dim, true)
 	x := gw
@@ -111,7 +111,7 @@ func (w *Window) gridHeader(gtx layout.Context, g *gofar.Grid, rh, gw int) {
 
 // cellText draws s in a cell at at, width cw, clipped; right-aligned
 // numbers, as sqlswift does.
-func (w *Window) cellText(gtx layout.Context, at image.Point, cw int, s string, col color.NRGBA, right bool) {
+func (w *Tab) cellText(gtx layout.Context, at image.Point, cw int, s string, col color.NRGBA, right bool) {
 	pad := gtx.Dp(cellPadX)
 	rh := gtx.Dp(rowH)
 	defer clip.Rect{Min: at, Max: at.Add(image.Pt(cw, rh))}.Push(gtx.Ops).Pop()
@@ -128,7 +128,7 @@ func (w *Window) cellText(gtx layout.Context, at image.Point, cw int, s string, 
 	call.Add(gtx.Ops)
 }
 
-func (w *Window) cellTextBold(gtx layout.Context, at image.Point, cw int, s string) {
+func (w *Tab) cellTextBold(gtx layout.Context, at image.Point, cw int, s string) {
 	pad := gtx.Dp(cellPadX)
 	rh := gtx.Dp(rowH)
 	defer clip.Rect{Min: at, Max: at.Add(image.Pt(cw, rh))}.Push(gtx.Ops).Pop()
@@ -177,7 +177,7 @@ func isNumber(s string) bool {
 
 // ---- the status bar
 
-func (w *Window) statusBar(gtx layout.Context) layout.Dimensions {
+func (w *Tab) statusBar(gtx layout.Context) layout.Dimensions {
 	h := gtx.Dp(statusH)
 	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
 	fill(gtx, w.pal.head, gtx.Constraints.Max)
@@ -205,7 +205,7 @@ func (w *Window) statusBar(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-func (w *Window) timingBadge(gtx layout.Context) layout.Dimensions {
+func (w *Tab) timingBadge(gtx layout.Context) layout.Dimensions {
 	s := ""
 	switch {
 	case w.loading:
@@ -228,7 +228,7 @@ func (w *Window) timingBadge(gtx layout.Context) layout.Dimensions {
 }
 
 // pager pages a grid through its Banquet slice.
-func (w *Window) pager(gtx layout.Context) layout.Dimensions {
+func (w *Tab) pager(gtx layout.Context) layout.Dimensions {
 	g := w.grid()
 	if g == nil {
 		return layout.Dimensions{}

@@ -7,6 +7,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -172,7 +173,7 @@ func itoa(n int) string {
 
 // ---- drawing the page
 
-func (w *Window) pageView(gtx layout.Context) {
+func (w *Tab) pageView(gtx layout.Context) {
 	w.hover = ""
 	material.List(w.th, &w.pageList).Layout(gtx, len(w.rows)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		if i == len(w.rows) {
@@ -238,7 +239,7 @@ func headingSize(level int) unit.Sp {
 	return 14
 }
 
-func (w *Window) drawRow(gtx layout.Context, r row, i int) layout.Dimensions {
+func (w *Tab) drawRow(gtx layout.Context, r row, i int) layout.Dimensions {
 	switch r.kind {
 	case gofar.BlockHeading:
 		return w.flow(gtx, r.spans, style{font: sans, size: headingSize(r.level), weight: font.Bold, color: w.pal.ink}, r.b, i)
@@ -273,7 +274,7 @@ type word struct {
 
 // flow lays out styled spans as wrapped words: links click through and
 // underline, code is monospace.
-func (w *Window) flow(gtx layout.Context, spans []gofar.Span, base style, b *gofar.Block, rowIdx int) layout.Dimensions {
+func (w *Tab) flow(gtx layout.Context, spans []gofar.Span, base style, b *gofar.Block, rowIdx int) layout.Dimensions {
 	maxW := gtx.Constraints.Max.X
 	space := gtx.Sp(base.size) * 3 / 10
 	var line []word
@@ -343,14 +344,26 @@ func (w *Window) flow(gtx layout.Context, spans []gofar.Span, base style, b *gof
 	return layout.Dimensions{Size: image.Pt(maxW, max(0, y-lineGap))}
 }
 
-func (w *Window) linkWord(gtx layout.Context, wd word) {
+func (w *Tab) linkWord(gtx layout.Context, wd word) {
 	c := w.links[wd.key]
 	if c == nil {
 		c = new(widget.Clickable)
 		w.links[wd.key] = c
 	}
-	if c.Clicked(gtx) && w.doc != nil {
-		w.navigate(gofar.ResolveHref(w.doc.Target, wd.href), true)
+	for {
+		click, ok := c.Update(gtx)
+		if !ok || w.doc == nil {
+			break
+		}
+		href := gofar.ResolveHref(w.doc.Target, wd.href)
+		switch {
+		case click.Modifiers.Contain(key.ModShortcut | key.ModShift):
+			w.win.openTab(href, true) // ⌘⇧-click: a new tab, shown
+		case click.Modifiers.Contain(key.ModShortcut):
+			w.win.openTab(href, false) // ⌘-click: a new tab behind this one
+		default:
+			w.navigate(href, true)
+		}
 	}
 	if c.Hovered() {
 		w.hover = gofar.ResolveHref(w.doc.Target, wd.href)
@@ -365,7 +378,7 @@ func (w *Window) linkWord(gtx layout.Context, wd word) {
 	})
 }
 
-func (w *Window) preRow(gtx layout.Context, r row) layout.Dimensions {
+func (w *Tab) preRow(gtx layout.Context, r row) layout.Dimensions {
 	text := ""
 	for _, s := range r.spans {
 		if s.Break {
@@ -393,7 +406,7 @@ func (w *Window) preRow(gtx layout.Context, r row) layout.Dimensions {
 // imageRow draws an image at its own size (a pixel to a dp, the way a
 // CSS pixel is), scaled down to the column; before it loads, its alt
 // text in a box of its declared size.
-func (w *Window) imageRow(gtx layout.Context, b *gofar.Block) layout.Dimensions {
+func (w *Tab) imageRow(gtx layout.Context, b *gofar.Block) layout.Dimensions {
 	maxW := gtx.Constraints.Max.X
 	if imgOp, ok := w.images[b.Src]; ok {
 		n := w.sizes[b.Src]
@@ -425,7 +438,7 @@ func (w *Window) imageRow(gtx layout.Context, b *gofar.Block) layout.Dimensions 
 
 // tableRow draws one row of a table: equal columns, header cells bold on
 // the header colour, hairlines between.
-func (w *Window) tableRow(gtx layout.Context, r row, rowIdx int) layout.Dimensions {
+func (w *Tab) tableRow(gtx layout.Context, r row, rowIdx int) layout.Dimensions {
 	total := gtx.Constraints.Max.X
 	colW := total / r.cols
 	pad := gtx.Dp(8)

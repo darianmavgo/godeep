@@ -3,6 +3,7 @@ package gofar
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -244,6 +245,36 @@ func (d *dom) install() {
 	_ = w.Set("clearTimeout", clearTimer)
 	_ = w.Set("clearInterval", clearTimer)
 	_ = w.Set("cancelAnimationFrame", clearTimer)
+
+	// atob, btoa: base64 of "binary strings" (one byte a character)
+	_ = w.Set("atob", func(c goja.FunctionCall) goja.Value {
+		s := strings.Map(func(r rune) rune {
+			if r == ' ' || r == '\t' || r == '\n' || r == '\f' || r == '\r' {
+				return -1
+			}
+			return r
+		}, c.Argument(0).String())
+		b, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(s, "="))
+		if err != nil {
+			panic(vm.NewTypeError("atob: not base64"))
+		}
+		r := make([]rune, len(b))
+		for i, x := range b {
+			r[i] = rune(x)
+		}
+		return vm.ToValue(string(r))
+	})
+	_ = w.Set("btoa", func(c goja.FunctionCall) goja.Value {
+		s := c.Argument(0).String()
+		b := make([]byte, 0, len(s))
+		for _, r := range s {
+			if r > 0xff {
+				panic(vm.NewTypeError("btoa: a character outside Latin-1"))
+			}
+			b = append(b, byte(r))
+		}
+		return vm.ToValue(base64.StdEncoding.EncodeToString(b))
+	})
 
 	// location, navigator, storage (for this visit only)
 	loc := vm.NewObject()

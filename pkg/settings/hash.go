@@ -20,9 +20,11 @@ import (
 //     across runs and builds, unlike maphash; MD5 or SHA-1 would cost more
 //     and a cache key gains nothing from them. The key is kept too: a
 //     collision reads as a miss and the newer entry wins the slot.
-//   - Least recently used goes first. The use time is coarse (seconds, and
-//     a hit writes it again only once a minute), as Chromium's index keeps
-//     it, so a hit is a read, not a write.
+//   - Least recently used goes first. The use time is a clock in
+//     milliseconds that a write always moves past the newest entry's, so
+//     entries written in the same moment still leave in the order they came
+//     (never by hash). A hit writes it again only once a minute, as
+//     Chromium's index keeps it coarse, so a hit is a read, not a write.
 //   - Over the high watermark, entries are evicted down to the low one,
 //     95% of it (Chromium evicts a twentieth of the cache at a time), so a
 //     full cache doesn't evict on every write.
@@ -51,7 +53,7 @@ type HashEntry struct {
 }
 
 // touchEvery is how stale an entry's use time gets before a hit writes it.
-const touchEvery = 60 // seconds
+const touchEvery = 60_000 // milliseconds
 
 // KeyHash is FNV-1a (64-bit) of key, as SQLite's signed integer.
 func KeyHash(key string) int64 {
@@ -82,7 +84,7 @@ func (c HashCache) Get(ctx context.Context, key string) (HashEntry, bool, error)
 			e.Key = key
 			e.Meta = json.RawMessage(st.ColumnText(1))
 			used = st.ColumnInt64(2)
-			e.Used = time.Unix(used, 0)
+			e.Used = time.UnixMilli(used)
 			e.Updated, _ = time.Parse(time.RFC3339Nano, st.ColumnText(3))
 			e.Value = append([]byte{}, st.ColumnRawBlob(4)...)
 		}
@@ -94,10 +96,10 @@ func (c HashCache) Get(ctx context.Context, key string) (HashEntry, bool, error)
 	if err != nil || !found {
 		return e, found, err
 	}
-	if now := time.Now().Unix(); now-used >= touchEvery {
+	if now := time.Now().UnixMilli(); now-used >= touchEvery {
 		// A failed touch only makes the entry look older.
 		_ = c.s.tx(ctx, true, func(db *sqlite3.Conn) error {
-			return execInts(db, `UPDATE hash SET used = ? WHERE hash = ?`, now, h)
+			return execInts(db, `UPDATE hash SET used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`, now, h)
 		})
 	}
 	return e, true, nil
@@ -134,7 +136,10 @@ func (c HashCache) Put(ctx context.Context, key string, value []byte, meta any) 
 		if err != nil {
 			return err
 		}
-		st, _, err := db.Prepare(`INSERT INTO hash (hash, key, meta, size, used, updated, value) VALUES (?, ?, ?, ?, ?, ?, ?)
+		// used: now, or just past the newest entry (hash_lru makes that a
+		// seek), so the order of writes is the LRU order.
+		st, _, err := db.Prepare(`INSERT INTO hash (hash, key, meta, size, used, updated, value)
+			VALUES (?, ?, ?, ?, max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)), ?, ?)
 			ON CONFLICT (hash) DO UPDATE SET key = excluded.key, meta = excluded.meta, size = excluded.size,
 				used = excluded.used, updated = excluded.updated, value = excluded.value`)
 		if err != nil {
@@ -145,7 +150,7 @@ func (c HashCache) Put(ctx context.Context, key string, value []byte, meta any) 
 		st.BindText(2, key)
 		st.BindText(3, string(m))
 		st.BindInt64(4, size)
-		st.BindInt64(5, time.Now().Unix())
+		st.BindInt64(5, time.Now().UnixMilli())
 		st.BindText(6, time.Now().UTC().Format(time.RFC3339Nano))
 		st.BindBlob(7, value)
 		if err := st.Exec(); err != nil {
@@ -178,7 +183,7 @@ func (c HashCache) SetMeta(ctx context.Context, key string, meta any) (bool, err
 		}); err != nil || !found {
 			return err
 		}
-		st, _, err := db.Prepare(`UPDATE hash SET meta = ?, size = size + ?, used = ? WHERE hash = ?`)
+		st, _, err := db.Prepare(`UPDATE hash SET meta = ?, size = size + ?, used = max(?, (SELECT ifnull(max(used), 0) + 1 FROM hash)) WHERE hash = ?`)
 		if err != nil {
 			return err
 		}
@@ -186,7 +191,7 @@ func (c HashCache) SetMeta(ctx context.Context, key string, meta any) (bool, err
 		delta := int64(len(m)) - old
 		st.BindText(1, string(m))
 		st.BindInt64(2, delta)
-		st.BindInt64(3, time.Now().Unix())
+		st.BindInt64(3, time.Now().UnixMilli())
 		st.BindInt64(4, h)
 		if err := st.Exec(); err != nil {
 			return err
