@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-97 capabilities of 66 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+98 capabilities of 67 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+
+## `apps/initd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| concurrent boot autorun | 2026-12-09 21:11 |  |  | Autorun is chains run at the same time (report+selftest, bt, wifi auto); the desktop and console shell no longer wait for them, so sleep 5/selftest/Wi-Fi don't delay the desktop. Drivers were already started in parallel with explicit Needs. Host test TestAutorunChains (race x50); both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot to confirm the desktop comes up early and selftest still reaches log.txt. |
 
 ## `apps/sh`
 
@@ -399,7 +405,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | Native boots 12-09 16:03 and 18:34: 'tailscale auto' brings WireGuard up over wlan0 (DHCP address), reaches the control server and gets an AuthURL; state stays NeedsLogin (login not completed). Userspace netstack via net.stdnet; no udp6, no socket buffer sizes. |
+| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | No longer started at boot: 'tailscale auto' left NativeAutorun because Up blocks until the control server answers (up to 15 s + login). Run tailscale auto by hand after boot. Earlier: native boots 12-09 16:03 and 18:34 reached the control server, state NeedsLogin. |
 
 ## `pkg/gdl`
 

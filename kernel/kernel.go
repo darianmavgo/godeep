@@ -101,11 +101,12 @@ type Board struct {
 	// LogLabel: save the kernel log to the writable FAT32 partition with
 	// this label (godeep/log.txt; "": don't).
 	LogLabel string
-	// Autorun is run by init before the desktop and the console shell, one
-	// shell command per line (NativeAutorun on the Mac and under
-	// godeep.native). Run by init rather than typed into the console, so a
-	// desktop that takes the keyboard can't swallow it.
-	Autorun []string
+	// Autorun is run by init alongside the desktop and the console shell:
+	// chains of shell commands, each chain in order, the chains at the same
+	// time (NativeAutorun on the Mac and under godeep.native). Run by init
+	// rather than typed into the console, so a desktop that takes the
+	// keyboard can't swallow it.
+	Autorun [][]string
 	// Splash is the board's boot screen (nil: the console shows the boot
 	// as text). ConsoleLog records what the console prints (nil: nothing),
 	// saved with the kernel log as godeep/console.txt.

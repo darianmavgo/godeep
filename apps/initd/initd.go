@@ -55,11 +55,12 @@ func stepLabel(line string) string {
 	return "Running " + cmd
 }
 
-// Main is PID 1: sshd, then the board's autorun (each line through sh -c,
-// shown like typed commands), then the desktop if there's a display, then
-// the console shell for good.
+// Main is PID 1: it starts sshd and the board's autorun (chains of lines
+// through sh -c, shown like typed commands; see runAutorun), and without
+// waiting for them the desktop if there's a display, then the console
+// shell for good.
 // desktop is the command line that starts the desktop ("": "desktop").
-func Main(env sh.Env, version string, autorun []string, desktop string) proc.Main {
+func Main(env sh.Env, version string, autorun [][]string, desktop string) proc.Main {
 	if desktop == "" {
 		desktop = "desktop"
 	}
@@ -88,25 +89,11 @@ func Main(env sh.Env, version string, autorun []string, desktop string) proc.Mai
 				return mirrorConsole(ctx, env.Dev)
 			}})
 		}
-		// The board's autorun first, before anything can take the keyboard.
-		for i, line := range autorun {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if env.Splash != nil {
-				env.Splash.Progress(0.20+0.68*float64(i)/float64(len(autorun)), stepLabel(line))
-			}
-			if env.TTY != nil {
-				fmt.Fprintf(env.TTY, "godeep$ %s\n", line)
-			}
-			r := env.Table.Spawn(ctx, p.PID, proc.Spec{
-				Name:   "autorun",
-				Args:   []string{"-c", line},
-				Stdout: env.TTY,
-				Main:   sh.Main(env),
-			})
-			_ = r.Wait(ctx) // a failing line is reported by sh; go on
-		}
+		// The board's autorun: each chain in its own process, its lines in
+		// order; the chains, the desktop and the console shell don't wait
+		// for each other. Lines don't read the keyboard, so the desktop
+		// taking it can't swallow them.
+		runAutorun(ctx, env, p.PID, autorun)
 		// Launch the graphical desktop (with a terminal ready inside) by default
 		// whenever a display device is present. Exiting the desktop (Super+Q)
 		// falls through to the console shell below. godeep.nodesktop skips
@@ -148,6 +135,38 @@ func Main(env sh.Env, version string, autorun []string, desktop string) proc.Mai
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
+	}
+}
+
+// runAutorun starts one process per chain and returns at once. A chain's
+// lines run in order, each through sh -c and shown like a typed command;
+// a failing line is reported by sh and the chain goes on.
+func runAutorun(ctx context.Context, env sh.Env, ppid int, chains [][]string) {
+	for i, chain := range chains {
+		if len(chain) == 0 {
+			continue
+		}
+		if env.Splash != nil {
+			env.Splash.Progress(0.20+0.68*float64(i)/float64(len(chains)), stepLabel(chain[0]))
+		}
+		env.Table.Spawn(ctx, ppid, proc.Spec{Name: "autorun", Main: func(ctx context.Context, p *proc.Proc) error {
+			for _, line := range chain {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if env.TTY != nil {
+					fmt.Fprintf(env.TTY, "godeep$ %s\n", line)
+				}
+				r := env.Table.Spawn(ctx, p.PID, proc.Spec{
+					Name:   "autorun",
+					Args:   []string{"-c", line},
+					Stdout: env.TTY,
+					Main:   sh.Main(env),
+				})
+				_ = r.Wait(ctx)
+			}
+			return nil
+		}})
 	}
 }
 

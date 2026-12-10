@@ -260,7 +260,7 @@ func tailscaleSaveCmd(ctx context.Context, env Env, args []string) error {
 			}
 		}
 	}
-	fmt.Fprintf(env.out(), "saved Tailscale config in %s (tailscale_config); tailscale auto joins at boot\n", savedNetworks)
+	fmt.Fprintf(env.out(), "saved Tailscale config in %s (tailscale_config); run tailscale auto to join with it\n", savedNetworks)
 	return nil
 }
 
