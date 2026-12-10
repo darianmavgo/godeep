@@ -99,6 +99,12 @@ final class AppModel: ObservableObject {
     @Published var hostsInSync = true
     private var lastFocusActive: Bool?
     @Published var page: Page = .hub
+    // Window state, in memory only: a native UI keeps nothing between
+    // launches (skill one-app: state lives in godeep.db, not UserDefaults).
+    @Published var showSidebar = true
+    @Published var sqlDB = ""
+    @Published var sqlTab = 0
+    @Published var filesPath = "host:"
     /// The SQL page's table (the Banquet Bar sets and shows it).
     @Published var sqlTable: String?
     /// SQL the SQL page should run when it appears (from the Banquet Bar).
@@ -133,15 +139,15 @@ final class AppModel: ObservableObject {
             page = p
             if let gid = Self.primaryGrid(p) { grid(gid).apply(intent) }
         case .database(let db, let table, let intent):
-            UserDefaults.standard.set(db, forKey: "sql.db")
+            sqlDB = db
             sqlTable = table
             page = .sql
             if let sql = intent.sql { pendingSQL = sql } else {
-                UserDefaults.standard.set(0, forKey: "sql.tab")
+                sqlTab = 0
                 grid("sql.browse").apply(intent)
             }
         case .folder(let path):
-            UserDefaults.standard.set(path, forKey: "files.path")
+            filesPath = path
             page = .files
         }
         return nil

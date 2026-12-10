@@ -125,44 +125,9 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
         _historyIndex = _history.Count;
     }
 
-    private static string HistoryFilePath()
-    {
-        string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return Path.Combine(localApp, "GoDeep", "shell_history.txt");
-    }
-
-    private static List<string> LoadSharedHistoryLocked()
-    {
-        if (_sharedHistory is not null)
-        {
-            return _sharedHistory;
-        }
-        var list = new List<string>();
-        try
-        {
-            string path = HistoryFilePath();
-            if (File.Exists(path))
-            {
-                foreach (string line in File.ReadLines(path, Encoding.UTF8))
-                {
-                    if (!string.IsNullOrWhiteSpace(line))
-                    {
-                        list.Add(line);
-                    }
-                }
-                if (list.Count > MaxSharedHistory)
-                {
-                    list.RemoveRange(0, list.Count - MaxSharedHistory);
-                }
-            }
-        }
-        catch
-        {
-            // Ignore history read failures.
-        }
-        _sharedHistory = list;
-        return _sharedHistory;
-    }
+    // Shared by this window's shell sessions, in memory only: a native UI
+    // keeps nothing between launches (skill one-app).
+    private static List<string> LoadSharedHistoryLocked() => _sharedHistory ??= new List<string>();
 
     private static void AppendSharedHistory(string line)
     {
@@ -181,20 +146,6 @@ public sealed class ShellSession : INotifyPropertyChanged, IAsyncDisposable
             if (shared.Count > MaxSharedHistory)
             {
                 shared.RemoveRange(0, shared.Count - MaxSharedHistory);
-            }
-            try
-            {
-                string path = HistoryFilePath();
-                string? dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-                File.WriteAllLines(path, shared, new UTF8Encoding(false));
-            }
-            catch
-            {
-                // Ignore history write failures.
             }
         }
     }

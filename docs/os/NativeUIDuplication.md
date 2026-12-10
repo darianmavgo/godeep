@@ -1,6 +1,6 @@
 # Duplicated code in the native UI apps (Windows, Omarchy, macOS)
 
-Assessment, 2026-12-07. Report only: nothing here has been changed yet.
+Assessment, 2026-12-07. The rule it serves is skill `one-app` (`.claude/skills/one-app`): native UIs keep no logic and no state. 2026-12-09: the UIs' own remembered state (UserDefaults, `@AppStorage`, Windows `shell_history.txt`) was removed; the rest below still stands.
 
 godeep has three native windows. Each drives `godeep --tray` over `pkg/hostipc`:
 

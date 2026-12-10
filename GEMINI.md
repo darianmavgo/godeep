@@ -113,6 +113,7 @@ make clean           # remove bin/
 3. **Capabilities, no global mutable state**: Pass capabilities (`cap.Net`, `*vfs.NS`, `*klog.Log`, etc.) into Procs; do not add global registries or mutable namespaces (exception: read-only `prog.Register` and `dev.Register` during `init()`).
 4. **Ownership & channels over shared mutexes**: One goroutine owns each hardware device and mutable resource; transfer ownership (e.g., `*dma.Buffer`) over channels rather than sharing memory under locks.
 5. **Strict platform separation**: Platform-specific code lives exclusively in `board/*` behind `//go:build godeep` / `!godeep`. `kernel/*` must never import `board/*`. Core packages and `drivers/*` must compile and pass tests on the host.
+5a. **One app, one name, one database**: Every app is a godeep program with the same name on every target; there are no hosted apps. All app logic and state live in godeep and godeep.db; the native UIs (`mac-app`, `windows-app`, `linux-app`, `ios-app`) keep no state and no logic of their own (no SQLite, UserDefaults, QSettings, registry or files) and know only what godeep publishes to their components and what the user sends back. Skill `one-app` (`.agents/skills/one-app/SKILL.md`).
 6. **Memory safety & `unsafe`**: No `unsafe` outside `board/*`, `kernel/dev`, `kernel/mmio`, and `kernel/dma` atomic word accessors.
 7. **Driver contract**:
    - Place portable drivers in `drivers/<vendor>/<device>` taking `func(base uint64) mmio.Regs`.

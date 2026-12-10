@@ -276,7 +276,7 @@ struct CatalogPage: View {
             return { row in
                 if let i = g.display.index(of: "name") {
                     app.pendingCommand = nil
-                    UserDefaults.standard.set("\(row[i]):", forKey: "files.path")
+                    app.filesPath = "\(row[i]):"
                     app.page = .files
                 }
             }

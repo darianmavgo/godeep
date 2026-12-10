@@ -4,7 +4,7 @@ import SwiftUI
 struct FilesPage: View {
     @EnvironmentObject var app: AppModel
     var client: HostIPCClient
-    @AppStorage("ios.files.path") private var path = ""
+    @State private var path = ""
     @State private var entries: [VFSEntry] = []
     @State private var volumes: [VolumeInfo] = []
     @State private var openedFile: VFSReadResult?

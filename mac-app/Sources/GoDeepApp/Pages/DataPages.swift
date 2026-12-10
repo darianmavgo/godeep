@@ -9,15 +9,13 @@ import SwiftUI
 struct SQLPage: View {
     @EnvironmentObject var app: AppModel
     var client: HostIPCClient
-    @AppStorage("sql.db") private var dbPath = ""
-    @AppStorage("sql.query") private var query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC"
-    @AppStorage("sql.tab") private var tab = 0
+    @State private var query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC"
     @State private var tables: [SQLTableInfo] = []
     @State private var tableSearch = ""
     @State private var total: Int?
     @State private var loadedRows = 0
     @State private var error: String?
-    @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "sql.history") ?? []
+    @State private var history: [String] = []
 
     static let page = 5000
 
@@ -28,7 +26,7 @@ struct SQLPage: View {
         HSplitView {
             VStack(spacing: 0) {
                 HStack {
-                    TextField("db: GODEEPDATA:godeep/godeep.db", text: $dbPath)
+                    TextField("db: GODEEPDATA:godeep/godeep.db", text: $app.sqlDB)
                         .textFieldStyle(.roundedBorder).font(.system(size: 11, design: .monospaced))
                         .onSubmit { Task { await loadTables() } }
                     Button { Task { await loadTables() } } label: { Image(systemName: "arrow.clockwise") }.buttonStyle(.plain)
@@ -58,14 +56,14 @@ struct SQLPage: View {
             .frame(minWidth: 200, idealWidth: 240, maxWidth: 360)
 
             VStack(spacing: 0) {
-                Picker("", selection: $tab) {
+                Picker("", selection: $app.sqlTab) {
                     Text("Browse").tag(0)
                     Text("Query").tag(1)
                     Text("Schema").tag(2)
                 }
                 .pickerStyle(.segmented).fixedSize().padding(6)
                 Divider()
-                switch tab {
+                switch app.sqlTab {
                 case 1: queryView(result)
                 case 2: TableBrowser(model: schema, title: "Schema · \(app.sqlTable ?? "")")
                 default:
@@ -79,7 +77,7 @@ struct SQLPage: View {
             }
         }
         .task { await reloadTables(browse, schema) }
-        .onChange(of: dbPath) { _, _ in Task { await reloadTables(browse, schema) } }
+        .onChange(of: app.sqlDB) { _, _ in Task { await reloadTables(browse, schema) } }
         .onChange(of: app.pendingSQL) { _, _ in runPending(result) }
         .onAppear { runPending(result) }
         .onChange(of: app.sqlTable) { _, _ in
@@ -106,7 +104,7 @@ struct SQLPage: View {
     private func runPending(_ result: GridModel) {
         guard let sql = app.pendingSQL else { return }
         app.pendingSQL = nil
-        tab = 1
+        app.sqlTab = 1
         query = sql
         Task { await run(result) }
     }
@@ -144,7 +142,7 @@ struct SQLPage: View {
 
     private func loadTables() async {
         do {
-            tables = try await client.call("sql.tables", SQLTablesParams(dbPath: dbPath), as: [SQLTableInfo]?.self) ?? []
+            tables = try await client.call("sql.tables", SQLTablesParams(dbPath: app.sqlDB), as: [SQLTableInfo]?.self) ?? []
             error = nil
             if app.sqlTable == nil || !tables.contains(where: { $0.name == app.sqlTable }) {
                 app.sqlTable = tables.first { $0.name == "settings" }?.name ?? tables.first?.name
@@ -153,7 +151,7 @@ struct SQLPage: View {
     }
 
     private func q(_ sql: String, limit: Int = page) async throws -> SQLQueryResult {
-        try await client.call("sql.query", SQLQueryParams(dbPath: dbPath, sql: sql, limit: limit), as: SQLQueryResult.self)
+        try await client.call("sql.query", SQLQueryParams(dbPath: app.sqlDB, sql: sql, limit: limit), as: SQLQueryResult.self)
     }
 
     private static func ident(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
@@ -193,7 +191,6 @@ struct SQLPage: View {
         history.removeAll { $0 == sql }
         history.insert(sql, at: 0)
         history = Array(history.prefix(30))
-        UserDefaults.standard.set(history, forKey: "sql.history")
         do {
             let r = try await q(sql)
             g.mode = .rows
@@ -311,7 +308,6 @@ struct SettingEditor: View {
 struct FilesPage: View {
     @EnvironmentObject var app: AppModel
     var client: HostIPCClient
-    @AppStorage("files.path") private var path = "host:"
     @State private var preview: VFSReadResult?
     @State private var previewAsTable = false
 
@@ -324,11 +320,11 @@ struct FilesPage: View {
                 Button { up(g) } label: { Image(systemName: "arrow.up") }.help("Parent folder")
                 Menu {
                     ForEach(app.catalog?.volumes ?? [], id: \.name) { v in
-                        Button("\(v.name):  \(v.type)\(v.writable ? "" : " (read-only)")") { path = "\(v.name):"; Task { await load(g) } }
+                        Button("\(v.name):  \(v.type)\(v.writable ? "" : " (read-only)")") { app.filesPath = "\(v.name):"; Task { await load(g) } }
                     }
                 } label: { Image(systemName: "externaldrive") }
                 .fixedSize()
-                TextField("VOLUME:path", text: $path)
+                TextField("VOLUME:path", text: $app.filesPath)
                     .textFieldStyle(.roundedBorder).font(.system(size: 11, design: .monospaced))
                     .frame(minWidth: 160, maxWidth: 300)
                     .onSubmit { Task { await load(g) } }
@@ -364,22 +360,22 @@ struct FilesPage: View {
             if g.sortKeys.isEmpty { g.sortKeys = [SortKey("is_dir", ascending: false), SortKey("name")] }
             await load(g)
         }
-        .onChange(of: path) { _, _ in Task { await load(g) } }
+        .onChange(of: app.filesPath) { _, _ in Task { await load(g) } }
     }
 
     private func load(_ g: GridModel) async {
         do {
-            let (t, ms) = try await client.table("vfs.readdir", VFSPathParams(path: path), as: [VFSEntry].self,
+            let (t, ms) = try await client.table("vfs.readdir", VFSPathParams(path: app.filesPath), as: [VFSEntry].self,
                                                  columns: ["name", "is_dir", "size", "mode", "mod_time", "path"])
             g.setSource(t, ms: ms)
-            g.note = path
+            g.note = app.filesPath
         } catch { g.setError(error) }
     }
 
     private func open(_ row: [String], _ g: GridModel, _ pg: GridModel) {
         guard let pi = g.display.index(of: "path"), let di = g.display.index(of: "is_dir") else { return }
         if row[di] == "true" {
-            path = row[pi]
+            app.filesPath = row[pi]
             Task { await load(g) }
         } else {
             Task {
@@ -396,7 +392,7 @@ struct FilesPage: View {
 
     /// vol:a/b → vol:a → vol: → "" (the list of volumes).
     private func up(_ g: GridModel) {
-        path = Self.parent(path)
+        app.filesPath = Self.parent(app.filesPath)
         Task { await load(g) }
     }
 

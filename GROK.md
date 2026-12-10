@@ -11,6 +11,7 @@ No fake hardware. Never write, keep or use anything that stands in for hardware:
 - Every kernel API takes `context.Context` first and returns promptly when it's cancelled.
 - No bare `go` statements in kernel or program code: `p.Go(fn)`.
 - Platform code only in `board/*`; `kernel/*` never imports `board/*`.
+- **One app, one name, one database.** Every app is a godeep program with the same name on every target; there are no hosted apps. All app logic and state live in godeep and godeep.db; the native UIs (`mac-app`, `windows-app`, `linux-app`, `ios-app`) keep no state and no logic of their own (no SQLite, UserDefaults, QSettings, registry or files) and know only what godeep publishes to their components and what the user sends back. Skill `one-app` (`.claude/skills/one-app`, `.agents/skills/one-app`).
 - Progress goes in the progress table (`docs/progress.db`, below), not the frozen `docs/TargetMyMacProgress.log`.
 - Commit only at the end of a dev cycle with `godev progress commit` (below), or when the user asks.
 - Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log).
