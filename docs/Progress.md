@@ -11,7 +11,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
-| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | ls-remote https://github.com/octocat/Hello-World.git returns refs on the host dial and through cap.Net. A dev.git token is sent as HTTPS basic auth on both paths (local git HTTP). This machine had no GH_TOKEN and no gh, so the private origin was not fetched. Not run on Parallels or the Mac. |
+| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
 
 ## `board/applem1/smp`
 
@@ -411,7 +411,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
-| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Ran on a 12-09 native boot (user, docs/Wow2026-12-09.txt). Bug: the demo's input field renders typed text backwards. |
+| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Ran on a 12-09 native boot (user, docs/Wow2026-12-09.txt). Typed text showed backwards then; fixed 12-09 15:17 (editor selection tracked between frames, TestEditorTypingOrder 50x race); fix not yet typed into on the Mac. |
 
 ## `pkg/gooutside`
 
