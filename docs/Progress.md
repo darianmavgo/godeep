@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-94 capabilities of 64 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+96 capabilities of 66 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/sh`
 
@@ -17,7 +17,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. |
+| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. 12-09 18:34 boot ran 98 min; once (at 2850 s) stop-the-world took 2254 ms (HANG warning) - investigate. |
 
 ## `cmd/godev`
 
@@ -247,7 +247,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 |  |
+| encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 | 18:34 boot: MX Master 3S connected at 147 s, timed out at 1894 s, reconnected by itself at 2944 s. |
 | mouse pointer motion | 2026-12-03 08:38 |  |  | No pointer motion in the 12-05 log. |
 
 ## `drivers/broadcom/brcmfmac`
@@ -290,7 +290,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot screen: logo and progress bar | 2026-12-09 10:00 |  |  | The Mac boots to a splash (logo, godeep, gradient bar with a gopher riding it, step names from init) instead of console text; ends on compositor Suspend, desktop DropSplash (DCP), EndSplash before the console shell, or a runtime fatal error; godeep.verbose keeps text. Host tests 50x race (picture, trickle, console handover, 32- and 30-bit). Not seen on the Mac: needs a native boot. |
+| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Native boots 12-09 16:03 and 18:34: lsdev fbcon 'boot screen up (the text is off screen)'; the user: 'Boot is definitely slower but more pretty' (docs/Wow2026-12-09.txt). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}; boot got slower. |
 | framebuffer as gpu.Display for the desktop | 2026-11-25 17:39 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | framebuffer text console | 2026-11-25 17:39 | 2026-11-27 | 2026-11-25 19:15 | screens/IMG_2341.JPG |
 | pointer select and paste | 2026-11-25 17:39 | 2026-11-27 |  |  |
@@ -351,6 +351,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | iBoot framebuffer fallback | 2026-12-04 22:56 | n/a |  |  |
 
+## `kernel`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | 18:34 native boot: rtc (smc-rtc) reads 2026-12-09T23:35Z; ntpd 'clock corrected by 5ms' from pool.ntp.org after Wi-Fi came up (16:03 boot timed out before Wi-Fi). |
+
 ## `kernel/font`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -358,7 +364,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
-| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  |  | font.MonoFrom with Go Mono fallback; omarchystyle stores foot's font (fonts table, schema 13). Rendered from the real godeep.db on Omarchy: text, Nerd icons, fallback. Not yet on screen: needs make parallels / make native. |
+| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt: 'the default terminal app is pretty good already'). Not yet seen on Parallels. |
 
 ## `kernel/gpu`
 
@@ -370,23 +376,29 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  |  | klog.Tape records all console output (escapes stripped, invalid UTF-8 replaced, oldest dropped 1 MB at a time); Mac and Parallels boards tee into it; logd saves godeep/console.txt (+ .prev) every 0.5 s until the disk is found, then every 5 s. Host tests 50x race. Not seen on a real boot yet. |
+| console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
 
 ## `kernel/wm`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| style and wallpaper from godeep.db | 2026-12-08 22:58 |  |  | Omarchy's sheet and 12 pictures (7.1 MB) in godeep.db schema 12; read back on Omarchy at 3456x2234. Not yet on screen: needs make parallels / make native. |
+| style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
-| top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  |  | Bar text is the style's terminal font from godeep.db (JetBrainsMono Nerd Font); tray and power are icons when the font has them, words otherwise; tray pills lost their boxes (Omarchy look); labels ending in a wide icon are measured to its ink. Seen on host through the real GDL layout/paint/raster from the db style; not yet seen on Parallels or a native boot. |
+| top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | No remote client session in the log yet. |
+| DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
+
+## `net/tailscale`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | Native boots 12-09 16:03 and 18:34: 'tailscale auto' brings WireGuard up over wlan0 (DHCP address), reaches the control server and gets an AuthURL; state stays NeedsLogin (login not completed). Userspace netstack via net.stdnet; no udp6, no socket buffer sizes. |
 
 ## `pkg/gdl`
 
@@ -398,14 +410,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  |  | Decided: Gio for apps, GDL for chrome. Fork third_party/gioui adds cpurender (rects, rounded rects, paths, strokes, clips, opacity, gradients, images, Material text and buttons; host tests 50x race); pkg/gioapp maps input/resizes and presents (translation host-tested); Cmd+D opens a demo in the desktop style. Builds for GOOS=godeep; kernel +4.7 MB. Not tested in a real window: needs a Parallels or native desktop run. |
-| Gio demo by default at a native boot | 2026-12-09 09:36 |  |  | Board.Desktop: init runs kernel.NativeDesktop (desktop -g 1) on the Mac and under godeep.native; the demo opens after the boot's terminals so it is on top with the keyboard; Esc closes it (host test: also with the text field focused), Cmd+D reopens. Both kernels build. Not run yet: needs a native boot or Parallels godeep.native. |
+| Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
+| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Ran on a 12-09 native boot (user, docs/Wow2026-12-09.txt). Bug: the demo's input field renders typed text backwards. |
 
 ## `pkg/gooutside`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other. Linux gives a shared UDP port's unicast and broadcast to only one socket, so NodeAlpha missed NodeBeta (TestGoShareLoopbackDiscovery). Beacons also go to 239.255.56.45, which every listener joins, and the socket no longer sets SO_REUSEPORT. go test -count=20 of that test passed, and pkg/gooutside plus tests/gooutside passed on this host. Not seen on Parallels or a native boot. |
+| discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other (TestGoShareLoopbackDiscovery, -count=20; beacons also to 239.255.56.45). 12-09 native boots: gooutside listens on udp :5640 and goshare on :5644; no peer seen from the Mac yet. Not seen on Parallels. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
 ## `pkg/hostipc`
