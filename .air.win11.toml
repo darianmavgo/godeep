@@ -1,0 +1,28 @@
+# air for the win11 native app: make launch win11 (go tool air -c .air.win11.toml).
+# Each change rebuilds godeep and the window (make win11), stops this user's
+# godeep --tray and older windows (make stop win11), then starts the new
+# window, which starts the new godeep. ^C stops both.
+# make launch win11 sets the entrypoint to bin/windows-GOARCH/GoDeepUI.exe.
+
+root = "."
+tmp_dir = "bin/air-win11"
+
+[build]
+  cmd = "go run ./cmd/godeep godev win11 stop win11"
+  entrypoint = ["bin/windows-arm64/GoDeepUI.exe"]
+  post_cmd = ["go run ./cmd/godeep godev stop win11"]
+  delay = 500
+  include_ext = ["go", "s", "cs", "xaml", "csproj"]
+  exclude_dir = ["bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "ios-app", "windows-app/src/GoDeep.UI/bin", "windows-app/src/GoDeep.UI/obj", "linux-app", "mac-app"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "2s"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false

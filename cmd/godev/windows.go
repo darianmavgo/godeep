@@ -2,13 +2,10 @@ package godev
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"time"
 )
 
 func init() {
@@ -28,7 +25,12 @@ func init() {
 		fmt.Printf("launched %s (pid %d)\n", uiExe, c.Process.Pid)
 		return nil
 	})
-	addArgs("win11-hot", "hot-reload Windows 11 native app: watches Go (.go/.s) and windows-app (.cs/.xaml/.csproj), rebuilds & restarts godeep.exe --tray and GoDeepUI.exe", hotWinApp)
+	add("win11-hot", "the Windows 11 app under air: same as launch win11", func(r *Run, _ []string) error {
+		if _, err := appOS([]string{"win11"}); err != nil {
+			return err
+		}
+		return launchAir(r, "win11")
+	})
 }
 
 func findDotnet() (string, error) {
@@ -179,158 +181,6 @@ func installWinApp(r *Run, _ []string) error {
 	return nil
 }
 
-func hotWinApp(r *Run, uiArgs []string) error {
-	if runtime.GOOS != "windows" {
-		return fmt.Errorf("win11-hot watches and builds the Windows WPF app and requires a Windows host (current GOOS=%s)", runtime.GOOS)
-	}
-	if err := r.Need("keys"); err != nil {
-		return err
-	}
-	dotnet, err := findDotnet()
-	if err != nil {
-		return err
-	}
-
-	hotDir := r.Path("bin/hot-win11")
-	if err := os.MkdirAll(hotDir, 0o755); err != nil {
-		return err
-	}
-	stagedGo := filepath.Join(hotDir, "godeep.new.exe")
-	activeGo := filepath.Join(hotDir, "godeep.exe")
-	debugOut := r.Path("windows-app/src/GoDeep.UI/bin/Debug/net9.0-windows")
-	uiRunDir := filepath.Join(hotDir, "ui")
-	uiExe := filepath.Join(uiRunDir, "GoDeepUI.exe")
-
-	goWatch := watch{
-		dirs: []string{"."},
-		exts: []string{".go", ".s"},
-		skip: []string{"bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "windows-app", "mac-app", "linux-app"},
-	}
-	uiWatch := watch{
-		dirs: []string{"windows-app/src/GoDeep.UI"},
-		exts: []string{".cs", ".xaml", ".csproj", ".ico", ".png"},
-		skip: []string{"bin", "obj", ".vs"},
-	}
-
-	var daemonCmd, uiCmd *exec.Cmd
-	defer func() {
-		stopWinHotProc(&uiCmd)
-		stopWinHotProc(&daemonCmd)
-	}()
-
-	lastGo := snapshot(r, goWatch)
-	lastUI := snapshot(r, uiWatch)
-	needGo, needUI := true, true
-	firstStart := true
-
-	for {
-		stamp := time.Now().Format("15:04:05")
-		goBuilt := false
-		uiBuilt := false
-
-		if needGo {
-			fmt.Fprintf(os.Stderr, "[%s] win11-hot: building godeep.exe...\n", stamp)
-			if err := r.Go(nil, "build", "-o", stagedGo, "./cmd/godeep"); err != nil {
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: go build failed: %v (waiting for next change)\n", stamp, err)
-			} else {
-				goBuilt = true
-			}
-		}
-		if needUI {
-			fmt.Fprintf(os.Stderr, "[%s] win11-hot: building GoDeep.UI (Debug)...\n", stamp)
-			if err := buildWinHotUI(r, dotnet); err != nil {
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: dotnet build failed: %v (waiting for next change)\n", stamp, err)
-			} else {
-				uiBuilt = true
-			}
-		}
-
-		if goBuilt {
-			stopWinHotProc(&uiCmd)
-			stopWinHotProc(&daemonCmd)
-			if firstStart {
-				stopExistingWinApp()
-				firstStart = false
-			}
-			if err := replaceFileRetry(stagedGo, activeGo); err != nil {
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: stage godeep.exe: %v\n", stamp, err)
-			} else {
-				if d, derr := startWinHotDaemon(r, activeGo); derr != nil {
-					fmt.Fprintf(os.Stderr, "[%s] win11-hot: start godeep.exe: %v\n", stamp, derr)
-				} else {
-					daemonCmd = d
-					fmt.Fprintf(os.Stderr, "[%s] win11-hot: running godeep.exe --tray (pid %d)\n", stamp, daemonCmd.Process.Pid)
-				}
-				if uiBuilt {
-					if serr := syncDir(debugOut, uiRunDir); serr != nil {
-						fmt.Fprintf(os.Stderr, "[%s] win11-hot: sync UI output: %v\n", stamp, serr)
-					}
-				}
-				if _, serr := os.Stat(uiExe); serr == nil {
-					if u, uerr := startWinHotUI(r, uiExe, activeGo, uiArgs); uerr != nil {
-						fmt.Fprintf(os.Stderr, "[%s] win11-hot: start GoDeepUI.exe: %v\n", stamp, uerr)
-					} else {
-						uiCmd = u
-						fmt.Fprintf(os.Stderr, "[%s] win11-hot: running GoDeepUI.exe (pid %d)\n", stamp, uiCmd.Process.Pid)
-					}
-				}
-			}
-		} else if uiBuilt {
-			stopWinHotProc(&uiCmd)
-			if serr := syncDir(debugOut, uiRunDir); serr != nil {
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: sync UI output: %v\n", stamp, serr)
-			} else if u, uerr := startWinHotUI(r, uiExe, activeGo, uiArgs); uerr != nil {
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: start GoDeepUI.exe: %v\n", stamp, uerr)
-			} else {
-				uiCmd = u
-				fmt.Fprintf(os.Stderr, "[%s] win11-hot: reloaded GoDeepUI.exe (pid %d; tray daemon kept running)\n", stamp, uiCmd.Process.Pid)
-			}
-		}
-
-		needGo, needUI = false, false
-		fmt.Fprintf(os.Stderr, "[%s] win11-hot: watching Go + windows-app (^C stops)\n", time.Now().Format("15:04:05"))
-
-	wait:
-		for {
-			select {
-			case <-r.ctx.Done():
-				return nil
-			case <-time.After(500 * time.Millisecond):
-			}
-			curGo := snapshot(r, goWatch)
-			curUI := snapshot(r, uiWatch)
-			if curGo == lastGo && curUI == lastUI {
-				continue
-			}
-			time.Sleep(300 * time.Millisecond) // let editor finish saving
-			curGo = snapshot(r, goWatch)
-			curUI = snapshot(r, uiWatch)
-			needGo = curGo != lastGo
-			needUI = curUI != lastUI
-			lastGo, lastUI = curGo, curUI
-			break wait
-		}
-	}
-}
-
-func buildWinHotUI(r *Run, dotnet string) error {
-	proj := r.Path("windows-app/src/GoDeep.UI/GoDeep.UI.csproj")
-	env := []string{"DOTNET_CLI_TELEMETRY_OPTOUT=1", "DOTNET_NOLOGO=1"}
-	return r.Cmd(env, dotnet, "build", proj, "-c", "Debug", "--no-self-contained")
-}
-
-func stopWinHotProc(cmdp **exec.Cmd) {
-	c := *cmdp
-	if c == nil {
-		return
-	}
-	if c.Process != nil {
-		_ = c.Process.Kill()
-	}
-	_ = c.Wait()
-	*cmdp = nil
-}
-
 func stopExistingWinApp() {
 	ps := fmt.Sprintf(
 		`Get-Process GoDeepUI -ErrorAction SilentlyContinue | Stop-Process -Force; `+
@@ -340,91 +190,4 @@ func stopExistingWinApp() {
 		os.Getpid(),
 	)
 	_ = exec.Command("powershell", "-NoProfile", "-Command", ps).Run()
-}
-
-func startWinHotDaemon(r *Run, binPath string) (*exec.Cmd, error) {
-	c := r.cmdIn(r.root, binPath, "--tray")
-	c.Stdout, c.Stderr = os.Stdout, os.Stderr
-	if err := c.Start(); err != nil {
-		return nil, err
-	}
-	time.Sleep(350 * time.Millisecond)
-	return c, nil
-}
-
-func startWinHotUI(r *Run, uiExe, daemonExe string, uiArgs []string) (*exec.Cmd, error) {
-	c := r.cmdIn(filepath.Dir(uiExe), uiExe, uiArgs...)
-	c.Stdout, c.Stderr = os.Stdout, os.Stderr
-	c.Env = withEnv(os.Environ(), "GODEEP_BIN", daemonExe)
-	if err := c.Start(); err != nil {
-		return nil, err
-	}
-	return c, nil
-}
-
-func withEnv(env []string, key, val string) []string {
-	prefix := strings.ToLower(key) + "="
-	out := make([]string, 0, len(env)+1)
-	for _, entry := range env {
-		if len(entry) >= len(prefix) && strings.EqualFold(entry[:len(prefix)], prefix) {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return append(out, key+"="+val)
-}
-
-func replaceFileRetry(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	var lastErr error
-	for attempt := 0; attempt < 10; attempt++ {
-		if err := os.Remove(dst); err != nil && !os.IsNotExist(err) {
-			lastErr = err
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		if err := os.Rename(src, dst); err != nil {
-			lastErr = err
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		return nil
-	}
-	return lastErr
-}
-
-func syncDir(src, dst string) error {
-	var rmErr error
-	for attempt := 0; attempt < 10; attempt++ {
-		if err := os.RemoveAll(dst); err != nil {
-			rmErr = err
-			time.Sleep(100 * time.Millisecond)
-			continue
-		}
-		rmErr = nil
-		break
-	}
-	if rmErr != nil {
-		return rmErr
-	}
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, p)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0o755)
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		return copyFile(p, target, info.Mode().Perm())
-	})
 }

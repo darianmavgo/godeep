@@ -1,35 +1,32 @@
-# Migrating from `air` to `godev` `hotLoop`
+# Hot reload is air
 
-`godeep` replaced `air` (`cosmtrek/air`) and `.air*.toml` config files with a built-in pure-Go hot-reload loop (`hotLoop`) in [`cmd/godev/hot.go`](../cmd/godev/hot.go).
+godeep's hot reload is [air](https://github.com/air-verse/air), not a loop of
+its own. air is a tool in `go.mod` (`tool github.com/air-verse/air`), so
+`go tool air` runs the pinned version on macOS, Linux and Windows with
+nothing to install. `go get -tool github.com/air-verse/air@latest` updates it.
 
----
+An earlier `hotLoop` in `cmd/godev/hot.go` re-implemented air (polling file
+times, rebuilding, restarting). It was deleted on 2026-12-10: air already
+does this in Go, and keeping a copy of it meant two behaviours to maintain.
 
-## How `hotLoop` Works
+## Targets and their configs
 
-`hotLoop` polls source directories every `500 ms` (`snapshot`), hashing matching file paths, sizes, and modification times. When a change settles (`300 ms` debounce), it:
-1. Runs the target's `build` function (e.g., `godev hosted`, `godev parallels`, or `dotnet build`).
-2. Gracefully interrupts the running child process (`500 ms` grace, then `Kill`).
-3. Starts the new binary with inherited stdio.
+godev only starts air and fills in what differs by host (a binary's `.exe`,
+its arguments, the arch directory) with air's own flags (`-build.cmd`,
+`-build.entrypoint`, `-build.args_bin`).
 
----
+| Target | Config | What air rebuilds and restarts |
+|---|---|---|
+| `make launch linux` | `.air.linux.toml` | godeep + godeep-ui (Qt); each build runs `make stop linux` first |
+| `make launch macos` | `.air.macos.toml` | godeep + GoDeep.app (Swift); `make stop macos` |
+| `make launch win11` (= `win11-hot`) | `.air.win11.toml` | godeep.exe + GoDeepUI.exe (WPF); `make stop win11` |
+| `make hot` | `.air.toml` | `make parallels` (reboots the VM; starts clipd) |
+| `make hot-gofar` | `.air.gofar.toml` | `godeep gofar --gui` on 127.0.0.1:8088 |
+| `make hot-hosted` | `.air.hosted.toml` | `godeep` running here |
+| `make gooutside-hot` | `.air.gooutside.toml` | `godeep gooutside $GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]` |
+| `make logrecv-hot` | `.air.logrecv.toml` | `godeep logrecv` |
 
-## Pros of Using `hotLoop` Instead of `air`
-
-| Advantage | Why it matters for `godeep` |
-|---|---|
-| **Zero external dependencies** | `air` is not in `go.mod`; `hotLoop` uses only the Go standard library (`io/fs`, `os/exec`, `path/filepath`). |
-| **Cross-platform & Windows-ready** | Works identically on Windows 11, macOS, and Linux without `.air*.toml` shell-script differences (`cmd` vs `sh`). |
-| **Understands `godev` targets natively** | Can call `r.With().Do("parallels")` or `r.With().Do("win11")` directly, including starting `clipd` or `godeep` subcommands. |
-| **Multi-language friendly (`Go` + `C#`)** | Can watch `windows-app/src` (`.cs`, `.xaml`, `.csproj`) and restart only `GoDeepUI.exe` while `godeep.exe --tray` stays alive in the system tray. |
-| **No `fsnotify` / `inotify` watcher limits** | Polling avoids OS file-watcher handle exhaustion and Windows directory-locking issues during `dotnet` / `go` builds. |
-
----
-
-## Cons & Trade-offs of `hotLoop`
-
-| Trade-off | Impact |
-|---|---|
-| **Polling latency (~500–800 ms)** | Slightly slower to detect saves than kernel-level `fsnotify` / `ReadDirectoryChangesW` events, though negligible compared to compile time. |
-| **CPU/disk stat overhead on large trees** | Walking directories every `500 ms` requires maintaining an explicit `skip` list (`bin`, `.git`, `windows-app`, `goos-godeep-goarch-arm64`) so build artifacts aren't scanned. |
-| **Process-restart only (no in-process state)** | Like `air`, `hotLoop` kills and restarts the child process; for `GoDeepUI.exe`, `dotnet watch` still has an edge if you want XAML Hot Reload without restarting the window. |
-| **Host-only (`!godeep`)** | Uses `os/exec`, so it runs on the dev station (Windows/macOS/Linux) rather than inside bare-metal `GOOS=godeep`. |
+`make launch OS` stops the godeep --tray and native windows already running
+(older builds) before every start (`make stop OS`), and again on ^C
+(`post_cmd`). `HOT=0 make launch OS`, and `make OS-run`, do it once without
+air.

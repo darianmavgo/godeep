@@ -70,6 +70,7 @@ var varTable = []Var{
 	{"PD_VIEW", "startup view: fullscreen, window, coherence, headless, same", lit("fullscreen")},
 	{"PD_EXTRA_SET", "more prlctl set flags", lit("--faster-vm on --pmu-virt on")},
 	{"PD_SHOW", "1: open Parallels Desktop after starting the VM", nil},
+	{"HOT", "launch: 0 builds and starts once instead of watching", lit("1")},
 	{"SCENARIO", "pdlook scenario (tools/pdlook/scenarios/NAME.look)", lit("desktop")},
 	{"LOOK", "0: skip the visual check after make parallels / make check", lit("1")},
 	{"APPROVE", "1: save pdlook frames as golden", nil},

@@ -51,7 +51,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 opens the app as already built (repo build or installed copy), without building; it refuses another OS's app. make launch linux opened godeep-ui on Omarchy and it started its own godeep --tray. make linux and make linux-test (17/17) pass; linux-run and macos-run stop an older godeep --tray first. macos and win11 are not built here: no Swift or .NET on Omarchy. |
+| native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 
 ## `drivers/apple/acio`

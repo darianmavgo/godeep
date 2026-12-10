@@ -25,14 +25,8 @@ func init() {
 		}
 		return r.Cmd(nil, r.Path("mac-app/bin/test"))
 	})
-	add("macos-run", "build GoDeep.app, restart an older godeep --tray, open it", func(r *Run, _ []string) error {
-		if err := r.Need("macos"); err != nil {
-			return err
-		}
-		if err := stopDaemon(); err != nil { // the app starts the godeep just built
-			return err
-		}
-		return r.Cmd(nil, "open", r.Path("mac-app/build/GoDeep.app"))
+	add("macos-run", "launch macos once: build, stop older godeep and windows, start the new ones (launch keeps watching, under air)", func(r *Run, _ []string) error {
+		return launchOnce(r, "macos")
 	})
 	add("macos-shots", "render every GoDeep.app page against a private daemon into mac-app/build/shots/", func(r *Run, _ []string) error {
 		return r.Cmd(nil, r.Path("mac-app/bin/shots"))

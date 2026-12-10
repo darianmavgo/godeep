@@ -50,7 +50,7 @@ func stopDaemon() error {
 	c.Close()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		if _, up := ping(); !up {
-			fmt.Printf("stopped godeep --tray (pid %d), so the app starts this build\n", p.HostPid)
+			fmt.Printf("stopped godeep --tray (pid %d)\n", p.HostPid)
 			return nil
 		}
 	}

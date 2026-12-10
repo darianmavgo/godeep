@@ -1,0 +1,27 @@
+# air for the linux native app: make launch linux (go tool air -c .air.linux.toml).
+# Each change rebuilds godeep and the window (make linux), stops this user's
+# godeep --tray and older windows (make stop linux), then starts the new
+# window, which starts the new godeep. ^C stops both.
+
+root = "."
+tmp_dir = "bin/air-linux"
+
+[build]
+  cmd = "go run ./cmd/godeep godev linux stop linux"
+  entrypoint = ["linux-app/build/godeep-ui"]
+  post_cmd = ["go run ./cmd/godeep godev stop linux"]
+  delay = 500
+  include_ext = ["go", "s", "cpp", "h", "qml", "js", "pro", "qrc"]
+  exclude_dir = ["bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "ios-app", "linux-app/build", "linux-app/tests", "mac-app", "windows-app"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "2s"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false

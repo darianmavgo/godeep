@@ -8,7 +8,7 @@ make native install          ==  go run ./cmd/godev native install     (one run:
 make help / make vars        ==  godev help / godev vars
 ```
 
-Why: godeep now has to build and run on every major OS and architecture (`make everywhere64`: 29 hosted targets plus the two bare-metal images), and the workflow should run there too, with no `sh`, `awk`, `sed`, `dd`, mtools, `shasum`, `ssh-keygen` or `air`. It follows the same rule as the rest of godeep: what can be Go is Go, and anything that is configuration, a key or a cache goes in SQLite.
+Why: godeep now has to build and run on every major OS and architecture (`make everywhere64`: 29 hosted targets plus the two bare-metal images), and the workflow should run there too, with no `sh`, `awk`, `sed`, `dd`, mtools, `shasum` or `ssh-keygen` (hot reload is air itself, a Go tool in go.mod). It follows the same rule as the rest of godeep: what can be Go is Go, and anything that is configuration, a key or a cache goes in SQLite.
 
 ## Variables
 
@@ -42,7 +42,7 @@ The dev SSH keys live in godeep.db, namespace `dev.ssh`: `host_ed25519` and `id_
 | `sysctl`/`awk` for PD_CPUS/PD_MEM | `runtime.NumCPU`, `/proc/meminfo` or `sysctl hw.memsize` |
 | shell loops and `shasum -a 256` for `gooutside-dist`/`debug-dist`/`gofar-all` | `crossBuild` and `crypto/sha256` |
 | recursive `make -j` for `everywhere64` | a goroutine per build, bounded by the core count, with an ok/skip/FAIL table |
-| `air` with `.air*.toml`, `tools/air-parallels.sh` | `godev hot`, `hot-gofar`, `hot-hosted`, `gooutside-hot`, `logrecv-hot` (hot.go: polls file times, rebuilds, restarts) |
+| `air` with `.air*.toml`, `tools/air-parallels.sh` | air itself, a tool in go.mod (`go tool air`): `godev hot`, `hot-gofar`, `hot-hosted`, `gooutside-hot`, `logrecv-hot`, `launch OS` start it with their `.air*.toml` (docs/MigratingAir.md) |
 | `tools/progress-log.sh` (sh, head, cmp) | `godev progress` (progress.go: the frozen log's `--check`; progressdb.go: the progress table `set`, `ls`, `md`, `message`, `commit`). The script and `tools/hot-windows.ps1` are one-line wrappers. |
 
 Still outside Go, because nothing in Go can replace these:

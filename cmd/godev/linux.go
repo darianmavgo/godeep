@@ -28,18 +28,7 @@ func init() {
 	add("linux-install", "package godeep + godeep-ui with makepkg and install them, so GoDeep is in the Omarchy launcher", func(r *Run, _ []string) error {
 		return r.Cmd(nil, r.Path("linux-app/bin/install"))
 	})
-	add("linux-run", "build linux-app, restart an older godeep --tray, open the GoDeep window", func(r *Run, _ []string) error {
-		if err := r.Need("linux"); err != nil {
-			return err
-		}
-		if err := stopDaemon(); err != nil { // the app starts the godeep just built
-			return err
-		}
-		c := exec.Command(r.Path("linux-app/build/godeep-ui"))
-		if err := c.Start(); err != nil {
-			return err
-		}
-		fmt.Printf("launched godeep-ui (pid %d)\n", c.Process.Pid)
-		return nil
+	add("linux-run", "launch linux once: build, stop older godeep and windows, start the new ones (launch keeps watching, under air)", func(r *Run, _ []string) error {
+		return launchOnce(r, "linux")
 	})
 }

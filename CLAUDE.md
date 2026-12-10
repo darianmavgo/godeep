@@ -39,9 +39,9 @@ make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<a
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
-make hot               # auto-rebuild and reboot Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, gooutside-hot: the same for those
+make hot               # air (go tool air, .air.toml): rebuild and reboot the Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, gooutside-hot: the same for those (docs/MigratingAir.md)
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
-make launch linux      # open that OS's native app as already built, no build (linux, macos, win11); make OS builds, make OS-run builds and opens
+make launch linux      # the native app under air (.air.linux.toml; also macos, win11): build, stop older godeep and windows, start the new ones, again on every change (HOT=0: once = make linux-run)
 make macos             # macOS menu bar app mac-app/build/GoDeep.app (Swift, from sqlswift) + godeep --tray inside it; macos-run, macos-test, macos-shots (docs/mac/TargetMacUI.md)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels

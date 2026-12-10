@@ -1,0 +1,23 @@
+# air for godeep logrecv: make logrecv-hot (godev passes the binary's name and arguments).
+
+root = "."
+tmp_dir = "bin/air-logrecv"
+
+[build]
+  cmd = "go build -o bin/air-logrecv/godeep ./cmd/godeep"
+  entrypoint = ["bin/air-logrecv/godeep"]
+  delay = 500
+  include_dir = ["tools/logrecv"]
+  include_ext = ["go", "html"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "500ms"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false

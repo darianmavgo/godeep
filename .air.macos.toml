@@ -1,0 +1,27 @@
+# air for the macos native app: make launch macos (go tool air -c .air.macos.toml).
+# Each change rebuilds godeep and the window (make macos), stops this user's
+# godeep --tray and older windows (make stop macos), then starts the new
+# window, which starts the new godeep. ^C stops both.
+
+root = "."
+tmp_dir = "bin/air-macos"
+
+[build]
+  cmd = "go run ./cmd/godeep godev macos stop macos"
+  entrypoint = ["mac-app/build/GoDeep.app/Contents/MacOS/GoDeep"]
+  post_cmd = ["go run ./cmd/godeep godev stop macos"]
+  delay = 500
+  include_ext = ["go", "s", "swift", "plist"]
+  exclude_dir = ["bin", "docs", "examples", "goos-godeep-goarch-arm64", ".git", "ios-app", "mac-app/build", "mac-app/.build", "linux-app", "windows-app"]
+  exclude_regex = ["_test\\.go$"]
+  exclude_unchanged = true
+  follow_symlink = false
+  stop_on_error = true
+  send_interrupt = true
+  kill_delay = "2s"
+
+[log]
+  time = true
+
+[misc]
+  clean_on_exit = false
