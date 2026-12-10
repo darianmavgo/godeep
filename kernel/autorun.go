@@ -33,7 +33,7 @@ var NativeAutorun = [][]string{
 	{"bt"}, // Bluetooth status; loads the saved bonds, so bonded mice reconnect
 }
 
-// NativeDesktop is the desktop at a native boot: it opens the Gio demo
-// (apps are Gio: pkg/gioapp) on top once the terminals are up. Esc in it
-// closes it; Cmd+D opens it again.
-const NativeDesktop = "desktop -g 1"
+// NativeDesktop is the desktop at a native boot. It starts empty: no
+// terminal, app or Gio demo is loaded ahead of time (Super+Return opens a
+// terminal, Cmd+D the Gio demo, the menu the rest).
+const NativeDesktop = "desktop"

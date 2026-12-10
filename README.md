@@ -208,7 +208,7 @@ The listing above is the early tour. `help` on a current build also includes, am
 | `dcp` | The Mac display coprocessor: modes, swaps, brightness |
 | `notes` | Notes kept in `godeep.db` |
 | `settings`, `setenv` | The SQLite database, and environment variables saved in it |
-| `desktop -g 1` | Opens the Gio demo (Cmd+D). A native boot does this on its own |
+| `desktop -g 1` | Opens the Gio demo (Cmd+D). The desktop starts empty: `-n N` opens N terminals, `-a 1` the workspace apps |
 | `focus` | Site blocker. The lists and the timer are in `godeep.db` |
 
 Try a few:

@@ -129,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             b.toolTip = "GoDeep"
         }
-        let menu = NSMenu()
+        let menu = monospaced(NSMenu())
         menu.delegate = self
         statusItem.menu = menu
     }
@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let it = NSMenuItem(title: title, action: #selector(openPage(_:)), keyEquivalent: key)
             it.target = self
             it.representedObject = p.rawValue
-            it.image = NSImage(systemSymbolName: p.icon, accessibilityDescription: nil)
+            it.image = symbol(p.icon)
             menu.addItem(it)
         }
         // The items come from this Mac's column of ui_targets (tray_menu),
@@ -186,13 +186,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if case .failed = model.connection {
             let it = NSMenuItem(title: "Start godeep", action: #selector(reconnect), keyEquivalent: "")
             it.target = self
+            it.image = symbol("play.circle")
             menu.addItem(it)
         }
         let quitUI = NSMenuItem(title: "Hide Menu Bar Icon (godeep keeps running)", action: #selector(quitUIOnly), keyEquivalent: "")
         quitUI.target = self
+        quitUI.image = symbol("eye.slash")
         menu.addItem(quitUI)
         let quit = NSMenuItem(title: "Quit GoDeep", action: #selector(quitAll), keyEquivalent: "q")
         quit.target = self
+        quit.image = symbol("power")
         menu.addItem(quit)
     }
 
@@ -277,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             w.titlebarAppearsTransparent = false
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.contentViewController = NSHostingController(rootView: RootView().environmentObject(model))
+            w.contentViewController = NSHostingController(rootView: RootView().environmentObject(model).fontDesign(.monospaced))
             let shots = CommandLine.arguments.contains("--shots")
             if !shots { w.setFrameAutosaveName("GoDeepMain") }
             if w.frame.width < 600 { w.setContentSize(NSSize(width: 1280, height: 800)) }
@@ -373,34 +376,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func buildMainMenu() {
         let main = NSMenu()
+        // item adds a menu item with its SF Symbol.
+        @discardableResult
+        func item(_ m: NSMenu, _ title: String, _ action: Selector?, _ key: String, _ icon: String) -> NSMenuItem {
+            let it = m.addItem(withTitle: title, action: action, keyEquivalent: key)
+            it.image = symbol(icon)
+            return it
+        }
         let appItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About GoDeep", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let appMenu = monospaced(NSMenu())
+        item(appMenu, "About GoDeep", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", "info.circle")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide GoDeep", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let close = appMenu.addItem(withTitle: "Close Window (godeep keeps running)", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        item(appMenu, "Hide GoDeep", #selector(NSApplication.hide(_:)), "h", "eye.slash")
+        let close = item(appMenu, "Close Window (godeep keeps running)", #selector(NSWindow.performClose(_:)), "w", "xmark.square")
         close.target = nil
-        let q = appMenu.addItem(withTitle: "Quit GoDeep", action: #selector(quitAll), keyEquivalent: "q")
+        let q = item(appMenu, "Quit GoDeep", #selector(quitAll), "q", "power")
         q.target = self
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        let edit = monospaced(NSMenu(title: "Edit"))
+        item(edit, "Undo", Selector(("undo:")), "z", "arrow.uturn.backward")
+        item(edit, "Redo", Selector(("redo:")), "Z", "arrow.uturn.forward")
         edit.addItem(.separator())
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        item(edit, "Cut", #selector(NSText.cut(_:)), "x", "scissors")
+        item(edit, "Copy", #selector(NSText.copy(_:)), "c", "doc.on.doc")
+        item(edit, "Paste", #selector(NSText.paste(_:)), "v", "doc.on.clipboard")
+        item(edit, "Select All", #selector(NSText.selectAll(_:)), "a", "selection.pin.in.out")
         editItem.submenu = edit
         main.addItem(editItem)
 
         let goItem = NSMenuItem()
-        let go = NSMenu(title: "Go")
+        let go = monospaced(NSMenu(title: "Go"))
         for (i, p) in [Page.hub, .procs, .goroutines, .run, .shell, .sql, .settings, .files, .logs].enumerated() {
-            let it = go.addItem(withTitle: p.title, action: #selector(openPage(_:)), keyEquivalent: String(i + 1))
+            let it = item(go, p.title, #selector(openPage(_:)), String(i + 1), p.icon)
             it.target = self
             it.representedObject = p.rawValue
         }
@@ -408,14 +418,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         main.addItem(goItem)
 
         let winItem = NSMenuItem()
-        let win = NSMenu(title: "Window")
-        win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        win.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let win = monospaced(NSMenu(title: "Window"))
+        item(win, "Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", "minus.square")
+        item(win, "Zoom", #selector(NSWindow.performZoom(_:)), "", "arrow.up.left.and.arrow.down.right")
         winItem.submenu = win
         main.addItem(winItem)
         NSApp.mainMenu = main
         NSApp.windowsMenu = win
     }
+}
+
+/// monospaced sets m's items in the monospaced system font at the menu
+/// size: godeep's menus are monospace everywhere (other fonts don't fit
+/// its column layouts). The menu bar's own titles stay the system's.
+@discardableResult
+func monospaced(_ m: NSMenu) -> NSMenu {
+    m.font = .monospacedSystemFont(ofSize: NSFont.menuFont(ofSize: 0).pointSize, weight: .regular)
+    return m
+}
+
+/// symbol is an SF Symbol for a menu item, or nil on a macOS without it.
+func symbol(_ name: String) -> NSImage? {
+    NSImage(systemSymbolName: name, accessibilityDescription: nil)
 }
 
 /// The menu's live vitals: a small two-column table fed by telemetry.
@@ -455,11 +479,11 @@ final class MenuStatsView: NSView {
         }
         for (k, v) in rows {
             let a = NSTextField(labelWithString: k)
-            a.font = .systemFont(ofSize: 11)
+            a.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
             a.textColor = .secondaryLabelColor
             a.alignment = .right
             let b = NSTextField(labelWithString: v)
-            b.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            b.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
             grid.addRow(with: [a, b])
         }
         frame.size.height = CGFloat(rows.count) * 16 + 10

@@ -32,10 +32,12 @@ type Theme struct {
 	Colors Palette
 }
 
-// NewDark creates the default dark Theme using Go's built-in font collection.
+// NewDark creates the default dark Theme using Go's built-in font collection,
+// set in Go Mono.
 func NewDark() *Theme {
 	th := material.NewTheme()
 	th.Shaper = text.NewShaper(text.WithCollection(gofont.Collection()))
+	th.Face = "Go Mono" // monospace, like the rest of godeep's UI
 
 	p := Palette{
 		Bg:         rgb(0x1a, 0x1b, 0x26),

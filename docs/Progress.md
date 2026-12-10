@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-113 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+116 capabilities of 74 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -38,6 +38,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
 | desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
+| desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | secrets namespace in godeep.db by env var name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY), view without values; shell secrets [set\|get\|rm\|import]; make secrets (like make keys): host env -> host godeep.db <-> GODEEPDATA's -> image (apps/sh/secrets/secrets.json, embedded, newer wins). claude, grok, antigravity use their API key from secrets first. Cause of the 12-09 failure: the Claude OAuth copied from Claude Code expired 12-06 and can't be renewed in godeep. Tested on a hosted daemon: image key reached an empty db and claude sent it (401 for the dummy), secrets set (no echo) then grok sent it (x.ai 400 for the dummy). Not tested: a real key, Parallels, a native boot. |
@@ -433,6 +434,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | native window |  |  |  | Fixed the qt.qpa.services warning 'Failed to register with host portal: Connection already associated with an application ID': setDesktopFileName now comes before QGuiApplication is built, so Qt registers the app id with the portal before its theme's first portal call (Settings.ReadAll). Seen with dbus-monitor on Omarchy: Register is now the first portal call. |
 | window | 2026-12-10 06:09 | n/a | n/a | The window has Files, Devices, a vitals strip and per-process goroutines. Pages are hub, shell, files, procs, devices, logs, focus. linux-app/bin/test: 17 passed against a real private-runtime daemon, including a volume click and back. godeep-ui is open on this Omarchy session. Monospace is an installed face (JetBrains Mono). |
 
+## `mac-app`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| monospace menus with SF Symbols | 2026-12-10 11:55 |  |  | Every AppKit NSMenu (status item, app, Edit, Go, Window) gets monospacedSystemFont at the menu size and an SF Symbol per item; the stats view is monospaced; the SwiftUI window uses fontDesign(.monospaced); the Run page's History/Try menus have icons. Not compiled or run: written on Omarchy without Swift; needs make macos on the Mac. |
+
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -455,8 +462,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Gio apps in Go Mono | 2026-12-10 11:55 |  |  | gioTheme (apps/sh/giodemo.go) and gotable's theme set material.Theme.Face = "Go Mono" (verified as gofont's typeface name); a style's own terminal font still wins in gioTheme. Host build and tests pass; not yet seen on a screen. |
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
-| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Ran on a 12-09 native boot (user, docs/Wow2026-12-09.txt). Typed text showed backwards then; fixed 12-09 15:17 (editor selection tracked between frames, TestEditorTypingOrder 50x race); fix not yet typed into on the Mac. |
+| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Removed 2026-12-10 at the user's request: the boot loads nothing ahead of time (Cmd+D opens the demo). |
 
 ## `pkg/gooutside`
 

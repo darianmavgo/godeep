@@ -83,7 +83,7 @@ Apps can't safely share one framebuffer, so each draws into its own surface and 
 | Copy and paste with the Mac's clipboard (`clipd`) | ✅ 2026-12-01 04:20 | n/a | commit 4c40804 |
 | Visual regression checks on every Parallels boot (`pdlook`: guest frame vs. what Parallels shows, layout findings) | ✅ 2026-11-29 10:28; 9 shots, 0 findings 2026-12-01 16:11 | n/a | `bin/parallels/look/latest/report.md` |
 | A tap of Command opens the menu; typing closes the menu or cheat sheet | ✅ 2026-12-01 16:50 (`look key super`, `look key a`) | ◐ same code, not run natively | `TestDesktopSuperTap` (deleted 2026-12-02: it used a fake) |
-| Workspaces 2–4 start with `top`, `lsdev`, `dmesg` (`desktop -a 0` skips them) | ✅ 2026-12-01 16:11 | ◐ not run natively | `08-workspace-2-empty.guest.png` (shows `top`) |
+| Workspaces 2–4 start with `top`, `lsdev`, `dmesg` (only with `desktop -a 1` since 2026-12-10: the desktop starts empty) | ✅ 2026-12-01 16:11 | ◐ not run natively | `08-workspace-2-empty.guest.png` (shows `top`) |
 | Hardware pointer used by the compositor when the display has one, software arrow otherwise | ◐ 2026-12-01 16:45 (see layer 2) | ✅ software arrow | `kernel/wm` `hwPointer` |
 | Direct scanout of a full-screen window to its own plane | ⬜ | ⬜ needs DCP planes | |
 | GPU composition (windows as textured quads, blur, shadows) | ⬜ | ⬜ needs AGX stage 5 | |

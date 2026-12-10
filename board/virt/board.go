@@ -135,7 +135,7 @@ func NewBoard() kernel.Board {
 	desktop := ""
 	if native {
 		autorun = kernel.NativeAutorun // run by init alongside the desktop
-		desktop = kernel.NativeDesktop // and the Gio demo on top of it
+		desktop = kernel.NativeDesktop
 	}
 	nodes, root, source := devices()
 	// Seed crypto/rand before any driver or sshd: /chosen/rng-seed (mkdtb

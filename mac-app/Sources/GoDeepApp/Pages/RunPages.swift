@@ -30,15 +30,15 @@ struct CommandTablePage: View {
                     .onSubmit { Task { await run(g) } }
                 if running { ProgressView().controlSize(.small) }
                 Button("Run") { Task { await run(g) } }.keyboardShortcut(.return, modifiers: .command)
-                Menu("History") {
+                Menu {
                     ForEach(history, id: \.self) { h in Button(h) { command = h; Task { await run(g) } } }
-                }
+                } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 .fixedSize()
-                Menu("Try") {
+                Menu {
                     ForEach(["ps", "top -n 1", "lsdev", "df", "lsblk", "ports", "irqstat", "jobs", "mem", "uptime", "ls -l host:", "settings", "ifconfig"], id: \.self) { c in
                         Button(c) { command = c; Task { await run(g) } }
                     }
-                }
+                } label: { Label("Try", systemImage: "lightbulb") }
                 .fixedSize()
             }
             .padding(10)

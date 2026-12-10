@@ -204,9 +204,17 @@ func (r *run) step(s string) error {
 		if err := r.waitSSH(90 * time.Second); err != nil {
 			return err
 		}
-		if _, err := r.state(); err == nil {
+		if st, err := r.state(); err == nil {
+			// The boot's desktop starts empty: open the terminals the
+			// scenario asks for.
+			want, _ := strconv.Atoi(arg)
 			r.logf("a desktop is already running: using it")
-			return nil
+			for i := len(st.Terminals); i < want; i++ {
+				if _, err := r.ssh("look key super+enter"); err != nil {
+					return err
+				}
+			}
+			return r.waitState(30*time.Second, arg+" terminals", func(s State) bool { return len(s.Terminals) >= want })
 		}
 		if err := r.serialSend("desktop -n " + arg + " &"); err != nil {
 			return err

@@ -42,7 +42,7 @@ import (
 // focused one, Q leaves. A click on the empty desktop opens a terminal.
 
 func init() {
-	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE] [-g 1]: terminal windows on the screen, each with its own sh, and top, lsdev and dmesg on workspaces 2-4 (-a 0: not those); [x] or exit closes one, a click on the desktop or Super+Return opens one, Super+Q leaves; -g 1 opens the Gio demo on top (Esc closes it, Cmd+D opens it again; a native boot does this); -s picks the style sheet (one stored in godeep.db, such as one captured from Omarchy by omarchystyle, or built in: " + strings.Join(wm.StyleNames(), ", ") + "; default: godeep.db's desktop.style current, else " + defaultStyle + ")", desktopCmd}
+	builtins["desktop"] = builtin{"desktop [-n N] [-t SECONDS] [-a 1] [-s STYLE] [-g 1]: the desktop, empty at start (nothing loaded ahead of time); a click on the desktop or Super+Return opens a terminal with its own sh, [x] or exit closes one, Super+Q leaves; -n N opens N terminals at start, -a 1 notes, top, lsdev and dmesg on workspaces 1-4, -g 1 the Gio demo (Esc closes it, Cmd+D opens it again); -s picks the style sheet (one stored in godeep.db, such as one captured from Omarchy by omarchystyle, or built in: " + strings.Join(wm.StyleNames(), ", ") + "; default: godeep.db's desktop.style current, else " + defaultStyle + ")", desktopCmd}
 }
 
 // defaultStyle is the desktop's style sheet (kernel/wm/styles): the
@@ -279,12 +279,14 @@ func (t *terminal) getSel() string {
 	return s
 }
 
-const desktopUsage = "usage: desktop [-n N] [-t SECONDS] [-a 0] [-s STYLE] [-g 1]"
+const desktopUsage = "usage: desktop [-n N] [-t SECONDS] [-a 1] [-s STYLE] [-g 1]"
 
-// desktopCmd is the desktop. -g 1 opens the Gio demo once it is up (the
-// Mac's boot does: kernel.NativeDesktop; Esc closes it).
+// desktopCmd is the desktop. It starts empty (the bar on the wallpaper):
+// nothing is loaded ahead of time, and every terminal and app opens when
+// asked (Super+Return, the menu). -n N opens N terminals, -a 1 the
+// workspace apps (deskApps), -g 1 the Gio demo (Esc closes it).
 func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	n, secs, apps, styleName, gioDemo := 1, 0.0, true, "", false
+	n, secs, apps, styleName, gioDemo := 0, 0.0, false, "", false
 	for i := 0; i < len(args); i++ {
 		if i+1 >= len(args) {
 			return errors.New(desktopUsage)
@@ -1180,10 +1182,9 @@ func (dk *desktop) openDoc(ctx context.Context) {
 // open starts a terminal process.
 func (dk *desktop) open(ctx context.Context) { dk.openApp(ctx, 0, "") }
 
-// deskApps are what the desktop starts on the other workspaces, so Super+2,
-// 3 and 4 show something useful at once: each a terminal that has run the
-// command (and is a shell again once it ends: q or ^C leaves top).
-// `desktop -a 0` starts without them.
+// deskApps are what `desktop -a 1` starts on the workspaces: each a
+// terminal that has run the command (and is a shell again once it ends: q
+// or ^C leaves top). The desktop doesn't start them by itself.
 var deskApps = []struct {
 	ws  int
 	cmd string

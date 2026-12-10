@@ -23,7 +23,7 @@ import (
 )
 
 // Apps are Gio, the desktop's chrome is GDL (docs/os/GUI.md §9). openGio
-// opens the Gio demo (Cmd+D; desktop -g 1 at the Mac's boot) as a process
+// opens the Gio demo (Cmd+D; desktop -g 1) as a process
 // of its own, like a terminal: its goroutine owns the window until the
 // window is closed or Esc is pressed in it.
 func (dk *desktop) openGio(ctx context.Context) { dk.openGioAfter(ctx, 0, 0) }
@@ -121,6 +121,11 @@ func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close fun
 	return nil
 }
 
+// gofontMono is Go Mono's typeface name in gofont.Collection: every Gio
+// app's text is monospace (proportional fonts break godeep's column
+// layouts).
+const gofontMono = "Go Mono"
+
 // gioTheme is a Material theme in the desktop style's colors and font, so
 // a Gio app looks like the chrome around it. The style's font (from
 // godeep.db) comes first, Go's fonts behind it.
@@ -136,6 +141,7 @@ func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
 		}
 	}
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
+	th.Face = gofontMono // godeep's UI is monospace; the style's own font below
 	if len(mono) > 0 {
 		if f, err := opentype.ParseCollection(mono); err == nil && len(f) > 0 {
 			th.Face = f[0].Font.Typeface
