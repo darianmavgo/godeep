@@ -19,7 +19,8 @@
 //	                         focus.allow         focus_allow
 //	                         focus.session       focus_session     key current: start and end
 //	                         focus.config        focus_config      per-target enforcement (hosts_file, firewall, ...)
-//	cached files (blobs)     cache table         cache_usage       s.Cache("http").Get/Put/Prune
+//	cached files (blobs)     cache table         cache_usage       s.Cache(ns).Get/Put/Prune
+//	gofar's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
 //	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
 //	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
 //	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
@@ -646,6 +647,31 @@ var migrations = []string{
 		table_name TEXT NOT NULL,
 		PRIMARY KEY (path, table_name)
 	) WITHOUT ROWID`,
+	// hash (hash.go): a blob cache after Chromium's disk cache, gofar's
+	// HTTP cache: rows by a 64-bit hash of the key, the value last so the
+	// LRU never reads it. hash_lru makes finding the least recently used
+	// entries an index walk (0.17 ms for 256 of 50k entries, 39 ms
+	// scanning; Puts 2.5 µs slower). hash_total: the count and bytes,
+	// kept by the code that writes rows (migrations make no triggers).
+	`CREATE TABLE IF NOT EXISTS hash (
+		hash    INTEGER PRIMARY KEY,
+		key     TEXT NOT NULL,
+		meta    TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(meta)),
+		size    INTEGER NOT NULL,
+		used    INTEGER NOT NULL,
+		updated TEXT NOT NULL,
+		value   BLOB NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS hash_lru ON hash (used);
+	CREATE TABLE IF NOT EXISTS hash_total (
+		id      INTEGER PRIMARY KEY CHECK (id = 0),
+		entries INTEGER NOT NULL,
+		bytes   INTEGER NOT NULL
+	);
+	INSERT OR IGNORE INTO hash_total (id, entries, bytes) VALUES (0, 0, 0);
+	DROP VIEW IF EXISTS hash_usage;
+	CREATE VIEW hash_usage AS
+		SELECT entries, bytes, (SELECT max(updated) FROM hash) AS updated FROM hash_total;`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

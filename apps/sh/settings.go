@@ -68,15 +68,15 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings cat NAME                 a config file (godeep.conf, rc)
        settings put NAME VOLUME:PATH     store a file as config file NAME (yaml, toml, json, xml, ini, csv, txt are projected into tables)
        settings import VOLUME:PATH       read that file once and store it the same way, under its path
-       settings cache                    the cache table's namespaces and sizes (gofar's HTTP cache: http)
+       settings cache                    the cache table's namespaces and sizes, and the hash table (gofar's HTTP cache)
        settings cache prune NS BYTES     evict NS's least recently used entries down to BYTES (e.g. 50M)
-       settings cache clear NS           empty cache namespace NS
+       settings cache clear NS           empty cache namespace NS (hash: gofar's HTTP cache)
        settings targets NS               every target's value of NS's keys ("" is every platform)
        settings -for TARGET ls|get|set|rm …   as target TARGET (darwin, darwin/arm64, godeep/arm64):
                                          ls and get show what it reads; set and rm change its own value`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, fs_paths, config_files, packages, dev_build, dev_ssh, cache_usage, claude_auth, grok_auth, antigravity_auth, ai_auth, ai_sessions, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets"
+const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, fs_paths, config_files, packages, dev_build, dev_ssh, cache_usage, hash_usage, claude_auth, grok_auth, antigravity_auth, ai_auth, ai_sessions, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)
@@ -204,7 +204,11 @@ func settingsCache(ctx context.Context, out io.Writer, st *settings.Store, args 
 		if err != nil {
 			return err
 		}
-		if len(u) == 0 {
+		h, err := st.Hash().Total(ctx)
+		if err != nil {
+			return err
+		}
+		if len(u) == 0 && h.Entries == 0 {
 			fmt.Fprintln(out, "cache: empty")
 			return nil
 		}
@@ -212,6 +216,9 @@ func settingsCache(ctx context.Context, out io.Writer, st *settings.Store, args 
 		fmt.Fprintln(tw, "NAMESPACE\tENTRIES\tBYTES")
 		for _, c := range u {
 			fmt.Fprintf(tw, "%s\t%d\t%s\n", c.NS, c.Entries, humanBytes(c.Bytes))
+		}
+		if h.Entries > 0 {
+			fmt.Fprintf(tw, "hash (gofar http)\t%d\t%s\n", h.Entries, humanBytes(h.Bytes))
 		}
 		return tw.Flush()
 	case args[0] == "prune" && len(args) == 3:
@@ -225,6 +232,8 @@ func settingsCache(ctx context.Context, out io.Writer, st *settings.Store, args 
 		}
 		fmt.Fprintf(out, "cache %s: evicted %d\n", args[1], n)
 		return nil
+	case args[0] == "clear" && len(args) == 2 && args[1] == "hash":
+		return st.Hash().Clear(ctx)
 	case args[0] == "clear" && len(args) == 2:
 		return st.Cache(args[1]).Clear(ctx)
 	}

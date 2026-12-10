@@ -26,7 +26,11 @@ func TestCachePolicy(t *testing.T) {
 		{"Expires against server Date", 200, map[string]string{"Expires": now.Add(time.Hour).Format(http.TimeFormat), "Date": now.Add(-time.Hour).Format(http.TimeFormat)}, true, 2 * time.Hour},
 		{"bad Expires", 200, map[string]string{"Expires": "0"}, true, -1},
 		{"heuristic", 200, map[string]string{"Last-Modified": now.Add(-10 * time.Hour).Format(http.TimeFormat), "Date": date}, true, time.Hour},
-		{"heuristic capped", 200, map[string]string{"Last-Modified": now.Add(-1000 * time.Hour).Format(http.TimeFormat), "Date": date}, true, 24 * time.Hour},
+		{"heuristic, no cap (Chromium)", 200, map[string]string{"Last-Modified": now.Add(-1000 * time.Hour).Format(http.TimeFormat), "Date": date}, true, 100 * time.Hour},
+		{"Pragma no-cache", 200, map[string]string{"Pragma": "no-cache", "Expires": now.Add(time.Hour).Format(http.TimeFormat), "Date": date}, true, -1},
+		{"Pragma under Cache-Control", 200, map[string]string{"Pragma": "no-cache", "Cache-Control": "max-age=60"}, true, time.Minute},
+		{"Vary star", 200, map[string]string{"Vary": "*", "Cache-Control": "max-age=60"}, false, -1},
+		{"203", 203, map[string]string{"Cache-Control": "max-age=60"}, true, time.Minute},
 		{"nothing", 200, map[string]string{}, true, -1},
 		{"not 200", 404, map[string]string{"Cache-Control": "max-age=600"}, false, -1},
 	} {
