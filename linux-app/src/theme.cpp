@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -71,6 +72,24 @@ QString Theme::readAccent(const QString &path) {
             return match.captured(1);
     }
     return "#FFD60A";
+}
+
+QString Theme::mono() const {
+    if (!m_mono.isEmpty())
+        return m_mono;
+    const QStringList prefs{QStringLiteral("JetBrainsMono Nerd Font"), QStringLiteral("JetBrains Mono"),
+                            QStringLiteral("Noto Sans Mono"), QStringLiteral("Liberation Mono")};
+    const auto have = QFontDatabase::families();
+    for (const auto &name : prefs) {
+        if (have.contains(name)) {
+            m_mono = name;
+            return m_mono;
+        }
+    }
+    m_mono = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    if (m_mono.isEmpty())
+        m_mono = QStringLiteral("Monospace");
+    return m_mono;
 }
 
 // Black or white, whichever reads on the accent (WCAG relative luminance).

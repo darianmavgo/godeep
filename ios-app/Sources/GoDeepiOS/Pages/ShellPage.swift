@@ -109,7 +109,7 @@ struct ShellPage: View {
 final class ShellSession: ObservableObject {
     @Published var transcript = ""
     private var stream: IPCStream?
-    private var past: [String] = UserDefaults.standard.stringArray(forKey: "ios.shell.history") ?? []
+    private var past: [String] = []
     private var cursor = 0
 
     func start(_ c: HostIPCClient) {
@@ -157,7 +157,6 @@ final class ShellSession: ObservableObject {
             past.removeAll { $0 == trimmed }
             past.append(trimmed)
             if past.count > 200 { past.removeFirst() }
-            UserDefaults.standard.set(past, forKey: "ios.shell.history")
         }
         cursor = past.count
         stream?.write(line + "\n")

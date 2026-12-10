@@ -89,31 +89,31 @@ const File = "godeep/godeep.db"
 
 // Namespaces in use. Every one has a view of its own (see migrations).
 const (
-	WiFiNetworks   = "wifi.networks"   // key: SSID; value: brcmfmac.Network
-	BluetoothBonds = "bluetooth.bonds" // key: address; value: bluetooth.Bond
-	Env            = "env"             // key: variable name; value: a JSON string
-	ConfigFiles    = "config.files"    // key: file name (godeep.conf, rc); value: its text as a JSON string
-	DevBuild       = "dev.build"       // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
-	DevSSH         = "dev.ssh"         // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
-	DevGit         = "dev.git"         // keys user.name, user.email, token: the shell git's global config and HTTPS token (view omits the token)
-	Claude         = "claude"          // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
-	Grok           = "grok"            // keys api_key, model, base_url: xAI Grok credentials & config (view omits api_key).
-	Antigravity    = "antigravity"     // keys oauth, api_key, model, base_url: Google Antigravity/Gemini auth & config (view omits secrets).
-	AISessions     = "ai.sessions"     // key: session ID; value: JSON ai.Session (messages, provider, model, cwd).
-	AIConfig       = "ai.config"       // keys default_provider, auto_approve, max_turns.
-	FocusBlock     = "focus.block"     // key: host name; value: the same name. Shell: focus block
-	FocusAllow     = "focus.allow"     // key: host name that stays reachable while a block is on
-	FocusSession   = "focus.session"   // key current: when the block started and when it ends
-	FocusConfig    = "focus.config"    // per-target Focus configuration (hosts_file, enforcement, firewall, elevation, dns_flush, firewall_exempt)
-	UITarget       = "ui.target"       // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
-	GoShareConfig  = "goshare.config"  // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
+	WiFiNetworks    = "wifi.networks"    // key: SSID; value: brcmfmac.Network
+	BluetoothBonds  = "bluetooth.bonds"  // key: address; value: bluetooth.Bond
+	Env             = "env"              // key: variable name; value: a JSON string
+	ConfigFiles     = "config.files"     // key: file name (godeep.conf, rc); value: its text as a JSON string
+	DevBuild        = "dev.build"        // key: a cmd/godev variable (BOARD, PD_CPUS, …); value: a JSON string
+	DevSSH          = "dev.ssh"          // key: host_ed25519, id_ed25519, …, known_hosts; value: the file's text as a JSON string
+	DevGit          = "dev.git"          // keys user.name, user.email, token: the shell git's global config and HTTPS token (view omits the token)
+	Claude          = "claude"           // key oauth: Claude CLI OAuth (access and refresh tokens). The view omits the tokens.
+	Grok            = "grok"             // keys api_key, model, base_url: xAI Grok credentials & config (view omits api_key).
+	Antigravity     = "antigravity"      // keys oauth, api_key, model, base_url: Google Antigravity/Gemini auth & config (view omits secrets).
+	AISessions      = "ai.sessions"      // key: session ID; value: JSON ai.Session (messages, provider, model, cwd).
+	AIConfig        = "ai.config"        // keys default_provider, auto_approve, max_turns.
+	FocusBlock      = "focus.block"      // key: host name; value: the same name. Shell: focus block
+	FocusAllow      = "focus.allow"      // key: host name that stays reachable while a block is on
+	FocusSession    = "focus.session"    // key current: when the block started and when it ends
+	FocusConfig     = "focus.config"     // per-target Focus configuration (hosts_file, enforcement, firewall, elevation, dns_flush, firewall_exempt)
+	UITarget        = "ui.target"        // key: a field the native UI app reads; value: {"<goos>_<goarch>": "…"} (pkg/uitarget)
+	GoShareConfig   = "goshare.config"   // per-target GoShare config (device_name, inbox, auto_trust_tailscale, identity)
 	GoShareTrusted  = "goshare.trusted"  // per-target trusted GoShare peers (key: peer ID; value: JSON TrustedPeer)
 	TailscaleConfig = "tailscale.config" // per-target Tailscale configuration (hostname, auth_key, control_url, auto)
 	ClockConfig     = "clock.config"     // wall-clock display preferences (key: date_format, e.g. "yyyy-MM-dd hh:mm")
 	PathsConfig     = "fs.paths"         // standard virtual root paths (Home -> /, Documents -> GODEEPDATA:/Documents)
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
-	DesktopStyle   = "desktop.style"   // key current: the style name the desktop uses when not given -s
-	pkgPrefix      = "pkg."            // pkg.<import path>: a package's own data (ForPackage)
+	DesktopStyle    = "desktop.style"    // key current: the style name the desktop uses when not given -s
+	pkgPrefix       = "pkg."             // pkg.<import path>: a package's own data (ForPackage)
 )
 
 // Package is the namespace of a package's own data: "pkg." + its import
@@ -602,6 +602,50 @@ var migrations = []string{
 			CASE WHEN key = 'token' THEN '[configured]' ELSE json_extract(value, '$') END AS value,
 			updated, target
 		FROM settings_all WHERE ns = 'dev.git';`,
+	// startup_services: what godeep starts once the boot is done, like a
+	// login item (startup.go). after names the service that must finish
+	// first; delay_ms waits that long more. Seeded with Wi-Fi, then
+	// Tailscale after it: neither is part of the boot.
+	`CREATE TABLE IF NOT EXISTS startup_services (
+		name     TEXT PRIMARY KEY,
+		run      TEXT NOT NULL,
+		after    TEXT NOT NULL DEFAULT '',
+		delay_ms INTEGER NOT NULL DEFAULT 0 CHECK (delay_ms >= 0),
+		enabled  INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+		note     TEXT NOT NULL DEFAULT '',
+		updated  TEXT NOT NULL
+	) WITHOUT ROWID;
+	INSERT OR IGNORE INTO startup_services (name, run, after, delay_ms, enabled, note, updated) VALUES
+		('wifi', 'wifi auto', '', 0, 1, 'joins a saved network (wifi_networks)', strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+		('tailscale', 'tailscale auto', 'wifi', 0, 1, 'joins the tailnet with tailscale_config, once Wi-Fi is done', strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));`,
+	// documents: the doc app's documents (docs.go). Each one's lines are
+	// rows of its own table, named in lines_table (content_doc<id>: pos,
+	// text, style, content_table); a line that is a table of two or more
+	// columns names a table of its own (content_doc<id>_table<n>: pos,
+	// style, c1..cN). Those content tables are made at run time, not here.
+	`CREATE TABLE IF NOT EXISTS documents (
+		id          INTEGER PRIMARY KEY,
+		title       TEXT NOT NULL,
+		lines_table TEXT NOT NULL UNIQUE,
+		created     TEXT NOT NULL,
+		updated     TEXT NOT NULL
+	)`,
+	// secrets (secrets.go): API keys and tokens by environment variable
+	// name; the view never shows a value.
+	`CREATE VIEW IF NOT EXISTS secrets AS
+		SELECT key AS name,
+			json_extract(value, '$.source') AS source,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'secrets'`,
+	// document_tables: projection tables for one imported document.
+	// config.files keeps the original text. A re-import drops only the
+	// tables recorded here for that path.
+	`CREATE TABLE IF NOT EXISTS document_tables (
+		path       TEXT NOT NULL,
+		table_name TEXT NOT NULL,
+		PRIMARY KEY (path, table_name)
+	) WITHOUT ROWID`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

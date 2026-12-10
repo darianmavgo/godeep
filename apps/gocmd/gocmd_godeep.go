@@ -15,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 
+	"cmd/go/inproc"
 	"cmd/go/invoke"
 	"runtime/godeep"
 
@@ -55,9 +56,9 @@ var (
 	stdlibReady bool
 )
 
-// installStdlib unpacks the embedded standard library into /goroot/src.
-// testing and every package it imports are in the zip; the rest of GOROOT
-// is still absent.
+// installStdlib unpacks the embedded GOROOT into /goroot: the sources of
+// testing and every package it imports (src/...), and the assembler's
+// headers (pkg/include). The rest of GOROOT is still absent.
 func needsStdlib(args []string) bool {
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
@@ -92,7 +93,7 @@ func installStdlib() error {
 		if name == "." || path.IsAbs(name) || strings.HasPrefix(name, "../") || name == ".." {
 			continue
 		}
-		dst := path.Join("/goroot/src", name)
+		dst := path.Join("/goroot", name) // src/... and pkg/include/...
 		if err := os.MkdirAll(path.Dir(dst), 0o755); err != nil {
 			return err
 		}
@@ -181,9 +182,33 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		_ = os.WriteFile("/go.mod", []byte("module example.com/root\n\ngo 1.27\n"), 0o644)
 		_ = os.WriteFile("/hello_test.go", []byte(helloTest), 0o644)
 	}
-	invoke.Main(append([]string{"go"}, p.Args...))
+	invoke.MainTools(append([]string{"go"}, p.Args...), inproc.Tools, toolRunner(ctx, p))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	return nil
+}
+
+// toolRunner runs the go command's tools (compile, asm, link) in this
+// kernel: each run is a child Proc of the go command named after the tool,
+// so ps shows it and it is accounted, and it runs with its packages as a
+// new process of it would have them (cmd/go/inproc, linked with -fresh).
+func toolRunner(ctx context.Context, p *proc.Proc) func(name, dir string, env, args []string, out io.Writer) error {
+	return func(name, dir string, env, args []string, out io.Writer) error {
+		if err := ctx.Err(); err != nil {
+			return err // go was killed: start no more tools
+		}
+		var runErr error
+		child := p.Spawn(proc.Spec{Name: name, Args: args[1:], Stdout: out, Main: func(ctx context.Context, tp *proc.Proc) error {
+			runErr = inproc.Run(name, dir, env, args, tp.Stdout, func(f func()) bool {
+				return tp.Go(func(context.Context) { f() })
+			})
+			return runErr
+		}})
+		err := child.Wait(context.Background())
+		if runErr != nil {
+			return runErr
+		}
+		return err
+	}
 }

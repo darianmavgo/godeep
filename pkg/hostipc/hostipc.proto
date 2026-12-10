@@ -454,3 +454,42 @@ message GoShareEventDTO {
   GoShareTransferDTO transfer = 2;
   GoSharePeerDTO peer = 3;
 }
+
+// ui.view streams one of godeep's views (pkg/uiview) in the UI's markup
+// (format: xaml, qml or swiftui): one UIViewFrame with the whole document
+// (full), then frames of patches to components by id as the data changes.
+message UIViewParams {
+  string view = 1;
+  string format = 2;
+  int32 interval_ms = 3;
+}
+
+message UIPatch {
+  string op = 1;
+  string id = 2;
+  string prop = 3;
+  string value = 4;
+  string markup = 5;
+}
+
+message UIViewFrame {
+  uint64 version = 1;
+  bool full = 2;
+  string markup = 3;
+  repeated UIPatch patches = 4;
+  string error = 5;
+}
+
+// ui.input: what the person did to a view's component. value carries a
+// text field's text, a toggle's state, or for a click the view's text
+// fields as a JSON object {id: text}. godeep decides what it means.
+message UIInputParams {
+  string view = 1;
+  string id = 2;
+  string event = 3;
+  string value = 4;
+}
+
+message UIInputResult {
+  string note = 1;
+}

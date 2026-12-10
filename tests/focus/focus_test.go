@@ -120,10 +120,11 @@ func TestBlockedSitesDontResolve(t *testing.T) {
 	sort.Strings(names)
 	var leaks []string
 	for _, n := range names {
-		// On macOS the firewall refuses these sites' addresses (and the
-		// resolver answers from DNS whatever /etc/hosts says), so a real
-		// answer is expected there: TestBlockedSitesCantConnect decides.
-		firewalled := runtime.GOOS == "darwin" && !focus.FirewallExempt(n)
+		// On macOS the resolver answers from DNS whatever /etc/hosts says,
+		// and a browser's own DNS skips the hosts file everywhere. The
+		// firewall (pf, nftables) refuses those addresses;
+		// TestBlockedSitesCantConnect decides.
+		firewalled := (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && !focus.FirewallExempt(n)
 		addrs, err := resolve(n)
 		switch {
 		case err != nil:
@@ -168,16 +169,16 @@ func TestBlockedSitesCantConnect(t *testing.T) {
 			continue
 		}
 		why := ""
-		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 			if focus.FirewallExempt(n) {
 				why = " (kept out of the firewall: it shares Google's servers; only the hosts file blocks it)"
 			} else {
-				why = " (the firewall half isn't in force: open GoDeep's Focus page and apply Administrator block)"
+				why = " (the firewall half isn't in force)"
 			}
 		}
 		t.Errorf("%s:443 connected to %s: the site is reachable%s", n, remote, why)
 	}
-	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux" {
 		addrs, _ := focus.PlanFirewall(context.Background(), pol)
 		d := net.Dialer{Timeout: 2 * time.Second}
 		for _, ip := range addrs {

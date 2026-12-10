@@ -1,0 +1,18 @@
+VStack(alignment: .leading, spacing: 8) {
+    Text("Devices").font(.title3).bold()
+    Text({{.Note}}).foregroundStyle(.secondary).id("note")
+    VStack(alignment: .leading) {
+{{range .Devices}}        HStack { Text({{.Name}}).bold().id({{print "d_" .ID}}); Text({{.Meta}}).foregroundStyle(.secondary) }
+{{else}}        Text("No devices.").foregroundStyle(.secondary)
+{{end}}    }.id("devices")
+    Text("Ports").font(.headline)
+    VStack(alignment: .leading) {
+{{range .Ports}}        HStack { Text({{.Name}}).bold().id({{print "p_" .ID}}); Text({{.Meta}}).foregroundStyle(.secondary) }
+{{else}}        Text("No ports.").foregroundStyle(.secondary)
+{{end}}    }.id("ports")
+    Text("Features").font(.headline)
+    VStack(alignment: .leading) {
+{{range .Features}}        HStack { Text({{.Name}}).bold().id({{print "f_" .ID}}); Text({{.Meta}}).foregroundStyle(.secondary) }
+{{else}}        Text("No features.").foregroundStyle(.secondary)
+{{end}}    }.id("features")
+}.padding().id("root")

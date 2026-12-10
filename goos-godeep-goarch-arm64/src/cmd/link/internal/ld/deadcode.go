@@ -59,6 +59,7 @@ func (d *deadcodePass) init() {
 			d.mark(s, 0)
 		}
 		d.mark(d.ctxt.mainInittasks, 0)
+		d.markFresh()
 		return
 	}
 
@@ -130,6 +131,19 @@ func (d *deadcodePass) init() {
 	}
 	if d.ctxt.mainInittasks != 0 {
 		d.mark(d.ctxt.mainInittasks, 0)
+	}
+	d.markFresh()
+}
+
+// markFresh marks the fresh roots' init tasks (fresh.go).
+func (d *deadcodePass) markFresh() {
+	if d.ctxt.fresh == nil {
+		return
+	}
+	for _, r := range d.ctxt.fresh.roots {
+		if r.tasks != 0 {
+			d.mark(r.tasks, 0)
+		}
 	}
 }
 

@@ -15,13 +15,13 @@ From the repository root:
 
 ```powershell
 # Builds bin/windows-<arch>/godeep.exe AND bin/windows-<arch>/GoDeepUI.exe
-go run ./cmd/godeep godev winapp
+go run ./cmd/godeep godev win11
 
 # Or via standard go generate:
 go generate ./...
 
 # Install to %LOCALAPPDATA%\Programs\GoDeep and register "GoDeep" in Windows Search / Start Menu:
-go run ./cmd/godeep godev winapp-install
+go run ./cmd/godeep godev win11-install
 ```
 
 To build or iterate on the C# project alone:

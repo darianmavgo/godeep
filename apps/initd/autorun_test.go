@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	_ "godeep/apps/coreutils" // sleep
 	"godeep/apps/sh"
 	"godeep/kernel/proc"
 	"godeep/kernel/tty"
@@ -30,10 +31,12 @@ func (s *syncBuf) String() string {
 	return s.b.String()
 }
 
-// The board's autorun runs before the console shell (and the desktop),
-// each line shown like a typed command, in order, even if one fails; the
-// keyboard isn't involved, so nothing that takes it can swallow them.
-func TestAutorunRunsFirst(t *testing.T) {
+// The board's autorun: a chain's lines run in order, each shown like a
+// typed command, even if one fails; chains run at the same time, and the
+// console shell doesn't wait for them (a chain stuck in "sleep 60" holds
+// up nothing). The keyboard isn't involved, so nothing that takes it can
+// swallow them.
+func TestAutorunChains(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	out := &syncBuf{}
@@ -41,19 +44,24 @@ func TestAutorunRunsFirst(t *testing.T) {
 	defer term.Close()
 	tab := proc.NewTable()
 	env := sh.Env{Table: tab, TTY: term, Boot: time.Now()}
-	init := tab.Spawn(ctx, 0, proc.Spec{Name: "init", Main: Main(env, "test", []string{"echo one", "nosuchcommand", "echo two"}, "")})
+	chains := [][]string{{"sleep 60", "echo late"}, {"echo one", "nosuchcommand", "echo two"}}
+	init := tab.Spawn(ctx, 0, proc.Spec{Name: "init", Main: Main(env, "test", chains, "")})
 	defer init.Kill()
 	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(out.String(), "type 'help'") {
+	for !strings.Contains(out.String(), "type 'help'") || !strings.Contains(out.String(), "\ntwo\n") {
 		if time.Now().After(deadline) {
-			t.Fatalf("no console shell:\n%s", out.String())
+			t.Fatalf("a slow chain held up the others or the console shell:\n%s", out.String())
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
 	s := out.String()
-	i1, ie, i2, ish := strings.Index(s, "godeep$ echo one\none\n"), strings.Index(s, "nosuchcommand"), strings.Index(s, "godeep$ echo two\ntwo\n"), strings.Index(s, "type 'help'")
-	if i1 < 0 || ie < i1 || i2 < ie || ish < i2 {
-		t.Fatalf("autorun out of order or missing:\n%s", s)
+	// The chains' lines interleave; within one chain they keep their order.
+	i1, ie, i2 := strings.Index(s, "godeep$ echo one"), strings.Index(s, "nosuchcommand: command not found"), strings.Index(s, "godeep$ echo two")
+	if i1 < 0 || ie < i1 || i2 < ie {
+		t.Fatalf("chain out of order or missing:\n%s", s)
+	}
+	if strings.Contains(s, "late") {
+		t.Fatalf("a chain's second line ran before its first finished:\n%s", s)
 	}
 }
 

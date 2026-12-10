@@ -1,6 +1,7 @@
 package godev
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -182,15 +183,15 @@ func init() {
 		return r.Go(nil, append([]string{"test"}, forkTests...)...)
 	})
 
-	add("goroot.zip", "the in-kernel go command's GOROOT sources (apps/gocmd/goroot.zip), when missing", func(r *Run, _ []string) error {
-		if _, err := os.Stat(r.Path("apps/gocmd/goroot.zip")); err == nil {
+	add("goroot.zip", "the in-kernel go command's GOROOT (apps/gocmd/goroot.zip), when missing or of an older layout", func(r *Run, _ []string) error {
+		if gorootZipCurrent(r.Path("apps/gocmd/goroot.zip")) {
 			return nil
 		}
 		return r.Go(nil, "run", "./cmd/godeep", "gorootzip", "-go", r.V("GODEEP_GO"), "-o", "apps/gocmd/goroot.zip")
 	})
 
 	add("kernel", "bin/godeep-arm64/godeep-$BOARD.elf (GOOS=godeep GOARCH=arm64)", func(r *Run, _ []string) error {
-		if err := r.Need("keys", "goroot.zip"); err != nil {
+		if err := r.Need("keys", "secrets", "goroot.zip"); err != nil {
 			return err
 		}
 		if r.V("BOARD") == "applem1" && !r.On("NOFW") {
@@ -206,6 +207,9 @@ func init() {
 		if sha := gitShortCommit(r.root); sha != "" {
 			ld += " -X godeep/kernel.Commit=" + sha
 		}
+		// The go command and its tools run in the kernel (apps/gocmd), each
+		// run with its packages as a new process has them.
+		ld += " -fresh=" + goFresh
 		if r.On("NOGC") {
 			ld += " -X main.noGC=1"
 		}
@@ -640,4 +644,25 @@ func everywhere64(r *Run, _ []string) error {
 	}
 	fmt.Println("everywhere64: built, plus bin/godeep-arm64/godeep-{virt,applem1}.img")
 	return nil
+}
+
+// goFresh is the kernel's -fresh link flag: the go command's packages are
+// reset for each go command, and its tools' for each run of a tool
+// (cmd/internal/fresh.GoCommand in the toolchain; cmd/go/inproc).
+const goFresh = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invoke"
+
+// gorootZipCurrent reports whether the zip exists with entries relative to
+// GOROOT (src/..., pkg/include/...); older ones were relative to src.
+func gorootZipCurrent(path string) bool {
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return false
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if strings.HasPrefix(f.Name, "pkg/include/") {
+			return true
+		}
+	}
+	return false
 }

@@ -619,6 +619,18 @@ func (sh *Shell) runOut(dir string, env []string, cmdargs ...any) ([]byte, error
 	}
 
 	var buf bytes.Buffer
+	if name, ok := base.ToolToRun(cmdline[0]); ok {
+		start := time.Now()
+		err := base.RunTool(name, dir, env, cmdline, &buf)
+		if a != nil && a.json != nil {
+			a.json.Cmd = append(a.json.Cmd, joinUnambiguously(cmdline))
+			a.json.CmdReal += time.Since(start)
+		}
+		if err != nil {
+			err = errors.New(cmdline[0] + ": " + err.Error())
+		}
+		return buf.Bytes(), err
+	}
 	path, err := pathcache.LookPath(cmdline[0])
 	if err != nil {
 		return nil, err

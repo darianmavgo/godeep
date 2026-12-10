@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/layout"
+	"gioui.org/widget/material"
+
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
@@ -41,11 +44,19 @@ type BootSplash interface {
 	EndSplash()
 }
 
+// GioApp is a Gio app in a desktop window (Env.OpenGio): Frame lays out a
+// frame, Closed runs once the window is gone. Both run on the window's
+// goroutine.
+type GioApp interface {
+	Frame(gtx layout.Context)
+	Closed()
+}
+
 type Env struct {
 	Table         *proc.Table
 	TTY           *tty.TTY
 	Boot          time.Time
-	BootSlot      string         // running boot ring slot ("a" or "b", "" if legacy)
+	BootSlot      string // running boot ring slot ("a" or "b", "" if legacy)
 	Dev           *dev.Manager
 	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)
@@ -83,6 +94,10 @@ type Env struct {
 	Limits proc.Limits
 	// NoPower: halt and reboot are refused (a restricted command).
 	NoPower bool
+	// OpenGio opens a Gio app in a window of the desktop this shell's
+	// terminal is on, as a process of its own that outlives the command
+	// (nil: no desktop). It returns once the process is started.
+	OpenGio func(ctx context.Context, name string, app func(th *material.Theme, close func()) GioApp) error
 	// Kexec stops everything like Halt, then boots image instead of
 	// powering off (nil: the board can't).
 	Kexec func(image []byte) error
@@ -267,7 +282,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "source", "scripts", "checkup", "notes", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "ping", "nc", "ssh", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "source", "scripts", "checkup", "notes", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
 		b, ok := builtins[n]
 		if !ok {
 			continue

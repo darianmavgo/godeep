@@ -11,7 +11,7 @@ options=('!debug' '!lto')
 source=()
 sha256sums=()
 
-# bin/install (and godev linuxapp-install) run bin/build before makepkg, with
+# bin/install (and godev linux-install) run bin/build before makepkg, with
 # whatever Go and Qt the developer has (Go often comes from mise, not pacman),
 # so the package only collects those binaries and needs no build tools.
 build() {

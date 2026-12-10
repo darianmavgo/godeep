@@ -131,6 +131,13 @@ func Begin(ctx context.Context, st *settings.Store, now, end time.Time) (Policy,
 	return Load(ctx, st)
 }
 
+// AbandonStart drops a timer that was just started and did not reach the
+// whole computer. It does not check the lock: the caller is undoing its
+// own Begin, not stopping a block that is already in force.
+func AbandonStart(ctx context.Context, st *settings.Store) error {
+	return st.Delete(ctx, settings.FocusSession, SessionKey)
+}
+
 // End drops the timer. Refused while the block is still running.
 // The caller clears the hosts file after a successful End.
 func End(ctx context.Context, st *settings.Store, now time.Time) error {

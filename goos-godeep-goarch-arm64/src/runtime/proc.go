@@ -265,6 +265,7 @@ func main() {
 	// by package plugin). Run through the modules in dependency
 	// order (the order they are initialized by the dynamic
 	// loader, i.e. they are added to the moduledata linked list).
+	freshSave() // before any fresh package's data changes (fresh.go)
 	last := lastmoduledatap // grab before loop starts. Any added modules after this point will do their own doInit calls.
 	for m := &firstmoduledata; true; m = m.next {
 		doInit(m.inittasks)
@@ -1485,6 +1486,7 @@ const (
 	stwForTestReadMemStatsSlow                      // "ReadMemStatsSlow (test)"
 	stwForTestPageCachePagesLeaked                  // "PageCachePagesLeaked (test)"
 	stwForTestResetDebugLog                         // "ResetDebugLog (test)"
+	stwFreshStart                                   // "fresh start"
 )
 
 func (r stwReason) String() string {
@@ -1516,6 +1518,7 @@ var stwReasonStrings = [...]string{
 	stwForTestReadMemStatsSlow:     "ReadMemStatsSlow (test)",
 	stwForTestPageCachePagesLeaked: "PageCachePagesLeaked (test)",
 	stwForTestResetDebugLog:        "ResetDebugLog (test)",
+	stwFreshStart:                  "fresh start",
 }
 
 // worldStop provides context from the stop-the-world required by the

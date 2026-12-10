@@ -231,3 +231,34 @@ func TestFailIsTheExitError(t *testing.T) {
 		t.Fatalf("want %v, got %v", boom, err)
 	}
 }
+
+// TestProcSpawnChild: a program's child is in the table under it, ends
+// with it, and has its limits.
+func TestProcSpawnChild(t *testing.T) {
+	tab := NewTable()
+	started := make(chan *Proc, 1)
+	parent := tab.Spawn(context.Background(), 0, Spec{Name: "parent", Limits: Limits{Goroutines: 2}, Main: func(ctx context.Context, p *Proc) error {
+		started <- p.Spawn(Spec{Name: "child", Main: func(ctx context.Context, c *Proc) error {
+			<-ctx.Done()
+			return ctx.Err()
+		}})
+		<-ctx.Done()
+		return ctx.Err()
+	}})
+	child := <-started
+	if child.PPID != parent.PID {
+		t.Fatalf("child PPID %d, parent PID %d", child.PPID, parent.PID)
+	}
+	if _, ok := tab.Get(child.PID); !ok {
+		t.Fatal("child not in the table")
+	}
+	if child.Limits.Goroutines != 2 {
+		t.Fatalf("child limits %v, want the parent's", child.Limits)
+	}
+	if err := tab.Kill(parent.PID); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(context.Background()); err == nil {
+		t.Fatal("child outlived its parent")
+	}
+}

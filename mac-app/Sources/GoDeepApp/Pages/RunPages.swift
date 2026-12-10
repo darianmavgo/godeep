@@ -11,13 +11,13 @@ import SwiftUI
 struct CommandTablePage: View {
     @EnvironmentObject var app: AppModel
     var client: HostIPCClient
-    @AppStorage("run.command") private var command = "ps"
+    @State private var command = "ps"
     @State private var raw = ""
     @State private var shape = ""
     @State private var showRaw = false
     @State private var running = false
     @State private var exitInfo = ""
-    @State private var history: [String] = UserDefaults.standard.stringArray(forKey: "run.history") ?? []
+    @State private var history: [String] = []
 
     var body: some View {
         let g = app.grid("run")
@@ -86,7 +86,6 @@ struct CommandTablePage: View {
         history.removeAll { $0 == cmd }
         history.insert(cmd, at: 0)
         history = Array(history.prefix(40))
-        UserDefaults.standard.set(history, forKey: "run.history")
         let t0 = Date()
         do {
             let st = try client.open("exec.run", ExecParams(cmd: cmd))
@@ -194,7 +193,7 @@ struct ShellPage: View {
 final class ShellSession: ObservableObject {
     @Published var transcript = ""
     private var stream: IPCStream?
-    private var past: [String] = UserDefaults.standard.stringArray(forKey: "shell.history") ?? []
+    private var past: [String] = []
     private var cursor = 0
     private(set) var lastCommand = ""
 
@@ -232,7 +231,6 @@ final class ShellSession: ObservableObject {
             past.removeAll { $0 == t }
             past.append(t)
             if past.count > 200 { past.removeFirst() }
-            UserDefaults.standard.set(past, forKey: "shell.history")
         }
         cursor = past.count
         stream?.write(line + "\n")

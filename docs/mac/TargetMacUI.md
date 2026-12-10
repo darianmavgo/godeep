@@ -35,8 +35,8 @@ headless. Everything else matches the other two hosts:
 | Window | `GoDeepUI.exe` | `godeep-ui` | `GoDeep.app` |
 | Quit GoDeep | tray menu | tray menu | menu bar menu → `daemon.shutdown`, then the app quits |
 | Per-target fields | not read yet | not read yet | `ui.target` → its `darwin_arm64` column of godeep.db's `ui_targets` (menu bar items from `tray_menu`); page **Native UI Targets** shows and edits the whole table (`pkg/uitarget`, [NativeUIDuplication](../os/NativeUIDuplication.md)) |
-| System hosts file (focus) | daemon writes it (Administrator) | `sudo -n` (cached sudo only) | the daemon only proposes it (`focus.hosts`); the app checks the change touches only godeep's section (`HostsFile.refusal`) and writes it through macOS's authorization dialog: Touch ID or password (`HostsAdmin`) |
-| Firewall half of a block (focus) | — (hosts file holds) | — | copied from SelfControl: the daemon resolves blocked names straight from DNS (`apps/focus` `PlanFirewall`, not the resolver, which answers with the hosts file's sinkholes) and sends addresses (`focus.hosts` `firewall`); the app checks each is a public IP (`FocusFirewall.check`), builds the pf rules itself and, in the same Touch ID prompt, loads them into `com.apple/250.godeep.focus` (pf.conf untouched), enables pf with a reference token, cuts open connections to those addresses and leaves a root timer (`/var/db/godeep-focus/end.sh`) that undoes pf and /etc/hosts when the block ends. Google-hosted sites (YouTube) are kept out, as in SelfControl. `make check-focus` checks it live |
+| System hosts file (focus) | godeep, as an Administrator (UAC) | godeep via pkexec (polkit prompt) or `sudo -n` | godeep, through macOS's authorization dialog (`osascript ... with administrator privileges`: Touch ID or password). Starting or changing a block does this itself. godeep runs itself elevated as `godeep focus-root apply PLAN`, which re-checks the plan as root (`apps/focus` `CheckRootPlan`: only godeep's section changes, only sinkhole lines) |
+| Firewall half of a block (focus) | godeep: Windows Defender Firewall rules (group `GoDeep Focus`) and a SYSTEM scheduled task that runs `godeep focus-root end` | godeep: nftables table `inet godeep_focus` (firewalld and ufw untouched), `reject` on output TCP/UDP, open sockets cut with `ss -K`, and `godeep focus-root end` left running as root to undo the table and /etc/hosts | copied from SelfControl, all in godeep (`apps/focus` `root_darwin.go`): names resolved straight from DNS (`PlanFirewall`), each address checked public (`CheckAddrs`), pf rules in `com.apple/250.godeep.focus` (pf.conf untouched), pf enabled with a reference token, open connections cut, and `godeep focus-root end -at T` left running as root to undo pf and /etc/hosts when the block ends. The record of what was applied is in godeep.db (`focus.session` key `applied`), not the app. Google-hosted sites (YouTube) are kept out |
 | Remote godeep (native, Parallels) | — | — | `GODEEP_CONTROL_SOCKET=PATH` with `ssh -N -L PATH:localhost:5643 root@HOST`: godeep's sshd hands that forward (and only that one) to the IPC service in-process (`apps/sshd` `forwardIPC`, `kernel/hostipc.go` `startHostIPC`); the app starts no daemon, and `daemon.shutdown` is refused over ssh. Checked 2026-12-07 against godeep in Parallels (every page rendered, VM left running). WPF: `GODEEP_CONTROL=tcp://127.0.0.1:5643` (not built yet). Not over Tailscale: sshd listens on the plain network only |
 | Banquet Bar | — | — | the address bar across the top, from sqlswift ([Banquet](https://github.com/darianmavgo/banquet) parser and serializer ported unchanged into `GoDeepKit/Banquet`): `kernel.db/<page>/cols,-sort?where=…` for live tables, `godeep.db/<table>` or `VOLUME/path/x.db/<table>` for SQLite (SQL page; a where with no grid-filter form or a `[a:b]` slice runs as SQL), `VOLUME/path/` for folders. Reflects the page's grid, applies on Return, ⌘L focuses, ⌥⌘S toggles the sidebar; `GoDeep --go ADDRESS` opens one (`GoDeepAddress`) |
 
@@ -72,10 +72,10 @@ open as tables), Devices, IPC Ports, Volumes, Features, Focus.
 ## Build, test, run
 
 ```sh
-make macui          # mac-app/build/GoDeep.app (release), godeep inside it
-make macui-run      # build and open it
-make macui-test     # go test -race board/hosted + pkg/hostipc, then GoDeepKit's checks
-make macui-shots    # every page rendered from the live app into mac-app/build/shots/
+make macos          # mac-app/build/GoDeep.app (release), godeep inside it
+make macos-run      # build and open it
+make macos-test     # go test -race board/hosted + pkg/hostipc, then GoDeepKit's checks
+make macos-shots    # every page rendered from the live app into mac-app/build/shots/
 ```
 
 Inside `mac-app/`: `bin/build`, `bin/run [--page sql]`, `bin/test` (`UNIT=1`,

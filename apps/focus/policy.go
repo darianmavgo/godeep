@@ -6,8 +6,9 @@
 //
 // godeep's own network (net/netstack on a board, net/hostnet when hosted)
 // asks the lists before every dial and name lookup. A hosted build also
-// writes the block into the operating system's hosts file so other programs
-// on Linux, macOS, and Windows hit it too.
+// writes the block into the operating system's hosts file, and (Linux
+// nftables, macOS pf, Windows Firewall) refuses the sites' addresses, so
+// other programs on Linux, macOS, and Windows hit it too.
 package focus
 
 import (

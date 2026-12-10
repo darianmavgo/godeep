@@ -44,7 +44,7 @@ On bare-metal `GOOS=godeep GOARCH=arm64` (`board/applem1`, `board/virt`), GoDeep
    tailscale save --hostname godeep-mac --authkey tskey-auth-... --auto
    tailscale up
    ```
-   On subsequent boots, `NativeAutorun` runs `tailscale auto` automatically right after `wifi auto`.
+   Tailscale is not part of the boot (it blocks until the control server answers): it is a startup service (`startup_services` in godeep.db, shell `startup`), which init's startd runs after Wi-Fi once the boot is done.
 2. From Windows 11 (host Tailscale running):
    - In `GoDeep.UI.exe` -> **GoShare**, click **Ping** or **Send Files…** on `godeep-mac`.
    - From shell/CLI: `goshare ping godeep-mac`, `goshare send godeep-mac photo.jpg`, or `godeep-hosted gooutside godeep-mac exec dmesg`.

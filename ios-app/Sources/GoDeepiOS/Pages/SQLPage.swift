@@ -3,8 +3,8 @@ import SwiftUI
 
 struct SQLPage: View {
     var client: HostIPCClient
-    @AppStorage("ios.sql.db") private var dbPath = ""
-    @AppStorage("ios.sql.query") private var query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC"
+    @State private var dbPath = ""
+    @State private var query = "SELECT ns, count(*) AS keys, max(updated) AS last_updated FROM settings GROUP BY ns ORDER BY keys DESC"
     @State private var mode = 0
     @State private var tables: [SQLTableInfo] = []
     @State private var selectedTable: String?

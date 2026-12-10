@@ -131,10 +131,10 @@ func NewBoard() kernel.Board {
 	} else {
 		startSMP()
 	}
-	var autorun []string
+	var autorun [][]string
 	desktop := ""
 	if native {
-		autorun = kernel.NativeAutorun // run by init before the desktop
+		autorun = kernel.NativeAutorun // run by init alongside the desktop
 		desktop = kernel.NativeDesktop // and the Gio demo on top of it
 	}
 	nodes, root, source := devices()

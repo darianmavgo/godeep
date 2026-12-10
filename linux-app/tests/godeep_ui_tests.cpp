@@ -15,6 +15,11 @@
 #include "shellsession.h"
 #include "theme.h"
 #include "translator.h"
+#include "viewhost.h"
+
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
 
 // The real godeep daemon (build/godeep, made by bin/build) in a private
 // runtime and config directory. With no session bus there, it runs without
@@ -89,6 +94,101 @@ private slots:
         QString error;
         QVERIFY(!hostipc::takeFrame(wire, f, &error));
         QVERIFY(!error.isEmpty());
+    }
+
+    // godeep's Focus view (kernel/views/focus.qml) loads whole once; then
+    // an input changes godeep's data and the page changes by patches: the
+    // title is the same object with new text, not a new page.
+    void viewHostPatchesInPlace()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        Backend backend(daemon.socketPath());
+        backend.start("focus");
+        QTRY_VERIFY(backend.connected());
+        ViewHost::setBackend(&backend);
+        qmlRegisterType<ViewHost>("GoDeep", 1, 0, "GoDeepView");
+        QQmlEngine engine;
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\nimport GoDeep 1.0\nGoDeepView { view: \"focus\"; width: 600 }", QUrl("qrc:/test-host.qml"));
+        std::unique_ptr<QObject> obj(c.create());
+        QVERIFY2(obj, qPrintable(c.errorString()));
+        auto *host = qobject_cast<ViewHost *>(obj.get());
+        QQuickItem *title = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((title = host->findChild<QQuickItem *>("title")) != nullptr, 10000);
+        QCOMPARE(host->error(), QString());
+        QCOMPARE(title->property("text").toString(), QString("Focus: off"));
+        QVERIFY(host->implicitHeight() > 100);
+
+        auto *site = host->findChild<QQuickItem *>("site");
+        QVERIFY(site);
+        site->setProperty("text", "example.org");
+        host->input("block", "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(host->findChild<QQuickItem *>("unblock_" + QByteArray("example.org").toHex()) != nullptr, 10000);
+        host->input("start_25m", "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(title->property("text").toString().startsWith("Focus: blocking"), 10000);
+        QCOMPARE(host->findChild<QQuickItem *>("title"), title); // patched, not recreated
+        QCOMPARE(host->findChild<QQuickItem *>("start_25m")->property("enabled").toBool(), false);
+        host->input("stop", "click", "");
+        QTRY_VERIFY(!host->findChild<QQuickItem *>("note")->property("text").toString().isEmpty());
+        QCOMPARE(host->error(), QString());
+    }
+
+    // Files and Devices are the same kind of view as Focus: godeep sends
+    // QML, and a click moves the listing.
+    void filesAndDevicesViewsLoad()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        Backend backend(daemon.socketPath());
+        backend.start("files");
+        QTRY_VERIFY(backend.connected());
+        ViewHost::setBackend(&backend);
+        qmlRegisterType<ViewHost>("GoDeep", 1, 0, "GoDeepView");
+        QQmlEngine engine;
+
+        QQmlComponent files(&engine);
+        files.setData("import QtQuick\nimport GoDeep 1.0\nGoDeepView { view: \"files\"; width: 600 }", QUrl("qrc:/test-files.qml"));
+        std::unique_ptr<QObject> filesObj(files.create());
+        QVERIFY2(filesObj, qPrintable(files.errorString()));
+        auto *filesHost = qobject_cast<ViewHost *>(filesObj.get());
+        QQuickItem *where = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((where = filesHost->findChild<QQuickItem *>("where")) != nullptr, 10000);
+        QCOMPARE(filesHost->error(), QString());
+        QCOMPARE(where->property("text").toString(), QString("volumes"));
+        QVERIFY(filesHost->findChild<QQuickItem *>("volumes"));
+        QVERIFY(filesHost->findChild<QQuickItem *>("path"));
+        QQuickItem *entry = nullptr;
+        const auto rows = filesHost->findChildren<QQuickItem *>();
+        for (QQuickItem *item : rows) {
+            if (item->objectName().startsWith("e_")) {
+                entry = item;
+                break;
+            }
+        }
+        QVERIFY(entry);
+        const QString id = entry->objectName();
+        filesHost->input(id, "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(filesHost->findChild<QQuickItem *>("where")
+                                     && filesHost->findChild<QQuickItem *>("where")->property("text").toString() != QString("volumes"),
+                                 10000);
+        QCOMPARE(filesHost->error(), QString());
+        filesHost->input("volumes", "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(filesHost->findChild<QQuickItem *>("where")
+                                     && filesHost->findChild<QQuickItem *>("where")->property("text").toString() == QString("volumes"),
+                                 10000);
+
+        QQmlComponent devices(&engine);
+        devices.setData("import QtQuick\nimport GoDeep 1.0\nGoDeepView { view: \"devices\"; width: 600 }", QUrl("qrc:/test-devices.qml"));
+        std::unique_ptr<QObject> devicesObj(devices.create());
+        QVERIFY2(devicesObj, qPrintable(devices.errorString()));
+        auto *devicesHost = qobject_cast<ViewHost *>(devicesObj.get());
+        QTRY_VERIFY_WITH_TIMEOUT(devicesHost->findChild<QQuickItem *>("devices") != nullptr, 10000);
+        QVERIFY(devicesHost->findChild<QQuickItem *>("ports"));
+        QVERIFY(devicesHost->findChild<QQuickItem *>("features"));
+        QCOMPARE(devicesHost->error(), QString());
     }
 
     void clientCallsAndStreams()
@@ -180,6 +280,13 @@ private slots:
     void focusIsAPage()
     {
         QVERIFY(Backend::isPage("focus"));
+        QVERIFY(Backend::isPage("files"));
+        QVERIFY(Backend::isPage("devices"));
+        QCOMPARE(Backend::formatUptime(0), QString("0s"));
+        QCOMPARE(Backend::formatUptime(90 * 1000), QString("1m 30s"));
+        QCOMPARE(Backend::formatUptime(2 * 3600 * 1000), QString("2h 0m"));
+        QCOMPARE(Backend::formatBytes(512), QString("512 B"));
+        QCOMPARE(Backend::formatBytes(1536), QString("1.5 KiB"));
         QVERIFY(Backend::uiTarget().startsWith("linux_"));
     }
 
@@ -244,6 +351,10 @@ private slots:
         QTRY_VERIFY(shell->transcript().contains("from-the-shell-page\n"));
         QTRY_VERIFY(backend.catalog().value("commands").toList().size() > 10);
         QTRY_VERIFY(backend.kernelLog().contains("hostipc: listening"));
+        QTRY_VERIFY(backend.vitals().size() >= 5);
+        backend.refreshGoroutines(shell->pid());
+        QTRY_VERIFY(backend.goroutines().size() > 0);
+        QVERIFY(backend.goroutines().first().toMap().contains("function"));
         backend.setPage("nonsense");
         QCOMPARE(backend.page(), QString("procs"));
     }
@@ -254,6 +365,7 @@ private slots:
         Theme theme(dir.path());
         QCOMPARE(theme.accent(), QString("#FFD60A"));
         QCOMPARE(theme.accentForeground(), QString("black"));
+        QVERIFY(!theme.mono().isEmpty());
     }
 
     void translatorFollowsTheLanguageFile()

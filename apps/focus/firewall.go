@@ -88,12 +88,69 @@ func FirewallAddrs(p Policy, resolved []netip.Addr) []string {
 
 // PFRules is the anchor's text for addrs: one table and one rule.
 // "block return" answers at once (a TCP reset, ICMP unreachable) so a
-// browser fails fast instead of hanging. GoDeep.app builds the same text
-// itself from addresses it has checked (FocusFirewall.rules).
+// browser fails fast instead of hanging. The elevated side (root_darwin.go)
+// loads it from addresses it has checked (CheckAddrs).
 func PFRules(addrs []string) string {
 	if len(addrs) == 0 {
 		return ""
 	}
 	return "table <godeep_focus> const { " + strings.Join(addrs, ", ") + " }\n" +
 		"block return out quick proto { tcp, udp } from any to <godeep_focus>\n"
+}
+
+// NFTTable is the inet table holding the block on Linux. It is godeep's
+// own table, so firewalld and ufw are left alone.
+const NFTTable = "godeep_focus"
+
+// NFTRules is the nft script that replaces NFTTable with rules refusing
+// outgoing TCP and UDP to addrs. An empty list is empty: the caller
+// deletes the table. reject answers at once (a TCP reset, ICMP
+// unreachable), the same idea as pf's "block return". The chain runs
+// ahead of a normal filter chain so a later accept cannot let the
+// packet through.
+func NFTRules(addrs []string) string {
+	if len(addrs) == 0 {
+		return ""
+	}
+	var v4, v6 []string
+	for _, a := range addrs {
+		if strings.Contains(a, ":") {
+			v6 = append(v6, a)
+		} else {
+			v4 = append(v4, a)
+		}
+	}
+	var b strings.Builder
+	// Create the table if this is the first block, drop it, then write
+	// the new one. One `nft -f` is atomic either way.
+	b.WriteString("table inet " + NFTTable + "\n")
+	b.WriteString("delete table inet " + NFTTable + "\n")
+	b.WriteString("table inet " + NFTTable + " {\n")
+	writeNFTSet(&b, "block4", "ipv4_addr", v4)
+	writeNFTSet(&b, "block6", "ipv6_addr", v6)
+	b.WriteString("\tchain output {\n")
+	b.WriteString("\t\ttype filter hook output priority filter - 10; policy accept;\n")
+	if len(v4) > 0 {
+		b.WriteString("\t\tip daddr @block4 meta l4proto tcp reject with tcp reset\n")
+		b.WriteString("\t\tip daddr @block4 meta l4proto udp reject\n")
+	}
+	if len(v6) > 0 {
+		b.WriteString("\t\tip6 daddr @block6 meta l4proto tcp reject with tcp reset\n")
+		b.WriteString("\t\tip6 daddr @block6 meta l4proto udp reject\n")
+	}
+	b.WriteString("\t}\n}\n")
+	return b.String()
+}
+
+func writeNFTSet(b *strings.Builder, name, typ string, elems []string) {
+	if len(elems) == 0 {
+		return
+	}
+	b.WriteString("\tset ")
+	b.WriteString(name)
+	b.WriteString(" {\n\t\ttype ")
+	b.WriteString(typ)
+	b.WriteString("\n\t\telements = { ")
+	b.WriteString(strings.Join(elems, ", "))
+	b.WriteString(" }\n\t}\n")
 }

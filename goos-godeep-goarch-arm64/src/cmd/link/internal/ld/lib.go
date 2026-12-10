@@ -128,6 +128,7 @@ type ArchSyms struct {
 	// Symbol containing a list of all the inittasks that need
 	// to be run at startup.
 	mainInittasks loader.Sym
+	fresh         *freshState // -fresh
 }
 
 // mkArchSym is a helper for setArchSyms, to set up a special symbol.

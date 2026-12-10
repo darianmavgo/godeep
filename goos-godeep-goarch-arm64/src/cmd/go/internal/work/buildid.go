@@ -162,7 +162,11 @@ func (b *Builder) toolID(name string) string {
 		var stdout, stderr strings.Builder
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
-		if err := cmd.Run(); err != nil {
+		run := cmd.Run
+		if tool, ok := base.ToolToRun(cmdline[0]); ok {
+			run = func() error { return base.RunTool(tool, "", nil, cmdline, &stdout) }
+		}
+		if err := run(); err != nil {
 			if stderr.Len() > 0 {
 				os.Stderr.WriteString(stderr.String())
 			}

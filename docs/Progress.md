@@ -4,25 +4,61 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-94 capabilities of 64 drivers and subsystems: 35 confirmed native, 10 seen on Parallels.
+111 capabilities of 73 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+
+## `apps/doc`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| table-backed document editor | 2026-12-10 05:42 |  |  | Gio window rendered through gioapp's CPU renderer to PNG and checked by eye: gutter, current line, caret, headings, lists, quotes, to-dos, borderless tables and Ctrl+G borders. Fixed: pasted markdown marks now style the line; quote and to-do marks use glyphs Go Mono has. Terminal editing tested over a real hosted TTY. Not yet run on a godeep desktop (Parallels or the Mac). |
+
+## `apps/focus`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| system apply in godeep | 2026-12-10 04:19 |  |  | The separate whole-computer button is gone: starting or changing a block applies the hosts file and the firewall. The Focus page from the restarted tray daemon has no apply control. The x.com block already in force was left running (root timer until 11:59:39Z; hosts still sink x.com and www.x.com). A start the administrator prompt cancels is dropped so it can be started again. macOS pf and Windows Firewall were not run on those machines. |
+
+## `apps/gocmd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | compile, asm and link run in the kernel as child Procs of go (cmd/go/inproc, base.ToolRunner); each go command and tool run starts with its packages as a new process has them (linker -fresh + runtime freshStart; no per-package code). Host evidence: fork test cmd/internal/fresh TestBuild, three in-process builds from empty caches byte-identical to go build, also with the tool binaries moved away. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild. Builds still land in the RAM filesystem; next: output to GODEEPDATA, then build image + slot install. |
+
+## `apps/initd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| concurrent boot autorun | 2026-12-09 21:11 |  |  | Autorun is chains run at the same time (report+selftest, bt, wifi auto); the desktop and console shell no longer wait for them, so sleep 5/selftest/Wi-Fi don't delay the desktop. Drivers were already started in parallel with explicit Needs. Host test TestAutorunChains (race x50); both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot to confirm the desktop comes up early and selftest still reaches log.txt. |
+| startup services | 2026-12-10 04:13 |  |  | New table startup_services in godeep.db (migration 19; name, run, after, delay_ms, enabled, note), seeded wifi (wifi auto) then tailscale (after wifi). init's startd runs it in waves once every autorun chain has finished; wifi auto left NativeAutorun. Shell 'startup' shows the order. Host tests: TestStartServices (boot, then wifi, then tailscale; disabled skipped), StartupOrder loops/missing deps. Both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot. |
 
 ## `apps/sh`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
-| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | ls-remote https://github.com/octocat/Hello-World.git returns refs on the host dial and through cap.Net. A dev.git token is sent as HTTPS basic auth on both paths (local git HTTP). This machine had no GH_TOKEN and no gh, so the private origin was not fetched. Not run on Parallels or the Mac. |
+| desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
+| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
+| one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
+| secrets (API keys) | 2026-12-10 07:49 |  |  | secrets namespace in godeep.db by env var name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY), view without values; shell secrets [set\|get\|rm\|import]; make secrets (like make keys): host env -> host godeep.db <-> GODEEPDATA's -> image (apps/sh/secrets/secrets.json, embedded, newer wins). claude, grok, antigravity use their API key from secrets first. Cause of the 12-09 failure: the Claude OAuth copied from Claude Code expired 12-06 and can't be renewed in godeep. Tested on a hosted daemon: image key reached an empty db and claude sent it (401 for the dummy), secrets set (no echo) then grok sent it (x.ai 400 for the dummy). Not tested: a real key, Parallels, a native boot. |
+| terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 
 ## `board/applem1/smp`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. |
+| 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. 12-09 18:34 boot ran 98 min; once (at 2850 s) stop-the-world took 2254 ms (HANG warning) - investigate. |
+
+## `board/hosted`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| linux terminal | 2026-12-10 06:09 | n/a | n/a | A real Linux terminal is raw on input and still cooks newlines. Tab, arrows and ^C reach the line editor; OPOST\|ONLCR stay on so a plain newline does not stair-step; the window title is saved and restored; SIGWINCH updates the tty size. Pty test on this machine (go test -race -count=50); a pipe stays cooked. The tray daemon's stdin is /dev/null, so it does not take the terminal. |
 
 ## `cmd/godev`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 
 ## `drivers/apple/acio`
@@ -247,7 +283,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 |  |
+| encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 | 18:34 boot: MX Master 3S connected at 147 s, timed out at 1894 s, reconnected by itself at 2944 s. |
 | mouse pointer motion | 2026-12-03 08:38 |  |  | No pointer motion in the 12-05 log. |
 
 ## `drivers/broadcom/brcmfmac`
@@ -290,7 +326,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot screen: logo and progress bar | 2026-12-09 10:00 |  |  | The Mac boots to a splash (logo, godeep, gradient bar with a gopher riding it, step names from init) instead of console text; ends on compositor Suspend, desktop DropSplash (DCP), EndSplash before the console shell, or a runtime fatal error; godeep.verbose keeps text. Host tests 50x race (picture, trickle, console handover, 32- and 30-bit). Not seen on the Mac: needs a native boot. |
+| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Native boots 12-09 16:03 and 18:34: lsdev fbcon 'boot screen up (the text is off screen)'; the user: 'Boot is definitely slower but more pretty' (docs/Wow2026-12-09.txt). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}; boot got slower. |
 | framebuffer as gpu.Display for the desktop | 2026-11-25 17:39 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | framebuffer text console | 2026-11-25 17:39 | 2026-11-27 | 2026-11-25 19:15 | screens/IMG_2341.JPG |
 | pointer select and paste | 2026-11-25 17:39 | 2026-11-27 |  |  |
@@ -351,6 +387,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | iBoot framebuffer fallback | 2026-12-04 22:56 | n/a |  |  |
 
+## `kernel`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | 18:34 native boot: rtc (smc-rtc) reads 2026-12-09T23:35Z; ntpd 'clock corrected by 5ms' from pool.ntp.org after Wi-Fi came up (16:03 boot timed out before Wi-Fi). |
+
 ## `kernel/font`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -358,7 +400,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
-| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  |  | font.MonoFrom with Go Mono fallback; omarchystyle stores foot's font (fonts table, schema 13). Rendered from the real godeep.db on Omarchy: text, Nerd icons, fallback. Not yet on screen: needs make parallels / make native. |
+| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt: 'the default terminal app is pretty good already'). Not yet seen on Parallels. |
 
 ## `kernel/gpu`
 
@@ -370,23 +412,36 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  |  | klog.Tape records all console output (escapes stripped, invalid UTF-8 replaced, oldest dropped 1 MB at a time); Mac and Parallels boards tee into it; logd saves godeep/console.txt (+ .prev) every 0.5 s until the disk is found, then every 5 s. Host tests 50x race. Not seen on a real boot yet. |
+| console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
 
 ## `kernel/wm`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| style and wallpaper from godeep.db | 2026-12-08 22:58 |  |  | Omarchy's sheet and 12 pictures (7.1 MB) in godeep.db schema 12; read back on Omarchy at 3456x2234. Not yet on screen: needs make parallels / make native. |
+| style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
-| top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  |  | Bar text is the style's terminal font from godeep.db (JetBrainsMono Nerd Font); tray and power are icons when the font has them, words otherwise; tray pills lost their boxes (Omarchy look); labels ending in a wide icon are measured to its ink. Seen on host through the real GDL layout/paint/raster from the db style; not yet seen on Parallels or a native boot. |
+| top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
+
+## `linux-app`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| native window |  |  |  | Fixed the qt.qpa.services warning 'Failed to register with host portal: Connection already associated with an application ID': setDesktopFileName now comes before QGuiApplication is built, so Qt registers the app id with the portal before its theme's first portal call (Settings.ReadAll). Seen with dbus-monitor on Omarchy: Register is now the first portal call. |
+| window | 2026-12-10 06:09 | n/a | n/a | The window has Files, Devices, a vitals strip and per-process goroutines. Pages are hub, shell, files, procs, devices, logs, focus. linux-app/bin/test: 17 passed against a real private-runtime daemon, including a volume click and back. godeep-ui is open on this Omarchy session. Monospace is an installed face (JetBrains Mono). |
 
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | No remote client session in the log yet. |
+| DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
+
+## `net/tailscale`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| tsnet on the Mac (control login) | 2026-12-09 15:17 |  |  | No longer started at boot: 'tailscale auto' left NativeAutorun because Up blocks until the control server answers (up to 15 s + login). Run tailscale auto by hand after boot. Earlier: native boots 12-09 16:03 and 18:34 reached the control server, state NeedsLogin. |
 
 ## `pkg/gdl`
 
@@ -398,14 +453,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  |  | Decided: Gio for apps, GDL for chrome. Fork third_party/gioui adds cpurender (rects, rounded rects, paths, strokes, clips, opacity, gradients, images, Material text and buttons; host tests 50x race); pkg/gioapp maps input/resizes and presents (translation host-tested); Cmd+D opens a demo in the desktop style. Builds for GOOS=godeep; kernel +4.7 MB. Not tested in a real window: needs a Parallels or native desktop run. |
-| Gio demo by default at a native boot | 2026-12-09 09:36 |  |  | Board.Desktop: init runs kernel.NativeDesktop (desktop -g 1) on the Mac and under godeep.native; the demo opens after the boot's terminals so it is on top with the keyboard; Esc closes it (host test: also with the text field focused), Cmd+D reopens. Both kernels build. Not run yet: needs a native boot or Parallels godeep.native. |
+| Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
+| Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Ran on a 12-09 native boot (user, docs/Wow2026-12-09.txt). Typed text showed backwards then; fixed 12-09 15:17 (editor selection tracked between frames, TestEditorTypingOrder 50x race); fix not yet typed into on the Mac. |
 
 ## `pkg/gooutside`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other. Linux gives a shared UDP port's unicast and broadcast to only one socket, so NodeAlpha missed NodeBeta (TestGoShareLoopbackDiscovery). Beacons also go to 239.255.56.45, which every listener joins, and the socket no longer sets SO_REUSEPORT. go test -count=20 of that test passed, and pkg/gooutside plus tests/gooutside passed on this host. Not seen on Parallels or a native boot. |
+| discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other (TestGoShareLoopbackDiscovery, -count=20; beacons also to 239.255.56.45). 12-09 native boots: gooutside listens on udp :5640 and goshare on :5644; no peer seen from the Mac yet. Not seen on Parallels. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
 ## `pkg/hostipc`
@@ -418,4 +473,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| config documents | 2026-12-10 08:46 | n/a | n/a | ImportDocument stores another program's yaml, toml, json, xml, ini, csv, and txt in config.files and projects tables with mksqlite. Host go test -race -count=50 passed. Not run on Parallels or a native boot. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
+
+## `pkg/uiview`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |

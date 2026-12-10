@@ -60,6 +60,7 @@ func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) fun
 				hub:     hub,
 				procCtx: pctx,
 				proc:    p,
+				browse:  &browseState{},
 			}
 			remote := *svc
 			remote.remote = true
@@ -106,6 +107,10 @@ type hostIPCService struct {
 	proc    *proc.Proc
 	// remote: a connection forwarded by sshd from another computer.
 	remote bool
+	// browse is where the Files view is. A pointer so the local socket and a
+	// forwarded connection share it without copying the mutex, and so two
+	// windows on one machine see the same place.
+	browse *browseState
 }
 
 func (s *hostIPCService) handle(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
@@ -298,6 +303,12 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params []byt
 	case "telemetry.subscribe":
 		return s.handleTelemetrySub(ctx, params, st)
 
+	case "ui.view":
+		return s.handleUIView(ctx, params, st)
+
+	case "ui.input":
+		return s.handleUIInput(ctx, params)
+
 	case "dmesg.subscribe":
 		return s.handleDmesgSub(ctx, st)
 
@@ -433,13 +444,13 @@ func categorizeCommand(name string) string {
 	switch name {
 	case "ps", "top", "kill", "uptime", "mem", "pprof", "selftest", "date", "jobs", "wait", "fg", "restrict", "halt", "reboot", "kexec":
 		return "Processes & Runtime"
-	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
+	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "doc", "notes", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
 		return "Files & SQLite"
 	case "ifconfig", "ping", "curl", "get", "host", "nc", "ssh", "tailscale", "wifi", "bt", "bluetooth", "target", "focus", "browse", "view", "httpd":
 		return "Network, Web & Peers"
 	case "lsdev", "dmesg", "irqstat", "irqlat", "dmastat", "adt", "devtree", "rtkit", "enable", "probe", "kbd", "kbdlight", "evtest", "gpu":
 		return "Devices & Kernel"
-	case "go", "build", "git", "claude", "settings", "setenv", "ports", "kvd", "kv", "source", "scripts":
+	case "go", "build", "git", "claude", "settings", "secrets", "startup", "setenv", "ports", "kvd", "kv", "source", "scripts":
 		return "Toolchain & Config"
 	default:
 		return "General Utilities"
@@ -1084,9 +1095,10 @@ func (s *hostIPCService) focusStatus(ctx context.Context) (*hostipc.FocusStatusR
 		res.EndsAt = pol.End.Local().Format("2006-01-02 15:04:05")
 		res.RemainingSec = int64(pol.End.Sub(now).Seconds())
 	}
-	if hf, err := focus.PlanHostsStore(ctx, st, pol); err == nil {
-		res.HostsInSync = &hf.InSync
-	}
+	// The whole computer: the hosts file and the firewall godeep applied
+	// with the block (ApplyIfNeeded).
+	inSync := focus.SystemInSync(ctx, st, pol, now)
+	res.HostsInSync = &inSync
 	return res, nil
 }
 
@@ -1143,6 +1155,7 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 		}
 		return nil
 	}
+	var fresh bool
 	switch fp.Action {
 	case "block":
 		err = each(func(h string) (string, error) { return focus.AddBlock(ctx, st, h) })
@@ -1157,33 +1170,46 @@ func (s *hostIPCService) focusAction(ctx context.Context, fp *hostipc.FocusActio
 		if err != nil {
 			return nil, err
 		}
+		before, lerr := focus.Load(ctx, st)
+		if lerr != nil {
+			return nil, lerr
+		}
 		if _, err := focus.Begin(ctx, st, now, end); err != nil {
 			return nil, err
 		}
+		// A block that was not already running is undone if the computer
+		// does not take it, so the same length can be started again.
+		fresh = !before.Active || !now.Before(before.End)
 	case "stop":
 		if err := focus.End(ctx, st, now); err != nil {
 			return nil, err
 		}
+	case "apply":
+		// The block already applies itself. This remains for a computer
+		// that fell out of step afterwards.
 	default:
 		return nil, fmt.Errorf("unknown focus action %q", fp.Action)
 	}
 	if err != nil {
 		return nil, err
 	}
+	msg, aerr := focus.ApplyIfNeeded(ctx, st)
+	if aerr != nil && fresh {
+		_ = focus.AbandonStart(ctx, st)
+	}
 	res, err := s.focusStatus(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if aerr != nil {
+		res.SyncNote = aerr.Error()
+	} else if msg != "" {
+		res.SyncNote = msg
+	}
 	if pol, lerr := focus.Load(ctx, st); lerr == nil {
-		if msg, serr := focus.SyncHostStore(ctx, st, pol); serr != nil {
-			res.SyncNote = serr.Error()
-		} else if msg != "" {
-			res.SyncNote = msg
-		}
 		res.HostNote = focus.HostNoteStore(ctx, st)
-		if hf, herr := focus.PlanHostsStore(ctx, st, pol); herr == nil {
-			res.HostsInSync = &hf.InSync
-		}
+		inSync := focus.SystemInSync(ctx, st, pol, time.Now())
+		res.HostsInSync = &inSync
 	}
 	res.Changed, res.Rejected = changed, rejected
 	return res, nil

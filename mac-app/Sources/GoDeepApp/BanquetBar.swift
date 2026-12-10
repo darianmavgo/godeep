@@ -12,12 +12,11 @@ import SwiftUI
 /// Escape (or leaving it) puts the current address back. ⌘L focuses it.
 struct BanquetBar: View {
     @EnvironmentObject var app: AppModel
-    @AppStorage("ui.sidebar") private var showSidebar = true
 
     var body: some View {
         HStack(spacing: 8) {
-            barButton("sidebar.left", active: showSidebar, help: "Show or hide the sidebar (⌥⌘S)") {
-                withAnimation(.easeInOut(duration: 0.15)) { showSidebar.toggle() }
+            barButton("sidebar.left", active: app.showSidebar, help: "Show or hide the sidebar (⌥⌘S)") {
+                withAnimation(.easeInOut(duration: 0.15)) { app.showSidebar.toggle() }
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
             AddressSource { url in BanquetAddressField(url: url) }
@@ -61,8 +60,6 @@ private struct AddressSource<Content: View>: View {
 private struct GridAddress<Content: View>: View {
     @EnvironmentObject var app: AppModel
     @ObservedObject var grid: GridModel
-    @AppStorage("sql.db") private var sqlDB = ""
-    @AppStorage("files.path") private var filesPath = "host:"
     let content: (String) -> Content
 
     var body: some View {
@@ -71,9 +68,9 @@ private struct GridAddress<Content: View>: View {
         let url: String
         switch app.page {
         case .sql:
-            url = GoDeepAddress.databaseURL(dbPath: sqlDB, table: app.sqlTable, columns: all, visible: visible, sort: grid.sortKeys, filter: grid.filterText)
+            url = GoDeepAddress.databaseURL(dbPath: app.sqlDB, table: app.sqlTable, columns: all, visible: visible, sort: grid.sortKeys, filter: grid.filterText)
         case .files:
-            url = GoDeepAddress.folderURL(filesPath)
+            url = GoDeepAddress.folderURL(app.filesPath)
         default:
             url = GoDeepAddress.pageURL(app.page.rawValue, columns: all, visible: visible, sort: grid.sortKeys, filter: grid.filterText)
         }

@@ -65,55 +65,6 @@ func remoteSocketChecks() {
     check(DaemonLauncher(environment: ["GODEEP_CONTROL_SOCKET": "/x"]).remote && !DaemonLauncher(environment: [:]).remote, "launcher knows it is remote")
 }
 
-func focusFirewallChecks() {
-    typealias F = FocusFirewall
-    eq(F.publicAddress("172.66.0.227"), "172.66.0.227", "v4 public")
-    eq(F.publicAddress("2606:4700:0:0::6810:1"), "2606:4700::6810:1", "v6 canonical")
-    eq(F.publicAddress("::ffff:172.66.0.227"), "172.66.0.227", "mapped v4")
-    for bad in ["127.0.0.1", "0.0.0.0", "::", "::1", "10.1.2.3", "192.168.1.1", "172.20.0.1", "169.254.1.1", "224.0.0.1",
-                "fe80::1", "fd00::1", "ff02::1", "x.com", "1.2.3.0/24", "1.2.3.4; rm -rf /", "1.2.3.4 ", ""] {
-        eq(F.publicAddress(bad), nil, "refused address \(bad)")
-    }
-    eq(try? F.check(["2.2.2.2", "1.1.1.1", "1.1.1.1"]), ["1.1.1.1", "2.2.2.2"], "check sorts and dedupes")
-    check((try? F.check(["1.1.1.1", "127.0.0.1"])) == nil, "check refuses the whole list on one bad address")
-    eq(F.rules(["1.1.1.1", "2606:4700::6810:1"]),
-       "table <godeep_focus> const { 1.1.1.1, 2606:4700::6810:1 }\nblock return out quick proto { tcp, udp } from any to <godeep_focus>\n",
-       "rules text matches apps/focus PFRules")
-    eq(F.rules([]), "", "no rules for no addresses")
-    let on = F.command(checked: ["1.1.1.1"], hostsTmp: "/tmp/x/hosts", hosts: "h", cleared: "it's cleared", endsIn: 90)
-    check(on.contains("pfctl -q -a 'com.apple/250.godeep.focus' -f -") && on.contains("pfctl -E") && on.contains("/bin/sleep 90"), "block command loads, enables and schedules the end")
-    check(on.contains("'it'\\''s cleared'"), "inline text is shell-quoted")
-    check(!on.contains("pkill"), "no pkill -f (it would match the root shell running the command)")
-    let off = F.command(checked: [], hostsTmp: "/tmp/x/hosts", hosts: nil, cleared: "", endsIn: 0)
-    check(off.contains("-F all") && off.contains("pfctl -q -X") && !off.contains("/bin/cp '/tmp"), "end command empties the anchor, gives back the token, leaves hosts alone when unchanged")
-    eq(F.report("x\nrules=1 Status: Enabled").rules, 1, "report rules")
-    check(F.report("rules=1 Status: Enabled").enabled && !F.report("rules=0 Status: Disabled").enabled, "report status")
-    eq(ISO8601DateFormatter.lenient("2026-12-07T21:04:11.170547Z") != nil && ISO8601DateFormatter.lenient("2026-12-07T21:04:11Z") != nil, true, "dates with and without fractions")
-    let base = "127.0.0.1 localhost\n"
-    eq(HostsFile.refusal(current: base + "\n# godeep-focus begin\n127.0.0.1 x.com\n# godeep-focus end\n", proposed: base), nil, "the end-of-block hosts file passes the check")
-}
-
-func hostsFileChecks() {
-    let base = "##\n127.0.0.1\tlocalhost\n255.255.255.255\tbroadcasthost\n::1             localhost\n"
-    let section = "\n# godeep-focus begin\n# kept by godeep focus until the block ends\n0.0.0.0 cnn.com\n:: cnn.com\n0.0.0.0 x.com\n:: x.com\n# godeep-focus end\n"
-    let blocked = base + section
-    eq(HostsFile.refusal(current: base, proposed: blocked), nil, "adding godeep's section is allowed")
-    eq(HostsFile.refusal(current: blocked, proposed: base), nil, "removing it is allowed")
-    eq(HostsFile.refusal(current: blocked, proposed: blocked.replacingOccurrences(of: "x.com", with: "reddit.com")), nil, "changing it is allowed")
-    eq(HostsFile.blockedNames(blocked), ["cnn.com", "x.com"], "blocked names")
-    check(HostsFile.refusal(current: base, proposed: base + "1.2.3.4 bank.com\n" + section) != nil, "a line outside the section is refused")
-    check(HostsFile.refusal(current: base, proposed: base.replacingOccurrences(of: "127.0.0.1", with: "10.0.0.1") + section) != nil, "editing a system line is refused")
-    check(HostsFile.refusal(current: base, proposed: base + section.replacingOccurrences(of: "0.0.0.0 cnn.com", with: "6.6.6.6 cnn.com")) != nil, "redirecting to an address is refused")
-    check(HostsFile.refusal(current: base, proposed: base + section.replacingOccurrences(of: "x.com", with: "localhost")) != nil, "blocking localhost is refused")
-    check(HostsFile.refusal(current: base, proposed: base + "# godeep-focus begin\n0.0.0.0 cnn.com\n") != nil, "an unclosed section is refused")
-    check(HostsFile.refusal(current: base, proposed: base + section + section) != nil, "two sections are refused")
-    let loop = section.replacingOccurrences(of: "0.0.0.0 ", with: "127.0.0.1 ").replacingOccurrences(of: ":: ", with: "::1 ")
-    eq(HostsFile.refusal(current: blocked, proposed: base + loop), nil, "moving to loopback is allowed")
-    eq(HostsFile.blockedNames(base + loop), ["cnn.com", "x.com"], "loopback blocked names")
-    check(HostsFile.refusal(current: base, proposed: base + loop.replacingOccurrences(of: "127.0.0.1 cnn", with: "127.0.0.2 cnn")) != nil, "other loopback addresses are refused")
-    eq(HostsFile.refusal(current: base.replacingOccurrences(of: "\n", with: "\r\n"), proposed: (base + section).replacingOccurrences(of: "\n", with: "\r\n")), nil, "CRLF files")
-}
-
 func banquetChecks() {
     let pages = ["hub", "procs", "goroutines", "sql", "files", "commands"]
     typealias A = GoDeepAddress
@@ -156,6 +107,35 @@ func banquetChecks() {
     eq(A.filter(fromWhere: "name LIKE '%in''it%' AND gid<>3"), "name:in'it gid!=3", "LIKE and <>")
     eq(A.filter(fromWhere: "note IS NOT NULL"), "-note:", "is not null")
     eq(A.filter(fromWhere: "(a=1)"), nil, "parentheses are SQL only")
+}
+
+func viewDocChecks() {
+    // What swiftui/template writes (kernel/views/focus.swiftui's shape).
+    let src = """
+    VStack(alignment: .leading, spacing: 8) {
+        Text("Focus: \\\\(x) \\"q\\"").font(.title2).bold().id("title")
+        HStack { Button("Start").disabled(false).id("start"); Spacer() }
+        VStack {
+            Text("a.com")
+        }.id("list")
+    }.padding().id("root")
+    """
+    guard var root = try? ViewDoc.parse(src) else { check(false, "ViewDoc.parse failed"); return }
+    eq(root.key, "root", "root id")
+    eq(root.arg("spacing")?.number, 8, "spacing")
+    eq(root.children[0].first?.string, "Focus: \\(x) \"q\"", "escaped text")
+    eq(root.children[0].modifier("font")?.args.first?.member, "title2", "font")
+    check(ViewDoc.unquote("\"\\(x)\"") == nil, "interpolation refused")
+    let ok = ViewDoc.apply([
+        UIPatch(op: "set", id: "title", prop: "_0", value: "\"Focus: on\""),
+        UIPatch(op: "set", id: "start", prop: ".disabled", value: "true"),
+        UIPatch(op: "replace", id: "list", markup: "VStack {\n Text(\"a.com\")\n Text(\"b.com\")\n}.id(\"list\")"),
+    ], to: &root)
+    check(ok, "patches apply")
+    eq(root.children[0].first?.string, "Focus: on", "patched text")
+    eq(root.children[1].children[0].modifier("disabled")?.args.first?.bool, true, "patched modifier")
+    eq(root.children[2].children.count, 2, "replaced list")
+    check(!ViewDoc.apply([UIPatch(op: "set", id: "nope", prop: "_0", value: "1")], to: &root), "unknown id is out of step")
 }
 
 func requestChecks() {
@@ -377,14 +357,12 @@ func daemonChecks() async {
         // removed again; skipped while a block runs (removal is refused then).
         eq(tgt.list("focus_presets").first, "cnn.com", "focus_presets")
         let fs0 = try await client.call("focus.status", as: FocusStatusResult.self)
-        // focus.hosts proposes a file the app's safety check accepts (with
-        // or without a block running).
+        // focus.hosts says what the hosts file should hold; godeep checks
+        // and applies it itself (apps/focus rootplan.go, focus.action apply).
         let hf = try await client.call("focus.hosts", as: FocusHostsResult.self)
         eq(hf.path, "/etc/hosts", "focus.hosts path")
         let curHosts = (try? String(contentsOfFile: "/etc/hosts", encoding: .utf8)) ?? ""
-        eq(HostsFile.refusal(current: curHosts, proposed: hf.content), nil, "focus.hosts proposal passes the check")
         eq(hf.in_sync, curHosts == hf.content, "in_sync matches the file")
-        check(fs0.hosts_in_sync == hf.in_sync, "focus.status hosts_in_sync")
         if fs0.active { check(!(hf.names ?? []).isEmpty, "an active block proposes names") }
         if !fs0.active {
             let r = try await client.call("focus.action",
@@ -510,10 +488,9 @@ if let i = args.firstIndex(of: "--repeat"), i + 1 < args.count { repeats = Int(a
 
 for _ in 0..<repeats {
     frameChecks()
+    viewDocChecks()
     requestChecks()
     uiTargetChecks()
-    hostsFileChecks()
-    focusFirewallChecks()
     remoteSocketChecks()
     banquetChecks()
     tableChecks()

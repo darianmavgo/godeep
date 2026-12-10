@@ -1,5 +1,4 @@
 using System.Windows;
-using GoDeep.UI.Focus;
 using GoDeep.UI.Ipc;
 
 namespace GoDeep.UI;
@@ -11,14 +10,6 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-
-        // Must run BEFORE creating the single-instance mutex so UAC elevation succeeds.
-        if (e.Args.Length >= 3 && string.Equals(e.Args[0], "--apply-focus", StringComparison.OrdinalIgnoreCase))
-        {
-            int rc = HostsAdmin.RunElevatedHelper(e.Args[1], e.Args[2]);
-            Shutdown(rc);
-            return;
-        }
 
         string? requestedPage = ParseFlag(e.Args, "--page", "-page")?.ToLowerInvariant();
         string? requestedGo = ParseFlag(e.Args, "--go", "-go");

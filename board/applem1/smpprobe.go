@@ -20,13 +20,13 @@ import (
 // godeep/log.txt on GODEEPDATA holds the "probe smp:" lines.
 const smpProbeArg = "godeep.smpprobe"
 
-var SMPProbeAutorun = []string{
+var SMPProbeAutorun = [][]string{{ // one chain: each step needs the one before
 	"sleep 5", // drivers settle (the display, the SSD) before any core moves
 	"probe smp",
 	"lsdev idle smp",
 	"selftest SMP",
 	"reboot",
-}
+}}
 
 // Probe turns SMP on one step at a time (`probe smp`, dev.Prober). Turning
 // it on all at once (`enable smp`) blacks the screen and the Mac reboots

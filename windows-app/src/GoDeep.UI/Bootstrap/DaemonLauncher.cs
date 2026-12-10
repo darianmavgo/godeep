@@ -123,6 +123,6 @@ public static class DaemonLauncher
         }
 
         throw new FileNotFoundException(
-            "Could not find godeep.exe next to GoDeepUI.exe or in bin/windows-*/godeep.exe. Run `go run ./cmd/godeep godev winapp` first.");
+            "Could not find godeep.exe next to GoDeepUI.exe or in bin/windows-*/godeep.exe. Run `go run ./cmd/godeep godev win11` first.");
     }
 }

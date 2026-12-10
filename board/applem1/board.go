@@ -27,7 +27,7 @@ import (
 // set by cpuinit (entry_arm64.s)
 var bootFDT, bootEL, bootE2H uint64
 
-// Autorun is run by init at boot, before the desktop (kernel/autorun.go;
+// Autorun is run by init at boot, alongside the desktop (kernel/autorun.go;
 // shared with Parallels' godeep.native boots).
 var Autorun = kernel.NativeAutorun
 

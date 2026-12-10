@@ -93,12 +93,18 @@ final class AppModel: ObservableObject {
     @Published var catalog: CatalogResult?
     /// This app's column of ui_targets (ui.target), read after connecting.
     @Published var target: UITargetResult?
-    /// False when /etc/hosts doesn't match the focus policy yet (a block
-    /// started or ended and nobody approved the change): the menu bar and
-    /// the Focus page then offer to apply it with Touch ID.
+    /// False when the rest of the Mac does not match a block godeep already
+    /// tried to apply. Starting or changing a block applies it; the menu
+    /// shows a retry only when that did not land.
     @Published var hostsInSync = true
     private var lastFocusActive: Bool?
     @Published var page: Page = .hub
+    // Window state, in memory only: a native UI keeps nothing between
+    // launches (skill one-app: state lives in godeep.db, not UserDefaults).
+    @Published var showSidebar = true
+    @Published var sqlDB = ""
+    @Published var sqlTab = 0
+    @Published var filesPath = "host:"
     /// The SQL page's table (the Banquet Bar sets and shows it).
     @Published var sqlTable: String?
     /// SQL the SQL page should run when it appears (from the Banquet Bar).
@@ -133,15 +139,15 @@ final class AppModel: ObservableObject {
             page = p
             if let gid = Self.primaryGrid(p) { grid(gid).apply(intent) }
         case .database(let db, let table, let intent):
-            UserDefaults.standard.set(db, forKey: "sql.db")
+            sqlDB = db
             sqlTable = table
             page = .sql
             if let sql = intent.sql { pendingSQL = sql } else {
-                UserDefaults.standard.set(0, forKey: "sql.tab")
+                sqlTab = 0
                 grid("sql.browse").apply(intent)
             }
         case .folder(let path):
-            UserDefaults.standard.set(path, forKey: "files.path")
+            filesPath = path
             page = .files
         }
         return nil
@@ -218,59 +224,20 @@ final class AppModel: ObservableObject {
 
     func refreshHostsState() async {
         guard let c = client, let st = try? await c.call("focus.status", as: FocusStatusResult.self) else { return }
-        hostsInSync = systemInSync(st)
+        hostsInSync = st.hosts_in_sync ?? true
     }
 
-    /// Whether the rest of the Mac matches the block: /etc/hosts (the
-    /// daemon can tell) and the firewall half, which only root can read,
-    /// so the app remembers which block it applied, on which boot (pf
-    /// forgets its rules at a restart; the end timer undoes them on time).
-    func systemInSync(_ st: FocusStatusResult) -> Bool {
-        guard st.hosts_in_sync ?? true else { return false }
-        let applied = UserDefaults.standard.string(forKey: Self.appliedKey) ?? ""
-        if st.active { return applied == Self.appliedStamp(st.ends_at ?? "") }
-        // Ended: in sync unless a block we applied would still be in force.
-        let parts = applied.split(separator: "|").map(String.init)
-        guard parts.count == 2, parts[1] == Self.bootStamp(),
-              let end = ISO8601DateFormatter.lenient(parts[0]) else { return true }
-        return end <= Date()
-    }
-
-    static let appliedKey = "focus.applied"
-    static func appliedStamp(_ endsAt: String) -> String { endsAt + "|" + bootStamp() }
-    static func bootStamp() -> String {
-        var tv = timeval(), size = MemoryLayout<timeval>.size
-        sysctlbyname("kern.boottime", &tv, &size, nil, 0)
-        return String(tv.tv_sec)
-    }
-
-    /// Makes /etc/hosts match the focus policy, asking macOS for an
-    /// administrator (Touch ID or password). Returns a line for the person,
-    /// or nil when there was nothing to do.
+    /// Retry when the rest of the Mac does not match a block godeep already
+    /// tried to apply. Starting or changing a block applies it (one
+    /// administrator prompt). nil when there was nothing to say.
     func applySystemHosts() async -> (message: String, ok: Bool)? {
         guard let c = client else { return nil }
-        let hf: FocusHostsResult
-        do { hf = try await c.call("focus.hosts", as: FocusHostsResult.self) } catch {
-            return (error.localizedDescription, false)
-        }
-        guard let st = try? await c.call("focus.status", as: FocusStatusResult.self) else { return nil }
-        if systemInSync(st) { hostsInSync = true; return nil }
-        guard hf.path == HostsFile.path else { return ("godeep asked to write \(hf.path), not \(HostsFile.path)", false) }
         do {
-            let end = hf.ends_at.flatMap(ISO8601DateFormatter.lenient)
-            let a = try HostsAdmin.apply(hf, endsAt: st.active ? end : nil)
-            UserDefaults.standard.set(st.active ? Self.appliedStamp(st.ends_at ?? "") : "", forKey: Self.appliedKey)
-            await refreshHostsState()
-            if !st.active || (a.names == 0 && a.addrs == 0) {
-                return ("Block ended for the whole Mac: every site opens again", true)
-            }
-            var line = "Blocked in every app: \(a.addrs) addresses in the firewall, \(a.names) names in /etc/hosts"
-            if !a.exempt.isEmpty {
-                line += " · \(a.exempt.filter { !$0.hasPrefix("www.") }.joined(separator: ", ")) only in /etc/hosts (shares Google's servers)"
-            }
-            return (line, true)
+            let st = try await c.call("focus.action", FocusActionParams(action: "apply"), as: FocusStatusResult.self)
+            hostsInSync = st.hosts_in_sync ?? true
+            guard let note = st.sync_note, !note.isEmpty else { return nil }
+            return (note, hostsInSync)
         } catch {
-            await refreshHostsState()
             return (error.localizedDescription, false)
         }
     }

@@ -49,7 +49,9 @@ type trayItem struct {
 var trayMenu = []trayItem{
 	{id: 1, label: "Open GoDeep", page: "hub"},
 	{id: 2, label: "Open Shell", page: "shell"},
+	{id: 8, label: "Files", page: "files"},
 	{id: 3, label: "Processes", page: "procs"},
+	{id: 9, label: "Devices", page: "devices"},
 	{id: 4, label: "Kernel Log", page: "logs"},
 	{id: 7, label: "Block or Allow a Site…", page: "focus"},
 	{id: 5},

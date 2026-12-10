@@ -39,11 +39,36 @@ type vfsBilly struct {
 	locks *vfsLockTable
 }
 
-// vfsLockTable is billy's file Lock, per path, shared by a filesystem and
-// its chroots.
+// vfsLockTable is billy's file Lock, per path, and the files open for
+// writing, shared by a filesystem and its chroots.
 type vfsLockTable struct {
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	mu      sync.Mutex
+	locks   map[string]*sync.Mutex
+	writers map[string]*vfsRWFile
+}
+
+// writer is the file open for writing at full, or nil.
+func (t *vfsLockTable) writer(full string) *vfsRWFile {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.writers[full]
+}
+
+func (t *vfsLockTable) setWriter(full string, f *vfsRWFile) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.writers == nil {
+		t.writers = map[string]*vfsRWFile{}
+	}
+	t.writers[full] = f
+}
+
+func (t *vfsLockTable) dropWriter(full string, f *vfsRWFile) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.writers[full] == f {
+		delete(t.writers, full)
+	}
 }
 
 func (t *vfsLockTable) get(key string) *sync.Mutex {
@@ -286,6 +311,13 @@ func (b *vfsBilly) OpenFile(name string, flag int, _ os.FileMode) (billy.File, e
 	}
 	name = strings.ReplaceAll(name, "\\", "/")
 	if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) == 0 {
+		// A file still open for writing is read from its writer's buffer:
+		// go-git indexes a pack through a second handle while it is still
+		// writing it, and the volume has nothing until the writer closes.
+		if wf := b.locks.writer(full); wf != nil {
+			v := &vfsLiveView{f: wf}
+			return &vfsROFile{name: name, f: v, ra: v, sk: v, rd: v, lock: b.locks.get(full)}, nil
+		}
 		f, err := b.vol.Open(full)
 		if err != nil {
 			return nil, &fs.PathError{Op: "open", Path: name, Err: notExist(err)}
@@ -331,10 +363,11 @@ func (b *vfsBilly) OpenFile(name string, flag int, _ os.FileMode) (billy.File, e
 		}
 	}
 	f := &vfsRWFile{name: name, full: full, w: w, buf: buf, appendMode: flag&os.O_APPEND != 0,
-		readable: flag&(os.O_WRONLY) == 0, lock: b.locks.get(full)}
+		readable: flag&(os.O_WRONLY) == 0, lock: b.locks.get(full), tab: b.locks}
 	if f.appendMode {
 		f.off = int64(len(buf))
 	}
+	b.locks.setWriter(full, f)
 	return f, nil
 }
 
@@ -384,7 +417,66 @@ type vfsRWFile struct {
 	closed     bool
 	lock       *sync.Mutex
 	locked     bool
+	tab        *vfsLockTable
 }
+
+// vfsLiveView reads a vfsRWFile's buffer as it grows, with its own offset.
+type vfsLiveView struct {
+	f   *vfsRWFile
+	mu  sync.Mutex
+	off int64
+}
+
+func (v *vfsLiveView) ReadAt(p []byte, off int64) (int, error) {
+	v.f.mu.Lock()
+	defer v.f.mu.Unlock()
+	if off < 0 {
+		return 0, fs.ErrInvalid
+	}
+	if off >= int64(len(v.f.buf)) {
+		return 0, io.EOF
+	}
+	n := copy(p, v.f.buf[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+func (v *vfsLiveView) Read(p []byte) (int, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	n, err := v.ReadAt(p, v.off)
+	v.off += int64(n)
+	if err == io.EOF && n > 0 {
+		err = nil
+	}
+	return n, err
+}
+
+func (v *vfsLiveView) Seek(off int64, whence int) (int64, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	n := off
+	switch whence {
+	case io.SeekStart:
+	case io.SeekCurrent:
+		n += v.off
+	case io.SeekEnd:
+		v.f.mu.Lock()
+		n += int64(len(v.f.buf))
+		v.f.mu.Unlock()
+	default:
+		return 0, fs.ErrInvalid
+	}
+	if n < 0 {
+		return 0, fs.ErrInvalid
+	}
+	v.off = n
+	return n, nil
+}
+
+func (v *vfsLiveView) Close() error { return nil }
 
 func (f *vfsRWFile) Name() string { return f.name }
 
@@ -501,6 +593,9 @@ func (f *vfsRWFile) Close() error {
 	}
 	err := f.flushLocked()
 	f.closed = true
+	if f.tab != nil {
+		f.tab.dropWriter(f.full, f)
+	}
 	if f.locked {
 		f.locked = false
 		f.lock.Unlock()

@@ -51,6 +51,11 @@ func lookupShellEnv(ctx context.Context, env Env, names ...string) string {
 			}
 		}
 	}
+	for _, name := range names { // secrets in godeep.db (secrets.go)
+		if v := lookupSecret(ctx, env, name); v != "" {
+			return v
+		}
+	}
 	for _, name := range names {
 		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
 			return v
@@ -147,6 +152,9 @@ func aiLoadCredential(ctx context.Context, env Env, p ai.Provider) (ai.Credentia
 }
 
 func aiLoadClaude(ctx context.Context, env Env) (ai.Credential, string, error) {
+	if k := lookupShellEnv(ctx, env, "ANTHROPIC_API_KEY"); k != "" {
+		return ai.Credential{Kind: "api_key", Token: k}, "ANTHROPIC_API_KEY (secrets)", nil
+	}
 	oauth, apiKey, err := claudeLoad(ctx, env)
 	if err == nil {
 		if apiKey != "" {
@@ -154,7 +162,7 @@ func aiLoadClaude(ctx context.Context, env Env) (ai.Credential, string, error) {
 		}
 		if !claudeTokenFresh(oauth, time.Now()) {
 			if rerr := claudeRefresh(ctx, env, oauth); rerr != nil {
-				return ai.Credential{}, "", rerr
+				return ai.Credential{}, "", fmt.Errorf("%w\nclaude: the login copied from Claude Code expired and can't be renewed here: Claude Code renews it itself, which cancels godeep's copy. Store an API key instead: secrets set ANTHROPIC_API_KEY (%s)", rerr, knownSecretGet("ANTHROPIC_API_KEY"))
 			}
 			if serr := claudeSave(ctx, env, oauth); serr != nil {
 				return ai.Credential{}, "", serr
@@ -171,13 +179,13 @@ func aiLoadClaude(ctx context.Context, env Env) (ai.Credential, string, error) {
 			Secrets: []string{tok, oauthString(oauth, "refreshToken")},
 		}, "oauth (" + sub + ")", nil
 	}
-	if k := lookupShellEnv(ctx, env, "ANTHROPIC_API_KEY"); k != "" {
-		return ai.Credential{Kind: "api_key", Token: k}, "env ANTHROPIC_API_KEY", nil
-	}
-	return ai.Credential{}, "", errors.New("claude: no credentials (run 'claude auth import' or 'claude auth key KEY')")
+	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set ANTHROPIC_API_KEY (%s)", knownSecretGet("ANTHROPIC_API_KEY"))
 }
 
 func aiLoadGrok(ctx context.Context, env Env) (ai.Credential, string, error) {
+	if k := lookupShellEnv(ctx, env, "XAI_API_KEY", "GROK_API_KEY"); k != "" {
+		return ai.Credential{Kind: "api_key", Token: k}, "XAI_API_KEY (secrets)", nil
+	}
 	if stores, err := claudeStores(ctx, env); err == nil {
 		for _, st := range stores {
 			var key string
@@ -186,16 +194,16 @@ func aiLoadGrok(ctx context.Context, env Env) (ai.Credential, string, error) {
 			}
 		}
 	}
-	if k := lookupShellEnv(ctx, env, "XAI_API_KEY", "GROK_API_KEY"); k != "" {
-		return ai.Credential{Kind: "api_key", Token: k}, "env XAI_API_KEY", nil
-	}
 	if k, src, err := readGrokHostKey(); err == nil && k != "" {
 		return ai.Credential{Kind: "api_key", Token: k}, src, nil
 	}
-	return ai.Credential{}, "", errors.New("grok: no credentials (run 'grok auth key XAI_KEY' or set XAI_API_KEY)")
+	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set XAI_API_KEY (%s)", knownSecretGet("XAI_API_KEY"))
 }
 
 func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, error) {
+	if k := lookupShellEnv(ctx, env, "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY"); k != "" {
+		return ai.Credential{Kind: "api_key", Token: k}, "GEMINI_API_KEY (secrets)", nil
+	}
 	var best map[string]any
 	consider := func(m map[string]any) {
 		if firstString(m, "access_token", "accessToken") == "" {
@@ -251,13 +259,10 @@ func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, err
 	if dbKey != "" {
 		return ai.Credential{Kind: "api_key", Token: dbKey}, "api_key (" + dbKeyPath + ")", nil
 	}
-	if k := lookupShellEnv(ctx, env, "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY"); k != "" {
-		return ai.Credential{Kind: "api_key", Token: k}, "env GEMINI_API_KEY", nil
-	}
 	if k, src, err := readAntigravityHostKey(); err == nil && k != "" {
 		return ai.Credential{Kind: "api_key", Token: k}, src, nil
 	}
-	return ai.Credential{}, "", errors.New("antigravity: no credentials (run 'antigravity auth key GEMINI_KEY' or 'antigravity auth import')")
+	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set GEMINI_API_KEY (%s)", knownSecretGet("GEMINI_API_KEY"))
 }
 
 func parseGoogleOAuth(raw []byte) (map[string]any, error) {
@@ -571,4 +576,14 @@ func aiSyncCmd(ctx context.Context, env Env) error {
 		fmt.Fprintln(out, "antigravity: skipped (no ~/.gemini/oauth_creds.json or GEMINI_API_KEY)")
 	}
 	return nil
+}
+
+// knownSecretGet is where to make secret name.
+func knownSecretGet(name string) string {
+	for _, k := range settings.KnownSecrets {
+		if k.Name == name {
+			return k.Get
+		}
+	}
+	return ""
 }

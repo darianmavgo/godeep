@@ -49,11 +49,11 @@ func DefaultConfig(t settings.Target) map[string]string {
 	case "linux":
 		return map[string]string{
 			"hosts_file":      "/etc/hosts",
-			"enforcement":     "hosts",
-			"firewall":        "none",
-			"elevation":       "sudo",
+			"enforcement":     "hosts+firewall",
+			"firewall":        "nftables",
+			"elevation":       "pkexec",
 			"dns_flush":       "resolvectl flush-caches",
-			"firewall_exempt": "none",
+			"firewall_exempt": "google.com,youtube.com,youtu.be,googlevideo.com,ytimg.com,gstatic.com,googleapis.com,gmail.com",
 		}
 	case "ios":
 		return map[string]string{
@@ -120,6 +120,36 @@ func SeedConfig(ctx context.Context, st *settings.Store) error {
 		}
 		if len(missing) > 0 {
 			if err := st.As(t).PutDefaults(ctx, settings.FocusConfig, missing); err != nil {
+				return err
+			}
+		}
+	}
+	return upgradeLinuxFocus(ctx, st)
+}
+
+// linuxFocusWas is the Linux focus.config this tree used to seed, and what
+// replaced it when nftables landed. A row still holding the old text was
+// never edited, so SeedConfig moves it. Anything else is left alone.
+var linuxFocusWas = map[string][2]string{
+	"enforcement":     {"hosts", "hosts+firewall"},
+	"firewall":        {"none", "nftables"},
+	"elevation":       {"sudo", "pkexec"},
+	"firewall_exempt": {"none", "google.com,youtube.com,youtu.be,googlevideo.com,ytimg.com,gstatic.com,googleapis.com,gmail.com"},
+}
+
+func upgradeLinuxFocus(ctx context.Context, st *settings.Store) error {
+	for _, arch := range []string{"amd64", "arm64"} {
+		ts := st.As(settings.Target{GOOS: "linux", GOARCH: arch})
+		for key, pair := range linuxFocusWas {
+			var got string
+			ok, err := ts.Get(ctx, settings.FocusConfig, key, &got)
+			if err != nil {
+				return err
+			}
+			if !ok || got != pair[0] {
+				continue
+			}
+			if err := ts.Put(ctx, settings.FocusConfig, key, pair[1]); err != nil {
 				return err
 			}
 		}

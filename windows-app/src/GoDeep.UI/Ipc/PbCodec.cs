@@ -55,6 +55,8 @@ static class PbCodec
     goshare.respond|GoShareRespondParams|OKResult|
     goshare.untrust|GoShareUntrustParams|OKResult|
     goshare.config|GoShareConfigParams|GoShareStatusResult|
+    ui.view|UIViewParams|Subscribed|UIViewFrame
+    ui.input|UIInputParams|UIInputResult|
     // METHOD-END
     """;
 

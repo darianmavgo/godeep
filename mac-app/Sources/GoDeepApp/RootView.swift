@@ -3,7 +3,6 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var app: AppModel
-    @AppStorage("ui.sidebar") private var showSidebar = true
 
     var body: some View {
         // The Banquet Bar across the top (BanquetBar.swift), then
@@ -14,7 +13,7 @@ struct RootView: View {
         VStack(spacing: 0) {
         BanquetBar()
         HSplitView {
-            if showSidebar {
+            if app.showSidebar {
             List(selection: Binding(get: { app.page }, set: { if let p = $0 { app.page = p } })) {
                 ForEach(Page.sections, id: \.0) { section in
                     Section(section.0) {

@@ -63,6 +63,16 @@ Measured on this Mac:
 - **Bus drivers** add what they discover: `d.Add(Node)` registers a device and starts its driver under `devmgr`, like the boot-time ones (idempotent by name). `drivers/pci` adds one per function, compatible `pciclass,CCSSPP`, so drivers bind by class.
 - `lsdev [NAME...]` shows every device (or those whose name starts with NAME), its state, PID, restarts, IRQs, registers and service info.
 
+#### Where a driver's dependencies come from (2026-12-10)
+
+Device *nodes* come from the device tree (m1n1's FDT, which it builds from Apple's ADT, plus nodes the board adds by hand). Dependencies are **not** derived from the tree in general. Today they are kept in three places:
+
+1. **`dev.Node.Needs`, set by hand in board code.** `supervise` waits on these (`waitExists`, then `Get`) before starting the driver. Only one is set: rtc needs `{"smc", SPMI}` (`board/applem1/devices.go`).
+2. **`d.Lookup(ctx, name)` at run time,** with names the board put in the driver's `Config`: dp855, audio, pcie → SMC, smc, tmp103, dwc3 → I2C, cd321x. The driver starts at once and blocks only at the lookup.
+3. **The driver reads phandles itself:** pmgr follows `power-domains`, dart follows `iommus`.
+
+`dev.Manager.Start` already supervises every driver in parallel, so a driver waits only on what it names. Still open: derive `Needs` generically from the tree's phandles (`power-domains`, `iommus`, `clocks`, the I2C bus parent), so a new board node gets its order without hand-written `Needs`.
+
 Drivers on Parallels (`board/virt`) today:
 
 | Device | Driver | What it does |

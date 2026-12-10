@@ -883,3 +883,46 @@ public sealed class GoSharePingResult
     [JsonPropertyName("error")]
     public string? Error { get; set; }
 }
+
+// ui.view / ui.input (pkg/uiview): godeep's views, sent as XAML.
+public sealed class UIPatch
+{
+    [JsonPropertyName("op")]
+    public string Op { get; set; } = "";
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("prop")]
+    public string? Prop { get; set; }
+
+    [JsonPropertyName("value")]
+    public string? Value { get; set; }
+
+    [JsonPropertyName("markup")]
+    public string? Markup { get; set; }
+}
+
+public sealed class UIViewFrame
+{
+    [JsonPropertyName("version")]
+    public ulong Version { get; set; }
+
+    [JsonPropertyName("full")]
+    public bool Full { get; set; }
+
+    [JsonPropertyName("markup")]
+    public string? Markup { get; set; }
+
+    [JsonPropertyName("patches")]
+    public List<UIPatch>? Patches { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+
+public sealed class UIInputResult
+{
+    [JsonPropertyName("note")]
+    public string? Note { get; set; }
+}

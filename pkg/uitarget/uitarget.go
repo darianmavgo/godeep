@@ -92,7 +92,7 @@ func Defaults() map[string]Field {
 		"ui_app":     byOS("GoDeepUI.exe", "godeep-ui", "GoDeep.app", "GoDeep.app"),
 		"ui_toolkit": byOS("WPF (.NET 9)", "Qt Quick 6", "AppKit + SwiftUI", "SwiftUI (iOS 17+)"),
 		"ui_source":  byOS("windows-app/", "linux-app/", "mac-app/", "ios-app/"),
-		"ui_build":   byOS("godev winapp", "godev linuxapp", "godev macui", "godev ios"),
+		"ui_build":   byOS("godev win11", "godev linux", "godev macos", "godev ios"),
 		"ui_install": byOS(`%LOCALAPPDATA%\Programs\GoDeep`, "/usr/bin (makepkg)", "/Applications", "Xcode / TestFlight"),
 
 		// The daemon the app starts: where to find it, how to run it.
@@ -128,7 +128,7 @@ func Defaults() map[string]Field {
 		"tray_owner": byOS("daemon", "daemon", "app", "none"),
 		"tray_menu":  all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Block or Allow a Site…=focus,Quit GoDeep=!quit"),
 		"pages": byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,goshare,devices,ports,volumes,features,focus",
-			"hub,shell,procs,logs",
+			"hub,shell,files,procs,devices,logs,focus",
 			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
 			"hub,shell,procs,sql,files,logs,settings"),
 		"default_page": all("hub"),

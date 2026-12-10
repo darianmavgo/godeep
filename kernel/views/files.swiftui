@@ -1,0 +1,14 @@
+VStack(alignment: .leading, spacing: 8) {
+    Text({{.Path}}).font(.title3).bold().id("where")
+    HStack {
+        Button("Volumes").id("volumes")
+        Button("Up").disabled({{not .CanUp}}).id("up")
+        TextField("host: or ram:notes", text: "").id("path")
+    }
+    Text({{.Note}}).foregroundStyle(.secondary).id("note")
+    VStack(alignment: .leading) {
+{{range .Entries}}        HStack { Button({{.Name}}).id({{print "e_" .ID}}); Spacer(); Text({{.Meta}}).foregroundStyle(.secondary) }
+{{else}}        EmptyView()
+{{end}}    }.id("entries")
+    Text({{.Body}}).font(.system(.body, design: .monospaced)).id("body")
+}.padding().id("root")

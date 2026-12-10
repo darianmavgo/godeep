@@ -8,7 +8,7 @@ Rectangle {
     color: Qt.rgba(0, 0, 0, 0.72)
 
     readonly property var shortcuts: [
-        ["Ctrl+1 … Ctrl+5", qsTr("Hub, Shell, Processes, Kernel Log, Focus")],
+        ["Ctrl+1 … Ctrl+7", qsTr("Hub, Shell, Files, Processes, Devices, Kernel Log, Focus")],
         ["Ctrl+T", qsTr("New shell")],
         ["Ctrl+W", qsTr("Close shell")],
         ["Ctrl+PgUp / Ctrl+PgDown", qsTr("Previous / next shell")],
@@ -45,7 +45,7 @@ Rectangle {
                     required property int index
                     readonly property var entry: shortcuts[Math.floor(index / 2)]
                     text: index % 2 === 0 ? entry[0] : entry[1]
-                    font.family: index % 2 === 0 ? "monospace" : Qt.application.font.family
+                    font.family: index % 2 === 0 ? theme.mono : Qt.application.font.family
                     color: index % 2 === 0 ? theme.accent : Material.foreground
                     Layout.fillWidth: index % 2 === 1
                     wrapMode: Text.Wrap

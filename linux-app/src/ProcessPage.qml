@@ -10,6 +10,7 @@ ColumnLayout {
 
     // No real pid: the Go runtime row reports -1.
     property int selectedPid: -1000
+    onSelectedPidChanged: backend.refreshGoroutines(selectedPid)
     readonly property var columns: [
         { key: "pid", title: qsTr("PID"), width: 70 },
         { key: "ppid", title: qsTr("PPID"), width: 70 },
@@ -100,11 +101,46 @@ ColumnLayout {
                         required property var modelData
                         width: page.widthOf(modelData, list.width)
                         text: String(row.modelData[modelData.key] ?? "")
-                        font.family: modelData.key === "name" ? "monospace" : Qt.application.font.family
+                        font.family: modelData.key === "name" ? theme.mono : Qt.application.font.family
                         elide: Text.ElideRight
                         rightPadding: 12
                         opacity: modelData.key === "goroutine_states" ? 0.65 : 1
                     }
+                }
+            }
+        }
+    }
+
+    // Goroutines of the selected process (proc.goroutines).
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.preferredHeight: page.selectedPid > 0 ? 200 : 36
+        color: "#121215"
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 4
+            Label {
+                text: page.selectedPid > 0
+                      ? qsTr("%n goroutines in pid %1", "", backend.goroutines.length).arg(page.selectedPid)
+                      : qsTr("Select a process to see its goroutines")
+                opacity: 0.7
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: page.selectedPid > 0
+                clip: true
+                model: backend.goroutines
+                delegate: Label {
+                    required property var modelData
+                    width: ListView.view.width
+                    text: modelData.gid + "  " + modelData.state + "  " + (modelData["function"] || "")
+                          + (modelData.waiting ? "  ·  " + modelData.waiting : "")
+                    font.family: theme.mono
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                    opacity: 0.9
                 }
             }
         }

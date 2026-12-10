@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/widget/material"
+
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -23,6 +25,7 @@ import (
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
 	"godeep/pkg/ai"
+	"godeep/pkg/settings"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's
@@ -143,6 +146,8 @@ type desktop struct {
 	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
 	sheet  *style.Sheet              // the style sheet the styles come from
 	assets deskAssets                // its wallpaper and terminal font, from godeep.db
+
+	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
 	mu    sync.Mutex
 	terms map[*wm.Window]*terminal
@@ -435,12 +440,12 @@ func systemPanelLines(env Env, tray *trayState) []string {
 	}
 	lines = append(lines,
 		"",
-		"Actions (click an item or press shortcut):",
-		"  Super+Return / Super+N\tOpen new terminal",
-		"  Super+D\tGio demo app (apps are Gio)",
-		"  GoFar Browser\tOpen GoFar (darianhickman.com)",
-		"  System: top\tOpen top (processes & memory)",
-		"  System: lsdev\tOpen lsdev (hardware & drivers)",
+		"Apps (click one):",
+	)
+	for _, a := range menuApps {
+		lines = append(lines, a.line())
+	}
+	lines = append(lines,
 		"",
 		"AI:",
 		"  Super+A\tAI: Claude",
@@ -474,7 +479,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}}
+	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
 	dk.style.Store(st)
 	actions := make(chan desktopAction, 32)
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
@@ -949,26 +954,10 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					if a.arg >= 0 && a.arg < len(panel) {
 						line := panel[a.arg]
 						switch {
-						case strings.Contains(line, "Open new terminal"):
+						case menuApp(line) != nil:
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
-							dk.open(ctx)
-						case strings.Contains(line, "Gio demo app"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openGio(ctx)
-						case strings.Contains(line, "GoFar Browser"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "gofar darianhickman.com")
-						case strings.Contains(line, "Open top"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "top")
-						case strings.Contains(line, "Open lsdev"):
-							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
-							dk.openApp(ctx, 0, "lsdev")
+							menuApp(line).open(ctx, dk)
 						case strings.Contains(line, "\tAI: "):
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
@@ -1127,6 +1116,67 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 	return dk.terms[w]
 }
 
+// deskApp is an app in the System Panel's Apps (Super+` or the bar's
+// menu): what it is called, its shortcut or command, and how it opens.
+type deskApp struct {
+	key, label string
+	open       func(ctx context.Context, dk *desktop)
+}
+
+func (a deskApp) line() string { return "  " + a.key + "\t" + a.label }
+
+// inTerminal opens a terminal that runs cmd.
+func inTerminal(cmd string) func(context.Context, *desktop) {
+	return func(ctx context.Context, dk *desktop) { dk.openApp(ctx, 0, cmd) }
+}
+
+// menuApps are every app godeep has, in the order the menu shows them.
+// Gio apps get a window of their own; the others run in a terminal.
+var menuApps = []deskApp{
+	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
+	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
+	{"Notes", "Notes, saved as you type (notes)", inTerminal("notes")},
+	{"Micro", "Text editor on a scratch file in RAM (micro)", inTerminal("micro ram:scratch.txt")},
+	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
+	{"GoFar", "Browser: darianhickman.com (gofar)", inTerminal("gofar darianhickman.com")},
+	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
+	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
+	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
+	{"top", "Processes and memory (top)", inTerminal("top")},
+	{"lsdev", "Hardware and drivers (lsdev)", inTerminal("lsdev")},
+	{"dmesg", "The kernel log (dmesg)", inTerminal("dmesg")},
+	{"Super+D", "Gio demo (apps are Gio)", func(ctx context.Context, dk *desktop) { dk.openGio(ctx) }},
+	{"Countdown", "Two goroutines counting down (countdown)", inTerminal("countdown 10")},
+}
+
+// menuApp is the app on a line of the panel, or nil.
+func menuApp(line string) *deskApp {
+	for i := range menuApps {
+		if menuApps[i].line() == line {
+			return &menuApps[i]
+		}
+	}
+	return nil
+}
+
+// openDoc opens the document changed last (a new one if there is none) in
+// a window.
+func (dk *desktop) openDoc(ctx context.Context) {
+	st, err := godeepDB(ctx, dk.env)
+	var d *settings.Doc
+	if err == nil {
+		d, err = latestDoc(ctx, st)
+	}
+	if err == nil {
+		err = openDocWindow(ctx, st, d, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+			return dk.openGioApp(name, mk)
+		})
+	}
+	if err != nil {
+		_ = dk.m.SetOverlay(ctx, "Doc", []string{"", "  " + err.Error()})
+	}
+}
+
 // open starts a terminal process.
 func (dk *desktop) open(ctx context.Context) { dk.openApp(ctx, 0, "") }
 
@@ -1183,6 +1233,9 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	tt.SetSize(cols, rows)
 	env := dk.env
 	env.TTY, env.Out, env.In = tt, nil, nil
+	env.OpenGio = func(_ context.Context, name string, mk func(th *material.Theme, close func()) GioApp) error {
+		return dk.openGioApp(name, mk)
+	}
 	t.sh = dk.env.Table.Spawn(ctx, p.PID, proc.Spec{Name: "sh", Stdout: tt, Main: Main(env)})
 	if cmd != "" { // typed at its first prompt, as if by hand
 		p.Go(func(ctx context.Context) {
@@ -1259,6 +1312,7 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		return win.Present(ctx, win.Bounds()) == nil
 	}
 	back := 0
+	lastWrites := screen.Writes()
 	lastCY := -1
 	title := ""
 	lastTableKey := ""
@@ -1355,7 +1409,9 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 					} else if y == ft.headerVisRow {
 						rowBG = [3]uint8{0x24, 0x28, 0x3b}
 						isHeader = true
-					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.dataStartVis)%2 == 1 {
+					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.headerVisRow-1)%2 == 1 {
+						// Stripes follow the data rows, not the screen: they
+						// stay put on the text as it scrolls.
 						rowBG = [3]uint8{0x1e, 0x20, 0x30}
 					}
 				}
@@ -1382,9 +1438,14 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		}
 		select {
 		case <-screen.Changed():
-			if back != 0 { // new output returns to the live screen
-				back = 0
-				screen.Invalidate()
+			// New output returns to the live screen. Changed also fires
+			// for the wheel's own Invalidate: that must not undo the scroll.
+			if w := screen.Writes(); w != lastWrites {
+				lastWrites = w
+				if back != 0 {
+					back = 0
+					screen.Invalidate()
+				}
 			}
 		case sz := <-win.Resizes():
 			if !relayout(sz) {
