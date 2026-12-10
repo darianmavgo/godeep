@@ -167,6 +167,42 @@ func TestSettingsCmd(t *testing.T) {
 	}
 }
 
+func TestSettingsImportDocument(t *testing.T) {
+	ctx := context.Background()
+	env, data, out := settingsEnv(t)
+	yaml := []byte("editor: micro\ntheme: dark\nservers:\n  - name: a\n    port: 1\n")
+	if err := data.WriteFile("app.yaml", yaml); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsCmd(ctx, env, nil, []string{"put", "app.yaml", "GODEEPDATA:app.yaml"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Stat(data, "app.yaml"); err != nil {
+		t.Fatal("put removed the file")
+	}
+	out.Reset()
+	if err := settingsCmd(ctx, env, nil, []string{"sql", "SELECT", "editor", "FROM", "doc_app"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "micro") {
+		t.Fatalf("put sql: %q", out)
+	}
+	toml := []byte("editor = \"vim\"\ntheme = \"dim\"\n\n[[servers]]\nname = \"z\"\nport = 9\n")
+	if err := data.WriteFile("other.toml", toml); err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsCmd(ctx, env, nil, []string{"import", "GODEEPDATA:other.toml"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.Stat(data, "other.toml"); err != nil {
+		t.Fatal("import renamed the file")
+	}
+	out.Reset()
+	if err := settingsCmd(ctx, env, nil, []string{"cat", "other.toml"}); err != nil || out.String() != string(toml) {
+		t.Fatalf("cat: %q %v", out, err)
+	}
+}
+
 // wifi auto's last line names the saved network and where it came from,
 // connected or not (here: no radio on the host).
 func TestWifiAutoBanner(t *testing.T) {

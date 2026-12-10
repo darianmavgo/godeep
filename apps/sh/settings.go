@@ -26,7 +26,7 @@ import (
 // `settings` shows and changes it; `setenv` is its env namespace.
 
 func init() {
-	builtins["settings"] = builtin{"settings [ls NS | get NS KEY | set NS KEY VALUE | rm NS KEY | sql [-w] SQL | cat NAME | put NAME VOLUME:PATH]: godeep's SQLite database (GODEEPDATA:godeep/godeep.db): Wi-Fi, Bluetooth, env, config files, packages", settingsCmd}
+	builtins["settings"] = builtin{"settings [ls NS | get NS KEY | set NS KEY VALUE | rm NS KEY | sql [-w] SQL | cat NAME | put NAME VOLUME:PATH | import VOLUME:PATH]: godeep's SQLite database (GODEEPDATA:godeep/godeep.db): Wi-Fi, Bluetooth, env, config files, packages", settingsCmd}
 	builtins["setenv"] = builtin{"setenv [NAME VALUE | -u NAME]: environment variables saved in godeep.db; every new shell starts with them", setenvCmd}
 }
 
@@ -66,7 +66,8 @@ const settingsUsage = `usage: settings                           what godeep.db 
        settings rm NS KEY                forget one
        settings sql [-w] SQL             run SQL on godeep.db (-w: may change it; one transaction)
        settings cat NAME                 a config file (godeep.conf, rc)
-       settings put NAME VOLUME:PATH     store a file as config file NAME
+       settings put NAME VOLUME:PATH     store a file as config file NAME (yaml, toml, json, xml, ini, csv, txt are projected into tables)
+       settings import VOLUME:PATH       read that file once and store it the same way, under its path
        settings cache                    the cache table's namespaces and sizes (gofar's HTTP cache: http)
        settings cache prune NS BYTES     evict NS's least recently used entries down to BYTES (e.g. 50M)
        settings cache clear NS           empty cache namespace NS
@@ -172,10 +173,24 @@ func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		if err != nil {
 			return err
 		}
-		if err := st.WriteConfig(ctx, args[1], b); err != nil {
+		if err := st.ImportDocument(ctx, args[1], b); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "%s: %d bytes in %s (config.files)\n", args[1], len(b), st.Path())
+		return nil
+	case args[0] == "import" && len(args) == 2:
+		fsys, rel, err := openPath(ctx, env, args[1])
+		if err != nil {
+			return err
+		}
+		b, err := fs.ReadFile(fsys, rel)
+		if err != nil {
+			return err
+		}
+		if err := st.ImportDocument(ctx, rel, b); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%s: %d bytes in %s (config.files)\n", rel, len(b), st.Path())
 		return nil
 	}
 	return errors.New(settingsUsage)
