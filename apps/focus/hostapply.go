@@ -138,11 +138,11 @@ func planHostsAt(p Policy, path string) (HostsFile, error) {
 // PlanFirewall resolves the policy's blocked names, as SelfControl does
 // when a block starts, and returns the
 // addresses the host firewall should refuse and the names kept out (FirewallExempt).
-// Supported on macOS (pf, PFAnchor) and Windows (Windows Defender Firewall),
-// both loaded by godeep's own elevated side (root_*.go); elsewhere the
-// hosts file holds and this returns nothing.
+// Supported on macOS (pf, PFAnchor), Windows (Windows Defender Firewall)
+// and Linux (nftables, NFTTable), each loaded by godeep's own elevated
+// side (root_*.go); elsewhere the hosts file holds and this returns nothing.
 func PlanFirewall(ctx context.Context, p Policy) (addrs, exempt []string) {
-	if (runtime.GOOS != "darwin" && runtime.GOOS != "windows") || !p.Active {
+	if (runtime.GOOS != "darwin" && runtime.GOOS != "windows" && runtime.GOOS != "linux") || !p.Active {
 		return nil, nil
 	}
 	names, exempt := FirewallNames(p)

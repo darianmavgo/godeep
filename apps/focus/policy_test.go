@@ -195,8 +195,14 @@ func TestFirewall(t *testing.T) {
 	if !strings.Contains(r, "{ 172.66.0.227, 203.0.113.9, 2606:4700::6810:1 }") || !strings.Contains(r, "block return out quick proto { tcp, udp }") {
 		t.Fatalf("rules:\n%s", r)
 	}
-	if PFRules(nil) != "" || len(FirewallAddrs(Policy{}, nil)) != 0 {
+	if PFRules(nil) != "" || NFTRules(nil) != "" || len(FirewallAddrs(Policy{}, nil)) != 0 {
 		t.Fatal("an empty block has rules")
+	}
+	nft := NFTRules(got)
+	for _, want := range []string{"172.66.0.227", "203.0.113.9", "2606:4700::6810:1", "reject with tcp reset", "delete table inet " + NFTTable} {
+		if !strings.Contains(nft, want) {
+			t.Fatalf("nft rules missing %q:\n%s", want, nft)
+		}
 	}
 	if !FirewallExempt("WWW.YouTube.com.") || FirewallExempt("notyoutube.com") {
 		t.Fatal("exempt suffix match")

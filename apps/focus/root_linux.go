@@ -16,9 +16,10 @@ import (
 
 const rootDir = "/var/lib/godeep-focus"
 
-// rootApply runs as root (Linux): the hosts file and the end timer. There
-// is no firewall half yet (nftables: not written), so the hosts file and
-// godeep's own network hold the block; Rules stays 0.
+// rootApply runs as root (Linux): the hosts file, then an nftables table
+// of godeep's own (firewalld and ufw are not touched), then the end timer.
+// Open connections to the blocked addresses are cut, so a tab already on
+// the site fails instead of staying up.
 func rootApply(p RootPlan, addrs []string) (RootResult, error) {
 	if err := os.MkdirAll(rootDir, 0o700); err != nil {
 		return RootResult{}, err
@@ -29,12 +30,23 @@ func rootApply(p RootPlan, addrs []string) (RootResult, error) {
 			return RootResult{}, err
 		}
 	}
-	if !p.Blocking() {
+	if len(addrs) == 0 {
+		nftDelete()
 		os.Remove(filepath.Join(rootDir, "hosts.applied"))
 		os.Remove(filepath.Join(rootDir, "hosts.cleared"))
 		flushDNS(context.Background())
 		return RootResult{}, nil
 	}
+	nft := nftPath()
+	if nft == "" {
+		return RootResult{}, fmt.Errorf("nft is not installed")
+	}
+	load := exec.Command(nft, "-f", "-")
+	load.Stdin = strings.NewReader(NFTRules(addrs))
+	if out, err := load.CombinedOutput(); err != nil {
+		return RootResult{}, fmt.Errorf("nft: %v: %s", err, strings.TrimSpace(string(out)))
+	}
+	cutConnections(addrs)
 	if cur, err := os.ReadFile(hostsPath()); err == nil {
 		os.WriteFile(filepath.Join(rootDir, "hosts.applied"), cur, 0o600)
 	}
@@ -51,20 +63,64 @@ func rootApply(p RootPlan, addrs []string) (RootResult, error) {
 	os.WriteFile(filepath.Join(rootDir, "end.pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	cmd.Process.Release()
 	flushDNS(context.Background())
-	note := ""
-	if len(addrs) > 0 {
-		note = errNoFirewall.Error()
-	}
-	return RootResult{Note: note}, nil
+	return nftReport(), nil
 }
 
 func rootEnd() error {
+	nftDelete()
 	restoreHosts(filepath.Join(rootDir, "hosts.applied"), filepath.Join(rootDir, "hosts.cleared"))
 	for _, f := range []string{"hosts.applied", "hosts.cleared", "end.pid"} {
 		os.Remove(filepath.Join(rootDir, f))
 	}
 	flushDNS(context.Background())
 	return nil
+}
+
+func nftPath() string {
+	for _, p := range []string{"/usr/sbin/nft", "/usr/bin/nft", "/sbin/nft"} {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("nft"); err == nil {
+		return p
+	}
+	return ""
+}
+
+func nftDelete() {
+	if nft := nftPath(); nft != "" {
+		exec.Command(nft, "delete", "table", "inet", NFTTable).Run()
+	}
+}
+
+func nftReport() RootResult {
+	nft := nftPath()
+	if nft == "" {
+		return RootResult{}
+	}
+	out, err := exec.Command(nft, "list", "table", "inet", NFTTable).CombinedOutput()
+	if err != nil {
+		return RootResult{}
+	}
+	n := strings.Count(string(out), "reject")
+	return RootResult{Rules: n, Enabled: n > 0}
+}
+
+// cutConnections drops sockets already open to addrs (ss -K). A packet
+// filter alone waits for the next packet; this makes the open tab fail now.
+func cutConnections(addrs []string) {
+	ss := "/usr/bin/ss"
+	if _, err := os.Stat(ss); err != nil {
+		p, err := exec.LookPath("ss")
+		if err != nil {
+			return
+		}
+		ss = p
+	}
+	for _, a := range addrs {
+		exec.Command(ss, "-K", "dst", a).Run()
+	}
 }
 
 func stopEndTimer() {

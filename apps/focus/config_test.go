@@ -54,7 +54,7 @@ func TestSeedConfigAndViews(t *testing.T) {
 	if len(res.Rows) != 2 {
 		t.Fatalf("focus_config rows: %v", res.Rows)
 	}
-	if strings.Join(res.Rows[0], "|") != "enforcement|hosts+firewall|hosts|hosts+firewall|netstack" {
+	if strings.Join(res.Rows[0], "|") != "enforcement|hosts+firewall|hosts+firewall|hosts+firewall|netstack" {
 		t.Fatalf("focus_config enforcement row = %v", res.Rows[0])
 	}
 	if strings.Join(res.Rows[1], "|") != `hosts_file|D:\custom\hosts|/etc/hosts|/etc/hosts|` {
@@ -69,6 +69,34 @@ func TestSeedConfigAndViews(t *testing.T) {
 	mat, err := st.Query(ctx, `SELECT godeep_arm64 FROM target_settings WHERE ns = 'focus.config' AND key = 'firewall'`, false)
 	if err != nil || len(mat.Rows) != 1 || mat.Rows[0][0] != "cap.Net" {
 		t.Fatalf("target_settings godeep_arm64 firewall = %v %v", mat.Rows, err)
+	}
+}
+
+func TestLinuxFocusDefaultsUpgrade(t *testing.T) {
+	ctx := context.Background()
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	old := st.As(settings.Target{GOOS: "linux", GOARCH: "arm64"})
+	for k, v := range map[string]string{
+		"enforcement": "hosts", "firewall": "none", "elevation": "sudo", "firewall_exempt": "none",
+		"hosts_file": "/etc/hosts", "dns_flush": "resolvectl flush-caches",
+	} {
+		if err := old.Put(ctx, settings.FocusConfig, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A value someone set stays.
+	if err := old.Put(ctx, settings.FocusConfig, "firewall", "ufw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SeedConfig(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if ok, err := old.Get(ctx, settings.FocusConfig, "firewall", &got); !ok || err != nil || got != "ufw" {
+		t.Fatalf("firewall = %q ok=%v err=%v", got, ok, err)
+	}
+	if ok, err := old.Get(ctx, settings.FocusConfig, "enforcement", &got); !ok || err != nil || got != "hosts+firewall" {
+		t.Fatalf("enforcement = %q ok=%v err=%v", got, ok, err)
 	}
 }
 

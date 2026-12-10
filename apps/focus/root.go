@@ -5,7 +5,6 @@ package focus
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -123,5 +122,3 @@ func restoreHosts(applied, cleared string) error {
 	}
 	return writeHostsInPlace(string(c))
 }
-
-var errNoFirewall = errors.New("no firewall support on this system: the hosts file and godeep's own network hold the block")
