@@ -60,6 +60,8 @@ enum Proto {
     goshare.respond|GoShareRespondParams|OKResult|
     goshare.untrust|GoShareUntrustParams|OKResult|
     goshare.config|GoShareConfigParams|GoShareStatusResult|
+    ui.view|UIViewParams|Subscribed|UIViewFrame
+    ui.input|UIInputParams|UIInputResult|
     // METHOD-END
     """
 
@@ -130,6 +132,11 @@ enum Proto {
     GoShareUntrustParams id:s:1
     GoShareConfigParams device_name:s:1 inbox:s:2 auto_trust_tailscale:?b:3
     GoShareEventDTO kind:s:1 transfer:m:GoShareTransferDTO:2 peer:m:GoSharePeerDTO:3
+    UIViewParams view:s:1 format:s:2 interval_ms:i32:3
+    UIPatch op:s:1 id:s:2 prop:s:3 value:s:4 markup:s:5
+    UIViewFrame version:u64:1 full:b:2 markup:s:3 patches:*m:UIPatch:4 error:s:5
+    UIInputParams view:s:1 id:s:2 event:s:3 value:s:4
+    UIInputResult note:s:1
     // SCHEMA-END
     """
 

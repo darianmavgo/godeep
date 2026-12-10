@@ -1,0 +1,30 @@
+VStack(alignment: .leading, spacing: 8) {
+    Text({{.Title}}).font(.title2).bold().id("title")
+    Text({{.Remaining}}).foregroundStyle(.secondary).id("remaining")
+    HStack {
+        TextField("cnn.com, x.com", text: "").frame(width: 260).id("site")
+        Button("Block").id("block")
+        Button("Allow").id("allow")
+    }
+    HStack {
+{{range .Presets}}        Button({{.Name}}).id({{print "preset_" .ID}})
+{{end}}    }.id("presets")
+    HStack {
+        Button("25 min").disabled({{.Active}}).id("start_25m")
+        Button("1 hour").disabled({{.Active}}).id("start_1h")
+        Button("2 hours").disabled({{.Active}}).id("start_2h")
+        Button("Stop").disabled({{not .Active}}).id("stop")
+    }
+    Button({{.ApplyLabel}}).disabled({{.InSync}}).id("apply")
+    Text({{.Note}}).id("note")
+    Text("Blocked sites").bold()
+    VStack(alignment: .leading) {
+{{range .Blocked}}        HStack { Text({{.Name}}); Spacer(); Button("Remove").id({{print "unblock_" .ID}}) }
+{{else}}        Text("Nothing blocked yet.").foregroundStyle(.secondary)
+{{end}}    }.id("blocked")
+    Text("Always allowed").bold()
+    VStack(alignment: .leading) {
+{{range .Allowed}}        HStack { Text({{.Name}}); Spacer(); Button("Remove").id({{print "unallow_" .ID}}) }
+{{else}}        Text("None.").foregroundStyle(.secondary)
+{{end}}    }.id("allowed")
+}.padding().id("root")

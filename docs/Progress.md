@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-101 capabilities of 68 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+102 capabilities of 69 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/focus`
 
@@ -446,3 +446,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
+
+## `pkg/uiview`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| native views from templates | 2026-12-10 04:39 |  |  | xaml/template, qml/template, swiftui/template (html/template API, contextual escaping, ParseDoc to pkg/uitree) and ui.view/ui.input: godeep sends a view whole once, then patches by component id; Focus is the first view (kernel/views). Qt host tested against a real hosted daemon (patch in place, same title object, 10/10); host tests 50x race. WPF GoDeepView and SwiftUI DocView/ViewDoc not compiled (no .NET or Swift on this machine); needs a Windows build and a Mac build plus godeep-checks. iOS has no Focus page yet. |

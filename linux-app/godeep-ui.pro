@@ -12,7 +12,8 @@ HEADERS += \
     src/hostipcclient.h \
     src/shellsession.h \
     src/theme.h \
-    src/translator.h
+    src/translator.h \
+    src/viewhost.h
 
 SOURCES += \
     src/main.cpp \
@@ -21,6 +22,7 @@ SOURCES += \
     src/hostipcclient.cpp \
     src/shellsession.cpp \
     src/theme.cpp \
-    src/translator.cpp
+    src/translator.cpp \
+    src/viewhost.cpp
 
 RESOURCES += src/resources.qrc

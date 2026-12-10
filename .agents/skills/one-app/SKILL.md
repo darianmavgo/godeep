@@ -51,7 +51,21 @@ native windows are views onto it.
    - what the user did, which it sends back as calls (`exec.run`,
      `tty.open`, `focus.action`, `settings.set`, ...).
    Anything else it knows is a violation.
-6. **The one exception:** how to reach godeep before there is a connection
+6. **Pages are godeep's views.** A new or rewritten page is a view in
+   godeep (`pkg/uiview`, registered in `kernel/hostipc_views.go`, its
+   templates in `kernel/views/<view>.xaml|.qml|.swiftui`, written with
+   `xaml/template`, `qml/template`, `swiftui/template`, html/template's
+   API with contextual escaping). The UI hosts it with its one generic
+   view host (`GoDeepView`: `linux-app/src/viewhost.cpp`,
+   `windows-app/.../Controls/GoDeepView.cs`, `mac-app/.../DocView.swift`
+   + `GoDeepKit/ViewDoc.swift`) over `ui.view` (the document once, then
+   patches to components by id: objectName, x:Name, `.id("…")`) and
+   `ui.input` (id, event, value). The view's `Input` decides what a click
+   means. Focus is the first; never add page logic to a host.
+7. **Only godeep opens godeep.db** (and kernel.db, its live tables): the
+   daemon and its own subcommands (`godev`, `focus-root`, …). A UI, a
+   script or another tool goes through `pkg/hostipc` or a shell command.
+8. **The one exception:** how to reach godeep before there is a connection
    (the daemon launcher's binary search, iOS's embedded/remote address).
    Keep it minimal and say so in a comment.
 
@@ -84,6 +98,8 @@ file paths, sidebar and command/shell histories (now in memory only);
 Still open, needing a decision because removing them loses a feature until
 godeep does it:
 
+- ~~Focus page logic~~ 2026-12-10: the Focus page on Linux, Windows and
+  macOS is godeep's `focus` view (rule 6); iOS has no Focus page yet.
 - ~~Focus "apply to the whole computer"~~ moved into godeep 2026-12-10
   (`apps/focus` `system.go`, `root_*.go`; `godeep focus-root`); the Mac and
   Windows copies are deleted and the UIs call `focus.action apply`.

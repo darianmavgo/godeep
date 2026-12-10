@@ -482,6 +482,30 @@ extern const ::google::protobuf::internal::ClassDataFull UIEvent_class_data_;
 #else
 extern const UIEventGlobalsTypeInternal UIEvent_globals_;
 #endif  // PROTOBUF_MESSAGE_GLOBALS
+class UIInputParams;
+struct UIInputParamsGlobalsTypeInternal;
+#ifndef PROTOBUF_MESSAGE_GLOBALS
+extern UIInputParamsGlobalsTypeInternal UIInputParams_globals_;
+extern const ::google::protobuf::internal::ClassDataFull UIInputParams_class_data_;
+#else
+extern const UIInputParamsGlobalsTypeInternal UIInputParams_globals_;
+#endif  // PROTOBUF_MESSAGE_GLOBALS
+class UIInputResult;
+struct UIInputResultGlobalsTypeInternal;
+#ifndef PROTOBUF_MESSAGE_GLOBALS
+extern UIInputResultGlobalsTypeInternal UIInputResult_globals_;
+extern const ::google::protobuf::internal::ClassDataFull UIInputResult_class_data_;
+#else
+extern const UIInputResultGlobalsTypeInternal UIInputResult_globals_;
+#endif  // PROTOBUF_MESSAGE_GLOBALS
+class UIPatch;
+struct UIPatchGlobalsTypeInternal;
+#ifndef PROTOBUF_MESSAGE_GLOBALS
+extern UIPatchGlobalsTypeInternal UIPatch_globals_;
+extern const ::google::protobuf::internal::ClassDataFull UIPatch_class_data_;
+#else
+extern const UIPatchGlobalsTypeInternal UIPatch_globals_;
+#endif  // PROTOBUF_MESSAGE_GLOBALS
 class UITargetParams;
 struct UITargetParamsGlobalsTypeInternal;
 #ifndef PROTOBUF_MESSAGE_GLOBALS
@@ -505,6 +529,22 @@ extern UITargetResult_FieldsEntry_DoNotUseGlobalsTypeInternal UITargetResult_Fie
 extern const ::google::protobuf::internal::ClassDataFull UITargetResult_FieldsEntry_DoNotUse_class_data_;
 #else
 extern const UITargetResult_FieldsEntry_DoNotUseGlobalsTypeInternal UITargetResult_FieldsEntry_DoNotUse_globals_;
+#endif  // PROTOBUF_MESSAGE_GLOBALS
+class UIViewFrame;
+struct UIViewFrameGlobalsTypeInternal;
+#ifndef PROTOBUF_MESSAGE_GLOBALS
+extern UIViewFrameGlobalsTypeInternal UIViewFrame_globals_;
+extern const ::google::protobuf::internal::ClassDataFull UIViewFrame_class_data_;
+#else
+extern const UIViewFrameGlobalsTypeInternal UIViewFrame_globals_;
+#endif  // PROTOBUF_MESSAGE_GLOBALS
+class UIViewParams;
+struct UIViewParamsGlobalsTypeInternal;
+#ifndef PROTOBUF_MESSAGE_GLOBALS
+extern UIViewParamsGlobalsTypeInternal UIViewParams_globals_;
+extern const ::google::protobuf::internal::ClassDataFull UIViewParams_class_data_;
+#else
+extern const UIViewParamsGlobalsTypeInternal UIViewParams_globals_;
 #endif  // PROTOBUF_MESSAGE_GLOBALS
 class VFSDir;
 struct VFSDirGlobalsTypeInternal;
@@ -1810,6 +1850,241 @@ class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED VFSEntry final : public ::google::p
 };
 // -------------------------------------------------------------------
 
+class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UIViewParams final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:godeep.hostipc.UIViewParams) */ {
+  using Super_ = ::google::protobuf::Message;
+
+ public:
+  inline UIViewParams() : UIViewParams(nullptr) {}
+  ~UIViewParams() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(UIViewParams* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(UIViewParams));
+  }
+#endif
+
+  template <typename = void>
+  explicit constexpr UIViewParams(::google::protobuf::internal::ConstantInitialized,
+                           const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+                               class_data);
+
+  inline UIViewParams(const UIViewParams& from) : UIViewParams(nullptr, from) {}
+  inline UIViewParams(UIViewParams&& from) noexcept : UIViewParams(nullptr, ::std::move(from)) {}
+  inline UIViewParams& operator=(const UIViewParams& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UIViewParams& operator=(UIViewParams&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  [[nodiscard]] inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  [[nodiscard]] inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL
+  mutable_unknown_fields() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL
+  GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  [[nodiscard]] static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  [[nodiscard]] static const UIViewParams& default_instance() {
+    return *::google::protobuf::internal::MessageGlobalsBase::ToDefaultInstance<UIViewParams>(&UIViewParams_globals_);
+  }
+  static constexpr int kIndexInFileMessages = 64;
+  friend void swap(UIViewParams& a, UIViewParams& b) { a.Swap(&b); }
+  inline void Swap(UIViewParams* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UIViewParams* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  [[nodiscard]] UIViewParams* PROTOBUF_NONNULL
+  New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return Super_::DefaultConstruct<UIViewParams>(arena);
+  }
+  using Super_::CopyFrom;
+  void CopyFrom(const UIViewParams& from);
+  using Super_::MergeFrom;
+  void MergeFrom(const UIViewParams& from) { UIViewParams::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  [[nodiscard]] bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  [[nodiscard]] static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  [[nodiscard]] static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  [[nodiscard]] ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] ::size_t ByteSizeLong() const final;
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] int GetCachedSize() const {
+    return _impl_._cached_size_.Get();
+  }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(UIViewParams* PROTOBUF_NONNULL other);
+ private:
+  static ::absl::string_view FullMessageName() { return "godeep.hostipc.UIViewParams"; }
+
+  explicit UIViewParams(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  UIViewParams(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const UIViewParams& from);
+  UIViewParams(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, UIViewParams&& from) noexcept
+      : UIViewParams(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_(
+      const MessageLite& prototype,
+      const ::google::protobuf::internal::TcParseTableBase* PROTOBUF_NULLABLE tc_table = nullptr);
+
+  [[nodiscard]] ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kViewFieldNumber = 1,
+    kFormatFieldNumber = 2,
+    kIntervalMsFieldNumber = 3,
+  };
+  // string view = 1;
+  void clear_view() ;
+  [[nodiscard]] const ::std::string& view() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_view(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_view();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_view();
+  void set_allocated_view(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_view() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_view(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_view();
+
+  public:
+  // string format = 2;
+  void clear_format() ;
+  [[nodiscard]] const ::std::string& format() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_format(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_format();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_format();
+  void set_allocated_format(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_format() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_format(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_format();
+
+  public:
+  // int32 interval_ms = 3;
+  void clear_interval_ms() ;
+  [[nodiscard]] ::int32_t interval_ms() const;
+  void set_interval_ms(::int32_t value);
+
+  private:
+  ::int32_t _internal_interval_ms() const;
+  void _internal_set_interval_ms(::int32_t value);
+
+  public:
+  // @@protoc_insertion_point(class_scope:godeep.hostipc.UIViewParams)
+ private:
+  class _Internal;
+  using ParseTableT_ =
+      ::google::protobuf::internal::TcParseTable<2, 3,
+                          0, 46,
+                          2>;
+  static constexpr ParseTableT_ InternalGenerateParseTable_(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  friend class ::google::protobuf::internal::TcParser;
+  #ifndef PROTOBUF_MESSAGE_GLOBALS
+  static const ParseTableT_ _table_;
+  #endif
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  friend ::google::protobuf::internal::PrivateAccess;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                                    ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const UIViewParams& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::internal::ArenaStringPtr view_;
+    ::google::protobuf::internal::ArenaStringPtr format_;
+    ::int32_t interval_ms_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_hostipc_2eproto;
+};
+// -------------------------------------------------------------------
+
 class PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UITargetResult_FieldsEntry_DoNotUse final
     : public ::google::protobuf::internal::MapEntry<::std::string, ::std::string,
                              ::google::protobuf::internal::WireFormatLite::TYPE_STRING,
@@ -2059,6 +2334,743 @@ class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UITargetParams final : public ::goo
     ::google::protobuf::internal::HasBits<1> _has_bits_;
     ::google::protobuf::internal::CachedSize _cached_size_;
     ::google::protobuf::internal::ArenaStringPtr target_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_hostipc_2eproto;
+};
+// -------------------------------------------------------------------
+
+class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UIPatch final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:godeep.hostipc.UIPatch) */ {
+  using Super_ = ::google::protobuf::Message;
+
+ public:
+  inline UIPatch() : UIPatch(nullptr) {}
+  ~UIPatch() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(UIPatch* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(UIPatch));
+  }
+#endif
+
+  template <typename = void>
+  explicit constexpr UIPatch(::google::protobuf::internal::ConstantInitialized,
+                           const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+                               class_data);
+
+  inline UIPatch(const UIPatch& from) : UIPatch(nullptr, from) {}
+  inline UIPatch(UIPatch&& from) noexcept : UIPatch(nullptr, ::std::move(from)) {}
+  inline UIPatch& operator=(const UIPatch& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UIPatch& operator=(UIPatch&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  [[nodiscard]] inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  [[nodiscard]] inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL
+  mutable_unknown_fields() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL
+  GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  [[nodiscard]] static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  [[nodiscard]] static const UIPatch& default_instance() {
+    return *::google::protobuf::internal::MessageGlobalsBase::ToDefaultInstance<UIPatch>(&UIPatch_globals_);
+  }
+  static constexpr int kIndexInFileMessages = 65;
+  friend void swap(UIPatch& a, UIPatch& b) { a.Swap(&b); }
+  inline void Swap(UIPatch* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UIPatch* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  [[nodiscard]] UIPatch* PROTOBUF_NONNULL
+  New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return Super_::DefaultConstruct<UIPatch>(arena);
+  }
+  using Super_::CopyFrom;
+  void CopyFrom(const UIPatch& from);
+  using Super_::MergeFrom;
+  void MergeFrom(const UIPatch& from) { UIPatch::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  [[nodiscard]] bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  [[nodiscard]] static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  [[nodiscard]] static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  [[nodiscard]] ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] ::size_t ByteSizeLong() const final;
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] int GetCachedSize() const {
+    return _impl_._cached_size_.Get();
+  }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(UIPatch* PROTOBUF_NONNULL other);
+ private:
+  static ::absl::string_view FullMessageName() { return "godeep.hostipc.UIPatch"; }
+
+  explicit UIPatch(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  UIPatch(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const UIPatch& from);
+  UIPatch(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, UIPatch&& from) noexcept
+      : UIPatch(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_(
+      const MessageLite& prototype,
+      const ::google::protobuf::internal::TcParseTableBase* PROTOBUF_NULLABLE tc_table = nullptr);
+
+  [[nodiscard]] ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kOpFieldNumber = 1,
+    kIdFieldNumber = 2,
+    kPropFieldNumber = 3,
+    kValueFieldNumber = 4,
+    kMarkupFieldNumber = 5,
+  };
+  // string op = 1;
+  void clear_op() ;
+  [[nodiscard]] const ::std::string& op() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_op(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_op();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_op();
+  void set_allocated_op(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_op() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_op(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_op();
+
+  public:
+  // string id = 2;
+  void clear_id() ;
+  [[nodiscard]] const ::std::string& id() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_id(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_id();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_id();
+  void set_allocated_id(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_id() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_id(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_id();
+
+  public:
+  // string prop = 3;
+  void clear_prop() ;
+  [[nodiscard]] const ::std::string& prop() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_prop(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_prop();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_prop();
+  void set_allocated_prop(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_prop() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_prop(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_prop();
+
+  public:
+  // string value = 4;
+  void clear_value() ;
+  [[nodiscard]] const ::std::string& value() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_value(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_value();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_value();
+  void set_allocated_value(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_value() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_value(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_value();
+
+  public:
+  // string markup = 5;
+  void clear_markup() ;
+  [[nodiscard]] const ::std::string& markup() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_markup(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_markup();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_markup();
+  void set_allocated_markup(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_markup() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_markup(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_markup();
+
+  public:
+  // @@protoc_insertion_point(class_scope:godeep.hostipc.UIPatch)
+ private:
+  class _Internal;
+  using ParseTableT_ =
+      ::google::protobuf::internal::TcParseTable<3, 5,
+                          0, 50,
+                          2>;
+  static constexpr ParseTableT_ InternalGenerateParseTable_(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  friend class ::google::protobuf::internal::TcParser;
+  #ifndef PROTOBUF_MESSAGE_GLOBALS
+  static const ParseTableT_ _table_;
+  #endif
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  friend ::google::protobuf::internal::PrivateAccess;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                                    ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const UIPatch& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::internal::ArenaStringPtr op_;
+    ::google::protobuf::internal::ArenaStringPtr id_;
+    ::google::protobuf::internal::ArenaStringPtr prop_;
+    ::google::protobuf::internal::ArenaStringPtr value_;
+    ::google::protobuf::internal::ArenaStringPtr markup_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_hostipc_2eproto;
+};
+// -------------------------------------------------------------------
+
+class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UIInputResult final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:godeep.hostipc.UIInputResult) */ {
+  using Super_ = ::google::protobuf::Message;
+
+ public:
+  inline UIInputResult() : UIInputResult(nullptr) {}
+  ~UIInputResult() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(UIInputResult* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(UIInputResult));
+  }
+#endif
+
+  template <typename = void>
+  explicit constexpr UIInputResult(::google::protobuf::internal::ConstantInitialized,
+                           const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+                               class_data);
+
+  inline UIInputResult(const UIInputResult& from) : UIInputResult(nullptr, from) {}
+  inline UIInputResult(UIInputResult&& from) noexcept : UIInputResult(nullptr, ::std::move(from)) {}
+  inline UIInputResult& operator=(const UIInputResult& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UIInputResult& operator=(UIInputResult&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  [[nodiscard]] inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  [[nodiscard]] inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL
+  mutable_unknown_fields() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL
+  GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  [[nodiscard]] static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  [[nodiscard]] static const UIInputResult& default_instance() {
+    return *::google::protobuf::internal::MessageGlobalsBase::ToDefaultInstance<UIInputResult>(&UIInputResult_globals_);
+  }
+  static constexpr int kIndexInFileMessages = 68;
+  friend void swap(UIInputResult& a, UIInputResult& b) { a.Swap(&b); }
+  inline void Swap(UIInputResult* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UIInputResult* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  [[nodiscard]] UIInputResult* PROTOBUF_NONNULL
+  New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return Super_::DefaultConstruct<UIInputResult>(arena);
+  }
+  using Super_::CopyFrom;
+  void CopyFrom(const UIInputResult& from);
+  using Super_::MergeFrom;
+  void MergeFrom(const UIInputResult& from) { UIInputResult::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  [[nodiscard]] bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  [[nodiscard]] static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  [[nodiscard]] static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  [[nodiscard]] ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] ::size_t ByteSizeLong() const final;
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] int GetCachedSize() const {
+    return _impl_._cached_size_.Get();
+  }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(UIInputResult* PROTOBUF_NONNULL other);
+ private:
+  static ::absl::string_view FullMessageName() { return "godeep.hostipc.UIInputResult"; }
+
+  explicit UIInputResult(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  UIInputResult(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const UIInputResult& from);
+  UIInputResult(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, UIInputResult&& from) noexcept
+      : UIInputResult(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_(
+      const MessageLite& prototype,
+      const ::google::protobuf::internal::TcParseTableBase* PROTOBUF_NULLABLE tc_table = nullptr);
+
+  [[nodiscard]] ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kNoteFieldNumber = 1,
+  };
+  // string note = 1;
+  void clear_note() ;
+  [[nodiscard]] const ::std::string& note() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_note(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_note();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_note();
+  void set_allocated_note(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_note() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_note(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_note();
+
+  public:
+  // @@protoc_insertion_point(class_scope:godeep.hostipc.UIInputResult)
+ private:
+  class _Internal;
+  using ParseTableT_ =
+      ::google::protobuf::internal::TcParseTable<0, 1,
+                          0, 41,
+                          2>;
+  static constexpr ParseTableT_ InternalGenerateParseTable_(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  friend class ::google::protobuf::internal::TcParser;
+  #ifndef PROTOBUF_MESSAGE_GLOBALS
+  static const ParseTableT_ _table_;
+  #endif
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  friend ::google::protobuf::internal::PrivateAccess;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                                    ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const UIInputResult& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::internal::ArenaStringPtr note_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_hostipc_2eproto;
+};
+// -------------------------------------------------------------------
+
+class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UIInputParams final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:godeep.hostipc.UIInputParams) */ {
+  using Super_ = ::google::protobuf::Message;
+
+ public:
+  inline UIInputParams() : UIInputParams(nullptr) {}
+  ~UIInputParams() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(UIInputParams* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(UIInputParams));
+  }
+#endif
+
+  template <typename = void>
+  explicit constexpr UIInputParams(::google::protobuf::internal::ConstantInitialized,
+                           const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+                               class_data);
+
+  inline UIInputParams(const UIInputParams& from) : UIInputParams(nullptr, from) {}
+  inline UIInputParams(UIInputParams&& from) noexcept : UIInputParams(nullptr, ::std::move(from)) {}
+  inline UIInputParams& operator=(const UIInputParams& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UIInputParams& operator=(UIInputParams&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  [[nodiscard]] inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  [[nodiscard]] inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL
+  mutable_unknown_fields() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL
+  GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  [[nodiscard]] static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  [[nodiscard]] static const UIInputParams& default_instance() {
+    return *::google::protobuf::internal::MessageGlobalsBase::ToDefaultInstance<UIInputParams>(&UIInputParams_globals_);
+  }
+  static constexpr int kIndexInFileMessages = 67;
+  friend void swap(UIInputParams& a, UIInputParams& b) { a.Swap(&b); }
+  inline void Swap(UIInputParams* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UIInputParams* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  [[nodiscard]] UIInputParams* PROTOBUF_NONNULL
+  New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return Super_::DefaultConstruct<UIInputParams>(arena);
+  }
+  using Super_::CopyFrom;
+  void CopyFrom(const UIInputParams& from);
+  using Super_::MergeFrom;
+  void MergeFrom(const UIInputParams& from) { UIInputParams::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  [[nodiscard]] bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  [[nodiscard]] static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  [[nodiscard]] static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  [[nodiscard]] ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] ::size_t ByteSizeLong() const final;
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] int GetCachedSize() const {
+    return _impl_._cached_size_.Get();
+  }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(UIInputParams* PROTOBUF_NONNULL other);
+ private:
+  static ::absl::string_view FullMessageName() { return "godeep.hostipc.UIInputParams"; }
+
+  explicit UIInputParams(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  UIInputParams(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const UIInputParams& from);
+  UIInputParams(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, UIInputParams&& from) noexcept
+      : UIInputParams(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_(
+      const MessageLite& prototype,
+      const ::google::protobuf::internal::TcParseTableBase* PROTOBUF_NULLABLE tc_table = nullptr);
+
+  [[nodiscard]] ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kViewFieldNumber = 1,
+    kIdFieldNumber = 2,
+    kEventFieldNumber = 3,
+    kValueFieldNumber = 4,
+  };
+  // string view = 1;
+  void clear_view() ;
+  [[nodiscard]] const ::std::string& view() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_view(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_view();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_view();
+  void set_allocated_view(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_view() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_view(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_view();
+
+  public:
+  // string id = 2;
+  void clear_id() ;
+  [[nodiscard]] const ::std::string& id() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_id(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_id();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_id();
+  void set_allocated_id(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_id() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_id(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_id();
+
+  public:
+  // string event = 3;
+  void clear_event() ;
+  [[nodiscard]] const ::std::string& event() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_event(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_event();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_event();
+  void set_allocated_event(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_event() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_event(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_event();
+
+  public:
+  // string value = 4;
+  void clear_value() ;
+  [[nodiscard]] const ::std::string& value() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_value(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_value();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_value();
+  void set_allocated_value(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_value() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_value(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_value();
+
+  public:
+  // @@protoc_insertion_point(class_scope:godeep.hostipc.UIInputParams)
+ private:
+  class _Internal;
+  using ParseTableT_ =
+      ::google::protobuf::internal::TcParseTable<2, 4,
+                          0, 53,
+                          2>;
+  static constexpr ParseTableT_ InternalGenerateParseTable_(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  friend class ::google::protobuf::internal::TcParser;
+  #ifndef PROTOBUF_MESSAGE_GLOBALS
+  static const ParseTableT_ _table_;
+  #endif
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  friend ::google::protobuf::internal::PrivateAccess;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                                    ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const UIInputParams& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::internal::ArenaStringPtr view_;
+    ::google::protobuf::internal::ArenaStringPtr id_;
+    ::google::protobuf::internal::ArenaStringPtr event_;
+    ::google::protobuf::internal::ArenaStringPtr value_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -13216,6 +14228,275 @@ class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED VFSDir final : public ::google::pro
     ::google::protobuf::internal::HasBits<1> _has_bits_;
     ::google::protobuf::internal::CachedSize _cached_size_;
     ::google::protobuf::RepeatedPtrField< ::godeep::hostipc::VFSEntry > entries_;
+    PROTOBUF_TSAN_DECLARE_MEMBER
+  };
+  union { Impl_ _impl_; };
+  friend struct ::TableStruct_hostipc_2eproto;
+};
+// -------------------------------------------------------------------
+
+class  PROTOBUF_FUTURE_ADD_EARLY_WARN_UNUSED UIViewFrame final : public ::google::protobuf::Message
+/* @@protoc_insertion_point(class_definition:godeep.hostipc.UIViewFrame) */ {
+  using Super_ = ::google::protobuf::Message;
+
+ public:
+  inline UIViewFrame() : UIViewFrame(nullptr) {}
+  ~UIViewFrame() PROTOBUF_FINAL;
+
+#if defined(PROTOBUF_CUSTOM_VTABLE)
+  void operator delete(UIViewFrame* PROTOBUF_NONNULL msg, ::std::destroying_delete_t) {
+    SharedDtor(*msg);
+    ::google::protobuf::internal::SizedDelete(msg, sizeof(UIViewFrame));
+  }
+#endif
+
+  template <typename = void>
+  explicit constexpr UIViewFrame(::google::protobuf::internal::ConstantInitialized,
+                           const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL
+                               class_data);
+
+  inline UIViewFrame(const UIViewFrame& from) : UIViewFrame(nullptr, from) {}
+  inline UIViewFrame(UIViewFrame&& from) noexcept : UIViewFrame(nullptr, ::std::move(from)) {}
+  inline UIViewFrame& operator=(const UIViewFrame& from) {
+    CopyFrom(from);
+    return *this;
+  }
+  inline UIViewFrame& operator=(UIViewFrame&& from) noexcept {
+    if (this == &from) return *this;
+    if (::google::protobuf::internal::CanMoveWithInternalSwap(GetArena(), from.GetArena())) {
+      InternalSwap(&from);
+    } else {
+      CopyFrom(from);
+    }
+    return *this;
+  }
+
+  [[nodiscard]] inline const ::google::protobuf::UnknownFieldSet& unknown_fields() const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.unknown_fields<::google::protobuf::UnknownFieldSet>(::google::protobuf::UnknownFieldSet::default_instance);
+  }
+  [[nodiscard]] inline ::google::protobuf::UnknownFieldSet* PROTOBUF_NONNULL
+  mutable_unknown_fields() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return _internal_metadata_.mutable_unknown_fields<::google::protobuf::UnknownFieldSet>();
+  }
+
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL descriptor() {
+    return GetDescriptor();
+  }
+  [[nodiscard]] static const ::google::protobuf::Descriptor* PROTOBUF_NONNULL
+  GetDescriptor() {
+    return default_instance().GetMetadata().descriptor;
+  }
+  [[nodiscard]] static const ::google::protobuf::Reflection* PROTOBUF_NONNULL GetReflection() {
+    return default_instance().GetMetadata().reflection;
+  }
+  [[nodiscard]] static const UIViewFrame& default_instance() {
+    return *::google::protobuf::internal::MessageGlobalsBase::ToDefaultInstance<UIViewFrame>(&UIViewFrame_globals_);
+  }
+  static constexpr int kIndexInFileMessages = 66;
+  friend void swap(UIViewFrame& a, UIViewFrame& b) { a.Swap(&b); }
+  inline void Swap(UIViewFrame* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    if (::google::protobuf::internal::CanUseInternalSwap(GetArena(), other->GetArena())) {
+      InternalSwap(other);
+    } else {
+      ::google::protobuf::internal::GenericSwap(this, other);
+    }
+  }
+  void UnsafeArenaSwap(UIViewFrame* PROTOBUF_NONNULL other) {
+    if (other == this) return;
+    ABSL_DCHECK(GetArena() == other->GetArena());
+    InternalSwap(other);
+  }
+
+  // implements Message ----------------------------------------------
+
+  [[nodiscard]] UIViewFrame* PROTOBUF_NONNULL
+  New(::google::protobuf::Arena* PROTOBUF_NULLABLE arena = nullptr) const {
+    return Super_::DefaultConstruct<UIViewFrame>(arena);
+  }
+  using Super_::CopyFrom;
+  void CopyFrom(const UIViewFrame& from);
+  using Super_::MergeFrom;
+  void MergeFrom(const UIViewFrame& from) { UIViewFrame::MergeImpl(*this, from); }
+
+  private:
+  static void MergeImpl(::google::protobuf::MessageLite& to_msg,
+                        const ::google::protobuf::MessageLite& from_msg);
+
+  public:
+  [[nodiscard]] bool IsInitialized() const {
+    return true;
+  }
+  ABSL_ATTRIBUTE_REINITIALIZES void Clear() PROTOBUF_FINAL;
+  #if defined(PROTOBUF_CUSTOM_VTABLE)
+  private:
+  [[nodiscard]] static ::size_t ByteSizeLong(const ::google::protobuf::MessageLite& msg);
+  [[nodiscard]] static ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      const ::google::protobuf::MessageLite& msg, ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream);
+
+  public:
+  [[nodiscard]] ::size_t ByteSizeLong() const { return ByteSizeLong(*this); }
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const {
+    return _InternalSerialize(*this, target, stream);
+  }
+  #else   // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] ::size_t ByteSizeLong() const final;
+  [[nodiscard]] ::uint8_t* PROTOBUF_NONNULL _InternalSerialize(
+      ::uint8_t* PROTOBUF_NONNULL target,
+      ::google::protobuf::io::EpsCopyOutputStream* PROTOBUF_NONNULL stream) const final;
+  #endif  // PROTOBUF_CUSTOM_VTABLE
+  [[nodiscard]] int GetCachedSize() const {
+    return _impl_._cached_size_.Get();
+  }
+
+  private:
+  void SharedCtor(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static void SharedDtor(MessageLite& self);
+  void InternalSwap(UIViewFrame* PROTOBUF_NONNULL other);
+ private:
+  static ::absl::string_view FullMessageName() { return "godeep.hostipc.UIViewFrame"; }
+
+  explicit UIViewFrame(::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  UIViewFrame(::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const UIViewFrame& from);
+  UIViewFrame(
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, UIViewFrame&& from) noexcept
+      : UIViewFrame(arena) {
+    *this = ::std::move(from);
+  }
+  const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL GetClassData() const PROTOBUF_FINAL;
+  static void* PROTOBUF_NONNULL PlacementNew_(
+      const void* PROTOBUF_NONNULL, void* PROTOBUF_NONNULL mem,
+      ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+  static constexpr auto InternalNewImpl_();
+
+ public:
+  static constexpr auto InternalGenerateClassData_(
+      const MessageLite& prototype,
+      const ::google::protobuf::internal::TcParseTableBase* PROTOBUF_NULLABLE tc_table = nullptr);
+
+  [[nodiscard]] ::google::protobuf::Metadata GetMetadata() const;
+  // nested types ----------------------------------------------------
+
+  // accessors -------------------------------------------------------
+  enum : int {
+    kPatchesFieldNumber = 4,
+    kMarkupFieldNumber = 3,
+    kErrorFieldNumber = 5,
+    kVersionFieldNumber = 1,
+    kFullFieldNumber = 2,
+  };
+  // repeated .godeep.hostipc.UIPatch patches = 4;
+  [[nodiscard]] int patches_size() const;
+  private:
+  int _internal_patches_size() const;
+
+  public:
+  void clear_patches() ;
+  [[nodiscard]] const ::godeep::hostipc::UIPatch& patches(int index) const;
+  [[nodiscard]] ::godeep::hostipc::UIPatch* PROTOBUF_NONNULL mutable_patches(int index);
+  ::godeep::hostipc::UIPatch* PROTOBUF_NONNULL add_patches();
+  [[nodiscard]] const ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>&
+  patches() const;
+  [[nodiscard]] ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>* PROTOBUF_NONNULL
+  mutable_patches();
+
+  private:
+  const ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>& _internal_patches() const;
+  ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>* PROTOBUF_NONNULL _internal_mutable_patches();
+
+  public:
+  // string markup = 3;
+  void clear_markup() ;
+  [[nodiscard]] const ::std::string& markup() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_markup(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_markup();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_markup();
+  void set_allocated_markup(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_markup() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_markup(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_markup();
+
+  public:
+  // string error = 5;
+  void clear_error() ;
+  [[nodiscard]] const ::std::string& error() const;
+  template <typename Arg_ = const ::std::string&, typename... Args_>
+  void set_error(Arg_&& arg, Args_... args);
+  ::std::string* PROTOBUF_NONNULL mutable_error();
+  [[nodiscard]] ::std::string* PROTOBUF_NULLABLE release_error();
+  void set_allocated_error(::std::string* PROTOBUF_NULLABLE value);
+
+  private:
+  const ::std::string& _internal_error() const;
+  PROTOBUF_ALWAYS_INLINE void _internal_set_error(const ::std::string& value);
+  ::std::string* PROTOBUF_NONNULL _internal_mutable_error();
+
+  public:
+  // uint64 version = 1;
+  void clear_version() ;
+  [[nodiscard]] ::uint64_t version() const;
+  void set_version(::uint64_t value);
+
+  private:
+  ::uint64_t _internal_version() const;
+  void _internal_set_version(::uint64_t value);
+
+  public:
+  // bool full = 2;
+  void clear_full() ;
+  [[nodiscard]] bool full() const;
+  void set_full(bool value);
+
+  private:
+  bool _internal_full() const;
+  void _internal_set_full(bool value);
+
+  public:
+  // @@protoc_insertion_point(class_scope:godeep.hostipc.UIViewFrame)
+ private:
+  class _Internal;
+  using ParseTableT_ =
+      ::google::protobuf::internal::TcParseTable<3, 5,
+                          1, 46,
+                          2>;
+  static constexpr ParseTableT_ InternalGenerateParseTable_(
+      const ::google::protobuf::internal::ClassData* PROTOBUF_NONNULL class_data);
+  friend class ::google::protobuf::internal::TcParser;
+  #ifndef PROTOBUF_MESSAGE_GLOBALS
+  static const ParseTableT_ _table_;
+  #endif
+
+  friend class ::google::protobuf::MessageLite;
+  friend class ::google::protobuf::Arena;
+  friend ::google::protobuf::internal::PrivateAccess;
+  template <typename T>
+  friend class ::google::protobuf::Arena::InternalHelper;
+  using InternalArenaConstructable_ = void;
+  using DestructorSkippable_ = void;
+  struct Impl_ {
+    inline explicit constexpr Impl_(::google::protobuf::internal::InternalVisibility visibility,
+                                    ::google::protobuf::internal::ConstantInitialized) noexcept;
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena);
+    inline explicit Impl_(
+        ::google::protobuf::internal::InternalVisibility visibility,
+        ::google::protobuf::Arena* PROTOBUF_NULLABLE arena, const Impl_& from,
+        const UIViewFrame& from_msg);
+    ::google::protobuf::internal::HasBits<1> _has_bits_;
+    ::google::protobuf::internal::CachedSize _cached_size_;
+    ::google::protobuf::RepeatedPtrField< ::godeep::hostipc::UIPatch > patches_;
+    ::google::protobuf::internal::ArenaStringPtr markup_;
+    ::google::protobuf::internal::ArenaStringPtr error_;
+    ::uint64_t version_;
+    bool full_;
     PROTOBUF_TSAN_DECLARE_MEMBER
   };
   union { Impl_ _impl_; };
@@ -28346,6 +29627,1049 @@ inline void GoShareEventDTO::set_allocated_peer(::godeep::hostipc::GoSharePeerDT
 
   _impl_.peer_ = reinterpret_cast<::godeep::hostipc::GoSharePeerDTO*>(value);
   // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.GoShareEventDTO.peer)
+}
+
+// -------------------------------------------------------------------
+
+// UIViewParams
+
+// string view = 1;
+inline void UIViewParams::clear_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.view_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+inline const ::std::string& UIViewParams::view() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewParams.view)
+  return _internal_view();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIViewParams::set_view(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  _impl_.view_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewParams.view)
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewParams::mutable_view()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ::std::string* _s = _internal_mutable_view();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIViewParams.view)
+  return _s;
+}
+inline const ::std::string& UIViewParams::_internal_view() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.view_.Get();
+}
+inline void UIViewParams::_internal_set_view(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.view_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewParams::_internal_mutable_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.view_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIViewParams::release_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIViewParams.view)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  auto* released = _impl_.view_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.view_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIViewParams::set_allocated_view(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  }
+  _impl_.view_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.view_.IsDefault()) {
+    _impl_.view_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIViewParams.view)
+}
+
+// string format = 2;
+inline void UIViewParams::clear_format() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.format_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+inline const ::std::string& UIViewParams::format() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewParams.format)
+  return _internal_format();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIViewParams::set_format(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.format_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewParams.format)
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewParams::mutable_format()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_format();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIViewParams.format)
+  return _s;
+}
+inline const ::std::string& UIViewParams::_internal_format() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.format_.Get();
+}
+inline void UIViewParams::_internal_set_format(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.format_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewParams::_internal_mutable_format() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.format_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIViewParams::release_format() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIViewParams.format)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.format_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.format_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIViewParams::set_allocated_format(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.format_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.format_.IsDefault()) {
+    _impl_.format_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIViewParams.format)
+}
+
+// int32 interval_ms = 3;
+inline void UIViewParams::clear_interval_ms() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.interval_ms_ = 0;
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+}
+inline ::int32_t UIViewParams::interval_ms() const {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewParams.interval_ms)
+  return _internal_interval_ms();
+}
+inline void UIViewParams::set_interval_ms(::int32_t value) {
+  _internal_set_interval_ms(value);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewParams.interval_ms)
+}
+inline ::int32_t UIViewParams::_internal_interval_ms() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.interval_ms_;
+}
+inline void UIViewParams::_internal_set_interval_ms(::int32_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.interval_ms_ = value;
+}
+
+// -------------------------------------------------------------------
+
+// UIPatch
+
+// string op = 1;
+inline void UIPatch::clear_op() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.op_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+inline const ::std::string& UIPatch::op() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIPatch.op)
+  return _internal_op();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIPatch::set_op(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  _impl_.op_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIPatch.op)
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::mutable_op()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ::std::string* _s = _internal_mutable_op();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIPatch.op)
+  return _s;
+}
+inline const ::std::string& UIPatch::_internal_op() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.op_.Get();
+}
+inline void UIPatch::_internal_set_op(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.op_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::_internal_mutable_op() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.op_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIPatch::release_op() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIPatch.op)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  auto* released = _impl_.op_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.op_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIPatch::set_allocated_op(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  }
+  _impl_.op_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.op_.IsDefault()) {
+    _impl_.op_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIPatch.op)
+}
+
+// string id = 2;
+inline void UIPatch::clear_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.id_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+inline const ::std::string& UIPatch::id() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIPatch.id)
+  return _internal_id();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIPatch::set_id(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.id_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIPatch.id)
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::mutable_id()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_id();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIPatch.id)
+  return _s;
+}
+inline const ::std::string& UIPatch::_internal_id() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.id_.Get();
+}
+inline void UIPatch::_internal_set_id(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.id_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::_internal_mutable_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.id_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIPatch::release_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIPatch.id)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.id_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.id_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIPatch::set_allocated_id(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.id_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.id_.IsDefault()) {
+    _impl_.id_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIPatch.id)
+}
+
+// string prop = 3;
+inline void UIPatch::clear_prop() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.prop_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+}
+inline const ::std::string& UIPatch::prop() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIPatch.prop)
+  return _internal_prop();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIPatch::set_prop(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  _impl_.prop_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIPatch.prop)
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::mutable_prop()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  ::std::string* _s = _internal_mutable_prop();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIPatch.prop)
+  return _s;
+}
+inline const ::std::string& UIPatch::_internal_prop() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.prop_.Get();
+}
+inline void UIPatch::_internal_set_prop(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.prop_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::_internal_mutable_prop() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.prop_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIPatch::release_prop() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIPatch.prop)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  auto* released = _impl_.prop_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.prop_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIPatch::set_allocated_prop(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  }
+  _impl_.prop_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.prop_.IsDefault()) {
+    _impl_.prop_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIPatch.prop)
+}
+
+// string value = 4;
+inline void UIPatch::clear_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.value_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+}
+inline const ::std::string& UIPatch::value() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIPatch.value)
+  return _internal_value();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIPatch::set_value(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  _impl_.value_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIPatch.value)
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::mutable_value()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  ::std::string* _s = _internal_mutable_value();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIPatch.value)
+  return _s;
+}
+inline const ::std::string& UIPatch::_internal_value() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.value_.Get();
+}
+inline void UIPatch::_internal_set_value(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.value_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::_internal_mutable_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.value_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIPatch::release_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIPatch.value)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000008U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+  auto* released = _impl_.value_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.value_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIPatch::set_allocated_value(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+  }
+  _impl_.value_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.value_.IsDefault()) {
+    _impl_.value_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIPatch.value)
+}
+
+// string markup = 5;
+inline void UIPatch::clear_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.markup_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
+}
+inline const ::std::string& UIPatch::markup() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIPatch.markup)
+  return _internal_markup();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIPatch::set_markup(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
+  _impl_.markup_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIPatch.markup)
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::mutable_markup()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
+  ::std::string* _s = _internal_mutable_markup();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIPatch.markup)
+  return _s;
+}
+inline const ::std::string& UIPatch::_internal_markup() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.markup_.Get();
+}
+inline void UIPatch::_internal_set_markup(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.markup_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIPatch::_internal_mutable_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.markup_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIPatch::release_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIPatch.markup)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000010U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
+  auto* released = _impl_.markup_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.markup_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIPatch::set_allocated_markup(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000010U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
+  }
+  _impl_.markup_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.markup_.IsDefault()) {
+    _impl_.markup_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIPatch.markup)
+}
+
+// -------------------------------------------------------------------
+
+// UIViewFrame
+
+// uint64 version = 1;
+inline void UIViewFrame::clear_version() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.version_ = ::uint64_t{0u};
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+}
+inline ::uint64_t UIViewFrame::version() const {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewFrame.version)
+  return _internal_version();
+}
+inline void UIViewFrame::set_version(::uint64_t value) {
+  _internal_set_version(value);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewFrame.version)
+}
+inline ::uint64_t UIViewFrame::_internal_version() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.version_;
+}
+inline void UIViewFrame::_internal_set_version(::uint64_t value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.version_ = value;
+}
+
+// bool full = 2;
+inline void UIViewFrame::clear_full() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.full_ = false;
+  ClearHasBit(_impl_._has_bits_[0], 0x00000010U);
+}
+inline bool UIViewFrame::full() const {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewFrame.full)
+  return _internal_full();
+}
+inline void UIViewFrame::set_full(bool value) {
+  _internal_set_full(value);
+  SetHasBit(_impl_._has_bits_[0], 0x00000010U);
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewFrame.full)
+}
+inline bool UIViewFrame::_internal_full() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.full_;
+}
+inline void UIViewFrame::_internal_set_full(bool value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.full_ = value;
+}
+
+// string markup = 3;
+inline void UIViewFrame::clear_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.markup_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+inline const ::std::string& UIViewFrame::markup() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewFrame.markup)
+  return _internal_markup();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIViewFrame::set_markup(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.markup_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewFrame.markup)
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewFrame::mutable_markup()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_markup();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIViewFrame.markup)
+  return _s;
+}
+inline const ::std::string& UIViewFrame::_internal_markup() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.markup_.Get();
+}
+inline void UIViewFrame::_internal_set_markup(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.markup_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewFrame::_internal_mutable_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.markup_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIViewFrame::release_markup() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIViewFrame.markup)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.markup_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.markup_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIViewFrame::set_allocated_markup(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.markup_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.markup_.IsDefault()) {
+    _impl_.markup_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIViewFrame.markup)
+}
+
+// repeated .godeep.hostipc.UIPatch patches = 4;
+inline int UIViewFrame::_internal_patches_size() const {
+  return _internal_patches().size();
+}
+inline int UIViewFrame::patches_size() const {
+  return _internal_patches_size();
+}
+inline void UIViewFrame::clear_patches() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.patches_.Clear();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+inline const ::godeep::hostipc::UIPatch& UIViewFrame::patches(int index) const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewFrame.patches)
+  return _internal_patches().Get(index);
+}
+inline ::godeep::hostipc::UIPatch* PROTOBUF_NONNULL UIViewFrame::mutable_patches(int index)
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIViewFrame.patches)
+  return _internal_mutable_patches()->Mutable(index);
+}
+inline ::godeep::hostipc::UIPatch* PROTOBUF_NONNULL UIViewFrame::add_patches()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  ::godeep::hostipc::UIPatch* _add =
+      _internal_mutable_patches()->InternalAddWithArena(
+          ::google::protobuf::MessageLite::internal_visibility(), GetArena());
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_add:godeep.hostipc.UIViewFrame.patches)
+  return _add;
+}
+inline const ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>& UIViewFrame::patches() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_list:godeep.hostipc.UIViewFrame.patches)
+  return _internal_patches();
+}
+inline ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>* PROTOBUF_NONNULL
+UIViewFrame::mutable_patches() ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  // @@protoc_insertion_point(field_mutable_list:godeep.hostipc.UIViewFrame.patches)
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _internal_mutable_patches();
+}
+inline const ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>&
+UIViewFrame::_internal_patches() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.patches_;
+}
+inline ::google::protobuf::RepeatedPtrField<::godeep::hostipc::UIPatch>* PROTOBUF_NONNULL
+UIViewFrame::_internal_mutable_patches() {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return &_impl_.patches_;
+}
+
+// string error = 5;
+inline void UIViewFrame::clear_error() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.error_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+}
+inline const ::std::string& UIViewFrame::error() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIViewFrame.error)
+  return _internal_error();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIViewFrame::set_error(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  _impl_.error_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIViewFrame.error)
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewFrame::mutable_error()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  ::std::string* _s = _internal_mutable_error();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIViewFrame.error)
+  return _s;
+}
+inline const ::std::string& UIViewFrame::_internal_error() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.error_.Get();
+}
+inline void UIViewFrame::_internal_set_error(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.error_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIViewFrame::_internal_mutable_error() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.error_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIViewFrame::release_error() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIViewFrame.error)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  auto* released = _impl_.error_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.error_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIViewFrame::set_allocated_error(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  }
+  _impl_.error_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.error_.IsDefault()) {
+    _impl_.error_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIViewFrame.error)
+}
+
+// -------------------------------------------------------------------
+
+// UIInputParams
+
+// string view = 1;
+inline void UIInputParams::clear_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.view_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+inline const ::std::string& UIInputParams::view() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIInputParams.view)
+  return _internal_view();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIInputParams::set_view(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  _impl_.view_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIInputParams.view)
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::mutable_view()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ::std::string* _s = _internal_mutable_view();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIInputParams.view)
+  return _s;
+}
+inline const ::std::string& UIInputParams::_internal_view() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.view_.Get();
+}
+inline void UIInputParams::_internal_set_view(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.view_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::_internal_mutable_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.view_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIInputParams::release_view() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIInputParams.view)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  auto* released = _impl_.view_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.view_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIInputParams::set_allocated_view(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  }
+  _impl_.view_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.view_.IsDefault()) {
+    _impl_.view_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIInputParams.view)
+}
+
+// string id = 2;
+inline void UIInputParams::clear_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.id_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+}
+inline const ::std::string& UIInputParams::id() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIInputParams.id)
+  return _internal_id();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIInputParams::set_id(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  _impl_.id_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIInputParams.id)
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::mutable_id()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  ::std::string* _s = _internal_mutable_id();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIInputParams.id)
+  return _s;
+}
+inline const ::std::string& UIInputParams::_internal_id() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.id_.Get();
+}
+inline void UIInputParams::_internal_set_id(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.id_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::_internal_mutable_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.id_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIInputParams::release_id() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIInputParams.id)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000002U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  auto* released = _impl_.id_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.id_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIInputParams::set_allocated_id(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000002U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000002U);
+  }
+  _impl_.id_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.id_.IsDefault()) {
+    _impl_.id_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIInputParams.id)
+}
+
+// string event = 3;
+inline void UIInputParams::clear_event() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.event_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+}
+inline const ::std::string& UIInputParams::event() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIInputParams.event)
+  return _internal_event();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIInputParams::set_event(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  _impl_.event_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIInputParams.event)
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::mutable_event()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  ::std::string* _s = _internal_mutable_event();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIInputParams.event)
+  return _s;
+}
+inline const ::std::string& UIInputParams::_internal_event() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.event_.Get();
+}
+inline void UIInputParams::_internal_set_event(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.event_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::_internal_mutable_event() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.event_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIInputParams::release_event() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIInputParams.event)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000004U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  auto* released = _impl_.event_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.event_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIInputParams::set_allocated_event(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000004U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000004U);
+  }
+  _impl_.event_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.event_.IsDefault()) {
+    _impl_.event_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIInputParams.event)
+}
+
+// string value = 4;
+inline void UIInputParams::clear_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.value_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+}
+inline const ::std::string& UIInputParams::value() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIInputParams.value)
+  return _internal_value();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIInputParams::set_value(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  _impl_.value_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIInputParams.value)
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::mutable_value()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  ::std::string* _s = _internal_mutable_value();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIInputParams.value)
+  return _s;
+}
+inline const ::std::string& UIInputParams::_internal_value() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.value_.Get();
+}
+inline void UIInputParams::_internal_set_value(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.value_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputParams::_internal_mutable_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.value_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIInputParams::release_value() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIInputParams.value)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000008U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+  auto* released = _impl_.value_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.value_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIInputParams::set_allocated_value(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000008U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000008U);
+  }
+  _impl_.value_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.value_.IsDefault()) {
+    _impl_.value_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIInputParams.value)
+}
+
+// -------------------------------------------------------------------
+
+// UIInputResult
+
+// string note = 1;
+inline void UIInputResult::clear_note() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.note_.ClearToEmpty();
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+}
+inline const ::std::string& UIInputResult::note() const
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  // @@protoc_insertion_point(field_get:godeep.hostipc.UIInputResult.note)
+  return _internal_note();
+}
+template <typename Arg_, typename... Args_>
+PROTOBUF_ALWAYS_INLINE void UIInputResult::set_note(Arg_&& arg, Args_... args) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  _impl_.note_.Set(static_cast<Arg_&&>(arg), args..., GetArena());
+  // @@protoc_insertion_point(field_set:godeep.hostipc.UIInputResult.note)
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputResult::mutable_note()
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  ::std::string* _s = _internal_mutable_note();
+  // @@protoc_insertion_point(field_mutable:godeep.hostipc.UIInputResult.note)
+  return _s;
+}
+inline const ::std::string& UIInputResult::_internal_note() const {
+  ::google::protobuf::internal::TSanRead(&_impl_);
+  return _impl_.note_.Get();
+}
+inline void UIInputResult::_internal_set_note(const ::std::string& value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  _impl_.note_.Set(value, GetArena());
+}
+inline ::std::string* PROTOBUF_NONNULL UIInputResult::_internal_mutable_note() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  return _impl_.note_.Mutable( GetArena());
+}
+inline ::std::string* PROTOBUF_NULLABLE UIInputResult::release_note() {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  // @@protoc_insertion_point(field_release:godeep.hostipc.UIInputResult.note)
+  if (!CheckHasBit(_impl_._has_bits_[0], 0x00000001U)) {
+    return nullptr;
+  }
+  ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  auto* released = _impl_.note_.Release();
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString()) {
+    _impl_.note_.Set("", GetArena());
+  }
+  return released;
+}
+inline void UIInputResult::set_allocated_note(::std::string* PROTOBUF_NULLABLE value) {
+  ::google::protobuf::internal::TSanWrite(&_impl_);
+  if (value != nullptr) {
+    SetHasBit(_impl_._has_bits_[0], 0x00000001U);
+  } else {
+    ClearHasBit(_impl_._has_bits_[0], 0x00000001U);
+  }
+  _impl_.note_.SetAllocated(value, GetArena());
+  if (::google::protobuf::internal::DebugHardenForceCopyDefaultString() && _impl_.note_.IsDefault()) {
+    _impl_.note_.Set("", GetArena());
+  }
+  // @@protoc_insertion_point(field_set_allocated:godeep.hostipc.UIInputResult.note)
 }
 
 #ifdef __GNUC__

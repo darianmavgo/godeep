@@ -80,6 +80,9 @@ public:
 
     static bool isPage(const QString &page);
 
+    // The daemon link, for views (viewhost.h).
+    HostIpcClient *client() { return &m_client; }
+
 signals:
     void statusChanged();
     void pageChanged();

@@ -13,6 +13,7 @@
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
+#include "viewhost.h"
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
@@ -46,6 +47,8 @@ int main(int argc, char *argv[]) {
     // A second launch hands its page to the window already open and leaves.
     QObject::connect(&backend, &Backend::handedOff, &app, &QCoreApplication::quit, Qt::QueuedConnection);
 
+    ViewHost::setBackend(&backend);
+    qmlRegisterType<ViewHost>("GoDeep", 1, 0, "GoDeepView");
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);

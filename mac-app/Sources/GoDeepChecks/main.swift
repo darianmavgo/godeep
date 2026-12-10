@@ -109,6 +109,35 @@ func banquetChecks() {
     eq(A.filter(fromWhere: "(a=1)"), nil, "parentheses are SQL only")
 }
 
+func viewDocChecks() {
+    // What swiftui/template writes (kernel/views/focus.swiftui's shape).
+    let src = """
+    VStack(alignment: .leading, spacing: 8) {
+        Text("Focus: \\\\(x) \\"q\\"").font(.title2).bold().id("title")
+        HStack { Button("Start").disabled(false).id("start"); Spacer() }
+        VStack {
+            Text("a.com")
+        }.id("list")
+    }.padding().id("root")
+    """
+    guard var root = try? ViewDoc.parse(src) else { check(false, "ViewDoc.parse failed"); return }
+    eq(root.key, "root", "root id")
+    eq(root.arg("spacing")?.number, 8, "spacing")
+    eq(root.children[0].first?.string, "Focus: \\(x) \"q\"", "escaped text")
+    eq(root.children[0].modifier("font")?.args.first?.member, "title2", "font")
+    check(ViewDoc.unquote("\"\\(x)\"") == nil, "interpolation refused")
+    let ok = ViewDoc.apply([
+        UIPatch(op: "set", id: "title", prop: "_0", value: "\"Focus: on\""),
+        UIPatch(op: "set", id: "start", prop: ".disabled", value: "true"),
+        UIPatch(op: "replace", id: "list", markup: "VStack {\n Text(\"a.com\")\n Text(\"b.com\")\n}.id(\"list\")"),
+    ], to: &root)
+    check(ok, "patches apply")
+    eq(root.children[0].first?.string, "Focus: on", "patched text")
+    eq(root.children[1].children[0].modifier("disabled")?.args.first?.bool, true, "patched modifier")
+    eq(root.children[2].children.count, 2, "replaced list")
+    check(!ViewDoc.apply([UIPatch(op: "set", id: "nope", prop: "_0", value: "1")], to: &root), "unknown id is out of step")
+}
+
 func requestChecks() {
     let p = try! HostIPCClient.requestPayload("exec.run", ExecParams(cmd: "ps"))
     eq(hex(p), "0a08657865632e72756e12040a027073", "exec.run request")
@@ -459,6 +488,7 @@ if let i = args.firstIndex(of: "--repeat"), i + 1 < args.count { repeats = Int(a
 
 for _ in 0..<repeats {
     frameChecks()
+    viewDocChecks()
     requestChecks()
     uiTargetChecks()
     remoteSocketChecks()

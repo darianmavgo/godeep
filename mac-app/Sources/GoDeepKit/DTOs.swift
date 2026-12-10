@@ -333,3 +333,46 @@ public struct UIEvent: Codable, Sendable, Equatable {
     public var page: String?
     public init(event: String, page: String? = nil) { self.event = event; self.page = page }
 }
+
+// ui.view / ui.input (pkg/uiview): godeep's views, sent as SwiftUI code.
+public struct UIViewParams: Codable, Sendable {
+    public var view: String
+    public var format: String
+    public init(view: String, format: String = "swiftui") { self.view = view; self.format = format }
+}
+
+public struct UIPatch: Codable, Sendable, Equatable {
+    public var op: String
+    public var id: String
+    public var prop: String?
+    public var value: String?
+    public var markup: String?
+    public init(op: String, id: String, prop: String? = nil, value: String? = nil, markup: String? = nil) {
+        self.op = op; self.id = id; self.prop = prop; self.value = value; self.markup = markup
+    }
+}
+
+public struct UIViewFrame: Codable, Sendable {
+    public var version: UInt64?
+    public var full: Bool?
+    public var markup: String?
+    public var patches: [UIPatch]?
+    public var error: String?
+    public init(version: UInt64? = nil, full: Bool? = nil, markup: String? = nil, patches: [UIPatch]? = nil, error: String? = nil) {
+        self.version = version; self.full = full; self.markup = markup; self.patches = patches; self.error = error
+    }
+}
+
+public struct UIInputParams: Codable, Sendable {
+    public var view: String
+    public var id: String
+    public var event: String
+    public var value: String
+    public init(view: String, id: String, event: String, value: String) {
+        self.view = view; self.id = id; self.event = event; self.value = value
+    }
+}
+
+public struct UIInputResult: Codable, Sendable {
+    public var note: String?
+}

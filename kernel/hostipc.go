@@ -298,6 +298,12 @@ func (s *hostIPCService) handle(ctx context.Context, method string, params []byt
 	case "telemetry.subscribe":
 		return s.handleTelemetrySub(ctx, params, st)
 
+	case "ui.view":
+		return s.handleUIView(ctx, params, st)
+
+	case "ui.input":
+		return s.handleUIInput(ctx, params)
+
 	case "dmesg.subscribe":
 		return s.handleDmesgSub(ctx, st)
 

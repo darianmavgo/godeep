@@ -15,6 +15,11 @@
 #include "shellsession.h"
 #include "theme.h"
 #include "translator.h"
+#include "viewhost.h"
+
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
 
 // The real godeep daemon (build/godeep, made by bin/build) in a private
 // runtime and config directory. With no session bus there, it runs without
@@ -89,6 +94,45 @@ private slots:
         QString error;
         QVERIFY(!hostipc::takeFrame(wire, f, &error));
         QVERIFY(!error.isEmpty());
+    }
+
+    // godeep's Focus view (kernel/views/focus.qml) loads whole once; then
+    // an input changes godeep's data and the page changes by patches: the
+    // title is the same object with new text, not a new page.
+    void viewHostPatchesInPlace()
+    {
+        Daemon daemon;
+        if (QTest::currentTestFailed())
+            return;
+        Backend backend(daemon.socketPath());
+        backend.start("focus");
+        QTRY_VERIFY(backend.connected());
+        ViewHost::setBackend(&backend);
+        qmlRegisterType<ViewHost>("GoDeep", 1, 0, "GoDeepView");
+        QQmlEngine engine;
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\nimport GoDeep 1.0\nGoDeepView { view: \"focus\"; width: 600 }", QUrl("qrc:/test-host.qml"));
+        std::unique_ptr<QObject> obj(c.create());
+        QVERIFY2(obj, qPrintable(c.errorString()));
+        auto *host = qobject_cast<ViewHost *>(obj.get());
+        QQuickItem *title = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((title = host->findChild<QQuickItem *>("title")) != nullptr, 10000);
+        QCOMPARE(host->error(), QString());
+        QCOMPARE(title->property("text").toString(), QString("Focus: off"));
+        QVERIFY(host->implicitHeight() > 100);
+
+        auto *site = host->findChild<QQuickItem *>("site");
+        QVERIFY(site);
+        site->setProperty("text", "example.org");
+        host->input("block", "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(host->findChild<QQuickItem *>("unblock_" + QByteArray("example.org").toHex()) != nullptr, 10000);
+        host->input("start_25m", "click", "");
+        QTRY_VERIFY_WITH_TIMEOUT(title->property("text").toString().startsWith("Focus: blocking"), 10000);
+        QCOMPARE(host->findChild<QQuickItem *>("title"), title); // patched, not recreated
+        QCOMPARE(host->findChild<QQuickItem *>("start_25m")->property("enabled").toBool(), false);
+        host->input("stop", "click", "");
+        QTRY_VERIFY(!host->findChild<QQuickItem *>("note")->property("text").toString().isEmpty());
+        QCOMPARE(host->error(), QString());
     }
 
     void clientCallsAndStreams()

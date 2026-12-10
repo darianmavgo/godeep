@@ -66,6 +66,8 @@ const Method *lookup(const QString &method) {
         {"goshare.respond", {"GoShareRespondParams", "OKResult", nullptr}},
         {"goshare.untrust", {"GoShareUntrustParams", "OKResult", nullptr}},
         {"goshare.config", {"GoShareConfigParams", "GoShareStatusResult", nullptr}},
+        {"ui.view", {"UIViewParams", "Subscribed", "UIViewFrame"}},
+        {"ui.input", {"UIInputParams", "UIInputResult", nullptr}},
     };
     auto it = table.constFind(method);
     return it == table.constEnd() ? nullptr : &it.value();
