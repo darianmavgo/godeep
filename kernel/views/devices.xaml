@@ -1,0 +1,18 @@
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="root" Margin="16">
+  <TextBlock FontSize="18" FontWeight="SemiBold" Text="Devices"/>
+  <TextBlock x:Name="note" Margin="0,4,0,0" Opacity="0.7" Text="{{.Note}}"/>
+  <StackPanel x:Name="devices" Margin="0,8,0,0">{{range .Devices}}
+    <DockPanel Margin="0,2"><TextBlock x:Name="d_{{.ID}}" FontWeight="SemiBold" Text="{{.Name}}"/><TextBlock Margin="12,0,0,0" Opacity="0.7" Text="{{.Meta}}"/></DockPanel>{{else}}
+    <TextBlock Opacity="0.7" Text="No devices."/>{{end}}
+  </StackPanel>
+  <TextBlock Margin="0,16,0,4" FontSize="16" FontWeight="SemiBold" Text="Ports"/>
+  <StackPanel x:Name="ports">{{range .Ports}}
+    <DockPanel Margin="0,2"><TextBlock x:Name="p_{{.ID}}" FontWeight="SemiBold" Text="{{.Name}}"/><TextBlock Margin="12,0,0,0" Opacity="0.7" Text="{{.Meta}}"/></DockPanel>{{else}}
+    <TextBlock Opacity="0.7" Text="No ports."/>{{end}}
+  </StackPanel>
+  <TextBlock Margin="0,16,0,4" FontSize="16" FontWeight="SemiBold" Text="Features"/>
+  <StackPanel x:Name="features">{{range .Features}}
+    <DockPanel Margin="0,2"><TextBlock x:Name="f_{{.ID}}" FontWeight="SemiBold" Text="{{.Name}}"/><TextBlock Margin="12,0,0,0" Opacity="0.7" TextWrapping="Wrap" Text="{{.Meta}}"/></DockPanel>{{else}}
+    <TextBlock Opacity="0.7" Text="No features."/>{{end}}
+  </StackPanel>
+</StackPanel>

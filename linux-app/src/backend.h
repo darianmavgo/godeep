@@ -35,6 +35,10 @@ class Backend : public QObject {
     Q_PROPERTY(QStringList focusPresets READ focusPresets NOTIFY focusChanged)
     Q_PROPERTY(QString focusMessage READ focusMessage NOTIFY focusChanged)
     Q_PROPERTY(bool focusError READ focusError NOTIFY focusChanged)
+    // Live daemon vitals (telemetry.subscribe), as {label, value} pills.
+    Q_PROPERTY(QVariantList vitals READ vitals NOTIFY telemetryChanged)
+    // Goroutines of the process the Processes page has selected.
+    Q_PROPERTY(QVariantList goroutines READ goroutines NOTIFY goroutinesChanged)
 
 public:
     explicit Backend(const QString &socketPath = {}, QObject *parent = nullptr);
@@ -55,6 +59,8 @@ public:
     QStringList focusPresets() const;
     QString focusMessage() const { return m_focusMessage; }
     bool focusError() const { return m_focusError; }
+    QVariantList vitals() const;
+    QVariantList goroutines() const { return m_goroutines; }
 
     // Connects, starting the daemon if needed. If another godeep-ui already
     // listens for the tray, hands it initialPage and emits handedOff().
@@ -72,6 +78,8 @@ public:
     // action: block, unblock, allow, unallow, start, stop. sites may hold
     // one site or many ("cnn.com, foxnews.com", URLs); godeep splits them.
     Q_INVOKABLE void focusAction(const QString &action, const QString &sites, const QString &spec = {});
+    // pid <= 0 clears the goroutine list.
+    Q_INVOKABLE void refreshGoroutines(int pid);
 
     // This build's column of ui_targets: linux_amd64 or linux_arm64.
     static QString uiTarget();
@@ -79,6 +87,9 @@ public:
     static QString focusSummary(const QString &action, const QJsonObject &result);
 
     static bool isPage(const QString &page);
+
+    static QString formatUptime(qint64 ms);
+    static QString formatBytes(qulonglong n);
 
     // The daemon link, for views (viewhost.h).
     HostIpcClient *client() { return &m_client; }
@@ -92,6 +103,8 @@ signals:
     void kernelLogChanged();
     void shellsChanged();
     void focusChanged();
+    void telemetryChanged();
+    void goroutinesChanged();
     // The tray asked for this window: raise it.
     void activateRequested();
     // Another godeep-ui owns the tray link; this one should quit.
@@ -102,6 +115,7 @@ private:
     void onReady();
     void listenForTray();
     void followKernelLog();
+    void followTelemetry();
     void raiseWithHyprland();
 
     QString m_socketPath;
@@ -125,4 +139,7 @@ private:
     QStringList m_presets;
     QString m_focusMessage;
     bool m_focusError = false;
+    QVariantMap m_telemetry;
+    QVariantList m_goroutines;
+    int m_goroutinePid = 0;
 };

@@ -44,7 +44,7 @@ Backend::~Backend() {
 }
 
 bool Backend::isPage(const QString &page) {
-    return page == "hub" || page == "shell" || page == "procs" || page == "logs" || page == "focus";
+    return page == "hub" || page == "shell" || page == "files" || page == "procs" || page == "devices" || page == "logs" || page == "focus";
 }
 
 void Backend::setPage(const QString &page) {
@@ -110,6 +110,7 @@ void Backend::onReady() {
         listenForTray();
         refreshCatalog();
         followKernelLog();
+        followTelemetry();
         refreshProcesses();
         refreshFocus();
         m_procTimer.start();
@@ -161,6 +162,81 @@ void Backend::refreshProcesses() {
             return;
         m_processes = result.toArray().toVariantList();
         emit processesChanged();
+        if (m_goroutinePid > 0)
+            refreshGoroutines(m_goroutinePid);
+    });
+}
+
+void Backend::refreshGoroutines(int pid) {
+    m_goroutinePid = pid;
+    if (!m_connected || pid <= 0) {
+        if (!m_goroutines.isEmpty()) {
+            m_goroutines.clear();
+            emit goroutinesChanged();
+        }
+        return;
+    }
+    m_client.call("proc.goroutines", QJsonObject{{"pid", pid}}, this, [this, pid](bool ok, const QJsonValue &result, const QString &) {
+        if (!ok || pid != m_goroutinePid)
+            return;
+        // pbjson unwraps GoroutineList to the repeated field, same as proc.list.
+        m_goroutines = result.toArray().toVariantList();
+        emit goroutinesChanged();
+    });
+}
+
+QString Backend::formatUptime(qint64 ms) {
+    if (ms < 0)
+        ms = 0;
+    const qint64 s = ms / 1000;
+    const qint64 h = s / 3600;
+    const qint64 m = (s % 3600) / 60;
+    const qint64 sec = s % 60;
+    if (h > 0)
+        return QStringLiteral("%1h %2m").arg(h).arg(m);
+    if (m > 0)
+        return QStringLiteral("%1m %2s").arg(m).arg(sec);
+    return QStringLiteral("%1s").arg(sec);
+}
+
+QString Backend::formatBytes(qulonglong n) {
+    const double v = double(n);
+    if (n < 1024)
+        return QString::number(n) + QStringLiteral(" B");
+    if (n < 1024ull * 1024)
+        return QString::number(v / 1024, 'f', n < 10 * 1024 ? 1 : 0) + QStringLiteral(" KiB");
+    if (n < 1024ull * 1024 * 1024)
+        return QString::number(v / (1024 * 1024), 'f', 1) + QStringLiteral(" MiB");
+    return QString::number(v / (1024.0 * 1024 * 1024), 'f', 2) + QStringLiteral(" GiB");
+}
+
+QVariantList Backend::vitals() const {
+    if (m_telemetry.isEmpty())
+        return {};
+    const auto item = [](const QString &label, const QString &value) {
+        return QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("value"), value}};
+    };
+    QVariantList out{
+        item(tr("Up"), formatUptime(m_telemetry.value("uptime_ms").toLongLong())),
+        item(tr("Procs"), QString::number(m_telemetry.value("proc_count").toInt())),
+        item(tr("Goroutines"), QString::number(m_telemetry.value("goroutines").toULongLong())),
+        item(tr("Heap"), formatBytes(m_telemetry.value("heap_bytes").toULongLong())),
+        item(tr("Focus"), m_telemetry.value("focus_active").toBool() ? tr("on") : tr("off")),
+    };
+    const int peers = m_telemetry.value("goshare_peers").toInt();
+    if (peers > 0)
+        out << item(tr("Peers"), QString::number(peers));
+    return out;
+}
+
+void Backend::followTelemetry() {
+    IpcStream *stream = m_client.openStream("telemetry.subscribe", QJsonObject{{"interval_ms", 1000}});
+    connect(stream, &IpcStream::data, this, [this](const QByteArray &chunk) {
+        const QJsonObject snap = hostipc::decodeData(QStringLiteral("telemetry.subscribe"), chunk).toObject();
+        if (snap.isEmpty())
+            return;
+        m_telemetry = snap.toVariantMap();
+        emit telemetryChanged();
     });
 }
 

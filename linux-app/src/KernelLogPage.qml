@@ -30,7 +30,7 @@ ColumnLayout {
             readOnly: true
             selectByMouse: true
             wrapMode: TextEdit.WrapAnywhere
-            font.family: "monospace"
+            font.family: theme.mono
             font.pixelSize: 13
             text: backend.kernelLog
             background: Rectangle { color: "#0e0e10" }

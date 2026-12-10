@@ -119,7 +119,7 @@ ScrollView {
                 Layout.leftMargin: 24
                 Layout.rightMargin: 24
                 spacing: 12
-                Label { text: modelData.name; font.family: "monospace"; Layout.preferredWidth: 160 }
+                Label { text: modelData.name; font.family: theme.mono; Layout.preferredWidth: 160 }
                 Label { text: modelData.state; color: modelData.state === "on" ? theme.accent : Material.foreground; Layout.preferredWidth: 80 }
                 Label { text: modelData.help; opacity: 0.6; Layout.fillWidth: true; elide: Text.ElideRight }
             }
@@ -147,7 +147,7 @@ ScrollView {
                             radius: Math.min(4, theme.radius)
                             color: cmdHover.hovered ? "#202026" : "#17171b"
                             border.color: "#24242a"
-                            Label { id: cmdLabel; anchors.centerIn: parent; text: modelData.name; font.family: "monospace" }
+                            Label { id: cmdLabel; anchors.centerIn: parent; text: modelData.name; font.family: theme.mono }
                             HoverHandler { id: cmdHover }
                             ToolTip.visible: cmdHover.hovered && modelData.usage !== ""
                             ToolTip.text: modelData.usage

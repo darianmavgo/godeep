@@ -128,7 +128,7 @@ func Defaults() map[string]Field {
 		"tray_owner": byOS("daemon", "daemon", "app", "none"),
 		"tray_menu":  all("Open GoDeep=hub,Shell=shell,Processes=procs,SQL=sql,Kernel Log=logs,Block or Allow a Site…=focus,Quit GoDeep=!quit"),
 		"pages": byOS("hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,goshare,devices,ports,volumes,features,focus",
-			"hub,shell,procs,logs",
+			"hub,shell,files,procs,devices,logs,focus",
 			"hub,telemetry,logs,procs,goroutines,run,shell,commands,sql,settings,targets,files,devices,ports,volumes,features,focus",
 			"hub,shell,procs,sql,files,logs,settings"),
 		"default_page": all("hub"),

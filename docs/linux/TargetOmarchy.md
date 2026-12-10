@@ -25,7 +25,7 @@ godeep-ui (Qt Quick, linux-app/)                 godeep --tray (Go)
 | Board, shutdown, and "open or start the UI", shared with Windows | `board/hosted/daemon_common.go` |
 | Tray icon: `org.kde.StatusNotifierItem` + `com.canonical.dbusmenu` on the session bus; re-registers when the bar restarts | `board/hosted/tray_linux.go` |
 | Protocol and kernel side (unchanged from Windows) | `pkg/hostipc`, `kernel/hostipc.go` |
-| The window: Hub (`catalog.get`), Shell (`tty.open`, `tty.complete`), Processes (`proc.list`, `proc.kill`), Kernel Log (`dmesg.subscribe`) | `linux-app/` |
+| The window: Hub, Shell, Files (`ui.view` files), Processes (and the selected process's goroutines), Devices (`ui.view` devices), Kernel Log, Focus. A vitals strip shows uptime, processes, goroutines, heap and Focus | `linux-app/` |
 
 | Windows | Omarchy |
 |---|---|
@@ -52,7 +52,8 @@ Checked on this Mac (Omarchy, arm64):
 
 - `go test -race -count=50 ./board/hosted`: single instance, stale socket replaced, the real kernel serving hostipc over the socket (ping, streamed `exec.run`), peer uid, icon and menu D-Bus signatures.
 - `godeep --tray`: registered with Omarchy's bar (`RegisteredStatusNotifierItems`), menu layout read back over D-Bus, a second `--tray` exits 0, `daemon.ping`/`catalog.get`/streamed `exec.run` over the socket, shutdown removes the socket and the icon.
-- `linux-app/bin/test`: 13 Qt tests. The client and backend run against the real `build/godeep --tray` in a private runtime/config dir with no session bus (so no icon appears): ping, streamed `exec.run`, an unknown method, a shell from `tty.open`, the catalog and the kernel log. Plus the frame codec, escape stripping, history, theme and translator.
+- `linux-app/bin/test`: 17 Qt tests. The client and backend run against the real `build/godeep --tray` in a private runtime/config dir with no session bus (so no icon appears): ping, streamed `exec.run`, an unknown method, a shell from `tty.open`, the catalog, the kernel log, the vitals strip, a process's goroutines, and the Files and Devices views (a volume click changes the listing). Plus the frame codec, escape stripping, history, theme and translator.
+- A foreground `godeep` in a real terminal is raw on input and still cooks newlines, names the window `godeep`, and follows SIGWINCH (`board/hosted/term_linux.go`, pty test). `godeep --tray` has stdin `/dev/null`, so it leaves the terminal alone.
 - The real QML, offscreen against a real daemon the window started itself: every page renders; shell commands run; `ui.activate` reaches an open window and reports `handled: false` without one.
 
 Not yet tried by hand: clicking the tray icon and menu in the bar (the D-Bus

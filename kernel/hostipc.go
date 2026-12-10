@@ -60,6 +60,7 @@ func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) fun
 				hub:     hub,
 				procCtx: pctx,
 				proc:    p,
+				browse:  &browseState{},
 			}
 			remote := *svc
 			remote.remote = true
@@ -106,6 +107,10 @@ type hostIPCService struct {
 	proc    *proc.Proc
 	// remote: a connection forwarded by sshd from another computer.
 	remote bool
+	// browse is where the Files view is. A pointer so the local socket and a
+	// forwarded connection share it without copying the mutex, and so two
+	// windows on one machine see the same place.
+	browse *browseState
 }
 
 func (s *hostIPCService) handle(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-104 capabilities of 70 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+106 capabilities of 72 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -40,6 +40,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | 10 of 10 cores | 2026-11-27 11:37 | n/a | 2026-12-04 21:44 | smp: stable, TestSMP/TestSMPStress pass. Default on since 12-05. 12-09 18:34 boot ran 98 min; once (at 2850 s) stop-the-world took 2254 ms (HANG warning) - investigate. |
+
+## `board/hosted`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| linux terminal | 2026-12-10 06:09 | n/a | n/a | A real Linux terminal is raw on input and still cooks newlines. Tab, arrows and ^C reach the line editor; OPOST\|ONLCR stay on so a plain newline does not stair-step; the window title is saved and restored; SIGWINCH updates the tty size. Pty test on this machine (go test -race -count=50); a pipe stays cooked. The tray daemon's stdin is /dev/null, so it does not take the terminal. |
 
 ## `cmd/godev`
 
@@ -410,6 +416,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 
+## `linux-app`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| window | 2026-12-10 06:09 | n/a | n/a | The window has Files, Devices, a vitals strip and per-process goroutines. Pages are hub, shell, files, procs, devices, logs, focus. linux-app/bin/test: 17 passed against a real private-runtime daemon, including a volume click and back. godeep-ui is open on this Omarchy session. Monospace is an installed face (JetBrains Mono). |
+
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -458,4 +470,4 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| native views from templates | 2026-12-10 04:39 |  |  | xaml/template, qml/template, swiftui/template (html/template API, contextual escaping, ParseDoc to pkg/uitree) and ui.view/ui.input: godeep sends a view whole once, then patches by component id; Focus is the first view (kernel/views). Qt host tested against a real hosted daemon (patch in place, same title object, 10/10); host tests 50x race. WPF GoDeepView and SwiftUI DocView/ViewDoc not compiled (no .NET or Swift on this machine); needs a Windows build and a Mac build plus godeep-checks. iOS has no Focus page yet. |
+| native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |

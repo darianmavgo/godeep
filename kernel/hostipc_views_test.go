@@ -46,6 +46,68 @@ func TestFocusViewTemplates(t *testing.T) {
 	}
 }
 
+func TestParentVFS(t *testing.T) {
+	cases := map[string]string{
+		"":            "",
+		"host:":       "",
+		"host:/":      "",
+		"host:a":      "host:",
+		"host:a/b":    "host:a",
+		"host:a/b/c":  "host:a/b",
+		"  ram:n/x  ": "ram:n",
+	}
+	for in, want := range cases {
+		if got := parentVFS(in); got != want {
+			t.Errorf("parentVFS(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFilesAndDevicesTemplates(t *testing.T) {
+	files := &uiview.View{Name: "files", Templates: filesTemplates()}
+	shown := filesViewData{
+		Path: "host:src", CanUp: true, Note: `say "hi" <there>`,
+		Entries: []browseRow{{Name: "main.go", Meta: "1.2 KiB", ID: "aa"}},
+	}
+	open := shown
+	open.Entries = nil
+	open.ShowBody = true
+	open.Body = "package main\n"
+	for _, f := range []string{"xaml", "qml", "swiftui"} {
+		a, ta, err := files.Render(f, shown)
+		if err != nil {
+			t.Fatalf("files %s: %v\n%s", f, err, a)
+		}
+		ids := "," + strings.Join(ta.IDs(), ",") + ","
+		for _, id := range []string{"root", "where", "volumes", "up", "path", "note", "entries", "e_aa"} {
+			if !strings.Contains(ids, ","+id+",") {
+				t.Errorf("files %s: no id %s in %s", f, id, ids)
+			}
+		}
+		if _, _, err := files.Render(f, open); err != nil {
+			t.Fatalf("files %s open file: %v", f, err)
+		}
+	}
+	devs := &uiview.View{Name: "devices", Templates: devicesTemplates()}
+	data := devicesViewData{
+		Devices:  []browseRow{{Name: "tty", Meta: "ready", ID: "01"}},
+		Ports:    []browseRow{{Name: "hostipc", Meta: "service · 1 calls · 1 servers", ID: "02"}},
+		Features: []browseRow{{Name: "wifi", Meta: "up", ID: "03"}},
+	}
+	for _, f := range []string{"xaml", "qml", "swiftui"} {
+		a, tree, err := devs.Render(f, data)
+		if err != nil {
+			t.Fatalf("devices %s: %v\n%s", f, err, a)
+		}
+		ids := "," + strings.Join(tree.IDs(), ",") + ","
+		for _, id := range []string{"root", "note", "devices", "ports", "features", "d_01", "p_02", "f_03"} {
+			if !strings.Contains(ids, ","+id+",") {
+				t.Errorf("devices %s: no id %s in %s", f, id, ids)
+			}
+		}
+	}
+}
+
 func TestFormField(t *testing.T) {
 	if formField(`{"site":"x.com"}`, "site") != "x.com" || formField("junk", "site") != "" {
 		t.Fatal("formField")

@@ -21,9 +21,11 @@ ApplicationWindow {
     readonly property var pages: [
         { id: "hub", label: qsTr("Hub"), keys: "Ctrl+1" },
         { id: "shell", label: qsTr("Shell"), keys: "Ctrl+2" },
-        { id: "procs", label: qsTr("Processes"), keys: "Ctrl+3" },
-        { id: "logs", label: qsTr("Kernel Log"), keys: "Ctrl+4" },
-        { id: "focus", label: qsTr("Focus"), keys: "Ctrl+5" }
+        { id: "files", label: qsTr("Files"), keys: "Ctrl+3" },
+        { id: "procs", label: qsTr("Processes"), keys: "Ctrl+4" },
+        { id: "devices", label: qsTr("Devices"), keys: "Ctrl+5" },
+        { id: "logs", label: qsTr("Kernel Log"), keys: "Ctrl+6" },
+        { id: "focus", label: qsTr("Focus"), keys: "Ctrl+7" }
     ]
     // Single-key shortcuts must not fire while something is being typed.
     readonly property bool typing: activeFocusItem !== null && activeFocusItem.hasOwnProperty("cursorPosition")
@@ -44,9 +46,11 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Quit]; context: Qt.ApplicationShortcut; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+1"; context: Qt.ApplicationShortcut; onActivated: backend.page = "hub" }
     Shortcut { sequence: "Ctrl+2"; context: Qt.ApplicationShortcut; onActivated: backend.page = "shell" }
-    Shortcut { sequence: "Ctrl+3"; context: Qt.ApplicationShortcut; onActivated: backend.page = "procs" }
-    Shortcut { sequence: "Ctrl+4"; context: Qt.ApplicationShortcut; onActivated: backend.page = "logs" }
-    Shortcut { sequence: "Ctrl+5"; context: Qt.ApplicationShortcut; onActivated: backend.page = "focus" }
+    Shortcut { sequence: "Ctrl+3"; context: Qt.ApplicationShortcut; onActivated: backend.page = "files" }
+    Shortcut { sequence: "Ctrl+4"; context: Qt.ApplicationShortcut; onActivated: backend.page = "procs" }
+    Shortcut { sequence: "Ctrl+5"; context: Qt.ApplicationShortcut; onActivated: backend.page = "devices" }
+    Shortcut { sequence: "Ctrl+6"; context: Qt.ApplicationShortcut; onActivated: backend.page = "logs" }
+    Shortcut { sequence: "Ctrl+7"; context: Qt.ApplicationShortcut; onActivated: backend.page = "focus" }
     Shortcut { sequence: "Ctrl+R"; context: Qt.ApplicationShortcut; enabled: !backend.connected; onActivated: backend.retry() }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -119,15 +123,45 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 spacing: 0
 
+                // Live vitals from telemetry.subscribe.
+                Row {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 12
+                    Layout.topMargin: 8
+                    visible: backend.connected && backend.vitals.length > 0
+                    spacing: 8
+                    Repeater {
+                        model: backend.vitals
+                        delegate: Rectangle {
+                            required property var modelData
+                            radius: Math.min(4, theme.radius)
+                            color: "#17171b"
+                            border.color: "#24242a"
+                            width: pill.implicitWidth + 16
+                            height: 26
+                            Row {
+                                id: pill
+                                anchors.centerIn: parent
+                                spacing: 6
+                                Label { text: modelData.label; opacity: 0.55; font.pixelSize: 12 }
+                                Label { text: modelData.value; font.pixelSize: 12; color: theme.accent }
+                            }
+                        }
+                    }
+                }
+
                 StackLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: backend.connected
-                    currentIndex: Math.max(0, ["hub", "shell", "procs", "logs", "focus"].indexOf(backend.page))
+                    currentIndex: Math.max(0, ["hub", "shell", "files", "procs", "devices", "logs", "focus"].indexOf(backend.page))
 
                     HubPage {}
                     ShellPage { active: backend.page === "shell" }
+                    FilesPage {}
                     ProcessPage {}
+                    DevicesPage {}
                     KernelLogPage {}
                     FocusPage {}
                 }

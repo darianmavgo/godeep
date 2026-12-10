@@ -61,6 +61,9 @@ type Console struct {
 	// Size, if set, is the screen's size in characters (a framebuffer
 	// console that is the only terminal): full-screen programs use it.
 	Size func() (cols, rows int)
+	// Resized, if set, receives a new size in characters (a host terminal's
+	// SIGWINCH). Boot applies each one. nil: the size never changes.
+	Resized <-chan [2]int
 	// Input, if set, receives every event from every input device (mouse,
 	// trackpad, keyboards): a framebuffer console's pointer, scrollback and
 	// selection. nil: the console doesn't use pointing devices.
@@ -78,6 +81,10 @@ type Board struct {
 	Shutdown <-chan struct{}
 	// PowerOff is called after a clean shutdown. nil: Boot just returns.
 	PowerOff func()
+	// OnExit runs once processes have stopped, before PowerOff. The hosted
+	// Linux build restores the terminal here: PowerOff may os.Exit, which
+	// would skip a defer in the caller. nil: nothing.
+	OnExit func()
 
 	// IRQ routes hardware interrupts to driver goroutines (nil: none).
 	IRQ *irq.Bridge
@@ -212,6 +219,22 @@ func Boot(ctx context.Context, b Board) error {
 		Dev: mgr, DeviceTree: b.DeviceTree, IRQ: b.IRQ, DMA: b.DMA, Net: b.Net, HostWiFi: b.HostWiFi, HostBluetooth: b.HostBluetooth, FS: vfs.New(ctx, mgr)}
 	if con.Size != nil {
 		env.TTY.SetSize(con.Size())
+	}
+	if con.Resized != nil {
+		resized, tty := con.Resized, env.TTY
+		proc.Kthread("winsize", func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case sz, ok := <-resized:
+					if !ok {
+						return
+					}
+					tty.SetSize(sz[0], sz[1])
+				}
+			}
+		})
 	}
 	env.FS.Mount("ram", memfs.New("ram"))
 	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
@@ -400,9 +423,13 @@ func Boot(ctx context.Context, b Board) error {
 	if shutdown {
 		env.Log.Printf("godeep: halted")
 		b.Pstore.MarkClean()
-		if b.PowerOff != nil {
-			b.PowerOff()
-		}
+	}
+	if b.OnExit != nil {
+		b.OnExit()
+		b.OnExit = nil
+	}
+	if shutdown && b.PowerOff != nil {
+		b.PowerOff()
 	}
 	if err := init.Err(); err != nil && err != proc.ErrKilled && err != context.Canceled {
 		return err

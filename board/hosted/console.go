@@ -22,13 +22,16 @@ import (
 	"godeep/pkg/gooutside"
 )
 
-// NewConsole returns the host terminal as a console. The terminal stays in
-// cooked mode (it echoes and edits lines itself); SIGINT is delivered as ^C.
-func NewConsole() kernel.Console { return NewConsoleWith(nil) }
+// NewConsole returns the host terminal as a console. NewBoard puts a Linux
+// terminal in raw mode first (term_linux.go) and passes echo true, so the
+// line editor sees Tab, arrows and ^C and echoes them. A cooked terminal
+// keeps those keys, and SIGINT still arrives here as ^C.
+func NewConsole() kernel.Console { return NewConsoleWith(nil, false) }
 
 // NewConsoleWith is like NewConsole, also merging bytes from extra (e.g. a
-// hosted GUI window's keyboard) into Console.In.
-func NewConsoleWith(extra <-chan byte) kernel.Console {
+// hosted GUI window's keyboard) into Console.In. echo is set when the host
+// terminal is raw and this process must echo what is typed.
+func NewConsoleWith(extra <-chan byte, echo bool) kernel.Console {
 	in := make(chan byte, 256)
 	stdin := make(chan byte)
 	sig := make(chan os.Signal, 1)
@@ -74,15 +77,26 @@ func NewConsoleWith(extra <-chan byte) kernel.Console {
 			}
 		}
 	})
-	return kernel.Console{In: in, Out: os.Stdout, Echo: false}
+	return kernel.Console{In: in, Out: os.Stdout, Echo: echo}
 }
 
 // NewBoard returns the host as a board: the terminal is the console, and
 // SIGTERM/SIGHUP (e.g. `kill <pid>`, closing the terminal) is a power-off
 // request, so godeep shuts its processes down cleanly before exiting.
-func NewBoard() kernel.Board { return newBoardWith(nil, nil, nil) }
+// On Linux a terminal is taken raw for the shell's own line editor and
+// given back in OnExit.
+func NewBoard() kernel.Board {
+	term := adoptHostTerminal(os.Stdin, os.Stdout)
+	b := newBoardWith(nil, nil, nil, term.echo)
+	if term.size != nil {
+		b.Console.Size = term.size
+		b.Console.Resized = term.resized
+	}
+	b.OnExit = term.restore
+	return b
+}
 
-func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan struct{}) kernel.Board {
+func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan struct{}, echo bool) kernel.Board {
 	entropy.HostOS()
 	link, err := uiLink()
 	if err != nil {
@@ -105,7 +119,7 @@ func newBoardWith(extraKeys <-chan byte, extraDevs []dev.Node, extraShut <-chan 
 		close(shut)
 	})
 	devs := append(hciDevices(), extraDevs...)
-	b := kernel.Board{Console: NewConsoleWith(extraKeys), Shutdown: shut, UILink: link, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
+	b := kernel.Board{Console: NewConsoleWith(extraKeys, echo), Shutdown: shut, UILink: link, Net: hostnet.Net{}, PowerOff: func() { os.Exit(0) }, Devices: devs,
 		GoOutsideAddr: hostedGoOutsideAddr(), GoOutsideFallback: hostedGoOutsideIsDefault(), GoOutsideKeys: hostedGoOutsideKeys(), HostWiFi: hostWiFi(), HostBluetooth: hostBluetooth()}
 	// host: the directory godeep was started in (GODEEP_HOST_DIR: another),
 	// for the dev station (docs/mac/DevStation.md)

@@ -29,7 +29,7 @@ int main(int argc, char *argv[]) {
     parser.setApplicationDescription("Native window for the godeep daemon");
     parser.addHelpOption();
     parser.addVersionOption();
-    QCommandLineOption pageOption("page", "Open on page: hub, shell, procs or logs.", "page", "hub");
+    QCommandLineOption pageOption("page", "Open on page: hub, shell, files, procs, devices, logs or focus.", "page", "hub");
     QCommandLineOption socketOption("socket", "The daemon's control socket.", "path");
     parser.addOption(pageOption);
     parser.addOption(socketOption);

@@ -76,8 +76,8 @@ ColumnLayout {
             id: transcript
             readOnly: true
             selectByMouse: true
-            wrapMode: TextEdit.WrapAnywhere
-            font.family: "monospace"
+            wrapMode: TextEdit.Wrap
+            font.family: theme.mono
             font.pixelSize: 14
             text: page.session ? page.session.transcript : ""
             background: Rectangle { color: "#0e0e10" }
@@ -101,11 +101,11 @@ ColumnLayout {
             anchors.leftMargin: 16
             anchors.rightMargin: 12
             spacing: 8
-            Label { text: "$"; font.family: "monospace"; font.pixelSize: 15; color: theme.accent }
+            Label { text: "$"; font.family: theme.mono; font.pixelSize: 15; color: theme.accent }
             TextField {
                 id: input
                 Layout.fillWidth: true
-                font.family: "monospace"
+                font.family: theme.mono
                 font.pixelSize: 15
                 enabled: page.session !== null && !page.session.exited
                 placeholderText: page.session && page.session.exited ? qsTr("This shell has exited. Ctrl+T opens a new one.") : qsTr("Type a godeep command, Enter to run, Tab to complete")

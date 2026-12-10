@@ -45,6 +45,8 @@ func viewTemplates(name string) map[string]uiview.Executer {
 func (s *hostIPCService) views() *uiview.Registry {
 	r := &uiview.Registry{}
 	r.Add(s.focusView())
+	r.Add(s.filesView())
+	r.Add(s.devicesView())
 	return r
 }
 
