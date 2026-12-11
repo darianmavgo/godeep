@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
@@ -24,6 +25,7 @@ type platform struct {
 	mcc       *mcc.MCC
 	wdt       *wdt.WDT
 	carveouts []mcc.Carveout
+	started   map[int]bool // secondaries in their spin tables
 }
 
 // initPlatform is m1n1_main's order (main.c) up to the display: CPU init,
@@ -85,6 +87,10 @@ func (pl *platform) beforeHandoff() error {
 		say("cpufreq: clusters at default p-states\n")
 	}
 	started, err := goboot.StartSecondaries(pl.smp, goboot.Log)
+	pl.started = map[int]bool{}
+	for _, i := range started {
+		pl.started[i] = true
+	}
 	say("smp: %d secondaries in their spin tables\n", len(started))
 	if err != nil {
 		say("smp: %v\n", err)
@@ -102,4 +108,11 @@ func sortHoles(h [][2]uint64) {
 			h[j], h[j-1] = h[j-1], h[j]
 		}
 	}
+}
+
+// compat is the device tree compatible m1n1 expects: "apple," and the
+// lowercase target-type ("apple,j316s").
+func (pl *platform) compat() string {
+	t, _ := pl.tree.Prop("target-type")
+	return "apple," + strings.ToLower(strings.TrimRight(string(t), "\x00"))
 }

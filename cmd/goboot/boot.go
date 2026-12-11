@@ -31,7 +31,14 @@ func runPayloads(pl *platform, base uint64, set *payload.Set) {
 			say("boot: %v\n", err)
 		}
 	case set.Kernel != nil:
-		say("boot: in-line kernel found; kboot is phase 5\n")
+		dt, ok := set.FindDTB(pl.compat())
+		if !ok {
+			say("boot: no device tree for %s among the payloads\n", pl.compat())
+			return
+		}
+		if err := bootKernel(pl, set.Kernel, dt.Data, set.Initrd, set.Chosen); err != nil {
+			say("boot: %v\n", err)
+		}
 	}
 }
 
@@ -97,7 +104,7 @@ func chainloadNext(pl *platform, base uint64, set *payload.Set) error {
 }
 
 // bootFromDisk loads boot='s kernel, device tree and initramfs (aurora's
-// boot_storage_load). Booting them is kboot: phase 5.
+// boot_storage_load) and boots them.
 func bootFromDisk(pl *platform, set *payload.Set) error {
 	spec, err := payload.ParseBoot(set.Boot)
 	if err != nil {
@@ -107,12 +114,15 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if err != nil {
 		return fmt.Errorf("SSD: %v", err)
 	}
-	defer d.Close()
 	k, err := d.ReadFile(spec.PartUUID, spec.Image)
-	if err != nil {
-		return err
+	var dtb, initrd []byte
+	if err == nil {
+		dtb, err = d.ReadFile(spec.PartUUID, spec.DTB)
 	}
-	dtb, err := d.ReadFile(spec.PartUUID, spec.DTB)
+	if err == nil && spec.Initrd != "" {
+		initrd, err = d.ReadFile(spec.PartUUID, spec.Initrd)
+	}
+	d.Close() // the kernel starts the SSD's firmware itself
 	if err != nil {
 		return err
 	}
@@ -120,6 +130,9 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if err != nil {
 		return fmt.Errorf("%s: %v", spec.Image, err)
 	}
-	say("boot: %s %d bytes (kernel %d), %s %d bytes; kboot is phase 5\n", spec.Image, len(k), len(ks.Kernel), spec.DTB, len(dtb))
-	return nil
+	if ks.Kernel == nil {
+		return fmt.Errorf("%s holds no arm64 Image", spec.Image)
+	}
+	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, len(k), len(ks.Kernel), spec.DTB, len(dtb))
+	return bootKernel(pl, ks.Kernel, dtb, initrd, set.Chosen)
 }

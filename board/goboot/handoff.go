@@ -3,6 +3,8 @@
 package goboot
 
 import (
+	"runtime"
+
 	"godeep/kernel/dma"
 )
 
@@ -23,3 +25,19 @@ func Jump(entry, x0, clean, n uint64) {
 }
 
 func jump(entry, x0, clean, n uint64)
+
+// Parked is the memory GoBoot still uses after it hands off to a kernel:
+// its code (the secondaries spin in smp_arm64.s) and the start of the DMA
+// region (reset page, CPU programs, spin tables, secondary stacks). kboot
+// reserves both.
+func Parked() [][2]uint64 {
+	ramStart, _ := runtime.MemRegion()
+	_, textEnd := runtime.TextRegion()
+	return [][2]uint64{
+		{ramStart &^ 0x3fff, (textEnd + 0x3fff) &^ 0x3fff},
+		{DMA_BASE, DMA_FREE},
+	}
+}
+
+// CoreMPIDR is the MPIDR core idx wrote to its spin table when it came up.
+func CoreMPIDR(idx int) uint64 { return read64(SpinTable(idx) + SpinMPIDR) }

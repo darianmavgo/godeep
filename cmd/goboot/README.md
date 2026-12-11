@@ -199,7 +199,7 @@ Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progr
 | 2 | chickens (Icestorm/Firestorm), MCC carveouts and cache, PMGR, cpufreq, WDT, SMP (secondaries in m1n1-layout spin tables) | **built** (host tests for the tables and chicken values; register code bare-metal only). SPRR/GXF moved to phase 7; tunables go with their users in phases 3–5 |
 | 3 | display: m1n1's policy, logo payload | **built**: policy (keep iBoot's panel, or report why m1n1 would set a mode) and logo drawing; the DCP mode set is not ported, so GoBoot keeps iBoot's framebuffer in those cases |
 | 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **built**: payload walk (host-tested and fuzzed), `chainload=` end to end (SSD read through godeep's ANS driver, m1n1's layout, jump), `boot=` loads its files and stops until phase 5. Proxy fallback waits for phase 6. Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot: later |
-| 5 | kboot: DTB fixups from the ADT, hand-off to godeep | not started |
+| 5 | kboot: DTB fixups from the ADT, hand-off to godeep | **built**: fixups host-tested on the real j316s tree; hand-off (cpufreq, secondaries into spin tables, SLC on, kernel + tree + initramfs above iBoot's data, MMU off, x0 = tree). GPU, DCP hand-off facts, ATC/PCIe tunables and Bluetooth calibration are not ported, so godeep's GPU and Bluetooth need m1n1 for now |
 | 6 | proxy (UART, USB CDC-ACM) and the Go client | not started |
 | 7 | hypervisor | not started |
 | 8 | docs finished, links | README written in phase 1 |

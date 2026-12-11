@@ -54,7 +54,7 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 |---|---|---|---|
 | `src/fb.c` | iBoot framebuffer console and logo | `drivers/simplefb` + `drivers/xnufb` (`board/goboot` StartConsole) (logo: `pkg/goboot/display` ParseLogo, `simplefb` BlitRGBX) | done (logo drawn top right: the console has the whole screen) |
 | `src/display.c`, `src/dcp.c`, `src/dcp_iboot.c`, `src/dcp/*` | DCP mode set, DPTX/ATC PHYs policy: `pkg/goboot/display` Decide; mode set: `drivers/apple/dcp` | policy done; **mode set not ported** (that driver runs from the FDT under the kernel; this Mac's panel comes up from iBoot with the retina flag, so the mode set is only needed for the macOS 14 iBoot bug or an external display) |
-| `src/kboot_display_facts.c`, `kboot_display_handoff.c` | display state passed to the OS | `pkg/goboot/kboot` | todo (phase 5) |
+| `src/kboot_display_facts.c`, `kboot_display_handoff.c` | display state passed to the OS | `pkg/goboot/kboot` (simple-framebuffer, `apple,notch-height`) | partial: the DCP hand-off facts are not ported |
 | `src/rtkit.c`, `src/afk.c`, `src/asc.c` | coprocessor mailbox and RTKit | `kernel/rtkit`, `drivers/apple/asc` | reuse |
 | `src/dart.c`, `src/sart.c`, `src/dapf.c` | IOMMUs and filters | `drivers/apple/{dart,sart}` | reuse; dapf todo |
 
@@ -65,7 +65,7 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 | `src/payload.c`, `payload_profile.h` | payload walk: config vars, DTBs, kernels, initramfs, logo | `pkg/goboot/payload` (used by GoBoot and `godeep goboot info`) | done (gzip; xz refused with a message: m1n1boot writes gzip) |
 | `src/chainload.c`, `chainload_asm.S` | load the next stage, copy boot_args, jump | `pkg/goboot/chainload` (layout, host-tested), `board/goboot` Jump (cache clean, MMU off, `br`) | done: no stub needed, GoBoot runs from its own region so it writes the next stage in place |
 | `src/stage1_config.c`, `stage1_proxy.c` | stage-1 variables and proxy window | `pkg/goboot/payload` | todo |
-| `src/boot_storage.c`, `rust/src/chainload.rs`, `gpt.rs` | `boot=`: GPT, FAT, file load | `pkg/goboot/payload` ParseBoot/ParseChainload, `kernel/block` (GPT, now with partition UUIDs), `fs/fat` | done (files load; booting them is kboot, phase 5) |
+| `src/boot_storage.c`, `rust/src/chainload.rs`, `gpt.rs` | `boot=`: GPT, FAT, file load | `pkg/goboot/payload` ParseBoot/ParseChainload, `kernel/block` (GPT, now with partition UUIDs), `fs/fat` | done |
 | `rust/src/apfs.rs` | APFS reading (stage 1 chainload from APFS) | — | skip (godeep loads from FAT) |
 | `src/nvme.c`, `rust/src/nvme.rs` | NVMe over ANS | `drivers/apple/ans` run by `kernel/dev` inside GoBoot, configured from the ADT by `pkg/goboot/storage` | done |
 
@@ -73,12 +73,12 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/kboot.c` | the DTB from the ADT: memory, `/chosen`, cpus, framebuffer, rng and kaslr seeds, serials, MACs, Wi-Fi and BT calibration, reserved memory, power domains, then the hand-off | `pkg/goboot/kboot` (pure tree edits, host-tested on the real j316s DTB) + `board/goboot` (hand-off) | todo |
-| `src/kboot_gpu.c`, `kboot_gpu26.c` | GPU (AGX) handoff, UAT, calibration blobs | `pkg/goboot/kboot` (gpu) | todo |
-| `src/kboot_atc.c` | USB-C PHY tunables | `pkg/goboot/kboot` (atc) | todo |
+| `src/kboot.c` | the DTB from the ADT: memory, `/chosen`, cpus, framebuffer, rng and kaslr seeds, serials, MACs, Wi-Fi and BT calibration, reserved memory, power domains, then the hand-off | `pkg/goboot/kboot` (pure tree edits and DTB encoder, host-tested on the real j316s DTB) + `cmd/goboot/kboot.go`, `board/goboot` Jump (hand-off) | done for `/chosen` (config lines, firmware versions, seeds, initramfs), framebuffer (notch hidden), memory, CPUs/spin tables, serial, MACs, Wi-Fi antenna and calibration, reservations. Not ported: Bluetooth calibration, power domains, SMBIOS, NVRAM, SEP, PMP, speaker safety |
+| `src/kboot_gpu.c`, `kboot_gpu26.c` | GPU (AGX) handoff, UAT, calibration blobs | — | not ported: godeep's GPU work needs m1n1 for now |
+| `src/kboot_atc.c` | USB-C PHY tunables | — | not ported |
 | `src/kboot_t6031.c`, `kboot_gpu_t6031.c`, `kboot_t8122*.c`, `kboot_pmp_t8122.c`, `kboot_t6020_compat.c` | other SoCs | — | skip |
 | `src/pcie.c` | PCIe pre-init (Wi-Fi/BT) | `drivers/apple/pcie` | reuse + extend |
-| `src/isp.c` | ISP carveouts | `pkg/goboot/kboot` | todo |
+| `src/isp.c` | ISP carveouts | — | not ported |
 | `src/smc.c`, `spmi.c`, `i2c.c`, `tps6598x*.c`, `ace3.c`, `sio.c` | SMC, PMU, USB-PD chips | `drivers/apple/{smc,spmi,i2c,cd321x,sio}` | reuse |
 
 ## Proxy (phase 6)
