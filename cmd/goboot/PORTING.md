@@ -52,8 +52,8 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/fb.c` | iBoot framebuffer console and logo | `drivers/simplefb` + `drivers/xnufb` (`board/goboot` StartConsole) | partial: console done; logo todo |
-| `src/display.c`, `src/dcp.c`, `src/dcp_iboot.c`, `src/dcp/*` | DCP mode set, DPTX/ATC PHYs | `drivers/apple/dcp` (+ `drivers/apple/dp855`) | reuse + extend |
+| `src/fb.c` | iBoot framebuffer console and logo | `drivers/simplefb` + `drivers/xnufb` (`board/goboot` StartConsole) (logo: `pkg/goboot/display` ParseLogo, `simplefb` BlitRGBX) | done (logo drawn top right: the console has the whole screen) |
+| `src/display.c`, `src/dcp.c`, `src/dcp_iboot.c`, `src/dcp/*` | DCP mode set, DPTX/ATC PHYs policy: `pkg/goboot/display` Decide; mode set: `drivers/apple/dcp` | policy done; **mode set not ported** (that driver runs from the FDT under the kernel; this Mac's panel comes up from iBoot with the retina flag, so the mode set is only needed for the macOS 14 iBoot bug or an external display) |
 | `src/kboot_display_facts.c`, `kboot_display_handoff.c` | display state passed to the OS | `pkg/goboot/kboot` | todo (phase 5) |
 | `src/rtkit.c`, `src/afk.c`, `src/asc.c` | coprocessor mailbox and RTKit | `kernel/rtkit`, `drivers/apple/asc` | reuse |
 | `src/dart.c`, `src/sart.c`, `src/dapf.c` | IOMMUs and filters | `drivers/apple/{dart,sart}` | reuse; dapf todo |

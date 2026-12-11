@@ -272,3 +272,25 @@ func (f *Framebuffer) get(x, y int) uint32 {
 	}
 	return uint32(f.Pix[o]) | uint32(f.Pix[o+1])<<8 | uint32(f.Pix[o+2])<<16 | uint32(f.Pix[o+3])<<24
 }
+
+// BlitRGBX draws a w x h block of 4-byte RGBX pixels (r, g, b, unused) at
+// x, y, clipped to the screen, then syncs it (m1n1 fb_blit, PIX_FMT_XRGB:
+// GoBoot's logo).
+func (f *Framebuffer) BlitRGBX(x, y, w, h int, pix []byte) {
+	if len(pix) < 4*w*h {
+		return
+	}
+	for j := 0; j < h; j++ {
+		if y+j < 0 || y+j >= f.Height {
+			continue
+		}
+		for i := 0; i < w; i++ {
+			if x+i < 0 || x+i >= f.Width {
+				continue
+			}
+			p := pix[4*(j*w+i):]
+			f.set(x+i, y+j, f.RGB(p[0], p[1], p[2]))
+		}
+	}
+	f.SyncRect(x, y, x+w, y+h)
+}

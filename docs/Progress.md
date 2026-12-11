@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-126 capabilities of 77 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+127 capabilities of 77 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -405,6 +405,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | boot_args entry, EL2/VHE, MMU, console | 2026-12-11 16:19 |  |  | Phase 1 of 8 built 2026-12-11: board/goboot entry from iBoot's boot_args (region check, copy, relocation, stays at EL2 with HCR E2H\|TGE\|RW\|API\|APK), early vectors, page tables, framebuffer console via drivers/xnufb; cmd/goboot decodes boot_args and the ADT, refuses any Mac but J316sAP/t6000, then halts. make goboot builds bin/goboot/goboot.bin. Not tested against real Mac; needs install (cmd/goboot/README.md: don't install before phase 5). |
+| display policy and logo | 2026-12-11 18:33 |  |  | Phase 3 built 2026-12-11: m1n1 display_init decision for the internal notched panel (pkg/goboot/display, host-tested), logo payload parsed (tested on assets/logo/m1n1.logo) and drawn with simplefb BlitRGBX. DCP mode set not ported: GoBoot keeps iBoot's framebuffer when m1n1 would set a mode. Not tested against real Mac; needs install. |
 | platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  |  | Phase 2 built 2026-12-11: per-core chicken program (pkg/goboot/cpuinit, values host-checked against m1n1 bc79acc for t6000 Icestorm/Firestorm), MRS/MSR jump table generated from pkg/goboot/sysreg, secondary cores in assembly into m1n1-layout spin tables (DMA region, Normal-NC), MCC TZ carveouts unmapped and SLC enable, ADT pmgr, cpufreq p-states, watchdog off. Not tested against real Mac; needs install. |
 | raw image format and host tools | 2026-12-11 16:19 |  |  | pkg/goboot/image (reset page, entry 0x800, AURALOAD footprint, GOBOOT block, Image at 0x4000), pkg/goboot/bootargs, pkg/goboot/machine; godeep goboot wrap/info/rebase. Host tests 50x under -race plus fuzzing; encodings cross-checked with llvm-mc. rebase not yet run on a real Omarchy boot.bin (GOBOOT_BOOTBIN test is opt-in). |
 

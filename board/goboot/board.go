@@ -275,11 +275,24 @@ func StartConsole(v bootargs.Video, header string) (*simplefb.Console, error) {
 		return nil, err
 	}
 	c.SetHeader(header)
+	screen = fb
 	cur, _ := BootLog()
 	c.Write([]byte("boot log (this boot):\n" + cur))
 	console = c
 	arm64.FaultPanics = true // a fault in a goroutine panics it, not the machine
 	return c, nil
+}
+
+var screen *simplefb.Framebuffer
+
+// ShowLogo draws an RGBX image at the top right of the console, under the
+// title bar (m1n1 centres it, but GoBoot's console has the whole screen).
+func ShowLogo(w, h int, pix []byte) {
+	if screen == nil {
+		return
+	}
+	m := screen.Width / 64
+	screen.BlitRGBX(screen.Width-w-m, 3*m, w, h, pix)
 }
 
 // Halt stops GoBoot: the screen keeps what it shows. Hold the power button.

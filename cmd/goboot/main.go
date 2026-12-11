@@ -17,7 +17,9 @@ import (
 
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
+	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/bootargs"
+	"godeep/pkg/goboot/display"
 	"godeep/pkg/goboot/image"
 	"godeep/pkg/goboot/machine"
 )
@@ -77,6 +79,20 @@ func main() {
 		say("image header: %v\n", err)
 	} else {
 		say("image: %s\n  loaded at %#x, payloads at %#x\n", hdr, base, base+hdr.Footprint)
+	}
+
+	disp := display.Decide(ba.Video, adtx.Has(tree.Find("/arm-io/disp0"), "external"))
+	if disp.Action == display.Modeset {
+		say("display: m1n1 would set a mode (%s); the DCP mode set isn't ported, keeping iBoot's framebuffer\n", disp.Why)
+	} else {
+		say("display: %s\n", disp.Why)
+	}
+	if err == nil {
+		if l, lerr := display.ParseLogo(goboot.Phys(base+hdr.Footprint, uint64(display.LogoSize))); lerr == nil {
+			img := l.Pick(ba.Video.Depth)
+			goboot.ShowLogo(img.W, img.H, img.Pix)
+			say("display: logo payload drawn (%dx%d)\n", img.W, img.H)
+		}
 	}
 
 	pl, err := initPlatform(tree, ba)

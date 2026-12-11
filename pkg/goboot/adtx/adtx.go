@@ -150,3 +150,12 @@ func Reg(n *adt.Node, prop string, idx int) (addr, size uint64, err error) {
 	}
 	return addr, size, nil
 }
+
+// Has reports whether n (which may be nil) has the property.
+func Has(n *adt.Node, name string) bool {
+	if n == nil {
+		return false
+	}
+	_, ok := n.Prop(name)
+	return ok
+}
