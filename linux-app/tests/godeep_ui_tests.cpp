@@ -15,6 +15,7 @@
 #include "shellsession.h"
 #include "theme.h"
 #include "translator.h"
+#include "safearea.h"
 #include "viewhost.h"
 
 #include <QQmlComponent>
@@ -196,6 +197,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(bar->property("text").toString().startsWith("notes/2"), 10000);
         QTest::qWait(400); // the list's patches
         QCOMPARE(host->error(), QString());
+
+        // By now the compositor has placed the window: the bar grows by
+        // the notch band its top is in (0 away from a notch) and keeps
+        // its controls below it.
+        auto *frameBar = host->findChild<QQuickItem *>("frame_bar");
+        QVERIFY(frameBar);
+        QTRY_COMPARE(frameBar->height(), 44 + host->safeTop());
+        QCOMPARE(host->findChild<QQuickItem *>("frame_tools")->y(), host->safeTop());
 
         const QString dir = qEnvironmentVariable("GODEEP_UI_SHOTS");
         if (!dir.isEmpty())
@@ -424,6 +433,26 @@ private slots:
         QVERIFY(backend.goroutines().first().toMap().contains("function"));
         backend.setPage("nonsense");
         QCOMPARE(backend.page(), QString("procs"));
+    }
+
+    // The notch band (safearea.h, the same rule as banquetframe's
+    // notch.go): the 16-inch MacBook Pro's 74 rows at scale 2 are 37 px.
+    void safeAreaClearsTheNotch()
+    {
+        const auto json = [](const char *s) { return QJsonDocument::fromJson(s).array(); };
+        const QJsonArray mons = json(R"([{"id":0,"name":"eDP-1","y":0,"scale":2},{"id":1,"name":"DP-1","y":-1080,"scale":1}])");
+        const QJsonArray wins = json(R"([
+            {"pid":10,"title":"GoDeep","at":[874,12],"monitor":0,"mapped":true},
+            {"pid":10,"title":"Help","at":[874,600],"monitor":0,"mapped":true},
+            {"pid":11,"title":"","at":[0,0],"monitor":0,"mapped":true},
+            {"pid":13,"title":"","at":[0,-1080],"monitor":1,"mapped":true}])");
+        QCOMPARE(SafeArea::topOf(74, -1, mons, wins, 10, "GoDeep"), 25.0); // tiled, 12 px of gaps
+        QCOMPARE(SafeArea::topOf(74, -1, mons, wins, 10, "Help"), 0.0);
+        QCOMPARE(SafeArea::topOf(74, -1, mons, wins, 11, ""), 37.0); // fullscreen
+        QCOMPARE(SafeArea::topOf(74, -1, mons, wins, 13, ""), 0.0); // another monitor
+        QCOMPARE(SafeArea::topOf(0, -1, mons, wins, 11, ""), 0.0); // the rows are hidden
+        QCOMPARE(SafeArea::topOf(0, 30, mons, wins, 10, "GoDeep"), 18.0); // GODEEP_NOTCH_HEIGHT
+        QCOMPARE(SafeArea::topOf(74, -1, mons, wins, 99, ""), 0.0);
     }
 
     void themeFallsBack()

@@ -24,6 +24,10 @@ class ViewHost : public QQuickItem {
     // fill: the view takes the item's whole height (a full-window view in
     // the Banquet bar frame) instead of its own implicit height.
     Q_PROPERTY(bool fill READ fill WRITE setFill NOTIFY fillChanged)
+    // safeTop: the part of the notch band (safearea.h) this item's top is
+    // in, in pixels; the frame's bar grows by it (godeep.safeTop in
+    // pkg/banquetframe/qml/frame.qml). 0 away from the notch.
+    Q_PROPERTY(qreal safeTop READ safeTop NOTIFY safeTopChanged)
 
 public:
     explicit ViewHost(QQuickItem *parent = nullptr);
@@ -36,6 +40,7 @@ public:
     QString error() const { return m_error; }
     bool fill() const { return m_fill; }
     void setFill(bool fill);
+    qreal safeTop() const { return m_safeTop; }
 
     // Called by the view's own QML (godeep.input(objectName, "click", "")).
     // A click carries the view's text fields as {objectName: text} when
@@ -46,10 +51,12 @@ signals:
     void viewChanged();
     void errorChanged();
     void fillChanged();
+    void safeTopChanged();
 
 protected:
     void componentComplete() override;
     void geometryChange(const QRectF &newGeometry, const QRectF &oldGeometry) override;
+    void itemChange(ItemChange change, const ItemChangeData &data) override;
 
 private:
     void open();
@@ -63,6 +70,7 @@ private:
     void setError(const QString &error);
     void layoutRoot();
     QString formJson() const;
+    void updateSafeTop();
 
     QString m_view;
     QString m_error;
@@ -73,4 +81,6 @@ private:
     QList<QJsonObject> m_ops;
     bool m_busy = false;
     bool m_fill = false;
+    qreal m_safeTop = 0;
+    QMetaObject::Connection m_safeArea;
 };

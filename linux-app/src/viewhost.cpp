@@ -12,6 +12,9 @@
 #include "backend.h"
 #include "hostipcclient.h"
 #include "pbjson.h"
+#include "safearea.h"
+
+#include <QQuickWindow>
 
 static QPointer<Backend> g_backend;
 
@@ -46,6 +49,26 @@ void ViewHost::componentComplete() {
 void ViewHost::geometryChange(const QRectF &n, const QRectF &o) {
     QQuickItem::geometryChange(n, o);
     layoutRoot();
+    updateSafeTop();
+}
+
+void ViewHost::itemChange(ItemChange change, const ItemChangeData &data) {
+    QQuickItem::itemChange(change, data);
+    if (change != ItemSceneChange)
+        return;
+    disconnect(m_safeArea);
+    if (SafeArea *area = SafeArea::forWindow(data.window))
+        m_safeArea = connect(area, &SafeArea::topChanged, this, &ViewHost::updateSafeTop);
+    updateSafeTop();
+}
+
+void ViewHost::updateSafeTop() {
+    SafeArea *area = SafeArea::forWindow(window());
+    const qreal top = area ? qMax<qreal>(0, area->top() - mapToScene(QPointF(0, 0)).y()) : 0;
+    if (qFuzzyCompare(top + 1, m_safeTop + 1))
+        return;
+    m_safeTop = top;
+    emit safeTopChanged();
 }
 
 void ViewHost::layoutRoot() {

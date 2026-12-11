@@ -24,13 +24,16 @@ component that has an objectName, and the new one is made on its own.
         Rectangle {
             objectName: "frame_bar"
             Layout.fillWidth: true
-            Layout.preferredHeight: 44
+            // godeep.safeTop: the notch's band, when the window's top is in
+            // it (linux-app/src/safearea.h); the bar's colour fills it.
+            Layout.preferredHeight: 44 + godeep.safeTop
             color: "#141417"
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: "#24242a" }
             Rectangle { objectName: "frame_loading"; visible: {{.Loading}}; anchors.left: parent.left; anchors.bottom: parent.bottom; height: 2; width: parent.width / 2; color: theme.accent }
             RowLayout {
                 objectName: "frame_tools"
                 anchors.fill: parent
+                anchors.topMargin: godeep.safeTop
                 anchors.leftMargin: 8
                 anchors.rightMargin: 10
                 spacing: 2

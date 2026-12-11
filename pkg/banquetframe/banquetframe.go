@@ -168,6 +168,11 @@ type Frame struct {
 	Model
 	Theme Theme
 
+	// SafeTop is the band at the top of the window the bar keeps its
+	// controls out of: the notch's rows (SafeTop, WatchSafeTop in
+	// notch.go). The bar's colour fills it.
+	SafeTop unit.Dp
+
 	// Bar is the Banquet bar's editor: SetText to show an address, Text
 	// to read it.
 	Bar widget.Editor
@@ -436,11 +441,12 @@ func (f *Frame) prune() {
 
 func (f *Frame) bar(gtx layout.Context) layout.Dimensions {
 	t := &f.Theme
-	h := gtx.Dp(BarH)
+	safe := gtx.Dp(f.SafeTop)
+	h := gtx.Dp(BarH) + safe
 	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, h))
 	fill(gtx, t.Side, gtx.Constraints.Max)
 	fillAt(gtx, t.Rule, image.Rect(0, h-1, gtx.Constraints.Max.X, h))
-	return layout.Inset{Left: 8, Right: 10, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Left: 8, Right: 10, Top: 8 + f.SafeTop, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		var kids []layout.FlexChild
 		kids = append(kids, layout.Rigid(f.button(&f.navToggle, Button{Label: "≡", On: !f.HideNav})))
 		for _, b := range f.Leading {

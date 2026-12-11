@@ -13,6 +13,7 @@ HEADERS += \
     src/shellsession.h \
     src/theme.h \
     src/translator.h \
+    src/safearea.h \
     src/viewhost.h
 
 SOURCES += \
@@ -23,6 +24,7 @@ SOURCES += \
     src/shellsession.cpp \
     src/theme.cpp \
     src/translator.cpp \
+    src/safearea.cpp \
     src/viewhost.cpp
 
 RESOURCES += src/resources.qrc
