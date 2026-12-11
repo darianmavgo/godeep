@@ -1,0 +1,102 @@
+# Porting m1n1 to GoBoot
+
+This file maps each m1n1 source file to its place in GoBoot. The source is upstream [AsahiLinux/m1n1](https://github.com/AsahiLinux/m1n1) plus Omarchy's aurora fork at **`bc79acc`**, the build that runs on this Mac. Fetch both with `make goboot-ref` into `bin/ref/m1n1` and `bin/ref/m1n1-aurora`. They are gitignored, never vendored. Paths below are relative to `bin/ref/m1n1-aurora/`.
+
+Rules for the port:
+- **t6000 / J316s only** (the Mac-only scope). Skip every other SoC's branch: t8103, t8112, t6020, t6031, t8122 and the M3 relocations in `start.S`. Note in a comment what was skipped.
+- **Reuse godeep's code.** If a driver already exists under `drivers/apple/*`, GoBoot calls it rather than porting m1n1's version a second time. If m1n1 does something the godeep driver lacks, add it to the driver.
+- **unsafe and assembly only in `board/goboot`.** Everything else goes in `pkg/goboot/*`, host-buildable, with host tests for its pure logic. No fake hardware (`tools/nofakes`).
+- When a file is ported, update its state here, add or update its `godev progress` row, and say in comments which m1n1 file and function each piece comes from.
+
+States: **done** · **partial** · **todo** · **reuse** (godeep already has it) · **skip** (not needed on this Mac, or replaced by Go).
+
+## Start-up and core
+
+| m1n1 | what | GoBoot | phase | state |
+|---|---|---|---|---|
+| `src/start.S` | vectors, entry at 0x800, AURALOAD header, M3 relocation, secondary reset | `pkg/goboot/image` (layout), `board/goboot/entry_arm64.s` | 1, 2 | partial: entry, header, relocation; reset path is phase 2 |
+| `src/startup.c` | boot_args, `_start_c`, relocation fix-ups, `dump_boot_args` | `pkg/goboot/bootargs`, `board/goboot` | 1 | done (rv1–3, firmware-version rule) |
+| `src/xnuboot.h` | `struct boot_args` | `pkg/goboot/bootargs` | 1 | done |
+| `src/main.c` | init order, `m1n1_main` | `cmd/goboot/main.go` | 1–5 | partial: ADT, machine check, console |
+| `src/exception.c`, `exception_asm.S` | EL2 vectors, HCR setup, fault reporting | `board/goboot` (early vectors), `arch/arm64` (runtime vectors) | 1 | partial: HCR and early faults; EL0/EL1 fault reflection for the hypervisor in phase 7 |
+| `src/memory.c`, `memory_asm.S` | MMU, page tables, cache maintenance | `board/goboot/mmu.go` + `kernel/pgtable` | 1 | done for phase 1 (identity map); per-region attributes from the ADT in phase 2 |
+| `src/utils.c`, `utils_asm.S`, `string.c`, `vsprintf.c`, `math/` | libc pieces | Go standard library | — | skip |
+| `src/heapblock.c`, `dlmalloc/`, `rust/src/dlmalloc.rs` | heap | Go runtime GC | — | skip |
+| `src/libfdt/`, `src/devicetree.c` | FDT editing | `kernel/fdt` (`build.go`, `early.go`) | 5 | reuse |
+| `src/adt.c`, `rust/src/adt.rs` | ADT parsing | `kernel/adt` | 1 | reuse |
+| `src/minilzlib/`, `src/tinf/` | xz, gzip | `compress/gzip`, an xz reader | 4 | reuse (gzip); todo (xz) |
+| `src/ringbuffer.c`, `src/iova.c` | helpers | Go slices / `kernel/dma` | — | skip / reuse |
+| `src/midr.h`, `soc.h`, `cpu_regs.h`, `arm_cpu_regs.h` | register definitions | `board/goboot` constants | 2 | todo |
+
+## Platform init (phase 2)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/chickens.c`, `src/chickens/icestorm.c`, `firestorm.c` | per-core init quirks (Icestorm and Firestorm only: t6000) | `board/goboot/chickens*.go` (sysreg writes need asm) | todo |
+| `src/chickens/{avalanche,blizzard,everest,sawtooth,…}.c` | other cores | — | skip |
+| `src/smp.c`, `smp_asm.h` | start secondaries (PMGR CPU start), spin tables, `struct spin_table` | `board/goboot/smp*.go` (layout shared with `board/applem1/smphandoff.go`) | todo |
+| `src/mcc.c` | memory cache controller, carveouts | `pkg/goboot/mcc` + board MMIO | todo |
+| `src/pmgr.c`, `src/clk.c` | power domains, clocks | `drivers/apple/pmgr` | reuse + extend |
+| `src/tunables.c`, `tunables_static.c` | ADT and static register tunables | `pkg/goboot/tunables` | todo |
+| `src/cpufreq.c` | CPU cluster frequencies | `pkg/goboot/cpufreq` | todo |
+| `src/wdt.c` | watchdog | `drivers/apple/wdt` | reuse |
+| `src/gxf.c`, `gxf_asm.S` | SPRR / guarded levels | `board/goboot/gxf*.{go,s}` | todo |
+| `src/mitigations.c` | CPU errata | `board/goboot` | todo |
+| `src/aic.c`, `aic_regs.h` | interrupt controller | `drivers/apple/aic` | reuse |
+| `src/uart.c`, `uart_regs.h`, `dockchannel_uart.c` | serial | `drivers/apple/uart` | reuse |
+| `src/firmware.c` | iBoot and OS firmware versions | `pkg/goboot/machine` | partial |
+| `src/sep.c` | SEP handshake | `pkg/goboot/sep` | todo |
+| `src/boot_options.c` | boot options in NVRAM | `pkg/goboot/bootopts` | todo |
+
+## Display (phase 3)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/fb.c` | iBoot framebuffer console and logo | `drivers/simplefb` + `drivers/xnufb` (`board/goboot` StartConsole) | partial: console done; logo todo |
+| `src/display.c`, `src/dcp.c`, `src/dcp_iboot.c`, `src/dcp/*` | DCP mode set, DPTX/ATC PHYs | `drivers/apple/dcp` (+ `drivers/apple/dp855`) | reuse + extend |
+| `src/kboot_display_facts.c`, `kboot_display_handoff.c` | display state passed to the OS | `pkg/goboot/kboot` | todo (phase 5) |
+| `src/rtkit.c`, `src/afk.c`, `src/asc.c` | coprocessor mailbox and RTKit | `kernel/rtkit`, `drivers/apple/asc` | reuse |
+| `src/dart.c`, `src/sart.c`, `src/dapf.c` | IOMMUs and filters | `drivers/apple/{dart,sart}` | reuse; dapf todo |
+
+## Payloads, chainload, storage (phase 4)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/payload.c`, `payload_profile.h` | payload walk: config vars, DTBs, kernels, initramfs, logo | `pkg/goboot/payload` (shared with `tools/m1n1boot`) | todo |
+| `src/chainload.c`, `chainload_asm.S` | load the next stage, copy boot_args, jump | `pkg/goboot/chainload` + `board/goboot` jump stub | todo |
+| `src/stage1_config.c`, `stage1_proxy.c` | stage-1 variables and proxy window | `pkg/goboot/payload` | todo |
+| `src/boot_storage.c`, `rust/src/chainload.rs`, `gpt.rs` | `boot=`: GPT, FAT, file load | `pkg/goboot/chainload` + `fs/fat` | todo |
+| `rust/src/apfs.rs` | APFS reading (stage 1 chainload from APFS) | — | skip (godeep loads from FAT) |
+| `src/nvme.c`, `rust/src/nvme.rs` | NVMe over ANS | `drivers/apple/ans`, `drivers/nvme` | reuse |
+
+## kboot (phase 5)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/kboot.c` | the DTB from the ADT: memory, `/chosen`, cpus, framebuffer, rng and kaslr seeds, serials, MACs, Wi-Fi and BT calibration, reserved memory, power domains, then the hand-off | `pkg/goboot/kboot` (pure tree edits, host-tested on the real j316s DTB) + `board/goboot` (hand-off) | todo |
+| `src/kboot_gpu.c`, `kboot_gpu26.c` | GPU (AGX) handoff, UAT, calibration blobs | `pkg/goboot/kboot` (gpu) | todo |
+| `src/kboot_atc.c` | USB-C PHY tunables | `pkg/goboot/kboot` (atc) | todo |
+| `src/kboot_t6031.c`, `kboot_gpu_t6031.c`, `kboot_t8122*.c`, `kboot_pmp_t8122.c`, `kboot_t6020_compat.c` | other SoCs | — | skip |
+| `src/pcie.c` | PCIe pre-init (Wi-Fi/BT) | `drivers/apple/pcie` | reuse + extend |
+| `src/isp.c` | ISP carveouts | `pkg/goboot/kboot` | todo |
+| `src/smc.c`, `spmi.c`, `i2c.c`, `tps6598x*.c`, `ace3.c`, `sio.c` | SMC, PMU, USB-PD chips | `drivers/apple/{smc,spmi,i2c,cd321x,sio}` | reuse |
+
+## Proxy (phase 6)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/proxy.c`, `uartproxy.c` | proxy commands and framing | `pkg/goboot/proxy` (framing, host-tested) + `cmd/goboot` (command loop) | todo |
+| `src/usb*.c`, `usb_dwc3*.c`, `usb_cdc*.c` | USB-C gadget, CDC-ACM | `drivers/apple/dwc3` (gadget; add CDC-ACM next to NCM) | reuse + extend |
+| `src/iodev.c` | console and proxy device multiplexing | `cmd/goboot` | todo |
+| `proxyclient/m1n1/proxy.py`, `proxyutils.py`, `tools/*.py` | host client | `tools/goboot` `proxy` (Go, wire-compatible) | todo |
+
+## Hypervisor (phase 7)
+
+| m1n1 | what | GoBoot | state |
+|---|---|---|---|
+| `src/hv/hv.c`, `hv_asm.S` | guest entry and exit, EL2 traps | `board/goboot/hv*.{go,s}` | todo |
+| `src/hv/hv_vm.c` | stage-2 tables, MMIO trap and forward | `board/goboot` (tables) + `pkg/goboot/hv` (decode, trace) | todo |
+| `src/hv/hv_exc.c` | exception routing, timer and IPI virtualization | `board/goboot` + `pkg/goboot/hv` | todo |
+| `src/hv/hv_vuart.c`, `hv_wdt.c`, `hv_aic.c`, `hv_sprr.c` | virtual UART, WDT, AIC, SPRR | `pkg/goboot/hv` | todo |
+| `src/hv/hv_virtio.c` | virtio to the host | `pkg/goboot/hv` | todo |
+| `proxyclient/m1n1/hv/*`, `trace/*` | host-side hypervisor logic and tracers | `tools/goboot` | todo |

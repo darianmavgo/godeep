@@ -1,0 +1,238 @@
+//go:build godeep && arm64 && goboot
+
+package goboot
+
+import (
+	"errors"
+	"runtime"
+	"runtime/godeep"
+	"unsafe"
+
+	"godeep/arch/arm64"
+	"godeep/drivers/simplefb"
+	"godeep/drivers/xnufb"
+	"godeep/kernel/pgtable"
+	"godeep/kernel/pstore"
+	"godeep/pkg/goboot/bootargs"
+)
+
+// CPU is the boot core. Phase 1 runs on it alone (gomaxprocs 1: no
+// godeep.Task); the others stay where iBoot left them.
+var CPU = &arm64.CPU{TimerOffset: 1}
+
+var (
+	// written by earlyFault (early_arm64.s)
+	faultESR, faultELR, faultFAR, faultDepth uint64
+
+	console *simplefb.Console
+	pt      pgtable.Builder
+	pm      physMem
+)
+
+// defined in mmu_arm64.s and early_arm64.s
+func read64(addr uint64) uint64
+func write64(addr uint64, v uint64)
+func fp_enable()
+func mmu_switch(ttbr0 uint64)
+func earlyFault()
+func read_esr() uint64
+func read_far() uint64
+func dcache_civac(addr uint64)
+func park()
+
+type physMem struct{}
+
+func (*physMem) Read64(a uint64) uint64     { return read64(a) }
+func (*physMem) Write64(a uint64, v uint64) { write64(a, v) }
+
+const tableArena = 0x4000
+
+// hwinit0 builds the real page tables. No heap yet: boot_args is read word
+// by word from the entry code's copy (inside the early map).
+//
+//go:linkname hwinit0 runtime/godeep.Hwinit0
+func hwinit0() {
+	fp_enable()
+	blog("\nhwinit0: ")
+	physBase := read64(BOOTARGS_COPY + bootargs.OffPhysBase)
+	memEnd := physBase + read64(BOOTARGS_COPY+bootargs.OffMemSize)
+	fbBase := read64(BOOTARGS_COPY + bootargs.OffVideo)
+	fbEnd := fbBase + read64(BOOTARGS_COPY+bootargs.OffVideo+16)*read64(BOOTARGS_COPY+bootargs.OffVideo+32)
+
+	ramStart, ramEnd := runtime.MemRegion()
+	textStart, textEnd := runtime.TextRegion()
+	textEnd = (textEnd + 0xfff) &^ 0xfff
+	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
+	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped))
+	// iBoot's kernelcache, boot_args, the ADT, this image as loaded and its
+	// payloads, the previous stage: all below GoBoot's region.
+	check("below", pt.Add(DRAM_BASE, ramStart, pgtable.NormalNC))
+	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
+	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
+	check("DMA", pt.Add(DMA_BASE, RAM_END, pgtable.NormalNC))
+	if memEnd > RAM_END {
+		check("above", pt.Add(RAM_END, memEnd&^0xfff, pgtable.NormalNC))
+	}
+	// iBoot's framebuffer sits in a carve-out above mem_size. Non-cacheable
+	// for now (no cleans needed); board/applem1 maps it write-back for speed.
+	if fbBase != 0 && (fbBase >= memEnd || fbEnd <= DRAM_BASE) {
+		check("framebuffer", pt.Add(fbBase&^0xfff, (fbEnd+0xfff)&^0xfff, pgtable.NormalNC))
+	}
+	root, err := pt.Build()
+	check("build", err)
+	mmu_switch(root)
+	blog("tables up\n")
+}
+
+// Init (Hwinit1): vectors, caches, timers. Exit parks: there's nothing to
+// return to, and iBoot's watchdog is off until GoBoot arms it.
+//
+//go:linkname Init runtime/godeep.Hwinit1
+func Init() {
+	CPU.Init()
+	CPU.EnableCache()
+	CPU.InitGenericTimers()
+	godeep.Exit = func(int32) { park() }
+	blog("hwinit1: cpu, caches, timers\n")
+}
+
+//go:linkname nanotime runtime/godeep.Nanotime
+func nanotime() int64 { return CPU.GetTime() }
+
+//go:linkname printk runtime/godeep.Printk
+func printk(c byte) {
+	if console != nil {
+		console.Write([]byte{c})
+	}
+}
+
+// check: no console this early. Log the step and park; the next boot (or
+// godeep, after a handover) shows GoBoot's previous boot log.
+func check(what string, err error) {
+	if err != nil {
+		blog("FAILED: " + what + "\n")
+		park()
+	}
+}
+
+//go:nosplit
+func logHalf(base uint64) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(uintptr(base))), pstore.BootLogSize)
+}
+
+// blog appends to this boot's log and writes it back to memory, so it
+// survives a warm reset.
+//
+//go:nosplit
+func blog(s string) {
+	lo, hi := pstore.BootLogAppend(logHalf(BOOTLOG_CUR), s)
+	for a := uint64(lo) &^ 63; a < uint64(hi); a += 64 {
+		dcache_civac(BOOTLOG_CUR + a)
+	}
+	if console != nil {
+		console.Write([]byte(s))
+	}
+}
+
+//go:nosplit
+func earlyFaultGo() {
+	blog("early fault: esr ")
+	blogHex(faultESR)
+	blog(" elr ")
+	blogHex(faultELR)
+	blog(" far ")
+	blogHex(faultFAR)
+	blog("\n")
+}
+
+//go:nosplit
+func blogHex(v uint64) {
+	var b [18]byte
+	b[0], b[1] = '0', 'x'
+	for i := 0; i < 16; i++ {
+		b[17-i] = "0123456789abcdef"[v&15]
+		v >>= 4
+	}
+	blog(unsafe.String(&b[0], len(b)))
+}
+
+// --- what cmd/goboot uses ---
+
+// Log appends a line to the boot log (and the console, once up).
+func Log(s string) { blog(s) }
+
+// BootLog is this boot's log so far and the previous boot's.
+func BootLog() (cur, prev string) {
+	c, _, _ := pstore.BootLogText(logHalf(BOOTLOG_CUR))
+	p, _, _ := pstore.BootLogText(logHalf(BOOTLOG_PREV))
+	return string(c), string(p)
+}
+
+// BootArgs is the entry code's copy of boot_args (bootargs.MaxSize bytes;
+// bootargs.Parse decides how many are meaningful).
+func BootArgs() []byte { return append([]byte(nil), Phys(BOOTARGS_COPY, bootargs.MaxSize)...) }
+
+// Load is what the entry code recorded about how GoBoot started.
+type Load struct {
+	BootArgs uint64 // boot_args' address as passed in x0
+	Image    uint64 // where the Image (image offset 0x4000) was loaded
+	EL       int    // exception level at entry
+	VHE      bool   // HCR_EL2.E2H read back as 1
+}
+
+// LoadInfo reads the entry code's record (LOADINFO).
+func LoadInfo() Load {
+	return Load{
+		BootArgs: read64(LOADINFO),
+		Image:    read64(LOADINFO + 8),
+		EL:       int(read64(LOADINFO + 16)),
+		VHE:      read64(LOADINFO+24) == 1,
+	}
+}
+
+// Phys is physical memory [addr, addr+n): identity mapped (hwinit0). Only
+// RAM iBoot handed over, GoBoot's region and the framebuffer are mapped
+// as memory; anything else below 2 TB is Device.
+func Phys(addr, n uint64) []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(uintptr(addr))), n)
+}
+
+// StartConsole puts a text console on iBoot's framebuffer (boot_args video).
+// From then on blog and the runtime print there too.
+func StartConsole(v bootargs.Video, header string) (*simplefb.Console, error) {
+	if v.Base == 0 {
+		return nil, errors.New("goboot: no framebuffer in boot_args")
+	}
+	xv := xnufb.Video{Base: v.Base, RowBytes: int(v.Stride), Width: int(v.Width), Height: int(v.Height), Depth: uint32(v.Depth)}
+	pix := Phys(v.Base, v.Stride*v.Height)
+	x, err := xnufb.Open(pix, xv)
+	if err != nil {
+		return nil, err
+	}
+	var format simplefb.Format
+	switch x.Enc.Depth {
+	case 30:
+		format = simplefb.X2R10G10B10
+	case 32:
+		format = simplefb.X8R8G8B8
+	case 16:
+		format = simplefb.R5G6B5
+	default:
+		return nil, errors.New("goboot: framebuffer depth not drawable")
+	}
+	fb := &simplefb.Framebuffer{Pix: pix, Width: x.Width, Height: x.Height, Stride: x.Stride, Format: format}
+	fb.UseXNU(x.Enc)
+	c, err := simplefb.NewConsole(fb, 0)
+	if err != nil {
+		return nil, err
+	}
+	c.SetHeader(header)
+	cur, _ := BootLog()
+	c.Write([]byte("boot log (this boot):\n" + cur))
+	console = c
+	arm64.FaultPanics = true // a fault in a goroutine panics it, not the machine
+	return c, nil
+}
+
+// Halt stops GoBoot: the screen keeps what it shows. Hold the power button.
+func Halt() { park() }

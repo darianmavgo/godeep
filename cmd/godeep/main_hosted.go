@@ -24,6 +24,7 @@ import (
 	"godeep/tools/clipd"
 	"godeep/tools/efiboot/mkdtb"
 	"godeep/tools/fsckpart"
+	"godeep/tools/goboot"
 	"godeep/tools/gorootzip"
 	"godeep/tools/linuxref"
 	"godeep/tools/logrecv"
@@ -51,6 +52,7 @@ var subcommands = map[string]func(){
 	"clipd":         clipd.Main,
 	"mkdtb":         mkdtb.Main,
 	"fsckpart":      fsckpart.Main,
+	"goboot":        goboot.Main,
 	"gorootzip":     gorootzip.Main,
 	"linuxref":      linuxref.Main,
 	"logrecv":       logrecv.Main,
