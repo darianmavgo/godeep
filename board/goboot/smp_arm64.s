@@ -8,7 +8,7 @@
 // It runs entirely here, with no Go stack:
 //   1. EL2 set up as the boot core's (HCR_EL2 from the params);
 //   2. its CPU program (pkg/goboot/cpuinit, encoded): P or E by MPIDR;
-//   3. MMU on with the boot core's tables, MAIR, TCR and SCTLR;
+//   3. MMU left off (m1n1 smp_secondary_entry on t6000);
 //   4. TPIDR_EL2 = its index, its stack, then m1n1's spin table protocol:
 //      publish MPIDR, flag++, wait (WFE) for target, flag++, call
 //      target(args[0..3]), store retval, clear target, wait again.
@@ -29,8 +29,11 @@
 #define P_STACKSZ 72
 #define P_TARGET  80
 
-DATA ·secondaryEntryAddr+0(SB)/8, $·secondaryEntry(SB)
-GLOBL ·secondaryEntryAddr(SB), RODATA, $8
+// func secondaryEntryPC() uint64
+TEXT ·secondaryEntryPC(SB),NOSPLIT,$0-8
+	MOVD	$·secondaryEntry(SB), R0
+	MOVD	R0, ret+0(FP)
+	RET
 
 TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
 	MOVD	$SMP_PARAMS, R20
@@ -85,18 +88,11 @@ next:
 	B	prog
 progdone:
 
-	MOVD	P_MAIR(R20), R0
-	MSR	R0, MAIR_EL1
-	MOVD	P_TCR(R20), R0
-	MSR	R0, TCR_EL1
-	MOVD	P_TTBR(R20), R0
-	MSR	R0, TTBR0_EL1
+	// The MMU stays off, as m1n1's t6000 secondaries: a kernel's
+	// spin-table entry expects it off, and the spin table and stacks are
+	// in the DMA region, which the boot core maps Normal-NC (coherent
+	// with these uncached accesses).
 	DSB	$15
-	TLBI	VMALLE1
-	DSB	$15
-	ISB	$15
-	MOVD	P_SCTLR(R20), R0
-	MSR	R0, SCTLR_EL1
 	ISB	$15
 
 	MOVD	P_TARGET(R20), R22	// our index (set by the boot core before the start)

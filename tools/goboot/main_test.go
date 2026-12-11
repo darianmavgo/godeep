@@ -3,6 +3,7 @@ package goboot
 import (
 	"bytes"
 	"encoding/binary"
+	"godeep/kernel/fdt"
 	"os"
 	"strings"
 	"testing"
@@ -32,7 +33,15 @@ func TestRebase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pl := append([]byte{0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0, 0x28}, "boot=x;y;z;-\n\x00\x00\x00\x00"...)
+	var fb fdt.Builder
+	fb.Begin("")
+	fb.PropStrings("compatible", "apple,j316s", "apple,t6000")
+	fb.End()
+	dt, err := fb.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pl := append(dt, "boot=x;y;z;-\n\x00\x00\x00\x00"...)
 	out, err := Rebase(g, m1n1Like(pl))
 	if err != nil {
 		t.Fatal(err)

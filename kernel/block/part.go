@@ -14,6 +14,7 @@ type Partition struct {
 	Index int    // 1-based, as in "nvme0p1"
 	Name  string // GPT partition name ("" for MBR)
 	Type  string // e.g. "EFI system", "Linux data", "MBR 0x83"
+	UUID  string // GPT unique partition GUID, uppercase ("" for MBR)
 	Start uint64 // first block on the parent
 	Count uint64 // blocks
 
@@ -131,7 +132,7 @@ func gpt(ctx context.Context, d Device, hdr []byte) ([]*Partition, error) {
 			name = typ
 		}
 		parts = append(parts, &Partition{Index: int(i) + 1, Name: string(utf16.Decode(u[:end])), Type: name,
-			Start: first, Count: last - first + 1, parent: d})
+			UUID: guid(e[16:32]), Start: first, Count: last - first + 1, parent: d})
 	}
 	return parts, nil
 }

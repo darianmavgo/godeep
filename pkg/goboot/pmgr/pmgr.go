@@ -351,3 +351,51 @@ func (p *PMGR) Init(bus mmio.Regs) error {
 	}
 	return nil
 }
+
+// Chain is the power-state register addresses that turning id on touches,
+// parents first, without repeats or virtual devices (the order PowerOn
+// uses): for drivers that switch domains themselves, like
+// drivers/apple/ans.
+func (p *PMGR) Chain(die int, id uint16) ([]Named, error) {
+	var out []Named
+	seen := map[uint64]bool{}
+	var walk func(id uint16, depth int) error
+	walk = func(id uint16, depth int) error {
+		if depth >= maxDepth {
+			return errors.New("pmgr: parent chain too deep")
+		}
+		d, ok := p.ByID(id)
+		if !ok {
+			return fmt.Errorf("pmgr: no device %d", id)
+		}
+		for _, par := range p.parents(d) {
+			if par != 0 {
+				if _, ok := p.ByID(par); !ok {
+					continue // unlisted parent, as checkParents
+				}
+				if err := walk(par, depth+1); err != nil {
+					return err
+				}
+			}
+		}
+		if d.Flags&flagVirtual != 0 {
+			return nil
+		}
+		a, err := p.Addr(die, d)
+		if err != nil {
+			return err
+		}
+		if !seen[a] {
+			seen[a] = true
+			out = append(out, Named{d.Name, a})
+		}
+		return nil
+	}
+	return out, walk(id, 0)
+}
+
+// Named is a device's name and power-state register.
+type Named struct {
+	Name string
+	Addr uint64
+}

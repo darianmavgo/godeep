@@ -62,12 +62,12 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/payload.c`, `payload_profile.h` | payload walk: config vars, DTBs, kernels, initramfs, logo | `pkg/goboot/payload` (shared with `tools/m1n1boot`) | todo |
-| `src/chainload.c`, `chainload_asm.S` | load the next stage, copy boot_args, jump | `pkg/goboot/chainload` + `board/goboot` jump stub | todo |
+| `src/payload.c`, `payload_profile.h` | payload walk: config vars, DTBs, kernels, initramfs, logo | `pkg/goboot/payload` (used by GoBoot and `godeep goboot info`) | done (gzip; xz refused with a message: m1n1boot writes gzip) |
+| `src/chainload.c`, `chainload_asm.S` | load the next stage, copy boot_args, jump | `pkg/goboot/chainload` (layout, host-tested), `board/goboot` Jump (cache clean, MMU off, `br`) | done: no stub needed, GoBoot runs from its own region so it writes the next stage in place |
 | `src/stage1_config.c`, `stage1_proxy.c` | stage-1 variables and proxy window | `pkg/goboot/payload` | todo |
-| `src/boot_storage.c`, `rust/src/chainload.rs`, `gpt.rs` | `boot=`: GPT, FAT, file load | `pkg/goboot/chainload` + `fs/fat` | todo |
+| `src/boot_storage.c`, `rust/src/chainload.rs`, `gpt.rs` | `boot=`: GPT, FAT, file load | `pkg/goboot/payload` ParseBoot/ParseChainload, `kernel/block` (GPT, now with partition UUIDs), `fs/fat` | done (files load; booting them is kboot, phase 5) |
 | `rust/src/apfs.rs` | APFS reading (stage 1 chainload from APFS) | — | skip (godeep loads from FAT) |
-| `src/nvme.c`, `rust/src/nvme.rs` | NVMe over ANS | `drivers/apple/ans`, `drivers/nvme` | reuse |
+| `src/nvme.c`, `rust/src/nvme.rs` | NVMe over ANS | `drivers/apple/ans` run by `kernel/dev` inside GoBoot, configured from the ADT by `pkg/goboot/storage` | done |
 
 ## kboot (phase 5)
 

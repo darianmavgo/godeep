@@ -16,10 +16,10 @@
 package goboot
 
 import (
-	"bytes"
 	"errors"
 	"flag"
 	"fmt"
+	"godeep/pkg/goboot/payload"
 	"os"
 	"strconv"
 
@@ -118,30 +118,32 @@ func Describe(b []byte) (string, error) {
 	return s, nil
 }
 
-// summarizePayloads counts what m1n1's payload walk would find (payload.c):
-// the custom logo, device trees, gzip streams, config lines.
+// summarizePayloads is GoBoot's own payload walk (pkg/goboot/payload, as
+// m1n1's payload.c): the logo, device trees, kernel, config lines.
 func summarizePayloads(p []byte) string {
-	var logo, dtbs, gz int
-	var lines []string
-	if bytes.HasPrefix(p, []byte("m1n1_logo_256128")) {
+	set, err := payload.Walk(p)
+	logo := 0
+	if set.Logo != nil {
 		logo = 1
 	}
-	for i := 0; i+8 <= len(p); i++ {
-		switch {
-		case p[i] == 0xd0 && p[i+1] == 0x0d && p[i+2] == 0xfe && p[i+3] == 0xed:
-			dtbs++
-		case p[i] == 0x1f && p[i+1] == 0x8b && p[i+2] == 0x08:
-			gz++
+	var lines []string
+	for _, v := range set.Vars {
+		lines = append(lines, v.Key+"="+v.Value)
+	}
+	var dts []string
+	for _, d := range set.DTBs {
+		if len(d.Compatible) > 0 {
+			dts = append(dts, d.Compatible[0])
 		}
 	}
-	for _, key := range []string{"chosen.asahi,efi-system-partition=", "chainload=", "boot=", "chosen.bootargs="} {
-		if j := bytes.LastIndex(p, []byte(key)); j >= 0 {
-			if e := bytes.IndexByte(p[j:], '\n'); e > 0 {
-				lines = append(lines, string(p[j:j+e]))
-			}
-		}
+	s := fmt.Sprintf("%d bytes (walk ends at %d): logo %d, device trees %d %q, kernel %d bytes, config %q", len(p), set.End, logo, len(set.DTBs), dts, len(set.Kernel), lines)
+	if set.ConfigLost {
+		s += " (a config line was lost)"
 	}
-	return fmt.Sprintf("%d bytes: logo %d, device trees %d, gzip streams %d (kernel or U-Boot), config %q", len(p), logo, dtbs, gz, lines)
+	if err != nil {
+		s += "; walk error: " + err.Error()
+	}
+	return s
 }
 
 func runRebase(args []string) error {

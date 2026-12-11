@@ -39,7 +39,7 @@ const (
 	SpinSize   = 64
 )
 
-var secondaryEntryAddr uint64 // smp_arm64.s: the entry's link address
+func secondaryEntryPC() uint64 // smp_arm64.s: the entry's link address
 
 func readMMU() (ttbr, tcr, mair, sctlr uint64)
 func sev()
@@ -104,7 +104,7 @@ func StartSecondaries(t *smp.Table, log func(string)) (started []int, err error)
 	r := Phys(RESET_PAGE, 16)
 	le.PutUint32(r[0:], 0x58000050)
 	le.PutUint32(r[4:], 0xd61f0200)
-	le.PutUint64(r[8:], secondaryEntryAddr)
+	le.PutUint64(r[8:], secondaryEntryPC())
 	dsb()
 
 	// The boot core's own reset lands here too.

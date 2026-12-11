@@ -22,6 +22,7 @@ import (
 	"godeep/pkg/goboot/display"
 	"godeep/pkg/goboot/image"
 	"godeep/pkg/goboot/machine"
+	"godeep/pkg/goboot/payload"
 )
 
 // commit is set by cmd/godev (-X main.commit=...).
@@ -99,14 +100,21 @@ func main() {
 	if err != nil {
 		stop("platform: " + err.Error())
 	}
-	_ = pl
+	if err == nil {
+		set, werr := payload.Walk(goboot.Phys(base+hdr.Footprint, 64<<20))
+		if werr != nil {
+			say("payload: %v\n", werr)
+		} else {
+			runPayloads(pl, base, set)
+		}
+	}
 
 	cur, prev := goboot.BootLog()
 	_ = cur
 	if prev != "" {
 		say("previous GoBoot boot log:\n%s\n", prev)
 	}
-	stop("phase 2 done: platform up; GoBoot boots nothing yet (display, payloads, kboot are phases 3-5). Hold the power button to turn off.")
+	stop("nothing to boot: chainload= failed or kboot (phase 5) isn't built yet. Hold the power button to turn off.")
 }
 
 func say(format string, a ...any) { goboot.Log(fmt.Sprintf(format, a...)) }
