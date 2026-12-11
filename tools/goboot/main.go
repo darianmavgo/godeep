@@ -39,6 +39,8 @@ func Main() {
 		err = runInfo(args)
 	case "rebase":
 		err = runRebase(args)
+	case "proxy":
+		err = runProxy(args)
 	default:
 		usage()
 	}
@@ -52,7 +54,8 @@ func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   godeep goboot wrap -link ADDR -o goboot.bin goboot.img
   godeep goboot info FILE
-  godeep goboot rebase -goboot goboot.bin -o OUT BOOT.BIN`)
+  godeep goboot rebase -goboot goboot.bin -o OUT BOOT.BIN
+  godeep goboot proxy [-dev TTY | -tcp HOST:PORT] nop|chipid|bootargs|base|read32 A|write32 A V|dump A N FILE|load A FILE`)
 	os.Exit(2)
 }
 

@@ -187,7 +187,19 @@ GoBoot doesn't arm the watchdog in phase 1, so a hang stays on screen until you 
 
 ## Proxy and hypervisor
 
-Phases 6 and 7, not built yet. GoBoot will speak m1n1's proxy protocol over USB-C (a CDC-ACM gadget next to godeep's NCM, on `drivers/apple/dwc3`). `godeep goboot proxy` will be the client: load a kernel into RAM over the cable with no disk write, peek and poke, `run-guest`. Asahi's Python `proxyclient` should work unchanged, because the wire format is the same. The hypervisor runs godeep at EL1 under GoBoot at EL2 and logs every MMIO access to the proxy client, as `run_guest.py` does with m1n1.
+**Proxy (phase 6).** GoBoot speaks m1n1's proxy protocol (`pkg/goboot/proxy`): the same 64-byte requests, 36-byte replies, checksums and memory transfers, so Asahi's Python `proxyclient` and GoBoot's own client both work against it. The client:
+
+```
+godeep goboot proxy -dev /dev/cu.usbmodemXXXX nop          # also M1N1DEVICE, as proxyclient
+godeep goboot proxy -dev ... chipid | bootargs | base
+godeep goboot proxy -dev ... read32 0x23b700000
+godeep goboot proxy -dev ... dump 0x10000000000 0x4000 page.bin
+godeep goboot proxy -dev ... load 0x10010000000 Image
+```
+
+The client works with m1n1's proxy today, since the wire format is the same. **GoBoot's side has no cable yet:** m1n1 reaches the host through a USB CDC-ACM gadget on the USB-C port (`usb_dwc3.c`, `usb_cdc.c`), and that isn't ported (godeep's `drivers/apple/dwc3` gadget does NCM networking, needs the FDT and the Type-C PHY setup). Until it is, GoBoot can't fall back to the proxy as m1n1 does when it has nothing to boot: it stops with a message.
+
+**Hypervisor (phase 7).** Runs godeep at EL1 under GoBoot at EL2 and logs every MMIO access to the proxy client, as `run_guest.py` does with m1n1. See the status table.
 
 ## Status
 
@@ -200,7 +212,7 @@ Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progr
 | 3 | display: m1n1's policy, logo payload | **built**: policy (keep iBoot's panel, or report why m1n1 would set a mode) and logo drawing; the DCP mode set is not ported, so GoBoot keeps iBoot's framebuffer in those cases |
 | 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **built**: payload walk (host-tested and fuzzed), `chainload=` end to end (SSD read through godeep's ANS driver, m1n1's layout, jump), `boot=` loads its files and stops until phase 5. Proxy fallback waits for phase 6. Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot: later |
 | 5 | kboot: DTB fixups from the ADT, hand-off to godeep | **built**: fixups host-tested on the real j316s tree; hand-off (cpufreq, secondaries into spin tables, SLC on, kernel + tree + initramfs above iBoot's data, MMU off, x0 = tree). GPU, DCP hand-off facts, ATC/PCIe tunables and Bluetooth calibration are not ported, so godeep's GPU and Bluetooth need m1n1 for now |
-| 6 | proxy (UART, USB CDC-ACM) and the Go client | not started |
+| 6 | proxy (UART, USB CDC-ACM) and the Go client | **built: protocol, server, client**. `pkg/goboot/proxy` matches the Python proxyclient's framing byte for byte (host-tested, real client and server over loopback); GoBoot answers register, memory, boot_args, base, chip ID, delay and reboot calls; `godeep goboot proxy` is the client. **Not reachable on the Mac yet**: the USB CDC-ACM gadget isn't ported and this Mac has no exposed UART |
 | 7 | hypervisor | not started |
 | 8 | docs finished, links | README written in phase 1 |
 
@@ -215,7 +227,7 @@ Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, 
 | `pkg/goboot/bootargs` | iBoot's `struct boot_args` (m1n1 `xnuboot.h`, `startup.c`) |
 | `pkg/goboot/image` | the raw image format above |
 | `pkg/goboot/machine` | which Mac this is, from the ADT, and the refusal on any other |
-| `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase` (later: `proxy`) |
+| `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy` |
 | `cmd/godev/goboot.go` | `make goboot`, `make goboot-ref` |
 | [`PORTING.md`](PORTING.md) | each m1n1 source file and where it goes in GoBoot |
 

@@ -85,10 +85,10 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/proxy.c`, `uartproxy.c` | proxy commands and framing | `pkg/goboot/proxy` (framing, host-tested) + `cmd/goboot` (command loop) | todo |
-| `src/usb*.c`, `usb_dwc3*.c`, `usb_cdc*.c` | USB-C gadget, CDC-ACM | `drivers/apple/dwc3` (gadget; add CDC-ACM next to NCM) | reuse + extend |
+| `src/proxy.c`, `uartproxy.c` | proxy commands and framing | `pkg/goboot/proxy` (framing, server, client; host-tested over loopback) + `cmd/goboot/proxy.go` (target) | done for the calls listed in proxy.go; P_CALL, SMP, kboot, HV calls answer S_BADCMD |
+| `src/usb*.c`, `usb_dwc3*.c`, `usb_cdc*.c` | USB-C gadget, CDC-ACM | `drivers/apple/dwc3` (gadget; add CDC-ACM next to NCM, run it from the ADT with the ATC PHY) | **todo: the proxy's only missing piece** |
 | `src/iodev.c` | console and proxy device multiplexing | `cmd/goboot` | todo |
-| `proxyclient/m1n1/proxy.py`, `proxyutils.py`, `tools/*.py` | host client | `tools/goboot` `proxy` (Go, wire-compatible) | todo |
+| `proxyclient/m1n1/proxy.py`, `proxyutils.py`, `tools/*.py` | host client | `tools/goboot` `proxy` (Go, wire-compatible: nop, chipid, bootargs, base, read32, write32, dump, load; serial in raw mode or TCP) | done (subset) |
 
 ## Hypervisor (phase 7)
 

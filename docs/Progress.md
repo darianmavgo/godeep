@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-129 capabilities of 77 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+130 capabilities of 77 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -409,6 +409,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  |  | Phase 5 built 2026-12-11: pkg/goboot/kboot (FDT encoder with memreserve; /chosen, notchless framebuffer, memory, CPUs with spin-table release addresses and unstarted cores pruned, serial, MACs, Wi-Fi antenna/calibration, reservations for GoBoot's parked code and spin tables, carveouts, tree, initramfs) host-tested on the real j316s DTB; hand-off from boot= or an in-line kernel: cpufreq, secondaries, SLC, MMU off, x0 = tree. GPU UAT, DCP facts, ATC/PCIe tunables, BT calibration not ported. Not tested against real Mac; needs install. |
 | payloads, chainload, SSD storage | 2026-12-11 18:50 |  |  | Phase 4 built 2026-12-11: m1n1 payload walk (pkg/goboot/payload, host-tested and fuzzed; also behind godeep goboot info), chainload= end to end: godeep's drivers/apple/ans run inside GoBoot from the ADT (pkg/goboot/storage), GPT partition UUIDs (kernel/block), FAT read, m1n1's layout (SEPFW copy, new boot_args, ADT SEPFW moved; pkg/goboot/chainload) and the jump with MMU off. boot= loads its files; booting them is phase 5. Secondaries now spin with the MMU off as m1n1's do on t6000. Not tested against real Mac; needs install. |
 | platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  |  | Phase 2 built 2026-12-11: per-core chicken program (pkg/goboot/cpuinit, values host-checked against m1n1 bc79acc for t6000 Icestorm/Firestorm), MRS/MSR jump table generated from pkg/goboot/sysreg, secondary cores in assembly into m1n1-layout spin tables (DMA region, Normal-NC), MCC TZ carveouts unmapped and SLC enable, ADT pmgr, cpufreq p-states, watchdog off. Not tested against real Mac; needs install. |
+| proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
 | raw image format and host tools | 2026-12-11 16:19 |  |  | pkg/goboot/image (reset page, entry 0x800, AURALOAD footprint, GOBOOT block, Image at 0x4000), pkg/goboot/bootargs, pkg/goboot/machine; godeep goboot wrap/info/rebase. Host tests 50x under -race plus fuzzing; encodings cross-checked with llvm-mc. rebase not yet run on a real Omarchy boot.bin (GOBOOT_BOOTBIN test is opt-in). |
 
 ## `kernel`
