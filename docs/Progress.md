@@ -500,7 +500,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| config documents | 2026-12-10 08:46 | n/a | n/a | ImportDocument stores another program's yaml, toml, json, xml, ini, csv, and txt in config.files and projects tables with mksqlite. Host go test -race -count=50 passed. Not run on Parallels or a native boot. |
+| config documents | 2026-12-10 08:46 | n/a | n/a | No local mksqlite checkout needed: go.mod drops the ../mksqlite replace and pins the published module (583c227). json, yaml, toml, xml and ini are projected by pkg/settings/doctree (godeep's own tree converter, doc_NAME and doc_NAME_KEY tables); csv and txt stay on mksqlite. Host tests: doctree and settings Document tests go test -race -count=50 pass. Not run on Parallels or a native boot. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/uiview`

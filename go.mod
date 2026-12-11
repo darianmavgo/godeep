@@ -4,9 +4,11 @@ go 1.27.4
 
 require (
 	gioui.org v0.10.3
+	github.com/BurntSushi/toml v1.6.0
 	github.com/Microsoft/go-winio v0.6.2
-	github.com/darianmavgo/mksqlite v0.0.0
+	github.com/darianmavgo/mksqlite v1.3.2-0.20261105224221-583c22762a26
 	github.com/deepteams/webp v1.2.9
+	github.com/dop251/goja v0.0.0-20261210182859-bc3d2a2b584b
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.2
@@ -23,6 +25,7 @@ require (
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0
 	google.golang.org/protobuf v1.36.12
+	gopkg.in/yaml.v3 v3.0.1
 	gvisor.dev/gvisor v0.0.0-20261126070802-b1c44a434dad
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.14.1
@@ -33,7 +36,6 @@ require (
 	dario.cat/mergo v1.0.2 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	gioui.org/shader v1.0.9 // indirect
-	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
 	github.com/air-verse/air v1.67.5 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
@@ -47,7 +49,6 @@ require (
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
-	github.com/dop251/goja v0.0.0-20261210182859-bc3d2a2b584b // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/emirpasic/gods v1.18.1 // indirect
 	github.com/fatih/color v1.19.0 // indirect
@@ -116,7 +117,6 @@ require (
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
-	gopkg.in/yaml.v3 v3.0.1 // indirect
 	layeh.com/gopher-luar v1.0.11 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
@@ -125,7 +125,6 @@ require (
 
 replace (
 	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
-	github.com/darianmavgo/mksqlite => ../mksqlite // local checkout: yaml/toml/xml/ini tree converter
 	github.com/kballard/go-shellquote => github.com/micro-editor/go-shellquote v0.0.0-20250101105543-feb6c39314f5
 	github.com/micro-editor/micro/v2 => ./third_party/micro
 	github.com/micro-editor/tcell/v2 => ./third_party/tcell

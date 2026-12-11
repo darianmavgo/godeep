@@ -13,17 +13,14 @@ import (
 	"github.com/darianmavgo/mksqlite/converters"
 	"github.com/darianmavgo/mksqlite/converters/common"
 	_ "github.com/darianmavgo/mksqlite/converters/csv"
-	_ "github.com/darianmavgo/mksqlite/converters/ini"
-	_ "github.com/darianmavgo/mksqlite/converters/json"
-	_ "github.com/darianmavgo/mksqlite/converters/toml"
 	_ "github.com/darianmavgo/mksqlite/converters/txt"
-	_ "github.com/darianmavgo/mksqlite/converters/xml"
-	_ "github.com/darianmavgo/mksqlite/converters/yaml"
 	"github.com/darianmavgo/mksqlite/sink"
 	"github.com/ncruces/go-sqlite3"
+
+	"godeep/pkg/settings/doctree"
 )
 
-// Extensions mksqlite projects into tables. Anything else stays text in
+// Extensions projected into tables (doctree, or mksqlite for csv and txt). Anything else stays text in
 // config.files, the way WriteConfig stores it.
 var documentExt = map[string]string{
 	".csv":  "csv",
@@ -48,7 +45,7 @@ var coreTables = map[string]bool{
 var sqlIdent = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // ImportDocument stores data as config file name and, when name's extension
-// is one mksqlite projects, rebuilds that document's tables in the same
+// is one that projects, rebuilds that document's tables in the same
 // transaction. ReadConfig returns data unchanged. A name whose stem would
 // be settings, cache, images, fonts, or document_tables is refused.
 func (s *Store) ImportDocument(ctx context.Context, name string, data []byte) error {
@@ -88,7 +85,7 @@ func importDocument(ctx context.Context, db *sqlite3.Conn, target, name string, 
 	if !project {
 		return dropDocumentTables(ctx, db, name)
 	}
-	conv, err := converters.Open(driver, bytes.NewReader(data), &common.ConversionConfig{TableName: prefix})
+	conv, err := openDocument(driver, data, prefix)
 	if err != nil {
 		return fmt.Errorf("settings: %s: %w", name, err)
 	}
@@ -129,6 +126,17 @@ func importDocument(ctx context.Context, db *sqlite3.Conn, target, name string, 
 		st.Reset()
 	}
 	return st.Err()
+}
+
+// openDocument projects data with doctree for the tree formats (json, yaml,
+// toml, xml, ini) and with mksqlite's own converters for csv and txt.
+func openDocument(driver string, data []byte, prefix string) (common.RowProvider, error) {
+	for _, f := range doctree.Formats {
+		if f == driver {
+			return doctree.Open(driver, data, prefix)
+		}
+	}
+	return converters.Open(driver, bytes.NewReader(data), &common.ConversionConfig{TableName: prefix})
 }
 
 // documentPrefix is doc_ plus the sanitized stem. A stem that is a core

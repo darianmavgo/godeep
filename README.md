@@ -6,7 +6,7 @@
 
 A kernel and operating system written in pure Go, where **Go's concurrency model is the process model**.
 
-What each directory is for: [Project layout](#9-project-layout). The Windows 11 dev station: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md).
+What each directory is for: [Project layout](#9-project-layout). Where godeep runs and how to set up each machine: [Target platforms](#target-platforms).
 
 ## Design goals
 
@@ -28,14 +28,110 @@ What is Go worth as an OS kernel?
 - Can garbage collection clean up files used only by an app that was just uninstalled, or by a goroutine that just died?
 - What else in the Go toolchain can become the OS/kernel toolchain? Can `go install` replace the App Store?
 
+## How far pure Go has gone: GoDeep, GoWide, GoFar
+
+godeep measures itself on three axes:
+
+- **GoDeep:** how far down the stack pure Go reaches.
+- **GoWide:** how many file types it can parse and render.
+- **GoFar:** how many secure protocols it uses to reach other machines.
+
+Status as of **2026-12-10**. Marks follow [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md):
+
+- **✅ Mac:** seen working on a native boot of the M1 Pro.
+- **✅ PD:** seen working on Parallels.
+- **✅ host:** works in hosted godeep.
+- **◐:** built, but not yet seen working on real hardware.
+- **✗ not Go:** this layer is not written in Go.
+
+Dated evidence for each row is in [`docs/Progress.md`](docs/Progress.md).
+
+### GoDeep: down the stack, with Apple Silicon as the hardware layer
+
+Apple Silicon is the primary hardware godeep drives. Parallels (`board/virt`) is the everyday test machine. This list goes from the power button up:
+
+| Layer | What runs there | Go? | Status |
+|---|---|---|---|
+| Boot ROM, iBoot, SEP | Apple's own firmware | ✗ not Go | — |
+| Stage-2 loader | m1n1 on the Mac (`tools/m1n1boot` packs it). On Parallels, UEFI loads `tools/efiboot` (about 500 lines of C) | ✗ not Go | ✅ Mac, ✅ PD |
+| Kernel entry | `rt0_godeep_arm64.s` and `arch/arm64` (Go assembler). EL2 to EL1, relocation, a 4-level MMU, page 0 unmapped (`kernel/pgtable`) | Go + Go asm | ✅ Mac 11-25 |
+| Go runtime as kernel | `GOOS=godeep` fork (`goos-godeep-goarch-arm64`, about 140k lines of runtime). SMP, a 10 ms timeslice, and CPU faults that become panics and kill only their Proc | Go | ✅ Mac (10/10 cores) |
+| Interrupts | AIC (polled every 1 ms on the Mac); GICv3 on Parallels | Go | ✅ Mac (polled); real IRQ/FIQ ◐ |
+| SoC plumbing | RTKit/ASC mailboxes, DART and SART IOMMUs, PMGR power domains, SPMI, I2C, GPIO, SPI, watchdog | Go | ✅ Mac |
+| Storage | ANS2 NVMe (the Apple SSD), GPT, FAT16/32 read/write, ext4, and SQLite on the raw volume | Go | ✅ Mac |
+| Display | DCP/IOMFB at 3456×2234 and 120 Hz, swapping desktop frames. Brightness ◐, vsync not started | Go | ✅ Mac |
+| Input | Internal keyboard (SPI-HID) ✅; trackpad ◐; Bluetooth HID mouse ✅ | Go | ✅ Mac |
+| Radios | PCIe, Broadcom Wi-Fi (`brcmfmac`, WPA2 join, DHCP), Bluetooth BCM4387 | Go | ✅ Mac |
+| Power and sensors | SMC (battery, charger, lid, temperatures, RTC), USB-C port controller, keyboard backlight | Go | ✅ Mac; power-off ◐ |
+| Accelerators | AGX GPU: firmware up ✅, first compute job ◐. ANE, ISP camera, media engines ◐ or not started | Go | partial |
+| Audio, USB, Thunderbolt | MCA/ADMAC audio, DWC3 USB host and gadget, ACIO/USB4 | Go | ◐ |
+| Kernel services | Procs, capabilities, IPC, VFS, window manager, fonts, klog, `godeep.db` settings | Go | ✅ Mac |
+| Userland | Shell (`mvdan/sh`), coreutils, `sshd` and SFTP, the `micro` editor, GoFar, `git` (go-git), and `go build` running inside the kernel ◐ | Go | ✅ Mac / ◐ |
+
+Go's reach now ends at the loader. Every instruction godeep's kernel runs after m1n1 or efiboot hands over is Go or Go assembly: about 35k lines of drivers, 20k of kernel and 5k of `board/applem1`, plus the runtime fork. The remaining non-Go code is what Apple ships (ROM, iBoot, and the firmware running *inside* coprocessors such as DCP, SMC, ANS, AGX and the Wi-Fi and Bluetooth chips) and the two small loaders. Next on this axis:
+
+- real AIC interrupts
+- DCP vsync and brightness
+- AGX compute
+- audio
+- a USB device seen on the Mac
+- a Go replacement for efiboot and the m1n1 hand-off
+
+### GoWide: file types and MIME types, parsed and rendered in Go
+
+| Family | Formats | What godeep does with them |
+|---|---|---|
+| Images | PNG, JPEG, GIF (animated), BMP, TIFF, WebP | Decodes and draws them in GoFar, the `view` builtin and wallpapers. Encodes WebP to store pictures in `godeep.db` |
+| Video (out) | MJPEG | Streams the desktop to a dev station (GoOutside, `debugd`) |
+| Audio | WAV | Shows a waveform in `view`; no audio output yet |
+| Fonts | TrueType/OpenType (`sfnt`), JetBrains Mono Nerd Font, Go fonts, color emoji | Anti-aliased text with a glyph cache, used by the terminal, bar and apps |
+| Web | HTML, CSS (godeep's own tokenizer, selectors and 4-layer box layout), JavaScript (goja), JSON-LD | Renders pages in GoFar |
+| Documents | Markdown (including tables), plain text, PDF | Renders Markdown and text. For PDF it only detects the file and its version; pages are not rendered |
+| Data and config | SQLite (shown as grids), JSON, YAML, TOML, XML, INI, CSV, `.gss` style sheets | Parses them and imports them into `godeep.db` (`ImportDocument`) |
+| Archives | zip, tar, gzip | Reads the embedded GOROOT, GoOutside pushes and disk images |
+| System | Flattened device tree (DTB), Apple device tree (ADT), ELF, GPT (including APFS partition types), FAT, ext4, 9P, protobuf, Git objects and packfiles | Boots, mounts, builds and syncs |
+
+MIME types handled by name include:
+
+- `text/html`, `text/css`, `text/plain`, `text/javascript`, `text/event-stream` (streamed AI replies)
+- `application/json`, `application/ld+json`, `application/javascript`, `application/x-www-form-urlencoded`, `application/octet-stream`, `application/x-git-upload-pack-advertisement`
+- `image/png`, `image/jpeg`, `image/gif`, `image/webp`
+
+Not drawn yet: SVG and MathML (GoFar skips them), PDF pages, video codecs, compressed audio, HEIC, and Office files.
+
+### GoFar: secure protocols to the world outside, from IPC outward
+
+| Distance | Protocol | Implementation | Status |
+|---|---|---|---|
+| Inside one process | Typed channels, pipes, `ipc.Port[Req, Resp]` request/reply services | `kernel/ipc` | ✅ Mac |
+| To native UIs on the same machine | `hostipc`: framed, multiplexed streams with cancel and close, protobuf payloads, over a Unix socket, a Windows named pipe or a socketpair | `pkg/hostipc` (`hostipc.proto`) | ✅ host (macOS, Linux, Windows) |
+| Link layer | Wi-Fi WPA2-PSK. The 4-way handshake runs in the Broadcom firmware's supplicant | `drivers/broadcom/brcmfmac` | ✅ Mac |
+| | Bluetooth: HCI, L2CAP, SDP, ATT/GATT, LE Secure Connections pairing with its crypto in Go, bonds, HID over GATT and HIDP | `net/bluetooth` | ✅ Mac (encrypted HID mouse) |
+| | USB CDC-NCM gadget, a direct cable to a dev station | `drivers/apple/dwc3` | ◐ |
+| IP | TCP/UDP over IPv4 (gVisor netstack; IPv6 not enabled yet), DHCP, DNS, SNTP/NTP, ICMP ping | `net/netstack` | ✅ Mac |
+| Remote shell | SSH server with ed25519 keys, plus SFTP | `apps/sshd` (`x/crypto/ssh`) | ✅ PD, ✅ host; on the Mac the TCP connection arrives, login not yet seen |
+| Web | HTTPS over TLS 1.3 with root CAs built into the image (`x509roots/fallback`); HTTP/1.1 and HTTP/2; Server-Sent Events | GoFar, `pkg/ai` (Claude, Grok, Gemini) | ✅ host |
+| Source control | Git smart HTTP over HTTPS, with a token kept in `godeep.db` | `apps/sh` + go-git | ✅ host (Omarchy) |
+| Mesh VPN | Tailscale (WireGuard + control plane) on godeep's own netstack | `net/tailscale` (`tsnet`) | ◐ (reached the control plane on the Mac; login not finished) |
+| Custom: QUIC | **GoOutside / GoShare**: peer discovery beacons; log, screenshot and goroutine-stack streaming; remote desktop with input sent back; file push. Transports, in order of preference: `usb-quic`, `tailscale-quic`, `lan-quic`, then HTTPS fallback | `pkg/gooutside` (`quic-go`) | ✅ Mac (answered a dev station on the LAN, 12-09) |
+| Custom: dev | `logrecv` network debugger, `clipd` clipboard bridge, 9P host file share | `tools/logrecv`, `tools/clipd`, `drivers/virtio/p9` | ✅ PD, ✅ host |
+
+Next on this axis:
+
+- SSH login on the Mac
+- a finished Tailscale login
+- the USB-C QUIC link
+- HTTP/3 in GoFar (quic-go is already in the image)
+- encrypted, authenticated GoShare peers outside a single LAN
+
 ## Tools built along the way
 
 | # | Tool | Status | Notes |
 |---|---|---|---|
 | 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/os/gofar.md`) |
-| 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, GoOutside inside `godeep-hosted`). Windows install: [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
-| 3 | **Go 1.27 toolchain inside godeep** | not tested | Compiles Go code on godeep itself (`docs/tooling/GoToolchain.md`) |
-| 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo. On this Mac as of 2026-12-09: all 10 cores, the SSD, SMC reads, Wi-Fi with DHCP, Bluetooth, and the desktop through DCP. Interrupts are still polled; brightness, audio, USB devices, and GPU compute are not confirmed. Apple publishes little, so this is mostly Asahi Linux drivers plus occasional XNU research (`docs/mac/NativeMac.md`) |
+| 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, and GoOutside in the hosted `godeep`). Per-platform installs: [Target platforms](#target-platforms) |
+| 3 | **Go 1.27 toolchain inside godeep** | host-tested only | `go build` runs compile, asm and link in the kernel as child Procs; not yet run on Parallels or the Mac (`docs/tooling/GoToolchain.md`) |
+| 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo; status layer by layer is [GoDeep](#godeep-down-the-stack-with-apple-silicon-as-the-hardware-layer) above. Apple publishes little, so this is mostly Asahi Linux drivers plus occasional XNU research (`docs/mac/NativeMac.md`) |
 | 5 | **Parallels drivers** | working | Parallels is the primary VM host and expects its own set of devices. QEMU was dropped on 2026-11-28 after Parallels quickly gave better results (`docs/parallels/Parallels.md`) |
 | 6 | **Filesystem** | working | FAT16/32 read/write, ext4 read (write: limited), RAM, 9P; SQLite databases on any writable volume (`pkg/sqlvfs`, `selftest SQLite`) |
 
@@ -54,7 +150,7 @@ In a normal OS, a process is an address space plus threads. The kernel switches 
 
 It runs in two ways:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`):** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with SMP and no OS underneath:
-  - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make hot`).
+  - **arm64 on Parallels Desktop (`board/virt`, default)** — the Mac's cores minus two via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make hot`).
   - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`).
 - **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make macapp`, `make test`).
 
@@ -147,69 +243,30 @@ To get out: type `halt` inside godeep (it stops every process and powers the VM 
 
 ## 3. Tour the shell
 
-Type `help`:
-
-```
-godeep$ help
-BUILTIN   DESCRIPTION
-cat       cat VOLUME:PATH...: print files (e.g. cat nvme0p2:/hello.txt)
-cp        cp VOLUME:FROM VOLUME:TO: copy a file (to a writable volume)
-date      wall-clock time
-df        volumes: ram, disks and partitions with a filesystem
-dmastat   DMA memory usage
-dmesg     dmesg [-f]: the kernel log (-f: follow it until ^C)
-evtest    evtest [SECONDS]: input devices and their events (^C stops)
-exit      exit this shell (init starts a new one)
-get       get http[s]://HOST/PATH: fetch a URL, print the body
-halt      power off
-help      list commands
-host      host NAME: look a name up (DNS)
-ifconfig  network interface: address, MAC, traffic
-irqlat    irqlat [N]: measure interrupt-to-goroutine latency
-irqstat   interrupt lines and counts
-kbd       kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)
-kill      kill PID...: cancel processes
-ls        ls VOLUME:PATH: list a directory (e.g. ls nvme0p1:/, ls ram:/)
-lsblk     disks, partitions and their filesystems
-lsdev     lsdev [NAME...]: devices (or those whose name starts with NAME), drivers, state
-mem       memory and scheduler stats
-mkdir     mkdir VOLUME:PATH...: make directories (on a writable volume)
-mount9p   mount9p HOST:PORT NAME: mount a 9P2000.L TCP share (e.g. tools/ninepd)
-mv        mv VOLUME:FROM VOLUME:TO: rename in a writable volume
-pprof     pprof NAME [1|2]: runtime profile (goroutine, heap, allocs, ...)
-ps        ps [-g] [PID]: processes, or goroutines with -g
-reboot    reset the machine (needs a reboot device, e.g. a watchdog)
-rm        rm VOLUME:PATH...: remove files or empty directories (on a writable volume)
-umount    umount NAME: unmount a mounted volume
-uptime    time since boot
-write     write VOLUME:PATH TEXT...: write a line to a file (on a writable volume)
-
-PROGRAM   USAGE
-countdown countdown [N]: count down from N using two goroutines
-echo      echo ARGS...
-leak      leak: start a goroutine that ignores kill (cooperative-kill demo)
-pingpong  pingpong [N]: two goroutines pass a ball over a channel
-sleep     sleep SECONDS
-workers   workers [N]: N goroutines doing periodic work until killed
-```
+Type `help`. It lists every builtin and program in the image, about a hundred of them:
 
 - **Builtins** run inside the shell.
 - **Programs** run as new processes.
 
-The listing above is the early tour. `help` on a current build also includes, among others:
+A few to start with:
 
 | Command | What it does |
 |---|---|
-| `git` | Pure-Go git (go-git) on godeep volumes (`ram:`, `GODEEPDATA:`, `host:`) and over HTTPS |
+| `ps`, `kill`, `jobs`, `top` | Processes and their goroutines (sections 4 and 5) |
+| `lsdev`, `irqstat`, `dmesg` | Devices and their drivers, interrupt counts, the kernel log |
+| `ls`, `cat`, `cp`, `df`, `lsblk` | Files as `VOLUME:PATH` (`ram:`, `GODEEPDATA:`, `host:`), volumes and disks |
+| `ifconfig`, `wifi`, `bt`, `ping`, `get`, `ssh` | The network, Wi-Fi, Bluetooth and HTTPS |
+| `git` | Pure-Go git (go-git) on godeep volumes and over HTTPS |
 | `claude` | One Claude Messages API call. Credentials live in `godeep.db` (`claude auth`) |
 | `tailscale` | A Tailscale node (`tsnet`) on godeep's own netstack. State on `GODEEPDATA:`, settings in `godeep.db` |
 | `goshare` | File sharing over GoOutside, on the LAN and over Tailscale |
 | `slot` | A/B boot slots on the `BOOTGODEEP1` volume (`slot status`, `slot install`, `slot switch`) |
 | `dcp` | The Mac display coprocessor: modes, swaps, brightness |
-| `notes` | Notes kept in `godeep.db` |
-| `settings`, `setenv` | The SQLite database, and environment variables saved in it |
+| `notes`, `doc` | Notes and documents kept in `godeep.db` |
+| `settings`, `setenv`, `secrets` | The SQLite database, environment variables and API keys saved in it |
 | `desktop -g 1` | Opens the Gio demo (Cmd+D). The desktop starts empty: `-n N` opens N terminals, `-a 1` the workspace apps |
 | `focus` | Site blocker. The lists and the timer are in `godeep.db` |
+| `countdown`, `pingpong`, `workers`, `leak` | Small demo programs used in this tutorial |
 
 Try a few:
 
@@ -225,13 +282,6 @@ ping 2
   pong 2
 godeep$ uptime
 up 41.3s
-godeep$ mem
-heap in use        552.0 KiB
-heap objects       506
-total from system  4.9 MiB
-GC cycles          0
-goroutines         9
-GOMAXPROCS         1
 ```
 
 `pingpong` is two goroutines in one process, handing a counter back and forth over channels. That's IPC in godeep: no pipes or sockets, just channels.
@@ -301,19 +351,7 @@ Look at PID 0:
 
 Drivers in godeep are just goroutines.
 
-Device drivers go one step further: each one is a **process**. `devmgr` starts one `drv/<name>` per device once its dependencies are ready, and restarts it if it crashes. Try:
-
-```
-godeep$ lsdev
-DEVICE  COMPATIBLE              STATE  PID  RESTARTS  IRQ  REG        INFO
-gpio0   arm,pl061               ready  4    0         39   0x9030000
-ptimer  arm,armv8-ptimer-probe  ready  7    0         30   -
-rtc     arm,pl031               ready  5    0         34   0x9010000  2026-11-25T21:12:41Z
-virtio  virtio,mmio-bus         ready  -    0         -    0xa000000  no devices attached
-godeep$ irqlat 200
-timer deadline -> driver goroutine, 200 samples:
-  min 96.291µs  median 319.708µs  avg 333.972µs  p99 933.791µs  max 1.233208ms
-```
+Device drivers go one step further: each one is a **process**. `devmgr` starts one `drv/<name>` per device once its dependencies are ready, and restarts it if it crashes. `lsdev` lists every device with its driver's state, PID, restart count, interrupt line and registers, and `irqlat 200` measures how long a timer interrupt takes to reach the driver's goroutine.
 
 `irqstat` shows interrupt counts, and `dmastat` shows the DMA memory region. The design is in `docs/os/DriverModel.md`.
 
@@ -489,7 +527,7 @@ Rules for program code:
 - Take `ctx` seriously: every blocking `select` needs a `case <-ctx.Done()`.
 - Use `p.Go`, not `go`.
 - Write output to `p.Stdout`.
-- Don't busy-loop without blocking. The VM has one CPU, so a goroutine that never blocks or calls into the runtime can starve the others, and it keeps your Mac's core at 100%.
+- Don't busy-loop without blocking. A loop that never blocks is preempted only at the end of its 10 ms timeslice, so it still delays timers on its core, and it keeps one of your Mac's cores at 100%.
 
 ---
 
@@ -498,11 +536,11 @@ Rules for program code:
 ### Boot sequence (bare metal, arm64)
 
 ```
-Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64/godeep-virt.img with DTB in x0, jumps to entry_arm64.s
+Parallels UEFI → tools/efiboot loads bin/godeep-arm64/godeep-virt.img, jumps to it with the DTB in x0
   → board/virt entry_arm64.s: self-relocation, optional EL2→EL1 drop, DTB copy, early identity map
   → board/virt Hwinit0 (kernel/pgtable): 4-level 48-bit page tables
   → godeep runtime start (arch/arm64) → board/virt Hwinit1: caches, generic timer, PL011 UART,
-                                 GICv3 + timer-based idle, DMA region, ramfb, PSCI power-off
+                                 GICv3 + timer-based idle, DMA region, PSCI power-off
   → cmd/godeep/main.go: main()
       → virt.Board()           builds dev.Nodes from FDT, starts console goroutine
       → kernel.Boot()
@@ -520,24 +558,24 @@ Parallels (`board/virt`) (HVF) → loads bin/godeep-arm64/godeep-virt.img with D
 
 | Runtime hook | What `board/virt` provides |
 |---|---|
-| `RamStart`, `RamSize` | Go heap at `0x40000000`, 3.5 GB (top 512 MB of `-m 4G` at `0x1_2000_0000` is the DMA region) |
+| `RamStart`, `RamSize` | Go heap at `0x40000000`: 3.25 GB by default, grown from the device tree's `/memory` when the VM has more RAM. The executable pool, the DMA region and the console record sit above the heap |
 | `Hwinit0` | 4-level 48-bit page tables (`kernel/pgtable`) |
 | `Hwinit1` | enables caches, the generic timer, the PL011 UART, the GIC and the idle hook |
 | `Nanotime` | reads the arm64 generic timer |
-| `Printk` | sends runtime output (`println`, panics) to the UART (and `ramfb` when present) |
-| `InitRNG`, `GetRandomData` | AES-CTR DRBG; seeded from boot counter early, then mixed with 64 bytes of host entropy once `drivers/virtio/rng` starts (`lsdev rng0`) |
+| `Printk` | sends runtime output (`println`, panics) to the UART |
+| `InitRNG`, `GetRandomData` | AES-CTR DRBG; seeded from the boot counter, then mixed with `/chosen/rng-seed` and CPU jitter before any driver starts |
 | `Exit` | PSCI `SYSTEM_OFF`, which is why `halt` closes Parallels |
 
 Two details are worth knowing:
 
 - **Idle sleeps instead of spinning.** When every goroutine is blocked, the Go runtime calls the board's idle hook with the next timer deadline. godeep arms the CPU's virtual timer for that deadline and executes `WFI` (wait for interrupt). Under HVF, Parallels puts the virtual CPU to sleep until the timer fires. An idle godeep VM uses about 1.5–2% of one Mac core; without this it used 100%.
-- **Entropy at boot.** Before `drivers/virtio/rng` initializes, the DRBG is seeded only from the boot-time counter. On Parallels `virt`, `virtio-rng-device` mixes real host entropy shortly after boot (`lsdev rng0` reports `seeded crypto/rand`). On `board/applem1`, hardware entropy isn't wired yet.
+- **Entropy at boot.** Only the runtime's earliest randomness (map seeds) comes from the boot-time counter alone. Before any driver or `sshd` starts, the board mixes in the device tree's `/chosen/rng-seed` (on Parallels, 64 bytes `tools/efiboot/mkdtb` takes from the Mac's `crypto/rand`; on the Mac, the seeds m1n1 passes on from iBoot) and CPU jitter (`kernel/entropy`). A virtio-rng device adds more where a VM has one; Parallels has none.
 
 ### A keystroke's journey
 
 ```
 you press 'p'
-  → Parallels puts the byte in the virtual PL011 serial port (COM1 on amd64)
+  → Parallels puts the byte in the virtual PL011 serial port (bin/parallels/serial.sock)
   → uart0 goroutine (polls every 5 ms) reads it → sends on a channel
   → tty goroutine receives it, echoes 'p', adds it to the current line
   → Enter: tty sends the finished line on another channel
@@ -556,7 +594,7 @@ Every arrow after the hardware is a Go channel. That's the "concurrency layer": 
 | `apps/sh/` | the shell and its builtins (`ps.go` is the `ps` command) |
 | `apps/initd/` | PID 1 |
 | `board/virt/` | arm64 board: RAM layout, PL011 serial driver, timer, idle, RNG, power-off |
-| `board/hosted/console.go` | the same interface on top of macOS stdin/stdout |
+| `board/hosted/console.go` | the same interface on top of the host's stdin/stdout |
 
 ---
 
@@ -573,7 +611,7 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`assets/`](#assets) | Logo, icons, and the desktop key-bindings database |
 | `bin/` | Gitignored build output: hosted binaries, kernel images, VM logs |
 | [`board/`](#board) | The only platform-specific code, selected with build tags |
-| [`cmd/`](#cmd) | `main` packages: the two kernels, the build tool, and two host GUIs |
+| [`cmd/`](#cmd) | `main` packages: the kernel (bare metal and hosted), the iOS core, the build tool, and two host GUIs |
 | [`docs/`](#docs) | Design, status, and bring-up notes. Index: [`docs/README.md`](docs/README.md) |
 | [`drivers/`](#drivers) | Portable device drivers. A board registers the ones its machine has |
 | [`fs/`](#fs) | Filesystems as `io/fs.FS` |
@@ -587,7 +625,8 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`tests/`](#tests) | Real-machine checks. One directory and build tag per target |
 | [`third_party/`](#third_party) | The vendored `micro` editor and its `tcell` terminal library |
 | [`tools/`](#tools) | Host programs and scripts the Makefile and `godev` call |
-| [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and `godeep-hosted` (GoOutside) |
+| `mac-app/`, `windows-app/`, `linux-app/`, `ios-app/` | Native UIs that only render what godeep publishes (skill `one-app`). Per platform: [Target platforms](#target-platforms) |
+| [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and the hosted `godeep` (GoOutside) |
 | [`.agents/`, `.claude/`](#repo-metadata) | Skills for agents working in this repo (`no-fakes`, `look`) |
 
 ### `apps/`
@@ -599,11 +638,14 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `coreutils/` | Demo programs and text filters (`crash`, `burn`, `grep`, `wc`, `head`, `tail`, `sort`, `yes`) |
 | `edit/` | Nano-like full-screen editor. The shell feeds it keys and draws `Screen()` |
 | `gocmd/` | The `go` command inside godeep, over a packed GOROOT (`docs/tooling/GoToolchain.md`) |
-| `gofar/` | Pure-Go web browser: the text UI that ships, and the `engine/` renderer still being built (`docs/os/gofar.md`) |
+| `doc/` | Table-backed document editor in a Gio window |
+| `focus/` | Site blocker; lists and timer in `godeep.db` |
+| `gofar/` | Pure-Go web browser: a desktop window with tabs and the Banquet bar, the `engine/` HTML/CSS layout, goja JavaScript, and an HTTP cache in `godeep.db` (`docs/os/gofar.md`) |
 | `gotable/` | GoTable, the SQLite browser. The Gio window is the host program `cmd/gotable`; inside the kernel the command tells you to use the `sqlite` builtin |
 | `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
 | `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
 | `less/` | Terminal pager. The shell feeds it bytes and draws `Screen()` |
+| `notes/` | Notes kept in `godeep.db` |
 | `sh/` | The shell, its builtins, and the desktop |
 | `sshd/` | SSH server and SFTP v3 (`docs/os/SSHServer.md`) |
 
@@ -633,8 +675,8 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 
 | Directory | Purpose |
 |---|---|
-| `godeep/` | Bare-metal entry (`GOOS=godeep GOARCH=arm64`). Picks `board/virt` or `board/applem1` |
-| `godeep-hosted/` | Host entry |
+| `godeep/` | The one entry point. `main.go` is bare metal (`GOOS=godeep GOARCH=arm64`, picks `board/virt` or `board/applem1`); `main_hosted.go` is the hosted build, `bin/<os>-<arch>/godeep` |
+| `godeep-ios/` | godeep as a C archive for the iOS app (`GoDeepCore.xcframework`) |
 | `godev/` | Every build and dev command. `make X` runs `go run ./cmd/godev X` |
 | `gofar/` | Host launcher for the browser window |
 | `gotable/` | Host launcher for GoTable, the SQLite window |
@@ -646,13 +688,14 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `mac/` | This Mac: status, hardware, boot, Wi-Fi, GPU, the dev-station slots, and GoDeep.app in the menu bar ([`TargetMacUI.md`](docs/mac/TargetMacUI.md), `mac-app/`) |
 | `os/` | The portable OS: layout, drivers, shell, desktop, settings, SSH |
 | `parallels/` | The GoDeep VM: hardware coverage and the day-to-day runbook |
-| `windows/` | Windows 11 as a dev station ([`TargetWindows.md`](docs/windows/TargetWindows.md)) |
+| `windows/` | Windows 11 ([`TargetWindows.md`](docs/windows/TargetWindows.md)) |
+| `ios/` | The iOS app ([`TargetiOS.md`](docs/ios/TargetiOS.md)) |
 | `linux/` | godeep in the background on Omarchy with a native window ([`TargetOmarchy.md`](docs/linux/TargetOmarchy.md), `linux-app/`) |
 | `research/` | Background assessments (gVisor, TinyGo, XNU, firmware) |
 | `tooling/` | `bin/` layout, the in-kernel Go toolchain, and debuggers |
 | `todo/` | Scratch notes that are not status docs |
 
-`Testing.md` says which packages run on the host, in Parallels, on Omarchy, and on the Mac. `progress.db` is the progress table, one row per driver and capability (`godev progress set`; view: `Progress.md`); `TargetMyMacProgress.log` is the old log, frozen 2026-12-09. `index.html` is the download page. `USBNetworking.md` is the 2026-12-03 USB-C session from a Windows PC.
+`Testing.md` says which packages run on the host, in Parallels, on Omarchy, and on the Mac. `progress.db` is the progress table, one row per driver and capability (`godev progress set`; view: `Progress.md`); `TargetMyMacProgress.log` is the old log, frozen 2026-12-09. `index.html` is the download page.
 
 ### `drivers/`
 
@@ -741,7 +784,7 @@ Boot and the long-running services live in this package itself: autorun, configu
 | `bootslot/` | The Mac's A/B boot-slot ring (`slot-a` / `slot-b`, plus `latest` and `stable`) |
 | `gdl/` | Desktop chrome as documents in `godeep.db` (the bar, tray, menus), rasterized on the CPU |
 | `gioapp/` | A Gio UI inside a desktop window, drawn on the CPU (`third_party/gioui` `cpurender`) |
-| `gooutside/` | GoOutside, the QUIC peer protocol: remote shell, logs, screen frames, and file push. The kernel serves it; `godeep-hosted gooutside` is the client. GoShare is the file-sharing side (`docs/os/GoOutside.md`) |
+| `gooutside/` | GoOutside, the QUIC peer protocol: remote shell, logs, screen frames, and file push. The kernel serves it; the hosted `godeep gooutside` is the client. GoShare is the file-sharing side (`docs/os/GoOutside.md`) |
 | `hostipc/` | Protobuf control plane for the native UI apps (macOS, Windows, Linux, iOS) |
 | `settings/` | The one SQLite database kept across boots (`GODEEPDATA:godeep/godeep.db`) |
 | `sqlraw/` | SQLite laid out on a raw partition |
@@ -778,12 +821,13 @@ Boot and the long-running services live in this package itself: autorun, configu
 
 ### `tools/`
 
-Host-side programs and scripts. Windows PowerShell wrappers are listed in [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md).
+Host-side programs and scripts. Platform-specific scripts are listed in each platform's doc ([Target platforms](#target-platforms)).
 
 | Directory | Purpose |
 |---|---|
 | `agxlayout/` | Turns Asahi's AGX firmware structs into Go tables for `drivers/apple/agx` |
 | `btbond/` | Copies a BlueZ Bluetooth bond into `godeep.db` |
+| `capability3d/` | Data for the 3D capability view |
 | `clipd/` | macOS clipboard bridge for the Parallels VM (`pbcopy` / `pbpaste` on `:5641`) |
 | `efiboot/` | UEFI loader that boots the arm64 Image in Parallels, plus the device tree it loads |
 | `fsckpart/` | Runs the host's `e2fsck` or `fsck_msdos` on one partition of a disk image |
@@ -804,16 +848,17 @@ Host-side programs and scripts. Windows PowerShell wrappers are listed in [`docs
 | `parallels/` | The GoDeep VM configuration Parallels imports |
 | `pdlook/` | Screenshots the VM desktop and writes a visual bug report |
 | `pngpix/` | Prints pixel colors from a PNG, for screenshot checks |
+| `uictl/` | Drives the native UIs from the command line |
 | `wifinet/` | Saves a NetworkManager Wi-Fi network into `godeep.db` |
 
-Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `progress-log.sh`, `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
+Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `air-parallels.sh` (`make hot`), `progress-log.sh` (the hook's check that the frozen log is unedited), `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
 
 ### Repo metadata
 
 | Directory | Purpose |
 |---|---|
-| `.github/workflows/` | `release-debug-apps.yml` publishes `logrecv` and `godeep-hosted` (including the Windows `.exe` files). GoOutside is `godeep-hosted gooutside`. `gooutside-release.yml` publishes `godeep-hosted` on a `gooutside-v*` tag |
-| `.agents/skills/`, `.claude/skills/` | Agent skills. `no-fakes` is the ban on fake hardware. `look` is how to read the Parallels desktop |
+| `.github/workflows/` | `release-debug-apps.yml` publishes `logrecv` and the hosted kernel for macOS, Linux and Windows. `gooutside-release.yml` publishes the hosted kernel on a `gooutside-v*` tag |
+| `.agents/skills/`, `.claude/skills/` | Agent skills. `no-fakes` is the ban on fake hardware. `look` is how to read the Parallels desktop. `one-app` is the one-app, one-name, one-database rule |
 
 ### Make targets
 
@@ -822,7 +867,7 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
 | `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/darwin-arm64/GoDeep.app` with the godeep icon |
 | `make logo` | regenerate every logo/icon from `godeep_logo.png` (`tools/mklogo` → `assets/logo/`, the desktop bar, the website, `logrecv`) |
-| `make everywhere64` | build `godeep-hosted` for every 64-bit GOOS/GOARCH Go supports (`bin/<os>-<arch>/`), plus both bare-metal images (`docs/tooling/BinBuilds.md`) |
+| `make everywhere64` | build the hosted `godeep` for every 64-bit GOOS/GOARCH Go supports (`bin/<os>-<arch>/`), plus both bare-metal images (`docs/tooling/BinBuilds.md`) |
 | `make kernel` | build `bin/godeep-arm64/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot the GoDeep VM in Parallels and take a visual check (`LOOK=0` skips it; `BOOTARGS=...` for kernel arguments) |
@@ -830,7 +875,7 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 | `make check` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
 | `make native` | host tests + Mac image + install to the Mac's godeep ESP (`SAFE=1` safe mode, `DRY=1` to preview) |
 | `make install` | install the existing Mac image without re-running tests |
-| `make keys` | generate/copy dev SSH keys into `apps/sshd/keys/` (gitignored) |
+| `make keys` | dev SSH keys, kept in `godeep.db` (`dev.ssh`) and written out to `bin/ssh/` and `apps/sshd/keys/` (gitignored) |
 | `make ssh` | SSH into godeep: the macapp build if it's running, else the Parallels VM (supports `CMD='...'`) |
 | `make clean` | delete `bin/` |
 
@@ -851,17 +896,11 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 
 ## 11. Roadmap
 
-Status as of **2026-12-09**. Per-driver dates are in [`docs/Progress.md`](docs/Progress.md). What a native boot has actually shown is in [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md).
+Status as of **2026-12-10**. Per-driver dates are in [`docs/Progress.md`](docs/Progress.md). What a native boot has actually shown is in [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md). Layer-by-layer status is in [GoDeep, GoWide, GoFar](#how-far-pure-go-has-gone-godeep-gowide-gofar).
 
-- **Parallels (`board/virt`):** the daily environment. Boots on all of the VM's cores; virtio-gpu desktop, network, ssh/SFTP, USB, 9P host share, sound. The VM still has no data disk attached.
-- **This Mac (`board/applem1`):** a normal boot reaches the shell and the desktop. Seen on the hardware: all 10 cores, the internal keyboard, the SSD (`GODEEPDATA`, SQLite, the kernel log), SMC battery, lid and temperatures, Wi-Fi with DHCP, Bluetooth firmware and an encrypted mouse, and the desktop drawn through DCP (2026-12-08, 392 frames). On 2026-12-09 GoOutside and GoShare answered a Windows 11 dev station on the LAN. Still open: real AIC interrupts, `halt` powering the machine off, DCP brightness and vsync, audio, a USB device actually plugged in, AGX past firmware boot, and a finished Tailscale login (that attempt reached the control plane; the wall-clock fix is staged and needs a reboot).
-- **The OS, 2026-12-08 and 2026-12-09.** Built and host-tested. Not all of it has been on a screen yet:
-  - Boot splash (logo and a progress bar) and a 32 MB console tape saved as `godeep/console.txt`.
-  - Desktop style, wallpapers and the terminal font live in `godeep.db` (WebP pictures, JetBrains Mono Nerd Font). The top bar uses that font.
-  - Gio apps drawn on the CPU (`pkg/gioapp`). A native boot opens the demo; Esc closes it, Cmd+D opens it again.
-  - Pure-Go `git` on godeep's volumes. `Documents:` is `GODEEPDATA:/Documents`. A first boot seeds `HOME`, `EDITOR` and the XDG paths into `godeep.db`.
-  - Tailscale (`tsnet`) and GoShare on the same netstack as the LAN. A/B boot slots (`slot`, on `BOOTGODEEP1`).
-  - `pkg/ai`: Claude, Grok and Antigravity/Gemini over HTTPS, with credentials in `godeep.db`. The shell command that calls one today is `claude`.
+- **Parallels (`board/virt`):** the daily environment. Boots on all of the VM's cores; virtio-gpu desktop that follows the window size, network, ssh/SFTP, USB (keyboard, pointer, hubs, mass storage), 9P host share. Open: HDA audio streams (the controller probes, no PCM yet) and an AHCI disk driver.
+- **This Mac (`board/applem1`):** a normal boot reaches the shell and the desktop. Seen on the hardware: all 10 cores, the internal keyboard, the SSD (`GODEEPDATA`, SQLite, the kernel log and console tape), SMC battery, lid and temperatures, the RTC and NTP, Wi-Fi with DHCP, Bluetooth and an encrypted mouse, the desktop drawn through DCP with its style, wallpaper and Nerd Font from `godeep.db`, Gio apps in desktop windows, and GoOutside/GoShare answering a dev station on the LAN. Still open: real AIC interrupts, `halt` powering the machine off, DCP brightness and vsync, the trackpad pointer, audio, a USB device actually plugged in, AGX past firmware boot, an SSH login, and a finished Tailscale login (it reaches the control plane; `tailscale auto` is now run by hand after boot).
+- **The OS:** built and host-tested, not yet seen on a target: `.gss` style sheets, `go build` inside the kernel, GoFar's tabbed window and JavaScript, and the startup-services table in `godeep.db`.
 - **Still open in the OS:** per-process quotas and narrower capability scoping. The original design is [`docs/os/architecture.md`](docs/os/architecture.md).
 
 ---
@@ -869,6 +908,19 @@ Status as of **2026-12-09**. Per-driver dates are in [`docs/Progress.md`](docs/P
 ## 12. Documentation
 
 Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout.md`](docs/os/Layout.md) · Rules & constraints: [`CLAUDE.md`](CLAUDE.md) / [`GEMINI.md`](GEMINI.md) / [`GROK.md`](GROK.md)
+
+### Target platforms
+
+| Target | Start here |
+|---|---|
+| This Mac, bare metal (`board/applem1`) | [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md), hardware in [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md) |
+| Parallels Desktop VM (`board/virt`) | [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) |
+| macOS, hosted, with the menu bar app | [`docs/mac/TargetMacUI.md`](docs/mac/TargetMacUI.md) |
+| Linux (Omarchy), hosted, with a native window | [`docs/linux/TargetOmarchy.md`](docs/linux/TargetOmarchy.md) |
+| Windows 11: dev station, tray app and native UI | [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) |
+| iOS | [`docs/ios/TargetiOS.md`](docs/ios/TargetiOS.md) |
+
+Which tests run on which target: [`docs/Testing.md`](docs/Testing.md).
 
 ### The Mac (native) — `docs/mac/`
 - [`docs/mac/NativeMac.md`](docs/mac/NativeMac.md) — **Start here.** Every native boot so far, subsystem status with evidence, what "complete" means, and the phased plan
@@ -890,9 +942,6 @@ Full index: [`docs/README.md`](docs/README.md) · Package tour: [`docs/os/Layout
 - [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) — **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps
 - [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
 - [`board/virt/CLAUDE.md`](board/virt/CLAUDE.md) — `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints
-
-### Windows 11 (dev station) — `docs/windows/`
-- [`docs/windows/TargetWindows.md`](docs/windows/TargetWindows.md) — **Start here.** Install `logrecv` and `godeep-hosted` (GoOutside), the PowerShell scripts, and the USB-C link to a Mac running godeep
 
 ### Building & tools — `docs/tooling/`
 - [`docs/tooling/BinBuilds.md`](docs/tooling/BinBuilds.md) — `bin/` layout and every host binary

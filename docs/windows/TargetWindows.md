@@ -2,7 +2,7 @@
 
 Windows 11 is a dev station for a Mac running godeep bare metal. From the PC you watch the Mac's screen, read `dmesg` and goroutine stacks, and run commands over QUIC. The same tools also build as ordinary Windows programs (`godeep-hosted`, GoFar).
 
-The boot slots and the cable protocol are [`docs/mac/DevStation.md`](../mac/DevStation.md). The 2026-12-03 USB-C session log is [`docs/USBNetworking.md`](../USBNetworking.md).
+The boot slots and the cable protocol are [`docs/mac/DevStation.md`](../mac/DevStation.md). The 2026-12-03 USB-C session log is [`USBNetworking.md`](USBNetworking.md).
 
 [![Windows 11 Debug App](https://img.shields.io/badge/Windows_11_Debug_App-Download_Page-7aa2f7?style=for-the-badge&logo=windows11&logoColor=white)](https://darianmavgo.github.io/godeep/)
 [![Latest Debug Binaries](https://img.shields.io/badge/Releases-debug--latest-9ece6a?style=for-the-badge&logo=github&logoColor=white)](https://github.com/darianmavgo/godeep/releases/tag/debug-latest)
@@ -84,8 +84,10 @@ What has been run:
 | Piece | State |
 |---|---|
 | `logrecv` and `godeep-hosted` `.exe` builds | Published for `windows/amd64` and `windows/arm64` by `make debug-dist` and the release workflow. GoOutside is `godeep-hosted gooutside` |
-| Hosted godeep (`godeep-hosted.exe`) | Builds for both Windows architectures. It has not been run on Windows |
-| USB-C CDC-NCM from this Mac to a Windows 11 PC | Tried on 2026-12-03. The adapter enumerated, then the link stayed down and no packet moved. Write-up: [`USBNetworking.md`](../USBNetworking.md) |
+| Hosted godeep (`godeep-hosted.exe`) | Builds for both Windows architectures. It has run on Windows under the host IPC checks below |
+| USB-C CDC-NCM from this Mac to a Windows 11 PC | Tried on 2026-12-03. The adapter enumerated, then the link stayed down and no packet moved. Write-up: [`USBNetworking.md`](USBNetworking.md) |
+| Host IPC (`pkg/hostipc`) over the named pipe | The Windows `GoDeep.Checks` suite built and ran on a Windows 11 PC: 80 passed, including `tty.open` |
+| GoOutside and GoShare on the LAN | 2026-12-09: a natively booted Mac answered this Windows 11 dev station over QUIC on the LAN |
 | Boot slots, `target push`, `host:` | The slot mechanics and the hosted-Linux run are in [`DevStation.md`](../mac/DevStation.md) |
 
 ---
