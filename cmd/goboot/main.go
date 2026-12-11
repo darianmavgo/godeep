@@ -12,6 +12,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"fmt"
 
 	"godeep/board/goboot"
@@ -67,19 +68,29 @@ func main() {
 	// This image's own header, where it was loaded: the payloads follow
 	// its footprint (pkg/goboot/image).
 	base := ld.Image - image.ImageOffset
-	hdr, err := image.Parse(goboot.Phys(base, image.ImageOffset))
+	foot := binary.LittleEndian.Uint64(goboot.Phys(base+image.LoadHdrOffset+16, 8))
+	if foot > 64<<20 {
+		foot = image.ImageOffset // nonsense: let Parse report it
+	}
+	hdr, err := image.Parse(goboot.Phys(base, foot))
 	if err != nil {
 		say("image header: %v\n", err)
 	} else {
 		say("image: %s\n  loaded at %#x, payloads at %#x\n", hdr, base, base+hdr.Footprint)
 	}
 
+	pl, err := initPlatform(tree, ba)
+	if err != nil {
+		stop("platform: " + err.Error())
+	}
+	_ = pl
+
 	cur, prev := goboot.BootLog()
 	_ = cur
 	if prev != "" {
 		say("previous GoBoot boot log:\n%s\n", prev)
 	}
-	stop("phase 1 done: GoBoot boots nothing yet (platform init, kboot and chainload are phases 2-5). Hold the power button to turn off.")
+	stop("phase 2 done: platform up; GoBoot boots nothing yet (display, payloads, kboot are phases 3-5). Hold the power button to turn off.")
 }
 
 func say(format string, a ...any) { goboot.Log(fmt.Sprintf(format, a...)) }

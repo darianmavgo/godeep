@@ -196,7 +196,7 @@ Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progr
 | phase | what | state |
 |---|---|---|
 | 1 | entry, boot_args, ADT, EL2/VHE, MMU, console on iBoot's framebuffer, image format, `make goboot`, `goboot info/wrap/rebase` | **built** (bare-metal build passes; host tests: `pkg/goboot/{bootargs,image,machine}`, `tools/goboot`, 50× under the race detector, with fuzzing). Not tested against the real Mac; needs install |
-| 2 | chickens (Icestorm/Firestorm), MCC, PMGR and clocks, tunables, cpufreq, WDT, SPRR/GXF, AIC, SMP spin tables | not started |
+| 2 | chickens (Icestorm/Firestorm), MCC carveouts and cache, PMGR, cpufreq, WDT, SMP (secondaries in m1n1-layout spin tables) | **built** (host tests for the tables and chicken values; register code bare-metal only). SPRR/GXF moved to phase 7; tunables go with their users in phases 3–5 |
 | 3 | display: DCP mode set, logo | not started |
 | 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | not started |
 | 5 | kboot: DTB fixups from the ADT, hand-off to godeep | not started |

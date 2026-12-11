@@ -23,26 +23,26 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 | `src/utils.c`, `utils_asm.S`, `string.c`, `vsprintf.c`, `math/` | libc pieces | Go standard library | — | skip |
 | `src/heapblock.c`, `dlmalloc/`, `rust/src/dlmalloc.rs` | heap | Go runtime GC | — | skip |
 | `src/libfdt/`, `src/devicetree.c` | FDT editing | `kernel/fdt` (`build.go`, `early.go`) | 5 | reuse |
-| `src/adt.c`, `rust/src/adt.rs` | ADT parsing | `kernel/adt` | 1 | reuse |
+| `src/adt.c`, `rust/src/adt.rs` | ADT parsing, reg translation through ranges | `kernel/adt`, `pkg/goboot/adtx` | 1, 2 | done |
 | `src/minilzlib/`, `src/tinf/` | xz, gzip | `compress/gzip`, an xz reader | 4 | reuse (gzip); todo (xz) |
 | `src/ringbuffer.c`, `src/iova.c` | helpers | Go slices / `kernel/dma` | — | skip / reuse |
-| `src/midr.h`, `soc.h`, `cpu_regs.h`, `arm_cpu_regs.h` | register definitions | `board/goboot` constants | 2 | todo |
+| `src/midr.h`, `soc.h`, `cpu_regs.h`, `arm_cpu_regs.h` | register definitions | `pkg/goboot/sysreg`, `pkg/goboot/cpuinit` | 2 | done (registers GoBoot uses) |
 
 ## Platform init (phase 2)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/chickens.c`, `src/chickens/icestorm.c`, `firestorm.c` | per-core init quirks (Icestorm and Firestorm only: t6000) | `board/goboot/chickens*.go` (sysreg writes need asm) | todo |
+| `src/chickens.c`, `src/chickens/icestorm.c`, `firestorm.c` | per-core init quirks (Icestorm and Firestorm only: t6000) | `pkg/goboot/cpuinit` (the program, host-tested against m1n1's values), `pkg/goboot/sysreg` + generated `board/goboot/sysreg_arm64.s` (MRS/MSR jump table) | done |
 | `src/chickens/{avalanche,blizzard,everest,sawtooth,…}.c` | other cores | — | skip |
-| `src/smp.c`, `smp_asm.h` | start secondaries (PMGR CPU start), spin tables, `struct spin_table` | `board/goboot/smp*.go` (layout shared with `board/applem1/smphandoff.go`) | todo |
-| `src/mcc.c` | memory cache controller, carveouts | `pkg/goboot/mcc` + board MMIO | todo |
-| `src/pmgr.c`, `src/clk.c` | power domains, clocks | `drivers/apple/pmgr` | reuse + extend |
+| `src/smp.c`, `smp_asm.h` | start secondaries (PMGR CPU start), spin tables, `struct spin_table` | `pkg/goboot/smp` (ADT table, start registers), `board/goboot/smp.go`, `smp_arm64.s` (reset page, secondary entry, spin loop in assembly) | done (WFE mode only; no IPI path) |
+| `src/mcc.c` | memory cache controller, carveouts | `pkg/goboot/mcc` (t6000: TZ carveouts unmapped via `board/goboot` Remap, cache enable) | done |
+| `src/pmgr.c`, `src/clk.c` | power domains, clocks | `pkg/goboot/pmgr` (ADT devices/ps-regs; `drivers/apple/pmgr` is the FDT-side driver) | done (pmgr); clk skip |
 | `src/tunables.c`, `tunables_static.c` | ADT and static register tunables | `pkg/goboot/tunables` | todo |
-| `src/cpufreq.c` | CPU cluster frequencies | `pkg/goboot/cpufreq` | todo |
-| `src/wdt.c` | watchdog | `drivers/apple/wdt` | reuse |
-| `src/gxf.c`, `gxf_asm.S` | SPRR / guarded levels | `board/goboot/gxf*.{go,s}` | todo |
+| `src/cpufreq.c` | CPU cluster frequencies | `pkg/goboot/cpufreq` (t6000 clusters, t8103 features) | done (fixup for macOS ≤ 13.3 skipped: this Mac runs a newer macOS) |
+| `src/wdt.c` | watchdog | `pkg/goboot/wdt` (ADT addresses) | done |
+| `src/gxf.c`, `gxf_asm.S` | SPRR / guarded levels | `board/goboot` | moved to phase 7 (only the hypervisor needs it) |
 | `src/mitigations.c` | CPU errata | `board/goboot` | todo |
-| `src/aic.c`, `aic_regs.h` | interrupt controller | `drivers/apple/aic` | reuse |
+| `src/aic.c`, `aic_regs.h` | interrupt controller | — | skip until phase 7: GoBoot polls, the kernel inits AIC itself |
 | `src/uart.c`, `uart_regs.h`, `dockchannel_uart.c` | serial | `drivers/apple/uart` | reuse |
 | `src/firmware.c` | iBoot and OS firmware versions | `pkg/goboot/machine` | partial |
 | `src/sep.c` | SEP handshake | `pkg/goboot/sep` | todo |

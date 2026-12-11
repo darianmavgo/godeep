@@ -58,30 +58,78 @@ func hwinit0() {
 	memEnd := physBase + read64(BOOTARGS_COPY+bootargs.OffMemSize)
 	fbBase := read64(BOOTARGS_COPY + bootargs.OffVideo)
 	fbEnd := fbBase + read64(BOOTARGS_COPY+bootargs.OffVideo+16)*read64(BOOTARGS_COPY+bootargs.OffVideo+32)
+	ramStart, _ := runtime.MemRegion()
+	textStart, _ := runtime.TextRegion()
+	check("tables", buildTables(ramStart+tableArena, textStart&^0xfff, memEnd, fbBase, fbEnd, nil))
+	blog("tables up\n")
+}
 
+// buildTables lays out the whole map in [arena, arenaEnd) and switches to
+// it. holes (sorted, page aligned, outside GoBoot's region) stay unmapped.
+// No allocation: hwinit0 calls it before the heap exists.
+func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint64) error {
 	ramStart, ramEnd := runtime.MemRegion()
-	textStart, textEnd := runtime.TextRegion()
+	_, textEnd := runtime.TextRegion()
 	textEnd = (textEnd + 0xfff) &^ 0xfff
-	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
-	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped))
+	pt = pgtable.Builder{Mem: &pm, ArenaNext: arena, ArenaEnd: arenaEnd, Limit: 1 << 41}
+	if err := pt.Add(0, pgtable.NilGuard, pgtable.Unmapped); err != nil {
+		return err
+	}
 	// iBoot's kernelcache, boot_args, the ADT, this image as loaded and its
 	// payloads, the previous stage: all below GoBoot's region.
-	check("below", pt.Add(DRAM_BASE, ramStart, pgtable.NormalNC))
-	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
-	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
-	check("DMA", pt.Add(DMA_BASE, RAM_END, pgtable.NormalNC))
+	if err := addNC(DRAM_BASE, ramStart, holes); err != nil {
+		return err
+	}
+	if err := pt.Add(ramStart, textEnd, pgtable.NormalExec); err != nil {
+		return err
+	}
+	if err := pt.Add(textEnd, ramEnd, pgtable.Normal); err != nil {
+		return err
+	}
+	if err := pt.Add(DMA_BASE, RAM_END, pgtable.NormalNC); err != nil {
+		return err
+	}
 	if memEnd > RAM_END {
-		check("above", pt.Add(RAM_END, memEnd&^0xfff, pgtable.NormalNC))
+		if err := addNC(RAM_END, memEnd&^0xfff, holes); err != nil {
+			return err
+		}
 	}
 	// iBoot's framebuffer sits in a carve-out above mem_size. Non-cacheable
-	// for now (no cleans needed); board/applem1 maps it write-back for speed.
+	// (no cleans needed); board/applem1 maps it write-back for speed.
 	if fbBase != 0 && (fbBase >= memEnd || fbEnd <= DRAM_BASE) {
-		check("framebuffer", pt.Add(fbBase&^0xfff, (fbEnd+0xfff)&^0xfff, pgtable.NormalNC))
+		if err := pt.Add(fbBase&^0xfff, (fbEnd+0xfff)&^0xfff, pgtable.NormalNC); err != nil {
+			return err
+		}
 	}
 	root, err := pt.Build()
-	check("build", err)
+	if err != nil {
+		return err
+	}
 	mmu_switch(root)
-	blog("tables up\n")
+	return nil
+}
+
+// addNC maps [lo, hi) Normal-NC except the holes in it.
+func addNC(lo, hi uint64, holes [][2]uint64) error {
+	for _, h := range holes {
+		hs, he := h[0]&^0xfff, (h[1]+0xfff)&^0xfff
+		if he <= lo || hs >= hi {
+			continue
+		}
+		if hs > lo {
+			if err := pt.Add(lo, hs, pgtable.NormalNC); err != nil {
+				return err
+			}
+		}
+		if err := pt.Add(max(hs, lo), min(he, hi), pgtable.Unmapped); err != nil {
+			return err
+		}
+		lo = min(he, hi)
+	}
+	if lo < hi {
+		return pt.Add(lo, hi, pgtable.NormalNC)
+	}
+	return nil
 }
 
 // Init (Hwinit1): vectors, caches, timers. Exit parks: there's nothing to

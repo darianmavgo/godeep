@@ -50,3 +50,8 @@ TEXT ·park(SB),NOSPLIT|NOFRAME,$0
 loop:
 	WFE
 	B	loop
+
+// func dsb()
+TEXT ·dsb(SB),NOSPLIT,$0
+	DSB	$15
+	RET
