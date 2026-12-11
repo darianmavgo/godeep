@@ -41,6 +41,7 @@ make slots                      # what each slot holds (slot-a, slot-b, latest, 
 make slot SLOT=a|b|latest|stable # switch slot (no build)      [REBOOT=1] [DEFAULT=godeep]
 make promote                    # latest's kernel -> stable slot (keeps godeep/stable.prev.bin)
 make native DEFAULT=godeep      # godeep becomes the default boot, so its own reboot returns to godeep
+make boot                       # reboot into the godeep already installed (macOS or Omarchy; next boot only)
 ```
 
 `tools/omarchy/native.sh` does the work (`-k`, `-S`, `-P`, `-l`, `-d`/`-D`); `tools/m1n1boot -boot SPEC` builds the latest `boot.bin` and `-dtb apple,j316s` extracts this Mac's device tree from Omarchy's `boot.bin`.

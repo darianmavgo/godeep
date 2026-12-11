@@ -53,6 +53,7 @@ make native install    # same as make native (single install, no confirmations)
 make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native installs latest (STABLE=1: stable)
 make slot SLOT=stable  # switch slots from Omarchy (make promote: latest -> stable); docs/mac/DevStation.md
+make boot              # reboot this Mac into the installed godeep, next boot only (macOS: bless, asks an owner password; Omarchy: tools/omarchy/bootgodeep.sh); DEFAULT=godeep, NOREBOOT=1, NOW=1
 make push              # from a dev station: build, push into the Mac's latest slot over USB-C (GoOutside), reboot it
 make keys              # dev SSH keys, kept in godeep.db (dev.ssh), written out to bin/ssh and apps/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)

@@ -137,7 +137,17 @@ func installNative(r *Run, debug bool) error {
 	if r.On("DRY") {
 		args = append(args, "--dry-run")
 	}
-	return r.Cmd([]string{"BOOTARGS=" + strings.Join(words, " ")}, "tools/godeep-partition.sh", args...)
+	if err := r.Cmd([]string{"BOOTARGS=" + strings.Join(words, " ")}, "tools/godeep-partition.sh", args...); err != nil {
+		return err
+	}
+	// REBOOT and DEFAULT=godeep, as native.sh does them on Omarchy.
+	if r.On("REBOOT") || r.V("DEFAULT") == "godeep" {
+		if !r.On("REBOOT") {
+			r = r.With("NOREBOOT", "1")
+		}
+		return bootGodeep(r)
+	}
+	return nil
 }
 
 // installNativeSelfHosted runs on GOOS=godeep itself: it builds into the opposite
