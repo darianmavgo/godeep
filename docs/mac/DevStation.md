@@ -48,7 +48,7 @@ make boot                       # reboot into the godeep already installed (macO
 
 **If the latest slot doesn't boot:** when m1n1 can't load the files, it waits on USB-C as its proxy instead of booting, and the screen shows m1n1's text. Hold the power button, pick Omarchy, then `make slot SLOT=stable`. If godeep itself crashes or hangs, the watchdog reboots the default volume. If that's godeep (`DEFAULT=godeep`), the bad latest kernel runs again; the picker is the way out.
 
-**GoBoot** ([`cmd/goboot/README.md`](../../cmd/goboot/README.md)) is m1n1 ported to Go, with the same payload format and `AURALOAD` header. `godeep goboot rebase` swaps it in for m1n1 in any slot's loader, keeping the payloads. Phase 1 is built and not installed.
+**GoBoot** ([`cmd/goboot/README.md`](../../cmd/goboot/README.md)) is m1n1 ported to Go, with the same payload format and `AURALOAD` header. `godeep goboot rebase` swaps it in for m1n1 in any slot's loader, keeping the payloads. All 8 phases are built as far as they can be without the Mac; it is not installed. Try it as stage 2 first (README, step A).
 
 ## The dev station
 

@@ -2,7 +2,7 @@
 
 GoBoot is [m1n1](https://github.com/AsahiLinux/m1n1) ported to Go. m1n1 is the Asahi Linux boot loader that sits between Apple's iBoot and the OS. GoBoot runs on godeep's own `GOOS=godeep` runtime and targets one machine: this MacBook Pro (14-inch, M1 Pro, `t6000`, `J316sAP`).
 
-**Status (2026-12-11): phase 1 of 8 is built. GoBoot is not installed and has never run on the Mac.** It boots nothing yet: it decodes boot_args and the ADT, draws on iBoot's framebuffer and halts. Everything below about running it is "not tested against the real Mac; needs install". The [status table](#status) is the one to trust.
+**Status (2026-12-11): all 8 phases are built as far as they can be without the Mac. GoBoot is not installed and has never run on the Mac.** As code, it can boot godeep (`boot=` or an embedded kernel) and chainload another stage (`chainload=`). The proxy has no USB transport yet, and the hypervisor can't run a guest yet. Everything below about running it is "not tested against the real Mac; needs install". The [status table](#status) is the one to trust.
 
 ## Contents
 
@@ -66,7 +66,7 @@ GoBoot raw image: entry 0x800, footprint 0x31c000 (payloads start there), flags 
 
 | offset | contents |
 |---|---|
-| `0x0000` | reset page, 16 slots of `0x80`. iBoot locks the secondary cores' RVBAR to the image's load address, so a core that starts or resets begins here. Phase 1 parks them (`wfe; b .`); phase 2 puts the spin-table code here |
+| `0x0000` | reset page, 16 slots of `0x80` that park a core (`wfe; b .`). A core that resets before GoBoot sets its RVBAR lands here. GoBoot points every core's RVBAR at its own reset page in the DMA region (`board/goboot/smp.go`) before it starts them |
 | `0x0800` | entry. iBoot (`kmutil --entry-point 2048`) and chainloaders jump here with `x0 = boot_args`. It is one branch to `0x4000` |
 | `0x0808` | m1n1's load header: `AURALOAD`, version 1, flags, **footprint** (where payloads start, 16 KB aligned), run_base (0 in files) |
 | `0x0840` | GoBoot block: `GOBOOT`, version, the Image's offset, size and link address |
@@ -103,7 +103,7 @@ None of these commands writes anywhere except `-o`.
 
 ## Installing
 
-> **Don't install phase 1.** It halts after printing what it found, so whichever stage it replaces, the `godeep` boot entry stops reaching godeep. macOS and Omarchy are not affected, and every step below can be undone, but there is no point until GoBoot can boot something. Step A becomes useful at phase 5 (kboot). Step B needs phase 4 (`chainload=`) as well.
+> **Read this first.** GoBoot has never run on the Mac. Its first boot will be the first time anything here meets the real hardware, and some of it will need fixing there. macOS and Omarchy are not affected, and every step below can be undone from the startup picker and Omarchy (step A) or the godeep stub's recoveryOS (step B). Expect these gaps even when everything works: GoBoot doesn't hand off the GPU (UAT), the DCP's facts or the Bluetooth calibration, and doesn't apply the ATC/PCIe tunables. godeep features that rely on those need m1n1 for now. Start with step A: its undo is one command from Omarchy.
 
 Ground rules, for both steps:
 
@@ -132,7 +132,7 @@ cp /mnt/godeep/latest.bin /mnt/m1n1/boot.bin
 sync; sudo umount /mnt
 ```
 
-Reboot and pick **godeep**. GoBoot's text should appear on the panel: the boot log letters, boot_args, the machine line and, from phase 5 on, the hand-off to godeep.
+Reboot and pick **godeep**. GoBoot's text should appear on the panel: the previous boot log, boot_args, the machine line, the platform setup (chickens, MCC carveouts, watchdog off, PMGR, SMP table), the display decision and the logo, then the payloads. With a `boot=` line it reads the kernel and tree from the SSD, starts the cores and prints `kboot: ... entering the kernel`. godeep then starts as it does under m1n1. If GoBoot stops instead, its last line says why.
 
 **Undo** from Omarchy: `make slot SLOT=stable` copies `godeep/stable.bin` (m1n1 with an embedded kernel) back over `m1n1/boot.bin`. You can also copy `~/boot.bin.m1n1-backup` back.
 
@@ -183,7 +183,7 @@ chainload=<BOOTGODEEP1 PARTUUID, lowercase>;m1n1/boot.bin
 | `kmutil` says `not paired` | You're in the wrong recoveryOS. Run the godeep stub's `step2.sh` (step B, 2) |
 | The watchdog resets into the same failure | After `make boot DEFAULT=godeep`, godeep is the default entry. Hold power, pick macOS, and set the startup disk back in System Settings → General → Startup Disk |
 
-GoBoot doesn't arm the watchdog in phase 1, so a hang stays on screen until you hold the power button.
+GoBoot turns the watchdog off at start, as m1n1 does, so a hang stays on screen until you hold the power button.
 
 ## Proxy and hypervisor
 
@@ -210,23 +210,34 @@ Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progr
 | 1 | entry, boot_args, ADT, EL2/VHE, MMU, console on iBoot's framebuffer, image format, `make goboot`, `goboot info/wrap/rebase` | **built** (bare-metal build passes; host tests: `pkg/goboot/{bootargs,image,machine}`, `tools/goboot`, 50× under the race detector, with fuzzing). Not tested against the real Mac; needs install |
 | 2 | chickens (Icestorm/Firestorm), MCC carveouts and cache, PMGR, cpufreq, WDT, SMP (secondaries in m1n1-layout spin tables) | **built** (host tests for the tables and chicken values; register code bare-metal only). SPRR/GXF moved to phase 7; tunables go with their users in phases 3–5 |
 | 3 | display: m1n1's policy, logo payload | **built**: policy (keep iBoot's panel, or report why m1n1 would set a mode) and logo drawing; the DCP mode set is not ported, so GoBoot keeps iBoot's framebuffer in those cases |
-| 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **built**: payload walk (host-tested and fuzzed), `chainload=` end to end (SSD read through godeep's ANS driver, m1n1's layout, jump), `boot=` loads its files and stops until phase 5. Proxy fallback waits for phase 6. Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot: later |
+| 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **built**: payload walk (host-tested and fuzzed), `chainload=` end to end (SSD read through godeep's ANS driver, m1n1's layout, jump), `boot=` loads the kernel, tree and initramfs and hands them to kboot. No proxy fallback: the proxy has no transport (phase 6). Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot: later |
 | 5 | kboot: DTB fixups from the ADT, hand-off to godeep | **built**: fixups host-tested on the real j316s tree; hand-off (cpufreq, secondaries into spin tables, SLC on, kernel + tree + initramfs above iBoot's data, MMU off, x0 = tree). GPU, DCP hand-off facts, ATC/PCIe tunables and Bluetooth calibration are not ported, so godeep's GPU and Bluetooth need m1n1 for now |
 | 6 | proxy (UART, USB CDC-ACM) and the Go client | **built: protocol, server, client**. `pkg/goboot/proxy` matches the Python proxyclient's framing byte for byte (host-tested, real client and server over loopback); GoBoot answers register, memory, boot_args, base, chip ID, delay and reboot calls; `godeep goboot proxy` is the client. **Not reachable on the Mac yet**: the USB CDC-ACM gadget isn't ported and this Mac has no exposed UART |
 | 7 | hypervisor | **core built, can't run a guest yet**: `pkg/goboot/hv` has stage-2 tables in m1n1's 16 KB layout with its software entries (trace, hook, proxy hook), data-abort decoding and emulation of the MMIO load/store forms, and MMIO trace events; all host-tested (instruction vectors from llvm-mc). Not built: the EL2 guest entry/exit and lower-EL vectors in `board/goboot` (they share the vector table with godeep's runtime and can only be checked on the Mac), timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, and the host side of `run-guest` |
-| 8 | docs finished, links | README written in phase 1 |
+| 8 | docs finished, links | **done**: this README, [`PORTING.md`](PORTING.md) (state of every m1n1 file), links from `docs/os/Layout.md`, `docs/mac/NativeMac.md`, `docs/mac/DevStation.md`, `docs/mac/TargetMyMac.md` |
 
-Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, not the ADT. GoBoot's first boot will be the first to see them. Phase 4 writes them to `GODEEPDATA:goboot/` so they can become host-test inputs.
+Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, not the ADT, so the ADT-reading code (`pkg/goboot/{machine,smp,pmgr,mcc,storage,kboot}`) is tested only on hand-built trees. GoBoot's first boot will be the first to read the real ones. Saving them to `GODEEPDATA:goboot/` for host tests needs FAT writes from GoBoot, which aren't built. Until then, the proxy's `dump` command, once it has a transport, or a photo of the screen are the ways to capture them.
 
 ## Code map
 
 | path | what |
 |---|---|
 | `cmd/goboot/` | the program (bare metal, `//go:build godeep`). `main_hosted.go` only tells you to use `make goboot` |
-| `board/goboot/` | everything that uses unsafe or assembly: entry, EL2, MMU, boot log, faults, RNG, physical memory, console. Later: chickens, SMP, SPRR, hypervisor entry and exit |
+| `board/goboot/` | everything that uses unsafe or assembly: entry, EL2, MMU (with holes for carveouts), boot log, faults, RNG, physical memory, console and logo, the generated MRS/MSR table, SMP (reset page, secondary entry, spin loop), the final jump |
+| `cmd/goboot/` `platform.go`, `boot.go`, `storage.go`, `kboot.go`, `proxy.go` | m1n1's `main.c` order, payloads, chainload, the SSD, the kernel hand-off, the proxy target |
 | `pkg/goboot/bootargs` | iBoot's `struct boot_args` (m1n1 `xnuboot.h`, `startup.c`) |
 | `pkg/goboot/image` | the raw image format above |
 | `pkg/goboot/machine` | which Mac this is, from the ADT, and the refusal on any other |
+| `pkg/goboot/adtx` | ADT property helpers and `reg` translation through `ranges` |
+| `pkg/goboot/sysreg`, `cpuinit` | Apple system registers; the per-core init and chicken-bit program |
+| `pkg/goboot/smp`, `pmgr`, `cpufreq`, `mcc`, `wdt` | platform init from the ADT |
+| `pkg/goboot/display` | m1n1's display policy and the logo payload |
+| `pkg/goboot/payload` | the payload walk, `boot=` and `chainload=` |
+| `pkg/goboot/storage` | the SSD's driver config from the ADT (for `drivers/apple/ans`) |
+| `pkg/goboot/chainload` | the next stage's memory layout |
+| `pkg/goboot/kboot` | the device tree fixups and DTB encoder |
+| `pkg/goboot/proxy` | m1n1's proxy protocol: server and client |
+| `pkg/goboot/hv` | hypervisor core: stage-2 tables, MMIO decode and emulation, trace events |
 | `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy` |
 | `cmd/godev/goboot.go` | `make goboot`, `make goboot-ref` |
 | [`PORTING.md`](PORTING.md) | each m1n1 source file and where it goes in GoBoot |

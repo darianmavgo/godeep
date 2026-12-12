@@ -472,7 +472,7 @@ Ways to slot godeep in, safest first:
 | B. Omarchy's U-Boot | Copy `godeep.img` to the `EFI - OMARC` partition and boot it from the U-Boot prompt (`booti`) | Only this Mac | Low, but you're editing Omarchy's boot partition, so back it up first |
 | **C. Its own boot entry** (recommended) | A separate godeep stub + ESP + data partition, created with the Asahi installer between Macintosh HD and Omarchy. **Step by step in §6** | Only this Mac | Low; leaves macOS and Omarchy untouched; uses about 12 GB |
 
-**GoBoot** (`cmd/goboot/README.md`) will replace both m1n1 stages with Go, keeping this chain's shape. Phase 1 is built and not installed.
+**GoBoot** (`cmd/goboot/README.md`) will replace both m1n1 stages with Go, keeping this chain's shape. All 8 phases are built as far as they can be without the Mac; it is not installed.
 
 Never write to the macOS container, the APFS stub internals, NOR flash or the Recovery partition. Holding the power button at boot opens the startup picker, which always gets you back.
 
