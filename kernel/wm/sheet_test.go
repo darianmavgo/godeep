@@ -52,8 +52,8 @@ func TestGodeepDefault(t *testing.T) {
 	if th.Background != charcoal || th.ContentBG != charcoal {
 		t.Errorf("background %v %v, want charcoal %v", th.Background, th.ContentBG, charcoal)
 	}
-	if th.Wallpaper != WallpaperMars {
-		t.Errorf("wallpaper %q, want %s", th.Wallpaper, WallpaperMars)
+	if th.Wallpaper != WallpaperIsometric {
+		t.Errorf("wallpaper %q, want %s", th.Wallpaper, WallpaperIsometric)
 	}
 	if th.TopBarH != 56 || th.BorderW != 4 || th.GapsIn != 12 || !th.Tiling || !th.ShowBar || th.CloseButton {
 		t.Errorf("sizes at 2x: bar %d border %d gaps %d tiling %v bar %v close %v", th.TopBarH, th.BorderW, th.GapsIn, th.Tiling, th.ShowBar, th.CloseButton)
