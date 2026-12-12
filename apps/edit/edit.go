@@ -52,7 +52,7 @@ const (
 	CtrlQ
 	CtrlS
 	CtrlU
-	CtrlD // not the editor's: for programs around it (apps/notes)
+	CtrlD // not the editor's: for programs around it
 	CtrlN
 )
 

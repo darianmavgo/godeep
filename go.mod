@@ -13,7 +13,6 @@ require (
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
-	github.com/micro-editor/micro/v2 v2.0.0-00010101000000-000000000000
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/pkg/sftp v1.13.13
 	github.com/quic-go/quic-go v0.66.0
@@ -41,8 +40,6 @@ require (
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
-	github.com/blang/semver v3.5.1+incompatible // indirect
-	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect
@@ -55,8 +52,6 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.3 // indirect
 	github.com/gaissmai/bart v0.29.0 // indirect
-	github.com/gdamore/encoding v1.0.0 // indirect
-	github.com/go-errors/errors v1.4.2 // indirect
 	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260820222146-c27c302e5fc3 // indirect
 	github.com/go-sourcemap/sourcemap v2.1.3+incompatible // indirect
@@ -70,19 +65,13 @@ require (
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/jsimonetti/rtnetlink v1.4.2 // indirect
-	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51 // indirect
 	github.com/kevinburke/ssh_config v1.2.0 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kr/fs v0.1.0 // indirect
-	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
-	github.com/mattn/go-runewidth v0.0.24 // indirect
 	github.com/mdlayher/netlink v1.11.2 // indirect
 	github.com/mdlayher/socket v0.7.0 // indirect
-	github.com/micro-editor/json5 v1.0.1-micro // indirect
-	github.com/micro-editor/tcell/v2 v2.0.13 // indirect
-	github.com/mitchellh/go-homedir v1.1.0 // indirect
 	github.com/mitchellh/go-ps v1.0.0 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.7.35401 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
@@ -101,10 +90,6 @@ require (
 	github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
-	github.com/yuin/gopher-lua v1.1.1 // indirect
-	github.com/zyedidia/clipper v0.1.1 // indirect
-	github.com/zyedidia/glob v0.0.0-20170209203856-dd4023a66dc3 // indirect
-	github.com/zyedidia/poller v1.0.1 // indirect
 	go4.org/mem v0.0.0-20240501181205-ae6ca9944745 // indirect
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
@@ -116,8 +101,6 @@ require (
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	gopkg.in/yaml.v2 v2.4.0 // indirect
-	layeh.com/gopher-luar v1.0.11 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
@@ -125,9 +108,6 @@ require (
 
 replace (
 	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
-	github.com/kballard/go-shellquote => github.com/micro-editor/go-shellquote v0.0.0-20250101105543-feb6c39314f5
-	github.com/micro-editor/micro/v2 => ./third_party/micro
-	github.com/micro-editor/tcell/v2 => ./third_party/tcell
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )

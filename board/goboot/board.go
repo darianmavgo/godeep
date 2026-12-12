@@ -4,6 +4,7 @@ package goboot
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
 	"runtime/godeep"
 	"unsafe"
@@ -241,6 +242,22 @@ func LoadInfo() Load {
 // Phys is physical memory [addr, addr+n): identity mapped (hwinit0). Only
 // RAM iBoot handed over, GoBoot's region and the framebuffer are mapped
 // as memory; anything else below 2 TB is Device.
+// Mapping says how the live page tables map addr, for diagnostics: the
+// physical address, the attribute and the level of the leaf, or "unmapped".
+func Mapping(addr uint64) string {
+	pa, a, lvl, ok := pgtable.Walk(&pm, readTTBR(), addr)
+	if !ok {
+		return fmt.Sprintf("%#x unmapped (level %d)", addr, lvl)
+	}
+	names := [...]string{pgtable.Device: "Device", pgtable.Normal: "Normal", pgtable.NormalExec: "NormalExec", pgtable.Unmapped: "Unmapped", pgtable.NormalNC: "NormalNC"}
+	return fmt.Sprintf("%#x -> %#x %s (level %d)", addr, pa, names[a], lvl)
+}
+
+func readTTBR() uint64 {
+	ttbr, _, _, _ := readMMU()
+	return ttbr & pgtable.OutputMask
+}
+
 func Phys(addr, n uint64) []byte {
 	return unsafe.Slice((*byte)(unsafe.Pointer(uintptr(addr))), n)
 }

@@ -57,13 +57,15 @@ func marsHorizon(x, w, h int) int {
 	y += 0.030 * math.Sin(nx*2*math.Pi)
 	y += 0.016 * math.Sin(nx*5*math.Pi+0.8)
 	y += 0.008 * math.Sin(nx*13*math.Pi+1.7)
+	// Both bumps meet the line with zero slope, so neither leaves a kink.
 	if d := nx - 0.52; d > -0.07 && d < 0.07 {
 		u := d / 0.07
-		y += 0.022 * (1 - u*u)
+		y += 0.022 * (1 - u*u) * (1 - u*u)
 	}
 	if nx > 0.62 {
 		t := (nx - 0.62) / 0.38
-		y -= 0.07 * math.Sin(t*math.Pi)
+		s := math.Sin(t * math.Pi) // squared: leaves the line flat
+		y -= 0.07 * s * s
 	}
 	if y < 0.42 {
 		y = 0.42
@@ -145,14 +147,18 @@ func marsGround(x, y, horizon, h, sunX, halo int) (uint8, uint8, uint8) {
 	if t > 256 {
 		t = 256
 	}
-	// Rim light on the crest that faces the sun, then a fall into shadow.
-	rim := max(3, h/120)
-	if depth < rim && absInt(x-sunX) < halo {
-		return lerp8(196, 120, depth*256/rim), lerp8(98, 52, depth*256/rim), lerp8(58, 32, depth*256/rim)
-	}
 	r := lerp8(74, 18, t)
 	g := lerp8(32, 8, t)
 	b := lerp8(20, 6, t)
+	// Rim light on the crest that faces the sun: brightest under the sun,
+	// fading to nothing at the halo's reach and with depth, so it has no
+	// hard ends.
+	rim := max(3, h/120)
+	if dx := absInt(x - sunX); depth < rim && dx < halo {
+		k := 256 - dx*256/halo
+		k = k * k / 256 * (256 - depth*256/rim) / 256
+		r, g, b = lerp8(r, 196, k), lerp8(g, 98, k), lerp8(b, 58, k)
+	}
 	return r, g, b
 }
 

@@ -61,7 +61,6 @@ func startHostIPC(ctx context.Context, tab *proc.Table, env sh.Env, b Board) fun
 				procCtx: pctx,
 				proc:    p,
 				browse:  &browseState{},
-				notes:   &notesState{},
 			}
 			remote := *svc
 			remote.remote = true
@@ -112,8 +111,6 @@ type hostIPCService struct {
 	// forwarded connection share it without copying the mutex, and so two
 	// windows on one machine see the same place.
 	browse *browseState
-	// notes is the Notes view's state, shared as browse is.
-	notes *notesState
 }
 
 func (s *hostIPCService) handle(ctx context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
@@ -447,7 +444,7 @@ func categorizeCommand(name string) string {
 	switch name {
 	case "ps", "top", "kill", "uptime", "mem", "pprof", "selftest", "date", "jobs", "wait", "fg", "restrict", "halt", "reboot", "kexec":
 		return "Processes & Runtime"
-	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "micro", "doc", "notes", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
+	case "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "df", "lsblk", "mkfs.sqlfs", "mount9p", "umount", "sqlite", "less", "edit", "doc", "head", "tail", "wc", "grep", "sort", "uniq", "sha256sum", "xxd":
 		return "Files & SQLite"
 	case "ifconfig", "ping", "curl", "get", "host", "nc", "ssh", "tailscale", "wifi", "bt", "bluetooth", "target", "focus", "browse", "view", "httpd":
 		return "Network, Web & Peers"

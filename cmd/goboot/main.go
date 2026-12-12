@@ -46,6 +46,7 @@ func main() {
 	if err != nil {
 		stop(err.Error())
 	}
+	say("ADT: %#x + %#x, %s\n", at, ba.DevtreeSize, goboot.Mapping(at))
 	tree, err := adt.Parse(goboot.Phys(at, uint64(ba.DevtreeSize)))
 	if err != nil {
 		stop("ADT: " + err.Error())

@@ -111,6 +111,9 @@ func readRandom(r []byte) int {
 }
 
 func signame(sig uint32) string {
+	if sig == sigFault {
+		return "fault"
+	}
 	return ""
 }
 

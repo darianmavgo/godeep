@@ -390,8 +390,8 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "x03_markdown_code", Axis: "X", SortOrder: 3, Pct: 16, X: 16, Y: 0, Z: 0, LogoKey: "golang",
 			Name: "Markdown & Syntax-Highlighted Source Code", ShortLabel: "Markdown & Code",
-			Category: "Documents & Editor", Status: "implemented", Package: "third_party/micro, apps/gofar",
-			SpecOrMIME: "text/markdown, text/x-go", Evidence: "micro editor + GoFar Markdown tables/headings tested",
+			Category: "Documents & Editor", Status: "implemented", Package: "apps/edit, apps/gofar",
+			SpecOrMIME: "text/markdown, text/x-go", Evidence: "edit + GoFar Markdown tables/headings tested",
 			Notes: "Full terminal syntax-highlighted editing and formatted Markdown tables/links in GoFar.",
 		},
 		{

@@ -183,10 +183,12 @@ func aiREPL(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 	_, src, credErr := aiLoadCredential(ctx, env, p)
 	fmt.Fprintf(out, "%s %s\n", aiPaint(env, aiBold+aiMag, "✻ "+ai.DisplayName(p)), aiPaint(env, aiDim, "on godeep · "+sess.Model))
 	if credErr != nil {
+		// No chat without credentials: leave at once, back to the shell,
+		// rather than open a prompt whose every turn would fail.
 		fmt.Fprintln(out, aiPaint(env, aiRed, credErr.Error()))
-	} else {
-		fmt.Fprintln(out, aiPaint(env, aiDim, "auth: "+src))
+		return statusErr(1)
 	}
+	fmt.Fprintln(out, aiPaint(env, aiDim, "auth: "+src))
 	if n := len(sess.Messages); n > 0 {
 		fmt.Fprintln(out, aiPaint(env, aiDim, fmt.Sprintf("continuing %s (%d messages): %s", sess.ID, n, sess.Title)))
 	}

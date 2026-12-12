@@ -67,17 +67,37 @@ func newer(target string, sources ...string) bool {
 	return true
 }
 
+// pdDiskMB is the boot disk's size: room for the kernel image (89 MB on
+// 2026-12-11, past the old 64 MB disk) to grow.
+const pdDiskMB = 256
+
 // bootDisk makes the boot disk if it's missing (after godev clean: the VM
-// keeps pointing at this path): a 64 MB plain Parallels disk, FAT32 on
-// the whole of it, with EFI/BOOT.
+// keeps pointing at this path) or smaller than pdDiskMB (it only holds
+// files godev writes on every boot): a plain Parallels disk, FAT32 on the
+// whole of it, with EFI/BOOT.
 func bootDisk(r *Run) error {
 	if _, err := os.Stat(r.Path(pdDisk)); err == nil {
-		return nil
+		f, err := openHDS(r.Path(pdDisk))
+		if err != nil {
+			return err
+		}
+		fi, err := f.Stat()
+		f.Close()
+		if err != nil {
+			return err
+		}
+		if fi.Size() >= pdDiskMB<<20 {
+			return nil
+		}
+		fmt.Fprintf(os.Stderr, "%s: %s, smaller than %d MB: making it again\n", pdDisk, humanSize(int(fi.Size())), pdDiskMB)
+		if err := os.RemoveAll(r.Path(pdDisk)); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(r.Path(pdDir), 0o755); err != nil {
 		return err
 	}
-	if err := r.Cmd(nil, "prl_disk_tool", "create", "--hdd", pdDisk, "--size", "64M"); err != nil {
+	if err := r.Cmd(nil, "prl_disk_tool", "create", "--hdd", pdDisk, "--size", fmt.Sprintf("%dM", pdDiskMB)); err != nil {
 		return err
 	}
 	f, err := openHDS(r.Path(pdDisk))
@@ -253,9 +273,6 @@ func parallels(r *Run, _ []string) error {
 	if err := r.Need("image", "efiboot"); err != nil {
 		return err
 	}
-	if err := bootDisk(r); err != nil {
-		return err
-	}
 	vm := r.V("PD_VM")
 	dtb := pdDir + "/parallels.dtb"
 	if err := r.Go(nil, "run", "./cmd/godeep", "mkdtb", "-cpus", r.V("PD_CPUS"), "-mem", r.V("PD_MEM"),
@@ -271,6 +288,9 @@ func parallels(r *Run, _ []string) error {
 		}
 	}
 	prlStop(r)
+	if err := bootDisk(r); err != nil { // after the stop: it may make the disk again
+		return err
+	}
 	// the VM's cores and RAM must match the tree's (CPU_ON, /memory)
 	set := []string{"set", vm, "--cpus", r.V("PD_CPUS"), "--memsize", r.V("PD_MEM"), "--high-resolution", r.V("PD_HIRES"),
 		"--video-adapter-type", r.V("PD_VIDEO"), "--startup-view", r.V("PD_VIEW")}

@@ -66,7 +66,7 @@ Apple Silicon is the primary hardware godeep drives. Parallels (`board/virt`) is
 | Accelerators | AGX GPU: firmware up ✅, first compute job ◐. ANE, ISP camera, media engines ◐ or not started | Go | partial |
 | Audio, USB, Thunderbolt | MCA/ADMAC audio, DWC3 USB host and gadget, ACIO/USB4 | Go | ◐ |
 | Kernel services | Procs, capabilities, IPC, VFS, window manager, fonts, klog, `godeep.db` settings | Go | ✅ Mac |
-| Userland | Shell (`mvdan/sh`), coreutils, `sshd` and SFTP, the `micro` editor, GoFar, `git` (go-git), and `go build` running inside the kernel ◐ | Go | ✅ Mac / ◐ |
+| Userland | Shell (`mvdan/sh`), coreutils, `sshd` and SFTP, the `edit` editor, GoFar, `git` (go-git), and `go build` running inside the kernel ◐ | Go | ✅ Mac / ◐ |
 
 Go's reach now ends at the loader. Every instruction godeep's kernel runs after m1n1 or efiboot hands over is Go or Go assembly: about 35k lines of drivers, 20k of kernel and 5k of `board/applem1`, plus the runtime fork. The remaining non-Go code is what Apple ships (ROM, iBoot, and the firmware running *inside* coprocessors such as DCP, SMC, ANS, AGX and the Wi-Fi and Bluetooth chips) and the two small loaders. Next on this axis:
 
@@ -262,7 +262,7 @@ A few to start with:
 | `goshare` | File sharing over GoOutside, on the LAN and over Tailscale |
 | `slot` | A/B boot slots on the `BOOTGODEEP1` volume (`slot status`, `slot install`, `slot switch`) |
 | `dcp` | The Mac display coprocessor: modes, swaps, brightness |
-| `notes`, `doc` | Notes and documents kept in `godeep.db` |
+| `doc` | Documents kept in `godeep.db` |
 | `settings`, `setenv`, `secrets` | The SQLite database, environment variables and API keys saved in it |
 | `desktop -g 1` | Opens the Gio demo (Cmd+D). The desktop starts empty: `-n N` opens N terminals, `-a 1` the workspace apps |
 | `focus` | Site blocker. The lists and the timer are in `godeep.db` |
@@ -623,7 +623,7 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | `screens/` | Photographs of this Mac's screen from native boots |
 | [`testdata/`](#testdata) | Linux driver traces imported from Omarchy, for comparison |
 | [`tests/`](#tests) | Real-machine checks. One directory and build tag per target |
-| [`third_party/`](#third_party) | The vendored `micro` editor and its `tcell` terminal library |
+| [`third_party/`](#third_party) | Vendored libraries changed for godeep (Gio) |
 | [`tools/`](#tools) | Host programs and scripts the Makefile and `godev` call |
 | `mac-app/`, `windows-app/`, `linux-app/`, `ios-app/` | Native UIs that only render what godeep publishes (skill `one-app`). Per platform: [Target platforms](#target-platforms) |
 | [`.github/`](#repo-metadata) | GitHub Actions that publish `logrecv` and the hosted `godeep` (GoOutside) |
@@ -645,7 +645,6 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
 | `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
 | `less/` | Terminal pager. The shell feeds it bytes and draws `Screen()` |
-| `notes/` | Notes kept in `godeep.db` |
 | `sh/` | The shell, its builtins, and the desktop |
 | `sshd/` | SSH server and SFTP v3 (`docs/os/SSHServer.md`) |
 
@@ -816,8 +815,6 @@ Boot and the long-running services live in this package itself: autorun, configu
 | Directory | Purpose |
 |---|---|
 | `gioui/` | Gio v0.10.3 plus `cpurender`, CPU drawing of a Gio frame. Notes: `third_party/gioui/README.godeep.md` |
-| `micro/` | The `micro` editor, changed so it can run inside the kernel. Notes: `third_party/micro/README.godeep.md`. The shell builtin is `micro` |
-| `tcell/` | Terminal library `micro` draws with, including a TTY interface the shell implements |
 
 ### `tools/`
 

@@ -1137,8 +1137,6 @@ func inTerminal(cmd string) func(context.Context, *desktop) {
 var menuApps = []deskApp{
 	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
 	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
-	{"Notes", "Notes, saved as you type (notes)", inTerminal("notes")},
-	{"Micro", "Text editor on a scratch file in RAM (micro)", inTerminal("micro ram:scratch.txt")},
 	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
@@ -1199,7 +1197,6 @@ var deskApps = []struct {
 	ws  int
 	cmd string
 }{
-	{1, "notes"}, // beside the first terminal
 	{2, "top"},   // what is running
 	{3, "lsdev"}, // the devices and their drivers
 	{4, "dmesg"}, // the kernel log

@@ -47,7 +47,6 @@ func (s *hostIPCService) views() *uiview.Registry {
 	r.Add(s.focusView())
 	r.Add(s.filesView())
 	r.Add(s.devicesView())
-	r.Add(s.notesView())
 	return r
 }
 

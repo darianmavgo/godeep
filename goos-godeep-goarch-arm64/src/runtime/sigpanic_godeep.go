@@ -28,8 +28,14 @@ const (
 	ecSPAlign     = 0x26
 )
 
+// sigFault is g.sig for a CPU fault: non-zero, so an unrecovered fault
+// prints "[signal fault code=ESR addr=FAR pc=PC]" (dopanic_m) above the
+// traceback, like the signal ports' SIGSEGV line. Recovery clears it.
+const sigFault = 1
+
 func sigpanic() {
 	gp := getg()
+	gp.sig = sigFault
 	if !canpanic() {
 		print("fault: esr=", hex(gp.sigcode0), " far=", hex(gp.sigcode1), " pc=", hex(gp.sigpc), "\n")
 		throw("unexpected fault during runtime execution")

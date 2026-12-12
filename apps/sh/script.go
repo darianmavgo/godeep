@@ -213,7 +213,7 @@ func needsLegacy(line string) bool {
 		first = t[:i]
 	}
 	switch first {
-	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "micro", "notes", "doc", "help", "nc", "ping", "enable":
+	case "jobs", "fg", "wait", "restrict", "time", "kill", "edit", "doc", "help", "nc", "ping", "enable":
 		return true
 	}
 	return false

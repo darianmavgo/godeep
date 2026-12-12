@@ -53,7 +53,7 @@ And from godeep's shell:
 settings                                  # namespaces, item counts, last change
 settings sql 'SELECT * FROM env'          # read-only
 settings sql -w "DELETE FROM settings WHERE ns = 'pkg.godeep/apps/foo'"   # one transaction
-setenv EDITOR micro                       # every new shell has $EDITOR
+setenv EDITOR edit                        # every new shell has $EDITOR
 settings put godeep.conf GODEEPDATA:new.conf
 ```
 
