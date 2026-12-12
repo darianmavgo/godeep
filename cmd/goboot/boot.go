@@ -99,6 +99,7 @@ func chainloadNext(pl *platform, base uint64, set *payload.Set) error {
 	say("chainload: image %#x bytes at %#x, firmware block %#x, boot_args %#x, high-water %#x; entering %#x\n",
 		l.ImageSize, base, l.FWBase, l.BootArgs, l.HighWater, l.Entry)
 	copy(goboot.Phys(base, l.Total), buf)
+	goboot.Clean(adtAt, uint64(pl.ba.DevtreeSize)) // the SEPFW edit, for the next stage's uncached reads
 	goboot.Jump(l.Entry, l.BootArgs, base, l.Total)
 	return nil
 }

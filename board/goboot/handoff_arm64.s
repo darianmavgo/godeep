@@ -35,3 +35,19 @@ cleaned:
 	MOVD	ZR, R2
 	MOVD	ZR, R3
 	B	(R4)
+
+// func clean_range(addr, n uint64): dc civac over [addr, addr+n), then dsb.
+TEXT ·clean_range(SB),NOSPLIT,$0-16
+	MOVD	addr+0(FP), R2
+	MOVD	n+8(FP), R3
+	ADD	R2, R3, R3		// end
+	BIC	$63, R2, R2
+loop:
+	CMP	R3, R2
+	BHS	done
+	WORD	$0xd50b7e22		// dc civac, x2
+	ADD	$64, R2, R2
+	B	loop
+done:
+	DSB	$15
+	RET

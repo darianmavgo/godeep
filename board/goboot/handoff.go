@@ -26,6 +26,13 @@ func Jump(entry, x0, clean, n uint64) {
 
 func jump(entry, x0, clean, n uint64)
 
+// Clean cleans and invalidates [addr, addr+n) from the data cache to
+// memory, for data the next stage reads with its MMU off (RAM is mapped
+// write-back).
+func Clean(addr, n uint64) { clean_range(addr, n) }
+
+func clean_range(addr, n uint64)
+
 // Parked is the memory GoBoot still uses after it hands off to a kernel:
 // its code (the secondaries spin in smp_arm64.s) and the start of the DMA
 // region (reset page, CPU programs, spin tables, secondary stacks). kboot

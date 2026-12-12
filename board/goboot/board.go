@@ -77,8 +77,15 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 		return err
 	}
 	// iBoot's kernelcache, boot_args, the ADT, this image as loaded and its
-	// payloads, the previous stage: all below GoBoot's region.
-	if err := addNC(DRAM_BASE, ramStart, holes); err != nil {
+	// payloads, the previous stage: all below GoBoot's region. Write-back,
+	// as m1n1 maps RAM: the previous stage leaves lines of this memory in
+	// the caches (its set/way clean doesn't reach them all), and on Apple
+	// cores a Normal-NC load that meets such a line faults or resets the
+	// machine. GoBoot's first ADT read faulted that way (screens/
+	// IMG_2462.JPG, 2026-12-11), as godeep's NC loads of m1n1's spin table
+	// (12-04) and UAT pages (12-01) did. What GoBoot writes here for the
+	// next stage is cleaned before it jumps (Jump, Clean).
+	if err := addRAM(DRAM_BASE, ramStart, holes); err != nil {
 		return err
 	}
 	if err := pt.Add(ramStart, textEnd, pgtable.NormalExec); err != nil {
@@ -91,7 +98,7 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 		return err
 	}
 	if memEnd > RAM_END {
-		if err := addNC(RAM_END, memEnd&^0xfff, holes); err != nil {
+		if err := addRAM(RAM_END, memEnd&^0xfff, holes); err != nil {
 			return err
 		}
 	}
@@ -110,15 +117,16 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	return nil
 }
 
-// addNC maps [lo, hi) Normal-NC except the holes in it.
-func addNC(lo, hi uint64, holes [][2]uint64) error {
+// addRAM maps [lo, hi) Normal write-back except the holes in it, which
+// stay unmapped.
+func addRAM(lo, hi uint64, holes [][2]uint64) error {
 	for _, h := range holes {
 		hs, he := h[0]&^0xfff, (h[1]+0xfff)&^0xfff
 		if he <= lo || hs >= hi {
 			continue
 		}
 		if hs > lo {
-			if err := pt.Add(lo, hs, pgtable.NormalNC); err != nil {
+			if err := pt.Add(lo, hs, pgtable.Normal); err != nil {
 				return err
 			}
 		}
@@ -128,7 +136,7 @@ func addNC(lo, hi uint64, holes [][2]uint64) error {
 		lo = min(he, hi)
 	}
 	if lo < hi {
-		return pt.Add(lo, hi, pgtable.NormalNC)
+		return pt.Add(lo, hi, pgtable.Normal)
 	}
 	return nil
 }
@@ -240,8 +248,9 @@ func LoadInfo() Load {
 }
 
 // Phys is physical memory [addr, addr+n): identity mapped (hwinit0). Only
-// RAM iBoot handed over, GoBoot's region and the framebuffer are mapped
-// as memory; anything else below 2 TB is Device.
+// RAM iBoot handed over (write-back), GoBoot's region and the framebuffer
+// are mapped as memory; anything else below 2 TB is Device. Memory written
+// through Phys for the next stage must be cleaned (Clean) before Jump.
 // Mapping says how the live page tables map addr, for diagnostics: the
 // physical address, the attribute and the level of the leaf, or "unmapped".
 func Mapping(addr uint64) string {
