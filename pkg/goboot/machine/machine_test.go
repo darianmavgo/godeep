@@ -16,13 +16,15 @@ func u32(v uint32) []byte {
 	return b
 }
 
-// tree is a small ADT shaped like this Mac's, round-tripped through the
-// wire format so the parser sees bytes, not structs.
-func tree(t *testing.T, model string, chip uint32) *adt.Node {
+// tree is a small ADT shaped like this Mac's (as GoBoot printed it on the
+// 2026-12-11 boot: model "MacBookPro18,1", compatible [J316sAP
+// MacBookPro18,1 AppleARM]), round-tripped through the wire format so the
+// parser sees bytes, not structs.
+func tree(t *testing.T, board, model string, chip uint32) *adt.Node {
 	root := &adt.Node{Name: "device-tree", Path: "/", Props: []adt.Prop{
 		{Name: "name", Value: cstr("device-tree")},
 		{Name: "model", Value: cstr(model)},
-		{Name: "compatible", Value: append(cstr(model), cstr("MacBookPro18,3")...)},
+		{Name: "compatible", Value: append(append(cstr(board), cstr(model)...), cstr("AppleARM")...)},
 		{Name: "target-type", Value: cstr("J316s")},
 	}}
 	chosen := &adt.Node{Name: "chosen", Props: []adt.Prop{
@@ -43,14 +45,14 @@ func tree(t *testing.T, model string, chip uint32) *adt.Node {
 }
 
 func TestThisMac(t *testing.T) {
-	m, err := From(tree(t, "J316sAP", 0x6000))
+	m, err := From(tree(t, "J316sAP", "MacBookPro18,1", 0x6000))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Supported(); err != nil {
 		t.Fatal(err)
 	}
-	if m.CPUs != 10 || m.Firmware != "iBoot-11881.1.1" || m.Target != "J316s" || len(m.Compatible) != 2 {
+	if m.CPUs != 10 || m.Firmware != "iBoot-11881.1.1" || m.Target != "J316s" || len(m.Compatible) != 3 || m.Board() != "J316sAP" || m.Model != "MacBookPro18,1" {
 		t.Fatalf("%+v", m)
 	}
 	if !strings.Contains(m.String(), "t6000") {
@@ -60,15 +62,15 @@ func TestThisMac(t *testing.T) {
 
 func TestOtherMacs(t *testing.T) {
 	for _, c := range []struct {
-		model string
-		chip  uint32
-	}{{"J293AP", 0x8103}, {"J316sAP", 0x6001}, {"J314sAP", 0x6000}} {
-		m, err := From(tree(t, c.model, c.chip))
+		board, model string
+		chip         uint32
+	}{{"J293AP", "MacBookPro17,1", 0x8103}, {"J316cAP", "MacBookPro18,2", 0x6001}, {"J314sAP", "MacBookPro18,3", 0x6000}, {"MacBookPro18,1", "J316sAP", 0x6000}} {
+		m, err := From(tree(t, c.board, c.model, c.chip))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if m.Supported() == nil {
-			t.Errorf("%s t%x accepted", c.model, c.chip)
+			t.Errorf("%s %s t%x accepted", c.board, c.model, c.chip)
 		}
 	}
 	if _, err := From(nil); err == nil {

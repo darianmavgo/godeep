@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-139 capabilities of 79 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+139 capabilities of 79 drivers and subsystems: 45 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -71,7 +71,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot: ADT mapping check | 2026-12-11 22:49 | n/a |  | Both GoBoot boots on 2026-12-11 (d299b55, dde550b) died reading the ADT at 0x100_0480_8000: data abort ESR 0x96000001 (address size fault, level 1) though pgtable.Walk finds it mapped by a 1 GB level-1 block (photos IMG_2462/2463). GoBoot now asks the MMU (AT S1E2R, PAR_EL1) before the ADT read and on a refusal prints PAR, TCR/TTBR/MAIR/SCTLR/MMFR0 and the descriptors, then tries (1) clean tables + TLBI ALLE2, (2) tables without 1 GB memory blocks (pgtable SplitMemoryGB), saying which worked. Installed in the latest slot from Omarchy 2026-12-11; not booted yet: the next boot's screen says which fix (if any) is the real one. |
+| boot: ADT mapping check | 2026-12-11 22:49 | n/a | 2026-12-11 22:58 | Boot of d299b55 on 2026-12-11 22:58 (photo IMG_2464): the MMU refuses the ADT at 0x10005078000 with PAR 0x903 (address size fault, level 1); fix 1 (clean tables, TLBI ALLE2) still faults, fix 2 (no 1 GB blocks, pgtable SplitMemoryGB) works (PAR 0x4400010005078b00), and boot then reads boot_args and the ADT. Left: make fix 2 the default and drop the probe. |
 
 ## `cmd/godev`
 
@@ -413,7 +413,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot_args entry, EL2/VHE, MMU, console | 2026-12-11 16:19 |  |  | Phase 1 of 8 built 2026-12-11: board/goboot entry from iBoot's boot_args (region check, copy, relocation, stays at EL2 with HCR E2H\|TGE\|RW\|API\|APK), early vectors, page tables, framebuffer console via drivers/xnufb; cmd/goboot decodes boot_args and the ADT, refuses any Mac but J316sAP/t6000, then halts. make goboot builds bin/goboot/goboot.bin. Not tested against real Mac; needs install (cmd/goboot/README.md: don't install before phase 5). |
+| boot_args entry, EL2/VHE, MMU, console | 2026-12-11 16:19 |  | 2026-12-11 22:58 | Native boot 2026-12-11 22:58 (photo IMG_2464): entry at EL2 (VHE), page tables, xnufb console at 3456x2234, boot_args v2 and ADT decoded (MacBookPro18,1, compatible [J316sAP MacBookPro18,1 AppleARM], t6000, 10 cpus). It then refused the Mac because the machine check compared /model (MacBookPro18,1) with J316sAP; fixed: the board is compatible[0] (Machine.Board), test fixture now shaped like the real ADT. Fix installed in the latest slot, not booted yet. |
 | display policy and logo | 2026-12-11 18:33 |  |  | Phase 3 built 2026-12-11: m1n1 display_init decision for the internal notched panel (pkg/goboot/display, host-tested), logo payload parsed (tested on assets/logo/m1n1.logo) and drawn with simplefb BlitRGBX. DCP mode set not ported: GoBoot keeps iBoot's framebuffer when m1n1 would set a mode. Not tested against real Mac; needs install. |
 | docs: README, porting map, links | 2026-12-11 19:02 |  |  | Phase 8 done 2026-12-11: README rewritten for phases 1-8 (status, install step A first, what a good boot shows, recovery, proxy usage, known gaps, code map), PORTING.md states for every m1n1 file, NativeMac/Layout/DevStation/TargetMyMac links updated. GoBoot still not installed or run on the Mac. |
 | hypervisor core: stage 2, MMIO decode, trace | 2026-12-11 19:01 |  |  | Phase 7 core built 2026-12-11: pkg/goboot/hv stage-2 tables in m1n1's 16 KB layout with trace/hook/proxy software entries and block splitting, data-abort decode (ISV and instruction emulation of LDR/STR/LDRS/LDUR/STUR/LDP/STP, vectors from llvm-mc), MMIO trace events matching hv_evt_mmiotrace; host-tested. Not built: EL2 guest entry/exit and lower-EL vectors, timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, run-guest host side. No guest can run yet; needs the Mac. |

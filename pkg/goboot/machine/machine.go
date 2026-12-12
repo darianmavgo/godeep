@@ -1,7 +1,7 @@
 // Package machine says which Mac GoBoot woke up on, from the ADT iBoot
 // passed (m1n1 does the same in main.c and chickens.c before it touches any
-// hardware). GoBoot is written for one machine: the 14-inch MacBook Pro with
-// the M1 Pro (J316sAP, t6000). Anything else, it stops before poking at
+// hardware). GoBoot is written for one machine: this MacBook Pro with
+// the M1 Pro (board J316sAP, MacBookPro18,1, t6000). Anything else, it stops before poking at
 // registers it doesn't know.
 package machine
 
@@ -13,15 +13,17 @@ import (
 )
 
 // Target is the only machine GoBoot supports (memory: Mac-only scope).
+// TargetBoard is the board name, the first entry of /compatible; /model is
+// the marketing name ("MacBookPro18,1"), so it isn't what to match.
 const (
-	TargetModel = "J316sAP"
+	TargetBoard = "J316sAP"
 	TargetChip  = 0x6000
 )
 
 // Machine is what the ADT says about this Mac.
 type Machine struct {
-	Model      string   // /model, e.g. "J316sAP"
-	Compatible []string // /compatible, e.g. ["J316sAP", "MacBookPro18,3", "AppleARM"]
+	Model      string   // /model, e.g. "MacBookPro18,1"
+	Compatible []string // /compatible, e.g. ["J316sAP", "MacBookPro18,1", "AppleARM"]
 	Target     string   // /target-type, e.g. "J316s"
 	Firmware   string   // /chosen/firmware-version, e.g. "iBoot-11881.1.1"
 	SystemFW   string   // /chosen/system-firmware-version (the OS's iBoot)
@@ -57,10 +59,18 @@ func From(root *adt.Node) (*Machine, error) {
 	return m, nil
 }
 
+// Board is the board name, the first entry of /compatible (e.g. "J316sAP").
+func (m *Machine) Board() string {
+	if len(m.Compatible) == 0 {
+		return ""
+	}
+	return m.Compatible[0]
+}
+
 // Supported is nil on the target machine, else why GoBoot stops.
 func (m *Machine) Supported() error {
-	if m.Model != TargetModel || m.ChipID != TargetChip {
-		return fmt.Errorf("machine: GoBoot supports only %s (t%x); this is %s (chip %#x)", TargetModel, TargetChip, m.Model, m.ChipID)
+	if m.Board() != TargetBoard || m.ChipID != TargetChip {
+		return fmt.Errorf("machine: GoBoot supports only %s (t%x); this is %s %s (chip %#x)", TargetBoard, TargetChip, m.Board(), m.Model, m.ChipID)
 	}
 	return nil
 }
