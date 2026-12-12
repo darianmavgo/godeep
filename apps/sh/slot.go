@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/assets/logo"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/bootslot"
@@ -176,7 +177,7 @@ func slotInstallCmd(ctx context.Context, env Env, imgArg string) error {
 	}
 
 	spec := bootslot.BootSpec(partUUID, target)
-	loader, _, _, err := m1n1boot.BuildBoot(base, spec, newBootargs, nil)
+	loader, _, _, err := m1n1boot.BuildBoot(base, spec, newBootargs, logo.M1N1Dev) // dev slot: the lab-coat logo
 	if err != nil {
 		return fmt.Errorf("slot install: build %s: %w", bootslot.SlotLoader(target), err)
 	}

@@ -234,9 +234,14 @@ else
 	base_ok "$work/boot.bin.uboot" || die "m1n1/boot.bin.uboot's payload isn't U-Boot"
 	base_note="godeep's m1n1/boot.bin.uboot (install-time m1n1 and device trees)"
 fi
-# m1n1 draws the godeep logo, not its built-in one (assets/logo/m1n1.logo: make logo)
+# m1n1 draws the godeep logo, not its built-in one (make logo). The logo says
+# which slot booted: the plain gopher on stable (the godeep that booted
+# before), the gopher in a lab coat on the dev slots (latest, slot-a,
+# slot-b: the build under test).
 logo="$repo/assets/logo/m1n1.logo"
+devlogo="$repo/assets/logo/m1n1-dev.logo"
 [ -f "$logo" ] || die "no $logo (make logo)"
+[ -f "$devlogo" ] || die "no $devlogo (make logo)"
 
 if [ "$PROMOTE" = 1 ]; then
 	say "--- promote: the latest slot's kernel becomes the stable slot's"
@@ -338,7 +343,7 @@ gzip -9 -c "$img" >"$work/Image.gz" || die "gzip failed"
 compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
 [ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
 "$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
-what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$logo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
+what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$devlogo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
 {
 	echo "built: $(date -r "$img" '+%F %T')"
 	echo "rev: $rev"

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/assets/logo"
 	"godeep/pkg/bootslot"
 	"godeep/pkg/gooutside"
 	"godeep/tools/m1n1boot"
@@ -240,7 +241,7 @@ func installNativeSelfHosted(r *Run, debug bool) error {
 		return err
 	}
 	spec := bootslot.BootSpec(partUUID, target)
-	loader, _, _, err := m1n1boot.BuildBoot(base, spec, bootargs, nil)
+	loader, _, _, err := m1n1boot.BuildBoot(base, spec, bootargs, logo.M1N1Dev) // dev slot: the lab-coat logo
 	if err != nil {
 		return err
 	}

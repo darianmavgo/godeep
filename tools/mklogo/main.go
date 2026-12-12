@@ -7,7 +7,12 @@
 //	assets/logo/favicon-16.png, favicon-32.png, apple-touch-icon.png (180),
 //	assets/logo/icon-192.png, icon-512.png (web app manifest sizes)
 //	assets/logo/m1n1.logo            m1n1's custom logo payload: the logo m1n1
-//	                                 draws at boot (tools/m1n1boot -logo)
+//	                                 draws at boot (tools/m1n1boot -logo), on
+//	                                 the stable slot: the godeep that booted
+//	assets/logo/m1n1-dev.logo        the same from assets/labcoat.png (the
+//	                                 gopher in a lab coat), on the dev slots
+//	                                 (latest, slot-a, slot-b): the build under
+//	                                 test. -devonly makes just this one.
 //	kernel/wm/logo.png               128 px, embedded in the desktop's top bar
 //	drivers/simplefb/logo.png        320 px, the boot screen's logo (splash.go)
 //	tools/logrecv/favicon.ico        the debug dashboard's tab icon (embedded)
@@ -45,7 +50,18 @@ func Main() {
 	splashOut := flag.String("splash", "drivers/simplefb/logo.png", "the boot screen's embedded logo")
 	site := flag.String("site", "docs", "website directory (GitHub Pages)")
 	logrecv := flag.String("logrecv", "tools/logrecv/favicon.ico", "the debug dashboard's favicon")
+	devSrc := flag.String("dev", "assets/labcoat.png", "the dev slots' boot logo source (m1n1-dev.logo); empty: skip")
+	devOnly := flag.Bool("devonly", false, "make only m1n1-dev.logo")
 	flag.Parse()
+
+	if *devSrc != "" {
+		if err := devLogo(*devSrc, filepath.Join(*out, "m1n1-dev.logo")); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *devOnly {
+		return
+	}
 
 	f, err := os.Open(*src)
 	if err != nil {
@@ -89,6 +105,26 @@ func Main() {
 		write(filepath.Join(*site, "apple-touch-icon.png"), encode(scale(logo, 180)))
 		write(filepath.Join(*site, "logo.png"), encode(scale(logo, 256)))
 	}
+}
+
+// devLogo writes the dev slots' m1n1 logo payload from a source like the
+// main logo's (a rounded square on a light background).
+func devLogo(src, out string) error {
+	f, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	img, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	b := m1n1Logo(cutCorners(img))
+	if err := os.WriteFile(out, b, 0o644); err != nil {
+		return err
+	}
+	log.Printf("%s (%d bytes, from %s)", out, len(b), src)
+	return nil
 }
 
 // cutCorners returns img with the white outside its rounded square made

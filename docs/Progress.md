@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-132 capabilities of 77 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+133 capabilities of 78 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -482,6 +482,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Banquet bar frame (shared Gio app window) | 2026-12-10 16:35 |  |  | One Model, two renderers: Gio (Frame) for godeep's desktop and QML (qml/frame.qml via View/Data/Input) for the Linux window. First user: the Notes view in godeep-ui (Ctrl+8). Qt test grabs it offscreen against a real daemon; seen running in make linux-run on Omarchy. Gio side not yet used by an app or seen on Parallels/Mac. |
+
+## `pkg/bootslot`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
 
 ## `pkg/gdl`
 

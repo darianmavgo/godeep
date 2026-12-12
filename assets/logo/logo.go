@@ -12,3 +12,10 @@ var ICO []byte
 //
 //go:embed icon-192.png
 var PNG192 []byte
+
+// M1N1Dev is the dev slots' logo payload (latest, slot-a, slot-b): the
+// gopher in a lab coat, the build under test (m1n1-dev.logo, from
+// assets/labcoat.png by tools/mklogo).
+//
+//go:embed m1n1-dev.logo
+var M1N1Dev []byte

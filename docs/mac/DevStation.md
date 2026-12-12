@@ -29,6 +29,8 @@ godeep uses this for two slots on two partitions. Their GPT partition names are 
 | **latest** | `godeep/latest/Image.gz` + `board.dtb` on **GODEEPDATA** (bootgodeep2, p5) | m1n1 + logo + device trees + `boot=<p5 PARTUUID>;godeep/latest/Image.gz;godeep/latest/board.dtb;-` |
 | **slot-a** / **slot-b** | `godeep/slot-{a,b}/Image.gz` + `board.dtb` on **GODEEPDATA** (p5), loader `godeep/slot-{a,b}.bin` on **BOOTGODEEP1** (p4) | A/B ring for self-hosted `make native` and `slot install`: booting `godeep.slot=a` installs into `slot-b` (and vice versa), updating `BOOTGODEEP1:/m1n1/boot.bin` without touching the running slot. Apple ANS write fence (`drivers/apple/ans`) allows writes only to `GODEEPDATA` and `BOOTGODEEP1`. |
 
+**Which slot booted is on the screen:** the loader of the **stable** slot draws the plain gopher (`assets/logo/m1n1.logo`), the loaders of the dev slots (**latest**, **slot-a**, **slot-b**) draw the gopher in a lab coat (`assets/logo/m1n1-dev.logo`, from `assets/labcoat.png`; `make logo` or `godeep mklogo -devonly` remakes it). `native.sh`, `make native` self-hosted and the shell's `slot install` put the lab coat on every dev slot; `make promote` and `STABLE=1` put the plain one on stable. m1n1 and GoBoot both draw it.
+
 The boot partition's `m1n1/boot.bin` is a copy of one of `godeep/stable.bin` and `godeep/latest.bin`. Switching slots means copying the other one over it. A new latest kernel only changes files on GODEEPDATA. godeep's own NVMe driver is allowed to write there (it writes nowhere else), so a running godeep can take a new kernel from the dev station and reboot into it.
 
 From Omarchy:
