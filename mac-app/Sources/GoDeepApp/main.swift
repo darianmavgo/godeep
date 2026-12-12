@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 for _ in 0..<100 where model.connection != .connected { try? await Task.sleep(nanoseconds: 100_000_000) }
                 if let e = model.go(to: address) { FileHandle.standardError.write(Data("godeep: \(e)\n".utf8)) }
             }
+        } else if let i = args.firstIndex(of: "--view"), i + 1 < args.count {
+            showDynamicViewWindow(args[i + 1])
         } else if let i = args.firstIndex(of: "--page"), i + 1 < args.count {
             showWindow(Page(name: args[i + 1]))
         } else if !args.contains("--background") {
@@ -267,6 +269,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func quitUIOnly() { NSApp.terminate(nil) }
 
     // MARK: Window
+
+    func showDynamicViewWindow(_ viewName: String) {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 680),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                         backing: .buffered, defer: false)
+        w.title = "GoDeep — \(viewName)"
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.contentViewController = NSHostingController(
+            rootView: DynamicViewWindowRoot(viewName: viewName).environmentObject(model).fontDesign(.monospaced)
+        )
+        w.center()
+        window = w
+        NSApp.setActivationPolicy(.regular)
+        if NSApp.isActive {
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            frontWhenActive = true
+            NSApp.activate()
+        }
+    }
 
     func showWindow(_ page: Page?) {
         if let page { model.page = page }
@@ -487,6 +510,26 @@ final class MenuStatsView: NSView {
             grid.addRow(with: [a, b])
         }
         frame.size.height = CGFloat(rows.count) * 16 + 10
+    }
+}
+
+/// Hosts a single godeep dynamic view once the IPC client connects.
+private struct DynamicViewWindowRoot: View {
+    let viewName: String
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if let c = model.client {
+            GoDeepView(client: c, view: viewName)
+        } else {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("Connecting to godeep over IPC…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }
 

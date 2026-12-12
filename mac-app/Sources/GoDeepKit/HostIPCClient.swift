@@ -353,7 +353,7 @@ public final class HostIPCClient: @unchecked Sendable {
 
 extension AsyncStream where Element == StreamEvent {
     /// One protobuf FrameData message per element (ui.listen, telemetry.subscribe).
-    public func protobuf<T: Decodable>(_: T.Type, message: String) -> AsyncStream<T> {
+    public func protobuf<T: Decodable & Sendable>(_: T.Type, message: String) -> AsyncStream<T> {
         AsyncStream<T> { cont in
             let task = Task {
                 for await ev in self {

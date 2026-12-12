@@ -21,14 +21,53 @@ public struct ViewArg: Equatable, Sendable {
     public var string: String? { ViewDoc.unquote(value) }
     public var bool: Bool? { value == "true" ? true : value == "false" ? false : nil }
     public var number: Double? { Double(value) }
+    public var int: Int? { Int(value) }
     /// ".title" as "title".
     public var member: String? { value.hasPrefix(".") ? String(value.dropFirst()) : nil }
+    /// "0...100" as ClosedRange<Double>.
+    public var range: ClosedRange<Double>? {
+        let parts = value.components(separatedBy: "...")
+        guard parts.count == 2,
+              let lo = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+              let hi = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+              lo <= hi else { return nil }
+        return lo...hi
+    }
+    /// "[.red, .blue]" or "[\"a\", \"b\"]" as trimmed element strings.
+    public var array: [String]? {
+        let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("["), t.hasSuffix("]") else { return nil }
+        let inner = String(t.dropFirst().dropLast())
+        return ViewDoc.splitTop(Array(inner.utf8))
+            .map { ViewDoc.str(ViewDoc.trim($0)) }
+            .filter { !$0.isEmpty }
+    }
+    /// "#RRGGBB" or "#RRGGBBAA" (either raw or inside a string literal).
+    public var hexColor: (r: Double, g: Double, b: Double, a: Double)? {
+        let raw = string ?? value
+        guard raw.hasPrefix("#") else { return nil }
+        let hex = String(raw.dropFirst())
+        guard hex.count == 6 || hex.count == 8, let v = UInt64(hex, radix: 16) else { return nil }
+        if hex.count == 6 {
+            return (Double((v >> 16) & 0xFF) / 255.0,
+                    Double((v >> 8) & 0xFF) / 255.0,
+                    Double(v & 0xFF) / 255.0,
+                    1.0)
+        }
+        return (Double((v >> 24) & 0xFF) / 255.0,
+                Double((v >> 16) & 0xFF) / 255.0,
+                Double((v >> 8) & 0xFF) / 255.0,
+                Double(v & 0xFF) / 255.0)
+    }
 }
 
 public struct ViewMod: Equatable, Sendable {
     public var name: String
     public var args: [ViewArg]
     public var raw: String // the text between the parentheses
+
+    public func arg(_ label: String) -> ViewArg? { args.first { $0.label == label } }
+    public var first: ViewArg? { args.first { $0.label == nil } }
 }
 
 public struct ViewNode: Equatable, Sendable, Identifiable {
@@ -42,7 +81,19 @@ public struct ViewNode: Equatable, Sendable, Identifiable {
 
     public func arg(_ label: String) -> ViewArg? { args.first { $0.label == label } }
     public var first: ViewArg? { args.first { $0.label == nil } }
+    public func argAt(_ index: Int) -> ViewArg? {
+        let unlabeled = args.filter { $0.label == nil }
+        return index < unlabeled.count ? unlabeled[index] : nil
+    }
     public func modifier(_ name: String) -> ViewMod? { modifiers.first { $0.name == name } }
+
+    /// App-lifecycle scene/system kinds materialized by DynamicAppHost.
+    public static let appSceneKinds: Set<String> = [
+        "App", "Window", "WindowGroup", "Panel", "Settings",
+        "MenuBarExtra", "Commands", "CommandMenu",
+        "Alert", "OpenPanel", "SavePanel", "DockBadge",
+    ]
+    public var isAppScene: Bool { Self.appSceneKinds.contains(kind) }
 
     /// The patch property names swiftui/template uses: "_0", "_1", … for
     /// unlabeled arguments, the label for the others, ".name" for modifiers.

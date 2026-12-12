@@ -1,0 +1,283 @@
+App {
+  VStack(alignment: .leading, spacing: 12) {
+    HStack(spacing: 10) {
+      Image(systemName: "sparkles")
+        .font(.title2)
+        .foregroundStyle(.blue)
+      VStack(alignment: .leading, spacing: 2) {
+        Text("GoDeep Dynamic UI Showcase")
+          .font(.title2)
+          .bold()
+        Text("Every App scene and SwiftUI View below is rendered in Go and streamed over IPC.")
+          .font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      Text({{.EventCountLabel}})
+        .font(.caption)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.ultraThinMaterial)
+        .cornerRadius(6)
+        .id("event_count")
+    }
+    .padding(.horizontal, 16)
+    .padding(.top, 12)
+
+    {{if .LastEvent}}
+    HStack(spacing: 8) {
+      Image(systemName: "bolt.horizontal.circle.fill")
+        .foregroundStyle(.green)
+      Text({{.LastEvent}})
+        .font(.caption)
+        .textSelection(.enabled)
+        .id("last_event")
+    }
+    .padding(.horizontal, 16)
+    {{end}}
+
+    TabView(selection: {{.ActiveTab}}) {
+      // Tab 1: App Lifecycle (App)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          GroupBox("Dynamic App Lifecycle Scenes (created from Go over IPC)") {
+            VStack(alignment: .leading, spacing: 10) {
+              Text("Toggle real macOS NSWindow, NSPanel, NSStatusItem, NSMenu, NSAlert, NSOpenPanel, and DockBadge after GoDeep.app is compiled.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+              HStack(spacing: 8) {
+                Button({{if .ShowWindow}}"Close Dynamic Window"{{else}}"Spawn Dynamic Window"{{end}}, systemImage: "macwindow.badge.plus")
+                  .buttonStyle(.borderedProminent)
+                  .id("toggle_window")
+                Button({{if .ShowPanel}}"Close HUD Panel"{{else}}"Spawn HUD Panel"{{end}}, systemImage: "rectangle.on.rectangle")
+                  .buttonStyle(.bordered)
+                  .id("toggle_panel")
+                Button({{if .ShowMenuBar}}"Remove MenuBarExtra"{{else}}"Add MenuBarExtra"{{end}}, systemImage: "menubar.rectangle")
+                  .buttonStyle(.bordered)
+                  .id("toggle_menubar")
+                Button({{if .ShowCommands}}"Remove Dynamic Menu"{{else}}"Add Dynamic Menu"{{end}}, systemImage: "command")
+                  .buttonStyle(.bordered)
+                  .id("toggle_commands")
+              }
+
+              Divider()
+
+              HStack(spacing: 8) {
+                Button("Show Native Alert", systemImage: "exclamationmark.triangle")
+                  .buttonStyle(.bordered)
+                  .id("trigger_alert")
+                Button("Open File Panel…", systemImage: "folder")
+                  .buttonStyle(.bordered)
+                  .id("trigger_open")
+                Button({{if .DockBadge}}"Clear Dock Badge"{{else}}"Set Dock Badge (42)"{{end}}, systemImage: "app.badge")
+                  .buttonStyle(.bordered)
+                  .id("toggle_badge")
+              }
+
+              {{if .PickedFile}}
+              LabeledContent("Picked Path", value: {{.PickedFile}})
+                .font(.caption)
+                .id("picked_file")
+              {{end}}
+            }
+            .padding(8)
+          }
+        }
+        .padding(16)
+      }
+      .tabItem("App Lifecycle", systemImage: "macwindow")
+      .tag("app")
+
+      // Tab 2: Controls & Inputs (View)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          GroupBox("Interactive Controls (round-tripped to Go via ui.input)") {
+            VStack(alignment: .leading, spacing: 12) {
+              HStack(spacing: 8) {
+                TextField("Type a message and press Return", text: {{.TextInput}})
+                  .textFieldStyle(.roundedBorder)
+                  .id("text_input")
+                Button("Send")
+                  .buttonStyle(.borderedProminent)
+                  .id("send_text")
+              }
+
+              Toggle("Enable Live Telemetry Mode", isOn: {{.ToggleOn}})
+                .toggleStyle(.switch)
+                .id("toggle_mode")
+
+              VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Slider Value", value: {{.SliderLabel}})
+                  .id("slider_label")
+                Slider(value: {{.SliderValue}}, in: 0...100, step: 1)
+                  .id("slider_val")
+              }
+
+              Stepper({{.StepperLabel}}, value: {{.StepperValue}}, in: 0...20, step: 1)
+                .id("stepper_val")
+
+              Picker("Theme Accent", selection: {{.PickerValue}}) {
+                Text("Cyan").tag("cyan")
+                Text("Purple").tag("purple")
+                Text("Orange").tag("orange")
+                Text("Green").tag("green")
+              }
+              .pickerStyle(.segmented)
+              .id("picker_accent")
+
+              HStack(spacing: 16) {
+                ColorPicker("Custom Color", selection: {{.PickedColor}})
+                  .id("color_pick")
+                Menu("Actions Menu", systemImage: "ellipsis.circle") {
+                  Button("Ping Go Kernel", systemImage: "waveform.path.ecg")
+                    .id("menu_ping")
+                  Divider()
+                  Button("Reset Demo State", systemImage: "arrow.counterclockwise", role: .destructive)
+                    .id("menu_reset")
+                }
+              }
+            }
+            .padding(8)
+          }
+        }
+        .padding(16)
+      }
+      .tabItem("Controls", systemImage: "slider.horizontal.3")
+      .tag("controls")
+
+      // Tab 3: Layout, Display & Shapes (View)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          GroupBox("Progress, Gauges & Gradients") {
+            VStack(alignment: .leading, spacing: 12) {
+              ProgressView("Slider Progress", value: {{.SliderValue}}, total: 100)
+                .progressViewStyle(.linear)
+                .tint(.blue)
+              HStack(spacing: 20) {
+                Gauge("Load", value: {{.SliderValue}}, in: 0...100, current: {{.SliderLabel}})
+                  .gaugeStyle(.accessoryCircular)
+                  .tint(.purple)
+                Gauge("Quota", value: {{.SliderValue}}, in: 0...100, current: {{.SliderLabel}})
+                  .gaugeStyle(.accessoryCircularCapacity)
+                  .tint(.green)
+                LinearGradient(colors: [.cyan, .blue, .purple], startPoint: .leading, endPoint: .trailing)
+                  .frame(height: 36)
+                  .cornerRadius(8)
+              }
+            }
+            .padding(8)
+          }
+
+          GroupBox("Shapes & LazyVGrid") {
+            LazyVGrid(columns: 4, spacing: 12) {
+              Circle()
+                .foregroundStyle(.blue)
+                .frame(width: 44, height: 44)
+              Capsule()
+                .foregroundStyle(.green)
+                .frame(width: 72, height: 36)
+              RoundedRectangle(cornerRadius: 10)
+                .foregroundStyle(.orange)
+                .frame(width: 60, height: 44)
+              Ellipse()
+                .foregroundStyle(.purple)
+                .frame(width: 68, height: 40)
+            }
+            .padding(8)
+          }
+
+          DisclosureGroup("Expandable Section (DisclosureGroup)") {
+            VStack(alignment: .leading, spacing: 6) {
+              LabeledContent("View Types", value: "60+ SwiftUI Views")
+              LabeledContent("Modifiers", value: "50+ SwiftUI Modifiers")
+              LabeledContent("App Scenes", value: "Window, Panel, MenuBarExtra, Commands, Alert, OpenPanel, SavePanel, DockBadge")
+            }
+            .padding(.top, 6)
+          }
+          .id("disclosure_info")
+        }
+        .padding(16)
+      }
+      .tabItem("Visuals & Layout", systemImage: "square.grid.2x2")
+      .tag("visuals")
+    }
+    .id("main_tabs")
+  }
+
+  {{if .ShowWindow}}
+  Window("Dynamic Window from Go", width: 420, height: 260) {
+    VStack(alignment: .leading, spacing: 10) {
+      Label("Created dynamically by Go over IPC!", systemImage: "sparkles")
+        .font(.headline)
+        .foregroundStyle(.blue)
+      Text("This NSWindow did not exist in GoDeep.app's compiled code. Go sent a Window node over ui.view and DynamicAppHost materialized it.")
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      LabeledContent("Slider Sync", value: {{.SliderLabel}})
+      Button("Send Click from Dynamic Window")
+        .buttonStyle(.borderedProminent)
+        .id("dyn_win_btn")
+    }
+  }
+  .id("dyn_window")
+  {{end}}
+
+  {{if .ShowPanel}}
+  Panel("GoDeep HUD Panel", width: 300, height: 180, floating: true) {
+    VStack(alignment: .leading, spacing: 8) {
+      Label("Floating NSPanel", systemImage: "rectangle.on.rectangle")
+        .font(.headline)
+      ProgressView("Live Slider", value: {{.SliderValue}}, total: 100)
+        .progressViewStyle(.linear)
+      Button("Ping from HUD")
+        .buttonStyle(.bordered)
+        .id("hud_ping")
+    }
+  }
+  .id("dyn_panel")
+  {{end}}
+
+  {{if .ShowMenuBar}}
+  MenuBarExtra("Go", systemImage: "sparkles") {
+    Text("Dynamic MenuBarExtra from Go")
+    Divider()
+    Button("Ping from Menu Bar", systemImage: "bolt")
+      .id("mbe_ping")
+    Button("Close MenuBarExtra", systemImage: "xmark.circle")
+      .id("toggle_menubar")
+  }
+  .id("dyn_menubar")
+  {{end}}
+
+  {{if .ShowCommands}}
+  Commands("Dynamic") {
+    Button("Ping Go Kernel", systemImage: "bolt", key: "k")
+      .id("cmd_ping")
+    Divider()
+    Button("Reset Showcase", systemImage: "arrow.counterclockwise")
+      .id("menu_reset")
+  }
+  .id("dyn_commands")
+  {{end}}
+
+  {{if .AlertID}}
+  Alert("Native NSAlert from Go", message: "This alert was triggered dynamically from Go via ui.view.", style: .informational) {
+    Button("Awesome")
+      .id("alert_ok")
+    Button("Close")
+      .id("alert_cancel")
+  }
+  .id({{.AlertID}})
+  {{end}}
+
+  {{if .OpenPanelID}}
+  OpenPanel("Pick any file (sent back to Go)")
+    .id({{.OpenPanelID}})
+  {{end}}
+
+  {{if .DockBadge}}
+  DockBadge({{.DockBadge}})
+    .id("dyn_badge")
+  {{end}}
+}
