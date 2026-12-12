@@ -96,11 +96,21 @@ func openGitRepo(ctx context.Context, env Env) (*gitRepo, error) {
 	if w, err := r.Worktree(); err == nil {
 		g.wt = w.Filesystem
 		g.top = w.Filesystem.Root()
-		if rel, err := filepath.Rel(g.top, cwd); err == nil && rel != "." {
+		if rel, err := filepath.Rel(realPath(g.top), realPath(cwd)); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			g.prefix = filepath.ToSlash(rel)
 		}
 	}
 	return g, nil
+}
+
+// realPath resolves symlinks, so the worktree's top and the shell's
+// directory compare equal when one of them goes through a link (macOS's
+// /var is /private/var). p itself when it can't be resolved.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 // path turns a path the user typed (relative to the shell's directory)
