@@ -116,6 +116,30 @@ func (c Cache) Delete(ctx context.Context, key string) error {
 	})
 }
 
+// Keys lists the namespace's keys in order, without marking them used.
+func (c Cache) Keys(ctx context.Context) ([]string, error) {
+	var keys []string
+	err := c.s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT key FROM cache WHERE ns = ? ORDER BY key`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, c.ns)
+		for st.Step() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			keys = append(keys, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	if errors.Is(err, errNoDB) || noTable(err) {
+		return nil, nil
+	}
+	return keys, err
+}
+
 // Clear empties the namespace.
 func (c Cache) Clear(ctx context.Context) error {
 	return c.s.tx(ctx, true, func(db *sqlite3.Conn) error {

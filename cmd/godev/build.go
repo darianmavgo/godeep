@@ -196,6 +196,13 @@ func init() {
 		}
 		if r.V("BOARD") == "applem1" && !r.On("NOFW") {
 			missing := missingMacFirmware(r.root)
+			if len(missing) > 0 {
+				// godeep.db keeps a copy (make firmware).
+				if _, err := restoreFirmware(r); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+				missing = missingMacFirmware(r.root)
+			}
 			if len(missing) > 0 && runtime.GOOS == "darwin" && strings.Contains(strings.Join(missing, ","), "btbcm") {
 				// macOS has this Mac's Bluetooth firmware: copy it in (make btfw).
 				if err := copyMacBTFirmware(r.root); err != nil {
@@ -203,8 +210,13 @@ func init() {
 				}
 				missing = missingMacFirmware(r.root)
 			}
+			if len(missing) == 0 {
+				if _, err := saveFirmware(r); err != nil {
+					fmt.Fprintln(os.Stderr, err)
+				}
+			}
 			if len(missing) > 0 {
-				return fmt.Errorf("kernel: the Mac's image would have no %s firmware (gitignored, so a fresh checkout has none): run make native on Omarchy (it copies it from /lib/firmware/brcm), on macOS make wififw and make btfw copy them from macOS, or copy drivers/broadcom/{brcmfmac,btbcm}/fw/ from a checkout that has it; NOFW=1 builds without it", strings.Join(missing, " or "))
+				return fmt.Errorf("kernel: the Mac's image would have no %s firmware (gitignored, so a fresh checkout has none): godeep.db has no copy (make firmware): run make native on Omarchy (it copies it from /lib/firmware/brcm), on macOS make wififw and make btfw copy them from macOS, or copy drivers/broadcom/{brcmfmac,btbcm}/fw/ from a checkout that has it; NOFW=1 builds without it", strings.Join(missing, " or "))
 			}
 		}
 		b := boardOf(r)

@@ -134,3 +134,23 @@ func TestDevViews(t *testing.T) {
 		t.Errorf("dev_ssh shows only names (and when, and for which target), never keys: %+v %v", r, err)
 	}
 }
+
+func TestCacheKeys(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	c := s.Cache("firmware")
+	if k, err := c.Keys(ctx); err != nil || len(k) != 0 {
+		t.Fatalf("empty: %v %v", k, err)
+	}
+	for _, k := range []string{"b/2.bin", "a/1.bin"} {
+		if err := c.Put(ctx, k, []byte(k), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Cache("http").Put(ctx, "https://x/", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := c.Keys(ctx); err != nil || strings.Join(k, ",") != "a/1.bin,b/2.bin" {
+		t.Fatalf("keys %v %v", k, err)
+	}
+}

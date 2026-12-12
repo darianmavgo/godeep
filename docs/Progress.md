@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-136 capabilities of 78 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+137 capabilities of 78 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -312,6 +312,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Bluetooth firmware boot (BCM4387) | 2026-11-29 22:44 | n/a | 2026-12-05 12:37 |  |
 | firmware from macOS | 2026-12-11 20:25 |  |  | make btfw copies this Mac's BCM4387 Bluetooth firmware from macOS /usr/share/firmware/bluetooth (island, stepping, vendor from the Wi-Fi variant.txt: madagascar C2 USI) into btbcm's names, unchanged, as Asahi's installer does; make kernel runs it on macOS when the files are missing. These are macOS 20251210 builds, newer than the ones Omarchy's installer took: not tested on a native boot yet. |
+| firmware in godeep.db | 2026-12-11 20:31 |  |  | Wi-Fi and Bluetooth firmware kept in godeep.db (cache table, ns firmware, key = repo path): make firmware restores missing files from GODEEPDATA's godeep.db (then the host's) and saves the checkout's; make kernel runs it. Saved this Mac's 7 files into GODEEPDATA's godeep.db from macOS; restore checked byte for byte after removing them. Cache.Keys added (host tests -race -count=50). Not yet used from Omarchy's native.sh build. |
 
 ## `drivers/hda`
 
