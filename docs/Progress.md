@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-144 capabilities of 79 drivers and subsystems: 43 confirmed native, 14 seen on Parallels.
+145 capabilities of 79 drivers and subsystems: 43 confirmed native, 14 seen on Parallels.
 
 ## `apps/doc`
 
@@ -421,6 +421,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  |  | Phase 2 built 2026-12-11: per-core chicken program (pkg/goboot/cpuinit, values host-checked against m1n1 bc79acc for t6000 Icestorm/Firestorm), MRS/MSR jump table generated from pkg/goboot/sysreg, secondary cores in assembly into m1n1-layout spin tables (DMA region, Normal-NC), MCC TZ carveouts unmapped and SLC enable, ADT pmgr, cpufreq p-states, watchdog off. Not tested against real Mac; needs install. |
 | proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
 | raw image format and host tools | 2026-12-11 16:19 |  |  | pkg/goboot/image (reset page, entry 0x800, AURALOAD footprint, GOBOOT block, Image at 0x4000), pkg/goboot/bootargs, pkg/goboot/machine; godeep goboot wrap/info/rebase. Host tests 50x under -race plus fuzzing; encodings cross-checked with llvm-mc. rebase not yet run on a real Omarchy boot.bin (GOBOOT_BOOTBIN test is opt-in). |
+| stage 1: make goboot-stage1 and 1TR script | 2026-12-11 21:43 | n/a |  | make goboot-stage1 builds bin/goboot/goboot-stage1.bin (GoBoot + Asahi's two config lines, read from the stub's stage 1, payload walk checked) and writes it, a byte-identical copy of Asahi's stage 1 and stage1.sh to GODEEPDATA:goboot/ (done 2026-12-11 21:42). stage1.sh runs step2.sh's checks and kmutil configure-boot in the stub's 1TR; 'undo' registers Asahi's again. Not registered yet: needs the owner in 1TR. As stage 1 GoBoot will likely meet the same ADT fault as stage 2 unless that came from m1n1's chainload. |
 
 ## `kernel`
 

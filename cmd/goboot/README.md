@@ -147,6 +147,8 @@ chainload=<BOOTGODEEP1 PARTUUID, lowercase>;m1n1/boot.bin
 
 1. **Prepare on macOS or Omarchy.** Build the stage 1 file and copy it to a place 1TR can read: the godeep stub's data volume, a USB stick, or GODEEPDATA.
 
+   **`make goboot-stage1` does all of step 1** (and `GODEEPDATA:goboot/stage1.sh` does steps 2–3's checks and the kmutil call): it builds `bin/goboot/goboot-stage1.bin` with the config lines taken from Asahi's stage 1 on the stub (`Finish Installation.app/Contents/Resources/boot.bin`), walks the payloads to check them, and writes it, a copy of Asahi's stage 1 and `stage1.sh` to `GODEEPDATA:goboot/`. In 1TR: `sh /Volumes/GODEEPDATA/goboot/stage1.sh`; undo: `sh /Volumes/GODEEPDATA/goboot/stage1.sh undo`. By hand:
+
    ```sh
    U=$(lsblk -no PARTUUID /dev/disk/by-partlabel/bootgodeep1 | tr A-F a-f)   # on Omarchy
    cp bin/goboot/goboot.bin goboot-stage1.bin
