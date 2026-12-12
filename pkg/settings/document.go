@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,17 +9,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/darianmavgo/mksqlite/converters"
 	"github.com/darianmavgo/mksqlite/converters/common"
-	_ "github.com/darianmavgo/mksqlite/converters/csv"
-	_ "github.com/darianmavgo/mksqlite/converters/txt"
 	"github.com/darianmavgo/mksqlite/sink"
 	"github.com/ncruces/go-sqlite3"
 
 	"godeep/pkg/settings/doctree"
 )
 
-// Extensions projected into tables (doctree, or mksqlite for csv and txt). Anything else stays text in
+// Extensions projected into tables (doctree). Anything else stays text in
 // config.files, the way WriteConfig stores it.
 var documentExt = map[string]string{
 	".csv":  "csv",
@@ -128,15 +124,11 @@ func importDocument(ctx context.Context, db *sqlite3.Conn, target, name string, 
 	return st.Err()
 }
 
-// openDocument projects data with doctree for the tree formats (json, yaml,
-// toml, xml, ini) and with mksqlite's own converters for csv and txt.
+// openDocument projects data with doctree (godeep's own converter: the
+// tree formats and the flat csv and txt). mksqlite's converters package
+// isn't used: it pulls in modernc.org/sqlite, which has no GOOS=godeep port.
 func openDocument(driver string, data []byte, prefix string) (common.RowProvider, error) {
-	for _, f := range doctree.Formats {
-		if f == driver {
-			return doctree.Open(driver, data, prefix)
-		}
-	}
-	return converters.Open(driver, bytes.NewReader(data), &common.ConversionConfig{TableName: prefix})
+	return doctree.Open(driver, data, prefix)
 }
 
 // documentPrefix is doc_ plus the sanitized stem. A stem that is a core

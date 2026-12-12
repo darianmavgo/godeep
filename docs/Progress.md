@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-135 capabilities of 78 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
+136 capabilities of 78 drivers and subsystems: 43 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -311,6 +311,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Bluetooth firmware boot (BCM4387) | 2026-11-29 22:44 | n/a | 2026-12-05 12:37 |  |
+| firmware from macOS | 2026-12-11 20:25 |  |  | make btfw copies this Mac's BCM4387 Bluetooth firmware from macOS /usr/share/firmware/bluetooth (island, stepping, vendor from the Wi-Fi variant.txt: madagascar C2 USI) into btbcm's names, unchanged, as Asahi's installer does; make kernel runs it on macOS when the files are missing. These are macOS 20251210 builds, newer than the ones Omarchy's installer took: not tested on a native boot yet. |
 
 ## `drivers/hda`
 
@@ -522,7 +523,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| config documents | 2026-12-10 08:46 | n/a | n/a | No local mksqlite checkout needed: go.mod drops the ../mksqlite replace and pins the published module (583c227). json, yaml, toml, xml and ini are projected by pkg/settings/doctree (godeep's own tree converter, doc_NAME and doc_NAME_KEY tables); csv and txt stay on mksqlite. Host tests: doctree and settings Document tests go test -race -count=50 pass. Not run on Parallels or a native boot. |
+| config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/uiview`

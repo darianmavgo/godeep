@@ -1,5 +1,6 @@
-// Package doctree projects a tree-shaped config document (JSON, YAML, TOML,
-// XML, INI) into SQLite tables, for settings.ImportDocument.
+// Package doctree projects a config document (JSON, YAML, TOML, XML, INI,
+// and the flat CSV and TXT, see flat.go) into SQLite tables, for
+// settings.ImportDocument.
 //
 // The root becomes one table named by the prefix (doc_app), holding one row
 // of the root's scalar values. A nested object or list under key K becomes
@@ -30,8 +31,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Formats are the document formats Parse reads.
-var Formats = []string{"ini", "json", "toml", "xml", "yaml"}
+// Formats are the document formats Open reads. Parse reads all but csv
+// and txt, which are flat (flat.go).
+var Formats = []string{"csv", "ini", "json", "toml", "txt", "xml", "yaml"}
 
 // Table is one projected table. A nil value in Rows is SQL NULL.
 type Table struct {
@@ -53,6 +55,9 @@ var (
 
 // Open parses data in format and projects it under prefix.
 func Open(format string, data []byte, prefix string) (*Doc, error) {
+	if d, ok, err := openFlat(format, data, prefix); ok {
+		return d, err
+	}
 	root, err := Parse(format, data)
 	if err != nil {
 		return nil, err

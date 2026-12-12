@@ -108,3 +108,40 @@ func TestBadInputAndCancel(t *testing.T) {
 		t.Error("cancelled ConvertToSQL ran")
 	}
 }
+
+func TestFlatFormats(t *testing.T) {
+	d, err := Open("csv", []byte("\xef\xbb\xbfName,Port,TLS\nweb,443,yes\nssh,22\n"), "doc_hosts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Tables) != 1 || d.Tables[0].Name != "doc_hosts" {
+		t.Fatalf("csv tables %+v", d.Tables)
+	}
+	tb := d.Tables[0]
+	if strings.Join(tb.Cols, ",") != "name,port,tls" || len(tb.Rows) != 2 {
+		t.Fatalf("csv cols %v rows %d", tb.Cols, len(tb.Rows))
+	}
+	if *tb.Rows[0][1] != "443" || tb.Rows[1][2] != nil {
+		t.Fatalf("csv rows: want 443 and a NULL tls for ssh")
+	}
+
+	d, err = Open("csv", []byte("a;b\n1;2\n"), "doc_semi")
+	if err != nil || len(d.Tables[0].Cols) != 2 || *d.Tables[0].Rows[0][1] != "2" {
+		t.Fatalf("semicolon csv: %v %+v", err, d)
+	}
+
+	d, err = Open("txt", []byte("one\r\ntwo\n\nfour\n"), "doc_notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, r := range d.Tables[0].Rows {
+		lines = append(lines, *r[0])
+	}
+	if d.Tables[0].Cols[0] != "content" || strings.Join(lines, "|") != "one|two||four" {
+		t.Fatalf("txt lines %q", lines)
+	}
+	if d, _ := Open("txt", nil, "doc_empty"); len(d.Tables[0].Rows) != 0 {
+		t.Fatalf("empty txt has rows")
+	}
+}
