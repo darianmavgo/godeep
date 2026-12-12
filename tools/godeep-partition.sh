@@ -421,6 +421,7 @@ install_image() {
 		say "  (dry run: would copy $IMAGE to ${mnt:-<boot partition>}/godeep.img"
 		if [ "$DIRECT" = 1 ]; then
 			say "   and replace the U-Boot payload in m1n1/boot.bin with godeep, keeping U-Boot's as m1n1/boot.bin.uboot)"
+			[ -n "${GOBOOT_BIN:-}" ] && say "  (and put GoBoot ($GOBOOT_BIN) in m1n1's place in that boot.bin)"
 		elif [ "$AUTOBOOT" = 1 ]; then
 			say "   and write extlinux/extlinux.conf so U-Boot boots it automatically)"
 		fi
@@ -445,6 +446,13 @@ install_image() {
 		newboot="$tool/boot.bin"
 		what=$("$tool/godeep" m1n1boot -base "$base" -kernel "$IMAGE" -logo "$REPO/assets/logo/m1n1.logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
 		say "  $what"
+		if [ -n "${GOBOOT_BIN:-}" ]; then
+			# make install goboot: GoBoot in m1n1's place, the same payloads
+			# (cmd/goboot/README.md). make install without it puts m1n1 back.
+			"$tool/godeep" goboot rebase -goboot "$GOBOOT_BIN" -o "$tool/boot.goboot.bin" "$newboot" || die "couldn't put GoBoot in m1n1/boot.bin"
+			newboot="$tool/boot.goboot.bin"
+			"$tool/godeep" goboot info "$newboot" | sed 's/^/  /'
+		fi
 		confirm "Make m1n1 boot godeep directly (U-Boot's m1n1/boot.bin is kept as boot.bin.uboot)?"
 	elif [ "$AUTOBOOT" = 1 ]; then
 		confirm "Copy godeep.img to the godeep boot partition and make U-Boot boot it automatically?"
@@ -457,8 +465,13 @@ install_image() {
 
 	if [ "$DIRECT" = 1 ]; then
 		[ -f "$saved" ] || run $S cp "$boot" "$saved"
+		run $S cp "$boot" "$mnt/m1n1/boot.bin.prev"
 		run $S cp "$newboot" "$boot"
-		ok "m1n1/boot.bin: m1n1 → godeep (U-Boot's is m1n1/boot.bin.uboot; --uboot puts it back)"
+		if [ -n "${GOBOOT_BIN:-}" ]; then
+			ok "m1n1/boot.bin: GoBoot → godeep (the previous one is m1n1/boot.bin.prev; make install puts m1n1 back)"
+		else
+			ok "m1n1/boot.bin: m1n1 → godeep (U-Boot's is m1n1/boot.bin.uboot; --uboot puts it back)"
+		fi
 	elif [ -f "$saved" ]; then
 		run $S cp "$saved" "$boot"
 		run $S rm "$saved"

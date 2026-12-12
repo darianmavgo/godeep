@@ -344,6 +344,13 @@ compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
 [ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
 "$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
 what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$devlogo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
+if [ -n "${GOBOOT_BIN:-}" ]; then
+	# make install goboot: GoBoot in m1n1's place, the same payloads
+	# (cmd/goboot/README.md, step A). The stable slot stays m1n1.
+	"$work/godeep" goboot rebase -goboot "$GOBOOT_BIN" -o "$work/$TARGET_BIN.goboot.bin" "$work/$TARGET_BIN.bin" || die "couldn't put GoBoot in godeep/$TARGET_BIN.bin"
+	mv "$work/$TARGET_BIN.goboot.bin" "$work/$TARGET_BIN.bin"
+	what="GoBoot in m1n1's place; $what"
+fi
 {
 	echo "built: $(date -r "$img" '+%F %T')"
 	echo "rev: $rev"

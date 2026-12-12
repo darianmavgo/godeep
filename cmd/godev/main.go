@@ -50,11 +50,12 @@ func addArgs(name, doc string, run func(r *Run, args []string) error) {
 
 // Run is one invocation: the repository, the variables, what already ran.
 type Run struct {
-	ctx  context.Context
-	root string // the repository (where go.mod says module godeep)
-	vars *Vars
-	done map[string]bool   // targets run so far, with this Run's variables
-	keys map[string]string // dev SSH keys, once sshKeys has run
+	ctx   context.Context
+	root  string // the repository (where go.mod says module godeep)
+	vars  *Vars
+	done  map[string]bool   // targets run so far, with this Run's variables
+	goals []string          // the targets named on the command line
+	keys  map[string]string // dev SSH keys, once sshKeys has run
 }
 
 func Main() {
@@ -96,7 +97,7 @@ func run(ctx context.Context, argv []string) error {
 	if err != nil {
 		return err
 	}
-	r := &Run{ctx: ctx, root: root, vars: vars, done: map[string]bool{}}
+	r := &Run{ctx: ctx, root: root, vars: vars, done: map[string]bool{}, goals: goals}
 	if t := targets[goals[0]]; t != nil && t.args {
 		return r.Do(goals[0], goals[1:]...)
 	}
@@ -188,7 +189,7 @@ func (r *Run) With(kv ...string) *Run {
 	for i := 0; i+1 < len(kv); i += 2 {
 		o[kv[i]] = kv[i+1]
 	}
-	return &Run{ctx: r.ctx, root: r.root, vars: r.vars.with(o), done: map[string]bool{}}
+	return &Run{ctx: r.ctx, root: r.root, vars: r.vars.with(o), done: map[string]bool{}, goals: r.goals}
 }
 
 // V is variable name's value.

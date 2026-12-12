@@ -16,14 +16,16 @@
 package goboot
 
 import (
+	"encoding/binary"
 	"errors"
 	"flag"
 	"fmt"
-	"godeep/pkg/goboot/payload"
 	"os"
 	"strconv"
 
+	"godeep/kernel/fdt"
 	"godeep/pkg/goboot/image"
+	"godeep/pkg/goboot/payload"
 )
 
 func Main() {
@@ -191,13 +193,43 @@ func Rebase(goboot, boot []byte) ([]byte, error) {
 	if len(g.Payloads(goboot)) > 0 {
 		return nil, errors.New("-goboot already carries payloads: give the bare image make goboot writes")
 	}
-	b, err := image.Parse(boot)
-	if err != nil {
-		return nil, fmt.Errorf("boot.bin: %v (rebase needs a loader with an AURALOAD header, such as Omarchy's m1n1)", err)
+	var p []byte
+	if b, err := image.Parse(boot); err == nil {
+		p = b.Payloads(boot)
+	} else if off, ok := firstPayloadDTB(boot); ok {
+		// An m1n1 without the AURALOAD header (upstream, as the Asahi
+		// installer puts on macOS's side): its payloads start with the
+		// device trees, so they start at the first one.
+		p = boot[off:]
+	} else {
+		return nil, fmt.Errorf("boot.bin: %v, and no device tree payload after the loader to say where its payloads start", err)
 	}
-	p := b.Payloads(boot)
 	if len(p) == 0 {
 		return nil, errors.New("boot.bin has no payloads to keep")
 	}
 	return append(append([]byte{}, goboot...), p...), nil
+}
+
+// firstPayloadDTB finds where the payloads of a loader without a load
+// header start: the first device tree that parses, from which the payload
+// walk reads to a kernel or a boot= line without an error.
+func firstPayloadDTB(b []byte) (int, bool) {
+	for i := 0x4000; i+40 <= len(b); i++ {
+		if binary.BigEndian.Uint32(b[i:]) != 0xd00dfeed {
+			continue
+		}
+		size := int(binary.BigEndian.Uint32(b[i+4:]))
+		if size < 40 || size > len(b)-i {
+			continue
+		}
+		if _, err := fdt.Parse(b[i : i+size]); err != nil {
+			continue
+		}
+		s, err := payload.Walk(b[i:])
+		if err != nil || (s.Kernel == nil && s.Boot == "") {
+			return 0, false
+		}
+		return i, true
+	}
+	return 0, false
 }

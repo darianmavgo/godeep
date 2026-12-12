@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 // asahi-bless) and tools/godeep-partition.sh on macOS (diskutil, bless).
 
 func init() {
-	add("native", "host tests, build the Mac's image, install it in the latest boot slot (DRY, SAFE, DEBUG, STABLE, REBOOT, DEFAULT, BOOTARGS, NOGC)", func(r *Run, _ []string) error {
+	add("native", "host tests, build the Mac's image, install it in the latest boot slot (DRY, SAFE, DEBUG, STABLE, REBOOT, DEFAULT, BOOTARGS, NOGC, GOBOOT)", func(r *Run, _ []string) error {
 		if err := r.Do("test"); err != nil {
 			return err
 		}
@@ -42,7 +43,7 @@ func init() {
 		fmt.Println("built " + r.imagePath("applem1"))
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image without the tests (godev native install = godev native)", func(r *Run, _ []string) error {
+	add("install", "install the existing Mac image without the tests (godev native install = godev native; install goboot: with GoBoot in m1n1's place)", func(r *Run, _ []string) error {
 		if r.done["native"] {
 			return nil // native installed it
 		}
@@ -115,6 +116,10 @@ func nativeFlags(r *Run) []string {
 // native.sh on Omarchy, godeep-partition.sh on macOS. debug: native's
 // DEBUG=1 adds godeep.debug.
 func installNative(r *Run, debug bool) error {
+	env, err := gobootEnv(r)
+	if err != nil {
+		return err
+	}
 	var words []string
 	addw := func(on bool, w string) {
 		if on {
@@ -129,7 +134,7 @@ func installNative(r *Run, debug bool) error {
 		addw(r.V("BOOTARGS") != "", r.V("BOOTARGS"))
 		args := append([]string{"tools/omarchy/native.sh"}, nativeFlags(r)...)
 		args = append(args, "-b", strings.Join(words, " "))
-		return r.Cmd(nil, "sh", args...)
+		return r.Cmd(env, "sh", args...)
 	}
 	addw(r.On("SAFE"), "godeep.safe")
 	addw(debug && r.On("DEBUG"), "godeep.debug")
@@ -138,7 +143,7 @@ func installNative(r *Run, debug bool) error {
 	if r.On("DRY") {
 		args = append(args, "--dry-run")
 	}
-	if err := r.Cmd([]string{"BOOTARGS=" + strings.Join(words, " ")}, "tools/godeep-partition.sh", args...); err != nil {
+	if err := r.Cmd(append(env, "BOOTARGS="+strings.Join(words, " ")), "tools/godeep-partition.sh", args...); err != nil {
 		return err
 	}
 	// REBOOT and DEFAULT=godeep, as native.sh does them on Omarchy.
@@ -149,6 +154,27 @@ func installNative(r *Run, debug bool) error {
 		return bootGodeep(r)
 	}
 	return nil
+}
+
+// gobootEnv: with GOBOOT=1, or goboot among the goals (make install
+// goboot), GoBoot is built and the installers get GOBOOT_BIN, its bare
+// image: they rebase the boot.bin they build onto it (godeep goboot rebase),
+// so GoBoot runs in m1n1's place with the same payloads. The stable slot
+// stays m1n1, the way back (cmd/goboot/README.md "Installing", step A).
+func gobootEnv(r *Run) ([]string, error) {
+	if !r.On("GOBOOT") && !slices.Contains(r.goals, "goboot") {
+		return nil, nil
+	}
+	if runtime.GOOS == "godeep" {
+		return nil, errors.New("GoBoot: install it from macOS or Omarchy, not from godeep itself")
+	}
+	if r.On("STABLE") || r.V("SLOT") == "stable" {
+		return nil, errors.New("GoBoot never goes in the stable slot: that slot is m1n1, the way back")
+	}
+	if err := r.Do("goboot"); err != nil {
+		return nil, err
+	}
+	return []string{"GOBOOT_BIN=" + r.Path("bin/goboot/goboot.bin")}, nil
 }
 
 // installNativeSelfHosted runs on GOOS=godeep itself: it builds into the opposite
