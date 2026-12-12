@@ -2,6 +2,20 @@ package wm
 
 import "testing"
 
+func TestIsometricWallpaper(t *testing.T) {
+	if !KnownWallpaper(WallpaperIsometric) {
+		t.Fatal("the default picture is not a built-in wallpaper")
+	}
+	img := isometricPicture()
+	if img == nil || img.Bounds().Dx() < 2 || img.Bounds().Dy() < 2 {
+		t.Fatal("godeep_isometric.jpeg did not decode")
+	}
+	buf := CoverBGRX(img, 320, 180)
+	if len(buf) != 320*180*4 {
+		t.Fatalf("cover %d bytes", len(buf))
+	}
+}
+
 func TestMarsSunrise(t *testing.T) {
 	const w, h = 400, 240
 	img := RenderWallpaper(WallpaperMars, w, h)

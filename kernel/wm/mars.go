@@ -10,8 +10,11 @@ import (
 // around the sun is blue.
 const WallpaperMars = "mars-sunrise"
 
-// KnownWallpaper reports whether name is a picture the compositor draws.
-func KnownWallpaper(name string) bool { return name == WallpaperMars }
+// KnownWallpaper reports whether name is a picture the compositor draws
+// itself (the default JPEG, or the generated Mars sunrise).
+func KnownWallpaper(name string) bool {
+	return name == WallpaperIsometric || name == WallpaperMars
+}
 
 // RenderWallpaper paints a built-in picture at w×h. An unknown name, or a
 // size smaller than 2×2, returns nil.
@@ -196,6 +199,16 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 			return nil, 0, false
 		}
 		m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, m.th.WallpaperImage, m.size, buf, m.size.X*4
+		return buf, m.wallStride, true
+	}
+	if name == WallpaperIsometric {
+		pic := isometricPicture()
+		buf := CoverBGRX(pic, m.size.X, m.size.Y)
+		if buf == nil {
+			m.wallPix = nil
+			return nil, 0, false
+		}
+		m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, nil, m.size, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
 	img := RenderWallpaper(name, m.size.X, m.size.Y)

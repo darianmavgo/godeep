@@ -66,7 +66,7 @@ type Theme struct {
 	Font                      *font.Face // title text; nil: the 7x13 bitmap font
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
-	Wallpaper                 string // picture name: built in (mars-sunrise), or WallpaperImage's; empty paints Background
+	Wallpaper                 string // picture name: built in (godeep_isometric.jpeg, mars-sunrise), or WallpaperImage's; empty paints Background
 	// BarFont and BarFontBold, if set, are a TrueType font the GDL bar
 	// sets its text in, like Omarchy's bar in the terminal font (a Nerd
 	// Font there, so the tray can show icons; BarIcons).
@@ -159,14 +159,14 @@ type Manager struct {
 	done chan struct{}
 
 	// owned by Run's goroutine
-	screen   gpu.Surface
-	size     image.Point
+	screen      gpu.Surface
+	size        image.Point
 	wins        []*Window // bottom to top
 	focus       *Window
 	focusAtomic atomic.Pointer[Window]
-	ptr      image.Point
-	ptrOn    bool
-	ptrDirty bool // the software cursor moved or has not been stamped yet
+	ptr         image.Point
+	ptrOn       bool
+	ptrDirty    bool // the software cursor moved or has not been stamped yet
 	// Software cursor: the scene pixels under the arrow, so a move puts
 	// them back and draws the arrow again instead of repainting every
 	// window the arrow crossed. ptrBox is the rectangle ptrUnder covers.
