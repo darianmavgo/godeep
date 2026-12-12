@@ -94,9 +94,9 @@ States: **done** · **partial** · **todo** · **reuse** (godeep already has it)
 
 | m1n1 | what | GoBoot | state |
 |---|---|---|---|
-| `src/hv/hv.c`, `hv_asm.S` | guest entry and exit, EL2 traps | `board/goboot/hv*.{go,s}` | todo |
-| `src/hv/hv_vm.c` | stage-2 tables, MMIO trap and forward | `board/goboot` (tables) + `pkg/goboot/hv` (decode, trace) | todo |
-| `src/hv/hv_exc.c` | exception routing, timer and IPI virtualization | `board/goboot` + `pkg/goboot/hv` | todo |
-| `src/hv/hv_vuart.c`, `hv_wdt.c`, `hv_aic.c`, `hv_sprr.c` | virtual UART, WDT, AIC, SPRR | `pkg/goboot/hv` | todo |
-| `src/hv/hv_virtio.c` | virtio to the host | `pkg/goboot/hv` | todo |
-| `proxyclient/m1n1/hv/*`, `trace/*` | host-side hypervisor logic and tracers | `tools/goboot` | todo |
+| `src/hv/hv.c`, `hv_asm.S` | guest entry and exit, EL2 traps | `board/goboot/hv*.{go,s}` | **not built** (needs the Mac to check; shares the runtime's vector table) |
+| `src/hv/hv_vm.c` | stage-2 tables, MMIO trap and forward | `pkg/goboot/hv` stage2.go (tables, hooks, trace entries; no L4 sub-page tracing), abort.go (ESR and instruction decode, emulation, trace events) | done (host-tested); used by nothing until the guest entry exists |
+| `src/hv/hv_exc.c` | exception routing, timer and IPI virtualization | `board/goboot` + `pkg/goboot/hv` | not built |
+| `src/hv/hv_vuart.c`, `hv_wdt.c`, `hv_aic.c`, `hv_sprr.c` | virtual UART, WDT, AIC, SPRR | `pkg/goboot/hv` | not built |
+| `src/hv/hv_virtio.c` | virtio to the host | `pkg/goboot/hv` | not built |
+| `proxyclient/m1n1/hv/*`, `trace/*` | host-side hypervisor logic and tracers | `tools/goboot` | not built (TraceEvent.Encode matches hv_evt_mmiotrace, so proxyclient's tracers can read GoBoot's events) |
