@@ -195,9 +195,11 @@ func (r *Run) moduleTree() (map[string]treeFile, error) {
 	for _, f := range []string{"go.mod", "go.sum"} {
 		files[f] = treeFile{src: r.Path(f)}
 	}
-	// API keys stay in godeep.db: a kernel built from this tree seeds none.
-	if _, ok := files[imageSecretsFile]; ok {
-		files[imageSecretsFile] = treeFile{data: []byte("{}\n")}
+	// API keys and AI credentials stay in godeep.db: a kernel built from this tree seeds none.
+	for _, f := range []string{imageSecretsFile, imageAIAuthFile} {
+		if _, ok := files[f]; ok {
+			files[f] = treeFile{data: []byte("{}\n")}
+		}
 	}
 	mt, err := r.modulesTxt()
 	if err != nil {

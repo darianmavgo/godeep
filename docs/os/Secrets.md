@@ -32,15 +32,20 @@ name can be stored too.
 `make secrets` (cmd/godev `secrets.go`) does for API keys what `make keys`
 does for the SSH keys (`dev.ssh`):
 
-1. This host's godeep.db is where they live. The known names set in this
-   host's environment go into it.
+1. This host's godeep.db is where they live. `PRIVATE_DIR/secrets.env`
+   (default `../godeep-private/secrets.env`, when present) and the known
+   names set in this host's environment go into it.
 2. GODEEPDATA's godeep.db, when it is mounted here (`GODEEPDATA_MNT`, or
    `/mnt/godeepdata` on Omarchy when that variable is left at its default),
    is merged both ways, so a key set in godeep on the Mac comes back.
 3. `apps/sh/secrets/secrets.json` (gitignored, mode 0600) gets them all and
    is embedded in every image (`make kernel` runs `make secrets`, as it runs
-   `make keys`). godeep merges it into its own godeep.db the first time a
-   secret is looked up after boot. That covers Parallels and a fresh Mac.
+   `make keys`). When `PRIVATE_DIR/ai/` has CLI OAuth/OIDC files
+   (`claude.credentials.json`, `grok.auth.json`,
+   `antigravity.oauth_creds.json`), `make secrets` also syncs the freshest
+   copy into godeep.db and `apps/sh/secrets/ai_auth.json` (gitignored, mode
+   0600). godeep merges both into its own godeep.db on first use after boot.
+   That covers Parallels and a fresh Mac.
 
 Every merge is newer-wins (`MergeSecrets`): a copy never replaces a secret
 changed since, so `secrets set` in godeep sticks.

@@ -186,16 +186,45 @@ func aiLoadGrok(ctx context.Context, env Env) (ai.Credential, string, error) {
 	if k := lookupShellEnv(ctx, env, "XAI_API_KEY", "GROK_API_KEY"); k != "" {
 		return ai.Credential{Kind: "api_key", Token: k}, "XAI_API_KEY (secrets)", nil
 	}
+	var best map[string]any
+	var bestSrc string
+	consider := func(m map[string]any, src string) {
+		if firstString(m, "key", "access_token", "accessToken") == "" {
+			return
+		}
+		if best == nil || grokExpiry(m) > grokExpiry(best) {
+			best = m
+			bestSrc = src
+		}
+	}
 	if stores, err := claudeStores(ctx, env); err == nil {
 		for _, st := range stores {
+			imageSecrets(ctx, st)
 			var key string
 			if ok, err := st.Get(ctx, settings.Grok, "api_key", &key); err == nil && ok && key != "" {
 				return ai.Credential{Kind: "api_key", Token: key}, "api_key (" + st.Path() + ")", nil
+			}
+			var m map[string]any
+			if ok, err := st.Get(ctx, settings.Grok, "oauth", &m); err == nil && ok {
+				consider(m, "oauth ("+st.Path()+")")
 			}
 		}
 	}
 	if k, src, err := readGrokHostKey(); err == nil && k != "" {
 		return ai.Credential{Kind: "api_key", Token: k}, src, nil
+	}
+	if raw, err := readGrokHostOAuth(); err == nil {
+		if m, perr := parseGrokOAuth(raw); perr == nil {
+			consider(m, "oauth (~/.grok/auth.json)")
+		}
+	}
+	if best != nil {
+		tok := firstString(best, "key", "access_token", "accessToken")
+		return ai.Credential{
+			Kind:    "oauth",
+			Token:   tok,
+			Secrets: []string{tok, firstString(best, "refresh_token", "refreshToken")},
+		}, bestSrc, nil
 	}
 	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set XAI_API_KEY (%s)", knownSecretGet("XAI_API_KEY"))
 }
@@ -216,6 +245,7 @@ func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, err
 	var dbKey, dbKeyPath string
 	if stores, err := claudeStores(ctx, env); err == nil {
 		for _, st := range stores {
+			imageSecrets(ctx, st)
 			var m map[string]any
 			if ok, err := st.Get(ctx, settings.Antigravity, "oauth", &m); err == nil && ok {
 				consider(m)
@@ -263,6 +293,54 @@ func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, err
 		return ai.Credential{Kind: "api_key", Token: k}, src, nil
 	}
 	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set GEMINI_API_KEY (%s)", knownSecretGet("GEMINI_API_KEY"))
+}
+
+func parseGrokOAuth(raw []byte) (map[string]any, error) {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("grok: oauth credentials: %w", err)
+	}
+	normalize := func(m map[string]any) map[string]any {
+		if ms := grokExpiry(m); ms > 0 {
+			m["expiresAt"] = ms
+		}
+		return m
+	}
+	if firstString(doc, "key", "access_token", "accessToken") != "" {
+		return normalize(doc), nil
+	}
+	var best map[string]any
+	for _, v := range doc {
+		sub, ok := v.(map[string]any)
+		if !ok || firstString(sub, "key", "access_token", "accessToken") == "" {
+			continue
+		}
+		if best == nil || grokExpiry(sub) > grokExpiry(best) {
+			best = sub
+		}
+	}
+	if best == nil {
+		return nil, errors.New("grok: credentials missing key")
+	}
+	return normalize(best), nil
+}
+
+func grokExpiry(m map[string]any) int64 {
+	if n := firstInt(m, "expiresAt", "expiry_date", "expires_at"); n > 0 {
+		if n < 1e12 {
+			n *= 1000
+		}
+		return n
+	}
+	if s := firstString(m, "expires_at", "expiresAt"); s != "" {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t.UnixMilli()
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
 }
 
 func parseGoogleOAuth(raw []byte) (map[string]any, error) {
@@ -483,17 +561,28 @@ func aiAuthImport(ctx context.Context, env Env, p ai.Provider, args []string) er
 			return nil
 		}
 	} else if p == ai.ProviderGrok {
-		k, src, kerr := readGrokHostKey()
-		if kerr != nil {
-			return kerr
+		if k, src, kerr := readGrokHostKey(); kerr == nil {
+			if err := aiSaveKey(ctx, env, settings.Grok, "api_key", k); err != nil {
+				return err
+			}
+			fmt.Fprintf(env.out(), "grok: stored api_key from %s\n", src)
+			return nil
 		}
-		if err := aiSaveKey(ctx, env, settings.Grok, "api_key", k); err != nil {
+		raw, err = readGrokHostOAuth()
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(env.out(), "grok: stored api_key from %s\n", src)
-		return nil
 	}
 
+	if p == ai.ProviderGrok {
+		if oauth, perr := parseGrokOAuth(raw); perr == nil {
+			if err := aiSaveKey(ctx, env, settings.Grok, "oauth", oauth); err != nil {
+				return err
+			}
+			fmt.Fprintf(env.out(), "grok: stored oauth (%s)\n", googleExpiryText(oauth, time.Now()))
+			return nil
+		}
+	}
 	if p == ai.ProviderAntigravity {
 		if oauth, perr := parseGoogleOAuth(raw); perr == nil {
 			if err := aiSaveKey(ctx, env, settings.Antigravity, "oauth", oauth); err != nil {
@@ -539,12 +628,20 @@ func aiSyncCmd(ctx context.Context, env Env) error {
 		fmt.Fprintf(out, "claude: skipped (%v)\n", err)
 	}
 
-	// 2. Grok: env / ~/.grok
+	// 2. Grok: env / ~/.grok API key, else ~/.grok/auth.json
 	if k, src, err := readGrokHostKey(); err == nil {
 		if serr := aiSaveKey(ctx, env, settings.Grok, "api_key", k); serr != nil {
 			fmt.Fprintf(out, "grok: %v\n", serr)
 		} else {
 			fmt.Fprintf(out, "grok: stored api_key from %s\n", src)
+		}
+	} else if raw, oerr := readGrokHostOAuth(); oerr == nil {
+		if oauth, perr := parseGrokOAuth(raw); perr != nil {
+			fmt.Fprintf(out, "grok: skipped (%v)\n", perr)
+		} else if serr := aiSaveKey(ctx, env, settings.Grok, "oauth", oauth); serr != nil {
+			fmt.Fprintf(out, "grok: %v\n", serr)
+		} else {
+			fmt.Fprintf(out, "grok: stored oauth (%s)\n", googleExpiryText(oauth, time.Now()))
 		}
 	} else {
 		fmt.Fprintf(out, "grok: skipped (%v)\n", err)

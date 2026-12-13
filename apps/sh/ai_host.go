@@ -46,6 +46,19 @@ func readGrokHostKey() (string, string, error) {
 	return "", "", errors.New("no Grok API key found in env or ~/.grok/user-settings.json")
 }
 
+func readGrokHostOAuth() ([]byte, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	p := filepath.Join(home, ".grok", "auth.json")
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, errors.New("grok auth import VOLUME:PATH (no ~/.grok/auth.json)")
+	}
+	return b, nil
+}
+
 func antigravityOAuthPath() (string, error) {
 	if p := strings.TrimSpace(os.Getenv("GEMINI_OAUTH_CREDS")); p != "" {
 		return p, nil

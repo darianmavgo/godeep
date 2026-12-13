@@ -347,6 +347,13 @@ func TestAIViewsRedactSecrets(t *testing.T) {
 	if err := s.Put(ctx, Grok, "model", "grok-4"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Put(ctx, Grok, "oauth", map[string]any{
+		"key":           "xai-oidc-secret-token",
+		"refresh_token": "xai-oidc-refresh-token",
+		"expiresAt":     int64(1_800_000_234_000),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Put(ctx, Antigravity, "oauth", map[string]any{
 		"access_token":  "ya29.secret-google-token",
 		"refresh_token": "1//secret-google-refresh",
@@ -383,7 +390,7 @@ func TestAIViewsRedactSecrets(t *testing.T) {
 			joined := strings.Join(row, " ")
 			for _, secret := range []string{
 				"sk-ant-oat-secret-1", "sk-ant-ort-secret-2",
-				"xai-secret-key-999",
+				"xai-secret-key-999", "xai-oidc-secret-token", "xai-oidc-refresh-token",
 				"ya29.secret-google-token", "1//secret-google-refresh", "AIzaSecretKey12345",
 			} {
 				if strings.Contains(joined, secret) {

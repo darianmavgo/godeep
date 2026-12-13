@@ -1,10 +1,13 @@
 package sh
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"godeep/fs/memfs"
 	"godeep/pkg/ai"
+	"godeep/pkg/settings"
 )
 
 func TestAIToolOutputLines(t *testing.T) {
@@ -38,5 +41,36 @@ func TestAIBuiltinsRegistered(t *testing.T) {
 		if !strings.Contains(aiUsage(p), string(p)+" auth") {
 			t.Errorf("usage for %s: %q", p, aiUsage(p))
 		}
+	}
+}
+
+func TestParseGrokOAuthAndMergeImageAIAuth(t *testing.T) {
+	raw := []byte(`{"https://auth.x.ai::cid":{"key":"g-jwt-token","refresh_token":"g-ref","expires_at":"2026-12-13T19:49:12Z"}}`)
+	got, err := parseGrokOAuth(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstString(got, "key") != "g-jwt-token" || grokExpiry(got) <= 0 {
+		t.Fatalf("parsed grok = %#v", got)
+	}
+
+	ctx := context.Background()
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	mergeImageAIAuth(ctx, st, map[string]map[string]any{
+		"grok": got,
+	})
+	var stored map[string]any
+	ok, err := st.Get(ctx, settings.Grok, "oauth", &stored)
+	if err != nil || !ok || firstString(stored, "key") != "g-jwt-token" {
+		t.Fatalf("stored grok = %#v ok=%v err=%v", stored, ok, err)
+	}
+	// An older embedded token must not overwrite a fresher one in godeep.db.
+	mergeImageAIAuth(ctx, st, map[string]map[string]any{
+		"grok": {"key": "older-token", "expiresAt": int64(1000)},
+	})
+	stored = nil
+	ok, err = st.Get(ctx, settings.Grok, "oauth", &stored)
+	if err != nil || !ok || firstString(stored, "key") != "g-jwt-token" {
+		t.Fatalf("older token overwrote newer: %#v ok=%v err=%v", stored, ok, err)
 	}
 }

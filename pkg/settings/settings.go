@@ -672,6 +672,14 @@ var migrations = []string{
 	DROP VIEW IF EXISTS hash_usage;
 	CREATE VIEW hash_usage AS
 		SELECT entries, bytes, (SELECT max(updated) FROM hash) AS updated FROM hash_total;`,
+	// grok_auth: redact oauth alongside api_key (matching antigravity_auth).
+	`DROP VIEW IF EXISTS grok_auth;
+	CREATE VIEW grok_auth AS
+		SELECT key,
+			CASE WHEN key IN ('oauth', 'api_key') THEN '[configured]' ELSE json_extract(value, '$') END AS value,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'grok';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

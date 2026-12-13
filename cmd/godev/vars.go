@@ -58,6 +58,7 @@ var varTable = []Var{
 	{"SLOT", "slot: stable or latest", nil},
 	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
 	{"GODEEPDATA_MNT", "where GODEEPDATA is mounted on this host", lit("/Volumes/GODEEPDATA")},
+	{"PRIVATE_DIR", "private credentials directory (secrets.env and ai/ CLI auth files; default: ../godeep-private)", func(r *Run) string { return filepath.Join(filepath.Dir(r.root), "godeep-private") }},
 	{"TOOLCHAIN_DIR", "toolchain: where to write go/root and go/godeep (default: go/ on GODEEPDATA, when mounted here)", toolchainDir},
 	{"LOG", "check-native: a log file instead of GODEEPDATA's", nil},
 	{"ADT_DEPTH", "adt: ioreg depth", nil},

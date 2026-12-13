@@ -12,6 +12,10 @@ func readGrokHostKey() (string, string, error) {
 	return "", "", errors.New("grok auth key KEY")
 }
 
+func readGrokHostOAuth() ([]byte, error) {
+	return nil, errors.New("grok auth import VOLUME:PATH")
+}
+
 func readAntigravityHostOAuth() ([]byte, error) {
 	return nil, errors.New("antigravity auth import VOLUME:PATH")
 }

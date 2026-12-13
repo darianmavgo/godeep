@@ -105,6 +105,7 @@ func claudeLoad(ctx context.Context, env Env) (map[string]any, string, error) {
 	}
 	var apiKey string
 	for _, st := range stores {
+		imageSecrets(ctx, st)
 		var m map[string]any
 		ok, err := st.Get(ctx, settings.Claude, claudeKey, &m)
 		if err != nil {

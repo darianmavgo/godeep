@@ -28,20 +28,52 @@ var secretsFS embed.FS
 
 var seeded sync.Map // godeep.db path -> struct{}
 
-// imageSecrets stores the image's secrets that st lacks or has older.
+// imageSecrets stores the image's secrets (and embedded AI OAuth logins)
+// that st lacks or has older.
 func imageSecrets(ctx context.Context, st *settings.Store) {
 	if _, done := seeded.LoadOrStore(st.Path(), struct{}{}); done {
 		return
 	}
-	raw, err := secretsFS.ReadFile("secrets/secrets.json")
-	if err != nil {
-		return
+	if raw, err := secretsFS.ReadFile("secrets/secrets.json"); err == nil {
+		var img map[string]settings.SecretCopy
+		if json.Unmarshal(raw, &img) == nil {
+			_, _ = st.MergeSecrets(ctx, img, "image")
+		}
 	}
-	var img map[string]settings.SecretCopy
-	if json.Unmarshal(raw, &img) != nil {
-		return
+	if raw, err := secretsFS.ReadFile("secrets/ai_auth.json"); err == nil {
+		var auth map[string]map[string]any
+		if json.Unmarshal(raw, &auth) == nil {
+			mergeImageAIAuth(ctx, st, auth)
+		}
 	}
-	_, _ = st.MergeSecrets(ctx, img, "image")
+}
+
+func mergeImageAIAuth(ctx context.Context, st *settings.Store, auth map[string]map[string]any) {
+	type providerSpec struct {
+		name   string
+		ns     string
+		expiry func(map[string]any) int64
+	}
+	specs := []providerSpec{
+		{"claude", settings.Claude, func(m map[string]any) int64 { return oauthInt(m, "expiresAt") }},
+		{"grok", settings.Grok, grokExpiry},
+		{"antigravity", settings.Antigravity, googleExpiry},
+	}
+	for _, sp := range specs {
+		cand := auth[sp.name]
+		if len(cand) == 0 {
+			continue
+		}
+		var cur map[string]any
+		ok, err := st.Get(ctx, sp.ns, "oauth", &cur)
+		if err != nil {
+			continue
+		}
+		if ok && len(cur) > 0 && sp.expiry(cur) >= sp.expiry(cand) {
+			continue
+		}
+		_ = st.Put(ctx, sp.ns, "oauth", cand)
+	}
 }
 
 // lookupSecret is secret name from godeep.db (after the image's).
