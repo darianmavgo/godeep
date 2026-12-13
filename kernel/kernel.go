@@ -17,6 +17,7 @@ import (
 	_ "godeep/apps/gofar"
 	_ "godeep/apps/gotable"
 	_ "godeep/apps/hello"
+	_ "godeep/apps/ui"
 	"godeep/apps/initd"
 	"godeep/apps/sh"
 	"godeep/fs/memfs"

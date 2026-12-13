@@ -17,6 +17,11 @@ public struct ViewArg: Equatable, Sendable {
     public var label: String? // nil: unlabeled
     public var value: String  // the argument's source text
 
+    public init(label: String? = nil, value: String) {
+        self.label = label
+        self.value = value
+    }
+
     /// The value as a string literal ("…" with Swift's escapes).
     public var string: String? { ViewDoc.unquote(value) }
     public var bool: Bool? { value == "true" ? true : value == "false" ? false : nil }
@@ -66,6 +71,12 @@ public struct ViewMod: Equatable, Sendable {
     public var args: [ViewArg]
     public var raw: String // the text between the parentheses
 
+    public init(name: String, args: [ViewArg], raw: String) {
+        self.name = name
+        self.args = args
+        self.raw = raw
+    }
+
     public func arg(_ label: String) -> ViewArg? { args.first { $0.label == label } }
     public var first: ViewArg? { args.first { $0.label == nil } }
 }
@@ -78,6 +89,15 @@ public struct ViewNode: Equatable, Sendable, Identifiable {
     public var children: [ViewNode]
     /// A stable identity for ForEach: the key, else the place in the tree.
     public var id: String
+
+    public init(kind: String, key: String? = nil, args: [ViewArg] = [], modifiers: [ViewMod] = [], children: [ViewNode] = [], id: String) {
+        self.kind = kind
+        self.key = key
+        self.args = args
+        self.modifiers = modifiers
+        self.children = children
+        self.id = id
+    }
 
     public func arg(_ label: String) -> ViewArg? { args.first { $0.label == label } }
     public var first: ViewArg? { args.first { $0.label == nil } }

@@ -116,3 +116,38 @@ func TestFormField(t *testing.T) {
 		t.Fatal("formField")
 	}
 }
+
+func TestShowcaseViewTemplate(t *testing.T) {
+	v := &uiview.View{Name: "showcase", Templates: showcaseTemplates()}
+	data := showcaseViewData{
+		ActiveTab:       "app",
+		EventCountLabel: "3 IPC events",
+		LastEvent:       "Dynamic Window → true",
+		ShowWindow:      true,
+		ShowPanel:       true,
+		ShowMenuBar:     true,
+		ShowCommands:    true,
+		DockBadge:       "42",
+		AlertID:         "alert_1",
+		OpenPanelID:     "open_1",
+		PickedFile:      "/tmp/demo.txt",
+		TextInput:       "hello",
+		ToggleOn:        true,
+		SliderValue:     75,
+		SliderLabel:     "75%",
+		StepperValue:    5,
+		StepperLabel:    "Count: 5",
+		PickerValue:     "purple",
+		PickedColor:     "#3B82F6",
+	}
+	markup, tree, err := v.Render("swiftui", data)
+	if err != nil {
+		t.Fatalf("showcase swiftui: %v\n%s", err, markup)
+	}
+	ids := "," + strings.Join(tree.IDs(), ",") + ","
+	for _, id := range []string{"main_tabs", "dyn_window", "dyn_panel", "dyn_menubar", "dyn_commands", "alert_1", "open_1", "dyn_badge", "slider_val", "picker_accent"} {
+		if !strings.Contains(ids, ","+id+",") {
+			t.Errorf("showcase swiftui: missing id %s in %s", id, ids)
+		}
+	}
+}

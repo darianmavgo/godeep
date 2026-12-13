@@ -159,22 +159,79 @@ public struct DaemonLauncher: Sendable {
 /// One GoDeep window app per user, however it was started (Finder, `open`,
 /// or the binary run directly, which skips Launch Services' own check): an
 /// exclusive flock on ui.lock beside the control socket, held for the app's
-/// life. The kernel drops it when the process exits, so a crash never
-/// leaves it stuck. The daemon's daemon.lock works the same way.
+/// life. The lock file records "<pid> <binary_mtime_ns>" so a newer build
+/// (e.g. launched by `air` or a fresh compile) can cleanly terminate the
+/// older instance and take over instead of handing off to stale code.
 public final class UIInstanceLock: @unchecked Sendable {
     private let fd: Int32
 
-    /// The lock, or nil if another GoDeep app holds it.
-    public static func acquire(directory: String = ControlSocket.directory()) -> UIInstanceLock? {
+    /// The lock, or nil if another GoDeep app holds it (and is not replaced).
+    public static func acquire(directory: String = ControlSocket.directory(), replaceOlder: Bool = false) -> UIInstanceLock? {
         try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
-        let fd = open((directory as NSString).appendingPathComponent("ui.lock"), O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        let path = (directory as NSString).appendingPathComponent("ui.lock")
+        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
         guard fd >= 0 else { return nil }
-        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
-            close(fd)
-            return nil
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
+            writeMeta(fd)
+            return UIInstanceLock(fd: fd)
         }
-        return UIInstanceLock(fd: fd)
+        if replaceOlder, shouldReplaceHolder(fd: fd) {
+            if let oldPID = readHolder(fd: fd)?.pid, oldPID > 1, oldPID != getpid() {
+                kill(oldPID, SIGTERM)
+                for _ in 0..<40 {
+                    usleep(50_000)
+                    if flock(fd, LOCK_EX | LOCK_NB) == 0 {
+                        writeMeta(fd)
+                        return UIInstanceLock(fd: fd)
+                    }
+                }
+                kill(oldPID, SIGKILL)
+                for _ in 0..<10 {
+                    usleep(50_000)
+                    if flock(fd, LOCK_EX | LOCK_NB) == 0 {
+                        writeMeta(fd)
+                        return UIInstanceLock(fd: fd)
+                    }
+                }
+            }
+        }
+        close(fd)
+        return nil
+    }
+
+    private static func currentMtimeNs() -> Int64 {
+        let exe = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
+        var st = stat()
+        guard !exe.isEmpty, stat(exe, &st) == 0 else { return 0 }
+        return Int64(st.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(st.st_mtimespec.tv_nsec)
+    }
+
+    private static func writeMeta(_ fd: Int32) {
+        let line = "\(getpid()) \(currentMtimeNs())\n"
+        ftruncate(fd, 0)
+        lseek(fd, 0, SEEK_SET)
+        _ = line.withCString { write(fd, $0, strlen($0)) }
+    }
+
+    private static func readHolder(fd: Int32) -> (pid: pid_t, mtime: Int64)? {
+        var buf = [UInt8](repeating: 0, count: 128)
+        let n = pread(fd, &buf, buf.count - 1, 0)
+        guard n > 0 else { return nil }
+        let parts = String(decoding: buf[0..<n], as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ")
+        guard let p = parts.first.flatMap({ pid_t($0) }) else { return nil }
+        let m = parts.count > 1 ? (Int64(parts[1]) ?? 0) : 0
+        return (p, m)
+    }
+
+    private static func shouldReplaceHolder(fd: Int32) -> Bool {
+        if CommandLine.arguments.contains("--replace") { return true }
+        if ProcessInfo.processInfo.environment["AIR_WD"] != nil { return true }
+        guard let holder = readHolder(fd: fd) else { return false }
+        let mine = currentMtimeNs()
+        return mine > 0 && mine > holder.mtime
     }
 
     private init(fd: Int32) { self.fd = fd }

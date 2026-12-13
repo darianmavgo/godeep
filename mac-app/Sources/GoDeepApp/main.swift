@@ -23,11 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func applicationDidFinishLaunching(_ note: Notification) {
         // One GoDeep app per user: a second launch asks the first to come
         // forward (through godeep's UIHub, which the first listens on) and quits.
-        guard let lock = UIInstanceLock.acquire() else {
-            handOffToRunningInstance()
-            return
+        let args = CommandLine.arguments
+        let isStandaloneView = args.contains("--view")
+        if !isStandaloneView {
+            guard let lock = UIInstanceLock.acquire(replaceOlder: true) else {
+                handOffToRunningInstance()
+                return
+            }
+            instanceLock = lock
         }
-        instanceLock = lock
         // A menu bar app: no Dock icon until the window is open (set
         // regular in applicationWillFinishLaunching when it will be).
         if CommandLine.arguments.contains("--background") { NSApp.setActivationPolicy(.accessory) }
@@ -36,7 +40,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.onShowWindow = { [weak self] page in self?.showWindow(page) }
         model.connect()
 
-        let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--shots"), i + 1 < args.count {
             showWindow(.hub)
             Task { await takeShots(to: args[i + 1]) }
@@ -283,12 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         w.center()
         window = w
         NSApp.setActivationPolicy(.regular)
-        if NSApp.isActive {
-            w.makeKeyAndOrderFront(nil)
-        } else {
-            frontWhenActive = true
-            NSApp.activate()
-        }
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate()
     }
 
     func showWindow(_ page: Page?) {

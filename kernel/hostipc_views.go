@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"godeep/pkg/hostipc"
+	"godeep/pkg/uidsl"
 	"godeep/pkg/uitree"
 	"godeep/pkg/uiview"
 	qml "godeep/qml/template"
@@ -48,6 +49,7 @@ func (s *hostIPCService) views() *uiview.Registry {
 	r.Add(s.filesView())
 	r.Add(s.devicesView())
 	r.Add(s.showcaseView())
+	r.Add(s.liveView())
 	return r
 }
 
@@ -211,6 +213,11 @@ func (s *hostIPCService) handleUIView(ctx context.Context, params []byte, st *ho
 	}
 	kick, stop := sharedNotes.watch()
 	defer stop()
+	if p.View == "live" {
+		liveKick, stopLive := uidsl.Watch()
+		defer stopLive()
+		kick = liveKick
+	}
 	every := time.Duration(p.IntervalMs) * time.Millisecond
 	if every < 250*time.Millisecond {
 		every = time.Second
