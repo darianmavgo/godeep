@@ -147,6 +147,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		var dartRegs mmio.Regs
 		var tables *dart.Tables
 		if c.DART != 0 {
+			if len(c.Fixed) == 0 {
+				return errors.New("dcp: no fixed memory-region mappings in device tree (bootloader did not record DCP regions)")
+			}
 			dartRegs = regs(c.DART)
 			base, size := alloc.Region()
 			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), DefaultDARTBus)

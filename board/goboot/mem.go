@@ -24,10 +24,10 @@ const (
 	DRAM_BASE = 0x100_0000_0000
 
 	RAM_START = DRAM_BASE + 0x2_8000_0000 // +10 GB
-	RAM_SIZE  = 0x1000_0000               // 256 MB for the Go runtime
+	RAM_SIZE  = 0x3000_0000               // 768 MB for the Go runtime (704 MB heap after 64 MB arena align)
 	DMA_BASE  = RAM_START + RAM_SIZE      // non-cacheable buffers (NVMe, USB: later phases)
 	DMA_SIZE  = 0x400_0000                // 64 MB
-	RAM_END   = DMA_BASE + DMA_SIZE       // end of GoBoot's region
+	RAM_END   = DMA_BASE + DMA_SIZE       // end of GoBoot's region (832 MB total, inside one 1 GB block)
 
 	// The start of the DMA region holds a copy of boot_args, made by the
 	// entry code before the MMU is on (bootargs.MaxSize bytes, page

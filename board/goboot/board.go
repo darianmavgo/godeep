@@ -25,6 +25,12 @@ var (
 	// written by earlyFault (early_arm64.s)
 	faultESR, faultELR, faultFAR, faultDepth uint64
 
+	earlyFB    simplefb.Early
+	earlyStage int
+	fmtX2R10   = []byte(simplefb.X2R10G10B10)
+	fmtX8R8    = []byte(simplefb.X8R8G8B8)
+	fmtR5G6B5  = []byte(simplefb.R5G6B5)
+
 	console *simplefb.Console
 	pt      pgtable.Builder
 	pm      physMem
@@ -35,6 +41,7 @@ func read64(addr uint64) uint64
 func write64(addr uint64, v uint64)
 func fp_enable()
 func mmu_switch(ttbr0 uint64)
+func tlbi_all()
 func earlyFault()
 func read_esr() uint64
 func read_far() uint64
@@ -58,11 +65,58 @@ func hwinit0() {
 	physBase := read64(BOOTARGS_COPY + bootargs.OffPhysBase)
 	memEnd := physBase + read64(BOOTARGS_COPY+bootargs.OffMemSize)
 	fbBase := read64(BOOTARGS_COPY + bootargs.OffVideo)
-	fbEnd := fbBase + read64(BOOTARGS_COPY+bootargs.OffVideo+16)*read64(BOOTARGS_COPY+bootargs.OffVideo+32)
+	fbStride := read64(BOOTARGS_COPY + bootargs.OffVideo + 16)
+	fbWidth := read64(BOOTARGS_COPY + bootargs.OffVideo + 24)
+	fbHeight := read64(BOOTARGS_COPY + bootargs.OffVideo + 32)
+	fbDepth := read64(BOOTARGS_COPY + bootargs.OffVideo + 40)
+	fbEnd := fbBase + fbStride*fbHeight
+	// Clean and invalidate BOOTARGS_COPY, LOADINFO, and BOOTLOG_* before
+	// buildTables remaps [DMA_BASE, RAM_END) from Normal write-back
+	// (entry_arm64.s) to Normal-NC: on Apple cores, a Normal-NC load hitting
+	// a line resident in L1/L2 cache can fault or hang.
+	for a := uint64(BOOTARGS_COPY); a < LOADINFO+0x1000; a += 64 {
+		dcache_civac(a)
+	}
+	for a := uint64(BOOTLOG_PREV); a < RAM_END; a += 64 {
+		dcache_civac(a)
+	}
 	ramStart, _ := runtime.MemRegion()
 	textStart, _ := runtime.TextRegion()
 	check("tables", buildTables(ramStart+tableArena, textStart&^0xfff, memEnd, fbBase, fbEnd, nil))
+	initEarlyFB(fbBase, fbStride, fbWidth, fbHeight, fbDepth)
+	markStage(1)
 	blog("tables up\n")
+}
+
+// initEarlyFB sets up allocation-free stage marks and fault reporting on
+// iBoot's framebuffer (already mapped Normal-NC by buildTables).
+//
+//go:nosplit
+func initEarlyFB(base, stride, width, height, depth uint64) {
+	if base == 0 || stride == 0 || width == 0 || height == 0 {
+		return
+	}
+	var format []byte
+	switch depth & 0xff {
+	case 30:
+		format = fmtX2R10
+	case 32:
+		format = fmtX8R8
+	case 16:
+		format = fmtR5G6B5
+	default:
+		return
+	}
+	pix := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(base))), stride*height)
+	if s, ok := simplefb.NewEarly(pix, int(width), int(height), int(stride), format); ok {
+		earlyFB = s
+	}
+}
+
+//go:nosplit
+func markStage(n int) {
+	earlyStage = n
+	earlyFB.Mark(n)
 }
 
 // buildTables lays out the whole map in [arena, arenaEnd) and switches to
@@ -72,8 +126,11 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	ramStart, ramEnd := runtime.MemRegion()
 	_, textEnd := runtime.TextRegion()
 	textEnd = (textEnd + 0xfff) &^ 0xfff
-	pt = pgtable.Builder{Mem: &pm, ArenaNext: arena, ArenaEnd: arenaEnd, Limit: 1 << 41, SplitMemoryGB: splitGB}
-	tablesLo = arena
+	// Apple M1 (t6000) faults at level 1 on 1 GB memory blocks in the EL2&0
+	// regime (confirmed native 2026-12-11/13: PAR 0x803/0x903), so always
+	// split memory to 2 MB blocks and 4 KB pages.
+	pt = pgtable.Builder{Mem: &pm, ArenaNext: arena, ArenaEnd: arenaEnd, Limit: 1 << 41, SplitMemoryGB: true}
+	tablesLo := arena
 	if err := pt.Add(0, pgtable.NilGuard, pgtable.Unmapped); err != nil {
 		return err
 	}
@@ -114,14 +171,11 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	if err != nil {
 		return err
 	}
-	if splitGB {
-		// Fallback tables (CheckMapped): in memory, and no stale walks.
-		cleanTables()
+	for a := tablesLo &^ 63; a < pt.ArenaNext; a += 64 {
+		dcache_civac(a)
 	}
 	mmu_switch(root)
-	if splitGB {
-		tlbi_all()
-	}
+	tlbi_all()
 	return nil
 }
 
@@ -157,7 +211,13 @@ func Init() {
 	CPU.Init()
 	CPU.EnableCache()
 	CPU.InitGenericTimers()
-	godeep.Exit = func(int32) { park() }
+	godeep.Exit = func(int32) {
+		if console == nil && earlyFB.Valid() {
+			earlyFB.Fault(earlyStage, read_esr(), 0, read_far())
+		}
+		park()
+	}
+	markStage(2)
 	blog("hwinit1: cpu, caches, timers\n")
 }
 
@@ -201,6 +261,7 @@ func blog(s string) {
 
 //go:nosplit
 func earlyFaultGo() {
+	earlyFB.Fault(earlyStage, faultESR, faultELR, faultFAR)
 	blog("early fault: esr ")
 	blogHex(faultESR)
 	blog(" elr ")
@@ -282,6 +343,7 @@ func Phys(addr, n uint64) []byte {
 // StartConsole puts a text console on iBoot's framebuffer (boot_args video).
 // From then on blog and the runtime print there too.
 func StartConsole(v bootargs.Video, header string) (*simplefb.Console, error) {
+	markStage(3)
 	if v.Base == 0 {
 		return nil, errors.New("goboot: no framebuffer in boot_args")
 	}
@@ -310,6 +372,7 @@ func StartConsole(v bootargs.Video, header string) (*simplefb.Console, error) {
 	}
 	c.SetHeader(header)
 	screen = fb
+	earlyFB = simplefb.Early{}
 	cur, _ := BootLog()
 	c.Write([]byte("boot log (this boot):\n" + cur))
 	console = c

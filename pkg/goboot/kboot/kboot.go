@@ -42,6 +42,7 @@ type Facts struct {
 	MACs                           map[string][6]byte
 	WifiAntenna                    string // wifi-antenna-sku-info[8:16]
 	WifiCal                        []byte
+	BTCal, BTCalBF                 []byte // /arm-io/bluetooth bluetooth-taurus-calibration{,-bf}
 	InitrdBase, InitrdSize         uint64
 	BootMPIDR                      uint64
 	Release                        map[uint64]uint64 // started cores: MPIDR -> cpu-release-addr
@@ -146,6 +147,14 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 		}
 		if len(f.WifiCal) > 0 {
 			n.Props["brcm,cal-blob"] = append([]byte(nil), f.WifiCal...)
+		}
+	}
+	if n := alias(root, "bluetooth0"); n != nil {
+		if len(f.BTCalBF) > 0 {
+			n.Props["brcm,taurus-bf-cal-blob"] = append([]byte(nil), f.BTCalBF...)
+		}
+		if len(f.BTCal) > 0 {
+			n.Props["brcm,taurus-cal-blob"] = append([]byte(nil), f.BTCal...)
 		}
 	}
 
@@ -291,6 +300,12 @@ func setMemory(root *fdt.Node, f *Facts) error {
 				continue
 			}
 			s, l := binary.BigEndian.Uint64(reg), binary.BigEndian.Uint64(reg[8:])
+			if l == 0 {
+				// Unpopulated placeholder (e.g. uat-handoff@10 reg=<0 0x10 0 0>
+				// in an unpatched Linux DTB before dt_set_gpu populates it).
+				n.Props["status"] = str("disabled")
+				continue
+			}
 			e := s + l
 			switch {
 			case s < lo && e > lo, s < hi && e > hi:

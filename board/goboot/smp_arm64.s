@@ -16,7 +16,7 @@
 // (the target word) and sending SEV.
 
 // SMP_PARAMS layout (smp.go smpParams)
-#define SMP_PARAMS 0x10290003000
+#define SMP_PARAMS 0x102b0003000
 #define P_TTBR    0
 #define P_TCR     8
 #define P_MAIR    16

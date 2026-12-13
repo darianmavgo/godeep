@@ -127,13 +127,15 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if err != nil {
 		return err
 	}
+	klen := len(k)
 	ks, err := payload.Walk(k)
+	k = nil // release compressed buffer once unpacked
 	if err != nil {
 		return fmt.Errorf("%s: %v", spec.Image, err)
 	}
 	if ks.Kernel == nil {
 		return fmt.Errorf("%s holds no arm64 Image", spec.Image)
 	}
-	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, len(k), len(ks.Kernel), spec.DTB, len(dtb))
+	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, klen, len(ks.Kernel), spec.DTB, len(dtb))
 	return bootKernel(pl, ks.Kernel, dtb, initrd, set.Chosen)
 }

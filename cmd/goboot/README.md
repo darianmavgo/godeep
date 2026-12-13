@@ -75,14 +75,14 @@ GoBoot raw image: entry 0x800, footprint 0x31c000 (payloads start there), flags 
 
 At entry, `board/goboot/entry_arm64.s` does the following:
 
-1. Checks that GoBoot's region (`DRAM + 10 GB`, 320 MB long) lies inside the RAM boot_args hands over and above `top_of_kernel_data`. If it doesn't, GoBoot parks and logs `!`.
+1. Checks that GoBoot's region (`DRAM + 10 GB`, 832 MB long) lies inside the RAM boot_args hands over and above `top_of_kernel_data`. If it doesn't, GoBoot parks and logs `!`.
 2. Copies boot_args.
 3. Records where it was loaded, because the payloads stay there.
 4. Relocates to its link address.
 5. Stays at **EL2**, with `HCR_EL2 = E2H|TGE|RW|API|APK` as in m1n1. Apple cores fix E2H at 1, so the runtime's `_EL1` register names reach the EL2 registers, and EL1 stays free for a guest.
 6. Turns on the MMU and starts the Go runtime.
 
-Each step appends a letter to GoBoot's boot log at `DRAM + 10 GB + 320 MB - 4 KB`, in `kernel/pstore`'s BootLog format: `E C A R H V X M G`. The log survives a warm reset. The next GoBoot boot prints the previous log, and godeep can read it too.
+Each step appends a letter to GoBoot's boot log at `DRAM + 10 GB + 832 MB - 4 KB`, in `kernel/pstore`'s BootLog format: `E C A R H V X M G`. The log survives a warm reset. The next GoBoot boot prints the previous log, and godeep can read it too.
 
 ## Making a boot.bin
 

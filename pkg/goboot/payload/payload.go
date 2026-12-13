@@ -33,9 +33,9 @@ const (
 	maxVarName = 64
 	maxVarSize = 1024
 	maxChosen  = 16
-	// MaxUnpacked bounds one gzip payload (m1n1: 1 GB; GoBoot's heap is
-	// 256 MB, and godeep's Image is ~40 MB).
-	MaxUnpacked = 192 << 20
+	// MaxUnpacked bounds one gzip payload (m1n1: 1 GB; GoBoot's RAM is
+	// 768 MB, and godeep's uncompressed Image is ~96 MB).
+	MaxUnpacked = 256 << 20
 )
 
 // Var is one config line.
@@ -170,12 +170,9 @@ func (s *Set) gunzip(b []byte) (int, error) {
 		return 0, fmt.Errorf("payload: gzip: %v", err)
 	}
 	z.Multistream(false)
-	out, err := io.ReadAll(io.LimitReader(z, MaxUnpacked+1))
+	out, err := readChunked(z, MaxUnpacked)
 	if err != nil {
 		return 0, fmt.Errorf("payload: gzip: %v", err)
-	}
-	if len(out) > MaxUnpacked {
-		return 0, fmt.Errorf("payload: gzip stream unpacks past %d MB", MaxUnpacked>>20)
 	}
 	used := len(b) - r.Len()
 	s.note("gzip: %d bytes unpacked to %d", used, len(out))
@@ -183,6 +180,68 @@ func (s *Set) gunzip(b []byte) (int, error) {
 		return 0, err
 	}
 	return used, nil
+}
+
+// readChunked reads r up to limit bytes without io.ReadAll's repeated
+// growslice reallocations (which fragment GoBoot's bare-metal heap arenas
+// when unpacking a ~100 MB kernel).
+func readChunked(r io.Reader, limit int) ([]byte, error) {
+	const (
+		firstChunk = 64 << 10
+		nextChunk  = 4 << 20
+	)
+	var (
+		chunks [][]byte
+		total  int
+	)
+	for {
+		sz := nextChunk
+		if len(chunks) == 0 {
+			sz = firstChunk
+		}
+		// Allow reading 1 byte past limit so we detect overflow without
+		// allocating a full extra chunk.
+		if rem := limit + 1 - total; sz > rem {
+			sz = rem
+		}
+		buf := make([]byte, sz)
+		filled := 0
+		var err error
+		for filled < len(buf) {
+			var n int
+			n, err = r.Read(buf[filled:])
+			filled += n
+			if err != nil {
+				break
+			}
+		}
+		if filled > 0 {
+			total += filled
+			if total > limit {
+				return nil, fmt.Errorf("stream unpacks past %d MB", limit>>20)
+			}
+			chunks = append(chunks, buf[:filled])
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(chunks) == 0 {
+		return nil, nil
+	}
+	if len(chunks) == 1 {
+		return chunks[0], nil
+	}
+	out := make([]byte, total)
+	off := 0
+	for i, c := range chunks {
+		off += copy(out[off:], c)
+		chunks[i] = nil
+	}
+	return out, nil
 }
 
 // line is check_var: a key=value line, or a config line lost to damage.

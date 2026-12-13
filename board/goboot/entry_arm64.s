@@ -23,14 +23,14 @@
 
 #define DRAM_BASE     0x10000000000
 #define RAM_START     0x10280000000	// mem.go
-#define RAM_END       0x10294000000	// RAM_START + RAM_SIZE + DMA_SIZE
-#define BOOTARGS_COPY 0x10290000000	// DMA_BASE
-#define LOADINFO      0x10290001000
+#define RAM_END       0x102b4000000	// RAM_START + RAM_SIZE + DMA_SIZE
+#define BOOTARGS_COPY 0x102b0000000	// DMA_BASE
+#define LOADINFO      0x102b0001000
 #define BOOTARGS_SIZE 1152		// bootargs.MaxSize
 #define EARLY_VECTORS 0x800
 
-#define BOOTLOG_PREV  0x10293ffe000
-#define BOOTLOG_CUR   0x10293fff000
+#define BOOTLOG_PREV  0x102b3ffe000
+#define BOOTLOG_CUR   0x102b3fff000
 #define BOOTLOG_MAGIC 0x474c544f4f424447	// "GDBOOTLG" (kernel/pstore.BootLogMagic64)
 #define RELOCATED     0x52454c4f
 #define BOOTMARK(c) MOVD $c, R22; BL bootlog_mark(SB)
@@ -219,7 +219,7 @@ vec:
 	BOOTMARK('X')
 
 	// Early identity map: GoBoot's region in 1 GB Normal blocks (it is
-	// 320 MB inside one GB). Hwinit0 builds the real tables.
+	// 832 MB inside one GB). Hwinit0 builds the real tables.
 	MOVD	$RAM_START, R6
 	ADD	$0x1000, R6, R8		// L0
 	ADD	$0x2000, R6, R9		// L1

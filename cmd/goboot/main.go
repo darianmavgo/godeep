@@ -47,13 +47,6 @@ func main() {
 	if err != nil {
 		stop(err.Error())
 	}
-	// The first GoBoot boots faulted right here (address size, level 1):
-	// ask the MMU before touching it, and fall back if it refuses.
-	report, ok := goboot.CheckMapped(at, "the ADT")
-	say("%s", report)
-	if !ok {
-		stop("the ADT isn't mapped; the lines above say how the MMU sees it")
-	}
 	tree, err := adt.Parse(goboot.Phys(at, uint64(ba.DevtreeSize)))
 	if err != nil {
 		stop("ADT: " + err.Error())
@@ -134,7 +127,7 @@ func main() {
 	if prev != "" {
 		say("previous GoBoot boot log:\n%s\n", prev)
 	}
-	stop("nothing to boot: chainload= failed or kboot (phase 5) isn't built yet. Hold the power button to turn off.")
+	stop("nothing to boot (see errors above). Hold the power button to turn off.")
 }
 
 func say(format string, a ...any) { goboot.Log(fmt.Sprintf(format, a...)) }

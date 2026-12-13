@@ -54,6 +54,7 @@ func facts(t *testing.T, root *fdt.Node) *Facts {
 		RandomSeed: bytes.Repeat([]byte{7}, 64),
 		MACs:       map[string][6]byte{"bluetooth0": {1, 2, 3, 4, 5, 6}, "wifi0": {1, 2, 3, 4, 5, 6}},
 		WifiCal:    []byte("cal"), WifiAntenna: "X200",
+		BTCal:      []byte("btcal"), BTCalBF: []byte("btcalbf"),
 		Release: map[uint64]uint64{},
 		Reserve: []Range{{0x10280100000, 0x400000}},
 	}
@@ -130,8 +131,13 @@ func TestPrepareReal(t *testing.T) {
 	if w := alias(out, "wifi0"); w != nil && string(w.Props["brcm,cal-blob"]) != "cal" {
 		t.Fatal("wifi cal")
 	}
-	if bt := alias(out, "bluetooth0"); bt != nil && !bytes.Equal(bt.Props["local-bd-address"], []byte{6, 5, 4, 3, 2, 1}) {
-		t.Fatal("bluetooth address not swapped")
+	if bt := alias(out, "bluetooth0"); bt != nil {
+		if !bytes.Equal(bt.Props["local-bd-address"], []byte{6, 5, 4, 3, 2, 1}) {
+			t.Fatal("bluetooth address not swapped")
+		}
+		if string(bt.Props["brcm,taurus-cal-blob"]) != "btcal" || string(bt.Props["brcm,taurus-bf-cal-blob"]) != "btcalbf" {
+			t.Fatal("bluetooth cal blobs missing")
+		}
 	}
 	found := false
 	for _, x := range MemReserve(r.DTB) {
@@ -178,5 +184,58 @@ func TestFromADT(t *testing.T) {
 	}
 	if f.MACs["wifi0"] != [6]byte{1, 2, 3, 4, 5, 6} || f.PrebootUUID != "12345678-9abc-def0-0102-030405060708" {
 		t.Fatalf("%v %q", f.MACs, f.PrebootUUID)
+	}
+}
+
+// Unpatched Linux Apple DTBs (like t6000-j316s.dtb / board.dtb) carry
+// zero-length placeholder nodes in /reserved-memory (uat-handoff@10 with
+// reg=<0 0x10 0 0>, uat-pagetables@20, uat-ttbs@30) that m1n1's dt_set_gpu
+// fills in. Without dt_set_gpu, Prepare must disable and skip them instead
+// of failing the page-alignment check.
+func TestPrepareUnpatchedPlaceholders(t *testing.T) {
+	b := real(t)
+	root, err := fdt.Parse(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rm := root.Find("/reserved-memory")
+	if rm == nil {
+		t.Fatal("no /reserved-memory")
+	}
+	rm.Children = []*fdt.Node{
+		{Name: "globals", Parent: rm, Props: map[string][]byte{"status": str("disabled")}},
+		{Name: "uat-handoff@10", Parent: rm, Props: map[string][]byte{"reg": u64be(0x10, 0)}},
+		{Name: "uat-pagetables@20", Parent: rm, Props: map[string][]byte{"reg": u64be(0x20, 0)}},
+		{Name: "uat-ttbs@30", Parent: rm, Props: map[string][]byte{"reg": u64be(0x30, 0)}},
+		{Name: "isp-heap@0", Parent: rm, Props: map[string][]byte{"reg": u64be(0, 0), "no-map": {}}},
+	}
+	unpatched := Encode(root, nil)
+	f := facts(t, root)
+	r, err := Prepare(unpatched, f)
+	if err != nil {
+		t.Fatalf("Prepare on unpatched reserved-memory: %v", err)
+	}
+	out, err := fdt.Parse(r.DTB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"uat-handoff@10", "uat-pagetables@20", "uat-ttbs@30"} {
+		n := out.Find("/reserved-memory/" + name)
+		if n == nil {
+			t.Fatalf("missing %s", name)
+		}
+		if st := strings.TrimRight(string(n.Props["status"]), "\x00"); st != "disabled" {
+			t.Fatalf("%s status = %q, want disabled", name, st)
+		}
+	}
+	// /memory should contain only the main usable RAM region (no bogus 0x10..0x30 entries).
+	var mem *fdt.Node
+	for _, c := range out.Children {
+		if c.Name == "memory" || strings.HasPrefix(c.Name, "memory@") {
+			mem = c
+		}
+	}
+	if mem == nil || len(mem.Props["reg"]) != 16 {
+		t.Fatalf("/memory reg len = %d, want 16", len(mem.Props["reg"]))
 	}
 }

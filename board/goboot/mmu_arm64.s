@@ -37,3 +37,12 @@ TEXT ·mmu_switch(SB),NOSPLIT,$0-8
 	DSB	$15
 	ISB	$15
 	RET
+
+// func tlbi_all(): invalidate EL2 and EL2&0 TLB/walk-cache entries.
+TEXT ·tlbi_all(SB),NOSPLIT,$0
+	DSB	$15
+	WORD	$0xd50c871f		// tlbi alle2
+	WORD	$0xd508871f		// tlbi vmalle1
+	DSB	$15
+	ISB	$15
+	RET

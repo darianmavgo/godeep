@@ -53,4 +53,12 @@ func (f *Facts) FromADT(root *adt.Node) {
 			f.WifiCal = append([]byte(nil), cal...)
 		}
 	}
+	if bt := root.Find("/arm-io/bluetooth"); bt != nil {
+		if cal, ok := bt.Prop("bluetooth-taurus-calibration-bf"); ok && len(cal) > 0 {
+			f.BTCalBF = append([]byte(nil), cal...)
+		}
+		if cal, ok := bt.Prop("bluetooth-taurus-calibration"); ok && len(cal) > 0 {
+			f.BTCal = append([]byte(nil), cal...)
+		}
+	}
 }

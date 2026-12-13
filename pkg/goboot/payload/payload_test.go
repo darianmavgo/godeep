@@ -104,6 +104,38 @@ func TestBadLines(t *testing.T) {
 	}
 }
 
+func TestReadChunked(t *testing.T) {
+	// Spans firstChunk (64 KiB) + multiple chunks.
+	want := make([]byte, (5<<20)+12345)
+	for i := range want {
+		want[i] = byte(i*31 + 7)
+	}
+	got, err := readChunked(bytes.NewReader(want), len(want))
+	if err != nil {
+		t.Fatalf("readChunked exact limit: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("readChunked mismatch: got %d bytes, want %d", len(got), len(want))
+	}
+	if _, err := readChunked(bytes.NewReader(want), len(want)-1); err == nil {
+		t.Fatal("readChunked accepted input past limit")
+	}
+	// Multi-chunk gzip payload through Walk.
+	raw := kernel(string(want[:200<<10]), 0x200000)
+	z := gz(t, raw)
+	s, err := Walk(z)
+	if err != nil {
+		t.Fatalf("Walk multi-chunk gzip: %v", err)
+	}
+	if !bytes.Equal(s.Kernel, raw) {
+		t.Fatalf("unpacked kernel mismatch: got %d bytes, want %d", len(s.Kernel), len(raw))
+	}
+	// Truncated gzip stream must return an error, not silently succeed.
+	if _, err := Walk(z[:len(z)-16]); err == nil {
+		t.Fatal("truncated gzip accepted")
+	}
+}
+
 // A real boot.bin (GOBOOT_BOOTBIN, e.g. a copy of BOOTGODEEP1:m1n1/boot.bin):
 // the payloads after its m1n1 or GoBoot image must walk to an end.
 func TestRealBootBin(t *testing.T) {
