@@ -444,7 +444,12 @@ install_image() {
 			case "$what" in *", U-Boot") ;; *) die "m1n1/boot.bin's payload isn't U-Boot and there's no boot.bin.uboot: not touching it" ;; esac
 		fi
 		newboot="$tool/boot.bin"
-		what=$("$tool/godeep" m1n1boot -base "$base" -kernel "$IMAGE" -logo "$REPO/assets/logo/m1n1.logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
+		logo="$REPO/assets/logo/m1n1.logo"
+		if [ -n "${GOBOOT_BIN:-}" ]; then
+			logo="$REPO/assets/logo/goboot.logo"
+			[ -f "$logo" ] || die "no $logo (make logo)"
+		fi
+		what=$("$tool/godeep" m1n1boot -base "$base" -kernel "$IMAGE" -logo "$logo" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't build the new m1n1/boot.bin"
 		say "  $what"
 		if [ -n "${GOBOOT_BIN:-}" ]; then
 			# make install goboot: GoBoot in m1n1's place, the same payloads

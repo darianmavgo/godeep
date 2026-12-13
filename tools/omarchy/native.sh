@@ -240,6 +240,7 @@ fi
 # slot-b: the build under test).
 logo="$repo/assets/logo/m1n1.logo"
 devlogo="$repo/assets/logo/m1n1-dev.logo"
+gobootlogo="$repo/assets/logo/goboot.logo"
 [ -f "$logo" ] || die "no $logo (make logo)"
 [ -f "$devlogo" ] || die "no $devlogo (make logo)"
 
@@ -343,7 +344,12 @@ gzip -9 -c "$img" >"$work/Image.gz" || die "gzip failed"
 compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
 [ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
 "$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
-what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$devlogo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
+slotlogo="$devlogo"
+if [ -n "${GOBOOT_BIN:-}" ]; then
+	[ -f "$gobootlogo" ] || die "no $gobootlogo (make logo)"
+	slotlogo="$gobootlogo"
+fi
+what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$slotlogo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
 if [ -n "${GOBOOT_BIN:-}" ]; then
 	# make install goboot: GoBoot in m1n1's place, the same payloads
 	# (cmd/goboot/README.md, step A). The stable slot stays m1n1.

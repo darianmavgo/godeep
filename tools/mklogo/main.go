@@ -13,6 +13,10 @@
 //	                                 gopher in a lab coat), on the dev slots
 //	                                 (latest, slot-a, slot-b): the build under
 //	                                 test. -devonly makes just this one.
+//	assets/logo/goboot.logo          the same from bootloaderlogo.webp (GoBoot's
+//	                                 own boot loader logo, embedded in GoBoot
+//	                                 and used by make install goboot).
+//	                                 -gobootonly makes just this one.
 //	kernel/wm/logo.png               128 px, embedded in the desktop's top bar
 //	drivers/simplefb/logo.png        320 px, the boot screen's logo (splash.go)
 //	tools/logrecv/favicon.ico        the debug dashboard's tab icon (embedded)
@@ -41,6 +45,7 @@ import (
 	"path/filepath"
 
 	"golang.org/x/image/draw"
+	_ "golang.org/x/image/webp"
 )
 
 func Main() {
@@ -52,15 +57,34 @@ func Main() {
 	logrecv := flag.String("logrecv", "tools/logrecv/favicon.ico", "the debug dashboard's favicon")
 	devSrc := flag.String("dev", "assets/labcoat.png", "the dev slots' boot logo source (m1n1-dev.logo); empty: skip")
 	devOnly := flag.Bool("devonly", false, "make only m1n1-dev.logo")
+	gobootSrc := flag.String("goboot", "bootloaderlogo.webp", "GoBoot's boot loader logo source (goboot.logo); empty: skip")
+	gobootOnly := flag.Bool("gobootonly", false, "make only goboot.logo")
 	flag.Parse()
 
+	if err := os.MkdirAll(*out, 0o755); err != nil {
+		log.Fatal(err)
+	}
+	if *gobootOnly {
+		if *gobootSrc == "" {
+			log.Fatal("-gobootonly requires -goboot")
+		}
+		if err := logoPayload(*gobootSrc, filepath.Join(*out, "goboot.logo")); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *devSrc != "" {
-		if err := devLogo(*devSrc, filepath.Join(*out, "m1n1-dev.logo")); err != nil {
+		if err := logoPayload(*devSrc, filepath.Join(*out, "m1n1-dev.logo")); err != nil {
 			log.Fatal(err)
 		}
 	}
 	if *devOnly {
 		return
+	}
+	if *gobootSrc != "" {
+		if err := logoPayload(*gobootSrc, filepath.Join(*out, "goboot.logo")); err != nil {
+			log.Fatal(err)
+		}
 	}
 
 	f, err := os.Open(*src)
@@ -107,24 +131,53 @@ func Main() {
 	}
 }
 
-// devLogo writes the dev slots' m1n1 logo payload from a source like the
-// main logo's (a rounded square on a light background).
-func devLogo(src, out string) error {
+// logoPayload writes an m1n1_logo_256128 payload from a PNG or WebP source.
+// Sources with opaque light corners get cutCorners; sources whose corners are
+// already transparent keep their native alpha.
+func logoPayload(src, out string) error {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
 	}
-	img, err := png.Decode(f)
+	img, _, err := image.Decode(f)
 	f.Close()
 	if err != nil {
 		return err
 	}
-	b := m1n1Logo(cutCorners(img))
+	nrgba := toNRGBA(img)
+	if !hasTransparentCorner(nrgba) {
+		nrgba = cutCorners(nrgba)
+	}
+	b := m1n1Logo(nrgba)
 	if err := os.WriteFile(out, b, 0o644); err != nil {
 		return err
 	}
 	log.Printf("%s (%d bytes, from %s)", out, len(b), src)
 	return nil
+}
+
+func toNRGBA(img image.Image) *image.NRGBA {
+	if n, ok := img.(*image.NRGBA); ok && n.Bounds().Min == (image.Point{}) {
+		return n
+	}
+	b := img.Bounds()
+	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(out, out.Bounds(), img, b.Min, draw.Src)
+	return out
+}
+
+func hasTransparentCorner(img *image.NRGBA) bool {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w == 0 || h == 0 {
+		return false
+	}
+	for _, c := range []image.Point{{0, 0}, {w - 1, 0}, {0, h - 1}, {w - 1, h - 1}} {
+		if img.NRGBAAt(c.X, c.Y).A < 255 {
+			return true
+		}
+	}
+	return false
 }
 
 // cutCorners returns img with the white outside its rounded square made

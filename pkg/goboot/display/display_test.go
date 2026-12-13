@@ -26,23 +26,34 @@ func TestDecide(t *testing.T) {
 	}
 }
 
-// The logo godeep ships (assets/logo/m1n1.logo, made by tools/mklogo).
+// The logos godeep ships (assets/logo/m1n1.logo and assets/logo/goboot.logo,
+// made by tools/mklogo).
 func TestRealLogo(t *testing.T) {
-	b, err := os.ReadFile("../../../assets/logo/m1n1.logo")
-	if err != nil {
-		t.Skip(err)
-	}
-	l, err := ParseLogo(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if l.Pick(FlagRetina).W != 256 || l.Pick(0).W != 128 {
-		t.Fatal("Pick")
-	}
-	if x, y := Centered(l.L256, 3456, 2234); x != 1600 || y != 989 {
-		t.Fatal(x, y)
-	}
-	if _, err := ParseLogo(b[:100]); err == nil {
-		t.Fatal("short logo accepted")
+	for _, path := range []string{"../../../assets/logo/m1n1.logo", "../../../assets/logo/goboot.logo"} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Skip(err)
+		}
+		l, err := ParseLogo(b)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if l.Pick(FlagRetina).W != 256 || l.Pick(0).W != 128 {
+			t.Fatalf("%s: Pick", path)
+		}
+		if x, y := Centered(l.L256, 3456, 2234); x != 1600 || y != 989 {
+			t.Fatalf("%s: Centered %d %d", path, x, y)
+		}
+		// Corner pixel is composited onto black; center pixel has image color.
+		if p := l.L256.Pix[:4]; p[0] != 0 || p[1] != 0 || p[2] != 0 {
+			t.Fatalf("%s: corner pixel = %v, want black", path, p)
+		}
+		mid := (128*256 + 128) * 4
+		if p := l.L256.Pix[mid : mid+3]; p[0] == 0 && p[1] == 0 && p[2] == 0 {
+			t.Fatalf("%s: center pixel is black", path)
+		}
+		if _, err := ParseLogo(b[:100]); err == nil {
+			t.Fatalf("%s: short logo accepted", path)
+		}
 	}
 }

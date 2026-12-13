@@ -15,6 +15,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"godeep/assets/logo"
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
 	"godeep/pkg/goboot/adtx"
@@ -95,12 +96,24 @@ func main() {
 	} else {
 		say("display: %s\n", disp.Why)
 	}
+	var (
+		l       display.Logos
+		logoSrc string
+	)
 	if err == nil {
-		if l, lerr := display.ParseLogo(goboot.Phys(base+hdr.Footprint, uint64(display.LogoSize))); lerr == nil {
-			img := l.Pick(ba.Video.Depth)
-			goboot.ShowLogo(img.W, img.H, img.Pix)
-			say("display: logo payload drawn (%dx%d)\n", img.W, img.H)
+		if pl, lerr := display.ParseLogo(goboot.Phys(base+hdr.Footprint, uint64(display.LogoSize))); lerr == nil {
+			l, logoSrc = pl, "payload"
 		}
+	}
+	if logoSrc == "" {
+		if bl, lerr := display.ParseLogo(logo.GoBoot); lerr == nil {
+			l, logoSrc = bl, "built-in"
+		}
+	}
+	if logoSrc != "" {
+		img := l.Pick(ba.Video.Depth)
+		goboot.ShowLogo(img.W, img.H, img.Pix)
+		say("display: %s logo drawn (%dx%d)\n", logoSrc, img.W, img.H)
 	}
 
 	pl, err := initPlatform(tree, ba)
