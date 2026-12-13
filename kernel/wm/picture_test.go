@@ -59,6 +59,41 @@ func TestCoverBGRX(t *testing.T) {
 	}
 }
 
+func TestCompositeAndContainZoomTransparency(t *testing.T) {
+	// Left half transparent, right half opaque green.
+	src := image.NewNRGBA(image.Rect(0, 0, 20, 10))
+	for y := 0; y < 10; y++ {
+		for x := 10; x < 20; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{0x00, 0xff, 0x00, 0xff})
+		}
+	}
+	bg := color.RGBA{0x2b, 0x2d, 0x31, 0xff}
+	wantBG := []byte{bg.B, bg.G, bg.R, 0xff}
+	wantGreen := []byte{0x00, 0xff, 0x00, 0xff}
+
+	buf := CompositeBGRX(src, 20, 10, bg, bg)
+	px := func(b []byte, w, x, y int) []byte { return b[y*w*4+x*4 : y*w*4+x*4+4] }
+	if got := px(buf, 20, 2, 5); !bytes.Equal(got, wantBG) {
+		t.Errorf("transparent side = %v, want bg %v", got, wantBG)
+	}
+	if got := px(buf, 20, 17, 5); !bytes.Equal(got, wantGreen) {
+		t.Errorf("opaque side = %v, want green %v", got, wantGreen)
+	}
+
+	// Zoom 0.5 on 40x20: scaled image occupies x=[10..30), y=[5..15),
+	// with right half of that (x=[20..30)) opaque green and margins pure bg.
+	zbuf := ContainZoomBGRX(src, 40, 20, bg, bg, 0.5)
+	if got := px(zbuf, 40, 2, 2); !bytes.Equal(got, wantBG) {
+		t.Errorf("zoom margin = %v, want bg %v", got, wantBG)
+	}
+	if got := px(zbuf, 40, 13, 10); !bytes.Equal(got, wantBG) {
+		t.Errorf("zoom transparent half = %v, want bg %v", got, wantBG)
+	}
+	if got := px(zbuf, 40, 26, 10); !bytes.Equal(got, wantGreen) {
+		t.Errorf("zoom opaque half = %v, want green %v", got, wantGreen)
+	}
+}
+
 func TestDecodePicture(t *testing.T) {
 	var b bytes.Buffer
 	if err := webpenc.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 3, 2)), &webpenc.EncoderOptions{Lossless: true}); err != nil {

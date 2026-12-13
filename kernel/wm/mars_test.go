@@ -1,18 +1,42 @@
 package wm
 
-import "testing"
+import (
+	"bytes"
+	"image/color"
+	"testing"
+)
 
 func TestIsometricWallpaper(t *testing.T) {
-	if !KnownWallpaper(WallpaperIsometric) {
-		t.Fatal("the default picture is not a built-in wallpaper")
+	if !KnownWallpaper(WallpaperIsometric) || !KnownWallpaper("godeep_isometric.jpeg") {
+		t.Fatal("the default picture (and legacy jpeg alias) is not a built-in wallpaper")
 	}
 	img := isometricPicture()
 	if img == nil || img.Bounds().Dx() < 2 || img.Bounds().Dy() < 2 {
-		t.Fatal("godeep_isometric.jpeg did not decode")
+		t.Fatal("godeep_isometric.webp did not decode")
 	}
-	buf := CoverBGRX(img, 320, 180)
-	if len(buf) != 320*180*4 {
-		t.Fatalf("cover %d bytes", len(buf))
+	// Corners of the embedded isometric picture must be transparent so it
+	// composites cleanly onto any desktop background.
+	_, _, _, a := img.At(0, 0).RGBA()
+	if a != 0 {
+		t.Fatalf("corner alpha = %#x, want 0 (transparent)", a)
+	}
+	bg := color.RGBA{0x2b, 0x2d, 0x31, 0xff}
+	const w, h = 640, 400
+	buf := ContainZoomBGRX(img, w, h, bg, bg, isometricZoom)
+	if len(buf) != w*h*4 {
+		t.Fatalf("buf %d bytes", len(buf))
+	}
+	px := func(x, y int) []byte { return buf[y*w*4+x*4 : y*w*4+x*4+4] }
+	wantBG := []byte{bg.B, bg.G, bg.R, 0xff}
+	// Outer 20% margin on all sides must be pure desktop background (2x zoomed out).
+	for _, pt := range [][2]int{{0, 0}, {w - 1, 0}, {0, h - 1}, {w - 1, h - 1}, {w / 2, h / 10}, {w / 10, h / 2}} {
+		if got := px(pt[0], pt[1]); !bytes.Equal(got, wantBG) {
+			t.Errorf("margin pixel (%d,%d) = %v, want bg %v", pt[0], pt[1], got, wantBG)
+		}
+	}
+	// Center must show the opaque isometric artwork, not the background.
+	if got := px(w/2, h/2); bytes.Equal(got, wantBG) {
+		t.Errorf("center pixel = %v, equals background (artwork missing)", got)
 	}
 }
 

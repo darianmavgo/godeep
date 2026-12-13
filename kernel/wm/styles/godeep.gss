@@ -1,7 +1,8 @@
 /* godeep's default look: text in the gopher's blue-green (#00bcd7, the
    face in assets/logo/godeep-1024.png) on charcoal grey, over the
-   isometric picture (godeep_isometric.jpeg). Tiling with a top bar, like
-   the Omarchy desktop it grew from. Format: docs/os/StyleSheets.md. */
+   transparent isometric picture (godeep_isometric.webp), zoomed out 2x.
+   Tiling with a top bar, like the Omarchy desktop it grew from.
+   Format: docs/os/StyleSheets.md. */
 
 @name "godeep";
 @source "by hand, 2026-12-02";
@@ -19,7 +20,7 @@
 
 desktop {
 	background: var(--charcoal);
-	background-image: "godeep_isometric.jpeg";
+	background-image: "godeep_isometric.webp";
 	hint-color: var(--grey);
 }
 

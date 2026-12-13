@@ -57,7 +57,7 @@ var (
 var Schema = map[string]map[string]Prop{
 	"desktop": {
 		"background":       {Kind: Colors, Doc: "the desktop; two colors are a top-to-bottom gradient"},
-		"background-image": {Kind: String, Doc: "wallpaper; godeep_isometric.jpeg and mars-sunrise are drawn, any other name stays the solid background unless a picture of that name is in godeep.db"},
+		"background-image": {Kind: String, Doc: "wallpaper; godeep_isometric.webp (or .jpeg) and mars-sunrise are drawn, any other name stays the solid background unless a picture of that name is in godeep.db"},
 		"hint":             {Kind: String, Doc: "text at the bottom of the desktop"},
 		"hint-color":       colorP("its color"),
 	},

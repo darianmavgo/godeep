@@ -213,6 +213,8 @@ type Manager struct {
 	wallName      string
 	wallImg       image.Image
 	wallSize      image.Point
+	wallBG1       color.RGBA
+	wallBG2       color.RGBA
 	wallPix       []byte // BGRX, one full screen of Wallpaper
 	wallStride    int
 	barPowerRect  image.Rectangle

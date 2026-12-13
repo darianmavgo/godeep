@@ -11,9 +11,9 @@ import (
 const WallpaperMars = "mars-sunrise"
 
 // KnownWallpaper reports whether name is a picture the compositor draws
-// itself (the default JPEG, or the generated Mars sunrise).
+// itself (the default isometric picture, or the generated Mars sunrise).
 func KnownWallpaper(name string) bool {
-	return name == WallpaperIsometric || name == WallpaperMars
+	return isIsometricWallpaper(name) || name == WallpaperMars
 }
 
 // RenderWallpaper paints a built-in picture at w×h. An unknown name, or a
@@ -189,26 +189,29 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 	if name == "" || m.size.X < 2 || m.size.Y < 2 {
 		return nil, 0, false
 	}
-	if m.wallName == name && m.wallImg == m.th.WallpaperImage && m.wallSize == m.size && m.wallPix != nil {
+	if m.wallName == name && m.wallImg == m.th.WallpaperImage && m.wallSize == m.size &&
+		m.wallBG1 == m.th.Background && m.wallBG2 == m.th.Background2 && m.wallPix != nil {
 		return m.wallPix, m.wallStride, true
 	}
 	if m.th.WallpaperImage != nil {
-		buf := CoverBGRX(m.th.WallpaperImage, m.size.X, m.size.Y)
+		buf := CompositeBGRX(m.th.WallpaperImage, m.size.X, m.size.Y, m.th.Background, m.th.Background2)
 		if buf == nil {
 			m.wallPix = nil
 			return nil, 0, false
 		}
-		m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, m.th.WallpaperImage, m.size, buf, m.size.X*4
+		m.wallName, m.wallImg, m.wallSize = name, m.th.WallpaperImage, m.size
+		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
-	if name == WallpaperIsometric {
+	if isIsometricWallpaper(name) {
 		pic := isometricPicture()
-		buf := CoverBGRX(pic, m.size.X, m.size.Y)
+		buf := ContainZoomBGRX(pic, m.size.X, m.size.Y, m.th.Background, m.th.Background2, isometricZoom)
 		if buf == nil {
 			m.wallPix = nil
 			return nil, 0, false
 		}
-		m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, nil, m.size, buf, m.size.X*4
+		m.wallName, m.wallImg, m.wallSize = name, nil, m.size
+		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
 	img := RenderWallpaper(name, m.size.X, m.size.Y)
@@ -228,7 +231,8 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 			dp[4*x+3] = 0xff
 		}
 	}
-	m.wallName, m.wallImg, m.wallSize, m.wallPix, m.wallStride = name, nil, m.size, buf, stride
+	m.wallName, m.wallImg, m.wallSize = name, nil, m.size
+	m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, stride
 	return buf, stride, true
 }
 
