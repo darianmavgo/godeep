@@ -2,16 +2,13 @@ package sh
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"html"
 	"image"
 	"image/color"
-	"io"
 	"io/fs"
 	"net"
-	"net/http"
 	"strings"
 	"time"
 
@@ -24,11 +21,12 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
+	"godeep/pkg/settings"
 )
 
 func init() {
 	builtins["gofar"] = builtin{
-		"gofar [URL|PATH|BANQUET]: GoFar, the browser: in a desktop terminal it opens a window (a Banquet bar, a navigator, pages 4 layers deep with images, SQLite files as grids: sample.db/table/-col[0:100]); else full screen (j/k scroll, q/Esc quit)",
+		"gofar [OPTIONS] [URL|PATH|BANQUET ...]: GoFar browser & imroc/req CLI (-t text, -r raw, -l links, -i headers, -v dump, -X/-H/-d/-o/--impersonate/--http3/--no-cache); bare `gofar [URL]` in the desktop opens a window",
 		browseCmd,
 	}
 	builtins["browse"] = builtin{
@@ -68,42 +66,91 @@ func gofarIO(env Env) (readLocal func(ctx context.Context, path string) ([]byte,
 // gofarTarget makes a domain typed alone ("example.com/about") a https
 // URL, unless it is a local file or a Banquet URL into one.
 func gofarTarget(target string, exists func(string) bool) string {
-	if strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.Contains(target, ":") || !strings.Contains(target, ".") {
-		return target
+	return gofar.NormalizeTarget(target, exists)
+}
+
+func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net.Conn, error) {
+	return func(dctx context.Context, networkName, addr string) (net.Conn, error) {
+		n, err := network(dctx, env)
+		if err != nil {
+			return nil, err
+		}
+		if networkName == "" {
+			networkName = "tcp"
+		}
+		return n.Dial(dctx, networkName, addr)
 	}
-	if exists(target) {
-		return target
-	}
-	if b, ok := gofar.ParseBanquet(target); ok && exists(b.Dataset) {
-		return target
-	}
-	return "https://" + target
 }
 
 func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) > 1 || len(args) == 0 && env.OpenGio == nil {
-		return errors.New("usage: gofar|open|browse URL | PATH | BANQUET")
+	opts, err := gofar.ParseCLIArgs(args)
+	if err != nil {
+		return err
 	}
-	target := gofarHome
-	if len(args) == 1 {
-		target = args[0]
+	if opts.Help {
+		_, err := fmt.Fprintln(env.out(), gofar.CLIUsage)
+		return err
 	}
-	// In a desktop terminal (not a pipe), GoFar is a window.
-	if env.OpenGio != nil && env.In == nil && env.Out == nil {
-		return openGoFarWindow(ctx, env, target, env.OpenGio)
-	}
+
 	read, fetch := gofarIO(env)
 	readLocal := func(path string) ([]byte, error) { return read(ctx, path) }
+	writeLocal := func(path string, data []byte) error { return writeShellFile(ctx, env, path, data) }
+
+	// Explicit CLI flags (or multiple targets) run GoFar directly at the command line via imroc/req.
+	if opts.WantsCLI() || len(opts.Targets) > 1 {
+		var st *settings.Store
+		if !opts.NoCache {
+			st, _ = godeepDB(ctx, env)
+		}
+		ro := opts.RequestOptions(env.errOut())
+		ro.Dial = gofarDial(env)
+		ro.Now = wallNow(env)
+		return gofar.RunCLI(ctx, opts, gofar.CLIEnv{
+			Out:       env.out(),
+			Err:       env.errOut(),
+			ReadFile:  readLocal,
+			WriteFile: writeLocal,
+			Store:     st,
+			ReqOpts:   ro,
+		})
+	}
+
+	if len(opts.Targets) == 0 && env.OpenGio == nil {
+		return errors.New(gofar.CLIUsage)
+	}
+	target := gofarHome
+	if len(opts.Targets) == 1 {
+		target = opts.Targets[0]
+	}
+	// In a desktop terminal (not a pipe), GoFar is a window.
+	if env.OpenGio != nil && (opts.GUI || (env.In == nil && env.Out == nil)) {
+		return openGoFarWindow(ctx, env, target, env.OpenGio)
+	}
 	target = gofarTarget(target, func(p string) bool { _, err := readLocal(p); return err == nil })
+
+	disp, _, err := findDisplay(env)
+	if err != nil {
+		opts.Targets = []string{target}
+		var st *settings.Store
+		if !opts.NoCache {
+			st, _ = godeepDB(ctx, env)
+		}
+		ro := opts.RequestOptions(env.errOut())
+		ro.Dial = gofarDial(env)
+		ro.Now = wallNow(env)
+		return gofar.RunCLI(ctx, opts, gofar.CLIEnv{
+			Out:       env.out(),
+			Err:       env.errOut(),
+			ReadFile:  readLocal,
+			WriteFile: writeLocal,
+			Store:     st,
+			ReqOpts:   ro,
+		})
+	}
 
 	doc, err := gofar.Open(ctx, target, readLocal, fetch)
 	if err != nil {
 		return err
-	}
-
-	disp, _, err := findDisplay(env)
-	if err != nil {
-		return gofar.RenderText(env.out(), doc)
 	}
 
 	var keys <-chan byte
@@ -168,32 +215,19 @@ func openGoFarWindow(_ context.Context, env Env, target string, open func(contex
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {
-	n, err := network(ctx, env)
-	if err != nil {
-		return nil, err
+	opts := gofar.RequestOptions{
+		Impersonate: "chrome",
+		Timeout:     20 * time.Second,
+		MaxBytes:    2 << 20,
+		Dial:        gofarDial(env),
+		Now:         wallNow(env),
 	}
-	tr := &http.Transport{
-		DialContext: func(dctx context.Context, _, addr string) (net.Conn, error) {
-			return n.Dial(dctx, "tcp", addr)
-		},
-		TLSClientConfig: &tls.Config{Time: wallNow(env)},
-	}
-	c := &http.Client{Timeout: 20 * time.Second, Transport: tr}
+	c := gofar.NewReqClient(opts)
 	// Through godeep.db's cache table when GODEEPDATA is there.
 	if st, err := godeepDB(ctx, env); err == nil {
-		return gofar.CachedFetch(st, c, "godeep-browse/0.1", 2<<20)(ctx, u)
+		return gofar.CachedReqFetch(st, c, opts)(ctx, u)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "godeep-browse/0.1")
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	return gofar.ReqFetch(c, opts)(ctx, u)
 }
 
 // parseHTMLDoc extracts a title and readable wrapped lines from HTML (or plain text).

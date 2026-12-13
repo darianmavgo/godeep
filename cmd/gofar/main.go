@@ -1,20 +1,19 @@
 // Command gofar is GoFar, the standalone cross-platform pure-Go web browser
-// and local file renderer. It builds with CGO_ENABLED=0 for macOS (darwin/arm64),
-// Windows 11 (windows/amd64, windows/arm64), and Linux (linux/amd64, linux/arm64).
+// and command-line HTTP/document client backed by github.com/imroc/req/v3.
+// It builds with CGO_ENABLED=0 for macOS (darwin/arm64), Windows 11
+// (windows/amd64, windows/arm64), and Linux (linux/amd64, linux/arm64).
 //
-// Run with no arguments or --gui to open the Chromium-style Web Components
-// tabbed app window, or pass file paths / URLs to render them directly to stdout.
+// Pass URLs, domains, file paths, or Banquet paths to fetch/render them at
+// the command line (using imroc/req with Chrome impersonation by default),
+// or run with no arguments (or --gui) to open the Web Components GUI window.
 package gofar
 
 import (
 	"context"
-	"flag"
 	"fmt"
-	"image/png"
 	"net"
 	"net/http"
 	"os"
-	"time"
 
 	"godeep/apps/gofar"
 	"godeep/fs/hostdir"
@@ -22,43 +21,22 @@ import (
 )
 
 func Main() {
-	gui := flag.Bool("gui", true, "open the Chromium-style Web Components tabbed GUI window")
-	textMode := flag.Bool("text", false, "render target(s) as plain text to stdout instead of opening the GUI")
-	renderPNG := flag.String("render-png", "", "render the first target to a 1280x960 PNG file and exit")
-	addr := flag.String("addr", "127.0.0.1:8088", "listen address for --gui mode")
-	noOpen := flag.Bool("no-open", false, "do not auto-launch the desktop window in --gui mode")
-	noCache := flag.Bool("no-cache", false, "fetch without godeep.db's HTTP cache")
-	flag.Parse()
-	fetch := hostFetch(*noCache)
-
-	args := flag.Args()
-	if *renderPNG != "" && len(args) > 0 {
-		doc, err := gofar.Open(context.Background(), args[0], os.ReadFile, fetch)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
-		img, err := gofar.RenderToRGBA(doc, 1280, 960, 0)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
-		f, err := os.Create(*renderPNG)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
-		if err := png.Encode(f, img); err != nil {
-			f.Close()
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
-		f.Close()
-		fmt.Printf("rendered %s -> %s\n", args[0], *renderPNG)
+	opts, err := gofar.ParseCLIArgs(os.Args[1:])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(2)
+	}
+	if opts.Help {
+		fmt.Println(gofar.CLIUsage)
 		return
 	}
-	if !*textMode && *gui {
-		ln, err := net.Listen("tcp", *addr)
+
+	st := hostStore(opts.NoCache)
+	ro := opts.RequestOptions(os.Stderr)
+	client := gofar.NewReqClient(ro)
+
+	if opts.GUI || (!opts.WantsCLI() && len(opts.Targets) == 0) {
+		ln, err := net.Listen("tcp", opts.Addr)
 		if err != nil {
 			// Fall back to an ephemeral port if the default port is already in use.
 			ln, err = net.Listen("tcp", "127.0.0.1:0")
@@ -67,11 +45,12 @@ func Main() {
 				os.Exit(1)
 			}
 		}
-		url := "http://" + ln.Addr().String()
-		fmt.Printf("GoFar running at %s\n", url)
-		if !*noOpen {
-			openAppWindow(url)
+		u := "http://" + ln.Addr().String()
+		fmt.Printf("GoFar running at %s\n", u)
+		if !opts.NoOpen {
+			openAppWindow(u)
 		}
+		fetch := gofar.CachedReqFetch(st, client, ro)
 		h := gofar.NewHTTPHandler(os.ReadFile, fetch)
 		if err := http.Serve(ln, h); err != nil {
 			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
@@ -80,33 +59,31 @@ func Main() {
 		return
 	}
 
-	ctx := context.Background()
-	for i, target := range args {
-		if i > 0 {
-			fmt.Println()
-		}
-		doc, err := gofar.Open(ctx, target, os.ReadFile, fetch)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %s: %v\n", target, err)
-			os.Exit(1)
-		}
-		if err := gofar.RenderText(os.Stdout, doc); err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
+	err = gofar.RunCLI(context.Background(), opts, gofar.CLIEnv{
+		Out:      os.Stdout,
+		Err:      os.Stderr,
+		ReadFile: os.ReadFile,
+		WriteFile: func(p string, data []byte) error {
+			return os.WriteFile(p, data, 0o644)
+		},
+		Store:   st,
+		Client:  client,
+		ReqOpts: ro,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
 	}
 }
 
-// hostFetch fetches through the cache table of this host's godeep.db
-// (hostdir.UserData), shared with godeep-hosted; without a data
-// directory, or with -no-cache, it fetches directly.
-func hostFetch(noCache bool) func(ctx context.Context, u string) ([]byte, error) {
+// hostStore opens this host's godeep.db for GoFar's HTTP cache unless noCache is set.
+func hostStore(noCache bool) *settings.Store {
 	if noCache {
-		return gofar.DefaultHTTPFetch
+		return nil
 	}
 	vol, err := hostdir.OpenUserData()
 	if err != nil {
-		return gofar.DefaultHTTPFetch
+		return nil
 	}
-	return gofar.CachedFetch(settings.Open(vol), &http.Client{Timeout: 20 * time.Second}, "GoFar/0.1", 16<<20)
+	return settings.Open(vol)
 }

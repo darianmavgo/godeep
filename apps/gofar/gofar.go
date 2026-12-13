@@ -16,7 +16,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"net/http"
 	"net/url"
 	pathpkg "path"
 	"path/filepath"
@@ -1101,20 +1100,14 @@ func waitExit(ctx context.Context, keys <-chan byte) error {
 	}
 }
 
-// DefaultHTTPFetch fetches a URL using standard net/http (for standalone OS builds).
+// DefaultHTTPFetch fetches a URL using imroc/req with Chrome impersonation.
 func DefaultHTTPFetch(ctx context.Context, u string) ([]byte, error) {
-	c := &http.Client{Timeout: 20 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
+	opts := RequestOptions{
+		Impersonate: "chrome",
+		Timeout:     20 * time.Second,
+		MaxBytes:    DefaultMaxBytes,
 	}
-	req.Header.Set("User-Agent", "GoFar/0.1")
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	return ReqFetch(NewReqClient(opts), opts)(ctx, u)
 }
 
 // mainProc is the godeep kernel prog.Program entry point. It renders content
