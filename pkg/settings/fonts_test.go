@@ -43,3 +43,21 @@ func TestFontsPutGetList(t *testing.T) {
 		t.Fatalf("cleared: %+v", list)
 	}
 }
+
+func TestFontNamespacesOrder(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if err := s.Fonts("older").Put(ctx, Font{Style: "regular", Family: "Mono A", Data: []byte("aaaa")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fonts("newer").Put(ctx, Font{Style: "regular", Family: "Mono B", Data: []byte("bbbb")}); err != nil {
+		t.Fatal(err)
+	}
+	nss, err := s.FontNamespaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nss) != 2 || nss[0] != "newer" || nss[1] != "older" {
+		t.Fatalf("FontNamespaces = %v, want [newer older]", nss)
+	}
+}

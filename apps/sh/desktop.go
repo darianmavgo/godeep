@@ -314,11 +314,12 @@ func desktopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 		}
 		i++
 	}
+	settleDisplays(ctx, env, 3*time.Second)
+	_, _ = waitGodeepData(ctx, env, 3*time.Second)
 	sheet, assets, err := desktopStyle(ctx, env, styleName)
 	if err != nil {
 		return err
 	}
-	settleDisplays(ctx, env, 3*time.Second)
 	d, name, err := findDisplay(env)
 	if err != nil {
 		return err
@@ -738,6 +739,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		tk := time.NewTicker(time.Second)
 		defer tk.Stop()
 		sample := func() {
+			tray.ensureBTStore(pctx, env)
 			tray.sample(env)
 			_ = dk.m.RedrawBar(pctx)
 			act("tray", 0, false)
@@ -894,6 +896,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				}
 			case "pill":
 				quitting.Store(false)
+				if a.name == wm.PillBluetooth {
+					if overlayKind != "" {
+						overlayKind = ""
+						_ = dk.m.ClearOverlay(ctx)
+					}
+					dk.openBT(ctx)
+					break
+				}
 				lines := tray.get().Detail[a.name]
 				if lines == nil {
 					lines = []string{"no details"}
@@ -1139,6 +1149,7 @@ var menuApps = []deskApp{
 	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
 	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
+	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
@@ -1166,6 +1177,16 @@ func (dk *desktop) openGoFar(ctx context.Context, target string) {
 	})
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "GoFar", []string{"", "  " + err.Error()})
+	}
+}
+
+// openBT opens the Gio Bluetooth devices & pairing window.
+func (dk *desktop) openBT(ctx context.Context) {
+	err := openBTWindow(ctx, dk.env, dk.parent, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+		return dk.openGioApp(name, mk)
+	})
+	if err != nil {
+		_ = dk.m.SetOverlay(ctx, "Bluetooth", []string{"", "  " + err.Error()})
 	}
 }
 

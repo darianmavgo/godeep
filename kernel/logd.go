@@ -33,8 +33,8 @@ const (
 	consoleFile = "godeep/console.txt"
 	consolePrev = "godeep/console.prev.txt"
 	// logFind is how often logd looks for the disk until it has found it,
-	// so the boot's log reaches it as soon as it can.
-	logFind    = 500 * time.Millisecond
+	// so the boot's log and godeep.db reach it as soon as the disk is ready.
+	logFind    = 100 * time.Millisecond
 	logTimeout = 3 * time.Second
 )
 

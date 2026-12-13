@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -260,5 +261,31 @@ func TestStreamCancelAndErrorRedaction(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected cancellation error")
+	}
+}
+
+func TestAnthropicAPIErrorAndOAuthDefault(t *testing.T) {
+	if got := DefaultOAuthModel(ProviderClaude); got == "" || got == DefaultModel(ProviderClaude) {
+		t.Fatalf("DefaultOAuthModel(claude) = %q, want distinct OAuth-compatible model", got)
+	}
+	_, err := ParseAnthropicResponse(
+		[]byte(`{"type":"error","error":{"type":"rate_limit_error","message":"Error"}}`),
+		http.StatusTooManyRequests,
+		nil,
+	)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("expected *APIError, got %T: %v", err, err)
+	}
+	if apiErr.StatusCode != 429 || apiErr.Type != "rate_limit_error" {
+		t.Fatalf("apiErr = %+v", apiErr)
+	}
+	if !strings.Contains(err.Error(), "rate_limit_error") {
+		t.Fatalf("error string %q should include error type", err.Error())
+	}
+	redacted := redactCredErr(err, Credential{Kind: "oauth", Token: "secret-oauth-token-123"})
+	var rAPI *APIError
+	if !errors.As(redacted, &rAPI) || rAPI.StatusCode != 429 {
+		t.Fatalf("redactCredErr did not preserve *APIError: %T %v", redacted, redacted)
 	}
 }

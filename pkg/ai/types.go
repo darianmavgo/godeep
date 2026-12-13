@@ -65,6 +65,36 @@ func DefaultModel(p Provider) string {
 	}
 }
 
+// DefaultOAuthModel returns the default model when authenticating with an OAuth
+// subscription token. Anthropic's bare OAuth endpoint rejects newer Sonnet/Opus
+// models with HTTP 429 while allowing claude-haiku-4-5-20251001.
+func DefaultOAuthModel(p Provider) string {
+	if p == ProviderClaude {
+		return "claude-haiku-4-5-20251001"
+	}
+	return DefaultModel(p)
+}
+
+// APIError is an HTTP error returned by a model provider API.
+type APIError struct {
+	Provider   Provider
+	StatusCode int
+	Type       string
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	msg := e.Message
+	if e.Type != "" && (msg == "" || strings.EqualFold(msg, "error")) {
+		if msg == "" {
+			msg = e.Type
+		} else {
+			msg = e.Type + ": " + msg
+		}
+	}
+	return fmt.Sprintf("%s: HTTP %d: %s", e.Provider, e.StatusCode, msg)
+}
+
 // DefaultBaseURL returns the default API origin for p.
 func DefaultBaseURL(p Provider) string {
 	switch p {

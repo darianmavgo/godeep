@@ -140,6 +140,13 @@ func redactCredErr(err error, cred Credential) error {
 		all = append(all, cred.Token)
 	}
 	all = append(all, cred.Secrets...)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		cp := *apiErr
+		cp.Message = Redact(cp.Message, all...)
+		cp.Type = Redact(cp.Type, all...)
+		return &cp
+	}
 	return errors.New(Redact(err.Error(), all...))
 }
 

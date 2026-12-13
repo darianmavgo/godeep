@@ -14,7 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
+	"godeep/kernel/block"
+	"godeep/kernel/dev"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/settings"
@@ -40,6 +43,67 @@ func godeepData(ctx context.Context, env Env) (vfs.Volume, error) {
 		return nil, fmt.Errorf("no GODEEPDATA volume (godeep.db, the settings database, is kept there): %w", err)
 	}
 	return vol, nil
+}
+
+// waitGodeepData waits up to maxWait for a real (non-memfs) GODEEPDATA volume
+// to mount while storage drivers are still starting at boot. On hosts or tests
+// with no pending storage drivers, it returns immediately.
+func waitGodeepData(ctx context.Context, env Env, maxWait time.Duration) (vfs.Volume, error) {
+	vol, err := godeepData(ctx, env)
+	if err != nil || vol.Type() != "memfs" || env.Dev == nil || maxWait <= 0 {
+		return vol, err
+	}
+	deadline := time.Now().Add(maxWait)
+	var readyGrace time.Time
+	for time.Now().Before(deadline) {
+		pending, hasDisk := storageBootState(env.Dev)
+		if !pending {
+			if !hasDisk {
+				return vol, nil
+			}
+			// Give logd a short window (up to 250ms) to mount GODEEPDATA after the
+			// block device becomes ready, then stop waiting (e.g. Parallels with no
+			// GODEEPDATA partition).
+			if readyGrace.IsZero() {
+				readyGrace = time.Now().Add(250 * time.Millisecond)
+			}
+			if time.Now().After(readyGrace) {
+				return vol, nil
+			}
+		} else {
+			readyGrace = time.Time{}
+		}
+		t := time.NewTimer(30 * time.Millisecond)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return vol, err
+		}
+		if v, verr := godeepData(ctx, env); verr == nil {
+			vol = v
+			if vol.Type() != "memfs" {
+				return vol, nil
+			}
+		}
+	}
+	return vol, nil
+}
+
+func storageBootState(mgr *dev.Manager) (pending, hasDisk bool) {
+	for _, s := range mgr.List() {
+		if _, ok := s.Service.(block.Device); ok && s.State == dev.Ready {
+			hasDisk = true
+		}
+		isStorage := strings.HasPrefix(s.Name, "nvme") ||
+			strings.HasPrefix(s.Name, "ans") ||
+			strings.HasPrefix(s.Name, "sart") ||
+			strings.HasPrefix(s.Name, "sdhci")
+		if isStorage && (s.State == dev.Starting || s.State == dev.Waiting || s.State == dev.Restarting) {
+			pending = true
+		}
+	}
+	return pending, hasDisk
 }
 
 func godeepDB(ctx context.Context, env Env) (*settings.Store, error) {

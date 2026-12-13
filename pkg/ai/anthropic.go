@@ -149,10 +149,14 @@ func ParseAnthropicResponse(body []byte, status int, hdr http.Header) (Response,
 		Error json.RawMessage `json:"error"`
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
-		return Response{}, fmt.Errorf("claude: HTTP %d: %s", status, Clip(body, 500))
+		return Response{}, &APIError{
+			Provider:   ProviderClaude,
+			StatusCode: status,
+			Message:    Clip(body, 500),
+		}
 	}
 	if status < 200 || status >= 300 {
-		msg := anthropicErrMessage(resp.Error)
+		errType, msg := anthropicErrDetail(resp.Error)
 		if msg == "" {
 			msg = Clip(body, 500)
 		}
@@ -164,7 +168,12 @@ func ParseAnthropicResponse(body []byte, status int, hdr http.Header) (Response,
 				msg += "; retry after " + ra + "s"
 			}
 		}
-		return Response{}, fmt.Errorf("claude: HTTP %d: %s", status, msg)
+		return Response{}, &APIError{
+			Provider:   ProviderClaude,
+			StatusCode: status,
+			Type:       errType,
+			Message:    msg,
+		}
 	}
 	out := Response{
 		StopReason: resp.StopReason,
@@ -349,15 +358,27 @@ func ParseAnthropicSSE(r io.Reader, onEvent func(Event)) (Response, error) {
 }
 
 func anthropicErrMessage(raw json.RawMessage) string {
+	typ, msg := anthropicErrDetail(raw)
+	if typ != "" && (msg == "" || strings.EqualFold(msg, "error")) {
+		if msg == "" {
+			return typ
+		}
+		return typ + ": " + msg
+	}
+	return msg
+}
+
+func anthropicErrDetail(raw json.RawMessage) (errType, msg string) {
 	var obj struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	}
-	if json.Unmarshal(raw, &obj) == nil && obj.Message != "" {
-		return obj.Message
+	if json.Unmarshal(raw, &obj) == nil && (obj.Message != "" || obj.Type != "") {
+		return obj.Type, obj.Message
 	}
 	s := strings.TrimSpace(string(raw))
 	if s == "" || s == "null" {
-		return ""
+		return "", ""
 	}
-	return s
+	return "", s
 }

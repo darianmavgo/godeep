@@ -50,7 +50,8 @@ type Host struct {
 	state     string
 	err       error
 	adv       map[Addr]*Adv
-	scanning  int // Scan calls running
+	advCh     chan struct{} // closed and replaced when h.adv updates
+	scanning  int           // Scan calls running
 	bonds     map[Addr]*Bond
 	store     BondStore
 	mice      map[Addr]*hidSource // stable per device across reconnects
@@ -83,6 +84,7 @@ func NewHost(cfg Config) *Host {
 		bpair:   map[[6]byte]*bredrPairing{},
 		paging:  map[[6]byte]int{},
 		aclWake: make(chan struct{}),
+		advCh:   make(chan struct{}),
 		work:    make(chan func(context.Context), 64),
 		state:   "starting",
 	}
@@ -590,6 +592,7 @@ func (h *Host) InputSources() []input.Source {
 // ConnSnap is one connection as the tray shows it. Battery is -1 when the
 // device has not reported a level.
 type ConnSnap struct {
+	Addr    string
 	Name    string
 	Battery int
 }
@@ -635,9 +638,31 @@ func (h *Host) Snapshot() HostSnap {
 	sort.Strings(snap.Bonds)
 	sort.Slice(cs, func(i, j int) bool { return cs[i].c.Handle < cs[j].c.Handle })
 	for _, p := range cs {
-		snap.Conns = append(snap.Conns, ConnSnap{Name: p.name, Battery: p.c.Battery()})
+		snap.Conns = append(snap.Conns, ConnSnap{Addr: p.c.Peer.String(), Name: p.name, Battery: p.c.Battery()})
 	}
 	return snap
+}
+
+// Name is the controller's display name ("BCM4387", "hci0").
+func (h *Host) Name() string { return h.cfg.Name }
+
+// AdvNotify returns a channel closed the next time a scan records an
+// advertising or inquiry report.
+func (h *Host) AdvNotify() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.advCh == nil {
+		h.advCh = make(chan struct{})
+	}
+	return h.advCh
+}
+
+// advChangedLocked wakes anyone waiting on AdvNotify. h.mu held.
+func (h *Host) advChangedLocked() {
+	if h.advCh != nil {
+		close(h.advCh)
+	}
+	h.advCh = make(chan struct{})
 }
 
 // Status describes the host for the bt command.

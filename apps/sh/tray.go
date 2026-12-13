@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"runtime/metrics"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
 )
@@ -27,11 +29,47 @@ const (
 // trayState is the latest tray sample. The tick goroutine writes it; the
 // compositor reads it while drawing the bar.
 type trayState struct {
-	mu     sync.Mutex
-	st     wm.BarStatus
-	prev   []time.Duration
-	prevAt time.Time
-	icons  bool // the bar's font has Nerd Font icons: labels are icons (iconLabels)
+	mu         sync.Mutex
+	st         wm.BarStatus
+	prev       []time.Duration
+	prevAt     time.Time
+	icons      bool       // the bar's font has Nerd Font icons: labels are icons (iconLabels)
+	btStoreVol vfs.Volume // last GODEEPDATA volume handed to bluetooth.Host.UseStore
+}
+
+// ensureBTStore binds saved Bluetooth bonds from GODEEPDATA as soon as both the
+// controller and the real GODEEPDATA partition are ready, so previously paired
+// devices (like the mouse) auto-connect without running `bt` by hand.
+func (s *trayState) ensureBTStore(ctx context.Context, env Env) {
+	if env.Dev == nil || env.FS == nil {
+		return
+	}
+	var host *bluetooth.Host
+	for _, d := range env.Dev.List() {
+		if h, ok := d.Service.(*bluetooth.Host); ok {
+			host = h
+			break
+		}
+	}
+	if host == nil {
+		return
+	}
+	vol, err := godeepData(ctx, env)
+	if err != nil {
+		return
+	}
+	// Avoid pinning to the temporary memfs fallback while NVMe is still booting.
+	if vol.Type() == "memfs" {
+		if pending, _ := storageBootState(env.Dev); pending {
+			return
+		}
+	}
+	if host.HasStore() && s.btStoreVol == vol {
+		return
+	}
+	if err := host.UseStore(ctx, settingsBonds{vol: vol}); err == nil {
+		s.btStoreVol = vol
+	}
 }
 
 func (s *trayState) get() wm.BarStatus {

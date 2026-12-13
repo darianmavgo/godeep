@@ -58,7 +58,11 @@ func desktopStyle(ctx context.Context, env Env, name string) (*style.Sheet, desk
 		fmt.Fprintf(env.errOut(), "desktop: %v; using %s\n", err, defaultStyle)
 		sheet, err = wm.Style(defaultStyle)
 	}
-	return sheet, deskAssets{}, err
+	var as deskAssets
+	if err == nil && dbErr == nil {
+		as.mono, as.bold = storedFont(ctx, env, st, name)
+	}
+	return sheet, as, err
 }
 
 // storedPicture is the decoded background-image of the stored style name,
@@ -87,20 +91,42 @@ func storedPicture(ctx context.Context, env Env, st *settings.Store, name string
 }
 
 // storedFont is the stored style name's terminal font files (regular and
-// bold), or nil: the terminals keep Go Mono.
+// bold), falling back to the most recently stored font family in godeep.db
+// (e.g. JetBrainsMono Nerd Font imported from Omarchy) so built-in styles
+// like godeep still use the installed monospace/Nerd Font when available.
 func storedFont(ctx context.Context, env Env, st *settings.Store, name string) (regular, bold []byte) {
-	fs := st.Fonts(name)
-	r, ok, err := fs.Get(ctx, "regular")
-	if err != nil || !ok {
+	loadNS := func(ns string) ([]byte, []byte, bool) {
+		fs := st.Fonts(ns)
+		r, ok, err := fs.Get(ctx, "regular")
 		if err != nil {
-			fmt.Fprintf(env.errOut(), "desktop: style %s: font: %v: Go Mono\n", name, err)
+			fmt.Fprintf(env.errOut(), "desktop: style %s: font: %v: Go Mono\n", ns, err)
+			return nil, nil, false
 		}
+		if !ok || len(r.Data) == 0 {
+			return nil, nil, false
+		}
+		var bData []byte
+		if b, ok, err := fs.Get(ctx, "bold"); err == nil && ok {
+			bData = b.Data
+		}
+		return r.Data, bData, true
+	}
+	if r, b, ok := loadNS(name); ok {
+		return r, b
+	}
+	nss, err := st.FontNamespaces(ctx)
+	if err != nil {
 		return nil, nil
 	}
-	if b, ok, err := fs.Get(ctx, "bold"); err == nil && ok {
-		bold = b.Data
+	for _, ns := range nss {
+		if ns == name {
+			continue
+		}
+		if r, b, ok := loadNS(ns); ok {
+			return r, b
+		}
 	}
-	return r.Data, bold
+	return nil, nil
 }
 
 // terminalFont is the terminals' face at size pixels: the style's font

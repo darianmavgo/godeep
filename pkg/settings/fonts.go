@@ -117,3 +117,24 @@ func (fs Fonts) Clear(ctx context.Context) error {
 		return exec(db, `DELETE FROM fonts WHERE ns = ?`, fs.ns)
 	})
 }
+
+// FontNamespaces returns every font namespace in the database, most recently
+// updated first.
+func (s *Store) FontNamespaces(ctx context.Context) ([]string, error) {
+	var out []string
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT ns FROM fonts GROUP BY ns ORDER BY MAX(updated) DESC`)
+		if err != nil {
+			if noTable(err) {
+				return nil
+			}
+			return err
+		}
+		defer st.Close()
+		for st.Step() {
+			out = append(out, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	return out, err
+}

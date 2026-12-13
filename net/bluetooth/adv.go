@@ -119,6 +119,7 @@ func (h *Host) advReports(p []byte) {
 	}
 	n := int(p[0])
 	p = p[1:]
+	changed := false
 	for i := 0; i < n && len(p) >= 9; i++ {
 		evType, addrType := p[0], p[1]
 		var addr Addr
@@ -126,7 +127,7 @@ func (h *Host) advReports(p []byte) {
 		addr.Random = addrType&1 == 1
 		dl := int(p[8])
 		if len(p) < 9+dl+1 {
-			return
+			break
 		}
 		data, rssi := p[9:9+dl], int8(p[9+dl])
 		p = p[10+dl:]
@@ -143,6 +144,10 @@ func (h *Host) advReports(p []byte) {
 			a.Connectable = true
 		}
 		parseAD(a, data)
+		changed = true
+	}
+	if changed {
+		h.advChangedLocked()
 	}
 }
 
@@ -172,6 +177,12 @@ func resolves(irk [16]byte, a Addr) bool {
 
 // Scan scans actively for d and returns what advertised, strongest first.
 func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
+	return h.ScanStream(ctx, d, nil)
+}
+
+// ScanStream scans actively for d and calls onUpdate whenever devices
+// advertise or respond to inquiry, returning the final list strongest first.
+func (h *Host) ScanStream(ctx context.Context, d time.Duration, onUpdate func([]*Adv)) ([]*Adv, error) {
 	h.mu.Lock()
 	h.scanning++
 	first := h.scanning == 1
@@ -217,13 +228,64 @@ func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
 	}
 	t := time.NewTimer(d)
 	defer t.Stop()
-	select {
-	case <-t.C:
-	case <-ctx.Done():
+	if onUpdate == nil {
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+		}
+	} else {
+		var lastEmit time.Time
+		const minInterval = 80 * time.Millisecond
+		var flush *time.Timer
+		var flushC <-chan time.Time
+		defer func() {
+			if flush != nil {
+				flush.Stop()
+			}
+		}()
+		for done := false; !done; {
+			ch := h.AdvNotify()
+			select {
+			case <-ch:
+				if wait := minInterval - time.Since(lastEmit); wait <= 0 {
+					onUpdate(h.LastScan())
+					lastEmit = time.Now()
+					if flush != nil {
+						flush.Stop()
+						flushC = nil
+					}
+				} else if flushC == nil {
+					if flush == nil {
+						flush = time.NewTimer(wait)
+					} else {
+						flush.Reset(wait)
+					}
+					flushC = flush.C
+				}
+			case <-flushC:
+				flushC = nil
+				onUpdate(h.LastScan())
+				lastEmit = time.Now()
+			case <-t.C:
+				done = true
+			case <-ctx.Done():
+				done = true
+			}
+		}
 	}
 	if err := <-inq; err != nil {
 		h.cfg.Logf("bluetooth: inquiry: %v", err)
 	}
+	out := h.LastScan()
+	if onUpdate != nil {
+		onUpdate(out)
+	}
+	return out, ctx.Err()
+}
+
+// LastScan is what the last scan found, strongest first (pair uses it to tell
+// classic devices from LE ones).
+func (h *Host) LastScan() []*Adv {
 	h.mu.Lock()
 	var out []*Adv
 	for _, a := range h.adv {
@@ -232,19 +294,6 @@ func (h *Host) Scan(ctx context.Context, d time.Duration) ([]*Adv, error) {
 	}
 	h.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].RSSI > out[j].RSSI })
-	return out, ctx.Err()
-}
-
-// LastScan is what the last scan found (pair uses it to tell classic
-// devices from LE ones).
-func (h *Host) LastScan() []*Adv {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	var out []*Adv
-	for _, a := range h.adv {
-		c := *a
-		out = append(out, &c)
-	}
 	return out
 }
 

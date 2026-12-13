@@ -27,15 +27,22 @@ import (
 // 2026-12-04: imported into the database once, then renamed .imported.
 const legacyBonds = "godeep/bt/bonds.json"
 
-const btUsage = `usage: bt [status | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
+const btUsage = `usage: bt [status | ui | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
           forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH | export [TARGET...]]
   bonds are kept in GODEEPDATA:godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
   export (godeep-hosted on Linux, with sudo): every BlueZ bond into GODEEPDATA and MACDATA (the Mac's), or TARGET
-  scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)`
+  scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)
+  ui opens the Bluetooth devices & pairing window on the desktop`
 
-func btCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func btCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	if len(args) > 0 && args[0] == "export" { // needs no controller
 		return btExport(ctx, env, args[1:])
+	}
+	if len(args) > 0 && args[0] == "ui" {
+		if env.OpenGio == nil {
+			return errors.New("bt ui: requires the desktop")
+		}
+		return openBTWindow(ctx, env, p, env.OpenGio)
 	}
 	h, err := findBluetooth(ctx, env)
 	if err != nil {
@@ -294,34 +301,48 @@ func lookupBluetooth(env Env) (*bluetooth.Host, bool, error) {
 	if env.Dev == nil {
 		return nil, false, errors.New("no devices")
 	}
-	var why string
+	var btWhy, pcieWhy string
 	pending := false
 	for _, s := range env.Dev.List() {
 		if h, ok := s.Service.(*bluetooth.Host); ok {
 			return h, false, nil
 		}
-		if !strings.HasPrefix(s.Name, "bt") {
+		isBT := strings.HasPrefix(s.Name, "bt") || strings.HasPrefix(s.Name, "bluetooth")
+		isPCIe := strings.HasPrefix(s.Name, "pcie")
+		if !isBT && !isPCIe {
 			continue
 		}
 		switch s.State {
 		case dev.Starting, dev.Waiting, dev.Restarting:
 			pending = true
 		case dev.Failed:
-			why = fmt.Sprintf(": %s: %v", s.Name, s.Err)
+			if isBT {
+				btWhy = fmt.Sprintf(": %s: %v", s.Name, s.Err)
+			} else if isPCIe {
+				pcieWhy = fmt.Sprintf(": %s: %v", s.Name, s.Err)
+			}
 		}
 	}
-	if why != "" {
-		return nil, false, errors.New("no Bluetooth controller" + why)
+	if btWhy != "" {
+		return nil, false, errors.New("no Bluetooth controller" + btWhy)
 	}
 	if pending {
 		return nil, true, errors.New("no Bluetooth controller (still starting)")
+	}
+	if pcieWhy != "" {
+		return nil, false, errors.New("no Bluetooth controller" + pcieWhy)
 	}
 	return nil, false, errors.New("no Bluetooth controller")
 }
 
 func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {
+	for _, adv := range h.LastScan() {
+		if adv.Addr.B == a.B && adv.Name != "" {
+			return adv.Name
+		}
+	}
 	for _, b := range h.Bonds() {
-		if strings.EqualFold(b.Addr, a.String()) {
+		if strings.EqualFold(b.Addr, a.String()) && b.Name != "" {
 			return b.Name
 		}
 	}
@@ -331,7 +352,7 @@ func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {
 // btUseStore points the host at the settings database on GODEEPDATA and
 // loads its bonds.
 func btUseStore(ctx context.Context, env Env, h *bluetooth.Host) error {
-	vol, err := godeepData(ctx, env)
+	vol, err := waitGodeepData(ctx, env, 3*time.Second)
 	if err != nil {
 		return err
 	}

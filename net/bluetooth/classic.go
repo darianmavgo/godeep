@@ -657,6 +657,7 @@ func (h *Host) inquiryResults(e event) {
 	if h.scanning == 0 {
 		return
 	}
+	changed := false
 	for i := 0; i < n && len(p) >= size; i++ {
 		r := p[:size]
 		p = p[size:]
@@ -686,6 +687,10 @@ func (h *Host) inquiryResults(e event) {
 				adv.Bonded = a.String()
 			}
 		}
+		changed = true
+	}
+	if changed {
+		h.advChangedLocked()
 	}
 }
 

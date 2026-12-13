@@ -340,11 +340,30 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 				wrote = true
 			}
 		})
+		if err != nil && !wrote && p == ai.ProviderClaude && cred.Kind == "oauth" {
+			var apiErr *ai.APIError
+			fallback := ai.DefaultOAuthModel(p)
+			if errors.As(err, &apiErr) && apiErr.StatusCode == 429 && fallback != "" && req.Model != fallback {
+				fmt.Fprintln(out, aiPaint(env, aiYel, fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)))
+				sess.Model = fallback
+				req.Model = fallback
+				resp, err = client.Stream(ctx, req, cred, func(ev ai.Event) {
+					if ev.Kind == ai.EventText && ev.Text != "" {
+						io.WriteString(out, ev.Text)
+						wrote = true
+					}
+				})
+			}
+		}
 		if wrote {
 			fmt.Fprintln(out)
 		}
 		if err != nil {
 			sess.Messages = sess.Messages[:len(sess.Messages)-1] // let the user try the same line again
+			var apiErr *ai.APIError
+			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
+				return fmt.Errorf("%w (OAuth rate limit or model restriction; try /model %s or store an API key with: secrets set ANTHROPIC_API_KEY)", err, ai.DefaultOAuthModel(p))
+			}
 			return err
 		}
 		sess.Messages = append(sess.Messages, ai.Message{Role: ai.RoleAssistant, Text: resp.Text, ToolCalls: resp.ToolCalls})

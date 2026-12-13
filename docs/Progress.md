@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-139 capabilities of 79 drivers and subsystems: 45 confirmed native, 10 seen on Parallels.
+140 capabilities of 80 drivers and subsystems: 45 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -46,7 +46,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Host test streams a Claude reply and declines write_file until the terminal answers; Super+A, Super+Shift+A and Super+Alt+A select claude, grok and antigravity, and the desktop opens that command. No live provider call on this machine (no API key in the environment). Not run on Parallels or the Mac. |
+| AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -437,7 +437,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
-| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt: 'the default terminal app is pretty good already'). Not yet seen on Parallels. |
+| terminal font from godeep.db (JetBrainsMono Nerd Font) | 2026-12-09 05:30 |  | 2026-12-09 | desktop waits for real non-memfs GODEEPDATA mount before loading style/fonts, logd polls every 100ms until disk mounts, and storedFont falls back across font namespaces so built-in godeep style loads JetBrainsMono Nerd Font; host and 50x race tests pass; not tested on native Mac boot yet |
 
 ## `kernel/gpu`
 
@@ -474,6 +474,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | monospace menus with SF Symbols | 2026-12-10 11:55 |  |  | Every AppKit NSMenu (status item, app, Edit, Go, Window) gets monospacedSystemFont at the menu size and an SF Symbol per item; the stats view is monospaced; the SwiftUI window uses fontDesign(.monospaced); the Run page's History/Try menus have icons. Not compiled or run: written on Omarchy without Swift; needs make macos on the Mac. |
+
+## `net/bluetooth`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | lookupBluetooth waits for pcie/bluetooth devices; tray auto-loads GODEEPDATA bonds when real disk mounts; ScanStream streams LE/BR/EDR reports live to the new Gio Bluetooth pairing window (bt ui / top-bar BT pill / System Panel); host and 50x race tests pass; not tested on native Mac boot yet |
 
 ## `net/netstack`
 

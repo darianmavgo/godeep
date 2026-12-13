@@ -109,7 +109,20 @@ func aiResolveModel(ctx context.Context, env Env, p ai.Provider, flagModel strin
 			}
 		}
 	}
+	if p == ai.ProviderClaude && aiClaudeUsesOAuth(ctx, env) {
+		return ai.DefaultOAuthModel(p)
+	}
 	return ai.DefaultModel(p)
+}
+
+// aiClaudeUsesOAuth reports whether Claude will authenticate using an OAuth
+// subscription token rather than an Anthropic API key.
+func aiClaudeUsesOAuth(ctx context.Context, env Env) bool {
+	if lookupShellEnv(ctx, env, "ANTHROPIC_API_KEY") != "" {
+		return false
+	}
+	oauth, apiKey, err := claudeLoad(ctx, env)
+	return err == nil && apiKey == "" && oauth != nil
 }
 
 func aiResolveBaseURL(ctx context.Context, env Env, p ai.Provider) string {
