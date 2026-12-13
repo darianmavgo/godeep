@@ -110,6 +110,10 @@ type Builder struct {
 	// Regions, sorted by Start, non-overlapping.
 	Regions [MaxRegions]Region
 	N       int
+	// SplitMemoryGB: memory (anything but Device and Unmapped) is never
+	// mapped with a 1 GB level-1 block, only 2 MB blocks and pages. GoBoot
+	// falls back to it when the MMU refuses one of its level-1 blocks.
+	SplitMemoryGB bool
 }
 
 // Error is a static error (no allocation).
@@ -203,6 +207,9 @@ func (b *Builder) fill(t, base uint64, lvl int) error {
 		addr := base + i<<shift
 		end := addr + 1<<shift
 		a, split := b.attrRange(addr, end)
+		if b.SplitMemoryGB && lvl == 1 && a != Device && a != Unmapped {
+			split = true
+		}
 		if split && lvl == 3 {
 			return ErrAlign // unreachable with 4 KB aligned regions
 		}
@@ -258,4 +265,21 @@ func Walk(m Memory, root, va uint64) (pa uint64, a Attr, level int, ok bool) {
 		return pa, a, lvl, true
 	}
 	return 0, 0, 3, false
+}
+
+// Descriptors reads the descriptors the walk for va passes through, from
+// level 0 to its leaf or the first invalid one, for diagnostics. n is how
+// many it read.
+func Descriptors(m Memory, root, va uint64) (d [4]uint64, n int) {
+	t := root
+	for lvl := 0; lvl <= 3; lvl++ {
+		shift := uint(39 - 9*lvl)
+		d[lvl] = m.Read64(t + 8*((va>>shift)&511))
+		n = lvl + 1
+		if d[lvl]&descValid == 0 || lvl == 3 || d[lvl]&0b11 == descBlock {
+			return d, n
+		}
+		t = d[lvl] & OutputMask
+	}
+	return d, n
 }

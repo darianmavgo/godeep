@@ -46,7 +46,13 @@ func main() {
 	if err != nil {
 		stop(err.Error())
 	}
-	say("ADT: %#x + %#x, %s\n", at, ba.DevtreeSize, goboot.Mapping(at))
+	// The first GoBoot boots faulted right here (address size, level 1):
+	// ask the MMU before touching it, and fall back if it refuses.
+	report, ok := goboot.CheckMapped(at, "the ADT")
+	say("%s", report)
+	if !ok {
+		stop("the ADT isn't mapped; the lines above say how the MMU sees it")
+	}
 	tree, err := adt.Parse(goboot.Phys(at, uint64(ba.DevtreeSize)))
 	if err != nil {
 		stop("ADT: " + err.Error())

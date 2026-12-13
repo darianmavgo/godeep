@@ -72,7 +72,8 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	ramStart, ramEnd := runtime.MemRegion()
 	_, textEnd := runtime.TextRegion()
 	textEnd = (textEnd + 0xfff) &^ 0xfff
-	pt = pgtable.Builder{Mem: &pm, ArenaNext: arena, ArenaEnd: arenaEnd, Limit: 1 << 41}
+	pt = pgtable.Builder{Mem: &pm, ArenaNext: arena, ArenaEnd: arenaEnd, Limit: 1 << 41, SplitMemoryGB: splitGB}
+	tablesLo = arena
 	if err := pt.Add(0, pgtable.NilGuard, pgtable.Unmapped); err != nil {
 		return err
 	}
@@ -113,7 +114,14 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	if err != nil {
 		return err
 	}
+	if splitGB {
+		// Fallback tables (CheckMapped): in memory, and no stale walks.
+		cleanTables()
+	}
 	mmu_switch(root)
+	if splitGB {
+		tlbi_all()
+	}
 	return nil
 }
 
