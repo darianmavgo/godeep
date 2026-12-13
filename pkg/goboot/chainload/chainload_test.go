@@ -3,6 +3,8 @@ package chainload
 import (
 	"bytes"
 	"testing"
+
+	"godeep/pkg/goboot/payload"
 )
 
 func in() In {
@@ -59,5 +61,47 @@ func TestPlanRejects(t *testing.T) {
 	i.Base++
 	if _, err := Plan(i); err == nil {
 		t.Error("unaligned base accepted")
+	}
+	i = in()
+	i.Image = make([]byte, EntryOffset)
+	if _, err := Plan(i); err == nil {
+		t.Error("truncated image accepted")
+	}
+}
+
+func TestBuildTrimsConfigEndMarker(t *testing.T) {
+	const footprint = 0x4000
+	bootLine := "boot=dbd76c1b-2935-4bfa-8368-5ae92759252d;godeep/latest/Image.gz;godeep/latest/board.dtb;-\n"
+	img := make([]byte, footprint)
+	img = append(img, bootLine...)
+	img = append(img, 0, 0, 0, 0)
+
+	i := in()
+	i.Image = img
+	i.Vars = []string{
+		"chosen.asahi,m1n1-stage1-version=goboot-abc1234",
+		"chosen.asahi,efi-system-partition=71d15008-8bde-4a7f-96c3-f4b0c6b7a772",
+	}
+	l, err := Plan(i, [2]uint64{0x10280000000, 0x102b4000000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := make([]byte, l.Total)
+	sep := bytes.Repeat([]byte{0x5e}, int(i.SEPFW[1]))
+	if err := l.Build(dst, i, sep, []byte("bootargs")); err != nil {
+		t.Fatal(err)
+	}
+	set, err := payload.Walk(dst[footprint:l.ImageSize])
+	if err != nil {
+		t.Fatalf("payload.Walk: %v", err)
+	}
+	if set.Boot != "dbd76c1b-2935-4bfa-8368-5ae92759252d;godeep/latest/Image.gz;godeep/latest/board.dtb;-" {
+		t.Fatalf("boot = %q", set.Boot)
+	}
+	if len(set.Chosen) != 2 || set.Chosen[0].Value != "goboot-abc1234" || set.Chosen[1].Value != "71d15008-8bde-4a7f-96c3-f4b0c6b7a772" {
+		t.Fatalf("chosen = %+v", set.Chosen)
+	}
+	if set.ConfigLost {
+		t.Fatal("unexpected ConfigLost")
 	}
 }

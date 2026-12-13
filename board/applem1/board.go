@@ -145,6 +145,18 @@ func NewBoard() kernel.Board {
 		if m := root.Strings("model"); len(m) > 0 {
 			model = m[0]
 		}
+		if ch := root.Find("/chosen"); ch != nil {
+			var s1, s2 string
+			if v := ch.Strings("asahi,m1n1-stage1-version"); len(v) > 0 {
+				s1 = v[0]
+			}
+			if v := ch.Strings("asahi,m1n1-stage2-version"); len(v) > 0 {
+				s2 = v[0]
+			}
+			if s1 != "" || s2 != "" {
+				info = append(info, fmt.Sprintf("loader stage1=%s stage2=%s", s1, s2))
+			}
+		}
 		nodes = len(fromFDT(root))
 		devices = append(devices, checkMemory(root))
 		bootRoot = root

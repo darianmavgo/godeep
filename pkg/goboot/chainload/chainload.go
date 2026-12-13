@@ -12,6 +12,7 @@
 package chainload
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 )
@@ -47,13 +48,28 @@ type Layout struct {
 
 func up(v uint64) uint64 { return (v + align - 1) &^ (align - 1) }
 
+// trimmedImage removes a trailing 4-byte zero end-of-payloads marker after a
+// config line (e.g. boot=...\n\x00\x00\x00\x00 written by tools/m1n1boot) when
+// stage 1 is appending config lines, so stage 2's payload walk reaches them
+// before hitting the 4 zero bytes Build writes at the end.
+func trimmedImage(img []byte, hasVars bool) []byte {
+	if !hasVars {
+		return img
+	}
+	trimmed := bytes.TrimRight(img, "\x00")
+	if len(img)-len(trimmed) >= 4 && bytes.HasSuffix(trimmed, []byte{'\n'}) {
+		return trimmed
+	}
+	return img
+}
+
 // Plan checks In and computes the layout. protect lists [lo, hi) ranges the
 // result must stay clear of: GoBoot's own region and the ADT, which the next
 // stage still reads where iBoot put it.
 func Plan(in In, protect ...[2]uint64) (Layout, error) {
 	var l Layout
-	if len(in.Image) == 0 || in.Base%align != 0 {
-		return l, errors.New("chainload: empty image or unaligned base")
+	if len(in.Image) < EntryOffset+4 || in.Base%align != 0 {
+		return l, errors.New("chainload: image too short or unaligned base")
 	}
 	if in.PhysBase > ^uint64(0)-in.MemSize {
 		return l, errors.New("chainload: boot_args memory wraps")
@@ -62,7 +78,8 @@ func Plan(in In, protect ...[2]uint64) (Layout, error) {
 	if in.Base < in.PhysBase || in.Base >= ramEnd || in.InheritedTop > ramEnd {
 		return l, fmt.Errorf("chainload: base %#x outside RAM %#x-%#x", in.Base, in.PhysBase, ramEnd)
 	}
-	size := uint64(len(in.Image))
+	img := trimmedImage(in.Image, len(in.Vars) > 0)
+	size := uint64(len(img))
 	for _, v := range in.Vars {
 		size += uint64(len(v)) + 1
 	}
@@ -101,7 +118,7 @@ func (l Layout) Build(dst []byte, in In, sepfw, bootArgs []byte) error {
 		return errors.New("chainload: Build buffers have the wrong size")
 	}
 	clear(dst[:l.Total])
-	n := copy(dst, in.Image)
+	n := copy(dst, trimmedImage(in.Image, len(in.Vars) > 0))
 	for _, v := range in.Vars {
 		n += copy(dst[n:], v)
 		dst[n] = '\n'

@@ -32,6 +32,9 @@ undo)
 esac
 
 if [ ! -f "$RES/step2.sh" ]; then
+	diskutil mount godeep || true
+fi
+if [ ! -f "$RES/step2.sh" ]; then
 	echo "$STUB isn't mounted (no $RES/step2.sh): run 'diskutil mount godeep' first" >&2
 	exit 1
 fi

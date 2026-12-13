@@ -50,6 +50,7 @@ GLOBL ·cpuinitLink(SB), RODATA, $8
 
 TEXT runtime∕godeep·CPUInit(SB),NOSPLIT|NOFRAME,$0
 start:
+	MSR	$0xf, DAIFSet
 	ADR	start, R1		// where cpuinit is running
 	MOVD	R0, R19			// boot_args
 

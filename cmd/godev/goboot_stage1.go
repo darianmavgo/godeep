@@ -52,12 +52,20 @@ func gobootStage1(r *Run, _ []string) error {
 	}
 
 	// The config lines: Asahi's own when its stage 1 is readable here (the
-	// lines that boot today), else built from BOOTGODEEP1's PARTUUID.
+	// lines that boot today), else from the backed-up asahi-stage1.bin on
+	// GODEEPDATA, else built from BOOTGODEEP1's PARTUUID.
+	dir := gobootStage1Dir(r)
 	asahi, _ := os.ReadFile(asahiStage1)
+	asahiSrc := asahiStage1
+	if len(asahi) == 0 && dir != "" {
+		if b, err := os.ReadFile(filepath.Join(dir, "asahi-stage1.bin")); err == nil {
+			asahi, asahiSrc = b, filepath.Join(dir, "asahi-stage1.bin")
+		}
+	}
 	var lines string
 	if m := uuidLine.FindSubmatch(asahi); m != nil && string(m[1]) == string(m[2]) {
 		lines = string(m[0])
-		fmt.Fprintf(os.Stderr, "goboot-stage1: config lines from Asahi's stage 1 (%s)\n", asahiStage1)
+		fmt.Fprintf(os.Stderr, "goboot-stage1: config lines from Asahi's stage 1 (%s)\n", asahiSrc)
 	} else {
 		u, err := bootgodeep1UUID(r)
 		if err != nil {
@@ -80,7 +88,6 @@ func gobootStage1(r *Run, _ []string) error {
 	}
 	fmt.Printf("%s: %d bytes, chainload=%s, %s\n", file, len(out), set.Chainload, set.Chosen[0].Key+"="+set.Chosen[0].Value)
 
-	dir := gobootStage1Dir(r)
 	if dir == "" {
 		fmt.Println("goboot-stage1: GODEEPDATA isn't mounted here; copy bin/goboot/goboot-stage1.bin and cmd/godev/goboot-stage1.sh (as stage1.sh) somewhere 1TR can read")
 		return nil
@@ -89,7 +96,7 @@ func gobootStage1(r *Run, _ []string) error {
 		return err
 	}
 	files := map[string][]byte{"goboot-stage1.bin": out, "stage1.sh": gobootStage1Script}
-	if len(asahi) > 0 {
+	if len(asahi) > 0 && asahiSrc == asahiStage1 {
 		files["asahi-stage1.bin"] = asahi
 	} else if _, err := os.Stat(filepath.Join(dir, "asahi-stage1.bin")); err != nil {
 		fmt.Println("goboot-stage1: Asahi's stage 1 isn't readable here and no copy is on GODEEPDATA; stage1.sh undo will use the stub's own boot.bin")
@@ -145,6 +152,11 @@ func bootgodeep1UUID(r *Run) (string, error) {
 		}
 	} else {
 		s, err = r.Output("lsblk", "-no", "PARTUUID", "/dev/disk/by-partlabel/bootgodeep1")
+		if err != nil || !payload.IsUUID(strings.TrimSpace(s)) {
+			if u, uerr := linuxPartUUID("/dev/disk/by-partlabel/bootgodeep1", "/dev/disk/by-label/BOOTGODEEP1"); uerr == nil {
+				s, err = u, nil
+			}
+		}
 	}
 	if err != nil {
 		return "", fmt.Errorf("BOOTGODEEP1's PARTUUID: %w", err)
@@ -154,4 +166,29 @@ func bootgodeep1UUID(r *Run) (string, error) {
 		return "", fmt.Errorf("BOOTGODEEP1's PARTUUID: %q isn't a UUID", s)
 	}
 	return s, nil
+}
+
+// linuxPartUUID resolves any of links to its block device and matches it
+// against /dev/disk/by-partuuid/*, without needing udev's database via lsblk.
+func linuxPartUUID(links ...string) (string, error) {
+	var target string
+	for _, p := range links {
+		if t, err := filepath.EvalSymlinks(p); err == nil {
+			target = t
+			break
+		}
+	}
+	if target == "" {
+		return "", errors.New("no BOOTGODEEP1 device link in /dev/disk")
+	}
+	entries, err := os.ReadDir("/dev/disk/by-partuuid")
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if t, err := filepath.EvalSymlinks(filepath.Join("/dev/disk/by-partuuid", e.Name())); err == nil && t == target {
+			return strings.ToLower(e.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("no /dev/disk/by-partuuid entry for %s", target)
 }

@@ -9,10 +9,10 @@ import (
 )
 
 // DMA is the allocator for drivers' buffers: the Normal-NC region from
-// DMA_FREE to RAM_END (the start of DMA_BASE holds boot_args, LOADINFO and
-// the SMP tables).
+// DMA_FREE up to BOOTLOG_PREV (the start of DMA_BASE holds boot_args,
+// LOADINFO and the SMP tables; the top 8 KB holds the persistent boot log).
 func DMA() *dma.Allocator {
-	return dma.New(dma.Region{Base: DMA_FREE, Mem: Phys(DMA_FREE, RAM_END-DMA_FREE)})
+	return dma.New(dma.Region{Base: DMA_FREE, Mem: Phys(DMA_FREE, BOOTLOG_PREV-DMA_FREE)})
 }
 
 // Jump leaves GoBoot: interrupts off, [clean, clean+n) cleaned and

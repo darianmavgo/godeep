@@ -312,6 +312,10 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs64, c Co
 			cl.shutdown()
 			sctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			rk.Shutdown(sctx)
+			asc.StopCPU(cpu)
+			if c.Reset != nil {
+				pmgr.Reset(sctx, regs(c.Reset.Addr))
+			}
 			cancel()
 			return nil
 		case f := <-fenced:
