@@ -99,6 +99,37 @@ func (fb *FrameBuffer) Close(ctx context.Context) error {
 	return vm.Close(ctx)
 }
 
+// ComputeWave executes a single real G13S ShaderSeq32 compute pass across the
+// entire framebuffer (used for a compact live GPU wave strip copied once into
+// a cached RAM render target without stalling CPU rasterization on NormalNC DMA).
+func (fb *FrameBuffer) ComputeWave(ctx context.Context, waveSeed uint32) (FrameStats, error) {
+	if fb.vm == nil || fb.obj == nil || fb.g == nil {
+		return FrameStats{}, errors.New("agx: framebuffer closed")
+	}
+	pixels := fb.w * fb.h
+	var uni [12]byte
+	binary.LittleEndian.PutUint64(uni[0:8], fb.obj.VA)
+	binary.LittleEndian.PutUint32(uni[8:12], waveSeed)
+
+	t0 := time.Now()
+	res, err := fb.g.SubmitCompute(ctx, ComputeJob{
+		VM:       fb.vm,
+		Shader:   ShaderSeq32,
+		Global:   [3]uint32{uint32(pixels), 1, 1},
+		Group:    [3]uint32{64, 1, 1},
+		Uniforms: uni[:],
+	})
+	if err != nil {
+		return FrameStats{}, fmt.Errorf("agx: seq32 wave: %w", err)
+	}
+	return FrameStats{
+		Stamp:       res.Stamp,
+		Elapsed:     time.Since(t0),
+		Pixels:      pixels,
+		GPUDuration: res.EndTS - res.StartTS,
+	}, nil
+}
+
 // ClearAndStrip executes real G13S compute shaders directly on the framebuffer:
 //  1. ShaderFill32 clears all W×H pixels to bgBGRA (little-endian BGRA8).
 //  2. If stripRows > 0, ShaderSeq32 writes a live GPU-computed color wave into

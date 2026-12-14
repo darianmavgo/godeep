@@ -58,13 +58,17 @@ func (d FrameDiag) ScaleFactors() (sx, sy float64) {
 	return sx, sy
 }
 
-// BlitByteReads returns the number of individual byte reads BlitToSurface
-// executes per frame from src (3 per panel pixel when upscaling).
+// BlitByteReads returns the number of source bytes BlitToSurface reads per
+// frame (exact 1× or 2× reads each source pixel once; general scale reads once
+// per unique source row).
 func (d FrameDiag) BlitByteReads() int64 {
 	if d.PanelW == d.RenderW && d.PanelH == d.RenderH {
-		return int64(d.PanelW) * int64(d.PanelH) * 4
+		return int64(d.RenderW) * int64(d.RenderH) * 4
 	}
-	return int64(d.PanelW) * int64(d.PanelH) * 3
+	if d.PanelW == d.RenderW*2 && d.PanelH == d.RenderH*2 {
+		return int64(d.RenderW) * int64(d.RenderH) * 4
+	}
+	return int64(d.PanelW) * int64(d.RenderH) * 4
 }
 
 // DominantBottleneck returns the name and share (%) of the slowest frame phase.
@@ -146,13 +150,13 @@ func FormatDiagReport(d FrameDiag, frames int, elapsed time.Duration, avgAGX, av
 	fmt.Fprintf(&b, "=== AGX Demo Diagnostics (%s, %d frames in %v, %.2f FPS) ===\n",
 		d.DisplayName, frames, elapsed.Round(time.Millisecond), fps)
 	fmt.Fprintf(&b, "1. Frame Time Breakdown (avg %.2f ms/frame):\n", avgTotal)
-	fmt.Fprintf(&b, "   - AGX GPU compute (clear+6px strip): %7.2f ms (%5.1f%%)  [GPU ONLY clears bg + 6px bar; 0%% of 3D]\n", avgAGX, pct(avgAGX))
-	fmt.Fprintf(&b, "   - CPU 3D software raster + HUD:      %7.2f ms (%5.1f%%)  [zbuf %.1f + wire %.1f + torus %.1f + nodes %.1f + hud %.1f ms; %d/%d tris, %d lines, %d px]\n",
+	fmt.Fprintf(&b, "   - AGX GPU compute (live wave strip): %7.2f ms (%5.1f%%)  [ShaderSeq32 strip; Stage 5 3D tiler next]\n", avgAGX, pct(avgAGX))
+	fmt.Fprintf(&b, "   - CPU 3D Phong+AA raster + HUD:      %7.2f ms (%5.1f%%)  [bg+z %.1f + wireAA %.1f + torus %.1f + nodes %.1f + hud %.1f ms; %d/%d tris, %d lines, %d px]\n",
 		avgCPU, pct(avgCPU),
 		d.LastRender.ClearZMs, d.LastRender.WireframeMs, d.LastRender.TorusMs, d.LastRender.NodesMs, d.LastRender.HUDMs,
 		d.LastRender.TrisDrawn, d.LastRender.TrisSubmitted, d.LastRender.LinesDrawn, d.LastRender.PixelsWritten)
-	fmt.Fprintf(&b, "   - CPU BlitToSurface upscale:         %7.2f ms (%5.1f%%)  [%dx%d -> %dx%d nearest-neighbor, %.2fM byte reads/frame]\n",
-		avgBlit, pct(avgBlit), d.RenderW, d.RenderH, d.PanelW, d.PanelH, float64(d.BlitByteReads())/1e6)
+	fmt.Fprintf(&b, "   - CPU BlitToSurface upscale:         %7.2f ms (%5.1f%%)  [%dx%d -> %dx%d (%.2fx), %.2f MB src read/frame]\n",
+		avgBlit, pct(avgBlit), d.RenderW, d.RenderH, d.PanelW, d.PanelH, (sx+sy)*0.5, float64(d.BlitByteReads())/(1024*1024))
 	fmt.Fprintf(&b, "   - Display Present / Scanout Swap:    %7.2f ms (%5.1f%%)  [%.1f MB panel surface upload]\n",
 		avgPresent, pct(avgPresent), float64(d.PanelW*d.PanelH*4)/(1024*1024))
 
@@ -160,26 +164,24 @@ func FormatDiagReport(d FrameDiag, frames int, elapsed time.Duration, avgAGX, av
 	fmt.Fprintf(&b, "   - Render buffer backing: %s\n", d.PixBacking)
 	if d.PixReadMBps > 0 && d.HeapReadMBps > 0 {
 		ratio := d.HeapReadMBps / d.PixReadMBps
-		fmt.Fprintf(&b, "   - Sequential byte-read speed: pix=%.1f MB/s vs cached Go RAM=%.1f MB/s (%.1fx slower)\n",
+		fmt.Fprintf(&b, "   - Sequential read speed: pix=%.1f MB/s vs cached Go RAM=%.1f MB/s (%.1fx ratio)\n",
 			d.PixReadMBps, d.HeapReadMBps, ratio)
 		if ratio > 4.0 {
-			fmt.Fprintf(&b, "   - HAZARD: CPU raster/HUD alpha-blend and BlitToSurface are reading uncached NormalNC DMA memory!\n")
+			fmt.Fprintf(&b, "   - HAZARD: render buffer is reading uncached NormalNC DMA memory!\n")
 		}
 	}
 
-	fmt.Fprintf(&b, "3. Visual Quality Causes ('1980s graphics'):\n")
-	fmt.Fprintf(&b, "   - Resolution scaling: %dx%d stretched %.2fx x %.2fx to %dx%d via unfiltered nearest-neighbor\n",
-		d.RenderW, d.RenderH, sx, sy, d.PanelW, d.PanelH)
-	fmt.Fprintf(&b, "   - Shading & AA: flat per-face triangle color (precomputed vertex normals na/nb/nc unused), 0x AA, 1px aliased lines\n")
-	fmt.Fprintf(&b, "   - Pipeline truth: AGX Stage 5 3D tiler/fragment not wired yet; single-core Go CPU rasterizes 100%% of 3D\n")
+	fmt.Fprintf(&b, "3. Visual Quality & Pipeline:\n")
+	fmt.Fprintf(&b, "   - Resolution scaling: %dx%d -> %dx%d (%.2fx x %.2fx)\n",
+		d.RenderW, d.RenderH, d.PanelW, d.PanelH, sx, sy)
+	fmt.Fprintf(&b, "   - Shading & AA: per-pixel Phong + Fresnel iridescence, Xiaolin Wu AA lines, additive glow particles, radial backdrop\n")
 	if !d.NotchRect.Empty() {
-		fmt.Fprintf(&b, "   - Notch overlap: panel notch %v overlaps top HUD (y=6..60 -> scaled y=%d..%d): %v\n",
-			d.NotchRect, int(6*sy), int(60*sy), d.NotchClipHUD)
+		fmt.Fprintf(&b, "   - Notch status: panel notch %v, HUD clipped: %v\n", d.NotchRect, d.NotchClipHUD)
 	}
 
 	if d.DMATotalMB > 0 || d.DMALeakKBPerFrame > 0 {
 		fmt.Fprintf(&b, "4. AGX DMA Memory Growth:\n")
-		fmt.Fprintf(&b, "   - Live AGX DMA: %.2f MiB (%d user-VM objs), growth +%.1f KiB/frame (SubmitCompute bump-allocates 7x16KiB pages/submit)\n",
+		fmt.Fprintf(&b, "   - Live AGX DMA: %.2f MiB (%d user-VM objs), growth +%.1f KiB/frame\n",
 			d.DMATotalMB, d.VMObjs, d.DMALeakKBPerFrame)
 	}
 	return b.String()

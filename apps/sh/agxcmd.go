@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -97,12 +98,34 @@ func agxCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	return fmt.Errorf("agx: unknown %q (use status, test [N], demo [SECONDS], diag, or log)", sub)
 }
 
+// chooseRenderSize picks the crispest fast render resolution for disp:
+// exact half-panel logical Retina resolution (e.g. 1728×1117 -> 3456×2234 via
+// fast 64-bit 2× blit) on 2× HiDPI displays, or native 1:1 on 1× displays.
+func chooseRenderSize(disp gpu.Display, sz image.Point) (rw, rh int) {
+	scale := 1
+	if sc, ok := disp.(gpu.Scaler); ok && sc.Scale() >= 2 {
+		scale = sc.Scale()
+	} else if sz.X >= 2560 && sz.X%2 == 0 && sz.Y%2 == 0 {
+		scale = 2
+	}
+	if scale == 2 && sz.X%2 == 0 && sz.Y%2 == 0 {
+		return sz.X / 2, sz.Y / 2
+	}
+	rw, rh = sz.X, sz.Y
+	if rw > 1920 {
+		rw = 1920
+	}
+	if rh > 1200 {
+		rh = 1200
+	}
+	return rw, rh
+}
+
 // agxDemo displays the embedded SQLite 3D Capability Graph (from
-// docs/capability3d/godeep_capability_3d.sqlite) + rotating Blinn-Phong
-// Torus-Knot showcase directly on the display. When gpu0 (Apple AGX G13S) is
-// present, every frame executes real ShaderFill32 + ShaderSeq32 compute
-// shaders into a UAT-mapped GPU framebuffer; on targets without AGX it runs
-// cleanly on CPU and labels the HUD accordingly.
+// docs/capability3d/godeep_capability_3d.sqlite) + rotating per-pixel Phong
+// Torus-Knot showcase directly on the display. Rendering runs in cached Go RAM
+// (avoiding Apple M1 Pro NormalNC DMA read stalls) while gpu0 executes a real
+// G13S ShaderSeq32 compute wave strip into a compact UAT-mapped GPU buffer.
 func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	secs := 0.0
 	if len(args) == 1 {
@@ -144,22 +167,10 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		})
 	}
 
-	// Render at crisp 1024×640 (2.6 MiB DMA budget on Apple M1 Pro) or display
-	// size if smaller, then scale cleanly onto the full display surface.
+	// Render at crisp HiDPI logical resolution (e.g. 1728×1117 on 3456×2234
+	// MacBook Pro Retina -> fast 64-bit 2× integer blit) in cached Go heap RAM.
 	sz := disp.Size()
-	rw, rh := 1024, 640
-	if sz.X < rw {
-		rw = sz.X
-	}
-	if sz.Y < rh {
-		rh = sz.Y
-	}
-	if rw < 320 {
-		rw = sz.X
-	}
-	if rh < 200 {
-		rh = sz.Y
-	}
+	rw, rh := chooseRenderSize(disp, sz)
 
 	surf, err := disp.NewSurface(sctx, sz.X, sz.Y)
 	if err != nil {
@@ -169,29 +180,30 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return err
 	}
 
-	face, _ := font.UI(15)
+	fontPt := 15.0
+	if rw >= 1400 {
+		fontPt = 17.0
+	}
+	face, _ := font.UI(fontPt)
 	renderer := cap3d.NewRenderer(rw, rh)
 
-	var agxFB *agx.FrameBuffer
-	backend := fmt.Sprintf("CPU fallback (%d cores, no AGX)", runtime.GOMAXPROCS(0))
+	const agxStripRows = 6
+	var agxStripFB *agx.FrameBuffer
+	var agxStripCopy []byte
+	backend := fmt.Sprintf("CPU (%d cores)", runtime.GOMAXPROCS(0))
 	if g, err := findAGX(runCtx, env); err == nil {
-		if fb, err := g.NewFrameBuffer(runCtx, rw, rh); err == nil {
-			agxFB = fb
-			defer agxFB.Close(context.WithoutCancel(ctx))
-			backend = "Apple M1 Pro AGX G13S"
+		if fb, err := g.NewFrameBuffer(runCtx, rw, agxStripRows); err == nil {
+			agxStripFB = fb
+			defer agxStripFB.Close(context.WithoutCancel(ctx))
+			agxStripCopy = make([]byte, len(fb.Bytes()))
 		}
 	}
 
-	var pix []byte
+	// Render into normal write-back cached Go heap memory so CPU 3D raster,
+	// HUD alpha-blending, and BlitToSurface run at full L1/L2/SLC speed.
 	stride := rw * 4
-	pixBacking := "Go heap (cached RAM)"
-	if agxFB != nil {
-		pix = agxFB.Bytes()
-		stride = agxFB.Stride()
-		pixBacking = "AGX-DMA (NormalNC uncached on M1)"
-	} else {
-		pix = make([]byte, stride*rh)
-	}
+	pix := make([]byte, stride*rh)
+	pixBacking := "Go heap (cached write-back RAM)"
 
 	// Probe real sequential byte-read bandwidth of pix vs cached Go heap RAM.
 	cachedProbe := make([]byte, 256*1024)
@@ -203,7 +215,11 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		notchRect = n.NotchRect()
 	}
 	syScale := float64(sz.Y) / float64(rh)
-	notchClipHUD := !notchRect.Empty() && notchRect.Max.Y > int(6*syScale)
+	topInset := 0
+	if !notchRect.Empty() {
+		topInset = int(math.Ceil(float64(notchRect.Max.Y)/syScale)) + 2
+	}
+	notchClipHUD := !notchRect.Empty() && notchRect.Max.Y > int(float64(topInset)*syScale)
 
 	// Optional non-blocking keyboard control when attached to a TTY.
 	var keyCh <-chan byte
@@ -240,14 +256,12 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		HeapReadMBps: heapReadMBps,
 	}
 	var prevDMABytes int
-	if agxFB != nil {
-		vmB, vmO, kernB := agxFB.DiagStats()
+	if agxStripFB != nil {
+		vmB, vmO, kernB := agxStripFB.DiagStats()
 		prevDMABytes = vmB + kernB
 		diag.DMATotalMB = float64(prevDMABytes) / (1024 * 1024)
 		diag.VMObjs = vmO
 	}
-
-	const bgBGRA uint32 = 0xff0f121b // little-endian BGRA for RGB(15, 18, 27)
 
 	for runCtx.Err() == nil {
 		// Drain pending keystrokes.
@@ -303,24 +317,23 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			cam.YawDeg = -128 + tSec*22.0
 		}
 
-		clearCPU := true
 		agxMs := 0.0
-		if agxFB != nil {
+		var liveStrip []byte
+		if agxStripFB != nil {
 			waveSeed := 0xff104060 + uint32(frames*0x00030507)
 			t0 := time.Now()
-			st, err := agxFB.ClearAndStrip(runCtx, bgBGRA, waveSeed, 6)
-			agxMs = float64(time.Since(t0).Microseconds()) / 1000.0
+			st, err := agxStripFB.ComputeWave(runCtx, waveSeed)
 			if err == nil {
-				clearCPU = false
+				copy(agxStripCopy, agxStripFB.Bytes())
+				liveStrip = agxStripCopy
 				lastStamp = st.Stamp
 				lastGPUMs = float64(st.Elapsed.Microseconds()) / 1000.0
 				gpuPasses++
 			}
-			vmB, vmO, kernB := agxFB.DiagStats()
+			agxMs = float64(time.Since(t0).Microseconds()) / 1000.0
+			vmB, vmO, kernB := agxStripFB.DiagStats()
 			curDMA := vmB + kernB
-			if curDMA > prevDMABytes {
-				diag.DMALeakKBPerFrame = float64(curDMA-prevDMABytes) / 1024.0
-			}
+			diag.DMALeakKBPerFrame = float64(curDMA-prevDMABytes) / 1024.0
 			prevDMABytes = curDMA
 			diag.DMATotalMB = float64(curDMA) / (1024 * 1024)
 			diag.VMObjs = vmO
@@ -332,19 +345,22 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		}
 		diag.AGXClearMs = agxMs
 		hud := cap3d.HUD{
-			Backend:    backend,
-			Preset:     preset,
-			FPS:        fps,
-			AGXStamp:   lastStamp,
-			AGXElapsed: lastGPUMs,
-			AGXActive:  agxFB != nil && gpuPasses > 0,
-			ShowTorus:  showTorus,
-			AutoOrbit:  autoOrbit,
-			NodeCount:  len(model.Nodes),
-			EdgeCount:  len(model.Edges),
-			Diag:       diag,
+			Backend:      backend,
+			Preset:       preset,
+			FPS:          fps,
+			AGXStamp:     lastStamp,
+			AGXElapsed:   lastGPUMs,
+			AGXActive:    agxStripFB != nil && gpuPasses > 0,
+			AGXStrip:     liveStrip,
+			AGXStripRows: agxStripRows,
+			TopInset:     topInset,
+			ShowTorus:    showTorus,
+			AutoOrbit:    autoOrbit,
+			NodeCount:    len(model.Nodes),
+			EdgeCount:    len(model.Edges),
+			Diag:         diag,
 		}
-		rstats := renderer.RenderFrameWithStats(pix, stride, model, cam, tSec, hud, face, clearCPU)
+		rstats := renderer.RenderFrameWithStats(pix, stride, model, cam, tSec, hud, face, true)
 		cpuMs := rstats.TotalMs
 
 		tBlit := time.Now()
@@ -407,26 +423,18 @@ func agxDiag(ctx context.Context, env Env, _ *proc.Proc) error {
 		return fmt.Errorf("agx diag: %w", err)
 	}
 	sz := disp.Size()
-	rw, rh := 1024, 640
-	if sz.X < rw {
-		rw = sz.X
-	}
-	if sz.Y < rh {
-		rh = sz.Y
-	}
-	if rw < 320 {
-		rw = sz.X
-	}
-	if rh < 200 {
-		rh = sz.Y
-	}
+	rw, rh := chooseRenderSize(disp, sz)
 
 	var notchRect image.Rectangle
 	if n, ok := disp.(gpu.Notch); ok {
 		notchRect = n.NotchRect()
 	}
 	syScale := float64(sz.Y) / float64(rh)
-	notchClipHUD := !notchRect.Empty() && notchRect.Max.Y > int(6*syScale)
+	topInset := 0
+	if !notchRect.Empty() {
+		topInset = int(math.Ceil(float64(notchRect.Max.Y)/syScale)) + 2
+	}
+	notchClipHUD := !notchRect.Empty() && notchRect.Max.Y > int(float64(topInset)*syScale)
 
 	sctx, release := context.WithCancel(ctx)
 	defer release()
@@ -484,11 +492,15 @@ func agxDiag(ctx context.Context, env Env, _ *proc.Proc) error {
 
 	dmaPix := fb.Bytes()
 	dmaMBps := cap3d.MeasureByteReadMBps(dmaPix)
-	vm0, vmO0, kern0 := fb.DiagStats()
-
+	// Warm up 1 pass then measure steady-state 2nd pass to verify 0 KiB/frame DMA reuse.
 	const bgBGRA uint32 = 0xff0f121b
+	if _, err := fb.ClearAndStrip(ctx, bgBGRA, 0xff104060, 6); err != nil {
+		fmt.Fprintf(out, "\n[B] AGX ClearAndStrip warm-up failed: %v\n", err)
+		return nil
+	}
+	vm0, vmO0, kern0 := fb.DiagStats()
 	tGPU := time.Now()
-	st, err := fb.ClearAndStrip(ctx, bgBGRA, 0xff104060, 6)
+	st, err := fb.ClearAndStrip(ctx, bgBGRA, 0xff134567, 6)
 	agxMs := float64(time.Since(tGPU).Microseconds()) / 1000.0
 	if err != nil {
 		fmt.Fprintf(out, "\n[B] AGX ClearAndStrip failed: %v\n", err)

@@ -137,6 +137,11 @@ type ComputeQueue struct {
 	ringState    *Object
 	ring         *Object
 	queueInfo    *Object
+	tsObj        *Object // reusable Shared job.JobTimestamps
+	rcObj        *Object // reusable GPURO compute.RunCompute
+	msObj        *Object // reusable Private microsequence buffer
+	tsSize       int
+	rcSize       int
 	cpuWptrOff   int
 }
 
@@ -464,6 +469,24 @@ func (g *GPU) getComputeQueue() (*ComputeQueue, error) {
 	}
 	InitQueueInfo(L, qinfo.Bytes(), rstate.VA, ring.VA, nl.VA, gbuf.VA, gctx.VA, qid, workQueuePriority)
 
+	tsSize := L.Get("job.JobTimestamps").Size
+	tsObj, err := k.Alloc(Shared, tsSize)
+	if err != nil {
+		evMgr.Release(slot)
+		return nil, err
+	}
+	rcSize := L.Get("compute.RunCompute").Size
+	rcObj, err := k.Alloc(GPURO, rcSize)
+	if err != nil {
+		evMgr.Release(slot)
+		return nil, err
+	}
+	msObj, err := k.Alloc(Private, PageSize)
+	if err != nil {
+		evMgr.Release(slot)
+		return nil, err
+	}
+
 	q := &ComputeQueue{
 		id:           qid,
 		priority:     workQueuePriority,
@@ -479,6 +502,11 @@ func (g *GPU) getComputeQueue() (*ComputeQueue, error) {
 		ringState:    rstate,
 		ring:         ring,
 		queueInfo:    qinfo,
+		tsObj:        tsObj,
+		rcObj:        rcObj,
+		msObj:        msObj,
+		tsSize:       tsSize,
+		rcSize:       rcSize,
 		cpuWptrOff:   L.Get("workqueue.RingState").Off("cpu_wptr"),
 	}
 
@@ -574,17 +602,22 @@ func (g *GPU) SubmitCompute(ctx context.Context, job ComputeJob) (ComputeResult,
 		}
 	}
 
-	// Upload shader binary into user VM's 4 GiB USC executable heap.
-	codeObj, err := job.VM.AllocShader(len(job.Shader.Code))
+	// Serialize submissions on the shared ComputeQueue before touching
+	// reusable VM scratch buffers or persistent kernel command objects so
+	// repeated frames allocate zero new DMA pages.
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	// Upload (or reuse cached) shader binary in user VM's 4 GiB USC heap.
+	codeObj, err := job.VM.UploadShader(job.Shader.Code)
 	if err != nil {
 		return ComputeResult{}, fmt.Errorf("agx: shader alloc: %w", err)
 	}
-	copy(codeObj.Bytes(), job.Shader.Code)
 
 	var uniVA uint64
 	uniHalfs := job.Shader.UniformHalfs
 	if len(job.Uniforms) > 0 {
-		uniObj, err := job.VM.Alloc(len(job.Uniforms), ProtGPUSharedRO)
+		uniObj, err := job.VM.ScratchUni(len(job.Uniforms))
 		if err != nil {
 			return ComputeResult{}, fmt.Errorf("agx: uniforms alloc: %w", err)
 		}
@@ -601,7 +634,7 @@ func (g *GPU) SubmitCompute(ctx context.Context, job ComputeJob) (ComputeResult,
 	if err != nil {
 		return ComputeResult{}, err
 	}
-	uscObj, err := job.VM.AllocShader(len(uscWords))
+	uscObj, err := job.VM.ScratchUSC(len(uscWords))
 	if err != nil {
 		return ComputeResult{}, fmt.Errorf("agx: USC pipeline alloc: %w", err)
 	}
@@ -613,7 +646,7 @@ func (g *GPU) SubmitCompute(ctx context.Context, job ComputeJob) (ComputeResult,
 	if err != nil {
 		return ComputeResult{}, err
 	}
-	cdmObj, err := job.VM.Alloc(len(cdmBytes), ProtGPUSharedRO)
+	cdmObj, err := job.VM.ScratchCDM(len(cdmBytes))
 	if err != nil {
 		return ComputeResult{}, fmt.Errorf("agx: CDM stream alloc: %w", err)
 	}
@@ -629,18 +662,10 @@ func (g *GPU) SubmitCompute(ctx context.Context, job ComputeJob) (ComputeResult,
 		return ComputeResult{}, fmt.Errorf("agx: preempt buf alloc: %w", err)
 	}
 
-	// Serialize submissions on the shared ComputeQueue so ring/threshold/stamp stay ordered.
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
-	tsObj, err := k.Alloc(Shared, L.Get("job.JobTimestamps").Size)
-	if err != nil {
-		return ComputeResult{}, err
-	}
-	rcObj, err := k.Alloc(GPURO, L.Get("compute.RunCompute").Size)
-	if err != nil {
-		return ComputeResult{}, err
-	}
+	tsObj := q.tsObj
+	rcObj := q.rcObj
+	clear(tsObj.Bytes()[:q.tsSize])
+	clear(rcObj.Bytes()[:q.rcSize])
 
 	nextStamp := q.curStamp + StampStep
 	eventSeq := q.eventSeq
@@ -660,9 +685,13 @@ func (g *GPU) SubmitCompute(ctx context.Context, job ComputeJob) (ComputeResult,
 		JobCounter:   jobCount,
 		NextStamp:    nextStamp,
 	})
-	msObj, err := k.Alloc(Private, len(msBytes))
-	if err != nil {
-		return ComputeResult{}, err
+	msObj := q.msObj
+	if len(msBytes) > len(msObj.Bytes()) {
+		msObj, err = k.Alloc(Private, len(msBytes))
+		if err != nil {
+			return ComputeResult{}, err
+		}
+		q.msObj = msObj
 	}
 	copy(msObj.Bytes(), msBytes)
 

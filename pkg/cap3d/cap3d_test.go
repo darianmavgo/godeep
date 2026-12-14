@@ -112,13 +112,66 @@ func TestFrameDiagReportAndBandwidth(t *testing.T) {
 	if name != "BlitScale" || pct < 85 {
 		t.Fatalf("expected BlitScale >85%% bottleneck, got %s (%.1f%%)", name, pct)
 	}
-	if reads := d.BlitByteReads(); reads != 3456*2234*3 {
+	if reads := d.BlitByteReads(); reads != 3456*640*4 {
 		t.Fatalf("unexpected blit byte reads: %d", reads)
 	}
+	d2 := d
+	d2.RenderW, d2.RenderH = 1728, 1117
+	if reads := d2.BlitByteReads(); reads != 1728*1117*4 {
+		t.Fatalf("unexpected 2x retina blit byte reads: %d", reads)
+	}
 	rep := FormatDiagReport(d, 10, 14*time.Second, 2.7, 85.0, 1280.0, 42.0)
-	for _, want := range []string{"Frame Time Breakdown", "HAZARD", "nearest-neighbor", "Notch overlap", "AGX DMA Memory Growth"} {
+	for _, want := range []string{"Frame Time Breakdown", "HAZARD", "per-pixel Phong", "Notch status", "AGX DMA Memory Growth"} {
 		if !strings.Contains(rep, want) {
 			t.Fatalf("diagnostic report missing %q:\n%s", want, rep)
 		}
 	}
+}
+
+func BenchmarkRender1728x1117(b *testing.B) {
+	m, err := LoadEmbedded(context.Background())
+	if err != nil {
+		b.Fatal(err)
+	}
+	const w, h = 1728, 1117
+	pix := make([]byte, w*h*4)
+	r := NewRenderer(w, h)
+	face, err := font.UI(17)
+	if err != nil {
+		b.Fatal(err)
+	}
+	cam := DefaultCamera()
+	hud := HUD{
+		Backend:      "CPU (8 cores)",
+		Preset:       "ISO",
+		FPS:          60.0,
+		AGXStamp:     0x500,
+		AGXElapsed:   1.2,
+		AGXActive:    true,
+		TopInset:     39,
+		ShowTorus:    true,
+		AutoOrbit:    true,
+		NodeCount:    len(m.Nodes),
+		EdgeCount:    len(m.Edges),
+		Diag: FrameDiag{
+			ShowBar:     true,
+			DisplayName: "dcp0",
+			RenderW:     w,
+			RenderH:     h,
+			PanelW:      3456,
+			PanelH:      2234,
+			PixBacking:  "Go heap (cached write-back RAM)",
+		},
+	}
+	b.ResetTimer()
+	var last RenderStats
+	for i := 0; i < b.N; i++ {
+		last = r.RenderFrameWithStats(pix, w*4, m, cam, 1.25+float64(i)*0.05, hud, face, true)
+	}
+	b.ReportMetric(last.TotalMs, "total_ms")
+	b.ReportMetric(last.ClearZMs, "clearz_ms")
+	b.ReportMetric(last.WireframeMs, "wire_ms")
+	b.ReportMetric(last.TorusMs, "torus_ms")
+	b.ReportMetric(last.NodesMs, "nodes_ms")
+	b.ReportMetric(last.HUDMs, "hud_ms")
 }
