@@ -91,11 +91,11 @@ func TestMacOSProfileLookupScoping(t *testing.T) {
 		t.Fatalf("Super+T in terminal = %+v, want Action float", m)
 	}
 
-	// Super+Q in Chrome -> Ctrl+Shift+Q; elsewhere -> quit_app
+	// Super+Q in Chrome -> close_app; elsewhere -> quit_app
 	superQ := input.Event{Kind: input.KeyDown, Code: 0x14, Mods: input.ModLGUI}
 	m, ok = p.Lookup(superQ, browser)
-	if !ok || m.Send != "CTRL + SHIFT + Q" {
-		t.Fatalf("Super+Q in browser = %+v, want Send CTRL + SHIFT + Q", m)
+	if !ok || m.Action != "close_app" {
+		t.Fatalf("Super+Q in browser = %+v, want Action close_app", m)
 	}
 	m, ok = p.Lookup(superQ, term)
 	if !ok || m.Action != "quit_app" {
@@ -148,7 +148,7 @@ func TestRenderOmarchyLua(t *testing.T) {
 		`o.rebind("SUPER + T"`,
 		`send_keys("CTRL", "T")`,
 		`o.rebind("SUPER + Q"`,
-		`send_keys("CTRL + SHIFT", "Q")`,
+		`close_app()`,
 		`o.rebind("SUPER + code:10"`,
 		`send_keys("CTRL", "1")`,
 		`hl.dsp.focus({ workspace = 1 })`,

@@ -55,7 +55,7 @@ func macosProfile() Profile {
 			Combo:          "SUPER + Q",
 			Description:    "Quit browser / Close window",
 			When:           "browser",
-			Send:           "CTRL + SHIFT + Q",
+			Action:         "close_app",
 			FallbackAction: "quit_app",
 		},
 		{

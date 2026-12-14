@@ -46,7 +46,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| keybinding profiles in godeep.db for Omarchy and GoDeep desktop | 2026-12-14 10:40 |  |  | Added keybind app (apps/keybind, shell builtin, godeep keybind CLI), keybind.profiles/keybind.active namespaces + SQL views in godeep.db, Omarchy Hyprland Lua generator (with browser/terminal scoping and keycode unbinds), and live GoDeep desktop profile loading. Verified live on Omarchy Hyprland (macos profile applied, hyprctl reload clean, 0 configerrors), host race tests x50, nofakes clean, and make kernel bare-metal build clean; not yet tested on Parallels or native Mac boot. |
+| keybinding profiles in godeep.db for Omarchy and GoDeep desktop | 2026-12-14 10:40 |  |  | Changed Super+Q in macos browser scope to close_app (closes all windows of the focused browser class gracefully via Hyprland window.close instead of synthetic Ctrl+Shift+Q which Chrome on Wayland ignored). Reapplied live on Omarchy (reloaded cleanly, 0 configerrors), host race tests x50 and nofakes passed; not yet tested on Parallels or native Mac boot. |
 
 ## `apps/sh`
 
