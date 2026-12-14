@@ -329,8 +329,13 @@ func initSEPManifests(pl *platform, f *kboot.Facts) {
 		if len(u) < 2 || u[0] == 0 || u[1] == 0 || u[1] > maxManifest {
 			return nil
 		}
-		if u[0] < goboot.DRAM_BASE || u[0]+u[1] > (1<<41) {
+		if u[0] < goboot.DRAM_BASE || u[0]+u[1] < u[0] || u[0]+u[1] > pl.ramEnd {
 			return nil
+		}
+		for _, c := range pl.carveouts {
+			if u[0] < c.Base+c.Size && u[0]+u[1] > c.Base {
+				return nil
+			}
 		}
 		return append([]byte(nil), goboot.Phys(u[0], u[1])...)
 	}

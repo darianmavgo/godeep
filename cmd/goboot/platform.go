@@ -8,6 +8,7 @@ import (
 
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
+	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/bootargs"
 	"godeep/pkg/goboot/cpufreq"
 	"godeep/pkg/goboot/mcc"
@@ -25,6 +26,7 @@ type platform struct {
 	mcc       *mcc.MCC
 	wdt       *wdt.WDT
 	carveouts []mcc.Carveout
+	ramEnd    uint64 // end of mapped Normal DRAM (includes iBoot carveouts after Remap)
 	started   map[int]bool // secondaries in their spin tables
 }
 
@@ -51,7 +53,22 @@ func initPlatform(tree *adt.Node, ba *bootargs.Args) (*platform, error) {
 		holes = append(holes, [2]uint64{c.Base, c.Base + c.Size})
 	}
 	sortHoles(holes)
-	if err := goboot.Remap(holes); err != nil {
+	ramEnd := ba.End()
+	memActual := ba.MemSizeActual
+	if memActual == 0 {
+		if ch := tree.Find("/chosen"); ch != nil {
+			if u := adtx.U64s(ch, "dram-size"); len(u) > 0 {
+				memActual = u[0]
+			}
+		}
+	}
+	if memActual > 0 && memActual <= (1<<41)-goboot.DRAM_BASE {
+		if actual := goboot.DRAM_BASE + memActual; actual > ramEnd {
+			ramEnd = actual
+		}
+	}
+	pl.ramEnd = ramEnd
+	if err := goboot.Remap(ramEnd, holes); err != nil {
 		return nil, fmt.Errorf("remap: %v", err)
 	}
 	say("mcc: %d instances\n", len(pl.mcc.Bases))

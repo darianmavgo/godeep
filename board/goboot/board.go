@@ -134,6 +134,13 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	if err := pt.Add(0, pgtable.NilGuard, pgtable.Unmapped); err != nil {
 		return err
 	}
+	fbStart, fbStop := fbBase&^0xfff, (fbEnd+0xfff)&^0xfff
+	hasFB := fbBase != 0 && fbEnd > fbBase && fbStop > fbStart
+	if hasFB && fbStop <= DRAM_BASE && fbStart >= pgtable.NilGuard {
+		if err := pt.Add(fbStart, fbStop, pgtable.NormalNC); err != nil {
+			return err
+		}
+	}
 	// iBoot's kernelcache, boot_args, the ADT, this image as loaded and its
 	// payloads, the previous stage: all below GoBoot's region. Write-back,
 	// as m1n1 maps RAM: the previous stage leaves lines of this memory in
@@ -155,16 +162,39 @@ func buildTables(arena, arenaEnd, memEnd, fbBase, fbEnd uint64, holes [][2]uint6
 	if err := pt.Add(DMA_BASE, RAM_END, pgtable.NormalNC); err != nil {
 		return err
 	}
-	if memEnd > RAM_END {
-		if err := addRAM(RAM_END, memEnd&^0xfff, holes); err != nil {
+	// RAM above GoBoot's region (up to boot_args.mem_size in hwinit0, and up
+	// to DRAM_BASE+mem_size_actual in Remap once MCC TZ carveouts are known,
+	// matching m1n1's memory.c). iBoot's framebuffer sits in a carve-out above
+	// mem_size and stays Normal-NC (no cleans needed); split Normal RAM around
+	// it so iBoot carve-outs above the framebuffer (e.g. /chosen/boot-object-
+	// manifests lpol/ibot) are mapped Normal write-back rather than falling
+	// back to Device-nGnRnE (where unaligned memmove loads fault with DFSC=0x21).
+	ramTop := memEnd &^ 0xfff
+	switch {
+	case hasFB && fbStart >= RAM_END && fbStart < ramTop:
+		if fbStart > RAM_END {
+			if err := addRAM(RAM_END, fbStart, holes); err != nil {
+				return err
+			}
+		}
+		if err := pt.Add(fbStart, fbStop, pgtable.NormalNC); err != nil {
 			return err
 		}
-	}
-	// iBoot's framebuffer sits in a carve-out above mem_size. Non-cacheable
-	// (no cleans needed); board/applem1 maps it write-back for speed.
-	if fbBase != 0 && (fbBase >= memEnd || fbEnd <= DRAM_BASE) {
-		if err := pt.Add(fbBase&^0xfff, (fbEnd+0xfff)&^0xfff, pgtable.NormalNC); err != nil {
-			return err
+		if fbStop < ramTop {
+			if err := addRAM(fbStop, ramTop, holes); err != nil {
+				return err
+			}
+		}
+	default:
+		if ramTop > RAM_END {
+			if err := addRAM(RAM_END, ramTop, holes); err != nil {
+				return err
+			}
+		}
+		if hasFB && fbStart >= max(RAM_END, ramTop) {
+			if err := pt.Add(fbStart, fbStop, pgtable.NormalNC); err != nil {
+				return err
+			}
 		}
 	}
 	root, err := pt.Build()
@@ -316,10 +346,11 @@ func LoadInfo() Load {
 	}
 }
 
-// Phys is physical memory [addr, addr+n): identity mapped (hwinit0). Only
-// RAM iBoot handed over (write-back), GoBoot's region and the framebuffer
-// are mapped as memory; anything else below 2 TB is Device. Memory written
-// through Phys for the next stage must be cleaned (Clean) before Jump.
+// Phys is physical memory [addr, addr+n): identity mapped (hwinit0, extended
+// to full DRAM minus MCC TZ carveouts by Remap). RAM (write-back), GoBoot's
+// region and the framebuffer (Normal-NC) are mapped as memory; anything else
+// below 2 TB is Device. Memory written through Phys for the next stage must be
+// cleaned (Clean) before Jump.
 // Mapping says how the live page tables map addr, for diagnostics: the
 // physical address, the attribute and the level of the leaf, or "unmapped".
 func Mapping(addr uint64) string {
