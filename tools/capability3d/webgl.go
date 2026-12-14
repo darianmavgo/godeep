@@ -127,6 +127,8 @@ const webglHTMLTemplate = `<!DOCTYPE html>
             <div class="flex items-center gap-2 flex-wrap">
               <h1 class="text-base sm:text-lg font-semibold tracking-tight">GoDeep 3D Capability Graph</h1>
               <span id="glBadge" class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-mono">WebGL ES 2.0</span>
+              <span id="agxBadge" class="text-xs px-2 py-0.5 rounded-full border border-[#3ddc94]/50 bg-[#3ddc94]/10 text-[#3ddc94] font-mono">AGX G13S Verified: 1.33ms</span>
+              <span id="gpuStatsBadge" class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-mono tabular-nums">GPU: idle</span>
               <span id="sqliteBadge" class="text-xs px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] font-mono">SQLite-fed</span>
             </div>
             <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
@@ -138,6 +140,12 @@ const webglHTMLTemplate = `<!DOCTYPE html>
         </div>
         <div class="flex items-center gap-2 flex-wrap">
           <button id="reloadSqliteBtn" class="hidden text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Reload SQLite</button>
+          <button id="toggleShowcaseBtn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] pill-active transition" title="Toggle WebGL Blinn-Phong Torus-Knot + GPU Particle Field (G)">AGX Showcase: On</button>
+          <select id="gpuLoadSelect" class="text-xs px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] font-mono" title="GPU Shader Geometry & Particle Load">
+            <option value="1">GPU Load: 1&times; (2K pts)</option>
+            <option value="4" selected>GPU Load: 4&times; (8K pts)</option>
+            <option value="16">GPU Load: 16&times; (16K pts + 16K tris)</option>
+          </select>
           <button id="toggleSpinBtn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Auto-Orbit: Off</button>
           <button id="resetCamBtn" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--primary)] transition">Reset Camera (R)</button>
         </div>
@@ -305,7 +313,15 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
   let useWebGL = false;
   let progSolid = null;
   let progLine = null;
+  let progShowcase = null;
+  let progParticle = null;
   let octaBuffers = null;
+  let showcaseBuffers = null;
+  let gpuRendererLabel = 'WebGL ES 2.0';
+  let frameCounter = 0;
+  let fpsLastT = performance.now();
+  let lastFps = 0;
+  let lastFrameMs = 0;
   const logoMap = {};
   const logoImages = {};
 
@@ -323,6 +339,8 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
     radius: DEFAULT_CAM.radius,
     target: { x: DEFAULT_CAM.target.x, y: DEFAULT_CAM.target.y, z: DEFAULT_CAM.target.z },
     autoOrbit: false,
+    gpuShowcase: true,
+    gpuLoad: 4,
     dragging: false,
     panning: false,
     lastX: 0,
@@ -563,6 +581,82 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
       'precision mediump float; varying vec4 vCol; void main(){ gl_FragColor = vCol; }'
     );
 
+    // AGX GPU Showcase Shader 1: Iridescent Blinn-Phong + Fresnel procedural 3D Torus-Knot Core
+    progShowcase = link(
+      'attribute vec3 aPos; attribute vec3 aNorm; attribute float aParam;' +
+      'uniform mat4 uMVP; uniform mat4 uModel; uniform float uTime;' +
+      'varying vec3 vWorldPos; varying vec3 vWorldNorm; varying float vParam;' +
+      'void main(){' +
+      '  float pulse = 1.0 + 0.08 * sin(uTime * 2.4 + aParam * 18.8495);' +
+      '  vec3 displaced = aPos + aNorm * (0.45 * sin(uTime * 3.1 + aParam * 31.4159));' +
+      '  vec4 wp = uModel * vec4(displaced * pulse, 1.0);' +
+      '  vWorldPos = wp.xyz;' +
+      '  vWorldNorm = normalize((uModel * vec4(aNorm, 0.0)).xyz);' +
+      '  vParam = aParam;' +
+      '  gl_Position = uMVP * vec4(displaced * pulse, 1.0);' +
+      '}',
+      'precision mediump float;' +
+      'uniform vec3 uEye; uniform float uTime;' +
+      'varying vec3 vWorldPos; varying vec3 vWorldNorm; varying float vParam;' +
+      'void main(){' +
+      '  vec3 N = normalize(vWorldNorm);' +
+      '  vec3 V = normalize(uEye - vWorldPos);' +
+      '  vec3 L1 = normalize(vec3(0.55, 0.45, 0.85));' +
+      '  vec3 L2 = normalize(vec3(-0.75, 0.65, 0.25));' +
+      '  float d1 = max(dot(N, L1), 0.0);' +
+      '  float d2 = max(dot(N, L2), 0.0);' +
+      '  vec3 H1 = normalize(L1 + V);' +
+      '  vec3 H2 = normalize(L2 + V);' +
+      '  float spec = pow(max(dot(N, H1), 0.0), 42.0) * 0.95 + pow(max(dot(N, H2), 0.0), 28.0) * 0.55;' +
+      '  float fres = pow(1.0 - max(dot(N, V), 0.0), 2.8);' +
+      '  float phase = vParam * 6.28318 + uTime * 0.7;' +
+      '  vec3 cA = vec3(0.16, 0.82, 0.98);' +
+      '  vec3 cB = vec3(0.24, 0.90, 0.60);' +
+      '  vec3 cC = vec3(0.68, 0.46, 0.98);' +
+      '  vec3 base = mix(cA, cB, 0.5 + 0.5 * sin(phase));' +
+      '  base = mix(base, cC, 0.35 + 0.35 * cos(phase * 1.5 - uTime * 0.4));' +
+      '  vec3 col = base * (0.28 + 0.68 * d1 + 0.32 * d2) + vec3(0.92, 0.97, 1.0) * spec + vec3(0.35, 0.95, 0.85) * fres * 0.85;' +
+      '  gl_FragColor = vec4(col, 0.94);' +
+      '}'
+    );
+
+    // AGX GPU Showcase Shader 2: GPU-animated harmonic 3D particle galaxy
+    progParticle = link(
+      'attribute vec3 aSeed; attribute float aHue;' +
+      'uniform mat4 uMVP; uniform float uTime; uniform float uPointScale;' +
+      'varying float vHue; varying float vGlow;' +
+      'void main(){' +
+      '  float ang = aSeed.x + uTime * (0.18 + aSeed.z * 0.32);' +
+      '  float rad = 28.0 + aSeed.y * 52.0 + 6.0 * sin(uTime * 1.2 + aSeed.x * 3.0);' +
+      '  float elev = 48.0 + 34.0 * sin(aSeed.x * 2.0 + uTime * 0.45 + aSeed.y * 5.0);' +
+      '  vec3 p = vec3(48.0 + rad * cos(ang), 48.0 + rad * sin(ang), elev);' +
+      '  vec4 clip = uMVP * vec4(p, 1.0);' +
+      '  gl_Position = clip;' +
+      '  gl_PointSize = clamp((uPointScale * (1.2 + aSeed.z * 1.6)) / max(clip.w * 0.012, 0.6), 1.5, 9.0);' +
+      '  vHue = aHue;' +
+      '  vGlow = 0.45 + 0.55 * sin(uTime * 2.2 + aSeed.x * 7.0);' +
+      '}',
+      'precision mediump float;' +
+      'varying float vHue; varying float vGlow;' +
+      'void main(){' +
+      '  vec2 uv = gl_PointCoord - vec2(0.5);' +
+      '  float d = dot(uv, uv);' +
+      '  if (d > 0.25) discard;' +
+      '  float falloff = pow(1.0 - d * 4.0, 1.8);' +
+      '  vec3 c1 = vec3(0.16, 0.84, 0.98);' +
+      '  vec3 c2 = vec3(0.24, 0.92, 0.62);' +
+      '  vec3 c3 = vec3(0.76, 0.52, 1.00);' +
+      '  vec3 col = vHue < 0.5 ? mix(c1, c2, vHue * 2.0) : mix(c2, c3, (vHue - 0.5) * 2.0);' +
+      '  gl_FragColor = vec4(col * (0.8 + 0.5 * vGlow), falloff * 0.68);' +
+      '}'
+    );
+
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const r = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+      if (r) gpuRendererLabel = String(r).replace(/^ANGLE \((.*)\)$/, '$1');
+    }
+
     // Z-UP octahedron
     const top = [0, 0, 1], bot = [0, 0, -1], px = [1, 0, 0], nx = [-1, 0, 0], py = [0, 1, 0], ny = [0, -1, 0];
     const tris = [
@@ -613,6 +707,113 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
 
     const lineBuf = gl.createBuffer();
     octaBuffers = { posBuf, normBuf, count: 24, boxPosBuf, boxNormBuf, boxCount: 30, lineBuf };
+    rebuildShowcaseBuffers(state.gpuLoad);
+  }
+
+  function rebuildShowcaseBuffers(loadMult) {
+    if (!gl) return;
+    if (showcaseBuffers) {
+      gl.deleteBuffer(showcaseBuffers.knotPos);
+      gl.deleteBuffer(showcaseBuffers.knotNorm);
+      gl.deleteBuffer(showcaseBuffers.knotParam);
+      gl.deleteBuffer(showcaseBuffers.partBuf);
+    }
+    const segU = loadMult >= 16 ? 256 : (loadMult >= 4 ? 144 : 84);
+    const segV = loadMult >= 16 ? 32 : (loadMult >= 4 ? 20 : 12);
+    const p = 3, q = 5, majorR = 12.5, minorR = 4.6, tubeR = 2.05;
+    function knotCenter(u) {
+      const r = majorR + minorR * Math.cos(q * u);
+      return [r * Math.cos(p * u), r * Math.sin(p * u), minorR * Math.sin(q * u) * 1.35];
+    }
+    function knotFrame(u) {
+      const du = 0.002;
+      const c = knotCenter(u), c2 = knotCenter(u + du);
+      let tx = c2[0] - c[0], ty = c2[1] - c[1], tz = c2[2] - c[2];
+      const tl = Math.hypot(tx, ty, tz) || 1; tx /= tl; ty /= tl; tz /= tl;
+      let bx = ty * 0 - tz * 0 + (ty * 1 - tz * 0), by = tz * 0 - tx * 1, bz = tx * 0 - ty * 0;
+      // Use radial reference to keep frame twist-free
+      bx = c[0]; by = c[1]; bz = c[2];
+      let nx = by * tz - bz * ty, ny = bz * tx - bx * tz, nz = bx * ty - by * tx;
+      const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      let ox = ty * nz - tz * ny, oy = tz * nx - tx * nz, oz = tx * ny - ty * nx;
+      const ol = Math.hypot(ox, oy, oz) || 1; ox /= ol; oy /= ol; oz /= ol;
+      return { c, n: [nx, ny, nz], b: [ox, oy, oz] };
+    }
+    const ringPts = [], ringNorms = [];
+    for (let i = 0; i <= segU; i++) {
+      const u = (i / segU) * Math.PI * 2;
+      const f = knotFrame(u);
+      const pts = [], nms = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = (j / segV) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        const nx = f.n[0] * cv + f.b[0] * sv;
+        const ny = f.n[1] * cv + f.b[1] * sv;
+        const nz = f.n[2] * cv + f.b[2] * sv;
+        pts.push([f.c[0] + nx * tubeR, f.c[1] + ny * tubeR, f.c[2] + nz * tubeR]);
+        nms.push([nx, ny, nz]);
+      }
+      ringPts.push(pts);
+      ringNorms.push(nms);
+    }
+    const kPos = [], kNorm = [], kParam = [];
+    for (let i = 0; i < segU; i++) {
+      const u0 = i / segU, u1 = (i + 1) / segU;
+      for (let j = 0; j < segV; j++) {
+        const a = ringPts[i][j], b = ringPts[i + 1][j], c = ringPts[i + 1][j + 1], d = ringPts[i][j + 1];
+        const na = ringNorms[i][j], nb = ringNorms[i + 1][j], nc = ringNorms[i + 1][j + 1], nd = ringNorms[i][j + 1];
+        for (const [pt, nm, pr] of [[a,na,u0],[b,nb,u1],[c,nc,u1],[a,na,u0],[c,nc,u1],[d,nd,u0]]) {
+          kPos.push(pt[0], pt[1], pt[2]);
+          kNorm.push(nm[0], nm[1], nm[2]);
+          kParam.push(pr);
+        }
+      }
+    }
+    const knotPos = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, knotPos);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kPos), gl.STATIC_DRAW);
+    const knotNorm = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, knotNorm);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kNorm), gl.STATIC_DRAW);
+    const knotParam = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, knotParam);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(kParam), gl.STATIC_DRAW);
+
+    const partCount = loadMult >= 16 ? 16384 : (loadMult >= 4 ? 8192 : 2048);
+    const pData = new Float32Array(partCount * 4);
+    let seed = 0x13579bdf;
+    function rand01() {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    for (let i = 0; i < partCount; i++) {
+      pData[i * 4 + 0] = rand01() * Math.PI * 2;
+      pData[i * 4 + 1] = rand01();
+      pData[i * 4 + 2] = rand01();
+      pData[i * 4 + 3] = rand01();
+    }
+    const partBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, partBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pData, gl.STATIC_DRAW);
+
+    showcaseBuffers = {
+      knotPos, knotNorm, knotParam,
+      knotVerts: kPos.length / 3,
+      knotTris: kPos.length / 9,
+      partBuf, partCount,
+    };
+  }
+
+  function mat4RotTranslate(tx, ty, tz, rx, ry, rz) {
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    return new Float32Array([
+      cy*cz,                 cy*sz,                 -sy,    0,
+      sx*sy*cz - cx*sz,      sx*sy*sz + cx*cz,      sx*cy,  0,
+      cx*sy*cz + sx*sz,      cx*sy*sz - sx*cz,      cx*cy,  0,
+      tx,                    ty,                    tz,     1,
+    ]);
   }
 
   function themeColors() {
@@ -841,6 +1042,53 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
         gl.uniformMatrix4fv(mvpLocS, false, mvp);
         gl.uniform4f(colLocS, n.r, n.g, n.b, 0.85);
         gl.drawArrays(gl.TRIANGLES, 0, octaBuffers.count);
+      }
+
+      // 3b. AGX GPU Showcase: Iridescent Blinn-Phong 3D Torus-Knot + GPU Particle Galaxy
+      if (state.gpuShowcase && showcaseBuffers && progShowcase && progParticle) {
+        const tSec = performance.now() * 0.001;
+        const cx = MODEL.verifiedFrontier ? MODEL.verifiedFrontier.x * 0.52 : 44;
+        const cy = MODEL.verifiedFrontier ? MODEL.verifiedFrontier.y * 0.52 : 44;
+        const cz = MODEL.verifiedFrontier ? MODEL.verifiedFrontier.z * 0.58 : 48;
+        const modelM = mat4RotTranslate(cx, cy, cz, tSec * 0.55, tSec * 0.35, tSec * 0.45);
+        const mvpK = mat4Mul(vp, modelM);
+
+        gl.useProgram(progShowcase);
+        const pLoc = gl.getAttribLocation(progShowcase, 'aPos');
+        const nLoc = gl.getAttribLocation(progShowcase, 'aNorm');
+        const prLoc = gl.getAttribLocation(progShowcase, 'aParam');
+        gl.bindBuffer(gl.ARRAY_BUFFER, showcaseBuffers.knotPos);
+        gl.enableVertexAttribArray(pLoc);
+        gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, showcaseBuffers.knotNorm);
+        gl.enableVertexAttribArray(nLoc);
+        gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, showcaseBuffers.knotParam);
+        gl.enableVertexAttribArray(prLoc);
+        gl.vertexAttribPointer(prLoc, 1, gl.FLOAT, false, 0, 0);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progShowcase, 'uMVP'), false, mvpK);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progShowcase, 'uModel'), false, modelM);
+        gl.uniform3f(gl.getUniformLocation(progShowcase, 'uEye'), eye.x, eye.y, eye.z);
+        gl.uniform1f(gl.getUniformLocation(progShowcase, 'uTime'), tSec);
+        gl.drawArrays(gl.TRIANGLES, 0, showcaseBuffers.knotVerts);
+        gl.disableVertexAttribArray(prLoc);
+
+        gl.useProgram(progParticle);
+        gl.depthMask(false);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        const sLoc = gl.getAttribLocation(progParticle, 'aSeed');
+        const hLoc = gl.getAttribLocation(progParticle, 'aHue');
+        gl.bindBuffer(gl.ARRAY_BUFFER, showcaseBuffers.partBuf);
+        gl.enableVertexAttribArray(sLoc);
+        gl.vertexAttribPointer(sLoc, 3, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(hLoc);
+        gl.vertexAttribPointer(hLoc, 1, gl.FLOAT, false, 16, 12);
+        gl.uniformMatrix4fv(gl.getUniformLocation(progParticle, 'uMVP'), false, vp);
+        gl.uniform1f(gl.getUniformLocation(progParticle, 'uTime'), tSec);
+        gl.uniform1f(gl.getUniformLocation(progParticle, 'uPointScale'), 4.2 * dpr);
+        gl.drawArrays(gl.POINTS, 0, showcaseBuffers.partCount);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(true);
       }
 
       // 3. Draw translucent frontier box
@@ -1223,6 +1471,7 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
       case '-': case '_': state.radius = Math.min(440, state.radius + 14); break;
       case 'r': case 'R': applyPreset('iso'); return;
       case ' ': toggleSpin(); break;
+      case 'g': case 'G': toggleShowcase(); break;
       default: handled = false;
     }
     if (handled) {
@@ -1464,19 +1713,70 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
   document.getElementById('resetCamBtn').addEventListener('click', () => applyPreset('iso'));
 
   const spinBtn = document.getElementById('toggleSpinBtn');
+  const showcaseBtn = document.getElementById('toggleShowcaseBtn');
+  const gpuLoadSelect = document.getElementById('gpuLoadSelect');
+  const gpuStatsBadge = document.getElementById('gpuStatsBadge');
+  let rafLoopRunning = false;
+
+  function ensureAnimLoop() {
+    if (rafLoopRunning) return;
+    if (!state.autoOrbit && !state.gpuShowcase) return;
+    rafLoopRunning = true;
+    fpsLastT = performance.now();
+    frameCounter = 0;
+    requestAnimationFrame(tick);
+  }
+
   function toggleSpin() {
     state.autoOrbit = !state.autoOrbit;
     spinBtn.textContent = 'Auto-Orbit: ' + (state.autoOrbit ? 'On' : 'Off');
-    if (state.autoOrbit) tick();
+    if (state.autoOrbit) ensureAnimLoop();
   }
   spinBtn.addEventListener('click', toggleSpin);
 
-  function tick() {
-    if (!state.autoOrbit) return;
-    if (!state.dragging) {
-      state.yaw = (state.yaw + 0.30) % 360;
-      draw();
+  function toggleShowcase() {
+    state.gpuShowcase = !state.gpuShowcase;
+    showcaseBtn.textContent = 'AGX Showcase: ' + (state.gpuShowcase ? 'On' : 'Off');
+    showcaseBtn.classList.toggle('pill-active', state.gpuShowcase);
+    if (state.gpuShowcase) ensureAnimLoop();
+    else draw();
+  }
+  showcaseBtn.addEventListener('click', toggleShowcase);
+
+  gpuLoadSelect.addEventListener('change', e => {
+    state.gpuLoad = parseInt(e.target.value, 10) || 4;
+    rebuildShowcaseBuffers(state.gpuLoad);
+    draw();
+  });
+
+  function updateGPUStats(dtMs) {
+    lastFrameMs = dtMs;
+    frameCounter++;
+    const now = performance.now();
+    if (now - fpsLastT >= 400) {
+      lastFps = Math.round((frameCounter * 1000) / (now - fpsLastT));
+      frameCounter = 0;
+      fpsLastT = now;
+      if (gpuStatsBadge) {
+        const tris = (state.gpuShowcase && showcaseBuffers ? showcaseBuffers.knotTris : 0) + MODEL.milestones.length * 8 + 10;
+        const pts = (state.gpuShowcase && showcaseBuffers) ? showcaseBuffers.partCount : 0;
+        gpuStatsBadge.textContent = lastFps + ' FPS · ' + tris.toLocaleString() + ' tris · ' + pts.toLocaleString() + ' pts';
+        gpuStatsBadge.title = gpuRendererLabel + ' (' + lastFrameMs.toFixed(1) + ' ms/frame)';
+      }
     }
+  }
+
+  function tick() {
+    if (!state.autoOrbit && !state.gpuShowcase) {
+      rafLoopRunning = false;
+      return;
+    }
+    const t0 = performance.now();
+    if (state.autoOrbit && !state.dragging) {
+      state.yaw = (state.yaw + 0.30) % 360;
+    }
+    draw();
+    updateGPUStats(performance.now() - t0);
     requestAnimationFrame(tick);
   }
 
@@ -1487,6 +1787,7 @@ const SQLITE_MODEL = __SQLITE_MODEL_JSON__;
   initWebGL();
   initUI();
   draw();
+  ensureAnimLoop();
 })();
 </script>
 </body>

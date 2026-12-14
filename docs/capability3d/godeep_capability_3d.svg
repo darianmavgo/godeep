@@ -384,7 +384,7 @@
     <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cmVjdCB4PSIzIiB5PSI2LjUiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxMyIgcng9IjIuNSIgZmlsbD0iIzNiMDc2NCIgc3Ryb2tlPSIjYTg1NWY3IiBzdHJva2Utd2lkdGg9IjEuNiIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTMiIHI9IjQiIGZpbGw9IiMwZjE3MmEiIHN0cm9rZT0iI2Q4YjRmZSIgc3Ryb2tlLXdpZHRoPSIxLjYiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEzIiByPSIxLjYiIGZpbGw9IiNkOGI0ZmUiLz48L3N2Zz4=" x="-9.5" y="-9.5" width="19.0" height="19.0" clip-path="url(#badgeClip10)"/>
   </g>
   <g transform="translate(676.4,403.2)">
-    <circle r="10.5" fill="#0f121c" stroke="rgb(224,173,71)" stroke-width="2"/>
+    <circle r="10.5" fill="#0f121c" stroke="rgb(61,219,147)" stroke-width="2"/>
     <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cG9seWdvbiBwb2ludHM9IjEyLDMgMjAuNSw3LjggMjAuNSwxNi4yIDEyLDIxIDMuNSwxNi4yIDMuNSw3LjgiIGZpbGw9IiMwODMzNDQiIHN0cm9rZT0iIzIyZDNlZSIgc3Ryb2tlLXdpZHRoPSIxLjciLz48cG9seWdvbiBwb2ludHM9IjEyLDMgMjAuNSw3LjggMTIsMTIuNSAzLjUsNy44IiBmaWxsPSIjMDZiNmQ0IiBvcGFjaXR5PSIwLjY1Ii8+PHBhdGggc3Ryb2tlPSIjYTVmM2ZjIiBzdHJva2Utd2lkdGg9IjEuMyIgZD0iTTEyIDEyLjVWMjEiLz48L3N2Zz4=" x="-9.5" y="-9.5" width="19.0" height="19.0" clip-path="url(#badgeClip10)"/>
   </g>
   <g transform="translate(675.5,351.4)">
@@ -392,7 +392,7 @@
     <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48Y2lyY2xlIGN4PSI2IiBjeT0iNyIgcj0iMi4yIiBmaWxsPSIjYzA4NGZjIi8+PGNpcmNsZSBjeD0iNiIgY3k9IjE3IiByPSIyLjIiIGZpbGw9IiNjMDg0ZmMiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIyLjYiIGZpbGw9IiNlODc5ZjkiLz48Y2lyY2xlIGN4PSIxOCIgY3k9IjciIHI9IjIuMiIgZmlsbD0iI2MwODRmYyIvPjxjaXJjbGUgY3g9IjE4IiBjeT0iMTciIHI9IjIuMiIgZmlsbD0iI2MwODRmYyIvPjxwYXRoIHN0cm9rZT0iI2E4NTVmNyIgc3Ryb2tlLXdpZHRoPSIxLjUiIGQ9Ik03LjggOC4ybDIuNiAyLjRNNy44IDE1LjhsMi42LTIuNE0xNi4yIDguMmwtMi42IDIuNE0xNi4yIDE1LjhsLTIuNi0yLjQiLz48L3N2Zz4=" x="-9.5" y="-9.5" width="19.0" height="19.0" clip-path="url(#badgeClip10)"/>
   </g>
   <g transform="translate(674.5,298.1)">
-    <circle r="10.5" fill="#0f121c" stroke="rgb(114,127,158)" stroke-width="2"/>
+    <circle r="10.5" fill="#0f121c" stroke="rgb(224,173,71)" stroke-width="2"/>
     <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0Ij48cGF0aCBmaWxsPSIjNDIyMDA2IiBzdHJva2U9IiNmYWNjMTUiIHN0cm9rZS13aWR0aD0iMS43IiBkPSJNMTIgM2w4IDMuMnY1LjVjMCA0LjctMy40IDguMi04IDkuOC00LjYtMS42LTgtNS4xLTgtOS44VjYuMnoiLz48cGF0aCBmaWxsPSIjZmRlMDQ3IiBkPSJNMTIgNi44bDQuNSAydjMuM2MwIDIuNy0xLjkgNC45LTQuNSA1LjktMi42LTEtNC41LTMuMi00LjUtNS45VjguOHoiLz48L3N2Zz4=" x="-9.5" y="-9.5" width="19.0" height="19.0" clip-path="url(#badgeClip10)"/>
   </g>
   <rect x="689.5" y="288.9" width="152.0" height="18.2" rx="5" fill="#0e121d" fill-opacity="0.90" stroke="#3b4766" stroke-width="1"/>
@@ -443,8 +443,8 @@
   <text x="1098" y="95" fill="#9aa5c4" font-size="11.5">3 verified, 5 impl, 4 partial, 5 planned</text>
   <text x="1098" y="124" fill="#ae75fa" font-size="12.5" font-weight="700">Y-Axis: 53.0% native / 77.0% built</text>
   <text x="1098" y="141" fill="#9aa5c4" font-size="11.5">6 verified, 5 impl, 2 partial, 4 planned</text>
-  <text x="1098" y="170" fill="#3ddc94" font-size="12.5" font-weight="700">Z-Axis: 50.0% native / 93.0% built</text>
-  <text x="1098" y="187" fill="#9aa5c4" font-size="11.5">8 verified, 0 impl, 8 partial, 1 planned</text>
+  <text x="1098" y="170" fill="#3ddc94" font-size="12.5" font-weight="700">Z-Axis: 86.0% native / 100.0% built</text>
+  <text x="1098" y="187" fill="#9aa5c4" font-size="11.5">9 verified, 0 impl, 8 partial, 0 planned</text>
   <text x="1098" y="232" fill="#fac740" font-size="12" font-weight="600">Current Frontier: X=46% Y=58% Z=54%</text>
   <text x="1098" y="254" fill="#f05261" font-size="12" font-weight="600">Excluded Insecure (Y &lt; 0): Telnet, FTP, TFTP,</text>
   <text x="1098" y="272" fill="#f05261" font-size="12" font-weight="600">RSH, SSL/TLS&lt;1.2, SMBv1, WEP/TKIP, Cleartext Mail</text>
