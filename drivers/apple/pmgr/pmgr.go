@@ -116,21 +116,57 @@ func Off(ctx context.Context, r mmio.Regs, d Domain) error {
 	}
 }
 
+// isPMPReport reports whether n is an Apple PMP power/bandwidth-reporting
+// genpd wrapper (e.g. "apple,t6000-pmp-v2-report-entry") rather than an
+// apple,pmgr-pwrstate register. Its own power-domains property points to
+// the underlying PMGR power-state domain(s).
+func isPMPReport(n *fdt.Node) bool {
+	for _, c := range n.Strings("compatible") {
+		if c == "apple,pmp-report-entry" || c == "apple,t6000-pmp-v2-report-entry" ||
+			(len(c) > len("-pmp-v2-report-entry") && c[len(c)-len("-pmp-v2-report-entry"):] == "-pmp-v2-report-entry") ||
+			(len(c) > len("-pmp-report-entry") && c[len(c)-len("-pmp-report-entry"):] == "-pmp-report-entry") {
+			return true
+		}
+	}
+	return false
+}
+
 // Listed returns only the domains dev names in its own "power-domains"
 // (not their parents): the ones a driver that power-cycles its block
-// turns off, children before parents being the caller's order.
+// turns off, children before parents being the caller's order. PMP report
+// wrapper nodes are unwrapped to their underlying PMGR power-state domains.
 func Listed(dev *fdt.Node) ([]Domain, error) {
-	refs, err := dev.Refs("power-domains", "#power-domain-cells")
-	if err != nil {
-		return nil, err
-	}
 	var out []Domain
-	for _, ref := range refs {
-		d, err := domain(ref.Node)
-		if err != nil {
-			return nil, err
+	var collect func(n *fdt.Node, depth int, keep bool) error
+	collect = func(n *fdt.Node, depth int, keep bool) error {
+		if depth > 32 {
+			return errors.New("pmgr: power-domains loop")
 		}
-		out = append(out, d)
+		refs, err := n.Refs("power-domains", "#power-domain-cells")
+		if err != nil {
+			return err
+		}
+		for _, ref := range refs {
+			if isPMPReport(ref.Node) {
+				k := keep || has(ref.Node, "apple,always-on") || has(ref.Node, "apple,firmware-owned")
+				if err := collect(ref.Node, depth+1, k); err != nil {
+					return err
+				}
+				continue
+			}
+			d, err := domain(ref.Node)
+			if err != nil {
+				return err
+			}
+			if keep {
+				d.Keep = true
+			}
+			out = append(out, d)
+		}
+		return nil
+	}
+	if err := collect(dev, 0, false); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -193,6 +229,9 @@ func FromFDT(dev *fdt.Node) ([]Domain, error) {
 			seen[d] = true
 			if err := visit(d, depth+1); err != nil { // parents first
 				return err
+			}
+			if isPMPReport(d) {
+				continue
 			}
 			dom, err := domain(d)
 			if err != nil {

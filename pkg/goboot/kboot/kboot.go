@@ -7,10 +7,8 @@
 // calibration, and memory reservations (the tree itself, GoBoot's parked
 // code and spin tables, the initramfs, MCC carveouts).
 //
-// Not ported (godeep doesn't use them, or they need firmware state GoBoot
-// doesn't set up): GPU (kboot_gpu.c, the UAT hand-off), DCP/display
-// reserved memory, ISP, ATC/ACIO/PCIe tunables, SEP, PMP, NVRAM, SMBIOS,
-// speaker safety. A kernel that needs those boots with m1n1.
+// Not ported (godeep doesn't use them yet): SEP, PMP tunables, NVRAM,
+// SMBIOS, speaker safety.
 //
 // Facts holds every input, so Prepare is pure and runs on the host against
 // the real j316s tree.
@@ -43,6 +41,15 @@ type Facts struct {
 	WifiAntenna                    string // wifi-antenna-sku-info[8:16]
 	WifiCal                        []byte
 	BTCal, BTCalBF                 []byte // /arm-io/bluetooth bluetooth-taurus-calibration{,-bf}
+	Carveouts                      map[string]CarveoutRegion
+	VRAM                           CarveoutRegion
+	DARTLookup                     DARTLookup
+	SIO                            []SIOFacts
+	ISP                            ISPFacts
+	GPU                            GPUFacts
+	ACIO                           []ACIOFacts
+	PCIEC                          []PCIECFacts
+	ATC                            []ATCFacts
 	InitrdBase, InitrdSize         uint64
 	BootMPIDR                      uint64
 	Release                        map[uint64]uint64 // started cores: MPIDR -> cpu-release-addr
@@ -159,6 +166,21 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 	}
 
 	if err := setCPUs(root, f, note); err != nil {
+		return nil, err
+	}
+	setACIO(root, f, note)
+	setPCIEC(root, f, note)
+	setATC(root, f, note)
+	if err := setDisplay(root, f, note); err != nil {
+		return nil, err
+	}
+	if err := setGPU(root, f, note); err != nil {
+		return nil, err
+	}
+	if err := setSIO(root, f, note); err != nil {
+		return nil, err
+	}
+	if err := setISP(root, f, note); err != nil {
 		return nil, err
 	}
 	rsv = append(rsv, f.Reserve...)

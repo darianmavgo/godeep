@@ -64,3 +64,80 @@ func TestFromFDT(t *testing.T) {
 		}
 	}
 }
+
+func TestFromFDTPMPReportWrapper(t *testing.T) {
+	var b fdt.Builder
+	b.Begin("")
+	b.PropU32("#address-cells", 2)
+	b.PropU32("#size-cells", 2)
+	b.Begin("soc")
+	b.PropU32("#address-cells", 2)
+	b.PropU32("#size-cells", 2)
+	b.Prop("ranges", nil)
+
+	b.Begin("power-management@28e080000")
+	b.PropStrings("compatible", "apple,t6000-pmgr", "apple,pmgr", "syscon", "simple-mfd")
+	b.PropRegs(2, 2, fdt.Range{Base: 0x2_8e08_0000, Size: 0x4000})
+	b.PropU32("#address-cells", 1)
+	b.PropU32("#size-cells", 1)
+	b.Begin("power-controller@340")
+	b.PropStrings("compatible", "apple,t6000-pmgr-pwrstate", "apple,pmgr-pwrstate")
+	b.PropU32("reg", 0x340, 4)
+	b.PropU32("phandle", 1)
+	b.PropU32("#power-domain-cells", 0)
+	b.End()
+	b.Begin("power-controller@350")
+	b.PropStrings("compatible", "apple,t6000-pmgr-pwrstate", "apple,pmgr-pwrstate")
+	b.PropU32("reg", 0x350, 4)
+	b.PropU32("phandle", 2)
+	b.PropU32("#power-domain-cells", 0)
+	b.PropU32("power-domains", 1)
+	b.End()
+	b.End()
+
+	b.Begin("pmp_report@28e3c0000")
+	b.PropStrings("compatible", "apple,t6000-pmp-v2-report")
+	b.PropU32("#address-cells", 1)
+	b.PropU32("#size-cells", 0)
+	b.Begin("report@c")
+	b.PropStrings("compatible", "apple,t6000-pmp-v2-report-entry")
+	b.PropU32("reg", 0xc)
+	b.PropU32("phandle", 10)
+	b.PropU32("#power-domain-cells", 0)
+	b.PropU32("power-domains", 2)
+	b.Prop("apple,always-on", nil)
+	b.End()
+	b.End()
+
+	b.Begin("dcp@38bc00000")
+	b.PropU32("power-domains", 10)
+	b.End()
+
+	b.End()
+	b.End()
+
+	dtb, err := b.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := fdt.Parse(dtb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dcp := root.Find("/soc/dcp@38bc00000")
+	got, err := FromFDT(dcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []uint64{0x2_8e08_0340, 0x2_8e08_0350}
+	if len(got) != len(want) || got[0].Addr != want[0] || got[1].Addr != want[1] {
+		t.Fatalf("FromFDT = %+v, want addrs %#x", got, want)
+	}
+	listed, err := Listed(dcp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].Addr != 0x2_8e08_0350 || !listed[0].Keep {
+		t.Fatalf("Listed = %+v, want 0x28e080350 Keep=true", listed)
+	}
+}

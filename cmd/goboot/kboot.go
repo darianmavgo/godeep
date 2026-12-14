@@ -49,6 +49,10 @@ func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var) 
 	v := pl.ba.Video
 	f.Video.Base, f.Video.Stride, f.Video.Width, f.Video.Height, f.Video.Depth = v.Base, v.Stride, v.Width, v.Height, v.Depth
 	f.FromADT(pl.tree)
+	initHardwareHandoff(pl, f)
+	if f.PhysBase+f.MemSize <= goboot.RAM_END {
+		return fmt.Errorf("kboot: top_of_memory_alloc collided with GoBoot RAM (%#x <= %#x)", f.PhysBase+f.MemSize, goboot.RAM_END)
+	}
 	f.Version = "goboot-" + commit
 	for _, c := range chosen {
 		name := strings.TrimPrefix(c.Key, "chosen.")

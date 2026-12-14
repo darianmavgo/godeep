@@ -1,0 +1,296 @@
+//go:build godeep
+
+package main
+
+import (
+	"godeep/board/goboot"
+	"godeep/kernel/adt"
+	"godeep/kernel/mmio"
+	"godeep/pkg/goboot/adtx"
+	"godeep/pkg/goboot/kboot"
+	"godeep/pkg/goboot/pmgr"
+)
+
+// initHardwareHandoff reads the live hardware state GoBoot needs to hand
+// DCP, GPU, SIO, ISP, ACIO, PCIEC, and ATC PHYs over to the kernel:
+//   - locks dart-disp0 and installs the live DART page-table walker for DCP
+//   - extracts ACIO, PCIEC, and ATC PHY tunables + t6000 efuses
+//   - reads GPU core counts and leakage fuses (t6000)
+//   - allocates SIO fwdata and ISP heap from top of usable RAM
+func initHardwareHandoff(pl *platform, f *kboot.Facts) {
+	bus := goboot.Bus()
+	read32 := func(addr uint64) uint32 { return bus.Read32(addr) }
+
+	top := &kboot.TopAllocator{
+		PhysBase: f.PhysBase,
+		MemSize:  &f.MemSize,
+		Write: func(phys uint64, data []byte) {
+			mem := goboot.Phys(phys, uint64(len(data)))
+			copy(mem, data)
+			goboot.Clean(phys, uint64(len(data)))
+		},
+	}
+
+	lockDisp0DART(bus, pl.tree)
+	f.DARTLookup = func(dartBase uint64, stream uint32, dartType string, paddr, size uint64) (uint64, bool) {
+		return searchLiveDART(bus, pl, dartBase, stream, dartType, paddr, size)
+	}
+
+	f.ExtractTunablesFromADT(pl.tree, read32)
+	initGPUHandoff(bus, read32, pl, f)
+	initSIOHandoff(pl, f, top)
+	initISPHandoff(bus, pl, f, top)
+}
+
+func lockDisp0DART(bus mmio.Regs64, tree *adt.Node) {
+	n := tree.Find("/arm-io/dart-disp0")
+	if n == nil {
+		return
+	}
+	base, _, err := adtx.Reg(n, "reg", 0)
+	if err != nil {
+		return
+	}
+	const (
+		dartT8020Config     = 0x60
+		dartT8020ConfigLock = 1 << 15
+		dartT8110Protect    = 0x200
+		dartT8110ProtectTT  = 1 << 0
+	)
+	switch {
+	case adtx.Compatible(n, "dart,t6000"), adtx.Compatible(n, "dart,t8020"):
+		v := bus.Read32(base + dartT8020Config)
+		if v&dartT8020ConfigLock == 0 {
+			bus.Write32(base+dartT8020Config, v|dartT8020ConfigLock)
+		}
+	case adtx.Compatible(n, "dart,t8110"):
+		v := bus.Read32(base + dartT8110Protect)
+		if v&dartT8110ProtectTT == 0 {
+			bus.Write32(base+dartT8110Protect, v|dartT8110ProtectTT)
+		}
+	}
+}
+
+func searchLiveDART(bus mmio.Regs64, pl *platform, dartBase uint64, stream uint32, dartType string, paddr, size uint64) (uint64, bool) {
+	var ttbrCount int
+	var ttbrOff uint64
+	var t8110, t8020 bool
+	switch dartType {
+	case "t8110":
+		ttbrCount, ttbrOff, t8110 = 1, 0x1400, true
+	case "t8020":
+		ttbrCount, ttbrOff, t8020 = 4, 0x200, true
+	default: // t6000
+		ttbrCount, ttbrOff = 4, 0x200
+	}
+
+	safePhys := func(a uint64) bool {
+		if a < goboot.DRAM_BASE || a >= (1<<41) {
+			return false
+		}
+		for _, c := range pl.carveouts {
+			if a >= c.Base && a < c.Base+c.Size {
+				return false
+			}
+		}
+		return true
+	}
+
+	pteAddr := func(pte uint64) uint64 {
+		if t8020 {
+			return ((pte >> 14) & 0x3ffffff) << 14
+		}
+		return ((pte >> 10) & 0x3fffffff) << 14
+	}
+
+	var l1 [4]uint64
+	for t := 0; t < ttbrCount; t++ {
+		var off uint64
+		if t8110 {
+			off = ttbrOff + 4*uint64(stream)
+		} else {
+			off = ttbrOff + 16*uint64(stream) + 4*uint64(t)
+		}
+		ttbr := bus.Read32(dartBase + off)
+		if t8110 {
+			if ttbr&1 == 0 {
+				continue
+			}
+			l1[t] = uint64((ttbr>>2)&0x0fffffff) << 14
+		} else {
+			if ttbr&(1<<31) == 0 {
+				continue
+			}
+			l1[t] = uint64(ttbr&0x7fffffff) << 12
+		}
+	}
+
+	translate := func(iova uint64) (uint64, bool) {
+		tt := int((iova >> 36) & 3)
+		if tt >= ttbrCount || l1[tt] == 0 || !safePhys(l1[tt]) {
+			return 0, false
+		}
+		l1i := (iova >> 25) & 0x7ff
+		l1e := bus.Read64(l1[tt] + 8*l1i)
+		if l1e&1 == 0 {
+			return 0, false
+		}
+		l2 := pteAddr(l1e)
+		if !safePhys(l2) {
+			return 0, false
+		}
+		l2i := (iova >> 14) & 0x7ff
+		l2e := bus.Read64(l2 + 8*l2i)
+		if l2e&1 == 0 {
+			return 0, false
+		}
+		return pteAddr(l2e) + (iova & 0x3fff), true
+	}
+
+	for t := 0; t < ttbrCount; t++ {
+		if l1[t] == 0 || !safePhys(l1[t]) {
+			continue
+		}
+		for l1i := uint64(0); l1i < 0x7ff; l1i++ {
+			l1e := bus.Read64(l1[t] + 8*l1i)
+			if l1e&1 == 0 {
+				continue
+			}
+			l2 := pteAddr(l1e)
+			if !safePhys(l2) {
+				continue
+			}
+			for l2i := uint64(0); l2i < 0x7ff; l2i++ {
+				l2e := bus.Read64(l2 + 8*l2i)
+				if l2e&1 == 0 {
+					continue
+				}
+				if pteAddr(l2e) != paddr {
+					continue
+				}
+				iova := (uint64(t) << 36) | (l1i << 25) | (l2i << 14)
+				if size == 0 {
+					return iova, true
+				}
+				if end, ok := translate(iova + size - 1); ok && end == paddr+size-1 {
+					return iova, true
+				}
+			}
+		}
+	}
+	return 0, false
+}
+
+func initGPUHandoff(bus mmio.Regs64, read32 func(uint64) uint32, pl *platform, f *kboot.Facts) {
+	if !f.GPU.HasADT() {
+		return
+	}
+	sgx := pl.tree.Find("/arm-io/sgx")
+	if sgx == nil {
+		return
+	}
+	if err := pl.pmgr.PowerOnNode(bus, sgx); err != nil {
+		say("gpu: pmgr power on failed: %v\n", err)
+		return
+	}
+	sgxBase, _, err := adtx.Reg(sgx, "reg", 0)
+	if err != nil {
+		say("gpu: sgx reg 0: %v\n", err)
+		return
+	}
+	nclusters := int(f.GPU.PerfStateTableCount)
+	coreMask := bus.Read32(sgxBase + 0xd01500)
+	f.GPU.CoreCount = kboot.DecodeGPUCoreCountsT6000(coreMask, nclusters)
+	f.GPU.CoreLeak = kboot.LoadGPUFuses(read32, nclusters, 0x2922bc1b8, 25, 13, 2, 2, false)
+	f.GPU.SRAMLeak = kboot.LoadGPUFuses(read32, nclusters, 0x2922bc1cc, 4, 9, 1, 1, false)
+	kboot.AdjustGPULeakage(f.GPU.CoreLeak, f.GPU.CoreCount, 8, 0.0825)
+	kboot.AdjustGPULeakage(f.GPU.SRAMLeak, f.GPU.CoreCount, 8, 0.2247)
+	say("gpu: cores=%v core_leak=%v sram_leak=%v\n", f.GPU.CoreCount, f.GPU.CoreLeak, f.GPU.SRAMLeak)
+}
+
+func initSIOHandoff(pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {
+	for i := range f.SIO {
+		sn := pl.tree.Find("/arm-io/" + f.SIO[i].Alias)
+		if sn == nil {
+			continue
+		}
+		data, params, err := kboot.BuildSIOFWData(sn, top)
+		if err != nil {
+			say("sio: %s fwdata failed: %v\n", f.SIO[i].Alias, err)
+			continue
+		}
+		f.SIO[i].Data = data
+		f.SIO[i].Params = params
+	}
+}
+
+func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {
+	if len(f.ISP.Segments) == 0 {
+		return
+	}
+	ispNode := pl.tree.Find("/arm-io/isp")
+	dartNode := pl.tree.Find("/arm-io/dart-isp")
+	if ispNode == nil || dartNode == nil {
+		ispNode = pl.tree.Find("/arm-io/isp0")
+		dartNode = pl.tree.Find("/arm-io/dart-isp0")
+	}
+	if ispNode == nil || dartNode == nil {
+		return
+	}
+	if err := pl.pmgr.PowerOnNode(bus, ispNode); err != nil {
+		say("isp: pmgr power on failed: %v\n", err)
+		return
+	}
+	defer pl.pmgr.PowerOffNode(bus, ispNode)
+
+	ispBase, _, err := adtx.Reg(ispNode, "reg", 0)
+	if err != nil {
+		say("isp: reg 0: %v\n", err)
+		return
+	}
+	pmgrBase, _, err := adtx.Reg(ispNode, "reg", 1)
+	if err != nil {
+		say("isp: reg 1: %v\n", err)
+		return
+	}
+	const (
+		ispPMGRT6000  = 0x8
+		ispASCVersion = 0x1800000
+		ispVerT6000   = 0xb3091
+	)
+	if err := pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSActive); err != nil {
+		say("isp: internal pmgr on failed: %v\n", err)
+		return
+	}
+	ver := bus.Read32(ispBase + ispASCVersion)
+	pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
+	say("isp: version %#x\n", ver)
+
+	if ver != ispVerT6000 {
+		say("isp: unexpected version %#x\n", ver)
+		return
+	}
+	fw := kboot.LookupFirmware(f.IBoot2)
+	var heapTop uint64
+	switch fw.Name {
+	case "12.3":
+		heapTop = 0xe00000
+	case "13.5", "13.6.1":
+		heapTop = 0xf00000
+	default:
+		say("isp: unsupported firmware %q\n", fw.Name)
+		return
+	}
+	last := f.ISP.Segments[len(f.ISP.Segments)-1]
+	heapIOVA := last.IOVA + uint64(last.Size)
+	if heapTop <= heapIOVA {
+		say("isp: bad heap range %#x..%#x\n", heapIOVA, heapTop)
+		return
+	}
+	heapSize := heapTop - heapIOVA
+	heapPhys := top.Alloc(heapSize, nil)
+	f.ISP.HeapPhys = heapPhys
+	f.ISP.HeapIOVA = heapIOVA
+	f.ISP.HeapSize = heapSize
+	say("isp: heap %#x..%#x (%#x @ %#x)\n", heapIOVA, heapTop, heapSize, heapPhys)
+}

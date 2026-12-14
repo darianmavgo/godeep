@@ -24,7 +24,8 @@ func (f *Facts) FromADT(root *adt.Node) {
 	if c := root.Find("/chosen"); c != nil {
 		f.IBoot2 = adtx.Str(c, "firmware-version")
 		f.IBoot1 = adtx.Str(c, "system-firmware-version")
-		f.SystemFW, f.OSFW = f.IBoot1, f.IBoot2
+		f.SystemFW = LookupFirmware(f.IBoot1).Name
+		f.OSFW = LookupFirmware(f.IBoot2).Name
 		if s, ok := c.Prop("random-seed"); ok {
 			f.RandomSeed = append([]byte(nil), s...)
 		}
@@ -44,6 +45,41 @@ func (f *Facts) FromADT(root *adt.Node) {
 		case ok && (len(u) == 36 || len(u) == 37):
 			f.PrebootUUID = string(u[:36])
 		}
+	}
+	carveout := root.Find("/chosen/carveout-memory-map")
+	if carveout != nil {
+		f.Carveouts = map[string]CarveoutRegion{}
+		for _, prop := range carveout.Props {
+			if strings.HasPrefix(prop.Name, "region-id-") && len(prop.Value) >= 16 {
+				u := adtx.U64s(carveout, prop.Name)
+				if len(u) >= 2 && u[0] != 0 && u[1] != 0 {
+					f.Carveouts[prop.Name] = CarveoutRegion{Base: u[0], Size: u[1]}
+				}
+			}
+		}
+	}
+	if vram := root.Find("/vram"); vram != nil {
+		if base, size, err := adtx.Reg(vram, "reg", 0); err == nil && base != 0 && size != 0 {
+			f.VRAM = CarveoutRegion{Base: base, Size: size}
+		}
+	}
+	for _, name := range []string{"sio", "sio1"} {
+		if sn := root.Find("/arm-io/" + name); sn != nil {
+			segs := ParseSegments(sn, carveout)
+			if len(segs) > 0 {
+				f.SIO = append(f.SIO, SIOFacts{Alias: name, Segments: segs})
+			}
+		}
+	}
+	ispNode := root.Find("/arm-io/isp")
+	if ispNode == nil {
+		ispNode = root.Find("/arm-io/isp0")
+	}
+	if ispNode != nil {
+		f.ISP.Segments = ParseSegments(ispNode, carveout)
+	}
+	if g, ok := ParseGPUFromADT(root); ok {
+		f.GPU = g
 	}
 	if w := root.Find("/arm-io/wlan"); w != nil {
 		if info, ok := w.Prop("wifi-antenna-sku-info"); ok && len(info) >= 16 {

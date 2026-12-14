@@ -311,6 +311,22 @@ func (p *PMGR) PowerOnNode(bus mmio.Regs, n *adt.Node) error {
 	return nil
 }
 
+// PowerOffNode turns off every device in an ADT node's clock-gates
+// (pmgr_adt_power_disable).
+func (p *PMGR) PowerOffNode(bus mmio.Regs, n *adt.Node) error {
+	gates := adtx.U32s(n, "clock-gates")
+	if len(gates) == 0 {
+		return fmt.Errorf("pmgr: %s has no clock-gates", n.Path)
+	}
+	for i := len(gates) - 1; i >= 0; i-- {
+		g := gates[i]
+		if err := p.PowerOff(bus, int(g>>28), uint16(g)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Init is pmgr_init's clean-up: every device that is on (or set to come on
 // by itself) gets its parents on too, so nothing runs with a gated parent.
 func (p *PMGR) Init(bus mmio.Regs) error {
