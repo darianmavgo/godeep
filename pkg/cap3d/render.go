@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"time"
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -96,25 +97,27 @@ func mat4LookAt(eye, center, up Vec3) mat4 {
 
 // HUD holds live telemetry displayed over the 3D scene.
 type HUD struct {
-	Backend     string
-	Preset      string
-	FPS         float64
-	AGXStamp    uint32
-	AGXElapsed  float64 // milliseconds
-	AGXActive   bool
-	ShowTorus   bool
-	AutoOrbit   bool
-	NodeCount   int
-	EdgeCount   int
+	Backend    string
+	Preset     string
+	FPS        float64
+	AGXStamp   uint32
+	AGXElapsed float64 // milliseconds
+	AGXActive  bool
+	ShowTorus  bool
+	AutoOrbit  bool
+	NodeCount  int
+	EdgeCount  int
+	Diag       FrameDiag
 }
 
 // Renderer holds reusable Z-buffer and precomputed 3D showcase geometry.
 type Renderer struct {
-	w, h  int
-	zbuf  []float32
-	octa  [][3]Vec3
-	knot  []knotTri
-	parts []particleSeed
+	w, h      int
+	zbuf      []float32
+	octa      [][3]Vec3
+	knot      []knotTri
+	parts     []particleSeed
+	pixWrites int
 }
 
 type knotTri struct {
@@ -210,9 +213,19 @@ func (r *Renderer) buildParticles(n int) {
 // pix (BGRA8, stride bytes per row). When clearBg is false, the caller (e.g.
 // Apple AGX ShaderFill32 + ShaderSeq32) has already cleared pix on the GPU.
 func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSec float64, hud HUD, face *font.Face, clearBg bool) {
+	_ = r.RenderFrameWithStats(pix, stride, m, cam, tSec, hud, face, clearBg)
+}
+
+// RenderFrameWithStats renders one frame and returns exact per-sub-phase timings
+// and primitive counts for live performance diagnostics.
+func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Camera, tSec float64, hud HUD, face *font.Face, clearBg bool) RenderStats {
+	var stats RenderStats
 	if len(pix) < r.h*stride {
-		return
+		return stats
 	}
+	r.pixWrites = 0
+	tFrame := time.Now()
+	tPhase := tFrame
 	if clearBg {
 		// Deep Tokyo Night background (BGRA: 0x1b, 0x12, 0x0f, 0xff)
 		for y := 0; y < r.h; y++ {
@@ -228,6 +241,8 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 	for i := range r.zbuf {
 		r.zbuf[i] = 1e9
 	}
+	stats.ClearZMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	tPhase = time.Now()
 
 	yawR := cam.YawDeg * math.Pi / 180.0
 	pitchR := cam.PitchDeg * math.Pi / 180.0
@@ -297,9 +312,16 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 			u := 1 - t
 			cur := p0.Scale(u * u).Add(p1.Scale(2 * u * t)).Add(p2.Scale(t * t))
 			r.drawLine3D(pix, stride, vp, prev, cur, c)
+			stats.LinesDrawn++
 			prev = cur
 		}
 	}
+	stats.LinesDrawn += 12 + len(cube) + 4
+	if m.FrontierX > 0 && m.FrontierY > 0 && m.FrontierZ > 0 {
+		stats.LinesDrawn += 12
+	}
+	stats.WireframeMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	tPhase = time.Now()
 
 	// 3. AGX GPU Showcase: rotating Blinn-Phong + Iridescent 3D Torus-Knot Core + orbiting particles
 	if hud.ShowTorus {
@@ -312,6 +334,7 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 		l1 := Vec3{0.55, 0.45, 0.85}.Norm()
 		l2 := Vec3{-0.75, 0.65, 0.25}.Norm()
 		for _, tri := range r.knot {
+			stats.TrisSubmitted++
 			a := rotateXYZ(tri.a, rx, ry, rz).Add(center)
 			b := rotateXYZ(tri.b, rx, ry, rz).Add(center)
 			c := rotateXYZ(tri.c, rx, ry, rz).Add(center)
@@ -320,6 +343,7 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 			if n.Dot(viewDir) < -0.15 {
 				continue // backface cull
 			}
+			stats.TrisDrawn++
 			d1 := math.Max(0, n.Dot(l1))
 			d2 := math.Max(0, n.Dot(l2))
 			h1 := l1.Add(viewDir).Norm()
@@ -369,6 +393,9 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 		}
 	}
 
+	stats.TorusMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	tPhase = time.Now()
+
 	// 4. Shaded 3D milestone octahedra from SQLite v_opengl_nodes
 	light := Vec3{0.45, 0.55, 0.85}.Norm()
 	for _, n := range m.Nodes {
@@ -381,6 +408,8 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 		}
 		orig := Vec3{n.X, n.Y, n.Z}
 		for _, tri := range r.octa {
+			stats.TrisSubmitted++
+			stats.TrisDrawn++
 			a := orig.Add(tri[0].Scale(sz))
 			b := orig.Add(tri[1].Scale(sz))
 			c := orig.Add(tri[2].Scale(sz))
@@ -395,6 +424,8 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 			r.drawTri3D(pix, stride, vp, a, b, c, col)
 		}
 	}
+	stats.NodesMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	tPhase = time.Now()
 
 	// 5. Crisp HUD overlay & key landmark labels via kernel/font
 	if face != nil {
@@ -418,8 +449,12 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 		}
 		face.String(pix, stride, bounds, 14, 34, gpuLine, font.Regular, gpuCol)
 
-		footer := "Controls: [1-5] Camera Preset  [WASD] Orbit  [+/-] Zoom  [Space] Auto-Orbit  [G] Torus Showcase  [Q/^C] Quit"
+		footer := "Controls: [1-5] Cam  [WASD] Orbit  [+/-] Zoom  [Space] Orbit  [G] Torus  [I] Diag  [Q/^C] Quit"
 		face.String(pix, stride, bounds, 14, r.h-22, footer, font.Regular, color.RGBA{R: 154, G: 165, B: 196, A: 255})
+
+		if hud.Diag.ShowBar {
+			r.drawDiagHUD(pix, stride, bounds, face, hud.Diag)
+		}
 
 		// Label the 3 axes + AGX GPU milestone
 		labels := []struct {
@@ -436,11 +471,87 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 			if sx, sy, sz, ok := projectPt(vp, lb.p, r.w, r.h); ok && sz >= 0 && sz <= 1 {
 				lx := int(sx) + 8
 				ly := int(sy) - 6
-				if lx > 8 && lx < r.w-180 && ly > 66 && ly < r.h-36 {
+				maxY := r.h - 36
+				if hud.Diag.ShowBar {
+					maxY = r.h - 86
+				}
+				if lx > 8 && lx < r.w-180 && ly > 66 && ly < maxY {
 					face.String(pix, stride, bounds, lx, ly, lb.txt, font.Bold, lb.col)
 				}
 			}
 		}
+	}
+	stats.HUDMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	stats.TotalMs = float64(time.Since(tFrame).Microseconds()) / 1000.0
+	stats.PixelsWritten = r.pixWrites
+	return stats
+}
+
+func (r *Renderer) drawDiagHUD(pix []byte, stride int, bounds image.Rectangle, face *font.Face, d FrameDiag) {
+	sx, sy := d.ScaleFactors()
+	bName, bMs, bPct := d.DominantBottleneck()
+	gpuPct := 0.0
+	if d.FrameTotalMs > 0 {
+		gpuPct = d.AGXClearMs / d.FrameTotalMs * 100.0
+	}
+
+	// Compact 2-line strip right above the footer (solid fill to avoid extra uncached RMW reads).
+	barH := 44
+	barY := r.h - 28 - barH
+	if barY < 64 {
+		return
+	}
+	r.fillRectSolid(pix, stride, 0, barY, r.w, barH, color.RGBA{R: 18, G: 14, B: 26, A: 255})
+
+	warnCol := color.RGBA{R: 250, G: 199, B: 64, A: 255}
+	if bPct >= 60 && d.FrameTotalMs > 50 {
+		warnCol = color.RGBA{R: 255, G: 108, B: 108, A: 255}
+	}
+	line1 := fmt.Sprintf("DIAG Frame %.0fms = GPU %.1fms (%.1f%%) | CPU-3D %.1fms | BlitScale %.1fms | Present %.1fms  [TOP: %s %.0fms %.0f%%]",
+		d.FrameTotalMs, d.AGXClearMs, gpuPct, d.CPURasterMs, d.BlitScaleMs, d.PresentMs, bName, bMs, bPct)
+	face.String(pix, stride, bounds, 14, barY+4, line1, font.Bold, warnCol)
+
+	memNote := fmt.Sprintf("pix=%s", d.PixBacking)
+	if d.PixReadMBps > 0 && d.HeapReadMBps > 0 {
+		memNote = fmt.Sprintf("pix %.0f vs RAM %.0f MB/s (%.0fx)", d.PixReadMBps, d.HeapReadMBps, d.HeapReadMBps/d.PixReadMBps)
+	}
+	dmaNote := ""
+	if d.DMALeakKBPerFrame > 0 {
+		dmaNote = fmt.Sprintf(" | DMA +%.0fK/f (%.1fM)", d.DMALeakKBPerFrame, d.DMATotalMB)
+	}
+	line2 := fmt.Sprintf("WHY: %dx%d->%dx%d (%.1fx nearest, flat tris, 0x AA, 1-core CPU 3D) | %s%s",
+		d.RenderW, d.RenderH, d.PanelW, d.PanelH, (sx+sy)*0.5, memNote, dmaNote)
+	face.String(pix, stride, bounds, 14, barY+24, line2, font.Regular, color.RGBA{R: 215, G: 222, B: 245, A: 255})
+
+	if !d.Verbose {
+		return
+	}
+
+	// Expanded diagnostic card (left side, below top banner).
+	cardX, cardY, cardW, cardH := 12, 68, min(r.w-24, 650), 178
+	if cardY+cardH >= barY {
+		return
+	}
+	r.fillRectSolid(pix, stride, cardX, cardY, cardW, cardH, color.RGBA{R: 16, G: 20, B: 34, A: 255})
+	lines := []struct {
+		txt string
+		col color.RGBA
+	}{
+		{"FORENSIC DIAGNOSTICS ([I] to hide):", color.RGBA{R: 250, G: 199, B: 64, A: 255}},
+		{fmt.Sprintf("1. AGX GPU role: ONLY clear+6px strip (%.2f ms); Stage 5 3D tiler unbuilt -> 0%% 3D on GPU", d.AGXClearMs), color.RGBA{R: 238, G: 242, B: 255, A: 255}},
+		{fmt.Sprintf("2. CPU-3D sub-phases: zbuf %.1f | wire %.1f | torus %.1f | nodes %.1f | hud %.1f ms (%d tris, %d px)",
+			d.LastRender.ClearZMs, d.LastRender.WireframeMs, d.LastRender.TorusMs, d.LastRender.NodesMs, d.LastRender.HUDMs,
+			d.LastRender.TrisDrawn, d.LastRender.PixelsWritten), color.RGBA{R: 185, G: 215, B: 255, A: 255}},
+		{fmt.Sprintf("3. BlitScale: %.1f ms reading %.2fM bytes/f from %s (%dx%d -> %dx%d nearest)",
+			d.BlitScaleMs, float64(d.BlitByteReads())/1e6, d.PixBacking, d.RenderW, d.RenderH, d.PanelW, d.PanelH), color.RGBA{R: 255, G: 138, B: 138, A: 255}},
+		{fmt.Sprintf("4. Present (%s): %.1f ms (%.1f MB panel copy+swap); Notch clip: %v %v",
+			d.DisplayName, d.PresentMs, float64(d.PanelW*d.PanelH*4)/(1024*1024), d.NotchClipHUD, d.NotchRect), color.RGBA{R: 185, G: 215, B: 255, A: 255}},
+		{"5. 1980s look: 3.4x nearest blocks + flat face normals (vertex normals unused) + 0x AA + 1px lines", color.RGBA{R: 250, G: 199, B: 64, A: 255}},
+		{fmt.Sprintf("6. DMA growth: %.2f MiB total (%d VM objs), +%.0f KiB/frame (SubmitCompute bump-allocs 7 pages/job)",
+			d.DMATotalMB, d.VMObjs, d.DMALeakKBPerFrame), color.RGBA{R: 255, G: 165, B: 110, A: 255}},
+	}
+	for i, ln := range lines {
+		face.String(pix, stride, bounds, cardX+10, cardY+8+i*23, ln.txt, font.Regular, ln.col)
 	}
 }
 
@@ -488,11 +599,29 @@ func (r *Renderer) setPixel(pix []byte, stride, x, y int, z float32, c color.RGB
 		return
 	}
 	r.zbuf[idx] = z
+	r.pixWrites++
 	off := y*stride + x*4
 	pix[off+0] = c.B
 	pix[off+1] = c.G
 	pix[off+2] = c.R
 	pix[off+3] = 0xff
+}
+
+func (r *Renderer) fillRectSolid(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA) {
+	x1 := min(r.w, x0+rw)
+	y1 := min(r.h, y0+rh)
+	x0 = max(0, x0)
+	y0 = max(0, y0)
+	for y := y0; y < y1; y++ {
+		base := y * stride
+		for x := x0; x < x1; x++ {
+			off := base + x*4
+			pix[off+0] = c.B
+			pix[off+1] = c.G
+			pix[off+2] = c.R
+			pix[off+3] = 0xff
+		}
+	}
 }
 
 func (r *Renderer) fillRectAlpha(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA) {

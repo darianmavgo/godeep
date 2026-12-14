@@ -103,6 +103,18 @@ func (k *KernelAlloc) Alloc(c Class, size int) (*Object, error) {
 	return &Object{VA: va, Buf: b, Class: c}, nil
 }
 
+// TotalUsed returns the total DMA bytes currently allocated across all kernel
+// GPU classes (KernelAlloc is bump-only, so this grows monotonically per job).
+func (k *KernelAlloc) TotalUsed() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	total := 0
+	for c := range numClasses {
+		total += k.used[c]
+	}
+	return total
+}
+
 // Used reports the bytes allocated per class, for lsdev.
 func (k *KernelAlloc) Used() string {
 	k.mu.Lock()

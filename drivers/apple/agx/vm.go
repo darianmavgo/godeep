@@ -143,6 +143,18 @@ func (m *VMManager) releaseSlot(slot int) {
 // Slot returns the VM's UAT context slot (1..63).
 func (v *VM) Slot() int { return v.slot }
 
+// Stats returns the total DMA bytes and object count currently mapped in this VM.
+func (v *VM) Stats() (bytes int, objects int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, o := range v.objs {
+		if o != nil && o.Buf != nil {
+			bytes += len(o.Buf.Bytes)
+		}
+	}
+	return bytes, len(v.objs)
+}
+
 // ShaderBase returns the 4 GiB-aligned USC executable base address for this VM.
 func (v *VM) ShaderBase() uint64 { return UserShaderBase }
 

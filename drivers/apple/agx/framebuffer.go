@@ -76,6 +76,18 @@ func (fb *FrameBuffer) Bytes() []byte {
 	return fb.obj.Bytes()[:fb.size]
 }
 
+// DiagStats returns live DMA diagnostics for this framebuffer's user VM and
+// the GPU's bump-only kernel allocator.
+func (fb *FrameBuffer) DiagStats() (vmBytes, vmObjs, kernBytes int) {
+	if fb.vm != nil {
+		vmBytes, vmObjs = fb.vm.Stats()
+	}
+	if fb.g != nil {
+		kernBytes = fb.g.KernelAllocBytes()
+	}
+	return vmBytes, vmObjs, kernBytes
+}
+
 // Close releases the underlying user GPU VM and its mapped pixel buffer.
 func (fb *FrameBuffer) Close(ctx context.Context) error {
 	if fb.vm == nil {
