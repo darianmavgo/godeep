@@ -60,21 +60,6 @@ var (
 // installStdlib unpacks the embedded GOROOT into /goroot: the sources of
 // testing and every package it imports (src/...), and the assembler's
 // headers (pkg/include). The rest of GOROOT is still absent.
-func needsStdlib(args []string) bool {
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			continue
-		}
-		switch a {
-		case "test", "build", "run", "list", "vet", "fmt", "doc", "install", "generate":
-			return true
-		default:
-			return false
-		}
-	}
-	return false
-}
-
 func installStdlib() error {
 	stdlibMu.Lock()
 	defer stdlibMu.Unlock()

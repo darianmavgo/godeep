@@ -41,6 +41,7 @@ func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	initGPUHandoff(bus, read32, pl, f)
 	initSIOHandoff(pl, f, top)
 	initISPHandoff(bus, pl, f, top)
+	initSEPManifests(pl, f)
 }
 
 func lockDisp0DART(bus mmio.Regs64, tree *adt.Node) {
@@ -312,4 +313,35 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	f.ISP.HeapIOVA = heapIOVA
 	f.ISP.HeapSize = heapSize
 	say("isp: heap %#x..%#x (%#x @ %#x)\n", heapIOVA, heapTop, heapSize, heapPhys)
+}
+
+// initSEPManifests copies the SEP local-policy (lpol) and iBoot (ibot)
+// manifests from physical memory referenced by /chosen/boot-object-manifests
+// (m1n1 dt_set_sep).
+func initSEPManifests(pl *platform, f *kboot.Facts) {
+	man := pl.tree.Find("/chosen/boot-object-manifests")
+	if man == nil {
+		return
+	}
+	const maxManifest = 256 << 10
+	readManifest := func(prop string) []byte {
+		u := adtx.U64s(man, prop)
+		if len(u) < 2 || u[0] == 0 || u[1] == 0 || u[1] > maxManifest {
+			return nil
+		}
+		if u[0] < goboot.DRAM_BASE || u[0]+u[1] < u[0] || u[0]+u[1] > pl.ramEnd {
+			return nil
+		}
+		for _, c := range pl.carveouts {
+			if u[0] < c.Base+c.Size && u[0]+u[1] > c.Base {
+				return nil
+			}
+		}
+		return append([]byte(nil), goboot.Phys(u[0], u[1])...)
+	}
+	f.SEP.LocalPolicy = readManifest("lpol")
+	f.SEP.IBootManifest = readManifest("ibot")
+	if len(f.SEP.LocalPolicy) > 0 || len(f.SEP.IBootManifest) > 0 {
+		say("sep: manifests lpol=%d ibot=%d bytes\n", len(f.SEP.LocalPolicy), len(f.SEP.IBootManifest))
+	}
 }

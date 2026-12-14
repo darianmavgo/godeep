@@ -75,6 +75,17 @@ func (a vec3f) norm() vec3f {
 	return vec3f{a.x * inv, a.y * inv, a.z * inv}
 }
 
+// fastInvSqrt32 computes 1/sqrt(x) in float32 using one Newton-Raphson step.
+// For nearly-unit interpolated normals (x in [0.5, 1.5]), relative error is
+// < 0.0017 (< 0.4/255 in 8-bit RGB), avoiding float64 FSQRTD/FDIVD stalls.
+func fastInvSqrt32(x float32) float32 {
+	xhalf := 0.5 * x
+	i := math.Float32bits(x)
+	i = 0x5f375a86 - (i >> 1)
+	y := math.Float32frombits(i)
+	return y * (1.5 - xhalf*y*y)
+}
+
 type mat4 [16]float64 // column-major
 
 func mat4Mul(a, b mat4) mat4 {
@@ -132,8 +143,61 @@ type HUD struct {
 	Diag         FrameDiag
 }
 
-// Renderer holds reusable Z-buffer, precomputed atmospheric background, and
-// smooth-shaded 3D showcase geometry.
+const maxRenderStrips = 32
+
+type screenLine struct {
+	steep     bool
+	ix0, ix1  int
+	yStart    float32
+	zStart    float32
+	gradY     float32
+	gradZ     float32
+	r, g, b   int
+	baseAlpha int
+}
+
+type screenPhongTri struct {
+	minX, maxX int
+	minY, maxY int
+	w0Row      float32
+	w1Row      float32
+	dw0x, dw0y float32
+	dw1x, dw1y float32
+	zRow       float32
+	dzdx, dzdy float32
+	nxRow      float32
+	dnxx, dnxy float32
+	nyRow      float32
+	dnyx, dnyy float32
+	nzRow      float32
+	dnzx, dnzy float32
+	baseR      float32
+	baseG      float32
+	baseB      float32
+}
+
+type screenFlatTri struct {
+	minX, maxX int
+	minY, maxY int
+	w0Row      float32
+	w1Row      float32
+	dw0x, dw0y float32
+	dw1x, dw1y float32
+	zRow       float32
+	dzdx, dzdy float32
+	packed     uint32
+}
+
+type screenGlow struct {
+	cx, cy  int
+	z       float32
+	r, g, b int
+}
+
+// Renderer holds reusable Z-buffer, precomputed atmospheric background,
+// smooth-shaded 3D showcase geometry, and per-strip tile bins so all CPU cores
+// rasterize disjoint horizontal strips in L2 cache with zero per-frame heap
+// allocations.
 type Renderer struct {
 	w, h      int
 	zbuf      []float32
@@ -143,6 +207,21 @@ type Renderer struct {
 	knot      []knotTri
 	parts     []particleSeed
 	pixWrites int
+
+	// Strip binning layout (disjoint horizontal bands [stripY0[s], stripY1[s])).
+	numStrips int
+	stripY0   [maxRenderStrips]int
+	stripY1   [maxRenderStrips]int
+
+	// Reusable per-frame projected primitive lists and strip bins.
+	lines     []screenLine
+	phongTris []screenPhongTri
+	flatTris  []screenFlatTri
+	glows     []screenGlow
+	lineBins  [maxRenderStrips][]uint32
+	phongBins [maxRenderStrips][]uint32
+	flatBins  [maxRenderStrips][]uint32
+	glowBins  [maxRenderStrips][]uint32
 }
 
 type knotTri struct {
@@ -158,12 +237,22 @@ type particleSeed struct {
 // NewRenderer allocates a reusable Z-buffered renderer for W×H frames.
 func NewRenderer(w, h int) *Renderer {
 	n := w * h
+	ns := min(maxRenderStrips, max(1, h))
 	r := &Renderer{
-		w:      w,
-		h:      h,
-		zbuf:   make([]float32, n),
-		zClear: make([]float32, n),
-		bgBuf:  make([]byte, n*4),
+		w:         w,
+		h:         h,
+		zbuf:      make([]float32, n),
+		zClear:    make([]float32, n),
+		bgBuf:     make([]byte, n*4),
+		numStrips: ns,
+		lines:     make([]screenLine, 0, 512),
+		phongTris: make([]screenPhongTri, 0, 2048),
+		flatTris:  make([]screenFlatTri, 0, 512),
+		glows:     make([]screenGlow, 0, 700),
+	}
+	for s := 0; s < ns; s++ {
+		r.stripY0[s] = s * h / ns
+		r.stripY1[s] = (s + 1) * h / ns
 	}
 	for i := range r.zClear {
 		r.zClear[i] = 1e9
@@ -173,6 +262,34 @@ func NewRenderer(w, h int) *Renderer {
 	r.buildTorusKnot(84, 16)
 	r.buildParticles(640)
 	return r
+}
+
+func (r *Renderer) stripRange(yMin, yMax int) (int, int) {
+	if yMin < 0 {
+		yMin = 0
+	}
+	if yMax >= r.h {
+		yMax = r.h - 1
+	}
+	if yMin > yMax {
+		return 1, 0
+	}
+	ns := r.numStrips
+	s0 := (yMin * ns) / r.h
+	for s0 > 0 && yMin < r.stripY0[s0] {
+		s0--
+	}
+	for s0+1 < ns && yMin >= r.stripY1[s0] {
+		s0++
+	}
+	s1 := (yMax * ns) / r.h
+	for s1 > s0 && yMax < r.stripY0[s1] {
+		s1--
+	}
+	for s1+1 < ns && yMax >= r.stripY1[s1] {
+		s1++
+	}
+	return s0, s1
 }
 
 // buildBackground precomputes a smooth deep Tokyo Night space backdrop with a
@@ -279,28 +396,27 @@ func (r *Renderer) RenderFrame(pix []byte, stride int, m *Model, cam Camera, tSe
 }
 
 // RenderFrameWithStats renders one frame with per-pixel Phong shading,
-// anti-aliased 3D lines, glowing particles, and notch-safe HUD, returning
-// exact per-sub-phase timings and primitive counts.
+// anti-aliased 3D lines, glowing particles, and notch-safe HUD across all CPU
+// cores via L2-cache-hot binned horizontal strips, returning exact
+// per-sub-phase timings and primitive counts.
 func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Camera, tSec float64, hud HUD, face *font.Face, clearBg bool) RenderStats {
 	var stats RenderStats
 	if len(pix) < r.h*stride {
 		return stats
 	}
-	r.pixWrites = 0
 	tFrame := time.Now()
-	tPhase := tFrame
-	if clearBg {
-		if stride == r.w*4 {
-			copy(pix[:len(r.bgBuf)], r.bgBuf)
-		} else {
-			for y := 0; y < r.h; y++ {
-				copy(pix[y*stride:y*stride+r.w*4], r.bgBuf[y*r.w*4:(y+1)*r.w*4])
-			}
-		}
+
+	// Reset reusable per-frame primitive buffers and strip bins (zero allocs).
+	r.lines = r.lines[:0]
+	r.phongTris = r.phongTris[:0]
+	r.flatTris = r.flatTris[:0]
+	r.glows = r.glows[:0]
+	for s := 0; s < r.numStrips; s++ {
+		r.lineBins[s] = r.lineBins[s][:0]
+		r.phongBins[s] = r.phongBins[s][:0]
+		r.flatBins[s] = r.flatBins[s][:0]
+		r.glowBins[s] = r.glowBins[s][:0]
 	}
-	copy(r.zbuf, r.zClear)
-	stats.ClearZMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
-	tPhase = time.Now()
 
 	yawR := cam.YawDeg * math.Pi / 180.0
 	pitchR := cam.PitchDeg * math.Pi / 180.0
@@ -314,13 +430,14 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 	view := mat4LookAt(eye, cam.Target, Vec3{0, 0, 1})
 	vp := mat4Mul(proj, view)
 
-	// 1. Anti-aliased floor grid (Z=0), outer cube, XYZ axes, verified frontier box
+	// --- Stage A: Project, cull, and bin all 3D primitives into 32 horizontal strips ---
+	// 1. Floor grid (Z=0), outer cube, XYZ axes, verified frontier box, Bézier edges.
 	gridCol := color.RGBA{R: 54, G: 72, B: 112, A: 185}
 	cubeCol := color.RGBA{R: 78, G: 98, B: 146, A: 205}
 	for i := 0; i <= 100; i += 20 {
 		fi := float64(i)
-		r.drawLineAA3D(pix, stride, vp, Vec3{fi, 0, 0}, Vec3{fi, 100, 0}, gridCol)
-		r.drawLineAA3D(pix, stride, vp, Vec3{0, fi, 0}, Vec3{100, fi, 0}, gridCol)
+		r.binLineAA3D(vp, Vec3{fi, 0, 0}, Vec3{fi, 100, 0}, gridCol)
+		r.binLineAA3D(vp, Vec3{0, fi, 0}, Vec3{100, fi, 0}, gridCol)
 	}
 	cube := [][2]Vec3{
 		{{0, 0, 100}, {100, 0, 100}}, {{100, 0, 100}, {100, 100, 100}},
@@ -329,14 +446,13 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 		{{0, 100, 0}, {0, 100, 100}},
 	}
 	for _, seg := range cube {
-		r.drawLineAA3D(pix, stride, vp, seg[0], seg[1], cubeCol)
+		r.binLineAA3D(vp, seg[0], seg[1], cubeCol)
 	}
-	r.drawLineAA3D(pix, stride, vp, Vec3{0, 0, 0}, Vec3{106, 0, 0}, color.RGBA{R: 48, G: 208, B: 255, A: 255})
-	r.drawLineAA3D(pix, stride, vp, Vec3{0, 0, 0}, Vec3{0, 106, 0}, color.RGBA{R: 186, G: 130, B: 255, A: 255})
-	r.drawLineAA3D(pix, stride, vp, Vec3{0, 0, 0}, Vec3{0, 0, 106}, color.RGBA{R: 68, G: 235, B: 158, A: 255})
-	r.drawLineAA3D(pix, stride, vp, Vec3{0, -14, 0}, Vec3{100, -14, 0}, color.RGBA{R: 250, G: 92, B: 108, A: 240})
+	r.binLineAA3D(vp, Vec3{0, 0, 0}, Vec3{106, 0, 0}, color.RGBA{R: 48, G: 208, B: 255, A: 255})
+	r.binLineAA3D(vp, Vec3{0, 0, 0}, Vec3{0, 106, 0}, color.RGBA{R: 186, G: 130, B: 255, A: 255})
+	r.binLineAA3D(vp, Vec3{0, 0, 0}, Vec3{0, 0, 106}, color.RGBA{R: 68, G: 235, B: 158, A: 255})
+	r.binLineAA3D(vp, Vec3{0, -14, 0}, Vec3{100, -14, 0}, color.RGBA{R: 250, G: 92, B: 108, A: 240})
 
-	// Verified Frontier wireframe
 	if m.FrontierX > 0 && m.FrontierY > 0 && m.FrontierZ > 0 {
 		fx, fy, fz := m.FrontierX, m.FrontierY, m.FrontierZ
 		fc := color.RGBA{R: 64, G: 228, B: 152, A: 230}
@@ -346,11 +462,10 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 			{{0, 0, 0}, {0, 0, fz}}, {{fx, 0, 0}, {fx, 0, fz}}, {{fx, fy, 0}, {fx, fy, fz}}, {{0, fy, 0}, {0, fy, fz}},
 		}
 		for _, seg := range fbox {
-			r.drawLineAA3D(pix, stride, vp, seg[0], seg[1], fc)
+			r.binLineAA3D(vp, seg[0], seg[1], fc)
 		}
 	}
 
-	// 2. Smooth anti-aliased 3D Bézier dependency & progression edges
 	for _, e := range m.Edges {
 		if e.Relation != "progression" && !(e.FromAxis == "Z" && e.ToAxis == "Z") {
 			continue
@@ -369,7 +484,7 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 			t := float64(i) / float64(segs)
 			u := 1 - t
 			cur := p0.Scale(u * u).Add(p1.Scale(2 * u * t)).Add(p2.Scale(t * t))
-			r.drawLineAA3D(pix, stride, vp, prev, cur, c)
+			r.binLineAA3D(vp, prev, cur, c)
 			stats.LinesDrawn++
 			prev = cur
 		}
@@ -378,10 +493,11 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 	if m.FrontierX > 0 && m.FrontierY > 0 && m.FrontierZ > 0 {
 		stats.LinesDrawn += 12
 	}
-	stats.WireframeMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
-	tPhase = time.Now()
 
-	// 3. Smooth Per-Pixel Phong + Iridescent Fresnel 3D Torus-Knot Core + soft-glow particles
+	// 2. Per-Pixel Phong + Iridescent Fresnel 3D Torus-Knot + 640 soft-glow particles.
+	l1 := vec3f{0.55, 0.45, 0.85}.norm()
+	l2 := vec3f{-0.75, 0.65, 0.25}.norm()
+	var vDir, h1, h2 vec3f
 	if hud.ShowTorus {
 		center := Vec3{
 			X: math.Max(32, m.FrontierX*0.52),
@@ -390,32 +506,31 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 		}
 		rx, ry, rz := tSec*0.65, tSec*0.42, tSec*0.52
 		rot := makeRotXYZ(rx, ry, rz)
-		l1 := vec3f{0.55, 0.45, 0.85}.norm()
-		l2 := vec3f{-0.75, 0.65, 0.25}.norm()
 		viewCenter := eye.Sub(center).Norm()
-		vDir := vec3f{float32(viewCenter.X), float32(viewCenter.Y), float32(viewCenter.Z)}
-		h1 := vec3f{l1.x + vDir.x, l1.y + vDir.y, l1.z + vDir.z}.norm()
-		h2 := vec3f{l2.x + vDir.x, l2.y + vDir.y, l2.z + vDir.z}.norm()
+		vDir = vec3f{float32(viewCenter.X), float32(viewCenter.Y), float32(viewCenter.Z)}
+		h1 = vec3f{l1.x + vDir.x, l1.y + vDir.y, l1.z + vDir.z}.norm()
+		h2 = vec3f{l2.x + vDir.x, l2.y + vDir.y, l2.z + vDir.z}.norm()
 		tPhase32 := float32(tSec * 0.85)
 
-		for _, tri := range r.knot {
+		for i := range r.knot {
+			tri := &r.knot[i]
 			stats.TrisSubmitted++
 			a := rot.apply(tri.a).Add(center)
 			b := rot.apply(tri.b).Add(center)
 			c := rot.apply(tri.c).Add(center)
 			fn := b.Sub(a).Cross(c.Sub(a))
 			if fn.Dot(eye.Sub(a)) < -0.05 {
-				continue // backface cull
+				continue
 			}
 			stats.TrisDrawn++
 			na := rot.applyf(tri.na)
 			nb := rot.applyf(tri.nb)
 			nc := rot.applyf(tri.nc)
-			r.drawTriPhong3D(pix, stride, vp, a, b, c, na, nb, nc, tri.ua, tri.ub, tri.uc, l1, l2, vDir, h1, h2, tPhase32)
+			r.binTriPhong3D(vp, a, b, c, na, nb, nc, tri.ua, tri.ub, tri.uc, tPhase32)
 		}
 
-		// Orbiting 3D soft-glow particles
-		for _, pt := range r.parts {
+		for i := range r.parts {
+			pt := &r.parts[i]
 			ang := pt.ang + tSec*(0.22+pt.spd*0.36)
 			rad := 26.0 + pt.rad*50.0 + 5.0*math.Sin(tSec*1.3+pt.ang*3.0)
 			elev := 48.0 + 34.0*math.Sin(pt.ang*2.0+tSec*0.5+pt.rad*5.0)
@@ -428,26 +543,21 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 			if ix < 2 || iy < 2 || ix >= r.w-2 || iy >= r.h-2 {
 				continue
 			}
-			fz := float32(sz)
-			if fz > r.zbuf[iy*r.w+ix] {
-				continue
-			}
 			col := color.RGBA{R: 58, G: 218, B: 255, A: 255}
 			if pt.hue > 0.66 {
 				col = color.RGBA{R: 200, G: 140, B: 255, A: 255}
 			} else if pt.hue > 0.33 {
 				col = color.RGBA{R: 72, G: 242, B: 168, A: 255}
 			}
-			r.drawGlowParticle(pix, stride, ix, iy, fz, col)
+			r.binGlowParticle(ix, iy, float32(sz), col)
 		}
 	}
-	stats.TorusMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
-	tPhase = time.Now()
 
-	// 4. Shaded 3D milestone crystal gems from SQLite v_opengl_nodes
+	// 3. Shaded 3D milestone crystal gems from SQLite v_opengl_nodes.
 	light := Vec3{0.45, 0.55, 0.85}.Norm()
 	light2 := Vec3{-0.65, -0.35, 0.45}.Norm()
-	for _, n := range m.Nodes {
+	for i := range m.Nodes {
+		n := &m.Nodes[i]
 		sz := 1.85
 		if n.Axis == "XYZ" {
 			sz = 3.0
@@ -477,19 +587,17 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 				B: clampByte(float64(n.Color.B)*diff + sp*255),
 				A: 255,
 			}
-			r.drawTriFast3D(pix, stride, vp, a, b, c, col)
+			r.binTriFast3D(vp, a, b, c, col)
 		}
-		// Subtle highlight aura around the AGX milestone and XYZ apex
 		if n.ID == "z15_agx_gpu" || n.Axis == "XYZ" {
 			if sx, sy, szp, ok := projectPt(vp, orig, r.w, r.h); ok && szp >= 0 && szp <= 1 {
-				r.drawGlowParticle(pix, stride, int(sx), int(sy), float32(szp), n.Color)
+				r.binGlowParticle(int(sx), int(sy), float32(szp), n.Color)
 			}
 		}
 	}
-	stats.NodesMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
-	tPhase = time.Now()
 
-	// 5. Notch-safe glassmorphic HUD overlay & live AGX compute wave strip
+	// Precompute HUD vertical geometry so Stage B strip workers can composite
+	// HUD background rectangles and the live AGX strip while rows stay hot in L2.
 	topY := hud.TopInset
 	if topY < 0 {
 		topY = 0
@@ -503,27 +611,114 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 		if topY+stripH > r.h {
 			stripH = max(0, r.h-topY)
 		}
-		for y := 0; y < stripH; y++ {
-			srcOff := y * r.w * 4
-			if srcOff+r.w*4 > len(hud.AGXStrip) {
-				break
-			}
-			copy(pix[(topY+y)*stride:(topY+y)*stride+r.w*4], hud.AGXStrip[srcOff:srcOff+r.w*4])
-		}
 	}
+	bannerY := topY + stripH
+	const bannerH = 56
+	const diagBarH = 44
+	diagBarY := r.h - 30 - diagBarH
+	diagCardTopY := bannerY + bannerH + 8
+	diagCardW := min(r.w-32, 720)
+	const diagCardH = 178
 
+	// --- Stage B: Single-pass L2-cache-hot parallel strip rasterization ---
+	// Each worker claims disjoint horizontal strips via atomic counter and runs:
+	// Clear+Z -> Wu AA lines -> Phong Torus -> Milestone Gems -> Glow Particles
+	// completely in L2 cache with zero locks and zero cross-strip races.
+	type workerStats struct {
+		nsClear, nsWire, nsTorus, nsNodes int64
+		writes                            int
+		_                                 [24]byte // pad to 64-byte cache line
+	}
+	var wstats [maxPoolWorkers]workerStats
+	globalPool.run(r.numStrips, func(wid, s int) {
+		sy0, sy1 := r.stripY0[s], r.stripY1[s]
+		ws := &wstats[wid]
+		localWrites := 0
+
+		t0 := time.Now()
+		if clearBg {
+			if stride == r.w*4 {
+				copy(pix[sy0*stride:sy1*stride], r.bgBuf[sy0*stride:sy1*stride])
+			} else {
+				rowB := r.w * 4
+				for y := sy0; y < sy1; y++ {
+					copy(pix[y*stride:y*stride+rowB], r.bgBuf[y*rowB:(y+1)*rowB])
+				}
+			}
+		}
+		copy(r.zbuf[sy0*r.w:sy1*r.w], r.zClear[sy0*r.w:sy1*r.w])
+		t1 := time.Now()
+
+		for _, idx := range r.lineBins[s] {
+			localWrites += r.rasterLineStrip(pix, stride, &r.lines[idx], sy0, sy1)
+		}
+		t2 := time.Now()
+
+		for _, idx := range r.phongBins[s] {
+			localWrites += r.rasterPhongStrip(pix, stride, &r.phongTris[idx], sy0, sy1, l1, l2, vDir, h1, h2)
+		}
+		t3 := time.Now()
+
+		for _, idx := range r.flatBins[s] {
+			localWrites += r.rasterFlatStrip(pix, stride, &r.flatTris[idx], sy0, sy1)
+		}
+		for _, idx := range r.glowBins[s] {
+			localWrites += r.rasterGlowStrip(pix, stride, &r.glows[idx], sy0, sy1)
+		}
+		t4 := time.Now()
+
+		// Composite strip-clipped HUD background bands & live AGX strip while
+		// this strip's rows are still hot in L2 cache.
+		if stripH > 0 {
+			r.copyAGXStripBand(pix, stride, hud.AGXStrip, topY, stripH, sy0, sy1)
+		}
+		if face != nil {
+			if topY > 0 {
+				r.fillRectSolidBand(pix, stride, 0, 0, r.w, topY, color.RGBA{R: 6, G: 8, B: 14, A: 255}, sy0, sy1)
+			}
+			r.fillRectAlphaBand(pix, stride, 0, bannerY, r.w, bannerH, color.RGBA{R: 10, G: 14, B: 24, A: 218}, sy0, sy1)
+			r.fillRectSolidBand(pix, stride, 0, bannerY+bannerH, r.w, 1, color.RGBA{R: 41, G: 199, B: 245, A: 255}, sy0, sy1)
+			r.fillRectAlphaBand(pix, stride, 0, r.h-30, r.w, 30, color.RGBA{R: 10, G: 14, B: 24, A: 224}, sy0, sy1)
+			if hud.Diag.ShowBar && diagBarY >= diagCardTopY {
+				r.fillRectSolidBand(pix, stride, 0, diagBarY, r.w, diagBarH, color.RGBA{R: 14, G: 16, B: 28, A: 255}, sy0, sy1)
+				r.fillRectSolidBand(pix, stride, 0, diagBarY, r.w, 1, color.RGBA{R: 52, G: 68, B: 102, A: 255}, sy0, sy1)
+				if hud.Diag.Verbose && diagCardTopY+diagCardH < diagBarY {
+					r.fillRectSolidBand(pix, stride, 16, diagCardTopY, diagCardW, diagCardH, color.RGBA{R: 14, G: 18, B: 32, A: 255}, sy0, sy1)
+					r.fillRectSolidBand(pix, stride, 16, diagCardTopY, diagCardW, 1, color.RGBA{R: 58, G: 214, B: 255, A: 255}, sy0, sy1)
+				}
+			}
+		}
+
+		ws.nsClear += t1.Sub(t0).Nanoseconds()
+		ws.nsWire += t2.Sub(t1).Nanoseconds()
+		ws.nsTorus += t3.Sub(t2).Nanoseconds()
+		ws.nsNodes += t4.Sub(t3).Nanoseconds()
+		ws.writes += localWrites
+	})
+
+	sceneWallMs := float64(time.Since(tFrame).Microseconds()) / 1000.0
+	var cNs, wNs, tNs, nNs float64
+	totalWrites := 0
+	for i := range wstats {
+		cNs += float64(wstats[i].nsClear)
+		wNs += float64(wstats[i].nsWire)
+		tNs += float64(wstats[i].nsTorus)
+		nNs += float64(wstats[i].nsNodes)
+		totalWrites += wstats[i].writes
+	}
+	sumNs := cNs + wNs + tNs + nNs
+	if sumNs > 0 {
+		stats.ClearZMs = sceneWallMs * (cNs / sumNs)
+		stats.WireframeMs = sceneWallMs * (wNs / sumNs)
+		stats.TorusMs = sceneWallMs * (tNs / sumNs)
+		stats.NodesMs = sceneWallMs * (nNs / sumNs)
+	}
+	r.pixWrites = totalWrites
+
+	// --- Stage C: HUD typography & 3D axis labels ---
+	tHUD := time.Now()
 	if face != nil {
 		bounds := image.Rect(0, 0, r.w, r.h)
-		bannerY := topY + stripH
-		bannerH := 56
-		// Dark notch clearance header if TopInset > 0
-		if topY > 0 {
-			r.fillRectSolid(pix, stride, 0, 0, r.w, topY, color.RGBA{R: 6, G: 8, B: 14, A: 255})
-		}
-		// Translucent glass banner at top + 1px cyan accent rule
-		r.fillRectAlpha(pix, stride, 0, bannerY, r.w, bannerH, color.RGBA{R: 10, G: 14, B: 24, A: 218})
-		r.fillRectSolid(pix, stride, 0, bannerY+bannerH, r.w, 1, color.RGBA{R: 41, G: 199, B: 245, A: 255})
-		r.fillRectAlpha(pix, stride, 0, r.h-30, r.w, 30, color.RGBA{R: 10, G: 14, B: 24, A: 224})
 
 		title := fmt.Sprintf("GoDeep 3D Capability Graph (SQLite: %d nodes, %d edges)  |  Cam: %s  |  %.1f FPS",
 			hud.NodeCount, hud.EdgeCount, hud.Preset, hud.FPS)
@@ -532,7 +727,7 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 		var gpuLine string
 		gpuCol := color.RGBA{R: 68, G: 235, B: 158, A: 255}
 		if hud.AGXActive {
-			gpuLine = fmt.Sprintf("AGX G13S live wave strip: %.2f ms (stamp %#x)  |  3D: %s (Phong + AA)",
+			gpuLine = fmt.Sprintf("AGX G13S async wave strip: %.2f ms (stamp %#x)  |  3D: %s (Phong + AA)",
 				hud.AGXElapsed, hud.AGXStamp, hud.Backend)
 		} else {
 			gpuLine = fmt.Sprintf("Renderer: %s (Per-pixel Phong + Wu AA)  |  Torus Showcase: %v", hud.Backend, hud.ShowTorus)
@@ -544,10 +739,9 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 		face.String(pix, stride, bounds, 16, r.h-22, footer, font.Regular, color.RGBA{R: 158, G: 170, B: 204, A: 255})
 
 		if hud.Diag.ShowBar {
-			r.drawDiagHUD(pix, stride, bounds, face, hud.Diag, bannerY+bannerH+8)
+			r.drawDiagHUDText(pix, stride, bounds, face, hud.Diag, diagCardTopY)
 		}
 
-		// Label the 3 axes + AGX GPU milestone
 		labels := []struct {
 			p   Vec3
 			txt string
@@ -574,13 +768,13 @@ func (r *Renderer) RenderFrameWithStats(pix []byte, stride int, m *Model, cam Ca
 			}
 		}
 	}
-	stats.HUDMs = float64(time.Since(tPhase).Microseconds()) / 1000.0
+	stats.HUDMs = float64(time.Since(tHUD).Microseconds()) / 1000.0
 	stats.TotalMs = float64(time.Since(tFrame).Microseconds()) / 1000.0
 	stats.PixelsWritten = r.pixWrites
 	return stats
 }
 
-func (r *Renderer) drawDiagHUD(pix []byte, stride int, bounds image.Rectangle, face *font.Face, d FrameDiag, cardTopY int) {
+func (r *Renderer) drawDiagHUDText(pix []byte, stride int, bounds image.Rectangle, face *font.Face, d FrameDiag, cardTopY int) {
 	sx, sy := d.ScaleFactors()
 	bName, bMs, bPct := d.DominantBottleneck()
 	gpuPct := 0.0
@@ -588,19 +782,17 @@ func (r *Renderer) drawDiagHUD(pix []byte, stride int, bounds image.Rectangle, f
 		gpuPct = d.AGXClearMs / d.FrameTotalMs * 100.0
 	}
 
-	barH := 44
+	const barH = 44
 	barY := r.h - 30 - barH
 	if barY < cardTopY {
 		return
 	}
-	r.fillRectSolid(pix, stride, 0, barY, r.w, barH, color.RGBA{R: 14, G: 16, B: 28, A: 255})
-	r.fillRectSolid(pix, stride, 0, barY, r.w, 1, color.RGBA{R: 52, G: 68, B: 102, A: 255})
 
 	statusCol := color.RGBA{R: 68, G: 235, B: 158, A: 255}
-	if d.FrameTotalMs > 50 {
+	if d.FrameTotalMs > 16.7 {
 		statusCol = color.RGBA{R: 255, G: 199, B: 64, A: 255}
 	}
-	if d.FrameTotalMs > 150 {
+	if d.FrameTotalMs > 50 {
 		statusCol = color.RGBA{R: 255, G: 108, B: 108, A: 255}
 	}
 	line1 := fmt.Sprintf("DIAG Frame %.1fms = AGX %.1fms (%.1f%%) | CPU-3D %.1fms | Blit %.1fms | Present %.1fms  [TOP: %s %.1fms %.0f%%]",
@@ -618,7 +810,7 @@ func (r *Renderer) drawDiagHUD(pix []byte, stride int, bounds image.Rectangle, f
 	if d.DMATotalMB > 0 || d.DMALeakKBPerFrame > 0 {
 		dmaNote = fmt.Sprintf(" | DMA +%.1fK/f (%.2fM)", d.DMALeakKBPerFrame, d.DMATotalMB)
 	}
-	line2 := fmt.Sprintf("PIPE: %dx%d->%dx%d (%.2fx, Phong+WuAA+Glow) | %s%s",
+	line2 := fmt.Sprintf("PIPE: %dx%d->%dx%d (%.2fx, Multi-Core Phong+WuAA+Glow) | %s%s",
 		d.RenderW, d.RenderH, d.PanelW, d.PanelH, (sx+sy)*0.5, memNote, dmaNote)
 	face.String(pix, stride, bounds, 16, barY+24, line2, font.Regular, color.RGBA{R: 205, G: 216, B: 242, A: 255})
 
@@ -626,26 +818,25 @@ func (r *Renderer) drawDiagHUD(pix []byte, stride int, bounds image.Rectangle, f
 		return
 	}
 
-	cardX, cardY, cardW, cardH := 16, cardTopY, min(r.w-32, 720), 178
+	const cardX, cardH = 16, 178
+	cardY := cardTopY
 	if cardY+cardH >= barY {
 		return
 	}
-	r.fillRectSolid(pix, stride, cardX, cardY, cardW, cardH, color.RGBA{R: 14, G: 18, B: 32, A: 255})
-	r.fillRectSolid(pix, stride, cardX, cardY, cardW, 1, color.RGBA{R: 58, G: 214, B: 255, A: 255})
 	lines := []struct {
 		txt string
 		col color.RGBA
 	}{
 		{"LIVE PIPELINE DIAGNOSTICS ([I] to hide):", color.RGBA{R: 255, G: 205, B: 74, A: 255}},
-		{fmt.Sprintf("1. AGX GPU role: ShaderSeq32 wave strip (%.2f ms); Stage 5 3D tiler unbuilt -> 3D on CPU", d.AGXClearMs), color.RGBA{R: 238, G: 244, B: 255, A: 255}},
-		{fmt.Sprintf("2. CPU-3D sub-phases: bg+z %.1f | wireAA %.1f | phongTorus %.1f | nodes %.1f | hud %.1f ms (%d tris, %d px)",
+		{fmt.Sprintf("1. AGX GPU role: async ShaderSeq32 wave strip (%.2f ms wait); Stage 5 3D tiler next", d.AGXClearMs), color.RGBA{R: 238, G: 244, B: 255, A: 255}},
+		{fmt.Sprintf("2. CPU-3D sub-phases: bg+z %.2f | wireAA %.2f | phongTorus %.2f | nodes %.2f | hud %.2f ms (%d tris, %d px)",
 			d.LastRender.ClearZMs, d.LastRender.WireframeMs, d.LastRender.TorusMs, d.LastRender.NodesMs, d.LastRender.HUDMs,
 			d.LastRender.TrisDrawn, d.LastRender.PixelsWritten), color.RGBA{R: 185, G: 218, B: 255, A: 255}},
-		{fmt.Sprintf("3. Blit: %.1f ms (%dx%d -> %dx%d, %.2fx scale, pix=%s)",
+		{fmt.Sprintf("3. Blit: %.2f ms (%dx%d -> %dx%d, %.2fx scale, pix=%s)",
 			d.BlitScaleMs, d.RenderW, d.RenderH, d.PanelW, d.PanelH, (sx+sy)*0.5, d.PixBacking), color.RGBA{R: 68, G: 235, B: 158, A: 255}},
-		{fmt.Sprintf("4. Present (%s): %.1f ms (%.1f MB panel upload); Notch clip: %v %v",
-			d.DisplayName, d.PresentMs, float64(d.PanelW*d.PanelH*4)/(1024*1024), d.NotchClipHUD, d.NotchRect), color.RGBA{R: 185, G: 218, B: 255, A: 255}},
-		{"5. Visuals: Retina HiDPI + Per-pixel Phong iridescence + Wu AA lines + radial glow particles", color.RGBA{R: 255, G: 205, B: 74, A: 255}},
+		{fmt.Sprintf("4. Present (%s): %.2f ms (120Hz ProMotion + HW scale/async); Notch clip: %v %v",
+			d.DisplayName, d.PresentMs, d.NotchClipHUD, d.NotchRect), color.RGBA{R: 185, G: 218, B: 255, A: 255}},
+		{"5. Visuals: Retina HiDPI + Multi-Core Phong iridescence + Wu AA + radial glow particles", color.RGBA{R: 255, G: 205, B: 74, A: 255}},
 		{fmt.Sprintf("6. AGX DMA: %.2f MiB total (%d VM objs), growth +%.1f KiB/frame (reusable scratch slots)",
 			d.DMATotalMB, d.VMObjs, d.DMALeakKBPerFrame), color.RGBA{R: 185, G: 242, B: 195, A: 255}},
 	}
@@ -664,7 +855,6 @@ func makeRotXYZ(rx, ry, rz float64) rot3 {
 	cx, sx := math.Cos(rx), math.Sin(rx)
 	cy, sy := math.Cos(ry), math.Sin(ry)
 	cz, sz := math.Cos(rz), math.Sin(rz)
-	// Combine Rz * Ry * Rx once per frame instead of 6 trig calls per vertex.
 	return rot3{
 		m00: cz * cy,
 		m01: cz*sy*sx - sz*cx,
@@ -710,136 +900,12 @@ func projectPt(vp mat4, p Vec3, w, h int) (sx, sy, sz float64, ok bool) {
 	return sx, sy, sz, true
 }
 
-func (r *Renderer) blendPixelZ(pix []byte, stride, x, y int, z float32, c color.RGBA, alpha int) {
-	if x < 0 || y < 0 || x >= r.w || y >= r.h || alpha <= 0 {
-		return
-	}
-	idx := y*r.w + x
-	if z >= r.zbuf[idx] {
-		return
-	}
-	if alpha >= 250 {
-		r.zbuf[idx] = z
-		r.pixWrites++
-		off := y*stride + x*4
-		pix[off+0] = c.B
-		pix[off+1] = c.G
-		pix[off+2] = c.R
-		pix[off+3] = 0xff
-		return
-	}
-	if alpha >= 160 {
-		r.zbuf[idx] = z
-	}
-	r.pixWrites++
-	inv := 255 - alpha
-	off := y*stride + x*4
-	pix[off+0] = byte((int(c.B)*alpha + int(pix[off+0])*inv) >> 8)
-	pix[off+1] = byte((int(c.G)*alpha + int(pix[off+1])*inv) >> 8)
-	pix[off+2] = byte((int(c.R)*alpha + int(pix[off+2])*inv) >> 8)
-	pix[off+3] = 0xff
-}
-
-// drawGlowParticle draws a soft 3×3 additive-blended radial glow sprite.
-func (r *Renderer) drawGlowParticle(pix []byte, stride, cx, cy int, z float32, c color.RGBA) {
-	// Bright core (tinted slightly toward white for luminous sparkle).
-	coreR := min(255, int(c.R)+80)
-	coreG := min(255, int(c.G)+80)
-	coreB := min(255, int(c.B)+80)
-	addPix := func(x, y, gain int) {
-		if x < 0 || y < 0 || x >= r.w || y >= r.h {
-			return
-		}
-		if z > r.zbuf[y*r.w+x] {
-			return
-		}
-		off := y*stride + x*4
-		b := int(pix[off+0]) + (int(c.B)*gain)>>8
-		g := int(pix[off+1]) + (int(c.G)*gain)>>8
-		rr := int(pix[off+2]) + (int(c.R)*gain)>>8
-		if b > 255 {
-			b = 255
-		}
-		if g > 255 {
-			g = 255
-		}
-		if rr > 255 {
-			rr = 255
-		}
-		pix[off+0] = byte(b)
-		pix[off+1] = byte(g)
-		pix[off+2] = byte(rr)
-		pix[off+3] = 0xff
-		r.pixWrites++
-	}
-	// Core pixel
-	if cx >= 0 && cy >= 0 && cx < r.w && cy < r.h && z <= r.zbuf[cy*r.w+cx] {
-		off := cy*stride + cx*4
-		pix[off+0] = byte(coreB)
-		pix[off+1] = byte(coreG)
-		pix[off+2] = byte(coreR)
-		pix[off+3] = 0xff
-		r.pixWrites++
-	}
-	// Soft cross + diagonal halo
-	addPix(cx-1, cy, 128)
-	addPix(cx+1, cy, 128)
-	addPix(cx, cy-1, 128)
-	addPix(cx, cy+1, 128)
-	addPix(cx-1, cy-1, 56)
-	addPix(cx+1, cy-1, 56)
-	addPix(cx-1, cy+1, 56)
-	addPix(cx+1, cy+1, 56)
-}
-
-func (r *Renderer) fillRectSolid(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA) {
-	x1 := min(r.w, x0+rw)
-	y1 := min(r.h, y0+rh)
-	x0 = max(0, x0)
-	y0 = max(0, y0)
-	if x0 >= x1 || y0 >= y1 {
-		return
-	}
-	px := uint32(c.B) | uint32(c.G)<<8 | uint32(c.R)<<16 | 0xff000000
-	for y := y0; y < y1; y++ {
-		base := y * stride
-		for x := x0; x < x1; x++ {
-			binary.LittleEndian.PutUint32(pix[base+x*4:], px)
-		}
-	}
-}
-
-func (r *Renderer) fillRectAlpha(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA) {
-	a := int(c.A)
-	inv := 255 - a
-	cB := int(c.B) * a
-	cG := int(c.G) * a
-	cR := int(c.R) * a
-	x1 := min(r.w, x0+rw)
-	y1 := min(r.h, y0+rh)
-	x0 = max(0, x0)
-	y0 = max(0, y0)
-	for y := y0; y < y1; y++ {
-		base := y * stride
-		for x := x0; x < x1; x++ {
-			off := base + x*4
-			pix[off+0] = byte((cB + int(pix[off+0])*inv) >> 8)
-			pix[off+1] = byte((cG + int(pix[off+1])*inv) >> 8)
-			pix[off+2] = byte((cR + int(pix[off+2])*inv) >> 8)
-			pix[off+3] = 0xff
-		}
-	}
-}
-
-// drawLineAA3D renders an anti-aliased Xiaolin Wu 3D line with Z-testing and
-// smooth sub-pixel coverage blending (eliminating 1980s jagged stair-steps).
-func (r *Renderer) drawLineAA3D(pix []byte, stride int, vp mat4, a, b Vec3, c color.RGBA) {
+func (r *Renderer) binLineAA3D(vp mat4, a, b Vec3, c color.RGBA) {
 	x0, y0, z0, ok0 := projectPt(vp, a, r.w, r.h)
 	x1, y1, z1, ok1 := projectPt(vp, b, r.w, r.h)
 	if !ok0 || !ok1 {
 		return
 	}
-	// Quick screen reject
 	if (x0 < -2 && x1 < -2) || (x0 > float64(r.w+1) && x1 > float64(r.w+1)) ||
 		(y0 < -2 && y1 < -2) || (y0 > float64(r.h+1) && y1 > float64(r.h+1)) {
 		return
@@ -848,6 +914,13 @@ func (r *Renderer) drawLineAA3D(pix []byte, stride int, vp mat4, a, b Vec3, c co
 	if baseAlpha == 0 {
 		baseAlpha = 255
 	}
+	yMin := int(math.Floor(math.Min(y0, y1))) - 1
+	yMax := int(math.Ceil(math.Max(y0, y1))) + 1
+	s0, s1 := r.stripRange(yMin, yMax)
+	if s0 > s1 {
+		return
+	}
+
 	steep := math.Abs(y1-y0) > math.Abs(x1-x0)
 	if steep {
 		x0, y0 = y0, x0
@@ -859,57 +932,49 @@ func (r *Renderer) drawLineAA3D(pix []byte, stride int, vp mat4, a, b Vec3, c co
 		z0, z1 = z1, z0
 	}
 	dx := x1 - x0
+	var sl screenLine
+	sl.steep = steep
+	sl.r, sl.g, sl.b = int(c.R), int(c.G), int(c.B)
+	sl.baseAlpha = baseAlpha
 	if dx < 1e-4 {
-		if z0 >= 0 && z0 <= 1 {
-			if steep {
-				r.blendPixelZ(pix, stride, int(y0), int(x0), float32(z0), c, baseAlpha)
-			} else {
-				r.blendPixelZ(pix, stride, int(x0), int(y0), float32(z0), c, baseAlpha)
-			}
+		ix := int(x0)
+		sl.ix0, sl.ix1 = ix, ix
+		sl.yStart = float32(y0)
+		sl.zStart = float32(z0)
+	} else {
+		gradY := (y1 - y0) / dx
+		gradZ := (z1 - z0) / dx
+		ix0 := int(math.Floor(x0 + 0.5))
+		ix1 := int(math.Floor(x1 + 0.5))
+		maxCoord := r.w - 1
+		if steep {
+			maxCoord = r.h - 1
 		}
-		return
-	}
-	gradY := (y1 - y0) / dx
-	gradZ := (z1 - z0) / dx
-	ix0 := int(math.Floor(x0 + 0.5))
-	ix1 := int(math.Floor(x1 + 0.5))
-	maxCoord := r.w - 1
-	if steep {
-		maxCoord = r.h - 1
-	}
-	if ix0 < 0 {
-		y0 += gradY * float64(-ix0)
-		z0 += gradZ * float64(-ix0)
-		ix0 = 0
-	}
-	if ix1 > maxCoord {
-		ix1 = maxCoord
-	}
-	interY := y0 + gradY*(float64(ix0)-x0)
-	interZ := z0 + gradZ*(float64(ix0)-x0)
-	for x := ix0; x <= ix1; x++ {
-		if interZ >= 0 && interZ <= 1 {
-			iy := int(math.Floor(interY))
-			frac := interY - float64(iy)
-			a0 := int((1.0 - frac) * float64(baseAlpha))
-			a1 := int(frac * float64(baseAlpha))
-			fz := float32(interZ)
-			if steep {
-				r.blendPixelZ(pix, stride, iy, x, fz, c, a0)
-				r.blendPixelZ(pix, stride, iy+1, x, fz, c, a1)
-			} else {
-				r.blendPixelZ(pix, stride, x, iy, fz, c, a0)
-				r.blendPixelZ(pix, stride, x, iy+1, fz, c, a1)
-			}
+		if ix0 < 0 {
+			y0 += gradY * float64(-ix0)
+			z0 += gradZ * float64(-ix0)
+			ix0 = 0
 		}
-		interY += gradY
-		interZ += gradZ
+		if ix1 > maxCoord {
+			ix1 = maxCoord
+		}
+		if ix0 > ix1 {
+			return
+		}
+		sl.ix0, sl.ix1 = ix0, ix1
+		sl.yStart = float32(y0 + gradY*(float64(ix0)-x0))
+		sl.zStart = float32(z0 + gradZ*(float64(ix0)-x0))
+		sl.gradY = float32(gradY)
+		sl.gradZ = float32(gradZ)
+	}
+	idx := uint32(len(r.lines))
+	r.lines = append(r.lines, sl)
+	for s := s0; s <= s1; s++ {
+		r.lineBins[s] = append(r.lineBins[s], idx)
 	}
 }
 
-// drawTriFast3D rasterizes a flat-shaded triangle using incremental float32
-// edge functions (zero per-pixel divisions) and 32-bit pixel stores.
-func (r *Renderer) drawTriFast3D(pix []byte, stride int, vp mat4, a, b, c Vec3, col color.RGBA) {
+func (r *Renderer) binTriFast3D(vp mat4, a, b, c Vec3, col color.RGBA) {
 	x0, y0, z0, ok0 := projectPt(vp, a, r.w, r.h)
 	x1, y1, z1, ok1 := projectPt(vp, b, r.w, r.h)
 	x2, y2, z2, ok2 := projectPt(vp, c, r.w, r.h)
@@ -927,12 +992,15 @@ func (r *Renderer) drawTriFast3D(pix []byte, stride int, vp mat4, a, b, c Vec3, 
 	if math.Abs(area) < 1e-4 {
 		return
 	}
+	s0, s1 := r.stripRange(minY, maxY)
+	if s0 > s1 {
+		return
+	}
 	invArea := float32(1.0 / area)
 	fx0, fy0, fz0 := float32(x0), float32(y0), float32(z0)
 	fx1, fy1, fz1 := float32(x1), float32(y1), float32(z1)
 	fx2, fy2, fz2 := float32(x2), float32(y2), float32(z2)
 
-	// Edge increments for w0 = edge(v1,v2,p)*invArea, w1 = edge(v2,v0,p)*invArea
 	dw0x := (fy1 - fy2) * invArea
 	dw0y := (fx2 - fx1) * invArea
 	dw1x := (fy2 - fy0) * invArea
@@ -945,38 +1013,34 @@ func (r *Renderer) drawTriFast3D(pix []byte, stride int, vp mat4, a, b, c Vec3, 
 
 	dz0 := fz0 - fz2
 	dz1 := fz1 - fz2
-	packed := uint32(col.B) | uint32(col.G)<<8 | uint32(col.R)<<16 | 0xff000000
-
-	for y := minY; y <= maxY; y++ {
-		w0, w1 := w0Row, w1Row
-		zOff := y * r.w
-		pOff := y * stride
-		for x := minX; x <= maxX; x++ {
-			w2 := 1.0 - w0 - w1
-			if w0 >= 0 && w1 >= 0 && w2 >= 0 {
-				z := fz2 + w0*dz0 + w1*dz1
-				if z >= 0 && z <= 1 && z < r.zbuf[zOff+x] {
-					r.zbuf[zOff+x] = z
-					binary.LittleEndian.PutUint32(pix[pOff+x*4:], packed)
-					r.pixWrites++
-				}
-			}
-			w0 += dw0x
-			w1 += dw1x
-		}
-		w0Row += dw0y
-		w1Row += dw1y
+	ft := screenFlatTri{
+		minX:   minX,
+		maxX:   maxX,
+		minY:   minY,
+		maxY:   maxY,
+		w0Row:  w0Row,
+		w1Row:  w1Row,
+		dw0x:   dw0x,
+		dw0y:   dw0y,
+		dw1x:   dw1x,
+		dw1y:   dw1y,
+		zRow:   fz2 + w0Row*dz0 + w1Row*dz1,
+		dzdx:   dw0x*dz0 + dw1x*dz1,
+		dzdy:   dw0y*dz0 + dw1y*dz1,
+		packed: uint32(col.B) | uint32(col.G)<<8 | uint32(col.R)<<16 | 0xff000000,
+	}
+	idx := uint32(len(r.flatTris))
+	r.flatTris = append(r.flatTris, ft)
+	for s := s0; s <= s1; s++ {
+		r.flatBins[s] = append(r.flatBins[s], idx)
 	}
 }
 
-// drawTriPhong3D rasterizes a smooth per-pixel Phong + iridescent Fresnel
-// triangle using incremental barycentric stepping and interpolated vertex normals.
-func (r *Renderer) drawTriPhong3D(
-	pix []byte, stride int, vp mat4,
+func (r *Renderer) binTriPhong3D(
+	vp mat4,
 	a, b, c Vec3,
 	na, nb, nc vec3f,
 	ua, ub, uc float32,
-	l1, l2, vDir, h1, h2 vec3f,
 	tPhase float32,
 ) {
 	x0, y0, z0, ok0 := projectPt(vp, a, r.w, r.h)
@@ -996,6 +1060,10 @@ func (r *Renderer) drawTriPhong3D(
 	if math.Abs(area) < 1e-4 {
 		return
 	}
+	s0, s1 := r.stripRange(minY, maxY)
+	if s0 > s1 {
+		return
+	}
 	invArea := float32(1.0 / area)
 	fx0, fy0, fz0 := float32(x0), float32(y0), float32(z0)
 	fx1, fy1, fz1 := float32(x1), float32(y1), float32(z1)
@@ -1012,151 +1080,478 @@ func (r *Renderer) drawTriPhong3D(
 	w1Row := ((fx2-px0)*(fy0-py0) - (fy2-py0)*(fx0-px0)) * invArea
 
 	dz0, dz1 := fz0-fz2, fz1-fz2
-	du0, du1 := ua-uc, ub-uc
 	dnx0, dnx1 := na.x-nc.x, nb.x-nc.x
 	dny0, dny1 := na.y-nc.y, nb.y-nc.y
 	dnz0, dnz1 := na.z-nc.z, nb.z-nc.z
 
-	// Deep metallic iridescent palette (cobalt -> cyan/emerald -> violet) so
-	// lit curves, shadows, Fresnel rims, and specular highlights pop in 3D.
 	uMid := (ua + ub + uc) * (1.0 / 3.0)
 	ph := float64(uMid)*math.Pi*2 + float64(tPhase)
-	s1 := float32(0.5 + 0.5*math.Sin(ph))
-	s2 := float32(0.5 + 0.5*math.Cos(ph*2.0-float64(tPhase)*0.7))
-	baseR := 0.06 + 0.14*s1 + 0.42*s2
-	baseG := 0.24 + 0.52*s1 + 0.08*(1-s2)
-	baseB := 0.62 + 0.28*(1-s1) + 0.10*s2
-	_ = du0
-	_ = du1
+	s1v := float32(0.5 + 0.5*math.Sin(ph))
+	s2v := float32(0.5 + 0.5*math.Cos(ph*2.0-float64(tPhase)*0.7))
 
-	for y := minY; y <= maxY; y++ {
-		w0, w1 := w0Row, w1Row
-		zOff := y * r.w
-		pOff := y * stride
+	pt := screenPhongTri{
+		minX:  minX,
+		maxX:  maxX,
+		minY:  minY,
+		maxY:  maxY,
+		w0Row: w0Row,
+		w1Row: w1Row,
+		dw0x:  dw0x,
+		dw0y:  dw0y,
+		dw1x:  dw1x,
+		dw1y:  dw1y,
+		zRow:  fz2 + w0Row*dz0 + w1Row*dz1,
+		dzdx:  dw0x*dz0 + dw1x*dz1,
+		dzdy:  dw0y*dz0 + dw1y*dz1,
+		nxRow: nc.x + w0Row*dnx0 + w1Row*dnx1,
+		dnxx:  dw0x*dnx0 + dw1x*dnx1,
+		dnxy:  dw0y*dnx0 + dw1y*dnx1,
+		nyRow: nc.y + w0Row*dny0 + w1Row*dny1,
+		dnyx:  dw0x*dny0 + dw1x*dny1,
+		dnyy:  dw0y*dny0 + dw1y*dny1,
+		nzRow: nc.z + w0Row*dnz0 + w1Row*dnz1,
+		dnzx:  dw0x*dnz0 + dw1x*dnz1,
+		dnzy:  dw0y*dnz0 + dw1y*dnz1,
+		baseR: 0.06 + 0.14*s1v + 0.42*s2v,
+		baseG: 0.24 + 0.52*s1v + 0.08*(1-s2v),
+		baseB: 0.62 + 0.28*(1-s1v) + 0.10*s2v,
+	}
+	idx := uint32(len(r.phongTris))
+	r.phongTris = append(r.phongTris, pt)
+	for s := s0; s <= s1; s++ {
+		r.phongBins[s] = append(r.phongBins[s], idx)
+	}
+}
+
+func (r *Renderer) binGlowParticle(cx, cy int, z float32, c color.RGBA) {
+	s0, s1 := r.stripRange(cy-1, cy+1)
+	if s0 > s1 {
+		return
+	}
+	idx := uint32(len(r.glows))
+	r.glows = append(r.glows, screenGlow{
+		cx: cx, cy: cy, z: z,
+		r: int(c.R), g: int(c.G), b: int(c.B),
+	})
+	for s := s0; s <= s1; s++ {
+		r.glowBins[s] = append(r.glowBins[s], idx)
+	}
+}
+
+func (r *Renderer) blendPixelStrip(pix []byte, stride, x, y, sy0, sy1 int, z float32, cr, cg, cb, alpha int) int {
+	if x < 0 || x >= r.w || y < sy0 || y >= sy1 || alpha <= 0 {
+		return 0
+	}
+	idx := y*r.w + x
+	if z >= r.zbuf[idx] {
+		return 0
+	}
+	off := y*stride + x*4
+	if alpha >= 250 {
+		r.zbuf[idx] = z
+		binary.LittleEndian.PutUint32(pix[off:], uint32(cb)|uint32(cg)<<8|uint32(cr)<<16|0xff000000)
+		return 1
+	}
+	if alpha >= 160 {
+		r.zbuf[idx] = z
+	}
+	inv := 255 - alpha
+	pix[off+0] = byte((cb*alpha + int(pix[off+0])*inv) >> 8)
+	pix[off+1] = byte((cg*alpha + int(pix[off+1])*inv) >> 8)
+	pix[off+2] = byte((cr*alpha + int(pix[off+2])*inv) >> 8)
+	pix[off+3] = 0xff
+	return 1
+}
+
+// rasterLineStrip renders a pre-projected Xiaolin Wu anti-aliased 3D line
+// clipped strictly to horizontal strip [sy0, sy1).
+func (r *Renderer) rasterLineStrip(pix []byte, stride int, ln *screenLine, sy0, sy1 int) int {
+	writes := 0
+	if ln.ix0 == ln.ix1 && ln.gradY == 0 && ln.gradZ == 0 {
+		if ln.zStart >= 0 && ln.zStart <= 1 {
+			if ln.steep {
+				writes += r.blendPixelStrip(pix, stride, int(ln.yStart), ln.ix0, sy0, sy1, ln.zStart, ln.r, ln.g, ln.b, ln.baseAlpha)
+			} else {
+				writes += r.blendPixelStrip(pix, stride, ln.ix0, int(ln.yStart), sy0, sy1, ln.zStart, ln.r, ln.g, ln.b, ln.baseAlpha)
+			}
+		}
+		return writes
+	}
+
+	xStart, xEnd := ln.ix0, ln.ix1
+	interY := ln.yStart
+	interZ := ln.zStart
+	if ln.steep {
+		// For steep lines, the stepping coordinate x IS screen Y! Clamp directly to [sy0, sy1-1].
+		if xStart < sy0 {
+			skip := float32(sy0 - xStart)
+			interY += ln.gradY * skip
+			interZ += ln.gradZ * skip
+			xStart = sy0
+		}
+		if xEnd >= sy1 {
+			xEnd = sy1 - 1
+		}
+		if xStart > xEnd {
+			return 0
+		}
+		fAlpha := float32(ln.baseAlpha)
+		for y := xStart; y <= xEnd; y++ {
+			if interZ >= 0 && interZ <= 1 {
+				iy := int(interY)
+				if interY < float32(iy) {
+					iy--
+				}
+				frac := interY - float32(iy)
+				a0 := int((1.0 - frac) * fAlpha)
+				a1 := int(frac * fAlpha)
+				writes += r.blendPixelStrip(pix, stride, iy, y, sy0, sy1, interZ, ln.r, ln.g, ln.b, a0)
+				writes += r.blendPixelStrip(pix, stride, iy+1, y, sy0, sy1, interZ, ln.r, ln.g, ln.b, a1)
+			}
+			interY += ln.gradY
+			interZ += ln.gradZ
+		}
+		return writes
+	}
+
+	// Non-steep line: screen Y is interY (and interY+1).
+	fAlpha := float32(ln.baseAlpha)
+	for x := xStart; x <= xEnd; x++ {
+		if interZ >= 0 && interZ <= 1 {
+			iy := int(interY)
+			if interY < float32(iy) {
+				iy--
+			}
+			if iy+1 >= sy0 && iy < sy1 {
+				frac := interY - float32(iy)
+				a0 := int((1.0 - frac) * fAlpha)
+				a1 := int(frac * fAlpha)
+				writes += r.blendPixelStrip(pix, stride, x, iy, sy0, sy1, interZ, ln.r, ln.g, ln.b, a0)
+				writes += r.blendPixelStrip(pix, stride, x, iy+1, sy0, sy1, interZ, ln.r, ln.g, ln.b, a1)
+			}
+		}
+		interY += ln.gradY
+		interZ += ln.gradZ
+	}
+	return writes
+}
+
+// rasterFlatStrip renders a flat-shaded milestone gem triangle clipped to [sy0, sy1).
+func (r *Renderer) rasterFlatStrip(pix []byte, stride int, t *screenFlatTri, sy0, sy1 int) int {
+	yStart := max(t.minY, sy0)
+	yEnd := min(t.maxY, sy1-1)
+	if yStart > yEnd {
+		return 0
+	}
+	w0Row, w1Row, zRow := t.w0Row, t.w1Row, t.zRow
+	if dy := float32(yStart - t.minY); dy > 0 {
+		w0Row += dy * t.dw0y
+		w1Row += dy * t.dw1y
+		zRow += dy * t.dzdy
+	}
+	dw0x, dw1x, dzdx := t.dw0x, t.dw1x, t.dzdx
+	minX, maxX := t.minX, t.maxX
+	packed := t.packed
+	writes := 0
+
+	for y := yStart; y <= yEnd; y++ {
+		w0, w1, z := w0Row, w1Row, zRow
+		zSlice := r.zbuf[y*r.w : y*r.w+r.w]
+		pRow := pix[y*stride : y*stride+r.w*4]
+		_ = zSlice[maxX]
+		_ = pRow[maxX*4+3]
+		entered := false
 		for x := minX; x <= maxX; x++ {
-			w2 := 1.0 - w0 - w1
-			if w0 >= 0 && w1 >= 0 && w2 >= 0 {
-				z := fz2 + w0*dz0 + w1*dz1
-				if z >= 0 && z <= 1 && z < r.zbuf[zOff+x] {
-					r.zbuf[zOff+x] = z
-					nx := nc.x + w0*dnx0 + w1*dnx1
-					ny := nc.y + w0*dny0 + w1*dny1
-					nz := nc.z + w0*dnz0 + w1*dnz1
-					invL := float32(1.0 / math.Sqrt(float64(nx*nx+ny*ny+nz*nz)+1e-10))
-					nx *= invL
-					ny *= invL
-					nz *= invL
+			if w0 >= 0 && w1 >= 0 && (w0+w1) <= 1.0 {
+				entered = true
+				if z >= 0 && z <= 1 && z < zSlice[x] {
+					zSlice[x] = z
+					binary.LittleEndian.PutUint32(pRow[x*4:], packed)
+					writes++
+				}
+			} else if entered {
+				break
+			}
+			w0 += dw0x
+			w1 += dw1x
+			z += dzdx
+		}
+		w0Row += t.dw0y
+		w1Row += t.dw1y
+		zRow += t.dzdy
+	}
+	return writes
+}
 
-					d1 := nx*l1.x + ny*l1.y + nz*l1.z
+// rasterPhongStrip renders a smooth per-pixel Blinn-Phong + iridescent Fresnel
+// triangle clipped strictly to horizontal strip [sy0, sy1) using incremental
+// stepping, early scanline exit, early-Z rejection, and float32 fast invSqrt.
+func (r *Renderer) rasterPhongStrip(
+	pix []byte, stride int, t *screenPhongTri, sy0, sy1 int,
+	l1, l2, vDir, h1, h2 vec3f,
+) int {
+	yStart := max(t.minY, sy0)
+	yEnd := min(t.maxY, sy1-1)
+	if yStart > yEnd {
+		return 0
+	}
+	w0Row, w1Row, zRow := t.w0Row, t.w1Row, t.zRow
+	nxRow, nyRow, nzRow := t.nxRow, t.nyRow, t.nzRow
+	if dy := float32(yStart - t.minY); dy > 0 {
+		w0Row += dy * t.dw0y
+		w1Row += dy * t.dw1y
+		zRow += dy * t.dzdy
+		nxRow += dy * t.dnxy
+		nyRow += dy * t.dnyy
+		nzRow += dy * t.dnzy
+	}
+	dw0x, dw1x, dzdx := t.dw0x, t.dw1x, t.dzdx
+	dnxx, dnyx, dnzx := t.dnxx, t.dnyx, t.dnzx
+	minX, maxX := t.minX, t.maxX
+	baseR255, baseG255, baseB255 := t.baseR*255, t.baseG*255, t.baseB*255
+	writes := 0
+
+	for y := yStart; y <= yEnd; y++ {
+		w0, w1, z := w0Row, w1Row, zRow
+		nx, ny, nz := nxRow, nyRow, nzRow
+		zSlice := r.zbuf[y*r.w : y*r.w+r.w]
+		pRow := pix[y*stride : y*stride+r.w*4]
+		_ = zSlice[maxX]
+		_ = pRow[maxX*4+3]
+		entered := false
+		for x := minX; x <= maxX; x++ {
+			if w0 >= 0 && w1 >= 0 && (w0+w1) <= 1.0 {
+				entered = true
+				if z >= 0 && z <= 1 && z < zSlice[x] {
+					zSlice[x] = z
+					invL := fastInvSqrt32(nx*nx + ny*ny + nz*nz + 1e-10)
+					nnx := nx * invL
+					nny := ny * invL
+					nnz := nz * invL
+
+					d1 := nnx*l1.x + nny*l1.y + nnz*l1.z
 					if d1 < 0 {
 						d1 = 0
 					}
-					d2 := nx*l2.x + ny*l2.y + nz*l2.z
+					d2 := nnx*l2.x + nny*l2.y + nnz*l2.z
 					if d2 < 0 {
 						d2 = 0
 					}
-					ndv := nx*vDir.x + ny*vDir.y + nz*vDir.z
+					ndv := nnx*vDir.x + nny*vDir.y + nnz*vDir.z
 					if ndv < 0 {
 						ndv = 0
 					}
-					// Crisp Blinn-Phong key specular (pow32) + cool secondary sheen (pow16)
-					nh1 := nx*h1.x + ny*h1.y + nz*h1.z
+					nh1 := nnx*h1.x + nny*h1.y + nnz*h1.z
 					var spec1 float32
-					if nh1 > 0 {
+					if nh1 > 0.72 {
 						p2 := nh1 * nh1
 						p4 := p2 * p2
 						p8 := p4 * p4
 						p16 := p8 * p8
-						spec1 = p16 * p16 * 1.15
+						spec1 = p16 * p16 * (1.15 * 255.0)
 					}
-					nh2 := nx*h2.x + ny*h2.y + nz*h2.z
+					nh2 := nnx*h2.x + nny*h2.y + nnz*h2.z
 					var spec2 float32
-					if nh2 > 0 {
+					if nh2 > 0.58 {
 						p2 := nh2 * nh2
 						p4 := p2 * p2
 						p8 := p4 * p4
-						spec2 = p8 * p8 * 0.40
+						spec2 = p8 * p8 * (0.40 * 255.0)
 					}
-					// Tight silhouette Fresnel rim glow (1 - ndv)^3.5 -> (1-ndv)^4
 					om := 1.0 - ndv
 					om2 := om * om
-					fres := om2 * om2 * 0.72
+					fres := om2 * om2 * (0.72 * 255.0)
 
 					shade := 0.10 + 0.78*d1 + 0.24*d2
-					rr := (baseR*shade + spec1*0.95 + spec2*0.35 + fres*0.28) * 255
-					gg := (baseG*shade + spec1*0.98 + spec2*0.85 + fres*0.88) * 255
-					bb := (baseB*shade + spec1*1.00 + spec2*1.00 + fres*1.00) * 255
-					px := uint32(clampByte32(bb)) | uint32(clampByte32(gg))<<8 | uint32(clampByte32(rr))<<16 | 0xff000000
-					binary.LittleEndian.PutUint32(pix[pOff+x*4:], px)
-					r.pixWrites++
+					rr := baseR255*shade + spec1*0.95 + spec2*0.35 + fres*0.28
+					gg := baseG255*shade + spec1*0.98 + spec2*0.85 + fres*0.88
+					bb := baseB255*shade + spec1 + spec2 + fres
+					px := clampPosByte32(bb) | clampPosByte32(gg)<<8 | clampPosByte32(rr)<<16 | 0xff000000
+					binary.LittleEndian.PutUint32(pRow[x*4:], px)
+					writes++
 				}
+			} else if entered {
+				break
 			}
 			w0 += dw0x
 			w1 += dw1x
+			z += dzdx
+			nx += dnxx
+			ny += dnyx
+			nz += dnzx
 		}
-		w0Row += dw0y
-		w1Row += dw1y
+		w0Row += t.dw0y
+		w1Row += t.dw1y
+		zRow += t.dzdy
+		nxRow += t.dnxy
+		nyRow += t.dnyy
+		nzRow += t.dnzy
+	}
+	return writes
+}
+
+// rasterGlowStrip draws a soft 3×3 additive-blended radial glow sprite clipped
+// strictly to horizontal strip [sy0, sy1).
+func (r *Renderer) rasterGlowStrip(pix []byte, stride int, g *screenGlow, sy0, sy1 int) int {
+	cx, cy, z := g.cx, g.cy, g.z
+	cr, cg, cb := g.r, g.g, g.b
+	writes := 0
+
+	addPix := func(x, y, gain int) {
+		if x < 0 || x >= r.w || y < sy0 || y >= sy1 {
+			return
+		}
+		if z > r.zbuf[y*r.w+x] {
+			return
+		}
+		off := y*stride + x*4
+		b := int(pix[off+0]) + (cb*gain)>>8
+		gg := int(pix[off+1]) + (cg*gain)>>8
+		rr := int(pix[off+2]) + (cr*gain)>>8
+		if b > 255 {
+			b = 255
+		}
+		if gg > 255 {
+			gg = 255
+		}
+		if rr > 255 {
+			rr = 255
+		}
+		pix[off+0] = byte(b)
+		pix[off+1] = byte(gg)
+		pix[off+2] = byte(rr)
+		pix[off+3] = 0xff
+		writes++
+	}
+
+	if cx >= 0 && cx < r.w && cy >= sy0 && cy < sy1 && z <= r.zbuf[cy*r.w+cx] {
+		off := cy*stride + cx*4
+		coreR := min(255, cr+80)
+		coreG := min(255, cg+80)
+		coreB := min(255, cb+80)
+		binary.LittleEndian.PutUint32(pix[off:], uint32(coreB)|uint32(coreG)<<8|uint32(coreR)<<16|0xff000000)
+		writes++
+	}
+	addPix(cx-1, cy, 128)
+	addPix(cx+1, cy, 128)
+	addPix(cx, cy-1, 128)
+	addPix(cx, cy+1, 128)
+	addPix(cx-1, cy-1, 56)
+	addPix(cx+1, cy-1, 56)
+	addPix(cx-1, cy+1, 56)
+	addPix(cx+1, cy+1, 56)
+	return writes
+}
+
+func (r *Renderer) copyAGXStripBand(pix []byte, stride int, agxStrip []byte, topY, stripH, sy0, sy1 int) {
+	yStart := max(topY, sy0)
+	yEnd := min(topY+stripH, sy1)
+	rowB := r.w * 4
+	for y := yStart; y < yEnd; y++ {
+		srcOff := (y - topY) * rowB
+		if srcOff+rowB > len(agxStrip) {
+			break
+		}
+		copy(pix[y*stride:y*stride+rowB], agxStrip[srcOff:srcOff+rowB])
 	}
 }
 
-// BlitToSurface copies a BGRA8 render buffer onto dst with zero inner-loop
-// divisions and a fast 64-bit integer 2× Retina path (e.g. 1728×1117 -> 3456×2234).
+func (r *Renderer) fillRectSolidBand(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA, sy0, sy1 int) {
+	x1 := min(r.w, x0+rw)
+	y1 := min(min(r.h, y0+rh), sy1)
+	x0 = max(0, x0)
+	y0 = max(max(0, y0), sy0)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	px := uint32(c.B) | uint32(c.G)<<8 | uint32(c.R)<<16 | 0xff000000
+	px64 := uint64(px) | (uint64(px) << 32)
+	firstRow := pix[y0*stride+x0*4 : y0*stride+x1*4]
+	n := x1 - x0
+	x := 0
+	for ; x+1 < n; x += 2 {
+		binary.LittleEndian.PutUint64(firstRow[x*4:], px64)
+	}
+	if x < n {
+		binary.LittleEndian.PutUint32(firstRow[x*4:], px)
+	}
+	for y := y0 + 1; y < y1; y++ {
+		copy(pix[y*stride+x0*4:y*stride+x1*4], firstRow)
+	}
+}
+
+func (r *Renderer) fillRectAlphaBand(pix []byte, stride, x0, y0, rw, rh int, c color.RGBA, sy0, sy1 int) {
+	x1 := min(r.w, x0+rw)
+	y1 := min(min(r.h, y0+rh), sy1)
+	x0 = max(0, x0)
+	y0 = max(max(0, y0), sy0)
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	a := uint32(c.A)
+	inv := 255 - a
+	cRB := ((uint32(c.R) * a) << 16) | (uint32(c.B) * a)
+	cG8 := (uint32(c.G) * a) << 8
+	n := x1 - x0
+	for y := y0; y < y1; y++ {
+		row := pix[y*stride+x0*4 : y*stride+x1*4]
+		_ = row[n*4-1]
+		for x := 0; x < n; x++ {
+			off := x * 4
+			dst := binary.LittleEndian.Uint32(row[off:])
+			rb := ((cRB + (dst&0x00ff00ff)*inv) >> 8) & 0x00ff00ff
+			g := ((cG8 + (dst&0x0000ff00)*inv) >> 8) & 0x0000ff00
+			binary.LittleEndian.PutUint32(row[off:], rb|g|0xff000000)
+		}
+	}
+}
+
+// BlitToSurface copies a BGRA8 render buffer onto dst across all CPU cores
+// with zero inner-loop divisions and a fast 64-bit integer 2× Retina path
+// (e.g. 1728×1117 -> 3456×2234).
 func BlitToSurface(dst gpu.Surface, src []byte, srcW, srcH, srcStride int) {
 	db := dst.Bounds()
 	dw, dh := db.Dx(), db.Dy()
 	dpix := dst.Pix()
 	dstride := dst.Stride()
 	if dw == srcW && dh == srcH {
-		for y := 0; y < dh; y++ {
-			copy(dpix[y*dstride:y*dstride+dw*4], src[y*srcStride:y*srcStride+srcW*4])
-		}
+		ParallelCopyRect(dpix, dstride, src, srcStride, dw*4, dh)
 		return
 	}
-	// Exact 2× integer Retina upscale: write 2 horizontal pixels per uint64 store
-	// and duplicate each scanline with SIMD copy().
 	if dw == srcW*2 && dh == srcH*2 {
-		rowBytes := dw * 4
-		for sy := 0; sy < srcH; sy++ {
-			srow := src[sy*srcStride : sy*srcStride+srcW*4]
-			d0 := dpix[(sy*2)*dstride : (sy*2)*dstride+rowBytes]
-			for sx := 0; sx < srcW; sx++ {
-				p := uint64(binary.LittleEndian.Uint32(srow[sx*4:])) | 0xff000000
-				binary.LittleEndian.PutUint64(d0[sx*8:], p|(p<<32))
-			}
-			d1 := dpix[(sy*2+1)*dstride : (sy*2+1)*dstride+rowBytes]
-			copy(d1, d0)
-		}
+		ParallelBlit2x(dpix, dstride, src, srcW, srcH, srcStride)
 		return
 	}
-	// General arbitrary scale: precompute source X byte offsets once (no division in inner loop).
 	xOff := make([]int, dw)
 	for x := 0; x < dw; x++ {
 		xOff[x] = ((x * srcW) / dw) * 4
 	}
-	prevSY := -1
 	rowBytes := dw * 4
-	for y := 0; y < dh; y++ {
-		sy := (y * srcH) / dh
-		drow := dpix[y*dstride : y*dstride+rowBytes]
-		if sy == prevSY {
-			copy(drow, dpix[(y-1)*dstride:(y-1)*dstride+rowBytes])
-			continue
+	numStrips := min(32, max(1, dh))
+	globalPool.run(numStrips, func(_, s int) {
+		y0 := s * dh / numStrips
+		y1 := (s + 1) * dh / numStrips
+		prevSY := -1
+		for y := y0; y < y1; y++ {
+			sy := (y * srcH) / dh
+			drow := dpix[y*dstride : y*dstride+rowBytes]
+			if sy == prevSY && y > y0 {
+				copy(drow, dpix[(y-1)*dstride:(y-1)*dstride+rowBytes])
+				continue
+			}
+			prevSY = sy
+			srow := src[sy*srcStride:]
+			for x, si := range xOff {
+				p := binary.LittleEndian.Uint32(srow[si:]) | 0xff000000
+				binary.LittleEndian.PutUint32(drow[x*4:], p)
+			}
 		}
-		prevSY = sy
-		srow := src[sy*srcStride:]
-		for x, si := range xOff {
-			p := binary.LittleEndian.Uint32(srow[si:]) | 0xff000000
-			binary.LittleEndian.PutUint32(drow[x*4:], p)
-		}
-	}
+	})
 }
 
-func clampByte32(v float32) byte {
-	if v < 0 {
-		return 0
-	}
-	if v > 255 {
+func clampPosByte32(v float32) uint32 {
+	if v >= 255 {
 		return 255
 	}
-	return byte(v)
+	return uint32(v)
 }

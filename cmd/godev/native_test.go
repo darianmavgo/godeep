@@ -26,37 +26,38 @@ func TestWantGoBoot(t *testing.T) {
 		}
 	})
 
-	t.Run("GOBOOT=0 opts out", func(t *testing.T) {
+	t.Run("GOBOOT=0 returns error (m1n1 removed)", func(t *testing.T) {
 		unsetEnv(t, "GOBOOT")
 		r := makeRun(map[string]string{"GOBOOT": "0"}, []string{"native"})
-		got, err := wantGoBoot(r, "linux")
-		if err != nil || got {
-			t.Fatalf("got (%v, %v), want (false, nil)", got, err)
+		if _, err := wantGoBoot(r, "linux"); err == nil {
+			t.Fatal("expected error for GOBOOT=0 now that m1n1 install path is removed")
 		}
 	})
 
-	t.Run("STABLE=1 with default skips GoBoot without error", func(t *testing.T) {
+	t.Run("STABLE=1 uses GoBoot", func(t *testing.T) {
 		unsetEnv(t, "GOBOOT")
 		r := makeRun(map[string]string{"STABLE": "1"}, []string{"native"})
 		got, err := wantGoBoot(r, "linux")
-		if err != nil || got {
-			t.Fatalf("got (%v, %v), want (false, nil)", got, err)
+		if err != nil || !got {
+			t.Fatalf("got (%v, %v), want (true, nil)", got, err)
 		}
 	})
 
-	t.Run("STABLE=1 with explicit GOBOOT=1 errors", func(t *testing.T) {
+	t.Run("STABLE=1 with explicit GOBOOT=1 uses GoBoot", func(t *testing.T) {
 		unsetEnv(t, "GOBOOT")
 		r := makeRun(map[string]string{"STABLE": "1", "GOBOOT": "1"}, []string{"native"})
-		if _, err := wantGoBoot(r, "linux"); err == nil {
-			t.Fatal("expected error for STABLE=1 with explicit GOBOOT=1")
+		got, err := wantGoBoot(r, "linux")
+		if err != nil || !got {
+			t.Fatalf("got (%v, %v), want (true, nil)", got, err)
 		}
 	})
 
-	t.Run("STABLE=1 with goboot goal errors", func(t *testing.T) {
+	t.Run("STABLE=1 with goboot goal uses GoBoot", func(t *testing.T) {
 		unsetEnv(t, "GOBOOT")
 		r := makeRun(map[string]string{"STABLE": "1"}, []string{"install", "goboot"})
-		if _, err := wantGoBoot(r, "linux"); err == nil {
-			t.Fatal("expected error for STABLE=1 with goboot goal")
+		got, err := wantGoBoot(r, "linux")
+		if err != nil || !got {
+			t.Fatalf("got (%v, %v), want (true, nil)", got, err)
 		}
 	})
 

@@ -86,20 +86,23 @@ Each step appends a letter to GoBoot's boot log at `DRAM + 10 GB + 832 MB - 4 KB
 
 ## Making a boot.bin
 
-GoBoot reads the same payloads as m1n1, so the existing tools work. Put GoBoot in place of m1n1 in a boot.bin you already have. The payloads (logo, this Mac's DTB, `boot=`) are kept byte for byte:
+GoBoot embeds this Mac's clean `apple,j316s` device tree (`assets/dtb/j316s.dtb`) and GoBoot logo (`assets/logo/goboot.logo`), so `godeep goboot pack` builds a self-contained stage-2 `boot.bin` directly from `bin/goboot/goboot.bin` with no m1n1 or `/boot/efi/m1n1/boot.bin` needed:
 
 ```sh
-# On Omarchy, or from a copy of a boot.bin:
-godeep goboot rebase -goboot bin/goboot/goboot.bin -o bin/goboot/latest.bin /boot/efi/m1n1/boot.bin
+# Storage boot= slot (latest, slot-a, slot-b): uses GoBoot's built-in DTB & logo
+godeep goboot pack -goboot bin/goboot/goboot.bin \
+    -boot "<GODEEPDATA PARTUUID>;godeep/latest/Image.gz;-;-" \
+    -o bin/goboot/latest.bin
 
-# or rebuild the payloads with m1n1boot, using a GoBoot base:
-godeep m1n1boot -base bin/goboot/latest.bin \
-    -boot "<GODEEPDATA PARTUUID>;godeep/latest/Image.gz;godeep/latest/board.dtb;-" \
-    -logo assets/logo/m1n1.logo -o bin/goboot/latest.bin
+# Embedded kernel slot (stable): kernel gzipped inside boot.bin, built-in DTB & logo
+godeep goboot pack -goboot bin/goboot/goboot.bin \
+    -kernel bin/godeep-arm64/godeep-applem1.img \
+    -o bin/goboot/stable.bin
+
 godeep goboot info bin/goboot/latest.bin
 ```
 
-None of these commands writes anywhere except `-o`.
+None of these commands writes anywhere except `-o`. `make native` runs `goboot pack` automatically for all slots (`latest`, `slot-a`, `slot-b`, `stable`, `promote`).
 
 ## Installing
 

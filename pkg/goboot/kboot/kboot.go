@@ -1,14 +1,12 @@
 // Package kboot turns a kernel's device tree into the one handed to it, as
 // m1n1's kboot.c (kboot_prepare_dt) does, for this Mac: /chosen (config
-// lines, firmware versions, rng and kaslr seeds, initramfs, the
-// framebuffer with the notch rows hidden), /memory, the CPUs (spin-table
-// release addresses; cores that didn't start are removed, with their AIC
-// affinities), the serial number, MAC addresses, Wi-Fi antenna and
-// calibration, and memory reservations (the tree itself, GoBoot's parked
-// code and spin tables, the initramfs, MCC carveouts).
-//
-// Not ported (godeep doesn't use them yet): SEP, PMP tunables, NVRAM,
-// SMBIOS, speaker safety.
+// lines, firmware versions, rng and kaslr seeds, initramfs, keyboard layout,
+// the framebuffer with the notch rows hidden), /memory, /smbios, the CPUs
+// (spin-table release addresses; cores that didn't start are removed, with
+// their AIC affinities), serial number, MAC addresses, Wi-Fi/BT calibration,
+// DCP/GPU/SIO/ISP/ACIO/PCIEC/ATC/SEP/PMP/NVRAM handoffs, and memory
+// reservations (ADT phram, tree, GoBoot's parked code, spin tables, initramfs,
+// MCC carveouts).
 //
 // Facts holds every input, so Prepare is pure and runs on the host against
 // the real j316s tree.
@@ -50,8 +48,15 @@ type Facts struct {
 	ACIO                           []ACIOFacts
 	PCIEC                          []PCIECFacts
 	ATC                            []ATCFacts
-	APCIE                          *APCIEFacts // nil: no t6000 controller in the ADT
-	InitrdBase, InitrdSize         uint64
+	APCIE                  *APCIEFacts // nil: no t6000 controller in the ADT
+	SMBIOS                 SMBIOSFacts
+	HasKblang              bool
+	KblangCode             uint32
+	SEP                    SEPFacts
+	PMP                    PMPFacts
+	NVRAM                  NVRAMFacts
+	ADTPhys, ADTSize       uint64 // physical ADT range for /reserved-memory phram export
+	InitrdBase, InitrdSize uint64
 	BootMPIDR                      uint64
 	Release                        map[uint64]uint64 // started cores: MPIDR -> cpu-release-addr
 	Reserve                        []Range           // memory reservations to add
@@ -183,6 +188,16 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 		return nil, err
 	}
 	if err := setISP(root, f, note); err != nil {
+		return nil, err
+	}
+	setSMBIOS(root, f, note)
+	setIPD(root, f, note)
+	if err := setSEP(root, f, note); err != nil {
+		return nil, err
+	}
+	setPMP(root, f, note)
+	setNVRAM(root, f, note)
+	if err := setADTPhram(root, f, note); err != nil {
 		return nil, err
 	}
 	rsv = append(rsv, f.Reserve...)

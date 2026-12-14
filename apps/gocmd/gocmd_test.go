@@ -8,6 +8,34 @@ import (
 	"godeep/kernel/prog"
 )
 
+func TestNeedsStdlib(t *testing.T) {
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"build", "."}, true},
+		{[]string{"-C", "/tmp/selftest-gobuild", "build", "-trimpath", "-o", "hello", "."}, true},
+		{[]string{"-C=/tmp/selftest-gobuild", "test"}, true},
+		{[]string{"--C", "/tmp", "vet"}, true},
+		{[]string{"run", "."}, true},
+		{[]string{"list", "std"}, true},
+		{[]string{"fmt", "./..."}, true},
+		{[]string{"doc", "fmt"}, true},
+		{[]string{"install", "."}, true},
+		{[]string{"generate"}, true},
+		{[]string{"-C", "/tmp/selftest-gobuild"}, false},
+		{[]string{"env"}, false},
+		{[]string{"version"}, false},
+		{[]string{"help", "build"}, false},
+		{nil, false},
+	}
+	for _, c := range cases {
+		if got := needsStdlib(c.args); got != c.want {
+			t.Errorf("needsStdlib(%q) = %v, want %v", c.args, got, c.want)
+		}
+	}
+}
+
 func TestGoRegistered(t *testing.T) {
 	p, ok := prog.Lookup("go")
 	if !ok || p.Main == nil {

@@ -135,13 +135,17 @@ func StartSecondaries(t *smp.Table, log func(string)) (started []int, err error)
 	return started, err
 }
 
-// Remap rebuilds the page tables with holes left unmapped (the MCC's
-// TrustZone carveouts, which m1n1 also unmaps: a speculative access there
-// is a fault the CPU can't recover from). Call before StartSecondaries:
-// secondaries use the tables live at that point.
-func Remap(holes [][2]uint64) error {
+// Remap rebuilds the page tables up to ramEnd (full DRAM including iBoot's
+// carve-outs above boot_args.mem_size, such as /chosen/boot-object-manifests)
+// with holes left unmapped (the MCC's TrustZone carveouts, which m1n1 also
+// unmaps: a speculative access there is a fault the CPU can't recover from).
+// Call before StartSecondaries: secondaries use the tables live at that point.
+func Remap(ramEnd uint64, holes [][2]uint64) error {
 	physBase := read64(BOOTARGS_COPY + 16)
 	memEnd := physBase + read64(BOOTARGS_COPY+24)
+	if ramEnd > memEnd && ramEnd <= 1<<41 {
+		memEnd = ramEnd
+	}
 	fbBase := read64(BOOTARGS_COPY + 40)
 	fbEnd := fbBase + read64(BOOTARGS_COPY+56)*read64(BOOTARGS_COPY+72)
 	// New tables after the live ones in the arena: the walker keeps using

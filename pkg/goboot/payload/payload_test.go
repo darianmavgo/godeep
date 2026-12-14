@@ -84,6 +84,10 @@ func TestWalk(t *testing.T) {
 	if err != nil || sp.Initrd != "" || sp.DTB != "godeep/latest/board.dtb" {
 		t.Fatal(sp, err)
 	}
+	spBuiltin, err := ParseBoot(uuid + ";godeep/latest/Image.gz;-;-")
+	if err != nil || spBuiltin.DTB != "" || spBuiltin.Initrd != "" || spBuiltin.Image != "godeep/latest/Image.gz" {
+		t.Fatalf("ParseBoot built-in DTB: %+v %v", spBuiltin, err)
+	}
 }
 
 func TestBadLines(t *testing.T) {
@@ -133,6 +137,25 @@ func TestReadChunked(t *testing.T) {
 	// Truncated gzip stream must return an error, not silently succeed.
 	if _, err := Walk(z[:len(z)-16]); err == nil {
 		t.Fatal("truncated gzip accepted")
+	}
+}
+
+func TestWalkZboot(t *testing.T) {
+	raw := kernel("linux-zboot-body", 0x100000)
+	z := gz(t, raw)
+	hdr := make([]byte, 0x40)
+	copy(hdr[0:], "MZ")
+	copy(hdr[4:], "zimg")
+	binary.LittleEndian.PutUint32(hdr[8:], uint32(len(hdr)))
+	binary.LittleEndian.PutUint32(hdr[12:], uint32(len(z)))
+	copy(hdr[0x18:], "gzip")
+	img := append(hdr, z...)
+	s, err := Walk(img)
+	if err != nil {
+		t.Fatalf("Walk zboot: %v", err)
+	}
+	if !bytes.Equal(s.Kernel, raw) {
+		t.Fatalf("zboot unpacked kernel mismatch: got %d want %d", len(s.Kernel), len(raw))
 	}
 }
 

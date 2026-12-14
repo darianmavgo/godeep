@@ -12,10 +12,9 @@
 #               partition never stops Omarchy booting. The old file is kept
 #               as /etc/fstab.before-godeep.
 #   /etc/sudoers.d/godeep-native
-#               passwordless sudo for exactly two commands: asahi-bless
-#               (picks the boot volume; with any arguments), and reading
-#               Omarchy's own /boot/efi/m1n1/boot.bin (native.sh builds
-#               godeep's from it; the ESP is root-only).
+#               passwordless sudo for asahi-bless (picks the boot volume;
+#               with any arguments). GoBoot is self-contained, so Omarchy's
+#               /boot/efi is never read.
 #   /mnt/godeepdata, /mnt/bootgodeep1
 #               made if missing; GODEEPDATA remounted with the new owner.
 #
@@ -30,7 +29,6 @@ user=${SUDO_USER:-}
 uid=$(id -u "$user")
 gid=$(id -g "$user")
 bless=$(command -v asahi-bless) || die "no asahi-bless"
-cat=$(command -v cat)
 [ -e /dev/disk/by-label/BOOTGODEEP1 ] || die "no partition labelled BOOTGODEEP1"
 [ -e /dev/disk/by-label/GODEEPDATA ] || die "no partition labelled GODEEPDATA"
 omarchy=$(findmnt -n -o SOURCE /boot/efi 2>/dev/null || true)
@@ -71,7 +69,6 @@ echo "--- /etc/sudoers.d/godeep-native"
 cat >"$work/sudoers" <<EOF
 # godeep (tools/omarchy/nosudo.sh): native.sh without a password
 $user ALL=(root) NOPASSWD: $bless
-$user ALL=(root) NOPASSWD: $cat /boot/efi/m1n1/boot.bin
 EOF
 visudo -cqf "$work/sudoers" || die "the sudoers rule doesn't parse; nothing installed"
 install -m 440 -o root -g root "$work/sudoers" /etc/sudoers.d/godeep-native

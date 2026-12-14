@@ -4,13 +4,14 @@
 //	        a godeep arm64 Image (tools/mkimage) -> GoBoot's raw image
 //	        (pkg/goboot/image): reset page, entry at 0x800, AURALOAD
 //	        header, the Image at 0x4000. make goboot runs this.
-//	godeep goboot info FILE
-//	        what a raw image or boot.bin is: m1n1 or GoBoot, footprint,
+//	godeep goboot pack -goboot goboot.bin [-logo FILE] [-dtb FILE] [-bootargs ARGS] (-boot SPEC | -kernel IMAGE) -o OUT
+//	        build a self-contained GoBoot stage-2 boot.bin directly from
+//	        a bare GoBoot raw image (no m1n1 base needed).
+//	godeep goboot info [-short] FILE
+//	        what a raw image or boot.bin is: GoBoot or m1n1, footprint,
 //	        Image, and the payloads after it.
 //	godeep goboot rebase -goboot goboot.bin -o OUT BOOT.BIN
-//	        BOOT.BIN (an m1n1 boot.bin: m1n1 | logo | DTBs | kernel or
-//	        boot=) with GoBoot in m1n1's place, payloads kept. tools/m1n1boot
-//	        then works on OUT as on any boot.bin.
+//	        BOOT.BIN with GoBoot in the loader's place, payloads kept.
 //
 // Nothing here writes to a disk other than -o.
 package goboot
@@ -25,6 +26,7 @@ import (
 
 	"godeep/kernel/fdt"
 	"godeep/pkg/goboot/image"
+	"godeep/pkg/goboot/pack"
 	"godeep/pkg/goboot/payload"
 )
 
@@ -37,12 +39,16 @@ func Main() {
 	switch cmd {
 	case "wrap":
 		err = runWrap(args)
+	case "pack":
+		err = runPack(args)
 	case "info", "-info":
 		err = runInfo(args)
 	case "rebase":
 		err = runRebase(args)
 	case "proxy":
 		err = runProxy(args)
+	case "menu":
+		err = runMenu(args)
 	default:
 		usage()
 	}
@@ -55,8 +61,10 @@ func Main() {
 func usage() {
 	fmt.Fprintln(os.Stderr, `usage:
   godeep goboot wrap -link ADDR -o goboot.bin goboot.img
-  godeep goboot info FILE
+  godeep goboot pack -goboot goboot.bin [-logo FILE] [-dtb FILE] [-bootargs ARGS] (-boot SPEC | -kernel IMAGE) -o OUT
+  godeep goboot info [-short] FILE
   godeep goboot rebase -goboot goboot.bin -o OUT BOOT.BIN
+  godeep goboot menu [-o /mnt/godeepdata/goboot/goboot.conf] [-default godeep|omarchy] [-timeout 5]
   godeep goboot proxy [-dev TTY | -tcp HOST:PORT] nop|chipid|bootargs|base|read32 A|write32 A V|dump A N FILE|load A FILE`)
 	os.Exit(2)
 }
@@ -92,19 +100,78 @@ func runWrap(args []string) error {
 	return nil
 }
 
-func runInfo(args []string) error {
-	if len(args) != 1 {
+func runPack(args []string) error {
+	fs := flag.NewFlagSet("pack", flag.ExitOnError)
+	gb := fs.String("goboot", "bin/goboot/goboot.bin", "bare GoBoot raw image (make goboot)")
+	logoFile := fs.String("logo", "", "optional custom logo payload (empty uses GoBoot's built-in logo)")
+	dtbFile := fs.String("dtb", "", "optional explicit device tree payload (empty uses GoBoot's built-in DTB)")
+	bootargs := fs.String("bootargs", "", "optional /chosen/bootargs line")
+	bootSpec := fs.String("boot", "", "storage boot= spec (PARTUUID;IMAGE;DTB|-;INITRD|-)")
+	kernelFile := fs.String("kernel", "", "arm64 kernel Image to embed (gzipped)")
+	out := fs.String("o", "", "output boot.bin")
+	fs.Parse(args)
+	if *out == "" || (*bootSpec == "") == (*kernelFile == "") {
 		usage()
 	}
-	b, err := os.ReadFile(args[0])
+	bare, err := os.ReadFile(*gb)
 	if err != nil {
 		return err
+	}
+	opt := pack.Options{
+		BootArgs: *bootargs,
+		BootSpec: *bootSpec,
+	}
+	if *logoFile != "" {
+		if opt.Logo, err = os.ReadFile(*logoFile); err != nil {
+			return err
+		}
+	}
+	if *dtbFile != "" {
+		if opt.DTB, err = os.ReadFile(*dtbFile); err != nil {
+			return err
+		}
+	}
+	if *kernelFile != "" {
+		if opt.Kernel, err = os.ReadFile(*kernelFile); err != nil {
+			return err
+		}
+	}
+	res, err := pack.Pack(bare, opt)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, res, 0o644); err != nil {
+		return err
+	}
+	s, _ := pack.ShortSummary(res)
+	fmt.Printf("%s: %s\n", *out, s)
+	return nil
+}
+
+func runInfo(args []string) error {
+	fs := flag.NewFlagSet("info", flag.ExitOnError)
+	short := fs.Bool("short", false, "print a one-line summary")
+	fs.Parse(args)
+	if fs.NArg() != 1 {
+		usage()
+	}
+	b, err := os.ReadFile(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if *short {
+		s, err := pack.ShortSummary(b)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s: %s\n", fs.Arg(0), s)
+		return nil
 	}
 	s, err := Describe(b)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s: %s\n", args[0], s)
+	fmt.Printf("%s: %s\n", fs.Arg(0), s)
 	return nil
 }
 
@@ -118,7 +185,7 @@ func Describe(b []byte) (string, error) {
 	if p := in.Payloads(b); len(p) > 0 {
 		s += "\n  payloads: " + summarizePayloads(p)
 	} else {
-		s += "\n  payloads: none (a bare image: nothing to boot; m1n1boot adds them)"
+		s += "\n  payloads: none (a bare image: nothing to boot; goboot pack adds them)"
 	}
 	return s, nil
 }

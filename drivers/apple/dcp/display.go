@@ -636,11 +636,32 @@ func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
 	}}})
 }
 
+// has120Hz reports whether DCP advertised a ProMotion / high-refresh (>=100 Hz)
+// preferred mode. On Apple Silicon ProMotion panels, IOMFB requires non-zero
+// swap timestamps (ts1..3 = 120) to keep the display running at 120 Hz instead
+// of dropping to 60 Hz.
+func (x *display) has120Hz() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return len(x.modes) > 0 && x.modes[0].Hz >= 100
+}
+
 // Swap submits one swap and waits (up to a second) for the firmware's
 // swap_complete. It returns the time from submit to complete.
 func (x *display) Swap(ctx context.Context, s iomfb.Swap) (time.Duration, error) {
+	id, t0, err := x.submitSwap(ctx, s)
+	if err != nil {
+		return 0, err
+	}
+	return x.waitSwap(ctx, id, t0)
+}
+
+// submitSwap sends swap_start + swap_submit to DCP and returns the swap ID
+// immediately without waiting for vsync/swap_complete, enabling the caller to
+// overlap next-frame CPU rendering with display scanout.
+func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Time, error) {
 	if x.conn == nil {
-		return 0, errors.New("IOMFB is not up (dcp up)")
+		return 0, time.Time{}, errors.New("IOMFB is not up (dcp up)")
 	}
 	x.mu.Lock()
 	bl := x.blDAC
@@ -679,16 +700,22 @@ func (x *display) Swap(ctx context.Context, s iomfb.Swap) (time.Duration, error)
 	}
 	x.mu.Unlock()
 	if err != nil {
-		return 0, err
+		return 0, time.Time{}, err
 	}
-	deadline := time.After(time.Second)
+	return id, t0, nil
+}
+
+// waitSwap blocks until DCP delivers swap_complete for id (up to 1 second).
+func (x *display) waitSwap(ctx context.Context, id uint32, t0 time.Time) (time.Duration, error) {
+	deadline := time.NewTimer(time.Second)
+	defer deadline.Stop()
 	for {
 		select {
 		case done := <-x.swapDone:
 			if done == id {
 				return time.Since(t0), nil
 			}
-		case <-deadline:
+		case <-deadline.C:
 			return 0, fmt.Errorf("swap %d submitted, no swap_complete within 1 s", id)
 		case <-ctx.Done():
 			return 0, ctx.Err()

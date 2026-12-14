@@ -34,7 +34,7 @@ func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var) 
 	// tree (room to grow), then the initramfs.
 	kbase := up(pl.ba.TopOfKernelData, kernelAlign) + textOff
 	dtAt := up(kbase+imageSize, 0x10000)
-	dtRoom := up(uint64(len(dtb))+0x40000, 0x4000)
+	dtRoom := up(uint64(len(dtb))+0x80000, 0x4000)
 	initAt := dtAt + dtRoom
 	end := up(initAt+uint64(len(initrd)), 0x4000)
 	if kbase < pl.ba.PhysBase || end > pl.ba.End() || (kbase < goboot.RAM_END && end > goboot.RAM_START) {
@@ -49,6 +49,9 @@ func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var) 
 	v := pl.ba.Video
 	f.Video.Base, f.Video.Stride, f.Video.Width, f.Video.Height, f.Video.Depth = v.Base, v.Stride, v.Width, v.Height, v.Depth
 	f.FromADT(pl.tree)
+	if adtPhys, err := pl.ba.DevtreePhys(); err == nil {
+		f.ADTPhys, f.ADTSize = adtPhys, uint64(pl.ba.DevtreeSize)
+	}
 	initHardwareHandoff(pl, f)
 	if f.PhysBase+f.MemSize <= goboot.RAM_END {
 		return fmt.Errorf("kboot: top_of_memory_alloc collided with GoBoot RAM (%#x <= %#x)", f.PhysBase+f.MemSize, goboot.RAM_END)

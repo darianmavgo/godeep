@@ -10,12 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"godeep/assets/dtb"
 	"godeep/assets/logo"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
 	"godeep/pkg/bootslot"
+	"godeep/pkg/goboot/pack"
 	"godeep/pkg/gooutside"
-	"godeep/tools/m1n1boot"
 )
 
 func init() {
@@ -111,7 +112,7 @@ func detectActiveLoader(ctx context.Context, bootVol vfs.Volume) string {
 			return cand.name
 		}
 	}
-	if spec, _, ok := m1n1boot.FindBootSpec(cur); ok {
+	if spec, _, ok := pack.FindBootSpec(cur); ok {
 		return "custom (" + spec + ")"
 	}
 	return "unknown"
@@ -151,18 +152,15 @@ func slotInstallCmd(ctx context.Context, env Env, imgArg string) error {
 	running := bootslot.Slot(env.BootSlot)
 	target := bootslot.Next(running)
 
-	// Find base boot.bin (with m1n1, logo, and Apple DTBs) + GODEEPDATA PARTUUID.
+	// Find existing GoBoot boot.bin + GODEEPDATA PARTUUID.
 	base, partUUID, bootargs, err := findRingBase(ctx, bootVol)
 	if err != nil {
 		return fmt.Errorf("slot install: %w", err)
 	}
-	dtb, err := findTargetDTB(ctx, dataVol, running, target)
-	if err != nil {
-		return fmt.Errorf("slot install: %w", err)
-	}
+	dtbBytes := findTargetDTB(ctx, dataVol, running, target)
 
 	mkdirAllVFS(dataW, bootslot.SlotDir(target))
-	if err := dataW.WriteFile(bootslot.SlotDTB(target), dtb); err != nil {
+	if err := dataW.WriteFile(bootslot.SlotDTB(target), dtbBytes); err != nil {
 		return fmt.Errorf("slot install: write %s: %w", bootslot.SlotDTB(target), err)
 	}
 	if err := dataW.WriteFile(bootslot.SlotImage(target), gz); err != nil {
@@ -177,7 +175,11 @@ func slotInstallCmd(ctx context.Context, env Env, imgArg string) error {
 	}
 
 	spec := bootslot.BootSpec(partUUID, target)
-	loader, _, _, err := m1n1boot.BuildBoot(base, spec, newBootargs, logo.M1N1Dev) // dev slot: the lab-coat logo
+	loader, err := pack.Repack(base, pack.Options{
+		Logo:     logo.GoBoot,
+		BootArgs: newBootargs,
+		BootSpec: spec,
+	})
 	if err != nil {
 		return fmt.Errorf("slot install: build %s: %w", bootslot.SlotLoader(target), err)
 	}
@@ -241,7 +243,7 @@ func slotSwitchCmd(ctx context.Context, env Env, name string) error {
 
 func activateBootLoader(ctx context.Context, bootVol vfs.Volume, bootW vfs.Writable, loaderPath string, loader []byte) error {
 	if cur, err := readVFSFile(ctx, bootVol, "m1n1/boot.bin"); err == nil {
-		if _, _, ok := m1n1boot.FindBootSpec(cur); !ok {
+		if _, _, ok := pack.FindBootSpec(cur); !ok {
 			// Preserve an existing kernel-bearing boot.bin as stable.bin if absent.
 			if _, err := fs.Stat(volAsFS{bootVol}, "godeep/stable.bin"); err != nil {
 				_ = bootW.WriteFile("godeep/stable.bin", cur)
@@ -270,28 +272,16 @@ func findRingBase(ctx context.Context, bootVol vfs.Volume) (base []byte, partUUI
 		if rerr != nil {
 			continue
 		}
-		if spec, off, ok := m1n1boot.FindBootSpec(b); ok {
-			if uuid := m1n1boot.PartUUIDFromSpec(spec); uuid != "" {
-				return b, uuid, extractBootargs(b[:off]), nil
+		if spec, args, ok := pack.FindBootSpec(b); ok {
+			if uuid := pack.PartUUIDFromSpec(spec); uuid != "" {
+				return b, uuid, args, nil
 			}
 		}
 	}
-	return nil, "", "", errors.New("no existing boot= loader (godeep/latest.bin or slot-*.bin) with GODEEPDATA PARTUUID on BOOTGODEEP1")
+	return nil, "", "", errors.New("no existing GoBoot boot= loader (godeep/latest.bin or slot-*.bin) with GODEEPDATA PARTUUID on BOOTGODEEP1")
 }
 
-func extractBootargs(prefixBytes []byte) string {
-	idx := bytes.LastIndex(prefixBytes, []byte("chosen.bootargs="))
-	if idx < 0 {
-		return ""
-	}
-	rest := prefixBytes[idx+len("chosen.bootargs="):]
-	if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
-		return string(rest[:nl])
-	}
-	return ""
-}
-
-func findTargetDTB(ctx context.Context, dataVol vfs.Volume, running, target bootslot.Slot) ([]byte, error) {
+func findTargetDTB(ctx context.Context, dataVol vfs.Volume, running, target bootslot.Slot) []byte {
 	var paths []string
 	if running == bootslot.SlotA || running == bootslot.SlotB {
 		paths = append(paths, bootslot.SlotDTB(running))
@@ -299,10 +289,10 @@ func findTargetDTB(ctx context.Context, dataVol vfs.Volume, running, target boot
 	paths = append(paths, bootslot.SlotDTB(target), "godeep/latest/board.dtb")
 	for _, p := range paths {
 		if b, err := readVFSFile(ctx, dataVol, p); err == nil && len(b) >= 40 {
-			return b, nil
+			return b
 		}
 	}
-	return nil, errors.New("no board.dtb found in GODEEPDATA:/godeep/slot-* or godeep/latest")
+	return dtb.J316s
 }
 
 func readVFSFile(_ context.Context, vol vfs.Volume, path string) ([]byte, error) {

@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"godeep/assets/dtb"
 	"godeep/assets/logo"
 	"godeep/pkg/bootslot"
+	"godeep/pkg/goboot/pack"
 	"godeep/pkg/gooutside"
-	"godeep/tools/m1n1boot"
 )
 
 // The Mac itself (docs/mac/DevStation.md). Installing still goes through
@@ -23,7 +24,7 @@ import (
 // asahi-bless) and tools/godeep-partition.sh on macOS (diskutil, bless).
 
 func init() {
-	add("native", "host tests, build the Mac's image, install it in the latest boot slot (DRY, SAFE, DEBUG, STABLE, REBOOT, DEFAULT, BOOTARGS, NOGC, GOBOOT)", func(r *Run, _ []string) error {
+	add("native", "host tests, build the Mac's image and GoBoot, install it in the latest boot slot (DRY, SAFE, DEBUG, STABLE, REBOOT, DEFAULT, BOOTARGS, NOGC)", func(r *Run, _ []string) error {
 		if err := r.Do("test"); err != nil {
 			return err
 		}
@@ -43,7 +44,7 @@ func init() {
 		fmt.Println("built " + r.imagePath("applem1"))
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image without the tests (godev native install = godev native; install goboot: with GoBoot in m1n1's place)", func(r *Run, _ []string) error {
+	add("install", "install the existing Mac image with GoBoot without running tests (godev native install = godev native)", func(r *Run, _ []string) error {
 		if r.done["native"] {
 			return nil // native installed it
 		}
@@ -134,7 +135,7 @@ func installNative(r *Run, debug bool) error {
 		addw(r.V("BOOTARGS") != "", r.V("BOOTARGS"))
 		args := append([]string{"tools/omarchy/native.sh"}, nativeFlags(r)...)
 		args = append(args, "-b", strings.Join(words, " "))
-		return r.Cmd(env, "sh", args...)
+		return r.Cmd(append(env, "SKIP_IMAGE_BUILD=1"), "sh", args...)
 	}
 	addw(r.On("SAFE"), "godeep.safe")
 	addw(debug && r.On("DEBUG"), "godeep.debug")
@@ -156,12 +157,9 @@ func installNative(r *Run, debug bool) error {
 	return nil
 }
 
-// gobootEnv: by default (GOBOOT=1) or when goboot is among the goals, GoBoot
-// is built and the installers get GOBOOT_BIN, its bare image: they rebase the
-// boot.bin they build onto it (godeep goboot rebase), so GoBoot runs in m1n1's
-// place with the same payloads (matching GoBoot stage 1; Omarchy's newer aura
-// m1n1 refuses NVMe boot= when stage 1 powers ANS off without nvme.sart=).
-// GOBOOT=0 opts back into m1n1; the stable slot stays m1n1.
+// gobootEnv builds GoBoot's bare image (bin/goboot/goboot.bin) and passes
+// GOBOOT_BIN to the native install scripts so every slot (latest, slot-a,
+// slot-b, stable) is packed directly with GoBoot — zero m1n1 dependency.
 func gobootEnv(r *Run) ([]string, error) {
 	use, err := wantGoBoot(r, runtime.GOOS)
 	if err != nil || !use {
@@ -177,19 +175,12 @@ func wantGoBoot(r *Run, goos string) (bool, error) {
 	goal := slices.Contains(r.goals, "goboot")
 	val, from := r.vars.lookup(r, "GOBOOT")
 	explicit := goal || from != "default"
-	on := goal || (val != "" && val != "0")
-	if !on {
-		return false, nil
+	if val == "0" && !goal {
+		return false, errors.New("m1n1 install path has been removed: GoBoot is now the only native loader")
 	}
 	if goos == "godeep" {
 		if explicit {
 			return false, errors.New("GoBoot: install it from macOS or Omarchy, not from godeep itself")
-		}
-		return false, nil
-	}
-	if r.On("STABLE") || r.V("SLOT") == "stable" {
-		if explicit {
-			return false, errors.New("GoBoot never goes in the stable slot: that slot is m1n1, the way back")
 		}
 		return false, nil
 	}
@@ -234,34 +225,28 @@ func installNativeSelfHosted(r *Run, debug bool) error {
 		if rerr != nil {
 			continue
 		}
-		if spec, off, ok := m1n1boot.FindBootSpec(b); ok {
-			if u := m1n1boot.PartUUIDFromSpec(spec); u != "" {
-				base, partUUID = b, u
-				if idx := bytes.LastIndex(b[:off], []byte("chosen.bootargs=")); idx >= 0 {
-					rest := b[idx+len("chosen.bootargs=") : off]
-					if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
-						prevArgs = string(rest[:nl])
-					}
-				}
+		if spec, args, ok := pack.FindBootSpec(b); ok {
+			if u := pack.PartUUIDFromSpec(spec); u != "" {
+				base, partUUID, prevArgs = b, u, args
 				break
 			}
 		}
 	}
 	if partUUID == "" {
-		return errors.New("native self-host: no existing boot= loader with GODEEPDATA PARTUUID on /BOOTGODEEP1")
+		return errors.New("native self-host: no existing GoBoot boot= loader with GODEEPDATA PARTUUID on /BOOTGODEEP1")
 	}
-	var dtb []byte
+	var dtbBytes []byte
 	for _, p := range []string{bootslot.SlotDTB(running), bootslot.SlotDTB(target), "godeep/latest/board.dtb"} {
 		if p == "" {
 			continue
 		}
 		if b, rerr := os.ReadFile(filepath.Join(dataRoot, p)); rerr == nil && len(b) >= 40 {
-			dtb = b
+			dtbBytes = b
 			break
 		}
 	}
-	if len(dtb) < 40 {
-		return errors.New("native self-host: no board.dtb on /GODEEPDATA")
+	if len(dtbBytes) < 40 {
+		dtbBytes = dtb.J316s
 	}
 	bootargs := prevArgs
 	if debug && r.On("DEBUG") && !strings.Contains(bootargs, "godeep.debug") {
@@ -274,7 +259,7 @@ func installNativeSelfHosted(r *Run, debug bool) error {
 	if err := os.MkdirAll(filepath.Join(dataRoot, bootslot.SlotDir(target)), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotDTB(target)), dtb, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotDTB(target)), dtbBytes, 0o644); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dataRoot, bootslot.SlotImage(target)), gz, 0o644); err != nil {
@@ -286,7 +271,11 @@ func installNativeSelfHosted(r *Run, debug bool) error {
 		return err
 	}
 	spec := bootslot.BootSpec(partUUID, target)
-	loader, _, _, err := m1n1boot.BuildBoot(base, spec, bootargs, logo.M1N1Dev) // dev slot: the lab-coat logo
+	loader, err := pack.Repack(base, pack.Options{
+		Logo:     logo.GoBoot,
+		BootArgs: bootargs,
+		BootSpec: spec,
+	})
 	if err != nil {
 		return err
 	}
