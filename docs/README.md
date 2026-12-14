@@ -55,6 +55,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`Testing.md`](Testing.md) | **No fake hardware**: where each package is tested for real (Parallels, the Mac, pure logic on the host) and what is not tested against real hardware |
+| [`os/TraditionalOSTerms.md`](os/TraditionalOSTerms.md) | GoDeep and GoBoot in traditional OS terms: multi-stage bootloaders (SecureROM, iBoot, chainloading stage 1/2), ARM64 privilege levels (EL0–EL3), SASOS vs. monolithic/microkernel, kernel vs. user space |
 | [`os/Layout.md`](os/Layout.md) | Detailed package, driver, and tool tour |
 | [`os/GoOutside.md`](os/GoOutside.md) | GoOutside and GoShare: one peer protocol, LAN / USB-C / Tailscale transports, and the 2026-12-09 native LAN session |
 | [`os/Settings.md`](os/Settings.md) | The one SQLite database (`GODEEPDATA:godeep/godeep.db`): Wi-Fi, env, styles, fonts, Tailscale, AI credentials |
