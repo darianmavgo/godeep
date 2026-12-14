@@ -1,1 +1,4 @@
-docs/progress.db binary
+# SQLite databases merge row-by-row via sqldiff (tools/sqlite-merge.sh).
+# Run `tools/githooks/install.sh` once per clone to enable the merge driver and hooks.
+*.db -text merge=sqlite
+*.sqlite -text merge=sqlite

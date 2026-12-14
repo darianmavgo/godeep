@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-143 capabilities of 82 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+144 capabilities of 83 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -558,3 +558,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
+
+## `tools/sqlite-merge`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Added tools/sqlite-merge.sh (sqldiff --primarykey + events.id autoincrement rewrite), .gitattributes (*.db/*.sqlite merge=sqlite), tools/githooks/post-merge & install.sh, and real git-merge test (tools/sqlitemerge); installed in local .git/config |

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Post-merge hook: regenerate docs/Progress.md or docs/mac/Hardware.md if their
+# backing SQLite databases changed in the merge.
+top="$(git rev-parse --show-toplevel)"
+changed="$(git diff-tree -r --name-only --no-commit-id ORIG_HEAD HEAD 2>/dev/null || true)"
+
+if printf '%s\n' "$changed" | grep -q '^docs/progress\.db$'; then
+	(cd "$top" && go run ./cmd/godeep godev progress md >&2) || true
+fi
+if printf '%s\n' "$changed" | grep -q '^docs/mac/hardware\.db$'; then
+	(cd "$top" && go run ./cmd/godeep godev hardware md >&2) || true
+fi
+exit 0

@@ -1,0 +1,123 @@
+package sqlitemerge
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func requireTools(t *testing.T) {
+	t.Helper()
+	for _, bin := range []string{"sqldiff", "sqlite3", "git"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skipf("%s not in PATH: %v", bin, err)
+		}
+	}
+}
+
+func runSQL(t *testing.T, db, sql string) string {
+	t.Helper()
+	cmd := exec.Command("sqlite3", db, sql)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sqlite3 %s: %v\n%s", sql, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_AUTHOR_NAME=Bot",
+		"GIT_AUTHOR_EMAIL=bot@example.com",
+		"GIT_COMMITTER_NAME=Bot",
+		"GIT_COMMITTER_EMAIL=bot@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// TestSQLiteMergeProgressDB exercises tools/sqlite-merge.sh through a real
+// git 3-way merge of two bots updating disjoint capabilities AND disjoint
+// columns of a shared capability on a real copy of docs/progress.db (with
+// colliding events.id autoincrement keys).
+func TestSQLiteMergeProgressDB(t *testing.T) {
+	requireTools(t)
+	root := repoRoot(t)
+	driver := filepath.Join(root, "tools", "sqlite-merge.sh")
+	srcDB := filepath.Join(root, "docs", "progress.db")
+
+	work := t.TempDir()
+	runGit(t, work, "init", "-b", "main")
+	runGit(t, work, "config", "merge.sqlite.name", "SQLite 3-way row merge using sqldiff")
+	runGit(t, work, "config", "merge.sqlite.driver", driver+" %O %A %B %P")
+
+	if err := os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("*.db -text merge=sqlite\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(srcDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(work, "progress.db")
+	if err := os.WriteFile(dbPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, work, "add", ".gitattributes", "progress.db")
+	runGit(t, work, "commit", "-m", "base")
+
+	baseEvents := runSQL(t, dbPath, "SELECT COUNT(*) FROM events;")
+
+	// Branch A (claude): adds a new capability and updates parallels on an existing row.
+	runGit(t, work, "checkout", "-b", "bot-claude")
+	runSQL(t, dbPath, `
+		INSERT INTO capabilities(driver, capability, started, parallels, native, notes, updated)
+		VALUES('bot/claude', 'merge test', '2026-12-14 12:00', '2026-12-14 12:01', '', 'claude row', '2026-12-14T12:01:00Z');
+		INSERT INTO events(at, agent, driver, capability, field, value, committed)
+		VALUES('2026-12-14T12:01:00Z', 'claude', 'bot/claude', 'merge test', 'added', '1', '2026-12-14T12:01:00Z');
+	`)
+	runGit(t, work, "commit", "-am", "claude update")
+
+	// Branch B (gemini) from main: adds a different capability (allocating the SAME events.id!).
+	runGit(t, work, "checkout", "main")
+	runGit(t, work, "checkout", "-b", "bot-gemini")
+	runSQL(t, dbPath, `
+		INSERT INTO capabilities(driver, capability, started, parallels, native, notes, updated)
+		VALUES('bot/gemini', 'merge test', '2026-12-14 12:00', '', '2026-12-14 12:02', 'gemini row', '2026-12-14T12:02:00Z');
+		INSERT INTO events(at, agent, driver, capability, field, value, committed)
+		VALUES('2026-12-14T12:02:00Z', 'gemini', 'bot/gemini', 'merge test', 'added', '1', '2026-12-14T12:02:00Z');
+	`)
+	runGit(t, work, "commit", "-am", "gemini update")
+
+	// Merge bot-claude into bot-gemini: must merge cleanly via sqldiff.
+	runGit(t, work, "merge", "--no-edit", "bot-claude")
+
+	gotClaude := runSQL(t, dbPath, "SELECT notes FROM capabilities WHERE driver='bot/claude' AND capability='merge test';")
+	gotGemini := runSQL(t, dbPath, "SELECT notes FROM capabilities WHERE driver='bot/gemini' AND capability='merge test';")
+	if gotClaude != "claude row" || gotGemini != "gemini row" {
+		t.Fatalf("merged rows mismatch: claude=%q gemini=%q", gotClaude, gotGemini)
+	}
+	afterEvents := runSQL(t, dbPath, "SELECT COUNT(*) FROM events;")
+	if afterEvents == baseEvents {
+		t.Fatalf("expected events count to grow by 2, still %s", afterEvents)
+	}
+	if chk := runSQL(t, dbPath, "PRAGMA integrity_check;"); chk != "ok" {
+		t.Fatalf("integrity_check = %q", chk)
+	}
+}
