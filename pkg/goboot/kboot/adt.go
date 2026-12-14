@@ -118,4 +118,5 @@ func (f *Facts) FromADT(root *adt.Node) {
 	if cal := findADTProp(btPaths, "bluetooth-taurus-calibration"); len(cal) > 0 {
 		f.BTCal = append([]byte(nil), cal...)
 	}
+	f.apcieFromADT(root)
 }

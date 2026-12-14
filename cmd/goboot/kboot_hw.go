@@ -37,6 +37,7 @@ func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	}
 
 	f.ExtractTunablesFromADT(pl.tree, read32)
+	powerAPCIE(bus, pl)
 	initGPUHandoff(bus, read32, pl, f)
 	initSIOHandoff(pl, f, top)
 	initISPHandoff(bus, pl, f, top)
@@ -179,6 +180,24 @@ func searchLiveDART(bus mmio.Regs64, pl *platform, dartBase uint64, stream uint3
 		}
 	}
 	return 0, false
+}
+
+// powerAPCIE turns on the t6000 root complex's ADT clock-gates, which is
+// m1n1's first step. The kernel applies the tunables after its own power-on,
+// so a domain that was off (and therefore reset) is programmed again.
+func powerAPCIE(bus mmio.Regs64, pl *platform) {
+	n := pl.tree.Find("/arm-io/apcie")
+	if n == nil {
+		n = pl.tree.Find("/arm-io/apcie0")
+	}
+	if !adtx.Compatible(n, "apcie,t6000") {
+		return
+	}
+	if err := pl.pmgr.PowerOnNode(bus, n); err != nil {
+		say("pcie: pmgr power on failed: %v\n", err)
+		return
+	}
+	say("pcie: t6000 clock-gates on\n")
 }
 
 func initGPUHandoff(bus mmio.Regs64, read32 func(uint64) uint32, pl *platform, f *kboot.Facts) {

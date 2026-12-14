@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-147 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+148 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -218,6 +218,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | PCIe links (Wi-Fi, Bluetooth) | 2026-11-28 10:30 | n/a | 2026-12-05 12:37 |  |
+| t6000 init | 2026-12-14 14:51 | n/a |  | kernel applies the ADT tunables after power-on. GoBoot copies PHY, AXI and fuse bases plus the raw 24-byte records; the driver runs the T81XX sequence before the first port read. Host tests pass. Not booted, so bt0 is not confirmed. |
 
 ## `drivers/apple/pmgr`
 

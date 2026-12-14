@@ -3,11 +3,15 @@
 // card reader (GL9755) on port 1.
 //
 // Ported from Asahi Linux's drivers/pci/controller/pcie-apple.c (Alyssa
-// Rosenzweig, Marc Zyngier, Mark Kettenis; GPL-2.0). As there, m1n1 has
-// already initialized the root complex (its tunables); this driver brings
-// each port's link up (unless m1n1 did), sets up MSIs and the RID→SID
-// table the DARTs need, then hands the ECAM window to drivers/pci, which
-// numbers buses, assigns BARs and publishes each function.
+// Rosenzweig, Marc Zyngier, Mark Kettenis; GPL-2.0). m1n1 initializes the
+// root complex before the kernel. GoBoot does not, and instead puts the
+// ADT bases and tunable blobs on the node (apple,apcie-phy and the rest);
+// this driver applies that T6000 sequence after the power domains are on
+// and before the first port read. With no apple,apcie-phy the old path
+// remains: the loader already programmed the controller. The driver then
+// brings each port's link up, sets up MSIs and the RID→SID table the
+// DARTs need, and hands the ECAM window to drivers/pci, which numbers
+// buses, assigns BARs and publishes each function.
 //
 // Differences from Linux: no INTx or port interrupt domain (link-up is
 // polled; nothing here needs INTx), and every port's DART maps the whole
@@ -103,6 +107,11 @@ type Port struct {
 	PowerKey string // SMC GPIO key of pwren ("gP0d"); "": none
 	DART     uint64
 	SID      int
+
+	// Raw 24-byte tunables for the T6000 bring-up. Empty on an m1n1 tree.
+	ConfigTun, RCTun, Gen3Tun, Gen4Tun []byte
+	MaxSpeed                           uint32
+	HasSpeed                           bool
 }
 
 // Config is what the board resolves from the device tree.
@@ -114,6 +123,9 @@ type Config struct {
 	MSICount int
 	Power    []pmgr.Domain
 	Pins     []gpio.Mux
+	// Bringup is set when GoBoot handed over a t6000 controller. Nil means
+	// the loader (m1n1) already programmed it.
+	Bringup *T6000
 }
 
 // SMC is the slice of the SMC the ports' power switches need.
@@ -163,13 +175,28 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 	if d.DMA == nil {
 		return errors.New("pcie: the board has no DMA region")
 	}
+	d.Logf("powering %d domains", len(c.Power))
 	for _, p := range c.Power {
 		if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 			return fmt.Errorf("pcie: power domain %s: %w", p.Name, err)
 		}
 	}
+	d.Logf("power on")
 	for _, m := range c.Pins {
 		gpio.Block{R: regs(m.Block)}.Mux(m.Pin.Pin, m.Func)
+	}
+	// Controller init before any port read. An unclocked port register
+	// read does not return, so a missing handoff has to fail here, in
+	// the log, rather than inside setup.
+	var skip map[int]error
+	if c.Bringup != nil {
+		var err error
+		skip, err = bringupT6000(ctx, d, regs, c)
+		if err != nil {
+			return err
+		}
+	} else {
+		d.Logf("no t6000 handoff; the loader is assumed to have initialized the controller")
 	}
 	var smc SMC
 	for _, p := range c.Ports {
@@ -188,6 +215,11 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 	svc := &Service{}
 	ports := map[int]*portState{}
 	for _, p := range c.Ports {
+		if err := skip[p.Index]; err != nil {
+			svc.ports = append(svc.ports, fmt.Sprintf("%s (port %d): bring-up: %s", p.Name, p.Index, err))
+			continue
+		}
+		d.Logf("%s: reading link status", p.Name)
 		ps := &portState{Port: p, r: regs(p.Base), phy: regs(p.PHY)}
 		for _, pin := range p.Resets {
 			ps.resets = append(ps.resets, resetPin{b: gpio.Block{R: regs(pin.Block)}, pin: pin.Pin, activeLow: pin.Flags&1 != 0})

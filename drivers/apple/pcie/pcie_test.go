@@ -1,6 +1,7 @@
 package pcie
 
 import (
+	"encoding/binary"
 	"testing"
 
 	"godeep/drivers/pci"
@@ -125,6 +126,47 @@ func TestConfigFromFDT(t *testing.T) {
 	}
 	if len(c.Pins) != 2 || len(c.Host.Windows) != 2 {
 		t.Errorf("pins %v windows %v", c.Pins, c.Host.Windows)
+	}
+	if c.Bringup != nil {
+		t.Error("m1n1 tree has no apple,apcie-phy; bring-up must stay off")
+	}
+}
+
+func TestConfigFromFDTBringup(t *testing.T) {
+	n := tree(t)
+	u64p := func(v uint64) []byte {
+		b := make([]byte, 8)
+		binary.BigEndian.PutUint64(b, v)
+		return b
+	}
+	n.Props["apple,apcie-phy"] = u64p(0x5_8008_0000)
+	n.Props["apple,apcie-phy-ip"] = u64p(0x5_800c_0000)
+	n.Props["apple,apcie-fuse"] = u64p(0x2_3d2b_c000)
+	n.Props["apple,tunable-phy-ip-pll"] = []byte{1, 2, 3}
+	var port0 *fdt.Node
+	for _, c := range n.Children {
+		if c.Name == "pci@0,0" {
+			port0 = c
+		}
+	}
+	if port0 == nil {
+		t.Fatal("no pci@0,0")
+	}
+	port0.Props["apple,tunable-config"] = []byte{9, 9}
+	port0.Props["apple,max-link-speed"] = []byte{0, 0, 0, 2}
+	c, err := ConfigFromFDT(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Bringup == nil || c.Bringup.PHY != 0x5_8008_0000 || c.Bringup.PHYIP != 0x5_800c_0000 || c.Bringup.Fuse != 0x2_3d2b_c000 {
+		t.Fatalf("bring-up %+v", c.Bringup)
+	}
+	if string(c.Bringup.PLL) != "\x01\x02\x03" {
+		t.Fatalf("pll %x", c.Bringup.PLL)
+	}
+	p0 := c.Ports[0]
+	if string(p0.ConfigTun) != "\x09\x09" || !p0.HasSpeed || p0.MaxSpeed != 2 {
+		t.Fatalf("port 0 tunables %+v speed %d", p0.ConfigTun, p0.MaxSpeed)
 	}
 }
 
