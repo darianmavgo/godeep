@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-142 capabilities of 81 drivers and subsystems: 52 confirmed native, 10 seen on Parallels.
+143 capabilities of 82 drivers and subsystems: 52 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -539,6 +539,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | protobuf | 2026-12-09 10:54 |  |  | Windows GoDeep.Checks built and ran here: 80 passed, including tty.open (the shell printed a command), proc.list, and vfs.read of a file just written. The iOS embedded kernel test opened a shell, listed processes, and read a file. Mac GoDeepChecks now does that vfs write and read; it was not built here. Not seen on Parallels or a native boot. |
+
+## `pkg/machw`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
 
 ## `pkg/settings`
 

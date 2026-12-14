@@ -7,6 +7,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
+| [`mac/Hardware.md`](mac/Hardware.md) | **1-to-1 built-in M1 Pro hardware table** generated from SQLite (`docs/mac/hardware.db`, synced into `godeep.db` on every native boot; includes security hardware: SEP, Touch ID, AES, SART, NOR, DARTs) |
 | [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + GoOutside over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
 | [`mac/KeyboardSymbols.md`](mac/KeyboardSymbols.md) | The keyboard's symbols (⌘ ⌥ ⇧, F-row icons): their Unicode code points and which godeep fonts draw them |
 | [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |

@@ -6,15 +6,22 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/ncruces/go-sqlite3"
+
+	macdocs "godeep/docs/mac"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
+	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
+	"godeep/pkg/machw"
 	"godeep/pkg/settings"
+	"godeep/pkg/sqlvfs"
 )
 
 // logd saves the kernel log to a FAT32 partition with a given label (the
@@ -39,18 +46,22 @@ const (
 )
 
 type logSaver struct {
-	label string
-	mgr   *dev.Manager
-	fs    *vfs.NS
-	log   *klog.Log
-	tape  *klog.Tape // the console's text, saved as consoleFile (nil: none)
-	crash []byte     // written once as logCrash (nil: none)
+	label      string
+	mgr        *dev.Manager
+	fs         *vfs.NS
+	log        *klog.Log
+	tape       *klog.Tape // the console's text, saved as consoleFile (nil: none)
+	crash      []byte     // written once as logCrash (nil: none)
+	deviceTree *fdt.Node  // parsed boot FDT (nil on hosted)
+	clock      func() time.Time
+	bootID     string // unique per boot session for mac_hardware boot_count
 
-	mu      sync.Mutex
-	vol     string // the partition found ("nvme0p2")
-	rotated bool
-	saved   int   // log bytes (ever) at the last write
-	taped   int64 // tape bytes (ever) at the last write
+	mu       sync.Mutex
+	vol      string // the partition found ("nvme0p2")
+	rotated  bool
+	saved    int   // log bytes (ever) at the last write
+	taped    int64 // tape bytes (ever) at the last write
+	hwSig    string
 }
 
 func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
@@ -146,6 +157,120 @@ func mountDocumentsAndSeed(ctx context.Context, fs *vfs.NS, dataLabel string, lo
 				}
 			}
 		}
+		if err := seedHardwareTable(ctx, vol); err != nil && log != nil {
+			log.Printf("machw: seed: %v", err)
+		}
+	}
+}
+
+// seedHardwareTable ensures mac_hardware (and its summary/security views) exist
+// inside GODEEPDATA:godeep/godeep.db so both GoDeep OS (`hw`) and the native
+// GoDeep apps (SQL/Table browser) can review the 1-to-1 M1 Pro hardware table.
+func seedHardwareTable(ctx context.Context, vol vfs.Volume) error {
+	rows, err := machw.LoadRowsFromBytes(ctx, macdocs.HardwareDB)
+	if err != nil {
+		return err
+	}
+	if w, ok := vol.(vfs.Writable); ok && vfs.IsWritable(vol) {
+		_ = w.Mkdir("godeep")
+	}
+	sv, err := sqlvfs.Register(vol)
+	if err != nil {
+		return err
+	}
+	defer sv.Close()
+	db, err := sqlite3.Open(sv.URI(settings.File))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	db.SetInterrupt(ctx)
+	if err := db.Exec("BEGIN IMMEDIATE"); err != nil {
+		return err
+	}
+	if err := machw.SeedFromRows(ctx, db, rows); err != nil {
+		_ = db.Exec("ROLLBACK")
+		return err
+	}
+	return db.Exec("COMMIT")
+}
+
+// isAppleM1Tree reports whether root is the native Apple M1 Pro (t6000/j316s)
+// bare-metal device tree.
+func isAppleM1Tree(root *fdt.Node) bool {
+	if runtime.GOOS != "godeep" || root == nil {
+		return false
+	}
+	return root.Compatible("apple,j316s") || root.Compatible("apple,t6000")
+}
+
+// syncHardware updates mac_hardware in GODEEPDATA:godeep/godeep.db on real
+// native Apple M1 Pro boots whenever devmgr's snapshot changes.
+func (s *logSaver) syncHardware(ctx context.Context, vol vfs.Volume) {
+	if !isAppleM1Tree(s.deviceTree) || s.mgr == nil || !vfs.IsWritable(vol) {
+		return
+	}
+	statuses := s.mgr.List()
+	var sb strings.Builder
+	for _, st := range statuses {
+		fmt.Fprintf(&sb, "%s=%s;", st.Name, st.State)
+	}
+	sig := sb.String()
+	if sig == s.hwSig {
+		return
+	}
+	now := time.Now()
+	if s.clock != nil {
+		now = s.clock()
+	}
+	ts := now.UTC().Format("2006-01-02 15:04")
+	if s.bootID == "" {
+		s.bootID = fmt.Sprintf("%s-%d", ts, now.UnixNano())
+	}
+	rev := Commit
+	if ch := s.deviceTree.Find("/chosen"); ch != nil {
+		s1 := strings.TrimRight(string(ch.Props["asahi,m1n1-stage1-version"]), "\x00")
+		s2 := strings.TrimRight(string(ch.Props["asahi,m1n1-stage2-version"]), "\x00")
+		if s1 != "" || s2 != "" {
+			rev = strings.TrimSpace(rev + " (" + s1 + "/" + s2 + ")")
+		}
+	}
+	sv, err := sqlvfs.Register(vol)
+	if err != nil {
+		return
+	}
+	defer sv.Close()
+	db, err := sqlite3.Open(sv.URI(settings.File))
+	if err != nil {
+		return
+	}
+	defer db.Close()
+	db.SetInterrupt(ctx)
+	if err := db.Exec("BEGIN IMMEDIATE"); err != nil {
+		return
+	}
+	n, err := machw.SyncLive(ctx, db, machw.BootInfo{
+		BootID:     s.bootID,
+		Timestamp:  ts,
+		Rev:        rev,
+		NumCores:   runtime.GOMAXPROCS(0),
+		AppleM1:    true,
+		DeviceTree: s.deviceTree,
+		Statuses:   statuses,
+	})
+	if err != nil {
+		_ = db.Exec("ROLLBACK")
+		if s.log != nil {
+			s.log.Printf("machw: sync: %v", err)
+		}
+		return
+	}
+	if err := db.Exec("COMMIT"); err != nil {
+		return
+	}
+	s.hwSig = sig
+	if n > 0 && s.log != nil {
+		s.log.Printf("machw: updated %d built-in hardware status rows in godeep.db", n)
 	}
 }
 
@@ -224,6 +349,7 @@ func (s *logSaver) save(ctx context.Context) error {
 			s.taped = n
 		}
 	}
+	s.syncHardware(ctx, v)
 	return nil
 }
 

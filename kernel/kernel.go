@@ -310,7 +310,20 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	var saver *logSaver
 	if b.LogLabel != "" {
-		saver = &logSaver{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, tape: b.ConsoleLog, crash: crash}
+		var logClock func() time.Time
+		if env.Clock != nil {
+			logClock = env.Clock.Now
+		}
+		saver = &logSaver{
+			label:      b.LogLabel,
+			mgr:        mgr,
+			fs:         env.FS,
+			log:        env.Log,
+			tape:       b.ConsoleLog,
+			crash:      crash,
+			deviceTree: b.DeviceTree,
+			clock:      logClock,
+		}
 		startLogd(ctx, tab, saver)
 		env.SaveLog = saver.save
 		cd := &confd{label: b.LogLabel, mgr: mgr, fs: env.FS, log: env.Log, clock: clockOf(env)}

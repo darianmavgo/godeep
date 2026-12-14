@@ -54,6 +54,8 @@ The serial number is deliberately left out of this file, since the repo may be s
 
 ## 1. Hardware inventory
 
+> **Full 1-to-1 device-tree hardware table (SQLite-backed):** [`Hardware.md`](Hardware.md) (generated from `docs/mac/hardware.db`, auto-updated in `GODEEPDATA:godeep/godeep.db` on every native GoDeep boot, and reviewable in GoDeep OS via `hw` or in the GoDeep App SQL/Table view as `mac_hardware`, `mac_hardware_summary`, and `mac_hardware_security`). Includes all built-in security hardware (SecureROM, iBoot/1TR, SEP, Touch ID, AES, SPI NOR, SART, DARTs).
+
 ### Machine
 
 | Item | Value |
