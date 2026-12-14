@@ -1,0 +1,101 @@
+<DockPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="root" Tag="{{.SysListen}}" Background="#0F1117">
+  <Border DockPanel.Dock="Bottom" Background="#161922" BorderBrush="#262B38" BorderThickness="0,1,0,0" Padding="12,6">
+    <DockPanel>
+      <TextBlock x:Name="status_right" DockPanel.Dock="Right" Foreground="#8B949E" FontSize="11" Text="{{.WindowSize}}  ·  {{.Theme}}  ·  {{.ActiveText}}"/>
+      <TextBlock x:Name="status_left" Foreground="#C9D1D9" FontSize="11" Text="{{.Board}}  ·  {{.GoVersion}}  ·  {{.Goroutines}} goroutines  ·  {{.Note}}"/>
+    </DockPanel>
+  </Border>
+  <Border DockPanel.Dock="Left" Width="190" Background="#161922" BorderBrush="#262B38" BorderThickness="0,0,1,0" Padding="12">
+    <StackPanel>
+      <TextBlock Text="GoDeep" FontSize="18" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="4,4,4,16"/>
+      <Button x:Name="nav_overview" Content="Overview" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2"/>
+      <Button x:Name="nav_focus" Content="Focus" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2"/>
+      <Button x:Name="nav_devices" Content="Devices" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2"/>
+      <Button x:Name="nav_events" Content="System Events" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2"/>
+      <Button x:Name="nav_help" Content="Help" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2"/>
+    </StackPanel>
+  </Border>
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel x:Name="content" Margin="24">{{if .IsOverview}}
+      <TextBlock x:Name="ov_title" Text="Overview" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+      <TextBlock x:Name="ov_sub" Margin="0,4,0,16" Foreground="#8B949E" Text="Empty native UI container driven 100% by Go messages over hostipc."/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,12,0">
+          <StackPanel>
+            <TextBlock Text="TARGET" FontSize="10" Foreground="#8B949E"/>
+            <TextBlock x:Name="stat_board" Text="{{.Board}}" FontSize="15" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,12,0">
+          <StackPanel>
+            <TextBlock Text="GOROUTINES" FontSize="10" Foreground="#8B949E"/>
+            <TextBlock x:Name="stat_goroutines" Text="{{.Goroutines}}" FontSize="15" FontWeight="SemiBold" Foreground="#58A6FF" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="14,10" Margin="0,0,12,0">
+          <StackPanel>
+            <TextBlock Text="WINDOW" FontSize="10" Foreground="#8B949E"/>
+            <TextBlock x:Name="stat_window" Text="{{.WindowSize}}" FontSize="15" FontWeight="SemiBold" Foreground="#3FB950" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+      <TextBlock Text="Run a godeep command" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,8,0,6"/>
+      <StackPanel Orientation="Horizontal">
+        <TextBox x:Name="cmd_input" Width="360" Padding="8,5"/>
+        <Button x:Name="cmd_run" Content="Run" Margin="8,0,0,0" Padding="16,5"/>
+      </StackPanel>
+      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
+        <TextBlock x:Name="cmd_output" FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.LastOut}}"/>
+      </Border>{{end}}{{if .IsFocus}}
+      <TextBlock x:Name="title" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Text="{{.Focus.Title}}"/>
+      <TextBlock x:Name="remaining" Margin="0,4,0,0" Foreground="#8B949E" Text="{{.Focus.Remaining}}"/>
+      <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+        <TextBox x:Name="site" Width="260" Padding="6,4"/>
+        <Button x:Name="block" Content="Block" Margin="8,0,0,0" Padding="12,4"/>
+        <Button x:Name="allow" Content="Allow" Margin="8,0,0,0" Padding="12,4"/>
+      </StackPanel>
+      <WrapPanel x:Name="presets" Margin="0,8,0,0">{{range .Focus.Presets}}
+        <Button x:Name="preset_{{.ID}}" Content="{{.Name}}" Margin="0,0,6,6" Padding="8,2"/>{{end}}
+      </WrapPanel>
+      <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+        <Button x:Name="start_25m" Content="25 min" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
+        <Button x:Name="start_1h" Content="1 hour" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
+        <Button x:Name="start_2h" Content="2 hours" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{not .Focus.Active}}"/>
+        <Button x:Name="stop" Content="Stop" Margin="8,0,0,0" Padding="12,4" IsEnabled="{{.Focus.Active}}"/>
+      </StackPanel>
+      <TextBlock x:Name="note" Margin="0,8,0,0" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.Focus.Note}}"/>{{end}}{{if .IsDevices}}
+      <TextBlock Text="Devices" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,12"/>
+      <StackPanel x:Name="device_list">{{range .Devices}}
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Foreground="#58A6FF" Text="{{.State}}"/>
+            <TextBlock Foreground="#F0F6FC" Text="{{.Name}}  ({{.Compatible}})"/>
+          </DockPanel>
+        </Border>{{else}}
+        <TextBlock Foreground="#8B949E" Text="No devices registered."/>{{end}}
+      </StackPanel>{{end}}{{if .IsEvents}}
+      <DockPanel Margin="0,0,0,12">
+        <Button x:Name="events_clear" DockPanel.Dock="Right" Content="Clear" Padding="12,4"/>
+        <TextBlock Text="System &amp; User Events" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
+      </DockPanel>
+      <TextBlock Foreground="#8B949E" Margin="0,0,0,12" Text="Listening to: {{.SysListen}}"/>
+      <StackPanel x:Name="event_list">{{range .Events}}
+        <TextBlock FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" Margin="0,2" Text="{{.}}"/>{{else}}
+        <TextBlock Foreground="#8B949E" Text="Resize or switch windows to see live system events."/>{{end}}
+      </StackPanel>{{end}}{{if .IsHelp}}
+      <TextBlock x:Name="help_title" Text="Help" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Margin="0,0,0,12"/>
+      <StackPanel x:Name="help_menu">{{range .HelpItems}}
+        <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,6">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Foreground="#8B949E" FontSize="11" Text="{{.Category}}"/>
+            <StackPanel>
+              <TextBlock Foreground="#F0F6FC" FontWeight="SemiBold" Text="{{.Name}}"/>
+              <TextBlock Foreground="#C9D1D9" FontSize="12" TextWrapping="Wrap" Text="{{.Usage}}"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>{{else}}
+        <TextBlock Foreground="#8B949E" Text="No help items available."/>{{end}}
+      </StackPanel>{{end}}
+    </StackPanel>
+  </ScrollViewer>
+</DockPanel>

@@ -1,0 +1,82 @@
+VStack(alignment: .leading, spacing: 0) {
+  HStack(alignment: .top, spacing: 0) {
+    VStack(alignment: .leading, spacing: 6) {
+      Text("GoDeep").font(.title2).fontWeight(.semibold)
+      Button("Overview").id("nav_overview")
+      Button("Focus").id("nav_focus")
+      Button("Devices").id("nav_devices")
+      Button("System Events").id("nav_events")
+      Button("Help").id("nav_help")
+    }.padding(12)
+    VStack(alignment: .leading, spacing: 12) {
+      {{if .IsOverview}}
+      Text("Overview").font(.title).fontWeight(.semibold).id("ov_title")
+      Text("Empty native UI container driven 100% by Go messages over hostipc.").foregroundStyle(.secondary).id("ov_sub")
+      HStack(spacing: 16) {
+        Text("Target: {{.Board}}").id("stat_board")
+        Text("Goroutines: {{.Goroutines}}").id("stat_goroutines")
+        Text("Window: {{.WindowSize}}").id("stat_window")
+      }
+      HStack(spacing: 8) {
+        TextField("Command", text: "").id("cmd_input")
+        Button("Run").id("cmd_run")
+      }
+      Text("{{.LastOut}}").id("cmd_output")
+      {{end}}
+      {{if .IsFocus}}
+      Text("{{.Focus.Title}}").font(.title).fontWeight(.semibold).id("title")
+      Text("{{.Focus.Remaining}}").foregroundStyle(.secondary).id("remaining")
+      HStack(spacing: 8) {
+        TextField("Site", text: "").id("site")
+        Button("Block").id("block")
+        Button("Allow").id("allow")
+      }
+      HStack(spacing: 8) {
+        Button("25 min").disabled({{.Focus.Active}}).id("start_25m")
+        Button("1 hour").disabled({{.Focus.Active}}).id("start_1h")
+        Button("2 hours").disabled({{.Focus.Active}}).id("start_2h")
+        Button("Stop").disabled({{not .Focus.Active}}).id("stop")
+      }
+      Text("{{.Focus.Note}}").id("note")
+      {{end}}
+      {{if .IsDevices}}
+      Text("Devices").font(.title).fontWeight(.semibold)
+      VStack(alignment: .leading, spacing: 4) {
+        {{range .Devices}}
+        Text("{{.Name}} ({{.Compatible}}) — {{.State}}")
+        {{else}}
+        Text("No devices registered.").foregroundStyle(.secondary)
+        {{end}}
+      }.id("device_list")
+      {{end}}
+      {{if .IsEvents}}
+      HStack(spacing: 12) {
+        Text("System & User Events").font(.title).fontWeight(.semibold)
+        Button("Clear").id("events_clear")
+      }
+      Text("Listening to: {{.SysListen}}").foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 2) {
+        {{range .Events}}
+        Text("{{.}}")
+        {{else}}
+        Text("Resize or switch windows to see live system events.").foregroundStyle(.secondary)
+        {{end}}
+      }.id("event_list")
+      {{end}}
+      {{if .IsHelp}}
+      Text("Help").font(.title).fontWeight(.semibold).id("help_title")
+      VStack(alignment: .leading, spacing: 6) {
+        {{range .HelpItems}}
+        Text("{{.Name}} ({{.Category}}) — {{.Usage}}")
+        {{else}}
+        Text("No help items available.").foregroundStyle(.secondary)
+        {{end}}
+      }.id("help_menu")
+      {{end}}
+    }.padding(20).id("content")
+  }
+  HStack(spacing: 12) {
+    Text("{{.Board}} · {{.GoVersion}} · {{.Goroutines}} goroutines · {{.Note}}").id("status_left")
+    Text("{{.WindowSize}} · {{.Theme}} · {{.ActiveText}}").foregroundStyle(.secondary).id("status_right")
+  }.padding(8)
+}.accessibilityIdentifier("{{.SysListen}}").id("root")

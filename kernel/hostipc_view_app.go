@@ -1,0 +1,291 @@
+package kernel
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/apps/sh"
+	"godeep/kernel/proc"
+	"godeep/pkg/uiview"
+)
+
+var appTemplates = sync.OnceValue(func() map[string]uiview.Executer { return viewTemplates("app") })
+
+// appState holds the live UI state for the root "app" view in Go.
+// The native container holds zero state of its own.
+type appState struct {
+	mu          sync.Mutex
+	page        string // "overview" | "focus" | "devices" | "events"
+	windowSize  string
+	theme       string
+	active      bool
+	lastCmd     string
+	lastOut     string
+	eventLog    []string
+}
+
+var sharedAppState = &appState{
+	page:       "overview",
+	windowSize: "—",
+	theme:      "dark",
+	active:     true,
+}
+
+func (a *appState) recordEvent(line string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	ts := time.Now().Format("15:04:05")
+	a.eventLog = append([]string{ts + "  " + line}, a.eventLog...)
+	if len(a.eventLog) > 25 {
+		a.eventLog = a.eventLog[:25]
+	}
+}
+
+type appViewData struct {
+	Title       string
+	Page        string
+	IsOverview  bool
+	IsFocus     bool
+	IsDevices   bool
+	IsEvents    bool
+	IsHelp      bool
+	SysListen   string
+	Board       string
+	GoVersion   string
+	Goroutines  int
+	WindowSize  string
+	Theme       string
+	ActiveText  string
+	LastCmd     string
+	LastOut     string
+	Note        string
+	Events      []string
+	Devices     []appDeviceRow
+	HelpItems   []appHelpItem
+	Focus       focusViewData
+}
+
+type appHelpItem struct {
+	Name     string
+	Usage    string
+	Category string
+}
+
+type appDeviceRow struct {
+	Name       string
+	Compatible string
+	State      string
+}
+
+func (s *hostIPCService) appView() *uiview.View {
+	return &uiview.View{
+		Name:      "app",
+		Templates: appTemplates(),
+		Data: func(ctx context.Context) (any, error) {
+			sharedAppState.mu.Lock()
+			page := sharedAppState.page
+			winSize := sharedAppState.windowSize
+			theme := sharedAppState.theme
+			active := sharedAppState.active
+			lastCmd := sharedAppState.lastCmd
+			lastOut := sharedAppState.lastOut
+			events := append([]string(nil), sharedAppState.eventLog...)
+			sharedAppState.mu.Unlock()
+
+			activeText := "Active"
+			if !active {
+				activeText = "Inactive"
+			}
+
+			d := appViewData{
+				Title:      "GoDeep",
+				Page:       page,
+				IsOverview: page == "overview",
+				IsFocus:    page == "focus",
+				IsDevices:  page == "devices",
+				IsEvents:   page == "events",
+				IsHelp:     page == "help",
+				SysListen:  "sys:resize,activate,deactivate,theme,closing",
+				Board:      runtime.GOOS + "/" + runtime.GOARCH,
+				GoVersion:  runtime.Version(),
+				Goroutines: runtime.NumGoroutine(),
+				WindowSize: winSize,
+				Theme:      theme,
+				ActiveText: activeText,
+				LastCmd:    lastCmd,
+				LastOut:    lastOut,
+				Note:       sharedNotes.get("app"),
+				Events:     events,
+			}
+
+			if page == "devices" {
+				cat := s.buildCatalog(ctx)
+				for _, dev := range cat.Devices {
+					d.Devices = append(d.Devices, appDeviceRow{
+						Name:       dev.Name,
+						Compatible: dev.Compatible,
+						State:      dev.State,
+					})
+				}
+			}
+
+			if page == "help" {
+				cat := s.buildCatalog(ctx)
+				for _, cmd := range cat.Commands {
+					d.HelpItems = append(d.HelpItems, appHelpItem{
+						Name:     cmd.Name,
+						Usage:    cmd.Usage,
+						Category: cmd.Category,
+					})
+				}
+				for _, feat := range cat.Features {
+					if feat.Help != "" {
+						d.HelpItems = append(d.HelpItems, appHelpItem{
+							Name:     feat.Name,
+							Usage:    feat.Help,
+							Category: "feature",
+						})
+					}
+				}
+			}
+
+			if page == "focus" {
+				if fd, err := s.focusView().Data(ctx); err == nil {
+					if fv, ok := fd.(focusViewData); ok {
+						d.Focus = fv
+					}
+				}
+			}
+
+			return d, nil
+		},
+		Input: func(ctx context.Context, id, event, value string) (string, error) {
+			// System events from the empty native container.
+			if id == "$sys" || strings.HasPrefix(event, "sys.") {
+				switch event {
+				case "sys.resize":
+					var sz struct {
+						Width  int `json:"width"`
+						Height int `json:"height"`
+					}
+					if json.Unmarshal([]byte(value), &sz) == nil && sz.Width > 0 {
+						sharedAppState.mu.Lock()
+						sharedAppState.windowSize = fmt.Sprintf("%dx%d", sz.Width, sz.Height)
+						sharedAppState.mu.Unlock()
+					}
+					sharedAppState.recordEvent("sys.resize " + value)
+				case "sys.activate":
+					sharedAppState.mu.Lock()
+					sharedAppState.active = true
+					sharedAppState.mu.Unlock()
+					sharedAppState.recordEvent("sys.activate")
+				case "sys.deactivate":
+					sharedAppState.mu.Lock()
+					sharedAppState.active = false
+					sharedAppState.mu.Unlock()
+					sharedAppState.recordEvent("sys.deactivate")
+				case "sys.theme":
+					sharedAppState.mu.Lock()
+					sharedAppState.theme = strings.TrimSpace(value)
+					sharedAppState.mu.Unlock()
+					sharedAppState.recordEvent("sys.theme " + value)
+				default:
+					sharedAppState.recordEvent(event + " " + value)
+				}
+				sharedNotes.set("app", event)
+				return event, nil
+			}
+
+			// Navigation buttons.
+			if strings.HasPrefix(id, "nav_") {
+				target := strings.TrimPrefix(id, "nav_")
+				switch target {
+				case "overview", "focus", "devices", "events", "help":
+					sharedAppState.mu.Lock()
+					sharedAppState.page = target
+					sharedAppState.mu.Unlock()
+					sharedAppState.recordEvent("nav -> " + target)
+					sharedNotes.set("app", "Switched to "+target)
+					return "Switched to " + target, nil
+				}
+			}
+
+			// Overview quick command runner.
+			if id == "cmd_run" || (id == "cmd_input" && event == "submit") {
+				cmd := strings.TrimSpace(value)
+				if event == "click" {
+					cmd = strings.TrimSpace(formField(value, "cmd_input"))
+				}
+				if cmd == "" {
+					return "Enter a command", nil
+				}
+				sharedAppState.recordEvent("cmd: " + cmd)
+				out := s.runQuickCmd(ctx, cmd)
+				sharedAppState.mu.Lock()
+				sharedAppState.lastCmd = cmd
+				sharedAppState.lastOut = out
+				sharedAppState.mu.Unlock()
+				sharedNotes.set("app", "Ran: "+cmd)
+				return "Ran: " + cmd, nil
+			}
+
+			if id == "events_clear" {
+				sharedAppState.mu.Lock()
+				sharedAppState.eventLog = nil
+				sharedAppState.mu.Unlock()
+				sharedNotes.set("app", "Cleared events")
+				return "Cleared events", nil
+			}
+
+			// Forward Focus page actions to focusView.
+			sharedAppState.mu.Lock()
+			page := sharedAppState.page
+			sharedAppState.mu.Unlock()
+			if page == "focus" {
+				sharedAppState.recordEvent("focus." + id + " (" + event + ")")
+				note, err := s.focusView().Input(ctx, id, event, value)
+				if err == nil {
+					sharedNotes.set("app", note)
+				}
+				return note, err
+			}
+
+			sharedAppState.recordEvent(id + " " + event + " " + value)
+			return "", nil
+		},
+	}
+}
+
+func (s *hostIPCService) runQuickCmd(ctx context.Context, cmd string) string {
+	if s.tab == nil || s.proc == nil {
+		return "(no proc table)"
+	}
+	var buf bytes.Buffer
+	cmdEnv := s.env
+	cmdEnv.TTY = nil
+	cmdEnv.Out = &buf
+	child := s.tab.Spawn(ctx, s.proc.PID, proc.Spec{
+		Name:   "ui-exec",
+		Args:   []string{"-c", cmd},
+		Stdout: &buf,
+		Main:   sh.Main(cmdEnv),
+	})
+	err := child.Wait(ctx)
+	out := strings.TrimSpace(buf.String())
+	if err != nil {
+		if out != "" {
+			return out + "\nerror: " + err.Error()
+		}
+		return "error: " + err.Error()
+	}
+	if out == "" {
+		return "(ok)"
+	}
+	return out
+}

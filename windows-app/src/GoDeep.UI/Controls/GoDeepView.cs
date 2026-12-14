@@ -25,16 +25,91 @@ public sealed class GoDeepView : ContentControl
     private readonly string _view;
     private IpcStreamHandle? _stream;
     private FrameworkElement? _root;
+    private readonly HashSet<string> _sysEvents = new(StringComparer.OrdinalIgnoreCase);
+    private Window? _attachedWindow;
 
     public GoDeepView(AppModel app, string view)
     {
         _app = app;
         _view = view;
         // Every Button, CheckBox or ToggleButton click inside the view,
-        // and Enter in a TextBox, goes to godeep by the element's name.
+        // Selector selection change, Slider value change, and Enter in a TextBox,
+        // goes to godeep by the element's name.
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OnClick));
+        AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(OnSelectionChanged));
+        AddHandler(RangeBase.ValueChangedEvent, new RoutedPropertyChangedEventHandler<double>(OnRangeChanged));
         AddHandler(KeyDownEvent, new System.Windows.Input.KeyEventHandler(OnKey));
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        AttachWindow();
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        DetachWindow();
+    }
+
+    private void AttachWindow()
+    {
+        var win = Window.GetWindow(this);
+        if (win is null || ReferenceEquals(win, _attachedWindow)) return;
+        DetachWindow();
+        _attachedWindow = win;
+        win.SizeChanged += OnWindowSizeChanged;
+        win.Activated += OnWindowActivated;
+        win.Deactivated += OnWindowDeactivated;
+        win.Closing += OnWindowClosing;
+    }
+
+    private void DetachWindow()
+    {
+        if (_attachedWindow is null) return;
+        _attachedWindow.SizeChanged -= OnWindowSizeChanged;
+        _attachedWindow.Activated -= OnWindowActivated;
+        _attachedWindow.Deactivated -= OnWindowDeactivated;
+        _attachedWindow.Closing -= OnWindowClosing;
+        _attachedWindow = null;
+    }
+
+    private void UpdateSysSubscriptions()
+    {
+        _sysEvents.Clear();
+        if (_root?.Tag is string tag && tag.StartsWith("sys:", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (string part in tag[4..].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                _sysEvents.Add(part);
+            }
+        }
+        AttachWindow();
+        if (_sysEvents.Contains("resize") && _attachedWindow is not null)
+        {
+            EmitSys("resize", JsonSerializer.Serialize(new { width = (int)_attachedWindow.ActualWidth, height = (int)_attachedWindow.ActualHeight }));
+        }
+        if (_sysEvents.Contains("theme"))
+        {
+            EmitSys("theme", "dark");
+        }
+    }
+
+    private void EmitSys(string name, string value = "")
+    {
+        if (!_sysEvents.Contains(name)) return;
+        _ = InputAsync("$sys", "sys." + name, value);
+    }
+
+    private void OnWindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        EmitSys("resize", JsonSerializer.Serialize(new { width = (int)e.NewSize.Width, height = (int)e.NewSize.Height }));
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e) => EmitSys("activate");
+    private void OnWindowDeactivated(object? sender, EventArgs e) => EmitSys("deactivate");
+    private void OnWindowClosing(object? sender, CancelEventArgs e) => EmitSys("closing");
 
     public string Error { get; private set; } = "";
 
@@ -129,6 +204,7 @@ public sealed class GoDeepView : ContentControl
                 return true;
             }
             Content = _root;
+            UpdateSysSubscriptions();
             SetError("");
             return true;
         }
@@ -233,6 +309,19 @@ public sealed class GoDeepView : ContentControl
         if (e.OriginalSource is not FrameworkElement el || string.IsNullOrEmpty(el.Name)) return;
         string value = el is ToggleButton tg ? (tg.IsChecked == true ? "true" : "false") : FormJson();
         _ = InputAsync(el.Name, "click", value);
+    }
+
+    private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.OriginalSource is not Selector sel || string.IsNullOrEmpty(sel.Name)) return;
+        string value = sel.SelectedItem?.ToString() ?? sel.SelectedIndex.ToString();
+        _ = InputAsync(sel.Name, "select", value);
+    }
+
+    private void OnRangeChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (e.OriginalSource is not RangeBase rb || string.IsNullOrEmpty(rb.Name)) return;
+        _ = InputAsync(rb.Name, "change", e.NewValue.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private void OnKey(object sender, System.Windows.Input.KeyEventArgs e)

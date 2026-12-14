@@ -45,6 +45,7 @@ func viewTemplates(name string) map[string]uiview.Executer {
 // service's own settings and focus calls (local or remote).
 func (s *hostIPCService) views() *uiview.Registry {
 	r := &uiview.Registry{}
+	r.Add(s.appView())
 	r.Add(s.focusView())
 	r.Add(s.filesView())
 	r.Add(s.devicesView())

@@ -29,10 +29,26 @@ final class GoDeepViewModel: ObservableObject {
     let appHost = DynamicAppHost()
     private let client: HostIPCClient
     private var task: Task<Void, Never>?
+    private var sysEvents: Set<String> = []
 
     init(client: HostIPCClient, view: String) {
         self.client = client
         self.view = view
+    }
+
+    func emitSys(_ name: String, _ value: String) {
+        guard sysEvents.contains(name.lowercased()) else { return }
+        input("$sys", "sys." + name, value)
+    }
+
+    private func updateSysSubscriptions() {
+        sysEvents.removeAll()
+        guard let raw = root?.modifier("accessibilityIdentifier")?.args.first?.string,
+              raw.lowercased().hasPrefix("sys:") else { return }
+        for part in raw.dropFirst(4).split(separator: ",") {
+            let trimmed = part.trimmingCharacters(in: .whitespaces).lowercased()
+            if !trimmed.isEmpty { sysEvents.insert(trimmed) }
+        }
     }
 
     func open() {
@@ -70,6 +86,7 @@ final class GoDeepViewModel: ObservableObject {
             do {
                 let parsed = try ViewDoc.parse(f.markup ?? "")
                 root = parsed
+                updateSysSubscriptions()
                 appHost.sync(root: parsed, model: self)
                 error = ""
             } catch {
@@ -105,10 +122,14 @@ final class GoDeepViewModel: ObservableObject {
 }
 
 struct GoDeepView: View {
-    @StateObject private var model: GoDeepViewModel
+    @ObservedObject var model: GoDeepViewModel
+
+    init(model: GoDeepViewModel) {
+        self.model = model
+    }
 
     init(client: HostIPCClient, view: String) {
-        _model = StateObject(wrappedValue: GoDeepViewModel(client: client, view: view))
+        self.model = GoDeepViewModel(client: client, view: view)
     }
 
     var body: some View {
