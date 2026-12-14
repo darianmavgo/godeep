@@ -98,7 +98,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | UAT handoff, InitData, RTKit up | 2026-11-27 18:04 | n/a | 2026-12-07 20:24 | Ran about 54 s with no fault. On by default (godeep.noagx). |
-| firmware init, first compute job | 2026-11-27 18:04 | n/a |  |  |
+| firmware init, first compute job | 2026-11-27 18:04 | n/a |  | Stage 3-4 compute pipeline built after Asahi/Mesa: EventManager (128 slots, 0x100 stamps, EventMsg decoding), ComputeQueue/RunCompute/4-op microseq (12.3 & 13.5), CDM/USC/G13 ISA encoders (nop, fill32, seq32), 4 GiB USC shader heap + iovaUnkPage dummy page, board/applem1 outer-shareable TLBI (aside1os/vae1os), agx shell builtin & selftest TestAGX; pure-logic tests pass 50x -race and applem1 image builds; not tested against real Mac; needs native boot running agx test / selftest TestAGX |
 
 ## `drivers/apple/aic`
 

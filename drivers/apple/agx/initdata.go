@@ -11,7 +11,7 @@ import (
 // address goes to the firmware in the MSG_INIT message.
 type InitData struct {
 	Root, RuntimePointers, Globals, HwA, HwB, FwStatus *Object
-	BufMgrCtl                                          *Object
+	BufMgrCtl, StatsComp                               *Object
 }
 
 // Kernel addresses of fixed things (Asahi: gpu.rs, mmu.rs).
@@ -67,7 +67,7 @@ func BuildInitData(k *KernelAlloc, lower *PageTable, L fw.Layouts, hw HwConfig, 
 	if d.HwB, err = b.hwDataB(); err != nil {
 		return nil, err
 	}
-	if d.RuntimePointers, d.BufMgrCtl, err = b.runtimePointers(d.HwA, d.HwB, lower, ch); err != nil {
+	if d.RuntimePointers, d.BufMgrCtl, d.StatsComp, err = b.runtimePointers(d.HwA, d.HwB, lower, ch); err != nil {
 		return nil, err
 	}
 	if d.Globals, err = b.globals(); err != nil {
@@ -474,7 +474,7 @@ func revisionID(rev string) int {
 	return 0
 }
 
-func (b *initBuilder) runtimePointers(hwa, hwb *Object, lower *PageTable, ch *Channels) (rp, bufMgr *Object, err error) {
+func (b *initBuilder) runtimePointers(hwa, hwb *Object, lower *PageTable, ch *Channels) (rp, bufMgr, statsComp *Object, err error) {
 	alloc := func(n int) *Object {
 		if err != nil {
 			return nil
@@ -489,22 +489,22 @@ func (b *initBuilder) runtimePointers(hwa, hwb *Object, lower *PageTable, ch *Ch
 	u190, u198 := alloc(0x80), alloc(0xc0)
 	u1b8, u1c0, u1c8 := alloc(0x1000), alloc(0x300), alloc(0x1000)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The buffer manager control block: GPU-visible low, firmware high.
 	if bufMgr, err = b.k.Alloc(GPUShared, 0x4000); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := MapAt(lower, bufMgr, iovaBufMgrLow, ProtGPUSharedRW); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := MapAt(b.k.pt, bufMgr, iovaBufMgrHigh, ProtFWSharedRW); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	o, w, err := b.object(Private, "initdata.RuntimePointers")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for i := range ch.Pipes {
 		pc := w.AtIndex("pipes", i, "initdata.PipeChannels", b.L)
@@ -532,7 +532,7 @@ func (b *initBuilder) runtimePointers(hwa, hwb *Object, lower *PageTable, ch *Ch
 	w.Set("buffer_mgr_ctl_gpu_addr", iovaBufMgrLow)
 	w.Set("buffer_mgr_ctl_fw_addr", -0x5100010000) // 0xffffffaeffff0000
 	w.At("gpu_scratch", "initdata.RuntimeScratch", b.L).Set("unk_6b38", 0xff)
-	return o, bufMgr, nil
+	return o, bufMgr, comp, nil
 }
 
 func (b *initBuilder) globals() (*Object, error) {

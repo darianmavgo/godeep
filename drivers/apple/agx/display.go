@@ -78,14 +78,15 @@ func (s *Surface) Stride() int             { return s.stride }
 // back to gpu.Fill if the GPU firmware is not active).
 func (s *Surface) ClearGPU(ctx context.Context, c color.RGBA) error {
 	if s.obj != nil && s.d.g != nil && s.d.vm != nil {
-		var uni [16]byte
-		binary.LittleEndian.PutUint64(uni[0:], s.obj.VA)
-		binary.LittleEndian.PutUint32(uni[8:], uint32(s.bounds.Dx()*s.bounds.Dy()))
-		uni[12], uni[13], uni[14], uni[15] = c.B, c.G, c.R, 0xff
+		var uni [12]byte
+		binary.LittleEndian.PutUint64(uni[0:8], s.obj.VA)
+		uni[8], uni[9], uni[10], uni[11] = c.B, c.G, c.R, 0xff
+		pixels := uint32(s.bounds.Dx() * s.bounds.Dy())
 		_, err := s.d.g.SubmitCompute(ctx, ComputeJob{
 			VM:       s.d.vm,
 			Shader:   ShaderFill32,
-			Grid:     [3]uint32{uint32((s.bounds.Dx()*s.bounds.Dy() + 63) / 64), 1, 1},
+			Global:   [3]uint32{pixels, 1, 1},
+			Group:    [3]uint32{64, 1, 1},
 			Uniforms: uni[:],
 		})
 		if err == nil {

@@ -115,8 +115,8 @@ func init() {
 	}
 	// The internal SSD (ANS2), read-only unless godeep.ssdwrites is set.
 	dev.Register(ans.Driver(win64))
-	// The GPU (AGX), stage 1-5; off until godeep.agx / enable agx.
-	dev.Register(agx.Driver(func(base uint64) mmio.Shared { return mmio.Window{Base: base} }))
+	// The GPU (AGX), stage 1-4; on by default since 12-07 (godeep.noagx keeps it off).
+	dev.Register(agx.DriverWithTLBI(func(base uint64) mmio.Shared { return mmio.Window{Base: base} }, agxTLBFlush))
 	// The Display Coprocessor (DCP); off until godeep.dcp / enable dcp.
 	for _, d := range dcp.Drivers(win64) {
 		dev.Register(d)

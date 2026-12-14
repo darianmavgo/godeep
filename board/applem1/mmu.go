@@ -33,6 +33,28 @@ func read64(addr uint64) uint64
 func write64(addr uint64, v uint64)
 func fp_enable()
 func mmu_switch(ttbr0 uint64)
+func tlbi_all_os()
+func tlbi_asid_os(asid uint64)
+func tlbi_page_os(asid, va uint64)
+
+// agxTLBFlush broadcasts ARMv8.4-A outer-shareable TLB invalidations that the
+// Apple GPU's UAT listens to (Asahi: drm/asahi/mem.rs).
+func agxTLBFlush(asid uint8, addr, size uint64) {
+	if size == 0 {
+		return
+	}
+	const uatPage = 16384
+	// Full-VM flush or large ranges (>64 pages = 1 MB): invalidate the whole ASID.
+	if addr == 0 && size >= 1<<38 || size > 64*uatPage {
+		tlbi_asid_os(uint64(asid))
+		return
+	}
+	start := addr &^ (uatPage - 1)
+	end := (addr + size + uatPage - 1) &^ (uatPage - 1)
+	for va := start; va < end; va += uatPage {
+		tlbi_page_os(uint64(asid), va)
+	}
+}
 
 const tableArena = 0x4000
 

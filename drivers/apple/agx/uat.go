@@ -2,6 +2,7 @@ package agx
 
 import (
 	"fmt"
+	"sync"
 
 	"godeep/kernel/dma"
 	"godeep/kernel/mmio"
@@ -246,6 +247,7 @@ func (pt *PageTable) Lookup(va uint64) (pa, pte uint64, ok bool) {
 // DMAPages allocates page-table pages from the DMA region (physically
 // contiguous, outside the Go heap; the GPU walks them by physical address).
 type DMAPages struct {
+	mu   sync.Mutex
 	A    *dma.Allocator
 	bufs map[uint64]*dma.Buffer
 }
@@ -255,19 +257,30 @@ func (d *DMAPages) AllocPage() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
+	d.mu.Lock()
 	if d.bufs == nil {
 		d.bufs = map[uint64]*dma.Buffer{}
 	}
 	d.bufs[b.Phys] = b
+	d.mu.Unlock()
 	return b.Phys, nil
 }
 
 func (d *DMAPages) FreePage(phys uint64) {
-	if b, ok := d.bufs[phys]; ok {
-		b.Free()
+	d.mu.Lock()
+	b, ok := d.bufs[phys]
+	if ok {
 		delete(d.bufs, phys)
+	}
+	d.mu.Unlock()
+	if ok {
+		b.Free()
 	}
 }
 
 // Count is the number of pages allocated.
-func (d *DMAPages) Count() int { return len(d.bufs) }
+func (d *DMAPages) Count() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.bufs)
+}

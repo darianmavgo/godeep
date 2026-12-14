@@ -37,3 +37,34 @@ TEXT ·mmu_switch(SB),NOSPLIT,$0-8
 	DSB	$15
 	ISB	$15
 	RET
+
+// func tlbi_all_os(): outer-shareable broadcast TLB invalidate (UAT snoops these).
+TEXT ·tlbi_all_os(SB),NOSPLIT,$0
+	DSB	$15
+	WORD	$0xd508811f		// tlbi vmalle1os
+	DSB	$15
+	ISB	$15
+	RET
+
+// func tlbi_asid_os(asid uint64): invalidate all UAT TLB entries for ASID (in bits 48..55).
+TEXT ·tlbi_asid_os(SB),NOSPLIT,$0-8
+	MOVD	asid+0(FP), R0
+	LSL	$48, R0, R0
+	DSB	$15
+	WORD	$0xd5088140		// tlbi aside1os, x0
+	DSB	$15
+	ISB	$15
+	RET
+
+// func tlbi_page_os(asid, va uint64): invalidate one 16 KB UAT page for ASID.
+TEXT ·tlbi_page_os(SB),NOSPLIT,$0-16
+	MOVD	asid+0(FP), R1
+	MOVD	va+8(FP), R0
+	LSR	$12, R0, R0
+	AND	$0xffffffffffc, R0, R0
+	ORR	R1<<48, R0, R0
+	DSB	$15
+	WORD	$0xd5088120		// tlbi vae1os, x0
+	DSB	$15
+	ISB	$15
+	RET

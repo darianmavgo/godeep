@@ -74,6 +74,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestSMP", "any", testSMP},
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
+		{"TestAGX", "mac", testAGX},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
 	}
@@ -399,6 +400,41 @@ func testRTKit(_ context.Context, env Env) error {
 		return errors.New(strings.Join(bad, "\n    "))
 	}
 	return nil
+}
+
+// testAGX runs real compute shaders (nop + seq32) on gpu0 and verifies every
+// output word on the CPU. Skips if gpu0 isn't enabled (e.g. godeep.noagx).
+func testAGX(ctx context.Context, env Env) error {
+	if env.Dev == nil {
+		return skipf("no device manager")
+	}
+	found := false
+	for _, s := range env.Dev.List() {
+		if s.Name == "gpu0" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return skipf("gpu0 not present (disabled?)")
+	}
+	gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	svc, err := env.Dev.Get(gctx, "gpu0")
+	cancel()
+	if err != nil {
+		return fmt.Errorf("gpu0 not ready: %w", err)
+	}
+	g, ok := svc.(agxControl)
+	if !ok {
+		return fmt.Errorf("gpu0 is a %T, not the AGX driver", svc)
+	}
+	tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	note, err := g.SelfTest(tctx, 256)
+	if err != nil {
+		return err
+	}
+	return passed{note}
 }
 
 // recorder writes into the kernel log without echoing to the console.

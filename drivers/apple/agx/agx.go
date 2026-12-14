@@ -91,19 +91,24 @@ func blobDiffs(ours []byte, blob []uint32, lay fw.Layout) []string {
 	return out
 }
 
-// Driver returns the GPU driver. win maps a physical window; win(0) is
-// all of physical memory (page tables are reached by physical address).
+// Driver returns the GPU driver without a board TLBI hook.
+func Driver(win func(base uint64) mmio.Shared) dev.Driver {
+	return DriverWithTLBI(win, nil)
+}
+
+// DriverWithTLBI returns the GPU driver wired with the board's outer-shareable
+// ARM64 TLBI broadcast hook for UAT user context invalidation.
 //
 // Stage 1 brings the GPU up to the point where the firmware and the
 // kernel share the UAT: power, identity, coprocessor CPU, handoff, the
 // kernel's page tables in slot 0. Stage 2 builds InitData and the
-// channels, boots RTKit and initializes the firmware, then relays its log
-// and watches for MMU faults (docs/mac/AGX.md).
-func Driver(win func(base uint64) mmio.Shared) dev.Driver {
+// channels, boots RTKit and initializes the firmware. Stage 3–4 submit
+// compute work queues and run precompiled AGX G13 shaders (docs/mac/AGX.md).
+func DriverWithTLBI(win func(base uint64) mmio.Shared, flush TLBFlushFunc) dev.Driver {
 	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
 		switch c := d.Config.(type) {
 		case Config:
-			return run(ctx, d, win, c, T6000)
+			return run(ctx, d, win, flush, c, T6000)
 		case error:
 			return c
 		}
@@ -126,12 +131,57 @@ type GPU struct {
 	doorbells, events, stats, ktrace int
 	unknownMsgs                      int
 	computeJobs, renderJobs          int
+	lastCompute                      string
 	calib                            []string // InitData vs m1n1's calibration blobs
+	hw                               HwConfig
+	layouts                          fw.Layouts
+	init                             *InitData
+	pendingSubOff                    int // byte offset of Globals.pending_submissions
 	kalloc                           *KernelAlloc
 	vms                              *VMManager
 	ch                               *Channels
-	stamps                           *StampTracker
+	eventsMgr                        *EventManager
+	compQ                            *ComputeQueue
 	dbSend                           func(context.Context, uint64) error
+	dbMu                             sync.Mutex
+	readyOnce                        sync.Once
+	readyCh                          chan struct{}
+	readyErr                         error
+}
+
+// WaitReady blocks until the GPU firmware's power loop is running (or fails /
+// ctx expires).
+func (g *GPU) WaitReady(ctx context.Context) error {
+	if g.readyCh == nil {
+		return errors.New("agx: driver not started")
+	}
+	select {
+	case <-g.readyCh:
+		g.mu.Lock()
+		err := g.readyErr
+		g.mu.Unlock()
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (g *GPU) signalReady(err error) {
+	g.readyOnce.Do(func() {
+		g.mu.Lock()
+		g.readyErr = err
+		g.mu.Unlock()
+		close(g.readyCh)
+	})
+}
+
+func (g *GPU) ringDoorbell(ctx context.Context, msg uint64) error {
+	g.dbMu.Lock()
+	defer g.dbMu.Unlock()
+	if g.dbSend == nil {
+		return errors.New("agx: doorbell endpoint not ready")
+	}
+	return g.dbSend(ctx, msg)
 }
 
 // NewVM creates an isolated user GPU VM context in UAT slots 1..63.
@@ -162,6 +212,9 @@ func (g *GPU) Devices() []string {
 		out = append(out, fmt.Sprintf("kernel GPU memory: %s; doorbells %d, events %d, stats %d, ktrace %d, unknown %d",
 			g.kalloc.Used(), g.doorbells, g.events, g.stats, g.ktrace, g.unknownMsgs))
 	}
+	if g.computeJobs > 0 || g.lastCompute != "" {
+		out = append(out, fmt.Sprintf("compute jobs: %d (%s)", g.computeJobs, g.lastCompute))
+	}
 	out = append(out, g.calib...)
 	g.log.mu.Lock()
 	out = append(out, fmt.Sprintf("firmware log: %d lines (%d malformed)", g.log.total, g.log.dropped))
@@ -184,7 +237,7 @@ func (g *GPU) ID() ID { g.mu.Lock(); defer g.mu.Unlock(); return g.id }
 
 func (g *GPU) setStage(s string) { g.mu.Lock(); g.stage = s; g.mu.Unlock() }
 
-func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Config, hw HwConfig) error {
+func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, flush TLBFlushFunc, c Config, hw HwConfig) error {
 	if d.DMA == nil {
 		return errors.New("agx: the board has no DMA region")
 	}
@@ -205,7 +258,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 		return fmt.Errorf("agx: %s: firmware compat %d.%d.%d has no known layout (12.3 or 13.5)",
 			id, c.Compat[0], c.Compat[1], c.Compat[2])
 	}
-	g := &GPU{id: id, cfg: c, stage: "starting"}
+	g := &GPU{id: id, cfg: c, hw: hw, stage: "starting", readyCh: make(chan struct{})}
 
 	// As drm/asahi's probe: start the coprocessor so the firmware can
 	// answer the handoff, then set up the UAT.
@@ -231,6 +284,7 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	}
 	g.kernTTB, g.lowerTTB = kern.TTB(), lower.TTB()
 	g.vms = NewVMManager(phys, pages, d.DMA, h, ttbs, kern.TTB(), hw.OAS)
+	g.vms.SetFlush(flush)
 	g.stage = "UAT handed off"
 	d.Logf("UAT handed off, TTB1 %#x TTB0 %#x", kern.TTB(), lower.TTB())
 	d.Ready(g)
@@ -311,24 +365,28 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 	if err != nil {
 		return err
 	}
-	stamps, err := NewStampTracker(k)
+	evMgr, err := NewEventManager(k)
 	if err != nil {
 		return err
 	}
+	pendingSubOff := L.Get("initdata.Globals").Off("pending_submissions")
 	g.mu.Lock()
+	g.layouts = L
+	g.init = init
+	g.pendingSubOff = pendingSubOff
 	g.ch = ch
-	g.stamps = stamps
+	g.eventsMgr = evMgr
 	g.dbSend = dbSend
 	g.mu.Unlock()
 	g.log.emit = func(s string) { d.Logf("fw: %s", s) }
-	d.Proc.Go(func(ctx context.Context) { firmwareLoop(ctx, fwRecv, ch, g) })
+	d.Proc.Go(func(ctx context.Context) { firmwareLoop(ctx, fwRecv, ch, sgx, g, d.Logf) })
 	if err := fwSend(ctx, MsgInit|init.Root.VA&initDataMask); err != nil {
 		return err
 	}
-	if err := dbSend(ctx, MsgTxDoorbell|DoorbellDevCtrl); err != nil {
+	if err := g.ringDoorbell(ctx, MsgTxDoorbell|DoorbellDevCtrl); err != nil {
 		return err
 	}
-	if err := dbSend(ctx, MsgTxDoorbell|DoorbellKickFW); err != nil {
+	if err := g.ringDoorbell(ctx, MsgTxDoorbell|DoorbellKickFW); err != nil {
 		return err
 	}
 	// Nothing comes back on the mailbox until work is submitted (Linux's
@@ -357,10 +415,12 @@ func run(ctx context.Context, d *dev.Device, win func(uint64) mmio.Shared, c Con
 				live.reportedHalt = true
 				d.Logf("firmware halted (halt_count %d) %v after MSG_INIT", st.haltCount, time.Since(sent).Round(time.Millisecond))
 				g.setStage(fmt.Sprintf("firmware HALTED (halt_count %d); InitData at %#x", st.haltCount, init.Root.VA))
+				g.signalReady(fmt.Errorf("agx: firmware halted (halt_count %d)", st.haltCount))
 			case st.running && !alive:
 				alive = true
 				d.Logf("firmware initialized: power loop running %v after MSG_INIT (%s)", time.Since(sent).Round(time.Millisecond), st)
 				g.setStage(fmt.Sprintf("firmware initialized, running (InitData at %#x): %s", init.Root.VA, st))
+				g.signalReady(nil)
 			case alive:
 				g.setStage(fmt.Sprintf("firmware initialized, running (InitData at %#x): %s", init.Root.VA, st))
 			case time.Since(sent) > 5*time.Second && !live.reportedSilent:
