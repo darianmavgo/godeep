@@ -81,20 +81,41 @@ func (f *Facts) FromADT(root *adt.Node) {
 	if g, ok := ParseGPUFromADT(root); ok {
 		f.GPU = g
 	}
-	if w := root.Find("/arm-io/wlan"); w != nil {
-		if info, ok := w.Prop("wifi-antenna-sku-info"); ok && len(info) >= 16 {
-			f.WifiAntenna = strings.TrimRight(string(info[8:16]), "\x00")
+	// On Apple Silicon (e.g. t6000 / M1 Pro), wlan and bluetooth calibration
+	// properties can live at /arm-io/wlan & /arm-io/bluetooth OR beneath
+	// /arm-io/apcie/pci-bridge0/{wlan,bluetooth}. Check both paths and fall
+	// back to walking the ADT so calibration blobs are never dropped.
+	findADTProp := func(paths []string, prop string) []byte {
+		for _, p := range paths {
+			if n := root.Find(p); n != nil {
+				if v, ok := n.Prop(prop); ok && len(v) > 0 {
+					return v
+				}
+			}
 		}
-		if cal, ok := w.Prop("wifi-calibration-msf"); ok {
-			f.WifiCal = append([]byte(nil), cal...)
-		}
+		var found []byte
+		root.Walk(func(n *adt.Node) {
+			if found != nil {
+				return
+			}
+			if v, ok := n.Prop(prop); ok && len(v) > 0 {
+				found = v
+			}
+		})
+		return found
 	}
-	if bt := root.Find("/arm-io/bluetooth"); bt != nil {
-		if cal, ok := bt.Prop("bluetooth-taurus-calibration-bf"); ok && len(cal) > 0 {
-			f.BTCalBF = append([]byte(nil), cal...)
-		}
-		if cal, ok := bt.Prop("bluetooth-taurus-calibration"); ok && len(cal) > 0 {
-			f.BTCal = append([]byte(nil), cal...)
-		}
+	wlanPaths := []string{"/arm-io/wlan", "/arm-io/apcie/pci-bridge0/wlan"}
+	if info := findADTProp(wlanPaths, "wifi-antenna-sku-info"); len(info) >= 16 {
+		f.WifiAntenna = strings.TrimRight(string(info[8:16]), "\x00")
+	}
+	if cal := findADTProp(wlanPaths, "wifi-calibration-msf"); len(cal) > 0 {
+		f.WifiCal = append([]byte(nil), cal...)
+	}
+	btPaths := []string{"/arm-io/bluetooth", "/arm-io/apcie/pci-bridge0/bluetooth"}
+	if cal := findADTProp(btPaths, "bluetooth-taurus-calibration-bf"); len(cal) > 0 {
+		f.BTCalBF = append([]byte(nil), cal...)
+	}
+	if cal := findADTProp(btPaths, "bluetooth-taurus-calibration"); len(cal) > 0 {
+		f.BTCal = append([]byte(nil), cal...)
 	}
 }

@@ -487,7 +487,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | lookupBluetooth waits for pcie/bluetooth devices; tray auto-loads GODEEPDATA bonds when real disk mounts; ScanStream streams LE/BR/EDR reports live to the new Gio Bluetooth pairing window (bt ui / top-bar BT pill / System Panel); host and 50x race tests pass; not tested on native Mac boot yet |
+| live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | Fixed MX Master 3S reconnect & visibility: GoBoot kboot/adt.go now locates /arm-io/apcie/pci-bridge0/{wlan,bluetooth} calibration blobs (as well as /arm-io/{wlan,bluetooth} + walk fallback); ScanStream holds keeper during active LE scan so BCM4387 doesn't collide with OpLECreateConn/syncResolving; btUseStore avoids pinning to temporary memfs while NVMe mounts and always upgrades on real GODEEPDATA; bt ui preserves keeper autoconnect when bonds exist; top-bar pill displays connected device name + battery (e.g. MX Master 3S 90%); 50x -race and GOOS=godeep arm64 build pass; not yet verified on real Mac (needs next native boot) |
 
 ## `net/netstack`
 

@@ -49,10 +49,10 @@ func btCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return err
 	}
 	out := env.out()
-	if !h.HasStore() && (len(args) == 0 || args[0] != "load") {
-		// the first bt after boot brings the saved bonds back (a missing
-		// file is no bonds; a volume that isn't there is said by bt load)
-		btUseStore(ctx, env, h)
+	if len(args) == 0 || args[0] != "load" {
+		// Bring saved bonds back from real GODEEPDATA (UseStore is a no-op if
+		// the same volume is already bound, and upgrades cleanly from memfs).
+		_ = btUseStore(ctx, env, h)
 	}
 	if len(args) == 0 || args[0] == "status" {
 		fmt.Fprint(out, h.Status())
@@ -350,11 +350,17 @@ func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {
 }
 
 // btUseStore points the host at the settings database on GODEEPDATA and
-// loads its bonds.
+// loads its bonds. While NVMe is still booting, avoid pinning the store to
+// the temporary empty memfs fallback.
 func btUseStore(ctx context.Context, env Env, h *bluetooth.Host) error {
-	vol, err := waitGodeepData(ctx, env, 3*time.Second)
+	vol, err := waitGodeepData(ctx, env, 5*time.Second)
 	if err != nil {
 		return err
+	}
+	if vol.Type() == "memfs" && env.Dev != nil {
+		if pending, _ := storageBootState(env.Dev); pending {
+			return errors.New("GODEEPDATA still mounting")
+		}
 	}
 	return h.UseStore(ctx, settingsBonds{vol: vol})
 }

@@ -167,21 +167,30 @@ func (a *btGioApp) bootstrap(ctx context.Context) {
 		}
 		return
 	}
-	if !h.HasStore() {
-		_ = btUseStore(ctx, a.env, h)
-	}
+	_ = btUseStore(ctx, a.env, h)
 	a.mu.Lock()
 	a.host = h
 	a.snap = h.Snapshot()
 	a.bonds = h.Bonds()
 	a.nearby = h.LastScan()
 	a.statusKind = 0
-	a.statusText = "Scanning for nearby devices..."
+	if len(a.bonds) > 0 && len(a.snap.Conns) == 0 {
+		a.statusText = "Waiting for paired devices (move mouse to reconnect) — click Scan to pair a new device"
+	} else if len(a.snap.Conns) > 0 {
+		a.statusText = "Connected — click Scan to pair another device"
+	} else {
+		a.statusText = "Scanning for nearby devices..."
+	}
+	shouldAutoScan := len(a.bonds) == 0
 	a.mu.Unlock()
 	a.notify()
 
-	// Start live scanning immediately so pairing feels instantaneous.
-	a.startScan()
+	// Only auto-start scanning when there are no saved bonds yet; when bonded
+	// devices like MX Master 3S exist, keep keeper's accept-list autoconnect
+	// active so moving the mouse reconnects immediately.
+	if shouldAutoScan {
+		a.startScan()
+	}
 
 	// Keep connected/battery/bond state fresh while the window is open.
 	tk := time.NewTicker(time.Second)
