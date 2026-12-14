@@ -14,25 +14,29 @@ public partial class App : Application
         string? requestedPage = ParseFlag(e.Args, "--page", "-page")?.ToLowerInvariant();
         string? requestedGo = ParseFlag(e.Args, "--go", "-go");
 
-        _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\GoDeepNativeUIWindow", out bool createdNew);
-        if (!createdNew)
+        bool hasCustomControl = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GODEEP_CONTROL"));
+        if (!hasCustomControl)
         {
-            // Another GoDeepUI.exe window is already open: notify it via godeep.exe IPC to come to front.
-            try
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\GoDeepNativeUIWindow", out bool createdNew);
+            if (!createdNew)
             {
-                await using var client = await GoDeepPipeClient.ConnectAsync(timeoutMs: 400);
-                await client.CallVoidAsync("ui.activate", new UiEvent
+                // Another GoDeepUI.exe window is already open: notify it via godeep.exe IPC to come to front.
+                try
                 {
-                    Event = string.IsNullOrWhiteSpace(requestedPage) ? "activate" : "open_page",
-                    Page = requestedPage,
-                });
+                    await using var client = await GoDeepPipeClient.ConnectAsync(timeoutMs: 400);
+                    await client.CallVoidAsync("ui.activate", new UiEvent
+                    {
+                        Event = string.IsNullOrWhiteSpace(requestedPage) ? "activate" : "open_page",
+                        Page = requestedPage,
+                    });
+                }
+                catch
+                {
+                    // Ignore if daemon was unreachable; exiting duplicate instance.
+                }
+                Shutdown(0);
+                return;
             }
-            catch
-            {
-                // Ignore if daemon was unreachable; exiting duplicate instance.
-            }
-            Shutdown(0);
-            return;
         }
 
         var win = new MainWindow(requestedPage, requestedGo);

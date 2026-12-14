@@ -25,7 +25,26 @@ public partial class MainWindow : Window
         SourceInitialized += OnSourceInitialized;
         Loaded += OnWindowLoaded;
         Closed += OnWindowClosed;
+        StateChanged += OnWindowStateChanged;
+        UpdateWindowChromeState();
     }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => UpdateWindowChromeState();
+
+    private void UpdateWindowChromeState()
+    {
+        bool max = WindowState == WindowState.Maximized;
+        RootBorder.Padding = max ? new Thickness(7) : new Thickness(0);
+        BtnMaxRestore.Content = max ? "\uE923" : "\uE922";
+        BtnMaxRestore.ToolTip = max ? "Restore" : "Maximize";
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void OnMaxRestoreClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {

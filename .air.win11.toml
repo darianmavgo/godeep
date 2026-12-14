@@ -8,8 +8,9 @@ root = "."
 tmp_dir = "bin/air-win11"
 
 [build]
-  cmd = "go run ./cmd/godeep godev win11 stop win11"
-  entrypoint = ["bin/windows-arm64/GoDeepUI.exe"]
+  pre_cmd = ["go run ./cmd/godeep godev stop win11"]
+  cmd = "go run ./cmd/godeep godev win11"
+  entrypoint = ["bin/windows-amd64/GoDeepUI.exe"]
   post_cmd = ["go run ./cmd/godeep godev stop win11"]
   delay = 500
   include_ext = ["go", "s", "cs", "xaml", "csproj"]
@@ -18,7 +19,7 @@ tmp_dir = "bin/air-win11"
   exclude_unchanged = true
   follow_symlink = false
   stop_on_error = true
-  send_interrupt = true
+  send_interrupt = false
   kill_delay = "2s"
 
 [log]

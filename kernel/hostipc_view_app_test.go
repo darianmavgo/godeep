@@ -2,9 +2,19 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"godeep/kernel/proc"
+	"godeep/pkg/hostipc"
 	"godeep/pkg/uitree"
 )
 
@@ -12,7 +22,7 @@ func TestAppViewTemplates(t *testing.T) {
 	svc := &hostIPCService{}
 	v := svc.appView()
 
-	pages := []string{"overview", "focus", "devices", "events"}
+	pages := []string{"overview", "focus", "devices", "events", "help"}
 	formats := []string{"xaml", "swiftui", "qml"}
 
 	for _, page := range pages {
@@ -65,14 +75,17 @@ func TestAppViewTemplates(t *testing.T) {
 }
 
 func TestAppViewHelpMenu(t *testing.T) {
-	ctx := context.Background()
-	svc := &hostIPCService{}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	svc := &hostIPCService{tab: proc.NewTable(), hub: hostipc.NewUIHub()}
 	v := svc.appView()
 
-	// Start on overview and render initial document.
-	if _, err := v.Input(ctx, "nav_overview", "click", "{}"); err != nil {
-		t.Fatalf("nav_overview: %v", err)
-	}
+	// Start on overview.
+	sharedAppState.mu.Lock()
+	sharedAppState.page = "overview"
+	sharedAppState.mu.Unlock()
+
 	ovData, err := v.Data(ctx)
 	if err != nil {
 		t.Fatalf("overview Data: %v", err)
@@ -82,13 +95,74 @@ func TestAppViewHelpMenu(t *testing.T) {
 		t.Fatalf("overview Render xaml: %v", err)
 	}
 
-	// Click the Help menu button to load godeep's help content.
+	// Start a real hostipc TCP server so the real native GoDeepUI.exe connects to it.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	viewOpened := make(chan struct{}, 4)
+	spawn := func(fn func(context.Context)) bool {
+		go fn(ctx)
+		return true
+	}
+	go func() {
+		_ = hostipc.Serve(ctx, ln, spawn, func(c context.Context, method string, params []byte, st *hostipc.Stream) (any, error) {
+			t.Logf("hostipc <- %s", method)
+			if method == "ui.view" {
+				select {
+				case viewOpened <- struct{}{}:
+				default:
+				}
+			}
+			res, err := svc.handle(c, method, params, st)
+			if err != nil && err != hostipc.ErrAlreadyResponded {
+				t.Logf("hostipc %s error: %v", method, err)
+			}
+			return res, err
+		})
+	}()
+
+	// On Windows, launch the real native GoDeepUI.exe window connected to this server
+	// and leave it open after the test so the user can review the live Help menu.
+	var launchedUI bool
+	if runtime.GOOS == "windows" {
+		uiExe := filepath.Join("..", "bin", "windows-amd64", "GoDeepUI", "GoDeepUI.exe")
+		if _, statErr := os.Stat(uiExe); statErr != nil {
+			uiExe = filepath.Join("..", "windows-app", "src", "GoDeep.UI", "bin", "Debug", "net9.0-windows", "GoDeepUI.exe")
+		}
+		if _, statErr := os.Stat(uiExe); statErr == nil {
+			cmd := exec.Command(uiExe)
+			cmd.Env = append(os.Environ(), "GODEEP_CONTROL=tcp://"+ln.Addr().String())
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start GoDeepUI.exe: %v", err)
+			}
+			launchedUI = true
+			t.Logf("launched real GoDeepUI.exe (pid %d) connected to tcp://%s", cmd.Process.Pid, ln.Addr().String())
+			select {
+			case <-viewOpened:
+				t.Log("GoDeepUI.exe opened ui.view(app)")
+			case <-time.After(10 * time.Second):
+				t.Fatalf("timed out waiting for GoDeepUI.exe to open ui.view(app)")
+			}
+		} else {
+			t.Fatalf("GoDeepUI.exe not found at %s (build windows-app first)", uiExe)
+		}
+	}
+
+	// Click the Help menu button to load godeep's help content into the live UI.
 	note, err := v.Input(ctx, "nav_help", "click", "{}")
 	if err != nil {
 		t.Fatalf("nav_help: %v", err)
 	}
 	if !strings.Contains(note, "help") {
 		t.Fatalf("nav_help note = %q, want mention of help", note)
+	}
+
+	if launchedUI {
+		// Give the live GoDeepUI.exe window time to receive and render the Help menu frame.
+		time.Sleep(1500 * time.Millisecond)
 	}
 
 	helpData, err := v.Data(ctx)
@@ -103,7 +177,12 @@ func TestAppViewHelpMenu(t *testing.T) {
 		t.Fatalf("expected Help menu to be filled with godeep help items, got 0")
 	}
 
-	// Verify both XAML (Windows) and SwiftUI (macOS) render the Help menu with real godeep help content.
+	// Preserve rendered UI snapshots, diff patches, and event log for review.
+	outDir := filepath.Join("..", "bin", "appview-help-review")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", outDir, err)
+	}
+
 	for _, format := range []string{"xaml", "swiftui"} {
 		src, tree, err := v.Render(format, helpData)
 		if err != nil {
@@ -112,16 +191,36 @@ func TestAppViewHelpMenu(t *testing.T) {
 		if !strings.Contains(src, "help_menu") {
 			t.Fatalf("%s missing help_menu container", format)
 		}
-		// Spot-check that real godeep help entries from the catalog appear in the rendered menu.
 		first := avd.HelpItems[0]
 		if !strings.Contains(src, first.Name) {
 			t.Fatalf("%s Help menu missing command/feature %q", format, first.Name)
+		}
+		if err := os.WriteFile(filepath.Join(outDir, "help."+format), []byte(src), 0o644); err != nil {
+			t.Fatalf("write help.%s: %v", format, err)
 		}
 		if format == "xaml" {
 			patches, full := uitree.Diff(ovTree, tree, src)
 			if !full && len(patches) == 0 {
 				t.Fatalf("expected diff patches or full frame when switching from overview to help")
 			}
+			patchRec := struct {
+				Full    bool           `json:"full"`
+				Patches []uitree.Patch `json:"patches"`
+			}{Full: full, Patches: patches}
+			if b, err := json.MarshalIndent(patchRec, "", "  "); err == nil {
+				_ = os.WriteFile(filepath.Join(outDir, "patches.json"), b, 0o644)
+			}
 		}
+	}
+
+	var logBuf strings.Builder
+	fmt.Fprintf(&logBuf, "Help menu items loaded: %d\n", len(avd.HelpItems))
+	fmt.Fprintf(&logBuf, "Active page: %s\n", avd.Page)
+	fmt.Fprintf(&logBuf, "Last note: %s\n\nEvents:\n", avd.Note)
+	for _, ev := range avd.Events {
+		logBuf.WriteString("  " + ev + "\n")
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "events.log"), []byte(logBuf.String()), 0o644); err != nil {
+		t.Fatalf("write events.log: %v", err)
 	}
 }

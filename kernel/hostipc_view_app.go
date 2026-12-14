@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
@@ -30,8 +31,17 @@ type appState struct {
 	eventLog    []string
 }
 
+func defaultStartPage() string {
+	switch p := strings.TrimSpace(os.Getenv("GODEEP_START_PAGE")); p {
+	case "overview", "banquet", "focus", "devices", "events", "help":
+		return p
+	default:
+		return "overview"
+	}
+}
+
 var sharedAppState = &appState{
-	page:       "overview",
+	page:       defaultStartPage(),
 	windowSize: "—",
 	theme:      "dark",
 	active:     true,
@@ -51,6 +61,7 @@ type appViewData struct {
 	Title       string
 	Page        string
 	IsOverview  bool
+	IsBanquet   bool
 	IsFocus     bool
 	IsDevices   bool
 	IsEvents    bool
@@ -69,6 +80,7 @@ type appViewData struct {
 	Devices     []appDeviceRow
 	HelpItems   []appHelpItem
 	Focus       focusViewData
+	Banquet     banquetViewData
 }
 
 type appHelpItem struct {
@@ -107,6 +119,7 @@ func (s *hostIPCService) appView() *uiview.View {
 				Title:      "GoDeep",
 				Page:       page,
 				IsOverview: page == "overview",
+				IsBanquet:  page == "banquet",
 				IsFocus:    page == "focus",
 				IsDevices:  page == "devices",
 				IsEvents:   page == "events",
@@ -163,6 +176,10 @@ func (s *hostIPCService) appView() *uiview.View {
 				}
 			}
 
+			if page == "banquet" {
+				d.Banquet = s.banquetData(ctx)
+			}
+
 			return d, nil
 		},
 		Input: func(ctx context.Context, id, event, value string) (string, error) {
@@ -206,7 +223,7 @@ func (s *hostIPCService) appView() *uiview.View {
 			if strings.HasPrefix(id, "nav_") {
 				target := strings.TrimPrefix(id, "nav_")
 				switch target {
-				case "overview", "focus", "devices", "events", "help":
+				case "overview", "banquet", "focus", "devices", "events", "help":
 					sharedAppState.mu.Lock()
 					sharedAppState.page = target
 					sharedAppState.mu.Unlock()
@@ -251,6 +268,15 @@ func (s *hostIPCService) appView() *uiview.View {
 				sharedAppState.recordEvent("focus." + id + " (" + event + ")")
 				note, err := s.focusView().Input(ctx, id, event, value)
 				if err == nil {
+					sharedNotes.set("app", note)
+				}
+				return note, err
+			}
+
+			if page == "banquet" {
+				sharedAppState.recordEvent("banquet." + id + " (" + event + ")")
+				note, err := s.banquetInput(ctx, id, event, value)
+				if err == nil && note != "" {
 					sharedNotes.set("app", note)
 				}
 				return note, err
