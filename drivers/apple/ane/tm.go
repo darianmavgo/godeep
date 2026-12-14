@@ -1,0 +1,91 @@
+package ane
+
+// Task-manager registers of the t6000 Apple Neural Engine.
+//
+// Offsets and the enable sequence are the ones Linux Aurora programs in
+// drivers/accel/ane/ane_tm.c (Eileen Yoon, GPL-2.0-only OR MIT). They are
+// bytes from the start of the device-tree "engine" window. On this M1 Pro
+// that window is 0x24000 bytes at 0x285c04000. The task manager is the
+// block at +0x20000; the eight queues start at +0x21000.
+//
+// The previous driver stored an invented descriptor queue at offset 0 and
+// then reported the device ready. Offset 0 is not the task manager.
+
+const (
+	// engineWindow is the t6000 "engine" reg size. Every access below
+	// has to land inside it. A shorter mapping is refused.
+	engineWindow = 0x24000
+
+	tmBase = 0x20000
+	tqBase = 0x21000
+
+	// tmTQEn bit 12 is the dispatch enable ane_tm_enable ORs in.
+	// Bit 13 reads set after power-on on t6000, and the task manager
+	// does not dispatch without it, so a write must keep every bit it
+	// read. t6000 also retains this register file across a power gate.
+	tmTQEn     = 0x0c
+	tqEnEnable = 0x1000
+
+	tmStatus = 0x54
+	tmError1 = 0x58
+	tmError2 = 0x5c
+	tmError3 = 0x60
+	tmIRQEn1 = 0x68
+	tmIRQEn2 = 0x70
+
+	irqEn1 = 0x0400_0000
+	irqEn2 = 0x6
+
+	tqCount  = 8
+	tqStride = 0x148
+	tqPrty   = 0x010
+
+	// tmIdle is TM_STATUS bit 0. Aurora treats it as the idle flag
+	// after recovery. It is logged, not required, on the first enable.
+	tmIdle = 0x1
+)
+
+// tqPriority is Aurora's TQ_PRTY_TABLE, one word per queue.
+var tqPriority = [tqCount]uint32{0x1, 0x2, 0x3, 0x4, 0x5, 0x6, 0x1e, 0x1f}
+
+// regWrite is one 32-bit store in the engine window.
+type regWrite struct {
+	off uint64
+	val uint32
+}
+
+// regRead is one 32-bit load in the engine window.
+type regRead struct {
+	name string
+	off  uint64
+}
+
+// enableWrites is ane_tm_enable. tqEn is the word just read from TM_TQ_EN,
+// which is the first engine access after the power domains read ACTIVE.
+// The first store writes that word back with bit 12 set. Then each queue's
+// priority, then the two IRQ enables. Nothing else is stored.
+func enableWrites(tqEn uint32) []regWrite {
+	w := make([]regWrite, 0, 1+tqCount+2)
+	w = append(w, regWrite{tmBase + tmTQEn, tqEn | tqEnEnable})
+	for qid := uint64(0); qid < tqCount; qid++ {
+		w = append(w, regWrite{tqBase + qid*tqStride + tqPrty, tqPriority[qid]})
+	}
+	w = append(w,
+		regWrite{tmBase + tmIRQEn1, irqEn1},
+		regWrite{tmBase + tmIRQEn2, irqEn2},
+	)
+	return w
+}
+
+// postEnableReads are the loads after the enable stores: the TQ_EN
+// readback, then TM_STATUS and the three error latches. The error
+// registers are only read. Writing them is the recovery path's clear.
+func postEnableReads() []regRead {
+	return []regRead{
+		{"TM_TQ_EN", tmBase + tmTQEn},
+		{"TM_STATUS", tmBase + tmStatus},
+		{"TM_ERROR1", tmBase + tmError1},
+		{"TM_ERROR2", tmBase + tmError2},
+		{"TM_ERROR3", tmBase + tmError3},
+	}
+}

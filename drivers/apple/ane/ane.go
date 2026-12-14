@@ -1,18 +1,27 @@
-// Package ane drives the Apple Neural Engine ("apple,t6000-ane" / "ane,t8020"),
-// M1 Pro's 16-core matrix/tensor accelerator sitting behind a DART IOMMU.
+// Package ane drives the Apple Neural Engine on apple,t6000-ane.
 //
-// Programs are submitted to the Task Queue (TQ) using DART-mapped DMA buffers
-// for the compiled TD (Task Descriptor), weights, input tensors, and output tensors.
+// Bring-up follows Linux Aurora's ane_tm_enable (drivers/accel/ane, Eileen
+// Yoon). The five device-tree power domains are raised first. The first
+// engine access is a read of TM_TQ_EN at engine+0x2000c. Bit 12 is then
+// set on that readback, the eight queue priorities are written, and the
+// two IRQ enables are written. TM_STATUS and the three error latches are
+// read and logged.
+//
+// The SET power-state block is not mapped. Aurora's compiled address for
+// this compatible, 0x28e08c000, is verified on the M1 Max; the M1 Pro is
+// untested there, and a read of a SET address that does not decode
+// hard-resets the machine. Power state comes from the pmgr registers the
+// device tree names.
+//
+// No task is submitted. A job needs a real task descriptor and the
+// firmware path this driver does not have. ane,t8020 is a different
+// engine and is left untouched.
 package ane
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/pmgr"
@@ -27,20 +36,9 @@ const (
 	Compatible     = "apple,t6000-ane"
 	CompatibleBase = "ane,t8020"
 
-	IOVABase    = 0x1000_0000
-	ExecTimeout = 5 * time.Second
-
-	// ANE Task Queue MMIO registers.
-	REG_TQ_CTRL    = 0x0000
-	REG_TQ_DESC_LO = 0x0008
-	REG_TQ_DESC_HI = 0x000c
-	REG_TQ_PUSH    = 0x0010
-	REG_TQ_STATUS  = 0x0014 // bit 0 = idle, bit 1 = done, bit 2 = error (W1C done/err)
-	REG_TQ_CYCLES  = 0x0018
-
-	TQ_CTRL_ENABLE = 1 << 0
-	TQ_STATUS_DONE = 1 << 1
-	TQ_STATUS_ERR  = 1 << 2
+	// IOVABase is the DART bus address of the DMA window, the same base
+	// the other Apple DMA drivers on this SoC use.
+	IOVABase = 0x1000_0000
 )
 
 // Config holds board-resolved DART and power domain resources.
@@ -69,101 +67,31 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	return c, nil
 }
 
-// Program describes one ANE neural network evaluation request.
-type Program struct {
-	ProcedureID uint32
-	Tiles       uint32
-	Weights     *dma.Buffer // optional compiled weights buffer
-	Input       *dma.Buffer
-	Output      *dma.Buffer
-}
-
-// Result reports completion telemetry of one ANE inference run.
-type Result struct {
-	Cycles uint32
-}
-
-// Engine is the published Apple Neural Engine service.
+// Engine is the Neural Engine after its task manager has been enabled.
+// Runs are not counted: this driver does not submit tasks.
 type Engine struct {
-	mu       sync.Mutex
-	r        mmio.Regs
-	alloc    *dma.Allocator
-	dartRegs mmio.Regs
-	runs     atomic.Uint64
-	errs     atomic.Uint64
+	tqEnBefore uint32
+	tqEnAfter  uint32
+	status     uint32
+	err1       uint32
+	err2       uint32
+	err3       uint32
+	dartRegs   mmio.Regs
 }
 
-// New initializes the ANE Task Queue.
-func New(r mmio.Regs, alloc *dma.Allocator) *Engine {
-	r.Write32(REG_TQ_CTRL, TQ_CTRL_ENABLE)
-	return &Engine{r: r, alloc: alloc}
-}
-
-// Allocator returns the DART-translated DMA allocator for tensors/weights.
-func (e *Engine) Allocator() *dma.Allocator { return e.alloc }
-
-// Execute builds a 64-byte Task Descriptor in DMA memory, pushes it onto the
-// ANE Task Queue, and waits for inference completion.
-func (e *Engine) Execute(ctx context.Context, p Program) (Result, error) {
-	if e.alloc == nil {
-		return Result{}, errors.New("ane: no DMA allocator")
-	}
-	if p.Input == nil || p.Output == nil {
-		return Result{}, errors.New("ane: input and output tensors are required")
-	}
-	desc, err := e.alloc.Alloc(64, 64)
-	if err != nil {
-		return Result{}, err
-	}
-	defer desc.Free()
-
-	binary.LittleEndian.PutUint32(desc.Bytes[0:], p.ProcedureID)
-	binary.LittleEndian.PutUint32(desc.Bytes[4:], p.Tiles)
-	if p.Weights != nil {
-		binary.LittleEndian.PutUint64(desc.Bytes[8:], p.Weights.Bus)
-	}
-	binary.LittleEndian.PutUint64(desc.Bytes[16:], p.Input.Bus)
-	binary.LittleEndian.PutUint64(desc.Bytes[24:], p.Output.Bus)
-	binary.LittleEndian.PutUint32(desc.Bytes[32:], uint32(len(p.Input.Bytes)))
-	binary.LittleEndian.PutUint32(desc.Bytes[36:], uint32(len(p.Output.Bytes)))
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.r.Write32(REG_TQ_STATUS, TQ_STATUS_DONE|TQ_STATUS_ERR)
-	e.r.Write32(REG_TQ_DESC_LO, uint32(desc.Bus))
-	e.r.Write32(REG_TQ_DESC_HI, uint32(desc.Bus>>32))
-	e.r.Write32(REG_TQ_PUSH, 1)
-
-	deadline := time.Now().Add(ExecTimeout)
-	for {
-		st := e.r.Read32(REG_TQ_STATUS)
-		if st&TQ_STATUS_ERR != 0 {
-			e.r.Write32(REG_TQ_STATUS, TQ_STATUS_ERR)
-			e.errs.Add(1)
-			return Result{}, fmt.Errorf("ane: execution error (%#x)", st)
-		}
-		if st&TQ_STATUS_DONE != 0 {
-			e.r.Write32(REG_TQ_STATUS, TQ_STATUS_DONE)
-			e.runs.Add(1)
-			return Result{Cycles: e.r.Read32(REG_TQ_CYCLES)}, nil
-		}
-		if time.Now().After(deadline) {
-			e.errs.Add(1)
-			return Result{}, errors.New("ane: execution timed out")
-		}
-		t := time.NewTimer(100 * time.Microsecond)
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-			return Result{}, ctx.Err()
-		}
-	}
-}
-
-// Devices reports ANE status for lsdev.
+// Devices reports the registers the enable path actually read.
 func (e *Engine) Devices() []string {
-	out := []string{fmt.Sprintf("Apple Neural Engine (16-core TQ): runs %d, errors %d", e.runs.Load(), e.errs.Load())}
+	bit := "bit 12 set"
+	if e.tqEnAfter&tqEnEnable == 0 {
+		bit = "bit 12 clear after the write"
+	}
+	idle := ""
+	if e.status&tmIdle != 0 {
+		idle = " idle"
+	}
+	out := []string{fmt.Sprintf(
+		"Apple Neural Engine: TM_TQ_EN %#x -> %#x (%s), TM_STATUS %#x%s, TM_ERROR %#x %#x %#x; no task submitted",
+		e.tqEnBefore, e.tqEnAfter, bit, e.status, idle, e.err1, e.err2, e.err3)}
 	if e.dartRegs != nil {
 		if f := dart.Fault(e.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -179,8 +107,14 @@ func Drivers(regs func(base uint64) mmio.Regs) []dev.Driver {
 
 func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 	return dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
+		if compat != Compatible {
+			return errors.New("ane: no register map for " + compat + "; engine left untouched")
+		}
 		if len(d.Reg) == 0 {
 			return errors.New("ane: no registers")
+		}
+		if d.Reg[0].Size < engineWindow {
+			return fmt.Errorf("ane: engine window is %#x bytes; the task manager needs %#x", d.Reg[0].Size, uint64(engineWindow))
 		}
 		var cfg Config
 		switch c := d.Config.(type) {
@@ -192,30 +126,80 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		default:
 			return fmt.Errorf("ane: unexpected config %T", d.Config)
 		}
+		// A read through a gated engine external-aborts and hard-resets
+		// the machine. The FDT domains have to read ACTIVE before any
+		// engine access. There is no SET-block probe on this M1 Pro.
+		if len(cfg.Power) == 0 {
+			return errors.New("ane: no power domains; engine MMIO stays untouched")
+		}
 		for _, p := range cfg.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+			d.Logf("power %s at %#x", p.Name, p.Addr)
+			switched, err := pmgr.On(ctx, regs(p.Addr))
+			if err != nil {
 				return fmt.Errorf("ane: power domain %s: %w", p.Name, err)
 			}
+			if switched {
+				d.Logf("power %s is ACTIVE", p.Name)
+			} else {
+				d.Logf("power %s was already ACTIVE", p.Name)
+			}
 		}
-		alloc := d.DMA
-		var dartRegs mmio.Regs
-		if cfg.DART != 0 && alloc != nil {
-			dartRegs = regs(cfg.DART)
-			base, size := alloc.Region()
-			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		r := regs(d.Reg[0].Base)
+		d.Logf("first engine access: read TM_TQ_EN at +%#x", uint64(tmBase+tmTQEn))
+		before := r.Read32(tmBase + tmTQEn)
+		d.Logf("TM_TQ_EN read %#x", before)
+		for _, w := range enableWrites(before) {
+			d.Logf("write engine+%#x <- %#x", w.off, w.val)
+			r.Write32(w.off, w.val)
+		}
+		eng := &Engine{tqEnBefore: before}
+		got := map[string]uint32{}
+		for _, rd := range postEnableReads() {
+			d.Logf("read %s at engine+%#x", rd.name, rd.off)
+			v := r.Read32(rd.off)
+			d.Logf("%s = %#x", rd.name, v)
+			got[rd.name] = v
+		}
+		eng.tqEnAfter = got["TM_TQ_EN"]
+		eng.status = got["TM_STATUS"]
+		eng.err1 = got["TM_ERROR1"]
+		eng.err2 = got["TM_ERROR2"]
+		eng.err3 = got["TM_ERROR3"]
+
+		if cfg.DART != 0 && d.DMA != nil {
+			dartRegs, free, err := attachDART(d, regs, cfg, d.DMA)
 			if err != nil {
-				return fmt.Errorf("ane: dart build: %w", err)
+				return err
 			}
-			defer dt.Free()
-			if err := dart.Attach(dartRegs, cfg.DARTStream, dt); err != nil {
-				return fmt.Errorf("ane: dart attach: %w", err)
-			}
-			alloc = alloc.Translated(IOVABase)
+			defer free()
+			eng.dartRegs = dartRegs
+		} else {
+			d.Logf("no DART attached")
 		}
-		eng := New(regs(d.Reg[0].Base), alloc)
-		eng.dartRegs = dartRegs
 		d.Ready(eng)
 		<-ctx.Done()
 		return nil
 	}}
+}
+
+// attachDART builds translation tables for the DMA window and points the
+// first iommu ref at them. free releases the tables; the caller defers it
+// so the stream keeps walking them until the driver returns.
+func attachDART(d *dev.Device, regs func(base uint64) mmio.Regs, cfg Config, alloc *dma.Allocator) (mmio.Regs, func(), error) {
+	dartRegs := regs(cfg.DART)
+	base, size := alloc.Region()
+	dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
+	if err != nil {
+		return nil, nil, fmt.Errorf("ane: dart build: %w", err)
+	}
+	d.Logf("DART attach stream %d at %#x", cfg.DARTStream, cfg.DART)
+	if err := dart.Attach(dartRegs, cfg.DARTStream, dt); err != nil {
+		dt.Free()
+		return nil, nil, fmt.Errorf("ane: dart attach: %w", err)
+	}
+	return dartRegs, dt.Free, nil
 }

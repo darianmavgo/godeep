@@ -118,7 +118,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Neural Engine | 2026-11-29 22:52 | n/a |  |  |
+| Neural Engine | 2026-11-29 22:52 | n/a |  | The invented task queue at engine offset 0 is gone. Bring-up follows Aurora ane_tm_enable: after the FDT power domains read ACTIVE, the first engine access is TM_TQ_EN at +0x2000c (OR bit 12 onto the readback and keep every other bit, including bit 13), then the eight queue priorities and IRQ enables 0x4000000 and 0x6, then TM_STATUS and TM_ERROR1..3 are logged. The SET block at 0x28e08c000 is not mapped (that address is verified on the M1 Max; a non-decoding read hard-resets). No task is submitted. Host test TestEnableWrites passes (-race x50). Not tested against this M1 Pro; needs a native boot. |
 
 ## `drivers/apple/ans`
 
