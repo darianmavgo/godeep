@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-148 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+149 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -553,6 +553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
+| hw trace | 2026-12-14 15:26 | n/a |  | logd appends each driver d.Logf line to hw_trace (boot_id, t_ms, device, line) on the same flush as log.txt. A driver still starting stays starting, and last_boot_state is that last line. pcie0's first line records the ADT bases and tunable sizes. hw trace [device] prints the newest boot. Host tests pass. Not booted. |
 | per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Added go_test, test_status, demo_cmd, demo_desc, demo_status columns + live migration to mac_hardware (docs/mac/hardware.db + godeep.db + docs/mac/Hardware.md); all 236 built-in M1 Pro nodes mapped to TestNativeHardware/<cat>/<slug> in tests/native/hardware_test.go and human-visible proof demos via hw demo [list\|all\|<target>] & hw test in apps/sh/hwdemo.go; updated AGX row with 2026-12-14 12:09 compute pass (103 tests passing, 162 demos ready); 50x -race, -tags native compile, and GOOS=godeep arm64 build pass; live hw demo/test not yet run on real Mac (needs next native boot) |
 
 ## `pkg/settings`

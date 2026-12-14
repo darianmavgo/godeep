@@ -33,6 +33,7 @@ const (
 	StatusWontBuild = "wont_build" // closed security/boot hardware (no driver possible/planned)
 	StatusDisabled  = "disabled"   // disabled in J316sAP DT (unused silicon block on this board)
 	StatusUntested  = "untested"   // driver built, not yet confirmed in a native Mac boot
+	StatusStarting  = "starting"   // driver is in Run and has not called Ready
 )
 
 // DriverPolicy describes how GoDeep intends to handle a hardware block.
@@ -138,6 +139,16 @@ CREATE TABLE IF NOT EXISTS mac_hardware_meta (
 	key   TEXT PRIMARY KEY,
 	value TEXT NOT NULL
 ) WITHOUT ROWID;
+
+-- hw_trace is one driver log line from a native boot. logd appends it on
+-- the same flush as godeep/log.txt. boot_id matches mac_hardware's boot.
+CREATE TABLE IF NOT EXISTS hw_trace (
+	boot_id TEXT NOT NULL,
+	t_ms    INTEGER NOT NULL,
+	device  TEXT NOT NULL,
+	line    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hw_trace_boot ON hw_trace(boot_id, t_ms);
 `
 
 const viewsSQL = `

@@ -181,6 +181,8 @@ func statusBadge(s string) string {
 		return "⏸ disabled"
 	case StatusUntested:
 		return "◐ untested"
+	case StatusStarting:
+		return "⏳ starting"
 	default:
 		return s
 	}

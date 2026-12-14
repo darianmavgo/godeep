@@ -188,7 +188,8 @@ func bringupT6000(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Reg
 		return nil, errors.New("pcie: register window has no 8/16/64-bit access for tunables")
 	}
 
-	d.Logf("t6000: axi %#x phy %#x phy-ip %#x fuse %#x", b.AXI, b.PHY, b.PHYIP, b.Fuse)
+	d.Logf("t6000: axi %#x phy %#x phy-ip %#x fuse %#x tunables axi2af %d common %d phy %d pll %d auspma %d ports %d",
+		b.AXI, b.PHY, b.PHYIP, b.Fuse, len(b.AXI2AF), len(b.Common), len(b.PHYTun), len(b.PLL), len(b.AUSPMA), len(c.Ports))
 	if len(b.AXI2AF) > 0 {
 		d.Logf("t6000: apcie-axi2af-tunables")
 		if err := applyLocal(regs(b.AXI), b.AXI2AF); err != nil {
