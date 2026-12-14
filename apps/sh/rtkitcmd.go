@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	builtins["rtkit"] = builtin{"rtkit [-o VOLUME:PATH] [DEV]: the RTKit mailbox messages in the kernel log (boot with godeep.rtkittrace), all coprocessors or DEV's; -o saves them, for tools/linuxref rtkitdiff against Linux's", rtkitCmd}
+	builtins["rtkit"] = builtin{"rtkit [-o PATH] [DEV]: the RTKit mailbox messages in the kernel log (boot with godeep.rtkittrace), all coprocessors or DEV's; -o saves them, for tools/linuxref rtkitdiff against Linux's", rtkitCmd}
 }
 
 // rtkitCmd prints the mailbox trace lines ("DEV: mbox +12ms > ep 0x00 ...")
@@ -22,7 +22,7 @@ func rtkitCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		out, args = args[1], args[2:]
 	}
 	if len(args) > 1 {
-		return errors.New("usage: rtkit [-o VOLUME:PATH] [DEV]")
+		return errors.New("usage: rtkit [-o PATH] [DEV]")
 	}
 	if env.Log == nil {
 		return errors.New("no kernel log")

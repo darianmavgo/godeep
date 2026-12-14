@@ -232,9 +232,9 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "z15_agx_gpu", Axis: "Z", SortOrder: 15, Pct: 86, X: 0, Y: 0, Z: 86, LogoKey: "gpu",
 			Name: "Apple AGX GPU (UAT, Firmware Init, Compute & 3D Render APIs)", ShortLabel: "AGX 16-Core GPU APIs",
-			Category: "GPU", Status: "partial", Package: "drivers/apple/agx, drivers/apple/agx/fw",
-			SpecOrMIME: "AGX G13S / UAT / Metal-class", Evidence: "UAT handoff + RTKit up 54s on Mac 12-07; render/compute pending",
-			Notes: "16-core GPU firmware boot, UAT page tables, kernel channels, and full compute/3D command submission + shader APIs.",
+			Category: "GPU", Status: "native_verified", Package: "drivers/apple/agx, drivers/apple/agx/fw",
+			SpecOrMIME: "AGX G13S / UAT / Metal-class", Evidence: "2026-12-14 12:09 Mac (IMG_2487.MOV): agx test PASS (nop 1.482ms, seq32 256 words verified 1.332ms, stamp 0x400)",
+			Notes: "16-core G13S GPU firmware boot, UAT page tables, kernel channels, EventManager, ComputeQueue, G13 ISA compute shaders verified on real silicon; Stage 5 tiler/3D render next.",
 		},
 		{
 			ID: "z16_ane_npu", Axis: "Z", SortOrder: 16, Pct: 93, X: 0, Y: 0, Z: 93, LogoKey: "npu",
@@ -246,9 +246,9 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "z17_replace_m1n1", Axis: "Z", SortOrder: 17, Pct: 100, X: 0, Y: 0, Z: 100, LogoKey: "m1n1",
 			Name: "Full m1n1 Hypervisor Replacement (Native iBoot Stage-1, EL2 VHE, ADT, kexec)", ShortLabel: "Replace m1n1 100%",
-			Category: "Hypervisor / Firmware Apex", Status: "planned", Package: "board/applem1, kernel/adt, tools/m1n1boot",
-			SpecOrMIME: "Mach-O/iBoot Payload + ADT + EL2", Evidence: "Currently relies on m1n1 stage-1 for ADT->FDT, spin-table & simplefb",
-			Notes: "Apex: GoDeep boots straight from iBoot without m1n1, parses Apple ADT directly, initializes all cores/memory/MMIO, and owns EL2.",
+			Category: "Hypervisor / Firmware Apex", Status: "partial", Package: "cmd/goboot, pkg/goboot/*, board/goboot",
+			SpecOrMIME: "GoBoot Stage 1+2 / EL2 VHE / ADT", Evidence: "2026-12-13 GoBoot stage 1+2 confirmed native (zero m1n1 in boot chain); proxy & hypervisor pending",
+			Notes: "GoBoot replaces m1n1 stage 1 & stage 2 for native Mac boot (with GPU/DCP/SIO/ISP/ACIO handoffs); remaining gaps are USB CDC-ACM proxy and EL2 hypervisor guest entry.",
 		},
 
 		// --- Y Axis: Secure Send & Receive Protocols (no insecure protocols) ---

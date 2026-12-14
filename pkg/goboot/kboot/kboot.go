@@ -50,6 +50,7 @@ type Facts struct {
 	ACIO                           []ACIOFacts
 	PCIEC                          []PCIECFacts
 	ATC                            []ATCFacts
+	APCIE                          *APCIEFacts // nil: no t6000 controller in the ADT
 	InitrdBase, InitrdSize         uint64
 	BootMPIDR                      uint64
 	Release                        map[uint64]uint64 // started cores: MPIDR -> cpu-release-addr
@@ -171,6 +172,7 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 	setACIO(root, f, note)
 	setPCIEC(root, f, note)
 	setATC(root, f, note)
+	setAPCIE(root, f, note)
 	if err := setDisplay(root, f, note); err != nil {
 		return nil, err
 	}

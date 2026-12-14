@@ -393,7 +393,18 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 			}
 		case wm.PillBluetooth:
 			switch b := *f.BT; {
-			case len(b.Conns) > 0:
+			case len(b.Conns) == 1:
+				c := b.Conns[0]
+				name := clipLabel(c.Name)
+				switch {
+				case name != "" && c.Battery >= 0:
+					p.Label = fmt.Sprintf("%s %s %d%%", icBTConn, name, c.Battery)
+				case name != "":
+					p.Label = fmt.Sprintf("%s %s", icBTConn, name)
+				default:
+					p.Label = fmt.Sprintf("%s 1", icBTConn)
+				}
+			case len(b.Conns) > 1:
 				p.Label = fmt.Sprintf("%s %d", icBTConn, len(b.Conns))
 			case b.State == "ready":
 				p.Label = icBT
@@ -474,6 +485,16 @@ func wifiLines(w wifiFacts) []string {
 }
 
 func btLabel(b btFacts) string {
+	if len(b.Conns) == 1 {
+		c := b.Conns[0]
+		name := clipLabel(c.Name)
+		switch {
+		case name != "" && c.Battery >= 0:
+			return fmt.Sprintf("BT %s %d%%", name, c.Battery)
+		case name != "":
+			return "BT " + name
+		}
+	}
 	if len(b.Conns) > 0 {
 		return fmt.Sprintf("BT %d", len(b.Conns))
 	}

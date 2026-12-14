@@ -239,3 +239,39 @@ func TestPrepareUnpatchedPlaceholders(t *testing.T) {
 		t.Fatalf("/memory reg len = %d, want 16", len(mem.Props["reg"]))
 	}
 }
+
+func TestFromADTAPCIERadioCalibration(t *testing.T) {
+	cs := func(s string) []byte { return append([]byte(s), 0) }
+	sku := make([]byte, 16)
+	copy(sku[8:], "X0\x00")
+	root := &adt.Node{Props: []adt.Prop{{Name: "name", Value: cs("device-tree")}}, Children: []*adt.Node{
+		{Props: []adt.Prop{{Name: "name", Value: cs("arm-io")}}, Children: []*adt.Node{
+			{Props: []adt.Prop{{Name: "name", Value: cs("apcie")}}, Children: []*adt.Node{
+				{Props: []adt.Prop{{Name: "name", Value: cs("pci-bridge0")}}, Children: []*adt.Node{
+					{Props: []adt.Prop{
+						{Name: "name", Value: cs("wlan")},
+						{Name: "wifi-antenna-sku-info", Value: sku},
+						{Name: "wifi-calibration-msf", Value: []byte("WIFICAL")},
+					}},
+					{Props: []adt.Prop{
+						{Name: "name", Value: cs("bluetooth")},
+						{Name: "bluetooth-taurus-calibration", Value: []byte("BTCAL")},
+						{Name: "bluetooth-taurus-calibration-bf", Value: []byte("BTCALBF")},
+					}},
+				}},
+			}},
+		}},
+	}}
+	tree, err := adt.Parse(root.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f Facts
+	f.FromADT(tree)
+	if f.WifiAntenna != "X0" || string(f.WifiCal) != "WIFICAL" {
+		t.Fatalf("wifi cal = (%q, %q), want (X0, WIFICAL)", f.WifiAntenna, f.WifiCal)
+	}
+	if string(f.BTCal) != "BTCAL" || string(f.BTCalBF) != "BTCALBF" {
+		t.Fatalf("bt cal = (%q, %q), want (BTCAL, BTCALBF)", f.BTCal, f.BTCalBF)
+	}
+}

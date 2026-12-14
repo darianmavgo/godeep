@@ -28,7 +28,7 @@ func TestFormatTray(t *testing.T) {
 		{wm.PillCPU, "CPU 37%", false},
 		{wm.PillMemory, "Mem 100.0 MiB", false},
 		{wm.PillWiFi, "Wi-Fi down", true},
-		{wm.PillBluetooth, "BT 1", false},
+		{wm.PillBluetooth, "BT Mouse 80%", false},
 		{wm.PillBattery, "Bat 10%", true},
 	}
 	if len(st.Pills) != len(want) {

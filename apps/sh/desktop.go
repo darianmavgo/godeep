@@ -1167,7 +1167,7 @@ func inTerminal(cmd string) func(context.Context, *desktop) {
 var menuApps = []deskApp{
 	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
 	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
-	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit ram:scratch.txt")},
+	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit /ram/scratch.txt")},
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
 	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},

@@ -196,6 +196,12 @@ func (h *Host) ScanStream(ctx context.Context, d time.Duration, onUpdate func([]
 		h.mu.Unlock()
 	}()
 	if first {
+		// Pause autoconnect's LE Create Connection while active scanning is
+		// enabled: Broadcom controllers (BCM4387) reject resolving-list edits
+		// and can collide between OpLECreateConn and OpLESetScanEnable.
+		release := h.holdKeeper()
+		defer release()
+
 		p := make([]byte, 7)
 		p[0] = 1                                   // active: ask for scan responses (names)
 		binary.LittleEndian.PutUint16(p[1:], 0x60) // interval 60 ms

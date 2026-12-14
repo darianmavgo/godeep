@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-144 capabilities of 82 drivers and subsystems: 52 confirmed native, 10 seen on Parallels.
+150 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -103,8 +103,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| AGX 3D capability graph & WebGL showcase demo | 2026-12-14 12:43 | n/a |  | Fixed all 0.7 FPS + 1980s-graphics causes from 2026-12-14 14:17 native capture (IMG_2489.MOV): rendered into cached write-back Go RAM at HiDPI 1728x1117 with 64-bit 2x Retina blit (3.68ms render + 4.57ms 3456x2234 blit = 8.25ms on M1 Pro CPU, ~150x faster than uncached DMA blit); upgraded to outward-wound 3456-tri per-pixel Phong+Fresnel iridescent torus knot, Xiaolin Wu AA lines, additive glow particles, radial backdrop, and notch-safe HUD; eliminated 224 KiB/frame AGX SubmitCompute DMA leak via cached shader binaries + reusable VM/ComputeQueue scratch buffers; 50x -race, vet, nofakes, and GOOS=godeep arm64 build pass; fixes not yet run on real Mac (needs next native boot) |
 | UAT handoff, InitData, RTKit up | 2026-11-27 18:04 | n/a | 2026-12-07 20:24 | Ran about 54 s with no fault. On by default (godeep.noagx). |
-| firmware init, first compute job | 2026-11-27 18:04 | n/a |  | Stage 3-4 compute pipeline built after Asahi/Mesa: EventManager (128 slots, 0x100 stamps, EventMsg decoding), ComputeQueue/RunCompute/4-op microseq (12.3 & 13.5), CDM/USC/G13 ISA encoders (nop, fill32, seq32), 4 GiB USC shader heap + iovaUnkPage dummy page, board/applem1 outer-shareable TLBI (aside1os/vae1os), agx shell builtin & selftest TestAGX; pure-logic tests pass 50x -race and applem1 image builds; not tested against real Mac; needs native boot running agx test / selftest TestAGX |
+| firmware init, first compute job | 2026-11-27 18:04 | n/a | 2026-12-14 12:09 | Confirmed native on M1 Pro via GoBoot (screens/IMG_2487.MOV): agx test -> PASS: nop 1.482ms (stamp 0x300), seq32 256 words verified 1.332ms (stamp 0x400, gpu dt 0 ticks); Stage 5 tiler/3D render next |
 
 ## `drivers/apple/aic`
 
@@ -217,6 +218,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | PCIe links (Wi-Fi, Bluetooth) | 2026-11-28 10:30 | n/a | 2026-12-05 12:37 |  |
+| t6000 init | 2026-12-14 14:51 | n/a |  | kernel applies the ADT tunables after power-on. GoBoot copies PHY, AXI and fuse bases plus the raw 24-byte records; the driver runs the T81XX sequence before the first port read. Host tests pass. Not booted, so bt0 is not confirmed. |
 
 ## `drivers/apple/pmgr`
 
@@ -458,6 +460,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
 
+## `kernel/vfs`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| macOS-style / root and /Volumes/<NAME> default volume syntax | 2026-12-14 13:01 | n/a |  | Switched default drive/volume syntax from Win11-style VOLUME:PATH to macOS-style / root and /Volumes/<NAME> (vfs.IsRootVolume, vfs.MountPoint, vfs.FormatPath, vfs.Split); ls / shows Volumes/ + system root dirs (/ram, /proc, /sys, /Documents), ls /Volumes shows all mounted drives (/Volumes/GODEEPDATA, /Volumes/host, etc.), df displays MOUNTED ON paths, sqlite/mount9p/logd/completion and shell help/usage strings all default to /Volumes/... (legacy : kept only as quiet parser fallback); 50x -race VFS tests, apps/sh tests, go vet, and GOOS=godeep arm64 build pass |
+
 ## `kernel/wm`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -486,7 +494,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | lookupBluetooth waits for pcie/bluetooth devices; tray auto-loads GODEEPDATA bonds when real disk mounts; ScanStream streams LE/BR/EDR reports live to the new Gio Bluetooth pairing window (bt ui / top-bar BT pill / System Panel); host and 50x race tests pass; not tested on native Mac boot yet |
+| live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | Fixed MX Master 3S reconnect & visibility: GoBoot kboot/adt.go now locates /arm-io/apcie/pci-bridge0/{wlan,bluetooth} calibration blobs (as well as /arm-io/{wlan,bluetooth} + walk fallback); ScanStream holds keeper during active LE scan so BCM4387 doesn't collide with OpLECreateConn/syncResolving; btUseStore avoids pinning to temporary memfs while NVMe mounts and always upgrades on real GODEEPDATA; bt ui preserves keeper autoconnect when bonds exist; top-bar pill displays connected device name + battery (e.g. MX Master 3S 90%); 50x -race and GOOS=godeep arm64 build pass; not yet verified on real Mac (needs next native boot) |
 
 ## `net/netstack`
 
@@ -545,6 +553,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
+| hw trace | 2026-12-14 15:26 | n/a |  | logd appends each driver d.Logf line to hw_trace (boot_id, t_ms, device, line) on the same flush as log.txt. A driver still starting stays starting, and last_boot_state is that last line. pcie0's first line records the ADT bases and tunable sizes. hw trace [device] prints the newest boot. Host tests pass. Not booted. |
+| per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Added go_test, test_status, demo_cmd, demo_desc, demo_status columns + live migration to mac_hardware (docs/mac/hardware.db + godeep.db + docs/mac/Hardware.md); all 236 built-in M1 Pro nodes mapped to TestNativeHardware/<cat>/<slug> in tests/native/hardware_test.go and human-visible proof demos via hw demo [list\|all\|<target>] & hw test in apps/sh/hwdemo.go; updated AGX row with 2026-12-14 12:09 compute pass (103 tests passing, 162 demos ready); 50x -race, -tags native compile, and GOOS=godeep arm64 build pass; live hw demo/test not yet run on real Mac (needs next native boot) |
 
 ## `pkg/settings`
 
@@ -559,3 +569,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | empty-ui-container | 2026-12-14 11:00 |  |  | Root app view (xaml/swiftui/qml) with sys event subscriptions; windows-app stripped to empty GoDeepView container and built+checked (34/34); mac-app stripped to empty GoDeepView container (not compiled on Windows) |
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
+
+## `tools/sqlite-merge`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Added tools/sqlite-merge.sh (sqldiff --primarykey + events.id autoincrement rewrite), .gitattributes (*.db/*.sqlite merge=sqlite), tools/githooks/post-merge & install.sh, and real git-merge test (tools/sqlitemerge); installed in local .git/config |

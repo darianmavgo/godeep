@@ -14,21 +14,21 @@ import (
 
 func init() {
 	builtins["sqlite"] = builtin{
-		usage: "sqlite VOLUME:PATH SQL [SQL...]   run SQL on any SQLite file (ncruces/go-sqlite3)",
+		usage: "sqlite PATH SQL [SQL...]   run SQL on any SQLite file (e.g. sqlite /Volumes/GODEEPDATA/godeep/godeep.db '.tables')",
 		run:   sqliteCmd,
 	}
 }
 
 func sqliteCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) < 2 {
-		return errors.New("usage: sqlite VOLUME:PATH SQL [SQL...]")
+		return errors.New("usage: sqlite PATH SQL [SQL...]")
 	}
 	if env.FS == nil {
 		return errors.New("sqlite: no filesystem")
 	}
-	volName, rel, ok := strings.Cut(args[0], ":")
-	if !ok || volName == "" || rel == "" {
-		return fmt.Errorf("sqlite: expected VOLUME:PATH, got %q", args[0])
+	volName, rel, isRoot, err := resolveShellPath(env, args[0])
+	if err != nil || isRoot || volName == "" || rel == "" || rel == "." {
+		return fmt.Errorf("sqlite: expected a database file path (e.g. /Volumes/GODEEPDATA/godeep/godeep.db), got %q", args[0])
 	}
 	vol, err := env.FS.Open(ctx, volName)
 	if err != nil {

@@ -78,8 +78,8 @@ func KnownNativeEvidence() []NativeEvidence {
 		{ID: "/soc/iommu@38b30c000", Status: StatusConfirmed, ConfirmedAt: "2026-12-07 20:24", LastBootAt: b1213, LastState: "active for dcp0 coprocessor", Rev: rev13, BootCount: 3},
 
 		// GPU & ANE
-		{ID: "/soc/gpu@406400000", Status: StatusConfirmed, ConfirmedAt: "2026-12-07 20:24", LastBootAt: b1213, LastState: "ready: firmware initialized, power loop running 1s after MSG_INIT", Rev: rev13, BootCount: 3},
-		{ID: "/soc/mbox@406408000", Status: StatusConfirmed, ConfirmedAt: "2026-12-07 20:24", LastBootAt: b1213, LastState: "RTKit active for gpu0", Rev: rev13, BootCount: 3},
+		{ID: "/soc/gpu@406400000", Status: StatusConfirmed, ConfirmedAt: "2026-12-14 12:09", LastBootAt: "2026-12-14 12:09", LastState: "ready: AGX G13S compute shaders PASS (nop 1.482ms stamp 0x300, seq32 256 words verified 1.332ms stamp 0x400)", Rev: "goboot + agx-stage4", BootCount: 4},
+		{ID: "/soc/mbox@406408000", Status: StatusConfirmed, ConfirmedAt: "2026-12-14 12:09", LastBootAt: "2026-12-14 12:09", LastState: "RTKit active for gpu0 (compute doorbells + event stamps verified)", Rev: "goboot + agx-stage4", BootCount: 4},
 		{ID: "/soc/ane@285c04000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "ready: Apple Neural Engine (16-core TQ)", Rev: rev13, BootCount: 1},
 		{ID: "/soc/iommu@285800000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ane0", Rev: rev13, BootCount: 1},
 		{ID: "/soc/iommu@285810000", Status: StatusConfirmed, ConfirmedAt: b1213, LastBootAt: b1213, LastState: "active for ane0", Rev: rev13, BootCount: 1},
@@ -199,6 +199,7 @@ func ApplyEvidence(rows []Row, evs []NativeEvidence) {
 			}
 		}
 	}
+	ApplyTestAndDemo(rows)
 }
 
 // MergeFromLiveDB pulls newer boot confirmations from a live GODEEPDATA

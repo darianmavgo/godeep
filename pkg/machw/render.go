@@ -54,7 +54,7 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 	b.WriteString("> - **GoDeep App (macOS / Linux / Windows / iOS):** SQL tables `mac_hardware`, `mac_hardware_summary`, and `mac_hardware_security` inside `GODEEPDATA:godeep/godeep.db` (auto-updated on every native GoDeep boot)\n\n")
 
 	// Overall totals
-	var tot, conf, fail, nodrv, wont, dis, untest, secTot int
+	var tot, conf, fail, nodrv, wont, dis, untest, secTot, testsPass, demosReady int
 	for _, s := range summary {
 		tot += s.Total
 		conf += s.Confirmed
@@ -63,6 +63,8 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 		wont += s.WontBuild
 		dis += s.Disabled
 		untest += s.Untested
+		testsPass += s.TestsPassed
+		demosReady += s.DemosReady
 	}
 	for _, r := range rows {
 		if r.IsSecurity {
@@ -71,15 +73,15 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 	}
 
 	b.WriteString("## Summary\n\n")
-	fmt.Fprintf(&b, "**%d built-in hardware nodes** (%d security/isolation blocks): **%d confirmed natively**, %d failed, %d no driver, %d won't build (closed security), %d disabled on board, %d untested.\n\n",
-		tot, secTot, conf, fail, nodrv, wont, dis, untest)
+	fmt.Fprintf(&b, "**%d built-in hardware nodes** (%d security/isolation blocks): **%d confirmed natively**, %d failed, %d no driver, %d won't build (closed security), %d disabled on board, %d untested — **%d Go tests passing**, **%d human demos ready**.\n\n",
+		tot, secTot, conf, fail, nodrv, wont, dis, untest, testsPass, demosReady)
 
 	sumByCat := map[string]CategorySummary{}
 	for _, s := range summary {
 		sumByCat[s.Category] = s
 	}
-	b.WriteString("| Category | Total | ✅ Confirmed | ❌ Failed | ⬜ No driver | 🔒 Won't build | ⏸ Disabled | ◐ Untested |\n")
-	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|\n")
+	b.WriteString("| Category | Total | ✅ Confirmed | ❌ Failed | ⬜ No driver | 🔒 Won't build | ⏸ Disabled | ◐ Untested | 🧪 Tests Pass | 🎬 Demos Ready |\n")
+	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|\n")
 	for _, cat := range categoryOrder {
 		s, ok := sumByCat[cat]
 		if !ok {
@@ -89,11 +91,11 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 		if title == "" {
 			title = cat
 		}
-		fmt.Fprintf(&b, "| [%s](#%s) | %d | %d | %d | %d | %d | %d | %d |\n",
-			title, anchor(title), s.Total, s.Confirmed, s.Failed, s.NoDriver, s.WontBuild, s.Disabled, s.Untested)
+		fmt.Fprintf(&b, "| [%s](#%s) | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+			title, anchor(title), s.Total, s.Confirmed, s.Failed, s.NoDriver, s.WontBuild, s.Disabled, s.Untested, s.TestsPassed, s.DemosReady)
 	}
-	fmt.Fprintf(&b, "| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** |\n\n",
-		tot, conf, fail, nodrv, wont, dis, untest)
+	fmt.Fprintf(&b, "| **Total** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** | **%d** |\n\n",
+		tot, conf, fail, nodrv, wont, dis, untest, testsPass, demosReady)
 
 	// Per-category tables
 	byCat := map[string][]Row{}
@@ -111,10 +113,10 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 			title = cat
 		}
 		fmt.Fprintf(&b, "## %s\n\n", title)
-		b.WriteString("| Status | Hardware | ADT Path | FDT Path | Compatible | Reg | GoDeep Driver | Confirmed | Boot State / Notes |\n")
-		b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
+		b.WriteString("| Status | Hardware | ADT Path | FDT Path | Compatible | Reg | GoDeep Driver | Confirmed | Go Test | Human Demo | Boot State / Notes |\n")
+		b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, r := range list {
-			fmt.Fprintf(&b, "| %s | %s | `%s` | %s | `%s` | %s | %s | %s | %s |\n",
+			fmt.Fprintf(&b, "| %s | %s | `%s` | %s | `%s` | %s | %s | %s | %s | %s | %s |\n",
 				statusBadge(r.BootStatus),
 				mdEsc(r.Name),
 				mdEsc(r.ADTPath),
@@ -123,12 +125,46 @@ func RenderMarkdown(rows []Row, summary []CategorySummary) string {
 				codeOrDash(r.RegBase),
 				codeOrDash(r.GoDeepDriver),
 				mdEsc(orDash(r.ConfirmedAt)),
+				testBadge(r.TestStatus, r.GoTest),
+				demoBadge(r.DemoStatus, r.DemoCmd),
 				mdEsc(joinStateNotes(r.LastBootState, r.Notes)),
 			)
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+func testBadge(status, name string) string {
+	icon := "◐"
+	switch status {
+	case TestPass:
+		icon = "✅"
+	case TestFail:
+		icon = "❌"
+	case TestNotApplicable:
+		icon = "—"
+	}
+	if name == "" {
+		return icon + " " + status
+	}
+	return icon + " `" + mdEsc(name) + "`"
+}
+
+func demoBadge(status, cmd string) string {
+	icon := "⬜"
+	switch status {
+	case DemoVerified:
+		icon = "✅"
+	case DemoReady:
+		icon = "🎬"
+	case DemoNotApplicable:
+		icon = "—"
+	}
+	if cmd == "" {
+		return icon + " " + status
+	}
+	return icon + " `" + mdEsc(cmd) + "`"
 }
 
 func statusBadge(s string) string {
@@ -145,6 +181,8 @@ func statusBadge(s string) string {
 		return "⏸ disabled"
 	case StatusUntested:
 		return "◐ untested"
+	case StatusStarting:
+		return "⏳ starting"
 	default:
 		return s
 	}

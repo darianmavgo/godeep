@@ -56,12 +56,14 @@ type logSaver struct {
 	clock      func() time.Time
 	bootID     string // unique per boot session for mac_hardware boot_count
 
-	mu       sync.Mutex
-	vol      string // the partition found ("nvme0p2")
-	rotated  bool
-	saved    int   // log bytes (ever) at the last write
-	taped    int64 // tape bytes (ever) at the last write
-	hwSig    string
+	mu        sync.Mutex
+	vol       string // the partition found ("nvme0p2")
+	rotated   bool
+	saved     int   // log bytes (ever) at the last write
+	taped     int64 // tape bytes (ever) at the last write
+	hwSig     string
+	traced    int               // absolute klog offset already copied into hw_trace
+	lastTrace map[string]string // device → latest d.Logf line this boot
 }
 
 func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
@@ -117,7 +119,7 @@ func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label strin
 				}
 				fs.Mount(label, v)
 				if log != nil {
-					log.Printf("vfs: mounted %s on %s:/", volName, label)
+					log.Printf("vfs: mounted %s on %s", volName, vfs.MountPoint(label))
 				}
 				return true
 			}
@@ -216,7 +218,14 @@ func (s *logSaver) syncHardware(ctx context.Context, vol vfs.Volume) {
 		fmt.Fprintf(&sb, "%s=%s;", st.Name, st.State)
 	}
 	sig := sb.String()
-	if sig == s.hwSig {
+	buf, dropped := s.log.Snapshot()
+	devices := map[string]bool{}
+	for _, st := range statuses {
+		devices[st.Name] = true
+	}
+	lines, next := machw.DriverLinesSince(buf, dropped, s.traced, devices)
+	if len(lines) == 0 && sig == s.hwSig {
+		s.traced = next
 		return
 	}
 	now := time.Now()
@@ -249,15 +258,35 @@ func (s *logSaver) syncHardware(ctx context.Context, vol vfs.Volume) {
 	if err := db.Exec("BEGIN IMMEDIATE"); err != nil {
 		return
 	}
-	n, err := machw.SyncLive(ctx, db, machw.BootInfo{
-		BootID:     s.bootID,
-		Timestamp:  ts,
-		Rev:        rev,
-		NumCores:   runtime.GOMAXPROCS(0),
-		AppleM1:    true,
-		DeviceTree: s.deviceTree,
-		Statuses:   statuses,
-	})
+	last, err := machw.AppendTraces(ctx, db, s.bootID, lines)
+	if err != nil {
+		_ = db.Exec("ROLLBACK")
+		if s.log != nil {
+			s.log.Printf("machw: trace: %v", err)
+		}
+		return
+	}
+	if s.lastTrace == nil {
+		s.lastTrace = map[string]string{}
+	}
+	for dev, line := range last {
+		s.lastTrace[dev] = line
+	}
+	n := 0
+	if sig != s.hwSig {
+		n, err = machw.SyncLive(ctx, db, machw.BootInfo{
+			BootID:     s.bootID,
+			Timestamp:  ts,
+			Rev:        rev,
+			NumCores:   runtime.GOMAXPROCS(0),
+			AppleM1:    true,
+			DeviceTree: s.deviceTree,
+			Statuses:   statuses,
+			LastLine:   s.lastTrace,
+		})
+	} else {
+		n, err = machw.ApplyLastLines(db, ts, rev, last, statuses)
+	}
 	if err != nil {
 		_ = db.Exec("ROLLBACK")
 		if s.log != nil {
@@ -268,6 +297,7 @@ func (s *logSaver) syncHardware(ctx context.Context, vol vfs.Volume) {
 	if err := db.Exec("COMMIT"); err != nil {
 		return
 	}
+	s.traced = next
 	s.hwSig = sig
 	if n > 0 && s.log != nil {
 		s.log.Printf("machw: updated %d built-in hardware status rows in godeep.db", n)

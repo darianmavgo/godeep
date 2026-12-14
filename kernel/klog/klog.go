@@ -95,6 +95,14 @@ func (l *Log) Bytes() []byte {
 	return append([]byte(nil), l.buf...)
 }
 
+// Snapshot returns the buffered lines and how many bytes have scrolled
+// out, from one lock. The absolute offset of buf[0] is dropped.
+func (l *Log) Snapshot() (buf []byte, dropped int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]byte(nil), l.buf...), l.dropped
+}
+
 // Dropped is how many bytes have scrolled out of the buffer.
 func (l *Log) Dropped() int { l.mu.Lock(); defer l.mu.Unlock(); return l.dropped }
 

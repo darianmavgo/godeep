@@ -15,10 +15,11 @@ import (
 	"godeep/kernel/vfs"
 )
 
-// Files: a path names its volume, "nvme0p2:/docs/a.txt" or "ram:/x.wasm".
+// Files: paths use macOS-style root & volume syntax ("/ram/x.wasm",
+// "/Volumes/GODEEPDATA/godeep/log.txt", "/Volumes/nvme0p2/docs/a.txt").
 // Volumes come from the shell's namespace (env.FS, kernel/vfs): the RAM
-// filesystem "ram" (writable) and every disk and partition, whose
-// filesystem (FAT, ext2/3/4, read-only) is recognized when it's used.
+// filesystem "/ram" (writable) and every disk and partition under "/Volumes/",
+// whose filesystem (FAT, ext2/3/4, read-only) is recognized when it's used.
 
 func disks(env Env) map[string]block.Device { return vfs.Disks(env.Dev) }
 
@@ -40,7 +41,7 @@ func openPath(ctx context.Context, env Env, arg string) (fs.FS, string, error) {
 	return v, rel, nil
 }
 
-// writable resolves VOLUME:PATH or a POSIX path on a writable volume.
+// writable resolves a macOS-style path (/Volumes/NAME/path, /ram/path, or relative) on a writable volume.
 func writable(ctx context.Context, env Env, arg string) (vfs.Writable, string, error) {
 	if env.FS == nil {
 		return nil, "", errors.New("no filesystems")
@@ -64,7 +65,7 @@ func writable(ctx context.Context, env Env, arg string) (vfs.Writable, string, e
 
 func rm(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: rm VOLUME:PATH...")
+		return errors.New("usage: rm PATH...")
 	}
 	for _, a := range args {
 		w, path, err := writable(ctx, env, a)
@@ -80,7 +81,7 @@ func rm(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 
 func mkdir(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: mkdir VOLUME:PATH...")
+		return errors.New("usage: mkdir PATH...")
 	}
 	for _, a := range args {
 		w, path, err := writable(ctx, env, a)
@@ -121,7 +122,7 @@ func mv(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 
 func cp(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 2 {
-		return errors.New("usage: cp VOLUME:FROM VOLUME:TO (e.g. cp nvme0p2:/hello.txt ram:/hello.txt)")
+		return errors.New("usage: cp FROM TO (e.g. cp /Volumes/GODEEPDATA/hello.txt /ram/hello.txt)")
 	}
 	src, from, err := openPath(ctx, env, args[0])
 	if err != nil {
@@ -138,10 +139,10 @@ func cp(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	return w.WriteFile(to, data)
 }
 
-// write VOLUME:PATH TEXT... writes the text (and a newline) to a file.
+// write PATH TEXT... writes the text (and a newline) to a file.
 func write(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: write VOLUME:PATH TEXT...")
+		return errors.New("usage: write PATH TEXT...")
 	}
 	w, path, err := writable(ctx, env, args[0])
 	if err != nil {
@@ -169,7 +170,7 @@ func df(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 		return errors.New("no filesystems")
 	}
 	w := table(env.out())
-	fmt.Fprintln(w, "VOLUME\tTYPE\tLABEL\tMODE")
+	fmt.Fprintln(w, "MOUNTED ON\tVOLUME\tTYPE\tLABEL\tMODE")
 	for _, name := range env.FS.Names(ctx) {
 		v, err := env.FS.Open(ctx, name)
 		if err != nil {
@@ -179,7 +180,7 @@ func df(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 		if vfs.IsWritable(v) {
 			mode = "rw"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", name, v.Type(), dash(v.Label()), mode)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", vfs.MountPoint(name), name, v.Type(), dash(v.Label()), mode)
 	}
 	return w.Flush()
 }
@@ -268,11 +269,14 @@ func lsOne(ctx context.Context, env Env, target string) error {
 	}
 	if isRoot {
 		w := table(env.out())
-		if !strings.HasPrefix(target, "/Volumes") && env.Cwd != "/Volumes" {
+		inVolumes := isVolumesDir(env.Cwd, target)
+		if !inVolumes {
 			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\tVolumes/\n")
 		}
 		for _, name := range env.FS.Names(ctx) {
-			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\t%s/\n", name)
+			if inVolumes || vfs.IsRootVolume(name) {
+				fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\t%s/\n", name)
+			}
 		}
 		return w.Flush()
 	}
@@ -285,7 +289,7 @@ func lsOne(ctx context.Context, env Env, target string) error {
 		// `ls play` for the volume play: when no file has that name here
 		if errors.Is(err, fs.ErrNotExist) && !strings.ContainsAny(target, ":/") && target != "." {
 			if _, verr := env.FS.Open(ctx, target); verr == nil {
-				return lsOne(ctx, env, target+":")
+				return lsOne(ctx, env, vfs.MountPoint(target))
 			}
 		}
 		return err

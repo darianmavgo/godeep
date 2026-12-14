@@ -1,6 +1,7 @@
 package pcie
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -128,12 +129,40 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		if port.DART == 0 {
 			return c, fmt.Errorf("pcie: %s: no iommu-map entry for RID %#x", p.Path, rid)
 		}
+		port.ConfigTun = append([]byte(nil), p.Props["apple,tunable-config"]...)
+		port.RCTun = append([]byte(nil), p.Props["apple,tunable-rc"]...)
+		port.Gen3Tun = append([]byte(nil), p.Props["apple,tunable-rc-gen3"]...)
+		port.Gen4Tun = append([]byte(nil), p.Props["apple,tunable-rc-gen4"]...)
+		if v, ok := p.Props["apple,max-link-speed"]; ok && len(v) >= 4 {
+			port.HasSpeed = true
+			port.MaxSpeed = binary.BigEndian.Uint32(v)
+		}
 		c.Ports = append(c.Ports, port)
 	}
 	if len(c.Ports) == 0 {
 		return c, errors.New("pcie: no enabled ports")
 	}
+	if phy, ok := propU64(n, "apple,apcie-phy"); ok {
+		b := &T6000{PHY: phy}
+		b.AXI, _ = propU64(n, "apple,apcie-axi")
+		b.PHYIP, _ = propU64(n, "apple,apcie-phy-ip")
+		b.Fuse, _ = propU64(n, "apple,apcie-fuse")
+		b.AXI2AF = append([]byte(nil), n.Props["apple,tunable-axi2af"]...)
+		b.Common = append([]byte(nil), n.Props["apple,tunable-common"]...)
+		b.PHYTun = append([]byte(nil), n.Props["apple,tunable-phy"]...)
+		b.PLL = append([]byte(nil), n.Props["apple,tunable-phy-ip-pll"]...)
+		b.AUSPMA = append([]byte(nil), n.Props["apple,tunable-phy-ip-auspma"]...)
+		c.Bringup = b
+	}
 	return c, nil
+}
+
+func propU64(n *fdt.Node, name string) (uint64, bool) {
+	v, ok := n.Props[name]
+	if !ok || len(v) < 8 {
+		return 0, false
+	}
+	return binary.BigEndian.Uint64(v), true
 }
 
 // SMCGPIOKey is the SMC key of SMC GPIO pin n ("gP" + two hex digits, as

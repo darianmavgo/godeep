@@ -33,6 +33,7 @@ const (
 	StatusWontBuild = "wont_build" // closed security/boot hardware (no driver possible/planned)
 	StatusDisabled  = "disabled"   // disabled in J316sAP DT (unused silicon block on this board)
 	StatusUntested  = "untested"   // driver built, not yet confirmed in a native Mac boot
+	StatusStarting  = "starting"   // driver is in Run and has not called Ready
 )
 
 // DriverPolicy describes how GoDeep intends to handle a hardware block.
@@ -67,18 +68,42 @@ type Row struct {
 	LastBootRev    string // kernel/loader rev observed
 	BootCount      int    // number of native boots that confirmed this hardware
 	Notes          string
+	GoTest         string // Go test name covering this item (e.g. TestNativeHardware/<cat>/<slug>)
+	TestStatus     string // pass | fail | skip | untested | not_applicable
+	DemoCmd        string // shell command that makes it obvious to a human this hardware works
+	DemoDesc       string // what the human visibly/physically observes in the demo
+	DemoStatus     string // verified | ready | planned | not_applicable
 }
+
+// TestStatus values for mac_hardware.test_status.
+const (
+	TestPass          = "pass"
+	TestFail          = "fail"
+	TestSkip          = "skip"
+	TestUntested      = "untested"
+	TestNotApplicable = "not_applicable"
+)
+
+// DemoStatus values for mac_hardware.demo_status.
+const (
+	DemoVerified      = "verified"
+	DemoReady         = "ready"
+	DemoPlanned       = "planned"
+	DemoNotApplicable = "not_applicable"
+)
 
 // CategorySummary aggregates counts for one hardware category.
 type CategorySummary struct {
-	Category  string
-	Total     int
-	Confirmed int
-	Failed    int
-	NoDriver  int
-	WontBuild int
-	Disabled  int
-	Untested  int
+	Category    string
+	Total       int
+	Confirmed   int
+	Failed      int
+	NoDriver    int
+	WontBuild   int
+	Disabled    int
+	Untested    int
+	TestsPassed int
+	DemosReady  int
 }
 
 // Schema creates the mac_hardware table and its summary/security views.
@@ -102,7 +127,12 @@ CREATE TABLE IF NOT EXISTS mac_hardware (
 	last_boot_state TEXT NOT NULL DEFAULT '',
 	last_boot_rev   TEXT NOT NULL DEFAULT '',
 	boot_count      INTEGER NOT NULL DEFAULT 0,
-	notes           TEXT NOT NULL DEFAULT ''
+	notes           TEXT NOT NULL DEFAULT '',
+	go_test         TEXT NOT NULL DEFAULT '',
+	test_status     TEXT NOT NULL DEFAULT 'untested',
+	demo_cmd        TEXT NOT NULL DEFAULT '',
+	demo_desc       TEXT NOT NULL DEFAULT '',
+	demo_status     TEXT NOT NULL DEFAULT 'planned'
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS mac_hardware_meta (
@@ -110,6 +140,18 @@ CREATE TABLE IF NOT EXISTS mac_hardware_meta (
 	value TEXT NOT NULL
 ) WITHOUT ROWID;
 
+-- hw_trace is one driver log line from a native boot. logd appends it on
+-- the same flush as godeep/log.txt. boot_id matches mac_hardware's boot.
+CREATE TABLE IF NOT EXISTS hw_trace (
+	boot_id TEXT NOT NULL,
+	t_ms    INTEGER NOT NULL,
+	device  TEXT NOT NULL,
+	line    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hw_trace_boot ON hw_trace(boot_id, t_ms);
+`
+
+const viewsSQL = `
 DROP VIEW IF EXISTS mac_hardware_summary;
 CREATE VIEW mac_hardware_summary AS
 SELECT
@@ -120,7 +162,9 @@ SELECT
 	SUM(CASE WHEN boot_status = 'no_driver' THEN 1 ELSE 0 END) AS no_driver,
 	SUM(CASE WHEN boot_status = 'wont_build' THEN 1 ELSE 0 END) AS wont_build,
 	SUM(CASE WHEN boot_status = 'disabled' THEN 1 ELSE 0 END) AS disabled,
-	SUM(CASE WHEN boot_status = 'untested' THEN 1 ELSE 0 END) AS untested
+	SUM(CASE WHEN boot_status = 'untested' THEN 1 ELSE 0 END) AS untested,
+	SUM(CASE WHEN test_status = 'pass' THEN 1 ELSE 0 END) AS tests_passed,
+	SUM(CASE WHEN demo_status IN ('ready', 'verified') THEN 1 ELSE 0 END) AS demos_ready
 FROM mac_hardware
 GROUP BY category
 ORDER BY category;
@@ -138,6 +182,10 @@ SELECT
 	boot_status,
 	confirmed_at,
 	last_boot_state,
+	go_test,
+	test_status,
+	demo_cmd,
+	demo_status,
 	notes
 FROM mac_hardware
 WHERE is_security = 1
@@ -150,9 +198,38 @@ ORDER BY
 	id;
 `
 
-// EnsureSchema creates the mac_hardware table, metadata table, and views.
+// EnsureSchema creates the mac_hardware table, migrates any older schema in
+// place by adding new columns, and refreshes its summary/security views.
 func EnsureSchema(db *sqlite3.Conn) error {
-	return db.Exec(Schema)
+	if err := db.Exec(Schema); err != nil {
+		return err
+	}
+	// Migrate existing godeep.db tables that predate test/demo tracking columns.
+	migrations := []struct {
+		col string
+		ddl string
+	}{
+		{"go_test", "ALTER TABLE mac_hardware ADD COLUMN go_test TEXT NOT NULL DEFAULT ''"},
+		{"test_status", "ALTER TABLE mac_hardware ADD COLUMN test_status TEXT NOT NULL DEFAULT 'untested'"},
+		{"demo_cmd", "ALTER TABLE mac_hardware ADD COLUMN demo_cmd TEXT NOT NULL DEFAULT ''"},
+		{"demo_desc", "ALTER TABLE mac_hardware ADD COLUMN demo_desc TEXT NOT NULL DEFAULT ''"},
+		{"demo_status", "ALTER TABLE mac_hardware ADD COLUMN demo_status TEXT NOT NULL DEFAULT 'planned'"},
+	}
+	existing := map[string]bool{}
+	if st, _, err := db.Prepare("PRAGMA table_info(mac_hardware)"); err == nil {
+		for st.Step() {
+			existing[st.ColumnText(1)] = true
+		}
+		_ = st.Close()
+	}
+	for _, m := range migrations {
+		if !existing[m.col] {
+			if err := db.Exec(m.ddl); err != nil {
+				return fmt.Errorf("machw migrate %s: %w", m.col, err)
+			}
+		}
+	}
+	return db.Exec(viewsSQL)
 }
 
 // UpsertRow inserts or replaces a full hardware row (used when generating
@@ -163,8 +240,8 @@ INSERT INTO mac_hardware (
 	id, adt_path, fdt_path, name, category, compatible, all_compatibles,
 	reg_base, dt_status, is_security, driver_policy, godeep_driver,
 	boot_status, confirmed_at, last_boot_at, last_boot_state, last_boot_rev,
-	boot_count, notes
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	boot_count, notes, go_test, test_status, demo_cmd, demo_desc, demo_status
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 	adt_path=excluded.adt_path,
 	fdt_path=excluded.fdt_path,
@@ -183,7 +260,12 @@ ON CONFLICT(id) DO UPDATE SET
 	last_boot_state=excluded.last_boot_state,
 	last_boot_rev=excluded.last_boot_rev,
 	boot_count=excluded.boot_count,
-	notes=excluded.notes`)
+	notes=excluded.notes,
+	go_test=excluded.go_test,
+	test_status=excluded.test_status,
+	demo_cmd=excluded.demo_cmd,
+	demo_desc=excluded.demo_desc,
+	demo_status=excluded.demo_status`)
 	if err != nil {
 		return err
 	}
@@ -211,6 +293,11 @@ ON CONFLICT(id) DO UPDATE SET
 	st.BindText(17, r.LastBootRev)
 	st.BindInt(18, r.BootCount)
 	st.BindText(19, r.Notes)
+	st.BindText(20, r.GoTest)
+	st.BindText(21, r.TestStatus)
+	st.BindText(22, r.DemoCmd)
+	st.BindText(23, r.DemoDesc)
+	st.BindText(24, r.DemoStatus)
 	return st.Exec()
 }
 
@@ -229,8 +316,8 @@ INSERT INTO mac_hardware (
 	id, adt_path, fdt_path, name, category, compatible, all_compatibles,
 	reg_base, dt_status, is_security, driver_policy, godeep_driver,
 	boot_status, confirmed_at, last_boot_at, last_boot_state, last_boot_rev,
-	boot_count, notes
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	boot_count, notes, go_test, test_status, demo_cmd, demo_desc, demo_status
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 	adt_path=excluded.adt_path,
 	fdt_path=excluded.fdt_path,
@@ -246,7 +333,12 @@ ON CONFLICT(id) DO UPDATE SET
 	boot_status=CASE WHEN mac_hardware.last_boot_at != '' THEN mac_hardware.boot_status ELSE excluded.boot_status END,
 	confirmed_at=CASE WHEN mac_hardware.confirmed_at != '' THEN mac_hardware.confirmed_at ELSE excluded.confirmed_at END,
 	boot_count=CASE WHEN mac_hardware.boot_count > excluded.boot_count THEN mac_hardware.boot_count ELSE excluded.boot_count END,
-	notes=CASE WHEN mac_hardware.notes != '' THEN mac_hardware.notes ELSE excluded.notes END`)
+	notes=CASE WHEN mac_hardware.notes != '' THEN mac_hardware.notes ELSE excluded.notes END,
+	go_test=excluded.go_test,
+	test_status=CASE WHEN mac_hardware.test_status = 'pass' THEN mac_hardware.test_status ELSE excluded.test_status END,
+	demo_cmd=excluded.demo_cmd,
+	demo_desc=excluded.demo_desc,
+	demo_status=CASE WHEN mac_hardware.demo_status = 'verified' THEN mac_hardware.demo_status ELSE excluded.demo_status END`)
 	if err != nil {
 		return err
 	}
@@ -279,6 +371,11 @@ ON CONFLICT(id) DO UPDATE SET
 		st.BindText(17, r.LastBootRev)
 		st.BindInt(18, r.BootCount)
 		st.BindText(19, r.Notes)
+		st.BindText(20, r.GoTest)
+		st.BindText(21, r.TestStatus)
+		st.BindText(22, r.DemoCmd)
+		st.BindText(23, r.DemoDesc)
+		st.BindText(24, r.DemoStatus)
 		if err := st.Exec(); err != nil {
 			return fmt.Errorf("machw seed %s: %w", r.ID, err)
 		}
@@ -322,7 +419,7 @@ func QueryRows(ctx context.Context, db *sqlite3.Conn, f Filter) ([]Row, error) {
 	q := `SELECT id, adt_path, fdt_path, name, category, compatible, all_compatibles,
 		reg_base, dt_status, is_security, driver_policy, godeep_driver,
 		boot_status, confirmed_at, last_boot_at, last_boot_state, last_boot_rev,
-		boot_count, notes
+		boot_count, notes, go_test, test_status, demo_cmd, demo_desc, demo_status
 		FROM mac_hardware`
 	if len(where) > 0 {
 		q += " WHERE " + strings.Join(where, " AND ")
@@ -359,6 +456,11 @@ func QueryRows(ctx context.Context, db *sqlite3.Conn, f Filter) ([]Row, error) {
 			LastBootRev:    st.ColumnText(16),
 			BootCount:      st.ColumnInt(17),
 			Notes:          st.ColumnText(18),
+			GoTest:         st.ColumnText(19),
+			TestStatus:     st.ColumnText(20),
+			DemoCmd:        st.ColumnText(21),
+			DemoDesc:       st.ColumnText(22),
+			DemoStatus:     st.ColumnText(23),
 		})
 	}
 	return out, st.Err()
@@ -369,7 +471,7 @@ func QuerySummary(ctx context.Context, db *sqlite3.Conn) ([]CategorySummary, err
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	st, _, err := db.Prepare(`SELECT category, total, confirmed, failed, no_driver, wont_build, disabled, untested FROM mac_hardware_summary`)
+	st, _, err := db.Prepare(`SELECT category, total, confirmed, failed, no_driver, wont_build, disabled, untested, tests_passed, demos_ready FROM mac_hardware_summary`)
 	if err != nil {
 		return nil, err
 	}
@@ -377,14 +479,16 @@ func QuerySummary(ctx context.Context, db *sqlite3.Conn) ([]CategorySummary, err
 	var out []CategorySummary
 	for st.Step() {
 		out = append(out, CategorySummary{
-			Category:  st.ColumnText(0),
-			Total:     st.ColumnInt(1),
-			Confirmed: st.ColumnInt(2),
-			Failed:    st.ColumnInt(3),
-			NoDriver:  st.ColumnInt(4),
-			WontBuild: st.ColumnInt(5),
-			Disabled:  st.ColumnInt(6),
-			Untested:  st.ColumnInt(7),
+			Category:    st.ColumnText(0),
+			Total:       st.ColumnInt(1),
+			Confirmed:   st.ColumnInt(2),
+			Failed:      st.ColumnInt(3),
+			NoDriver:    st.ColumnInt(4),
+			WontBuild:   st.ColumnInt(5),
+			Disabled:    st.ColumnInt(6),
+			Untested:    st.ColumnInt(7),
+			TestsPassed: st.ColumnInt(8),
+			DemosReady:  st.ColumnInt(9),
 		})
 	}
 	return out, st.Err()

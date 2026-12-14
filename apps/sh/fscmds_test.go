@@ -61,13 +61,13 @@ func TestMount9pAndUmount(t *testing.T) {
 		t.Fatalf("mount9p: %v", err)
 	}
 	cmdCancel()
-	if !strings.Contains(out.String(), "mounted 10.0.2.2:5640 as dev: (rw)") {
+	if !strings.Contains(out.String(), "mounted 10.0.2.2:5640 on /Volumes/dev (rw)") {
 		t.Fatalf("mount9p output: %q", out.String())
 	}
-	if err := cat(ctx, env, nil, []string{"dev:/seed.txt"}); err != nil {
+	if err := cat(ctx, env, nil, []string{"/Volumes/dev/seed.txt"}); err != nil {
 		t.Fatalf("cat dev: %v", err)
 	}
-	if err := write(ctx, env, nil, []string{"dev:/guest.txt", "hello", "9p"}); err != nil {
+	if err := write(ctx, env, nil, []string{"/Volumes/dev/guest.txt", "hello", "9p"}); err != nil {
 		t.Fatalf("write dev: %v", err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "guest.txt"))
@@ -78,8 +78,8 @@ func TestMount9pAndUmount(t *testing.T) {
 	if err := df(ctx, env, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String()[before:]; !strings.Contains(s, "dev") || !strings.Contains(s, "9p") || !strings.Contains(s, "rw") {
-		t.Fatalf("df missing dev: %q", s)
+	if s := out.String()[before:]; !strings.Contains(s, "/Volumes/dev") || !strings.Contains(s, "9p") || !strings.Contains(s, "rw") {
+		t.Fatalf("df missing /Volumes/dev: %q", s)
 	}
 	if err := umount(ctx, env, nil, []string{"ram"}); err == nil {
 		t.Fatal("umount ram should fail")

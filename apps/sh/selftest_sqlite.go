@@ -32,7 +32,7 @@ func testSQLite(ctx context.Context, env Env) error {
 	if err != nil {
 		return fmt.Errorf("GODEEPDATA (%s): %w", vol.Type(), err)
 	}
-	fmt.Fprintf(env.out(), "    GODEEPDATA:%s (%s): %s\n", sqliteDB, vol.Type(), res)
+	fmt.Fprintf(env.out(), "    /Volumes/GODEEPDATA/%s (%s): %s\n", sqliteDB, vol.Type(), res)
 	return nil
 }
 

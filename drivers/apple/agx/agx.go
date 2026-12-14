@@ -195,6 +195,18 @@ func (g *GPU) NewVM(ctx context.Context) (*VM, error) {
 	return vms.NewVM(ctx)
 }
 
+// KernelAllocBytes returns the total DMA bytes bump-allocated in the AGX
+// kernel VM (TTB1), used by diagnostics to track per-submission DMA growth.
+func (g *GPU) KernelAllocBytes() int {
+	g.mu.Lock()
+	k := g.kalloc
+	g.mu.Unlock()
+	if k == nil {
+		return 0
+	}
+	return k.TotalUsed()
+}
+
 // Devices reports the GPU for lsdev.
 func (g *GPU) Devices() []string {
 	g.mu.Lock()

@@ -29,7 +29,7 @@ import (
 // `settings` shows and changes it; `setenv` is its env namespace.
 
 func init() {
-	builtins["settings"] = builtin{"settings [ls NS | get NS KEY | set NS KEY VALUE | rm NS KEY | sql [-w] SQL | cat NAME | put NAME VOLUME:PATH | import VOLUME:PATH]: godeep's SQLite database (GODEEPDATA:godeep/godeep.db): Wi-Fi, Bluetooth, env, config files, packages", settingsCmd}
+	builtins["settings"] = builtin{"settings [ls NS | get NS KEY | set NS KEY VALUE | rm NS KEY | sql [-w] SQL | cat NAME | put NAME PATH | import PATH]: godeep's SQLite database (/Volumes/GODEEPDATA/godeep/godeep.db): Wi-Fi, Bluetooth, env, config files, packages", settingsCmd}
 	builtins["setenv"] = builtin{"setenv [NAME VALUE | -u NAME]: environment variables saved in godeep.db; every new shell starts with them", setenvCmd}
 }
 
@@ -480,7 +480,7 @@ func setenvCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		return nil
 	}
-	return errors.New("usage: setenv [-for TARGET] [NAME VALUE | -u NAME]   (saved in GODEEPDATA:godeep/godeep.db; TARGET: darwin, godeep/arm64, …)")
+	return errors.New("usage: setenv [-for TARGET] [NAME VALUE | -u NAME]   (saved in /Volumes/GODEEPDATA/godeep/godeep.db; TARGET: darwin, godeep/arm64, …)")
 }
 
 // loadSavedEnv starts a shell with the variables saved by setenv. No

@@ -153,6 +153,6 @@ func mount9pCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 	if vfs.IsWritable(c) {
 		mode = "rw"
 	}
-	fmt.Fprintf(env.out(), "mounted %s as %s: (%s)\n", addr, name, mode)
+	fmt.Fprintf(env.out(), "mounted %s on %s (%s)\n", addr, vfs.MountPoint(name), mode)
 	return nil
 }

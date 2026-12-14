@@ -78,6 +78,10 @@ type VM struct {
 	nextVA       uint64
 	objs         []*Object
 	preempt      *Object
+	shaders      map[string]*Object // cached shader binaries by exact code bytes
+	scratchUni   *Object            // reusable ProtGPUSharedRO uniform page
+	scratchUSC   *Object            // reusable shader-heap USC pipeline page
+	scratchCDM   *Object            // reusable ProtGPUSharedRO CDM stream page
 	closed       bool
 }
 
@@ -143,6 +147,18 @@ func (m *VMManager) releaseSlot(slot int) {
 // Slot returns the VM's UAT context slot (1..63).
 func (v *VM) Slot() int { return v.slot }
 
+// Stats returns the total DMA bytes and object count currently mapped in this VM.
+func (v *VM) Stats() (bytes int, objects int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for _, o := range v.objs {
+		if o != nil && o.Buf != nil {
+			bytes += len(o.Buf.Bytes)
+		}
+	}
+	return bytes, len(v.objs)
+}
+
 // ShaderBase returns the 4 GiB-aligned USC executable base address for this VM.
 func (v *VM) ShaderBase() uint64 { return UserShaderBase }
 
@@ -199,6 +215,109 @@ func (v *VM) AllocShader(size int) (*Object, error) {
 	v.objs = append(v.objs, obj)
 	v.mu.Unlock()
 	return obj, nil
+}
+
+// UploadShader returns a cached shader-heap mapping for code, uploading it
+// once per distinct shader binary so repeated compute jobs never leak pages
+// and never overwrite live shader instructions.
+func (v *VM) UploadShader(code []byte) (*Object, error) {
+	if len(code) == 0 {
+		return nil, errors.New("agx: empty shader code")
+	}
+	key := string(code)
+	v.mu.Lock()
+	if obj := v.shaders[key]; obj != nil {
+		v.mu.Unlock()
+		return obj, nil
+	}
+	v.mu.Unlock()
+
+	obj, err := v.AllocShader(len(code))
+	if err != nil {
+		return nil, err
+	}
+	copy(obj.Bytes(), code)
+
+	v.mu.Lock()
+	if v.shaders == nil {
+		v.shaders = make(map[string]*Object)
+	}
+	if prev := v.shaders[key]; prev != nil {
+		v.mu.Unlock()
+		return prev, nil
+	}
+	v.shaders[key] = obj
+	v.mu.Unlock()
+	return obj, nil
+}
+
+// ScratchUni returns a reusable ProtGPUSharedRO buffer of at least size bytes.
+// Caller must serialize GPU compute submissions (ComputeQueue.mu).
+func (v *VM) ScratchUni(size int) (*Object, error) {
+	v.mu.Lock()
+	if v.scratchUni != nil && len(v.scratchUni.Bytes()) >= size {
+		o := v.scratchUni
+		v.mu.Unlock()
+		return o, nil
+	}
+	v.mu.Unlock()
+	obj, err := v.Alloc(size, ProtGPUSharedRO)
+	if err != nil {
+		return nil, err
+	}
+	v.mu.Lock()
+	if v.scratchUni == nil || len(v.scratchUni.Bytes()) < size {
+		v.scratchUni = obj
+	}
+	o := v.scratchUni
+	v.mu.Unlock()
+	return o, nil
+}
+
+// ScratchUSC returns a reusable shader-heap buffer for the USC pipeline words.
+// Caller must serialize GPU compute submissions (ComputeQueue.mu).
+func (v *VM) ScratchUSC(size int) (*Object, error) {
+	v.mu.Lock()
+	if v.scratchUSC != nil && len(v.scratchUSC.Bytes()) >= size {
+		o := v.scratchUSC
+		v.mu.Unlock()
+		return o, nil
+	}
+	v.mu.Unlock()
+	obj, err := v.AllocShader(size)
+	if err != nil {
+		return nil, err
+	}
+	v.mu.Lock()
+	if v.scratchUSC == nil || len(v.scratchUSC.Bytes()) < size {
+		v.scratchUSC = obj
+	}
+	o := v.scratchUSC
+	v.mu.Unlock()
+	return o, nil
+}
+
+// ScratchCDM returns a reusable ProtGPUSharedRO buffer for the CDM control stream.
+// Caller must serialize GPU compute submissions (ComputeQueue.mu).
+func (v *VM) ScratchCDM(size int) (*Object, error) {
+	v.mu.Lock()
+	if v.scratchCDM != nil && len(v.scratchCDM.Bytes()) >= size {
+		o := v.scratchCDM
+		v.mu.Unlock()
+		return o, nil
+	}
+	v.mu.Unlock()
+	obj, err := v.Alloc(size, ProtGPUSharedRO)
+	if err != nil {
+		return nil, err
+	}
+	v.mu.Lock()
+	if v.scratchCDM == nil || len(v.scratchCDM.Bytes()) < size {
+		v.scratchCDM = obj
+	}
+	o := v.scratchCDM
+	v.mu.Unlock()
+	return o, nil
 }
 
 // PreemptBuf returns a reusable compute preemption buffer in this VM (size
@@ -272,6 +391,10 @@ func (v *VM) Close(ctx context.Context) error {
 	objs := v.objs
 	v.objs = nil
 	v.preempt = nil
+	v.shaders = nil
+	v.scratchUni = nil
+	v.scratchUSC = nil
+	v.scratchCDM = nil
 	v.mu.Unlock()
 
 	err := v.mgr.ttbs.ClearUser(ctx, v.mgr.handoff, v.slot)

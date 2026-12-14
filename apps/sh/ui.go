@@ -22,8 +22,8 @@ const uiUsage = `usage: ui                              the UI documents in gode
        ui show NAME                    a document as .gdl text
        ui set NAME NODE PROP VALUE…    change one declaration (VALUE as in .gdl: 40px, #7aa2f7, "text";
                                        PROP:STATE for a state, bind, on-click; no VALUE removes it)
-       ui import VOLUME:PATH           store a .gdl file (replaces the document it names)
-       ui check VOLUME:PATH            parse a .gdl file and report, without storing it
+       ui import PATH                   store a .gdl file (replaces the document it names)
+       ui check PATH                    parse a .gdl file and report, without storing it
        ui reset NAME                   put the built-in document back
        ui rm NAME                      forget a document
        ui kinds                        the node kinds and their properties

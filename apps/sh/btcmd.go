@@ -28,8 +28,8 @@ import (
 const legacyBonds = "godeep/bt/bonds.json"
 
 const btUsage = `usage: bt [status | ui | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
-          forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH | export [TARGET...]]
-  bonds are kept in GODEEPDATA:godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
+          forget ADDR | bonds | load [PATH.json] | import ADDR PATH | export [TARGET...]]
+  bonds are kept in /Volumes/GODEEPDATA/godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
   export (godeep-hosted on Linux, with sudo): every BlueZ bond into GODEEPDATA and MACDATA (the Mac's), or TARGET
   scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)
   ui opens the Bluetooth devices & pairing window on the desktop`
@@ -49,10 +49,10 @@ func btCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return err
 	}
 	out := env.out()
-	if !h.HasStore() && (len(args) == 0 || args[0] != "load") {
-		// the first bt after boot brings the saved bonds back (a missing
-		// file is no bonds; a volume that isn't there is said by bt load)
-		btUseStore(ctx, env, h)
+	if len(args) == 0 || args[0] != "load" {
+		// Bring saved bonds back from real GODEEPDATA (UseStore is a no-op if
+		// the same volume is already bound, and upgrades cleanly from memfs).
+		_ = btUseStore(ctx, env, h)
 	}
 	if len(args) == 0 || args[0] == "status" {
 		fmt.Fprint(out, h.Status())
@@ -198,7 +198,7 @@ func btCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return nil
 	case "import":
 		if len(args) != 3 {
-			return errors.New("usage: bt import ADDR VOLUME:PATH (a BlueZ /var/lib/bluetooth/ADAPTER/ADDR/info file)")
+			return errors.New("usage: bt import ADDR PATH (a BlueZ /var/lib/bluetooth/ADAPTER/ADDR/info file)")
 		}
 		a, err := addrArg()
 		if err != nil {
@@ -350,11 +350,17 @@ func btNameFromScan(h *bluetooth.Host, a bluetooth.Addr) string {
 }
 
 // btUseStore points the host at the settings database on GODEEPDATA and
-// loads its bonds.
+// loads its bonds. While NVMe is still booting, avoid pinning the store to
+// the temporary empty memfs fallback.
 func btUseStore(ctx context.Context, env Env, h *bluetooth.Host) error {
-	vol, err := waitGodeepData(ctx, env, 3*time.Second)
+	vol, err := waitGodeepData(ctx, env, 5*time.Second)
 	if err != nil {
 		return err
+	}
+	if vol.Type() == "memfs" && env.Dev != nil {
+		if pending, _ := storageBootState(env.Dev); pending {
+			return errors.New("GODEEPDATA still mounting")
+		}
 	}
 	return h.UseStore(ctx, settingsBonds{vol: vol})
 }

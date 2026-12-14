@@ -154,4 +154,20 @@ func TestBuildFromRealBoardDTB(t *testing.T) {
 	if secCount < 10 || confCount < 40 {
 		t.Fatalf("unexpected counts: sec=%d conf=%d total=%d", secCount, confCount, len(rows))
 	}
+	seenTest := map[string]bool{}
+	for _, r := range rows {
+		if r.GoTest == "" {
+			t.Errorf("%s: missing GoTest", r.ID)
+		}
+		if seenTest[r.GoTest] {
+			t.Errorf("%s: duplicate GoTest %q", r.ID, r.GoTest)
+		}
+		seenTest[r.GoTest] = true
+		if r.TestStatus == "" {
+			t.Errorf("%s: missing TestStatus", r.ID)
+		}
+		if r.DemoCmd == "" || r.DemoDesc == "" || r.DemoStatus == "" {
+			t.Errorf("%s: incomplete demo metadata: cmd=%q desc=%q status=%q", r.ID, r.DemoCmd, r.DemoDesc, r.DemoStatus)
+		}
+	}
 }

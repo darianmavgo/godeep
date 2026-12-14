@@ -3,11 +3,11 @@ package sh
 import (
 	"context"
 	"io/fs"
-	"path"
 	"slices"
 	"strings"
 
 	"godeep/kernel/prog"
+	"godeep/kernel/vfs"
 )
 
 // completer is the shell's Tab completion (kernel/tty complete.go): the
@@ -118,11 +118,12 @@ func (c completer) paths(ctx context.Context, word string) []string {
 	}
 	var out []string
 	if isRoot {
-		if (dir == "/" || dir == "" && path.Clean(env.Cwd) == "/") && strings.HasPrefix("Volumes", base) {
+		inVolumes := isVolumesDir(env.Cwd, target)
+		if !inVolumes && strings.HasPrefix("Volumes", base) {
 			out = append(out, dir+"Volumes/")
 		}
 		for _, n := range env.FS.Names(ctx) {
-			if strings.HasPrefix(n, base) {
+			if (inVolumes || vfs.IsRootVolume(n)) && strings.HasPrefix(n, base) {
 				out = append(out, dir+n+"/")
 			}
 		}

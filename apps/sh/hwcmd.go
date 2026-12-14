@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -20,12 +21,42 @@ import (
 
 func init() {
 	builtins["hw"] = builtin{
-		usage: "hw [summary | -all | -security | -cat CAT | -status STATUS | -q TEXT | sync]: review the 1-to-1 MacBook Pro M1 Pro built-in hardware SQLite table (GODEEPDATA:godeep/godeep.db)",
+		usage: "hw [summary | -all | -security | -cat CAT | -status STATUS | -q TEXT | trace [DEVICE] | demo [TARGET|list|all] | test [TARGET] | sync]: review, test, and demo the 1-to-1 MacBook Pro M1 Pro hardware SQLite table (/Volumes/GODEEPDATA/godeep/godeep.db)",
 		run:   hwCmd,
 	}
 }
 
-func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+// hwTrace prints driver log lines stored on the last flush (hw_trace).
+// With no device, it prints the newest boot. The last line is the step
+// a driver reached, including one that is still starting.
+func hwTrace(ctx context.Context, env Env, db *sqlite3.Conn, args []string) error {
+	device := ""
+	if len(args) > 0 {
+		device = args[0]
+	}
+	if len(args) > 1 {
+		return errors.New("usage: hw trace [device]")
+	}
+	rows, err := machw.QueryTraces(ctx, db, "", device, 400)
+	if err != nil {
+		return err
+	}
+	out := env.out()
+	if len(rows) == 0 {
+		fmt.Fprintln(out, "hw trace: no driver lines for this boot")
+		return nil
+	}
+	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "MS\tDEVICE\tLINE")
+	for _, r := range rows {
+		fmt.Fprintf(tw, "%d\t%s\t%s\n", r.TMS, r.Device, r.Line)
+	}
+	_ = tw.Flush()
+	fmt.Fprintf(out, "\nboot %s, %d line(s) (hw_trace in /Volumes/GODEEPDATA/godeep/godeep.db)\n", rows[0].BootID, len(rows))
+	return nil
+}
+
+func hwCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	if env.FS == nil {
 		return fmt.Errorf("hw: no filesystem")
 	}
@@ -65,6 +96,17 @@ func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 	}
 
+	if len(args) > 0 {
+		switch args[0] {
+		case "demo":
+			return hwDemo(ctx, env, p, db, args[1:])
+		case "test":
+			return hwTest(ctx, env, db, vfs.IsWritable(vol), args[1:])
+		case "trace":
+			return hwTrace(ctx, env, db, args[1:])
+		}
+	}
+
 	var showAll, showSummary bool
 	var f machw.Filter
 	doSync := false
@@ -86,7 +128,7 @@ func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			f.Category = args[i]
 		case "-status", "--status":
 			if i+1 >= len(args) {
-				return fmt.Errorf("hw: -status requires a status (confirmed|failed|no_driver|wont_build|disabled|untested)")
+				return fmt.Errorf("hw: -status requires a status (confirmed|failed|starting|no_driver|wont_build|disabled|untested)")
 			}
 			i++
 			f.Status = args[i]
@@ -148,11 +190,11 @@ func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			return err
 		}
 		tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "CATEGORY\tTOTAL\tCONFIRMED\tFAILED\tNO_DRIVER\tWONT_BUILD\tDISABLED\tUNTESTED")
-		var tot, conf, fail, nd, wb, dis, un int
+		fmt.Fprintln(tw, "CATEGORY\tTOTAL\tCONFIRMED\tFAILED\tNO_DRIVER\tWONT_BUILD\tDISABLED\tUNTESTED\tTESTS_PASS\tDEMOS_READY")
+		var tot, conf, fail, nd, wb, dis, un, tp, dr int
 		for _, s := range sum {
-			fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
-				s.Category, s.Total, s.Confirmed, s.Failed, s.NoDriver, s.WontBuild, s.Disabled, s.Untested)
+			fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
+				s.Category, s.Total, s.Confirmed, s.Failed, s.NoDriver, s.WontBuild, s.Disabled, s.Untested, s.TestsPassed, s.DemosReady)
 			tot += s.Total
 			conf += s.Confirmed
 			fail += s.Failed
@@ -160,10 +202,12 @@ func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			wb += s.WontBuild
 			dis += s.Disabled
 			un += s.Untested
+			tp += s.TestsPassed
+			dr += s.DemosReady
 		}
-		fmt.Fprintf(tw, "TOTAL\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", tot, conf, fail, nd, wb, dis, un)
+		fmt.Fprintf(tw, "TOTAL\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", tot, conf, fail, nd, wb, dis, un, tp, dr)
 		_ = tw.Flush()
-		fmt.Fprintln(out, "\nUse: hw -all | hw -security | hw -cat <cat> | hw -status <status> | hw -q <text> | hw sync")
+		fmt.Fprintln(out, "\nUse: hw -all | hw -security | hw -cat <cat> | hw -status <status> | hw -q <text> | hw trace [device] | hw demo [list|all|<name>] | hw test [<cat>] | hw sync")
 		return nil
 	}
 
@@ -172,12 +216,12 @@ func hwCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "STATUS\tCAT\tNAME\tADT_PATH\tCOMPATIBLE\tDRIVER\tCONFIRMED")
+	fmt.Fprintln(tw, "STATUS\tCAT\tNAME\tTEST\tDEMO\tDRIVER\tCONFIRMED")
 	for _, r := range rows {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-			r.BootStatus, r.Category, r.Name, r.ADTPath, r.Compatible, r.GoDeepDriver, r.ConfirmedAt)
+			r.BootStatus, r.Category, r.Name, r.TestStatus, r.DemoCmd, r.GoDeepDriver, r.ConfirmedAt)
 	}
 	_ = tw.Flush()
-	fmt.Fprintf(out, "\n%d hardware node(s) shown (SQLite table: mac_hardware in GODEEPDATA:godeep/godeep.db)\n", len(rows))
+	fmt.Fprintf(out, "\n%d hardware node(s) shown (SQLite table: mac_hardware in /Volumes/GODEEPDATA/godeep/godeep.db)\n", len(rows))
 	return nil
 }

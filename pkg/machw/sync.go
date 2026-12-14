@@ -13,13 +13,14 @@ import (
 
 // BootInfo describes the running GoDeep OS boot for live hardware status sync.
 type BootInfo struct {
-	BootID      string        // unique per boot session (e.g. timestamp or boot counter) so boot_count increments at most once per boot
-	Timestamp   string        // YYYY-MM-DD HH:MM (UTC or local)
-	Rev         string        // kernel commit + loader versions
-	NumCores    int           // active GOMAXPROCS / online cores
-	AppleM1     bool          // true only on real board/applem1 bare-metal Mac boots
-	DeviceTree  *fdt.Node     // live parsed FDT (may be nil)
-	Statuses    []dev.Status  // snapshot from dev.Manager.List()
+	BootID     string            // unique per boot session (e.g. timestamp or boot counter) so boot_count increments at most once per boot
+	Timestamp  string            // YYYY-MM-DD HH:MM (UTC or local)
+	Rev        string            // kernel commit + loader versions
+	NumCores   int               // active GOMAXPROCS / online cores
+	AppleM1    bool              // true only on real board/applem1 bare-metal Mac boots
+	DeviceTree *fdt.Node         // live parsed FDT (may be nil)
+	Statuses   []dev.Status      // snapshot from dev.Manager.List()
+	LastLine   map[string]string // device name → latest d.Logf line this boot
 }
 
 // SyncLive updates mac_hardware rows in db from a live GoDeep OS boot on the
@@ -90,6 +91,9 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 		}
 		status := mapDevState(st.State)
 		stateText := formatDevState(st)
+		if line := info.LastLine[st.Name]; line != "" {
+			stateText = line
+		}
 
 		// 1. Direct match by (compatible, reg[0].Base).
 		matched := false
@@ -263,9 +267,10 @@ WHERE id = ?`)
 	for id, o := range obs {
 		r := byID[id]
 		nextStatus := o.status
-		// Preserve historical confirmation if a single boot didn't exercise it
-		// (e.g. PCIe Wi-Fi still starting when snapshot ran), unless it actively failed.
-		if r.BootStatus == StatusConfirmed && nextStatus != StatusConfirmed && nextStatus != StatusFailed {
+		// Keep a past confirmation when this snapshot has not reached the
+		// driver yet. A driver still in starting replaces it, so a hang
+		// stays visible. confirmed_at is left in place.
+		if r.BootStatus == StatusConfirmed && nextStatus != StatusConfirmed && nextStatus != StatusFailed && nextStatus != StatusStarting {
 			nextStatus = StatusConfirmed
 		}
 		confAt := ""
@@ -364,6 +369,8 @@ func mapDevState(s dev.State) string {
 		return StatusFailed
 	case dev.NoDriver:
 		return StatusNoDriver
+	case dev.Starting:
+		return StatusStarting
 	default:
 		return StatusUntested
 	}
@@ -372,8 +379,10 @@ func mapDevState(s dev.State) string {
 func statusRank(s string) int {
 	switch s {
 	case StatusConfirmed:
-		return 5
+		return 6
 	case StatusFailed:
+		return 5
+	case StatusStarting:
 		return 4
 	case StatusUntested:
 		return 3
