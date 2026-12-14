@@ -156,25 +156,44 @@ func installNative(r *Run, debug bool) error {
 	return nil
 }
 
-// gobootEnv: with GOBOOT=1, or goboot among the goals (make install
-// goboot), GoBoot is built and the installers get GOBOOT_BIN, its bare
-// image: they rebase the boot.bin they build onto it (godeep goboot rebase),
-// so GoBoot runs in m1n1's place with the same payloads. The stable slot
-// stays m1n1, the way back (cmd/goboot/README.md "Installing", step A).
+// gobootEnv: by default (GOBOOT=1) or when goboot is among the goals, GoBoot
+// is built and the installers get GOBOOT_BIN, its bare image: they rebase the
+// boot.bin they build onto it (godeep goboot rebase), so GoBoot runs in m1n1's
+// place with the same payloads (matching GoBoot stage 1; Omarchy's newer aura
+// m1n1 refuses NVMe boot= when stage 1 powers ANS off without nvme.sart=).
+// GOBOOT=0 opts back into m1n1; the stable slot stays m1n1.
 func gobootEnv(r *Run) ([]string, error) {
-	if !r.On("GOBOOT") && !slices.Contains(r.goals, "goboot") {
-		return nil, nil
-	}
-	if runtime.GOOS == "godeep" {
-		return nil, errors.New("GoBoot: install it from macOS or Omarchy, not from godeep itself")
-	}
-	if r.On("STABLE") || r.V("SLOT") == "stable" {
-		return nil, errors.New("GoBoot never goes in the stable slot: that slot is m1n1, the way back")
+	use, err := wantGoBoot(r, runtime.GOOS)
+	if err != nil || !use {
+		return nil, err
 	}
 	if err := r.Do("goboot"); err != nil {
 		return nil, err
 	}
 	return []string{"GOBOOT_BIN=" + r.Path("bin/goboot/goboot.bin")}, nil
+}
+
+func wantGoBoot(r *Run, goos string) (bool, error) {
+	goal := slices.Contains(r.goals, "goboot")
+	val, from := r.vars.lookup(r, "GOBOOT")
+	explicit := goal || from != "default"
+	on := goal || (val != "" && val != "0")
+	if !on {
+		return false, nil
+	}
+	if goos == "godeep" {
+		if explicit {
+			return false, errors.New("GoBoot: install it from macOS or Omarchy, not from godeep itself")
+		}
+		return false, nil
+	}
+	if r.On("STABLE") || r.V("SLOT") == "stable" {
+		if explicit {
+			return false, errors.New("GoBoot never goes in the stable slot: that slot is m1n1, the way back")
+		}
+		return false, nil
+	}
+	return true, nil
 }
 
 // installNativeSelfHosted runs on GOOS=godeep itself: it builds into the opposite
