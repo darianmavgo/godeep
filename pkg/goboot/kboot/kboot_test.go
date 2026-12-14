@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/assets/dtb"
 	"godeep/kernel/adt"
 	"godeep/kernel/fdt"
 )
@@ -273,5 +274,24 @@ func TestFromADTAPCIERadioCalibration(t *testing.T) {
 	}
 	if string(f.BTCal) != "BTCAL" || string(f.BTCalBF) != "BTCALBF" {
 		t.Fatalf("bt cal = (%q, %q), want (BTCAL, BTCALBF)", f.BTCal, f.BTCalBF)
+	}
+}
+
+func TestPrepareBuiltinJ316s(t *testing.T) {
+	root, err := fdt.Parse(dtb.J316s)
+	if err != nil {
+		t.Fatalf("parse built-in j316s DTB: %v", err)
+	}
+	f := facts(t, root)
+	r, err := Prepare(dtb.J316s, f)
+	if err != nil {
+		t.Fatalf("Prepare(dtb.J316s): %v", err)
+	}
+	out, err := fdt.Parse(r.DTB)
+	if err != nil {
+		t.Fatalf("re-parse prepared DTB: %v", err)
+	}
+	if ch := out.Find("/chosen"); ch == nil || len(ch.Props["rng-seed"]) != 64 {
+		t.Fatalf("prepared /chosen missing rng-seed")
 	}
 }

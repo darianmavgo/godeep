@@ -84,6 +84,10 @@ func TestWalk(t *testing.T) {
 	if err != nil || sp.Initrd != "" || sp.DTB != "godeep/latest/board.dtb" {
 		t.Fatal(sp, err)
 	}
+	spBuiltin, err := ParseBoot(uuid + ";godeep/latest/Image.gz;-;-")
+	if err != nil || spBuiltin.DTB != "" || spBuiltin.Initrd != "" || spBuiltin.Image != "godeep/latest/Image.gz" {
+		t.Fatalf("ParseBoot built-in DTB: %+v %v", spBuiltin, err)
+	}
 }
 
 func TestBadLines(t *testing.T) {

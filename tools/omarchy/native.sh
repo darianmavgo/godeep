@@ -1,76 +1,55 @@
 #!/bin/sh
-# native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS] [-k stable|latest]
-# native.sh -S stable|latest | -P | -l
+# native.sh [-n] [-r] [-s] [-t] [-b ARGS] [-k stable|latest|a|b|next] [-d|-D]
+# native.sh -S stable|latest|a|b | -P | -l
 #
-# The native loop without macOS: build godeep for this Mac on Omarchy, put
-# it in one of godeep's two boot slots, and make the next boot (only that
-# one) godeep.
+# The native loop without macOS: build godeep and GoBoot for this Mac on
+# Omarchy, put them in one of godeep's boot slots, and make the next boot
+# (only that one) godeep. Zero dependency on m1n1 or Omarchy's /boot/efi.
 #
-# Slots (docs/mac/DevStation.md). m1n1/boot.bin on godeep's boot partition
-# (FAT label BOOTGODEEP1, GPT name bootgodeep1; "EFI - GODEE" before
-# 2026-12-03) is one of two files kept beside it:
-#   stable  godeep/stable.bin on the boot partition: m1n1 with the kernel
-#           inside (the way every boot worked before 2026-12-03)
-#   latest  godeep/latest.bin on the boot partition: m1n1 with a "boot="
-#           line and no kernel; m1n1 loads godeep/latest/Image.gz and
-#           godeep/latest/board.dtb from GODEEPDATA (Omarchy's m1n1,
-#           src/boot_storage.c). A new latest is files on GODEEPDATA only,
-#           which godeep can write itself (the dev station pushes them).
-#           If m1n1 can't load them it waits on USB-C (its proxy) instead
-#           of booting: hold the power button, boot Omarchy, native.sh -S stable.
+# Slots (docs/mac/DevStation.md). GoBoot stage 1 (in the godeep APFS stub)
+# chainloads m1n1/boot.bin from godeep's boot partition (FAT label BOOTGODEEP1,
+# GPT name bootgodeep1); m1n1/boot.bin is kept as the on-disk filename so
+# existing stage 1 keeps booting without re-running kmutil in 1TR, while its
+# contents are 100% GoBoot stage 2:
+#   stable  godeep/stable.bin on BOOTGODEEP1: GoBoot with the kernel embedded
+#           inside (and its compiled-in apple,j316s DTB and logo)
+#   latest  godeep/latest.bin on BOOTGODEEP1: GoBoot with a "boot=" line and
+#           no embedded kernel; GoBoot loads godeep/latest/Image.gz from
+#           GODEEPDATA and uses its compiled-in apple,j316s DTB
+#   slot-a / slot-b: A/B ring slots on GODEEPDATA + BOOTGODEEP1
 #
-#   (none)   build, install in the latest slot and switch to it (the first
-#            time, the embedded boot.bin there becomes the stable slot)
-#   -k stable build and install in the stable slot instead, and switch to it
-#   -S SLOT  switch to SLOT (stable or latest), no build
+#   (none)   build, install in the latest slot (or opposite A/B ring slot)
+#            and switch to it
+#   -k SLOT  build and install in SLOT (stable, latest, a, b, next)
+#   -S SLOT  switch to SLOT (stable, latest, a, b), no build
 #   -P       promote: the latest slot's kernel becomes the stable slot's
 #            (no switch)
 #   -l       list the slots
-#   -d       make godeep the default boot, not only the next one, so
-#            godeep's own reboot (after the dev station pushes a kernel)
-#            comes back to godeep. The boot picker (hold the power button)
-#            still reaches Omarchy; -D makes Omarchy the default again.
+#   -d       make godeep the default boot, not only the next one
+#   -D       make Omarchy the default boot again
 #   -n       dry run: build and show what would change, touch nothing
 #   -r       reboot when done
 #   -s       safe mode (godeep.safe)
 #   -t       record RTKit mailbox traffic (godeep.rtkittrace)
-#   -o       old base: build boot.bin from godeep's own m1n1/boot.bin.uboot
-#            (the m1n1 and device trees from install time) instead of
-#            Omarchy's
 #   -b ARGS  more boot arguments (they go in the slot's boot.bin)
-#
-# Steps:
-#   1. make image BOARD=applem1 (the godeep toolchain: make goos-godeep-goarch-arm64)
-#   2. builds the slot's boot.bin from the one Omarchy boots with (its
-#      ESP's m1n1/boot.bin: the same m1n1 and the current kernel's device
-#      trees, so godeep sees the devices Linux sees), with godeep (stable)
-#      or a boot= line (latest) in place of U-Boot. -o uses godeep's
-#      partition's m1n1/boot.bin.uboot instead.
-#   3. latest: copies Image.gz, board.dtb and info.txt to GODEEPDATA
-#      godeep/latest/ (the previous ones to godeep/latest.prev/)
-#   4. mounts godeep's boot partition (refuses Omarchy's), writes the
-#      slot's file and m1n1/boot.bin, unmounts
-#   5. asahi-bless --next: the next boot only is godeep. Which system boots
-#      after godeep's own reboot is the default boot volume (shown below).
 #
 # No password: run `sudo tools/omarchy/nosudo.sh` once. It mounts both
 # godeep partitions as you through /etc/fstab (/mnt/godeepdata, and
-# /mnt/bootgodeep1 on demand) and allows passwordless sudo for only
-# asahi-bless and reading Omarchy's /boot/efi/m1n1/boot.bin.
+# /mnt/bootgodeep1 on demand) and allows passwordless sudo for asahi-bless.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 repo=$(cd "$here/../.." && pwd)
 
-DRY=0 REBOOT=0 OLD=0 ARGS="" KIND="${SLOT:-latest}" KIND_SET=0 SWITCH="" PROMOTE=0 LIST=0 DEFAULT=""
-usage="usage: native.sh [-n] [-r] [-s] [-t] [-o] [-b ARGS] [-k stable|latest|a|b|next] [-d|-D] | -S stable|latest|a|b | -P | -l"
+DRY=0 REBOOT=0 ARGS="" KIND="${SLOT:-latest}" KIND_SET=0 SWITCH="" PROMOTE=0 LIST=0 DEFAULT=""
+usage="usage: native.sh [-n] [-r] [-s] [-t] [-b ARGS] [-k stable|latest|a|b|next] [-d|-D] | -S stable|latest|a|b | -P | -l"
 while getopts nrstob:k:S:PldD o; do
 	case $o in
 	n) DRY=1 ;;
 	r) REBOOT=1 ;;
 	s) ARGS="$ARGS godeep.safe" ;;
 	t) ARGS="$ARGS godeep.rtkittrace" ;;
-	o) OLD=1 ;;
+	o) ;; # legacy flag ignored (GoBoot has no m1n1 base)
 	b) ARGS="$ARGS $OPTARG" ;;
 	k) KIND=$OPTARG; KIND_SET=1 ;;
 	S) SWITCH=$OPTARG ;;
@@ -92,11 +71,12 @@ grep -q '^[^#]*[[:space:]]/mnt/bootgodeep1[[:space:]]' /etc/fstab && sudo -n -l 
 	die "one-time setup needed (then no password): sudo tools/omarchy/nosudo.sh"
 
 img="$repo/bin/godeep-arm64/godeep-applem1.img"
+builtin_dtb="$repo/assets/dtb/j316s.dtb"
 work="$repo/bin/omarchy/native"
 mkdir -p "$work"
 
-# m1n1boot and wifinet are godeep subcommands (cmd/godeep), not programs of their own
-go build -C "$repo" -o "$work/godeep" ./cmd/godeep || die "can't build godeep (for godeep m1n1boot)"
+# goboot and wifinet are godeep subcommands (cmd/godeep), not programs of their own
+go build -C "$repo" -o "$work/godeep" ./cmd/godeep || die "can't build godeep (for godeep goboot)"
 
 # godeep's boot partition: BOOTGODEEP1 (the Asahi installer named it "EFI - GODEE")
 [ -e /dev/disk/by-label/BOOTGODEEP1 ] || die "no partition labelled BOOTGODEEP1"
@@ -109,7 +89,7 @@ fi
 [ -e /dev/disk/by-label/GODEEPDATA ] || die "no partition labelled GODEEPDATA"
 data=$(readlink -f /dev/disk/by-label/GODEEPDATA)
 datauuid=$(lsblk -dno PARTUUID "$data") && [ -n "$datauuid" ] || die "can't read GODEEPDATA's partition UUID"
-spec="$datauuid;godeep/latest/Image.gz;godeep/latest/board.dtb;-"
+spec="$datauuid;godeep/latest/Image.gz;-;-"
 
 dmnt="" # GODEEPDATA, when this script mounted it
 cleanup() {
@@ -131,6 +111,7 @@ datadir() {
 }
 
 # active names the slot m1n1/boot.bin is (on the mounted boot partition).
+# m1n1/boot.bin is the chainload path registered in GoBoot stage 1.
 active() {
 	for k in slot-a slot-b stable latest; do
 		[ -f "$mnt/godeep/$k.bin" ] && cmp -s "$mnt/godeep/$k.bin" "$mnt/m1n1/boot.bin" && { echo "$k"; return; }
@@ -140,9 +121,17 @@ active() {
 
 # activate SLOT copies godeep/SLOT.bin to m1n1/boot.bin and checks it.
 activate() {
+	mkdir -p "$mnt/m1n1"
 	cp "$mnt/godeep/$1.bin" "$mnt/m1n1/boot.bin" || die "copy failed: m1n1/boot.bin may be partial; rerun before rebooting"
 	cmp -s "$mnt/godeep/$1.bin" "$mnt/m1n1/boot.bin" || die "m1n1/boot.bin doesn't match after copying; rerun before rebooting"
-	say "  m1n1/boot.bin is now the $1 slot"
+	say "  stage-2 loader (m1n1/boot.bin) is now the $1 slot"
+}
+
+ensure_goboot() {
+	if [ -z "${GOBOOT_BIN:-}" ] || [ ! -f "$GOBOOT_BIN" ]; then
+		make -C "$repo" -s goboot || die "GoBoot build failed (toolchain: make goos-godeep-goarch-arm64)"
+		GOBOOT_BIN="$repo/bin/goboot/goboot.bin"
+	fi
 }
 
 bless() {
@@ -163,10 +152,10 @@ bless() {
 
 if [ "$LIST" = 1 ]; then
 	mount "$mnt" || die "can't mount $esp at $mnt"
-	say "boot partition $esp: m1n1/boot.bin is $(active)"
+	say "boot partition $esp: active stage-2 slot is $(active)"
 	for k in slot-a slot-b stable latest; do
 		if [ -f "$mnt/godeep/$k.bin" ]; then
-			say "  $k: $("$work/godeep" m1n1boot -info "$mnt/godeep/$k.bin" 2>&1 | sed 's/^[^:]*: //')"
+			say "  $k: $("$work/godeep" goboot info -short "$mnt/godeep/$k.bin" 2>&1 | sed 's/^[^:]*: //')"
 		else
 			say "  $k: (none)"
 		fi
@@ -201,9 +190,7 @@ if [ -n "$SWITCH" ]; then
 	say "--- switch to the $SW_BIN slot"
 	if [ "$SW_BIN" = latest ] || [ "$SW_BIN" = slot-a ] || [ "$SW_BIN" = slot-b ]; then
 		datadir
-		for f in Image.gz board.dtb; do
-			[ -s "$d/godeep/$SW_DIR/$f" ] || die "GODEEPDATA has no godeep/$SW_DIR/$f"
-		done
+		[ -s "$d/godeep/$SW_DIR/Image.gz" ] || die "GODEEPDATA has no godeep/$SW_DIR/Image.gz"
 	fi
 	mount "$mnt" || die "can't mount $esp at $mnt"
 	[ -f "$mnt/godeep/$SW_BIN.bin" ] || die "$esp has no godeep/$SW_BIN.bin"
@@ -216,42 +203,14 @@ if [ -n "$SWITCH" ]; then
 	exit 0
 fi
 
-# The base: Omarchy's m1n1/boot.bin (m1n1 + the device trees Linux boots
-# with + gzipped U-Boot), unless -o; then godeep's partition's copy.
-base_ok() { case "$("$work/godeep" m1n1boot -info "$1" 2>/dev/null)" in *", U-Boot") return 0 ;; esac; return 1; }
-if [ "$OLD" = 0 ]; then
-	ours=$(findmnt -n -o TARGET /boot/efi 2>/dev/null || true)
-	[ -n "$ours" ] || die "Omarchy's ESP isn't mounted at /boot/efi (use -o for godeep's own base)"
-	[ "$ours" = /boot/efi ] || die "Omarchy's ESP is at $ours, not /boot/efi (the sudo rule names /boot/efi)"
-	sudo -n cat /boot/efi/m1n1/boot.bin >"$work/boot.bin.uboot" || die "can't read /boot/efi/m1n1/boot.bin (sudo tools/omarchy/nosudo.sh)"
-	base_ok "$work/boot.bin.uboot" || die "Omarchy's m1n1/boot.bin doesn't end in a gzipped U-Boot (m1n1 config lines after it?); use -o"
-	base_note="Omarchy's m1n1/boot.bin ($(sha256sum "$work/boot.bin.uboot" | cut -c1-12))"
-else
-	mount "$mnt" || die "can't mount $esp at $mnt"
-	[ -f "$mnt/m1n1/boot.bin.uboot" ] || die "$esp has no m1n1/boot.bin.uboot: set it up once from macOS (make native)"
-	cp "$mnt/m1n1/boot.bin.uboot" "$work/boot.bin.uboot"
-	umount "$mnt"
-	base_ok "$work/boot.bin.uboot" || die "m1n1/boot.bin.uboot's payload isn't U-Boot"
-	base_note="godeep's m1n1/boot.bin.uboot (install-time m1n1 and device trees)"
-fi
-# m1n1 draws the godeep logo, not its built-in one (make logo). The logo says
-# which slot booted: the plain gopher on stable (the godeep that booted
-# before), the gopher in a lab coat on the dev slots (latest, slot-a,
-# slot-b: the build under test).
-logo="$repo/assets/logo/m1n1.logo"
-devlogo="$repo/assets/logo/m1n1-dev.logo"
-gobootlogo="$repo/assets/logo/goboot.logo"
-[ -f "$logo" ] || die "no $logo (make logo)"
-[ -f "$devlogo" ] || die "no $devlogo (make logo)"
-
 if [ "$PROMOTE" = 1 ]; then
-	say "--- promote: the latest slot's kernel becomes the stable slot's"
+	say "--- promote: the latest slot's kernel becomes the stable slot's (GoBoot)"
+	ensure_goboot
 	datadir
 	[ -s "$d/godeep/latest/Image.gz" ] || die "GODEEPDATA has no godeep/latest/Image.gz"
 	gzip -dc "$d/godeep/latest/Image.gz" >"$work/promote.img" || die "can't decompress godeep/latest/Image.gz"
 	pargs=$(sed -n 's/^bootargs: //p' "$d/godeep/latest/info.txt" 2>/dev/null)
-	what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -kernel "$work/promote.img" -logo "$logo" -bootargs "$pargs" -o "$work/stable.bin") || die "couldn't build godeep/stable.bin"
-	say "  base: $base_note"
+	what=$("$work/godeep" goboot pack -goboot "$GOBOOT_BIN" -kernel "$work/promote.img" -bootargs "$pargs" -o "$work/stable.bin") || die "couldn't pack godeep/stable.bin"
 	say "  godeep/latest: $(tr '\n' ' ' <"$d/godeep/latest/info.txt" 2>/dev/null)"
 	say "  stable.bin: $what"
 	[ "$DRY" = 1 ] && { say "  dry run: would write godeep/stable.bin (godeep/stable.prev.bin keeps the old one)"; exit 0; }
@@ -263,7 +222,7 @@ if [ "$PROMOTE" = 1 ]; then
 	if [ "$was" = stable ]; then
 		activate stable # it booted the stable slot: it still does, the new one
 	else
-		say "  m1n1/boot.bin is $was, unchanged (native.sh -S stable to switch)"
+		say "  active slot is $was, unchanged (native.sh -S stable to switch)"
 	fi
 	sync
 	umount "$mnt"
@@ -271,19 +230,21 @@ if [ "$PROMOTE" = 1 ]; then
 	exit 0
 fi
 
-say "--- build"
-make -C "$repo" -s image BOARD=applem1 || die "build failed (toolchain: make goos-godeep-goarch-arm64)"
-say "  base: $base_note"
+if [ "${SKIP_IMAGE_BUILD:-0}" != 1 ] || [ ! -f "$img" ]; then
+	say "--- build"
+	make -C "$repo" -s image BOARD=applem1 || die "build failed (toolchain: make goos-godeep-goarch-arm64)"
+fi
+ensure_goboot
 rev=$(git -C "$repo" describe --always --dirty 2>/dev/null || echo unknown)
 
 if [ "$KIND" = stable ]; then
-	what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -kernel "$img" -logo "$logo" -bootargs "$ARGS" -o "$work/boot.bin") || die "couldn't build m1n1/boot.bin"
-	say "--- install in the stable slot on $esp (godeep's boot partition)"
+	what=$("$work/godeep" goboot pack -goboot "$GOBOOT_BIN" -kernel "$img" -bootargs "$ARGS" -o "$work/boot.bin") || die "couldn't pack godeep/stable.bin"
+	say "--- install in the stable slot on $esp (GoBoot embedded kernel)"
 	say "  $(basename "$img"): $(($(stat -c %s "$img") / 1024)) KB, built $(date -r "$img" '+%F %T'), $rev"
 	say "  godeep/stable.bin: $what"
 	say "  boot arguments: ${ARGS:-(none)}"
 	if [ "$DRY" = 1 ]; then
-		say "  dry run: would write godeep/stable.bin (stable.prev.bin keeps the old one) and switch m1n1/boot.bin to it"
+		say "  dry run: would write godeep/stable.bin (stable.prev.bin keeps the old one) and activate it"
 		exit 0
 	fi
 	mount "$mnt" || die "can't mount $esp at $mnt"
@@ -328,50 +289,38 @@ case $KIND in
 a | slot-a)
 	TARGET_DIR="slot-a"
 	TARGET_BIN="slot-a"
-	spec="$datauuid;godeep/slot-a/Image.gz;godeep/slot-a/board.dtb;-"
+	spec="$datauuid;godeep/slot-a/Image.gz;-;-"
 	SLOT_ARGS=$(echo "$ARGS godeep.slot=a")
 	;;
 b | slot-b)
 	TARGET_DIR="slot-b"
 	TARGET_BIN="slot-b"
-	spec="$datauuid;godeep/slot-b/Image.gz;godeep/slot-b/board.dtb;-"
+	spec="$datauuid;godeep/slot-b/Image.gz;-;-"
 	SLOT_ARGS=$(echo "$ARGS godeep.slot=b")
 	;;
 esac
 
-# latest / slot-a / slot-b: Image.gz + board.dtb on GODEEPDATA, boot= boot.bin on ESP
+# latest / slot-a / slot-b: Image.gz (+ board.dtb copy) on GODEEPDATA,
+# self-contained GoBoot boot= image on BOOTGODEEP1 (uses GoBoot's built-in DTB & logo).
+[ -f "$builtin_dtb" ] || die "no $builtin_dtb"
 gzip -9 -c "$img" >"$work/Image.gz" || die "gzip failed"
-compat=$(tr '\0' '\n' </proc/device-tree/compatible | head -n 1)
-[ -n "$compat" ] || die "can't read this Mac's compatible from /proc/device-tree"
-"$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -dtb "$compat" -o "$work/board.dtb" >/dev/null || die "the base has no $compat device tree"
-slotlogo="$devlogo"
-if [ -n "${GOBOOT_BIN:-}" ]; then
-	[ -f "$gobootlogo" ] || die "no $gobootlogo (make logo)"
-	slotlogo="$gobootlogo"
-fi
-what=$("$work/godeep" m1n1boot -base "$work/boot.bin.uboot" -boot "$spec" -logo "$slotlogo" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't build godeep/$TARGET_BIN.bin"
-if [ -n "${GOBOOT_BIN:-}" ]; then
-	# make install goboot: GoBoot in m1n1's place, the same payloads
-	# (cmd/goboot/README.md, step A). The stable slot stays m1n1.
-	"$work/godeep" goboot rebase -goboot "$GOBOOT_BIN" -o "$work/$TARGET_BIN.goboot.bin" "$work/$TARGET_BIN.bin" || die "couldn't put GoBoot in godeep/$TARGET_BIN.bin"
-	mv "$work/$TARGET_BIN.goboot.bin" "$work/$TARGET_BIN.bin"
-	what="GoBoot in m1n1's place; $what"
-fi
+cp "$builtin_dtb" "$work/board.dtb" || die "copy board.dtb failed"
+what=$("$work/godeep" goboot pack -goboot "$GOBOOT_BIN" -boot "$spec" -bootargs "$SLOT_ARGS" -o "$work/$TARGET_BIN.bin") || die "couldn't pack godeep/$TARGET_BIN.bin"
 {
 	echo "built: $(date -r "$img" '+%F %T')"
 	echo "rev: $rev"
 	echo "bootargs: $SLOT_ARGS"
 	echo "image: $(stat -c %s "$img") bytes, Image.gz $(stat -c %s "$work/Image.gz") bytes"
-	echo "dtb: $compat"
+	echo "dtb: apple,j316s (built into GoBoot)"
 } >"$work/info.txt"
 
-say "--- install in the $TARGET_BIN slot"
+say "--- install in the $TARGET_BIN slot (GoBoot)"
 say "  $(basename "$img"): $(($(stat -c %s "$img") / 1024)) KB ($(($(stat -c %s "$work/Image.gz") / 1024)) KB gzipped), built $(date -r "$img" '+%F %T'), $rev"
-say "  GODEEPDATA $data: godeep/$TARGET_DIR/{Image.gz,board.dtb ($compat),info.txt}"
+say "  GODEEPDATA $data: godeep/$TARGET_DIR/{Image.gz,board.dtb,info.txt}"
 say "  godeep/$TARGET_BIN.bin: $what"
 say "  boot arguments: ${SLOT_ARGS:-(none)}"
 if [ "$DRY" = 1 ]; then
-	say "  dry run: would copy them, write godeep/$TARGET_BIN.bin and switch m1n1/boot.bin to it"
+	say "  dry run: would copy them, write godeep/$TARGET_BIN.bin and activate it"
 	exit 0
 fi
 datadir
@@ -399,12 +348,11 @@ say "--- boot partition $esp"
 mount "$mnt" || die "can't mount $esp at $mnt"
 mkdir -p "$mnt/godeep"
 if [ ! -f "$mnt/godeep/stable.bin" ]; then
-	# the boot.bin from before slots: if it has a kernel inside, it's the known-good one
-	if "$work/godeep" m1n1boot -info "$mnt/m1n1/boot.bin" 2>/dev/null | grep -q ", godeep$"; then
+	if "$work/godeep" goboot info -short "$mnt/m1n1/boot.bin" 2>/dev/null | grep -q "embedded kernel"; then
 		cp "$mnt/m1n1/boot.bin" "$mnt/godeep/stable.bin" || die "couldn't save the current boot.bin as the stable slot"
-		say "  saved the current m1n1/boot.bin as the stable slot (godeep/stable.bin)"
+		say "  saved the current boot.bin as the stable slot (godeep/stable.bin)"
 	else
-		warn "no stable slot: the current m1n1/boot.bin isn't an embedded godeep (native.sh -k stable makes one)"
+		warn "no stable slot: run native.sh -k stable to create one"
 	fi
 fi
 cp "$work/$TARGET_BIN.bin" "$mnt/godeep/$TARGET_BIN.bin" && cmp -s "$work/$TARGET_BIN.bin" "$mnt/godeep/$TARGET_BIN.bin" || die "copy of $TARGET_BIN.bin failed"

@@ -11,26 +11,27 @@ import (
 	"godeep/fs/memfs"
 	"godeep/kernel/vfs"
 	"godeep/pkg/bootslot"
-	"godeep/tools/m1n1boot"
+	"godeep/pkg/goboot/image"
+	"godeep/pkg/goboot/pack"
 )
 
 func testARM64Image() []byte {
 	img := make([]byte, 128)
+	binary.LittleEndian.PutUint64(img[16:], uint64(len(img)))
 	copy(img[0x38:0x3c], "ARM\x64")
 	return img
 }
 
-func testM1n1Base(t *testing.T, partUUID string) []byte {
+func testGoBootBase(t *testing.T, partUUID string) []byte {
 	t.Helper()
-	dtb := make([]byte, 64)
-	binary.BigEndian.PutUint32(dtb[0:], 0xd00dfeed)
-	binary.BigEndian.PutUint32(dtb[4:], uint32(len(dtb)))
-	binary.BigEndian.PutUint32(dtb[20:], 17)
-	base := append([]byte("AURALOAD\x00\x00\x00\x00\x00\x00\x00\x00"), dtb...)
-	spec := partUUID + ";godeep/latest/Image.gz;godeep/latest/board.dtb;-"
-	loader, _, _, err := m1n1boot.BuildBoot(append(base, "boot="+spec+"\n\x00\x00\x00\x00"...), spec, "", nil)
+	bare, err := image.Wrap(testARM64Image(), 0x102800ff000)
 	if err != nil {
-		t.Fatalf("BuildBoot fixture: %v", err)
+		t.Fatalf("image.Wrap fixture: %v", err)
+	}
+	spec := partUUID + ";godeep/latest/Image.gz;-;-"
+	loader, err := pack.Pack(bare, pack.Options{BootSpec: spec})
+	if err != nil {
+		t.Fatalf("pack.Pack fixture: %v", err)
 	}
 	return loader
 }
@@ -60,7 +61,7 @@ func TestSlotRingAlternatesWithoutOverwritingRunning(t *testing.T) {
 
 	mkdirAllVFS(bootVol, "godeep")
 	mkdirAllVFS(bootVol, "m1n1")
-	baseLoader := testM1n1Base(t, partUUID)
+	baseLoader := testGoBootBase(t, partUUID)
 	_ = bootVol.WriteFile("godeep/latest.bin", baseLoader)
 	_ = bootVol.WriteFile("m1n1/boot.bin", baseLoader)
 
@@ -85,7 +86,7 @@ func TestSlotRingAlternatesWithoutOverwritingRunning(t *testing.T) {
 		t.Fatalf("slot-b image missing: %v", err)
 	}
 	active, _ := readVFSFile(ctx, bootVol, "m1n1/boot.bin")
-	spec, _, ok := m1n1boot.FindBootSpec(active)
+	spec, _, ok := pack.FindBootSpec(active)
 	if !ok || !strings.Contains(spec, "godeep/slot-b/Image.gz") {
 		t.Fatalf("active boot.bin spec = %q (ok=%v), want slot-b", spec, ok)
 	}
@@ -100,7 +101,7 @@ func TestSlotRingAlternatesWithoutOverwritingRunning(t *testing.T) {
 		t.Fatalf("unexpected output from b: %q", out.String())
 	}
 	active, _ = readVFSFile(ctx, bootVol, "m1n1/boot.bin")
-	spec, _, ok = m1n1boot.FindBootSpec(active)
+	spec, _, ok = pack.FindBootSpec(active)
 	if !ok || !strings.Contains(spec, "godeep/slot-a/Image.gz") {
 		t.Fatalf("active boot.bin spec = %q (ok=%v), want slot-a", spec, ok)
 	}

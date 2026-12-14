@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
+	"godeep/assets/dtb"
 	"godeep/board/goboot"
 	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/chainload"
@@ -31,12 +32,17 @@ func runPayloads(pl *platform, base uint64, set *payload.Set) {
 			say("boot: %v\n", err)
 		}
 	case set.Kernel != nil:
-		dt, ok := set.FindDTB(pl.compat())
-		if !ok {
-			say("boot: no device tree for %s among the payloads\n", pl.compat())
+		var dtData []byte
+		if dt, ok := set.FindDTB(pl.compat()); ok {
+			dtData = dt.Data
+		} else if builtin, ok := dtb.ForCompat(pl.compat()); ok {
+			dtData = builtin
+			say("boot: using built-in %s device tree (%d bytes)\n", pl.compat(), len(dtData))
+		} else {
+			say("boot: no device tree for %s among payloads or built-in\n", pl.compat())
 			return
 		}
-		if err := bootKernel(pl, set.Kernel, dt.Data, set.Initrd, set.Chosen); err != nil {
+		if err := bootKernel(pl, set.Kernel, dtData, set.Initrd, set.Chosen); err != nil {
 			say("boot: %v\n", err)
 		}
 	}
@@ -116,9 +122,24 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 		return fmt.Errorf("SSD: %v", err)
 	}
 	k, err := d.ReadFile(spec.PartUUID, spec.Image)
-	var dtb, initrd []byte
-	if err == nil {
-		dtb, err = d.ReadFile(spec.PartUUID, spec.DTB)
+	var dtbBytes, initrd []byte
+	dtbLabel := "built-in:" + pl.compat()
+	if err == nil && spec.DTB != "" {
+		if b, derr := d.ReadFile(spec.PartUUID, spec.DTB); derr == nil {
+			dtbBytes = b
+			dtbLabel = spec.DTB
+		} else if builtin, ok := dtb.ForCompat(pl.compat()); ok {
+			say("boot: %s (%v); using built-in %s device tree\n", spec.DTB, derr, pl.compat())
+			dtbBytes = builtin
+		} else {
+			err = derr
+		}
+	} else if err == nil {
+		if builtin, ok := dtb.ForCompat(pl.compat()); ok {
+			dtbBytes = builtin
+		} else {
+			err = fmt.Errorf("no built-in device tree for %s", pl.compat())
+		}
 	}
 	if err == nil && spec.Initrd != "" {
 		initrd, err = d.ReadFile(spec.PartUUID, spec.Initrd)
@@ -136,6 +157,6 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if ks.Kernel == nil {
 		return fmt.Errorf("%s holds no arm64 Image", spec.Image)
 	}
-	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, klen, len(ks.Kernel), spec.DTB, len(dtb))
-	return bootKernel(pl, ks.Kernel, dtb, initrd, set.Chosen)
+	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, klen, len(ks.Kernel), dtbLabel, len(dtbBytes))
+	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, set.Chosen)
 }

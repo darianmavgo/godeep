@@ -369,22 +369,24 @@ func rootCompatible(b []byte) []string {
 	return nil
 }
 
-// Spec is a boot= line: PARTUUID;IMAGE;DTB;INITRD|-.
+// Spec is a boot= line: PARTUUID;IMAGE;DTB|-;INITRD|-.
+// When DTB is "-", Spec.DTB is "" and GoBoot uses its compiled-in DTB.
 type Spec struct {
 	PartUUID, Image, DTB, Initrd string
 }
 
-// ParseBoot checks a boot= value as aurora's boot_storage_load does.
+// ParseBoot checks a boot= value as aurora's boot_storage_load does,
+// also allowing "-" for DTB so GoBoot can use its compiled-in device tree.
 func ParseBoot(v string) (Spec, error) {
 	f := strings.Split(v, ";")
 	if len(f) != 4 {
-		return Spec{}, fmt.Errorf("boot=%s: want PARTUUID;IMAGE;DTB;- (4 fields, got %d)", v, len(f))
+		return Spec{}, fmt.Errorf("boot=%s: want PARTUUID;IMAGE;DTB|-;INITRD|- (4 fields, got %d)", v, len(f))
 	}
 	if !IsUUID(f[0]) {
 		return Spec{}, fmt.Errorf("boot=%s: %q is not a partition UUID", v, f[0])
 	}
 	for i, p := range f[1:] {
-		if i == 2 && p == "-" {
+		if (i == 1 || i == 2) && p == "-" {
 			continue
 		}
 		if !ValidFATPath(p) {
@@ -392,6 +394,9 @@ func ParseBoot(v string) (Spec, error) {
 		}
 	}
 	s := Spec{f[0], f[1], f[2], f[3]}
+	if s.DTB == "-" {
+		s.DTB = ""
+	}
 	if s.Initrd == "-" {
 		s.Initrd = ""
 	}

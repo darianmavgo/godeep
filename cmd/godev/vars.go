@@ -53,7 +53,7 @@ var varTable = []Var{
 	{"DEBUG", "native: godeep.debug", nil},
 	{"REBOOT", "native/slot: reboot into it (make boot: just reboot into godeep)", nil},
 	{"STABLE", "native: install in the stable slot", nil},
-	{"GOBOOT", "native/install: 1 puts GoBoot in m1n1's place in the boot.bin it installs (default 1; 0 uses m1n1)", lit("1")},
+	{"GOBOOT", "native/install: always 1 (GoBoot is the sole native loader; m1n1 install path removed)", lit("1")},
 	{"DEFAULT", "native/slot: godeep or omarchy as the default boot", nil},
 	{"SLOT", "slot: stable or latest", nil},
 	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
