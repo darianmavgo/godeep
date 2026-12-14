@@ -26,7 +26,59 @@
       <Button x:Name="nav_events" Content="System Events" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsEvents}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsEvents}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
       <Button x:Name="nav_help" Content="Help" HorizontalContentAlignment="Left" Padding="10,8" Margin="0,2" Background="{{if .IsHelp}}#1F6FEB{{else}}#161922{{end}}" Foreground="{{if .IsHelp}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderThickness="0"/>
     </StackPanel>
-  </Border>
+  </Border>{{if .IsBanquet}}
+  <DockPanel x:Name="content" Margin="16,12,16,12">
+    <WrapPanel DockPanel.Dock="Top" x:Name="banquet_tables" Margin="0,0,0,10">{{range .Banquet.Tables}}
+      <Button x:Name="{{.ID}}" Content="{{.Name}}" Margin="0,0,6,6" Padding="10,4" Background="{{if .Active}}#1F6FEB{{else}}#21262D{{end}}" Foreground="{{if .Active}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderBrush="{{if .Active}}#388BFD{{else}}#30363D{{end}}"/>{{end}}
+    </WrapPanel>{{if .Banquet.Error}}
+    <Border DockPanel.Dock="Top" Background="#2D1519" BorderBrush="#F85149" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+      <TextBlock x:Name="banquet_error" Foreground="#FFA198" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Text="{{.Banquet.Error}}"/>
+    </Border>{{end}}
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+        <Button x:Name="banquet_prev" Content="Prev" Padding="12,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" Opacity="{{if .Banquet.CanPrev}}1{{else}}0.35{{end}}"/>
+        <Button x:Name="banquet_next" Content="Next" Margin="6,0,0,0" Padding="12,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" Opacity="{{if .Banquet.CanNext}}1{{else}}0.35{{end}}"/>
+      </StackPanel>
+      <TextBlock x:Name="banquet_meta" Foreground="#8B949E" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Text="{{if .Banquet.Elapsed}}{{.Banquet.Elapsed}}  ·  {{.Banquet.RangeText}}  ·  {{.Banquet.ClauseInfo}}{{end}}"/>
+    </DockPanel>{{if .Banquet.HasInspect}}
+    <Border DockPanel.Dock="Bottom" Background="#161922" BorderBrush="#388BFD" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,0">
+      <DockPanel>
+        <Button x:Name="banquet_inspect_close" DockPanel.Dock="Right" Content="✕" Padding="8,2" Background="#21262D" Foreground="#C9D1D9" BorderBrush="#30363D" VerticalAlignment="Top"/>
+        <StackPanel Margin="0,0,10,0">
+          <TextBlock Text="{{.Banquet.InspectTitle}}" FontSize="11" FontWeight="SemiBold" Foreground="#58A6FF" Margin="0,0,0,4"/>
+          <TextBlock Text="{{.Banquet.InspectText}}" FontFamily="Consolas" FontSize="12" Foreground="#E6EDF3" TextWrapping="Wrap"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>{{end}}
+    <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6">
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="banquet_grid">
+          <Border Background="#1E2430" BorderBrush="#262B38" BorderThickness="0,0,0,1" Padding="8,6">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="#" Width="42" Foreground="#8B949E" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>{{range .Banquet.Columns}}
+              <Button x:Name="{{.ID}}" Width="{{.Width}}" HorizontalContentAlignment="Left" Padding="8,4" Margin="0,0,4,0" Background="#1E2430" Foreground="#F0F6FC" BorderBrush="#30363D" FontWeight="SemiBold" FontSize="12">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="{{.Label}}" VerticalAlignment="Center"/>{{if .IsPK}}
+                  <Border Background="#3B2E00" BorderBrush="#D29922" BorderThickness="1" CornerRadius="3" Padding="4,0" Margin="6,0,0,0">
+                    <TextBlock Text="PK" FontSize="9" FontWeight="Bold" Foreground="#E3B341"/>
+                  </Border>{{end}}
+                </StackPanel>
+              </Button>{{end}}
+            </StackPanel>
+          </Border>{{range .Banquet.Rows}}
+          <Border Background="{{if .Alt}}#131720{{else}}#161922{{end}}" BorderBrush="#21262D" BorderThickness="0,0,0,1" Padding="8,4">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="{{.Num}}" Width="42" Foreground="#6E7681" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>{{range .Cells}}
+              <Button x:Name="{{.ID}}" Width="{{.Width}}" Background="Transparent" BorderThickness="0" Padding="6,2" HorizontalContentAlignment="{{if .IsNum}}Right{{else}}Left{{end}}">
+                <TextBlock Text="{{.Text}}" FontFamily="Consolas" FontSize="12" Foreground="{{if .IsNull}}#6E7681{{else if .IsNA}}#6E7681{{else if .IsBlob}}#3FB950{{else if .IsNum}}#79C0FF{{else}}#E6EDF3{{end}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+              </Button>{{end}}
+            </StackPanel>
+          </Border>{{end}}{{if .Banquet.Empty}}
+          <TextBlock Text="No results found" Foreground="#8B949E" FontSize="13" Margin="16,20"/>{{end}}
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </DockPanel>{{else}}
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel x:Name="content" Margin="20">{{if .IsOverview}}
       <TextBlock x:Name="ov_title" Text="Overview" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC"/>
@@ -58,39 +110,7 @@
       </StackPanel>
       <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,12,0,0">
         <TextBlock x:Name="cmd_output" FontFamily="Consolas" FontSize="12" Foreground="#C9D1D9" TextWrapping="Wrap" Text="{{.LastOut}}"/>
-      </Border>{{end}}{{if .IsBanquet}}
-      <WrapPanel x:Name="banquet_tables" Margin="0,0,0,10">{{range .Banquet.Tables}}
-        <Button x:Name="{{.ID}}" Content="{{.Name}}" Margin="0,0,6,6" Padding="10,4" Background="{{if .Active}}#1F6FEB{{else}}#21262D{{end}}" Foreground="{{if .Active}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderBrush="{{if .Active}}#388BFD{{else}}#30363D{{end}}"/>{{end}}
-      </WrapPanel>{{if .Banquet.Error}}
-      <Border Background="#2D1519" BorderBrush="#F85149" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
-        <TextBlock x:Name="banquet_error" Foreground="#FFA198" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" Text="{{.Banquet.Error}}"/>
-      </Border>{{end}}
-      <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-          <StackPanel x:Name="banquet_grid">
-            <Border Background="#1E2430" BorderBrush="#262B38" BorderThickness="0,0,0,1" Padding="8,6">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="#" Width="42" Foreground="#8B949E" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>{{range .Banquet.Columns}}
-                <Button x:Name="{{.ID}}" Content="{{.Label}}" Width="{{.Width}}" HorizontalContentAlignment="Left" Padding="8,4" Margin="0,0,4,0" Background="#1E2430" Foreground="#F0F6FC" BorderBrush="#30363D" FontWeight="SemiBold" FontSize="12"/>{{end}}
-              </StackPanel>
-            </Border>{{range .Banquet.Rows}}
-            <Border Background="{{if .Alt}}#131720{{else}}#161922{{end}}" BorderBrush="#21262D" BorderThickness="0,0,0,1" Padding="8,5">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{{.Num}}" Width="42" Foreground="#6E7681" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>{{range .Cells}}
-                <TextBlock Text="{{.Text}}" Width="{{.Width}}" FontFamily="Consolas" FontSize="12" TextAlignment="{{if .IsNum}}Right{{else}}Left{{end}}" Foreground="{{if .IsNull}}#6E7681{{else if .IsBlob}}#3FB950{{else if .IsNum}}#79C0FF{{else}}#E6EDF3{{end}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Padding="6,0"/>{{end}}
-              </StackPanel>
-            </Border>{{end}}{{if .Banquet.Empty}}
-            <TextBlock Text="No results found" Foreground="#8B949E" FontSize="13" Margin="16,20"/>{{end}}
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-      <DockPanel Margin="0,10,0,0">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-          <Button x:Name="banquet_prev" Content="Prev" Padding="12,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" Opacity="{{if .Banquet.CanPrev}}1{{else}}0.35{{end}}"/>
-          <Button x:Name="banquet_next" Content="Next" Margin="6,0,0,0" Padding="12,4" Background="#21262D" Foreground="#E6EDF3" BorderBrush="#30363D" Opacity="{{if .Banquet.CanNext}}1{{else}}0.35{{end}}"/>
-        </StackPanel>
-        <TextBlock x:Name="banquet_meta" Foreground="#8B949E" FontFamily="Consolas" FontSize="11" VerticalAlignment="Center" Text="{{if .Banquet.Elapsed}}{{.Banquet.Elapsed}}  ·  {{.Banquet.RangeText}}  ·  {{.Banquet.ClauseInfo}}{{end}}"/>
-      </DockPanel>{{end}}{{if .IsFocus}}
+      </Border>{{end}}{{if .IsFocus}}
       <TextBlock x:Name="title" FontSize="22" FontWeight="SemiBold" Foreground="#F0F6FC" Text="{{.Focus.Title}}"/>
       <TextBlock x:Name="remaining" Margin="0,4,0,0" Foreground="#8B949E" Text="{{.Focus.Remaining}}"/>
       <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -141,5 +161,5 @@
         <TextBlock Foreground="#8B949E" Text="No help items available."/>{{end}}
       </StackPanel>{{end}}
     </StackPanel>
-  </ScrollViewer>
+  </ScrollViewer>{{end}}
 </DockPanel>

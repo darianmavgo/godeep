@@ -20,14 +20,18 @@ type banquetCol struct {
 	ID      string
 	SortDir string
 	Width   int
+	IsPK    bool
 }
 
 type banquetCell struct {
+	ID     string
 	Text   string
+	Full   string
 	Width  int
 	IsNum  bool
 	IsBlob bool
 	IsNull bool
+	IsNA   bool
 }
 
 type banquetRow struct {
@@ -56,11 +60,14 @@ type banquetViewData struct {
 	CanFwd     bool
 	CanPrev    bool
 	CanNext    bool
-	RangeText  string
-	Elapsed    string
-	SQLQuery   string
-	ClauseInfo string
-	Error      string
+	RangeText    string
+	Elapsed      string
+	SQLQuery     string
+	ClauseInfo   string
+	Error        string
+	InspectTitle string
+	InspectText  string
+	HasInspect   bool
 }
 
 type banquetState struct {
@@ -81,7 +88,7 @@ func defaultBanquetURL() string {
 	if u := strings.TrimSpace(os.Getenv("GODEEP_BANQUET_URL")); u != "" {
 		return u
 	}
-	return "docs/progress.db;capabilities[0:25]"
+	return "docs/progress.db;capabilities;-started[0:50]"
 }
 
 func (s *hostIPCService) banquetData(ctx context.Context) banquetViewData {
@@ -166,6 +173,34 @@ func (s *hostIPCService) banquetInput(ctx context.Context, id, event, value stri
 		s.evalBanquet(ctx, target, true)
 		return "Sort: " + dir + col, nil
 
+	case id == "banquet_inspect_close":
+		sharedBanquetState.mu.Lock()
+		sharedBanquetState.data.HasInspect = false
+		sharedBanquetState.data.InspectTitle = ""
+		sharedBanquetState.data.InspectText = ""
+		sharedBanquetState.mu.Unlock()
+		return "", nil
+
+	case strings.HasPrefix(id, "banquet_cell_"):
+		parts := strings.Split(strings.TrimPrefix(id, "banquet_cell_"), "_")
+		if len(parts) == 2 {
+			rIdx, err1 := strconv.Atoi(parts[0])
+			cIdx, err2 := strconv.Atoi(parts[1])
+			sharedBanquetState.mu.Lock()
+			if err1 == nil && err2 == nil && rIdx >= 0 && rIdx < len(sharedBanquetState.data.Rows) && cIdx >= 0 && cIdx < len(sharedBanquetState.data.Rows[rIdx].Cells) {
+				colName := ""
+				if cIdx < len(sharedBanquetState.data.Columns) {
+					colName = sharedBanquetState.data.Columns[cIdx].Name
+				}
+				cell := sharedBanquetState.data.Rows[rIdx].Cells[cIdx]
+				sharedBanquetState.data.HasInspect = true
+				sharedBanquetState.data.InspectTitle = fmt.Sprintf("Row %d · %s", sharedBanquetState.data.Rows[rIdx].Num, colName)
+				sharedBanquetState.data.InspectText = cell.Full
+			}
+			sharedBanquetState.mu.Unlock()
+		}
+		return "", nil
+
 	case id == "banquet_prev" || id == "banquet_next":
 		sharedBanquetState.mu.Lock()
 		curURL := sharedBanquetState.url
@@ -174,7 +209,7 @@ func (s *hostIPCService) banquetInput(ctx context.Context, id, event, value stri
 		if err != nil {
 			return "", nil
 		}
-		limit := 25
+		limit := 50
 		if v, err := strconv.Atoi(b.Limit); err == nil && v > 0 {
 			limit = v
 		}
@@ -332,7 +367,7 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 		colsExpr = strings.Join(quoted, ", ")
 	}
 
-	limit := 25
+	limit := 50
 	if v, err := strconv.Atoi(b.Limit); err == nil && v > 0 {
 		limit = v
 	}
@@ -370,6 +405,30 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 	q.WriteString(fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset))
 	out.SQLQuery = q.String()
 
+	// Discover primary keys via PRAGMA table_info.
+	pkCols := map[string]bool{}
+	if stPK, _, pkErr := db.Prepare("PRAGMA table_info(" + quoteIdent(table) + ")"); pkErr == nil {
+		for stPK.Step() {
+			if stPK.ColumnInt(5) > 0 {
+				pkCols[strings.ToLower(stPK.ColumnText(1))] = true
+			}
+		}
+		_ = stPK.Close()
+	}
+
+	// Fast total row count for the table/filter.
+	totalCount := -1
+	countSQL := "SELECT COUNT(*) FROM " + quoteIdent(table)
+	if strings.TrimSpace(b.Where) != "" {
+		countSQL += " WHERE " + b.Where
+	}
+	if stCnt, _, cntErr := db.Prepare(countSQL); cntErr == nil {
+		if stCnt.Step() {
+			totalCount = stCnt.ColumnInt(0)
+		}
+		_ = stCnt.Close()
+	}
+
 	st, _, err := db.Prepare(out.SQLQuery)
 	if err != nil {
 		out.Error = "SQL error: " + err.Error()
@@ -393,7 +452,11 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 				label = name + " ▲"
 			}
 		}
+		isPK := pkCols[strings.ToLower(name)]
 		w := len(label)*9 + 28
+		if isPK {
+			w += 28
+		}
 		if w < 90 {
 			w = 90
 		}
@@ -403,6 +466,7 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 			Label:   label,
 			ID:      "banquet_col_" + sanitizeXAMLName(name),
 			SortDir: sortDir,
+			IsPK:    isPK,
 		})
 	}
 
@@ -412,6 +476,7 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 		cells := make([]banquetCell, colCount)
 		for i := 0; i < colCount; i++ {
 			cells[i] = formatBanquetCell(st, i)
+			cells[i].ID = fmt.Sprintf("banquet_cell_%d_%d", rowIdx-1, i)
 			cw := len(cells[i].Text)*8 + 20
 			if cw > colWidths[i] {
 				colWidths[i] = cw
@@ -444,7 +509,11 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 	out.CanPrev = offset > 0
 	out.CanNext = out.RowCount >= limit
 	if out.HasRows {
-		out.RangeText = fmt.Sprintf("Rows %d–%d", offset+1, offset+out.RowCount)
+		if totalCount >= 0 {
+			out.RangeText = fmt.Sprintf("Rows %d–%d of %s", offset+1, offset+out.RowCount, formatIntThousands(int64(totalCount)))
+		} else {
+			out.RangeText = fmt.Sprintf("Rows %d–%d", offset+1, offset+out.RowCount)
+		}
 	} else {
 		out.RangeText = "0 rows"
 	}
@@ -492,23 +561,28 @@ func (s *hostIPCService) commitBanquetState(rawURL string, out banquetViewData, 
 func formatBanquetCell(st *sqlite3.Stmt, col int) banquetCell {
 	switch st.ColumnType(col) {
 	case sqlite3.NULL:
-		return banquetCell{Text: "NULL", IsNull: true}
+		return banquetCell{Text: "NULL", Full: "NULL", IsNull: true}
 	case sqlite3.BLOB:
 		n := len(st.ColumnRawBlob(col))
-		return banquetCell{Text: fmt.Sprintf("<BLOB: %d bytes>", n), IsBlob: true}
+		txt := fmt.Sprintf("<BLOB: %d bytes>", n)
+		return banquetCell{Text: txt, Full: txt, IsBlob: true}
 	case sqlite3.INTEGER:
-		return banquetCell{Text: formatIntThousands(st.ColumnInt64(col)), IsNum: true}
+		v := st.ColumnInt64(col)
+		txt := formatIntThousands(v)
+		return banquetCell{Text: txt, Full: strconv.FormatInt(v, 10), IsNum: true}
 	case sqlite3.FLOAT:
-		return banquetCell{Text: strconv.FormatFloat(st.ColumnFloat(col), 'f', -1, 64), IsNum: true}
+		txt := strconv.FormatFloat(st.ColumnFloat(col), 'f', -1, 64)
+		return banquetCell{Text: txt, Full: txt, IsNum: true}
 	default:
-		s := st.ColumnText(col)
-		s = strings.ReplaceAll(s, "\r\n", " ")
+		full := st.ColumnText(col)
+		s := strings.ReplaceAll(full, "\r\n", " ")
 		s = strings.ReplaceAll(s, "\n", " ")
 		s = strings.ReplaceAll(s, "\r", " ")
+		isNA := strings.EqualFold(strings.TrimSpace(s), "n/a")
 		if len(s) > 80 {
 			s = s[:77] + "..."
 		}
-		return banquetCell{Text: s}
+		return banquetCell{Text: s, Full: full, IsNA: isNA}
 	}
 }
 
