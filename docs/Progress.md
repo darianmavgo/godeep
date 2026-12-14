@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-142 capabilities of 80 drivers and subsystems: 52 confirmed native, 10 seen on Parallels.
+144 capabilities of 82 drivers and subsystems: 52 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -41,6 +41,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | concurrent boot autorun | 2026-12-09 21:11 |  |  | Autorun is chains run at the same time (report+selftest, bt, wifi auto); the desktop and console shell no longer wait for them, so sleep 5/selftest/Wi-Fi don't delay the desktop. Drivers were already started in parallel with explicit Needs. Host test TestAutorunChains (race x50); both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot to confirm the desktop comes up early and selftest still reaches log.txt. |
 | startup services | 2026-12-10 04:13 |  |  | New table startup_services in godeep.db (migration 19; name, run, after, delay_ms, enabled, note), seeded wifi (wifi auto) then tailscale (after wifi). init's startd runs it in waves once every autorun chain has finished; wifi auto left NativeAutorun. Shell 'startup' shows the order. Host tests: TestStartServices (boot, then wifi, then tailscale; disabled skipped), StartupOrder loops/missing deps. Both kernels build. Not booted yet: needs make parallels BOOTARGS=godeep.native and a native boot. |
+
+## `apps/keybind`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| keybinding profiles in godeep.db for Omarchy and GoDeep desktop | 2026-12-14 10:40 |  |  | Changed Super+Q in macos browser scope to close_app (closes all windows of the focused browser class gracefully via Hyprland window.close instead of synthetic Ctrl+Shift+Q which Chrome on Wayland ignored). Reapplied live on Omarchy (reloaded cleanly, 0 configerrors), host race tests x50 and nofakes passed; not yet tested on Parallels or native Mac boot. |
 
 ## `apps/sh`
 
@@ -533,6 +539,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | protobuf | 2026-12-09 10:54 |  |  | Windows GoDeep.Checks built and ran here: 80 passed, including tty.open (the shell printed a command), proc.list, and vfs.read of a file just written. The iOS embedded kernel test opened a shell, listed processes, and read a file. Mac GoDeepChecks now does that vfs write and read; it was not built here. Not seen on Parallels or a native boot. |
+
+## `pkg/machw`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
 
 ## `pkg/settings`
 

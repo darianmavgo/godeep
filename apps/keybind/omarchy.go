@@ -96,6 +96,28 @@ local function active_matches_class(substr)
   local init_cls = (window.initial_class or ""):lower()
   return cls:find(needle, 1, true) ~= nil or init_cls:find(needle, 1, true) ~= nil
 end
+
+local function close_app()
+  local active = hl.get_active_window()
+  if not active then
+    return
+  end
+  local cls = active.class or ""
+  if cls == "" then
+    hl.dispatch(hl.dsp.window.close())
+    return
+  end
+  local closed = 0
+  for _, w in ipairs(hl.get_windows()) do
+    if w.class == cls then
+      hl.dispatch(hl.dsp.window.close({ window = "address:" .. w.address }))
+      closed = closed + 1
+    end
+  end
+  if closed == 0 then
+    hl.dispatch(hl.dsp.window.close())
+  end
+end
 `)
 
 	// Explicit unbinds first (unbind both keycode and keysym where applicable).
@@ -142,6 +164,8 @@ end
 		if r.When == "" {
 			if r.Send != "" {
 				writeLuaSendRebind(&b, bindCombo, desc, r.Send)
+			} else if strings.EqualFold(strings.TrimSpace(r.Action), "close_app") {
+				fmt.Fprintf(&b, "o.rebind(%q, %q, close_app)\n", bindCombo, desc)
 			} else if expr, ok := hyprDispatcherExpr(r.Action); ok {
 				fmt.Fprintf(&b, "o.rebind(%q, %q, %s)\n", bindCombo, desc, expr)
 			} else if r.Action == "none" {
@@ -205,6 +229,10 @@ func writeLuaBody(b *strings.Builder, indent, send, action string) {
 			fmt.Fprintf(b, "%ssend_keys(%q, %q)\n", indent, sc.HyprMods(), sc.HyprKeySym())
 			return
 		}
+	}
+	if strings.EqualFold(strings.TrimSpace(action), "close_app") {
+		fmt.Fprintf(b, "%sclose_app()\n", indent)
+		return
 	}
 	if expr, ok := hyprDispatcherExpr(action); ok {
 		fmt.Fprintf(b, "%shl.dispatch(%s)\n", indent, expr)

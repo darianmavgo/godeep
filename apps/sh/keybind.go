@@ -93,7 +93,7 @@ func dispatchKeybindAction(act func(string, int, bool), action string) bool {
 	switch action {
 	case "none", "":
 		return true
-	case "close":
+	case "close", "close_app":
 		act("close", 0, false)
 	case "close_all":
 		act("close_all", 0, false)
