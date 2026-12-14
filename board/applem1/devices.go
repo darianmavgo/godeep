@@ -497,7 +497,10 @@ func interrupts(root *fdt.Node) (*irq.Bridge, string) {
 }
 
 // IRQPoll is how often the irq thread reads the AIC's event register.
-const IRQPoll = time.Millisecond
+// 200µs keeps DCP swap_start/swap_submit/swap_complete IPC and AGX compute
+// completions well inside the 8.33ms 120 Hz ProMotion frame budget at
+// negligible CPU cost (one MMIO read per tick).
+const IRQPoll = 200 * time.Microsecond
 
 // rtcConfig follows the SMC's rtc child to the PMIC cell holding the RTC
 // offset: nvmem-cells -> rtc-offset@1411 (reg: address, size) inside

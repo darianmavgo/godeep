@@ -175,3 +175,25 @@ func BenchmarkRender1728x1117(b *testing.B) {
 	b.ReportMetric(last.NodesMs, "nodes_ms")
 	b.ReportMetric(last.HUDMs, "hud_ms")
 }
+
+func BenchmarkBlit1728to3456(b *testing.B) {
+	const rw, rh = 1728, 1117
+	src := make([]byte, rw*rh*4)
+	dst := make([]byte, (rw*2)*(rh*2)*4)
+	b.SetBytes(int64(len(dst)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ParallelBlit2x(dst, rw*2*4, src, rw, rh, rw*4)
+	}
+}
+
+func BenchmarkCopy1728x1117(b *testing.B) {
+	const rw, rh = 1728, 1117
+	src := make([]byte, rw*rh*4)
+	dst := make([]byte, rw*rh*4)
+	b.SetBytes(int64(len(dst)))
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ParallelCopyRect(dst, rw*4, src, rw*4, rw*4, rh)
+	}
+}

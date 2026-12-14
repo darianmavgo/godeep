@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/drivers/apple/agx"
@@ -189,21 +190,94 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 
 	const agxStripRows = 6
 	var agxStripFB *agx.FrameBuffer
-	var agxStripCopy []byte
 	backend := fmt.Sprintf("CPU (%d cores)", runtime.GOMAXPROCS(0))
 	if g, err := findAGX(runCtx, env); err == nil {
 		if fb, err := g.NewFrameBuffer(runCtx, rw, agxStripRows); err == nil {
 			agxStripFB = fb
-			defer agxStripFB.Close(context.WithoutCancel(ctx))
-			agxStripCopy = make([]byte, len(fb.Bytes()))
 		}
 	}
 
 	// Render into normal write-back cached Go heap memory so CPU 3D raster,
-	// HUD alpha-blending, and BlitToSurface run at full L1/L2/SLC speed.
+	// HUD alpha-blending, and direct DCP upload run at full L1/L2/SLC speed.
 	stride := rw * 4
 	pix := make([]byte, stride*rh)
+	scaledPresenter, useDirectScale := surf.(gpu.ScaledPresenter)
 	pixBacking := "Go heap (cached write-back RAM)"
+	if useDirectScale {
+		pixBacking = "Go heap -> DCP HW 2x async 120Hz"
+	}
+
+	// Async double-buffered AGX compute worker so real G13S ShaderSeq32 passes
+	// run continuously on the GPU in parallel with CPU 3D rasterization and
+	// DCP scanout, adding 0 ms stall to the 120 FPS frame loop.
+	type agxWaveSnapshot struct {
+		strip      []byte
+		stamp      uint32
+		gpuMs      float64
+		passes     int
+		dmaTotalMB float64
+		dmaLeakKB  float64
+		vmObjs     int
+	}
+	var (
+		waveMu   sync.Mutex
+		waveSnap agxWaveSnapshot
+		waveKick chan uint32
+		waveWG   sync.WaitGroup
+	)
+	if agxStripFB != nil {
+		vmB, vmO, kernB := agxStripFB.DiagStats()
+		prevDMA := vmB + kernB
+		waveSnap.dmaTotalMB = float64(prevDMA) / (1024 * 1024)
+		waveSnap.vmObjs = vmO
+
+		waveKick = make(chan uint32, 1)
+		bufA := make([]byte, len(agxStripFB.Bytes()))
+		bufB := make([]byte, len(agxStripFB.Bytes()))
+		waveWG.Add(1)
+		go func() {
+			defer waveWG.Done()
+			staging := bufA
+			live := bufB
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case seed := <-waveKick:
+					st, err := agxStripFB.ComputeWave(runCtx, seed)
+					if err != nil {
+						continue
+					}
+					copy(staging, agxStripFB.Bytes())
+					vmB, vmO, kernB := agxStripFB.DiagStats()
+					curDMA := vmB + kernB
+					leakKB := float64(curDMA-prevDMA) / 1024.0
+					prevDMA = curDMA
+
+					waveMu.Lock()
+					waveSnap.strip = staging
+					waveSnap.stamp = st.Stamp
+					waveSnap.gpuMs = float64(st.Elapsed.Microseconds()) / 1000.0
+					waveSnap.passes++
+					waveSnap.dmaTotalMB = float64(curDMA) / (1024 * 1024)
+					waveSnap.dmaLeakKB = leakKB
+					waveSnap.vmObjs = vmO
+					waveMu.Unlock()
+
+					staging, live = live, staging
+				}
+			}
+		}()
+		defer func() {
+			cancel()
+			waveWG.Wait()
+			_ = agxStripFB.Close(context.WithoutCancel(ctx))
+		}()
+	}
+	var stripReadBuf []byte
+	if agxStripFB != nil {
+		stripReadBuf = make([]byte, len(agxStripFB.Bytes()))
+	}
 
 	// Probe real sequential byte-read bandwidth of pix vs cached Go heap RAM.
 	cachedProbe := make([]byte, 256*1024)
@@ -255,12 +329,11 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		PixReadMBps:  pixReadMBps,
 		HeapReadMBps: heapReadMBps,
 	}
-	var prevDMABytes int
 	if agxStripFB != nil {
-		vmB, vmO, kernB := agxStripFB.DiagStats()
-		prevDMABytes = vmB + kernB
-		diag.DMATotalMB = float64(prevDMABytes) / (1024 * 1024)
-		diag.VMObjs = vmO
+		waveMu.Lock()
+		diag.DMATotalMB = waveSnap.dmaTotalMB
+		diag.VMObjs = waveSnap.vmObjs
+		waveMu.Unlock()
 	}
 
 	for runCtx.Err() == nil {
@@ -321,22 +394,23 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		var liveStrip []byte
 		if agxStripFB != nil {
 			waveSeed := 0xff104060 + uint32(frames*0x00030507)
-			t0 := time.Now()
-			st, err := agxStripFB.ComputeWave(runCtx, waveSeed)
-			if err == nil {
-				copy(agxStripCopy, agxStripFB.Bytes())
-				liveStrip = agxStripCopy
-				lastStamp = st.Stamp
-				lastGPUMs = float64(st.Elapsed.Microseconds()) / 1000.0
-				gpuPasses++
+			// Non-blocking kick to async AGX compute worker (0 ms frame stall).
+			select {
+			case waveKick <- waveSeed:
+			default:
 			}
-			agxMs = float64(time.Since(t0).Microseconds()) / 1000.0
-			vmB, vmO, kernB := agxStripFB.DiagStats()
-			curDMA := vmB + kernB
-			diag.DMALeakKBPerFrame = float64(curDMA-prevDMABytes) / 1024.0
-			prevDMABytes = curDMA
-			diag.DMATotalMB = float64(curDMA) / (1024 * 1024)
-			diag.VMObjs = vmO
+			waveMu.Lock()
+			if len(waveSnap.strip) > 0 {
+				copy(stripReadBuf, waveSnap.strip)
+				liveStrip = stripReadBuf
+			}
+			lastStamp = waveSnap.stamp
+			lastGPUMs = waveSnap.gpuMs
+			gpuPasses = waveSnap.passes
+			diag.DMALeakKBPerFrame = waveSnap.dmaLeakKB
+			diag.DMATotalMB = waveSnap.dmaTotalMB
+			diag.VMObjs = waveSnap.vmObjs
+			waveMu.Unlock()
 		}
 
 		fps := 0.0
@@ -363,18 +437,30 @@ func agxDemo(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		rstats := renderer.RenderFrameWithStats(pix, stride, model, cam, tSec, hud, face, true)
 		cpuMs := rstats.TotalMs
 
-		tBlit := time.Now()
-		cap3d.BlitToSurface(surf, pix, rw, rh, stride)
-		blitMs := float64(time.Since(tBlit).Microseconds()) / 1000.0
-
-		tPres := time.Now()
-		if err := surf.Present(runCtx, surf.Bounds()); err != nil {
-			if runCtx.Err() != nil {
-				break
+		var blitMs, presentMs float64
+		if useDirectScale {
+			tPres := time.Now()
+			if err := scaledPresenter.PresentScaled(runCtx, pix, rw, rh, stride); err != nil {
+				if runCtx.Err() != nil {
+					break
+				}
+				return err
 			}
-			return err
+			presentMs = float64(time.Since(tPres).Microseconds()) / 1000.0
+		} else {
+			tBlit := time.Now()
+			cap3d.BlitToSurface(surf, pix, rw, rh, stride)
+			blitMs = float64(time.Since(tBlit).Microseconds()) / 1000.0
+
+			tPres := time.Now()
+			if err := surf.Present(runCtx, surf.Bounds()); err != nil {
+				if runCtx.Err() != nil {
+					break
+				}
+				return err
+			}
+			presentMs = float64(time.Since(tPres).Microseconds()) / 1000.0
 		}
-		presentMs := float64(time.Since(tPres).Microseconds()) / 1000.0
 
 		diag.CPURasterMs = cpuMs
 		diag.BlitScaleMs = blitMs

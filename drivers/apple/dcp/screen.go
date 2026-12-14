@@ -14,6 +14,21 @@ import (
 	"godeep/kernel/gpu"
 )
 
+// pendingSwap tracks one asynchronous swap submitted to DCP whose
+// swap_complete callback has not yet been retired. While active, bufIdx is the
+// buffer queued for the next vsync and front (if >= 0) is still scanning out.
+type pendingSwap struct {
+	active  bool
+	id      uint32
+	t0      time.Time
+	bufIdx  int
+	dirty   image.Rectangle // region to mark stale on the other buffer once completed
+	width   int
+	height  int
+	stride  int
+	scaled  bool
+}
+
 // screen is dcp0's gpu.Display once IOMFB is up: the whole panel, notch
 // rows included, scanned out from godeep's own buffers by swaps.
 //
@@ -21,25 +36,32 @@ import (
 // the damaged rows into the back one of two scanout buffers in the DMA
 // window (which the display DART maps at the same bus address as the DCP's)
 // and swaps it in as surface 0; the firmware's swap_complete says it is on
-// the panel, and the buffers trade places. Each buffer remembers what
-// changed since it was last written, so a partial Present keeps both up to
-// date. When the last surface ends, iBoot's framebuffer is swapped back in
-// and the text console (which draws there) is the screen again.
+// the panel, and the buffers trade places. PresentScaled additionally lets
+// high-framerate renderers upload a smaller BGRA8 frame (e.g. 1728×1117 ->
+// 3456×2234) directly into the back scanout buffer across all CPU cores,
+// using DCP's hardware scaler and overlapping vsync wait with next-frame CPU
+// rendering to sustain 120 FPS ProMotion.
 type screen struct {
 	x     *display
 	size  image.Point
 	notch image.Rectangle
 
-	mu      sync.Mutex
-	bufs    [2]*dma.Buffer
-	stale   [2]image.Rectangle // per buffer: rows it lacks
-	front   int                // the buffer on the panel; -1: iBoot's
-	shown   *surface
-	history []*surface // shown, oldest first, still alive
-	frames  int
-	last    time.Duration // the last swap's submit-to-complete
-	copyT   time.Duration // the last present's copy into the scanout buffer
-	copyB   int           // its bytes
+	mu        sync.Mutex
+	bufs      [2]*dma.Buffer
+	stale     [2]image.Rectangle // per buffer: rows it lacks
+	front       int                // the buffer on the panel; -1: iBoot's
+	frontW      int                // active width/height/stride in bufs[front]
+	frontH      int
+	frontStride int
+	pending     pendingSwap        // in-flight async swap (at most one at a time)
+	noHWScale   bool               // set if DCP firmware rejects a hardware-scaled swap
+	hwScaled    bool               // whether the last swap used DCP hardware scaling
+	shown     *surface
+	history   []*surface // shown, oldest first, still alive
+	frames    int
+	last      time.Duration // the last swap's submit-to-complete
+	copyT     time.Duration // the last present's copy into the scanout buffer
+	copyB     int           // its bytes
 }
 
 // notchMargin widens the measured notch on both sides: its edges were
@@ -84,6 +106,35 @@ func (s *screen) alloc() error {
 		s.bufs[i] = b
 		s.stale[i] = image.Rectangle{Max: s.size}
 	}
+	return nil
+}
+
+// finishPendingLocked waits for any in-flight async swap to complete before
+// reusing the previously-front scanout buffer or submitting a new swap.
+// Called with s.mu held.
+func (s *screen) finishPendingLocked(ctx context.Context) error {
+	if !s.pending.active {
+		return nil
+	}
+	p := s.pending
+	d, err := s.x.waitSwap(ctx, p.id, p.t0)
+	if err != nil {
+		// If caller's ctx was cancelled, keep pending marked active so a
+		// subsequent bootBack/Show drains it cleanly with a fresh context.
+		if ctx.Err() != nil {
+			return err
+		}
+		s.pending = pendingSwap{}
+		return err
+	}
+	s.pending = pendingSwap{}
+	s.stale[p.bufIdx] = image.Rectangle{}
+	s.stale[1-p.bufIdx] = s.stale[1-p.bufIdx].Union(p.dirty)
+	s.front = p.bufIdx
+	s.frontW, s.frontH, s.frontStride = p.width, p.height, p.stride
+	s.hwScaled = p.scaled
+	s.frames++
+	s.last = d
 	return nil
 }
 
@@ -143,59 +194,202 @@ func (s *screen) Show(ctx context.Context, g gpu.Surface) error {
 // bootBack swaps iBoot's framebuffer back in: the text console's. Called
 // with s.mu held.
 func (s *screen) bootBack() {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = s.finishPendingLocked(ctx)
 	if s.front < 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 	if _, err := s.x.SwapBoot(ctx); err != nil {
 		s.x.event("back to the console: %v", err)
 		return
 	}
 	s.front = -1
+	s.hwScaled = false
 	// Both buffers lack whatever the next surface draws.
 	s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
 }
 
 // present copies r of sf (and whatever the back buffer lacks) into the
-// back buffer and swaps it in. Called with s.mu held.
+// back buffer in parallel across CPU cores and swaps it in. Called with s.mu held.
 func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) error {
+	if err := s.finishPendingLocked(ctx); err != nil {
+		return err
+	}
 	back := 0
 	if s.front == 0 {
 		back = 1
 	}
 	r = r.Intersect(sf.Bounds())
 	dirty := s.stale[back].Union(r).Intersect(image.Rectangle{Max: s.size})
-	if dirty.Empty() && s.front >= 0 {
+	if dirty.Empty() && s.front >= 0 && !s.hwScaled {
 		return nil
 	}
 	b := s.bufs[back].Bytes
 	stride := 4 * s.size.X
 	t0 := time.Now()
-	for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
-		row := b[y*stride+4*dirty.Min.X : y*stride+4*dirty.Max.X]
-		if y >= sf.h || dirty.Min.X >= sf.w {
-			clear(row)
-			continue
+	if dirty.Min.X == 0 && dirty.Max.X == s.size.X && sf.w == s.size.X && dirty.Max.Y <= sf.h {
+		// Fast full-width parallel DMA upload across all cores.
+		gpu.ParallelCopyRect(
+			b[dirty.Min.Y*stride:], stride,
+			sf.pix[dirty.Min.Y*4*sf.w:], 4*sf.w,
+			stride, dirty.Dy(),
+		)
+	} else {
+		for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
+			row := b[y*stride+4*dirty.Min.X : y*stride+4*dirty.Max.X]
+			if y >= sf.h || dirty.Min.X >= sf.w {
+				clear(row)
+				continue
+			}
+			n := copy(row, sf.pix[y*4*sf.w+4*dirty.Min.X:y*4*sf.w+4*min(dirty.Max.X, sf.w)])
+			clear(row[n:])
 		}
-		n := copy(row, sf.pix[y*4*sf.w+4*dirty.Min.X:y*4*sf.w+4*min(dirty.Max.X, sf.w)])
-		clear(row[n:])
 	}
 	s.copyT, s.copyB = time.Since(t0), 4*dirty.Dx()*dirty.Dy()
 	full := image.Rectangle{Max: s.size}
-	d, err := s.x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-		ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
-		Width: s.size.X, Height: s.size.Y, Stride: stride,
-		Src: full, Dst: full, Opaque: true,
-	}}})
+	d, err := s.x.Swap(ctx, iomfb.Swap{
+		Timestamps: s.x.has120Hz(),
+		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+			ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
+			Width: s.size.X, Height: s.size.Y, Stride: stride,
+			Src: full, Dst: full, Opaque: true,
+		}},
+	})
 	if err != nil {
 		return err
 	}
+	s.hwScaled = false
 	s.stale[back] = image.Rectangle{}
 	s.stale[1-back] = s.stale[1-back].Union(r)
 	s.front = back
+	s.frontW, s.frontH, s.frontStride = s.size.X, s.size.Y, stride
 	s.frames++
 	s.last = d
+	return nil
+}
+
+// canHWScale reports whether (w, h, stride) satisfies Apple DCP's linear
+// hardware scaler constraints (Asahi plane.c: >=32x32, 64-byte aligned pitch,
+// up to 4x upscale / 2x downscale, fits in scanout buffer).
+func (s *screen) canHWScale(w, h, stride int) bool {
+	if s.noHWScale || w < 32 || h < 32 || stride < w*4 || stride&63 != 0 {
+		return false
+	}
+	if s.size.X > w*4 || s.size.Y > h*4 || w > s.size.X*2 || h > s.size.Y*2 {
+		return false
+	}
+	return stride*h <= 4*s.size.X*s.size.Y
+}
+
+// presentScaled uploads a BGRA8 render buffer (w×h, stride) directly into the
+// back DMA scanout buffer across all CPU cores and submits an asynchronous
+// 120 Hz ProMotion swap so the caller can immediately render the next frame
+// while DCP waits for vsync. When supported (e.g. 1728×1117 -> 3456×2234),
+// DCP scales in silicon with zero CPU blit and 4× less DMA write bandwidth; if
+// DCP ever rejects a scaled swap, it falls back automatically to a parallel
+// direct 2× blit into the DMA scanout buffer.
+func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, h, srcStride int) error {
+	if w <= 0 || h <= 0 || srcStride < w*4 || len(src) < h*srcStride {
+		return errors.New("dcp: invalid scaled frame dimensions")
+	}
+	// Wait for the previous frame's swap_complete so the other scanout buffer
+	// is guaranteed idle before we write into it.
+	if err := s.finishPendingLocked(ctx); err != nil {
+		return err
+	}
+	if s.shown != sf {
+		return nil
+	}
+	back := 0
+	if s.front == 0 {
+		back = 1
+	}
+	b := s.bufs[back].Bytes
+	full := image.Rectangle{Max: s.size}
+	ts120 := s.x.has120Hz()
+
+	// Fast path 1: Apple DCP hardware scaler (4x less DMA bandwidth, 0 CPU upscale).
+	if s.canHWScale(w, h, srcStride) {
+		t0 := time.Now()
+		gpu.ParallelCopyRect(b, srcStride, src, srcStride, w*4, h)
+		s.copyT, s.copyB = time.Since(t0), w*h*4
+
+		srcRect := image.Rect(0, 0, w, h)
+		id, swT0, err := s.x.submitSwap(ctx, iomfb.Swap{
+			Timestamps: ts120,
+			Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+				ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
+				Width: w, Height: h, Stride: srcStride,
+				Src: srcRect, Dst: full, Opaque: true,
+			}},
+		})
+		if err == nil {
+			s.hwScaled = true
+			s.pending = pendingSwap{
+				active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
+				width: w, height: h, stride: srcStride, scaled: true,
+			}
+			return nil
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		// Automatic fail-safe: DCP firmware rejected scaled swap; disable HW
+		// scaling and immediately present via full-panel direct parallel blit.
+		s.noHWScale = true
+		s.x.event("hw scale %dx%d->%dx%d unsupported (%v), falling back to parallel direct blit", w, h, s.size.X, s.size.Y, err)
+	}
+
+	// Fast path 2 (fallback or exact 1:1): write directly into DMA scanout
+	// buffer across all cores with zero intermediate sf.pix copy.
+	dstride := 4 * s.size.X
+	t0 := time.Now()
+	if w == s.size.X && h == s.size.Y {
+		gpu.ParallelCopyRect(b, dstride, src, srcStride, dstride, h)
+	} else if w*2 == s.size.X && h*2 == s.size.Y {
+		gpu.ParallelBlit2x(b, dstride, src, w, h, srcStride)
+	} else {
+		// Arbitrary non-2x fallback: copy/scale row-by-row via L1 staging row.
+		rowBuf := make([]byte, dstride)
+		xOff := make([]int, s.size.X)
+		for x := 0; x < s.size.X; x++ {
+			xOff[x] = ((x * w) / s.size.X) * 4
+		}
+		prevSY := -1
+		for y := 0; y < s.size.Y; y++ {
+			sy := (y * h) / s.size.Y
+			if sy != prevSY {
+				prevSY = sy
+				srow := src[sy*srcStride:]
+				for x, si := range xOff {
+					rowBuf[x*4+0] = srow[si+0]
+					rowBuf[x*4+1] = srow[si+1]
+					rowBuf[x*4+2] = srow[si+2]
+					rowBuf[x*4+3] = 0xff
+				}
+			}
+			copy(b[y*dstride:(y+1)*dstride], rowBuf)
+		}
+	}
+	s.copyT, s.copyB = time.Since(t0), 4*s.size.X*s.size.Y
+
+	id, swT0, err := s.x.submitSwap(ctx, iomfb.Swap{
+		Timestamps: ts120,
+		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+			ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
+			Width: s.size.X, Height: s.size.Y, Stride: dstride,
+			Src: full, Dst: full, Opaque: true,
+		}},
+	})
+	if err != nil {
+		return err
+	}
+	s.hwScaled = false
+	s.pending = pendingSwap{
+		active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
+		width: s.size.X, height: s.size.Y, stride: dstride, scaled: false,
+	}
 	return nil
 }
 
@@ -204,16 +398,26 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 func (s *screen) reswap(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.finishPendingLocked(ctx); err != nil {
+		return err
+	}
 	if s.front < 0 {
 		_, err := s.x.SwapBoot(ctx)
 		return err
 	}
 	full := image.Rectangle{Max: s.size}
-	_, err := s.x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-		ID: 1, IOVA: s.bufs[s.front].Bus, Format: iomfb.FormatBGRA,
-		Width: s.size.X, Height: s.size.Y, Stride: 4 * s.size.X,
-		Src: full, Dst: full, Opaque: true,
-	}}})
+	fw, fh, fstride := s.frontW, s.frontH, s.frontStride
+	if fw <= 0 || fh <= 0 || fstride <= 0 {
+		fw, fh, fstride = s.size.X, s.size.Y, 4*s.size.X
+	}
+	_, err := s.x.Swap(ctx, iomfb.Swap{
+		Timestamps: s.x.has120Hz(),
+		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+			ID: 1, IOVA: s.bufs[s.front].Bus, Format: iomfb.FormatBGRA,
+			Width: fw, Height: fh, Stride: fstride,
+			Src: image.Rect(0, 0, fw, fh), Dst: full, Opaque: true,
+		}},
+	})
 	return err
 }
 
@@ -223,6 +427,9 @@ func (s *screen) status() string {
 	on := "iBoot's framebuffer (console)"
 	if s.front >= 0 {
 		on = fmt.Sprintf("godeep buffer %d", s.front)
+		if s.hwScaled {
+			on += " (hw-scaled)"
+		}
 	}
 	return fmt.Sprintf("display %dx%d, notch %v, on screen: %s, %d frames, last swap %v, last copy %v for %d KB",
 		s.size.X, s.size.Y, s.notch, on, s.frames, s.last.Round(10*time.Microsecond), s.copyT.Round(10*time.Microsecond), s.copyB>>10)
@@ -256,3 +463,16 @@ func (f *surface) Present(ctx context.Context, r image.Rectangle) error {
 	}
 	return f.s.present(ctx, f, r)
 }
+
+// PresentScaled implements gpu.ScaledPresenter for direct hardware-scaled
+// 120 Hz async-pipelined presentation on Apple DCP.
+func (f *surface) PresentScaled(ctx context.Context, src []byte, w, h, stride int) error {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	if f.s.shown != f {
+		return nil
+	}
+	return f.s.presentScaled(ctx, f, src, w, h, stride)
+}
+
+var _ gpu.ScaledPresenter = (*surface)(nil)

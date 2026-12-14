@@ -26,6 +26,14 @@ type Surface interface {
 	Present(ctx context.Context, damage image.Rectangle) error
 }
 
+// ScaledPresenter is an optional Surface capability for presenting a smaller
+// BGRA8 render buffer directly to the display hardware (e.g. Apple DCP
+// hardware 2× Retina scaling from 1728×1117 to 3456×2234) with zero
+// intermediate panel-sized software blit and async swap pipelining.
+type ScaledPresenter interface {
+	PresentScaled(ctx context.Context, src []byte, w, h, stride int) error
+}
+
 // Display is the authority to put surfaces on screen.
 type Display interface {
 	// Size is the preferred mode: the display's size in pixels.
