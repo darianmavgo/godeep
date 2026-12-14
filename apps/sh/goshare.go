@@ -24,7 +24,7 @@ AirDrop-style local & Tailscale file sharing over GoOutside:
   goshare decline ID             decline incoming transfer
   goshare trusted                list trusted peers
   goshare untrust ID             remove a peer from trusted devices
-  goshare inbox [PATH]           show or set inbox path (e.g. GODEEPDATA:/goshare, host:/screens)
+  goshare inbox [PATH]           show or set inbox path (e.g. /Volumes/GODEEPDATA/goshare, /Volumes/host/screens)
   goshare name [NAME]            show or set this device's GoShare display name
   goshare tailscale-trust on|off auto-accept verified peers on your own Tailscale account`
 

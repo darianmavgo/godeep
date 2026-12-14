@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-146 capabilities of 83 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+147 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -458,6 +458,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
+
+## `kernel/vfs`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| macOS-style / root and /Volumes/<NAME> default volume syntax | 2026-12-14 13:01 | n/a |  | Switched default drive/volume syntax from Win11-style VOLUME:PATH to macOS-style / root and /Volumes/<NAME> (vfs.IsRootVolume, vfs.MountPoint, vfs.FormatPath, vfs.Split); ls / shows Volumes/ + system root dirs (/ram, /proc, /sys, /Documents), ls /Volumes shows all mounted drives (/Volumes/GODEEPDATA, /Volumes/host, etc.), df displays MOUNTED ON paths, sqlite/mount9p/logd/completion and shell help/usage strings all default to /Volumes/... (legacy : kept only as quiet parser fallback); 50x -race VFS tests, apps/sh tests, go vet, and GOOS=godeep arm64 build pass |
 
 ## `kernel/wm`
 

@@ -94,8 +94,8 @@ func TestMvdanNavigation(t *testing.T) {
 	if got := run("pwd"); got != "/" {
 		t.Fatalf("pwd after cd / = %q, want /", got)
 	}
-	if got := run("ls -la"); !strings.Contains(got, "Volumes/") || !strings.Contains(got, "GODEEPDATA/") || !strings.Contains(got, "ram/") {
-		t.Fatalf("ls / = %q, want Volumes/, GODEEPDATA/, and ram/", got)
+	if got := run("ls -la"); !strings.Contains(got, "Volumes/") || !strings.Contains(got, "ram/") || strings.Contains(got, "GODEEPDATA/") {
+		t.Fatalf("ls / = %q, want macOS root with Volumes/ and ram/ (and drives under /Volumes/)", got)
 	}
 	run("cd ram")
 	if got := run("pwd"); got != "/ram" {

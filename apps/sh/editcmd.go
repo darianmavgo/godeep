@@ -15,14 +15,14 @@ import (
 )
 
 func init() {
-	builtins["edit"] = builtin{"edit VOLUME:PATH: full-screen editor (^S save, ^Q quit, ^K/^U cut/paste lines, ^F find, ^G go to line)", editCmd}
+	builtins["edit"] = builtin{"edit PATH: full-screen editor (^S save, ^Q quit, ^K/^U cut/paste lines, ^F find, ^G go to line)", editCmd}
 }
 
 // editCmd runs apps/edit on the terminal: raw input, ANSI output
 // (understood by serial and SSH terminals and the framebuffer console).
 func editCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: edit VOLUME:PATH")
+		return errors.New("usage: edit PATH (e.g. edit /ram/notes.txt)")
 	}
 	if env.TTY == nil || env.In != nil || env.Out != nil {
 		return errors.New("edit needs the terminal (not a pipe or redirection)")

@@ -1,5 +1,6 @@
 // Package vfs is the file namespace a Proc is given: named volumes, each an
-// io/fs.FS, addressed as "VOLUME:PATH" (shell) or "/VOLUME/PATH" (SFTP).
+// io/fs.FS, addressed with macOS-style root and volume paths ("/ram/notes.txt",
+// "/Volumes/GODEEPDATA/godeep/godeep.db", "/proc", "/sys").
 //
 // A namespace is a value passed to whoever may use it (sh.Env, sshd), not a
 // global. Its volumes are those mounted into it (the RAM filesystem "ram")
@@ -377,14 +378,69 @@ func (n *NS) Names(ctx context.Context) []string {
 	return out
 }
 
-// Split turns "nvme0p2:/docs" into the volume and an io/fs path ("docs";
-// "." for the root).
-func Split(arg string) (vol, path string, err error) {
-	vol, path, ok := strings.Cut(arg, ":")
-	if !ok || vol == "" {
-		return "", "", fmt.Errorf("%q: expected VOLUME:PATH, e.g. ram:/hello.wasm or nvme0p1:/docs", arg)
+// IsRootVolume reports whether name is a root-level system/user directory
+// mounted directly at /<name> (like macOS /Applications, /Documents, /Users)
+// rather than an external/disk drive mounted under /Volumes/<name>.
+func IsRootVolume(name string) bool {
+	switch name {
+	case "ram", "proc", "sys", "tmp", "etc",
+		"Applications", "Desktop", "Documents", "Downloads", "Library", "Users":
+		return true
 	}
-	return vol, Clean(path), nil
+	return false
+}
+
+// MountPoint returns the canonical macOS-style mount path for vol:
+// "/<vol>" for root-level system/user directories (ram, proc, sys, Documents)
+// and "/Volumes/<vol>" for mounted drives/partitions/shares (GODEEPDATA, host, nvme0p2).
+func MountPoint(vol string) string {
+	vol = strings.Trim(vol, "/")
+	if vol == "" {
+		return "/"
+	}
+	if IsRootVolume(vol) {
+		return "/" + vol
+	}
+	return "/Volumes/" + vol
+}
+
+// FormatPath formats vol and rel as a canonical macOS-style path
+// (e.g. "/Volumes/GODEEPDATA/godeep/godeep.db" or "/ram/notes.txt").
+func FormatPath(vol, rel string) string {
+	mp := MountPoint(vol)
+	c := Clean(rel)
+	if c == "." {
+		return mp
+	}
+	if mp == "/" {
+		return "/" + c
+	}
+	return mp + "/" + c
+}
+
+// Split parses a macOS-style VFS path ("/Volumes/GODEEPDATA/godeep/log.txt" or
+// "/ram/notes.txt") into its volume name and io/fs path ("godeep/log.txt"; "."
+// for the volume root). Legacy "VOLUME:PATH" strings are still accepted as a
+// compatibility fallback.
+func Split(arg string) (vol, path string, err error) {
+	if strings.HasPrefix(arg, "/") {
+		trimmed := strings.TrimPrefix(arg, "/")
+		if trimmed == "" || trimmed == "Volumes" || trimmed == "Volumes/" {
+			return "", "", fmt.Errorf("%q: is a directory, not a volume path (e.g. /Volumes/GODEEPDATA/godeep/log.txt or /ram/notes.txt)", arg)
+		}
+		if strings.HasPrefix(trimmed, "Volumes/") {
+			trimmed = strings.TrimPrefix(trimmed, "Volumes/")
+		}
+		vol, rest, _ := strings.Cut(trimmed, "/")
+		if vol == "" {
+			return "", "", fmt.Errorf("%q: expected path starting with /, e.g. /Volumes/GODEEPDATA/godeep/log.txt or /ram/notes.txt", arg)
+		}
+		return vol, Clean(rest), nil
+	}
+	if v, p, ok := strings.Cut(arg, ":"); ok && v != "" {
+		return v, Clean(p), nil
+	}
+	return "", "", fmt.Errorf("%q: expected path starting with /, e.g. /Volumes/GODEEPDATA/godeep/log.txt or /ram/notes.txt", arg)
 }
 
 // Clean turns a slash path ("/a/b/", "") into an io/fs path ("a/b", ".").
@@ -396,7 +452,7 @@ func Clean(p string) string {
 	return p
 }
 
-// Resolve opens VOLUME:PATH's volume.
+// Resolve opens a macOS-style path ("/Volumes/GODEEPDATA/..." or "/ram/...")'s volume.
 func (n *NS) Resolve(ctx context.Context, arg string) (Volume, string, error) {
 	vol, path, err := Split(arg)
 	if err != nil {

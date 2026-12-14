@@ -243,10 +243,24 @@ func isClosedPipeErr(err error) bool {
 		strings.Contains(msg, "pipe is being closed")
 }
 
-// resolveShellPath resolves either a VOLUME:PATH string or a POSIX path
-// (absolute like "/GODEEPDATA/godeep" or relative to env.Cwd) into a volume
-// name and an io/fs path. When the target is the virtual root "/", isRoot is
-// true.
+// isVolumesDir reports whether target resolved from cwd refers to /Volumes.
+func isVolumesDir(cwd, target string) bool {
+	t := strings.ReplaceAll(target, "\\", "/")
+	if t == "" || t == "." {
+		t = cwd
+	} else if !strings.HasPrefix(t, "/") {
+		if cwd == "" {
+			cwd = "/"
+		}
+		t = path.Join(cwd, t)
+	}
+	return path.Clean(t) == "/Volumes"
+}
+
+// resolveShellPath resolves a macOS-style path ("/Volumes/GODEEPDATA/godeep",
+// "/ram/notes.txt", or relative to env.Cwd; legacy "VOLUME:PATH" still accepted)
+// into a volume name and an io/fs path. When the target is "/" or "/Volumes",
+// isRoot is true.
 func resolveShellPath(env Env, p string) (vol, rel string, isRoot bool, err error) {
 	p = strings.ReplaceAll(p, "\\", "/")
 	if p == "~" {
@@ -352,10 +366,16 @@ func godeepReadDirHandler(env Env) interp.ReadDirHandlerFunc2 {
 			return nil, err
 		}
 		if isRoot {
+			inVolumes := isVolumesDir(hc.Dir, p)
 			names := env.FS.Names(ctx)
-			ents := make([]fs.DirEntry, 0, len(names))
+			ents := make([]fs.DirEntry, 0, len(names)+1)
+			if !inVolumes {
+				ents = append(ents, rootDirEntry{name: "Volumes"})
+			}
 			for _, n := range names {
-				ents = append(ents, rootDirEntry{name: n})
+				if inVolumes || vfs.IsRootVolume(n) {
+					ents = append(ents, rootDirEntry{name: n})
+				}
 			}
 			return ents, nil
 		}

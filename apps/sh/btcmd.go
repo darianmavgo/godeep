@@ -28,8 +28,8 @@ import (
 const legacyBonds = "godeep/bt/bonds.json"
 
 const btUsage = `usage: bt [status | ui | scan [SECONDS] | pair ADDR [NAME] | connect ADDR | disconnect ADDR |
-          forget ADDR | bonds | load [VOLUME:PATH.json] | import ADDR VOLUME:PATH | export [TARGET...]]
-  bonds are kept in GODEEPDATA:godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
+          forget ADDR | bonds | load [PATH.json] | import ADDR PATH | export [TARGET...]]
+  bonds are kept in /Volumes/GODEEPDATA/godeep/godeep.db (SQLite); load PATH.json adds a JSON bonds file
   export (godeep-hosted on Linux, with sudo): every BlueZ bond into GODEEPDATA and MACDATA (the Mac's), or TARGET
   scan lists LE and BR/EDR (classic) devices; pair one it found (classic ones by the last scan)
   ui opens the Bluetooth devices & pairing window on the desktop`
@@ -198,7 +198,7 @@ func btCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		return nil
 	case "import":
 		if len(args) != 3 {
-			return errors.New("usage: bt import ADDR VOLUME:PATH (a BlueZ /var/lib/bluetooth/ADAPTER/ADDR/info file)")
+			return errors.New("usage: bt import ADDR PATH (a BlueZ /var/lib/bluetooth/ADAPTER/ADDR/info file)")
 		}
 		a, err := addrArg()
 		if err != nil {

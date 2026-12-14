@@ -29,7 +29,7 @@ func aiToolDefs() []ai.ToolDef {
 	return []ai.ToolDef{
 		{
 			Name:        "read_file",
-			Description: "Read a text file from a godeep VFS path (e.g. GODEEPDATA:/godeep/log.txt, ram:/notes.txt, or /ram/notes.txt) with line numbers.",
+			Description: "Read a text file from a godeep VFS path (e.g. /Volumes/GODEEPDATA/godeep/log.txt or /ram/notes.txt) with line numbers.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -42,7 +42,7 @@ func aiToolDefs() []ai.ToolDef {
 		},
 		{
 			Name:        "write_file",
-			Description: "Write or overwrite a file on a writable godeep volume (ram:, GODEEPDATA:, host:, etc.), creating parent directories if needed.",
+			Description: "Write or overwrite a file on a writable godeep volume (/ram, /Volumes/GODEEPDATA, /Volumes/host, etc.), creating parent directories if needed.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -160,7 +160,7 @@ func aiSystemPrompt(ctx context.Context, env Env, provider ai.Provider) string {
 		"You are %s running natively inside the GoDeep OS shell (%s/%s).\n"+
 			"Current directory: %s\n"+
 			"Mounted VFS volumes: %s\n"+
-			"Paths use VOLUME:PATH (e.g. ram:/tmp.txt, GODEEPDATA:/godeep/log.txt) or POSIX /VOLUME/PATH.\n"+
+			"Paths use macOS-style root and volume syntax: /ram/tmp.txt, /Volumes/GODEEPDATA/godeep/log.txt, /Volumes/host/...\n"+
 			"Use read_file, list_dir, search_files, write_file, edit_file, and run_shell when inspecting or changing the system. Keep replies concise and accurate to observed output.",
 		ai.DisplayName(provider), runtime.GOOS, runtime.GOARCH, cwd, volLine,
 	)

@@ -117,7 +117,7 @@ func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label strin
 				}
 				fs.Mount(label, v)
 				if log != nil {
-					log.Printf("vfs: mounted %s on %s:/", volName, label)
+					log.Printf("vfs: mounted %s on %s", volName, vfs.MountPoint(label))
 				}
 				return true
 			}

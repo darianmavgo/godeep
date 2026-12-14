@@ -15,11 +15,11 @@ import (
 
 func init() {
 	builtins["adt"] = builtin{
-		usage: "adt [-v] [-f VOLUME:PATH] [NODE_PATH]: list the Apple/boot device tree (or a binary ADT/DTB file); -v shows all properties",
+		usage: "adt [-v] [-f PATH] [NODE_PATH]: list the Apple/boot device tree (or a binary ADT/DTB file); -v shows all properties",
 		run:   devtreeCmd,
 	}
 	builtins["devtree"] = builtin{
-		usage: "devtree [-v] [-f VOLUME:PATH] [NODE_PATH]: list the boot device tree (or a binary ADT/DTB file); -v shows all properties",
+		usage: "devtree [-v] [-f PATH] [NODE_PATH]: list the boot device tree (or a binary ADT/DTB file); -v shows all properties",
 		run:   devtreeCmd,
 	}
 }
@@ -35,20 +35,20 @@ func devtreeCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 			verbose = true
 		case "-f", "-adt":
 			if i+1 >= len(args) {
-				return errors.New("usage: adt [-v] [-f VOLUME:PATH] [NODE_PATH]")
+				return errors.New("usage: adt [-v] [-f PATH] [NODE_PATH]")
 			}
 			i++
 			filePath = args[i]
 		default:
 			if strings.HasPrefix(a, "-") {
-				return fmt.Errorf("unknown flag %q (usage: adt [-v] [-f VOLUME:PATH] [NODE_PATH])", a)
+				return fmt.Errorf("unknown flag %q (usage: adt [-v] [-f PATH] [NODE_PATH])", a)
 			}
 			if filePath == "" && strings.Contains(a, ":") && !strings.HasPrefix(a, "/") {
 				filePath = a
 			} else if nodePath == "" {
 				nodePath = a
 			} else {
-				return errors.New("usage: adt [-v] [-f VOLUME:PATH] [NODE_PATH]")
+				return errors.New("usage: adt [-v] [-f PATH] [NODE_PATH]")
 			}
 		}
 	}
@@ -82,7 +82,7 @@ func devtreeCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 	}
 
 	if env.DeviceTree == nil {
-		return errors.New("no device tree on this board (pass -f VOLUME:PATH to inspect a binary ADT or DTB file)")
+		return errors.New("no device tree on this board (pass -f PATH to inspect a binary ADT or DTB file)")
 	}
 	return printFDT(env, env.DeviceTree, nodePath, verbose)
 }

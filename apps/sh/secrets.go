@@ -89,7 +89,7 @@ func lookupSecret(ctx context.Context, env Env, name string) string {
 
 func init() {
 	builtins["secrets"] = builtin{
-		"secrets [set NAME [VALUE] | get NAME | rm NAME | import [VOLUME:PATH]]: API keys and tokens in godeep.db, by environment variable name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY); with no arguments, which are set and where to get the others",
+		"secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH]]: API keys and tokens in godeep.db, by environment variable name (ANTHROPIC_API_KEY, XAI_API_KEY, GEMINI_API_KEY); with no arguments, which are set and where to get the others",
 		secretsCmd,
 	}
 }
@@ -143,7 +143,7 @@ func secretsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 			got, source = parseDotenv(raw), args[1]
 		} else {
 			if got, source = hostSecrets(); got == nil {
-				return errors.New("secrets import: give a file of NAME=VALUE lines (VOLUME:PATH); only a hosted godeep reads its host's environment")
+				return errors.New("secrets import: give a file of NAME=VALUE lines (e.g. /Volumes/GODEEPDATA/secrets.env); only a hosted godeep reads its host's environment")
 			}
 		}
 		if len(got) == 0 {
@@ -157,7 +157,7 @@ func secretsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error
 		}
 		return nil
 	}
-	return errors.New("usage: secrets [set NAME [VALUE] | get NAME | rm NAME | import [VOLUME:PATH]]")
+	return errors.New("usage: secrets [set NAME [VALUE] | get NAME | rm NAME | import [PATH]]")
 }
 
 func secretsList(ctx context.Context, env Env, st *settings.Store) error {

@@ -25,9 +25,9 @@ TARGET=HOST:PORT, or TAILSCALE_PEER=NAME when TARGET is unset, or -a;
 GOOUTSIDE_KEY=FILE is the ed25519 private key when the other side requires one):
   target sh CMD...                 run a shell command there
   target logs                      its kernel log
-  target shot VOLUME:PATH          save its screen (JPEG)
-  target put VOLUME:PATH VOLUME:PATH   copy a file there (local, then remote)
-  target push [VOLUME:PATH] [-reboot]  a kernel into its latest boot slot
+  target shot PATH                  save its screen (JPEG)
+  target put PATH PATH              copy a file there (local, then remote)
+  target push [PATH] [-reboot]      a kernel into its latest boot slot
                                    (default host:/bin/godeep-arm64/godeep-applem1.img)
   target reboot                    reboot it`
 
@@ -110,7 +110,7 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		return err
 	case "shot":
 		if len(args) != 1 {
-			return errors.New("usage: target shot VOLUME:PATH")
+			return errors.New("usage: target shot PATH")
 		}
 		frame, err := cl.Frame(ctx)
 		if err != nil {
@@ -125,7 +125,7 @@ func targetCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		fmt.Fprintf(out, "%s: %d bytes\n", args[0], len(frame))
 	case "put":
 		if len(args) != 2 {
-			return errors.New("usage: target put VOLUME:PATH VOLUME:PATH")
+			return errors.New("usage: target put FROM TO")
 		}
 		data, err := readShellFile(ctx, env, args[0])
 		if err != nil {
