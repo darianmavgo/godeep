@@ -181,6 +181,17 @@ func (s *hostIPCService) banquetInput(ctx context.Context, id, event, value stri
 		sharedBanquetState.mu.Unlock()
 		return "", nil
 
+	case id == "banquet_browse_dir":
+		sharedBanquetState.mu.Lock()
+		dbPath := sharedBanquetState.data.DBPath
+		sharedBanquetState.mu.Unlock()
+		dir := filepath.ToSlash(filepath.Dir(dbPath))
+		if dir == "" || dir == "." {
+			dir = "docs"
+		}
+		s.evalBanquet(ctx, dir, true)
+		return "Folder: " + dir, nil
+
 	case strings.HasPrefix(id, "banquet_cell_"):
 		parts := strings.Split(strings.TrimPrefix(id, "banquet_cell_"), "_")
 		if len(parts) == 2 {
@@ -188,6 +199,13 @@ func (s *hostIPCService) banquetInput(ctx context.Context, id, event, value stri
 			cIdx, err2 := strconv.Atoi(parts[1])
 			sharedBanquetState.mu.Lock()
 			if err1 == nil && err2 == nil && rIdx >= 0 && rIdx < len(sharedBanquetState.data.Rows) && cIdx >= 0 && cIdx < len(sharedBanquetState.data.Rows[rIdx].Cells) {
+				// If viewing a folder collection, clicking any cell opens that DB!
+				if sharedBanquetState.data.Table == "databases" && len(sharedBanquetState.data.Rows[rIdx].Cells) >= 4 {
+					targetDB := sharedBanquetState.data.Rows[rIdx].Cells[3].Full
+					sharedBanquetState.mu.Unlock()
+					s.evalBanquet(ctx, targetDB+"[0:50]", true)
+					return "Open: " + targetDB, nil
+				}
 				colName := ""
 				if cIdx < len(sharedBanquetState.data.Columns) {
 					colName = sharedBanquetState.data.Columns[cIdx].Name
@@ -315,6 +333,10 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 		var resolved string
 		resolved, err = resolveLocalDBPath(dbPath)
 		if err == nil {
+			if fi, statErr := os.Stat(resolved); statErr == nil && fi.IsDir() {
+				s.evalBanquetCollection(rawURL, dbPath, resolved, start, pushHistory)
+				return
+			}
 			uri := "file:" + filepath.ToSlash(resolved) + "?mode=ro"
 			db, err = sqlite3.Open(uri)
 			if err == nil {
@@ -536,6 +558,62 @@ func (s *hostIPCService) evalBanquet(ctx context.Context, rawURL string, pushHis
 	clauses = append(clauses, fmt.Sprintf("slice=[%d:%d]", offset, offset+limit))
 	out.ClauseInfo = strings.Join(clauses, "  ·  ")
 
+	s.commitBanquetState(rawURL, out, pushHistory)
+}
+
+func (s *hostIPCService) evalBanquetCollection(rawURL, displayDir, resolvedDir string, start time.Time, pushHistory bool) {
+	out := banquetViewData{
+		URL:    rawURL,
+		DBPath: displayDir,
+		Table:  "databases",
+		Columns: []banquetCol{
+			{Name: "name", Label: "name", ID: "banquet_col_name", Width: 220, IsPK: true},
+			{Name: "size", Label: "size", ID: "banquet_col_size", Width: 120},
+			{Name: "modified", Label: "modified", ID: "banquet_col_modified", Width: 180},
+			{Name: "path", Label: "path", ID: "banquet_col_path", Width: 280},
+		},
+	}
+	entries, err := os.ReadDir(resolvedDir)
+	if err != nil {
+		out.Error = err.Error()
+		s.commitBanquetState(rawURL, out, pushHistory)
+		return
+	}
+	rowIdx := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(e.Name()))
+		if ext != ".db" && ext != ".sqlite" && ext != ".sqlite3" {
+			continue
+		}
+		info, _ := e.Info()
+		sizeStr := ""
+		modStr := ""
+		if info != nil {
+			sizeStr = formatIntThousands(info.Size()) + " B"
+			modStr = info.ModTime().Format("2006-01-02 15:04")
+		}
+		relPath := filepath.ToSlash(filepath.Join(displayDir, e.Name()))
+		rowIdx++
+		out.Rows = append(out.Rows, banquetRow{
+			Num: rowIdx,
+			Alt: rowIdx%2 == 0,
+			Cells: []banquetCell{
+				{ID: fmt.Sprintf("banquet_cell_%d_0", rowIdx-1), Text: e.Name(), Full: e.Name(), Width: 224},
+				{ID: fmt.Sprintf("banquet_cell_%d_1", rowIdx-1), Text: sizeStr, Full: sizeStr, Width: 124, IsNum: true},
+				{ID: fmt.Sprintf("banquet_cell_%d_2", rowIdx-1), Text: modStr, Full: modStr, Width: 184},
+				{ID: fmt.Sprintf("banquet_cell_%d_3", rowIdx-1), Text: relPath, Full: relPath, Width: 284},
+			},
+		})
+	}
+	out.RowCount = len(out.Rows)
+	out.HasRows = out.RowCount > 0
+	out.Empty = out.RowCount == 0
+	out.RangeText = fmt.Sprintf("%d databases", out.RowCount)
+	out.Elapsed = fmt.Sprintf("%d µs", time.Since(start).Microseconds())
+	out.ClauseInfo = "collection=" + displayDir + "  ·  click any row to open"
 	s.commitBanquetState(rawURL, out, pushHistory)
 }
 

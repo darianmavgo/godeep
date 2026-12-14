@@ -28,7 +28,8 @@
     </StackPanel>
   </Border>{{if .IsBanquet}}
   <DockPanel x:Name="content" Margin="16,12,16,12">
-    <WrapPanel DockPanel.Dock="Top" x:Name="banquet_tables" Margin="0,0,0,10">{{range .Banquet.Tables}}
+    <WrapPanel DockPanel.Dock="Top" x:Name="banquet_tables" Margin="0,0,0,10">
+      <Button x:Name="banquet_browse_dir" Content="📁 Folder" Margin="0,0,8,6" Padding="10,4" Background="#21262D" Foreground="#8B949E" BorderBrush="#30363D"/>{{range .Banquet.Tables}}
       <Button x:Name="{{.ID}}" Content="{{.Name}}" Margin="0,0,6,6" Padding="10,4" Background="{{if .Active}}#1F6FEB{{else}}#21262D{{end}}" Foreground="{{if .Active}}#FFFFFF{{else}}#C9D1D9{{end}}" BorderBrush="{{if .Active}}#388BFD{{else}}#30363D{{end}}"/>{{end}}
     </WrapPanel>{{if .Banquet.Error}}
     <Border DockPanel.Dock="Top" Background="#2D1519" BorderBrush="#F85149" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
@@ -51,9 +52,30 @@
       </DockPanel>
     </Border>{{end}}
     <Border Background="#161922" BorderBrush="#262B38" BorderThickness="1" CornerRadius="6">
-      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-        <StackPanel x:Name="banquet_grid">
-          <Border Background="#1E2430" BorderBrush="#262B38" BorderThickness="0,0,0,1" Padding="8,6">
+      <Border.Resources>
+        <Style x:Key="CellBtn" TargetType="Button">
+          <Setter Property="Background" Value="Transparent"/>
+          <Setter Property="BorderThickness" Value="0"/>
+          <Setter Property="Padding" Value="6,2"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                  <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Bd" Property="Background" Value="#1F2937"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Border.Resources>
+      <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <DockPanel x:Name="banquet_grid">
+          <Border DockPanel.Dock="Top" Background="#1E2430" BorderBrush="#262B38" BorderThickness="0,0,0,1" Padding="8,6">
             <StackPanel Orientation="Horizontal">
               <TextBlock Text="#" Width="42" Foreground="#8B949E" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>{{range .Banquet.Columns}}
               <Button x:Name="{{.ID}}" Width="{{.Width}}" HorizontalContentAlignment="Left" Padding="8,4" Margin="0,0,4,0" Background="#1E2430" Foreground="#F0F6FC" BorderBrush="#30363D" FontWeight="SemiBold" FontSize="12">
@@ -65,17 +87,21 @@
                 </StackPanel>
               </Button>{{end}}
             </StackPanel>
-          </Border>{{range .Banquet.Rows}}
-          <Border Background="{{if .Alt}}#131720{{else}}#161922{{end}}" BorderBrush="#21262D" BorderThickness="0,0,0,1" Padding="8,4">
-            <StackPanel Orientation="Horizontal">
-              <TextBlock Text="{{.Num}}" Width="42" Foreground="#6E7681" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>{{range .Cells}}
-              <Button x:Name="{{.ID}}" Width="{{.Width}}" Background="Transparent" BorderThickness="0" Padding="6,2" HorizontalContentAlignment="{{if .IsNum}}Right{{else}}Left{{end}}">
-                <TextBlock Text="{{.Text}}" FontFamily="Consolas" FontSize="12" Foreground="{{if .IsNull}}#6E7681{{else if .IsNA}}#6E7681{{else if .IsBlob}}#3FB950{{else if .IsNum}}#79C0FF{{else}}#E6EDF3{{end}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-              </Button>{{end}}
+          </Border>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>{{range .Banquet.Rows}}
+              <Border Background="{{if .Alt}}#131720{{else}}#161922{{end}}" BorderBrush="#21262D" BorderThickness="0,0,0,1" Padding="8,4">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="{{.Num}}" Width="42" Foreground="#6E7681" FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>{{range .Cells}}
+                  <Button x:Name="{{.ID}}" Style="{StaticResource CellBtn}" Width="{{.Width}}" HorizontalContentAlignment="{{if .IsNum}}Right{{else}}Left{{end}}">
+                    <TextBlock Text="{{.Text}}" FontFamily="Consolas" FontSize="12" Foreground="{{if .IsNull}}#6E7681{{else if .IsNA}}#6E7681{{else if .IsBlob}}#3FB950{{else if .IsNum}}#79C0FF{{else}}#E6EDF3{{end}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                  </Button>{{end}}
+                </StackPanel>
+              </Border>{{end}}{{if .Banquet.Empty}}
+              <TextBlock Text="No results found" Foreground="#8B949E" FontSize="13" Margin="16,20"/>{{end}}
             </StackPanel>
-          </Border>{{end}}{{if .Banquet.Empty}}
-          <TextBlock Text="No results found" Foreground="#8B949E" FontSize="13" Margin="16,20"/>{{end}}
-        </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </ScrollViewer>
     </Border>
   </DockPanel>{{else}}
