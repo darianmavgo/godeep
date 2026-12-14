@@ -2,7 +2,7 @@
 
 GoBoot is [m1n1](https://github.com/AsahiLinux/m1n1) ported to Go. m1n1 is the Asahi Linux boot loader that sits between Apple's iBoot and the OS. GoBoot runs on godeep's own `GOOS=godeep` runtime and targets one machine: this MacBook Pro (14-inch, M1 Pro, `t6000`, `J316sAP`).
 
-**Status (2026-12-11): all 8 phases are built as far as they can be without the Mac. GoBoot is not installed and has never run on the Mac.** As code, it can boot godeep (`boot=` or an embedded kernel) and chainload another stage (`chainload=`). The proxy has no USB transport yet, and the hypervisor can't run a guest yet. Everything below about running it is "not tested against the real Mac; needs install". The [status table](#status) is the one to trust.
+**Status (2026-12-13): GoBoot stage 1 and stage 2 are both confirmed native on this Mac (`loader stage1=goboot-da5a9fe stage2=goboot-da5a9fe`, zero m1n1 in the godeep boot chain).** Phases 1–5 (entry, platform init, display/logo, payload walk, SSD `chainload=` and `boot=`, kboot DTB fixups and kernel hand-off) run natively into godeep with 10/10 cores, SMP stress, Display, VFS, and SQLite passing. Remaining gaps: GPU UAT hand-off, SIO/ISP firmware regions, ATC/ACIO/PCIe tunables, DCP mode set, proxy USB CDC-ACM transport, and hypervisor guest entry. See the [status table](#status).
 
 ## Contents
 
@@ -103,7 +103,7 @@ None of these commands writes anywhere except `-o`.
 
 ## Installing
 
-> **Read this first.** GoBoot has never run on the Mac. Its first boot will be the first time anything here meets the real hardware, and some of it will need fixing there. macOS and Omarchy are not affected, and every step below can be undone from the startup picker and Omarchy (step A) or the godeep stub's recoveryOS (step B). Expect these gaps even when everything works: GoBoot doesn't hand off the GPU (UAT), the DCP's facts or the Bluetooth calibration, and doesn't apply the ATC/PCIe tunables. godeep features that rely on those need m1n1 for now. Start with step A: its undo is one command from Omarchy.
+> **Read this first.** Both steps A and B have been confirmed native on this Mac (2026-12-13). macOS and Omarchy are not affected, and every step below can be undone from the startup picker and Omarchy (step A) or the godeep stub's recoveryOS (step B). Known gaps: GoBoot doesn't yet hand off the GPU (UAT), SIO/ISP firmware regions, or ATC/ACIO/PCIe tunables, so godeep features that rely on those need m1n1 for now. Start with step A: its undo is one command from Omarchy.
 
 Ground rules, for both steps:
 
@@ -205,15 +205,15 @@ The client works with m1n1's proxy today, since the wire format is the same. **G
 
 ## Status
 
-Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progress ls goboot`). Nothing has run on the Mac.
+Each phase is one dev cycle with its own row in `docs/progress.db` (`godev progress ls goboot`). Phases 1–5 and both stage 1 (`chainload=`) and stage 2 (`boot=`) are confirmed native on this Mac (2026-12-13).
 
 | phase | what | state |
 |---|---|---|
-| 1 | entry, boot_args, ADT, EL2/VHE, MMU, console on iBoot's framebuffer, image format, `make goboot`, `goboot info/wrap/rebase` | **built** (bare-metal build passes; host tests: `pkg/goboot/{bootargs,image,machine}`, `tools/goboot`, 50× under the race detector, with fuzzing). Not tested against the real Mac; needs install |
-| 2 | chickens (Icestorm/Firestorm), MCC carveouts and cache, PMGR, cpufreq, WDT, SMP (secondaries in m1n1-layout spin tables) | **built** (host tests for the tables and chicken values; register code bare-metal only). SPRR/GXF moved to phase 7; tunables go with their users in phases 3–5 |
-| 3 | display: m1n1's policy, logo payload | **built**: policy (keep iBoot's panel, or report why m1n1 would set a mode) and logo drawing; the DCP mode set is not ported, so GoBoot keeps iBoot's framebuffer in those cases |
-| 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **built**: payload walk (host-tested and fuzzed), `chainload=` end to end (SSD read through godeep's ANS driver, m1n1's layout, jump), `boot=` loads the kernel, tree and initramfs and hands them to kboot. No proxy fallback: the proxy has no transport (phase 6). Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot: later |
-| 5 | kboot: DTB fixups from the ADT, hand-off to godeep | **built**: fixups host-tested on the real j316s tree; hand-off (cpufreq, secondaries into spin tables, SLC on, kernel + tree + initramfs above iBoot's data, MMU off, x0 = tree). GPU, DCP hand-off facts, ATC/PCIe tunables and Bluetooth calibration are not ported, so godeep's GPU and Bluetooth need m1n1 for now |
+| 1 | entry, boot_args, ADT, EL2/VHE, MMU, console on iBoot's framebuffer, image format, `make goboot`, `goboot info/wrap/rebase` | **confirmed native** (2026-12-11 `IMG_2464`, 2026-12-13 stage 1 + stage 2 boots): EL2/VHE entry, page tables, 3456×2234 xnufb console, `boot_args` v2 + ADT decoded, raw image booted from iBoot (`kmutil --raw --entry-point 2048`) and via `chainload=` |
+| 2 | chickens (Icestorm/Firestorm), MCC carveouts and cache, PMGR, cpufreq, WDT, SMP (secondaries in m1n1-layout spin tables) | **confirmed native** (2026-12-13 `IMG_2478.JPG`): 13 chicken/init edits, 3 MCC TZ carveouts unmapped, 4 MCC instances + SLC on, WDT off, PMGR 355 devices, cpufreq default p-states, all 9 secondaries in spin tables. SPRR/GXF moved to phase 7 |
+| 3 | display: m1n1's policy, logo payload | **confirmed native** (2026-12-13 `IMG_2478.JPG`): panel already initialized 3456×2234 and 256×256 GoBoot payload logo drawn top-right; DCP mode set still not ported |
+| 4 | payload walk, `chainload=` and `boot=` (ANS, SART, NVMe, GPT, FAT), proxy fallback | **confirmed native** (2026-12-13 `IMG_2478.JPG`, `log.prev.txt`, `log.txt`): payload walk, `chainload=` (stage 1 → stage 2 `goboot-da5a9fe` via ANS SSD + clean ASC/PMGR teardown), and `boot=` (ANS/GPT/FAT32 read of `Image.gz` + `board.dtb`, chunked unpack). No proxy fallback yet (phase 6 USB transport). Dumping boot_args/ADT to GODEEPDATA needs FAT writes from GoBoot |
+| 5 | kboot: DTB fixups from the ADT, hand-off to godeep | **confirmed native** (2026-12-13 `log.txt`): DTB fixups (including BT calibration from ADT and skipping empty placeholders) and hand-off to godeep with 10/10 cores, SMP stress, Display, VFS, and SQLite passing. GPU UAT hand-off, SIO/ISP firmware regions, and ATC/ACIO/PCIe tunables are not ported yet |
 | 6 | proxy (UART, USB CDC-ACM) and the Go client | **built: protocol, server, client**. `pkg/goboot/proxy` matches the Python proxyclient's framing byte for byte (host-tested, real client and server over loopback); GoBoot answers register, memory, boot_args, base, chip ID, delay and reboot calls; `godeep goboot proxy` is the client. **Not reachable on the Mac yet**: the USB CDC-ACM gadget isn't ported and this Mac has no exposed UART |
 | 7 | hypervisor | **core built, can't run a guest yet**: `pkg/goboot/hv` has stage-2 tables in m1n1's 16 KB layout with its software entries (trace, hook, proxy hook), data-abort decoding and emulation of the MMIO load/store forms, and MMIO trace events; all host-tested (instruction vectors from llvm-mc). Not built: the EL2 guest entry/exit and lower-EL vectors in `board/goboot` (they share the vector table with godeep's runtime and can only be checked on the Mac), timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, and the host side of `run-guest` |
 | 8 | docs finished, links | **done**: this README, [`PORTING.md`](PORTING.md) (state of every m1n1 file), links from `docs/os/Layout.md`, `docs/mac/NativeMac.md`, `docs/mac/DevStation.md`, `docs/mac/TargetMyMac.md` |
