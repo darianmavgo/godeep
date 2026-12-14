@@ -140,6 +140,25 @@ func TestReadChunked(t *testing.T) {
 	}
 }
 
+func TestWalkZboot(t *testing.T) {
+	raw := kernel("linux-zboot-body", 0x100000)
+	z := gz(t, raw)
+	hdr := make([]byte, 0x40)
+	copy(hdr[0:], "MZ")
+	copy(hdr[4:], "zimg")
+	binary.LittleEndian.PutUint32(hdr[8:], uint32(len(hdr)))
+	binary.LittleEndian.PutUint32(hdr[12:], uint32(len(z)))
+	copy(hdr[0x18:], "gzip")
+	img := append(hdr, z...)
+	s, err := Walk(img)
+	if err != nil {
+		t.Fatalf("Walk zboot: %v", err)
+	}
+	if !bytes.Equal(s.Kernel, raw) {
+		t.Fatalf("zboot unpacked kernel mismatch: got %d want %d", len(s.Kernel), len(raw))
+	}
+}
+
 // A real boot.bin (GOBOOT_BOOTBIN, e.g. a copy of BOOTGODEEP1:m1n1/boot.bin):
 // the payloads after its m1n1 or GoBoot image must walk to an end.
 func TestRealBootBin(t *testing.T) {

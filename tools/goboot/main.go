@@ -47,6 +47,8 @@ func Main() {
 		err = runRebase(args)
 	case "proxy":
 		err = runProxy(args)
+	case "menu":
+		err = runMenu(args)
 	default:
 		usage()
 	}
@@ -62,6 +64,7 @@ func usage() {
   godeep goboot pack -goboot goboot.bin [-logo FILE] [-dtb FILE] [-bootargs ARGS] (-boot SPEC | -kernel IMAGE) -o OUT
   godeep goboot info [-short] FILE
   godeep goboot rebase -goboot goboot.bin -o OUT BOOT.BIN
+  godeep goboot menu [-o /mnt/godeepdata/goboot/goboot.conf] [-default godeep|omarchy] [-timeout 5]
   godeep goboot proxy [-dev TTY | -tcp HOST:PORT] nop|chipid|bootargs|base|read32 A|write32 A V|dump A N FILE|load A FILE`)
 	os.Exit(2)
 }

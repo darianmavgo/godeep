@@ -119,4 +119,5 @@ func (f *Facts) FromADT(root *adt.Node) {
 		f.BTCal = append([]byte(nil), cal...)
 	}
 	f.apcieFromADT(root)
+	f.linuxFromADT(root)
 }

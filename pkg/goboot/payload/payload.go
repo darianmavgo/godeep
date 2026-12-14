@@ -19,6 +19,7 @@ import (
 var (
 	gzMagic        = []byte{0x1f, 0x8b}
 	xzMagic        = []byte{0xfd, '7', 'z', 'X', 'Z', 0}
+	zimgMagic      = []byte("zimg") // Linux EFI zboot at offset 4 (MZ at 0)
 	fdtMagic       = []byte{0xd0, 0x0d, 0xfe, 0xed}
 	kernelMagic    = []byte{'A', 'R', 'M', 0x64} // at 0x38
 	cpioMagic      = []byte("07070")
@@ -98,6 +99,8 @@ func (s *Set) one(b []byte, top bool) (int, error) {
 		return s.gunzip(b)
 	case at(0, xzMagic):
 		return 0, errors.New("payload: xz payloads aren't supported by GoBoot yet (use gzip: m1n1boot writes gzip)")
+	case at(0, []byte{'M', 'Z'}) && at(4, zimgMagic):
+		return s.zboot(b)
 	case at(0, fdtMagic):
 		if len(b) < 8 {
 			return 0, errors.New("payload: short device tree")
@@ -180,6 +183,24 @@ func (s *Set) gunzip(b []byte) (int, error) {
 		return 0, err
 	}
 	return used, nil
+}
+
+// zboot unpacks a Linux EFI zboot ("zimg") ARM64 kernel container.
+func (s *Set) zboot(b []byte) (int, error) {
+	if len(b) < 0x38 {
+		return 0, errors.New("payload: short EFI zboot header")
+	}
+	off := int(binary.LittleEndian.Uint32(b[8:]))
+	size := int(binary.LittleEndian.Uint32(b[12:]))
+	comp := strings.TrimRight(string(b[0x18:0x38]), "\x00")
+	if off < 0x38 || size <= 0 || off+size > len(b) {
+		return 0, fmt.Errorf("payload: EFI zboot payload %#x+%#x out of bounds (%#x)", off, size, len(b))
+	}
+	s.note("zboot: %s payload %d bytes at %#x", comp, size, off)
+	if _, err := s.walk(b[off:off+size], false); err != nil {
+		return 0, err
+	}
+	return len(b), nil
 }
 
 // readChunked reads r up to limit bytes without io.ReadAll's repeated

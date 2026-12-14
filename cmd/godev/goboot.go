@@ -45,6 +45,10 @@ func init() {
 		return r.Go(nil, "run", "./cmd/godeep", "goboot", "wrap", "-link", gobootImageBase, "-o", "bin/goboot/goboot.bin", "bin/goboot/goboot.img")
 	})
 
+	add("goboot-menu", "write GODEEPDATA:/goboot/goboot.conf with GoDeep + direct Omarchy Linux entries (zero U-Boot/GRUB)", func(r *Run, _ []string) error {
+		return r.Go(nil, "run", "./cmd/godeep", "goboot", "menu")
+	})
+
 	add("goboot-ref", "bin/ref/m1n1 and bin/ref/m1n1-aurora: the m1n1 sources GoBoot is ported from (gitignored, never vendored)", func(r *Run, _ []string) error {
 		for _, ref := range gobootRefs {
 			dir := r.Path(filepath.Join("bin/ref", ref.dir))

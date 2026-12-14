@@ -10,6 +10,7 @@ import (
 	"godeep/board/goboot"
 	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/chainload"
+	"godeep/pkg/goboot/menu"
 	"godeep/pkg/goboot/payload"
 )
 
@@ -110,8 +111,9 @@ func chainloadNext(pl *platform, base uint64, set *payload.Set) error {
 	return nil
 }
 
-// bootFromDisk loads boot='s kernel, device tree and initramfs (aurora's
-// boot_storage_load) and boots them.
+// bootFromDisk loads boot='s kernel, device tree and initramfs (or, when
+// goboot/goboot.conf is present on the boot partition, shows the interactive
+// multi-OS boot menu supporting GoDeep + Linux/Omarchy on FAT32 or ext4).
 func bootFromDisk(pl *platform, set *payload.Set) error {
 	spec, err := payload.ParseBoot(set.Boot)
 	if err != nil {
@@ -121,15 +123,54 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	if err != nil {
 		return fmt.Errorf("SSD: %v", err)
 	}
-	k, err := d.ReadFile(spec.PartUUID, spec.Image)
+
+	// Default entry from boot= payload.
+	chosen := append([]payload.Var(nil), set.Chosen...)
+	targetPart := spec.PartUUID
+	targetKernel := spec.Image
+	targetDTB := spec.DTB
+	targetInitrd := spec.Initrd
+
+	// If goboot/goboot.conf exists on the boot partition, show the interactive
+	// boot menu (and append any freedesktop BLS entries found on the SSD).
+	if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
+		cfg, perr := menu.Parse(rawCfg)
+		if perr != nil {
+			say("menu: goboot/goboot.conf: %v (falling back to boot=)\n", perr)
+		} else {
+			seenID := map[string]bool{}
+			for _, e := range cfg.Entries {
+				seenID[e.ID] = true
+			}
+			for _, bls := range d.DiscoverBLS() {
+				if !seenID[bls.ID] {
+					cfg.Entries = append(cfg.Entries, bls)
+					seenID[bls.ID] = true
+				}
+			}
+			if len(cfg.Entries) > 0 {
+				sel := runBootMenu(cfg)
+				say("menu: booting %q (%s on %s)\n", sel.Title, sel.Kernel, sel.Part)
+				targetPart = sel.Part
+				targetKernel = sel.Kernel
+				targetDTB = sel.DTB
+				targetInitrd = sel.Initrd
+				if sel.Args != "" {
+					chosen = setChosenVar(chosen, "chosen.bootargs", sel.Args)
+				}
+			}
+		}
+	}
+
+	k, err := d.ReadFile(targetPart, targetKernel)
 	var dtbBytes, initrd []byte
 	dtbLabel := "built-in:" + pl.compat()
-	if err == nil && spec.DTB != "" {
-		if b, derr := d.ReadFile(spec.PartUUID, spec.DTB); derr == nil {
+	if err == nil && targetDTB != "" {
+		if b, derr := d.ReadFile(targetPart, targetDTB); derr == nil {
 			dtbBytes = b
-			dtbLabel = spec.DTB
+			dtbLabel = targetDTB
 		} else if builtin, ok := dtb.ForCompat(pl.compat()); ok {
-			say("boot: %s (%v); using built-in %s device tree\n", spec.DTB, derr, pl.compat())
+			say("boot: %s (%v); using built-in %s device tree\n", targetDTB, derr, pl.compat())
 			dtbBytes = builtin
 		} else {
 			err = derr
@@ -141,8 +182,8 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 			err = fmt.Errorf("no built-in device tree for %s", pl.compat())
 		}
 	}
-	if err == nil && spec.Initrd != "" {
-		initrd, err = d.ReadFile(spec.PartUUID, spec.Initrd)
+	if err == nil && targetInitrd != "" {
+		initrd, err = d.ReadFile(targetPart, targetInitrd)
 	}
 	d.Close() // the kernel starts the SSD's firmware itself
 	if err != nil {
@@ -152,11 +193,21 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	ks, err := payload.Walk(k)
 	k = nil // release compressed buffer once unpacked
 	if err != nil {
-		return fmt.Errorf("%s: %v", spec.Image, err)
+		return fmt.Errorf("%s: %v", targetKernel, err)
 	}
 	if ks.Kernel == nil {
-		return fmt.Errorf("%s holds no arm64 Image", spec.Image)
+		return fmt.Errorf("%s holds no arm64 Image", targetKernel)
 	}
-	say("boot: %s %d bytes (kernel %d), %s %d bytes\n", spec.Image, klen, len(ks.Kernel), dtbLabel, len(dtbBytes))
-	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, set.Chosen)
+	say("boot: %s %d bytes (kernel %d), %s %d bytes, initrd %d bytes\n", targetKernel, klen, len(ks.Kernel), dtbLabel, len(dtbBytes), len(initrd))
+	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen)
+}
+
+func setChosenVar(vars []payload.Var, key, val string) []payload.Var {
+	for i := range vars {
+		if vars[i].Key == key {
+			vars[i].Value = val
+			return vars
+		}
+	}
+	return append(vars, payload.Var{Key: key, Value: val})
 }

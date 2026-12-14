@@ -7,16 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"sort"
 	"strings"
 	"time"
 
 	"godeep/board/goboot"
 	"godeep/drivers/apple/ans"
+	"godeep/fs/ext4"
 	"godeep/fs/fat"
 	"godeep/kernel/block"
 	"godeep/kernel/dev"
 	"godeep/kernel/mmio"
 	"godeep/kernel/proc"
+	"godeep/pkg/goboot/menu"
 	"godeep/pkg/goboot/storage"
 )
 
@@ -62,20 +65,88 @@ func openDisk(pl *platform) (*disk, error) {
 	return d, nil
 }
 
-// ReadFile reads path from the FAT partition with GPT unique GUID uuid
-// (m1n1's rust load_image).
-func (d *disk) ReadFile(uuid, path string) ([]byte, error) {
+// openPartFS probes and mounts a FAT12/16/32 or ext2/3/4 partition read-only.
+func openPartFS(p *block.Partition) (fsys fs.FS, kind, label string, err error) {
+	r := block.NewReader(context.Background(), p)
+	if fat.Probe(r) {
+		f, ferr := fat.New(r)
+		if ferr != nil {
+			return nil, "", "", ferr
+		}
+		return f, f.Type(), f.Label(), nil
+	}
+	if ext4.Probe(r) {
+		f, eerr := ext4.New(r)
+		if eerr != nil {
+			return nil, "", "", eerr
+		}
+		return f, f.Type(), f.Label(), nil
+	}
+	return nil, "", "", fmt.Errorf("partition %s (%s): neither FAT nor ext2/3/4", p.UUID, p.Name)
+}
+
+// OpenFS opens a FAT or ext2/3/4 partition by GPT PARTUUID, GPT partition
+// name, or filesystem volume label (e.g. "GODEEPDATA", "OMARCHY_BOOT").
+func (d *disk) OpenFS(partID string) (fs.FS, *block.Partition, error) {
+	// Fast path: match GPT PARTUUID or GPT partition name directly.
 	for _, p := range d.parts {
-		if !strings.EqualFold(p.UUID, uuid) {
+		if strings.EqualFold(p.UUID, partID) || (p.Name != "" && strings.EqualFold(p.Name, partID)) {
+			f, _, _, err := openPartFS(p)
+			return f, p, err
+		}
+	}
+	// Fallback: match filesystem volume label across FAT/ext4 partitions.
+	for _, p := range d.parts {
+		f, _, label, err := openPartFS(p)
+		if err == nil && label != "" && strings.EqualFold(label, partID) {
+			return f, p, nil
+		}
+	}
+	return nil, nil, fmt.Errorf("no partition %q on the SSD", partID)
+}
+
+// ReadFile reads path from the FAT or ext2/3/4 partition identified by partID
+// (GPT PARTUUID, GPT name, or volume label).
+func (d *disk) ReadFile(partID, path string) ([]byte, error) {
+	f, _, err := d.OpenFS(partID)
+	if err != nil {
+		return nil, err
+	}
+	return fs.ReadFile(f, strings.TrimPrefix(path, "/"))
+}
+
+// DiscoverBLS scans FAT and ext2/3/4 partitions on the SSD for freedesktop
+// Boot Loader Specification entries under loader/entries/*.conf.
+func (d *disk) DiscoverBLS() []menu.Entry {
+	var entries []menu.Entry
+	for _, p := range d.parts {
+		f, _, _, err := openPartFS(p)
+		if err != nil {
 			continue
 		}
-		f, err := fat.New(block.NewReader(context.Background(), p))
+		des, err := fs.ReadDir(f, "loader/entries")
 		if err != nil {
-			return nil, fmt.Errorf("partition %s: %v", uuid, err)
+			continue
 		}
-		return fs.ReadFile(f, path)
+		var names []string
+		for _, de := range des {
+			if !de.IsDir() && strings.HasSuffix(de.Name(), ".conf") {
+				names = append(names, de.Name())
+			}
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			b, err := fs.ReadFile(f, "loader/entries/"+name)
+			if err != nil {
+				continue
+			}
+			id := strings.TrimSuffix(name, ".conf")
+			if e, err := menu.ParseBLS(p.UUID, id, b); err == nil {
+				entries = append(entries, e)
+			}
+		}
 	}
-	return nil, fmt.Errorf("no partition %s on the SSD", uuid)
+	return entries
 }
 
 // Close stops the driver and waits for the firmware to be shut down.
