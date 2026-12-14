@@ -658,9 +658,10 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 
 // Window is a client's window (a gpu.Surface).
 type Window struct {
-	m          *Manager
-	title      string
-	w, h       int
+	m           *Manager
+	title       string
+	titleAtomic atomic.Pointer[string]
+	w, h        int
 	pix        []byte // the client's
 	shown      []byte // the compositor's copy
 	at         image.Point
@@ -696,6 +697,7 @@ func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (
 	}
 	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
 		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1)}
+	win.titleAtomic.Store(&title)
 	err := m.do(ctx, func() {
 		win.ws = m.ws
 		if ws != 0 {
@@ -764,11 +766,24 @@ func (w *Window) CloseButton(ctx context.Context) (image.Rectangle, error) {
 	return r, err
 }
 
+// TitleNow returns the window's latest title lock-free (safe from wm.Options.Keys).
+func (w *Window) TitleNow() string {
+	if w == nil {
+		return ""
+	}
+	if p := w.titleAtomic.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
 // SetTitle changes the title bar's text.
 func (w *Window) SetTitle(ctx context.Context, title string) error {
 	return w.m.do(ctx, func() {
 		if w.title != title && !w.closed {
 			w.title = title
+			t := title
+			w.titleAtomic.Store(&t)
 			w.m.damage = w.m.damage.Union(w.titleBar())
 			if w == w.m.focus {
 				w.m.damageBar()

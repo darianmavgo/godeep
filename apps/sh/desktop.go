@@ -15,6 +15,7 @@ import (
 
 	"gioui.org/widget/material"
 
+	"godeep/apps/keybind"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -146,6 +147,8 @@ type desktop struct {
 	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
 	sheet  *style.Sheet              // the style sheet the styles come from
 	assets deskAssets                // its wallpaper and terminal font, from godeep.db
+	kb     atomic.Pointer[keybind.Profile]
+	kbTok  settings.ChangeToken
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
@@ -484,6 +487,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	theme := st.theme
 	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
 	dk.style.Store(st)
+	dk.refreshKeybindings(ctx)
 	actions := make(chan desktopAction, 32)
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
@@ -571,6 +575,21 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					}
 				}
 				return false
+			}
+			// Apply active keybinding profile from godeep.db (keybind app) before
+			// falling back to GoDeep's built-in defaults.
+			if prof := dk.kb.Load(); prof != nil {
+				wctx := dk.windowContext(dk.m.FocusedNow())
+				if m, ok := prof.Lookup(e, wctx); ok {
+					if m.HasSend {
+						// Let non-terminal GUI apps (GoFar, Doc, etc.) receive the shortcut directly.
+						return wctx.IsTerminal
+					}
+					if e.Kind == input.KeyDown {
+						dispatchKeybindAction(act, m.Action)
+					}
+					return true
+				}
 			}
 			// Let Gio/GUI apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
 			// (Super+Shift+A stays the desktop's: Grok.)
@@ -739,6 +758,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		tk := time.NewTicker(time.Second)
 		defer tk.Stop()
 		sample := func() {
+			dk.refreshKeybindings(pctx)
 			tray.ensureBTStore(pctx, env)
 			tray.sample(env)
 			_ = dk.m.RedrawBar(pctx)
@@ -877,7 +897,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					_ = dk.m.ClearOverlay(ctx)
 				} else {
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, "GoDeep + macOS Keybindings (Super+K)", omarchyCheatSheet)
+					_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
 				}
 			case "menu":
 				quitting.Store(false)
@@ -979,7 +999,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 							}
 						case strings.Contains(line, "keybindings cheat sheet"):
 							overlayKind = "help"
-							_ = dk.m.SetOverlay(ctx, "GoDeep + macOS Keybindings (Super+K)", omarchyCheatSheet)
+							_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
 						case strings.Contains(line, "Quit Desktop"):
 							return nil
 						case strings.Contains(line, "Restart...") || strings.Contains(line, "Shut Down..."):
@@ -1151,6 +1171,7 @@ var menuApps = []deskApp{
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
 	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
+	{"Keybind", "Keybinding profiles: macOS, Omarchy, GoDeep (keybind)", inTerminal("keybind")},
 	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
 	{"top", "Processes and memory (top)", inTerminal("top")},

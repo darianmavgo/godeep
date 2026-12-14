@@ -23,6 +23,8 @@
 //	gofar's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
 //	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
 //	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
+//	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, godeep, …); apps/keybind
+//	active keybind profile   keybind.active      keybind_active    key current: active profile and target scope
 //	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
 //	fonts (terminal fonts)   fonts table         fonts_usage       s.Fonts("omarchy-tokyo-night").Get/Put/List
 //	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
@@ -114,6 +116,8 @@ const (
 	PathsConfig     = "fs.paths"         // standard virtual root paths (Home -> /, Documents -> GODEEPDATA:/Documents)
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle    = "desktop.style"    // key current: the style name the desktop uses when not given -s
+	KeybindProfiles = "keybind.profiles" // key: profile name (macos, omarchy, godeep, …); value: JSON keybind.Profile
+	KeybindActive   = "keybind.active"   // key current: active keybinding profile & scope (apps/keybind)
 	pkgPrefix       = "pkg."             // pkg.<import path>: a package's own data (ForPackage)
 )
 
@@ -680,6 +684,24 @@ var migrations = []string{
 			updated, target
 		FROM settings_all
 		WHERE ns = 'grok';`,
+	// keybind_profiles & keybind_active: keybinding profiles and active choice (apps/keybind).
+	`DROP VIEW IF EXISTS keybind_profiles;
+	CREATE VIEW keybind_profiles AS
+		SELECT key AS name,
+			json_extract(value, '$.description') AS description,
+			coalesce(json_array_length(value, '$.bindings'), 0) AS bindings,
+			coalesce(json_array_length(value, '$.unbinds'), 0) AS unbinds,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'keybind.profiles';
+	DROP VIEW IF EXISTS keybind_active;
+	CREATE VIEW keybind_active AS
+		SELECT key,
+			json_extract(value, '$.profile') AS profile,
+			json_extract(value, '$.target') AS apply_target,
+			updated, target
+		FROM settings_all
+		WHERE ns = 'keybind.active';`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
