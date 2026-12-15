@@ -1215,6 +1215,10 @@ func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState
 // trayClick runs a line of a tray menu. close means the menu should go
 // away. A label line does nothing.
 func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) {
+	if name, ok := strings.CutPrefix(trayAction(id, line), "output:"); ok {
+		session.setOutput(name)
+		return false
+	}
 	switch trayAction(id, line) {
 	case "":
 		return false

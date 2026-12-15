@@ -180,6 +180,24 @@ func TestTrayMenus(t *testing.T) {
 	if trayAction(wm.PillVolume, "Louder") != "vol-up" || trayAction(wm.PillVolume, "Volume\t40%") != "" {
 		t.Fatal("volume actions")
 	}
+	s.Outputs = []string{"Speakers", "Jabra Evolve2 65"}
+	s.Output = "Speakers"
+	var sawSpeaker, sawJabra bool
+	for _, line := range volumeLines(s) {
+		if line == "Output\t▸ Speakers" {
+			sawSpeaker = true
+		}
+		if line == "Output\tJabra Evolve2 65" {
+			sawJabra = true
+		}
+	}
+	if !sawSpeaker || !sawJabra {
+		t.Fatalf("volume menu %v", volumeLines(s))
+	}
+	if trayAction(wm.PillVolume, "Output\tJabra Evolve2 65") != "output:Jabra Evolve2 65" ||
+		trayAction(wm.PillVolume, "Output\t▸ Speakers") != "output:Speakers" {
+		t.Fatal("output actions")
+	}
 	if trayAction(wm.PillWiFi, "Leave") != "wifi-leave" || trayAction(wm.PillBattery, "Leave") != "" {
 		t.Fatal("leave")
 	}

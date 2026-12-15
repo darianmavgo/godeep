@@ -88,6 +88,7 @@ type DeviceDesc struct {
 	Class           byte
 	MaxPacket0      int
 	Vendor, Product uint16
+	StrProduct      byte // iProduct, 0 if the device has no product string
 	Configs         int
 }
 
@@ -103,6 +104,7 @@ func ParseDevice(b []byte) (DeviceDesc, error) {
 	}
 	if len(b) >= 18 {
 		d.Vendor, d.Product = binary.LittleEndian.Uint16(b[8:]), binary.LittleEndian.Uint16(b[10:])
+		d.StrProduct = b[15]
 		d.Configs = int(b[17])
 	}
 	return d, nil

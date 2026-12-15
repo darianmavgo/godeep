@@ -19,7 +19,7 @@ import (
 
 func init() {
 	builtins["player"] = builtin{
-		"player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | status: music (wav, mp3) and the transport the function keys use",
+		"player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | output [NAME] | status: music (wav, mp3) and the transport the function keys use",
 		playerCmd,
 	}
 }
@@ -36,6 +36,7 @@ type deck struct {
 	quiet   bool // Do Not Disturb. It does not change the music.
 	ode     bool // playing Ode to Joy, files is empty
 	note    string
+	output  string // "Speakers" or a USB headset name; "" is the speakers
 }
 
 func newDeck() deck { return deck{volume: 40} }
@@ -143,6 +144,8 @@ type playSnap struct {
 	Index, Count   int
 	Note           string
 	HasTrack       bool
+	Output         string
+	Outputs        []string
 }
 
 func (d deck) snap() playSnap {
@@ -150,7 +153,7 @@ func (d deck) snap() playSnap {
 		Title: d.title(), Playing: d.playing && !d.paused, Pause: d.paused,
 		Volume: d.volume, Muted: d.muted, Quiet: d.quiet,
 		Index: d.index, Count: len(d.files), Note: d.note,
-		HasTrack: d.ode || len(d.files) > 0,
+		HasTrack: d.ode || len(d.files) > 0, Output: d.output,
 	}
 }
 
@@ -280,6 +283,21 @@ func (pl *livePlayer) waitIdle(ctx context.Context) error {
 		return errors.New(note)
 	}
 	return nil
+}
+
+// setOutput chooses where the next samples go and restarts a track that
+// is already playing so it comes out of the new device.
+func (pl *livePlayer) setOutput(name string) playSnap {
+	pl.mu.Lock()
+	pl.deck.output = name
+	pl.reason = "output"
+	cancel := pl.cancel
+	s := pl.deck.snap()
+	pl.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	return s
 }
 
 // apply runs op on the deck and wakes the playback goroutine.
@@ -421,7 +439,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if reason == "pause" {
+		if reason == "pause" || reason == "output" {
 			continue
 		}
 		if reason == "next" || reason == "prev" || reason == "stop" || moved {
@@ -517,6 +535,20 @@ func playClip(ctx context.Context, env Env, pl *livePlayer, c *mediaClip) error 
 	if env.Dev == nil {
 		return errors.New("no speaker card")
 	}
+	pl.mu.Lock()
+	out := pl.deck.output
+	pl.mu.Unlock()
+	samples := func() (float64, float64, bool) {
+		l, r, ok := c.next()
+		if !ok {
+			return 0, 0, false
+		}
+		g := pl.gain()
+		return l * g, r * g, true
+	}
+	if out != "" && out != "Speakers" {
+		return playHeadset(ctx, env, out, samples)
+	}
 	gctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	svc, err := env.Dev.Get(gctx, macaudio.ServiceName)
 	cancel()
@@ -527,14 +559,27 @@ func playClip(ctx context.Context, env Env, pl *livePlayer, c *mediaClip) error 
 	if !ok {
 		return fmt.Errorf("sound is a %T", svc)
 	}
-	return p.Play(ctx, func() (float64, float64, bool) {
-		l, r, ok := c.next()
+	return p.Play(ctx, samples)
+}
+
+// headsetPlayer is a USB host that can play to a headset by the name the
+// audio menu shows (drivers/usb/xhci.Service).
+type headsetPlayer interface {
+	PlayHeadset(ctx context.Context, name string, next func() (float64, float64, bool)) error
+}
+
+func playHeadset(ctx context.Context, env Env, name string, next func() (float64, float64, bool)) error {
+	for _, st := range env.Dev.List() {
+		p, ok := st.Service.(headsetPlayer)
 		if !ok {
-			return 0, 0, false
+			continue
 		}
-		g := pl.gain()
-		return l * g, r * g, true
-	})
+		err := p.PlayHeadset(ctx, name, next)
+		if err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("sound: %s is not connected", name)
 }
 
 func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
@@ -546,7 +591,7 @@ func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	switch args[0] {
 	case "play", "pause", "toggle", "next", "prev", "stop", "mute", "quiet", "status":
 		if args[0] == "status" {
-			writePlayer(env, session.snap())
+			writePlayer(env, withOutputs(env, session.snap()))
 			return nil
 		}
 		writePlayer(env, session.apply(args[0]))
@@ -554,12 +599,19 @@ func playerCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 			return playerKeys(ctx, env)
 		}
 		return nil
+	case "output":
+		s := session.snap()
+		if len(args) > 1 {
+			s = session.setOutput(strings.Join(args[1:], " "))
+		}
+		writePlayer(env, withOutputs(env, s))
+		return nil
 	case "vol":
 		return playerVol(env, args[1:])
 	}
 	for _, a := range args {
 		if strings.HasPrefix(a, "-") {
-			return errors.New("usage: player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | status")
+			return errors.New("usage: player [FILE...] | play | pause | next | prev | stop | vol [N|+|-] | mute | quiet | output [NAME] | status")
 		}
 	}
 	writePlayer(env, session.load(args))
@@ -595,6 +647,11 @@ func playerVol(env Env, args []string) error {
 	return nil
 }
 
+func withOutputs(env Env, s playSnap) playSnap {
+	s.Outputs = audioOutputs(env)
+	return s
+}
+
 func writePlayer(env Env, s playSnap) {
 	state := "stopped"
 	switch {
@@ -619,6 +676,14 @@ func writePlayer(env Env, s playSnap) {
 		fmt.Fprint(env.out(), "  quiet")
 	}
 	fmt.Fprintln(env.out())
+	if len(s.Outputs) > 0 {
+		sel := s.Output
+		if sel == "" {
+			sel = s.Outputs[0]
+		}
+		fmt.Fprintf(env.out(), "output %s\n", sel)
+		fmt.Fprintf(env.out(), "outputs %s\n", strings.Join(s.Outputs, ", "))
+	}
 	if s.Note != "" {
 		fmt.Fprintln(env.out(), s.Note)
 	}

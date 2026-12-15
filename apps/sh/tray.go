@@ -81,7 +81,9 @@ func (s *trayState) get() wm.BarStatus {
 func (s *trayState) sample(env Env) {
 	f := readFacts(env, &s.prev, &s.prevAt)
 	st := formatTray(f)
-	addSessionPills(&st, session.snap(), wallNow(env)())
+	snap := session.snap()
+	snap.Outputs = audioOutputs(env)
+	addSessionPills(&st, snap, wallNow(env)())
 	if s.icons {
 		iconLabels(&st, f)
 	}
@@ -391,7 +393,42 @@ func volumeLines(s playSnap) []string {
 	if s.Muted {
 		mute = "Unmute"
 	}
-	return []string{state, "Louder", "Quieter", mute, "Open Player"}
+	lines := []string{state, "Louder", "Quieter", mute, "Open Player"}
+	outs := s.Outputs
+	if len(outs) == 0 {
+		outs = []string{"Speakers"}
+	}
+	sel := s.Output
+	if sel == "" {
+		sel = outs[0]
+	}
+	for _, name := range outs {
+		mark := ""
+		if name == sel {
+			mark = "▸ "
+		}
+		lines = append(lines, "Output\t"+mark+name)
+	}
+	return lines
+}
+
+// audioOutputs is Speakers plus every USB headset the host controllers
+// published. The shell reads them from the device manager; it does not
+// keep its own list.
+func audioOutputs(env Env) []string {
+	out := []string{"Speakers"}
+	if env.Dev == nil {
+		return out
+	}
+	type headsets interface{ Headsets() []string }
+	for _, st := range env.Dev.List() {
+		h, ok := st.Service.(headsets)
+		if !ok {
+			continue
+		}
+		out = append(out, h.Headsets()...)
+	}
+	return out
 }
 
 func mediaLines(s playSnap) []string {
@@ -488,6 +525,16 @@ func trayAction(id, line string) string {
 		return "media-stop"
 	case "Toggle quiet", "Turn quiet off":
 		return "quiet"
+	}
+	if name, ok := strings.CutPrefix(line, "Output\t"); ok {
+		name = strings.TrimPrefix(name, "▸ ")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return ""
+		}
+		return "output:" + name
+	}
+	switch line {
 	case "Open Bluetooth":
 		return "bt-open"
 	case "Keyboard light up":
