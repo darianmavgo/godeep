@@ -19,7 +19,7 @@ type audioPlayer interface {
 	Play(ctx context.Context, next func() (left, right float64, ok bool)) error
 }
 
-func playCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func playCmd(ctx context.Context, env Env, proc *proc.Proc, args []string) error {
 	if len(args) > 1 {
 		return errors.New("usage: play [FILE]")
 	}
@@ -33,42 +33,53 @@ func playCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	if err != nil {
 		return fmt.Errorf("sound: %w", err)
 	}
-	p, ok := svc.(audioPlayer)
-	if !ok {
+	if _, ok := svc.(audioPlayer); !ok {
 		return fmt.Errorf("sound is a %T", svc)
 	}
 
-	var (
-		next func() (float64, float64, bool)
-		what string
-		dur  time.Duration
-	)
-	if len(args) == 0 {
-		next = macaudio.OdeToJoy()
-		what = "Ode to Joy"
-		dur = macaudio.OdeDuration()
-	} else {
-		vol, rel, err := openPath(ctx, env, args[0])
-		if err != nil {
-			return err
-		}
-		f, err := vol.Open(rel)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		st, err := macaudio.Open(f)
-		if err != nil {
-			return fmt.Errorf("%s: %w", args[0], err)
-		}
-		next = st.Next
-		what = args[0]
-		dur = st.Duration()
+	// play shares the function-row player. A direct Play ignored mute and
+	// volume, so those keys did nothing while this command had the speakers.
+	what, dur, err := playTitle(ctx, env, args)
+	if err != nil {
+		return err
 	}
 	if dur > 0 {
 		fmt.Fprintf(env.out(), "playing %s (%s)\n", what, dur.Round(time.Millisecond))
 	} else {
 		fmt.Fprintf(env.out(), "playing %s\n", what)
 	}
-	return p.Play(ctx, next)
+	session.bind(proc, env)
+	if len(args) == 0 {
+		session.useOde()
+	} else {
+		session.load(args)
+	}
+	err = session.waitIdle(ctx)
+	if ctx.Err() != nil {
+		session.apply("stop")
+		return ctx.Err()
+	}
+	return err
+}
+
+// playTitle checks that args is playable and returns what to print.
+// The file is closed again; the player opens it for the speakers.
+func playTitle(ctx context.Context, env Env, args []string) (what string, dur time.Duration, err error) {
+	if len(args) == 0 {
+		return "Ode to Joy", macaudio.OdeDuration(), nil
+	}
+	vol, rel, err := openPath(ctx, env, args[0])
+	if err != nil {
+		return "", 0, err
+	}
+	f, err := vol.Open(rel)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	st, err := macaudio.Open(f)
+	if err != nil {
+		return "", 0, fmt.Errorf("%s: %w", args[0], err)
+	}
+	return args[0], st.Duration(), nil
 }

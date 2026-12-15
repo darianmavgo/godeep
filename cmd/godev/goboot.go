@@ -100,8 +100,21 @@ func buildGoBoot(r *Run) error {
 	if sha := gitShortCommit(r.root); sha != "" {
 		ld += " -X main.commit=" + sha
 	}
-	if err := r.Cmd(r.godeepEnv(), r.V("GODEEP_GO"), "build", "-tags", "tamago,goboot", "-trimpath", "-ldflags", ld,
-		"-o", "bin/goboot/goboot.elf", "./cmd/goboot"); err != nil {
+	// tamago excludes tailscale's wrap_injection_errno.go, and the fallback
+	// is named *_plan9.go, so GOOS=godeep sees neither. Same overlay as the kernel.
+	overlay, cleanup, err := r.tsnetOverlay()
+	if err != nil {
+		return err
+	}
+	if cleanup != nil {
+		defer cleanup()
+	}
+	args := []string{"build", "-tags", "tamago,goboot"}
+	if overlay != "" {
+		args = append(args, "-overlay", overlay)
+	}
+	args = append(args, "-trimpath", "-ldflags", ld, "-o", "bin/goboot/goboot.elf", "./cmd/goboot")
+	if err := r.Cmd(r.godeepEnv(), r.V("GODEEP_GO"), args...); err != nil {
 		return err
 	}
 	if err := r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", gobootRAM, "-o", "bin/goboot/goboot.img", "bin/goboot/goboot.elf"); err != nil {

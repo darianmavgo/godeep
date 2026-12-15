@@ -1,6 +1,7 @@
 package sh
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +80,45 @@ func TestDeckTransport(t *testing.T) {
 	}
 }
 
+func TestWaitIdle(t *testing.T) {
+	pl := &livePlayer{deck: newDeck(), changed: make(chan struct{}, 1)}
+	if err := pl.waitIdle(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	pl.mu.Lock()
+	pl.deck.playing = true
+	pl.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- pl.waitIdle(ctx) }()
+	time.Sleep(20 * time.Millisecond)
+	pl.mu.Lock()
+	pl.deck.playing = false
+	pl.deck.note = "boom"
+	pl.mu.Unlock()
+	pl.notify()
+	select {
+	case err := <-done:
+		if err == nil || err.Error() != "boom" {
+			t.Fatalf("err %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitIdle did not notice the player stop")
+	}
+	cancel()
+	stuck := &livePlayer{deck: newDeck(), changed: make(chan struct{}, 1)}
+	stuck.deck.playing = true
+	go func() { done <- stuck.waitIdle(ctx) }()
+	select {
+	case err := <-done:
+		if err != context.Canceled {
+			t.Fatalf("cancel %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("waitIdle ignored cancel")
+	}
+}
+
 func TestMediaKind(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.wav": "audio", "b.MP3": "audio", "c.gif": "gif", "d.PNG": "image",
@@ -104,6 +144,24 @@ func TestMacFnDispatch(t *testing.T) {
 	}
 	if _, _, ok := macFnKind(input.FnVolumeUp); !ok {
 		t.Fatal("volume")
+	}
+}
+
+func TestMacFnMenu(t *testing.T) {
+	for _, action := range []string{
+		input.FnDoNotDisturb, input.FnPrev, input.FnPlayPause, input.FnNext,
+		input.FnMute, input.FnVolumeDown, input.FnVolumeUp,
+	} {
+		kind, _, ok := macFnKind(action)
+		if !ok || macFnMenu(kind) != "" {
+			t.Fatalf("%s opens %q", action, macFnMenu(kind))
+		}
+	}
+	for _, action := range []string{input.FnMission, input.FnSpotlight, input.FnDictation} {
+		kind, _, ok := macFnKind(action)
+		if !ok || macFnMenu(kind) == "" {
+			t.Fatalf("%s has no panel", action)
+		}
 	}
 }
 
