@@ -119,7 +119,7 @@ func runBootMenu(cfg *menu.Config) menu.Entry {
 	}
 	defer stopKB()
 
-	renderMenu(st)
+	renderMenu(st, true)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
@@ -130,45 +130,27 @@ func runBootMenu(cfg *menu.Config) menu.Entry {
 				st.Confirmed = true
 				break
 			}
-			if st.HandleKey(hidToMenuKey(ev)) {
-				renderMenu(st)
+			// A selection or pause rewrites the menu in place. Confirming
+			// boots immediately, so that key does not paint again.
+			if st.HandleKey(hidToMenuKey(ev)) && !st.Confirmed {
+				renderMenu(st, false)
 			}
 		case <-ticker.C:
-			if st.Tick() {
-				renderMenu(st)
+			// The tick only changes the seconds. Rewrite those two cells.
+			// The tick that reaches zero confirms and leaves the screen.
+			if st.Tick() && !st.Confirmed {
+				say("%s", menu.CountdownPatch(st))
 			}
 		}
 	}
-	// Reset console colors and announce selection.
-	say("\x1b[0m\n")
+	// Reset console colors, show the cursor, and announce selection.
+	say("\x1b[0m\x1b[?25h\n")
 	return st.Entries[st.Selected]
 }
 
-// renderMenu draws a Tokyo Night boot menu using ANSI escape codes on
-// simplefb.Console.
-func renderMenu(st *menu.State) {
-	// Clear screen and move cursor home.
-	say("\x1b[2J\x1b[H")
-	say("\x1b[1;36m  GoBoot %s\x1b[0m  \x1b[90m—  Apple Silicon Direct Boot (zero m1n1 / U-Boot / GRUB)\x1b[0m\n", commit)
-	say("\x1b[90m  ──────────────────────────────────────────────────────────────────────\x1b[0m\n\n")
-	for i, e := range st.Entries {
-		num := i + 1
-		if i == st.Selected {
-			say("  \x1b[1;32m▸ [%d] %s\x1b[0m\n", num, e.Title)
-			if e.Initrd != "" {
-				say("        \x1b[36mkernel:\x1b[0m %s  \x1b[36minitrd:\x1b[0m %s\n", e.Kernel, e.Initrd)
-			} else {
-				say("        \x1b[36mkernel:\x1b[0m %s\n", e.Kernel)
-			}
-		} else {
-			say("    \x1b[37m[%d] %s\x1b[0m\n", num, e.Title)
-		}
-	}
-	say("\n\x1b[90m  ──────────────────────────────────────────────────────────────────────\x1b[0m\n")
-	if st.TimerStopped {
-		say("  \x1b[33mCountdown paused\x1b[0m  •  ↑/↓ or j/k: select  •  Enter: boot  •  1-9: quick boot\n")
-	} else {
-		say("  \x1b[36mBooting %s in %d s\x1b[0m  •  ↑/↓: select  •  Space: pause  •  Enter: boot now\n",
-			st.Entries[st.Selected].Title, st.RemainingSec)
-	}
+// renderMenu draws the boot picker in one console write. clear is only
+// the opening paint; a later paint overwrites each line and does not
+// blank the panel. The countdown does not come through here.
+func renderMenu(st *menu.State, clear bool) {
+	say("%s", menu.Frame(st, commit, clear))
 }
