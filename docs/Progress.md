@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-157 capabilities of 87 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+157 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -57,7 +57,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
-| media player | 2026-12-15 05:48 |  |  | player plays Ode to Joy or a 48 kHz stereo wav or mp3, and the function keys share that transport. Pause keeps the place in the clip. mp4, webm, mov, mkv, gif and pictures are named and report that playback is not ported. Volume, mute and quiet stay in memory and reset each boot. Host tests cover the transport and the menus. The speakers have not been heard. The comparison is platform_caps. |
+| media player | 2026-12-15 05:48 |  |  | play of Far.mp3 was heard on the 2026-12-15 05:24 boot (4m58s, completed). The player command is the same card and was not in that image. mp4, webm, mov, mkv, gif and pictures report that playback is not ported. Volume, mute and quiet reset each boot. |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
@@ -99,7 +99,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio DMA | 2026-11-29 22:01 | n/a |  | Play logs the first DMA report and the submit and report counts at stop. Host-checked with go test -race -count=50. Speaker DMA is tx1a channel 4. The ready line counts attached DARTs. Not heard on the Mac. |
+| audio DMA | 2026-11-29 22:01 | n/a | 2026-12-15 05:29 | The heard Far.mp3 play submitted 6987 buffers and got 6987 DMA reports on tx1a channel 4. console.txt from the 2026-12-15 05:24 boot. |
 
 ## `drivers/apple/agx`
 
@@ -139,7 +139,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speakers and mics | 2026-11-29 22:44 | n/a |  | Each amplifier logs its high-pass, gain, unmute and shutdown. Host-checked with go test -race -count=50. Tweeter high-pass 800 Hz, woofer 2 Hz, gain 15, digital volume -20 dB. Unmute is refused until that program finishes. The headphone codec logs that playback is not ported. The microphone array has no bound driver. Not heard on the Mac. |
+| speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
 ## `drivers/apple/cd321x`
 
@@ -207,13 +207,13 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speaker playback | 2026-12-14 20:29 | n/a |  | Play logs the start, the unmute and the DMA submit and report counts. Host-checked with go test -race -count=50. The card stays muted at boot. play FILE is a 48 kHz stereo WAV or MP3. Not heard on the Mac. A finished play still does not prove the speakers made sound. |
+| speaker playback | 2026-12-14 20:29 | n/a | 2026-12-15 05:29 | Far.mp3 played to the end on the 05:24 boot and was heard. play /Volumes/GODEEPDATA/Far.mp3 ran 4m58s, 6987 DMA submits and 6987 reports, six amps unmuted then shut down (GODEEPDATA:/godeep/console.txt). Far-2.mp3 started and the boot rebooted at about 85 s. |
 
 ## `drivers/apple/mca`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a |  | Play logs the TX program, the serdes-reset readback and the TX status. Host-checked with go test -race -count=50. Cluster 1, ports 0 and 1, a 256-cycle frame and six 32-bit channels. Not heard on the Mac. |
+| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a | 2026-12-15 05:29 | During the heard Far.mp3 play, cluster 1 TX came up (serdes status 0x1, running mask 0x2) and stopped cleanly when the file ended. 2026-12-15 05:24 boot, console.txt. |
 
 ## `drivers/apple/media`
 
@@ -225,7 +225,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| bit clock | 2026-12-14 20:29 | n/a |  | Play logs the channel, rate, divisor readback and control register. Host-checked with go test -race -count=50. 12.288 MHz from the 1.068 GHz parent, channel 1, stays off until play. Not heard on the Mac. |
+| bit clock | 2026-12-14 20:29 | n/a | 2026-12-15 05:29 | During the heard Far.mp3 play, channel 1 locked at 12.288 MHz (divisor wrote 0xe51 and read back 0xe51) and turned off when the file ended. 2026-12-15 05:24 boot, console.txt. |
 
 ## `drivers/apple/pcie`
 
@@ -614,26 +614,26 @@ What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `ye
 | keys | brightness keys | yes | yes | yes | partial | F1 and F2 call the panel. Fn keeps them as F-keys. Not confirmed on this boot. |
 | keys | dictation key | yes | partial | yes | no | F5 is the microphone key. The microphone array has no driver. Linux does not always have this key. |
 | keys | fn chooses F-keys | yes | partial | no | yes | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
-| keys | media next | yes | yes | yes | partial | F9 calls the player. Not heard on the Mac. |
-| keys | media play pause | yes | yes | yes | partial | F8 calls the player. Not heard on the Mac. |
-| keys | media previous | yes | yes | yes | partial | F7 calls the player. Not heard on the Mac. |
+| keys | media next | yes | yes | yes | partial | F9 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | media play pause | yes | yes | yes | partial | F8 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
+| keys | media previous | yes | yes | yes | partial | F7 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | search | yes | yes | yes | partial | F4 opens the system panel. It does not search files. |
-| keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. Not heard on the Mac. |
+| keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | window overview | yes | yes | yes | partial | F3 lists windows and a click focuses one. It is not a zoomed overview. |
 | media | media player | yes | yes | yes | partial | The player command and the function keys share one transport. Volume and quiet reset each boot. |
-| media | music playback | yes | yes | yes | partial | player plays 48 kHz stereo wav and mp3 through the speaker card. Not heard on the Mac. |
+| media | music playback | yes | yes | yes | yes | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
 | media | video playback | yes | yes | yes | no | mp4, webm and pictures are named in the playlist. No decoder plays them. |
 | tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
 | tray | bluetooth menu | yes | yes | yes | partial | The pill opens a menu; Open Bluetooth opens the devices window. |
 | tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
 | tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
 | tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet. Quiet resets each boot. There is no notification stream for it to suppress. |
-| tray | mute | yes | yes | yes | partial | Mute is in the volume menu and on F10. Playback has not been heard on the Mac. |
+| tray | mute | yes | yes | yes | partial | Mute is in the volume menu and on F10. MP3 playback was heard on 2026-12-15. Mute was not tried on that boot. |
 | tray | network menu | yes | yes | yes | partial | Wi-Fi status and Leave. The menu does not list scan results. |
 | tray | notifications | yes | yes | yes | no | Nothing posts notifications, so there is no list to open. |
-| tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. Audio has not been heard on the Mac. |
+| tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
 | tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
 | tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
-| tray | volume | yes | yes | yes | partial | A volume menu and software gain. Volume resets each boot. The speakers have not been heard on the Mac. |
+| tray | volume | yes | yes | yes | partial | A volume menu and software gain. Volume resets each boot. MP3 playback was heard on 2026-12-15. This menu was not in that image. |
 
-20 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+19 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.

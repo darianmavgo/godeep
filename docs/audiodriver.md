@@ -6,9 +6,11 @@ M1 Pro's own speakers (MCA, NCO, SIO ADMAC, six TI SN012776 amplifiers).
 The headphone codec stays probe-only. Microphones, DisplayPort audio and
 SIO DMA transfers were left as they were.
 
-The song has not been heard. Nothing here was driven against the live
-Linux audio stack, and this Mac was not rebooted. The next check is a
-native boot you start, then the shell command `play`.
+The song has been heard. On the 2026-12-15 05:24 boot, `play
+/Volumes/GODEEPDATA/Far.mp3` ran to the end (4m58s, 6987 DMA submits
+and 6987 reports, six amplifiers unmuted, then shut down). The listener
+confirmed the speakers made sound. `Far-2.mp3` started and a reboot cut
+it off at about 85 s (`GODEEPDATA:/godeep/console.txt`, saved 05:30).
 
 Register programs follow Asahi Linux (`clk-apple-nco.c`, `macaudio.c`,
 `apple-mca.c`, `apple-admac.c`, the TAS2764 / SN012776 speaker machine).
@@ -26,18 +28,17 @@ stand in for the hardware.
 | Speaker card | `drivers/apple/macaudio` | Host-checked. Muted at boot. `Play` is the only path that turns clocks, DMA and amplifiers on |
 | Shell | `apps/sh/play.go` | `play` is Ode to Joy. `play FILE` is a 48 kHz stereo WAV or MP3 |
 | Kernel image | `bin/godeep-arm64/godeep-applem1.elf` | Built 20:27, 100,937,888 bytes, link stamp `cfd20ec` (the tree at build time, which already contained this speaker path) |
-| Hearing | — | Open. Needs a native boot, then `play` or `play /Volumes/GODEEPDATA/Far.mp3` |
+| Hearing | `GODEEPDATA:/godeep/console.txt` | Heard 2026-12-15 05:29. `play /Volumes/GODEEPDATA/Far.mp3` completed. `Far-2.mp3` was cut off by reboot |
 
 Progress rows for `drivers/apple/nco` (bit clock), `drivers/apple/mca`,
 `drivers/apple/admac`, `drivers/apple/audio` and `drivers/apple/macaudio`
 (speaker playback, started 2026-12-14 20:29) were first written into
 `docs/Progress.md` by `c32c4f23`, a Wi-Fi commit that absorbed the notes
 while the source was still unstaged. The commit that adds this file is
-the source. Parallels is `n/a`. Native is empty on purpose.
+the source. Parallels is `n/a`. Native for the heard MP3 is 2026-12-15 05:29.
 
-`docs/mac/NativeMac.md` audio row and Phase 7 say the same thing: host-checked,
-built, not heard. Headphones stay probe-only. The older SIO history in
-that row is unchanged.
+`docs/mac/NativeMac.md` audio row and Phase 7 record that hearing.
+Headphones stay probe-only. The older SIO history in that row is unchanged.
 
 ## What this Mac plays
 
@@ -256,8 +257,8 @@ touch a register on this Mac.
 
 ## Still open
 
-- Hear it. Native boot, then `play`, or `play` of `Far.mp3`. The 20:27
-  elf is the image that contains this path. It is not installed.
+- Hear a WAV, and hear `player` (the function-key transport). MP3 via
+  `play` was heard on 2026-12-15.
 - The second SIO DART on a cold boot.
 - Headphones. CS42L84 was already identified (ID `0x42a84`, rev `0x36`,
   2026-12-13) and stays probe-only.
