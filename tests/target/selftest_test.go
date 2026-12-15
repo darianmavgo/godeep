@@ -55,3 +55,25 @@ func TestParseSelftestTakesTheLast(t *testing.T) {
 		t.Fatalf("%v %+v", ok, r)
 	}
 }
+
+// Real output: godeep/log.txt of the first unattended native boot
+// (2026-12-15), where ntpd logged in the middle of the report.
+const interleavedReport = `[     8.437] machw: updated 174 built-in hardware status rows in godeep.db
+[     9.924] === RUN   TestSMP
+[     9.927] --- PASS: TestSMP (0s)
+[     9.930] === RUN   TestSMPStress
+[    10.012] ntpd: pool.ntp.org: context deadline exceeded (retrying every minute)
+[    10.869] --- PASS: TestSMPStress (926ms)
+[    10.869]     ping-pong: 20000 round trips on 10 pairs in 4ms (210ns each)
+[    10.871] === RUN   TestRTKit
+[    10.873] --- PASS: TestRTKit (0s)
+[    10.884] PASS
+[    10.884] ok	godeep	952ms
+`
+
+func TestParseSelftestInterleaved(t *testing.T) {
+	r, ok := ParseSelftest(interleavedReport)
+	if !ok || len(r) != 3 || r[0].Name != "TestSMP" || r[2].Name != "TestRTKit" {
+		t.Fatalf("%v %+v", ok, r)
+	}
+}

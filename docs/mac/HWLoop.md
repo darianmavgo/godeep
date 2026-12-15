@@ -17,13 +17,15 @@ godev hwloop boot aic TestAIC,TestSMP
 
 | Step | Command | Who |
 |---|---|---|
-| Unlock the disk without a passphrase | `sudo tools/omarchy/autounlock.sh on` | the user |
+| Unlock the disk without a passphrase | `omarchy-setup-security-passwordless-login always` | the user |
 | Install the resume service | `godev hwloop install` | Claude |
 | Start; remembers the Claude session | `godev hwloop start` | Claude |
 | Stop: the next boot resumes nothing | `godev hwloop stop` | anyone |
-| Ask for the passphrase again | `sudo tools/omarchy/autounlock.sh off` | the user |
+| Ask for the passphrase again | `omarchy-setup-security-passwordless-login --disable` | the user |
 
-**While auto-unlock is on, anyone with the Mac can read the disk**: its key is in the initramfs on the unencrypted `/boot`. `off` removes the key from LUKS, so a leftover copy of the key file no longer unlocks this disk. Someone who copied both the key and the LUKS header while it was on could still decrypt it.
+**While passwordless login is on, anyone with the Mac can read the disk**: its key is in the boot image on the unencrypted EFI partition. `--disable` removes the key from LUKS, so leftover copies of the image no longer unlock this disk. Someone who copied both the key and the LUKS header while it was on could still decrypt it.
+
+Omarchy boots a Limine unified image from the EFI partition, not `/boot/initramfs-linux-aurora.img`. `tools/omarchy/autounlock.sh` put its key only in the latter, so the first unattended boot (2026-12-15 17:20) waited 13 minutes for the passphrase. Only its `off` is still of use.
 
 The latest slot keeps the last test's boot arguments: after the loop, run `make native` once, or a godeep picked by hand only runs that test and reboots.
 

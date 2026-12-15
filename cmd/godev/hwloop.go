@@ -28,7 +28,7 @@ const (
 	hwloopPkg      = "godeep/cmd/godev"
 	hwloopUnit     = "godeep-hwloop.service"
 	hwloopLog      = "/mnt/godeepdata/godeep/log.txt"
-	hwloopUnlock   = "/etc/mkinitcpio.conf.d/99-godeep-autounlock.conf"
+	hwloopUnlock   = "omarchy-setup-security-passwordless-login" // Omarchy's own command
 	hwloopMaxBoots = 30 // boots before a person must run `hwloop start` again
 	hwloopMaxFails = 3  // boots of one device with the same result
 )
@@ -105,8 +105,7 @@ func (l *hwlooper) save() error { return l.state.Put(l.r.ctx, "hwloop", l.s) }
 
 func (l *hwlooper) status() error {
 	fmt.Printf("loop on: %v; boots %d of %d; boot under way: %q; session %s\n", l.s.On, l.s.Boots, hwloopMaxBoots, l.s.ID, l.s.Session)
-	_, err := os.Stat(hwloopUnlock)
-	fmt.Printf("disk auto-unlock (tools/omarchy/autounlock.sh): %v\n", err == nil)
+	fmt.Printf("boots without the disk passphrase (%s): %v\n", hwloopUnlock, l.unlocks())
 	items, err := l.r.vars.store.List(l.r.ctx, l.devs.Namespace())
 	if err != nil {
 		return err
@@ -123,6 +122,11 @@ func (l *hwlooper) status() error {
 		fmt.Printf("%-12s %-8s %d boots (%d alike), last %s: %s\n", name, d.Status, d.Attempts, d.Same, d.At, d.Result)
 	}
 	return nil
+}
+
+// unlocks: Omarchy says the disk opens by itself at boot.
+func (l *hwlooper) unlocks() bool {
+	return exec.CommandContext(l.r.ctx, hwloopUnlock, "--active").Run() == nil
 }
 
 // install writes the user service that runs `hwloop resume` once the
@@ -175,8 +179,8 @@ func (l *hwlooper) boot(args []string) error {
 	if l.s.Boots >= hwloopMaxBoots {
 		return fmt.Errorf("hwloop: %d boots since start: a person decides whether to go on (hwloop start)", l.s.Boots)
 	}
-	if _, err := os.Stat(hwloopUnlock); err != nil {
-		return errors.New("hwloop: the disk asks for a passphrase at boot: sudo tools/omarchy/autounlock.sh on")
+	if !l.unlocks() {
+		return errors.New("hwloop: the disk asks for a passphrase at boot: " + hwloopUnlock + " always")
 	}
 	if err := exec.CommandContext(l.r.ctx, "systemctl", "--user", "is-enabled", "-q", hwloopUnit).Run(); err != nil {
 		return errors.New("hwloop: the resume service isn't enabled: hwloop install")
