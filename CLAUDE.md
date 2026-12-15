@@ -16,7 +16,7 @@ godeep is a kernel and OS written in Go where **Go's concurrency model is the pr
 
 Isolation comes from the language: everything runs in one address space, and Go's memory safety stands in for the MMU. The kernel runs bare-metal on **`GOOS=godeep GOARCH=arm64`** (custom Go 1.27.4 fork in `goos-godeep-goarch-arm64`, with SMP support), with two bare-metal board targets:
 - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI `tools/efiboot` + DTB
-- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`)
+- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native deploy`)
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
@@ -38,6 +38,8 @@ make hosted-run        # run the kernel as a normal process (alias: make macapp)
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
+make godeep-native     # print and run the exact go build for GoDeep on Apple Silicon (board/applem1 → bin/godeep-arm64/godeep-applem1.img); not GoBoot. NOFW=1 skips embedded Wi-Fi/BT firmware
+make deploy            # send that Image to a boot slot: ADDR=host:5650 → `godeep goboot push` (SLOT=1|2 or inactive; CONFIRM=1 to write); mounted BOOTGODEEP1|2 → local Image.gz copy; else ESP GoBoot pack (MODE=esp). Slot net/local dry-run unless CONFIRM=1 or DRY=0
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make parallels-hot     # air (go tool air, .air.toml): rebuild and reboot the Parallels VM on .go/.s changes (starts tools/clipd; alias: make hot). hosted-hot, gofar-hot, linux-hot, macos-hot, win11-hot, gooutside-hot: the same shape (docs/MigratingAir.md)
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
@@ -49,13 +51,12 @@ make check             # list the check-* targets. VAR=0 turns a flag off (make 
 make check-parallels   # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
 make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
-make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
-make native install    # same as make native (single install, no confirmations)
-make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests (alias: make native-install)
-make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native installs latest (STABLE=1: stable)
+make native            # host tests + Mac image + deploy to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
+make native deploy     # same as make native (single deploy, no confirmations)
+make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native deploys latest (STABLE=1: stable)
 make slot SLOT=stable  # switch slots from Omarchy (make promote: latest -> stable); docs/mac/DevStation.md
-make goboot            # build the boot image and stop: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No install, no reboot
-make goboot install    # build that image and install it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)
+make goboot            # build the boot image and stop: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No deploy, no reboot
+make goboot deploy     # build that image and deploy it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)
 make push              # from a dev station: build, push into the Mac's latest slot over USB-C (GoOutside), reboot it
 make keys              # dev SSH keys, kept in godeep.db (dev.ssh), written out to bin/ssh and apps/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)

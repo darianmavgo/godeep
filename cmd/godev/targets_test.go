@@ -13,7 +13,6 @@ func TestTargetNames(t *testing.T) {
 		"hot":                      "parallels-hot",
 		"hot-hosted":               "hosted-hot",
 		"hot-gofar":                "gofar-hot",
-		"native-install":           "install",
 		"toolchain":                "toolchain-sync",
 		"goos-godeep-goarch-arm64": "toolchain-godeep",
 		"macapp":                   "hosted-run",
@@ -60,16 +59,16 @@ func TestTargetNames(t *testing.T) {
 	if !strings.Contains(text, "VAR=0 turns a flag off.") {
 		t.Fatal("help should say VAR=0 turns a flag off")
 	}
-	for _, canon := range []string{"parallels-hot", "hosted-hot", "gofar-hot", "linux-hot", "macos-hot", "native-install", "toolchain-sync", "toolchain-godeep", "hosted-run", "firmware-wifi", "firmware-bt", "devicetree", "parallels-open", "omarchy-ref"} {
-		if canon == "native-install" {
-			continue // alias, printed on the install line
-		}
+	for _, canon := range []string{"parallels-hot", "hosted-hot", "gofar-hot", "linux-hot", "macos-hot", "deploy", "toolchain-sync", "toolchain-godeep", "hosted-run", "firmware-wifi", "firmware-bt", "devicetree", "parallels-open", "omarchy-ref"} {
 		if !strings.Contains(text, "\n  "+canon+" ") && !strings.HasPrefix(strings.TrimPrefix(text, "\n"), "  "+canon+" ") {
 			// names are padded with spaces to 26 columns, so the row starts "  name "
 			if !strings.Contains(text, "\n  "+canon) {
 				t.Errorf("help omits %s", canon)
 			}
 		}
+	}
+	if targets["install"] != nil || targets["native-install"] != nil {
+		t.Fatal("install/native-install were renamed to deploy; do not keep aliases")
 	}
 	for _, old := range []string{"hot", "hot-hosted", "hot-gofar", "macapp", "wififw", "btfw", "adt", "parallelsmax", "linuxref", "toolchain"} {
 		if strings.Contains(text, "\n  "+old+" ") {
@@ -86,13 +85,13 @@ func TestTargetNames(t *testing.T) {
 	if strings.Contains(list, "booting") {
 		t.Fatal("make check must not describe itself as booting the VM")
 	}
-	goals := canonicalizeGoals([]string{"goboot", "native-install"})
-	if goals[0] != "goboot" || goals[1] != "install" {
+	goals := canonicalizeGoals([]string{"goboot", "deploy"})
+	if goals[0] != "goboot" || goals[1] != "deploy" {
 		t.Fatalf("canonicalizeGoals = %v", goals)
 	}
 	r := &Run{goals: goals, vars: &Vars{args: map[string]string{}, saved: map[string]string{}}}
-	if !gobootWantsInstall(r) {
-		t.Fatal("make goboot native-install should install")
+	if !gobootWantsDeploy(r) {
+		t.Fatal("make goboot deploy should deploy")
 	}
 	if got := canonicalizeGoals([]string{"hot"}); len(got) != 1 || got[0] != "parallels-hot" {
 		t.Fatalf("hot goal = %v", got)

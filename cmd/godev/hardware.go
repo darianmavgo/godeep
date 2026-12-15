@@ -104,7 +104,7 @@ func findBoardDTB(r *Run, args []string) (string, error) {
 			return c, nil
 		}
 	}
-	return "", errors.New("hardware gen: board.dtb not found (pass path as argument or run make install first)")
+	return "", errors.New("hardware gen: board.dtb not found (pass path as argument or run make deploy first)")
 }
 
 func hardwareGen(r *Run, args []string) error {
