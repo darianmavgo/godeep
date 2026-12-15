@@ -1,6 +1,8 @@
 package sdhci
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 )
 
@@ -11,6 +13,16 @@ func put(v *[4]uint32, hi, lo int, x uint64) {
 		if x>>(b-lo)&1 != 0 {
 			v[i/32] |= 1 << (i % 32)
 		}
+	}
+}
+
+func TestNotSDCard(t *testing.T) {
+	err := fmt.Errorf("%w (CMD55: %w)", errNotSDCard, errors.New("sdhci: CMD55: error status 0x1"))
+	if !errors.Is(err, errNotSDCard) {
+		t.Fatal("CMD55 timeout must stay a not-an-SD-card error so the driver keeps waiting")
+	}
+	if errors.Is(errors.New("sdhci: timeout waiting for reset"), errNotSDCard) {
+		t.Fatal("a controller error is not an empty slot")
 	}
 }
 

@@ -17,9 +17,9 @@ import (
 	_ "godeep/apps/gofar"
 	_ "godeep/apps/gotable"
 	_ "godeep/apps/hello"
-	_ "godeep/apps/ui"
 	"godeep/apps/initd"
 	"godeep/apps/sh"
+	_ "godeep/apps/ui"
 	"godeep/fs/memfs"
 	"godeep/fs/procfs"
 	"godeep/kernel/cap"
@@ -237,7 +237,13 @@ func Boot(ctx context.Context, b Board) error {
 			}
 		})
 	}
-	env.FS.Mount("ram", memfs.New("ram"))
+	// tmp and cache are TMPDIR and XDG_CACHE_HOME (pkg/settings DefaultEnv).
+	// The Go runtime's own file system creates the same directories: os
+	// does not see this volume.
+	ram := memfs.New("ram")
+	_ = ram.Mkdir("tmp")
+	_ = ram.Mkdir("cache")
+	env.FS.Mount("ram", ram)
 	env.FS.Mount("proc", procfs.Proc(tab, env.Boot, Version))
 	env.FS.Mount("sys", procfs.Sys(mgr))
 	for name, v := range b.Volumes {

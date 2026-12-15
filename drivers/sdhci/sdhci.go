@@ -230,18 +230,47 @@ func RunWithOptions(ctx context.Context, d *dev.Device, r mmio.Regs, opt Options
 			}
 		}
 	}
-	if err := h.waitCard(ctx, d); err != nil {
+	// An empty GL9755 slot sets the card-detect bit and CMD55 times out
+	// (native boots 2026-12-04 and 2026-12-14). Returning that error
+	// restarts the driver, and the third restart marks it failed, so a
+	// card inserted later is never seen. Keep waiting instead.
+	saidEmpty := false
+	logged := false
+	for {
+		if err := h.waitCard(ctx, d, &saidEmpty); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		c, err := h.init(ctx)
+		if err == nil {
+			c.reqs = make(chan *req)
+			d.Ready(c)
+			return h.serve(ctx, c)
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
-		return err
+		if !errors.Is(err, errNotSDCard) {
+			return err
+		}
+		if !logged && d != nil {
+			d.Logf("%v; waiting for a card", err)
+			logged = true
+		}
+		t := time.NewTimer(2 * time.Second)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil
+		case <-t.C:
+		}
 	}
-	c, err := h.init(ctx)
-	if err != nil {
-		return err
-	}
-	c.reqs = make(chan *req)
-	d.Ready(c)
+}
+
+// serve handles block requests until ctx is cancelled.
+func (h *host) serve(ctx context.Context, c *Card) error {
 	for {
 		select {
 		case <-ctx.Done():
@@ -252,7 +281,10 @@ func RunWithOptions(ctx context.Context, d *dev.Device, r mmio.Regs, opt Options
 	}
 }
 
-var errNoCard = errors.New("sdhci: no card")
+var (
+	errNoCard    = errors.New("sdhci: no card")
+	errNotSDCard = errors.New("sdhci: not an SD card")
+)
 
 // settle waits for card detect to settle (PRESENT bit 17): right after a
 // controller reset the card-inserted bit isn't valid yet. The 12-04
@@ -266,11 +298,10 @@ func (h *host) settle(ctx context.Context) error {
 
 // waitCard returns once a card is in the slot: an empty slot is not an
 // error, the driver just waits (polling every half second) for a card.
-func (h *host) waitCard(ctx context.Context, d *dev.Device) error {
+func (h *host) waitCard(ctx context.Context, d *dev.Device, said *bool) error {
 	if err := h.reset(ctx, resetAll); err != nil {
 		return err
 	}
-	logged := false
 	for {
 		if err := h.settle(ctx); err != nil {
 			return err
@@ -278,9 +309,9 @@ func (h *host) waitCard(ctx context.Context, d *dev.Device) error {
 		if h.r.Read32(PRESENT)&presentCard != 0 {
 			return nil
 		}
-		if !logged && d != nil {
+		if said != nil && !*said && d != nil {
 			d.Logf("no card in the slot; waiting for one")
-			logged = true
+			*said = true
 		}
 		t := time.NewTimer(500 * time.Millisecond)
 		select {
@@ -435,7 +466,7 @@ func (h *host) init(ctx context.Context) (*Card, error) {
 	deadline := time.Now().Add(time.Second)
 	for {
 		if _, err := h.cmd(ctx, 55, 0, r1); err != nil {
-			return nil, fmt.Errorf("sdhci: not an SD card (CMD55: %w)", err)
+			return nil, fmt.Errorf("%w (CMD55: %w)", errNotSDCard, err)
 		}
 		var err error
 		if ocr, err = h.cmd(ctx, 41, arg, r3); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io/fs"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -200,6 +201,23 @@ func TestSettingsImportDocument(t *testing.T) {
 	out.Reset()
 	if err := settingsCmd(ctx, env, nil, []string{"cat", "other.toml"}); err != nil || out.String() != string(toml) {
 		t.Fatalf("cat: %q %v", out, err)
+	}
+}
+
+func TestFreshAddr(t *testing.T) {
+	gadget := netip.MustParsePrefix("169.254.15.15/16")
+	lan := netip.MustParsePrefix("192.168.4.44/22")
+	if _, ok := freshAddr(gadget, gadget); ok {
+		t.Fatal("the address already configured is not the Wi-Fi lease")
+	}
+	if got, ok := freshAddr(gadget, lan); !ok || got != lan.String() {
+		t.Fatalf("new lease: %q %v", got, ok)
+	}
+	if got, ok := freshAddr(netip.Prefix{}, lan); !ok || got != lan.String() {
+		t.Fatalf("first address: %q %v", got, ok)
+	}
+	if _, ok := freshAddr(netip.Prefix{}, netip.Prefix{}); ok {
+		t.Fatal("no address")
 	}
 }
 

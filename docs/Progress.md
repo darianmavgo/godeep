@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-153 capabilities of 86 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+154 capabilities of 86 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -22,7 +22,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | go -C now unpacks GOROOT before the command. The 2026-12-14 20:33 boot's TestGoBuild failed in 1 ms (package fmt is not in std) because needsStdlib treated -C's directory as the command and never unpacked goroot.zip; fmt and strings are already in that zip. Host test TestNeedsStdlib passes (-race x50). Not booted since the fix; needs a native boot to confirm TestGoBuild. |
+| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | Creates /ram/tmp. The 2026-12-14 selftest compile and asm failed with open /ram/tmp/tool-out: no such file, because TMPDIR is /ram/tmp and the Go file system never created it or /ram/cache. Both are created at syscall init, and the shell ram volume gets the same directories. Not booted. go -C still unpacks GOROOT before the command. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  |  | go mounts the shell's volumes at /mnt/NAME while it runs (fork syscall.Mount, kernel/vfs.Files) and turns VOLUME:PATH arguments into those paths, so sources and -o can be on GODEEPDATA. Host evidence: vfs.Files tests on memfs and a host directory, argument rewriting, race x50. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild (builds from and onto ram:). GODEEPDATA (FAT) not tried; GOCACHE stays in RAM. |
 
 ## `apps/gofar`
@@ -60,6 +60,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
+| wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
 
 ## `board/applem1/smp`
 
@@ -362,7 +363,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| SD card reader | 2026-11-26 16:42 |  |  |  |
+| SD card reader | 2026-11-26 16:42 |  |  | Empty slot no longer fails the reader. CMD55 timing out, with the card-detect bit set on an empty GL9755, used to restart the driver three times and mark mmc0 failed (console 2026-12-14). The driver logs it once and keeps waiting, so a card inserted later is probed. Host test TestNotSDCard passes (-race x20). Not booted. |
 
 ## `drivers/simplefb`
 

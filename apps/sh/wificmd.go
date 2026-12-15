@@ -242,8 +242,10 @@ func pollUntil(ctx context.Context, cond func() bool) bool {
 	return true
 }
 
-// wifiAddr waits up to 20 s for the network stack to get an address
-// (DHCP over the new link); "" if it has none by then.
+// wifiAddr waits up to 20 s for an address the stack did not already
+// have. The USB gadget's link-local is valid before Wi-Fi joins, and
+// reporting it said the network was 169.254.15.15 (console 2026-12-14).
+// "" if no new address arrives: the banner then says it is waiting for DHCP.
 func wifiAddr(ctx context.Context, env Env) string {
 	if env.Net == nil {
 		return ""
@@ -256,12 +258,27 @@ func wifiAddr(ctx context.Context, env Env) string {
 	if !ok {
 		return ""
 	}
+	prev := a.Addr()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	if pollUntil(ctx, func() bool { return a.Addr().IsValid() }) {
-		return a.Addr().String()
+	var got string
+	if pollUntil(ctx, func() bool {
+		s, ok := freshAddr(prev, a.Addr())
+		got = s
+		return ok
+	}) {
+		return got
 	}
 	return ""
+}
+
+// freshAddr is the address to report for a join. The prefix the stack
+// already had is some other link.
+func freshAddr(prev, cur netip.Prefix) (string, bool) {
+	if !cur.IsValid() || cur == prev {
+		return "", false
+	}
+	return cur.String(), true
 }
 
 // wifiCheck turns the internal PCIe root complex on, then reports whether

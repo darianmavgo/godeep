@@ -94,6 +94,12 @@ func init() {
 	fsinit = func() {}
 	Mkdir("/dev", 0555)
 	Mkdir("/tmp", 0777)
+	// The shell's default TMPDIR and XDG_CACHE_HOME (pkg/settings DefaultEnv).
+	// os.CreateTemp looks here, not at the ram: volume: the 2026-12-14
+	// selftest's compile failed with "open /ram/tmp/tool-out-…: no such file".
+	Mkdir("/ram", 0777)
+	Mkdir("/ram/tmp", 0777)
+	Mkdir("/ram/cache", 0777)
 	MkDev("/dev/null", 0666, openNull)
 	MkDev("/dev/random", 0444, openRandom)
 	MkDev("/dev/urandom", 0444, openRandom)
