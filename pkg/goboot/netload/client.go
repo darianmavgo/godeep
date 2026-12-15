@@ -70,9 +70,14 @@ type PutResult struct {
 }
 
 // Put sends an arm64 Image (or Image.gz) into slot.
+// If opt.Slot is empty, Put targets the inactive slot (Status active, then Other).
 func (c *Client) Put(img []byte, opt PushOptions) (PutResult, error) {
 	if opt.Slot == "" {
-		return PutResult{}, fmt.Errorf("netload: slot required")
+		text, err := c.Status()
+		if err != nil {
+			return PutResult{}, fmt.Errorf("netload: resolve inactive slot: %w", err)
+		}
+		opt.Slot = InactiveSlot(ActiveFromStatus(text))
 	}
 	start := time.Now()
 	gz, raw, err := PrepareImage(img)

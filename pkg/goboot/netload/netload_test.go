@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,18 +19,14 @@ func fakeImage(t *testing.T) []byte {
 }
 
 func TestNetslotParseAndPaths(t *testing.T) {
-	s, ok := netslot.Parse("OMARCHY")
-	if !ok || s != netslot.SlotOmarchy {
-		t.Fatalf("Parse omarchy: %q %v", s, ok)
+	s, ok := netslot.Parse("BOOTGODEEP2")
+	if !ok || s != netslot.Slot2 {
+		t.Fatalf("Parse: %q %v", s, ok)
 	}
-	s, ok = netslot.Parse("darwin")
-	if !ok || s != netslot.SlotMacOS {
-		t.Fatalf("Parse macos: %q %v", s, ok)
+	if netslot.ImageRel != "godeep/Image.gz" {
+		t.Fatal(netslot.ImageRel)
 	}
-	if netslot.Image(netslot.SlotOmarchy) != "godeep/netslots/omarchy/Image.gz" {
-		t.Fatal(netslot.Image(netslot.SlotOmarchy))
-	}
-	if got, ok := netslot.ParseActive([]byte("macos\n")); !ok || got != netslot.SlotMacOS {
+	if got, ok := netslot.ParseActive([]byte("1\n")); !ok || got != netslot.Slot1 {
 		t.Fatalf("ParseActive: %q %v", got, ok)
 	}
 }
@@ -44,7 +41,6 @@ func TestFramesRoundTrip(t *testing.T) {
 	if err != nil || h.Cmd != CmdHello || !bytes.Equal(got, body) {
 		t.Fatalf("got %#v %q %v", h, got, err)
 	}
-	// rebuild a corrupt frame
 	var good bytes.Buffer
 	WriteFrame(&good, CmdHello, 0, body)
 	raw := good.Bytes()
@@ -57,12 +53,29 @@ func TestFramesRoundTrip(t *testing.T) {
 func TestPutBody(t *testing.T) {
 	img := []byte{1, 2, 3, 4}
 	b := EncodePutBody(PutBody{
-		Slot: netslot.SlotMacOS, RawSize: 10, GzSize: 4,
+		Slot: netslot.Slot2, RawSize: 10, GzSize: 4,
 		Built: time.Unix(1_700_000_000, 0).UTC(), From: "devbox", Image: img,
 	})
 	p, err := DecodePutBody(b)
-	if err != nil || p.Slot != netslot.SlotMacOS || p.RawSize != 10 || !bytes.Equal(p.Image, img) || p.From != "devbox" {
+	if err != nil || p.Slot != netslot.Slot2 || p.RawSize != 10 || !bytes.Equal(p.Image, img) || p.From != "devbox" {
 		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestInactiveFromStatus(t *testing.T) {
+	st := Status{Active: netslot.Slot1, Slots: []SlotInfo{
+		{Slot: netslot.Slot1, Present: true, Bytes: 1},
+		{Slot: netslot.Slot2, Present: false},
+	}}
+	text := FormatStatus(st)
+	if !strings.Contains(text, "label=BOOTGODEEP1") || !strings.Contains(text, "label=BOOTGODEEP2") {
+		t.Fatal(text)
+	}
+	if ActiveFromStatus(text) != netslot.Slot1 {
+		t.Fatal(ActiveFromStatus(text))
+	}
+	if InactiveSlot(ActiveFromStatus(text)) != netslot.Slot2 {
+		t.Fatal("inactive")
 	}
 }
 
@@ -89,8 +102,9 @@ func TestLoopbackPushSelect(t *testing.T) {
 		t.Fatal(msg, err)
 	}
 	img := fakeImage(t)
+	// First put into slot 1 and select it.
 	res, err := cl.Put(img, PushOptions{
-		Slot: netslot.SlotOmarchy, Select: true, Built: time.Now(), From: "test",
+		Slot: netslot.Slot1, Select: true, Built: time.Now(), From: "test",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -98,10 +112,10 @@ func TestLoopbackPushSelect(t *testing.T) {
 	if res.Raw != len(img) || res.Gzipped < 1 {
 		t.Fatalf("%+v", res)
 	}
-	if store.Active() != netslot.SlotOmarchy {
+	if store.Active() != netslot.Slot1 {
 		t.Fatalf("active %q", store.Active())
 	}
-	got := store.Image(netslot.SlotOmarchy)
+	got := store.Image(netslot.Slot1)
 	zr, err := gzip.NewReader(bytes.NewReader(got))
 	if err != nil {
 		t.Fatal(err)
@@ -114,14 +128,20 @@ func TestLoopbackPushSelect(t *testing.T) {
 		t.Fatal("round-trip image mismatch")
 	}
 
-	// second slot, then select + boot (boot ends the server loop)
-	if _, err := cl.Put(img, PushOptions{Slot: netslot.SlotMacOS, From: "test"}); err != nil {
+	// Empty slot => inactive (slot 2).
+	res2, err := cl.Put(img, PushOptions{From: "test"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cl.Select(netslot.SlotMacOS, true); err != nil {
+	if store.Image(netslot.Slot2) == nil {
+		t.Fatal("expected push to inactive slot 2")
+	}
+	_ = res2
+
+	if err := cl.Select(netslot.Slot2, true); err != nil {
 		t.Fatal(err)
 	}
-	if store.Active() != netslot.SlotMacOS {
+	if store.Active() != netslot.Slot2 {
 		t.Fatalf("active %q", store.Active())
 	}
 	<-done
@@ -134,7 +154,7 @@ func TestLoopbackPushSelect(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := FormatStatus(st)
-	if !bytes.Contains([]byte(text), []byte("slot=macos present=1")) {
+	if !strings.Contains(text, "slot=2 label=BOOTGODEEP2 present=1") {
 		t.Fatal(text)
 	}
 }
@@ -142,8 +162,7 @@ func TestLoopbackPushSelect(t *testing.T) {
 func TestRejectBadImage(t *testing.T) {
 	store := NewMemStore()
 	srv := &Server{Store: store}
-	// hand-roll a put of garbage
-	body := EncodePutBody(PutBody{Slot: netslot.SlotOmarchy, Image: bytes.Repeat([]byte("x"), 80)})
+	body := EncodePutBody(PutBody{Slot: netslot.Slot1, Image: bytes.Repeat([]byte("x"), 80)})
 	h := Header{Magic: Magic, Version: Version, Cmd: CmdPut, BodyLen: uint32(len(body))}
 	rep, _, err := srv.handle(h, body)
 	if err != nil {

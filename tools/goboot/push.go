@@ -10,23 +10,29 @@ import (
 	"godeep/pkg/goboot/netslot"
 )
 
-// runPush is the destation side: send a GoDeep Image into a GoBoot net slot.
+// runPush is the destation side: send a GoDeep Image into a GoBoot boot slot.
 //
-//	godeep goboot push -addr HOST:5650 -slot omarchy|macos [-select] [-boot] [IMAGE]
+//	godeep goboot push -addr HOST:5650 [-slot 1|2] [-select] [-boot] [IMAGE]
+//
+// With no -slot, the inactive slot is used (Status active, then the other one).
 func runPush(args []string) error {
 	fs := flag.NewFlagSet("push", flag.ExitOnError)
 	addr := fs.String("addr", "", "GoBoot netload address (host:port); required")
-	slotName := fs.String("slot", "", "omarchy or macos (required)")
+	slotName := fs.String("slot", "", "1 or 2 (BOOTGODEEP1/BOOTGODEEP2); empty = inactive slot")
 	doSelect := fs.Bool("select", true, "mark the slot active after push")
 	doBoot := fs.Bool("boot", false, "ask GoBoot to reboot after push")
 	timeout := fs.Duration("timeout", 30*time.Second, "dial timeout")
 	fs.Parse(args)
-	if *addr == "" || *slotName == "" {
-		return fmt.Errorf("usage: goboot push -addr HOST:%d -slot omarchy|macos [-select=false] [-boot] [IMAGE]", netslot.DefaultPort)
+	if *addr == "" {
+		return fmt.Errorf("usage: goboot push -addr HOST:%d [-slot 1|2] [-select=false] [-boot] [IMAGE]", netslot.DefaultPort)
 	}
-	slot, ok := netslot.Parse(*slotName)
-	if !ok {
-		return fmt.Errorf("slot %q: want omarchy or macos", *slotName)
+	var slot netslot.Slot
+	if *slotName != "" {
+		var ok bool
+		slot, ok = netslot.Parse(*slotName)
+		if !ok {
+			return fmt.Errorf("slot %q: want 1 or 2 (BOOTGODEEP1 / BOOTGODEEP2)", *slotName)
+		}
 	}
 	file := "bin/godeep-arm64/godeep-applem1.img"
 	if fs.NArg() >= 1 {
@@ -52,7 +58,7 @@ func runPush(args []string) error {
 		fmt.Printf("goboot push: %s\n", msg)
 	}
 	res, err := cl.Put(img, netload.PushOptions{
-		Slot:   slot,
+		Slot:   slot, // empty => inactive
 		Select: *doSelect,
 		Boot:   *doBoot,
 		Built:  st.ModTime(),
@@ -60,6 +66,22 @@ func runPush(args []string) error {
 	})
 	if err != nil {
 		return err
+	}
+	// Re-read status so we can print which slot was written when -slot was empty.
+	which := string(slot)
+	if which == "" {
+		if text, err := cl.Status(); err == nil {
+			// After select, active is the slot we wrote; without select, report inactive-of-previous.
+			if *doSelect {
+				which = string(netload.ActiveFromStatus(text))
+			} else {
+				which = string(netload.InactiveSlot(netload.ActiveFromStatus(text)))
+				// After a non-select push to inactive, active is unchanged; InactiveSlot of
+				// current active is still the slot we wrote.
+			}
+		} else {
+			which = "?"
+		}
 	}
 	sel := ""
 	if *doSelect {
@@ -69,13 +91,17 @@ func runPush(args []string) error {
 	if sec < 0.001 {
 		sec = 0.001
 	}
-	fmt.Printf("goboot push: %s -> %s slot %s: %d KB Image.gz in %.1fs (%.1f MB/s)%s\n",
-		file, *addr, slot, res.Gzipped/1024, res.Took.Seconds(),
+	label := which
+	if s, ok := netslot.Parse(which); ok {
+		label = netslot.Label(s)
+	}
+	fmt.Printf("goboot push: %s -> %s slot %s (%s): %d KB Image.gz in %.1fs (%.1f MB/s)%s\n",
+		file, *addr, which, label, res.Gzipped/1024, res.Took.Seconds(),
 		float64(res.Gzipped)/sec/1e6, sel)
 	if *doBoot {
 		fmt.Println("goboot push: reboot requested")
 	} else {
-		fmt.Println("goboot push: next GoBoot boot of the active net slot runs it (-boot to reboot now)")
+		fmt.Println("goboot push: next GoBoot boot of the active slot runs it (-boot to reboot now)")
 	}
 	return nil
 }
@@ -106,16 +132,16 @@ func runNetStatus(args []string) error {
 func runNetSelect(args []string) error {
 	fs := flag.NewFlagSet("netselect", flag.ExitOnError)
 	addr := fs.String("addr", "", "GoBoot netload address (host:port)")
-	slotName := fs.String("slot", "", "omarchy or macos")
+	slotName := fs.String("slot", "", "1 or 2")
 	doBoot := fs.Bool("boot", false, "ask GoBoot to reboot after select")
 	timeout := fs.Duration("timeout", 10*time.Second, "dial timeout")
 	fs.Parse(args)
 	if *addr == "" || *slotName == "" {
-		return fmt.Errorf("usage: goboot netselect -addr HOST:%d -slot omarchy|macos [-boot]", netslot.DefaultPort)
+		return fmt.Errorf("usage: goboot netselect -addr HOST:%d -slot 1|2 [-boot]", netslot.DefaultPort)
 	}
 	slot, ok := netslot.Parse(*slotName)
 	if !ok {
-		return fmt.Errorf("slot %q: want omarchy or macos", *slotName)
+		return fmt.Errorf("slot %q: want 1 or 2", *slotName)
 	}
 	cl, conn, err := netload.Dial(*addr, *timeout)
 	if err != nil {
@@ -125,6 +151,6 @@ func runNetSelect(args []string) error {
 	if err := cl.Select(slot, *doBoot); err != nil {
 		return err
 	}
-	fmt.Printf("goboot: selected %s\n", slot)
+	fmt.Printf("goboot: selected slot %s (%s)\n", slot, netslot.Label(slot))
 	return nil
 }

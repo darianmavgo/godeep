@@ -21,7 +21,7 @@ Omarchy's m1n1 (the aurora fork, commit `bc79acc`) can load a kernel from a FAT 
 boot=<GPT partition UUID>;<Image or Image.gz>;<dtb>;-
 ```
 
-godeep uses this for two slots on two partitions. Their GPT partition names are **bootgodeep1** (p4, the boot partition, FAT label `BOOTGODEEP1`, called "EFI - GODEE" by the Asahi installer until 2026-12-03) and **bootgodeep2** (p5, FAT label still `GODEEPDATA`: godeep finds its log partition by that label). Boot doesn't depend on any of these names: Asahi's stage 1 and the `boot=` line find the partitions by PARTUUID.
+godeep uses boot partitions next to macOS and Omarchy. **BOOTGODEEP1** (GPT name `bootgodeep1`, formerly "EFI - GODEE…") is the first GoDeep boot slot. **BOOTGODEEP2** (GPT name `bootgodeep2`, FAT label `BOOTGODEEP2`) is the second GoDeep boot slot — same ~500 MB size, created with `tools/godeep-partition.sh slot2`. **GODEEPDATA** remains the shared data volume (FAT label `GODEEPDATA`; its old GPT name was also `bootgodeep2` before the second boot slot existed — rename that GPT name to `godeepdata` if both are present). Boot finds partitions by PARTUUID or FAT label.
 
 | slot | where the kernel is | what `m1n1/boot.bin` is |
 |---|---|---|
@@ -52,7 +52,7 @@ make boot                       # reboot into the godeep already installed (macO
 
 **GoBoot** ([`cmd/goboot/README.md`](../../cmd/goboot/README.md)) is m1n1 ported to Go, with the same payload format and `AURALOAD` header. `godeep goboot rebase` swaps it in for m1n1 in any slot's loader, keeping the payloads. All 8 phases are built as far as they can be without the Mac; it is not installed. Try it as stage 2 first (README, step A).
 
-**GoBoot network load:** two GoDeep slots on GODEEPDATA for destation pushes over TCP (port 5650), without USB-C serial: `godeep/netslots/omarchy/` and `godeep/netslots/macos/`, plus `godeep/netslots/active`. Destation: `godeep goboot push -addr HOST:5650 -slot omarchy|macos IMAGE` or `make goboot-push SLOT=omarchy ADDR=…`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before this works on the Mac (see README "Network load").
+**GoBoot network load:** two GoDeep boot partitions for destation pushes over TCP (port 5650), without USB-C serial: slot **1** = `BOOTGODEEP1:godeep/Image.gz`, slot **2** = `BOOTGODEEP2:godeep/Image.gz`, active pointer `BOOTGODEEP1:godeep/active`. Destation: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` (default = inactive slot) or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before this works on the Mac (see cmd/goboot README "Network load").
 
 ## The dev station
 

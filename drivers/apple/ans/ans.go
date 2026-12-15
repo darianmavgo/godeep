@@ -94,11 +94,13 @@ type Config struct {
 }
 
 // Fence is the write policy for the SSD: godeep's data partition (GODEEPDATA)
-// and godeep's own boot partition (BOOTGODEEP1, so self-hosted slot updates
-// can switch m1n1/boot.bin cleanly without touching iBoot/macOS/Omarchy).
+// and both GoDeep boot slots (BOOTGODEEP1 / BOOTGODEEP2), so self-hosted and
+// GoBoot netload updates can write Images without touching iBoot/macOS/Omarchy.
 var Fence = block.AnyOf(
 	block.BasicDataFAT32("GODEEPDATA"),
 	block.EFISystemFAT32("BOOTGODEEP1"),
+	block.EFISystemFAT32("BOOTGODEEP2"),
+	block.BasicDataFAT32("BOOTGODEEP2"), // if created as Microsoft basic data instead of ESP
 )
 
 // Driver returns the SSD driver.

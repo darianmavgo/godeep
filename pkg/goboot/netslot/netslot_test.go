@@ -8,13 +8,17 @@ func TestParseAliases(t *testing.T) {
 		want Slot
 		ok   bool
 	}{
-		{"omarchy", SlotOmarchy, true},
-		{"linux", SlotOmarchy, true},
-		{"macos", SlotMacOS, true},
-		{"mac", SlotMacOS, true},
-		{"darwin", SlotMacOS, true},
+		{"1", Slot1, true},
+		{"slot-1", Slot1, true},
+		{"BOOTGODEEP1", Slot1, true},
+		{"a", Slot1, true},
+		{"2", Slot2, true},
+		{"slot2", Slot2, true},
+		{"bootgodeep2", Slot2, true},
+		{"b", Slot2, true},
+		{"omarchy", "", false},
+		{"macos", "", false},
 		{"latest", "", false},
-		{"slot-a", "", false},
 	} {
 		got, ok := Parse(tc.in)
 		if got != tc.want || ok != tc.ok {
@@ -23,9 +27,18 @@ func TestParseAliases(t *testing.T) {
 	}
 }
 
-func TestBootSpec(t *testing.T) {
-	want := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee;godeep/netslots/macos/Image.gz;-;-"
-	if got := BootSpec("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", SlotMacOS); got != want {
+func TestOtherAndPaths(t *testing.T) {
+	if Other(Slot1) != Slot2 || Other(Slot2) != Slot1 {
+		t.Fatal("Other")
+	}
+	if Label(Slot1) != "BOOTGODEEP1" || Label(Slot2) != "BOOTGODEEP2" {
+		t.Fatal(Label(Slot1), Label(Slot2))
+	}
+	want := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee;godeep/Image.gz;-;-"
+	if got := BootSpec("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"); got != want {
 		t.Fatalf("BootSpec = %q", got)
+	}
+	if got, ok := ParseActive([]byte("2\n")); !ok || got != Slot2 {
+		t.Fatalf("ParseActive: %q %v", got, ok)
 	}
 }

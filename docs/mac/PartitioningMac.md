@@ -6,7 +6,7 @@ This runbook sets up a bootable **godeep** entry in the Apple Silicon startup pi
 
 The sections below document what the script does, for reference or for running the steps by hand. (Section numbering `6.1`–`6.10` is preserved to match references in `tools/godeep-partition.sh` and other docs.)
 
-> **Renamed 2026-12-03:** godeep's boot partition is now FAT label `BOOTGODEEP1` (GPT name `bootgodeep1`), and GODEEPDATA's GPT name is `bootgodeep2` (its FAT label stays `GODEEPDATA`). The installer still creates "EFI - GODEE…"; the scripts accept either label. Below, "EFI - GODEE…" means that partition. Why two "boot" names: `docs/mac/DevStation.md` (boot slots).
+> **Boot slots:** godeep's first boot partition is FAT label `BOOTGODEEP1` (GPT name `bootgodeep1`; the Asahi installer still creates "EFI - GODEE…"). The second GoDeep boot slot is `BOOTGODEEP2` (same ~500 MB size; `tools/godeep-partition.sh slot2`). **GODEEPDATA** keeps FAT label `GODEEPDATA`. Historically GODEEPDATA's GPT name was also `bootgodeep2` — if you add BOOTGODEEP2, rename GODEEPDATA's GPT name to `godeepdata` so the names do not collide (see §6.6a).
 
 ## Contents
 
@@ -127,6 +127,41 @@ sudo diskutil addPartition disk0s9 FAT32 GODEEPDATA 0    # use YOUR godeep ESP i
 ```
 
 `0` means "fill the free space". FAT32 (`fs/fat`, read & write) is shared cleanly across macOS, Omarchy, and godeep.
+
+### 6.6a Second GoDeep boot slot (BOOTGODEEP2)
+
+GoBoot network load uses **two GoDeep boot partitions**, both adjacent to macOS and Omarchy in the godeep gap:
+
+```
+… | Macintosh HD | godeep stub | BOOTGODEEP1 (~500 MB) | BOOTGODEEP2 (~500 MB) | GODEEPDATA | Omarchy …
+```
+
+| | BOOTGODEEP1 (slot 1) | BOOTGODEEP2 (slot 2) |
+|---|---|---|
+| FAT label | `BOOTGODEEP1` | `BOOTGODEEP2` |
+| GPT name | `bootgodeep1` | `bootgodeep2` |
+| Size | ~500 MB (Asahi ESP) | match BOOTGODEEP1 |
+| Type | EFI System / FAT32 | same (or Microsoft basic data FAT32) |
+| Contents | GoBoot stage 2, `godeep/Image.gz`, `godeep/active` | `godeep/Image.gz` (+ optional loader) |
+
+**Create (macOS, non-destructive by default):**
+
+```sh
+tools/godeep-partition.sh slot2 --dry-run   # prints the plan; changes nothing
+tools/godeep-partition.sh slot2             # asks you to type "godeep" before any disk change
+```
+
+If GODEEPDATA already filled the free space, `slot2` offers to shrink GODEEPDATA by ~500 MB first (confirm required). It never touches Omarchy or the macOS container.
+
+**GPT name collision:** installs from before BOOTGODEEP2 may have GPT name `bootgodeep2` on the GODEEPDATA volume. After creating the new boot slot, from Omarchy:
+
+```sh
+# find the GODEEPDATA partition number, then:
+sudo sgdisk -c N:godeepdata /dev/nvme0n1    # N = GODEEPDATA's partition number
+sudo sgdisk -c M:bootgodeep2 /dev/nvme0n1   # M = BOOTGODEEP2's partition number
+```
+
+Code finds GODEEPDATA by FAT label and the boot slots by `BOOTGODEEP1` / `BOOTGODEEP2` labels, so boot keeps working even before the GPT rename.
 
 ### 6.7 Step 4: verify
 

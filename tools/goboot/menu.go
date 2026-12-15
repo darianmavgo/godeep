@@ -37,23 +37,23 @@ func runMenu(args []string) error {
 		Entries: []menu.Entry{
 			{
 				ID:     "godeep",
-				Title:  "GoDeep OS (latest)",
+				Title:  "GoDeep OS (latest on GODEEPDATA)",
 				Part:   godeepUUID,
 				Kernel: "godeep/latest/Image.gz",
 			},
-			{
-				ID:     "godeep-omarchy",
-				Title:  "GoDeep (omarchy net slot)",
-				Part:   godeepUUID,
-				Kernel: "godeep/netslots/omarchy/Image.gz",
-			},
-			{
-				ID:     "godeep-macos",
-				Title:  "GoDeep (macos net slot)",
-				Part:   godeepUUID,
-				Kernel: "godeep/netslots/macos/Image.gz",
-			},
 		},
+	}
+
+	// Prefer real BOOTGODEEP1/BOOTGODEEP2 PARTUUIDs when visible on this host.
+	if u1 := detectPartUUID("/dev/disk/by-label/BOOTGODEEP1"); u1 != "" {
+		cfg.Entries = append(cfg.Entries, menu.Entry{
+			ID: "godeep-slot-1", Title: "GoDeep (slot 1, BOOTGODEEP1)", Part: u1, Kernel: "godeep/Image.gz",
+		})
+	}
+	if u2 := detectPartUUID("/dev/disk/by-label/BOOTGODEEP2"); u2 != "" {
+		cfg.Entries = append(cfg.Entries, menu.Entry{
+			ID: "godeep-slot-2", Title: "GoDeep (slot 2, BOOTGODEEP2)", Part: u2, Kernel: "godeep/Image.gz",
+		})
 	}
 
 	omUUID := *omarchyPart

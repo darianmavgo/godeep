@@ -56,7 +56,7 @@ var varTable = []Var{
 	{"STABLE", "native: install in the stable slot", nil},
 	{"GOBOOT", "native/install: always 1 (GoBoot is the sole native loader; m1n1 install path removed)", lit("1")},
 	{"DEFAULT", "native/slot: godeep or omarchy as the default boot", nil},
-	{"SLOT", "slot: stable|latest|omarchy|macos (goboot-push uses omarchy|macos)", nil},
+	{"SLOT", "slot: stable|latest|1|2 (goboot-push: 1|2 = BOOTGODEEP1|2; empty = inactive)", nil},
 	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
 	{"GODEEPDATA_MNT", "where GODEEPDATA is mounted on this host", lit("/Volumes/GODEEPDATA")},
 	{"PRIVATE_DIR", "private credentials directory (secrets.env and ai/ CLI auth files; default: ../godeep-private)", func(r *Run) string { return filepath.Join(filepath.Dir(r.root), "godeep-private") }},

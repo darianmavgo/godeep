@@ -49,11 +49,7 @@ func init() {
 		return r.Go(nil, "run", "./cmd/godeep", "goboot", "menu")
 	})
 
-	add("goboot-push", "build applem1 Image and push it into a GoBoot net slot (SLOT=omarchy|macos, ADDR=host:5650, REBOOT=1)", func(r *Run, _ []string) error {
-		slot := r.V("SLOT")
-		if slot == "" {
-			slot = "omarchy"
-		}
+	add("goboot-push", "build applem1 Image and push it into a GoBoot boot slot (SLOT=1|2 or empty=inactive, ADDR=host:5650, REBOOT=1)", func(r *Run, _ []string) error {
 		addr := r.V("ADDR")
 		if addr == "" {
 			return fmt.Errorf("goboot-push: set ADDR=host:%d (GoBoot netload listener)", 5650)
@@ -61,8 +57,11 @@ func init() {
 		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
 			return err
 		}
-		args := []string{"run", "./cmd/godeep", "goboot", "push",
-			"-addr", addr, "-slot", slot, r.imagePath("applem1")}
+		args := []string{"run", "./cmd/godeep", "goboot", "push", "-addr", addr}
+		if slot := r.V("SLOT"); slot == "1" || slot == "2" || slot == "slot-1" || slot == "slot-2" {
+			args = append(args, "-slot", slot)
+		}
+		args = append(args, r.imagePath("applem1"))
 		if r.On("REBOOT") {
 			args = append(args, "-boot")
 		}

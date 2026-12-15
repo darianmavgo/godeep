@@ -1,7 +1,7 @@
 // Package netload is GoBoot's network image receive protocol: a destation
-// builds a GoDeep Image, pushes it over TCP into an omarchy or macos slot on
-// GODEEPDATA, and optionally selects that slot for the next boot. Transport is
-// plain TCP (LAN or Tailscale); USB-C serial is intentionally not required.
+// builds a GoDeep Image, pushes it over TCP into GoDeep boot slot 1 or 2
+// (BOOTGODEEP1 / BOOTGODEEP2), and optionally selects that slot for the next
+// boot. Transport is plain TCP (LAN or Tailscale); USB-C serial is not required.
 //
 // Wire format (little-endian):
 //
@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"godeep/pkg/goboot/netslot"
@@ -238,11 +239,12 @@ func FormatStatus(st Status) string {
 		b = append(b, fmt.Sprintf("listen=%s\n", st.Listen)...)
 	}
 	for _, s := range st.Slots {
+		label := netslot.Label(s.Slot)
 		if !s.Present {
-			b = append(b, fmt.Sprintf("slot=%s present=0\n", s.Slot)...)
+			b = append(b, fmt.Sprintf("slot=%s label=%s present=0\n", s.Slot, label)...)
 			continue
 		}
-		b = append(b, fmt.Sprintf("slot=%s present=1 bytes=%d sha256=%x\n", s.Slot, s.Bytes, s.SHA256)...)
+		b = append(b, fmt.Sprintf("slot=%s label=%s present=1 bytes=%d sha256=%x\n", s.Slot, label, s.Bytes, s.SHA256)...)
 		if s.Info != "" {
 			for _, line := range splitLines(s.Info) {
 				b = append(b, fmt.Sprintf("  %s\n", line)...)
@@ -250,6 +252,27 @@ func FormatStatus(st Status) string {
 		}
 	}
 	return string(b)
+}
+
+// ActiveFromStatus reads the active= line from a FormatStatus body.
+// An empty active defaults to slot 1.
+func ActiveFromStatus(text string) netslot.Slot {
+	for _, line := range splitLines(text) {
+		if v, ok := strings.CutPrefix(line, "active="); ok {
+			if s, ok := netslot.Parse(v); ok {
+				return s
+			}
+		}
+	}
+	return netslot.Slot1
+}
+
+// InactiveSlot is the slot that is not active (default push target).
+func InactiveSlot(active netslot.Slot) netslot.Slot {
+	if active == "" {
+		active = netslot.Slot1
+	}
+	return netslot.Other(active)
 }
 
 func splitLines(s string) []string {
@@ -294,8 +317,8 @@ func InfoText(slot netslot.Slot, raw, gz int, sum [32]byte, built time.Time, fro
 	if from == "" {
 		from = "unknown"
 	}
-	return fmt.Sprintf("slot: %s\nbuilt: %s\nrev: pushed from %s at %s\nimage: %d bytes, Image.gz %d bytes, sha256 %x\n",
-		slot, when, from, time.Now().UTC().Format("2006-01-02 15:04:05"), raw, gz, sum)
+	return fmt.Sprintf("slot: %s\npartition: %s\nbuilt: %s\nrev: pushed from %s at %s\nimage: %d bytes, Image.gz %d bytes, sha256 %x\n",
+		slot, netslot.Label(slot), when, from, time.Now().UTC().Format("2006-01-02 15:04:05"), raw, gz, sum)
 }
 
 // WriteFrame writes one framed message.

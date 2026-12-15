@@ -42,7 +42,7 @@ func openDisk(pl *platform) (*disk, error) {
 }
 
 // openDiskWritable opens the SSD with ANS writes enabled (fenced to
-// GODEEPDATA and BOOTGODEEP1) for netload slot stores.
+// GODEEPDATA, BOOTGODEEP1 and BOOTGODEEP2) for netload slot stores.
 func openDiskWritable(pl *platform) (*disk, error) {
 	return openDiskOpt(pl, true)
 }

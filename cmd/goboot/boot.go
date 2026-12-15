@@ -132,11 +132,16 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	targetDTB := spec.DTB
 	targetInitrd := spec.Initrd
 
-	dataID := dataPartID(d)
-	active, hasActive := activeNetSlot(d, dataID)
+	active, hasActive := activeNetSlot(d)
+	var activePart string
 	if hasActive {
-		if _, err := d.ReadFile(dataID, netslot.Image(active)); err != nil {
-			say("boot: active net slot %s missing Image.gz (%v)\n", active, err)
+		var ok bool
+		activePart, ok = findSlotPart(d, active)
+		if !ok {
+			say("boot: active slot %s partition %s not found\n", active, netslot.Label(active))
+			hasActive = false
+		} else if _, err := d.ReadFile(activePart, netslot.ImageRel); err != nil {
+			say("boot: active slot %s missing %s (%v)\n", active, netslot.ImageRel, err)
 			hasActive = false
 		}
 	}
@@ -159,25 +164,29 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 					seenID[bls.ID] = true
 				}
 			}
-			// Offer both network GoDeep slots when their Image.gz exists.
+			// Offer both GoDeep boot slots when their Image.gz exists.
 			for _, slot := range netslot.All() {
-				id := "godeep-" + string(slot)
+				id := "godeep-slot-" + string(slot)
 				if seenID[id] {
 					continue
 				}
-				if _, err := d.ReadFile(dataID, netslot.Image(slot)); err != nil {
+				part, ok := findSlotPart(d, slot)
+				if !ok {
+					continue
+				}
+				if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
 					continue
 				}
 				cfg.Entries = append(cfg.Entries, menu.Entry{
 					ID:     id,
-					Title:  "GoDeep (" + string(slot) + " net slot)",
-					Part:   dataID,
-					Kernel: netslot.Image(slot),
+					Title:  netslot.Title(slot),
+					Part:   part,
+					Kernel: netslot.ImageRel,
 				})
 				seenID[id] = true
 			}
 			if hasActive {
-				cfg.Default = "godeep-" + string(active)
+				cfg.Default = "godeep-slot-" + string(active)
 			}
 			if len(cfg.Entries) > 0 {
 				sel := runBootMenu(cfg)
@@ -193,11 +202,11 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 			}
 		}
 	}
-	// No menu: boot the active net slot when present.
+	// No menu: boot the active GoDeep slot when present.
 	if !menuShown && hasActive {
-		say("boot: active net slot %s (%s)\n", active, netslot.Image(active))
-		targetPart = dataID
-		targetKernel = netslot.Image(active)
+		say("boot: active GoDeep slot %s on %s (%s)\n", active, netslot.Label(active), netslot.ImageRel)
+		targetPart = activePart
+		targetKernel = netslot.ImageRel
 		targetDTB = ""
 		targetInitrd = ""
 	}
