@@ -21,19 +21,19 @@ var appTemplates = sync.OnceValue(func() map[string]uiview.Executer { return vie
 // appState holds the live UI state for the root "app" view in Go.
 // The native container holds zero state of its own.
 type appState struct {
-	mu          sync.Mutex
-	page        string // "overview" | "focus" | "devices" | "events"
-	windowSize  string
-	theme       string
-	active      bool
-	lastCmd     string
-	lastOut     string
-	eventLog    []string
+	mu         sync.Mutex
+	page       string // "overview" | "stage" | "focus" | "devices" | "events"
+	windowSize string
+	theme      string
+	active     bool
+	lastCmd    string
+	lastOut    string
+	eventLog   []string
 }
 
 func defaultStartPage() string {
 	switch p := strings.TrimSpace(os.Getenv("GODEEP_START_PAGE")); p {
-	case "overview", "banquet", "focus", "devices", "events", "help":
+	case "overview", "stage", "banquet", "focus", "devices", "events", "help":
 		return p
 	default:
 		return "overview"
@@ -58,29 +58,32 @@ func (a *appState) recordEvent(line string) {
 }
 
 type appViewData struct {
-	Title       string
-	Page        string
-	IsOverview  bool
-	IsBanquet   bool
-	IsFocus     bool
-	IsDevices   bool
-	IsEvents    bool
-	IsHelp      bool
-	SysListen   string
-	Board       string
-	GoVersion   string
-	Goroutines  int
-	WindowSize  string
-	Theme       string
-	ActiveText  string
-	LastCmd     string
-	LastOut     string
-	Note        string
-	Events      []string
-	Devices     []appDeviceRow
-	HelpItems   []appHelpItem
-	Focus       focusViewData
-	Banquet     banquetViewData
+	Title        string
+	Page         string
+	IsOverview   bool
+	IsStage      bool
+	IsBanquet    bool
+	IsFocus      bool
+	IsDevices    bool
+	IsEvents     bool
+	IsHelp       bool
+	StageImage   string
+	StageCaption string
+	SysListen    string
+	Board        string
+	GoVersion    string
+	Goroutines   int
+	WindowSize   string
+	Theme        string
+	ActiveText   string
+	LastCmd      string
+	LastOut      string
+	Note         string
+	Events       []string
+	Devices      []appDeviceRow
+	HelpItems    []appHelpItem
+	Focus        focusViewData
+	Banquet      banquetViewData
 }
 
 type appHelpItem struct {
@@ -119,6 +122,7 @@ func (s *hostIPCService) appView() *uiview.View {
 				Title:      "GoDeep",
 				Page:       page,
 				IsOverview: page == "overview",
+				IsStage:    page == "stage",
 				IsBanquet:  page == "banquet",
 				IsFocus:    page == "focus",
 				IsDevices:  page == "devices",
@@ -135,6 +139,11 @@ func (s *hostIPCService) appView() *uiview.View {
 				LastOut:    lastOut,
 				Note:       sharedNotes.get("app"),
 				Events:     events,
+			}
+
+			if page == "stage" {
+				d.StageImage, d.StageCaption = orbit.snapshot()
+				s.startOrbit()
 			}
 
 			if page == "devices" {
@@ -223,10 +232,15 @@ func (s *hostIPCService) appView() *uiview.View {
 			if strings.HasPrefix(id, "nav_") {
 				target := strings.TrimPrefix(id, "nav_")
 				switch target {
-				case "overview", "banquet", "focus", "devices", "events", "help":
+				case "overview", "stage", "banquet", "focus", "devices", "events", "help":
 					sharedAppState.mu.Lock()
 					sharedAppState.page = target
 					sharedAppState.mu.Unlock()
+					if target == "stage" {
+						s.startOrbit()
+					} else {
+						orbit.stop()
+					}
 					sharedAppState.recordEvent("nav -> " + target)
 					sharedNotes.set("app", "Switched to "+target)
 					return "Switched to " + target, nil

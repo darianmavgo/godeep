@@ -151,3 +151,34 @@ func TestShowcaseViewTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestStagePageTemplates(t *testing.T) {
+	v := &uiview.View{Name: "app", Templates: appTemplates()}
+	waiting := appViewData{IsStage: true, Board: "windows/amd64", Note: "orbit · wazero", StageCaption: "wazero is compiling orbit from godeep.db…"}
+	shown := waiting
+	shown.StageImage = "file:///C:/Temp/godeep-orbit/f-3.png"
+	shown.StageCaption = "frame 3 · 320x180 · wazero · wasm_app/orbit"
+	for _, f := range []string{"xaml", "qml", "swiftui"} {
+		a, ta, err := v.Render(f, waiting)
+		if err != nil {
+			t.Fatalf("%s waiting: %v\n%s", f, err, a)
+		}
+		ids := "," + strings.Join(ta.IDs(), ",") + ","
+		if !strings.Contains(ids, ",nav_stage,") || !strings.Contains(ids, ",stage_caption,") {
+			t.Errorf("%s waiting ids: %s", f, ids)
+		}
+		b, tb, err := v.Render(f, shown)
+		if err != nil {
+			t.Fatalf("%s shown: %v\n%s", f, err, b)
+		}
+		if f == "xaml" && !strings.Contains(b, "f-3.png") {
+			t.Errorf("xaml did not carry the frame path")
+		}
+		ps, full := uitree.Diff(ta, tb, b)
+		if full && f == "xaml" {
+			t.Fatalf("xaml: full redraw for a new frame: %s", b)
+		}
+		_ = ps
+		_ = tb
+	}
+}
