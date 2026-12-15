@@ -471,10 +471,10 @@ type LatencyProbe interface {
 	Measure(ctx context.Context, n int) ([]time.Duration, error)
 }
 
-// InterruptProbe checks on the live machine that interrupts arrive as
-// exceptions and measures them (selftest TestAIC).
-type InterruptProbe interface {
-	ProbeInterrupts(ctx context.Context) (string, error)
+// SelfTester checks and measures its device on the live machine (the shell's
+// selftest: TestAIC, TestAOP). note says what it measured.
+type SelfTester interface {
+	SelfTest(ctx context.Context) (note string, err error)
 }
 
 // CPULoad reports how long each core has spent idle since boot (asleep in

@@ -16,6 +16,7 @@ import (
 	"godeep/drivers/apple/aic"
 	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
@@ -247,6 +248,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if rc, err := rtcConfig(fn); err == nil {
 				extra = append(extra, dev.Node{Name: "rtc", Compatible: smc.RTCCompatible, Config: rc,
 					Needs: []string{"smc", rc.SPMI}})
+			}
+		case aop.Compatible:
+			n.Name = "aop"
+			if c, err := aop.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
 			}
 		case sio.Compatible, sio.CompatibleBase:
 			n.Name = "sio"

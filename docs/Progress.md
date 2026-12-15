@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-164 capabilities of 87 drivers and subsystems: 58 confirmed native, 10 seen on Parallels.
+166 capabilities of 89 drivers and subsystems: 58 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -131,6 +131,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | SSD (ANS2) RTKit and NVMe queues | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | APPLE SSD AP0512R, 103 reads, 320 writes, 17 flushes. |
+
+## `drivers/apple/aop`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a |  | Written after Linux aop.rs: RTKit, AFK rings, service calls, lid angle, uncalibrated light, selftest TestAOP. Builds, logic tests pass; not tested against the real AOP: needs a native boot. Accel/gyro interval property is a guess; their reports are logged undecoded |
 
 ## `drivers/apple/asc`
 
@@ -486,6 +492,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
+
+## `kernel/rtkit`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| OSLog buffer address | 2026-12-15 18:57 | n/a |  | The reply now carries the address >> 12, as Linux does and its recorded AOP boot shows; it was sent unshifted. Needs a native boot with a firmware that asks (AOP) |
 
 ## `kernel/vfs`
 

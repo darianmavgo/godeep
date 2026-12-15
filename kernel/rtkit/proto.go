@@ -80,3 +80,9 @@ func bufferFields(v uint64) (pages int, iova uint64) {
 func bufferReply(pages int, iova uint64) uint64 {
 	return withType(bufferRequest) | put(uint64(pages), 51, 44) | put(iova, 43, 0)
 }
+
+// oslogReply gives OSLog its buffer: the size in bytes, the address in 4 KB
+// pages (the other system endpoints have it the other way round).
+func oslogReply(size, iova uint64) uint64 {
+	return put(bufferRequest, 63, 56) | put(size, 55, 36) | put(iova>>12, 35, 0)
+}

@@ -15,6 +15,7 @@ import (
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ane"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
@@ -84,6 +85,7 @@ func init() {
 	dev.Register(xhci.NICDriver())
 	dev.Register(smc.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }, func(s *smc.SMC) { smcDev.Store(s) }))
 	dev.Register(smc.RTCDriver())
+	dev.Register(aop.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	for _, d := range sio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
 		dev.Register(d)
 	}

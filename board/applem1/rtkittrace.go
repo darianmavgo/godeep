@@ -3,6 +3,7 @@ package applem1
 import (
 	"godeep/drivers/apple/agx"
 	"godeep/drivers/apple/ans"
+	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/sio"
@@ -18,6 +19,9 @@ func rtkitTrace(cfg any) any {
 		c.Trace = true
 		return c
 	case ans.Config:
+		c.Trace = true
+		return c
+	case aop.Config:
 		c.Trace = true
 		return c
 	case sio.Config:

@@ -369,10 +369,10 @@ func readIRQCounts() (c irqCounts) {
 	return c
 }
 
-// ProbeInterrupts (dev.InterruptProbe, selftest TestAIC) measures the live
+// SelfTest (dev.SelfTester, selftest TestAIC) measures the live
 // machine: every running core must have its interrupts on, and each source
 // must have been seen to fire.
-func (idleStats) ProbeInterrupts(ctx context.Context) (string, error) {
+func (idleStats) SelfTest(ctx context.Context) (string, error) {
 	sleep := func(d time.Duration) error {
 		t := time.NewTimer(d)
 		defer t.Stop()

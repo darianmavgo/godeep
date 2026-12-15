@@ -173,7 +173,8 @@ func (r *RTKit) management(ctx context.Context, v uint64) error {
 func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 	switch {
 	case ep == EPOSLog && field(v, 63, 56) == bufferRequest:
-		// OSLog has its own layout: type 63:56, size 55:36, IOVA 35:0.
+		// OSLog has its own layout: type 63:56, size in bytes 55:36,
+		// IOVA >> 12 in 35:0.
 		size, iova := field(v, 55, 36), field(v, 35, 0)
 		if iova != 0 {
 			return r.send(ctx, ep, v)
@@ -182,7 +183,7 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 		if err != nil {
 			return err
 		}
-		return r.send(ctx, ep, put(bufferRequest, 63, 56)|put(size, 55, 36)|put(io, 35, 0))
+		return r.send(ctx, ep, oslogReply(size, io))
 
 	case msgType(v) == bufferRequest:
 		pages, iova := bufferFields(v)

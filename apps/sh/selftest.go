@@ -74,7 +74,8 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestSMP", "any", testSMP},
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
-		{"TestAIC", "mac", testAIC},
+		{"TestAIC", "mac", deviceTest("godeep,wfe-idle")},
+		{"TestAOP", "mac", deviceTest("apple,t6000-aop")},
 		{"TestAGX", "mac", testAGX},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
@@ -403,24 +404,41 @@ func testRTKit(_ context.Context, env Env) error {
 	return nil
 }
 
-// testAIC checks that interrupts are exceptions on every running core and
-// that the timer, IPIs and the AIC2 have each fired, and reports latencies.
-func testAIC(ctx context.Context, env Env) error {
-	if env.Dev == nil {
-		return skipf("no device manager")
-	}
-	for _, s := range env.Dev.List() {
-		if p, ok := s.Service.(dev.InterruptProbe); ok {
-			ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-			defer cancel()
-			note, err := p.ProbeInterrupts(ctx)
-			if err != nil {
-				return err
+// deviceTest runs the SelfTest of the device with this compatible. A device
+// that is still starting gets a while; one that isn't there or failed is a
+// failure, not a skip.
+func deviceTest(compatible string) func(context.Context, Env) error {
+	return func(ctx context.Context, env Env) error {
+		if env.Dev == nil {
+			return skipf("no device manager")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		for {
+			state := "not in the device list"
+			for _, s := range env.Dev.List() {
+				if s.Compatible != compatible {
+					continue
+				}
+				if t, ok := s.Service.(dev.SelfTester); ok && s.State == dev.Ready {
+					note, err := t.SelfTest(ctx)
+					if err != nil {
+						return err
+					}
+					return passed{note}
+				}
+				state = fmt.Sprintf("%v", s.State)
+				if s.Err != nil {
+					state += ": " + s.Err.Error()
+				}
 			}
-			return passed{note}
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return fmt.Errorf("%s: %s", compatible, state)
+			}
 		}
 	}
-	return errors.New("no device probes interrupts")
 }
 
 // testAGX runs real compute shaders (nop + seq32) on gpu0 and verifies every
