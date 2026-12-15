@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-160 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
+161 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -565,6 +565,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other (TestGoShareLoopbackDiscovery, -count=20; beacons also to 239.255.56.45). 12-09 native boots: gooutside listens on udp :5640 and goshare on :5644; no peer seen from the Mac yet. Not seen on Parallels. |
 | discovery: two peers on one Mac |  |  |  | macOS needs SO_REUSEPORT for a second bind of DiscoveryPort (Linux keeps it off); with it both sockets get every multicast and broadcast (checked with a probe on this Mac). TestGoShareLoopbackDiscovery passes 20x under -race on macOS. Linux behaviour unchanged, not rerun on Linux. |
+| native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
 ## `pkg/hostipc`

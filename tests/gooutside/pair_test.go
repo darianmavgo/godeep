@@ -1,4 +1,4 @@
-//go:build !godeep
+//go:build !godeep && !gooutside
 
 package pair_test
 

@@ -31,6 +31,9 @@ func init() {
 		}
 		return r.Cmd(nil, "sudo", "-E", "env", "PATH="+os.Getenv("PATH"), gobin, "test", "-tags", "omarchy", "-v", "-count=1", "-timeout", "15m", "./tests/omarchy/")
 	})
+	add("check-native-link", "this computer: GoOutside to a running native godeep (GOOUTSIDE_TARGET, else a LAN beacon)", func(r *Run, _ []string) error {
+		return r.Go(nil, "test", "-tags", "gooutside", "-v", "-count=1", "-timeout", "2m", "-run", "TestNativeConnectivity", "./tests/gooutside/")
+	})
 	add("check-native", "after a native boot: its selftest report and driver failures (LOG=FILE)", func(r *Run, _ []string) error {
 		args := []string{"test", "-tags", "native", "-v", "-count=1", "./tests/native/"}
 		if l := r.V("LOG"); l != "" {
