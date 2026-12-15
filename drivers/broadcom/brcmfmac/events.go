@@ -64,7 +64,8 @@ func ParseFirmwareEvent(b []byte) (Event, error) {
 
 // serve handles link events until ctx is cancelled, then asks the firmware
 // to shut the radio down. A link-down while a join is remembered is retried
-// up to maxRejoins times.
+// up to maxRejoins times. The retry goes through join, not Connect, so the
+// count takeRejoin just took is kept.
 func (w *Device) serve(ctx context.Context) error {
 	defer func() {
 		c, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
@@ -74,7 +75,7 @@ func (w *Device) serve(ctx context.Context) error {
 	for {
 		w.drainEvents()
 		if ssid, pass, ok := w.takeRejoin(); ok {
-			_ = w.Connect(ctx, ssid, pass)
+			_ = w.join(ctx, ssid, pass, false)
 		}
 		t := time.NewTimer(2 * time.Millisecond)
 		select {

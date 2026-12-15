@@ -268,6 +268,34 @@ func TestLinkDownSchedulesRejoin(t *testing.T) {
 	}
 }
 
+// A retry must keep the count takeRejoin already incremented. Zeroing it
+// inside the join (as Connect used to) made the cap of maxRejoins unreachable
+// and the serve loop joined on every link-down forever.
+func TestRejoinBudgetSurvivesRetry(t *testing.T) {
+	w := &Device{joinSSID: "GoDeep", joinPass: "secret", linkUp: true, associated: true, ssid: "GoDeep", assocOK: true, eapOK: true}
+	for i := 1; i <= maxRejoins; i++ {
+		w.applyEvent(Event{Type: EventLink})
+		ssid, pass, ok := w.takeRejoin()
+		if !ok || ssid != "GoDeep" || pass != "secret" || w.rejoins != i {
+			t.Fatalf("rejoin %d: ok=%v n=%d", i, ok, w.rejoins)
+		}
+		if got := w.noteJoin(ssid, pass, false); w.rejoins != i || w.pendingRejoin {
+			t.Fatalf("retry %d cleared the budget: n=%d pending=%v (%s)", i, w.rejoins, w.pendingRejoin, got)
+		}
+	}
+	w.applyEvent(Event{Type: EventLink})
+	if _, _, ok := w.takeRejoin(); ok || w.pendingRejoin {
+		t.Fatalf("rejoin past %d: pending=%v n=%d", maxRejoins, w.pendingRejoin, w.rejoins)
+	}
+	if got := w.noteJoin("GoDeep", "secret", true); w.rejoins != 0 || got != `joining "GoDeep" (00:00:00:00:00:00)` {
+		t.Fatalf("fresh join = %q rejoins=%d", got, w.rejoins)
+	}
+	w.applyEvent(Event{Type: EventLink})
+	if _, _, ok := w.takeRejoin(); !ok || w.rejoins != 1 {
+		t.Fatalf("fresh join did not restart the budget: ok=%v n=%d", ok, w.rejoins)
+	}
+}
+
 func TestSendBeforeAssociation(t *testing.T) {
 	alloc := dma.New(dma.Region{Base: 0x1000, Mem: make([]byte, 4096)})
 	w := &Device{booted: true, alloc: alloc}

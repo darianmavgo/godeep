@@ -318,7 +318,16 @@ func (w *Device) prepareStation(ctx context.Context) error {
 // The join target is recorded before the join command so a SET_SSID or
 // PSK_SUP event that arrives while that ioctl is completing still counts.
 // The link stays down until those events say the join finished.
+// A call from the shell or wifi auto starts the rejoin budget over.
 func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
+	return w.join(ctx, ssid, passphrase, true)
+}
+
+// join sends one join. fresh is a new request. serve's retry passes
+// fresh=false: takeRejoin has already counted the attempt, and clearing
+// rejoins here made every link-down look like the first, so the 2ms serve
+// loop joined forever (native console 2026-12-14, log.txt wrapped).
+func (w *Device) join(ctx context.Context, ssid, passphrase string, fresh bool) error {
 	if len(ssid) == 0 || len(ssid) > 32 {
 		return fmt.Errorf("brcmfmac: invalid SSID length %d", len(ssid))
 	}
@@ -337,20 +346,7 @@ func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 	} else if err := w.armOpen(ctx); err != nil {
 		return err
 	}
-	w.mu.Lock()
-	w.ssid = ssid
-	w.joinSSID = ssid
-	w.joinPass = passphrase
-	w.linkUp = false
-	w.associated = false // until SET_SSID and, for WPA, PSK_SUP
-	w.assocOK = false
-	w.eapOK = false
-	w.rejoins = 0
-	w.pendingRejoin = false
-	w.state = fmt.Sprintf("joining %q (%s)", ssid, net.HardwareAddr(w.mac[:]))
-	state := w.state
-	w.mu.Unlock()
-	w.log("%s", state)
+	w.log("%s", w.noteJoin(ssid, passphrase, fresh))
 
 	if err := w.SetVar(ctx, "join", encodeExtJoin(ssid)); err != nil {
 		w.log("join iovar: %v; trying SET_SSID", err)
@@ -360,6 +356,31 @@ func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
 		}
 	}
 	return nil
+}
+
+// noteJoin records the join target and returns the line to log. A fresh
+// request zeroes the rejoin count. A retry leaves the count takeRejoin set.
+func (w *Device) noteJoin(ssid, passphrase string, fresh bool) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.ssid = ssid
+	w.joinSSID = ssid
+	w.joinPass = passphrase
+	w.linkUp = false
+	w.associated = false // until SET_SSID and, for WPA, PSK_SUP
+	w.assocOK = false
+	w.eapOK = false
+	if fresh {
+		w.rejoins = 0
+	}
+	w.pendingRejoin = false
+	mac := net.HardwareAddr(w.mac[:])
+	if fresh {
+		w.state = fmt.Sprintf("joining %q (%s)", ssid, mac)
+	} else {
+		w.state = fmt.Sprintf("rejoin %d of %d %q (%s)", w.rejoins, maxRejoins, ssid, mac)
+	}
+	return w.state
 }
 
 // armWPA2 enables the firmware's WPA2-PSK supplicant. The order matches

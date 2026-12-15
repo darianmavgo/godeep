@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-151 capabilities of 84 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+153 capabilities of 86 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -97,7 +97,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio DMA | 2026-11-29 22:01 | n/a |  |  |
+| audio DMA | 2026-11-29 22:01 | n/a |  | ADMAC playback descriptors, FIFO control and both DARTs are host-checked and have not been heard on the Mac. Speaker DMA is tx1a, channel 4. Needs a native boot and play. Whether the second SIO DART attaches on a cold boot is unverified. |
 
 ## `drivers/apple/agx`
 
@@ -137,7 +137,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speakers and mics | 2026-11-29 22:44 | n/a |  |  |
+| speakers and mics | 2026-11-29 22:44 | n/a |  | SN012776 speaker init is host-checked and has not been heard on the Mac. Tweeter high-pass 800 Hz, woofer high-pass 2 Hz, gain 15, digital volume -20 dB, and unmute is refused until that program finishes. Needs a native boot and play. The headphone codec stays probe-only. |
 
 ## `drivers/apple/cd321x`
 
@@ -201,17 +201,29 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | camera (ISP) boot | 2026-11-29 22:52 | n/a |  | Rewritten 12-04 after Asahi's isp-fw.c; boot only. |
 
+## `drivers/apple/macaudio`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| speaker playback | 2026-12-14 20:29 | n/a |  | The applem1 kernel builds with the speaker card, and it has not been heard on the Mac. play is Ode to Joy; play FILE is a 48 kHz stereo WAV or MP3. Needs a native boot, then play or play /Volumes/GODEEPDATA/Far.mp3. The card stays muted at boot. |
+
 ## `drivers/apple/mca`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a |  | On at boot, never seen working. |
+| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a |  | The MCA speaker register program is host-checked and has not been heard on the Mac. Cluster 1, ports 0 and 1, a 256-cycle frame and six 32-bit channels. Needs a native boot and the shell command play. |
 
 ## `drivers/apple/media`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | media engines | 2026-11-29 22:52 | n/a |  |  |
+
+## `drivers/apple/nco`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| bit clock | 2026-12-14 20:29 | n/a |  | The NCO bit clock is host-checked and has not been heard on the Mac. 48 kHz with a 256-cycle frame is 12.288 MHz from the 1.068 GHz parent, channel 1, and it stays off until play. |
 
 ## `drivers/apple/pcie`
 
@@ -318,7 +330,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | wlan0 joined, CLM, TxCap, calibration; DHCP 192.168.4.44/22. |
+| Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | Rejoin stops after 3 tries. Connect was zeroing the count on every retry, so one link-down rejoined forever and wrapped log.txt (console 2026-12-14). Host test TestRejoinBudgetSurvivesRetry passes (-race x50). Not booted since the fix. Earlier native join still stands: wlan0 joined with CLM, TxCap and calibration, DHCP 192.168.4.44/22 on 2026-12-05 12:37. |
 
 ## `drivers/broadcom/btbcm`
 
