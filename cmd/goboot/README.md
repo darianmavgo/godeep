@@ -190,6 +190,27 @@ chainload=<BOOTGODEEP1 PARTUUID, lowercase>;m1n1/boot.bin
 
 GoBoot turns the watchdog off at start, as m1n1 does, so a hang stays on screen until you hold the power button.
 
+## Network load (destation → GoBoot)
+
+GoBoot can receive a new GoDeep Image over TCP from a destation and store it in one of two slots on **GODEEPDATA**, then boot that slot on the next reset. USB-C serial is not used (it never worked on this Mac); the intended transports are Wi-Fi / LAN and Tailscale once GoBoot brings networking up.
+
+| slot | path on GODEEPDATA | meant for |
+|---|---|---|
+| **omarchy** | `godeep/netslots/omarchy/Image.gz` | builds pushed while developing from Omarchy |
+| **macos** | `godeep/netslots/macos/Image.gz` | builds pushed while developing from macOS |
+
+Active slot pointer: `godeep/netslots/active` (one line, `omarchy` or `macos`). Protocol: `pkg/goboot/netload` on TCP port **5650**. Destation:
+
+```
+make image BOARD=applem1
+godeep goboot push -addr <mac-or-tailscale-ip>:5650 -slot omarchy bin/godeep-arm64/godeep-applem1.img
+# or: make goboot-push SLOT=omarchy ADDR=100.x.y.z:5650 REBOOT=1
+godeep goboot netstatus -addr …:5650
+godeep goboot netselect -addr …:5650 -slot macos
+```
+
+When GoBoot has nothing to boot it enters netload wait mode. Image checks: gzip + `ARM\x64` magic (same as `gooutside` push); SHA-256 of the framed body on the wire. **Not yet on the Mac:** Wi-Fi / PCIe / DHCP / Tailscale / sshd bring-up inside GoBoot (reuse `drivers/broadcom/brcmfmac`, `net/netstack`, `net/tailscale`, `apps/sshd` from the kernel). Until that lands, `Listen :5650` fails and the console says so; the protocol, FAT writes, and slot boot selection are otherwise ready.
+
 ## Proxy and hypervisor
 
 **Proxy (phase 6).** GoBoot speaks m1n1's proxy protocol (`pkg/goboot/proxy`): the same 64-byte requests, 36-byte replies, checksums and memory transfers, so Asahi's Python `proxyclient` and GoBoot's own client both work against it. The client:
@@ -242,8 +263,10 @@ Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, 
 | `pkg/goboot/chainload` | the next stage's memory layout |
 | `pkg/goboot/kboot` | the device tree fixups and DTB encoder |
 | `pkg/goboot/proxy` | m1n1's proxy protocol: server and client |
+| `pkg/goboot/netslot` | omarchy / macos GoDeep slots on GODEEPDATA (`godeep/netslots/…`) |
+| `pkg/goboot/netload` | TCP receive/store/select protocol (port 5650); destation `goboot push` |
 | `pkg/goboot/hv` | hypervisor core: stage-2 tables, MMIO decode and emulation, trace events |
-| `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy` |
+| `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy`, `push`, `netstatus`, `netselect` |
 | `cmd/godev/goboot.go` | `make goboot`, `make goboot-ref` |
 | [`PORTING.md`](PORTING.md) | each m1n1 source file and where it goes in GoBoot |
 

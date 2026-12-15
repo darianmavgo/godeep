@@ -52,6 +52,8 @@ make boot                       # reboot into the godeep already installed (macO
 
 **GoBoot** ([`cmd/goboot/README.md`](../../cmd/goboot/README.md)) is m1n1 ported to Go, with the same payload format and `AURALOAD` header. `godeep goboot rebase` swaps it in for m1n1 in any slot's loader, keeping the payloads. All 8 phases are built as far as they can be without the Mac; it is not installed. Try it as stage 2 first (README, step A).
 
+**GoBoot network load:** two GoDeep slots on GODEEPDATA for destation pushes over TCP (port 5650), without USB-C serial: `godeep/netslots/omarchy/` and `godeep/netslots/macos/`, plus `godeep/netslots/active`. Destation: `godeep goboot push -addr HOST:5650 -slot omarchy|macos IMAGE` or `make goboot-push SLOT=omarchy ADDR=…`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before this works on the Mac (see README "Network load").
+
 ## The dev station
 
 `godeep-hosted` is the same kernel and shell as on the Mac, run as an ordinary program. Two additions make it a dev station:

@@ -127,6 +127,11 @@ func main() {
 	if prev != "" {
 		say("previous GoBoot boot log:\n%s\n", prev)
 	}
+	// No kernel/chainload: wait for a destation push over the network.
+	say("netload: nothing to boot; waiting for a destation image push\n")
+	if err := serveNetload(pl); err != nil {
+		say("netload: %v\n", err)
+	}
 	stop("nothing to boot (see errors above). Hold the power button to turn off.")
 }
 

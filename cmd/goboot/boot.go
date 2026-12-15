@@ -11,6 +11,7 @@ import (
 	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/chainload"
 	"godeep/pkg/goboot/menu"
+	"godeep/pkg/goboot/netslot"
 	"godeep/pkg/goboot/payload"
 )
 
@@ -131,8 +132,18 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	targetDTB := spec.DTB
 	targetInitrd := spec.Initrd
 
+	dataID := dataPartID(d)
+	active, hasActive := activeNetSlot(d, dataID)
+	if hasActive {
+		if _, err := d.ReadFile(dataID, netslot.Image(active)); err != nil {
+			say("boot: active net slot %s missing Image.gz (%v)\n", active, err)
+			hasActive = false
+		}
+	}
+
 	// If goboot/goboot.conf exists on the boot partition, show the interactive
 	// boot menu (and append any freedesktop BLS entries found on the SSD).
+	menuShown := false
 	if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
 		cfg, perr := menu.Parse(rawCfg)
 		if perr != nil {
@@ -148,6 +159,26 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 					seenID[bls.ID] = true
 				}
 			}
+			// Offer both network GoDeep slots when their Image.gz exists.
+			for _, slot := range netslot.All() {
+				id := "godeep-" + string(slot)
+				if seenID[id] {
+					continue
+				}
+				if _, err := d.ReadFile(dataID, netslot.Image(slot)); err != nil {
+					continue
+				}
+				cfg.Entries = append(cfg.Entries, menu.Entry{
+					ID:     id,
+					Title:  "GoDeep (" + string(slot) + " net slot)",
+					Part:   dataID,
+					Kernel: netslot.Image(slot),
+				})
+				seenID[id] = true
+			}
+			if hasActive {
+				cfg.Default = "godeep-" + string(active)
+			}
 			if len(cfg.Entries) > 0 {
 				sel := runBootMenu(cfg)
 				say("menu: booting %q (%s on %s)\n", sel.Title, sel.Kernel, sel.Part)
@@ -158,8 +189,17 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 				if sel.Args != "" {
 					chosen = setChosenVar(chosen, "chosen.bootargs", sel.Args)
 				}
+				menuShown = true
 			}
 		}
+	}
+	// No menu: boot the active net slot when present.
+	if !menuShown && hasActive {
+		say("boot: active net slot %s (%s)\n", active, netslot.Image(active))
+		targetPart = dataID
+		targetKernel = netslot.Image(active)
+		targetDTB = ""
+		targetInitrd = ""
 	}
 
 	k, err := d.ReadFile(targetPart, targetKernel)

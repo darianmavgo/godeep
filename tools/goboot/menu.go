@@ -41,6 +41,18 @@ func runMenu(args []string) error {
 				Part:   godeepUUID,
 				Kernel: "godeep/latest/Image.gz",
 			},
+			{
+				ID:     "godeep-omarchy",
+				Title:  "GoDeep (omarchy net slot)",
+				Part:   godeepUUID,
+				Kernel: "godeep/netslots/omarchy/Image.gz",
+			},
+			{
+				ID:     "godeep-macos",
+				Title:  "GoDeep (macos net slot)",
+				Part:   godeepUUID,
+				Kernel: "godeep/netslots/macos/Image.gz",
+			},
 		},
 	}
 

@@ -49,6 +49,26 @@ func init() {
 		return r.Go(nil, "run", "./cmd/godeep", "goboot", "menu")
 	})
 
+	add("goboot-push", "build applem1 Image and push it into a GoBoot net slot (SLOT=omarchy|macos, ADDR=host:5650, REBOOT=1)", func(r *Run, _ []string) error {
+		slot := r.V("SLOT")
+		if slot == "" {
+			slot = "omarchy"
+		}
+		addr := r.V("ADDR")
+		if addr == "" {
+			return fmt.Errorf("goboot-push: set ADDR=host:%d (GoBoot netload listener)", 5650)
+		}
+		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
+			return err
+		}
+		args := []string{"run", "./cmd/godeep", "goboot", "push",
+			"-addr", addr, "-slot", slot, r.imagePath("applem1")}
+		if r.On("REBOOT") {
+			args = append(args, "-boot")
+		}
+		return r.Go(nil, args...)
+	})
+
 	add("goboot-ref", "bin/ref/m1n1 and bin/ref/m1n1-aurora: the m1n1 sources GoBoot is ported from (gitignored, never vendored)", func(r *Run, _ []string) error {
 		for _, ref := range gobootRefs {
 			dir := r.Path(filepath.Join("bin/ref", ref.dir))
