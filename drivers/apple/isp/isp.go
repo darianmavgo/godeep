@@ -13,11 +13,11 @@
 // are not in the image, so capture continues without them, as Asahi does
 // when the file is missing.
 //
-// The 2026-12-15 native boot reached stage 1: the core was in WFI, CONTROL
-// 0x10 released it, and GPIO_7 stayed 0 instead of 0x8042006. The next tries
-// saw status 0x28 because CONTROL 0 does not park that core. GoBoot reads
-// RVBAR before it power-gates the block and this driver writes that vector
-// back before reset. Not confirmed on a native boot after that change.
+// On every GoBoot boot up to 2026-12-15 the core left WFI on CONTROL 0x10 and
+// hung with status 0x28, GPIO_7 still 0 and no DART fault. m1n1 programs the
+// ISP DART's address filter (DAPF) and GoBoot didn't; it does now (initDAPF),
+// not yet confirmed by a native boot. CONTROL 0 does not park a hung core, so each
+// start begins by power-cycling the block.
 package isp
 
 import (
@@ -97,9 +97,10 @@ type Config struct {
 	VMSize                    uint64        // apple,dart-vm-size
 	PlatformID                uint32        // apple,platform-id
 	Power                     []pmgr.Domain
-	RVBAR                     uint64 // apple,isp-rvbar: iBoot's vector, captured before GoBoot's power gate
-	HasRVBAR                  bool   // the property was present (a zero vector is real; absence is an older GoBoot)
-	HandoffStatus             uint32 // apple,isp-asc-status at that same moment
+	Cycle                     []pmgr.Domain // the ISP's own domains (no parents), in power-on order
+	RVBAR                     uint64        // apple,isp-rvbar: iBoot's vector, captured before GoBoot's power gate
+	HasRVBAR                  bool          // the property was present (a zero vector is real; absence is an older GoBoot)
+	HandoffStatus             uint32        // apple,isp-asc-status at that same moment
 	HasHandoffStatus          bool
 	Presets                   []Preset // sensor-presets children; empty if the tree has none
 	Temporal                  uint32   // apple,temporal-filter
@@ -153,6 +154,9 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Power = doms
+	if c.Cycle, err = pmgr.Listed(n); err != nil {
+		return c, err
+	}
 	if v := n.U32s("apple,isp-rvbar"); len(v) == 2 {
 		c.RVBAR = uint64(v[0])<<32 | uint64(v[1])
 		c.HasRVBAR = true
@@ -301,6 +305,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if d.DMA == nil {
 			return errors.New("isp: no DMA memory from the board")
 		}
+		// Asahi: "Needs to be power cycled for IOMMU to behave correctly". It is
+		// also the only thing that stops a core an earlier start left hung.
+		powerOff(ctx, c.Cycle, regs, d.Logf)
 		for _, p := range c.Power {
 			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 				return fmt.Errorf("isp: power domain %s: %w", p.Name, err)
@@ -328,6 +335,9 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			}
 			dartRegs = append(dartRegs, r)
 		}
+		// Runs before dt.Free, also when ctx is already cancelled: the ISP must
+		// be off before its page tables and buffers go.
+		defer func() { powerOff(context.WithoutCancel(ctx), c.Cycle, regs, d.Logf) }()
 		var one mmio.Regs
 		if len(dartRegs) > 0 {
 			one = dartRegs[0]
@@ -348,6 +358,16 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		defer close(cam.done)
 		return b.serve(ctx)
 	}}
+}
+
+// powerOff gates the ISP's own domains, the last one first (Asahi's
+// apple_isp_power_down_domains, then the main one).
+func powerOff(ctx context.Context, doms []pmgr.Domain, regs func(uint64) mmio.Regs64, logf func(string, ...any)) {
+	for i := len(doms) - 1; i >= 0; i-- {
+		if err := pmgr.Off(ctx, regs(doms[i].Addr), doms[i]); err != nil && logf != nil {
+			logf("power off %s: %v", doms[i].Name, err)
+		}
+	}
 }
 
 type booter struct {
@@ -505,18 +525,10 @@ func (b *booter) boot(ctx context.Context) error {
 	return nil
 }
 
-// resetCoproc parks the ISP's core (isp_reset_coproc).
-//
-// A failed stage 1 writes CONTROL 0 and leaves status 0x28, which is not
-// WFI, so the next try's warm-reset request never lands. Stop the core and
-// drop EDPRCR first, then request the warm reset again.
+// resetCoproc parks the ISP's core (isp_reset_coproc). The block was just
+// power-cycled, so this is a core that has not run yet.
 func (b *booter) resetCoproc(ctx context.Context) error {
 	r := b.coproc
-	r.Write32(COPROC_CONTROL, 0)
-	r.Write32(COPROC_EDPRCR, 0)
-	if err := sleep(ctx, time.Millisecond); err != nil {
-		return err
-	}
 	r.Write32(COPROC_EDPRCR, 0x2)
 	for _, off := range []uint64{COPROC_FABRIC_0, COPROC_FABRIC_1, COPROC_FABRIC_2, COPROC_FABRIC_3} {
 		r.Write32(off, 0xff00ff)

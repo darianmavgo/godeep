@@ -399,7 +399,13 @@ func (b *booter) doorbell(ch *ipcChan) {
 func (b *booter) serviceReports() {
 	b.ackIRQ()
 	for _, name := range []string{"SHAREDMALLOC", "TERMINAL", "BUF_T2H"} {
-		b.serviceOne(b.byName[name])
+		ch := b.byName[name]
+		if ch == nil {
+			continue
+		}
+		// Drain the ring, at most once around (ipc_chan_handle).
+		for i := uint32(0); i < ch.Num && b.serviceOne(ch); i++ {
+		}
 	}
 }
 
@@ -413,13 +419,14 @@ func (b *booter) ackIRQ() {
 	}
 }
 
-func (b *booter) serviceOne(ch *ipcChan) {
+// serviceOne answers the report at ch's cursor; false if there was none.
+func (b *booter) serviceOne(ch *ipcChan) bool {
 	if ch == nil || ch.Type != chanReport {
-		return
+		return false
 	}
 	m, err := readMsg(ch.mem, ch.cursor)
 	if err != nil || m.idle() || m.acked() {
-		return
+		return false
 	}
 	var rsp Msg
 	ok := false
@@ -433,17 +440,18 @@ func (b *booter) serviceOne(ch *ipcChan) {
 	case "BUF_T2H":
 		rsp, ok = b.onBT(m)
 	default:
-		return
+		return false
 	}
 	if !ok {
-		return
+		return false
 	}
 	if err := writeMsg(ch.mem, ch.cursor, rsp); err != nil {
 		b.log("%s: %v", ch.Name, err)
-		return
+		return false
 	}
 	b.doorbell(ch)
 	ch.advance()
+	return true
 }
 
 func (b *booter) onSM(m Msg) (Msg, bool) {

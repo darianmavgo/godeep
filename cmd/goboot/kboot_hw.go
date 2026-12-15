@@ -17,6 +17,7 @@ import (
 //   - extracts ACIO, PCIEC, and ATC PHY tunables + t6000 efuses
 //   - reads GPU core counts and leakage fuses (t6000)
 //   - allocates SIO fwdata and ISP heap from top of usable RAM
+//   - programs the address filters (DAPF) of the AOP, PMP and ISP DARTs
 func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	bus := goboot.Bus()
 	read32 := func(addr uint64) uint32 { return bus.Read32(addr) }
@@ -42,6 +43,64 @@ func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	initSIOHandoff(pl, f, top)
 	initISPHandoff(bus, pl, f, top)
 	initSEPManifests(pl, f)
+	initDAPF(bus, pl)
+}
+
+// initDAPF programs every DART address filter this machine has, as m1n1's
+// dapf_init_all does just before it starts the kernel. Like m1n1 it powers the
+// block down again afterwards.
+func initDAPF(bus mmio.Regs64, pl *platform) {
+	for _, e := range kboot.DAPFNodes {
+		n := pl.tree.Find(e.Path)
+		if n == nil {
+			continue
+		}
+		base, size, err := adtx.Reg(n, "reg", e.Reg)
+		if err != nil {
+			say("dapf: %s: %v\n", e.Path, err)
+			continue
+		}
+		writes, err := kboot.DAPFWrites(n)
+		if err != nil {
+			say("dapf: %v\n", err)
+			continue
+		}
+		gated := len(adtx.U32s(n, "clock-gates")) > 0
+		if gated {
+			if err := pl.pmgr.PowerOnNode(bus, n); err != nil {
+				say("dapf: %s: power on failed: %v\n", e.Path, err)
+				continue
+			}
+		}
+		if applyDAPF(bus, base, writes) {
+			say("dapf: %s: %d registers at %#x (size %#x)\n", e.Path, len(writes), base, size)
+		} else {
+			say("dapf: %s: write at %#x faulted\n", e.Path, base)
+		}
+		if gated {
+			if err := pl.pmgr.PowerOffNode(bus, n); err != nil {
+				say("dapf: %s: power off failed: %v\n", e.Path, err)
+			}
+		}
+	}
+}
+
+// applyDAPF does the writes; a fault ends them and reports false, so the
+// kernel still boots.
+func applyDAPF(bus mmio.Regs64, base uint64, writes []kboot.DAPFWrite) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	for _, w := range writes {
+		if w.Wide {
+			bus.Write64(base+w.Off, w.Val)
+		} else {
+			bus.Write32(base+w.Off, uint32(w.Val))
+		}
+	}
+	return true
 }
 
 func lockDisp0DART(bus mmio.Regs64, tree *adt.Node) {
