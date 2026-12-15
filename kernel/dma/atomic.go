@@ -40,3 +40,18 @@ func (b *Buffer) Store32(off int, v uint32) { StoreWord(b.Bytes, off, v) }
 func LoadWord(mem []byte, off int) uint32 { return atomic.LoadUint32(word(mem, off)) }
 
 func StoreWord(mem []byte, off int, v uint32) { atomic.StoreUint32(word(mem, off), v) }
+
+func word64(mem []byte, off int) *uint64 {
+	if off < 0 || off%8 != 0 || off+8 > len(mem) {
+		panic(fmt.Sprintf("dma: 64-bit access at %d in a %d-byte buffer", off, len(mem)))
+	}
+	return (*uint64)(unsafe.Pointer(&mem[off]))
+}
+
+// Load64 and Store64 are the 64-bit form of LoadWord and StoreWord.
+// ISP IPC publishes a message by storing its first word last; that store
+// has to be one release store so the coprocessor never sees a torn word.
+// This is RAM, not the MMIO reset vector (a 64-bit load there aborts).
+func Load64(mem []byte, off int) uint64 { return atomic.LoadUint64(word64(mem, off)) }
+
+func Store64(mem []byte, off int, v uint64) { atomic.StoreUint64(word64(mem, off), v) }

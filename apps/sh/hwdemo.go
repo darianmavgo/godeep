@@ -17,6 +17,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"godeep/drivers/apple/isp"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -49,7 +50,7 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 			{"ane", "hw demo ane", "Displays Apple Neural Engine (ane0) 16-core task-queue & DART readiness"},
 			{"media", "hw demo media", "Lists AVD/AVE/JPEG/Scaler hardware media engine readiness"},
 			{"audio", "hw demo audio", "Displays MCA/ADMAC/CS42L84/TAS2764 audio hardware state"},
-			{"camera", "hw demo camera", "Displays FaceTime HD ISP coprocessor boot stage & IPC state"},
+			{"camera", "hw demo camera", "Shows a FaceTime HD frame from isp0 when the ISP returns one"},
 			{"platform", "hw demo platform", "Prints live AIC2 IRQ, PMGR, SIO RTKit, PCIe, GPIO/I2C/SPI readiness"},
 			{"all", "hw demo all", "Runs the quick visible proof sequence: cpu, memory, storage, power, kbdlight, display, gpu"},
 		}
@@ -105,7 +106,7 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 	case "audio", "speakers", "mca", "admac":
 		return hwDemoDevices(env, "Audio Hardware (MCA/ADMAC/CS42L84/TAS2764)", []string{"audio", "mca", "admac", "cs42", "tas27", "codec", "sio"})
 	case "camera", "isp":
-		return hwDemoDevices(env, "FaceTime HD Camera (ISP)", []string{"isp"})
+		return hwDemoCamera(ctx, env)
 	case "security":
 		return hwDemoSecurity(ctx, env, db)
 	case "platform":
@@ -132,6 +133,87 @@ func hwDemo(ctx context.Context, env Env, p *proc.Proc, db *sqlite3.Conn, args [
 		}
 		return nil
 	}
+}
+
+// hwDemoCamera asks isp0 for one real NV12 frame and paints it. A boot
+// or firmware error is printed as that error. Nothing here draws a
+// stand-in picture when the camera does not return one.
+func hwDemoCamera(ctx context.Context, env Env) error {
+	out := env.out()
+	if err := hwDemoDevices(env, "FaceTime HD Camera (ISP)", []string{"isp"}); err != nil {
+		return err
+	}
+	if env.Dev == nil {
+		return fmt.Errorf("hw demo camera: no device manager")
+	}
+	svc, err := env.Dev.Get(ctx, "isp0")
+	if err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	cam, ok := svc.(*isp.Camera)
+	if !ok || cam == nil {
+		return fmt.Errorf("hw demo camera: isp0 is %T, not a FaceTime camera", svc)
+	}
+	fmt.Fprintf(out, "isp0: %s\n", cam.Status())
+	for _, ch := range cam.Channels() {
+		fmt.Fprintf(out, "  channel %-16s type=%d src=%d num=%d iova=%#x\n", ch.Name, ch.Type, ch.Src, ch.Num, ch.IOVA)
+	}
+	fmt.Fprintln(out, "asking isp0 for one NV12 frame...")
+	gctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	frame, err := cam.Grab(gctx)
+	if err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	nonzero := 0
+	for _, b := range frame.NV12 {
+		if b != 0 {
+			nonzero++
+		}
+	}
+	if nonzero == 0 {
+		fmt.Fprintf(out, "isp0 returned %dx%d NV12 (%d bytes, stride %d/%d); every byte is zero\n",
+			frame.Width, frame.Height, len(frame.NV12), frame.StrideY, frame.StrideUV)
+	} else {
+		fmt.Fprintf(out, "isp0 returned %dx%d NV12 (%d bytes, stride %d/%d, %d non-zero)\n",
+			frame.Width, frame.Height, len(frame.NV12), frame.StrideY, frame.StrideUV, nonzero)
+	}
+	pix, err := isp.NV12ToXRGB(frame)
+	if err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	disp, name, derr := findDisplay(env)
+	if derr != nil {
+		fmt.Fprintf(out, "frame is %dx%d; no display to paint it: %v\n", frame.Width, frame.Height, derr)
+		return fmt.Errorf("hw demo camera: %w", derr)
+	}
+	sz := disp.Size()
+	sctx, release := context.WithCancel(ctx)
+	defer release()
+	surf, err := disp.NewSurface(sctx, sz.X, sz.Y)
+	if err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	if err := disp.Show(ctx, surf); err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	gpu.Fill(surf, surf.Bounds(), color.RGBA{15, 18, 27, 255})
+	if err := isp.Letterbox(surf.Pix(), surf.Stride(), sz.X, sz.Y, pix, frame.Width, frame.Height); err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	caption := fmt.Sprintf("FaceTime HD — %dx%d NV12 from isp0", frame.Width, frame.Height)
+	if nonzero == 0 {
+		caption += " (every byte is zero)"
+	}
+	if face, ferr := font.UI(float64(max(18, sz.Y/36))); ferr == nil && face != nil {
+		face.String(surf.Pix(), surf.Stride(), surf.Bounds(), 24, sz.Y-44, caption, font.Bold, color.RGBA{238, 242, 255, 255})
+	}
+	if err := surf.Present(ctx, surf.Bounds()); err != nil {
+		return fmt.Errorf("hw demo camera: %w", err)
+	}
+	fmt.Fprintf(out, "%s on %s (%dx%d) for 5s\n", caption, name, sz.X, sz.Y)
+	sleepCtx(ctx, 5*time.Second)
+	return nil
 }
 
 func hwDemoDisplay(ctx context.Context, env Env, p *proc.Proc) error {

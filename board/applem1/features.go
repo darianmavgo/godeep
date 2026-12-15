@@ -59,7 +59,7 @@ var (
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp", defaultOn: true}
 	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true, defaultOn: true} // Wi-Fi
 	acioDev    = &deferred{name: "acio", help: "bind the USB4/Thunderbolt host routers as acio0..2 (powered only while a USB4/Thunderbolt cable is in; lsdev acio0)", onBoot: "godeep.acio", defaultOn: true}
-	ispDev     = &deferred{name: "isp", help: "start the FaceTime HD camera ISP as isp0 (firmware boot only; lsdev isp0)", onBoot: "godeep.isp", defaultOn: true}
+	ispDev     = &deferred{name: "isp", help: "start the FaceTime HD camera as isp0 (firmware, command processor, NV12 capture; hw demo camera)", onBoot: "godeep.isp", defaultOn: true}
 	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (task manager at engine+0x20000; lsdev ane0)", onBoot: "godeep.ane", defaultOn: true}
 	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
 )

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-161 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
+162 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -204,7 +204,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | The ISP driver no longer issues a 64-bit LDAR at the reset vector. GoBoot's 2026-12-15 14:58 boot died on that load before the kernel started. applyRVBAR skips the register when apple,isp-rvbar is absent, and a live read or write that faults is recovered so the proc keeps the error. Host tests: go test -race ./drivers/apple/isp/ and the kboot handoff test. Kernel image built. Not booted on the Mac; stage 1 still needs a native boot. |
+| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | The ISP driver no longer issues a 64-bit LDAR at the reset vector. GoBoot's 2026-12-15 14:58 boot died on that load before the kernel started. applyRVBAR skips the register when apple,isp-rvbar is absent, and a live read or write that faults is recovered so the proc keeps the error. Host tests: go test -race ./drivers/apple/isp/ and the kboot handoff test. Kernel image built. Not booted on the Mac; stage 1 still needs a native boot. The command processor and NV12 preview are the camera (ISP) capture row. |
+| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | Command processor and one NV12 preview. t6000 constants (PMU 0x28e584000, one DSID, PMP) apply only when the node is apple,t6000-isp. The preview is the 1920x1080 sensor-presets mode. hw demo camera asks isp0 for one frame and paints it when the firmware returns one. Calibration setfiles are not in the image. Host tests cover command layouts, IPC acknowledgement, buffer lists and NV12 conversion (go test -race -count=50 ./drivers/apple/isp/). Not booted on the Mac: the 2026-12-15 boot never finished firmware stage 1 (GPIO_7 stayed 0, status 0x28). |
 
 ## `drivers/apple/macaudio`
 

@@ -6,9 +6,12 @@
 // is started through the "coproc" window (ISP_COPROC_*), the boot is a
 // handshake of magic numbers in eight "gpio" scratch registers, and the
 // firmware then talks over shared-memory IPC channels it describes in a
-// table. This driver does the boot (stages 1 to 3) and reads that table.
-// The command processor (print enable, PMU base, DSID, start) and capture
-// are not ported yet: lsdev isp0 says so.
+// table. After that boot it starts the command processor (print enable,
+// PMU base, DSID, PMP, start) and, when a caller asks, one NV12 preview
+// (the Asahi capture sequence). A frame is copied out of the DMA buffer
+// the firmware rendered; nothing here invents pixels. Calibration setfiles
+// are not in the image, so capture continues without them, as Asahi does
+// when the file is missing.
 //
 // The 2026-12-15 native boot reached stage 1: the core was in WFI, CONTROL
 // 0x10 released it, and GPIO_7 stayed 0 instead of 0x8042006. The next tries
@@ -98,6 +101,10 @@ type Config struct {
 	HasRVBAR                  bool   // the property was present (a zero vector is real; absence is an older GoBoot)
 	HandoffStatus             uint32 // apple,isp-asc-status at that same moment
 	HasHandoffStatus          bool
+	Presets                   []Preset // sensor-presets children; empty if the tree has none
+	Temporal                  uint32   // apple,temporal-filter
+	HW                        Chip     // command-processor addresses for this compatible
+	HasHW                     bool
 }
 
 // ConfigFromFDT resolves an apple,t6000-isp node.
@@ -154,6 +161,14 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		c.HandoffStatus = v[0]
 		c.HasHandoffStatus = true
 	}
+	c.Presets = parsePresets(n)
+	if v := n.U32s("apple,temporal-filter"); len(v) == 1 {
+		c.Temporal = v[0]
+	}
+	if hw, ok := chipFor(n.Strings("compatible")); ok {
+		c.HW = hw
+		c.HasHW = true
+	}
 	return c, nil
 }
 
@@ -197,11 +212,15 @@ type Channel struct {
 	IOVA           uint64
 }
 
-// Camera is the published ISP service: the booted firmware's channels.
+// Camera is the published ISP service: the booted firmware's channels,
+// and Grab, which asks that firmware for one real NV12 frame.
 type Camera struct {
 	mu       sync.Mutex
 	chans    []Channel
 	dartRegs mmio.Regs
+	status   string
+	reqs     chan grabReq
+	done     chan struct{}
 }
 
 // Channels returns the IPC channels the firmware set up.
@@ -211,14 +230,52 @@ func (c *Camera) Channels() []Channel {
 	return append([]Channel(nil), c.chans...)
 }
 
+// Status is the firmware and capture state the owner goroutine last set.
+func (c *Camera) Status() string {
+	if c == nil {
+		return "isp: no camera"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.status == "" {
+		return "firmware booted, capture idle"
+	}
+	return c.status
+}
+
+// Grab asks the ISP for one rendered NV12 frame. It returns when a frame
+// is copied out, when ctx is cancelled, or when the firmware reports an
+// error. It does not invent a picture.
+func (c *Camera) Grab(ctx context.Context) (Frame, error) {
+	if c == nil || c.reqs == nil {
+		return Frame{}, errors.New("isp: camera is not running")
+	}
+	reply := make(chan grabResult, 1)
+	select {
+	case <-ctx.Done():
+		return Frame{}, ctx.Err()
+	case <-c.done:
+		return Frame{}, errors.New("isp: camera stopped")
+	case c.reqs <- grabReq{ctx: ctx, reply: reply}:
+	}
+	select {
+	case <-ctx.Done():
+		return Frame{}, ctx.Err()
+	case <-c.done:
+		return Frame{}, errors.New("isp: camera stopped")
+	case r := <-reply:
+		return r.frame, r.err
+	}
+}
+
 // Devices reports the ISP for lsdev.
 func (c *Camera) Devices() []string {
 	var names []string
 	for _, ch := range c.Channels() {
 		names = append(names, ch.Name)
 	}
-	out := []string{fmt.Sprintf("Apple camera ISP: firmware booted, %d IPC channels (%s); command processor and capture not ported yet",
-		len(names), strings.Join(names, " "))}
+	out := []string{fmt.Sprintf("Apple FaceTime HD camera: %s; %d IPC channels (%s)",
+		c.Status(), len(names), strings.Join(names, " "))}
 	if c.dartRegs != nil {
 		if f := dart.Fault(c.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -275,28 +332,45 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if len(dartRegs) > 0 {
 			one = dartRegs[0]
 		}
-		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, darts: dartRegs}
-		chans, err := b.boot(ctx)
-		if err != nil {
+		var mbox2 mmio.Regs
+		if c.Mbox2 != 0 {
+			mbox2 = regs(c.Mbox2)
+		}
+		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), mbox2: mbox2, gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, darts: dartRegs}
+		if err := b.boot(ctx); err != nil {
 			b.coproc.Write32(COPROC_CONTROL, 0) // stop the core again
 			return err
 		}
 		defer b.coproc.Write32(COPROC_CONTROL, 0)
-		d.Ready(&Camera{chans: chans, dartRegs: one})
-		<-ctx.Done()
-		return nil
+		cam := &Camera{chans: append([]Channel(nil), b.pub...), dartRegs: one, status: "firmware booted, capture idle", reqs: make(chan grabReq), done: make(chan struct{})}
+		b.cam = cam
+		d.Ready(cam)
+		defer close(cam.done)
+		return b.serve(ctx)
 	}}
 }
 
 type booter struct {
-	c                Config
-	coproc           mmio.Regs64
-	mbox, gpio       mmio.Regs
-	alloc            *dma.Allocator
-	ipc, data, extra *dma.Buffer
-	darts            []mmio.Regs
-	logf             func(string, ...any)
-	nchans           int
+	c                     Config
+	coproc                mmio.Regs64
+	mbox, mbox2, gpio     mmio.Regs
+	alloc                 *dma.Allocator
+	ipc, data, extra, cmd *dma.Buffer
+	darts                 []mmio.Regs
+	logf                  func(string, ...any)
+	nchans                int
+	cam                   *Camera
+	pub                   []Channel
+	byName                map[string]*ipcChan
+	surfs                 []smSurf
+	bt                    *dma.Buffer
+	btMiss                uint64
+	preset                Preset
+	meta                  []metaSlot
+	frames                []frameSlot
+	latest                Frame
+	haveFrame, streaming  bool
+	cpStarted             bool
 }
 
 func (b *booter) log(format string, args ...any) {
@@ -406,25 +480,29 @@ func wait(ctx context.Context, r mmio.Regs, off uint64, want uint32, what string
 	}
 }
 
-func (b *booter) boot(ctx context.Context) ([]Channel, error) {
+func (b *booter) boot(ctx context.Context) error {
 	var err error
 	if b.ipc, err = b.alloc.Alloc(ipcSize, dart.PageSize); err != nil {
-		return nil, fmt.Errorf("isp: IPC surface: %w", err)
+		return fmt.Errorf("isp: IPC surface: %w", err)
 	}
 	if b.data, err = b.alloc.Alloc(dataSize, dart.PageSize); err != nil {
-		return nil, fmt.Errorf("isp: data surface: %w", err)
+		return fmt.Errorf("isp: data surface: %w", err)
 	}
 	if err := b.stage1(ctx); err != nil {
-		return nil, fmt.Errorf("isp: boot stage 1: %w", err)
+		return fmt.Errorf("isp: boot stage 1: %w", err)
 	}
 	if err := b.stage2(ctx); err != nil {
-		return nil, fmt.Errorf("isp: boot stage 2: %w", err)
+		return fmt.Errorf("isp: boot stage 2: %w", err)
 	}
 	chans, err := b.stage3(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("isp: boot stage 3: %w", err)
+		return fmt.Errorf("isp: boot stage 3: %w", err)
 	}
-	return chans, nil
+	if err := b.bind(chans); err != nil {
+		return err
+	}
+	b.pub = chans
+	return nil
 }
 
 // resetCoproc parks the ISP's core (isp_reset_coproc).
