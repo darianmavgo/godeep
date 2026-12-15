@@ -52,7 +52,7 @@ From Asahi's `t600x-die0.dtsi` / `t600x-j314-j316.dtsi` / `t6000-j316s.dts`
   | TxCap | `madagascar-X0.txcb` | 875 B |
   | NVRAM | `P-madagascar-X0_M-TPHN_V-u__m-4.7.txt` | 13 KB |
 
-  `make wififw` (`tools/wififw.sh`) picks exactly these from ioreg and copies
+  `make firmware-wifi` (`tools/wififw.sh`) picks exactly these from ioreg and copies
   them to `drivers/broadcom/brcmfmac/fw/` (gitignored), with `variant.txt`
   recording the choice. W2 embeds them.
 
@@ -98,7 +98,7 @@ WPA2 join payloads are host-tested as plain bytes (`brcmfmac_test.go`).
 Nothing below has run on the chip since that port:
 
 - `chip.go`: backplane access through BAR0, chip ID, EROM core enumeration.
-- `nvram.go`: `PackNVRAM` for the `nvram.txt` that `make wififw` copies.
+- `nvram.go`: `PackNVRAM` for the `nvram.txt` that `make firmware-wifi` copies.
 - `boot.go`: firmware + NVRAM upload into TCM (BAR2), ARM core release,
   the SharedInfo handshake at the top of TCM, ring addresses published.
 - `msgbuf.go`: DMA rings, H2D doorbells, IOCTL request/response items.
@@ -109,7 +109,7 @@ Nothing below has run on the chip since that port:
 The registered `Driver` (on `pciclass,028000`, which the PCI scan names
 `wlan0` for `14e4:4433`) runs that path. Capability-by-capability status
 is in `drivers/broadcom/brcmfmac/README.md`. Still true: the join has not
-run on the Mac's chip. The image has to contain the `make wififw` blobs
+run on the Mac's chip. The image has to contain the `make firmware-wifi` blobs
 or `lsdev wlan0` stays at "no firmware".
 
 Bluetooth on the same chip has its own driver, `drivers/broadcom/btbcm`

@@ -28,32 +28,39 @@ func init() {
 		if err := r.Do("test"); err != nil {
 			return err
 		}
-		if runtime.GOOS == "linux" {
-			// the firmware the image embeds, fresh from Omarchy's /lib/firmware (gitignored)
-			for _, s := range []string{"tools/omarchy/wififw.sh", "tools/omarchy/btfw.sh"} {
-				c := r.cmdIn(r.root, "sh", s)
-				c.Stderr = os.Stderr
-				if err := c.Run(); err != nil {
-					return fmt.Errorf("%s: %w", s, err)
-				}
-			}
-		}
-		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
+		if err := buildMacBootImage(r); err != nil {
 			return err
 		}
-		fmt.Println("built " + r.imagePath("applem1"))
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image with GoBoot without running tests (godev native install = godev native)", func(r *Run, _ []string) error {
+	add("deploy", "send bin/godeep-arm64/godeep-applem1.img to a boot slot: MODE=auto|net|local|esp (ADDR=host:5650 → goboot push; mounted BOOTGODEEP1|2 → Image.gz copy; else GoBoot ESP pack). Slot net/local are dry-run unless CONFIRM=1 or DRY=0. SLOT=1|2 (empty=inactive), SELECT=0 skips select-after, REBOOT=1. `make goboot deploy` / `make native` still use ESP packaging", func(r *Run, _ []string) error {
 		if r.done["native"] {
-			return nil // native installed it
+			return nil // native already deployed it
 		}
-		if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
-			if err := r.With("BOARD", "applem1").Do("image"); err != nil {
-				return err
+		// `make goboot deploy` always packs the GoBoot loader into the ESP slot.
+		if gobootWantsDeploy(r) {
+			return installNative(r, false)
+		}
+		mode := resolveDeployMode(r)
+		switch mode {
+		case deployModeNet, deployModeLocal:
+			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
+				return fmt.Errorf("deploy: missing %s (make godeep-native first)", r.imagePath("applem1"))
 			}
+			if mode == deployModeNet {
+				return deploySlotNet(r)
+			}
+			return deploySlotLocal(r)
+		case deployModeESP:
+			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
+				if err := buildMacBootImage(r); err != nil {
+					return err
+				}
+			}
+			return installNative(r, false)
+		default:
+			return fmt.Errorf("deploy: MODE=%q want auto|net|local|esp", r.V("MODE"))
 		}
-		return installNative(r, false)
 	})
 	add("slots", "list the Mac's stable and latest boot slots (from Omarchy)", func(r *Run, _ []string) error {
 		return r.Quiet(nil, "sh", "tools/omarchy/native.sh", "-l")
@@ -82,9 +89,30 @@ func init() {
 		}
 		return r.Go(nil, args...)
 	})
-	add("wififw", "copy this Mac's Wi-Fi firmware from macOS into drivers/broadcom/brcmfmac/fw/", func(r *Run, _ []string) error {
+	add("firmware-wifi", "copy this Mac's Wi-Fi firmware from macOS into drivers/broadcom/brcmfmac/fw/", func(r *Run, _ []string) error {
 		return r.Cmd(nil, "tools/wififw.sh")
 	})
+	alias("wififw", "firmware-wifi")
+}
+
+// buildMacBootImage refreshes this Mac's firmware on Omarchy and builds
+// bin/godeep-arm64/godeep-applem1.img.
+func buildMacBootImage(r *Run) error {
+	if runtime.GOOS == "linux" {
+		// the firmware the image embeds, fresh from Omarchy's /lib/firmware (gitignored)
+		for _, s := range []string{"tools/omarchy/wififw.sh", "tools/omarchy/btfw.sh"} {
+			c := r.cmdIn(r.root, "sh", s)
+			c.Stderr = os.Stderr
+			if err := c.Run(); err != nil {
+				return fmt.Errorf("%s: %w", s, err)
+			}
+		}
+	}
+	if err := r.With("BOARD", "applem1").Do("image"); err != nil {
+		return err
+	}
+	fmt.Println("built " + r.imagePath("applem1"))
+	return nil
 }
 
 // nativeFlags are native.sh's flags from the variables.

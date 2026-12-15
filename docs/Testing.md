@@ -5,14 +5,14 @@ Every test starts with `go test`. Which machine it needs is in the path and the 
 | Target | Where it runs | Command | Make | What it is |
 |---|---|---|---|---|
 | **Host** | macOS (any Go host) | `go test ./...` | `make test` | pure logic only: parsers, encoders, the shell's language, the process table, protocol arithmetic. Runs 50× under `-race` for new code. `make test` first runs `tools/nofakes` |
-| **Parallels** | macOS, with the GoDeep VM | `go test -tags parallels -v ./tests/parallels/` | `make check` | boots godeep in the VM and drives it over the serial console and ssh |
+| **Parallels** | macOS, with the GoDeep VM | `go test -tags parallels -v ./tests/parallels/` | `make check-parallels` | boots godeep in the VM and drives it over the serial console and ssh |
 | **Omarchy** | Omarchy (Asahi Linux) on this Mac | `sudo -E go test -tags omarchy -v ./tests/omarchy/` | `make check-omarchy` | the capture kit and the Linux reference, on the real hardware |
 | **godeep native** | macOS, after a native boot | `go test -tags native -v ./tests/native/` | `make check-native` | reads what the native boot left: its `selftest` report, driver failures, RTKit traces vs Linux |
 | **focus (this computer)** | macOS, Linux or Windows, live | `go test -tags focus -v -count=1 ./tests/focus/` | `make check-focus` | is the site block in force now: real godeep.db policy, the real hosts file, names resolved by the system resolver (`netdns=cgo`), port 443 refused, allow-list exceptions still resolve |
 | **web (this computer, live internet)** | macOS, Linux or Windows, online | `go test -tags web -v -count=1 ./tests/web/` (`GOFAR_SHOTS=DIR` keeps the PNGs) | `make check-web` | GoFar against mavgo.com, darianhickman.com and google.com/gmail on a temporary godeep.db: page, goja, images, ≤ 4 layers, a second visit cheaper through the hash cache, each window and a 3-tab window drawn by cpurender. Page requests to localhost are refused and flagged. `TestWebLocalhostListeners` fails with a `REVIEW:` line for every service listening on localhost (Linux: /proc/net; macOS lsof and Windows netstat written but not yet run) |
 | **remote UI (ssh forward)** | Parallels now; native from the Windows dev station (not yet run) | `go test -run 'IPC|Forward' ./apps/sshd`, `go test -run HostIPC ./kernel` (host); then `make parallels PD_VIEW=headless LOOK=0`, `ssh -N -L /tmp/gd-remote.sock:localhost:5643 root@VM`, `GODEEP_CONTROL_SOCKET=/tmp/gd-remote.sock GoDeep --shots DIR` | — | the native UI apps driving a bare-metal godeep through sshd's forward to its IPC service |
 
-Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative…`), so a `-v` log reads on its own. Each target's `TestMain` refuses to run on the wrong machine and says why. The shared pieces (the serial console, ssh with a time limit, Parallels, reading a `selftest` report) are in `tests/target`.
+Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative…`), so a `-v` log reads on its own. Each target's `TestMain` refuses to run on the wrong machine and says why. The shared pieces (the serial console, ssh with a time limit, Parallels, reading a `selftest` report) are in `tests/target`. `make check` prints this list and does not boot anything.
 
 ## No fake hardware
 
@@ -26,7 +26,7 @@ On 2026-12-02 every fake was deleted, with every test that used one: 61 test fil
 
 On the macOS host, with Parallels Desktop and the GoDeep VM (`make parallels-setup` once).
 
-- `make check` builds the image and boots it (`make parallels LOOK=0 BOOTARGS=godeep.nodesktop`: the console shell on the serial port), then runs, in order:
+- `make check-parallels` builds the image and boots it (`make parallels LOOK=0 BOOTARGS=godeep.nodesktop`: the console shell on the serial port), then runs, in order:
   - `TestParallelsBoot`: the version shows every core
   - `Cores`
   - `Load`: `burn` keeps that many host cores busy, measured with `ps`
@@ -40,7 +40,7 @@ On the macOS host, with Parallels Desktop and the GoDeep VM (`make parallels-set
   - `Help`
   - `Look`: the `tools/pdlook` desktop scenario, with visual findings as failures
   - `NativeMode`: a reboot with `godeep.native`; the autorun's `selftest` must reach `dmesg`, on one core
-- `make check REUSE=1` uses the running VM. `LOOK=0` skips the visual scenario. To run one test: `go test -tags parallels -run 'Selftest/TestSQLite' ./tests/parallels/ -args -reuse`. Other flags after `-args`: `-native=false`, `-vm NAME`.
+- `make check-parallels REUSE=1` uses the running VM. `LOOK=0` skips the visual scenario. To run one test: `go test -tags parallels -run 'Selftest/TestSQLite' ./tests/parallels/ -args -reuse`. Other flags after `-args`: `-native=false`, `-vm NAME`.
 - Every ssh command has a 2-minute limit (`tests/target`), so a guest that stops answering fails the run instead of hanging it.
 - `make parallels` still runs `tools/pdlook` after each boot for a quick visual check; it's the same scenario runner (`tools/pdlook/look`) `TestParallelsLook` uses.
 
@@ -85,16 +85,16 @@ The guest suite (`apps/sh/selftest.go`) runs inside godeep wherever it boots: fr
 
 "Not tested against real X; needs Y" is the honest status of everything without a real environment. ✅ = exercised by a real environment, with how. ◐ = runs in a real environment but the part listed isn't exercised. ✗ = not tested against anything real.
 
-### On Parallels (`make check`)
+### On Parallels (`make check-parallels`)
 
 | Package | Status | How / what's missing |
 |---|---|---|
-| `board/virt`, `kernel/pgtable`, `kernel/irq`, `kernel/mmio` | ✅ | every Parallels boot (MMU, GIC interrupts, all register access); `make check` |
+| `board/virt`, `kernel/pgtable`, `kernel/irq`, `kernel/mmio` | ✅ | every Parallels boot (MMU, GIC interrupts, all register access); `make check-parallels` |
 | `drivers/virtio/gpu` | ✅ | the desktop on virtio-gpu (`lsdev gpu`, desktop step, `pdlook`) |
-| `drivers/virtio/net`, `net/netstack` | ✅ | DHCP, `ifconfig`, ssh to the VM (`make check`) |
+| `drivers/virtio/net`, `net/netstack` | ✅ | DHCP, `ifconfig`, ssh to the VM (`make check-parallels`) |
 | `drivers/virtio/mmio`, `drivers/virtio/rng` | ◐ | run at every boot; nothing checks the RNG seeding or the mmio transport by itself. Needs a guest `selftest` test |
 | `drivers/simplefb`, `kernel/wm`, `pkg/compositor`, `kernel/gpu` | ✅ | the boot console and the desktop on Parallels (`pdlook`) |
-| `drivers/arm/pl011` | ◐ | the serial console `make check` types into; input only |
+| `drivers/arm/pl011` | ◐ | the serial console `make check-parallels` types into; input only |
 | `drivers/arm/pl061` (power button) | ✗ | not tested against the VM's power button; needs a `prlctl` power-button test in `tests/parallels` |
 | `drivers/hda` | ✗ | starts at boot; not tested against real sound output; needs a playback check on Parallels |
 | `drivers/nvme`, `kernel/block`, `fs/fat`, `fs/ext4`, `fs/sqlfs`, `pkg/sqlraw` | ✗ on Parallels | **not tested against a Parallels disk.** The GoDeep VM has no data disk: Parallels refused to attach one (2026-12-01). Needs the NVMe data disk attached (`make parallels-data`), then `selftest` steps that read, write and fsck it. On the Mac, NVMe and FAT on GODEEPDATA are ✅ (2026-12-05, below). `sqlfs` still needs a raw partition and a write fence |

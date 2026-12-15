@@ -116,7 +116,7 @@ SMC notifications (power button, lid, AC), battery percent in the bar, `kbdlight
 
 ### Phase 5: network without cables
 
-1. Wi-Fi: SMC GPIO powers the slot → pcie (on by default) → BCM4387 probe → firmware from GODEEPDATA (`make wififw` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi. 12-05 12:37 met DHCP (`192.168.4.44/22` on `patrick-eero`) and `sshd` was listening. No SSH client session is in the log.
+1. Wi-Fi: SMC GPIO powers the slot → pcie (on by default) → BCM4387 probe → firmware from GODEEPDATA (`make firmware-wifi` copies it; needs Phase 1) → `wifi join SSID PASS` (`WiFi.md` W2–W5). Exit: DHCP and ssh over Wi-Fi. 12-05 12:37 met DHCP (`192.168.4.44/22` on `patrick-eero`) and `sshd` was listening. No SSH client session is in the log.
 2. Bluetooth HCI came up on that same boot (encrypted HID mouse). The SD slot was empty and `mmc0` failed CMD55.
 
 ### Phase 6: display (DCP)

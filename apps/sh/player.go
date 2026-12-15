@@ -181,6 +181,7 @@ type livePlayer struct {
 	env      Env
 	bound    bool
 	wake     chan struct{}
+	changed  chan struct{} // playback started, paused, or finished
 	cancel   context.CancelFunc
 	reason   string // why cancel was called: pause, next, prev, stop, ""
 	gen      int
@@ -215,6 +216,7 @@ func (pl *livePlayer) bind(p *proc.Proc, env Env) {
 	}
 	pl.bound = true
 	pl.wake = make(chan struct{}, 1)
+	pl.changed = make(chan struct{}, 1)
 	pl.mu.Unlock()
 	if !p.Go(func(ctx context.Context) { pl.loop(ctx) }) {
 		pl.mu.Lock()
@@ -227,13 +229,57 @@ func (pl *livePlayer) poke() {
 	pl.mu.Lock()
 	w := pl.wake
 	pl.mu.Unlock()
-	if w == nil {
+	if w != nil {
+		select {
+		case w <- struct{}{}:
+		default:
+		}
+	}
+	pl.notify()
+}
+
+// notify wakes play, which waits until this player is idle. A full
+// channel already has an unread notice, and the waiter reads the state
+// again, so dropping one is safe.
+func (pl *livePlayer) notify() {
+	pl.mu.Lock()
+	ch := pl.changed
+	pl.mu.Unlock()
+	if ch == nil {
 		return
 	}
 	select {
-	case w <- struct{}{}:
+	case ch <- struct{}{}:
 	default:
 	}
+}
+
+// waitIdle blocks until playback has stopped (a pause does not count)
+// or ctx ends. A note left by a failed open is returned.
+func (pl *livePlayer) waitIdle(ctx context.Context) error {
+	pl.mu.Lock()
+	ch := pl.changed
+	playing := pl.deck.playing
+	note := pl.deck.note
+	pl.mu.Unlock()
+	for playing {
+		if ch == nil {
+			return errors.New("player did not start")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ch:
+		}
+		pl.mu.Lock()
+		playing = pl.deck.playing
+		note = pl.deck.note
+		pl.mu.Unlock()
+	}
+	if note != "" {
+		return errors.New(note)
+	}
+	return nil
 }
 
 // apply runs op on the deck and wakes the playback goroutine.
@@ -267,6 +313,22 @@ func (pl *livePlayer) apply(op string) playSnap {
 	if abandon {
 		pl.gen++
 	}
+	pl.syncGain()
+	s := pl.deck.snap()
+	pl.mu.Unlock()
+	pl.poke()
+	return s
+}
+
+// useOde plays the built-in tune on the shared player.
+func (pl *livePlayer) useOde() playSnap {
+	pl.mu.Lock()
+	pl.reason = "stop"
+	if pl.cancel != nil {
+		pl.cancel()
+	}
+	pl.deck.UseOde()
+	pl.gen++
 	pl.syncGain()
 	s := pl.deck.snap()
 	pl.mu.Unlock()
@@ -329,6 +391,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 					pl.deck.playing = false
 				}
 				pl.mu.Unlock()
+				pl.notify()
 				continue
 			}
 			cur = c
@@ -379,6 +442,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				pl.deck.playing = false
 			}
 			pl.mu.Unlock()
+			pl.notify()
 			continue
 		}
 		pl.mu.Lock()
@@ -388,6 +452,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 		}
 		pl.gen++
 		pl.mu.Unlock()
+		pl.notify()
 	}
 }
 
@@ -599,6 +664,48 @@ func playerKeys(ctx context.Context, env Env) error {
 				writePlayer(env, session.apply("mute"))
 			}
 		}
+	}
+}
+
+// applySessionKey runs a function-row action on the shared player.
+// Brightness is not one of these. The window list, system panel, and
+// dictation note are not either: those open a menu.
+func applySessionKey(kind string, arg int) {
+	switch kind {
+	case "quiet":
+		session.apply("quiet")
+	case "media-toggle":
+		if !session.snap().HasTrack {
+			session.apply("play")
+		} else {
+			session.apply("toggle")
+		}
+	case "media":
+		if arg > 0 {
+			session.apply("next")
+		} else {
+			session.apply("prev")
+		}
+	case "mute":
+		session.apply("mute")
+	case "volume":
+		if arg < 0 {
+			session.apply("voldown")
+		} else {
+			session.apply("volup")
+		}
+	}
+}
+
+// macFnMenu is the overlay a function-row action opens. Quiet, transport,
+// mute, and volume return "" — the key changes the player and the bar
+// shows it. A click on the bar still opens that pill's menu.
+func macFnMenu(kind string) string {
+	switch kind {
+	case "mission", "menu", "dictation":
+		return kind
+	default:
+		return ""
 	}
 }
 

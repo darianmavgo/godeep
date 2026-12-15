@@ -22,7 +22,7 @@ var M1N1Dev []byte
 
 // GoBoot is GoBoot's boot loader logo payload (goboot.logo, from
 // bootloaderlogo.webp by tools/mklogo), embedded as GoBoot's built-in
-// default logo and used by make install goboot.
+// default logo and used by make goboot deploy.
 //
 //go:embed goboot.logo
 var GoBoot []byte

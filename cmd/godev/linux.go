@@ -31,4 +31,10 @@ func init() {
 	add("linux-run", "launch linux once: build, stop older godeep and windows, start the new ones (launch keeps watching, under air)", func(r *Run, _ []string) error {
 		return launchOnce(r, "linux")
 	})
+	add("linux-hot", "the Linux app under air: same as launch linux", func(r *Run, _ []string) error {
+		if _, err := appOS([]string{"linux"}); err != nil {
+			return err
+		}
+		return launchAir(r, "linux")
+	})
 }

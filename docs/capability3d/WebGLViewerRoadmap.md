@@ -76,7 +76,7 @@ Every GoDeep milestone below must uphold GoDeep's core constraints: `CGO_ENABLED
   - Host GoFar inside a `kernel/wm` window (`ca.Layer` / `gpu.Surface`) alongside its existing full-screen `RenderDisplayInteractive` mode, forwarding pointer motion, left/right button state, modifiers (`Shift`), scroll wheel (`input.Wheel`), resize events, and UTF-8 key events (`<-chan byte` + `input.Event`).
   - Pass `vfs.NS` so `gofar /GODEEPDATA/godeep_capability_3d.html` or `GODEEPDATA:/godeep_capability_3d.html` opens local HTML directly without external servers.
   - Add an offline/static-CSS mode to `tools/capability3d` (e.g., `-inline-css` precompiling only the used utility rules into `<style>` and removing `<script src=".../tailwindcss.min.js">` for offline HTML export, plus default `:root` dark theme tokens matching GoDeep's Tokyo Night / Omarchy palette).
-- **Exit Criteria**: Shell command `gofar GODEEPDATA:/godeep_capability_3d.html` opens inside a `kernel/wm` window in Parallels (`make check`) and Native Mac (`make native`), receiving pointer/wheel/resize events without panics and closing cleanly on `ctx.Done()`.
+- **Exit Criteria**: Shell command `gofar GODEEPDATA:/godeep_capability_3d.html` opens inside a `kernel/wm` window in Parallels (`make check-parallels`) and Native Mac (`make native`), receiving pointer/wheel/resize events without panics and closing cleanly on `ctx.Done()`.
 
 ### M1 — Complete GoFar CSS 2.1 Layout & Painting Engine (WPT Gate)
 - **Goal**: Finish [`apps/gofar/engine/`](../../apps/gofar/engine/box.go) so GoDeep has a spec-compliant static HTML/CSS renderer verified against WPT.

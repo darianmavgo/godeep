@@ -31,9 +31,10 @@ func init() {
 	add("parallels-setup", "attach the boot disk and serial socket to the GoDeep VM, boot disk first", parallelsSetup)
 	add("parallels-data", "attach a 128 MiB Mac-layout NVMe disk (GODEEPDATA) to the VM", parallelsData)
 	add("parallels", "build, boot the GoDeep VM at its max, then a visual check (LOOK=0 skips it)", parallels)
-	add("parallelsmax", "parallels, then open the Parallels window (no visual check)", func(r *Run, _ []string) error {
+	add("parallels-open", "parallels, then open the Parallels window (no visual check)", func(r *Run, _ []string) error {
 		return r.With("PD_SHOW", "1", "LOOK", "0").Do("parallels")
 	})
+	alias("parallelsmax", "parallels-open")
 }
 
 func efiboot(r *Run, _ []string) error {

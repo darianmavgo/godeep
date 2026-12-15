@@ -129,7 +129,8 @@ activate() {
 
 ensure_goboot() {
 	if [ -z "${GOBOOT_BIN:-}" ] || [ ! -f "$GOBOOT_BIN" ]; then
-		make -C "$repo" -s goboot || die "GoBoot build failed (toolchain: make goos-godeep-goarch-arm64)"
+		# GOBOOT_LOADER=1: goboot.bin only. The kernel image is built above.
+		make -C "$repo" -s goboot GOBOOT_LOADER=1 || die "GoBoot build failed (toolchain: make goos-godeep-goarch-arm64)"
 		GOBOOT_BIN="$repo/bin/goboot/goboot.bin"
 	fi
 }

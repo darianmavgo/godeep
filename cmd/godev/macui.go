@@ -28,6 +28,12 @@ func init() {
 	add("macos-run", "launch macos once: build, stop older godeep and windows, start the new ones (launch keeps watching, under air)", func(r *Run, _ []string) error {
 		return launchOnce(r, "macos")
 	})
+	add("macos-hot", "the macOS app under air: same as launch macos", func(r *Run, _ []string) error {
+		if _, err := appOS([]string{"macos"}); err != nil {
+			return err
+		}
+		return launchAir(r, "macos")
+	})
 	add("macos-shots", "render every GoDeep.app page against a private daemon into mac-app/build/shots/", func(r *Run, _ []string) error {
 		return r.Cmd(nil, r.Path("mac-app/bin/shots"))
 	})

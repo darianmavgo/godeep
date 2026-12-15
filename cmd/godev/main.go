@@ -31,21 +31,70 @@ import (
 
 // target is one thing godev does.
 type target struct {
-	doc  string
-	args bool // takes the words after it as its own arguments (godev config set X Y)
-	run  func(r *Run, args []string) error
+	doc     string
+	args    bool   // takes the words after it as its own arguments (godev config set X Y)
+	group   string // helpGroups id; empty only for help
+	aliasOf string // set when this name is another spelling of a canonical target
+	run     func(r *Run, args []string) error
 }
 
 var targets = map[string]*target{}
 
-// add registers a target (from init in each file).
+// add registers a canonical target (from init in each file).
 func add(name, doc string, run func(r *Run, args []string) error) {
-	targets[name] = &target{doc: doc, run: run}
+	g := targetGroup[name]
+	if g == "" && name != "help" {
+		panic("godev target " + name + " has no help group")
+	}
+	if targets[name] != nil {
+		panic("godev target " + name + " registered twice")
+	}
+	targets[name] = &target{doc: doc, group: g, run: run}
 }
 
 // addArgs registers a target that takes arguments.
 func addArgs(name, doc string, run func(r *Run, args []string) error) {
-	targets[name] = &target{doc: doc, args: true, run: run}
+	add(name, doc, run)
+	targets[name].args = true
+}
+
+// alias registers old as another name for the canonical target. Help prints
+// it on that target's line. Goals and Do resolve old to the canonical name
+// before anything runs, so `make hot` and `make parallels-hot` are one target.
+func alias(old, canonical string) {
+	t := targets[canonical]
+	if t == nil || t.aliasOf != "" {
+		panic("alias " + old + " of unknown target " + canonical)
+	}
+	if targets[old] != nil {
+		panic("godev target " + old + " registered twice")
+	}
+	targets[old] = &target{doc: t.doc, args: t.args, group: t.group, aliasOf: canonical, run: t.run}
+}
+
+// canonical is name, or the target it aliases.
+func canonical(name string) string {
+	if t := targets[name]; t != nil && t.aliasOf != "" {
+		return t.aliasOf
+	}
+	return name
+}
+
+// canonicalizeGoals rewrites alias names to the canonical target. The first
+// target's own arguments are left as typed (`godev hardware adt`).
+func canonicalizeGoals(goals []string) []string {
+	if len(goals) == 0 {
+		return goals
+	}
+	out := append([]string(nil), goals...)
+	out[0] = canonical(out[0])
+	if t := targets[out[0]]; t != nil && t.args {
+		return out
+	}
+	for i := 1; i < len(out); i++ {
+		out[i] = canonical(out[i])
+	}
+	return out
 }
 
 // Run is one invocation: the repository, the variables, what already ran.
@@ -93,6 +142,7 @@ func run(ctx context.Context, argv []string) error {
 	if len(goals) == 0 {
 		goals = []string{"help"}
 	}
+	goals = canonicalizeGoals(goals)
 	vars, err := loadVars(ctx, overrides)
 	if err != nil {
 		return err
@@ -149,7 +199,9 @@ func repoRoot() (string, error) {
 }
 
 // Do runs target name once per Run (a dependency asked for twice runs once).
+// An alias runs as its canonical target, so the two share one done entry.
 func (r *Run) Do(name string, args ...string) error {
+	name = canonical(name)
 	t := targets[name]
 	if t == nil {
 		return fmt.Errorf("no target %q (godev help lists them)", name)
@@ -258,17 +310,42 @@ func commandLine(env []string, name string, args []string) string {
 
 func init() {
 	add("help", "this list", func(r *Run, _ []string) error {
-		names := make([]string, 0, len(targets))
-		for n := range targets {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		fmt.Println("godev TARGET... [VAR=value...]   (make TARGET works too; godev vars: the variables)")
-		for _, n := range names {
-			fmt.Printf("  %-26s %s\n", n, targets[n].doc)
-		}
+		fmt.Print(helpText())
 		return nil
 	})
+}
+
+// helpText is `godev help`: one line that VAR=0 means off, then the targets
+// in helpGroups order. An old name prints as an alias of the canonical one.
+func helpText() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "godev TARGET... [VAR=value...]   (make TARGET works too; godev vars lists the variables)\n")
+	fmt.Fprintf(&b, "VAR=0 turns a flag off.\n")
+	aliases := map[string][]string{}
+	for n, t := range targets {
+		if t.aliasOf != "" {
+			aliases[t.aliasOf] = append(aliases[t.aliasOf], n)
+		}
+	}
+	for _, g := range helpGroups {
+		fmt.Fprintf(&b, "\n%s\n", g.title)
+		var names []string
+		for n, t := range targets {
+			if t.aliasOf == "" && t.group == g.id {
+				names = append(names, n)
+			}
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			doc := targets[n].doc
+			if a := aliases[n]; len(a) > 0 {
+				sort.Strings(a)
+				doc += " (alias: " + strings.Join(a, ", ") + ")"
+			}
+			fmt.Fprintf(&b, "  %-26s %s\n", n, doc)
+		}
+	}
+	return b.String()
 }
 
 // cmdIn is a command in dir with this environment and no stdio.

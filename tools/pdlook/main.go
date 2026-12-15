@@ -1,6 +1,6 @@
 // Command pdlook plays a visual scenario on godeep's desktop in Parallels
 // and writes a report (tools/pdlook/look has the details and the scenario
-// language). make parallels runs it after every boot; make check runs the
+// language). make parallels runs it after every boot; make check-parallels runs the
 // same scenario as a Go test (tests/parallels TestParallelsLook).
 //
 //	pdlook -scenario tools/pdlook/scenarios/desktop.look [-approve]

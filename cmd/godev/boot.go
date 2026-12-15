@@ -8,22 +8,15 @@ import (
 	"time"
 )
 
-// Rebooting this Mac into the godeep already installed, from macOS or
-// Omarchy. The next boot only is godeep (DEFAULT=godeep: every boot), so
-// godeep's own reboot returns to the default volume.
+// bootGodeep reboots this Mac into the godeep already installed. macOS
+// install calls it when REBOOT=1 or DEFAULT=godeep. On Omarchy, native.sh
+// does the same job, so this runs only on darwin.
 //
-//   macOS:   bless the stub's System volume (the Asahi installer named it
-//            godeep). Apple Silicon asks for a local owner's password.
-//            arch -arm64, so a Rosetta terminal doesn't run the Intel bless
-//            (that one looks for a Preboot boot.efi and fails). If System
-//            Events won't restart, shutdown -r now does.
-//   Omarchy: tools/omarchy/bootgodeep.sh (asahi-bless --next, systemctl reboot)
-
-func init() {
-	add("boot", "reboot this Mac into godeep, next boot only (DEFAULT=godeep: every boot; NOREBOOT=1: only set it; NOW=1: no countdown; DRY)", func(r *Run, _ []string) error {
-		return bootGodeep(r)
-	})
-}
+//	macOS: bless the stub's System volume (the Asahi installer named it
+//	       godeep). Apple Silicon asks for a local owner's password.
+//	       arch -arm64, so a Rosetta terminal doesn't run the Intel bless
+//	       (that one looks for a Preboot boot.efi and fails). If System
+//	       Events won't restart, shutdown -r now does.
 
 func bootGodeep(r *Run) error {
 	switch runtime.GOOS {

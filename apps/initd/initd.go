@@ -23,7 +23,7 @@ import (
 
 // consoleDesktop reports whether PID 1 should take the console for the
 // graphical desktop. godeep.nodesktop leaves the console shell on the
-// serial port (make check types its steps there, then starts the desktop).
+// serial port (make check-parallels types its steps there, then starts the desktop).
 func consoleDesktop(bootargs string) bool {
 	return !fdt.HasArg(bootargs, "godeep.nodesktop")
 }

@@ -16,7 +16,7 @@ godeep is a kernel and OS written in Go where **Go's concurrency model is the pr
 
 Isolation comes from the language: everything runs in one address space, and Go's memory safety stands in for the MMU. The kernel runs bare-metal on **`GOOS=godeep GOARCH=arm64`** (custom Go 1.27.4 fork in `goos-godeep-goarch-arm64`, with SMP support), with two bare-metal board targets:
 - **arm64 on Parallels Desktop (`board/virt`, default)** — 8 cores via PSCI, UEFI `tools/efiboot` + DTB
-- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`)
+- **arm64 on Apple M1 Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native deploy`)
 
 The same core also builds as a **hosted** binary (`!godeep`) for macOS/Linux, which is used for fast development and tests.
 
@@ -25,7 +25,7 @@ Native Mac status and plan: `docs/mac/NativeMac.md`. Which tests run where (host
 ## Toolchain setup (one time)
 
 - Host Go: `brew install go`
-- Bare-metal Go (`GOOS=godeep GOARCH=arm64`): `make goos-godeep-goarch-arm64` (the fork's source is in this repo, `goos-godeep-goarch-arm64/`; change the runtime there and commit it with the kernel)
+- Bare-metal Go (`GOOS=godeep GOARCH=arm64`): `make toolchain-godeep` (alias `make goos-godeep-goarch-arm64`; the fork's source is in this repo, `goos-godeep-goarch-arm64/`; change the runtime there and commit it with the kernel)
 - UEFI bootloader tools (Parallels): `brew install lld`
 
 ## Build
@@ -34,26 +34,29 @@ The build is Go: `cmd/godev` does every target, and the Makefile only forwards t
 
 ```
 make test              # host tests: tools/nofakes, go vet ./... && go test ./... (pure logic; core packages must stay host-buildable)
-make macapp            # build ./bin/darwin-arm64/godeep-hosted and run the kernel as a normal process
+make hosted-run        # run the kernel as a normal process (alias: make macapp). make hosted builds the binary and stops
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
+make godeep-native     # print and run the exact go build for GoDeep on Apple Silicon (board/applem1 → bin/godeep-arm64/godeep-applem1.img); not GoBoot. NOFW=1 skips embedded Wi-Fi/BT firmware
+make deploy            # send that Image to a boot slot: ADDR=host:5650 → `godeep goboot push` (SLOT=1|2 or inactive; CONFIRM=1 to write); mounted BOOTGODEEP1|2 → local Image.gz copy; else ESP GoBoot pack (MODE=esp). Slot net/local dry-run unless CONFIRM=1 or DRY=0
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
-make hot               # air (go tool air, .air.toml): rebuild and reboot the Parallels VM on .go/.s changes (starts tools/clipd); hot-hosted, hot-gofar, gooutside-hot: the same for those (docs/MigratingAir.md)
+make parallels-hot     # air (go tool air, .air.toml): rebuild and reboot the Parallels VM on .go/.s changes (starts tools/clipd; alias: make hot). hosted-hot, gofar-hot, linux-hot, macos-hot, win11-hot, gooutside-hot: the same shape (docs/MigratingAir.md)
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
 make launch linux      # the native app under air (.air.linux.toml; also macos, win11): build, stop older godeep and windows, start the new ones, again on every change (HOT=0: once = make linux-run)
 make macos             # macOS menu bar app mac-app/build/GoDeep.app (Swift, from sqlswift) + godeep --tray inside it; macos-run, macos-test, macos-shots (docs/mac/TargetMacUI.md)
 make clipd             # macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels     # ssh into godeep running in Parallels
-make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
+make check             # list the check-* targets. VAR=0 turns a flag off (make help says which)
+make check-parallels   # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
 make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
-make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
-make native install    # same as make native (single install, no confirmations)
-make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
-make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native installs latest (STABLE=1: stable)
+make native            # host tests + Mac image + deploy to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
+make native deploy     # same as make native (single deploy, no confirmations)
+make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native deploys latest (STABLE=1: stable)
 make slot SLOT=stable  # switch slots from Omarchy (make promote: latest -> stable); docs/mac/DevStation.md
-make boot              # reboot this Mac into the installed godeep, next boot only (macOS: bless, asks an owner password; Omarchy: tools/omarchy/bootgodeep.sh); DEFAULT=godeep, NOREBOOT=1, NOW=1
+make goboot            # build the boot image and stop: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No deploy, no reboot
+make goboot deploy     # build that image and deploy it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)
 make push              # from a dev station: build, push into the Mac's latest slot over USB-C (GoOutside), reboot it
 make keys              # dev SSH keys, kept in godeep.db (dev.ssh), written out to bin/ssh and apps/sshd/keys/ (gitignored)
 make ssh               # interactive ssh into godeep: the macapp if running, else the Parallels VM (CMD='ps' runs one command)
@@ -102,7 +105,7 @@ This is standing permission to commit at the end of each dev cycle, and only the
 - **Everything kept between boots goes in SQLite**: one database, `GODEEPDATA:godeep/godeep.db` (`pkg/settings`; `docs/os/Settings.md`). That covers Wi-Fi networks (`wifi.networks`), Bluetooth bonds (`bluetooth.bonds`), environment variables (`env`, shell `setenv`), config files (`config.files`: `godeep.conf`, `rc`), any package's own state (`settings.ForPackage[T](st, "<import path>")`), the dev tool's variables and keys (`dev.build`, `dev.ssh`), API keys and tokens (`secrets`, by env var name: shell `secrets`, `make secrets`; `docs/os/Secrets.md`) and caches of files an app can fetch again (the `cache` table: `st.Cache(ns)`, gofar's HTTP cache). On a host the database is in `fs/hostdir.UserData()`. Never add a JSON, ini or dot file to keep state: add a namespace, and a view in a new migration if people will read it. Older files go in once with `Store.ImportFile`. Inspect it with shell `settings` / `settings sql`, or `sqlite3 /mnt/godeepdata/godeep/godeep.db` on Omarchy. The file is as cross-platform as the Go toolchain (`docs/os/Settings.md` "Compatibility", tests in `pkg/settings/compat_test.go`): migrations only add (the core tables are frozen), a newer file never locks out an older build, and a value for one platform goes in `settings_for` with its target (`PutFor`, a scoped namespace, `settings -for`), never into the shared row
 - Platform-specific code lives only in `board/*`, behind `//go:build godeep` / `!godeep`.
 - **One app, one name, one database.** Every app is a godeep program with the same name on every target; there are no hosted apps. All app logic and state live in godeep and godeep.db; the native UIs (`mac-app`, `windows-app`, `linux-app`, `ios-app`) keep no state and no logic of their own (no SQLite, UserDefaults, QSettings, registry or files) and know only what godeep publishes to their components and what the user sends back. Skill `one-app` (`.claude/skills/one-app`, `.agents/skills/one-app`).
-- **No fake hardware.** Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+- **No fake hardware.** Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check-parallels`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
 - Pure-logic code gets host unit tests, run repeatedly with the race detector (`go test -race -count=50`). Repetition found most of the bugs so far. Hardware-facing code is tested only on Parallels or the Mac.
 - Drivers: one goroutine owns the device; register with `dev.Register` from `init()`; implement `Run(ctx, d)`; call `d.Ready(svc)`; service interrupts with `<-line.C` then `line.Done()`.
 - Device registers: single 32-bit `atomic.Load/StoreUint32` accesses (HVF can't decode paired MMIO). Never read-modify-write a write-1-to-set/clear register.

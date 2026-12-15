@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	add("ssh", "ssh into godeep: the macapp on 127.0.0.1:$SSH_PORT if it's running, else the Parallels VM (CMD='ps': one command)", func(r *Run, _ []string) error {
+	add("ssh", "ssh into godeep: hosted-run on 127.0.0.1:$SSH_PORT if it's running, else the Parallels VM (CMD='ps': one command)", func(r *Run, _ []string) error {
 		addr := net.JoinHostPort("127.0.0.1", r.V("SSH_PORT"))
 		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			c.Close()
@@ -30,7 +30,7 @@ func init() {
 			}
 			return sshTo(r, net.JoinHostPort(ip, "22"))
 		}
-		return errors.New("nothing to connect to: run godev macapp or godev parallels")
+		return errors.New("nothing to connect to: run godev hosted-run or godev parallels")
 	})
 	add("ssh-parallels", "ssh into the GoDeep VM in Parallels (CMD='lsdev net0': one command)", func(r *Run, _ []string) error {
 		ip, err := pdIP(r)

@@ -79,6 +79,32 @@ func TestWantGoBoot(t *testing.T) {
 	})
 }
 
+func TestGobootCommand(t *testing.T) {
+	if targets["boot"] != nil {
+		t.Fatal("make boot was removed")
+	}
+	makeRun := func(goals []string) *Run {
+		return &Run{goals: goals, vars: &Vars{args: map[string]string{}, saved: map[string]string{}}}
+	}
+	if !gobootStandalone(makeRun([]string{"goboot"})) || !gobootWantsDeploy(makeRun([]string{"goboot", "deploy"})) {
+		t.Fatal("make goboot builds the image; make goboot deploy also deploys")
+	}
+	if gobootWantsDeploy(makeRun([]string{"goboot"})) {
+		t.Fatal("make goboot stops after the image")
+	}
+	for _, goals := range [][]string{{"native"}, {"deploy"}, {"deploy", "goboot"}, {"goboot-stage1"}, {"native", "deploy"}} {
+		r := makeRun(goals)
+		if gobootStandalone(r) || gobootWantsDeploy(r) {
+			t.Fatalf("%v is a dependency, not make goboot", goals)
+		}
+	}
+	loader := makeRun([]string{"goboot", "deploy"})
+	loader.vars.args["GOBOOT_LOADER"] = "1"
+	if gobootStandalone(loader) || gobootWantsDeploy(loader) {
+		t.Fatal("GOBOOT_LOADER=1 builds goboot.bin only")
+	}
+}
+
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
 	t.Setenv(key, "")

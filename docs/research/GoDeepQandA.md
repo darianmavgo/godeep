@@ -253,7 +253,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 3. Isolated command execution with separate `Args`, `Env`, `Stdin`, `Stdout`, and `Stderr`.
 4. Enough RAM (hundreds of MBs) and fast execution (the compiler linked into the kernel, or a loader for `GOOS=godeep` binaries).
 
-> **Status in godeep (2026-12-01):** `apps/gocmd` links Go's `cmd/go` into the kernel (`cmd/go/invoke`, from the fork) with an embedded `goroot.zip`, over the runtime's own in-memory file system. The WASM route (`compile.wasm`/`link.wasm` on wazero) was removed on 2026-11-28. Not covered by `make check`, so treat it as untested.
+> **Status in godeep (2026-12-01):** `apps/gocmd` links Go's `cmd/go` into the kernel (`cmd/go/invoke`, from the fork) with an embedded `goroot.zip`, over the runtime's own in-memory file system. The WASM route (`compile.wasm`/`link.wasm` on wazero) was removed on 2026-11-28. Not covered by `make check-parallels`, so treat it as untested.
 
 ---
 
@@ -261,7 +261,7 @@ Running `cmd/compile`, `cmd/link`, and `cmd/go` inside `godeep` requires:
 
 ### 5.1 One Parallels target, two boot policies
 
-There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/parallels/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
+There is one target, `make parallels`: host cores - 2, ~62% of RAM, the largest display mode, SMP at boot; `make check-parallels` tests it. `make parallels BOOTARGS=godeep.native` boots it like the Mac instead: one core until `enable smp`, the Mac's autorun and desktop. Neither exercises the Mac's own hardware (RTKit coprocessors, AIC2, DART, the SPI keyboard): `docs/parallels/Parallels.md`, "Booting like the Mac". (`parallelsmax` and `parallelsnative` were separate targets until 2026-11-29.)
 
 ---
 

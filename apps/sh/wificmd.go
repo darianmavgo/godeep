@@ -396,7 +396,7 @@ func wifiVerdict(pcieInfo, wlanInfo string) string {
 	case link && !chip:
 		return "the PCIe link is up, but the BCM4387 (14e4:4433) is not on the bus."
 	case strings.Contains(wlanInfo, "no firmware"):
-		return "the bus and the chip answered. This image has no Wi-Fi firmware (make wififw, then rebuild)."
+		return "the bus and the chip answered. This image has no Wi-Fi firmware (make firmware-wifi, then rebuild)."
 	case strings.Contains(wlanInfo, "BAR2"):
 		return "the chip answered on the bus. Its TCM window (BAR2) is missing, so firmware cannot be loaded."
 	case strings.Contains(wlanInfo, "firmware boot timed out") || strings.Contains(wlanInfo, "sharedPtr"):

@@ -545,8 +545,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			if e.Kind == input.KeyDown {
 				superTap = false
 			}
-			// MacBook function row. Brightness is taken in wmInput, before
-			// this runs. Fn held leaves the key as F1–F12.
+			// MacBook function row. The SPI keyboard is taken in wmInput,
+			// which calls the same actions. This copy is for a key that
+			// was handed straight to the compositor. Fn held leaves F1–F12.
 			if e.Kind == input.KeyDown {
 				if action, ok := input.MacFunction(e.Code, e.Fn, e.Mods); ok {
 					if kind, arg, ok := macFnKind(action); ok {
@@ -798,7 +799,13 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		dk.restyle(ctx, d, d.Size()) // a change before the watch began
 	}
 	if env.Dev != nil {
-		p.Go(func(context.Context) { wmInput(ctx, env.Dev, dk.m, p) })
+		p.Go(func(context.Context) {
+			wmInput(ctx, env.Dev, dk.m, p, func(action string) {
+				if kind, arg, ok := macFnKind(action); ok {
+					act(kind, arg, false)
+				}
+			})
+		})
 	}
 	if keys != nil {
 		p.Go(func(context.Context) { dk.route(ctx, keys) })
@@ -933,47 +940,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					"F5 is the microphone key.",
 					"The microphone array has no driver yet, so this key does not hear you.",
 				})
-			case "quiet":
-				s := session.apply("quiet")
-				tray.sample(env)
-				id := wm.PillClock
-				if s.Quiet {
-					id = wm.PillQuiet
+			case "quiet", "media-toggle", "media", "mute", "volume":
+				// The key does the job. The bar shows quiet, the track, and
+				// the volume. A click on that pill is what opens the menu.
+				if macFnMenu(a.kind) != "" {
+					break
 				}
-				overlayKind = "pill:" + id
-				_ = dk.m.SetOverlay(ctx, pillTitle(id), tray.get().Detail[id])
-			case "media-toggle":
-				if !session.snap().HasTrack {
-					session.apply("play")
-				} else {
-					session.apply("toggle")
-				}
-				overlayKind = "pill:" + wm.PillMedia
-				tray.sample(env)
-				_ = dk.m.SetOverlay(ctx, "Player", tray.get().Detail[wm.PillMedia])
-			case "media":
-				if a.arg > 0 {
-					session.apply("next")
-				} else {
-					session.apply("prev")
-				}
-				overlayKind = "pill:" + wm.PillMedia
-				tray.sample(env)
-				_ = dk.m.SetOverlay(ctx, "Player", tray.get().Detail[wm.PillMedia])
-			case "mute":
-				session.apply("mute")
-				overlayKind = "pill:" + wm.PillVolume
-				tray.sample(env)
-				_ = dk.m.SetOverlay(ctx, "Volume", tray.get().Detail[wm.PillVolume])
-			case "volume":
-				if a.arg < 0 {
-					session.apply("voldown")
-				} else {
-					session.apply("volup")
-				}
-				overlayKind = "pill:" + wm.PillVolume
-				tray.sample(env)
-				_ = dk.m.SetOverlay(ctx, "Volume", tray.get().Detail[wm.PillVolume])
+				applySessionKey(a.kind, a.arg)
+				overlayKind = dk.barAfterSession(ctx, env, tray, overlayKind)
 			case "esc":
 				quitting.Store(false)
 				if overlayKind != "" {
@@ -1212,6 +1186,30 @@ func missionLines(wins []wm.MissionWin) []string {
 		lines[i] = fmt.Sprintf("%s\tworkspace %d", w.Title, w.WS)
 	}
 	return lines
+}
+
+// barAfterSession redraws the bar after quiet, transport, mute, or volume.
+// A pill menu that a click already opened is refreshed. The key does not
+// open one, and it leaves the window list and the system panel alone.
+func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState, overlayKind string) string {
+	tray.sample(env)
+	_ = dk.m.RedrawBar(ctx)
+	id, ok := strings.CutPrefix(overlayKind, "pill:")
+	if !ok {
+		return overlayKind
+	}
+	switch id {
+	case wm.PillVolume, wm.PillMedia, wm.PillQuiet, wm.PillClock:
+	default:
+		return overlayKind
+	}
+	lines, ok := tray.get().Detail[id]
+	if !ok {
+		_ = dk.m.ClearOverlay(ctx)
+		return ""
+	}
+	_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
+	return overlayKind
 }
 
 // trayClick runs a line of a tray menu. close means the menu should go

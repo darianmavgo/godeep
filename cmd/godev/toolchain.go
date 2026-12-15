@@ -11,11 +11,12 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
 
-// make toolchain: what the go command in the kernel needs to build godeep
+// make toolchain-sync: what the go command in the kernel needs to build godeep
 // itself, written as a directory tree onto GODEEPDATA (docs/tooling/Toolchain.md):
 //
 //	go/root    GOROOT: the godeep Go fork's src (no tests, no testdata),
@@ -29,7 +30,7 @@ import (
 // tree are removed.
 
 func init() {
-	add("toolchain", "the Go source tree and godeep's own source, with its modules, onto GODEEPDATA (go/root, go/godeep; TOOLCHAIN_DIR): what the go command in the kernel builds godeep from", func(r *Run, _ []string) error {
+	add("toolchain-sync", "the Go source tree and godeep's own source, with its modules, onto GODEEPDATA (go/root, go/godeep; TOOLCHAIN_DIR): what the go command in the kernel builds godeep from", func(r *Run, _ []string) error {
 		if err := r.Need("keys", "goroot.zip"); err != nil {
 			return err
 		}
@@ -59,6 +60,29 @@ func init() {
 		}
 		return nil
 	})
+	alias("toolchain", "toolchain-sync")
+	add("toolchain-godeep", "build (or rebuild) the GOOS=godeep toolchain in $GODEEP_GO_SRC", buildGodeepToolchain)
+	alias("goos-godeep-goarch-arm64", "toolchain-godeep")
+}
+
+// buildGodeepToolchain runs the fork's make.bash (make.bat on Windows).
+func buildGodeepToolchain(r *Run, _ []string) error {
+	src := filepath.Join(r.V("GODEEP_GO_SRC"), "src")
+	if _, err := os.Stat(src); err != nil {
+		return fmt.Errorf("%s not found: the toolchain source is part of the godeep repo (goos-godeep-goarch-arm64/); is GODEEP_GO_SRC right?", src)
+	}
+	name, args := "./make.bash", []string(nil)
+	if runtime.GOOS == "windows" {
+		name, args = "cmd", []string{"/c", "make.bat"}
+	}
+	fmt.Fprintln(os.Stderr, "cd", src, "&&", name, strings.Join(args, " "))
+	c := r.cmdIn(src, name, args...)
+	c.Stdout, c.Stderr = io.Discard, os.Stderr
+	if err := c.Run(); err != nil {
+		return err
+	}
+	fmt.Println(filepath.Join(r.V("GODEEP_GO_SRC"), "bin/go"+exe(runtime.GOOS)) + ": GOOS=godeep GOARCH=arm64 toolchain ready")
+	return nil
 }
 
 // toolchainDir is TOOLCHAIN_DIR's default: go/ on GODEEPDATA when it is

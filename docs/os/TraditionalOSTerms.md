@@ -16,7 +16,7 @@ In traditional OS engineering, booting a computer is split into **stages** becau
 | **Low-Level Bootloader / Secondary Program Loader (SPL)** | UEFI PEI (RAM init) | **SPL / BL2** | **iBoot1 (LLB)** in NOR flash (initializes DRAM, clocks, power, verifies next stage) |
 | **Firmware Boot Manager** | UEFI DXE + Boot Manager / Boot Menu | **BL33** / firmware menu | **iBoot2** in each OS's APFS stub container (Startup Picker, Apple Boot Policy, loads kernelcache + ADT) |
 | **Stage 1 Bootloader (Chainloader / Stub Loader)** | MBR / UEFI shim / GRUB Stage 1 | Minimal chainloader | **GoBoot stage 1** (`goboot-stage1.bin`, registered in the `godeep` APFS stub via `kmutil` in 1TR) |
-| **Stage 2 Bootloader (OS Loader / HAL Adapter)** | GRUB Stage 2 / `systemd-boot` / Limine (`tools/efiboot` on Parallels) | U-Boot / `m1n1` stage 2 | **GoBoot stage 2** (`BOOTGODEEP1:/m1n1/boot.bin`, updated freely by `make install`) |
+| **Stage 2 Bootloader (OS Loader / HAL Adapter)** | GRUB Stage 2 / `systemd-boot` / Limine (`tools/efiboot` on Parallels) | U-Boot / `m1n1` stage 2 | **GoBoot stage 2** (`BOOTGODEEP1:/m1n1/boot.bin`, updated freely by `make deploy`) |
 | **OS Kernel** | `vmlinuz` / `ntoskrnl.exe` / XNU `mach_kernel` | Linux `Image` | **GoDeep** (`GODEEPDATA:/godeep/latest/Image.gz`, standard ARM64 `Image` header) |
 
 ### Why GoBoot Itself Has Two Stages (Chainloading)
@@ -42,8 +42,8 @@ flowchart TD
 1. **GoBoot Stage 1** (`cmd/goboot` + `chainload=` config line, built by `make goboot-stage1` in `cmd/godev/goboot_stage1.go`):
    - Lives in the APFS stub (trusted by Apple's Permissive Security boot policy).
    - Starts the internal SSD (`cmd/goboot/storage.go` → `drivers/apple/ans`), reads `m1n1/boot.bin` from the writable FAT32 EFI System Partition (`BOOTGODEEP1`), shuts the SSD down cleanly, copies the next stage + SEPFW + updated `boot_args` into RAM (`pkg/goboot/chainload/chainload.go`), and jumps to it (`board/goboot/handoff_arm64.s`).
-2. **GoBoot Stage 2** (the same `cmd/goboot` binary, wrapped with `goboot.logo`, 139 DTBs, and a `boot=` line, installed to `BOOTGODEEP1:/m1n1/boot.bin` by `make install`):
-   - Lives on a normal FAT32 partition, so `make native` / `make install` updates it without ever visiting 1TR.
+2. **GoBoot Stage 2** (the same `cmd/goboot` binary, wrapped with `goboot.logo`, 139 DTBs, and a `boot=` line, deployed to `BOOTGODEEP1:/m1n1/boot.bin` by `make deploy`):
+   - Lives on a normal FAT32 partition, so `make native` / `make deploy` updates it without ever visiting 1TR.
    - Performs **platform bring-up** (`cmd/goboot/platform.go`: CPU errata "chicken bits", MCC TrustZone carveouts, PMGR power domains, watchdog disable, cpufreq, secondary core spin tables).
    - Acts as an **ADT-to-FDT firmware bridge** (`cmd/goboot/kboot.go`, `cmd/goboot/kboot_hw.go`, `pkg/goboot/kboot/*`): Apple's iBoot passes Apple's proprietary **ADT** (*Apple Device Tree*), whereas Linux and GoDeep expect a standard **FDT** (*Flattened Device Tree* / `.dtb`). GoBoot reads live hardware state (DCP/DART mappings, GPU UAT regions and power fuses, SIO/ISP firmware regions, USB4/ACIO/ATC PHY tunables) and patches them into `board.dtb`.
    - Loads `GODEEPDATA:/godeep/latest/Image.gz` and `board.dtb`, decompresses the kernel, turns off the MMU and caches, and enters GoDeep using the **ARM64 Linux Boot Protocol** (`x0 = physical address of DTB`, MMU off, EL2).

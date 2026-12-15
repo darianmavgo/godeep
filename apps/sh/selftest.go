@@ -39,7 +39,7 @@ func (p passed) Error() string { return p.note }
 // guestTest is one in-guest test. where says which real environment it is
 // for (docs/Testing.md): "any" runs everywhere godeep boots, "parallels"
 // only in the GoDeep VM, "mac" only natively on the Mac; elsewhere it is
-// skipped with that reason. tests/parallels (make check) and tests/native
+// skipped with that reason. tests/parallels (make check-parallels) and tests/native
 // (make check-native) read the report as go test subtests.
 type guestTest struct {
 	name  string

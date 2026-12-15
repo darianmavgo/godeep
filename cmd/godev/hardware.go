@@ -22,7 +22,7 @@ const (
 )
 
 func init() {
-	addArgs("hardware", "hardware [gen | md | ls [CAT|security] | sync-db [PATH] | pull [PATH]]: M1 Pro 1-to-1 built-in hardware SQLite inventory (docs/mac/hardware.db -> docs/mac/Hardware.md)", hardwareCmd)
+	addArgs("hardware", "hardware [gen | md | ls [CAT|security] | sync-db [PATH] | pull [PATH] | adt]: M1 Pro 1-to-1 built-in hardware SQLite inventory (docs/mac/hardware.db -> docs/mac/Hardware.md). adt dumps the Apple Device Tree", hardwareCmd)
 }
 
 func hardwareCmd(r *Run, args []string) error {
@@ -40,8 +40,10 @@ func hardwareCmd(r *Run, args []string) error {
 		return hardwareSyncDB(r, args[1:])
 	case "pull":
 		return hardwarePull(r, args[1:])
+	case "adt", "devicetree":
+		return r.Do("devicetree")
 	default:
-		return fmt.Errorf("hardware: unknown subcommand %q (want gen, md, ls, sync-db, or pull)", args[0])
+		return fmt.Errorf("hardware: unknown subcommand %q (want gen, md, ls, sync-db, pull, or adt)", args[0])
 	}
 }
 
@@ -102,7 +104,7 @@ func findBoardDTB(r *Run, args []string) (string, error) {
 			return c, nil
 		}
 	}
-	return "", errors.New("hardware gen: board.dtb not found (pass path as argument or run make install first)")
+	return "", errors.New("hardware gen: board.dtb not found (pass path as argument or run make deploy first)")
 }
 
 func hardwareGen(r *Run, args []string) error {

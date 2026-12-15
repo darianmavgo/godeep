@@ -45,12 +45,13 @@ GoBoot keeps m1n1's contract on both sides, so every pairing works: m1n1 can cha
 ## Building
 
 ```sh
-make goboot        # bin/goboot/goboot.bin (also goboot.elf, goboot.img)
-make goboot-ref    # optional: m1n1 sources into bin/ref/ (gitignored) for porting
+make goboot          # boot image only: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No deploy, no reboot
+make goboot deploy   # build that image and deploy it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)
+make goboot-ref      # optional: m1n1 sources into bin/ref/ (gitignored) for porting
 godeep goboot info bin/goboot/goboot.bin
 ```
 
-`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
+`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot deploy` writes that pair into the latest boot slot. The toolchain must exist first: `make toolchain-godeep` (alias: `make goos-godeep-goarch-arm64`), as for the kernel.
 
 `goboot info` checks and prints the header:
 
@@ -186,7 +187,7 @@ chainload=<BOOTGODEEP1 PARTUUID, lowercase>;m1n1/boot.bin
 | A black screen on the godeep entry | Same. Hold power for 10 s to turn off first. Read GoBoot's boot log on the next GoBoot boot (it shows the previous one) |
 | m1n1's text and "waiting for proxy" | stage 2 couldn't load its `boot=` files. Run `make slot SLOT=stable` from Omarchy (as for m1n1 today) |
 | `kmutil` says `not paired` | You're in the wrong recoveryOS. Run the godeep stub's `step2.sh` (step B, 2) |
-| The watchdog resets into the same failure | After `make boot DEFAULT=godeep`, godeep is the default entry. Hold power, pick macOS, and set the startup disk back in System Settings → General → Startup Disk |
+| The watchdog resets into the same failure | godeep is the default entry (`DEFAULT=godeep`). Hold power, pick macOS, and set the startup disk back in System Settings → General → Startup Disk |
 
 GoBoot turns the watchdog off at start, as m1n1 does, so a hang stays on screen until you hold the power button.
 
@@ -202,10 +203,15 @@ GoBoot can receive a new GoDeep Image over TCP from a destation and store it in 
 Active pointer: `BOOTGODEEP1:godeep/active` (one line, `1` or `2`). Create slot 2 with `tools/godeep-partition.sh slot2` (see `docs/mac/PartitioningMac.md` §6.6a). Protocol: `pkg/goboot/netload` on TCP port **5650**. Destation:
 
 ```
-make image BOARD=applem1
-godeep goboot push -addr <mac-lan-ip>:5650 bin/godeep-arm64/godeep-applem1.img   # default: inactive slot
+make godeep-native                         # print + run the exact go build for GoDeep (board/applem1), not GoBoot
+make deploy ADDR=<mac-lan-ip>:5650               # dry-run (default)
+make deploy ADDR=…:5650 CONFIRM=1                # push to inactive slot; SELECT=0 skips select-after
+make deploy ADDR=…:5650 SLOT=2 REBOOT=1 CONFIRM=1
+make deploy MODE=local CONFIRM=1                 # copy Image.gz onto mounted BOOTGODEEP1|2
+# lower-level:
+godeep goboot push -addr …:5650 bin/godeep-arm64/godeep-applem1.img   # default: inactive slot
 godeep goboot push -addr …:5650 -slot 2 -boot IMAGE
-# or: make goboot-push ADDR=192.168.x.y:5650 SLOT=2 REBOOT=1
+make goboot-push ADDR=192.168.x.y:5650 SLOT=2 REBOOT=1
 godeep goboot netstatus -addr …:5650
 godeep goboot netselect -addr …:5650 -slot 1
 ```
@@ -284,7 +290,7 @@ Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, 
 | `pkg/goboot/netbringup` | Wi-Fi/FDT/DHCP plan for netload: reuse SMC+PCIe+brcmfmac+netstack |
 | `pkg/goboot/hv` | hypervisor core: stage-2 tables, MMIO decode and emulation, trace events |
 | `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy`, `push`, `netstatus`, `netselect` |
-| `cmd/godev/goboot.go` | `make goboot`, `make goboot-ref` |
+| `cmd/godev/goboot.go` | `make goboot`, `make goboot deploy`, `make goboot-ref` |
 | [`PORTING.md`](PORTING.md) | each m1n1 source file and where it goes in GoBoot |
 
 m1n1 is MIT licensed (`bin/ref/m1n1/LICENSE` after `make goboot-ref`). GoBoot is a port of it, and the comments name the m1n1 file each piece comes from.

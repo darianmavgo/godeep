@@ -6,7 +6,7 @@
 //
 //	look.Run(look.Options{Scenario: "tools/pdlook/scenarios/desktop.look", VM: "GoDeep"})
 //
-// The pdlook command (make parallels) and tests/parallels (make check) use it.
+// The pdlook command (make parallels) and tests/parallels (make check-parallels) use it.
 //
 // Scenario lines (# comments):
 //

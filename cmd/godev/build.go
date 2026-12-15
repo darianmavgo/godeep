@@ -204,7 +204,7 @@ func init() {
 				missing = missingMacFirmware(r.root)
 			}
 			if len(missing) > 0 && runtime.GOOS == "darwin" && strings.Contains(strings.Join(missing, ","), "btbcm") {
-				// macOS has this Mac's Bluetooth firmware: copy it in (make btfw).
+				// macOS has this Mac's Bluetooth firmware: copy it in (make firmware-bt).
 				if err := copyMacBTFirmware(r.root); err != nil {
 					fmt.Fprintln(os.Stderr, err)
 				}
@@ -216,7 +216,7 @@ func init() {
 				}
 			}
 			if len(missing) > 0 {
-				return fmt.Errorf("kernel: the Mac's image would have no %s firmware (gitignored, so a fresh checkout has none): godeep.db has no copy (make firmware): run make native on Omarchy (it copies it from /lib/firmware/brcm), on macOS make wififw and make btfw copy them from macOS, or copy drivers/broadcom/{brcmfmac,btbcm}/fw/ from a checkout that has it; NOFW=1 builds without it", strings.Join(missing, " or "))
+				return fmt.Errorf("kernel: the Mac's image would have no %s firmware (gitignored, so a fresh checkout has none): godeep.db has no copy (make firmware): run make native on Omarchy (it copies it from /lib/firmware/brcm), on macOS make firmware-wifi and make firmware-bt copy them from macOS, or copy drivers/broadcom/{brcmfmac,btbcm}/fw/ from a checkout that has it; NOFW=1 builds without it", strings.Join(missing, " or "))
 			}
 		}
 		b := boardOf(r)
@@ -269,172 +269,11 @@ func init() {
 		return r.Go(nil, args...)
 	})
 
-	add("macapp", "run godeep as an ordinary program here (sshd on 127.0.0.1:$SSH_PORT); on macOS also bin/darwin-*/GoDeep.app and godeep.dmg", func(r *Run, _ []string) error {
-		if err := r.Need("keys", "hosted"); err != nil {
-			return err
-		}
-		bin := hostBin() + "/godeep" + exe(runtime.GOOS)
-		if runtime.GOOS == "darwin" {
-			if err := macApp(r, bin); err != nil {
-				return err
-			}
-			if err := macDMG(r); err != nil {
-				return err
-			}
-		}
-		return r.Cmd(nil, r.Path(bin))
-	})
-
-	add("dmg", "bin/darwin-GOARCH/godeep.dmg installer image (macOS host)", func(r *Run, _ []string) error {
-		if runtime.GOOS != "darwin" {
-			return fmt.Errorf("dmg: creating godeep.dmg requires macOS (hdiutil)")
-		}
-		if err := r.Need("keys", "hosted"); err != nil {
-			return err
-		}
-		if err := macApp(r, hostBin()+"/godeep"); err != nil {
-			return err
-		}
-		return macDMG(r)
-	})
-
-	add("omarchy-pkg", "Arch/Omarchy pacman package (bin/linux-GOARCH/godeep-*.pkg.tar.gz)", func(r *Run, _ []string) error {
-		arch := r.V("ARCH")
-		if arch == "" {
-			arch = "arm64"
-		}
-		return buildArchPkg(r, arch)
-	})
-
-	add("gooutside-dist", "static godeep binaries (with gooutside subcommand) in bin/dist with SHA256SUMS.txt", func(r *Run, _ []string) error {
-		return dist(r, []distItem{{name: "godeep", pkg: "./cmd/godeep"}}, nil)
-	})
-
-	add("debug-dist", "static godeep binaries (with logrecv and gooutside subcommands) and the Windows installer in bin/dist", func(r *Run, _ []string) error {
-		return dist(r, []distItem{
-			{name: "godeep", pkg: "./cmd/godeep"},
-		}, []string{"tools/install-windows-debug.ps1"})
-	})
-
 	add("everywhere64", "godeep for every 64-bit GOOS/GOARCH Go supports, then both bare-metal images", everywhere64)
 
 	add("logo", "every logo and icon from godeep_logo.png (tools/mklogo)", func(r *Run, _ []string) error {
 		return r.Go(nil, "run", "./cmd/godeep", "mklogo")
 	})
-	add("clipd", "macOS clipboard bridge for godeep (:5641)", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./cmd/godeep", "clipd")
-	})
-	add("logrecv", "receive godeep's real-time logs, stacks and MJPEG", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./cmd/godeep", "logrecv")
-	})
-	gooutside := func(sub string) func(r *Run, _ []string) error {
-		return func(r *Run, _ []string) error {
-			if sub == "" {
-				sub = r.V("GOOUTSIDE_SUB")
-			}
-			args := []string{"run", "./cmd/godeep", "gooutside", r.V("GOOUTSIDE_ADDR"), sub}
-			if sub == "exec" {
-				cmd := r.V("CMD")
-				if cmd == "" {
-					cmd = "ps"
-				}
-				args = append(args, cmd)
-			}
-			return r.Go(nil, args...)
-		}
-	}
-	add("gooutside", "godeep-hosted gooutside $GOOUTSIDE_SUB on $GOOUTSIDE_ADDR (exec: CMD, default ps)", gooutside(""))
-	add("gooutside-view", "godeep-hosted gooutside view", gooutside("view"))
-	add("gooutside-demo", "godeep-hosted gooutside demo", gooutside("demo"))
-
-	add("linuxref", "import an Omarchy capture into testdata/linuxref and regenerate docs/mac/LinuxCoverage.md", func(r *Run, _ []string) error {
-		return r.Go(nil, "run", "./cmd/godeep", "linuxref", "all", "-from", filepath.Join(r.V("GODEEPDATA_MNT"), "omarchy"))
-	})
-
-	add("omarchy-kit", "copy tools/omarchy/*.sh onto GODEEPDATA, to run from Omarchy", func(r *Run, _ []string) error {
-		mnt := r.V("GODEEPDATA_MNT")
-		if fi, err := os.Stat(mnt); err != nil || !fi.IsDir() {
-			return fmt.Errorf("%s isn't mounted", mnt)
-		}
-		dst := filepath.Join(mnt, "godeep-omarchy")
-		if err := os.MkdirAll(dst, 0o755); err != nil {
-			return err
-		}
-		files, _ := filepath.Glob(r.Path("tools/omarchy/*.sh"))
-		for _, f := range files {
-			if err := copyFile(f, filepath.Join(dst, filepath.Base(f)), 0o755); err != nil {
-				return err
-			}
-		}
-		fmt.Println("omarchy-kit: in Omarchy: sudo sh /mnt/godeepdata/godeep-omarchy/setup.sh --boot-trace (docs/mac/UseOmarchy.md)")
-		return nil
-	})
-
-	add("adt", "this Mac's Apple Device Tree from macOS (ADT_DEPTH, ADT_NAME, ADT_VERBOSE)", func(r *Run, _ []string) error {
-		args := []string{"-p", "IODeviceTree"}
-		if d := r.V("ADT_DEPTH"); d != "" {
-			args = append(args, "-d", d)
-		}
-		if n := r.V("ADT_NAME"); n != "" {
-			args = append(args, "-n", n)
-		}
-		if r.On("ADT_VERBOSE") {
-			args = append(args, "-l")
-		}
-		return r.Quiet(nil, "ioreg", args...)
-	})
-
-	add("goos-godeep-goarch-arm64", "build (or rebuild) the GOOS=godeep toolchain in $GODEEP_GO_SRC", func(r *Run, _ []string) error {
-		src := filepath.Join(r.V("GODEEP_GO_SRC"), "src")
-		if _, err := os.Stat(src); err != nil {
-			return fmt.Errorf("%s not found: the toolchain source is part of the godeep repo (goos-godeep-goarch-arm64/); is GODEEP_GO_SRC right?", src)
-		}
-		name, args := "./make.bash", []string(nil)
-		if runtime.GOOS == "windows" {
-			name, args = "cmd", []string{"/c", "make.bat"}
-		}
-		fmt.Fprintln(os.Stderr, "cd", src, "&&", name, strings.Join(args, " "))
-		c := r.cmdIn(src, name, args...)
-		c.Stdout, c.Stderr = io.Discard, os.Stderr
-		if err := c.Run(); err != nil {
-			return err
-		}
-		fmt.Println(filepath.Join(r.V("GODEEP_GO_SRC"), "bin/go"+exe(runtime.GOOS)) + ": GOOS=godeep GOARCH=arm64 toolchain ready")
-		return nil
-	})
-
-	add("check", "the Parallels tests (boots the VM; REUSE=1, LOOK=0)", func(r *Run, _ []string) error { return r.Do("check-parallels") })
-	add("check-parallels", "same as check", func(r *Run, _ []string) error {
-		args := []string{"test", "-tags", "parallels", "-v", "-count=1", "-timeout", "30m", "./tests/parallels/", "-args",
-			"-look=" + fmt.Sprint(r.V("LOOK") != "0")}
-		if r.On("REUSE") {
-			args = append(args, "-reuse")
-		}
-		return r.Go(nil, args...)
-	})
-	add("check-omarchy", "on Omarchy: the capture kit and the Linux reference tests (sudo)", func(r *Run, _ []string) error {
-		gobin, err := goPath()
-		if err != nil {
-			return err
-		}
-		return r.Cmd(nil, "sudo", "-E", "env", "PATH="+os.Getenv("PATH"), gobin, "test", "-tags", "omarchy", "-v", "-count=1", "-timeout", "15m", "./tests/omarchy/")
-	})
-	add("check-native", "after a native boot: its selftest report and driver failures (LOG=FILE)", func(r *Run, _ []string) error {
-		args := []string{"test", "-tags", "native", "-v", "-count=1", "./tests/native/"}
-		if l := r.V("LOG"); l != "" {
-			args = append(args, "-args", "-log="+l)
-		}
-		return r.Go(nil, args...)
-	})
-
-	add("check-focus", "this computer: is focus's site block really in force now (real godeep.db, hosts file, system resolver)", func(r *Run, _ []string) error {
-		return r.Go(nil, "test", "-tags", "focus", "-v", "-count=1", "./tests/focus/")
-	})
-
-	add("check-web", "this computer, live internet: GoFar against real sites (mavgo.com, darianhickman.com, google.com/gmail), and flag localhost listeners for review", func(r *Run, _ []string) error {
-		return r.Go(nil, "test", "-tags", "web", "-v", "-count=1", "./tests/web/")
-	})
-
 	add("clean", "remove bin/", func(r *Run, _ []string) error {
 		fmt.Fprintln(os.Stderr, "rm -rf bin")
 		return os.RemoveAll(r.Path("bin"))

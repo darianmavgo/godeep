@@ -11,7 +11,7 @@ make parallels     # sshd listens on the VM's port 22 (Parallels shared network,
 make ssh           # (another terminal) ssh into the VM, with the dev key from make keys
 make ssh CMD=ps    # one command
 make macapp        # the macapp build serves the same sshd on 127.0.0.1:2222 (host sockets)
-make check         # includes an ssh login to the VM
+make check-parallels         # includes an ssh login to the VM
 ```
 
 | Piece | Where | Notes |

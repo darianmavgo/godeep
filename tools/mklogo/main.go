@@ -15,7 +15,7 @@
 //	                                 test. -devonly makes just this one.
 //	assets/logo/goboot.logo          the same from bootloaderlogo.webp (GoBoot's
 //	                                 own boot loader logo, embedded in GoBoot
-//	                                 and used by make install goboot).
+//	                                 and used by make goboot deploy).
 //	                                 -gobootonly makes just this one.
 //	kernel/wm/logo.png               128 px, embedded in the desktop's top bar
 //	drivers/simplefb/logo.png        320 px, the boot screen's logo (splash.go)

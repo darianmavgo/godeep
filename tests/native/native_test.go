@@ -145,7 +145,7 @@ func TestNativeRTKit(t *testing.T) {
 			}
 			refs, _ := filepath.Glob(filepath.Join(root, "testdata/linuxref/*/rtkit", name+".boot.trace"))
 			if len(refs) == 0 {
-				t.Skipf("no Linux boot trace for %s yet (docs/mac/UseOmarchy.md, make linuxref)", name)
+				t.Skipf("no Linux boot trace for %s yet (docs/mac/UseOmarchy.md, make omarchy-ref)", name)
 			}
 			sort.Strings(refs)
 			ref := refs[len(refs)-1]

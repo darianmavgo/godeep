@@ -45,7 +45,7 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	if !p.Go(func(context.Context) { ran <- m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	p.Go(func(context.Context) { wmInput(ctx, env.Dev, m, p) })
+	p.Go(func(context.Context) { wmInput(ctx, env.Dev, m, p, nil) })
 
 	clock, err := m.NewWindow(ctx, "clock", 240, 40)
 	if err != nil {
@@ -120,7 +120,12 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 
 // wmInput subscribes the compositor to every input source, like inputd
 // (rescanning for devices that appear later).
-func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc) {
+//
+// onFn, when set, receives a function-row press (F3–F12). Those presses
+// are taken here, with brightness, and are not given to the compositor:
+// its queue drops events once it is full, and a dropped F3 looks the same
+// as a dead key. Brightness already had to work this way.
+func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc, onFn func(action string)) {
 	steps := make(chan int, 8)
 	p.Go(func(context.Context) { brightnessKeys(ctx, mgr, steps) })
 	subs := map[input.Source]bool{}
@@ -139,10 +144,14 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc)
 				c := src.Subscribe(ctx)
 				p.Go(func(context.Context) {
 					for e := range c {
-						if d := brightnessStep(e); d != 0 {
-							select {
-							case steps <- d:
-							default: // a burst of presses: drop the extras
+						if step, action, ok := macKey(e); ok {
+							if step != 0 {
+								select {
+								case steps <- step:
+								default: // a burst of presses: drop the extras
+								}
+							} else if e.Kind == input.KeyDown && onFn != nil {
+								onFn(action)
 							}
 							continue
 						}
@@ -159,19 +168,32 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc)
 	}
 }
 
+// macKey reports a function-row press or release. step is -1 or +1 for
+// brightness, else 0. ok is false when Fn is held (the key stays F1–F12),
+// when a modifier is held, and for every other key. A release is ok with
+// step 0 so the terminal does not see a key that the row already took.
+func macKey(e input.Event) (step int, action string, ok bool) {
+	if e.Kind != input.KeyDown && e.Kind != input.KeyUp {
+		return 0, "", false
+	}
+	action, ok = input.MacFunction(e.Code, e.Fn, e.Mods)
+	if !ok || e.Kind != input.KeyDown {
+		return 0, action, ok
+	}
+	switch action {
+	case input.FnBrightnessDown:
+		return -1, action, true
+	case input.FnBrightnessUp:
+		return 1, action, true
+	}
+	return 0, action, true
+}
+
 // brightnessStep is -1 or +1 for a brightness key press, else 0.
 // Fn held keeps F1 and F2 as F-keys (macOS's default).
 func brightnessStep(e input.Event) int {
-	if e.Kind != input.KeyDown {
-		return 0
-	}
-	switch act, _ := input.MacFunction(e.Code, e.Fn, e.Mods); act {
-	case input.FnBrightnessDown:
-		return -1
-	case input.FnBrightnessUp:
-		return 1
-	}
-	return 0
+	step, _, _ := macKey(e)
+	return step
 }
 
 // backlight is a display with a brightness control (dcp0 on the Mac).
