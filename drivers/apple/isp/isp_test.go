@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestRestoreRVBAR(t *testing.T) {
+	cases := []struct {
+		saved, live uint64
+		want        uint64
+		write       bool
+	}{
+		{0x10000c4c000, 0, 0x10000c4c000, true},
+		{0x10000c4c000, 0x10000c4c000, 0x10000c4c000, false},
+		{0, 0, 0, false},
+		{0, 0x10000c4c000, 0x10000c4c000, false},
+	}
+	for _, c := range cases {
+		got, write := restoreRVBAR(c.saved, c.live)
+		if got != c.want || write != c.write {
+			t.Errorf("restoreRVBAR(%#x, %#x) = %#x, %v; want %#x, %v", c.saved, c.live, got, write, c.want, c.write)
+		}
+	}
+}
+
 func TestBootArgsLayout(t *testing.T) {
 	a := BootArgs{IPCIOVA: 0xf00000, SharedBase: 0xf00000, SharedSize: 0xf100000, ExtraIOVA: 0xf40000,
 		ExtraSize: 0x8000, PlatformID: 3, IPCSize: 0x1c000, UnkIOVA1: 0x1234}

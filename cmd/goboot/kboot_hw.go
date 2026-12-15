@@ -276,15 +276,22 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	const (
 		ispPMGRT6000  = 0x8
 		ispASCVersion = 0x1800000
+		ispASCRVBAR   = 0x1050000 // m1n1 ISP_ASC_RVBAR, a 64-bit reset vector
+		ispASCStatus  = 0x1400048
 		ispVerT6000   = 0xb3091
 	)
 	if err := pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSActive); err != nil {
 		say("isp: internal pmgr on failed: %v\n", err)
 		return
 	}
+	// Read the vector while the block is on. The power gate below, and
+	// PowerOffNode, drop it; iBoot is the only writer, and the kernel's
+	// stage 1 on 2026-12-15 left GPIO_7 at 0 after the core left WFI.
+	f.ISP.RVBAR = bus.Read64(ispBase + ispASCRVBAR)
+	f.ISP.ASCStatus = bus.Read32(ispBase + ispASCStatus)
 	ver := bus.Read32(ispBase + ispASCVersion)
 	pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
-	say("isp: version %#x\n", ver)
+	say("isp: version %#x rvbar %#x status %#x\n", ver, f.ISP.RVBAR, f.ISP.ASCStatus)
 
 	if ver != ispVerT6000 {
 		say("isp: unexpected version %#x\n", ver)

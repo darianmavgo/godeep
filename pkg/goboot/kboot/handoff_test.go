@@ -274,9 +274,11 @@ func TestPrepareFullHandoffDrivers(t *testing.T) {
 		Segments: []Segment{
 			{Phys: 0x103_e800_0000, IOVA: 0x0, Size: 0x400000},
 		},
-		HeapPhys: 0x103_c000_0000,
-		HeapIOVA: 0x400000,
-		HeapSize: 0xb00000,
+		HeapPhys:  0x103_c000_0000,
+		HeapIOVA:  0x400000,
+		HeapSize:  0xb00000,
+		RVBAR:     0x10000c4c000,
+		ASCStatus: 0x3,
 	}
 
 	// Populate ACIO facts for cio@701ac0000.
@@ -331,8 +333,8 @@ func TestPrepareFullHandoffDrivers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("isp.ConfigFromFDT: %v", err)
 		}
-		if ispCfg.HeapTop != 0xf00000 || len(ispCfg.Fixed) != 2 {
-			t.Fatalf("isp cfg mismatch: heapTop=%#x fixed=%d", ispCfg.HeapTop, len(ispCfg.Fixed))
+		if ispCfg.HeapTop != 0xf00000 || len(ispCfg.Fixed) != 2 || !ispCfg.HasRVBAR || ispCfg.RVBAR != 0x10000c4c000 || !ispCfg.HasHandoffStatus || ispCfg.HandoffStatus != 0x3 {
+			t.Fatalf("isp cfg mismatch: heapTop=%#x fixed=%d rvbar=%#x has=%v status=%#x hasStatus=%v", ispCfg.HeapTop, len(ispCfg.Fixed), ispCfg.RVBAR, ispCfg.HasRVBAR, ispCfg.HandoffStatus, ispCfg.HasHandoffStatus)
 		}
 	}
 

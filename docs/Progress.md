@@ -210,7 +210,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | Rewritten 12-04 after Asahi's isp-fw.c; boot only. |
+| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | Restore the ISP reset vector before stage 1. The 2026-12-15 boot left GPIO_7 at 0 after the core left WFI, then retries stuck at status 0x28. GoBoot reads RVBAR before it power-gates the block and publishes apple,isp-rvbar; the driver writes that vector back before reset and releases EDPRCR so a failed start can park the core. Host tests: restoreRVBAR and the handoff property, go test -race -count=50. GoBoot and the applem1 kernel both built. Not tested against the real ISP; needs a native boot. |
 
 ## `drivers/apple/macaudio`
 
