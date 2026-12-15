@@ -51,7 +51,7 @@ make goboot-ref      # optional: m1n1 sources into bin/ref/ (gitignored) for por
 godeep goboot info bin/goboot/goboot.bin
 ```
 
-`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot install` writes that pair into the latest boot slot. `make boot` is still only a reboot of whatever is already installed. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
+`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot install` writes that pair into the latest boot slot. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
 
 `goboot info` checks and prints the header:
 
@@ -187,7 +187,7 @@ chainload=<BOOTGODEEP1 PARTUUID, lowercase>;m1n1/boot.bin
 | A black screen on the godeep entry | Same. Hold power for 10 s to turn off first. Read GoBoot's boot log on the next GoBoot boot (it shows the previous one) |
 | m1n1's text and "waiting for proxy" | stage 2 couldn't load its `boot=` files. Run `make slot SLOT=stable` from Omarchy (as for m1n1 today) |
 | `kmutil` says `not paired` | You're in the wrong recoveryOS. Run the godeep stub's `step2.sh` (step B, 2) |
-| The watchdog resets into the same failure | After `make boot DEFAULT=godeep`, godeep is the default entry. Hold power, pick macOS, and set the startup disk back in System Settings → General → Startup Disk |
+| The watchdog resets into the same failure | godeep is the default entry (`DEFAULT=godeep`). Hold power, pick macOS, and set the startup disk back in System Settings → General → Startup Disk |
 
 GoBoot turns the watchdog off at start, as m1n1 does, so a hang stays on screen until you hold the power button.
 

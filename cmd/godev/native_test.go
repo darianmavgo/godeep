@@ -80,6 +80,9 @@ func TestWantGoBoot(t *testing.T) {
 }
 
 func TestGobootCommand(t *testing.T) {
+	if targets["boot"] != nil {
+		t.Fatal("make boot was removed")
+	}
 	makeRun := func(goals []string) *Run {
 		return &Run{goals: goals, vars: &Vars{args: map[string]string{}, saved: map[string]string{}}}
 	}
