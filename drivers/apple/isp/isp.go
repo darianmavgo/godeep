@@ -10,8 +10,11 @@
 // The command processor (print enable, PMU base, DSID, start) and capture
 // are not ported yet: lsdev isp0 says so.
 //
-// Not tested against the real ISP yet (needs a native boot; the 12-04 boot
-// ran the earlier, wrong RTKit driver against coproc+0x8000).
+// The 2026-12-15 native boot reached stage 1: the core was in WFI, CONTROL
+// 0x10 released it, and GPIO_7 stayed 0 instead of 0x8042006. The next tries
+// saw status 0x28 because CONTROL 0 does not park that core. GoBoot reads
+// RVBAR before it power-gates the block and this driver writes that vector
+// back before reset. Not confirmed on a native boot after that change.
 package isp
 
 import (
@@ -44,6 +47,7 @@ const (
 	COPROC_FABRIC_1   = 0x798
 	COPROC_FABRIC_2   = 0x7f8
 	COPROC_FABRIC_3   = 0x858
+	COPROC_RVBAR      = 0x1050000 // reset vector, 64-bit (m1n1 ISP_ASC_RVBAR)
 	COPROC_EDPRCR     = 0x1010310
 	COPROC_CONTROL    = 0x1400044
 	COPROC_STATUS     = 0x1400048
@@ -90,6 +94,10 @@ type Config struct {
 	VMSize                    uint64        // apple,dart-vm-size
 	PlatformID                uint32        // apple,platform-id
 	Power                     []pmgr.Domain
+	RVBAR                     uint64 // apple,isp-rvbar: iBoot's vector, captured before GoBoot's power gate
+	HasRVBAR                  bool   // the property was present (a zero vector is real; absence is an older GoBoot)
+	HandoffStatus             uint32 // apple,isp-asc-status at that same moment
+	HasHandoffStatus          bool
 }
 
 // ConfigFromFDT resolves an apple,t6000-isp node.
@@ -138,7 +146,26 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Power = doms
+	if v := n.U32s("apple,isp-rvbar"); len(v) == 2 {
+		c.RVBAR = uint64(v[0])<<32 | uint64(v[1])
+		c.HasRVBAR = true
+	}
+	if v := n.U32s("apple,isp-asc-status"); len(v) == 1 {
+		c.HandoffStatus = v[0]
+		c.HasHandoffStatus = true
+	}
 	return c, nil
+}
+
+// restoreRVBAR is the reset vector to write before the core is reset.
+// saved is iBoot's vector, read before GoBoot power-gates the block.
+// live is the register now. A saved zero is not a vector to restore:
+// either iBoot's was zero, or GoBoot did not capture one.
+func restoreRVBAR(saved, live uint64) (uint64, bool) {
+	if saved == 0 || saved == live {
+		return live, false
+	}
+	return saved, true
 }
 
 // heapTop is the end of the "heap" memory region's bus range (isp-drv.c
@@ -236,35 +263,86 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err := dt.MapRegions(c.Fixed); err != nil { // the firmware's code and heap, where iBoot put them
 			return fmt.Errorf("isp: %w", err)
 		}
-		var dartRegs mmio.Regs
+		var dartRegs []mmio.Regs
 		for _, x := range c.DARTs {
 			r := regs(x.Base)
 			if err := dart.Attach(r, x.Stream, dt); err != nil {
 				return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
 			}
-			if dartRegs == nil {
-				dartRegs = r
-			}
+			dartRegs = append(dartRegs, r)
 		}
-		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova)}
+		var one mmio.Regs
+		if len(dartRegs) > 0 {
+			one = dartRegs[0]
+		}
+		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, darts: dartRegs}
 		chans, err := b.boot(ctx)
 		if err != nil {
 			b.coproc.Write32(COPROC_CONTROL, 0) // stop the core again
 			return err
 		}
 		defer b.coproc.Write32(COPROC_CONTROL, 0)
-		d.Ready(&Camera{chans: chans, dartRegs: dartRegs})
+		d.Ready(&Camera{chans: chans, dartRegs: one})
 		<-ctx.Done()
 		return nil
 	}}
 }
 
 type booter struct {
-	c                  Config
-	coproc, mbox, gpio mmio.Regs
-	alloc              *dma.Allocator
-	ipc, data, extra   *dma.Buffer
-	nchans             int
+	c                Config
+	coproc           mmio.Regs64
+	mbox, gpio       mmio.Regs
+	alloc            *dma.Allocator
+	ipc, data, extra *dma.Buffer
+	darts            []mmio.Regs
+	logf             func(string, ...any)
+	nchans           int
+}
+
+func (b *booter) log(format string, args ...any) {
+	if b.logf != nil {
+		b.logf(format, args...)
+	}
+}
+
+// applyRVBAR writes iBoot's reset vector back when the power gate cleared it.
+func (b *booter) applyRVBAR() {
+	live := b.coproc.Read64(COPROC_RVBAR)
+	next, ok := restoreRVBAR(b.c.RVBAR, live)
+	if !ok {
+		return
+	}
+	b.coproc.Write64(COPROC_RVBAR, next)
+	b.log("rvbar %#x -> %#x", live, next)
+}
+
+// state is the line a failed stage 1 leaves in the kernel log: status, both
+// vectors, how many fixed regions were mapped, and any DART fault.
+func (b *booter) state() string {
+	saved := "none"
+	if b.c.HasRVBAR {
+		saved = fmt.Sprintf("%#x", b.c.RVBAR)
+	}
+	hand := "none"
+	if b.c.HasHandoffStatus {
+		hand = fmt.Sprintf("%#x", b.c.HandoffStatus)
+	}
+	return fmt.Sprintf("status %#x rvbar live %#x saved %s handoff %s regions %d heap %#x %s",
+		b.coproc.Read32(COPROC_STATUS), b.coproc.Read64(COPROC_RVBAR), saved, hand,
+		len(b.c.Fixed), b.c.HeapTop, b.faults())
+}
+
+func (b *booter) faults() string {
+	var parts []string
+	for i, r := range b.darts {
+		if f := dart.Fault(r); f != "" {
+			parts = append(parts, fmt.Sprintf("dart%d %s", i, f))
+		}
+	}
+	if len(parts) == 0 {
+		return "dart ok"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // wait polls r at off every millisecond until it reads want, for up to a
@@ -311,8 +389,17 @@ func (b *booter) boot(ctx context.Context) ([]Channel, error) {
 }
 
 // resetCoproc parks the ISP's core (isp_reset_coproc).
+//
+// A failed stage 1 writes CONTROL 0 and leaves status 0x28, which is not
+// WFI, so the next try's warm-reset request never lands. Stop the core and
+// drop EDPRCR first, then request the warm reset again.
 func (b *booter) resetCoproc(ctx context.Context) error {
 	r := b.coproc
+	r.Write32(COPROC_CONTROL, 0)
+	r.Write32(COPROC_EDPRCR, 0)
+	if err := sleep(ctx, time.Millisecond); err != nil {
+		return err
+	}
 	r.Write32(COPROC_EDPRCR, 0x2)
 	for _, off := range []uint64{COPROC_FABRIC_0, COPROC_FABRIC_1, COPROC_FABRIC_2, COPROC_FABRIC_3} {
 		r.Write32(off, 0xff00ff)
@@ -353,16 +440,27 @@ func sleep(ctx context.Context, d time.Duration) error {
 // stage1 starts the core and waits for its first magic number.
 func (b *booter) stage1(ctx context.Context) error {
 	b.gpio.Write32(GPIO_CLOCK_EN, 1)
+	// The warm reset fetches from RVBAR, so the vector has to be back
+	// before resetCoproc, and again after it in case the reset clears it.
+	b.applyRVBAR()
 	if err := b.resetCoproc(ctx); err != nil {
-		return err
+		return fmt.Errorf("%w (%s)", err, b.state())
 	}
+	b.applyRVBAR()
 	for i := uint64(0); i < 8; i++ {
 		b.gpio.Write32(GPIO_0+4*i, 0)
 	}
 	b.mbox.Write32(MBOX_IRQ_ENABLE, 0)
+	for _, r := range b.c.Fixed {
+		b.log("fixed phys %#x bus %#x size %#x", r.Phys, r.Bus, r.Size)
+	}
+	b.log("%s", b.state())
 	b.coproc.Write32(COPROC_CONTROL, 0)
 	b.coproc.Write32(COPROC_CONTROL, 0x10)
-	return wait(ctx, b.gpio, GPIO_7, magicReady, "first magic number")
+	if err := wait(ctx, b.gpio, GPIO_7, magicReady, "first magic number"); err != nil {
+		return fmt.Errorf("%w (%s)", err, b.state())
+	}
+	return nil
 }
 
 // stage2 hands the firmware its boot arguments.

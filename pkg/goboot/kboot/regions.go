@@ -140,11 +140,16 @@ type SIOFacts struct {
 }
 
 // ISPFacts holds the ISP firmware segments and heap allocation.
+// RVBAR and ASCStatus are the coprocessor's reset vector and status,
+// read while its internal power domain is on and before that domain is
+// power-gated. The gate clears the vector; the kernel writes RVBAR back.
 type ISPFacts struct {
-	Segments []Segment
-	HeapPhys uint64
-	HeapIOVA uint64
-	HeapSize uint64
+	Segments  []Segment
+	HeapPhys  uint64
+	HeapIOVA  uint64
+	HeapSize  uint64
+	RVBAR     uint64
+	ASCStatus uint32
 }
 
 // CarveoutRegion is one named entry from /chosen/carveout-memory-map or /vram.
@@ -444,7 +449,11 @@ func setISP(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 		return err
 	}
 	appendIOMMUAddr(mn, devPH, f.ISP.HeapIOVA, f.ISP.HeapSize)
-	note("isp: %d fw segments, heap %#x+%#x (iova %#x)", len(f.ISP.Segments), f.ISP.HeapPhys, f.ISP.HeapSize, f.ISP.HeapIOVA)
+	// apple,isp-rvbar is the vector captured before the power gate, including
+	// zero (iBoot's vector was 0). Absent means this GoBoot didn't read it.
+	n.Props["apple,isp-rvbar"] = u64be(f.ISP.RVBAR)
+	n.Props["apple,isp-asc-status"] = u32be(f.ISP.ASCStatus)
+	note("isp: %d fw segments, heap %#x+%#x (iova %#x), rvbar %#x status %#x", len(f.ISP.Segments), f.ISP.HeapPhys, f.ISP.HeapSize, f.ISP.HeapIOVA, f.ISP.RVBAR, f.ISP.ASCStatus)
 	return nil
 }
 
