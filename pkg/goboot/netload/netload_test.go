@@ -11,7 +11,7 @@ import (
 	"godeep/pkg/goboot/netslot"
 )
 
-func fakeImage(t *testing.T) []byte {
+func testARM64Image(t *testing.T) []byte {
 	t.Helper()
 	img := make([]byte, 128)
 	copy(img[0x38:], "ARM\x64")
@@ -101,7 +101,7 @@ func TestLoopbackPushSelect(t *testing.T) {
 	if err != nil || msg == "" {
 		t.Fatal(msg, err)
 	}
-	img := fakeImage(t)
+	img := testARM64Image(t)
 	// First put into slot 1 and select it.
 	res, err := cl.Put(img, PushOptions{
 		Slot: netslot.Slot1, Select: true, Built: time.Now(), From: "test",
