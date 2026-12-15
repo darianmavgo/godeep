@@ -52,7 +52,7 @@ make boot                       # reboot into the godeep already installed (macO
 
 **GoBoot** ([`cmd/goboot/README.md`](../../cmd/goboot/README.md)) is m1n1 ported to Go, with the same payload format and `AURALOAD` header. `godeep goboot rebase` swaps it in for m1n1 in any slot's loader, keeping the payloads. All 8 phases are built as far as they can be without the Mac; it is not installed. Try it as stage 2 first (README, step A).
 
-**GoBoot network load:** two GoDeep boot partitions for destation pushes over TCP (port 5650), without USB-C serial: slot **1** = `BOOTGODEEP1:godeep/Image.gz`, slot **2** = `BOOTGODEEP2:godeep/Image.gz`, active pointer `BOOTGODEEP1:godeep/active`. Destation: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` (default = inactive slot) or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before this works on the Mac (see cmd/goboot README "Network load").
+**GoBoot network load:** two GoDeep boot partitions for destation pushes over TCP (port 5650), without USB-C serial: slot **1** = `BOOTGODEEP1:godeep/Image.gz`, slot **2** = `BOOTGODEEP2:godeep/Image.gz`, active pointer `BOOTGODEEP1:godeep/active`. Destation: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` (default = inactive slot) or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. GoBoot reuses SMC/PCIe/brcmfmac/netstack (`pkg/goboot/netbringup`); put `BOOTGODEEP1:godeep/wifi.conf` and build GoBoot after `make wififw`. Host-tested plan/FDT/credentials; live join+DHCP needs a GoBoot boot on the Mac (see cmd/goboot README "Network load").
 
 ## The dev station
 
