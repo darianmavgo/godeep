@@ -11,6 +11,7 @@ import (
 	"godeep/pkg/goboot/adtx"
 	"godeep/pkg/goboot/chainload"
 	"godeep/pkg/goboot/menu"
+	"godeep/pkg/goboot/netslot"
 	"godeep/pkg/goboot/payload"
 )
 
@@ -131,8 +132,23 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	targetDTB := spec.DTB
 	targetInitrd := spec.Initrd
 
+	active, hasActive := activeNetSlot(d)
+	var activePart string
+	if hasActive {
+		var ok bool
+		activePart, ok = findSlotPart(d, active)
+		if !ok {
+			say("boot: active slot %s partition %s not found\n", active, netslot.Label(active))
+			hasActive = false
+		} else if _, err := d.ReadFile(activePart, netslot.ImageRel); err != nil {
+			say("boot: active slot %s missing %s (%v)\n", active, netslot.ImageRel, err)
+			hasActive = false
+		}
+	}
+
 	// If goboot/goboot.conf exists on the boot partition, show the interactive
 	// boot menu (and append any freedesktop BLS entries found on the SSD).
+	menuShown := false
 	if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
 		cfg, perr := menu.Parse(rawCfg)
 		if perr != nil {
@@ -148,6 +164,30 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 					seenID[bls.ID] = true
 				}
 			}
+			// Offer both GoDeep boot slots when their Image.gz exists.
+			for _, slot := range netslot.All() {
+				id := "godeep-slot-" + string(slot)
+				if seenID[id] {
+					continue
+				}
+				part, ok := findSlotPart(d, slot)
+				if !ok {
+					continue
+				}
+				if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
+					continue
+				}
+				cfg.Entries = append(cfg.Entries, menu.Entry{
+					ID:     id,
+					Title:  netslot.Title(slot),
+					Part:   part,
+					Kernel: netslot.ImageRel,
+				})
+				seenID[id] = true
+			}
+			if hasActive {
+				cfg.Default = "godeep-slot-" + string(active)
+			}
 			if len(cfg.Entries) > 0 {
 				sel := runBootMenu(cfg)
 				say("menu: booting %q (%s on %s)\n", sel.Title, sel.Kernel, sel.Part)
@@ -158,8 +198,17 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 				if sel.Args != "" {
 					chosen = setChosenVar(chosen, "chosen.bootargs", sel.Args)
 				}
+				menuShown = true
 			}
 		}
+	}
+	// No menu: boot the active GoDeep slot when present.
+	if !menuShown && hasActive {
+		say("boot: active GoDeep slot %s on %s (%s)\n", active, netslot.Label(active), netslot.ImageRel)
+		targetPart = activePart
+		targetKernel = netslot.ImageRel
+		targetDTB = ""
+		targetInitrd = ""
 	}
 
 	k, err := d.ReadFile(targetPart, targetKernel)

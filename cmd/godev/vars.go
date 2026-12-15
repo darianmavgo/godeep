@@ -45,6 +45,7 @@ var varTable = []Var{
 	{"GOOUTSIDE_ADDR", "the gooutside service's address", lit("10.211.55.4:5640")},
 	{"GOOUTSIDE_SUB", "gooutside subcommand", lit("exec")},
 	{"TARGET", "push: usb or HOST:PORT", lit("usb")},
+	{"ADDR", "goboot-push: GoBoot netload host:port (e.g. 100.x.y.z:5650)", nil},
 	{"NOREBOOT", "push/boot: 1 leaves the Mac running", nil},
 	{"NOW", "boot: restart at once, no 5 s countdown", nil},
 	// the Mac
@@ -55,7 +56,7 @@ var varTable = []Var{
 	{"STABLE", "native: install in the stable slot", nil},
 	{"GOBOOT", "native/install: always 1 (GoBoot is the sole native loader; m1n1 install path removed)", lit("1")},
 	{"DEFAULT", "native/slot: godeep or omarchy as the default boot", nil},
-	{"SLOT", "slot: stable or latest", nil},
+	{"SLOT", "slot: stable|latest|1|2 (goboot-push: 1|2 = BOOTGODEEP1|2; empty = inactive)", nil},
 	{"BOOTARGS", "kernel command line words (godeep.native, godeep.smp, â€¦)", nil},
 	{"GODEEPDATA_MNT", "where GODEEPDATA is mounted on this host", lit("/Volumes/GODEEPDATA")},
 	{"PRIVATE_DIR", "private credentials directory (secrets.env and ai/ CLI auth files; default: ../godeep-private)", func(r *Run) string { return filepath.Join(filepath.Dir(r.root), "godeep-private") }},

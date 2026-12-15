@@ -19,11 +19,13 @@
 #                                        godeep logo, assets/logo/godeep.icns;
 #                                        install and finish do it too)
 #   tools/godeep-partition.sh status     show where things stand (read-only)
+#   tools/godeep-partition.sh slot2      create BOOTGODEEP2 (2nd GoDeep boot slot,
+#                                        ~same size as BOOTGODEEP1); dry-run safe
 #   tools/godeep-partition.sh undo       remove godeep and give the space back
 #   --dry-run                            show every command, change nothing
 #   GODEEP_GB=20 tools/godeep-partition.sh   use 20 GB instead of 12
 #
-# What it does is documented step by step in docs/mac/TargetMyMac.md §6.
+# What it does is documented step by step in docs/mac/PartitioningMac.md.
 # Every change asks for confirmation; nothing touches Omarchy or recoveryOS.
 
 set -euo pipefail
@@ -40,9 +42,9 @@ for a in "$@"; do
 	--yes | -y) YES=1 ;;
 	--uboot) DIRECT=0 ;;
 	--no-autoboot) DIRECT=0; AUTOBOOT=0 ;;
-	setup | status | undo | install | icon) CMD="$a" ;;
+	setup | status | undo | install | icon | slot2) CMD="$a" ;;
 	finish | data) CMD=finish ;;
-	-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,28p' "$0"; exit 0 ;;
 	*) echo "unknown argument: $a (try --help)"; exit 2 ;;
 	esac
 done
@@ -92,6 +94,16 @@ layout() { diskutil list "$DISK"; }
 has() { layout | grep -q "$1"; }
 # godeep's boot partition: BOOTGODEEP1 since 2026-12-03, "EFI - GODEE…" as the Asahi installer names it
 godeep_esp() { layout | awk 'toupper($0) ~ /EFI - GODEE|BOOTGODEEP1/ { print $NF }'; }
+godeep_esp2() { layout | awk 'toupper($0) ~ /BOOTGODEEP2/ { print $NF }'; }
+esp_size_bytes() { # size of BOOTGODEEP1 in bytes (fallback 500 MiB)
+	local esp=$1 b
+	b=$(diskutil info -plist "$esp" 2>/dev/null | plist TotalSize || true)
+	if [ -n "$b" ] && [ "$b" -gt 0 ] 2>/dev/null; then
+		printf '%d' "$b"
+	else
+		printf '%d' $((500 * 1024 * 1024))
+	fi
+}
 godeep_container() { # container whose volume is named "godeep"
 	diskutil apfs list | awk '
 		/APFS Container Reference:/ { c = $NF }
@@ -119,6 +131,9 @@ show_status() {
 	c=$(godeep_container || true); esp=$(godeep_esp || true)
 	if [ -n "$c" ]; then ok "godeep boot entry: stub container $c, ESP ${esp:-?}"; else say "  godeep boot entry:    not installed"; fi
 	if has GODEEPDATA; then ok "GODEEPDATA partition present"; else say "  GODEEPDATA:           not created"; fi
+	local esp2
+	esp2=$(godeep_esp2 || true)
+	if [ -n "$esp2" ]; then ok "BOOTGODEEP2 (GoDeep boot slot 2): $esp2"; else say "  BOOTGODEEP2:          not created (slot2)"; fi
 	local f; f=$(free_bytes)
 	if [ "$f" -gt 0 ]; then say "  free space on disk:   $(gb "$f")"; fi
 }
@@ -361,10 +376,88 @@ finish() {
 		fi
 	fi
 
+	# Optional second GoDeep boot slot (same size as BOOTGODEEP1). Not created
+	# automatically: free space after GODEEPDATA is usually gone. Use `slot2`.
+	if [ -z "$(godeep_esp2 || true)" ]; then
+		say "  BOOTGODEEP2 (slot 2): not present — run: tools/godeep-partition.sh slot2"
+	fi
+
 	install_image "$esp"
 	volume_icon
 	show_status
 	boot_help "$esp"
+}
+
+# ---------- slot2: second GoDeep boot partition (BOOTGODEEP2) ----------
+#
+# Layout goal (between macOS and Omarchy):
+#   … | godeep stub APFS | BOOTGODEEP1 (~500 MB ESP) | BOOTGODEEP2 (~same) | GODEEPDATA | Omarchy …
+#
+# Naming note: before this slot existed, GODEEPDATA's GPT *name* was sometimes
+# "bootgodeep2" while its FAT label stayed GODEEPDATA. The new boot slot uses
+# FAT label BOOTGODEEP2 and GPT name bootgodeep2. Code finds GODEEPDATA by FAT
+# label; if you still have the old GPT name on GODEEPDATA, rename it to
+# "godeepdata" on Omarchy (sgdisk -c) so it does not collide — see
+# docs/mac/PartitioningMac.md §6.6a.
+#
+# This command never touches Omarchy or macOS containers. It prefers free
+# space; shrinking GODEEPDATA is offered only with an explicit confirm.
+
+slot2() {
+	local esp esp2 sz mb f data_id
+	esp=$(godeep_esp || true)
+	[ -n "$esp" ] || die "no BOOTGODEEP1 yet: run tools/godeep-partition.sh setup/finish first"
+	esp2=$(godeep_esp2 || true)
+	if [ -n "$esp2" ]; then
+		ok "BOOTGODEEP2 already exists: $esp2"
+		show_status
+		return 0
+	fi
+	sz=$(esp_size_bytes "$esp")
+	mb=$(( (sz + 1024*1024 - 1) / (1024*1024) ))
+	[ "$mb" -lt 100 ] && mb=500
+	step "Create BOOTGODEEP2 (GoDeep boot slot 2, ${mb} MB to match BOOTGODEEP1)"
+	say "  BOOTGODEEP1: $esp ($(gb "$sz"))"
+	say "  New partition: FAT32 label BOOTGODEEP2, GPT name bootgodeep2, type EFI/FAT"
+	say "  Position: in the godeep gap between macOS and Omarchy (after BOOTGODEEP1)"
+	f=$(free_bytes)
+	data_id=$(layout | awk '/GODEEPDATA/ { print $NF; exit }')
+	if [ "$f" -ge "$sz" ]; then
+		say "  free space available: $(gb "$f")"
+		confirm "Create BOOTGODEEP2 (${mb} MB FAT32) from free space after $esp?"
+		# diskutil sizes: e.g. 500M. addPartition relative to $esp grows after it
+		# when free space follows; if GODEEPDATA already fills the gap, this fails
+		# and the shrink path below applies.
+		run sudo diskutil addPartition "$esp" FAT32 BOOTGODEEP2 "${mb}M"
+	elif [ -n "$data_id" ]; then
+		warn "no free space ≥ $(gb "$sz"); BOOTGODEEP2 needs room taken back from GODEEPDATA"
+		say "  Plan: shrink GODEEPDATA by ${mb} MB, then create BOOTGODEEP2 in the freed gap."
+		say "  Back up GODEEPDATA first. This does not touch macOS or Omarchy."
+		confirm "Shrink GODEEPDATA and create BOOTGODEEP2 (${mb} MB)?"
+		# macOS: resizeVolume leaves free space after the volume on the same disk.
+		local cur newb
+		cur=$(diskutil info -plist "$data_id" | plist TotalSize || true)
+		[ -n "$cur" ] || die "can't read GODEEPDATA size"
+		newb=$((cur - sz))
+		[ "$newb" -gt $((2 * 1024 * 1024 * 1024)) ] || die "GODEEPDATA would shrink below 2 GB; free space another way"
+		run sudo diskutil resizeVolume "$data_id" "${newb}B"
+		# After shrink, free space sits after GODEEPDATA; add BOOTGODEEP2 after BOOTGODEEP1
+		# only works if free space is contiguous after $esp. If free space is after
+		# GODEEPDATA, create relative to GODEEPDATA then note the physical order.
+		run sudo diskutil addPartition "$esp" FAT32 BOOTGODEEP2 "${mb}M" || \
+			run sudo diskutil addPartition "$data_id" FAT32 BOOTGODEEP2 "${mb}M"
+	else
+		die "need free space or a GODEEPDATA volume to carve BOOTGODEEP2 from (see PartitioningMac.md §6.6a)"
+	fi
+	esp2=$(godeep_esp2 || true)
+	if [ -n "$esp2" ]; then
+		ok "BOOTGODEEP2 created: $esp2"
+		say "  Populate with: mount it and write godeep/Image.gz (or make goboot-push once GoBoot netload is up)"
+		say "  On Omarchy, set GPT name: sgdisk -c N:bootgodeep2 /dev/nvme0n1  (N = partition number)"
+	else
+		warn "BOOTGODEEP2 label not visible yet; check diskutil list and FAT label"
+	fi
+	show_status
 }
 
 # ---------- install: the Mac kernel image on godeep's boot partition ----------
@@ -519,16 +612,17 @@ boot_help() {
 # ---------- undo ----------
 
 undo() {
-	local c esp data_id
-	c=$(godeep_container || true); esp=$(godeep_esp || true)
+	local c esp esp2 data_id
+	c=$(godeep_container || true); esp=$(godeep_esp || true); esp2=$(godeep_esp2 || true)
 	data_id=$(layout | awk '/GODEEPDATA/ { print $NF }')
-	[ -n "$c$esp$data_id" ] || { ok "nothing of godeep's to remove"; exit 0; }
+	[ -n "$c$esp$esp2$data_id" ] || { ok "nothing of godeep's to remove"; exit 0; }
 	step "Remove godeep"
-	say "  godeep stub container: ${c:-none}   godeep ESP: ${esp:-none}   GODEEPDATA: ${data_id:-none}"
+	say "  stub: ${c:-none}  BOOTGODEEP1: ${esp:-none}  BOOTGODEEP2: ${esp2:-none}  GODEEPDATA: ${data_id:-none}"
 	[ -n "$c" ] && [ "$c" = "$(diskutil apfs list | awk '/APFS Container Reference:/ {c=$NF} /Name: +Omarchy \(/ {print c; exit}')" ] &&
 		die "refusing: $c is Omarchy's container"
 	confirm "Delete these godeep partitions and give the space back to Macintosh HD?"
 	[ -n "$c" ] && run sudo diskutil apfs deleteContainer "$c"
+	[ -n "$esp2" ] && run sudo diskutil eraseVolume free none "$esp2"
 	[ -n "$esp" ] && run sudo diskutil eraseVolume free none "$esp"
 	[ -n "$data_id" ] && run sudo diskutil eraseVolume free none "$data_id"
 	run sudo diskutil apfs resizeContainer "$CONTAINER" 0
@@ -538,6 +632,7 @@ undo() {
 case "$CMD" in
 setup) setup ;;
 finish) finish ;;
+slot2) slot2 ;;
 install)
 	esp=$(godeep_esp || true)
 	[ -n "$esp" ] || die "no godeep boot partition (BOOTGODEEP1 or EFI - GODEE…) yet: run tools/godeep-partition.sh first"

@@ -38,10 +38,21 @@ type disk struct {
 }
 
 func openDisk(pl *platform) (*disk, error) {
+	return openDiskOpt(pl, false)
+}
+
+// openDiskWritable opens the SSD with ANS writes enabled (fenced to
+// GODEEPDATA, BOOTGODEEP1 and BOOTGODEEP2) for netload slot stores.
+func openDiskWritable(pl *platform) (*disk, error) {
+	return openDiskOpt(pl, true)
+}
+
+func openDiskOpt(pl *platform, writes bool) (*disk, error) {
 	cfg, err := storage.ANSConfig(pl.tree, pl.pmgr)
 	if err != nil {
 		return nil, err
 	}
+	cfg.Writes = writes
 	ctx, cancel := context.WithCancel(context.Background())
 	mgr := dev.NewManager(proc.NewTable(), nil, goboot.DMA())
 	d := &disk{cancel: cancel}
@@ -113,6 +124,65 @@ func (d *disk) ReadFile(partID, path string) ([]byte, error) {
 		return nil, err
 	}
 	return fs.ReadFile(f, strings.TrimPrefix(path, "/"))
+}
+
+// openWritableFAT opens a FAT partition for writing (GODEEPDATA / BOOTGODEEP1
+// via the ANS write fence). ext4 is not written from GoBoot.
+func (d *disk) openWritableFAT(partID string) (*fat.FS, *block.Partition, *block.Reader, error) {
+	for _, p := range d.parts {
+		if !(strings.EqualFold(p.UUID, partID) || (p.Name != "" && strings.EqualFold(p.Name, partID))) {
+			continue
+		}
+		r := block.NewReader(context.Background(), p)
+		if !fat.Probe(r) {
+			return nil, nil, nil, fmt.Errorf("partition %s is not FAT", partID)
+		}
+		if !block.Writable(p) {
+			return nil, nil, nil, fmt.Errorf("partition %s is not writable from GoBoot", partID)
+		}
+		f, err := fat.NewWritable(r, r)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return f, p, r, nil
+	}
+	// Label fallback.
+	for _, p := range d.parts {
+		r := block.NewReader(context.Background(), p)
+		if !fat.Probe(r) {
+			continue
+		}
+		ro, err := fat.New(r)
+		if err != nil || !strings.EqualFold(ro.Label(), partID) {
+			continue
+		}
+		if !block.Writable(p) {
+			return nil, nil, nil, fmt.Errorf("partition %s is not writable from GoBoot", partID)
+		}
+		f, err := fat.NewWritable(r, r)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return f, p, r, nil
+	}
+	return nil, nil, nil, fmt.Errorf("no FAT partition %q", partID)
+}
+
+// WriteFile creates or replaces path on a writable FAT partition (parents made).
+func (d *disk) WriteFile(partID, path string, data []byte) error {
+	path = strings.TrimPrefix(path, "/")
+	f, _, r, err := d.openWritableFAT(partID)
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(path, "/")
+	for i := 1; i < len(parts); i++ {
+		_ = f.Mkdir(strings.Join(parts[:i], "/")) // may already exist
+	}
+	if err := f.WriteFile(path, data); err != nil {
+		return err
+	}
+	return r.Sync()
 }
 
 // DiscoverBLS scans FAT and ext2/3/4 partitions on the SSD for freedesktop
