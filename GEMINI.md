@@ -27,7 +27,7 @@ The same portable core builds for:
 - **Host Go**: `brew install go` (matches `go.mod`: Go 1.27.x)
 - **Bare-metal Go (`GOOS=godeep GOARCH=arm64`)**:
   ```sh
-  make goos-godeep-goarch-arm64   # source is in the repo (goos-godeep-goarch-arm64/)
+  make toolchain-godeep   # alias: make goos-godeep-goarch-arm64; source is in the repo (goos-godeep-goarch-arm64/)
   ```
 - **UEFI bootloader tools (Parallels)**: `brew install lld` (for `tools/efiboot`)
 - **Git hooks** (enforces append-only `docs/TargetMyMacProgress.log`):
@@ -42,15 +42,16 @@ Override defaults with `BOARD=virt|applem1`, `SSH_PORT=2222`, `DRY=1`.
 ```sh
 make test            # go vet ./... && go test ./... (host-buildable core)
 go test -race -count=50 ./<pkg>   # required stress check for new/modified kernel & driver code
-make macapp          # build & run ./bin/darwin-arm64/godeep-hosted (sshd on 127.0.0.1:2222; Ctrl-D exits)
+make hosted-run      # run the kernel as an ordinary program (alias: make macapp; sshd on 127.0.0.1:2222; Ctrl-D exits)
 make everywhere64    # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel          # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image           # build arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) via tools/mkimage
 make parallels       # the only Parallels boot: build + boot the GoDeep VM at its max, then a visual check (bin/parallels/look/latest/report.md)
-make hot             # auto-rebuild & reboot Parallels VM on .go/.s changes (starts tools/clipd)
+make parallels-hot   # auto-rebuild & reboot Parallels VM on .go/.s changes (alias: make hot; starts tools/clipd)
 make clipd           # run macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
 make ssh-parallels   # ssh into godeep running in Parallels
-make check             # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
+make check             # list the check-* targets
+make check-parallels   # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
 make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
 make native          # host tests + Mac image + install to Mac ESP (no prompts)
@@ -121,11 +122,11 @@ make clean           # remove bin/
    - Service interrupts via `<-line.C` followed by `line.Done()` (oneshot).
    - Use single 32-bit/64-bit atomic MMIO accesses (`mmio.Window` / `atomic.LoadUint32` / `StoreUint32`); never read-modify-write write-1-to-set/clear (W1S/W1C) registers.
    - Put FDT/ADT resolution helpers in the driver package, and pass results (or resolution errors) through `dev.Node.Config`.
-8. **No fake hardware**: Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
+8. **No fake hardware**: Never write, keep or use anything that stands in for hardware: register models (no `mmio.Fake`, it's deleted), device or firmware models, simulated coprocessors, mailboxes, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, physical memory, fake `/proc` or `/sys` trees, test-only roots, mocking libraries, or replays of recorded traffic standing in for the other side. Real environments are the test environments: **Parallels counts as real** (`make parallels`, `make check-parallels`), so does the Mac (`make native`) and the host OS. Code that no real environment can run yet is written without a stand-in, and its untested state is said plainly in its status doc (`docs/mac/NativeMac.md` for the Mac) and the progress table's notes (`godev progress set`): "not tested against real X; needs Y". Never call fake-backed results "tested". Pure logic (parsers, encoders, protocol arithmetic, algorithms on plain data) may have host tests, which still run 50× under the race detector. Enforced: `go run ./tools/nofakes` runs first in `make test` and in the pre-commit hook; a software-only double of godeep's own software goes in `tools/nofakes/allow.txt` with its reason, and only the user adds entries. The procedure for finding and removing fakes: skill `no-fakes`.
 9. **Testing**:
    - Run `make test` (`go run ./tools/nofakes`, `go vet ./...`, `go test ./...`).
    - Stress-test pure-logic and concurrency changes with `go test -race -count=50 ./<pkg>`; hardware-facing code is tested on Parallels or the Mac only.
-   - Verify bare-metal regressions with `make check` (Parallels, `tests/parallels`); on Omarchy `make check-omarchy`; after a native boot `make check-native`. Which tests run where: `docs/Testing.md`.
+   - Verify bare-metal regressions with `make check-parallels` (Parallels, `tests/parallels`); on Omarchy `make check-omarchy`; after a native boot `make check-native`. `make check` lists them. Which tests run where: `docs/Testing.md`.
 10. **Progress table**: record progress only with `godev progress set` (see "Progress table" below) and commit each dev cycle with `godev progress commit`. `docs/TargetMyMacProgress.log` is frozen history: never edit, rename, or delete it.
 11. **Parallels `prlctl` operations**: All Parallels Desktop `prlctl` operations (`list`, `set`, `start`, `stop`, `resume`, `capture`, device add/set/del, etc.) are explicitly allowed for configuring, booting, and testing the `GoDeep` VM (`make parallels`, `make check-parallels`). The sanitized VM configuration template lives at `tools/parallels/GoDeep.config.pvs`.
 

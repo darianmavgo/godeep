@@ -6,8 +6,8 @@
 #   make image                 arm64 Image for Parallels (BOARD=applem1: this Mac)
 #   make native                test, build and install on this Mac (DRY=1: dry run)
 #   make parallels             boot godeep in the GoDeep VM, then a visual check (LOOK=0 skips it)
-#   make check                 the Parallels test suite
-#   make macapp                godeep as an ordinary program here (sshd on 127.0.0.1:2222)
+#   make check                 list the check-* targets (the VM suite is make check-parallels)
+#   make hosted-run            godeep as an ordinary program here (sshd on 127.0.0.1:2222; alias: macapp)
 #   make ssh [CMD='ps']        ssh into godeep: the macapp, else the GoDeep VM
 #   make everywhere64          godeep-hosted for every 64-bit GOOS/GOARCH, plus both bare-metal images
 #   make test                  nofakes, go vet, go test

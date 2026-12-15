@@ -2,7 +2,7 @@
 // VM's serial console, ssh, Parallels (prlctl), and the parsing of the
 // in-guest selftest's report. docs/Testing.md: which tests run where.
 //
-//	tests/parallels  go test -tags parallels ./tests/parallels/   the GoDeep VM (make check)
+//	tests/parallels  go test -tags parallels ./tests/parallels/   the GoDeep VM (make check-parallels)
 //	tests/omarchy    go test -tags omarchy ./tests/omarchy/       Omarchy on this Mac (make check-omarchy)
 //	tests/native     go test -tags native ./tests/native/         a native godeep boot's report (make check-native)
 //

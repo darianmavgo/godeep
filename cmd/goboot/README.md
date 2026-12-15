@@ -51,7 +51,7 @@ make goboot-ref      # optional: m1n1 sources into bin/ref/ (gitignored) for por
 godeep goboot info bin/goboot/goboot.bin
 ```
 
-`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot install` writes that pair into the latest boot slot. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
+`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot install` writes that pair into the latest boot slot. The toolchain must exist first: `make toolchain-godeep` (alias: `make goos-godeep-goarch-arm64`), as for the kernel.
 
 `goboot info` checks and prints the header:
 

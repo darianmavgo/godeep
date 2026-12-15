@@ -2,7 +2,7 @@
 // (tools/omarchy, written to GODEEPDATA) into things godeep's drivers are
 // built and checked against (docs/mac/UseOmarchy.md):
 //
-//	linuxref all                  import, rtkit and coverage for new captures (make linuxref)
+//	linuxref all                  import, rtkit and coverage for new captures (make omarchy-ref)
 //	linuxref import [-from DIR]   copy new captures, sanitized, to testdata/linuxref/
 //	linuxref rtkit DIR...         split a capture's RTKit trace per coprocessor (DIR/rtkit/NAME.trace)
 //	linuxref coverage [DIR]       what Linux drives on this Mac vs godeep's drivers (docs/mac/LinuxCoverage.md)
@@ -113,7 +113,7 @@ func runCoverage(args []string) error {
 		dir = newestCapture(refDir)
 	}
 	if dir == "" {
-		return fmt.Errorf("no capture with bindings.tsv in %s yet (make linuxref after capture.sh)", refDir)
+		return fmt.Errorf("no capture with bindings.tsv in %s yet (make omarchy-ref after capture.sh)", refDir)
 	}
 	md, err := coverage(dir, ".")
 	if err != nil {

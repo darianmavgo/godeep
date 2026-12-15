@@ -13,7 +13,7 @@ make parallels-setup   # once: boot disk, serial socket, boot order on the VM (P
 make parallels         # build, copy to the boot disk, (re)start the VM
 nc -U bin/parallels/serial.sock   # serial console (the shell is on the VM window too)
 make ssh-parallels [CMD='"lsdev net0"']   # ssh to the VM's address (from Parallels' DHCP leases)
-make check             # boot, then every Parallels functionality test (same as make check-parallels)
+make check-parallels   # boot, then every Parallels functionality test (make check lists the check-* targets)
 ```
 
 Needs a Parallels license (trial is fine; `prlctl` needs Pro), `brew install
@@ -112,7 +112,7 @@ block in BAR0, `mmio.NarrowRegs`; one page-aligned block per queue,
 `vmmio.NewLegacyQueue`) under the same virtio-net driver as Parallels'
 virtio-mmio (`net.PCIDriver`; 10-byte header without VERSION_1). Polled
 (2 ms busy / 20 ms idle): INTx isn't routed. Tested by booting Parallels:
-DHCP, ifconfig and ssh in `make check` (the legacy device model it was
+DHCP, ifconfig and ssh in `make check-parallels` (the legacy device model it was
 host-tested against was deleted 2026-12-02: `docs/Testing.md`).
 
 Parallels' shared network: the VM gets 10.211.55.x from Parallels' DHCP

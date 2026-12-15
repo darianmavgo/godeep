@@ -17,7 +17,7 @@ Both functions sit behind `apple,t6000-pcie` (`drivers/pci/controller/pcie-apple
 3. Assigns BARs and enables memory and bus master. On this Mac both functions are 64-bit non-prefetchable: Wi-Fi BAR2 16MB at CPU `0x5c0000000`, Bluetooth BAR2 4MB at `0x5c1000000`, Wi-Fi BAR0 64KB at `0x5c1400000`, Bluetooth BAR0 32KB at `0x5c1410000`. Root-port memory window `0xc0000000`–`0xc14fffff`.
 4. Reads the device tree (or, on macOS, the ADT) for the board. This Mac is `apple,madagascar`, antenna SKU from m1n1, local MAC filled in by the bootloader.
 
-Firmware for both functions is ordinary files the OS loads. iBoot does not boot the radio. Asahi's firmware table lists WLAN ~1.4MB and BT ~470KB, stored on the OS filesystem, loaded and started by the OS. macOS ships the Wi-Fi files under `/usr/share/firmware/wifi/C-4387__s-C2/`. The same blobs are what `make wififw` copies, and what Asahi extracts for Linux (`brcmfmac4387c2-pcie*`, `brcmbt4387c2-apple,madagascar-u.*`).
+Firmware for both functions is ordinary files the OS loads. iBoot does not boot the radio. Asahi's firmware table lists WLAN ~1.4MB and BT ~470KB, stored on the OS filesystem, loaded and started by the OS. macOS ships the Wi-Fi files under `/usr/share/firmware/wifi/C-4387__s-C2/`. The same blobs are what `make firmware-wifi` copies, and what Asahi extracts for Linux (`brcmfmac4387c2-pcie*`, `brcmbt4387c2-apple,madagascar-u.*`).
 
 The 2026-12-02 Linux boot on this Mac loaded Wi-Fi firmware `BCM4387/7 wl0: May 27 2023 01:34:59 version 20.96.31.0.8.7.148 FWID 01-126f2c4c`, plus a TxCap blob and a platform calibration blob. `iw` then showed `wlan0` associated to `patrick-eero` on channel 149, 80 MHz. BlueZ showed `hci0` up, BR/EDR and LE.
 

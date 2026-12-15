@@ -10,7 +10,7 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
  macOS                          Omarchy                              macOS                         godeep
  make omarchy-kit  ──reboot──▶  setup.sh --boot-trace ─reboot─┐
                                 capture.sh boot ◀─────────────┘
-                                scenarios.sh        ──reboot──▶  make linuxref
+                                scenarios.sh        ──reboot──▶  make omarchy-ref
                                                                   (fixtures, coverage, traces)
                                                                   fix the driver, go test
                                                                   make native BOOTARGS=godeep.rtkittrace ──reboot──▶  selftest, rtkit -o
@@ -29,7 +29,7 @@ This guide turns it into godeep's reference, with no second computer: boot Omarc
    sudo sh /mnt/godeepdata/godeep-omarchy/scenarios.sh
    ```
    `scenarios.sh` asks before each step; some need a hand (close the lid, plug a USB device).
-4. **Reboot into macOS:** `make linuxref`. It imports every new capture into `testdata/linuxref/<date>-<tag>/` (sanitized), splits the RTKit traces per coprocessor into `rtkit/NAME.trace` (godeep's trace format), writes `rtkit/NAME.events` (rtkit.c's own log lines), and regenerates `docs/mac/LinuxCoverage.md`.
+4. **Reboot into macOS:** `make omarchy-ref`. It imports every new capture into `testdata/linuxref/<date>-<tag>/` (sanitized), splits the RTKit traces per coprocessor into `rtkit/NAME.trace` (godeep's trace format), writes `rtkit/NAME.events` (rtkit.c's own log lines), and regenerates `docs/mac/LinuxCoverage.md`.
 5. **Read what Linux did and fix the driver** to do the same. The traces are reference reading, not test fixtures: nothing replays them as a stand-in firmware (CLAUDE.md, "No fake hardware"); the only test is the real coprocessor, in step 6.
 6. **Boot godeep with the trace on:** `make native BOOTARGS=godeep.rtkittrace` (or `SAFE=1` too). Every RTKit mailbox message goes to the kernel log (`dmesg`, `godeep/log.txt` once the SSD works), as `smc: mbox +12ms > ep 0x00 0x…`. Save them: `rtkit -o GODEEPDATA:/godeep-smc.trace smc` (or to a USB stick labelled GODEEPDATA), or photograph `rtkit smc`.
 7. **Compare**, on macOS:
@@ -129,8 +129,8 @@ Linux's `pmgr` (power domains/clocks) and the Linux driver you just unbound may 
 
 ## Files
 
-- `tools/omarchy/`: `lib.sh` (shared), `setup.sh`, `capture.sh`, `trace.sh`, `scenarios.sh`. POSIX sh. First real run on Omarchy 2026-12-02 (kernel 7.2.11, Omarchy for Mac boots Limine with its command line derived from `/etc/default/grub`); the fixes it needed are in the progress log. Not yet run on Omarchy: a full boot trace (`--boot-trace` across a reboot reached the kernel on 2026-12-02, but `trace.sh` then erased it; fixed, not yet re-run: `setup.sh --undo`, `--boot-trace`, reboot, `capture.sh boot` before anything else), the fixed device-name probe in a full scenario run (checked live only, by hand), and the `suspend` scenario. `make linuxref` and `make test` have run on Omarchy (Go installed there 2026-12-02).
-- `tools/linuxref/`: `all` (what `make linuxref` runs), `import`, `rtkit`, `coverage`, `rtkitdiff`.
+- `tools/omarchy/`: `lib.sh` (shared), `setup.sh`, `capture.sh`, `trace.sh`, `scenarios.sh`. POSIX sh. First real run on Omarchy 2026-12-02 (kernel 7.2.11, Omarchy for Mac boots Limine with its command line derived from `/etc/default/grub`); the fixes it needed are in the progress log. Not yet run on Omarchy: a full boot trace (`--boot-trace` across a reboot reached the kernel on 2026-12-02, but `trace.sh` then erased it; fixed, not yet re-run: `setup.sh --undo`, `--boot-trace`, reboot, `capture.sh boot` before anything else), the fixed device-name probe in a full scenario run (checked live only, by hand), and the `suspend` scenario. `make omarchy-ref` and `make test` have run on Omarchy (Go installed there 2026-12-02).
+- `tools/linuxref/`: `all` (what `make omarchy-ref` runs), `import`, `rtkit`, `coverage`, `rtkitdiff`.
 - `drivers/apple/asc`: `Mailbox.SetTrace` (the full trace under `godeep.rtkittrace`); `kernel/rtkit`: `ParseTrace`, `MatchMessage` (the trace format and comparison `rtkitdiff` uses).
 - `kernel/dev`: `Manager.SetLog`, `Device.Logf`: drivers' trace lines, and every driver that fails or restarts, go to the kernel log.
 - Shell: `rtkit [-o VOLUME:PATH] [DEV]`.

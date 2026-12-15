@@ -77,7 +77,7 @@ var varTable = []Var{
 	{"PD_SHOW", "1: open Parallels Desktop after starting the VM", nil},
 	{"HOT", "launch: 0 builds and starts once instead of watching", lit("1")},
 	{"SCENARIO", "pdlook scenario (tools/pdlook/scenarios/NAME.look)", lit("desktop")},
-	{"LOOK", "0: skip the visual check after make parallels / make check", lit("1")},
+	{"LOOK", "0: skip the visual check after make parallels / make check-parallels", lit("1")},
 	{"APPROVE", "1: save pdlook frames as golden", nil},
 	{"REUSE", "check: 1 uses the running VM", nil},
 }

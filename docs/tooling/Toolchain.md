@@ -1,6 +1,6 @@
 # The toolchain on GODEEPDATA
 
-`make toolchain` writes what the go command in the kernel (`apps/gocmd`)
+`make toolchain-sync` (alias `make toolchain`) writes what the go command in the kernel (`apps/gocmd`)
 needs to build godeep itself onto GODEEPDATA, under `go/`:
 
 | Path | What |

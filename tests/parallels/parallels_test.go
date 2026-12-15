@@ -3,7 +3,7 @@
 // Package parallels tests godeep in the GoDeep VM on Parallels Desktop, a
 // real environment (docs/Testing.md). It runs on the macOS host:
 //
-//	go test -tags parallels -v ./tests/parallels/               boot the VM, run everything (make check)
+//	go test -tags parallels -v ./tests/parallels/               boot the VM, run everything (make check-parallels)
 //	go test -tags parallels -v ./tests/parallels/ -args -reuse  use the VM that's already running
 //	go test -tags parallels -run 'Selftest/TestSQLite' ./tests/parallels/ -args -reuse
 //

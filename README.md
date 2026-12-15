@@ -150,9 +150,9 @@ In a normal OS, a process is an address space plus threads. The kernel switches 
 
 It runs in two ways:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`):** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with SMP and no OS underneath:
-  - **arm64 on Parallels Desktop (`board/virt`, default)** — the Mac's cores minus two via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make hot`).
+  - **arm64 on Parallels Desktop (`board/virt`, default)** — the Mac's cores minus two via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make parallels-hot`).
   - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`).
-- **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make macapp`, `make test`).
+- **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make hosted-run`, `make test`).
 
 This README is a tutorial. Work through it top to bottom.
 
@@ -185,7 +185,7 @@ brew install go lld
 Build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain, whose source is in this repository under `goos-godeep-goarch-arm64/` (takes about a minute):
 
 ```sh
-make goos-godeep-goarch-arm64
+make toolchain-godeep
 ```
 
 Check the setup by running the tests, and enable the repo's pre-commit hook (which guards the frozen progress log and keeps `docs/Progress.md` in step with `docs/progress.db`):
@@ -205,7 +205,7 @@ Every package should print `ok` or `[no test files]`.
 ### Option A: hosted (instant, good for learning)
 
 ```sh
-make macapp
+make hosted-run
 ```
 
 ```
@@ -230,9 +230,9 @@ Other ways to run it:
 
 | Command | What it runs |
 |---|---|
-| `make hot` | `make parallels`, rebuilt and rebooted whenever a `.go`/`.s` file changes |
+| `make parallels-hot` | `make parallels`, rebuilt and rebooted whenever a `.go`/`.s` file changes (alias: `make hot`) |
 | `make parallels BOOTARGS=godeep.native` | boots like the Mac: one core until `enable smp`, the Mac's autorun, then the desktop |
-| `make check` | boots the VM and runs every Parallels check (`tests/parallels`, ssh, the desktop scenario) |
+| `make check-parallels` | boots the VM and runs every Parallels check (`tests/parallels`, ssh, the desktop scenario). `make check` lists the check-* targets |
 | `make native` | the Mac image (`bin/godeep-arm64/godeep-applem1.img`) installed on the Mac's own godeep boot entry (`docs/mac/PartitioningMac.md`, `docs/mac/NativeMac.md`) |
 
 To get out: type `halt` inside godeep (it stops every process and powers the VM off), or `prlctl stop GoDeep --kill` from a terminal.
@@ -515,7 +515,7 @@ Make a new program in four steps:
 
 1. Create `apps/<yourname>/<yourname>.go` with an `init()` that calls `prog.Register`.
 2. Add `_ "godeep/apps/<yourname>"` to the imports in `kernel/kernel.go`.
-3. Run `make macapp` and try it.
+3. Run `make hosted-run` and try it.
 4. Run `make parallels` to try it on bare metal.
 
 Ideas to practice with:
@@ -615,7 +615,7 @@ The repo root also holds `go.mod`, the `Makefile` (it only forwards to `cmd/gode
 | [`docs/`](#docs) | Design, status, and bring-up notes. Index: [`docs/README.md`](docs/README.md) |
 | [`drivers/`](#drivers) | Portable device drivers. A board registers the ones its machine has |
 | [`fs/`](#fs) | Filesystems as `io/fs.FS` |
-| `goos-godeep-goarch-arm64/` | The `GOOS=godeep` toolchain (Go 1.27.4 fork, merged in with its history; its `bin/` and `pkg/` are gitignored). `make goos-godeep-goarch-arm64` builds it |
+| `goos-godeep-goarch-arm64/` | The `GOOS=godeep` toolchain (Go 1.27.4 fork, merged in with its history; its `bin/` and `pkg/` are gitignored). `make toolchain-godeep` builds it (alias: `make goos-godeep-goarch-arm64`) |
 | [`kernel/`](#kernel) | Portable OS core. Board code stays in `board/` |
 | [`net/`](#net) | TCP/IP, Bluetooth, Tailscale, and the hosted network |
 | [`pkg/`](#pkg) | Libraries shared by the kernel, the programs, and the host tools |
@@ -799,13 +799,13 @@ Boot and the long-running services live in this package itself: autorun, configu
 
 | Directory | Purpose |
 |---|---|
-| `linuxref/` | Sanitized Linux traces, device trees, and driver dumps from Omarchy. `make linuxref` imports them and writes `docs/mac/LinuxCoverage.md` |
+| `linuxref/` | Sanitized Linux traces, device trees, and driver dumps from Omarchy. `make omarchy-ref` imports them and writes `docs/mac/LinuxCoverage.md` (alias: `make linuxref`) |
 
 ### `tests/`
 
 | Directory | Purpose |
 |---|---|
-| `parallels/` | Boots the GoDeep VM and checks it (`make check`) |
+| `parallels/` | Boots the GoDeep VM and checks it (`make check-parallels`) |
 | `omarchy/` | Checks run on Asahi Linux on this Mac (`make check-omarchy`) |
 | `native/` | Checks against a native boot's log (`make check-native`) |
 | `target/` | The guest `selftest` program and the helpers the three suites share |
@@ -833,7 +833,7 @@ Host-side programs and scripts. Platform-specific scripts are listed in each pla
 | `linuxref/` | Imports Omarchy captures into `testdata/linuxref` and diffs RTKit traces |
 | `logrecv/` | Receives logs, goroutine stacks, and MJPEG frames, and serves the debug dashboard |
 | `m1n1boot/` | Builds the `m1n1/boot.bin` that boots godeep, including the stable and latest slots |
-| `macapp/` | Pieces of the `GoDeep.app` bundle `make macapp` assembles |
+| `macapp/` | Pieces of the `GoDeep.app` bundle `make hosted-run` assembles |
 | `mkdisk/` | Builds GPT disk images for filesystem tests, and a Mac-layout image with `-mac` |
 | `mkimage/` | Converts the kernel ELF into an arm64 Linux Image |
 | `mkkeybindings/` | Writes `assets/keybindings.sqlite` |
@@ -848,7 +848,7 @@ Host-side programs and scripts. Platform-specific scripts are listed in each pla
 | `uictl/` | Drives the native UIs from the command line |
 | `wifinet/` | Saves a NetworkManager Wi-Fi network into `godeep.db` |
 
-Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `air-parallels.sh` (`make hot`), `progress-log.sh` (the hook's check that the frozen log is unedited), `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
+Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (this Mac's partitions and ESP), `air-parallels.sh` (`make parallels-hot`), `progress-log.sh` (the hook's check that the frozen log is unedited), `mktestfs.sh`, `wififw.sh`, and `lan-ssh.sh`.
 
 ### Repo metadata
 
@@ -862,21 +862,21 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 | Command | What it does |
 |---|---|
 | `make test` | `go vet -stdmethods=false ./...` + `go test ./...` on the host |
-| `make macapp` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/darwin-arm64/GoDeep.app` with the godeep icon |
+| `make hosted-run` | build and run godeep as a Mac/Linux process (with `sshd` on `:2222`); also builds `bin/darwin-arm64/GoDeep.app` with the godeep icon (alias: `make macapp`) |
 | `make logo` | regenerate every logo/icon from `godeep_logo.png` (`tools/mklogo` → `assets/logo/`, the desktop bar, the website, `logrecv`) |
 | `make everywhere64` | build the hosted `godeep` for every 64-bit GOOS/GOARCH Go supports (`bin/<os>-<arch>/`), plus both bare-metal images (`docs/tooling/BinBuilds.md`) |
 | `make kernel` | build `bin/godeep-arm64/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
 | `make parallels` | build, then boot the GoDeep VM in Parallels and take a visual check (`LOOK=0` skips it; `BOOTARGS=...` for kernel arguments) |
-| `make hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes |
-| `make check` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check-parallels` is the same command |
+| `make parallels-hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes (alias: `make hot`) |
+| `make check-parallels` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check` lists every check-* target |
 | `make native` | host tests + Mac image + install to the Mac's godeep ESP (`SAFE=1` safe mode, `DRY=1` to preview) |
 | `make install` | install the existing Mac image without re-running tests |
 | `make keys` | dev SSH keys, kept in `godeep.db` (`dev.ssh`) and written out to `bin/ssh/` and `apps/sshd/keys/` (gitignored) |
 | `make ssh` | SSH into godeep: the macapp build if it's running, else the Parallels VM (supports `CMD='...'`) |
 | `make clean` | delete `bin/` |
 
-Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make macapp`, then confirm on Parallels with `make check`.
+Development loop: write code, run `make test` (plus `go test -race -count=50 ./<pkg>`), try it with `make hosted-run`, then confirm on Parallels with `make check-parallels`.
 
 ---
 
@@ -884,7 +884,7 @@ Development loop: write code, run `make test` (plus `go test -race -count=50 ./<
 
 | Symptom | Fix |
 |---|---|
-| `make kernel`: `go: no such file` / wrong toolchain | The godeep toolchain isn't at `goos-godeep-goarch-arm64/bin/go`. Build it with `make goos-godeep-goarch-arm64` or pass `GODEEP_GO=...`. |
+| `make kernel`: `go: no such file` / wrong toolchain | The godeep toolchain isn't at `goos-godeep-goarch-arm64/bin/go`. Build it with `make toolchain-godeep` (alias: `make goos-godeep-goarch-arm64`) or pass `GODEEP_GO=...`. |
 | `make parallels` boots an old kernel | The VM was suspended: `prlctl start` resumes it. `make parallels` resumes then kills a suspended VM first; if you started it by hand, `prlctl stop GoDeep --kill`. |
 | A process won't die after `kill` | One of its goroutines ignores `ctx` (see section 6). `ps -g PID` shows where it's stuck. |
 | Debugging a crash during boot | The serial console (`nc -U bin/parallels/serial.sock`) and `bin/parallels/look/latest/report.md` from `make parallels`. On the Mac: `docs/mac/PartitioningMac.md` §6.8 (boot stages, fault screen) and `docs/mac/NativeMac.md`. |
@@ -924,7 +924,7 @@ Which tests run on which target: [`docs/Testing.md`](docs/Testing.md).
 - [`docs/mac/DevStation.md`](docs/mac/DevStation.md) — Dev station workflow (USB-C CDC-NCM GoOutside) and `stable`/`latest` boot slots
 - [`docs/mac/DriverDevLoop.md`](docs/mac/DriverDevLoop.md) — Driver dev loop notes (`gosmc`, `rtkitdiff`, trace blind spots)
 - [`docs/mac/UseOmarchy.md`](docs/mac/UseOmarchy.md) — Omarchy (Asahi Linux on this Mac) as reference: capturing traces, diffing RTKit, and swapping Linux drivers for Go userspace drivers
-- [`docs/mac/LinuxCoverage.md`](docs/mac/LinuxCoverage.md) — Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`)
+- [`docs/mac/LinuxCoverage.md`](docs/mac/LinuxCoverage.md) — Generated comparison of Linux vs. godeep drivers on this Mac (`make omarchy-ref`)
 - [`docs/mac/TargetMyMac.md`](docs/mac/TargetMyMac.md) — M1 Pro hardware inventory, Go driver coverage, driver foundation, and boot path
 - [`docs/mac/PartitioningMac.md`](docs/mac/PartitioningMac.md) — Runbook: godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages, fault screen
 - [`docs/Progress.md`](docs/Progress.md) — Progress by driver and capability: started, on Parallels, confirmed native (generated from `docs/progress.db`; `godev progress set`)
@@ -937,7 +937,7 @@ Which tests run on which target: [`docs/Testing.md`](docs/Testing.md).
 
 ### Parallels Desktop (VM) — `docs/parallels/`
 - [`docs/parallels/TargetParallels.md`](docs/parallels/TargetParallels.md) — **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps
-- [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
+- [`docs/parallels/Parallels.md`](docs/parallels/Parallels.md) — GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make parallels-hot`, `godeep.native`, virtio-gpu, clipboard bridge, and gotchas
 - [`board/virt/CLAUDE.md`](board/virt/CLAUDE.md) — `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints
 
 ### Building & tools — `docs/tooling/`

@@ -13,16 +13,19 @@ import (
 // air), each target with its .air*.toml. godev only fills in what differs
 // by host: the binary's name (.exe) and its arguments.
 func init() {
-	add("hot", "rebuild and reboot the Parallels VM whenever a .go/.s/.c/.h changes, under air (.air.toml; starts clipd)", func(r *Run, _ []string) error {
+	add("parallels-hot", "rebuild and reboot the Parallels VM whenever a .go/.s/.c/.h changes, under air (.air.toml; starts clipd)", func(r *Run, _ []string) error {
 		startClipd(r)
 		return r.Go(nil, "tool", "air", "-c", ".air.toml")
 	})
-	add("hot-gofar", "godeep gofar --gui on 127.0.0.1:8088 under air (.air.gofar.toml): rebuilt and restarted when apps/gofar or cmd/gofar changes", func(r *Run, _ []string) error {
+	alias("hot", "parallels-hot")
+	add("gofar-hot", "godeep gofar --gui on 127.0.0.1:8088 under air (.air.gofar.toml): rebuilt and restarted when apps/gofar or cmd/gofar changes", func(r *Run, _ []string) error {
 		return airGodeep(r, ".air.gofar.toml", "bin/air-gofar/godeep", "gofar", "--gui", "--no-open", "-addr", "127.0.0.1:8088")
 	})
-	add("hot-hosted", "godeep under air (.air.hosted.toml): rebuilt and restarted whenever a .go/.s changes", func(r *Run, _ []string) error {
+	alias("hot-gofar", "gofar-hot")
+	add("hosted-hot", "godeep under air (.air.hosted.toml): rebuilt and restarted whenever a .go/.s changes", func(r *Run, _ []string) error {
 		return airGodeep(r, ".air.hosted.toml", "bin/air-hosted/godeep")
 	})
+	alias("hot-hosted", "hosted-hot")
 	add("gooutside-hot", "godeep gooutside ($GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]) under air (.air.gooutside.toml): rerun when the client changes", func(r *Run, _ []string) error {
 		args := []string{"gooutside", r.V("GOOUTSIDE_ADDR"), r.V("GOOUTSIDE_SUB")}
 		if r.V("GOOUTSIDE_SUB") == "exec" {

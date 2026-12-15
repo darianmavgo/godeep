@@ -48,6 +48,7 @@ func init() {
 		}
 		return installNative(r, false)
 	})
+	alias("native-install", "install")
 	add("slots", "list the Mac's stable and latest boot slots (from Omarchy)", func(r *Run, _ []string) error {
 		return r.Quiet(nil, "sh", "tools/omarchy/native.sh", "-l")
 	})
@@ -75,9 +76,10 @@ func init() {
 		}
 		return r.Go(nil, args...)
 	})
-	add("wififw", "copy this Mac's Wi-Fi firmware from macOS into drivers/broadcom/brcmfmac/fw/", func(r *Run, _ []string) error {
+	add("firmware-wifi", "copy this Mac's Wi-Fi firmware from macOS into drivers/broadcom/brcmfmac/fw/", func(r *Run, _ []string) error {
 		return r.Cmd(nil, "tools/wififw.sh")
 	})
+	alias("wififw", "firmware-wifi")
 }
 
 // buildMacBootImage refreshes this Mac's firmware on Omarchy and builds

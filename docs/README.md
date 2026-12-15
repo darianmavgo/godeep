@@ -12,7 +12,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`mac/KeyboardSymbols.md`](mac/KeyboardSymbols.md) | The keyboard's symbols (⌘ ⌥ ⇧, F-row icons): their Unicode code points and which godeep fonts draw them |
 | [`mac/DriverDevLoop.md`](mac/DriverDevLoop.md) | Driver development loop notes (`gosmc`, `rtkitdiff`, trace blind spots) |
 | [`mac/UseOmarchy.md`](mac/UseOmarchy.md) | Omarchy (Asahi Linux on this Mac) as the reference: record what working drivers do, import it, diff godeep against it |
-| [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
+| [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make omarchy-ref`) |
 | [`mac/TargetMyMac.md`](mac/TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
 | [`mac/PartitioningMac.md`](mac/PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
 | [`Progress.md`](Progress.md) | Progress by driver and capability (started, Parallels, native), plus the macOS / Linux / Windows 11 comparison, generated from `progress.db`. **Never edit**: `godev progress set`, then `godev progress commit` |
@@ -29,7 +29,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`parallels/TargetParallels.md`](parallels/TargetParallels.md) | **Start here.** Parallels Desktop 27 ARM64 VM (`board/virt`) hardware inventory, Go driver coverage, status, and remaining gaps |
-| [`parallels/Parallels.md`](parallels/Parallels.md) | The GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make hot`, `godeep.native`, virtio-gpu, the clipboard bridge, and gotchas |
+| [`parallels/Parallels.md`](parallels/Parallels.md) | The GoDeep VM runbook: `tools/efiboot`, `make parallels`, `make parallels-hot`, `godeep.native`, virtio-gpu, the clipboard bridge, and gotchas |
 | [`board/virt/CLAUDE.md`](../board/virt/CLAUDE.md) | `board/virt` HVF, IRQ, SMP, WFI, and entry assembly constraints |
 
 ## Windows 11 (dev station) — `docs/windows/`
@@ -92,7 +92,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`apps/gofar/README.md`](../apps/gofar/README.md) | GoFar browser package notes |
 | [`apps/sshd/keys/README.md`](../apps/sshd/keys/README.md) | Embedded dev SSH key directory (`make keys`) |
 | [`drivers/broadcom/brcmfmac/README.md`](../drivers/broadcom/brcmfmac/README.md) | Broadcom BCM4387 Wi-Fi driver notes |
-| [`drivers/broadcom/brcmfmac/fw/README.md`](../drivers/broadcom/brcmfmac/fw/README.md) | Wi-Fi firmware staging directory (`make wififw`) |
+| [`drivers/broadcom/brcmfmac/fw/README.md`](../drivers/broadcom/brcmfmac/fw/README.md) | Wi-Fi firmware staging directory (`make firmware-wifi`) |
 | [`drivers/broadcom/btbcm/fw/README.md`](../drivers/broadcom/btbcm/fw/README.md) | Bluetooth firmware staging directory (`tools/omarchy/btfw.sh`) |
 | [`fs/testdata/README.md`](../fs/testdata/README.md) | Filesystem reference test images (`tools/mktestfs.sh`) |
 | [`.agents/skills/no-fakes/SKILL.md`](../.agents/skills/no-fakes/SKILL.md) / [`.claude/skills/no-fakes/SKILL.md`](../.claude/skills/no-fakes/SKILL.md) | No-fakes audit and ban procedure |

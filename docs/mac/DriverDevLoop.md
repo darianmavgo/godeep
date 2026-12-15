@@ -19,7 +19,7 @@ sh tools/omarchy/gosmc.sh                       # run 2: tests the IOReport echo
 #   if macsmc doesn't come back it reboots by itself, which is the reboot the next step needs
 reboot                                          # if gosmc didn't
 sudo sh tools/omarchy/capture.sh boot           # the first boot trace with Linux's side of every handshake
-make linuxref && make check-omarchy             # BootTrace now also checks for Linux's HELLO reply
+make omarchy-ref && make check-omarchy             # BootTrace now also checks for Linux's HELLO reply
 ```
 
 Then `go run ./tools/linuxref rtkitdiff -dev smc testdata/linuxref/<new>/rtkit/smc.boot.trace bin/omarchy/gosmc-<run 2>.log` compares both directions, with nothing skipped.

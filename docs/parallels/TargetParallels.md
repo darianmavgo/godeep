@@ -2,7 +2,7 @@
 
 Reference for the **GoDeep** Parallels Desktop 27 ARM64 VM: its virtual hardware inventory, which Go package drives each block, current status, and remaining gaps.
 
-For the boot mechanics (`tools/efiboot`, `mkdtb`), daily commands (`make parallels`, `make hot`, `make check`), `godeep.native` parity mode, virtio-gpu resize, and gotchas, see [`Parallels.md`](Parallels.md).
+For the boot mechanics (`tools/efiboot`, `mkdtb`), daily commands (`make parallels`, `make hot`, `make check-parallels`), `godeep.native` parity mode, virtio-gpu resize, and gotchas, see [`Parallels.md`](Parallels.md).
 
 ---
 
@@ -17,7 +17,7 @@ For the boot mechanics (`tools/efiboot`, `mkdtb`), daily commands (`make paralle
 
 ## 2. Hardware Inventory & Driver Coverage
 
-Status key: **✅** verified on Parallels (`make parallels` / `make check`), **◐** partial or probe-only, **—** not implemented.
+Status key: **✅** verified on Parallels (`make parallels` / `make check-parallels`), **◐** partial or probe-only, **—** not implemented.
 
 | Subsystem | Parallels VM Hardware | godeep Package | Status | Notes |
 |---|---|---|---|---|
@@ -57,7 +57,7 @@ Parallels is `godeep`'s **primary fast-iteration bare-metal environment** (`docs
 make parallels-setup               # one-time VM creation & boot disk setup
 make parallels                     # build + boot GoDeep VM + visual check (bin/parallels/look/latest/)
 make hot                           # auto-rebuild & reboot on .go/.s changes (starts tools/clipd)
-make check                         # full Parallels integration suite (tests/parallels/)
+make check-parallels                         # full Parallels integration suite (tests/parallels/)
 make ssh-parallels                 # interactive SSH into the running VM
 make parallels BOOTARGS=godeep.native  # rehearse Mac single-core/safe-mode boot flow
 ```

@@ -5,7 +5,7 @@ The M1 Pro's built-in Wi-Fi is a Broadcom BCM4387 (`14e4:4433`, board
 FullMAC port of Linux `brcmfmac`: the chip runs the 802.11 stack, and
 godeep sends it firmware, ioctls, and Ethernet frames.
 
-`make wififw` copies this Mac's firmware, NVRAM, CLM, and TxCap blobs from
+`make firmware-wifi` (alias `make wififw`) copies this Mac's firmware, NVRAM, CLM, and TxCap blobs from
 macOS into `fw/` (gitignored). The next image embeds them. A build without
 that step still compiles; `lsdev` then says there is no firmware.
 

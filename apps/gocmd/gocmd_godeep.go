@@ -147,7 +147,7 @@ func goMain(ctx context.Context, p *proc.Proc) (err error) {
 		mounted, undo := mountVolumes(ctx, ns)
 		defer undo()
 		args = volumeArgs(args, func(vol string) bool { return mounted[vol] })
-		// make toolchain's GOROOT on GODEEPDATA: the whole standard
+		// make toolchain-sync's GOROOT on GODEEPDATA: the whole standard
 		// library, for this command (GOROOT set by the caller wins).
 		if mounted["GODEEPDATA"] && os.Getenv("GOROOT") == "" {
 			if _, err := os.Stat(diskGOROOT + "/VERSION"); err == nil {
@@ -218,7 +218,7 @@ func toolRunner(ctx context.Context, p *proc.Proc) func(name, dir string, env, a
 	}
 }
 
-// diskGOROOT is where make toolchain puts GOROOT (GODEEPDATA:/go/root).
+// diskGOROOT is where make toolchain-sync puts GOROOT (GODEEPDATA:/go/root).
 const diskGOROOT = mountDir + "/GODEEPDATA/go/root"
 
 // mountVolumes mounts each of ns's volumes at /mnt/NAME in the Go runtime's

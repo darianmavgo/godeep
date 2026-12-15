@@ -10,13 +10,13 @@ import (
 	"strings"
 )
 
-// make btfw: this Mac's Bluetooth firmware (BCM4387) from macOS's
+// make firmware-bt: this Mac's Bluetooth firmware (BCM4387) from macOS's
 // /usr/share/firmware/bluetooth into drivers/broadcom/btbcm/fw/
 // (gitignored: Apple's firmware is never committed), under the names btbcm
 // looks for: brcmbt4387<stepping>-apple,<island>-<vendor>.{bin,ptb}. This
 // is what Asahi's installer does (asahi_firmware/bluetooth.py): the files
 // are copied unchanged, only renamed. The island, stepping and vendor come
-// from the Wi-Fi firmware's variant.txt (make wififw), the same module.
+// from the Wi-Fi firmware's variant.txt (make firmware-wifi), the same module.
 // On Omarchy, tools/omarchy/btfw.sh copies Asahi's own copies instead.
 
 const macBTFirmware = "/usr/share/firmware/bluetooth"
@@ -25,18 +25,19 @@ const macBTFirmware = "/usr/share/firmware/bluetooth"
 var btVendors = map[string]string{"u": "USI", "m": "MUR", "t": "TDK"}
 
 func init() {
-	add("btfw", "copy this Mac's Bluetooth firmware from macOS into drivers/broadcom/btbcm/fw/", func(r *Run, _ []string) error {
+	add("firmware-bt", "copy this Mac's Bluetooth firmware from macOS into drivers/broadcom/btbcm/fw/", func(r *Run, _ []string) error {
 		return copyMacBTFirmware(r.root)
 	})
+	alias("btfw", "firmware-bt")
 }
 
 func copyMacBTFirmware(root string) error {
 	if runtime.GOOS != "darwin" {
-		return errors.New("btfw: macOS only (on Omarchy: sh tools/omarchy/btfw.sh)")
+		return errors.New("firmware-bt: macOS only (on Omarchy: sh tools/omarchy/btfw.sh)")
 	}
 	v, err := os.ReadFile(filepath.Join(root, "drivers/broadcom/brcmfmac/fw/variant.txt"))
 	if err != nil {
-		return fmt.Errorf("btfw: no Wi-Fi variant.txt to say which module this is (make wififw first): %w", err)
+		return fmt.Errorf("firmware-bt: no Wi-Fi variant.txt to say which module this is (make firmware-wifi first): %w", err)
 	}
 	kv := map[string]string{}
 	for _, f := range strings.Fields(string(v)) {
