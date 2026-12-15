@@ -227,6 +227,24 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				return nil
 			}
 
+			// 3. A WASI program stored in godeep.db (table wasm_app), run by wazero.
+			if app, ok, err := wasmByName(ctx, baseEnv, name); err != nil {
+				fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
+				return interp.ExitStatus(1)
+			} else if ok {
+				if err := runWasm(ctx, baseEnv, parent, app, rest, stdin, hc.Stdout); err != nil {
+					if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+						return err
+					}
+					if isClosedPipeErr(err) {
+						return nil
+					}
+					fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
+					return interp.ExitStatus(exitStatus(err))
+				}
+				return nil
+			}
+
 			fmt.Fprintf(hc.Stderr, "%s: command not found\n", name)
 			return interp.ExitStatus(127)
 		}

@@ -27,6 +27,7 @@
 //	active keybind profile   keybind.active      keybind_active    key current: active profile and target scope
 //	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
 //	fonts (terminal fonts)   fonts table         fonts_usage       s.Fonts("omarchy-tokyo-night").Get/Put/List
+//	WASI programs (wazero)   wasm_app table      wasm_apps         s.WasmApp, s.PutWasmApp, s.DeleteWasmApp (apps/wasm runs them)
 //	UI documents (pkg/gdl)   ui_* tables         ui_tree           s.UIDoc, s.SaveUIDoc, s.SeedUIDoc (ui.go)
 //	target-organized views   -                   settings_by_target, target_settings
 //	(all of the above)       -                   namespaces        s.Namespaces
@@ -702,6 +703,18 @@ var migrations = []string{
 			updated, target
 		FROM settings_all
 		WHERE ns = 'keybind.active';`,
+	// wasm_app: a WASI program wazero runs (apps/wasm). The bytes stay in
+	// the table; wasm_apps is the view to read. The example hello is
+	// inserted by apps/wasm.Seed, not here, so a migration stays small.
+	`CREATE TABLE IF NOT EXISTS wasm_app (
+		name    TEXT PRIMARY KEY,
+		usage   TEXT NOT NULL DEFAULT '',
+		wasm    BLOB NOT NULL,
+		updated TEXT NOT NULL
+	) WITHOUT ROWID;
+	DROP VIEW IF EXISTS wasm_apps;
+	CREATE VIEW wasm_apps AS
+		SELECT name, usage, length(wasm) AS size, updated FROM wasm_app;`,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
