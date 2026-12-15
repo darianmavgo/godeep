@@ -248,7 +248,10 @@ func kbdlight(_ context.Context, env Env, _ *proc.Proc, args []string) error {
 	return nil
 }
 
-func reboot(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
+// rebootSaveWait is how long reboot waits for the log to reach its disk.
+const rebootSaveWait = 10 * time.Second
+
+func reboot(ctx context.Context, env Env, p *proc.Proc, _ []string) error {
 	if env.NoPower {
 		return errors.New("not permitted")
 	}
@@ -259,7 +262,19 @@ func reboot(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {
 				if env.Log != nil {
 					env.Log.Printf("reboot: via %s", s.Name)
 				}
-				env.SaveLog(ctx)
+				// A stuck disk must not stop the reset: give the save
+				// rebootSaveWait, then go.
+				saved := make(chan struct{})
+				p.Go(func(ctx context.Context) {
+					defer close(saved)
+					env.SaveLog(ctx)
+				})
+				t := time.NewTimer(rebootSaveWait)
+				select {
+				case <-saved:
+				case <-t.C:
+				}
+				t.Stop()
 			}
 			r.Reboot()
 			time.Sleep(time.Second)

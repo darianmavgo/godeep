@@ -240,6 +240,11 @@ func NewBoard() kernel.Board {
 			b.Info += "; SMP PROBE (" + smpProbeArg + "): probe smp, selftest SMP, then reboot"
 			blog("board: smp probe\n")
 		}
+		if chains, note := kernel.HWTestAutorun(fdt.Bootargs(root)); chains != nil { // kernel/hwtest.go
+			b.Autorun = chains
+			b.Info += "; " + note
+			blog("board: unattended test\n")
+		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root)
 		b.Info += "; " + irqInfo

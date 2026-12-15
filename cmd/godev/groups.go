@@ -23,7 +23,7 @@ var targetGroup = map[string]string{
 
 	"goboot": "mac", "goboot-menu": "mac", "goboot-push": "mac", "goboot-stage1": "mac",
 	"goboot-ref": "mac", "native": "mac", "deploy": "mac", "slots": "mac",
-	"slot": "mac", "promote": "mac", "push": "mac",
+	"slot": "mac", "promote": "mac", "push": "mac", "hwloop": "mac",
 
 	"efiboot": "parallels", "parallels-setup": "parallels", "parallels-data": "parallels",
 	"parallels": "parallels", "parallels-open": "parallels", "ssh-parallels": "parallels",

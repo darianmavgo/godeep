@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-163 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
+164 capabilities of 87 drivers and subsystems: 57 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -91,6 +91,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
+| unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a |  | godev hwloop boots godeep for named selftests only (godeep.hwtest), with a time limit and its own reboot, grades log.txt in Omarchy and resumes the Claude session. Host tests pass and the Mac image builds (make native DRY=1). Not run on the Mac yet: needs tools/omarchy/autounlock.sh on (sudo, not run yet either), then a first boot. Also fixed: make deploy took the empty /mnt/bootgodeep1 mount point for a mounted slot. |
 
 ## `drivers/apple/acio`
 

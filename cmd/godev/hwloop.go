@@ -1,0 +1,294 @@
+package godev
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+
+	"godeep/pkg/settings"
+	hwreport "godeep/tests/target"
+)
+
+// The unattended native test loop (docs/mac/HWLoop.md), run on Omarchy on
+// the Mac: boot godeep once with only some selftests (kernel/hwtest.go), let
+// it reboot into Omarchy, grade godeep/log.txt, and resume the Claude
+// session that asked for the boot with the result.
+//
+// State is in the host's godeep.db, this package's namespace: "hwloop" is
+// the loop, "hwloop/NAME" one device.
+
+const (
+	hwloopPkg      = "godeep/cmd/godev"
+	hwloopUnit     = "godeep-hwloop.service"
+	hwloopLog      = "/mnt/godeepdata/godeep/log.txt"
+	hwloopUnlock   = "/etc/mkinitcpio.conf.d/99-godeep-autounlock.conf"
+	hwloopMaxBoots = 30 // boots before a person must run `hwloop start` again
+	hwloopMaxFails = 3  // boots of one device with the same result
+)
+
+type hwloopState struct {
+	On      bool   // `start` was run, `stop` wasn't
+	Boots   int    // since `start`
+	Session string // the Claude session to resume
+
+	// The boot under way; ID "" when none is.
+	ID, Device, Tests, At string
+}
+
+type hwloopDevice struct {
+	Name, Tests string
+	Attempts    int
+	Same        int // boots in a row with Result
+	Status      string
+	Result, At  string
+}
+
+func init() {
+	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | stop | status | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
+}
+
+func hwloop(r *Run, args []string) error {
+	if runtime.GOOS != "linux" {
+		return errors.New("hwloop runs on Omarchy on the Mac")
+	}
+	if r.vars.store == nil {
+		return errors.New("hwloop: no godeep.db on this host")
+	}
+	l := &hwlooper{r: r,
+		state: settings.ForPackage[hwloopState](r.vars.store, hwloopPkg),
+		devs:  settings.ForPackage[hwloopDevice](r.vars.store, hwloopPkg)}
+	var err error
+	if l.s, _, err = l.state.Get(r.ctx, "hwloop"); err != nil {
+		return err
+	}
+	cmd := "status"
+	if len(args) > 0 {
+		cmd, args = args[0], args[1:]
+	}
+	switch cmd {
+	case "install":
+		return l.install()
+	case "start":
+		l.s = hwloopState{On: true, Session: os.Getenv("CLAUDE_CODE_SESSION_ID")}
+		if l.s.Session == "" {
+			return errors.New("hwloop start: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
+		}
+		return l.save()
+	case "stop":
+		l.s.On, l.s.ID = false, ""
+		return l.save()
+	case "status":
+		return l.status()
+	case "boot":
+		return l.boot(args)
+	case "resume":
+		return l.resume()
+	}
+	return fmt.Errorf("hwloop: no subcommand %q", cmd)
+}
+
+type hwlooper struct {
+	r     *Run
+	s     hwloopState
+	state settings.Table[hwloopState]
+	devs  settings.Table[hwloopDevice]
+}
+
+func (l *hwlooper) save() error { return l.state.Put(l.r.ctx, "hwloop", l.s) }
+
+func (l *hwlooper) status() error {
+	fmt.Printf("loop on: %v; boots %d of %d; boot under way: %q; session %s\n", l.s.On, l.s.Boots, hwloopMaxBoots, l.s.ID, l.s.Session)
+	_, err := os.Stat(hwloopUnlock)
+	fmt.Printf("disk auto-unlock (tools/omarchy/autounlock.sh): %v\n", err == nil)
+	items, err := l.r.vars.store.List(l.r.ctx, l.devs.Namespace())
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		name, ok := strings.CutPrefix(it.Key, "hwloop/")
+		if !ok {
+			continue
+		}
+		d, _, err := l.devs.Get(l.r.ctx, it.Key)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%-12s %-8s %d boots (%d alike), last %s: %s\n", name, d.Status, d.Attempts, d.Same, d.At, d.Result)
+	}
+	return nil
+}
+
+// install writes the user service that runs `hwloop resume` once the
+// desktop is up (Omarchy logs in by itself once the disk is unlocked).
+func (l *hwlooper) install() error {
+	gobin, err := goPath()
+	if err != nil {
+		return err
+	}
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	unit := fmt.Sprintf(`# Written by: godev hwloop install (docs/mac/HWLoop.md)
+[Unit]
+Description=godeep unattended native tests: grade the last boot, resume Claude
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%s
+Environment="PATH=%s"
+ExecStartPre=/usr/bin/sleep 10
+ExecStart=%s run ./cmd/godeep godev hwloop resume
+
+[Install]
+WantedBy=graphical-session.target
+`, l.r.root, os.Getenv("PATH"), gobin)
+	p := filepath.Join(cfg, "systemd", "user", hwloopUnit)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, []byte(unit), 0o644); err != nil {
+		return err
+	}
+	if err := l.r.Cmd(nil, "systemctl", "--user", "daemon-reload"); err != nil {
+		return err
+	}
+	return l.r.Cmd(nil, "systemctl", "--user", "enable", hwloopUnit)
+}
+
+// boot builds, installs and reboots into one unattended test boot.
+func (l *hwlooper) boot(args []string) error {
+	if len(args) < 2 {
+		return errors.New("usage: hwloop boot DEVICE TestA,TestB [LIMIT seconds]")
+	}
+	if !l.s.On {
+		return errors.New("hwloop: not started (hwloop start)")
+	}
+	if l.s.Boots >= hwloopMaxBoots {
+		return fmt.Errorf("hwloop: %d boots since start: a person decides whether to go on (hwloop start)", l.s.Boots)
+	}
+	if _, err := os.Stat(hwloopUnlock); err != nil {
+		return errors.New("hwloop: the disk asks for a passphrase at boot: sudo tools/omarchy/autounlock.sh on")
+	}
+	if err := exec.CommandContext(l.r.ctx, "systemctl", "--user", "is-enabled", "-q", hwloopUnit).Run(); err != nil {
+		return errors.New("hwloop: the resume service isn't enabled: hwloop install")
+	}
+	d, _, err := l.devs.Get(l.r.ctx, "hwloop/"+args[0])
+	if err != nil {
+		return err
+	}
+	if d.Same >= hwloopMaxFails && d.Status != "PASS" {
+		return fmt.Errorf("hwloop: %s gave the same result %d times (%s): new evidence first, or another device", args[0], d.Same, d.Result)
+	}
+	l.s.Boots++
+	l.s.Device, l.s.Tests, l.s.At = args[0], args[1], time.Now().Format("2006-01-02 15:04")
+	l.s.ID = fmt.Sprintf("%s-%d", args[0], time.Now().Unix())
+	bootargs := fmt.Sprintf("godeep.hwtest=%s godeep.hwtest.id=%s", l.s.Tests, l.s.ID)
+	if len(args) > 2 {
+		bootargs += " godeep.hwtest.limit=" + args[2]
+	}
+	if extra := l.r.V("BOOTARGS"); extra != "" {
+		bootargs += " " + extra
+	}
+	// Saved first: native reboots before it returns.
+	if err := l.save(); err != nil {
+		return err
+	}
+	if err := l.r.With("BOOTARGS", bootargs, "REBOOT", "1").Do("native"); err != nil {
+		l.s.ID = ""
+		l.s.Boots--
+		// the run's context may be what was cancelled
+		return errors.Join(err, l.state.Put(context.WithoutCancel(l.r.ctx), "hwloop", l.s))
+	}
+	return nil
+}
+
+// resume grades the boot under way, if there is one, and opens the Claude
+// session with the result.
+func (l *hwlooper) resume() error {
+	if !l.s.On || l.s.ID == "" {
+		fmt.Println("hwloop: no test boot under way")
+		return nil
+	}
+	log, rerr := os.ReadFile(hwloopLog)
+	status, result := gradeHWTest(string(log), l.s.ID, strings.Split(l.s.Tests, ","))
+	if rerr != nil {
+		result += " (" + rerr.Error() + ")"
+	}
+	key := "hwloop/" + l.s.Device
+	d, _, err := l.devs.Get(l.r.ctx, key)
+	if err != nil {
+		return err
+	}
+	if same := status + " " + result; status == d.Status && hwloopAlike(same) == hwloopAlike(d.Status+" "+d.Result) {
+		d.Same++
+	} else {
+		d.Same = 1
+	}
+	d.Name, d.Tests, d.Status, d.Result, d.At = l.s.Device, l.s.Tests, status, result, l.s.At
+	d.Attempts++
+	if err := l.devs.Put(l.r.ctx, key, d); err != nil {
+		return err
+	}
+	prompt := fmt.Sprintf("[godev hwloop] Back in Omarchy after test boot %s (boot %d of %d). %s: %s. %s\nThe log is %s; `go run ./cmd/godeep godev hwloop status` has the queue. Go on with the loop (docs/mac/HWLoop.md).",
+		l.s.ID, l.s.Boots, hwloopMaxBoots, l.s.Device, status, result, hwloopLog)
+	l.s.ID = ""
+	if err := l.save(); err != nil {
+		return err
+	}
+	fmt.Println(prompt)
+	// A terminal the user can watch and interrupt; the machine stays awake
+	// while it is open.
+	return l.r.Cmd(nil, "uwsm-app", "--", "xdg-terminal-exec", "systemd-inhibit", "--what=idle:sleep",
+		"--who=godeep hwloop", "--why=unattended native tests",
+		"claude", "--permission-mode", "auto", "--resume", l.s.Session, prompt)
+}
+
+var reHWNumber = regexp.MustCompile(`0x[0-9a-fA-F]+|\d+(\.\d+)?`)
+
+// hwloopAlike drops numbers, so two failures that differ only in timings
+// or addresses count as the same result.
+func hwloopAlike(s string) string { return reHWNumber.ReplaceAllString(s, "#") }
+
+// gradeHWTest reads the kernel log a test boot left. Anything but a PASS
+// line for every test asked for is not a pass.
+func gradeHWTest(log, id string, tests []string) (status, result string) {
+	if !strings.Contains(log, "UNATTENDED TEST id="+id+" ") {
+		return "NOLOG", "the boot left no log: it never started, or died before the log reached the disk"
+	}
+	byName := map[string]hwreport.Result{}
+	results, _ := hwreport.ParseSelftest(log)
+	for _, r := range results {
+		byName[r.Name] = r
+	}
+	status = "PASS"
+	var notes []string
+	for _, t := range tests {
+		r, ok := byName[t]
+		switch {
+		case !ok:
+			status = "HUNG"
+			notes = append(notes, t+": no result (hung, crashed, or past the time limit)")
+			continue
+		case r.Status != "PASS" && status == "PASS":
+			status = "FAIL"
+		}
+		note := t + ": " + r.Status
+		if r.Reason != "" {
+			note += " " + strings.ReplaceAll(r.Reason, "\n", "; ")
+		}
+		notes = append(notes, note)
+	}
+	if !strings.Contains(log, "reboot: via ") {
+		notes = append(notes, "the boot didn't end in its own reboot")
+	}
+	return status, strings.Join(notes, ". ")
+}

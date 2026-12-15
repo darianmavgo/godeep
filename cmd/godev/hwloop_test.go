@@ -1,0 +1,30 @@
+package godev
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestGradeHWTest(t *testing.T) {
+	const banner = "[     0.000] board: x; UNATTENDED TEST id=aic-7 tests=TestAIC limit=120s, then reboot\n"
+	const pass = "[    13.0] === RUN   TestAIC\n[    13.1] --- PASS: TestAIC (1s)\n[    13.1]     5 IRQs\n[    13.2] PASS\n"
+	const end = "[    14.0] reboot: via watchdog\n"
+	for _, c := range []struct{ name, log, tests, status, has string }{
+		{"pass", banner + pass + end, "TestAIC", "PASS", "5 IRQs"},
+		{"no log", "", "TestAIC", "NOLOG", ""},
+		{"an older boot's log", strings.ReplaceAll(banner, "aic-7", "aic-70") + pass + end, "TestAIC", "NOLOG", ""},
+		{"fail", banner + strings.ReplaceAll(pass, "PASS", "FAIL") + end, "TestAIC", "FAIL", ""},
+		{"skip isn't a pass", banner + strings.Replace(pass, "--- PASS", "--- SKIP", 1) + end, "TestAIC", "FAIL", "SKIP"},
+		{"no result", banner + "[ 13.0] === RUN   TestAIC\n" + end, "TestAIC", "HUNG", "no result"},
+		{"one missing", banner + pass + end, "TestAIC,TestALS", "HUNG", "TestALS: no result"},
+		{"watchdog reset", banner + pass, "TestAIC", "PASS", "didn't end"},
+	} {
+		st, res := gradeHWTest(c.log, "aic-7", strings.Split(c.tests, ","))
+		if st != c.status || !strings.Contains(res, c.has) {
+			t.Errorf("%s: %s %q, want %s with %q", c.name, st, res, c.status, c.has)
+		}
+	}
+	if hwloopAlike("FAIL at 0x1f after 3.2s") != hwloopAlike("FAIL at 0x2e after 41s") {
+		t.Error("the same failure with other numbers should count as alike")
+	}
+}

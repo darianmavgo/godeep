@@ -1,0 +1,58 @@
+# HWLoop: unattended native driver tests
+
+`godev hwloop` lets Claude Code test drivers on this Mac without a person at each boot. It runs on Omarchy.
+
+```
+godev hwloop boot aic TestAIC,TestSMP
+   make native (host tests, build, install in the latest slot, one-shot boot of godeep)
+   └─ reboot → godeep: selftest TestAIC TestSMP, save the log, reboot     kernel/hwtest.go
+        └─ Omarchy: disk unlocks, desktop logs in, godeep-hwloop.service
+             └─ godev hwloop resume: grade godeep/log.txt, save the result,
+                open the same Claude session in a terminal with it        cmd/godev/hwloop.go
+```
+
+(`godev` is `go run ./cmd/godeep godev`.)
+
+## Turning it on and off
+
+| Step | Command | Who |
+|---|---|---|
+| Unlock the disk without a passphrase | `sudo tools/omarchy/autounlock.sh on` | the user |
+| Install the resume service | `godev hwloop install` | Claude |
+| Start; remembers the Claude session | `godev hwloop start` | Claude |
+| Stop: the next boot resumes nothing | `godev hwloop stop` | anyone |
+| Ask for the passphrase again | `sudo tools/omarchy/autounlock.sh off` | the user |
+
+**While auto-unlock is on, anyone with the Mac can read the disk**: its key is in the initramfs on the unencrypted `/boot`. `off` removes the key from LUKS, so a leftover copy of the key file no longer unlocks this disk. Someone who copied both the key and the LUKS header while it was on could still decrypt it.
+
+The latest slot keeps the last test's boot arguments: after the loop, run `make native` once, or a godeep picked by hand only runs that test and reboots.
+
+## What stops a bad boot
+
+| Failure | What ends it |
+|---|---|
+| A test or driver is stuck | `godeep.hwtest.limit` (120 s by default), in its own chain |
+| The log disk is stuck | `reboot` waits 10 s for the save, then resets |
+| The kernel stops scheduling | the 30 s watchdog |
+| A hang before the watchdog driver starts | **nothing: hold the power button** |
+| Same result 3 times for a device | `hwloop boot` refuses it |
+| 30 boots since `start` | `hwloop boot` refuses until a person says go on |
+
+Results: `PASS`, `FAIL`, `HUNG` (a test left no result), `NOLOG` (no log from that boot). Only a `PASS` line for every test asked for is a pass; a skip isn't.
+
+## The queue
+
+A guest selftest that measures the device is the pass condition. Never mark a row native on "the driver says ready".
+
+| Order | Device | Passes when | Needs |
+|---|---|---|---|
+| 1 | AIC2 IRQ/FIQ, WFI idle | interrupts arrive as exceptions; timer latency and idle wake-ups measured | |
+| 2 | AOP | RTKit up, endpoints listed | |
+| 3 | Microphones | a tone played on the speakers is found in the recording | AOP; a quiet room |
+| 4 | Light, lid angle, motion sensors | plausible live values (gravity about 1 g) | AOP |
+| 5 | Headphone codec | plug detected, playback DMA runs; **sound: a person** | headphones in |
+| 6 | External display | a mode set and swaps completing; **picture: a person** | HDMI display in |
+| 7 | HDMI audio | DMA runs; **sound: a person** | HDMI display with speakers |
+| 8 | PMP | firmware up, its reports change | |
+| 9 | Thunderbolt PCIe tunnel | the device behind the tunnel enumerates | a Thunderbolt PCIe device |
+| 10 | ProRes | a clip's decode matches a software decode | |
