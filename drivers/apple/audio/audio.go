@@ -91,6 +91,7 @@ type TAS2764 struct {
 	safe    bool // high-pass and volume programmed; unmute is allowed
 	pwr     byte // last power register written, including the sense bits
 	page    int  // last page selector, -1 after reset
+	log     func(string, ...any)
 }
 
 // NewTAS2764 wraps a TAS2764 amplifier on bus at addr.
@@ -214,12 +215,15 @@ func (t *TAS2764) SetActive(ctx context.Context, on bool) error {
 	}
 	if on {
 		if !t.safe {
+			t.say("SN012776 @%#02x slot %d unmute refused: high-pass not programmed", t.addr, t.slot)
 			return errors.New("tas2764: speaker unmute refused until the high-pass and volume are programmed")
 		}
 		if err := t.setMode(ctx, PWRActive); err != nil {
+			t.say("SN012776 @%#02x slot %d unmute: %v", t.addr, t.slot, err)
 			return err
 		}
 		t.enabled = true
+		t.say("SN012776 @%#02x slot %d %s unmuted", t.addr, t.slot, speakerKind(t.tweeter))
 		return nil
 	}
 	if t.pwr&7 == 2 || t.pwr == 0 {
@@ -233,10 +237,25 @@ func (t *TAS2764) SetActive(ctx context.Context, on bool) error {
 		return err
 	}
 	if err := t.setMode(ctx, PWRShutdown); err != nil {
+		t.say("SN012776 @%#02x slot %d shutdown: %v", t.addr, t.slot, err)
 		return err
 	}
 	t.enabled = false
+	t.say("SN012776 @%#02x slot %d %s shutdown", t.addr, t.slot, speakerKind(t.tweeter))
 	return sleep(ctx, 3*time.Millisecond)
+}
+
+func speakerKind(tweeter bool) string {
+	if tweeter {
+		return "tweeter"
+	}
+	return "woofer"
+}
+
+func (t *TAS2764) say(format string, args ...any) {
+	if t.log != nil {
+		t.log(format, args...)
+	}
 }
 
 // SetVolume sets digital attenuation (0..100 percent, mapped to TAS2764 DVC).
@@ -288,7 +307,11 @@ func (t *TAS2764) Devices() []string {
 		}
 		ready := "high-pass not programmed"
 		if safe {
-			ready = "high-pass and -20 dB volume set, shutdown until play"
+			hz := "2 Hz"
+			if tweeter {
+				hz = "800 Hz"
+			}
+			ready = fmt.Sprintf("high-pass %s, gain %d, -20 dB, shutdown until play", hz, AmpGain)
 		}
 		return []string{fmt.Sprintf("TI SN012776 @%#02x (slot %d, %s): %s; %s", t.addr, t.slot, kind, st, ready)}
 	}
@@ -505,6 +528,7 @@ func tasDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			return fmt.Errorf("tas2764: %s does not implement raw I2C", c.Bus)
 		}
 		amp := NewTAS2764(bus, c.Addr, c.Slot)
+		amp.log = d.Logf
 		if c.Speaker {
 			amp.UseSpeaker(c.Tweeter, c.IMon, c.VMon)
 		}
@@ -518,6 +542,9 @@ func tasDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		}
 		if err := amp.Init(ctx); err != nil {
 			return err
+		}
+		for _, line := range amp.Devices() {
+			d.Logf("%s", line)
 		}
 		d.Ready(amp)
 		<-ctx.Done()
@@ -563,6 +590,9 @@ func csDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err := codec.Init(ctx); err != nil {
 			return err
 		}
+		for _, line := range codec.Devices() {
+			d.Logf("%s", line)
+		}
 		d.Ready(codec)
 		<-ctx.Done()
 		return nil
@@ -599,6 +629,9 @@ func aopDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		mic, err := StartAOPMic(ctx, rk)
 		if err != nil {
 			return err
+		}
+		for _, line := range mic.Devices() {
+			d.Logf("%s", line)
 		}
 		d.Ready(mic)
 		<-ctx.Done()

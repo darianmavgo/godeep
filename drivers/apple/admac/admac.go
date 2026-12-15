@@ -125,14 +125,18 @@ type Report struct {
 
 // Controller owns the ADMAC MMIO block.
 type Controller struct {
-	mu       sync.Mutex
-	r        mmio.Regs
-	nchan    int
-	alloc    *dma.Allocator
-	darts    []mmio.Regs
-	active   uint64 // bitmask of enabled channels
-	submits  atomic.Uint64
-	reports  atomic.Uint64
+	mu        sync.Mutex
+	r         mmio.Regs
+	nchan     int
+	alloc     *dma.Allocator
+	darts     []mmio.Regs
+	active    uint64 // bitmask of enabled channels
+	submits   atomic.Uint64
+	reports   atomic.Uint64
+	markSub   uint64 // counts at the last ResetChannel, for this playback
+	markRep   uint64
+	errLogged uint64 // bitmask: already logged a report error on this channel
+	log       func(string, ...any)
 }
 
 // New wraps an ADMAC register window.
@@ -162,6 +166,9 @@ func (c *Controller) ResetChannel(ch int) error {
 		return err
 	}
 	c.stopLocked(ch)
+	c.markSub = c.submits.Load()
+	c.markRep = c.reports.Load()
+	c.errLogged &^= 1 << uint(ch)
 	c.r.Write32(chanOff(ch, REG_CHAN_CTL), CHAN_CTL_RESET_RINGS)
 	c.r.Write32(chanOff(ch, REG_CHAN_CTL), 0)
 	return nil
@@ -238,7 +245,14 @@ func (c *Controller) PollReport(ch int) (Report, bool, error) {
 	_ = c.r.Read32(rr)
 	_ = c.r.Read32(rr)
 	flags := c.r.Read32(rr)
-	c.reports.Add(1)
+	n := c.reports.Add(1)
+	if n == c.markRep+1 {
+		c.say("ch %d first report: count %d flags %#x", ch, count, flags)
+	}
+	if flags&STATUS_ERR != 0 && c.errLogged&(1<<uint(ch)) == 0 {
+		c.errLogged |= 1 << uint(ch)
+		c.say("ch %d report error: count %d flags %#x", ch, count, flags)
+	}
 	return Report{Count: count, Flags: flags, ID: uint8(flags & 0xff)}, true, nil
 }
 
@@ -261,6 +275,7 @@ func (c *Controller) Start(ch int) error {
 		c.r.Write32(REG_RX_EN, bit)
 	}
 	c.active |= 1 << uint(ch)
+	c.say("ch %d started", ch)
 	return nil
 }
 
@@ -271,8 +286,22 @@ func (c *Controller) Stop(ch int) error {
 	if err := c.validChan(ch); err != nil {
 		return err
 	}
+	was := c.active&(1<<uint(ch)) != 0
 	c.stopLocked(ch)
+	if was {
+		extra := ""
+		if f := c.Fault(); f != "" {
+			extra = "; " + f
+		}
+		c.say("ch %d stopped: submits %d, reports %d%s", ch, c.submits.Load()-c.markSub, c.reports.Load()-c.markRep, extra)
+	}
 	return nil
+}
+
+func (c *Controller) say(format string, args ...any) {
+	if c.log != nil {
+		c.log(format, args...)
+	}
 }
 
 func (c *Controller) stopLocked(ch int) {
@@ -379,6 +408,8 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		}
 		ctl := New(regs(d.Reg[0].Base), cfg.NChannels, alloc)
 		ctl.darts = darts
+		ctl.log = d.Logf
+		d.Logf("%d channels, %d DARTs attached, idle", cfg.NChannels, len(darts))
 		d.Ready(ctl)
 		<-ctx.Done()
 		// Stop every active channel cleanly on shutdown.

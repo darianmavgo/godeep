@@ -38,6 +38,7 @@ type Card struct {
 	dma  *admac.Controller
 	clk  *nco.Controller
 	amps []*audio.TAS2764
+	log  func(string, ...any)
 }
 
 type playState struct {
@@ -70,6 +71,7 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 	defer cancel()
 
 	var st playState
+	var nextSubmit, nextReport int
 	defer func() {
 		if qerr := c.quiesce(ctx, st); qerr != nil {
 			if err == nil {
@@ -78,11 +80,18 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 				err = fmt.Errorf("%w; also while stopping: %v", err, qerr)
 			}
 		}
+		if err != nil {
+			c.say("play: %v", err)
+			return
+		}
+		c.say("play: done, %d submits, %d DMA reports", nextSubmit, nextReport)
 	}()
 
 	if err = c.alive(ctx); err != nil {
 		return err
 	}
+	c.say("play: NCO ch %d at %d Hz, MCA cluster %d, DMA ch %d, %d amps muted",
+		c.cfg.NCOChannel, nco.BCLK48x256, c.cfg.FE, c.cfg.TXChannel, len(c.amps))
 	if err = c.clk.SetRate(c.cfg.NCOChannel, nco.BCLK48x256); err != nil {
 		return err
 	}
@@ -107,7 +116,6 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 	defer buf.Free()
 
 	mix := NewMix(next)
-	var nextSubmit, nextReport int
 	ended := false
 	submit := func() error {
 		room, err := c.dma.CanSubmit(ch)
@@ -157,6 +165,7 @@ func (c *Card) Play(ctx context.Context, next func() (left, right float64, ok bo
 			return err
 		}
 	}
+	c.say("play: %d amps unmuted", len(c.amps))
 
 	last := time.Now()
 	for {
@@ -255,6 +264,12 @@ func (c *Card) quiesce(ctx context.Context, st playState) error {
 	return errors.Join(errs...)
 }
 
+func (c *Card) say(format string, args ...any) {
+	if c.log != nil {
+		c.log(format, args...)
+	}
+}
+
 func wait(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -309,7 +324,10 @@ func run(ctx context.Context, d *dev.Device) error {
 		}
 		amps = append(amps, amp)
 	}
-	d.Ready(&Card{run: ctx, cfg: cfg, mca: mc, dma: dm, clk: ck, amps: amps})
+	card := &Card{run: ctx, cfg: cfg, mca: mc, dma: dm, clk: ck, amps: amps, log: d.Logf}
+	d.Logf("muted until play: %d amps, MCA cluster %d ports %v, DMA ch %d, NCO ch %d",
+		len(amps), cfg.FE, cfg.Ports, cfg.TXChannel, cfg.NCOChannel)
+	d.Ready(card)
 	<-ctx.Done()
 	return nil
 }

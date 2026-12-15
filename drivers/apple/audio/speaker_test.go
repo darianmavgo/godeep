@@ -1,6 +1,50 @@
 package audio
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestSpeakerStatusLine(t *testing.T) {
+	tw := NewTAS2764(nil, 0x3a, 2)
+	tw.UseSpeaker(true, 8, 10)
+	tw.mu.Lock()
+	tw.safe = true
+	tw.mu.Unlock()
+	line := tw.Devices()[0]
+	for _, want := range []string{"tweeter", "800 Hz", "gain 15", "-20 dB", "shutdown until play"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("tweeter line %q missing %q", line, want)
+		}
+	}
+	wf := NewTAS2764(nil, 0x38, 0)
+	wf.UseSpeaker(false, 0, 2)
+	wf.mu.Lock()
+	wf.safe = true
+	wf.mu.Unlock()
+	line = wf.Devices()[0]
+	for _, want := range []string{"woofer", "2 Hz", "shutdown until play"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("woofer line %q missing %q", line, want)
+		}
+	}
+
+	tw.mu.Lock()
+	tw.safe = false
+	tw.mu.Unlock()
+	var got string
+	tw.log = func(format string, args ...any) {
+		got = fmt.Sprintf(format, args...)
+	}
+	if err := tw.SetActive(context.Background(), true); err == nil || got == "" {
+		t.Fatalf("unmute err %v log %q", err, got)
+	}
+	if !strings.Contains(got, "unmute refused") || !strings.Contains(got, "0x3a") {
+		t.Fatalf("refusal log %q", got)
+	}
+}
 
 func TestGainAndHPF(t *testing.T) {
 	if got := GainReg(0x28); got != 0x1e {

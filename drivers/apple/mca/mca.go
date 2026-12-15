@@ -53,12 +53,12 @@ const (
 
 	// Offsets relative to a TX serdes. RX conf and bitstart sit at
 	// different offsets; playback does not program them.
-	SERDES_STATUS    = 0x00
-	SERDES_STATUS_EN = 1 << 0
+	SERDES_STATUS     = 0x00
+	SERDES_STATUS_EN  = 1 << 0
 	SERDES_STATUS_RST = 1 << 1
-	SERDES_CONF      = 0x04
-	SERDES_BITSTART  = 0x08
-	SERDES_SLOTMASK  = 0x0c // then +4, +8, +0xc: four slot-mask words
+	SERDES_CONF       = 0x04
+	SERDES_BITSTART   = 0x08
+	SERDES_SLOTMASK   = 0x0c // then +4, +8, +0xc: four slot-mask words
 
 	SERDES_CONF_NCHANS_MASK = 0xf
 	SERDES_CONF_WIDTH_MASK  = 0x1f0
@@ -120,6 +120,7 @@ type Controller struct {
 	nclusters int
 	mclkHz    uint32
 	running   uint32 // bitmask of active clusters
+	log       func(string, ...any)
 }
 
 // New wraps the clusters and optional switch register windows.
@@ -219,6 +220,12 @@ func (c *Controller) StopTX(cl int) error {
 	return nil
 }
 
+func (c *Controller) say(format string, args ...any) {
+	if c.log != nil {
+		c.log(format, args...)
+	}
+}
+
 // Clusters returns the number of MCA clusters.
 func (c *Controller) Clusters() int { return c.nclusters }
 
@@ -261,6 +268,8 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			sw = regs(d.Reg[1].Base)
 		}
 		ctl := New(regs(d.Reg[0].Base), sw, cfg.NClusters, cfg.MCLKHz)
+		ctl.log = d.Logf
+		d.Logf("%d clusters, MCLK %d Hz, running mask 0", cfg.NClusters, cfg.MCLKHz)
 		d.Ready(ctl)
 		<-ctx.Done()
 		for cl := 0; cl < ctl.nclusters; cl++ {

@@ -98,7 +98,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio DMA | 2026-11-29 22:01 | n/a |  | Playback DMA is in the tree. Host-checked with go test -race -count=50 and has not been heard on the Mac. Speaker DMA is tx1a, channel 4. Needs a native boot and play. Whether the second SIO DART attaches on a cold boot is unverified. |
+| audio DMA | 2026-11-29 22:01 | n/a |  | Play logs the first DMA report and the submit and report counts at stop. Host-checked with go test -race -count=50. Speaker DMA is tx1a channel 4. The ready line counts attached DARTs. Not heard on the Mac. |
 
 ## `drivers/apple/agx`
 
@@ -138,7 +138,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speakers and mics | 2026-11-29 22:44 | n/a |  | SN012776 program is in the tree. Host-checked with go test -race -count=50 and has not been heard on the Mac. Tweeter high-pass 800 Hz, woofer high-pass 2 Hz, gain 15, digital volume -20 dB, and unmute is refused until that program finishes. Needs a native boot and play. The headphone codec stays probe-only. |
+| speakers and mics | 2026-11-29 22:44 | n/a |  | Each amplifier logs its high-pass, gain, unmute and shutdown. Host-checked with go test -race -count=50. Tweeter high-pass 800 Hz, woofer 2 Hz, gain 15, digital volume -20 dB. Unmute is refused until that program finishes. The headphone codec logs that playback is not ported. The microphone array has no bound driver. Not heard on the Mac. |
 
 ## `drivers/apple/cd321x`
 
@@ -206,13 +206,13 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| speaker playback | 2026-12-14 20:29 | n/a |  | Source for the speaker card and shell play is in the tree. Host-checked with go test -race -count=50. The applem1 kernel built at 20:27 (100937888 bytes, stamp cfd20ec) and has not been heard on the Mac. play is Ode to Joy; play FILE is a 48 kHz stereo WAV or MP3. Needs a native boot, then play or play /Volumes/GODEEPDATA/Far.mp3. Write-up: docs/audiodriver.md. The card stays muted at boot. |
+| speaker playback | 2026-12-14 20:29 | n/a |  | Play logs the start, the unmute and the DMA submit and report counts. Host-checked with go test -race -count=50. The card stays muted at boot. play FILE is a 48 kHz stereo WAV or MP3. Not heard on the Mac. A finished play still does not prove the speakers made sound. |
 
 ## `drivers/apple/mca`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a |  | Speaker register program is in the tree. Host-checked with go test -race -count=50 and has not been heard on the Mac. Cluster 1, ports 0 and 1, a 256-cycle frame and six 32-bit channels. Needs a native boot and the shell command play. |
+| audio output (MCA, ADMAC, amps, codec) | 2026-11-29 22:01 | n/a |  | Play logs the TX program, the serdes-reset readback and the TX status. Host-checked with go test -race -count=50. Cluster 1, ports 0 and 1, a 256-cycle frame and six 32-bit channels. Not heard on the Mac. |
 
 ## `drivers/apple/media`
 
@@ -224,7 +224,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| bit clock | 2026-12-14 20:29 | n/a |  | Bit clock driver is in the tree. Host-checked with go test -race -count=50 and has not been heard on the Mac. 48 kHz with a 256-cycle frame is 12.288 MHz from the 1.068 GHz parent, channel 1, and it stays off until play. |
+| bit clock | 2026-12-14 20:29 | n/a |  | Play logs the channel, rate, divisor readback and control register. Host-checked with go test -race -count=50. 12.288 MHz from the 1.068 GHz parent, channel 1, stays off until play. Not heard on the Mac. |
 
 ## `drivers/apple/pcie`
 

@@ -32,18 +32,18 @@ const (
 )
 
 const (
-	regCtrl   = 0
-	ctrlEn    = 1 << 31
-	regDiv    = 4
-	regInc1   = 8
-	regInc2   = 12
-	regAcc    = 16
-	accInit   = 1 << 31
-	lfsrPoly  = 0xa01
-	lfsrInit  = 0x7ff
-	lfsrLen   = 11
+	regCtrl    = 0
+	ctrlEn     = 1 << 31
+	regDiv     = 4
+	regInc1    = 8
+	regInc2    = 12
+	regAcc     = 16
+	accInit    = 1 << 31
+	lfsrPoly   = 0xa01
+	lfsrInit   = 0x7ff
+	lfsrLen    = 11
 	lfsrPeriod = (1 << lfsrLen) - 1
-	coarseOff = 2
+	coarseOff  = 2
 )
 
 // lfsrFwd[i] is the Galois LFSR state Asahi uses as the coarse divisor
@@ -149,6 +149,7 @@ type Controller struct {
 	r        mmio.Regs
 	n        int
 	parentHz uint64
+	log      func(string, ...any) // kernel log; nil in tests
 }
 
 // New wraps an NCO window. parentHz is its fixed parent clock.
@@ -190,6 +191,8 @@ func (c *Controller) SetRate(ch int, rate uint64) error {
 	c.r.Write32(base+regInc2, inc2)
 	c.r.Write32(base+regAcc, accInit)
 	c.r.Write32(base+regCtrl, ctrl|ctrlEn)
+	c.say("ch %d: %d Hz from parent %d Hz, div wrote %#x read %#x (divisor %d), inc1 %#x inc2 %#x, ctrl %#x",
+		ch, rate, c.parentHz, div, c.r.Read32(base+regDiv), DivOf(div), inc1, inc2, c.r.Read32(base+regCtrl))
 	return nil
 }
 
@@ -202,7 +205,14 @@ func (c *Controller) Disable(ch int) error {
 		return err
 	}
 	c.r.Write32(base+regCtrl, c.r.Read32(base+regCtrl)&^ctrlEn)
+	c.say("ch %d off, ctrl %#x", ch, c.r.Read32(base+regCtrl))
 	return nil
+}
+
+func (c *Controller) say(format string, args ...any) {
+	if c.log != nil {
+		c.log(format, args...)
+	}
 }
 
 // Devices reports the block for lsdev.
@@ -244,6 +254,8 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			return errors.New("nco: parent clock frequency is unknown")
 		}
 		ctl := New(regs(d.Reg[0].Base), cfg.Channels, cfg.ParentHz)
+		ctl.log = d.Logf
+		d.Logf("%d channels, parent %d Hz, off until play", cfg.Channels, cfg.ParentHz)
 		d.Ready(ctl)
 		<-ctx.Done()
 		return nil

@@ -166,6 +166,9 @@ func (c *Controller) PrepareSpeaker(p SpeakerPlan) error {
 	c.rmw(clOff(p.FE, REG_SYNCGEN_STATUS), SYNCGEN_STATUS_EN, SYNCGEN_STATUS_EN)
 	c.rmw(clOff(p.FE, REG_STATUS), STATUS_MCLK_EN, STATUS_MCLK_EN)
 	c.running |= 1 << uint(p.FE)
+	c.say("cluster %d TXA programmed: %d slots x %d-bit, %d channels, ports %v, sync %d/%d, mclk status %#x, running mask %#x",
+		p.FE, NSlots(p.BCLKRatio, p.SlotWidth), p.SlotWidth, p.Channels, p.Ports, hi, lo,
+		c.clusters.Read32(clOff(p.FE, REG_STATUS)), c.running)
 	return nil
 }
 
@@ -187,6 +190,7 @@ func (c *Controller) ArmTX(ctx context.Context, cl int) error {
 	if c.clusters.Read32(status)&SERDES_STATUS_RST != 0 {
 		return fmt.Errorf("mca: cluster %d serdes reset did not finish", cl)
 	}
+	c.say("cluster %d serdes reset cleared", cl)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, 0)
 	c.rmw(conf, SERDES_CONF_SYNC_SEL, uint32(cl+1)<<16)
 	return sleepLocked(ctx, &c.mu, 100*time.Microsecond)
@@ -200,6 +204,7 @@ func (c *Controller) EnableTX(cl int) error {
 		return err
 	}
 	c.rmw(clOff(cl, SERDES_TXA+SERDES_STATUS), SERDES_STATUS_EN|SERDES_STATUS_RST, SERDES_STATUS_EN)
+	c.say("cluster %d TX serdes on, status %#x", cl, c.clusters.Read32(clOff(cl, SERDES_TXA+SERDES_STATUS)))
 	return nil
 }
 
@@ -223,11 +228,15 @@ func (c *Controller) QuietSpeaker(cl int, ports []int) error {
 	c.rmw(clOff(cl, REG_SYNCGEN_STATUS), SYNCGEN_STATUS_EN, 0)
 	c.rmw(clOff(cl, REG_STATUS), STATUS_MCLK_EN, 0)
 	c.running &^= 1 << uint(cl)
+	c.say("cluster %d stopped, running mask %#x, mclk status %#x", cl, c.running, c.clusters.Read32(clOff(cl, REG_STATUS)))
 	return nil
 }
 
 // sleepLocked waits d without holding mu, so a shutdown StopTX can run.
-func sleepLocked(ctx context.Context, mu interface{ Unlock(); Lock() }, d time.Duration) error {
+func sleepLocked(ctx context.Context, mu interface {
+	Unlock()
+	Lock()
+}, d time.Duration) error {
 	mu.Unlock()
 	t := time.NewTimer(d)
 	defer t.Stop()
