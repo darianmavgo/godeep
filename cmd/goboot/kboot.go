@@ -19,7 +19,7 @@ const kernelAlign = 2 << 20 // m1n1 KERNEL_ALIGN
 // tree and initramfs out above iBoot's data, start the secondaries into
 // their spin tables, fix the tree up and jump at EL2 with the MMU off and
 // x0 = the tree (the arm64 Linux boot protocol, which godeep follows).
-func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var) error {
+func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var, consoleOnFB bool) error {
 	if len(kernel) < 64 || string(kernel[0x38:0x3c]) != "ARM\x64" {
 		return errors.New("kboot: not an arm64 Image")
 	}
@@ -45,7 +45,7 @@ func bootKernel(pl *platform, kernel, dtb, initrd []byte, chosen []payload.Var) 
 		return err
 	}
 
-	f := &kboot.Facts{PhysBase: pl.ba.PhysBase, MemSize: pl.ba.MemSize, VirtBase: pl.ba.VirtBase}
+	f := &kboot.Facts{PhysBase: pl.ba.PhysBase, MemSize: pl.ba.MemSize, VirtBase: pl.ba.VirtBase, ConsoleOnFB: consoleOnFB}
 	v := pl.ba.Video
 	f.Video.Base, f.Video.Stride, f.Video.Width, f.Video.Height, f.Video.Depth = v.Base, v.Stride, v.Width, v.Height, v.Depth
 	f.FromADT(pl.tree)

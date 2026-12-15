@@ -73,7 +73,7 @@ func runMenu(args []string) error {
 			Part:   omUUID,
 			Kernel: *omarchyKernel,
 			Initrd: *omarchyInitrd,
-			Args:   cmdline,
+			Args:   menu.VisibleConsole(cmdline),
 		})
 	}
 

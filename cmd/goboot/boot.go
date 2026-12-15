@@ -44,7 +44,7 @@ func runPayloads(pl *platform, base uint64, set *payload.Set) {
 			say("boot: no device tree for %s among payloads or built-in\n", pl.compat())
 			return
 		}
-		if err := bootKernel(pl, set.Kernel, dtData, set.Initrd, set.Chosen); err != nil {
+		if err := bootKernel(pl, set.Kernel, dtData, set.Initrd, set.Chosen, false); err != nil {
 			say("boot: %v\n", err)
 		}
 	}
@@ -127,6 +127,7 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 
 	// Default entry from boot= payload.
 	chosen := append([]payload.Var(nil), set.Chosen...)
+	consoleOnFB := false
 	targetPart := spec.PartUUID
 	targetKernel := spec.Image
 	targetDTB := spec.DTB
@@ -195,8 +196,14 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 				targetKernel = sel.Kernel
 				targetDTB = sel.DTB
 				targetInitrd = sel.Initrd
-				if sel.Args != "" {
-					chosen = setChosenVar(chosen, "chosen.bootargs", sel.Args)
+				args := sel.Args
+				if sel.ID == "omarchy" {
+					// Panel console for this entry only. GoDeep keeps its own.
+					consoleOnFB = true
+					args = menu.VisibleConsole(args)
+				}
+				if args != "" {
+					chosen = setChosenVar(chosen, "chosen.bootargs", args)
 				}
 				menuShown = true
 			}
@@ -248,7 +255,7 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 		return fmt.Errorf("%s holds no arm64 Image", targetKernel)
 	}
 	say("boot: %s %d bytes (kernel %d), %s %d bytes, initrd %d bytes\n", targetKernel, klen, len(ks.Kernel), dtbLabel, len(dtbBytes), len(initrd))
-	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen)
+	return bootKernel(pl, ks.Kernel, dtbBytes, initrd, chosen, consoleOnFB)
 }
 
 func setChosenVar(vars []payload.Var, key, val string) []payload.Var {

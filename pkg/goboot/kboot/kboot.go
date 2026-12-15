@@ -28,6 +28,7 @@ type Facts struct {
 	Video             struct{ Base, Stride, Width, Height, Depth uint64 }
 	Notch             bool // /product partially-occluded-display
 	ShowNotch         bool // chosen.asahi,show-notch=1
+	ConsoleOnFB       bool // Omarchy only: /chosen/stdout-path is the framebuffer
 
 	Serial                         string
 	IBoot1, SystemFW, IBoot2, OSFW string // /chosen firmware versions
@@ -48,15 +49,15 @@ type Facts struct {
 	ACIO                           []ACIOFacts
 	PCIEC                          []PCIECFacts
 	ATC                            []ATCFacts
-	APCIE                  *APCIEFacts // nil: no t6000 controller in the ADT
-	SMBIOS                 SMBIOSFacts
-	HasKblang              bool
-	KblangCode             uint32
-	SEP                    SEPFacts
-	PMP                    PMPFacts
-	NVRAM                  NVRAMFacts
-	ADTPhys, ADTSize       uint64 // physical ADT range for /reserved-memory phram export
-	InitrdBase, InitrdSize uint64
+	APCIE                          *APCIEFacts // nil: no t6000 controller in the ADT
+	SMBIOS                         SMBIOSFacts
+	HasKblang                      bool
+	KblangCode                     uint32
+	SEP                            SEPFacts
+	PMP                            PMPFacts
+	NVRAM                          NVRAMFacts
+	ADTPhys, ADTSize               uint64 // physical ADT range for /reserved-memory phram export
+	InitrdBase, InitrdSize         uint64
 	BootMPIDR                      uint64
 	Release                        map[uint64]uint64 // started cores: MPIDR -> cpu-release-addr
 	Reserve                        []Range           // memory reservations to add
@@ -245,6 +246,14 @@ func setFB(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 	fb.Props["stride"] = u32be(uint32(f.Video.Stride))
 	fb.Props["format"] = str(format)
 	delete(fb.Props, "status")
+	if f.ConsoleOnFB {
+		// Built-in trees point stdout at serial0. Omarchy boots ask for
+		// the panel instead; GoDeep leaves the property alone.
+		if ch := root.Find("/chosen"); ch != nil {
+			ch.Props["stdout-path"] = str("/chosen/" + fb.Name)
+		}
+		note("console on %s", fb.Name)
+	}
 	if nh := f.Video.Height - h; nh != 0 {
 		if dcp := alias(root, "dcp"); dcp != nil {
 			dcp.Props["apple,notch-height"] = u32be(uint32(nh))

@@ -55,7 +55,7 @@ func facts(t *testing.T, root *fdt.Node) *Facts {
 		RandomSeed: bytes.Repeat([]byte{7}, 64),
 		MACs:       map[string][6]byte{"bluetooth0": {1, 2, 3, 4, 5, 6}, "wifi0": {1, 2, 3, 4, 5, 6}},
 		WifiCal:    []byte("cal"), WifiAntenna: "X200",
-		BTCal:      []byte("btcal"), BTCalBF: []byte("btcalbf"),
+		BTCal: []byte("btcal"), BTCalBF: []byte("btcalbf"),
 		Release: map[uint64]uint64{},
 		Reserve: []Range{{0x10280100000, 0x400000}},
 	}
@@ -112,6 +112,23 @@ func TestPrepareReal(t *testing.T) {
 	}
 	if _, ok := fb.Props["status"]; ok {
 		t.Fatal("framebuffer status kept")
+	}
+	before := strings.TrimRight(string(root.Find("/chosen").Props["stdout-path"]), "\x00")
+	if path := strings.TrimRight(string(ch.Props["stdout-path"]), "\x00"); path != before {
+		t.Fatalf("stdout-path changed on a GoDeep boot: %q -> %q", before, path)
+	}
+	f.ConsoleOnFB = true
+	rFB, err := Prepare(b, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outFB, err := fdt.Parse(rFB.DTB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/chosen/" + fb.Name
+	if path := strings.TrimRight(string(outFB.Find("/chosen").Props["stdout-path"]), "\x00"); path != want {
+		t.Fatalf("stdout-path %q, want %q", path, want)
 	}
 	// CPUs: the last was removed, the others got release addresses.
 	n, rel := 0, 0
