@@ -388,6 +388,15 @@ var omarchyCheatSheet = []string{
 	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
 	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
 	"",
+	"Function row (Fn held: the F-key, and arrows are home/end/page):",
+	"  F1 / F2                 Brightness down / up",
+	"  F3                      Windows on this desktop",
+	"  F4                      System panel",
+	"  F5                      Dictation (the microphone is not ported)",
+	"  F6                      Quiet",
+	"  F7 / F8 / F9            Previous / play-pause / next",
+	"  F10 / F11 / F12         Mute / volume down / up",
+	"",
 	"GoDeep Shortcuts (added):",
 	"  Super+1..0              Switch workspace 1..10",
 	"  Super+Shift+1..0        Move window to workspace (+follow)",
@@ -486,6 +495,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	theme := st.theme
 	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
+	session.bind(p, env)
 	dk.style.Store(st)
 	dk.refreshKeybindings(ctx)
 	actions := make(chan desktopAction, 32)
@@ -535,15 +545,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			if e.Kind == input.KeyDown {
 				superTap = false
 			}
-			// MacBook function-row keys (no modifier required).
-			if e.Kind == input.KeyDown && e.Mods == 0 {
-				switch e.Code {
-				case 0x3c: // F3 (Mission Control): toggle keybindings / workspace overview
-					act("keys", 0, false)
-					return true
-				case 0x3d: // F4 (Spotlight): toggle Mavgo Menu
-					act("menu", 0, false)
-					return true
+			// MacBook function row. Brightness is taken in wmInput, before
+			// this runs. Fn held leaves the key as F1–F12.
+			if e.Kind == input.KeyDown {
+				if action, ok := input.MacFunction(e.Code, e.Fn, e.Mods); ok {
+					if kind, arg, ok := macFnKind(action); ok {
+						act(kind, arg, false)
+						return true
+					}
 				}
 			}
 			// Escape without modifiers dismisses an open overlay if one is shown.
@@ -908,6 +917,63 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					overlayKind = "menu"
 					_ = dk.m.SetOverlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
 				}
+			case "mission":
+				quitting.Store(false)
+				if overlayKind == "mission" {
+					overlayKind = ""
+					_ = dk.m.ClearOverlay(ctx)
+				} else {
+					overlayKind = "mission"
+					_ = dk.m.SetOverlay(ctx, "Windows", missionLines(dk.m.Mission(ctx)))
+				}
+			case "dictation":
+				quitting.Store(false)
+				overlayKind = "dictation"
+				_ = dk.m.SetOverlay(ctx, "Dictation", []string{
+					"F5 is the microphone key.",
+					"The microphone array has no driver yet, so this key does not hear you.",
+				})
+			case "quiet":
+				s := session.apply("quiet")
+				tray.sample(env)
+				id := wm.PillClock
+				if s.Quiet {
+					id = wm.PillQuiet
+				}
+				overlayKind = "pill:" + id
+				_ = dk.m.SetOverlay(ctx, pillTitle(id), tray.get().Detail[id])
+			case "media-toggle":
+				if !session.snap().HasTrack {
+					session.apply("play")
+				} else {
+					session.apply("toggle")
+				}
+				overlayKind = "pill:" + wm.PillMedia
+				tray.sample(env)
+				_ = dk.m.SetOverlay(ctx, "Player", tray.get().Detail[wm.PillMedia])
+			case "media":
+				if a.arg > 0 {
+					session.apply("next")
+				} else {
+					session.apply("prev")
+				}
+				overlayKind = "pill:" + wm.PillMedia
+				tray.sample(env)
+				_ = dk.m.SetOverlay(ctx, "Player", tray.get().Detail[wm.PillMedia])
+			case "mute":
+				session.apply("mute")
+				overlayKind = "pill:" + wm.PillVolume
+				tray.sample(env)
+				_ = dk.m.SetOverlay(ctx, "Volume", tray.get().Detail[wm.PillVolume])
+			case "volume":
+				if a.arg < 0 {
+					session.apply("voldown")
+				} else {
+					session.apply("volup")
+				}
+				overlayKind = "pill:" + wm.PillVolume
+				tray.sample(env)
+				_ = dk.m.SetOverlay(ctx, "Volume", tray.get().Detail[wm.PillVolume])
 			case "esc":
 				quitting.Store(false)
 				if overlayKind != "" {
@@ -916,14 +982,6 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				}
 			case "pill":
 				quitting.Store(false)
-				if a.name == wm.PillBluetooth {
-					if overlayKind != "" {
-						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
-					}
-					dk.openBT(ctx)
-					break
-				}
 				lines := tray.get().Detail[a.name]
 				if lines == nil {
 					lines = []string{"no details"}
@@ -1009,19 +1067,16 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						}
 					}
 				default:
-					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok && id == wm.PillWiFi {
+					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok {
 						lines := tray.get().Detail[id]
-						if a.arg >= 0 && a.arg < len(lines) && strings.HasPrefix(lines[a.arg], "Leave") {
+						if a.arg >= 0 && a.arg < len(lines) && dk.trayClick(ctx, id, lines[a.arg]) {
 							overlayKind = ""
 							_ = dk.m.ClearOverlay(ctx)
-							p.Go(func(ctx context.Context) {
-								radio, _, _, err := findWifi(env)
-								if err != nil || radio == nil {
-									return
-								}
-								_ = radio.Disconnect(ctx)
-							})
 						}
+					} else if overlayKind == "mission" && a.arg >= 0 {
+						_ = dk.m.FocusMission(ctx, a.arg)
+						overlayKind = ""
+						_ = dk.m.ClearOverlay(ctx)
 					}
 				}
 			case "paste":
@@ -1063,7 +1118,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		case err := <-ran:
 			return err
 		}
-		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || strings.HasPrefix(overlayKind, "pill:"))
+		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "mission" || overlayKind == "dictation" || strings.HasPrefix(overlayKind, "pill:"))
 	}
 }
 
@@ -1148,6 +1203,66 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 	return dk.terms[w]
 }
 
+func missionLines(wins []wm.MissionWin) []string {
+	if len(wins) == 0 {
+		return []string{"No windows"}
+	}
+	lines := make([]string, len(wins))
+	for i, w := range wins {
+		lines[i] = fmt.Sprintf("%s\tworkspace %d", w.Title, w.WS)
+	}
+	return lines
+}
+
+// trayClick runs a line of a tray menu. close means the menu should go
+// away. A label line does nothing.
+func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) {
+	switch trayAction(id, line) {
+	case "":
+		return false
+	case "wifi-leave":
+		dk.parent.Go(func(ctx context.Context) {
+			radio, _, _, err := findWifi(dk.env)
+			if err != nil || radio == nil {
+				return
+			}
+			_ = radio.Disconnect(ctx)
+		})
+		return true
+	case "bt-open":
+		dk.openBT(ctx)
+		return true
+	case "player-open":
+		dk.openApp(ctx, 0, "player")
+		return true
+	case "vol-up":
+		session.apply("volup")
+	case "vol-down":
+		session.apply("voldown")
+	case "mute":
+		session.apply("mute")
+	case "media-toggle":
+		if !session.snap().HasTrack {
+			session.apply("play")
+		} else {
+			session.apply("toggle")
+		}
+	case "media-prev":
+		session.apply("prev")
+	case "media-next":
+		session.apply("next")
+	case "media-stop":
+		session.apply("stop")
+	case "quiet":
+		session.apply("quiet")
+	case "kbd-up":
+		_ = stepKbdLight(dk.env, 10)
+	case "kbd-down":
+		_ = stepKbdLight(dk.env, -10)
+	}
+	return false
+}
+
 // deskApp is an app in the System Panel's Apps (Super+` or the bar's
 // menu): what it is called, its shortcut or command, and how it opens.
 type deskApp struct {
@@ -1174,6 +1289,7 @@ var menuApps = []deskApp{
 	{"Keybind", "Keybinding profiles: macOS, Omarchy, GoDeep (keybind)", inTerminal("keybind")},
 	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
+	{"Player", "Music: play, pause, next, volume (player)", inTerminal("player")},
 	{"top", "Processes and memory (top)", inTerminal("top")},
 	{"lsdev", "Hardware and drivers (lsdev)", inTerminal("lsdev")},
 	{"dmesg", "The kernel log (dmesg)", inTerminal("dmesg")},

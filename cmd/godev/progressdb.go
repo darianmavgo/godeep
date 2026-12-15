@@ -28,6 +28,8 @@ import (
 //
 //	godev progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] [--agent NAME]
 //	godev progress ls [DRIVER]
+//	godev progress platforms
+//	godev progress platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT]
 //	godev progress message           the commit message the pending changes make
 //	godev progress commit [--trailer LINE]... [--dry-run]
 //	godev progress md [--check]
@@ -62,7 +64,22 @@ CREATE TABLE IF NOT EXISTS events (
 	committed  TEXT                        -- when godev progress commit took it; NULL: pending
 );
 DROP VIEW IF EXISTS pending;
-CREATE VIEW pending AS SELECT * FROM events WHERE committed IS NULL ORDER BY id;`
+CREATE VIEW pending AS SELECT * FROM events WHERE committed IS NULL ORDER BY id;
+CREATE TABLE IF NOT EXISTS platform_caps (
+	capability TEXT NOT NULL PRIMARY KEY, -- short name: "volume", "calendar"
+	area       TEXT NOT NULL,             -- tray, keys, media, desktop
+	macos      TEXT NOT NULL,             -- yes, partial, no
+	linux      TEXT NOT NULL,
+	win11      TEXT NOT NULL,
+	godeep     TEXT NOT NULL,
+	notes      TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+DROP VIEW IF EXISTS platform_gaps;
+CREATE VIEW platform_gaps AS
+	SELECT capability, area, macos, linux, win11, godeep, notes
+	FROM platform_caps
+	WHERE macos = 'yes' AND linux = 'yes' AND win11 = 'yes' AND godeep != 'yes'
+	ORDER BY area, capability;`
 
 var progressFields = []string{"started", "parallels", "native"}
 
@@ -107,6 +124,9 @@ func progressTx(path string, write bool, fn func(*sqlite3.Conn) error) error {
 	}
 	if write {
 		err = db.Exec(progressSchema)
+		if err == nil {
+			err = seedPlatforms(db)
+		}
 	}
 	if err == nil {
 		err = fn(db)
@@ -435,7 +455,7 @@ func wrap(text, prefix string, width int) string {
 func progressMarkdown(rows []Capability) string {
 	var b strings.Builder
 	b.WriteString("# godeep progress, by driver and capability\n\n")
-	b.WriteString("Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file**: change a row with `godev progress set` (`docs/Progress.md` is rewritten each time) and commit with `godev progress commit`. The append-only log before 2026-12-09 is `docs/TargetMyMacProgress.log`.\n\n")
+	b.WriteString("Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file**: change a row with `godev progress set` (`docs/Progress.md` is rewritten each time) and commit with `godev progress commit`. The append-only log before 2026-12-09 is `docs/TargetMyMacProgress.log`. The Platforms section compares macOS, Linux and Windows 11 with godeep (`godev progress platforms`).\n\n")
 	b.WriteString("Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.\n\n")
 	native, parallels := 0, 0
 	for _, r := range rows {
@@ -471,20 +491,43 @@ func progressMarkdown(rows []Capability) string {
 	return b.String()
 }
 
+// progressDocument is docs/Progress.md: the capability tables, then the
+// platform comparison when that table exists.
+func progressDocument(rows []Capability, plats []PlatformCap) string {
+	s := progressMarkdown(rows)
+	if len(plats) > 0 {
+		s += platformMarkdown(plats)
+	}
+	return s
+}
+
+func loadProgressDoc(dbPath string, write bool) (string, error) {
+	var rows []Capability
+	var plats []PlatformCap
+	err := progressTx(dbPath, write, func(db *sqlite3.Conn) (err error) {
+		rows, err = progressList(db, "")
+		if err != nil {
+			return err
+		}
+		plats, err = platformList(db)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return progressDocument(rows, plats), nil
+}
+
 // ---- the command ----
 
 func progressDBCmd(r *Run, args []string) error {
 	dbPath, mdPath := r.Path(progressDB), r.Path(progressMD)
 	writeMD := func() error {
-		var rows []Capability
-		err := progressTx(dbPath, false, func(db *sqlite3.Conn) (err error) {
-			rows, err = progressList(db, "")
-			return err
-		})
+		doc, err := loadProgressDoc(dbPath, true)
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(mdPath, []byte(progressMarkdown(rows)), 0o644)
+		return os.WriteFile(mdPath, []byte(doc), 0o644)
 	}
 	switch args[0] {
 	case "set":
@@ -553,17 +596,63 @@ func progressDBCmd(r *Run, args []string) error {
 			}
 			return nil
 		})
+	case "platforms":
+		var rows []PlatformCap
+		err := progressTx(dbPath, true, func(db *sqlite3.Conn) (err error) {
+			rows, err = platformList(db)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		for _, c := range rows {
+			fmt.Printf("%-8s %-22s mac %-8s linux %-8s win %-8s godeep %-8s %s\n",
+				c.Area, c.Capability, c.MacOS, c.Linux, c.Win11, c.GoDeep, firstSentence(c.Notes))
+		}
+		return writeMD()
+	case "platform":
+		if len(args) < 3 || args[1] != "set" {
+			return errors.New("usage: godev progress platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT]")
+		}
+		capability := args[2]
+		var godeep, notes string
+		for i := 3; i < len(args); i++ {
+			a := args[i]
+			if !strings.HasPrefix(a, "--") {
+				return fmt.Errorf("unknown argument %s", a)
+			}
+			name, val, ok := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+			if !ok {
+				if i+1 >= len(args) {
+					return fmt.Errorf("%s needs a value", a)
+				}
+				i++
+				val = args[i]
+			}
+			switch name {
+			case "godeep":
+				godeep = val
+			case "notes":
+				notes = strings.TrimSpace(val)
+			default:
+				return fmt.Errorf("unknown flag --%s", name)
+			}
+		}
+		if err := progressTx(dbPath, true, func(db *sqlite3.Conn) error {
+			return platformSet(db, capability, godeep, notes)
+		}); err != nil {
+			return err
+		}
+		fmt.Printf("progress: platform %s updated\n", capability)
+		return writeMD()
 	case "md":
 		if len(args) > 1 && args[1] == "--check" {
-			var rows []Capability
-			if err := progressTx(dbPath, false, func(db *sqlite3.Conn) (err error) {
-				rows, err = progressList(db, "")
-				return err
-			}); err != nil {
+			doc, err := loadProgressDoc(dbPath, false)
+			if err != nil {
 				return err
 			}
 			cur, _ := os.ReadFile(mdPath)
-			if string(cur) != progressMarkdown(rows) {
+			if string(cur) != doc {
 				return fmt.Errorf("%s doesn't match %s: run `godev progress md` (never edit it by hand)", progressMD, progressDB)
 			}
 			return nil

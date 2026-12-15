@@ -81,6 +81,7 @@ func (s *trayState) get() wm.BarStatus {
 func (s *trayState) sample(env Env) {
 	f := readFacts(env, &s.prev, &s.prevAt)
 	st := formatTray(f)
+	addSessionPills(&st, session.snap(), wallNow(env)())
 	if s.icons {
 		iconLabels(&st, f)
 	}
@@ -340,6 +341,167 @@ func formatTray(f trayFacts) wm.BarStatus {
 	return st
 }
 
+// addSessionPills adds the menus every desktop has: volume, now playing,
+// quiet, and the clock. snap comes from the player. now is the wall clock.
+func addSessionPills(st *wm.BarStatus, snap playSnap, now time.Time) {
+	if st.Detail == nil {
+		st.Detail = map[string][]string{}
+	}
+	st.Detail[wm.PillClock] = clockLines(now, snap)
+	st.Detail[wm.PillVolume] = volumeLines(snap)
+	st.Pills = append(st.Pills, wm.Pill{ID: wm.PillVolume, Label: volumeLabel(snap)})
+	if snap.HasTrack {
+		st.Detail[wm.PillMedia] = mediaLines(snap)
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillMedia, Label: mediaLabel(snap)})
+	}
+	if snap.Quiet {
+		st.Detail[wm.PillQuiet] = quietLines(snap)
+		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillQuiet, Label: "Quiet"})
+	}
+}
+
+func volumeLabel(s playSnap) string {
+	if s.Muted || s.Volume == 0 {
+		return "Muted"
+	}
+	return fmt.Sprintf("Vol %d%%", s.Volume)
+}
+
+func mediaLabel(s playSnap) string {
+	title := s.Title
+	if title == "" {
+		title = "Player"
+	}
+	title = clipLabel(title)
+	if s.Playing {
+		return "▶ " + title
+	}
+	if s.Pause {
+		return "❚❚ " + title
+	}
+	return "■ " + title
+}
+
+func volumeLines(s playSnap) []string {
+	state := fmt.Sprintf("Volume\t%d%%", s.Volume)
+	if s.Muted {
+		state = fmt.Sprintf("Volume\tmuted (%d%%)", s.Volume)
+	}
+	mute := "Mute"
+	if s.Muted {
+		mute = "Unmute"
+	}
+	return []string{state, "Louder", "Quieter", mute, "Open Player"}
+}
+
+func mediaLines(s playSnap) []string {
+	title := s.Title
+	if title == "" {
+		title = "nothing"
+	}
+	state := "stopped"
+	switch {
+	case s.Playing:
+		state = "playing"
+	case s.Pause:
+		state = "paused"
+	}
+	play := "Play"
+	if s.Playing {
+		play = "Pause"
+	}
+	lines := []string{title + "\t" + state, play, "Previous", "Next", "Stop", "Open Player"}
+	if s.Note != "" {
+		lines = append(lines, s.Note)
+	}
+	if s.Count > 1 {
+		lines = append(lines, fmt.Sprintf("track\t%d/%d", s.Index+1, s.Count))
+	}
+	return lines
+}
+
+func quietLines(s playSnap) []string {
+	q := "off"
+	if s.Quiet {
+		q = "on"
+	}
+	return []string{"Quiet\t" + q, "Notifications stay in this menu until a notification daemon exists.", "Turn quiet off"}
+}
+
+// clockLines is the clock menu: the date, a Monday-first month, and quiet.
+func clockLines(now time.Time, s playSnap) []string {
+	lines := monthCalendar(now)
+	q := "off"
+	if s.Quiet {
+		q = "on"
+	}
+	lines = append(lines, "", "Quiet\t"+q, "Toggle quiet")
+	return lines
+}
+
+// monthCalendar is one month, Monday first, today in brackets.
+func monthCalendar(t time.Time) []string {
+	year, month, today := t.Date()
+	first := time.Date(year, month, 1, 0, 0, 0, 0, t.Location())
+	lead := (int(first.Weekday()) + 6) % 7 // Monday is 0
+	dim := time.Date(year, month+1, 0, 0, 0, 0, 0, t.Location()).Day()
+	lines := []string{t.Format("Monday 2 January 2006"), "Mo  Tu  We  Th  Fr  Sa  Su"}
+	row := make([]string, 0, 7)
+	for range lead {
+		row = append(row, "    ")
+	}
+	for d := 1; d <= dim; d++ {
+		if d == today {
+			row = append(row, fmt.Sprintf("[%2d]", d))
+		} else {
+			row = append(row, fmt.Sprintf(" %2d ", d))
+		}
+		if len(row) == 7 {
+			lines = append(lines, strings.Join(row, ""))
+			row = row[:0]
+		}
+	}
+	if len(row) > 0 {
+		lines = append(lines, strings.Join(row, ""))
+	}
+	return lines
+}
+
+// trayAction is the click on a menu line. "" means the line is a label.
+func trayAction(id, line string) string {
+	switch line {
+	case "Louder":
+		return "vol-up"
+	case "Quieter":
+		return "vol-down"
+	case "Mute", "Unmute":
+		return "mute"
+	case "Open Player":
+		return "player-open"
+	case "Play", "Pause":
+		return "media-toggle"
+	case "Previous":
+		return "media-prev"
+	case "Next":
+		return "media-next"
+	case "Stop":
+		return "media-stop"
+	case "Toggle quiet", "Turn quiet off":
+		return "quiet"
+	case "Open Bluetooth":
+		return "bt-open"
+	case "Keyboard light up":
+		return "kbd-up"
+	case "Keyboard light down":
+		return "kbd-down"
+	case "Leave":
+		if id == wm.PillWiFi {
+			return "wifi-leave"
+		}
+	}
+	return ""
+}
+
 // Nerd Font Material Design icons the tray uses, as Omarchy's bar does.
 const (
 	icCPU        = "\U000F0EE0" // cpu-64-bit
@@ -353,6 +515,11 @@ const (
 	icBatCharge  = "\U000F0084" // battery-charging
 	icBatFull    = "\U000F0079" // battery
 	icBatTenths0 = 0xF007A      // battery-10 … battery-90 are F007A … F0082
+	icVolHigh    = "\U000F057E" // volume-high
+	icVolMute    = "\U000F075F" // volume-mute
+	icPlay       = "\U000F040A" // play
+	icPause      = "\U000F03E4" // pause
+	icQuiet      = "\U000F0F6E" // moon-waning-crescent
 )
 
 // batIcon is the battery icon for percent: one per 10%, full from 95%.
@@ -413,6 +580,20 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 			}
 		case wm.PillBattery:
 			p.Label = fmt.Sprintf("%s %d%%", batIcon(f.Bat.Percent, f.Bat.Charging), f.Bat.Percent)
+		case wm.PillVolume:
+			if p.Label == "Muted" {
+				p.Label = icVolMute
+			} else {
+				p.Label = icVolHigh + " " + strings.TrimPrefix(p.Label, "Vol ")
+			}
+		case wm.PillMedia:
+			if strings.HasPrefix(p.Label, "▶ ") {
+				p.Label = icPlay + strings.TrimPrefix(p.Label, "▶")
+			} else if strings.HasPrefix(p.Label, "❚❚ ") {
+				p.Label = icPause + " " + strings.TrimPrefix(p.Label, "❚❚ ")
+			}
+		case wm.PillQuiet:
+			p.Label = icQuiet
 		}
 	}
 }
@@ -527,6 +708,7 @@ func btLines(b btFacts) []string {
 	for _, name := range b.Bonds {
 		lines = append(lines, "bonded\t"+name)
 	}
+	lines = append(lines, "Open Bluetooth")
 	return lines
 }
 
@@ -551,6 +733,8 @@ func batLines(b batFacts) []string {
 		fmt.Sprintf("charge\t%d%%", b.Percent),
 		"charger\t" + ch,
 		"lid\t" + lid,
+		"Keyboard light up",
+		"Keyboard light down",
 	}
 }
 
@@ -585,6 +769,14 @@ func pillTitle(id string) string {
 		return "Bluetooth"
 	case wm.PillBattery:
 		return "Battery"
+	case wm.PillVolume:
+		return "Volume"
+	case wm.PillMedia:
+		return "Player"
+	case wm.PillQuiet:
+		return "Quiet"
+	case wm.PillClock:
+		return "Clock"
 	default:
 		return id
 	}

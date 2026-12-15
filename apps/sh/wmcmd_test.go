@@ -11,11 +11,12 @@ func TestBrightnessStep(t *testing.T) {
 		e    input.Event
 		want int
 	}{
-		{input.Event{Kind: input.KeyDown, Code: keyF1}, -1},
-		{input.Event{Kind: input.KeyDown, Code: keyF2}, 1},
-		{input.Event{Kind: input.KeyUp, Code: keyF2}, 0},
-		{input.Event{Kind: input.KeyDown, Code: keyF2, Mods: input.ModLGUI}, 0},
-		{input.Event{Kind: input.KeyDown, Code: 0x3c}, 0}, // F3
+		{input.Event{Kind: input.KeyDown, Code: 0x3a}, -1},
+		{input.Event{Kind: input.KeyDown, Code: 0x3b}, 1},
+		{input.Event{Kind: input.KeyUp, Code: 0x3b}, 0},
+		{input.Event{Kind: input.KeyDown, Code: 0x3b, Mods: input.ModLGUI}, 0},
+		{input.Event{Kind: input.KeyDown, Code: 0x3a, Fn: true}, 0}, // Fn+F1 stays F1
+		{input.Event{Kind: input.KeyDown, Code: 0x3c}, 0},           // F3
 	} {
 		if got := brightnessStep(c.e); got != c.want {
 			t.Errorf("%v: %d, want %d", c.e, got, c.want)

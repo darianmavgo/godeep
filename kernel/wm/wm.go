@@ -487,6 +487,54 @@ func (m *Manager) FocusedNow() *Window {
 	return m.focusAtomic.Load()
 }
 
+// MissionWin is one open window for the F3 window list.
+type MissionWin struct {
+	Title string
+	WS    int
+}
+
+// Mission lists open windows, focused first in the title with a star.
+func (m *Manager) Mission(ctx context.Context) []MissionWin {
+	var out []MissionWin
+	_ = m.do(ctx, func() {
+		for _, w := range m.wins {
+			if w.closed {
+				continue
+			}
+			title := w.title
+			if w == m.focus {
+				title = "* " + title
+			}
+			out = append(out, MissionWin{Title: title, WS: w.ws})
+		}
+	})
+	return out
+}
+
+// FocusMission focuses the nth open window and switches to its workspace.
+func (m *Manager) FocusMission(ctx context.Context, n int) error {
+	if n < 0 {
+		return nil
+	}
+	return m.do(ctx, func() {
+		i := 0
+		for _, w := range m.wins {
+			if w.closed {
+				continue
+			}
+			if i == n {
+				if w.ws >= 1 && w.ws != m.ws {
+					m.switchWorkspace(w.ws)
+				}
+				m.raise(w)
+				m.setFocus(w)
+				return
+			}
+			i++
+		}
+	})
+}
+
 // TileMode selects a window placement preset (Apple window tiling shortcuts).
 type TileMode int
 
@@ -662,21 +710,21 @@ type Window struct {
 	title       string
 	titleAtomic atomic.Pointer[string]
 	w, h        int
-	pix        []byte // the client's
-	shown      []byte // the compositor's copy
-	at         image.Point
-	savedAt    image.Point
-	hasSaved   bool
-	hidden     bool
-	ws         int             // workspace 1..10
-	floating   bool            // true = floating; false = tiled (when Theme.Tiling)
-	sticky     bool            // visible on all workspaces
-	fullscreen int             // 0 = normal, 1 = workspace max, 2 = full screen
-	slot       image.Rectangle // assigned frame rectangle when tiled/fullscreen
-	events     chan input.Event
-	closeReq   chan struct{}
-	resizeCh   chan image.Point
-	closed     bool
+	pix         []byte // the client's
+	shown       []byte // the compositor's copy
+	at          image.Point
+	savedAt     image.Point
+	hasSaved    bool
+	hidden      bool
+	ws          int             // workspace 1..10
+	floating    bool            // true = floating; false = tiled (when Theme.Tiling)
+	sticky      bool            // visible on all workspaces
+	fullscreen  int             // 0 = normal, 1 = workspace max, 2 = full screen
+	slot        image.Rectangle // assigned frame rectangle when tiled/fullscreen
+	events      chan input.Event
+	closeReq    chan struct{}
+	resizeCh    chan image.Point
+	closed      bool
 }
 
 // NewWindow opens a w x h window on the current workspace and focuses it;

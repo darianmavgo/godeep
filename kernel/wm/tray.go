@@ -9,6 +9,10 @@ const (
 	PillWiFi      = "wifi"
 	PillBluetooth = "bt"
 	PillBattery   = "battery"
+	PillVolume    = "volume"
+	PillMedia     = "media"
+	PillQuiet     = "quiet"
+	PillClock     = "clock" // the bar clock, not a pill: its menu is Detail[PillClock]
 )
 
 // Pill is one item on the right of the bar. An empty Label is left out,

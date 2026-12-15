@@ -15,7 +15,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`mac/LinuxCoverage.md`](mac/LinuxCoverage.md) | Generated comparison of Linux vs. godeep drivers on this Mac (`make linuxref`) |
 | [`mac/TargetMyMac.md`](mac/TargetMyMac.md) | Reference: the M1 Pro's hardware, which Go package drives each block and what it was ported from, the driver foundation, the boot path |
 | [`mac/PartitioningMac.md`](mac/PartitioningMac.md) | Runbook: the godeep boot entry and `GODEEPDATA` partition next to macOS and Omarchy, `make native`, boot stages and the fault screen |
-| [`Progress.md`](Progress.md) | Progress by driver and capability (started, Parallels, native), generated from `progress.db`. **Never edit**: `godev progress set`, then `godev progress commit` |
+| [`Progress.md`](Progress.md) | Progress by driver and capability (started, Parallels, native), plus the macOS / Linux / Windows 11 comparison, generated from `progress.db`. **Never edit**: `godev progress set`, then `godev progress commit` |
 | [`TargetMyMacProgress.log`](TargetMyMacProgress.log) | The dated log of native work until 2026-12-09. Frozen: never edit (enforced by `tools/githooks/pre-commit`) |
 | [`mac/AGX.md`](mac/AGX.md) | The GPU driver: how AGX works, stages, status |
 | [`mac/WiFi.md`](mac/WiFi.md) | BCM4387 Wi-Fi bring-up (W0–W5) |

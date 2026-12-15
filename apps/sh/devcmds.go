@@ -202,28 +202,50 @@ func ntpCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	return nil
 }
 
-// kbdlight [PERCENT]: show or set the keyboard backlight.
-func kbdlight(_ context.Context, env Env, _ *proc.Proc, args []string) error {
-	type light interface {
-		Set(int)
-		Get() int
+// stepKbdLight moves the keyboard backlight by delta percent.
+func stepKbdLight(env Env, delta int) error {
+	l, err := findKbdLight(env)
+	if err != nil {
+		return err
+	}
+	l.Set(l.Get() + delta)
+	return nil
+}
+
+type kbdLight interface {
+	Set(int)
+	Get() int
+}
+
+func findKbdLight(env Env) (kbdLight, error) {
+	if env.Dev == nil {
+		return nil, errors.New("no keyboard backlight on this board")
 	}
 	for _, s := range env.Dev.List() {
-		l, ok := s.Service.(light)
+		l, ok := s.Service.(kbdLight)
 		if !ok || s.State != dev.Ready {
 			continue
 		}
-		if len(args) > 0 {
-			n, err := strconv.Atoi(strings.TrimSuffix(args[0], "%"))
-			if err != nil {
-				return errors.New("usage: kbdlight [0-100]")
-			}
-			l.Set(n)
-		}
-		fmt.Fprintf(env.out(), "keyboard backlight %d%%\n", l.Get())
-		return nil
+		return l, nil
 	}
-	return errors.New("no keyboard backlight on this board")
+	return nil, errors.New("no keyboard backlight on this board")
+}
+
+// kbdlight [PERCENT]: show or set the keyboard backlight.
+func kbdlight(_ context.Context, env Env, _ *proc.Proc, args []string) error {
+	l, err := findKbdLight(env)
+	if err != nil {
+		return err
+	}
+	if len(args) > 0 {
+		n, err := strconv.Atoi(strings.TrimSuffix(args[0], "%"))
+		if err != nil {
+			return errors.New("usage: kbdlight [0-100]")
+		}
+		l.Set(n)
+	}
+	fmt.Fprintf(env.out(), "keyboard backlight %d%%\n", l.Get())
+	return nil
 }
 
 func reboot(ctx context.Context, env Env, _ *proc.Proc, _ []string) error {

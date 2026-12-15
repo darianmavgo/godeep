@@ -27,7 +27,11 @@ bar: row { align: center; padding: 0 8px 0 6px; gap: 3px;
   }
 
   title: text { bind: signal(focus).title; color: var(--bar-muted); grow: 1; shrink: 4; margin: 0 8px; }
-  clock: text { bind: signal(clock); format: "Mon 15:04"; color: var(--bar-fg); shrink: 0; }
+  clock: row { height: 22px; padding: 0 8px; align: center; radius: 5px; shrink: 0;
+    on-click: "pill clock";
+    :hover { background: var(--bar-border); }
+    clock-label: text { bind: signal(clock); format: "Mon 15:04"; color: var(--bar-fg); }
+  }
   spacer { grow: 1; }
 
   tray: list { bind: signal(tray); item: "tray-pill"; gap: 2px; align: center; shrink: 0; margin: 0 4px 0 0;

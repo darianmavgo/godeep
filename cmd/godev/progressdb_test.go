@@ -2,6 +2,7 @@ package godev
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,72 @@ func TestProgressMessageSubjectLimit(t *testing.T) {
 	subject, _, _ := strings.Cut(progressMessage(events, rows, nil), "\n")
 	if len(subject) > 90 || !strings.HasSuffix(subject, "more)") {
 		t.Errorf("subject %q", subject)
+	}
+}
+
+func TestPlatformSeed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docs", "progress.db")
+	var rows []PlatformCap
+	if err := progressTx(path, true, func(db *sqlite3.Conn) (err error) {
+		rows, err = platformList(db)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != len(platformSeed) {
+		t.Fatalf("seeded %d, want %d", len(rows), len(platformSeed))
+	}
+	gaps := 0
+	seen := map[string]bool{}
+	for _, r := range rows {
+		if seen[r.Capability] {
+			t.Errorf("duplicate %s", r.Capability)
+		}
+		seen[r.Capability] = true
+		for _, v := range []string{r.MacOS, r.Linux, r.Win11, r.GoDeep} {
+			switch v {
+			case "yes", "partial", "no":
+			default:
+				t.Errorf("%s has %q", r.Capability, v)
+			}
+		}
+		if r.MacOS == "yes" && r.Linux == "yes" && r.Win11 == "yes" && r.GoDeep != "yes" {
+			gaps++
+		}
+	}
+	for _, name := range []string{"volume", "media play pause", "calendar", "notifications", "video playback"} {
+		if !seen[name] {
+			t.Errorf("missing %s", name)
+		}
+	}
+	md := platformMarkdown(rows)
+	if !strings.Contains(md, "## Platforms") || !strings.Contains(md, strconv.Itoa(gaps)+" of these") {
+		t.Fatalf("markdown gaps %d:\n%s", gaps, md)
+	}
+	if err := progressTx(path, true, func(db *sqlite3.Conn) error {
+		return platformSet(db, "notifications", "partial", "a list exists, nothing posts yet")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := progressTx(path, true, func(db *sqlite3.Conn) (err error) {
+		rows, err = platformList(db)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.Capability == "notifications" && (r.GoDeep != "partial" || r.Notes != "a list exists, nothing posts yet") {
+			t.Fatalf("set did not stick: %+v", r)
+		}
+	}
+	if err := progressTx(path, true, func(db *sqlite3.Conn) error {
+		return platformSet(db, "not a capability", "yes", "")
+	}); err == nil {
+		t.Fatal("unknown capability accepted")
+	}
+	doc := progressDocument(nil, rows)
+	if !strings.Contains(doc, "## Platforms") || !strings.Contains(doc, "notifications") {
+		t.Fatal("document dropped the platform section")
 	}
 }
 

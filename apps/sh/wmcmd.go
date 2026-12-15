@@ -159,23 +159,16 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc)
 	}
 }
 
-// Brightness keys: F1 down, F2 up, as on a Mac whose function keys are
-// media keys (macOS's default; the Mac's keyboard sends them as F1 and F2).
-// With any modifier held they stay F1 and F2.
-const (
-	keyF1 = 0x3a
-	keyF2 = 0x3b
-)
-
 // brightnessStep is -1 or +1 for a brightness key press, else 0.
+// Fn held keeps F1 and F2 as F-keys (macOS's default).
 func brightnessStep(e input.Event) int {
-	if e.Kind != input.KeyDown || e.Mods != 0 {
+	if e.Kind != input.KeyDown {
 		return 0
 	}
-	switch e.Code {
-	case keyF1:
+	switch act, _ := input.MacFunction(e.Code, e.Fn, e.Mods); act {
+	case input.FnBrightnessDown:
 		return -1
-	case keyF2:
+	case input.FnBrightnessUp:
 		return 1
 	}
 	return 0

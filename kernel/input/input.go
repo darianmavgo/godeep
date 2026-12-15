@@ -60,6 +60,7 @@ type Event struct {
 	Code   uint16
 	Down   bool
 	Mods   byte // keyboard modifiers at the time (HID bits, see Mod*)
+	Fn     bool // the Apple Fn key was down (function row stays F1–F12)
 	DX, DY int32
 	X, Y   int32
 	Time   time.Time
@@ -68,7 +69,11 @@ type Event struct {
 func (e Event) String() string {
 	switch e.Kind {
 	case KeyDown, KeyUp:
-		return fmt.Sprintf("%s %s (usage %#02x, mods %#02x)", e.Kind, KeyName(byte(e.Code)), e.Code, e.Mods)
+		s := fmt.Sprintf("%s %s (usage %#02x, mods %#02x)", e.Kind, KeyName(byte(e.Code)), e.Code, e.Mods)
+		if e.Fn {
+			s += " fn"
+		}
+		return s
 	case Motion, Wheel:
 		return fmt.Sprintf("%s dx=%d dy=%d", e.Kind, e.DX, e.DY)
 	case Button:

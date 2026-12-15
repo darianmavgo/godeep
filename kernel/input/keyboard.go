@@ -27,7 +27,12 @@ type Keyboard struct {
 	heldMods byte
 	next     time.Time
 	layout   layoutRef // US until SetLayout
+	fn       byte      // Apple report's fn byte; 0 on other keyboards
 }
+
+// SetFn records the Apple keyboard's fn byte for the next State. Any
+// non-zero value means Fn is held. Other keyboards leave it at 0.
+func (d *Keyboard) SetFn(fn byte) { d.fn = fn }
 
 // State feeds the current modifiers and pressed keys (zeros ignored).
 func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
@@ -43,17 +48,18 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 			bit := byte(1) << i
 			switch {
 			case mods&bit != 0 && d.mods&bit == 0:
-				d.Events.Send(Event{Kind: KeyDown, Code: ModifierUsage + uint16(i), Mods: mods, Time: now})
+				d.Events.Send(Event{Kind: KeyDown, Code: ModifierUsage + uint16(i), Mods: mods, Fn: FnHeld(d.fn), Time: now})
 			case mods&bit == 0 && d.mods&bit != 0:
-				d.Events.Send(Event{Kind: KeyUp, Code: ModifierUsage + uint16(i), Mods: mods, Time: now})
+				d.Events.Send(Event{Kind: KeyUp, Code: ModifierUsage + uint16(i), Mods: mods, Fn: FnHeld(d.fn), Time: now})
 			}
 		}
 	}
 	d.mods = mods
+	fn := FnHeld(d.fn)
 	if d.Events != nil {
 		for _, k := range d.down {
 			if k != 0 && !contains(cur, k) {
-				d.Events.Send(Event{Kind: KeyUp, Code: uint16(k), Mods: mods, Time: now})
+				d.Events.Send(Event{Kind: KeyUp, Code: FnChord(uint16(k), fn), Mods: mods, Fn: fn, Time: now})
 			}
 		}
 	}
@@ -62,8 +68,9 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 		if k == 0 || contains(d.down, k) {
 			continue
 		}
+		code := FnChord(uint16(k), fn)
 		if d.Events != nil {
-			d.Events.Send(Event{Kind: KeyDown, Code: uint16(k), Mods: mods, Time: now})
+			d.Events.Send(Event{Kind: KeyDown, Code: code, Mods: mods, Fn: fn, Time: now})
 		}
 		if k == 0x39 { // Caps Lock
 			d.caps = !d.caps
@@ -72,7 +79,7 @@ func (d *Keyboard) State(mods byte, keys []byte, now time.Time) {
 		if mods&(ModLGUI|ModRGUI) != 0 {
 			continue // Super (Command) combinations are shortcuts, not text: events only
 		}
-		if b := d.layout.get().translate(k, mods, d.caps); len(b) > 0 {
+		if b := d.layout.get().translate(byte(code), mods, d.caps); len(b) > 0 {
 			if d.Emit != nil {
 				d.Emit(b)
 			}
@@ -95,7 +102,8 @@ func (d *Keyboard) Tick(now time.Time) {
 	if d.held == 0 || now.Before(d.next) {
 		return
 	}
-	if b := d.layout.get().translate(d.held, d.heldMods, d.caps); len(b) > 0 && d.Emit != nil {
+	code := byte(FnChord(uint16(d.held), FnHeld(d.fn)))
+	if b := d.layout.get().translate(code, d.heldMods, d.caps); len(b) > 0 && d.Emit != nil {
 		d.Emit(b)
 	}
 	d.next = now.Add(RepeatRate)
@@ -178,6 +186,14 @@ func Translate(k, mods byte, caps bool) []byte {
 		return []byte{0x1b, '[', "CDBA"[k-0x4f]}
 	case k == 0x4c: // forward delete
 		return []byte{0x1b, '[', '3', '~'}
+	case k == 0x4a: // home
+		return []byte{0x1b, '[', 'H'}
+	case k == 0x4d: // end
+		return []byte{0x1b, '[', 'F'}
+	case k == 0x4b: // page up
+		return []byte{0x1b, '[', '5', '~'}
+	case k == 0x4e: // page down
+		return []byte{0x1b, '[', '6', '~'}
 	}
 	return nil
 }
@@ -199,7 +215,8 @@ func KeyName(k byte) string {
 var keyNames = map[byte]string{
 	0x28: "enter", 0x29: "esc", 0x2a: "backspace", 0x2b: "tab", 0x2c: "space", 0x2d: "-", 0x2e: "=",
 	0x2f: "[", 0x30: "]", 0x31: "\\", 0x33: ";", 0x34: "'", 0x35: "`", 0x36: ",", 0x37: ".", 0x38: "/",
-	0x39: "capslock", 0x4c: "delete", 0x4f: "right", 0x50: "left", 0x51: "down", 0x52: "up",
+	0x39: "capslock", 0x4a: "home", 0x4b: "pageup", 0x4c: "delete", 0x4d: "end", 0x4e: "pagedown",
+	0x4f: "right", 0x50: "left", 0x51: "down", 0x52: "up",
 	0x3a: "f1", 0x3b: "f2", 0x3c: "f3", 0x3d: "f4", 0x3e: "f5", 0x3f: "f6", 0x40: "f7", 0x41: "f8",
 	0x42: "f9", 0x43: "f10", 0x44: "f11", 0x45: "f12",
 	0xe0: "lctrl", 0xe1: "lshift", 0xe2: "lalt", 0xe3: "lcmd", 0xe4: "rctrl", 0xe5: "rshift", 0xe6: "ralt", 0xe7: "rcmd",

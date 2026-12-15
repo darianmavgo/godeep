@@ -248,6 +248,7 @@ func (k *transport) read() error {
 	m, _ := ParseMessage(p.Flags, p.Device, raw)
 	if r, ok := m.KeyboardReport(); ok {
 		k.st.set(func() { k.st.kbd++ })
+		k.kbd.SetFn(r[9]) // Fn is the last byte; the top row is F1–F12 either way
 		k.kbd.State(r[1], r[3:9], now)
 		return nil
 	}

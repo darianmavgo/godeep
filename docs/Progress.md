@@ -1,10 +1,10 @@
 # godeep progress, by driver and capability
 
-Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file**: change a row with `godev progress set` (`docs/Progress.md` is rewritten each time) and commit with `godev progress commit`. The append-only log before 2026-12-09 is `docs/TargetMyMacProgress.log`.
+Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file**: change a row with `godev progress set` (`docs/Progress.md` is rewritten each time) and commit with `godev progress commit`. The append-only log before 2026-12-09 is `docs/TargetMyMacProgress.log`. The Platforms section compares macOS, Linux and Windows 11 with godeep (`godev progress platforms`).
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-154 capabilities of 86 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
+157 capabilities of 87 drivers and subsystems: 53 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -57,6 +57,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
+| media player | 2026-12-15 05:48 |  |  | player plays Ode to Joy or a 48 kHz stereo wav or mp3, and the function keys share that transport. Pause keeps the place in the clip. mp4, webm, mov, mkv, gif and pictures are named and report that playback is not ported. Volume, mute and quiet stay in memory and reset each boot. Host tests cover the transport and the menus. The speakers have not been heard. The comparison is platform_caps. |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
@@ -468,6 +469,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | vector toolkit, gpu demo | 2026-11-27 11:37 | 2026-12-01 16:14 |  | 129 fps at 1024x768 on 8 cores. |
 
+## `kernel/input`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Mac function keys | 2026-12-15 05:48 |  |  | 2021 MacBook Pro row: F1/F2 brightness, F3 window list, F4 system panel, F5 says the microphone is not ported, F6 quiet, F7-F9 the player, F10-F12 mute and volume. Fn held keeps F1-F12 and turns the arrows into home, end and page. Host tests cover the mapping (go test -race -count=50). Not confirmed on a native boot. Not seen on Parallels. The comparison with macOS, Linux and Windows 11 is platform_caps. |
+
 ## `kernel/klog`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -488,6 +495,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
+| tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar, in the Omarchy pill style. The clock menu is a Monday-first month with today marked. Wi-Fi Leave, Bluetooth and keyboard light are in their menus. Other programs cannot add a tray icon, and nothing posts notifications. Host tests cover the menu lines. Not seen on a native boot or on Parallels. Where macOS, Linux and Windows 11 all have a capability, platform_caps records whether godeep does. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 
 ## `linux-app`
@@ -589,3 +597,43 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Added tools/sqlite-merge.sh (sqldiff --primarykey + events.id autoincrement rewrite), .gitattributes (*.db/*.sqlite merge=sqlite), tools/githooks/post-merge & install.sh, and real git-merge test (tools/sqlitemerge); installed in local .git/config |
+
+## Platforms
+
+What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `yes`, `partial` or `no`. When the three are `yes`, godeep should be too. Change a cell with `godev progress platform set CAPABILITY --godeep yes|partial|no`. The seed is `INSERT OR IGNORE`, so a set value stays.
+
+| Area | Capability | macOS | Linux | Windows 11 | GoDeep | Notes |
+|---|---|---|---|---|---|---|
+| desktop | app menu | yes | yes | yes | yes | The system panel lists every app. |
+| desktop | clipboard | yes | yes | yes | yes | Copy and paste, including the host clipboard when one is connected. |
+| desktop | file manager | yes | yes | yes | partial | The shell and GoFar open files. There is no spatial file window. |
+| desktop | keyboard backlight | yes | partial | no | partial | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
+| desktop | terminal | yes | yes | yes | yes | The shell in a window. |
+| desktop | web browser | yes | yes | yes | partial | GoFar. It is not a full browser. |
+| desktop | workspaces | yes | yes | yes | yes | Ten workspaces, from the bar or Super+number. |
+| keys | brightness keys | yes | yes | yes | partial | F1 and F2 call the panel. Fn keeps them as F-keys. Not confirmed on this boot. |
+| keys | dictation key | yes | partial | yes | no | F5 is the microphone key. The microphone array has no driver. Linux does not always have this key. |
+| keys | fn chooses F-keys | yes | partial | no | yes | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
+| keys | media next | yes | yes | yes | partial | F9 calls the player. Not heard on the Mac. |
+| keys | media play pause | yes | yes | yes | partial | F8 calls the player. Not heard on the Mac. |
+| keys | media previous | yes | yes | yes | partial | F7 calls the player. Not heard on the Mac. |
+| keys | search | yes | yes | yes | partial | F4 opens the system panel. It does not search files. |
+| keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. Not heard on the Mac. |
+| keys | window overview | yes | yes | yes | partial | F3 lists windows and a click focuses one. It is not a zoomed overview. |
+| media | media player | yes | yes | yes | partial | The player command and the function keys share one transport. Volume and quiet reset each boot. |
+| media | music playback | yes | yes | yes | partial | player plays 48 kHz stereo wav and mp3 through the speaker card. Not heard on the Mac. |
+| media | video playback | yes | yes | yes | no | mp4, webm and pictures are named in the playlist. No decoder plays them. |
+| tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
+| tray | bluetooth menu | yes | yes | yes | partial | The pill opens a menu; Open Bluetooth opens the devices window. |
+| tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
+| tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
+| tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet. Quiet resets each boot. There is no notification stream for it to suppress. |
+| tray | mute | yes | yes | yes | partial | Mute is in the volume menu and on F10. Playback has not been heard on the Mac. |
+| tray | network menu | yes | yes | yes | partial | Wi-Fi status and Leave. The menu does not list scan results. |
+| tray | notifications | yes | yes | yes | no | Nothing posts notifications, so there is no list to open. |
+| tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. Audio has not been heard on the Mac. |
+| tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
+| tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
+| tray | volume | yes | yes | yes | partial | A volume menu and software gain. Volume resets each boot. The speakers have not been heard on the Mac. |
+
+20 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
