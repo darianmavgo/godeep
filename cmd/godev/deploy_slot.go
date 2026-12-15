@@ -14,45 +14,45 @@ import (
 	"godeep/pkg/gooutside"
 )
 
-// installMode chooses how `make install` deploys the applem1 Image.
+// deployMode chooses how `make deploy` sends the applem1 Image to a boot slot.
 //
 //	esp   — existing GoBoot loader packaging (native.sh / godeep-partition.sh)
 //	net   — godeep goboot push to BOOTGODEEP1|2 (ADDR=host:5650)
 //	local — gzip + copy Image.gz onto a mounted BOOTGODEEP{1,2} volume
 //	auto  — ADDR → net; else a visible slot mount → local; else esp
 const (
-	installModeAuto  = "auto"
-	installModeNet   = "net"
-	installModeLocal = "local"
-	installModeESP   = "esp"
+	deployModeAuto  = "auto"
+	deployModeNet   = "net"
+	deployModeLocal = "local"
+	deployModeESP   = "esp"
 )
 
-func resolveInstallMode(r *Run) string {
+func resolveDeployMode(r *Run) string {
 	mode := strings.ToLower(strings.TrimSpace(r.V("MODE")))
 	switch mode {
-	case "", installModeAuto:
+	case "", deployModeAuto:
 		if r.V("ADDR") != "" {
-			return installModeNet
+			return deployModeNet
 		}
 		if _, ok := findSlotMounts(r); ok {
-			return installModeLocal
+			return deployModeLocal
 		}
-		return installModeESP
+		return deployModeESP
 	case "net", "push", "network", "goboot-push":
-		return installModeNet
+		return deployModeNet
 	case "local", "copy", "mount":
-		return installModeLocal
+		return deployModeLocal
 	case "esp", "native", "partition", "loader":
-		return installModeESP
+		return deployModeESP
 	default:
 		return mode // caller errors
 	}
 }
 
-// slotInstallDryRun is true unless the operator confirms a write.
-// Slot net/local installs are dry-run by default (CONFIRM=1 or DRY=0 to write).
+// slotDeployDryRun is true unless the operator confirms a write.
+// Slot net/local deploys are dry-run by default (CONFIRM=1 or DRY=0 to write).
 // ESP/native packaging keeps the older DRY=1 opt-in preview.
-func slotInstallDryRun(r *Run) bool {
+func slotDeployDryRun(r *Run) bool {
 	if r.On("CONFIRM") {
 		return false
 	}
@@ -102,42 +102,42 @@ func findSlotMounts(r *Run) (map[netslot.Slot]string, bool) {
 	return out, len(out) > 0
 }
 
-func parseInstallSlot(r *Run) (netslot.Slot, error) {
+func parseDeploySlot(r *Run) (netslot.Slot, error) {
 	s := r.V("SLOT")
 	if s == "" {
 		return "", nil // empty = inactive
 	}
 	slot, ok := netslot.Parse(s)
 	if !ok {
-		return "", fmt.Errorf("install: SLOT=%q want 1|2 (BOOTGODEEP1|BOOTGODEEP2), or empty for inactive", s)
+		return "", fmt.Errorf("deploy: SLOT=%q want 1|2 (BOOTGODEEP1|BOOTGODEEP2), or empty for inactive", s)
 	}
 	return slot, nil
 }
 
-// installSlotNet pushes the applem1 Image through GoBoot netload.
-func installSlotNet(r *Run) error {
+// deploySlotNet pushes the applem1 Image through GoBoot netload.
+func deploySlotNet(r *Run) error {
 	addr := r.V("ADDR")
 	if addr == "" {
-		return fmt.Errorf("install MODE=net: set ADDR=host:%d (GoBoot netload; PR 11 brings Wi-Fi up on the Mac)", netslot.DefaultPort)
+		return fmt.Errorf("deploy MODE=net: set ADDR=host:%d (GoBoot netload; PR 11 brings Wi-Fi up on the Mac)", netslot.DefaultPort)
 	}
 	img := r.imagePath("applem1")
 	if _, err := os.Stat(r.Path(img)); err != nil {
-		return fmt.Errorf("install: missing %s (make godeep-native first)", img)
+		return fmt.Errorf("deploy: missing %s (make godeep-native first)", img)
 	}
-	slot, err := parseInstallSlot(r)
+	slot, err := parseDeploySlot(r)
 	if err != nil {
 		return err
 	}
-	dry := slotInstallDryRun(r)
+	dry := slotDeployDryRun(r)
 	sel := selectAfterPush(r)
 	slotNote := "inactive"
 	if slot != "" {
 		slotNote = string(slot) + " (" + netslot.Label(slot) + ")"
 	}
-	fmt.Printf("install net: ADDR=%s SLOT=%s SELECT=%v REBOOT=%v image=%s\n",
+	fmt.Printf("deploy net: ADDR=%s SLOT=%s SELECT=%v REBOOT=%v image=%s\n",
 		addr, slotNote, sel, r.On("REBOOT"), img)
 	if dry {
-		fmt.Println("install net: dry-run (CONFIRM=1 or DRY=0 to push)")
+		fmt.Println("deploy net: dry-run (CONFIRM=1 or DRY=0 to push)")
 		args := []string{"run", "./cmd/godeep", "goboot", "push", "-addr", addr}
 		if slot != "" {
 			args = append(args, "-slot", string(slot))
@@ -166,22 +166,22 @@ func installSlotNet(r *Run) error {
 	return r.Go(nil, args...)
 }
 
-// installSlotLocal gzips the applem1 Image and copies it to a mounted slot.
-func installSlotLocal(r *Run) error {
+// deploySlotLocal gzips the applem1 Image and copies it to a mounted slot.
+func deploySlotLocal(r *Run) error {
 	mounts, ok := findSlotMounts(r)
 	if !ok {
-		return fmt.Errorf("install MODE=local: mount BOOTGODEEP1 and/or BOOTGODEEP2 (or set BOOTGODEEP1_MNT / BOOTGODEEP2_MNT)")
+		return fmt.Errorf("deploy MODE=local: mount BOOTGODEEP1 and/or BOOTGODEEP2 (or set BOOTGODEEP1_MNT / BOOTGODEEP2_MNT)")
 	}
 	imgPath := r.Path(r.imagePath("applem1"))
 	raw, err := os.ReadFile(imgPath)
 	if err != nil {
-		return fmt.Errorf("install: read image: %w (make godeep-native first)", err)
+		return fmt.Errorf("deploy: read image: %w (make godeep-native first)", err)
 	}
 	gz, rawSize, err := gooutside.GzipImage(raw)
 	if err != nil {
 		return err
 	}
-	want, err := parseInstallSlot(r)
+	want, err := parseDeploySlot(r)
 	if err != nil {
 		return err
 	}
@@ -199,7 +199,7 @@ func installSlotLocal(r *Run) error {
 	}
 	root, ok := mounts[target]
 	if !ok {
-		return fmt.Errorf("install local: slot %s (%s) is not mounted (have %v)", target, netslot.Label(target), mountKeys(mounts))
+		return fmt.Errorf("deploy local: slot %s (%s) is not mounted (have %v)", target, netslot.Label(target), mountKeys(mounts))
 	}
 	sel := selectAfterPush(r)
 	sum := sha256.Sum256(gz)
@@ -211,17 +211,17 @@ func installSlotLocal(r *Run) error {
 	if sel {
 		root1, ok := mounts[netslot.Slot1]
 		if !ok {
-			return fmt.Errorf("install local: SELECT needs BOOTGODEEP1 mounted to write %s", netslot.ActiveRel)
+			return fmt.Errorf("deploy local: SELECT needs BOOTGODEEP1 mounted to write %s", netslot.ActiveRel)
 		}
 		activeOut = filepath.Join(root1, netslot.ActiveRel)
 	}
-	fmt.Printf("install local: %s → %s (%s)\n", r.imagePath("applem1"), imgOut, netslot.Label(target))
+	fmt.Printf("deploy local: %s → %s (%s)\n", r.imagePath("applem1"), imgOut, netslot.Label(target))
 	if sel {
-		fmt.Printf("install local: select slot %s → %s\n", target, activeOut)
+		fmt.Printf("deploy local: select slot %s → %s\n", target, activeOut)
 	}
-	if slotInstallDryRun(r) {
-		fmt.Printf("install local: would write Image.gz (%d bytes, sha256 %x) and info.txt\n", len(gz), sum)
-		fmt.Println("install local: dry-run (CONFIRM=1 or DRY=0 to write)")
+	if slotDeployDryRun(r) {
+		fmt.Printf("deploy local: would write Image.gz (%d bytes, sha256 %x) and info.txt\n", len(gz), sum)
+		fmt.Println("deploy local: dry-run (CONFIRM=1 or DRY=0 to write)")
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(imgOut), 0o755); err != nil {
@@ -241,9 +241,9 @@ func installSlotLocal(r *Run) error {
 			return err
 		}
 	}
-	fmt.Printf("install local: wrote slot %s (%s): Image.gz %d bytes\n", target, netslot.Label(target), len(gz))
+	fmt.Printf("deploy local: wrote slot %s (%s): Image.gz %d bytes\n", target, netslot.Label(target), len(gz))
 	if r.On("REBOOT") {
-		fmt.Println("install local: REBOOT=1 is ignored for local copy (reboot the Mac yourself, or use ADDR=… REBOOT=1)")
+		fmt.Println("deploy local: REBOOT=1 is ignored for local copy (reboot the Mac yourself, or use ADDR=… REBOOT=1)")
 	}
 	return nil
 }

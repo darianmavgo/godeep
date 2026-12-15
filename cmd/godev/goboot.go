@@ -8,7 +8,7 @@ import (
 
 // GoBoot (cmd/goboot, README.md there): m1n1 ported to Go. These targets
 // build it and fetch the m1n1 sources it is ported from. `make goboot`
-// only builds the boot image. `make goboot install` installs it.
+// only builds the boot image. `make goboot deploy` writes it to a slot.
 
 // gobootTextStart is GoBoot's TEXT_START (board/goboot mem.go: RAM_START
 // + 1 MB); the Image is linked a page lower (entry_arm64.s IMAGE_BASE).
@@ -27,11 +27,11 @@ var gobootRefs = []struct{ dir, url, commit string }{
 }
 
 func init() {
-	add("goboot", "build the boot image (bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img) and stop. `make goboot install` installs it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)", func(r *Run, _ []string) error {
+	add("goboot", "build the boot image (bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img) and stop. `make goboot deploy` writes it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)", func(r *Run, _ []string) error {
 		if err := buildGoBoot(r); err != nil {
 			return err
 		}
-		// native, install and goboot-stage1 depend on the loader only.
+		// native, deploy and goboot-stage1 depend on the loader only.
 		// `make goboot` is the command that builds the image you boot.
 		if !gobootStandalone(r) {
 			return nil
@@ -40,10 +40,10 @@ func init() {
 			return err
 		}
 		fmt.Println("built bin/goboot/goboot.bin")
-		if gobootWantsInstall(r) {
-			return nil // the install goal, next in this same run, writes the slot
+		if gobootWantsDeploy(r) {
+			return nil // the deploy goal, next in this same run, writes the slot
 		}
-		fmt.Println("install with: make goboot install")
+		fmt.Println("deploy with: make goboot deploy")
 		return nil
 	})
 
@@ -51,7 +51,7 @@ func init() {
 		return r.Go(nil, "run", "./cmd/godeep", "goboot", "menu")
 	})
 
-	add("goboot-push", "build applem1 Image and push it into a GoBoot boot slot (SLOT=1|2 or empty=inactive, ADDR=host:5650, REBOOT=1). Prefer `make godeep-native` then `make install ADDR=…` (dry-run unless CONFIRM=1)", func(r *Run, _ []string) error {
+	add("goboot-push", "build applem1 Image and push it into a GoBoot boot slot (SLOT=1|2 or empty=inactive, ADDR=host:5650, REBOOT=1). Prefer `make godeep-native` then `make deploy ADDR=…` (dry-run unless CONFIRM=1)", func(r *Run, _ []string) error {
 		addr := r.V("ADDR")
 		if addr == "" {
 			return fmt.Errorf("goboot-push: set ADDR=host:%d (GoBoot netload listener)", 5650)
@@ -127,7 +127,7 @@ func buildGoBoot(r *Run) error {
 }
 
 // gobootStandalone is `make goboot` itself. A dependency (make native,
-// make install, make goboot-stage1) only needs the loader. GOBOOT_LOADER=1
+// make deploy, make goboot-stage1) only needs the loader. GOBOOT_LOADER=1
 // is the same, for native.sh's fallback when it only wants goboot.bin.
 func gobootStandalone(r *Run) bool {
 	if r.On("GOBOOT_LOADER") {
@@ -136,14 +136,14 @@ func gobootStandalone(r *Run) bool {
 	return len(r.goals) > 0 && r.goals[0] == "goboot"
 }
 
-// gobootWantsInstall is `make goboot install`: the install target follows
+// gobootWantsDeploy is `make goboot deploy`: the deploy target follows
 // in the same godev run and writes the slot.
-func gobootWantsInstall(r *Run) bool {
+func gobootWantsDeploy(r *Run) bool {
 	if !gobootStandalone(r) {
 		return false
 	}
 	for _, g := range r.goals[1:] {
-		if g == "install" {
+		if g == "deploy" {
 			return true
 		}
 	}

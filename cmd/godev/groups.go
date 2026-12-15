@@ -22,7 +22,7 @@ var targetGroup = map[string]string{
 	"gooutside-dist": "build", "debug-dist": "build", "godeep-native": "build",
 
 	"goboot": "mac", "goboot-menu": "mac", "goboot-push": "mac", "goboot-stage1": "mac",
-	"goboot-ref": "mac", "native": "mac", "install": "mac", "slots": "mac",
+	"goboot-ref": "mac", "native": "mac", "deploy": "mac", "slots": "mac",
 	"slot": "mac", "promote": "mac", "push": "mac",
 
 	"efiboot": "parallels", "parallels-setup": "parallels", "parallels-data": "parallels",

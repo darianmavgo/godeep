@@ -21,7 +21,7 @@ import (
 //	go run ./cmd/godeep mkimage -ram 0x10100000000 \
 //	  -o bin/godeep-arm64/godeep-applem1.img bin/godeep-arm64/godeep-applem1.elf
 //
-// Slot deploy (Image.gz on BOOTGODEEP1/2) is `make install`, not this target.
+// Slot deploy (Image.gz on BOOTGODEEP1/2) is `make deploy`, not this target.
 
 func init() {
 	add("godeep-native", "build GoDeep for Apple Silicon (board/applem1): print the exact go build, then run it → bin/godeep-arm64/godeep-applem1.img (NOFW=1 skips embedded Wi-Fi/BT firmware)", func(r *Run, _ []string) error {
@@ -59,7 +59,7 @@ func printGodeepNativeRecipe(r *Run) {
 # Output: bin/godeep-arm64/godeep-applem1.elf → .img (arm64 Linux-style Image)
 # Toolchain: make toolchain-godeep   Firmware: make firmware-wifi / firmware-bt
 #            or NOFW=1 to build without embedded Wi-Fi/Bluetooth firmware
-# Deploy:    make install ADDR=host:5650   (or local mounts; see make help install)
+# Deploy:    make deploy ADDR=host:5650   (or local mounts; see make help deploy)
 # =============================================================================
 # Exact go build (optional -overlay /tmp/godeep-overlay-*.json is generated each run):`)
 	fmt.Fprintln(os.Stderr, commandLine(env, goBin, []string{

@@ -50,7 +50,7 @@ Scorecard comparing the three independently built native UI apps—[`linux-app/`
 
 ### 3. Easy dev with godeep native on Apple Silicon M1 (SSH updates & remote desktop)
 - **All three score very low (`1–2 / 10`)** because none have dedicated M1 dev, SSH deployment/update, or remote desktop UI:
-  - You can open the embedded `Shell` page in any of the three apps and manually run `ssh` or `godev` commands, which is why they aren't `0`, and **macOS gets a slight edge (`2/10`)** only because it runs natively on the same Mac host where `make native` / `make install` / `m1n1` tooling lives.
+  - You can open the embedded `Shell` page in any of the three apps and manually run `ssh` or `godev` commands, which is why they aren't `0`, and **macOS gets a slight edge (`2/10`)** only because it runs natively on the same Mac host where `make native` / `make deploy` / `m1n1` tooling lives.
   - None of the three provide:
     - A target/device panel for an attached M1 Mac (e.g., USB-C CDC-NCM link state, `stable`/`latest` boot slots, `dmesg`/fault log pull).
     - One-click build/push/update over SSH.

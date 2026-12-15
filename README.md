@@ -151,7 +151,7 @@ In a normal OS, a process is an address space plus threads. The kernel switches 
 It runs in two ways:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`):** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`) with SMP and no OS underneath:
   - **arm64 on Parallels Desktop (`board/virt`, default)** — the Mac's cores minus two via PSCI, UEFI bootloader (`tools/efiboot`), Omarchy tiling desktop, and macOS clipboard bridge (`make parallels` / `make parallels-hot`).
-  - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native install`).
+  - **arm64 on a real Apple Silicon MacBook Pro (`board/applem1`)**, booted directly via m1n1 (`make native` / `make native deploy`).
 - **Hosted (`!godeep`):** as a normal program on your Mac or Linux machine, for fast development and unit testing (`make hosted-run`, `make test`).
 
 This README is a tutorial. Work through it top to bottom.
@@ -868,7 +868,7 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 | `make kernel` | build `bin/godeep-arm64/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
 | `make godeep-native` | print and run the exact `go build` for GoDeep on Apple Silicon (`board/applem1` → `godeep-applem1.img`; not GoBoot) |
-| `make install` | deploy that Image: `ADDR=host:5650` net push / mounted `BOOTGODEEP*` local copy / else ESP pack (`CONFIRM=1` to write slot modes) |
+| `make deploy` | send that Image to a boot slot: `ADDR=host:5650` net push / mounted `BOOTGODEEP*` local copy / else ESP pack (`CONFIRM=1` to write slot modes) |
 | `make parallels` | build, then boot the GoDeep VM in Parallels and take a visual check (`LOOK=0` skips it; `BOOTARGS=...` for kernel arguments) |
 | `make parallels-hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes (alias: `make hot`) |
 | `make check-parallels` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check` lists every check-* target |

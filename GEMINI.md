@@ -16,7 +16,7 @@
 The same portable core builds for:
 - **Bare metal (`GOOS=godeep GOARCH=arm64`)** via our custom Go 1.27.4 fork (`goos-godeep-goarch-arm64`, with SMP support):
   - `board/virt` (`arm64`, default): Parallels Desktop ARM64 VM (8 cores via PSCI, UEFI `tools/efiboot` + DTB)
-  - `board/applem1` (`arm64` + `applem1` tag): Apple M1 Pro MacBook Pro (`J316sAP`), booted directly via m1n1 (`make native` / `make native install`)
+  - `board/applem1` (`arm64` + `applem1` tag): Apple M1 Pro MacBook Pro (`J316sAP`), booted directly via m1n1 (`make native` / `make native deploy`)
 - **Hosted (`!godeep`)**: `board/hosted` running as a normal macOS/Linux process for fast development and unit testing.
 
 ---
@@ -47,7 +47,7 @@ make everywhere64    # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arc
 make kernel          # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image           # build arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) via tools/mkimage
 make godeep-native   # print + run exact go build for Apple Silicon OS (board/applem1); not GoBoot
-make install         # deploy Image: ADDR=… goboot push / mounted BOOTGODEEP* / ESP (CONFIRM=1 writes slot modes)
+make deploy          # send Image to a boot slot: ADDR=… goboot push / mounted BOOTGODEEP* / ESP (CONFIRM=1 writes slot modes)
 make parallels       # the only Parallels boot: build + boot the GoDeep VM at its max, then a visual check (bin/parallels/look/latest/report.md)
 make parallels-hot   # auto-rebuild & reboot Parallels VM on .go/.s changes (alias: make hot; starts tools/clipd)
 make clipd           # run macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
@@ -56,8 +56,8 @@ make check             # list the check-* targets
 make check-parallels   # Parallels tests: go test -tags parallels ./tests/parallels/ (boots the VM; REUSE=1, LOOK=0)
 make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy ./tests/omarchy/
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
-make native          # host tests + Mac image + install to Mac ESP (no prompts)
-make native install  # same as make native (single install, no confirmations)
+make native          # host tests + Mac image + deploy to Mac ESP (no prompts)
+make native deploy   # same as make native (single deploy, no confirmations)
 make keys            # generate/copy dev SSH keys into apps/sshd/keys/ (gitignored)
 make ssh             # interactive ssh into godeep: the macapp if running, else the Parallels VM
 make clean           # remove bin/

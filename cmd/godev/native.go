@@ -33,25 +33,25 @@ func init() {
 		}
 		return installNative(r, true)
 	})
-	add("install", "deploy bin/godeep-arm64/godeep-applem1.img: MODE=auto|net|local|esp (ADDR=host:5650 → goboot push; mounted BOOTGODEEP1|2 → Image.gz copy; else GoBoot ESP pack). Slot net/local are dry-run unless CONFIRM=1 or DRY=0. SLOT=1|2 (empty=inactive), SELECT=0 skips select-after, REBOOT=1. `make goboot install` / `make native` still use ESP packaging", func(r *Run, _ []string) error {
+	add("deploy", "send bin/godeep-arm64/godeep-applem1.img to a boot slot: MODE=auto|net|local|esp (ADDR=host:5650 → goboot push; mounted BOOTGODEEP1|2 → Image.gz copy; else GoBoot ESP pack). Slot net/local are dry-run unless CONFIRM=1 or DRY=0. SLOT=1|2 (empty=inactive), SELECT=0 skips select-after, REBOOT=1. `make goboot deploy` / `make native` still use ESP packaging", func(r *Run, _ []string) error {
 		if r.done["native"] {
-			return nil // native installed it
+			return nil // native already deployed it
 		}
-		// `make goboot install` always packs the GoBoot loader into the ESP slot.
-		if gobootWantsInstall(r) {
+		// `make goboot deploy` always packs the GoBoot loader into the ESP slot.
+		if gobootWantsDeploy(r) {
 			return installNative(r, false)
 		}
-		mode := resolveInstallMode(r)
+		mode := resolveDeployMode(r)
 		switch mode {
-		case installModeNet, installModeLocal:
+		case deployModeNet, deployModeLocal:
 			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
-				return fmt.Errorf("install: missing %s (make godeep-native first)", r.imagePath("applem1"))
+				return fmt.Errorf("deploy: missing %s (make godeep-native first)", r.imagePath("applem1"))
 			}
-			if mode == installModeNet {
-				return installSlotNet(r)
+			if mode == deployModeNet {
+				return deploySlotNet(r)
 			}
-			return installSlotLocal(r)
-		case installModeESP:
+			return deploySlotLocal(r)
+		case deployModeESP:
 			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
 				if err := buildMacBootImage(r); err != nil {
 					return err
@@ -59,10 +59,9 @@ func init() {
 			}
 			return installNative(r, false)
 		default:
-			return fmt.Errorf("install: MODE=%q want auto|net|local|esp", r.V("MODE"))
+			return fmt.Errorf("deploy: MODE=%q want auto|net|local|esp", r.V("MODE"))
 		}
 	})
-	alias("native-install", "install")
 	add("slots", "list the Mac's stable and latest boot slots (from Omarchy)", func(r *Run, _ []string) error {
 		return r.Quiet(nil, "sh", "tools/omarchy/native.sh", "-l")
 	})

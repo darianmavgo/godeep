@@ -4,9 +4,9 @@ godeep's build and dev workflow is a Go program, `cmd/godev`. The Makefile is a 
 
 ```
 make parallels PD_CPUS=4     ==  go run ./cmd/godev parallels PD_CPUS=4
-make native install          ==  go run ./cmd/godev native install     (one run: install sees native did it)
+make native deploy           ==  go run ./cmd/godev native deploy     (one run: deploy sees native did it)
 make godeep-native           ==  godev godeep-native   (print + build board/applem1 Image)
-make install ADDR=h:5650     ==  godev install ADDR=…  (slot deploy dry-run unless CONFIRM=1)
+make deploy ADDR=h:5650      ==  godev deploy ADDR=…  (slot deploy dry-run unless CONFIRM=1)
 make help / make vars        ==  godev help / godev vars
 ```
 
@@ -22,7 +22,7 @@ GOROOT=$PWD/goos-godeep-goarch-arm64 GOOS=godeep GOARCH=arm64 GOEXPERIMENT=simd,
 go run ./cmd/godeep mkimage -ram 0x10100000000 -o bin/godeep-arm64/godeep-applem1.img …
 ```
 
-Needs `make toolchain-godeep` once. `NOFW=1` skips embedded Wi-Fi/BT firmware. Deploy with `make install` (net push / local mount / ESP).
+Needs `make toolchain-godeep` once. `NOFW=1` skips embedded Wi-Fi/BT firmware. Send to a slot with `make deploy` (net push / local mount / ESP).
 
 Why: godeep now has to build and run on every major OS and architecture (`make everywhere64`: 29 hosted targets plus the two bare-metal images), and the workflow should run there too, with no `sh`, `awk`, `sed`, `dd`, mtools, `shasum` or `ssh-keygen` (hot reload is air itself, a Go tool in go.mod). It follows the same rule as the rest of godeep: what can be Go is Go, and anything that is configuration, a key or a cache goes in SQLite.
 

@@ -43,8 +43,8 @@ make slots                      # what each slot holds (slot-a, slot-b, latest, 
 make slot SLOT=a|b|latest|stable # switch slot (no build)      [REBOOT=1] [DEFAULT=godeep]
 make promote                    # latest's kernel -> stable slot (keeps godeep/stable.prev.bin)
 make native DEFAULT=godeep      # godeep becomes the default boot, so its own reboot returns to godeep
-make goboot                     # build the boot image only (GoBoot + the Mac kernel). No install, no reboot
-make goboot install             # build that image and install it in the latest slot (REBOOT=1 reboots)
+make goboot                     # build the boot image only (GoBoot + the Mac kernel). No deploy, no reboot
+make goboot deploy              # build that image and deploy it in the latest slot (REBOOT=1 reboots)
 ```
 
 `tools/omarchy/native.sh` does the work (`-k`, `-S`, `-P`, `-l`, `-d`/`-D`); `tools/m1n1boot -boot SPEC` builds the latest `boot.bin` and `-dtb apple,j316s` extracts this Mac's device tree from Omarchy's `boot.bin`.
@@ -57,9 +57,9 @@ make goboot install             # build that image and install it in the latest 
 
 ```
 make godeep-native                         # print + run the exact go build for board/applem1
-make install ADDR=HOST:5650                # dry-run of goboot push (inactive slot)
-make install ADDR=HOST:5650 CONFIRM=1      # push for real; SELECT=0 to skip select-after; SLOT=1|2; REBOOT=1
-make install MODE=local CONFIRM=1          # gzip + copy onto mounted BOOTGODEEP1|2 (BOOTGODEEP*_MNT=…)
+make deploy ADDR=HOST:5650                 # dry-run of goboot push (inactive slot)
+make deploy ADDR=HOST:5650 CONFIRM=1       # push for real; SELECT=0 to skip select-after; SLOT=1|2; REBOOT=1
+make deploy MODE=local CONFIRM=1           # gzip + copy onto mounted BOOTGODEEP1|2 (BOOTGODEEP*_MNT=…)
 ```
 
 Also: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before net push works on the Mac (see cmd/goboot README "Network load"; PR 11).

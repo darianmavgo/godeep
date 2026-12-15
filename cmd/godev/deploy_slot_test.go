@@ -9,49 +9,49 @@ import (
 	"godeep/pkg/goboot/netslot"
 )
 
-func TestResolveInstallMode(t *testing.T) {
+func TestResolveDeployMode(t *testing.T) {
 	makeRun := func(args map[string]string) *Run {
 		return &Run{vars: &Vars{args: args, saved: map[string]string{}}, done: map[string]bool{}}
 	}
 	unsetEnv(t, "ADDR")
-	if got := resolveInstallMode(makeRun(nil)); got != installModeESP {
+	if got := resolveDeployMode(makeRun(nil)); got != deployModeESP {
 		t.Fatalf("auto with no ADDR/mounts = %q, want esp", got)
 	}
-	if got := resolveInstallMode(makeRun(map[string]string{"ADDR": "10.0.0.1:5650"})); got != installModeNet {
+	if got := resolveDeployMode(makeRun(map[string]string{"ADDR": "10.0.0.1:5650"})); got != deployModeNet {
 		t.Fatalf("ADDR set = %q, want net", got)
 	}
-	if got := resolveInstallMode(makeRun(map[string]string{"MODE": "local"})); got != installModeLocal {
+	if got := resolveDeployMode(makeRun(map[string]string{"MODE": "local"})); got != deployModeLocal {
 		t.Fatalf("MODE=local = %q", got)
 	}
-	if got := resolveInstallMode(makeRun(map[string]string{"MODE": "esp", "ADDR": "x:5650"})); got != installModeESP {
+	if got := resolveDeployMode(makeRun(map[string]string{"MODE": "esp", "ADDR": "x:5650"})); got != deployModeESP {
 		t.Fatalf("MODE=esp overrides ADDR = %q", got)
 	}
-	if got := resolveInstallMode(makeRun(map[string]string{"MODE": "push"})); got != installModeNet {
+	if got := resolveDeployMode(makeRun(map[string]string{"MODE": "push"})); got != deployModeNet {
 		t.Fatalf("MODE=push = %q", got)
 	}
 }
 
-func TestSlotInstallDryRun(t *testing.T) {
+func TestSlotDeployDryRun(t *testing.T) {
 	makeRun := func(args map[string]string) *Run {
 		return &Run{vars: &Vars{args: args, saved: map[string]string{}}}
 	}
 	unsetEnv(t, "DRY")
 	unsetEnv(t, "CONFIRM")
-	if !slotInstallDryRun(makeRun(nil)) {
+	if !slotDeployDryRun(makeRun(nil)) {
 		t.Fatal("default should dry-run")
 	}
-	if slotInstallDryRun(makeRun(map[string]string{"CONFIRM": "1"})) {
+	if slotDeployDryRun(makeRun(map[string]string{"CONFIRM": "1"})) {
 		t.Fatal("CONFIRM=1 should write")
 	}
-	if slotInstallDryRun(makeRun(map[string]string{"DRY": "0"})) {
+	if slotDeployDryRun(makeRun(map[string]string{"DRY": "0"})) {
 		t.Fatal("DRY=0 should write")
 	}
-	if !slotInstallDryRun(makeRun(map[string]string{"DRY": "1"})) {
+	if !slotDeployDryRun(makeRun(map[string]string{"DRY": "1"})) {
 		t.Fatal("DRY=1 should dry-run")
 	}
 }
 
-func TestInstallSlotLocalDryRunAndWrite(t *testing.T) {
+func TestDeploySlotLocalDryRunAndWrite(t *testing.T) {
 	dir := t.TempDir()
 	slot1 := filepath.Join(dir, "BOOTGODEEP1")
 	slot2 := filepath.Join(dir, "BOOTGODEEP2")
@@ -87,7 +87,7 @@ func TestInstallSlotLocalDryRunAndWrite(t *testing.T) {
 	}
 	unsetEnv(t, "DRY")
 	unsetEnv(t, "CONFIRM")
-	if err := installSlotLocal(r); err != nil {
+	if err := deploySlotLocal(r); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(slot2, netslot.ImageRel) // inactive of active=1
@@ -96,7 +96,7 @@ func TestInstallSlotLocalDryRunAndWrite(t *testing.T) {
 	}
 
 	r.vars.args["CONFIRM"] = "1"
-	if err := installSlotLocal(r); err != nil {
+	if err := deploySlotLocal(r); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(out); err != nil || st.Size() == 0 {
@@ -119,8 +119,20 @@ func TestGodeepNativeTargetRegistered(t *testing.T) {
 	if targetGroup["godeep-native"] != "build" {
 		t.Fatalf("godeep-native group = %q", targetGroup["godeep-native"])
 	}
+	if targets["deploy"] == nil || targets["deploy"].aliasOf != "" {
+		t.Fatal("deploy must be a canonical target")
+	}
+	if targets["install"] != nil {
+		t.Fatal("install was renamed to deploy; do not keep it as an alias")
+	}
+	if targets["native-install"] != nil {
+		t.Fatal("native-install was removed with install")
+	}
 	text := helpText()
 	if !strings.Contains(text, "godeep-native") {
 		t.Fatal("help omits godeep-native")
+	}
+	if !strings.Contains(text, "deploy") {
+		t.Fatal("help omits deploy")
 	}
 }
