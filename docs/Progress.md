@@ -599,7 +599,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | Added tools/sqlite-merge.sh (sqldiff --primarykey + events.id autoincrement rewrite), .gitattributes (*.db/*.sqlite merge=sqlite), tools/githooks/post-merge & install.sh, and real git-merge test (tools/sqlitemerge); installed in local .git/config |
+| sqldiff git merge driver for SQLite DBs | 2026-12-14 12:33 | n/a | n/a | make hooks installs core.hooksPath + merge.sqlite + diff.sqlite (tools/sqlite-diff.sh); docs/tooling/SQLiteGit.md; install.sh requires sqldiff on PATH (brew sqlite keg-only on macOS). Host-tested: go test ./tools/sqlitemerge, git diff docs/progress.db via sqldiff, 3-way merge of progress.db. |
 
 ## Platforms
 

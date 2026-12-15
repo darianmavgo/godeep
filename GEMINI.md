@@ -32,7 +32,7 @@ The same portable core builds for:
 - **UEFI bootloader tools (Parallels)**: `brew install lld` (for `tools/efiboot`)
 - **Git hooks** (enforces append-only `docs/TargetMyMacProgress.log`):
   ```sh
-  git config core.hooksPath tools/githooks
+  make hooks   # tools/githooks + sqldiff diff/merge for *.db (needs sqldiff on PATH)
   ```
 - **Optional (filesystem test images)**: `brew install e2fsprogs dosfstools mtools` for `tools/mktestfs.sh`.
 

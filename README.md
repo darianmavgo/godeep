@@ -188,11 +188,11 @@ Build the bare-metal `GOOS=godeep GOARCH=arm64` Go toolchain, whose source is in
 make toolchain-godeep
 ```
 
-Check the setup by running the tests, and enable the repo's pre-commit hook (which guards the frozen progress log and keeps `docs/Progress.md` in step with `docs/progress.db`):
+Check the setup by running the tests, and install the repo hooks plus the sqldiff drivers for `docs/progress.db` (readable `git diff`, 3-way merge without binary conflicts; needs `sqldiff` and `sqlite3` on PATH — on macOS `brew install sqlite` and put `$(brew --prefix sqlite)/bin` on PATH):
 
 ```sh
 cd ~/Documents/godeep
-git config core.hooksPath tools/githooks
+make hooks
 make test
 ```
 
@@ -828,7 +828,7 @@ Host-side programs and scripts. Platform-specific scripts are listed in each pla
 | `clipd/` | macOS clipboard bridge for the Parallels VM (`pbcopy` / `pbpaste` on `:5641`) |
 | `efiboot/` | UEFI loader that boots the arm64 Image in Parallels, plus the device tree it loads |
 | `fsckpart/` | Runs the host's `e2fsck` or `fsck_msdos` on one partition of a disk image |
-| `githooks/` | Pre-commit hook: no fakes, the frozen progress log unedited, `docs/Progress.md` matching `docs/progress.db` |
+| `githooks/` | `make hooks`: pre-commit (no fakes, frozen progress log, Progress.md ↔ progress.db), post-merge (regenerate md), and sqldiff diff/merge drivers for `*.db` |
 | `gorootzip/` | Packs a GOROOT zip for `apps/gocmd` |
 | `linuxref/` | Imports Omarchy captures into `testdata/linuxref` and diffs RTKit traces |
 | `logrecv/` | Receives logs, goroutine stacks, and MJPEG frames, and serves the debug dashboard |

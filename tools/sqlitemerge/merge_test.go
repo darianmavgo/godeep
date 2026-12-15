@@ -121,3 +121,41 @@ func TestSQLiteMergeProgressDB(t *testing.T) {
 		t.Fatalf("integrity_check = %q", chk)
 	}
 }
+
+// TestSQLiteDiffProgressDB runs tools/sqlite-diff.sh the way git's
+// GIT_EXTERNAL_DIFF would, and checks it prints a primary-key INSERT for a
+// real change to a copy of docs/progress.db.
+func TestSQLiteDiffProgressDB(t *testing.T) {
+	requireTools(t)
+	root := repoRoot(t)
+	diffTool := filepath.Join(root, "tools", "sqlite-diff.sh")
+	srcDB := filepath.Join(root, "docs", "progress.db")
+
+	dir := t.TempDir()
+	oldDB := filepath.Join(dir, "old.db")
+	newDB := filepath.Join(dir, "new.db")
+	raw, err := os.ReadFile(srcDB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(oldDB, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(newDB, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runSQL(t, newDB, `
+		INSERT INTO capabilities(driver, capability, started, parallels, native, notes, updated)
+		VALUES('bot/diff', 'sqldiff', '2026-12-15 11:00', 'n/a', 'n/a', 'diff test', '2026-12-15T16:00:00Z');
+	`)
+
+	cmd := exec.Command(diffTool, "progress.db", oldDB, "oldhex", "100644", newDB, "newhex", "100644")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sqlite-diff.sh: %v\n%s", err, out)
+	}
+	text := string(out)
+	if !strings.Contains(text, "INSERT INTO capabilities") || !strings.Contains(text, "bot/diff") {
+		t.Fatalf("diff missing expected INSERT:\n%s", text)
+	}
+}
