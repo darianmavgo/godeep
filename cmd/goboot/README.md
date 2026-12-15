@@ -45,12 +45,13 @@ GoBoot keeps m1n1's contract on both sides, so every pairing works: m1n1 can cha
 ## Building
 
 ```sh
-make goboot        # bin/goboot/goboot.bin (also goboot.elf, goboot.img)
-make goboot-ref    # optional: m1n1 sources into bin/ref/ (gitignored) for porting
+make goboot          # boot image only: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No install, no reboot
+make goboot install  # build that image and install it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)
+make goboot-ref      # optional: m1n1 sources into bin/ref/ (gitignored) for porting
 godeep goboot info bin/goboot/goboot.bin
 ```
 
-`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
+`make goboot` builds `./cmd/goboot` with the godeep toolchain (`GOOS=godeep GOARCH=arm64`, tags `tamago,goboot`), linked at `0x10280100000`. `tools/mkimage` turns that into an arm64 Image, and `godeep goboot wrap` puts the Image in GoBoot's raw image. It also builds the Mac kernel image, `bin/godeep-arm64/godeep-applem1.img`, and stops. `make goboot install` writes that pair into the latest boot slot. `make boot` is still only a reboot of whatever is already installed. The toolchain must exist first: `make goos-godeep-goarch-arm64`, as for the kernel.
 
 `goboot info` checks and prints the header:
 
@@ -268,7 +269,7 @@ Known gap: no real boot_args or ADT has been captured. m1n1 gives godeep a DTB, 
 | `pkg/goboot/netload` | TCP receive/store/select protocol (port 5650); destation `goboot push` |
 | `pkg/goboot/hv` | hypervisor core: stage-2 tables, MMIO decode and emulation, trace events |
 | `tools/goboot/` | `godeep goboot wrap`, `info`, `rebase`, `proxy`, `push`, `netstatus`, `netselect` |
-| `cmd/godev/goboot.go` | `make goboot`, `make goboot-ref` |
+| `cmd/godev/goboot.go` | `make goboot`, `make goboot install`, `make goboot-ref` |
 | [`PORTING.md`](PORTING.md) | each m1n1 source file and where it goes in GoBoot |
 
 m1n1 is MIT licensed (`bin/ref/m1n1/LICENSE` after `make goboot-ref`). GoBoot is a port of it, and the comments name the m1n1 file each piece comes from.

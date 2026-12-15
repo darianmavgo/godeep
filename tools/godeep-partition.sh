@@ -528,7 +528,8 @@ install_image() {
 	if [ "$DIRECT" = 1 ]; then
 		newboot="$tool/boot.bin"
 		if [ -z "${GOBOOT_BIN:-}" ] || [ ! -f "$GOBOOT_BIN" ]; then
-			make -C "$REPO" -s goboot || die "GoBoot build failed (toolchain: make goos-godeep-goarch-arm64)"
+			# GOBOOT_LOADER=1: goboot.bin only. The kernel image is $IMAGE.
+			make -C "$REPO" -s goboot GOBOOT_LOADER=1 || die "GoBoot build failed (toolchain: make goos-godeep-goarch-arm64)"
 			GOBOOT_BIN="$REPO/bin/goboot/goboot.bin"
 		fi
 		what=$("$tool/godeep" goboot pack -goboot "$GOBOOT_BIN" -kernel "$IMAGE" -bootargs "${BOOTARGS:-}" -o "$newboot") || die "couldn't pack GoBoot boot.bin"

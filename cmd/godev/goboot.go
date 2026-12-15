@@ -7,8 +7,8 @@ import (
 )
 
 // GoBoot (cmd/goboot, README.md there): m1n1 ported to Go. These targets
-// build it and fetch the m1n1 sources it is ported from; none of them
-// installs anything (the README's install steps do that by hand).
+// build it and fetch the m1n1 sources it is ported from. `make goboot`
+// only builds the boot image. `make goboot install` installs it.
 
 // gobootTextStart is GoBoot's TEXT_START (board/goboot mem.go: RAM_START
 // + 1 MB); the Image is linked a page lower (entry_arm64.s IMAGE_BASE).
@@ -27,22 +27,24 @@ var gobootRefs = []struct{ dir, url, commit string }{
 }
 
 func init() {
-	add("goboot", "bin/goboot/goboot.bin: GoBoot's raw image (GOOS=godeep, board/goboot), for kmutil --raw or as m1n1/boot.bin's loader; not installed", func(r *Run, _ []string) error {
-		if err := os.MkdirAll(r.Path("bin/goboot"), 0o755); err != nil {
+	add("goboot", "build the boot image (bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img) and stop. `make goboot install` installs it in the latest boot slot (REBOOT=1 reboots; DRY=1 previews)", func(r *Run, _ []string) error {
+		if err := buildGoBoot(r); err != nil {
 			return err
 		}
-		ld := "-s -w -T " + gobootTextStart + " -R 0x1000"
-		if sha := gitShortCommit(r.root); sha != "" {
-			ld += " -X main.commit=" + sha
+		// native, install and goboot-stage1 depend on the loader only.
+		// `make goboot` is the command that builds the image you boot.
+		if !gobootStandalone(r) {
+			return nil
 		}
-		if err := r.Cmd(r.godeepEnv(), r.V("GODEEP_GO"), "build", "-tags", "tamago,goboot", "-trimpath", "-ldflags", ld,
-			"-o", "bin/goboot/goboot.elf", "./cmd/goboot"); err != nil {
+		if err := buildMacBootImage(r); err != nil {
 			return err
 		}
-		if err := r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", gobootRAM, "-o", "bin/goboot/goboot.img", "bin/goboot/goboot.elf"); err != nil {
-			return err
+		fmt.Println("built bin/goboot/goboot.bin")
+		if gobootWantsInstall(r) {
+			return nil // the install goal, next in this same run, writes the slot
 		}
-		return r.Go(nil, "run", "./cmd/godeep", "goboot", "wrap", "-link", gobootImageBase, "-o", "bin/goboot/goboot.bin", "bin/goboot/goboot.img")
+		fmt.Println("install with: make goboot install")
+		return nil
 	})
 
 	add("goboot-menu", "write GODEEPDATA:/goboot/goboot.conf with GoDeep + direct Omarchy Linux entries (zero U-Boot/GRUB)", func(r *Run, _ []string) error {
@@ -87,4 +89,47 @@ func init() {
 		}
 		return nil
 	})
+}
+
+// buildGoBoot writes bin/goboot/goboot.bin (and the elf and Image beside it).
+func buildGoBoot(r *Run) error {
+	if err := os.MkdirAll(r.Path("bin/goboot"), 0o755); err != nil {
+		return err
+	}
+	ld := "-s -w -T " + gobootTextStart + " -R 0x1000"
+	if sha := gitShortCommit(r.root); sha != "" {
+		ld += " -X main.commit=" + sha
+	}
+	if err := r.Cmd(r.godeepEnv(), r.V("GODEEP_GO"), "build", "-tags", "tamago,goboot", "-trimpath", "-ldflags", ld,
+		"-o", "bin/goboot/goboot.elf", "./cmd/goboot"); err != nil {
+		return err
+	}
+	if err := r.Go(nil, "run", "./cmd/godeep", "mkimage", "-ram", gobootRAM, "-o", "bin/goboot/goboot.img", "bin/goboot/goboot.elf"); err != nil {
+		return err
+	}
+	return r.Go(nil, "run", "./cmd/godeep", "goboot", "wrap", "-link", gobootImageBase, "-o", "bin/goboot/goboot.bin", "bin/goboot/goboot.img")
+}
+
+// gobootStandalone is `make goboot` itself. A dependency (make native,
+// make install, make goboot-stage1) only needs the loader. GOBOOT_LOADER=1
+// is the same, for native.sh's fallback when it only wants goboot.bin.
+func gobootStandalone(r *Run) bool {
+	if r.On("GOBOOT_LOADER") {
+		return false
+	}
+	return len(r.goals) > 0 && r.goals[0] == "goboot"
+}
+
+// gobootWantsInstall is `make goboot install`: the install target follows
+// in the same godev run and writes the slot.
+func gobootWantsInstall(r *Run) bool {
+	if !gobootStandalone(r) {
+		return false
+	}
+	for _, g := range r.goals[1:] {
+		if g == "install" {
+			return true
+		}
+	}
+	return false
 }

@@ -79,6 +79,29 @@ func TestWantGoBoot(t *testing.T) {
 	})
 }
 
+func TestGobootCommand(t *testing.T) {
+	makeRun := func(goals []string) *Run {
+		return &Run{goals: goals, vars: &Vars{args: map[string]string{}, saved: map[string]string{}}}
+	}
+	if !gobootStandalone(makeRun([]string{"goboot"})) || !gobootWantsInstall(makeRun([]string{"goboot", "install"})) {
+		t.Fatal("make goboot builds the image; make goboot install also installs")
+	}
+	if gobootWantsInstall(makeRun([]string{"goboot"})) {
+		t.Fatal("make goboot stops after the image")
+	}
+	for _, goals := range [][]string{{"native"}, {"install"}, {"install", "goboot"}, {"goboot-stage1"}, {"native", "install"}} {
+		r := makeRun(goals)
+		if gobootStandalone(r) || gobootWantsInstall(r) {
+			t.Fatalf("%v is a dependency, not make goboot", goals)
+		}
+	}
+	loader := makeRun([]string{"goboot", "install"})
+	loader.vars.args["GOBOOT_LOADER"] = "1"
+	if gobootStandalone(loader) || gobootWantsInstall(loader) {
+		t.Fatal("GOBOOT_LOADER=1 builds goboot.bin only")
+	}
+}
+
 func unsetEnv(t *testing.T, key string) {
 	t.Helper()
 	t.Setenv(key, "")

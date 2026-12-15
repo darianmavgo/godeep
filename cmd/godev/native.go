@@ -28,29 +28,22 @@ func init() {
 		if err := r.Do("test"); err != nil {
 			return err
 		}
-		if runtime.GOOS == "linux" {
-			// the firmware the image embeds, fresh from Omarchy's /lib/firmware (gitignored)
-			for _, s := range []string{"tools/omarchy/wififw.sh", "tools/omarchy/btfw.sh"} {
-				c := r.cmdIn(r.root, "sh", s)
-				c.Stderr = os.Stderr
-				if err := c.Run(); err != nil {
-					return fmt.Errorf("%s: %w", s, err)
-				}
-			}
-		}
-		if err := r.With("BOARD", "applem1").Do("image"); err != nil {
+		if err := buildMacBootImage(r); err != nil {
 			return err
 		}
-		fmt.Println("built " + r.imagePath("applem1"))
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image with GoBoot without running tests (godev native install = godev native)", func(r *Run, _ []string) error {
+	add("install", "install the existing Mac image with GoBoot without running tests (godev native install = godev native; godev goboot install builds a fresh image first)", func(r *Run, _ []string) error {
 		if r.done["native"] {
 			return nil // native installed it
 		}
-		if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
-			if err := r.With("BOARD", "applem1").Do("image"); err != nil {
-				return err
+		// `make goboot install` just built a fresh image. Anything else
+		// installs the image on disk, building one only when it is missing.
+		if !gobootWantsInstall(r) {
+			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
+				if err := buildMacBootImage(r); err != nil {
+					return err
+				}
 			}
 		}
 		return installNative(r, false)
@@ -85,6 +78,26 @@ func init() {
 	add("wififw", "copy this Mac's Wi-Fi firmware from macOS into drivers/broadcom/brcmfmac/fw/", func(r *Run, _ []string) error {
 		return r.Cmd(nil, "tools/wififw.sh")
 	})
+}
+
+// buildMacBootImage refreshes this Mac's firmware on Omarchy and builds
+// bin/godeep-arm64/godeep-applem1.img.
+func buildMacBootImage(r *Run) error {
+	if runtime.GOOS == "linux" {
+		// the firmware the image embeds, fresh from Omarchy's /lib/firmware (gitignored)
+		for _, s := range []string{"tools/omarchy/wififw.sh", "tools/omarchy/btfw.sh"} {
+			c := r.cmdIn(r.root, "sh", s)
+			c.Stderr = os.Stderr
+			if err := c.Run(); err != nil {
+				return fmt.Errorf("%s: %w", s, err)
+			}
+		}
+	}
+	if err := r.With("BOARD", "applem1").Do("image"); err != nil {
+		return err
+	}
+	fmt.Println("built " + r.imagePath("applem1"))
+	return nil
 }
 
 // nativeFlags are native.sh's flags from the variables.
