@@ -4,6 +4,8 @@
 # (docs/tooling/BuildTool.md).
 #
 #   make image                 arm64 Image for Parallels (BOARD=applem1: this Mac)
+#   make godeep-native         print + run the exact go build for the Mac OS (board/applem1)
+#   make install               deploy that Image: ADDR=… net push, or mounted BOOTGODEEP*, or ESP
 #   make native                test, build and install on this Mac (DRY=1: dry run)
 #   make parallels             boot godeep in the GoDeep VM, then a visual check (LOOK=0 skips it)
 #   make check                 list the check-* targets (the VM suite is make check-parallels)

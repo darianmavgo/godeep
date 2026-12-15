@@ -19,7 +19,7 @@ var targetGroup = map[string]string{
 	"test": "build", "goroot.zip": "build", "kernel": "build", "image": "build",
 	"hosted": "build", "everywhere64": "build", "logo": "build", "clean": "build",
 	"toolchain-godeep": "build", "dmg": "build", "omarchy-pkg": "build",
-	"gooutside-dist": "build", "debug-dist": "build",
+	"gooutside-dist": "build", "debug-dist": "build", "godeep-native": "build",
 
 	"goboot": "mac", "goboot-menu": "mac", "goboot-push": "mac", "goboot-stage1": "mac",
 	"goboot-ref": "mac", "native": "mac", "install": "mac", "slots": "mac",

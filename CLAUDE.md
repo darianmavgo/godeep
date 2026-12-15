@@ -38,6 +38,8 @@ make hosted-run        # run the kernel as a normal process (alias: make macapp)
 make everywhere64      # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel            # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image             # arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) for Parallels efiboot / m1n1
+make godeep-native     # print and run the exact go build for GoDeep on Apple Silicon (board/applem1 → bin/godeep-arm64/godeep-applem1.img); not GoBoot. NOFW=1 skips embedded Wi-Fi/BT firmware
+make install           # deploy that Image: ADDR=host:5650 → `godeep goboot push` (SLOT=1|2 or inactive; CONFIRM=1 to write); mounted BOOTGODEEP1|2 → local Image.gz copy; else ESP GoBoot pack (MODE=esp). Slot net/local dry-run unless CONFIRM=1 or DRY=0
 make parallels         # the only Parallels boot: build, boot the GoDeep VM at its max (host cores - 2, ~62% RAM, Retina, virtio-gpu that follows the window size: docs/parallels/Parallels.md, faster-vm/PMU), then a visual check: screenshots + bug report in bin/parallels/look/latest/ (LOOK=0 skips; skill: look)
 make parallels-hot     # air (go tool air, .air.toml): rebuild and reboot the Parallels VM on .go/.s changes (starts tools/clipd; alias: make hot). hosted-hot, gofar-hot, linux-hot, macos-hot, win11-hot, gooutside-hot: the same shape (docs/MigratingAir.md)
 make vars | make config # godev's variables; config set/get/unset keeps one in godeep.db (dev.build)
@@ -51,7 +53,6 @@ make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy .
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
 make native            # host tests + Mac image + install to Mac ESP (no prompts; DRY=1 to preview); on Omarchy it runs tools/omarchy/native.sh (REBOOT=1 reboots into godeep)
 make native install    # same as make native (single install, no confirmations)
-make install           # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests (alias: make native-install)
 make slots             # the Mac's boot slots: stable (kernel in m1n1/boot.bin) and latest (on GODEEPDATA); make native installs latest (STABLE=1: stable)
 make slot SLOT=stable  # switch slots from Omarchy (make promote: latest -> stable); docs/mac/DevStation.md
 make goboot            # build the boot image and stop: bin/goboot/goboot.bin and bin/godeep-arm64/godeep-applem1.img. No install, no reboot

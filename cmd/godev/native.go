@@ -33,20 +33,34 @@ func init() {
 		}
 		return installNative(r, true)
 	})
-	add("install", "install the existing Mac image with GoBoot without running tests (godev native install = godev native; godev goboot install builds a fresh image first)", func(r *Run, _ []string) error {
+	add("install", "deploy bin/godeep-arm64/godeep-applem1.img: MODE=auto|net|local|esp (ADDR=host:5650 → goboot push; mounted BOOTGODEEP1|2 → Image.gz copy; else GoBoot ESP pack). Slot net/local are dry-run unless CONFIRM=1 or DRY=0. SLOT=1|2 (empty=inactive), SELECT=0 skips select-after, REBOOT=1. `make goboot install` / `make native` still use ESP packaging", func(r *Run, _ []string) error {
 		if r.done["native"] {
 			return nil // native installed it
 		}
-		// `make goboot install` just built a fresh image. Anything else
-		// installs the image on disk, building one only when it is missing.
-		if !gobootWantsInstall(r) {
+		// `make goboot install` always packs the GoBoot loader into the ESP slot.
+		if gobootWantsInstall(r) {
+			return installNative(r, false)
+		}
+		mode := resolveInstallMode(r)
+		switch mode {
+		case installModeNet, installModeLocal:
+			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
+				return fmt.Errorf("install: missing %s (make godeep-native first)", r.imagePath("applem1"))
+			}
+			if mode == installModeNet {
+				return installSlotNet(r)
+			}
+			return installSlotLocal(r)
+		case installModeESP:
 			if _, err := os.Stat(r.Path(r.imagePath("applem1"))); err != nil {
 				if err := buildMacBootImage(r); err != nil {
 					return err
 				}
 			}
+			return installNative(r, false)
+		default:
+			return fmt.Errorf("install: MODE=%q want auto|net|local|esp", r.V("MODE"))
 		}
-		return installNative(r, false)
 	})
 	alias("native-install", "install")
 	add("slots", "list the Mac's stable and latest boot slots (from Omarchy)", func(r *Run, _ []string) error {

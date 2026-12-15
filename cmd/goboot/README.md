@@ -203,10 +203,15 @@ GoBoot can receive a new GoDeep Image over TCP from a destation and store it in 
 Active pointer: `BOOTGODEEP1:godeep/active` (one line, `1` or `2`). Create slot 2 with `tools/godeep-partition.sh slot2` (see `docs/mac/PartitioningMac.md` §6.6a). Protocol: `pkg/goboot/netload` on TCP port **5650**. Destation:
 
 ```
-make image BOARD=applem1
-godeep goboot push -addr <mac-or-tailscale-ip>:5650 bin/godeep-arm64/godeep-applem1.img   # default: inactive slot
+make godeep-native                         # print + run the exact go build for GoDeep (board/applem1), not GoBoot
+make install ADDR=<mac-or-tailscale-ip>:5650              # dry-run (default)
+make install ADDR=…:5650 CONFIRM=1                        # push to inactive slot; SELECT=0 skips select-after
+make install ADDR=…:5650 SLOT=2 REBOOT=1 CONFIRM=1
+make install MODE=local CONFIRM=1                         # copy Image.gz onto mounted BOOTGODEEP1|2
+# lower-level:
+godeep goboot push -addr …:5650 bin/godeep-arm64/godeep-applem1.img   # default: inactive slot
 godeep goboot push -addr …:5650 -slot 2 -boot IMAGE
-# or: make goboot-push ADDR=100.x.y.z:5650 SLOT=2 REBOOT=1
+make goboot-push ADDR=100.x.y.z:5650 SLOT=2 REBOOT=1
 godeep goboot netstatus -addr …:5650
 godeep goboot netselect -addr …:5650 -slot 1
 ```

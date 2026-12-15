@@ -867,11 +867,12 @@ Scripts beside those directories: `godeep-partition.sh` and `godeep-esp.sh` (thi
 | `make everywhere64` | build the hosted `godeep` for every 64-bit GOOS/GOARCH Go supports (`bin/<os>-<arch>/`), plus both bare-metal images (`docs/tooling/BinBuilds.md`) |
 | `make kernel` | build `bin/godeep-arm64/godeep-$(BOARD).elf` with the `GOOS=godeep` toolchain |
 | `make image` | build arm64 Linux-style Image (`bin/godeep-arm64/godeep-virt.img`; `BOARD=applem1` for the Mac) |
+| `make godeep-native` | print and run the exact `go build` for GoDeep on Apple Silicon (`board/applem1` → `godeep-applem1.img`; not GoBoot) |
+| `make install` | deploy that Image: `ADDR=host:5650` net push / mounted `BOOTGODEEP*` local copy / else ESP pack (`CONFIRM=1` to write slot modes) |
 | `make parallels` | build, then boot the GoDeep VM in Parallels and take a visual check (`LOOK=0` skips it; `BOOTARGS=...` for kernel arguments) |
 | `make parallels-hot` | `make parallels` with automatic rebuild and clean reboot on `.go`/`.s` changes (alias: `make hot`) |
 | `make check-parallels` | boot the GoDeep VM and run every Parallels functionality test (`tests/parallels`, ssh, then the desktop visual scenario; `LOOK=0` skips the scenario). `make check` lists every check-* target |
 | `make native` | host tests + Mac image + install to the Mac's godeep ESP (`SAFE=1` safe mode, `DRY=1` to preview) |
-| `make install` | install the existing Mac image without re-running tests |
 | `make keys` | dev SSH keys, kept in `godeep.db` (`dev.ssh`) and written out to `bin/ssh/` and `apps/sshd/keys/` (gitignored) |
 | `make ssh` | SSH into godeep: the macapp build if it's running, else the Parallels VM (supports `CMD='...'`) |
 | `make clean` | delete `bin/` |

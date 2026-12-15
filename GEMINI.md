@@ -46,6 +46,8 @@ make hosted-run      # run the kernel as an ordinary program (alias: make macapp
 make everywhere64    # godeep-hosted for every 64-bit GOOS/GOARCH (bin/<os>-<arch>/) + both bare-metal images
 make kernel          # build bin/godeep-arm64/godeep-$(BOARD).elf with GOOS=godeep GOARCH=arm64
 make image           # build arm64 Linux-style Image (bin/godeep-arm64/godeep-$(BOARD).img) via tools/mkimage
+make godeep-native   # print + run exact go build for Apple Silicon OS (board/applem1); not GoBoot
+make install         # deploy Image: ADDR=… goboot push / mounted BOOTGODEEP* / ESP (CONFIRM=1 writes slot modes)
 make parallels       # the only Parallels boot: build + boot the GoDeep VM at its max, then a visual check (bin/parallels/look/latest/report.md)
 make parallels-hot   # auto-rebuild & reboot Parallels VM on .go/.s changes (alias: make hot; starts tools/clipd)
 make clipd           # run macOS clipboard bridge (pbcopy/pbpaste <-> godeep on :5641)
@@ -56,7 +58,6 @@ make check-omarchy     # on Omarchy (Asahi on this Mac): go test -tags omarchy .
 make check-native      # after a native boot: go test -tags native ./tests/native/ (its log.txt, or LOG=FILE)
 make native          # host tests + Mac image + install to Mac ESP (no prompts)
 make native install  # same as make native (single install, no confirmations)
-make install         # install existing bin/godeep-arm64/godeep-applem1.img to Mac ESP without re-running tests
 make keys            # generate/copy dev SSH keys into apps/sshd/keys/ (gitignored)
 make ssh             # interactive ssh into godeep: the macapp if running, else the Parallels VM
 make clean           # remove bin/

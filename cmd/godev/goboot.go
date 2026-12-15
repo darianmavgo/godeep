@@ -51,7 +51,7 @@ func init() {
 		return r.Go(nil, "run", "./cmd/godeep", "goboot", "menu")
 	})
 
-	add("goboot-push", "build applem1 Image and push it into a GoBoot boot slot (SLOT=1|2 or empty=inactive, ADDR=host:5650, REBOOT=1)", func(r *Run, _ []string) error {
+	add("goboot-push", "build applem1 Image and push it into a GoBoot boot slot (SLOT=1|2 or empty=inactive, ADDR=host:5650, REBOOT=1). Prefer `make godeep-native` then `make install ADDR=…` (dry-run unless CONFIRM=1)", func(r *Run, _ []string) error {
 		addr := r.V("ADDR")
 		if addr == "" {
 			return fmt.Errorf("goboot-push: set ADDR=host:%d (GoBoot netload listener)", 5650)
@@ -62,6 +62,9 @@ func init() {
 		args := []string{"run", "./cmd/godeep", "goboot", "push", "-addr", addr}
 		if slot := r.V("SLOT"); slot == "1" || slot == "2" || slot == "slot-1" || slot == "slot-2" {
 			args = append(args, "-slot", slot)
+		}
+		if v := r.V("SELECT"); v == "0" {
+			args = append(args, "-select=false")
 		}
 		args = append(args, r.imagePath("applem1"))
 		if r.On("REBOOT") {
