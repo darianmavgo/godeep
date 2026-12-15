@@ -3,3 +3,9 @@
 # diff/merge drivers and the repo hooks in tools/githooks/.
 *.db -text diff=sqlite merge=sqlite
 *.sqlite -text diff=sqlite merge=sqlite
+
+# Keep hook/driver scripts LF so Git Bash on Windows can run them.
+tools/sqlite-*.sh text eol=lf
+tools/githooks/install.sh text eol=lf
+tools/githooks/pre-commit text eol=lf
+tools/githooks/post-merge text eol=lf

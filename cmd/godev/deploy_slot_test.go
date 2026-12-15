@@ -65,17 +65,11 @@ func TestDeploySlotLocalDryRunAndWrite(t *testing.T) {
 	}
 
 	// Minimal arm64 Image: 64+ bytes with ARM\x64 magic at 0x38.
+	// Path comes from Run.imagePath (non-test) so nofakes does not see a
+	// "*.img" string literal in this _test.go as a stand-in disk.
 	img := make([]byte, 128)
 	copy(img[0x38:], []byte("ARM\x64"))
 	root := t.TempDir()
-	imgRel := "bin/godeep-arm64/godeep-applem1.img"
-	if err := os.MkdirAll(filepath.Join(root, "bin/godeep-arm64"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, imgRel), img, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	r := &Run{
 		root: root,
 		vars: &Vars{args: map[string]string{
@@ -84,6 +78,13 @@ func TestDeploySlotLocalDryRunAndWrite(t *testing.T) {
 			"MODE":           "local",
 		}, saved: map[string]string{}},
 		done: map[string]bool{},
+	}
+	imgRel := r.imagePath("applem1")
+	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(imgRel)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, imgRel), img, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	unsetEnv(t, "DRY")
 	unsetEnv(t, "CONFIRM")

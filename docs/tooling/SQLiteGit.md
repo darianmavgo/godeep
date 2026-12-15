@@ -12,9 +12,9 @@ That sets:
 
 | Config | Value |
 |---|---|
-| `core.hooksPath` | `tools/githooks` |
-| `merge.sqlite.driver` | `tools/sqlite-merge.sh %O %A %B %P` |
-| `diff.sqlite.command` | `tools/sqlite-diff.sh` |
+| `core.hooksPath` | `tools/githooks` (or left alone if Cursor agent-hooks already owns it; wrappers go in `.git/hooks`) |
+| `merge.sqlite.driver` | `tools/sqlite-merge.sh %O %A %B %P` (on Windows: `sh tools/sqlite-merge.sh …`) |
+| `diff.sqlite.command` | `tools/sqlite-diff.sh` (on Windows: `sh tools/sqlite-diff.sh`) |
 
 `.gitattributes` marks `*.db` / `*.sqlite` as `-text diff=sqlite merge=sqlite`.
 
@@ -24,8 +24,9 @@ That sets:
 |---|---|
 | macOS | `brew install sqlite`, then `export PATH="$(brew --prefix sqlite)/bin:$PATH"` (Homebrew's sqlite is keg-only and is what ships `sqldiff`) |
 | Linux | Distro `sqlite3` packages often ship only `sqlite3` + a `sqldiff` man page. Build SQLite's `tool/sqldiff.c` against `-lsqlite3` and put the binary on PATH |
+| Windows | `winget install SQLite.SQLite` (adds `sqldiff` + `sqlite3` via WinGet Links). Needs [Git for Windows](https://git-scm.com/download/win) so `make hooks` can wrap the `.sh` drivers with bash — Windows cannot `CreateProcess` a shebang script |
 
-`make hooks` refuses to install if `sqldiff` or `sqlite3` is missing.
+`make hooks` refuses to install if `sqldiff` or `sqlite3` is missing (or if Git Bash is missing on Windows).
 
 ## Diff
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,51 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// gitBash returns a bash/sh that can run tools/*.sh via exec.Command.
+// On Windows, Git's bash is required; the WindowsApps WSL stub is skipped.
+func gitBash(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		if p, err := exec.LookPath("bash"); err == nil {
+			return p
+		}
+		if p, err := exec.LookPath("sh"); err == nil {
+			return p
+		}
+		t.Fatal("bash/sh not in PATH")
+	}
+	candidates := []string{
+		`C:\Program Files\Git\bin\bash.exe`,
+		`C:\Program Files\Git\usr\bin\bash.exe`,
+		`C:\Program Files\Git\bin\sh.exe`,
+		`C:\Program Files\Git\usr\bin\sh.exe`,
+	}
+	if p, err := exec.LookPath("bash"); err == nil {
+		lower := strings.ToLower(p)
+		if !strings.Contains(lower, "windowsapps") {
+			return p
+		}
+	}
+	for _, c := range candidates {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+			return c
+		}
+	}
+	t.Fatal("Git for Windows bash not found (needed to run sqlite-*.sh)")
+	return ""
+}
+
+// mergeDriver configures git's merge.sqlite.driver.
+// On Windows use bare `sh` (no spaces): quoted "C:/Program Files/..." is
+// split by git's spawn ("cannot spawn C:/Program").
+func mergeDriver(script string) string {
+	script = filepath.ToSlash(script)
+	if runtime.GOOS == "windows" {
+		return "sh " + script + " %O %A %B %P"
+	}
+	return script + " %O %A %B %P"
+}
+
 // TestSQLiteMergeProgressDB exercises tools/sqlite-merge.sh through a real
 // git 3-way merge of two bots updating disjoint capabilities AND disjoint
 // columns of a shared capability on a real copy of docs/progress.db (with
@@ -66,7 +112,7 @@ func TestSQLiteMergeProgressDB(t *testing.T) {
 	work := t.TempDir()
 	runGit(t, work, "init", "-b", "main")
 	runGit(t, work, "config", "merge.sqlite.name", "SQLite 3-way row merge using sqldiff")
-	runGit(t, work, "config", "merge.sqlite.driver", driver+" %O %A %B %P")
+	runGit(t, work, "config", "merge.sqlite.driver", mergeDriver(driver))
 
 	if err := os.WriteFile(filepath.Join(work, ".gitattributes"), []byte("*.db -text merge=sqlite\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -128,6 +174,7 @@ func TestSQLiteMergeProgressDB(t *testing.T) {
 func TestSQLiteDiffProgressDB(t *testing.T) {
 	requireTools(t)
 	root := repoRoot(t)
+	bash := gitBash(t)
 	diffTool := filepath.Join(root, "tools", "sqlite-diff.sh")
 	srcDB := filepath.Join(root, "docs", "progress.db")
 
@@ -149,7 +196,7 @@ func TestSQLiteDiffProgressDB(t *testing.T) {
 		VALUES('bot/diff', 'sqldiff', '2026-12-15 11:00', 'n/a', 'n/a', 'diff test', '2026-12-15T16:00:00Z');
 	`)
 
-	cmd := exec.Command(diffTool, "progress.db", oldDB, "oldhex", "100644", newDB, "newhex", "100644")
+	cmd := exec.Command(bash, diffTool, "progress.db", oldDB, "oldhex", "100644", newDB, "newhex", "100644")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("sqlite-diff.sh: %v\n%s", err, out)
