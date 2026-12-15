@@ -6,6 +6,7 @@ require (
 	gioui.org v0.10.3
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/darianmavgo/banquet v1.2.1
 	github.com/darianmavgo/mksqlite v1.3.2-0.20261105224221-583c22762a26
 	github.com/deepteams/webp v1.2.9
 	github.com/dop251/goja v0.0.0-20261210182859-bc3d2a2b584b
@@ -13,6 +14,8 @@ require (
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/pprof v0.0.0-20261118010117-084b33a85f63
+	github.com/hajimehoshi/go-mp3 v0.3.4
+	github.com/imroc/req/v3 v3.61.0
 	github.com/ncruces/go-sqlite3 v0.38.2
 	github.com/pkg/sftp v1.13.13
 	github.com/quic-go/quic-go v0.61.0
@@ -44,7 +47,6 @@ require (
 	github.com/coder/websocket v1.8.15 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect
 	github.com/cyphar/filepath-securejoin v0.7.0 // indirect
-	github.com/darianmavgo/banquet v1.2.1 // indirect
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dlclark/regexp2/v2 v2.11.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
@@ -65,7 +67,6 @@ require (
 	github.com/hdevalence/ed25519consensus v0.2.0 // indirect
 	github.com/huin/goupnp v1.3.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
-	github.com/imroc/req/v3 v3.61.0 // indirect
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/jsimonetti/rtnetlink v1.4.2 // indirect

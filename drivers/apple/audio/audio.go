@@ -46,6 +46,15 @@ type I2CConfig struct {
 	Addr  byte
 	Slot  uint8
 	Reset *gpio.Pin // reset-gpios, if the node has one (CS42L84)
+
+	// Speaker is set for an SN012776 on the speaker link. Tweeter selects
+	// the 800 Hz high-pass. IMon and VMon are sense slots, -1 if absent.
+	// Shutdown is the shared active-high shutdown GPIO; the driver drives
+	// it high and never low, because all six amplifiers share the pin.
+	Speaker    bool
+	Tweeter    bool
+	IMon, VMon int
+	Shutdown   *gpio.Pin
 }
 
 // ---- TI TAS2764 Speaker Amplifier (Linux sound/soc/codecs/tas2764.c) ----
@@ -66,26 +75,50 @@ const (
 	tasPwrShutdown = 0x02
 )
 
-// TAS2764 drives one TI TAS2764 smart speaker amplifier over I2C.
+// TAS2764 drives one TI TAS2764 / SN012776 amplifier over I2C.
 type TAS2764 struct {
 	mu      sync.Mutex
 	bus     I2CBus
 	addr    byte
 	slot    uint8
-	volume  byte // 0 = 0 dB, 200 = -100 dB
+	volume  byte // 0 = 0 dB, 200 = -100 dB; speakers never go below SafeDVC
 	enabled bool
+
+	speaker bool
+	tweeter bool
+	imon    int
+	vmon    int
+	safe    bool // high-pass and volume programmed; unmute is allowed
+	pwr     byte // last power register written, including the sense bits
+	page    int  // last page selector, -1 after reset
 }
 
 // NewTAS2764 wraps a TAS2764 amplifier on bus at addr.
 func NewTAS2764(bus I2CBus, addr byte, slot uint8) *TAS2764 {
-	return &TAS2764{bus: bus, addr: addr, slot: slot, volume: 0x30}
+	return &TAS2764{bus: bus, addr: addr, slot: slot, volume: 0x30, imon: -1, vmon: -1, page: -1}
 }
 
-// Init selects page 0, configures TDM slot & 32-bit width, sets safe initial
-// volume, and leaves the amp muted until Enable(true).
+// UseSpeaker marks this amplifier as an onboard speaker and records the
+// sense slots (-1 if the device tree has none).
+func (t *TAS2764) UseSpeaker(tweeter bool, imon, vmon int) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.speaker = true
+	t.tweeter = tweeter
+	t.imon = imon
+	t.vmon = vmon
+	t.volume = SafeDVC
+}
+
+// Init brings the amplifier up and leaves it in software shutdown.
+// A speaker gets the high-pass, gain and volume program. Anything else
+// keeps the short TDM setup and stays muted.
 func (t *TAS2764) Init(ctx context.Context) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.speaker {
+		return t.initSpeaker(ctx)
+	}
 	seq := [][]byte{
 		{tasRegPage, 0x00},
 		{tasRegSWReset, 0x01},
@@ -99,45 +132,165 @@ func (t *TAS2764) Init(ctx context.Context) error {
 			return err
 		}
 	}
+	t.page = 0
 	return nil
 }
 
-// SetActive unmutes (true) or mutes (false) the speaker amplifier.
+func (t *TAS2764) initSpeaker(ctx context.Context) error {
+	if err := t.writeReg(ctx, 0, tasRegSWReset, 0x01); err != nil {
+		return err
+	}
+	t.page = -1 // the reset forgot the page
+	if err := sleep(ctx, 2*time.Millisecond); err != nil {
+		return err
+	}
+	for _, op := range SpeakerProgram(int(t.slot), t.tweeter, t.imon, t.vmon) {
+		if err := t.exec(ctx, op); err != nil {
+			return err
+		}
+	}
+	t.pwr = PWRShutdown
+	t.safe = true
+	return nil
+}
+
+func (t *TAS2764) exec(ctx context.Context, op Op) error {
+	if op.Mask == 0 {
+		return t.writeReg(ctx, op.Page, op.Reg, op.Val)
+	}
+	if err := t.selectPage(ctx, op.Page); err != nil {
+		return err
+	}
+	cur, err := t.bus.ReadRaw(ctx, t.addr, op.Reg, 1)
+	if err != nil {
+		return err
+	}
+	val := cur[0]&^op.Mask | op.Val&op.Mask
+	return t.bus.Write(ctx, t.addr, []byte{op.Reg, val})
+}
+
+func (t *TAS2764) selectPage(ctx context.Context, page byte) error {
+	if t.page == int(page) {
+		return nil
+	}
+	if err := t.bus.Write(ctx, t.addr, []byte{tasRegPage, page}); err != nil {
+		return err
+	}
+	t.page = int(page)
+	return nil
+}
+
+func (t *TAS2764) writeReg(ctx context.Context, page, reg, val byte) error {
+	if err := t.selectPage(ctx, page); err != nil {
+		return err
+	}
+	return t.bus.Write(ctx, t.addr, []byte{reg, val})
+}
+
+func (t *TAS2764) setMode(ctx context.Context, mode byte) error {
+	if err := t.writeReg(ctx, 0, tasRegPwrCtl, mode); err != nil {
+		return err
+	}
+	t.pwr = mode
+	return nil
+}
+
+// SetActive unmutes (true) or returns the amplifier to shutdown (false).
+// A speaker that has not finished its high-pass and volume program
+// refuses to unmute. Shutdown waits out the ramp while the clocks still run.
 func (t *TAS2764) SetActive(ctx context.Context, on bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	mode := byte(tasPwrMute)
-	if on {
-		mode = tasPwrActive
+	if !t.speaker {
+		mode := byte(tasPwrMute)
+		if on {
+			mode = tasPwrActive
+		}
+		if err := t.bus.Write(ctx, t.addr, []byte{tasRegPwrCtl, mode}); err != nil {
+			return err
+		}
+		t.enabled = on
+		return nil
 	}
-	if err := t.bus.Write(ctx, t.addr, []byte{tasRegPwrCtl, mode}); err != nil {
+	if on {
+		if !t.safe {
+			return errors.New("tas2764: speaker unmute refused until the high-pass and volume are programmed")
+		}
+		if err := t.setMode(ctx, PWRActive); err != nil {
+			return err
+		}
+		t.enabled = true
+		return nil
+	}
+	if t.pwr&7 == 2 || t.pwr == 0 {
+		t.enabled = false
+		return nil
+	}
+	if err := t.setMode(ctx, PWRMute); err != nil {
 		return err
 	}
-	t.enabled = on
-	return nil
+	if err := sleep(ctx, 7*time.Millisecond); err != nil {
+		return err
+	}
+	if err := t.setMode(ctx, PWRShutdown); err != nil {
+		return err
+	}
+	t.enabled = false
+	return sleep(ctx, 3*time.Millisecond)
 }
 
 // SetVolume sets digital attenuation (0..100 percent, mapped to TAS2764 DVC).
+// A speaker never goes louder than -20 dB.
 func (t *TAS2764) SetVolume(ctx context.Context, pct int) error {
 	pct = max(0, min(100, pct))
 	dvc := byte((100 - pct) * 2) // 0% -> -100 dB (200), 100% -> 0 dB (0)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if err := t.bus.Write(ctx, t.addr, []byte{tasRegDVC, dvc}); err != nil {
+	if t.speaker && dvc < SafeDVC {
+		dvc = SafeDVC
+	}
+	if t.speaker {
+		if err := t.writeReg(ctx, 0, tasRegDVC, dvc); err != nil {
+			return err
+		}
+	} else if err := t.bus.Write(ctx, t.addr, []byte{tasRegDVC, dvc}); err != nil {
 		return err
 	}
 	t.volume = dvc
 	return nil
 }
 
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
 // Devices reports amplifier status for lsdev.
 func (t *TAS2764) Devices() []string {
 	t.mu.Lock()
 	en, vol := t.enabled, t.volume
+	speaker, tweeter, safe := t.speaker, t.tweeter, t.safe
 	t.mu.Unlock()
 	st := "muted"
 	if en {
 		st = "active"
+	}
+	if speaker {
+		kind := "woofer"
+		if tweeter {
+			kind = "tweeter"
+		}
+		ready := "high-pass not programmed"
+		if safe {
+			ready = "high-pass and -20 dB volume set, shutdown until play"
+		}
+		return []string{fmt.Sprintf("TI SN012776 @%#02x (slot %d, %s): %s; %s", t.addr, t.slot, kind, st, ready)}
 	}
 	return []string{fmt.Sprintf("TI TAS2764 @%#02x (slot %d): %s, atten -%d.%d dB", t.addr, t.slot, st, vol/2, (vol%2)*5)}
 }
@@ -324,8 +477,9 @@ func (m *AOPMic) Devices() []string {
 // Drivers returns all audio codec and AOP mic dev.Drivers.
 func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{
-		tasDriver(CompatTAS2764),
-		tasDriver(CompatTAS2764Apple),
+		tasDriver(CompatTAS2764, regs),
+		tasDriver(CompatTAS2764Apple, regs),
+		tasDriver(CompatSN012776, regs),
 		csDriver(CompatCS42L84, regs),
 		csDriver(CompatCS42L84Apple, regs),
 		aopDriver(CompatAOPMic, regs),
@@ -333,7 +487,7 @@ func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	}
 }
 
-func tasDriver(compat string) dev.Driver {
+func tasDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 	return dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
 		c, ok := d.Config.(I2CConfig)
 		if !ok {
@@ -351,12 +505,25 @@ func tasDriver(compat string) dev.Driver {
 			return fmt.Errorf("tas2764: %s does not implement raw I2C", c.Bus)
 		}
 		amp := NewTAS2764(bus, c.Addr, c.Slot)
+		if c.Speaker {
+			amp.UseSpeaker(c.Tweeter, c.IMon, c.VMon)
+		}
+		if c.Shutdown != nil {
+			// Logical 1. flags bit 0 is GPIO_ACTIVE_LOW, so flags 0 drives
+			// the pin high. The pin is shared: never drive it low here.
+			gpio.Block{R: regs(c.Shutdown.Block)}.Set(c.Shutdown.Pin, c.Shutdown.Flags&gpioActLow == 0)
+			if err := sleep(ctx, 2*time.Millisecond); err != nil {
+				return err
+			}
+		}
 		if err := amp.Init(ctx); err != nil {
 			return err
 		}
 		d.Ready(amp)
 		<-ctx.Done()
-		_ = amp.SetActive(context.Background(), false)
+		mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_ = amp.SetActive(mctx, false)
 		return nil
 	}}
 }

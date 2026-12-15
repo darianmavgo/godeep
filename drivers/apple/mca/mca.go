@@ -2,10 +2,12 @@
 // controller ("apple,t6000-mca" / "apple,mca"), after Asahi Linux's
 // sound/soc/apple/mca.c.
 //
-// M1 Pro exposes 6 MCA clusters (each 0x4000 bytes in reg[0]) plus a DMA
-// switch fabric (reg[1]). Each cluster contains an MCLK divider, a BCLK/LRCLK
-// sync generator, and TXA/RXA/TXB/RXB SERDES blocks feeding the internal
-// speaker amplifiers (TAS2764) and headphone codec (CS42L84).
+// Each cluster is 0x4000 bytes in reg[0] (four on this Mac, six on some
+// others) plus a DMA switch fabric (reg[1]). A cluster contains an MCLK
+// divider, a BCLK/LRCLK sync generator, and RXA/TXA/RXB/TXB SERDES blocks.
+// Speaker playback uses TXA. The offsets below are the Linux map; an
+// earlier sketch had TX and RX swapped and a 24-bit width in the 32-bit
+// field.
 package mca
 
 import (
@@ -31,39 +33,42 @@ const (
 
 // Per-cluster registers (Asahi Linux sound/soc/apple/mca.c).
 const (
-	REG_STATUS           = 0x0000
-	STATUS_MCLK_EN       = 1 << 0
-	REG_MCLK_CONF        = 0x0004
-	MCLK_CONF_DIV_MASK   = 0x1f
+	REG_STATUS         = 0x0000
+	STATUS_MCLK_EN     = 1 << 0
+	REG_MCLK_CONF      = 0x0004
+	MCLK_CONF_DIV_MASK = 0xf00 // bits [11:8]; the speaker divider is 1
 
 	REG_SYNCGEN_STATUS    = 0x0100
 	SYNCGEN_STATUS_EN     = 1 << 0
 	REG_SYNCGEN_MCLK_SEL  = 0x0104
+	SYNCGEN_MCLK_SEL_MASK = 0xf
 	REG_SYNCGEN_HI_PERIOD = 0x0108
 	REG_SYNCGEN_LO_PERIOD = 0x010c
 
-	SERDES_TXA = 0x0200
-	SERDES_RXA = 0x0300
-	SERDES_TXB = 0x0400
-	SERDES_RXB = 0x0500
+	// SERDES bases, relative to a cluster. TXA is the playback unit.
+	SERDES_RXA = 0x0200
+	SERDES_TXA = 0x0300
+	SERDES_RXB = 0x0400
+	SERDES_TXB = 0x0500
 
+	// Offsets relative to a TX serdes. RX conf and bitstart sit at
+	// different offsets; playback does not program them.
 	SERDES_STATUS    = 0x00
 	SERDES_STATUS_EN = 1 << 0
-	SERDES_STATUS_RS = 1 << 1
+	SERDES_STATUS_RST = 1 << 1
 	SERDES_CONF      = 0x04
 	SERDES_BITSTART  = 0x08
-	SERDES_SLOTMASK  = 0x0c
-	SERDES_CHANMASK0 = 0x10
-	SERDES_CHANMASK1 = 0x14
+	SERDES_SLOTMASK  = 0x0c // then +4, +8, +0xc: four slot-mask words
 
-	// SERDES_CONF fields.
-	SERDES_CONF_NSLOTS_SHIFT = 0
-	SERDES_CONF_WIDTH_16BIT  = 0x04 << 4
-	SERDES_CONF_WIDTH_32BIT  = 0x0c << 4
-	SERDES_CONF_BCLK_POL     = 1 << 10
-	SERDES_CONF_LSB_FIRST    = 1 << 11
-	SERDES_CONF_SOME_RST     = 1 << 19
-	SERDES_CONF_SYNC_SEL     = 0x7 << 16
+	SERDES_CONF_NCHANS_MASK = 0xf
+	SERDES_CONF_WIDTH_MASK  = 0x1f0
+	SERDES_CONF_WIDTH_16BIT = 0x40
+	SERDES_CONF_WIDTH_20BIT = 0x80
+	SERDES_CONF_WIDTH_24BIT = 0xc0
+	SERDES_CONF_WIDTH_32BIT = 0x100
+	SERDES_CONF_BCLK_POL    = 1 << 10
+	SERDES_CONF_UNK123      = 0x7000 // bits 12..14, set on TX
+	SERDES_CONF_SYNC_SEL    = 0x7 << 16
 
 	REG_PORT_ENABLES     = 0x0600
 	PORT_ENABLES_CLOCKS  = 0x3 << 1
@@ -73,8 +78,7 @@ const (
 	REG_INTSTATE         = 0x0700
 	REG_INTMASK          = 0x0704
 
-	// Switch window registers.
-	REG_DMA_ADAPTER_A = 0x0000
+	// Switch window. Adapter A for cluster cl is at cl * SwitchStride.
 	REG_DMA_ADAPTER_B = 0x4000
 )
 
@@ -159,37 +163,28 @@ func (c *Controller) ConfigureI2S(cl int, fmtSpec Format) error {
 		return fmt.Errorf("mca: unsupported bit width %d", fmtSpec.BitWidth)
 	}
 
-	bclkHz := fmtSpec.SampleRateHz * uint32(fmtSpec.BitWidth) * uint32(fmtSpec.Slots)
-	div := c.mclkHz / bclkHz
-	if div < 2 {
-		div = 2
-	}
-	hi := div / 2
-	lo := div - hi
-
-	// Configure MCLK divider and sync generator periods (register takes period-1).
-	c.clusters.Write32(clOff(cl, REG_MCLK_CONF), 1&MCLK_CONF_DIV_MASK)
+	// The bit clock itself comes from the NCO (see PrepareSpeaker). This
+	// path only lays down the same field positions, for a simple I2S
+	// frame of BitWidth × Slots bit-clocks.
+	ratio := fmtSpec.BitWidth * fmtSpec.Slots
+	hi, lo := SyncPeriods(ratio)
+	c.clusters.Write32(clOff(cl, REG_MCLK_CONF), MCLKDiv1())
 	c.clusters.Write32(clOff(cl, REG_SYNCGEN_MCLK_SEL), uint32(cl+1))
-	c.clusters.Write32(clOff(cl, REG_SYNCGEN_HI_PERIOD), hi-1)
-	c.clusters.Write32(clOff(cl, REG_SYNCGEN_LO_PERIOD), lo-1)
+	c.clusters.Write32(clOff(cl, REG_SYNCGEN_HI_PERIOD), hi)
+	c.clusters.Write32(clOff(cl, REG_SYNCGEN_LO_PERIOD), lo)
 
-	// Reset and configure TXA SERDES for I2S (1-bit delay, MSB first).
 	tx := clOff(cl, SERDES_TXA)
-	c.clusters.Write32(tx+SERDES_STATUS, SERDES_STATUS_RS)
-	c.clusters.Write32(tx+SERDES_STATUS, 0)
-	conf := uint32(fmtSpec.Slots-1)<<SERDES_CONF_NSLOTS_SHIFT | widthBits | SERDES_CONF_BCLK_POL | uint32(cl+1)<<16
-	c.clusters.Write32(tx+SERDES_CONF, conf)
-	c.clusters.Write32(tx+SERDES_BITSTART, 1) // standard I2S 1-BCLK offset
-	slotMask := ^((uint32(1) << uint(fmtSpec.Slots)) - 1)
-	c.clusters.Write32(tx+SERDES_SLOTMASK, slotMask)
-	c.clusters.Write32(tx+SERDES_CHANMASK0, slotMask)
-	c.clusters.Write32(tx+SERDES_CHANMASK1, 0xffffffff)
-
-	// Route cluster's own clock & TXA data to the port pins.
-	c.clusters.Write32(clOff(cl, REG_PORT_CLOCK_SEL), uint32(cl+1)<<8)
-	c.clusters.Write32(clOff(cl, REG_PORT_DATA_SEL), 1<<uint(cl))
+	conf := uint32(fmtSpec.Slots-1)&SERDES_CONF_NCHANS_MASK | widthBits | SERDES_CONF_UNK123 | uint32(cl+1)<<16
+	c.rmw(tx+SERDES_CONF, serdesConfMask(), conf)
+	c.clusters.Write32(tx+SERDES_BITSTART, 1)
+	mask := uint32(1)<<uint(fmtSpec.Slots) - 1
+	for i, w := range SlotRegs(mask, fmtSpec.Slots) {
+		c.clusters.Write32(tx+SERDES_SLOTMASK+uint64(i)*4, w)
+	}
+	c.clusters.Write32(clOff(cl, REG_PORT_CLOCK_SEL), PortClockSel(cl))
+	c.clusters.Write32(clOff(cl, REG_PORT_DATA_SEL), PortDataSelTXA(cl))
 	if c.sw != nil {
-		c.sw.Write32(uint64(cl)*SwitchStride+REG_DMA_ADAPTER_A, uint32(cl))
+		c.sw.Write32(uint64(cl)*SwitchStride, AdapterWord(fmtSpec.Slots, fmtSpec.BitWidth))
 	}
 	return nil
 }

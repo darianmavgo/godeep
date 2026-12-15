@@ -85,6 +85,8 @@ func safeHelp(n dev.Node) string {
 		"apple,t6000-sio":       "SIO coprocessor (DisplayPort audio DMA)",
 		"apple,t6000-admac":     "audio DMA controller",
 		"apple,t6000-mca":       "audio I2S bus (speakers, headphone jack)",
+		"apple,t6000-nco":       "audio bit clock",
+		"apple,j316-macaudio":   "speaker card (muted until play)",
 		"apple,t6000-dpaudio":   "DisplayPort/HDMI audio",
 		"apple,t6000-fpwm":      "keyboard backlight",
 		"apple,t6000-spmi":      "SPMI bus to the PMU (battery, RTC)",

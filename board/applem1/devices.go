@@ -25,8 +25,10 @@ import (
 	"godeep/drivers/apple/gpio"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/media"
+	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/apple/sio"
@@ -196,6 +198,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			}
 		}
 	})
+	soundCard, cardErr := macaudio.ConfigFromFDT(root)
+	speakers := map[string]macaudio.Amp{}
+	if cardErr == nil {
+		for _, a := range soundCard.Amps {
+			speakers[a.Node] = a
+		}
+	}
 	for i := range nodes {
 		n := &nodes[i]
 		fn := byName[n.Name]
@@ -258,7 +267,17 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
-		case audio.CompatTAS2764, audio.CompatTAS2764Apple, audio.CompatCS42L84, audio.CompatCS42L84Apple:
+		case nco.Compatible, nco.CompatibleBase:
+			if c, err := nco.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case audio.CompatTAS2764, audio.CompatTAS2764Apple, audio.CompatCS42L84, audio.CompatCS42L84Apple, audio.CompatSN012776:
+			if n.Compatible == audio.CompatSN012776 && cardErr != nil && !errors.Is(cardErr, macaudio.ErrNoCard) {
+				n.Config = fmt.Errorf("audio: no speaker card: %w", cardErr)
+				continue
+			}
 			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
 				n.Config = fmt.Errorf("audio: incomplete I2C node %s", fn.Path)
 				continue
@@ -272,6 +291,17 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 					continue
 				}
 				ic.Reset = &p
+			}
+			if a, ok := speakers[n.Name]; ok {
+				ic.Speaker = true
+				ic.Tweeter = a.Tweeter
+				ic.Slot = uint8(a.Slot)
+				ic.IMon = a.IMon
+				ic.VMon = a.VMon
+				if a.Shutdown != nil {
+					p := *a.Shutdown
+					ic.Shutdown = &p
+				}
 			}
 			n.Config = ic
 		case audio.CompatAOPMic, audio.CompatAOPMicApple:
@@ -411,6 +441,26 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 		if bootArg(root, "godeep.rtkittrace") {
 			n.Config = rtkitTrace(n.Config)
 		}
+	}
+	if cardErr == nil {
+		needs := []string{soundCard.MCA, soundCard.ADMAC, soundCard.NCO}
+		for _, a := range soundCard.Amps {
+			needs = append(needs, a.Node)
+		}
+		compat := macaudio.Compatible
+		if sn := root.Find("/sound"); sn != nil {
+			if cs := sn.Strings("compatible"); len(cs) > 0 {
+				compat = cs[0]
+			}
+		}
+		extra = append(extra, dev.Node{
+			Name: macaudio.ServiceName, Compatible: compat,
+			Config: soundCard, Needs: needs,
+		})
+	} else if !errors.Is(cardErr, macaudio.ErrNoCard) {
+		extra = append(extra, dev.Node{
+			Name: macaudio.ServiceName, Compatible: macaudio.Compatible, Config: cardErr,
+		})
 	}
 	return extra
 }

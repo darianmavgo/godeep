@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -46,14 +47,11 @@ const (
 
 	REG_CHAN_CTL         = 0x0000
 	CHAN_CTL_RESET_RINGS = 1 << 0
-	CHAN_CTL_RST_RESIDUE = 1 << 1
 
-	REG_CHAN_INTSTATUS  = 0x0010 // W1C
-	REG_CHAN_INTMASK    = 0x0020 // + 4 * irqIndex
-	INT_DESC_DONE       = 1 << 0
-	INT_DESC_EMPTY      = 1 << 1
-	INT_REPORT_FULL     = 1 << 2
-	INT_DESC_RING_ERROR = 1 << 3
+	REG_CHAN_INTSTATUS = 0x0010 // W1C, + 4 * irqIndex
+	REG_CHAN_INTMASK   = 0x0020 // + 4 * irqIndex
+	STATUS_DESC_DONE   = 1 << 0
+	STATUS_ERR         = 1 << 6
 
 	REG_BUS_WIDTH        = 0x0040
 	BUS_WIDTH_WORD_16BIT = 1 << 0
@@ -61,40 +59,55 @@ const (
 	BUS_WIDTH_FRAME_2    = 1 << 4
 	BUS_WIDTH_FRAME_4    = 2 << 4
 
+	REG_CHAN_FIFOCTL = 0x0054
+
 	REG_RESIDUE     = 0x0064
 	REG_DESC_RING   = 0x0070
 	REG_REPORT_RING = 0x0074
 	RING_EMPTY      = 1 << 8
 	RING_FULL       = 1 << 9
 
-	REG_DESC_WRITE  = 0x0080
-	REG_REPORT_READ = 0x0090
-
 	FLAG_DESC_NOTIFY = 1 << 16
 )
 
-// Config is what the board resolves from the device tree.
-type Config struct {
-	NChannels  int
-	DART       uint64
-	DARTStream int
-	Power      []pmgr.Domain
+// DescWriteOff is the descriptor FIFO for channel ch. It is not inside
+// the per-channel window: even and odd channels have separate pages.
+func DescWriteOff(ch int) uint64 {
+	return 0x10000 + uint64(ch/2)*4 + uint64(ch&1)*0x4000
 }
 
-// ConfigFromFDT resolves an apple,t6000-admac node.
+// ReportReadOff is the report FIFO matching DescWriteOff.
+func ReportReadOff(ch int) uint64 {
+	return 0x10100 + uint64(ch/2)*4 + uint64(ch&1)*0x4000
+}
+
+// FIFOControl is the FIFO limit and threshold for a word of wordBytes.
+// A 4-byte sample is limit 0xc0 and threshold 0x60.
+func FIFOControl(wordBytes int) uint32 {
+	return uint32(0x30*wordBytes)<<16 | uint32(0x18*wordBytes)
+}
+
+// ErrRingFull is Submit when the four-slot descriptor ring is full.
+var ErrRingFull = errors.New("admac: descriptor ring full")
+
+// Config is what the board resolves from the device tree.
+type Config struct {
+	NChannels int
+	DARTs     []dart.Stream
+	Power     []pmgr.Domain
+}
+
+// ConfigFromFDT resolves an apple,t6000-admac node. dma-channels wins
+// over the older apple,nchannels property. Every iommus entry is kept:
+// this Mac lists two DARTs, both stream 2.
 func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	c := Config{NChannels: 24}
-	if v := n.U32s("apple,nchannels"); len(v) == 1 && v[0] > 0 && v[0] <= 64 {
+	if v := n.U32s("dma-channels"); len(v) == 1 && v[0] > 0 && v[0] <= 64 {
+		c.NChannels = int(v[0])
+	} else if v := n.U32s("apple,nchannels"); len(v) == 1 && v[0] > 0 && v[0] <= 64 {
 		c.NChannels = int(v[0])
 	}
-	if iommus, err := n.Refs("iommus", "#iommu-cells"); err == nil && len(iommus) > 0 {
-		if dr := iommus[0].Node.Reg(); len(dr) > 0 {
-			c.DART = dr[0].Base
-			if len(iommus[0].Args) > 0 {
-				c.DARTStream = int(iommus[0].Args[0])
-			}
-		}
-	}
+	c.DARTs = dart.Streams(n)
 	doms, err := pmgr.FromFDT(n)
 	if err != nil {
 		return c, err
@@ -116,7 +129,7 @@ type Controller struct {
 	r        mmio.Regs
 	nchan    int
 	alloc    *dma.Allocator
-	dartRegs mmio.Regs
+	darts    []mmio.Regs
 	active   uint64 // bitmask of enabled channels
 	submits  atomic.Uint64
 	reports  atomic.Uint64
@@ -149,9 +162,8 @@ func (c *Controller) ResetChannel(ch int) error {
 		return err
 	}
 	c.stopLocked(ch)
-	c.r.Write32(chanOff(ch, REG_CHAN_CTL), CHAN_CTL_RESET_RINGS|CHAN_CTL_RST_RESIDUE)
+	c.r.Write32(chanOff(ch, REG_CHAN_CTL), CHAN_CTL_RESET_RINGS)
 	c.r.Write32(chanOff(ch, REG_CHAN_CTL), 0)
-	c.r.Write32(chanOff(ch, REG_CHAN_INTSTATUS), 0xffffffff)
 	return nil
 }
 
@@ -181,6 +193,7 @@ func (c *Controller) ConfigureBus(ch int, wordBits, frameWords int) error {
 		return fmt.Errorf("admac: unsupported frame words %d", frameWords)
 	}
 	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), v)
+	c.r.Write32(chanOff(ch, REG_CHAN_FIFOCTL), FIFOControl(wordBits/8))
 	return nil
 }
 
@@ -192,13 +205,16 @@ func (c *Controller) Submit(ch int, busAddr uint64, length uint32, id uint8, not
 		return err
 	}
 	if c.r.Read32(chanOff(ch, REG_DESC_RING))&RING_FULL != 0 {
-		return errors.New("admac: descriptor ring full")
+		return ErrRingFull
 	}
-	flags := uint32(id)
+	// The hardware descriptor carries the notify flag only. id is unused:
+	// the report words do not echo a caller-chosen id on this block.
+	_ = id
+	var flags uint32
 	if notify {
-		flags |= FLAG_DESC_NOTIFY
+		flags = FLAG_DESC_NOTIFY
 	}
-	w := chanOff(ch, REG_DESC_WRITE)
+	w := DescWriteOff(ch)
 	c.r.Write32(w, uint32(busAddr))
 	c.r.Write32(w, uint32(busAddr>>32))
 	c.r.Write32(w, length)
@@ -217,7 +233,7 @@ func (c *Controller) PollReport(ch int) (Report, bool, error) {
 	if c.r.Read32(chanOff(ch, REG_REPORT_RING))&RING_EMPTY != 0 {
 		return Report{}, false, nil
 	}
-	rr := chanOff(ch, REG_REPORT_READ)
+	rr := ReportReadOff(ch)
 	count := c.r.Read32(rr)
 	_ = c.r.Read32(rr)
 	_ = c.r.Read32(rr)
@@ -233,6 +249,11 @@ func (c *Controller) Start(ch int) error {
 	if err := c.validChan(ch); err != nil {
 		return err
 	}
+	// Clear and unmask descriptor-done and error before the start bit,
+	// or the block does not retire descriptors. irq index 0.
+	const irq = STATUS_DESC_DONE | STATUS_ERR
+	c.r.Write32(chanOff(ch, REG_CHAN_INTSTATUS), irq)
+	c.r.Write32(chanOff(ch, REG_CHAN_INTMASK), irq)
 	bit := uint32(1) << uint(ch/2)
 	if ch%2 == 0 {
 		c.r.Write32(REG_TX_EN, bit)
@@ -264,8 +285,35 @@ func (c *Controller) stopLocked(ch int) {
 	c.active &^= 1 << uint(ch)
 }
 
+// CanSubmit reports whether channel ch has room for another descriptor.
+func (c *Controller) CanSubmit(ch int) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.validChan(ch); err != nil {
+		return false, err
+	}
+	return c.r.Read32(chanOff(ch, REG_DESC_RING))&RING_FULL == 0, nil
+}
+
 // Allocator returns the DART-translated DMA allocator for audio buffers.
 func (c *Controller) Allocator() *dma.Allocator { return c.alloc }
+
+// Fault is the text of every attached DART's current fault, or "".
+func (c *Controller) Fault() string {
+	var b strings.Builder
+	for i, r := range c.darts {
+		if r == nil {
+			continue
+		}
+		if f := dart.Fault(r); f != "" {
+			if b.Len() > 0 {
+				b.WriteString("; ")
+			}
+			fmt.Fprintf(&b, "dart%d: %s", i, f)
+		}
+	}
+	return b.String()
+}
 
 // Channels returns the channel count.
 func (c *Controller) Channels() int { return c.nchan }
@@ -279,10 +327,8 @@ func (c *Controller) Devices() []string {
 		fmt.Sprintf("%d channels (active mask %#x); submits %d, reports %d",
 			c.nchan, active, c.submits.Load(), c.reports.Load()),
 	}
-	if c.dartRegs != nil {
-		if f := dart.Fault(c.dartRegs); f != "" {
-			out = append(out, "DART fault: "+f)
-		}
+	if f := c.Fault(); f != "" {
+		out = append(out, "DART fault: "+f)
 	}
 	return out
 }
@@ -314,22 +360,25 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			}
 		}
 		alloc := d.DMA
-		var dartRegs mmio.Regs
-		if cfg.DART != 0 && alloc != nil {
-			dartRegs = regs(cfg.DART)
+		var darts []mmio.Regs
+		if len(cfg.DARTs) > 0 && alloc != nil {
 			base, size := alloc.Region()
 			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
 			if err != nil {
 				return fmt.Errorf("admac: dart build: %w", err)
 			}
 			defer dt.Free()
-			if err := dart.Attach(dartRegs, cfg.DARTStream, dt); err != nil {
-				return fmt.Errorf("admac: dart attach: %w", err)
+			for _, s := range cfg.DARTs {
+				r := regs(s.Base)
+				if err := dart.Attach(r, s.Stream, dt); err != nil {
+					return fmt.Errorf("admac: dart %#x stream %d: %w", s.Base, s.Stream, err)
+				}
+				darts = append(darts, r)
 			}
 			alloc = alloc.Translated(IOVABase)
 		}
 		ctl := New(regs(d.Reg[0].Base), cfg.NChannels, alloc)
-		ctl.dartRegs = dartRegs
+		ctl.darts = darts
 		d.Ready(ctl)
 		<-ctx.Done()
 		// Stop every active channel cleanly on shutdown.

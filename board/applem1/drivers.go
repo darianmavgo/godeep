@@ -23,8 +23,10 @@ import (
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/media"
+	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
@@ -92,6 +94,12 @@ func init() {
 		dev.Register(d)
 	}
 	for _, d := range mca.Drivers(window) {
+		dev.Register(d)
+	}
+	for _, d := range nco.Drivers(window) {
+		dev.Register(d)
+	}
+	for _, d := range macaudio.Drivers() {
 		dev.Register(d)
 	}
 	win64 := func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }
