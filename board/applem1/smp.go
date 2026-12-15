@@ -31,8 +31,9 @@ import (
 // every 0.7 ms, so a core finds work stolen from another within that even
 // without a wake (an idle M sleeps in godeep.Idle until godeep.Wake).
 //
-// Interrupts are AIC2 polled from a goroutine (drivers/apple/aic), which
-// runs on any core: nothing is routed to a particular one.
+// That is how a core starts. Once interrupts are exceptions (irq.go) it
+// sleeps in WFI and Wake is an IPI. The AIC2 gives a device interrupt to any
+// core that has them on: nothing is routed to a particular one.
 
 const maxCPUs = 16
 
@@ -394,12 +395,19 @@ func task(sp, _, gp, fn unsafe.Pointer) {
 	}
 }
 
-// wake ends WFE on core procid (godeep.Wake): its flag, then an event.
+// wake ends core procid's idle sleep (godeep.Wake): its flag, then an IPI
+// if it sleeps in WFI (irq.go), or an event for WFE.
 //
 //go:nosplit
 func wake(procid uint64) {
 	if procid < maxCPUs {
 		atomic.StoreUint32(&smpWoken[procid], 1)
+	}
+	if procid < maxCPUs && atomic.LoadUint32(&coreIRQ[procid]) == coreOn {
+		if atomic.LoadUint32(&coreInIdle[procid]) != 0 { // else it sees the flag before it sleeps
+			sendIPI(affinity(read_mpidr()), smpMPIDR[procid])
+		}
+		return
 	}
 	sev()
 }

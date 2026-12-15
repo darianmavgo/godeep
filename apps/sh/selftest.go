@@ -74,6 +74,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestSMP", "any", testSMP},
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},
+		{"TestAIC", "mac", testAIC},
 		{"TestAGX", "mac", testAGX},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
@@ -400,6 +401,26 @@ func testRTKit(_ context.Context, env Env) error {
 		return errors.New(strings.Join(bad, "\n    "))
 	}
 	return nil
+}
+
+// testAIC checks that interrupts are exceptions on every running core and
+// that the timer, IPIs and the AIC2 have each fired, and reports latencies.
+func testAIC(ctx context.Context, env Env) error {
+	if env.Dev == nil {
+		return skipf("no device manager")
+	}
+	for _, s := range env.Dev.List() {
+		if p, ok := s.Service.(dev.InterruptProbe); ok {
+			ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+			defer cancel()
+			note, err := p.ProbeInterrupts(ctx)
+			if err != nil {
+				return err
+			}
+			return passed{note}
+		}
+	}
+	return errors.New("no device probes interrupts")
 }
 
 // testAGX runs real compute shaders (nop + seq32) on gpu0 and verifies every

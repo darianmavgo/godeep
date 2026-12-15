@@ -500,9 +500,9 @@ func smcConfig(n *fdt.Node, shutdown chan<- struct{}) any {
 }
 
 // interrupts finds the AIC2, masks every line and enables it, and starts
-// the "irq" kernel thread that reads its event register every IRQPoll and
-// dispatches to the bridge. nil if the tree has no AIC.
-func interrupts(root *fdt.Node) (*irq.Bridge, string) {
+// the "irq" kernel thread, which dispatches to the bridge: polled every
+// IRQPoll at first, then from exceptions (irq.go). nil if the tree has no AIC.
+func interrupts(root *fdt.Node, prevLog string) (*irq.Bridge, string) {
 	var n *fdt.Node
 	root.Walk(func(x *fdt.Node) {
 		if n == nil && x.Compatible(aic.Compatible) {
@@ -533,20 +533,17 @@ func interrupts(root *fdt.Node) (*irq.Bridge, string) {
 	}
 	a.Init()
 	b := irq.NewBridge(a)
-	proc.Kthread("irq", func() {
-		for {
-			a.Drain(func(kind, id int) {
-				if kind == aic.EventIRQ {
-					b.Dispatch(id)
-				}
-			})
-			time.Sleep(IRQPoll)
-		}
-	})
-	return b, fmt.Sprintf("AIC2: %d IRQs, %d dies, events polled every %v", a.NrIRQ, a.NrDie, IRQPoll)
+	exceptions, why := irqPolicy(fdt.Bootargs(root), prevLog)
+	proc.Kthread("irq", func() { irqThread(a, b, event, exceptions, why) })
+	how := "exceptions once the watchdog is armed"
+	if !exceptions {
+		how = fmt.Sprintf("events polled every %v (%s)", IRQPoll, why)
+	}
+	return b, fmt.Sprintf("AIC2: %d IRQs, %d dies, %s", a.NrIRQ, a.NrDie, how)
 }
 
-// IRQPoll is how often the irq thread reads the AIC's event register.
+// IRQPoll is how often the irq thread reads the AIC's event register while
+// interrupts aren't exceptions.
 // 200µs keeps DCP swap_start/swap_submit/swap_complete IPC and AGX compute
 // completions well inside the 8.33ms 120 Hz ProMotion frame budget at
 // negligible CPU cost (one MMIO read per tick).

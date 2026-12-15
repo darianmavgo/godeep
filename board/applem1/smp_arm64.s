@@ -94,6 +94,13 @@ at_el2:
 	MOVD	$0x33ff, R0		// CPTR_EL2 (E2H=0)
 	B	cptr
 vhe:
+	// Apple: let EL1's timers raise their FIQ (VM_TMR_FIQ_ENA_EL2, V and P;
+	// irq.go), and turn EL2's own timers off, whose FIQs EL1 couldn't clear.
+	MOVD	$3, R0
+	WORD	$0xd51df160		// msr s3_5_c15_c1_3, x0
+	MOVD	$0, R0
+	WORD	$0xd51ce220		// msr cnthp_ctl_el2, x0
+	WORD	$0xd51ce320		// msr cnthv_ctl_el2, x0
 	MOVD	$(3<<20), R0		// CPTR_EL2 (E2H=1): FPEN=0b11
 cptr:
 	WORD	$0xd51c1140		// msr cptr_el2, x0

@@ -471,6 +471,12 @@ type LatencyProbe interface {
 	Measure(ctx context.Context, n int) ([]time.Duration, error)
 }
 
+// InterruptProbe checks on the live machine that interrupts arrive as
+// exceptions and measures them (selftest TestAIC).
+type InterruptProbe interface {
+	ProbeInterrupts(ctx context.Context) (string, error)
+}
+
 // CPULoad reports how long each core has spent idle since boot (asleep in
 // the board's idle governor), indexed by core. Sampled twice, it gives each
 // core's load: busy = elapsed - idle (top).

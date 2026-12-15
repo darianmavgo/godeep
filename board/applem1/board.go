@@ -246,7 +246,7 @@ func NewBoard() kernel.Board {
 			blog("board: unattended test\n")
 		}
 		var irqInfo string
-		b.IRQ, irqInfo = interrupts(root)
+		b.IRQ, irqInfo = interrupts(root, prevLog)
 		b.Info += "; " + irqInfo
 		for i := range b.Devices {
 			if b.Devices[i].Compatible == pl011.Compatible {

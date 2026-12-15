@@ -14,23 +14,21 @@ import (
 	"godeep/kernel/dev"
 )
 
-// Idle without interrupts: WFE woken by the generic timer's event stream.
-//
-// WFI needs an interrupt to wake up, and on Apple cores the timer
-// interrupt is a FIQ whose delivery to EL1 under a VHE EL2 is gated by an
-// Apple register (VM_TMR_FIQ_ENA_EL2); with no AIC2 driver yet that path
-// is unproven. The event stream needs none of it: CNTKCTL_EL1.EVNTEN makes
-// the counter send a WFE wake-up event every time one of its bits flips, an
-// architectural feature (Linux turns it on for every arm64 CPU, M1 included).
-// The core sleeps in WFE and wakes every ~0.7 ms to check the deadline:
-// about 1,500 wake-ups a second instead of spinning.
-//
-// When AIC2 lands, this becomes board/virt's WFI + timer-deadline version.
-// Under software emulation WFE may not sleep.
+// Idle. A core whose interrupts are on (irq.go) sleeps in WFI until its
+// timer deadline, an IPI (godeep.Wake) or a device interrupt. Before that,
+// and on a core where they can't be turned on, it sleeps in WFE, woken by SEV
+// and by the generic timer's event stream: CNTKCTL_EL1.EVNTEN makes the
+// counter send a wake-up event every time one of its bits flips (Linux turns
+// it on for every arm64 CPU, M1 included), about every 0.7 ms, or 1,500
+// wake-ups a second to check the deadline. Under software emulation WFE may
+// not sleep.
 
 const (
 	// Upper bound on one idle call, so the runtime re-checks regularly.
 	maxIdle = int64(time.Second)
+	// In WFI nothing else turns the idle loop, and the hang monitor
+	// (smpwatch) lives on it.
+	maxIdleWFI = watchEvery
 
 	cntkctlEVNTEN  = 1 << 2
 	cntkctlEVNTDIR = 1 << 3
@@ -69,8 +67,8 @@ func initIdle() {
 
 // idle is the runtime's idle hook (godeep.Idle). until == 0 means "no timer
 // pending": sleep maxIdle. With one core nothing but a timer can make a
-// goroutine runnable while it idles (no interrupts yet); with several,
-// godeep.Wake (smp.go) also ends the sleep.
+// goroutine runnable while it idles in WFE; with several, godeep.Wake
+// (smp.go) also ends the sleep. It may return early: the runtime checks again.
 func idle(until int64) {
 	end := nanotime() + maxIdle
 	if until > 0 && until < end {
@@ -81,6 +79,22 @@ func idle(until int64) {
 	core := coreIndex()
 	woken := &smpWoken[core]
 	retake := godeep.Retake
+	if atomic.LoadUint32(&coreIRQ[core]) == coreOff && irqReady.Load() {
+		irqCoreOn(core)
+	}
+	if atomic.LoadUint32(&coreIRQ[core]) == coreOn {
+		if retake != nil { // for a core still without its own tick
+			retake()
+		}
+		now := nanotime()
+		smpBeatAndWatch(core, now)
+		idleWFI(core, min(end, now+maxIdleWFI))
+		d := read_cntvct() - c0
+		idleTicks.Add(d)
+		atomic.AddUint64(&coreIdleTicks[core], d)
+		idleWakes.Add(1)
+		return
+	}
 	for nanotime() < end {
 		if atomic.SwapUint32(woken, 0) != 0 {
 			break // godeep.Wake: there's work for this core
@@ -128,7 +142,7 @@ func (idleStats) Devices() []string {
 	if st := smpSteps(); st != "" {
 		info += "; not running Go yet: " + st
 	}
-	return []string{info, fmt.Sprintf("WFE + event stream every %v: %.1f%% idle (all cores), %.0f wake-ups/s",
+	return []string{info, "interrupts: " + irqSummary(), fmt.Sprintf("WFI, or WFE + event stream every %v: %.1f%% idle (all cores), %.0f wake-ups/s",
 		time.Duration(evntPeriod*uint64(time.Second)/freq).Round(time.Microsecond),
 		100*float64(idleTicks.Load())/float64(total)/float64(max(1, runtime.GOMAXPROCS(0))), float64(idleWakes.Load())/secs)}
 }

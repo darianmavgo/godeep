@@ -29,8 +29,8 @@ const (
 	hwloopUnit     = "godeep-hwloop.service"
 	hwloopLog      = "/mnt/godeepdata/godeep/log.txt"
 	hwloopUnlock   = "omarchy-setup-security-passwordless-login" // Omarchy's own command
-	hwloopMaxBoots = 30 // boots before a person must run `hwloop start` again
-	hwloopMaxFails = 3  // boots of one device with the same result
+	hwloopMaxBoots = 30                                          // boots before a person must run `hwloop start` again
+	hwloopMaxFails = 3                                           // boots of one device with the same result
 )
 
 type hwloopState struct {

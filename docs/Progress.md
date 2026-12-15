@@ -117,7 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Not written yet; idle is WFE + timer event stream. |
+| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Written: AIC2 IRQ and timer/IPI FIQ exceptions, 10 ms tick, WFI idle, fallback to polling, selftest TestAIC. Builds, host tests pass; not tested against the real M1 Pro: needs a native boot with TestAIC |
 | interrupt events (polled every 1 ms) | 2026-11-26 16:28 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/ane`
