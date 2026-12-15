@@ -305,14 +305,49 @@ func (b *booter) log(format string, args ...any) {
 	}
 }
 
+// load64 reads a 64-bit coproc register as two 32-bit loads. A single
+// Read64 is LDAR, and that instruction aborted GoBoot at COPROC_RVBAR
+// (FAR 0x385050000). A fault here is recovered so the ISP proc keeps
+// the error instead of dying on the vector.
+func load64(r mmio.Regs, off uint64) (v uint64, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return uint64(r.Read32(off)) | uint64(r.Read32(off+4))<<32, true
+}
+
+func store64(r mmio.Regs, off, v uint64) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	r.Write32(off, uint32(v))
+	r.Write32(off+4, uint32(v>>32))
+	return true
+}
+
 // applyRVBAR writes iBoot's reset vector back when the power gate cleared it.
+// No captured vector means GoBoot's read faulted; leave the register alone.
 func (b *booter) applyRVBAR() {
-	live := b.coproc.Read64(COPROC_RVBAR)
-	next, ok := restoreRVBAR(b.c.RVBAR, live)
-	if !ok {
+	if !b.c.HasRVBAR || b.c.RVBAR == 0 {
 		return
 	}
-	b.coproc.Write64(COPROC_RVBAR, next)
+	live, ok := load64(b.coproc, COPROC_RVBAR)
+	if !ok {
+		b.log("rvbar read faulted; leaving the vector")
+		return
+	}
+	next, write := restoreRVBAR(b.c.RVBAR, live)
+	if !write {
+		return
+	}
+	if !store64(b.coproc, COPROC_RVBAR, next) {
+		b.log("rvbar write faulted")
+		return
+	}
 	b.log("rvbar %#x -> %#x", live, next)
 }
 
@@ -327,8 +362,12 @@ func (b *booter) state() string {
 	if b.c.HasHandoffStatus {
 		hand = fmt.Sprintf("%#x", b.c.HandoffStatus)
 	}
-	return fmt.Sprintf("status %#x rvbar live %#x saved %s handoff %s regions %d heap %#x %s",
-		b.coproc.Read32(COPROC_STATUS), b.coproc.Read64(COPROC_RVBAR), saved, hand,
+	live := "fault"
+	if v, ok := load64(b.coproc, COPROC_RVBAR); ok {
+		live = fmt.Sprintf("%#x", v)
+	}
+	return fmt.Sprintf("status %#x rvbar live %s saved %s handoff %s regions %d heap %#x %s",
+		b.coproc.Read32(COPROC_STATUS), live, saved, hand,
 		len(b.c.Fixed), b.c.HeapTop, b.faults())
 }
 

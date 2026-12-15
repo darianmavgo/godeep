@@ -274,11 +274,13 @@ func TestPrepareFullHandoffDrivers(t *testing.T) {
 		Segments: []Segment{
 			{Phys: 0x103_e800_0000, IOVA: 0x0, Size: 0x400000},
 		},
-		HeapPhys:  0x103_c000_0000,
-		HeapIOVA:  0x400000,
-		HeapSize:  0xb00000,
-		RVBAR:     0x10000c4c000,
-		ASCStatus: 0x3,
+		HeapPhys:   0x103_c000_0000,
+		HeapIOVA:   0x400000,
+		HeapSize:   0xb00000,
+		RVBAR:      0x10000c4c000,
+		HaveRVBAR:  true,
+		ASCStatus:  0x3,
+		HaveStatus: true,
 	}
 
 	// Populate ACIO facts for cio@701ac0000.

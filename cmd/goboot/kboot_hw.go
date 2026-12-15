@@ -263,7 +263,7 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	}
 	defer pl.pmgr.PowerOffNode(bus, ispNode)
 
-	ispBase, _, err := adtx.Reg(ispNode, "reg", 0)
+	ispBase, ispSize, err := adtx.Reg(ispNode, "reg", 0)
 	if err != nil {
 		say("isp: reg 0: %v\n", err)
 		return
@@ -284,12 +284,37 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 		say("isp: internal pmgr on failed: %v\n", err)
 		return
 	}
-	// Read the vector while the block is on. The power gate below, and
-	// PowerOffNode, drop it; iBoot is the only writer, and the kernel's
-	// stage 1 on 2026-12-15 left GPIO_7 at 0 after the core left WFI.
-	f.ISP.RVBAR = bus.Read64(ispBase + ispASCRVBAR)
-	f.ISP.ASCStatus = bus.Read32(ispBase + ispASCStatus)
-	ver := bus.Read32(ispBase + ispASCVersion)
+	// m1n1 reads only the version here (read32 at +0x1800000). The reset
+	// vector is a different window: a 64-bit load of it aborted this boot
+	// (screens/IMG_2500.JPG, FAR 0x385050000 = isp 0x384000000 +
+	// ISP_ASC_RVBAR) after this domain was already on. Read the version
+	// the way m1n1 does, then the vector as two 32-bit loads, and keep
+	// going if that window still faults. The power gate below clears a
+	// vector we failed to capture; the property is then left absent.
+	ver, verOK := read32Safe(bus, ispBase+ispASCVersion)
+	if !verOK {
+		say("isp: version %#x faulted; continuing without the ISP\n", ispBase+ispASCVersion)
+		pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
+		return
+	}
+	if rvOff := uint64(ispASCRVBAR); ispSize == 0 || rvOff+8 <= ispSize {
+		if v, ok := read64Split(bus, ispBase+rvOff); ok {
+			f.ISP.RVBAR = v
+			f.ISP.HaveRVBAR = true
+		} else {
+			say("isp: rvbar %#x faulted; continuing without it\n", ispBase+rvOff)
+		}
+	} else {
+		say("isp: rvbar %#x outside reg0 size %#x\n", ispASCRVBAR, ispSize)
+	}
+	if stOff := uint64(ispASCStatus); ispSize == 0 || stOff+4 <= ispSize {
+		if v, ok := read32Safe(bus, ispBase+stOff); ok {
+			f.ISP.ASCStatus = v
+			f.ISP.HaveStatus = true
+		} else {
+			say("isp: status %#x faulted\n", ispBase+stOff)
+		}
+	}
 	pmgr.SetMode(bus, pmgrBase+ispPMGRT6000, pmgr.PSPwrgate)
 	say("isp: version %#x rvbar %#x status %#x\n", ver, f.ISP.RVBAR, f.ISP.ASCStatus)
 
@@ -320,6 +345,33 @@ func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.To
 	f.ISP.HeapIOVA = heapIOVA
 	f.ISP.HeapSize = heapSize
 	say("isp: heap %#x..%#x (%#x @ %#x)\n", heapIOVA, heapTop, heapSize, heapPhys)
+}
+
+// read32Safe reads one register. A synchronous fault becomes a panic in
+// this goroutine (arm64.FaultPanics); recover turns it into ok false so
+// the handoff can continue.
+func read32Safe(bus mmio.Regs, addr uint64) (v uint32, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return bus.Read32(addr), true
+}
+
+// read64Split reads a 64-bit register as two 32-bit loads. A single
+// atomic.LoadUint64 is LDAR, and that access is what faulted the ISP
+// reset vector.
+func read64Split(bus mmio.Regs, addr uint64) (uint64, bool) {
+	lo, ok := read32Safe(bus, addr)
+	if !ok {
+		return 0, false
+	}
+	hi, ok := read32Safe(bus, addr+4)
+	if !ok {
+		return 0, false
+	}
+	return uint64(lo) | uint64(hi)<<32, true
 }
 
 // initSEPManifests copies the SEP local-policy (lpol) and iBoot (ibot)
