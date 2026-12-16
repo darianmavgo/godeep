@@ -249,6 +249,11 @@ func HDMIDriver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err := disp.Up(ctx); err != nil {
 			return fmt.Errorf("hdmi: %w", err)
 		}
+		// The display pipe reads memory through its own DART, which the
+		// firmware may use from the first connect on.
+		if err := disp.conn.Do(ctx, func(context.Context) error { return disp.attachDisplayDART() }); err != nil {
+			return fmt.Errorf("hdmi: %w", err)
+		}
 		h.set("no display plugged in", nil)
 		d.Ready(h)
 		return h.watch(ctx)
@@ -367,7 +372,7 @@ func (h *HDMI) attach(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("mode %s: %w", m, err)
 	}
-	if err := h.card(ctx, m); err != nil {
+	if err := h.card(m); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -378,13 +383,9 @@ func (h *HDMI) attach(ctx context.Context) error {
 }
 
 // card draws the test picture into two buffers of the mode's size.
-func (h *HDMI) card(ctx context.Context, m iomfb.Mode) error {
+func (h *HDMI) card(m iomfb.Mode) error {
 	if m.Width < 64 || m.Height < 64 || m.Width > 7680 || m.Height > 4320 {
 		return fmt.Errorf("mode %s: implausible size", m)
-	}
-	// The display pipe reads memory through its own DART.
-	if err := h.disp.conn.Do(ctx, func(context.Context) error { return h.disp.attachDisplayDART() }); err != nil {
-		return err
 	}
 	size := stride(m) * m.Height
 	for i, b := range h.bufs {

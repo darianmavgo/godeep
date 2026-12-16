@@ -216,6 +216,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	// syslog buffers the firmware asks for at boot (Linux's trace:
 	// endpoint 4 wants 4 pages, endpoint 2 wants 3).
 	rk := rtkit.New(name, mb, alloc, dma.Bus{})
+	rk.SetCrashReader(func(iova uint64, n int) []byte { return readFixed(c.Fixed, regs, iova, n) })
 	rk.RetainBuffers() // the firmware outlives a driver that ends
 	logf := d.LogQueue()
 	rk.SetSyslog(func(l string) { logf("fw: %s", l) })
@@ -236,4 +237,31 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	disp = newDisplay(c, d, logf, rk, raw, alloc, regs, tables, dartRegs)
 	disp.status = &Status{rk: rk, dart: dartRegs, disp: disp}
 	return disp, free, nil
+}
+
+// readFixed reads the firmware's own memory (what iBoot left mapped) at one
+// of its addresses. Firmware 13.5 names its crash report with a window in
+// the upper half: 0x1f000248000 is 0x248000 in its data region (as Linux
+// resolves it).
+func readFixed(fixed []dart.Region, regs func(uint64) mmio.Regs64, iova uint64, n int) []byte {
+	pa, n := fixedAt(fixed, iova&0xffff_ffff, n)
+	if n == 0 {
+		return nil
+	}
+	r, b := regs(pa), make([]byte, 0, n)
+	for off := 0; off < n; off += 4 {
+		b = le.AppendUint32(b, r.Read32(uint64(off)))
+	}
+	return b
+}
+
+// fixedAt is the physical address of a bus address, and how many of n
+// bytes follow it in its region, in whole words.
+func fixedAt(fixed []dart.Region, bus uint64, n int) (pa uint64, have int) {
+	for _, f := range fixed {
+		if bus >= f.Bus && bus < f.Bus+f.Size {
+			return f.Phys + bus - f.Bus, int(min(uint64(n), f.Bus+f.Size-bus)) &^ 3
+		}
+	}
+	return 0, 0
 }

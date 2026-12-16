@@ -58,6 +58,8 @@ type RTKit struct {
 	syslogLines int
 	epmaps      int // EPMAP pages seen
 	retain      bool
+
+	crashRead func(iova uint64, n int) []byte // SetCrashReader
 }
 
 // RetainBuffers keeps the shared buffers when Run ends, for firmware that
@@ -195,7 +197,7 @@ func (r *RTKit) system(ctx context.Context, ep uint8, v uint64) error {
 	case msgType(v) == bufferRequest:
 		pages, iova := bufferFields(v)
 		if ep == EPCrashlog && r.haveBuffer(ep) {
-			return fmt.Errorf("rtkit %s: coprocessor crashed (crashlog at iova %#x)", r.Name, iova)
+			return r.crashed(iova)
 		}
 		if iova != 0 {
 			// The firmware supplied its own buffer (the SMC's, in its SRAM).

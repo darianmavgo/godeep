@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"godeep/drivers/apple/afk"
+	"godeep/drivers/apple/dart"
 	"godeep/kernel/fdt"
 )
 
@@ -56,6 +57,21 @@ func TestHDMIConfigThisMac(t *testing.T) {
 	}
 	if len(c.Fixed) != 2 || len(c.DispRegs) != 5 || c.DispRegs[0].Phys != 0x288000000 || c.BWScratch != 0x28e3d0990 {
 		t.Errorf("fixed %+v, display registers %+v, bandwidth %#x", c.Fixed, c.DispRegs, c.BWScratch)
+	}
+}
+
+// Where Linux found dcpext0's crash buffer: iova 1f000248000 is pa
+// 103de240000 (its log of this Mac).
+func TestCrashReportPlace(t *testing.T) {
+	fixed := []dart.Region{{Phys: 0x103dcff8000, Bus: 0x300000, Size: 0x1000000}, {Phys: 0x103ddff8000, Bus: 0, Size: 0x300000}}
+	if pa, n := fixedAt(fixed, 0x1f000248000&0xffff_ffff, 0x10000); pa != 0x103de240000 || n != 0x10000 {
+		t.Errorf("%#x, %#x bytes", pa, n)
+	}
+	if _, n := fixedAt(fixed, 0x2fff00, 0x10000); n != 0x100 {
+		t.Errorf("%#x bytes at the region's end", n)
+	}
+	if _, n := fixedAt(fixed, 0x5000_0000, 4); n != 0 {
+		t.Error("an address outside")
 	}
 }
 
