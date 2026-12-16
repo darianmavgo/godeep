@@ -1,0 +1,197 @@
+package macaudio
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"time"
+
+	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/dart"
+)
+
+const (
+	loopPeriods = 4
+	loopFrames  = loopPeriods * PeriodFrames
+	// the codec may keep 24 of a sample's 32 bits
+	loopMask = 0xffffff00
+)
+
+// pattern is sample i of the loop's signal: pseudo-random, never zero in the
+// bits that are compared, so silence can't match.
+func pattern(i int) uint32 {
+	x := uint32(i+1) * 0x9e3779b1
+	x ^= x >> 15
+	x *= 0x85ebca77
+	return x ^ x>>13 | 0x100
+}
+
+// matchLoop finds where the recording starts in the signal: frame i of got
+// is frame i-lag of what was sent. Both are channel 1 only. It returns the
+// lag with the most equal samples, and how many of the n compared were.
+func matchLoop(got []uint32) (lag, equal, n int) {
+	at := map[uint32]int{}
+	for i := range loopFrames {
+		at[pattern(i)&loopMask] = i
+	}
+	votes := map[int]int{}
+	for i, v := range got {
+		if j, ok := at[v&loopMask]; ok {
+			votes[i-j]++
+		}
+	}
+	best := 0
+	for l, v := range votes {
+		if v > best || v == best && l < lag {
+			lag, best = l, v
+		}
+	}
+	if best == 0 {
+		return 0, 0, 0
+	}
+	from, to := max(lag, 0), min(len(got), loopFrames+lag)
+	for i := from; i < to; i++ {
+		if got[i]&loopMask == pattern(i-lag)&loopMask {
+			equal++
+		}
+	}
+	return lag, equal, to - from
+}
+
+// loopback plays the pattern to the jack's codec, muted, which sends it back,
+// and records that: memory, DMA, I2S out, the codec's clock, I2S in, DMA.
+func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, err error) {
+	release, err := c.take()
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	o := output{Link: *c.cfg.Jack, name: "loop", codec: j}
+	tx, rx := o.TXChannel, o.RXChannel
+	if rx < 0 {
+		return nil, errors.New("macaudio: no capture DMA channel")
+	}
+	var st playState
+	defer func() {
+		err = errors.Join(err, c.quiesce(ctx, o, st))
+	}()
+	const period = PeriodFrames * 2 * 4
+	buf, err := c.dma.Allocator().Alloc(2*loopPeriods*period, dart.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { // before the one above; the codec is muted
+		c.mca.EnableRX(o.FE, false)
+		c.dma.Stop(rx)
+		c.dma.ResetChannel(rx)
+		c.dma.Stop(tx)
+		buf.Free()
+	}()
+	out, in := buf.Bytes[:loopPeriods*period], buf.Bytes[loopPeriods*period:]
+	clear(in)
+	for i := range loopFrames {
+		binary.LittleEndian.PutUint32(out[i*8:], pattern(i))
+		binary.LittleEndian.PutUint32(out[i*8+4:], pattern(i))
+	}
+
+	if err = c.clk.SetRate(o.NCOChannel, o.BCLK()); err != nil {
+		return nil, err
+	}
+	st.nco = true
+	if err = c.mca.PrepareSpeaker(o.Plan()); err != nil {
+		return nil, err
+	}
+	st.mca = true
+	if err = c.mca.PrepareCapture(o.Plan()); err != nil {
+		return nil, err
+	}
+	st.dma = true
+	for _, ch := range []int{tx, rx} {
+		if err = errors.Join(c.dma.ResetChannel(ch), c.dma.ConfigureBus(ch, 32, 2), c.dma.UseSRAM(ch)); err != nil {
+			return nil, c.dmaErr(err)
+		}
+	}
+	for i := range loopPeriods {
+		off := uint64(i * period)
+		err = errors.Join(c.dma.Submit(tx, buf.Bus+off, period, 0, true),
+			c.dma.Submit(rx, buf.Bus+loopPeriods*period+off, period, 0, true))
+		if err != nil {
+			return nil, c.dmaErr(err)
+		}
+	}
+	st.out = true
+	if err = j.Start(ctx, false); err != nil {
+		return nil, err
+	}
+	if err = errors.Join(c.mca.ArmRX(ctx, o.FE), c.mca.ArmTX(ctx, o.FE)); err != nil {
+		return nil, err
+	}
+	if err = errors.Join(c.dma.Start(rx), c.dma.Start(tx), c.mca.EnableRX(o.FE, true), c.mca.EnableTX(o.FE)); err != nil {
+		return nil, c.dmaErr(err)
+	}
+	sent, recorded := 0, 0
+	for end := time.Now().Add(reportStall); recorded < loopPeriods; {
+		for _, ch := range []int{tx, rx} {
+			_, ok, err := c.dma.PollReport(ch)
+			if err != nil {
+				return nil, c.dmaErr(err)
+			}
+			if ok && ch == tx {
+				sent++
+			} else if ok {
+				recorded++
+			}
+		}
+		if time.Now().After(end) {
+			return nil, c.dmaErr(fmt.Errorf("macaudio: after %v, %d of %d periods played and %d recorded", reportStall, sent, loopPeriods, recorded))
+		}
+		if err := wait(ctx, pollGap); err != nil {
+			return nil, err
+		}
+	}
+	got = make([]uint32, loopFrames)
+	for i := range got {
+		got[i] = binary.LittleEndian.Uint32(in[i*8:])
+	}
+	return got, nil
+}
+
+// SelfTest (dev.SelfTester, selftest TestHeadphones) sends a pattern through
+// the jack's codec and back and wants every sample unchanged. It makes no
+// sound, with or without headphones.
+func (c *Card) SelfTest(ctx context.Context) (string, error) {
+	if c.cfg.Jack == nil {
+		return "", fmt.Errorf("no headphone jack: %v", c.cfg.JackErr)
+	}
+	var j *audio.CS42L84
+	for end := time.Now().Add(10 * time.Second); ; {
+		if j = c.jack.Load(); j != nil {
+			break
+		}
+		if time.Now().After(end) {
+			return "", errors.New("the jack's codec isn't ready")
+		}
+		if err := wait(ctx, 50*time.Millisecond); err != nil {
+			return "", err
+		}
+	}
+	got, err := c.loopback(ctx, j)
+	if err != nil {
+		return "", err
+	}
+	lag, equal, n := matchLoop(got)
+	s := fmt.Sprintf("%d of %d samples came back unchanged, %d frames late; PLL locked in %v; jack: %s",
+		equal, n, lag, j.PLLLock(), j.State())
+	if n < loopFrames/2 || equal != n {
+		return "", fmt.Errorf("%s; recorded %08x, sent %08x", s, got[loopFrames/2:loopFrames/2+6],
+			[]uint32{pattern(0), pattern(1), pattern(2), pattern(3)})
+	}
+	// the usual way through, as a song takes it, but silent
+	left := SampleRate / 4
+	o := c.output()
+	if err := c.Play(ctx, func() (float64, float64, bool) { left--; return 0, 0, left >= 0 }); err != nil {
+		return "", fmt.Errorf("%s; playing silence to the %s: %w", s, o.name, err)
+	}
+	return s + "; played 0.25 s of silence to the " + o.name, nil
+}

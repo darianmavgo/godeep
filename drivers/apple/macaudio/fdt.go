@@ -14,6 +14,11 @@ const (
 	Compatible     = "apple,j316-macaudio"
 	CompatibleBase = "apple,macaudio"
 
+	// HeadphoneFE is mca-pcm-0, the primary frontend. 64 bit clocks a frame
+	// is two 32-bit slots: plain I2S, all the jack's codec takes.
+	HeadphoneFE        = 0
+	HeadphoneBCLKRatio = 64
+
 	// ServiceName is the device the shell looks up.
 	ServiceName = "sound"
 
@@ -37,8 +42,9 @@ type Amp struct {
 	Shutdown *gpio.Pin
 }
 
-// Config is the speaker card resolved from the device tree.
-type Config struct {
+// Link is one route from memory to a set of codecs: a frontend cluster with
+// its DMA channels and bit clock, and the ports the codecs are on.
+type Link struct {
 	FE         int
 	Ports      []int
 	BCLKRatio  int
@@ -46,17 +52,31 @@ type Config struct {
 	SlotWidth  int
 	SampleBits int
 
-	MCA        string
-	ADMAC      string
 	TXChannel  int
-	NCO        string
+	RXChannel  int // capture: -1 if the device tree has none
 	NCOChannel int
-
-	Amps []Amp
 }
 
-// Plan is the MCA register program for this card.
-func (c Config) Plan() mca.SpeakerPlan {
+// BCLK is the link's bit clock at SampleRate.
+func (l Link) BCLK() uint64 { return uint64(l.BCLKRatio) * SampleRate }
+
+// Config is the sound card resolved from the device tree.
+type Config struct {
+	Link // the speakers
+
+	MCA   string
+	ADMAC string
+	NCO   string
+
+	Amps []Amp
+
+	Jack    *Link  // the headphone jack, if the device tree has one
+	Codec   string // its codec
+	JackErr error  // why Jack is nil; the speakers work without it
+}
+
+// Plan is the MCA register program for this link.
+func (c Link) Plan() mca.SpeakerPlan {
 	return mca.SpeakerPlan{
 		FE: c.FE, Ports: append([]int(nil), c.Ports...),
 		BCLKRatio: c.BCLKRatio, Channels: c.Channels,
@@ -71,7 +91,7 @@ func ConfigFromFDT(root *fdt.Node) (Config, error) {
 	if n == nil || (!n.Compatible(Compatible) && !n.Compatible(CompatibleBase)) {
 		return Config{}, ErrNoCard
 	}
-	link := speakerLink(n)
+	link := linkNamed(n, "Speakers")
 	if link == nil {
 		return Config{}, fmt.Errorf("macaudio: %s has no Speakers link", n.Path)
 	}
@@ -104,12 +124,13 @@ func ConfigFromFDT(root *fdt.Node) (Config, error) {
 		cfg.Ports = append(cfg.Ports, int(r.Args[0]))
 	}
 	mcaNode := cpus[0].Node
-	if err := cfg.takeClock(mcaNode); err != nil {
+	if err := cfg.takeClock(mcaNode, &cfg.Link); err != nil {
 		return Config{}, err
 	}
-	if err := cfg.takeDMA(mcaNode); err != nil {
+	if err := cfg.takeDMA(mcaNode, &cfg.Link); err != nil {
 		return Config{}, err
 	}
+	cfg.JackErr = cfg.takeJack(n, mcaNode)
 	slots := AssignSlots(len(codecs), len(cpus))
 	if len(slots) != len(codecs) {
 		return Config{}, fmt.Errorf("macaudio: %d codecs, %d slots", len(codecs), len(slots))
@@ -142,35 +163,76 @@ func ConfigFromFDT(root *fdt.Node) (Config, error) {
 	return cfg, nil
 }
 
-func (c *Config) takeClock(mcaNode *fdt.Node) error {
-	clks, err := mcaNode.Refs("clocks", "#clock-cells")
-	if err != nil || len(clks) <= c.FE || len(clks[c.FE].Args) < 1 {
-		return fmt.Errorf("macaudio: %s has no NCO clock for cluster %d", mcaNode.Path, c.FE)
+// takeJack reads the headphone link, if there is one.
+func (c *Config) takeJack(card, mcaNode *fdt.Node) error {
+	link := linkNamed(card, "Headphone Jack")
+	if link == nil {
+		return errors.New("macaudio: no Headphone Jack link in the device tree")
 	}
-	c.NCO = clks[c.FE].Node.Name
-	c.NCOChannel = int(clks[c.FE].Args[0])
+	cpu, codec := childNamed(link, "cpu"), childNamed(link, "codec")
+	if cpu == nil || codec == nil {
+		return fmt.Errorf("macaudio: %s is missing cpu or codec", link.Path)
+	}
+	cpus, err := cpu.Refs("sound-dai", "#sound-dai-cells")
+	if err != nil || len(cpus) != 1 || len(cpus[0].Args) < 1 || cpus[0].Node != mcaNode {
+		return fmt.Errorf("macaudio: %s: cpu sound-dai: %v", link.Path, err)
+	}
+	codecs, err := codec.Refs("sound-dai", "#sound-dai-cells")
+	if err != nil || len(codecs) != 1 {
+		return fmt.Errorf("macaudio: %s: codec sound-dai: %v", link.Path, err)
+	}
+	l := &Link{
+		FE: HeadphoneFE, Ports: []int{int(cpus[0].Args[0])}, BCLKRatio: HeadphoneBCLKRatio,
+		Channels: 2, SlotWidth: 32, SampleBits: 32,
+	}
+	if err := c.takeClock(mcaNode, l); err != nil {
+		return err
+	}
+	if err := c.takeDMA(mcaNode, l); err != nil {
+		return err
+	}
+	c.Jack, c.Codec = l, codecs[0].Node.Name
 	return nil
 }
 
-func (c *Config) takeDMA(mcaNode *fdt.Node) error {
+func (c *Config) takeClock(mcaNode *fdt.Node, l *Link) error {
+	clks, err := mcaNode.Refs("clocks", "#clock-cells")
+	if err != nil || len(clks) <= l.FE || len(clks[l.FE].Args) < 1 {
+		return fmt.Errorf("macaudio: %s has no NCO clock for cluster %d", mcaNode.Path, l.FE)
+	}
+	c.NCO = clks[l.FE].Node.Name
+	l.NCOChannel = int(clks[l.FE].Args[0])
+	return nil
+}
+
+// takeDMA finds the playback channel (txNa) and the capture channel (rxNb:
+// mca.PrepareCapture uses the second receiver).
+func (c *Config) takeDMA(mcaNode *fdt.Node, l *Link) error {
 	names := mcaNode.Strings("dma-names")
 	dmas, err := mcaNode.Refs("dmas", "#dma-cells")
 	if err != nil {
 		return fmt.Errorf("macaudio: %s dmas: %w", mcaNode.Path, err)
 	}
-	want := fmt.Sprintf("tx%da", c.FE)
+	l.TXChannel, l.RXChannel = -1, -1
+	tx, rx := fmt.Sprintf("tx%da", l.FE), fmt.Sprintf("rx%db", l.FE)
 	for i, name := range names {
-		if name != want {
+		if name != tx && name != rx {
 			continue
 		}
 		if i >= len(dmas) || len(dmas[i].Args) < 1 {
-			return fmt.Errorf("macaudio: %s dma %s has no channel", mcaNode.Path, want)
+			return fmt.Errorf("macaudio: %s dma %s has no channel", mcaNode.Path, name)
+		}
+		if name == rx {
+			l.RXChannel = int(dmas[i].Args[0])
+			continue
 		}
 		c.ADMAC = dmas[i].Node.Name
-		c.TXChannel = int(dmas[i].Args[0])
-		return nil
+		l.TXChannel = int(dmas[i].Args[0])
 	}
-	return fmt.Errorf("macaudio: %s has no %s DMA", mcaNode.Path, want)
+	if l.TXChannel < 0 {
+		return fmt.Errorf("macaudio: %s has no %s DMA", mcaNode.Path, tx)
+	}
+	return nil
 }
 
 // AssignSlots maps codecs onto TDM slots. The first half of each backend's
@@ -216,9 +278,9 @@ func maskSlots(mask uint32, n int) []int {
 	return s
 }
 
-func speakerLink(n *fdt.Node) *fdt.Node {
+func linkNamed(n *fdt.Node, name string) *fdt.Node {
 	for _, c := range n.Children {
-		if s := c.Strings("link-name"); len(s) > 0 && s[0] == "Speakers" {
+		if s := c.Strings("link-name"); len(s) > 0 && s[0] == name {
 			return c
 		}
 	}

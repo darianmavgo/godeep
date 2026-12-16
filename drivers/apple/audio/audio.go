@@ -24,6 +24,8 @@ const (
 	CompatCS42L84Apple = "audio-control,cs42l84"
 )
 
+const gpioActLow = 1 // GPIO_ACTIVE_LOW in a binding's flags
+
 // I2CBus is the raw I2C subset provided by drivers/apple/i2c.Bus.
 type I2CBus interface {
 	ReadRaw(ctx context.Context, addr, reg byte, n int) ([]byte, error)
@@ -308,68 +310,6 @@ func (t *TAS2764) Devices() []string {
 	return []string{fmt.Sprintf("TI TAS2764 @%#02x (slot %d): %s, atten -%d.%d dB", t.addr, t.slot, st, vol/2, (vol%2)*5)}
 }
 
-// ---- Cirrus Logic CS42L84 Headphone Codec (Linux sound/soc/codecs/cs42l84.c) ----
-//
-// 16-bit register addresses, 8-bit values (regmap reg_bits 16). Only the
-// probe is ported: release reset, identify the chip. Plug detection,
-// volume and the ASP (the I2S link) are not, so no headphone audio yet.
-// The 12-04 native boot timed out at the first byte: the reset line
-// (reset-gpios, nub GPIO 4 on this Mac) was never released.
-
-const (
-	csRegDevID = 0x0000 // 3 bytes: chip ID 0x42a84 in the top 20 bits
-	csRegRevID = 0x73fe
-	csChipID   = 0x42a84
-	csBootTime = 3 * time.Millisecond // CS42L84_BOOT_TIME_US
-	gpioActLow = 1                    // GPIO_ACTIVE_LOW in a binding's flags
-)
-
-// I2CBus16 is the raw I2C a 16-bit-register codec needs
-// (drivers/apple/i2c.Bus).
-type I2CBus16 interface {
-	ReadRaw16(ctx context.Context, addr byte, reg uint16, n int) ([]byte, error)
-	Write(ctx context.Context, addr byte, data []byte) error
-}
-
-// CS42L84 is an identified Cirrus Logic CS42L84 headphone jack codec.
-type CS42L84 struct {
-	bus   I2CBus16
-	addr  byte
-	devID uint32
-	rev   byte
-}
-
-// NewCS42L84 wraps a CS42L84 codec on bus at addr.
-func NewCS42L84(bus I2CBus16, addr byte) *CS42L84 { return &CS42L84{bus: bus, addr: addr} }
-
-// DeviceID decodes cirrus_read_device_id's three bytes.
-func DeviceID(b []byte) uint32 {
-	return uint32(b[0])<<12 | uint32(b[1])<<4 | uint32(b[2])>>4
-}
-
-// Init identifies the codec (cs42l84_i2c_probe; reset already released).
-func (c *CS42L84) Init(ctx context.Context) error {
-	id, err := c.bus.ReadRaw16(ctx, c.addr, csRegDevID, 3)
-	if err != nil {
-		return fmt.Errorf("cs42l84: device ID: %w", err)
-	}
-	if c.devID = DeviceID(id); c.devID != csChipID {
-		return fmt.Errorf("cs42l84: device ID %#x, want %#x", c.devID, csChipID)
-	}
-	rev, err := c.bus.ReadRaw16(ctx, c.addr, csRegRevID, 1)
-	if err != nil {
-		return fmt.Errorf("cs42l84: revision: %w", err)
-	}
-	c.rev = rev[0]
-	return nil
-}
-
-// Devices reports the codec for lsdev.
-func (c *CS42L84) Devices() []string {
-	return []string{fmt.Sprintf("Cirrus CS42L84 @%#02x (ID %#x, revision %#02x): identified; plug detection and playback not ported",
-		c.addr, c.devID, c.rev)}
-}
-
 // Drivers returns all audio codec dev.Drivers.
 func Drivers(regs func(base uint64) mmio.Regs64) []dev.Driver {
 	return []dev.Driver{
@@ -422,50 +362,6 @@ func tasDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		mctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 		_ = amp.SetActive(mctx, false)
-		return nil
-	}}
-}
-
-func csDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
-	return dev.Driver{Compatible: compat, Run: func(ctx context.Context, d *dev.Device) error {
-		c, ok := d.Config.(I2CConfig)
-		if !ok {
-			if err, ok := d.Config.(error); ok {
-				return err
-			}
-			return errors.New("cs42l84: no configuration from the board")
-		}
-		v, err := d.Lookup(ctx, c.Bus)
-		if err != nil {
-			return err
-		}
-		bus, ok := v.(I2CBus16)
-		if !ok {
-			return fmt.Errorf("cs42l84: %s does not implement 16-bit register I2C", c.Bus)
-		}
-		if r := c.Reset; r != nil {
-			// Linux drives the line to logical 1 to run the codec and back
-			// to 0 on remove (cs42l84_i2c_probe/remove).
-			blk := gpio.Block{R: regs(r.Block)}
-			blk.Set(r.Pin, r.Flags&gpioActLow == 0)
-			defer blk.Set(r.Pin, r.Flags&gpioActLow != 0)
-			t := time.NewTimer(2 * csBootTime)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return ctx.Err()
-			case <-t.C:
-			}
-		}
-		codec := NewCS42L84(bus, c.Addr)
-		if err := codec.Init(ctx); err != nil {
-			return err
-		}
-		for _, line := range codec.Devices() {
-			d.Logf("%s", line)
-		}
-		d.Ready(codec)
-		<-ctx.Done()
 		return nil
 	}}
 }

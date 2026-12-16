@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-170 capabilities of 90 drivers and subsystems: 63 confirmed native, 10 seen on Parallels.
+171 capabilities of 90 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -152,6 +152,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| headphone jack | 2026-12-15 21:08 | n/a |  | Written after Linux cs42l84.c: jack and headset detection (polled), 48 kHz playback at -20 dB that follows the jack. TestHeadphones sends a pattern through the codec and back over I2S. Not tested on the Mac yet. Headset microphone recording has no user yet. |
 | speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
 ## `drivers/apple/cd321x`
@@ -258,7 +259,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| firmware, device use reports | 2026-12-15 19:50 | n/a |  | Written after Linux pmp.rs and pmp-report.c: RTKit, register table, memory, tunables; every device is reported in use. TestPMP turns the scaler's report off and on and wants the firmware's acknowledgement. Not tested on the Mac yet. |
+| firmware, device use reports | 2026-12-15 19:50 | n/a | 2026-12-15 21:01 | Boot 7: TestPMP turned the scaler's report off and on, acknowledged in 0.11 and 0.41 ms; 335 values registered, 52 tunables given, 2 firmware buffers. One tunable isn't in the device tree (fast-die-ctrl-ce-map). Effect on speed or power not measured. |
 
 ## `drivers/apple/sart`
 
