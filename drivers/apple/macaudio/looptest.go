@@ -76,8 +76,9 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, er
 	defer func() {
 		err = errors.Join(err, c.quiesce(ctx, o, st))
 	}()
-	const period = PeriodFrames * 2 * 4
-	buf, err := c.dma.Allocator().Alloc(2*loopPeriods*period, dart.PageSize)
+	// played in stereo; the codec sends one channel back
+	const period, rxPeriod = PeriodFrames * 2 * 4, PeriodFrames * 4
+	buf, err := c.dma.Allocator().Alloc(loopPeriods*(period+rxPeriod), dart.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -103,19 +104,20 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, er
 		return nil, err
 	}
 	st.mca = true
-	if err = c.mca.PrepareCapture(o.Plan()); err != nil {
+	mono := o.Plan()
+	mono.Channels = 1
+	if err = c.mca.PrepareCapture(mono); err != nil {
 		return nil, err
 	}
 	st.dma = true
-	for _, ch := range []int{tx, rx} {
-		if err = errors.Join(c.dma.ResetChannel(ch), c.dma.ConfigureBus(ch, 32, 2), c.dma.UseSRAM(ch)); err != nil {
+	for ch, words := range map[int]int{tx: 2, rx: 1} {
+		if err = errors.Join(c.dma.ResetChannel(ch), c.dma.ConfigureBus(ch, 32, words), c.dma.UseSRAM(ch)); err != nil {
 			return nil, c.dmaErr(err)
 		}
 	}
 	for i := range loopPeriods {
-		off := uint64(i * period)
-		err = errors.Join(c.dma.Submit(tx, buf.Bus+off, period, 0, true),
-			c.dma.Submit(rx, buf.Bus+loopPeriods*period+off, period, 0, true))
+		err = errors.Join(c.dma.Submit(tx, buf.Bus+uint64(i*period), period, 0, true),
+			c.dma.Submit(rx, buf.Bus+uint64(loopPeriods*period+i*rxPeriod), rxPeriod, 0, true))
 		if err != nil {
 			return nil, c.dmaErr(err)
 		}
@@ -152,7 +154,7 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, er
 	}
 	got = make([]uint32, loopFrames)
 	for i := range got {
-		got[i] = binary.LittleEndian.Uint32(in[i*8:])
+		got[i] = binary.LittleEndian.Uint32(in[i*4:])
 	}
 	return got, nil
 }
@@ -184,8 +186,8 @@ func (c *Card) SelfTest(ctx context.Context) (string, error) {
 	s := fmt.Sprintf("%d of %d samples came back unchanged, %d frames late; PLL locked in %v; jack: %s",
 		equal, n, lag, j.PLLLock(), j.State())
 	if n < loopFrames/2 || equal != n {
-		return "", fmt.Errorf("%s; recorded %08x, sent %08x", s, got[loopFrames/2:loopFrames/2+6],
-			[]uint32{pattern(0), pattern(1), pattern(2), pattern(3)})
+		return "", fmt.Errorf("%s; recorded %08x, sent %08x", s, got[loopFrames/2:loopFrames/2+16],
+			[]uint32{pattern(loopFrames/2 - lag), pattern(loopFrames/2 - lag + 1), pattern(loopFrames/2 - lag + 2)})
 	}
 	// the usual way through, as a song takes it, but silent
 	left := SampleRate / 4

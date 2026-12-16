@@ -204,7 +204,11 @@ func (c *Controller) ConfigureBus(ch int, wordBits, frameWords int) error {
 	default:
 		return fmt.Errorf("admac: unsupported frame words %d", frameWords)
 	}
-	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), v)
+	// The other bits stay: capture channels come up with 0xf00 set, and
+	// without it most samples are lost (boot 8, 2026-12-15).
+	const mask = 0xf | 0xf<<4
+	keep := c.r.Read32(chanOff(ch, REG_BUS_WIDTH)) &^ mask
+	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), keep|v)
 	c.r.Write32(chanOff(ch, REG_CHAN_FIFOCTL), FIFOControl(wordBits/8))
 	return nil
 }

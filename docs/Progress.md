@@ -152,7 +152,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| headphone jack | 2026-12-15 21:08 | n/a |  | Written after Linux cs42l84.c: jack and headset detection (polled), 48 kHz playback at -20 dB that follows the jack. TestHeadphones sends a pattern through the codec and back over I2S. Not tested on the Mac yet. Headset microphone recording has no user yet. |
+| headphone jack | 2026-12-15 21:08 | n/a |  | Boot 8: codec identified, its PLL locked to godeep's bit clock in 147 µs, but only 667 of 8187 looped samples came back. Linux loops 48000 of 48000 on this Mac with the same codec registers; its capture DMA channel keeps 0xf00 in the bus width register, which godeep cleared. Fixed, not rerun yet. |
 | speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
 ## `drivers/apple/cd321x`
