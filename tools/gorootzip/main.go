@@ -37,22 +37,25 @@ func run(goBin, out string) error {
 		return err
 	}
 	goroot := filepath.Dir(filepath.Dir(absBin))
-	env := append(os.Environ(), "GOROOT="+goroot, "GOOS=godeep", "GOARCH=arm64", "GO111MODULE=off")
 	srcRoot := filepath.Join(goroot, "src")
 
-	cmd := exec.Command(goBin, "list", "-f", "{{.Dir}}", "-deps", "testing")
-	cmd.Env = env
-	b, err := cmd.Output()
-	if err != nil {
-		return cmdErr(goBin, err)
-	}
+	// For godeep, and for Linux: a plain program links for Linux, while one
+	// for godeep needs a board package (the kernel's).
 	var dirs []string
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+	seen := map[string]bool{}
+	for _, goos := range []string{"godeep", "linux"} {
+		cmd := exec.Command(goBin, "list", "-f", "{{.Dir}}", "-deps", "testing")
+		cmd.Env = append(os.Environ(), "GOROOT="+goroot, "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=0", "GO111MODULE=off")
+		b, err := cmd.Output()
+		if err != nil {
+			return cmdErr(goBin, err)
 		}
-		dirs = append(dirs, line)
+		for _, line := range strings.Split(string(b), "\n") {
+			if line = strings.TrimSpace(line); line != "" && !seen[line] {
+				seen[line] = true
+				dirs = append(dirs, line)
+			}
+		}
 	}
 	if len(dirs) == 0 {
 		return fmt.Errorf("no packages from %s", goBin)
@@ -108,28 +111,31 @@ func run(goBin, out string) error {
 			n++
 		}
 	}
-	// The assembler's headers (go tool asm -I $GOROOT/pkg/include).
-	inc := filepath.Join(goroot, "pkg", "include")
-	entries, err := os.ReadDir(inc)
-	if err != nil {
-		return err
-	}
-	for _, e := range entries {
-		if e.IsDir() || filepath.Ext(e.Name()) != ".h" {
-			continue
-		}
-		body, err := os.ReadFile(filepath.Join(inc, e.Name()))
+	// The assembler's headers (go tool asm -I $GOROOT/pkg/include), and
+	// runtime/cgo's: the runtime's assembly includes cgo/abi_arm64.h also
+	// without cgo, when no package list names that directory.
+	for _, dir := range []string{"pkg/include", "src/runtime/cgo"} {
+		entries, err := os.ReadDir(filepath.Join(goroot, dir))
 		if err != nil {
 			return err
 		}
-		w, err := zw.Create("pkg/include/" + e.Name())
-		if err != nil {
-			return err
+		for _, e := range entries {
+			if e.IsDir() || filepath.Ext(e.Name()) != ".h" {
+				continue
+			}
+			body, err := os.ReadFile(filepath.Join(goroot, dir, e.Name()))
+			if err != nil {
+				return err
+			}
+			w, err := zw.Create(dir + "/" + e.Name())
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(body); err != nil {
+				return err
+			}
+			n++
 		}
-		if _, err := w.Write(body); err != nil {
-			return err
-		}
-		n++
 	}
 	if err := zw.Close(); err != nil {
 		return err

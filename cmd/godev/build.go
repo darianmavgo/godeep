@@ -183,8 +183,8 @@ func init() {
 		return r.Go(nil, append([]string{"test"}, forkTests...)...)
 	})
 
-	add("goroot.zip", "the in-kernel go command's GOROOT (apps/gocmd/goroot.zip), when missing or of an older layout", func(r *Run, _ []string) error {
-		if gorootZipCurrent(r.Path("apps/gocmd/goroot.zip")) {
+	add("goroot.zip", "the in-kernel go command's GOROOT (apps/gocmd/goroot.zip), when missing or older than the toolchain", func(r *Run, _ []string) error {
+		if gorootZipCurrent(r.Path("apps/gocmd/goroot.zip"), filepath.Dir(filepath.Dir(r.V("GODEEP_GO")))) {
 			return nil
 		}
 		return r.Go(nil, "run", "./cmd/godeep", "gorootzip", "-go", r.V("GODEEP_GO"), "-o", "apps/gocmd/goroot.zip")
@@ -514,18 +514,27 @@ func everywhere64(r *Run, _ []string) error {
 // (cmd/internal/fresh.GoCommand in the toolchain; cmd/go/inproc).
 const goFresh = "cmd/go/invoke;cmd/compile/invoke,cmd/asm/invoke,cmd/link/invoke"
 
-// gorootZipCurrent reports whether the zip exists with entries relative to
-// GOROOT (src/..., pkg/include/...); older ones were relative to src.
-func gorootZipCurrent(path string) bool {
+// gorootZipCurrent reports whether the zip exists, has the layout of now
+// (entries relative to GOROOT, with runtime/cgo's headers) and is newer
+// than the toolchain files in it.
+func gorootZipCurrent(path, goroot string) bool {
+	st, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
 	zr, err := zip.OpenReader(path)
 	if err != nil {
 		return false
 	}
 	defer zr.Close()
+	include, cgo := false, false
 	for _, f := range zr.File {
-		if strings.HasPrefix(f.Name, "pkg/include/") {
-			return true
+		include = include || strings.HasPrefix(f.Name, "pkg/include/")
+		cgo = cgo || f.Name == "src/runtime/cgo/abi_arm64.h"
+		src, err := os.Stat(filepath.Join(goroot, filepath.FromSlash(f.Name)))
+		if err != nil || src.ModTime().After(st.ModTime()) {
+			return false
 		}
 	}
-	return false
+	return include && cgo
 }

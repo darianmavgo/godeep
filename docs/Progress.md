@@ -22,7 +22,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | Creates /ram/tmp. The 2026-12-14 selftest compile and asm failed with open /ram/tmp/tool-out: no such file, because TMPDIR is /ram/tmp and the Go file system never created it or /ram/cache. Both are created at syscall init, and the shell ram volume gets the same directories. Not booted. go -C still unpacks GOROOT before the command. |
+| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | The packed GOROOT now has runtime/cgo's headers and linux/arm64's packages, and is repacked when the toolchain changes. The 2026-12-16 14:33 native boot failed at the runtime's assembly (cgo/abi_arm64.h missing). TestGoBuild now targets linux/arm64, because a program for godeep links only with a board package. On the host, a program built from the unpacked zip links and runs. Not yet built inside the kernel since the fix; the next native boot runs TestGoBuild. |
 | go build reads and writes volumes | 2026-12-10 10:05 |  |  | go mounts the shell's volumes at /mnt/NAME while it runs (fork syscall.Mount, kernel/vfs.Files) and turns VOLUME:PATH arguments into those paths, so sources and -o can be on GODEEPDATA. Host evidence: vfs.Files tests on memfs and a host directory, argument rewriting, race x50. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild (builds from and onto ram:). GODEEPDATA (FAT) not tried; GOCACHE stays in RAM. |
 
 ## `apps/gofar`

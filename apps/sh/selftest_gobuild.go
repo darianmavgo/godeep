@@ -19,10 +19,11 @@ import (
 // testGoBuild builds a program with the go command in this kernel, twice,
 // each from an empty build cache: the standard library it needs is
 // compiled, assembled and linked in the kernel both times (apps/gocmd,
-// cmd/go/inproc). Both builds must give the same godeep/arm64 ELF. A third
-// build reads its sources from the ram: volume and writes the binary there
-// (the volumes are mounted under /mnt for the go command), and gives the
-// same ELF, read back through the volume.
+// cmd/go/inproc). The target is linux/arm64: a program for godeep links only
+// with a board package, which is the kernel's. Both builds must give the
+// same ELF. A third build reads its sources from the ram: volume and writes
+// the binary there (the volumes are mounted under /mnt for the go command),
+// and gives the same ELF, read back through the volume.
 func testGoBuild(ctx context.Context, env Env) error {
 	if guestTarget(env) == "host" {
 		return skipf("the hosted go command starts the host's tools")
@@ -47,14 +48,19 @@ func testGoBuild(ctx context.Context, env Env) error {
 			return err
 		}
 	}
-	prevCache, hadCache := os.LookupEnv("GOCACHE")
-	defer func() {
-		if hadCache {
-			os.Setenv("GOCACHE", prevCache)
-		} else {
-			os.Unsetenv("GOCACHE")
-		}
-	}()
+	for _, k := range []string{"GOCACHE", "GOOS", "GOARCH", "CGO_ENABLED"} {
+		prev, had := os.LookupEnv(k)
+		defer func() {
+			if had {
+				os.Setenv(k, prev)
+			} else {
+				os.Unsetenv(k)
+			}
+		}()
+	}
+	os.Setenv("GOOS", "linux")
+	os.Setenv("GOARCH", "arm64")
+	os.Setenv("CGO_ENABLED", "0")
 	var outs [2][]byte
 	var took [2]time.Duration
 	for i := range outs {
@@ -98,7 +104,7 @@ func testGoBuild(ctx context.Context, env Env) error {
 	if f.Machine != elf.EM_AARCH64 {
 		return fmt.Errorf("built for %v, want arm64", f.Machine)
 	}
-	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte godeep/arm64 binary, built twice from an empty cache: %v, %v; on ram: %v",
+	return passed{note: strings.TrimSpace(fmt.Sprintf("%d-byte linux/arm64 binary, built twice from an empty cache: %v, %v; on ram: %v",
 		len(outs[0]), took[0].Round(time.Millisecond), took[1].Round(time.Millisecond), tookVol.Round(time.Millisecond)))}
 }
 
