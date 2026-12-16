@@ -8,7 +8,10 @@ import (
 	"math"
 	"math/rand/v2"
 	"strings"
+	"sync/atomic"
 	"time"
+
+	"godeep/kernel/gpu"
 )
 
 // SelfTest (selftest TestCPUFreq) measures a chain of additions and a copy
@@ -180,18 +183,71 @@ func memorySpeeds(dst, src []byte) string {
 		}
 		ring := chase(dst[:n])
 		for range 3 {
-			const loads = 1 << 16
+			loads := max(1<<16, n/128) // all the way round
 			at := uint32(0)
 			t0 := time.Now()
 			for range loads {
 				at = binary.LittleEndian.Uint32(ring[at:])
 			}
-			best[2] = min(best[2], float64(time.Since(t0).Nanoseconds())/loads)
+			best[2] = min(best[2], float64(time.Since(t0).Nanoseconds())/float64(loads))
 			sink += uint64(at)
 		}
 		out = append(out, fmt.Sprintf("%d KB: copy %.1f, clear %.1f GB/s, load %.1f ns", n>>10, best[0], best[1], best[2]))
 	}
+	if len(src) < 64<<20 || len(dst) < 64<<20 {
+		return strings.Join(out, "; ")
+	}
+	best := func(bytes int, fn func()) float64 {
+		var b float64
+		for range 5 {
+			t0 := time.Now()
+			fn()
+			b = max(b, float64(bytes)/float64(max(1, time.Since(t0).Nanoseconds())))
+		}
+		return b
+	}
+	out = append(out, fmt.Sprintf("reading 64 MB: %.1f GB/s", best(len(src), func() { sink += read(src) })))
+	out = append(out, fmt.Sprintf("writing 64 MB: %.1f GB/s", best(len(dst), func() { fill(dst, sink|1) })))
+	// Both in one buffer, so that the distance between them is known: the
+	// same place in memory's banks and the caches' sets, or not.
+	const n = 24 << 20
+	for _, gap := range []int{32 << 20, 32<<20 + 128, 32<<20 + 4<<10, 32<<20 + 68<<10, 33<<20 + 12<<10, 37<<20 + 388<<10} {
+		out = append(out, fmt.Sprintf("24 MB copied %d KB up: %.1f GB/s", gap>>10, best(n, func() { copy(dst[gap:min(gap+n, len(dst))], dst[:n]) })))
+	}
+	for _, cores := range []int{2, 4, 8} {
+		strip := 64 << 20 / cores
+		out = append(out, fmt.Sprintf("%d strips at once: read %.1f, copied %.1f GB/s", cores,
+			best(64<<20, func() {
+				gpu.ParallelStrips(cores, func(_, i int) { atomic.AddUint64(&sink, read(src[i*strip:(i+1)*strip])) })
+			}),
+			best(64<<20, func() {
+				gpu.ParallelStrips(cores, func(_, i int) { copy(dst[i*strip:(i+1)*strip], src[i*strip:(i+1)*strip]) })
+			})))
+	}
 	return strings.Join(out, "; ")
+}
+
+// read loads one word of each 64 bytes, more than enough for memory to be
+// what it waits for.
+func read(b []byte) uint64 {
+	var a, c, d, e uint64
+	for ; len(b) >= 256; b = b[256:] {
+		a += binary.LittleEndian.Uint64(b)
+		c += binary.LittleEndian.Uint64(b[64:])
+		d += binary.LittleEndian.Uint64(b[128:])
+		e += binary.LittleEndian.Uint64(b[192:])
+	}
+	return a + c + d + e
+}
+
+// fill stores whole words, which clear and copy don't: clear has an
+// instruction for a cache line of zeros.
+func fill(b []byte, v uint64) {
+	for ; len(b) >= 64; b = b[64:] {
+		for i := 0; i < 64; i += 8 {
+			binary.LittleEndian.PutUint64(b[i:], v)
+		}
+	}
 }
 
 // chase makes b's cache lines of 128 bytes one ring in random order: the

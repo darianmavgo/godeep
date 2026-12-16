@@ -183,7 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | One core copies 4.9 GB/s from memory, under Linux 28 to 35 with the same routine; TestCPUFreq now measures copying, clearing and a load's delay in each cache to find where it is lost. Cause not known yet. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 14: caches and clearing are as fast as under Linux (64 MB cleared at 116 GB/s), but copying from memory is at 5.4 GB/s against 30 to 35. Linux without its fast-memory request still copies at 17, so something else costs a factor of six. TestCPUFreq now tells reads, writes, distances and several cores apart. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
