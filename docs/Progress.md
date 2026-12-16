@@ -224,7 +224,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
-| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | Boot 16 (2026-12-16 10:25): the first command, print-enable, got no answer. Commands were in a buffer outside the IPC surface; they now go where Linux puts them, behind the boot arguments. Returned metadata buffers are submitted again (capture would have stopped after 16 frames). A timeout logs every ring's slot. Not booted yet. |
+| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | Boot 17 (2026-12-16 10:28): print-enable still unanswered, but the new diagnostics showed why: the firmware was waiting for godeep. Its first SHAREDMALLOC request (0x18000 bytes for its log) was never served, because only rings of type 'report' were read and that one is a reply ring. Every ring the firmware writes is served now. Not booted yet. No calibration setfile in the image. |
 
 ## `drivers/apple/macaudio`
 

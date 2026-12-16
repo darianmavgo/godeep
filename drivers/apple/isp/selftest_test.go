@@ -34,3 +34,20 @@ func TestCommandArea(t *testing.T) {
 		}
 	}
 }
+
+// TestSharedMallocAnswered: the firmware's request for memory is answered
+// whatever non-command type its ring has, and a command ring is left alone.
+func TestSharedMallocAnswered(t *testing.T) {
+	for _, typ := range []uint32{chanReply, chanReport, chanCommand} {
+		mem := make([]byte, 8*messageSize)
+		if err := writeMsg(mem, 0, Msg{Arg: [8]uint64{0x18fc000}}); err != nil { // a surface given back: no allocator needed
+			t.Fatal(err)
+		}
+		ch := &ipcChan{Channel: Channel{Name: "SHAREDMALLOC", Type: typ, Num: 8}, mem: mem}
+		got := (&booter{}).serviceOne(ch)
+		m, _ := readMsg(mem, 0)
+		if want := typ != chanCommand; got != want || m.acked() != want {
+			t.Errorf("type %d: served %v, slot %#x", typ, got, m.Arg[0])
+		}
+	}
+}

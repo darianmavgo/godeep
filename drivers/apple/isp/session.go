@@ -261,7 +261,7 @@ func (b *booter) allocCapture() error {
 		stride := (w + 63) &^ 63
 		ySize := stride * h
 		uv := stride * h / 2
-		for i := 0; i < 2; i++ {
+		for i := 0; i < 4; i++ {
 			buf, err := b.alloc.Alloc(ySize+uv, dart.PageSize)
 			if err != nil {
 				return fmt.Errorf("frame buffer: %w", err)
@@ -392,7 +392,7 @@ func (b *booter) stuck(ch *ipcChan) string {
 	for _, name := range []string{"SHAREDMALLOC", "TERMINAL", "BUF_T2H", "IO_T2H", "DEBUG"} {
 		if c := b.byName[name]; c != nil {
 			m, _ := readMsg(c.mem, c.cursor)
-			out += fmt.Sprintf("; %s slot %d: %#x %#x %#x", name, c.cursor, m.Arg[0], m.Arg[1], m.Arg[2])
+			out += fmt.Sprintf("; %s (type %d) slot %d: %#x %#x %#x", name, c.Type, c.cursor, m.Arg[0], m.Arg[1], m.Arg[2])
 		}
 	}
 	return fmt.Sprintf("%s; %d surfaces given; %s", out, len(b.surfs), b.state())
@@ -452,7 +452,10 @@ func (b *booter) ackIRQ() {
 
 // serviceOne answers the report at ch's cursor; false if there was none.
 func (b *booter) serviceOne(ch *ipcChan) bool {
-	if ch == nil || ch.Type != chanReport {
+	// SHAREDMALLOC is a reply ring, not a report ring (2026-12-16 boot: its
+	// first request, for the log, sat there unanswered and held up every
+	// command). Only the rings godeep writes are off limits.
+	if ch == nil || ch.Type == chanCommand {
 		return false
 	}
 	m, err := readMsg(ch.mem, ch.cursor)
@@ -501,6 +504,8 @@ func (b *booter) onSM(m Msg) (Msg, bool) {
 		b.log("SHAREDMALLOC: %v", err)
 		return Msg{}, false
 	}
+	clear(buf.Bytes)
+	b.log("gave the firmware %#x bytes at bus %#x (type %#x)", size, buf.Bus, m.Arg[2])
 	b.surfs = append(b.surfs, smSurf{buf: buf, typ: m.Arg[2]})
 	if m.Arg[2] == surfMisc && size == btSurfSize {
 		b.bt = buf
