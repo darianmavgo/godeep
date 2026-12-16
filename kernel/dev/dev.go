@@ -12,6 +12,7 @@
 package dev
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -229,30 +230,79 @@ type Manager struct {
 	mu      sync.Mutex
 	entries map[string]*entry
 	added   chan struct{} // closed (and replaced) whenever a device is added
-	devmgr  *proc.Proc // set by Start; Add runs new drivers under it
+	devmgr  *proc.Proc    // set by Start; Add runs new drivers under it
 
 	log atomic.Pointer[io.Writer] // the kernel log (SetLog); nil: none
+
+	early struct { // what drivers logged before SetLog
+		mu    sync.Mutex
+		lines []earlyLine
+		size  int
+		lost  int
+	}
 }
+
+type earlyLine struct {
+	at   time.Time
+	text string
+}
+
+// earlyMax bounds the text kept for a log that isn't there yet.
+const earlyMax = 64 << 10
 
 // SetLog gives the manager the kernel log: drivers that fail or restart are
 // reported there with their error, and drivers write to it with
-// Device.Logf. Before it's set, both are dropped.
+// Device.Logf. Lines from before (devices start before the log exists) are
+// kept and written now, each with how long ago it was; a log with Record
+// (klog) gets them without a copy on the console, which would hold up boot.
 func (m *Manager) SetLog(w io.Writer) {
 	if w == nil {
 		m.log.Store(nil)
 		return
 	}
+	m.early.mu.Lock()
+	defer m.early.mu.Unlock()
+	var b bytes.Buffer
+	now := time.Now()
+	for _, l := range m.early.lines {
+		fmt.Fprintf(&b, "(%.3f s earlier) %s", now.Sub(l.at).Seconds(), l.text)
+	}
+	if m.early.lost > 0 {
+		fmt.Fprintf(&b, "devmgr: %d more early lines dropped\n", m.early.lost)
+	}
+	m.early.lines, m.early.size, m.early.lost = nil, 0, 0
+	if r, ok := w.(interface{ Record([]byte) }); ok {
+		r.Record(b.Bytes())
+	} else if b.Len() > 0 {
+		w.Write(b.Bytes())
+	}
 	m.log.Store(&w)
 }
 
 func (m *Manager) logf(format string, args ...any) {
-	if w := m.log.Load(); w != nil {
-		fmt.Fprintf(*w, format+"\n", args...)
+	w := m.log.Load()
+	if w == nil {
+		m.early.mu.Lock()
+		if w = m.log.Load(); w == nil { // SetLog holds the lock until it's done
+			l := earlyLine{time.Now(), fmt.Sprintf(format+"\n", args...)}
+			if m.early.size+len(l.text) > earlyMax {
+				m.early.lost++
+			} else {
+				m.early.lines = append(m.early.lines, l)
+				m.early.size += len(l.text)
+			}
+		}
+		m.early.mu.Unlock()
+		if w == nil {
+			return
+		}
 	}
+	fmt.Fprintf(*w, format+"\n", args...)
 }
 
 // Logf writes a line to the kernel log, prefixed with the device's name
-// (dmesg, godeep/log.txt). A no-op until the kernel has set the log.
+// (dmesg, godeep/log.txt). Lines from before the kernel has a log are kept
+// for it.
 func (d *Device) Logf(format string, args ...any) {
 	if d.m != nil {
 		d.m.logf("%s: "+format, append([]any{d.Node.Name}, args...)...)
@@ -382,6 +432,7 @@ func (m *Manager) supervise(ctx context.Context, mgr *proc.Proc, drv Driver, e *
 			return
 		}
 	}
+	var first error // of this run of failures
 	for {
 		e.set(Starting, nil, nil)
 		e.mu.Lock()
@@ -424,7 +475,14 @@ func (m *Manager) supervise(ctx context.Context, mgr *proc.Proc, drv Driver, e *
 		e.restarts++
 		n := e.restarts
 		e.mu.Unlock()
+		if first == nil {
+			first = err
+		}
 		if n > m.MaxRestarts {
+			// Later tries can fail on what the first one left behind.
+			if first.Error() != err.Error() {
+				err = fmt.Errorf("%w (the first try: %v)", err, first)
+			}
 			m.logf("%s: failed: %v", node.Name, err)
 			e.set(Failed, nil, err)
 			return

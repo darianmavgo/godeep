@@ -208,7 +208,21 @@ func HDMIDriver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err != nil {
 			return err
 		}
-		defer release()
+		defer func() {
+			// Put the firmware to sleep so the next start finds it as iBoot
+			// left it. Once the driver is cancelled nothing reads the
+			// mailbox: then the firmware runs on, and keeps its memory.
+			if ctx.Err() != nil {
+				return
+			}
+			sctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			if err := disp.rk.Shutdown(sctx); err != nil {
+				disp.logf("shutdown: %v", err)
+				return
+			}
+			release()
+		}()
 		h.disp, h.logf = disp, disp.logf
 		h.port = newDPTXPort(h.logf, phy.SetRate)
 		for _, id := range []uint8{EPSystem, EPDPAVServ, EPDisp0, EPDPTX} {

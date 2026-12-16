@@ -174,8 +174,9 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 			tables.Free()
 		}
 	}
+	attached := false // from then on running firmware may use the tables
 	defer func() {
-		if err != nil {
+		if err != nil && !attached {
 			free()
 		}
 	}()
@@ -200,6 +201,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 		if err := dart.AttachAny(dartRegs, mem, c.DARTStream, dt); err != nil {
 			return nil, nil, fmt.Errorf("dcp: dart attach: %w", err)
 		}
+		attached = true
 		alloc = alloc.Translated(DefaultDARTBus)
 	}
 
@@ -214,6 +216,7 @@ func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64
 	// syslog buffers the firmware asks for at boot (Linux's trace:
 	// endpoint 4 wants 4 pages, endpoint 2 wants 3).
 	rk := rtkit.New(name, mb, alloc, dma.Bus{})
+	rk.RetainBuffers() // the firmware outlives a driver that ends
 	logf := d.LogQueue()
 	rk.SetSyslog(func(l string) { logf("fw: %s", l) })
 	d.Proc.Go(func(ctx context.Context) {

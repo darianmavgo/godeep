@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -164,6 +165,8 @@ type epicEndpoint struct {
 	buf            *dma.Buffer
 	rx, tx         afk.Ring
 	haveRX, haveTX bool
+	born           time.Time
+	received       int // data messages
 	seq            uint16
 	tags           uint8
 	pending        [epicMaxCalls]*epicCall
@@ -175,6 +178,18 @@ type epicEndpoint struct {
 	mu       sync.Mutex
 	services []epicService
 	changed  chan struct{}
+	seen     []string // the first things that happened, for errors
+}
+
+// note logs what happened on the endpoint and keeps it for Service's error.
+func (e *epicEndpoint) note(format string, args ...any) {
+	s := fmt.Sprintf(format, args...)
+	e.logf("endpoint %#x: %s", e.id, s)
+	e.mu.Lock()
+	if len(e.seen) < 12 {
+		e.seen = append(e.seen, s)
+	}
+	e.mu.Unlock()
 }
 
 // startEPIC starts an endpoint and waits for its rings (Linux's afk_start).
@@ -184,11 +199,11 @@ func startEPIC(ctx context.Context, p *proc.Proc, rk *rtkit.RTKit, alloc *dma.Al
 	if err != nil {
 		return nil, err
 	}
-	e := &epicEndpoint{id: id, alloc: alloc, logf: logf, send: send, recv: recv, answer: answer,
+	e := &epicEndpoint{id: id, alloc: alloc, logf: logf, send: send, recv: recv, answer: answer, born: time.Now(),
 		calls: make(chan *epicCall), started: make(chan struct{}), changed: make(chan struct{})}
 	p.Go(func(ctx context.Context) {
 		if err := e.run(ctx); err != nil && ctx.Err() == nil {
-			logf("endpoint %#x stopped: %v", id, err)
+			e.note("stopped: %v", err)
 		}
 	})
 	if err := send(ctx, afk.Message(afk.OpInit, 0)); err != nil {
@@ -268,13 +283,16 @@ func (e *epicEndpoint) handle(ctx context.Context, v uint64) error {
 			close(e.started)
 		}
 	case afk.OpRecv:
+		if e.received++; e.received == 1 {
+			e.note("first data, after %v", time.Since(e.born).Round(time.Microsecond))
+		}
 		if !e.haveRX {
 			return errors.New("data before its ring")
 		}
 		return e.receive(ctx)
 	case afk.OpInitAck, afk.OpInitUnknown, afk.OpShutdownAck:
 	default:
-		e.logf("endpoint %#x: unknown message %#016x", e.id, v)
+		e.note("unknown message %#016x", v)
 	}
 	return nil
 }
@@ -305,9 +323,9 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 	case f.Kind == epicNotify && m.category == epicCatReport && m.subtype == epicAnnounce:
 		s, err := parseAnnounce(f.Channel, m.data)
 		if err != nil {
-			e.logf("endpoint %#x: %v", e.id, err)
+			e.note("%v: % x", err, m.data)
 		}
-		e.logf("endpoint %#x: service %s (%s) unit %d on channel %d", e.id, s.Class, s.Name, s.Unit, s.Channel)
+		e.note("service %s (%s) unit %d on channel %d", s.Class, s.Name, s.Unit, s.Channel)
 		e.mu.Lock()
 		e.services = append(e.services, s)
 		close(e.changed)
@@ -321,7 +339,7 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 			}
 		}
 		e.mu.Unlock()
-		e.logf("endpoint %#x: channel %d torn down", e.id, f.Channel)
+		e.note("channel %d torn down", f.Channel)
 	case f.Kind == epicReply && m.category == epicCatReply:
 		i := int(m.tag & 0xff)
 		if i >= epicMaxCalls || e.pending[i] == nil || e.tagOf[i] != m.tag || e.pending[i].channel != f.Channel || len(m.data) < 4 {
@@ -346,7 +364,7 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 		return e.put(ctx, f.Channel, epicNotifyAck, epicMsg{category: epicCatReply, subtype: epicStdService, tag: m.tag, data: reply})
 	case f.Kind == epicNotify && m.category == epicCatReport: // status reports: nothing needs them
 	default:
-		e.logf("endpoint %#x channel %d: kind %d category %#x subtype %#x, %d bytes", e.id, f.Channel, f.Kind, m.category, m.subtype, len(m.data))
+		e.note("channel %d: kind %d category %#x subtype %#x, %d bytes", f.Channel, f.Kind, m.category, m.subtype, len(m.data))
 	}
 	return nil
 }
@@ -454,6 +472,7 @@ func (e *epicEndpoint) Call(ctx context.Context, s epicService, group uint16, co
 
 // Service waits for a service of this class and unit to be announced.
 func (e *epicEndpoint) Service(ctx context.Context, class string, unit int64) (epicService, error) {
+	t0 := time.Now()
 	for {
 		e.mu.Lock()
 		changed := e.changed
@@ -467,7 +486,14 @@ func (e *epicEndpoint) Service(ctx context.Context, class string, unit int64) (e
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return epicService{}, fmt.Errorf("endpoint %#x never announced %s unit %d", e.id, class, unit)
+			e.mu.Lock()
+			seen := strings.Join(e.seen, "; ")
+			e.mu.Unlock()
+			if seen == "" {
+				seen = "its rings started, then nothing"
+			}
+			return epicService{}, fmt.Errorf("endpoint %#x never announced %s unit %d in %v (%v): %s", e.id, class, unit,
+				time.Since(t0).Round(time.Millisecond), context.Cause(ctx), seen)
 		}
 	}
 }
