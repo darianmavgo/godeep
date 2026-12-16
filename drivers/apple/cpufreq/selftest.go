@@ -5,9 +5,9 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -70,6 +70,8 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	if err != nil {
 		return done(err)
 	}
+	say("%s", eachCore(f.c.Core, dst, src))
+	say("%s", f.registers())
 	if a1 < a0*1.3 {
 		return done(fmt.Errorf("the cores got %.2f times as fast, should be 1.5", a1/a0))
 	}
@@ -79,7 +81,6 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	if c1 < c0*1.3 {
 		return done(fmt.Errorf("copying got %.2f times as fast", c1/c0))
 	}
-	say("%s", f.series(ctx, dst, src))
 	// Now on its own.
 	select {
 	case f.auto <- struct{}{}:
@@ -105,40 +106,59 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	return done(nil)
 }
 
-// series copies 16 MB again and again, resting between, and sums the speeds
-// up by the core that did it and by the memory's state.
-func (f *CPUFreq) series(ctx context.Context, dst, src []byte) string {
-	const n = 16 << 20
-	byCore, byState := map[string][]float64{}, map[string][]float64{}
-	var order []string
-	for i := range 240 {
-		core, at := -1, i*n%len(src)
-		if f.c.Core != nil {
-			core = f.c.Core()
+// eachCore measures every core by itself while the others spin: as many
+// goroutines as cores, all running at once, so each has a core of its own.
+func eachCore(core func() int, dst, src []byte) string {
+	n := runtime.GOMAXPROCS(0)
+	var here, turn atomic.Int32
+	out := make([]string, n)
+	gpu.ParallelStrips(n, func(_, i int) {
+		for here.Add(1); int(here.Load()) < n; {
 		}
-		r := rate(dst[at:at+n], src[at:at+n])
-		state := fmt.Sprintf("%#x", f.mem.MemoryState())
-		if f.c.Core != nil && f.c.Core() != core {
-			core = -1 // moved
+		for int(turn.Load()) != i {
 		}
-		c := fmt.Sprintf("core %d", core)
-		byCore[c], byState[state] = append(byCore[c], r), append(byState[state], r)
-		if i%8 == 0 {
-			order = append(order, fmt.Sprintf("%d:%.0f", core, r))
+		at := -1
+		if core != nil {
+			at = core()
 		}
-		if wait(ctx, 2*time.Millisecond) != nil {
-			break
+		out[i] = fmt.Sprintf("core %d: %s", at, oneCore(dst, src))
+		if core != nil && core() != at {
+			out[i] += " (moved)"
 		}
+		turn.Add(1)
+	})
+	slices.Sort(out)
+	return strings.Join(out, "; ")
+}
+
+// oneCore is the clock and the speed of memory here, the best of five.
+func oneCore(dst, src []byte) string {
+	const n = 32 << 20
+	var ghz, read64, cp, set float64
+	for range 5 {
+		ghz = max(ghz, chain())
+		t0 := time.Now()
+		atomic.AddUint64(&sink, read(src[:n]))
+		read64 = max(read64, n/float64(time.Since(t0).Nanoseconds()))
+		cp = max(cp, rate(dst[:n], src[:n]))
+		t0 = time.Now()
+		fill(dst[:n], 1)
+		set = max(set, n/float64(time.Since(t0).Nanoseconds()))
 	}
+	return fmt.Sprintf("%.2f GHz, read %.1f, write %.1f, copy %.1f GB/s", ghz, read64, set, cp)
+}
+
+// registers are the settings m1n1 and GoBoot make for each cluster.
+func (f *CPUFreq) registers() string {
 	var out []string
-	for _, m := range []map[string][]float64{byCore, byState} {
-		for _, k := range slices.Sorted(maps.Keys(m)) {
-			v := m[k]
-			slices.Sort(v)
-			out = append(out, fmt.Sprintf("%s: %.1f, %.1f to %.1f GB/s (%d)", k, v[len(v)/2], v[0], v[len(v)-1], len(v)))
+	for i, r := range f.regs {
+		s := f.c.Clusters[i].Name
+		for _, off := range []uint64{0x20, 0xf8, 0x50} { // the node starts at 0x20000
+			s += fmt.Sprintf(" %#x=%#x", 0x20000+off, r.Read64(off))
 		}
+		out = append(out, s)
 	}
-	return "16 MB copied, median and range: " + strings.Join(out, "; ") + "; every 8th, core:GB/s: " + strings.Join(order, " ")
+	return strings.Join(out, "; ")
 }
 
 func (f *CPUFreq) becomes(ctx context.Context, fast bool, within time.Duration) bool {

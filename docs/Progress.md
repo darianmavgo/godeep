@@ -183,7 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 16: 16 KB pages doubled reading (24.6 GB/s on one core, Linux 45 to 49) and tripled copying 24 MB (17.6, Linux 34). Copying 64 MB jumps between 4.9 and 13 GB/s within one boot, so something has two states; next a time series with the core and the PMP's memory state. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 17: speeds jump by 2 to 3 times with the core that does the work; under Linux all eight fast cores read 46 to 49 and copy 32 to 36 GB/s. GoBoot's per-core and per-cluster settings match m1n1's source. TestCPUFreq now measures each core by itself and prints the clusters' registers. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
@@ -553,7 +553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| 16 KB pages | 2026-12-16 16:30 | n/a | 2026-12-16 16:30 | Boot 16: the Mac runs on 16 KB pages, all cores, desktop, drivers and video as before. One core now reads 24.6 GB/s from memory instead of 12.5 and copies 24 MB at 17.6 instead of 6. GoBoot and Parallels keep 4 KB. |
+| 16 KB pages | 2026-12-16 16:30 | n/a | 2026-12-16 16:30 | Boots 16 and 17: the Mac runs on 16 KB pages, all cores, desktop, drivers and video as before. Whether they make memory faster is open: boot 16 read twice as fast as boot 15, boot 17 didn't, and the speed depends on the core that does the work. GoBoot and Parallels keep 4 KB. |
 
 ## `kernel/rtkit`
 

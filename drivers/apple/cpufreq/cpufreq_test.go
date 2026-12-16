@@ -3,6 +3,7 @@ package cpufreq
 import (
 	"encoding/binary"
 	"math"
+	"runtime"
 	"testing"
 	"time"
 
@@ -98,6 +99,10 @@ func BenchmarkMemory(b *testing.B) {
 	src, dst := make([]byte, 64<<20), make([]byte, 64<<20)
 	for i := range src {
 		src[i] = byte(i)
+	}
+	if runtime.NumCPU() == 1 { // taskset: one core
+		b.Log(oneCore(dst, src))
+		return
 	}
 	b.Log(memorySpeeds(dst, src))
 }
