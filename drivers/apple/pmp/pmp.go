@@ -151,9 +151,32 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 			return fmt.Errorf("pmp: endpoint %#x: %w", endpointID, err)
 		}
 		fw := &firmware{p: p, c: c, alloc: alloc, bufs: map[uint64]*dma.Buffer{}, logf: d.Logf}
-		d.Ready(p)
+		// Ready once the firmware has taken the memory's and the fabric's
+		// speed over, about 130 ms in: the displays wait for that (as under
+		// Linux, where this is long over before they start). It asks for
+		// memory and values until then, so this loop goes on.
+		began := time.Now()
+		tick := time.NewTicker(time.Millisecond)
+		defer tick.Stop()
+		waiting := tick.C
 		for {
 			select {
+			case <-waiting:
+				p.mu.Lock()
+				up := p.report.Read64(repStatus)&repReady != 0
+				p.mu.Unlock()
+				took := time.Since(began).Round(time.Millisecond)
+				if !up && took < ReadyTimeout {
+					continue
+				}
+				if up {
+					d.Logf("the firmware took over after %v", took)
+				} else {
+					d.Logf("the firmware never said it is ready in %v", took)
+				}
+				waiting = nil
+				tick.Stop()
+				d.Ready(p)
 			case m, ok := <-recv:
 				if !ok {
 					return errors.New("pmp: rtkit stopped")

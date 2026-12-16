@@ -25,6 +25,9 @@ const (
 	BootTimeout    = 3 * time.Second
 )
 
+// afterTimeout is how long a display waits for FDTConfig.After.
+const afterTimeout = time.Second
+
 // FDTConfig holds board-resolved hardware resources for an Apple DCP node.
 type FDTConfig struct {
 	Mode        image.Point
@@ -49,6 +52,7 @@ type FDTConfig struct {
 	PIODMA      DARTUse       // the piodma child's DART stream
 	Boot        BootFB        // iBoot's whole-panel framebuffer (m1n1's simplefb sits NotchHeight rows into it)
 	External    bool          // dcpext: no built-in panel; the display comes and goes
+	After       string        // the device that sets the memory's speed (the PMP): let it take over first ("": none)
 	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
 }
 
@@ -159,6 +163,25 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 // boot powers a display coprocessor, gives it godeep's DART tables and
 // starts its firmware. release frees the tables, once nothing uses them.
 func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64) mmio.Regs64, name string) (disp *display, release func(), err error) {
+	if c.After != "" {
+		// The PMP takes the memory's and the fabric's speed over about
+		// 130 ms after its start. With the display brought up meanwhile, the
+		// panel's firmware crashed at about that moment in 4 of some 30 boots
+		// of 2026-12-16 ("pcc firmware ... isr_inbox0_not_empty"). Linux has
+		// the PMP up long before. The screen doesn't depend on it, though.
+		t0 := time.Now()
+		wctx, cancel := context.WithTimeout(ctx, afterTimeout)
+		_, err := d.Lookup(wctx, c.After)
+		cancel()
+		if ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
+		if err != nil {
+			d.Logf("going on without %s after %v: %v", c.After, time.Since(t0).Round(time.Millisecond), err)
+		} else {
+			d.Logf("waited %v for %s", time.Since(t0).Round(time.Millisecond), c.After)
+		}
+	}
 	for _, p := range c.Power {
 		if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 			return nil, nil, fmt.Errorf("dcp: power domain %s: %w", p.Name, err)

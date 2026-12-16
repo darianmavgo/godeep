@@ -184,11 +184,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
-| brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | Built 12-08 evening (Asahi nits to DAC tables). Not run on the Mac. |
+| brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | The user reports (2026-12-16) that the brightness keys work and the screen changes. Which boot isn't known, so no native date yet. |
 | desktop on the HDMI monitor (mirrors the built-in panel) | 2026-12-16 12:18 | n/a | 2026-12-16 12:18 | Boot 2, TestHDMI: 120 panel frames in 1.025 s, 60 of them on the 2560x1440 monitor (its full 60 Hz), 3456x2234 scaled to 2226x1440 by the display hardware. Nobody has looked at the picture yet. Left: the monitor as a desktop of its own, at its own resolution; unplugging and replugging. |
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane |  | n/a |  |  |
-| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: in the 2026-12-16 14:05 boot dcp0 crashed 95 ms in (pcc firmware, mprintf_pcc2d_ltm.c:370 isr_inbox0_not_empty); all 3 restarts got no HELLO. Cause unknown. The 14:09 boot of the same code left no log (died early, cause unknown); the 2026-12-16 14:13 boot of the same code was fine. |
+| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed (exact times from one boot: 4 ms after it). Three were before the HDMI sound code. Built, not run: the displays wait for the PMP, as under Linux; the cause is not proven until many boots pass. |
 | vsync-paced presents (no tearing) |  | n/a |  | Plan: docs/mac/DCP.md section 5. |
 
 ## `drivers/apple/dp855`

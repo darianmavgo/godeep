@@ -431,6 +431,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				// complete); if it fails dcp0 stays a plain device and the
 				// desktop uses xnufb. godeep.noiomfb keeps it down.
 				c.IOMFB = !bootArg(root, "godeep.noiomfb")
+				c.After = "pmp"
 				n.Config = c
 			}
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
@@ -445,6 +446,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = err
 			} else {
 				c.Console = panelBootFB(root) // it mirrors the built-in panel
+				c.After = "pmp"
 				n.Config = c
 			}
 			n.Needs = append(n.Needs, pcie.SMCDevice) // its power switches
