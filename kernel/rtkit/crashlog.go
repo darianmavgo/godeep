@@ -85,7 +85,7 @@ func DecodeCrashlog(b []byte) (CrashReport, error) {
 		case kind == crashMbox && len(s) >= 28:
 			add("mailbox history %d: %d messages", le.Uint32(s[16:]), (len(s)-28)/24)
 		default:
-			add("section %q, %d bytes", text(le.AppendUint32(nil, kind)), len(s))
+			add("section %q, %d bytes", text(binary.BigEndian.AppendUint32(nil, kind)), len(s))
 		}
 	}
 	return r, nil

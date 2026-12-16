@@ -447,10 +447,13 @@ func (e *epicEndpoint) Call(ctx context.Context, s epicService, group uint16, co
 	req := serviceCall(group, command, in, n)
 	c := &epicCall{channel: s.Channel, n: len(req), done: make(chan epicResult, 1)}
 	var err error
-	if c.in, err = e.alloc.Alloc(len(req), 64); err != nil {
+	// Whole pages each, as Linux's: the firmware maps the two buffers, and
+	// with both in one page its AFKEndpointAdapter asserted (boot 22).
+	const page = dart.PageSize
+	if c.in, err = e.alloc.Alloc((len(req)+page-1)&^(page-1), page); err != nil {
 		return nil, err
 	}
-	if c.out, err = e.alloc.Alloc(len(req), 64); err != nil {
+	if c.out, err = e.alloc.Alloc((len(req)+page-1)&^(page-1), page); err != nil {
 		c.in.Free()
 		return nil, err
 	}
