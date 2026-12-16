@@ -433,6 +433,9 @@ func deviceTest(compatible string) func(context.Context, Env) error {
 				}
 				if t, ok := s.Service.(dev.SelfTester); ok && s.State == dev.Ready {
 					note, err := t.SelfTest(ctx)
+					if err != nil && note != "" && !strings.Contains(err.Error(), note) {
+						return fmt.Errorf("%w\n%s", err, note)
+					}
 					if err != nil {
 						return err
 					}

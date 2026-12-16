@@ -10,11 +10,13 @@
 //	main:      bframes=3:ref=3:keyint=8:min-keyint=8:scenecut=0:open-gop=1:weightp=1:weightb=1
 //	nocontrol: bframes=2:ref=3:no-sao=1:no-strong-intra-smoothing=1:weightp=0 (no deblocking parameters:
 //	           Linux's driver leaves deblocking out)
-//	main10:    bframes=2:ref=3:weightp=1:weightb=1 (yuv420p10le)
+//	weights:   bframes=2:ref=3:weightp=1:weightb=1
 //	scaling:   scaling-list=default:bframes=2:weightp=0:ctu=32
 //	small:     ctu=16:min-cu-size=8:amp=1:rect=1:tskip=1:bframes=2:weightp=0:cu-lossless=1:constrained-intra=1
 //	slices:    slices=3:bframes=2:weightp=0
 //	1080p:     bframes=2:ref=2, 1920x1080
+//
+// Not covered, for want of an encoder that makes them: 10 bits and tiles.
 package clips
 
 import (
