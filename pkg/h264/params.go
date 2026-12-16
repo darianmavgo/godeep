@@ -26,6 +26,7 @@ type SPS struct {
 	Crop                        [4]int // left, right, top, bottom, in luma samples
 	Reorder                     int    // frames held back for reordering at most
 	Lists                       *Lists // nil: flat
+	Color                       h26x.Color
 }
 
 // Width and Height are the coded size; Size is what is to be shown.
@@ -241,6 +242,7 @@ func parseSPS(b []byte) (*SPS, error) {
 		s.Reorder = 0
 	}
 	if r.Flag() {
+		s.Color = h26x.VideoSignal(r)
 		if n, ok := vui(r); ok {
 			s.Reorder = min(n, 16)
 		}
@@ -258,20 +260,9 @@ func (s *SPS) dpbFrames() int {
 	return max(min(mbs/(s.MBWidth*s.MBHeight), 16), s.MaxRefs, 1)
 }
 
-// vui reads the usability information for max_num_reorder_frames (E.1.1).
+// vui reads the usability information after the colours, for
+// max_num_reorder_frames (E.1.1).
 func vui(r *h26x.Bits) (reorder int, ok bool) {
-	if r.Flag() && r.U(8) == 255 { // aspect ratio
-		r.U(32)
-	}
-	if r.Flag() { // overscan
-		r.Bit()
-	}
-	if r.Flag() { // video signal type
-		r.U(4)
-		if r.Flag() {
-			r.U(24)
-		}
-	}
 	if r.Flag() { // chroma location
 		r.UE()
 		r.UE()

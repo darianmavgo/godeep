@@ -38,6 +38,7 @@ type Header struct {
 	Resilient     bool // error_resilient_mode
 	IntraOnly     bool
 	Depth         int
+	Color         h26x.Color
 	Width, Height int
 	SignBias      [3]bool // last, golden, altref
 	HighPrecision bool
@@ -124,10 +125,12 @@ func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing
 		if h.Profile >= 2 {
 			h.Depth = 10 + 2*int(r.Bit())
 		}
-		if r.U(3) == 7 {
+		space := r.U(3)
+		if space == 7 {
 			return errors.New("vp9: RGB isn't 4:2:0")
 		}
-		r.Bit() // the range
+		h.Color.Matrix = [8]uint8{0, 6, 1, 6, 7, 9}[space]
+		h.Color.Full = r.Flag()
 		return nil
 	}
 	size := func() {
@@ -190,7 +193,7 @@ func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing
 			} else {
 				h.Filter = [4]uint32{1, 0, 2, 3}[r.U(2)]
 			}
-			h.Depth = prev.Depth
+			h.Depth, h.Color = prev.Depth, prev.Color
 		}
 	}
 	h.Parallel = true

@@ -30,6 +30,7 @@ type SPS struct {
 	PCMLoopFilterOff       bool
 	LongTerm, TMVP         bool
 	StrongIntra            bool
+	Color                  h26x.Color
 	shortSets              []refSet
 	longPOC                []uint32
 	longUsed               []bool
@@ -402,10 +403,12 @@ func parseSPS(b []byte) (*SPS, error) {
 		}
 	}
 	s.TMVP, s.StrongIntra = r.Flag(), r.Flag()
-	// What follows (VUI, range extensions) changes nothing in the profiles
-	// taken here.
 	if r.Over {
 		return nil, fmt.Errorf("h265: SPS: %w", h26x.ErrShort)
+	}
+	// Of what follows only the colours matter in the profiles taken here.
+	if r.Flag() {
+		s.Color = h26x.VideoSignal(r)
 	}
 	return s, nil
 }

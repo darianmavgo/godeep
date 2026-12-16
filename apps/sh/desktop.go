@@ -27,6 +27,7 @@ import (
 	"godeep/kernel/wm"
 	"godeep/pkg/ai"
 	"godeep/pkg/settings"
+	"godeep/pkg/yuv"
 )
 
 // desktop: terminal windows on the screen. The desktop (this builtin's
@@ -763,6 +764,16 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		return proc.ErrKilled
 	}
 	watchBarDoc(ctx, env, p, dk.m)
+	session.setWindows(func(ctx context.Context, title string, w, h int) (gpu.Surface, error) {
+		screen := dk.m.Size()
+		r := yuv.Fit(image.Pt(w, h), image.Rect(0, 0, min(w, screen.X*3/4), min(h, screen.Y*3/4)))
+		win, err := dk.m.NewWindow(ctx, title, max(r.Dx(), 200), max(r.Dy(), 120))
+		if err != nil {
+			return nil, err
+		}
+		return win, nil
+	})
+	defer session.setWindows(nil)
 	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)

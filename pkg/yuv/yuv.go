@@ -1,0 +1,174 @@
+// Package yuv draws video pictures: from luma and half-size chroma to the
+// BGRA of surfaces, scaled and turned on the way. Every target uses it.
+package yuv
+
+import (
+	"image"
+	"time"
+)
+
+// Image is a picture as video decoders give it: rows of luma, then rows of
+// Cb and Cr pairs for every other row and column (NV12), each 8 bits, or 16
+// little-endian with the value in the upper ones (P010).
+type Image struct {
+	Width, Height int
+	Depth         int
+	Stride        int // both planes'
+	Y, CbCr       []byte
+	Full          bool  // samples use the whole range, not 16 to 235
+	Matrix        uint8 // ISO/IEC 23091-2: 1 BT.709, 5 and 6 BT.601, 9 BT.2020; 0 and 2: not said
+	At            time.Duration
+}
+
+// Size is the picture's size once turned clockwise by rotation (0, 90, 180
+// or 270 degrees).
+func (im *Image) Size(rotation int) image.Point {
+	if rotation%180 != 0 {
+		return image.Pt(im.Height, im.Width)
+	}
+	return image.Pt(im.Width, im.Height)
+}
+
+// Fit is the largest rectangle of the proportions of size inside r, in its
+// middle.
+func Fit(size image.Point, r image.Rectangle) image.Rectangle {
+	if size.X <= 0 || size.Y <= 0 || r.Empty() {
+		return image.Rectangle{}
+	}
+	w, h := r.Dx(), r.Dx()*size.Y/size.X
+	if h > r.Dy() {
+		w, h = r.Dy()*size.X/size.Y, r.Dy()
+	}
+	w, h = max(w, 1), max(h, 1)
+	at := r.Min.Add(image.Pt((r.Dx()-w)/2, (r.Dy()-h)/2))
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}
+}
+
+// Table converts one kind of picture's samples, in 16.16.
+type Table struct {
+	luma       int32 // for a luma sample with 8 bits of fraction, less black
+	black      int32
+	crR, cbB   [256]int32
+	crG, cbG   [256]int32
+	full       bool
+	matrix     uint8
+	calculated bool
+}
+
+// For fills in t for im, if it isn't already.
+func (t *Table) For(im *Image) {
+	matrix := im.Matrix
+	if matrix != 1 && matrix != 5 && matrix != 6 && matrix != 9 {
+		if matrix = 1; max(im.Width, im.Height) < 1024 { // what players guess
+			matrix = 6
+		}
+	}
+	if t.calculated && t.full == im.Full && t.matrix == matrix {
+		return
+	}
+	*t = Table{full: im.Full, matrix: matrix, calculated: true}
+	kr, kb := 0.2126, 0.0722
+	switch matrix {
+	case 5, 6:
+		kr, kb = 0.299, 0.114
+	case 9:
+		kr, kb = 0.2627, 0.0593
+	}
+	kg := 1 - kr - kb
+	y, c := 255.0/219, 255.0/224
+	t.black = 16 << 8
+	if im.Full {
+		y, c, t.black = 1, 1, 0
+	}
+	t.luma = int32(y*256 + 0.5) // of 24.8 to 16.16
+	round := func(v float64) int32 {
+		if v < 0 {
+			return int32(v - 0.5)
+		}
+		return int32(v + 0.5)
+	}
+	for i := range t.crR {
+		v := (float64(i) - 128) * c * 65536
+		t.crR[i] = round(v * 2 * (1 - kr))
+		t.cbB[i] = round(v * 2 * (1 - kb))
+		t.crG[i] = round(-v * 2 * (1 - kr) * kr / kg)
+		t.cbG[i] = round(-v * 2 * (1 - kb) * kb / kg)
+	}
+}
+
+func clamp(v int32) uint8 {
+	if v = (v + 1<<15) >> 16; uint32(v) > 255 {
+		if v < 0 {
+			return 0
+		}
+		return 255
+	}
+	return uint8(v)
+}
+
+// Draw draws im, turned clockwise by rotation, to fill r of the BGRA pixels
+// dst. Only the rows y0 to y1 of r are drawn, so that several goroutines
+// can share a picture. Luma is interpolated. r must lie within dst.
+func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotation, y0, y1 int) {
+	if r.Empty() || im.Width < 1 || im.Height < 1 {
+		return
+	}
+	size := im.Size(rotation)
+	stepX, stepY := size.X<<16/r.Dx(), size.Y<<16/r.Dy()
+	// Each axis of the target walks one of the source.
+	type point struct{ at, next, frac int32 }
+	walk := func(n, step, limit int, backwards bool, from, to int) []point {
+		out := make([]point, to-from)
+		for i := range out {
+			p := (from+i)*step + step/2 - 1<<15
+			p = min(max(p, 0), (limit-1)<<16)
+			if backwards {
+				p = (limit-1)<<16 - p
+			}
+			at := p >> 16
+			out[i] = point{int32(at), int32(min(at+1, limit-1)), int32(p >> 8 & 255)}
+		}
+		return out
+	}
+	turned := rotation%180 != 0
+	// 90: the source's x goes down, its y to the left.
+	xs := walk(r.Dx(), stepX, size.X, rotation == 90 || rotation == 180, 0, r.Dx())
+	ys := walk(r.Dy(), stepY, size.Y, rotation == 180 || rotation == 270, y0, y1)
+	bytes, high := int32(1), 0
+	if im.Depth > 8 {
+		bytes, high = 2, 1
+	}
+	luma, chroma := im.Y[high:], im.CbCr[high:]
+	lines := int32(im.Stride)
+	for i, v := range ys {
+		o := (r.Min.Y+y0+i)*stride + 4*r.Min.X
+		row := dst[o : o+4*r.Dx()]
+		if !turned {
+			above, below := luma[v.at*lines:], luma[v.next*lines:]
+			pairs := chroma[v.at/2*lines:]
+			for x, u := range xs {
+				a, b := u.at*bytes, u.next*bytes
+				top := int32(above[a])<<8 + (int32(above[b])-int32(above[a]))*u.frac
+				bottom := int32(below[a])<<8 + (int32(below[b])-int32(below[a]))*u.frac
+				l := (top + (bottom-top)*v.frac>>8 - t.black) * t.luma
+				c := u.at / 2 * 2 * bytes
+				cb, cr := pairs[c], pairs[c+bytes]
+				p := row[4*x : 4*x+4 : 4*x+4]
+				p[0], p[1], p[2], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+			}
+			continue
+		}
+		a, b := v.at*bytes, v.next*bytes
+		cx := v.at / 2 * 2 * bytes
+		for x, u := range xs {
+			above, below := u.at*lines, u.next*lines
+			top := int32(luma[above+a])<<8 + (int32(luma[above+b])-int32(luma[above+a]))*v.frac
+			bottom := int32(luma[below+a])<<8 + (int32(luma[below+b])-int32(luma[below+a]))*v.frac
+			l := (top + (bottom-top)*u.frac>>8 - t.black) * t.luma
+			c := u.at/2*lines + cx
+			cb, cr := chroma[c], chroma[c+bytes]
+			p := row[4*x : 4*x+4 : 4*x+4]
+			p[0], p[1], p[2], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+		}
+	}
+}

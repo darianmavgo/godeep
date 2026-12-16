@@ -3,6 +3,7 @@ package avd
 import (
 	"encoding/binary"
 
+	"godeep/pkg/h26x"
 	"godeep/pkg/vp9"
 )
 
@@ -272,14 +273,17 @@ func vp9Counts(b []byte, c *vp9.Counts) {
 
 // NewVP9Decoder starts a VP9 stream; Decode takes a container's packets.
 func (c *Codec) NewVP9Decoder(show func(*Image) error) *Decoder {
-	d := &Decoder{c: c, show: show}
+	d := &Decoder{c: c, show: show, now: true}
 	var s vp9Scratch
 	st := &vp9.Stream{Show: func(p *vp9.Picture) error { return d.show(d.image(p.Data)) }}
 	at := func(p *vp9.Picture) *target { return &p.Data.(*picture).target }
-	type size struct{ w, h, depth int }
+	type size struct {
+		w, h, depth int
+		color       h26x.Color
+	}
 	st.Decode = func(f *vp9.Frame) error {
 		w, h, depth := up(f.Width, 64), up(f.Height, 64), f.Depth
-		if err := d.setup(size{f.Width, f.Height, depth}, 1, f.Width, f.Height, depth, depth, 0, [4]int{}, []area{
+		if err := d.setup(size{f.Width, f.Height, depth, f.Color}, 1, f.Width, f.Height, depth, depth, 0, [4]int{}, f.Color, []area{
 			{&s.probs, vp9ProbBytes}, {&s.counts, vp9CountBytes}, {&s.motion, vp9Motion(w, h)},
 			// 16 columns of tiles at most. Linux's segments are w/8*24, too
 			// little for a map; what the decoder needs isn't known.

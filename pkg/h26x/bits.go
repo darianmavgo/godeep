@@ -144,3 +144,30 @@ func RawOffset(nal []byte, n int) int {
 	}
 	return len(nal)
 }
+
+// Color says how samples become colours, as the video usability information
+// of both standards has it. The zero value says nothing.
+type Color struct {
+	Full   bool  // the whole range of values, not 16 to 235
+	Matrix uint8 // ISO/IEC 23091-2: 1 BT.709, 5 and 6 BT.601, 9 BT.2020; 0 and 2: not said
+}
+
+// VideoSignal reads the beginning the two VUIs share (H.264 E.1.1, H.265
+// E.2.1), up to the colours.
+func VideoSignal(r *Bits) (c Color) {
+	if r.Flag() && r.U(8) == 255 { // aspect ratio
+		r.U(32)
+	}
+	if r.Flag() { // overscan
+		r.Bit()
+	}
+	if r.Flag() {
+		r.U(3)
+		c.Full = r.Flag()
+		if r.Flag() {
+			r.U(16)
+			c.Matrix = uint8(r.U(8))
+		}
+	}
+	return c
+}
