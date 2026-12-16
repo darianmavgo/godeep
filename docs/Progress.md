@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-185 capabilities of 94 drivers and subsystems: 80 confirmed native, 10 seen on Parallels.
+185 capabilities of 94 drivers and subsystems: 82 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -22,8 +22,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  |  | The standard library now compiles in the kernel in about 6 s (native boot 2026-12-16 14:38), but the link fails: runtime.mapinitnoop is missing, cause unknown. The same in-process build works on the host from the same zip. TestGoBuild now reports the runtime archive's contents when a build fails. Fixed on the way in the kernel's in-memory file system (syscall/fs_godeep.go): O_TRUNC kept the old size, writes and seeks past the end gave a wrong size, O_APPEND did not always write at the end. Its read/write/seek code now matches Linux files over random operations on the host; not yet run in a kernel. |
-| go build reads and writes volumes | 2026-12-10 10:05 |  |  | go mounts the shell's volumes at /mnt/NAME while it runs (fork syscall.Mount, kernel/vfs.Files) and turns VOLUME:PATH arguments into those paths, so sources and -o can be on GODEEPDATA. Host evidence: vfs.Files tests on memfs and a host directory, argument rewriting, race x50. Not tested against real Parallels or Mac; needs a boot running selftest TestGoBuild (builds from and onto ram:). GODEEPDATA (FAT) not tried; GOCACHE stays in RAM. |
+| go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
+| go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-16 14:46 | TestGoBuild read its sources from ram: and wrote the binary there, the same bytes as the build in /tmp. Not tested against GODEEPDATA (a disk volume). |
 
 ## `apps/gofar`
 
