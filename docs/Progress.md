@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-183 capabilities of 94 drivers and subsystems: 77 confirmed native, 10 seen on Parallels.
+183 capabilities of 94 drivers and subsystems: 78 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -200,7 +200,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Type-C PHY DisplayPort mode | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23: the HDMI port's PHY trained 4 lanes at 5400 MHz. The other link rates are only host-tested. |
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Built, not run: the notification endpoint is set up as a bulk one in the controller. With Linux on this Mac and the same Windows PC, functions with an interrupt endpoint (NCM, ACM) stop the controller dead, bulk-only ones (storage, serial) work; L1 sleep is not the cause. Last boot (2026-12-16 12:03): TestUSBLink FAIL. Needs a native boot with the PC awake. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a | 2026-12-16 13:59 | TestUSBLink PASS with a Windows PC: it answered ARP after 3.5 s, 42 frames in, 24 out. The fix: the notification endpoint is a bulk one to the controller (a real interrupt endpoint stops it dead, under Linux too). Left: ssh and file pushes over it, speed. |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
