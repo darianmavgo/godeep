@@ -23,6 +23,7 @@ import (
 type display struct {
 	cfg   FDTConfig
 	d     *dev.Device
+	logf  func(string, ...any) // Device.LogQueue: the firmware never waits for the console
 	rk    *rtkit.RTKit
 	raw   *dma.Allocator // untranslated: page tables
 	alloc *dma.Allocator // translated: buffers at their DART bus address
@@ -69,10 +70,10 @@ const (
 	mmioBusTop  = 0xfc000000 // the DART window in the dcp node's iommus
 )
 
-func newDisplay(cfg FDTConfig, d *dev.Device, rk *rtkit.RTKit, raw, alloc *dma.Allocator, regs func(uint64) mmio.Regs64, dt *dart.Tables, dartRegs mmio.Regs) *display {
+func newDisplay(cfg FDTConfig, d *dev.Device, logf func(string, ...any), rk *rtkit.RTKit, raw, alloc *dma.Allocator, regs func(uint64) mmio.Regs64, dt *dart.Tables, dartRegs mmio.Regs) *display {
 	_, size := raw.Region()
 	next := (DefaultDARTBus + uint64(size) + 0x1ff_ffff) &^ 0x1ff_ffff
-	return &display{cfg: cfg, d: d, rk: rk, raw: raw, alloc: alloc, regs: regs,
+	return &display{cfg: cfg, d: d, logf: logf, rk: rk, raw: raw, alloc: alloc, regs: regs,
 		dcpTables: dt, dcpDART: dartRegs, mmioNext: next,
 		blocks: map[int]uint64{}, mem: map[uint32]*dma.Buffer{}, nextMem: 1,
 		state: "IOMFB not started (shell: dcp up)", swapDone: make(chan uint32, 16)}
@@ -83,7 +84,7 @@ func (x *display) setState(f string, a ...any) {
 	x.mu.Lock()
 	x.state = s
 	x.mu.Unlock()
-	x.d.Logf("iomfb: %s", s)
+	x.logf("iomfb: %s", s)
 }
 
 func (x *display) event(f string, a ...any) {
@@ -94,7 +95,7 @@ func (x *display) event(f string, a ...any) {
 		x.events = x.events[len(x.events)-8:]
 	}
 	x.mu.Unlock()
-	x.d.Logf("iomfb: %s", s)
+	x.logf("iomfb: %s", s)
 }
 
 // lines is the IOMFB part of lsdev.
@@ -117,7 +118,7 @@ func (x *display) lines() []string {
 	x.mu.Unlock()
 	if x.conn != nil {
 		s := x.conn.Stats()
-		out = append(out, fmt.Sprintf("calls %d (last %s), callbacks %d (last %s), unanswered %d", s.Calls, s.LastCall, s.Callbacks, s.LastCallback, s.Unknown))
+		out = append(out, fmt.Sprintf("calls %d (last %s), callbacks %d (last %s), unanswered %d, slowest answer %v (%s)", s.Calls, s.LastCall, s.Callbacks, s.LastCallback, s.Unknown, s.Slowest, s.SlowestCallback))
 		if s.Err != nil {
 			out = append(out, "error: "+s.Err.Error())
 		}
@@ -178,7 +179,7 @@ func (x *display) up(ctx context.Context) error {
 	}
 	clear(shm.Bytes)
 	x.shm = shm
-	x.conn = iomfb.New(shm.Bytes, send, recv, x.d.Logf)
+	x.conn = iomfb.New(shm.Bytes, send, recv, x.logf)
 	x.handlers()
 	x.d.Proc.Go(func(ctx context.Context) {
 		if err := x.conn.Serve(ctx); err != nil && ctx.Err() == nil {
@@ -391,10 +392,10 @@ func (x *display) handlers() {
 			x.modes = ms
 			x.mu.Unlock()
 			for _, m := range ms {
-				x.d.Logf("iomfb: mode %s", m)
+				x.logf("iomfb: mode %s", m)
 			}
 		default:
-			x.d.Logf("iomfb: %s (%d bytes): %s", key, len(blob), strings.Join(iomfb.Keys(v), " "))
+			x.logf("iomfb: %s (%d bytes): %s", key, len(blob), strings.Join(iomfb.Keys(v), " "))
 		}
 	})
 	c.Handle(411, func(_ context.Context, _ *iomfb.Conn, in, out []byte) { // map_reg
@@ -540,7 +541,7 @@ func (x *display) mapBlock(i int) (uint64, error) {
 	}
 	x.mmioNext = (bus + size + 0x1ff_ffff) &^ 0x1ff_ffff
 	x.blocks[i] = bus
-	x.d.Logf("iomfb: display registers %d (%#x+%#x) at bus %#x", i, r.Phys, r.Size, bus)
+	x.logf("iomfb: display registers %d (%#x+%#x) at bus %#x", i, r.Phys, r.Size, bus)
 	return bus, nil
 }
 

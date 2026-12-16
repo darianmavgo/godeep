@@ -259,6 +259,47 @@ func (d *Device) Logf(format string, args ...any) {
 	}
 }
 
+// LogQueue returns a Logf that never waits for the console: lines go through
+// a queue that a goroutine of the driver writes out. For code that answers
+// firmware with a deadline (the Mac's DCP crashed when a callback took about
+// 90 ms, and one console line during that boot took 15 to 30). A full queue
+// drops lines and says how many. Lines queued when the driver ends are still
+// written.
+func (d *Device) LogQueue() func(format string, args ...any) {
+	q := make(chan string, 256)
+	var dropped atomic.Int64
+	out := func(s string) {
+		d.Logf("%s", s)
+		if n := dropped.Swap(0); n > 0 {
+			d.Logf("(%d log lines dropped here)", n)
+		}
+	}
+	d.Proc.Go(func(ctx context.Context) {
+		for {
+			select {
+			case s := <-q:
+				out(s)
+			case <-ctx.Done():
+				for {
+					select {
+					case s := <-q:
+						out(s)
+					default:
+						return
+					}
+				}
+			}
+		}
+	})
+	return func(format string, args ...any) {
+		select {
+		case q <- fmt.Sprintf(format, args...):
+		default:
+			dropped.Add(1)
+		}
+	}
+}
+
 func NewManager(tab *proc.Table, b *irq.Bridge, a *dma.Allocator) *Manager {
 	return &Manager{MaxRestarts: 3, Backoff: 100 * time.Millisecond,
 		tab: tab, irq: b, dma: a, entries: map[string]*entry{}, added: make(chan struct{})}

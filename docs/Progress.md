@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-177 capabilities of 93 drivers and subsystems: 69 confirmed native, 10 seen on Parallels.
+177 capabilities of 93 drivers and subsystems: 71 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -179,7 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | IOMFB up at boot in 720 ms. |
+| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Fixed a crash of the DCP: in the 2026-12-16 09:20 boot it waited over 90 ms for a callback's answer while godeep logged display modes one slow console line at a time, and gave up. Its log lines now go through a queue (Device.LogQueue). TestDCP reports the slowest answer. The fix is not booted yet. |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
 | brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | Built 12-08 evening (Asahi nits to DAC tables). Not run on the Mac. |
@@ -223,8 +223,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| camera (ISP) boot | 2026-11-29 22:52 | n/a |  | The ISP is power-cycled before every start, as Asahi does, so a retry no longer begins with a hung core (the 0x28 'not in WFI' errors). Report rings are drained. The first-try hang (GPIO_7 stays 0) is probably GoBoot's missing DAPF setup, now added. A longer WFI timeout doesn't help: the first try reaches WFI. Not tested against the real ISP; needs a native boot. |
-| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | Command processor and one NV12 preview. t6000 constants (PMU 0x28e584000, one DSID, PMP) apply only when the node is apple,t6000-isp. The preview is the 1920x1080 sensor-presets mode. hw demo camera asks isp0 for one frame and paints it when the firmware returns one. Calibration setfiles are not in the image. Host tests cover command layouts, IPC acknowledgement, buffer lists and NV12 conversion (go test -race -count=50 ./drivers/apple/isp/). Not booted on the Mac: the 2026-12-15 boot never finished firmware stage 1 (GPIO_7 stayed 0, status 0x28). |
+| camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
+| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | TestCamera asks for two frames and checks for light, detail and noise. Not run on the Mac yet; needs a native boot. The preview is the 1920x1080 sensor-presets mode; calibration setfiles are not in the image. |
 
 ## `drivers/apple/macaudio`
 
@@ -405,7 +405,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Native boots 12-09 16:03 and 18:34: lsdev fbcon 'boot screen up (the text is off screen)'; the user: 'Boot is definitely slower but more pretty' (docs/Wow2026-12-09.txt). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}; boot got slower. |
+| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Console lines no longer slow the boot: with the text hidden nothing is drawn, and the bar repaints 10 times a second at most. A line costs 1.5 µs instead of 3.8 ms (benchmark on this CPU, Omarchy). Not booted yet. Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}. |
 | framebuffer as gpu.Display for the desktop | 2026-11-25 17:39 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | framebuffer text console | 2026-11-25 17:39 | 2026-11-27 | 2026-11-25 19:15 | screens/IMG_2341.JPG |
 | pointer select and paste | 2026-11-25 17:39 | 2026-11-27 |  |  |
@@ -477,7 +477,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | docs: README, porting map, links | 2026-12-11 19:02 |  |  | Added docs/os/TraditionalOSTerms.md (linked from docs/README.md) mapping GoBoot and GoDeep to standard OS terminology: SecureROM/iBoot1/iBoot2/GoBoot stage 1 & 2 chainloading, ARM64 privilege levels (EL0-EL3), SASOS vs. monolithic/microkernel architecture, kernel vs. user space, capabilities, and RTKit coprocessors. |
 | hypervisor core: stage 2, MMIO decode, trace | 2026-12-11 19:01 |  |  | Phase 7 core built 2026-12-11: pkg/goboot/hv stage-2 tables in m1n1's 16 KB layout with trace/hook/proxy software entries and block splitting, data-abort decode (ISV and instruction emulation of LDR/STR/LDRS/LDUR/STUR/LDP/STP, vectors from llvm-mc), MMIO trace events matching hv_evt_mmiotrace; host-tested. Not built: EL2 guest entry/exit and lower-EL vectors, timer/IPI/AIC virtualization, vUART, vWDT, SPRR/GXF, run-guest host side. No guest can run yet; needs the Mac. |
 | install: make install goboot | 2026-12-11 20:56 | n/a | 2026-12-13 16:32 | Removed m1n1 build/install dependency completely: embedded clean apple,j316s DTB (assets/dtb/j316s.dtb) into GoBoot, allowed '-' DTB in boot= and built-in DTB fallback for embedded kernels, added pkg/goboot/pack + godeep goboot pack + info -short, updated native.sh/godeep-partition.sh/nosudo.sh/godev/sh slot to pack GoBoot directly (4.4 MB vs 14.5 MB, zero /boot/efi/m1n1 reads, no duplicate applem1 build, stable/promote use GoBoot too). make test, 50x -race, make goboot, make image BOARD=applem1, and make install DRY=1 pass; built-in DTB & direct goboot pack not yet tested on real Mac (needs next native boot). |
-| kboot: DART address filters (DAPF) | 2026-12-15 16:31 | n/a |  | GoBoot programs the AOP, PMP and ISP DART address filters like m1n1's dapf_init_all. It never did before; likely why the ISP firmware hangs in stage 1 under GoBoot while Linux booted by m1n1 on this Mac starts it. Host tests cover the ADT decoding only (go test -race -count=50 ./pkg/goboot/kboot/). Not tested against the real filters; needs a native boot. |
+| kboot: DART address filters (DAPF) | 2026-12-15 16:31 | n/a | 2026-12-16 09:20 | isp0's firmware boots under GoBoot with it (native boot 2026-12-16 09:20); it hung in stage 1 without. AOP and PMP run too. |
 | kboot: DTB fixups and kernel hand-off | 2026-12-11 18:54 |  | 2026-12-13 17:01 | GoBoot no longer dies on the ISP reset-vector load. screens/IMG_2500.JPG (2026-12-15 14:58) panicked in mmio.Window.Read64 at kboot_hw.go, FAR 0x385050000 (isp 0x384000000 + 0x1050000), after the GPU fuse line. The version register is still a 32-bit load, as in m1n1. RVBAR and status are 32-bit loads inside recover, and apple,isp-rvbar is omitted when the window faults, so the kernel boots without that vector. Host tests: go test -race ./pkg/goboot/kboot/. GoBoot image built (commit e2c7aec base). Not booted on the Mac. |
 | payloads, chainload, SSD storage | 2026-12-11 18:50 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG) and 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): payload walk (139 DTBs, boot=, chainload=), SSD ANS/GPT/FAT32 read, chainload= handoff from stage 1 (goboot-da5a9fe) to stage 2 (goboot-da5a9fe) with clean ASC/PMGR teardown, and chunked kernel unpack in 768 MB RAM. |
 | platform init: chickens, SMP, MCC, PMGR, cpufreq, WDT | 2026-12-11 18:10 |  | 2026-12-13 16:32 | Confirmed native 2026-12-13 16:32 (IMG_2478.JPG): 13 chicken/init edits, 3 MCC TZ carveouts unmapped, 4 MCC instances + SLC on, WDT off, PMGR 355 devices, cpufreq default p-states, all 9 secondaries in spin tables. |

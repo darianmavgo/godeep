@@ -29,6 +29,7 @@ type Conn struct {
 	inited   chan struct{}
 	initOnce sync.Once
 	dead     error
+	slowest  time.Duration
 
 	// CallTimeout bounds each call (Linux waits up to 8.5 s for a modeset).
 	CallTimeout time.Duration
@@ -41,6 +42,8 @@ type Conn struct {
 type Stats struct {
 	Calls, Callbacks, Acks, Unknown int
 	LastCall, LastCallback          string
+	Slowest                         time.Duration // longest the firmware waited for a callback's answer
+	SlowestCallback                 string
 	Err                             error
 }
 
@@ -251,6 +254,7 @@ func (c *Conn) callback(ctx context.Context, w Word) error {
 	c.stack[w.Ctx] = append(c.stack[w.Ctx], int(w.Offset)+align(int(w.Length)))
 	name := CallbackNames[id]
 	c.count(func(s *Stats) { s.Callbacks++; s.LastCallback = tag + " " + name })
+	t0 := time.Now()
 	if h := c.handlers[id]; h != nil {
 		h(ctx, c, in, out)
 	} else {
@@ -264,5 +268,11 @@ func (c *Conn) callback(ctx context.Context, w Word) error {
 		return c.dead
 	}
 	c.pop(w.Ctx)
-	return c.send(ctx, Ack(w.Ctx))
+	err := c.send(ctx, Ack(w.Ctx))
+	// Nested calls count: D120 makes six of its own before it answers.
+	if d := time.Since(t0); d > c.slowest {
+		c.slowest = d
+		c.count(func(s *Stats) { s.Slowest, s.SlowestCallback = d, tag+" "+name })
+	}
+	return err
 }

@@ -10,6 +10,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/image/draw"
 
@@ -54,6 +55,9 @@ var (
 	splashGold  = color.RGBA{0xd4, 0xa0, 0x3c, 0xff}
 )
 
+// splashEvery is how often console output may repaint the bar.
+const splashEvery = 100 * time.Millisecond
+
 // splash is the boot screen's state and picture.
 type splash struct {
 	img   *image.RGBA
@@ -63,6 +67,7 @@ type splash struct {
 	label string
 	ticks int // console writes seen: the rider gopher hops with them
 	tail  []byte
+	drawn time.Time // when the bar was last painted for console output
 
 	logo, rider *image.NRGBA
 	title, text *font.Face
@@ -111,7 +116,6 @@ func (sp *splash) wrote(p []byte) (fatal bool) {
 	if n := bytes.Count(p, []byte{'\n'}); n > 0 {
 		sp.ticks += n
 		sp.shown = math.Min(sp.base+0.04, sp.shown+0.002*float64(n))
-		sp.paintBar()
 	}
 	return false
 }
@@ -322,7 +326,13 @@ func (c *Console) splashWrote(p []byte) {
 		c.EndSplash() // a runtime fatal error: show the text
 		return
 	}
-	c.showSplash(sp.under)
+	// Painting takes milliseconds and every logging driver waits for it:
+	// a few times a second, not once per line.
+	if now := time.Now(); now.Sub(sp.drawn) >= splashEvery {
+		sp.drawn = now
+		sp.paintBar()
+		c.showSplash(sp.under)
+	}
 	c.mu.Unlock()
 }
 

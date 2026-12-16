@@ -182,7 +182,8 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		// syslog buffers the firmware asks for at boot (Linux's trace:
 		// endpoint 4 wants 4 pages, endpoint 2 wants 3).
 		rk := rtkit.New("dcp", mb, alloc, dma.Bus{})
-		rk.SetSyslog(func(l string) { d.Logf("fw: %s", l) })
+		logf := d.LogQueue()
+		rk.SetSyslog(func(l string) { logf("fw: %s", l) })
 		d.Proc.Go(func(ctx context.Context) {
 			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
 				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
@@ -197,7 +198,7 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			return fmt.Errorf("dcp: firmware: %w (%s)", err, mb.Diag())
 		}
 		cancel()
-		disp := newDisplay(c, d, rk, raw, alloc, regs, tables, dartRegs)
+		disp := newDisplay(c, d, logf, rk, raw, alloc, regs, tables, dartRegs)
 		st := &Status{rk: rk, dart: dartRegs, disp: disp}
 		disp.status = st
 		st.pending.Store(c.IOMFB)
