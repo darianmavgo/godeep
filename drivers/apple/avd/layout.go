@@ -17,7 +17,8 @@ type layout struct {
 // pow2 is the next power of two.
 func pow2(x int) int { return 1 << bits.Len(uint(x-1)) }
 
-func newLayout(w, h, depth int) layout {
+// newLayout leaves mv bytes for motion vectors.
+func newLayout(w, h, depth, mv int) layout {
 	w, h = up(w, 64), up(h, 16)
 	bytes := 1
 	if depth > 8 {
@@ -40,6 +41,10 @@ func newLayout(w, h, depth int) layout {
 	c, cm := tiles(w/2, h/2, 16, uvBytes, 8)
 	l.comps = [4]uint32{uint32(y), 0, uint32(y + ym + c), uint32(y + ym)}
 	l.mv = up(l.comp+y+ym+c+cm, 256)
-	l.size = l.mv + (w/16+1)*(h/16+1)*64
+	l.size = l.mv + mv
 	return l
 }
+
+// What the motion vectors of a picture take.
+func h264Motion(w, h int) int { return (up(w, 64)/16 + 1) * (up(h, 16)/16 + 1) * 64 }
+func hevcMotion(w, h int) int { return up(w, 64) / 64 * (up(h, 64) / 64) * 256 }

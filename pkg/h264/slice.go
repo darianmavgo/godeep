@@ -3,6 +3,8 @@ package h264
 import (
 	"errors"
 	"fmt"
+
+	"godeep/pkg/h26x"
 )
 
 // SliceType is slice_type modulo 5.
@@ -55,25 +57,25 @@ type mod struct{ op, a, b uint32 }
 // bit in it. CABAC data starts at a whole byte.
 func (s *Slice) Data(cabac bool) (off, bit int) {
 	if cabac {
-		return rawOffset(s.NAL, (s.HeaderEnd+7)/8), 0
+		return h26x.RawOffset(s.NAL, (s.HeaderEnd+7)/8), 0
 	}
-	return rawOffset(s.NAL, s.HeaderEnd/8), s.HeaderEnd % 8
+	return h26x.RawOffset(s.NAL, s.HeaderEnd/8), s.HeaderEnd % 8
 }
 
 func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 	// A header is short; unescaping all of a big slice would be wasted.
-	r := &bits{b: unescape(nal[:min(len(nal), 4096)])}
+	r := &h26x.Bits{B: h26x.Unescape(nal[:min(len(nal), 4096)])}
 	s := &Slice{NAL: nal}
-	r.bit()
-	s.refIDC, s.unitType = uint8(r.u(2)), uint8(r.u(5))
+	r.Bit()
+	s.refIDC, s.unitType = uint8(r.U(2)), uint8(r.U(5))
 	idr := s.unitType == unitIDR
-	s.FirstMB = int(r.ue())
-	t := r.ue()
+	s.FirstMB = int(r.UE())
+	t := r.UE()
 	if t%5 > 2 {
 		return nil, nil, nil, errors.New("h264: SP and SI slices aren't supported")
 	}
 	s.Type = SliceType(t % 5)
-	id := r.ue()
+	id := r.UE()
 	if id > 255 || d.pps[id] == nil {
 		return nil, nil, nil, fmt.Errorf("h264: a slice names PPS %d, which never came", id)
 	}
@@ -85,25 +87,25 @@ func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 	if s.FirstMB >= sps.MBWidth*sps.MBHeight {
 		return nil, nil, nil, fmt.Errorf("h264: a slice starts at macroblock %d of %d", s.FirstMB, sps.MBWidth*sps.MBHeight)
 	}
-	s.frameNum = r.u(sps.MaxFrameNumBits)
+	s.frameNum = r.U(sps.MaxFrameNumBits)
 	if idr {
-		s.idrPicID = r.ue()
+		s.idrPicID = r.UE()
 	}
 	switch sps.POCType {
 	case 0:
-		s.pocLSB = r.u(sps.MaxPOCLSBBits)
+		s.pocLSB = r.U(sps.MaxPOCLSBBits)
 		if pps.BottomPOC {
-			s.deltaPOCBottom = r.se()
+			s.deltaPOCBottom = r.SE()
 		}
 	case 1:
 		if !sps.DeltaPOCAlwaysZero {
-			s.deltaPOC[0] = r.se()
+			s.deltaPOC[0] = r.SE()
 			if pps.BottomPOC {
-				s.deltaPOC[1] = r.se()
+				s.deltaPOC[1] = r.SE()
 			}
 		}
 	}
-	if pps.RedundantPicCnt && r.ue() != 0 {
+	if pps.RedundantPicCnt && r.UE() != 0 {
 		return nil, nil, nil, errRedundant
 	}
 	lists := 0
@@ -112,13 +114,13 @@ func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 		lists = 1
 	case B:
 		lists = 2
-		s.DirectSpatial = r.flag()
+		s.DirectSpatial = r.Flag()
 	}
 	if lists > 0 {
 		s.active = pps.Refs
-		if r.flag() {
+		if r.Flag() {
 			for i := 0; i < lists; i++ {
-				s.active[i] = int(r.ue()) + 1
+				s.active[i] = int(r.UE()) + 1
 			}
 		}
 		for i := lists; i < 2; i++ {
@@ -129,24 +131,24 @@ func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 		}
 	}
 	for i := 0; i < lists; i++ {
-		if !r.flag() {
+		if !r.Flag() {
 			continue
 		}
-		for !r.over {
-			op := r.ue()
+		for !r.Over {
+			op := r.UE()
 			if op == 3 {
 				break
 			}
 			if op > 2 || len(s.reorder[i]) > 32 {
 				return nil, nil, nil, errors.New("h264: a bad reference list modification")
 			}
-			s.reorder[i] = append(s.reorder[i], mod{op: op, a: r.ue()})
+			s.reorder[i] = append(s.reorder[i], mod{op: op, a: r.UE()})
 		}
 	}
 	if pps.WeightedPred && s.Type == P || pps.WeightedBipred == 1 && s.Type == B {
-		s.LumaDenom, s.ChromaDenom = r.ue(), 0
+		s.LumaDenom, s.ChromaDenom = r.UE(), 0
 		if sps.ChromaFormat != 0 {
-			s.ChromaDenom = r.ue()
+			s.ChromaDenom = r.UE()
 		}
 		if s.LumaDenom > 7 || s.ChromaDenom > 7 {
 			return nil, nil, nil, errors.New("h264: a bad weight denominator")
@@ -156,22 +158,22 @@ func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 			for j := range s.Weights[i] {
 				w := &s.Weights[i][j]
 				w.Weight = [3]int32{1 << s.LumaDenom, 1 << s.ChromaDenom, 1 << s.ChromaDenom}
-				if r.flag() {
-					w.Weight[0], w.Offset[0] = r.se(), r.se()
+				if r.Flag() {
+					w.Weight[0], w.Offset[0] = r.SE(), r.SE()
 				}
-				if sps.ChromaFormat != 0 && r.flag() {
-					w.Weight[1], w.Offset[1] = r.se(), r.se()
-					w.Weight[2], w.Offset[2] = r.se(), r.se()
+				if sps.ChromaFormat != 0 && r.Flag() {
+					w.Weight[1], w.Offset[1] = r.SE(), r.SE()
+					w.Weight[2], w.Offset[2] = r.SE(), r.SE()
 				}
 			}
 		}
 	}
 	if s.refIDC != 0 {
 		if idr {
-			s.noOutputOfPrior, s.longTerm = r.flag(), r.flag()
-		} else if s.adaptive = r.flag(); s.adaptive {
-			for !r.over {
-				m := mod{op: r.ue()}
+			s.noOutputOfPrior, s.longTerm = r.Flag(), r.Flag()
+		} else if s.adaptive = r.Flag(); s.adaptive {
+			for !r.Over {
+				m := mod{op: r.UE()}
 				if m.op == 0 {
 					break
 				}
@@ -179,35 +181,35 @@ func (d *Stream) parseSlice(nal []byte) (*Slice, *SPS, *PPS, error) {
 					return nil, nil, nil, errors.New("h264: a bad memory management operation")
 				}
 				if m.op != 5 {
-					m.a = r.ue()
+					m.a = r.UE()
 				}
 				if m.op == 3 {
-					m.b = r.ue()
+					m.b = r.UE()
 				}
 				s.mmco = append(s.mmco, m)
 			}
 		}
 	}
 	if pps.CABAC && s.Type != I {
-		if s.CABACInit = r.ue(); s.CABACInit > 2 {
+		if s.CABACInit = r.UE(); s.CABACInit > 2 {
 			return nil, nil, nil, errors.New("h264: a bad cabac_init_idc")
 		}
 	}
-	s.QP = pps.InitQP + r.se()
+	s.QP = pps.InitQP + r.SE()
 	if pps.DeblockControl {
-		if s.Deblock = r.ue(); s.Deblock > 2 {
+		if s.Deblock = r.UE(); s.Deblock > 2 {
 			return nil, nil, nil, errors.New("h264: a bad deblocking mode")
 		}
 		if s.Deblock != 1 {
-			s.Alpha, s.Beta = r.se(), r.se()
+			s.Alpha, s.Beta = r.SE(), r.SE()
 		}
 	}
-	if r.over {
-		return nil, nil, nil, fmt.Errorf("slice header: %w", errShort)
+	if r.Over {
+		return nil, nil, nil, fmt.Errorf("slice header: %w", h26x.ErrShort)
 	}
 	if s.QP < -6*int32(sps.DepthLuma-8) || s.QP > 51 || s.Alpha < -6 || s.Alpha > 6 || s.Beta < -6 || s.Beta > 6 {
 		return nil, nil, nil, errors.New("h264: slice header: a value is out of range")
 	}
-	s.HeaderEnd = r.pos
+	s.HeaderEnd = r.Pos
 	return s, sps, pps, nil
 }

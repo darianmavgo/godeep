@@ -3,6 +3,8 @@ package h264
 import (
 	"errors"
 	"fmt"
+
+	"godeep/pkg/h26x"
 )
 
 // SPS is a sequence parameter set (7.3.2.1.1).
@@ -129,10 +131,10 @@ func flatLists() *Lists {
 
 // lists reads n scaling lists (7.3.2.1.1.1). fall is what a first list that
 // isn't there falls back to; later ones fall back to the one before.
-func lists(r *bits, n int, fall *Lists) *Lists {
+func lists(r *h26x.Bits, n int, fall *Lists) *Lists {
 	l := *fall
 	one := func(dst, prev []uint8, def []uint8) {
-		if !r.flag() {
+		if !r.Flag() {
 			if prev != nil {
 				copy(dst, prev)
 			}
@@ -142,7 +144,7 @@ func lists(r *bits, n int, fall *Lists) *Lists {
 		list := make([]uint8, len(dst))
 		for j := range list {
 			if next != 0 {
-				next = (last + r.se() + 256) % 256
+				next = (last + r.SE() + 256) % 256
 				if j == 0 && next == 0 {
 					raster(dst, def)
 					return
@@ -173,19 +175,19 @@ func lists(r *bits, n int, fall *Lists) *Lists {
 }
 
 func parseSPS(b []byte) (*SPS, error) {
-	r := &bits{b: b}
+	r := &h26x.Bits{B: b}
 	s := &SPS{ChromaFormat: 1, DepthLuma: 8, DepthChroma: 8}
-	s.Profile, s.Constraints, s.Level = uint8(r.u(8)), uint8(r.u(8)), uint8(r.u(8))
-	s.ID = r.ue()
+	s.Profile, s.Constraints, s.Level = uint8(r.U(8)), uint8(r.U(8)), uint8(r.U(8))
+	s.ID = r.UE()
 	switch s.Profile {
 	case 100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135:
-		s.ChromaFormat = r.ue()
+		s.ChromaFormat = r.UE()
 		if s.ChromaFormat == 3 {
-			r.bit()
+			r.Bit()
 		}
-		s.DepthLuma, s.DepthChroma = 8+int(r.ue()), 8+int(r.ue())
-		r.bit() // lossless transform bypass
-		if r.flag() {
+		s.DepthLuma, s.DepthChroma = 8+int(r.UE()), 8+int(r.UE())
+		r.Bit() // lossless transform bypass
+		if r.Flag() {
 			n := 8
 			if s.ChromaFormat == 3 {
 				n = 12
@@ -193,39 +195,39 @@ func parseSPS(b []byte) (*SPS, error) {
 			s.Lists = lists(r, n, defaultLists())
 		}
 	}
-	s.MaxFrameNumBits = int(r.ue()) + 4
-	s.POCType = r.ue()
+	s.MaxFrameNumBits = int(r.UE()) + 4
+	s.POCType = r.UE()
 	switch s.POCType {
 	case 0:
-		s.MaxPOCLSBBits = int(r.ue()) + 4
+		s.MaxPOCLSBBits = int(r.UE()) + 4
 	case 1:
-		s.DeltaPOCAlwaysZero = r.flag()
-		s.OffsetNonRef, s.OffsetTopBot = r.se(), r.se()
-		n := r.ue()
+		s.DeltaPOCAlwaysZero = r.Flag()
+		s.OffsetNonRef, s.OffsetTopBot = r.SE(), r.SE()
+		n := r.UE()
 		if n > 255 {
 			return nil, errors.New("h264: SPS: too many picture order offsets")
 		}
 		for ; n > 0; n-- {
-			s.OffsetRef = append(s.OffsetRef, r.se())
+			s.OffsetRef = append(s.OffsetRef, r.SE())
 		}
 	}
-	s.MaxRefs = int(r.ue())
-	s.GapsAllowed = r.flag()
-	s.MBWidth, s.MBHeight = int(r.ue())+1, int(r.ue())+1
-	if !r.flag() {
+	s.MaxRefs = int(r.UE())
+	s.GapsAllowed = r.Flag()
+	s.MBWidth, s.MBHeight = int(r.UE())+1, int(r.UE())+1
+	if !r.Flag() {
 		return nil, errors.New("h264: interlaced video isn't supported")
 	}
-	s.Direct8x8 = r.flag()
-	if r.flag() {
+	s.Direct8x8 = r.Flag()
+	if r.Flag() {
 		for i := range s.Crop {
-			s.Crop[i] = int(r.ue())
+			s.Crop[i] = int(r.UE())
 			if i < 2 && (s.ChromaFormat == 1 || s.ChromaFormat == 2) || i >= 2 && s.ChromaFormat == 1 {
 				s.Crop[i] *= 2
 			}
 		}
 	}
-	if r.over {
-		return nil, fmt.Errorf("SPS: %w", errShort)
+	if r.Over {
+		return nil, fmt.Errorf("SPS: %w", h26x.ErrShort)
 	}
 	if s.ID > 31 || s.MaxFrameNumBits > 16 || s.MaxPOCLSBBits > 16 || s.POCType > 2 || s.MaxRefs > 16 ||
 		s.MBWidth > 1024 || s.MBHeight > 1024 || s.DepthLuma > 14 || s.DepthChroma > 14 || s.ChromaFormat > 3 {
@@ -238,7 +240,7 @@ func parseSPS(b []byte) (*SPS, error) {
 	if s.POCType == 2 {
 		s.Reorder = 0
 	}
-	if r.flag() {
+	if r.Flag() {
 		if n, ok := vui(r); ok {
 			s.Reorder = min(n, 16)
 		}
@@ -257,82 +259,82 @@ func (s *SPS) dpbFrames() int {
 }
 
 // vui reads the usability information for max_num_reorder_frames (E.1.1).
-func vui(r *bits) (reorder int, ok bool) {
-	if r.flag() && r.u(8) == 255 { // aspect ratio
-		r.u(32)
+func vui(r *h26x.Bits) (reorder int, ok bool) {
+	if r.Flag() && r.U(8) == 255 { // aspect ratio
+		r.U(32)
 	}
-	if r.flag() { // overscan
-		r.bit()
+	if r.Flag() { // overscan
+		r.Bit()
 	}
-	if r.flag() { // video signal type
-		r.u(4)
-		if r.flag() {
-			r.u(24)
+	if r.Flag() { // video signal type
+		r.U(4)
+		if r.Flag() {
+			r.U(24)
 		}
 	}
-	if r.flag() { // chroma location
-		r.ue()
-		r.ue()
+	if r.Flag() { // chroma location
+		r.UE()
+		r.UE()
 	}
-	if r.flag() { // timing
-		r.u(32)
-		r.u(32)
-		r.bit()
+	if r.Flag() { // timing
+		r.U(32)
+		r.U(32)
+		r.Bit()
 	}
 	hrd := func() bool {
-		if !r.flag() {
+		if !r.Flag() {
 			return false
 		}
-		n := r.ue()
-		r.u(8)
+		n := r.UE()
+		r.U(8)
 		for i := uint32(0); i <= n && i < 32; i++ {
-			r.ue()
-			r.ue()
-			r.bit()
+			r.UE()
+			r.UE()
+			r.Bit()
 		}
-		r.u(20)
+		r.U(20)
 		return true
 	}
 	nal, vcl := hrd(), hrd()
 	if nal || vcl {
-		r.bit()
+		r.Bit()
 	}
-	r.bit() // pic_struct_present
-	if !r.flag() {
+	r.Bit() // pic_struct_present
+	if !r.Flag() {
 		return 0, false
 	}
-	r.bit()
+	r.Bit()
 	for i := 0; i < 4; i++ {
-		r.ue()
+		r.UE()
 	}
-	n := int(r.ue())
-	return n, !r.over
+	n := int(r.UE())
+	return n, !r.Over
 }
 
 // parsePPS reads a PPS; its scaling lists need the SPS it names.
 func parsePPS(b []byte, sps *[32]*SPS) (*PPS, error) {
-	r := &bits{b: b}
-	p := &PPS{ID: r.ue(), SPS: r.ue()}
-	p.CABAC, p.BottomPOC = r.flag(), r.flag()
-	if r.ue() != 0 {
+	r := &h26x.Bits{B: b}
+	p := &PPS{ID: r.UE(), SPS: r.UE()}
+	p.CABAC, p.BottomPOC = r.Flag(), r.Flag()
+	if r.UE() != 0 {
 		return nil, errors.New("h264: slice groups aren't supported")
 	}
-	p.Refs = [2]int{int(r.ue()) + 1, int(r.ue()) + 1}
-	p.WeightedPred, p.WeightedBipred = r.flag(), r.u(2)
-	p.InitQP = 26 + r.se()
-	r.se() // SP slices' QP
-	p.CbOffset = r.se()
+	p.Refs = [2]int{int(r.UE()) + 1, int(r.UE()) + 1}
+	p.WeightedPred, p.WeightedBipred = r.Flag(), r.U(2)
+	p.InitQP = 26 + r.SE()
+	r.SE() // SP slices' QP
+	p.CbOffset = r.SE()
 	p.CrOffset = p.CbOffset
-	p.DeblockControl, p.ConstrainedIntra, p.RedundantPicCnt = r.flag(), r.flag(), r.flag()
-	if r.over {
-		return nil, fmt.Errorf("PPS: %w", errShort)
+	p.DeblockControl, p.ConstrainedIntra, p.RedundantPicCnt = r.Flag(), r.Flag(), r.Flag()
+	if r.Over {
+		return nil, fmt.Errorf("PPS: %w", h26x.ErrShort)
 	}
 	if p.ID > 255 || p.SPS > 31 || p.Refs[0] > 32 || p.Refs[1] > 32 {
 		return nil, errors.New("h264: PPS: a value is out of range")
 	}
-	if r.more() {
-		p.Transform8x8 = r.flag()
-		if r.flag() {
+	if r.More() {
+		p.Transform8x8 = r.Flag()
+		if r.Flag() {
 			s := sps[p.SPS]
 			if s == nil {
 				return nil, fmt.Errorf("h264: PPS %d: there is no SPS %d", p.ID, p.SPS)
@@ -350,9 +352,9 @@ func parsePPS(b []byte, sps *[32]*SPS) (*PPS, error) {
 			}
 			p.Lists = lists(r, n, fall)
 		}
-		p.CrOffset = r.se()
-		if r.over {
-			return nil, fmt.Errorf("PPS: %w", errShort)
+		p.CrOffset = r.SE()
+		if r.Over {
+			return nil, fmt.Errorf("PPS: %w", h26x.ErrShort)
 		}
 	}
 	return p, nil

@@ -8,6 +8,7 @@ import (
 	"godeep/drivers/apple/dart"
 	"godeep/kernel/dma"
 	"godeep/pkg/h264"
+	"godeep/pkg/h265"
 )
 
 // Image is a decoded picture: rows of luma, then rows of Cb and Cr pairs
@@ -22,15 +23,19 @@ type Image struct {
 
 // Decoder decodes one stream. One goroutine uses it.
 type Decoder struct {
-	c      *Codec
-	show   func(*Image) error
-	stream h264.Stream
-	ctx    context.Context // of the call in progress
+	c    *Codec
+	show func(*Image) error
+	ctx  context.Context // of the call in progress
 
-	sps     *h264.SPS
+	feed         func([]byte) error
+	flush, reset func() error
+
+	params  any // the sequence's, as set up
+	crop    [4]int
+	w, h    int // shown
+	depth   int
 	l       layout
 	scratch []*dma.Buffer
-	s       scratch
 	data    *dma.Buffer
 	pool    []*picture
 }
@@ -39,90 +44,176 @@ type Decoder struct {
 type picture struct {
 	target
 	buf *dma.Buffer
-	pic *h264.Picture
+	pic interface{ Busy() bool }
 }
 
-// NewDecoder starts a stream; show gets its pictures in display order and
-// may keep them.
+// NewDecoder starts an H.264 stream; show gets its pictures in display
+// order and may keep them.
 func (c *Codec) NewDecoder(show func(*Image) error) *Decoder {
 	d := &Decoder{c: c, show: show}
-	d.stream.Decode = d.decode
-	d.stream.Show = func(p *h264.Picture) error { return d.show(d.image(p)) }
+	var s scratch
+	st := &h264.Stream{Show: func(p *h264.Picture) error { return d.show(d.image(p.Data)) }}
+	at := func(p *h264.Picture) *target { return &p.Data.(*picture).target }
+	st.Decode = func(f *h264.Frame) error {
+		sps := f.SPS
+		w, depth := sps.Width(), sps.DepthLuma
+		mb := up(w, 64) / 16
+		if err := d.setup(sps, sps.ChromaFormat, w, sps.Height(), depth, sps.DepthChroma, h264Motion(w, sps.Height()), sps.Crop, []area{
+			{&s.aboveInfo, mb * 20}, {&s.ipAbove, depth * 4 * mb}, {&s.lfAbove, depth * 16 * mb},
+			{&s.lfAboveInfo, 32 * mb}, {&s.mvAbove, 32 * mb}}); err != nil {
+			return err
+		}
+		for _, r := range f.DPB {
+			if r.Data == nil {
+				return errors.New("avd: a reference picture is missing")
+			}
+		}
+		x, err := d.room(f.Picture)
+		if err != nil {
+			return err
+		}
+		f.Picture.Data = x
+		var nals [][]byte
+		for _, s := range f.Slices {
+			nals = append(nals, s.NAL)
+		}
+		bus, err := d.load(nals)
+		if err != nil {
+			return err
+		}
+		j := &job{queue: h264Queue, draws: 1, segments: [][]uint32{header(f, s, at)}}
+		for i, s := range f.Slices {
+			seg, err := slice(f, s, bus[i], at)
+			if err != nil {
+				return err
+			}
+			j.segments = append(j.segments, seg)
+		}
+		return c.submit(d.ctx, j)
+	}
+	d.feed, d.flush = st.Feed, st.Flush
+	d.reset = func() error { st.Reset(); return nil }
+	return d
+}
+
+// NewHEVCDecoder starts an H.265 stream.
+func (c *Codec) NewHEVCDecoder(show func(*Image) error) *Decoder {
+	d := &Decoder{c: c, show: show}
+	var s hevcScratch
+	st := &h265.Stream{Show: func(p *h265.Picture) error { return d.show(d.image(p.Data)) }}
+	at := func(p *h265.Picture) *target { return &p.Data.(*picture).target }
+	st.Decode = func(f *h265.Frame) error {
+		sps := f.SPS
+		w, h, depth := up(sps.Width, 64), up(sps.Height, 64), sps.DepthLuma
+		// Room for any tiles: at most 20 columns.
+		if err := d.setup(sps, sps.ChromaFormat, sps.Width, sps.Height, depth, sps.DepthChroma, hevcMotion(w, h), sps.Crop, []area{
+			{&s.ipAbove, w / 4 * depth}, {&s.mvAbove, w / 16 * 20}, {&s.lfAbove, w/16*depth*16 + 19*256},
+			{&s.lfAboveInfo, (w/16+1)*36 + 20*128}, {&s.lfLeft, h/4*36 + 144}, {&s.lfLeftInfo, h / 4 * 9},
+			{&s.azAbove, max(w/64*144+19*128, (w/16+1)*4*depth)}, {&s.swLeft, h / 4 * 216}}); err != nil {
+			return err
+		}
+		x, err := d.room(f.Picture)
+		if err != nil {
+			return err
+		}
+		f.Picture.Data = x
+		var nals [][]byte
+		for _, s := range f.Slices {
+			nals = append(nals, s.NAL)
+		}
+		bus, err := d.load(nals)
+		if err != nil {
+			return err
+		}
+		segments, draws, err := hevcSlices(f, func(i int) uint64 { return bus[i] }, at)
+		if err != nil {
+			return err
+		}
+		return c.submit(d.ctx, &job{queue: hevcQueue, draws: draws, segments: append([][]uint32{hevcHeader(f, s, at)}, segments...)})
+	}
+	d.feed, d.flush = st.Feed, st.Flush
+	d.reset = func() error { st.Reset(); return nil }
 	return d
 }
 
 // Decode takes whole access units of an Annex B stream.
 func (d *Decoder) Decode(ctx context.Context, b []byte) error {
 	d.ctx = ctx
-	return d.stream.Feed(b)
+	return d.feed(b)
 }
 
 // Flush shows the pictures held back for reordering.
 func (d *Decoder) Flush(ctx context.Context) error {
 	d.ctx = ctx
-	return d.stream.Flush()
+	return d.flush()
 }
 
 // Close frees the stream's memory.
 func (d *Decoder) Close() {
-	d.stream.Reset()
-	if d.c.broken.Load() != nil {
-		return // the decoder may still be writing
-	}
-	for _, p := range d.pool {
-		p.buf.Free()
-	}
-	for _, b := range d.scratch {
-		b.Free()
-	}
-	if d.data != nil {
+	d.reset()
+	d.free()
+	if d.data != nil && d.c.broken.Load() == nil {
 		d.data.Free()
+		d.data = nil
 	}
-	d.pool, d.scratch, d.data, d.sps = nil, nil, nil, nil
 }
 
-// setup allocates what a stream of s's size needs.
-func (d *Decoder) setup(s *h264.SPS) error {
-	if s.ChromaFormat != 1 || s.DepthLuma != s.DepthChroma || s.DepthLuma != 8 && s.DepthLuma != 10 {
-		return fmt.Errorf("avd: chroma format %d with %d and %d bits isn't supported", s.ChromaFormat, s.DepthLuma, s.DepthChroma)
+func (d *Decoder) free() {
+	var b []*dma.Buffer
+	for _, p := range d.pool {
+		b = append(b, p.buf)
 	}
-	if w, h := s.Width(), s.Height(); w < 64 || h < 64 || w > 4096 || h > 4096 {
+	d.c.release(b)
+	if d.c.broken.Load() == nil { // or it may still be writing
+		for _, b := range d.scratch {
+			b.Free()
+		}
+	}
+	d.pool, d.scratch, d.params = nil, nil, nil
+}
+
+// area is a scratch buffer to allocate.
+type area struct {
+	at *uint64
+	n  int
+}
+
+// setup allocates what a stream of this size needs. New parameters come
+// with a picture that refers to none.
+func (d *Decoder) setup(params any, chroma uint32, w, h, depth, depthChroma, motion int, crop [4]int, areas []area) error {
+	if d.params == params {
+		return nil
+	}
+	if chroma != 1 || depth != depthChroma || depth != 8 && depth != 10 {
+		return fmt.Errorf("avd: chroma format %d with %d and %d bits isn't supported", chroma, depth, depthChroma)
+	}
+	if w < 64 || h < 64 || w > 4096 || h > 4096 {
 		return fmt.Errorf("avd: %dx%d isn't supported", w, h)
 	}
-	for _, b := range d.scratch {
-		b.Free()
-	}
-	for _, p := range d.pool {
-		p.buf.Free()
-	}
-	d.scratch, d.pool, d.sps = nil, nil, nil
-	d.l = newLayout(s.Width(), s.Height(), s.DepthLuma)
-	mb := up(s.Width(), 64) / 16
-	for _, x := range []struct {
-		at *uint64
-		n  int
-	}{{&d.s.aboveInfo, mb * 20}, {&d.s.ipAbove, s.DepthLuma * 4 * mb}, {&d.s.lfAbove, s.DepthLuma * 16 * mb},
-		{&d.s.lfAboveInfo, 32 * mb}, {&d.s.mvAbove, 32 * mb}} {
-		b, err := d.c.alloc.Alloc(x.n, dart.PageSize)
+	d.free()
+	d.l = newLayout(w, h, depth, motion)
+	d.crop, d.depth, d.w, d.h = crop, depth, w-crop[0]-crop[1], h-crop[2]-crop[3]
+	for _, a := range areas {
+		b, err := d.c.alloc.Alloc(a.n, dart.PageSize)
 		if err != nil {
 			return err
 		}
 		d.scratch = append(d.scratch, b)
-		*x.at = b.Bus
+		*a.at = b.Bus
 	}
-	d.sps = s
+	d.params = params
 	return nil
 }
 
 // room returns a buffer for p that no wanted picture is in.
-func (d *Decoder) room(p *h264.Picture) (*picture, error) {
+func (d *Decoder) room(p interface{ Busy() bool }) (*picture, error) {
 	for _, x := range d.pool {
 		if !x.pic.Busy() {
 			x.pic = p
 			return x, nil
 		}
 	}
-	b, err := d.c.alloc.Alloc(d.l.size, dart.PageSize)
+	b, err := d.c.cached(d.l.size)
 	if err != nil {
 		return nil, err
 	}
@@ -132,30 +223,11 @@ func (d *Decoder) room(p *h264.Picture) (*picture, error) {
 	return x, nil
 }
 
-func at(p *h264.Picture) *target { return &p.Data.(*picture).target }
-
-func (d *Decoder) decode(f *h264.Frame) error {
-	if err := d.ctx.Err(); err != nil {
-		return err
-	}
-	if d.sps != f.SPS {
-		if err := d.setup(f.SPS); err != nil { // an IDR: no picture is wanted any more
-			return err
-		}
-	}
-	for _, r := range f.DPB {
-		if r.Data == nil {
-			return errors.New("avd: a reference picture is missing")
-		}
-	}
-	x, err := d.room(f.Picture)
-	if err != nil {
-		return err
-	}
-	f.Picture.Data = x
+// load puts the slices where the decoder reads them.
+func (d *Decoder) load(nals [][]byte) (bus []uint64, err error) {
 	n := 0
-	for _, s := range f.Slices {
-		n += up(len(s.NAL), 64)
+	for _, b := range nals {
+		n += up(len(b), 64)
 	}
 	if d.data == nil || len(d.data.Bytes) < n {
 		if d.data != nil {
@@ -163,29 +235,22 @@ func (d *Decoder) decode(f *h264.Frame) error {
 			d.data = nil
 		}
 		if d.data, err = d.c.alloc.Alloc(max(n*2, 256<<10), dart.PageSize); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	segments := [][]uint32{header(f, d.s, at)}
 	n = 0
-	for _, s := range f.Slices {
-		copy(d.data.Bytes[n:], s.NAL)
-		seg, err := slice(f, s, d.data.Bus+uint64(n), at)
-		if err != nil {
-			return err
-		}
-		segments = append(segments, seg)
-		n += up(len(s.NAL), 64)
+	for _, b := range nals {
+		copy(d.data.Bytes[n:], b)
+		bus = append(bus, d.data.Bus+uint64(n))
+		n += up(len(b), 64)
 	}
-	return d.c.submit(d.ctx, segments)
+	return bus, nil
 }
 
 // image copies a picture out, without what is cropped.
-func (d *Decoder) image(p *h264.Picture) *Image {
-	b := p.Data.(*picture).buf.Bytes
-	s := d.sps
-	im := &Image{Depth: s.DepthLuma}
-	im.Width, im.Height = s.Size()
+func (d *Decoder) image(data any) *Image {
+	b := data.(*picture).buf.Bytes
+	im := &Image{Width: d.w, Height: d.h, Depth: d.depth}
 	size := 1
 	if im.Depth > 8 {
 		size = 2
@@ -194,10 +259,10 @@ func (d *Decoder) image(p *h264.Picture) *Image {
 	im.Y = make([]byte, im.Stride*im.Height)
 	im.CbCr = make([]byte, im.Stride*((im.Height+1)/2))
 	for y := 0; y < im.Height; y++ {
-		copy(im.Y[y*im.Stride:(y+1)*im.Stride], b[(y+s.Crop[2])*d.l.stride+s.Crop[0]*size:])
+		copy(im.Y[y*im.Stride:(y+1)*im.Stride], b[(y+d.crop[2])*d.l.stride+d.crop[0]*size:])
 	}
 	for y := 0; y < (im.Height+1)/2; y++ {
-		copy(im.CbCr[y*im.Stride:(y+1)*im.Stride], b[d.l.uv+(y+s.Crop[2]/2)*d.l.stride+s.Crop[0]*size:])
+		copy(im.CbCr[y*im.Stride:(y+1)*im.Stride], b[d.l.uv+(y+d.crop[2]/2)*d.l.stride+d.crop[0]*size:])
 	}
 	return im
 }

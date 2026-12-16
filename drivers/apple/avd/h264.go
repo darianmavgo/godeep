@@ -6,66 +6,17 @@ import (
 	"godeep/pkg/h264"
 )
 
-// The instructions for the decoder's video processor, after Linux's
-// avd-inst.h and avd-h264.c (the Asahi Linux Contributors, Eileen Yoon).
 const (
-	opExec       = 0x2b << 24
-	execStart    = 1 << 9
-	execEnd      = 1 << 10
-	opHeader     = 0x2db<<20 | 0x2e0
-	hdrDecomp    = 1 << 12 // also write the compressed copy references need
-	hdrIntra     = 1 << 13
-	opCoded      = 0x2d8 << 20
-	opQP         = 0x2d9 << 20
-	opDeblock    = 0x2da << 20
-	opRef        = 0x2dc << 20
-	opWeightsHdr = 0x2dd << 20
-	opWeight     = 0x2de << 20
-	opOffset     = 0x2df << 20
-	opSliceLoc   = 0x2c << 24
-	opSliceDim   = 0x2a << 24
-	opSliceRef   = 0x2d << 24
-
 	modeH264 = 1 << 24
 	featH264 = 1<<20 | 1<<21 | 10
-	refConst = 1 << 24
 
 	scalingDims = 0x1000000 | 64/4<<5 | (16/4<<5 - 1)
 )
 
-func bit(on bool, n uint) uint32 {
-	if on {
-		return 1 << n
-	}
-	return 0
-}
-
-func field(v int32, shift, bits uint) uint32 { return uint32(v) & (1<<bits - 1) << shift }
-
 // scratch are the buffers the decoder keeps rows above in.
 type scratch struct{ aboveInfo, ipAbove, lfAbove, lfAboveInfo, mvAbove uint64 }
 
-// target says where a picture lives.
-type target struct {
-	y, uv, comp, mv uint64
-	stride          int
-	comps           [4]uint32
-}
-
-type program struct{ w []uint32 }
-
-func (p *program) push(v ...uint32) { p.w = append(p.w, v...) }
-
-// addr pushes a 256-byte aligned address, which this decoder wants shifted.
-func (p *program) addr(a uint64) { p.push(uint32(a >> 8)) }
-
-func (p *program) compressed(t *target) {
-	for _, o := range t.comps {
-		p.push(uint32((t.comp + uint64(o)) >> 7))
-	}
-}
-
-// header is the picture's first segment. at finds a picture's buffers.
+// header (after Linux's avd-h264.c) is the picture's first segment. at finds a picture's buffers.
 func header(f *h264.Frame, s scratch, at func(*h264.Picture) *target) []uint32 {
 	p := new(program)
 	sps, pps := f.SPS, f.PPS
@@ -184,25 +135,7 @@ func weights(p *program, f *h264.Frame, s *h264.Slice) {
 	}
 	for list, ws := range s.Weights {
 		for i, w := range ws {
-			set := func(ident int32, c int) {
-				depth := f.SPS.DepthLuma
-				if c > 0 {
-					depth = f.SPS.DepthChroma
-				}
-				p.push(opWeight | uint32(ident)<<14 | uint32(list)<<13 | uint32(i)<<9 | field(w.Weight[c], 0, 9))
-				// The standard scales offsets by the bit depth (8-299);
-				// Linux doesn't and gets 10-bit video wrong.
-				p.push(opOffset | field(w.Offset[c]<<(depth-8), 0, 16))
-			}
-			// Only weights that do something, or the picture gets
-			// artifacts (Linux).
-			if w.Weight[0] != 1<<s.LumaDenom || w.Offset[0] != 0 {
-				set(1, 0)
-			}
-			if w.Weight[1] != 1<<s.ChromaDenom || w.Offset[1] != 0 || w.Weight[2] != 1<<s.ChromaDenom || w.Offset[2] != 0 {
-				set(2, 1)
-				set(3, 2)
-			}
+			weight(p, list, i, w.Weight, w.Offset, s.LumaDenom, s.ChromaDenom, f.SPS.DepthLuma, f.SPS.DepthChroma)
 		}
 	}
 }

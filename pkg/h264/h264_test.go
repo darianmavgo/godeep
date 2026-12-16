@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"godeep/pkg/h264/clips"
+	"godeep/pkg/h26x"
 )
 
 func TestClips(t *testing.T) {
@@ -79,11 +80,11 @@ func TestZigzag(t *testing.T) {
 
 func TestRawOffset(t *testing.T) {
 	nal := []byte{0x65, 0, 0, 3, 1, 0, 0, 3, 0, 9}
-	if u := unescape(nal); string(u) != string([]byte{0x65, 0, 0, 1, 0, 0, 0, 9}) {
+	if u := h26x.Unescape(nal); string(u) != string([]byte{0x65, 0, 0, 1, 0, 0, 0, 9}) {
 		t.Fatalf("% x", u)
 	}
 	for n, want := range []int{0, 1, 2, 4, 5, 6, 8, 9} {
-		if got := rawOffset(nal, n); got != want {
+		if got := h26x.RawOffset(nal, n); got != want {
 			t.Errorf("byte %d: %d, not %d", n, got, want)
 		}
 	}

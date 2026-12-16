@@ -2,7 +2,8 @@
 // Linux's driver (the Asahi Linux Contributors, Eileen Yoon). A small ARM
 // core in the engine runs an open firmware (fw/, MIT) that passes its
 // interrupts on; the instructions for each picture go straight into the
-// video processor's queue. H.264 for now, progressive 4:2:0, 8 and 10 bits.
+// video processor's queue. H.264 and H.265, progressive 4:2:0, 8 and 10
+// bits. Pictures are in cached memory: the decoder is cache-coherent.
 package avd
 
 import (
@@ -11,6 +12,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -74,10 +76,12 @@ const (
 	VP_STATUS    = 0x1000 // + 0x100 per queue, 8 words
 	vpIRQs       = 1<<0 | 1<<1 | 1<<2
 	ppIRQs       = 1<<0 | 1<<2
-	h264Queue    = 4 // the first four are HEVC's
+	hevcQueue    = 0 // the first of four
+	h264Queue    = 4
 	fifoSlotMask = 15
 
 	iovaBase   = 0x1000_0000
+	cachedBase = 0x1_0000_0000 // + the low half of the physical address: RAM is 4 GB
 	fifoBytes  = 12 << 20
 	bootWait   = 50 * time.Millisecond
 	jobTimeout = 500 * time.Millisecond
@@ -111,9 +115,11 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 type Codec struct {
 	mbox, ctrl, code, power mmio.Regs
 
-	dart   *dart.T8110
 	stream int
+	mapMu  sync.Mutex // the DART and its tables
+	dart   *dart.T8110
 	tables *dart.Tables
+	kept   []*dma.Buffer // mapped when the decoder got stuck
 	alloc  *dma.Allocator
 	line   *irq.Line
 	fifo   *dma.Buffer
@@ -122,13 +128,16 @@ type Codec struct {
 
 	version                     uint32
 	pictures, interrupts, reset atomic.Uint64
-	busy                        atomic.Int64 // ns
+	strays                      atomic.Uint64 // messages while nothing ran
+	busy                        atomic.Int64  // ns
 	broken                      atomic.Pointer[string]
 }
 
 // job is one picture for Run's goroutine: the header's segment, then one
-// per slice.
+// per slice or tile.
 type job struct {
+	queue    uint64
+	draws    int // what the pixel processor is told to do: 1, or the tiles
 	segments [][]uint32
 	done     chan error // buffered
 }
@@ -223,6 +232,7 @@ func (c *Codec) run(ctx context.Context) error {
 			return nil
 		case <-c.line.C: // nothing is running: a leftover
 			c.message()
+			c.strays.Add(1)
 			c.line.Done()
 		case j := <-c.jobs:
 			t0 := time.Now()
@@ -251,7 +261,7 @@ func (c *Codec) message() uint32 {
 // do decodes one picture. It watches no context: a picture takes
 // milliseconds, jobTimeout at most.
 func (c *Codec) do(j *job) error {
-	const q = 4 * h264Queue
+	q := 4 * j.queue
 	r := c.ctrl
 	r.Write32(FIFO_ADDR, uint32(c.fifo.Bus>>8))
 	r.Write32(FIFO_MASK, 0)
@@ -273,7 +283,7 @@ func (c *Codec) do(j *job) error {
 		}
 		for size := r.Read32(QUEUE_SIZE + q); r.Read32(QUEUE_LEVEL+q) >= max(size/2, 1); time.Sleep(50 * time.Microsecond) {
 			if time.Since(t0) > jobTimeout {
-				return fmt.Errorf("avd: the queue stays full at slice %d: %s", i, c.state())
+				return fmt.Errorf("avd: the queue stays full at slice %d: %s", i, c.state(j.queue))
 			}
 		}
 		w := uint32(opExec)
@@ -295,21 +305,24 @@ func (c *Codec) do(j *job) error {
 				return nil
 			case m&msgVPDone != 0:
 				r.Write32(PP_SUBMIT, opExec|execStart|fifoSlotMask)
+				for i := 1; i < j.draws; i++ {
+					r.Write32(PP_SUBMIT, opExec|fifoSlotMask)
+				}
 				seen += " parsed"
 			default:
 				seen += fmt.Sprintf(" error %#x", m)
 			}
 		case <-end.C:
-			return fmt.Errorf("avd: a picture didn't finish in %v:%s; %s", jobTimeout, seen, c.state())
+			return fmt.Errorf("avd: a picture didn't finish in %v:%s; %s", jobTimeout, seen, c.state(j.queue))
 		}
 	}
 }
 
 // state is the engine's registers, for an error.
-func (c *Codec) state() string {
-	s := fmt.Sprintf("queue %d of %d, status", c.ctrl.Read32(QUEUE_LEVEL+4*h264Queue), c.ctrl.Read32(QUEUE_SIZE+4*h264Queue))
+func (c *Codec) state(queue uint64) string {
+	s := fmt.Sprintf("queue %d of %d, status", c.ctrl.Read32(QUEUE_LEVEL+4*queue), c.ctrl.Read32(QUEUE_SIZE+4*queue))
 	for i := uint64(0); i < 8; i++ {
-		s += fmt.Sprintf(" %#x", c.ctrl.Read32(VP_STATUS+h264Queue<<8+4*i))
+		s += fmt.Sprintf(" %#x", c.ctrl.Read32(VP_STATUS+queue<<8+4*i))
 	}
 	if f := c.dart.Fault(); f != "" {
 		s += "; DART " + f
@@ -324,7 +337,9 @@ func (c *Codec) recover(ctx context.Context, cause error) error {
 	c.mbox.Write32(MBOX_IRQ_ENABLE, 0)
 	err := pmgr.Reset(ctx, c.power)
 	if err == nil {
+		c.mapMu.Lock()
 		err = c.dart.Attach(c.stream, c.tables) // it is in the same domain
+		c.mapMu.Unlock()
 	}
 	if err == nil {
 		err = c.boot(ctx)
@@ -339,11 +354,11 @@ func (c *Codec) recover(ctx context.Context, cause error) error {
 
 // submit decodes one picture. Its buffers may be freed afterwards unless it
 // returns errStuck.
-func (c *Codec) submit(ctx context.Context, segments [][]uint32) error {
+func (c *Codec) submit(ctx context.Context, j *job) error {
 	if s := c.broken.Load(); s != nil {
 		return fmt.Errorf("avd: %w: %s", errStuck, *s)
 	}
-	j := &job{segments: segments, done: make(chan error, 1)}
+	j.done = make(chan error, 1)
 	t := time.NewTimer(5 * time.Second)
 	defer t.Stop()
 	select {
@@ -356,10 +371,41 @@ func (c *Codec) submit(ctx context.Context, segments [][]uint32) error {
 	return <-j.done
 }
 
+// cached allocates a picture buffer.
+func (c *Codec) cached(size int) (*dma.Buffer, error) {
+	b := dma.Cached(size, dart.PageSize)
+	b.Bus = cachedBase + b.Phys&0xffff_ffff
+	c.mapMu.Lock()
+	defer c.mapMu.Unlock()
+	if err := c.tables.Map(b.Phys, b.Size(), b.Bus); err != nil {
+		return nil, err
+	}
+	return b, c.dart.Invalidate(c.stream)
+}
+
+// release unmaps picture buffers; the garbage collector frees them.
+func (c *Codec) release(bufs []*dma.Buffer) {
+	if len(bufs) == 0 {
+		return
+	}
+	c.mapMu.Lock()
+	defer c.mapMu.Unlock()
+	if c.broken.Load() != nil {
+		c.kept = append(c.kept, bufs...) // the decoder may still write
+		return
+	}
+	for _, b := range bufs {
+		c.tables.Unmap(b.Size(), b.Bus)
+	}
+	if err := c.dart.Invalidate(c.stream); err != nil {
+		c.kept = append(c.kept, bufs...)
+	}
+}
+
 // Devices is for lsdev.
 func (c *Codec) Devices() []string {
-	s := fmt.Sprintf("video decoder, version %#x: H.264, %d pictures, %d interrupts, %d resets",
-		c.version, c.pictures.Load(), c.interrupts.Load(), c.reset.Load())
+	s := fmt.Sprintf("video decoder, version %#x: H.264 and H.265, %d pictures, %d interrupts (%d stray), %d resets",
+		c.version, c.pictures.Load(), c.interrupts.Load(), c.strays.Load(), c.reset.Load())
 	if b := c.broken.Load(); b != nil {
 		s += "; stuck: " + *b
 	}

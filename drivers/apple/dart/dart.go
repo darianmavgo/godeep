@@ -111,6 +111,17 @@ func (t *Tables) Map(phys uint64, size int, bus uint64) error {
 	return nil
 }
 
+// Unmap removes [bus, bus+size), which Map added. Invalidate the DART's TLB
+// before the memory is used for anything else.
+func (t *Tables) Unmap(size int, bus uint64) {
+	for off := uint64(0); off < uint64(size); off += PageSize {
+		iova := bus + off
+		if l2 := t.l2At[iova>>25&(entries-1)]; l2 != nil {
+			binary.LittleEndian.PutUint64(l2.Bytes[8*(iova>>14&(entries-1)):], 0)
+		}
+	}
+}
+
 // putEntry writes L1 entry i of a mirrored table: the high word first, so
 // the valid bit (bit 0) goes in last.
 func putEntry(m mmio.Regs, i, e uint64) {

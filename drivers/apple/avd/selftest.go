@@ -7,22 +7,31 @@ import (
 	"hash/crc32"
 	"time"
 
-	"godeep/pkg/h264/clips"
+	h264clips "godeep/pkg/h264/clips"
+	h265clips "godeep/pkg/h265/clips"
+	"godeep/pkg/h26x"
 )
 
-// SelfTest (dev.SelfTester, selftest TestAVD) decodes clips x264 made and
+// SelfTest (dev.SelfTester, selftest TestAVD) decodes clips x264 and
+// x265 made and
 // compares every picture with ffmpeg's software decoder, whose checksums
-// are in the clips package: H.264 decoding is exact.
+// are in the clips packages: decoding is exact in both standards.
 func (c *Codec) SelfTest(ctx context.Context) (string, error) {
 	note := c.Devices()[0] + "\n"
 	var failed error
-	for _, t := range clips.All {
+	note += c.damaged(ctx)
+	for i, t := range append(append([]h26x.Clip(nil), h264clips.All...), h265clips.All...) {
 		n, bad := 0, 0
 		var copying time.Duration
 		d := c.NewDecoder(nil)
+		t.Name = "H.264 " + t.Name
+		if i >= len(h264clips.All) {
+			d = c.NewHEVCDecoder(nil)
+			t.Name = "H.265" + t.Name[5:]
+		}
 		d.show = func(im *Image) error {
 			t0 := time.Now()
-			got := clips.Sum{Y: crc32.ChecksumIEEE(im.Y), CbCr: crc32.ChecksumIEEE(im.CbCr)}
+			got := h26x.Sum{Y: crc32.ChecksumIEEE(im.Y), CbCr: crc32.ChecksumIEEE(im.CbCr)}
 			if n >= len(t.Sums) {
 				return errors.New("more pictures than the clip has")
 			}
@@ -37,7 +46,7 @@ func (c *Codec) SelfTest(ctx context.Context) (string, error) {
 				}
 			}
 			n++
-			copying += time.Since(t0)
+			copying += time.Since(t0) // the checksums
 			return nil
 		}
 		busy, t0 := c.busy.Load(), time.Now()
@@ -67,4 +76,29 @@ func (c *Codec) SelfTest(ctx context.Context) (string, error) {
 	}
 	note += c.Devices()[0]
 	return note, failed
+}
+
+// damaged decodes streams with errors in their pictures' data. What comes
+// out doesn't matter; the decoder must work afterwards, which the clips
+// after it show.
+func (c *Codec) damaged(ctx context.Context) string {
+	note := ""
+	for i, t := range [2]h26x.Clip{h264clips.All[1], h265clips.All[0]} {
+		b := append([]byte(nil), t.Data...)
+		for at := 1500; at < len(b); at += 701 {
+			b[at] ^= 0x5a
+		}
+		d, kind := c.NewDecoder(nil), "H.264"
+		if i == 1 {
+			d, kind = c.NewHEVCDecoder(nil), "H.265"
+		}
+		n := 0
+		d.show = func(*Image) error { n++; return nil }
+		resets := c.reset.Load()
+		t0 := time.Now()
+		err := d.Decode(ctx, b)
+		d.Close()
+		note += fmt.Sprintf("damaged %s: %d pictures in %v, %d resets, then: %v\n", kind, n, time.Since(t0).Round(time.Millisecond), c.reset.Load()-resets, err)
+	}
+	return note
 }

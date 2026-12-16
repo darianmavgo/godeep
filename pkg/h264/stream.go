@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"godeep/pkg/h26x"
 )
 
 const (
@@ -79,13 +81,13 @@ type Stream struct {
 // Feed decodes whole access units (a picture's slices must not be spread
 // over two calls). Pictures before the first IDR are skipped.
 func (d *Stream) Feed(b []byte) error {
-	for _, nal := range split(b) {
+	for _, nal := range h26x.Split(b) {
 		switch nal[0] & 31 {
 		case unitSPS:
 			if err := d.finish(); err != nil {
 				return err
 			}
-			s, err := parseSPS(unescape(nal[1:]))
+			s, err := parseSPS(h26x.Unescape(nal[1:]))
 			if err != nil {
 				return err
 			}
@@ -96,7 +98,7 @@ func (d *Stream) Feed(b []byte) error {
 			if err := d.finish(); err != nil {
 				return err
 			}
-			p, err := parsePPS(unescape(nal[1:]), &d.sps)
+			p, err := parsePPS(h26x.Unescape(nal[1:]), &d.sps)
 			if err != nil {
 				return err
 			}
