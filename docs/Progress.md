@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-171 capabilities of 90 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
+172 capabilities of 91 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -62,6 +62,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
+
+## `apps/wasm`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| wasi | 2026-12-15 15:30 |  |  | Stage page draws the orbit raytracer from wasm_app in the Windows app (frame 157, 320x180). Host compiler; the interpreter is too slow for this scene. Not booted on Parallels or the Mac. |
 
 ## `board/applem1/smp`
 

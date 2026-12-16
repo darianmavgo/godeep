@@ -19,6 +19,7 @@ import (
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/kernel/vfs"
+	"godeep/apps/wasm"
 	"godeep/pkg/machw"
 	"godeep/pkg/settings"
 	"godeep/pkg/sqlvfs"
@@ -151,6 +152,9 @@ func mountDocumentsAndSeed(ctx context.Context, fs *vfs.NS, dataLabel string, lo
 				log.Printf("settings: seed defaults: %v", err)
 			}
 			return
+		}
+		if err := wasm.Seed(ctx, st); err != nil && log != nil {
+			log.Printf("wasm: seed: %v", err)
 		}
 		if runtime.GOOS == "godeep" {
 			if m, err := st.Env(ctx); err == nil {

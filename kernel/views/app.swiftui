@@ -3,6 +3,7 @@ VStack(alignment: .leading, spacing: 0) {
     VStack(alignment: .leading, spacing: 6) {
       Text("GoDeep").font(.title2).fontWeight(.semibold)
       Button("Overview").id("nav_overview")
+      Button("Stage").id("nav_stage")
       Button("Focus").id("nav_focus")
       Button("Devices").id("nav_devices")
       Button("System Events").id("nav_events")
@@ -22,6 +23,10 @@ VStack(alignment: .leading, spacing: 0) {
         Button("Run").id("cmd_run")
       }
       Text("{{.LastOut}}").id("cmd_output")
+      {{end}}
+      {{if .IsStage}}
+      Text("Stage").font(.title).fontWeight(.semibold)
+      Text("{{.StageCaption}}").foregroundStyle(.secondary).id("stage_caption")
       {{end}}
       {{if .IsFocus}}
       Text("{{.Focus.Title}}").font(.title).fontWeight(.semibold).id("title")

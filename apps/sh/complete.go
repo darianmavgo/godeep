@@ -42,7 +42,7 @@ func (c completer) Complete(ctx context.Context, before string) (int, []string) 
 	var cands []string
 	switch {
 	case cmdPos, first == "help":
-		cands = matching(commandNames(), word)
+		cands = matching(append(commandNames(), wasmAppNames(ctx, c.env)...), word)
 	case first == "enable":
 		var names []string
 		for _, f := range boardFeatures(c.env) {
