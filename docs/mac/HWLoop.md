@@ -56,8 +56,8 @@ A guest selftest that measures the device is the pass condition. Never mark a ro
 | 3 | Microphones | a tone played on the speakers is found in the recording | AOP; a quiet room |
 | 4 | Light, lid angle, motion sensors | plausible live values (gravity about 1 g) | AOP |
 | 5 | Headphone codec | a pattern sent through the codec comes back unchanged (TestHeadphones); **sound and plug detection: a person** | nothing |
-| 6 | External display | a mode set and swaps completing; **picture: a person** | HDMI display in |
-| 7 | HDMI audio | DMA runs; **sound: a person** | HDMI display with speakers |
+| 6 | External display | TestHDMI: a mode set and frames completing at its rate. **Passed 2026-12-16**; **picture: a person** | HDMI display in |
+| 7 | HDMI audio | DMA runs; **sound: a person** | a display or TV with sound: the monitor here has none (its EDID says so, and Linux gets no audio service for it). Not written yet: SIO transfers, the display's audio service (endpoint 0x29) |
 | 8 | PMP | firmware up, its reports change | |
 | 9 | Thunderbolt PCIe tunnel | the device behind the tunnel enumerates | a Thunderbolt PCIe device |
 | 10 | ProRes | TestProRes: decodes match the software decoder (`pkg/prores`), encodes decode back close to the source, jobs finish by interrupt. **Passed 2026-12-16** | nothing |

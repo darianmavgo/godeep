@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-181 capabilities of 94 drivers and subsystems: 76 confirmed native, 10 seen on Parallels.
+182 capabilities of 94 drivers and subsystems: 76 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -287,6 +287,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| HDMI audio |  |  |  | Not started: needs a display or TV with sound (the monitor here has none by its EDID, and Linux gets no audio service for it either). SIO boots; its transfers and the display's audio service are to be written. |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`
