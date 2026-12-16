@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-174 capabilities of 91 drivers and subsystems: 65 confirmed native, 10 seen on Parallels.
+174 capabilities of 91 drivers and subsystems: 67 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -166,7 +166,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | USB-C port controller | 2026-11-29 22:09 | n/a | 2026-11-26 |  |
-| power-up to S0 | 2026-12-16 08:49 | n/a |  | Boot 12 missed a headset that was plugged in: the boot chain leaves the port controllers below S0, and nothing sent SSPS as Linux and m1n1 do. Added; not booted yet. |
+| power-up to S0 | 2026-12-16 08:49 | n/a | 2026-12-16 08:50 | Boot 13: with SSPS sent at start, the port feeds and sees a headset that boot 12 missed. |
 
 ## `drivers/apple/dart`
 
@@ -196,8 +196,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Boot 12: Windows' inbox NCM driver attached and opened the data interface; the link-up notification never left, so no frames. Endpoint setup now follows Linux (transmit FIFO number, interrupt interval, configured at SET_CONFIGURATION, transfers ended at reset). Not rerun yet; TestUSBLink prints the bus history if it fails. |
-| USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Nothing ever plugged in. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Boot 12: Windows' inbox NCM driver attached, but the link-up notification never left. Endpoint setup now follows Linux; boot 13 didn't exercise it, because the PC never reset the bus, and it ignored a Linux gadget on the same cable right after. Needs the PC awake and replugged. |
+| USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/fpwm`
@@ -407,7 +407,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| USB headset (UAC1) | 2026-12-16 08:35 |  |  | Playback and microphone for a Jabra Evolve2 30 SE, written against its real descriptors. Fixed: 196-byte packets (2% too fast) instead of 192, 6 ms queued against a 5 ms poll, ring-empty events counted as packets, a refused control request left endpoint 0 halted, and the USB-C port hid headsets from the player. TestUSBHeadset plays a quiet tone and listens. Not tested on the Mac yet; needs a native boot. Its volume and call buttons have no driver. |
+| USB headset (UAC1) | 2026-12-16 08:35 |  | 2026-12-16 08:50 | Boot 13: TestUSBHeadset passed on a Jabra Evolve2 30 SE: 1500 packets out in 1.506 s, none lost; microphone 48.00 samples a packet, none lost; it heard the 1 kHz tone 12 dB over the background. Nobody has listened yet; volume and call buttons have no driver. |
 | xHCI host controller | 2026-11-26 09:51 |  |  |  |
 
 ## `drivers/usb4`
