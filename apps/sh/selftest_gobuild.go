@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,7 +79,7 @@ func testGoBuild(ctx context.Context, env Env) error {
 			Main:   gocmd.Main,
 		})
 		if err := p.Wait(ctx); err != nil {
-			return fmt.Errorf("build %d: %v\n%s", i+1, err, log.String())
+			return fmt.Errorf("build %d: %v\n%s%s", i+1, err, log.String(), goBuildTrace(cache))
 		}
 		took[i] = time.Since(t0)
 		b, err := os.ReadFile(bin)
@@ -147,4 +148,46 @@ func goBuildOnVolume(ctx context.Context, env Env, gocmd prog.Program, files map
 		return nil, 0, fmt.Errorf("build on ram: %v\n%s", err, log.String())
 	}
 	return b, took, nil
+}
+
+// goBuildTrace says what a failed build left: the assembly files the go
+// command could see in package runtime, and the objects in the runtime's
+// archive in its cache.
+func goBuildTrace(cache string) string {
+	var out strings.Builder
+	ents, err := os.ReadDir("/goroot/src/runtime")
+	fmt.Fprintf(&out, "runtime: %d files (%v):", len(ents), err)
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), "_arm64.s") || e.Name() == "asm.s" {
+			fmt.Fprintf(&out, " %s", e.Name())
+		}
+	}
+	out.WriteByte('\n')
+	_ = fs.WalkDir(os.DirFS(cache), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		b, err := os.ReadFile(path.Join(cache, name))
+		if err != nil {
+			fmt.Fprintf(&out, "%s: %v\n", name, err)
+			return nil
+		}
+		ar, ok := bytes.CutPrefix(b, []byte("!<arch>\n"))
+		if !ok || len(b) < 1<<20 {
+			return nil
+		}
+		fmt.Fprintf(&out, "%s (%d bytes):", path.Base(name), len(b))
+		for len(ar) >= 60 {
+			size, err := strconv.Atoi(strings.TrimSpace(string(ar[48:58])))
+			if err != nil || size < 0 || string(ar[58:60]) != "`\n" {
+				fmt.Fprintf(&out, " bad header %q", ar[:60])
+				break
+			}
+			fmt.Fprintf(&out, " %s=%d", strings.TrimSpace(string(ar[:16])), size)
+			ar = ar[min(60+size+size&1, len(ar)):]
+		}
+		out.WriteByte('\n')
+		return nil
+	})
+	return out.String()
 }
