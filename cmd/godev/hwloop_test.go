@@ -24,6 +24,12 @@ func TestGradeHWTest(t *testing.T) {
 			t.Errorf("%s: %s %q, want %s with %q", c.name, st, res, c.status, c.has)
 		}
 	}
+	if st, res := gradeHWTest(wholeLog(pass+end, banner, "aic-7"), "aic-7", []string{"TestAIC"}); st != "PASS" {
+		t.Errorf("a log without its start, with the console: %s %q", st, res)
+	}
+	if st, _ := gradeHWTest(wholeLog(pass+end, "", "aic-7"), "aic-7", []string{"TestAIC"}); st != "NOLOG" {
+		t.Errorf("nothing names this boot: %s, want NOLOG", st)
+	}
 	if hwloopAlike("FAIL at 0x1f after 3.2s") != hwloopAlike("FAIL at 0x2e after 41s") {
 		t.Error("the same failure with other numbers should count as alike")
 	}

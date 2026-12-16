@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-169 capabilities of 89 drivers and subsystems: 60 confirmed native, 10 seen on Parallels.
+169 capabilities of 89 drivers and subsystems: 61 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -91,7 +91,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
-| unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | hwloop move reopens the session after a restart into another Omarchy, and an unencrypted root counts as unlocked. tools/omarchy/open-omarchy.sh made that system on 2026-12-15 (50 GB, no passwords); it has not booted yet. |
+| unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | A kernel log that lost its start (64 KB ring) is graded with the console's copy; boot 5 was wrongly called NOLOG. The loop now runs from the unencrypted Omarchy (tools/omarchy/open-omarchy.sh), which starts with no password since 2026-12-15 19:35. |
 
 ## `drivers/apple/acio`
 
@@ -117,7 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Native boot 2026-12-15 19:24: TestAIC failed only for core 0, whose WFI returns at once with nothing pending (1.4 million a second); cores 1-9 sleep. A pending SError is the suspect: it is now taken and logged when a core's interrupts go on, and WFE backs WFI up. Not tested on the Mac yet. |
+| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Native boot 2026-12-15 19:40: TestAIC passed, cores 1-9 sleep in WFI. Core 0 has an SError stuck pending (ESR 0xbe000000) that ends every WFI, so WFE paces it. Now L2C_ERR_STS is logged and cleared, as m1n1 does; not tested on the Mac yet. |
 | interrupt events (polled every 1 ms) | 2026-11-26 16:28 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/ane`
@@ -136,9 +136,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| accelerometer, gyroscope | 2026-12-15 19:31 | n/a |  | Silent on the 2026-12-15 19:24 boot: they need the factory calibration, which GoBoot now copies from Apple's device tree and the driver sends. TestAOP checks gravity and rest. Not tested on the Mac yet. |
+| accelerometer, gyroscope | 2026-12-15 19:31 | n/a |  | Native boot 2026-12-15 19:40: with the calibration both send 50 reports a second, as message kinds 0xc2 and 0xc1, which the driver ignored. Now accepted; values not checked on the Mac yet. |
 | coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
-| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a |  | Light: on the 2026-12-15 19:24 boot the sensor took its interval but sent no report. Now it gets its factory calibration first and nCal keeps the firmware's value. Not tested on the Mac yet. The lid has its own row. |
+| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a | 2026-12-15 19:40 | Light: with its factory calibration it sent 49 reports, all 0 lux; Linux reads 0 lux on the same Mac minutes later. Its response to light is not checked yet. |
 | microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed: 48000 frames in 1 s from three microphones, 0 bad samples, noise about -75 dB. Nobody has listened to a recording yet. |
 
 ## `drivers/apple/asc`

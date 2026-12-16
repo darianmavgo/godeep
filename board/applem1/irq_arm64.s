@@ -40,6 +40,21 @@ TEXT ·read_isr(SB),NOSPLIT,$0-8
 	MOVD	R0, ret+0(FP)
 	RET
 
+// func l2c_err_clear() (sts, adr, inf uint64): this core's L2 error
+// registers; writing the status back clears its flags, and with them the
+// SError they hold pending (m1n1 src/exception.c).
+TEXT ·l2c_err_clear(SB),NOSPLIT,$0-24
+	WORD	$0xd53bf800		// mrs x0, s3_3_c15_c8_0 (L2C_ERR_STS)
+	WORD	$0xd53bf901		// mrs x1, s3_3_c15_c9_0 (L2C_ERR_ADR)
+	WORD	$0xd53bfa02		// mrs x2, s3_3_c15_c10_0 (L2C_ERR_INF)
+	WORD	$0xd51bf800		// msr s3_3_c15_c8_0, x0
+	DSB	$15
+	ISB	$15
+	MOVD	R0, sts+0(FP)
+	MOVD	R1, adr+8(FP)
+	MOVD	R2, inf+16(FP)
+	RET
+
 // func read_ipi_sr() uint64: IPI_SR_EL1, bit 0: an IPI is pending here.
 TEXT ·read_ipi_sr(SB),NOSPLIT,$0-8
 	WORD	$0xd53df120		// mrs x0, s3_5_c15_c1_1

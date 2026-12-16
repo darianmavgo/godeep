@@ -88,9 +88,10 @@ var (
 	cntUnknown [maxCPUs]uint32 // exceptions with no source found, still pending
 	cntGone    [maxCPUs]uint32 // exceptions whose source was gone on arrival
 	cntWFI     [maxCPUs][wfiEnds]uint32
-	coreSError [maxCPUs]uint64 // an SError pending when the core's interrupts went on
-	serrorBusy atomic.Bool     // arm64.TakeSError is one core at a time
-	cntSwept   atomic.Uint32   // events the fallback sweep found
+	coreL2C    [maxCPUs][3]uint64 // L2C_ERR_STS, _ADR, _INF then; before coreSError
+	coreSError [maxCPUs]uint64    // an SError pending when the core's interrupts went on
+	serrorBusy atomic.Bool        // arm64.TakeSError is one core at a time
+	cntSwept   atomic.Uint32      // events the fallback sweep found
 	irqWhy     atomic.Pointer[string]
 )
 
@@ -115,6 +116,7 @@ func write_cntv_ctl(ctl uint64)
 func read_cntv_ctl() uint64
 func write_cntp_ctl(ctl uint64)
 func read_isr() uint64
+func l2c_err_clear() (sts, adr, inf uint64)
 func read_ipi_sr() uint64
 func ack_ipi()
 func send_ipi_local(v uint64)
@@ -217,6 +219,8 @@ func irqCoreOn(core int) {
 	if read_isr()&isrSErr != 0 {
 		for !serrorBusy.CompareAndSwap(false, true) {
 		}
+		l2c := &coreL2C[core]
+		l2c[0], l2c[1], l2c[2] = l2c_err_clear()
 		esr := arm64.TakeSError()
 		serrorBusy.Store(false)
 		if read_isr()&isrSErr != 0 {
@@ -476,7 +480,7 @@ func (idleStats) SelfTest(ctx context.Context) (string, error) {
 	out := []string{irqSummary()}
 	for i := range min(n, maxCPUs) {
 		if e := atomic.LoadUint64(&coreSError[i]); e != 0 {
-			out = append(out, fmt.Sprintf("core %d had an SError pending: ESR %#x, still pending after it was taken: %v", i, e&(1<<62-1), e&serrorStill != 0))
+			out = append(out, fmt.Sprintf("core %d had an SError pending: ESR %#x, L2C_ERR_STS/ADR/INF %#x; still pending after it was taken: %v", i, e&(1<<62-1), coreL2C[i], e&serrorStill != 0))
 		}
 	}
 

@@ -149,6 +149,8 @@ const (
 	subSetProperty = 0x04
 	subAnnounce    = 0xc0 // report: a service, on its channel
 	subHIDReport   = 0xc4 // report: a sensor's data
+	subGyroReport  = 0xc1
+	subAccelReport = 0xc2
 	subRetcode     = 0x84
 	subString      = 0x8a
 	subRetPayload  = 0xa0

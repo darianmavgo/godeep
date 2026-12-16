@@ -86,6 +86,8 @@ type AOP struct {
 	rtInfo func() rtkit.Info
 	darts  []mmio.Regs
 	logf   func(string, ...any)
+	// message kinds logged as unknown; run's goroutine only
+	unknown map[[3]int]bool
 
 	mu       sync.Mutex
 	services []Service
@@ -159,7 +161,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		// its tables and buffers go away, since it writes sensor reports
 		// into them on its own.
 		defer dt.Free()
-		a := &AOP{calls: make(chan *call), logf: d.Logf, reports: map[Service]Report{}, changed: make(chan struct{})}
+		a := &AOP{calls: make(chan *call), logf: d.Logf, reports: map[Service]Report{}, unknown: map[[3]int]bool{}, changed: make(chan struct{})}
 		for _, x := range c.DARTs {
 			r := regs(x.Base)
 			if err := dart.Attach(r, x.Stream, dt); err != nil {
@@ -415,7 +417,7 @@ func (a *AOP) message(e *endpoint, channel uint32, m epic) {
 		a.changed = make(chan struct{})
 		a.mu.Unlock()
 		a.logf("service %q: endpoint %#x channel %d", name, e.id, ch)
-	case m.category == catReport && m.subtype == subHIDReport:
+	case m.category == catReport && (m.subtype == subHIDReport || m.subtype == subGyroReport || m.subtype == subAccelReport):
 		a.report(e.id, channel, m.data)
 	case m.category == catReply && (m.subtype == subRetcode || m.subtype == subRetPayload || m.subtype == subString):
 		i := int(m.tag) - 1
@@ -426,6 +428,12 @@ func (a *AOP) message(e *endpoint, channel uint32, m epic) {
 		e.pending[i].reply <- result{code: le.Uint32(m.data), data: m.data[4:]}
 		e.pending[i] = nil
 	default:
+		// once per kind: a sensor sends 50 a second
+		if k := [3]int{int(e.id), int(m.category), int(m.subtype)}; a.unknown[k] {
+			return
+		} else {
+			a.unknown[k] = true
+		}
 		a.note("endpoint %#x channel %d: category %#x subtype %#x, %d bytes", e.id, channel, m.category, m.subtype, len(m.data))
 	}
 }

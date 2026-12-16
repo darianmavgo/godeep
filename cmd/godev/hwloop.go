@@ -28,6 +28,7 @@ const (
 	hwloopPkg      = "godeep/cmd/godev"
 	hwloopUnit     = "godeep-hwloop.service"
 	hwloopLog      = "/mnt/godeepdata/godeep/log.txt"
+	hwloopConsole  = "/mnt/godeepdata/godeep/console.txt"
 	hwloopUnlock   = "omarchy-setup-security-passwordless-login" // Omarchy's own command
 	hwloopMaxBoots = 30                                          // boots before a person must run `hwloop start` again
 	hwloopMaxFails = 3                                           // boots of one device with the same result
@@ -243,7 +244,8 @@ func (l *hwlooper) resume() error {
 		return nil
 	}
 	log, rerr := os.ReadFile(hwloopLog)
-	status, result := gradeHWTest(string(log), l.s.ID, strings.Split(l.s.Tests, ","))
+	console, _ := os.ReadFile(hwloopConsole)
+	status, result := gradeHWTest(wholeLog(string(log), string(console), l.s.ID), l.s.ID, strings.Split(l.s.Tests, ","))
 	if rerr != nil {
 		result += " (" + rerr.Error() + ")"
 	}
@@ -287,10 +289,21 @@ var reHWNumber = regexp.MustCompile(`0x[0-9a-fA-F]+|\d+(\.\d+)?`)
 // or addresses count as the same result.
 func hwloopAlike(s string) string { return reHWNumber.ReplaceAllString(s, "#") }
 
+func hwtestBanner(id string) string { return "UNATTENDED TEST id=" + id + " " }
+
+// wholeLog is the kernel log, after the console's copy if the log has lost
+// its start: it is a 64 KB ring, the console file isn't.
+func wholeLog(log, console, id string) string {
+	if !strings.Contains(log, hwtestBanner(id)) && strings.Contains(console, hwtestBanner(id)) {
+		return console + "\n" + log
+	}
+	return log
+}
+
 // gradeHWTest reads the kernel log a test boot left. Anything but a PASS
 // line for every test asked for is not a pass.
 func gradeHWTest(log, id string, tests []string) (status, result string) {
-	if !strings.Contains(log, "UNATTENDED TEST id="+id+" ") {
+	if !strings.Contains(log, hwtestBanner(id)) {
 		return "NOLOG", "the boot left no log: it never started, or died before the log reached the disk"
 	}
 	byName := map[string]hwreport.Result{}
