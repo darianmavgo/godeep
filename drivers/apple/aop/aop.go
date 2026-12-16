@@ -50,10 +50,6 @@ const (
 	BootTimeout = 5 * time.Second
 	CallTimeout = 2 * time.Second
 
-	// in SRAM: where the boot arguments are and how long
-	bootargsOffset = 0x22c
-	bootargsSize   = 0x230
-
 	maxCalls = 8 // in flight on one endpoint, as Linux
 )
 
@@ -61,9 +57,9 @@ const (
 // own value, as Aurora's newer driver does for this chip: on the M2, 0
 // keeps the firmware from announcing its motion sensors.
 var bootArgs = map[uint32]uint64{
-	fourcc("EC0p"): 0x020000,
-	fourcc("alig"): 64,
-	fourcc("AOPt"): 0,
+	asc.FourCC("EC0p"): 0x020000,
+	asc.FourCC("alig"): 64,
+	asc.FourCC("AOPt"): 0,
 }
 
 // Service is one the firmware announced.
@@ -174,7 +170,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 
 		if asc.CPURunning(cpu) {
 			d.Logf("firmware already running: boot arguments left alone")
-		} else if err := patchSRAM(regs(c.SRAM), c.SRAMSize, d.Logf); err != nil {
+		} else if err := asc.PatchBootArgs(regs(c.SRAM), c.SRAMSize, bootArgs, d.Logf); err != nil {
 			return err
 		}
 
@@ -248,32 +244,6 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		d.Ready(a)
 		return a.run(ctx, in, eps, alloc)
 	}}
-}
-
-// patchSRAM changes the firmware's boot arguments where they lie, writing
-// only the words that differ.
-func patchSRAM(sram mmio.Regs, size uint64, logf func(string, ...any)) error {
-	off, n := uint64(sram.Read32(bootargsOffset)), uint64(sram.Read32(bootargsSize))
-	if n == 0 || n > 0x10000 || off+n > size {
-		return fmt.Errorf("aop: implausible boot arguments: %#x bytes at %#x of %#x", n, off, size)
-	}
-	lo, hi := off&^3, (off+n+3)&^3
-	raw := make([]byte, hi-lo)
-	for i := range len(raw) / 4 {
-		le.PutUint32(raw[4*i:], sram.Read32(lo+uint64(4*i)))
-	}
-	old := slices.Clone(raw)
-	found, err := patchArgs(raw[off-lo:off-lo+n], bootArgs)
-	if err != nil {
-		return err
-	}
-	for i := 0; i < len(raw); i += 4 {
-		if v := le.Uint32(raw[i:]); v != le.Uint32(old[i:]) {
-			sram.Write32(lo+uint64(i), v)
-		}
-	}
-	logf("boot arguments: %#x bytes at %#x, %d of %d keys set", n, off, len(found), len(bootArgs))
-	return nil
 }
 
 func (a *AOP) faults() string {

@@ -5,6 +5,7 @@ import (
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/dcp"
+	"godeep/drivers/apple/pmp"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 )
@@ -21,6 +22,9 @@ func rtkitTrace(cfg any) any {
 		c.Trace = true
 		return c
 	case aop.Config:
+		c.Trace = true
+		return c
+	case pmp.Config:
 		c.Trace = true
 		return c
 	case sio.Config:

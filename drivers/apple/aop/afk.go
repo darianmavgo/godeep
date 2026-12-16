@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"godeep/drivers/apple/asc"
 )
 
 // AFK: the ring-buffer transport under each AOP endpoint. A mailbox message
@@ -191,28 +192,4 @@ func decodeAnnounce(d []byte) (name string, channel uint32, err error) {
 	return string(n), le.Uint32(d[32:]), nil
 }
 
-func fourcc(s string) uint32 { return binary.BigEndian.Uint32([]byte(s)) }
-
-// patchArgs sets values in the firmware's boot arguments: key, length,
-// value, one after another. It reports the keys it found.
-func patchArgs(b []byte, values map[uint32]uint64) (found []uint32, err error) {
-	for i := 0; i < len(b); {
-		if i+8 > len(b) {
-			return found, fmt.Errorf("aop: boot arguments end inside a header at %#x", i)
-		}
-		key, n := le.Uint32(b[i:]), int(le.Uint32(b[i+4:]))
-		i += 8
-		if n < 0 || n > len(b)-i {
-			return found, fmt.Errorf("aop: boot argument %#x is %#x bytes long at %#x of %#x", key, n, i, len(b))
-		}
-		if v, ok := values[key]; ok {
-			var x [8]byte
-			le.PutUint64(x[:], v)
-			clear(b[i : i+n])
-			copy(b[i:i+n], x[:])
-			found = append(found, key)
-		}
-		i += n
-	}
-	return found, nil
-}
+func fourcc(s string) uint32 { return asc.FourCC(s) }

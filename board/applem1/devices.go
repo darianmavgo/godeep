@@ -32,6 +32,7 @@ import (
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
+	"godeep/drivers/apple/pmp"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -268,6 +269,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 					mic.Config, mic.Needs = c, append(mic.Needs, c.ADMAC)
 				}
 				extra = append(extra, mic)
+			}
+		case pmp.Compatible:
+			n.Name = "pmp"
+			if c, err := pmp.ConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
 			}
 		case sio.Compatible, sio.CompatibleBase:
 			n.Name = "sio"

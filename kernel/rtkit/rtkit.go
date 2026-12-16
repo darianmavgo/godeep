@@ -57,7 +57,12 @@ type RTKit struct {
 	syslogOut   func(string)  // SetSyslog: where the firmware's syslog goes
 	syslogLines int
 	epmaps      int // EPMAP pages seen
+	retain      bool
 }
+
+// RetainBuffers keeps the shared buffers when Run ends, for firmware that
+// goes on running and writing to them (the PMP). Call it before Run.
+func (r *RTKit) RetainBuffers() { r.retain = true }
 
 // New prepares an RTKit client. Run must be started before Boot.
 func New(name string, mbox Mailbox, alloc *dma.Allocator, iommu dma.IOMMU) *RTKit {
@@ -70,7 +75,9 @@ func New(name string, mbox Mailbox, alloc *dma.Allocator, iommu dma.IOMMU) *RTKi
 // Run is the mailbox owner loop. It returns when ctx is done or the
 // coprocessor misbehaves (bad version, crash).
 func (r *RTKit) Run(ctx context.Context) error {
-	defer r.freeBuffers()
+	if !r.retain {
+		defer r.freeBuffers()
+	}
 	for {
 		select {
 		case <-ctx.Done():

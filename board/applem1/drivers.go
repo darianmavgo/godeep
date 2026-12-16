@@ -29,6 +29,7 @@ import (
 	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
+	"godeep/drivers/apple/pmp"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -87,6 +88,7 @@ func init() {
 	dev.Register(smc.RTCDriver())
 	dev.Register(aop.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	dev.Register(aop.MicDriver())
+	dev.Register(pmp.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	for _, d := range sio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
 		dev.Register(d)
 	}
