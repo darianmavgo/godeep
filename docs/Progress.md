@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-177 capabilities of 93 drivers and subsystems: 67 confirmed native, 10 seen on Parallels.
+177 capabilities of 93 drivers and subsystems: 69 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -173,7 +173,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | IOMMU for coprocessor buffers (dma.Bus) | 2026-11-26 15:48 | n/a | 2026-12-07 20:24 |  |
-| t8110 DARTs | 2026-12-16 09:05 | n/a |  | ProRes, AVD and the scaler sit behind these; godeep had been writing the older t6000 layout to AVD's and the scaler's, so their earlier ready state proved nothing. Not yet run on the Mac. |
+| t8110 DARTs | 2026-12-16 09:05 | n/a | 2026-12-16 09:05 | Boot 14: the ProRes engine read and wrote memory through one. AVD's and the scaler's now use the same code, but no job has run there. |
 
 ## `drivers/apple/dcp`
 
@@ -273,7 +273,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| ProRes encode and decode | 2026-12-16 09:05 | n/a |  | Written from the Linux driver; job descriptors match its builder byte for byte. Not yet run on the Mac: TestProRes compares the engine with the software decoder. |
+| ProRes encode and decode | 2026-12-16 09:05 | n/a | 2026-12-16 09:05 | Boot 14, TestProRes: 4:2:2 and 4:4:4 decodes within 1 step of the software decoder; encodes 73-80 dB from the source, and both decoders agree on them. Jobs were found by a 4 ms poll because the board passed no interrupt; now wired, not yet run. No interlaced frames, alpha or ProRes RAW; no player uses it yet. |
 
 ## `drivers/apple/sart`
 

@@ -390,6 +390,9 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
 		case media.CompatJPEG, media.CompatJPEGLeg:
 			if c, err := media.ConfigFromFDT(fn, media.KindJPEG); err != nil {
 				n.Config = err

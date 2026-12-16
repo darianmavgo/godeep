@@ -101,8 +101,10 @@ func (c *Codec) SelfTest(ctx context.Context) (string, error) {
 		return note, fmt.Errorf("1080p: %w\n%s", err, note)
 	}
 	note += speed + "\n" + c.Devices()[0]
-	if c.line != nil && c.interrupts.Load() == 0 {
-		return note, errors.New("no interrupt ever arrived\n" + note)
+	// Polling alone would hide a lost interrupt and cap the speed at one
+	// frame per poll.
+	if c.interrupts.Load() == 0 {
+		return note, fmt.Errorf("no interrupt ever arrived (line requested: %v)\n%s", c.line != nil, note)
 	}
 	return note, nil
 }
