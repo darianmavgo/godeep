@@ -284,7 +284,7 @@ func (h *HDMI) SoundTest(ctx context.Context) (string, error) {
 	for tries := 1; ; tries++ {
 		drops := h.disp.dropped()
 		note, err := h.soundTest(ctx)
-		if err == nil || tries == 3 || h.disp.dropped() == drops || ctx.Err() != nil {
+		if err == nil || tries == 3 || h.disp.dropped() == drops && h.up() || ctx.Err() != nil {
 			return note, err
 		}
 		h.logf("hdmi: sound test: %v; the display went away: again", err)
@@ -293,10 +293,7 @@ func (h *HDMI) SoundTest(ctx context.Context) (string, error) {
 
 func (h *HDMI) soundTest(ctx context.Context) (string, error) {
 	for end := time.Now().Add(20 * time.Second); ; {
-		h.mu.Lock()
-		up := h.mode.Width != 0 && h.err == nil
-		h.mu.Unlock()
-		if _, ok := h.soundService(); ok && up {
+		if _, ok := h.soundService(); ok && h.up() {
 			break
 		}
 		if time.Now().After(end) {

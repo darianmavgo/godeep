@@ -7,6 +7,7 @@ import (
 	"image"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/asc"
@@ -164,11 +165,11 @@ type HDMI struct {
 	// Mirroring (mirror.go). watch owns frames, stale and misses.
 	panels chan *screen
 	frames <-chan struct{}
-	stale  bool // the monitor lacks the panel's last frame
-	misses int  // mirror swaps that failed in a row
-	drops  int  // the display's drops when its mode was set
-	linked bool // the port is connected to its PHY; change's
-	lost   bool // the firmware never reported the display: look again when it does
+	stale  bool         // the monitor lacks the panel's last frame
+	misses int          // mirror swaps that failed in a row
+	drops  atomic.Int64 // the display's drops when its mode was set
+	linked bool         // the port is connected to its PHY; change's
+	lost   bool         // the firmware never reported the display: look again when it does
 	// Guarded by mu.
 	panel      *screen
 	mirrored   int
@@ -337,7 +338,7 @@ func (h *HDMI) watch(ctx context.Context) error {
 		// A monitor may take the link down and up again by itself (one does
 		// a few seconds after its first picture) while the cable's line
 		// stays up. The firmware trains the link again, but the mode is gone.
-		if plugged && (h.disp.dropped() != h.drops || h.lost && h.disp.present()) {
+		if plugged && (h.disp.dropped() != int(h.drops.Load()) || h.lost && h.disp.present()) {
 			h.change(ctx, true)
 		}
 		// The converter has just been powered: give it time to raise the line.
@@ -366,6 +367,31 @@ func (h *HDMI) watch(ctx context.Context) error {
 	}
 }
 
+// up says whether the display shows the mode that was set: it hasn't gone
+// away since, even if watch hasn't noticed yet. Swaps to a display that has
+// gone away are never answered.
+func (h *HDMI) up() bool {
+	h.mu.Lock()
+	ok := h.mode.Width != 0 && h.err == nil
+	h.mu.Unlock()
+	return ok && h.disp.present() && h.disp.dropped() == int(h.drops.Load())
+}
+
+// waitUp waits up to d for the display to be up.
+func (h *HDMI) waitUp(ctx context.Context, d time.Duration) bool {
+	for end := time.Now().Add(d); !h.up(); {
+		if time.Now().After(end) {
+			return false
+		}
+		select {
+		case <-time.After(hpdPoll):
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
+}
+
 // refresh brings the monitor up to date with the panel, unless a test is
 // drawing on it: then the next tick tries again.
 func (h *HDMI) refresh(ctx context.Context) {
@@ -375,12 +401,12 @@ func (h *HDMI) refresh(ctx context.Context) {
 		return
 	}
 	defer func() { <-h.busy }()
-	h.mu.Lock()
-	m, bad := h.mode, h.err
-	h.mu.Unlock()
-	if m.Width == 0 || bad != nil {
+	if !h.up() {
 		return
 	}
+	h.mu.Lock()
+	m := h.mode
+	h.mu.Unlock()
 	h.stale = false
 	err := h.mirror(ctx, m)
 	switch {
@@ -425,7 +451,7 @@ func (h *HDMI) change(ctx context.Context, on bool) {
 	}
 	if err := attach(actx); err != nil {
 		if h.lost || !h.linked {
-			h.drops = h.disp.dropped()
+			h.drops.Store(int64(h.disp.dropped()))
 		} // else a drop since the display was reported still counts
 		h.set("display plugged in, not working", err)
 		return
@@ -464,7 +490,7 @@ func (h *HDMI) light(ctx context.Context) error {
 		return fmt.Errorf("%w; %s", err, h.port)
 	}
 	h.logf("hdmi: display reported after %v", time.Since(t0).Round(time.Millisecond))
-	h.drops = h.disp.dropped()
+	h.drops.Store(int64(h.disp.dropped()))
 	h.disp.modesetting(true) // hotplug callbacks in between mean nothing
 	err = h.disp.powerOn(ctx)
 	if err != nil {
@@ -565,22 +591,18 @@ func (h *HDMI) SelfTest(ctx context.Context) (string, error) {
 		if err == nil && tries > 1 {
 			note += fmt.Sprintf("; on try %d: the display had gone away and come back", tries)
 		}
-		if err == nil || again == 0 || tries == 4 {
+		if err == nil || again == 0 && h.up() || tries == 4 {
 			return note, err
 		}
-		h.logf("hdmi: test: %v; the display went away %d times: again", err, again)
-		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
-			h.mu.Lock()
-			up := h.mode.Width != 0 && h.err == nil
-			h.mu.Unlock()
-			if up {
-				break
-			}
-			select {
-			case <-time.After(100 * time.Millisecond):
-			case <-ctx.Done():
-				return "", err
-			}
+		h.mu.Lock()
+		plugged := h.plugged
+		h.mu.Unlock()
+		if !plugged {
+			return "", err
+		}
+		h.logf("hdmi: test: %v; the display went away: again", err)
+		if !h.waitUp(ctx, 10*time.Second) {
+			return "", fmt.Errorf("%w; the display didn't come back", err)
 		}
 	}
 }
