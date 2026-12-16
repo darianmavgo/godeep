@@ -18,6 +18,7 @@ import (
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/avd"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
@@ -371,11 +372,15 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = c
 			}
 			aneDev.hold(root, n) // off until enable ane / godeep.ane
-		case media.CompatAVD, media.CompatAVDLegacy:
-			if c, err := media.ConfigFromFDT(fn, media.KindAVD); err != nil {
+		case avd.Compatible:
+			n.Name = "avd0"
+			if c, err := avd.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
+			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
 			}
 		case media.CompatAVE, media.CompatAVELegacy:
 			if c, err := media.ConfigFromFDT(fn, media.KindAVE); err != nil {

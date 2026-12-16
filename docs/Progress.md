@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-185 capabilities of 94 drivers and subsystems: 84 confirmed native, 10 seen on Parallels.
+186 capabilities of 95 drivers and subsystems: 84 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -161,6 +161,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | headphone jack | 2026-12-15 21:08 | n/a | 2026-12-16 08:45 | Boot 12: TestHeadphones passed, 8186 of 8186 looped samples unchanged on the speakers' clock and I2S cluster. NCO channel 0 runs about 20 times too fast, reason unknown, so it isn't used. Sound and plug detection need a person. |
 | speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
+## `drivers/apple/avd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| H.264 decode | 2026-12-16 15:08 | n/a |  | New driver after Linux's, with the open firmware (MIT) and H.264 parsing in pkg/h264; progressive 4:2:0, 8 and 10 bits. The parser agrees with ffmpeg's header trace on all clips; not tested against the real decoder yet, needs a native boot (selftest TestAVD compares every picture with ffmpeg's). HEVC and VP9 are left. |
+
 ## `drivers/apple/cd321x`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -247,7 +253,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  | Ready only means power and DART came up: the hardware inventory now says untested, not confirmed. The one register map used for AVD, AVE, JPEG and the scaler matches no known hardware and no job has ever run; each needs a real driver. |
+| media engines | 2026-11-29 22:52 | n/a |  | AVD has a real driver now (drivers/apple/avd) and is gone from here. Left: AVE, JPEG and the scaler, whose register map here matches no known hardware and never ran a job; each needs a real driver. |
 
 ## `drivers/apple/nco`
 

@@ -176,6 +176,9 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 		record("/soc/iommu@285810000", StatusConfirmed, "active for ane0")
 		record("/soc/iommu@285820000", StatusConfirmed, "active for ane0")
 	}
+	if readyNames["avd0"] {
+		record("/soc/iommu@287010000", StatusConfirmed, "active for avd0")
+	}
 	if readyNames["prores0"] {
 		record("/soc/iommu@311008000", StatusConfirmed, "active for prores0")
 	}
@@ -409,7 +412,7 @@ func formatDevState(st dev.Status) string {
 // it on: ready says nothing about whether it works.
 func powerOnly(compatible string) bool {
 	switch compatible {
-	case "apple,t6000-avd", "apple,t6000-ave", "apple,t6000-jpeg", "apple,t6000-scaler":
+	case "apple,t6000-ave", "apple,t6000-jpeg", "apple,t6000-scaler":
 		return true
 	}
 	return false

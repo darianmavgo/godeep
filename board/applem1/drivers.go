@@ -17,6 +17,7 @@ import (
 	"godeep/drivers/apple/ans"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
+	"godeep/drivers/apple/avd"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
@@ -125,6 +126,7 @@ func init() {
 		dev.Register(d)
 	}
 	dev.Register(prores.Driver(window))
+	dev.Register(avd.Driver(window))
 	for _, d := range ane.Drivers(window) {
 		dev.Register(d)
 	}

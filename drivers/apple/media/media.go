@@ -1,5 +1,4 @@
 // Package media drives the M1 Pro's hardware video and image accelerators:
-//   - AVD: Apple Video Decoder ("apple,t6000-avd" / "avd,t8103") — H.264/HEVC/VP9
 //   - AVE: Apple Video Encoder ("apple,t6000-ave" / "ave2") — H.264/HEVC
 //   - JPEG: Hardware JPEG codec ("apple,t6000-jpeg" / "jpeg,t6000")
 //   - Scaler: 2D hardware image scaler ("apple,t6000-scaler" / "scaler,t6000")
@@ -26,8 +25,6 @@ import (
 
 // Compatible strings for M1 Pro media accelerators.
 const (
-	CompatAVD       = "apple,t6000-avd"
-	CompatAVDLegacy = "avd,t8103"
 	CompatAVE       = "apple,t6000-ave"
 	CompatAVELegacy = "ave2"
 	CompatJPEG      = "apple,t6000-jpeg"
@@ -62,13 +59,12 @@ const (
 type Kind string
 
 const (
-	KindAVD    Kind = "AVD (video decode)"
 	KindAVE    Kind = "AVE (video encode)"
 	KindJPEG   Kind = "JPEG"
 	KindScaler Kind = "Scaler"
 )
 
-// Codec identifies a hardware video codec for AVD/AVE.
+// Codec identifies a hardware video codec for AVE.
 type Codec uint32
 
 const (
@@ -117,7 +113,7 @@ type Job struct {
 	Param              uint32
 }
 
-// Engine is the published service for one AVD/AVE/JPEG/Scaler block.
+// Engine is the published service for one AVE/JPEG/Scaler block.
 type Engine struct {
 	mu       sync.Mutex
 	kind     Kind
@@ -186,11 +182,6 @@ func (e *Engine) Submit(ctx context.Context, j Job) (int, error) {
 	}
 }
 
-// DecodeVideo submits a hardware video decode job (AVD).
-func (e *Engine) DecodeVideo(ctx context.Context, codec Codec, src, dst *dma.Buffer, srcLen uint32) (int, error) {
-	return e.Submit(ctx, Job{Op: uint32(codec), Src: src, Dst: dst, SrcLen: srcLen, DstLen: uint32(len(dst.Bytes))})
-}
-
 // EncodeVideo submits a hardware video encode job (AVE).
 func (e *Engine) EncodeVideo(ctx context.Context, codec Codec, src, dst *dma.Buffer, w, h uint16, bitrate uint32) (int, error) {
 	return e.Submit(ctx, Job{Op: uint32(codec), Src: src, Dst: dst, SrcLen: uint32(len(src.Bytes)), DstLen: uint32(len(dst.Bytes)), SrcW: w, SrcH: h, Param: bitrate})
@@ -217,13 +208,12 @@ func (e *Engine) Devices() []string {
 	return out
 }
 
-// Drivers returns device drivers for all 4 Apple media engines (AVD, AVE, JPEG, Scaler).
+// Drivers returns device drivers for the Apple media engines without a real driver yet (AVE, JPEG, Scaler).
 func Drivers(regs func(base uint64) mmio.Regs) []dev.Driver {
 	pairs := []struct {
 		compat string
 		kind   Kind
 	}{
-		{CompatAVD, KindAVD}, {CompatAVDLegacy, KindAVD},
 		{CompatAVE, KindAVE}, {CompatAVELegacy, KindAVE},
 		{CompatJPEG, KindJPEG}, {CompatJPEGLeg, KindJPEG},
 		{CompatScaler, KindScaler}, {CompatScalerLeg, KindScaler},
