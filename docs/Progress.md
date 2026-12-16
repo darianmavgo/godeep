@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-169 capabilities of 89 drivers and subsystems: 61 confirmed native, 10 seen on Parallels.
+169 capabilities of 89 drivers and subsystems: 63 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -117,7 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Native boot 2026-12-15 19:40: TestAIC passed, cores 1-9 sleep in WFI. Core 0 has an SError stuck pending (ESR 0xbe000000) that ends every WFI, so WFE paces it. Now L2C_ERR_STS is logged and cleared, as m1n1 does; not tested on the Mac yet. |
+| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a | 2026-12-15 19:45 | TestAIC passed: exceptions on 10 of 10 cores, every core sleeps in WFI, 1 ms sleeps 4.5 µs late (median). Core 0's stuck SError came from a read of the NVMe mailbox at 0x38f408114 before interrupts go on; it is cleared now, the reader is not found yet. |
 | interrupt events (polled every 1 ms) | 2026-11-26 16:28 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/ane`
@@ -136,7 +136,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| accelerometer, gyroscope | 2026-12-15 19:31 | n/a |  | Native boot 2026-12-15 19:40: with the calibration both send 50 reports a second, as message kinds 0xc2 and 0xc1, which the driver ignored. Now accepted; values not checked on the Mac yet. |
+| accelerometer, gyroscope | 2026-12-15 19:31 | n/a | 2026-12-15 19:45 | TestAOP passed: 50 reports a second each, 9.76 m/s² lying still, 0.007 rad/s. |
 | coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
 | coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a | 2026-12-15 19:40 | Light: with its factory calibration it sent 49 reports, all 0 lux; Linux reads 0 lux on the same Mac minutes later. Its response to light is not checked yet. |
 | microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed: 48000 frames in 1 s from three microphones, 0 bad samples, noise about -75 dB. Nobody has listened to a recording yet. |
