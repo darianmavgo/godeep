@@ -1,0 +1,485 @@
+package dcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/drivers/apple/dart"
+	"godeep/drivers/apple/dcp/iomfb"
+	"godeep/drivers/apple/dwc3"
+	"godeep/drivers/apple/gpio"
+	"godeep/drivers/apple/pmgr"
+	"godeep/kernel/dev"
+	"godeep/kernel/dma"
+	"godeep/kernel/fdt"
+	"godeep/kernel/mmio"
+)
+
+// The HDMI port: an external display coprocessor (dcpext0), whose pixels go
+// through a display crossbar and a Type-C PHY fixed in DisplayPort mode into
+// a DisplayPort-to-HDMI converter on the logic board. The converter, the
+// cable's hotplug line and the PHY are godeep's; the link training, the
+// EDID and the modes are the firmware's.
+
+const (
+	CompatibleExt  = "apple,t6000-dcpext"
+	CompatibleHDMI = "godeep,dcpext-hdmi" // the board's name for the one wired to the HDMI port
+
+	smcDevice     = "smc"
+	smcGPIOOutput = 1 << 24 // gpio-macsmc's CMD_OUTPUT
+
+	hpdPoll       = 100 * time.Millisecond
+	hpdSettle     = 500 * time.Millisecond // Linux's debounce
+	attachTimeout = 20 * time.Second
+	testFrames    = 60
+)
+
+// HDMIConfig is the HDMI port's hardware.
+type HDMIConfig struct {
+	FDTConfig
+	PHY       dwc3.DPConfig
+	ATC       uint32 // the PHY's number, as the firmware counts them
+	Crossbar  uint64
+	XBPower   []pmgr.Domain
+	Pipe      uint     // the crossbar input this coprocessor drives
+	PowerKeys []string // the SMC GPIOs that power the port and the converter
+	HPD       gpio.Pin // high: a display is plugged in
+}
+
+// IsHDMI says whether a dcpext node drives an HDMI port.
+func IsHDMI(n *fdt.Node) bool {
+	t := n.Strings("apple,connector-type")
+	return n.Compatible(CompatibleExt) && len(t) > 0 && t[0] == "HDMI-A" && len(n.U32s("hdmi-hpd-gpios")) > 0
+}
+
+// HDMIConfigFromFDT resolves the port from its dcpext node.
+func HDMIConfigFromFDT(n *fdt.Node) (HDMIConfig, error) {
+	var c HDMIConfig
+	base, err := ConfigFromFDT(n, image.Point{})
+	if err != nil {
+		return c, err
+	}
+	c.FDTConfig = base
+	c.External, c.Mode = true, image.Point{}
+	if v := n.U32s("apple,dptx-phy"); len(v) == 1 {
+		c.ATC = v[0]
+	} else {
+		return c, fmt.Errorf("hdmi: %s has no apple,dptx-phy", n.Path)
+	}
+	if v := n.U32s("mux-index"); len(v) == 1 {
+		c.Pipe = uint(v[0])
+	}
+	if c.Pipe > 8 {
+		return c, fmt.Errorf("hdmi: crossbar input %d", c.Pipe)
+	}
+	ref := func(prop, cells, names, name string) (*fdt.Node, error) {
+		rs, err := n.Refs(prop, cells)
+		if err != nil {
+			return nil, err
+		}
+		for i, s := range n.Strings(names) {
+			if s == name && i < len(rs) {
+				return rs[i].Node, nil
+			}
+		}
+		return nil, fmt.Errorf("hdmi: %s has no %s %q", n.Path, prop, name)
+	}
+	phy, err := ref("phys", "#phy-cells", "phy-names", "dp-phy")
+	if err != nil {
+		return c, err
+	}
+	if c.PHY, err = dwc3.DPConfigFromFDT(phy); err != nil {
+		return c, err
+	}
+	xb, err := ref("mux-controls", "#mux-control-cells", "mux-control-names", "dp-xbar")
+	if err != nil {
+		return c, err
+	}
+	if len(xb.Reg()) == 0 {
+		return c, fmt.Errorf("hdmi: %s has no registers", xb.Path)
+	}
+	c.Crossbar = xb.Reg()[0].Base
+	if c.XBPower, err = pmgr.FromFDT(xb); err != nil {
+		return c, err
+	}
+	for _, p := range []string{"hdmi-pwren-gpios", "dp2hdmi-pwren-gpios"} {
+		rs, err := n.Refs(p, "#gpio-cells")
+		if err != nil {
+			return c, err
+		}
+		for _, r := range rs {
+			if !r.Node.Compatible("apple,smc-gpio") || len(r.Args) == 0 {
+				return c, fmt.Errorf("hdmi: %s is on %s, not the SMC", p, r.Node.Path)
+			}
+			c.PowerKeys = append(c.PowerKeys, fmt.Sprintf("gP%02x", r.Args[0]))
+		}
+	}
+	hpd, err := n.Refs("hdmi-hpd-gpios", "#gpio-cells")
+	if err != nil {
+		return c, err
+	}
+	if len(hpd) == 0 {
+		return c, fmt.Errorf("hdmi: %s has no hotplug pin", n.Path)
+	}
+	c.HPD, err = gpio.PinFromRef(hpd[0])
+	return c, err
+}
+
+// HDMI is the port's service. Run owns the hardware; mu guards the rest.
+type HDMI struct {
+	cfg  HDMIConfig
+	disp *display
+	port *dptxPort
+	eps  []*epicEndpoint
+	svc  epicService
+	hpd  func() bool
+	logf func(string, ...any)
+
+	// busy is held (by a send) while the display is attached, detached or
+	// drawn on.
+	busy chan struct{}
+
+	mu      sync.Mutex
+	state   string
+	plugged bool
+	mode    iomfb.Mode
+	err     error
+	settled chan struct{} // closed once the first look at the port is over
+
+	bufs [2]*dma.Buffer // the picture, in mode's size
+	box  [2]image.Rectangle
+	n    int // frames shown
+}
+
+// HDMIDriver drives the HDMI port.
+func HDMIDriver(regs func(base uint64) mmio.Regs64) dev.Driver {
+	return dev.Driver{Compatible: CompatibleHDMI, Run: func(ctx context.Context, d *dev.Device) error {
+		c, ok := d.Config.(HDMIConfig)
+		if !ok {
+			if err, ok := d.Config.(error); ok {
+				return err
+			}
+			return errors.New("hdmi: no configuration from the board")
+		}
+		if d.DMA == nil {
+			return errors.New("hdmi: no DMA allocator")
+		}
+		h := &HDMI{cfg: c, state: "starting", busy: make(chan struct{}, 1), settled: make(chan struct{})}
+
+		// Power: the port and the converter (SMC), then the PHY.
+		v, err := d.Lookup(ctx, smcDevice)
+		if err != nil {
+			return fmt.Errorf("hdmi: the port's power needs the SMC: %w", err)
+		}
+		smc, ok := v.(interface {
+			WriteU32(ctx context.Context, key string, v uint32) error
+		})
+		if !ok {
+			return fmt.Errorf("hdmi: %q is not an SMC (%T)", smcDevice, v)
+		}
+		for _, k := range c.PowerKeys {
+			if err := smc.WriteU32(ctx, k, smcGPIOOutput|1); err != nil {
+				return fmt.Errorf("hdmi: power %s: %w", k, err)
+			}
+		}
+		for _, p := range append(append([]pmgr.Domain(nil), c.PHY.Power...), c.XBPower...) {
+			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+				return fmt.Errorf("hdmi: power domain %s: %w", p.Name, err)
+			}
+		}
+		pin := gpio.Block{R: regs(c.HPD.Block)}
+		pin.Input(c.HPD.Pin)
+		h.hpd = func() bool { return pin.Get(c.HPD.Pin) != (c.HPD.Flags&1 != 0) }
+
+		// The way out before the coprocessor, as Linux does.
+		phy := dwc3.NewDPPHY(c.PHY, func(b uint64) mmio.Regs { return regs(b) })
+		crossbarSelect(regs(c.Crossbar), c.Pipe)
+		if err := phy.On(); err != nil {
+			return fmt.Errorf("hdmi: %w", err)
+		}
+		d.Logf("PHY in DisplayPort mode, crossbar on display pipe %d", c.Pipe)
+
+		disp, release, err := boot(ctx, d, c.FDTConfig, regs, "dcpext0")
+		if err != nil {
+			return err
+		}
+		defer release()
+		h.disp, h.logf = disp, disp.logf
+		h.port = newDPTXPort(h.logf, phy.SetRate)
+		for _, id := range []uint8{EPSystem, EPDPAVServ, EPDisp0, EPDPTX} {
+			var answer func(epicService, uint32, []byte) []byte
+			if id == EPDPTX {
+				answer = h.apcall
+			}
+			e, err := startEPIC(ctx, d.Proc, disp.rk, disp.alloc, id, h.logf, answer)
+			if err != nil {
+				return fmt.Errorf("hdmi: %w", err)
+			}
+			h.eps = append(h.eps, e)
+		}
+		sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		h.svc, err = h.dptx().Service(sctx, dptxClass, 0)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("hdmi: %w", err)
+		}
+		if err := disp.Up(ctx); err != nil {
+			return fmt.Errorf("hdmi: %w", err)
+		}
+		h.set("no display plugged in", nil)
+		d.Ready(h)
+		return h.watch(ctx)
+	}}
+}
+
+func (h *HDMI) dptx() *epicEndpoint { return h.eps[len(h.eps)-1] }
+
+// apcall answers the firmware's calls on the DisplayPort ports. Only the
+// first port is wired to anything.
+func (h *HDMI) apcall(s epicService, call uint32, req []byte) []byte {
+	if s.Unit != 0 {
+		h.logf("dptx: call %d for port %d, which has no PHY", call, s.Unit)
+		return nil
+	}
+	return h.port.answer(call, req)
+}
+
+func (h *HDMI) set(state string, err error) {
+	h.mu.Lock()
+	h.state, h.err = state, err
+	h.mu.Unlock()
+	if err != nil {
+		h.logf("hdmi: %s: %v", state, err)
+	} else {
+		h.logf("hdmi: %s", state)
+	}
+}
+
+// watch follows the hotplug line. A level counts once it has held for
+// hpdSettle: the converter also pulses the line to ask for service.
+func (h *HDMI) watch(ctx context.Context) error {
+	t := time.NewTicker(hpdPoll)
+	defer t.Stop()
+	last, plugged, first, start := h.hpd(), false, true, time.Now()
+	since := start
+	for {
+		if on := h.hpd(); on != last {
+			last, since = on, time.Now()
+		} else if time.Since(since) >= hpdSettle {
+			if on != plugged {
+				plugged = on
+				h.mu.Lock()
+				h.plugged = on
+				h.mu.Unlock()
+				h.change(ctx, on)
+			}
+		}
+		// The converter has just been powered: give it time to raise the line.
+		if first && (plugged || time.Since(start) > 5*time.Second) {
+			first = false
+			close(h.settled)
+		}
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+func (h *HDMI) change(ctx context.Context, on bool) {
+	select {
+	case h.busy <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-h.busy }()
+	if !on {
+		h.mu.Lock()
+		h.mode = iomfb.Mode{}
+		h.mu.Unlock()
+		_, err := h.dptx().Call(ctx, h.svc, 0, 7, nil, 16) // release the display
+		h.set("display unplugged", err)
+		return
+	}
+	actx, cancel := context.WithTimeout(ctx, attachTimeout)
+	defer cancel()
+	if err := h.attach(actx); err != nil {
+		h.set("display plugged in, not working", err)
+		return
+	}
+	h.mu.Lock()
+	m := h.mode
+	h.mu.Unlock()
+	h.set("showing "+m.String(), nil)
+}
+
+// attach trains the link, sets the display's best mode and shows a picture.
+func (h *HDMI) attach(ctx context.Context) error {
+	t0 := time.Now()
+	h.set("display plugged in, training the link", nil)
+	if err := dptxConnect(ctx, h.dptx(), h.svc, h.cfg.ATC, 0); err != nil {
+		return err
+	}
+	select {
+	case <-h.port.linked:
+		h.logf("hdmi: %s after %v", h.port, time.Since(t0).Round(time.Millisecond))
+	case <-time.After(time.Second):
+		h.logf("hdmi: no link yet; the converter raises it itself")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := h.disp.waitDisplay(ctx); err != nil {
+		return fmt.Errorf("%w; %s", err, h.port)
+	}
+	h.logf("hdmi: display reported after %v", time.Since(t0).Round(time.Millisecond))
+	h.disp.modesetting(true) // hotplug callbacks in between mean nothing
+	err := h.disp.powerOn(ctx)
+	if err != nil {
+		h.disp.modesetting(false)
+		return fmt.Errorf("power on: %w", err)
+	}
+	m, err := h.disp.SetMode(ctx, 0)
+	h.disp.modesetting(false)
+	if err != nil {
+		return fmt.Errorf("mode %s: %w", m, err)
+	}
+	if err := h.card(ctx, m); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.mode = m
+	h.mu.Unlock()
+	_, err = h.frame(ctx, m)
+	return err
+}
+
+// card draws the test picture into two buffers of the mode's size.
+func (h *HDMI) card(ctx context.Context, m iomfb.Mode) error {
+	if m.Width < 64 || m.Height < 64 || m.Width > 7680 || m.Height > 4320 {
+		return fmt.Errorf("mode %s: implausible size", m)
+	}
+	// The display pipe reads memory through its own DART.
+	if err := h.disp.conn.Do(ctx, func(context.Context) error { return h.disp.attachDisplayDART() }); err != nil {
+		return err
+	}
+	size := stride(m) * m.Height
+	for i, b := range h.bufs {
+		if b != nil && b.Size() >= size {
+			continue
+		}
+		nb, err := h.disp.alloc.Alloc(size, dart.PageSize)
+		if err != nil {
+			return fmt.Errorf("picture of %d MB: %w", size>>20, err)
+		}
+		if b != nil {
+			b.Free()
+		}
+		h.bufs[i] = nb
+	}
+	for i, b := range h.bufs {
+		testCard(b.Bytes, m.Width, m.Height, stride(m))
+		h.box[i] = image.Rectangle{}
+	}
+	return nil
+}
+
+// stride is a row's bytes: 4 per pixel, rounded up to the 64 the display
+// pipe reads at a time.
+func stride(m iomfb.Mode) int { return (4*m.Width + 63) &^ 63 }
+
+// frame moves the card's box one step and shows the result.
+func (h *HDMI) frame(ctx context.Context, m iomfb.Mode) (time.Duration, error) {
+	i := h.n % 2
+	b, s := h.bufs[i], stride(m)
+	cardRows(b.Bytes, m.Width, m.Height, s, h.box[i])
+	h.box[i] = boxAt(h.n, m.Width, m.Height)
+	fill(b.Bytes, s, h.box[i], 0xffffffff)
+	h.n++
+	r := image.Rect(0, 0, m.Width, m.Height)
+	return h.disp.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+		ID: uint32(1 + i), IOVA: b.Bus, Format: iomfb.FormatBGRA, Width: m.Width, Height: m.Height, Stride: s,
+		Src: r, Dst: r, Opaque: true,
+	}}})
+}
+
+// Devices is the port in lsdev.
+func (h *HDMI) Devices() []string {
+	h.mu.Lock()
+	out := []string{"HDMI: " + h.state}
+	if h.err != nil {
+		out = append(out, "error: "+h.err.Error())
+	}
+	h.mu.Unlock()
+	out = append(out, h.port.String())
+	for _, e := range h.eps {
+		out = append(out, fmt.Sprintf("endpoint %#x: %s", e.id, strings.Join(e.Services(), " ")))
+	}
+	out = append(out, h.disp.lines()...)
+	if f := dart.Fault(h.disp.dcpDART); f != "" {
+		out = append(out, "DART fault: "+f)
+	}
+	if b := h.disp.cfg.Display.Base; b != 0 {
+		if f := dart.Fault(h.disp.regs(b)); f != "" {
+			out = append(out, "display DART fault: "+f)
+		}
+	}
+	return out
+}
+
+// SelfTest (selftest TestHDMI): a display is plugged in, the link is
+// trained, its best mode is set, and frames complete at the mode's rate.
+// That the picture is right takes a person.
+func (h *HDMI) SelfTest(ctx context.Context) (string, error) {
+	for _, wait := range []func() bool{
+		func() bool { // the port has been looked at
+			select {
+			case <-h.settled:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		},
+		func() bool {
+			select {
+			case h.busy <- struct{}{}:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		},
+	} {
+		if !wait() {
+			return "", fmt.Errorf("still busy: %s", strings.Join(h.Devices(), "; "))
+		}
+	}
+	defer func() { <-h.busy }()
+	h.mu.Lock()
+	plugged, m, err := h.plugged, h.mode, h.err
+	h.mu.Unlock()
+	switch {
+	case !plugged:
+		return "", errors.New("no display on the HDMI port (the hotplug line is low)")
+	case err != nil:
+		return "", fmt.Errorf("%w (%s)", err, strings.Join(h.Devices(), "; "))
+	case m.Width == 0:
+		return "", fmt.Errorf("no mode set (%s)", strings.Join(h.Devices(), "; "))
+	}
+	t0 := time.Now()
+	for i := range testFrames {
+		if _, err := h.frame(ctx, m); err != nil {
+			return "", fmt.Errorf("frame %d: %w (%s)", i, err, strings.Join(h.Devices(), "; "))
+		}
+	}
+	hz := testFrames / time.Since(t0).Seconds()
+	note := fmt.Sprintf("%s; %s; %d frames at %.1f Hz", m, h.port, testFrames, hz)
+	if m.Hz > 0 && (hz > 1.1*m.Hz || hz < 0.4*m.Hz) { // one in two refreshes at worst
+		return "", fmt.Errorf("frames don't follow the display's refresh: %s", note)
+	}
+	return note, nil
+}

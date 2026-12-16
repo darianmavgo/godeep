@@ -434,6 +434,20 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				n.Config = c
 			}
 			dcpDev.hold(root, n) // off until enable dcp / godeep.dcp
+		case dcp.CompatibleExt:
+			// Two external display coprocessors: one for the HDMI port, one
+			// for DisplayPort on the USB-C ports (no driver).
+			if !dcp.IsHDMI(fn) {
+				continue
+			}
+			n.Name, n.Compatible = "hdmi0", dcp.CompatibleHDMI
+			if c, err := dcp.HDMIConfigFromFDT(fn); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+			n.Needs = append(n.Needs, pcie.SMCDevice) // its power switches
+			hdmiDev.hold(root, n)
 		case fpwm.Compatible:
 			n.Name = "kbdlight"
 			n.Config = fpwmConfig(fn)

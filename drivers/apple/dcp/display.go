@@ -61,8 +61,11 @@ type display struct {
 	lastSwap  uint32
 	events    []string // the last few notable callbacks
 	swapDone  chan uint32
-	blSet     int    // brightness godeep asked for, in nits (0: never)
-	blDAC     uint32 // its backlight value, waiting for the next swap (0: none)
+	modeset   bool          // ignore hotplug callbacks: a mode set is under way (Linux's during_modeset)
+	connected bool          // an external display's hotplug state
+	changed   chan struct{} // closed and replaced when modes or connected change
+	blSet     int           // brightness godeep asked for, in nits (0: never)
+	blDAC     uint32        // its backlight value, waiting for the next swap (0: none)
 }
 
 const (
@@ -76,7 +79,7 @@ func newDisplay(cfg FDTConfig, d *dev.Device, logf func(string, ...any), rk *rtk
 	return &display{cfg: cfg, d: d, logf: logf, rk: rk, raw: raw, alloc: alloc, regs: regs,
 		dcpTables: dt, dcpDART: dartRegs, mmioNext: next,
 		blocks: map[int]uint64{}, mem: map[uint32]*dma.Buffer{}, nextMem: 1,
-		state: "IOMFB not started (shell: dcp up)", swapDone: make(chan uint32, 16)}
+		state: "IOMFB not started (shell: dcp up)", swapDone: make(chan uint32, 16), changed: make(chan struct{})}
 }
 
 func (x *display) setState(f string, a ...any) {
@@ -225,6 +228,9 @@ func (x *display) up(ctx context.Context) error {
 		x.mu.Lock()
 		x.mainDisp = main
 		x.mu.Unlock()
+		if x.cfg.External {
+			return nil // powered on once a display is attached (powerOn)
+		}
 		// Power on (Linux iomfb_poweron): display device 0 for the main
 		// display, then set_power_state(1).
 		handle := uint32(0)
@@ -241,11 +247,65 @@ func (x *display) up(ctx context.Context) error {
 		x.setState("bring-up failed: %v", err)
 		return err
 	}
+	if x.cfg.External {
+		x.setState("ready in %v, no display yet", time.Since(t0).Round(time.Millisecond))
+		return nil
+	}
 	x.mu.Lock()
 	n := len(x.modes)
 	x.mu.Unlock()
 	x.setState("ready in %v: main display, powered on, %d modes; the screen is still iBoot's framebuffer", time.Since(t0).Round(time.Millisecond), n)
 	return nil
+}
+
+// powerOn turns an external display's pipe on (Linux's iomfb_poweron with
+// main_display false: adaptive sync off first).
+func (x *display) powerOn(ctx context.Context) error {
+	return x.conn.Do(ctx, func(ctx context.Context) error {
+		for _, s := range []struct {
+			m  iomfb.Method
+			in []byte
+		}{
+			{iomfb.SetDisplayDevice, iomfb.U32(2)},
+			{iomfb.SetParameter, iomfb.ParameterReq(iomfb.ParamAdaptiveSync, 3)},
+			{iomfb.SetPowerState, iomfb.PowerStateReq(true)},
+		} {
+			if _, err := x.conn.Call(ctx, s.m, s.in); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// waitDisplay waits for the firmware to report an external display and its
+// modes.
+func (x *display) waitDisplay(ctx context.Context) error {
+	for {
+		x.mu.Lock()
+		ok, n, changed := x.connected, len(x.modes), x.changed
+		x.mu.Unlock()
+		if ok && n > 0 {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return fmt.Errorf("the firmware reports connected=%v with %d modes: %w", ok, n, ctx.Err())
+		}
+	}
+}
+
+func (x *display) modesetting(on bool) {
+	x.mu.Lock()
+	x.modeset = on
+	x.mu.Unlock()
+}
+
+// signal wakes waitDisplay; x.mu is held.
+func (x *display) signal() {
+	close(x.changed)
+	x.changed = make(chan struct{})
 }
 
 func le32(b []byte) uint32 {
@@ -390,6 +450,7 @@ func (x *display) handlers() {
 			}
 			x.mu.Lock()
 			x.modes = ms
+			x.signal()
 			x.mu.Unlock()
 			for _, m := range ms {
 				x.logf("iomfb: mode %s", m)
@@ -477,7 +538,17 @@ func (x *display) handlers() {
 	})
 	c.Handle(576, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) {
 		if len(in) >= 8 {
-			x.event("hotplug: connected %d", le32(in))
+			on := le32(in) != 0
+			x.event("hotplug: connected %v", on)
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			if x.modeset {
+				return
+			}
+			if x.connected = on; !on && x.cfg.External {
+				x.modes = nil
+			}
+			x.signal()
 		}
 	})
 	c.Handle(589, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) { // swap_complete

@@ -29,6 +29,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/drivers/apple/afk"
 	"godeep/drivers/apple/asc"
 	"godeep/drivers/apple/dart"
 	"godeep/kernel/dev"
@@ -110,7 +111,7 @@ type endpoint struct {
 	id      uint8
 	send    func(context.Context, uint64) error
 	buf     *dma.Buffer
-	rx, tx  ring
+	rx, tx  afk.Ring
 	haveRX  bool
 	haveTX  bool
 	started bool
@@ -233,7 +234,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 					}
 				}
 			})
-			if err := send(bctx, message(opInit, 0)); err != nil {
+			if err := send(bctx, afk.Message(afk.OpInit, 0)); err != nil {
 				return fmt.Errorf("aop: endpoint %#x: %w", id, err)
 			}
 		}
@@ -306,47 +307,47 @@ func (e *endpoint) fail(err error) {
 }
 
 func (a *AOP) handle(ctx context.Context, e *endpoint, v uint64, alloc *dma.Allocator) error {
-	switch op := opcode(v); op {
-	case opInit:
-		return e.send(ctx, message(opInitAck, 0))
-	case opGetBuf:
+	switch op := afk.Opcode(v); op {
+	case afk.OpInit:
+		return e.send(ctx, afk.Message(afk.OpInitAck, 0))
+	case afk.OpGetBuf:
 		if e.buf != nil {
 			return errors.New("a second buffer request")
 		}
-		b, err := alloc.Alloc(bufSize(v), dart.PageSize)
+		b, err := alloc.Alloc(afk.BufSize(v), dart.PageSize)
 		if err != nil {
 			return err
 		}
 		clear(b.Bytes)
 		e.buf = b
-		return e.send(ctx, message(opGetBufAck, b.Bus))
-	case opInitTX, opInitRX:
+		return e.send(ctx, afk.Message(afk.OpGetBufAck, b.Bus))
+	case afk.OpInitTX, afk.OpInitRX:
 		if e.buf == nil {
 			return errors.New("ring before its buffer")
 		}
-		off, total := ringPlace(v)
+		off, total := afk.RingPlace(v)
 		if off+4 > len(e.buf.Bytes) {
 			return fmt.Errorf("ring at %#x of %#x", off, len(e.buf.Bytes))
 		}
-		r, err := newRing(off, total, int(e.buf.Load32(off)), len(e.buf.Bytes))
+		r, err := afk.NewRing(off, total, int(e.buf.Load32(off)), len(e.buf.Bytes))
 		if err != nil {
 			return err
 		}
-		if op == opInitTX {
+		if op == afk.OpInitTX {
 			e.tx, e.haveTX = r, true
 		} else {
 			e.rx, e.haveRX = r, true
 		}
 		if e.haveTX && e.haveRX && !e.started {
 			e.started = true
-			return e.send(ctx, message(opStart, 0))
+			return e.send(ctx, afk.Message(afk.OpStart, 0))
 		}
-	case opRecv:
+	case afk.OpRecv:
 		if !e.haveRX {
 			return errors.New("data before its ring")
 		}
 		return a.receive(e)
-	case opStartAck, opInitUnknown, opShutdownAck:
+	case afk.OpStartAck, afk.OpInitUnknown, afk.OpShutdownAck:
 	default:
 		a.note("endpoint %#x: unknown message %#016x", e.id, v)
 	}
@@ -355,20 +356,20 @@ func (a *AOP) handle(ctx context.Context, e *endpoint, v uint64, alloc *dma.Allo
 
 // receive empties e's receive ring.
 func (a *AOP) receive(e *endpoint) error {
-	data := e.buf.Bytes[e.rx.data() : e.rx.data()+e.rx.size]
-	rptr := int(e.buf.Load32(e.rx.rptr()))
-	for rptr != int(e.buf.Load32(e.rx.wptr())) {
-		f, next, err := e.rx.next(data, rptr)
+	data := e.buf.Bytes[e.rx.Data() : e.rx.Data()+e.rx.Size]
+	rptr := int(e.buf.Load32(e.rx.RPtr()))
+	for rptr != int(e.buf.Load32(e.rx.WPtr())) {
+		f, next, err := e.rx.Next(data, rptr)
 		if err != nil {
 			return err
 		}
 		rptr = next
-		e.buf.Store32(e.rx.rptr(), uint32(rptr))
-		m, err := decodeEPIC(f.body)
+		e.buf.Store32(e.rx.RPtr(), uint32(rptr))
+		m, err := decodeEPIC(f.Body)
 		if err != nil {
 			return err
 		}
-		a.message(e, f.channel, m)
+		a.message(e, f.Channel, m)
 	}
 	return nil
 }
@@ -433,15 +434,15 @@ func (e *endpoint) call(ctx context.Context, c *call) error {
 		return fmt.Errorf("aop: %d calls in flight on endpoint %#x", maxCalls, e.id)
 	}
 	m := epic{seq: e.seq, category: catNotify, subtype: c.subtype, tag: uint16(tag + 1), data: c.data}
-	data := e.buf.Bytes[e.tx.data() : e.tx.data()+e.tx.size]
-	w, err := e.tx.put(data, int(e.buf.Load32(e.tx.rptr())), int(e.buf.Load32(e.tx.wptr())), frame{channel: c.svc.Channel, body: m.encode()})
+	data := e.buf.Bytes[e.tx.Data() : e.tx.Data()+e.tx.Size]
+	w, err := e.tx.Put(data, int(e.buf.Load32(e.tx.RPtr())), int(e.buf.Load32(e.tx.WPtr())), afk.Frame{Channel: c.svc.Channel, Body: m.encode()})
 	if err != nil {
 		return err
 	}
-	e.buf.Store32(e.tx.wptr(), uint32(w))
+	e.buf.Store32(e.tx.WPtr(), uint32(w))
 	e.seq++
 	e.pending[tag] = c
-	if err := e.send(ctx, message(opSend, uint64(w))); err != nil {
+	if err := e.send(ctx, afk.Message(afk.OpSend, uint64(w))); err != nil {
 		e.pending[tag] = nil
 		return err
 	}

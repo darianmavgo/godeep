@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-177 capabilities of 93 drivers and subsystems: 72 confirmed native, 10 seen on Parallels.
+179 capabilities of 93 drivers and subsystems: 72 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -179,6 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| HDMI port (external display) | 2026-12-16 10:45 | n/a |  | Built, not tested against the real port yet; TestHDMI boots next. dcpext0 as hdmi0: crossbar, Type-C PHY in DisplayPort mode, AFK/EPIC endpoints, DPTX link calls, hotplug, best mode, moving test picture. The picture needs a person. |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
@@ -197,6 +198,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Type-C PHY DisplayPort mode | 2026-12-16 10:45 | n/a |  | Built for the HDMI port's PHY, not tested on it yet. Lane register results equal Linux's sequence at 1620, 5400 and 8100 MHz (host test). |
 | USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Boot 12: Windows' inbox NCM driver attached, but the link-up notification never left. Endpoint setup now follows Linux; boot 13 didn't exercise it, because the PC never reset the bus, and it ignored a Linux gadget on the same cable right after. Needs the PC awake and replugged. |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |

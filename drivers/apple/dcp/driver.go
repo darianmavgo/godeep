@@ -48,6 +48,7 @@ type FDTConfig struct {
 	Display     DARTUse       // the display pipe's DART (display-subsystem): where swap surfaces live
 	PIODMA      DARTUse       // the piodma child's DART stream
 	Boot        BootFB        // iBoot's whole-panel framebuffer (m1n1's simplefb sits NotchHeight rows into it)
+	External    bool          // dcpext: no built-in panel; the display comes and goes
 	IOMFB       bool          // bring IOMFB up at boot (default; godeep.noiomfb: only by shell dcp up)
 }
 
@@ -136,71 +137,12 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if d.DMA == nil {
 			return errors.New("dcp: no DMA allocator")
 		}
-		for _, p := range c.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
-				return fmt.Errorf("dcp: power domain %s: %w", p.Name, err)
-			}
-		}
-
-		alloc := d.DMA
-		raw := d.DMA
-		var dartRegs mmio.Regs
-		var tables *dart.Tables
-		if c.DART != 0 {
-			if len(c.Fixed) == 0 {
-				return errors.New("dcp: no fixed memory-region mappings in device tree (bootloader did not record DCP regions)")
-			}
-			dartRegs = regs(c.DART)
-			base, size := alloc.Region()
-			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), DefaultDARTBus)
-			if err != nil {
-				return fmt.Errorf("dcp: dart build: %w", err)
-			}
-			defer dt.Free()
-			tables = dt
-			// Without these the running firmware loses its code and data
-			// and the screen its framebuffer the moment the DART switches.
-			if err := dt.MapRegions(c.Fixed); err != nil {
-				return fmt.Errorf("dcp: %w", err)
-			}
-			// iBoot locks this DART: then iBoot's own L1 table takes ours.
-			mem := func(pa uint64) mmio.Regs { return regs(pa) }
-			if err := dart.AttachAny(dartRegs, mem, c.DARTStream, dt); err != nil {
-				return fmt.Errorf("dcp: dart attach: %w", err)
-			}
-			alloc = alloc.Translated(DefaultDARTBus)
-		}
-
-		mb := asc.New(regs(c.Mailbox))
-		if c.Trace {
-			mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
-		}
-		line := asc.RecvLine(d.Bridge, c.MailboxIRQs, "dcp mailbox")
-		d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
-		// The DART maps godeep's whole DMA window at DefaultDARTBus, so a
-		// buffer's device address is its bus address: the IOReport and
-		// syslog buffers the firmware asks for at boot (Linux's trace:
-		// endpoint 4 wants 4 pages, endpoint 2 wants 3).
-		rk := rtkit.New("dcp", mb, alloc, dma.Bus{})
-		logf := d.LogQueue()
-		rk.SetSyslog(func(l string) { logf("fw: %s", l) })
-		d.Proc.Go(func(ctx context.Context) {
-			if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
-				d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
-			}
-		})
-		asc.StartCPU(regs(c.CPU))
-
-		bctx, cancel := context.WithTimeout(ctx, BootTimeout)
-		err := rk.Wake(bctx)
+		disp, release, err := boot(ctx, d, c, regs, "dcp")
 		if err != nil {
-			cancel()
-			return fmt.Errorf("dcp: firmware: %w (%s)", err, mb.Diag())
+			return err
 		}
-		cancel()
-		disp := newDisplay(c, d, logf, rk, raw, alloc, regs, tables, dartRegs)
-		st := &Status{rk: rk, dart: dartRegs, disp: disp}
-		disp.status = st
+		defer release()
+		st := disp.status
 		st.pending.Store(c.IOMFB)
 		d.Ready(st)
 		if c.IOMFB { // at boot unless godeep.noiomfb
@@ -212,4 +154,83 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		<-ctx.Done()
 		return nil
 	}}
+}
+
+// boot powers a display coprocessor, gives it godeep's DART tables and
+// starts its firmware. release frees the tables, once nothing uses them.
+func boot(ctx context.Context, d *dev.Device, c FDTConfig, regs func(base uint64) mmio.Regs64, name string) (disp *display, release func(), err error) {
+	for _, p := range c.Power {
+		if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+			return nil, nil, fmt.Errorf("dcp: power domain %s: %w", p.Name, err)
+		}
+	}
+
+	alloc := d.DMA
+	raw := d.DMA
+	var dartRegs mmio.Regs
+	var tables *dart.Tables
+	free := func() {
+		if tables != nil {
+			tables.Free()
+		}
+	}
+	defer func() {
+		if err != nil {
+			free()
+		}
+	}()
+	if c.DART != 0 {
+		if len(c.Fixed) == 0 {
+			return nil, nil, errors.New("dcp: no fixed memory-region mappings in device tree (bootloader did not record DCP regions)")
+		}
+		dartRegs = regs(c.DART)
+		base, size := alloc.Region()
+		dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), DefaultDARTBus)
+		if err != nil {
+			return nil, nil, fmt.Errorf("dcp: dart build: %w", err)
+		}
+		tables = dt
+		// Without these the running firmware loses its code and data
+		// and the screen its framebuffer the moment the DART switches.
+		if err := dt.MapRegions(c.Fixed); err != nil {
+			return nil, nil, fmt.Errorf("dcp: %w", err)
+		}
+		// iBoot locks this DART: then iBoot's own L1 table takes ours.
+		mem := func(pa uint64) mmio.Regs { return regs(pa) }
+		if err := dart.AttachAny(dartRegs, mem, c.DARTStream, dt); err != nil {
+			return nil, nil, fmt.Errorf("dcp: dart attach: %w", err)
+		}
+		alloc = alloc.Translated(DefaultDARTBus)
+	}
+
+	mb := asc.New(regs(c.Mailbox))
+	if c.Trace {
+		mb.SetTrace(func(l string) { d.Logf("mbox %s", l) })
+	}
+	line := asc.RecvLine(d.Bridge, c.MailboxIRQs, name+" mailbox")
+	d.Proc.Go(func(ctx context.Context) { mb.Run(ctx, line) })
+	// The DART maps godeep's whole DMA window at DefaultDARTBus, so a
+	// buffer's device address is its bus address: the IOReport and
+	// syslog buffers the firmware asks for at boot (Linux's trace:
+	// endpoint 4 wants 4 pages, endpoint 2 wants 3).
+	rk := rtkit.New(name, mb, alloc, dma.Bus{})
+	logf := d.LogQueue()
+	rk.SetSyslog(func(l string) { logf("fw: %s", l) })
+	d.Proc.Go(func(ctx context.Context) {
+		if err := rk.Run(ctx); err != nil && ctx.Err() == nil {
+			d.Proc.Fail(fmt.Errorf("rtkit: %w (%s)", err, mb.Diag()))
+		}
+	})
+	asc.StartCPU(regs(c.CPU))
+
+	bctx, cancel := context.WithTimeout(ctx, BootTimeout)
+	err = rk.Wake(bctx)
+	if err != nil {
+		cancel()
+		return nil, nil, fmt.Errorf("dcp: firmware: %w (%s)", err, mb.Diag())
+	}
+	cancel()
+	disp = newDisplay(c, d, logf, rk, raw, alloc, regs, tables, dartRegs)
+	disp.status = &Status{rk: rk, dart: dartRegs, disp: disp}
+	return disp, free, nil
 }

@@ -136,6 +136,7 @@ func init() {
 	for _, d := range dcp.Drivers(win64) {
 		dev.Register(d)
 	}
+	dev.Register(dcp.HDMIDriver(win64))
 	// Internal PCIe (Asahi's pcie-apple.c): Wi-Fi/BT on port 0, the SD card
 	// reader (GL9755, SDHCI) on port 1.
 	dev.Register(pcie.Driver(window))

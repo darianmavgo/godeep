@@ -36,6 +36,9 @@ func rtkitTrace(cfg any) any {
 	case dcp.FDTConfig:
 		c.Trace = true
 		return c
+	case dcp.HDMIConfig:
+		c.Trace = true
+		return c
 	}
 	return cfg
 }

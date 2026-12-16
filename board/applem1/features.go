@@ -29,6 +29,7 @@ import (
 //	           interrupts: preemptibleloops + godeep.Retake from idle
 //	agx   on   the GPU as gpu0 (12-07: handoff + RTKit up on the Mac)
 //	dcp   on   the Display Coprocessor as dcp0
+//	hdmi  on   the HDMI port as hdmi0 (its own display coprocessor)
 //	pcie  on   the internal PCIe root complex (Wi-Fi, BT, SD reader)
 //	acio  on   USB4/Thunderbolt host routers (acio0..2): bound, but each
 //	           powered only while its port has a USB4/Thunderbolt partner
@@ -57,11 +58,12 @@ var (
 	deferredMu sync.Mutex
 	agxDev     = &deferred{name: "agx", help: "start the GPU driver as gpu0 (UAT, firmware boot, compute/render; lsdev gpu0)", onBoot: "godeep.agx", defaultOn: true}
 	dcpDev     = &deferred{name: "dcp", help: "start the Apple Display Coprocessor as dcp0 (RTKit/DART display backend; lsdev dcp0)", onBoot: "godeep.dcp", defaultOn: true}
+	hdmiDev    = &deferred{name: "hdmi", help: "start the HDMI port as hdmi0 (external display coprocessor, test picture; lsdev hdmi0)", onBoot: "godeep.hdmi", defaultOn: true}
 	pcieDev    = &deferred{name: "pcie", help: "start the internal PCIe root complex as pcie0 (Wi-Fi, Bluetooth, SD reader; lsdev pcie0)", onBoot: "godeep.pcie", safe: true, defaultOn: true} // Wi-Fi
 	acioDev    = &deferred{name: "acio", help: "bind the USB4/Thunderbolt host routers as acio0..2 (powered only while a USB4/Thunderbolt cable is in; lsdev acio0)", onBoot: "godeep.acio", defaultOn: true}
 	ispDev     = &deferred{name: "isp", help: "start the FaceTime HD camera as isp0 (firmware, command processor, NV12 capture; hw demo camera)", onBoot: "godeep.isp", defaultOn: true}
 	aneDev     = &deferred{name: "ane", help: "start Apple Neural Engine as ane0 (task manager at engine+0x20000; lsdev ane0)", onBoot: "godeep.ane", defaultOn: true}
-	deferreds  = []*deferred{agxDev, dcpDev, pcieDev, acioDev, ispDev, aneDev}
+	deferreds  = []*deferred{agxDev, dcpDev, hdmiDev, pcieDev, acioDev, ispDev, aneDev}
 )
 
 // hold parks the device at boot unless its onBoot word is in bootargs.

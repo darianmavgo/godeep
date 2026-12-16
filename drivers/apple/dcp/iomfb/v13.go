@@ -28,6 +28,7 @@ var (
 	IsMainDisplay          = Method{"A411", "is_main_display", 0, 4}
 	SetDigitalOutMode      = Method{"A412", "set_digital_out_mode", 8, 4}
 	GetColorRemapMode      = Method{"A426", "get_color_remap_mode", 8, 8}
+	SetParameter           = Method{"A441", "set_parameter_dcp", 40, 4}
 	CreateDefaultFB        = Method{"A445", "create_default_fb", 0, 4}
 	VideoPowerSavings      = Method{"A449", "enable_disable_video_power_savings", 4, 4}
 	FirstClientOpen        = Method{"A456", "first_client_open", 0, 0}
@@ -68,6 +69,18 @@ func U32(v uint32) []byte { return le.AppendUint32(nil, v) }
 
 // ColorRemapReq is get_color_remap_mode's input: {mode, mode_null, pad[3]}.
 func ColorRemapReq(mode uint32) []byte { return append(U32(mode), 0, 0, 0, 0) }
+
+// ParamAdaptiveSync is set_parameter_dcp's variable refresh rate setting.
+const ParamAdaptiveSync = 14
+
+// ParameterReq is set_parameter_dcp's input, all values zero: {u32 param,
+// u32 value[8], u32 count}.
+func ParameterReq(param, count uint32) []byte {
+	b := make([]byte, 40)
+	le.PutUint32(b, param)
+	le.PutUint32(b[36:], count)
+	return b
+}
 
 // PowerStateReq is set_power_state's input: {u64 unklong, u8 unkbool,
 // u8 unkint_null, pad[2]}; Linux passes 1 to power on, 0 to power off.
