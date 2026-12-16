@@ -137,7 +137,23 @@ func (h *HDMI) mirror(ctx context.Context, m iomfb.Mode) error {
 	}
 	sf.ID, sf.Opaque = 1, true
 	sf.Dst = fit(sf.Src.Size(), image.Pt(m.Width, m.Height))
-	d, err := h.disp.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: &sf}})
+	sw := iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: &sf}}
+	if panel != nil && !h.ptrRefused {
+		sw.Surfaces[1] = h.pointer(panel, sf.Dst, image.Pt(m.Width, m.Height))
+	}
+	if sw.Surfaces[1] == nil && h.ptrOn {
+		sw.Clear = 1 << 1
+	}
+	d, err := h.disp.Swap(ctx, sw)
+	if sw.Surfaces[1] != nil && errors.Is(err, errRefused) {
+		h.logf("hdmi: no pointer on the monitor: %v", err)
+		h.ptrRefused = true
+		sw.Surfaces[1], sw.Clear = nil, 1<<1
+		d, err = h.disp.Swap(ctx, sw)
+	}
+	if err == nil {
+		h.ptrOn = sw.Surfaces[1] != nil
+	}
 	if err != nil {
 		return fmt.Errorf("mirror %dx%d at %v: %w", sf.Width, sf.Height, sf.Dst, err)
 	}
@@ -146,6 +162,29 @@ func (h *HDMI) mirror(ctx context.Context, m iomfb.Mode) error {
 	h.mirrorLine = fmt.Sprintf("mirrors the built-in panel: %dx%d shown at %v, %d frames, last swap %v", sf.Width, sf.Height, sf.Dst, h.mirrored, d.Round(10*time.Microsecond))
 	h.mu.Unlock()
 	return nil
+}
+
+// pointer is the panel's pointer where the panel's picture is in dst; nil
+// while the panel shows none. The image is shrunk to the picture's size, the
+// surface isn't: a smaller blended one could crash the firmware.
+func (h *HDMI) pointer(panel *screen, dst image.Rectangle, monitor image.Point) *iomfb.Surface {
+	panel.mu.Lock()
+	src, size, on := panel.ptr, panel.size, panel.ptrOn
+	panel.mu.Unlock()
+	if !on || src.img == nil || dst.Empty() {
+		return nil
+	}
+	if err := h.ptr.alloc(h.disp.alloc); err != nil {
+		h.logf("hdmi: %v", err)
+		return nil
+	}
+	w := min(dst.Dx(), size.X) // never larger than on the panel
+	if h.ptr.img == nil || h.ptrGen != src.gen || h.ptrWidth != w {
+		h.ptr.set(shrink(src.img, w, size.X), src.hot.Mul(w).Div(size.X), image.Point{})
+		h.ptrGen, h.ptrWidth = src.gen, w
+	}
+	h.ptr.at = dst.Min.Add(image.Pt(src.at.X*dst.Dx()/size.X, src.at.Y*dst.Dy()/size.Y))
+	return h.ptr.surface(monitor)
 }
 
 // mirrorTest shows a second of moving pictures on the built-in panel and

@@ -81,6 +81,11 @@ Each step ends with a check on the real Mac, or (pure logic only) host tests 50x
 - Planes: `compositor.BackendCaps.MaxPlanes` set to what the firmware accepts per swap. GDL `layer: own` nodes (the bar, the launcher, the pointer) are promoted to planes. Moving one is a swap with new coordinates.
 - **Check:** `gpu demo` shows no tearing; the plane stats in the log show the pointer moving with no recomposite; the brightness keys work.
 
+Written 2026-12-16 (`TestDCP` checks the timing; what it looks like takes a person):
+- Presents already waited for swap_complete and used two buffers. A present cancelled while its swap was on the way forgot that swap, and the next one drew in the buffer on the panel; now it stays pending until the firmware answers.
+- The pointer is surface 1 (`pointer.go`, `gpu.Cursor`), the only other one this Mac's `apple,iomfb-surfaces` allows. It is always 64x64 and whole on the screen: a smaller or clipped blended surface crashes the firmware. A frame takes the pointer along; with no frame it gets a swap of its own after 2 ms.
+- The HDMI monitor gets the pointer too, shrunk with the picture. It still reads the panel's own buffers, so fast motion can tear there.
+
 ### 6. Later
 - ProMotion: switch modes, and drop to a low rate when idle.
 - The colour matrix: Night Shift and warmth as a `.gss` property.

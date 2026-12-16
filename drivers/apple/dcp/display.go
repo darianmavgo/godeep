@@ -60,8 +60,9 @@ type display struct {
 	swaps     int
 	completes int
 	lastSwap  uint32
-	events    []string // the last few notable callbacks
-	swapDone  chan uint32
+	events    []string      // the last few notable callbacks
+	doneSwap  uint32        // the newest swap the firmware said is on the panel
+	done      chan struct{} // closed and replaced when doneSwap changes
 	modeset   bool          // ignore hotplug callbacks: a mode set is under way (Linux's during_modeset)
 	connected bool          // an external display's hotplug state
 	hotplug   bool          // the last hotplug callback, also during a mode set
@@ -82,7 +83,7 @@ func newDisplay(cfg FDTConfig, d *dev.Device, logf func(string, ...any), rk *rtk
 	return &display{cfg: cfg, d: d, logf: logf, rk: rk, raw: raw, alloc: alloc, regs: regs,
 		dcpTables: dt, dcpDART: dartRegs, mmioNext: next,
 		blocks: map[int]uint64{}, mem: map[uint32]*dma.Buffer{}, nextMem: 1,
-		state: "IOMFB not started (shell: dcp up)", swapDone: make(chan uint32, 16), changed: make(chan struct{})}
+		state: "IOMFB not started (shell: dcp up)", done: make(chan struct{}), changed: make(chan struct{})}
 }
 
 func (x *display) setState(f string, a ...any) {
@@ -144,6 +145,7 @@ func (x *display) Up(ctx context.Context) error {
 		if x.upErr == nil && x.cfg.Boot.Width > 0 && x.status != nil {
 			// dcp0 becomes a display: the desktop prefers it to xnufb.
 			x.scr = newScreen(x)
+			x.d.Proc.Go(x.scr.runPointer)
 			x.d.Ready(&Display{Status: x.status, screen: x.scr})
 		}
 	})
@@ -591,6 +593,9 @@ func (x *display) handlers() {
 		now := time.Now()
 		x.mu.Lock()
 		x.completes++
+		x.doneSwap = id
+		close(x.done)
+		x.done = make(chan struct{})
 		for ch := range x.vsyncs {
 			select { // keep only the latest
 			case <-ch:
@@ -599,10 +604,6 @@ func (x *display) handlers() {
 			ch <- now
 		}
 		x.mu.Unlock()
-		select {
-		case x.swapDone <- id:
-		default:
-		}
 	})
 	c.Handle(592, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) { x.event("swap %d aborted", le32(in)) })
 }
@@ -704,7 +705,7 @@ func (x *display) SetBrightness(ctx context.Context, nits int) (int, error) {
 	if x.scr != nil {
 		err = x.scr.reswap(ctx)
 	} else {
-		_, err = x.SwapBoot(ctx)
+		_, err = x.SwapBoot(ctx, 0)
 	}
 	return nits, err
 }
@@ -725,7 +726,8 @@ func (x *display) Brightness() int {
 
 // SwapBoot swaps iBoot's whole-panel framebuffer in as surface 0, notch
 // rows included: the first swap godeep makes, with nothing new to map.
-func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
+// clear switches other surfaces off (a bitmask).
+func (x *display) SwapBoot(ctx context.Context, clear uint32) (time.Duration, error) {
 	b := x.cfg.Boot
 	if b.Bus == 0 || b.Width == 0 || b.Height == 0 {
 		return 0, errors.New("no boot framebuffer description from the board")
@@ -735,7 +737,7 @@ func (x *display) SwapBoot(ctx context.Context) (time.Duration, error) {
 		format = iomfb.FormatBGRA
 	}
 	r := image.Rect(0, 0, b.Width, b.Height)
-	return x.Swap(ctx, iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+	return x.Swap(ctx, iomfb.Swap{Clear: clear, Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
 		ID: 1, IOVA: b.Bus, Format: format, Width: b.Width, Height: b.Height, Stride: b.Stride,
 		Src: r, Dst: r, Opaque: true,
 	}}})
@@ -750,6 +752,9 @@ func (x *display) has120Hz() bool {
 	defer x.mu.Unlock()
 	return len(x.modes) > 0 && x.modes[0].Hz >= 100
 }
+
+// errRefused: the firmware answered a swap with an error.
+var errRefused = errors.New("refused by the firmware")
 
 // Swap submits one swap and waits (up to a second) for the firmware's
 // swap_complete. It returns the time from submit to complete.
@@ -793,7 +798,7 @@ func (x *display) submitSwap(ctx context.Context, s iomfb.Swap) (uint32, time.Ti
 			return err
 		}
 		if r := iomfb.SwapSubmitRet(out); r != 0 {
-			return fmt.Errorf("swap_submit %d: ret %d", id, r)
+			return fmt.Errorf("swap_submit %d: %w: ret %d", id, errRefused, r)
 		}
 		return nil
 	})
@@ -815,11 +820,14 @@ func (x *display) waitSwap(ctx context.Context, id uint32, t0 time.Time) (time.D
 	deadline := time.NewTimer(time.Second)
 	defer deadline.Stop()
 	for {
+		x.mu.Lock()
+		last, n, changed := x.doneSwap, x.completes, x.done
+		x.mu.Unlock()
+		if n > 0 && int32(last-id) >= 0 { // a later swap may have replaced it
+			return time.Since(t0), nil
+		}
 		select {
-		case done := <-x.swapDone:
-			if done == id {
-				return time.Since(t0), nil
-			}
+		case <-changed:
 		case <-deadline.C:
 			return 0, fmt.Errorf("swap %d submitted, no swap_complete within 1 s", id)
 		case <-ctx.Done():

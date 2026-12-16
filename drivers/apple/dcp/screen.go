@@ -27,6 +27,7 @@ type pendingSwap struct {
 	height  int
 	stride  int
 	scaled  bool
+	direct  bool // drawn past the surface's own pixels (presentScaled)
 }
 
 // screen is dcp0's gpu.Display once IOMFB is up: the whole panel, notch
@@ -59,6 +60,12 @@ type screen struct {
 	shown     *surface
 	followers map[chan struct{}]struct{} // mirror.go
 	history   []*surface // shown, oldest first, still alive
+	ptr       pointer       // the hardware pointer (pointer.go)
+	ptrOn     bool          // it is on the panel
+	ptrDirty  bool          // it changed since the last swap
+	ptrErr    error         // the firmware refused it
+	ptrWake   chan struct{} // for runPointer
+	ptrSwaps  int           // swaps that only moved the pointer
 	frames    int
 	last      time.Duration // the last swap's submit-to-complete
 	copyT     time.Duration // the last present's copy into the scanout buffer
@@ -76,7 +83,7 @@ var measuredNotch = image.Rect(1536, 0, 1920, 0)
 
 func newScreen(x *display) *screen {
 	b := x.cfg.Boot
-	s := &screen{x: x, size: image.Pt(b.Width, b.Height), front: -1}
+	s := &screen{x: x, size: image.Pt(b.Width, b.Height), front: -1, ptrWake: make(chan struct{}, 1)}
 	if rows := x.cfg.NotchHeight; rows > 0 && b.Width == 3456 {
 		s.notch = image.Rect(measuredNotch.Min.X-notchMargin, 0, measuredNotch.Max.X+notchMargin, rows)
 	}
@@ -126,17 +133,60 @@ func (s *screen) finishPendingLocked(ctx context.Context) error {
 			return err
 		}
 		s.pending = pendingSwap{}
+		s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
 		return err
 	}
 	s.pending = pendingSwap{}
 	s.stale[p.bufIdx] = image.Rectangle{}
 	s.stale[1-p.bufIdx] = s.stale[1-p.bufIdx].Union(p.dirty)
+	if p.direct { // neither buffer holds the surface's own pixels now
+		s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
+	}
 	s.front = p.bufIdx
 	s.frontW, s.frontH, s.frontStride = p.width, p.height, p.stride
 	s.hwScaled = p.scaled
 	s.frames++
 	s.last = d
 	s.changed()
+	return nil
+}
+
+// submit swaps buffer buf in with the pointer over it, and leaves the swap
+// pending. No other may be. Called with s.mu held.
+func (s *screen) submit(ctx context.Context, buf, w, h, stride int, dirty image.Rectangle) error {
+	sw := iomfb.Swap{
+		Timestamps: s.x.has120Hz(),
+		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
+			ID: 1, IOVA: s.bufs[buf].Bus, Format: iomfb.FormatBGRA,
+			Width: w, Height: h, Stride: stride,
+			Src: image.Rect(0, 0, w, h), Dst: image.Rectangle{Max: s.size}, Opaque: true,
+		}},
+	}
+	var ptr *iomfb.Surface
+	if s.ptrErr == nil {
+		ptr = s.ptr.surface(s.size)
+	}
+	sw.Surfaces[1] = ptr
+	if ptr == nil && s.ptrOn {
+		sw.Clear = 1 << 1
+	}
+	s.ptrDirty = false
+	id, t0, err := s.x.submitSwap(ctx, sw)
+	if ptr != nil && errors.Is(err, errRefused) {
+		// Is it the pointer it doesn't like?
+		sw.Surfaces[1], sw.Clear = nil, 1<<1
+		why := err
+		if id, t0, err = s.x.submitSwap(ctx, sw); err == nil {
+			s.ptrErr, ptr = fmt.Errorf("%w: %v", errPointer, why), nil
+			s.x.event("%v", s.ptrErr)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	s.ptrOn = ptr != nil
+	s.pending = pendingSwap{active: true, id: id, t0: t0, bufIdx: buf, dirty: dirty,
+		width: w, height: h, stride: stride, scaled: w != s.size.X || h != s.size.Y}
 	return nil
 }
 
@@ -202,10 +252,12 @@ func (s *screen) bootBack() {
 	if s.front < 0 {
 		return
 	}
-	if _, err := s.x.SwapBoot(ctx); err != nil {
+	if _, err := s.x.SwapBoot(ctx, 1<<1); err != nil {
 		s.x.event("back to the console: %v", err)
 		return
 	}
+	s.ptrOn = false
+	s.ptr.set(nil, image.Point{}, s.ptr.at) // whoever draws next sets its own
 	s.front = -1
 	s.hwScaled = false
 	s.changed()
@@ -250,27 +302,14 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 		}
 	}
 	s.copyT, s.copyB = time.Since(t0), 4*dirty.Dx()*dirty.Dy()
-	full := image.Rectangle{Max: s.size}
-	d, err := s.x.Swap(ctx, iomfb.Swap{
-		Timestamps: s.x.has120Hz(),
-		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-			ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
-			Width: s.size.X, Height: s.size.Y, Stride: stride,
-			Src: full, Dst: full, Opaque: true,
-		}},
-	})
-	if err != nil {
+	// Once submitted, the swap stays pending until the firmware says it is
+	// on the panel, also if ctx ends first: until then this buffer may be
+	// the one on the panel and must not be drawn in.
+	if err := s.submit(ctx, back, s.size.X, s.size.Y, stride, r); err != nil {
+		s.stale[back] = s.stale[back].Union(r)
 		return err
 	}
-	s.hwScaled = false
-	s.stale[back] = image.Rectangle{}
-	s.stale[1-back] = s.stale[1-back].Union(r)
-	s.front = back
-	s.frontW, s.frontH, s.frontStride = s.size.X, s.size.Y, stride
-	s.frames++
-	s.last = d
-	s.changed()
-	return nil
+	return s.finishPendingLocked(ctx)
 }
 
 // canHWScale reports whether (w, h, stride) satisfies Apple DCP's linear
@@ -311,7 +350,6 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 	}
 	b := s.bufs[back].Bytes
 	full := image.Rectangle{Max: s.size}
-	ts120 := s.x.has120Hz()
 
 	// Fast path 1: Apple DCP hardware scaler (4x less DMA bandwidth, 0 CPU upscale).
 	if s.canHWScale(w, h, srcStride) {
@@ -319,21 +357,9 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 		gpu.ParallelCopyRect(b, srcStride, src, srcStride, w*4, h)
 		s.copyT, s.copyB = time.Since(t0), w*h*4
 
-		srcRect := image.Rect(0, 0, w, h)
-		id, swT0, err := s.x.submitSwap(ctx, iomfb.Swap{
-			Timestamps: ts120,
-			Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-				ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
-				Width: w, Height: h, Stride: srcStride,
-				Src: srcRect, Dst: full, Opaque: true,
-			}},
-		})
+		err := s.submit(ctx, back, w, h, srcStride, full)
 		if err == nil {
-			s.hwScaled = true
-			s.pending = pendingSwap{
-				active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
-				width: w, height: h, stride: srcStride, scaled: true,
-			}
+			s.hwScaled, s.pending.direct = true, true
 			s.changed()
 			return nil
 		}
@@ -379,22 +405,10 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 	}
 	s.copyT, s.copyB = time.Since(t0), 4*s.size.X*s.size.Y
 
-	id, swT0, err := s.x.submitSwap(ctx, iomfb.Swap{
-		Timestamps: ts120,
-		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-			ID: 1, IOVA: s.bufs[back].Bus, Format: iomfb.FormatBGRA,
-			Width: s.size.X, Height: s.size.Y, Stride: dstride,
-			Src: full, Dst: full, Opaque: true,
-		}},
-	})
-	if err != nil {
+	if err := s.submit(ctx, back, s.size.X, s.size.Y, dstride, full); err != nil {
 		return err
 	}
-	s.hwScaled = false
-	s.pending = pendingSwap{
-		active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
-		width: s.size.X, height: s.size.Y, stride: dstride, scaled: false,
-	}
+	s.hwScaled, s.pending.direct = false, true
 	s.changed()
 	return nil
 }
@@ -408,23 +422,13 @@ func (s *screen) reswap(ctx context.Context) error {
 		return err
 	}
 	if s.front < 0 {
-		_, err := s.x.SwapBoot(ctx)
+		_, err := s.x.SwapBoot(ctx, 0)
 		return err
 	}
-	full := image.Rectangle{Max: s.size}
-	fw, fh, fstride := s.frontW, s.frontH, s.frontStride
-	if fw <= 0 || fh <= 0 || fstride <= 0 {
-		fw, fh, fstride = s.size.X, s.size.Y, 4*s.size.X
+	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, image.Rectangle{}); err != nil {
+		return err
 	}
-	_, err := s.x.Swap(ctx, iomfb.Swap{
-		Timestamps: s.x.has120Hz(),
-		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
-			ID: 1, IOVA: s.bufs[s.front].Bus, Format: iomfb.FormatBGRA,
-			Width: fw, Height: fh, Stride: fstride,
-			Src: image.Rect(0, 0, fw, fh), Dst: full, Opaque: true,
-		}},
-	})
-	return err
+	return s.finishPendingLocked(ctx)
 }
 
 func (s *screen) status() string {
@@ -437,8 +441,15 @@ func (s *screen) status() string {
 			on += " (hw-scaled)"
 		}
 	}
-	return fmt.Sprintf("display %dx%d, notch %v, on screen: %s, %d frames, last swap %v, last copy %v for %d KB",
-		s.size.X, s.size.Y, s.notch, on, s.frames, s.last.Round(10*time.Microsecond), s.copyT.Round(10*time.Microsecond), s.copyB>>10)
+	ptr := "hidden"
+	switch {
+	case s.ptrErr != nil:
+		ptr = s.ptrErr.Error()
+	case s.ptrOn:
+		ptr = fmt.Sprintf("at %v", s.ptr.at)
+	}
+	return fmt.Sprintf("display %dx%d, notch %v, on screen: %s, pointer %s (%d swaps of its own), %d frames, last swap %v, last copy %v for %d KB",
+		s.size.X, s.size.Y, s.notch, on, ptr, s.ptrSwaps, s.frames, s.last.Round(10*time.Microsecond), s.copyT.Round(10*time.Microsecond), s.copyB>>10)
 }
 
 // SnapshotPixels copies the shown surface as B, G, R, X bytes (debugd).

@@ -89,7 +89,7 @@ func (s *Status) IOMFBUp(ctx context.Context) error { return s.disp.Up(ctx) }
 
 // IOMFBSwapBoot swaps iBoot's whole-panel framebuffer in as surface 0.
 func (s *Status) IOMFBSwapBoot(ctx context.Context) (time.Duration, error) {
-	return s.disp.SwapBoot(ctx)
+	return s.disp.SwapBoot(ctx, 0)
 }
 
 // IOMFBModes lists the panel's timing modes, best first.

@@ -173,6 +173,11 @@ type HDMI struct {
 	// Guarded by mu.
 	panel      *screen
 	mirrored   int
+	ptr        pointer // the panel's pointer, in the mirrored picture's size (mirror.go; under busy)
+	ptrGen     int     // the panel's pointer image ptr was made from
+	ptrWidth   int     // the mirrored picture's width then
+	ptrOn      bool    // on the monitor
+	ptrRefused bool
 	mirrorLine string
 
 	// Sound (sound.go).
