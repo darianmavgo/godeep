@@ -58,8 +58,8 @@ func TestJackJ316s(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := c.Jack
-	if l == nil || c.Codec != "codec@4b" || l.FE != 0 || len(l.Ports) != 1 || l.Ports[0] != 2 ||
-		l.TXChannel != 0 || l.RXChannel != 3 || l.NCOChannel != 0 || l.BCLK() != 3072000 {
+	if l == nil || c.Codec != "codec@4b" || l.FE != 1 || len(l.Ports) != 1 || l.Ports[0] != 2 ||
+		l.TXChannel != 4 || l.RXChannel != 7 || l.NCOChannel != 1 || l.BCLK() != 3072000 {
 		t.Errorf("codec %q, link %+v", c.Codec, l)
 	}
 	if c.TXChannel != 4 || c.RXChannel != 7 || c.NCOChannel != 1 || c.BCLK() != 12288000 {

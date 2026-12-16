@@ -61,17 +61,15 @@ func matchLoop(got []uint32) (lag, equal, n int) {
 
 // loopback plays the pattern to the jack's codec, muted, which sends it back,
 // and records that: memory, DMA, I2S out, the codec's clock, I2S in, DMA.
-// It also measures how long that took.
-func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, v variant) (got []uint32, took time.Duration, err error) {
+// It also measures how long that took, and with verbose logs the registers
+// while it runs.
+func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, verbose bool) (got []uint32, took time.Duration, err error) {
 	release, err := c.take()
 	if err != nil {
 		return nil, 0, err
 	}
 	defer release()
 	o := output{Link: *c.cfg.Jack, name: "loop", codec: j}
-	if v.speakerFE {
-		o.FE, o.TXChannel, o.RXChannel, o.NCOChannel = c.cfg.FE, c.cfg.TXChannel, c.cfg.RXChannel, c.cfg.NCOChannel
-	}
 	tx, rx := o.TXChannel, o.RXChannel
 	if rx < 0 {
 		return nil, 0, errors.New("macaudio: no capture DMA channel")
@@ -104,9 +102,6 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, v variant) (got [
 		return nil, 0, err
 	}
 	st.nco = true
-	if err = wait(ctx, v.settle); err != nil {
-		return nil, 0, err
-	}
 	if err = c.mca.PrepareSpeaker(o.Plan()); err != nil {
 		return nil, 0, err
 	}
@@ -139,10 +134,7 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, v variant) (got [
 	if err = errors.Join(c.dma.Start(rx), c.dma.Start(tx), c.mca.EnableRX(o.FE, true), c.mca.EnableTX(o.FE)); err != nil {
 		return nil, 0, c.dmaErr(err)
 	}
-	if err = wait(ctx, v.settle); err != nil {
-		return nil, 0, err
-	}
-	if v.verbose {
+	if verbose {
 		c.say("loop: clock control %#x", c.clk.Control(o.NCOChannel))
 		c.say("loop: DMA %s", c.dma.Registers(tx, rx))
 		c.say("loop: I2S %s", c.mca.Registers(o.FE, o.Ports[0]))
@@ -179,14 +171,6 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, v variant) (got [
 	return got, last.Sub(first) * loopPeriods / (loopPeriods - 1), nil
 }
 
-// variant is a way to run the loop, to find which part is at fault.
-type variant struct {
-	name      string
-	settle    time.Duration // after the clock starts, and after the codec does
-	speakerFE bool          // the speakers' clock, I2S cluster and DMA channels
-	verbose   bool
-}
-
 // SelfTest (dev.SelfTester, selftest TestHeadphones) sends a pattern through
 // the jack's codec and back and wants every sample unchanged. It makes no
 // sound, with or without headphones.
@@ -206,7 +190,7 @@ func (c *Card) SelfTest(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	got, took, err := c.loopback(ctx, j, variant{})
+	got, took, err := c.loopback(ctx, j, false)
 	if err != nil {
 		return "", err
 	}
@@ -229,21 +213,8 @@ func (c *Card) SelfTest(ctx context.Context) (string, error) {
 		for i := loopFrames / 2; i < loopFrames/2+64; i += 8 {
 			c.say("loop: %d: %08x", i, got[i:i+8])
 		}
-		for _, v := range []variant{
-			{name: "again", verbose: true},
-			{name: "20 ms to settle", settle: 20 * time.Millisecond},
-			{name: "speakers' clock and cluster", speakerFE: true, verbose: true},
-			{name: "the same, 20 ms to settle", speakerFE: true, settle: 20 * time.Millisecond},
-		} {
-			g, took, err := c.loopback(ctx, j, v)
-			if err != nil {
-				c.say("loop: %s: %v", v.name, err)
-				s += fmt.Sprintf("; %s: %v", v.name, err)
-				continue
-			}
-			lag, equal, n := matchLoop(g)
-			c.say("loop: %s: %d of %d samples, %d late, in %v: %08x", v.name, equal, n, lag, took, g[loopFrames/2:loopFrames/2+8])
-			s += fmt.Sprintf("; %s: %d of %d in %v", v.name, equal, n, took.Round(time.Millisecond))
+		if _, _, err := c.loopback(ctx, j, true); err != nil {
+			c.say("loop: again: %v", err)
 		}
 		return "", fmt.Errorf("%s; recorded %08x, sent %08x", s, got[loopFrames/2:loopFrames/2+16],
 			[]uint32{pattern(loopFrames/2 - lag), pattern(loopFrames/2 - lag + 1), pattern(loopFrames/2 - lag + 2)})

@@ -14,9 +14,13 @@ const (
 	Compatible     = "apple,j316-macaudio"
 	CompatibleBase = "apple,macaudio"
 
-	// HeadphoneFE is mca-pcm-0, the primary frontend. 64 bit clocks a frame
-	// is two 32-bit slots: plain I2S, all the jack's codec takes.
-	HeadphoneFE        = 0
+	// HeadphoneFE is the speakers' frontend: the two never play together.
+	// Linux uses the primary one (0) by default, but on godeep its clock,
+	// NCO channel 0, runs about 20 times too fast with the same register
+	// values as on Linux (boot 11, 2026-12-15); the reason isn't known.
+	// 64 bit clocks a frame is two 32-bit slots: plain I2S, all the jack's
+	// codec takes.
+	HeadphoneFE        = SpeakerFE
 	HeadphoneBCLKRatio = 64
 
 	// ServiceName is the device the shell looks up.
