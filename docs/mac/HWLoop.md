@@ -25,7 +25,9 @@ godev hwloop boot aic TestAIC,TestSMP
 
 **While passwordless login is on, anyone with the Mac can read the disk**: its key is in the boot image on the unencrypted EFI partition. `--disable` removes the key from LUKS, so leftover copies of the image no longer unlock this disk. Someone who copied both the key and the LUKS header while it was on could still decrypt it.
 
-Omarchy boots a Limine unified image from the EFI partition, not `/boot/initramfs-linux-aurora.img`. `tools/omarchy/autounlock.sh` put its key only in the latter, so the first unattended boot (2026-12-15 17:20) waited 13 minutes for the passphrase. Only its `off` is still of use.
+Omarchy boots a Limine unified image from the EFI partition. There the kernel command line of `/etc/default/limine` overrides the one the command above sets, so the encrypted system still asked for its passphrase (2026-12-15).
+
+**The loop now runs from a second, unencrypted Omarchy** that asks for no password at all: `tools/omarchy/open-omarchy.sh` copies the running system to its own 50 GB partition (`install`), then copies `/home` again and makes it the default (`switch`). The encrypted one stays in the boot menu. They don't share `/home`. `hwloop move` before the restart reopens the session on the other side.
 
 The latest slot keeps the last test's boot arguments: after the loop, run `make native` once, or a godeep picked by hand only runs that test and reboots.
 

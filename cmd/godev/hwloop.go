@@ -40,6 +40,8 @@ type hwloopState struct {
 
 	// The boot under way; ID "" when none is.
 	ID, Device, Tests, At string
+
+	Move bool // the next login opens the session, with no test boot
 }
 
 type hwloopDevice struct {
@@ -51,7 +53,7 @@ type hwloopDevice struct {
 }
 
 func init() {
-	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | stop | status | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
+	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | stop | status | move | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
 }
 
 func hwloop(r *Run, args []string) error {
@@ -86,6 +88,9 @@ func hwloop(r *Run, args []string) error {
 		return l.save()
 	case "status":
 		return l.status()
+	case "move": // a reboot into another Omarchy on this Mac is next
+		l.s.Move = true
+		return l.save()
 	case "boot":
 		return l.boot(args)
 	case "resume":
@@ -124,8 +129,15 @@ func (l *hwlooper) status() error {
 	return nil
 }
 
-// unlocks: Omarchy says the disk opens by itself at boot.
+// unlocks: the root isn't encrypted (tools/omarchy/open-omarchy.sh), or
+// Omarchy says the disk opens by itself at boot.
 func (l *hwlooper) unlocks() bool {
+	if src, err := exec.CommandContext(l.r.ctx, "findmnt", "-nvo", "SOURCE", "/").Output(); err == nil {
+		typ, err := exec.CommandContext(l.r.ctx, "lsblk", "-dnro", "TYPE", strings.TrimSpace(string(src))).Output()
+		if err == nil && strings.TrimSpace(string(typ)) == "part" {
+			return true
+		}
+	}
 	return exec.CommandContext(l.r.ctx, hwloopUnlock, "--active").Run() == nil
 }
 
@@ -218,6 +230,14 @@ func (l *hwlooper) boot(args []string) error {
 // resume grades the boot under way, if there is one, and opens the Claude
 // session with the result.
 func (l *hwlooper) resume() error {
+	if l.s.On && l.s.Move {
+		l.s.Move = false
+		if err := l.save(); err != nil {
+			return err
+		}
+		src, _ := exec.CommandContext(l.r.ctx, "findmnt", "-nvo", "SOURCE", "/").Output()
+		return l.open(fmt.Sprintf("[godev hwloop] Restarted as asked by `hwloop move`; / is now %s. Go on with the loop (docs/mac/HWLoop.md).", strings.TrimSpace(string(src))))
+	}
 	if !l.s.On || l.s.ID == "" {
 		fmt.Println("hwloop: no test boot under way")
 		return nil
@@ -248,6 +268,11 @@ func (l *hwlooper) resume() error {
 	if err := l.save(); err != nil {
 		return err
 	}
+	return l.open(prompt)
+}
+
+// open resumes the Claude session with prompt.
+func (l *hwlooper) open(prompt string) error {
 	fmt.Println(prompt)
 	// A terminal the user can watch and interrupt; the machine stays awake
 	// while it is open.
