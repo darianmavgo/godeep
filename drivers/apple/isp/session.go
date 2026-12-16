@@ -356,16 +356,46 @@ func (b *booter) command(ctx context.Context, name string, payload []byte, readB
 	return out, nil
 }
 
-func (b *booter) cmdBuf() (*dma.Buffer, error) {
-	if b.cmd != nil {
-		return b.cmd, nil
+// cmdArea is where commands and buffer lists go: inside the IPC surface,
+// behind the boot arguments, as Asahi places them (isp_firmware_boot_stage2).
+// The boot arguments give the firmware that surface to map for its own CPU;
+// a command in a buffer of our own was never answered (2026-12-16 boot).
+type cmdArea struct {
+	Bytes []byte
+	Bus   uint64
+}
+
+// cmdAreaSize holds a list of 32 buffers (16 metadata, 16 frames).
+const cmdAreaSize = 16 + 2*maxPoolBuffers*0x40
+
+func commandArea(ipc []byte, bus uint64, args int) (cmdArea, error) {
+	off := args + bootArgsSize + 0x40
+	if args < 0 || off+cmdAreaSize > len(ipc) {
+		return cmdArea{}, fmt.Errorf("no room for commands behind the boot arguments at %#x", args)
 	}
-	buf, err := b.alloc.Alloc(16*1024, dart.PageSize)
-	if err != nil {
-		return nil, fmt.Errorf("isp: command buffer: %w", err)
+	return cmdArea{Bytes: ipc[off : off+cmdAreaSize : off+cmdAreaSize], Bus: bus + uint64(off)}, nil
+}
+
+func (b *booter) cmdBuf() (cmdArea, error) {
+	if b.cmd.Bytes == nil {
+		return cmdArea{}, fmt.Errorf("isp: no command area")
 	}
-	b.cmd = buf
-	return buf, nil
+	return b.cmd, nil
+}
+
+// stuck describes a request nobody answered: its slot, the doorbell and
+// mailbox, the reports waiting in each ring, and the core's state.
+func (b *booter) stuck(ch *ipcChan) string {
+	m, _ := readMsg(ch.mem, ch.cursor)
+	out := fmt.Sprintf("%s slot %d of %d (source %d) reads %#x %#x %#x; mailbox status %#x", ch.Name, ch.cursor, ch.Num, ch.Src,
+		m.Arg[0], m.Arg[1], m.Arg[2], b.mbox.Read32(mboxIRQStatus))
+	for _, name := range []string{"SHAREDMALLOC", "TERMINAL", "BUF_T2H", "IO_T2H", "DEBUG"} {
+		if c := b.byName[name]; c != nil {
+			m, _ := readMsg(c.mem, c.cursor)
+			out += fmt.Sprintf("; %s slot %d: %#x %#x %#x", name, c.cursor, m.Arg[0], m.Arg[1], m.Arg[2])
+		}
+	}
+	return fmt.Sprintf("%s; %d surfaces given; %s", out, len(b.surfs), b.state())
 }
 
 func (b *booter) ringSend(ctx context.Context, ch *ipcChan, msg Msg, timeout time.Duration) error {
@@ -381,6 +411,7 @@ func (b *booter) ringSend(ctx context.Context, ch *ipcChan, msg Msg, timeout tim
 			return nil
 		}
 		if time.Now().After(deadline) {
+			b.log("no answer: %s", b.stuck(ch))
 			return fmt.Errorf("timed out on [%#x %#x %#x]", msg.Arg[0], msg.Arg[1], msg.Arg[2])
 		}
 		if err := sleep(ctx, time.Millisecond); err != nil {
@@ -500,6 +531,11 @@ func (b *booter) onBT(m Msg) (Msg, bool) {
 	rendered := m.Arg[2] == flagRender
 	for _, it := range items {
 		if it.Pool == poolMeta {
+			for i := range b.meta { // free for the next submit
+				if uint32(it.IOVAs[0]) == uint32(b.meta[i].buf.Bus) {
+					b.meta[i].submitted = false
+				}
+			}
 			continue
 		}
 		b.noteReturn(it.IOVAs[0], rendered)
@@ -555,7 +591,7 @@ func (b *booter) lookup(iova uint64, n int) ([]byte, error) {
 	if p, err := b.translate(iova, n); err == nil {
 		return p, nil
 	}
-	bufs := []*dma.Buffer{b.data, b.extra, b.cmd, b.bt}
+	bufs := []*dma.Buffer{b.data, b.extra, b.bt}
 	for _, s := range b.surfs {
 		bufs = append(bufs, s.buf)
 	}

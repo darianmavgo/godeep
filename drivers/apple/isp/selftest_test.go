@@ -12,3 +12,25 @@ func TestLuma(t *testing.T) {
 		t.Fatalf("empty frame: %v, %v", m, d)
 	}
 }
+
+// TestCommandArea: commands land in the IPC surface, past the boot
+// arguments, with room for a full buffer list.
+func TestCommandArea(t *testing.T) {
+	ipc := make([]byte, ipcSize)
+	c, err := commandArea(ipc, 0x1000000, 0x440)
+	if err != nil || c.Bus != 0x1000000+0x440+0x180+0x40 {
+		t.Fatalf("bus %#x, %v", c.Bus, err)
+	}
+	c.Bytes[0] = 1
+	if ipc[0x600] != 1 {
+		t.Fatal("not a view of the IPC surface")
+	}
+	if _, err := encodeSubmit(c.Bytes, make([]uint64, maxPoolBuffers), make([]submitFrame, maxPoolBuffers)); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []int{-0x200, ipcSize - 0x400} {
+		if _, err := commandArea(ipc, 0, at); err == nil {
+			t.Fatalf("arguments at %#x accepted", at)
+		}
+	}
+}

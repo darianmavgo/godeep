@@ -371,26 +371,27 @@ func powerOff(ctx context.Context, doms []pmgr.Domain, regs func(uint64) mmio.Re
 }
 
 type booter struct {
-	c                     Config
-	coproc                mmio.Regs64
-	mbox, mbox2, gpio     mmio.Regs
-	alloc                 *dma.Allocator
-	ipc, data, extra, cmd *dma.Buffer
-	darts                 []mmio.Regs
-	logf                  func(string, ...any)
-	nchans                int
-	cam                   *Camera
-	pub                   []Channel
-	byName                map[string]*ipcChan
-	surfs                 []smSurf
-	bt                    *dma.Buffer
-	btMiss                uint64
-	preset                Preset
-	meta                  []metaSlot
-	frames                []frameSlot
-	latest                Frame
-	haveFrame, streaming  bool
-	cpStarted             bool
+	c                    Config
+	coproc               mmio.Regs64
+	mbox, mbox2, gpio    mmio.Regs
+	alloc                *dma.Allocator
+	ipc, data, extra     *dma.Buffer
+	cmd                  cmdArea
+	darts                []mmio.Regs
+	logf                 func(string, ...any)
+	nchans               int
+	cam                  *Camera
+	pub                  []Channel
+	byName               map[string]*ipcChan
+	surfs                []smSurf
+	bt                   *dma.Buffer
+	btMiss               uint64
+	preset               Preset
+	meta                 []metaSlot
+	frames               []frameSlot
+	latest               Frame
+	haveFrame, streaming bool
+	cpStarted            bool
 }
 
 func (b *booter) log(format string, args ...any) {
@@ -616,6 +617,9 @@ func (b *booter) stage2(ctx context.Context) error {
 	}
 	a.SharedSize = 0x10000000 - a.SharedBase
 	copy(b.ipc.Bytes[at:], a.Encode())
+	if b.cmd, err = commandArea(b.ipc.Bytes, b.ipc.Bus, at); err != nil {
+		return err
+	}
 	b.gpio.Write32(GPIO_0, uint32(argsIOVA))
 	b.gpio.Write32(GPIO_1, uint32(argsIOVA>>32))
 	b.gpio.Write32(GPIO_7, magicGo)

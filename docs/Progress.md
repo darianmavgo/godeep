@@ -179,7 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Fixed a crash of the DCP: in the 2026-12-16 09:20 boot it waited over 90 ms for a callback's answer while godeep logged display modes one slow console line at a time, and gave up. Its log lines now go through a queue (Device.LogQueue). TestDCP reports the slowest answer. The fix is not booted yet. |
+| IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
 | brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | Built 12-08 evening (Asahi nits to DAC tables). Not run on the Mac. |
@@ -224,7 +224,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
-| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | TestCamera asks for two frames and checks for light, detail and noise. Not run on the Mac yet; needs a native boot. The preview is the 1920x1080 sensor-presets mode; calibration setfiles are not in the image. |
+| camera (ISP) capture | 2026-12-15 15:40 | n/a | n/a | Boot 16 (2026-12-16 10:25): the first command, print-enable, got no answer. Commands were in a buffer outside the IPC surface; they now go where Linux puts them, behind the boot arguments. Returned metadata buffers are submitted again (capture would have stopped after 16 frames). A timeout logs every ring's slot. Not booted yet. |
 
 ## `drivers/apple/macaudio`
 
@@ -405,7 +405,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Console lines no longer slow the boot: with the text hidden nothing is drawn, and the bar repaints 10 times a second at most. A line costs 1.5 µs instead of 3.8 ms (benchmark on this CPU, Omarchy). Not booted yet. Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}. |
+| boot screen: logo and progress bar | 2026-12-09 10:00 |  | 2026-12-09 16:03 | Boot 16 (2026-12-16 10:25): console lines no longer hold up the drivers. With the text hidden nothing is drawn, and the bar repaints 10 times a second at most (1.5 µs a line, was 3.8 ms, measured on this CPU under Omarchy). Left: drop the fake buttons and header from the boot console, title it GoDeep {version} {commit}. |
 | framebuffer as gpu.Display for the desktop | 2026-11-25 17:39 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | framebuffer text console | 2026-11-25 17:39 | 2026-11-27 | 2026-11-25 19:15 | screens/IMG_2341.JPG |
 | pointer select and paste | 2026-11-25 17:39 | 2026-11-27 |  |  |
