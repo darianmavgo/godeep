@@ -62,6 +62,7 @@ type Cluster struct {
 type Config struct {
 	Clusters []Cluster
 	Idle     func() []time.Duration // each core's idle time since boot
+	Core     func() int             // the core this runs on (nil: unknown)
 	// Temperature is the hottest core's, in °C.
 	Temperature func(ctx context.Context) (float64, error)
 	Memory      string // the device that makes the memory fast (FastMemory)

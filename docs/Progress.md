@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-199 capabilities of 100 drivers and subsystems: 93 confirmed native, 10 seen on Parallels.
+199 capabilities of 100 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -183,7 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 15: one core reads 12.5 GB/s (Linux 45 to 49) and each further core adds as much, 85 GB/s with 8; the delay of one load is Linux's. Read-ahead is missing; trying 16 KB pages. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 16: 16 KB pages doubled reading (24.6 GB/s on one core, Linux 45 to 49) and tripled copying 24 MB (17.6, Linux 34). Copying 64 MB jumps between 4.9 and 13 GB/s within one boot, so something has two states; next a time series with the core and the PMP's memory state. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
@@ -553,7 +553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| 16 KB pages | 2026-12-16 16:30 | n/a |  | Boot 15: one core never has more than about 15 cache lines on their way from memory, under Linux 57, though a single load takes the same 160 ns: the cores don't read ahead. Linux uses 16 KB pages, godeep 4 KB, so the Mac's tables (boot code and final) now have 16 KB pages too; GoBoot and Parallels keep 4 KB. Not booted yet. |
+| 16 KB pages | 2026-12-16 16:30 | n/a | 2026-12-16 16:30 | Boot 16: the Mac runs on 16 KB pages, all cores, desktop, drivers and video as before. One core now reads 24.6 GB/s from memory instead of 12.5 and copies 24 MB at 17.6 instead of 6. GoBoot and Parallels keep 4 KB. |
 
 ## `kernel/rtkit`
 

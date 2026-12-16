@@ -5,8 +5,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -77,6 +79,7 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	if c1 < c0*1.3 {
 		return done(fmt.Errorf("copying got %.2f times as fast", c1/c0))
 	}
+	say("%s", f.series(ctx, dst, src))
 	// Now on its own.
 	select {
 	case f.auto <- struct{}{}:
@@ -100,6 +103,42 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	}
 	say("by itself: fast after %v of work, slow %v after it", up.Round(time.Millisecond), time.Since(t0).Round(time.Millisecond))
 	return done(nil)
+}
+
+// series copies 16 MB again and again, resting between, and sums the speeds
+// up by the core that did it and by the memory's state.
+func (f *CPUFreq) series(ctx context.Context, dst, src []byte) string {
+	const n = 16 << 20
+	byCore, byState := map[string][]float64{}, map[string][]float64{}
+	var order []string
+	for i := range 240 {
+		core, at := -1, i*n%len(src)
+		if f.c.Core != nil {
+			core = f.c.Core()
+		}
+		r := rate(dst[at:at+n], src[at:at+n])
+		state := fmt.Sprintf("%#x", f.mem.MemoryState())
+		if f.c.Core != nil && f.c.Core() != core {
+			core = -1 // moved
+		}
+		c := fmt.Sprintf("core %d", core)
+		byCore[c], byState[state] = append(byCore[c], r), append(byState[state], r)
+		if i%8 == 0 {
+			order = append(order, fmt.Sprintf("%d:%.0f", core, r))
+		}
+		if wait(ctx, 2*time.Millisecond) != nil {
+			break
+		}
+	}
+	var out []string
+	for _, m := range []map[string][]float64{byCore, byState} {
+		for _, k := range slices.Sorted(maps.Keys(m)) {
+			v := m[k]
+			slices.Sort(v)
+			out = append(out, fmt.Sprintf("%s: %.1f, %.1f to %.1f GB/s (%d)", k, v[len(v)/2], v[0], v[len(v)-1], len(v)))
+		}
+	}
+	return "16 MB copied, median and range: " + strings.Join(out, "; ") + "; every 8th, core:GB/s: " + strings.Join(order, " ")
 }
 
 func (f *CPUFreq) becomes(ctx context.Context, fast bool, within time.Duration) bool {
