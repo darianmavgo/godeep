@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-196 capabilities of 99 drivers and subsystems: 93 confirmed native, 10 seen on Parallels.
+197 capabilities of 99 drivers and subsystems: 93 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -183,6 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | One core copies 4.9 GB/s from memory, under Linux 28 to 35 with the same routine; TestCPUFreq now measures copying, clearing and a load's delay in each cache to find where it is lost. Cause not known yet. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`

@@ -2,9 +2,11 @@ package cpufreq
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"strings"
 	"time"
 )
@@ -49,6 +51,7 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 		if f.mem != nil {
 			note[len(note)-1] += fmt.Sprintf(", memory state %#x", f.mem.MemoryState())
 		}
+		say("%s", memorySpeeds(dst, src))
 		if s.fast != fast {
 			return 0, 0, fmt.Errorf("it isn't %s: %.0f °C, %v", name, s.temp, s.tempErr)
 		}
@@ -148,4 +151,63 @@ func rate(dst, src []byte) float64 {
 	t0 := time.Now()
 	copy(dst, src)
 	return float64(len(src)) / float64(max(1, time.Since(t0).Nanoseconds()))
+}
+
+// memorySpeeds measures copying and clearing in each cache and in memory,
+// and how long a load takes that nothing can foresee.
+func memorySpeeds(dst, src []byte) string {
+	var out []string
+	for _, n := range []int{16 << 10, 128 << 10, 1 << 20, 4 << 20, 16 << 20, 64 << 20} {
+		if n > len(src) || n > len(dst) {
+			break
+		}
+		// The best of several runs of at least 4 MB.
+		again := max(1, 4<<20/n)
+		best := [3]float64{0, 0, math.Inf(1)}
+		for range 5 {
+			t0 := time.Now()
+			for range again {
+				copy(dst[:n], src[:n])
+			}
+			t1 := time.Now()
+			for range again {
+				clear(dst[:n])
+			}
+			t2 := time.Now()
+			size := float64(n * again)
+			best[0] = max(best[0], size/float64(max(1, t1.Sub(t0).Nanoseconds())))
+			best[1] = max(best[1], size/float64(max(1, t2.Sub(t1).Nanoseconds())))
+		}
+		ring := chase(dst[:n])
+		for range 3 {
+			const loads = 1 << 16
+			at := uint32(0)
+			t0 := time.Now()
+			for range loads {
+				at = binary.LittleEndian.Uint32(ring[at:])
+			}
+			best[2] = min(best[2], float64(time.Since(t0).Nanoseconds())/loads)
+			sink += uint64(at)
+		}
+		out = append(out, fmt.Sprintf("%d KB: copy %.1f, clear %.1f GB/s, load %.1f ns", n>>10, best[0], best[1], best[2]))
+	}
+	return strings.Join(out, "; ")
+}
+
+// chase makes b's cache lines of 128 bytes one ring in random order: the
+// first word of each is where the next one is.
+func chase(b []byte) []byte {
+	n := len(b) / 128
+	order := rand.New(rand.NewPCG(1, 2)).Perm(n)
+	first := 0
+	for i, line := range order {
+		if line == 0 {
+			first = i
+		}
+	}
+	for i := range order {
+		from, to := order[(first+i)%n], order[(first+i+1)%n]
+		binary.LittleEndian.PutUint32(b[from*128:], uint32(to*128))
+	}
+	return b
 }

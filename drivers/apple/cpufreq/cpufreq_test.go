@@ -1,6 +1,7 @@
 package cpufreq
 
 import (
+	"encoding/binary"
 	"math"
 	"testing"
 	"time"
@@ -77,4 +78,26 @@ func TestGovernor(t *testing.T) {
 			t.Errorf("%d: %+v", i, s)
 		}
 	}
+}
+
+func TestChase(t *testing.T) {
+	b := chase(make([]byte, 64<<10))
+	at, n := uint32(0), 0
+	for {
+		at = binary.LittleEndian.Uint32(b[at:])
+		if n++; at == 0 || n > 512 {
+			break
+		}
+	}
+	if n != 512 {
+		t.Errorf("a ring of %d lines", n)
+	}
+}
+
+func BenchmarkMemory(b *testing.B) {
+	src, dst := make([]byte, 64<<20), make([]byte, 64<<20)
+	for i := range src {
+		src[i] = byte(i)
+	}
+	b.Log(memorySpeeds(dst, src))
 }
