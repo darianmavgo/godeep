@@ -168,6 +168,9 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		defer func() {
 			c.r.Write32(IRQ_ENABLE, 0)
 			c.r.Write32(MODE, 0)
+			if c.line != nil {
+				c.line.Release()
+			}
 			if c.broken.Load() != nil {
 				return
 			}
