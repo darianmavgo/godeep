@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-174 capabilities of 91 drivers and subsystems: 67 confirmed native, 10 seen on Parallels.
+177 capabilities of 93 drivers and subsystems: 67 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -173,6 +173,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | IOMMU for coprocessor buffers (dma.Bus) | 2026-11-26 15:48 | n/a | 2026-12-07 20:24 |  |
+| t8110 DARTs | 2026-12-16 09:05 | n/a |  | ProRes, AVD and the scaler sit behind these; godeep had been writing the older t6000 layout to AVD's and the scaler's, so their earlier ready state proved nothing. Not yet run on the Mac. |
 
 ## `drivers/apple/dcp`
 
@@ -241,7 +242,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  |  |
+| media engines | 2026-11-29 22:52 | n/a |  | Ready only means power and DART came up. The one register map this driver uses for AVD, AVE, JPEG and the scaler matches no known hardware (Linux has a different driver for each), and no job has ever been run: each needs a real driver. |
 
 ## `drivers/apple/nco`
 
@@ -267,6 +268,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | firmware, device use reports | 2026-12-15 19:50 | n/a | 2026-12-15 21:01 | Boot 7: TestPMP turned the scaler's report off and on, acknowledged in 0.11 and 0.41 ms; 335 values registered, 52 tunables given, 2 firmware buffers. One tunable isn't in the device tree (fast-die-ctrl-ce-map). Effect on speed or power not measured. |
+
+## `drivers/apple/prores`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| ProRes encode and decode | 2026-12-16 09:05 | n/a |  | Written from the Linux driver; job descriptors match its builder byte for byte. Not yet run on the Mac: TestProRes compares the engine with the software decoder. |
 
 ## `drivers/apple/sart`
 
@@ -614,6 +621,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a |  | Generated docs/mac/hardware.db (236 built-in J316sAP/t6000 nodes mapped 1-to-1 to Apple Device Tree + FDT, incl. 55 security/isolation blocks: SecureROM, iBoot/1TR, SEPFW, MCC TZ, SEP, Touch ID/Mesa, AES, SPI NOR, SART, DARTs) and docs/mac/Hardware.md; wired logd auto-seed & live boot sync into GODEEPDATA:godeep/godeep.db (mac_hardware + summary/security views for GoDeep App SQL browser), cross-target hw shell builtin, and godev hardware gen/md/ls/sync-db/pull. Host-tested 50x -race and bare-metal applem1 kernel built; live boot sync not yet run on real Mac (needs next native boot). |
 | hw trace | 2026-12-14 15:26 | n/a |  | logd appends each driver d.Logf line to hw_trace (boot_id, t_ms, device, line) on the same flush as log.txt. A driver still starting stays starting, and last_boot_state is that last line. pcie0's first line records the ADT bases and tunable sizes. hw trace [device] prints the newest boot. Host tests pass. Not booted. |
 | per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Added go_test, test_status, demo_cmd, demo_desc, demo_status columns + live migration to mac_hardware (docs/mac/hardware.db + godeep.db + docs/mac/Hardware.md); all 236 built-in M1 Pro nodes mapped to TestNativeHardware/<cat>/<slug> in tests/native/hardware_test.go and human-visible proof demos via hw demo [list\|all\|<target>] & hw test in apps/sh/hwdemo.go; updated AGX row with 2026-12-14 12:09 compute pass (103 tests passing, 162 demos ready); 50x -race, -tags native compile, and GOOS=godeep arm64 build pass; live hw demo/test not yet run on real Mac (needs next native boot) |
+
+## `pkg/prores`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| software ProRes decode | 2026-12-16 09:05 |  |  | Go decoder for progressive 4:2:2 and 4:4:4; every sample within 1 of ffmpeg's on two frames, 1.2 million fuzz inputs. Not wired to a player yet; no interlaced frames or alpha. |
 
 ## `pkg/settings`
 

@@ -82,6 +82,8 @@ type Config struct {
 	Kind       Kind
 	DART       uint64
 	DARTStream int
+	T8110      bool // the DART is an apple,t8110-dart
+	Tunables   []dart.Tunable
 	Power      []pmgr.Domain
 }
 
@@ -96,6 +98,7 @@ func ConfigFromFDT(n *fdt.Node, kind Kind) (Config, error) {
 			}
 		}
 	}
+	c.Tunables, c.T8110 = dart.T8110FromFDT(n)
 	doms, err := pmgr.FromFDT(n)
 	if err != nil {
 		return c, err
@@ -120,7 +123,7 @@ type Engine struct {
 	kind     Kind
 	r        mmio.Regs
 	alloc    *dma.Allocator
-	dartRegs mmio.Regs
+	fault    func() string // the DART's last fault
 	jobs     atomic.Uint64
 	errs     atomic.Uint64
 }
@@ -206,8 +209,8 @@ func (e *Engine) Scale2D(ctx context.Context, src, dst *dma.Buffer, srcW, srcH, 
 // Devices reports media accelerator telemetry for lsdev.
 func (e *Engine) Devices() []string {
 	out := []string{fmt.Sprintf("Apple %s: jobs %d, errors %d", e.kind, e.jobs.Load(), e.errs.Load())}
-	if e.dartRegs != nil {
-		if f := dart.Fault(e.dartRegs); f != "" {
+	if e.fault != nil {
+		if f := e.fault(); f != "" {
 			out = append(out, "DART fault: "+f)
 		}
 	}
@@ -256,22 +259,28 @@ func driverFor(compat string, defaultKind Kind, regs func(base uint64) mmio.Regs
 			}
 		}
 		alloc := d.DMA
-		var dartRegs mmio.Regs
+		var fault func() string
 		if cfg.DART != 0 && alloc != nil {
-			dartRegs = regs(cfg.DART)
+			dartRegs := regs(cfg.DART)
 			base, size := alloc.Region()
 			dt, err := dart.Build(alloc, base, size&^(dart.PageSize-1), IOVABase)
 			if err != nil {
 				return fmt.Errorf("media: dart build: %w", err)
 			}
 			defer dt.Free()
-			if err := dart.Attach(dartRegs, cfg.DARTStream, dt); err != nil {
+			if cfg.T8110 {
+				x := &dart.T8110{Regs: dartRegs, Tunables: cfg.Tunables}
+				fault, err = x.Fault, x.Attach(cfg.DARTStream, dt)
+			} else {
+				fault, err = func() string { return dart.Fault(dartRegs) }, dart.Attach(dartRegs, cfg.DARTStream, dt)
+			}
+			if err != nil {
 				return fmt.Errorf("media: dart attach: %w", err)
 			}
 			alloc = alloc.Translated(IOVABase)
 		}
 		eng := New(cfg.Kind, regs(d.Reg[0].Base), alloc)
-		eng.dartRegs = dartRegs
+		eng.fault = fault
 		d.Ready(eng)
 		<-ctx.Done()
 		return nil

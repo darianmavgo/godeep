@@ -30,6 +30,7 @@ import (
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmp"
+	"godeep/drivers/apple/prores"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -123,6 +124,7 @@ func init() {
 	for _, d := range media.Drivers(window) {
 		dev.Register(d)
 	}
+	dev.Register(prores.Driver(window))
 	for _, d := range ane.Drivers(window) {
 		dev.Register(d)
 	}

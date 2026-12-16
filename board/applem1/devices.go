@@ -33,6 +33,7 @@ import (
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/apple/pmp"
+	"godeep/drivers/apple/prores"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -378,6 +379,13 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			}
 		case media.CompatAVE, media.CompatAVELegacy:
 			if c, err := media.ConfigFromFDT(fn, media.KindAVE); err != nil {
+				n.Config = err
+			} else {
+				n.Config = c
+			}
+		case prores.Compatible:
+			n.Name = "prores0"
+			if c, err := prores.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
