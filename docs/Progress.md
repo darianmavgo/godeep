@@ -183,7 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 17: speeds jump by 2 to 3 times with the core that does the work; under Linux all eight fast cores read 46 to 49 and copy 32 to 36 GB/s. GoBoot's per-core and per-cluster settings match m1n1's source. TestCPUFreq now measures each core by itself and prints the clusters' registers. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 18: all fast cores alike, a steady 15.8 GB/s reading and 5.3 copying, now and then 25.8 and 13.4; Linux 46 to 49 and 32 to 36. The clusters' registers look right. Suspects are modes of the core that Linux sets and godeep doesn't: SSBS (loads overtaking stores), DIT, TSO; TestCPUFreq reads them and switches the first two. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
