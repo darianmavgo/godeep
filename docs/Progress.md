@@ -200,7 +200,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Type-C PHY DisplayPort mode | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23: the HDMI port's PHY trained 4 lanes at 5400 MHz. The other link rates are only host-tested. |
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | 2026-12-16 12:03: TestUSBLink FAIL: Windows enumerates it and turns the interface on, then the controller goes dead when the first transfer on a non-control endpoint starts. Linux on this Mac fails the same way with the same PC (network and serial functions, both speeds), so the cause is below the driver and unknown. Needs the PC awake to go on. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Built, not run: the notification endpoint is set up as a bulk one in the controller. With Linux on this Mac and the same Windows PC, functions with an interrupt endpoint (NCM, ACM) stop the controller dead, bulk-only ones (storage, serial) work; L1 sleep is not the cause. Last boot (2026-12-16 12:03): TestUSBLink FAIL. Needs a native boot with the PC awake. |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
@@ -288,7 +288,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI audio |  |  |  | Dropped by the user 2026-12-16; the monitor here has no sound. Not written: SIO transfers and the display's audio service. |
+| HDMI audio |  |  |  | A monitor with stereo sound is in since 2026-12-16 13:55 and Linux gets its audio service. To write: SIO transfers and the display's audio service (endpoint 0x29). |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`

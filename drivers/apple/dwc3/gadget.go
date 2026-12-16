@@ -64,7 +64,7 @@ const (
 	dgcmdScratchLo   = 0x04
 	dgcmdScratchHi   = 0x05
 
-	epControl, epBulk, epIntr = 0, 2, 3
+	epControl, epBulk = 0, 2
 
 	trbHWO, trbLST, trbISP, trbIOC = 1 << 0, 1 << 1, 1 << 10, 1 << 11
 	trbNormal                      = 1 << 4
@@ -283,9 +283,6 @@ func (x *gadget) configure(n, typ, mps int) error {
 		p0 |= uint32(n>>1) << 17 // IN: transmit FIFO, one per endpoint address, as Linux (m1n1 uses n)
 	}
 	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events
-	if typ == epIntr {
-		p1 |= (intrInterval - 1) << 16
-	}
 	if err := x.cmd(n, cmdSetEPConfig, p0, p1, 0); err != nil {
 		return err
 	}
@@ -314,12 +311,20 @@ func (x *gadget) start(n int, kind uint32, length int) error {
 // endpoints sets the function's endpoints up when the host selects the
 // configuration (Linux does it then, after every reset): what still ran
 // ends, and resources are handed out again after the control endpoint's two.
+//
+// The notification endpoint is an interrupt endpoint to the host (the
+// descriptors say so) and a bulk one to the controller: the host's IN
+// tokens and the packets that answer them are the same for both at high
+// speed. On this Mac's controller, functions with a real interrupt endpoint
+// stop all transfers, the control endpoint's too, as soon as it starts:
+// Linux's NCM and ACM gadgets do (2026-12-16, same computer), while its
+// bulk-only ones (mass storage, plain serial) work.
 func (x *gadget) endpoints() error {
 	x.endTransfers()
 	if err := x.cmd(pEP0Out, cmdStartConfig|2<<16, 0, 0, 0); err != nil {
 		return err
 	}
-	for _, c := range []struct{ n, typ, mps int }{{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
+	for _, c := range []struct{ n, typ, mps int }{{pIntrIn, epBulk, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
 		if err := x.configure(c.n, c.typ, c.mps); err != nil {
 			return err
 		}
