@@ -40,8 +40,11 @@ func fbSpans(above, dramEnd, fbBase, fbSize uint64) (out [3]fbSpan, n int) {
 	return out, ns
 }
 
+// holePage is the page size (mmu.go granule).
+const holePage = 16 << 10
+
 // carveWB splits [lo, hi) into Normal non-cacheable spans with write-back
-// holes. Each hole is rounded out to 4 KB pages, clipped to the window,
+// holes. Each hole is rounded out to pages, clipped to the window,
 // and merged with any it touches. holes need not be sorted. The spans
 // cover [lo, hi) exactly, in order, or n is 0 when the window is empty.
 func carveWB(lo, hi uint64, holes []wbHole) (out [maxWBSpans]fbSpan, n int) {
@@ -54,8 +57,8 @@ func carveWB(lo, hi uint64, holes []wbHole) (out [maxWBSpans]fbSpan, n int) {
 		if h.size == 0 || nr == maxWBHoles {
 			continue
 		}
-		a := h.base &^ 0xfff
-		b := (h.base + h.size + 0xfff) &^ 0xfff
+		a := h.base &^ (holePage - 1)
+		b := (h.base + h.size + holePage - 1) &^ (holePage - 1)
 		if a < lo {
 			a = lo
 		}

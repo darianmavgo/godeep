@@ -13,6 +13,7 @@ import (
 	"godeep/arch/arm64"
 
 	"godeep/drivers/apple/cpufreq"
+	"godeep/drivers/apple/wdt"
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/xnufb"
@@ -21,6 +22,7 @@ import (
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
 	"godeep/kernel/klog"
+	"godeep/kernel/mmio"
 	"godeep/kernel/pstore"
 	"godeep/pkg/bootslot"
 )
@@ -245,6 +247,8 @@ func NewBoard() kernel.Board {
 			b.Autorun = chains
 			b.Info += "; " + note
 			blog("board: unattended test\n")
+		} else {
+			wdt.New(mmio.Window{Base: wdtBase}).Stop() // the entry code's, for test boots only
 		}
 		b.Devices = append(b.Devices, dev.Node{Name: "cpufreq", Compatible: cpufreq.Compatible, Config: cpufreqConfig(root)})
 		var irqInfo string

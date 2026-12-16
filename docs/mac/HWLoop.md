@@ -39,7 +39,8 @@ The latest slot keeps the last test's boot arguments: after the loop, run `make 
 | A test or driver is stuck | `godeep.hwtest.limit` (120 s by default), in its own chain |
 | The log disk is stuck | `reboot` waits 10 s for the save, then resets |
 | The kernel stops scheduling | the 30 s watchdog |
-| A hang before the watchdog driver starts | **nothing: hold the power button** |
+| A hang before the watchdog driver starts | the watchdog the first instructions arm (60 s; `entry_arm64.s`, not seen to bite yet) |
+| A hang in the boot loader | **nothing: hold the power button** |
 | Same result 3 times for a device | `hwloop boot` refuses it |
 | 30 boots since `start` | `hwloop boot` refuses until a person says go on |
 

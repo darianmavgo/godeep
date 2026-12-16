@@ -22,20 +22,20 @@ func TestFBSpans(t *testing.T) {
 	if n != 3 || spans[0].wb || spans[1].wb == false || spans[2].wb {
 		t.Fatalf("split: %+v", spans[:n])
 	}
-	if spans[0].start != above || spans[0].end != fb&^0xfff || spans[1].start != fb&^0xfff {
+	if spans[0].start != above || spans[0].end != fb&^(holePage-1) || spans[1].start != fb&^(holePage-1) {
 		t.Fatalf("edges: %+v", spans[:n])
 	}
-	if spans[1].end&(0xfff) != 0 || spans[1].end < fb+size || spans[2].start != spans[1].end || spans[2].end != end {
+	if spans[1].end&(holePage-1) != 0 || spans[1].end < fb+size || spans[2].start != spans[1].end || spans[2].end != end {
 		t.Fatalf("page round: %+v", spans[:n])
 	}
 	// Entirely outside the window: leave it non-cacheable.
-	spans, n = fbSpans(above, end, above-0x2000, 0x1000)
+	spans, n = fbSpans(above, end, above-0x8000, 0x4000)
 	if n != 1 || spans[0].wb {
 		t.Fatalf("outside: %+v", spans[:n])
 	}
 	// Straddling the start: only the pages inside the window are write-back.
-	spans, n = fbSpans(above, end, above-0x1000, 0x8000)
-	if n != 2 || !spans[0].wb || spans[0].start != above || spans[0].end != above+0x7000 || spans[1].wb {
+	spans, n = fbSpans(above, end, above-0x4000, 0x2_0000)
+	if n != 2 || !spans[0].wb || spans[0].start != above || spans[0].end != above+0x1_c000 || spans[1].wb {
 		t.Fatalf("straddle: %+v", spans[:n])
 	}
 }
@@ -65,7 +65,7 @@ func TestCarveWBUAT(t *testing.T) {
 	}
 	var covered uint64
 	for i, s := range spans[:n] {
-		if s.start >= s.end || s.start&^0xfff != s.start || s.end&^0xfff != s.end {
+		if s.start >= s.end || (s.start|s.end)&(holePage-1) != 0 {
 			t.Fatalf("span %d not page-aligned: %+v", i, s)
 		}
 		if i > 0 && s.start != spans[i-1].end {
@@ -85,7 +85,7 @@ func TestCarveWBUAT(t *testing.T) {
 	if !spanWB(spans[:n], 0x103_fffb_8000) || !spanWB(spans[:n], 0x103_d9e6_8000) {
 		t.Fatal("ttbs or calibration blob is not write-back")
 	}
-	if !spanWB(spans[:n], fb&^0xfff) {
+	if !spanWB(spans[:n], fb&^(holePage-1)) {
 		t.Fatal("framebuffer is not write-back")
 	}
 	// The same holes plus a spin-table page below RAM, and the fixed
@@ -99,7 +99,7 @@ func TestCarveWBUAT(t *testing.T) {
 	}
 
 	mem := ptmem{}
-	b := pgtable.Builder{Mem: mem, ArenaNext: 0x1000, ArenaEnd: 0x10_0000, Limit: 1 << 41}
+	b := pgtable.Builder{Mem: mem, Granule: pgtable.Granule16K, ArenaNext: 0xc000, ArenaEnd: 0x10_0000, Limit: 1 << 41}
 	for _, s := range spans[:n] {
 		a := pgtable.NormalNC
 		if s.wb {
@@ -113,11 +113,11 @@ func TestCarveWBUAT(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, attr, level, ok := pgtable.Walk(mem, root, 0x103_fff7_0000)
+	_, attr, level, ok := pgtable.Granule16K.Walk(mem, root, 0x103_fff7_0000)
 	if !ok || attr != pgtable.Normal || level != 3 {
 		t.Fatalf("handoff maps as %v level %d ok %v", attr, level, ok)
 	}
-	_, attr, _, ok = pgtable.Walk(mem, root, 0x103_fff7_4000)
+	_, attr, _, ok = pgtable.Granule16K.Walk(mem, root, 0x103_fff7_4000)
 	if !ok || attr != pgtable.NormalNC {
 		t.Fatalf("gap maps as %v ok %v", attr, ok)
 	}

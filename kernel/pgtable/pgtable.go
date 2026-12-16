@@ -1,6 +1,8 @@
-// Package pgtable builds arm64 stage-1 translation tables: 4 KB granule,
-// 48-bit virtual addresses (TCR_EL1.T0SZ = 16), four levels, identity
-// mapped (VA == PA, as the godeep runtime expects).
+// Package pgtable builds arm64 stage-1 translation tables, identity mapped
+// (VA == PA, as the godeep runtime expects), with either granule:
+//
+//	4 KB   48-bit addresses (TCR_EL1.T0SZ = 16), root at level 0, blocks of 1 GB and 2 MB
+//	16 KB  47-bit addresses (T0SZ = 17), root at level 1, blocks of 32 MB
 //
 // arch/arm64's own MMU code starts at level 1 with a 39-bit address space, so it
 // can only map the first 512 GB. Apple M1 Pro RAM starts at 0x100_0000_0000
@@ -45,7 +47,51 @@ const (
 	MAIR = 0x44<<(8*mairNormalNC) | 0xff<<(8*mairNormal) | 0x00<<(8*mairDevice)
 )
 
-// TCR returns the TCR_EL1 value for these tables, given the CPU's physical
+// Granule is the size of a page and of a table.
+type Granule uint8
+
+const (
+	Granule4K  Granule = iota
+	Granule16K         // what Apple's cores are made for
+)
+
+// Size in bytes.
+func (g Granule) Size() uint64 {
+	if g == Granule16K {
+		return 16 << 10
+	}
+	return 4 << 10
+}
+
+// entries of a table.
+func (g Granule) entries() uint64 { return g.Size() / 8 }
+
+// root is the level translation starts at.
+func (g Granule) root() int {
+	if g == Granule16K {
+		return 1
+	}
+	return 0
+}
+
+// shift: an entry at lvl covers 1<<shift bytes.
+func (g Granule) shift(lvl int) uint {
+	if g == Granule16K {
+		return uint(47 - 11*lvl) // 36 (64 GB), 25 (32 MB), 14
+	}
+	return uint(39 - 9*lvl) // 39 (512 GB), 30 (1 GB), 21 (2 MB), 12
+}
+
+// TCR returns the TCR_EL1 value for g's tables, given PARange.
+func (g Granule) TCR(parange uint64) uint64 {
+	v := TCR(parange)
+	if g == Granule16K {
+		v = v&^0x3f | 17 | 0b10<<14
+	}
+	return v
+}
+
+// TCR returns the TCR_EL1 value for 4 KB tables, given the CPU's physical
 // address size field (ID_AA64MMFR0_EL1.PARange, bits 3:0).
 func TCR(parange uint64) uint64 {
 	if parange > 0b110 {
@@ -87,7 +133,7 @@ type Memory interface {
 	Write64(addr uint64, v uint64)
 }
 
-// Region is a mapped range; bounds must be 4 KB aligned.
+// Region is a mapped range; bounds must be aligned to the granule.
 type Region struct {
 	Start, End uint64
 	Attr       Attr
@@ -101,11 +147,13 @@ const MaxRegions = 32
 
 // Builder lays out tables in an arena of physical memory.
 type Builder struct {
-	Mem Memory
-	// Arena for tables: [ArenaNext, ArenaEnd), 4 KB aligned.
+	Mem     Memory
+	Granule Granule
+	// Arena for tables: [ArenaNext, ArenaEnd), aligned to the granule.
 	ArenaNext, ArenaEnd uint64
 	// Limit: addresses [0, Limit) are mapped (Device unless a region says
-	// otherwise); above it everything faults. Rounded up to 512 GB.
+	// otherwise); above it everything faults. Rounded up to 512 GB (64 GB with
+	// the 16 KB granule).
 	Limit uint64
 	// Regions, sorted by Start, non-overlapping.
 	Regions [MaxRegions]Region
@@ -123,11 +171,11 @@ func (e Error) Error() string { return string(e) }
 
 const (
 	ErrArena     = Error("pgtable: out of table arena")
-	ErrAlign     = Error("pgtable: region not 4 KB aligned")
+	ErrAlign     = Error("pgtable: region not aligned to a page")
 	ErrOrder     = Error("pgtable: regions overlap or are unsorted")
 	ErrTooMany   = Error("pgtable: too many regions")
-	ErrLimit     = Error("pgtable: limit beyond 48-bit address space")
-	ErrArenaSize = Error("pgtable: arena not 4 KB aligned")
+	ErrLimit     = Error("pgtable: limit beyond the address space")
+	ErrArenaSize = Error("pgtable: arena not aligned to a page")
 )
 
 // Add appends a region.
@@ -135,7 +183,7 @@ func (b *Builder) Add(start, end uint64, a Attr) error {
 	if b.N == MaxRegions {
 		return ErrTooMany
 	}
-	if start&0xfff != 0 || end&0xfff != 0 || end <= start {
+	if (start|end)&(b.Granule.Size()-1) != 0 || end <= start {
 		return ErrAlign
 	}
 	if b.N > 0 && start < b.Regions[b.N-1].End {
@@ -164,46 +212,49 @@ func (b *Builder) attrRange(addr, end uint64) (a Attr, split bool) {
 }
 
 func (b *Builder) alloc() (uint64, error) {
-	if b.ArenaNext+4096 > b.ArenaEnd {
+	size := b.Granule.Size()
+	if b.ArenaNext+size > b.ArenaEnd {
 		return 0, ErrArena
 	}
 	t := b.ArenaNext
-	b.ArenaNext += 4096
-	for i := uint64(0); i < 512; i++ {
+	b.ArenaNext += size
+	for i := uint64(0); i < size/8; i++ {
 		b.Mem.Write64(t+8*i, 0)
 	}
 	return t, nil
 }
 
-// Build writes the tables and returns the level-0 table address (TTBR0_EL1).
+// Build writes the tables and returns the root's address (TTBR0_EL1).
 func (b *Builder) Build() (uint64, error) {
-	if b.ArenaNext&0xfff != 0 || b.ArenaEnd&0xfff != 0 {
+	if (b.ArenaNext|b.ArenaEnd)&(b.Granule.Size()-1) != 0 {
 		return 0, ErrArenaSize
 	}
-	if b.Limit > 1<<48 {
+	lvl := b.Granule.root()
+	shift := b.Granule.shift(lvl)
+	if b.Limit > b.Granule.entries()<<shift {
 		return 0, ErrLimit
 	}
-	l0, err := b.alloc()
+	root, err := b.alloc()
 	if err != nil {
 		return 0, err
 	}
-	for i := uint64(0); i<<39 < b.Limit; i++ {
-		l1, err := b.alloc()
+	for i := uint64(0); i<<shift < b.Limit; i++ {
+		next, err := b.alloc()
 		if err != nil {
 			return 0, err
 		}
-		b.Mem.Write64(l0+8*i, l1|descTable)
-		if err := b.fill(l1, i<<39, 1); err != nil {
+		b.Mem.Write64(root+8*i, next|descTable)
+		if err := b.fill(next, i<<shift, lvl+1); err != nil {
 			return 0, err
 		}
 	}
-	return l0, nil
+	return root, nil
 }
 
 // fill populates the table at t covering base.. at level lvl (1, 2 or 3).
 func (b *Builder) fill(t, base uint64, lvl int) error {
-	shift := uint(39 - 9*lvl) // 30, 21, 12
-	for i := uint64(0); i < 512; i++ {
+	shift := b.Granule.shift(lvl)
+	for i := uint64(0); i < b.Granule.entries(); i++ {
 		addr := base + i<<shift
 		end := addr + 1<<shift
 		a, split := b.attrRange(addr, end)
@@ -211,7 +262,7 @@ func (b *Builder) fill(t, base uint64, lvl int) error {
 			split = true
 		}
 		if split && lvl == 3 {
-			return ErrAlign // unreachable with 4 KB aligned regions
+			return ErrAlign // unreachable with aligned regions
 		}
 		switch {
 		case split:
@@ -238,10 +289,15 @@ func (b *Builder) fill(t, base uint64, lvl int) error {
 // tests and diagnostics. It returns the attribute, the level of the leaf
 // (1 = 1 GB block, 2 = 2 MB block, 3 = 4 KB page) and ok=false on a fault.
 func Walk(m Memory, root, va uint64) (pa uint64, a Attr, level int, ok bool) {
+	return Granule4K.Walk(m, root, va)
+}
+
+// Walk is Walk for g's tables (16 KB: level 2 = 32 MB block, 3 = 16 KB page).
+func (g Granule) Walk(m Memory, root, va uint64) (pa uint64, a Attr, level int, ok bool) {
 	t := root
-	for lvl := 0; lvl <= 3; lvl++ {
-		shift := uint(39 - 9*lvl)
-		d := m.Read64(t + 8*((va>>shift)&511))
+	for lvl := g.root(); lvl <= 3; lvl++ {
+		shift := g.shift(lvl)
+		d := m.Read64(t + 8*((va>>shift)&(g.entries()-1)))
 		if d&descValid == 0 {
 			return 0, 0, lvl, false
 		}
@@ -267,7 +323,8 @@ func Walk(m Memory, root, va uint64) (pa uint64, a Attr, level int, ok bool) {
 	return 0, 0, 3, false
 }
 
-// Descriptors reads the descriptors the walk for va passes through, from
+// Descriptors reads the descriptors the walk for va through 4 KB tables
+// passes, from
 // level 0 to its leaf or the first invalid one, for diagnostics. n is how
 // many it read.
 func Descriptors(m Memory, root, va uint64) (d [4]uint64, n int) {

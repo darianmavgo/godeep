@@ -33,13 +33,13 @@ const (
 	StageRuntime
 )
 
-// Early vector table and fault stack: free space below the page-table arena
-// (mmu.go tableArena), above arch/arm64's vectors (RamStart) and the boot tables
-// (RamStart+0x1000/0x2000) that cpuinit builds.
+// Early vector table and fault stack: free space above
+// arch/arm64's vectors (RamStart), below the boot tables
+// (RamStart+0x4000/0x8000) that cpuinit builds.
 const (
 	earlyVectors = 0x800  // RamStart offset (entry_arm64.s)
 	faultStack   = 0x4000 // RamStart offset, top (early_arm64.s)
-	bootL1       = 0x2000 // RamStart offset (entry_arm64.s)
+	bootL2       = 0x8000 // RamStart offset (entry_arm64.s)
 )
 
 var (
@@ -209,24 +209,24 @@ func earlyScreen() {
 	stage(StageGo)
 }
 
-// mapEarly adds [base, base+size) to cpuinit's boot tables as 1 GB Normal
-// non-cacheable blocks (as the final tables map it, mmu.go). Only GBs under
-// the same L0 entry as RAM, outside godeep's own region and not yet mapped.
+// mapEarly adds [base, base+size) to cpuinit's boot tables as 32 MB Normal
+// non-cacheable blocks (as the final tables map it, mmu.go). Only blocks
+// under the same L1 entry as RAM, outside godeep's own region and not yet mapped.
 func mapEarly(base, size uint64) bool {
 	const (
-		gb      = 1 << 30
+		block   = 32 << 20
 		ncBlock = 1<<54 | 1<<53 | 1<<10 | 2<<8 | 2<<2 | 1 // UXN PXN AF outer-shareable MAIR[2] block
 	)
 	if size == 0 || base < DRAM_BASE || base+size > DRAM_BASE+DRAM_SIZE ||
-		base>>39 != RAM_START>>39 || (base+size-1)>>39 != RAM_START>>39 {
+		base>>36 != RAM_START>>36 || (base+size-1)>>36 != RAM_START>>36 {
 		return false
 	}
-	l1 := uint64(RAM_START + bootL1)
-	for g := base &^ (gb - 1); g < base+size; g += gb {
-		if g < DMA_BASE+DMA_SIZE && g+gb > RAM_START {
+	l2 := uint64(RAM_START + bootL2)
+	for g := base &^ (block - 1); g < base+size; g += block {
+		if g < DMA_BASE+DMA_SIZE && g+block > RAM_START {
 			return false // overlaps godeep's own region: the tree is wrong
 		}
-		slot := l1 + (g>>30&511)*8
+		slot := l2 + (g>>25&2047)*8
 		if read64(slot) == 0 {
 			write64(slot, g|ncBlock)
 		}

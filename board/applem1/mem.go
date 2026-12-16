@@ -25,6 +25,8 @@ const (
 	EXEC_BASE = DMA_BASE + DMA_SIZE       // NormalExec JIT code pool
 	EXEC_SIZE = 0x1000_0000               // 256 MB
 
+	wdtBase = 0x2_922b_0000 // soc/watchdog, armed by entry_arm64.s
+
 	// The boot device tree is copied to the start of the DMA region.
 	FDT_RESERVE = 0x200000
 

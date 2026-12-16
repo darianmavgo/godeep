@@ -56,7 +56,12 @@ func agxTLBFlush(asid uint8, addr, size uint64) {
 	}
 }
 
-const tableArena = 0x4000
+// granule is the page size: entry_arm64.s's boot tables have it too, and
+// the other cores take TCR from the boot core. The cores read ahead from
+// memory only with Apple's own 16 KB pages.
+const granule = pgtable.Granule16K
+
+const tableArena = 0xc000 // above the boot tables (early.go)
 
 //go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
@@ -67,9 +72,9 @@ func hwinit0() {
 
 	ramStart, ramEnd := runtime.MemRegion()
 	textStart, textEnd := runtime.TextRegion()
-	textEnd = (textEnd + 0xfff) &^ 0xfff
+	textEnd = (textEnd + granule.Size() - 1) &^ (granule.Size() - 1)
 
-	pt = pgtable.Builder{Mem: &pm, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ 0xfff, Limit: 1 << 41}
+	pt = pgtable.Builder{Mem: &pm, Granule: granule, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ (granule.Size() - 1), Limit: 1 << 41}
 	blog("tables: ")
 	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped)) // page 0 must fault (pgtable.NilGuard)
 	// firmware, m1n1, U-Boot. m1n1's spin table and the GPU's UAT regions
@@ -96,7 +101,7 @@ func hwinit0() {
 }
 
 // mapBelowRAM maps [DRAM_BASE, ramStart). The spin table and any GPU
-// write-back regions that sit there get 4 KB write-back pages; the rest
+// write-back regions that sit there get write-back pages; the rest
 // stays Normal non-cacheable.
 func mapBelowRAM(ramStart uint64) {
 	holes, n := earlyHoles()
@@ -118,8 +123,8 @@ func mapAboveExec(dramEnd uint64) (mappedWB bool) {
 		holes[n] = wbHole{earlyFBBase, earlyFBSize}
 		n++
 	}
-	fbLo := earlyFBBase &^ 0xfff
-	fbHi := (earlyFBBase + earlyFBSize + 0xfff) &^ 0xfff
+	fbLo := earlyFBBase &^ (holePage - 1)
+	fbHi := (earlyFBBase + earlyFBSize + holePage - 1) &^ (holePage - 1)
 	spans, ns := carveWB(above, dramEnd, holes[:n])
 	for i := 0; i < ns; i++ {
 		a := pgtable.NormalNC
@@ -170,8 +175,8 @@ func spinPages(ramStart uint64) (lo, hi uint64, ok bool) {
 	if earlySpinLo == 0 {
 		return 0, 0, false
 	}
-	lo = uint64(int64(earlySpinLo)+spinMPIDR) &^ 0xfff
-	hi = (uint64(int64(earlySpinHi)+spinRetval+8) + 0xfff) &^ 0xfff
+	lo = uint64(int64(earlySpinLo)+spinMPIDR) &^ (holePage - 1)
+	hi = (uint64(int64(earlySpinHi)+spinRetval+8) + holePage - 1) &^ (holePage - 1)
 	return lo, hi, lo >= DRAM_BASE && hi <= ramStart && hi-lo <= 1<<20
 }
 

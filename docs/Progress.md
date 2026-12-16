@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-197 capabilities of 99 drivers and subsystems: 93 confirmed native, 10 seen on Parallels.
+199 capabilities of 100 drivers and subsystems: 93 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -183,7 +183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 14: caches and clearing are as fast as under Linux (64 MB cleared at 116 GB/s), but copying from memory is at 5.4 GB/s against 30 to 35. Linux without its fast-memory request still copies at 17, so something else costs a factor of six. TestCPUFreq now tells reads, writes, distances and several cores apart. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 15: one core reads 12.5 GB/s (Linux 45 to 49) and each further core adds as much, 85 GB/s with 8; the delay of one load is Linux's. Read-ahead is missing; trying 16 KB pages. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
@@ -354,6 +354,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| armed by the first instructions | 2026-12-16 16:30 | n/a |  | An unattended test boot that hangs before the watchdog's driver now resets after 60 s instead of needing the power button; other boots turn it off. Never seen to bite. |
 | watchdog, reboot | 2026-11-25 20:04 | n/a | 2026-11-26 |  |
 
 ## `drivers/arm/pl011`
@@ -547,6 +548,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | console tape: 32 MB UTF-8, saved as console.txt | 2026-12-09 10:00 |  | 2026-12-09 16:03 | GODEEPDATA:godeep/console.txt and console.prev.txt written by the native boots of 12-09 16:03 and 18:34 (full console incl. shell sessions, read on Omarchy). Not yet seen on Parallels. |
+
+## `kernel/pgtable`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| 16 KB pages | 2026-12-16 16:30 | n/a |  | Boot 15: one core never has more than about 15 cache lines on their way from memory, under Linux 57, though a single load takes the same 160 ns: the cores don't read ahead. Linux uses 16 KB pages, godeep 4 KB, so the Mac's tables (boot code and final) now have 16 KB pages too; GoBoot and Parallels keep 4 KB. Not booted yet. |
 
 ## `kernel/rtkit`
 

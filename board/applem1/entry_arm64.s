@@ -13,6 +13,7 @@
 // FDT copy area: the first 2MB of the DMA region (see mem.go).
 #define FDT_COPY 0x10200000000		// DMA_BASE (mem.go)
 #define FDT_MAX  0x200000
+#define WDT_BASE 0x2922b0000		// mem.go wdtBase
 #define DMA_SIZE 0x20000000		// mem.go
 #define EARLY_VECTORS 0x800		// early.go earlyVectors
 
@@ -32,9 +33,7 @@
 #define IMAGE_BASE 0x101000ff000		// TEXT_START - 0x1000
 
 // early identity map (see no_fdt below)
-#define EARLY_CONSOLE 0				// none: the framebuffer comes up after the Go runtime
 #define NORMAL_BLOCK  0x705			// AF | inner shareable | MAIR idx 1 | block
-#define DEVICE_BLOCK  0x0060000000000601	// UXN | PXN | AF | outer shareable | MAIR idx 0 | block
 
 // cpuinit's absolute link address. Go assembles `MOVD $sym(SB)` as
 // PC-relative (ADRP+ADD), which yields the *running* address; a data word
@@ -51,6 +50,17 @@ TEXT runtime∕godeep·CPUInit(SB),NOSPLIT|NOFRAME,$0
 start:
 	ADR	start, R1		// where cpuinit is running (PC-relative)
 	MOVD	R0, R19			// device tree from the boot loader (or 0)
+
+	// Reset the Mac if the watchdog's driver (drivers/apple/wdt) isn't there
+	// to take over in 60 s: an unattended test boot that hangs before it
+	// would need a person. Other boots turn this off in board.go.
+	MOVD	$WDT_BASE, R2
+	MOVW	ZR, 0x1c(R2)		// CTRL: off
+	MOVW	ZR, 0x10(R2)		// CUR_TIME
+	MOVD	$(60*24000000), R3
+	MOVW	R3, 0x14(R2)		// BITE_TIME
+	MOVD	$4, R3
+	MOVW	R3, 0x1c(R2)		// CTRL: reset when it bites
 
 	// The boot log, before anything else can go wrong (only once: the
 	// restart after relocation has R23 = RELOCATED).
@@ -232,60 +242,47 @@ vec:
 	// runs on Normal memory: with the MMU off everything is Device memory
 	// and Go's vector loads/stores take alignment faults. RAM and the DMA
 	// region above it (where the device tree was copied) are mapped with
-	// 1 GB Normal blocks; the early console's GB as Device. Same TCR as the
-	// final tables (48-bit VA, 4 KB granule), so RAM above 1 TB works.
+	// 32 MB Normal blocks. Same TCR as the final tables (47-bit VA, 16 KB
+	// granule: kernel/pgtable Granule16K), so RAM above 1 TB works.
 	// Hwinit0 adds the framebuffer (early.go mapEarly).
 	MOVD	runtime∕godeep·RamStart(SB), R6
 	MOVD	runtime∕godeep·RamSize(SB), R7
 	ADD	R6, R7, R7		// ramEnd
 	MOVD	$DMA_SIZE, R12
 	ADD	R12, R7, R7		// + the DMA region
-	ADD	$0x1000, R6, R8		// boot L0 table
-	ADD	$0x2000, R6, R9		// boot L1 table
+	ADD	$0x4000, R6, R8		// boot L1 table (early.go)
+	ADD	$0x8000, R6, R9		// boot L2 table (early.go bootL2)
 	MOVD	R8, R10
-	MOVD	$1024, R11
+	MOVD	$4096, R11		// both: 2048 entries each
 zero:
 	MOVD	ZR, (R10)
 	ADD	$8, R10, R10
 	SUB	$1, R11, R11
 	CBNZ	R11, zero
 
-	LSR	$39, R6, R10		// L0 index of RAM
+	LSR	$36, R6, R10		// L1 index of RAM: 64 GB each, all DRAM is in one
 	ORR	$3, R9, R11		// table descriptor
 	MOVD	R11, (R8)(R10<<3)
 
-	LSR	$30, R6, R10		// first GB of RAM
+	LSR	$25, R6, R10		// first 32 MB of RAM
 	SUB	$1, R7, R12
-	LSR	$30, R12, R12		// last GB of RAM
+	LSR	$25, R12, R12		// last 32 MB of RAM
 	MOVD	$NORMAL_BLOCK, R13
-gb:
-	LSL	$30, R10, R14
+blocks:
+	LSL	$25, R10, R14
 	ORR	R13, R14, R14
-	AND	$511, R10, R15
+	AND	$2047, R10, R15
 	MOVD	R14, (R9)(R15<<3)
 	ADD	$1, R10, R10
 	CMP	R12, R10
-	BLS	gb
-
-	MOVD	$EARLY_CONSOLE, R10	// its GB, as Device, if under the same L0 entry
-	LSR	$39, R10, R14
-	LSR	$39, R6, R15
-	CMP	R14, R15
-	BNE	no_console
-	LSR	$30, R10, R10
-	LSL	$30, R10, R14
-	MOVD	$DEVICE_BLOCK, R13
-	ORR	R13, R14, R14
-	AND	$511, R10, R15
-	MOVD	R14, (R9)(R15<<3)
-no_console:
+	BLS	blocks
 
 	MOVD	$0x44ff00, R0		// MAIR: Device-nGnRnE, Normal WB, Normal NC (kernel/pgtable.MAIR)
 	MSR	R0, MAIR_EL1
 	MRS	ID_AA64MMFR0_EL1, R0
 	AND	$7, R0, R0
 	LSL	$32, R0, R0		// IPS = PARange
-	MOVD	$0x803510, R1		// EPD1, TG0 4K, SH0 inner, WB, T0SZ 16 (kernel/pgtable.TCR)
+	MOVD	$0x80b511, R1		// EPD1, TG0 16K, SH0 inner, WB, T0SZ 17 (kernel/pgtable Granule16K.TCR)
 	ORR	R1, R0, R0
 	MSR	R0, TCR_EL1
 	MSR	R8, TTBR0_EL1
