@@ -2,7 +2,7 @@ package dcp
 
 import "image"
 
-// The picture the HDMI port shows until the desktop uses it: eight color
+// The HDMI port's test picture (TestHDMI): eight color
 // bars over a gray ramp, a white line around the edge (a cropped or scaled
 // picture loses it) and a white box that moves with every frame. Pixels are
 // 0xXXRRGGBB, little-endian.

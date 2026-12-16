@@ -57,6 +57,7 @@ type screen struct {
 	noHWScale   bool               // set if DCP firmware rejects a hardware-scaled swap
 	hwScaled    bool               // whether the last swap used DCP hardware scaling
 	shown     *surface
+	followers map[chan struct{}]struct{} // mirror.go
 	history   []*surface // shown, oldest first, still alive
 	frames    int
 	last      time.Duration // the last swap's submit-to-complete
@@ -135,6 +136,7 @@ func (s *screen) finishPendingLocked(ctx context.Context) error {
 	s.hwScaled = p.scaled
 	s.frames++
 	s.last = d
+	s.changed()
 	return nil
 }
 
@@ -206,6 +208,7 @@ func (s *screen) bootBack() {
 	}
 	s.front = -1
 	s.hwScaled = false
+	s.changed()
 	// Both buffers lack whatever the next surface draws.
 	s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
 }
@@ -266,6 +269,7 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 	s.frontW, s.frontH, s.frontStride = s.size.X, s.size.Y, stride
 	s.frames++
 	s.last = d
+	s.changed()
 	return nil
 }
 
@@ -330,6 +334,7 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 				active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
 				width: w, height: h, stride: srcStride, scaled: true,
 			}
+			s.changed()
 			return nil
 		}
 		if ctx.Err() != nil {
@@ -390,6 +395,7 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 		active: true, id: id, t0: swT0, bufIdx: back, dirty: full,
 		width: s.size.X, height: s.size.Y, stride: dstride, scaled: false,
 	}
+	s.changed()
 	return nil
 }
 

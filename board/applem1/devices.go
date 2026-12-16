@@ -444,6 +444,7 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := dcp.HDMIConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
+				c.Console = panelBootFB(root) // it mirrors the built-in panel
 				n.Config = c
 			}
 			n.Needs = append(n.Needs, pcie.SMCDevice) // its power switches
@@ -667,6 +668,20 @@ const ssdWrites = true
 
 // bootArg reports whether word is one of /chosen/bootargs' words.
 func bootArg(root *fdt.Node, word string) bool { return fdt.HasArg(fdt.Bootargs(root), word) }
+
+// panelBootFB is iBoot's framebuffer on the built-in panel (zero: unknown).
+func panelBootFB(root *fdt.Node) (b dcp.BootFB) {
+	root.Walk(func(n *fdt.Node) {
+		if b.Phys != 0 || !n.Compatible(dcp.Compatible) {
+			return
+		}
+		if c, err := dcp.ConfigFromFDT(n, image.Point{}); err == nil {
+			dcpBootFB(root, &c)
+			b = c.Boot
+		}
+	})
+	return b
+}
 
 // dcpBootFB describes iBoot's whole-panel framebuffer for the DCP: m1n1's
 // simple-framebuffer starts NotchHeight rows into it (this Mac: 74 rows of

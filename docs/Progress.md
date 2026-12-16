@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-182 capabilities of 94 drivers and subsystems: 76 confirmed native, 10 seen on Parallels.
+183 capabilities of 94 drivers and subsystems: 76 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -184,6 +184,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
 | brightness (F1/F2, dcp brightness) | 2026-12-08 | n/a |  | Built 12-08 evening (Asahi nits to DAC tables). Not run on the Mac. |
+| desktop on the HDMI monitor (mirrors the built-in panel) | 2026-12-16 12:18 | n/a |  | Built, not run on the Mac yet: the HDMI pipe scans out the panel's own buffer, scaled to fit, no copying. Needs a native boot (TestHDMI counts the panel frames that reach the monitor) and a person to look at the picture. |
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane |  | n/a |  |  |
 | vsync-paced presents (no tearing) |  | n/a |  | Plan: docs/mac/DCP.md section 5. |
@@ -287,7 +288,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI audio |  |  |  | Not started: needs a display or TV with sound (the monitor here has none by its EDID, and Linux gets no audio service for it either). SIO boots; its transfers and the display's audio service are to be written. |
+| HDMI audio |  |  |  | Dropped by the user 2026-12-16; the monitor here has no sound. Not written: SIO transfers and the display's audio service. |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`

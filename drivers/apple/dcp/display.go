@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -618,8 +619,9 @@ func (x *display) mapBlock(i int) (uint64, error) {
 
 // attachDisplayDART puts the display pipe's stream and piodma's on godeep's
 // tables: the DMA window at DefaultDARTBus, plus every region iBoot left
-// there (the framebuffer above all), so the screen keeps showing.
-func (x *display) attachDisplayDART() error {
+// there (the framebuffer above all), so the screen keeps showing, and extra
+// ones.
+func (x *display) attachDisplayDART(extra ...dart.Region) error {
 	if x.dispTables != nil {
 		return nil
 	}
@@ -633,7 +635,7 @@ func (x *display) attachDisplayDART() error {
 		return err
 	}
 	seen := map[dart.Region]bool{}
-	for _, r := range append(append([]dart.Region(nil), u.Fixed...), p.Fixed...) {
+	for _, r := range slices.Concat(u.Fixed, p.Fixed, extra) {
 		if seen[r] {
 			continue
 		}
