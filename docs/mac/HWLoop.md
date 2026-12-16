@@ -63,5 +63,5 @@ A guest selftest that measures the device is the pass condition. Never mark a ro
 | 10 | ProRes | TestProRes: decodes match the software decoder (`pkg/prores`), encodes decode back close to the source, jobs finish by interrupt. **Passed 2026-12-16** | nothing |
 | 11 | USB headset | TestUSBHeadset: packets both ways at the right rate, live microphone samples; **sound: a person** | a USB headset, boom arm down |
 | 12 | USB-C network link | TestUSBLink: the computer sets the adapter up and answers ARP | a computer on a USB-C data cable; `LIMIT` 180 (Windows takes up to a minute to pick an address) |
-| 13 | Display coprocessor at boot | TestDCP: IOMFB up, no callback answered late, a swap completes | nothing |
-| 14 | Camera | TestCamera: two frames with light and detail in them, not identical (only numbers are logged, no picture is kept) | lid open, some light |
+| 13 | Display coprocessor at boot | TestDCP: IOMFB up, no callback answered late, a swap completes. **Passed 2026-12-16** | nothing |
+| 14 | Camera | TestCamera: two frames with light and detail in them, not identical (only numbers are logged, no picture is kept). **Passed 2026-12-16** | lid open, some light |
