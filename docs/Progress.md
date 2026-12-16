@@ -199,7 +199,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Type-C PHY DisplayPort mode | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23: the HDMI port's PHY trained 4 lanes at 5400 MHz. The other link rates are only host-tested. |
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Boot 12: Windows' inbox NCM driver attached, but the link-up notification never left. Endpoint setup now follows Linux; boot 13 didn't exercise it, because the PC never reset the bus, and it ignored a Linux gadget on the same cable right after. Needs the PC awake and replugged. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | 2026-12-16 12:03: TestUSBLink FAIL: Windows enumerates it and turns the interface on, then the controller goes dead when the first transfer on a non-control endpoint starts. Linux on this Mac fails the same way with the same PC (network and serial functions, both speeds), so the cause is below the driver and unknown. Needs the PC awake to go on. |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Boot 13: first device on a USB-C port, a full-speed headset, enumerated and streamed. USB 3 fell back to USB 2 (PHY BIST, register 0x9c). Keyboards, sticks and Ethernet not plugged in yet. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
