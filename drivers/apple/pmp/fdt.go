@@ -23,6 +23,9 @@ type Config struct {
 	Report         uint64
 	Entries        []Entry
 	Trace          bool // godeep.rtkittrace
+
+	floor    *floor
+	floorErr error
 }
 
 // Range is physical addresses.
@@ -83,11 +86,14 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 			c.Tunables[name] = v
 		}
 	}
+	var pairs []uint32
+	var size uint64
 	n.Root().Walk(func(x *fdt.Node) {
 		switch {
 		case x.Compatible("apple,t6000-pmp-v2-report"):
+			pairs = x.U32s("apple,cpu-memory-floor")
 			if r := x.Reg(); len(r) > 0 {
-				c.Report = r[0].Base
+				c.Report, size = r[0].Base, r[0].Size
 			}
 		case x.Compatible("apple,t6000-pmp-v2-report-entry"):
 			if st := x.Strings("status"); len(st) > 0 && st[0] != "okay" {
@@ -101,6 +107,9 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	})
 	if c.Report == 0 || len(c.Entries) == 0 {
 		return c, errors.New("pmp: no report block in the device tree")
+	}
+	if c.floor, c.floorErr = floorFrom(pairs, c.Tunables["soc-device"], c.Tunables["ptd-range"]); c.floor != nil && c.floor.end > size {
+		c.floor, c.floorErr = nil, fmt.Errorf("pmp: memory floor: %#x is outside the report's %#x bytes", c.floor.end, size)
 	}
 	return c, nil
 }

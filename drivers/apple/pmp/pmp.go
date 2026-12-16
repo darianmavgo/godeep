@@ -66,6 +66,10 @@ type PMP struct {
 	missing  []string // asked for and not in the device tree
 	values   int      // registrations in all
 	notes    []string
+
+	floor     *floor // where fast memory is asked for (nil: floorErr)
+	floorErr  error
+	floorWord uint64 // asked for last
 }
 
 // Driver serves apple,t6000-pmp-v2. The board passes a Config.
@@ -105,7 +109,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 				return fmt.Errorf("pmp: %w", err)
 			}
 		}
-		p := &PMP{report: regs(c.Report), entries: c.Entries}
+		p := &PMP{report: regs(c.Report), entries: c.Entries, floor: c.floor, floorErr: c.floorErr}
 		for _, x := range c.DARTs {
 			r := regs(x.Base)
 			if err := dart.Attach(r, x.Stream, dt); err != nil {
@@ -386,6 +390,11 @@ func (p *PMP) Devices() []string {
 		fmt.Sprintf("RTKit v%d, endpoints %#x", in.Version, in.Endpoints),
 		fmt.Sprintf("report: status %#x target %#x actual %#x", p.report.Read64(repStatus), p.report.Read64(repTarget), p.report.Read64(repActual)),
 		fmt.Sprintf("firmware holds %d buffers, %d KB; registered %d values; %d tunables given", p.allocs, p.bytes/1024, p.values, len(p.tunables)),
+	}
+	if p.floor != nil {
+		out = append(out, fmt.Sprintf("memory for the processors: asked %#x at %#x, state %#x", p.floorWord, p.floor.entries, p.report.Read64(p.floor.state)))
+	} else if p.floorErr != nil {
+		out = append(out, p.floorErr.Error())
 	}
 	if len(p.missing) > 0 {
 		out = append(out, fmt.Sprintf("tunables not in the device tree: %q", p.missing))

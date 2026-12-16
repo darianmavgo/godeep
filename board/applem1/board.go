@@ -12,6 +12,7 @@ import (
 
 	"godeep/arch/arm64"
 
+	"godeep/drivers/apple/cpufreq"
 	"godeep/drivers/arm/pl011"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/xnufb"
@@ -245,6 +246,7 @@ func NewBoard() kernel.Board {
 			b.Info += "; " + note
 			blog("board: unattended test\n")
 		}
+		b.Devices = append(b.Devices, dev.Node{Name: "cpufreq", Compatible: cpufreq.Compatible, Config: cpufreqConfig(root)})
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root, prevLog)
 		b.Info += "; " + irqInfo

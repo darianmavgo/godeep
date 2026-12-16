@@ -553,7 +553,6 @@ type movieView struct {
 	rotation int
 	title    string
 	length   time.Duration
-	run      func(func(context.Context)) bool
 	press    func(op string) // what the user wants: toggle, stop, back, forward, ...
 	cancel   context.CancelFunc
 	frames   chan *yuv.Image
@@ -565,7 +564,6 @@ type movieView struct {
 	last    *yuv.Image
 	area    image.Rectangle // last's, in the surface
 	second  int
-	workers int
 	convert time.Duration // all pictures'
 }
 
@@ -582,8 +580,8 @@ type movieWindow interface {
 // openView shows the film on s until the view is closed. ctx and cancel are
 // the surface's.
 func (m *movie) openView(ctx context.Context, cancel context.CancelFunc, s gpu.Surface, press func(string)) error {
-	v := &movieView{surface: s, rotation: m.video.Rotation, title: path.Base(m.name), length: m.index.Duration, run: m.run, press: press,
-		cancel: cancel, frames: make(chan *yuv.Image), drawn: make(chan time.Duration), gone: make(chan struct{}), second: -1, workers: 6}
+	v := &movieView{surface: s, rotation: m.video.Rotation, title: path.Base(m.name), length: m.index.Duration, press: press,
+		cancel: cancel, frames: make(chan *yuv.Image), drawn: make(chan time.Duration), gone: make(chan struct{}), second: -1}
 	v.window, _ = s.(movieWindow)
 	if !m.run(func(context.Context) { defer close(v.gone); v.loop(ctx) }) {
 		cancel()
@@ -698,20 +696,11 @@ func (v *movieView) draw(ctx context.Context) {
 	if v.last != nil {
 		t0 := time.Now()
 		v.table.For(v.last)
-		var wait sync.WaitGroup
-		n := v.workers
-		for i := 0; i < n; i++ {
-			y0, y1 := i*area.Dy()/n, (i+1)*area.Dy()/n
-			part := func(context.Context) {
-				defer wait.Done()
-				v.table.Draw(pix, stride, area, v.last, v.rotation, y0, y1)
-			}
-			wait.Add(1)
-			if i == n-1 || !v.run(part) {
-				part(ctx)
-			}
-		}
-		wait.Wait()
+		// Small strips, so that a slow core holds up nothing.
+		n := max(1, area.Dy()/16)
+		gpu.ParallelStrips(n, func(_, i int) {
+			v.table.Draw(pix, stride, area, v.last, v.rotation, i*area.Dy()/n, (i+1)*area.Dy()/n)
+		})
 		v.convert += time.Since(t0)
 	}
 	v.surface.Present(ctx, damage)

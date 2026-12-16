@@ -3,6 +3,9 @@
 package applem1
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"godeep/drivers/sdhci"
 	"godeep/drivers/simplefb"
 	"godeep/drivers/xnufb"
@@ -19,6 +22,7 @@ import (
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/avd"
 	"godeep/drivers/apple/cd321x"
+	"godeep/drivers/apple/cpufreq"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
 	"godeep/drivers/apple/dwc3"
@@ -94,6 +98,7 @@ func init() {
 	for _, d := range sio.Drivers(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }) {
 		dev.Register(d)
 	}
+	dev.Register(cpufreq.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	dev.Register(spmi.Driver(window))
 	dev.Register(fpwm.Driver(window))
 	dev.Register(uart.Driver(window))
@@ -196,4 +201,37 @@ func wifiCalBlob() []byte {
 		}
 	})
 	return blob
+}
+
+// hotSpots are the SMC's keys for the hottest place of each core (Linux's
+// t6000 thermal sensors: the E cluster and both P clusters).
+var hotSpots = []string{"Te02", "Tp02", "Tp06", "Tp0A", "Tp0E", "Tp0I", "Tp0M", "Tp0Q", "Tp0U", "Tp0Y", "Tp0c"}
+
+// coreTemperature is the hottest core's, in °C.
+func coreTemperature(ctx context.Context) (float64, error) {
+	s := smcDev.Load()
+	if s == nil {
+		return 0, errors.New("no SMC to read the cores' temperatures")
+	}
+	var hottest float64
+	for _, k := range hotSpots {
+		t, err := s.ReadTempC(ctx, k)
+		if err != nil {
+			return 0, fmt.Errorf("temperature %s: %w", k, err)
+		}
+		hottest = max(hottest, float64(t))
+	}
+	if !(hottest > 1 && hottest < 150) {
+		return 0, fmt.Errorf("the cores' temperatures make no sense: %.1f °C", hottest)
+	}
+	return hottest, nil
+}
+
+// cpufreqConfig is the clusters and what their governor goes by.
+func cpufreqConfig(root *fdt.Node) any {
+	cs, err := cpufreq.ClustersFromFDT(root)
+	if err != nil {
+		return err
+	}
+	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Temperature: coreTemperature, Memory: "pmp"}
 }

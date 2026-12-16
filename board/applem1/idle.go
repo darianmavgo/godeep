@@ -50,6 +50,7 @@ var (
 	idleTicks  atomic.Uint64
 	// per core (dev.CPULoad), indexed like smpWoken
 	coreIdleTicks [maxCPUs]uint64
+	coreIdleFrom  [maxCPUs]uint64 // counter when the idling in progress began, or 0
 	idleWakes     atomic.Uint64
 )
 
@@ -77,6 +78,7 @@ func idle(until int64) {
 	c0 := read_cntvct()
 	var n uint64
 	core := coreIndex()
+	atomic.StoreUint64(&coreIdleFrom[core], c0)
 	woken := &smpWoken[core]
 	retake := godeep.Retake
 	if atomic.LoadUint32(&coreIRQ[core]) == coreOff && irqReady.Load() {
@@ -91,6 +93,7 @@ func idle(until int64) {
 		idleWFI(core, min(end, now+maxIdleWFI))
 		d := read_cntvct() - c0
 		idleTicks.Add(d)
+		atomic.StoreUint64(&coreIdleFrom[core], 0)
 		atomic.AddUint64(&coreIdleTicks[core], d)
 		idleWakes.Add(1)
 		return
@@ -111,6 +114,7 @@ func idle(until int64) {
 	}
 	d := read_cntvct() - c0
 	idleTicks.Add(d)
+	atomic.StoreUint64(&coreIdleFrom[core], 0)
 	atomic.AddUint64(&coreIdleTicks[core], d)
 	idleWakes.Add(n)
 }
@@ -122,6 +126,13 @@ func (idleStats) CPUIdle() []time.Duration {
 	out := make([]time.Duration, min(n, maxCPUs))
 	for i := range out {
 		t := atomic.LoadUint64(&coreIdleTicks[i])
+		from := atomic.LoadUint64(&coreIdleFrom[i])
+		for again := atomic.LoadUint64(&coreIdleTicks[i]); again != t; again = atomic.LoadUint64(&coreIdleTicks[i]) {
+			t, from = again, atomic.LoadUint64(&coreIdleFrom[i]) // it woke meanwhile
+		}
+		if now := read_cntvct(); from != 0 && now > from {
+			t += now - from // what it is sleeping right now
+		}
 		out[i] = time.Duration(t/freq*1e9 + t%freq*1e9/freq)
 	}
 	return out
