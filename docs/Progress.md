@@ -152,7 +152,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| headphone jack | 2026-12-15 21:08 | n/a |  | Boot 9: 668 of 8185 looped samples came back, the DMA bus width fix changed nothing. Linux has the same codec registers and loses none, muted or from the first sample. Now resets the audio power domain and the codec at start, as Linux does, and logs the registers when the loop fails. Not rerun yet. |
+| headphone jack | 2026-12-15 21:08 | n/a |  | Boot 10: still 660 of 8186 looped samples after resetting the audio domain and the codec. The codec reports a PLL error (0x40e bit 5) that Linux doesn't have, though the clock, I2S, DMA and codec registers all match Linux's: the bit clock looks wrong or unstable. The test now times itself and tries the speakers' clock and cluster. Not rerun yet. |
 | speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
 ## `drivers/apple/cd321x`
