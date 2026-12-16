@@ -189,7 +189,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane | 2026-12-16 14:53 | n/a |  | The pointer is surface 1 of a swap (64x64, always whole on the screen), so moving it copies nothing; also on the HDMI monitor. Placement and pixels have host tests. Not yet run on the Mac. |
 | panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed. Since the 2026-12-16 14:31 boot the displays wait for the PMP (about 140 ms), as under Linux: 1 clean boot so far; about 20 are needed to believe it, the crash came in some 15%. |
-| vsync-paced presents (no tearing) | 2026-12-16 14:53 | n/a |  | Presents wait for swap_complete and never draw in the buffer on the panel, also after a cancelled one; completions are tracked by swap number, so two callers can't take each other's. TestDCP measures the time between frames. Not yet run on the Mac; tearing on the glass needs a person to look. |
+| vsync-paced presents (no tearing) | 2026-12-16 14:53 | n/a |  | Presents wait for swap_complete and never draw in the buffer on the panel, also after a cancelled one; completions are tracked by swap number, so two callers can't take each other's. The 2026-12-16 15:06 native boot's TestDCP stopped at frame 25 because the desktop started and took the screen; the test now starts over then. Tearing on the glass needs a person to look. |
 
 ## `drivers/apple/dp855`
 
