@@ -193,11 +193,13 @@ type Manager struct {
 	ctx      context.Context
 
 	// Core Animation layer tree & compositor (owned by Run's goroutine).
-	caTree     *ca.Tree
-	sceneLayer *ca.Layer
-	comp       *compositor.Compositor
-	compCancel context.CancelFunc // ends the compositor's surface
-	lastPlan   compositor.PlanStats
+	caTree                      *ca.Tree
+	sceneLayer                  *ca.Layer
+	comp                        *compositor.Compositor
+	compCancel                  context.CancelFunc // ends the compositor's surface
+	frames, drawing, presenting atomic.Int64       // FrameTimes
+
+	lastPlan compositor.PlanStats
 
 	// Omarchy workspaces, tiling, and overlay state (owned by Run's goroutine).
 	ws            int // active workspace 1..10
@@ -850,10 +852,8 @@ func (w *Window) Present(ctx context.Context, damage image.Rectangle) error {
 		if w.closed {
 			return
 		}
-		for y := damage.Min.Y; y < damage.Max.Y; y++ {
-			o := y*4*w.w + 4*damage.Min.X
-			copy(w.shown[o:o+4*damage.Dx()], w.pix[o:])
-		}
+		o := damage.Min.Y*4*w.w + 4*damage.Min.X
+		gpu.CopyRows(w.shown[o:], 4*w.w, w.pix[o:], 4*w.w, 4*damage.Dx(), damage.Dy())
 		w.m.damage = w.m.damage.Union(damage.Add(w.content().Min))
 	})
 }
@@ -1145,6 +1145,7 @@ func (m *Manager) flush() {
 	if dx, dy := m.takeMotion(0, 0); dx != 0 || dy != 0 {
 		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 	}
+	t0 := time.Now()
 	r := m.damage.Intersect(m.screen.Bounds())
 	m.damage = image.Rectangle{}
 	redrawCursor := m.ptrOn && m.hwCursor == nil && (m.ptrDirty || !m.ptrSaved || m.ptrBox.Overlaps(r))
@@ -1154,7 +1155,16 @@ func (m *Manager) flush() {
 		oldCursor = m.restorePointer()
 	}
 	if !r.Empty() {
-		m.background(r)
+		// The desktop shows wherever the window that covers most of r doesn't.
+		var most image.Rectangle
+		for _, w := range m.wins {
+			if c := w.covers().Intersect(r); w.visible() && c.Dx()*c.Dy() > most.Dx()*most.Dy() {
+				most = c
+			}
+		}
+		for _, p := range around(r, most) {
+			m.background(p)
+		}
 		hasTrueFS := false
 		for _, w := range m.wins {
 			if w.visible() && !w.floating {
@@ -1183,7 +1193,19 @@ func (m *Manager) flush() {
 	if redrawCursor {
 		cur = m.stampPointer()
 	}
+	t1 := time.Now()
 	m.presentRects(r, oldCursor, cur)
+	if !r.Empty() {
+		m.frames.Add(1)
+		m.drawing.Add(int64(t1.Sub(t0)))
+		m.presenting.Add(int64(time.Since(t1)))
+	}
+}
+
+// FrameTimes is how many times the manager of w has drawn, and how long
+// drawing and giving it to the display took, all together.
+func (w *Window) FrameTimes() (frames int, drawing, presenting time.Duration) {
+	return int(w.m.frames.Load()), time.Duration(w.m.drawing.Load()), time.Duration(w.m.presenting.Load())
 }
 
 // presentRects pushes scene, then any cursor rectangle not already inside an
@@ -1318,11 +1340,51 @@ func (m *Manager) background(r image.Rectangle) {
 	}
 }
 
+// covers is the part of the screen that w's pixels fill whatever is under
+// them: all of its contents but the rows with rounded corners.
+func (w *Window) covers() image.Rectangle {
+	c, f := w.content(), w.frame()
+	r := image.Rect(c.Min.X, c.Min.Y, c.Min.X+w.w, c.Min.Y+w.h).Intersect(c)
+	if rad := w.m.th.CornerRadius; rad > 0 {
+		r = r.Intersect(image.Rect(f.Min.X, f.Min.Y+rad, f.Max.X, f.Max.Y-rad))
+	}
+	return r
+}
+
+// around is r without hole: up to four rectangles.
+func around(r, hole image.Rectangle) []image.Rectangle {
+	h := hole.Intersect(r)
+	if h.Empty() {
+		return []image.Rectangle{r}
+	}
+	var out []image.Rectangle
+	for _, p := range []image.Rectangle{
+		image.Rect(r.Min.X, r.Min.Y, r.Max.X, h.Min.Y),
+		image.Rect(r.Min.X, h.Min.Y, h.Min.X, h.Max.Y),
+		image.Rect(h.Max.X, h.Min.Y, r.Max.X, h.Max.Y),
+		image.Rect(r.Min.X, h.Max.Y, r.Max.X, r.Max.Y),
+	} {
+		if !p.Empty() {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// drawWindow draws what of w lies in clip: the frame around its pixels,
+// then those.
 func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
-	th := m.th
 	if !w.outer().Overlaps(clip) {
 		return
 	}
+	for _, r := range around(clip, w.covers()) {
+		m.drawFrame(w, r)
+	}
+	m.drawContent(w, clip)
+}
+
+func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
+	th := m.th
 	focused := w == m.focus
 	f := w.frame()
 	rad := th.CornerRadius
@@ -1401,13 +1463,30 @@ func (m *Manager) drawWindow(w *Window, clip image.Rectangle) {
 			gpu.Fill(m.screen, c, th.ContentBG)
 		}
 	}
+}
+
+func (m *Manager) drawContent(w *Window, clip image.Rectangle) {
+	f, rad := w.frame(), m.th.CornerRadius
+	contentRect := w.content()
+	c := contentRect.Intersect(clip)
+	if c.Empty() {
+		return
+	}
 	origin := contentRect.Min
 	blitRect := image.Rect(origin.X, origin.Y, origin.X+w.w, origin.Y+w.h).Intersect(c)
 	if blitRect.Empty() {
 		return
 	}
 	pix, stride := m.screen.Pix(), m.screen.Stride()
+	full := w.covers().Intersect(clip)
+	if !full.Empty() {
+		gpu.CopyRows(pix[full.Min.Y*stride+4*full.Min.X:], stride,
+			w.shown[(full.Min.Y-origin.Y)*4*w.w+4*(full.Min.X-origin.X):], 4*w.w, 4*full.Dx(), full.Dy())
+	}
 	for y := blitRect.Min.Y; y < blitRect.Max.Y; y++ {
+		if y >= full.Min.Y && y < full.Max.Y {
+			continue
+		}
 		x0, x1 := blitRect.Min.X, blitRect.Max.X
 		if rad > 0 {
 			sx0, sx1 := roundSpan(f, rad, y)

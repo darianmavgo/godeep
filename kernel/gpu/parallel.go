@@ -190,3 +190,15 @@ func ParallelBlit2x(dst []byte, dstride int, src []byte, srcW, srcH, srcStride i
 		}
 	})
 }
+
+// CopyRows copies h rows of rowBytes, on several cores if that is worth
+// waking them.
+func CopyRows(dst []byte, dstride int, src []byte, sstride, rowBytes, h int) {
+	if rowBytes*h >= 1<<19 {
+		ParallelCopyRect(dst, dstride, src, sstride, rowBytes, h)
+		return
+	}
+	for y := 0; y < h && rowBytes > 0; y++ {
+		copy(dst[y*dstride:y*dstride+rowBytes], src[y*sstride:y*sstride+rowBytes])
+	}
+}

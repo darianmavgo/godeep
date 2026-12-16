@@ -74,9 +74,7 @@ func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
 	if d.Empty() {
 		return nil
 	}
-	for y := d.Min.Y; y < d.Max.Y; y++ {
-		copy(dst[y*dstStride+4*d.Min.X:y*dstStride+4*d.Max.X], src[y*p.Stride+4*d.Min.X:])
-	}
+	gpu.CopyRows(dst[d.Min.Y*dstStride+4*d.Min.X:], dstStride, src[d.Min.Y*p.Stride+4*d.Min.X:], p.Stride, 4*d.Dx(), d.Dy())
 	err := b.surf.Present(ctx, d)
 	if err == nil {
 		select {

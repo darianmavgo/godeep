@@ -11,6 +11,7 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/pkg/mp4"
+	"godeep/pkg/yuv"
 )
 
 // film is 4 s of ffmpeg's test picture, 1080p at 60 pictures/s, and a
@@ -83,9 +84,25 @@ func testVideo(ctx context.Context, env Env) error {
 		}
 		play := func(from time.Duration, want int) error {
 			m.pos.Store(int64(from))
+			timed, _ := s.(interface {
+				FrameTimes() (int, time.Duration, time.Duration)
+			})
+			frames := func() (n int, draw, present time.Duration) {
+				if timed != nil {
+					n, draw, present = timed.FrameTimes()
+				}
+				return
+			}
+			n0, d0, p0 := frames()
+			c0 := m.view.convert // its goroutine is idle between pictures
 			t0 := time.Now()
 			err := m.play(ctx, env, speakers)
 			st := m.stats
+			n1, d1, p1 := frames()
+			n1 = max(n1-n0, 1)
+			note += fmt.Sprintf("converting %v a picture; the desktop drew %d times, %v each, %v to the display\n",
+				((m.view.convert - c0) / time.Duration(max(st.shown, 1))).Round(time.Microsecond), n1,
+				((d1 - d0) / time.Duration(n1)).Round(time.Microsecond), ((p1 - p0) / time.Duration(n1)).Round(time.Microsecond))
 			n := max(st.shown, 1)
 			note += fmt.Sprintf("from %v: %d pictures shown, %d left out, in %v; late by %v on average, %v at most; drawing %v each; paced by sound: %v; sound: %v\n",
 				from, st.shown, st.dropped, time.Since(t0).Round(time.Millisecond), (st.late / time.Duration(n)).Round(time.Microsecond),
@@ -103,6 +120,7 @@ func testVideo(ctx context.Context, env Env) error {
 		}
 		b := s.Bounds()
 		note = fmt.Sprintf("%dx%d at 60/s %s of %dx%d\n", m.video.Width, m.video.Height, where, b.Dx(), b.Dy())
+		note += speed()
 		if err := play(0, len(m.video.Samples)); err != nil {
 			return err
 		}
@@ -127,4 +145,26 @@ func testVideo(ctx context.Context, env Env) error {
 		return fmt.Errorf("%w\n%s", err, note)
 	}
 	return passed{note}
+}
+
+// speed times work whose duration elsewhere is known: converting a 1080p
+// picture on one core and copying 64 MB (9.0 ms and 2.3 ms under Linux on
+// the M1 Pro).
+func speed() string {
+	im := &yuv.Image{Width: 1920, Height: 1080, Depth: 8, Stride: 1920, Y: make([]byte, 1920*1080), CbCr: make([]byte, 1920*540)}
+	dst := make([]byte, 4*1920*1080)
+	var t yuv.Table
+	t.For(im)
+	best := time.Hour
+	for range 5 {
+		t0 := time.Now()
+		t.Draw(dst, 4*1920, image.Rect(0, 0, 1920, 1080), im, 0, 0, 1080)
+		best = min(best, time.Since(t0))
+	}
+	a, b := make([]byte, 64<<20), make([]byte, 64<<20)
+	clear(a) // touched, as b is by the first copy
+	copy(b, a)
+	t0 := time.Now()
+	copy(b, a)
+	return fmt.Sprintf("one core: a 1080p picture converted in %v, 64 MB copied in %v\n", best.Round(time.Microsecond), time.Since(t0).Round(time.Microsecond))
 }

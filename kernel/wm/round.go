@@ -77,7 +77,7 @@ func (m *Manager) fillGradientRounded(frame, clip image.Rectangle, c1, c2 color.
 	if r.Empty() {
 		return
 	}
-	w := max(1, frame.Dx()-1)
+	colors := gradientRow(frame, r.Min.X, r.Max.X, c1, c2)
 	pix, stride := m.screen.Pix(), m.screen.Stride()
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		x0, x1 := r.Min.X, r.Max.X
@@ -86,12 +86,8 @@ func (m *Manager) fillGradientRounded(frame, clip image.Rectangle, c1, c2 color.
 			x0 = max(x0, sx0)
 			x1 = min(x1, sx1)
 		}
-		row := pix[y*stride:]
-		for x := x0; x < x1; x++ {
-			t := float64(x-frame.Min.X) / float64(w)
-			c := mix(c1, c2, t)
-			p := row[4*x:]
-			p[0], p[1], p[2], p[3] = c.B, c.G, c.R, 0xff
+		if x0 < x1 {
+			copy(pix[y*stride+4*x0:], colors[4*(x0-r.Min.X):4*(x1-r.Min.X)])
 		}
 	}
 }

@@ -599,16 +599,24 @@ func (m *Manager) fillGradientBorder(f, clip image.Rectangle, c1, c2 color.RGBA)
 	if r.Empty() {
 		return
 	}
-	w := max(1, f.Dx()-1)
+	row := gradientRow(f, r.Min.X, r.Max.X, c1, c2)
 	pix, stride := m.screen.Pix(), m.screen.Stride()
-	for x := r.Min.X; x < r.Max.X; x++ {
-		t := float64(x-f.Min.X) / float64(w)
-		c := mix(c1, c2, t)
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			p := pix[y*stride+4*x:]
-			p[0], p[1], p[2], p[3] = c.B, c.G, c.R, 0xff
-		}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		copy(pix[y*stride+4*r.Min.X:], row)
 	}
+}
+
+// gradientRow is the pixels x0 to x1 of every row of a horizontal blend
+// across f.
+func gradientRow(f image.Rectangle, x0, x1 int, c1, c2 color.RGBA) []byte {
+	w := max(1, f.Dx()-1)
+	row := make([]byte, 4*(x1-x0))
+	for x := x0; x < x1; x++ {
+		c := mix(c1, c2, float64(x-f.Min.X)/float64(w))
+		p := row[4*(x-x0):]
+		p[0], p[1], p[2], p[3] = c.B, c.G, c.R, 0xff
+	}
+	return row
 }
 
 func (m *Manager) drawBar(clip image.Rectangle) {

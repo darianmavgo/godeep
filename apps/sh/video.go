@@ -566,6 +566,7 @@ type movieView struct {
 	area    image.Rectangle // last's, in the surface
 	second  int
 	workers int
+	convert time.Duration // all pictures'
 }
 
 // movieWindow is what a view needs of wm.Window.
@@ -695,6 +696,7 @@ func (v *movieView) draw(ctx context.Context) {
 		v.area, damage = area, b
 	}
 	if v.last != nil {
+		t0 := time.Now()
 		v.table.For(v.last)
 		var wait sync.WaitGroup
 		n := v.workers
@@ -710,6 +712,7 @@ func (v *movieView) draw(ctx context.Context) {
 			}
 		}
 		wait.Wait()
+		v.convert += time.Since(t0)
 	}
 	v.surface.Present(ctx, damage)
 }

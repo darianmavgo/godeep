@@ -290,6 +290,9 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 			sf.pix[dirty.Min.Y*4*sf.w:], 4*sf.w,
 			stride, dirty.Dy(),
 		)
+	} else if dirty.Max.X <= sf.w && dirty.Max.Y <= sf.h {
+		gpu.CopyRows(b[dirty.Min.Y*stride+4*dirty.Min.X:], stride,
+			sf.pix[dirty.Min.Y*4*sf.w+4*dirty.Min.X:], 4*sf.w, 4*dirty.Dx(), dirty.Dy())
 	} else {
 		for y := dirty.Min.Y; y < dirty.Max.Y; y++ {
 			row := b[y*stride+4*dirty.Min.X : y*stride+4*dirty.Max.X]
