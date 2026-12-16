@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-188 capabilities of 95 drivers and subsystems: 85 confirmed native, 10 seen on Parallels.
+189 capabilities of 95 drivers and subsystems: 88 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -166,8 +166,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | H.264 decode | 2026-12-16 15:08 | n/a | 2026-12-16 15:08 | Boot 7: 78 pictures of 5 clips (baseline, main, high, high 10-bit, 1080p) are exactly ffmpeg's, 1.72 ms per 1080p picture in the decoder. Explicit weights are right in 10 bits, where Linux's driver is wrong (it doesn't scale the offsets). Left: copying pictures out of uncached memory is slow (37 a second at 1080p), no program plays video yet, interlaced and 4:2:2 unsupported, recovery from a damaged stream not tried. |
-| H.265 decode | 2026-12-16 15:19 | n/a |  | Boot 8 (2026-12-16 15:19): 6 of 7 clips reported no difference; the seventh was a faulty clip (meant to be 10-bit, but x265 here only makes 8), now an 8-bit weights clip. Waiting for a boot that passes whole. Deblocking in streams without its parameters is right here and wrong in Linux's driver. 10 bits and tiles are written but untested: no encoder here makes them. |
-| pictures in cached memory | 2026-12-16 15:19 | n/a |  | The decoder is cache-coherent by the device tree, so pictures are now in ordinary memory instead of uncached DMA memory, which took 25 ms to copy out per 1080p picture; not tested on the Mac yet, needs a native boot. |
+| H.265 decode | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | All 90 pictures of 7 clips exactly software's; 1.21 ms per 1080p picture. Deblocking in streams without its parameters is right here and wrong in Linux's driver. 10 bits and tiles are written but untested: no encoder here makes them. |
+| pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | 1080p with copying out: 325 (H.264) and 383 (H.265) pictures a second, was 37; pictures still exact, so the decoder is coherent. |
+| recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
 
 ## `drivers/apple/cd321x`
 
