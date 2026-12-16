@@ -54,7 +54,7 @@ type hwloopDevice struct {
 }
 
 func init() {
-	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | stop | status | move | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
+	addArgs("hwloop", "unattended native tests on the Mac, from Omarchy: hwloop install | start | session | stop | status | move | boot DEVICE TestA,TestB [LIMIT] | resume (docs/mac/HWLoop.md)", hwloop)
 }
 
 func hwloop(r *Run, args []string) error {
@@ -83,6 +83,13 @@ func hwloop(r *Run, args []string) error {
 		if l.s.Session == "" {
 			return errors.New("hwloop start: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
 		}
+		return l.save()
+	case "session": // go on from this Claude session; the limits keep counting
+		id := os.Getenv("CLAUDE_CODE_SESSION_ID")
+		if id == "" {
+			return errors.New("hwloop session: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
+		}
+		l.s.Session = id
 		return l.save()
 	case "stop":
 		l.s.On, l.s.ID = false, ""

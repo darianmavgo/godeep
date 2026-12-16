@@ -20,6 +20,7 @@ godev hwloop boot aic TestAIC,TestSMP
 | Unlock the disk without a passphrase | `omarchy-setup-security-passwordless-login always` | the user |
 | Install the resume service | `godev hwloop install` | Claude |
 | Start; remembers the Claude session | `godev hwloop start` | Claude |
+| Go on from another Claude session; boots and failures keep counting | `godev hwloop session` | Claude |
 | Stop: the next boot resumes nothing | `godev hwloop stop` | anyone |
 | Ask for the passphrase again | `omarchy-setup-security-passwordless-login --disable` | the user |
 
