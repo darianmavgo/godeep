@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -91,7 +92,36 @@ func (g *Gadget) LinkTest(ctx context.Context) (string, error) {
 			case up > 0:
 				what = "the computer set the adapter up and sent nothing"
 			}
-			return "", fmt.Errorf("%s; %s", what, g.Devices()[0])
+			return "", fmt.Errorf("%s; %s\n%s", what, g.Devices()[0], g.history())
 		}
 	}
+}
+
+// history is the last things the host did on the bus, for a link that
+// doesn't come up.
+type history struct {
+	mu    sync.Mutex
+	t0    time.Time
+	lines []string
+}
+
+const historyMax = 60
+
+func (g *Gadget) trace(s string) {
+	h := &g.hist
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.t0.IsZero() {
+		h.t0 = time.Now()
+	}
+	if len(h.lines) == historyMax {
+		h.lines = h.lines[1:]
+	}
+	h.lines = append(h.lines, fmt.Sprintf("%.3f %s", time.Since(h.t0).Seconds(), s))
+}
+
+func (g *Gadget) history() string {
+	g.hist.mu.Lock()
+	defer g.hist.mu.Unlock()
+	return strings.Join(g.hist.lines, "\n")
 }

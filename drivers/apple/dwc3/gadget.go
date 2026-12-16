@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 
 // Device-mode registers.
 const (
+	GTXFIFOSIZ0 = 0xc300 // + 4 per FIFO
 	GEVNTADRLO  = 0xc400
 	GEVNTADRHI  = 0xc404
 	GEVNTSIZ    = 0xc408
@@ -73,6 +75,8 @@ const (
 
 	ep0MPS = 64
 
+	intrInterval = 9 // pIntrIn's bInterval in the descriptors: 2^8 microframes, 32 ms
+
 	evXferComplete, evXferNotReady = 1, 3
 	devtDisconnect, devtReset      = 0, 1
 	devtConnectDone                = 2
@@ -110,6 +114,7 @@ type Gadget struct {
 	intrDone atomic.Uint64
 	intrNRdy atomic.Uint64
 	diag     atomic.Pointer[string]
+	hist     history
 	peer     peer // what the other computer showed of itself (gadgettest.go)
 }
 
@@ -199,7 +204,8 @@ func GadgetDriver() dev.Driver {
 type ep struct {
 	trb, buf *dma.Buffer
 	busy     bool
-	n        int // bytes requested by the running transfer
+	res      uint32 // the running transfer's resource index
+	n        int    // bytes requested by the running transfer
 }
 
 // gadget runs device mode on a core that's up (PRTCAP device).
@@ -273,10 +279,13 @@ func (x *gadget) cmd(n int, c, p0, p1, p2 uint32) error {
 
 func (x *gadget) configure(n, typ, mps int) error {
 	p0 := uint32(typ)<<1 | uint32(mps)<<3
-	if typ != epControl {
-		p0 |= uint32(n) << 17 // FIFO number (matches m1n1 on Apple M1 DWC3)
+	if n&1 != 0 {
+		p0 |= uint32(n>>1) << 17 // IN: transmit FIFO, one per endpoint address, as Linux (m1n1 uses n)
 	}
-	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events (bInterval_m1=0 like m1n1)
+	p1 := uint32(1<<8 | 1<<10 | n<<25) // complete + not-ready events
+	if typ == epIntr {
+		p1 |= (intrInterval - 1) << 16
+	}
 	if err := x.cmd(n, cmdSetEPConfig, p0, p1, 0); err != nil {
 		return err
 	}
@@ -298,8 +307,41 @@ func (x *gadget) start(n int, kind uint32, length int) error {
 	if err := x.cmd(n, cmdStartTransfer, uint32(b.Bus>>32), uint32(b.Bus), 0); err != nil {
 		return err
 	}
-	e.busy = true
+	e.busy, e.res = true, x.r.Read32(DEPCMD+uint64(0x10*n))>>16&0x7f
 	return nil
+}
+
+// endpoints sets the function's endpoints up when the host selects the
+// configuration (Linux does it then, after every reset): what still ran
+// ends, and resources are handed out again after the control endpoint's two.
+func (x *gadget) endpoints() error {
+	x.endTransfers()
+	if err := x.cmd(pEP0Out, cmdStartConfig|2<<16, 0, 0, 0); err != nil {
+		return err
+	}
+	for _, c := range []struct{ n, typ, mps int }{{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
+		if err := x.configure(c.n, c.typ, c.mps); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endTransfers ends what runs on the function's endpoints, endData only on
+// the data interface's.
+func (x *gadget) endTransfers() { x.end(pIntrIn, pBulkOt, pBulkIn) }
+func (x *gadget) endData()      { x.end(pBulkOt, pBulkIn) }
+
+func (x *gadget) end(eps ...int) {
+	const forceRM = 1 << 11
+	for _, n := range eps {
+		if e := x.eps[n]; e != nil && e.busy {
+			if err := x.cmd(n, cmdEndTransfer|forceRM|e.res<<16, 0, 0, 0); err != nil {
+				x.g.setIntrErr(err.Error())
+			}
+			e.busy = false
+		}
+	}
 }
 
 // done returns the bytes a completed transfer moved.
@@ -368,8 +410,7 @@ func (x *gadget) init(a *dma.Allocator) error {
 	if err := x.cmd(pEP0Out, cmdStartConfig, 0, 0, 0); err != nil {
 		return err
 	}
-	for _, c := range []struct{ n, typ, mps int }{{pEP0Out, epControl, 64}, {pEP0In, epControl, 64},
-		{pIntrIn, epIntr, 64}, {pBulkOt, epBulk, 512}, {pBulkIn, epBulk, 512}} {
+	for _, c := range []struct{ n, typ, mps int }{{pEP0Out, epControl, 64}, {pEP0In, epControl, 64}} {
 		if err := x.configure(c.n, c.typ, c.mps); err != nil {
 			return err
 		}
@@ -418,10 +459,12 @@ func (x *gadget) event(e uint32) {
 		}
 		switch e >> 8 & 0xf {
 		case devtReset:
+			x.g.trace("reset")
+			x.endTransfers()
 			for n := range x.eps {
 				if x.eps[n] != nil {
 					x.eps[n].busy = false
-					if n > 0 {
+					if n == pEP0In {
 						_ = x.cmd(n, cmdClearStall, 0, 0, 0)
 					}
 				}
@@ -440,6 +483,7 @@ func (x *gadget) event(e uint32) {
 			x.start(pEP0Out, trbSetup, 8)
 			x.ep0State = sSetup
 			x.g.setState("connected, enumerating")
+			x.g.trace(fmt.Sprintf("connected, speed %d", x.r.Read32(DSTS)&7))
 		case devtDisconnect:
 			x.g.linkUp.Store(false)
 			x.g.setState("host disconnected")
@@ -486,7 +530,7 @@ func (x *gadget) event(e uint32) {
 		x.done(n)
 		x.g.txN.Add(1)
 	case kind == evXferComplete && n == pIntrIn:
-		x.done(n)
+		x.g.trace(fmt.Sprintf("notification sent, %d bytes", x.done(n)))
 		x.g.intrDone.Add(1)
 		x.kickIntr()
 	case kind == evXferNotReady && n == pIntrIn:
@@ -526,13 +570,22 @@ func (x *gadget) kickIntr() {
 	x.updateDiag()
 }
 
+// fifos is the transmit FIFOs' depths in words (GTXFIFOSIZ's low half).
+func (x *gadget) fifos() string {
+	var d []string
+	for n := uint64(0); n < 6; n++ {
+		d = append(d, fmt.Sprintf("%d", x.r.Read32(GTXFIFOSIZ0+4*n)&0xffff))
+	}
+	return strings.Join(d, ",")
+}
+
 func (x *gadget) updateDiag() {
 	dal := x.r.Read32(DALEPENA)
 	dsts := x.r.Read32(DSTS)
 	ihwo := x.eps[pIntrIn].trb.Load32(12) & 1
 	bhwo := x.eps[pBulkIn].trb.Load32(12) & 1
 	ohwo := x.eps[pBulkOt].trb.Load32(12) & 1
-	x.g.setDiag(fmt.Sprintf("dal=%#x dsts=%#x hwo=i%d/bi%d/bo%d", dal, dsts, ihwo, bhwo, ohwo))
+	x.g.setDiag(fmt.Sprintf("dal=%#x dsts=%#x hwo=i%d/bi%d/bo%d fifos=%s", dal, dsts, ihwo, bhwo, ohwo, x.fifos()))
 }
 
 // kick starts a pending frame on bulk IN.
@@ -659,6 +712,7 @@ func (x *gadget) setup(p []byte) {
 	typ, req := p[0], p[1]
 	val, idx, length := binary.LittleEndian.Uint16(p[2:]), binary.LittleEndian.Uint16(p[4:]), binary.LittleEndian.Uint16(p[6:])
 	ok := func() { x.ep0State = sSendStatus }
+	x.g.trace(fmt.Sprintf("%02x %02x value %04x index %04x length %d", typ, req, val, idx, length))
 	switch {
 	case typ == 0x80 && req == 6: // GET_DESCRIPTOR
 		switch val >> 8 {
@@ -696,6 +750,11 @@ func (x *gadget) setup(p []byte) {
 		if val == 1 {
 			x.intrQueue = nil
 			x.intrNotified = false
+			if err := x.endpoints(); err != nil {
+				x.g.trace(err.Error())
+				x.stall()
+				return
+			}
 			x.r.Write32(DALEPENA, 1<<pEP0Out|1<<pEP0In|1<<pIntrIn|1<<pBulkOt|1<<pBulkIn)
 			x.g.setState("configured")
 		} else {
@@ -714,6 +773,7 @@ func (x *gadget) setup(p []byte) {
 		if idx == 1 {
 			x.altData = int(val)
 			if val == 1 {
+				x.endData()
 				if err := x.start(pBulkOt, trbNormal, frameBuf); err != nil {
 					x.g.setIntrErr("bulkOt: " + err.Error())
 				}
@@ -723,6 +783,7 @@ func (x *gadget) setup(p []byte) {
 					x.notifyLinkUp()
 				}
 			} else {
+				x.endData()
 				wasUp := x.g.linkUp.Swap(false)
 				x.g.setState("configured, data interface off")
 				if x.g.ncm && wasUp {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-173 capabilities of 91 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
+174 capabilities of 91 drivers and subsystems: 65 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -158,7 +158,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| headphone jack | 2026-12-15 21:08 | n/a |  | Boot 11: on the speakers' clock and I2S cluster all 8188 looped samples came back unchanged in 150 ms; on NCO channel 0 the clock runs about 20 times too fast, reason unknown. The jack now uses the speakers' cluster; the whole self-test hasn't been rerun. Sound and plug detection need a person. |
+| headphone jack | 2026-12-15 21:08 | n/a | 2026-12-16 08:45 | Boot 12: TestHeadphones passed, 8186 of 8186 looped samples unchanged on the speakers' clock and I2S cluster. NCO channel 0 runs about 20 times too fast, reason unknown, so it isn't used. Sound and plug detection need a person. |
 | speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
 
 ## `drivers/apple/cd321x`
@@ -166,6 +166,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | USB-C port controller | 2026-11-29 22:09 | n/a | 2026-11-26 |  |
+| power-up to S0 | 2026-12-16 08:49 | n/a |  | Boot 12 missed a headset that was plugged in: the boot chain leaves the port controllers below S0, and nothing sent SSPS as Linux and m1n1 do. Added; not booted yet. |
 
 ## `drivers/apple/dart`
 
@@ -195,7 +196,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | TestUSBLink added: passes when the other computer answers ARP over the cable. Not tested on the Mac yet; needs a native boot. 2026-12-16 with a Linux gadget on the same cable: the Windows PC enumerated it at high speed and selected the configuration once; its NCM driver was never seen attaching, and a device that names a serial number it can't return is dropped (godeep names none). |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Boot 12: Windows' inbox NCM driver attached and opened the data interface; the link-up notification never left, so no frames. Endpoint setup now follows Linux (transmit FIFO number, interrupt interval, configured at SET_CONFIGURATION, transfers ended at reset). Not rerun yet; TestUSBLink prints the bus history if it fails. |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Nothing ever plugged in. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 

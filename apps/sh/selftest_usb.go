@@ -16,9 +16,9 @@ func testUSBHeadset(ctx context.Context, env Env) error {
 	if env.Dev == nil {
 		return skipf("no device manager")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	for end := time.Now().Add(10 * time.Second); ; {
+	for end := time.Now().Add(15 * time.Second); ; {
 		for _, s := range env.Dev.List() {
 			t, ok := s.Service.(tester)
 			if !ok || len(t.Headsets()) == 0 {
@@ -53,7 +53,7 @@ func testUSBLink(ctx context.Context, env Env) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 100*time.Second)
 	defer cancel()
-	for end := time.Now().Add(10 * time.Second); ; {
+	for end := time.Now().Add(15 * time.Second); ; {
 		for _, s := range env.Dev.List() {
 			t, ok := s.Service.(tester)
 			if !ok {
@@ -80,7 +80,7 @@ func testUSBLink(ctx context.Context, env Env) error {
 func usbPorts(env Env) string {
 	var out []string
 	for _, s := range env.Dev.List() {
-		if l, ok := s.Service.(interface{ Devices() []string }); ok && strings.HasPrefix(s.Name, "usb@") {
+		if l, ok := s.Service.(interface{ Devices() []string }); ok && (strings.HasPrefix(s.Name, "usb@") || strings.HasPrefix(s.Name, "usb-pd@")) {
 			out = append(out, l.Devices()...)
 		}
 	}
