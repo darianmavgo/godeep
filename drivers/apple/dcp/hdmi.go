@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/drivers/apple/asc"
 	"godeep/drivers/apple/dart"
 	"godeep/drivers/apple/dcp/iomfb"
 	"godeep/drivers/apple/dwc3"
@@ -221,12 +222,15 @@ func HDMIDriver(regs func(base uint64) mmio.Regs64) dev.Driver {
 				disp.logf("shutdown: %v", err)
 				return
 			}
+			// Asleep it doesn't read its mailbox: the next start's run bit
+			// has to be a change (Linux's nvme-apple does the same).
+			asc.StopCPU(regs(c.CPU))
 			release()
 		}()
 		h.disp, h.logf = disp, disp.logf
 		h.port = newDPTXPort(h.logf, phy.SetRate)
 		for _, id := range []uint8{EPSystem, EPDPAVServ, EPDisp0, EPDPTX} {
-			var answer func(epicService, uint32, []byte) []byte
+			var answer func(epicService, uint16, uint32, []byte) []byte
 			if id == EPDPTX {
 				answer = h.apcall
 			}
@@ -255,12 +259,12 @@ func (h *HDMI) dptx() *epicEndpoint { return h.eps[len(h.eps)-1] }
 
 // apcall answers the firmware's calls on the DisplayPort ports. Only the
 // first port is wired to anything.
-func (h *HDMI) apcall(s epicService, call uint32, req []byte) []byte {
+func (h *HDMI) apcall(s epicService, group uint16, call uint32, req []byte) []byte {
 	if s.Unit != 0 {
 		h.logf("dptx: call %d for port %d, which has no PHY", call, s.Unit)
 		return nil
 	}
-	return h.port.answer(call, req)
+	return h.port.answer(group, call, req)
 }
 
 func (h *HDMI) set(state string, err error) {

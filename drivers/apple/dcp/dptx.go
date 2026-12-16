@@ -65,8 +65,12 @@ func newDPTXPort(logf func(string, ...any), setRate func(int) error) *dptxPort {
 }
 
 // answer replies to call: {u32 retcode, pad[12], value}, as long as the
-// request.
-func (p *dptxPort) answer(call uint32, req []byte) []byte {
+// request. Firmware 13.5 uses other groups with the same numbers; only
+// group 1's calls 3 and 4 differ (Linux's dptxport_call_group1).
+func (p *dptxPort) answer(group uint16, call uint32, req []byte) []byte {
+	if group == 1 && (call == dptxSetDrive || call == dptxGetDrive) {
+		return answerGroup1(call, req)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := make([]byte, len(req))
@@ -142,6 +146,24 @@ func (p *dptxPort) answer(call uint32, req []byte) []byte {
 	default: // activate, deactivate, hints: acknowledged
 		copy(out, req)
 		put(0, 0)
+	}
+	return out
+}
+
+// answerGroup1 echoes the first 32 bytes (all of them for call 3) with the
+// result word cleared.
+func answerGroup1(call uint32, req []byte) []byte {
+	out := make([]byte, len(req))
+	copy(out, req)
+	if call == dptxSetDrive {
+		clear(out[:min(4, len(out))])
+		return out
+	}
+	if len(out) > 16 {
+		clear(out[16:min(20, len(out))])
+	}
+	if len(out) > 32 {
+		clear(out[32:])
 	}
 	return out
 }

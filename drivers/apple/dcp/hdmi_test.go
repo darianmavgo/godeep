@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"godeep/drivers/apple/afk"
 	"godeep/kernel/fdt"
 )
 
@@ -76,15 +77,15 @@ func TestDPTXTarget(t *testing.T) {
 func TestDPTXAnswers(t *testing.T) {
 	p := newDPTXPort(t.Logf, nil)
 	word := func(b []byte, off int) uint32 { return le.Uint32(b[off:]) }
-	if a := p.answer(dptxMaxRate, make([]byte, 32)); len(a) != 32 || word(a, 0) != 0 || word(a, 16) != 0x1e {
+	if a := p.answer(0, dptxMaxRate, make([]byte, 32)); len(a) != 32 || word(a, 0) != 0 || word(a, 16) != 0x1e {
 		t.Errorf("max rate % x", a)
 	}
-	if a := p.answer(dptxMaxLanes, make([]byte, 32)); word(a, 16) != 4 {
+	if a := p.answer(0, dptxMaxLanes, make([]byte, 32)); word(a, 16) != 4 {
 		t.Errorf("max lanes % x", a)
 	}
 	lanes := make([]byte, 32)
 	lanes[16] = 4
-	if a := p.answer(dptxSetActiveLanes, lanes); word(a, 0) != 0 || word(a, 16) != 4 {
+	if a := p.answer(0, dptxSetActiveLanes, lanes); word(a, 0) != 0 || word(a, 16) != 4 {
 		t.Errorf("set lanes % x", a)
 	}
 	select {
@@ -94,19 +95,28 @@ func TestDPTXAnswers(t *testing.T) {
 	}
 	drive := make([]byte, 48)
 	drive[0], drive[32], drive[40] = 9, 2, 1
-	if a := p.answer(dptxSetDrive, drive); word(a, 0) != 0 || word(a, 32) != 2 {
+	if a := p.answer(0, dptxSetDrive, drive); word(a, 0) != 0 || word(a, 32) != 2 {
 		t.Errorf("set drive % x", a)
 	}
-	if a := p.answer(dptxGetDrive, make([]byte, 48)); word(a, 0) != 4 || word(a, 32) != 2 || word(a, 40) != 1 {
+	if a := p.answer(0, dptxGetDrive, make([]byte, 48)); word(a, 0) != 4 || word(a, 32) != 2 || word(a, 40) != 1 {
 		t.Errorf("get drive % x", a)
+	}
+	ones := bytes.Repeat([]byte{1}, 80)
+	if a := p.answer(1, dptxSetDrive, ones); word(a, 0) != 0 || a[4] != 1 || a[79] != 1 {
+		t.Errorf("group 1 call 3 % x", a)
+	}
+	if a := p.answer(1, dptxGetDrive, ones); a[0] != 1 || word(a, 16) != 0 || a[31] != 1 || a[32] != 0 || a[79] != 0 {
+		t.Errorf("group 1 call 4 % x", a)
 	}
 	for call := range uint32(30) { // any length from the firmware is survivable
 		if call == dptxDidChange || call == dptxSetRate {
 			continue
 		}
 		for n := range 20 {
-			if a := p.answer(call, make([]byte, n)); len(a) != n {
-				t.Fatalf("call %d of %d bytes: answer of %d", call, n, len(a))
+			for group := range uint16(2) {
+				if a := p.answer(group, call, make([]byte, n)); len(a) != n {
+					t.Fatalf("call %d/%d of %d bytes: answer of %d", group, call, n, len(a))
+				}
 			}
 		}
 	}
@@ -134,6 +144,18 @@ func TestEPICMessages(t *testing.T) {
 	le.PutUint32(c[8:], 1<<31)
 	if d, _ := serviceReply(c, 8, 9); len(d) != 16 {
 		t.Errorf("a reply claiming 2 GB gave %d bytes", len(d))
+	}
+}
+
+// Firmware 13.5's announcements come as replies (kind 4, seen on boot 20).
+func TestReportKinds(t *testing.T) {
+	for kind, want := range map[uint32]bool{epicNotify: true, epicReply: true, epicCommand: false, epicNotifyAck: false} {
+		if got := isReport(afk.Frame{Kind: kind}, epicMsg{category: epicCatReport, subtype: epicAnnounce}); got != want {
+			t.Errorf("kind %d: %v", kind, got)
+		}
+	}
+	if isReport(afk.Frame{Kind: epicReply}, epicMsg{category: epicCatReply, subtype: epicStdService}) {
+		t.Error("a command's reply is no report")
 	}
 }
 
@@ -167,16 +189,17 @@ func TestAnnounce(t *testing.T) {
 
 func TestAPCallBounds(t *testing.T) {
 	b := make([]byte, 100)
+	le.PutUint16(b[6:], 8)
 	le.PutUint32(b[8:], 9)
 	le.PutUint32(b[12:], 32)
-	if call, req, ok := parseAPCall(b); !ok || call != 9 || len(req) != 32 {
+	if group, call, req, ok := parseAPCall(b); !ok || group != 8 || call != 9 || len(req) != 32 {
 		t.Errorf("%d %d %v", call, len(req), ok)
 	}
 	le.PutUint32(b[12:], 33)
-	if _, _, ok := parseAPCall(b); ok {
+	if _, _, _, ok := parseAPCall(b); ok {
 		t.Error("longer than the message")
 	}
-	if _, _, ok := parseAPCall(b[:67]); ok {
+	if _, _, _, ok := parseAPCall(b[:67]); ok {
 		t.Error("short header")
 	}
 }

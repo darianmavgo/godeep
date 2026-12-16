@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-180 capabilities of 94 drivers and subsystems: 72 confirmed native, 10 seen on Parallels.
+180 capabilities of 94 drivers and subsystems: 73 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -179,7 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI port (external display) | 2026-12-16 10:45 | n/a |  | Boot 19 (2026-12-16): TestHDMI FAIL. dcpext0's firmware boots and the AFK rings start, but endpoint 0x2a never announced the DisplayPort port; why is not known, the log of the first try was lost (fixed, next boot says). No mode or picture yet. |
+| HDMI port (external display) | 2026-12-16 10:45 | n/a |  | Boot 20 (2026-12-16): TestHDMI FAIL. The DisplayPort ports do announce themselves, as entry kind 4, which godeep ignored; fixed, with call groups as on firmware 13.5 and the CPU stopped after a shutdown so a restart can work. Not run yet; no mode or picture. |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
@@ -497,7 +497,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| driver log lines from before the kernel log | 2026-12-16 10:50 | n/a |  | Kept and written when the log attaches; they were dropped, which hid the first HDMI try of boot 19. A failed device also reports its first error. Host tests only, not seen on a boot yet. |
+| driver log lines from before the kernel log | 2026-12-16 10:50 | n/a | 2026-12-16 10:50 | Boot 20: the first HDMI try's lines are in log.txt, marked with how much earlier they were. |
 
 ## `kernel/font`
 

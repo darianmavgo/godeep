@@ -160,7 +160,7 @@ type epicEndpoint struct {
 	recv  <-chan uint64
 	// answer handles a call from the firmware, on run's goroutine: the
 	// reply has the request's size. nil: the call stays unanswered.
-	answer func(s epicService, call uint32, req []byte) []byte
+	answer func(s epicService, group uint16, call uint32, req []byte) []byte
 
 	buf            *dma.Buffer
 	rx, tx         afk.Ring
@@ -194,7 +194,7 @@ func (e *epicEndpoint) note(format string, args ...any) {
 
 // startEPIC starts an endpoint and waits for its rings (Linux's afk_start).
 func startEPIC(ctx context.Context, p *proc.Proc, rk *rtkit.RTKit, alloc *dma.Allocator, id uint8, logf func(string, ...any),
-	answer func(epicService, uint32, []byte) []byte) (*epicEndpoint, error) {
+	answer func(epicService, uint16, uint32, []byte) []byte) (*epicEndpoint, error) {
 	recv, send, err := rk.Endpoint(ctx, id)
 	if err != nil {
 		return nil, err
@@ -318,9 +318,15 @@ func (e *epicEndpoint) receive(ctx context.Context) error {
 	return nil
 }
 
+// isReport: firmware 13.5 sends its announcements as replies (boot 20),
+// though nobody asked; Linux takes both kinds.
+func isReport(f afk.Frame, m epicMsg) bool {
+	return (f.Kind == epicNotify || f.Kind == epicReply) && m.category == epicCatReport
+}
+
 func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) error {
 	switch {
-	case f.Kind == epicNotify && m.category == epicCatReport && m.subtype == epicAnnounce:
+	case isReport(f, m) && m.subtype == epicAnnounce:
 		s, err := parseAnnounce(f.Channel, m.data)
 		if err != nil {
 			e.note("%v: % x", err, m.data)
@@ -331,7 +337,7 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 		close(e.changed)
 		e.changed = make(chan struct{})
 		e.mu.Unlock()
-	case f.Kind == epicNotify && m.category == epicCatReport && m.subtype == epicTeardown:
+	case isReport(f, m) && m.subtype == epicTeardown:
 		e.mu.Lock()
 		for i := range e.services {
 			if e.services[i].Channel == f.Channel {
@@ -352,7 +358,7 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 		c.in.Free()
 		c.out.Free()
 	case f.Kind == epicNotify && m.category == epicCatNotify && m.subtype == epicStdService:
-		call, req, ok := parseAPCall(m.data)
+		group, call, req, ok := parseAPCall(m.data)
 		s, known := e.byChannel(f.Channel)
 		if !ok || !known || s.gone || e.answer == nil {
 			e.logf("endpoint %#x channel %d: a call of %d bytes left unanswered", e.id, f.Channel, len(m.data))
@@ -360,26 +366,27 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 		}
 		reply := bytes.Clone(m.data)
 		clear(reply[epicAPCallHead:])
-		copy(reply[epicAPCallHead:epicAPCallHead+len(req)], e.answer(s, call, req))
+		out := reply[epicAPCallHead : epicAPCallHead+len(req)]
+		copy(out, e.answer(s, group, call, req))
 		return e.put(ctx, f.Channel, epicNotifyAck, epicMsg{category: epicCatReply, subtype: epicStdService, tag: m.tag, data: reply})
-	case f.Kind == epicNotify && m.category == epicCatReport: // status reports: nothing needs them
+	case isReport(f, m): // status reports: nothing needs them
 	default:
 		e.note("channel %d: kind %d category %#x subtype %#x, %d bytes", f.Channel, f.Kind, m.category, m.subtype, len(m.data))
 	}
 	return nil
 }
 
-// parseAPCall splits a call from the firmware: {u32, u32, u32 call, u32
-// len, u32 magic, pad[48]}, then len bytes.
-func parseAPCall(b []byte) (call uint32, req []byte, ok bool) {
+// parseAPCall splits a call from the firmware: {u32, pad[2], u16
+// group, u32 call, u32 len, u32 magic, pad[48]}, then len bytes.
+func parseAPCall(b []byte) (group uint16, call uint32, req []byte, ok bool) {
 	if len(b) < epicAPCallHead {
-		return 0, nil, false
+		return 0, 0, nil, false
 	}
 	n := uint64(le.Uint32(b[12:]))
 	if n > uint64(len(b)-epicAPCallHead) {
-		return 0, nil, false
+		return 0, 0, nil, false
 	}
-	return le.Uint32(b[8:]), b[epicAPCallHead : epicAPCallHead+n], true
+	return le.Uint16(b[6:]), le.Uint32(b[8:]), b[epicAPCallHead : epicAPCallHead+n], true
 }
 
 func (e *epicEndpoint) byChannel(ch uint32) (epicService, bool) {
