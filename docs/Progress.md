@@ -188,7 +188,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop on the HDMI monitor (mirrors the built-in panel) | 2026-12-16 12:18 | n/a | 2026-12-16 12:18 | Boot 2, TestHDMI: 120 panel frames in 1.025 s, 60 of them on the 2560x1440 monitor (its full 60 Hz), 3456x2234 scaled to 2226x1440 by the display hardware. Nobody has looked at the picture yet. Left: the monitor as a desktop of its own, at its own resolution; unplugging and replugging. |
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane |  | n/a |  |  |
-| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed (exact times from one boot: 4 ms after it). Three were before the HDMI sound code. Built, not run: the displays wait for the PMP, as under Linux; the cause is not proven until many boots pass. |
+| panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed. Since the 2026-12-16 14:31 boot the displays wait for the PMP (about 140 ms), as under Linux: 1 clean boot so far; about 20 are needed to believe it, the crash came in some 15%. |
 | vsync-paced presents (no tearing) |  | n/a |  | Plan: docs/mac/DCP.md section 5. |
 
 ## `drivers/apple/dp855`
@@ -299,7 +299,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
 | key reads | 2026-11-26 16:28 | n/a | 2026-12-02 22:21 | TB0T/Ts0P about 30 C, CLKM each second. |
-| power off, power button | 2026-11-26 16:28 | n/a |  |  |
+| power off, power button | 2026-11-26 16:28 | n/a |  | Not tested: powering off needs a person to switch the Mac on again. |
 
 ## `drivers/apple/spi`
 
@@ -324,7 +324,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| temperature sensors | 2026-11-29 22:01 | n/a |  |  |
+| temperature sensors | 2026-11-29 22:01 | n/a |  | Can't run on this Mac: its three TMP103s are behind the panel's timing controller, disabled in the device tree. CPU, GPU and battery temperatures come from the SMC (confirmed 2026-12-05). |
 
 ## `drivers/apple/uart`
 
