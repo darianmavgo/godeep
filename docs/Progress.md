@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-186 capabilities of 95 drivers and subsystems: 84 confirmed native, 10 seen on Parallels.
+186 capabilities of 95 drivers and subsystems: 85 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -165,7 +165,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| H.264 decode | 2026-12-16 15:08 | n/a |  | New driver after Linux's, with the open firmware (MIT) and H.264 parsing in pkg/h264; progressive 4:2:0, 8 and 10 bits. The parser agrees with ffmpeg's header trace on all clips; not tested against the real decoder yet, needs a native boot (selftest TestAVD compares every picture with ffmpeg's). HEVC and VP9 are left. |
+| H.264 decode | 2026-12-16 15:08 | n/a | 2026-12-16 15:08 | Boot 7: 78 pictures of 5 clips (baseline, main, high, high 10-bit, 1080p) are exactly ffmpeg's, 1.72 ms per 1080p picture in the decoder. Explicit weights are right in 10 bits, where Linux's driver is wrong (it doesn't scale the offsets). Left: copying pictures out of uncached memory is slow (37 a second at 1080p), no program plays video yet, interlaced and 4:2:2 unsupported, recovery from a damaged stream not tried. |
 
 ## `drivers/apple/cd321x`
 
