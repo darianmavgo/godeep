@@ -60,9 +60,14 @@ type Cluster struct {
 
 // Config is what the board knows.
 type Config struct {
-	Clusters []Cluster
-	Idle     func() []time.Duration // each core's idle time since boot
-	Core     func() int             // the core this runs on (nil: unknown)
+	Clusters  []Cluster
+	Idle      func() []time.Duration // each core's idle time since boot
+	Core      func() int             // the core this runs on (nil: unknown)
+	Efficient int                    // how many cores, the first ones, are efficient ones
+	// Modes are the running core's ACTLR_EL1, SCTLR_EL1 and PSTATE's SSBS
+	// and DIT bits, in their places; SetModes sets the last two (self-test).
+	Modes    func() (actlr, sctlr, ssbs, dit uint64)
+	SetModes func(ssbs, dit uint64)
 	// Temperature is the hottest core's, in °C.
 	Temperature func(ctx context.Context) (float64, error)
 	Memory      string // the device that makes the memory fast (FastMemory)

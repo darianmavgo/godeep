@@ -16,8 +16,8 @@ import (
 	"godeep/kernel/gpu"
 )
 
-// SelfTest (selftest TestCPUFreq) measures a chain of additions and a copy
-// at the slow and the fast setting, then leaves the choice to the governor
+// SelfTest (selftest TestCPUFreq) measures a chain of additions and loads
+// from memory at the slow and the fast setting, then leaves the choice to the governor
 // and sees it speed up under load and slow down after.
 func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	var note []string
@@ -41,18 +41,24 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	for i := range src {
 		src[i], dst[i] = byte(i), 1
 	}
-	measure := func(name string, fast bool) (adds, copied float64, err error) {
+	measure := func(name string, fast bool) (adds, delay float64, err error) {
 		if err := send(fast); err != nil {
 			return 0, 0, err
 		}
 		if err := wait(ctx, 100*time.Millisecond); err != nil {
 			return 0, 0, err
 		}
-		for range 20 {
-			adds, copied = max(adds, chain()), max(copied, rate(dst, src))
+		for i := 0; f.c.Core != nil && f.c.Core() < f.c.Efficient && i < 500; i++ {
+			if err := wait(ctx, time.Millisecond); err != nil { // wakes up on another one
+				return 0, 0, err
+			}
 		}
+		for range 20 {
+			adds = max(adds, chain())
+		}
+		delay = loadDelay(dst)
 		s := f.state.Load()
-		say("%s: %s; a chain of additions at %.2f GHz, copying %.1f GB/s; hottest %.0f °C", name, f.current(), adds, copied, s.temp)
+		say("%s: %s; a chain of additions at %.2f GHz, a load from memory in %.0f ns; hottest %.0f °C", name, f.current(), adds, delay, s.temp)
 		if f.mem != nil {
 			note[len(note)-1] += fmt.Sprintf(", memory state %#x", f.mem.MemoryState())
 		}
@@ -60,17 +66,17 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 		if s.fast != fast {
 			return 0, 0, fmt.Errorf("it isn't %s: %.0f °C, %v", name, s.temp, s.tempErr)
 		}
-		return adds, copied, errors.Join(s.err, s.memErr)
+		return adds, delay, errors.Join(s.err, s.memErr)
 	}
-	a0, c0, err := measure("slow", false)
+	a0, d0, err := measure("slow", false)
 	if err != nil {
 		return done(err)
 	}
-	a1, c1, err := measure("fast", true)
+	a1, d1, err := measure("fast", true)
 	if err != nil {
 		return done(err)
 	}
-	say("%s", eachCore(f.c.Core, dst, src))
+	say("%s", f.eachCore(dst, src))
 	say("%s", f.registers())
 	if a1 < a0*1.3 {
 		return done(fmt.Errorf("the cores got %.2f times as fast, should be 1.5", a1/a0))
@@ -78,8 +84,8 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 	if f.mem == nil {
 		return done(errors.New("no PMP to make the memory fast"))
 	}
-	if c1 < c0*1.3 {
-		return done(fmt.Errorf("copying got %.2f times as fast", c1/c0))
+	if d0 < d1*1.5 {
+		return done(fmt.Errorf("a load from memory took %.0f ns and takes %.0f, should be less than half", d0, d1))
 	}
 	// Now on its own.
 	select {
@@ -108,7 +114,8 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 
 // eachCore measures every core by itself while the others spin: as many
 // goroutines as cores, all running at once, so each has a core of its own.
-func eachCore(core func() int, dst, src []byte) string {
+func (f *CPUFreq) eachCore(dst, src []byte) string {
+	core := f.c.Core
 	n := runtime.GOMAXPROCS(0)
 	var here, turn atomic.Int32
 	out := make([]string, n)
@@ -121,7 +128,7 @@ func eachCore(core func() int, dst, src []byte) string {
 		if core != nil {
 			at = core()
 		}
-		out[i] = fmt.Sprintf("core %d: %s", at, oneCore(dst, src))
+		out[i] = fmt.Sprintf("core %d: %s", at, f.modes(dst, src))
 		if core != nil && core() != at {
 			out[i] += " (moved)"
 		}
@@ -131,21 +138,32 @@ func eachCore(core func() int, dst, src []byte) string {
 	return strings.Join(out, "; ")
 }
 
-// oneCore is the clock and the speed of memory here, the best of five.
+// oneCore is the clock and the speed of memory here, in a row of times.
 func oneCore(dst, src []byte) string {
 	const n = 32 << 20
-	var ghz, read64, cp, set float64
-	for range 5 {
-		ghz = max(ghz, chain())
+	var reads, copies []string
+	for range 4 {
 		t0 := time.Now()
 		atomic.AddUint64(&sink, read(src[:n]))
-		read64 = max(read64, n/float64(time.Since(t0).Nanoseconds()))
-		cp = max(cp, rate(dst[:n], src[:n]))
-		t0 = time.Now()
-		fill(dst[:n], 1)
-		set = max(set, n/float64(time.Since(t0).Nanoseconds()))
+		reads = append(reads, fmt.Sprintf("%.0f", n/float64(time.Since(t0).Nanoseconds())))
+		copies = append(copies, fmt.Sprintf("%.0f", rate(dst[:n], src[:n])))
 	}
-	return fmt.Sprintf("%.2f GHz, read %.1f, write %.1f, copy %.1f GB/s", ghz, read64, set, cp)
+	return fmt.Sprintf("%.2f GHz, read %s, copy %s GB/s", chain(), strings.Join(reads, " "), strings.Join(copies, " "))
+}
+
+// modes measures this core as it is, and with SSBS and DIT each way.
+func (f *CPUFreq) modes(dst, src []byte) string {
+	if f.c.Modes == nil || f.c.SetModes == nil {
+		return oneCore(dst, src)
+	}
+	actlr, sctlr, ssbs, dit := f.c.Modes()
+	out := fmt.Sprintf("ACTLR %#x SCTLR %#x SSBS %d DIT %d: %s", actlr, sctlr, ssbs>>12, dit>>24, oneCore(dst, src))
+	for _, m := range [][2]uint64{{1, 0}, {0, 0}, {1, 1}} {
+		f.c.SetModes(m[0]<<12, m[1]<<24)
+		out += fmt.Sprintf(" | SSBS %d DIT %d: %s", m[0], m[1], oneCore(dst, src))
+	}
+	f.c.SetModes(ssbs, dit)
+	return out
 }
 
 // registers are the settings m1n1 and GoBoot make for each cluster.
@@ -225,7 +243,7 @@ func memorySpeeds(dst, src []byte) string {
 		}
 		// The best of several runs of at least 4 MB.
 		again := max(1, 4<<20/n)
-		best := [3]float64{0, 0, math.Inf(1)}
+		var best [3]float64
 		for range 5 {
 			t0 := time.Now()
 			for range again {
@@ -240,17 +258,7 @@ func memorySpeeds(dst, src []byte) string {
 			best[0] = max(best[0], size/float64(max(1, t1.Sub(t0).Nanoseconds())))
 			best[1] = max(best[1], size/float64(max(1, t2.Sub(t1).Nanoseconds())))
 		}
-		ring := chase(dst[:n])
-		for range 3 {
-			loads := max(1<<16, n/128) // all the way round
-			at := uint32(0)
-			t0 := time.Now()
-			for range loads {
-				at = binary.LittleEndian.Uint32(ring[at:])
-			}
-			best[2] = min(best[2], float64(time.Since(t0).Nanoseconds())/float64(loads))
-			sink += uint64(at)
-		}
+		best[2] = loadDelay(dst[:n])
 		out = append(out, fmt.Sprintf("%d KB: copy %.1f, clear %.1f GB/s, load %.1f ns", n>>10, best[0], best[1], best[2]))
 	}
 	if len(src) < 64<<20 || len(dst) < 64<<20 {
@@ -307,6 +315,23 @@ func fill(b []byte, v uint64) {
 			binary.LittleEndian.PutUint64(b[i:], v)
 		}
 	}
+}
+
+// loadDelay is how long a load takes, in ns, when it goes to a random line of
+// b and the next one depends on it. It overwrites b.
+func loadDelay(b []byte) float64 {
+	ring, best := chase(b), math.Inf(1)
+	for range 3 {
+		loads := max(1<<16, len(b)/128) // all the way round
+		at := uint32(0)
+		t0 := time.Now()
+		for range loads {
+			at = binary.LittleEndian.Uint32(ring[at:])
+		}
+		best = min(best, float64(time.Since(t0).Nanoseconds())/float64(loads))
+		sink += uint64(at)
+	}
+	return best
 }
 
 // chase makes b's cache lines of 128 bytes one ring in random order: the

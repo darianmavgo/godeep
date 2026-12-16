@@ -282,3 +282,25 @@ TEXT ·smpStubEntryAddr(SB),NOSPLIT,$0-8
 	MOVD	$·smpStubEntry(SB), R0
 	MOVD	R0, ret+0(FP)
 	RET
+
+// func coreModes() (actlr, sctlr, ssbs, dit uint64): this core's ACTLR_EL1
+// (bit 1: TSO), SCTLR_EL1, and PSTATE's SSBS (bit 12) and DIT (bit 24).
+TEXT ·coreModes(SB),NOSPLIT,$0-32
+	WORD	$0xd5381020		// mrs x0, actlr_el1
+	MOVD	R0, actlr+0(FP)
+	MRS	SCTLR_EL1, R0
+	MOVD	R0, sctlr+8(FP)
+	WORD	$0xd53b42c0		// mrs x0, ssbs
+	MOVD	R0, ssbs+16(FP)
+	WORD	$0xd53b42a0		// mrs x0, dit
+	MOVD	R0, dit+24(FP)
+	RET
+
+// func setModes(ssbs, dit uint64): PSTATE's bits, in their places.
+TEXT ·setModes(SB),NOSPLIT,$0-16
+	MOVD	ssbs+0(FP), R0
+	WORD	$0xd51b42c0		// msr ssbs, x0
+	MOVD	dit+8(FP), R0
+	WORD	$0xd51b42a0		// msr dit, x0
+	ISB	$15
+	RET
