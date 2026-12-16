@@ -50,8 +50,12 @@ const (
 	irqSweep       = 100 * time.Millisecond
 	tickHz         = 100
 
-	isrFIQ = 1 << 6
-	isrIRQ = 1 << 7
+	isrFIQ  = 1 << 6
+	isrIRQ  = 1 << 7
+	isrSErr = 1 << 8
+
+	serrorStill = 1 << 63 // coreSError, with the syndrome
+	serrorSeen  = 1 << 62
 
 	aicMaxDies  = 2
 	aicMaxWords = 4096 / 32
@@ -84,7 +88,9 @@ var (
 	cntUnknown [maxCPUs]uint32 // exceptions with no source found, still pending
 	cntGone    [maxCPUs]uint32 // exceptions whose source was gone on arrival
 	cntWFI     [maxCPUs][wfiEnds]uint32
-	cntSwept   atomic.Uint32 // events the fallback sweep found
+	coreSError [maxCPUs]uint64 // an SError pending when the core's interrupts went on
+	serrorBusy atomic.Bool     // arm64.TakeSError is one core at a time
+	cntSwept   atomic.Uint32   // events the fallback sweep found
 	irqWhy     atomic.Pointer[string]
 )
 
@@ -96,11 +102,12 @@ const (
 	wfiIRQ             // an AIC interrupt was pending
 	wfiIPI             // an IPI was pending
 	wfiFIQ             // another FIQ was pending
+	wfiSError          // an SError was pending
 	wfiNothing         // WFI returned with nothing pending
 	wfiEnds
 )
 
-var wfiNames = [wfiEnds]string{"flagged", "past", "deadline", "irq", "ipi", "other fiq", "nothing"}
+var wfiNames = [wfiEnds]string{"flagged", "past", "deadline", "irq", "ipi", "other fiq", "serror", "nothing"}
 
 // defined in irq_arm64.s
 func write_cntv_tval(ticks uint64)
@@ -207,6 +214,16 @@ func probeFIQ() (err error) {
 //go:nosplit
 func irqCoreOn(core int) {
 	daif_mask_irq()
+	if read_isr()&isrSErr != 0 {
+		for !serrorBusy.CompareAndSwap(false, true) {
+		}
+		esr := arm64.TakeSError()
+		serrorBusy.Store(false)
+		if read_isr()&isrSErr != 0 {
+			esr |= serrorStill
+		}
+		atomic.StoreUint64(&coreSError[core], esr|serrorSeen)
+	}
 	write_cntp_ctl(0)
 	write_cntv_ctl(0)
 	pmu_fiq_off()
@@ -360,8 +377,13 @@ func idleWFI(core int, end int64) {
 				why = wfiIPI
 			case isr&isrFIQ != 0:
 				why = wfiFIQ
+			case isr&isrSErr != 0:
+				why = wfiSError
 			default:
 				why = wfiNothing
+			}
+			if why >= wfiSError {
+				wfe() // WFI won't sleep: at least wait for the event stream
 			}
 			write_cntv_ctl(0)
 		}
@@ -452,6 +474,11 @@ func (idleStats) SelfTest(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("interrupts are on for %d of %d cores (%s)", got, want, irqSummary())
 	}
 	out := []string{irqSummary()}
+	for i := range min(n, maxCPUs) {
+		if e := atomic.LoadUint64(&coreSError[i]); e != 0 {
+			out = append(out, fmt.Sprintf("core %d had an SError pending: ESR %#x, still pending after it was taken: %v", i, e&(1<<62-1), e&serrorStill != 0))
+		}
+	}
 
 	// timer: how late a 1 ms sleep ends
 	before := readIRQCounts()

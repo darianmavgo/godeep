@@ -203,6 +203,26 @@ func (cpu *CPU) SetTime(ns int64) {
 	cpu.TimerOffset = ns - int64(float64(read_cntpct())*cpu.TimerMultiplier)
 }
 
+// SErrors stay masked. One that is pending never clears by itself, and it
+// ends every WFI at once.
+var (
+	serrorWanted uint8
+	serrorESR    uint64
+)
+
+// defined in cpu_arm64.s
+func handleSError()
+func takeSError()
+
+// TakeSError takes this core's pending SError and returns its syndrome
+// (ESR_EL1), 0 if none was delivered. One core at a time, interrupts masked.
+//
+//go:nosplit
+func TakeSError() uint64 {
+	takeSError()
+	return serrorESR
+}
+
 func systemException(pc uintptr) {
 	SystemExceptionHandler(pc)
 }
@@ -236,7 +256,7 @@ func addJumps(addr uint64) {
 	addJump(addr+0x000, handleException) // Synchronous
 	addJump(addr+0x080, handleInterrupt) // IRQ
 	addJump(addr+0x100, handleInterrupt) // FIQ
-	addJump(addr+0x180, handleException) // SError
+	addJump(addr+0x180, handleSError)    // SError
 }
 
 //go:nosplit

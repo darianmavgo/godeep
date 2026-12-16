@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-167 capabilities of 89 drivers and subsystems: 58 confirmed native, 10 seen on Parallels.
+169 capabilities of 89 drivers and subsystems: 60 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -117,7 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Native boot 2026-12-15 19:01: TestAIC failed, with device interrupts, ticks and IPIs arriving as exceptions on all 10 cores and 1 ms sleeps ending 3 us late (median), but idle cores woke 1.4 million times a second, so WFI doesn't sleep on at least one. The kernel now records per core what ends each sleep; not booted yet |
+| IRQ/FIQ exceptions, WFI idle | 2026-11-26 16:28 | n/a |  | Native boot 2026-12-15 19:24: TestAIC failed only for core 0, whose WFI returns at once with nothing pending (1.4 million a second); cores 1-9 sleep. A pending SError is the suspect: it is now taken and logged when a core's interrupts go on, and WFE backs WFI up. Not tested on the Mac yet. |
 | interrupt events (polled every 1 ms) | 2026-11-26 16:28 | n/a | 2026-11-26 |  |
 
 ## `drivers/apple/ane`
@@ -136,8 +136,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a |  | Firmware regions are now optional: the native boot of 2026-12-15 19:01 stopped at a check for them, and Linux's recorded boot on this Mac had none. Not yet run against the AOP; needs the next native boot |
-| microphones | 2026-12-15 19:16 | n/a |  | Written after Linux aop_audio.rs: three channels, 48 kHz float, through the AOP's audio DMA; replaces the old code, whose protocol was invented. Not tested against the real microphones; needs a native boot (TestMic) |
+| accelerometer, gyroscope | 2026-12-15 19:31 | n/a |  | Silent on the 2026-12-15 19:24 boot: they need the factory calibration, which GoBoot now copies from Apple's device tree and the driver sends. TestAOP checks gravity and rest. Not tested on the Mac yet. |
+| coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
+| coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a |  | Light: on the 2026-12-15 19:24 boot the sensor took its interval but sent no report. Now it gets its factory calibration first and nCal keeps the firmware's value. Not tested on the Mac yet. The lid has its own row. |
+| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed: 48000 frames in 1 s from three microphones, 0 bad samples, noise about -75 dB. Nobody has listened to a recording yet. |
 
 ## `drivers/apple/asc`
 

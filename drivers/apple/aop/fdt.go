@@ -1,6 +1,7 @@
 package aop
 
 import (
+	"errors"
 	"fmt"
 
 	"godeep/drivers/apple/aic"
@@ -21,6 +22,9 @@ type Config struct {
 	Firmware []dart.Region
 	Skipped  []dart.Region // beyond what the DART translates
 	Trace    bool          // godeep.rtkittrace
+	// The motion sensors' calibration, or why there is none.
+	Accel, Gyro       []setting
+	AccelErr, GyroErr error
 }
 
 // busLimit: the AOP's DART takes 36-bit bus addresses.
@@ -53,6 +57,15 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 			c.Skipped = append(c.Skipped, r)
 		} else {
 			c.Firmware = append(c.Firmware, r)
+		}
+	}
+	c.AccelErr, c.GyroErr = errors.New("not in the device tree"), errors.New("not in the device tree")
+	for _, x := range n.Children {
+		switch {
+		case x.Compatible("apple,aop-accel"):
+			c.Accel, c.AccelErr = motionCal(x)
+		case x.Compatible("apple,aop-gyro"):
+			c.Gyro, c.GyroErr = motionCal(x)
 		}
 	}
 	return c, nil

@@ -82,6 +82,19 @@ func TestLinuxKbootFixupsOnJ316s(t *testing.T) {
 						},
 					},
 					{
+						Props: []adt.Prop{{Name: "name", Value: cs("aop")}},
+						Children: []*adt.Node{{
+							Props: []adt.Prop{{Name: "name", Value: cs("iop-aop-nub")}},
+							Children: []*adt.Node{{
+								Props: []adt.Prop{
+									{Name: "name", Value: cs("accel")},
+									{Name: "accel-range-intr-cal", Value: []byte("INTR")},
+									{Name: "accel-range-extr-cal", Value: []byte("EXTR")},
+								},
+							}},
+						}},
+					},
+					{
 						Props: []adt.Prop{{Name: "name", Value: cs("spi1")}},
 						Children: []*adt.Node{
 							{
@@ -162,6 +175,21 @@ func TestLinuxKbootFixupsOnJ316s(t *testing.T) {
 		if out.Find("/reserved-memory/sep-firmware") == nil {
 			t.Fatal("/reserved-memory/sep-firmware missing")
 		}
+	}
+
+	// Motion sensor calibration
+	cal := map[string]string{}
+	out.Walk(func(n *fdt.Node) {
+		if n.Compatible("apple,aop-accel") {
+			for _, p := range []string{"apple,range-intrinsic-cal", "apple,nominal-extrinsic-cal", "apple,range-extrinsic-cal"} {
+				if v, ok := n.Props[p]; ok {
+					cal[p] = string(v)
+				}
+			}
+		}
+	})
+	if len(cal) != 2 || cal["apple,range-intrinsic-cal"] != "INTR" || cal["apple,range-extrinsic-cal"] != "EXTR" {
+		t.Fatalf("accel calibration = %q", cal)
 	}
 
 	// NVRAM

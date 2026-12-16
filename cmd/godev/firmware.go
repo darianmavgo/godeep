@@ -50,7 +50,7 @@ func missingMacFirmware(root string) []string {
 // first: macOS and Omarchy both mount it, and godeep owns it.
 const firmwareNS = "firmware"
 
-var firmwareDirs = []string{"drivers/broadcom/brcmfmac/fw", "drivers/broadcom/btbcm/fw"}
+var firmwareDirs = []string{"drivers/broadcom/brcmfmac/fw", "drivers/broadcom/btbcm/fw", "drivers/apple/aop/fw"}
 
 func init() {
 	add("firmware", "sync the Mac's Wi-Fi and Bluetooth firmware with godeep.db (GODEEPDATA's, then this host's): restore missing files into drivers/broadcom/*/fw/, save the ones here", func(r *Run, _ []string) error {

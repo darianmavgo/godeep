@@ -142,6 +142,8 @@ func (f *Facts) linuxFromADT(root *adt.Node) {
 		}
 	}
 
+	f.motionCalFromADT(root)
+
 	// PMP tunables (m1n1 dt_set_pmp).
 	if chosen := root.Find("/chosen"); chosen != nil {
 		if pmp := root.Find("/arm-io/pmp/iop-pmp-nub"); pmp != nil {
@@ -295,6 +297,56 @@ func setPMP(root *fdt.Node, f *Facts, note func(string, ...any)) {
 	}
 	pmp.Props["status"] = str("okay")
 	note("pmp: board=%#x dram-vendor=%#x (%d tunables)", f.PMP.BoardID, f.PMP.DRAMVendorID, len(f.PMP.Tunables))
+}
+
+// MotionCal is one calibration property of the AOP's accelerometer or
+// gyroscope.
+type MotionCal struct {
+	Sensor, Prop string
+	Value        []byte
+}
+
+// motionCalFromADT reads the factory calibration without which the AOP's
+// accelerometer and gyroscope send no reports (Aurora m1n1
+// dt_set_aop_motion_cal).
+func (f *Facts) motionCalFromADT(root *adt.Node) {
+	for _, sensor := range []string{"accel", "gyro"} {
+		n := root.Find("/arm-io/aop/iop-aop-nub/" + sensor)
+		if n == nil {
+			continue
+		}
+		for _, p := range [][2]string{
+			{"range-intr-cal", "apple,range-intrinsic-cal"},
+			{"nominal-extr-cal", "apple,nominal-extrinsic-cal"},
+			{"range-extr-cal", "apple,range-extrinsic-cal"},
+		} {
+			if v, ok := n.Prop(sensor + "-" + p[0]); ok && len(v) > 0 {
+				f.MotionCal = append(f.MotionCal, MotionCal{sensor, p[1], append([]byte(nil), v...)})
+			}
+		}
+	}
+}
+
+// setMotionCal copies it to the aop node's accel and gyro children.
+func setMotionCal(root *fdt.Node, f *Facts, note func(string, ...any)) {
+	nodes := map[string]*fdt.Node{}
+	root.Walk(func(n *fdt.Node) {
+		for _, sensor := range []string{"accel", "gyro"} {
+			if n.Compatible("apple,aop-" + sensor) {
+				nodes[sensor] = n
+			}
+		}
+	})
+	set := 0
+	for _, c := range f.MotionCal {
+		if n := nodes[c.Sensor]; n != nil {
+			n.Props[c.Prop] = append([]byte(nil), c.Value...)
+			set++
+		}
+	}
+	if len(f.MotionCal) > 0 {
+		note("aop: %d of %d motion calibration properties", set, len(f.MotionCal))
+	}
 }
 
 // setNVRAM enables the SPI NOR NVRAM partition node (m1n1 dt_set_nvram).

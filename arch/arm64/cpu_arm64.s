@@ -69,6 +69,35 @@ TEXT ·handleException(SB),NOSPLIT|NOFRAME,$0
 	MOVD	R0, 8(RSP)
 	JMP	·systemException(SB)
 
+// handleSError: fatal (handleException), unless TakeSError asked for the
+// SError that was pending. Then it records the syndrome and returns with
+// SErrors masked again, so one that stays pending can't loop.
+TEXT ·handleSError(SB),NOSPLIT|NOFRAME,$0
+	MOVBU	·serrorWanted(SB), R18_PLATFORM
+	CBNZ	R18_PLATFORM, wanted
+	B	·handleException(SB)
+wanted:
+	MRS	ESR_EL1, R18_PLATFORM
+	MOVD	R18_PLATFORM, ·serrorESR(SB)
+	MRS	SPSR_EL1, R18_PLATFORM
+	ORR	$(1<<8), R18_PLATFORM	// A
+	MSR	R18_PLATFORM, SPSR_EL1
+	ERET
+
+// func takeSError()
+TEXT ·takeSError(SB),NOSPLIT,$0
+	MOVD	ZR, ·serrorESR(SB)
+	MOVD	$1, R0
+	MOVB	R0, ·serrorWanted(SB)
+	DSB	SY
+	ISB	SY
+	MSR	$4, DAIFClr
+	ISB	SY
+	MSR	$4, DAIFSet
+	ISB	SY
+	MOVB	ZR, ·serrorWanted(SB)
+	RET
+
 // faultPanic forwards goroutine synchronous faults to runtime.godeepFault.
 // Returns to the fatal path when FaultPanics is off, g == nil, or the
 // exception class isn't a goroutine-recoverable fault.

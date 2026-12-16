@@ -57,10 +57,11 @@ const (
 	maxCalls = 8 // in flight on one endpoint, as Linux
 )
 
-// bootArgs are Linux's values for the t6000.
+// bootArgs are Linux's values for the t6000. "nCal" keeps the firmware's
+// own value, as Aurora's newer driver does for this chip: on the M2, 0
+// keeps the firmware from announcing its motion sensors.
 var bootArgs = map[uint32]uint64{
 	fourcc("EC0p"): 0x020000,
-	fourcc("nCal"): 0,
 	fourcc("alig"): 64,
 	fourcc("AOPt"): 0,
 }
@@ -241,7 +242,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		if len(eps) == 0 {
 			return fmt.Errorf("aop: the firmware has no endpoint in %#x..%#x", firstEndpoint, lastEndpoint)
 		}
-		d.Proc.Go(a.sensors)
+		d.Proc.Go(func(ctx context.Context) { a.sensors(ctx, c) })
 		d.Ready(a)
 		return a.run(ctx, in, eps, alloc)
 	}}
@@ -548,33 +549,6 @@ const (
 	propName     = 0xf // the chip's name
 )
 
-// sensors turns on the reports of the sensors that need asking. The lid
-// angle comes by itself. The light sensor's two steps are aop_als.rs's,
-// without its calibration blob, so its lux is uncalibrated. Whether accel
-// and gyro take the same interval property is untested: their answers go to
-// the log.
-func (a *AOP) sensors(ctx context.Context) {
-	for _, x := range []struct {
-		name string
-		us   uint32
-	}{{"als", 200000}, {"accel", 20000}, {"gyro", 20000}} {
-		fctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		s, err := a.Find(fctx, x.name)
-		cancel()
-		if err != nil {
-			a.note("%v", err)
-			continue
-		}
-		if code, b, err := a.GetProperty(ctx, s, propName); err != nil {
-			a.note("%s: %v", x.name, err)
-		} else {
-			a.note("%s: chip %q (code %#x)", x.name, cstring(b), code)
-		}
-		code, err := a.SetProperty(ctx, s, propInterval, le.AppendUint32(nil, x.us))
-		a.note("%s: a report every %d µs: code %#x, %v", x.name, x.us, code, err)
-	}
-}
-
 func cstring(b []byte) string {
 	for i, c := range b {
 		if c == 0 {
@@ -611,7 +585,7 @@ func (a *AOP) LidAngle() (int, bool) {
 	return lidAngle(r.Data)
 }
 
-// Lux is the ambient light, uncalibrated.
+// Lux is the ambient light.
 func (a *AOP) Lux() (float64, bool) {
 	r, ok := a.Last("als")
 	if !ok {
@@ -628,7 +602,13 @@ func (a *AOP) Devices() []string {
 		out = append(out, fmt.Sprintf("lid angle %d°", v))
 	}
 	if v, ok := a.Lux(); ok {
-		out = append(out, fmt.Sprintf("light %.1f lux (uncalibrated)", v))
+		out = append(out, fmt.Sprintf("light %.1f lux", v))
+	}
+	if v, ok := a.Acceleration(); ok {
+		out = append(out, fmt.Sprintf("acceleration %.2f m/s² (%.2f %.2f %.2f)", length(v), v[0], v[1], v[2]))
+	}
+	if v, ok := a.Rotation(); ok {
+		out = append(out, fmt.Sprintf("rotation %.3f rad/s (%.3f %.3f %.3f)", length(v), v[0], v[1], v[2]))
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -647,8 +627,8 @@ func (a *AOP) Devices() []string {
 }
 
 // SelfTest (dev.SelfTester, selftest TestAOP) passes when the firmware has
-// announced its services and the lid sensor's live reports give an angle a
-// lid can have.
+// announced its services and the sensors' live reports make sense: an angle
+// a lid can have, light, gravity, and next to no rotation.
 func (a *AOP) SelfTest(ctx context.Context) (string, error) {
 	fctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -666,9 +646,18 @@ func (a *AOP) SelfTest(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("no plausible lid angle (%d°, reported %v)\n%s", v, ok, strings.Join(a.Devices(), "\n"))
 		}
 	}
-	select { // the other sensors' first reports, for the log
-	case <-time.After(2 * time.Second):
-	case <-ctx.Done():
+	var err error
+	for until := time.Now().Add(sensorsFirstWait); ; {
+		if err = a.checkSensors(); err == nil || time.Now().After(until) || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-time.After(100 * time.Millisecond):
+		case <-ctx.Done():
+		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("%w\n%s", err, strings.Join(a.Devices(), "\n"))
 	}
 	return strings.Join(a.Devices(), "\n"), nil
 }
