@@ -176,6 +176,9 @@ func Run(ctx context.Context, d *dev.Device, c Config) error {
 		for _, n := range h.nics {
 			n.stop()
 		}
+		for _, hs := range h.audio {
+			h.svc.dropHeadset(hs)
+		}
 		for _, k := range h.disks { // their names go to the next run's devices
 			h.names.release(k.name)
 		}
@@ -642,9 +645,7 @@ func (h *hc) poll(ctx context.Context, now time.Time) error {
 			rescan = true
 		case trbTransferEv:
 			for _, hs := range h.audio {
-				if hs.slot == e.slot() && hs.dci == e.ep() {
-					hs.done()
-				}
+				hs.event(e, now)
 			}
 			for _, ep := range h.eps {
 				if ep.slot == e.slot() && ep.dci == e.ep() && ep.pending {
@@ -668,7 +669,7 @@ func (h *hc) poll(ctx context.Context, now time.Time) error {
 	if rescan {
 		h.scanPorts(ctx)
 	}
-	h.pumpAudio()
+	h.pumpAudio(ctx, now)
 	for _, hb := range h.hubs {
 		if hb.changed {
 			hb.changed = false
@@ -847,7 +848,8 @@ func (h *hc) enumerate(ctx context.Context, port int, route uint32, where string
 		case it.Class == usb.ClassAudio && it.Subclass == usb.SubclassAudioStream && it.Alt == 0 && !heardAudio:
 			heardAudio = true
 			if p, ok := usb.FindPlayback(cfg); ok {
-				name, err := h.newHeadset(ctx, d, p)
+				mic, _ := usb.FindCapture(cfg)
+				name, err := h.newHeadset(ctx, d, p, mic)
 				if err != nil {
 					kinds = append(kinds, fmt.Sprintf("audio (%v)", err))
 				} else {
@@ -957,6 +959,7 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 			return nil, err
 		}
 		if c := e.code(); c != ccSuccess && c != ccShort {
+			h.restartEP0(ctx, d)
 			return nil, fmt.Errorf("transfer failed with code %d", c)
 		}
 		if e.param == dataTRB {
@@ -972,6 +975,7 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 		return nil, err
 	}
 	if c := e.code(); c != ccSuccess {
+		h.restartEP0(ctx, d)
 		return nil, fmt.Errorf("status stage failed with code %d", c)
 	}
 	if buf == nil {
@@ -980,10 +984,22 @@ func (h *hc) control(ctx context.Context, d *device, s usb.Setup, buf *dma.Buffe
 	return buf.Bytes[:max(0, n)], nil
 }
 
+// restartEP0 gets the control endpoint going after a failed transfer (a
+// device refuses a request with a stall, which halts the controller's side
+// until it is reset): the failed TRBs are dropped. The device clears its own
+// halt at the next SETUP.
+func (h *hc) restartEP0(ctx context.Context, d *device) {
+	if _, err := h.command(ctx, 0, 0, trbResetEP<<10|1<<16|uint32(d.slot)<<24); err != nil {
+		return // not halted
+	}
+	h.command(ctx, d.ep0.buf.Bus+uint64(d.ep0.enq*16)|uint64(d.ep0.pcs), 0, trbSetDequeue<<10|1<<16|uint32(d.slot)<<24)
+}
+
 // Endpoint types in an endpoint context.
 const (
 	epIsochOut    = 1
 	epBulkOut     = 2
+	epIsochIn     = 5
 	epBulkIn      = 6
 	epInterruptIn = 7
 	trbIsoch      = 5
@@ -1039,11 +1055,12 @@ func (h *hc) configureEP(ctx context.Context, d *device, e usb.Endpoint, typ int
 	put32(in, h.inCtx(0)+4, binary.LittleEndian.Uint32(in[h.inCtx(0)+4:])|slotExtra[1])
 	put32(in, h.inCtx(0)+8, binary.LittleEndian.Uint32(in[h.inCtx(0)+8:])|slotExtra[2])
 	c := h.inCtx(dci)
-	if typ == epInterruptIn || typ == epIsochOut {
+	isoch := typ == epIsochOut || typ == epIsochIn
+	if typ == epInterruptIn || isoch {
 		put32(in, c, uint32(interval(d.speed, e.Interval))<<16)
 	}
 	cerr := uint32(3)
-	if typ == epIsochOut {
+	if isoch {
 		cerr = 0 // isochronous transfers are not retried
 	}
 	put32(in, c+4, cerr<<1|uint32(typ)<<3|uint32(e.MaxPacket)<<16)
@@ -1259,7 +1276,7 @@ func (h *hc) detach(ctx context.Context, d *device) {
 	h.disks = disks
 	audio := h.audio[:0]
 	for _, hs := range h.audio {
-		if hs.slot == d.slot {
+		if hs.dev == d {
 			h.svc.dropHeadset(hs)
 		} else {
 			audio = append(audio, hs)

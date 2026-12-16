@@ -192,6 +192,36 @@ func (s *Service) InputSources() []input.Source {
 	return hc.InputSources()
 }
 
+func (s *Service) host() *xhci.Service {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hc
+}
+
+// Headsets, PlayHeadset and HeadsetTest are those of the controller that
+// runs while a cable is in: the audio menu and the player look for them on
+// every device's service.
+func (s *Service) Headsets() []string {
+	if hc := s.host(); hc != nil {
+		return hc.Headsets()
+	}
+	return nil
+}
+
+func (s *Service) PlayHeadset(ctx context.Context, name string, next func() (float64, float64, bool)) error {
+	if hc := s.host(); hc != nil {
+		return hc.PlayHeadset(ctx, name, next)
+	}
+	return fmt.Errorf("usb audio: %s is not connected", name)
+}
+
+func (s *Service) HeadsetTest(ctx context.Context) (string, error) {
+	if hc := s.host(); hc != nil {
+		return hc.HeadsetTest(ctx)
+	}
+	return "", errors.New("dwc3: no cable")
+}
+
 func (s *Service) SetLayout(l *input.Layout) {
 	s.mu.Lock()
 	s.layout = l

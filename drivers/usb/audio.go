@@ -19,14 +19,13 @@ type Playback struct {
 	Channels, Bits, Rate int
 }
 
-// PacketBytes is one isochronous packet: the endpoint's max packet, which
-// is one frame of PCM at Rate.
+// PacketBytes is the PCM one 1 ms full-speed frame carries at Rate. The
+// endpoint's max packet isn't it: devices leave room for one more sample
+// (196 for 192 on a Jabra Evolve2 30 SE), and filling that plays too fast.
+// 0: the format doesn't fit the endpoint.
 func (p Playback) PacketBytes() int {
-	if p.EP.MaxPacket > 0 {
-		return p.EP.MaxPacket
-	}
 	n := p.Channels * p.Bits / 8 * p.Rate / 1000
-	if n < 1 {
+	if n < 1 || p.EP.MaxPacket > 0 && n > p.EP.MaxPacket {
 		return 0
 	}
 	return n
@@ -34,7 +33,12 @@ func (p Playback) PacketBytes() int {
 
 // FindPlayback picks the PCM playback alternate a headset should use.
 // 48 kHz 16-bit stereo wins, which is what a Jabra music endpoint offers.
-func FindPlayback(c Config) (Playback, bool) {
+func FindPlayback(c Config) (Playback, bool) { return findPCM(c, Endpoint.IsIsochOut) }
+
+// FindCapture picks the PCM alternate of a headset's microphone.
+func FindCapture(c Config) (Playback, bool) { return findPCM(c, Endpoint.IsIsochIn) }
+
+func findPCM(c Config, dir func(Endpoint) bool) (Playback, bool) {
 	var best Playback
 	ok := false
 	for _, it := range c.Interfaces {
@@ -43,7 +47,7 @@ func FindPlayback(c Config) (Playback, bool) {
 		}
 		var ep *Endpoint
 		for i := range it.Endpoints {
-			if it.Endpoints[i].IsIsochOut() {
+			if dir(it.Endpoints[i]) {
 				ep = &it.Endpoints[i]
 				break
 			}
@@ -105,6 +109,9 @@ func pcmFormat(extra [][]byte) (channels, bits, rate int) {
 
 // IsIsochOut reports an isochronous OUT endpoint (headset playback).
 func (e Endpoint) IsIsochOut() bool { return e.Address&0x80 == 0 && e.Attr&3 == 1 }
+
+// IsIsochIn reports an isochronous IN endpoint (headset microphone).
+func (e Endpoint) IsIsochIn() bool { return e.Address&0x80 != 0 && e.Attr&3 == 1 }
 
 // ParseString decodes a USB string descriptor (UTF-16LE).
 func ParseString(desc []byte) (string, error) {

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-172 capabilities of 91 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
+173 capabilities of 91 drivers and subsystems: 64 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -195,7 +195,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | Never connected to another computer yet. |
+| USB gadget CDC-NCM (dev station link) | 2026-11-26 15:48 | n/a |  | TestUSBLink added: passes when the other computer answers ARP over the cable. Not tested on the Mac yet; needs a native boot. 2026-12-16 with a Linux gadget on the same cable: the Windows PC enumerated it at high speed and selected the configuration once; its NCM driver was never seen attaching, and a device that names a serial number it can't return is dropped (godeep names none). |
 | USB host: keyboards, sticks, Ethernet | 2026-11-26 15:48 | n/a |  | Nothing ever plugged in. |
 | USB-C ports waiting for a cable | 2026-11-26 15:48 | n/a | 2026-11-26 |  |
 
@@ -406,6 +406,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| USB headset (UAC1) | 2026-12-16 08:35 |  |  | Playback and microphone for a Jabra Evolve2 30 SE, written against its real descriptors. Fixed: 196-byte packets (2% too fast) instead of 192, 6 ms queued against a 5 ms poll, ring-empty events counted as packets, a refused control request left endpoint 0 halted, and the USB-C port hid headsets from the player. TestUSBHeadset plays a quiet tone and listens. Not tested on the Mac yet; needs a native boot. Its volume and call buttons have no driver. |
 | xHCI host controller | 2026-11-26 09:51 |  |  |  |
 
 ## `drivers/usb4`

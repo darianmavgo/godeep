@@ -110,6 +110,7 @@ type Gadget struct {
 	intrDone atomic.Uint64
 	intrNRdy atomic.Uint64
 	diag     atomic.Pointer[string]
+	peer     peer // what the other computer showed of itself (gadgettest.go)
 }
 
 var _ netdev.NIC = (*Gadget)(nil)
@@ -462,6 +463,7 @@ func (x *gadget) event(e uint32) {
 		raw := x.eps[n].buf.Bytes[:got]
 		if x.g.ncm {
 			for _, f := range unpackNTB16(raw) {
+				x.g.peer.saw(f, x.g.mac)
 				select {
 				case x.g.rx <- f:
 					x.g.rxN.Add(1)
@@ -471,6 +473,7 @@ func (x *gadget) event(e uint32) {
 			}
 		} else {
 			f := append([]byte(nil), raw...)
+			x.g.peer.saw(f, x.g.mac)
 			select {
 			case x.g.rx <- f:
 				x.g.rxN.Add(1)
