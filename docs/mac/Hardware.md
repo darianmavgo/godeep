@@ -11,17 +11,17 @@
 
 ## Summary
 
-**236 built-in hardware nodes** (55 security/isolation blocks): **103 confirmed natively**, 1 failed, 77 no driver, 10 won't build (closed security), 44 disabled on board, 1 untested — **103 Go tests passing**, **162 human demos ready**.
+**236 built-in hardware nodes** (55 security/isolation blocks): **94 confirmed natively**, 1 failed, 75 no driver, 10 won't build (closed security), 44 disabled on board, 12 untested — **94 Go tests passing**, **162 human demos ready**.
 
 | Category | Total | ✅ Confirmed | ❌ Failed | ⬜ No driver | 🔒 Won't build | ⏸ Disabled | ◐ Untested | 🧪 Tests Pass | 🎬 Demos Ready |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| [Security, Crypto & Hardware Isolation (IOMMUs / SEP / Touch ID)](#security-crypto--hardware-isolation-iommus--sep--touch-id) | 55 | 24 | 0 | 17 | 9 | 5 | 0 | 24 | 41 |
+| [Security, Crypto & Hardware Isolation (IOMMUs / SEP / Touch ID)](#security-crypto--hardware-isolation-iommus--sep--touch-id) | 55 | 19 | 0 | 16 | 9 | 5 | 6 | 19 | 41 |
 | [CPU, Timers & DVFS](#cpu-timers--dvfs) | 16 | 14 | 0 | 2 | 0 | 0 | 0 | 14 | 16 |
 | [Memory Controller](#memory-controller) | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |
 | [Storage & Card Reader](#storage--card-reader) | 4 | 2 | 0 | 0 | 0 | 1 | 1 | 2 | 3 |
 | [Display & Video Output](#display--video-output) | 22 | 5 | 0 | 8 | 0 | 9 | 0 | 5 | 9 |
 | [GPU & Neural Engine](#gpu--neural-engine) | 4 | 3 | 0 | 0 | 0 | 1 | 0 | 3 | 3 |
-| [Hardware Media Codecs](#hardware-media-codecs) | 7 | 5 | 0 | 1 | 0 | 1 | 0 | 5 | 6 |
+| [Hardware Media Codecs](#hardware-media-codecs) | 7 | 1 | 0 | 0 | 0 | 1 | 5 | 1 | 6 |
 | [Wi-Fi & Bluetooth (Built-in)](#wi-fi--bluetooth-built-in) | 4 | 2 | 0 | 0 | 0 | 2 | 0 | 2 | 2 |
 | [USB-C, USB4 & Thunderbolt 4](#usb-c-usb4--thunderbolt-4) | 29 | 15 | 0 | 10 | 0 | 4 | 0 | 15 | 25 |
 | [Internal Keyboard, Trackpad & Backlight](#internal-keyboard-trackpad--backlight) | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 4 | 4 |
@@ -29,7 +29,7 @@
 | [Camera (ISP)](#camera-isp) | 1 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Power Management, SMC, AOP & Sensors](#power-management-smc-aop--sensors) | 51 | 12 | 0 | 22 | 0 | 17 | 0 | 12 | 34 |
 | [Platform Buses, Interrupts & System Controllers](#platform-buses-interrupts--system-controllers) | 22 | 11 | 0 | 7 | 1 | 3 | 0 | 11 | 18 |
-| **Total** | **236** | **103** | **1** | **77** | **10** | **44** | **1** | **103** | **162** |
+| **Total** | **236** | **94** | **1** | **75** | **10** | **44** | **12** | **94** | **162** |
 
 ## Security, Crypto & Hardware Isolation (IOMMUs / SEP / Touch ID)
 
@@ -48,14 +48,14 @@
 | ✅ confirmed | DART IOMMU — ANE 0 | `/arm-io/dart-ane0` | `/soc/iommu@285800000` | `apple,t6000-dart` | `0x285800000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_285800000` | 🎬 `hw demo security` | active for ane0 |
 | ✅ confirmed | DART IOMMU — ANE 1 | `/arm-io/dart-ane1` | `/soc/iommu@285810000` | `apple,t6000-dart` | `0x285810000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_285810000` | 🎬 `hw demo security` | active for ane0 |
 | ✅ confirmed | DART IOMMU — ANE 2 | `/arm-io/dart-ane2` | `/soc/iommu@285820000` | `apple,t6000-dart` | `0x285820000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_285820000` | 🎬 `hw demo security` | active for ane0 |
-| ✅ confirmed | DART IOMMU — AVD Video Decoder (t8110) | `/arm-io/dart-avd` | `/soc/iommu@287010000` | `apple,t8110-dart` | `0x287010000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_287010000` | 🎬 `hw demo security` | active for avd |
+| ◐ untested | DART IOMMU — AVD Video Decoder (t8110) | `/arm-io/dart-avd` | `/soc/iommu@287010000` | `apple,t8110-dart` | `0x287010000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_287010000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
 | ⬜ no_driver | DART IOMMU — DispExt0 | `/arm-io/dart-dispext0` | `/soc/iommu@289304000` | `apple,t6000-dart` | `0x289304000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_289304000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — DCPExt0 | `/arm-io/dart-dcpext0` | `/soc/iommu@28930c000` | `apple,t6000-dart` | `0x28930c000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_28930c000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — DispExt1 | `/arm-io/dart-dispext1` | `/soc/iommu@28c304000` | `apple,t6000-dart` | `0x28c304000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_28c304000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — DCPExt1 | `/arm-io/dart-dcpext1` | `/soc/iommu@28c30c000` | `apple,t6000-dart` | `0x28c30c000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_28c30c000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — PMP | `/arm-io/dart-pmp` | `/soc/iommu@28e300000` | `apple,t6000-dart` | `0x28e300000` | — | — | ◐ `TestNativeHardware/security/soc_iommu_28e300000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — AOP | `/arm-io/dart-aop` | `/soc/iommu@293808000` | `apple,t6000-dart` | `0x293808000` | — | — | ◐ `TestNativeHardware/security/soc_iommu_293808000` | 🎬 `hw demo security` | — |
-| ⬜ no_driver | DART IOMMU — ProRes (t8110) | `/arm-io/dart-prores` | `/soc/iommu@311008000` | `apple,t8110-dart` | `0x311008000` | — | — | ◐ `TestNativeHardware/security/soc_iommu_311008000` | 🎬 `hw demo security` | — |
+| ✅ confirmed | DART IOMMU — ProRes (t8110) | `/arm-io/dart-prores` | `/soc/iommu@311008000` | `apple,t8110-dart` | `0x311008000` | `drivers/apple/dart` | 2026-12-16 09:05 | ✅ `TestNativeHardware/security/soc_iommu_311008000` | 🎬 `hw demo security` | active for prores0 |
 | ⬜ no_driver | DART IOMMU — ISP Camera (primary) | `/arm-io/dart-isp` | `/soc/iommu@3860e8000` | `apple,t6000-dart` | `0x3860e8000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_3860e8000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — ISP Camera 1 | `/arm-io/dart-isp1` | `/soc/iommu@3860f4000` | `apple,t6000-dart` | `0x3860f4000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_3860f4000` | 🎬 `hw demo security` | — |
 | ⬜ no_driver | DART IOMMU — ISP Camera 2 | `/arm-io/dart-isp2` | `/soc/iommu@3860fc000` | `apple,t6000-dart` | `0x3860fc000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_3860fc000` | 🎬 `hw demo security` | — |
@@ -64,11 +64,11 @@
 | 🔒 wont_build | DART IOMMU — SEP Secure Enclave | `/arm-io/dart-sep` | `/soc/iommu@3952c0000` | `apple,t6000-dart` | `0x3952c0000` | (none — closed Apple SEP) | — | — `TestNativeHardware/security/soc_iommu_3952c0000` | — `hw demo security` | IOMMU isolating Secure Enclave DMA. |
 | ✅ confirmed | DART IOMMU — SIO (Smart I/O) | `/arm-io/dart-sio` | `/soc/iommu@39b004000` | `apple,t6000-dart` | `0x39b004000` | `drivers/apple/dart` | 2026-12-07 20:24 | ✅ `TestNativeHardware/security/soc_iommu_39b004000` | 🎬 `hw demo security` | active for sio |
 | ✅ confirmed | DART IOMMU — SIO / ADMAC | `/arm-io/dart-sio1` | `/soc/iommu@39b008000` | `apple,t6000-dart` | `0x39b008000` | `drivers/apple/dart` | 2026-12-07 20:24 | ✅ `TestNativeHardware/security/soc_iommu_39b008000` | 🎬 `hw demo security` | active for sio/admac |
-| ✅ confirmed | DART IOMMU — JPEG 0 | `/arm-io/dart-jpeg0` | `/soc/iommu@409004000` | `apple,t6000-dart` | `0x409004000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_409004000` | 🎬 `hw demo security` | active for jpeg0 |
-| ✅ confirmed | DART IOMMU — JPEG 1 | `/arm-io/dart-jpeg1` | `/soc/iommu@40900c000` | `apple,t6000-dart` | `0x40900c000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_40900c000` | 🎬 `hw demo security` | active for jpeg1 |
-| ✅ confirmed | DART IOMMU — Video Scaler (t8110) | `/arm-io/dart-scaler` | `/soc/iommu@40b200000` | `apple,t8110-dart` | `0x40b200000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_40b200000` | 🎬 `hw demo security` | active for scaler |
-| ✅ confirmed | DART IOMMU — AVE Video Encoder 0 | `/arm-io/dart-ave0` | `/soc/iommu@40d030000` | `apple,t6000-dart` | `0x40d030000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_40d030000` | 🎬 `hw demo security` | active for ave |
-| ✅ confirmed | DART IOMMU — AVE Video Encoder 1 | `/arm-io/dart-ave1` | `/soc/iommu@40d040000` | `apple,t6000-dart` | `0x40d040000` | `drivers/apple/dart` | 2026-12-13 21:50 | ✅ `TestNativeHardware/security/soc_iommu_40d040000` | 🎬 `hw demo security` | active for ave |
+| ◐ untested | DART IOMMU — JPEG 0 | `/arm-io/dart-jpeg0` | `/soc/iommu@409004000` | `apple,t6000-dart` | `0x409004000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_409004000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | DART IOMMU — JPEG 1 | `/arm-io/dart-jpeg1` | `/soc/iommu@40900c000` | `apple,t6000-dart` | `0x40900c000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_40900c000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | DART IOMMU — Video Scaler (t8110) | `/arm-io/dart-scaler` | `/soc/iommu@40b200000` | `apple,t8110-dart` | `0x40b200000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_40b200000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | DART IOMMU — AVE Video Encoder 0 | `/arm-io/dart-ave0` | `/soc/iommu@40d030000` | `apple,t6000-dart` | `0x40d030000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_40d030000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | DART IOMMU — AVE Video Encoder 1 | `/arm-io/dart-ave1` | `/soc/iommu@40d040000` | `apple,t6000-dart` | `0x40d040000` | `drivers/apple/dart` | — | ◐ `TestNativeHardware/security/soc_iommu_40d040000` | 🎬 `hw demo security` | powered on, no job ever run — Powered on only; needs a real driver. |
 | ✅ confirmed | DART IOMMU — PCIe Port 0 (Wi-Fi/BT) | `/arm-io/dart-apcie0` | `/soc/iommu@581008000` | `apple,t6000-dart` | `0x581008000` | `drivers/apple/dart` | 2026-12-05 12:37 | ✅ `TestNativeHardware/security/soc_iommu_581008000` | 🎬 `hw demo wifi` | active for PCIe port 0 (Wi-Fi/BT) |
 | ✅ confirmed | DART IOMMU — PCIe Port 1 (SD Reader) | `/arm-io/dart-apcie1` | `/soc/iommu@582008000` | `apple,t6000-dart` | `0x582008000` | `drivers/apple/dart` | 2026-12-05 12:37 | ✅ `TestNativeHardware/security/soc_iommu_582008000` | 🎬 `hw demo security` | active for PCIe port 1 (SD reader) |
 | ⏸ disabled | DART IOMMU — PCIe Port 2 (unused) | `/arm-io/dart-apcie2` | `/soc/iommu@583008000` | `apple,t6000-dart` | `0x583008000` | — | — | — `TestNativeHardware/security/soc_iommu_583008000` | — `hw -q /soc/iommu@583008000` | — |
@@ -167,13 +167,13 @@
 
 | Status | Hardware | ADT Path | FDT Path | Compatible | Reg | GoDeep Driver | Confirmed | Go Test | Human Demo | Boot State / Notes |
 |---|---|---|---|---|---|---|---|---|---|---|
-| ✅ confirmed | Apple Video Decoder (AVD) | `/arm-io/avd` | `/soc/avd@287080000` | `apple,t6000-avd` | `0x287080000` | `drivers/apple/media` | 2026-12-13 21:50 | ✅ `TestNativeHardware/media/soc_avd_287080000` | 🎬 `hw demo media` | ready (lsdev avd@287080000) |
+| ◐ untested | Apple Video Decoder (AVD) | `/arm-io/avd` | `/soc/avd@287080000` | `apple,t6000-avd` | `0x287080000` | `drivers/apple/media` | — | ◐ `TestNativeHardware/media/soc_avd_287080000` | 🎬 `hw demo media` | powered on, no job ever run — Powered on only; needs a real driver. |
 | ⏸ disabled | AVE Video Encoder DMA Engine | `/arm-io/dma-controller@40d020000` | `/soc/dma-controller@40d020000` | `apple,t6000-ave-dma` | `0x40d020000` | — | — | — `TestNativeHardware/media/soc_dma_controller_40d020000` | — `hw -q /soc/dma-controller@40d020000` | — |
-| ✅ confirmed | Hardware JPEG Codec 0 | `/arm-io/jpeg0` | `/soc/jpeg@409000000` | `apple,t6000-jpeg` | `0x409000000` | `drivers/apple/media` | 2026-12-13 21:50 | ✅ `TestNativeHardware/media/soc_jpeg_409000000` | 🎬 `hw demo media` | ready (lsdev jpeg@409000000) |
-| ✅ confirmed | Hardware JPEG Codec 1 | `/arm-io/jpeg1` | `/soc/jpeg@409008000` | `apple,t6000-jpeg` | `0x409008000` | `drivers/apple/media` | 2026-12-13 21:50 | ✅ `TestNativeHardware/media/soc_jpeg_409008000` | 🎬 `hw demo media` | ready (lsdev jpeg@409008000) |
-| ✅ confirmed | Hardware Video Scaler | `/arm-io/scaler` | `/soc/scaler@40b000000` | `apple,t6000-scaler` | `0x40b000000` | `drivers/apple/media` | 2026-12-13 21:50 | ✅ `TestNativeHardware/media/soc_scaler_40b000000` | 🎬 `hw demo media` | ready (lsdev scaler@40b000000) |
-| ⬜ no_driver | Apple ProRes Video Engine | `/arm-io/prores` | `/soc/video-codec@311000000` | `apple,t6000-prores` | `0x311000000` | — | — | ◐ `TestNativeHardware/media/soc_video_codec_311000000` | 🎬 `hw demo media` | — |
-| ✅ confirmed | Apple Video Encoder (AVE) | `/arm-io/ave` | `/soc/video-codec@40d100000` | `apple,t6000-ave` | `0x40d100000` | `drivers/apple/media` | 2026-12-13 21:50 | ✅ `TestNativeHardware/media/soc_video_codec_40d100000` | 🎬 `hw demo media` | ready (lsdev video-codec@40d100000) |
+| ◐ untested | Hardware JPEG Codec 0 | `/arm-io/jpeg0` | `/soc/jpeg@409000000` | `apple,t6000-jpeg` | `0x409000000` | `drivers/apple/media` | — | ◐ `TestNativeHardware/media/soc_jpeg_409000000` | 🎬 `hw demo media` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | Hardware JPEG Codec 1 | `/arm-io/jpeg1` | `/soc/jpeg@409008000` | `apple,t6000-jpeg` | `0x409008000` | `drivers/apple/media` | — | ◐ `TestNativeHardware/media/soc_jpeg_409008000` | 🎬 `hw demo media` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ◐ untested | Hardware Video Scaler | `/arm-io/scaler` | `/soc/scaler@40b000000` | `apple,t6000-scaler` | `0x40b000000` | `drivers/apple/media` | — | ◐ `TestNativeHardware/media/soc_scaler_40b000000` | 🎬 `hw demo media` | powered on, no job ever run — Powered on only; needs a real driver. |
+| ✅ confirmed | Apple ProRes Video Engine | `/arm-io/prores` | `/soc/video-codec@311000000` | `apple,t6000-prores` | `0x311000000` | `drivers/apple/prores` | 2026-12-16 09:05 | ✅ `TestNativeHardware/media/soc_video_codec_311000000` | 🎬 `hw demo media` | ready: TestProRes pass (36 jobs by interrupt) |
+| ◐ untested | Apple Video Encoder (AVE) | `/arm-io/ave` | `/soc/video-codec@40d100000` | `apple,t6000-ave` | `0x40d100000` | `drivers/apple/media` | — | ◐ `TestNativeHardware/media/soc_video_codec_40d100000` | 🎬 `hw demo media` | powered on, no job ever run — Powered on only; needs a real driver. |
 
 ## Wi-Fi & Bluetooth (Built-in)
 

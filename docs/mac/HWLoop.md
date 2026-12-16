@@ -60,6 +60,6 @@ A guest selftest that measures the device is the pass condition. Never mark a ro
 | 7 | HDMI audio | DMA runs; **sound: a person** | HDMI display with speakers |
 | 8 | PMP | firmware up, its reports change | |
 | 9 | Thunderbolt PCIe tunnel | the device behind the tunnel enumerates | a Thunderbolt PCIe device |
-| 10 | ProRes | a clip's decode matches a software decode | |
+| 10 | ProRes | TestProRes: decodes match the software decoder (`pkg/prores`), encodes decode back close to the source, jobs finish by interrupt. **Passed 2026-12-16** | nothing |
 | 11 | USB headset | TestUSBHeadset: packets both ways at the right rate, live microphone samples; **sound: a person** | a USB headset, boom arm down |
 | 12 | USB-C network link | TestUSBLink: the computer sets the adapter up and answers ARP | a computer on a USB-C data cable; `LIMIT` 180 (Windows takes up to a minute to pick an address) |

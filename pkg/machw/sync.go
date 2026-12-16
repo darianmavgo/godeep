@@ -90,6 +90,9 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 			readyNames[st.Name] = true
 		}
 		status := mapDevState(st.State)
+		if isReady && powerOnly(st.Compatible) {
+			status = StatusUntested
+		}
 		stateText := formatDevState(st)
 		if line := info.LastLine[st.Name]; line != "" {
 			stateText = line
@@ -173,21 +176,8 @@ func SyncLive(ctx context.Context, db *sqlite3.Conn, info BootInfo) (updated int
 		record("/soc/iommu@285810000", StatusConfirmed, "active for ane0")
 		record("/soc/iommu@285820000", StatusConfirmed, "active for ane0")
 	}
-	if readyNames["avd@287080000"] {
-		record("/soc/iommu@287010000", StatusConfirmed, "active for avd")
-	}
-	if readyNames["video-codec@40d100000"] {
-		record("/soc/iommu@40d030000", StatusConfirmed, "active for ave")
-		record("/soc/iommu@40d040000", StatusConfirmed, "active for ave")
-	}
-	if readyNames["jpeg@409000000"] {
-		record("/soc/iommu@409004000", StatusConfirmed, "active for jpeg0")
-	}
-	if readyNames["jpeg@409008000"] {
-		record("/soc/iommu@40900c000", StatusConfirmed, "active for jpeg1")
-	}
-	if readyNames["scaler@40b000000"] {
-		record("/soc/iommu@40b200000", StatusConfirmed, "active for scaler")
+	if readyNames["prores0"] {
+		record("/soc/iommu@311008000", StatusConfirmed, "active for prores0")
 	}
 	if readyNames["hid-transport@0"] {
 		record("/soc/spi@39b10c000", StatusConfirmed, "active for internal keyboard/trackpad")
@@ -270,7 +260,7 @@ WHERE id = ?`)
 		// Keep a past confirmation when this snapshot has not reached the
 		// driver yet. A driver still in starting replaces it, so a hang
 		// stays visible. confirmed_at is left in place.
-		if r.BootStatus == StatusConfirmed && nextStatus != StatusConfirmed && nextStatus != StatusFailed && nextStatus != StatusStarting {
+		if !powerOnly(r.Compatible) && r.BootStatus == StatusConfirmed && nextStatus != StatusConfirmed && nextStatus != StatusFailed && nextStatus != StatusStarting {
 			nextStatus = StatusConfirmed
 		}
 		confAt := ""
@@ -413,4 +403,14 @@ func formatDevState(st dev.Status) string {
 		}
 	}
 	return base
+}
+
+// powerOnly reports hardware whose driver (drivers/apple/media) only powers
+// it on: ready says nothing about whether it works.
+func powerOnly(compatible string) bool {
+	switch compatible {
+	case "apple,t6000-avd", "apple,t6000-ave", "apple,t6000-jpeg", "apple,t6000-scaler":
+		return true
+	}
+	return false
 }

@@ -242,7 +242,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  | Ready only means power and DART came up. The one register map this driver uses for AVD, AVE, JPEG and the scaler matches no known hardware (Linux has a different driver for each), and no job has ever been run: each needs a real driver. |
+| media engines | 2026-11-29 22:52 | n/a |  | Ready only means power and DART came up: the hardware inventory now says untested, not confirmed. The one register map used for AVD, AVE, JPEG and the scaler matches no known hardware and no job has ever run; each needs a real driver. |
 
 ## `drivers/apple/nco`
 
@@ -273,7 +273,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| ProRes encode and decode | 2026-12-16 09:05 | n/a | 2026-12-16 09:05 | Boot 14, TestProRes: 4:2:2 and 4:4:4 decodes within 1 step of the software decoder; encodes 73-80 dB from the source, and both decoders agree on them. Jobs were found by a 4 ms poll because the board passed no interrupt; now wired, not yet run. No interlaced frames, alpha or ProRes RAW; no player uses it yet. |
+| ProRes encode and decode | 2026-12-16 09:05 | n/a | 2026-12-16 09:14 | Boot 15, TestProRes: 36 of 36 jobs finished by interrupt; 1080p 422 HQ encodes at 1583 a second, one at a time; decodes within 1 step of the software decoder, encodes 73-80 dB from the source. No interlaced frames, alpha or ProRes RAW; no player uses it yet. |
 
 ## `drivers/apple/sart`
 
