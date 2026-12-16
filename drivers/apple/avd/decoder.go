@@ -31,18 +31,24 @@ type Decoder struct {
 	flush, reset func() error
 
 	params  any // the sequence's, as set up
-	crop    [4]int
-	w, h    int // shown
-	depth   int
-	l       layout
+	shape   shape
 	scratch []*dma.Buffer
 	data    *dma.Buffer
 	pool    []*picture
 }
 
+// shape is what pictures that can share a buffer have in common.
+type shape struct {
+	l     layout
+	crop  [4]int
+	w, h  int // shown
+	depth int
+}
+
 // picture is a buffer and the picture in it.
 type picture struct {
 	target
+	shape
 	buf *dma.Buffer
 	pic interface{ Busy() bool }
 }
@@ -136,7 +142,8 @@ func (c *Codec) NewHEVCDecoder(show func(*Image) error) *Decoder {
 	return d
 }
 
-// Decode takes whole access units of an Annex B stream.
+// Decode takes whole access units of an Annex B stream, or one packet of a
+// VP9 stream.
 func (d *Decoder) Decode(ctx context.Context, b []byte) error {
 	d.ctx = ctx
 	return d.feed(b)
@@ -164,12 +171,17 @@ func (d *Decoder) free() {
 		b = append(b, p.buf)
 	}
 	d.c.release(b)
+	d.pool, d.params = nil, nil
+	d.freeScratch()
+}
+
+func (d *Decoder) freeScratch() {
 	if d.c.broken.Load() == nil { // or it may still be writing
 		for _, b := range d.scratch {
 			b.Free()
 		}
 	}
-	d.pool, d.scratch, d.params = nil, nil, nil
+	d.scratch = nil
 }
 
 // area is a scratch buffer to allocate.
@@ -178,8 +190,8 @@ type area struct {
 	n  int
 }
 
-// setup allocates what a stream of this size needs. New parameters come
-// with a picture that refers to none.
+// setup allocates what pictures of this size need. Earlier ones stay: they
+// may still be shown, or referred to (VP9).
 func (d *Decoder) setup(params any, chroma uint32, w, h, depth, depthChroma, motion int, crop [4]int, areas []area) error {
 	if d.params == params {
 		return nil
@@ -190,9 +202,9 @@ func (d *Decoder) setup(params any, chroma uint32, w, h, depth, depthChroma, mot
 	if w < 64 || h < 64 || w > 4096 || h > 4096 {
 		return fmt.Errorf("avd: %dx%d isn't supported", w, h)
 	}
-	d.free()
-	d.l = newLayout(w, h, depth, motion)
-	d.crop, d.depth, d.w, d.h = crop, depth, w-crop[0]-crop[1], h-crop[2]-crop[3]
+	d.freeScratch()
+	d.params = nil
+	d.shape = shape{newLayout(w, h, depth, motion), crop, w - crop[0] - crop[1], h - crop[2] - crop[3], depth}
 	for _, a := range areas {
 		b, err := d.c.alloc.Alloc(a.n, dart.PageSize)
 		if err != nil {
@@ -207,18 +219,33 @@ func (d *Decoder) setup(params any, chroma uint32, w, h, depth, depthChroma, mot
 
 // room returns a buffer for p that no wanted picture is in.
 func (d *Decoder) room(p interface{ Busy() bool }) (*picture, error) {
+	var free *picture
+	var other []*dma.Buffer
+	keep := d.pool[:0]
 	for _, x := range d.pool {
-		if !x.pic.Busy() {
-			x.pic = p
-			return x, nil
+		switch {
+		case x.pic.Busy():
+		case x.shape != d.shape:
+			other = append(other, x.buf)
+			continue
+		default:
+			free = x
 		}
+		keep = append(keep, x)
 	}
-	b, err := d.c.cached(d.l.size)
+	d.pool = keep
+	d.c.release(other)
+	if free != nil {
+		free.pic = p
+		return free, nil
+	}
+	l := d.shape.l
+	b, err := d.c.cached(l.size)
 	if err != nil {
 		return nil, err
 	}
-	x := &picture{buf: b, pic: p, target: target{y: b.Bus, uv: b.Bus + uint64(d.l.uv), comp: b.Bus + uint64(d.l.comp),
-		mv: b.Bus + uint64(d.l.mv), stride: d.l.stride, comps: d.l.comps}}
+	x := &picture{buf: b, pic: p, shape: d.shape, target: target{y: b.Bus, uv: b.Bus + uint64(l.uv), comp: b.Bus + uint64(l.comp),
+		mv: b.Bus + uint64(l.mv), stride: l.stride, comps: l.comps}}
 	d.pool = append(d.pool, x)
 	return x, nil
 }
@@ -249,8 +276,9 @@ func (d *Decoder) load(nals [][]byte) (bus []uint64, err error) {
 
 // image copies a picture out, without what is cropped.
 func (d *Decoder) image(data any) *Image {
-	b := data.(*picture).buf.Bytes
-	im := &Image{Width: d.w, Height: d.h, Depth: d.depth}
+	p := data.(*picture)
+	b := p.buf.Bytes
+	im := &Image{Width: p.w, Height: p.h, Depth: p.depth}
 	size := 1
 	if im.Depth > 8 {
 		size = 2
@@ -259,10 +287,10 @@ func (d *Decoder) image(data any) *Image {
 	im.Y = make([]byte, im.Stride*im.Height)
 	im.CbCr = make([]byte, im.Stride*((im.Height+1)/2))
 	for y := 0; y < im.Height; y++ {
-		copy(im.Y[y*im.Stride:(y+1)*im.Stride], b[(y+d.crop[2])*d.l.stride+d.crop[0]*size:])
+		copy(im.Y[y*im.Stride:(y+1)*im.Stride], b[(y+p.crop[2])*p.l.stride+p.crop[0]*size:])
 	}
 	for y := 0; y < (im.Height+1)/2; y++ {
-		copy(im.CbCr[y*im.Stride:(y+1)*im.Stride], b[d.l.uv+(y+d.crop[2]/2)*d.l.stride+d.crop[0]*size:])
+		copy(im.CbCr[y*im.Stride:(y+1)*im.Stride], b[p.l.uv+(y+p.crop[2]/2)*p.l.stride+p.crop[0]*size:])
 	}
 	return im
 }

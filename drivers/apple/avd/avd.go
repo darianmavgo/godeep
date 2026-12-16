@@ -2,8 +2,8 @@
 // Linux's driver (the Asahi Linux Contributors, Eileen Yoon). A small ARM
 // core in the engine runs an open firmware (fw/, MIT) that passes its
 // interrupts on; the instructions for each picture go straight into the
-// video processor's queue. H.264 and H.265, progressive 4:2:0, 8 and 10
-// bits. Pictures are in cached memory: the decoder is cache-coherent.
+// video processor's queue. H.264, H.265 and VP9, progressive 4:2:0, 8 and
+// 10 bits. Pictures are in cached memory: the decoder is cache-coherent.
 package avd
 
 import (
@@ -78,6 +78,7 @@ const (
 	ppIRQs       = 1<<0 | 1<<2
 	hevcQueue    = 0 // the first of four
 	h264Queue    = 4
+	vp9Queue     = 8 // the only one
 	fifoSlotMask = 15
 
 	iovaBase   = 0x1000_0000
@@ -404,7 +405,7 @@ func (c *Codec) release(bufs []*dma.Buffer) {
 
 // Devices is for lsdev.
 func (c *Codec) Devices() []string {
-	s := fmt.Sprintf("video decoder, version %#x: H.264 and H.265, %d pictures, %d interrupts (%d stray), %d resets",
+	s := fmt.Sprintf("video decoder, version %#x: H.264, H.265 and VP9, %d pictures, %d interrupts (%d stray), %d resets",
 		c.version, c.pictures.Load(), c.interrupts.Load(), c.strays.Load(), c.reset.Load())
 	if b := c.broken.Load(); b != nil {
 		s += "; stuck: " + *b

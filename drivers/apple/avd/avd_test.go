@@ -2,12 +2,15 @@ package avd
 
 import (
 	"context"
+	"encoding/binary"
 	"testing"
 
 	"godeep/pkg/h264"
 	"godeep/pkg/h264/clips"
 	"godeep/pkg/h265"
 	h265clips "godeep/pkg/h265/clips"
+	"godeep/pkg/vp9"
+	vp9clips "godeep/pkg/vp9/clips"
 )
 
 // The sizes Linux's fill_comp and v4l2 give for 1920x1088 NV12.
@@ -123,5 +126,80 @@ func FuzzHEVC(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		hevcInstructions(b, func(*h265.Frame, []uint32, [][]uint32, int) {})
+	})
+}
+
+// vp9Instructions runs packets up to the instructions.
+func vp9Instructions(packets [][]byte, each func(f *vp9.Frame, header []uint32, tiles [][]uint32)) error {
+	next := uint64(0x2000_0000)
+	at := func(p *vp9.Picture) *target { return p.Data.(*target) }
+	d := &vp9.Stream{Show: func(*vp9.Picture) error { return nil }}
+	d.Decode = func(f *vp9.Frame) error {
+		l := newLayout(f.Width, f.Height, f.Depth, 0)
+		f.Picture.Data = &target{y: next, uv: next + uint64(l.uv), comp: next + uint64(l.comp), stride: l.stride, comps: l.comps}
+		next += uint64(l.size+0x3fff) &^ 0x3fff
+		each(f, vp9Header(f, vp9Scratch{}, at), vp9Tiles(f, 0x1_2000_0000))
+		return nil
+	}
+	for _, p := range packets {
+		if err := d.Feed(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// The lengths are those of what Linux's avd-vp9.c pushes on this decoder.
+func TestVP9Instructions(t *testing.T) {
+	for _, c := range vp9clips.All {
+		packets, err := vp9.Packets(c.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = vp9Instructions(packets, func(f *vp9.Frame, h []uint32, tiles [][]uint32) {
+			want := 48
+			if !f.Intra() {
+				want += 3 + 3*7
+			}
+			if len(h) != want || uint64(h[42])<<8 != f.Picture.Data.(*target).y {
+				t.Errorf("%s: a header of %d words instead of %d, luma at %#x", c.Name, len(h), want, h[42])
+			}
+			if len(tiles) != 1<<f.TileCols<<f.TileRows || len(vp9Probs(f)) != vp9ProbBytes {
+				t.Errorf("%s: %d tiles, %d bytes of probabilities", c.Name, len(tiles), len(vp9Probs(f)))
+			}
+		})
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+		}
+	}
+}
+
+// The counts are where Linux's struct avd_vp9_frame_symbol_counts has them:
+// word n holds n.
+func TestVP9Counts(t *testing.T) {
+	b := make([]byte, vp9CountBytes)
+	for i := 0; i < len(b); i += 4 {
+		binary.LittleEndian.PutUint32(b[i:], uint32(i/4))
+	}
+	var c vp9.Counts
+	vp9Counts(b, &c)
+	const refs = 1 + 4 + 6 + 8 + 528
+	if c.TX8[0][0] != 1 || c.More[0][0][0][0][1][0] != 20 || c.More[3][1][1][5][5][0] != refs-1 ||
+		c.Coef[0][0][0][0][0][0] != refs || c.More[0][0][0][0][0][1] != refs+3 || c.Coef[0][0][0][0][1][0] != refs+4 ||
+		c.Skip[0][0] != refs+2112 || c.HP[1][1] != vp9CountBytes/4-1 {
+		t.Errorf("%d %d %d %d %d", c.TX8[0][0], c.More[3][1][1][5][5][0], c.Coef[0][0][0][0][0][0], c.Skip[0][0], c.HP[1][1])
+	}
+}
+
+// FuzzVP9 checks that no stream panics on its way to the decoder.
+func FuzzVP9(f *testing.F) {
+	for _, c := range vp9clips.All {
+		p, _ := vp9.Packets(c.Data)
+		f.Add(p[0][:min(len(p[0]), 3000)], p[1][:min(len(p[1]), 3000)])
+	}
+	f.Fuzz(func(t *testing.T, a, b []byte) {
+		vp9Instructions([][]byte{a, b, b}, func(f *vp9.Frame, _ []uint32, _ [][]uint32) {
+			vp9Probs(f)
+		})
 	})
 }
