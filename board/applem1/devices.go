@@ -256,6 +256,19 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			} else {
 				n.Config = c
 			}
+			for _, x := range fn.Children { // no registers of its own
+				if !x.Compatible(aop.MicCompatible) {
+					continue
+				}
+				mic := dev.Node{Name: "mic", Compatible: aop.MicCompatible, Needs: []string{"aop"}}
+				if c, err := aop.MicConfigFromFDT(x); err != nil {
+					mic.Config = err
+				} else {
+					c.AOP = "aop"
+					mic.Config, mic.Needs = c, append(mic.Needs, c.ADMAC)
+				}
+				extra = append(extra, mic)
+			}
 		case sio.Compatible, sio.CompatibleBase:
 			n.Name = "sio"
 			if c, err := sio.ConfigFromFDT(fn); err != nil {
@@ -312,12 +325,6 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				}
 			}
 			n.Config = ic
-		case audio.CompatAOPMic, audio.CompatAOPMicApple:
-			if c, err := audio.AOPConfigFromFDT(fn); err != nil {
-				n.Config = err
-			} else {
-				n.Config = c
-			}
 		case dp855.Compatible, dp855.CompatibleHDMI:
 			if fn.Parent == nil || len(fn.U32s("reg")) == 0 {
 				n.Config = fmt.Errorf("dp855: incomplete I2C node %s", fn.Path)

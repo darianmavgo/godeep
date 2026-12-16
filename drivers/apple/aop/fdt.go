@@ -14,9 +14,13 @@ type Config struct {
 	CPU, Mailbox   uint64
 	MailboxIRQs    []int
 	DARTs          []dart.Stream
-	Firmware       []dart.Region // at their fixed bus addresses
-	Skipped        []dart.Region // beyond what the DART translates
-	Trace          bool          // godeep.rtkittrace
+	// Firmware regions at their fixed bus addresses, if the boot loader
+	// lists any. GoBoot doesn't; nor did the m1n1 under which Linux's
+	// recorded boot on this Mac ran (testdata/linuxref/20261202-215842-boot,
+	// no memory-region on the aop node), and the firmware started.
+	Firmware []dart.Region
+	Skipped  []dart.Region // beyond what the DART translates
+	Trace    bool          // godeep.rtkittrace
 }
 
 // busLimit: the AOP's DART takes 36-bit bus addresses.
@@ -50,9 +54,6 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		} else {
 			c.Firmware = append(c.Firmware, r)
 		}
-	}
-	if len(c.Firmware) == 0 {
-		return c, fmt.Errorf("aop: %s: no memory-region with iommu-addresses (the boot loader didn't record the firmware)", n.Path)
 	}
 	return c, nil
 }

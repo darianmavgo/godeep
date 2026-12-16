@@ -42,6 +42,10 @@ const (
 	REG_TX_INTSTATE_BASE = 0x0030 // + 4 * irqIndex
 	REG_RX_INTSTATE_BASE = 0x0040 // + 4 * irqIndex
 
+	REG_TX_SRAM_SIZE = 0x0094
+	REG_RX_SRAM_SIZE = 0x0098
+	SRAM_BLOCK       = 2048
+
 	CHAN_BASE   = 0x8000
 	CHAN_STRIDE = 0x0200
 
@@ -59,7 +63,8 @@ const (
 	BUS_WIDTH_FRAME_2    = 1 << 4
 	BUS_WIDTH_FRAME_4    = 2 << 4
 
-	REG_CHAN_FIFOCTL = 0x0054
+	REG_CHAN_SRAM_CARVEOUT = 0x0050 // 31:16 size, 15:0 base
+	REG_CHAN_FIFOCTL       = 0x0054
 
 	REG_RESIDUE     = 0x0064
 	REG_DESC_RING   = 0x0070
@@ -201,6 +206,23 @@ func (c *Controller) ConfigureBus(ch int, wordBits, frameWords int) error {
 	}
 	c.r.Write32(chanOff(ch, REG_BUS_WIDTH), v)
 	c.r.Write32(chanOff(ch, REG_CHAN_FIFOCTL), FIFOControl(wordBits/8))
+	return nil
+}
+
+// UseSRAM gives channel ch a block of the controller's sample memory, which
+// each direction has its own of. Channel k of a direction gets block k.
+func (c *Controller) UseSRAM(ch int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.validChan(ch); err != nil {
+		return err
+	}
+	size := c.r.Read32(REG_TX_SRAM_SIZE + uint64(ch%2)*4)
+	base := uint32(ch/2) * SRAM_BLOCK
+	if base+SRAM_BLOCK > size {
+		return fmt.Errorf("admac: channel %d: no sample memory left (%d bytes)", ch, size)
+	}
+	c.r.Write32(chanOff(ch, REG_CHAN_SRAM_CARVEOUT), SRAM_BLOCK<<16|base)
 	return nil
 }
 

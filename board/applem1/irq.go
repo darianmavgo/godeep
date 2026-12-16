@@ -81,10 +81,26 @@ var (
 	cntTick    [maxCPUs]uint32 // timeslice ticks
 	cntTimer   [maxCPUs]uint32 // idle deadlines
 	cntIPI     [maxCPUs]uint32
-	cntUnknown [maxCPUs]uint32 // exceptions with no source found
-	cntSwept   atomic.Uint32   // events the fallback sweep found
+	cntUnknown [maxCPUs]uint32 // exceptions with no source found, still pending
+	cntGone    [maxCPUs]uint32 // exceptions whose source was gone on arrival
+	cntWFI     [maxCPUs][wfiEnds]uint32
+	cntSwept   atomic.Uint32 // events the fallback sweep found
 	irqWhy     atomic.Pointer[string]
 )
+
+// What ended an idleWFI (cntWFI).
+const (
+	wfiFlagged  = iota // woken before it slept
+	wfiPast            // the deadline had passed
+	wfiDeadline        // slept to the deadline
+	wfiIRQ             // an AIC interrupt was pending
+	wfiIPI             // an IPI was pending
+	wfiFIQ             // another FIQ was pending
+	wfiNothing         // WFI returned with nothing pending
+	wfiEnds
+)
+
+var wfiNames = [wfiEnds]string{"flagged", "past", "deadline", "irq", "ipi", "other fiq", "nothing"}
 
 // defined in irq_arm64.s
 func write_cntv_tval(ticks uint64)
@@ -304,7 +320,13 @@ func irqTop() uint32 {
 		}
 	}
 	if !known {
-		atomic.AddUint32(&cntUnknown[core], 1)
+		// idleWFI turns the timer off after its deadline; the FIQ it had
+		// raised may still be delivered.
+		if read_isr()&isrFIQ != 0 {
+			atomic.AddUint32(&cntUnknown[core], 1)
+		} else {
+			atomic.AddUint32(&cntGone[core], 1)
+		}
 	}
 	return res | flags
 }
@@ -319,14 +341,32 @@ func idleWFI(core int, end int64) {
 	daif_mask_irq()
 	atomic.StoreUint32(&coreInIdle[core], 1)
 	write_cntv_ctl(0)
+	why := wfiFlagged
 	if atomic.SwapUint32(&smpWoken[core], 0) == 0 {
+		why = wfiPast
 		if d := end - nanotime(); d > 0 {
 			write_cntv_tval(uint64(d)*read_cntfrq()/1e9 + 1)
 			write_cntv_ctl(1)
 			wfi()
+			// All still masked: the registers say what ended the sleep.
+			isr := read_isr()
+			switch {
+			case read_cntv_ctl()&7 == 5:
+				why = wfiDeadline
+				atomic.AddUint32(&cntTimer[core], 1)
+			case isr&isrIRQ != 0:
+				why = wfiIRQ
+			case read_ipi_sr()&1 != 0:
+				why = wfiIPI
+			case isr&isrFIQ != 0:
+				why = wfiFIQ
+			default:
+				why = wfiNothing
+			}
 			write_cntv_ctl(0)
 		}
 	}
+	atomic.AddUint32(&cntWFI[core][why], 1)
 	atomic.StoreUint32(&coreInIdle[core], 0)
 	armTick()
 	daif_unmask_irq()
@@ -355,7 +395,16 @@ func irqSummary() string {
 	return fmt.Sprintf("exceptions on %d of %d cores%s", on, n, bad)
 }
 
-type irqCounts struct{ irq, tick, timer, ipi, unknown, sleeps uint64 }
+func readWFIEnds() (c [maxCPUs][wfiEnds]uint32) {
+	for i := range c {
+		for w := range c[i] {
+			c[i][w] = atomic.LoadUint32(&cntWFI[i][w])
+		}
+	}
+	return c
+}
+
+type irqCounts struct{ irq, tick, timer, ipi, unknown, gone, sleeps uint64 }
 
 func readIRQCounts() (c irqCounts) {
 	for i := range maxCPUs {
@@ -364,6 +413,7 @@ func readIRQCounts() (c irqCounts) {
 		c.timer += uint64(atomic.LoadUint32(&cntTimer[i]))
 		c.ipi += uint64(atomic.LoadUint32(&cntIPI[i]))
 		c.unknown += uint64(atomic.LoadUint32(&cntUnknown[i]))
+		c.gone += uint64(atomic.LoadUint32(&cntGone[i]))
 	}
 	c.sleeps = idleWakes.Load()
 	return c
@@ -450,14 +500,25 @@ func (idleStats) SelfTest(ctx context.Context) (string, error) {
 	ipi := readIRQCounts()
 	out = append(out, fmt.Sprintf("goroutine hand-off: median %v, p99 %v", hand[rounds/2], hand[rounds*99/100]))
 
-	// idle: wake-ups per second, all cores
+	// idle: wake-ups per second, all cores, and what ended each sleep
+	wfi0 := readWFIEnds()
 	if err := sleep(time.Second); err != nil {
 		return "", err
 	}
 	end := readIRQCounts()
+	wfi1 := readWFIEnds()
+	for i := range min(n, maxCPUs) {
+		line := ""
+		for w, name := range wfiNames {
+			if d := wfi1[i][w] - wfi0[i][w]; d > 0 {
+				line += fmt.Sprintf(" %s %d", name, d)
+			}
+		}
+		out = append(out, fmt.Sprintf("core %d, 1 s idle:%s", i, line))
+	}
 	out = append(out, fmt.Sprintf("idle wake-ups: %d/s on all cores (WFE idle: about 1,500/s each)", end.sleeps-ipi.sleeps),
-		fmt.Sprintf("since boot: %d AIC IRQs, %d ticks, %d idle deadlines, %d IPIs, %d unknown; %d found by the sweep",
-			end.irq, end.tick, end.timer, end.ipi, end.unknown, cntSwept.Load()))
+		fmt.Sprintf("since boot: %d AIC IRQs, %d ticks, %d idle deadlines, %d IPIs, %d unknown, %d gone on arrival; %d found by the sweep",
+			end.irq, end.tick, end.timer, end.ipi, end.unknown, end.gone, cntSwept.Load()))
 
 	var bad []string
 	if end.irq == 0 {
@@ -474,6 +535,9 @@ func (idleStats) SelfTest(ctx context.Context) (string, error) {
 	}
 	if end.unknown > 1000 {
 		bad = append(bad, "an unknown source keeps firing")
+	}
+	if per := (end.sleeps - ipi.sleeps) / uint64(n); per > 10000 {
+		bad = append(bad, fmt.Sprintf("idle cores don't sleep: %d wake-ups/s each", per))
 	}
 	if len(bad) > 0 {
 		return "", errors.New(strings.Join(bad, "; ") + "\n" + strings.Join(out, "\n"))

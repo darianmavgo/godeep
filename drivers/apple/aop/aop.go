@@ -6,7 +6,8 @@
 // Bring-up, as recorded from Linux on this Mac (testdata/linuxref/
 // 20261202-215842-boot/rtkit/aop.boot.trace):
 //
-//  1. map the firmware's region and godeep's DMA window in the AOP's DART;
+//  1. map godeep's DMA window in the AOP's DART, with the firmware's
+//     regions if the boot loader lists them;
 //  2. patch the firmware's boot arguments in its memory (SRAM);
 //  3. set CPU_CONTROL RUN, send the RTKit wake message, boot RTKit;
 //  4. start endpoints 0x20..0x2e, each an AFK ring-buffer link (afk.go);
