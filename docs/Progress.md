@@ -179,7 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:05 | Lit again after each drop in the 14:05 and 2026-12-16 14:13 boots (about 2 s without a picture). TestHDMI still failed in the 2026-12-16 14:13 boot: a swap went to the dropped display. Now swaps wait until it is lit again: built, not run. |
+| HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
@@ -290,7 +290,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI audio | 2026-12-16 14:05 | n/a | 2026-12-16 14:05 | TestHDMISound passed: 385024 bytes reported sent, 48 kHz (measured 48273 Hz). Nobody has listened yet. |
+| HDMI audio | 2026-12-16 14:05 | n/a | 2026-12-16 14:05 | TestHDMISound passed in 3 boots (14:05, 14:13, 2026-12-16 14:16): all bytes reported sent, 48273 Hz measured. Nobody has listened yet. In the player it is the output named HDMI (that path not run yet). |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`
