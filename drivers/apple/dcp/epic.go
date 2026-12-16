@@ -84,6 +84,7 @@ type epicService struct {
 	Name, Class string
 	Unit        int64
 	gone        bool
+	serial      int // counts the endpoint's announcements: a channel can be announced again
 }
 
 // parseAnnounce reads a service announcement: its name, then (firmware 13)
@@ -333,6 +334,7 @@ func (e *epicEndpoint) message(ctx context.Context, f afk.Frame, m epicMsg) erro
 		}
 		e.note("service %s (%s) unit %d on channel %d", s.Class, s.Name, s.Unit, s.Channel)
 		e.mu.Lock()
+		s.serial = len(e.services) + 1
 		e.services = append(e.services, s)
 		close(e.changed)
 		e.changed = make(chan struct{})
@@ -506,6 +508,18 @@ func (e *epicEndpoint) Service(ctx context.Context, class string, unit int64) (e
 				time.Since(t0).Round(time.Millisecond), context.Cause(ctx), seen)
 		}
 	}
+}
+
+// current is the newest service of this name or class that is still there.
+func (e *epicEndpoint) current(name string) (epicService, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := len(e.services) - 1; i >= 0; i-- {
+		if s := e.services[i]; !s.gone && (s.Name == name || s.Class == name) {
+			return s, true
+		}
+	}
+	return epicService{}, false
 }
 
 // Services lists what the endpoint announced and still has.

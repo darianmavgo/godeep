@@ -64,6 +64,8 @@ type display struct {
 	swapDone  chan uint32
 	modeset   bool          // ignore hotplug callbacks: a mode set is under way (Linux's during_modeset)
 	connected bool          // an external display's hotplug state
+	hotplug   bool          // the last hotplug callback, also during a mode set
+	drops     int           // times an external display went away
 	changed   chan struct{} // closed and replaced when modes or connected change
 	blSet     int           // brightness godeep asked for, in nits (0: never)
 	blDAC     uint32        // its backlight value, waiting for the next swap (0: none)
@@ -297,10 +299,42 @@ func (x *display) waitDisplay(ctx context.Context) error {
 	}
 }
 
+// modesetting brackets a mode set: hotplug callbacks in between mean
+// nothing, unless the display is still away at the end.
 func (x *display) modesetting(on bool) {
 	x.mu.Lock()
+	defer x.mu.Unlock()
 	x.modeset = on
-	x.mu.Unlock()
+	if !on && x.connected && !x.hotplug {
+		x.setConnected(false)
+	}
+}
+
+// setConnected takes a hotplug callback in. An external display that goes
+// away takes its modes and the mode that was set with it. x.mu is held.
+func (x *display) setConnected(on bool) {
+	if x.cfg.External && !on {
+		x.modes = nil
+		if x.connected {
+			x.drops++
+		}
+	}
+	x.connected = on
+	x.signal()
+}
+
+// present says the firmware has a display and its modes.
+func (x *display) present() bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.connected && len(x.modes) > 0
+}
+
+// dropped is how often the external display has gone away.
+func (x *display) dropped() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.drops
 }
 
 // signal wakes waitDisplay; x.mu is held.
@@ -543,13 +577,10 @@ func (x *display) handlers() {
 			x.event("hotplug: connected %v", on)
 			x.mu.Lock()
 			defer x.mu.Unlock()
-			if x.modeset {
-				return
+			x.hotplug = on
+			if !x.modeset {
+				x.setConnected(on)
 			}
-			if x.connected = on; !on && x.cfg.External {
-				x.modes = nil
-			}
-			x.signal()
 		}
 	})
 	c.Handle(589, func(_ context.Context, _ *iomfb.Conn, in, _ []byte) { // swap_complete

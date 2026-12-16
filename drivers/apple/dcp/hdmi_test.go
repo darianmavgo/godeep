@@ -51,6 +51,9 @@ func TestHDMIConfigThisMac(t *testing.T) {
 	if c.HPD.Block != 0x2921f0000 || c.HPD.Pin != 15 || c.HPD.Flags != 0 {
 		t.Errorf("hotplug %+v", c.HPD)
 	}
+	if s := c.Sound; s == nil || s.Channel != 102 || len(s.Power) == 0 { // as in Linux's messages to the SIO
+		t.Errorf("sound %+v", s)
+	}
 	// Its own display pipe's DART, not the internal display's.
 	if c.DART != 0x28930c000 || c.Display.Base != 0x289304000 || c.Display.Stream != 0 || c.PIODMA.Base != 0x289304000 || c.PIODMA.Stream != 4 || len(c.Display.Fixed) != 0 {
 		t.Errorf("DARTs %#x %+v %+v", c.DART, c.Display, c.PIODMA)

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-183 capabilities of 94 drivers and subsystems: 78 confirmed native, 10 seen on Parallels.
+184 capabilities of 94 drivers and subsystems: 78 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -179,6 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a |  | Built, not run: the mode is set again when the firmware reports the display gone and back. The monitor of 2026-12-16 13:55 does this a few seconds after its first picture; TestHDMI failed on it in the 13:58 boot. Needs a native boot. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
@@ -288,7 +289,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI audio |  |  |  | A monitor with stereo sound is in since 2026-12-16 13:55 and Linux gets its audio service. To write: SIO transfers and the display's audio service (endpoint 0x29). |
+| HDMI audio | 2026-12-16 14:05 | n/a |  | Built, not run: SIO playback streams, the monitor's audio service (endpoint 0x29), HDMI in the player's outputs, TestHDMISound. Message sequence checked against Linux playing on this Mac. Needs a native boot and a person to listen. |
 | SIO RTKit, shared buffer | 2026-11-29 22:01 | n/a | 2026-12-07 20:24 | SIO protocol v9. |
 
 ## `drivers/apple/smc`

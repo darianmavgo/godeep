@@ -57,11 +57,11 @@ A guest selftest that measures the device is the pass condition. Never mark a ro
 | 4 | Light, lid angle, motion sensors | plausible live values (gravity about 1 g) | AOP |
 | 5 | Headphone codec | a pattern sent through the codec comes back unchanged (TestHeadphones); **sound and plug detection: a person** | nothing |
 | 6 | External display | TestHDMI: a mode set and frames completing at its rate. **Passed 2026-12-16**; **picture: a person** | HDMI display in |
-| 7 | HDMI audio | DMA runs; **sound: a person** | a display or TV with sound (**in since 2026-12-16 13:55**). Not written yet: SIO transfers, the display's audio service (endpoint 0x29) |
+| 7 | HDMI audio | TestHDMISound: two seconds of soft tones, every byte reported sent, at 48 kHz; **sound: a person** | a monitor with sound (in since 2026-12-16 13:55) |
 | 8 | PMP | firmware up, its reports change | |
 | 9 | Thunderbolt PCIe tunnel | the device behind the tunnel enumerates | a Thunderbolt PCIe device |
 | 10 | ProRes | TestProRes: decodes match the software decoder (`pkg/prores`), encodes decode back close to the source, jobs finish by interrupt. **Passed 2026-12-16** | nothing |
 | 11 | USB headset | TestUSBHeadset: packets both ways at the right rate, live microphone samples; **sound: a person** | a USB headset, boom arm down |
-| 12 | USB-C network link | TestUSBLink: the computer sets the adapter up and answers ARP | a computer on a USB-C data cable; `LIMIT` 180 (Windows takes up to a minute to pick an address) |
+| 12 | USB-C network link | TestUSBLink: the computer sets the adapter up and answers ARP. **Passed 2026-12-16** | a computer on a USB-C data cable; `LIMIT` 180 (Windows takes up to a minute to pick an address) |
 | 13 | Display coprocessor at boot | TestDCP: IOMFB up, no callback answered late, a swap completes. **Passed 2026-12-16** | nothing |
 | 14 | Camera | TestCamera: two frames with light and detail in them, not identical (only numbers are logged, no picture is kept). **Passed 2026-12-16** | lid open, some light |

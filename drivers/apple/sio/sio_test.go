@@ -106,3 +106,24 @@ func TestConfigFromFDT(t *testing.T) {
 		t.Errorf("Params = %+v", c.Params)
 	}
 }
+
+// Linux plays to the HDMI port (channel 0x66) on this Mac with these.
+func TestPlayMessages(t *testing.T) {
+	for v, m := range map[uint64]Msg{
+		0x50566:        {EP: 0x66, Tag: 5, Type: MsgConfigure},
+		0x400060766:    {EP: 0x66, Tag: 7, Type: MsgIssue, Data: 4},
+		0x200080680666: {EP: 0x66, Tag: 6, Type: MsgReport, Param: 0x80, Data: 0x2000},
+		0x80666:        {EP: 0x66, Tag: 6, Type: MsgTerminate},
+	} {
+		if got := Unpack(v); got != m {
+			t.Errorf("%#x: %+v, want %+v", v, got, m)
+		}
+	}
+	if descBase+descSlots*descSize > ShmemSize {
+		t.Error("descriptors don't fit")
+	}
+	d := descriptor(0x1234_5678_9000, 4096)
+	if len(d) != descSize || d[4] != 1 || d[17] != 0x90 || d[21] != 0x12 || d[25] != 0x10 {
+		t.Errorf("% x", d)
+	}
+}
