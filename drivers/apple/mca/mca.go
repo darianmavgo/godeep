@@ -87,6 +87,7 @@ type Config struct {
 	NClusters int
 	MCLKHz    uint32 // parent reference clock, typically 24 MHz or NCO rate
 	Power     []pmgr.Domain
+	After     string // the device that resets the power domain, if any
 }
 
 // ConfigFromFDT resolves an apple,t6000-mca node.
@@ -257,6 +258,11 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 			cfg = Config{NClusters: 6, MCLKHz: 24_000_000}
 		default:
 			return fmt.Errorf("mca: unexpected config %T", d.Config)
+		}
+		if cfg.After != "" {
+			if _, err := d.Lookup(ctx, cfg.After); err != nil {
+				return fmt.Errorf("mca: %s: %w", cfg.After, err)
+			}
 		}
 		for _, p := range cfg.Power {
 			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {

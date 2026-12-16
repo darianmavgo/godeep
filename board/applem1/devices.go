@@ -294,6 +294,10 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if c, err := mca.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
+				if refs, err := fn.Refs("dmas", "#dma-cells"); err == nil && len(refs) > 0 {
+					c.After = refs[0].Node.Name // its driver resets both
+					n.Needs = append(n.Needs, c.After)
+				}
 				n.Config = c
 			}
 		case nco.Compatible, nco.CompatibleBase:

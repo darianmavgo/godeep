@@ -100,6 +100,7 @@ type Config struct {
 	NChannels int
 	DARTs     []dart.Stream
 	Power     []pmgr.Domain
+	Reset     uint64 // power domain register whose reset the audio blocks share, or 0
 }
 
 // ConfigFromFDT resolves an apple,t6000-admac node. dma-channels wins
@@ -118,6 +119,15 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 		return c, err
 	}
 	c.Power = doms
+	refs, err := n.Refs("resets", "#reset-cells")
+	if err != nil {
+		return c, fmt.Errorf("admac: resets: %w", err)
+	}
+	if len(refs) > 0 {
+		if c.Reset, err = pmgr.Address(refs[0].Node); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
@@ -350,6 +360,24 @@ func (c *Controller) CanSubmit(ch int) (bool, error) {
 	return c.r.Read32(chanOff(ch, REG_DESC_RING))&RING_FULL == 0, nil
 }
 
+// Registers describes the controller and the given channels, for a test that
+// failed. It leaves the FIFOs alone.
+func (c *Controller) Registers(chs ...int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, o := range []uint64{0, 8, 0x28, REG_TX_SRAM_SIZE, REG_RX_SRAM_SIZE} {
+		fmt.Fprintf(&b, "%x=%x ", o, c.r.Read32(o))
+	}
+	for _, ch := range chs {
+		fmt.Fprintf(&b, "ch%d ", ch)
+		for _, o := range []uint64{0, 0x40, 0x50, 0x54, 0x58, 0x5c, 0x60, 0x64, 0x70, 0x74} {
+			fmt.Fprintf(&b, "%x=%x ", o, c.r.Read32(chanOff(ch, o)))
+		}
+	}
+	return b.String()
+}
+
 // Allocator returns the DART-translated DMA allocator for audio buffers.
 func (c *Controller) Allocator() *dma.Allocator { return c.alloc }
 
@@ -412,6 +440,13 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs) dev.Driver {
 		for _, p := range cfg.Power {
 			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
 				return fmt.Errorf("admac: power domain %s: %w", p.Name, err)
+			}
+		}
+		if cfg.Reset != 0 {
+			// The I2S controller is in the same domain: its driver waits
+			// for this one (mca.Config.After).
+			if err := pmgr.Reset(ctx, regs(cfg.Reset)); err != nil {
+				return fmt.Errorf("admac: reset: %w", err)
 			}
 		}
 		alloc := d.DMA

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -376,6 +377,25 @@ func (c *CS42L84) detectMic(ctx context.Context) (bool, error) {
 	return mic, c.do(ctx, off...)
 }
 
+// Registers describes the running codec, for a test that failed.
+func (c *CS42L84) Registers(ctx context.Context) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, r := range []uint16{csFreeze, csPLLStatus, csCCM1, csSampleRate, csCCM3, csCCM4, 0x604, 0x606, 0x608,
+		csPLL1, csPLLInt, csPLLDivOut, 0x80d, csPlugStatus, csMiscDet, 0x1800, csBlocks2, csBlocks3, 0x1810, csHSDet2, csHSSwitch, csHSClampOff, 0x1814,
+		csDAC1, 0x3001, csHPVol, csTXSource, csDACSource, csASP, 0x5004, 0x5008, csFsync2, csFsync3, 0x5018, 0x501c,
+		csRXEnable, csTXEnable, csRX1, csRX1 + 2, csRX1 + 4, csRX1 + 6, csTX1, csTX1 + 2, csTX1 + 4, csTX1 + 6} {
+		v, err := c.read(ctx, r)
+		if err != nil {
+			fmt.Fprintf(&b, "%v", err)
+			break
+		}
+		fmt.Fprintf(&b, "%x=%x ", r, v)
+	}
+	return b.String()
+}
+
 // Devices reports the codec for lsdev.
 func (c *CS42L84) Devices() []string {
 	return []string{fmt.Sprintf("Cirrus CS42L84 @%#02x (revision %#02x): jack %s, %d changes; volume %g dB",
@@ -403,6 +423,11 @@ func csDriver(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 			// Linux drives the line to logical 1 to run the codec and back
 			// to 0 on remove (cs42l84_i2c_probe/remove).
 			blk := gpio.Block{R: regs(r.Block)}
+			// The chip keeps its state across a reboot: reset it first.
+			blk.Set(r.Pin, r.Flags&gpioActLow != 0)
+			if err := sleep(ctx, 2*csBootTime); err != nil {
+				return err
+			}
 			blk.Set(r.Pin, r.Flags&gpioActLow == 0)
 			defer blk.Set(r.Pin, r.Flags&gpioActLow != 0)
 			if err := sleep(ctx, 2*csBootTime); err != nil {

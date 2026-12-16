@@ -3,6 +3,7 @@ package mca
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // Capture uses the RXB serdes and DMA adapter B, as Linux does. Its
@@ -75,4 +76,22 @@ func (c *Controller) EnableRX(cl int, on bool) error {
 		c.rmw(status, SERDES_STATUS_EN, 0)
 	}
 	return nil
+}
+
+// Registers describes frontend cl and a port, for a test that failed.
+func (c *Controller) Registers(cl, port int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, o := range []uint64{0, 4, 0x100, 0x104, 0x108, 0x10c,
+		0x300, 0x304, 0x308, 0x30c, 0x310, 0x314, 0x318, 0x400, 0x404, 0x408, 0x40c, 0x410, 0x414, 0x600, 0x604, 0x608} {
+		fmt.Fprintf(&b, "%x=%x ", o, c.clusters.Read32(clOff(cl, o)))
+	}
+	for _, o := range []uint64{0x600, 0x604, 0x608} {
+		fmt.Fprintf(&b, "port %x=%x ", o, c.clusters.Read32(clOff(port, o)))
+	}
+	for _, o := range []uint64{0, REG_DMA_ADAPTER_B} {
+		fmt.Fprintf(&b, "sw %x=%x ", o, c.sw.Read32(uint64(cl)*SwitchStride+o))
+	}
+	return b.String()
 }

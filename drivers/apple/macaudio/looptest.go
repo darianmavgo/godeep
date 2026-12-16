@@ -61,7 +61,8 @@ func matchLoop(got []uint32) (lag, equal, n int) {
 
 // loopback plays the pattern to the jack's codec, muted, which sends it back,
 // and records that: memory, DMA, I2S out, the codec's clock, I2S in, DMA.
-func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, err error) {
+// With verbose it logs the registers while the sound runs.
+func (c *Card) loopback(ctx context.Context, j *audio.CS42L84, verbose bool) (got []uint32, err error) {
 	release, err := c.take()
 	if err != nil {
 		return nil, err
@@ -132,6 +133,11 @@ func (c *Card) loopback(ctx context.Context, j *audio.CS42L84) (got []uint32, er
 	if err = errors.Join(c.dma.Start(rx), c.dma.Start(tx), c.mca.EnableRX(o.FE, true), c.mca.EnableTX(o.FE)); err != nil {
 		return nil, c.dmaErr(err)
 	}
+	if verbose {
+		c.say("loop: DMA %s", c.dma.Registers(tx, rx))
+		c.say("loop: I2S %s", c.mca.Registers(o.FE, o.Ports[0]))
+		c.say("loop: codec %s", j.Registers(ctx))
+	}
 	sent, recorded := 0, 0
 	for end := time.Now().Add(reportStall); recorded < loopPeriods; {
 		for _, ch := range []int{tx, rx} {
@@ -178,7 +184,7 @@ func (c *Card) SelfTest(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	got, err := c.loopback(ctx, j)
+	got, err := c.loopback(ctx, j, false)
 	if err != nil {
 		return "", err
 	}
@@ -186,6 +192,24 @@ func (c *Card) SelfTest(ctx context.Context) (string, error) {
 	s := fmt.Sprintf("%d of %d samples came back unchanged, %d frames late; PLL locked in %v; jack: %s",
 		equal, n, lag, j.PLLLock(), j.State())
 	if n < loopFrames/2 || equal != n {
+		// where the good samples are, then once more with the registers
+		var per []int
+		for i := 0; i < loopFrames; i += loopFrames / 16 {
+			k := 0
+			for f := i; f < i+loopFrames/16; f++ {
+				if f >= lag && got[f]&loopMask == pattern(f-lag)&loopMask {
+					k++
+				}
+			}
+			per = append(per, k)
+		}
+		c.say("loop: good samples in each 16th: %v", per)
+		for i := loopFrames / 2; i < loopFrames/2+64; i += 8 {
+			c.say("loop: %d: %08x", i, got[i:i+8])
+		}
+		if _, err := c.loopback(ctx, j, true); err != nil {
+			c.say("loop: again: %v", err)
+		}
 		return "", fmt.Errorf("%s; recorded %08x, sent %08x", s, got[loopFrames/2:loopFrames/2+16],
 			[]uint32{pattern(loopFrames/2 - lag), pattern(loopFrames/2 - lag + 1), pattern(loopFrames/2 - lag + 2)})
 	}
