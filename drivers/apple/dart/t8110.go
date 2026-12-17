@@ -32,8 +32,11 @@ const (
 	T8110_TTBR_VALID    = 1 << 0
 )
 
-// T8110Compatible is the device tree's name for these DARTs.
-const T8110Compatible = "apple,t8110-dart"
+// The device tree's names for the two kinds.
+const (
+	T8110Compatible = "apple,t8110-dart"
+	T6000Compatible = "apple,t6000-dart"
+)
 
 // Tunable is one register setting the boot loader passes on from Apple's
 // device tree: the bits in Mask become Value.
@@ -46,20 +49,44 @@ type T8110 struct {
 }
 
 // T8110FromFDT returns the tunables of the DART in front of n's first
-// stream, and whether it is a t8110 one.
+// stream, and whether it is a t8110 one. Some t6000 DARTs (the JPEG
+// engines') name t8110 as well, second: they have the t6000 registers.
 func T8110FromFDT(n *fdt.Node) ([]Tunable, bool) {
 	refs, err := n.Refs("iommus", "#iommu-cells")
-	if err != nil || len(refs) == 0 || !refs[0].Node.Compatible(T8110Compatible) {
+	if err != nil || len(refs) == 0 || !refs[0].Node.Compatible(T8110Compatible) || refs[0].Node.Compatible(T6000Compatible) {
 		return nil, false
 	}
+	return tunables(refs[0].Node), true
+}
+
+// T6000FromFDT is the same for the DARTs that Attach is for.
+func T6000FromFDT(n *fdt.Node) ([]Tunable, bool) {
+	refs, err := n.Refs("iommus", "#iommu-cells")
+	if err != nil || len(refs) == 0 || !refs[0].Node.Compatible(T6000Compatible) {
+		return nil, false
+	}
+	return tunables(refs[0].Node), true
+}
+
+func tunables(n *fdt.Node) []Tunable {
 	var out []Tunable
-	v := refs[0].Node.U32s("apple,tunable")
+	v := n.U32s("apple,tunable")
 	for ; len(v) >= 3; v = v[3:] {
 		if v[0]%4 == 0 && v[0] < 0x4000 {
 			out = append(out, Tunable{v[0], v[1], v[2]})
 		}
 	}
-	return out, true
+	return out
+}
+
+// Tune applies tunables to the DART at r, before Attach.
+func Tune(r mmio.Regs, tunables []Tunable) {
+	for _, x := range tunables {
+		old := r.Read32(uint64(x.Offset))
+		if v := old&^x.Mask | x.Value; v != old {
+			r.Write32(uint64(x.Offset), v)
+		}
+	}
 }
 
 // Attach applies the tunables and points stream at t's tables, with every
@@ -72,12 +99,7 @@ func (d *T8110) Attach(stream int, t *Tables) error {
 	if r.Read32(T8110_PROTECT)&T8110_PROTECT_TTBR != 0 {
 		return ErrLocked
 	}
-	for _, x := range d.Tunables {
-		old := r.Read32(uint64(x.Offset))
-		if v := old&^x.Mask | x.Value; v != old {
-			r.Write32(uint64(x.Offset), v)
-		}
-	}
+	Tune(r, d.Tunables)
 	for s := uint64(0); s < maxStreams; s++ {
 		r.Write32(T8110_TCR+4*s, 0)
 		r.Write32(T8110_TTBR+4*s, 0)

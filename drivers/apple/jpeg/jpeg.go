@@ -46,9 +46,9 @@ type Config struct {
 func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	var c Config
 	s := dart.Streams(n)
-	tun, ok := dart.T8110FromFDT(n)
+	tun, ok := dart.T6000FromFDT(n)
 	if len(s) == 0 || !ok {
-		return c, fmt.Errorf("jpeg: no %s in front of the engine", dart.T8110Compatible)
+		return c, fmt.Errorf("jpeg: no %s in front of the engine", dart.T6000Compatible)
 	}
 	c.DART, c.Stream, c.Tunables = s[0].Base, s[0].Stream, tun
 	var err error
@@ -61,7 +61,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 // Encoder is one engine's service.
 type Encoder struct {
 	r     mmio.Regs
-	dart  *dart.T8110
+	dart  mmio.Regs
 	alloc *dma.Allocator
 	line  *irq.Line
 	jobs  chan *job
@@ -102,7 +102,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			}
 		}
 		e := &Encoder{r: regs(d.Reg[0].Base), jobs: make(chan *job), alloc: d.DMA.Translated(iovaBase),
-			dart: &dart.T8110{Regs: regs(cfg.DART), Tunables: cfg.Tunables}}
+			dart: regs(cfg.DART)}
 		e.r.Write32(MODE, MODE_IDENTIFY) // opens the id register
 		if e.id = e.r.Read32(HWREV); e.id&hwrevMask != hwrev {
 			return fmt.Errorf("jpeg: unknown engine, id %#x", e.id)
@@ -112,7 +112,10 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if err != nil {
 			return err
 		}
-		if err := e.dart.Attach(cfg.Stream, tables); err != nil {
+		if !dart.Locked(e.dart) {
+			dart.Tune(e.dart, cfg.Tunables)
+		}
+		if err := dart.Attach(e.dart, cfg.Stream, tables); err != nil {
 			tables.Free()
 			return err
 		}
@@ -125,7 +128,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			}
 			e.r.Write32(MAIN_RUN, 0)
 			e.r.Write32(IRQ_MASK, 0)
-			e.dart.Detach(cfg.Stream)
+			dart.Detach(e.dart, cfg.Stream)
 			tables.Free()
 		}()
 		if err := e.reset(); err != nil {
@@ -295,7 +298,7 @@ func (e *Encoder) finish(j *job) (bool, error) {
 func (e *Encoder) state() string {
 	s := fmt.Sprintf("status %#x int %#x debug %#x, %d bytes", e.r.Read32(STATUS), e.r.Read32(INT_STATUS),
 		e.r.Read32(DEBUG_STATUS), e.r.Read32(COMPRESSED))
-	if f := e.dart.Fault(); f != "" {
+	if f := dart.Fault(e.dart); f != "" {
 		s += "; DART " + f
 	}
 	return s

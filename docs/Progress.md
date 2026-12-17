@@ -254,7 +254,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver. Boot 23 FAILED: an early interrupt found status 0x40 without the done flag, 824 bytes written; now only the done flag ends a job and a failure prints the engine's states. Not shown to work natively yet. Decoding isn't known. |
+| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver; its job builder gives the same register lists. Boots 23 and 24 FAILED: the engine read zeros, because its DART names t6000 and t8110 and was driven as a t8110; it has the t6000 registers. Fixed, not shown to work natively yet. Decoding isn't known. |
 
 ## `drivers/apple/macaudio`
 

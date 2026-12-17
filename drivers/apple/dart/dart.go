@@ -175,6 +175,15 @@ func Attach(r mmio.Regs, stream int, t *Tables) error {
 	return nil
 }
 
+// Detach turns the stream's translation off.
+func Detach(r mmio.Regs, stream int) error {
+	r.Write32(TCR0+4*uint64(stream), 0)
+	for i := uint64(0); i < 4; i++ {
+		r.Write32(TTBR0+16*uint64(stream)+4*i, 0)
+	}
+	return Invalidate(r, stream)
+}
+
 // ErrLocked is Attach on a DART the boot loader locked: its TTBRs and TCRs
 // can't change (AttachLocked).
 var ErrLocked = errors.New("dart: locked by the boot loader")
