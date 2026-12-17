@@ -180,6 +180,7 @@ func TestDragAndDrop(t *testing.T) {
 		t.Error("Esc lets go of it nowhere")
 	}
 	// The button went up before the window asked: no drag.
+	m.leftButton(false)
 	done := make(chan struct{})
 	go func() { _ = from.StartDrag(ctx, Drag{Label: "late"}); close(done) }()
 	(<-m.req)()

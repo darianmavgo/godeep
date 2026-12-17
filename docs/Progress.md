@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-203 capabilities of 103 drivers and subsystems: 97 confirmed native, 10 seen on Parallels.
+204 capabilities of 103 drivers and subsystems: 97 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -592,6 +592,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
+| drag and drop | 2026-12-16 21:35 |  |  | Fixed TestDragAndDrop missing leftButton(false) after Esc cancel; go test -race -count=50 ./kernel/wm passes. Not tested against real Parallels or Mac yet; needs interactive drag-and-drop check. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
