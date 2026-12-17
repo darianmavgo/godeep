@@ -553,7 +553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Tries every 5 s at first: with the RTC reset, the clock showed 1976 for the first minute. The shorter retry needs the next native boot. |
+| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Quick retry runs on the Mac (2026-12-17): corrected at 29 s in a boot that joined Wi-Fi early, at 60 s in a test boot where the desktop joined it after its 45 s wait. The RTC is reset, so the clock shows 1976 until then. |
 
 ## `kernel/dev`
 
