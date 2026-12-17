@@ -19,6 +19,7 @@ var DAPFNodes = []struct {
 }{
 	{"/arm-io/dart-aop", 1}, {"/arm-io/dart-mtp", 1}, {"/arm-io/dart-pmp", 1},
 	{"/arm-io/dart-isp", 5}, {"/arm-io/dart-isp0", 5},
+	{"/arm-io/dart-ave0", 3}, // Aurora's m1n1 programs it on this Mac
 }
 
 // DAPFWrite is one register write, at an offset from the filter's base.

@@ -3,6 +3,8 @@
 package main
 
 import (
+	"hash/crc32"
+
 	"godeep/board/goboot"
 	"godeep/kernel/adt"
 	"godeep/kernel/mmio"
@@ -17,7 +19,8 @@ import (
 //   - extracts ACIO, PCIEC, and ATC PHY tunables + t6000 efuses
 //   - reads GPU core counts and leakage fuses (t6000)
 //   - allocates SIO fwdata and ISP heap from top of usable RAM
-//   - programs the address filters (DAPF) of the AOP, PMP and ISP DARTs
+//   - takes checksums of the video encoder's firmware
+//   - programs the address filters (DAPF) of the AOP, PMP, ISP and AVE DARTs
 func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	bus := goboot.Bus()
 	read32 := func(addr uint64) uint32 { return bus.Read32(addr) }
@@ -42,6 +45,7 @@ func initHardwareHandoff(pl *platform, f *kboot.Facts) {
 	initGPUHandoff(bus, read32, pl, f)
 	initSIOHandoff(pl, f, top)
 	initISPHandoff(bus, pl, f, top)
+	initAVEHandoff(f)
 	initSEPManifests(pl, f)
 	initDAPF(bus, pl)
 }
@@ -301,6 +305,30 @@ func initSIOHandoff(pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {
 		f.SIO[i].Data = data
 		f.SIO[i].Params = params
 	}
+}
+
+// initAVEHandoff takes the checksums of the video encoder's firmware.
+func initAVEHandoff(f *kboot.Facts) {
+	for _, s := range f.AVE.Segments {
+		sum, ok := checksum(s.Phys, uint64(s.Size))
+		if !ok {
+			say("ave: reading %s at %#x faulted\n", s.Name, s.Phys)
+			f.AVE = kboot.AVEFacts{}
+			return
+		}
+		f.AVE.CRC32 = append(f.AVE.CRC32, sum)
+		say("ave: %s %#x bytes at %#x, checksum %08x\n", s.Name, s.Size, s.Phys, sum)
+	}
+}
+
+// checksum is memory's CRC-32; a fault gives ok false, as in read32Safe.
+func checksum(phys, size uint64) (sum uint32, ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return crc32.ChecksumIEEE(goboot.Phys(phys, size)), true
 }
 
 func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {

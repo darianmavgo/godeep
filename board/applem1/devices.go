@@ -19,6 +19,7 @@ import (
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/avd"
+	"godeep/drivers/apple/ave"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/dcp"
 	"godeep/drivers/apple/dp855"
@@ -30,7 +31,6 @@ import (
 	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
-	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmgr"
@@ -384,11 +384,15 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if irqs, err := aic.IRQs(fn); err == nil {
 				n.IRQ = irqs
 			}
-		case media.CompatAVE, media.CompatAVELegacy:
-			if c, err := media.ConfigFromFDT(fn, media.KindAVE); err != nil {
+		case ave.Compatible:
+			n.Name = "ave0"
+			if c, err := ave.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
+			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
 			}
 		case prores.Compatible:
 			n.Name = "prores0"

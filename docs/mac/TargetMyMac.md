@@ -207,7 +207,7 @@ Effort is what's **left**: XS = hours, S = days, M = 1–3 weeks, L = 1–3 mont
 | External displays / HDMI | **`drivers/apple/dp855`** (built 2026-11-29) | Parade DP855 DP→HDMI bridge over I²C and EDID parsing. Needs DCP's external-display path and Type-C alt modes to show anything | XL |
 | GPU (AGX) | **`drivers/apple/agx`** (2026-11-27, stages 3–5 scaffolding 2026-11-29) | Port of Asahi's `drm/asahi` (`AGX.md`): stages 1–2 built; GPU VMs, work queues, compute/render submission and a `gpu.Display` fake-tested (tests deleted 2026-12-02) against a simulated firmware, with placeholder shaders. Off by default: `enable agx` / `godeep.agx`. Not run on the Mac | XL+ |
 | Neural Engine | **`drivers/apple/ane`** (built 2026-11-29) | Task Queue submission with DART-mapped task descriptors, weights and tensors. Reverse-engineered and unofficial; nothing compiles ANE programs yet. Off by default: `enable ane` / `godeep.ane` | XL+ |
-| Video encode/decode, JPEG, scaler | **`drivers/apple/media`** (built 2026-11-29) | AVD, AVE, JPEG and scaler engines behind DART, one owner each. Job formats follow partial Asahi work; not run on the Mac | L–XL |
+| Video encode/decode, JPEG, scaler | **`drivers/apple/{avd,ave,jpeg,scaler,prores}`** | one driver per engine, after Linux Aurora's; state in [Progress](../Progress.md) | L–XL |
 | Speakers, headphones, mics | **`drivers/apple/{mca,admac,audio}`** (built 2026-11-29) | Ports of Asahi's `mca.c` (I²S/TDM clusters), `apple-admac.c` (audio DMA rings) and the TAS2764 amps, CS42L84 headphone codec and AOP PDM mics (`audio`). No mixer or `play` command; not run on the Mac | L |
 | Camera (ISP) | **`drivers/apple/isp`** (built 2026-11-29) | After Asahi's ISP driver: ASC coprocessor + DART, shared-memory command and frame rings. Needs Apple's camera firmware. Off by default: `enable isp` / `godeep.isp` | XL |
 | Touch ID / Secure Enclave | none | Closed SEP firmware; not feasible | — |
@@ -433,7 +433,7 @@ The autorun's last line is now `lsdev idle watchdog hid usb nvme smc rtc kbdligh
 | `drivers/apple/tmp103` | `ti,tmp103` | I²C temperature sensors | Linux `hwmon/tmp103.c` | on |
 | `drivers/apple/isp` | `apple,t6000-isp` → `isp0` | FaceTime HD camera ISP: ASC + DART, command and frame rings | Asahi ISP | off (`isp`) |
 | `drivers/apple/ane` | `apple,t6000-ane` → `ane0` | Neural Engine Task Queue with DART-mapped buffers | reverse-engineered | off (`ane`) |
-| `drivers/apple/media` | `apple,t6000-{avd,ave,jpeg,scaler}` | video decode/encode, JPEG, scaler engines behind DART | partial Asahi work | on |
+| `drivers/apple/{avd,ave,jpeg,scaler}` | `apple,t6000-{avd,ave,jpeg,scaler}` | video decode/encode, JPEG, scaler engines behind DART | Linux Aurora | on |
 | `drivers/apple/agx` (stages 3–5) | → `gpu0` | GPU VMs in UAT slots 1–63, stamp tracker, compute/render submission, an AGX `gpu.Display`; placeholder shaders (`AGX.md`) | Asahi `drm/asahi` | off (`agx`) |
 
 **Before trusting any of these, boot:** the 2026-11-27 build hung before the shell (`mac-smp-boot-hang`, TL;DR), and the drivers that default *on* run at every boot. If the next native build misbehaves, bisect by commenting registrations out of `board/applem1/drivers.go`, starting with the 2026-11-29 ones.

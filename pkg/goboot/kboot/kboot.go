@@ -45,6 +45,7 @@ type Facts struct {
 	DARTLookup                     DARTLookup
 	SIO                            []SIOFacts
 	ISP                            ISPFacts
+	AVE                            AVEFacts
 	GPU                            GPUFacts
 	ACIO                           []ACIOFacts
 	PCIEC                          []PCIECFacts
@@ -190,6 +191,9 @@ func Prepare(dtb []byte, f *Facts) (*Result, error) {
 		return nil, err
 	}
 	if err := setISP(root, f, note); err != nil {
+		return nil, err
+	}
+	if err := setAVE(root, f, note); err != nil {
 		return nil, err
 	}
 	setSMBIOS(root, f, note)

@@ -3,6 +3,7 @@ package kboot
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -137,6 +138,30 @@ type SIOFacts struct {
 	Segments []Segment
 	Data     []SIOMapping
 	Params   []SIOParam
+}
+
+// AVEFacts holds the video encoder's firmware segments and the checksum of
+// each, taken before it ever runs: the firmware's data is only good for one
+// start, so a driver must know that it is as iBoot left it.
+type AVEFacts struct {
+	Segments []Segment
+	CRC32    []uint32
+	DART     []Tunable // for both of its DARTs
+}
+
+// parseAVE reads the encoder's nodes; the checksums are the caller's.
+func parseAVE(root *adt.Node, carveout *adt.Node) (f AVEFacts) {
+	if n := root.Find("/arm-io/ave0"); n != nil {
+		f.Segments = ParseSegments(n, carveout)
+	}
+	if n := root.Find("/arm-io/dart-ave0"); n != nil {
+		a, aerr := ParseACIOTunables(n, tunableSpec{adtName: "dart-tunables-instance-0", regSize: 0x4000, required: true})
+		b, berr := ParseACIOTunables(n, tunableSpec{adtName: "dart-tunables-instance-1", regSize: 0x4000, required: true})
+		if aerr == nil && berr == nil && slices.Equal(a, b) { // else which DART is which isn't known
+			f.DART = a
+		}
+	}
+	return f
 }
 
 // ISPFacts holds the ISP firmware segments and heap allocation.
@@ -421,6 +446,42 @@ func setSIO(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 		n.Props["status"] = str("okay")
 		note("%s: %d fw segments, %d fwdata buffers, %d params", sio.Alias, len(sio.Segments), len(sio.Data), len(sio.Params))
 	}
+	return nil
+}
+
+// setAVE hands the video encoder's firmware over: its segments at the bus
+// addresses iBoot linked them for, and their checksums, under the names
+// Linux's driver reads.
+func setAVE(root *fdt.Node, f *Facts, note func(string, ...any)) error {
+	n := byCompatible(root, "apple,t6000-ave")
+	if n == nil || len(f.AVE.Segments) == 0 {
+		return nil
+	}
+	if len(f.AVE.CRC32) != len(f.AVE.Segments) {
+		n.Props["status"] = str("disabled")
+		note("ave: %d checksums for %d firmware segments, disabled", len(f.AVE.CRC32), len(f.AVE.Segments))
+		return nil
+	}
+	if err := reserveASCSegments(root, n, f.AVE.Segments, false, 0, 0); err != nil {
+		return err
+	}
+	ch := root.Find("/chosen")
+	if ch == nil {
+		return fmt.Errorf("kboot: no /chosen")
+	}
+	for i, s := range f.AVE.Segments {
+		ch.Props["aurora,ave-"+strings.ToLower(s.Name)+"-crc32"] = str(fmt.Sprintf("%08x", f.AVE.CRC32[i]))
+	}
+	if len(f.AVE.DART) > 0 {
+		refs, err := n.Refs("iommus", "#iommu-cells")
+		if err != nil {
+			return err
+		}
+		for _, r := range refs {
+			r.Node.Props["apple,tunable"] = encodeTunables(f.AVE.DART)
+		}
+	}
+	note("ave: %d fw segments, checksums %08x, %d DART tunables", len(f.AVE.Segments), f.AVE.CRC32, len(f.AVE.DART))
 	return nil
 }
 

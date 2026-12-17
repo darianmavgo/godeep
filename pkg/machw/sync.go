@@ -411,8 +411,9 @@ func formatDevState(st dev.Status) string {
 	return base
 }
 
-// powerOnly reports hardware whose driver (drivers/apple/media) only powers
-// it on: ready says nothing about whether it works.
+// powerOnly reports hardware whose driver does nothing with it until it is
+// used (drivers/apple/ave starts the firmware for each video): ready says
+// nothing about whether it works.
 func powerOnly(compatible string) bool {
 	switch compatible {
 	case "apple,t6000-ave":

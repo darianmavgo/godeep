@@ -314,7 +314,7 @@ var pathOverrides = map[string]nodeMeta{
 	"/soc/ane@285c04000":              {adtPath: "/arm-io/ane", name: "Apple Neural Engine (16-core ANE)", category: "gpu", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/ane"},
 	"/soc/isp@384000000":              {adtPath: "/arm-io/isp", name: "FaceTime HD 1080p Camera ISP", category: "camera", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/isp"},
 	"/soc/avd@287080000":              {adtPath: "/arm-io/avd", name: "Apple Video Decoder (AVD)", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/avd"},
-	"/soc/video-codec@40d100000":      {adtPath: "/arm-io/ave", name: "Apple Video Encoder (AVE)", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/media"},
+	"/soc/video-codec@40d100000":      {adtPath: "/arm-io/ave", name: "Apple Video Encoder (AVE)", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/ave"},
 	"/soc/video-codec@311000000":      {adtPath: "/arm-io/prores", name: "Apple ProRes Video Engine", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/prores"},
 	"/soc/jpeg@409000000":             {adtPath: "/arm-io/jpeg0", name: "Hardware JPEG Codec 0", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/jpeg"},
 	"/soc/jpeg@409008000":             {adtPath: "/arm-io/jpeg1", name: "Hardware JPEG Codec 1", category: "media", driverPolicy: PolicyKernelDriver, driver: "drivers/apple/jpeg"},

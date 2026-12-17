@@ -21,6 +21,7 @@ import (
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/audio"
 	"godeep/drivers/apple/avd"
+	"godeep/drivers/apple/ave"
 	"godeep/drivers/apple/cd321x"
 	"godeep/drivers/apple/cpufreq"
 	"godeep/drivers/apple/dcp"
@@ -32,7 +33,6 @@ import (
 	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
-	"godeep/drivers/apple/media"
 	"godeep/drivers/apple/nco"
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmp"
@@ -129,9 +129,7 @@ func init() {
 	for _, d := range isp.Drivers(win64) {
 		dev.Register(d)
 	}
-	for _, d := range media.Drivers(window) {
-		dev.Register(d)
-	}
+	dev.Register(ave.Driver(window))
 	dev.Register(prores.Driver(window))
 	dev.Register(jpeg.Driver(window))
 	dev.Register(scaler.Driver(window))

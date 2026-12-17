@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-202 capabilities of 102 drivers and subsystems: 96 confirmed native, 10 seen on Parallels.
+203 capabilities of 103 drivers and subsystems: 96 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -173,6 +173,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | 1080p with copying out: 325 (H.264) and 383 (H.265) pictures a second, was 37; pictures still exact, so the decoder is coherent. |
 | recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
 
+## `drivers/apple/ave`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| H.264 encoding | 2026-12-16 20:08 | n/a |  | Constant quality, key and P pictures, Baseline/Main/High, after Linux Aurora's driver. Commands are byte-identical to Linux's builder on the host; not booted yet. goboot hands over the firmware, its checksums, the DART's address filter and tunables. TestAVE compares with the streams the same encoder writes under Linux. No HEVC, B pictures or bit rates; widths are multiples of 64. |
+
 ## `drivers/apple/cd321x`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -272,7 +278,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  | Only AVE, the video encoder, is left here, with a register map that matches no known hardware; it needs a real driver. JPEG and the scaler have their own now. |
+| media engines | 2026-11-29 22:52 | n/a |  | Removed 2026-12-16: every engine has its own driver now (avd, ave, jpeg, scaler, prores). |
 
 ## `drivers/apple/nco`
 

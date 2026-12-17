@@ -117,7 +117,7 @@ Status from `docs/mac/NativeMac.md` (photos and logs of real boots). Every row w
 | `drivers/apple/agx` | ◐ | 2026-12-07 20:24: UAT handoff and RTKit up, ~54 s, no fault. No compute job |
 | `drivers/apple/pcie`, `drivers/broadcom/{brcmfmac,btbcm}` | ✅ | 2026-12-05 12:37: Wi-Fi joined and DHCP; Bluetooth firmware up and an encrypted HID mouse connected. No pointer motion and no SSH client in that log |
 | `drivers/apple/{i2c,cd321x,dwc3}`, `drivers/usb/xhci` on the Mac | ◐ | ports reach "waiting for a cable" (2026-11-26); nothing has been plugged in |
-| `drivers/apple/{isp,ane,acio,audio,mca,admac,media,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
+| `drivers/apple/{isp,ane,acio,audio,mca,admac,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
 | `pkg/gooutside` on the Mac | ✅ LAN | 2026-12-09: `gooutside` and `goshare` answered Windows 11 over Wi-Fi. Tailscale reached the control plane and did not finish login (`docs/os/GoOutside.md`) |
 | `tools/m1n1boot` | ✅ | `make native` rebuilds the real `m1n1/boot.bin`. 2026-12-09: the `latest` slot booted; `slot-a` / `slot-b` are unit-tested and not booted |
 
