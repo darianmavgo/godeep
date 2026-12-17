@@ -14,6 +14,7 @@ import (
 	"context"
 	"image"
 	"io"
+	"strings"
 	"time"
 
 	"gioui.org/cpurender"
@@ -38,6 +39,10 @@ type Options struct {
 	// Wake, when it is set, asks for a new frame: the app's own
 	// goroutines send on it when they have news (a page loaded).
 	Wake <-chan struct{}
+	// Drop, when it is set, gets what is dropped on the window, on Run's
+	// goroutine; returning false types it where the caret is, which is
+	// also what happens without one.
+	Drop func(wm.Drop) bool
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -112,6 +117,10 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 					more = false
 				}
 			}
+		case d := <-w.Drops():
+			if opt.Drop == nil || !opt.Drop(d) {
+				router.Queue(tr.typed(dropText(d))...)
+			}
 		case <-timer.C:
 		case <-opt.Wake:
 		}
@@ -119,6 +128,14 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 			return err
 		}
 	}
+}
+
+// dropText is d as text: what was dragged, or its paths.
+func dropText(d wm.Drop) string {
+	if d.Text != "" {
+		return d.Text
+	}
+	return strings.Join(d.Paths, " ")
 }
 
 func handleClipboard(router *input.Router, opt Options) bool {

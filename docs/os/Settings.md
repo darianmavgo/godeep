@@ -28,6 +28,11 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Desktop style sheets (captured from Omarchy) | `desktop.styles`, `desktop.style` (key `current`) | `desktop_styles` | `settings.StyleSheet`; `apps/sh/deskstyle.go` | `omarchystyle` (host), `desktop -s NAME` |
 | Pictures kept with the settings (a style's wallpapers): WebP, PNG or JPEG (`PictureMIME`); converted to lossless WebP only when that is smaller | `images` **table** (schema 12) | `images_usage` | `st.Images(style).Get/Put/List` | `settings sql 'SELECT * FROM images_usage'` |
 | Font files kept with the settings (a style's terminal font) | `fonts` **table** (schema 13) | `fonts_usage` | `st.Fonts(style).Get/Put/List` | `settings sql 'SELECT * FROM fonts_usage'` |
+| Desktop choices: night color, zoom, narrator, sound, second monitor | `desktop.prefs` (keys `night`, `zoom`, `narrator`, `sound`, `displays`) | `desktop_prefs` | `apps/sh/deskprefs.go`; applied by `apps/sh/deskhouse.go` within a second of any change | `night`, `zoom`, `narrator`, `displays` |
+| Notifications (the newest 200) | `notifications` **table** | the table | `st.AddNotification`, `st.Notifications`; `apps/sh/notify.go` | `notify TITLE [BODY]`, the clock's menu |
+| Where trashed files came from (the files stay on their volume, in `.Trash`) | `trash` **table** | the table | `st.AddTrash`, `st.Trash`; `apps/sh/trash.go` | `trash`, the Files window |
+| Screenshots (PNG) | `screenshots` **table** | `screenshot_list` (without the pictures) | `st.AddScreenshot`, `st.Screenshots`; `apps/sh/shot.go` | `screenshot ls`, `screenshot save ID PATH` |
+| File names, for the search | `file_index` **table** | `file_index_usage` | `st.IndexFiles`, `st.SearchFiles`; `apps/sh/search.go` | `search TEXT`, `search -index` |
 | WASI programs run by wazero | `wasm_app` **table** | `wasm_apps` (name, usage, size, updated; the module stays in the table) | `st.WasmApp`, `st.PutWasmApp`, `st.DeleteWasmApp`; `apps/wasm.Seed` inserts `hello` when that row is missing | `wasm`, `hello [TEXT...]`, `settings sql 'SELECT name, size FROM wasm_apps'` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |
 

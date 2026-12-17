@@ -900,7 +900,7 @@ func applySessionKey(kind string, arg int) {
 // shows it. A click on the bar still opens that pill's menu.
 func macFnMenu(kind string) string {
 	switch kind {
-	case "mission", "menu", "dictation":
+	case "mission", "menu", "search", "dictation":
 		return kind
 	default:
 		return ""
@@ -916,7 +916,7 @@ func macFnKind(action string) (kind string, arg int, ok bool) {
 	case input.FnMission:
 		return "mission", 0, true
 	case input.FnSpotlight:
-		return "menu", 0, true
+		return "search", 0, true
 	case input.FnDictation:
 		return "dictation", 0, true
 	case input.FnDoNotDisturb:

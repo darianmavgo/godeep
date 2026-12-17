@@ -1,0 +1,547 @@
+package sh
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io/fs"
+	"strings"
+	"time"
+
+	"godeep/kernel/dev"
+	"godeep/kernel/proc"
+	"godeep/kernel/wm"
+	"godeep/pkg/settings"
+)
+
+// testDesktop runs the desktop on the real display and uses it as a person
+// would, with keys and the pointer: files, the trash, search, screenshots,
+// notifications, the overview, dragging, night color, zoom, the narrator
+// and the second monitor. One failed step doesn't stop the others. After
+// each step it keeps the composed screen as a screenshot named "selftest
+// ..." in godeep.db, for someone to look at; the next run replaces them.
+func testDesktop(ctx context.Context, env Env) error {
+	if env.Table == nil || env.FS == nil {
+		return skipf("no process table or volumes")
+	}
+	if _, _, err := findDisplay(env); err != nil {
+		return skipf("no display: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
+	defer cancel()
+	var note string
+	child := env.Table.Spawn(ctx, 0, proc.Spec{Name: "deskTest", Main: func(ctx context.Context, p *proc.Proc) error {
+		env := env
+		env.TTY = nil
+		settleDisplays(ctx, env, 5*time.Second)
+		_, _ = waitGodeepData(ctx, env, 10*time.Second)
+		sheet, assets, err := desktopStyle(ctx, env, "")
+		if err != nil {
+			return err
+		}
+		d, name, err := findDisplay(env)
+		if err != nil {
+			return err
+		}
+		dctx, stop := context.WithCancel(ctx)
+		defer stop()
+		up := make(chan *desktop, 1)
+		ended := make(chan error, 1)
+		if !p.Go(func(context.Context) {
+			ended <- runDesktop(dctx, env, p, d, sheet, assets, nil, 0, func(dk *desktop) { up <- dk })
+		}) {
+			return errors.New("the process is ending")
+		}
+		var dk *desktop
+		select {
+		case dk = <-up:
+		case err := <-ended:
+			return fmt.Errorf("the desktop ended: %w", err)
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		t := &deskTest{ctx: ctx, env: env, dk: dk}
+		err = t.run()
+		note = "on " + name + "; " + strings.Join(t.notes, "; ")
+		stop()
+		select {
+		case <-ended:
+		case <-time.After(5 * time.Second):
+			err = errors.Join(err, errors.New("the desktop doesn't end"))
+		}
+		return err
+	}})
+	if err := child.Wait(ctx); err != nil {
+		return fmt.Errorf("%w\n(%s)", err, note)
+	}
+	return passed{note}
+}
+
+const deskTestDir = "selftest-desk"
+
+type deskTest struct {
+	ctx   context.Context
+	env   Env
+	dk    *desktop
+	st    *settings.Store
+	notes []string
+	n     int
+}
+
+func (t *deskTest) look(r LookReq) error {
+	_, err := t.dk.look(t.ctx, t.ctx, r)
+	return err
+}
+
+func (t *deskTest) key(ks ...string) error { return t.look(LookReq{Op: "key", Keys: ks}) }
+
+// drag presses at a, moves to b in steps and lets go.
+func (t *deskTest) drag(a, b image.Point) error {
+	err := t.look(LookReq{Op: "move", X: a.X, Y: a.Y})
+	err = errors.Join(err, t.look(LookReq{Op: "press"}))
+	for i := 1; i <= 8; i++ {
+		p := a.Add(b.Sub(a).Mul(i).Div(8))
+		err = errors.Join(err, t.look(LookReq{Op: "move", X: p.X, Y: p.Y}))
+		t.wait(40 * time.Millisecond)
+	}
+	return errors.Join(err, t.look(LookReq{Op: "release"}))
+}
+
+func (t *deskTest) wait(d time.Duration) {
+	select {
+	case <-time.After(d):
+	case <-t.ctx.Done():
+	}
+}
+
+// until waits for the screen to be as ok wants it.
+func (t *deskTest) until(what string, d time.Duration, ok func(LookState) bool) (LookState, error) {
+	for end := time.Now().Add(d); ; {
+		s, err := t.dk.lookState(t.ctx)
+		if err != nil {
+			return s, err
+		}
+		if ok(s) {
+			return s, nil
+		}
+		if time.Now().After(end) {
+			return s, fmt.Errorf("no %s after %v", what, d)
+		}
+		t.wait(50 * time.Millisecond)
+	}
+}
+
+func window(s LookState, title string) *wm.WindowState {
+	for i := len(s.Windows) - 1; i >= 0; i-- {
+		if w := &s.Windows[i]; w.Visible && strings.HasPrefix(w.Title, title) {
+			return w
+		}
+	}
+	return nil
+}
+
+// picture keeps what is on the screen.
+func (t *deskTest) picture(step string) error {
+	t.wait(300 * time.Millisecond) // apps draw their frame
+	img, err := t.dk.m.Snapshot(t.ctx)
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
+		return err
+	}
+	_, err = t.st.AddScreenshot(t.ctx, settings.Screenshot{Name: "selftest " + step + ".png", Created: wallNow(t.env)(),
+		Width: img.Rect.Dx(), Height: img.Rect.Dy(), PNG: buf.Bytes()})
+	return err
+}
+
+func (t *deskTest) run() error {
+	var err error
+	if t.st, err = godeepDB(t.ctx, t.env); err != nil {
+		return err
+	}
+	old, err := t.st.Screenshots(t.ctx)
+	if err != nil {
+		return err
+	}
+	for _, s := range old {
+		if strings.HasPrefix(s.Name, "selftest ") {
+			_ = t.st.DeleteScreenshot(t.ctx, s.ID)
+		}
+	}
+	var all error
+	for _, s := range []struct {
+		name string
+		f    func() error
+	}{
+		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
+		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
+		{"monitor", t.monitor}, {"narrator", t.narrator},
+	} {
+		t0 := time.Now()
+		err := s.f()
+		if t.ctx.Err() != nil {
+			return errors.Join(all, fmt.Errorf("%s: out of time", s.name))
+		}
+		if perr := t.picture(s.name); perr != nil {
+			err = errors.Join(err, fmt.Errorf("its picture: %w", perr))
+		}
+		_ = t.key("esc") // whatever a failed step left open
+		if err != nil {
+			all = errors.Join(all, fmt.Errorf("%s: %w", s.name, err))
+			continue
+		}
+		t.notes = append(t.notes, fmt.Sprintf("%s ok (%v)", s.name, time.Since(t0).Round(time.Millisecond)))
+	}
+	return all
+}
+
+func (t *deskTest) terminal() error {
+	if err := t.key("super+enter"); err != nil {
+		return err
+	}
+	if _, err := t.until("terminal", 5*time.Second, func(s LookState) bool { return len(s.Terminals) > 0 }); err != nil {
+		return err
+	}
+	if err := t.look(LookReq{Op: "type", Text: "echo de\"\"sk42\n"}); err != nil {
+		return err
+	}
+	_, err := t.until("output in the terminal", 5*time.Second, func(s LookState) bool { return t.shows(s, "desk42") })
+	return err
+}
+
+func (t *deskTest) shows(s LookState, text string) bool {
+	for _, term := range s.Terminals {
+		if strings.Contains(strings.Join(term.Lines, ""), text) {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *deskTest) notification() error {
+	const title = "Self-test notification"
+	if err := notify(t.ctx, t.env, "Self-test", title, "It goes away by itself.", ""); err != nil {
+		return err
+	}
+	if _, err := t.until("notice", 5*time.Second, func(s LookState) bool { return strings.Contains(strings.Join(s.Toasts, "\n"), title) }); err != nil {
+		return err
+	}
+	if err := t.picture("notice"); err != nil {
+		return err
+	}
+	if _, err := t.until("end of the notice", 2*toastTime, func(s LookState) bool { return len(s.Toasts) == 0 }); err != nil {
+		return err
+	}
+	all, err := t.st.Notifications(t.ctx, 50)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, n := range all {
+		if n.Title == title {
+			found = true
+			err = errors.Join(err, t.st.ClearNotifications(t.ctx, n.ID))
+		}
+	}
+	if !found {
+		return errors.New("the notification isn't kept")
+	}
+	return err
+}
+
+func (t *deskTest) search() error {
+	if err := t.key("super+space"); err != nil {
+		return err
+	}
+	if _, err := t.until("search window", 5*time.Second, func(s LookState) bool { return window(s, searchTitle) != nil }); err != nil {
+		return err
+	}
+	t.wait(300 * time.Millisecond)
+	if err := t.key("p", "l", "a", "y"); err != nil {
+		return err
+	}
+	if err := t.picture("search results"); err != nil {
+		return err
+	}
+	if err := t.key("esc"); err != nil {
+		return err
+	}
+	_, err := t.until("end of the search", 3*time.Second, func(s LookState) bool { return window(s, searchTitle) == nil })
+	return err
+}
+
+func (t *deskTest) files() (err error) {
+	dir := "/Volumes/GODEEPDATA/" + deskTestDir
+	v, rel, err := writable(t.ctx, t.env, dir)
+	if err != nil {
+		return err
+	}
+	_ = removeAll(t.ctx, v, rel)
+	defer func() { err = errors.Join(err, removeAll(t.ctx, v, rel)) }()
+	if err := makeDirs(v, rel+"/folder"); err != nil {
+		return err
+	}
+	for _, n := range []string{"a move me.txt", "b trash me.txt"} {
+		if err := v.WriteFile(rel+"/"+n, []byte("self-test\n")); err != nil {
+			return err
+		}
+	}
+	there := func(n string) bool { _, err := fs.Stat(v, rel+"/"+n); return err == nil }
+	gone := func(what, n string) error {
+		for end := time.Now().Add(5 * time.Second); there(n); t.wait(50 * time.Millisecond) {
+			if time.Now().After(end) || t.ctx.Err() != nil {
+				return fmt.Errorf("%s: %s is still there", what, n)
+			}
+		}
+		return nil
+	}
+	t.dk.openFiles(t.ctx, dir)
+	s, err := t.until("Files window", 5*time.Second, func(s LookState) bool { return window(s, filesTitle) != nil })
+	if err != nil {
+		return err
+	}
+	defer func() { // Cmd+W closes a Gio window
+		err = errors.Join(err, t.key("super+w"))
+		_, e := t.until("end of Files", 3*time.Second, func(s LookState) bool { return window(s, filesTitle) == nil })
+		err = errors.Join(err, e)
+	}()
+	t.wait(500 * time.Millisecond)
+	if s, err = t.dk.lookState(t.ctx); err != nil {
+		return err
+	}
+	w := window(s, filesTitle)
+	if w == nil {
+		return errors.New("the Files window went away")
+	}
+	k := t.dk.style.Load().scale
+	row := func(i int) image.Point {
+		return w.Content.Min.Add(image.Pt((fSideW+60)*k, (fBarH+fHeadH+i*fRowH+fRowH/2)*k))
+	}
+	if err := t.picture("files window"); err != nil {
+		return err
+	}
+	// "a move me.txt", "b trash me.txt", "folder": the first onto the last.
+	if err := t.drag(row(0), row(2)); err != nil {
+		return err
+	}
+	if err := gone("dragging", "a move me.txt"); err != nil {
+		return err
+	}
+	if !there("folder/a move me.txt") {
+		return errors.New("dragging lost the file")
+	}
+	// The next to a terminal: its path is typed.
+	for _, term := range s.Terminals {
+		if err := t.drag(row(0), s.Windows[term.Window].Content.Min.Add(image.Pt(60, 60))); err != nil {
+			return err
+		}
+		if _, err := t.until("path in the terminal", 5*time.Second, func(s LookState) bool { return t.shows(s, "b trash me.txt") }); err != nil {
+			return err
+		}
+		break
+	}
+	// Trash it, and put it back.
+	p := row(0)
+	if err := t.look(LookReq{Op: "click", X: p.X, Y: p.Y}); err != nil {
+		return err
+	}
+	t.wait(200 * time.Millisecond)
+	if err := t.key("super+backspace"); err != nil {
+		return err
+	}
+	if err := gone("Cmd+Delete", "b trash me.txt"); err != nil {
+		return err
+	}
+	all, err := trashed(t.ctx, t.env)
+	if err != nil {
+		return err
+	}
+	for _, x := range all {
+		if x.Path == rel+"/b trash me.txt" {
+			if _, err := restoreTrash(t.ctx, t.env, x); err != nil {
+				return err
+			}
+		}
+	}
+	if !there("b trash me.txt") {
+		return errors.New("the trash didn't give the file back")
+	}
+	return nil
+}
+
+func (t *deskTest) overview() error {
+	if err := t.key("ctrl+up"); err != nil {
+		return err
+	}
+	if _, err := t.until("overview", 3*time.Second, func(s LookState) bool { return s.Overview }); err != nil {
+		return err
+	}
+	if err := t.picture("overview up"); err != nil {
+		return err
+	}
+	if err := t.key("ctrl+up"); err != nil {
+		return err
+	}
+	_, err := t.until("end of the overview", 3*time.Second, func(s LookState) bool { return !s.Overview })
+	return err
+}
+
+func (t *deskTest) screenshot() error {
+	newest := func() (settings.Screenshot, error) { return t.st.Screenshot(t.ctx, 0) }
+	was, _ := newest()
+	take := func(want image.Point) error {
+		for end := time.Now().Add(8 * time.Second); ; t.wait(100 * time.Millisecond) {
+			if s, err := newest(); err == nil && s.ID != was.ID {
+				if want != (image.Point{}) && (s.Width != want.X || s.Height != want.Y) {
+					return fmt.Errorf("it is %dx%d, not %v", s.Width, s.Height, want)
+				}
+				img, err := png.DecodeConfig(bytes.NewReader(s.PNG))
+				if err != nil || img.Width != s.Width {
+					return fmt.Errorf("its PNG: %dx%d, %w", img.Width, img.Height, err)
+				}
+				return t.st.DeleteScreenshot(t.ctx, s.ID)
+			}
+			if time.Now().After(end) || t.ctx.Err() != nil {
+				return errors.New("no picture was kept")
+			}
+		}
+	}
+	if err := t.key("shift+super+3"); err != nil {
+		return err
+	}
+	if err := take(image.Point{}); err != nil {
+		return fmt.Errorf("Shift+Cmd+3: %w", err)
+	}
+	if err := t.key("shift+super+4"); err != nil {
+		return err
+	}
+	if _, err := t.until("crosshair", 3*time.Second, func(s LookState) bool { return s.Picking }); err != nil {
+		return err
+	}
+	if err := t.drag(image.Pt(300, 300), image.Pt(700, 600)); err != nil {
+		return err
+	}
+	if err := take(image.Point{}); err != nil {
+		return fmt.Errorf("Shift+Cmd+4: %w", err)
+	}
+	return nil
+}
+
+func (t *deskTest) night() error {
+	was, err := changePref(t.ctx, t.env, "night", defNight, nil)
+	if err != nil {
+		return err
+	}
+	defer changePref(t.ctx, t.env, "night", defNight, func(p *nightPref) error { *p = was; return nil })
+	if _, err := changePref(t.ctx, t.env, "night", defNight, func(p *nightPref) error { p.Mode, p.Warmth = "on", 70; return nil }); err != nil {
+		return err
+	}
+	_, err = t.until("warmer colors", 5*time.Second, func(s LookState) bool { return s.Warmth == 70 })
+	return err
+}
+
+func (t *deskTest) zoom() error {
+	was, err := changePref(t.ctx, t.env, "zoom", defZoom, nil)
+	if err != nil {
+		return err
+	}
+	defer changePref(t.ctx, t.env, "zoom", defZoom, func(p *zoomPref) error { *p = was; return nil })
+	if err := t.key("opt+super+="); err != nil {
+		return err
+	}
+	if _, err := t.until("zoom", 5*time.Second, func(s LookState) bool { return s.Zoom > max(100, was.Percent) }); err != nil {
+		return err
+	}
+	t.wait(700 * time.Millisecond) // for someone watching
+	if err := t.key("opt+super+-"); err != nil {
+		return err
+	}
+	_, err = t.until("end of the zoom", 5*time.Second, func(s LookState) bool { return s.Zoom <= max(100, was.Percent) })
+	return err
+}
+
+func (t *deskTest) monitor() error {
+	m, name := findMonitor(t.env)
+	if m == nil {
+		t.notes = append(t.notes, "no port for a second monitor")
+		return nil
+	}
+	s, err := t.until("second monitor (is one plugged in?)", 20*time.Second, func(s LookState) bool { return !s.Monitor.Empty() })
+	if err != nil {
+		return err
+	}
+	// Its workspace, with a terminal on it.
+	n := len(s.Terminals)
+	if err := t.key(fmt.Sprintf("super+%d", s.OtherWS%10)); err != nil {
+		return err
+	}
+	t.wait(300 * time.Millisecond)
+	if err := t.key("super+enter"); err != nil {
+		return err
+	}
+	s, err = t.until("terminal on the monitor", 5*time.Second, func(s LookState) bool {
+		for _, x := range s.Terminals {
+			if len(s.Terminals) > n && s.Windows[x.Window].Frame.In(s.Monitor) {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return err
+	}
+	if err := t.look(LookReq{Op: "type", Text: "lsdev\n"}); err != nil {
+		return err
+	}
+	t.wait(2 * time.Second)
+	for _, x := range t.env.Dev.List() {
+		if l, ok := x.Service.(interface{ Devices() []string }); ok && x.Name == name && x.State == dev.Ready {
+			for _, line := range l.Devices() {
+				if strings.HasPrefix(line, "extends the desktop") {
+					t.notes = append(t.notes, line)
+					return nil
+				}
+			}
+			return fmt.Errorf("the port doesn't show the desktop: %s", strings.Join(l.Devices(), "; "))
+		}
+	}
+	return nil
+}
+
+func (t *deskTest) narrator() error {
+	was, err := changePref(t.ctx, t.env, "narrator", defNarrator, nil)
+	if err != nil {
+		return err
+	}
+	defer changePref(t.ctx, t.env, "narrator", defNarrator, func(p *narratorPref) error { *p = was; return nil })
+	if err := t.key("super+f5"); err != nil {
+		return err
+	}
+	for end := time.Now().Add(5 * time.Second); ; t.wait(100 * time.Millisecond) {
+		p, err := changePref(t.ctx, t.env, "narrator", defNarrator, nil)
+		if err != nil {
+			return err
+		}
+		if p.On != was.On {
+			break
+		}
+		if time.Now().After(end) || t.ctx.Err() != nil {
+			return errors.New("Cmd+F5 doesn't change it")
+		}
+	}
+	t.wait(2 * time.Second)
+	t.dk.house.voice.silence()
+	t0 := time.Now()
+	if err := speakText(t.ctx, t.env, "Hello from godeep.", 170); err != nil {
+		return fmt.Errorf("speaking: %w", err)
+	}
+	if d := time.Since(t0); d < 700*time.Millisecond {
+		return fmt.Errorf("three words took only %v", d)
+	}
+	return nil
+}

@@ -71,6 +71,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestDevices", "any", testDevices},
 		{"TestNet", "any", testNet},
 		{"TestDisplay", "any", testDisplay},
+		{"TestDesktop", "any", testDesktop},
 		{"TestSMP", "any", testSMP},
 		{"TestSMPStress", "any", testSMPStress},
 		{"TestRTKit", "mac", testRTKit},

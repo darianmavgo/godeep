@@ -80,7 +80,7 @@ The guest suite (`apps/sh/selftest.go`) runs inside godeep wherever it boots: fr
 
 | Guest test | Runs on |
 |---|---|
-| `TestCores`, `TestHeap`, `TestSpawn`, `TestKill`, `TestPing`, `TestRAM`, `TestDevices`, `TestNet`, `TestDisplay`, `TestSMP`, `TestSQLite` | any |
+| `TestCores`, `TestHeap`, `TestSpawn`, `TestKill`, `TestPing`, `TestRAM`, `TestDevices`, `TestNet`, `TestDisplay`, `TestDesktop` (uses the desktop with keys and the pointer, and leaves pictures named `selftest ...` in `screenshots`), `TestSMP`, `TestSQLite` | any |
 | `TestRTKit` (the SMC's and SSD's coprocessors) | mac |
 
 ## Where each piece is tested now

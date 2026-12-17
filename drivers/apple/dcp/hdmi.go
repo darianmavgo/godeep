@@ -180,6 +180,11 @@ type HDMI struct {
 	ptrRefused bool
 	mirrorLine string
 
+	// The desktop extended onto the monitor (extend.go). Guarded by mu.
+	ext      *extension
+	extended bool
+	turn     chan struct{} // Extend was called
+
 	// Sound (sound.go).
 	av          *epicEndpoint
 	regs        func(uint64) mmio.Regs64
@@ -201,7 +206,7 @@ func HDMIDriver(regs func(base uint64) mmio.Regs64) dev.Driver {
 		if d.DMA == nil {
 			return errors.New("hdmi: no DMA allocator")
 		}
-		h := &HDMI{cfg: c, state: "starting", busy: make(chan struct{}, 1), settled: make(chan struct{}), panels: make(chan *screen),
+		h := &HDMI{cfg: c, state: "starting", busy: make(chan struct{}, 1), settled: make(chan struct{}), panels: make(chan *screen), turn: make(chan struct{}, 1),
 			regs: regs, lookup: d.Lookup, sounding: make(chan struct{}, 1)}
 
 		// Power: the port and the converter (SMC), then the PHY.
@@ -329,6 +334,13 @@ func (h *HDMI) watch(ctx context.Context) error {
 	unfollow := func() {}
 	defer func() { unfollow() }()
 	for {
+		h.mu.Lock()
+		extended := h.extended && h.ext != nil
+		var drawn <-chan struct{}
+		if extended {
+			drawn = h.ext.wake
+		}
+		h.mu.Unlock()
 		if on := h.hpd(); on != last {
 			last, since = on, time.Now()
 		} else if time.Since(since) >= hpdSettle {
@@ -362,6 +374,10 @@ func (h *HDMI) watch(ctx context.Context) error {
 			h.panel = s
 			h.mu.Unlock()
 		case <-h.frames:
+			h.stale = h.stale || !extended
+		case <-drawn:
+			h.stale = true
+		case <-h.turn:
 			h.stale = true
 		case <-ctx.Done():
 			return ctx.Err()
@@ -413,7 +429,7 @@ func (h *HDMI) refresh(ctx context.Context) {
 	m := h.mode
 	h.mu.Unlock()
 	h.stale = false
-	err := h.mirror(ctx, m)
+	err := h.show(ctx, m)
 	switch {
 	case err == nil:
 		h.misses = 0
@@ -424,7 +440,7 @@ func (h *HDMI) refresh(ctx context.Context) {
 		h.logf("hdmi: %v", err)
 	default:
 		h.misses = 0
-		h.set("mirroring the built-in panel failed", err)
+		h.set("showing the desktop failed", err)
 	}
 }
 
@@ -510,13 +526,19 @@ func (h *HDMI) light(ctx context.Context) error {
 	h.mu.Lock()
 	h.mode = m
 	h.mu.Unlock()
-	return h.mirror(ctx, m)
+	h.mu.Lock()
+	if h.ext != nil {
+		h.ext.on = false // nothing is on the monitor yet
+	}
+	h.mu.Unlock()
+	return h.show(ctx, m)
 }
 
-// card draws the test picture into two buffers of the mode's size.
-func (h *HDMI) card(m iomfb.Mode) error {
+// buffers makes the two buffers large enough for the mode; fresh says one
+// was new.
+func (h *HDMI) buffers(m iomfb.Mode) (fresh bool, err error) {
 	if m.Width < 64 || m.Height < 64 || m.Width > 7680 || m.Height > 4320 {
-		return fmt.Errorf("mode %s: implausible size", m)
+		return false, fmt.Errorf("mode %s: implausible size", m)
 	}
 	size := stride(m) * m.Height
 	for i, b := range h.bufs {
@@ -525,12 +547,26 @@ func (h *HDMI) card(m iomfb.Mode) error {
 		}
 		nb, err := h.disp.alloc.Alloc(size, dart.PageSize)
 		if err != nil {
-			return fmt.Errorf("picture of %d MB: %w", size>>20, err)
+			return fresh, fmt.Errorf("picture of %d MB: %w", size>>20, err)
 		}
 		if b != nil {
 			b.Free()
 		}
-		h.bufs[i] = nb
+		h.bufs[i], fresh = nb, true
+	}
+	return fresh, nil
+}
+
+// card draws the test picture into both buffers.
+func (h *HDMI) card(m iomfb.Mode) error {
+	if _, err := h.buffers(m); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	e := h.ext
+	h.mu.Unlock()
+	if e != nil {
+		e.lost()
 	}
 	for i, b := range h.bufs {
 		testCard(b.Bytes, m.Width, m.Height, stride(m))
@@ -662,13 +698,23 @@ func (h *HDMI) selfTest(ctx context.Context) (string, error) {
 	if m.Hz > 0 && (hz > 1.1*m.Hz || hz < 0.4*m.Hz) { // one in two refreshes at worst
 		return "", fmt.Errorf("frames don't follow the display's refresh: %s", note)
 	}
-	if err := h.mirror(ctx, m); err != nil {
+	if err := h.show(ctx, m); err != nil {
 		return "", fmt.Errorf("%w; %s", err, note)
 	}
 	release()
+	h.mu.Lock()
+	extended := h.extended
+	h.mu.Unlock()
+	if extended { // the desktop has it: leave it alone
+		return note + "; the desktop extends onto it", nil
+	}
 	line, err := h.mirrorTest(ctx)
 	if err != nil {
 		return "", fmt.Errorf("%w; %s", err, note)
 	}
-	return note + "; " + line, nil
+	own, err := h.extendTest(ctx)
+	if err != nil {
+		return "", fmt.Errorf("%w; %s; %s", err, note, line)
+	}
+	return note + "; " + line + "; " + own, nil
 }

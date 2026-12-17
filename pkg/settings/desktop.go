@@ -124,8 +124,12 @@ func (s *Store) AddNotification(ctx context.Context, n Notification) (int64, err
 	}
 	var id int64
 	err := s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		if err := run(db, `INSERT INTO notifications (app, title, body, action, created, read) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+		// The id is the time in ms, or one past the newest: never reused, also
+		// after a clear, so a reader can ask what came after the last it saw.
+		if err := run(db, `INSERT INTO notifications (app, title, body, action, created, read, id)
+			VALUES (?, ?, ?, ?, ?, ?, max(?, (SELECT coalesce(max(id), 0) + 1 FROM notifications))) RETURNING id`,
 			func(st *sqlite3.Stmt) {
+				st.BindInt64(7, time.Now().UnixMilli())
 				st.BindText(1, n.App)
 				st.BindText(2, n.Title)
 				st.BindText(3, n.Body)
@@ -135,7 +139,8 @@ func (s *Store) AddNotification(ctx context.Context, n Notification) (int64, err
 			}, func(st *sqlite3.Stmt) { id = st.ColumnInt64(0) }); err != nil {
 			return err
 		}
-		return run(db, `DELETE FROM notifications WHERE id <= ?`, func(st *sqlite3.Stmt) { st.BindInt64(1, id-keepNotifications) }, nil)
+		return run(db, `DELETE FROM notifications WHERE id NOT IN (SELECT id FROM notifications ORDER BY id DESC LIMIT ?)`,
+			func(st *sqlite3.Stmt) { st.BindInt64(1, keepNotifications) }, nil)
 	})
 	return id, err
 }

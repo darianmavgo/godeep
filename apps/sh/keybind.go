@@ -105,6 +105,18 @@ func dispatchKeybindAction(act func(string, int, bool), action string) bool {
 		act("halt", 0, false)
 	case "new_terminal", "new":
 		act("new", 0, false)
+	case "search", "files", "narrator", "mission":
+		act(action, 0, false)
+	case "screenshot":
+		act("shot", 0, false)
+	case "screenshot_region":
+		act("shot", 2, false)
+	case "screenshot_menu":
+		act("shot_menu", 0, false)
+	case "zoom_in":
+		act("zoom", 1, false)
+	case "zoom_out":
+		act("zoom", -1, false)
 	case "float":
 		act("float", 0, false)
 	case "fullscreen":

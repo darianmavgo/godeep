@@ -171,3 +171,11 @@ func (m *Manager) modalKey(e input.Event) bool {
 	}
 	return false
 }
+
+// AskClose asks the window's owner to close it, as its close button does.
+func (w *Window) AskClose() {
+	select {
+	case w.closeReq <- struct{}{}:
+	default: // asked already
+	}
+}

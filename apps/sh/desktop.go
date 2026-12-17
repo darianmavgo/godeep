@@ -150,6 +150,9 @@ type desktop struct {
 	assets deskAssets                // its wallpaper and terminal font, from godeep.db
 	kb     atomic.Pointer[keybind.Profile]
 	kbTok  settings.ChangeToken
+	house  *housekeeper // notifications, night color, second monitor (deskhouse.go)
+
+	menuTitle string // the open menu's; the main loop's
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
@@ -389,10 +392,18 @@ var omarchyCheatSheet = []string{
 	"  Cmd+C / Cmd+V           Copy / Paste host clipboard",
 	"  Ctrl+Cmd+Arrows/C/F     macOS tile left/right/top/center",
 	"",
+	"  Shift+Cmd+3             Screenshot of the whole screen",
+	"  Shift+Cmd+4             Screenshot of a part (Space: a window)",
+	"  Shift+Cmd+5             Screenshot menu",
+	"  Opt+Cmd+= / Opt+Cmd+-   Zoom the screen in / out",
+	"  Cmd+F5                  Narrator (Ctrl silences it)",
+	"  Cmd+E                   Files: Return renames, Cmd+O opens, Space looks,",
+	"                          Cmd+Delete trashes, Shift+Cmd+N new folder",
+	"",
 	"Function row (Fn held: the F-key, and arrows are home/end/page):",
 	"  F1 / F2                 Brightness down / up",
-	"  F3                      Windows on this desktop",
-	"  F4                      System panel",
+	"  F3 / Ctrl+Up            Mission Control: every window, live",
+	"  F4 / Cmd+Space          Search apps and files, or do a sum",
 	"  F5                      Dictation (the microphone is not ported)",
 	"  F6                      Quiet",
 	"  F7 / F8 / F9            Previous / play-pause / next",
@@ -400,7 +411,8 @@ var omarchyCheatSheet = []string{
 	"",
 	"GoDeep Shortcuts (added):",
 	"  Super+1..0              Switch workspace 1..10",
-	"  Super+Shift+1..0        Move window to workspace (+follow)",
+	"  Super+Ctrl+1..0         Move window to workspace (+follow; also",
+	"                          Super+Shift+1 2 6 7 8 9 0)",
 	"  Super+Shift+Alt+1..0    Move window to workspace (no follow)",
 	"  Super+Arrows            Move focus left/right/up/down",
 	"  Super+Shift+Arrows      Swap window left/right/up/down",
@@ -410,7 +422,7 @@ var omarchyCheatSheet = []string{
 	"  Super+G                 Toggle gaps",
 	"  Super+F / Super+Alt+F   Fullscreen / Workspace max",
 	"  Super+= / Super+-       Grow / Shrink the focused split",
-	"  Super+` / Super+Space   System Panel with menu",
+	"  Super+` / Super alone   System Panel with menu",
 	"  Super+A                 Claude (AI chat in a terminal)",
 	"  Super+Shift+A           Grok",
 	"  Super+Alt+A             Antigravity (Gemini)",
@@ -501,6 +513,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	dk.refreshKeybindings(ctx)
 	actions := make(chan desktopAction, 32)
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
+	dk.house = newHousekeeper(dk, tray)
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
 	var quitting atomic.Bool
 	// infoUp: the menu or the cheat sheet is up; the first key that isn't
@@ -517,9 +530,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		}
 	}
 	dk.m = wm.NewWith(d, wm.Options{Theme: theme,
-		Now: func() time.Time {
-			// Display local time (EST = UTC-5) in the top bar.
-			return wallNow(env)().In(time.FixedZone("EST", -5*3600))
+		Now: func() time.Time { return deskNow(env) },
+		ToastClick: func(id int64, open bool) {
+			select {
+			case dk.house.clicks <- toastClick{id, open}:
+			default:
+			}
 		},
 		Keys: func(e input.Event) bool {
 			if quitting.Load() {
@@ -541,7 +557,10 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					superTap = false
 					act("menu", 0, false)
 				}
-				return gui // Command is the desktop's; the others reach the window
+				if e.Kind == input.KeyDown && e.Code&3 == 0 { // Ctrl silences the narrator
+					dk.house.voice.silence()
+				}
+				return false // apps see what is held (Cmd+click)
 			}
 			if e.Kind == input.KeyDown {
 				superTap = false
@@ -556,6 +575,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						return true
 					}
 				}
+			}
+			if take, pass := dk.featureKey(e, act); take {
+				return !pass
 			}
 			// Escape without modifiers dismisses an open overlay if one is shown.
 			if e.Code == 0x29 && e.Mods == 0 {
@@ -708,7 +730,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				// --- Omarchy shortcuts (non-conflicting) ---
 				case 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27: // Super+1..9, 0
 					ws := int(e.Code-0x1e) + 1
-					if shift {
+					if shift || ctrl {
 						act("move_ws", ws, !alt)
 					} else {
 						act("ws", ws, false)
@@ -735,8 +757,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					act("help", 0, false)
 				case 0x04: // Super+A: Claude; Super+Shift+A: Grok; Super+Alt+A: Antigravity (Omarchy's AI keys)
 					act("ai", aiHotkeyArg(alt, shift), false)
-				case 0x2c: // Super+Space / Super+Alt+Space: Omarchy menu
-					act("menu", 0, false)
+				case 0x2c: // Cmd+Space: search (Spotlight); Super+Alt+Space: the menu
+					if alt {
+						act("menu", 0, false)
+					} else {
+						act("search", 0, false)
+					}
+				case 0x08: // Super+E: Files (Windows's Explorer key)
+					act("files", 0, false)
 				case 0x29: // Opt+Cmd+Esc: force quit UI; Super+Escape: toggle Mavgo menu
 					if alt {
 						act("quit", 0, false)
@@ -822,6 +850,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		p.Go(func(context.Context) { dk.route(ctx, keys) })
 	}
 	p.Go(func(context.Context) { dk.serveLook(ctx) })
+	dk.startHouse(ctx)
 	for range n {
 		dk.open(ctx)
 	}
@@ -841,7 +870,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				quitting.Store(false)
 				if overlayKind != "" {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 				}
 				if all := ai.AllProviders(); a.arg >= 0 && a.arg < len(all) {
 					dk.openApp(ctx, 0, string(all[a.arg]))
@@ -849,6 +878,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "close":
 				if t := dk.focused(ctx); t != nil {
 					t.sh.Kill()
+				} else if w := dk.m.Focused(ctx); w != nil {
+					w.AskClose()
 				}
 			case "close_all":
 				dk.mu.Lock()
@@ -863,7 +894,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "quit_ask":
 				overlayKind = "quit"
 				quitting.Store(true)
-				_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+				_ = dk.overlay(ctx, "Quit", quitLines(dk.env))
 			case "quit":
 				return nil
 			case "halt", "reboot":
@@ -871,7 +902,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					return nil
 				}
 				if err := dk.power(ctx, a.kind); err != nil {
-					_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+					_ = dk.overlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
 				}
 			case "cycle":
 				_ = dk.m.CycleFocus(ctx, a.arg)
@@ -921,33 +952,46 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				quitting.Store(false)
 				if overlayKind == "help" {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 				} else {
 					overlayKind = "help"
-					_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
+					_ = dk.overlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
 				}
 			case "menu":
 				quitting.Store(false)
 				if overlayKind == "menu" {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 				} else {
 					overlayKind = "menu"
-					_ = dk.m.SetOverlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
+					_ = dk.overlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
 				}
-			case "mission":
+			case "mission": // Mission Control
 				quitting.Store(false)
-				if overlayKind == "mission" {
-					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
-				} else {
-					overlayKind = "mission"
-					_ = dk.m.SetOverlay(ctx, "Windows", missionLines(dk.m.Mission(ctx)))
-				}
+				overlayKind = ""
+				_ = dk.clearOverlay(ctx)
+				_ = dk.m.ToggleOverview(ctx)
+			case "search":
+				quitting.Store(false)
+				overlayKind = ""
+				_ = dk.clearOverlay(ctx)
+				dk.openSearch(ctx)
+			case "files":
+				dk.openFiles(ctx, "/Volumes/GODEEPDATA")
+			case "shot":
+				dk.shoot(ctx, shotMenu[a.arg].kind)
+			case "shot_menu":
+				quitting.Store(false)
+				overlayKind = "shot"
+				_ = dk.overlay(ctx, "Screenshot", shotMenuLines())
+			case "zoom":
+				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
+			case "narrator":
+				dk.narratorKey(ctx)
 			case "dictation":
 				quitting.Store(false)
 				overlayKind = "dictation"
-				_ = dk.m.SetOverlay(ctx, "Dictation", []string{
+				_ = dk.overlay(ctx, "Dictation", []string{
 					"F5 is the microphone key.",
 					"The microphone array has no driver yet, so this key does not hear you.",
 				})
@@ -963,35 +1007,42 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				quitting.Store(false)
 				if overlayKind != "" {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 				}
 			case "pill":
 				quitting.Store(false)
-				lines := tray.get().Detail[a.name]
-				if lines == nil {
+				if overlayKind == "pill:"+a.name { // a second click closes it
+					overlayKind = ""
+					_ = dk.clearOverlay(ctx)
+					break
+				}
+				lines, ok := dk.pillLines(tray, a.name)
+				if !ok {
 					lines = []string{"no details"}
 				}
 				overlayKind = "pill:" + a.name
-				_ = dk.m.SetOverlay(ctx, pillTitle(a.name), lines)
+				_ = dk.overlay(ctx, pillTitle(a.name), lines)
+				if a.name == pillNotes || a.name == wm.PillClock {
+					dk.notesSeen(ctx)
+				}
 			case "tray":
 				id, ok := strings.CutPrefix(overlayKind, "pill:")
 				if !ok {
 					break
 				}
-				st := tray.get()
-				lines, ok := st.Detail[id]
+				lines, ok := dk.pillLines(tray, id)
 				if !ok {
 					overlayKind = ""
-					_ = dk.m.ClearOverlay(ctx)
+					_ = dk.clearOverlay(ctx)
 					break
 				}
-				_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
+				_ = dk.overlay(ctx, pillTitle(id), lines)
 			case "overlay_click":
 				if a.arg < 0 {
 					quitting.Store(false)
 					if overlayKind != "" {
 						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
+						_ = dk.clearOverlay(ctx)
 					}
 					break
 				}
@@ -1001,18 +1052,18 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						switch a.arg {
 						case 0:
 							if err := dk.power(ctx, "halt"); err != nil {
-								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+								_ = dk.overlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
 							}
 						case 1:
 							if err := dk.power(ctx, "reboot"); err != nil {
-								_ = dk.m.SetOverlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
+								_ = dk.overlay(ctx, "Quit", append(quitLines(dk.env), "", "  "+err.Error()))
 							}
 						case 2:
 							return nil
 						case 3:
 							quitting.Store(false)
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 						}
 					} else {
 						switch a.arg {
@@ -1021,7 +1072,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						case 1:
 							quitting.Store(false)
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 						}
 					}
 				case "menu":
@@ -1031,37 +1082,41 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						switch {
 						case menuApp(line) != nil:
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 							menuApp(line).open(ctx, dk)
 						case strings.Contains(line, "\tAI: "):
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 							_, name, _ := strings.Cut(line, "\tAI: ")
 							if p, err := ai.ParseProvider(name); err == nil {
 								dk.openApp(ctx, 0, string(p))
 							}
 						case strings.Contains(line, "keybindings cheat sheet"):
 							overlayKind = "help"
-							_ = dk.m.SetOverlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
+							_ = dk.overlay(ctx, dk.cheatSheetTitle(), dk.cheatSheetLines())
 						case strings.Contains(line, "Quit Desktop"):
 							return nil
 						case strings.Contains(line, "Restart...") || strings.Contains(line, "Shut Down..."):
 							overlayKind = "quit"
 							quitting.Store(true)
-							_ = dk.m.SetOverlay(ctx, "Quit", quitLines(dk.env))
+							_ = dk.overlay(ctx, "Quit", quitLines(dk.env))
 						}
 					}
 				default:
 					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok {
-						lines := tray.get().Detail[id]
-						if a.arg >= 0 && a.arg < len(lines) && dk.trayClick(ctx, id, lines[a.arg]) {
+						lines, _ := dk.pillLines(tray, id)
+						if a.arg >= 0 && a.arg < len(lines) && (dk.noteClick(ctx, lines, a.arg) || dk.trayClick(ctx, id, lines[a.arg])) {
 							overlayKind = ""
-							_ = dk.m.ClearOverlay(ctx)
+							_ = dk.clearOverlay(ctx)
 						}
-					} else if overlayKind == "mission" && a.arg >= 0 {
-						_ = dk.m.FocusMission(ctx, a.arg)
+					} else if overlayKind == "shot" && a.arg < len(shotMenu) {
 						overlayKind = ""
-						_ = dk.m.ClearOverlay(ctx)
+						_ = dk.clearOverlay(ctx)
+						if kind := shotMenu[a.arg].kind; kind == "show" {
+							dk.openShots(ctx, "")
+						} else {
+							dk.shoot(ctx, kind)
+						}
 					}
 				}
 			case "paste":
@@ -1103,7 +1158,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		case err := <-ran:
 			return err
 		}
-		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "mission" || overlayKind == "dictation" || strings.HasPrefix(overlayKind, "pill:"))
+		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "shot" || overlayKind == "dictation" || strings.HasPrefix(overlayKind, "pill:"))
 	}
 }
 
@@ -1188,17 +1243,6 @@ func (dk *desktop) focused(ctx context.Context) *terminal {
 	return dk.terms[w]
 }
 
-func missionLines(wins []wm.MissionWin) []string {
-	if len(wins) == 0 {
-		return []string{"No windows"}
-	}
-	lines := make([]string, len(wins))
-	for i, w := range wins {
-		lines[i] = fmt.Sprintf("%s\tworkspace %d", w.Title, w.WS)
-	}
-	return lines
-}
-
 // barAfterSession redraws the bar after quiet, transport, mute, or volume.
 // A pill menu that a click already opened is refreshed. The key does not
 // open one, and it leaves the window list and the system panel alone.
@@ -1214,12 +1258,12 @@ func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState
 	default:
 		return overlayKind
 	}
-	lines, ok := tray.get().Detail[id]
+	lines, ok := dk.pillLines(tray, id)
 	if !ok {
-		_ = dk.m.ClearOverlay(ctx)
+		_ = dk.clearOverlay(ctx)
 		return ""
 	}
-	_ = dk.m.SetOverlay(ctx, pillTitle(id), lines)
+	_ = dk.overlay(ctx, pillTitle(id), lines)
 	return overlayKind
 }
 
@@ -1294,6 +1338,8 @@ func inTerminal(cmd string) func(context.Context, *desktop) {
 // Gio apps get a window of their own; the others run in a terminal.
 var menuApps = []deskApp{
 	{"Super+Return", "Terminal: a shell (sh)", func(ctx context.Context, dk *desktop) { dk.open(ctx) }},
+	{"Files", "Files: folders, volumes and the trash (Super+E, files)", func(ctx context.Context, dk *desktop) { dk.openFiles(ctx, "/Volumes/GODEEPDATA") }},
+	{"Screenshots", "Screenshots: the pictures taken (Shift+Cmd+3, screenshot)", func(ctx context.Context, dk *desktop) { dk.openShots(ctx, "") }},
 	{"Doc", "Documents: the latest one, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
 	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit /ram/scratch.txt")},
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
@@ -1631,6 +1677,19 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				return
 			}
 			back, lastCY = 0, -1
+			continue
+		case d := <-win.Drops(): // files as words of a command, text as it is
+			text := d.Text
+			if text == "" {
+				text = quoteAllPaths(d.Paths)
+			}
+			for _, b := range []byte(strings.ReplaceAll(text, "\n", "\r")) {
+				select {
+				case dt.in <- b:
+				case <-ctx.Done():
+					return
+				}
+			}
 			continue
 		case e := <-win.Events():
 			switch e.Kind {

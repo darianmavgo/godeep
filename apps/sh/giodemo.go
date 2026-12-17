@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"time"
 
@@ -87,6 +88,13 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 // the app's, not a close key: closing is the window's [x] or the app's
 // own close.
 func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close func()) GioApp) error {
+	return dk.openGioSized(name, image.Point{}, mk)
+}
+
+// openGioSized opens app floating above the tiles at size (in dp; zero: a
+// tile like any other). An app with a Window method is given its window
+// (to start drags), one with Drop what is dropped on it.
+func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *material.Theme, close func()) GioApp) error {
 	ctx := dk.ctx
 	if ctx == nil {
 		return errors.New("no desktop")
@@ -96,18 +104,34 @@ func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close fun
 		defer cancel() // closes the window
 		st := dk.style.Load()
 		sz := dk.m.Size()
-		win, err := dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		var win *wm.Window
+		var err error
+		if size == (image.Point{}) {
+			win, err = dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		} else {
+			win, err = dk.m.NewFloating(ctx, name, min(size.X*st.scale, sz.X*9/10), min(size.Y*st.scale, sz.Y*8/10))
+		}
 		if err != nil {
 			return err
 		}
 		app := mk(gioTheme(st.theme, dk.assets.mono, dk.assets.bold), cancel)
 		defer app.Closed()
+		if a, ok := app.(interface {
+			Window(context.Context, *proc.Proc, *wm.Window)
+		}); ok {
+			a.Window(ctx, p, win)
+		}
+		var drop func(wm.Drop) bool
+		if a, ok := app.(interface{ Drop(wm.Drop) bool }); ok {
+			drop = a.Drop
+		}
 		var wake <-chan struct{}
 		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
 			wake = wk.Wake()
 		}
 		err = gioapp.Run(ctx, win, gioapp.Options{
 			Wake:  wake,
+			Drop:  drop,
 			Scale: float32(st.scale),
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")

@@ -33,6 +33,7 @@ type trayState struct {
 	st         wm.BarStatus
 	prev       []time.Duration
 	prevAt     time.Time
+	unread     int        // notifications not seen yet (deskhouse.go)
 	icons      bool       // the bar's font has Nerd Font icons: labels are icons (iconLabels)
 	btStoreVol vfs.Volume // last GODEEPDATA volume handed to bluetooth.Host.UseStore
 }
@@ -88,6 +89,9 @@ func (s *trayState) sample(env Env) {
 		iconLabels(&st, f)
 	}
 	s.mu.Lock()
+	if s.unread > 0 {
+		st.Pills = withNotes(st.Pills, s.unread)
+	}
 	s.st = st
 	s.mu.Unlock()
 }
@@ -824,6 +828,8 @@ func pillTitle(id string) string {
 		return "Quiet"
 	case wm.PillClock:
 		return "Clock"
+	case pillNotes:
+		return "Notifications"
 	default:
 		return id
 	}

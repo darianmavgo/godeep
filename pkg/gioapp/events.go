@@ -22,6 +22,7 @@ type translator struct {
 	scale   float32 // pixels per dp, for the wheel's step
 	start   time.Time
 	imeSel  key.Range
+	mods    byte // held, as of the last key event
 }
 
 // wheelStepDp is how far one wheel click scrolls, in dp.
@@ -62,6 +63,7 @@ func (t *translator) events(e input.Event) []event.Event {
 		pe.Scroll = f32.Pt(0, -float32(e.DY)*wheelStepDp*max(1, t.scale))
 		return []event.Event{pe}
 	case input.KeyDown, input.KeyUp:
+		t.mods = e.Mods
 		if input.IsModifier(e.Code) {
 			return nil
 		}
@@ -76,22 +78,7 @@ func (t *translator) events(e input.Event) []event.Event {
 		}
 		if e.Kind == input.KeyDown {
 			if s := text(byte(e.Code), e.Mods); s != "" {
-				start, end := t.imeSel.Start, t.imeSel.End
-				if start < 0 {
-					start = 0
-				}
-				if end < 0 {
-					end = 0
-				}
-				if start > end {
-					start, end = end, start
-				}
-				next := start + utf8.RuneCountInString(s)
-				out = append(out,
-					key.EditEvent{Text: s, Range: key.Range{Start: start, End: end}},
-					key.SelectionEvent(key.Range{Start: next, End: next}),
-				)
-				t.imeSel = key.Range{Start: next, End: next}
+				out = append(out, t.typed(s)...)
 			} else if ok && name == key.NameDeleteBackward {
 				if t.imeSel.Start != t.imeSel.End {
 					lo := max(0, min(t.imeSel.Start, t.imeSel.End))
@@ -107,8 +94,23 @@ func (t *translator) events(e input.Event) []event.Event {
 	return nil
 }
 
+// typed is s put in the focused text field, over its selection.
+func (t *translator) typed(s string) []event.Event {
+	if s == "" {
+		return nil
+	}
+	start, end := max(0, t.imeSel.Start), max(0, t.imeSel.End)
+	start, end = min(start, end), max(start, end)
+	next := start + utf8.RuneCountInString(s)
+	t.imeSel = key.Range{Start: next, End: next}
+	return []event.Event{
+		key.EditEvent{Text: s, Range: key.Range{Start: start, End: end}},
+		key.SelectionEvent(t.imeSel),
+	}
+}
+
 func (t *translator) ptr(kind pointer.Kind, e input.Event) pointer.Event {
-	return pointer.Event{Kind: kind, Source: pointer.Mouse, Position: t.pos, Buttons: t.buttons, Time: t.when(e)}
+	return pointer.Event{Kind: kind, Source: pointer.Mouse, Position: t.pos, Buttons: t.buttons, Modifiers: modifiers(t.mods), Time: t.when(e)}
 }
 
 // buttonOf maps input's button numbers (0 left, 1 right, 2 middle).
