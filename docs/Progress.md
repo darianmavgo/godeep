@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-254 capabilities of 109 drivers and subsystems: 132 confirmed native, 10 seen on Parallels.
+254 capabilities of 109 drivers and subsystems: 133 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -200,7 +200,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
 | bit rate control | 2026-12-17 16:07 |  |  | The firmware's own rate control works natively (2026-12-17 17:10): mode 1 at 8 Mbit/s brought 1080p pictures from 44 to 14 KB in 2 s. rate.go (a QP for each picture) doesn't work: the firmware ignores it. Not used by the recorder yet. |
-| cheap P pictures | 2026-12-17 16:07 |  |  | Thrifty (Start 0xffa4 = 0x100), found by TestEncoderWords natively: 60 cleaned camera pictures at quality 60 went from 33.0 Mbit/s, 40.9 dB to 6.9 Mbit/s, 40.6 dB (TestEncoderTune, ffmpeg PSNR). Recorder uses it; its first real recording with it is next. Nobody has watched fast movement with it yet. |
+| cheap P pictures | 2026-12-17 16:07 |  | 2026-12-17 17:20 | Thrifty (Start 0xffa4 = 0x100): the recorder's 5 s 1080p30 film came to 4.3 Mbit/s natively (31 before); on saved camera film 6.9 Mbit/s at 40.6 dB vs 33 at 40.9. TestAVE still matches Linux. Nobody has watched fast movement with it yet. |
 | restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
