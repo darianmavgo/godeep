@@ -199,8 +199,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
-| bit rate control | 2026-12-17 16:07 |  |  | A QP for each picture keeps to Params.BitRate; arithmetic host-tested only, the recorder doesn't use it. Not tested against the encoder; needs TestAVE's line on a picture's own QP. |
-| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 134 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault (measured there 2026-12-17). Needs the missing command word found. |
+| bit rate control | 2026-12-17 16:07 |  |  | Not working: the firmware ignores a picture's own QP (seen under Linux 2026-12-17, 24 pictures), which rate.go relies on. TestAVE tries the firmware's own rate control modes next. |
+| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 134 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault. Word 0xfce0=1 of Start saves 6%. TestAVE now tries 34 changes of Start; not run on the Mac yet. |
 
 ## `drivers/apple/cd321x`
 

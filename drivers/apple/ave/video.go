@@ -24,7 +24,6 @@ type session struct {
 	n      uint32 // pictures sent
 	rate   *rate  // nil: one QP for all
 	qps    [frameSlots]int
-	forced func(n uint32) int // the self test's QPs
 }
 
 func (s *session) nextToken() uint64 {
@@ -42,7 +41,10 @@ type Video struct {
 var ErrBusy = errors.New("ave: another video is being encoded")
 
 // Open starts a video.
-func (e *Encoder) Open(ctx context.Context, in Params) (*Video, error) {
+func (e *Encoder) Open(ctx context.Context, in Params) (*Video, error) { return e.open(ctx, in, nil) }
+
+// open is Open with words of Start changed (the self test's experiments).
+func (e *Encoder) open(ctx context.Context, in Params, words []word) (*Video, error) {
 	p, err := in.resolve()
 	if err != nil {
 		return nil, err
@@ -74,6 +76,9 @@ func (e *Encoder) Open(ctx context.Context, in Params) (*Video, error) {
 		c := command(l.ipc.Bytes[startAt : startAt+startSize])
 		clear(c)
 		p.start(c, s.b, s.client, s.nextToken())
+		for _, w := range words {
+			c.p32(w.at, w.v)
+		}
 		if err := l.call("start", cmdStart, startAt, startSize, startLimit, startTimeout); err != nil {
 			return e.fail(err)
 		}
@@ -113,9 +118,6 @@ func (s *session) submit(e *Encoder) error {
 	qp := s.p.qp
 	if s.rate != nil {
 		qp = s.rate.next(s.key(s.n))
-	}
-	if s.forced != nil {
-		qp = s.forced(s.n)
 	}
 	s.qps[at] = qp
 	s.p.process(c, s.b, s.client, s.nextToken(), s.n, qp)

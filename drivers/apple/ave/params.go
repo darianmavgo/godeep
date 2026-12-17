@@ -24,7 +24,7 @@ type Params struct {
 	GOP            int // frames from one key frame to the next; 1: key frames only
 	Quality        int // 1 to 100; every frame gets the same QP, or with a BitRate none a better one
 	Profile        Profile
-	BitRate        int // bits a second to keep to by raising the QP; 0: whatever Quality takes
+	BitRate        int // bits a second to keep to by raising the QP; 0: whatever Quality takes. Doesn't work: the firmware ignores a picture's own QP
 }
 
 const (

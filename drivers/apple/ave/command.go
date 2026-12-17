@@ -270,7 +270,8 @@ func (p *params) start(c command, b *buffers, client uint32, token uint64) {
 }
 
 // process fills in Process for picture n of the session, in slot n modulo
-// the slots. A qp other than the session's is untried (TestAVE tries it).
+// the slots. The firmware ignores a qp other than the session's
+// (seen under Linux, 2026-12-17).
 func (p *params) process(c command, b *buffers, client uint32, token uint64, n uint32, qp int) {
 	at := int(n % frameSlots)
 	s := &b.slots[at]
