@@ -240,6 +240,12 @@ func (p *params) start(c command, b *buffers, client uint32, token uint64) {
 	for i := 0; i < 3; i++ {
 		c.p32(0xffb4+4*i, uint32(p.qp))
 	}
+	if p.thrifty {
+		// Grows the cost of P pictures' choices, by its effect a motion or
+		// mode cost (lambda): 0x10 to 0x10000 make them ever cheaper,
+		// 0x100 about right. Linux leaves it 0.
+		c.p32(0xffa4, 0x100)
+	}
 
 	// SPS
 	c.p32(0x105b4, uint32(p.profile))

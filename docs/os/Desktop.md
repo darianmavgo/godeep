@@ -46,7 +46,7 @@ Where there was a choice, it is YouTube's.
 
 - **The file**: MP4 with the index in front and no edit lists, H.264 High with a key picture every half second, BT.709, AAC-LC at 48 kHz, mono, 128 kbit/s. They go to `/Volumes/GODEEPDATA/Movies`. The encoder has constant quality only, so the bit rate follows the picture (YouTube asks for 8 Mbit/s at 1080p30).
 - **Noise**: `pkg/denoise` averages what doesn't move over up to 16 pictures before the encoder sees it, with the film's own noise as the measure of movement. The preview shows the camera as it is.
-- **Bit rate, open**: the encoder spends about 30 Mbit/s on motion vectors whatever the QP. See `drivers/apple/ave` in `docs/mac/NativeMac.md`.
+- **Bit rate**: the recorder encodes `Thrifty` (Start word 0xffa4 = 0x100): about 7 Mbit/s for 1080p30 at QP 28, measured on 2 s of camera film. Without it the encoder spends about 30 Mbit/s on motion vectors whatever the QP. See `drivers/apple/ave` in `docs/mac/NativeMac.md`.
 - **Recording**: 3, 2, 1, then it records. The preview is a mirror, the film isn't. A recording is at most 10 minutes: it is in memory until it is written. Without a working microphone it is kept without sound, and says so.
 - **Sound and picture**: pictures carry the sensor's time, evened out; the sound's blocks tell the time by the one that came the least late. An AAC decoder is one frame behind, so the sound starts one frame in, and a film begins with 21 ms of silence.
 - **The camera is off when nobody uses it**: a second after the last picture its firmware is suspended and its power cut; the next user boots it again.

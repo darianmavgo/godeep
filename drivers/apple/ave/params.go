@@ -25,6 +25,11 @@ type Params struct {
 	Quality        int // 1 to 100; every frame gets the same QP, or with a BitRate none a better one
 	Profile        Profile
 	BitRate        int // bits a second to keep to by raising the QP; 0: whatever Quality takes. Doesn't work: the firmware ignores a picture's own QP
+	// Thrifty makes P pictures cheap. Without it the firmware spends most of
+	// a P picture on random motion vectors, 30 Mbit/s at 1080p whatever the
+	// QP (Linux's driver too). On a camera film at quality 60 it took a fifth
+	// of the bits for 0.3 dB less (2026-12-17, TestEncoderTune).
+	Thrifty bool
 }
 
 const (
@@ -51,6 +56,7 @@ type params struct {
 	profile        Profile
 	levelIDC       int
 	codedCap       int
+	thrifty        bool
 }
 
 // qualityQP is the QP macOS's VideoToolbox uses for quality index/100
@@ -105,7 +111,7 @@ func (in Params) resolve() (params, error) {
 	}
 	p := params{w: in.Width, h: in.Height, cw: in.Width, ch: alignUp(in.Height, 16),
 		fpsNum: uint64(in.FPSNum), fpsDen: uint64(in.FPSDen), gop: in.GOP, refs: refSlots,
-		qp: int(qualityQP[in.Quality]), profile: in.Profile}
+		qp: int(qualityQP[in.Quality]), profile: in.Profile, thrifty: in.Thrifty}
 	if p.gop == 1 {
 		p.refs = 1
 	}

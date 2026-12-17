@@ -35,9 +35,9 @@ const (
 	moviesDir   = "/Volumes/GODEEPDATA/Movies"
 	cameraTitle = "Camera"
 	filmRate    = 30 // the sensor's pictures a second
-	// ave.Params.Quality: QP 28. Of a film whose noise is gone (pkg/denoise)
-	// this encoder makes 33 Mbit/s, and 30 at QP 39: the rest goes into motion
-	// vectors nobody needs (docs/mac/NativeMac.md).
+	// ave.Params.Quality: QP 28. A film whose noise is gone (pkg/denoise),
+	// encoded Thrifty, came to 7 Mbit/s at 40.6 dB (33 Mbit/s without
+	// Thrifty, 0.3 dB better).
 	filmQuality   = 60
 	soundBits     = 128000
 	countdown     = 3
@@ -272,7 +272,7 @@ func (t *take) record(ctx context.Context) (*mp4.Writer, error) {
 			clean.Run = func(n int, f func(int)) { gpu.ParallelStrips(n, func(_, i int) { f(i) }) }
 			var err error
 			if video, err = enc.Open(ctx, ave.Params{Width: fr.Width &^ 63, Height: fr.Height, FPSNum: filmRate, FPSDen: 1,
-				GOP: filmRate / 2, Quality: filmQuality, Profile: ave.High}); err != nil {
+				GOP: filmRate / 2, Quality: filmQuality, Profile: ave.High, Thrifty: true}); err != nil {
 				return fail(err)
 			}
 		case phase == takeRecords && pressed:
