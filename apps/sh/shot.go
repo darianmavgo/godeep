@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"godeep/apps/deskmode"
 	"godeep/kernel/ipc"
 	"godeep/kernel/proc"
 	"godeep/kernel/style"
@@ -145,17 +146,21 @@ func (dk *desktop) takeShot(ctx context.Context, kind string) error {
 }
 
 // shotMenu is Shift+Cmd+5.
-var shotMenu = []struct{ line, kind string }{
-	{"Capture the whole screen\tShift+Cmd+3", "screen"},
-	{"Capture a window", "window"},
-	{"Capture a part of the screen\tShift+Cmd+4", "region"},
-	{"Show the screenshots", "show"},
+var shotMenu = []struct{ line, kind, action string }{
+	{"Capture the whole screen", "screen", "screenshot"},
+	{"Capture a window", "window", ""},
+	{"Capture a part of the screen", "region", "screenshot_region"},
+	{"Show the screenshots", "show", ""},
 }
 
-func shotMenuLines() []string {
+func shotMenuLines(m *deskmode.Mode) []string {
 	var out []string
 	for _, l := range shotMenu {
-		out = append(out, l.line)
+		line := l.line
+		if k := m.Shortcut(l.action); k != "" {
+			line += "\t" + k
+		}
+		out = append(out, line)
 	}
 	return out
 }

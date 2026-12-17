@@ -211,7 +211,9 @@ func (dk *desktop) refresh(ctx context.Context) {
 	if name := styleInUse(ctx, st); name != dk.look_.name {
 		if sheet, as, err := desktopStyle(ctx, dk.env, name); err != nil {
 			dk.logf("style %s: %v", name, err)
+			dk.styling.Lock()
 			dk.look_.name = name // said once
+			dk.styling.Unlock()
 		} else {
 			dk.styling.Lock()
 			dk.look_.sheet, dk.look_.assets, dk.look_.name = sheet, as, name

@@ -546,7 +546,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					}
 					return true
 				}
-				if e.Kind == input.KeyDown {
+				if e.Kind == input.KeyDown && !strings.HasPrefix(dk.modeKey(e), "menu:") { // a menu's own key closes it, or opens the other
 					act("menu_close", 0, false) // a shortcut: it closes the menu and does its work
 				}
 			}
@@ -910,7 +910,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "shot_menu":
 				shut()
 				overlayKind = "shot"
-				_ = dk.menu(ctx, "Screenshot", shotMenuLines(), everyLine)
+				_ = dk.menu(ctx, "Screenshot", shotMenuLines(&dk.mode.Load().Mode), everyLine)
 			case "zoom":
 				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
 			case "narrator":
