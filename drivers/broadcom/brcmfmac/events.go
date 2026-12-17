@@ -215,13 +215,20 @@ func (w *Device) joinFailed(ev Event) {
 		return
 	}
 	switch {
-	case w.assocOK && w.joinPass != "":
+	case w.joinPass != "" && (w.assocOK || ev.Type != EventSetSSID && keyReason(ev.Reason)):
 		w.joinFail = "the password was not accepted"
 	case ev.Status == EventStatusNoNetworks:
 		w.joinFail = "no network of that name answered"
 	default:
 		w.joinFail = fmt.Sprintf("the network refused (event %d, status %d, reason %d)", ev.Type, ev.Status, ev.Reason)
 	}
+}
+
+// keyReason says whether an 802.11 reason is what a station with the wrong
+// key is sent away with: 2 (this Mac's router, after 8 s), 14 and 15 (the
+// handshake failed or timed out), 23 (802.1X failed).
+func keyReason(reason uint32) bool {
+	return reason == 2 || reason == 14 || reason == 15 || reason == 23
 }
 
 func (w *Device) dropLink() {

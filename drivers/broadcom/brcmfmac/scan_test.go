@@ -148,6 +148,13 @@ func TestJoinFailures(t *testing.T) {
 	if s := w.Snapshot(); !strings.Contains(s.Failed, "answered") {
 		t.Fatalf("%+v", s)
 	}
+	for pass, want := range map[string]string{"secret12": "password", "": "refused"} {
+		w.noteJoin("home", pass, true)
+		w.applyEvent(Event{Type: EventLink, Reason: 2})
+		if s := w.Snapshot(); !strings.Contains(s.Failed, want) {
+			t.Fatalf("%q: %+v", pass, s)
+		}
+	}
 	w.noteJoin("home", "secret12", true)
 	n := w.linkEvents
 	w.applyEvent(Event{Type: EventSetSSID, Status: EventStatusAbort}) // the join before this one

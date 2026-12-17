@@ -153,6 +153,31 @@ func testWiFi(ctx context.Context, env Env) error {
 	}
 	note("own name servers and back ok")
 
+	// The address the network gave, as a fixed one, and back.
+	lease := s.Config()
+	fixed, err := netPref{Mode: "manual", Address: lease.Addr.String(), Router: lease.Gateway.String(), DNS: []string{"1.1.1.1"}}.setup()
+	if err != nil {
+		return fail("fixed address", err)
+	}
+	if err := s.SetUp(fixed); err != nil {
+		return fail("fixed address", err)
+	}
+	if err := online(ctx, env, note); err != nil {
+		return fail("fixed address", err)
+	}
+	if s.Source() != "manual" {
+		return fail("fixed address", fmt.Errorf("it is from %s", s.Source()))
+	}
+	if err := applyNet(ctx, env); err != nil {
+		return fail("automatic address", err)
+	}
+	if !pollUntil(ctx, func() bool { return strings.HasPrefix(s.Source(), "dhcp") }) {
+		return fail("automatic address", fmt.Errorf("it is from %s", s.Source()))
+	}
+	if err := online(ctx, env, note); err != nil {
+		return fail("automatic address", err)
+	}
+
 	// A wrong password says so, and the right one still works after it.
 	if n.Passphrase != "" {
 		t0 = time.Now()
@@ -161,6 +186,9 @@ func testWiFi(ctx context.Context, env Env) error {
 		err := joinNetwork(ctx, env, bad, false)
 		if err == nil {
 			return fail("wrong password", errors.New("joined"))
+		}
+		if !strings.Contains(err.Error(), "password") {
+			return fail("wrong password", err)
 		}
 		note("wrong password: %q after %v", strings.ReplaceAll(err.Error(), printable(n.SSID), "it"), clipTime(t0))
 		if err := join(); err != nil {
@@ -271,7 +299,7 @@ func testSettings(ctx context.Context, env Env) error {
 	return onDesktop(ctx, env, 130*time.Second, func(t *deskTest) error {
 		return t.steps("settings ", []deskStep{
 			{"battery", t.battery}, {"charge limit", t.chargeLimit}, {"power modes", t.powerModes},
-			{"microphone", t.microphone}, {"text size", t.textSize}, {"panes", t.panes}, {"sleep", t.sleep},
+			{"microphone", t.microphone}, {"text size", t.textSize}, {"scale", t.scale}, {"panes", t.panes}, {"sleep", t.sleep},
 		})
 	})
 }
@@ -473,6 +501,23 @@ func (t *deskTest) textSize() error {
 	}
 	back()
 	return t.eventually("end of the larger text", 4*time.Second, func() bool { return t.dk.style.Load().text == was.text })
+}
+
+func (t *deskTest) scale() error {
+	was := t.dk.style.Load().scale
+	back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Scale = was + 1 })
+	if err != nil {
+		return err
+	}
+	defer back()
+	if err := t.eventually("larger scale", 4*time.Second, func() bool { return t.dk.style.Load().scale == was+1 }); err != nil {
+		return err
+	}
+	if err := t.picture("settings scale large"); err != nil {
+		return err
+	}
+	back()
+	return t.eventually("end of the larger scale", 4*time.Second, func() bool { return t.dk.style.Load().scale == was })
 }
 
 // panes opens every pane with the system's real state and keeps a picture.
