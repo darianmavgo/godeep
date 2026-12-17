@@ -29,6 +29,8 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 
 **Seen on the Mac** (TestDesktop, 2026-12-16 23:40 to 2026-12-17 09:31): the terminal, notifications, search, Files with dragging and trash, the overview, screenshots and both desktop modes, with their pictures looked at. Night color, zoom and the narrator run without an error, but a person has to look and listen. Not tested: the second monitor as a desktop of its own, and dropping on another window.
 
+The microphones' level: 100 % is Linux's default on this Mac, a boost of 35 dB after a 120 Hz high-pass; 400 % is 12 dB more.
+
 In Files: Return renames, Cmd+O or Cmd+Down opens, Cmd+Up goes up, Cmd+[ back, Space looks inside, Shift+Cmd+N makes a folder, Cmd+C and Cmd+V copy files.
 
 Shift+Cmd+3 to 5 used to move a window to workspaces 3 to 5. Ctrl+Cmd+1 to 0 does that now for all ten. The system panel is Cmd alone, or Cmd+`.
@@ -52,7 +54,8 @@ Where there was a choice, it is YouTube's.
 State on the Mac:
 
 - **Works:** playing H.264 at 1080p60 in a window, paced by the sound (TestVideo, 2026-12-16 16:17 and again 2026-12-17 09:31: 239 of 240 pictures shown). The camera's stream, and booting it again after it was off (2026-12-17 09:31).
-- **Fails:** TestRecord. It filmed and wrote 5.0 s (150 pictures), then its tone went to the HDMI port, the first device that can play, which had no monitor. The film's sound, its playback and seeking are therefore unchecked.
+- **Fails:** TestRecord. It filmed and wrote 5.0 s (150 pictures), then its tone went to the HDMI port, the first device that can play, which had no monitor. Its checks of the sound, playback and seeking didn't run.
+- **Recorded by hand** (2026-12-17 09:34, during the self-test): a 5 s film that ffmpeg decodes on the host without an error, H.264 High and AAC, and that played to its end on the Mac. Its sound was nearly silent (average -70 dB): the microphones weren't boosted. They are now, by 35 dB as under Linux (`MicBoost` in `drivers/apple/aop/mic.go`): not tested on the Mac yet, needs a native boot.
 - **Too big:** that film was 80.6 MB, 128 Mbit/s where about 8 were expected, and took 18.7 s to make. Cause not known.
 - **Not seen:** the player's controls.
 

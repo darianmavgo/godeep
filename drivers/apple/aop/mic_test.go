@@ -30,6 +30,61 @@ func TestMicMessages(t *testing.T) {
 	}
 }
 
+// tunedTone is the peak of a tone on a constant part, in its second half,
+// after a tuner that got it in blocks as the DMA gives them.
+func tunedTone(hz, amp float64, gain float32, muted bool) (peak float64) {
+	tu := newTuner()
+	const blocks = 100
+	for b := range blocks {
+		s := make([]float32, 0, micPeriodFrames*MicChannels)
+		for i := range micPeriodFrames {
+			v := float32(0.01 + amp*math.Sin(2*math.Pi*hz*float64(b*micPeriodFrames+i)/MicRate))
+			s = append(s, v, 0, v)
+		}
+		tu.apply(s, gain, muted)
+		for i, v := range s {
+			if i%MicChannels == 1 && v != 0 {
+				return math.NaN() // channels mix
+			}
+			if b >= blocks/2 {
+				peak = max(peak, math.Abs(float64(v)))
+			}
+		}
+	}
+	return peak
+}
+
+func TestTuner(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		hz, amp  float64
+		gain     float32
+		muted    bool
+		min, max float64
+	}{
+		{"speech", 1000, 0.001, 1, false, 0.97 * 0.001 * MicBoost, 1.01 * 0.001 * MicBoost},
+		{"twice the level", 1000, 0.001, 2, false, 0.97 * 0.002 * MicBoost, 1.01 * 0.002 * MicBoost},
+		{"rumble", 12, 0.001, 1, false, 0, 0.02 * 0.001 * MicBoost},
+		{"constant part alone", 1000, 0, 1, false, 0, 1e-4},
+		{"too loud", 1000, 0.2, 1, false, 1, 1},
+		{"level 0", 1000, 0.1, 0, false, 0, 0},
+		{"muted", 1000, 0.1, 1, true, 0, 0},
+	} {
+		if p := tunedTone(c.hz, c.amp, c.gain, c.muted); !(p >= c.min && p <= c.max) {
+			t.Errorf("%s: peak %g, want %g to %g", c.name, p, c.min, c.max)
+		}
+	}
+	tu := newTuner()
+	tu.apply([]float32{float32(math.NaN()), float32(math.Inf(1)), 0}, 1, false)
+	s := []float32{0.001, 0.001, 0.001}
+	tu.apply(s, 1, false)
+	for _, v := range s {
+		if v != v || v == 0 {
+			t.Errorf("after a bad sample: %v", s)
+		}
+	}
+}
+
 func TestLevels(t *testing.T) {
 	var l levels
 	s := make([]float32, 0, 3*480)

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-248 capabilities of 107 drivers and subsystems: 125 confirmed native, 10 seen on Parallels.
+248 capabilities of 107 drivers and subsystems: 128 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -63,7 +63,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Every pane opens on the Mac; Wi-Fi and Bluetooth show its real state. Bug seen in the 09:31 boot's pictures: 1.5 s after opening the other panes still show empty values (volume 0%, no microphone, 1 January 0001), and TestSettings passes anyway. Likely the first reading of the system is slow. Next: show nothing until it is there, and have the test check values. |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
-| camera: record video and sound | 2026-12-17 09:21 |  |  | Records on the Mac, but TestRecord fails (2026-12-17 09:31): 5.0 s, 150 pictures were filmed and written, then the test's tone went to the HDMI port, the first device that can play, which had no monitor. So the sound, the playback and seeking are unchecked. The film was 80.6 MB (128 Mbit/s, about 8 expected) and took 18.7 s to make. Next: send the tone to the speakers, find out why the bit rate is so high. |
+| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | Filmed by hand at 09:34: 5 s of 1080p and sound in an MP4 that decodes without an error and played to its end on the Mac. Its sound was nearly silent (microphones row). TestRecord still fails: its tone goes to the HDMI port, the first device that can play. Films are 128 Mbit/s, about 8 expected. Nobody has reported how the picture looks. |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -167,7 +167,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | accelerometer, gyroscope | 2026-12-15 19:31 | n/a | 2026-12-15 19:45 | TestAOP passed: 50 reports a second each, 9.76 m/s² lying still, 0.007 rad/s. |
 | coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
 | coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a | 2026-12-15 19:40 | Light: with its factory calibration it sent 49 reports, all 0 lux; Linux reads 0 lux on the same Mac minutes later. Its response to light is not checked yet. |
-| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed: 48000 frames in 1 s from three microphones, 0 bad samples, noise about -75 dB. Nobody has listened to a recording yet. |
+| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed on 2026-12-15: 48000 frames in 1 s from three microphones. They were far too quiet: the user reported it, and a film of 2026-12-17 averages -70 dB. Now boosted by 35 dB after a 120 Hz high-pass, as Linux does on this Mac (asahi-audio j316/mic.json); level 0% is silent now, it was full. The same boost on that film gives -35 dB, peaks -14 dB. Host-tested; not tested on the Mac yet, needs a native boot. No beamformer. |
 
 ## `drivers/apple/asc`
 
@@ -680,7 +680,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
-| AAC-LC encoder | 2026-12-17 09:21 |  |  | Ran in TestRecord on the Mac (2026-12-17 09:31), but the test failed before it listened to the sound. On the host ffmpeg decodes it at 34.9 dB, 1.5 ms a frame. Left: a checked recording from the real microphone, short blocks, stereo. |
+| AAC-LC encoder | 2026-12-17 09:21 |  | 2026-12-17 09:31 | The sound of a film recorded on the Mac at 09:34 decodes in ffmpeg without an error, 236 frames; it was nearly silent because of the microphones' level. On the host ffmpeg decodes a test signal at 34.9 dB, 1.5 ms a frame. Left: short blocks, stereo. |
 
 ## `pkg/banquetframe`
 
@@ -742,7 +742,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| MP4 writer, fast start | 2026-12-17 09:21 |  |  | Wrote an 80.6 MB film on the Mac without an error (TestRecord, 2026-12-17 09:31); it was deleted before anything read it back, so not confirmed. On the host ffprobe and ffmpeg read its files with H.264 High and AAC. |
+| MP4 writer, fast start | 2026-12-17 09:21 |  | 2026-12-17 09:31 | A 5 s film recorded by hand on the Mac at 09:34: ffmpeg decodes all of it on the host without an error, 1920x1080 H.264 High with 150 pictures, and AAC. It also played to its end on the Mac. |
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
 
 ## `pkg/panel`

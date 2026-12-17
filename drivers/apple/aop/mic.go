@@ -138,15 +138,25 @@ type Mic struct {
 	frames atomic.Uint64
 	logf   func(string, ...any)
 
-	gain  atomic.Uint32 // math.Float32bits; 0: 1
+	gain  atomic.Uint32 // math.Float32bits; 1 is MicBoost
 	muted atomic.Bool
 
 	mu   sync.Mutex
 	busy bool
 }
 
-// Tune sets the gain (1: as recorded) and the mute for every recording,
-// also the one under way. A muted microphone records silence.
+// MicBoost is what a gain of 1 multiplies the samples by: 35 dB. The
+// microphones are that quiet; unboosted, speech peaks near -50 dB. It is
+// what Linux does on this Mac (asahi-audio's j316/mic.json): 3 before its
+// beamformer, 7.6 twice after it, and a volume that starts at 0.343.
+const MicBoost = 3 * 7.6 * 7.6 * 0.343
+
+// micLowest is where the high-pass of that profile begins, in Hz. Without
+// it the boost would raise rumble and the microphones' constant part too.
+const micLowest = 120
+
+// Tune sets the gain (1: MicBoost) and the mute for every recording, also
+// the one under way. A muted microphone records silence.
 func (m *Mic) Tune(gain float32, muted bool) {
 	m.gain.Store(math.Float32bits(gain))
 	m.muted.Store(muted)
@@ -155,16 +165,34 @@ func (m *Mic) Tune(gain float32, muted bool) {
 // Format is what Record gives.
 func (m *Mic) Format() (channels, rate int) { return MicChannels, MicRate }
 
-// tuned applies Tune to samples.
-func tuned(samples []float32, gain uint32, muted bool) {
+// tuner applies Tune to a recording's samples. It keeps the high-pass's
+// state, so each recording has its own.
+type tuner struct {
+	b0, a1, a2 float64
+	z          [MicChannels][2]float64
+}
+
+// newTuner is a second-order Butterworth high-pass at micLowest.
+func newTuner() *tuner {
+	w := 2 * math.Pi * micLowest / MicRate
+	cos, alpha := math.Cos(w), math.Sin(w)/math.Sqrt2
+	return &tuner{b0: (1 + cos) / 2 / (1 + alpha), a1: -2 * cos / (1 + alpha), a2: (1 - alpha) / (1 + alpha)}
+}
+
+func (t *tuner) apply(samples []float32, gain float32, muted bool) {
+	g := float64(gain) * MicBoost
+	for i, s := range samples {
+		x, z := float64(s), &t.z[i%MicChannels]
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			x = 0 // it would stay in the filter for good
+		}
+		y := t.b0*x + z[0]
+		z[0] = -2*t.b0*x - t.a1*y + z[1]
+		z[1] = t.b0*x - t.a2*y
+		samples[i] = float32(min(max(y*g, -1), 1))
+	}
 	if muted {
 		clear(samples)
-		return
-	}
-	if g := math.Float32frombits(gain); gain != 0 && g != 1 {
-		for i, s := range samples {
-			samples[i] = min(max(s*g, -1), 1)
-		}
 	}
 }
 
@@ -200,6 +228,7 @@ func MicDriver() dev.Driver {
 			return fmt.Errorf("mic: %w", err)
 		}
 		m := &Mic{run: ctx, aop: a, svc: svc, dma: dm, ch: c.Channel, logf: d.Logf}
+		m.Tune(1, false)
 		if err := m.setup(ctx); err != nil {
 			return err
 		}
@@ -247,8 +276,9 @@ func (m *Mic) power(ctx context.Context, state string, x uint32) error {
 // error occurs or ctx ends: frames of MicChannels floats, 10 ms a call. The
 // slice is only valid during the call. One recording runs at a time.
 func (m *Mic) Record(ctx context.Context, f func([]float32) bool) error {
+	t := newTuner()
 	return m.record(ctx, func(s []float32) bool {
-		tuned(s, m.gain.Load(), m.muted.Load())
+		t.apply(s, math.Float32frombits(m.gain.Load()), m.muted.Load())
 		return f(s)
 	})
 }
