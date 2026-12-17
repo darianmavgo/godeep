@@ -13,6 +13,7 @@ import (
 
 	"godeep/apps/deskmode"
 	"godeep/kernel/dev"
+	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
@@ -184,7 +185,7 @@ func (t *deskTest) run() error {
 	return t.steps("", []deskStep{
 		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
 		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
-		{"monitor", t.monitor}, {"narrator", t.narrator}, {"modes", t.modes},
+		{"monitor", t.monitor}, {"displays", t.displays}, {"narrator", t.narrator}, {"modes", t.modes},
 	})
 }
 
@@ -616,6 +617,109 @@ func (t *deskTest) monitor() error {
 		}
 	}
 	return nil
+}
+
+// displays puts the second monitor to the left, turns it and gives it
+// another mode, each through the displays setting as the Displays pane does,
+// and looks at what the desktop makes of it.
+func (t *deskTest) displays() error {
+	m, name := findMonitor(t.env)
+	if m == nil {
+		return nil
+	}
+	s, err := t.until("second monitor", 5*time.Second, func(s LookState) bool { return !s.Monitor.Empty() })
+	if err != nil {
+		return errNotTested
+	}
+	size := s.Monitor.Size()
+	t.notes = append(t.notes, fmt.Sprintf("monitor %dx%d", size.X, size.Y))
+	// onMonitor nudges the pointer off the panel's left edge.
+	onMonitor := func() (bool, error) {
+		if err := t.look(LookReq{Op: "move", X: 2, Y: s.Size.Y / 2}); err != nil {
+			return false, err
+		}
+		for range 4 {
+			t.wait(30 * time.Millisecond)
+			if err := t.look(LookReq{Op: "nudge", X: -40}); err != nil {
+				return false, err
+			}
+		}
+		t.wait(100 * time.Millisecond)
+		s, err := t.dk.lookState(t.ctx)
+		return err == nil && s.Pointer != nil && s.Pointer.In(s.Monitor), err
+	}
+	if on, err := onMonitor(); err != nil || on {
+		return errors.Join(err, errors.New("on the right, the monitor is reached from the panel's left edge"))
+	}
+	back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Side = "left" })
+	if err != nil {
+		return err
+	}
+	defer back()
+	if err := t.eventually("the monitor on the left", 4*time.Second, func() bool { on, _ := onMonitor(); return on }); err != nil {
+		return err
+	}
+	back()
+
+	turned := image.Pt(size.Y, size.X)
+	back, err = choose(t, "displays", defDisplays, func(d *displaysPref) { d.Rotate = 90 })
+	if err != nil {
+		return err
+	}
+	defer back()
+	if _, err := t.until("a turned monitor", 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == turned }); err != nil {
+		return err
+	}
+	if err := t.picture("displays turned"); err != nil {
+		return err
+	}
+	back()
+	if _, err := t.until("the monitor turned back", 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == size }); err != nil {
+		return err
+	}
+
+	ms, ok := m.(gpu.ModeSetter)
+	if !ok {
+		return errors.New("the port has no modes to choose from")
+	}
+	var other gpu.Mode
+	for _, md := range ms.Modes() {
+		if (md.Width != size.X || md.Height != size.Y) && md.Width*md.Height >= 640*480 {
+			other = md
+			break
+		}
+	}
+	if other.Width == 0 {
+		t.notes = append(t.notes, "the monitor has one size only")
+		return nil
+	}
+	back, err = choose(t, "displays", defDisplays, func(d *displaysPref) { d.Pick = other })
+	if err != nil {
+		return err
+	}
+	defer back()
+	want := image.Pt(other.Width, other.Height)
+	if _, err := t.until(fmt.Sprintf("the monitor at %dx%d", want.X, want.Y), 15*time.Second, func(s LookState) bool { return s.Monitor.Size() == want }); err != nil {
+		return err
+	}
+	t.wait(time.Second)
+	if err := t.picture("displays mode"); err != nil {
+		return err
+	}
+	line := ""
+	for _, x := range t.env.Dev.List() {
+		if l, ok := x.Service.(interface{ Devices() []string }); ok && x.Name == name {
+			for _, d := range l.Devices() {
+				if strings.HasPrefix(d, "extends the desktop") {
+					line = d
+				}
+			}
+		}
+	}
+	t.notes = append(t.notes, fmt.Sprintf("left ok; turned %dx%d; mode %v: %s", turned.X, turned.Y, other, line))
+	back()
+	_, err = t.until("the monitor's own mode again", 15*time.Second, func(s LookState) bool { return s.Monitor.Size() == size })
+	return err
 }
 
 func (t *deskTest) narrator() error {

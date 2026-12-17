@@ -35,7 +35,7 @@ const LookPort = "desktop"
 
 // LookReq is a request to the desktop's port.
 type LookReq struct {
-	Op   string // state, png, key, type, click, move, press, release, shot
+	Op   string // state, png, key, type, click, move, nudge (X, Y relative, as a trackpad), press, release, shot
 	Keys []string
 	Text string
 	X, Y int
@@ -241,6 +241,9 @@ func (dk *desktop) look(ctx, cctx context.Context, r LookReq) ([]byte, error) {
 		return buf.Bytes(), nil
 	case "shot": // the screenshot command; a region or window waits for the person
 		dk.shoot(ctx, r.Text)
+		return nil, nil
+	case "nudge":
+		dk.m.Input(input.Event{Kind: input.Motion, DX: int32(r.X), DY: int32(r.Y), Time: time.Now()})
 		return nil, nil
 	case "move", "press", "release": // the pointer, for drags
 		sz := dk.m.Size()
