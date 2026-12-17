@@ -40,11 +40,8 @@ func (t *translator) events(e input.Event) []event.Event {
 	switch e.Kind {
 	case input.Absolute: // window coordinates (wm.Window.Events)
 		t.pos = f32.Pt(float32(e.X), float32(e.Y))
-		kind := pointer.Move
-		if t.buttons != 0 {
-			kind = pointer.Drag
-		}
-		return []event.Event{t.ptr(kind, e)}
+		// A drag too: the router makes Drag events itself, and panics on one.
+		return []event.Event{t.ptr(pointer.Move, e)}
 	case input.Button:
 		b := buttonOf(e.Code)
 		if b == 0 {

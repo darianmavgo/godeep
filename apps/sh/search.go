@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"math"
 	"path"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,7 +63,7 @@ func searchCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		return nil
 	}
-	found, err := st.SearchFiles(ctx, strings.Join(args, " "), 100)
+	found, err := findFiles(ctx, env, st, strings.Join(args, " "), 100)
 	if err != nil {
 		return err
 	}
@@ -83,14 +85,48 @@ const (
 // indexedVolumes are the volumes worth searching: not the kernel's own
 // views of itself.
 func indexedVolumes(ctx context.Context, env Env) []string {
+	var out []string
+	for _, n := range userVolumes(ctx, env) {
+		if v, err := env.FS.Open(ctx, n); err == nil && !vfs.IsSub(v) { // its files are in the whole one
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// findFiles searches the names indexed on the volumes here now; the index
+// also keeps those of disks that are away.
+func findFiles(ctx context.Context, env Env, st *settings.Store, q string, limit int) ([]settings.IndexedFile, error) {
+	all, err := st.SearchFiles(ctx, q, 4*limit)
+	here := indexedVolumes(ctx, env)
+	var out []settings.IndexedFile
+	for _, f := range all {
+		if len(out) < limit && slices.Contains(here, f.Volume) {
+			out = append(out, f)
+		}
+	}
+	return out, err
+}
+
+// userVolumes are the volumes that hold files, each once: a partition
+// mounted by its label also has its device name.
+func userVolumes(ctx context.Context, env Env) []string {
 	if env.FS == nil {
 		return nil
 	}
 	var out []string
-	for _, n := range env.FS.Names(ctx) {
-		if n != "proc" && n != "sys" {
-			out = append(out, n)
+	var seen []vfs.Volume
+	for _, n := range env.FS.Names(ctx) { // mounts first
+		if n == "proc" || n == "sys" {
+			continue
 		}
+		if v, err := env.FS.Open(ctx, n); err == nil && reflect.TypeOf(v).Comparable() {
+			if slices.Contains(seen, v) {
+				continue
+			}
+			seen = append(seen, v)
+		}
+		out = append(out, n)
 	}
 	return out
 }
@@ -348,7 +384,7 @@ func (a *searchApp) find(q string) {
 	if err != nil {
 		return
 	}
-	found, err := st.SearchFiles(a.ctx, q, 40)
+	found, err := findFiles(a.ctx, a.dk.env, st, q, 40)
 	if err != nil {
 		return
 	}

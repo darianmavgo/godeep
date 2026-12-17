@@ -248,10 +248,8 @@ func (a *filesApp) reload() {
 	a.rows = rows
 	a.order()
 	a.side = a.side[:0]
-	for _, v := range a.env.FS.Names(a.ctx) {
-		if v != "proc" && v != "sys" {
-			a.side = append(a.side, vfs.MountPoint(v))
-		}
+	for _, v := range userVolumes(a.ctx, a.env) {
+		a.side = append(a.side, vfs.MountPoint(v))
 	}
 	a.side = append(a.side, inTrash)
 	a.cur = min(a.cur, max(0, len(rows)-1))
@@ -261,7 +259,7 @@ func (a *filesApp) read() ([]fileRow, error) {
 	var rows []fileRow
 	switch a.at {
 	case "/":
-		for _, v := range a.env.FS.Names(a.ctx) {
+		for _, v := range userVolumes(a.ctx, a.env) {
 			rows = append(rows, fileRow{name: v, dir: true})
 		}
 		return rows, nil

@@ -262,3 +262,29 @@ func TestShotsWindow(t *testing.T) {
 		t.Errorf("%d left", len(a.all))
 	}
 }
+
+// TestFilesDragStarts: pressing a file and moving starts a drag once the
+// pointer has gone a few dp, and a click doesn't.
+func TestFilesDragStarts(t *testing.T) {
+	_, env, _, ram := filesEnv(t)
+	put(t, ram, "n/a.txt", "a")
+	a := newFilesApp(env, "/ram/n", nil)(gioTheme(deskTheme(t), nil, nil), func() {}).(*filesApp)
+	d := &appDriver{t: t, app: a, size: image.Pt(860, 520)}
+	d.frame()
+	at := f32.Pt(fSideW+60, fBarH+fHeadH+10)
+	e := pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at, Time: time.Second}
+	d.act(e)
+	e.Kind = pointer.Move
+	e.Position = at.Add(f32.Pt(3, 3))
+	d.act(e)
+	if !a.pressed || !a.sel["a.txt"] {
+		t.Fatalf("after 3 dp: pressed %v, chosen %v", a.pressed, a.sel)
+	}
+	e.Position = at.Add(f32.Pt(20, 20))
+	d.act(e)
+	if a.pressed {
+		t.Error("20 dp don't start a drag")
+	}
+	e.Kind, e.Buttons = pointer.Release, 0
+	d.act(e)
+}

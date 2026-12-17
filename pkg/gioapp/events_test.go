@@ -2,6 +2,7 @@ package gioapp
 
 import (
 	"image"
+	"slices"
 	"testing"
 
 	"gioui.org/f32"
@@ -12,6 +13,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	giouitext "gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
@@ -38,7 +40,7 @@ func TestPointer(t *testing.T) {
 	if p := ev(input.Event{Kind: input.Button, Code: 0, Down: true}); p.Kind != pointer.Press || p.Buttons != pointer.ButtonPrimary || p.Position != f32.Pt(10, 20) {
 		t.Errorf("press %+v", p)
 	}
-	if p := ev(input.Event{Kind: input.Absolute, X: 30, Y: 20}); p.Kind != pointer.Drag {
+	if p := ev(input.Event{Kind: input.Absolute, X: 30, Y: 20}); p.Kind != pointer.Move || p.Buttons != pointer.ButtonPrimary {
 		t.Errorf("drag %+v", p)
 	}
 	if p := ev(input.Event{Kind: input.Button, Code: 0}); p.Kind != pointer.Release || p.Buttons != 0 {
@@ -212,5 +214,42 @@ func TestEditorClipboardCopyPaste(t *testing.T) {
 	draw() // process queued transfer.DataEvent
 	if got := ed.Text(); got != "hihi" {
 		t.Fatalf("editor text after Cmd+V = %q, want %q", got, "hihi")
+	}
+}
+
+// TestDragReachesRouter: a press, a move and a release go through Gio's own
+// router, which panics on an event it would have made itself.
+func TestDragReachesRouter(t *testing.T) {
+	var (
+		r   giouiinput.Router
+		ops op.Ops
+		tag bool
+		got []pointer.Kind
+	)
+	tr := translator{scale: 1}
+	frame := func() {
+		ops.Reset()
+		for {
+			e, ok := r.Source().Event(pointer.Filter{Target: &tag, Kinds: pointer.Press | pointer.Drag | pointer.Release})
+			if !ok {
+				break
+			}
+			if p, ok := e.(pointer.Event); ok {
+				got = append(got, p.Kind)
+			}
+		}
+		c := clip.Rect{Max: image.Pt(100, 100)}.Push(&ops)
+		event.Op(&ops, &tag)
+		c.Pop()
+		r.Frame(&ops)
+	}
+	frame()
+	for _, e := range []input.Event{{Kind: input.Absolute, X: 5, Y: 5}, {Kind: input.Button, Down: true},
+		{Kind: input.Absolute, X: 30, Y: 30}, {Kind: input.Button}} {
+		r.Queue(tr.events(e)...)
+		frame()
+	}
+	if want := []pointer.Kind{pointer.Press, pointer.Drag, pointer.Release}; !slices.Equal(got[max(0, len(got)-3):], want) {
+		t.Errorf("the app saw %v, want %v", got, want)
 	}
 }

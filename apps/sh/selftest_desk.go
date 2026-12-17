@@ -306,6 +306,10 @@ func (t *deskTest) files() (err error) {
 		return err
 	}
 	defer func() { // Cmd+W closes a Gio window
+		if s, e := t.dk.lookState(t.ctx); e != nil || window(s, filesTitle) == nil {
+			err = errors.Join(err, e, errors.New("the Files window is gone"))
+			return
+		}
 		err = errors.Join(err, t.key("super+w"))
 		_, e := t.until("end of Files", 3*time.Second, func(s LookState) bool { return window(s, filesTitle) == nil })
 		err = errors.Join(err, e)
@@ -330,7 +334,7 @@ func (t *deskTest) files() (err error) {
 		return err
 	}
 	if err := gone("dragging", "a move me.txt"); err != nil {
-		return err
+		return errors.Join(err, t.picture("files drag"))
 	}
 	if !there("folder/a move me.txt") {
 		return errors.New("dragging lost the file")
@@ -469,6 +473,10 @@ func (t *deskTest) monitor() error {
 	m, name := findMonitor(t.env)
 	if m == nil {
 		t.notes = append(t.notes, "no port for a second monitor")
+		return nil
+	}
+	if l, ok := m.(interface{ Devices() []string }); ok && strings.Contains(strings.Join(l.Devices(), "\n"), "no display plugged in") {
+		t.notes = append(t.notes, "NOT TESTED: no second monitor is plugged in")
 		return nil
 	}
 	s, err := t.until("second monitor (is one plugged in?)", 20*time.Second, func(s LookState) bool { return !s.Monitor.Empty() })

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"strings"
 	"time"
 
 	"gioui.org/font/gofont"
@@ -99,7 +100,7 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 	if ctx == nil {
 		return errors.New("no desktop")
 	}
-	dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
+	child := dk.env.Table.Spawn(ctx, dk.parent.PID, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel() // closes the window
 		st := dk.style.Load()
@@ -147,6 +148,17 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		}
 		return err
 	}})
+	dk.parent.Go(func(context.Context) { // an app that dies says so
+		err := child.Wait(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		if dk.env.Log != nil {
+			fmt.Fprintf(recorder{dk.env.Log}, "desktop: %s stopped: %v\n", name, err)
+		}
+		why, _, _ := strings.Cut(err.Error(), "\n")
+		_ = notify(ctx, dk.env, name, name+" stopped", why, "")
+	})
 	return nil
 }
 

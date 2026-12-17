@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"slices"
 	"testing"
 	"time"
 
@@ -238,5 +239,19 @@ func TestPrinted(t *testing.T) {
 	}
 	if got := printed(before, before); got != "" {
 		t.Errorf("%q", got)
+	}
+}
+
+// TestUserVolumes: a partition mounted by its label is listed once, and a
+// directory shown as a volume isn't indexed twice.
+func TestUserVolumes(t *testing.T) {
+	ctx, env, data, _ := filesEnv(t)
+	env.FS.Mount("nvme0p5", data)
+	env.FS.Mount("Papers", vfs.SubVolume(data, "Documents", "Papers"))
+	if got := userVolumes(ctx, env); !slices.Equal(got, []string{"GODEEPDATA", "Papers", "ram"}) {
+		t.Errorf("listed %v", got)
+	}
+	if got := indexedVolumes(ctx, env); !slices.Equal(got, []string{"GODEEPDATA", "ram"}) {
+		t.Errorf("indexed %v", got)
 	}
 }
