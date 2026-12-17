@@ -82,6 +82,8 @@ func testDesktop(ctx context.Context, env Env) error {
 
 const deskTestDir = "selftest-desk"
 
+var errNotTested = errors.New("NOT TESTED: no second monitor is plugged in")
+
 type deskTest struct {
 	ctx   context.Context
 	env   Env
@@ -191,6 +193,10 @@ func (t *deskTest) run() error {
 			err = errors.Join(err, fmt.Errorf("its picture: %w", perr))
 		}
 		_ = t.key("esc") // whatever a failed step left open
+		if errors.Is(err, errNotTested) {
+			t.notes = append(t.notes, s.name+" "+err.Error())
+			continue
+		}
 		if err != nil {
 			all = errors.Join(all, fmt.Errorf("%s: %w", s.name, err))
 			continue
@@ -344,7 +350,14 @@ func (t *deskTest) files() (err error) {
 		if err := t.drag(row(0), s.Windows[term.Window].Content.Min.Add(image.Pt(60, 60))); err != nil {
 			return err
 		}
-		if _, err := t.until("path in the terminal", 5*time.Second, func(s LookState) bool { return t.shows(s, "b trash me.txt") }); err != nil {
+		if _, err := t.until("path in the terminal", 5*time.Second, func(s LookState) bool {
+			for _, x := range s.Terminals { // this one, not an editor that has it open
+				if x.Name == term.Name && strings.Contains(strings.Join(x.Lines, ""), "b trash me.txt") {
+					return len(s.Terminals) == 1
+				}
+			}
+			return false
+		}); err != nil {
 			return err
 		}
 		break
@@ -476,8 +489,7 @@ func (t *deskTest) monitor() error {
 		return nil
 	}
 	if l, ok := m.(interface{ Devices() []string }); ok && strings.Contains(strings.Join(l.Devices(), "\n"), "no display plugged in") {
-		t.notes = append(t.notes, "NOT TESTED: no second monitor is plugged in")
-		return nil
+		return errNotTested
 	}
 	s, err := t.until("second monitor (is one plugged in?)", 20*time.Second, func(s LookState) bool { return !s.Monitor.Empty() })
 	if err != nil {

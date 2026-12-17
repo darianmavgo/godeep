@@ -256,3 +256,20 @@ func TestWrapText(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// TestOverviewNames: the names under the last row stay on the screen.
+func TestOverviewNames(t *testing.T) {
+	m := logic(t, image.Pt(800, 600), image.Point{})
+	for range 2 {
+		m.add("w", 1, 900, 1400, true)
+	}
+	m.layoutOverview()
+	if m.lineH() == 0 {
+		t.Fatal("a line of text has no height")
+	}
+	for _, c := range m.over.cells {
+		if bottom := c.r.Max.Y + 8*m.th.Scale + m.lineH(); bottom > 600 {
+			t.Errorf("window %v: its name ends at %d, below the screen", c.r, bottom)
+		}
+	}
+}

@@ -747,7 +747,7 @@ func (a *filesApp) pointer(gtx layout.Context) {
 			if !a.pressed || d.X*d.X+d.Y*d.Y < 36*a.scale()*a.scale() {
 				continue
 			}
-			a.pressed = false
+			a.pressed, a.lastRow = false, -1 // the next press isn't a double click's second
 			ps := a.chosenPaths()
 			if a.win == nil || len(ps) == 0 || a.at == "/" || a.at == inTrash {
 				continue

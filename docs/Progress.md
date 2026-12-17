@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-217 capabilities of 105 drivers and subsystems: 101 confirmed native, 10 seen on Parallels.
+217 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -53,7 +53,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
-| Files window | 2026-12-16 20:45 |  |  | Boot 29: opens and lists on the Mac, but a drag killed it (Gio router panic, fixed). Each volume is now listed once. Needs another boot |
+| Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
 | desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -66,7 +66,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
-| trash with restore | 2026-12-16 20:45 |  |  | Files stay on their volume, where they came from in godeep.db. Host tests on memfs. Not tested on a real display yet; needs TestDesktop on the Mac |
+| trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: Cmd+Delete on GODEEPDATA and put back where it was |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
 
@@ -210,7 +210,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI monitor as a display of its own | 2026-12-16 20:45 |  |  | Boot 29: no monitor plugged in, so not tested. Needs TestHDMI and TestDesktop with one |
+| HDMI monitor as a display of its own | 2026-12-16 20:45 |  |  | Not tested: no monitor was plugged in for boots 29 and 30. Needs TestHDMI and TestDesktop with one |
 | HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
@@ -599,7 +599,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| drag and drop | 2026-12-16 21:35 |  |  | Boot 29: failed, the app under the drag died (fixed in pkg/gioapp). Needs another boot |
+| drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
@@ -608,7 +608,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar, in the Omarchy pill style. The clock menu is a Monday-first month with today marked. Wi-Fi Leave, Bluetooth and keyboard light are in their menus. Other programs cannot add a tray icon, and nothing posts notifications. Host tests cover the menu lines. Not seen on a native boot or on Parallels. Where macOS, Linux and Windows 11 all have a capability, platform_caps records whether godeep does. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 | window contents drawn without what they cover | 2026-12-16 16:09 |  | 2026-12-16 16:09 | Boot 12: 1.4 ms to draw a 1080p window's frame on the Mac. It used to paint the desktop and the frame's gradient under every window's contents first; big copies use all cores now. Same pixels as before (host test). |
-| window overview (Mission Control) | 2026-12-16 20:45 |  |  | Boot 29: opens and closes with Ctrl+Up, but no window was open, so thumbnails are unseen. Needs another boot |
+| window overview (Mission Control) | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: live windows and workspaces, picture looked at. Names under the last row were cut off; fixed after it, host test only |
 
 ## `linux-app`
 
@@ -679,7 +679,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Gio apps in Go Mono | 2026-12-10 11:55 |  |  | gioTheme (apps/sh/giodemo.go) and gotable's theme set material.Theme.Face = "Go Mono" (verified as gofont's typeface name); a style's own terminal font still wins in gioTheme. Host build and tests pass; not yet seen on a screen. |
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
 | Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Removed 2026-12-10 at the user's request: the boot loads nothing ahead of time (Cmd+D opens the demo). |
-| dragging inside Gio apps | 2026-12-16 23:46 |  |  | Any drag in a Gio app made Gio's router panic and killed the app (found in boot 29). Fixed; a test runs press, move, release through the real router. Fix not booted yet |
+| dragging inside Gio apps | 2026-12-16 23:46 |  | 2026-12-16 23:47 | Boot 30: a drag in Files works. Before, any drag in a Gio app made Gio's router panic and killed the app |
 
 ## `pkg/gooutside`
 

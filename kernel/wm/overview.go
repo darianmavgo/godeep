@@ -124,6 +124,7 @@ func (m *Manager) layoutOverview() {
 	}
 	room := o.area
 	room.Min.Y = y + h + m.lineH() + 24*s
+	room.Max.Y -= m.lineH() // the last row's names
 	for i, r := range gridLayout(sizes, room.Inset(16*s), 28*s+m.lineH()) {
 		o.cells[i].r = r
 	}

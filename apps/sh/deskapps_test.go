@@ -287,4 +287,10 @@ func TestFilesDragStarts(t *testing.T) {
 	}
 	e.Kind, e.Buttons = pointer.Release, 0
 	d.act(e)
+	// A press right after a drag isn't a double click: it opens nothing.
+	e.Kind, e.Buttons, e.Position, e.Time = pointer.Press, pointer.ButtonPrimary, at, e.Time+200*time.Millisecond
+	d.act(e)
+	if !a.pressed {
+		t.Error("a press after a drag counted as a double click")
+	}
 }
