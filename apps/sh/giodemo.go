@@ -23,7 +23,7 @@ import (
 )
 
 // Apps are Gio, the desktop's chrome is GDL (docs/os/GUI.md §9). openGio
-// opens the Gio demo (Cmd+D; desktop -g 1) as a process
+// opens the Gio demo (Gio Demo in the apps; desktop -g 1) as a process
 // of its own, like a terminal: its goroutine owns the window until the
 // window is closed or Esc is pressed in it.
 func (dk *desktop) openGio(ctx context.Context) { dk.openGioAfter(ctx, 0, 0) }
@@ -60,7 +60,7 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		if err != nil {
 			return err
 		}
-		th := gioTheme(st.theme, dk.assets.mono, dk.assets.bold)
+		th := gioTheme(st.theme, st.ttf, st.ttfBold)
 		demo := &gioDemo{th: th, close: cancel}
 		err = gioapp.Run(ctx, win, gioapp.Options{
 			Scale: float32(st.scale), Text: dk.textScale,
@@ -113,7 +113,7 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if err != nil {
 			return err
 		}
-		app := mk(gioTheme(st.theme, dk.assets.mono, dk.assets.bold), cancel)
+		app := mk(gioTheme(st.theme, st.ttf, st.ttfBold), cancel)
 		defer app.Closed()
 		if a, ok := app.(interface {
 			Window(context.Context, *proc.Proc, *wm.Window)

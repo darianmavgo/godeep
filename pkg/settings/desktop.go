@@ -15,7 +15,7 @@ import (
 // narrator, sound) are the namespace desktop.prefs.
 
 // DesktopPrefs holds the desktop's choices, one key each: night, zoom,
-// narrator, sound, displays, search. View: desktop_prefs.
+// narrator, sound, displays, search, mode. View: desktop_prefs.
 const DesktopPrefs = "desktop.prefs"
 
 // desktopSchema is the migration for this file's tables.
@@ -65,6 +65,19 @@ const desktopSchema = `CREATE TABLE IF NOT EXISTS notifications (
 	DROP VIEW IF EXISTS desktop_prefs;
 	CREATE VIEW desktop_prefs AS
 		SELECT key, value, updated, target FROM settings_all WHERE ns = 'desktop.prefs';`
+
+// desktopModesSchema is the view of the namespace desktop.modes.
+const desktopModesSchema = `DROP VIEW IF EXISTS desktop_modes;
+	CREATE VIEW desktop_modes AS
+		SELECT key AS name,
+			json_extract(value, '$.label') AS label,
+			json_extract(value, '$.bar') AS bar,
+			json_extract(value, '$.profile') AS keys,
+			json_extract(value, '$.windows') AS windows,
+			key = coalesce((SELECT json_extract(p.value, '$') FROM settings_all p
+				WHERE p.ns = 'desktop.prefs' AND p.key = 'mode' LIMIT 1), 'macos') AS active,
+			updated, target
+		FROM settings_all WHERE ns = 'desktop.modes';`
 
 // ErrNoRow: the id names nothing.
 var ErrNoRow = errors.New("settings: no such row")

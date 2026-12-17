@@ -16,7 +16,7 @@ import (
 const ActiveKey = "current"
 
 // DefaultProfile is used when no profile has been chosen yet.
-const DefaultProfile = "godeep"
+const DefaultProfile = "macos"
 
 // Target selects where a profile is applied.
 const (
@@ -473,7 +473,7 @@ func buildMatch(r Rule, action, send string) Match {
 func (p Profile) CheatSheetLines() []string {
 	lines := []string{
 		fmt.Sprintf("Profile: %s — %s", p.Name, p.Description),
-		"Switch profiles: keybind <macos|omarchy|godeep>  (keybind ls)",
+		"Switch profiles: keybind <macos|omarchy>  (keybind ls)",
 		"",
 	}
 	for _, r := range p.Bindings {

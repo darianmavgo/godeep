@@ -177,7 +177,7 @@ func TestDBPersistenceAndCLI(t *testing.T) {
 		t.Fatalf("Run ls: %v", err)
 	}
 	out := buf.String()
-	for _, want := range []string{"macos", "omarchy", "godeep"} {
+	for _, want := range []string{"macos", "omarchy"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("ls output missing %q:\n%s", want, out)
 		}
@@ -201,8 +201,8 @@ func TestDBPersistenceAndCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SELECT keybind_profiles: %v", err)
 	}
-	if len(res.Rows) != 3 {
-		t.Fatalf("keybind_profiles rows = %d, want 3", len(res.Rows))
+	if len(res.Rows) != 2 {
+		t.Fatalf("keybind_profiles rows = %d, want 2", len(res.Rows))
 	}
 	res, err = st.Query(ctx, "SELECT profile, apply_target FROM keybind_active", false)
 	if err != nil {

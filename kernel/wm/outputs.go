@@ -135,7 +135,7 @@ func (m *Manager) outRect(ws int) image.Rectangle {
 func (m *Manager) workRect(ws int) image.Rectangle {
 	r := m.outRect(ws)
 	if r.Min.X == 0 {
-		r.Min.Y += m.barHeight()
+		r.Min.Y += m.topInset()
 	}
 	return r
 }

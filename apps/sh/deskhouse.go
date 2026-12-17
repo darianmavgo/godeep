@@ -71,6 +71,7 @@ type housekeeper struct {
 	night   nightPref
 	disp    displaysPref
 	warmth  int
+	warm    atomic.Bool // warmth isn't 0
 	zoom    int
 	saved   soundPref
 	low     int // the battery warning given: 20, 10, or 0
@@ -171,6 +172,7 @@ func (h *housekeeper) look(ctx context.Context) {
 	if w := h.night.warmthAt(deskNow(env)); w != h.warmth {
 		if h.dk.m.SetWarmth(ctx, w) == nil {
 			h.warmth = w
+			h.warm.Store(w > 0)
 		}
 	}
 	h.followMonitor(ctx)

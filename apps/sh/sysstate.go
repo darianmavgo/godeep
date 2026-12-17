@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/apps/deskmode"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/gpu"
@@ -42,6 +43,10 @@ type sysState struct {
 	mics   []string
 	play   playSnap
 	night  nightPref
+	mode   string          // the desktop's
+	organs []deskmode.Mode // the modes there are
+	style  string
+	styles []string
 	zoom   zoomPref
 	talk   narratorPref
 }
@@ -72,12 +77,15 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.keys, s.ptr = inputPrefs(ctx, st)
 		s.clock = readClock(ctx, st)
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
+		s.mode, s.style = deskmode.Current(ctx, st), styleInUse(ctx, st)
+		s.organs, _ = deskmode.List(ctx, st)
 		s.energy = deskPref(ctx, st, "energy", defEnergy)
 		s.mic = deskPref(ctx, st, "mic", defMic)
 		s.night = deskPref(ctx, st, "night", defNight)
 		s.zoom = deskPref(ctx, st, "zoom", defZoom)
 		s.talk = deskPref(ctx, st, "narrator", defNarrator)
 	}
+	s.styles = styleNames(ctx, env)
 	s.now = deskNow(env)
 	s.play = session.snap()
 	s.mics = micNames(env)

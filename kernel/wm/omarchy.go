@@ -2,10 +2,8 @@ package wm
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"image/color"
-	"time"
 
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -83,6 +81,21 @@ func (m *Manager) barHeight() int {
 	return m.th.TopBarH
 }
 
+// topInset is where windows start: under the bar and, with the bar hidden,
+// still under the notch.
+func (m *Manager) topInset() int { return max(m.barHeight(), m.notch().Max.Y) }
+
+// ToggleBar hides the bar or shows it again.
+func (m *Manager) ToggleBar(ctx context.Context) error {
+	return m.do(ctx, func() {
+		m.th.ShowBar = !m.th.ShowBar
+		if m.th.Tiling {
+			m.retile()
+		}
+		m.damage = m.all()
+	})
+}
+
 func (m *Manager) damageBar() {
 	if m.th.ShowBar && m.size.X > 0 {
 		m.damage = m.damage.Union(image.Rect(0, 0, m.size.X, m.th.TopBarH))
@@ -132,6 +145,29 @@ func (m *Manager) switchWorkspace(ws int) {
 	m.damage = m.all()
 }
 
+// StepWorkspace goes to the workspace beside the current one: tiling, the
+// next that has windows, round the end; floating, the next of the ten.
+// dir 0 goes back to the one before.
+func (m *Manager) StepWorkspace(ctx context.Context, dir int) error {
+	return m.do(ctx, func() {
+		if dir == 0 {
+			m.switchWorkspace(m.prevWS)
+			return
+		}
+		if !m.th.Tiling {
+			m.switchWorkspace(m.ws + dir)
+			return
+		}
+		for i := 1; i < 10; i++ {
+			ws := (m.ws-1+dir*i+20)%10 + 1
+			if m.topOn(ws) != nil {
+				m.switchWorkspace(ws)
+				return
+			}
+		}
+	})
+}
+
 // MoveToWorkspace moves win to workspace ws (1..10), optionally following it.
 func (m *Manager) MoveToWorkspace(ctx context.Context, win *Window, ws int, follow bool) error {
 	if win == nil || ws < 1 || ws > 10 {
@@ -166,7 +202,7 @@ func (m *Manager) ToggleFloating(ctx context.Context, win *Window) error {
 		return nil
 	}
 	return m.do(ctx, func() {
-		if win.closed {
+		if win.closed || !m.th.Tiling {
 			return
 		}
 		win.fullscreen = 0
@@ -246,25 +282,32 @@ func (m *Manager) ToggleFullscreen(ctx context.Context, win *Window, mode int) e
 	if win == nil {
 		return nil
 	}
-	return m.do(ctx, func() {
-		if win.closed {
-			return
+	return m.do(ctx, func() { m.toggleFullscreen(win, mode) })
+}
+
+func (m *Manager) toggleFullscreen(win *Window, mode int) {
+	if win.closed {
+		return
+	}
+	if win.fullscreen == mode {
+		win.fullscreen = 0
+		if win.floating { // back to the size it had
+			win.slot = win.unfull
+			win.unfull = image.Rectangle{}
+			win.notifyResize()
 		}
-		if win.fullscreen == mode {
-			win.fullscreen = 0
-			if win.floating {
-				win.slot = image.Rectangle{}
-			}
-		} else {
-			win.fullscreen = mode
+	} else {
+		if win.floating && win.fullscreen == 0 {
+			win.unfull = win.frame()
 		}
-		if m.th.Tiling || win.fullscreen != 0 {
-			m.retile()
-		}
-		m.raise(win)
-		m.setFocus(win)
-		m.damage = m.all()
-	})
+		win.fullscreen = mode
+	}
+	if m.th.Tiling || win.fullscreen != 0 {
+		m.retile()
+	}
+	m.raise(win)
+	m.setFocus(win)
+	m.damage = m.all()
 }
 
 // AdjustSplit changes the focused dwindle split, or the master ratio, by
@@ -379,6 +422,7 @@ func (m *Manager) ClearOverlay(ctx context.Context) error {
 		if m.overlayTitle != "" {
 			m.overlayTitle = ""
 			m.overlayLines, m.overlayHot = nil, nil
+			m.overlayMenu, m.overlayAnchor, m.barAsked = nil, "", ""
 			m.damage = m.all()
 		}
 	})
@@ -405,11 +449,13 @@ func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
 			th.Gap = 40
 		}
 		m.pxScale.Store(int32(th.Scale))
+		was := m.th.Tiling
 		m.opt.Theme = th
 		m.fitNotch()
-		if m.th.Tiling {
-			m.retile()
+		if was != th.Tiling {
+			m.rearrange()
 		}
+		m.retile() // without tiling: what is full screen
 		m.damage = m.all()
 	})
 }
@@ -438,6 +484,7 @@ func (w *Window) Resize(ctx context.Context, nw, nh int) error {
 		w.w, w.h = nw, nh
 		w.pix = make([]byte, 4*nw*nh)
 		w.shown = make([]byte, 4*nw*nh)
+		w.settle()
 		w.m.damage = w.m.damage.Union(w.outer())
 	})
 }
@@ -489,6 +536,9 @@ func (m *Manager) retileWS(ws int, target *Window) {
 		}
 		if w.fullscreen == 2 {
 			w.slot = scr
+			if scr.Min.X == 0 {
+				w.slot.Min.Y += m.notch().Max.Y
+			}
 			w.notifyResize()
 			continue
 		}
@@ -497,7 +547,7 @@ func (m *Manager) retileWS(ws int, target *Window) {
 			w.notifyResize()
 			continue
 		}
-		if !w.floating {
+		if !w.floating && m.th.Tiling {
 			tiled = append(tiled, w)
 		}
 	}
@@ -608,125 +658,6 @@ func gradientRow(f image.Rectangle, x0, x1 int, c1, c2 color.RGBA) []byte {
 	return row
 }
 
-func (m *Manager) drawBar(clip image.Rectangle) {
-	if m.barDoc != nil {
-		m.drawGDLBar(clip)
-		return
-	}
-	th := m.th
-	barRect := image.Rect(0, 0, m.size.X, th.TopBarH)
-	r := barRect.Intersect(clip)
-	if r.Empty() {
-		return
-	}
-	gpu.Fill(m.screen, r, th.BarBG)
-	// Bottom 1px border line.
-	borderLine := image.Rect(0, th.TopBarH-max(1, th.Scale), m.size.X, th.TopBarH).Intersect(clip)
-	gpu.Fill(m.screen, borderLine, th.BarBorder)
-
-	s := th.Scale
-	f := th.Font
-	textY := (th.TopBarH - 13) / 2
-	if f != nil {
-		textY = (th.TopBarH - f.Height) / 2
-	}
-
-	// Left: the godeep logo (the menu badge).
-	x := 10 * s
-	iconS := th.TopBarH - 6*s
-	iconY := (th.TopBarH - iconS) / 2
-	if logo := m.barLogo(iconS); logo != nil {
-		gpu.DrawImage(m.screen, image.Pt(x, iconY), logo, r)
-	}
-	m.barMenuRect = image.Rect(x-4*s, 2*s, x+iconS+4*s, th.TopBarH-2*s)
-	x += iconS + 12*s
-
-	// Workspace pills 1..10.
-	occupied := [11]bool{}
-	for _, w := range m.wins {
-		if !w.closed && w.ws >= 1 && w.ws <= 10 {
-			occupied[w.ws] = true
-		}
-	}
-	pillW := 22 * s
-	pillH := th.TopBarH - 6*s
-	for i := 1; i <= 10; i++ {
-		pr := image.Rect(x, 3*s, x+pillW, 3*s+pillH)
-		m.barWSRects[i-1] = pr
-		label := fmt.Sprintf("%d", i%10)
-		if i == m.ws || m.mon != nil && i == m.otherWS {
-			gpu.Fill(m.screen, pr.Intersect(r), th.BarAccent)
-			m.drawBarText(x+7*s, textY, label, color.RGBA{0x10, 0x11, 0x1a, 0xff}, r)
-		} else if occupied[i] {
-			gpu.Fill(m.screen, pr.Intersect(r), th.TitleFocus)
-			m.drawBarText(x+7*s, textY, label, th.BarFG, r)
-		} else {
-			m.drawBarText(x+7*s, textY, label, th.BarMuted, r)
-		}
-		x += pillW + 3*s
-	}
-
-	// Right: Power, then the tray pills sitting against it.
-	powerLabel := "Power"
-	powerPad := 8 * s
-	powerW := m.textWidth(powerLabel) + 2*powerPad
-	powerX := m.size.X - powerW - 8*s
-	m.barPowerRect = image.Rect(powerX, 3*s, powerX+powerW, th.TopBarH-3*s)
-	gpu.Fill(m.screen, m.barPowerRect.Intersect(r), th.TitleFocus)
-	m.drawBarText(powerX+powerPad, textY, powerLabel, th.Close, r)
-
-	var st BarStatus
-	if m.opt.Status != nil {
-		st = m.opt.Status()
-	}
-	m.barPills = layoutPills(st.Pills, powerX-4*s, 3*s, th.TopBarH-6*s, 4*s, powerPad, x+8*s, m.textWidth)
-	for _, h := range m.barPills {
-		bg := th.TitleFocus
-		fg := th.BarFG
-		if h.Alert {
-			fg = th.BarAlert
-			if fg.A == 0 {
-				fg = th.Close
-			}
-		}
-		gpu.Fill(m.screen, h.Rect.Intersect(r), bg)
-		m.drawBarText(h.Rect.Min.X+powerPad, textY, h.Label, fg, r)
-	}
-
-	// Clock, centered until it would cover the tray.
-	nowFn := m.opt.Now
-	if nowFn == nil {
-		nowFn = time.Now
-	}
-	clockFmt := m.dateFmt
-	if clockFmt == "" {
-		clockFmt = "Mon 15:04"
-	}
-	clock := nowFn().Format(clockFmt)
-	clockW := m.textWidth(clock)
-	trayLeft := powerX
-	if len(m.barPills) > 0 {
-		trayLeft = m.barPills[0].Rect.Min.X
-	}
-	clockX := (m.size.X - clockW) / 2
-	if clockX+clockW+8*s > trayLeft {
-		clockX = trayLeft - 8*s - clockW
-	}
-	if clockX < x+8*s {
-		clockX = x + 8*s
-	}
-	m.drawBarText(clockX, textY, clock, th.BarFG, r)
-	m.barClockRect = image.Rect(clockX-4*s, 0, clockX+clockW+4*s, th.TopBarH)
-
-	// Focused window title, in the room between the workspaces and the clock.
-	if m.focus != nil && m.focus.visible() && m.focus.title != "" {
-		maxW := clockX - 8*s - x
-		if shown := fitText(m.focus.title, maxW, m.textWidth); shown != "" {
-			m.drawBarText(x, textY, shown, th.BarMuted, r)
-		}
-	}
-}
-
 func (m *Manager) textWidth(str string) int {
 	if m.th.Font != nil {
 		return m.th.Font.Width(str)
@@ -739,34 +670,5 @@ func (m *Manager) drawBarText(x, y int, str string, c color.RGBA, clip image.Rec
 		m.th.Font.String(m.screen.Pix(), m.screen.Stride(), clip, x, y, str, font.Regular, c)
 	} else {
 		drawText(m.screen, x, y, str, c, clip)
-	}
-}
-
-func (m *Manager) handleBarClick(p image.Point) {
-	if p.In(m.barMenuRect) && m.opt.BarMenu != nil {
-		m.opt.BarMenu()
-		return
-	}
-	for _, h := range m.barPills {
-		if p.In(h.Rect) {
-			if m.opt.BarPill != nil {
-				m.opt.BarPill(h.ID)
-			}
-			return
-		}
-	}
-	if p.In(m.barPowerRect) && m.opt.BarPower != nil {
-		m.opt.BarPower()
-		return
-	}
-	if p.In(m.barClockRect) && m.opt.BarPill != nil {
-		m.opt.BarPill(PillClock) // the notices and the calendar, as on macOS
-		return
-	}
-	for i, r := range m.barWSRects {
-		if p.In(r) {
-			m.switchWorkspace(i + 1)
-			return
-		}
 	}
 }

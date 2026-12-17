@@ -50,7 +50,14 @@ func (m *Manager) SetOverlay(ctx context.Context, title string, lines []string) 
 // SetMenu shows a menu, centered. hot says which lines a click does
 // something on (Options.OverlayClick gets any of them).
 func (m *Manager) SetMenu(ctx context.Context, title string, lines []string, hot []bool) error {
+	return m.SetMenuAt(ctx, "", title, lines, hot)
+}
+
+// SetMenuAt is SetMenu hanging from the bar, under the thing whose click
+// command is anchor; centered if the bar has none.
+func (m *Manager) SetMenuAt(ctx context.Context, anchor, title string, lines []string, hot []bool) error {
 	return m.do(ctx, func() {
+		m.overlayMenu, m.overlayAnchor = nil, anchor
 		m.overlayTitle = title
 		m.overlayLines = append([]string(nil), lines...)
 		m.overlayHot = append([]bool(nil), hot...)
@@ -130,7 +137,10 @@ func menuGroups(lines []string, hot func(int) bool) [][]menuRow {
 	return out
 }
 
-const menuWidth = 720 // dp, one column
+const (
+	menuWidth = 720 // dp, one column
+	dropWidth = 460 // the same under the bar
+)
 
 // BigSize is a page title's size, times the text's.
 const BigSize = 1.5
@@ -178,7 +188,11 @@ func (m *Manager) overlayLayout() menuLayout {
 	for _, g := range groups {
 		total += height(g)
 	}
+	from := m.barAnchor(m.overlayAnchor)
 	colW := min(menuWidth*s, m.size.X-40*s)
+	if !from.Empty() {
+		colW = min(dropWidth*s, colW)
+	}
 	cols := 1
 	for rowH > m.lineH()+2*s { // closer together before wider
 		total = 0
@@ -221,6 +235,9 @@ func (m *Manager) overlayLayout() menuLayout {
 	}
 	h := min(maxH, 2*pad+titleH+max(0, tall-gap))
 	at := image.Pt((m.size.X-w)/2, m.barHeight()+(m.size.Y-m.barHeight()-h)/2)
+	if !from.Empty() {
+		at = m.dropAt(from, w)
+	}
 	out := menuLayout{box: image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}}
 	x0, x1 := out.box.Min.X+pad, out.box.Max.X-pad
 	if cols == 2 {
@@ -284,6 +301,10 @@ func (l menuLayout) hot(m *Manager, p image.Point) int {
 
 // overlayHover follows the pointer over the open menu.
 func (m *Manager) overlayHover(p image.Point) {
+	if m.overlayMenu != nil {
+		m.overlayMenu.hover(m, p)
+		return
+	}
 	if m.overlayTitle == "" || len(m.overlayHot) == 0 {
 		return
 	}
@@ -304,6 +325,10 @@ func (m *Manager) handleOverlayClick(p image.Point) {
 	if m.opt.OverlayClick == nil {
 		return
 	}
+	if m.overlayMenu != nil {
+		m.opt.OverlayClick(m.overlayMenu.click(m, p))
+		return
+	}
 	l := m.overlayLayout()
 	if !p.In(l.box) {
 		m.opt.OverlayClick(-1)
@@ -312,23 +337,33 @@ func (m *Manager) handleOverlayClick(p image.Point) {
 	}
 }
 
+// menuBox paints a menu's box, a window's border and corners round a page,
+// and returns what of clip is inside it.
+func (m *Manager) menuBox(box, clip image.Rectangle) image.Rectangle {
+	th := m.th
+	rad, bd := max(th.CornerRadius, style.CardRadius*th.Scale), max(1, th.BorderW)
+	focus2 := th.BorderFocus2
+	if focus2.A == 0 {
+		focus2 = th.BorderFocus
+	}
+	m.fillGradientRounded(box, clip, th.BorderFocus, focus2, rad)
+	in := box.Inset(bd)
+	m.fillRounded(in, in, clip, rad-bd, color.RGBA(th.look().Page))
+	return clip.Intersect(in)
+}
+
 func (m *Manager) drawOverlay(clip image.Rectangle) {
+	if m.overlayMenu != nil {
+		m.overlayMenu.draw(m, clip)
+		return
+	}
 	th, s := m.th, m.th.Scale
 	l := m.overlayLayout()
 	if !l.box.Overlaps(clip) {
 		return
 	}
 	look := th.look()
-	// The box is a window's: the same border, the same corners.
-	rad, bd := max(th.CornerRadius, style.CardRadius*s), max(1, th.BorderW)
-	focus2 := th.BorderFocus2
-	if focus2.A == 0 {
-		focus2 = th.BorderFocus
-	}
-	m.fillGradientRounded(l.box, clip, th.BorderFocus, focus2, rad)
-	in := l.box.Inset(bd)
-	m.fillRounded(in, in, clip, rad-bd, color.RGBA(look.Page))
-	clip = clip.Intersect(in)
+	clip = m.menuBox(l.box, clip)
 
 	pad, inset := style.PageInset*s, style.CardInset*s
 	text, muted := color.RGBA(look.Text), color.RGBA(look.Muted)

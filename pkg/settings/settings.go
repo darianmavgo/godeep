@@ -23,7 +23,7 @@
 //	gofar's HTTP cache       hash table          hash_usage        s.Hash().Get/Put/Evict (hash.go)
 //	desktop style sheets     desktop.styles      desktop_styles    key: style name; value: StyleSheet (.gss text)
 //	the desktop's style      desktop.style       desktop_styles    key current: the style name `desktop` uses
-//	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, godeep, …); apps/keybind
+//	keybinding profiles      keybind.profiles    keybind_profiles  key: profile name (macos, omarchy, …); apps/keybind
 //	active keybind profile   keybind.active      keybind_active    key current: active profile and target scope
 //	images (wallpapers, …)   images table        images_usage      s.Images("omarchy-tokyo-night").Get/Put/List
 //	fonts (terminal fonts)   fonts table         fonts_usage       s.Fonts("omarchy-tokyo-night").Get/Put/List
@@ -117,7 +117,8 @@ const (
 	PathsConfig     = "fs.paths"         // standard virtual root paths (Home -> /, Documents -> GODEEPDATA:/Documents)
 	DesktopStyles   = "desktop.styles"   // key: style name; value: StyleSheet (a .gss and where it came from)
 	DesktopStyle    = "desktop.style"    // key current: the style name the desktop uses when not given -s
-	KeybindProfiles = "keybind.profiles" // key: profile name (macos, omarchy, godeep, …); value: JSON keybind.Profile
+	DesktopModes    = "desktop.modes"    // key: mode name (macos, omarchy); value: deskmode.Mode (bar, menus, keys, windows)
+	KeybindProfiles = "keybind.profiles" // key: profile name (macos, omarchy, …); value: JSON keybind.Profile
 	KeybindActive   = "keybind.active"   // key current: active keybinding profile & scope (apps/keybind)
 	pkgPrefix       = "pkg."             // pkg.<import path>: a package's own data (ForPackage)
 )
@@ -720,6 +721,8 @@ var migrations = []string{
 	desktopSchema,
 	// net_setup: each network's address and name servers (netsetup.go).
 	netSetupSchema,
+	// desktop_modes: the desktop's modes (apps/deskmode).
+	desktopModesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

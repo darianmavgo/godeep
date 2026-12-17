@@ -3,6 +3,7 @@ package sh
 import (
 	"context"
 	"fmt"
+	"godeep/apps/deskmode"
 	"image"
 	"slices"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/style"
 	"godeep/pkg/panel"
+	"godeep/pkg/settings"
 )
 
 // The Settings window's Displays, Sound, Battery and Accessibility panes.
@@ -38,6 +40,44 @@ func brightnessOf(nits int) int {
 func nitsAt(percent int) int {
 	v := float64(percent) / 100
 	return nitsMin + int(v*v*(nitsMax-nitsMin)+0.5)
+}
+
+// desktopRows choose the desktop's mode and its colors.
+func (a *settingsApp) desktopRows() []layout.Widget {
+	rows := []layout.Widget{a.head("Mode"),
+		a.text("The menus, the bar, the keys and how windows lie. Switching takes effect at once.")}
+	use := func(id string, on bool, do func()) layout.Widget {
+		if on {
+			return a.text("In use")
+		}
+		return a.button(id, "Use", do)
+	}
+	for _, m := range a.s.organs {
+		rows = append(rows, a.row(m.Label, m.Description, use("mode "+m.Name, m.Name == a.s.mode, func() {
+			a.s.mode = m.Name
+			a.work(func(ctx context.Context) error {
+				st, err := godeepDB(ctx, a.env)
+				if err == nil {
+					_, err = deskmode.Switch(ctx, st, m.Name)
+				}
+				return err
+			}, nil)
+		})))
+	}
+	rows = append(rows, a.head("Theme"))
+	for _, n := range a.s.styles {
+		rows = append(rows, a.row(n, "", use("style "+n, n == a.s.style, func() {
+			a.s.style = n
+			a.work(func(ctx context.Context) error {
+				st, err := godeepDB(ctx, a.env)
+				if err != nil {
+					return err
+				}
+				return st.Put(ctx, settings.DesktopStyle, "current", n)
+			}, nil)
+		})))
+	}
+	return rows
 }
 
 func (a *settingsApp) displayRows() []layout.Widget {

@@ -6,43 +6,15 @@ import (
 	"godeep/kernel/input"
 )
 
-// featureKey handles the Mac's keys for the desktop's own tools, before
-// any keybinding profile: take says the key is one of them, pass that the
-// focused window gets it (Files's own shortcuts).
-func (dk *desktop) featureKey(e input.Event, act func(kind string, arg int, flag bool)) (take, pass bool) {
+// filesWants: the Files window has the keyboard and e is a Command key of
+// its own.
+func (dk *desktop) filesWants(e input.Event) bool {
 	mods := heldKinds(e.Mods)
-	if mods&input.ModLGUI != 0 {
-		if w := dk.m.FocusedNow(); w != nil && strings.HasPrefix(w.TitleNow(), filesTitle) && filesKey(e.Code, mods) {
-			return true, true
-		}
+	if mods&input.ModLGUI == 0 {
+		return false
 	}
-	kind, arg := "", 0
-	switch {
-	case mods == input.ModLCtrl && e.Code == 0x52: // Ctrl+Up: Mission Control
-		kind = "mission"
-	case mods == input.ModLGUI|input.ModLShift && e.Code == 0x20: // Shift+Cmd+3
-		kind, arg = "shot", 0
-	case mods == input.ModLGUI|input.ModLShift && e.Code == 0x21: // Shift+Cmd+4
-		kind, arg = "shot", 2
-	case mods == input.ModLGUI|input.ModLShift && e.Code == 0x22: // Shift+Cmd+5
-		kind = "shot_menu"
-	case mods == input.ModLGUI|input.ModLAlt && e.Code == 0x2e: // Opt+Cmd+=
-		kind, arg = "zoom", 1
-	case mods == input.ModLGUI|input.ModLAlt && e.Code == 0x2d: // Opt+Cmd+-
-		kind, arg = "zoom", -1
-	case mods == input.ModLCtrl && e.Code == 0x2c && dk.layouts.Load() > 1: // Ctrl+Space
-		kind = "next_layout"
-	case mods == input.ModLGUI && e.Code == 0x36: // Cmd+,
-		kind = "settings"
-	case mods == input.ModLGUI && e.Code == 0x3e: // Cmd+F5
-		kind = "narrator"
-	default:
-		return false, false
-	}
-	if e.Kind == input.KeyDown {
-		act(kind, arg, false)
-	}
-	return true, false
+	w := dk.m.FocusedNow()
+	return w != nil && strings.HasPrefix(w.TitleNow(), filesTitle) && filesKey(e.Code, mods)
 }
 
 // heldKinds folds the right-hand modifiers into the left ones.

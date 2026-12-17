@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/apps/deskmode"
 	"godeep/kernel/dev"
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
@@ -56,7 +57,15 @@ func onDesktop(ctx context.Context, env Env, limit time.Duration, f func(*deskTe
 		up := make(chan *desktop, 1)
 		ended := make(chan error, 1)
 		if !p.Go(func(context.Context) {
-			ended <- runDesktop(dctx, env, p, d, sheet, assets, nil, 0, func(dk *desktop) { up <- dk })
+			ended <- runDesktop(dctx, env, p, d, sheet, assets, nil, 0, func(dk *desktop) {
+				// The steps press macOS's keys and look at windows that
+				// don't cover each other, whatever mode the person uses.
+				if m, err := deskmode.Builtin("macos"); err == nil {
+					m.Windows = "tile"
+					dk.fixMode(dctx, m)
+				}
+				up <- dk
+			})
 		}) {
 			return errors.New("the process is ending")
 		}
@@ -175,7 +184,7 @@ func (t *deskTest) run() error {
 	return t.steps("", []deskStep{
 		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
 		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
-		{"monitor", t.monitor}, {"narrator", t.narrator},
+		{"monitor", t.monitor}, {"narrator", t.narrator}, {"modes", t.modes},
 	})
 }
 
@@ -217,6 +226,50 @@ func (t *deskTest) steps(group string, steps []deskStep) error {
 		t.notes = append(t.notes, fmt.Sprintf("%s ok (%v)", s.name, time.Since(t0).Round(time.Millisecond)))
 	}
 	return all
+}
+
+// modes shows each mode, with its windows and one of its menus.
+func (t *deskTest) modes() error {
+	was := t.dk.mode.Load().Mode
+	defer t.dk.fixMode(t.ctx, was)
+	for _, name := range deskmode.Names {
+		m, err := deskmode.Builtin(name)
+		if err != nil {
+			return err
+		}
+		t.dk.fixMode(t.ctx, m)
+		if _, err := t.until(name+" windows", 3*time.Second, func(s LookState) bool {
+			return s.Tiling == (m.Windows == "tile") && (s.TitleH > 0) == (m.TitleHeight > 0)
+		}); err != nil {
+			return err
+		}
+		t.wait(700 * time.Millisecond)
+		if err := t.picture("mode " + name); err != nil {
+			return err
+		}
+		keys := []string{"super+space", "s", "h", "o", "t"} // Omarchy's menu, narrowed down
+		if m.Menus[0].Title == "" {
+			keys = nil
+			t.dk.do("menu:window")
+		}
+		if err := t.key(keys...); err != nil {
+			return err
+		}
+		if _, err := t.until(name+" menu", 3*time.Second, func(s LookState) bool { return s.Overlay != "" }); err != nil {
+			return err
+		}
+		t.wait(300 * time.Millisecond)
+		if err := t.picture("mode " + name + " menu"); err != nil {
+			return err
+		}
+		if err := t.key("esc"); err != nil {
+			return err
+		}
+		if _, err := t.until("end of the menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (t *deskTest) terminal() error {

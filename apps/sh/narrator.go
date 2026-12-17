@@ -241,7 +241,7 @@ func spokenMenu(title string, lines []string) string {
 // overlay opens or refreshes a menu no line of which is clickable; the
 // narrator reads one that opens.
 func (dk *desktop) overlay(ctx context.Context, title string, lines []string) error {
-	return dk.showMenu(ctx, title, lines, nil)
+	return dk.showMenu(ctx, "", title, lines, nil)
 }
 
 // menu is overlay with lines a click does something on: they are tinted
@@ -251,7 +251,7 @@ func (dk *desktop) menu(ctx context.Context, title string, lines []string, click
 	for i, l := range lines {
 		hot[i] = clickable(l)
 	}
-	return dk.showMenu(ctx, title, lines, hot)
+	return dk.showMenu(ctx, "", title, lines, hot)
 }
 
 func everyLine(l string) bool { return strings.TrimSpace(l) != "" }
@@ -259,7 +259,7 @@ func everyLine(l string) bool { return strings.TrimSpace(l) != "" }
 // pillMenu is the menu of something in the bar.
 func (dk *desktop) pillMenu(ctx context.Context, tray *trayState, id string, lines []string) error {
 	_, acts := dk.radioMenu(tray, id)
-	return dk.showMenu(ctx, pillTitle(id), lines, pillHot(id, lines, acts))
+	return dk.showMenu(ctx, "pill "+id, pillTitle(id), lines, pillHot(id, lines, acts))
 }
 
 // pillHot is which lines of a bar menu do something; acts: the Wi-Fi or
@@ -278,12 +278,12 @@ func pillHot(id string, lines, acts []string) []bool {
 	return hot
 }
 
-func (dk *desktop) showMenu(ctx context.Context, title string, lines []string, hot []bool) error {
+func (dk *desktop) showMenu(ctx context.Context, anchor, title string, lines []string, hot []bool) error {
 	if title != dk.menuTitle {
 		dk.menuTitle = title
 		dk.house.voice.say(spokenMenu(title, lines))
 	}
-	return dk.m.SetMenu(ctx, title, lines, hot)
+	return dk.m.SetMenuAt(ctx, anchor, title, lines, hot)
 }
 
 func (dk *desktop) clearOverlay(ctx context.Context) error {

@@ -18,19 +18,6 @@ import (
 	"godeep/pkg/ai"
 )
 
-func TestAIHotkeyOpensProvider(t *testing.T) {
-	all := ai.AllProviders()
-	if got := all[aiHotkeyArg(false, false)]; got != ai.ProviderClaude {
-		t.Fatalf("Super+A opens %s", got)
-	}
-	if got := all[aiHotkeyArg(false, true)]; got != ai.ProviderGrok {
-		t.Fatalf("Super+Shift+A opens %s", got)
-	}
-	if got := all[aiHotkeyArg(true, true)]; got != ai.ProviderAntigravity {
-		t.Fatalf("Super+Alt+A opens %s", got)
-	}
-}
-
 func TestAIStreamAndWriteAsksFirst(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	var calls int

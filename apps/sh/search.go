@@ -376,11 +376,7 @@ func (a *searchApp) find(q string) {
 	}
 	for _, i := range matchApps(q) {
 		app := menuApps[i]
-		name, detail, _ := strings.Cut(app.label, ":")
-		if !strings.Contains(app.key, "+") {
-			name, detail = app.key, app.label
-		}
-		a.hits = append(a.hits, searchHit{"App", name, strings.TrimSpace(detail), func() { app.open(a.ctx, a.dk) }})
+		a.hits = append(a.hits, searchHit{"App", app.name, app.label, func() { app.open(a.ctx, a.dk) }})
 	}
 	st, err := godeepDB(a.ctx, a.dk.env)
 	if err != nil {
@@ -406,14 +402,14 @@ func matchApps(q string) []int {
 	words := strings.Fields(strings.ToLower(q))
 	var first, rest []int
 	for i, a := range menuApps {
-		text := strings.ToLower(a.key + " " + a.label)
+		text := strings.ToLower(a.name + " " + a.label)
 		all := len(words) > 0
 		for _, w := range words {
 			all = all && strings.Contains(text, w)
 		}
 		switch {
 		case !all:
-		case strings.HasPrefix(strings.ToLower(a.key), words[0]) || strings.HasPrefix(strings.ToLower(a.label), words[0]):
+		case strings.HasPrefix(strings.ToLower(a.name), words[0]) || strings.HasPrefix(strings.ToLower(a.label), words[0]):
 			first = append(first, i)
 		default:
 			rest = append(rest, i)

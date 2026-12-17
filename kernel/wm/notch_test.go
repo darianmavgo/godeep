@@ -11,7 +11,13 @@ import (
 // The 16" MacBook Pro: 3456 px wide, 74 rows beside the notch, the notch
 // measured from the ruler photo (screens/IMG_2433.JPG) with a margin.
 func TestSplitAtNotch(t *testing.T) {
-	d, err := Doc("bar")
+	for _, name := range []string{"bar-macos", "bar-omarchy"} {
+		t.Run(name, func(t *testing.T) { splitBar(t, name) })
+	}
+}
+
+func splitBar(t *testing.T, name string) {
+	d, err := Doc(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +58,22 @@ func TestSplitAtNotch(t *testing.T) {
 	}
 	if l, r := split.Children[1], split.Children[2]; l.Rect.Max.X != notch.Min.X || r.Rect.Min.X != notch.Max.X || len(l.Children) == 0 || len(r.Children) == 0 {
 		t.Errorf("halves %v (%d) and %v (%d)", l.Rect, len(l.Children), r.Rect, len(r.Children))
+	}
+	// The clock is where the mode wants it: macOS's at the right, Omarchy's
+	// beside the notch on the left.
+	var clock *layout.Box
+	var find func(b *layout.Box)
+	find = func(b *layout.Box) {
+		if b.Node.ID == "clock" {
+			clock = b
+		}
+		for _, c := range b.Children {
+			find(c)
+		}
+	}
+	find(split)
+	if clock == nil || (clock.Rect.Max.X <= notch.Min.X) != (name == "bar-omarchy") {
+		t.Errorf("the clock: %+v", clock)
 	}
 	// No notch, or one outside the bar: unchanged.
 	if splitAtNotch(box, d.Root, image.Rectangle{}, full, lay) != box {

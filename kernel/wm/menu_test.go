@@ -13,6 +13,10 @@ import (
 // deskScene is a manager in godeep's own style, drawing in its offscreen
 // buffer.
 func deskScene(t *testing.T, size image.Point, scale int) *Manager {
+	return modeScene(t, size, scale, DefaultBar, func(*Theme) {})
+}
+
+func modeScene(t *testing.T, size image.Point, scale int, bar string, change func(*Theme)) *Manager {
 	t.Helper()
 	sheet, err := Style("godeep")
 	if err != nil {
@@ -22,8 +26,9 @@ func deskScene(t *testing.T, size image.Point, scale int) *Manager {
 	if err != nil {
 		t.Fatal(err)
 	}
+	change(&th)
 	m := NewWith(nil, Options{Theme: th, Now: func() time.Time { return time.Date(2026, 12, 17, 9, 41, 0, 0, time.UTC) }})
-	if m.barDoc, err = Doc("bar"); err != nil {
+	if m.barDoc, err = Doc(bar); err != nil {
 		t.Fatal(err)
 	}
 	m.size = size

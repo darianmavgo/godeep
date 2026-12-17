@@ -14,16 +14,9 @@ import (
 // Every app in the menu is on a line of its own and runs a command that
 // exists.
 func TestMenuApps(t *testing.T) {
-	lines := systemPanelLines(Env{}, nil)
 	for _, a := range menuApps {
-		n := 0
-		for _, l := range lines {
-			if l == a.line() {
-				n++
-			}
-		}
-		if n != 1 || menuApp(a.line()) == nil || menuApp(a.line()).label != a.label {
-			t.Errorf("%s: on %d lines", a.label, n)
+		if got := findApp(a.name); got == nil || got.label != a.label {
+			t.Errorf("%s: another app has its name", a.name)
 		}
 		i := strings.LastIndex(a.label, "(")
 		cmd := strings.TrimSuffix(a.label[i+1:], ")")

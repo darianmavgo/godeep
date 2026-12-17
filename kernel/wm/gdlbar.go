@@ -45,10 +45,26 @@ func Doc(name string) (*gdl.Doc, error) {
 	return gdl.Parse(string(b))
 }
 
-// SetBarDoc draws the top bar from d from now on (nil: the built-in Go
-// drawing). The desktop calls it at start and whenever the stored
-// document changes.
+// DefaultBar is the bar of a desktop nobody gave one.
+const DefaultBar = "bar-macos"
+
+// BarMenu is a menu's title in the bar (the list signal(menus)).
+type BarMenu struct{ ID, Label string }
+
+// SetBarMenus says which menus the bar lists.
+func (m *Manager) SetBarMenus(ctx context.Context, menus []BarMenu) error {
+	return m.do(ctx, func() {
+		m.barMenus = menus
+		m.damageBar()
+	})
+}
+
+// SetBarDoc draws the top bar from d from now on. The desktop calls it at
+// start and whenever the stored document changes.
 func (m *Manager) SetBarDoc(ctx context.Context, d *gdl.Doc) error {
+	if d == nil {
+		return nil
+	}
 	return m.do(ctx, func() {
 		m.barDoc = d
 		m.barBox = nil
@@ -72,6 +88,7 @@ func (m *Manager) SetDateFormat(ctx context.Context, layout string) error {
 // gdlBar is the bar's document state, owned by Run's goroutine.
 type gdlBar struct {
 	barDoc   *gdl.Doc
+	barMenus []BarMenu
 	barBox   *layout.Box // the last layout, for clicks and hover
 	barHover string      // the node under the pointer
 	barFaces raster.Faces
@@ -83,7 +100,7 @@ type gdlBar struct {
 func hexColor(c color.RGBA) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
 
 // barIcons reports whether the bar's font draws Nerd Font icons, so the
-// power pill can be an icon. Checked once per font (compositor goroutine).
+// search button can be an icon. Checked once per font (compositor goroutine).
 func (m *Manager) barIcons() bool {
 	if f := m.th.BarFont; !raster.Same(f, m.iconsFor) {
 		m.iconsFor, m.iconsOK = f, HasNerdIcons(f)
@@ -155,6 +172,13 @@ func (m *Manager) barRows(d barData) func(n *gdl.Node) []map[string]string {
 				}
 			}
 			return rows
+		case "menus":
+			var rows []map[string]string
+			for _, t := range m.barMenus {
+				rows = append(rows, map[string]string{"id": t.ID, "label": t.Label,
+					"active": strconv.FormatBool(m.overlayTitle != "" && m.overlayAnchor == "menu "+t.ID)})
+			}
+			return rows
 		case "tray":
 			var rows []map[string]string
 			for _, p := range d.st.Pills {
@@ -176,13 +200,22 @@ func (m *Manager) barSignal(d barData) func(name, field string) string {
 				return m.focus.title
 			}
 			return ""
+		case "app":
+			title := ""
+			if m.focus != nil && m.focus.visible() {
+				title = m.focus.title
+			}
+			if m.opt.AppName != nil {
+				return m.opt.AppName(title)
+			}
+			return title
 		case "workspace":
 			return strconv.Itoa(m.ws)
-		case "power":
+		case "search":
 			if m.barIcons() {
-				return "\U000F0425" // nf-md-power
+				return "\U000F0349" // nf-md-magnify
 			}
-			return "Power"
+			return "Search"
 		case "wifi":
 			return d.pill[PillWiFi]
 		case "bluetooth":
@@ -213,7 +246,8 @@ func (m *Manager) layoutBar() *layout.Box {
 }
 
 // splitAtNotch lays the bar out again around a notch: the root's children
-// whose box (laid out over the whole width) is centred left of the notch's
+// before the one called "notch" or, without it, those whose box (laid out
+// over the whole width) is centred left of the notch's
 // centre go in a row from the left edge to the notch, the rest from the
 // notch to the right edge, and the root alone, with no children, paints
 // the background across all of it. Without a notch inside the bar, box is
@@ -224,8 +258,17 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 	}
 	mid := (notch.Min.X + notch.Max.X) / 2
 	var left, right []*gdl.Node
-	for _, c := range box.Children {
-		if (c.Rect.Min.X+c.Rect.Max.X)/2 < mid {
+	marker := -1
+	for i, c := range box.Children {
+		if c.Node.ID == "notch" {
+			marker = i
+		}
+	}
+	for i, c := range box.Children {
+		if i == marker {
+			continue
+		}
+		if marker >= 0 && i < marker || marker < 0 && (c.Rect.Min.X+c.Rect.Max.X)/2 < mid {
 			left = append(left, c.Node)
 		} else {
 			right = append(right, c.Node)
@@ -245,9 +288,9 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 	}}
 }
 
-func (m *Manager) drawGDLBar(clip image.Rectangle) {
+func (m *Manager) drawBar(clip image.Rectangle) {
 	r := image.Rect(0, 0, m.size.X, m.th.TopBarH).Intersect(clip)
-	if r.Empty() {
+	if r.Empty() || m.barDoc == nil {
 		return
 	}
 	m.barBox = m.layoutBar()
@@ -275,27 +318,65 @@ func barPath(b *layout.Box, p image.Point) []*layout.Box {
 
 // gdlBarClick runs the click action of the deepest node under p that has one.
 func (m *Manager) gdlBarClick(p image.Point) {
+	if cmd := m.barCommandAt(p); cmd != "" {
+		m.barCommand(cmd)
+	} else if m.overlayTitle != "" && m.opt.OverlayClick != nil {
+		m.opt.OverlayClick(-1)
+	}
+}
+
+// barHit reports whether p is in the bar.
+func (m *Manager) barHit(p image.Point) bool {
+	return m.th.ShowBar && p.Y < m.barHeight() && p.X < m.size.X
+}
+
+// barCommandAt is the click command under p, and its box.
+func (m *Manager) barCommandAt(p image.Point) string {
 	path := barPath(m.barBox, p)
 	for i := len(path) - 1; i >= 0; i-- {
 		n := path[i].Node
 		if cmd, ok := n.Actions["click"]; ok {
-			m.barCommand(n.Fill(cmd))
-			return
+			return n.Fill(cmd)
 		}
 	}
+	return ""
 }
 
-// barCommand runs a bar action: menu, power, pill ID, workspace N.
+// barAnchor is where the thing with click command cmd is in the bar.
+func (m *Manager) barAnchor(cmd string) image.Rectangle {
+	var find func(b *layout.Box) image.Rectangle
+	find = func(b *layout.Box) image.Rectangle {
+		if b == nil {
+			return image.Rectangle{}
+		}
+		if c, ok := b.Node.Actions["click"]; ok && b.Node.Fill(c) == cmd {
+			return b.Rect
+		}
+		for _, k := range b.Children {
+			if r := find(k); !r.Empty() {
+				return r
+			}
+		}
+		return image.Rectangle{}
+	}
+	if cmd == "" || !m.th.ShowBar {
+		return image.Rectangle{}
+	}
+	return find(m.barBox)
+}
+
+// barCommand runs a bar action: menu ID, pill ID, workspace N, do ACTION.
 func (m *Manager) barCommand(cmd string) {
 	verb, arg, _ := strings.Cut(strings.TrimSpace(cmd), " ")
 	switch verb {
 	case "menu":
 		if m.opt.BarMenu != nil {
-			m.opt.BarMenu()
+			m.barAsked = strings.TrimSpace(cmd)
+			m.opt.BarMenu(arg)
 		}
-	case "power":
-		if m.opt.BarPower != nil {
-			m.opt.BarPower()
+	case "do":
+		if m.opt.BarAction != nil && arg != "" {
+			m.opt.BarAction(arg)
 		}
 	case "pill":
 		if m.opt.BarPill != nil && arg != "" {
@@ -315,6 +396,12 @@ func (m *Manager) gdlBarHover(p image.Point) {
 	if p.Y < m.th.TopBarH {
 		if path := barPath(m.barBox, p); len(path) > 0 {
 			id = path[len(path)-1].Node.ID
+		}
+	}
+	// With one of the bar's menus open, pointing at another opens that.
+	if m.overlayTitle != "" && strings.HasPrefix(m.overlayAnchor, "menu ") && p.Y < m.th.TopBarH {
+		if cmd := m.barCommandAt(p); strings.HasPrefix(cmd, "menu ") && cmd != m.overlayAnchor && cmd != m.barAsked {
+			m.barCommand(cmd)
 		}
 	}
 	if id != m.barHover {
