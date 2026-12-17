@@ -51,8 +51,8 @@ func (t *deskTest) record() (err error) {
 		return fmt.Errorf("recording: %w", err)
 	}
 	st := tk.stats
-	t.notes = append(t.notes, fmt.Sprintf("recorded %s in %v; %v a picture to encode, at most %v between two", tk.said(), time.Since(t0).Round(time.Millisecond),
-		(st.encoding/time.Duration(max(st.pictures, 1))).Round(10*time.Microsecond), st.longest.Round(time.Millisecond)))
+	t.notes = append(t.notes, fmt.Sprintf("recorded %s in %v; noise %.2f, %v a picture to clean and %v to encode, at most %v between two", tk.said(), time.Since(t0).Round(time.Millisecond),
+		st.noise, (st.cleaning/time.Duration(max(st.pictures, 1))).Round(10*time.Microsecond), (st.encoding/time.Duration(max(st.pictures, 1))).Round(10*time.Microsecond), st.longest.Round(time.Millisecond)))
 	if terr := <-toned; terr != nil {
 		return fmt.Errorf("the tone: %w", terr)
 	}

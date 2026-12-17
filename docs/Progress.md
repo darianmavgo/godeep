@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-250 capabilities of 108 drivers and subsystems: 130 confirmed native, 10 seen on Parallels.
+253 capabilities of 109 drivers and subsystems: 130 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -199,6 +199,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
+| bit rate control | 2026-12-17 16:07 |  |  | A QP for each picture keeps to Params.BitRate; arithmetic host-tested only, the recorder doesn't use it. Not tested against the encoder; needs TestAVE's line on a picture's own QP. |
+| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 134 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault (measured there 2026-12-17). Needs the missing command word found. |
 
 ## `drivers/apple/cd321x`
 
@@ -706,6 +708,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | night color and zoom | 2026-12-16 20:45 |  |  | Boot 29: both switch on and off on the Mac; the filter comes after the saved picture, so a person has to look at the panel |
+
+## `pkg/denoise`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| film noise filter | 2026-12-17 16:07 |  |  | Recorder cleans pictures before encoding. On a film of the Mac's camera (128 Mbit/s original, noise about 7 levels) x264 at QP 24 goes from 96 to 4.6 Mbit/s; synthetic film: a fifth of the noise left, moving parts closer to the clean picture than unfiltered. 7 to 9 ms a 1080p picture under Linux. Not run on the Mac natively; needs TestRecord, and a person's look for ghosts. |
 
 ## `pkg/gdl`
 

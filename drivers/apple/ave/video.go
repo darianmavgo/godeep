@@ -22,6 +22,9 @@ type session struct {
 	client uint32
 	token  uint64
 	n      uint32 // pictures sent
+	rate   *rate  // nil: one QP for all
+	qps    [frameSlots]int
+	forced func(n uint32) int // the self test's QPs
 }
 
 func (s *session) nextToken() uint64 {
@@ -45,6 +48,9 @@ func (e *Encoder) Open(ctx context.Context, in Params) (*Video, error) {
 		return nil, err
 	}
 	s := &session{p: p, token: tokenBase}
+	if in.BitRate > 0 {
+		s.rate = newRate(&s.p, in.BitRate)
+	}
 	return &Video{e: e, s: s}, e.ask(ctx, func() error {
 		if e.session != nil {
 			return ErrBusy
@@ -104,7 +110,15 @@ func (s *session) submit(e *Encoder) error {
 	clear(sl.result.Bytes) // so old results aren't taken for new
 	c := command(l.ipc.Bytes[off : off+processSize])
 	clear(c)
-	s.p.process(c, s.b, s.client, s.nextToken(), s.n)
+	qp := s.p.qp
+	if s.rate != nil {
+		qp = s.rate.next(s.key(s.n))
+	}
+	if s.forced != nil {
+		qp = s.forced(s.n)
+	}
+	s.qps[at] = qp
+	s.p.process(c, s.b, s.client, s.nextToken(), s.n, qp)
 	sl.busy, sl.status = true, 0
 	s.n++
 	return l.post(off, processSize, processLimit)
@@ -120,8 +134,14 @@ func (s *session) collect(e *Encoder, n uint32) ([]byte, error) {
 		return nil, fmt.Errorf("ave: picture %d: the firmware's status is %#x: %s", n, sl.status, e.state())
 	}
 	e.pictures.Add(1)
-	return s.result(n)
+	out, err := s.result(n)
+	if err == nil && s.rate != nil {
+		s.rate.done(s.key(n), s.qps[n%frameSlots], len(out))
+	}
+	return out, err
 }
+
+func (s *session) key(n uint32) bool { return n%uint32(s.p.gop) == 0 }
 
 // result reads picture n's stream as the firmware describes it.
 func (s *session) result(n uint32) ([]byte, error) {

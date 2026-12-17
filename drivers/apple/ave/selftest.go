@@ -1,6 +1,7 @@
 package ave
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -86,6 +87,11 @@ func (e *Encoder) SelfTest(ctx context.Context) (string, error) {
 	if err != nil {
 		return note, err
 	}
+	own, err := e.ownQP(ctx)
+	note += own
+	if err != nil {
+		return note, err
+	}
 	note += e.Devices()[0]
 	switch {
 	case differ > 0:
@@ -138,4 +144,43 @@ func (e *Encoder) speed(ctx context.Context) (string, error) {
 	}
 	return fmt.Sprintf("1920x1080: %d pictures in %v (%.0f a second), %d KB, %s\n", speedPictures, took.Round(time.Millisecond),
 		speedPictures/took.Seconds(), total>>10, asked), v.Close()
+}
+
+// ownQP finds out whether a picture may have another QP than the video was
+// started with, which Params.BitRate needs: pictures given QP 40 in a video
+// of QP 28 must be the bytes that a video of QP 40 has. Nothing uses BitRate
+// yet, so a no is a note and no failure.
+func (e *Encoder) ownQP(ctx context.Context) (string, error) {
+	const pictures = 4
+	encode := func(quality int, qp func(n uint32) int) (out [][]byte, err error) {
+		v, err := e.Open(ctx, Params{Width: 640, Height: 480, FPSNum: 30, FPSDen: 1, GOP: 15, Quality: quality, Profile: High})
+		if err != nil {
+			return nil, err
+		}
+		v.s.forced = qp
+		for n := range pictures {
+			b, err := v.Encode(ctx, testPicture(640, 480, n))
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, b)
+		}
+		return out, v.Close()
+	}
+	want, err := encode(30, nil) // QP 40
+	if err != nil {
+		return "", err
+	}
+	got, err := encode(60, func(uint32) int { return 40 })
+	if err != nil {
+		return "a picture's own QP stops the encoder\n", err
+	}
+	same, sizes := 0, [2][]int{}
+	for n := range want {
+		if bytes.Equal(want[n], got[n]) {
+			same++
+		}
+		sizes[0], sizes[1] = append(sizes[0], len(want[n])), append(sizes[1], len(got[n]))
+	}
+	return fmt.Sprintf("a picture's own QP: %d of %d pictures as in a video of that QP (%v bytes, %v wanted)\n", same, pictures, sizes[1], sizes[0]), nil
 }

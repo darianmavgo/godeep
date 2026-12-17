@@ -22,8 +22,9 @@ type Params struct {
 	Width, Height  int // Width a multiple of 64, Height even
 	FPSNum, FPSDen int // frames a second: FPSNum / FPSDen
 	GOP            int // frames from one key frame to the next; 1: key frames only
-	Quality        int // 1 to 100; every frame gets the same QP
+	Quality        int // 1 to 100; every frame gets the same QP, or with a BitRate none a better one
 	Profile        Profile
+	BitRate        int // bits a second to keep to by raising the QP; 0: whatever Quality takes
 }
 
 const (
@@ -97,8 +98,8 @@ func (in Params) resolve() (params, error) {
 		return params{}, fmt.Errorf("ave: can't encode %dx%d: the width must be a multiple of 64, the height even, both 64 to 4096", in.Width, in.Height)
 	case in.FPSNum <= 0 || in.FPSDen <= 0 || in.FPSNum/in.FPSDen > 1000:
 		return params{}, fmt.Errorf("ave: bad frame rate %d/%d", in.FPSNum, in.FPSDen)
-	case in.GOP < 1 || in.Quality < 1 || in.Quality > 100:
-		return params{}, fmt.Errorf("ave: bad key frame distance %d or quality %d", in.GOP, in.Quality)
+	case in.GOP < 1 || in.Quality < 1 || in.Quality > 100 || in.BitRate < 0:
+		return params{}, fmt.Errorf("ave: bad key frame distance %d, quality %d or bit rate %d", in.GOP, in.Quality, in.BitRate)
 	case in.Profile != Baseline && in.Profile != Main && in.Profile != High:
 		return params{}, fmt.Errorf("ave: unknown profile %d", in.Profile)
 	}

@@ -20,6 +20,7 @@ import (
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/pkg/aac"
+	"godeep/pkg/denoise"
 	"godeep/pkg/mp4"
 	"godeep/pkg/yuv"
 )
@@ -31,10 +32,14 @@ import (
 // a mirror, the film isn't; three seconds are counted down first.
 
 const (
-	moviesDir     = "/Volumes/GODEEPDATA/Movies"
-	cameraTitle   = "Camera"
-	filmRate      = 30 // the sensor's pictures a second
-	filmQuality   = 42 // ave.Params.Quality: QP 36. The sensor's noise takes most of it: 128 Mbit/s at QP 24, 42 at QP 33
+	moviesDir   = "/Volumes/GODEEPDATA/Movies"
+	cameraTitle = "Camera"
+	filmRate    = 30 // the sensor's pictures a second
+	// ave.Params.Quality: QP 28. Of a film whose noise is gone (pkg/denoise)
+	// this encoder makes 33 Mbit/s, and 30 at QP 39: the rest goes into motion
+	// vectors nobody needs (docs/mac/NativeMac.md). ave.Params.BitRate waits
+	// for TestAVE to show that a picture may have its own QP.
+	filmQuality   = 60
 	soundBits     = 128000
 	countdown     = 3
 	longestRecord = 10 * time.Minute // it is in memory until it is written
@@ -146,6 +151,8 @@ type takeStats struct {
 	length          time.Duration
 	longest         time.Duration // between two pictures
 	encoding        time.Duration // all together
+	cleaning        time.Duration // taking the noise out, all together
+	noise           float64       // denoise.Filter.Noise at the end
 	silent          string        // why there is no sound
 }
 
@@ -231,6 +238,7 @@ func (t *take) record(ctx context.Context) (*mp4.Writer, error) {
 	var video *ave.Video
 	var w *mp4.Writer
 	var pace pacer
+	var clean *denoise.Filter
 	var failed error
 	defer func() {
 		if video != nil {
@@ -261,6 +269,8 @@ func (t *take) record(ctx context.Context) (*mp4.Writer, error) {
 			t.set(phase)
 			t.sound.begin(fr.At)
 			w = mp4.NewWriter(fr.Width&^63, fr.Height)
+			clean = denoise.New(fr.Width&^63, fr.Height)
+			clean.Run = func(n int, f func(int)) { gpu.ParallelStrips(n, func(_, i int) { f(i) }) }
 			var err error
 			if video, err = enc.Open(ctx, ave.Params{Width: fr.Width &^ 63, Height: fr.Height, FPSNum: filmRate, FPSDen: 1,
 				GOP: filmRate / 2, Quality: filmQuality, Profile: ave.High}); err != nil {
@@ -275,7 +285,11 @@ func (t *take) record(ctx context.Context) (*mp4.Writer, error) {
 				return false
 			}
 			t0 := time.Now()
-			b, err := video.Encode(ctx, &ave.Picture{Y: fr.NV12, CbCr: fr.NV12[fr.StrideY*fr.Height:], YStride: fr.StrideY, CStride: fr.StrideUV})
+			y, c := clean.Picture(fr.NV12, fr.StrideY, fr.NV12[fr.StrideY*fr.Height:], fr.StrideUV)
+			t.stats.cleaning += time.Since(t0)
+			t.stats.noise = clean.Noise()
+			t0 = time.Now()
+			b, err := video.Encode(ctx, &ave.Picture{Y: y, CbCr: c, YStride: fr.Width &^ 63, CStride: fr.Width &^ 63})
 			if err != nil {
 				return fail(err)
 			}

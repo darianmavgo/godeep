@@ -270,8 +270,8 @@ func (p *params) start(c command, b *buffers, client uint32, token uint64) {
 }
 
 // process fills in Process for picture n of the session, in slot n modulo
-// the slots.
-func (p *params) process(c command, b *buffers, client uint32, token uint64, n uint32) {
+// the slots. A qp other than the session's is untried (TestAVE tries it).
+func (p *params) process(c command, b *buffers, client uint32, token uint64, n uint32, qp int) {
 	at := int(n % frameSlots)
 	s := &b.slots[at]
 	c.header(cmdProcess, client, token, subProcess+uint32(at))
@@ -292,12 +292,12 @@ func (p *params) process(c command, b *buffers, client uint32, token uint64, n u
 		slice.p32(0x008, 1)
 		slice.p32(0x040, 1)
 	}
-	slice.p32(0x01c, pos&15)                 // frame_num
-	slice.p32(0x024, 1^(n/uint32(p.gop))&1)  // idr_pic_id
-	slice.p32(0x028, 2*pos&0xff)             // pic_order_cnt_lsb
-	slice.p8(0x03c, 1)                       // direct_spatial_mv_pred
-	slice.p32(0x050, uint32(int32(p.qp)-26)) // slice_qp_delta
-	slice.p32(0x980, 0xffffffff)             // automatic variance
+	slice.p32(0x01c, pos&15)                // frame_num
+	slice.p32(0x024, 1^(n/uint32(p.gop))&1) // idr_pic_id
+	slice.p32(0x028, 2*pos&0xff)            // pic_order_cnt_lsb
+	slice.p8(0x03c, 1)                      // direct_spatial_mv_pred
+	slice.p32(0x050, uint32(int32(qp)-26))  // slice_qp_delta
+	slice.p32(0x980, 0xffffffff)            // automatic variance
 
 	c.p32(0x9c8, 0xf68) // the picture structure's size
 	c.p32(0x9d4, p.fpsInt())
