@@ -7,6 +7,7 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Files: volumes, folders, trash | Cmd+E | `files [PATH]` | `filesgio.go`, `fileops.go` |
 | Trash, with put back | Cmd+Delete in Files | `trash` | `trash.go` |
 | Search apps and files, sums | Cmd+Space, F4 | `search TEXT` | `search.go` |
+| Audio shots: a recording of what the microphone hears, kept like a screenshot | | `audioshot` | `audioshot.go` |
 | Screenshots: screen, part or window, menu | Shift+Cmd+3, 4, 5 | `screenshot` | `shot.go`; `kernel/wm/pick.go` |
 | Notifications; the list is in the clock's menu | | `notify TITLE [BODY]` | `notify.go`; `kernel/wm/toast.go` |
 | Mission Control: every window, live | Ctrl+Up, F3 | | `kernel/wm/overview.go` |

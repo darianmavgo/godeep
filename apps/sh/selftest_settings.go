@@ -524,6 +524,14 @@ func (t *deskTest) scale() error {
 func (t *deskTest) panes() error {
 	open := func(s LookState) bool { return window(s, settingsTitle) != nil }
 	shut := func(s LookState) bool { return window(s, settingsTitle) == nil }
+	t0 := time.Now()
+	_ = readSys(t.ctx, t.env)
+	t1 := time.Now()
+	_ = readBattery(t.ctx, t.env)
+	t.note("a pane's values take %v, the battery's %v", t1.Sub(t0).Round(time.Millisecond), time.Since(t1).Round(time.Millisecond))
+	if t1.Sub(t0) > time.Second {
+		return errors.New("the panes' values come too late for their pictures")
+	}
 	for _, p := range settingsPanes {
 		t.dk.openSettings(p.id, "")
 		if _, err := t.until("Settings window", 5*time.Second, open); err != nil {

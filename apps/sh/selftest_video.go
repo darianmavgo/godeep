@@ -124,7 +124,9 @@ func testVideo(ctx context.Context, env Env) error {
 		if err := play(0, len(m.video.Samples)); err != nil {
 			return err
 		}
-		if err := play(2500*time.Millisecond, 90); err != nil {
+		heard, err := hear(ctx, env, p.Go, func(context.Context) error { return play(2500*time.Millisecond, 90) })
+		note += heard.keep(ctx, env, "video") + "\n"
+		if err != nil {
 			return err
 		}
 		// The test picture has every colour in it.

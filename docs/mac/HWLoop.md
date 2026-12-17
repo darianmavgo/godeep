@@ -47,6 +47,18 @@ The latest slot keeps the last test's boot arguments: after the loop, run `make 
 
 Results: `PASS`, `FAIL`, `HUNG` (a test left no result), `NOLOG` (no log from that boot). Only a `PASS` line for every test asked for is a pass; a skip isn't.
 
+## Looking and listening afterwards
+
+Self-tests leave pictures in godeep.db's `screenshots` and sound in `audio_shots`, named `selftest ...`, the last run's only. From Omarchy:
+
+```
+DB="file:/mnt/godeepdata/godeep/godeep.db?mode=ro&immutable=1"
+sqlite3 "$DB" "SELECT id, name, ms, peak_db, rms_db FROM audio_shot_list"
+sqlite3 "$DB" "SELECT writefile('/tmp/' || replace(name, ' ', '-'), wav) FROM audio_shots"
+```
+
+An audio shot records the room for a few seconds, people in it too, with the microphone turned on even if Settings mutes it; the choice is put back.
+
 ## The queue
 
 A guest selftest that measures the device is the pass condition. Never mark a row native on "the driver says ready".

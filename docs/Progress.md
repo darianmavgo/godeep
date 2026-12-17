@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-248 capabilities of 107 drivers and subsystems: 128 confirmed native, 10 seen on Parallels.
+249 capabilities of 107 drivers and subsystems: 128 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -60,10 +60,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
-| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Every pane opens on the Mac; Wi-Fi and Bluetooth show its real state. Bug seen in the 09:31 boot's pictures: 1.5 s after opening the other panes still show empty values (volume 0%, no microphone, 1 January 0001), and TestSettings passes anyway. Likely the first reading of the system is slow. Next: show nothing until it is there, and have the test check values. |
+| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Every pane opens on the Mac, but most were empty 1.5 s after opening (09:31 boot): the values waited for the battery's. Now they don't; not seen on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
-| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | Filmed by hand at 09:34: 5 s of 1080p and sound in an MP4 that decodes without an error and played to its end on the Mac. Its sound was nearly silent (microphones row). TestRecord still fails: its tone goes to the HDMI port, the first device that can play. Films are 128 Mbit/s, about 8 expected. Nobody has reported how the picture looks. |
+| audio shots | 2026-12-17 10:28 | n/a |  | Built, not run on the Mac yet: audioshot records the microphone into godeep.db (audio_shots), and TestSound, TestVideo, TestRecord and the narrator step keep what the microphones heard. Host tests cover the WAV and level arithmetic only |
+| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | Filmed by hand at 09:34: 5 s of 1080p and sound in an MP4 that ffmpeg decodes. TestRecord failed since its tone went to the HDMI port: now the speakers. 128 Mbit/s was the sensor's noise at QP 24: now QP 33. Neither change has run on the Mac yet |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -622,7 +623,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock left of the notch seen in the 07:27 boot's pictures; full screen below the notch not seen natively |
+| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock left of the notch seen in the 07:27 boot's pictures. At scale 3 the clock was cut off (09:31 boot): now the tray's first pills give way; host test on the real bar documents, not seen on the Mac yet. Full screen under the notch not looked at |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |

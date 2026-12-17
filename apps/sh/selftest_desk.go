@@ -642,7 +642,9 @@ func (t *deskTest) narrator() error {
 	t.wait(2 * time.Second)
 	t.dk.house.voice.silence()
 	t0 := time.Now()
-	if err := speakText(t.ctx, t.env, "Hello from godeep.", 170); err != nil {
+	if err := t.heardPlaying("narrator", func(ctx context.Context) error {
+		return speakText(ctx, t.env, "Hello from godeep.", 170)
+	}); err != nil {
 		return fmt.Errorf("speaking: %w", err)
 	}
 	if d := time.Since(t0); d < 700*time.Millisecond {

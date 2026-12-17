@@ -7,7 +7,6 @@ import (
 	"math"
 	"time"
 
-	"godeep/drivers/apple/macaudio"
 	"godeep/pkg/aac"
 )
 
@@ -15,7 +14,8 @@ import (
 // the microphone into an MP4, while the speakers play a soft tone that the
 // microphone must hear, then plays the film in its window. The camera must
 // have been off before, so that its firmware boots again, and be off after.
-// The film is deleted, and no picture of it is kept: only numbers are.
+// The film is deleted and no picture of it is kept; its sound is, as the
+// audio shot "selftest film". A muted microphone is turned on meanwhile.
 func testRecord(ctx context.Context, env Env) error {
 	return onDesktop(ctx, env, 90*time.Second, (*deskTest).record)
 }
@@ -34,6 +34,11 @@ func (t *deskTest) record() (err error) {
 	}
 	_ = w.Mkdir(dir)
 	defer func() { err = errors.Join(err, w.Remove(dir+"/selftest.mp4")) }()
+	back, err := choose(t, "mic", defMic, func(m *micPref) { *m = defMic })
+	if err != nil {
+		return err
+	}
+	defer back()
 	if err := t.cameraOff("before"); err != nil {
 		return err
 	}
@@ -144,16 +149,7 @@ func (t *deskTest) tone(ctx context.Context, tk *take) error {
 		case <-time.After(5 * time.Millisecond):
 		}
 	}
-	speakers, ok := find[audioPlayer](t.env)
-	if !ok {
-		return errors.New("no speakers")
-	}
-	n := 0
-	return speakers.Play(t.ctx, func() (float64, float64, bool) {
-		v := 0.3 * math.Sin(2*math.Pi*toneHz*float64(n)/macaudio.SampleRate)
-		n++
-		return v, v, n < int(toneLasts.Seconds()*macaudio.SampleRate)
-	})
+	return onSpeakers(t.ctx, t.env, sine(toneHz, toneLasts, 0.3, 0.3))
 }
 
 // heard looks for the tone in the film's sound.
@@ -183,6 +179,11 @@ func (t *deskTest) heard(file string) error {
 		}
 		all = append(all, out[0]...)
 	}
+	if note, err := keepSound(t.ctx, t.env, "film", all, d.Rate); err != nil {
+		t.note("its sound isn't kept: %v", err)
+	} else {
+		t.note("%s", note)
+	}
 	const step = 0.05 // seconds
 	n := int(step * float64(d.Rate))
 	var levels []float64
@@ -204,11 +205,6 @@ func (t *deskTest) heard(file string) error {
 	db := 20 * math.Log10(max(during, 1e-9)/max(before, 1e-9))
 	t.notes = append(t.notes, fmt.Sprintf("the tone is %.0f dB over the room and begins at %.2f s", db, begins))
 	if db < 12 || begins < 0 {
-		p, err := changePref(t.ctx, t.env, "mic", defMic, nil)
-		if err == nil && p.Muted {
-			t.notes = append(t.notes, "the microphone is muted in Settings")
-			return nil
-		}
 		return errors.New("the film's sound doesn't have the tone")
 	}
 	return nil

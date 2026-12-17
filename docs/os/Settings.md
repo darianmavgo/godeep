@@ -34,6 +34,7 @@ godeep keeps **one** database: `GODEEPDATA:godeep/godeep.db`. Wi-Fi networks, Bl
 | Notifications (the newest 200) | `notifications` **table** | the table | `st.AddNotification`, `st.Notifications`; `apps/sh/notify.go` | `notify TITLE [BODY]`, the clock's menu |
 | Where trashed files came from (the files stay on their volume, in `.Trash`) | `trash` **table** | the table | `st.AddTrash`, `st.Trash`; `apps/sh/trash.go` | `trash`, the Files window |
 | Screenshots (PNG) | `screenshots` **table** | `screenshot_list` (without the pictures) | `st.AddScreenshot`, `st.Screenshots`; `apps/sh/shot.go` | `screenshot ls`, `screenshot save ID PATH` |
+| Audio shots: what the microphone heard, as WAV (a self-test keeps one of what it plays) | `audio_shots` **table** | `audio_shot_list` (without the sound) | `st.AddAudioShot`, `st.AudioShots`; `apps/sh/audioshot.go` | `audioshot [SECONDS]`, `audioshot ls`, `audioshot play ID`, `audioshot save ID PATH` |
 | File names, for the search | `file_index` **table** | `file_index_usage` | `st.IndexFiles`, `st.SearchFiles`; `apps/sh/search.go` | `search TEXT`, `search -index` |
 | WASI programs run by wazero | `wasm_app` **table** | `wasm_apps` (name, usage, size, updated; the module stays in the table) | `st.WasmApp`, `st.PutWasmApp`, `st.DeleteWasmApp`; `apps/wasm.Seed` inserts `hello` when that row is missing | `wasm`, `hello [TEXT...]`, `settings sql 'SELECT name, size FROM wasm_apps'` |
 | Everything, summarised | – | `namespaces` | `st.Namespaces` | `settings` |

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"godeep/fs/memfs"
 )
@@ -146,5 +147,39 @@ func TestFileIndex(t *testing.T) {
 	}
 	if got := find("notes"); len(got) != 1 {
 		t.Errorf("files that went away: %q", got)
+	}
+}
+
+func TestAudioShots(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if _, err := s.AudioShot(ctx, 0); !errors.Is(err, ErrNoRow) {
+		t.Fatalf("the newest of none: %v", err)
+	}
+	if _, err := s.AddAudioShot(ctx, AudioShot{Name: "empty"}); err == nil {
+		t.Fatal("no recording was accepted")
+	}
+	a, err := s.AddAudioShot(ctx, AudioShot{Name: "a", Length: 1500 * time.Millisecond, Rate: 48000, PeakDB: -3.5, RMSDB: -20, WAV: []byte("one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.AddAudioShot(ctx, AudioShot{Name: "b", WAV: []byte("four")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, err := s.AudioShots(ctx); err != nil || len(l) != 2 || l[0].ID != b || l[0].WAV != nil || l[0].Size != 4 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if p, err := s.AudioShot(ctx, 0); err != nil || p.ID != b {
+		t.Fatalf("newest: %+v %v", p, err)
+	}
+	if p, err := s.AudioShot(ctx, a); err != nil || string(p.WAV) != "one" || p.Length != 1500*time.Millisecond || p.Rate != 48000 || p.PeakDB != -3.5 || p.RMSDB != -20 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if err := s.DeleteAudioShot(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AudioShot(ctx, a); !errors.Is(err, ErrNoRow) {
+		t.Fatalf("deleted: %v", err)
 	}
 }

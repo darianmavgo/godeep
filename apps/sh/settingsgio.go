@@ -163,12 +163,16 @@ func (a *settingsApp) poll(ctx context.Context) {
 	var batAt time.Time
 	for {
 		s := readSys(ctx, a.env)
-		if now := time.Now(); now.Sub(batAt) > 5*time.Second { // it asks the SMC a lot
-			bat, batAt = readBattery(ctx, a.env), now
-		}
 		s.bat = bat
-		a.live.Store(&s)
+		a.live.Store(&s) // before the battery: it asks the SMC a lot
 		a.poke()
+		if now := time.Now(); now.Sub(batAt) > 5*time.Second {
+			bat, batAt = readBattery(ctx, a.env), now
+			with := s
+			with.bat = bat
+			a.live.Store(&with)
+			a.poke()
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -286,7 +290,10 @@ func (a *settingsApp) sidebar(gtx layout.Context) layout.Dimensions {
 
 func (a *settingsApp) body(gtx layout.Context) layout.Dimensions {
 	p := settingsPanes[a.pane]
-	rows := p.rows(a)
+	rows := []layout.Widget{a.text("Reading the settings…")}
+	if a.live.Load() != nil || a.ctx == nil { // not zeros for what isn't known yet
+		rows = p.rows(a)
+	}
 	return layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

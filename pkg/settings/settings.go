@@ -723,6 +723,8 @@ var migrations = []string{
 	netSetupSchema,
 	// desktop_modes: the desktop's modes (apps/deskmode).
 	desktopModesSchema,
+	// audio_shots: what the microphone heard, as WAV (desktop.go).
+	audioShotSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

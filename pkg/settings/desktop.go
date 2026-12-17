@@ -79,6 +79,23 @@ const desktopModesSchema = `DROP VIEW IF EXISTS desktop_modes;
 			updated, target
 		FROM settings_all WHERE ns = 'desktop.modes';`
 
+// audioShotSchema is the migration for audio shots: what the microphone
+// heard, kept the way screenshots keep the screen.
+const audioShotSchema = `CREATE TABLE IF NOT EXISTS audio_shots (
+		id      INTEGER PRIMARY KEY,
+		name    TEXT NOT NULL,
+		created TEXT NOT NULL,
+		ms      INTEGER NOT NULL,
+		rate    INTEGER NOT NULL,
+		peak_db REAL NOT NULL,
+		rms_db  REAL NOT NULL,
+		size    INTEGER NOT NULL,
+		wav     BLOB NOT NULL
+	);
+	DROP VIEW IF EXISTS audio_shot_list;
+	CREATE VIEW audio_shot_list AS
+		SELECT id, name, created, ms, rate, peak_db, rms_db, size FROM audio_shots;`
+
 // ErrNoRow: the id names nothing.
 var ErrNoRow = errors.New("settings: no such row")
 
@@ -316,6 +333,87 @@ func (s *Store) Screenshot(ctx context.Context, id int64) (Screenshot, error) {
 func (s *Store) DeleteScreenshot(ctx context.Context, id int64) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		return run(db, `DELETE FROM screenshots WHERE id = ?`, func(st *sqlite3.Stmt) { st.BindInt64(1, id) }, nil)
+	})
+}
+
+// AudioShot is a recording kept in the database, a WAV file. Levels are dB
+// below full scale.
+type AudioShot struct {
+	ID            int64
+	Name          string
+	Created       time.Time
+	Length        time.Duration
+	Rate          int
+	PeakDB, RMSDB float64
+	Size          int64
+	WAV           []byte
+}
+
+// AddAudioShot stores a recording and returns its id.
+func (s *Store) AddAudioShot(ctx context.Context, a AudioShot) (int64, error) {
+	if len(a.WAV) == 0 || a.Name == "" {
+		return 0, errors.New("audio shot: a name and a recording are needed")
+	}
+	if a.Created.IsZero() {
+		a.Created = time.Now()
+	}
+	var id int64
+	err := s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return run(db, `INSERT INTO audio_shots (name, created, ms, rate, peak_db, rms_db, size, wav) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			func(st *sqlite3.Stmt) {
+				st.BindText(1, a.Name)
+				st.BindText(2, stamp(a.Created))
+				st.BindInt64(3, a.Length.Milliseconds())
+				st.BindInt64(4, int64(a.Rate))
+				st.BindFloat(5, a.PeakDB)
+				st.BindFloat(6, a.RMSDB)
+				st.BindInt64(7, int64(len(a.WAV)))
+				st.BindBlob(8, a.WAV)
+			}, func(st *sqlite3.Stmt) { id = st.ColumnInt64(0) })
+	})
+	return id, err
+}
+
+const audioShotColumns = `id, name, created, ms, rate, peak_db, rms_db, size`
+
+func audioShotRow(st *sqlite3.Stmt) AudioShot {
+	a := AudioShot{ID: st.ColumnInt64(0), Name: st.ColumnText(1), Length: time.Duration(st.ColumnInt64(3)) * time.Millisecond,
+		Rate: st.ColumnInt(4), PeakDB: st.ColumnFloat(5), RMSDB: st.ColumnFloat(6), Size: st.ColumnInt64(7)}
+	a.Created, _ = time.Parse(time.RFC3339, st.ColumnText(2))
+	return a
+}
+
+// AudioShots lists them, newest first, without their sound.
+func (s *Store) AudioShots(ctx context.Context) ([]AudioShot, error) {
+	var out []AudioShot
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		return run(db, `SELECT `+audioShotColumns+` FROM audio_shots ORDER BY id DESC`, nil,
+			func(st *sqlite3.Stmt) { out = append(out, audioShotRow(st)) })
+	})
+	return out, err
+}
+
+// AudioShot is one with its sound (id 0: the newest).
+func (s *Store) AudioShot(ctx context.Context, id int64) (AudioShot, error) {
+	var a AudioShot
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		return run(db, `SELECT `+audioShotColumns+`, wav FROM audio_shots WHERE ? IN (0, id) ORDER BY id DESC LIMIT 1`,
+			func(st *sqlite3.Stmt) { st.BindInt64(1, id) },
+			func(st *sqlite3.Stmt) {
+				a = audioShotRow(st)
+				a.WAV = append([]byte(nil), st.ColumnRawBlob(8)...)
+			})
+	})
+	if err == nil && a.ID == 0 {
+		err = ErrNoRow
+	}
+	return a, err
+}
+
+// DeleteAudioShot removes one.
+func (s *Store) DeleteAudioShot(ctx context.Context, id int64) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return run(db, `DELETE FROM audio_shots WHERE id = ?`, func(st *sqlite3.Stmt) { st.BindInt64(1, id) }, nil)
 	})
 }
 
