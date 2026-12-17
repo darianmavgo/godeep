@@ -2,6 +2,7 @@ package ave
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -24,6 +25,7 @@ type session struct {
 	n      uint32 // pictures sent
 	rate   *rate  // nil: one QP for all
 	qps    [frameSlots]int
+	change func(c command, start bool) // nil: nothing to change
 }
 
 func (s *session) nextToken() uint64 {
@@ -43,13 +45,14 @@ var ErrBusy = errors.New("ave: another video is being encoded")
 // Open starts a video.
 func (e *Encoder) Open(ctx context.Context, in Params) (*Video, error) { return e.open(ctx, in, nil) }
 
-// open is Open with words of Start changed (the self test's experiments).
-func (e *Encoder) open(ctx context.Context, in Params, words []word) (*Video, error) {
+// open is Open with a chance to change Start and every Process before they
+// are sent (TestWords).
+func (e *Encoder) open(ctx context.Context, in Params, change func(c command, start bool)) (*Video, error) {
 	p, err := in.resolve()
 	if err != nil {
 		return nil, err
 	}
-	s := &session{p: p, token: tokenBase}
+	s := &session{p: p, token: tokenBase, change: change}
 	if in.BitRate > 0 {
 		s.rate = newRate(&s.p, in.BitRate)
 	}
@@ -76,8 +79,8 @@ func (e *Encoder) open(ctx context.Context, in Params, words []word) (*Video, er
 		c := command(l.ipc.Bytes[startAt : startAt+startSize])
 		clear(c)
 		p.start(c, s.b, s.client, s.nextToken())
-		for _, w := range words {
-			c.p32(w.at, w.v)
+		if change != nil {
+			change(c, true)
 		}
 		if err := l.call("start", cmdStart, startAt, startSize, startLimit, startTimeout); err != nil {
 			return e.fail(err)
@@ -121,6 +124,9 @@ func (s *session) submit(e *Encoder) error {
 	}
 	s.qps[at] = qp
 	s.p.process(c, s.b, s.client, s.nextToken(), s.n, qp)
+	if s.change != nil {
+		s.change(c, false)
+	}
 	sl.busy, sl.status = true, 0
 	s.n++
 	return l.post(off, processSize, processLimit)
@@ -129,7 +135,7 @@ func (s *session) submit(e *Encoder) error {
 // collect waits for picture n and returns its stream.
 func (s *session) collect(e *Encoder, n uint32) ([]byte, error) {
 	sl := &s.b.slots[n%frameSlots]
-	if err := e.link.wait(fmt.Sprintf("picture %d", n), replyTimeout, func() bool { return !sl.busy }); err != nil {
+	if err := e.link.wait(fmt.Sprintf("picture %d", n), cmp.Or(e.patience, replyTimeout), func() bool { return !sl.busy }); err != nil {
 		return nil, err
 	}
 	if sl.status != statusOK {
@@ -206,6 +212,7 @@ func (s *session) close(e *Encoder) error {
 	}
 	e.session = nil
 	e.videos.Add(1)
+	e.hangs = 0
 	s.b.free()
 	return nil
 }

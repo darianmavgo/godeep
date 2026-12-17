@@ -37,8 +37,7 @@ const (
 	filmRate    = 30 // the sensor's pictures a second
 	// ave.Params.Quality: QP 28. Of a film whose noise is gone (pkg/denoise)
 	// this encoder makes 33 Mbit/s, and 30 at QP 39: the rest goes into motion
-	// vectors nobody needs (docs/mac/NativeMac.md). ave.Params.BitRate waits
-	// for TestAVE to show that a picture may have its own QP.
+	// vectors nobody needs (docs/mac/NativeMac.md).
 	filmQuality   = 60
 	soundBits     = 128000
 	countdown     = 3

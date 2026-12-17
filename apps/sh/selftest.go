@@ -43,7 +43,7 @@ func (p passed) Error() string { return p.note }
 // (make check-native) read the report as go test subtests.
 type guestTest struct {
 	name  string
-	where string // any, parallels, mac
+	where string // any, parallels, mac; asked: on the Mac, and only by name
 	fn    func(ctx context.Context, env Env) error
 }
 
@@ -96,6 +96,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestHDMISound", "mac", testHDMISound},
 		{"TestCamera", "mac", deviceTest("apple,t6000-isp")},
 		{"TestRecord", "mac", testRecord},
+		{"TestEncoderWords", "asked", testEncoderWords},
 		{"TestUSBHeadset", "mac", testUSBHeadset},
 		{"TestUSBLink", "mac", testUSBLink},
 		{"TestAGX", "mac", testAGX},
@@ -115,7 +116,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	}
 	var run []guestTest
 	for _, t := range tests {
-		if len(args) == 0 || containsAny(t.name, args) {
+		if len(args) == 0 && t.where != "asked" || len(args) > 0 && containsAny(t.name, args) {
 			run = append(run, t)
 		}
 	}
@@ -135,7 +136,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		fmt.Fprintf(out, "=== RUN   %s\n", t.name)
 		t0 := time.Now()
 		var err error
-		if t.where != "any" && t.where != here {
+		if t.where != "any" && t.where != here && !(t.where == "asked" && here == "mac") {
 			err = skipf("for %s only (this is %s)", t.where, here)
 		} else {
 			err = t.fn(ctx, env)
@@ -465,6 +466,24 @@ func deviceTest(compatible string) func(context.Context, Env) error {
 			}
 		}
 	}
+}
+
+// testEncoderWords looks for an unknown setting of the H.264 encoder
+// (drivers/apple/ave TestWords). It takes minutes.
+func testEncoderWords(ctx context.Context, env Env) error {
+	enc, ok := find[interface {
+		TestWords(context.Context) (string, error)
+	}](env)
+	if !ok {
+		return errors.New("no encoder")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+	defer cancel()
+	note, err := enc.TestWords(ctx)
+	if err != nil {
+		return fmt.Errorf("%w\n%s", err, note)
+	}
+	return passed{note}
 }
 
 // deviceTests is deviceTest for n devices of one kind: each must pass.

@@ -186,8 +186,10 @@ type Encoder struct {
 	session *session
 	clients uint32
 
-	interrupts, polls, pictures, videos, starts atomic.Uint64
-	broken                                      atomic.Pointer[string]
+	interrupts, polls, pictures, videos, starts, recoveries atomic.Uint64
+	broken                                                  atomic.Pointer[string]
+	hangs                                                   int           // the firmware was given up this often since a video last ended well
+	patience                                                time.Duration // for a picture
 }
 
 // speeder is the PMP's driver, which raises the memory and the fabric for
@@ -396,8 +398,10 @@ func (e *Encoder) run(ctx context.Context) error {
 			}
 		case j := <-e.jobs:
 			if s := e.broken.Load(); s != nil {
-				j.done <- fmt.Errorf("ave: the encoder is stuck until the next boot: %s", *s)
-				continue
+				if err := e.recover(); err != nil {
+					j.done <- fmt.Errorf("ave: the encoder is stuck until the next boot (%w): %s", err, *s)
+					continue
+				}
 			}
 			j.done <- j.do()
 		}
@@ -408,10 +412,48 @@ func (e *Encoder) run(ctx context.Context) error {
 // must not be freed.
 func (e *Encoder) fail(err error) error {
 	s := err.Error()
-	if e.broken.CompareAndSwap(nil, &s) {
+	if e.broken.CompareAndSwap(nil, &s) && e.patience == 0 { // TestWords has its own list
 		e.logf("stuck: %s", s)
 	}
 	return err
+}
+
+// maxHangs is how many videos in a row may end with stuck firmware before
+// the encoder is left alone until the next boot.
+const maxHangs = 3
+
+// recover stops firmware that was given up and takes the encoder's power.
+// Without power nothing of it can use its memory any more, so that is freed,
+// and the next video starts the firmware again. The video that was open is
+// lost.
+func (e *Encoder) recover() error {
+	if e.link == nil {
+		return errors.New("it never started")
+	}
+	if !e.powered {
+		return errors.New("it lost its power")
+	}
+	if e.hangs >= maxHangs {
+		return fmt.Errorf("%d times in a row", e.hangs)
+	}
+	e.hangs++
+	ipc := e.link.ipc
+	e.cpu.Write32(CTRL, 0)
+	time.Sleep(20 * time.Millisecond) // what the engines have under way
+	if err := e.stopCPU(); err != nil {
+		return err
+	}
+	ipc.Free()
+	if s := e.session; s != nil {
+		s.b.free()
+		e.session = nil
+	}
+	e.recoveries.Add(1)
+	e.broken.Store(nil)
+	if e.patience == 0 {
+		e.logf("stopped the stuck firmware; the next video starts it again")
+	}
+	return nil
 }
 
 // ask has run's goroutine call do.
@@ -610,6 +652,9 @@ func (e *Encoder) state() string {
 func (e *Encoder) Devices() []string {
 	s := fmt.Sprintf("H.264 encoder: %d videos, %d pictures, firmware started %d times, %d interrupts, %d timed polls",
 		e.videos.Load(), e.pictures.Load(), e.starts.Load(), e.interrupts.Load(), e.polls.Load())
+	if n := e.recoveries.Load(); n > 0 {
+		s += fmt.Sprintf(", restarted %d times after it got stuck", n)
+	}
 	if b := e.broken.Load(); b != nil {
 		s += "; stuck: " + *b
 	}
