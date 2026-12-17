@@ -1,7 +1,5 @@
 // Package media drives the M1 Pro's hardware video and image accelerators:
 //   - AVE: Apple Video Encoder ("apple,t6000-ave" / "ave2") — H.264/HEVC
-//   - JPEG: Hardware JPEG codec ("apple,t6000-jpeg" / "jpeg,t6000")
-//   - Scaler: 2D hardware image scaler ("apple,t6000-scaler" / "scaler,t6000")
 //
 // Each engine sits behind a DART IOMMU and executes DMA-mapped jobs serialized
 // by a single owning mutex/MMIO window.
@@ -27,10 +25,6 @@ import (
 const (
 	CompatAVE       = "apple,t6000-ave"
 	CompatAVELegacy = "ave2"
-	CompatJPEG      = "apple,t6000-jpeg"
-	CompatJPEGLeg   = "jpeg,t6000"
-	CompatScaler    = "apple,t6000-scaler"
-	CompatScalerLeg = "scaler,t6000"
 
 	IOVABase   = 0x1000_0000
 	JobTimeout = 2 * time.Second
@@ -59,9 +53,7 @@ const (
 type Kind string
 
 const (
-	KindAVE    Kind = "AVE (video encode)"
-	KindJPEG   Kind = "JPEG"
-	KindScaler Kind = "Scaler"
+	KindAVE Kind = "AVE (video encode)"
 )
 
 // Codec identifies a hardware video codec for AVE.
@@ -105,23 +97,23 @@ func ConfigFromFDT(n *fdt.Node, kind Kind) (Config, error) {
 
 // Job describes one DMA-backed media operation.
 type Job struct {
-	Op                 uint32
-	Src, Dst           *dma.Buffer
-	SrcLen, DstLen     uint32
-	SrcW, SrcH         uint16
-	DstW, DstH         uint16
-	Param              uint32
+	Op             uint32
+	Src, Dst       *dma.Buffer
+	SrcLen, DstLen uint32
+	SrcW, SrcH     uint16
+	DstW, DstH     uint16
+	Param          uint32
 }
 
-// Engine is the published service for one AVE/JPEG/Scaler block.
+// Engine is the published service for the AVE.
 type Engine struct {
-	mu       sync.Mutex
-	kind     Kind
-	r        mmio.Regs
-	alloc    *dma.Allocator
-	fault    func() string // the DART's last fault
-	jobs     atomic.Uint64
-	errs     atomic.Uint64
+	mu    sync.Mutex
+	kind  Kind
+	r     mmio.Regs
+	alloc *dma.Allocator
+	fault func() string // the DART's last fault
+	jobs  atomic.Uint64
+	errs  atomic.Uint64
 }
 
 // New creates an Engine wrapping r.
@@ -187,16 +179,6 @@ func (e *Engine) EncodeVideo(ctx context.Context, codec Codec, src, dst *dma.Buf
 	return e.Submit(ctx, Job{Op: uint32(codec), Src: src, Dst: dst, SrcLen: uint32(len(src.Bytes)), DstLen: uint32(len(dst.Bytes)), SrcW: w, SrcH: h, Param: bitrate})
 }
 
-// EncodeJPEG submits a hardware JPEG compression job.
-func (e *Engine) EncodeJPEG(ctx context.Context, src, dst *dma.Buffer, w, h uint16, quality uint32) (int, error) {
-	return e.Submit(ctx, Job{Op: 1, Src: src, Dst: dst, SrcLen: uint32(len(src.Bytes)), DstLen: uint32(len(dst.Bytes)), SrcW: w, SrcH: h, Param: quality})
-}
-
-// Scale2D submits a hardware 2D image scaling job.
-func (e *Engine) Scale2D(ctx context.Context, src, dst *dma.Buffer, srcW, srcH, dstW, dstH uint16) (int, error) {
-	return e.Submit(ctx, Job{Op: 1, Src: src, Dst: dst, SrcLen: uint32(len(src.Bytes)), DstLen: uint32(len(dst.Bytes)), SrcW: srcW, SrcH: srcH, DstW: dstW, DstH: dstH})
-}
-
 // Devices reports media accelerator telemetry for lsdev.
 func (e *Engine) Devices() []string {
 	out := []string{fmt.Sprintf("Apple %s: jobs %d, errors %d", e.kind, e.jobs.Load(), e.errs.Load())}
@@ -208,15 +190,13 @@ func (e *Engine) Devices() []string {
 	return out
 }
 
-// Drivers returns device drivers for the Apple media engines without a real driver yet (AVE, JPEG, Scaler).
+// Drivers returns device drivers for the Apple media engines without a real driver yet (AVE).
 func Drivers(regs func(base uint64) mmio.Regs) []dev.Driver {
 	pairs := []struct {
 		compat string
 		kind   Kind
 	}{
 		{CompatAVE, KindAVE}, {CompatAVELegacy, KindAVE},
-		{CompatJPEG, KindJPEG}, {CompatJPEGLeg, KindJPEG},
-		{CompatScaler, KindScaler}, {CompatScalerLeg, KindScaler},
 	}
 	out := make([]dev.Driver, 0, len(pairs))
 	for _, p := range pairs {

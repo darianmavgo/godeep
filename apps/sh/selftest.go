@@ -82,6 +82,8 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestPMP", "mac", deviceTest("apple,t6000-pmp-v2")},
 		{"TestProRes", "mac", deviceTest("apple,t6000-prores")},
 		{"TestAVD", "mac", deviceTest("apple,t6000-avd")},
+		{"TestJPEG", "mac", deviceTests("apple,t6000-jpeg", 2)},
+		{"TestScaler", "mac", deviceTest("apple,t6000-scaler")},
 		{"TestVideo", "mac", testVideo},
 		{"TestDCP", "mac", deviceTest("apple,t6000-dcp")},
 		{"TestHDMI", "mac", deviceTest("godeep,dcpext-hdmi")},
@@ -452,6 +454,47 @@ func deviceTest(compatible string) func(context.Context, Env) error {
 			case <-time.After(200 * time.Millisecond):
 			case <-ctx.Done():
 				return fmt.Errorf("%s: %s", compatible, state)
+			}
+		}
+	}
+}
+
+// deviceTests is deviceTest for n devices of one kind: each must pass.
+func deviceTests(compatible string, n int) func(context.Context, Env) error {
+	return func(ctx context.Context, env Env) error {
+		if env.Dev == nil {
+			return skipf("no device manager")
+		}
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		notes, tested := "", map[string]bool{}
+		for {
+			state := ""
+			for _, s := range env.Dev.List() {
+				if s.Compatible != compatible || tested[s.Name] {
+					continue
+				}
+				t, ok := s.Service.(dev.SelfTester)
+				if !ok || s.State != dev.Ready {
+					state += fmt.Sprintf(" %s %v", s.Name, s.State)
+					if s.Err != nil {
+						state += " (" + s.Err.Error() + ")"
+					}
+					continue
+				}
+				note, err := t.SelfTest(ctx)
+				notes += s.Name + ": " + note + "\n"
+				if err != nil {
+					return fmt.Errorf("%s: %w\n%s", s.Name, err, notes)
+				}
+				if tested[s.Name] = true; len(tested) == n {
+					return passed{strings.TrimSpace(notes)}
+				}
+			}
+			select {
+			case <-time.After(200 * time.Millisecond):
+			case <-ctx.Done():
+				return fmt.Errorf("%s: %d of %d passed;%s\n%s", compatible, len(tested), n, state, notes)
 			}
 		}
 	}

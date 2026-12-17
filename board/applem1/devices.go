@@ -27,6 +27,7 @@ import (
 	"godeep/drivers/apple/gpio"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/media"
@@ -35,6 +36,7 @@ import (
 	"godeep/drivers/apple/pmgr"
 	"godeep/drivers/apple/pmp"
 	"godeep/drivers/apple/prores"
+	"godeep/drivers/apple/scaler"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -398,17 +400,24 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 			if irqs, err := aic.IRQs(fn); err == nil {
 				n.IRQ = irqs
 			}
-		case media.CompatJPEG, media.CompatJPEGLeg:
-			if c, err := media.ConfigFromFDT(fn, media.KindJPEG); err != nil {
+		case jpeg.Compatible:
+			if c, err := jpeg.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
 			}
-		case media.CompatScaler, media.CompatScalerLeg:
-			if c, err := media.ConfigFromFDT(fn, media.KindScaler); err != nil {
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
+			}
+		case scaler.Compatible:
+			n.Name = "scaler0"
+			if c, err := scaler.ConfigFromFDT(fn); err != nil {
 				n.Config = err
 			} else {
 				n.Config = c
+			}
+			if irqs, err := aic.IRQs(fn); err == nil {
+				n.IRQ = irqs
 			}
 		case agx.Compatible:
 			n.Name = "gpu0"

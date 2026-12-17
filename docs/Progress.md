@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-200 capabilities of 100 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
+202 capabilities of 102 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -250,6 +250,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
 | camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
 
+## `drivers/apple/jpeg`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver. References made by the same engines under Linux. Not booted yet. Decoding isn't known. |
+
 ## `drivers/apple/macaudio`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -266,7 +272,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| media engines | 2026-11-29 22:52 | n/a |  | AVD has a real driver now (drivers/apple/avd) and is gone from here. Left: AVE, JPEG and the scaler, whose register map here matches no known hardware and never ran a job; each needs a real driver. |
+| media engines | 2026-11-29 22:52 | n/a |  | Only AVE, the video encoder, is left here, with a register map that matches no known hardware; it needs a real driver. JPEG and the scaler have their own now. |
 
 ## `drivers/apple/nco`
 
@@ -304,6 +310,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | SART for the SSD | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 |  |
+
+## `drivers/apple/scaler`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| colour conversion | 2026-12-16 19:40 | n/a |  | BGRA, NV12 and P010 at 1:1; the register lists match three macOS traces. References made by the same engine under Linux. Not booted yet. How the scaling filters are set isn't known. |
 
 ## `drivers/apple/sio`
 

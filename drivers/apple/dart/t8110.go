@@ -93,6 +93,18 @@ func (d *T8110) Attach(stream int, t *Tables) error {
 	return d.Invalidate(stream)
 }
 
+// Share points one more stream at t's tables, after Attach: for a device
+// that uses several.
+func (d *T8110) Share(stream int, t *Tables) error {
+	if stream < 0 || stream >= maxStreams {
+		return fmt.Errorf("dart: stream %d", stream)
+	}
+	s := uint64(stream)
+	d.Regs.Write32(T8110_TTBR+4*s, uint32(t.l1.Phys>>14)<<2|T8110_TTBR_VALID)
+	d.Regs.Write32(T8110_TCR+4*s, T8110_TCR_TRANSLATE)
+	return d.Invalidate(stream)
+}
+
 // Detach turns the stream's translation off.
 func (d *T8110) Detach(stream int) error {
 	d.Regs.Write32(T8110_TCR+4*uint64(stream), 0)

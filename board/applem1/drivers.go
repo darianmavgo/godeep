@@ -29,6 +29,7 @@ import (
 	"godeep/drivers/apple/fpwm"
 	"godeep/drivers/apple/i2c"
 	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/jpeg"
 	"godeep/drivers/apple/macaudio"
 	"godeep/drivers/apple/mca"
 	"godeep/drivers/apple/media"
@@ -36,6 +37,7 @@ import (
 	"godeep/drivers/apple/pcie"
 	"godeep/drivers/apple/pmp"
 	"godeep/drivers/apple/prores"
+	"godeep/drivers/apple/scaler"
 	"godeep/drivers/apple/sio"
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/apple/spihid"
@@ -131,6 +133,8 @@ func init() {
 		dev.Register(d)
 	}
 	dev.Register(prores.Driver(window))
+	dev.Register(jpeg.Driver(window))
+	dev.Register(scaler.Driver(window))
 	dev.Register(avd.Driver(window))
 	for _, d := range ane.Drivers(window) {
 		dev.Register(d)
