@@ -33,3 +33,26 @@ func TestBootSurface(t *testing.T) {
 		t.Error("a region without a bus address")
 	}
 }
+
+func TestShrinkable(t *testing.T) {
+	panel := image.Rect(0, 0, 3456, 2234)
+	for _, c := range []struct {
+		dst  image.Point
+		want image.Rectangle
+	}{
+		{image.Pt(1670, 1080), panel},
+		{image.Pt(1728, 1117), panel},
+		{image.Pt(640, 412), image.Rectangle{}},
+	} {
+		got := shrinkable(panel, c.dst)
+		if got.Dx() > c.dst.X*shrinkNum/shrinkDen || got.Dy() > c.dst.Y*shrinkNum/shrinkDen || !got.In(panel) {
+			t.Errorf("%v: %v can't be shown", c.dst, got)
+		}
+		if c.want == panel && got != panel {
+			t.Errorf("%v: %v, want all of the panel", c.dst, got)
+		}
+		if mid := got.Min.Add(got.Max).Div(2); mid.Sub(image.Pt(1728, 1117)).X > 1 || mid.Sub(image.Pt(1728, 1117)).Y > 1 {
+			t.Errorf("%v: %v isn't the middle", c.dst, got)
+		}
+	}
+}

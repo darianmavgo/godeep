@@ -81,6 +81,20 @@ func (b BootFB) region() []dart.Region {
 	return []dart.Region{{Phys: b.Phys, Bus: b.Bus, Size: b.Size}}
 }
 
+// The display's scaler makes a layer at most about twice smaller
+// ("min_scale=1/2" in its refusal), though it took 2.07 (3456 wide on 1670,
+// 2026-12-17). shrinkNum/shrinkDen is what shrinkable allows.
+const shrinkNum, shrinkDen = 9, 4
+
+// shrinkable is the middle of src that the scaler can bring down to dst: all
+// of it unless that is more than 2.25 times dst (a 3456x2234 panel on a
+// 640x480 monitor, which the firmware refuses).
+func shrinkable(src image.Rectangle, dst image.Point) image.Rectangle {
+	w, h := min(src.Dx(), dst.X*shrinkNum/shrinkDen), min(src.Dy(), dst.Y*shrinkNum/shrinkDen)
+	at := src.Min.Add(image.Pt((src.Dx()-w)/2&^1, (src.Dy()-h)/2&^1))
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}
+}
+
 // fit is the largest rectangle of src's shape centred on the monitor, in
 // whole pairs of pixels.
 func fit(src, monitor image.Point) image.Rectangle {
@@ -137,6 +151,7 @@ func (h *HDMI) mirror(ctx context.Context, m iomfb.Mode) error {
 	}
 	sf.ID, sf.Opaque = 1, true
 	sf.Dst = fit(sf.Src.Size(), image.Pt(m.Width, m.Height))
+	sf.Src = shrinkable(sf.Src, sf.Dst.Size())
 	sw := iomfb.Swap{Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: &sf}}
 	if panel != nil && !h.ptrRefused {
 		sw.Surfaces[1] = h.pointer(panel, sf.Dst, image.Pt(m.Width, m.Height))
