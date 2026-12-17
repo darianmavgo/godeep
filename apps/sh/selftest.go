@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"runtime"
 	"strings"
 	"time"
 
+	"godeep/drivers/apple/ave"
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
 	"godeep/kernel/klog"
@@ -97,6 +99,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestCamera", "mac", deviceTest("apple,t6000-isp")},
 		{"TestRecord", "mac", testRecord},
 		{"TestEncoderWords", "asked", testEncoderWords},
+		{"TestEncoderTune", "asked", testEncoderTune},
 		{"TestUSBHeadset", "mac", testUSBHeadset},
 		{"TestUSBLink", "mac", testUSBLink},
 		{"TestAGX", "mac", testAGX},
@@ -484,6 +487,49 @@ func testEncoderWords(ctx context.Context, env Env) error {
 		return fmt.Errorf("%w\n%s", err, note)
 	}
 	return passed{note}
+}
+
+// testEncoderTune encodes /Volumes/GODEEPDATA/godeep/tune.nv12 (1080p
+// pictures, one after the other) with the settings drivers/apple/ave's Tune
+// tries, into /Volumes/GODEEPDATA/godeep/tune/NAME.h264, for ffmpeg to
+// measure on another system.
+func testEncoderTune(ctx context.Context, env Env) error {
+	enc, ok := find[interface {
+		Tune(context.Context, []*ave.Picture, func(string, []byte) error) (string, error)
+	}](env)
+	if !ok {
+		return errors.New("no encoder")
+	}
+	const w, h, dir = 1920, 1080, "/Volumes/GODEEPDATA/godeep/tune"
+	vol, rel, err := openPath(ctx, env, dir+".nv12")
+	if err != nil {
+		return err
+	}
+	raw, err := fs.ReadFile(vol, rel)
+	if err != nil {
+		return err
+	}
+	var pics []*ave.Picture
+	for size := w * h * 3 / 2; len(raw) >= size; raw = raw[size:] {
+		pics = append(pics, &ave.Picture{Y: raw[:w*h], CbCr: raw[w*h : size], YStride: w, CStride: w})
+	}
+	out, rel, err := writable(ctx, env, dir)
+	if err != nil {
+		return err
+	}
+	_ = out.Mkdir(rel) // there already: fine
+	note, err := enc.Tune(ctx, pics, func(name string, b []byte) error {
+		f, err := out.Create(rel + "/" + name + ".h264")
+		if err != nil {
+			return err
+		}
+		_, err = f.Write(b)
+		return errors.Join(err, f.Close())
+	})
+	if err != nil {
+		return err
+	}
+	return passed{fmt.Sprintf("%d pictures\n%s", len(pics), note)}
 }
 
 // deviceTests is deviceTest for n devices of one kind: each must pass.

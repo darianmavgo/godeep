@@ -192,3 +192,70 @@ func grainy(w, h int) *Picture {
 	}
 	return p
 }
+
+// tunes are what TestEncoderTune tries on a film: words of Start, or a
+// different quality.
+var tunes = []struct {
+	name    string
+	quality int // 0: 42, QP 36
+	words   []word
+}{
+	{"plain", 0, nil},
+	{"ffa4-10", 0, []word{{0xffa4, 0x10}}}, {"ffa4-20", 0, []word{{0xffa4, 0x20}}}, {"ffa4-40", 0, []word{{0xffa4, 0x40}}},
+	{"ffa4-80", 0, []word{{0xffa4, 0x80}}}, {"ffa4-100", 0, []word{{0xffa4, 0x100}}}, {"ffa4-200", 0, []word{{0xffa4, 0x200}}},
+	{"ffa4-1000", 0, []word{{0xffa4, 0x1000}}}, {"ffa4-10000", 0, []word{{0xffa4, 0x10000}}},
+	{"ff9c-40", 0, []word{{0xff9c, 0x40}}}, {"ff9c-100", 0, []word{{0xff9c, 0x100}}}, {"ff9c-1000", 0, []word{{0xff9c, 0x1000}}},
+	{"ff98-100", 0, []word{{0xff98, 0x100}}}, {"ffa0-100", 0, []word{{0xffa0, 0x100}}},
+	{"ffa4-100-ff9c-100", 0, []word{{0xffa4, 0x100}, {0xff9c, 0x100}}},
+	{"q60", 60, nil}, {"q60-ffa4-100", 60, []word{{0xffa4, 0x100}}}, {"q60-ffa4-1000", 60, []word{{0xffa4, 0x1000}}},
+	{"q70-ffa4-100", 70, []word{{0xffa4, 0x100}}},
+	{"rate-8M", 0, rateWords(8e6)}, {"rate-8M-ffa4-100", 0, append(rateWords(8e6), word{0xffa4, 0x100})},
+	{"rate-8M-ffa4-1000", 0, append(rateWords(8e6), word{0xffa4, 0x1000})},
+}
+
+func rateWords(bits uint32) []word {
+	return []word{{0xff50, 1}, {0xff30, bits}, {0xfcd8, 0x8202}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}}
+}
+
+// Tune (selftest TestEncoderTune) encodes a film at 1080p30 with each of
+// tunes and hands each stream to save, to be measured elsewhere.
+func (e *Encoder) Tune(ctx context.Context, pics []*Picture, save func(name string, b []byte) error) (string, error) {
+	err := e.ask(ctx, func() error { e.patience = time.Second; return nil })
+	if err != nil {
+		return "", err
+	}
+	defer e.ask(context.Background(), func() error { e.patience = 0; return nil })
+	var note strings.Builder
+	for _, t := range tunes {
+		in := Params{Width: 1920, Height: 1080, FPSNum: 30, FPSDen: 1, GOP: 15, Quality: cmp.Or(t.quality, 42), Profile: High}
+		v, err := e.open(ctx, in, func(c command, start bool) {
+			if start {
+				for _, w := range t.words {
+					c.p32(w.at, w.v)
+				}
+			}
+		})
+		var film []byte
+		for _, pic := range pics {
+			if err != nil {
+				break
+			}
+			var b []byte
+			if b, err = v.Encode(ctx, pic); err == nil {
+				film = append(film, b...)
+			}
+		}
+		if err == nil {
+			err = v.Close()
+		}
+		if err == nil {
+			err = save(t.name, film)
+		}
+		fmt.Fprintf(&note, "%s: %d bytes", t.name, len(film))
+		if err != nil {
+			fmt.Fprintf(&note, " %.60s", err)
+		}
+		note.WriteByte('\n')
+	}
+	return note.String(), nil
+}

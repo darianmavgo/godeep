@@ -199,8 +199,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
-| bit rate control | 2026-12-17 16:07 |  |  | Not working: the firmware ignores a picture's own QP, which rate.go relies on. Its own rate control, mode 1, ran without getting stuck; TestEncoderWords measures next whether it keeps to a rate. |
-| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 150 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault. Setting each of 2172 unset words to 1 saves 9% at most (2026-12-17); a sweep with other values is next. |
+| bit rate control | 2026-12-17 16:07 |  |  | The firmware's own rate control works natively (2026-12-17 17:10): mode 1 at 8 Mbit/s brought 1080p pictures from 44 to 14 KB in 2 s. rate.go (a QP for each picture) doesn't work: the firmware ignores it. Not used by the recorder yet. |
+| cheap P pictures | 2026-12-17 16:07 |  |  | Found on the Mac (2026-12-17 17:10): Start words ffa4, ff9c, ff98 lower the P pictures' cost as they grow (ffa4=0x10000: a still 640x480 P picture 565 bytes, was 43546), like a motion or mode cost. Not yet known what they do to a moving picture's quality; TestEncoderTune encodes a camera film with each, for ffmpeg. |
 | restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
