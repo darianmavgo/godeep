@@ -178,6 +178,7 @@ type CPUFreq struct {
 	mem   memory   // nil until the PMP is up
 	force chan bool
 	auto  chan struct{}
+	mode  atomic.Pointer[string] // SetPowerMode; nil: automatic
 	state atomic.Pointer[state]
 }
 
@@ -230,6 +231,45 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 	}}
 }
 
+// The power modes.
+const (
+	Automatic = "auto"
+	Low       = "low"  // always slow
+	High      = "high" // always fast, unless it's hot
+)
+
+// SetPowerMode chooses between speed and battery.
+func (f *CPUFreq) SetPowerMode(mode string) error {
+	switch mode {
+	case Automatic, Low, High:
+		f.mode.Store(&mode)
+		return nil
+	}
+	return fmt.Errorf("cpufreq: no power mode %q", mode)
+}
+
+// PowerMode is the mode in use.
+func (f *CPUFreq) PowerMode() string {
+	if m := f.mode.Load(); m != nil {
+		return *m
+	}
+	return Automatic
+}
+
+// choose is whether to be fast: governor says what the load asks for,
+// forced is the self test's.
+func choose(mode string, governor, hot bool, forced *bool) bool {
+	switch {
+	case forced != nil:
+		return *forced && !hot
+	case mode == Low:
+		return false
+	case mode == High:
+		return !hot
+	}
+	return governor
+}
+
 func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, ...any)) error {
 	var (
 		g        governor
@@ -265,7 +305,8 @@ func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, 
 		}
 		st.load = busy(before, idle, now.Sub(at))
 		before, at = idle, now
-		if (st.fast || st.load >= demand || forced != nil) && now.Sub(tempAt) >= tempEvery {
+		mode := f.PowerMode()
+		if (st.fast || st.load >= demand || forced != nil || mode == High) && now.Sub(tempAt) >= tempEvery {
 			tctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 			st.temp, st.tempErr = f.c.Temperature(tctx)
 			cancel()
@@ -274,10 +315,7 @@ func (f *CPUFreq) run(ctx context.Context, pmp <-chan memory, logf func(string, 
 			}
 			tempAt = now
 		}
-		want := g.step(now, st.load, st.temp)
-		if forced != nil {
-			want = *forced && !g.hot
-		}
+		want := choose(mode, g.step(now, st.load, st.temp), g.hot, forced)
 		if want != st.fast {
 			if st.fast {
 				st.fastTime += now.Sub(fastFrom)

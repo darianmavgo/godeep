@@ -138,8 +138,34 @@ type Mic struct {
 	frames atomic.Uint64
 	logf   func(string, ...any)
 
+	gain  atomic.Uint32 // math.Float32bits; 0: 1
+	muted atomic.Bool
+
 	mu   sync.Mutex
 	busy bool
+}
+
+// Tune sets the gain (1: as recorded) and the mute for every recording,
+// also the one under way. A muted microphone records silence.
+func (m *Mic) Tune(gain float32, muted bool) {
+	m.gain.Store(math.Float32bits(gain))
+	m.muted.Store(muted)
+}
+
+// Format is what Record gives.
+func (m *Mic) Format() (channels, rate int) { return MicChannels, MicRate }
+
+// tuned applies Tune to samples.
+func tuned(samples []float32, gain uint32, muted bool) {
+	if muted {
+		clear(samples)
+		return
+	}
+	if g := math.Float32frombits(gain); gain != 0 && g != 1 {
+		for i, s := range samples {
+			samples[i] = min(max(s*g, -1), 1)
+		}
+	}
 }
 
 // MicDriver serves apple,aop-audio.
@@ -220,7 +246,15 @@ func (m *Mic) power(ctx context.Context, state string, x uint32) error {
 // Record passes the microphones' samples to f until f returns false, an
 // error occurs or ctx ends: frames of MicChannels floats, 10 ms a call. The
 // slice is only valid during the call. One recording runs at a time.
-func (m *Mic) Record(ctx context.Context, f func([]float32) bool) (err error) {
+func (m *Mic) Record(ctx context.Context, f func([]float32) bool) error {
+	return m.record(ctx, func(s []float32) bool {
+		tuned(s, m.gain.Load(), m.muted.Load())
+		return f(s)
+	})
+}
+
+// record is Record without Tune.
+func (m *Mic) record(ctx context.Context, f func([]float32) bool) (err error) {
 	m.mu.Lock()
 	if m.busy {
 		m.mu.Unlock()
@@ -371,7 +405,7 @@ func (m *Mic) SelfTest(ctx context.Context) (string, error) {
 	var start time.Time
 	var took time.Duration
 	skipped := 0
-	err := m.Record(ctx, func(s []float32) bool {
+	err := m.record(ctx, func(s []float32) bool {
 		if skipped < settle {
 			skipped += len(s) / MicChannels
 			start = time.Now()

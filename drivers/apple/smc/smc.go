@@ -130,7 +130,9 @@ type SMC struct {
 	percent    int
 	charging   bool
 	lidClosed  bool
+	external   bool
 	hasPercent bool
+	look       atomic.Pointer[chan struct{}] // wakes watchPower early
 }
 
 // Driver returns the SMC driver; ready is called with the SMC once it
@@ -190,6 +192,14 @@ func (s *SMC) PowerStatus() (percent int, charging, lidClosed, ok bool) {
 	return s.percent, s.charging, s.lidClosed, true
 }
 
+// External says whether a charger is connected, as of the last sample. A
+// full battery on a charger isn't charging.
+func (s *SMC) External() bool {
+	s.pmu.Lock()
+	defer s.pmu.Unlock()
+	return s.external
+}
+
 func (s *SMC) notePower(percent, charger, lid int, hasP, hasC, hasL bool) {
 	s.pmu.Lock()
 	defer s.pmu.Unlock()
@@ -209,6 +219,8 @@ func (s *SMC) notePower(percent, charger, lid int, hasP, hasC, hasL bool) {
 // the command lock, so this runs on its own goroutine and the tray never
 // calls it.
 func (s *SMC) watchPower(ctx context.Context) {
+	look := make(chan struct{}, 1)
+	s.look.Store(&look)
 	s.readPower(ctx)
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
@@ -217,6 +229,8 @@ func (s *SMC) watchPower(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			s.readPower(ctx)
+		case <-look:
 			s.readPower(ctx)
 		}
 	}
@@ -240,6 +254,11 @@ func (s *SMC) readPower(ctx context.Context) {
 	}
 	if b, err := s.Read(ctx, "MSLD", 1); err == nil && len(b) > 0 {
 		s.notePower(0, 0, int(b[0]), false, false, true)
+	}
+	if b, err := s.Read(ctx, "CHIS", 4); err == nil && len(b) == 4 {
+		s.pmu.Lock()
+		s.external = binary.LittleEndian.Uint32(b) != 0
+		s.pmu.Unlock()
 	}
 }
 
@@ -295,6 +314,12 @@ func (s *SMC) recordNotify(raw uint32) {
 	select {
 	case s.events <- ev:
 	default:
+	}
+	if c := s.look.Load(); c != nil && ev.Kind == EventLid {
+		select {
+		case *c <- struct{}{}:
+		default:
+		}
 	}
 	if s.onEvent != nil {
 		s.onEvent(ev)

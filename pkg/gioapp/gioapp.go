@@ -32,6 +32,9 @@ type Options struct {
 	// Scale is pixels per dp and per sp: the display's scale (2 on the
 	// Mac's Retina panel). Zero means 1.
 	Scale float32
+	// Text, when it is set, is how much larger than Scale text is (1: not).
+	// It is asked for every frame.
+	Text func() float32
 	// ReadClipboard returns UTF-8 clipboard bytes for Gio's Ctrl/Cmd+V paste.
 	ReadClipboard func() []byte
 	// WriteClipboard stores UTF-8 clipboard bytes from Gio's Ctrl/Cmd+C/X.
@@ -74,9 +77,13 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 			buf.Pix[i] = 0xff
 		}
 		ops.Reset()
+		text := scale
+		if opt.Text != nil {
+			text *= opt.Text()
+		}
 		gtx := layout.Context{
 			Ops: &ops, Now: time.Now(), Source: router.Source(),
-			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: text},
 			Constraints: layout.Exact(b.Size()),
 		}
 		frame(gtx)

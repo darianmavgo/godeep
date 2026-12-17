@@ -81,3 +81,18 @@ func BenchmarkNightFrame(b *testing.B) {
 		f.apply(dst, 4*size.X, src, 4*size.X, image.Rectangle{Max: size}, size)
 	}
 }
+
+func TestFilterDim(t *testing.T) {
+	src := []byte{200, 100, 50, 0, 200, 100, 50, 0}
+	for dim, want := range map[int]byte{0: 200, 50: 100, 100: 0} {
+		dst := make([]byte, 8)
+		f := Filter{Dim: dim}
+		if f.plain() != (dim == 0) {
+			t.Errorf("dim %d: plain %v", dim, f.plain())
+		}
+		f.apply(dst, 8, src, 8, image.Rect(0, 0, 2, 1), image.Pt(2, 1))
+		if d := int(dst[0]) - int(want); d < -2 || d > 2 {
+			t.Errorf("dim %d: blue %d, want %d", dim, dst[0], want)
+		}
+	}
+}

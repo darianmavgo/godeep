@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
 )
@@ -40,14 +42,35 @@ type soundPref struct {
 }
 
 type displaysPref struct {
-	Mode string `json:"mode"` // extend, mirror
+	Mode   string   `json:"mode"`             // extend, mirror
+	Side   string   `json:"side,omitempty"`   // of the second monitor: right, left, above, below
+	Rotate int      `json:"rotate,omitempty"` // the second monitor, degrees clockwise
+	Pick   gpu.Mode `json:"resolution"`       // of the second monitor; zero: its best
+	Scale  int      `json:"scale,omitempty"`  // pixels per point; 0: what suits the display
+	Text   int      `json:"text,omitempty"`   // percent
+}
+
+func (d displaysPref) check() error {
+	switch {
+	case d.Mode != "extend" && d.Mode != "mirror":
+		return errors.New("a second monitor can extend or mirror")
+	case !slices.Contains([]string{"right", "left", "above", "below"}, d.Side):
+		return errors.New("the second monitor is to the right, left, above or below")
+	case d.Rotate != 0 && d.Rotate != 90 && d.Rotate != 180 && d.Rotate != 270:
+		return errors.New("a monitor turns by 0, 90, 180 or 270 degrees")
+	case d.Scale < 0 || d.Scale > 4:
+		return errors.New("a scale is 1 to 4, or auto")
+	case d.Text < 70 || d.Text > 200:
+		return errors.New("the text size is 70 to 200 percent")
+	}
+	return nil
 }
 
 var (
 	defNight    = nightPref{Mode: "off", Warmth: 60, From: "22:00", To: "07:00"}
 	defZoom     = zoomPref{Percent: 100}
 	defNarrator = narratorPref{Rate: 170}
-	defDisplays = displaysPref{Mode: "extend"}
+	defDisplays = displaysPref{Mode: "extend", Side: "right", Text: 100}
 )
 
 // deskPref reads a choice; what isn't stored, or can't be read, is def's.
@@ -120,7 +143,7 @@ func (n nightPref) String() string {
 func init() {
 	builtins["night"] = builtin{"night [on | off | auto [FROM TO] | WARMTH]: night color, less blue light; WARMTH is 1 to 100, auto goes by the clock (22:00 07:00)", nightCmd}
 	builtins["zoom"] = builtin{"zoom [PERCENT | in | out | off]: magnify the screen around the pointer (100 to 800; Opt+Cmd+= and Opt+Cmd+-)", zoomCmd}
-	builtins["displays"] = builtin{"displays [extend | mirror]: the screens, and whether a second monitor extends the desktop or shows the same picture", displaysCmd}
+	builtins["displays"] = builtin{"displays [extend | mirror | side right|left|above|below | rotate DEGREES | mode WxH[@HZ]|best | scale N|auto | text PERCENT]: the screens, where a second monitor stands, and how large things are", displaysCmd}
 }
 
 func nightCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
@@ -204,11 +227,10 @@ func displaysCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	var change func(*displaysPref) error
 	if len(args) > 0 {
 		change = func(d *displaysPref) error {
-			if len(args) != 1 || args[0] != "extend" && args[0] != "mirror" {
-				return errors.New("usage: displays [extend | mirror]")
+			if err := d.set(args); err != nil {
+				return err
 			}
-			d.Mode = args[0]
-			return nil
+			return d.check()
 		}
 	}
 	d, err := changePref(ctx, env, "displays", defDisplays, change)
@@ -221,10 +243,78 @@ func displaysCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	if m, name := findMonitor(env); m != nil {
 		if g := m.Monitor(); g != nil {
 			fmt.Fprintf(env.out(), "%s: %dx%d\n", name, g.Size().X, g.Size().Y)
+			if s, ok := m.(gpu.ModeSetter); ok {
+				for _, md := range s.Modes() {
+					fmt.Fprintf(env.out(), "  %s\n", modeName(md))
+				}
+			}
 		} else {
 			fmt.Fprintf(env.out(), "%s: no monitor\n", name)
 		}
 	}
-	fmt.Fprintf(env.out(), "a second monitor: %s\n", d.Mode)
+	res := "its best resolution"
+	if d.Pick != (gpu.Mode{}) {
+		res = modeName(d.Pick)
+	}
+	fmt.Fprintf(env.out(), "a second monitor: %s, %s, turned %d degrees, %s\n", d.Mode, d.Side, d.Rotate, res)
+	scale := "auto"
+	if d.Scale > 0 {
+		scale = strconv.Itoa(d.Scale)
+	}
+	fmt.Fprintf(env.out(), "scale %s, text %d%%\n", scale, d.Text)
 	return nil
+}
+
+func modeName(m gpu.Mode) string { return fmt.Sprintf("%dx%d@%.0f", m.Width, m.Height, m.Hz) }
+
+// set takes the words of the displays command.
+func (d *displaysPref) set(args []string) error {
+	bad := errors.New("usage: displays [extend | mirror | side right|left|above|below | rotate DEGREES | mode WxH[@HZ]|best | scale N|auto | text PERCENT]")
+	if len(args) == 1 {
+		d.Mode = args[0]
+		if d.Mode != "extend" && d.Mode != "mirror" {
+			return bad
+		}
+		return nil
+	}
+	if len(args) != 2 {
+		return bad
+	}
+	n, numErr := strconv.Atoi(strings.TrimSuffix(args[1], "%"))
+	switch args[0] {
+	case "side":
+		d.Side = args[1]
+		return nil
+	case "mode":
+		d.Pick = gpu.Mode{}
+		if args[1] == "best" {
+			return nil
+		}
+		size, hz, _ := strings.Cut(args[1], "@")
+		if _, err := fmt.Sscanf(size, "%dx%d", &d.Pick.Width, &d.Pick.Height); err != nil {
+			return bad
+		}
+		d.Pick.Hz = 60
+		if hz != "" {
+			v, err := strconv.ParseFloat(hz, 64)
+			if err != nil {
+				return bad
+			}
+			d.Pick.Hz = v
+		}
+		return nil
+	case "scale":
+		if args[1] == "auto" {
+			d.Scale = 0
+			return nil
+		}
+		d.Scale = n
+	case "rotate":
+		d.Rotate = n
+	case "text":
+		d.Text = n
+	default:
+		return bad
+	}
+	return numErr
 }

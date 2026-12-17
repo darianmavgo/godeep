@@ -75,6 +75,8 @@ type housekeeper struct {
 	saved   soundPref
 	low     int // the battery warning given: 20, 10, or 0
 	monitor gpu.Display
+	turned  int // how monitor is rotated
+	power   powerState
 	talk    narratorPref
 	tune    *input.Tuning
 	focus   *wm.Window
@@ -123,6 +125,7 @@ func (h *housekeeper) run(ctx context.Context) {
 		if m, _ := findMonitor(h.dk.env); m != nil {
 			m.Extend(false)
 		}
+		h.wakeUp(context.WithoutCancel(ctx))
 	}()
 	for {
 		h.look(ctx)
@@ -162,6 +165,7 @@ func (h *housekeeper) look(ctx context.Context) {
 		tuneInput(env, h.tune)
 	}
 	h.battery(ctx)
+	h.energy(ctx)
 	h.expire(ctx, now)
 	if w := h.night.warmthAt(deskNow(env)); w != h.warmth {
 		if h.dk.m.SetWarmth(ctx, w) == nil {
@@ -174,8 +178,22 @@ func (h *housekeeper) look(ctx context.Context) {
 
 // read takes what changed in the database.
 func (h *housekeeper) read(ctx context.Context, st *settings.Store, now time.Time) {
+	env := h.dk.env
 	h.night = deskPref(ctx, st, "night", defNight)
-	h.disp = deskPref(ctx, st, "displays", defDisplays)
+	disp := deskPref(ctx, st, "displays", defDisplays)
+	if disp.check() != nil {
+		disp = defDisplays
+	}
+	if disp != h.disp {
+		_ = h.dk.m.SetSide(ctx, wm.Side(disp.Side))
+	}
+	h.disp = disp
+	h.dk.disp.Store(&disp)
+	if h.dk.panel != nil {
+		h.dk.restyle(ctx, h.dk.panel, h.dk.panel.Size())
+	}
+	h.power.pref = deskPref(ctx, st, "energy", defEnergy)
+	tuneMic(env, deskPref(ctx, st, "mic", defMic))
 	readClock(ctx, st)
 	keys, ptr := inputPrefs(ctx, st)
 	h.tune = tuning(keys, ptr)
@@ -335,8 +353,8 @@ func (h *housekeeper) battery(ctx context.Context) {
 	}
 }
 
-// followMonitor extends the desktop onto a second monitor that came, and
-// takes back one that went.
+// followMonitor extends the desktop onto a second monitor that came, turned
+// as it stands, and takes back one that went.
 func (h *housekeeper) followMonitor(ctx context.Context) {
 	m, _ := findMonitor(h.dk.env)
 	if m == nil {
@@ -345,13 +363,17 @@ func (h *housekeeper) followMonitor(ctx context.Context) {
 		}
 		return
 	}
+	if s, ok := m.(gpu.ModeSetter); ok {
+		s.SetMode(h.disp.Pick)
+	}
 	var want gpu.Display
 	if h.disp.Mode != "mirror" {
 		want = m.Monitor()
 	}
-	if want == h.monitor {
+	if want == h.monitor && (want == nil || h.disp.Rotate == h.turned) {
 		return
 	}
+	isNew := h.monitor == nil
 	if h.monitor != nil {
 		_ = h.dk.m.AttachMonitor(ctx, nil)
 		h.monitor = nil
@@ -360,15 +382,22 @@ func (h *housekeeper) followMonitor(ctx context.Context) {
 	if want == nil {
 		return
 	}
-	if err := h.dk.m.AttachMonitor(ctx, want); err != nil {
+	shown := gpu.Rotate(want, h.disp.Rotate/90)
+	if err := h.dk.m.AttachMonitor(ctx, shown); err != nil {
 		m.Extend(false)
 		if h.dk.env.Out != nil {
 			fmt.Fprintf(h.dk.env.out(), "desktop: the second monitor: %v\n", err)
 		}
 		return
 	}
-	h.monitor = want
-	_ = notify(ctx, h.dk.env, "Displays", "Monitor connected", fmt.Sprintf("%d × %d, to the right of this screen", want.Size().X, want.Size().Y), "")
+	h.monitor, h.turned = want, h.disp.Rotate
+	if isNew {
+		where := map[string]string{"left": "to the left of", "above": "above", "below": "below"}[h.disp.Side]
+		if where == "" {
+			where = "to the right of"
+		}
+		_ = notify(ctx, h.dk.env, "Displays", "Monitor connected", fmt.Sprintf("%d × %d, %s this screen", shown.Size().X, shown.Size().Y, where), "")
+	}
 }
 
 // narrateFocus speaks the window that got the focus.

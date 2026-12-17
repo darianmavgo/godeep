@@ -65,7 +65,7 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		th := gioTheme(st.theme, dk.assets.mono, dk.assets.bold)
 		demo := &gioDemo{th: th, close: cancel}
 		err = gioapp.Run(ctx, win, gioapp.Options{
-			Scale: float32(st.scale),
+			Scale: float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
 				if err != nil {
@@ -133,7 +133,7 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		err = gioapp.Run(ctx, win, gioapp.Options{
 			Wake:  wake,
 			Drop:  drop,
-			Scale: float32(st.scale),
+			Scale: float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
 				if err != nil {

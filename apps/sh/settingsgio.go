@@ -18,6 +18,7 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
+	"godeep/drivers/apple/smc"
 	"godeep/kernel/proc"
 	"godeep/kernel/wm"
 )
@@ -44,9 +45,13 @@ func init() {
 		{"wi-fi", "Wi-Fi", (*settingsApp).wifiRows},
 		{"bluetooth", "Bluetooth", nil}, // the Bluetooth window's own contents
 		{"network", "Network", (*settingsApp).networkRows},
+		{"displays", "Displays", (*settingsApp).displayRows},
+		{"sound", "Sound", (*settingsApp).soundRows},
+		{"battery", "Battery", (*settingsApp).batteryRows},
 		{"keyboard", "Keyboard", (*settingsApp).keyboardRows},
 		{"trackpad", "Trackpad & Mouse", (*settingsApp).pointerRows},
 		{"clock", "Date & Time", (*settingsApp).clockRows},
+		{"accessibility", "Accessibility", (*settingsApp).accessRows},
 	}
 	builtins["prefs"] = builtin{"prefs [PANE]: the Settings window (Cmd+,): wi-fi, bluetooth, network, ...", prefsCmd}
 }
@@ -94,6 +99,7 @@ type settingsApp struct {
 
 	wifi wifiPane
 	net  netPane
+	mic  micMeterState
 }
 
 type slideState struct {
@@ -126,6 +132,7 @@ func newSettingsApp(env Env, pane, ssid string) func(*material.Theme, func()) Gi
 }
 
 func (a *settingsApp) Closed() {
+	a.mic.stop()
 	if a.bt != nil {
 		a.bt.Closed()
 	}
@@ -150,8 +157,14 @@ func (a *settingsApp) Window(ctx context.Context, p *proc.Proc, _ *wm.Window) {
 func (a *settingsApp) poll(ctx context.Context) {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
+	var bat *smc.Battery
+	var batAt time.Time
 	for {
 		s := readSys(ctx, a.env)
+		if now := time.Now(); now.Sub(batAt) > 5*time.Second { // it asks the SMC a lot
+			bat, batAt = readBattery(ctx, a.env), now
+		}
+		s.bat = bat
 		a.live.Store(&s)
 		a.poke()
 		select {
@@ -171,6 +184,7 @@ func (a *settingsApp) work(f func(context.Context) error, then func(error)) {
 		a.done <- func() {
 			a.writing--
 			if a.writing == 0 {
+				s.bat = a.s.bat
 				a.s = s
 			}
 			a.note, a.bad = "", false
@@ -203,6 +217,7 @@ func (a *settingsApp) Frame(gtx layout.Context) {
 	for i := range a.side {
 		for a.side[i].Clicked(gtx) {
 			a.pane, a.note = i, ""
+			a.mic.stop()
 			a.list.ScrollTo(0)
 			gtx.Execute(key.FocusCmd{})
 		}

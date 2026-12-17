@@ -86,6 +86,35 @@ type Notch interface {
 	NotchRect() image.Rectangle
 }
 
+// Mode is a size and a refresh rate a monitor can show.
+type Mode struct {
+	Width  int     `json:"width"`
+	Height int     `json:"height"`
+	Hz     float64 `json:"hz"`
+}
+
+// ModeSetter is a port whose monitor has several modes, the best first.
+// SetMode picks the one closest to m for now and for monitors to come; the
+// zero Mode is the monitor's best.
+type ModeSetter interface {
+	Modes() []Mode
+	SetMode(m Mode)
+}
+
+// PickMode is the index of the mode closest to want: the same size, then
+// the closest rate. Without one of that size it is the best, 0.
+func PickMode(modes []Mode, want Mode) int {
+	best := 0
+	found := false
+	off := func(m Mode) float64 { return max(m.Hz-want.Hz, want.Hz-m.Hz) }
+	for i, m := range modes {
+		if m.Width == want.Width && m.Height == want.Height && (!found || off(m) < off(modes[best])) {
+			best, found = i, true
+		}
+	}
+	return best
+}
+
 // Vsync is a Display that reports when each frame reached the panel: a
 // timestamp per completed swap (only the latest if the reader is slow),
 // until ctx ends.

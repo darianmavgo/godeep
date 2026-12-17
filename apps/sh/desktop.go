@@ -150,9 +150,13 @@ type desktop struct {
 	assets  deskAssets                // its wallpaper and terminal font, from godeep.db
 	kb      atomic.Pointer[keybind.Profile]
 	kbTok   settings.ChangeToken
-	house   *housekeeper // notifications, night color, second monitor (deskhouse.go)
-	wifi    *wifiKeeper  // the radios (radios.go)
-	layouts atomic.Int32 // how many keyboard layouts there are to switch between
+	house   *housekeeper                 // notifications, night color, second monitor (deskhouse.go)
+	wifi    *wifiKeeper                  // the radios (radios.go)
+	styling sync.Mutex                   // one restyle at a time
+	disp    atomic.Pointer[displaysPref] // as last read
+	panel   gpu.Display                  // the built-in screen
+	input   lastInput                    // when the person last did something (energy.go)
+	layouts atomic.Int32                 // how many keyboard layouts there are to switch between
 
 	menuTitle string // the open menu's; the main loop's
 
@@ -167,6 +171,7 @@ type desktop struct {
 // compositor's theme, the terminals' font, padding and colors.
 type deskStyle struct {
 	scale int
+	text  int // percent the text is larger
 	theme wm.Theme
 	mono  *font.Face
 	pad   int
@@ -183,6 +188,22 @@ type deskStyle struct {
 // per further 1728 px.
 func scaleFor(size image.Point) int { return max(1, (size.X+1727)/1728) }
 
+// sizing is the scale and text size the person chose, over what suits the
+// display.
+func (dk *desktop) sizing(d gpu.Display, size image.Point) (scale, text int) {
+	p := *dk.disp.Load()
+	if scale = p.Scale; scale < 1 {
+		scale = displayScale(d, size)
+	}
+	if text = p.Text; text < 1 {
+		text = 100
+	}
+	return scale, text
+}
+
+// textScale is for Gio apps, every frame.
+func (dk *desktop) textScale() float32 { return float32(dk.style.Load().text) / 100 }
+
 func displayScale(d gpu.Display, size image.Point) int {
 	if sc, ok := d.(gpu.Scaler); ok {
 		return max(1, sc.Scale())
@@ -190,7 +211,7 @@ func displayScale(d gpu.Display, size image.Point) int {
 	return scaleFor(size)
 }
 
-func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) {
+func newStyle(sheet *style.Sheet, as deskAssets, scale, text int) (*deskStyle, error) {
 	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
 		return nil, err
@@ -204,11 +225,11 @@ func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) 
 	if l, ok := sheet.Length("terminal", "padding"); ok {
 		pad = l
 	}
-	mono, err := terminalFont(as, size*float64(scale))
+	mono, err := terminalFont(as, size*float64(scale*text)/100)
 	if err != nil {
 		return nil, err
 	}
-	st := &deskStyle{scale: scale, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
+	st := &deskStyle{scale: scale, text: text, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
 		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}
 	rgb := func(prop string, dst *[3]uint8) {
 		if c, ok := sheet.Color("terminal", prop); ok {
@@ -224,16 +245,20 @@ func newStyle(sheet *style.Sheet, as deskAssets, scale int) (*deskStyle, error) 
 	return st, nil
 }
 
-// restyle follows the display: when its new size calls for another scale
+// restyle follows the display and the person's choice (displays text, scale):
+// when its new size calls for another scale
 // (Parallels reports GOP's 1024x768 first, then the window's Retina size),
 // the compositor gets the theme at that scale and every terminal re-lays
 // itself out with the new font.
 func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point) {
-	sc := displayScale(d, size)
-	if sc == dk.style.Load().scale {
+	dk.styling.Lock()
+	defer dk.styling.Unlock()
+	sc, text := dk.sizing(d, size)
+	old := dk.style.Load()
+	if sc == old.scale && text == old.text {
 		return
 	}
-	st, err := newStyle(dk.sheet, dk.assets, sc)
+	st, err := newStyle(dk.sheet, dk.assets, sc, text)
 	if err != nil {
 		return
 	}
@@ -408,7 +433,7 @@ var omarchyCheatSheet = []string{
 	"  F1 / F2                 Brightness down / up",
 	"  F3 / Ctrl+Up            Mission Control: every window, live",
 	"  F4 / Cmd+Space          Search apps and files, or do a sum",
-	"  F5                      Dictation (the microphone is not ported)",
+	"  F5                      Microphone settings",
 	"  F6                      Quiet",
 	"  F7 / F8 / F9            Previous / play-pause / next",
 	"  F10 / F11 / F12         Mute / volume down / up",
@@ -506,12 +531,18 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		// console's framebuffer, so nothing else would stop the boot screen.
 		env.Splash.DropSplash()
 	}
-	st, err := newStyle(sheet, assets, displayScale(d, d.Size()))
+	disp := defDisplays
+	if store, err := godeepDB(ctx, env); err == nil {
+		disp = deskPref(ctx, store, "displays", defDisplays)
+	}
+	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx, panel: d}
+	dk.disp.Store(&disp)
+	scale, text := dk.sizing(d, d.Size())
+	st, err := newStyle(sheet, assets, scale, text)
 	if err != nil {
 		return err
 	}
 	theme := st.theme
-	dk := &desktop{env: env, parent: p, sheet: sheet, assets: assets, terms: map[*wm.Window]*terminal{}, ctx: ctx}
 	session.bind(p, env)
 	dk.style.Store(st)
 	dk.refreshKeybindings(ctx)
@@ -844,7 +875,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) {
-			wmInput(ctx, env.Dev, dk.m, p, func(action string) {
+			wmInput(ctx, env.Dev, dk.m, p, dk.touched, func(action string) {
 				if kind, arg, ok := macFnKind(action); ok {
 					act(kind, arg, false)
 				}
@@ -1008,11 +1039,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.openSettings("", "")
 			case "dictation":
 				quitting.Store(false)
-				overlayKind = "dictation"
-				_ = dk.overlay(ctx, "Dictation", []string{
-					"F5 is the microphone key.",
-					"The microphone array has no driver yet, so this key does not hear you.",
-				})
+				overlayKind = ""
+				_ = dk.clearOverlay(ctx)
+				dk.openSettings("sound", "")
 			case "quiet", "media-toggle", "media", "mute", "volume":
 				// The key does the job. The bar shows quiet, the track, and
 				// the volume. A click on that pill is what opens the menu.
@@ -1184,7 +1213,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		case err := <-ran:
 			return err
 		}
-		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "shot" || overlayKind == "dictation" || strings.HasPrefix(overlayKind, "pill:"))
+		infoUp.Store(overlayKind == "help" || overlayKind == "menu" || overlayKind == "shot" || strings.HasPrefix(overlayKind, "pill:"))
 	}
 }
 
@@ -1246,6 +1275,7 @@ func (dk *desktop) route(ctx context.Context, keys <-chan byte) {
 		var b byte
 		select {
 		case b = <-keys:
+			dk.touched()
 		case <-ctx.Done():
 			return
 		}
@@ -1310,6 +1340,12 @@ func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) 
 		session.apply("volup")
 	case "vol-down":
 		session.apply("voldown")
+	case "sleep":
+		dk.sleepNow()
+		return true
+	case "settings:battery":
+		dk.openSettings("battery", "")
+		return true
 	case "mute":
 		session.apply("mute")
 	case "media-toggle":
@@ -1358,6 +1394,7 @@ var menuApps = []deskApp{
 	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit /ram/scratch.txt")},
 	{"GoFar", "Browser: darianhickman.com, in its own window (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
 	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
+	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Keybind", "Keybinding profiles: macOS, Omarchy, GoDeep (keybind)", inTerminal("keybind")},
 	{"Settings", "Settings: Wi-Fi, Bluetooth, network, ... (Cmd+comma, prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},

@@ -155,6 +155,7 @@ type batFacts struct {
 	Percent   int
 	Charging  bool
 	LidClosed bool
+	External  bool // a charger is connected, charging or not
 	OK        bool
 }
 
@@ -205,7 +206,7 @@ func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 			if p, ok := s.Service.(powerSnapper); ok {
 				pct, ch, lid, ok := p.PowerStatus()
 				if ok {
-					f.Bat = &batFacts{Percent: pct, Charging: ch, LidClosed: lid, OK: true}
+					f.Bat = &batFacts{Percent: pct, Charging: ch, LidClosed: lid, External: onCharger(s.Service, ch), OK: true}
 				}
 			}
 		}
@@ -525,6 +526,10 @@ func monthCalendar(t time.Time, sundayFirst bool) []string {
 // trayAction is the click on a menu line. "" means the line is a label.
 func trayAction(id, line string) string {
 	switch line {
+	case "Sleep":
+		return "sleep"
+	case "Battery Settings…":
+		return "settings:battery"
 	case "Louder":
 		return "vol-up"
 	case "Quieter":
@@ -743,7 +748,9 @@ func batLabel(b batFacts) (string, bool) {
 func batLines(b batFacts) []string {
 	ch := "on battery"
 	if b.Charging {
-		ch = "connected"
+		ch = "charging"
+	} else if b.External {
+		ch = "connected, not charging"
 	}
 	lid := "open"
 	if b.LidClosed {
@@ -755,6 +762,8 @@ func batLines(b batFacts) []string {
 		"lid\t" + lid,
 		"Keyboard light up",
 		"Keyboard light down",
+		"Sleep",
+		"Battery Settings…",
 	}
 }
 

@@ -17,6 +17,8 @@ type Filter struct {
 	// which stays where it is); 100 or less: not at all.
 	Zoom   int
 	Center image.Point
+	// Dim darkens the picture by percent: 100 is black.
+	Dim int
 }
 
 // Gains are the filter's color channels as 256ths, after Tanner Helland's
@@ -28,7 +30,7 @@ func (f Filter) Gains() (r, g, b uint32) {
 }
 
 func (f Filter) zoomed() bool { return f.Zoom > 100 }
-func (f Filter) plain() bool  { return f.Warmth <= 0 && !f.zoomed() }
+func (f Filter) plain() bool  { return f.Warmth <= 0 && !f.zoomed() && f.Dim <= 0 }
 
 // View is the part of a size screen the magnifier shows, and Out where a
 // rectangle of the scene lands on the display.
@@ -74,6 +76,8 @@ func (f Filter) apply(dst []byte, dstride int, src []byte, sstride int, out imag
 		return
 	}
 	r, g, b := f.Gains()
+	light := uint32(100 - min(max(f.Dim, 0), 100))
+	r, g, b = r*light/100, g*light/100, b*light/100
 	v := f.View(size)
 	xs := make([]int, out.Dx()) // source byte offset of each column
 	for i := range xs {
@@ -91,7 +95,7 @@ func (f Filter) apply(dst []byte, dstride int, src []byte, sstride int, out imag
 				line := src[sy*sstride:]
 				for i, o := range xs {
 					p := binary.LittleEndian.Uint32(line[o:])
-					if f.Warmth > 0 {
+					if f.Warmth > 0 || f.Dim > 0 {
 						p = tint(p, r, g, b)
 					}
 					binary.LittleEndian.PutUint32(row[4*i:], p)

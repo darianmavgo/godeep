@@ -1165,7 +1165,11 @@ func (m *Manager) handle(e input.Event) {
 		m.movePointer(image.Pt(int(e.X)*(m.size.X-1)/input.AbsMax, int(e.Y)*(m.size.Y-1)/input.AbsMax))
 	case input.Motion:
 		if dx, dy := m.takeMotion(e.DX, e.DY); dx != 0 || dy != 0 {
-			m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
+			var mon image.Rectangle
+			if m.mon != nil {
+				mon = m.mon.rect
+			}
+			m.movePointer(cross(m.ptr, image.Pt(int(dx), int(dy)), image.Rectangle{Max: m.size}, mon, m.side))
 		}
 	case input.Button:
 		if e.Code == 0 {
@@ -1758,7 +1762,9 @@ func (m *Manager) hwPointer(p image.Point) bool {
 	if m.hwCursor != nil && m.hwScale != m.th.Scale {
 		m.hwCursor, m.hwTried, m.hwShown = nil, false, false
 	}
-	if !p.In(image.Rectangle{Max: m.size}) { // on the monitor: drawn there
+	// On the monitor it is drawn there. On a screen that is off it has to
+	// go too: the filter that makes the picture black doesn't reach it.
+	if !p.In(image.Rectangle{Max: m.size}) || m.filter.Dim >= 100 {
 		if m.hwShown {
 			m.hwShown = false
 			_ = m.hwCursor.SetCursor(m.ctx, nil, image.Point{}, image.Point{})

@@ -19,6 +19,7 @@ import (
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
 	"godeep/kernel/fdt"
+	"godeep/kernel/gpu"
 	"godeep/kernel/mmio"
 )
 
@@ -155,6 +156,8 @@ type HDMI struct {
 	state   string
 	plugged bool
 	mode    iomfb.Mode
+	want    gpu.Mode // SetMode; zero: the best
+	repick  bool     // want changed: set the mode again
 	err     error
 	settled chan struct{} // closed once the first look at the port is over
 
@@ -358,6 +361,13 @@ func (h *HDMI) watch(ctx context.Context) error {
 		if plugged && (h.disp.dropped() != int(h.drops.Load()) || h.lost && h.disp.present()) {
 			h.change(ctx, true)
 		}
+		h.mu.Lock()
+		repick := h.repick && h.mode.Width != 0
+		h.repick = false
+		h.mu.Unlock()
+		if plugged && repick {
+			h.change(ctx, true)
+		}
 		// The converter has just been powered: give it time to raise the line.
 		if first && (plugged || time.Since(start) > 5*time.Second) {
 			first = false
@@ -518,7 +528,11 @@ func (h *HDMI) light(ctx context.Context) error {
 		h.disp.modesetting(false)
 		return fmt.Errorf("power on: %w", err)
 	}
-	m, err := h.disp.SetMode(ctx, 0)
+	h.mu.Lock()
+	want := h.want
+	h.repick = false
+	h.mu.Unlock()
+	m, err := h.disp.SetMode(ctx, gpu.PickMode(h.Modes(), want))
 	h.disp.modesetting(false)
 	if err != nil {
 		return fmt.Errorf("mode %s: %w", m, err)
@@ -532,6 +546,24 @@ func (h *HDMI) light(ctx context.Context) error {
 	}
 	h.mu.Unlock()
 	return h.show(ctx, m)
+}
+
+// Modes implements gpu.ModeSetter: the monitor's, best first.
+func (h *HDMI) Modes() []gpu.Mode {
+	var out []gpu.Mode
+	for _, m := range h.disp.Modes() {
+		out = append(out, gpu.Mode{Width: m.Width, Height: m.Height, Hz: m.Hz})
+	}
+	return out
+}
+
+// SetMode implements gpu.ModeSetter.
+func (h *HDMI) SetMode(m gpu.Mode) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.want != m {
+		h.want, h.repick = m, true
+	}
 }
 
 // buffers makes the two buffers large enough for the mode; fresh says one

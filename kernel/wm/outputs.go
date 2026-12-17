@@ -21,7 +21,19 @@ type outputs struct {
 	otherWS     int  // the other screen's workspace
 	backend     *compositor.GPUDisplayBackend
 	filterMoved bool
+	side        Side
 }
+
+// Side is where the second monitor stands beside the panel. The scene
+// always has it to the right; the side says which edge the pointer crosses.
+type Side string
+
+const (
+	Right Side = "right"
+	Left  Side = "left"
+	Above Side = "above"
+	Below Side = "below"
+)
 
 type monitor struct {
 	size    image.Point
@@ -55,7 +67,7 @@ func (m *Manager) AttachMonitor(ctx context.Context, d gpu.Display) error {
 			} else {
 				m.mon = &monitor{size: d.Size(), backend: b, cancel: cancel}
 				m.otherWS = m.freeWS()
-				b.SetFilter(compositor.Filter{Warmth: m.filter.Warmth})
+				b.SetFilter(m.monFilter())
 			}
 		}
 		m.newScene()
@@ -182,6 +194,45 @@ func (m *Manager) droppedOn(w *Window) {
 	}
 }
 
+// SetSide says where the second monitor stands.
+func (m *Manager) SetSide(ctx context.Context, s Side) error {
+	return m.do(ctx, func() { m.side = s })
+}
+
+// cross moves the pointer by d: over the edge that has the other screen it
+// goes on there, and stops at every other edge. The tops (or left edges)
+// of the screens are level.
+func cross(p, d image.Point, panel, mon image.Rectangle, side Side) image.Point {
+	cur, other := panel, mon
+	toMon := true
+	if !mon.Empty() && p.In(mon) {
+		cur, other, toMon = mon, panel, false
+	}
+	p = p.Add(d)
+	var entry image.Point // where cur's origin is in other's coordinates
+	over := false
+	if !mon.Empty() {
+		if !toMon { // from the monitor it is the opposite edge
+			side = map[Side]Side{Right: Left, Left: Right, Above: Below, Below: Above}[side]
+		}
+		switch side {
+		case Left:
+			over, entry = p.X < cur.Min.X, image.Pt(other.Dx(), 0)
+		case Above:
+			over, entry = p.Y < cur.Min.Y, image.Pt(0, other.Dy())
+		case Below:
+			over, entry = p.Y >= cur.Max.Y, image.Pt(0, -cur.Dy())
+		default:
+			over, entry = p.X >= cur.Max.X, image.Pt(-cur.Dx(), 0)
+		}
+	}
+	if over {
+		p = p.Sub(cur.Min).Add(entry).Add(other.Min)
+		cur = other
+	}
+	return image.Pt(min(max(p.X, cur.Min.X), cur.Max.X-1), min(max(p.Y, cur.Min.Y), cur.Max.Y-1))
+}
+
 // onScreen is p moved onto the nearest screen.
 func (m *Manager) onScreen(p image.Point) image.Point {
 	r := image.Rectangle{Max: m.size}
@@ -250,10 +301,28 @@ func (m *Manager) SetZoom(ctx context.Context, zoom int) error {
 	})
 }
 
+// SetDim darkens every screen by percent; 100 is black.
+func (m *Manager) SetDim(ctx context.Context, percent int) error {
+	return m.do(ctx, func() {
+		if m.filter.Dim != percent {
+			m.filter.Dim = percent
+			m.refilter()
+			if m.ptrOn {
+				m.hwPointer(m.ptr)
+			}
+		}
+	})
+}
+
+// monFilter is the second monitor's: everything but the magnifier.
+func (m *Manager) monFilter() compositor.Filter {
+	return compositor.Filter{Warmth: m.filter.Warmth, Dim: m.filter.Dim}
+}
+
 func (m *Manager) refilter() {
 	m.filterTo(m.backend)
 	if m.mon != nil {
-		m.mon.backend.SetFilter(compositor.Filter{Warmth: m.filter.Warmth})
+		m.mon.backend.SetFilter(m.monFilter())
 	}
 	m.filterMoved = true
 }

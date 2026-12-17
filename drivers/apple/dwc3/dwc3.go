@@ -215,6 +215,28 @@ func (s *Service) PlayHeadset(ctx context.Context, name string, next func() (flo
 	return fmt.Errorf("usb audio: %s is not connected", name)
 }
 
+// Microphones, MicrophoneFormat and RecordHeadset are the controller's too.
+func (s *Service) Microphones() []string {
+	if hc := s.host(); hc != nil {
+		return hc.Microphones()
+	}
+	return nil
+}
+
+func (s *Service) MicrophoneFormat(name string) (channels, rate int) {
+	if hc := s.host(); hc != nil {
+		return hc.MicrophoneFormat(name)
+	}
+	return 0, 0
+}
+
+func (s *Service) RecordHeadset(ctx context.Context, name string, f func([]float32) bool) error {
+	if hc := s.host(); hc != nil {
+		return hc.RecordHeadset(ctx, name, f)
+	}
+	return fmt.Errorf("usb audio: %s is not connected", name)
+}
+
 func (s *Service) HeadsetTest(ctx context.Context) (string, error) {
 	if hc := s.host(); hc != nil {
 		return hc.HeadsetTest(ctx)

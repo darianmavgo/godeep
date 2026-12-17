@@ -2,10 +2,13 @@ package sh
 
 import (
 	"context"
+	"image"
 	"strings"
 	"time"
 
+	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/gpu"
 )
 
 // sysState is everything the Settings window shows, read in one go.
@@ -24,6 +27,32 @@ type sysState struct {
 	ptr   pointerPref
 	clock clockPref
 	now   time.Time
+
+	disp   displaysPref
+	panel  image.Point
+	nits   int
+	dims   bool // the panel has a brightness
+	port   bool // there is a port for a second monitor
+	mon    image.Point
+	modes  []gpu.Mode
+	energy energyPref
+	bat    *smc.Battery
+	speeds bool // the processors have power modes
+	mic    micPref
+	mics   []string
+	play   playSnap
+	night  nightPref
+	zoom   zoomPref
+	talk   narratorPref
+}
+
+func readBattery(ctx context.Context, env Env) *smc.Battery {
+	if b, ok := find[batteryReader](env); ok {
+		if v, err := b.Battery(ctx); err == nil {
+			return &v
+		}
+	}
+	return nil
 }
 
 func readSys(ctx context.Context, env Env) sysState {
@@ -38,11 +67,37 @@ func readSys(ctx context.Context, env Env) sysState {
 	}
 	s.saved, _ = loadNetworks(ctx, env)
 	s.keys, s.ptr = defKeyboard, defPointer
+	s.disp, s.energy, s.mic, s.night, s.zoom, s.talk = defDisplays, defEnergy, defMic, defNight, defZoom, defNarrator
 	if st, err := godeepDB(ctx, env); err == nil {
 		s.keys, s.ptr = inputPrefs(ctx, st)
 		s.clock = readClock(ctx, st)
+		s.disp = deskPref(ctx, st, "displays", defDisplays)
+		s.energy = deskPref(ctx, st, "energy", defEnergy)
+		s.mic = deskPref(ctx, st, "mic", defMic)
+		s.night = deskPref(ctx, st, "night", defNight)
+		s.zoom = deskPref(ctx, st, "zoom", defZoom)
+		s.talk = deskPref(ctx, st, "narrator", defNarrator)
 	}
 	s.now = deskNow(env)
+	s.play = session.snap()
+	s.mics = micNames(env)
+	_, s.speeds = find[cpuModes](env)
+	if b, ok := find[backlight](env); ok {
+		s.nits = b.Brightness()
+		s.dims = s.nits > 0
+	}
+	if g, _, err := findDisplay(env); err == nil {
+		s.panel = g.Size()
+	}
+	if m, _ := findMonitor(env); m != nil {
+		s.port = true
+		if g := m.Monitor(); g != nil {
+			s.mon = g.Size()
+			if p, ok := m.(gpu.ModeSetter); ok {
+				s.modes = p.Modes()
+			}
+		}
+	}
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
 	if n, err := netStack(ctx, env); err != nil {

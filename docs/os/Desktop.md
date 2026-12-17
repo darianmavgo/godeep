@@ -11,8 +11,12 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Notifications; the list is in the clock's menu | | `notify TITLE [BODY]` | `notify.go`; `kernel/wm/toast.go` |
 | Mission Control: every window, live | Ctrl+Up, F3 | | `kernel/wm/overview.go` |
 | Drag files and text between windows; Option copies | | | `kernel/wm/dnd.go` |
-| Second monitor: extends to the right, or mirrors | | `displays extend`, `displays mirror` | `deskhouse.go`; `kernel/wm/outputs.go`; `drivers/apple/dcp/extend.go` |
-| Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go` |
+| Second monitor: extends to any side, or mirrors; resolution, rotation | | `displays` | `deskhouse.go`; `kernel/wm/outputs.go`; `kernel/gpu/rotate.go`; `drivers/apple/dcp/extend.go` |
+| Size of everything, text size, brightness | F1, F2: brightness | `displays scale`, `displays text` | `deskprefs.go`, `settingshw.go` |
+| Microphone: which one, level, mute, test, record | F5: its settings | `mic` | `miccmd.go`; `drivers/apple/aop/mic.go`; `drivers/usb/xhci/headsetmic.go` |
+| Battery: health, time left, 80 % charge limit, low power mode | | `battery` | `energy.go`; `drivers/apple/smc/battery.go`; `drivers/apple/cpufreq` |
+| Screen off when idle or the lid closes; keeping it on | | `battery screen`, `battery lid`, `battery sleep`, `caffeinate` | `energy.go` |
+| Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go`, `settingsinput.go`, `settingshw.go` |
 | Wi-Fi and Bluetooth menus in the bar: pick a network or device, on and off | | `wifi`, `bt`, `netset` | `radios.go` |
 | Keyboard: layouts with accents, repeat, what Caps Lock is | Ctrl+Space: next layout, when there are several | `kbd` | `inputprefs.go`; `kernel/input/layout.go`, `tuning.go` |
 | Trackpad and mouse: speeds, natural scrolling, tap to click | | `mouse` | `inputprefs.go`; `kernel/wm` `SetPointer`; `drivers/apple/spihid/trackpad.go` |
@@ -34,6 +38,16 @@ The HDMI port mirrors the panel until the desktop takes it. `Present` on the ext
 The keyboard decoder (`kernel/input`) turns keys into text in the chosen layout and puts that text in the event, so terminals and Gio apps type the same. A held key sends `KeyRepeat` events. Drivers take an `input.Tuning` (layouts, repeat, Caps Lock, tap to click) from the housekeeper, which hands it out again every second so a keyboard plugged in later has it too. Command shortcuts stay where they are on a US keyboard.
 
 Natural scrolling is on, as on a Mac (`mouse natural off`); before 2026-12-17 godeep scrolled the other way.
+
+## Sleep
+
+godeep's sleep is light: the picture is black, the backlight at its least (2 nits), the keyboard light off and the processors in low power mode. Programs, the network and ssh go on. A key, the trackpad or opening the lid brings it all back, without a password: godeep has no lock screen, on purpose. The screen dims 20 s before it goes off. The panel isn't powered down and memory doesn't go to self-refresh, so a closed MacBook still uses battery.
+
+Idle times only count where godeep drives a backlight, so a virtual machine's window never goes black by itself. `battery sleep` works everywhere. With a second monitor showing the desktop, closing the lid does nothing.
+
+The charge limit is kept by the SMC, as under Asahi; godeep writes it only once the person has chosen one.
+
+Not tested on the Mac yet (2026-12-17): everything in this section, the microphone's level and mute, a headset's microphone, and the monitor's side, rotation and resolution. Needs a native boot, and a monitor for the last three.
 
 ## Networks
 
