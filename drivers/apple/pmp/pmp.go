@@ -69,6 +69,7 @@ type PMP struct {
 
 	floor     *floor // where fast memory is asked for (nil: floorErr)
 	floorErr  error
+	speeds    map[string]Speed
 	floorWord uint64 // asked for last
 }
 
@@ -109,7 +110,7 @@ func Driver(regs func(base uint64) mmio.Regs64) dev.Driver {
 				return fmt.Errorf("pmp: %w", err)
 			}
 		}
-		p := &PMP{report: regs(c.Report), entries: c.Entries, floor: c.floor, floorErr: c.floorErr}
+		p := &PMP{report: regs(c.Report), entries: c.Entries, floor: c.floor, floorErr: c.floorErr, speeds: c.speeds}
 		for _, x := range c.DARTs {
 			r := regs(x.Base)
 			if err := dart.Attach(r, x.Stream, dt); err != nil {

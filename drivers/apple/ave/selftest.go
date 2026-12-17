@@ -52,10 +52,6 @@ const speedPictures = 120
 // 1080p.
 func (e *Encoder) SelfTest(ctx context.Context) (string, error) {
 	note, differ := "", 0
-	// The log goes to the disk every 5 s: if a step resets the Mac, it names it.
-	if err := e.ask(ctx, func() error { e.pause = 5200 * time.Millisecond; return nil }); err != nil {
-		return "", err
-	}
 	for _, t := range references {
 		name := fmt.Sprintf("%dx%d profile %d quality %d", t.in.Width, t.in.Height, t.in.Profile, t.in.Quality)
 		t0 := time.Now()
@@ -136,6 +132,10 @@ func (e *Encoder) speed(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("1920x1080: %d pictures in %v (%.0f a second), %d KB\n", speedPictures, took.Round(time.Millisecond),
-		speedPictures/took.Seconds(), total>>10), v.Close()
+	asked := "with the PMP's speed"
+	if e.slow != nil {
+		asked = "without the PMP's speed: " + e.slow.Error()
+	}
+	return fmt.Sprintf("1920x1080: %d pictures in %v (%.0f a second), %d KB, %s\n", speedPictures, took.Round(time.Millisecond),
+		speedPictures/took.Seconds(), total>>10, asked), v.Close()
 }

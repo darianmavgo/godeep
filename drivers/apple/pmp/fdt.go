@@ -26,6 +26,7 @@ type Config struct {
 
 	floor    *floor
 	floorErr error
+	speeds   map[string]Speed // by label
 }
 
 // Range is physical addresses.
@@ -86,6 +87,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 			c.Tunables[name] = v
 		}
 	}
+	c.speeds = map[string]Speed{}
 	var pairs []uint32
 	var size uint64
 	n.Root().Walk(func(x *fdt.Node) {
@@ -102,6 +104,13 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 			id, label := x.U32s("reg"), x.Strings("label")
 			if len(id) == 1 && id[0] < 64 && len(label) > 0 {
 				c.Entries = append(c.Entries, Entry{uint(id[0]), label[0]})
+				sp := [2][]uint32{x.U32s("apple,dvfs"), x.U32s("apple,dvfs-request-levels")}
+				if len(sp[0]) == 0 {
+					sp = defaultSpeeds[label[0]]
+				}
+				if v, err := speedFrom(sp[0], sp[1], c.Tunables["ptd-range"]); err == nil {
+					c.speeds[label[0]] = v
+				}
 			}
 		}
 	})
@@ -110,6 +119,11 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 	}
 	if c.floor, c.floorErr = floorFrom(pairs, c.Tunables["soc-device"], c.Tunables["ptd-range"]); c.floor != nil && c.floor.end > size {
 		c.floor, c.floorErr = nil, fmt.Errorf("pmp: memory floor: %#x is outside the report's %#x bytes", c.floor.end, size)
+	}
+	for k, v := range c.speeds {
+		if repUpdates+8*uint64(v.entry)+8 > size {
+			delete(c.speeds, k)
+		}
 	}
 	return c, nil
 }

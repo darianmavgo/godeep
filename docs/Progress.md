@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-203 capabilities of 103 drivers and subsystems: 96 confirmed native, 10 seen on Parallels.
+203 capabilities of 103 drivers and subsystems: 97 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -177,7 +177,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| H.264 encoding | 2026-12-16 20:08 | n/a |  | Constant quality, key and P pictures, Baseline/Main/High, after Linux Aurora's driver; commands byte-identical to Linux's builder on the host. Boot 2026-12-16 20:09 reset before the log was saved; the suspect is a non-cacheable read of the firmware's memory, which is mapped write-back now, and the encoder is first touched at the first video. Not confirmed. No HEVC, B pictures or bit rates; widths are multiples of 64. |
+| H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:14 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 106 a second. Linux does 188 with the same pictures: it asks the PMP for memory speed while the encoder is on; godeep does too since, not booted yet. The 20:09 boot reset before its log was saved; with the firmware's memory mapped write-back and the encoder first touched at the first video it didn't. Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. |
 
 ## `drivers/apple/cd321x`
 

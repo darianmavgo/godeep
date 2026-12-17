@@ -117,6 +117,58 @@ func floorFrom(pairs []uint32, devices, ranges []byte) (*floor, error) {
 	return f, nil
 }
 
+// Speed is what the PMP is asked for while a device works: Linux aurora's
+// "apple,dvfs" (entry, base level) and "apple,dvfs-request-levels" (pairs of
+// class and level) of the device's report entry.
+type Speed struct {
+	entry uint32
+	word  uint64
+}
+
+// defaultSpeeds are what this Mac's Linux has, for a device tree without
+// them. (The video encoder does 106 1080p pictures a second without its
+// request; under Linux 188.)
+var defaultSpeeds = map[string][2][]uint32{
+	"pmp-venc-sys": {{0x111, 3}, {0x21, 3}},
+}
+
+// speedFrom checks a request against the firmware's table of ranges.
+func speedFrom(dvfs, levels []uint32, ranges []byte) (Speed, error) {
+	if len(dvfs) != 2 || dvfs[1] > 31 {
+		return Speed{}, fmt.Errorf("pmp: speed %#x", dvfs)
+	}
+	w, err := floorWord(levels)
+	if err != nil {
+		return Speed{}, err
+	}
+	for r := ranges; len(r) >= rangeRecord; r = r[rangeRecord:] {
+		if first := le.Uint32(r[4:]); le.Uint32(r) == rangeClients && dvfs[0] >= first && dvfs[0]-first < le.Uint32(r[8:]) && dvfs[0] < 0x1000 {
+			return Speed{dvfs[0], w | uint64(dvfs[1])}, nil
+		}
+	}
+	return Speed{}, fmt.Errorf("pmp: speed: entry %#x isn't a device's", dvfs[0])
+}
+
+// DeviceSpeed asks for the speed the device with this label needs at work,
+// or takes that back.
+func (p *PMP) DeviceSpeed(label string, on bool) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, ok := p.speeds[label]
+	if !ok {
+		return fmt.Errorf("pmp: no speed known for %s", label)
+	}
+	if p.report.Read64(repStatus)&repReady == 0 {
+		return errors.New("pmp: the firmware isn't ready")
+	}
+	w := uint64(floorValid)
+	if on {
+		w = s.word
+	}
+	p.report.Write64(repUpdates+8*uint64(s.entry), w)
+	return nil
+}
+
 // FastMemory asks for fast memory and fabric on behalf of the processors,
 // or takes that back. The firmware follows within milliseconds.
 func (p *PMP) FastMemory(on bool) error {

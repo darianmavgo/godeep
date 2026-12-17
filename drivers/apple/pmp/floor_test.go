@@ -39,3 +39,20 @@ func TestFloor(t *testing.T) {
 		t.Error("accepted without the ranges")
 	}
 }
+
+// Linux writes this word to entry 0x111 while the video encoder has power.
+func TestSpeed(t *testing.T) {
+	ranges, err := os.ReadFile("testdata/ptd-range")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := defaultSpeeds["pmp-venc-sys"]
+	if s, err := speedFrom(d[0], d[1], ranges); err != nil || s.entry != 0x111 || s.word != 0x2000000300000003 {
+		t.Errorf("%#x, %v", s, err)
+	}
+	for _, bad := range [][]uint32{nil, {0x111}, {0x107, 3}, {0x130, 3}, {0x111, 32}} {
+		if _, err := speedFrom(bad, d[1], ranges); err == nil {
+			t.Errorf("%#x accepted", bad)
+		}
+	}
+}

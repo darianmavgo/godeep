@@ -167,6 +167,7 @@ type Encoder struct {
 	cfg    Config
 	regs   func(uint64) mmio.Regs
 	clean  func(addr, size uint64)
+	pmp    atomic.Pointer[speeder]
 	mbox   mmio.Regs
 	cpu    mmio.Regs
 	darts  []mmio.Regs
@@ -177,16 +178,33 @@ type Encoder struct {
 	jobs   chan *job
 
 	// The rest is run's.
-	data    []uint32      // DATA as the boot loader left it; nil before the first video
-	started bool          // DATA is no longer that
-	pause   time.Duration // after a step of the first start is logged, for the self test
-	powered bool          // its registers may be touched
-	link    *link         // nil: the firmware isn't running
+	data    []uint32 // DATA as the boot loader left it; nil before the first video
+	started bool     // DATA is no longer that
+	powered bool     // its registers may be touched
+	slow    error    // why the last video ran without its speed request
+	link    *link    // nil: the firmware isn't running
 	session *session
 	clients uint32
 
 	interrupts, polls, pictures, videos, starts atomic.Uint64
 	broken                                      atomic.Pointer[string]
+}
+
+// speeder is the PMP's driver, which raises the memory and the fabric for
+// the encoder; without it videos only take longer.
+type speeder interface {
+	DeviceSpeed(label string, on bool) error
+}
+
+func (e *Encoder) speedUp(on bool) {
+	p := e.pmp.Load()
+	if p == nil {
+		e.slow = errors.New("no PMP")
+		return
+	}
+	if err := (*p).DeviceSpeed("pmp-venc-sys", on); on || err != nil {
+		e.slow = err
+	}
 }
 
 // job is work for run's goroutine.
@@ -235,6 +253,13 @@ func Driver(regs func(base uint64) mmio.Regs, clean func(addr, size uint64)) dev
 				return err
 			}
 		}
+		d.Proc.Go(func(ctx context.Context) {
+			if s, err := d.Lookup(ctx, "pmp"); err == nil {
+				if p, ok := s.(speeder); ok {
+					e.pmp.Store(&p)
+				}
+			}
+		})
 		d.Ready(e)
 		return e.run(ctx)
 	}}
@@ -266,7 +291,6 @@ func (e *Encoder) prepare() error {
 func (e *Encoder) step(what string) {
 	if e.starts.Load() == 0 {
 		e.logf("first use: %s", what)
-		time.Sleep(e.pause)
 	}
 }
 
@@ -501,6 +525,7 @@ func (e *Encoder) powerOn() error {
 		}
 	}
 	e.powered = true
+	e.speedUp(true)
 	if v := e.cpu.Read32(BOOT_ARG); v != 0 {
 		return fmt.Errorf("ave: the coprocessor never lost its power (boot argument %#x)", v)
 	}
@@ -515,6 +540,7 @@ func (e *Encoder) powerOff() error {
 			return err
 		}
 	}
+	e.speedUp(false)
 	return nil
 }
 
