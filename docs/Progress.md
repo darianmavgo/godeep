@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-255 capabilities of 109 drivers and subsystems: 138 confirmed native, 10 seen on Parallels.
+255 capabilities of 109 drivers and subsystems: 139 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -549,7 +549,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a |  | Built, not run: a page at the end of a 52 MB database took 6,300 steps through the FAT. TestFiles (random changes on GODEEPDATA, read back) and fsck.vfat have to pass on the Mac |
+| files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a | 2026-12-17 17:54 | TestFiles: a page at the end of the 74 MB godeep.db in 15 us; 1500 random changes all read back right. TestSettings: one choice 1.4 ms, all 2.2 ms (2.97 s that morning). fsck of the partition not run. |
 
 ## `goboot`
 

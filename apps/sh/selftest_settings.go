@@ -533,7 +533,7 @@ func (t *deskTest) panes() error {
 	}
 	all := time.Since(t0)
 	t0 = time.Now()
-	_, _ = netStack(t.ctx, t.env)
+	_, _ = netStackNow(t.ctx, t.env)
 	t.note("one choice takes %v to read, all %v, the network's state %v", one.Round(100*time.Microsecond), all.Round(100*time.Microsecond), time.Since(t0).Round(100*time.Microsecond))
 	t0 = time.Now()
 	_ = readSys(t.ctx, t.env)

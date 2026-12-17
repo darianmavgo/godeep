@@ -271,12 +271,26 @@ type setStack interface {
 }
 
 func netStack(ctx context.Context, env Env) (setStack, error) {
+	return netStackWithin(ctx, env, 2*time.Second)
+}
+
+// netStackNow is netStack for showing it: a stack that isn't up yet (until
+// Wi-Fi joins, some 50 s into a Mac's boot) is said so at once, so Settings
+// doesn't wait for it.
+func netStackNow(ctx context.Context, env Env) (setStack, error) {
+	return netStackWithin(ctx, env, 20*time.Millisecond)
+}
+
+func netStackWithin(ctx context.Context, env Env, d time.Duration) (setStack, error) {
 	if env.Net == nil {
 		return nil, errors.New("no network")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	n, err := cap.Underlying(ctx, env.Net)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() != nil {
+		return nil, errors.New("the network is still starting")
+	}
 	if err != nil {
 		return nil, err
 	}

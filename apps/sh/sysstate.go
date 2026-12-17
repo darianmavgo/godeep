@@ -121,7 +121,7 @@ func readSys(ctx context.Context, env Env) sysState {
 	}
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
-	if n, err := netStack(ctx, env); err != nil {
+	if n, err := netStackNow(ctx, env); err != nil {
 		s.netWhy = strings.TrimSpace(err.Error())
 	} else {
 		c := n.Config()
