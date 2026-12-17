@@ -116,6 +116,9 @@ func FromSheet(s *style.Sheet, scale int) (th Theme, notes []string, err error) 
 		}
 		th.Font = f
 	}
+	if th.Big, err = font.UI(th.Font.Size * BigSize); err != nil {
+		return Theme{}, nil, err
+	}
 
 	// the close button
 	if d, ok := s.Word("close-button", "display"); ok {

@@ -177,6 +177,9 @@ type deskStyle struct {
 	pad   int
 
 	fg, bg, cursor [3]uint8
+	selFG, selBG   [3]uint8 // selected text
+	head, stripe   [3]uint8 // a table's header row and every other row
+	headFG, rule   [3]uint8 // its header's text and the line under it
 	ansi           [16][3]uint8
 }
 
@@ -217,7 +220,19 @@ func newStyle(sheet *style.Sheet, as deskAssets, scale, text int) (*deskStyle, e
 		return nil, err
 	}
 	theme.WallpaperImage = as.pic
-	theme.BarFont, theme.BarFontBold = as.mono, as.bold // Omarchy's bar is in the terminal font
+	// One face everywhere: the bar, the menus and the terminals are in the
+	// style's font, or in godeep's own.
+	theme.BarFont, theme.BarFontBold = as.mono, as.bold
+	if len(as.mono) == 0 {
+		theme.BarFont, theme.BarFontBold = font.DefaultTTF()
+	} else {
+		if f, err := terminalFont(as, theme.Font.Size); err == nil {
+			theme.Font = f
+		}
+		if f, err := terminalFont(as, theme.Big.Size); err == nil {
+			theme.Big = f
+		}
+	}
 	size, pad := 15.0, 10.0
 	if l, ok := sheet.Length("terminal", "font-size"); ok && l >= 4 {
 		size = l
@@ -242,6 +257,15 @@ func newStyle(sheet *style.Sheet, as deskAssets, scale, text int) (*deskStyle, e
 	for i := range st.ansi {
 		rgb("color-"+strconv.Itoa(i), &st.ansi[i])
 	}
+	// Tables and the selection, in the house look's colors.
+	nc := func(c [3]uint8) color.NRGBA { return color.NRGBA{R: c[0], G: c[1], B: c[2], A: 0xff} }
+	b3 := func(c color.NRGBA) [3]uint8 { return [3]uint8{c.R, c.G, c.B} }
+	look := style.LookOf(nc(st.bg), nc(st.fg), color.NRGBA(theme.BarAccent))
+	st.head, st.headFG, st.rule = b3(look.Edge), b3(look.Accent), b3(look.Control)
+	st.stripe = b3(style.Lift(look.Page, 6))
+	st.selFG, st.selBG = b3(look.OnAccent), b3(look.Accent)
+	rgb("selection-color", &st.selFG)
+	rgb("selection-background", &st.selBG)
 	return st, nil
 }
 
@@ -471,8 +495,8 @@ func systemPanelLines(env Env, tray *trayState) []string {
 		up = time.Since(env.Boot).Round(time.Second)
 	}
 	lines := []string{
-		fmt.Sprintf("System: Go %s · up %s · %d procs · %d goroutines", runtime.Version(), up, procs, runtime.NumGoroutine()),
-		fmt.Sprintf("Memory: heap %d MB · sys %d MB · OS %s/%s", ms.HeapAlloc>>20, ms.Sys>>20, runtime.GOOS, runtime.GOARCH),
+		fmt.Sprintf("System\tGo %s · up %s · %d procs · %d goroutines", runtime.Version(), up, procs, runtime.NumGoroutine()),
+		fmt.Sprintf("Memory\theap %d MB · sys %d MB · OS %s/%s", ms.HeapAlloc>>20, ms.Sys>>20, runtime.GOOS, runtime.GOARCH),
 	}
 	if tray != nil {
 		st := tray.get()
@@ -484,15 +508,15 @@ func systemPanelLines(env Env, tray *trayState) []string {
 				}
 			}
 			if len(parts) > 0 {
-				lines = append(lines, "Status: "+strings.Join(parts, " · "))
+				lines = append(lines, "Status\t"+strings.Join(parts, " · "))
 			}
 		}
 	}
 	if env.Tailscale != nil {
 		if v4, _, ok := env.Tailscale.IPs(); ok && v4.IsValid() {
-			lines = append(lines, "Tailscale: connected ("+v4.String()+")")
+			lines = append(lines, "Tailscale\tconnected ("+v4.String()+")")
 		} else {
-			lines = append(lines, "Tailscale: offline (run: tailscale up)")
+			lines = append(lines, "Tailscale\toffline (run: tailscale up)")
 		}
 	}
 	lines = append(lines,
@@ -930,7 +954,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "quit_ask":
 				overlayKind = "quit"
 				quitting.Store(true)
-				_ = dk.overlay(ctx, "Quit", quitLines(dk.env))
+				_ = dk.menu(ctx, "Quit", quitLines(dk.env), everyLine)
 			case "quit":
 				return nil
 			case "halt", "reboot":
@@ -1000,7 +1024,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					_ = dk.clearOverlay(ctx)
 				} else {
 					overlayKind = "menu"
-					_ = dk.overlay(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray))
+					_ = dk.menu(ctx, "System Panel (Super+`)", systemPanelLines(dk.env, tray), panelLine)
 				}
 			case "mission": // Mission Control
 				quitting.Store(false)
@@ -1019,7 +1043,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			case "shot_menu":
 				quitting.Store(false)
 				overlayKind = "shot"
-				_ = dk.overlay(ctx, "Screenshot", shotMenuLines())
+				_ = dk.menu(ctx, "Screenshot", shotMenuLines(), everyLine)
 			case "zoom":
 				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
 			case "narrator":
@@ -1068,7 +1092,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					lines = []string{"no details"}
 				}
 				overlayKind = "pill:" + a.name
-				_ = dk.overlay(ctx, pillTitle(a.name), lines)
+				_ = dk.pillMenu(ctx, tray, a.name, lines)
 				if a.name == wm.PillWiFi {
 					dk.wifi.look()
 				}
@@ -1086,7 +1110,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					_ = dk.clearOverlay(ctx)
 					break
 				}
-				_ = dk.overlay(ctx, pillTitle(id), lines)
+				_ = dk.pillMenu(ctx, tray, id, lines)
 			case "overlay_click":
 				if a.arg < 0 {
 					quitting.Store(false)
@@ -1149,7 +1173,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 						case strings.Contains(line, "Restart...") || strings.Contains(line, "Shut Down..."):
 							overlayKind = "quit"
 							quitting.Store(true)
-							_ = dk.overlay(ctx, "Quit", quitLines(dk.env))
+							_ = dk.menu(ctx, "Quit", quitLines(dk.env), everyLine)
 						}
 					}
 				default:
@@ -1221,15 +1245,15 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 func quitLines(env Env) []string {
 	if env.NoPower || env.Halt == nil || env.Dev == nil {
 		return []string{
-			"  Return / C      Leave the desktop for the console",
-			"  Esc             Stay",
+			"Return / C\tLeave the desktop for the console",
+			"Esc\tStay",
 		}
 	}
 	return []string{
-		"  Return / S      Shut down",
-		"  R               Restart",
-		"  C / Cmd+Q       Leave the desktop for the console",
-		"  Esc             Stay",
+		"Return / S\tShut down",
+		"R\tRestart",
+		"C / Cmd+Q\tLeave the desktop for the console",
+		"Esc\tStay",
 	}
 }
 
@@ -1319,7 +1343,7 @@ func (dk *desktop) barAfterSession(ctx context.Context, env Env, tray *trayState
 		_ = dk.clearOverlay(ctx)
 		return ""
 	}
-	_ = dk.overlay(ctx, pillTitle(id), lines)
+	_ = dk.pillMenu(ctx, tray, id, lines)
 	return overlayKind
 }
 
@@ -1375,6 +1399,20 @@ func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) 
 type deskApp struct {
 	key, label string
 	open       func(ctx context.Context, dk *desktop)
+}
+
+// panelLine reports whether a click on a line of the System Panel does
+// something (runDesktop's "overlay_click").
+func panelLine(line string) bool {
+	if menuApp(line) != nil {
+		return true
+	}
+	for _, s := range []string{"\tAI: ", "keybindings cheat sheet", "Quit Desktop", "Restart...", "Shut Down..."} {
+		if strings.Contains(line, s) {
+			return true
+		}
+	}
+	return false
 }
 
 func (a deskApp) line() string { return "  " + a.key + "\t" + a.label }
@@ -1680,16 +1718,16 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				if ft != nil {
 					if ft.pinned && y == 0 {
 						rowCells = ft.header
-						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						rowBG = st.head
 						isHeader = true
 						cursorX = -1
 					} else if y == ft.headerVisRow {
-						rowBG = [3]uint8{0x24, 0x28, 0x3b}
+						rowBG = st.head
 						isHeader = true
 					} else if y >= ft.dataStartVis && y <= ft.dataEndVis && (y-ft.headerVisRow-1)%2 == 1 {
 						// Stripes follow the data rows, not the screen: they
 						// stay put on the text as it scrolls.
-						rowBG = [3]uint8{0x1e, 0x20, 0x30}
+						rowBG = st.stripe
 					}
 				}
 				dk.drawRowStyled(st, pix, stride, y, rowCells, cursorX, selX0, selX1, rowBG, isHeader)
@@ -1821,13 +1859,13 @@ func (dk *desktop) drawRowStyled(st *deskStyle, pix []byte, stride, y int, row [
 			bgc = vt.Palette(c.BG, &st.ansi, defaultBG)
 		}
 		if isTableHeader {
-			fg = [3]uint8{0x7a, 0xa2, 0xf7}
+			fg = st.headFG
 		}
 		if c.Attr&vt.Reverse != 0 {
 			fg, bgc = bgc, fg
 		}
 		if selX0 >= 0 && x >= selX0 && x <= selX1 {
-			fg, bgc = [3]uint8{0x1a, 0x1b, 0x26}, [3]uint8{0x7d, 0xcf, 0xff}
+			fg, bgc = st.selFG, st.selBG
 		} else if x == cursorX {
 			fg, bgc = st.bg, st.cursor
 		}
@@ -1847,7 +1885,7 @@ func (dk *desktop) drawRowStyled(st *deskStyle, pix []byte, stride, y int, row [
 	}
 	if isTableHeader {
 		u := max(1, st.scale)
-		fillRect(pix, stride, image.Rect(0, y0+ch-u, width, y0+ch), [3]uint8{0x29, 0x2e, 0x42})
+		fillRect(pix, stride, image.Rect(0, y0+ch-u, width, y0+ch), st.rule)
 	}
 }
 

@@ -9,19 +9,17 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/font/gofont"
-	"gioui.org/font/opentype"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
-	"gioui.org/text"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/wm"
 	"godeep/pkg/gioapp"
+	"godeep/pkg/panel"
 )
 
 // Apps are Gio, the desktop's chrome is GDL (docs/os/GUI.md §9). openGio
@@ -162,41 +160,17 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 	return nil
 }
 
-// gofontMono is Go Mono's typeface name in gofont.Collection: every Gio
-// app's text is monospace (proportional fonts break godeep's column
-// layouts).
-const gofontMono = "Go Mono"
-
-// gioTheme is a Material theme in the desktop style's colors and font, so
-// a Gio app looks like the chrome around it. The style's font (from
-// godeep.db) comes first, Go's fonts behind it.
+// gioTheme is the house look (pkg/panel) in the desktop style's colors and
+// font, so a Gio app looks like the Settings window and the chrome around it.
 func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
-	th := material.NewTheme()
-	faces := gofont.Collection()
-	for _, b := range [][]byte{bold, mono} {
-		if len(b) == 0 {
-			continue
-		}
-		if f, err := opentype.ParseCollection(b); err == nil {
-			faces = append(f, faces...)
+	if t.Background.A == 0 { // no style: godeep's
+		if sheet, err := wm.Style(defaultStyle); err == nil {
+			if d, _, err := wm.FromSheet(sheet, 1); err == nil {
+				t = d
+			}
 		}
 	}
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(faces))
-	th.Face = gofontMono // godeep's UI is monospace; the style's own font below
-	if len(mono) > 0 {
-		if f, err := opentype.ParseCollection(mono); err == nil && len(f) > 0 {
-			th.Face = f[0].Font.Typeface
-		}
-	}
-	nrgba := func(c color.RGBA) color.NRGBA { return color.NRGBA{R: c.R, G: c.G, B: c.B, A: 0xff} }
-	th.Palette = material.Palette{
-		Bg: nrgba(t.Background), Fg: nrgba(t.TextFocus),
-		ContrastBg: nrgba(t.BarAccent), ContrastFg: nrgba(t.Background),
-	}
-	if t.Background.A == 0 {
-		th.Palette = material.NewTheme().Palette
-	}
-	return th
+	return panel.Theme(color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent), mono, bold)
 }
 
 // gioDemo is a small Material screen: a title, a counter button and a
@@ -231,25 +205,25 @@ func (d *gioDemo) frame(gtx layout.Context) {
 	}
 	d.field.SingleLine = true
 	d.list.Axis = layout.Vertical
-	in := layout.UniformInset(unit.Dp(24))
+	in := layout.UniformInset(style.PageInset)
 	rows := []layout.Widget{
-		material.H4(d.th, "Gio on godeep").Layout,
-		material.Body1(d.th, "Laid out by Gio, drawn on the CPU (cpurender), owned by this window's goroutine.").Layout,
-		material.Caption(d.th, "Esc closes this demo · Cmd+D opens it again").Layout,
+		panel.Title(d.th, "Gio on godeep"),
+		panel.Note(d.th, "Laid out by Gio, drawn on the CPU (cpurender), owned by this window's goroutine."),
 		func(gtx layout.Context) layout.Dimensions {
-			return material.Button(d.th, &d.btn, fmt.Sprintf("Clicked %d times", d.clicks)).Layout(gtx)
+			return panel.Card(gtx, d.th, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(d.th, 14, "A button", d.th.Fg)),
+					layout.Rigid(panel.Primary(d.th, &d.btn, fmt.Sprintf("Clicked %d times", d.clicks))))
+			})
 		},
 		func(gtx layout.Context) layout.Dimensions {
-			e := material.Editor(d.th, &d.field, "Type here")
-			return widget.Border{Color: d.th.ContrastBg, CornerRadius: unit.Dp(6), Width: unit.Dp(1)}.Layout(gtx,
-				func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(unit.Dp(8)).Layout(gtx, e.Layout)
-				})
+			return panel.Card(gtx, d.th, func(gtx layout.Context) layout.Dimensions { return panel.Field(gtx, d.th, &d.field, "Type here") })
 		},
+		panel.Note(d.th, "Esc closes this demo · Cmd+D opens it again"),
 	}
 	in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return material.List(d.th, &d.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-			return layout.Inset{Bottom: unit.Dp(16)}.Layout(gtx, rows[i])
+			return layout.Inset{Bottom: style.RowGap}.Layout(gtx, rows[i])
 		})
 	})
 }

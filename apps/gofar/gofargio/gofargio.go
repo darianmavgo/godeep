@@ -32,6 +32,8 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/gofar"
+	house "godeep/kernel/style"
+	"godeep/pkg/panel"
 )
 
 // Options are what the window needs from its host.
@@ -63,31 +65,23 @@ const (
 	maxImageW = 1600 // pixels an image keeps after loading
 )
 
-// palette is sqlswift's: page, ink, dim, rule, head, accent.
+// palette is what the window is painted in: page, ink, dim, rule, head,
+// accent.
 type palette struct {
-	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar, strip color.NRGBA
+	page, ink, dim, rule, ruleStrong, head, accent, link, code, bar, strip, chosen color.NRGBA
+	body                                                                           color.NRGBA // a page's running text: not godeep's, so plain
 }
 
 func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
 }
 
+// The window itself is in the theme's one face, as all of godeep; prose is
+// what a page's running text is set in, since a page isn't godeep's UI.
 var (
-	dark = palette{
-		page: rgb(0x202124), ink: rgb(0xe8eaed), dim: rgb(0x9aa0a6), rule: rgb(0x35373b),
-		ruleStrong: rgb(0x4a4d52), head: rgb(0x292a2d), accent: rgb(0x0f9d58),
-		link: rgb(0x8ab4f8), code: rgb(0xf28b82), bar: rgb(0x1b1c1f), strip: rgb(0x121314),
-	}
-	light = palette{
-		page: rgb(0xffffff), ink: rgb(0x202124), dim: rgb(0x5f6368), rule: rgb(0xe3e5e8),
-		ruleStrong: rgb(0xc8cbcf), head: rgb(0xf5f6f7), accent: rgb(0x0f9d58),
-		link: rgb(0x1a73e8), code: rgb(0xc5221f), bar: rgb(0xeceef0), strip: rgb(0xdadce0),
-	}
-)
-
-var (
-	sans = font.Font{Typeface: "Go"}
-	mono = font.Font{Typeface: "Go Mono"}
+	sans  = font.Font{}
+	mono  = font.Font{}
+	prose = font.Font{Typeface: "Go"}
 )
 
 // Tab is one tab's state: its page, history and loads.
@@ -175,13 +169,18 @@ func newTab(win *Window, target string) *Tab {
 	return w
 }
 
-// pick is the light or the dark palette, whichever the desktop's is.
+// pick is the palette, the house look (pkg/panel) in the desktop's colors.
 func pick(th *material.Theme) palette {
-	bg := th.Palette.Bg
-	if int(bg.R)+int(bg.G)+int(bg.B) > 3*0x80 {
-		return light
+	l := panel.Look(th)
+	p := palette{
+		page: l.Page, ink: l.Text, dim: l.Muted, rule: l.Edge, ruleStrong: l.Control,
+		head: l.Card, accent: l.Accent, link: l.Accent, code: house.Bad, bar: l.Page, strip: l.Side,
+		chosen: l.Tint, body: rgb(0xe8eaed),
 	}
-	return dark
+	if int(p.page.R)+int(p.page.G)+int(p.page.B) > 3*0x80 {
+		p.body = rgb(0x202124)
+	}
+	return p
 }
 
 // close stops the tab's loads.
@@ -535,6 +534,7 @@ func (w *Tab) field(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints = layout.Exact(sz)
 	return layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
 			e := material.Editor(w.th, &w.bar, "URL, path or Banquet URL (sample.db/table/-col[0:100])")
 			e.Font, e.TextSize = mono, 13
 			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.dim, withAlpha(w.pal.accent, 0x60)
@@ -761,14 +761,11 @@ func (w *Tab) sideRow(gtx layout.Context, it sideItem) layout.Dimensions {
 		sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(25))
 		switch {
 		case it.active:
-			w.rounded(gtx, sz, w.pal.accent)
+			w.rounded(gtx, sz, w.pal.chosen)
 		case c.Hovered():
 			w.rounded(gtx, sz, withAlpha(w.pal.ink, 0x14))
 		}
 		ink, dim := w.pal.ink, w.pal.dim
-		if it.active {
-			ink, dim = rgb(0xffffff), rgb(0xe8f5ee)
-		}
 		gtx.Constraints = layout.Exact(sz)
 		layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -920,7 +917,7 @@ func vline(gtx layout.Context, c color.NRGBA, x, h int) {
 }
 
 func (w *Tab) rounded(gtx layout.Context, sz image.Point, c color.NRGBA) {
-	r := gtx.Dp(4)
+	r := gtx.Dp(house.ButtonRadius)
 	defer clip.UniformRRect(image.Rectangle{Max: sz}, r).Push(gtx.Ops).Pop()
 	paint.ColorOp{Color: c}.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)

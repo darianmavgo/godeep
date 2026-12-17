@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -20,7 +19,9 @@ import (
 
 	"godeep/drivers/apple/smc"
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/wm"
+	"godeep/pkg/panel"
 )
 
 // The Settings window (Cmd+,): every choice of the system in one place, as
@@ -271,28 +272,24 @@ func (a *settingsApp) keys(gtx layout.Context) {
 }
 
 func (a *settingsApp) sidebar(gtx layout.Context) layout.Dimensions {
-	w := gtx.Dp(190)
-	gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
-	paint.FillShape(gtx.Ops, btShiftColor(a.th.Bg, 10), gioclip.Rect{Max: gtx.Constraints.Max}.Op())
-	rows := []layout.FlexChild{layout.Rigid(layout.Spacer{Height: 10}.Layout)}
-	for i, p := range settingsPanes {
-		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return rowButton(gtx, a.th, &a.side[i], i == a.pane, labelLine(a.th, 14, p.name, a.th.Fg))
-		}))
-	}
-	layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-	return layout.Dimensions{Size: gtx.Constraints.Max}
+	return panel.Sidebar(gtx, a.th, style.SideWidth, func(gtx layout.Context) layout.Dimensions {
+		rows := []layout.FlexChild{layout.Rigid(layout.Spacer{Height: 10}.Layout)}
+		for i, p := range settingsPanes {
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return panel.Row(gtx, a.th, &a.side[i], i == a.pane, panel.Line(a.th, 14, p.name, a.th.Fg))
+			}))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	})
 }
 
 func (a *settingsApp) body(gtx layout.Context) layout.Dimensions {
 	p := settingsPanes[a.pane]
 	rows := p.rows(a)
-	return layout.UniformInset(unit.Dp(20)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				l := material.H6(a.th, p.name)
-				l.Font.Weight = font.Bold
-				return layout.Inset{Bottom: 10}.Layout(gtx, l.Layout)
+				return layout.Inset{Bottom: 10}.Layout(gtx, panel.Title(a.th, p.name))
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return material.List(a.th, &a.list).Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
@@ -303,7 +300,7 @@ func (a *settingsApp) body(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				c := a.muted()
 				if a.bad {
-					c = badColor
+					c = style.Bad
 				}
 				l := material.Label(a.th, 13, a.note)
 				l.Color, l.MaxLines = c, 2
@@ -313,39 +310,19 @@ func (a *settingsApp) body(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-var (
-	badColor  = color.NRGBA{R: 0xf7, G: 0x76, B: 0x8e, A: 0xff}
-	goodColor = color.NRGBA{R: 0x9e, G: 0xce, B: 0x6a, A: 0xff}
-)
+func (a *settingsApp) muted() color.NRGBA { return panel.Muted(a.th) }
 
-func (a *settingsApp) muted() color.NRGBA { return btMixColor(a.th.Fg, a.th.Bg, 0.55) }
-
-// head is a section's title.
-func (a *settingsApp) head(s string) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		l := material.Label(a.th, 12, strings.ToUpper(s))
-		l.Color, l.Font.Weight = a.muted(), font.Bold
-		return layout.Inset{Top: 14, Bottom: 6}.Layout(gtx, l.Layout)
-	}
-}
-
-// text is an explanation.
-func (a *settingsApp) text(s string) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		l := material.Label(a.th, 12, s)
-		l.Color = a.muted()
-		return layout.Inset{Top: 4, Bottom: 8, Left: 2}.Layout(gtx, l.Layout)
-	}
-}
+// head is a section's title, text an explanation.
+func (a *settingsApp) head(s string) layout.Widget { return panel.Head(a.th, s) }
+func (a *settingsApp) text(s string) layout.Widget { return panel.Note(a.th, s) }
 
 // row is a title with what it means under it, and a control on the right.
 func (a *settingsApp) row(title, sub string, control layout.Widget) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return btCard(gtx, btShiftColor(a.th.Bg, 10), btShiftColor(a.th.Bg, 26), func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return layout.Inset{Bottom: style.RowGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return panel.Card(gtx, a.th, func(gtx layout.Context) layout.Dimensions {
 				kids := []layout.FlexChild{layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					lines := []layout.FlexChild{layout.Rigid(labelLine(a.th, 14, title, a.th.Fg))}
+					lines := []layout.FlexChild{layout.Rigid(panel.Line(a.th, 14, title, a.th.Fg))}
 					if sub != "" {
 						l := material.Label(a.th, 12, sub)
 						l.Color = a.muted()
@@ -373,7 +350,7 @@ func (a *settingsApp) button(id, label string, do func()) layout.Widget {
 		for b.Clicked(gtx) {
 			do()
 		}
-		return smallButton(a.th, b, label)(gtx)
+		return panel.Button(a.th, b, label)(gtx)
 	}
 }
 
@@ -404,10 +381,7 @@ func (a *settingsApp) toggle(id string, on bool, set func(bool)) layout.Widget {
 		} else {
 			b.Value = on
 		}
-		s := material.Switch(a.th, b, id)
-		s.Color.Enabled, s.Color.Disabled = a.th.ContrastBg, a.muted()
-		s.Color.Track = btShiftColor(a.th.Bg, 40)
-		return s.Layout(gtx)
+		return panel.Switch(a.th, b, id)(gtx)
 	}
 }
 
@@ -427,13 +401,10 @@ func (a *settingsApp) choose(id string, options []string, cur int, set func(int)
 					set(i)
 				}
 			}
-			s := material.Button(a.th, b, o)
-			s.TextSize, s.CornerRadius = 12, 6
-			s.Inset = layout.Inset{Top: 5, Bottom: 5, Left: 10, Right: 10}
-			if i != cur {
-				s.Background, s.Color = tinted(a.th), a.th.Fg
+			if i == cur {
+				return panel.Primary(a.th, b, o)(gtx)
 			}
-			return s.Layout(gtx)
+			return panel.Button(a.th, b, o)(gtx)
 		})
 	}
 	return several(ws...)
@@ -469,7 +440,7 @@ func (a *settingsApp) slider(id string, lo, hi, val int, show func(int) string, 
 			layout.Flexed(1, material.Slider(a.th, &f.Float).Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Dp(86)
-				return layout.Inset{Left: 8}.Layout(gtx, labelLine(a.th, 12, show(at()), a.muted()))
+				return layout.Inset{Left: 8}.Layout(gtx, panel.Line(a.th, 12, show(at()), a.muted()))
 			}))
 	}
 }
@@ -491,17 +462,7 @@ func (a *settingsApp) field(id, hint, text string, width unit.Dp, mask rune, sub
 		}
 		gtx.Constraints.Min.X = min(gtx.Dp(width), gtx.Constraints.Max.X)
 		gtx.Constraints.Max.X = gtx.Constraints.Min.X
-		c := btShiftColor(a.th.Bg, 60)
-		if gtx.Focused(&e.Editor) {
-			c = a.th.ContrastBg
-		}
-		return widget.Border{Color: c, CornerRadius: 6, Width: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 6, Bottom: 6, Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				s := material.Editor(a.th, &e.Editor, hint)
-				s.TextSize, s.HintColor = 13, a.muted()
-				return s.Layout(gtx)
-			})
-		})
+		return panel.Field(gtx, a.th, &e.Editor, hint)
 	}
 }
 

@@ -27,8 +27,10 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
+	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 )
 
@@ -74,10 +76,11 @@ func (dk *desktop) openFiles(_ context.Context, p string) {
 const (
 	inTrash = "trash:" // the place that isn't a directory
 
-	fBarH  = 46 // dp
-	fHeadH = 28
+	fBarH  = 64 // dp: the title and buttons, down to the list's card
+	fHeadH = 34 // the card's column titles
 	fRowH  = 30
-	fSideW = 190
+	fSideW = style.SideWidth
+	fPad   = style.PageInset // the card from the window's edges
 )
 
 type fileRow struct {
@@ -110,6 +113,7 @@ type filesApp struct {
 	busy  int
 	ready bool
 	px    int // pixels per dp
+	bodyH int // pixels of the list, as last drawn
 	sort  int // 0 name, 1 size, 2 changed
 	rev   bool
 
@@ -500,7 +504,7 @@ func (a *filesApp) Drop(d wm.Drop) bool {
 func (a *filesApp) rowAt(p image.Point) int {
 	s := a.scale()
 	y := p.Y - (fBarH+fHeadH)*s
-	if p.X < fSideW*s || y < 0 {
+	if p.X < (fSideW+fPad)*s || y < 0 || a.bodyH > 0 && y >= a.bodyH {
 		return -1
 	}
 	return a.rowIn(y)
@@ -857,8 +861,8 @@ func (a *filesApp) Frame(gtx layout.Context) {
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(a.bar),
-				layout.Rigid(a.head),
-				layout.Flexed(1, a.body))
+				layout.Flexed(1, a.card),
+				layout.Rigid(a.foot))
 		}))
 }
 
@@ -873,8 +877,7 @@ func fixed(gtx layout.Context, h int, w layout.Widget) layout.Dimensions {
 
 // mark tints the top h dp of where gtx draws: a chosen row.
 func (a *filesApp) mark(gtx layout.Context, h int) {
-	r := image.Rect(0, 0, gtx.Constraints.Max.X, h*gtx.Dp(1)).Inset(gtx.Dp(2))
-	paint.FillShape(gtx.Ops, tinted(a.th), gioclip.UniformRRect(r, gtx.Dp(6)).Op(gtx.Ops))
+	panel.Mark(gtx, a.th, image.Rect(0, 0, gtx.Constraints.Max.X, h*gtx.Dp(1)))
 }
 
 func withMin(gtx layout.Context, sz image.Point) layout.Context {
@@ -897,9 +900,7 @@ func (a *filesApp) sidebar(gtx layout.Context) layout.Dimensions {
 	gtx.Constraints = layout.Exact(sz)
 	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.sideTag)
-	shade := a.th.Fg
-	shade.A = 0x0c
-	paint.Fill(gtx.Ops, shade)
+	paint.Fill(gtx.Ops, panel.Look(a.th).Side)
 	var kids []layout.FlexChild
 	kids = append(kids, layout.Rigid(layout.Spacer{Height: 10}.Layout))
 	for _, p := range a.side {
@@ -914,7 +915,7 @@ func (a *filesApp) sidebar(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 						layout.Rigid(a.icon(p == inTrash, false, true)),
 						layout.Rigid(layout.Spacer{Width: 10}.Layout),
-						layout.Flexed(1, labelLine(a.th, 14, placeName(p), a.th.Fg)))
+						layout.Flexed(1, panel.Line(a.th, 14, placeName(p), a.th.Fg)))
 				})
 			})
 		}))
@@ -930,7 +931,7 @@ func (a *filesApp) icon(trash, dir, disk bool) layout.Widget {
 		box := func(x0, y0, x1, y1, r int, c color.NRGBA) {
 			paint.FillShape(gtx.Ops, c, gioclip.UniformRRect(image.Rect(x0*s, y0*s, x1*s, y1*s), r*s).Op(gtx.Ops))
 		}
-		ac, mu := a.th.ContrastBg, muted(a.th)
+		ac, mu := a.th.ContrastBg, panel.Muted(a.th)
 		switch {
 		case trash:
 			box(5, 1, 11, 3, 0, mu)
@@ -953,18 +954,20 @@ func (a *filesApp) icon(trash, dir, disk bool) layout.Widget {
 
 func (a *filesApp) bar(gtx layout.Context) layout.Dimensions {
 	return fixed(gtx, fBarH, func(gtx layout.Context) layout.Dimensions {
-		return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: fPad, Right: fPad}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0
 			gap := layout.Rigid(layout.Spacer{Width: 6}.Layout)
-			title := a.at
-			if a.at == inTrash || a.at == "/" {
-				title = placeName(a.at)
+			where := []layout.FlexChild{layout.Rigid(panel.Title(a.th, placeName(a.at)))}
+			if a.at != inTrash && a.at != "/" {
+				where = append(where, layout.Rigid(panel.Line(a.th, 12, a.at, panel.Muted(a.th))))
 			}
 			kids := []layout.FlexChild{
-				layout.Rigid(smallButton(a.th, &a.backB, "‹")), gap,
-				layout.Rigid(smallButton(a.th, &a.upB, "Up")),
+				layout.Rigid(panel.Button(a.th, &a.backB, "‹")), gap,
+				layout.Rigid(panel.Button(a.th, &a.upB, "Up")),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
-				layout.Flexed(1, labelLine(a.th, 15, title, a.th.Fg)),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, where...)
+				}),
 			}
 			switch a.at {
 			case "/":
@@ -972,13 +975,13 @@ func (a *filesApp) bar(gtx layout.Context) layout.Dimensions {
 				label := "Empty"
 				if len(a.sel) > 0 {
 					label = "Delete"
-					kids = append(kids, gap, layout.Rigid(smallButton(a.th, &a.restoreB, "Put Back")))
+					kids = append(kids, gap, layout.Rigid(panel.Button(a.th, &a.restoreB, "Put Back")))
 				}
-				kids = append(kids, gap, layout.Rigid(smallButton(a.th, &a.trashB, label)))
+				kids = append(kids, gap, layout.Rigid(panel.Danger(a.th, &a.trashB, label)))
 			default:
-				kids = append(kids, gap, layout.Rigid(smallButton(a.th, &a.newB, "New Folder")))
+				kids = append(kids, gap, layout.Rigid(panel.Button(a.th, &a.newB, "New Folder")))
 				if len(a.sel) > 0 {
-					kids = append(kids, gap, layout.Rigid(smallButton(a.th, &a.trashB, "Trash")))
+					kids = append(kids, gap, layout.Rigid(panel.Danger(a.th, &a.trashB, "Trash")))
 				}
 			}
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, kids...)
@@ -1015,7 +1018,7 @@ func (a *filesApp) head(gtx layout.Context) layout.Dimensions {
 			}
 			w := gtx.Constraints.Max.X // the column keeps its width, the button is its text
 			gtx.Constraints.Min = image.Point{}
-			dims := a.headB[i].Layout(gtx, labelLine(a.th, 12, t, muted(a.th)))
+			dims := a.headB[i].Layout(gtx, panel.Line(a.th, 12, t, panel.Muted(a.th)))
 			dims.Size.X = w
 			return dims
 		}
@@ -1023,44 +1026,58 @@ func (a *filesApp) head(gtx layout.Context) layout.Dimensions {
 	return fixed(gtx, fHeadH, func(gtx layout.Context) layout.Dimensions { return cells(gtx, col(0), col(1), col(2)) })
 }
 
+// card is the list on its card, the column titles on top.
+func (a *filesApp) card(gtx layout.Context) layout.Dimensions {
+	size := gtx.Constraints.Max
+	in := layout.Inset{Left: fPad, Right: fPad}
+	if a.note == "" {
+		in.Bottom = fPad
+	}
+	in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		sz := gtx.Constraints.Max
+		return panel.Frame(gtx, a.th, panel.Look(a.th).Edge, 0, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(sz)
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(a.head), layout.Flexed(1, a.body))
+		})
+	})
+	return layout.Dimensions{Size: size}
+}
+
 func (a *filesApp) body(gtx layout.Context) layout.Dimensions {
 	sz := gtx.Constraints.Max
-	foot := 0
-	if a.note != "" {
-		foot = 30 * a.scale()
+	a.bodyH = sz.Y
+	gtx.Constraints = layout.Exact(sz)
+	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &a.listTag)
+	l := material.List(a.th, &a.list)
+	l.AnchorStrategy = material.Overlay // the columns stay under their titles
+	l.Layout(gtx, len(a.rows), a.row)
+	if len(a.rows) == 0 && a.note == "" {
+		text := "Empty folder"
+		if a.at == inTrash {
+			text = "The trash is empty"
+		}
+		layout.Center.Layout(gtx, panel.Line(a.th, 14, text, panel.Muted(a.th)))
 	}
-	func() {
-		gtx := gtx
-		gtx.Constraints = layout.Exact(image.Pt(sz.X, max(0, sz.Y-foot)))
-		defer gioclip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
-		event.Op(gtx.Ops, &a.listTag)
-		l := material.List(a.th, &a.list)
-		l.AnchorStrategy = material.Overlay // the columns stay under their titles
-		l.Layout(gtx, len(a.rows), a.row)
-		if len(a.rows) == 0 && a.note == "" {
-			text := "Empty folder"
-			if a.at == inTrash {
-				text = "The trash is empty"
-			}
-			layout.Center.Layout(gtx, labelLine(a.th, 14, text, muted(a.th)))
-		}
-		if a.peek != "" {
-			a.peekPane(gtx)
-		}
-	}()
-	if foot > 0 {
-		defer op.Offset(image.Pt(0, sz.Y-foot)).Push(gtx.Ops).Pop()
-		c := muted(a.th)
-		if a.bad {
-			c = color.NRGBA{R: 0xf7, G: 0x76, B: 0x8e, A: 0xff}
-		}
-		gtx.Constraints = layout.Exact(image.Pt(sz.X, foot))
-		fixed(gtx, 30, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.Y = 0
-			return layout.Inset{Left: 14, Right: 14}.Layout(gtx, labelLine(a.th, 13, a.note, c))
-		})
+	if a.peek != "" {
+		a.peekPane(gtx)
 	}
 	return layout.Dimensions{Size: sz}
+}
+
+// foot says what is going on or went wrong, under the card.
+func (a *filesApp) foot(gtx layout.Context) layout.Dimensions {
+	if a.note == "" {
+		return layout.Dimensions{}
+	}
+	c := panel.Muted(a.th)
+	if a.bad {
+		c = style.Bad
+	}
+	return fixed(gtx, 34, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min.Y = 0
+		return layout.Inset{Left: fPad, Right: fPad}.Layout(gtx, panel.Line(a.th, 13, a.note, c))
+	})
 }
 
 func (a *filesApp) row(gtx layout.Context, i int) layout.Dimensions {
@@ -1070,7 +1087,7 @@ func (a *filesApp) row(gtx layout.Context, i int) layout.Dimensions {
 	}
 	return fixed(gtx, fRowH, func(gtx layout.Context) layout.Dimensions {
 		name := func(gtx layout.Context) layout.Dimensions {
-			label := labelLine(a.th, 14, r.name, a.th.Fg)
+			label := panel.Line(a.th, 14, r.name, a.th.Fg)
 			if a.renaming == r.name {
 				label = func(gtx layout.Context) layout.Dimensions {
 					return widget.Border{Color: a.th.ContrastBg, CornerRadius: 3, Width: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1094,7 +1111,7 @@ func (a *filesApp) row(gtx layout.Context, i int) layout.Dimensions {
 		if !r.mod.IsZero() && r.mod.Unix() != 0 {
 			when = r.mod.In(deskZone()).Format("2 Jan 2006 15:04")
 		}
-		return cells(gtx, name, labelLine(a.th, 12, bytes, muted(a.th)), labelLine(a.th, 12, when, muted(a.th)))
+		return cells(gtx, name, panel.Line(a.th, 12, bytes, panel.Muted(a.th)), panel.Line(a.th, 12, when, panel.Muted(a.th)))
 	})
 }
 
@@ -1103,10 +1120,10 @@ func (a *filesApp) peekPane(gtx layout.Context) layout.Dimensions {
 	sz := gtx.Constraints.Max
 	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.peekTag)
-	paint.Fill(gtx.Ops, a.th.Bg)
+	paint.Fill(gtx.Ops, panel.Look(a.th).Card)
 	return layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(labelLine(a.th, 14, a.peek+"   (Space closes)", muted(a.th))),
+			layout.Rigid(panel.Line(a.th, 14, a.peek+"   (Space closes)", panel.Muted(a.th))),
 			layout.Rigid(layout.Spacer{Height: 10}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if a.peekSize.X > 0 {

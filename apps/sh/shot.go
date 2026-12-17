@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/draw"
 	"image/png"
 	"strconv"
@@ -15,15 +14,15 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	gioclip "gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
 	"godeep/kernel/ipc"
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/wm"
+	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 )
 
@@ -279,30 +278,32 @@ func (a *shotApp) Frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, a.th.Bg)
 	layout.Flex{}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			w := gtx.Dp(230)
-			gtx.Constraints = layout.Exact(image.Pt(w, gtx.Constraints.Max.Y))
-			return material.List(a.th, &a.list).Layout(gtx, len(a.all), func(gtx layout.Context, i int) layout.Dimensions {
-				s := a.all[i]
-				return rowButton(gtx, a.th, &a.rows[i], i == a.cur, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(labelLine(a.th, 13, s.Created.In(deskZone()).Format("2 Jan 2006 15:04:05"), a.th.Fg)),
-						layout.Rigid(labelLine(a.th, 11, fmt.Sprintf("%d × %d, %s", s.Width, s.Height, size(s.Size)), muted(a.th))))
+			return panel.Sidebar(gtx, a.th, 230, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.Y -= gtx.Dp(10)
+				defer op.Offset(image.Pt(0, gtx.Dp(10))).Push(gtx.Ops).Pop()
+				return material.List(a.th, &a.list).Layout(gtx, len(a.all), func(gtx layout.Context, i int) layout.Dimensions {
+					s := a.all[i]
+					return panel.Row(gtx, a.th, &a.rows[i], i == a.cur, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(panel.Line(a.th, 13, s.Created.In(deskZone()).Format("2 Jan 2006 15:04:05"), a.th.Fg)),
+							layout.Rigid(panel.Line(a.th, 11, fmt.Sprintf("%d × %d, %s", s.Width, s.Height, size(s.Size)), panel.Muted(a.th))))
+					})
 				})
 			})
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.UniformInset(style.PageInset).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{}.Layout(gtx,
-							layout.Rigid(smallButton(a.th, &a.save, "Save to Files")),
+							layout.Rigid(panel.Button(a.th, &a.save, "Save to Files")),
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
-							layout.Rigid(smallButton(a.th, &a.del, "Delete")),
+							layout.Rigid(panel.Danger(a.th, &a.del, "Delete")),
 							layout.Rigid(layout.Spacer{Width: 12}.Layout),
-							layout.Flexed(1, labelLine(a.th, 13, a.note, muted(a.th))))
+							layout.Flexed(1, panel.Line(a.th, 13, a.note, panel.Muted(a.th))))
 					}),
 					layout.Rigid(layout.Spacer{Height: 12}.Layout),
-					layout.Flexed(1, a.picture))
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return panel.Card(gtx, a.th, a.picture) }))
 			})
 		}))
 }
@@ -340,47 +341,4 @@ func (a *shotApp) export() {
 	if err != nil {
 		a.note = err.Error()
 	}
-}
-
-// --- small pieces the desktop's Gio apps share ------------------------
-
-func muted(th *material.Theme) color.NRGBA {
-	mix := func(a, b uint8) uint8 { return uint8((int(a)*3 + int(b)) / 4) }
-	return color.NRGBA{R: mix(th.Fg.R, th.Bg.R), G: mix(th.Fg.G, th.Bg.G), B: mix(th.Fg.B, th.Bg.B), A: 0xff}
-}
-
-// tinted is the background of a chosen row.
-func tinted(th *material.Theme) color.NRGBA {
-	mix := func(a, b uint8) uint8 { return uint8((int(a) + int(b)*3) / 4) }
-	return color.NRGBA{R: mix(th.ContrastBg.R, th.Bg.R), G: mix(th.ContrastBg.G, th.Bg.G), B: mix(th.ContrastBg.B, th.Bg.B), A: 0xff}
-}
-
-func labelLine(th *material.Theme, sp unit.Sp, s string, c color.NRGBA) layout.Widget {
-	l := material.Label(th, sp, s)
-	l.Color, l.MaxLines = c, 1
-	return l.Layout
-}
-
-func smallButton(th *material.Theme, b *widget.Clickable, label string) layout.Widget {
-	s := material.Button(th, b, label)
-	s.TextSize, s.CornerRadius = 12, 6
-	s.Inset = layout.Inset{Top: 5, Bottom: 5, Left: 10, Right: 10}
-	s.Background, s.Color = tinted(th), th.Fg
-	return s.Layout
-}
-
-// rowButton is a full-width row that can be clicked, tinted when chosen.
-func rowButton(gtx layout.Context, th *material.Theme, b *widget.Clickable, chosen bool, w layout.Widget) layout.Dimensions {
-	return b.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		rec := op.Record(gtx.Ops)
-		d := layout.Inset{Top: 5, Bottom: 5, Left: 12, Right: 12}.Layout(gtx, w)
-		call := rec.Stop()
-		if chosen {
-			r := image.Rectangle{Max: d.Size}.Inset(gtx.Dp(2))
-			paint.FillShape(gtx.Ops, tinted(th), gioclip.UniformRRect(r, gtx.Dp(6)).Op(gtx.Ops))
-		}
-		call.Add(gtx.Ops)
-		return d
-	})
 }

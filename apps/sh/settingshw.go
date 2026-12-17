@@ -13,6 +13,8 @@ import (
 	"gioui.org/op/paint"
 
 	"godeep/kernel/gpu"
+	"godeep/kernel/style"
+	"godeep/pkg/panel"
 )
 
 // The Settings window's Displays, Sound, Battery and Accessibility panes.
@@ -114,7 +116,7 @@ func (a *settingsApp) displayRows() []layout.Widget {
 // use is a button that chooses its row, or says it is chosen.
 func (a *settingsApp) use(id string, chosen bool, do func()) layout.Widget {
 	if chosen {
-		return labelLine(a.th, 12, "in use", goodColor)
+		return panel.Line(a.th, 12, "in use", style.Good)
 	}
 	return a.button(id, "Use", do)
 }
@@ -169,11 +171,11 @@ func (a *settingsApp) micListen() {
 // meter draws a level.
 func (a *settingsApp) meter(gtx layout.Context) layout.Dimensions {
 	size := image.Pt(gtx.Dp(200), gtx.Dp(10))
-	paint.FillShape(gtx.Ops, btShiftColor(a.th.Bg, 40), gioclip.Rect{Max: size}.Op())
+	paint.FillShape(gtx.Ops, panel.Look(a.th).Control, gioclip.Rect{Max: size}.Op())
 	v := int(a.mic.level.Load())
-	c := goodColor
+	c := style.Good
 	if v > 92 {
-		c = badColor
+		c = style.Bad
 	}
 	paint.FillShape(gtx.Ops, c, gioclip.Rect{Max: image.Pt(size.X*v/100, size.Y)}.Op())
 	return layout.Dimensions{Size: size}

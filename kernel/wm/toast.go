@@ -3,6 +3,7 @@ package wm
 import (
 	"context"
 	"image"
+	"image/color"
 	"strings"
 
 	"godeep/kernel/input"
@@ -45,8 +46,9 @@ func (m *Manager) lineH() int {
 
 func (m *Manager) layoutToasts() {
 	s := m.th.Scale
-	w := min(340*s, m.size.X-24*s)
-	y := m.barHeight() + 12*s
+	w := min(340*s, m.size.X-40*s)
+	edge := max(12*s, m.th.GapsOut+m.th.BorderW+8*s) // inside the border of the window behind
+	y := m.barHeight() + edge
 	m.toasts.boxes = m.toasts.boxes[:0]
 	for _, t := range m.toasts.list {
 		lines := 2 + len(m.toastBody(t, w))
@@ -54,7 +56,7 @@ func (m *Manager) layoutToasts() {
 		if y+h > m.size.Y {
 			break
 		}
-		m.toasts.boxes = append(m.toasts.boxes, image.Rect(m.size.X-w-12*s, y, m.size.X-12*s, y+h))
+		m.toasts.boxes = append(m.toasts.boxes, image.Rect(m.size.X-w-edge, y, m.size.X-edge, y+h))
 		y += h + 10*s
 	}
 }
@@ -96,28 +98,19 @@ func (m *Manager) drawToasts(clip image.Rectangle) {
 			continue
 		}
 		t := m.toasts.list[i]
-		m.panel(b, clip)
-		in := b.Inset(th.BorderW).Intersect(clip)
+		m.card(b, clip)
+		look := th.look()
+		in := b.Inset(max(1, s)).Intersect(clip)
 		x, y, step := b.Min.X+14*s, b.Min.Y+10*s, m.lineH()+2*s
 		w := b.Dx() - 28*s
-		m.drawBarText(x, y, fitText(t.App, w, m.textWidth), th.BarMuted, in)
+		m.drawBarText(x, y, fitText(t.App, w, m.textWidth), color.RGBA(look.Muted), in)
 		y += step
-		m.drawBarText(x, y, fitText(t.Title, w, m.textWidth), th.BarAccent, in)
+		m.drawStrong(x, y, fitText(t.Title, w, m.textWidth), color.RGBA(look.Text), in)
 		for _, l := range m.toastBody(t, b.Dx()) {
 			y += step
-			m.drawBarText(x, y, l, th.BarFG, in)
+			m.drawBarText(x, y, l, color.RGBA(look.Text), in)
 		}
 	}
-}
-
-// panel paints a rounded box in the menus' colors.
-func (m *Manager) panel(b, clip image.Rectangle) {
-	th := m.th
-	rad := 10 * th.Scale
-	bw := max(1, th.BorderW/2)
-	m.fillRounded(b, b, clip, rad, th.BorderIdle)
-	in := b.Inset(bw)
-	m.fillRounded(in, in, clip, rad-bw, th.BarBG)
 }
 
 // toastClick: a click on a notice opens it, a right click puts it away.

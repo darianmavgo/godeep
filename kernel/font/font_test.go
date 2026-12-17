@@ -18,7 +18,7 @@ func TestMonoMetrics(t *testing.T) {
 		t.Fatalf("metrics: advance %d, ascent %d, height %d", f.Advance, f.Ascent, f.Height)
 	}
 	if w := f.Width("abc"); w != 3*f.Advance {
-		t.Fatalf("Go Mono isn't monospace: Width(abc) = %d, advance %d", w, f.Advance)
+		t.Fatalf("the font isn't monospace: Width(abc) = %d, advance %d", w, f.Advance)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestMonoFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.fallback == nil {
-		t.Fatal("no Go Mono fallback")
+		t.Fatal("no fallback")
 	}
 	// Go Regular is proportional: "iii" is narrower than "MMM" there,
 	// unlike in Go Mono, so the face really is the loaded font.
@@ -150,19 +150,18 @@ func TestMonoFromConcurrent(t *testing.T) {
 }
 
 // TestSymbolsStayText: a symbol in the emoji ranges that the font has and
-// godeep has no sprite for (♠ U+2660 in Go Mono; ✓ in JetBrains Mono)
-// draws as text in the text color; one with a sprite (😀) and one no font
-// has (U+1FAE8, and ✓ for Go Mono) draw as sprites.
+// godeep has no sprite for (♠ U+2660, ✓) draws as text in the text color;
+// one with a sprite (😀) and one no font has (U+1FAE8) draw as sprites.
 func TestSymbolsStayText(t *testing.T) {
 	f, err := Mono(20)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.asEmoji(0x2660) {
-		t.Error("♠ drawn as a sprite though Go Mono has it")
+		t.Error("♠ drawn as a sprite though the font has it")
 	}
-	if !f.asEmoji(0x2713) {
-		t.Error("✓, which Go Mono lacks, isn't a sprite")
+	if f.asEmoji(0x2713) {
+		t.Error("✓ drawn as a sprite though JetBrains Mono has it")
 	}
 	if !f.asEmoji('😀') {
 		t.Error("😀 not drawn from its sprite")

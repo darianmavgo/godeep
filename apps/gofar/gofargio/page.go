@@ -210,7 +210,7 @@ func (w *Tab) pageView(gtx layout.Context) {
 			gtx := gtx
 			gtx.Constraints = layout.Exact(image.Pt(mw-gtx.Dp(6), gtx.Sp(bodySize(r))+gtx.Dp(6)))
 			layout.NE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, r.marker, sans, bodySize(r), w.pal.dim, font.Normal)
+				return w.text(gtx, r.marker, prose, bodySize(r), w.pal.dim, font.Normal)
 			})
 			st.Pop()
 		}
@@ -242,7 +242,7 @@ func headingSize(level int) unit.Sp {
 func (w *Tab) drawRow(gtx layout.Context, r row, i int) layout.Dimensions {
 	switch r.kind {
 	case gofar.BlockHeading:
-		return w.flow(gtx, r.spans, style{font: sans, size: headingSize(r.level), weight: font.Bold, color: w.pal.ink}, r.b, i)
+		return w.flow(gtx, r.spans, style{font: prose, size: headingSize(r.level), weight: font.Bold, color: w.pal.body}, r.b, i)
 	case gofar.BlockPre:
 		return w.preRow(gtx, r)
 	case gofar.BlockImage:
@@ -253,7 +253,7 @@ func (w *Tab) drawRow(gtx layout.Context, r row, i int) layout.Dimensions {
 	case gofar.BlockRow:
 		return w.tableRow(gtx, r, i)
 	}
-	return w.flow(gtx, r.spans, style{font: sans, size: 15, color: w.pal.ink}, r.b, i)
+	return w.flow(gtx, r.spans, style{font: prose, size: 15, color: w.pal.body}, r.b, i)
 }
 
 type style struct {
@@ -453,7 +453,7 @@ func (w *Tab) tableRow(gtx layout.Context, r row, rowIdx int) layout.Dimensions 
 		m := op.Record(gtx.Ops)
 		cgtx := gtx
 		cgtx.Constraints = layout.Constraints{Max: image.Pt(max(1, colW-2*pad), 1<<20)}
-		st := style{font: sans, size: 14, color: w.pal.ink}
+		st := style{font: prose, size: 14, color: w.pal.body}
 		if c.Header {
 			st.weight = font.Bold
 		}

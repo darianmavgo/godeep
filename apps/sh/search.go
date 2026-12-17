@@ -24,7 +24,9 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/kernel/proc"
+	"godeep/kernel/style"
 	"godeep/kernel/vfs"
+	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 )
 
@@ -478,24 +480,20 @@ func (a *searchApp) Frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, a.th.Bg)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 14, Bottom: 10, Left: 18, Right: 18}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				e := material.Editor(a.th, &a.field, "Search apps and files, or type a sum")
-				e.TextSize = 22
-				e.HintColor = muted(a.th)
-				return e.Layout(gtx)
+			return layout.Inset{Top: 14, Bottom: 6, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return panel.CardEdge(gtx, a.th, a.th.ContrastBg, func(gtx layout.Context) layout.Dimensions {
+					e := material.Editor(a.th, &a.field, "Search apps and files, or type a sum")
+					e.TextSize = 20
+					e.HintColor = panel.Muted(a.th)
+					return e.Layout(gtx)
+				})
 			})
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			sz := image.Pt(gtx.Constraints.Max.X, max(1, gtx.Dp(1)))
-			defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
-			paint.Fill(gtx.Ops, tinted(a.th))
-			return layout.Dimensions{Size: sz}
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			if len(a.hits) == 0 && strings.TrimSpace(a.asked) != "" {
-				return layout.UniformInset(18).Layout(gtx, labelLine(a.th, 14, "Nothing found", muted(a.th)))
+				return layout.UniformInset(style.PageInset).Layout(gtx, panel.Line(a.th, 14, "Nothing found", panel.Muted(a.th)))
 			}
-			return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 4, Bottom: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return material.List(a.th, &a.list).Layout(gtx, len(a.hits), a.row)
 			})
 		}))
@@ -503,15 +501,15 @@ func (a *searchApp) Frame(gtx layout.Context) {
 
 func (a *searchApp) row(gtx layout.Context, i int) layout.Dimensions {
 	h := a.hits[i]
-	return rowButton(gtx, a.th, &a.rows[i], i == a.sel, func(gtx layout.Context) layout.Dimensions {
+	return panel.Row(gtx, a.th, &a.rows[i], i == a.sel, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
-			layout.Rigid(column(64, labelLine(a.th, 12, h.kind, muted(a.th)))),
+			layout.Rigid(column(64, panel.Line(a.th, 12, h.kind, panel.Muted(a.th)))),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Max.X = gtx.Constraints.Max.X * 3 / 5
-				return labelLine(a.th, 15, h.title, a.th.Fg)(gtx)
+				return panel.Line(a.th, 15, h.title, a.th.Fg)(gtx)
 			}),
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
-			layout.Flexed(1, labelLine(a.th, 12, h.detail, muted(a.th))))
+			layout.Flexed(1, panel.Line(a.th, 12, h.detail, panel.Muted(a.th))))
 	})
 }
 

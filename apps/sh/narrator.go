@@ -238,13 +238,52 @@ func spokenMenu(title string, lines []string) string {
 	return strings.Join(out, ". ") + "."
 }
 
-// overlay opens or refreshes a menu; the narrator reads one that opens.
+// overlay opens or refreshes a menu no line of which is clickable; the
+// narrator reads one that opens.
 func (dk *desktop) overlay(ctx context.Context, title string, lines []string) error {
+	return dk.showMenu(ctx, title, lines, nil)
+}
+
+// menu is overlay with lines a click does something on: they are tinted
+// under the pointer.
+func (dk *desktop) menu(ctx context.Context, title string, lines []string, clickable func(string) bool) error {
+	hot := make([]bool, len(lines))
+	for i, l := range lines {
+		hot[i] = clickable(l)
+	}
+	return dk.showMenu(ctx, title, lines, hot)
+}
+
+func everyLine(l string) bool { return strings.TrimSpace(l) != "" }
+
+// pillMenu is the menu of something in the bar.
+func (dk *desktop) pillMenu(ctx context.Context, tray *trayState, id string, lines []string) error {
+	_, acts := dk.radioMenu(tray, id)
+	return dk.showMenu(ctx, pillTitle(id), lines, pillHot(id, lines, acts))
+}
+
+// pillHot is which lines of a bar menu do something; acts: the Wi-Fi or
+// Bluetooth menu's actions.
+func pillHot(id string, lines, acts []string) []bool {
+	hot := make([]bool, len(lines))
+	notes := false // past the notifications' heading: each opens what it is about
+	for i, l := range lines {
+		if acts != nil {
+			hot[i] = i < len(acts) && acts[i] != ""
+			continue
+		}
+		hot[i] = notes || trayAction(id, l) != ""
+		notes = notes || l == "Notifications"
+	}
+	return hot
+}
+
+func (dk *desktop) showMenu(ctx context.Context, title string, lines []string, hot []bool) error {
 	if title != dk.menuTitle {
 		dk.menuTitle = title
 		dk.house.voice.say(spokenMenu(title, lines))
 	}
-	return dk.m.SetOverlay(ctx, title, lines)
+	return dk.m.SetMenu(ctx, title, lines, hot)
 }
 
 func (dk *desktop) clearOverlay(ctx context.Context) error {

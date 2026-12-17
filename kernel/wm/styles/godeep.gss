@@ -29,6 +29,7 @@ window {
 	gaps-in: 6px;
 	gaps-out: 8px;
 	border-width: 2px;
+	corner-radius: 10px;
 	border-color: var(--charcoal-light);
 	background: var(--charcoal);
 	title-height: 0;
@@ -60,12 +61,12 @@ bar {
 
 terminal {
 	font-size: 15px;
-	padding: 10px;
+	padding: 14px;
 	color: var(--gopher);
 	background: var(--charcoal);
 	cursor-color: var(--gopher-light);
 	selection-color: #e6e6e6;
-	selection-background: var(--charcoal-light);
+	selection-background: #20515b;  /* the accent's tint, as chosen rows */
 	color-0: #1e1f22;  color-1: var(--red); color-2: #9ece6a; color-3: var(--gold);
 	color-4: #7aa2f7;  color-5: #bb9af7;    color-6: var(--gopher); color-7: #c5c8c6;
 	color-8: #5c6370;  color-9: #ff7a93;    color-10: #b9f27c; color-11: #ff9e64;

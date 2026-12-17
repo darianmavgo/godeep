@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-236 capabilities of 105 drivers and subsystems: 117 confirmed native, 10 seen on Parallels.
+239 capabilities of 106 drivers and subsystems: 117 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -565,6 +565,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| JetBrains Mono built in as the default face | 2026-12-17 06:13 |  |  | Used by the bar, menus, terminals and Gio apps; Go Mono behind it; image about 5 MB larger. Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet |
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
@@ -616,6 +617,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures; the bar keeps its height at scale 3. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
+| house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  |  | Anti-aliased 10 px corners, card menus with a hover tint (SetMenu), table and selection colors from the style (kernel/style/look.go). Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet; a full 1080p-or-larger present costs more with corners, measure on the Mac |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
 | second monitor on any side, rotated | 2026-12-17 04:59 |  |  | Pointer crossing and the quarter-turn copy have host tests. Not tested on a real monitor: needs a native boot with one plugged in. |
@@ -728,6 +730,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
+
+## `pkg/panel`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| house look for every Gio app | 2026-12-17 06:13 |  |  | The Settings window's look is the default: Settings, Bluetooth, Files, Search, Screenshots, GoTable use pkg/panel; Doc and GoFar take its colors. Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet |
 
 ## `pkg/prores`
 

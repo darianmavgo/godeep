@@ -69,11 +69,28 @@ func (dk *desktop) cheatSheetTitle() string {
 
 func (dk *desktop) cheatSheetLines() []string {
 	if p := dk.kb.Load(); p != nil && len(p.Bindings) > 0 {
-		out := p.CheatSheetLines()
-		out = append(out, "", "--- Built-in GoDeep Desktop Keys ---")
-		return append(out, omarchyCheatSheet...)
+		return keyColumns(append(append(p.CheatSheetLines(), ""), omarchyCheatSheet...))
 	}
-	return omarchyCheatSheet
+	return keyColumns(omarchyCheatSheet)
+}
+
+// keyColumns turns the gap between a key and what it does into a tab, the
+// menus' column mark. A line that goes on with the one before has no key.
+func keyColumns(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l
+		body := strings.TrimLeft(l, " ")
+		if body == l {
+			continue // a heading, or prose
+		}
+		if len(l)-len(body) > 8 {
+			out[i] = " \t" + body
+		} else if k := strings.Index(body, "  "); k > 0 {
+			out[i] = body[:k] + "\t" + strings.TrimLeft(body[k:], " ")
+		}
+	}
+	return out
 }
 
 func dispatchKeybindAction(act func(string, int, bool), action string) bool {

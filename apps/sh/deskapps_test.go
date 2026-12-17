@@ -119,7 +119,7 @@ func TestFilesWindow(t *testing.T) {
 	if names() != "a.txt deep plan.txt" {
 		t.Fatalf("lists %q", names())
 	}
-	const x, top = fSideW + 60, fBarH + fHeadH
+	const x, top = fSideW + fPad + 60, fBarH + fHeadH
 	row := func(i int) int { return top + i*fRowH + fRowH/2 }
 	d.click(x, row(2), 0)
 	if len(a.sel) != 1 || !a.sel["plan.txt"] {
@@ -271,7 +271,7 @@ func TestFilesDragStarts(t *testing.T) {
 	a := newFilesApp(env, "/ram/n", nil)(gioTheme(deskTheme(t), nil, nil), func() {}).(*filesApp)
 	d := &appDriver{t: t, app: a, size: image.Pt(860, 520)}
 	d.frame()
-	at := f32.Pt(fSideW+60, fBarH+fHeadH+10)
+	at := f32.Pt(fSideW+fPad+60, fBarH+fHeadH+10)
 	e := pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at, Time: time.Second}
 	d.act(e)
 	e.Kind = pointer.Move

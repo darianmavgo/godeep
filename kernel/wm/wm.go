@@ -64,6 +64,7 @@ type Theme struct {
 	ShadowOff                 int        // shadow offset; 0: none
 	CloseButton               bool       // draw [x] (CloseRequests)
 	Font                      *font.Face // title text; nil: the 7x13 bitmap font
+	Big                       *font.Face // a menu's title (BigSize times Font's size); nil: Font
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
 	Wallpaper                 string // picture name: built in (godeep_isometric.jpeg, mars-sunrise), or WallpaperImage's; empty paints Background
@@ -218,6 +219,8 @@ type Manager struct {
 	gapsOff       bool
 	overlayTitle  string
 	overlayLines  []string
+	overlayHot    []bool // the lines a click does something on; nil: not known
+	overlayOver   int    // the one under the pointer, or -1
 	barWSRects    [10]image.Rectangle
 	barMenuRect   image.Rectangle
 	logo          *image.NRGBA // barLogo's cache
@@ -1137,6 +1140,7 @@ func (m *Manager) movePointer(p image.Point) {
 		m.damage = m.damage.Union(m.drag.outer())
 		return
 	}
+	m.overlayHover(p)
 	if m.barDoc != nil && m.th.ShowBar {
 		m.gdlBarHover(p)
 	}
@@ -1499,10 +1503,25 @@ func (m *Manager) background(r image.Rectangle) {
 func (w *Window) covers() image.Rectangle {
 	c, f := w.content(), w.frame()
 	r := image.Rect(c.Min.X, c.Min.Y, c.Min.X+w.w, c.Min.Y+w.h).Intersect(c)
-	if rad := w.m.th.CornerRadius; rad > 0 {
+	if rad := w.radius(); rad > 0 {
 		r = r.Intersect(image.Rect(f.Min.X, f.Min.Y+rad, f.Max.X, f.Max.Y-rad))
 	}
 	return r
+}
+
+// radius is how round w's corners are; a full screen window has none.
+func (w *Window) radius() int {
+	if w.fullscreen == 2 {
+		return 0
+	}
+	return w.m.th.CornerRadius
+}
+
+// inside is the outline within w's border, and how round it is: what the
+// title and the contents are cut to, so the border goes round the corner.
+func (w *Window) inside() (image.Rectangle, int) {
+	bd := w.m.th.BorderW
+	return w.frame().Inset(bd), max(0, w.radius()-bd)
 }
 
 // around is r without hole: up to four rectangles.
@@ -1541,7 +1560,8 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 	th := m.th
 	focused := w == m.focus
 	f := w.frame()
-	rad := th.CornerRadius
+	rad := w.radius()
+	in, inRad := w.inside()
 	if th.ShadowOff > 0 {
 		s := f.Add(image.Pt(th.ShadowOff, th.ShadowOff))
 		// only the part not under the window itself
@@ -1579,7 +1599,7 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 			title, text = th.TitleFocus, th.TextFocus
 		}
 		if rad > 0 {
-			m.fillRounded(bar, f, clip, rad, title)
+			m.fillRounded(bar, in, clip, inRad, title)
 		} else {
 			gpu.Fill(m.screen, bar.Intersect(clip), title)
 		}
@@ -1612,7 +1632,7 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 	}
 	if th.ContentBG.A != 0 && (contentRect.Dx() > w.w || contentRect.Dy() > w.h) {
 		if rad > 0 {
-			m.fillRounded(c, f, clip, rad, th.ContentBG)
+			m.fillRounded(c, in, clip, inRad, th.ContentBG)
 		} else {
 			gpu.Fill(m.screen, c, th.ContentBG)
 		}
@@ -1620,7 +1640,7 @@ func (m *Manager) drawFrame(w *Window, clip image.Rectangle) {
 }
 
 func (m *Manager) drawContent(w *Window, clip image.Rectangle) {
-	f, rad := w.frame(), m.th.CornerRadius
+	in, inRad := w.inside()
 	contentRect := w.content()
 	c := contentRect.Intersect(clip)
 	if c.Empty() {
@@ -1637,21 +1657,14 @@ func (m *Manager) drawContent(w *Window, clip image.Rectangle) {
 		gpu.CopyRows(pix[full.Min.Y*stride+4*full.Min.X:], stride,
 			w.shown[(full.Min.Y-origin.Y)*4*w.w+4*(full.Min.X-origin.X):], 4*w.w, 4*full.Dx(), full.Dy())
 	}
-	for y := blitRect.Min.Y; y < blitRect.Max.Y; y++ {
-		if y >= full.Min.Y && y < full.Max.Y {
-			continue
-		}
-		x0, x1 := blitRect.Min.X, blitRect.Max.X
-		if rad > 0 {
-			sx0, sx1 := roundSpan(f, rad, y)
-			x0 = max(x0, sx0)
-			x1 = min(x1, sx1)
-			if x0 >= x1 {
-				continue
-			}
-		}
-		src := (y-origin.Y)*4*w.w + 4*(x0-origin.X)
-		copy(pix[y*stride+4*x0:], w.shown[src:src+4*(x1-x0)])
+	px := func(x, y int) int { return (y-origin.Y)*4*w.w + 4*(x-origin.X) }
+	for _, r := range around(blitRect, full) { // the rows with corners
+		m.paintRounded(r, in, inRad, func(row []byte, x0, _, y int) {
+			copy(row, w.shown[px(x0, y):])
+		}, func(x, y int) (byte, byte, byte) {
+			p := w.shown[px(x, y):]
+			return p[0], p[1], p[2]
+		})
 	}
 }
 

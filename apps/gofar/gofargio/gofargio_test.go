@@ -11,17 +11,16 @@ import (
 	"time"
 
 	"gioui.org/cpurender"
-	"gioui.org/font/gofont"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
 	"github.com/ncruces/go-sqlite3"
 
 	"godeep/apps/gofar"
+	"godeep/pkg/panel"
 )
 
 // shot lays out the window and draws it on the CPU, as pkg/gioapp does.
@@ -56,10 +55,7 @@ func shot(t *testing.T, w *Window, name string, size image.Point) *image.RGBA {
 }
 
 func theme() *material.Theme {
-	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	th.Palette.Bg = dark.page
-	return th
+	return panel.Theme(rgb(0x2b2d31), rgb(0x00bcd7), rgb(0x00bcd7), nil, nil)
 }
 
 func localOptions(closed *bool) Options {

@@ -14,6 +14,8 @@ import (
 	"gioui.org/op/paint"
 
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/style"
+	"godeep/pkg/panel"
 )
 
 // The Settings window's Wi-Fi and Network panes.
@@ -188,9 +190,9 @@ func (a *settingsApp) bars(rssi int8, on bool) layout.Widget {
 			c := a.muted()
 			switch {
 			case i >= n:
-				c = btShiftColor(a.th.Bg, 40)
+				c = panel.Look(a.th).Control
 			case on:
-				c = goodColor
+				c = style.Good
 			}
 			x := i * (w + gap)
 			paint.FillShape(gtx.Ops, c, gioclip.Rect{Min: image.Pt(x, h-h*(i+1)/4), Max: image.Pt(x+w, h)}.Op())

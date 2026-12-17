@@ -80,22 +80,34 @@ It differs from CSS in four ways:
 | Selector | Properties |
 |---|---|
 | `desktop` | `background` (one color, or two for a top-to-bottom gradient), `background-image` (`godeep_isometric.jpeg` and `mars-sunrise` are drawn; any other name is kept and the desktop stays the solid color unless that picture is in godeep.db), `hint` (text at the bottom), `hint-color` |
-| `window` | `layout` (`tile` or `float`), `gaps-in`, `gaps-out`, `cascade-step`, `border-width`, `border-color`, `corner-radius` (0 is square), `background` (behind content), `title-height` (0: none), `title-background`, `title-color`, `font-size` (title and bar text), `shadow` (`none` or `4px #08090e`) |
+| `window` | `layout` (`tile` or `float`), `gaps-in`, `gaps-out`, `cascade-step`, `border-width`, `border-color`, `corner-radius` (0 is square; anti-aliased, the border and the contents follow it, none in full screen), `background` (behind content), `title-height` (0: none), `title-background`, `title-color`, `font-size` (title and bar text), `shadow` (`none` or `4px #08090e`) |
 | `window:focus` | `border-color` (one or two colors: a gradient), `title-background`, `title-color` |
 | `close-button` | `display` (`show` or `none`), `background`, `color` (the ×) |
 | `close-button:hover` | `background` |
 | `bar` | `display`, `position`\*, `height`, `background`, `border-color` (the line under it), `color`, `accent`, `accent-2`, `muted`, `alert` (tray text for Wi-Fi down and a low battery) |
-| `terminal` | `font-family`\*, `font-size`, `padding`, `color`, `background`, `cursor-color`, `selection-color`\*, `selection-background`\*, `color-0` … `color-15` |
+| `terminal` | `font-family`\*, `font-size`, `padding`, `color`, `background`, `cursor-color`, `selection-color`, `selection-background`, `color-0` … `color-15` |
 
 \* **Recorded, not drawn yet.** These parse and are kept, so a capture loses nothing, but godeep doesn't draw them yet:
 - `background-image`: `godeep_isometric.jpeg` (the default) and `mars-sunrise` (a butterscotch sky, a blue halo around a low sun, a dark dune line) are drawn, and so is a picture of a style stored in godeep.db. Any other name stays the solid `background`.
 - `position`: the bar is always at the top.
-- `font-family`: drawn when the style is stored in godeep.db with its font files (`fonts` table; `font.MonoFrom`, with Go Mono behind it for missing glyphs). A built-in sheet's `font-family` is only recorded: the built-ins have Go Mono only. Symbols in the emoji ranges that the font has (✓ in JetBrains Mono) draw as text; only those with a sprite, or that no font has, draw as color sprites.
-- `selection-color` and `selection-background`: selection is drawn inverted.
+- `font-family`: drawn when the style is stored in godeep.db with its font files (`fonts` table; `font.MonoFrom`, with the built-in face behind it for missing glyphs). Any other sheet's is only recorded, and it gets the built-in face: JetBrains Mono (`kernel/font/jetbrains/`, SIL OFL), with Go Mono behind it. Symbols in the emoji ranges that the font has (✓ in JetBrains Mono) draw as text; only those with a sprite, or that no font has, draw as color sprites.
 
 `wm.FromSheet` returns a note for each one of these whose value godeep can't show, and `omarchystyle` prints those notes.
 
 A sheet doesn't have to set everything. `wm.FromSheet` starts from `wm.Omarchy`, and the terminals start from Tokyo Night.
+
+## The house look
+
+Everything godeep draws looks like its Settings window: a page in the style's background, rounded cards with a thin edge, tinted buttons, bold titles, small muted headings in capitals, one typeface. `kernel/style/look.go` is the one definition: the measures (`CardRadius`, `PageInset`, ...) and `LookOf(page, text, accent)`, which works every shade out from a style's three colors, dark or light. A new style needs no extra colors.
+
+Who draws with it:
+
+- **Gio apps**: `pkg/panel` (theme, sidebar, rows, cards, titles, buttons, fields, switches). Settings, Bluetooth, Files, Search, Screenshots and GoTable are made of it; Doc and GoFar take their colors from `panel.Look`. A new app uses `pkg/panel`; it doesn't define its own colors or buttons. (Web pages in GoFar keep a proportional face and plain text color: they aren't godeep's UI.)
+- **Menus** (`kernel/wm/menu.go`: System Panel, the bar's menus, quit, screenshot, cheat sheet): `Manager.SetMenu(ctx, title, lines, hot)`. An empty line starts another card, a tab splits a line into two columns, a line ending in a colon is a heading, and `hot` lines are tinted under the pointer. Menus too tall for the screen go to two columns.
+- **Notices** (`toast.go`) are cards.
+- **Terminals**: table headers, stripes, rules and the selection.
+
+To see it without a desktop: `WM_PNG=DIR go test ./kernel/wm` and `DESKAPPS_PNG=DIR go test ./apps/sh` write pictures.
 
 ## Capturing Omarchy
 

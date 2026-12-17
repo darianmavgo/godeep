@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"strings"
 	"time"
 
 	"godeep/kernel/font"
@@ -374,21 +373,12 @@ func (m *Manager) SwapDir(ctx context.Context, dx, dy int) error {
 	})
 }
 
-// SetOverlay displays a centered Tokyo Night modal overlay (e.g. Super+K cheat sheet).
-func (m *Manager) SetOverlay(ctx context.Context, title string, lines []string) error {
-	return m.do(ctx, func() {
-		m.overlayTitle = title
-		m.overlayLines = append([]string(nil), lines...)
-		m.damage = m.all()
-	})
-}
-
 // ClearOverlay dismisses the active overlay.
 func (m *Manager) ClearOverlay(ctx context.Context) error {
 	return m.do(ctx, func() {
 		if m.overlayTitle != "" {
 			m.overlayTitle = ""
-			m.overlayLines = nil
+			m.overlayLines, m.overlayHot = nil, nil
 			m.damage = m.all()
 		}
 	})
@@ -778,72 +768,5 @@ func (m *Manager) handleBarClick(p image.Point) {
 			m.switchWorkspace(i + 1)
 			return
 		}
-	}
-}
-
-func (m *Manager) overlayLayout() (box, inner image.Rectangle, hdrH, lineH, linesY int) {
-	th := m.th
-	s := th.Scale
-	lineH = 20 * s
-	if th.Font != nil {
-		lineH = th.Font.Height + 6*s
-	}
-	w := min(m.size.X-40*s, 540*s)
-	h := min(m.size.Y-60*s, (len(m.overlayLines)+3)*lineH+24*s)
-	box = image.Rect((m.size.X-w)/2, (m.size.Y-h)/2, (m.size.X+w)/2, (m.size.Y+h)/2)
-	inner = box.Inset(th.BorderW)
-	hdrH = lineH + 8*s
-	linesY = inner.Min.Y + hdrH + 8*s
-	return
-}
-
-func (m *Manager) handleOverlayClick(p image.Point) {
-	if m.opt.OverlayClick == nil {
-		return
-	}
-	box, inner, _, lineH, linesY := m.overlayLayout()
-	if !p.In(box) {
-		m.opt.OverlayClick(-1)
-		return
-	}
-	if p.Y < linesY || p.Y >= inner.Max.Y || lineH <= 0 {
-		return
-	}
-	idx := (p.Y - linesY) / lineH
-	if idx >= 0 && idx < len(m.overlayLines) {
-		m.opt.OverlayClick(idx)
-	}
-}
-
-func (m *Manager) drawOverlay(clip image.Rectangle) {
-	th := m.th
-	s := th.Scale
-	box, inner, hdrH, lineH, linesY := m.overlayLayout()
-	if !box.Overlaps(clip) {
-		return
-	}
-	// Border + background.
-	m.fillGradientBorder(box, clip, th.BorderFocus, th.BorderFocus2)
-	gpu.Fill(m.screen, inner.Intersect(clip), th.BarBG)
-
-	// Header strip.
-	hdr := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+hdrH)
-	gpu.Fill(m.screen, hdr.Intersect(clip), th.TitleFocus)
-	m.drawBarText(hdr.Min.X+14*s, hdr.Min.Y+6*s, m.overlayTitle, th.BarAccent, inner.Intersect(clip))
-
-	// Lines (tab-separated lines render as two aligned columns).
-	y := linesY
-	col2X := inner.Min.X + 210*s
-	for _, line := range m.overlayLines {
-		if y+lineH > inner.Max.Y {
-			break
-		}
-		if left, right, ok := strings.Cut(line, "\t"); ok {
-			m.drawBarText(inner.Min.X+14*s, y, left, th.BarAccent, inner.Intersect(clip))
-			m.drawBarText(col2X, y, right, th.BarFG, inner.Intersect(clip))
-		} else {
-			m.drawBarText(inner.Min.X+14*s, y, line, th.BarFG, inner.Intersect(clip))
-		}
-		y += lineH
 	}
 }
