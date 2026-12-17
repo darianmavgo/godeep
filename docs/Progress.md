@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-255 capabilities of 109 drivers and subsystems: 139 confirmed native, 10 seen on Parallels.
+256 capabilities of 109 drivers and subsystems: 140 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -60,6 +60,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
