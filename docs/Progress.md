@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-199 capabilities of 100 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
+200 capabilities of 100 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -93,6 +93,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | godeep-native and install slots | 2026-12-15 15:38 | n/a | n/a | make godeep-native prints and runs the exact GOOS=godeep applem1 go build → godeep-applem1.img (verified with NOFW=1). make deploy (renamed from install; no alias) sends via goboot push (ADDR) or local BOOTGODEEP Image.gz copy; slot modes dry-run unless CONFIRM=1/DRY=0. Net push end-to-end needs PR 11 Wi-Fi on the Mac; local copy needs mounted slots on the M1. |
+| hwloop: unattended native tests |  |  |  | The loop remembers the directory its Claude session was started in and reopens it from there. |
 | make goboot | 2026-12-15 07:07 | n/a |  | make boot is removed. make goboot builds bin/goboot/goboot.bin and the Mac kernel image and stops. make goboot install writes that image into the latest slot and reboots only when REBOOT=1. Host test TestGobootCommand passed 50x -race. The image was not built or installed. |
 | make toolchain (GOROOT and godeep source on GODEEPDATA) | 2026-12-10 10:14 |  |  | make toolchain writes GODEEPDATA:/go/root (fork src, 88 MB) and go/godeep (both kernels' sources, vendored modules, overlay applied, 59 MB); secrets.json written as {}. Written to this Mac's GODEEPDATA from Omarchy (4 s; a second run writes nothing). Host: both kernels built from a copy of the tree with an empty module cache and GOPROXY=off. In godeep, go uses /mnt/GODEEPDATA/go/root as GOROOT when present. Not tested against real Parallels or Mac: no build from inside godeep yet; Parallels' data disk (128 MiB) is too small. |
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
@@ -183,7 +184,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Boot 18: all fast cores alike, a steady 15.8 GB/s reading and 5.3 copying, now and then 25.8 and 13.4; Linux 46 to 49 and 32 to 36. The clusters' registers look right. Suspects are modes of the core that Linux sets and godeep doesn't: SSBS (loads overtaking stores), DIT, TSO; TestCPUFreq reads them and switches the first two. |
+| memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Not yet. With 45 drivers left out (godeep.only, boot 22) the fast cores still read 18 GB/s and copy 5 (Linux 46 to 49 and 32 to 36), so no driver causes it: the core kernel or the boot loader does. The efficient cores match Linux. Ruled out: SSBS, DIT, TSO, HID registers, cluster throttles, page size. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`

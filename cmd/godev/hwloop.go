@@ -1,7 +1,9 @@
 package godev
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,6 +40,7 @@ type hwloopState struct {
 	On      bool   // `start` was run, `stop` wasn't
 	Boots   int    // since `start`
 	Session string // the Claude session to resume
+	Dir     string // where that session was started; claude finds it only from there
 
 	// The boot under way; ID "" when none is.
 	ID, Device, Tests, At string
@@ -79,7 +82,8 @@ func hwloop(r *Run, args []string) error {
 	case "install":
 		return l.install()
 	case "start":
-		l.s = hwloopState{On: true, Session: os.Getenv("CLAUDE_CODE_SESSION_ID")}
+		id := os.Getenv("CLAUDE_CODE_SESSION_ID")
+		l.s = hwloopState{On: true, Session: id, Dir: claudeSessionDir(id)}
 		if l.s.Session == "" {
 			return errors.New("hwloop start: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
 		}
@@ -89,7 +93,7 @@ func hwloop(r *Run, args []string) error {
 		if id == "" {
 			return errors.New("hwloop session: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
 		}
-		l.s.Session = id
+		l.s.Session, l.s.Dir = id, claudeSessionDir(id)
 		return l.save()
 	case "stop":
 		l.s.On, l.s.ID = false, ""
@@ -285,9 +289,43 @@ func (l *hwlooper) open(prompt string) error {
 	fmt.Println(prompt)
 	// A terminal the user can watch and interrupt; the machine stays awake
 	// while it is open.
+	dir := l.s.Dir
+	if dir == "" {
+		dir = "."
+	}
 	return l.r.Cmd(nil, "uwsm-app", "--", "xdg-terminal-exec", "systemd-inhibit", "--what=idle:sleep",
-		"--who=godeep hwloop", "--why=unattended native tests",
+		"--who=godeep hwloop", "--why=unattended native tests", "env", "-C", dir,
 		"claude", "--permission-mode", "auto", "--resume", l.s.Session, prompt)
+}
+
+// claudeSessionDir is the directory Claude session id was started in, from
+// its transcript's first line that names one; "" if there is none.
+func claudeSessionDir(id string) string {
+	home, err := os.UserHomeDir()
+	if id == "" || err != nil {
+		return ""
+	}
+	files, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", id+".jsonl"))
+	for _, name := range files {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			continue
+		}
+		if dir := transcriptDir(b); dir != "" {
+			return dir
+		}
+	}
+	return ""
+}
+
+func transcriptDir(transcript []byte) string {
+	for line := range bytes.Lines(transcript) {
+		var entry struct{ Cwd string }
+		if json.Unmarshal(line, &entry) == nil && entry.Cwd != "" {
+			return entry.Cwd
+		}
+	}
+	return ""
 }
 
 var reHWNumber = regexp.MustCompile(`0x[0-9a-fA-F]+|\d+(\.\d+)?`)

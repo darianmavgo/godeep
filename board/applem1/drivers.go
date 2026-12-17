@@ -233,10 +233,6 @@ func cpufreqConfig(root *fdt.Node) any {
 	if err != nil {
 		return err
 	}
-	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Core: coreIndex, Efficient: 2, Modes: coreModes, SetModes: setModes,
+	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Core: coreIndex, Efficient: 2,
 		Temperature: coreTemperature, Memory: "pmp"}
 }
-
-// defined in smp_arm64.s
-func coreModes() (actlr, sctlr, ssbs, dit uint64)
-func setModes(ssbs, dit uint64)

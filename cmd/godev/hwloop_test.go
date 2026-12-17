@@ -34,3 +34,14 @@ func TestGradeHWTest(t *testing.T) {
 		t.Error("the same failure with other numbers should count as alike")
 	}
 }
+
+func TestTranscriptDir(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "", "not json\n": "",
+		"{\"type\":\"mode\"}\n{\"cwd\":\"/home/a/Work\"}\n{\"cwd\":\"/tmp\"}\n": "/home/a/Work",
+	} {
+		if got := transcriptDir([]byte(in)); got != want {
+			t.Errorf("transcriptDir(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

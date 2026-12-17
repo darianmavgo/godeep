@@ -114,25 +114,28 @@ func (f *CPUFreq) SelfTest(ctx context.Context) (string, error) {
 
 // eachCore measures every core by itself while the others spin: as many
 // goroutines as cores, all running at once, so each has a core of its own.
+// Twice, since they can move.
 func (f *CPUFreq) eachCore(dst, src []byte) string {
 	core := f.c.Core
 	n := runtime.GOMAXPROCS(0)
 	var here, turn atomic.Int32
-	out := make([]string, n)
+	out := make([]string, 2*n)
 	gpu.ParallelStrips(n, func(_, i int) {
 		for here.Add(1); int(here.Load()) < n; {
 		}
-		for int(turn.Load()) != i {
+		for _, i := range []int{i, i + n} {
+			for int(turn.Load()) != i {
+			}
+			at := -1
+			if core != nil {
+				at = core()
+			}
+			out[i] = fmt.Sprintf("core %d: %s", at, oneCore(dst, src))
+			if core != nil && core() != at {
+				out[i] += " (moved)"
+			}
+			turn.Add(1)
 		}
-		at := -1
-		if core != nil {
-			at = core()
-		}
-		out[i] = fmt.Sprintf("core %d: %s", at, f.modes(dst, src))
-		if core != nil && core() != at {
-			out[i] += " (moved)"
-		}
-		turn.Add(1)
 	})
 	slices.Sort(out)
 	return strings.Join(out, "; ")
@@ -149,21 +152,6 @@ func oneCore(dst, src []byte) string {
 		copies = append(copies, fmt.Sprintf("%.0f", rate(dst[:n], src[:n])))
 	}
 	return fmt.Sprintf("%.2f GHz, read %s, copy %s GB/s", chain(), strings.Join(reads, " "), strings.Join(copies, " "))
-}
-
-// modes measures this core as it is, and with SSBS and DIT each way.
-func (f *CPUFreq) modes(dst, src []byte) string {
-	if f.c.Modes == nil || f.c.SetModes == nil {
-		return oneCore(dst, src)
-	}
-	actlr, sctlr, ssbs, dit := f.c.Modes()
-	out := fmt.Sprintf("ACTLR %#x SCTLR %#x SSBS %d DIT %d: %s", actlr, sctlr, ssbs>>12, dit>>24, oneCore(dst, src))
-	for _, m := range [][2]uint64{{1, 0}, {0, 0}, {1, 1}} {
-		f.c.SetModes(m[0]<<12, m[1]<<24)
-		out += fmt.Sprintf(" | SSBS %d DIT %d: %s", m[0], m[1], oneCore(dst, src))
-	}
-	f.c.SetModes(ssbs, dit)
-	return out
 }
 
 // registers are the settings m1n1 and GoBoot make for each cluster.

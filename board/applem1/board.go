@@ -7,6 +7,7 @@ import (
 	"godeep/kernel/entropy"
 	"os"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"unsafe"
 
@@ -251,6 +252,11 @@ func NewBoard() kernel.Board {
 			wdt.New(mmio.Window{Base: wdtBase}).Stop() // the entry code's, for test boots only
 		}
 		b.Devices = append(b.Devices, dev.Node{Name: "cpufreq", Compatible: cpufreq.Compatible, Config: cpufreqConfig(root)})
+		if v := fdt.ArgValue(fdt.Bootargs(root), onlyArg); v != "" { // only.go
+			var off []dev.Node
+			b.Devices, off = onlySplit(b.Devices, append(strings.Split(v, ","), cpufreq.Compatible))
+			b.Info += fmt.Sprintf("; ONLY %s: %d devices off", v, len(off))
+		}
 		var irqInfo string
 		b.IRQ, irqInfo = interrupts(root, prevLog)
 		b.Info += "; " + irqInfo

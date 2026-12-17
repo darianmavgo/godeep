@@ -41,6 +41,7 @@ The latest slot keeps the last test's boot arguments: after the loop, run `make 
 | The kernel stops scheduling | the 30 s watchdog |
 | A hang before the watchdog driver starts | the watchdog the first instructions arm (60 s; `entry_arm64.s`, not seen to bite yet) |
 | A hang in the boot loader | **nothing: hold the power button** |
+| A program eats all the memory in Omarchy | `earlyoom` kills it at 10% free; `OOMPolicy=continue` on the desktop's service keeps the session (both set up by hand 2026-12-16, after a wallpaper script ended the session and the loop with it) |
 | Same result 3 times for a device | `hwloop boot` refuses it |
 | 30 boots since `start` | `hwloop boot` refuses until a person says go on |
 
