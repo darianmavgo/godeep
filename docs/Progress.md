@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-236 capabilities of 105 drivers and subsystems: 116 confirmed native, 10 seen on Parallels.
+236 capabilities of 105 drivers and subsystems: 117 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -72,7 +72,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | All three pass on the Mac. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  |  | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Not tested on the Mac; needs a native boot. |
-| trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: Cmd+Delete on GODEEPDATA and put back where it was |
+| trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 3 of 2026-12-17: TestDesktop asked for the file before its entry was written, then closed Files, which put it back. The test waits now; that explanation needs the next native boot. |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
 
@@ -429,7 +429,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | Rejoin stops after 3 tries. Connect was zeroing the count on every retry, so one link-down rejoined forever and wrapped log.txt (console 2026-12-14). Host test TestRejoinBudgetSurvivesRetry passes (-race x50). Not booted since the fix. Earlier native join still stands: wlan0 joined with CLM, TxCap and calibration, DHCP 192.168.4.44/22 on 2026-12-05 12:37. |
-| joining while on another network | 2026-12-17 05:29 | n/a | 2026-12-17 05:29 | TestWiFi: joins again right after a wrong password and while connected. The message for a wrong password is clearer since then; that needs the next native boot. |
+| joining while on another network | 2026-12-17 05:29 | n/a | 2026-12-17 05:29 | TestWiFi: a wrong password says so after 8 s, and the right one joins after it. |
 | network scan (escan) | 2026-12-17 04:37 | n/a | 2026-12-17 05:22 | TestWiFi: 15 to 20 access points on both bands in 2.4 s, every record understood, also after the radio was off and on; joins, gets its address and reaches the internet. |
 
 ## `drivers/broadcom/btbcm`
@@ -613,7 +613,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text looked at in its picture. Another scale isn't tested. |
+| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures; the bar keeps its height at scale 3. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
@@ -653,7 +653,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
-| fixed address and DNS per network | 2026-12-17 04:37 |  |  | Other name servers and back work on the Mac (TestWiFi). A fixed address isn't tested. |
+| fixed address and DNS per network | 2026-12-17 04:37 |  | 2026-12-17 05:35 | TestWiFi: the lease's address as a fixed one and back to automatic, other name servers and back, the internet reached each time. |
 
 ## `net/tailscale`
 

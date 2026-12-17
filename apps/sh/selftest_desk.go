@@ -387,15 +387,23 @@ func (t *deskTest) files() (err error) {
 	if err := gone("Cmd+Delete", "b trash me.txt"); err != nil {
 		return err
 	}
-	all, err := trashed(t.ctx, t.env)
-	if err != nil {
-		return err
-	}
-	for _, x := range all {
-		if x.Path == rel+"/b trash me.txt" {
-			if _, err := restoreTrash(t.ctx, t.env, x); err != nil {
-				return err
+	// Its entry is written just after the file has moved.
+	back := false
+	for end := time.Now().Add(5 * time.Second); !back; t.wait(50 * time.Millisecond) {
+		all, err := trashed(t.ctx, t.env)
+		if err != nil {
+			return err
+		}
+		for _, x := range all {
+			if x.Path == rel+"/b trash me.txt" {
+				if _, err := restoreTrash(t.ctx, t.env, x); err != nil {
+					return err
+				}
+				back = true
 			}
+		}
+		if !back && (time.Now().After(end) || t.ctx.Err() != nil) {
+			return errors.New("the trash has no entry for the file")
 		}
 	}
 	if !there("b trash me.txt") {
@@ -422,6 +430,16 @@ func (t *deskTest) overview() error {
 }
 
 func (t *deskTest) screenshot() error {
+	taken := map[string]bool{} // what a click on their notifications does
+	defer func() {
+		t.wait(500 * time.Millisecond)
+		all, _ := t.st.Notifications(t.ctx, 200)
+		for _, n := range all {
+			if taken[n.Action] {
+				_ = t.st.ClearNotifications(t.ctx, n.ID)
+			}
+		}
+	}()
 	newest := func() (settings.Screenshot, error) { return t.st.Screenshot(t.ctx, 0) }
 	was, _ := newest()
 	take := func(want image.Point) error {
@@ -434,6 +452,7 @@ func (t *deskTest) screenshot() error {
 				if err != nil || img.Width != s.Width {
 					return fmt.Errorf("its PNG: %dx%d, %w", img.Width, img.Height, err)
 				}
+				taken[fmt.Sprintf("screenshot show %d", s.ID)] = true
 				return t.st.DeleteScreenshot(t.ctx, s.ID)
 			}
 			if time.Now().After(end) || t.ctx.Err() != nil {
