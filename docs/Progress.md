@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-202 capabilities of 102 drivers and subsystems: 95 confirmed native, 10 seen on Parallels.
+202 capabilities of 102 drivers and subsystems: 96 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -254,7 +254,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver; its job builder gives the same register lists. Boots 23 and 24 FAILED: the engine read zeros, because its DART names t6000 and t8110 and was driven as a t8110; it has the t6000 registers. Fixed, not shown to work natively yet. Decoding isn't known. |
+| JPEG encoding | 2026-12-16 19:40 | n/a | 2026-12-16 19:51 | Both engines, 4:2:0 and 4:2:2. Boot 25: six files byte for byte what the same engines write under Linux, 278 and 289 1080p pictures a second, every job ended by its interrupt. Boots 23 and 24 failed because the DART names t6000 and t8110 and was driven as a t8110. Decoding isn't known. |
 
 ## `drivers/apple/macaudio`
 
