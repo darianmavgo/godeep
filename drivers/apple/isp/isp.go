@@ -12,9 +12,9 @@
 // the firmware rendered; nothing here invents pixels. Shortly after the last
 // caller is done the firmware is shut down and the block loses its power, so
 // the camera and its light are off; the next caller boots it again, as Asahi
-// does for every capture. Calibration setfiles
-// are not in the image, so capture continues without them, as Asahi does
-// when the file is missing.
+// does for every capture. The sensor's calibration setfile is loaded when
+// `make native` put it in the image (setfile.go); without it capture
+// continues uncalibrated, as Asahi does when the file is missing.
 //
 // On every GoBoot boot up to 2026-12-15 the core left WFI on CONTROL 0x10 and
 // hung with status 0x28, GPIO_7 still 0 and no DART fault. m1n1 programs the
@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/drivers/apple/dart"
@@ -229,6 +230,8 @@ type Camera struct {
 	busy     bool
 	reqs     chan *client
 	done     chan struct{}
+	// calibrated: the sensor's setfile was loaded for the last capture
+	calibrated atomic.Bool
 }
 
 // client is one Stream call, as the owner goroutine sees it.

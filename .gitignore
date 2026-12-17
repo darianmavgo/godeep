@@ -60,6 +60,8 @@ go.work.sum
 # This Mac's light sensor calibration (make native copies it).
 /drivers/apple/aop/fw/*
 !/drivers/apple/aop/fw/README.md
+/drivers/apple/isp/fw/*
+!/drivers/apple/isp/fw/README.md
 
 # The GOOS=godeep toolchain (Go fork) is part of this tree; its own .gitignore
 # keeps out its build outputs (bin/, pkg/). The patterns above (*.out, *.test,

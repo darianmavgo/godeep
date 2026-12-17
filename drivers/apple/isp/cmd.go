@@ -17,6 +17,8 @@ const (
 	opChStop         = 0x0101
 	opChBufferReturn = 0x0104
 	opChConfigSelect = 0x0107
+	opChInfo         = 0x010d
+	opChSetFile      = 0x0111
 	opChRecycleMode  = 0x010e
 	opChRecycleStart = 0x010f
 	opChSIFFormat    = 0x0115
@@ -83,6 +85,27 @@ func cmdOpChanU32(op, ch, v uint32, n int) []byte {
 	put64(b, 0, opcode(op))
 	put32(b, 8, ch)
 	put32(b, 12, v)
+	return b
+}
+
+// infoSize is CH_INFO_GET's size, asked and answered.
+const infoSize = 0x118
+
+func cmdInfo(ch uint32) []byte {
+	b := make([]byte, infoSize)
+	put64(b, 0, opcode(opChInfo))
+	put32(b, 8, ch)
+	return b
+}
+
+// cmdSetFile loads a calibration setfile, in the 64-bit form firmware 13.5
+// and later take (this Mac's; Asahi's isp_cmd_ch_set_file_load).
+func cmdSetFile(ch uint32, addr uint64, size uint32) []byte {
+	b := make([]byte, 0x18)
+	put64(b, 0, opcode(opChSetFile))
+	put32(b, 8, ch)
+	put64(b, 12, addr)
+	put32(b, 20, size)
 	return b
 }
 

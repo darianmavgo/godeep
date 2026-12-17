@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -248,6 +249,41 @@ func (b *booter) ensureCP(ctx context.Context) error {
 	return nil
 }
 
+// calibrate asks which sensor it is and loads its setfile into the data
+// surface, as Asahi does before configuring a capture. Without it the
+// camera works, uncalibrated.
+func (b *booter) calibrate(ctx context.Context) error {
+	out, err := b.command(ctx, "info", cmdInfo(0), true)
+	if err != nil {
+		return err
+	}
+	version, serial, ok := sensorInfo(out)
+	if !ok {
+		return fmt.Errorf("short sensor info")
+	}
+	sub, err := fs.Sub(fwFS, "fw")
+	if err != nil {
+		return err
+	}
+	name, file, err := setfileFor(sub, version)
+	if err != nil {
+		return fmt.Errorf("sensor %#x (%s): %w", version, serial, err)
+	}
+	if file == nil {
+		return fmt.Errorf("sensor %#x (%s): its setfile is not in the image (drivers/apple/isp/fw/README.md)", version, serial)
+	}
+	if b.data == nil || len(file) > len(b.data.Bytes) {
+		return fmt.Errorf("setfile %s is %d bytes, the data surface less", name, len(file))
+	}
+	copy(b.data.Bytes, file)
+	if _, err := b.command(ctx, "setfile", cmdSetFile(0, b.data.Bus, uint32(len(file))), false); err != nil {
+		return err
+	}
+	b.log("sensor %#x (%s): calibration %s loaded (%d bytes)", version, serial, name, len(file))
+	b.cam.calibrated.Store(true)
+	return nil
+}
+
 func (b *booter) configure(ctx context.Context) error {
 	p, ok := pickPreview(b.c.Presets)
 	if !ok {
@@ -258,7 +294,9 @@ func (b *booter) configure(ctx context.Context) error {
 	}
 	b.preset = p
 	b.log("preview config %d output %dx%d crop %d,%d %dx%d", p.Index, p.OutW, p.OutH, p.CropX, p.CropY, p.CropW, p.CropH)
-	b.log("calibration setfile is not in the image; continuing without it")
+	if err := b.calibrate(ctx); err != nil {
+		b.log("no calibration: %v; continuing without it", err)
+	}
 	stride := (p.OutW + 63) &^ 63
 	steps := []struct {
 		name string

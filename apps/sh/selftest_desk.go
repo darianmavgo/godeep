@@ -633,14 +633,21 @@ func (t *deskTest) displays() error {
 	}
 	size := s.Monitor.Size()
 	t.notes = append(t.notes, fmt.Sprintf("monitor %dx%d", size.X, size.Y))
-	// onMonitor nudges the pointer off the panel's left edge.
-	onMonitor := func() (bool, error) {
-		if err := t.look(LookReq{Op: "move", X: 2, Y: s.Size.Y / 2}); err != nil {
+	// onMonitor nudges the pointer off one of the panel's edges.
+	onMonitor := func(side string) (bool, error) {
+		from, d := image.Pt(2, s.Size.Y/2), image.Pt(-40, 0)
+		switch side {
+		case "above":
+			from, d = image.Pt(s.Size.X/2, 2), image.Pt(0, -40)
+		case "below":
+			from, d = image.Pt(s.Size.X/2, s.Size.Y-3), image.Pt(0, 40)
+		}
+		if err := t.look(LookReq{Op: "move", X: from.X, Y: from.Y}); err != nil {
 			return false, err
 		}
 		for range 4 {
 			t.wait(30 * time.Millisecond)
-			if err := t.look(LookReq{Op: "nudge", X: -40}); err != nil {
+			if err := t.look(LookReq{Op: "nudge", X: d.X, Y: d.Y}); err != nil {
 				return false, err
 			}
 		}
@@ -648,34 +655,45 @@ func (t *deskTest) displays() error {
 		s, err := t.dk.lookState(t.ctx)
 		return err == nil && s.Pointer != nil && s.Pointer.In(s.Monitor), err
 	}
-	if on, err := onMonitor(); err != nil || on {
+	if on, err := onMonitor("left"); err != nil || on {
 		return errors.Join(err, errors.New("on the right, the monitor is reached from the panel's left edge"))
 	}
-	back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Side = "left" })
-	if err != nil {
-		return err
+	for _, side := range []string{"left", "above", "below"} {
+		back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Side = side })
+		if err != nil {
+			return err
+		}
+		err = t.eventually("the monitor "+side, 4*time.Second, func() bool { on, _ := onMonitor(side); return on })
+		back()
+		if err != nil {
+			return err
+		}
 	}
-	defer back()
-	if err := t.eventually("the monitor on the left", 4*time.Second, func() bool { on, _ := onMonitor(); return on }); err != nil {
-		return err
-	}
-	back()
 
 	turned := image.Pt(size.Y, size.X)
-	back, err = choose(t, "displays", defDisplays, func(d *displaysPref) { d.Rotate = 90 })
-	if err != nil {
-		return err
-	}
-	defer back()
-	if _, err := t.until("a turned monitor", 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == turned }); err != nil {
-		return err
-	}
-	if err := t.picture("displays turned"); err != nil {
-		return err
-	}
-	back()
-	if _, err := t.until("the monitor turned back", 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == size }); err != nil {
-		return err
+	for _, deg := range []int{90, 180, 270} {
+		want := size
+		if deg != 180 {
+			want = turned
+		}
+		back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Rotate = deg })
+		if err != nil {
+			return err
+		}
+		// 180 keeps the size: wait for the monitor to be attached again.
+		t.wait(time.Second)
+		if _, err := t.until(fmt.Sprintf("the monitor turned %d", deg), 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == want }); err != nil {
+			back()
+			return err
+		}
+		err = t.picture(fmt.Sprintf("displays turned %d", deg))
+		back()
+		if err != nil {
+			return err
+		}
+		if _, err := t.until("the monitor turned back", 8*time.Second, func(s LookState) bool { return s.Monitor.Size() == size }); err != nil {
+			return err
+		}
 	}
 
 	ms, ok := m.(gpu.ModeSetter)
@@ -693,7 +711,7 @@ func (t *deskTest) displays() error {
 		t.notes = append(t.notes, "the monitor has one size only")
 		return nil
 	}
-	back, err = choose(t, "displays", defDisplays, func(d *displaysPref) { d.Pick = other })
+	back, err := choose(t, "displays", defDisplays, func(d *displaysPref) { d.Pick = other })
 	if err != nil {
 		return err
 	}
@@ -716,7 +734,7 @@ func (t *deskTest) displays() error {
 			}
 		}
 	}
-	t.notes = append(t.notes, fmt.Sprintf("left ok; turned %dx%d; mode %v: %s", turned.X, turned.Y, other, line))
+	t.notes = append(t.notes, fmt.Sprintf("left, above, below ok; turned 90/180/270 (%dx%d); mode %v: %s", turned.X, turned.Y, other, line))
 	back()
 	_, err = t.until("the monitor's own mode again", 15*time.Second, func(s LookState) bool { return s.Monitor.Size() == size })
 	return err
