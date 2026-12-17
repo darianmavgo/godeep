@@ -164,3 +164,26 @@ func TestToneLevel(t *testing.T) {
 		t.Error(v)
 	}
 }
+
+func TestToneOver(t *testing.T) {
+	const step = 0.05
+	levels := func(tone bool) []float64 {
+		x := make([]float64, 100)
+		for i := range x {
+			x[i] = 0.0001
+			if i >= 22 && i < 36 { // someone talks
+				x[i] = 0.002
+			}
+			if tone && i >= 42 && i < 62 {
+				x[i] = 0.005
+			}
+		}
+		return x
+	}
+	if db, at := toneOver(levels(true), step); db < 30 || at < 2.05 || at > 2.15 {
+		t.Errorf("%.0f dB at %.2f s, want 34 dB at 2.1 s", db, at)
+	}
+	if db, _ := toneOver(levels(false), step); db > 6 {
+		t.Errorf("%.0f dB without a tone", db)
+	}
+}

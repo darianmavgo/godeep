@@ -1,6 +1,7 @@
 package ave
 
 import (
+	"cmp"
 	"context"
 	"encoding/binary"
 	"fmt"
@@ -24,34 +25,31 @@ func (w word) String() string {
 	return fmt.Sprintf("start %x=%x", w.at, w.v)
 }
 
-// experiments are tried first, at 1080p and QP 36.
-var experiments = [][]word{
-	nil,           // as it is
-	{{0xfce0, 1}}, // 7% less (2026-12-17); 2 stops the firmware
-	{{0xfcf4, 1}}, {{0xfcf4, 2}}, {{0xfcf4, 3}},
-	{{0xfcf0, 0}}, {{0xfcf0, 1}}, {{0xfcf0, 7}}, // "skip mode", 3 otherwise
-	{{0xffac, 2}}, {{0xffac, 0x10}}, {{0xffac, 0x100}}, {{0xffac, 0x3f800000}},
-	{{0xff70, 0x10}}, {{0xff70, 0x100}}, {{0xff70, 0x3f800000}}, {{0xff74, 0x3ff00000}},
-	{{0xff74, 0x3ff00000}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}},
-	{{0xfd30, 2}}, {{0xfcd8, 0x8202}},
-	// The firmware's own rate control at 8 Mbit/s: modes 4, 1 and 0.
-	{{0xff50, 4}, {0xff30, 8e6}, {0xfcd8, 0x8202}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}},
-	{{0xff50, 1}, {0xff30, 8e6}, {0xfcd8, 0x8202}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}},
-	{{0xff50, 0}, {0xff30, 8e6}, {0xfcd8, 0x8202}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}},
-}
+// What one boot found (2026-12-17 16:55), P pictures of a still film at
+// 1080p, 153146 bytes as they are: start fce0=1 141977, fce0=2 stops the
+// firmware; fcf4 a smaller key picture; ffac=2, 10, 100 hex a little more each;
+// process 9c=1 4% less, 12c4=1 3%. Set to 1, no other word of Start
+// or Process saves anything.
 
-// unset are the parts of the commands whose zero words are set to 1 one by
-// one, at 640x480. Buffer addresses lie elsewhere.
-var unset = [][2]int{
+// rates are videos with the firmware's own rate control, mode 1, in bits a
+// second.
+var rates = []uint32{8e6, 40e6}
+
+// values are tried in words that are zero.
+var values = []uint32{0xffffffff, 0xfffffff3, 0x10, 0x100, 0x10000, 0x3f800000}
+
+// parts are the parts of the commands whose words are changed one by one, at
+// 640x480. Buffer addresses lie elsewhere.
+var parts = [][2]int{
 	{0x68, 0x88}, {0xfcd8, 0xfed0}, {0xfef0, 0x10600}, {0x109c0, 0x10cf0}, {0x10dd0, 0x10e10},
 	{inProcess + 0x9c4, inProcess + 0x10c0}, {inProcess + 0x12c0, inProcess + 0x1348}, {inProcess + 0x13c8, inProcess + 0x15d0},
 	{inProcess + 0x1608, inProcess + 0x1940}, {inProcess + 0x40, inProcess + 0x9c4},
 }
 
-// TestWords (selftest TestEncoderWords) looks for the word that keeps P pictures
-// from costing 130 KB each at 1080p, even of a still film
+// TestWords (selftest TestEncoderWords) looks for the word that keeps P
+// pictures from costing 130 KB each at 1080p, even of a still film
 // (docs/mac/NativeMac.md): it encodes a still film with one word changed
-// after the other and lists those that change the pictures' sizes. A word
+// after the other and lists those that make the P pictures smaller. A word
 // that stops the firmware costs a second and a restart.
 func (e *Encoder) TestWords(ctx context.Context) (string, error) {
 	err := e.ask(ctx, func() error { e.patience = time.Second; return nil })
@@ -60,88 +58,126 @@ func (e *Encoder) TestWords(ctx context.Context) (string, error) {
 	}
 	defer e.ask(context.Background(), func() error { e.patience = 0; return nil })
 	var note strings.Builder
-	try := func(w, h int, pic *Picture, words []word) (sizes []int, skip bool, err error) {
-		in := Params{Width: w, Height: h, FPSNum: 30, FPSDen: 1, GOP: 15, Quality: 42, Profile: High}
-		for range 2 { // the first may only find out that the last one left the firmware stuck
-			if sizes, skip, err = e.tryWords(ctx, in, words, pic); err == nil || words != nil {
-				break
-			}
-		}
-		return sizes, skip, err
-	}
 
-	fmt.Fprintf(&note, "1920x1080:\n")
-	pic := grainy(1920, 1080)
-	for _, words := range experiments {
-		sizes, _, err := try(1920, 1080, pic, words)
-		fmt.Fprintf(&note, " %v %v", words, sizes)
+	for _, rate := range rates {
+		sizes, err := e.rateFilm(ctx, rate)
+		fmt.Fprintf(&note, "rate control at %d Mbit/s, every 6th picture: %v", rate/1e6, sizes)
 		if err != nil {
 			fmt.Fprintf(&note, " %.60s", err)
-			if _, _, err := try(1920, 1080, pic, nil); err != nil {
-				return note.String(), fmt.Errorf("after %v: %w", words, err)
-			}
 		}
 		note.WriteByte('\n')
 	}
 
-	pic = grainy(640, 480)
-	plain, _, err := try(640, 480, pic, nil)
+	const w, h = 640, 480
+	in := Params{Width: w, Height: h, FPSNum: 30, FPSDen: 1, GOP: 15, Quality: 42, Profile: High}
+	pic := grainy(w, h)
+	plain, _, err := e.tryWord(ctx, in, word{}, pic)
 	if err != nil {
 		return note.String(), err
 	}
-	fmt.Fprintf(&note, "640x480: %v\n", plain)
-	tried, stuck := 0, []string{}
-	for _, part := range unset {
+	fmt.Fprintf(&note, "still 640x480: %v\n", plain)
+	type hit struct {
+		w     word
+		sizes []int
+	}
+	var hits []hit
+	tried, stuck := 0, 0
+sweep:
+	for _, part := range parts {
 		for at := part[0]; at < part[1]; at += 4 {
-			w := word{at, 1}
-			sizes, skip, err := try(640, 480, pic, []word{w})
-			if skip && err == nil {
-				continue
-			}
-			tried++
-			if err != nil {
-				if stuck = append(stuck, w.String()); ctx.Err() != nil {
-					return note.String(), fmt.Errorf("out of time at %v after %d words", w, tried)
+			bad := 0
+			for i := 0; i < len(values) && bad < 2; i++ {
+				if ctx.Err() != nil {
+					fmt.Fprintf(&note, "out of time at %v\n", word{at, 0})
+					break sweep
 				}
-				if _, _, err := try(640, 480, pic, nil); err != nil {
-					return note.String(), fmt.Errorf("after %v: %w", w, err)
+				w := word{at, values[i]}
+				sizes, was, err := e.tryWord(ctx, in, w, pic)
+				tried++
+				if err != nil {
+					stuck, bad = stuck+1, bad+1
+					if _, _, err := e.tryWord(ctx, in, word{}, pic); err != nil {
+						fmt.Fprintf(&note, "stopped after %v: %v\n", w, err)
+						break sweep
+					}
+				} else if len(sizes) == len(plain) && sizes[1] < plain[1]*95/100 {
+					hits = append(hits, hit{w, sizes})
 				}
-			} else if !slices.Equal(sizes, plain) {
-				fmt.Fprintf(&note, " %v %v\n", w, sizes)
+				if was != 0 && i < 4 { // a word that is set: 0, half, twice, one more
+					for _, v := range []uint32{0, was / 2, was * 2, was + 1} {
+						w := word{at, v}
+						sizes, _, err := e.tryWord(ctx, in, w, pic)
+						tried++
+						if err != nil {
+							stuck++
+							if _, _, err := e.tryWord(ctx, in, word{}, pic); err != nil {
+								fmt.Fprintf(&note, "stopped after %v: %v\n", w, err)
+								break sweep
+							}
+						} else if sizes[1] < plain[1]*95/100 {
+							hits = append(hits, hit{w, sizes})
+						}
+					}
+					break
+				}
 			}
 		}
 	}
-	fmt.Fprintf(&note, "%d words tried; refused or stuck: %s\n%s", tried, strings.Join(stuck, ", "), e.Devices()[0])
+	slices.SortStableFunc(hits, func(a, b hit) int { return cmp.Compare(a.sizes[1], b.sizes[1]) })
+	for _, h := range hits[:min(len(hits), 80)] {
+		fmt.Fprintf(&note, " %v %v\n", h.w, h.sizes)
+	}
+	fmt.Fprintf(&note, "%d tries, %d smaller, %d refused or stuck\n%s", tried, len(hits), stuck, e.Devices()[0])
 	return note.String(), nil
 }
 
-// tryWords encodes a still film of four pictures with words changed. skip: a
-// single word that wasn't zero in any command, and was left alone.
-func (e *Encoder) tryWords(ctx context.Context, in Params, words []word, pic *Picture) (sizes []int, skip bool, err error) {
-	skip = len(words) == 1 && words[0].v == 1
-	only := skip
-	change := func(c command, start bool) {
-		for _, w := range words {
+// tryWord encodes a still film of three pictures with one word changed (none
+// if w.at is 0). was is what the last command had there.
+func (e *Encoder) tryWord(ctx context.Context, in Params, w word, pic *Picture) (sizes []int, was uint32, err error) {
+	v, err := e.open(ctx, in, func(c command, start bool) {
+		if w.at != 0 && start == (w.at < inProcess) {
 			at := w.at &^ inProcess
-			if start != (w.at < inProcess) || only && binary.LittleEndian.Uint32(c[at:]) != 0 {
-				continue
-			}
+			was = binary.LittleEndian.Uint32(c[at:])
 			c.p32(at, w.v)
-			skip = false
 		}
-	}
-	v, err := e.open(ctx, in, change)
+	})
 	if err != nil {
-		return nil, skip, err
+		return nil, was, err
 	}
-	for range 4 {
+	for range 3 {
 		b, err := v.Encode(ctx, pic)
 		if err != nil {
-			return sizes, skip, err
+			return sizes, was, err
 		}
 		sizes = append(sizes, len(b))
 	}
-	return sizes, skip, v.Close()
+	return sizes, was, v.Close()
+}
+
+// rateFilm encodes two seconds of the moving test video at 1080p with the
+// firmware's own rate control.
+func (e *Encoder) rateFilm(ctx context.Context, rate uint32) (sizes []int, err error) {
+	in := Params{Width: 1920, Height: 1080, FPSNum: 30, FPSDen: 1, GOP: 15, Quality: 42, Profile: High}
+	v, err := e.open(ctx, in, func(c command, start bool) {
+		if start {
+			for _, w := range []word{{0xff50, 1}, {0xff30, rate}, {0xfcd8, 0x8202}, {0xff7c, 0x3ff00000}, {0xff84, 0x3fe00000}} {
+				c.p32(w.at, w.v)
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	for n := range 60 {
+		b, err := v.Encode(ctx, testPicture(1920, 1080, n))
+		if err != nil {
+			return sizes, err
+		}
+		if n%6 == 5 {
+			sizes = append(sizes, len(b))
+		}
+	}
+	return sizes, v.Close()
 }
 
 // grainy is the test video's first picture with grain, which the key picture

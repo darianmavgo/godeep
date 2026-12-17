@@ -477,7 +477,7 @@ func testEncoderWords(ctx context.Context, env Env) error {
 	if !ok {
 		return errors.New("no encoder")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	note, err := enc.TestWords(ctx)
 	if err != nil {

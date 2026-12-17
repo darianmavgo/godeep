@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"godeep/pkg/aac"
@@ -190,24 +191,37 @@ func (t *deskTest) heard(file string) error {
 	for at := 0; at+n <= len(all); at += n {
 		levels = append(levels, toneLevel(all[at:at+n], toneHz, d.Rate))
 	}
-	before, during, begins := 0.0, 0.0, -1.0
-	for i, v := range levels {
-		at := float64(i) * step
-		if at >= 0.5 && at < toneAt.Seconds()-step {
-			before = max(before, v)
-		}
-		if at >= toneAt.Seconds() {
-			if during = max(during, v); begins < 0 && v > 4*before {
-				begins = at
-			}
-		}
-	}
-	db := 20 * math.Log10(max(during, 1e-9)/max(before, 1e-9))
+	db, begins := toneOver(levels, step)
 	t.notes = append(t.notes, fmt.Sprintf("the tone is %.0f dB over the room and begins at %.2f s", db, begins))
 	if db < 12 || begins < 0 {
 		return errors.New("the film's sound doesn't have the tone")
 	}
 	return nil
+}
+
+// toneOver finds the tone in the levels of its frequency, one each step
+// seconds: how far its typical level is over the typical one without it, in
+// dB, and when it begins (-1: never). People talk while the test runs, so the
+// loudest moment says nothing.
+func toneOver(levels []float64, step float64) (db, begins float64) {
+	median := func(from, to float64) float64 {
+		a := min(int(from/step), len(levels))
+		x := slices.Clone(levels[a:max(a, min(int(to/step), len(levels)))])
+		if len(x) == 0 {
+			return 0
+		}
+		slices.Sort(x)
+		return x[len(x)/2]
+	}
+	at, lasts := toneAt.Seconds(), toneLasts.Seconds()
+	tone := median(at+0.2, at+lasts)
+	for i := int(at / step); i < len(levels); i++ {
+		if levels[i] > tone/2 {
+			begins = float64(i) * step
+			return 20 * math.Log10(max(tone, 1e-9)/max(median(0.3, at-step), 1e-9)), begins
+		}
+	}
+	return 0, -1
 }
 
 // toneLevel is how loud one frequency is (Goertzel's algorithm).

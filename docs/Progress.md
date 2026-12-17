@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-254 capabilities of 109 drivers and subsystems: 130 confirmed native, 10 seen on Parallels.
+254 capabilities of 109 drivers and subsystems: 132 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -199,9 +199,9 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | H.264 encoding | 2026-12-16 20:08 | n/a | 2026-12-16 20:20 | TestAVE passed: three videos (640x480 Main, 1920x1080 High, 704x496 Baseline) byte-identical to what the same encoder writes under Linux; 1080p at 211 a second with the PMP asked for memory speed while the encoder is on (106 without; Linux 188 with the same pictures). Constant quality, key and P pictures; no HEVC, B pictures or bit rates; widths are multiples of 64. Nothing uses it yet but the test. |
-| bit rate control | 2026-12-17 16:07 |  |  | Not working: the firmware ignores a picture's own QP (seen under Linux 2026-12-17, 24 pictures), which rate.go relies on. TestAVE tries the firmware's own rate control modes next. |
-| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 134 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault. Word 0xfce0 of Start: 1 saves 7% natively (2026-12-17), 2 stops the firmware. selftest TestEncoderWords tries every unset word; not run yet. |
-| restart after stuck firmware | 2026-12-17 16:55 |  |  | Stops the coprocessor, cuts its power, frees its memory and starts it again for the next video, at most 3 times in a row. Built, not run on the Mac yet; needs TestEncoderWords, which gets it stuck. |
+| bit rate control | 2026-12-17 16:07 |  |  | Not working: the firmware ignores a picture's own QP, which rate.go relies on. Its own rate control, mode 1, ran without getting stuck; TestEncoderWords measures next whether it keeps to a rate. |
+| cheap P pictures | 2026-12-17 16:07 |  |  | Not working: P pictures cost 150 KB at 1080p even of a still film, spent on random motion vectors; Linux's driver has the same fault. Setting each of 2172 unset words to 1 saves 9% at most (2026-12-17); a sweep with other values is next. |
+| restart after stuck firmware | 2026-12-17 16:55 |  | 2026-12-17 16:55 | TestEncoderWords: stuck or refused 17 times, restarted each time, 2260 videos in that boot. At most 3 times in a row. |
 
 ## `drivers/apple/cd321x`
 
@@ -714,7 +714,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| film noise filter | 2026-12-17 16:07 |  |  | Recorder cleans pictures before encoding. On a film of the Mac's camera (128 Mbit/s original, noise about 7 levels) x264 at QP 24 goes from 96 to 4.6 Mbit/s; synthetic film: a fifth of the noise left, moving parts closer to the clean picture than unfiltered. 7 to 9 ms a 1080p picture under Linux. Not run on the Mac natively; needs TestRecord, and a person's look for ghosts. |
+| film noise filter | 2026-12-17 16:07 |  | 2026-12-17 16:55 | Runs in the recorder on the Mac: 2.92 ms a 1080p picture on all cores, film 31.1 Mbit/s (34.7 to 41.7 before at a worse QP). On a saved film x264 at QP 24 goes from 96 to 4.6 Mbit/s. Nobody has looked for ghosts behind movement yet. |
 
 ## `pkg/gdl`
 
