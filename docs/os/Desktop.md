@@ -27,6 +27,8 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Zoom | Opt+Cmd+=, Opt+Cmd+- | `zoom` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Narrator; Ctrl silences it | Cmd+F5 | `narrator`, `speak TEXT` | `narrator.go`; `pkg/speech` |
 
+**Seen on the Mac** (TestDesktop, 2026-12-16 23:40 to 2026-12-17 09:31): the terminal, notifications, search, Files with dragging and trash, the overview, screenshots and both desktop modes, with their pictures looked at. Night color, zoom and the narrator run without an error, but a person has to look and listen. Not tested: the second monitor as a desktop of its own, and dropping on another window.
+
 In Files: Return renames, Cmd+O or Cmd+Down opens, Cmd+Up goes up, Cmd+[ back, Space looks inside, Shift+Cmd+N makes a folder, Cmd+C and Cmd+V copy files.
 
 Shift+Cmd+3 to 5 used to move a window to workspaces 3 to 5. Ctrl+Cmd+1 to 0 does that now for all ten. The system panel is Cmd alone, or Cmd+`.
@@ -47,6 +49,13 @@ Where there was a choice, it is YouTube's.
 
 `TestRecord` (`selftest_record.go`) does all of it on the Mac with a tone from the speakers, and keeps numbers only, no picture.
 
+State on the Mac:
+
+- **Works:** playing H.264 at 1080p60 in a window, paced by the sound (TestVideo, 2026-12-16 16:17 and again 2026-12-17 09:31: 239 of 240 pictures shown). The camera's stream, and booting it again after it was off (2026-12-17 09:31).
+- **Fails:** TestRecord. It filmed and wrote 5.0 s (150 pictures), then its tone went to the HDMI port, the first device that can play, which had no monitor. The film's sound, its playback and seeking are therefore unchecked.
+- **Too big:** that film was 80.6 MB, 128 Mbit/s where about 8 were expected, and took 18.7 s to make. Cause not known.
+- **Not seen:** the player's controls.
+
 ## Keyboard and pointer
 
 The keyboard decoder (`kernel/input`) turns keys into text in the chosen layout and puts that text in the event, so terminals and Gio apps type the same. A held key sends `KeyRepeat` events. Drivers take an `input.Tuning` (layouts, repeat, Caps Lock, tap to click) from the housekeeper, which hands it out again every second so a keyboard plugged in later has it too. Command shortcuts stay where they are on a US keyboard.
@@ -60,6 +69,8 @@ godeep's sleep is light: the picture is black, the backlight at its least (2 nit
 Idle times only count where godeep drives a backlight, so a virtual machine's window never goes black by itself. `battery sleep` works everywhere. With a second monitor showing the desktop, closing the lid does nothing.
 
 The charge limit is kept by the SMC, as under Asahi; godeep writes it only once the person has chosen one.
+
+Known problem: 1.5 s after Settings opens, every pane but Wi-Fi and Bluetooth still shows empty values (volume 0 %, no microphone, 1 January 0001). Seen in the pictures of the 2026-12-17 09:31 boot; TestSettings doesn't check the values. At the largest scale the bar's clock runs off the right edge.
 
 Tested on the Mac on 2026-12-17 (TestSettings): dimming, sleep and waking, the charge limit being set, the power modes, the built-in microphones' level and mute. Not tested: waking by a real key, the lid, charging stopping at 80 %, a headset's microphone, and the monitor's side, rotation and resolution (no monitor was plugged in).
 

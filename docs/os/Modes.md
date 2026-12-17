@@ -2,7 +2,7 @@
 
 A mode is how the desktop is organized: its bar, menus, keys, and whether windows float or tile. There are two, **macos** (the default) and **omarchy**. Each is one row in godeep.db.
 
-Status 2026-12-17: host tests pass, both kernels build, and the two modes' windows, bars and menus were looked at in pictures drawn on the host. **Not yet run on the Mac or Parallels:** the desktop's main loop (keys, switching, opening menus) needs a native boot; the `modes` step of TestDesktop covers it there.
+Status 2026-12-17: **both modes run on the Mac.** TestDesktop switched between them live on the 07:27 and 09:31 boots, and the pictures of their windows, bars and menus were looked at. Not seen yet: full screen below the notch, resizing by the edges, and a person clicking the menus. Not run on Parallels.
 
 | | macos | omarchy |
 |---|---|---|

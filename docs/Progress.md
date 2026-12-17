@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-248 capabilities of 107 drivers and subsystems: 122 confirmed native, 10 seen on Parallels.
+248 capabilities of 107 drivers and subsystems: 125 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -60,10 +60,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
-| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Ten panes with the Mac's real state; the pictures of Wi-Fi, Bluetooth and Battery were looked at. |
+| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Every pane opens on the Mac; Wi-Fi and Bluetooth show its real state. Bug seen in the 09:31 boot's pictures: 1.5 s after opening the other panes still show empty values (volume 0%, no microphone, 1 January 0001), and TestSettings passes anyway. Likely the first reading of the system is slow. Next: show nothing until it is there, and have the test check values. |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
-| YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen in a real window; needs a native boot |
-| camera: record video and sound | 2026-12-17 09:21 |  |  | Countdown, mirrored preview, H.264 and AAC into an MP4, then the player. Timing logic host-tested; not tested against the real camera, encoder and microphone; needs a native boot (TestRecord) |
+| YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
+| camera: record video and sound | 2026-12-17 09:21 |  |  | Records on the Mac, but TestRecord fails (2026-12-17 09:31): 5.0 s, 150 pictures were filmed and written, then the test's tone went to the HDMI port, the first device that can play, which had no monitor. So the sound, the playback and seeking are unchecked. The film was 80.6 MB (128 Mbit/s, about 8 expected) and took 18.7 s to make. Next: send the tone to the speakers, find out why the bit rate is so high. |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -181,7 +181,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | headphone jack | 2026-12-15 21:08 | n/a | 2026-12-16 08:45 | Boot 12: TestHeadphones passed, 8186 of 8186 looped samples unchanged on the speakers' clock and I2S cluster. NCO channel 0 runs about 20 times too fast, reason unknown, so it isn't used. Sound and plug detection need a person. |
-| speakers and mics | 2026-11-29 22:44 | n/a |  | Speakers were heard on the 2026-12-15 05:24 boot: six SN012776 amps unmuted for Far.mp3 and shut down when it ended. The headphone codec is still probe-only. The microphone array has no bound driver. |
+| speakers and mics | 2026-11-29 22:44 | n/a | 2026-12-15 19:24 | Speakers heard on the 2026-12-15 05:24 boot, microphones recorded on the 19:24 one; both pass again on 2026-12-17 09:31 (TestMic: 48,000 frames in 1 s, noise -83 dB). Details in the macaudio, aop and headphone jack rows. |
 
 ## `drivers/apple/avd`
 
@@ -278,7 +278,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
 | camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
-| camera stream, off after use | 2026-12-17 09:21 | n/a |  | Stream gives every picture with its time; suspended and powered off a second after use, booted again for the next user. Not tested against the real ISP; needs a native boot (TestRecord) |
+| camera stream, off after use | 2026-12-17 09:21 | n/a | 2026-12-17 09:31 | TestRecord's recording step: 150 pictures in 5.0 s, at most 45 ms between two, from firmware that was booted again after TestCamera. Left: that it is off after a recording (the test stopped before that check), the calibration setfile, a person's look at the picture. |
 
 ## `drivers/apple/jpeg`
 
@@ -624,11 +624,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock left of the notch seen in the 07:27 boot's pictures; full screen below the notch not seen natively |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures; the bar keeps its height at scale 3. |
+| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
 | floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
-| house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  |  | Anti-aliased 10 px corners, card menus with a hover tint (SetMenu), table and selection colors from the style (kernel/style/look.go). Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet; a full 1080p-or-larger present costs more with corners, measure on the Mac |
+| house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
 | menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
@@ -636,10 +636,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
-| tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar, in the Omarchy pill style. The clock menu is a Monday-first month with today marked. Wi-Fi Leave, Bluetooth and keyboard light are in their menus. Other programs cannot add a tray icon, and nothing posts notifications. Host tests cover the menu lines. Not seen on a native boot or on Parallels. Where macOS, Linux and Windows 11 all have a capability, platform_caps records whether godeep does. |
+| tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar; the Wi-Fi and Bluetooth menus have their own row. The pills are in the 2026-12-17 09:31 boot's pictures; no picture of an open tray menu from the Mac yet. Other programs can't add a tray icon. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
 | window contents drawn without what they cover | 2026-12-16 16:09 |  | 2026-12-16 16:09 | Boot 12: 1.4 ms to draw a 1080p window's frame on the Mac. It used to paint the desktop and the frame's gradient under every window's contents first; big copies use all cores now. Same pixels as before (host test). |
-| window overview (Mission Control) | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: live windows and workspaces, picture looked at. Names under the last row were cut off; fixed after it, host test only |
+| window overview (Mission Control) | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Live windows and workspaces, picture looked at; the names under the last row, cut off on boot 30, are whole on the 2026-12-17 09:31 boot. |
 
 ## `linux-app`
 
@@ -680,7 +680,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
-| AAC-LC encoder | 2026-12-17 09:21 |  |  | Mono, long blocks, 1.5 ms a frame. ffmpeg decodes it at 34.9 dB; left: short blocks, stereo, a recording from the real microphone |
+| AAC-LC encoder | 2026-12-17 09:21 |  |  | Ran in TestRecord on the Mac (2026-12-17 09:31), but the test failed before it listened to the sound. On the host ffmpeg decodes it at 34.9 dB, 1.5 ms a frame. Left: a checked recording from the real microphone, short blocks, stereo. |
 
 ## `pkg/banquetframe`
 
@@ -742,7 +742,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| MP4 writer, fast start | 2026-12-17 09:21 |  |  | ffprobe and ffmpeg read a file of it with H.264 High and AAC. Not written on the Mac yet |
+| MP4 writer, fast start | 2026-12-17 09:21 |  |  | Wrote an 80.6 MB film on the Mac without an error (TestRecord, 2026-12-17 09:31); it was deleted before anything read it back, so not confirmed. On the host ffprobe and ffmpeg read its files with H.264 High and AAC. |
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
 
 ## `pkg/panel`
@@ -797,34 +797,34 @@ What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `ye
 |---|---|---|---|---|---|---|
 | desktop | app menu | yes | yes | yes | yes | The system panel lists every app. |
 | desktop | clipboard | yes | yes | yes | yes | Copy and paste, including the host clipboard when one is connected. |
-| desktop | file manager | yes | yes | yes | partial | The shell and GoFar open files. There is no spatial file window. |
+| desktop | file manager | yes | yes | yes | yes | The Files window (Cmd+E): volumes, folders, drag, trash with put back. Native 2026-12-16 23:47. |
 | desktop | keyboard backlight | yes | partial | no | partial | kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot. |
 | desktop | terminal | yes | yes | yes | yes | The shell in a window. |
 | desktop | web browser | yes | yes | yes | partial | GoFar. It is not a full browser. |
 | desktop | workspaces | yes | yes | yes | yes | Ten workspaces, from the bar or Super+number. |
-| keys | brightness keys | yes | yes | yes | partial | F1 and F2 call the panel. Fn keeps them as F-keys. Not confirmed on this boot. |
-| keys | dictation key | yes | partial | yes | no | F5 is the microphone key. The microphone array has no driver. Linux does not always have this key. |
+| keys | brightness keys | yes | yes | yes | yes | F1 and F2 set the panel's backlight; the user reported on 2026-12-16 that they work. Fn keeps them as F-keys. |
+| keys | dictation key | yes | partial | yes | no | F5 opens the microphone's settings. The microphones work (2026-12-15 19:24), but nothing turns speech into text. |
 | keys | fn chooses F-keys | yes | partial | no | yes | Fn held leaves F1–F12 as F-keys and turns the arrows into home, end and page. macOS does this; Windows does not. |
 | keys | media next | yes | yes | yes | partial | F9 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | media play pause | yes | yes | yes | partial | F8 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | media previous | yes | yes | yes | partial | F7 calls the player. The player was not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | search | yes | yes | yes | partial | F4 opens the system panel. It does not search files. |
+| keys | search | yes | yes | yes | yes | Cmd+Space or F4: apps, files and sums. Native 2026-12-16 23:40 for apps; a file hit hasn't been seen in the window yet. |
 | keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
-| keys | window overview | yes | yes | yes | partial | F3 lists windows and a click focuses one. It is not a zoomed overview. |
-| media | media player | yes | yes | yes | partial | The player command and the function keys share one transport. Volume and quiet reset each boot. |
+| keys | window overview | yes | yes | yes | yes | Ctrl+Up or F3: every window live, and the workspaces. Native 2026-12-16 23:47. |
+| media | media player | yes | yes | yes | partial | Music and films in one player, with YouTube's controls. The controls haven't been seen on the Mac yet. |
 | media | music playback | yes | yes | yes | yes | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
-| media | video playback | yes | yes | yes | no | mp4, webm and pictures are named in the playlist. No decoder plays them. |
+| media | video playback | yes | yes | yes | yes | H.264 in MP4, decoded by the Mac's own decoder at 1080p60, paced by the sound. Native 2026-12-16 16:17. H.265 and VP9 take the same path; WebM and MKV don't play. |
 | tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
-| tray | bluetooth menu | yes | yes | yes | partial | The pill opens a menu; Open Bluetooth opens the devices window. |
+| tray | bluetooth menu | yes | yes | yes | partial | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
 | tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
 | tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
-| tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet. Quiet resets each boot. There is no notification stream for it to suppress. |
-| tray | mute | yes | yes | yes | partial | Mute is in the volume menu and on F10. MP3 playback was heard on 2026-12-15. Mute was not tried on that boot. |
-| tray | network menu | yes | yes | yes | partial | Wi-Fi status and Leave. The menu does not list scan results. |
-| tray | notifications | yes | yes | yes | no | Nothing posts notifications, so there is no list to open. |
+| tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet, which holds back banners and is kept in godeep.db. Not confirmed on the Mac. |
+| tray | mute | yes | yes | yes | partial | In the volume menu and on F10, kept in godeep.db. Not confirmed on the Mac. |
+| tray | network menu | yes | yes | yes | partial | Lists the networks in range and joins them. What a click does passes TestWiFi; clicking the menu itself needs a person. |
+| tray | notifications | yes | yes | yes | yes | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
 | tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
 | tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
 | tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
-| tray | volume | yes | yes | yes | partial | A volume menu and software gain. Volume resets each boot. MP3 playback was heard on 2026-12-15. This menu was not in that image. |
+| tray | volume | yes | yes | yes | yes | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
-19 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+12 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
