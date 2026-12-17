@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-254 capabilities of 109 drivers and subsystems: 133 confirmed native, 10 seen on Parallels.
+254 capabilities of 109 drivers and subsystems: 137 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -229,10 +229,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| HDMI monitor as a display of its own | 2026-12-16 20:45 |  |  | Not tested: no monitor was plugged in for boots 29 and 30. Needs TestHDMI and TestDesktop with one |
+| HDMI monitor as a display of its own | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestHDMI: 60 frames of its own, 60 shown, slowest present 150 us, on the 1920x1080 ViewSonic. TestHDMISound passed on it too. |
 | HDMI monitor that drops and comes back | 2026-12-16 14:05 | n/a | 2026-12-16 14:16 | TestHDMI passed on the 1920x1080 monitor that drops its link a few seconds after its first picture: on try 2, after the drop, 60 frames at 60.0 Hz and 61 of 120 panel frames mirrored. No picture for about 2 s while it comes back. Nobody has looked at the picture yet. |
 | HDMI port (external display) | 2026-12-16 10:45 | n/a | 2026-12-16 11:03 | Boot 23, TestHDMI: 2560x1440@59.95 set, link 4 lanes at 5400 MHz, 60 frames at 60.0 Hz. Nobody has looked at the picture yet. Left: the desktop on it, hotplug after boot, the converter's service pulses (HBR3 modes). |
-| HDMI resolution choice | 2026-12-17 04:59 | n/a |  | displays mode WxH@HZ and the Displays pane; the port sets the mode again when the choice changes. Not tested against a real monitor: needs a native boot with one plugged in. |
+| HDMI resolution choice | 2026-12-17 04:59 | n/a | 2026-12-17 17:38 | TestDesktop: 640x480 picked through the displays setting, the desktop extends at 640x480, then back to 1920x1080. Needed a fix: mirroring the panel at 640x480 asked the scaler to shrink 5.4 times and the firmware refused (min 1/2); now only the middle of the panel is mirrored then. |
 | IOMFB at boot, desktop waits for it | 2026-11-28 21:56 | n/a | 2026-12-08 22:14 | Boot 16 (2026-12-16 10:25), TestDCP: ready in 61 ms, was 681 ms; slowest callback answer 30 ms; a swap completes in 3 ms. The 09:20 boot's DCP crash came from console logging inside callbacks; its log lines now go through a queue (Device.LogQueue). |
 | IOMFB start, display modes | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | IOMFB ready in 560 ms; 3456x2234 at 120/60/59.94/50/48/47.95 Hz. |
 | RTKit up, firmware syslog | 2026-11-28 21:56 | n/a | 2026-12-07 20:24 |  |
@@ -636,13 +636,13 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
-| extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
+| extended desktop on a second monitor | 2026-12-16 20:45 |  | 2026-12-17 17:38 | TestDesktop on a 1920x1080 ViewSonic over HDMI: a workspace of its own, a terminal opened on it, the port extends the desktop. Nobody has used it by hand yet. |
 | floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  | 2026-12-17 09:31 | Rounded windows, card menus and notices looked at in the 09:31 boot's pictures, in both modes. Left: what the corners cost when a full screen is drawn, not measured on the Mac. |
 | menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
-| second monitor on any side, rotated | 2026-12-17 04:59 |  |  | Pointer crossing and the quarter-turn copy have host tests. Not tested on a real monitor: needs a native boot with one plugged in. |
+| second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:38 | TestDesktop: set to the left, the pointer crosses off the panel's left edge (and doesn't when it's on the right); turned 90 degrees, the monitor's part of the desktop is 1080x1920, picture looked at. Above/below and 180/270 not tried natively. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
