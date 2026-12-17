@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-254 capabilities of 109 drivers and subsystems: 137 confirmed native, 10 seen on Parallels.
+255 capabilities of 109 drivers and subsystems: 137 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -280,6 +280,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| calibration setfile | 2026-12-17 17:51 |  |  | make native copies Apple's isp_*.dat from Omarchy's /lib/firmware into the image (gitignored); the driver asks the sensor (0x558 here) and loads isp_1921_01XX.dat as Asahi does: loaded natively 2026-12-17 17:47, firmware took it. Whether pictures look better is unproven: that evening's frames were dark (luma 17); TestCamera now compares with and without in one boot. |
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
 | camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
 | camera stream, off after use | 2026-12-17 09:21 | n/a | 2026-12-17 09:31 | TestRecord's recording step: 150 pictures in 5.0 s, at most 45 ms between two, from firmware that was booted again after TestCamera. Left: that it is off after a recording (the test stopped before that check), the calibration setfile, a person's look at the picture. |
@@ -642,7 +643,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
-| second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:38 | TestDesktop: set to the left, the pointer crosses off the panel's left edge (and doesn't when it's on the right); turned 90 degrees, the monitor's part of the desktop is 1080x1920, picture looked at. Above/below and 180/270 not tried natively. |
+| second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |

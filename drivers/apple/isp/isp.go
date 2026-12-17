@@ -232,6 +232,7 @@ type Camera struct {
 	done     chan struct{}
 	// calibrated: the sensor's setfile was loaded for the last capture
 	calibrated atomic.Bool
+	noCal      atomic.Bool // leave the setfile out (SelfTest's comparison)
 }
 
 // client is one Stream call, as the owner goroutine sees it.

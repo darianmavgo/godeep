@@ -294,7 +294,10 @@ func (b *booter) configure(ctx context.Context) error {
 	}
 	b.preset = p
 	b.log("preview config %d output %dx%d crop %d,%d %dx%d", p.Index, p.OutW, p.OutH, p.CropX, p.CropY, p.CropW, p.CropH)
-	if err := b.calibrate(ctx); err != nil {
+	b.cam.calibrated.Store(false)
+	if b.cam.noCal.Load() {
+		b.log("calibration left out on purpose")
+	} else if err := b.calibrate(ctx); err != nil {
 		b.log("no calibration: %v; continuing without it", err)
 	}
 	stride := (p.OutW + 63) &^ 63

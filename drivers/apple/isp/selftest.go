@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"strings"
+	"time"
 )
 
 // SelfTest (selftest TestCamera): two frames from the sensor. A real
@@ -39,7 +41,47 @@ func (c *Camera) SelfTest(ctx context.Context) (string, error) {
 	case bytes.Equal(first, b.NV12):
 		return "", errors.New("two frames are identical: " + note)
 	}
+	if len(have) > 0 {
+		cmp, err := c.compare(ctx)
+		if err != nil {
+			return "", fmt.Errorf("%s; comparing with and without calibration: %w", note, err)
+		}
+		note += "; " + cmp
+	}
 	return note, nil
+}
+
+// compare films the same room for settle without calibration, then with
+// it, each in a session of its own, and says how the last frames differ.
+func (c *Camera) compare(ctx context.Context) (string, error) {
+	const settle = 1500 * time.Millisecond
+	var out []string
+	for _, cal := range []bool{false, true} {
+		c.noCal.Store(!cal)
+		// Each start configures anew: wait for the session to end.
+		select {
+		case <-time.After(linger + 500*time.Millisecond):
+		case <-ctx.Done():
+			c.noCal.Store(false)
+			return "", ctx.Err()
+		}
+		var last Frame
+		var n int
+		end := time.Now().Add(settle)
+		err := c.Stream(ctx, func(f Frame) bool { last, n = f, n+1; return time.Now().Before(end) })
+		c.noCal.Store(false)
+		if err != nil {
+			return "", err
+		}
+		if c.calibrated.Load() != cal {
+			return "", fmt.Errorf("calibration %v asked, %v given", cal, c.calibrated.Load())
+		}
+		mean, dev := luma(last)
+		cb, cr := chroma(last)
+		name := map[bool]string{false: "without", true: "with"}[cal]
+		out = append(out, fmt.Sprintf("%s calibration after %d frames: luma %.1f±%.1f, Cb %.1f Cr %.1f", name, n, mean, dev, cb, cr))
+	}
+	return strings.Join(out, "; "), nil
 }
 
 // chroma is the mean of a frame's Cb and Cr.
