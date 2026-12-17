@@ -336,10 +336,15 @@ func hwloopAlike(s string) string { return reHWNumber.ReplaceAllString(s, "#") }
 
 func hwtestBanner(id string) string { return "UNATTENDED TEST id=" + id + " " }
 
-// wholeLog is the kernel log, after the console's copy if the log has lost
-// its start: it is a 64 KB ring, the console file isn't.
+// wholeLog is the kernel log, or the console's copy if the log has lost its
+// start: it is a 64 KB ring, the console file isn't. They aren't joined if
+// the console has the boot's end too: the log's half of the report would
+// then count as a later report without the first tests.
 func wholeLog(log, console, id string) string {
 	if !strings.Contains(log, hwtestBanner(id)) && strings.Contains(console, hwtestBanner(id)) {
+		if strings.Contains(console, "reboot: via ") {
+			return console
+		}
 		return console + "\n" + log
 	}
 	return log

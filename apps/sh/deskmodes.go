@@ -282,8 +282,13 @@ func (dk *desktop) chooseStyle(ctx context.Context, name string) {
 
 // styleNames are the styles there are: built in and stored.
 func styleNames(ctx context.Context, env Env) []string {
+	st, _ := godeepDB(ctx, env)
+	return styleNamesIn(ctx, st)
+}
+
+func styleNamesIn(ctx context.Context, st *settings.Store) []string {
 	out := wm.StyleNames()
-	if st, err := godeepDB(ctx, env); err == nil {
+	if st != nil {
 		if items, err := st.List(ctx, settings.DesktopStyles); err == nil {
 			for _, it := range items {
 				if !slices.Contains(out, it.Key) {

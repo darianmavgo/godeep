@@ -34,7 +34,7 @@ const (
 	moviesDir     = "/Volumes/GODEEPDATA/Movies"
 	cameraTitle   = "Camera"
 	filmRate      = 30 // the sensor's pictures a second
-	filmQuality   = 50 // ave.Params.Quality: QP 33. At 70 (QP 24) the sensor's noise alone takes 128 Mbit/s
+	filmQuality   = 42 // ave.Params.Quality: QP 36. The sensor's noise takes most of it: 128 Mbit/s at QP 24, 42 at QP 33
 	soundBits     = 128000
 	countdown     = 3
 	longestRecord = 10 * time.Minute // it is in memory until it is written

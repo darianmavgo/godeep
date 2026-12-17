@@ -77,6 +77,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -736,6 +737,8 @@ type Store struct {
 	file   string
 	target Target
 	schema int // the migrations this build knows; 0: all of them
+
+	held map[string][]Item // namespaces read already (Read)
 }
 
 var writeGen atomic.Uint64
@@ -912,9 +915,39 @@ func (s *Store) read(ctx context.Context, fn func(*sqlite3.Conn) error) error {
 	return err
 }
 
+// Read reads whole namespaces in one go and returns the store with them in
+// memory: its Get, Lookup and List answer from there, as of now. Every
+// other read opens the database again, which is slow when a window wants
+// twenty values. Use it for one look at the choices, and don't write
+// through it.
+func (s *Store) Read(ctx context.Context, namespaces ...string) (*Store, error) {
+	c := *s
+	c.held = map[string][]Item{}
+	for _, ns := range namespaces {
+		c.held[ns] = nil // known to have nothing, if so
+	}
+	err := s.read(ctx, func(db *sqlite3.Conn) error {
+		for _, ns := range namespaces {
+			items, err := s.resolve(db, ns, nil)
+			if err != nil {
+				return err
+			}
+			c.held[ns] = items
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 // List returns namespace ns's items, by key: for each key the value for
 // s's target (GOOS/GOARCH, then GOOS, then every platform).
 func (s *Store) List(ctx context.Context, ns string) ([]Item, error) {
+	if items, ok := s.held[ns]; ok {
+		return slices.Clone(items), ctx.Err()
+	}
 	var out []Item
 	err := s.read(ctx, func(db *sqlite3.Conn) error {
 		var err error
@@ -983,6 +1016,13 @@ func scanItem(st *sqlite3.Stmt) Item {
 
 // Lookup returns ns/key's item for s's target; false if there is none.
 func (s *Store) Lookup(ctx context.Context, ns, key string) (Item, bool, error) {
+	if items, ok := s.held[ns]; ok {
+		i := slices.IndexFunc(items, func(it Item) bool { return it.Key == key })
+		if i < 0 {
+			return Item{}, false, ctx.Err()
+		}
+		return items[i], true, ctx.Err()
+	}
 	var it Item
 	found := false
 	err := s.read(ctx, func(db *sqlite3.Conn) error {

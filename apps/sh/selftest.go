@@ -99,6 +99,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestUSBHeadset", "mac", testUSBHeadset},
 		{"TestUSBLink", "mac", testUSBLink},
 		{"TestAGX", "mac", testAGX},
+		{"TestFiles", "any", testFiles},
 		{"TestSQLite", "any", testSQLite},
 		{"TestGoBuild", "any", testGoBuild},
 	}

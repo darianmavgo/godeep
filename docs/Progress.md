@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-249 capabilities of 107 drivers and subsystems: 128 confirmed native, 10 seen on Parallels.
+250 capabilities of 108 drivers and subsystems: 130 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -60,11 +60,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
-| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Every pane opens on the Mac, but most were empty 1.5 s after opening (09:31 boot): the values waited for the battery's. Now they don't; not seen on the Mac yet |
+| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
-| audio shots | 2026-12-17 10:28 | n/a |  | Built, not run on the Mac yet: audioshot records the microphone into godeep.db (audio_shots), and TestSound, TestVideo, TestRecord and the narrator step keep what the microphones heard. Host tests cover the WAV and level arithmetic only |
-| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | Filmed by hand at 09:34: 5 s of 1080p and sound in an MP4 that ffmpeg decodes. TestRecord failed since its tone went to the HDMI port: now the speakers. 128 Mbit/s was the sensor's noise at QP 24: now QP 33. Neither change has run on the Mac yet |
+| audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
+| camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -168,7 +168,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | accelerometer, gyroscope | 2026-12-15 19:31 | n/a | 2026-12-15 19:45 | TestAOP passed: 50 reports a second each, 9.76 m/s² lying still, 0.007 rad/s. |
 | coprocessor, lid angle sensor | 2026-12-15 18:57 | n/a | 2026-12-15 19:24 | TestAOP passed: RTKit v12, every service announced, lid angle 114° from live reports. |
 | coprocessor, light and lid sensors | 2026-12-15 18:57 | n/a | 2026-12-15 19:40 | Light: with its factory calibration it sent 49 reports, all 0 lux; Linux reads 0 lux on the same Mac minutes later. Its response to light is not checked yet. |
-| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | TestMic passed on 2026-12-15: 48000 frames in 1 s from three microphones. They were far too quiet: the user reported it, and a film of 2026-12-17 averages -70 dB. Now boosted by 35 dB after a 120 Hz high-pass, as Linux does on this Mac (asahi-audio j316/mic.json); level 0% is silent now, it was full. The same boost on that film gives -35 dB, peaks -14 dB. Host-tested; not tested on the Mac yet, needs a native boot. No beamformer. |
+| microphones | 2026-12-15 19:16 | n/a | 2026-12-15 19:24 | 12-17 10:30: with the boost a voice from the speakers peaks at -16 dB in the recording (a hand-made film peaked at -49 dB without it), the quiet room is at -56 dB |
 
 ## `drivers/apple/asc`
 
@@ -541,6 +541,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | iBoot framebuffer fallback | 2026-12-04 22:56 | n/a |  |  |
 
+## `fs/fat`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| files found once for ReadAt and WriteAt | 2026-12-17 10:38 | n/a |  | Built, not run: a page at the end of a 52 MB database took 6,300 steps through the FAT. TestFiles (random changes on GODEEPDATA, read back) and fsck.vfat have to pass on the Mac |
+
 ## `goboot`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -623,7 +629,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock left of the notch seen in the 07:27 boot's pictures. At scale 3 the clock was cut off (09:31 boot): now the tray's first pills give way; host test on the real bar documents, not seen on the Mac yet. Full screen under the notch not looked at |
+| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  | 2026-12-17 10:30 | The clock left of the notch in Omarchy mode, and whole at scale 3 (the tray's first pills give way), seen in the boot's pictures. Full screen under the notch not looked at |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |

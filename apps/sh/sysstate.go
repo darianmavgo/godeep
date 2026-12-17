@@ -10,6 +10,7 @@ import (
 	"godeep/drivers/apple/smc"
 	"godeep/drivers/broadcom/brcmfmac"
 	"godeep/kernel/gpu"
+	"godeep/pkg/settings"
 )
 
 // sysState is everything the Settings window shows, read in one go.
@@ -60,6 +61,16 @@ func readBattery(ctx context.Context, env Env) *smc.Battery {
 	return nil
 }
 
+// deskChoices is godeep.db with everything the Settings window shows of it
+// read at once: one by one that took 3 s on the Mac.
+func deskChoices(ctx context.Context, env Env) (*settings.Store, error) {
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	return st.Read(ctx, settings.DesktopPrefs, settings.ClockConfig, settings.DesktopStyle, settings.DesktopStyles, settings.DesktopModes)
+}
+
 func readSys(ctx context.Context, env Env) sysState {
 	var s sysState
 	if radio, _, probed, err := findWifi(env); err != nil {
@@ -73,7 +84,9 @@ func readSys(ctx context.Context, env Env) sysState {
 	s.saved, _ = loadNetworks(ctx, env)
 	s.keys, s.ptr = defKeyboard, defPointer
 	s.disp, s.energy, s.mic, s.night, s.zoom, s.talk = defDisplays, defEnergy, defMic, defNight, defZoom, defNarrator
-	if st, err := godeepDB(ctx, env); err == nil {
+	names := func(ctx context.Context) []string { return styleNames(ctx, env) }
+	if st, err := deskChoices(ctx, env); err == nil {
+		names = func(ctx context.Context) []string { return styleNamesIn(ctx, st) }
 		s.keys, s.ptr = inputPrefs(ctx, st)
 		s.clock = readClock(ctx, st)
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
@@ -85,7 +98,7 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.zoom = deskPref(ctx, st, "zoom", defZoom)
 		s.talk = deskPref(ctx, st, "narrator", defNarrator)
 	}
-	s.styles = styleNames(ctx, env)
+	s.styles = names(ctx)
 	s.now = deskNow(env)
 	s.play = session.snap()
 	s.mics = micNames(env)

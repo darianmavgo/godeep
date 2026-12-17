@@ -525,6 +525,17 @@ func (t *deskTest) panes() error {
 	open := func(s LookState) bool { return window(s, settingsTitle) != nil }
 	shut := func(s LookState) bool { return window(s, settingsTitle) == nil }
 	t0 := time.Now()
+	_ = deskPref(t.ctx, t.st, "mic", defMic)
+	one := time.Since(t0)
+	t0 = time.Now()
+	if _, err := deskChoices(t.ctx, t.env); err != nil {
+		return err
+	}
+	all := time.Since(t0)
+	t0 = time.Now()
+	_, _ = netStack(t.ctx, t.env)
+	t.note("one choice takes %v to read, all %v, the network's state %v", one.Round(100*time.Microsecond), all.Round(100*time.Microsecond), time.Since(t0).Round(100*time.Microsecond))
+	t0 = time.Now()
 	_ = readSys(t.ctx, t.env)
 	t1 := time.Now()
 	_ = readBattery(t.ctx, t.env)

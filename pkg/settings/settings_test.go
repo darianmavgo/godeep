@@ -408,3 +408,56 @@ func TestAIViewsRedactSecrets(t *testing.T) {
 		t.Fatalf("ai_sessions row = %q", got)
 	}
 }
+
+// A store after Read answers what the database did, and nothing newer.
+func TestRead(t *testing.T) {
+	ctx := context.Background()
+	s := Open(memfs.New("GODEEPDATA"))
+	if r, err := s.Read(ctx, "a"); err != nil {
+		t.Fatal(err)
+	} else if ok, err := r.Get(ctx, "a", "x", new(int)); ok || err != nil {
+		t.Fatalf("without a database: %v %v", ok, err)
+	}
+	for _, ns := range []string{"a", "b", "c"} {
+		if err := s.PutAll(ctx, ns, map[string]any{"x": 1, "y": 2}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.PutFor(ctx, s.target, "a", "y", 3); err != nil { // the value for here wins
+		t.Fatal(err)
+	}
+	r, err := s.Read(ctx, "a", "b", "none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ns := range []string{"a", "b", "none"} {
+		want, err1 := s.List(ctx, ns)
+		got, err2 := r.List(ctx, ns)
+		if err1 != nil || err2 != nil || len(got) != len(want) {
+			t.Fatalf("%s: %v, want %v (%v, %v)", ns, got, want, err1, err2)
+		}
+		for i := range got {
+			if got[i].Key != want[i].Key || string(got[i].Value) != string(want[i].Value) {
+				t.Errorf("%s: %v, want %v", ns, got[i], want[i])
+			}
+		}
+	}
+	var v int
+	if ok, err := r.Get(ctx, "a", "y", &v); !ok || err != nil || v != 3 {
+		t.Errorf("a/y = %d %v %v", v, ok, err)
+	}
+	if err := s.PutAll(ctx, "a", map[string]any{"z": 9}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := r.Get(ctx, "a", "z", &v); ok {
+		t.Error("it sees a later write")
+	}
+	if ok, err := r.Get(ctx, "c", "x", &v); !ok || err != nil || v != 1 { // not read before: from the database
+		t.Errorf("c/x = %d %v %v", v, ok, err)
+	}
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := r.List(dead, "a"); err == nil {
+		t.Error("no error after cancel")
+	}
+}

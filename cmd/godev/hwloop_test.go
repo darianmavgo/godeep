@@ -27,6 +27,11 @@ func TestGradeHWTest(t *testing.T) {
 	if st, res := gradeHWTest(wholeLog(pass+end, banner, "aic-7"), "aic-7", []string{"TestAIC"}); st != "PASS" {
 		t.Errorf("a log without its start, with the console: %s %q", st, res)
 	}
+	// Boot sound-1797521309: the log began in the middle of the report.
+	first := strings.ReplaceAll(strings.TrimSuffix(pass, "[    13.2] PASS\n"), "TestAIC", "TestMic")
+	if st, res := gradeHWTest(wholeLog(pass+end, banner+first+pass+end, "aic-7"), "aic-7", []string{"TestAIC", "TestMic"}); st != "PASS" {
+		t.Errorf("a log with only the last test, with the console: %s %q", st, res)
+	}
 	if st, _ := gradeHWTest(wholeLog(pass+end, "", "aic-7"), "aic-7", []string{"TestAIC"}); st != "NOLOG" {
 		t.Errorf("nothing names this boot: %s, want NOLOG", st)
 	}
