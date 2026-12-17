@@ -17,7 +17,13 @@ type GPUDisplayBackend struct {
 	surf  gpu.Surface
 	size  image.Point
 	vsync chan time.Time
+
+	filter Filter
 }
+
+// SetFilter changes the picture from the next Submit on; the caller submits
+// the whole screen then. Same goroutine as Submit.
+func (b *GPUDisplayBackend) SetFilter(f Filter) { b.filter = f }
 
 // NewGPUDisplayBackend creates a single-plane DisplayBackend over disp.
 // Call Close or cancel ctx to release the underlying gpu.Surface.
@@ -74,7 +80,14 @@ func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
 	if d.Empty() {
 		return nil
 	}
-	gpu.CopyRows(dst[d.Min.Y*dstStride+4*d.Min.X:], dstStride, src[d.Min.Y*p.Stride+4*d.Min.X:], p.Stride, 4*d.Dx(), d.Dy())
+	if f := b.filter; !f.plain() && src != nil && rowBytes >= 4*b.size.X && rows >= b.size.Y {
+		if d = f.Out(d, b.size); d.Empty() {
+			return nil
+		}
+		f.apply(dst, dstStride, src, p.Stride, d, b.size)
+	} else {
+		gpu.CopyRows(dst[d.Min.Y*dstStride+4*d.Min.X:], dstStride, src[d.Min.Y*p.Stride+4*d.Min.X:], p.Stride, 4*d.Dx(), d.Dy())
+	}
 	err := b.surf.Present(ctx, d)
 	if err == nil {
 		select {

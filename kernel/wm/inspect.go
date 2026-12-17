@@ -15,8 +15,15 @@ type State struct {
 	TitleH    int
 	Bar       image.Rectangle // empty: no bar shown
 	Overlay   string          // overlay title ("" if none)
-	Pointer   *image.Point    // nil: pointer not drawn
-	Windows   []WindowState   // bottom to top
+	Monitor   image.Rectangle // the second monitor's part of the scene (empty: none)
+	OtherWS   int             // the workspace on the screen that isn't active (0: one screen)
+	Toasts    []string        // titles of the notices shown
+	Overview  bool
+	Picking   bool
+	Warmth    int
+	Zoom      int
+	Pointer   *image.Point  // nil: pointer not drawn
+	Windows   []WindowState // bottom to top
 }
 
 // WindowState is one window in a State.
@@ -41,7 +48,14 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 	err := m.do(ctx, func() {
 		hasTrueFS := false
 		s = State{Size: m.size, Workspace: m.ws, Tiling: m.th.Tiling, BorderW: m.th.BorderW,
-			TitleH: m.th.TitleH, Overlay: m.overlayTitle}
+			TitleH: m.th.TitleH, Overlay: m.overlayTitle, OtherWS: m.otherWS,
+			Overview: m.over.on, Picking: m.pick.on, Warmth: m.filter.Warmth, Zoom: m.filter.Zoom}
+		if m.mon != nil {
+			s.Monitor = m.mon.rect
+		}
+		for i := range m.toasts.boxes {
+			s.Toasts = append(s.Toasts, m.toasts.list[i].Title)
+		}
 		if m.ptrOn {
 			p := m.ptr
 			s.Pointer = &p

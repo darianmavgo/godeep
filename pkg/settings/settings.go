@@ -715,6 +715,9 @@ var migrations = []string{
 	DROP VIEW IF EXISTS wasm_apps;
 	CREATE VIEW wasm_apps AS
 		SELECT name, usage, length(wasm) AS size, updated FROM wasm_app;`,
+	// notifications, trash, screenshots, file_index and desktop_prefs:
+	// the desktop's own rows (desktop.go).
+	desktopSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

@@ -143,6 +143,10 @@ type Options struct {
 	// open overlay is clicked: line is the 0-based index into overlayLines, or
 	// -1 if the click landed outside the overlay box. Same rule as Keys.
 	OverlayClick func(line int)
+	// ToastClick, if set, is called (on the compositor's goroutine) when a
+	// notice is clicked: open, or put away with another button. Same rule
+	// as Keys.
+	ToastClick func(id int64, open bool)
 	// Now returns the current wall-clock time for the top bar (nil: time.Now).
 	Now func() time.Time
 }
@@ -184,6 +188,7 @@ type Manager struct {
 	// pointer motion; nil: the arrow is drawn into the screen instead.
 	hwCursor gpu.Cursor
 	hwScale  int  // the scale its image was made at (0: not set up)
+	hwShown  bool // it shows the pointer now; not while that is on the monitor
 	hwTried  bool // set up was tried at this scale and screen
 	drag     *Window
 	dragOff  image.Point
@@ -234,6 +239,17 @@ type Manager struct {
 	sw          swipe
 
 	gdlBar // the bar drawn from a gdl document (gdlbar.go)
+
+	outputs                  // the second monitor (outputs.go)
+	toasts       toastState  // notices at the top right (toast.go)
+	pick         pickState   // choosing a part of the screen (pick.go)
+	over         overview    // every window at once (overview.go)
+	dnd          dndState    // something dragged between windows (dnd.go)
+	dndAt        image.Point // where its label was drawn last
+	filter       compositor.Filter
+	modal        atomic.Bool // pick or overview takes the keyboard
+	barClockRect image.Rectangle
+	button       bool // the left button is down
 }
 
 // New returns a compositor for d with the Classic theme; Run starts it.
@@ -350,41 +366,47 @@ func (m *Manager) setupScreen(ctx context.Context) error {
 		m.comp.Close()
 		m.compCancel() // frees the old surface
 	}
-	m.comp, m.compCancel = compositor.New(backend, nil), cancel
+	m.comp, m.compCancel, m.backend = compositor.New(backend, nil), cancel, backend
 	m.size = size
+	m.filterTo(backend)
 	m.fitNotch()
-	s := newSceneSurface(m.size)
-	m.screen = s
+	m.newScene()
+	return nil
+}
+
+// newScene makes the picture everything is drawn into: the panel's, with
+// the second monitor's to its right.
+func (m *Manager) newScene() {
+	size := m.size
+	if m.mon != nil {
+		m.mon.rect = image.Rectangle{Max: m.mon.size}.Add(image.Pt(m.size.X, 0))
+		size = image.Pt(m.mon.rect.Max.X, max(size.Y, m.mon.rect.Max.Y))
+	}
+	s := newSceneSurface(size)
+	m.screen, m.ptrSaved = s, false
 	m.sceneLayer = ca.NewLayer("desktop.scene", s.Bounds())
 	m.sceneLayer.Pixels = s.Pix()
 	m.sceneLayer.Stride = s.Stride()
 	m.caTree = ca.NewTree(m.sceneLayer)
 	m.sceneSnap = nil
 	m.damage = s.Bounds()
-	return nil
 }
 
 // screenResized fits the scene to a new screen size: the pointer and
 // floating windows stay on it, tiled windows get new slots (and their
 // clients a Resizes notice).
 func (m *Manager) screenResized() {
-	m.ptr = image.Pt(min(m.ptr.X, m.size.X-1), min(m.ptr.Y, m.size.Y-1))
+	m.ptr = m.onScreen(m.ptr)
 	for _, w := range m.wins {
 		if !w.floating || !w.slot.Empty() {
 			continue
 		}
-		f := w.frame()
-		if over := f.Max.X - m.size.X; over > 0 {
-			w.at.X -= min(over, max(0, f.Min.X))
-		}
-		if over := f.Max.Y - m.size.Y; over > 0 {
-			w.at.Y -= min(over, max(0, f.Min.Y-m.barHeight()))
-		}
+		m.keepOn(w, m.workRect(w.ws))
 	}
 	if m.th.Tiling {
 		m.retile()
 	}
-	m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+	m.damage = m.all()
 }
 
 // Size is the screen's size: the display's preferred size (it follows a
@@ -656,8 +678,9 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 		tb := m.th.TitleH
 		bd := m.th.BorderW
 		pad := 16 * m.th.Scale
-		topOff := m.barHeight()
-
+		work := m.workRect(win.ws)
+		center := image.Pt(work.Min.X+(work.Dx()-win.w)/2, work.Min.Y+(work.Dy()-win.h)/2)
+		top := work.Min.Y + pad + tb + bd
 		var dst image.Point
 		switch mode {
 		case TileRestore:
@@ -665,40 +688,36 @@ func (m *Manager) Tile(ctx context.Context, win *Window, mode TileMode) error {
 				dst = win.savedAt
 				win.hasSaved = false
 			} else {
-				dst = image.Pt((m.size.X-win.w)/2, (m.size.Y-win.h)/2)
+				dst = center
 			}
 		case TileLeft:
 			if !win.hasSaved {
 				win.savedAt, win.hasSaved = win.at, true
 			}
-			dst = image.Pt(pad+bd, pad+tb+bd)
+			dst = image.Pt(work.Min.X+pad+bd, top)
 		case TileRight:
 			if !win.hasSaved {
 				win.savedAt, win.hasSaved = win.at, true
 			}
-			dst = image.Pt(m.size.X-win.w-pad-bd, pad+tb+bd)
+			dst = image.Pt(work.Max.X-win.w-pad-bd, top)
 		case TileCenter:
 			if !win.hasSaved {
 				win.savedAt, win.hasSaved = win.at, true
 			}
-			dst = image.Pt((m.size.X-win.w)/2, (m.size.Y-win.h)/2)
+			dst = center
 		case TileTop:
-			if win.hasSaved && win.at.Y == pad+tb+bd && win.at.X == (m.size.X-win.w)/2 {
+			if win.hasSaved && win.at.Y == top && win.at.X == center.X {
 				dst = win.savedAt
 				win.hasSaved = false
 			} else {
 				if !win.hasSaved {
 					win.savedAt, win.hasSaved = win.at, true
 				}
-				dst = image.Pt((m.size.X-win.w)/2, pad+tb+bd)
+				dst = image.Pt(center.X, top)
 			}
 		}
-		if dst.X < bd {
-			dst.X = bd
-		}
-		if dst.Y < topOff+tb+bd {
-			dst.Y = topOff + tb + bd
-		}
+		dst.X = max(dst.X, work.Min.X+bd)
+		dst.Y = max(dst.Y, work.Min.Y+tb+bd)
 		win.at = dst
 		m.raise(win)
 		m.setFocus(win)
@@ -726,6 +745,7 @@ type Window struct {
 	events      chan input.Event
 	closeReq    chan struct{}
 	resizeCh    chan image.Point
+	drops       chan Drop // dnd.go
 	closed      bool
 }
 
@@ -739,6 +759,16 @@ func (m *Manager) NewWindow(ctx context.Context, title string, w, h int) (*Windo
 // On another workspace it neither takes the focus nor moves the current
 // workspace's tiles: it is there when you switch to it.
 func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (*Window, error) {
+	return m.open(ctx, title, w, h, ws, false)
+}
+
+// NewFloating opens a window above the tiles, centered, a little higher
+// than the middle as macOS places its panels.
+func (m *Manager) NewFloating(ctx context.Context, title string, w, h int) (*Window, error) {
+	return m.open(ctx, title, w, h, 0, true)
+}
+
+func (m *Manager) open(ctx context.Context, title string, w, h, ws int, float bool) (*Window, error) {
 	if ws < 0 || ws > 10 {
 		return nil, errors.New("wm: bad workspace")
 	}
@@ -746,23 +776,28 @@ func (m *Manager) NewWindowOn(ctx context.Context, title string, w, h, ws int) (
 		return nil, errors.New("wm: bad window size")
 	}
 	win := &Window{m: m, title: title, w: w, h: h, pix: make([]byte, 4*w*h), shown: make([]byte, 4*w*h),
-		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1)}
+		events: make(chan input.Event, 64), closeReq: make(chan struct{}, 1), resizeCh: make(chan image.Point, 1), drops: make(chan Drop, 1)}
 	win.titleAtomic.Store(&title)
 	err := m.do(ctx, func() {
 		win.ws = m.ws
 		if ws != 0 {
 			win.ws = ws
 		}
-		win.floating = !m.th.Tiling
+		win.floating = float || !m.th.Tiling
 		n := m.next % 8
 		m.next++
 		g := m.th.Gap
-		topOff := m.barHeight()
-		win.at = image.Pt(g+g*n, topOff+g+m.th.TitleH+g*n)
+		work := m.workRect(win.ws)
+		win.at = work.Min.Add(image.Pt(g+g*n, g+m.th.TitleH+g*n))
+		if float {
+			m.next--
+			win.at = m.centered(win)
+			win.at.Y -= max(0, win.at.Y-work.Min.Y) / 3
+		}
 		// keep it on screen when the screen is small
-		if sz := m.size; sz.X > 0 {
-			win.at.X = max(m.th.BorderW, min(win.at.X, sz.X-w-m.th.BorderW))
-			win.at.Y = max(topOff+m.th.TitleH+m.th.BorderW, min(win.at.Y, sz.Y-h-m.th.BorderW))
+		if m.size.X > 0 {
+			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-w-m.th.BorderW))
+			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-h-m.th.BorderW))
 		}
 		m.wins = append(m.wins, win)
 		if win.ws != m.ws {
@@ -854,6 +889,10 @@ func (w *Window) Present(ctx context.Context, damage image.Rectangle) error {
 		}
 		o := damage.Min.Y*4*w.w + 4*damage.Min.X
 		gpu.CopyRows(w.shown[o:], 4*w.w, w.pix[o:], 4*w.w, 4*damage.Dx(), damage.Dy())
+		if w.m.over.on {
+			w.m.overviewChanged(w)
+			return
+		}
 		w.m.damage = w.m.damage.Union(damage.Add(w.content().Min))
 	})
 }
@@ -874,7 +913,7 @@ func (w *Window) visible() bool {
 	if w.sticky || w.ws == 0 {
 		return true
 	}
-	return w.ws == w.m.ws
+	return w.ws == w.m.ws || w.m.mon != nil && w.ws == w.m.otherWS
 }
 
 func (w *Window) content() image.Rectangle {
@@ -938,11 +977,8 @@ func (m *Manager) remove(win *Window) {
 	if m.focus == win {
 		m.focus = nil
 		m.focusAtomic.Store(nil)
-		for i := len(m.wins) - 1; i >= 0; i-- {
-			if m.wins[i].visible() {
-				m.setFocus(m.wins[i])
-				break
-			}
+		if w := m.topOn(m.ws); w != nil {
+			m.setFocus(w)
 		}
 	}
 	m.damage = m.damage.Union(win.outer())
@@ -958,6 +994,9 @@ func (m *Manager) setFocus(win *Window) {
 	}
 	m.focus = win
 	m.focusAtomic.Store(win)
+	if win != nil && m.mon != nil && win.ws == m.otherWS && !win.sticky {
+		m.activate(!m.onMon)
+	}
 	if win != nil {
 		m.damage = m.damage.Union(win.frame())
 	}
@@ -1000,8 +1039,7 @@ func (m *Manager) pointerRect(p image.Point) image.Rectangle {
 }
 
 func (m *Manager) movePointer(p image.Point) {
-	p.X = min(max(p.X, 0), m.size.X-1)
-	p.Y = min(max(p.Y, 0), m.size.Y-1)
+	p = m.onScreen(p)
 	if m.hwPointer(p) {
 		m.ptr, m.ptrOn = p, true
 	} else if !m.ptrOn || p != m.ptr {
@@ -1009,6 +1047,14 @@ func (m *Manager) movePointer(p image.Point) {
 		// not damage the band between the old and new spot: that band is
 		// a full-screen cache clean on the Mac, and the arrow trails it.
 		m.ptr, m.ptrOn, m.ptrDirty = p, true, true
+	}
+	if m.filter.Zoom > 100 && !p.Eq(m.filter.Center) {
+		m.filter.Center = p
+		m.filterTo(m.backend)
+		m.filterMoved = true
+	}
+	if m.modalMove(p) {
+		return
 	}
 	if m.gapDrag.on {
 		r := ratioAlong(m.gapDrag.span, m.gapDrag.topBottom, p)
@@ -1059,7 +1105,13 @@ func (m *Manager) handle(e input.Event) {
 			m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 		}
 	case input.Button:
-		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() {
+		if e.Code == 0 {
+			m.button = e.Down
+		}
+		if m.modalButton(e) {
+			return
+		}
+		if e.Down && e.Code == 0 && m.th.ShowBar && m.ptr.Y < m.barHeight() && m.ptr.X < m.size.X {
 			if m.barDoc != nil {
 				m.gdlBarClick(m.ptr)
 				return
@@ -1077,6 +1129,10 @@ func (m *Manager) handle(e input.Event) {
 		}
 		w := m.under(m.ptr)
 		if e.Down && e.Code == 0 && w == nil {
+			if m.mon != nil && m.ptr.In(m.mon.rect) != m.onMon {
+				m.activate(!m.onMon)
+				m.setFocus(m.topOn(m.ws))
+			}
 			if g := m.gapAt(m.ptr); g != nil {
 				m.gapDrag = gapDrag{on: true, master: g.master, node: g.node, topBottom: g.hit.TopBottom, span: g.hit.Span}
 				return
@@ -1109,6 +1165,7 @@ func (m *Manager) handle(e input.Event) {
 			}
 		}
 		if !e.Down && m.drag != nil {
+			m.droppedOn(m.drag)
 			m.drag = nil
 			return
 		}
@@ -1124,6 +1181,9 @@ func (m *Manager) handle(e input.Event) {
 			m.switchWorkspace(m.ws + d)
 		}
 	case input.KeyDown, input.KeyUp:
+		if m.modalKey(e) {
+			return
+		}
 		if m.opt.Keys != nil && m.opt.Keys(e) {
 			return
 		}
@@ -1148,13 +1208,15 @@ func (m *Manager) flush() {
 	t0 := time.Now()
 	r := m.damage.Intersect(m.screen.Bounds())
 	m.damage = image.Rectangle{}
-	redrawCursor := m.ptrOn && m.hwCursor == nil && (m.ptrDirty || !m.ptrSaved || m.ptrBox.Overlaps(r))
+	redrawCursor := m.ptrOn && !m.hwShown && (m.ptrDirty || !m.ptrSaved || m.ptrBox.Overlaps(r))
 	m.ptrDirty = false
 	var oldCursor image.Rectangle
-	if m.ptrSaved && (m.hwCursor != nil || redrawCursor) {
+	if m.ptrSaved && (m.hwShown || redrawCursor) {
 		oldCursor = m.restorePointer()
 	}
-	if !r.Empty() {
+	if !r.Empty() && m.over.on {
+		m.drawOverview(r)
+	} else if !r.Empty() {
 		// The desktop shows wherever the window that covers most of r doesn't.
 		var most image.Rectangle
 		for _, w := range m.wins {
@@ -1189,12 +1251,22 @@ func (m *Manager) flush() {
 			m.drawOverlay(r)
 		}
 	}
+	if !r.Empty() {
+		m.drawToasts(r)
+		m.drawPick(r)
+		m.drawDrag(r)
+	}
 	var cur image.Rectangle
 	if redrawCursor {
 		cur = m.stampPointer()
 	}
 	t1 := time.Now()
-	m.presentRects(r, oldCursor, cur)
+	if m.filterMoved { // the magnifier's view moved: all of it changes
+		m.filterMoved = false
+		m.presentRects(m.all())
+	} else {
+		m.presentRects(r, oldCursor, cur)
+	}
 	if !r.Empty() {
 		m.frames.Add(1)
 		m.drawing.Add(int64(t1.Sub(t0)))
@@ -1259,6 +1331,7 @@ func (m *Manager) presentRects(scene image.Rectangle, extra ...image.Rectangle) 
 			if stats, err := m.comp.ComposeDamage(m.ctx, m.sceneSnap, rects[i]); err == nil {
 				m.lastPlan = stats
 			}
+			m.presentMonitor(rects[i])
 		}
 		return
 	}
@@ -1288,7 +1361,7 @@ func (m *Manager) restorePointer() image.Rectangle {
 // stampPointer saves the scene under the arrow and draws it. The rectangle
 // is what a later restore puts back.
 func (m *Manager) stampPointer() image.Rectangle {
-	if !m.ptrOn || m.hwCursor != nil || m.screen == nil {
+	if !m.ptrOn || m.hwShown || m.screen == nil {
 		return image.Rectangle{}
 	}
 	r := m.pointerRect(m.ptr).Intersect(m.screen.Bounds())
@@ -1317,6 +1390,12 @@ func (m *Manager) stampPointer() image.Rectangle {
 // background paints the desktop in r: the theme's picture, or a flat
 // color, or a vertical gradient, then the hint text.
 func (m *Manager) background(r image.Rectangle) {
+	if m.mon != nil {
+		m.monitorBackground(r.Intersect(m.mon.rect))
+		if r = r.Intersect(image.Rectangle{Max: m.size}); r.Empty() {
+			return
+		}
+	}
 	th := m.th
 	if !m.paintWallpaper(r) {
 		if th.Background == th.Background2 {
@@ -1606,13 +1685,24 @@ var arrow = []string{
 // costs a recomposition and an upload of the rows it crossed.
 func (m *Manager) hwPointer(p image.Point) bool {
 	if m.hwCursor != nil && m.hwScale != m.th.Scale {
-		m.hwCursor, m.hwTried = nil, false
+		m.hwCursor, m.hwTried, m.hwShown = nil, false, false
+	}
+	if !p.In(image.Rectangle{Max: m.size}) { // on the monitor: drawn there
+		if m.hwShown {
+			m.hwShown = false
+			_ = m.hwCursor.SetCursor(m.ctx, nil, image.Point{}, image.Point{})
+		}
+		return false
+	}
+	if m.hwCursor != nil && !m.hwShown {
+		m.hwShown = m.hwCursor.SetCursor(m.ctx, arrowImage(m.th.Scale), image.Point{}, p) == nil
+		return m.hwShown
 	}
 	if m.hwCursor == nil && !m.hwTried {
 		m.hwTried = true
 		if c, ok := m.d.(gpu.Cursor); ok && m.ctx != nil {
 			if c.SetCursor(m.ctx, arrowImage(m.th.Scale), image.Point{}, p) == nil {
-				m.hwCursor, m.hwScale = c, m.th.Scale
+				m.hwCursor, m.hwScale, m.hwShown = c, m.th.Scale, true
 				m.damage = m.damage.Union(m.pointerRect(m.ptr)) // the drawn one goes
 				return true
 			}
@@ -1622,7 +1712,7 @@ func (m *Manager) hwPointer(p image.Point) bool {
 		return false
 	}
 	if m.hwCursor.MoveCursor(m.ctx, p) != nil {
-		m.hwCursor = nil // stays drawn from now on
+		m.hwCursor, m.hwShown = nil, false // stays drawn from now on
 		return false
 	}
 	return true

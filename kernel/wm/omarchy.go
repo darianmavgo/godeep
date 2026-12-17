@@ -118,20 +118,19 @@ func (m *Manager) switchWorkspace(ws int) {
 	if ws < 1 || ws > 10 || ws == m.ws {
 		return
 	}
+	if m.mon != nil && ws == m.otherWS { // on the other screen: go there
+		m.activate(!m.onMon)
+		m.setFocus(m.topOn(ws))
+		return
+	}
 	m.prevWS = m.ws
 	m.ws = ws
-	m.focus = nil
-	for i := len(m.wins) - 1; i >= 0; i-- {
-		if m.wins[i].visible() {
-			m.focus = m.wins[i]
-			break
-		}
-	}
+	m.focus = m.topOn(ws)
 	m.focusAtomic.Store(m.focus)
 	if m.th.Tiling {
 		m.retile()
 	}
-	m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+	m.damage = m.all()
 }
 
 // MoveToWorkspace moves win to workspace ws (1..10), optionally following it.
@@ -151,19 +150,13 @@ func (m *Manager) MoveToWorkspace(ctx context.Context, win *Window, ws int, foll
 			m.setFocus(win)
 		} else {
 			if m.focus == win && ws != m.ws {
-				m.focus = nil
-				for i := len(m.wins) - 1; i >= 0; i-- {
-					if m.wins[i].visible() {
-						m.focus = m.wins[i]
-						break
-					}
-				}
+				m.focus = m.topOn(m.ws)
 				m.focusAtomic.Store(m.focus)
 			}
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 		}
 	})
 }
@@ -182,13 +175,12 @@ func (m *Manager) ToggleFloating(ctx context.Context, win *Window) error {
 		if win.floating {
 			win.slot = image.Rectangle{}
 			// center the floating window
-			win.at = image.Pt(max(m.th.BorderW, (m.size.X-win.w)/2),
-				max(m.barHeight()+m.th.TitleH+m.th.BorderW, (m.size.Y-win.h)/2))
+			win.at = m.centered(win)
 		}
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -205,13 +197,12 @@ func (m *Manager) ToggleSticky(ctx context.Context, win *Window) error {
 		if win.sticky && !win.floating {
 			win.floating = true
 			win.slot = image.Rectangle{}
-			win.at = image.Pt(max(m.th.BorderW, (m.size.X-win.w)/2),
-				max(m.barHeight()+m.th.TitleH+m.th.BorderW, (m.size.Y-win.h)/2))
+			win.at = m.centered(win)
 		}
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -224,7 +215,7 @@ func (m *Manager) ToggleSplit(ctx context.Context) error {
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 			return
 		}
 		m.flipNext = !m.flipNext
@@ -247,7 +238,7 @@ func (m *Manager) ToggleLayout(ctx context.Context) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -273,7 +264,7 @@ func (m *Manager) ToggleFullscreen(ctx context.Context, win *Window, mode int) e
 		}
 		m.raise(win)
 		m.setFocus(win)
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -294,7 +285,7 @@ func (m *Manager) AdjustSplit(ctx context.Context, delta float64) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -305,7 +296,7 @@ func (m *Manager) ToggleGaps(ctx context.Context) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -378,7 +369,7 @@ func (m *Manager) SwapDir(ctx context.Context, dx, dy int) error {
 			if m.th.Tiling {
 				m.retile()
 			}
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 		}
 	})
 }
@@ -388,7 +379,7 @@ func (m *Manager) SetOverlay(ctx context.Context, title string, lines []string) 
 	return m.do(ctx, func() {
 		m.overlayTitle = title
 		m.overlayLines = append([]string(nil), lines...)
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -398,7 +389,7 @@ func (m *Manager) ClearOverlay(ctx context.Context) error {
 		if m.overlayTitle != "" {
 			m.overlayTitle = ""
 			m.overlayLines = nil
-			m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+			m.damage = m.all()
 		}
 	})
 }
@@ -429,7 +420,7 @@ func (m *Manager) SetTheme(ctx context.Context, th Theme) error {
 		if m.th.Tiling {
 			m.retile()
 		}
-		m.damage = image.Rect(0, 0, m.size.X, m.size.Y)
+		m.damage = m.all()
 	})
 }
 
@@ -476,33 +467,43 @@ func (w *Window) notifyResize() {
 	}
 }
 
-// retile computes tiled slots for visible tiled windows on the active
-// workspace, plus any fullscreen windows. Dwindle is the layout unless
-// this workspace was switched to master-and-stack.
+// retile computes tiled slots for visible tiled windows on the workspaces
+// on screen, plus any fullscreen windows. Dwindle is the layout unless a
+// workspace was switched to master-and-stack.
 func (m *Manager) retile() {
 	if m.size.X == 0 || m.size.Y == 0 {
 		return
 	}
 	target := m.splitTarget
 	m.splitTarget = nil
-	barH := m.barHeight()
+	m.gaps = nil
+	if m.mon != nil {
+		m.retileWS(m.otherWS, nil)
+	}
+	m.retileWS(m.ws, target)
+}
+
+func (m *Manager) retileWS(ws int, target *Window) {
 	gapsOut, gapsIn := m.th.GapsOut, m.th.GapsIn
 	if m.gapsOff {
 		gapsOut, gapsIn = 0, 0
 	}
+	scr := m.outRect(ws)
+	work := m.workRect(ws)
+	area := work.Inset(gapsOut)
 
 	var tiled []*Window
 	for _, w := range m.wins {
-		if !w.visible() {
+		if !w.visible() || w.ws != ws && !(ws == m.ws && (w.sticky || w.ws == 0)) {
 			continue
 		}
 		if w.fullscreen == 2 {
-			w.slot = image.Rect(0, 0, m.size.X, m.size.Y)
+			w.slot = scr
 			w.notifyResize()
 			continue
 		}
 		if w.fullscreen == 1 {
-			w.slot = image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
+			w.slot = area
 			w.notifyResize()
 			continue
 		}
@@ -511,12 +512,10 @@ func (m *Manager) retile() {
 		}
 	}
 
-	area := image.Rect(gapsOut, barH+gapsOut, m.size.X-gapsOut, m.size.Y-gapsOut)
-	m.damage = m.damage.Union(image.Rect(0, barH, m.size.X, m.size.Y))
-	m.gaps = nil
-	master := m.ws >= 1 && m.masterWS[m.ws-1]
-	if !master && m.ws >= 1 {
-		m.droots[m.ws-1] = syncTiles(m.droots[m.ws-1], tiled, target, &m.flipNext)
+	m.damage = m.damage.Union(work)
+	master := ws >= 1 && m.masterWS[ws-1]
+	if !master && ws >= 1 {
+		m.droots[ws-1] = syncTiles(m.droots[ws-1], tiled, target, &m.flipNext)
 	}
 	n := len(tiled)
 	if n == 0 {
@@ -527,13 +526,13 @@ func (m *Manager) retile() {
 		tiled[0].notifyResize()
 		return
 	}
-	if master || m.ws < 1 {
+	if master || ws < 1 {
 		if master {
 			m.retileMaster(area, gapsIn, tiled)
 		}
 		return
 	}
-	m.placeDwindle(area, gapsIn, m.droots[m.ws-1])
+	m.placeDwindle(area, gapsIn, m.droots[ws-1])
 }
 
 // retileMaster is the master-and-stack layout (Super+Shift+J).
@@ -555,13 +554,13 @@ func (m *Manager) retileMaster(area image.Rectangle, gapsIn int, tiled []*Window
 			tiled[i+1].slot = image.Rect(stackX, y0, area.Max.X, y1)
 		}
 		if gapsIn > 0 {
-			m.gaps = []liveGap{{
+			m.gaps = append(m.gaps, liveGap{
 				master: true,
 				hit: GapHit{
 					Band: image.Rect(area.Min.X+masterW, area.Min.Y, area.Min.X+masterW+gapsIn, area.Max.Y),
 					Span: image.Rect(area.Min.X, area.Min.Y, area.Max.X-gapsIn, area.Max.Y),
 				},
-			}}
+			})
 		}
 	} else {
 		masterH := int(float64(area.Dy()-gapsIn) * m.masterRatio)
@@ -579,14 +578,14 @@ func (m *Manager) retileMaster(area image.Rectangle, gapsIn int, tiled []*Window
 			tiled[i+1].slot = image.Rect(x0, stackY, x1, area.Max.Y)
 		}
 		if gapsIn > 0 {
-			m.gaps = []liveGap{{
+			m.gaps = append(m.gaps, liveGap{
 				master: true,
 				hit: GapHit{
 					Band:      image.Rect(area.Min.X, area.Min.Y+masterH, area.Max.X, area.Min.Y+masterH+gapsIn),
 					Span:      image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Max.Y-gapsIn),
 					TopBottom: true,
 				},
-			}}
+			})
 		}
 	}
 	for _, w := range tiled {
@@ -665,7 +664,7 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		pr := image.Rect(x, 3*s, x+pillW, 3*s+pillH)
 		m.barWSRects[i-1] = pr
 		label := fmt.Sprintf("%d", i%10)
-		if i == m.ws {
+		if i == m.ws || m.mon != nil && i == m.otherWS {
 			gpu.Fill(m.screen, pr.Intersect(r), th.BarAccent)
 			m.drawBarText(x+7*s, textY, label, color.RGBA{0x10, 0x11, 0x1a, 0xff}, r)
 		} else if occupied[i] {
@@ -727,6 +726,7 @@ func (m *Manager) drawBar(clip image.Rectangle) {
 		clockX = x + 8*s
 	}
 	m.drawBarText(clockX, textY, clock, th.BarFG, r)
+	m.barClockRect = image.Rect(clockX-4*s, 0, clockX+clockW+4*s, th.TopBarH)
 
 	// Focused window title, in the room between the workspaces and the clock.
 	if m.focus != nil && m.focus.visible() && m.focus.title != "" {
@@ -767,6 +767,10 @@ func (m *Manager) handleBarClick(p image.Point) {
 	}
 	if p.In(m.barPowerRect) && m.opt.BarPower != nil {
 		m.opt.BarPower()
+		return
+	}
+	if p.In(m.barClockRect) && m.opt.BarPill != nil {
+		m.opt.BarPill(PillClock) // the notices and the calendar, as on macOS
 		return
 	}
 	for i, r := range m.barWSRects {
