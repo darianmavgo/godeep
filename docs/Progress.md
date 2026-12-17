@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-202 capabilities of 102 drivers and subsystems: 94 confirmed native, 10 seen on Parallels.
+202 capabilities of 102 drivers and subsystems: 95 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -254,7 +254,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver. References made by the same engines under Linux. Not booted yet. Decoding isn't known. |
+| JPEG encoding | 2026-12-16 19:40 | n/a |  | Both engines, 4:2:0 and 4:2:2, written after Linux's driver. Boot 23 FAILED: an early interrupt found status 0x40 without the done flag, 824 bytes written; now only the done flag ends a job and a failure prints the engine's states. Not shown to work natively yet. Decoding isn't known. |
 
 ## `drivers/apple/macaudio`
 
@@ -315,7 +315,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| colour conversion | 2026-12-16 19:40 | n/a |  | BGRA, NV12 and P010 at 1:1; the register lists match three macOS traces. References made by the same engine under Linux. Not booted yet. How the scaling filters are set isn't known. |
+| colour conversion | 2026-12-16 19:40 | n/a | 2026-12-16 19:40 | BGRA, NV12 and P010 at 1:1. Boot 23: five pictures byte for byte what the same engine makes under Linux, 552 1080p conversions a second, every job ended by its interrupt. How the scaling filters are set isn't known. |
 
 ## `drivers/apple/sio`
 

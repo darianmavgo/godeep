@@ -67,6 +67,9 @@ type Encoder struct {
 	jobs  chan *job
 	id    uint32
 
+	seen  []sample // owned by run: this job's
+	began time.Time
+
 	encodes, interrupts, polled atomic.Uint64
 	broken                      atomic.Pointer[string]
 }
@@ -213,6 +216,7 @@ func (e *Encoder) do(j *job, fired <-chan struct{}) error {
 	if err := e.reset(); err != nil {
 		return err
 	}
+	e.seen, e.began = e.seen[:0], time.Now()
 	for _, w := range j.writes {
 		e.r.Write32(w.off, w.v)
 	}
@@ -235,9 +239,26 @@ func (e *Encoder) do(j *job, fired <-chan struct{}) error {
 				return err
 			}
 		case <-end.C:
-			return fmt.Errorf("jpeg: a job didn't finish in %v: %s", jobTimeout, e.state())
+			return fmt.Errorf("jpeg: a job didn't finish in %v: %s", jobTimeout, e.state()+e.history())
 		}
 	}
+}
+
+// sample is what the engine said during a job.
+type sample struct {
+	at                       time.Duration
+	status, is, debug, bytes uint32
+}
+
+const maxSamples = 24
+
+// history is what the engine said during the job, for an error.
+func (e *Encoder) history() string {
+	t := ""
+	for _, s := range e.seen {
+		t += fmt.Sprintf("\n  %v: status %#x int %#x debug %#x, %d bytes", s.at, s.status, s.is, s.debug, s.bytes)
+	}
+	return t
 }
 
 // finish looks whether the job is over, and if so quiets the engine in the
@@ -246,13 +267,16 @@ func (e *Encoder) finish(j *job) (bool, error) {
 	r := e.r
 	r.Read32(CODEC_MODE)
 	st, is := r.Read32(STATUS), r.Read32(INT_STATUS)
-	r.Read32(DEBUG_STATUS)
-	if is&INT_DONE == 0 && st&STATUS_ERRORS == 0 {
+	debug := r.Read32(DEBUG_STATUS)
+	if n := len(e.seen); n < maxSamples && (n == 0 || e.seen[n-1].status != st || e.seen[n-1].is != is || e.seen[n-1].debug != debug) {
+		e.seen = append(e.seen, sample{time.Since(e.began), st, is, debug, r.Read32(COMPRESSED)})
+	}
+	if is&INT_DONE == 0 { // bits of STATUS_ERRORS alone don't say that it has stopped
 		return false, nil
 	}
 	var err error
-	if is&INT_DONE == 0 || st&STATUS_ERRORS != 0 || st&STATUS_DONE == 0 {
-		err = fmt.Errorf("jpeg: the engine refused the job: %s", e.state())
+	if st&STATUS_ERRORS != 0 || st&STATUS_DONE == 0 {
+		err = fmt.Errorf("jpeg: the engine refused the job: %s", e.state()+e.history())
 	}
 	r.Write32(INT_STATUS, 0)
 	r.Write32(MAIN_RUN, 0)
