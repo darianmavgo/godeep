@@ -65,6 +65,11 @@ type Host struct {
 	bpair     map[[6]byte]*bredrPairing // classic pairings in progress
 	paging    map[[6]byte]int           // classic devices createConn is paging
 	stats     struct{ evts, acl, aclOut, dropped int }
+
+	powerMu sync.Mutex       // one SetPower at a time
+	off     bool             // turned off by the person
+	offHold func()           // lets autoconnect go on
+	parked  map[[6]byte]bool // disconnected by the person: not autoconnected
 }
 
 // NewHost makes a host for cfg's transport; Run starts it.
@@ -597,22 +602,38 @@ type ConnSnap struct {
 	Battery int
 }
 
+// DeviceSnap is a paired device. Battery is -1 when it isn't known.
+type DeviceSnap struct {
+	Addr, Name string
+	Connected  bool
+	Battery    int
+}
+
 // HostSnap is a copy of the host for the tray. Taking it does not send a
 // command to the controller. Status remains the text the bt command prints.
 type HostSnap struct {
 	State string
+	Off   bool
 	Bonds []string
+	Devs  []DeviceSnap // the paired devices, connected ones first
 	Conns []ConnSnap
 }
 
 // Snapshot copies the host's state, bonds, and connections.
 func (h *Host) Snapshot() HostSnap {
 	h.mu.Lock()
-	snap := HostSnap{State: h.state}
-	for _, b := range h.bonds {
+	snap := HostSnap{State: h.state, Off: h.off}
+	for a, b := range h.bonds {
 		if b == nil {
 			continue
 		}
+		d := DeviceSnap{Addr: b.Addr, Name: b.Name, Battery: -1}
+		for _, c := range h.conns {
+			if c != nil && c.Peer.B == a.B {
+				d.Connected, d.Battery = true, c.Battery()
+			}
+		}
+		snap.Devs = append(snap.Devs, d)
 		if b.Name != "" {
 			snap.Bonds = append(snap.Bonds, b.Name)
 		} else if b.Addr != "" {
@@ -636,6 +657,16 @@ func (h *Host) Snapshot() HostSnap {
 	}
 	h.mu.Unlock()
 	sort.Strings(snap.Bonds)
+	sort.Slice(snap.Devs, func(i, j int) bool {
+		a, b := snap.Devs[i], snap.Devs[j]
+		if a.Connected != b.Connected {
+			return a.Connected
+		}
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.Addr < b.Addr
+	})
 	sort.Slice(cs, func(i, j int) bool { return cs[i].c.Handle < cs[j].c.Handle })
 	for _, p := range cs {
 		snap.Conns = append(snap.Conns, ConnSnap{Addr: p.c.Peer.String(), Name: p.name, Battery: p.c.Battery()})

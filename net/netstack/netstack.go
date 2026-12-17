@@ -61,6 +61,10 @@ type Stack struct {
 	cfg    Config
 	source string // "static" or "dhcp, lease ..."
 	pinned bool   // a static setup DHCP must not replace (Pin)
+	setup  Setup  // what the person chose (SetUp)
+	lease  Config // what DHCP last gave
+
+	changed chan struct{}
 
 	rxFrames, txFrames, rxBytes, txBytes, rxErrors, txErrors atomic.Uint64
 }
@@ -82,7 +86,7 @@ func New(nic NIC, cfg Config) (*Stack, error) {
 		s.Close()
 		return nil, fmt.Errorf("netstack: create NIC: %s", err)
 	}
-	st := &Stack{nic: nic, s: s, ch: ch}
+	st := &Stack{nic: nic, s: s, ch: ch, changed: make(chan struct{}, 1)}
 	if cfg.Addr.IsValid() {
 		if err := st.Configure(cfg, "static"); err != nil {
 			s.Close()

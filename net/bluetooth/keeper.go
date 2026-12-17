@@ -177,6 +177,9 @@ func (h *Host) keeper(ctx context.Context) {
 			continue
 		}
 		for a, b := range h.bonds {
+			if h.parked[a.B] {
+				continue
+			}
 			if b.Classic() { // classic devices connect to us (page scan)
 				continue
 			}
@@ -349,6 +352,10 @@ func (c *Conn) hidLine() string {
 // Connect connects to a bonded device now (autoconnect would when it
 // advertises) and sets it up.
 func (h *Host) Connect(ctx context.Context, peer Addr) error {
+	if h.isOff() {
+		return ErrOff
+	}
+	h.park(peer, false)
 	if c := h.connTo(peer); c != nil {
 		return nil
 	}
@@ -378,6 +385,10 @@ func (h *Host) Connect(ctx context.Context, peer Addr) error {
 // the bond and sets the device up. agent shows or asks for a passkey or
 // a number to compare (nil: Just Works only).
 func (h *Host) Pair(ctx context.Context, peer Addr, name string, agent Agent) (*Bond, error) {
+	if h.isOff() {
+		return nil, ErrOff
+	}
+	h.park(peer, false)
 	h.mu.Lock()
 	seen := h.adv[peer]
 	classic := seen != nil && seen.Classic
@@ -422,12 +433,13 @@ func (h *Host) Pair(ctx context.Context, peer Addr, name string, agent Agent) (*
 	return b, serr
 }
 
-// Disconnect ends the connection to peer; autoconnect brings a bonded
-// device back when it next advertises.
+// Disconnect ends the connection to peer and leaves it: autoconnect doesn't
+// bring the device back until Connect asks for it.
 func (h *Host) Disconnect(ctx context.Context, peer Addr) error {
 	c := h.connTo(peer)
 	if c == nil {
 		return fmt.Errorf("bluetooth: %s isn't connected", peer)
 	}
+	h.park(peer, true)
 	return c.Disconnect(ctx)
 }

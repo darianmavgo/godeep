@@ -154,7 +154,7 @@ func (h *Host) classicEvent(e event) {
 		}
 		a, linkType := addrAt(0), p[9]
 		h.mu.Lock()
-		ok := linkType == 1 && (h.bpair[a.B] != nil || h.classicBondLocked(a) != nil)
+		ok := linkType == 1 && !h.off && !h.parked[a.B] && (h.bpair[a.B] != nil || h.classicBondLocked(a) != nil)
 		h.mu.Unlock()
 		h.later(func(ctx context.Context) {
 			if ok {

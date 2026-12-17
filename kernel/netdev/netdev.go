@@ -33,6 +33,12 @@ type Link interface {
 	LinkUp() bool
 }
 
+// Joiner is a NIC that moves between networks: Joins goes up each time it
+// has joined one, so the stack knows to ask for an address again.
+type Joiner interface {
+	Joins() uint64
+}
+
 // Fallback is a NIC with its own address for when DHCP fails, instead of
 // one derived from its MAC: a point-to-point link whose address the other
 // end must know in advance.

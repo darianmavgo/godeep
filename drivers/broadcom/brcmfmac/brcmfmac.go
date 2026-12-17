@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"godeep/drivers/pci"
 	"godeep/kernel/dev"
@@ -56,6 +57,12 @@ type Device struct {
 	rejoins       int
 	mac           [6]byte
 	state         string
+	off           bool      // the person turned the radio off (SetPower)
+	left          bool      // the person left the network (Disconnect), and hasn't joined since
+	joinAt        time.Time // when the last join was asked for
+	joinFail      string    // why it didn't work ("": it did, or is under way)
+	joins         uint64    // joins that worked since boot
+	scan          *scanRun  // the scan in progress
 
 	transID   uint16
 	nextPktID atomic.Uint32

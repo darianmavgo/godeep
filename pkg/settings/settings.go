@@ -718,6 +718,8 @@ var migrations = []string{
 	// notifications, trash, screenshots, file_index and desktop_prefs:
 	// the desktop's own rows (desktop.go).
 	desktopSchema,
+	// net_setup: each network's address and name servers (netsetup.go).
+	netSetupSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

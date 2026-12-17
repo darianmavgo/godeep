@@ -199,7 +199,7 @@ func init() {
 		"bluetooth": {"bluetooth ...: the same as bt", btCmd},
 		"target":    {"target [-a HOST:PORT] sh CMD | logs | shot FILE | put FILE FILE | push [IMAGE] [-reboot] | reboot: drive another godeep over QUIC (TARGET, else TAILSCALE_PEER, else the USB-C address)", targetCmd},
 		"goshare":   {"goshare [status | peers | scan | send PEER FILE... | pending | accept ID | trust ID | decline ID | trusted | untrust ID | inbox [PATH] | name [NAME] | tailscale-trust [on|off]]: AirDrop-style file sharing over GoOutside (LAN + Tailscale)", goshareCmd},
-		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
+		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | on | off | forget SSID | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
 		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
 		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
 		"dmesg":     {"dmesg [-f] [-n N] [WORD]: the kernel log, or its lines containing WORD, the first N (-f: follow it until ^C)", dmesg},

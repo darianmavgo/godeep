@@ -55,6 +55,7 @@ type btGioApp struct {
 	p       *proc.Proc
 	th      *material.Theme
 	closeFn func()
+	poke    func() // wakes the window this is a part of (Settings); nil: its own
 
 	appCtx    context.Context
 	appCancel context.CancelFunc
@@ -110,6 +111,10 @@ func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.
 func (a *btGioApp) Wake() <-chan struct{} { return a.wake }
 
 func (a *btGioApp) notify() {
+	if a.poke != nil {
+		a.poke()
+		return
+	}
 	select {
 	case a.wake <- struct{}{}:
 	default:

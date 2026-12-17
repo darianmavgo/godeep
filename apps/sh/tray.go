@@ -31,6 +31,7 @@ const (
 type trayState struct {
 	mu         sync.Mutex
 	st         wm.BarStatus
+	facts      trayFacts // st was made from them
 	prev       []time.Duration
 	prevAt     time.Time
 	unread     int        // notifications not seen yet (deskhouse.go)
@@ -79,6 +80,12 @@ func (s *trayState) get() wm.BarStatus {
 	return s.st
 }
 
+func (s *trayState) now() trayFacts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.facts
+}
+
 func (s *trayState) sample(env Env) {
 	f := readFacts(env, &s.prev, &s.prevAt)
 	st := formatTray(f)
@@ -92,7 +99,7 @@ func (s *trayState) sample(env Env) {
 	if s.unread > 0 {
 		st.Pills = withNotes(st.Pills, s.unread)
 	}
-	s.st = st
+	s.st, s.facts = st, f
 	s.mu.Unlock()
 }
 
@@ -128,6 +135,7 @@ type trayFacts struct {
 type wifiFacts struct {
 	Booted, LinkUp, Associated bool
 	SSID, State                string
+	Snap                       brcmfmac.WiFiSnap
 }
 
 type btConnFact struct {
@@ -139,6 +147,8 @@ type btFacts struct {
 	State string
 	Conns []btConnFact
 	Bonds []string
+	Off   bool
+	Devs  []bluetooth.DeviceSnap
 }
 
 type batFacts struct {
@@ -177,14 +187,14 @@ func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 				snap := w.Snapshot()
 				f.WiFi = &wifiFacts{
 					Booted: snap.Booted, LinkUp: snap.LinkUp, Associated: snap.Associated,
-					SSID: snap.SSID, State: snap.State,
+					SSID: snap.SSID, State: snap.State, Snap: snap,
 				}
 			}
 		}
 		if f.BT == nil {
 			if b, ok := s.Service.(btSnapper); ok {
 				snap := b.Snapshot()
-				bf := &btFacts{State: snap.State, Bonds: append([]string(nil), snap.Bonds...)}
+				bf := &btFacts{State: snap.State, Off: snap.Off, Devs: snap.Devs, Bonds: append([]string(nil), snap.Bonds...)}
 				for _, c := range snap.Conns {
 					bf.Conns = append(bf.Conns, btConnFact{Name: c.Name, Battery: c.Battery})
 				}
@@ -333,11 +343,11 @@ func formatTray(f trayFacts) wm.BarStatus {
 	if f.WiFi != nil {
 		label, alert := wifiLabel(*f.WiFi)
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillWiFi, Label: label, Alert: alert})
-		st.Detail[wm.PillWiFi] = wifiLines(*f.WiFi)
+		st.Detail[wm.PillWiFi], _ = wifiMenu(f.WiFi.Snap, wifiState{})
 	}
 	if f.BT != nil {
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillBluetooth, Label: btLabel(*f.BT)})
-		st.Detail[wm.PillBluetooth] = btLines(*f.BT)
+		st.Detail[wm.PillBluetooth], _ = btMenu(*f.BT)
 	}
 	if f.Bat != nil && f.Bat.OK {
 		label, alert := batLabel(*f.Bat)
@@ -539,16 +549,10 @@ func trayAction(id, line string) string {
 		return "output:" + name
 	}
 	switch line {
-	case "Open Bluetooth":
-		return "bt-open"
 	case "Keyboard light up":
 		return "kbd-up"
 	case "Keyboard light down":
 		return "kbd-down"
-	case "Leave":
-		if id == wm.PillWiFi {
-			return "wifi-leave"
-		}
 	}
 	return ""
 }
@@ -611,6 +615,8 @@ func iconLabels(st *wm.BarStatus, f trayFacts) {
 			}
 		case wm.PillBluetooth:
 			switch b := *f.BT; {
+			case b.Off:
+				p.Label = icBTOff
 			case len(b.Conns) == 1:
 				c := b.Conns[0]
 				name := clipLabel(c.Name)
@@ -680,7 +686,7 @@ func cpuLines(f trayFacts) []string {
 }
 
 func wifiLabel(w wifiFacts) (string, bool) {
-	if !w.Booted {
+	if !w.Booted || w.Snap.Off {
 		return "Wi-Fi off", false
 	}
 	if w.Associated {
@@ -695,28 +701,10 @@ func wifiLabel(w wifiFacts) (string, bool) {
 	return "Wi-Fi down", true
 }
 
-func wifiLines(w wifiFacts) []string {
-	ssid := w.SSID
-	if ssid == "" {
-		ssid = "-"
-	}
-	link := "down"
-	if w.LinkUp {
-		link = "up"
-	}
-	assoc := "no"
-	if w.Associated {
-		assoc = "yes"
-	}
-	lines := []string{"SSID\t" + ssid, "associated\t" + assoc, "link\t" + link}
-	if w.State != "" {
-		lines = append(lines, "state\t"+w.State)
-	}
-	lines = append(lines, "Leave")
-	return lines
-}
-
 func btLabel(b btFacts) string {
+	if b.Off {
+		return "BT off"
+	}
 	if len(b.Conns) == 1 {
 		c := b.Conns[0]
 		name := clipLabel(c.Name)
@@ -738,29 +726,6 @@ func btLabel(b btFacts) string {
 		return "BT ..."
 	}
 	return "BT 0"
-}
-
-func btLines(b btFacts) []string {
-	var lines []string
-	if len(b.Conns) == 0 {
-		lines = append(lines, "no connections")
-	}
-	for _, c := range b.Conns {
-		name := c.Name
-		if name == "" {
-			name = "device"
-		}
-		if c.Battery >= 0 {
-			lines = append(lines, fmt.Sprintf("%s\t%d%%", name, c.Battery))
-		} else {
-			lines = append(lines, name)
-		}
-	}
-	for _, name := range b.Bonds {
-		lines = append(lines, "bonded\t"+name)
-	}
-	lines = append(lines, "Open Bluetooth")
-	return lines
 }
 
 func batLabel(b batFacts) (string, bool) {

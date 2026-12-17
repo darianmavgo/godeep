@@ -88,6 +88,7 @@ func (dk *desktop) startHouse(ctx context.Context) {
 	dk.parent.Go(func(context.Context) { dk.house.run(ctx) })
 	dk.parent.Go(func(context.Context) { dk.house.voice.run(ctx) })
 	dk.parent.Go(func(context.Context) { dk.indexer(ctx) })
+	dk.parent.Go(func(context.Context) { dk.wifi.run(ctx) })
 }
 
 func newHousekeeper(dk *desktop, tray *trayState) *housekeeper {
@@ -370,11 +371,27 @@ func (dk *desktop) pillLines(tray *trayState, id string) ([]string, bool) {
 	if id == pillNotes {
 		return centerLines(dk.house.center.Load().list, wallNow(dk.env)())[1:], true
 	}
+	if lines, _ := dk.radioMenu(tray, id); lines != nil {
+		return lines, true
+	}
 	lines, ok := tray.get().Detail[id]
 	if ok && id == wm.PillClock {
 		lines = append(lines[:len(lines):len(lines)], centerLines(dk.house.center.Load().list, wallNow(dk.env)())...)
 	}
 	return lines, ok
+}
+
+// radioMenu is the Wi-Fi or Bluetooth menu now, with its actions (nil: id
+// is another menu, or there is no such radio).
+func (dk *desktop) radioMenu(tray *trayState, id string) (lines, acts []string) {
+	f := tray.now()
+	switch {
+	case id == wm.PillWiFi && f.WiFi != nil:
+		return wifiMenu(f.WiFi.Snap, *dk.wifi.state.Load())
+	case id == wm.PillBluetooth && f.BT != nil:
+		return btMenu(*f.BT)
+	}
+	return nil, nil
 }
 
 // noteClick handles a click on line i of a menu that lists the

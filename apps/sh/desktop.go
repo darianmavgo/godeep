@@ -151,6 +151,7 @@ type desktop struct {
 	kb     atomic.Pointer[keybind.Profile]
 	kbTok  settings.ChangeToken
 	house  *housekeeper // notifications, night color, second monitor (deskhouse.go)
+	wifi   *wifiKeeper  // the radios (radios.go)
 
 	menuTitle string // the open menu's; the main loop's
 
@@ -514,6 +515,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	actions := make(chan desktopAction, 32)
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
 	dk.house = newHousekeeper(dk, tray)
+	dk.wifi = newWifiKeeper(dk)
 	// quitting: the quit screen (Cmd+Q) is up and takes every key.
 	var quitting atomic.Bool
 	// infoUp: the menu or the cheat sheet is up; the first key that isn't
@@ -1022,6 +1024,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				}
 				overlayKind = "pill:" + a.name
 				_ = dk.overlay(ctx, pillTitle(a.name), lines)
+				if a.name == wm.PillWiFi {
+					dk.wifi.look()
+				}
 				if a.name == pillNotes || a.name == wm.PillClock {
 					dk.notesSeen(ctx)
 				}
@@ -1105,7 +1110,12 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				default:
 					if id, ok := strings.CutPrefix(overlayKind, "pill:"); ok {
 						lines, _ := dk.pillLines(tray, id)
-						if a.arg >= 0 && a.arg < len(lines) && (dk.noteClick(ctx, lines, a.arg) || dk.trayClick(ctx, id, lines[a.arg])) {
+						if menu, acts := dk.radioMenu(tray, id); menu != nil {
+							if dk.radioClick(menu, acts, a.arg, id == wm.PillBluetooth) {
+								overlayKind = ""
+								_ = dk.clearOverlay(ctx)
+							}
+						} else if a.arg >= 0 && a.arg < len(lines) && (dk.noteClick(ctx, lines, a.arg) || dk.trayClick(ctx, id, lines[a.arg])) {
 							overlayKind = ""
 							_ = dk.clearOverlay(ctx)
 						}
@@ -1277,18 +1287,6 @@ func (dk *desktop) trayClick(ctx context.Context, id, line string) (close bool) 
 	switch trayAction(id, line) {
 	case "":
 		return false
-	case "wifi-leave":
-		dk.parent.Go(func(ctx context.Context) {
-			radio, _, _, err := findWifi(dk.env)
-			if err != nil || radio == nil {
-				return
-			}
-			_ = radio.Disconnect(ctx)
-		})
-		return true
-	case "bt-open":
-		dk.openBT(ctx)
-		return true
 	case "player-open":
 		dk.openApp(ctx, 0, "player")
 		return true

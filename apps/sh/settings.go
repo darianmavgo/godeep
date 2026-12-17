@@ -140,7 +140,7 @@ const settingsUsage = `usage: settings                           what godeep.db 
                                          ls and get show what it reads; set and rm change its own value`
 
 // settingsViews are the database's views, one per kind of data.
-const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, fs_paths, config_files, packages, dev_build, dev_ssh, cache_usage, hash_usage, claude_auth, grok_auth, antigravity_auth, ai_auth, ai_sessions, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets, wasm_apps, desktop_prefs, notifications, trash, screenshot_list, file_index_usage"
+const settingsViews = "namespaces, settings_all, settings_by_target, target_settings, wifi_networks, bluetooth_bonds, env, fs_paths, config_files, packages, dev_build, dev_ssh, cache_usage, hash_usage, claude_auth, grok_auth, antigravity_auth, ai_auth, ai_sessions, focus_block, focus_allow, focus_session, focus_config, clock_config, tailscale_config, ui_targets, wasm_apps, desktop_prefs, notifications, trash, screenshot_list, file_index_usage, net_setup"
 
 func settingsCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	st, err := godeepDB(ctx, env)

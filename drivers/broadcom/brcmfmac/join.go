@@ -91,6 +91,7 @@ func wccEventMask() []byte {
 		int(EventDisassocInd),
 		int(EventLink),
 		int(EventPSKSup),
+		int(EventEscanResult),
 		54, // BRCMF_E_IF
 	} {
 		m[bit/8] |= 1 << (bit % 8)
