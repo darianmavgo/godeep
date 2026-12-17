@@ -48,9 +48,11 @@ const (
 
 // Trackpad turns reports into pointer events: one finger moves the
 // pointer, two fingers scroll, a click is button 0. Every contact is also
-// reported as a Touch event. Not safe for concurrent use.
+// reported as a Touch event. With tap to click, a short touch that didn't
+// move is a click: one finger left, two fingers right, as on a Mac. Not safe for concurrent use.
 type Trackpad struct {
 	Events *input.Broadcaster
+	Tuned  func() *input.Tuning // nil: no tap to click
 
 	buttons    byte
 	pressedBtn uint16           // button code (0=left, 1=right) held during click
@@ -59,6 +61,50 @@ type Trackpad struct {
 	wheel      int32
 	wheelX     int32
 	touchMode  bool // multitouch reports seen
+
+	tap tap
+}
+
+// A tap is a touch shorter than tapTime whose fingers moved less than
+// tapTravel (2.5 mm).
+const (
+	tapTime   = 180 * time.Millisecond
+	tapTravel = 250
+)
+
+// tap follows one touch, from the first finger down to the last one up.
+type tap struct {
+	since   time.Time // zero: nothing touches
+	fingers int       // the most at once
+	travel  int32
+	no      bool // it was a press, or moved too far
+}
+
+// follow takes the contacts of one report and says how many fingers tapped
+// (0: no tap ended here).
+func (t *tap) follow(cur, old map[int][2]int32, pressed bool, now time.Time) int {
+	if len(cur) == 0 {
+		n := t.fingers
+		ok := !t.since.IsZero() && !t.no && now.Sub(t.since) < tapTime
+		*t = tap{}
+		if ok {
+			return n
+		}
+		return 0
+	}
+	if t.since.IsZero() {
+		t.since = now
+	}
+	t.fingers = max(t.fingers, len(cur))
+	for slot, xy := range cur {
+		if o, ok := old[slot]; ok {
+			t.travel += max(xy[0]-o[0], o[0]-xy[0]) + max(xy[1]-o[1], o[1]-xy[1])
+		}
+	}
+	if pressed || t.travel > tapTravel*int32(t.fingers) {
+		t.no = true
+	}
+	return 0
 }
 
 // Report handles one input report. reset: the device asks for multitouch
@@ -116,6 +162,10 @@ func (t *Trackpad) Report(p []byte, now time.Time) (ok, reset bool) {
 		return true, false
 	}
 
+	if n := t.tap.follow(cur, t.contacts, buttons&1 != 0, now); (n == 1 || n == 2) && t.Tuned != nil && t.Tuned().TapToClick {
+		send(input.Event{Kind: input.Button, Code: uint16(n - 1), Down: true})
+		send(input.Event{Kind: input.Button, Code: uint16(n - 1), Down: false})
+	}
 	for slot, xy := range cur {
 		send(input.Event{Kind: input.Touch, Code: uint16(slot), Down: true, X: xy[0], Y: xy[1]})
 	}

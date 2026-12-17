@@ -3,6 +3,7 @@ package sh
 import (
 	"context"
 	"strings"
+	"time"
 
 	"godeep/drivers/broadcom/brcmfmac"
 )
@@ -18,6 +19,11 @@ type sysState struct {
 	netWhy            string // why there's nothing to set
 	addr, router, dns string
 	source            string
+
+	keys  keyboardPref
+	ptr   pointerPref
+	clock clockPref
+	now   time.Time
 }
 
 func readSys(ctx context.Context, env Env) sysState {
@@ -31,6 +37,12 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.wifi = &snap
 	}
 	s.saved, _ = loadNetworks(ctx, env)
+	s.keys, s.ptr = defKeyboard, defPointer
+	if st, err := godeepDB(ctx, env); err == nil {
+		s.keys, s.ptr = inputPrefs(ctx, st)
+		s.clock = readClock(ctx, st)
+	}
+	s.now = deskNow(env)
 	s.network = netName(env)
 	s.net, _ = netPrefFor(ctx, env, s.network)
 	if n, err := netStack(ctx, env); err != nil {

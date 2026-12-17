@@ -40,7 +40,7 @@ func trashCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		}
 		w := table(env.out())
 		for i, t := range all {
-			fmt.Fprintf(w, "%d\t%s\t%s\t%s\n", i+1, t.Trashed.In(deskZone).Format("2006-01-02 15:04"), size(t.Size), vfs.FormatPath(t.Volume, t.Path))
+			fmt.Fprintf(w, "%d\t%s\t%s\t%s\n", i+1, t.Trashed.In(deskZone()).Format("2006-01-02 15:04"), size(t.Size), vfs.FormatPath(t.Volume, t.Path))
 		}
 		return w.Flush()
 	case args[0] == "empty" && len(args) == 1:

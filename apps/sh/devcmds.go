@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -142,12 +141,8 @@ func date(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		if err := st.Put(ctx, settings.ClockConfig, "date_format", pat); err != nil {
 			return err
 		}
-		now := wallNow(env)()
-		if runtime.GOOS == "godeep" {
-			now = now.In(time.FixedZone("EST", -5*3600))
-		} else {
-			now = now.Local()
-		}
+		readClock(ctx, st)
+		now := deskNow(env)
 		layout := settings.FormatTimeLayout(pat)
 		if layout == "" {
 			layout = "Mon Jan 2 15:04:05 UTC 2006"
@@ -163,11 +158,8 @@ func date(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 		var pat string
 		if ok, err := st.Get(ctx, settings.ClockConfig, "date_format", &pat); err == nil && ok {
 			if layout := settings.FormatTimeLayout(pat); layout != "" {
-				disp := now.Local()
-				if runtime.GOOS == "godeep" {
-					disp = now.In(time.FixedZone("EST", -5*3600))
-				}
-				fmt.Fprintf(env.out(), "%s (%s)\n", disp.Format(layout), src)
+				readClock(ctx, st)
+				fmt.Fprintf(env.out(), "%s (%s)\n", now.In(deskZone()).Format(layout), src)
 				return nil
 			}
 		}

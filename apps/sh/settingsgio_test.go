@@ -5,6 +5,7 @@ import (
 	"image"
 	"strings"
 	"testing"
+	"time"
 
 	"gioui.org/io/key"
 
@@ -158,5 +159,84 @@ func TestSettingsBluetoothPane(t *testing.T) {
 	d.shot("settings-bluetooth-off")
 	if b.power.Value {
 		t.Error("the switch shows on")
+	}
+}
+
+func TestSettingsInputPanes(t *testing.T) {
+	ctx, env, _, _ := filesEnv(t)
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	s := sysState{keys: keyboardPref{Layouts: []string{"us", "german"}, Delay: 400, Rate: 30, Caps: "ctrl"}, ptr: defPointer, clock: clockPref{Zone: "Europe/Berlin", Format: "Mon 15:04"}, now: now}
+	d, a := settingsDriver(t, env, "keyboard", s)
+	d.shot("settings-keyboard")
+	d.app.(*settingsApp).pane++
+	d.frame()
+	d.shot("settings-trackpad")
+	a.pane++
+	d.frame()
+	a.edit("clock-zone", "").SetText("new")
+	d.frame()
+	d.shot("settings-clock")
+
+	// The controls store what they show.
+	setPref(a, "pointer", defPointer, func(p *pointerPref) { p.Tap = true })
+	d.frame()
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, p := inputPrefs(ctx, st); !p.Tap || !p.Natural {
+		t.Errorf("stored %+v", p)
+	}
+	setPref(a, "pointer", defPointer, func(p *pointerPref) { p.Speed = 9000 })
+	d.frame()
+	if _, p := inputPrefs(ctx, st); p.Speed != 100 || !a.bad {
+		t.Errorf("stored %+v, said %q", p, a.note)
+	}
+}
+
+func TestClockSettings(t *testing.T) {
+	ctx, env, _, _ := filesEnv(t)
+	defer deskClock.Store(nil)
+	for in, want := range map[string]string{"europe/berlin": "Europe/Berlin", "Tokyo": "Asia/Tokyo", "America/New York": "America/New_York", "Asia/Pyongyang": "Asia/Pyongyang"} {
+		if err := setClock(ctx, env, "zone", in); err != nil {
+			t.Errorf("%s: %v", in, err)
+		}
+		if got := deskClock.Load().Zone; got != want {
+			t.Errorf("%s is %s, want %s", in, got, want)
+		}
+	}
+	if err := setClock(ctx, env, "zone", "Atlantis"); err == nil {
+		t.Error("Atlantis is a time zone")
+	}
+	if err := setClock(ctx, env, "zone", "America/New_York"); err != nil {
+		t.Fatal(err)
+	}
+	for month, want := range map[time.Month]string{time.January: "12:00 EST", time.July: "13:00 EDT"} {
+		if got := time.Date(2026, month, 5, 17, 0, 0, 0, time.UTC).In(deskZone()).Format("15:04 MST"); got != want {
+			t.Errorf("%s: %s, want %s", month, got, want)
+		}
+	}
+	for _, z := range zones {
+		if _, err := time.LoadLocation(z); err != nil {
+			t.Errorf("offered zone %s: %v", z, err)
+		}
+	}
+}
+
+func TestKeyboardChange(t *testing.T) {
+	for args, want := range map[string]string{
+		"german us": "", "caps ctrl": "", "repeat 200 20": "", "repeat off": "",
+		"klingon": "no layout", "caps shift": "Caps Lock can be", "repeat fast 1": "usage", "repeat 50 20": "100 to 3000",
+	} {
+		k := defKeyboard
+		err := keyboardChange(strings.Fields(args))(&k)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("kbd %s: %v, want %q", args, err, want)
+		}
+	}
+	k := keyboardPref{Layouts: []string{"us", "german", "french"}}
+	k.next()
+	if strings.Join(k.Layouts, " ") != "german french us" {
+		t.Errorf("next gives %v", k.Layouts)
 	}
 }

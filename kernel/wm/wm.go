@@ -167,6 +167,7 @@ type Manager struct {
 	size        image.Point
 	wins        []*Window // bottom to top
 	focus       *Window
+	repeats     uint16 // the key held down in focus, which may repeat there
 	focusAtomic atomic.Pointer[Window]
 	ptr         image.Point
 	ptrOn       bool
@@ -181,6 +182,9 @@ type Manager struct {
 	// applies it. Counts are already device pixels (scalePointer).
 	motMu     sync.Mutex
 	motDX     int32
+	wheelX    int // scroll left over from whole clicks, in percent of one
+	wheelY    int
+	tune      PointerTuning
 	motDY     int32
 	pxScale   atomic.Int32 // theme scale, for Input's goroutine
 	sceneSnap *ca.RenderNode
@@ -438,18 +442,77 @@ func (m *Manager) do(ctx context.Context, f func()) error {
 // is not: the counts are summed and applied on the next frame, so a slow
 // compose loses no travel and still draws the arrow once.
 func (m *Manager) Input(e input.Event) {
-	if e.Kind == input.Motion {
+	switch e.Kind {
+	case input.Motion:
 		dx, dy := scalePointer(e.DX, e.DY, m.pointerScale())
 		m.motMu.Lock()
+		dx, dy = m.tune.move(dx, dy)
 		m.motDX += int32(dx)
 		m.motDY += int32(dy)
 		m.motMu.Unlock()
 		e.DX, e.DY = 0, 0
+	case input.Wheel:
+		m.motMu.Lock()
+		e.DX, e.DY = m.scroll(e.DX, e.DY)
+		m.motMu.Unlock()
+		if e.DX == 0 && e.DY == 0 {
+			return
+		}
 	}
 	select {
 	case m.req <- func() { m.handle(e) }:
 	default:
 	}
+}
+
+// PointerTuning is how the person wants the pointer and the wheel. The
+// zero value changes nothing.
+type PointerTuning struct {
+	Speed   int  // percent of the usual (0: 100)
+	Scroll  int  // percent of the usual (0: 100)
+	Natural bool // the content follows the fingers
+}
+
+// SetPointer changes it, from any goroutine.
+func (m *Manager) SetPointer(t PointerTuning) {
+	m.motMu.Lock()
+	defer m.motMu.Unlock()
+	if t != m.tune {
+		m.tune, m.wheelX, m.wheelY = t, 0, 0
+	}
+}
+
+// move applies the speed. A report that moved at all still moves.
+func (t PointerTuning) move(dx, dy int) (int, int) {
+	if t.Speed <= 0 || t.Speed == 100 {
+		return dx, dy
+	}
+	f := func(d int) int {
+		switch v := d * t.Speed / 100; {
+		case v == 0 && d > 0:
+			return 1
+		case v == 0 && d < 0:
+			return -1
+		default:
+			return v
+		}
+	}
+	return f(dx), f(dy)
+}
+
+// scroll applies speed and direction to wheel clicks (motMu held).
+func (m *Manager) scroll(dx, dy int32) (int32, int32) {
+	if m.tune.Natural {
+		dx, dy = -dx, -dy
+	}
+	if p := m.tune.Scroll; p > 0 && p != 100 {
+		m.wheelX += int(dx) * p
+		m.wheelY += int(dy) * p
+		dx, dy = int32(m.wheelX/100), int32(m.wheelY/100)
+		m.wheelX -= int(dx) * 100
+		m.wheelY -= int(dy) * 100
+	}
+	return dx, dy
 }
 
 // pointerScale is the theme's device pixels per point.
@@ -1180,7 +1243,12 @@ func (m *Manager) handle(e input.Event) {
 		if d := m.sw.touch(e); d != 0 {
 			m.switchWorkspace(m.ws + d)
 		}
+	case input.KeyRepeat: // of a key that went to the window
+		if m.focus != nil && m.repeats == e.Code {
+			send(m.focus, e)
+		}
 	case input.KeyDown, input.KeyUp:
+		m.repeats = 0
 		if m.modalKey(e) {
 			return
 		}
@@ -1189,6 +1257,9 @@ func (m *Manager) handle(e input.Event) {
 		}
 		if m.focus != nil {
 			send(m.focus, e)
+			if e.Kind == input.KeyDown {
+				m.repeats = e.Code
+			}
 		}
 	}
 }

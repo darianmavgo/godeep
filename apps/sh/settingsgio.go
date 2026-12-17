@@ -44,6 +44,9 @@ func init() {
 		{"wi-fi", "Wi-Fi", (*settingsApp).wifiRows},
 		{"bluetooth", "Bluetooth", nil}, // the Bluetooth window's own contents
 		{"network", "Network", (*settingsApp).networkRows},
+		{"keyboard", "Keyboard", (*settingsApp).keyboardRows},
+		{"trackpad", "Trackpad & Mouse", (*settingsApp).pointerRows},
+		{"clock", "Date & Time", (*settingsApp).clockRows},
 	}
 	builtins["prefs"] = builtin{"prefs [PANE]: the Settings window (Cmd+,): wi-fi, bluetooth, network, ...", prefsCmd}
 }

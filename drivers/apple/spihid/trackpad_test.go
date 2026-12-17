@@ -118,3 +118,41 @@ func TestWritePacket(t *testing.T) {
 		t.Fatal("message CRC")
 	}
 }
+
+func TestTapToClick(t *testing.T) {
+	a, b := contact{100, 100, 300}, contact{900, 100, 300}
+	moved := contact{900, 900, 300}
+	for _, c := range []struct {
+		name  string
+		tap   bool
+		gap   time.Duration
+		steps [][]contact
+		want  string
+	}{
+		{"one finger", true, 20 * time.Millisecond, [][]contact{{a}, {a}, {}}, "button 0 down button 0 up"},
+		{"two fingers", true, 20 * time.Millisecond, [][]contact{{a}, {a, b}, {a}, {}}, "button 1 down button 1 up"},
+		{"three fingers", true, 20 * time.Millisecond, [][]contact{{a, b, moved}, {}}, ""},
+		{"off", false, 20 * time.Millisecond, [][]contact{{a}, {a}, {}}, ""},
+		{"too long", true, 100 * time.Millisecond, [][]contact{{a}, {a}, {a}, {}}, ""},
+		{"moved", true, 20 * time.Millisecond, [][]contact{{a}, {moved}, {}}, ""},
+	} {
+		ev := &input.Broadcaster{}
+		ctx, cancel := context.WithCancel(context.Background())
+		events := ev.Subscribe(ctx)
+		tp := Trackpad{Events: ev, Tuned: func() *input.Tuning { return &input.Tuning{TapToClick: c.tap} }}
+		now := time.Now()
+		for i, s := range c.steps {
+			tp.Report(tpReport(0, s...), now.Add(time.Duration(i)*c.gap))
+		}
+		var got []string
+		for _, e := range collect(events) {
+			if strings.HasPrefix(e, "button") {
+				got = append(got, e)
+			}
+		}
+		cancel()
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: %v, want %q", c.name, got, c.want)
+		}
+	}
+}

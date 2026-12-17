@@ -91,7 +91,7 @@ func (s *trayState) sample(env Env) {
 	st := formatTray(f)
 	snap := session.snap()
 	snap.Outputs = audioOutputs(env)
-	addSessionPills(&st, snap, wallNow(env)())
+	addSessionPills(&st, snap, deskNow(env))
 	if s.icons {
 		iconLabels(&st, f)
 	}
@@ -481,7 +481,7 @@ func quietLines(s playSnap) []string {
 
 // clockLines is the clock menu: the date, a Monday-first month, and quiet.
 func clockLines(now time.Time, s playSnap) []string {
-	lines := monthCalendar(now)
+	lines := monthCalendar(now, deskSunday())
 	q := "off"
 	if s.Quiet {
 		q = "on"
@@ -490,13 +490,17 @@ func clockLines(now time.Time, s playSnap) []string {
 	return lines
 }
 
-// monthCalendar is one month, Monday first, today in brackets.
-func monthCalendar(t time.Time) []string {
+// monthCalendar is one month, today in brackets.
+func monthCalendar(t time.Time, sundayFirst bool) []string {
 	year, month, today := t.Date()
 	first := time.Date(year, month, 1, 0, 0, 0, 0, t.Location())
 	lead := (int(first.Weekday()) + 6) % 7 // Monday is 0
 	dim := time.Date(year, month+1, 0, 0, 0, 0, 0, t.Location()).Day()
 	lines := []string{t.Format("Monday 2 January 2006"), "Mo  Tu  We  Th  Fr  Sa  Su"}
+	if sundayFirst {
+		lead = int(first.Weekday())
+		lines[1] = "Su  Mo  Tu  We  Th  Fr  Sa"
+	}
 	row := make([]string, 0, 7)
 	for range lead {
 		row = append(row, "    ")

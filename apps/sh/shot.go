@@ -135,7 +135,7 @@ func (dk *desktop) takeShot(ctx context.Context, kind string) error {
 	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&buf, img); err != nil {
 		return err
 	}
-	name := "Screenshot " + now.In(deskZone).Format("2006-01-02 at 15.04.05") + ".png"
+	name := "Screenshot " + now.In(deskZone()).Format("2006-01-02 at 15.04.05") + ".png"
 	id, err := st.AddScreenshot(ctx, settings.Screenshot{Name: name, Created: now, Width: img.Rect.Dx(), Height: img.Rect.Dy(), PNG: buf.Bytes()})
 	if err != nil {
 		return err
@@ -285,7 +285,7 @@ func (a *shotApp) Frame(gtx layout.Context) {
 				s := a.all[i]
 				return rowButton(gtx, a.th, &a.rows[i], i == a.cur, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(labelLine(a.th, 13, s.Created.In(deskZone).Format("2 Jan 2006 15:04:05"), a.th.Fg)),
+						layout.Rigid(labelLine(a.th, 13, s.Created.In(deskZone()).Format("2 Jan 2006 15:04:05"), a.th.Fg)),
 						layout.Rigid(labelLine(a.th, 11, fmt.Sprintf("%d × %d, %s", s.Width, s.Height, size(s.Size)), muted(a.th))))
 				})
 			})

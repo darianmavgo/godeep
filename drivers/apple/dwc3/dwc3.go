@@ -147,7 +147,7 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 }
 
 // Service is the port's lsdev entry; it passes on what the current xHCI
-// instance offers (devices, input sources, keyboard layout).
+// instance offers (devices, input sources, keyboard tuning).
 type Service struct {
 	mu     sync.Mutex
 	label  string
@@ -156,7 +156,7 @@ type Service struct {
 	fault  string
 	cables int
 	hc     *xhci.Service
-	layout *input.Layout
+	tune   *input.Tuning
 }
 
 func (s *Service) set(f func(*Service)) { s.mu.Lock(); f(s); s.mu.Unlock() }
@@ -222,13 +222,13 @@ func (s *Service) HeadsetTest(ctx context.Context) (string, error) {
 	return "", errors.New("dwc3: no cable")
 }
 
-func (s *Service) SetLayout(l *input.Layout) {
+func (s *Service) Tune(t *input.Tuning) {
 	s.mu.Lock()
-	s.layout = l
+	s.tune = t
 	hc := s.hc
 	s.mu.Unlock()
 	if hc != nil {
-		hc.SetLayout(l)
+		hc.Tune(t)
 	}
 }
 
@@ -427,8 +427,8 @@ func run(ctx context.Context, d *dev.Device, regs func(uint64) mmio.Regs, c Conf
 				Ready: func(hc *xhci.Service) {
 					svc.set(func(s *Service) {
 						s.state, s.hc = mode, hc
-						if s.layout != nil {
-							hc.SetLayout(s.layout)
+						if s.tune != nil {
+							hc.Tune(s.tune)
 						}
 					})
 				}})

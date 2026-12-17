@@ -117,11 +117,6 @@ func (n nightPref) String() string {
 	return "night color off"
 }
 
-// deskZone is the zone the desktop's clock shows.
-var deskZone = time.FixedZone("EST", -5*3600)
-
-func deskNow(env Env) time.Time { return wallNow(env)().In(deskZone) }
-
 func init() {
 	builtins["night"] = builtin{"night [on | off | auto [FROM TO] | WARMTH]: night color, less blue light; WARMTH is 1 to 100, auto goes by the clock (22:00 07:00)", nightCmd}
 	builtins["zoom"] = builtin{"zoom [PERCENT | in | out | off]: magnify the screen around the pointer (100 to 800; Opt+Cmd+= and Opt+Cmd+-)", zoomCmd}

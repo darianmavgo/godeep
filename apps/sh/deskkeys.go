@@ -30,6 +30,8 @@ func (dk *desktop) featureKey(e input.Event, act func(kind string, arg int, flag
 		kind, arg = "zoom", 1
 	case mods == input.ModLGUI|input.ModLAlt && e.Code == 0x2d: // Opt+Cmd+-
 		kind, arg = "zoom", -1
+	case mods == input.ModLCtrl && e.Code == 0x2c && dk.layouts.Load() > 1: // Ctrl+Space
+		kind = "next_layout"
 	case mods == input.ModLGUI && e.Code == 0x36: // Cmd+,
 		kind = "settings"
 	case mods == input.ModLGUI && e.Code == 0x3e: // Cmd+F5

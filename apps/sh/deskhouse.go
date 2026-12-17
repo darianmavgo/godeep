@@ -9,6 +9,7 @@ import (
 
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
+	"godeep/kernel/input"
 	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
@@ -59,6 +60,7 @@ type housekeeper struct {
 	clicks chan toastClick
 	poke   chan struct{}
 	center atomic.Pointer[noteCenter]
+	flash  atomic.Pointer[shownNote] // a banner that isn't kept
 
 	// Below: the goroutine's own.
 	vol     vfs.Volume // where godeep.db is
@@ -74,6 +76,7 @@ type housekeeper struct {
 	low     int // the battery warning given: 20, 10, or 0
 	monitor gpu.Display
 	talk    narratorPref
+	tune    *input.Tuning
 	focus   *wm.Window
 	voice   *narrator
 }
@@ -97,6 +100,12 @@ func newHousekeeper(dk *desktop, tray *trayState) *housekeeper {
 	h.center.Store(&noteCenter{})
 	h.voice = newNarrator(dk)
 	return h
+}
+
+// banner shows a notice that isn't a notification: nothing is stored.
+func (h *housekeeper) banner(app, title string) {
+	h.flash.Store(&shownNote{settings.Notification{App: app, Title: title}, time.Now().Add(toastTime / 2)})
+	h.now()
 }
 
 // now looks at the database at once, instead of within a second.
@@ -144,6 +153,14 @@ func (h *housekeeper) look(ctx context.Context) {
 			h.started = true
 		}
 	}
+	if n := h.flash.Swap(nil); n != nil {
+		h.drop(ctx, func(o shownNote) bool { return o.ID == 0 })
+		h.up = append([]shownNote{*n}, h.up...)
+		h.showToasts(ctx)
+	}
+	if h.tune != nil { // again each time: a keyboard may be new
+		tuneInput(env, h.tune)
+	}
 	h.battery(ctx)
 	h.expire(ctx, now)
 	if w := h.night.warmthAt(deskNow(env)); w != h.warmth {
@@ -159,6 +176,11 @@ func (h *housekeeper) look(ctx context.Context) {
 func (h *housekeeper) read(ctx context.Context, st *settings.Store, now time.Time) {
 	h.night = deskPref(ctx, st, "night", defNight)
 	h.disp = deskPref(ctx, st, "displays", defDisplays)
+	readClock(ctx, st)
+	keys, ptr := inputPrefs(ctx, st)
+	h.tune = tuning(keys, ptr)
+	h.dk.layouts.Store(int32(len(keys.Layouts)))
+	h.dk.m.SetPointer(ptr.tuning())
 	if z := deskPref(ctx, st, "zoom", defZoom).Percent; z != h.zoom && h.dk.m.SetZoom(ctx, z) == nil {
 		h.zoom = z
 	}

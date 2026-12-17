@@ -201,7 +201,7 @@ func init() {
 		"goshare":   {"goshare [status | peers | scan | send PEER FILE... | pending | accept ID | trust ID | decline ID | trusted | untrust ID | inbox [PATH] | name [NAME] | tailscale-trust [on|off]]: AirDrop-style file sharing over GoOutside (LAN + Tailscale)", goshareCmd},
 		"wifi":      {"wifi [check | scan | join SSID [PASSPHRASE] | leave | on | off | forget SSID | auto | save SSID [PASSPHRASE] | export [TARGET...] | import SOURCE]: BCM4387 status, the native PCIe check, scan, WPA2-PSK join, join a saved network, save the host's networks (godeep-hosted on Linux), or import another godeep.db's", wifiCmd},
 		"pprof":     {"pprof NAME [1|2] | pprof profile [SECONDS]: runtime profile (profile, goroutine, heap, allocs, threadcreate, block, mutex) as protobuf", pprofCmd},
-		"kbd":       {"kbd [LAYOUT]: keyboard layout for every keyboard (us, uk, dvorak, colemak)", kbd},
+		"kbd":       {"kbd [LAYOUT... | repeat DELAY RATE | repeat off | caps KEY]: every keyboard's layouts, key repeat, and what Caps Lock is", kbd},
 		"dmesg":     {"dmesg [-f] [-n N] [WORD]: the kernel log, or its lines containing WORD, the first N (-f: follow it until ^C)", dmesg},
 		"host":      {"host NAME: look a name up (DNS)", hostCmd},
 		"get":       {"get http[s]://HOST/PATH: fetch a URL, print the body", getCmd},

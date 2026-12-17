@@ -57,9 +57,10 @@ func (t *translator) events(e input.Event) []event.Event {
 		pe := t.ptr(pointer.Scroll, e)
 		// DY > 0 is away from the user: the content moves down, Gio's
 		// scroll goes up (negative).
-		pe.Scroll = f32.Pt(0, -float32(e.DY)*wheelStepDp*max(1, t.scale))
+		step := wheelStepDp * max(1, t.scale)
+		pe.Scroll = f32.Pt(float32(e.DX)*step, -float32(e.DY)*step)
 		return []event.Event{pe}
-	case input.KeyDown, input.KeyUp:
+	case input.KeyDown, input.KeyUp, input.KeyRepeat:
 		t.mods = e.Mods
 		if input.IsModifier(e.Code) {
 			return nil
@@ -73,8 +74,12 @@ func (t *translator) events(e input.Event) []event.Event {
 		if ok {
 			out = append(out, key.Event{Name: name, Modifiers: modifiers(e.Mods), State: state})
 		}
-		if e.Kind == input.KeyDown {
-			if s := text(byte(e.Code), e.Mods); s != "" {
+		if e.Kind != input.KeyUp {
+			s := e.Text
+			if !e.Typed { // made by a program: a US keyboard
+				s = text(byte(e.Code), e.Mods)
+			}
+			if s != "" {
 				out = append(out, t.typed(s)...)
 			} else if ok && name == key.NameDeleteBackward {
 				if t.imeSel.Start != t.imeSel.End {

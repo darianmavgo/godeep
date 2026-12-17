@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-222 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
+226 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -68,6 +68,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
+| time zone and calendar | 2026-12-17 04:45 |  |  | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Not tested on the Mac; needs a native boot. |
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: Cmd+Delete on GODEEPDATA and put back where it was |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
@@ -358,6 +359,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | internal keyboard (SPI-HID, polled) | 2026-11-25 21:24 | n/a | 2026-11-26 | 121/121 packets CRC-ok. screens/IMG_2342.JPG |
+| tap to click | 2026-12-17 04:45 | n/a |  | One finger left, two fingers right; off by default. Host-tested. Not tested on the Mac; needs a native boot. |
 | trackpad pointer | 2026-11-25 21:24 | n/a |  | Multitouch mode on 2026-11-26; pointer not yet checked on screen. |
 
 ## `drivers/apple/spmi`
@@ -571,6 +573,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Mac function keys | 2026-12-15 05:48 |  |  | 2021 MacBook Pro row: F1/F2 brightness, F3 window list, F4 system panel, F5 says the microphone is not ported, F6 quiet, F7-F9 previous/play-pause/next, F10-F12 mute and volume. Fn held keeps F1-F12 and turns the arrows into home, end and page. On the 2026-12-15 07:48 native boot (g915da981) brightness changed the screen and F3-F12 opened menus (Windows, System Panel, Dictation, Quiet, Player, Volume); the music did not change. F6 and F7-F12 now change the player and redraw the bar (Vol %, Muted, the track, Quiet) and do not open a menu. A click on the bar pill still opens it. F3, F4 and F5 still open those panels because that is the action they have. Host tests cover the mapping and which keys open a panel (go test -race -count=50). Not confirmed on a native boot after this change. Not seen on Parallels. |
+| layouts with accents, repeat and Caps Lock settings | 2026-12-17 04:45 |  |  | German, French, Spanish, US accents, dead keys; one layout for terminals and Gio apps. Host-tested. Not tested on the Mac; needs a native boot. |
 
 ## `kernel/klog`
 
@@ -605,6 +608,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
+| pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |

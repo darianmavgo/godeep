@@ -62,7 +62,7 @@ func notifyCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 		}
 		w := table(env.out())
 		for i, n := range all {
-			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", i+1, n.Created.In(deskZone).Format("2006-01-02 15:04"), n.App, n.Title, n.Body)
+			fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", i+1, n.Created.In(deskZone()).Format("2006-01-02 15:04"), n.App, n.Title, n.Body)
 		}
 		return w.Flush()
 	}

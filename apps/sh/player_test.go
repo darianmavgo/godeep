@@ -215,8 +215,12 @@ func TestTrayMenus(t *testing.T) {
 		t.Fatalf("today not marked: %v", cal)
 	}
 	// 1 December 2026 is a Tuesday. Monday is a blank cell, then today.
-	dec := monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	dec := monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), false)
 	if !strings.HasPrefix(dec[2], "    [ 1]") {
 		t.Fatalf("1 Dec row %q", dec[2])
+	}
+	dec = monthCalendar(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), true)
+	if !strings.HasPrefix(dec[1], "Su") || !strings.HasPrefix(dec[2], "        [ 1]") {
+		t.Fatalf("Sunday first %q", dec[1:3])
 	}
 }

@@ -576,7 +576,7 @@ func (a *filesApp) look(r fileRow) {
 		return
 	}
 	if bytes.IndexByte(data, 0) >= 0 {
-		a.peekText = fmt.Sprintf("Not text: %s bytes, changed %s", size(r.size), r.mod.In(deskZone).Format("2 Jan 2006 15:04"))
+		a.peekText = fmt.Sprintf("Not text: %s bytes, changed %s", size(r.size), r.mod.In(deskZone()).Format("2 Jan 2006 15:04"))
 		return
 	}
 	a.peekText = strings.ToValidUTF8(strings.ReplaceAll(string(data), "\t", "    "), "�")
@@ -1092,7 +1092,7 @@ func (a *filesApp) row(gtx layout.Context, i int) layout.Dimensions {
 			bytes = size(r.size)
 		}
 		if !r.mod.IsZero() && r.mod.Unix() != 0 {
-			when = r.mod.In(deskZone).Format("2 Jan 2006 15:04")
+			when = r.mod.In(deskZone()).Format("2 Jan 2006 15:04")
 		}
 		return cells(gtx, name, labelLine(a.th, 12, bytes, muted(a.th)), labelLine(a.th, 12, when, muted(a.th)))
 	})

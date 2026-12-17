@@ -142,16 +142,17 @@ func settleDisplays(ctx context.Context, env Env, max time.Duration) {
 }
 
 type desktop struct {
-	env    Env
-	parent *proc.Proc
-	m      *wm.Manager
-	style  atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
-	sheet  *style.Sheet              // the style sheet the styles come from
-	assets deskAssets                // its wallpaper and terminal font, from godeep.db
-	kb     atomic.Pointer[keybind.Profile]
-	kbTok  settings.ChangeToken
-	house  *housekeeper // notifications, night color, second monitor (deskhouse.go)
-	wifi   *wifiKeeper  // the radios (radios.go)
+	env     Env
+	parent  *proc.Proc
+	m       *wm.Manager
+	style   atomic.Pointer[deskStyle] // swapped whole when the display's scale changes
+	sheet   *style.Sheet              // the style sheet the styles come from
+	assets  deskAssets                // its wallpaper and terminal font, from godeep.db
+	kb      atomic.Pointer[keybind.Profile]
+	kbTok   settings.ChangeToken
+	house   *housekeeper // notifications, night color, second monitor (deskhouse.go)
+	wifi    *wifiKeeper  // the radios (radios.go)
+	layouts atomic.Int32 // how many keyboard layouts there are to switch between
 
 	menuTitle string // the open menu's; the main loop's
 
@@ -383,6 +384,7 @@ var omarchyCheatSheet = []string{
 	"  Cmd+N / Cmd+Return      New terminal",
 	"  Cmd+D                   Gio demo app (apps are Gio)",
 	"  Cmd+,                   Settings",
+	"  Ctrl+Space              Next keyboard layout, when there are several",
 	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
 	"  Cmd+Q                   Quit / Power dialog (shut down, restart, console)",
 	"  Shift+Cmd+Q             Quit desktop immediately (to console)",
@@ -991,6 +993,14 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
 			case "narrator":
 				dk.narratorKey(ctx)
+			case "next_layout":
+				dk.parent.Go(func(ctx context.Context) {
+					k, err := changePref(ctx, dk.env, "keyboard", defKeyboard, (*keyboardPref).next)
+					if err == nil {
+						dk.house.now()
+						dk.house.banner("Keyboard", input.Layouts[k.Layouts[0]].Label)
+					}
+				})
 			case "settings":
 				quitting.Store(false)
 				overlayKind = ""

@@ -14,6 +14,9 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Second monitor: extends to the right, or mirrors | | `displays extend`, `displays mirror` | `deskhouse.go`; `kernel/wm/outputs.go`; `drivers/apple/dcp/extend.go` |
 | Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go` |
 | Wi-Fi and Bluetooth menus in the bar: pick a network or device, on and off | | `wifi`, `bt`, `netset` | `radios.go` |
+| Keyboard: layouts with accents, repeat, what Caps Lock is | Ctrl+Space: next layout, when there are several | `kbd` | `inputprefs.go`; `kernel/input/layout.go`, `tuning.go` |
+| Trackpad and mouse: speeds, natural scrolling, tap to click | | `mouse` | `inputprefs.go`; `kernel/wm` `SetPointer`; `drivers/apple/spihid/trackpad.go` |
+| Time zone, first day of the week, the bar's clock | | `timezone`, `date format` | `clock.go` |
 | Night color | | `night` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Zoom | Opt+Cmd+=, Opt+Cmd+- | `zoom` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Narrator; Ctrl silences it | Cmd+F5 | `narrator`, `speak TEXT` | `narrator.go`; `pkg/speech` |
@@ -25,6 +28,12 @@ Shift+Cmd+3 to 5 used to move a window to workspaces 3 to 5. Ctrl+Cmd+1 to 0 doe
 One goroutine, the housekeeper (`deskhouse.go`), applies the choices in `desktop.prefs`, shows notices and follows the clock, the battery and the monitor. Commands only write to the database, so a change made over ssh works too.
 
 The HDMI port mirrors the panel until the desktop takes it. `Present` on the extended monitor only copies the damage; the port's own goroutine swaps it in, so a slow monitor never holds up the panel.
+
+## Keyboard and pointer
+
+The keyboard decoder (`kernel/input`) turns keys into text in the chosen layout and puts that text in the event, so terminals and Gio apps type the same. A held key sends `KeyRepeat` events. Drivers take an `input.Tuning` (layouts, repeat, Caps Lock, tap to click) from the housekeeper, which hands it out again every second so a keyboard plugged in later has it too. Command shortcuts stay where they are on a US keyboard.
+
+Natural scrolling is on, as on a Mac (`mouse natural off`); before 2026-12-17 godeep scrolled the other way.
 
 ## Networks
 

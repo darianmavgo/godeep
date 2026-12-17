@@ -29,6 +29,7 @@ const (
 	// screen): X, Y scaled to 0..AbsMax across the device's range, so a
 	// consumer maps them onto its screen without knowing the device.
 	Absolute
+	KeyRepeat // a held key types again: Code, Mods and Text as KeyDown
 )
 
 // AbsMax is the top of an Absolute event's X and Y range.
@@ -50,6 +51,8 @@ func (k Kind) String() string {
 		return "wheel"
 	case Absolute:
 		return "absolute"
+	case KeyRepeat:
+		return "key-repeat"
 	}
 	return fmt.Sprintf("kind(%d)", k)
 }
@@ -64,14 +67,23 @@ type Event struct {
 	DX, DY int32
 	X, Y   int32
 	Time   time.Time
+
+	// Text is what a KeyDown or KeyRepeat types in the keyboard's layout ("":
+	// nothing). Typed says whoever made the event knew the layout; without
+	// it the reader goes by Code.
+	Text  string
+	Typed bool
 }
 
 func (e Event) String() string {
 	switch e.Kind {
-	case KeyDown, KeyUp:
+	case KeyDown, KeyUp, KeyRepeat:
 		s := fmt.Sprintf("%s %s (usage %#02x, mods %#02x)", e.Kind, KeyName(byte(e.Code)), e.Code, e.Mods)
 		if e.Fn {
 			s += " fn"
+		}
+		if e.Text != "" {
+			s += fmt.Sprintf(" %q", e.Text)
 		}
 		return s
 	case Motion, Wheel:

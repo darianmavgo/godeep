@@ -270,7 +270,7 @@ type Service struct {
 	sources       []input.Source
 	keys, dropped int
 	kbds          []*input.Keyboard
-	layout        *input.Layout
+	tune          *input.Tuning
 }
 
 func (s *Service) Devices() []string {
@@ -283,14 +283,14 @@ func (s *Service) Devices() []string {
 	return out
 }
 
-// SetLayout implements input.LayoutSetter for every USB keyboard, and the
+// Tune implements input.Tuner for every USB keyboard, and the
 // ones plugged in later.
-func (s *Service) SetLayout(l *input.Layout) {
+func (s *Service) Tune(t *input.Tuning) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.layout = l
+	s.tune = t
 	for _, k := range s.kbds {
-		k.SetLayout(l)
+		k.Tune(t)
 	}
 }
 
@@ -1172,8 +1172,8 @@ func (h *hc) addKeyboard(d *device, k *input.Keyboard) {
 	h.kbds = append(h.kbds, k)
 	d.kbds = append(d.kbds, k)
 	h.svc.mu.Lock()
-	if h.svc.layout != nil {
-		k.SetLayout(h.svc.layout)
+	if h.svc.tune != nil {
+		k.Tune(h.svc.tune)
 	}
 	h.svc.kbds = append(h.svc.kbds, k)
 	h.svc.mu.Unlock()
