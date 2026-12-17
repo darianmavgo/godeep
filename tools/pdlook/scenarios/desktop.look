@@ -1,8 +1,10 @@
-# The desktop tour: terminals, text, Unicode, tiling, floating, overlays,
+# The desktop tour, in Omarchy mode (tiles), then macOS mode: terminals, text, Unicode, tiling, floating, overlays,
 # workspaces. Leaves the desktop running with one terminal.
 desktop:1
 waitterms:1
 waittext:godeep$
+type:mode omarchy\n
+sleep:2s
 shot:one-terminal
 
 type:echo hello from pdlook; ls ram:\n
@@ -46,3 +48,6 @@ key:super+w
 waitterms:1
 sleep:300ms
 shot:back-to-one
+type:mode macos\n
+sleep:2s
+shot:macos-mode

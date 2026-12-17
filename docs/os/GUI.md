@@ -218,7 +218,7 @@ Pipeline:
 5. The result goes to `pkg/ca` layers and the compositor, then to DCP planes.
 
 Where it stands:
-- **Built 2026-12-07, host-tested, not yet seen on a screen:** the top bar is `kernel/wm/docs/bar.gdl`. The desktop seeds it into godeep.db and re-reads it every second, and the shell's `ui` command edits it.
+- **Built 2026-12-07, host-tested, not yet seen on a screen:** the top bar is a document, since 2026-12-17 one per desktop mode (`kernel/wm/docs/bar-*.gdl`, [Modes.md](Modes.md)). The desktop seeds it into godeep.db and re-reads it every second, and the shell's `ui` command edits it.
 - **Next:**
   - the launcher, cheat sheet, OSD and notifications as documents
   - `sql()` binds

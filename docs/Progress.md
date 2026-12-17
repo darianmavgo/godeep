@@ -4,7 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-239 capabilities of 106 drivers and subsystems: 117 confirmed native, 10 seen on Parallels.
+243 capabilities of 107 drivers and subsystems: 119 confirmed native, 10 seen on Parallels.
+
+## `apps/deskmode`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| desktop modes (macos, omarchy) | 2026-12-17 07:21 |  |  | Bar, menus, keys and window layout are one row per mode in godeep.db (desktop.modes); mode command, Settings > Desktop and menus switch live. Host tests and host-drawn pictures only; not tested on a real display: needs a native boot (TestDesktop step modes) |
 
 ## `apps/doc`
 
@@ -56,7 +62,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Ten panes with the Mac's real state; the pictures of Wi-Fi, Bluetooth and Battery were looked at. |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
-| desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
+| desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
 | git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
@@ -565,7 +571,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| JetBrains Mono built in as the default face | 2026-12-17 06:13 |  |  | Used by the bar, menus, terminals and Gio apps; Go Mono behind it; image about 5 MB larger. Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet |
+| JetBrains Mono built in as the default face | 2026-12-17 06:13 |  | 2026-12-17 06:30 | Seen in pictures from the 06:30 boot |
 | anti-aliased text, glyph cache | 2026-11-28 08:37 | 2026-11-28 08:37 | 2026-12-01 14:47 |  |
 | color emoji | 2026-11-28 08:37 | 2026-11-29 00:06 |  |  |
 | symbols the font has draw as text, not emoji badges | 2026-12-09 05:45 |  |  | ✓ in JetBrains Mono now text (was a colour badge). Badge only for emoji with a sprite or no glyph in any font. CJK still the replacement glyph: no CJK font. |
@@ -613,11 +619,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock stands left of the notch; full screen starts under it. Layout has host tests; needs a native boot on the notched panel |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures; the bar keeps its height at scale 3. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
+| floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  |  | Close, minimize and zoom at the left; live switch between tiles and floating windows. Host tests; needs a native boot |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  |  | Anti-aliased 10 px corners, card menus with a hover tint (SetMenu), table and selection colors from the style (kernel/style/look.go). Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet; a full 1080p-or-larger present costs more with corners, measure on the Mac |
+| menus hanging from the bar, searchable list | 2026-12-17 07:21 |  |  | Dropdowns for macOS mode, a centered list narrowed by typing for Omarchy mode. Pictures drawn on the host looked at; needs a native boot |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
 | second monitor on any side, rotated | 2026-12-17 04:59 |  |  | Pointer crossing and the quarter-turn copy have host tests. Not tested on a real monitor: needs a native boot with one plugged in. |
@@ -735,7 +744,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| house look for every Gio app | 2026-12-17 06:13 |  |  | The Settings window's look is the default: Settings, Bluetooth, Files, Search, Screenshots, GoTable use pkg/panel; Doc and GoFar take its colors. Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet |
+| house look for every Gio app | 2026-12-17 06:13 |  | 2026-12-17 06:30 | Settings' Wi-Fi pane and windows looked at in pictures from the 06:30 boot, and the user said it looks good |
 
 ## `pkg/prores`
 

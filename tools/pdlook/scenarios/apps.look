@@ -1,9 +1,14 @@
-# The App Menu (System Panel) and the doc editor's window.
+# The macOS mode's Apps-side menus and the doc editor's window.
 desktop:1
 waittext:godeep$
-key:super+`
+type:mode macos\n
+sleep:2s
+key:super+shift+/
 sleep:600ms
-shot:app-menu
+shot:help-menu
+key:left
+sleep:300ms
+shot:window-menu
 key:escape
 sleep:300ms
 type:doc Look test\n
