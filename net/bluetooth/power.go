@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ErrOff is what scans, pairing and connecting say while Bluetooth is off.
@@ -57,7 +58,26 @@ func (h *Host) SetPower(ctx context.Context, on bool) error {
 			err = e
 		}
 	}
-	return err
+	// Off is when they are gone, not when they were told to go.
+	gone := time.NewTimer(2 * time.Second)
+	defer gone.Stop()
+	t := time.NewTicker(20 * time.Millisecond)
+	defer t.Stop()
+	for {
+		h.mu.Lock()
+		left := len(h.conns)
+		h.mu.Unlock()
+		if left == 0 {
+			return err
+		}
+		select {
+		case <-t.C:
+		case <-gone.C:
+			return errors.Join(err, fmt.Errorf("bluetooth: %d devices didn't disconnect", left))
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 func (h *Host) isOff() bool {

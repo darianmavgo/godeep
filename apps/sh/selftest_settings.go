@@ -393,11 +393,18 @@ func (t *deskTest) microphone() error {
 		tuneMic(t.env, p)
 	}()
 	level := func(p micPref) (float64, error) {
+		// Stored, as Settings does: the desktop hands what is stored to the
+		// driver whenever anything in the database changes.
+		back, err := choose(t, "mic", defMic, func(m *micPref) { m.Level, m.Muted = p.Level, p.Muted })
+		if err != nil {
+			return 0, err
+		}
+		defer back()
 		rate, n, skip := 0, 0, 0
 		var sum, sq float64
 		ctx, cancel := context.WithTimeout(t.ctx, 8*time.Second)
 		defer cancel()
-		err := recordMic(ctx, t.env, p, func(r int) { rate = r }, func(s []float32) bool {
+		err = recordMic(ctx, t.env, p, func(r int) { rate = r }, func(s []float32) bool {
 			if skip < rate/4 { // it settles
 				skip += len(s)
 				return true
@@ -520,7 +527,10 @@ func (t *deskTest) sleep() error {
 	defer back()
 	t.wait(1500 * time.Millisecond) // the housekeeper reads it
 	nits := b.Brightness()
-	idle := func(d time.Duration) { in.at.Store(time.Now().Add(-d).UnixNano()); t.dk.house.now() }
+	if s, err := t.dk.lookState(t.ctx); err != nil || s.Dim != 0 || nits <= nitsMin {
+		return fmt.Errorf("the screen isn't on to begin with: dim %d, %d nits, %v", s.Dim, nits, err)
+	}
+	idle := func(d time.Duration) { in.set(d); t.dk.house.now() }
 	dim := func(want int) error {
 		_, err := t.until(fmt.Sprintf("screen at dim %d", want), 4*time.Second, func(s LookState) bool { return s.Dim == want })
 		return err

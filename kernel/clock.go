@@ -140,11 +140,14 @@ func (c *wallClock) setServer(server string) {
 	}
 }
 
-// ntpd syncs once the network is up, then every NTPEvery (every minute
-// until the first answer).
+// ntpd syncs once the network is up, then every NTPEvery. Until the first
+// answer it tries every few seconds for a while (Wi-Fi joins some seconds
+// into the boot, and the clock may be years off until then), then every
+// minute.
 func (c *wallClock) ntpd(ctx context.Context, server string, log io.Writer) {
 	c.seedFromRTC()
 	wait := time.Duration(0)
+	tries := 0
 	for {
 		t := time.NewTimer(wait)
 		select {
@@ -165,10 +168,12 @@ func (c *wallClock) ntpd(ctx context.Context, server string, log io.Writer) {
 		off, err := c.Sync(sctx, server)
 		cancel()
 		if err != nil {
-			if ctx.Err() == nil && wait == 0 {
-				fmt.Fprintf(log, "ntpd: %s: %v (retrying every minute)\n", server, err)
+			if tries++; ctx.Err() == nil && tries == 1 {
+				fmt.Fprintf(log, "ntpd: %s: %v (retrying)\n", server, err)
 			}
-			wait = time.Minute
+			if wait = 5 * time.Second; tries > 10 {
+				wait = time.Minute
+			}
 			continue
 		}
 		fmt.Fprintf(log, "ntpd: %s: clock corrected by %v\n", server, off.Round(time.Millisecond))

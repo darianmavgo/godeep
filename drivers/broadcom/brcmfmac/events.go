@@ -24,6 +24,7 @@ const (
 
 	EventStatusSuccess    uint32 = 0
 	EventStatusNoNetworks uint32 = 3
+	EventStatusAbort      uint32 = 4
 	EventStatusPartial    uint32 = 8
 	EventFwsupCompleted   uint32 = 6
 	EventFwsupTimeout     uint32 = 7
@@ -146,6 +147,9 @@ func (w *Device) deliverEvent(raw []byte) {
 func (w *Device) applyEvent(ev Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if ev.Type != EventEscanResult {
+		w.linkEvents++
+	}
 	switch ev.Type {
 	case EventEscanResult:
 		w.scanEvent(ev)
@@ -153,6 +157,8 @@ func (w *Device) applyEvent(ev Event) {
 	case EventSetSSID:
 		if ev.Status == EventStatusSuccess {
 			w.assocOK = true
+		} else if ev.Status == EventStatusAbort {
+			return // another command ended that join, not the network
 		} else {
 			w.joinFailed(ev)
 			w.dropLink()

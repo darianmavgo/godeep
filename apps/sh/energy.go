@@ -51,14 +51,23 @@ func (e energyPref) check() error {
 
 // lastInput is when the person last did something.
 type lastInput struct {
-	at     atomic.Int64 // unix nanoseconds
+	at     atomic.Int64 // after inputEpoch
 	asleep atomic.Bool
 	sleep  atomic.Bool // sleep was asked for
 }
 
+// inputEpoch is where lastInput counts from. Wall time won't do: the clock
+// jumps by years when the network gives godeep the time.
+var inputEpoch = time.Now()
+
+// set notes that the person did something ago.
+func (l *lastInput) set(ago time.Duration) { l.at.Store(int64(time.Since(inputEpoch) - ago)) }
+
+func (l *lastInput) time() time.Time { return inputEpoch.Add(time.Duration(l.at.Load())) }
+
 // touched is called for everything the person does.
 func (dk *desktop) touched() {
-	dk.input.at.Store(time.Now().UnixNano())
+	dk.input.set(0)
 	if dk.input.asleep.Load() {
 		dk.house.now()
 	}
@@ -192,20 +201,20 @@ func powerNow(env Env) (charger, lidClosed bool) {
 func (h *housekeeper) energy(ctx context.Context) {
 	p, in := &h.power, &h.dk.input
 	if !h.started {
-		in.at.Store(time.Now().UnixNano())
+		in.set(0)
 		return
 	}
 	env := h.dk.env
 	charger, lid := powerNow(env)
 	if p.lid && !lid { // opening it is doing something
-		in.at.Store(time.Now().UnixNano())
+		in.set(0)
 		p.asked = time.Time{}
 	}
 	p.lid = lid
 	if in.sleep.Swap(false) || sleepAsked.Swap(false) {
 		p.asked = time.Now()
 	}
-	last := time.Unix(0, in.at.Load())
+	last := in.time()
 	if !p.asked.IsZero() && last.After(p.asked.Add(sleepGrace)) {
 		p.asked = time.Time{}
 	}

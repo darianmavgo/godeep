@@ -213,6 +213,9 @@ func (dk *desktop) serveLook(ctx context.Context) {
 	}
 	defer unpublish()
 	port.Serve(ctx, func(cctx context.Context, r LookReq) ([]byte, error) {
+		if r.Op != "state" && r.Op != "png" {
+			dk.touched() // someone at another computer
+		}
 		return dk.look(ctx, cctx, r)
 	})
 }

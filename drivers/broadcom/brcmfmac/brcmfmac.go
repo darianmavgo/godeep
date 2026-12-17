@@ -52,6 +52,7 @@ type Device struct {
 	associated    bool // the firmware said link up (EventLink); linkUp is also set optimistically by Connect
 	ssid          string
 	joinSSID      string
+	linkEvents    uint64 // events about the link so far
 	joinPass      string
 	pendingRejoin bool
 	rejoins       int

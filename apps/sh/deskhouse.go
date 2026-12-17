@@ -100,6 +100,7 @@ func newHousekeeper(dk *desktop, tray *trayState) *housekeeper {
 	h := &housekeeper{dk: dk, tray: tray, clicks: make(chan toastClick, 8), poke: make(chan struct{}, 1),
 		night: defNight, disp: defDisplays, zoom: 100, talk: defNarrator}
 	h.center.Store(&noteCenter{})
+	dk.input.set(0) // the desktop starting counts as being there
 	h.voice = newNarrator(dk)
 	return h
 }

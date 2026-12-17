@@ -295,7 +295,52 @@ func (w *Device) prepareStation(ctx context.Context) error {
 // The link stays down until those events say the join finished.
 // A call from the shell or wifi auto starts the rejoin budget over.
 func (w *Device) Connect(ctx context.Context, ssid, passphrase string) error {
+	if err := w.leaveFirst(ctx); err != nil {
+		return err
+	}
 	return w.join(ctx, ssid, passphrase, true)
+}
+
+// How long the firmware may go on about a link that was left: until it says
+// nothing for leaveQuiet, at most leaveMost.
+const (
+	leaveQuiet = 200 * time.Millisecond
+	leaveMost  = time.Second
+)
+
+// leaveFirst ends the link or join there is and waits for its last events.
+// Otherwise its "link down" arrives after the new join was sent and reads
+// as that network's refusal (native boot 2026-12-17).
+func (w *Device) leaveFirst(ctx context.Context) error {
+	w.mu.Lock()
+	busy := !w.off && (w.linkUp || w.assocOK || w.joinSSID != "")
+	w.mu.Unlock()
+	if !busy {
+		return nil
+	}
+	if err := w.GiveUp(ctx); err != nil {
+		return err
+	}
+	start := time.Now()
+	last, at := uint64(0), start
+	t := time.NewTicker(10 * time.Millisecond)
+	defer t.Stop()
+	for {
+		w.mu.Lock()
+		n := w.linkEvents
+		w.mu.Unlock()
+		if n != last {
+			last, at = n, time.Now()
+		}
+		if time.Since(at) >= leaveQuiet || time.Since(start) >= leaveMost {
+			return nil
+		}
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // join sends one join. fresh is a new request. serve's retry passes

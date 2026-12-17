@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-235 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
+236 capabilities of 105 drivers and subsystems: 111 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -54,7 +54,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
-| Settings window | 2026-12-17 04:37 |  |  | Ten panes: Wi-Fi, Bluetooth, Network, Displays, Sound, Battery, Keyboard, Trackpad & Mouse, Date & Time, Accessibility. Looked at as rendered pictures on the host; not tested on the Mac: needs a native boot. |
+| Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Ten panes with the Mac's real state; the pictures of Wi-Fi, Bluetooth and Battery were looked at. |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | Pick, join, leave, connect, on and off from the bar; the keeper rejoins saved networks. Not tested on the Mac; needs a native boot. |
 | desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
@@ -65,7 +65,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |
 | notifications | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: posted, shown, kept in godeep.db; picture looked at. Clicking one isn't tested |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
-| screen off when idle, lid, battery sleep | 2026-12-17 04:59 |  |  | Light sleep: black picture, least backlight, keyboard light off, slow processors; input or the lid wakes it, no password. The panel and memory aren't powered down. Decision logic has host tests; not tested on the Mac: needs a native boot. |
+| screen off when idle, lid, battery sleep | 2026-12-17 04:59 |  |  | The first boot found the screen off from the start; fixed, and idle time no longer follows the clock's jumps. Not tested since: needs the next native boot. |
 | screenshots | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Shift+Cmd+3 whole screen and Shift+Cmd+4 region, kept as PNG in godeep.db. Window pick not tested |
 | search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
@@ -203,7 +203,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Not yet. With 45 drivers left out (godeep.only, boot 22) the fast cores still read 18 GB/s and copy 5 (Linux 46 to 49 and 32 to 36), so no driver causes it: the core kernel or the boot loader does. The efficient cores match Linux. Ruled out: SSBS, DIT, TSO, HID registers, cluster throttles, page size. |
-| power modes: low, auto, high | 2026-12-17 04:59 | n/a |  | The housekeeper picks one by charger and idle screen. Choice logic has host tests; not tested on the Mac: needs a native boot. |
+| power modes: low, auto, high | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: the same sums take 124 ms in low power and 79 ms in fast. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
 ## `drivers/apple/dart`
@@ -349,7 +349,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| battery health, time left, charge limit | 2026-12-17 04:59 | n/a |  | Same keys as Linux's macsmc-power (CHWA or CHLS for the 80% limit). Not tested against the real SMC: needs a native boot. |
+| battery health, time left, charge limit | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: health 81%, 482 cycles as under Linux; the limit set to 80% and back read back right each time. Not tested: that charging stops at 80%, needs hours on a charger. |
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
 | key reads | 2026-11-26 16:28 | n/a | 2026-12-02 22:21 | TB0T/Ts0P about 30 C, CLKM each second. |
 | power off, power button | 2026-11-26 16:28 | n/a |  | Not tested: powering off needs a person to switch the Mac on again. |
@@ -429,7 +429,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | Rejoin stops after 3 tries. Connect was zeroing the count on every retry, so one link-down rejoined forever and wrapped log.txt (console 2026-12-14). Host test TestRejoinBudgetSurvivesRetry passes (-race x50). Not booted since the fix. Earlier native join still stands: wlan0 joined with CLM, TxCap and calibration, DHCP 192.168.4.44/22 on 2026-12-05 12:37. |
-| network scan (escan) | 2026-12-17 04:37 | n/a |  | Replaces WLC_SCAN, whose records were invented. Parsing is host-tested. Not tested on the Mac; needs a native boot. |
+| joining while on another network | 2026-12-17 05:29 | n/a |  | The first boot read the old link's end as the new network's refusal. The driver now leaves first and waits for the last events; not tested since: needs the next native boot. |
+| network scan (escan) | 2026-12-17 04:37 | n/a | 2026-12-17 05:22 | TestWiFi: 15 to 20 access points on both bands in 2.4 s, every record understood, also after the radio was off and on; joins, gets its address and reaches the internet. |
 
 ## `drivers/broadcom/btbcm`
 
@@ -552,7 +553,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | 18:34 native boot: rtc (smc-rtc) reads 2026-12-09T23:35Z; ntpd 'clock corrected by 5ms' from pool.ntp.org after Wi-Fi came up (16:03 boot timed out before Wi-Fi). |
+| NTP clock (ntpd) and SMC RTC | 2026-12-09 16:00 |  | 2026-12-09 18:34 | Tries every 5 s at first: with the RTC reset, the clock showed 1976 for the first minute. The shorter retry needs the next native boot. |
 
 ## `kernel/dev`
 
@@ -612,7 +613,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
-| display scale and text size | 2026-12-17 04:59 |  |  | displays scale, displays text: terminals and Gio apps follow. Not looked at on a real display: needs a native boot. |
+| display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text looked at in its picture. Another scale isn't tested. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
@@ -645,14 +646,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | Fixed MX Master 3S reconnect & visibility: GoBoot kboot/adt.go now locates /arm-io/apcie/pci-bridge0/{wlan,bluetooth} calibration blobs (as well as /arm-io/{wlan,bluetooth} + walk fallback); ScanStream holds keeper during active LE scan so BCM4387 doesn't collide with OpLECreateConn/syncResolving; btUseStore avoids pinning to temporary memfs while NVMe mounts and always upgrades on real GODEEPDATA; bt ui preserves keeper autoconnect when bonds exist; top-bar pill displays connected device name + battery (e.g. MX Master 3S 90%); 50x -race and GOOS=godeep arm64 build pass; not yet verified on real Mac (needs next native boot) |
-| radio on/off and rename | 2026-12-17 04:37 |  |  | SetPower, Rename, and no autoconnect after the person disconnects. Not tested on the Mac; needs a native boot. |
+| radio on/off and rename | 2026-12-17 04:37 |  |  | Off now waits until devices are gone (the first boot: one was still connected). Not tested since: needs the next native boot. |
 
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
-| fixed address and DNS per network | 2026-12-17 04:37 |  |  | netset and the Network pane, kept in net.setup; DHCP asks again after a join. Not tested on the Mac; needs a native boot. |
+| fixed address and DNS per network | 2026-12-17 04:37 |  |  | Other name servers and back work on the Mac (TestWiFi). A fixed address isn't tested. |
 
 ## `net/tailscale`
 

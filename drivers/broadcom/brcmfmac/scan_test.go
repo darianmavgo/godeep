@@ -149,6 +149,11 @@ func TestJoinFailures(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	w.noteJoin("home", "secret12", true)
+	n := w.linkEvents
+	w.applyEvent(Event{Type: EventSetSSID, Status: EventStatusAbort}) // the join before this one
+	if s := w.Snapshot(); !s.Joining || s.Failed != "" || w.linkEvents != n+1 {
+		t.Fatalf("%+v", s)
+	}
 	w.applyEvent(Event{Type: EventSetSSID})
 	w.applyEvent(Event{Type: EventPSKSup, Status: EventFwsupCompleted})
 	if s := w.Snapshot(); s.Failed != "" || !s.Associated || w.Joins() != 1 {
