@@ -47,7 +47,7 @@ Idle times only count where godeep drives a backlight, so a virtual machine's wi
 
 The charge limit is kept by the SMC, as under Asahi; godeep writes it only once the person has chosen one.
 
-Not tested on the Mac yet (2026-12-17): everything in this section, the microphone's level and mute, a headset's microphone, and the monitor's side, rotation and resolution. Needs a native boot, and a monitor for the last three.
+Tested on the Mac on 2026-12-17 (TestSettings): dimming, sleep and waking, the charge limit being set, the power modes, the built-in microphones' level and mute. Not tested: waking by a real key, the lid, charging stopping at 80 %, a headset's microphone, and the monitor's side, rotation and resolution (no monitor was plugged in).
 
 ## Networks
 
@@ -57,6 +57,6 @@ Each Wi-Fi network has its own address and DNS servers in `net.setup` (`netset`,
 
 In the Bluetooth menu a click connects or disconnects. A device the person disconnected isn't connected again by itself until they connect it.
 
-Not tested on the Mac yet (2026-12-17): the scan, switching the radios, joining from the menu, DHCP after a change of network. Needs a native boot.
+Tested on the Mac on 2026-12-17 (TestWiFi, TestBluetooth): the scans, both radios off and on, joining (also over another network and after a wrong password), DHCP, a fixed address, other name servers. Not tested: clicking the menus, renaming a Bluetooth device.
 
 Tests: `go test ./apps/sh` (Files, Search and Screenshots through Gio's event router; `DESKAPPS_PNG=DIR` writes their pictures), and `selftest TestDesktop` on a real display.
