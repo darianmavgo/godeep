@@ -105,7 +105,7 @@ func dispatchKeybindAction(act func(string, int, bool), action string) bool {
 		act("halt", 0, false)
 	case "new_terminal", "new":
 		act("new", 0, false)
-	case "search", "files", "narrator", "mission":
+	case "search", "files", "narrator", "mission", "settings":
 		act(action, 0, false)
 	case "screenshot":
 		act("shot", 0, false)

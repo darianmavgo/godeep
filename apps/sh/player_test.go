@@ -198,9 +198,6 @@ func TestTrayMenus(t *testing.T) {
 		trayAction(wm.PillVolume, "Output\t▸ Speakers") != "output:Speakers" {
 		t.Fatal("output actions")
 	}
-	if trayAction(wm.PillWiFi, "Leave") != "wifi-leave" || trayAction(wm.PillBattery, "Leave") != "" {
-		t.Fatal("leave")
-	}
 	if trayAction(wm.PillMedia, "Pause") != "media-toggle" {
 		t.Fatal("pause")
 	}

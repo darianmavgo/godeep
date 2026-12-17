@@ -42,7 +42,7 @@ up to three times. Halt sends `WLC_DOWN` and frees the DMA rings.
 | MsgBuf rings | H2D control, H2D RX post, D2H control, D2H TX complete, D2H RX complete, then one TX flow ring per destination (`msgbuf.go`) | Host-tested item layouts. Not booted |
 | Ioctl / iovar | `Ioctl`, `GetVar`, `SetVar`. Completion type `0x0C`; response bytes in the posted buffer | Host-tested. The 2026-12-04 boot timed out on clmload (ioctl 263) before this layout |
 | MAC address | `cur_etheraddr` after boot | Not reached on the chip: the same boot died at CLM |
-| Scan | `WLC_SCAN`, 42-byte BSS records (`wifi.go`) | Record layout is this driver's. A firmware scan buffer has not been confirmed |
+| Scan | `escan` iovar, results as events (`scan.go`) | Layouts checked against Linux's `fwil_types.h`. Not run on the Mac yet (2026-12-17) |
 | Join, open or WPA2-PSK | Station prep, then `wpa_auth` / `auth` / `wsec` / `sup_wpa`, a 132-byte PMK, the `join` iovar, `WLC_SET_SSID` as fallback (`join.go`) | Host-tested payloads. Not tried against an access point |
 | PMK | `DerivePMK`, PBKDF2-HMAC-SHA1 | Host-tested against the IEEE 802.11i vector (`password` / `IEEE`) |
 | CLM and TxCap | Chunked `clmload` / `txcapload` / `calload`, 1400-byte pieces, begin/end flags (`clm.go`) | Header matches Linux. Not confirmed on this firmware since the ioctl port |

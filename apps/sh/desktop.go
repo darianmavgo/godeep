@@ -382,6 +382,7 @@ var omarchyCheatSheet = []string{
 	"macOS Shortcuts (preserved):",
 	"  Cmd+N / Cmd+Return      New terminal",
 	"  Cmd+D                   Gio demo app (apps are Gio)",
+	"  Cmd+,                   Settings",
 	"  Cmd+W / Opt+Cmd+W       Close window / Close all",
 	"  Cmd+Q                   Quit / Power dialog (shut down, restart, console)",
 	"  Shift+Cmd+Q             Quit desktop immediately (to console)",
@@ -990,6 +991,11 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.zoomKey(ctx, map[int]string{1: "in", -1: "out", 0: "off"}[a.arg])
 			case "narrator":
 				dk.narratorKey(ctx)
+			case "settings":
+				quitting.Store(false)
+				overlayKind = ""
+				_ = dk.clearOverlay(ctx)
+				dk.openSettings("", "")
 			case "dictation":
 				quitting.Store(false)
 				overlayKind = "dictation"
@@ -1344,7 +1350,8 @@ var menuApps = []deskApp{
 	{"Bluetooth", "Bluetooth: devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
 	{"Keybind", "Keybinding profiles: macOS, Omarchy, GoDeep (keybind)", inTerminal("keybind")},
-	{"Settings", "godeep.db: every namespace (settings)", inTerminal("settings")},
+	{"Settings", "Settings: Wi-Fi, Bluetooth, network, ... (Cmd+comma, prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},
+	{"Database", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
 	{"Player", "Music: play, pause, next, volume (player)", inTerminal("player")},
 	{"top", "Processes and memory (top)", inTerminal("top")},

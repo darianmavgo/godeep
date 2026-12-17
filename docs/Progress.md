@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-217 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
+222 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -54,6 +54,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  |  | Claude OAuth defaults to claude-haiku-4-5-20251001 (verified 200 OK while Sonnet 5/4.6 return HTTP 429 under bare OAuth), parses typed APIError with error type, and auto-falls back on HTTP 429 in aiTurn; host and 50x race tests pass; not tested on native Mac boot yet |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| Settings window | 2026-12-17 04:37 |  |  | Panes Wi-Fi, Bluetooth, Network; Cmd+comma. Rendered by host tests; the window hasn't been seen on a real display. Not tested on the Mac; needs a native boot. |
+| Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | Pick, join, leave, connect, on and off from the bar; the keeper rejoins saved networks. Not tested on the Mac; needs a native boot. |
 | desktop app menu | 2026-12-10 05:45 |  |  | The System Panel (Super+backtick, the bar's menu) lists every app from one table (menuApps): Terminal, Doc (latest document in its own Gio window), Notes, Micro, Edit, GoFar, Focus, Settings, Startup, top, lsdev, dmesg, the Gio demo, Countdown; clicks dispatch from the same table. Host test checks every entry runs a real command. Not seen on Parallels yet (no Parallels from Omarchy); scenario tools/pdlook/scenarios/apps.look is ready: make parallels SCENARIO=apps. |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -419,6 +421,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Wi-Fi join (WPA) and DHCP | 2026-11-29 22:01 | n/a | 2026-12-05 12:37 | Rejoin stops after 3 tries. Connect was zeroing the count on every retry, so one link-down rejoined forever and wrapped log.txt (console 2026-12-14). Host test TestRejoinBudgetSurvivesRetry passes (-race x50). Not booted since the fix. Earlier native join still stands: wlan0 joined with CLM, TxCap and calibration, DHCP 192.168.4.44/22 on 2026-12-05 12:37. |
+| network scan (escan) | 2026-12-17 04:37 | n/a |  | Replaces WLC_SCAN, whose records were invented. Parsing is host-tested. Not tested on the Mac; needs a native boot. |
 
 ## `drivers/broadcom/btbcm`
 
@@ -629,12 +632,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | live scan, auto-load bonds, and Gio pairing UI | 2026-12-13 12:38 |  |  | Fixed MX Master 3S reconnect & visibility: GoBoot kboot/adt.go now locates /arm-io/apcie/pci-bridge0/{wlan,bluetooth} calibration blobs (as well as /arm-io/{wlan,bluetooth} + walk fallback); ScanStream holds keeper during active LE scan so BCM4387 doesn't collide with OpLECreateConn/syncResolving; btUseStore avoids pinning to temporary memfs while NVMe mounts and always upgrades on real GODEEPDATA; bt ui preserves keeper autoconnect when bonds exist; top-bar pill displays connected device name + battery (e.g. MX Master 3S 90%); 50x -race and GOOS=godeep arm64 build pass; not yet verified on real Mac (needs next native boot) |
+| radio on/off and rename | 2026-12-17 04:37 |  |  | SetPower, Rename, and no autoconnect after the person disconnects. Not tested on the Mac; needs a native boot. |
 
 ## `net/netstack`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
+| fixed address and DNS per network | 2026-12-17 04:37 |  |  | netset and the Network pane, kept in net.setup; DHCP asks again after a join. Not tested on the Mac; needs a native boot. |
 
 ## `net/tailscale`
 

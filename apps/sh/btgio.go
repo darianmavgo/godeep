@@ -86,6 +86,10 @@ type btGioApp struct {
 	passCancel  widget.Clickable
 	passEdit    widget.Editor
 	rowBtns     map[string]*widget.Clickable
+	power       widget.Bool
+	powerBusy   bool   // switching (under mu)
+	renaming    string // the address whose new name is being typed
+	nameEdit    widget.Editor
 }
 
 func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.Theme, closeFn func()) *btGioApp {
@@ -104,6 +108,7 @@ func newBTGioApp(parentCtx context.Context, env Env, p *proc.Proc, th *material.
 	a.list.Axis = layout.Vertical
 	a.passEdit.SingleLine = true
 	a.passEdit.Submit = true
+	a.nameEdit.SingleLine, a.nameEdit.Submit = true, true
 	a.spawn(a.bootstrap)
 	return a
 }
@@ -226,10 +231,60 @@ func (a *btGioApp) refreshHost() {
 	a.notify()
 }
 
+// doPower turns Bluetooth on or off, for good (the pref radios).
+func (a *btGioApp) doPower(on bool) {
+	a.mu.Lock()
+	if a.powerBusy {
+		a.mu.Unlock()
+		return
+	}
+	a.powerBusy = true
+	a.mu.Unlock()
+	if !on {
+		a.stopScan()
+	}
+	a.spawn(func(ctx context.Context) {
+		err := setRadios(ctx, a.env, func(r *radiosPref) { r.BluetoothOff = !on })
+		a.mu.Lock()
+		a.powerBusy = false
+		a.mu.Unlock()
+		switch {
+		case err != nil:
+			a.setStatus(2, err.Error())
+		case on:
+			a.setStatus(0, "Bluetooth is on: paired devices reconnect when they're used")
+		default:
+			a.setStatus(0, "Bluetooth is off")
+		}
+		a.refreshHost()
+	})
+}
+
+// doRename gives a paired device another name.
+func (a *btGioApp) doRename(addrStr, name string) {
+	a.mu.Lock()
+	h := a.host
+	a.mu.Unlock()
+	a.renaming = ""
+	if h == nil {
+		return
+	}
+	a.spawn(func(ctx context.Context) {
+		addr, err := bluetooth.ParseAddr(addrStr)
+		if err == nil {
+			err = h.Rename(ctx, addr, name)
+		}
+		if err != nil {
+			a.setStatus(2, "Rename: "+err.Error())
+		}
+		a.refreshHost()
+	})
+}
+
 func (a *btGioApp) startScan() {
 	a.mu.Lock()
 	h := a.host
-	if h == nil {
+	if h == nil || a.snap.Off {
 		a.mu.Unlock()
 		return
 	}
@@ -724,6 +779,33 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		})
 	}
 
+	// The switch.
+	a.mu.Lock()
+	known, powerBusy := a.host != nil, a.powerBusy
+	a.mu.Unlock()
+	if known {
+		if a.power.Update(gtx) {
+			a.doPower(a.power.Value)
+		} else if !powerBusy {
+			a.power.Value = !snap.Off
+		}
+		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+			return btCard(gtx, cardBG, cardBorder, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = gtx.Constraints.Max.X
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, material.Body1(a.th, "Bluetooth").Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						s := material.Switch(a.th, &a.power, "Bluetooth")
+						s.Color.Enabled, s.Color.Disabled, s.Color.Track = accent, muted, btShiftColor(bg, 40)
+						return s.Layout(gtx)
+					}))
+			})
+		})
+		if snap.Off { // nothing else to do
+			bonds, nearby = nil, nil
+		}
+	}
+
 	// 2. Section: My Devices (Connected & Paired)
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 		title := fmt.Sprintf("MY DEVICES (%d)", len(bonds))
@@ -733,9 +815,13 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		return layout.Inset{Top: unit.Dp(4), Bottom: unit.Dp(4)}.Layout(gtx, lbl.Layout)
 	})
 	if len(bonds) == 0 {
+		none := "No paired devices yet. Put a mouse, keyboard, or peripheral in pairing mode and click Pair below."
+		if snap.Off {
+			none = "Bluetooth is off."
+		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			return btCard(gtx, cardBG, cardBorder, func(gtx layout.Context) layout.Dimensions {
-				lbl := material.Body2(a.th, "No paired devices yet. Put a mouse, keyboard, or peripheral in pairing mode and click Pair below.")
+				lbl := material.Body2(a.th, none)
 				lbl.Color = muted
 				return lbl.Layout(gtx)
 			})
@@ -758,6 +844,29 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		}
 		if forgetBtn.Clicked(gtx) && !isBusy {
 			a.doForget(bond.Addr, bond.Name)
+		}
+		renameBtn := a.btn("rename:" + addrUpper)
+		renaming := a.renaming == addrUpper
+		if renameBtn.Clicked(gtx) {
+			if renaming {
+				a.doRename(bond.Addr, a.nameEdit.Text())
+			} else {
+				a.renaming = addrUpper
+				a.nameEdit.SetText(btDisplayName(bond.Name, bond.Addr))
+				a.nameEdit.SetCaret(a.nameEdit.Len(), 0)
+				gtx.Execute(key.FocusCmd{Tag: &a.nameEdit})
+			}
+		}
+		if renaming {
+			for {
+				ev, ok := a.nameEdit.Update(gtx)
+				if !ok {
+					break
+				}
+				if _, ok := ev.(widget.SubmitEvent); ok {
+					a.doRename(bond.Addr, a.nameEdit.Text())
+				}
+			}
 		}
 		rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 			border := cardBorder
@@ -794,6 +903,9 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if renaming {
+									return material.Editor(a.th, &a.nameEdit, "Name").Layout(gtx)
+								}
 								lbl := material.Body1(a.th, name)
 								lbl.Font.Weight = font.Bold
 								lbl.Color = fg
@@ -831,6 +943,17 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 					}),
 					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						label := "Rename"
+						if renaming {
+							label = "Save"
+						}
+						btn := material.Button(a.th, renameBtn, label)
+						btn.Background, btn.Color = cardBorder, fg
+						btn.Inset = layout.Inset{Top: unit.Dp(6), Bottom: unit.Dp(6), Left: unit.Dp(10), Right: unit.Dp(10)}
+						return btn.Layout(gtx)
+					}),
+					layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						btn := material.Button(a.th, forgetBtn, "Forget")
 						btn.Background = cardBorder
 						btn.Color = errColor
@@ -842,6 +965,9 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 		})
 	}
 
+	if snap.Off {
+		scanning, hiddenUnnamed = false, 0
+	}
 	// 3. Section: Nearby Devices (Live Scan)
 	rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Top: unit.Dp(10), Bottom: unit.Dp(4)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -877,6 +1003,9 @@ func (a *btGioApp) Frame(gtx layout.Context) {
 
 	if len(nearby) == 0 {
 		msg := "Click Scan to discover nearby Bluetooth devices."
+		if snap.Off {
+			msg = "Turn Bluetooth on to look for devices."
+		}
 		if scanning {
 			msg = "Listening for nearby devices... Put your mouse or keyboard in pairing mode."
 		}

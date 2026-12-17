@@ -733,6 +733,11 @@ func btSwitch(ctx context.Context, env Env, addr string, on bool) error {
 	if !on {
 		return h.Disconnect(ctx, a)
 	}
+	for _, b := range h.Bonds() {
+		if strings.EqualFold(b.Addr, a.String()) {
+			a.Random = b.AddrType == "random"
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if err := h.Connect(ctx, a); err != nil {

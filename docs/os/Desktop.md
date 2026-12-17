@@ -12,6 +12,8 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Mission Control: every window, live | Ctrl+Up, F3 | | `kernel/wm/overview.go` |
 | Drag files and text between windows; Option copies | | | `kernel/wm/dnd.go` |
 | Second monitor: extends to the right, or mirrors | | `displays extend`, `displays mirror` | `deskhouse.go`; `kernel/wm/outputs.go`; `drivers/apple/dcp/extend.go` |
+| Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go` |
+| Wi-Fi and Bluetooth menus in the bar: pick a network or device, on and off | | `wifi`, `bt`, `netset` | `radios.go` |
 | Night color | | `night` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Zoom | Opt+Cmd+=, Opt+Cmd+- | `zoom` | `deskprefs.go`; `pkg/compositor/filter.go` |
 | Narrator; Ctrl silences it | Cmd+F5 | `narrator`, `speak TEXT` | `narrator.go`; `pkg/speech` |
@@ -23,5 +25,15 @@ Shift+Cmd+3 to 5 used to move a window to workspaces 3 to 5. Ctrl+Cmd+1 to 0 doe
 One goroutine, the housekeeper (`deskhouse.go`), applies the choices in `desktop.prefs`, shows notices and follows the clock, the battery and the monitor. Commands only write to the database, so a change made over ssh works too.
 
 The HDMI port mirrors the panel until the desktop takes it. `Present` on the extended monitor only copies the damage; the port's own goroutine swaps it in, so a slow monitor never holds up the panel.
+
+## Networks
+
+The Wi-Fi menu lists what's in range. A click joins a saved or an open network; a locked one opens Settings at its password. A network is saved once it was joined. Afterwards the keeper (`radios.go`) joins the strongest saved network whenever there is none, unless the person left it (`WiFiSnap.Left`), every 30 s and then more rarely, up to 5 min. Wi-Fi or Bluetooth turned off stays off across boots (`desktop.prefs`, key `radios`).
+
+Each Wi-Fi network has its own address and DNS servers in `net.setup` (`netset`, the Network pane). The network stack (`net/netstack/setup.go`) keeps a fixed address over any lease, and the DHCP follower (`kernel/net.go`) asks again at once when another network is joined.
+
+In the Bluetooth menu a click connects or disconnects. A device the person disconnected isn't connected again by itself until they connect it.
+
+Not tested on the Mac yet (2026-12-17): the scan, switching the radios, joining from the menu, DHCP after a change of network. Needs a native boot.
 
 Tests: `go test ./apps/sh` (Files, Search and Screenshots through Gio's event router; `DESKAPPS_PNG=DIR` writes their pictures), and `selftest TestDesktop` on a real display.

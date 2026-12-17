@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"strings"
 	"time"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	gioclip "gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"godeep/drivers/broadcom/brcmfmac"
 )
@@ -171,10 +174,49 @@ func (a *settingsApp) forget(ssid string) layout.Widget {
 	})
 }
 
+// bars draws a signal's strength as four bars.
+func (a *settingsApp) bars(rssi int8, on bool) layout.Widget {
+	n := 1
+	for _, over := range []int8{-75, -65, -55} {
+		if rssi >= over {
+			n++
+		}
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		w, gap, h := gtx.Dp(4), gtx.Dp(2), gtx.Dp(16)
+		for i := range 4 {
+			c := a.muted()
+			switch {
+			case i >= n:
+				c = btShiftColor(a.th.Bg, 40)
+			case on:
+				c = goodColor
+			}
+			x := i * (w + gap)
+			paint.FillShape(gtx.Ops, c, gioclip.Rect{Min: image.Pt(x, h-h*(i+1)/4), Max: image.Pt(x+w, h)}.Op())
+		}
+		return layout.Dimensions{Size: image.Pt(4*w+3*gap, h)}
+	}
+}
+
 func (a *settingsApp) wifiRow(n wifiNet) layout.Widget {
+	row := a.wifiLine(n)
+	if !n.Seen {
+		return row
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(a.bars(n.RSSI, n.Current)), layout.Rigid(layout.Spacer{Width: 10}.Layout), layout.Flexed(1, row))
+	}
+}
+
+func (a *settingsApp) wifiLine(n wifiNet) layout.Widget {
 	var info []string
+	if n.Current {
+		info = append(info, "connected")
+	}
 	if n.Seen {
-		info = append(info, signalBars(n.RSSI), fmt.Sprintf("%d dBm", n.RSSI))
+		info = append(info, fmt.Sprintf("%d dBm", n.RSSI))
 		if n.Band != 0 {
 			info = append(info, fmt.Sprintf("%d GHz", n.Band))
 		}
@@ -200,7 +242,7 @@ func (a *settingsApp) wifiRow(n wifiNet) layout.Widget {
 		if n.Saved {
 			ws = append(ws, a.forget(n.SSID))
 		}
-		return a.row("✓ "+title, sub, several(ws...))
+		return a.row(title, sub, several(ws...))
 	case a.wifi.joining == n.SSID:
 		return a.row(title, "Joining…", nil)
 	case a.wifi.ask == n.SSID && n.Security.Passphrase():

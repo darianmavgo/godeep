@@ -88,7 +88,7 @@ On this machine the modules are `brcmfmac`, `brcmfmac_wcc` (the WCC vendor ops f
 
 ### After the interface exists
 
-Scan, join, and keys are cfg80211 ops. They become firmware ioctls (`WLC_SCAN`, `WLC_SET_SSID`, `wsec`, `wpa_auth`, PMK). The WPA handshake for a normal PSK network runs inside the firmware; wpa_supplicant still owns the policy and the passphrase. EAPOL frames that do cross the host are ordinary Ethernet frames of type `ETH_P_PAE`, counted by `pend_8021x_cnt`.
+Scan, join, and keys are cfg80211 ops. They become firmware ioctls and iovars (`escan` for the scan, as godeep's `scan.go` does, `WLC_SET_SSID`, `wsec`, `wpa_auth`, PMK). The WPA handshake for a normal PSK network runs inside the firmware; wpa_supplicant still owns the policy and the passphrase. EAPOL frames that do cross the host are ordinary Ethernet frames of type `ETH_P_PAE`, counted by `pend_8021x_cnt`.
 
 Data frames are Ethernet. Transmit queues a msgbuf TX post on a flow ring (one ring per destination/TID, created on demand, item size 48). Receive completions arrive on the D2H RX-complete ring; the payload is in a posted RX buffer, plus `rx_dataoffset` bytes of metadata. `brcmf_netif_rx` hands the skb to the network stack. ARP and neighbour-discovery offload are iovars (`arpoe`, `ndoe`) pushed when an address is added.
 
