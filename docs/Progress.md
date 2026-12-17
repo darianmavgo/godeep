@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-234 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
+235 capabilities of 105 drivers and subsystems: 106 confirmed native, 10 seen on Parallels.
 
 ## `apps/doc`
 
@@ -69,6 +69,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | screenshots | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Shift+Cmd+3 whole screen and Shift+Cmd+4 region, kept as PNG in godeep.db. Window pick not tested |
 | search apps and files | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Cmd+Space, typing finds an app; picture looked at; 12,731 names of GODEEPDATA indexed. A file hit in the window not seen yet |
 | secrets (API keys) | 2026-12-10 07:49 |  |  | PRIVATE_DIR (default ../godeep-private) wired into make secrets / make native: loads secrets.env (newer-wins) and ai/{claude.credentials.json,grok.auth.json,antigravity.oauth_creds.json} (freshest expiry wins) into host godeep.db, GODEEPDATA godeep.db, and gitignored apps/sh/secrets/{secrets,ai_auth}.json (scrubbed by make toolchain). apps/sh seeds ai_auth.json on first use and supports Grok OIDC auth; pkg/settings grok_auth view redacts oauth. Verified: 50x -race on cmd/godev, apps/sh, pkg/settings; full make native built and installed to Mac latest slot with claude/grok/antigravity auth synced. Not tested on a live native boot yet; needs reboot into godeep and real API keys in godeep-private/secrets.env for long-lived CLI use. |
+| self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a |  | TestWiFi, TestBluetooth and TestSettings use the real radios, battery, microphones and screen on the Mac and put every choice back. Not run yet: needs a native boot. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  |  | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Not tested on the Mac; needs a native boot. |
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: Cmd+Delete on GODEEPDATA and put back where it was |

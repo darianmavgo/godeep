@@ -21,6 +21,7 @@ type State struct {
 	Overview  bool
 	Picking   bool
 	Warmth    int
+	Dim       int // percent darker; 100: the screen is off
 	Zoom      int
 	Pointer   *image.Point  // nil: pointer not drawn
 	Windows   []WindowState // bottom to top
@@ -49,7 +50,7 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 		hasTrueFS := false
 		s = State{Size: m.size, Workspace: m.ws, Tiling: m.th.Tiling, BorderW: m.th.BorderW,
 			TitleH: m.th.TitleH, Overlay: m.overlayTitle, OtherWS: m.otherWS,
-			Overview: m.over.on, Picking: m.pick.on, Warmth: m.filter.Warmth, Zoom: m.filter.Zoom}
+			Overview: m.over.on, Picking: m.pick.on, Warmth: m.filter.Warmth, Zoom: m.filter.Zoom, Dim: m.filter.Dim}
 		if m.mon != nil {
 			s.Monitor = m.mon.rect
 		}

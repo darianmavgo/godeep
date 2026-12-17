@@ -24,13 +24,18 @@ import (
 // each step it keeps the composed screen as a screenshot named "selftest
 // ..." in godeep.db, for someone to look at; the next run replaces them.
 func testDesktop(ctx context.Context, env Env) error {
+	return onDesktop(ctx, env, 110*time.Second, (*deskTest).run)
+}
+
+// onDesktop runs a desktop on the real display for f.
+func onDesktop(ctx context.Context, env Env, limit time.Duration, f func(*deskTest) error) error {
 	if env.Table == nil || env.FS == nil {
 		return skipf("no process table or volumes")
 	}
 	if _, _, err := findDisplay(env); err != nil {
 		return skipf("no display: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 110*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var note string
 	child := env.Table.Spawn(ctx, 0, proc.Spec{Name: "deskTest", Main: func(ctx context.Context, p *proc.Proc) error {
@@ -64,7 +69,7 @@ func testDesktop(ctx context.Context, env Env) error {
 			return ctx.Err()
 		}
 		t := &deskTest{ctx: ctx, env: env, dk: dk}
-		err = t.run()
+		err = f(t)
 		note = "on " + name + "; " + strings.Join(t.notes, "; ")
 		stop()
 		select {
@@ -161,7 +166,22 @@ func (t *deskTest) picture(step string) error {
 	return err
 }
 
+type deskStep struct {
+	name string
+	f    func() error
+}
+
 func (t *deskTest) run() error {
+	return t.steps("", []deskStep{
+		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
+		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
+		{"monitor", t.monitor}, {"narrator", t.narrator},
+	})
+}
+
+// steps does them all. The pictures are named "selftest GROUP..."; those of
+// the last run go first.
+func (t *deskTest) steps(group string, steps []deskStep) error {
 	var err error
 	if t.st, err = godeepDB(t.ctx, t.env); err != nil {
 		return err
@@ -171,25 +191,18 @@ func (t *deskTest) run() error {
 		return err
 	}
 	for _, s := range old {
-		if strings.HasPrefix(s.Name, "selftest ") {
+		if strings.HasPrefix(s.Name, "selftest "+group) {
 			_ = t.st.DeleteScreenshot(t.ctx, s.ID)
 		}
 	}
 	var all error
-	for _, s := range []struct {
-		name string
-		f    func() error
-	}{
-		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
-		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
-		{"monitor", t.monitor}, {"narrator", t.narrator},
-	} {
+	for _, s := range steps {
 		t0 := time.Now()
 		err := s.f()
 		if t.ctx.Err() != nil {
 			return errors.Join(all, fmt.Errorf("%s: out of time", s.name))
 		}
-		if perr := t.picture(s.name); perr != nil {
+		if perr := t.picture(group + s.name); perr != nil {
 			err = errors.Join(err, fmt.Errorf("its picture: %w", perr))
 		}
 		_ = t.key("esc") // whatever a failed step left open
