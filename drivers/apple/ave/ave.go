@@ -166,6 +166,7 @@ func ConfigFromFDT(n *fdt.Node) (Config, error) {
 type Encoder struct {
 	cfg    Config
 	regs   func(uint64) mmio.Regs
+	clean  func(addr, size uint64)
 	mbox   mmio.Regs
 	cpu    mmio.Regs
 	darts  []mmio.Regs
@@ -176,10 +177,11 @@ type Encoder struct {
 	jobs   chan *job
 
 	// The rest is run's.
-	data    []uint32 // DATA as the boot loader left it
-	started bool     // DATA is no longer that
-	powered bool     // its registers may be touched
-	link    *link    // nil: the firmware isn't running
+	data    []uint32      // DATA as the boot loader left it; nil before the first video
+	started bool          // DATA is no longer that
+	pause   time.Duration // after a step of the first start is logged, for the self test
+	powered bool          // its registers may be touched
+	link    *link         // nil: the firmware isn't running
 	session *session
 	clients uint32
 
@@ -193,8 +195,10 @@ type job struct {
 	done chan error // buffered
 }
 
-// Driver returns the driver; regs maps a register window.
-func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
+// Driver returns the driver; regs maps a register window, clean writes the
+// cached lines of memory back and drops them (the firmware's is mapped
+// write-back).
+func Driver(regs func(base uint64) mmio.Regs, clean func(addr, size uint64)) dev.Driver {
 	return dev.Driver{Compatible: Compatible, Run: func(ctx context.Context, d *dev.Device) error {
 		if err, ok := d.Config.(error); ok {
 			return err
@@ -203,19 +207,8 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		if !ok || d.DMA == nil {
 			return errors.New("ave: no configuration or DMA memory")
 		}
-		for _, p := range c.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
-				return fmt.Errorf("ave: power domain %s: %w", p.Name, err)
-			}
-		}
-		e := &Encoder{cfg: c, regs: regs, mbox: regs(c.Mbox), cpu: regs(c.Coproc), jobs: make(chan *job), logf: d.Logf,
+		e := &Encoder{cfg: c, regs: regs, clean: clean, mbox: regs(c.Mbox), cpu: regs(c.Coproc), jobs: make(chan *job), logf: d.Logf,
 			alloc: d.DMA.Translated(iovaBase)}
-		if v := e.cpu.Read32(CTRL); v != 0 {
-			return fmt.Errorf("ave: the coprocessor runs already (control %#x)", v)
-		}
-		if err := e.readFirmware(); err != nil {
-			return err
-		}
 		base, size := d.DMA.Region()
 		var err error
 		if e.tables, err = dart.Build(d.DMA, base, size&^(dart.PageSize-1), iovaBase); err != nil {
@@ -223,9 +216,6 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		}
 		if err = e.tables.MapRegions(c.Firmware[:]); err == nil {
 			err = e.tables.Map(c.PowerPage, dart.PageSize, powerAt)
-		}
-		if err == nil {
-			err = e.powerOff()
 		}
 		if err != nil {
 			e.tables.Free()
@@ -248,6 +238,36 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 		d.Ready(e)
 		return e.run(ctx)
 	}}
+}
+
+// prepare is the first video's: it checks the encoder and its firmware and
+// takes its power, so that every start begins alike. Not at boot: a mistake
+// here can reset the Mac, and then the log must be on the disk.
+func (e *Encoder) prepare() error {
+	e.step("power")
+	for _, p := range e.cfg.Power {
+		if _, err := pmgr.On(context.Background(), e.regs(p.Addr)); err != nil { // within pmgr.Timeout
+			return fmt.Errorf("ave: power domain %s: %w", p.Name, err)
+		}
+	}
+	e.step("coprocessor")
+	if v := e.cpu.Read32(CTRL); v != 0 {
+		return fmt.Errorf("ave: the coprocessor runs already (control %#x)", v)
+	}
+	e.step("firmware")
+	if err := e.readFirmware(); err != nil {
+		return err
+	}
+	e.step("power off")
+	return e.powerOff()
+}
+
+// step logs what the first start does next.
+func (e *Encoder) step(what string) {
+	if e.starts.Load() == 0 {
+		e.logf("first use: %s", what)
+		time.Sleep(e.pause)
+	}
 }
 
 // readFirmware checks that the firmware is the version these commands are
@@ -387,14 +407,21 @@ func (e *Encoder) ask(ctx context.Context, do func() error) error {
 
 // boot starts the firmware.
 func (e *Encoder) boot() error {
+	if e.data == nil {
+		if err := e.prepare(); err != nil {
+			return e.fail(err)
+		}
+	}
 	ipc, err := e.alloc.Alloc(ipcSize, pageSize)
 	if err != nil {
 		return err
 	}
 	for try := 1; ; try++ {
+		e.step("power and DARTs on")
 		if err := e.powerOn(); err != nil {
 			return e.fail(err)
 		}
+		e.step("start")
 		e.link = &link{e: e, ipc: ipc, lent: map[int]int{}, unacked: map[int]bool{}, want: map[uint16]bool{}}
 		if err = e.start(e.link); err == nil {
 			e.starts.Add(1)
@@ -432,6 +459,7 @@ func (e *Encoder) start(l *link) error {
 		for i, v := range e.data {
 			m.Write32(4*uint64(i), v)
 		}
+		e.clean(e.cfg.Firmware[1].Phys, e.cfg.Firmware[1].Size)
 	}
 	clear(l.ipc.Bytes)
 	e.mbox.Write32(SCRATCH, bootMagic)

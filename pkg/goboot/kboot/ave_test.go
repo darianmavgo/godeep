@@ -2,6 +2,7 @@ package kboot
 
 import (
 	"os"
+	"slices"
 	"testing"
 
 	"godeep/drivers/apple/ave"
@@ -57,6 +58,14 @@ func TestAVEHandoff(t *testing.T) {
 	out, err := fdt.Parse(r.DTB)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var wb []uint64
+	e := fdt.ScanEarly(r.DTB)
+	for _, x := range e.WB[:e.NWB] {
+		wb = append(wb, x.Base)
+	}
+	if !slices.Contains(wb, 0x100_00b2_8000) || !slices.Contains(wb, 0x100_01a7_4000) {
+		t.Fatalf("godeep would map only %#x write-back", wb)
 	}
 	c, err := ave.ConfigFromFDT(byCompatible(out, ave.Compatible))
 	if err != nil {

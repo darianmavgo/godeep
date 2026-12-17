@@ -129,7 +129,11 @@ func init() {
 	for _, d := range isp.Drivers(win64) {
 		dev.Register(d)
 	}
-	dev.Register(ave.Driver(window))
+	dev.Register(ave.Driver(window, func(addr, size uint64) {
+		for a := addr &^ 63; a < addr+size; a += 64 {
+			dcache_civac(a)
+		}
+	}))
 	dev.Register(prores.Driver(window))
 	dev.Register(jpeg.Driver(window))
 	dev.Register(scaler.Driver(window))

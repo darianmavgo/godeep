@@ -328,7 +328,9 @@ func checksum(phys, size uint64) (sum uint32, ok bool) {
 			ok = false
 		}
 	}()
-	return crc32.ChecksumIEEE(goboot.Phys(phys, size)), true
+	sum = crc32.ChecksumIEEE(goboot.Phys(phys, size))
+	goboot.Clean(phys, size) // leaves nothing of it in the caches
+	return sum, true
 }
 
 func initISPHandoff(bus mmio.Regs64, pl *platform, f *kboot.Facts, top *kboot.TopAllocator) {

@@ -177,7 +177,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| H.264 encoding | 2026-12-16 20:08 | n/a |  | Constant quality, key and P pictures, Baseline/Main/High, after Linux Aurora's driver. Commands are byte-identical to Linux's builder on the host; not booted yet. goboot hands over the firmware, its checksums, the DART's address filter and tunables. TestAVE compares with the streams the same encoder writes under Linux. No HEVC, B pictures or bit rates; widths are multiples of 64. |
+| H.264 encoding | 2026-12-16 20:08 | n/a |  | Constant quality, key and P pictures, Baseline/Main/High, after Linux Aurora's driver; commands byte-identical to Linux's builder on the host. Boot 2026-12-16 20:09 reset before the log was saved; the suspect is a non-cacheable read of the firmware's memory, which is mapped write-back now, and the encoder is first touched at the first video. Not confirmed. No HEVC, B pictures or bit rates; widths are multiples of 64. |
 
 ## `drivers/apple/cd321x`
 

@@ -396,6 +396,10 @@ func appendU32s(n *fdt.Node, prop string, vals ...uint32) {
 }
 
 func reserveASCSegments(root, devNode *fdt.Node, segs []Segment, remap bool, base, skip uint64) error {
+	return reserveSegments(root, devNode, "asc-firmware", segs, remap, base, skip)
+}
+
+func reserveSegments(root, devNode *fdt.Node, label string, segs []Segment, remap bool, base, skip uint64) error {
 	devPH := ensurePhandle(root, devNode)
 	for _, s := range segs {
 		if s.Phys == skip {
@@ -407,7 +411,7 @@ func reserveASCSegments(root, devNode *fdt.Node, segs []Segment, remap bool, bas
 		}
 		iova |= base
 		sz := alignUp(uint64(s.Size), page16K)
-		name := fmt.Sprintf("asc-firmware@%x", s.Phys)
+		name := fmt.Sprintf("%s@%x", label, s.Phys)
 		mn, err := getOrAddReservedMem(root, name, "apple,asc-mem", true, s.Phys, sz)
 		if err != nil {
 			return err
@@ -462,7 +466,8 @@ func setAVE(root *fdt.Node, f *Facts, note func(string, ...any)) error {
 		note("ave: %d checksums for %d firmware segments, disabled", len(f.AVE.CRC32), len(f.AVE.Segments))
 		return nil
 	}
-	if err := reserveASCSegments(root, n, f.AVE.Segments, false, 0, 0); err != nil {
+	// godeep maps what has this name write-back (kernel/fdt ScanEarly).
+	if err := reserveSegments(root, n, "ave-firmware", f.AVE.Segments, false, 0, 0); err != nil {
 		return err
 	}
 	ch := root.Find("/chosen")

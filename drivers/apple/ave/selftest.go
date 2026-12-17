@@ -52,6 +52,10 @@ const speedPictures = 120
 // 1080p.
 func (e *Encoder) SelfTest(ctx context.Context) (string, error) {
 	note, differ := "", 0
+	// The log goes to the disk every 5 s: if a step resets the Mac, it names it.
+	if err := e.ask(ctx, func() error { e.pause = 5200 * time.Millisecond; return nil }); err != nil {
+		return "", err
+	}
 	for _, t := range references {
 		name := fmt.Sprintf("%dx%d profile %d quality %d", t.in.Width, t.in.Height, t.in.Profile, t.in.Quality)
 		t0 := time.Now()
