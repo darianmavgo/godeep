@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-255 capabilities of 109 drivers and subsystems: 137 confirmed native, 10 seen on Parallels.
+255 capabilities of 109 drivers and subsystems: 138 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -280,7 +280,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| calibration setfile | 2026-12-17 17:51 |  |  | make native copies Apple's isp_*.dat from Omarchy's /lib/firmware into the image (gitignored); the driver asks the sensor (0x558 here) and loads isp_1921_01XX.dat as Asahi does: loaded natively 2026-12-17 17:47, firmware took it. Whether pictures look better is unproven: that evening's frames were dark (luma 17); TestCamera now compares with and without in one boot. |
+| calibration setfile | 2026-12-17 17:51 |  | 2026-12-17 17:51 | TestCamera, same room and boot, 1.5 s each: without luma 39, Cb 118.5 Cr 139.1 (reddish); with isp_1921_01XX.dat luma 85, Cb 121.7 Cr 133.5. The first frames of a cold start are dark (17) until exposure settles. Nobody has looked at the picture. |
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
 | camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
 | camera stream, off after use | 2026-12-17 09:21 | n/a | 2026-12-17 09:31 | TestRecord's recording step: 150 pictures in 5.0 s, at most 45 ms between two, from firmware that was booted again after TestCamera. Left: that it is off after a recording (the test stopped before that check), the calibration setfile, a person's look at the picture. |
