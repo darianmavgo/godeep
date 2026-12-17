@@ -14,6 +14,8 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Second monitor: extends to any side, or mirrors; resolution, rotation | | `displays` | `deskhouse.go`; `kernel/wm/outputs.go`; `kernel/gpu/rotate.go`; `drivers/apple/dcp/extend.go` |
 | Size of everything, text size, brightness | F1, F2: brightness | `displays scale`, `displays text` | `deskprefs.go`, `settingshw.go` |
 | Microphone: which one, level, mute, test, record | F5: its settings | `mic` | `miccmd.go`; `drivers/apple/aop/mic.go`; `drivers/usb/xhci/headsetmic.go` |
+| Camera: records the camera and the microphone | Space or R: record and stop | `camera`, `camera record [SECONDS [FILE.mp4]]` | `camera.go`; `drivers/apple/isp`, `drivers/apple/ave`; `pkg/aac`, `pkg/mp4` |
+| Player: films and music | YouTube's keys, below | `player FILE` | `player.go`, `video.go`, `filmui.go` |
 | Battery: health, time left, 80 % charge limit, low power mode | | `battery` | `energy.go`; `drivers/apple/smc/battery.go`; `drivers/apple/cpufreq` |
 | Screen off when idle or the lid closes; keeping it on | | `battery screen`, `battery lid`, `battery sleep`, `caffeinate` | `energy.go` |
 | Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go`, `settingsinput.go`, `settingshw.go` |
@@ -32,6 +34,18 @@ Shift+Cmd+3 to 5 used to move a window to workspaces 3 to 5. Ctrl+Cmd+1 to 0 doe
 One goroutine, the housekeeper (`deskhouse.go`), applies the choices in `desktop.prefs`, shows notices and follows the clock, the battery and the monitor. Commands only write to the database, so a change made over ssh works too.
 
 The HDMI port mirrors the panel until the desktop takes it. `Present` on the extended monitor only copies the damage; the port's own goroutine swaps it in, so a slow monitor never holds up the panel.
+
+## Films
+
+Where there was a choice, it is YouTube's.
+
+- **The file**: MP4 with the index in front and no edit lists, H.264 High with a key picture every half second, BT.709, AAC-LC at 48 kHz, mono, 128 kbit/s. They go to `/Volumes/GODEEPDATA/Movies`. The encoder has constant quality only, so the bit rate follows the picture (YouTube asks for 8 Mbit/s at 1080p30).
+- **Recording**: 3, 2, 1, then it records. The preview is a mirror, the film isn't. A recording is at most 10 minutes: it is in memory until it is written. Without a working microphone it is kept without sound, and says so.
+- **Sound and picture**: pictures carry the sensor's time, evened out; the sound's blocks tell the time by the one that came the least late. An AAC decoder is one frame behind, so the sound starts one frame in, and a film begins with 21 ms of silence.
+- **The camera is off when nobody uses it**: a second after the last picture its firmware is suspended and its power cut; the next user boots it again.
+- **Player**: the controls come with the pointer and go after 3 seconds. A click plays or pauses, a double click is full screen, the bar can be dragged. At its end a film stays, to be played again. Keys: Space or K play, J and L 10 s, Left and Right 5 s, Up and Down volume, M mute, F full screen, 0 to 9 tenths, Home, End, Shift+N and Shift+P next and previous, Esc leaves full screen or closes, Q closes.
+
+`TestRecord` (`selftest_record.go`) does all of it on the Mac with a tone from the speakers, and keeps numbers only, no picture.
 
 ## Keyboard and pointer
 

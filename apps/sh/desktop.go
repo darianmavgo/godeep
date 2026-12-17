@@ -658,6 +658,11 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		return win, nil
 	})
 	defer session.setWindows(nil)
+	session.setScreen(func() float32 { return float32(dk.style.Load().scale) }, func(ctx context.Context, w gpu.Surface) {
+		if win, ok := w.(*wm.Window); ok {
+			_ = dk.m.ToggleFullscreen(ctx, win, 2)
+		}
+	})
 	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)
@@ -1197,6 +1202,7 @@ var menuApps = []deskApp{
 	{"Settings", "Wi-Fi, Bluetooth, network, ... (prefs)", func(ctx context.Context, dk *desktop) { dk.openSettings("", "") }},
 	{"Database", "godeep.db: every namespace (settings)", inTerminal("settings")},
 	{"Startup", "What starts after the boot (startup)", inTerminal("startup")},
+	{"Camera", "Record the camera and the microphone (camera)", func(ctx context.Context, dk *desktop) { dk.openCamera(ctx) }},
 	{"Player", "Music: play, pause, next, volume (player)", inTerminal("player")},
 	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},

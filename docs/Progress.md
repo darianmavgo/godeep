@@ -4,13 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-243 capabilities of 107 drivers and subsystems: 119 confirmed native, 10 seen on Parallels.
+248 capabilities of 107 drivers and subsystems: 122 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| desktop modes (macos, omarchy) | 2026-12-17 07:21 |  |  | Bar, menus, keys and window layout are one row per mode in godeep.db (desktop.modes); mode command, Settings > Desktop and menus switch live. Host tests and host-drawn pictures only; not tested on a real display: needs a native boot (TestDesktop step modes) |
+| desktop modes (macos, omarchy) | 2026-12-17 07:21 |  | 2026-12-17 07:27 | TestDesktop switched modes live on the 07:27 boot; pictures looked at. Left: a person using them |
 
 ## `apps/doc`
 
@@ -62,6 +62,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Ten panes with the Mac's real state; the pictures of Wi-Fi, Bluetooth and Battery were looked at. |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
+| YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen in a real window; needs a native boot |
+| camera: record video and sound | 2026-12-17 09:21 |  |  | Countdown, mirrored preview, H.264 and AAC into an MP4, then the player. Timing logic host-tested; not tested against the real camera, encoder and microphone; needs a native boot (TestRecord) |
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
@@ -276,6 +278,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | camera (ISP) boot | 2026-11-29 22:52 | n/a | 2026-12-16 09:20 | Native boot of 2026-12-16 09:20 (c105838e): isp0 ready, firmware booted, 7 IPC channels. The missing DAPF setup in GoBoot was the cause of the stage 1 hang. |
 | camera (ISP) capture | 2026-12-15 15:40 | n/a | 2026-12-16 10:31 | Boot 18 (2026-12-16 10:31), TestCamera: two different 1920x1080 NV12 frames from the FaceTime camera, luma mean 110, deviation 29. No calibration setfile in the image yet (colours and lens shading uncorrected); nobody has looked at a picture: hw demo camera shows one. |
+| camera stream, off after use | 2026-12-17 09:21 | n/a |  | Stream gives every picture with its time; suspended and powered off a second after use, booted again for the next user. Not tested against the real ISP; needs a native boot (TestRecord) |
 
 ## `drivers/apple/jpeg`
 
@@ -619,14 +622,14 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock stands left of the notch; full screen starts under it. Layout has host tests; needs a native boot on the notched panel |
+| bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  |  | Omarchy's clock left of the notch seen in the 07:27 boot's pictures; full screen below the notch not seen natively |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures; the bar keeps its height at scale 3. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |
 | extended desktop on a second monitor | 2026-12-16 20:45 |  |  | A workspace per screen. Logic tests only. Not tested on a real display yet; needs TestDesktop on the Mac |
-| floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  |  | Close, minimize and zoom at the left; live switch between tiles and floating windows. Host tests; needs a native boot |
+| floating windows: title buttons, resize by edges, halves | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Title buttons and the live switch to tiling seen in pictures of the 07:27 boot. Left: resizing by edges and halves by hand |
 | house look: rounded windows, menus and notices as cards | 2026-12-17 06:13 |  |  | Anti-aliased 10 px corners, card menus with a hover tint (SetMenu), table and selection colors from the style (kernel/style/look.go). Host tests and pictures drawn by the host only; not seen on Parallels or a native boot yet; a full 1080p-or-larger present costs more with corners, measure on the Mac |
-| menus hanging from the bar, searchable list | 2026-12-17 07:21 |  |  | Dropdowns for macOS mode, a centered list narrowed by typing for Omarchy mode. Pictures drawn on the host looked at; needs a native boot |
+| menus hanging from the bar, searchable list | 2026-12-17 07:21 |  | 2026-12-17 07:27 | Window menu and Omarchy's Go list in pictures from the 07:27 boot. Left: a person's clicks |
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
 | second monitor on any side, rotated | 2026-12-17 04:59 |  |  | Pointer crossing and the quarter-turn copy have host tests. Not tested on a real monitor: needs a native boot with one plugged in. |
@@ -677,6 +680,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
+| AAC-LC encoder | 2026-12-17 09:21 |  |  | Mono, long blocks, 1.5 ms a frame. ffmpeg decodes it at 34.9 dB; left: short blocks, stereo, a recording from the real microphone |
 
 ## `pkg/banquetframe`
 
@@ -738,6 +742,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| MP4 writer, fast start | 2026-12-17 09:21 |  |  | ffprobe and ffmpeg read a file of it with H.264 High and AAC. Not written on the Mac yet |
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
 
 ## `pkg/panel`

@@ -61,7 +61,7 @@ func TestSoundFrom(t *testing.T) {
 }
 
 func TestMovieKey(t *testing.T) {
-	for code, want := range map[uint16]string{0x2c: "toggle", 0x29: "stop", 0x50: "back", 0x4f: "forward", 0x04: ""} {
+	for code, want := range map[uint16]string{0x2c: "toggle", 0x14: "stop", 0x29: "escape", 0x50: "by:-5s", 0x4f: "by:5s", 0x0e: "toggle", 0x0d: "back", 0x27: "tenth:0", 0x04: ""} {
 		if op := movieKey(input.Event{Kind: input.KeyDown, Code: code}); op != want {
 			t.Errorf("%#x: %q", code, op)
 		}

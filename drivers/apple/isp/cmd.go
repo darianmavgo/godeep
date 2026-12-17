@@ -12,7 +12,10 @@ const (
 	opSetPMU         = 0x0011
 	opPMP            = 0x001c
 	opFlicker        = 0x0024
+	opSuspend        = 0x0021
 	opChStart        = 0x0100
+	opChStop         = 0x0101
+	opChBufferReturn = 0x0104
 	opChConfigSelect = 0x0107
 	opChRecycleMode  = 0x010e
 	opChRecycleStart = 0x010f
@@ -54,6 +57,12 @@ func opcode(code uint32) uint64 { return uint64(code) << 32 }
 func put64(b []byte, off int, v uint64) { binary.LittleEndian.PutUint64(b[off:], v) }
 func put32(b []byte, off int, v uint32) { binary.LittleEndian.PutUint32(b[off:], v) }
 func put16(b []byte, off int, v uint16) { binary.LittleEndian.PutUint16(b[off:], v) }
+
+func cmdOp(op uint32) []byte {
+	b := make([]byte, 8)
+	put64(b, 0, opcode(op))
+	return b
+}
 
 func cmdOpU32(op uint32, v uint32, n int) []byte {
 	b := make([]byte, n)

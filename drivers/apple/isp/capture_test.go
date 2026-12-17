@@ -138,22 +138,22 @@ func TestNoteReturnCopiesFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	copy(buf.Bytes[:6], []byte{235, 235, 235, 235, 128, 128})
-	b := &booter{frames: []frameSlot{{buf: buf, w: 2, h: 2, stride: 2, ySize: 4, submitted: true}}}
+	b := &booter{want: true, frames: []frameSlot{{buf: buf, w: 2, h: 2, stride: 2, ySize: 4, submitted: true}}}
 	b.noteReturn(uint64(uint32(buf.Bus)), true)
-	if !b.haveFrame || b.frames[0].submitted {
-		t.Fatalf("have %v submitted %v", b.haveFrame, b.frames[0].submitted)
+	if len(b.ready) != 1 || b.frames[0].submitted {
+		t.Fatalf("have %d submitted %v", len(b.ready), b.frames[0].submitted)
 	}
 	buf.Bytes[0] = 0
-	pix, err := NV12ToXRGB(b.latest)
+	pix, err := NV12ToXRGB(b.ready[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pix[0] != 255 || pix[1] != 255 || pix[2] != 255 || pix[3] != 0xff {
 		t.Fatalf("copied frame became %v", pix[:4])
 	}
-	b.haveFrame = false
+	b.ready = nil
 	b.noteReturn(buf.Bus+8, true)
-	if b.haveFrame {
+	if len(b.ready) != 0 {
 		t.Fatal("unrelated IOVA copied a frame")
 	}
 }

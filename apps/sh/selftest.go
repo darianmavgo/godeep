@@ -94,6 +94,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestHDMI", "mac", deviceTest("godeep,dcpext-hdmi")},
 		{"TestHDMISound", "mac", testHDMISound},
 		{"TestCamera", "mac", deviceTest("apple,t6000-isp")},
+		{"TestRecord", "mac", testRecord},
 		{"TestUSBHeadset", "mac", testUSBHeadset},
 		{"TestUSBLink", "mac", testUSBLink},
 		{"TestAGX", "mac", testAGX},

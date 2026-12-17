@@ -84,9 +84,12 @@ type movie struct {
 	note  string     // why there is no sound though the file has some
 
 	pos  atomic.Int64 // where play goes on, in ns
-	move atomic.Int64 // what the user wants added to it
+	want atomic.Int64 // where the user wants to be, plus 1; 0: nowhere else
 	view *movieView
 	run  func(func(context.Context)) bool // starts a goroutine of the process
+
+	scale float32 // the screen's pixels a point
+	full  func(ctx context.Context)
 
 	stats movieStats
 }
@@ -449,6 +452,59 @@ func (m *movie) play(ctx context.Context, env Env, speakers func(ctx context.Con
 	return err
 }
 
+// settle goes where the user wants to be.
+func (m *movie) settle() {
+	if v := m.want.Swap(0); v > 0 {
+		m.pos.Store(min(max(v-1, 0), int64(m.index.Duration)))
+	}
+}
+
+// seek asks for a place.
+func (m *movie) seek(to time.Duration) {
+	m.want.Store(int64(min(max(to, 0), m.index.Duration)) + 1)
+}
+
+// now is where the film is, as far as the user knows.
+func (m *movie) now() time.Duration {
+	if v := m.want.Load(); v > 0 {
+		return time.Duration(v - 1)
+	}
+	if m.view != nil {
+		return time.Duration(m.view.at.Load())
+	}
+	return time.Duration(m.pos.Load())
+}
+
+// still shows the picture at m.pos, for a film that is paused.
+func (m *movie) still(ctx context.Context, env Env) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	from := time.Duration(m.pos.Load())
+	if n := len(m.video.Samples); n > 0 { // at the end: the last picture
+		from = min(from, m.video.Samples[n-1].Show)
+	}
+	frames, decoded := make(chan *yuv.Image, 1), make(chan error, 1)
+	if !m.run(func(context.Context) {
+		err := m.decode(ctx, env, from-time.Second/60, frames)
+		close(frames)
+		decoded <- err
+	}) {
+		return errors.New("the player is stopping")
+	}
+	im := <-frames
+	var err error
+	if im != nil {
+		_, err = m.view.show(ctx, im)
+	}
+	cancel()
+	for range frames {
+	}
+	if e := <-decoded; im == nil && err == nil {
+		err = e
+	}
+	return err
+}
+
 // decode sends the pictures from a time on.
 func (m *movie) decode(ctx context.Context, env Env, from time.Duration, frames chan<- *yuv.Image) error {
 	d, prepare, err := m.decoder(env, func(im *yuv.Image) error {
@@ -553,7 +609,10 @@ type movieView struct {
 	rotation int
 	title    string
 	length   time.Duration
-	press    func(op string) // what the user wants: toggle, stop, back, forward, ...
+	press    func(op string)           // what the user wants: toggle, stop, back, forward, ...
+	full     func(ctx context.Context) // makes the window full screen, or not again; nil: it can't
+	states   chan filmState            // what the controls show from now on
+	at       atomic.Int64              // the time of the picture shown
 	cancel   context.CancelFunc
 	frames   chan *yuv.Image
 	drawn    chan time.Duration
@@ -563,6 +622,7 @@ type movieView struct {
 	table   yuv.Table
 	last    *yuv.Image
 	area    image.Rectangle // last's, in the surface
+	ui      filmControls
 	second  int
 	convert time.Duration // all pictures'
 }
@@ -581,8 +641,10 @@ type movieWindow interface {
 // the surface's.
 func (m *movie) openView(ctx context.Context, cancel context.CancelFunc, s gpu.Surface, press func(string)) error {
 	v := &movieView{surface: s, rotation: m.video.Rotation, title: path.Base(m.name), length: m.index.Duration, press: press,
-		cancel: cancel, frames: make(chan *yuv.Image), drawn: make(chan time.Duration), gone: make(chan struct{}), second: -1}
+		cancel: cancel, states: make(chan filmState, 1), frames: make(chan *yuv.Image), drawn: make(chan time.Duration), gone: make(chan struct{}), second: -1}
 	v.window, _ = s.(movieWindow)
+	v.ui.length, v.ui.volume, v.ui.scale, v.full = m.index.Duration, 100, m.scale, m.full
+	v.ui.window = v.window != nil && m.full != nil
 	if !m.run(func(context.Context) { defer close(v.gone); v.loop(ctx) }) {
 		cancel()
 		return errors.New("the player is stopping")
@@ -620,13 +682,21 @@ func (v *movieView) loop(ctx context.Context) {
 	if v.window != nil {
 		events, closing, sizes = v.window.Events(), v.window.CloseRequests(), v.window.Resizes()
 	}
+	// Frames bring the controls along; while there are none a clock does
+	// for what moves.
+	tick := time.NewTicker(time.Second / 60)
+	defer tick.Stop()
+	fresh, up := time.Time{}, false
 	for {
+		changed := false
 		select {
 		case <-ctx.Done():
 			return
 		case im := <-v.frames:
 			t0 := time.Now()
-			v.last = im
+			fresh, v.last = t0, im
+			v.at.Store(int64(im.At))
+			v.ui.pos = im.At
 			v.draw(ctx)
 			v.clock(ctx)
 			select {
@@ -634,6 +704,10 @@ func (v *movieView) loop(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			}
+		case st := <-v.states:
+			st.full, st.window, st.pos, st.length = v.ui.full, v.ui.window, v.ui.pos, v.ui.length
+			v.ui.set(st, time.Now())
+			changed = true
 		case p := <-sizes:
 			if v.window.Resize(ctx, p.X, p.Y) == nil {
 				v.area = image.Rectangle{}
@@ -642,20 +716,65 @@ func (v *movieView) loop(ctx context.Context) {
 		case <-closing:
 			v.press("stop")
 		case e := <-events:
-			if op := movieKey(e); op != "" {
+			switch op := v.ui.event(e, time.Now()); op {
+			case "":
+			case "escape":
+				if !v.ui.full {
+					v.press("stop")
+					break
+				}
+				v.toggleFull(ctx)
+			case "full":
+				v.toggleFull(ctx)
+			default:
 				v.press(op)
 			}
+			changed = e.Kind == input.Absolute || e.Kind == input.Button
+		case now := <-tick.C:
+			changed = v.ui.lively(now) || v.ui.visible(now) != up
 		}
+		// A film that plays draws them with its next picture.
+		if now := time.Now(); changed && now.Sub(fresh) > 100*time.Millisecond {
+			v.draw(ctx)
+		}
+		up = v.ui.visible(time.Now())
 	}
 }
 
-// movieKey is what a key does in a film's window.
+func (v *movieView) toggleFull(ctx context.Context) {
+	if v.ui.window {
+		v.full(ctx)
+		v.ui.full = !v.ui.full
+	}
+}
+
+// tell gives the view's controls a new state; only the latest counts.
+func (v *movieView) tell(s filmState) {
+	select {
+	case <-v.states:
+	default:
+	}
+	select {
+	case v.states <- s:
+	default:
+	}
+}
+
+// movieKey is what a key does in a film's window: YouTube's keys, and q to
+// close it.
 func movieKey(e input.Event) string {
-	if e.Kind != input.KeyDown || e.Mods&^(input.ModLShift|input.ModRShift) != 0 {
+	if e.Kind != input.KeyDown && e.Kind != input.KeyRepeat || e.Mods&^(input.ModLShift|input.ModRShift) != 0 {
 		return ""
 	}
-	return map[string]string{"space": "toggle", "q": "stop", "esc": "stop", "left": "back", "right": "forward",
-		"n": "next", "p": "prev", "up": "volup", "down": "voldown", "m": "mute"}[input.KeyName(byte(e.Code))]
+	name := input.KeyName(byte(e.Code))
+	if e.Mods != 0 {
+		return map[string]string{"n": "next", "p": "prev"}[name]
+	}
+	if len(name) == 1 && name[0] >= '0' && name[0] <= '9' {
+		return "tenth:" + name
+	}
+	return map[string]string{"space": "toggle", "k": "toggle", "j": "back", "l": "forward", "left": "by:-5s", "right": "by:5s",
+		"up": "vol:+5", "down": "vol:-5", "m": "mute", "f": "full", "home": "tenth:0", "end": "tenth:10", "q": "stop", "esc": "escape"}[name]
 }
 
 // clock puts the time in the window's title, once a second.
@@ -703,6 +822,9 @@ func (v *movieView) draw(ctx context.Context) {
 		})
 		v.convert += time.Since(t0)
 	}
+	// Over the picture, so its next one takes them away.
+	v.ui.area = area
+	v.ui.draw(v.surface, time.Now())
 	v.surface.Present(ctx, damage)
 }
 

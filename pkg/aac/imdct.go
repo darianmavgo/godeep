@@ -98,3 +98,23 @@ func windows(n int, alpha float64) (w [2][]float64) {
 	}
 	return w
 }
+
+// forward is the MDCT of 2m windowed samples to m coefficients, scaled so
+// that inverse, windowed and overlapped, gives the samples back.
+func (t *transform) forward(in, out []float64) {
+	m := t.m
+	// Fold to m samples, whose DCT-IV it is.
+	d := t.dct
+	for n := 0; n < m/2; n++ {
+		d[n] = -in[m+m/2-1-n] - in[m+m/2+n]
+		d[m/2+n] = in[n] - in[m-1-n]
+	}
+	for n := range t.t {
+		t.t[n] = complex(d[2*n], d[m-1-2*n]) * t.before[n]
+	}
+	t.fft(t.t)
+	for k, v := range t.t {
+		c := v * t.after[k] * 2
+		out[2*k], out[m-1-2*k] = real(c), -imag(c)
+	}
+}

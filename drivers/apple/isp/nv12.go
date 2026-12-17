@@ -1,6 +1,9 @@
 package isp
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // Frame is one NV12 picture the ISP returned. NV12 is the Y plane
 // (StrideY bytes per row) followed by the interleaved UV plane
@@ -10,7 +13,12 @@ type Frame struct {
 	Width, Height     int
 	StrideY, StrideUV int
 	NV12              []byte
+	At                time.Time // when the sensor saw it
 }
+
+// latency is how long a frame takes from the sensor to its buffer, as the
+// firmware reports it (34.4 ms at 30 frames a second, 2026-12-17 boot).
+const latency = 34 * time.Millisecond
 
 // NV12ToXRGB converts a limited-range BT.601 NV12 frame to packed
 // XRGB8888 (B, G, R, 0xff), the order gpu.Surface uses.

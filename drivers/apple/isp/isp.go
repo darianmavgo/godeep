@@ -7,9 +7,12 @@
 // handshake of magic numbers in eight "gpio" scratch registers, and the
 // firmware then talks over shared-memory IPC channels it describes in a
 // table. After that boot it starts the command processor (print enable,
-// PMU base, DSID, PMP, start) and, when a caller asks, one NV12 preview
+// PMU base, DSID, PMP, start) and, when a caller asks, streams NV12 frames
 // (the Asahi capture sequence). A frame is copied out of the DMA buffer
-// the firmware rendered; nothing here invents pixels. Calibration setfiles
+// the firmware rendered; nothing here invents pixels. Shortly after the last
+// caller is done the firmware is shut down and the block loses its power, so
+// the camera and its light are off; the next caller boots it again, as Asahi
+// does for every capture. Calibration setfiles
 // are not in the image, so capture continues without them, as Asahi does
 // when the file is missing.
 //
@@ -217,15 +220,27 @@ type Channel struct {
 }
 
 // Camera is the published ISP service: the booted firmware's channels,
-// and Grab, which asks that firmware for one real NV12 frame.
+// and Stream, which passes on what the sensor sees.
 type Camera struct {
 	mu       sync.Mutex
 	chans    []Channel
-	dartRegs mmio.Regs
+	dartRegs mmio.Regs // nil while the block has no power
 	status   string
-	reqs     chan grabReq
+	busy     bool
+	reqs     chan *client
 	done     chan struct{}
 }
+
+// client is one Stream call, as the owner goroutine sees it.
+type client struct {
+	ctx    context.Context
+	frames chan Frame
+	ended  chan error // buffered
+	missed int
+}
+
+// ErrBusy is Stream while another program has the camera.
+var ErrBusy = errors.New("isp: another program is using the camera")
 
 // Channels returns the IPC channels the firmware set up.
 func (c *Camera) Channels() []Channel {
@@ -247,29 +262,57 @@ func (c *Camera) Status() string {
 	return c.status
 }
 
-// Grab asks the ISP for one rendered NV12 frame. It returns when a frame
-// is copied out, when ctx is cancelled, or when the firmware reports an
-// error. It does not invent a picture.
-func (c *Camera) Grab(ctx context.Context) (Frame, error) {
+// Stream turns the camera on and passes its frames to f, about 30 a second
+// (down to 15 in the dark), until f returns false (nil), ctx ends or the
+// camera fails. Frames are f's to keep. An f that falls behind misses some.
+func (c *Camera) Stream(ctx context.Context, f func(Frame) bool) error {
 	if c == nil || c.reqs == nil {
-		return Frame{}, errors.New("isp: camera is not running")
+		return errors.New("isp: camera is not running")
 	}
-	reply := make(chan grabResult, 1)
+	c.mu.Lock()
+	if c.busy {
+		c.mu.Unlock()
+		return ErrBusy
+	}
+	c.busy = true
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.busy = false
+		c.mu.Unlock()
+	}()
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cl := &client{ctx: sctx, frames: make(chan Frame, 3), ended: make(chan error, 1)}
 	select {
 	case <-ctx.Done():
-		return Frame{}, ctx.Err()
+		return ctx.Err()
 	case <-c.done:
-		return Frame{}, errors.New("isp: camera stopped")
-	case c.reqs <- grabReq{ctx: ctx, reply: reply}:
+		return errors.New("isp: camera stopped")
+	case c.reqs <- cl:
 	}
-	select {
-	case <-ctx.Done():
-		return Frame{}, ctx.Err()
-	case <-c.done:
-		return Frame{}, errors.New("isp: camera stopped")
-	case r := <-reply:
-		return r.frame, r.err
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-c.done:
+			return errors.New("isp: camera stopped")
+		case err := <-cl.ended:
+			return err
+		case fr := <-cl.frames:
+			if !f(fr) {
+				return nil
+			}
+		}
 	}
+}
+
+// Grab returns one frame. It does not invent a picture. The exposure has
+// not settled if the camera was off.
+func (c *Camera) Grab(ctx context.Context) (Frame, error) {
+	var out Frame
+	err := c.Stream(ctx, func(fr Frame) bool { out = fr; return false })
+	return out, err
 }
 
 // Devices reports the ISP for lsdev.
@@ -280,6 +323,8 @@ func (c *Camera) Devices() []string {
 	}
 	out := []string{fmt.Sprintf("Apple FaceTime HD camera: %s; %d IPC channels (%s)",
 		c.Status(), len(names), strings.Join(names, " "))}
+	c.mu.Lock() // the power stays while we read
+	defer c.mu.Unlock()
 	if c.dartRegs != nil {
 		if f := dart.Fault(c.dartRegs); f != "" {
 			out = append(out, "DART fault: "+f)
@@ -305,14 +350,6 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if d.DMA == nil {
 			return errors.New("isp: no DMA memory from the board")
 		}
-		// Asahi: "Needs to be power cycled for IOMMU to behave correctly". It is
-		// also the only thing that stops a core an earlier start left hung.
-		powerOff(ctx, c.Cycle, regs, d.Logf)
-		for _, p := range c.Power {
-			if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
-				return fmt.Errorf("isp: power domain %s: %w", p.Name, err)
-			}
-		}
 		base, size := d.DMA.Region()
 		iova := (c.HeapTop + dart.PageSize - 1) &^ (dart.PageSize - 1)
 		size &^= dart.PageSize - 1
@@ -327,36 +364,82 @@ func driverFor(compat string, regs func(base uint64) mmio.Regs64) dev.Driver {
 		if err := dt.MapRegions(c.Fixed); err != nil { // the firmware's code and heap, where iBoot put them
 			return fmt.Errorf("isp: %w", err)
 		}
-		var dartRegs []mmio.Regs
-		for _, x := range c.DARTs {
-			r := regs(x.Base)
-			if err := dart.Attach(r, x.Stream, dt); err != nil {
-				return fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
+		cam := &Camera{status: "firmware booted, capture idle", reqs: make(chan *client), done: make(chan struct{})}
+		defer close(cam.done)
+
+		// start powers the block and boots its firmware; stop undoes it, also
+		// when ctx is already cancelled: the ISP must be off before its page
+		// tables and buffers go.
+		boots := 0
+		stop := func(b *booter) {
+			cam.mu.Lock()
+			cam.dartRegs = nil
+			cam.mu.Unlock()
+			b.coproc.Write32(COPROC_CONTROL, 0)
+			powerOff(context.WithoutCancel(ctx), c.Cycle, regs, d.Logf)
+			b.free()
+		}
+		start := func() (*booter, error) {
+			// Asahi: "Needs to be power cycled for IOMMU to behave correctly". It is
+			// also the only thing that stops a core an earlier start left hung.
+			powerOff(ctx, c.Cycle, regs, d.Logf)
+			for _, p := range c.Power {
+				if _, err := pmgr.On(ctx, regs(p.Addr)); err != nil {
+					return nil, fmt.Errorf("isp: power domain %s: %w", p.Name, err)
+				}
 			}
-			dartRegs = append(dartRegs, r)
+			b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, cam: cam}
+			b.quiet = boots > 0 // the firmware says hundreds of lines each time
+			boots++
+			if c.Mbox2 != 0 {
+				b.mbox2 = regs(c.Mbox2)
+			}
+			for _, x := range c.DARTs {
+				r := regs(x.Base)
+				if err := dart.Attach(r, x.Stream, dt); err != nil {
+					stop(b)
+					return nil, fmt.Errorf("isp: dart %#x attach: %w", x.Base, err)
+				}
+				b.darts = append(b.darts, r)
+			}
+			if err := b.boot(ctx); err != nil {
+				stop(b)
+				return nil, err
+			}
+			cam.mu.Lock()
+			cam.chans = append([]Channel(nil), b.pub...)
+			if len(b.darts) > 0 {
+				cam.dartRegs = b.darts[0]
+			}
+			cam.mu.Unlock()
+			return b, nil
 		}
-		// Runs before dt.Free, also when ctx is already cancelled: the ISP must
-		// be off before its page tables and buffers go.
-		defer func() { powerOff(context.WithoutCancel(ctx), c.Cycle, regs, d.Logf) }()
-		var one mmio.Regs
-		if len(dartRegs) > 0 {
-			one = dartRegs[0]
-		}
-		var mbox2 mmio.Regs
-		if c.Mbox2 != 0 {
-			mbox2 = regs(c.Mbox2)
-		}
-		b := &booter{c: c, coproc: regs(c.Coproc), mbox: regs(c.Mbox), mbox2: mbox2, gpio: regs(c.GPIO), alloc: d.DMA.Translated(iova), logf: d.Logf, darts: dartRegs}
-		if err := b.boot(ctx); err != nil {
-			b.coproc.Write32(COPROC_CONTROL, 0) // stop the core again
+
+		b, err := start()
+		if err != nil {
 			return err
 		}
-		defer b.coproc.Write32(COPROC_CONTROL, 0)
-		cam := &Camera{chans: append([]Channel(nil), b.pub...), dartRegs: one, status: "firmware booted, capture idle", reqs: make(chan grabReq), done: make(chan struct{})}
-		b.cam = cam
 		d.Ready(cam)
-		defer close(cam.done)
-		return b.serve(ctx)
+		var cl *client
+		for {
+			err := b.serve(ctx, cl)
+			if err != nil {
+				d.Logf("%v", err)
+			}
+			stop(b)
+			cam.setStatus("off")
+			for b = nil; b == nil; {
+				select {
+				case <-ctx.Done():
+					return nil
+				case cl = <-cam.reqs:
+				}
+				if b, err = start(); err != nil {
+					cam.setStatus(err.Error())
+					cl.ended <- err
+				}
+			}
+		}
 	}}
 }
 
@@ -371,27 +454,49 @@ func powerOff(ctx context.Context, doms []pmgr.Domain, regs func(uint64) mmio.Re
 }
 
 type booter struct {
-	c                    Config
-	coproc               mmio.Regs64
-	mbox, mbox2, gpio    mmio.Regs
-	alloc                *dma.Allocator
-	ipc, data, extra     *dma.Buffer
-	cmd                  cmdArea
-	darts                []mmio.Regs
-	logf                 func(string, ...any)
-	nchans               int
-	cam                  *Camera
-	pub                  []Channel
-	byName               map[string]*ipcChan
-	surfs                []smSurf
-	bt                   *dma.Buffer
-	btMiss               uint64
-	preset               Preset
-	meta                 []metaSlot
-	frames               []frameSlot
-	latest               Frame
-	haveFrame, streaming bool
-	cpStarted            bool
+	c                 Config
+	coproc            mmio.Regs64
+	mbox, mbox2, gpio mmio.Regs
+	alloc             *dma.Allocator
+	ipc, data, extra  *dma.Buffer
+	cmd               cmdArea
+	darts             []mmio.Regs
+	logf              func(string, ...any)
+	nchans            int
+	cam               *Camera
+	pub               []Channel
+	byName            map[string]*ipcChan
+	surfs             []smSurf
+	bt                *dma.Buffer
+	btMiss            uint64
+	preset            Preset
+	meta              []metaSlot
+	frames            []frameSlot
+	ready             []Frame // rendered, for the client
+	want              bool    // there is a client to copy frames for
+	streaming         bool
+	cpStarted         bool
+	quiet             bool // leave the firmware's chatter out of the log
+}
+
+// free gives the memory back. The block must be off.
+func (b *booter) free() {
+	for _, p := range []**dma.Buffer{&b.ipc, &b.data, &b.extra} {
+		if *p != nil {
+			(*p).Free()
+			*p = nil
+		}
+	}
+	for _, s := range b.surfs {
+		s.buf.Free()
+	}
+	for _, m := range b.meta {
+		m.buf.Free()
+	}
+	for _, f := range b.frames {
+		f.buf.Free()
+	}
+	b.surfs, b.meta, b.frames, b.bt = nil, nil, nil, nil
 }
 
 func (b *booter) log(format string, args ...any) {

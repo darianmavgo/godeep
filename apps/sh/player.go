@@ -33,7 +33,8 @@ type deck struct {
 	index   int
 	playing bool
 	paused  bool
-	volume  int // 0..100
+	ended   bool // a film played to its end and stays to be played again
+	volume  int  // 0..100
 	muted   bool
 	quiet   bool // Do Not Disturb. It does not change the music.
 	ode     bool // playing Ode to Joy, files is empty
@@ -97,6 +98,23 @@ func (d *deck) Do(op string) {
 		d.muted = !d.muted
 	case "quiet":
 		d.quiet = !d.quiet
+	default: // vol:+5, vol:-5, vol:=70
+		v, ok := strings.CutPrefix(op, "vol:")
+		if !ok {
+			return
+		}
+		set := strings.HasPrefix(v, "=")
+		n, err := strconv.Atoi(strings.TrimPrefix(v, "="))
+		if err != nil {
+			return
+		}
+		if !set {
+			n += d.volume
+		}
+		d.volume = min(max(n, 0), 100)
+		if d.volume > 0 { // as a slider does
+			d.muted = false
+		}
 	}
 }
 
@@ -106,7 +124,7 @@ func (d *deck) Load(files []string) {
 	d.index = 0
 	d.ode = false
 	d.note = ""
-	d.paused = false
+	d.paused, d.ended = false, false
 	d.playing = len(d.files) > 0
 }
 
@@ -195,6 +213,16 @@ type livePlayer struct {
 	film     *movie                           // the video loaded
 	// window opens a window of the desktop, while there is one.
 	window func(ctx context.Context, title string, w, h int) (gpu.Surface, error)
+	scale  func() float32                           // of the desktop
+	full   func(ctx context.Context, w gpu.Surface) // full screen, or not again
+}
+
+// setScreen tells the player how large the desktop draws and how to make a
+// window full screen.
+func (pl *livePlayer) setScreen(scale func() float32, full func(ctx context.Context, w gpu.Surface)) {
+	pl.mu.Lock()
+	pl.scale, pl.full = scale, full
+	pl.mu.Unlock()
 }
 
 // setWindows tells the player how to open windows (nil: the desktop is
@@ -205,11 +233,19 @@ func (pl *livePlayer) setWindows(open func(ctx context.Context, title string, w,
 	pl.mu.Unlock()
 }
 
-// seek moves a film by d.
-func (pl *livePlayer) seek(d time.Duration) playSnap {
+// seek takes a film to the time that to makes of the one it is at. From its
+// end it goes on playing.
+func (pl *livePlayer) seek(to func(time.Duration) time.Duration) playSnap {
 	pl.mu.Lock()
 	if pl.film != nil {
-		pl.film.move.Add(int64(d))
+		at := pl.film.now()
+		if pl.deck.ended {
+			at = pl.film.index.Duration
+		}
+		pl.film.seek(to(at))
+		if pl.deck.ended {
+			pl.deck.ended, pl.deck.paused = false, false
+		}
 		if pl.cancel != nil && pl.reason == "" {
 			pl.reason = "seek"
 			pl.cancel()
@@ -217,7 +253,20 @@ func (pl *livePlayer) seek(d time.Duration) playSnap {
 	}
 	s := pl.deck.snap()
 	pl.mu.Unlock()
+	pl.tell()
+	pl.poke()
 	return s
+}
+
+// tell shows the deck's state in the film's window.
+func (pl *livePlayer) tell() {
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.film == nil || pl.film.view == nil {
+		return
+	}
+	d := &pl.deck
+	pl.film.view.tell(filmState{paused: d.paused, ended: d.ended, volume: d.volume, muted: d.muted, more: d.index+1 < len(d.files)})
 }
 
 func (pl *livePlayer) syncGain() {
@@ -251,7 +300,16 @@ func (pl *livePlayer) bind(p *proc.Proc, env Env) {
 	pl.wake = make(chan struct{}, 1)
 	pl.changed = make(chan struct{}, 1)
 	pl.mu.Unlock()
-	if !p.Go(func(ctx context.Context) { pl.loop(ctx) }) {
+	if !p.Go(func(ctx context.Context) {
+		defer func() { // the next process, or desktop, may bind it
+			pl.mu.Lock()
+			pl.bound, pl.cancel = false, nil
+			pl.deck.playing, pl.deck.paused, pl.deck.ended = false, false, false
+			pl.mu.Unlock()
+			pl.notify()
+		}()
+		pl.loop(ctx)
+	}) {
 		pl.mu.Lock()
 		pl.bound = false
 		pl.mu.Unlock()
@@ -292,7 +350,7 @@ func (pl *livePlayer) notify() {
 func (pl *livePlayer) waitIdle(ctx context.Context) error {
 	pl.mu.Lock()
 	ch := pl.changed
-	playing := pl.deck.playing
+	playing := pl.deck.playing && !pl.deck.ended
 	note := pl.deck.note
 	pl.mu.Unlock()
 	for playing {
@@ -305,7 +363,7 @@ func (pl *livePlayer) waitIdle(ctx context.Context) error {
 		case <-ch:
 		}
 		pl.mu.Lock()
-		playing = pl.deck.playing
+		playing = pl.deck.playing && !pl.deck.ended
 		note = pl.deck.note
 		pl.mu.Unlock()
 	}
@@ -334,9 +392,17 @@ func (pl *livePlayer) setOutput(name string) playSnap {
 func (pl *livePlayer) apply(op string) playSnap {
 	switch op {
 	case "back":
-		return pl.seek(-10 * time.Second)
+		op = "by:-10s"
 	case "forward":
-		return pl.seek(10 * time.Second)
+		op = "by:10s"
+	}
+	if by, ok := strings.CutPrefix(op, "by:"); ok {
+		d, _ := time.ParseDuration(by)
+		return pl.seek(func(at time.Duration) time.Duration { return at + d })
+	}
+	if to, ok := strings.CutPrefix(op, "to:"); ok {
+		ns, _ := strconv.ParseInt(to, 10, 64)
+		return pl.seek(func(time.Duration) time.Duration { return time.Duration(ns) })
 	}
 	pl.mu.Lock()
 	abandon := false
@@ -361,6 +427,9 @@ func (pl *livePlayer) apply(op string) playSnap {
 		}
 	}
 	pl.deck.Do(op)
+	if !pl.deck.paused {
+		pl.deck.ended = false
+	}
 	if op == "play" && !pl.deck.playing && !pl.deck.ode && len(pl.deck.files) == 0 {
 		pl.deck.UseOde()
 	}
@@ -370,6 +439,7 @@ func (pl *livePlayer) apply(op string) playSnap {
 	pl.syncGain()
 	s := pl.deck.snap()
 	pl.mu.Unlock()
+	pl.tell()
 	pl.poke()
 	return s
 }
@@ -429,6 +499,13 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				cur.Close()
 				cur = nil
 			}
+			if cur != nil && cur.film != nil && cur.film.want.Load() > 0 {
+				cur.film.settle()
+				if err := cur.film.still(ctx, env); err != nil && ctx.Err() == nil && env.Log != nil {
+					fmt.Fprintf(recorder{env.Log}, "player: %v\n", err)
+				}
+				continue
+			}
 			select {
 			case <-ctx.Done():
 				return
@@ -463,6 +540,7 @@ func (pl *livePlayer) loop(ctx context.Context) {
 			}
 			cur = c
 			pl.setFilm(c.film)
+			pl.tell()
 		}
 		playCtx, cancel := context.WithCancel(ctx)
 		pl.mu.Lock()
@@ -498,6 +576,20 @@ func (pl *livePlayer) loop(ctx context.Context) {
 				cur = nil
 			}
 			continue
+		}
+		// The last film stays in its window, to be played again.
+		if err == nil && cur.film != nil && cur.film.view != nil && cur.film.view.window != nil {
+			pl.mu.Lock()
+			stays := pl.gen == gen && pl.deck.index+1 >= len(pl.deck.files)
+			if stays {
+				pl.deck.paused, pl.deck.ended = true, true
+			}
+			pl.mu.Unlock()
+			if stays {
+				pl.tell()
+				pl.notify()
+				continue
+			}
 		}
 		if cur != nil {
 			cur.Close()
@@ -558,6 +650,11 @@ func (pl *livePlayer) openFilm(ctx context.Context, env Env, m *movie) error {
 	pl.mu.Lock()
 	m.run = pl.run
 	open := pl.window
+	m.scale = 1
+	if open != nil && pl.scale != nil {
+		m.scale = pl.scale()
+	}
+	full := pl.full
 	pl.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	size := (&yuv.Image{Width: m.video.Width, Height: m.video.Height}).Size(m.video.Rotation)
@@ -565,6 +662,9 @@ func (pl *livePlayer) openFilm(ctx context.Context, env Env, m *movie) error {
 	if err != nil {
 		cancel()
 		return err
+	}
+	if open != nil && full != nil {
+		m.full = func(ctx context.Context) { full(ctx, s) }
 	}
 	return m.openView(ctx, cancel, s, func(op string) { pl.apply(op) })
 }
@@ -636,9 +736,7 @@ func playClip(ctx context.Context, env Env, pl *livePlayer, c *mediaClip) error 
 	if c.film == nil {
 		return playSamples(ctx, env, pl, c.next)
 	}
-	pl.mu.Lock()
-	c.film.pos.Store(max(0, min(c.film.pos.Load()+c.film.move.Swap(0), int64(c.film.index.Duration))))
-	pl.mu.Unlock()
+	c.film.settle()
 	var speakers func(context.Context, func() (float64, float64, bool)) error
 	if hasSpeakers(env) {
 		speakers = func(ctx context.Context, next func() (float64, float64, bool)) error {
@@ -776,6 +874,7 @@ func playerVol(env Env, args []string) error {
 	session.syncGain()
 	s := session.deck.snap()
 	session.mu.Unlock()
+	session.tell()
 	writePlayer(env, s)
 	return nil
 }

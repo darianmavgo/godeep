@@ -2,6 +2,7 @@ package isp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -17,21 +18,13 @@ import (
 const (
 	cmdTimeout   = 3 * time.Second
 	frameTimeout = 5 * time.Second
+	linger       = time.Second // the camera stays on after its last client
+	captureSlots = 8
 
 	mboxIRQStatus = 0x00
 	mbox2Doorbell = 0x00
 	mbox2Ack      = 0x0c
 )
-
-type grabReq struct {
-	ctx   context.Context
-	reply chan grabResult
-}
-
-type grabResult struct {
-	frame Frame
-	err   error
-}
 
 type ipcChan struct {
 	Channel
@@ -87,75 +80,132 @@ func (b *booter) bind(chans []Channel) error {
 	return nil
 }
 
-func (b *booter) serve(ctx context.Context) error {
+// serve owns the running firmware: it answers its requests and passes frames
+// to the client, cl (nil: none yet) or the next ones. It returns when a
+// capture is over, and the block can be turned off.
+func (b *booter) serve(ctx context.Context, cl *client) error {
 	if b.mbox2 != nil {
 		b.mbox.Write32(MBOX_IRQ_ENABLE, 0xf)
 	}
 	tick := time.NewTicker(2 * time.Millisecond)
 	defer tick.Stop()
+	var last time.Time // a frame came, or the last client went
+	end := func(err error) {
+		if cl != nil {
+			if cl.missed > 0 {
+				b.log("the program missed %d frames", cl.missed)
+			}
+			cl.ended <- err
+		}
+		cl, b.want, last = nil, false, time.Now()
+	}
 	for {
+		if cl != nil && !b.want {
+			b.want, b.ready, last = true, nil, time.Now()
+			if !b.streaming {
+				if err := b.start(cl.ctx); err != nil {
+					b.cam.setStatus(err.Error())
+					end(err)
+					return err
+				}
+				last = time.Now()
+			}
+		}
+		var gone <-chan struct{}
+		reqs := b.cam.reqs
+		if cl != nil {
+			gone, reqs = cl.ctx.Done(), nil
+		}
 		select {
 		case <-ctx.Done():
-			return nil
+			end(ctx.Err())
+			return b.stop()
+		case cl = <-reqs:
+		case <-gone:
+			end(nil)
 		case <-tick.C:
 			b.serviceReports()
-		case req := <-b.cam.reqs:
-			fr, err := b.grab(req.ctx)
-			select {
-			case req.reply <- grabResult{frame: fr, err: err}:
-			case <-ctx.Done():
-				return nil
+			if !b.streaming {
+				continue
+			}
+			for _, fr := range b.ready {
+				if cl == nil { // rendered just before it went
+					break
+				}
+				last = time.Now()
+				select {
+				case cl.frames <- fr:
+				default:
+					cl.missed++
+				}
+			}
+			b.ready = nil
+			if err := b.submit(ctx); err != nil {
+				end(err)
+				return errors.Join(err, b.stop())
+			}
+			switch quiet := time.Since(last); {
+			case cl != nil && quiet > frameTimeout:
+				err := fmt.Errorf("isp: no rendered frame within %s", frameTimeout)
+				end(err)
+				return errors.Join(err, b.stop())
+			case cl == nil && quiet > linger:
+				return b.stop()
 			}
 		}
 	}
 }
 
-func (b *booter) grab(ctx context.Context) (Frame, error) {
+// start configures the sensor and the pipeline and starts the capture.
+func (b *booter) start(ctx context.Context) error {
 	if err := b.ensureCP(ctx); err != nil {
-		b.setStatus(err.Error())
-		return Frame{}, err
+		return err
 	}
-	if !b.streaming {
-		if err := b.configure(ctx); err != nil {
-			b.setStatus(err.Error())
-			return Frame{}, err
-		}
-		if err := b.allocCapture(); err != nil {
-			b.setStatus(err.Error())
-			return Frame{}, err
-		}
-		if err := b.submit(ctx); err != nil {
-			b.setStatus(err.Error())
-			return Frame{}, err
-		}
-		if _, err := b.command(ctx, "ch-start", cmdOpChan(opChStart, 0, 0xc), false); err != nil {
-			b.setStatus(err.Error())
-			return Frame{}, err
-		}
-		b.streaming = true
-		b.setStatus(fmt.Sprintf("capturing %dx%d", b.preset.OutW, b.preset.OutH))
+	if err := b.configure(ctx); err != nil {
+		return err
 	}
-	b.haveFrame = false
-	deadline := time.Now().Add(frameTimeout)
-	for !b.haveFrame {
-		b.serviceReports()
-		if b.haveFrame {
-			break
-		}
-		if time.Now().After(deadline) {
-			err := fmt.Errorf("isp: no rendered frame within %s", frameTimeout)
-			b.setStatus(err.Error())
-			return Frame{}, err
-		}
-		if err := sleep(ctx, 2*time.Millisecond); err != nil {
-			return Frame{}, err
-		}
+	if err := b.allocCapture(); err != nil {
+		return err
 	}
-	fr := b.latest
 	if err := b.submit(ctx); err != nil {
-		b.log("resubmit: %v", err)
+		return err
 	}
-	return fr, nil
+	if _, err := b.command(ctx, "ch-start", cmdOpChan(opChStart, 0, 0xc), false); err != nil {
+		return err
+	}
+	b.streaming = true
+	b.cam.setStatus(fmt.Sprintf("on, %dx%d", b.preset.OutW, b.preset.OutH))
+	return nil
+}
+
+// stop ends the capture and suspends the firmware (apple_isp_stop_capture,
+// isp_stop_command_processor). Whatever fails here, taking the block's power
+// comes next.
+func (b *booter) stop() error {
+	if !b.streaming {
+		return nil
+	}
+	b.streaming = false
+	ctx := context.Background() // each step has its time limit
+	var errs []error
+	for _, s := range []struct {
+		name string
+		in   []byte
+	}{
+		{"ch-stop", cmdOpChan(opChStop, 0, 0xc)},
+		{"buffer-return", cmdOpChan(opChBufferReturn, 0, 0xc)},
+	} {
+		if _, err := b.command(ctx, s.name, s.in, false); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	b.gpio.Write32(GPIO_0, magicGo)
+	if _, err := b.command(ctx, "suspend", cmdOp(opSuspend), false); err != nil {
+		errs = append(errs, err)
+	} else if err := wait(ctx, b.gpio, GPIO_0, magicReady, "suspend"); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
 }
 
 func (b *booter) ensureCP(ctx context.Context) error {
@@ -193,7 +243,7 @@ func (b *booter) ensureCP(ctx context.Context) error {
 		return err
 	}
 	b.cpStarted = true
-	b.setStatus("command processor started, capture idle")
+	b.cam.setStatus("command processor started, capture idle")
 	b.log("command processor started (%s)", hw.Name)
 	return nil
 }
@@ -261,7 +311,7 @@ func (b *booter) allocCapture() error {
 		stride := (w + 63) &^ 63
 		ySize := stride * h
 		uv := stride * h / 2
-		for i := 0; i < 4; i++ {
+		for i := 0; i < captureSlots; i++ {
 			buf, err := b.alloc.Alloc(ySize+uv, dart.PageSize)
 			if err != nil {
 				return fmt.Errorf("frame buffer: %w", err)
@@ -558,7 +608,7 @@ func (b *booter) noteReturn(iova uint64, rendered bool) {
 			continue
 		}
 		f.submitted = false
-		if !rendered {
+		if !rendered || !b.want {
 			return
 		}
 		need := f.ySize + f.stride*f.h/2
@@ -567,9 +617,7 @@ func (b *booter) noteReturn(iova uint64, rendered bool) {
 		}
 		pix := make([]byte, need)
 		copy(pix, f.buf.Bytes[:need])
-		b.latest = Frame{Width: f.w, Height: f.h, StrideY: f.stride, StrideUV: f.stride, NV12: pix}
-		b.haveFrame = true
-		b.setStatus(fmt.Sprintf("frame %dx%d NV12", f.w, f.h))
+		b.ready = append(b.ready, Frame{Width: f.w, Height: f.h, StrideY: f.stride, StrideUV: f.stride, NV12: pix, At: time.Now().Add(-latency)})
 		return
 	}
 }
@@ -584,7 +632,7 @@ func (b *booter) logTerminal(m Msg) {
 		return
 	}
 	text := strings.TrimRight(string(raw[:n]), "\x00\r\n")
-	if text != "" {
+	if text != "" && !b.quiet {
 		b.log("fw: %s", text)
 	}
 }
@@ -619,11 +667,11 @@ func (b *booter) lookup(iova uint64, n int) ([]byte, error) {
 	return nil, fmt.Errorf("bus %#x+%#x is not in an ISP surface", iova, n)
 }
 
-func (b *booter) setStatus(s string) {
-	if b.cam == nil {
+func (c *Camera) setStatus(s string) {
+	if c == nil {
 		return
 	}
-	b.cam.mu.Lock()
-	b.cam.status = s
-	b.cam.mu.Unlock()
+	c.mu.Lock()
+	c.status = s
+	c.mu.Unlock()
 }
