@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-257 capabilities of 109 drivers and subsystems: 140 confirmed native, 10 seen on Parallels.
+257 capabilities of 109 drivers and subsystems: 141 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -382,7 +382,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | internal keyboard (SPI-HID, polled) | 2026-11-25 21:24 | n/a | 2026-11-26 | 121/121 packets CRC-ok. screens/IMG_2342.JPG |
 | tap to click | 2026-12-17 04:45 | n/a |  | One finger left, two fingers right; off by default. Host-tested. Not tested on the Mac; needs a native boot. |
-| trackpad pointer | 2026-11-25 21:24 | n/a |  | Multitouch mode on 2026-11-26; pointer not yet checked on screen. |
+| trackpad pointer | 2026-11-25 21:24 | n/a | 2026-12-17 20:23 | The user reports (2026-12-17) the trackpad has worked natively for a while; date is the latest boot they used it on. Tap to click is a separate row, still unconfirmed. |
 
 ## `drivers/apple/spmi`
 
