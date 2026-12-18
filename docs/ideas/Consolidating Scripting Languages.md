@@ -9,3 +9,5 @@ Std in and Std out are cells in a grid. Keep it simple and row == line of text. 
 
 Right now power user mode will be default: 
 The expected / familiar files like config.yaml will be auto saved and the super file config.yaml.sqlite will get saved along with it visibly.
+
+Confirm that mksqlite denormalizes trees like we expect.  JSON trees, YAML trees.
