@@ -242,7 +242,8 @@ func displaysCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 	}
 	if m, name := findMonitor(env); m != nil {
 		if g := m.Monitor(); g != nil {
-			fmt.Fprintf(env.out(), "%s: %dx%d\n", name, g.Size().X, g.Size().Y)
+			shows := map[string]string{"extended": ", extends the desktop", "mirrored": ", shows the same picture"}[showingOn(m)]
+			fmt.Fprintf(env.out(), "%s: %dx%d%s\n", name, g.Size().X, g.Size().Y, shows)
 			if s, ok := m.(gpu.ModeSetter); ok {
 				for _, md := range s.Modes() {
 					fmt.Fprintf(env.out(), "  %s\n", modeName(md))

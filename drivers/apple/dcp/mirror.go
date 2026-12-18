@@ -174,6 +174,7 @@ func (h *HDMI) mirror(ctx context.Context, m iomfb.Mode) error {
 	}
 	h.mu.Lock()
 	h.mirrored++
+	h.showing = "mirrored"
 	h.mirrorLine = fmt.Sprintf("mirrors the built-in panel: %dx%d shown at %v, %d frames, last swap %v", sf.Width, sf.Height, sf.Dst, h.mirrored, d.Round(10*time.Microsecond))
 	h.mu.Unlock()
 	return nil

@@ -29,6 +29,35 @@ type secondMonitor interface {
 	Extend(on bool)
 }
 
+// monitorShowing is a second monitor that says what it shows now: "extended",
+// "mirrored" or "" (not known yet).
+type monitorShowing interface{ Showing() string }
+
+func showingOn(m secondMonitor) string {
+	if s, ok := m.(monitorShowing); ok {
+		return s.Showing()
+	}
+	return ""
+}
+
+// showingWords says in words what a monitor shows, and whether that is the
+// choice; "" if it isn't known.
+func showingWords(shows, chosen string) string {
+	var now string
+	switch shows {
+	case "extended":
+		now = "Shows the extended desktop"
+	case "mirrored":
+		now = "Shows the same picture as this screen"
+	default:
+		return ""
+	}
+	if (shows == "mirrored") != (chosen == "mirror") {
+		now += ", not yet what is chosen below"
+	}
+	return now
+}
+
 func findMonitor(env Env) (secondMonitor, string) {
 	if env.Dev == nil {
 		return nil, ""

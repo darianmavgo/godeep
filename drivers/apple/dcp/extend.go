@@ -172,6 +172,18 @@ func (h *HDMI) Extend(on bool) {
 	}
 }
 
+// Showing says what the monitor shows now: "extended" (its own surface),
+// "mirrored" (the built-in panel's picture) or "" (nothing yet). It can
+// differ from Extend's wish while a mode changes or the desktop isn't up.
+func (h *HDMI) Showing() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.plugged || h.err != nil {
+		return ""
+	}
+	return h.showing
+}
+
 // extending is the extension the monitor should show in mode m; nil: it
 // mirrors.
 func (h *HDMI) extending(m iomfb.Mode) *extension {
@@ -230,6 +242,7 @@ func (h *HDMI) extend(ctx context.Context, m iomfb.Mode, e *extension) error {
 	e.on, e.back = true, 1-i
 	e.frames++
 	h.mu.Lock()
+	h.showing = "extended"
 	h.mirrorLine = fmt.Sprintf("extends the desktop: %dx%d, %d frames, last swap %v", m.Width, m.Height, e.frames, d.Round(10*time.Microsecond))
 	h.mu.Unlock()
 	return nil

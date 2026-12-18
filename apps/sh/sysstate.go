@@ -36,6 +36,7 @@ type sysState struct {
 	dims   bool // the panel has a brightness
 	port   bool // there is a port for a second monitor
 	mon    image.Point
+	shows  string // what the monitor shows: extended, mirrored or "" (monitorShowing)
 	modes  []gpu.Mode
 	energy energyPref
 	bat    *smc.Battery
@@ -114,6 +115,7 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.port = true
 		if g := m.Monitor(); g != nil {
 			s.mon = g.Size()
+			s.shows = showingOn(m)
 			if p, ok := m.(gpu.ModeSetter); ok {
 				s.modes = p.Modes()
 			}

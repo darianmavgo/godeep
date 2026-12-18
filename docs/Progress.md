@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-256 capabilities of 109 drivers and subsystems: 140 confirmed native, 10 seen on Parallels.
+257 capabilities of 109 drivers and subsystems: 140 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -241,6 +241,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop on the HDMI monitor (mirrors the built-in panel) | 2026-12-16 12:18 | n/a | 2026-12-16 12:18 | Boot 2, TestHDMI: 120 panel frames in 1.025 s, 60 of them on the 2560x1440 monitor (its full 60 Hz), 3456x2234 scaled to 2226x1440 by the display hardware. Nobody has looked at the picture yet. Left: the monitor as a desktop of its own, at its own resolution; unplugging and replugging. |
 | desktop swaps through dcp0 | 2026-11-28 21:56 | n/a | 2026-12-08 11:47 | 43 swaps all complete, 12 ms each. 12-08 22:14: 392 frames. |
 | hardware cursor plane | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 240 pointer moves in 2 s through all four corners, one swap each, no pixels copied, no firmware complaint; then frames and pointer together. Also shown on the HDMI monitor. Nobody has looked at the arrow yet, and the desktop's own pointer on it needs the trackpad. |
+| monitor says what it shows | 2026-12-17 20:30 |  |  | Settings and displays now report what the HDMI monitor really shows (extended or same picture), and say when that differs from the choice; the user saw 'extended' while it mirrored. Not tested against the real Mac yet; needs a native boot with a monitor, switching both ways. |
 | panel firmware comes back after a crash | 2026-12-16 14:09 | n/a |  | Not working: after a crash all 3 restarts get no HELLO. The crash itself: 4 of the boots of 2026-12-16 in hw_trace, 137-150 ms after the firmware's start, when the PMP takes over the memory's speed. Since the 2026-12-16 14:31 boot the displays wait for the PMP (about 140 ms), as under Linux: 1 clean boot so far; about 20 are needed to believe it, the crash came in some 15%. |
 | vsync-paced presents (no tearing) | 2026-12-16 14:53 | n/a | 2026-12-16 14:55 | TestDCP: 120 frames, 8.33 ms apart at 120 Hz (shortest 8.24, longest 20.85 ms, so at least one came late), each waited for swap_complete, and the buffer on the panel is never drawn in. Nobody has looked at the glass for tearing. The HDMI monitor reads the panel's buffers, so fast motion can still tear there; a third buffer would fix it. |
 

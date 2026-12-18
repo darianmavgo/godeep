@@ -120,7 +120,7 @@ func (a *settingsApp) displayRows() []layout.Widget {
 	case a.s.mon == (image.Point{}):
 		rows = append(rows, a.text("None connected. What you choose here is for the next one."))
 	default:
-		rows = append(rows, a.row(fmt.Sprintf("Connected, %d × %d", a.s.mon.X, a.s.mon.Y), "", nil))
+		rows = append(rows, a.row(fmt.Sprintf("Connected, %d × %d", a.s.mon.X, a.s.mon.Y), showingWords(a.s.shows, d.Mode), nil))
 	}
 	mode := 0
 	if d.Mode == "mirror" {

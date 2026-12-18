@@ -186,6 +186,7 @@ type HDMI struct {
 	// The desktop extended onto the monitor (extend.go). Guarded by mu.
 	ext      *extension
 	extended bool
+	showing  string        // what the last swap put on the monitor: "extended", "mirrored" or ""
 	turn     chan struct{} // Extend was called
 
 	// Sound (sound.go).
