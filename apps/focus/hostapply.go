@@ -42,9 +42,6 @@ func syncHostAt(ctx context.Context, p Policy, path string) (string, error) {
 	defer hostsMu.Unlock()
 	names := HostNames(p)
 	changed, err := writeHosts(path, names)
-	if err != nil && os.IsPermission(err) {
-		changed, err = elevateHosts(ctx, path, names)
-	}
 	if err != nil {
 		return "", fmt.Errorf("host file %s: %w (godeep's own network still enforces the block; system browsers need root on Linux and macOS, or an Administrator prompt on Windows)", path, err)
 	}

@@ -56,10 +56,14 @@ func reconcile(ctx context.Context, st *settings.Store) (string, bool) {
 	if err != nil {
 		return err.Error(), false
 	}
+	now := time.Now()
 	if !p.Active {
-		if err := ClearExpired(ctx, st, time.Now()); err != nil {
+		if err := ClearExpired(ctx, st, now); err != nil {
 			return err.Error(), false
 		}
+	}
+	if !shouldApply(ctx, st, p, now) {
+		return "", p.Active
 	}
 	msg, err := SyncHostStore(ctx, st, p)
 	if err != nil {
