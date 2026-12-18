@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-257 capabilities of 109 drivers and subsystems: 141 confirmed native, 10 seen on Parallels.
+257 capabilities of 109 drivers and subsystems: 142 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -438,7 +438,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | encrypted HID mouse connection | 2026-12-03 08:38 |  | 2026-12-05 12:37 | 18:34 boot: MX Master 3S connected at 147 s, timed out at 1894 s, reconnected by itself at 2944 s. |
-| mouse pointer motion | 2026-12-03 08:38 |  |  | No pointer motion in the 12-05 log. |
+| mouse pointer motion | 2026-12-03 08:38 |  | 2026-12-17 20:23 | The user reports (2026-12-17) the Bluetooth mouse works natively; date is the latest boot. Right button events reach the windows but nothing in the UI answers them yet. |
 
 ## `drivers/broadcom/brcmfmac`
 
