@@ -148,6 +148,12 @@ type Options struct {
 	// open overlay is clicked: line is the 0-based index into overlayLines, or
 	// -1 if the click landed outside the overlay box. Same rule as Keys.
 	OverlayClick func(line int)
+	// RightClick, if set, is called (on the compositor's goroutine) when the
+	// right button goes down on the empty desktop (w nil) or on a window's
+	// title bar, at p on the screen; returning true keeps the click from
+	// the window. A right click in a window's content always goes to the
+	// window, which may ask for a menu itself (Menu.Here). Same rule as Keys.
+	RightClick func(w *Window, p image.Point) bool
 	// ToastClick, if set, is called (on the compositor's goroutine) when a
 	// notice is clicked: open, or put away with another button. Same rule
 	// as Keys.
@@ -1242,6 +1248,13 @@ func (m *Manager) handle(e input.Event) {
 			m.handleOverlayClick(m.ptr)
 			return
 		}
+		if e.Down && e.Code == 1 && m.overlayTitle != "" && m.overlayMenu != nil {
+			if i := m.overlayMenu.click(m, m.ptr); i != -1 { // on the menu: as a left click
+				m.handleOverlayClick(m.ptr)
+				return
+			}
+			m.handleOverlayClick(m.ptr) // outside: it goes, and the click opens what is there
+		}
 		if !e.Down && m.sizing.win != nil {
 			m.endSizing()
 			return
@@ -1251,6 +1264,9 @@ func (m *Manager) handle(e input.Event) {
 			return
 		}
 		w := m.under(m.ptr)
+		if e.Down && e.Code == 1 && m.rightClick(w) {
+			return
+		}
 		if e.Down && e.Code == 0 && w == nil {
 			if m.mon != nil && m.ptr.In(m.mon.rect) != m.onMon {
 				m.activate(!m.onMon)
@@ -1924,4 +1940,29 @@ func (m *Manager) drawPointer(clip image.Rectangle) {
 			gpu.Fill(m.screen, image.Rect(q.X, q.Y, q.X+s, q.Y+s).Intersect(clip), c)
 		}
 	}
+}
+
+// rightClick takes the right button going down over w (nil: the desktop):
+// the window comes to the front, and the desktop may answer with a menu.
+// true: the window doesn't get the click.
+func (m *Manager) rightClick(w *Window) bool {
+	if m.barHit(m.ptr) {
+		return true
+	}
+	if w == nil {
+		return m.opt.RightClick != nil && m.opt.RightClick(nil, m.ptr)
+	}
+	m.raise(w)
+	m.setFocus(w)
+	if !m.ptr.In(w.content()) {
+		return m.opt.RightClick != nil && m.opt.RightClick(w, m.ptr)
+	}
+	return false
+}
+
+// PointerAt is where the pointer is on the screen.
+func (m *Manager) PointerAt(ctx context.Context) image.Point {
+	var p image.Point
+	_ = m.do(ctx, func() { p = m.ptr })
+	return p
 }

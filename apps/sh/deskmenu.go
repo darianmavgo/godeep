@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"image"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,12 @@ type openMenu struct {
 	anchor string // the bar command it hangs from; "": centered, with typing
 	levels []menuLevel
 	expand func(deskmode.Item) []menuItem // an item's own menu
+
+	// A right click's menu (rightclick.go): it opens at the pointer, and its
+	// items' actions go to run instead of the desktop, if it is set.
+	here bool
+	at   image.Point
+	run  func(action string)
 }
 
 func (m *openMenu) top() *menuLevel { return &m.levels[len(m.levels)-1] }
@@ -130,7 +137,7 @@ const menuEsc = "\x1b"
 // key takes a key press: do is the action it chose (menuEsc: close), beside
 // -1 or 1 for the menu to the left or right in the bar.
 func (m *openMenu) key(e input.Event) (do string, beside int) {
-	drop := m.anchor != ""
+	drop := m.anchor != "" || m.here
 	switch e.Code {
 	case 0x29: // Esc
 		return menuEsc, 0
@@ -200,7 +207,7 @@ func (m *openMenu) typed(s string) {
 // view is the top level for the compositor.
 func (m *openMenu) view() wm.Menu {
 	l := m.top()
-	v := wm.Menu{Title: l.title, Typed: l.typed, Filter: m.anchor == "" && m.expand != nil, Sel: l.sel, Anchor: m.anchor}
+	v := wm.Menu{Title: l.title, Typed: l.typed, Filter: m.anchor == "" && !m.here && m.expand != nil, Sel: l.sel, Anchor: m.anchor, Here: m.here, At: m.at}
 	for _, it := range m.shown() {
 		v.Items = append(v.Items, wm.MenuItem{Icon: it.Icon, Label: it.Label, Key: it.key, Check: it.check, Off: it.off,
 			Rule: it.Rule, Sub: !it.Rule && !it.off && it.Action == ""})

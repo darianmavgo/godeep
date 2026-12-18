@@ -34,6 +34,8 @@ type Menu struct {
 	Items  []MenuItem
 	Sel    int    // the chosen item, or -1
 	Anchor string // the bar command it hangs from; "": centered
+	Here   bool        // a right click's menu: it opens at At, on the screen
+	At     image.Point
 }
 
 type menuList struct {
@@ -85,7 +87,7 @@ func (l *menuList) place(m *Manager) (box, field image.Rectangle, items []itemPl
 	}
 	w += 2*pad + 2*style.CardInset*s + 2*m.textWidth("✓ ")
 	least, head := 200*s, 0
-	if from.Empty() {
+	if from.Empty() && !l.Here {
 		least, pad, head = 380*s, 10*s, m.lineH()+16*s
 		row += 4 * s
 	}
@@ -97,7 +99,7 @@ func (l *menuList) place(m *Manager) (box, field image.Rectangle, items []itemPl
 		return row
 	}
 	room := m.size.Y - m.barHeight() - 24*s - 2*pad - head
-	if from.Empty() {
+	if from.Empty() && !l.Here {
 		room = min(room, 14*row)
 	}
 	// Keep the chosen item among those shown.
@@ -126,7 +128,17 @@ func (l *menuList) place(m *Manager) (box, field image.Rectangle, items []itemPl
 	}
 	total := 2*pad + head + h
 	at := image.Pt((m.size.X-w)/2, m.barHeight()+(m.size.Y-m.barHeight()-total)/3)
-	if !from.Empty() {
+	switch {
+	case l.Here: // its corner at the pointer, as on a Mac, moved in if it doesn't fit
+		at = l.At
+		if at.X+w > m.size.X-pad {
+			at.X = max(pad, at.X-w)
+		}
+		if at.Y+total > m.size.Y-pad {
+			at.Y = max(m.barHeight()+pad, m.size.Y-pad-total)
+		}
+		at.Y = max(at.Y, m.barHeight()+pad)
+	case !from.Empty():
 		at = m.dropAt(from, w)
 	}
 	box = image.Rectangle{Min: at, Max: at.Add(image.Pt(w, total))}

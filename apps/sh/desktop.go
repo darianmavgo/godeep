@@ -455,6 +455,7 @@ type desktopAction struct {
 	flag bool
 	name string
 	ev   input.Event // menu_key
+	menu *openMenu   // popup
 }
 
 // aboutLines is what "About GoDeep" says.
@@ -641,6 +642,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 		},
 		Status:       func() wm.BarStatus { return tray.get() },
 		OverlayClick: func(line int) { act("overlay_click", line, false) },
+		RightClick:   dk.rightClick,
 	})
 	ran := make(chan error, 1)
 	if !p.Go(func(context.Context) { ran <- dk.m.Run(ctx) }) {
@@ -875,6 +877,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				} else if m := dk.newMenu(ctx, a.name); m != nil {
 					show(m)
 				}
+			case "popup":
+				a.menu.at = dk.m.PointerAt(ctx)
+				show(a.menu)
 			case "menu_close":
 				if overlayKind == "items" {
 					shut()
@@ -896,8 +901,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				case do == menuEsc:
 					shut()
 				default:
+					m := dk.items
 					shut()
-					dk.do(do)
+					m.act(dk, do)
 				}
 			case "mission": // Mission Control
 				shut()
@@ -986,8 +992,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				case "items":
 					dk.items.point(a.arg)
 					if do := dk.items.choose(); do != "" {
+						m := dk.items
 						shut()
-						dk.do(do)
+						m.act(dk, do)
 					} else {
 						dk.showItems(ctx)
 					}
@@ -1574,6 +1581,9 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 					}
 				}
 			case input.Button:
+				if e.Code == 1 && e.Down {
+					dk.popup("Terminal", terminalMenu, nil)
+				}
 				if e.Code == 0 {
 					if e.Down {
 						selecting = true

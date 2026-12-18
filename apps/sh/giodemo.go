@@ -128,10 +128,15 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
 			wake = wk.Wake()
 		}
+		rightClick := func(image.Point) { dk.popup(name, editMenu, dk.editRun) }
+		if _, ok := app.(interface{ ContextMenus() }); ok {
+			rightClick = nil // the app opens its own (rightclick.go)
+		}
 		err = gioapp.Run(ctx, win, gioapp.Options{
-			Wake:  wake,
-			Drop:  drop,
-			Scale: float32(st.scale), Text: dk.textScale,
+			Wake:       wake,
+			Drop:       drop,
+			RightClick: rightClick,
+			Scale:      float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
 				if err != nil {

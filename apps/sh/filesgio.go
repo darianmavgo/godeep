@@ -102,6 +102,7 @@ type filesApp struct {
 	p     *proc.Proc
 	wake  chan struct{}
 	done  chan func() // results of work, run on the frame's goroutine
+	menu  chan string // a right-click menu's chosen action (filesMenu)
 
 	at    string // a directory, "/" (the volumes) or inTrash
 	back  []string
@@ -145,7 +146,7 @@ type filesApp struct {
 func newFilesApp(env Env, at string, dk *desktop) func(*material.Theme, func()) GioApp {
 	return func(th *material.Theme, close func()) GioApp {
 		a := &filesApp{env: env, dk: dk, th: th, close: close, at: at, sel: map[string]bool{}, lastRow: -1,
-			wake: make(chan struct{}, 1), done: make(chan func(), 16), ctx: context.Background()}
+			wake: make(chan struct{}, 1), done: make(chan func(), 16), menu: make(chan string, 1), ctx: context.Background()}
 		a.list.Axis = layout.Vertical
 		a.nameEd.SingleLine, a.nameEd.Submit = true, true
 		return a
@@ -646,9 +647,7 @@ func (a *filesApp) keys(gtx layout.Context) {
 				a.sel[r.name] = true
 			}
 		case "C":
-			if ps := a.chosenPaths(); len(ps) > 0 && a.at != inTrash {
-				a.fail(copyClipboard(a.ctx, a.env, "", []byte(strings.Join(ps, "\n"))))
-			}
+			a.copyPaths()
 		case "V":
 			a.paste()
 		case "N":
@@ -716,6 +715,10 @@ func (a *filesApp) pointer(gtx layout.Context) {
 				}
 				a.endRename(gtx, true)
 				i = a.rowIn(at.Y)
+			}
+			if e.Buttons == pointer.ButtonSecondary {
+				a.rightClick(i)
+				continue
 			}
 			a.press, a.pressed = at, e.Buttons == pointer.ButtonPrimary && i >= 0
 			if i < 0 {
@@ -817,6 +820,8 @@ func (a *filesApp) Frame(gtx layout.Context) {
 		select {
 		case f := <-a.done:
 			f()
+		case do := <-a.menu:
+			a.menuDo(gtx, do)
 		default:
 			more = false
 		}
@@ -1150,4 +1155,98 @@ func fitPicture(gtx layout.Context, img paint.ImageOp, sz image.Point) layout.Di
 	img.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 	return layout.Dimensions{Size: room}
+}
+
+// copyPaths puts the chosen files' paths on the clipboard, for a paste here
+// or in a terminal.
+func (a *filesApp) copyPaths() {
+	if ps := a.chosenPaths(); len(ps) > 0 && a.at != inTrash {
+		a.fail(copyClipboard(a.ctx, a.env, "", []byte(strings.Join(ps, "\n"))))
+	}
+}
+
+// ContextMenus says Files makes its own right-click menus (rightclick.go).
+func (a *filesApp) ContextMenus() {}
+
+// rightClick opens the menu for row i (-1: the empty part of the list). A
+// row not chosen yet becomes the only one chosen, as in Finder.
+func (a *filesApp) rightClick(i int) {
+	if a.dk == nil {
+		return
+	}
+	if i < 0 {
+		a.sel = map[string]bool{}
+	} else if name := a.rows[i].name; !a.sel[name] {
+		a.sel, a.cur = map[string]bool{name: true}, i
+	}
+	items := filesMenu(a.at, i >= 0, len(a.chosen()))
+	if len(items) == 0 {
+		return
+	}
+	a.dk.popup(filesTitle, items, a.chose)
+}
+
+// chose takes a menu's choice, on the desktop's goroutine: it hands it over
+// and never waits.
+func (a *filesApp) chose(do string) {
+	select {
+	case a.menu <- do:
+	default:
+	}
+	select {
+	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+// filesMenu is what a right click in the list at place offers: on a row
+// (n chosen) or on the empty part.
+func filesMenu(place string, onRow bool, n int) []menuItem {
+	switch {
+	case place == inTrash && onRow:
+		return []menuItem{menuOf("Put Back", "restore"), menuRule(), menuOf("Delete Now", "trash")}
+	case place == inTrash:
+		return []menuItem{menuOf("Empty Trash", "trash")}
+	case place == "/" && onRow:
+		return []menuItem{menuOf("Open", "open")}
+	case place == "/":
+		return nil
+	case onRow:
+		out := []menuItem{menuOf("Open", "open")}
+		if n == 1 {
+			out = append(out, menuOf("Rename", "rename"))
+		}
+		return append(out, menuRule(), menuOf("Copy", "copy"), menuRule(), menuOf("Move to Trash", "trash"))
+	}
+	return []menuItem{menuOf("New Folder", "folder"), menuOf("Paste", "paste")}
+}
+
+// menuDo does what the right-click menu chose, on the frame's goroutine.
+func (a *filesApp) menuDo(gtx layout.Context, do string) {
+	switch do {
+	case "open":
+		a.open()
+	case "rename":
+		a.startRename(gtx)
+	case "copy":
+		a.copyPaths()
+	case "trash":
+		if a.at != inTrash {
+			a.trash()
+			break
+		}
+		q := "Delete for good?"
+		if len(a.chosen()) == 0 {
+			q = "Empty the trash?"
+		}
+		a.dk.popup(q, []menuItem{menuOf("Delete", "delete"), menuOf("Cancel", "none")}, a.chose)
+	case "delete": // asked
+		a.trash()
+	case "restore":
+		a.restore()
+	case "folder":
+		a.makeFolder(gtx)
+	case "paste":
+		a.paste()
+	}
 }

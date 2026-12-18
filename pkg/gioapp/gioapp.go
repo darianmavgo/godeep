@@ -24,6 +24,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	kinput "godeep/kernel/input"
 	"godeep/kernel/wm"
 )
 
@@ -46,6 +47,11 @@ type Options struct {
 	// goroutine; returning false types it where the caret is, which is
 	// also what happens without one.
 	Drop func(wm.Drop) bool
+	// RightClick, when it is set, takes the right button instead of the
+	// app, with where it went down in the window (pixels), on Run's
+	// goroutine; the app sees neither the press nor its release. Without
+	// it the app gets them as Gio's secondary button.
+	RightClick func(at image.Point)
 }
 
 // Run shows frame in w until ctx ends (it returns ctx's error) or the
@@ -100,6 +106,15 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		return w.Present(ctx, b)
 	}
+	take := func(e kinput.Event) {
+		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {
+			if e.Down {
+				opt.RightClick(tr.pos.Round())
+			}
+			return
+		}
+		router.Queue(tr.events(e)...)
+	}
 	if err := draw(); err != nil {
 		return err
 	}
@@ -114,12 +129,12 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 				return err
 			}
 		case e := <-w.Events():
-			router.Queue(tr.events(e)...)
+			take(e)
 			// Take what else is waiting before drawing: one frame per batch.
 			for more := true; more; {
 				select {
 				case e := <-w.Events():
-					router.Queue(tr.events(e)...)
+					take(e)
 				default:
 					more = false
 				}
