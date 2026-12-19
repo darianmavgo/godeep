@@ -1219,7 +1219,7 @@ var menuApps = []deskApp{
 	{"Player", "Music: play, pause, next, volume (player)", inTerminal("player")},
 	{"Claude", "AI in a terminal (claude)", inTerminal("claude")},
 	{"Grok", "AI in a terminal (grok)", inTerminal("grok")},
-	{"Antigravity", "AI in a terminal (antigravity)", inTerminal("antigravity")},
+	{"Antigravity", "AI in a terminal (agy)", inTerminal("agy")},
 	{"Activity", "Processes and memory (top)", inTerminal("top")},
 	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},
 	{"Kernel Log", "The kernel log (dmesg)", inTerminal("dmesg")},

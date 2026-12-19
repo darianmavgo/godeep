@@ -20,8 +20,9 @@ import (
 
 // The unattended native test loop (docs/mac/HWLoop.md), run on Omarchy on
 // the Mac: boot godeep once with only some selftests (kernel/hwtest.go), let
-// it reboot into Omarchy, grade godeep/log.txt, and resume the Claude
-// session that asked for the boot with the result.
+// it reboot into Omarchy, grade godeep/log.txt, and resume the agent session
+// (Antigravity `agy` or Claude Code `claude`) that asked for the boot with
+// the result.
 //
 // State is in the host's godeep.db, this package's namespace: "hwloop" is
 // the loop, "hwloop/NAME" one device.
@@ -39,8 +40,9 @@ const (
 type hwloopState struct {
 	On      bool   // `start` was run, `stop` wasn't
 	Boots   int    // since `start`
-	Session string // the Claude session to resume
-	Dir     string // where that session was started; claude finds it only from there
+	Agent   string // "agy" or "claude" (empty means "claude")
+	Session string // the agent session / conversation ID to resume
+	Dir     string // where that session was started; agents find it from there
 
 	// The boot under way; ID "" when none is.
 	ID, Device, Tests, At string
@@ -82,18 +84,18 @@ func hwloop(r *Run, args []string) error {
 	case "install":
 		return l.install()
 	case "start":
-		id := os.Getenv("CLAUDE_CODE_SESSION_ID")
-		l.s = hwloopState{On: true, Session: id, Dir: claudeSessionDir(id)}
-		if l.s.Session == "" {
-			return errors.New("hwloop start: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
-		}
-		return l.save()
-	case "session": // go on from this Claude session; the limits keep counting
-		id := os.Getenv("CLAUDE_CODE_SESSION_ID")
+		agent, id, dir := hwloopDetectSession(os.Getenv, l.r.root)
 		if id == "" {
-			return errors.New("hwloop session: run it from the Claude Code session to resume (no CLAUDE_CODE_SESSION_ID)")
+			return errors.New("hwloop start: run it from the Antigravity or Claude Code session to resume (no ANTIGRAVITY_CONVERSATION_ID or CLAUDE_CODE_SESSION_ID)")
 		}
-		l.s.Session, l.s.Dir = id, claudeSessionDir(id)
+		l.s = hwloopState{On: true, Agent: agent, Session: id, Dir: dir}
+		return l.save()
+	case "session": // go on from this agent session; the limits keep counting
+		agent, id, dir := hwloopDetectSession(os.Getenv, l.r.root)
+		if id == "" {
+			return errors.New("hwloop session: run it from the Antigravity or Claude Code session to resume (no ANTIGRAVITY_CONVERSATION_ID or CLAUDE_CODE_SESSION_ID)")
+		}
+		l.s.Agent, l.s.Session, l.s.Dir = agent, id, dir
 		return l.save()
 	case "stop":
 		l.s.On, l.s.ID = false, ""
@@ -121,7 +123,11 @@ type hwlooper struct {
 func (l *hwlooper) save() error { return l.state.Put(l.r.ctx, "hwloop", l.s) }
 
 func (l *hwlooper) status() error {
-	fmt.Printf("loop on: %v; boots %d of %d; boot under way: %q; session %s\n", l.s.On, l.s.Boots, hwloopMaxBoots, l.s.ID, l.s.Session)
+	agent := l.s.Agent
+	if agent == "" {
+		agent = "claude"
+	}
+	fmt.Printf("loop on: %v; boots %d of %d; boot under way: %q; agent %s; session %s\n", l.s.On, l.s.Boots, hwloopMaxBoots, l.s.ID, agent, l.s.Session)
 	fmt.Printf("boots without the disk passphrase (%s): %v\n", hwloopUnlock, l.unlocks())
 	items, err := l.r.vars.store.List(l.r.ctx, l.devs.Namespace())
 	if err != nil {
@@ -166,7 +172,7 @@ func (l *hwlooper) install() error {
 	}
 	unit := fmt.Sprintf(`# Written by: godev hwloop install (docs/mac/HWLoop.md)
 [Unit]
-Description=godeep unattended native tests: grade the last boot, resume Claude
+Description=godeep unattended native tests: grade the last boot, resume agent
 After=graphical-session.target
 
 [Service]
@@ -284,7 +290,7 @@ func (l *hwlooper) resume() error {
 	return l.open(prompt)
 }
 
-// open resumes the Claude session with prompt.
+// open resumes the Antigravity or Claude session with prompt.
 func (l *hwlooper) open(prompt string) error {
 	fmt.Println(prompt)
 	// A terminal the user can watch and interrupt; the machine stays awake
@@ -293,9 +299,34 @@ func (l *hwlooper) open(prompt string) error {
 	if dir == "" {
 		dir = "."
 	}
-	return l.r.Cmd(nil, "uwsm-app", "--", "xdg-terminal-exec", "systemd-inhibit", "--what=idle:sleep",
+	args := []string{
+		"--", "xdg-terminal-exec", "systemd-inhibit", "--what=idle:sleep",
 		"--who=godeep hwloop", "--why=unattended native tests", "env", "-C", dir,
-		"claude", "--permission-mode", "auto", "--resume", l.s.Session, prompt)
+	}
+	args = append(args, hwloopAgentArgs(l.s.Agent, l.s.Session, prompt)...)
+	return l.r.Cmd(nil, "uwsm-app", args...)
+}
+
+func hwloopDetectSession(getenv func(string) string, root string) (agent, id, dir string) {
+	if id = strings.TrimSpace(getenv("ANTIGRAVITY_CONVERSATION_ID")); id != "" {
+		if wd, err := os.Getwd(); err == nil && wd != "" {
+			dir = wd
+		} else {
+			dir = root
+		}
+		return "agy", id, dir
+	}
+	if id = strings.TrimSpace(getenv("CLAUDE_CODE_SESSION_ID")); id != "" {
+		return "claude", id, claudeSessionDir(id)
+	}
+	return "", "", ""
+}
+
+func hwloopAgentArgs(agent, session, prompt string) []string {
+	if agent == "agy" {
+		return []string{"agy", "--mode", "auto", "--resume", session, "-i", prompt}
+	}
+	return []string{"claude", "--permission-mode", "auto", "--resume", session, prompt}
 }
 
 // claudeSessionDir is the directory Claude session id was started in, from

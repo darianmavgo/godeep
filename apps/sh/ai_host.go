@@ -108,12 +108,17 @@ func readAntigravityHostKey() (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	p := filepath.Join(home, ".gemini", "settings.json")
-	if b, err := os.ReadFile(p); err == nil {
-		var doc map[string]any
-		if json.Unmarshal(b, &doc) == nil {
-			if k := firstString(doc, "apiKey", "api_key", "geminiApiKey", "gemini_api_key"); k != "" {
-				return k, p, nil
+	for _, rel := range []string{
+		filepath.Join(".gemini", "antigravity-cli", "settings.json"),
+		filepath.Join(".gemini", "settings.json"),
+	} {
+		p := filepath.Join(home, rel)
+		if b, err := os.ReadFile(p); err == nil {
+			var doc map[string]any
+			if json.Unmarshal(b, &doc) == nil {
+				if k := firstString(doc, "apiKey", "api_key", "geminiApiKey", "gemini_api_key"); k != "" {
+					return k, p, nil
+				}
 			}
 		}
 	}

@@ -23,17 +23,17 @@ func AllProviders() []Provider {
 	return []Provider{ProviderClaude, ProviderGrok, ProviderAntigravity}
 }
 
-// ParseProvider normalizes a provider name or alias ("gemini" -> "antigravity").
+// ParseProvider normalizes a provider name or alias ("agy", "gemini" -> "antigravity").
 func ParseProvider(name string) (Provider, error) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "claude", "anthropic":
 		return ProviderClaude, nil
 	case "grok", "xai":
 		return ProviderGrok, nil
-	case "antigravity", "gemini", "google":
+	case "antigravity", "agy", "gemini", "google":
 		return ProviderAntigravity, nil
 	default:
-		return "", fmt.Errorf("unknown provider %q (want claude, grok, or antigravity)", name)
+		return "", fmt.Errorf("unknown provider %q (want claude, grok, or antigravity/agy)", name)
 	}
 }
 
@@ -120,9 +120,10 @@ const (
 
 // ToolCall is a model-requested invocation of a declared tool.
 type ToolCall struct {
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments"`
+	ID               string          `json:"id"`
+	Name             string          `json:"name"`
+	Arguments        json.RawMessage `json:"arguments"`
+	ThoughtSignature string          `json:"thought_signature,omitempty"`
 }
 
 // ToolResult is the output returned to the model for one ToolCall.

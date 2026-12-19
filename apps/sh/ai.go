@@ -30,26 +30,32 @@ func init() {
 	for _, p := range ai.AllProviders() {
 		builtins[string(p)] = builtin{aiUsage(p), aiAgentCmd(p)}
 	}
-	builtins["gemini"] = builtin{"gemini ...: the same as antigravity", aiAgentCmd(ai.ProviderAntigravity)}
+	builtins["agy"] = builtin{aiUsageNamed("agy", ai.ProviderAntigravity), aiAgentCmd(ai.ProviderAntigravity)}
+	builtins["gemini"] = builtin{"gemini ...: the same as agy / antigravity", aiAgentCmd(ai.ProviderAntigravity)}
 	builtins["ai"] = builtin{
-		"ai [status | sync | default PROVIDER | approve on|off | sessions [rm ID]]: the AI agents (claude, grok, antigravity) and their credentials",
+		"ai [status | sync | default PROVIDER | approve on|off | sessions [rm ID]]: the AI agents (claude, grok, agy/antigravity) and their credentials",
 		aiCmd,
 	}
 }
 
 func aiUsage(p ai.Provider) string {
-	return fmt.Sprintf("%s [-m MODEL] [-p] [-y] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -y: run tools without asking; -c: continue the last chat). %s auth [import | key | model | base | clear]",
-		p, ai.DisplayName(p), p)
+	return aiUsageNamed(string(p), p)
+}
+
+func aiUsageNamed(cmd string, p ai.Provider) string {
+	return fmt.Sprintf("%s [-m MODEL] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; -y: run tools without asking; -c: continue the last chat). %s auth [import | key | model | base | clear] | models | sessions",
+		cmd, ai.DisplayName(p), cmd)
 }
 
 // aiOpts are an agent command's flags.
 type aiOpts struct {
-	model    string
-	print    bool
-	yes      bool
-	noTools  bool
-	resume   string // session ID, or "last"
-	maxTurns int
+	model       string
+	print       bool
+	interactive bool
+	yes         bool
+	noTools     bool
+	resume      string // session ID, or "last"
+	maxTurns    int
 }
 
 func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) error {
@@ -59,6 +65,9 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		}
 		if len(args) > 0 && args[0] == "sessions" {
 			return aiSessionsCmd(ctx, env, p, args[1:])
+		}
+		if len(args) > 0 && args[0] == "models" {
+			return aiModelsCmd(ctx, env, p)
 		}
 		o := aiOpts{maxTurns: aiConfigInt(ctx, env, "max_turns", 25), yes: aiConfigBool(ctx, env, "auto_approve")}
 		var words []string
@@ -73,17 +82,32 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 			}
 			var err error
 			switch a {
-			case "-p", "--print":
+			case "-p", "--print", "--prompt":
 				o.print = true
+			case "-i", "--prompt-interactive":
+				o.interactive = true
 			case "-y", "--yes", "--dangerously-skip-permissions":
 				o.yes = true
+			case "--mode":
+				var mode string
+				mode, err = next()
+				if err == nil {
+					switch strings.ToLower(strings.TrimSpace(mode)) {
+					case "auto":
+						o.yes = true
+					case "accept-edits", "plan":
+						// accepted for agy CLI parity; destructive tools still ask
+					default:
+						err = fmt.Errorf("%s: unknown --mode %q (want auto, accept-edits, or plan)", p, mode)
+					}
+				}
 			case "--no-tools":
 				o.noTools = true
 			case "-c", "--continue":
 				o.resume = "last"
 			case "-m", "--model":
 				o.model, err = next()
-			case "-r", "--resume":
+			case "-r", "--resume", "--conversation":
 				o.resume, err = next()
 			case "-h", "--help":
 				fmt.Fprintln(env.out(), aiUsage(p))
@@ -107,6 +131,17 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		if err != nil {
 			return err
 		}
+		if o.interactive {
+			if text != "" {
+				if err := aiTurn(ctx, env, pr, sess, &o, text); err != nil {
+					return err
+				}
+			}
+			if env.TTY == nil {
+				return nil
+			}
+			return aiREPL(ctx, env, pr, sess, &o)
+		}
 		if text != "" || o.print {
 			if text == "" {
 				return fmt.Errorf("usage: %s -p PROMPT", p)
@@ -118,6 +153,36 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 		}
 		return aiREPL(ctx, env, pr, sess, &o)
 	}
+}
+
+func aiModelsCmd(ctx context.Context, env Env, p ai.Provider) error {
+	cur := aiResolveModel(ctx, env, p, "")
+	if p != ai.ProviderAntigravity {
+		fmt.Fprintf(env.out(), "%s: current model %s\n", p, cur)
+		return nil
+	}
+	cred, _, err := aiLoadCredential(ctx, env, p)
+	if err != nil {
+		fmt.Fprintf(env.out(), "agy: current model %s (%v)\n", cur, err)
+		return nil
+	}
+	cl, cleanup, err := aiHTTPClient(ctx, env)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	models, err := ai.ListGeminiModels(ctx, cl, aiResolveBaseURL(ctx, env, p), cred)
+	if err != nil {
+		return err
+	}
+	for _, m := range models {
+		mark := "  "
+		if m == cur {
+			mark = "* "
+		}
+		fmt.Fprintln(env.out(), mark+m)
+	}
+	return nil
 }
 
 // aiOpenSession resumes a stored conversation or starts a new one.
@@ -363,6 +428,14 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 			var apiErr *ai.APIError
 			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
 				return fmt.Errorf("%w (OAuth rate limit or model restriction; try /model %s or store an API key with: secrets set ANTHROPIC_API_KEY)", err, ai.DefaultOAuthModel(p))
+			}
+			if p == ai.ProviderAntigravity && errors.As(err, &apiErr) {
+				switch apiErr.StatusCode {
+				case 401, 403:
+					return fmt.Errorf("%w (store a Gemini API key with: secrets set GEMINI_API_KEY, or agy auth key KEY)", err)
+				case 429:
+					return fmt.Errorf("%w (rate limit; try -m gemini-2.5-flash or /model gemini-2.5-flash)", err)
+				}
 			}
 			return err
 		}

@@ -32,7 +32,7 @@ func TestAIToolOutputLines(t *testing.T) {
 }
 
 func TestAIBuiltinsRegistered(t *testing.T) {
-	for _, name := range []string{"claude", "grok", "antigravity", "gemini", "ai"} {
+	for _, name := range []string{"claude", "grok", "antigravity", "agy", "gemini", "ai"} {
 		if _, ok := builtins[name]; !ok {
 			t.Errorf("builtin %q not registered", name)
 		}

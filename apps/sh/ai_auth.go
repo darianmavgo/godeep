@@ -173,7 +173,7 @@ func aiLoadClaude(ctx context.Context, env Env) (ai.Credential, string, error) {
 		if apiKey != "" {
 			return ai.Credential{Kind: "api_key", Token: apiKey}, "api_key (godeep.db)", nil
 		}
-		if !claudeTokenFresh(oauth, time.Now()) {
+		if !claudeTokenFresh(oauth, wallNow(env)()) {
 			if rerr := claudeRefresh(ctx, env, oauth); rerr != nil {
 				return ai.Credential{}, "", fmt.Errorf("%w\nclaude: the login copied from Claude Code expired and can't be renewed here: Claude Code renews it itself, which cancels godeep's copy. Store an API key instead: secrets set ANTHROPIC_API_KEY (%s)", rerr, knownSecretGet("ANTHROPIC_API_KEY"))
 			}
@@ -276,18 +276,25 @@ func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, err
 		}
 	}
 	if best != nil {
-		if !googleTokenFresh(best, time.Now()) {
-			if cl, cleanup, err := aiHTTPClient(ctx, env); err == nil {
-				rerr := ai.RefreshGoogleOAuth(ctx, cl, "", best)
+		if !googleTokenFresh(best, wallNow(env)()) {
+			cl, cleanup, cerr := aiHTTPClient(ctx, env)
+			var rerr error
+			if cerr != nil {
+				rerr = cerr
+			} else {
+				rerr = ai.RefreshGoogleOAuth(ctx, cl, "", best)
 				cleanup()
-				if rerr != nil {
-					if dbKey == "" {
-						return ai.Credential{}, "", rerr
+			}
+			if rerr != nil {
+				if dbKey == "" {
+					if k, src, kerr := readAntigravityHostKey(); kerr == nil && k != "" {
+						return ai.Credential{Kind: "api_key", Token: k}, src, nil
 					}
-					best = nil
-				} else {
-					_ = saveAntigravityOAuth(ctx, env, best)
+					return ai.Credential{}, "", fmt.Errorf("%w\nagy: stored Google OAuth expired and cannot be refreshed here; store a Gemini API key instead: secrets set GEMINI_API_KEY (%s)", rerr, knownSecretGet("GEMINI_API_KEY"))
 				}
+				best = nil
+			} else {
+				_ = saveAntigravityOAuth(ctx, env, best)
 			}
 		}
 		if best != nil {

@@ -1,6 +1,6 @@
 # HWLoop: unattended native driver tests
 
-`godev hwloop` lets Claude Code test drivers on this Mac without a person at each boot. It runs on Omarchy.
+`godev hwloop` lets an agent (Antigravity `agy` or Claude Code `claude`) test drivers on this Mac without a person at each boot. It runs on Omarchy.
 
 ```
 godev hwloop boot aic TestAIC,TestSMP
@@ -8,7 +8,7 @@ godev hwloop boot aic TestAIC,TestSMP
    └─ reboot → godeep: selftest TestAIC TestSMP, save the log, reboot     kernel/hwtest.go
         └─ Omarchy: disk unlocks, desktop logs in, godeep-hwloop.service
              └─ godev hwloop resume: grade godeep/log.txt, save the result,
-                open the same Claude session in a terminal with it        cmd/godev/hwloop.go
+                open the same agent session in a terminal with it        cmd/godev/hwloop.go
 ```
 
 (`godev` is `go run ./cmd/godeep godev`.)
@@ -18,9 +18,9 @@ godev hwloop boot aic TestAIC,TestSMP
 | Step | Command | Who |
 |---|---|---|
 | Unlock the disk without a passphrase | `omarchy-setup-security-passwordless-login always` | the user |
-| Install the resume service | `godev hwloop install` | Claude |
-| Start; remembers the Claude session | `godev hwloop start` | Claude |
-| Go on from another Claude session; boots and failures keep counting | `godev hwloop session` | Claude |
+| Install the resume service | `godev hwloop install` | agent |
+| Start; remembers the `agy` or `claude` session | `godev hwloop start` | agent |
+| Go on from another agent session; boots and failures keep counting | `godev hwloop session` | agent |
 | Stop: the next boot resumes nothing | `godev hwloop stop` | anyone |
 | Ask for the passphrase again | `omarchy-setup-security-passwordless-login --disable` | the user |
 

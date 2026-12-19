@@ -50,3 +50,33 @@ func TestTranscriptDir(t *testing.T) {
 		}
 	}
 }
+
+func TestHWLoopAgentDetectAndArgs(t *testing.T) {
+	agent, id, dir := hwloopDetectSession(func(k string) string {
+		if k == "ANTIGRAVITY_CONVERSATION_ID" {
+			return "conv-123"
+		}
+		return ""
+	}, "/repo")
+	if agent != "agy" || id != "conv-123" || dir == "" {
+		t.Fatalf("agy detect = (%q, %q, %q)", agent, id, dir)
+	}
+	gotAgy := strings.Join(hwloopAgentArgs("agy", "conv-123", "hi"), " ")
+	if gotAgy != "agy --mode auto --resume conv-123 -i hi" {
+		t.Fatalf("agy args = %q", gotAgy)
+	}
+
+	agent, id, _ = hwloopDetectSession(func(k string) string {
+		if k == "CLAUDE_CODE_SESSION_ID" {
+			return "sess-456"
+		}
+		return ""
+	}, "/repo")
+	if agent != "claude" || id != "sess-456" {
+		t.Fatalf("claude detect = (%q, %q)", agent, id)
+	}
+	gotClaude := strings.Join(hwloopAgentArgs("", "sess-456", "hi"), " ")
+	if gotClaude != "claude --permission-mode auto --resume sess-456 hi" {
+		t.Fatalf("legacy claude args = %q", gotClaude)
+	}
+}

@@ -23,6 +23,7 @@ func TestParseProviderAndDefaults(t *testing.T) {
 		{"grok", ProviderGrok},
 		{"xai", ProviderGrok},
 		{"antigravity", ProviderAntigravity},
+		{"agy", ProviderAntigravity},
 		{"gemini", ProviderAntigravity},
 		{"google", ProviderAntigravity},
 	}
@@ -287,5 +288,67 @@ func TestAnthropicAPIErrorAndOAuthDefault(t *testing.T) {
 	var rAPI *APIError
 	if !errors.As(redacted, &rAPI) || rAPI.StatusCode != 429 {
 		t.Fatalf("redactCredErr did not preserve *APIError: %T %v", redacted, redacted)
+	}
+}
+
+func TestGeminiThoughtSignatureAndAPIError(t *testing.T) {
+	// 1. Thought parts are hidden from visible text; thoughtSignature is preserved on tool calls.
+	sse := strings.Join([]string{
+		`data: {"candidates":[{"content":{"parts":[{"text":"internal reasoning","thought":true}]}}]}`,
+		``,
+		`data: {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Done."},{"functionCall":{"name":"read_file","args":{"path":"/proc/version"}},"thoughtSignature":"sig-abc-123"}]}}]}`,
+		``,
+	}, "\n")
+	var streamed strings.Builder
+	resp, err := ParseGeminiSSE(strings.NewReader(sse), func(ev Event) {
+		if ev.Kind == EventText {
+			streamed.WriteString(ev.Text)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Text != "Done." || streamed.String() != "Done." {
+		t.Fatalf("gemini text = %q / streamed = %q, want %q", resp.Text, streamed.String(), "Done.")
+	}
+	if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].ThoughtSignature != "sig-abc-123" {
+		t.Fatalf("gemini tool calls = %+v", resp.ToolCalls)
+	}
+
+	// 2. buildGeminiRequest echoes thoughtSignature on multi-turn functionCall parts.
+	reqBody, err := buildGeminiRequest(Request{
+		Provider: ProviderAntigravity,
+		Model:    "gemini-2.5-pro",
+		Messages: []Message{
+			{Role: RoleUser, Text: "version?"},
+			{Role: RoleAssistant, ToolCalls: resp.ToolCalls},
+			{Role: RoleTool, ToolResults: []ToolResult{{ToolCallID: "call_1", Name: "read_file", Content: "godeep 0.1.0"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(reqBody), `"thoughtSignature":"sig-abc-123"`) {
+		t.Fatalf("request missing thoughtSignature: %s", reqBody)
+	}
+
+	// 3. Gemini HTTP errors decode as typed *APIError.
+	_, err = ParseGeminiResponse([]byte(`{"error":{"code":401,"message":"API key not valid","status":"UNAUTHENTICATED"}}`), http.StatusUnauthorized)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != 401 || apiErr.Type != "UNAUTHENTICATED" {
+		t.Fatalf("gemini error = %T %v", err, err)
+	}
+
+	// 4. ParseGeminiModels filters to generateContent-capable models and strips prefix.
+	models, err := ParseGeminiModels([]byte(`{"models":[
+		{"name":"models/gemini-2.5-pro","supportedGenerationMethods":["generateContent","countTokens"]},
+		{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},
+		{"name":"models/gemini-2.5-flash","supportedGenerationMethods":["generateContent"]}
+	]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(models, ",") != "gemini-2.5-pro,gemini-2.5-flash" {
+		t.Fatalf("models = %v", models)
 	}
 }
