@@ -16,6 +16,7 @@ import (
 
 	"godeep/kernel/proc"
 	"godeep/pkg/ai"
+	"godeep/pkg/gooutside"
 	"godeep/pkg/settings"
 )
 
@@ -27,11 +28,12 @@ import (
 // import, quota-project support, and PKCE OAuth 2.0 login.
 
 const (
-	googleAuthURL       = "https://accounts.google.com/o/oauth2/v2/auth"
-	googleDefaultScope  = "https://www.googleapis.com/auth/generative-language.retriever https://www.googleapis.com/auth/cloud-platform"
-	antigravityOAuthKey = "oauth"
+	googleAuthURL        = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleDefaultScope   = "https://www.googleapis.com/auth/generative-language.retriever https://www.googleapis.com/auth/cloud-platform"
+	antigravityOAuthKey  = "oauth"
 	antigravityClientKey = "oauth_client_id"
-	antigravityProjKey  = "project"
+	antigravityProjKey   = "project"
+	antigravityPeerKey   = "peer"
 )
 
 // antigravityCmd is the agy / antigravity builtin (kept by name for antigravity_live_test).
@@ -253,20 +255,266 @@ func antigravityAuth(ctx context.Context, env Env, args []string) error {
 		return antigravityAuthRefresh(ctx, env)
 	case "login":
 		return antigravityAuthLogin(ctx, env, args[1:])
+	case "peer":
+		return antigravityAuthPeer(ctx, env, args[1:])
+	case "fetch":
+		return antigravityAuthFetch(ctx, env, args[1:])
 	default:
-		return errors.New("usage: agy auth [import [PATH] | key [KEY] | login [--client ID] | client ID [SECRET] | project ID | refresh | model MODEL | base URL | clear]")
+		return errors.New("usage: agy auth [import [PATH] | key [KEY] | login [--client ID] | client ID [SECRET] | project ID | peer [HOST | clear] | fetch [PEER] | refresh | model MODEL | base URL | clear]")
 	}
+}
+
+func antigravityAuthFetch(ctx context.Context, env Env, args []string) error {
+	if len(args) > 1 {
+		return errors.New("usage: agy auth fetch [PEER[:5640]]")
+	}
+	peer := ""
+	if len(args) == 1 {
+		peer = strings.TrimSpace(args[0])
+	} else {
+		peer = antigravityResolvePeer(ctx, env, "")
+		if peer == "" {
+			peer = targetPeer(env)
+		}
+	}
+	if peer == "" {
+		return errors.New("agy auth fetch: give PEER[:5640] (or set `agy auth peer HOST`)")
+	}
+	return fetchSecretsFromPeer(ctx, env, peer, "antigravity")
+}
+
+// fetchSecretsFromPeer connects to a trusted GoOutside peer, fetches secrets
+// and AI OAuth/config for provider ("" = all), merges them (newer/freshest wins)
+// into local godeep.db, and reports only names/expiries (never secret values).
+func fetchSecretsFromPeer(ctx context.Context, env Env, peerAddr, provider string) error {
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		return err
+	}
+	cl, cleanup, resolved, err := dialGoOutsidePeer(ctx, env, peerAddr)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	bundle, err := cl.FetchSecrets(ctx, gooutside.SecretsRequest{Provider: provider})
+	if err != nil {
+		return fmt.Errorf("fetch from %s: %w", resolved, err)
+	}
+	summary, err := applyFetchedSecrets(ctx, env, st, resolved, bundle)
+	if err != nil {
+		return err
+	}
+	if len(summary) == 0 {
+		fmt.Fprintf(env.out(), "fetch from %s: already up to date (nothing newer)\n", resolved)
+		return nil
+	}
+	fmt.Fprintf(env.out(), "fetched from %s: %s\n", resolved, strings.Join(summary, ", "))
+	return nil
+}
+
+func applyFetchedSecrets(ctx context.Context, env Env, st *settings.Store, peer string, bundle gooutside.SecretsBundle) ([]string, error) {
+	var summary []string
+	if len(bundle.Secrets) > 0 {
+		in := make(map[string]settings.SecretCopy, len(bundle.Secrets))
+		for name, item := range bundle.Secrets {
+			src := item.Source
+			if src == "" {
+				src = "gooutside:" + peer
+			} else {
+				src = src + " via " + peer
+			}
+			in[name] = settings.SecretCopy{
+				Value:   item.Value,
+				Source:  src,
+				Updated: item.Updated,
+			}
+		}
+		got, err := st.MergeSecrets(ctx, in, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range got {
+			summary = append(summary, name)
+		}
+	}
+	if len(bundle.OAuth) > 0 {
+		type oauthSpec struct {
+			name   string
+			ns     string
+			expiry func(map[string]any) int64
+		}
+		specs := []oauthSpec{
+			{"antigravity", settings.Antigravity, googleExpiry},
+			{"claude", settings.Claude, func(m map[string]any) int64 { return oauthInt(m, "expiresAt") }},
+			{"grok", settings.Grok, grokExpiry},
+		}
+		for _, sp := range specs {
+			cand := bundle.OAuth[sp.name]
+			if len(cand) == 0 {
+				continue
+			}
+			var cur map[string]any
+			ok, err := st.Get(ctx, sp.ns, "oauth", &cur)
+			if err != nil {
+				return nil, err
+			}
+			if ok && len(cur) > 0 && sp.expiry(cur) >= sp.expiry(cand) {
+				continue
+			}
+			if err := st.Put(ctx, sp.ns, "oauth", cand); err != nil {
+				return nil, err
+			}
+			if sp.name == "antigravity" {
+				_ = writeAntigravityHostOAuth(cand)
+			}
+			summary = append(summary, sp.name+"/oauth")
+		}
+	}
+	nsByProv := map[string]string{
+		"antigravity": settings.Antigravity,
+		"claude":      settings.Claude,
+		"grok":        settings.Grok,
+	}
+	for prov, cfg := range bundle.Config {
+		ns, ok := nsByProv[prov]
+		if !ok {
+			continue
+		}
+		for k, v := range cfg {
+			if strings.TrimSpace(v) == "" {
+				continue
+			}
+			var cur string
+			if exists, err := st.Get(ctx, ns, k, &cur); err == nil && exists && cur == v {
+				continue
+			}
+			if err := st.Put(ctx, ns, k, v); err != nil {
+				return nil, err
+			}
+			summary = append(summary, prov+"/"+k)
+		}
+	}
+	_ = env
+	return summary, nil
+}
+
+func antigravityAuthPeer(ctx context.Context, env Env, args []string) error {
+	if len(args) == 0 {
+		p := antigravityResolvePeer(ctx, env, "")
+		if p == "" {
+			fmt.Fprintln(env.out(), "agy: no GoOutside peer set (agy auth peer HOST[:5640])")
+			return nil
+		}
+		fmt.Fprintf(env.out(), "agy: GoOutside peer %s\n", p)
+		return nil
+	}
+	if len(args) != 1 {
+		return errors.New("usage: agy auth peer [HOST[:5640] | clear]")
+	}
+	if args[0] == "clear" || args[0] == "off" || args[0] == "none" {
+		if err := aiDeleteKey(ctx, env, settings.Antigravity, antigravityPeerKey); err != nil {
+			return err
+		}
+		fmt.Fprintln(env.out(), "agy: cleared GoOutside peer")
+		return nil
+	}
+	peer := strings.TrimSpace(args[0])
+	if err := aiSaveKey(ctx, env, settings.Antigravity, antigravityPeerKey, peer); err != nil {
+		return err
+	}
+	fmt.Fprintf(env.out(), "agy: GoOutside peer set to %s (used when --peer is passed or no local API key is set)\n", peer)
+	return nil
+}
+
+func antigravityResolvePeer(ctx context.Context, env Env, flagPeer string) string {
+	if s := strings.TrimSpace(flagPeer); s != "" {
+		return s
+	}
+	if s := lookupShellEnv(ctx, env, "AGY_PEER", "ANTIGRAVITY_PEER"); s != "" {
+		return s
+	}
+	if stores, err := claudeStores(ctx, env); err == nil {
+		for _, db := range stores {
+			var p string
+			if ok, err := db.Get(ctx, settings.Antigravity, antigravityPeerKey, &p); err == nil && ok && strings.TrimSpace(p) != "" {
+				return strings.TrimSpace(p)
+			}
+		}
+	}
+	return ""
+}
+
+// aiPeerTurn forwards an agent prompt to a hosted godeep peer over GoOutside
+// StreamAgent, using the host's authenticated `agy` CLI with zero local keys.
+func aiPeerTurn(ctx context.Context, env Env, sess *ai.Session, o *aiOpts, peerAddr, text string) error {
+	cl, cleanup, resolved, err := dialGoOutsidePeer(ctx, env, peerAddr)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	out := env.out()
+	sess.Messages = append(sess.Messages, ai.Message{Role: ai.RoleUser, Text: text})
+	sess.SetTitleFromFirstUser()
+	defer func() { _ = aiSaveSession(ctx, env, sess) }()
+
+	agentName := string(sess.Provider)
+	if sess.Provider == ai.ProviderAntigravity {
+		agentName = "agy"
+	}
+	mode := o.mode
+	if mode == "" && o.yes {
+		mode = "auto"
+	}
+	req := gooutside.AgentRequest{
+		Agent:    agentName,
+		Prompt:   text,
+		Model:    o.model,
+		Continue: o.resume == "last",
+		Mode:     mode,
+	}
+	if o.resume != "" && o.resume != "last" {
+		req.Conversation = o.resume
+	}
+
+	var reply strings.Builder
+	wrote := false
+	err = cl.Agent(ctx, req, func(ev gooutside.AgentEvent) {
+		if ev.Kind == "text" && ev.Text != "" {
+			_, _ = io.WriteString(out, ev.Text)
+			reply.WriteString(ev.Text)
+			wrote = true
+		}
+	})
+	if wrote && !strings.HasSuffix(reply.String(), "\n") {
+		fmt.Fprintln(out)
+	}
+	if err != nil {
+		sess.Messages = sess.Messages[:len(sess.Messages)-1]
+		return fmt.Errorf("%s (via GoOutside %s): %w", agentName, resolved, err)
+	}
+	sess.Messages = append(sess.Messages, ai.Message{Role: ai.RoleAssistant, Text: strings.TrimSpace(reply.String())})
+	sess.UpdatedAt = wallNow(env)()
+	return nil
 }
 
 func antigravityAuthStatus(ctx context.Context, env Env) error {
 	out := env.out()
 	model := aiResolveModel(ctx, env, ai.ProviderAntigravity, "")
+	peer := antigravityResolvePeer(ctx, env, "")
+	peerNote := ""
+	if peer != "" {
+		peerNote = ", peer " + peer
+	}
 	st, err := antigravityLoad(ctx, env)
 	if err != nil {
+		if peer != "" {
+			fmt.Fprintf(out, "agy: via GoOutside peer %s (no local API key), model %s\n", peer, model)
+			return nil
+		}
 		return err
 	}
 	if st.apiKey != "" && st.apiKeySrc == "GEMINI_API_KEY (secrets)" {
-		fmt.Fprintf(out, "agy: %s (%d chars), model %s\n", st.apiKeySrc, len(st.apiKey), model)
+		fmt.Fprintf(out, "agy: %s (%d chars)%s, model %s\n", st.apiKeySrc, len(st.apiKey), peerNote, model)
 		return nil
 	}
 	if st.oauth != nil {
@@ -282,11 +530,11 @@ func antigravityAuthStatus(ctx context.Context, env Env) error {
 		if st.quotaProject != "" {
 			proj = ", project " + st.quotaProject
 		}
-		fmt.Fprintf(out, "agy: %s, %s, %s%s, model %s\n",
-			st.oauthSrc, googleExpiryText(st.oauth, wallNow(env)()), refreshInfo, proj, model)
+		fmt.Fprintf(out, "agy: %s, %s, %s%s%s, model %s\n",
+			st.oauthSrc, googleExpiryText(st.oauth, wallNow(env)()), refreshInfo, proj, peerNote, model)
 		return nil
 	}
-	fmt.Fprintf(out, "agy: %s (%d chars), model %s\n", st.apiKeySrc, len(st.apiKey), model)
+	fmt.Fprintf(out, "agy: %s (%d chars)%s, model %s\n", st.apiKeySrc, len(st.apiKey), peerNote, model)
 	return nil
 }
 

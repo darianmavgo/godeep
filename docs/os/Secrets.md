@@ -89,12 +89,27 @@ When no `ANTHROPIC_API_KEY` is set, `claude` uses the OAuth object stored in
 
 ### Antigravity / `agy` (`apps/sh/antigravity.go`)
 
-`agy` (and its aliases `antigravity` / `gemini`) supports two auth paths:
+`agy` (and its aliases `antigravity` / `gemini`) supports three documented paths:
 
-1. **API key (recommended, zero maintenance):** `secrets set GEMINI_API_KEY`,
-   `agy auth key`, or `GEMINI_API_KEY=...` in `../godeep-private/secrets.env`.
-   Works on every Gemini model with no expiry or refresh-token collisions.
-2. **Google OAuth 2.0 (`antigravity/oauth`):** works the same way as
+1. **API key via `make agy-setup` (recommended, standalone bare-metal Wi-Fi):**
+   `make agy-setup` (`cmd/godev/agy_setup.go`) checks existing keys and gcloud
+   ADC, can mint a restricted key automatically via `gcloud services api-keys
+   create` (`--gcloud`), or opens a 1-paste localhost wizard alongside Google
+   AI Studio—verifying the key live and syncing it to `../godeep-private/secrets.env`,
+   host `godeep.db`, `GODEEPDATA:/godeep/godeep.db`, and `apps/sh/secrets/secrets.json`.
+   You can also store one directly with `secrets set GEMINI_API_KEY` or `agy auth key`.
+   On a running native Mac, `agy auth fetch [PEER]` (or `secrets fetch [PEER]`)
+   pulls fresh keys and OAuth tokens live from a trusted `godeep-hosted` peer
+   over GoOutside `StreamSecrets` (requires mTLS `GOOUTSIDE_KEY` or same-user
+   Tailscale) without rebooting or rebuilding the image.
+2. **GoOutside → host `agy` bridge (zero API key required):**
+   Run `agy --peer HOST[:5640] "prompt"` (or save a default with `agy auth peer
+   HOST[:5640]` / `AGY_PEER=HOST`). When `--peer` is passed—or when no local
+   `GEMINI_API_KEY`/OAuth is configured—native `godeep` streams the turn over
+   GoOutside `StreamAgent` (`pkg/gooutside/agent.go`) to a hosted `godeep` peer
+   (`kernel/gooutside_agent_host.go`), which runs your already-authenticated
+   host `agy -p` CLI over LAN, USB-C, or Tailscale.
+3. **Google OAuth 2.0 (`antigravity/oauth`):** works the same way as
    `claude.go` (freshest-expiry load across stores, automatic refresh via
    `https://oauth2.googleapis.com/token`, and write-back to every `godeep.db`
    plus `~/.gemini/oauth_creds.json`), with two Google-specific requirements:

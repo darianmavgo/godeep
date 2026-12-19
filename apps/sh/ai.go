@@ -45,15 +45,17 @@ func aiUsage(p ai.Provider) string {
 func aiUsageNamed(cmd string, p ai.Provider) string {
 	authHelp := "auth [import | key | model | base | clear]"
 	if p == ai.ProviderAntigravity {
-		authHelp = "auth [import | key | login | client | project | refresh | model | base | clear]"
+		authHelp = "auth [import | key | login | client | project | peer | fetch | refresh | model | base | clear]"
 	}
-	return fmt.Sprintf("%s [-m MODEL] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; -y: run tools without asking; -c: continue the last chat). %s %s | models | sessions",
+	return fmt.Sprintf("%s [-m MODEL] [--peer HOST] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; --peer HOST: use host CLI over GoOutside with no local key; -y: run tools without asking; -c: continue the last chat). %s %s | models | sessions",
 		cmd, ai.DisplayName(p), cmd, authHelp)
 }
 
 // aiOpts are an agent command's flags.
 type aiOpts struct {
 	model       string
+	peer        string
+	mode        string
 	print       bool
 	interactive bool
 	yes         bool
@@ -96,15 +98,19 @@ func aiAgentCmd(p ai.Provider) func(context.Context, Env, *proc.Proc, []string) 
 				var mode string
 				mode, err = next()
 				if err == nil {
-					switch strings.ToLower(strings.TrimSpace(mode)) {
+					m := strings.ToLower(strings.TrimSpace(mode))
+					switch m {
 					case "auto":
 						o.yes = true
+						o.mode = m
 					case "accept-edits", "plan":
-						// accepted for agy CLI parity; destructive tools still ask
+						o.mode = m
 					default:
 						err = fmt.Errorf("%s: unknown --mode %q (want auto, accept-edits, or plan)", p, mode)
 					}
 				}
+			case "--peer", "-a":
+				o.peer, err = next()
 			case "--no-tools":
 				o.noTools = true
 			case "-c", "--continue":
@@ -249,11 +255,28 @@ func aiPaint(env Env, color, s string) string {
 func aiREPL(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *aiOpts) error {
 	out := env.out()
 	p := sess.Provider
-	_, src, credErr := aiLoadCredential(ctx, env, p)
+	peer := ""
+	if o.peer != "" {
+		peer = o.peer
+	}
+	var src string
+	var credErr error
+	if peer != "" {
+		src = "GoOutside peer " + peer
+	} else {
+		_, src, credErr = aiLoadCredential(ctx, env, p)
+		if credErr != nil && p == ai.ProviderAntigravity {
+			if fallbackPeer := antigravityResolvePeer(ctx, env, ""); fallbackPeer != "" {
+				peer = fallbackPeer
+				src = "GoOutside peer " + fallbackPeer
+				credErr = nil
+			}
+		}
+	}
 	fmt.Fprintf(out, "%s %s\n", aiPaint(env, aiBold+aiMag, "✻ "+ai.DisplayName(p)), aiPaint(env, aiDim, "on godeep · "+sess.Model))
 	if credErr != nil {
-		// No chat without credentials: leave at once, back to the shell,
-		// rather than open a prompt whose every turn would fail.
+		// No chat without credentials or a peer: leave at once, back to the
+		// shell, rather than open a prompt whose every turn would fail.
 		fmt.Fprintln(out, aiPaint(env, aiRed, credErr.Error()))
 		return statusErr(1)
 	}
@@ -373,8 +396,16 @@ func aiSlash(ctx context.Context, env Env, sess *ai.Session, o *aiOpts, line str
 func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *aiOpts, text string) error {
 	out := env.out()
 	p := sess.Provider
+	if o.peer != "" {
+		return aiPeerTurn(ctx, env, sess, o, o.peer, text)
+	}
 	cred, _, err := aiLoadCredential(ctx, env, p)
 	if err != nil {
+		if p == ai.ProviderAntigravity {
+			if peer := antigravityResolvePeer(ctx, env, ""); peer != "" {
+				return aiPeerTurn(ctx, env, sess, o, peer, text)
+			}
+		}
 		return err
 	}
 	cl, cleanup, err := aiHTTPClient(ctx, env)

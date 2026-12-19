@@ -44,6 +44,6 @@ var targetGroup = map[string]string{
 
 	"firmware": "data", "firmware-wifi": "data", "firmware-bt": "data",
 	"toolchain-sync": "data", "vars": "data", "config": "data", "progress": "data",
-	"hardware": "data", "secrets": "data", "keys": "data", "hooks": "data",
+	"hardware": "data", "secrets": "data", "agy-setup": "data", "keys": "data", "hooks": "data",
 	"omarchy-ref": "data", "omarchy-kit": "data", "devicetree": "data", "lease": "data",
 }

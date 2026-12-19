@@ -9,6 +9,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/kernel/vfs"
+	"godeep/pkg/gooutside"
 	"godeep/pkg/settings"
 )
 
@@ -176,5 +177,54 @@ func TestAntigravityAuthViewAndClientMerge(t *testing.T) {
 	gotStatus := out.String()
 	if !strings.Contains(gotStatus, "auto-refresh ready") || !strings.Contains(gotStatus, "project my-gcp-project") {
 		t.Fatalf("status output:\n%s", gotStatus)
+	}
+
+	// Verify agy auth peer stores, resolves, and clears GoOutside peer.
+	out.Reset()
+	if err := antigravityAuth(ctx, env, []string{"peer", "10.0.0.5:5640"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := antigravityResolvePeer(ctx, env, ""); got != "10.0.0.5:5640" {
+		t.Fatalf("antigravityResolvePeer = %q", got)
+	}
+	if got := antigravityResolvePeer(ctx, env, "override:5640"); got != "override:5640" {
+		t.Fatalf("antigravityResolvePeer flag = %q", got)
+	}
+	if err := antigravityAuth(ctx, env, []string{"peer", "clear"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := antigravityResolvePeer(ctx, env, ""); got != "" {
+		t.Fatalf("peer not cleared: %q", got)
+	}
+
+	// Verify applyFetchedSecrets merges newer secrets, fresher OAuth, and config without leaking values.
+	newer := time.Now().Add(2 * time.Hour).UnixMilli()
+	bundle := gooutside.SecretsBundle{
+		Secrets: map[string]gooutside.SecretItem{
+			"GEMINI_API_KEY": {Value: "AIzaFetchedSecret999999", Source: "peer", Updated: time.Now().UTC()},
+		},
+		OAuth: map[string]map[string]any{
+			"antigravity": {"access_token": "ya29.newer-token", "expiry_date": newer},
+		},
+		Config: map[string]map[string]string{
+			"antigravity": {"project": "fetched-proj"},
+		},
+	}
+	summary, err := applyFetchedSecrets(ctx, env, st, "dev-host:5640", bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(summary, ",")
+	for _, want := range []string{"GEMINI_API_KEY", "antigravity/oauth", "antigravity/project"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("summary missing %q: %v", want, summary)
+		}
+	}
+	if strings.Contains(joined, "AIzaFetchedSecret999999") || strings.Contains(joined, "ya29.newer-token") {
+		t.Fatalf("summary leaked secret: %s", joined)
+	}
+	gotKey, ok, err := st.Secret(ctx, "GEMINI_API_KEY")
+	if err != nil || !ok || gotKey != "AIzaFetchedSecret999999" {
+		t.Fatalf("stored fetched key = (%q, %v, %v)", gotKey, ok, err)
 	}
 }

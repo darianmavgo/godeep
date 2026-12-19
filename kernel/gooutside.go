@@ -128,11 +128,19 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 					keys.Send(input.Event{Kind: input.KeyUp, Code: code, Mods: mods, Time: now})
 				},
 				Hello: func(_ context.Context, peer gooutside.PeerInfo) gooutside.HelloInfo {
+					caps := []string{"exec", "logs", "frame", "type", "key", "put", "desktop", "hello", "secrets"}
+					if hostAgentAvailable() {
+						caps = append(caps, "agent")
+					}
 					return gooutside.HelloInfo{
 						OS:           runtime.GOOS,
 						Transport:    peer.Transport,
-						Capabilities: []string{"exec", "logs", "frame", "type", "key", "put", "desktop", "hello"},
+						Capabilities: caps,
 					}
+				},
+				Agent: runHostAgent,
+				Secrets: func(sctx context.Context, peer gooutside.PeerInfo, req gooutside.SecretsRequest) (gooutside.SecretsBundle, error) {
+					return serveGoOutsideSecrets(sctx, env, peer, req)
 				},
 				Desktop: func(dctx context.Context, _ gooutside.PeerInfo, st gooutside.Stream) error {
 					return gooutside.ServeDesktopFrames(dctx, st, p.Go, func(context.Context) []byte {

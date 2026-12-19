@@ -401,7 +401,7 @@ func aiAuthCmd(ctx context.Context, env Env, p ai.Provider, args []string) error
 	case "import":
 		return aiAuthImport(ctx, env, p, args[1:])
 
-	case "client", "project", "refresh", "login":
+	case "client", "project", "refresh", "login", "peer", "fetch":
 		if p == ai.ProviderAntigravity {
 			return antigravityAuth(ctx, env, args)
 		}
@@ -409,7 +409,7 @@ func aiAuthCmd(ctx context.Context, env Env, p ai.Provider, args []string) error
 
 	default:
 		if p == ai.ProviderAntigravity {
-			return errors.New("usage: agy auth [import [PATH] | key [KEY] | login [--client ID] | client ID [SECRET] | project ID | refresh | model MODEL | base URL | clear]")
+			return errors.New("usage: agy auth [import [PATH] | key [KEY] | login [--client ID] | client ID [SECRET] | project ID | peer [HOST | clear] | fetch [PEER] | refresh | model MODEL | base URL | clear]")
 		}
 		return fmt.Errorf("usage: %s auth [import [VOLUME:PATH] | key [KEY] | model MODEL | base URL | clear]", cmd)
 	}
