@@ -726,6 +726,8 @@ var migrations = []string{
 	desktopModesSchema,
 	// audio_shots: what the microphone heard, as WAV (desktop.go).
 	audioShotSchema,
+	// web_*: browser state (cookies, localStorage, IDB, bookmarks, downloads, autofill, encrypted web_secrets).
+	webSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

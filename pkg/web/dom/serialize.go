@@ -1,0 +1,82 @@
+package dom
+
+import "strings"
+
+var (
+	textEscaper = strings.NewReplacer("&", "&amp;", " ", "&nbsp;", "<", "&lt;", ">", "&gt;")
+	attrEscaper = strings.NewReplacer("&", "&amp;", " ", "&nbsp;", `"`, "&quot;")
+)
+
+// InnerHTML serializes n's children with the HTML fragment algorithm.
+func (n *Node) InnerHTML() string {
+	var b strings.Builder
+	n.writeChildren(&b)
+	return b.String()
+}
+
+// OuterHTML serializes n itself.
+func (n *Node) OuterHTML() string {
+	var b strings.Builder
+	n.write(&b)
+	return b.String()
+}
+
+func (n *Node) writeChildren(b *strings.Builder) {
+	if n == nil {
+		return
+	}
+	if n.Content != nil {
+		n = n.Content
+	}
+	for _, c := range n.Children {
+		c.write(b)
+	}
+}
+
+func (n *Node) write(b *strings.Builder) {
+	if n == nil {
+		return
+	}
+	switch n.Type {
+	case TypeText:
+		if p := n.Parent; p != nil && p.NS == "" && isRawText(p.Tag) {
+			b.WriteString(n.Text)
+			return
+		}
+		b.WriteString(textEscaper.Replace(n.Text))
+	case TypeComment:
+		b.WriteString("<!--" + n.Text + "-->")
+	case TypeDoctype:
+		b.WriteString("<!DOCTYPE " + n.Tag + ">")
+	case TypeElement:
+		b.WriteString("<" + n.Tag)
+		for _, k := range n.AttrNames() {
+			b.WriteString(" " + k + `="` + attrEscaper.Replace(n.Attr[k]) + `"`)
+		}
+		b.WriteString(">")
+		if n.NS == "" && isVoid(n.Tag) {
+			return
+		}
+		n.writeChildren(b)
+		b.WriteString("</" + n.Tag + ">")
+	default:
+		n.writeChildren(b)
+	}
+}
+
+func isRawText(tag string) bool {
+	switch tag {
+	case "style", "script", "xmp", "iframe", "noembed", "noframes", "plaintext", "noscript":
+		return true
+	}
+	return false
+}
+
+func isVoid(tag string) bool {
+	switch tag {
+	case "area", "base", "basefont", "bgsound", "br", "col", "embed", "frame", "hr", "img",
+		"input", "keygen", "link", "meta", "param", "source", "track", "wbr":
+		return true
+	}
+	return false
+}

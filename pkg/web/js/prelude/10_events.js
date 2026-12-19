@@ -1,0 +1,235 @@
+// Events: EventTarget with capture, target and bubble phases, once,
+// passive, signal, handleEvent objects and on* handler properties, and the
+// Event family. The path comes from __eventParent, which the DOM prelude
+// defines (node → parent → document → window).
+"use strict";
+(function () {
+  const g = globalThis;
+  const define = g.__define;
+  const L = Symbol("listeners");
+
+  class Event {
+    constructor(type, init = {}) {
+      if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
+      this._type = String(type);
+      this._bubbles = !!init.bubbles;
+      this._cancelable = !!init.cancelable;
+      this._composed = !!init.composed;
+      this._target = null;
+      this._current = null;
+      this._phase = 0;
+      this._canceled = false;
+      this._stop = false;
+      this._stopNow = false;
+      this._passive = false;
+      this._dispatching = false;
+      this._trusted = false;
+      this.timeStamp = typeof __now === "function" ? __now() : 0;
+    }
+    get type() { return this._type; }
+    get target() { return this._target; }
+    get srcElement() { return this._target; }
+    get currentTarget() { return this._current; }
+    get eventPhase() { return this._phase; }
+    get bubbles() { return this._bubbles; }
+    get cancelable() { return this._cancelable; }
+    get composed() { return this._composed; }
+    get defaultPrevented() { return this._canceled; }
+    get returnValue() { return !this._canceled; }
+    set returnValue(v) { if (!v) this.preventDefault(); }
+    get isTrusted() { return this._trusted; }
+    get cancelBubble() { return this._stop; }
+    set cancelBubble(v) { if (v) this._stop = true; }
+    composedPath() { return this._path ? this._path.slice() : []; }
+    preventDefault() { if (this._cancelable && !this._passive) this._canceled = true; }
+    stopPropagation() { this._stop = true; }
+    stopImmediatePropagation() { this._stop = true; this._stopNow = true; }
+    initEvent(type, bubbles, cancelable) {
+      if (this._dispatching) return;
+      this._type = String(type); this._bubbles = !!bubbles; this._cancelable = !!cancelable;
+      this._canceled = false; this._stop = false; this._stopNow = false;
+    }
+  }
+  Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
+  for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
+
+  const sub = (name, Base, fields) => {
+    const C = class extends Base {
+      constructor(type, init = {}) {
+        super(type, init);
+        for (const [k, d] of Object.entries(fields)) this[k] = init[k] !== undefined ? init[k] : d;
+      }
+    };
+    Object.defineProperty(C, "name", { value: name });
+    define(g, name, C);
+    return C;
+  };
+  define(g, "Event", Event);
+  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this.detail = d; };
+  const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, which: 0 });
+  const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, x: 0, y: 0,
+    movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null };
+  const MouseEvent = sub("MouseEvent", UIEvent, mouse);
+  MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
+  sub("PointerEvent", MouseEvent, { pointerId: 1, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "mouse", isPrimary: true });
+  sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
+  sub("DragEvent", MouseEvent, { dataTransfer: null });
+  const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 });
+  KeyboardEvent.prototype.getModifierState = MouseEvent.prototype.getModifierState;
+  sub("FocusEvent", UIEvent, { relatedTarget: null });
+  sub("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null });
+  sub("CompositionEvent", UIEvent, { data: "" });
+  sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
+  sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: null });
+  sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
+  sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
+  sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
+  sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
+  sub("PopStateEvent", Event, { state: null });
+  sub("PageTransitionEvent", Event, { persisted: false });
+  sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("ClipboardEvent", Event, { clipboardData: null });
+  sub("SubmitEvent", Event, { submitter: null });
+  sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
+  sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "" });
+  sub("MediaQueryListEvent", Event, { media: "", matches: false });
+
+  const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
+
+  class EventTarget {
+    addEventListener(type, cb, opts) {
+      if (cb == null) return;
+      const self = this ?? g;
+      const o = flags(opts);
+      if (o.signal && o.signal.aborted) return;
+      const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
+      type = String(type);
+      let list = map.get(type);
+      if (!list) map.set(type, (list = []));
+      const capture = !!o.capture;
+      if (list.some((l) => l.cb === cb && l.capture === capture)) return;
+      const entry = { cb, capture, once: !!o.once, passive: !!o.passive, removed: false };
+      list.push(entry);
+      if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
+    }
+    removeEventListener(type, cb, opts) {
+      const self = this ?? g;
+      const map = self[L];
+      if (!map) return;
+      const list = map.get(String(type));
+      if (!list) return;
+      const capture = !!flags(opts).capture;
+      const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
+      if (i >= 0) { list[i].removed = true; list.splice(i, 1); }
+    }
+    dispatchEvent(ev) {
+      const self = this ?? g;
+      if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
+      if (ev._dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
+      return dispatch(self, ev);
+    }
+  }
+  define(g, "EventTarget", EventTarget);
+
+  function invoke(target, ev, phase) {
+    const map = target[L];
+    const list = map && map.get(ev._type);
+    ev._current = target;
+    ev._phase = phase;
+    if (list && list.length) {
+      for (const l of list.slice()) {
+        if (l.removed) continue;
+        if (phase === 1 && !l.capture) continue;
+        if (phase === 3 && l.capture) continue;
+        if (l.once) target.removeEventListener(ev._type, l.cb, { capture: l.capture });
+        ev._passive = l.passive;
+        try {
+          if (typeof l.cb === "function") l.cb.call(target, ev);
+          else if (l.cb && typeof l.cb.handleEvent === "function") l.cb.handleEvent(ev);
+        } catch (e) { g.__reportError(e); }
+        ev._passive = false;
+        if (ev._stopNow) break;
+      }
+    }
+  }
+
+  function dispatch(target, ev) {
+    ev._dispatching = true;
+    ev._target = target;
+    const path = [target];
+    for (let p = g.__eventParent(target, ev); p; p = g.__eventParent(p, ev)) path.push(p);
+    ev._path = path;
+    for (let i = path.length - 1; i > 0 && !ev._stop; i--) invoke(path[i], ev, 1);
+    if (!ev._stop) invoke(target, ev, 2);
+    if (ev._bubbles) for (let i = 1; i < path.length && !ev._stop; i++) invoke(path[i], ev, 3);
+    ev._dispatching = false;
+    ev._current = null;
+    ev._phase = 0;
+    ev._stop = false; ev._stopNow = false;
+    return !ev._canceled;
+  }
+  define(g, "__dispatch", dispatch);
+  define(g, "__eventParent", () => null);
+
+  // on* handler properties: element.onclick = fn adds one listener that
+  // calls whatever the property holds.
+  const H = Symbol("handlers");
+  define(g, "__defineHandlers", (proto, names) => {
+    for (const name of names) {
+      const type = name.slice(2);
+      Object.defineProperty(proto, name, {
+        configurable: true, enumerable: true,
+        get() { return (this[H] && this[H][type]) || null; },
+        set(fn) {
+          if (!this[H]) Object.defineProperty(this, H, { value: {} });
+          const had = type in this[H];
+          this[H][type] = typeof fn === "function" ? fn : null;
+          if (!had) {
+            this.addEventListener(type, function (ev) {
+              const f = this[H][type];
+              if (!f) return;
+              const r = type === "error" && ev instanceof g.ErrorEvent
+                ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
+                : f.call(this, ev);
+              if (r === false && type !== "beforeunload") ev.preventDefault();
+              if (type === "error" && r === true) ev.preventDefault();
+            });
+          }
+        },
+      });
+    }
+  });
+  define(g, "__handlerNames", ("abort auxclick beforeinput beforematch beforetoggle blur cancel canplay canplaythrough change click close contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel")
+    .split(" ").map((n) => "on" + n));
+
+  // AbortController / AbortSignal
+  class AbortSignal extends EventTarget {
+    constructor() { super(); this._aborted = false; this._reason = undefined; }
+    get aborted() { return this._aborted; }
+    get reason() { return this._reason; }
+    throwIfAborted() { if (this._aborted) throw this._reason; }
+    static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
+    static timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; }
+    static any(signals) {
+      const c = new AbortController();
+      for (const s of signals) { if (s.aborted) { c.abort(s.reason); break; } s.addEventListener("abort", () => c.abort(s.reason)); }
+      return c.signal;
+    }
+  }
+  g.__defineHandlers(AbortSignal.prototype, ["onabort"]);
+  class AbortController {
+    constructor() { this._signal = new AbortSignal(); }
+    get signal() { return this._signal; }
+    abort(reason) {
+      const s = this._signal;
+      if (s._aborted) return;
+      s._aborted = true;
+      s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
+      s.dispatchEvent(new Event("abort"));
+    }
+  }
+  define(g, "AbortSignal", AbortSignal);
+  define(g, "AbortController", AbortController);
+})();

@@ -1,0 +1,379 @@
+package settings
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ncruces/go-sqlite3"
+)
+
+// webSchema is appended as a migration in settings.go to store all browser
+// state (cookies, localStorage, IndexedDB, bookmarks, downloads, autofill, and
+// AES-256-GCM encrypted origin credentials) inside the single godeep.db.
+const webSchema = `
+CREATE TABLE IF NOT EXISTS web_cookies (
+	domain      TEXT NOT NULL,
+	path        TEXT NOT NULL,
+	name        TEXT NOT NULL,
+	value       TEXT NOT NULL,
+	host_only   INTEGER NOT NULL,
+	secure      INTEGER NOT NULL,
+	http_only   INTEGER NOT NULL,
+	same_site   INTEGER NOT NULL,
+	expires_ms  INTEGER NOT NULL,
+	created_ms  INTEGER NOT NULL,
+	PRIMARY KEY (domain, path, name)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS web_local_storage (
+	origin TEXT NOT NULL,
+	key    TEXT NOT NULL,
+	value  TEXT NOT NULL,
+	PRIMARY KEY (origin, key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS web_autofill (
+	name      TEXT NOT NULL CHECK(length(name) > 0 AND length(name) <= 128),
+	value     TEXT NOT NULL CHECK(length(value) > 0 AND length(value) <= 512),
+	count     INTEGER NOT NULL DEFAULT 1,
+	last_used INTEGER NOT NULL DEFAULT 0,
+	source    TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (name, value)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_web_autofill_name ON web_autofill(name, count DESC, last_used DESC);
+
+CREATE TABLE IF NOT EXISTS web_bookmarks (
+	url     TEXT PRIMARY KEY,
+	title   TEXT NOT NULL,
+	created INTEGER NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS web_idb_stores (
+	origin     TEXT NOT NULL,
+	db_name    TEXT NOT NULL,
+	store_name TEXT NOT NULL,
+	key_path   TEXT NOT NULL DEFAULT '',
+	version    INTEGER NOT NULL DEFAULT 1,
+	PRIMARY KEY (origin, db_name, store_name)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS web_idb_records (
+	origin     TEXT NOT NULL,
+	db_name    TEXT NOT NULL,
+	store_name TEXT NOT NULL,
+	key        TEXT NOT NULL,
+	value      TEXT NOT NULL,
+	PRIMARY KEY (origin, db_name, store_name, key)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS web_downloads (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	url          TEXT NOT NULL,
+	filename     TEXT NOT NULL,
+	save_path    TEXT NOT NULL,
+	bytes        INTEGER NOT NULL DEFAULT 0,
+	mime         TEXT NOT NULL DEFAULT '',
+	status       TEXT NOT NULL DEFAULT 'completed',
+	started_at   INTEGER NOT NULL,
+	completed_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS web_secrets (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	origin       TEXT NOT NULL,
+	username     TEXT NOT NULL,
+	nonce        BLOB NOT NULL,
+	ciphertext   BLOB NOT NULL,
+	created_at   INTEGER NOT NULL,
+	updated_at   INTEGER NOT NULL,
+	UNIQUE(origin, username)
+);
+CREATE INDEX IF NOT EXISTS idx_web_secrets_origin ON web_secrets(origin, updated_at DESC);
+`
+
+// WebBookmark is a saved browser bookmark.
+type WebBookmark struct {
+	URL     string
+	Title   string
+	Created int64
+}
+
+// WebDownload records a downloaded file.
+type WebDownload struct {
+	ID          int64
+	URL         string
+	Filename    string
+	SavePath    string
+	Bytes       int64
+	Mime        string
+	Status      string
+	StartedAt   int64
+	CompletedAt int64
+}
+
+// WebSecretMeta is non-sensitive credential metadata.
+type WebSecretMeta struct {
+	ID        int64  `json:"id"`
+	Origin    string `json:"origin"`
+	Username  string `json:"username"`
+	CreatedAt int64  `json:"created_at"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+// WebSecretCredential is a decrypted origin-scoped credential.
+type WebSecretCredential struct {
+	WebSecretMeta
+	Password string `json:"-"`
+}
+
+var (
+	webMasterMu   sync.Mutex
+	webMasterKeys = map[*Store][]byte{}
+)
+
+// SetWebSecretsMasterKey overrides the 32-byte AES-256 master key for this Store.
+func (s *Store) SetWebSecretsMasterKey(key []byte) error {
+	if len(key) != 32 {
+		return errors.New("settings: web master key must be 32 bytes")
+	}
+	cp := make([]byte, 32)
+	copy(cp, key)
+	webMasterMu.Lock()
+	webMasterKeys[s] = cp
+	webMasterMu.Unlock()
+	return nil
+}
+
+func (s *Store) webMasterKey(ctx context.Context) ([]byte, error) {
+	webMasterMu.Lock()
+	if k := webMasterKeys[s]; len(k) == 32 {
+		webMasterMu.Unlock()
+		return k, nil
+	}
+	webMasterMu.Unlock()
+
+	// Persist a per-DB 32-byte master key in the secrets namespace of godeep.db
+	// if one does not exist yet (works identically on bare metal and hosted).
+	raw, ok, err := s.Secret(ctx, "GODEEP_WEB_VAULT_KEY")
+	if err == nil && ok && raw != "" {
+		if k, derr := hex.DecodeString(strings.TrimSpace(raw)); derr == nil && len(k) == 32 {
+			webMasterMu.Lock()
+			webMasterKeys[s] = k
+			webMasterMu.Unlock()
+			return k, nil
+		}
+	}
+	k := make([]byte, 32)
+	if _, err := io.ReadFull(rand.Reader, k); err != nil {
+		return nil, err
+	}
+	if err := s.PutSecret(ctx, "GODEEP_WEB_VAULT_KEY", hex.EncodeToString(k), "web-vault"); err != nil {
+		return nil, err
+	}
+	webMasterMu.Lock()
+	webMasterKeys[s] = k
+	webMasterMu.Unlock()
+	return k, nil
+}
+
+// NormalizeWebOrigin canonicalizes a URL or host into "scheme://host".
+func NormalizeWebOrigin(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("settings: empty origin")
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("settings: invalid origin %q", raw)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("settings: unsupported origin scheme %q", scheme)
+	}
+	return scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// WebSecretSet encrypts and stores (or updates) a password for (origin, username).
+func (s *Store) WebSecretSet(ctx context.Context, rawOrigin, username, password string) error {
+	origin, err := NormalizeWebOrigin(rawOrigin)
+	if err != nil {
+		return err
+	}
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return errors.New("settings: username and password required")
+	}
+	master, err := s.webMasterKey(ctx)
+	if err != nil {
+		return err
+	}
+	subKey, err := hkdf.Key(sha256.New, master, []byte("godeep-web-secrets-v1"), origin, 32)
+	if err != nil {
+		return err
+	}
+	block, err := aes.NewCipher(subKey)
+	if err != nil {
+		return err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return err
+	}
+	aad := []byte(origin + "\x00" + username)
+	ct := gcm.Seal(nil, nonce, []byte(password), aad)
+	now := time.Now().Unix()
+
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`
+			INSERT INTO web_secrets(origin, username, nonce, ciphertext, created_at, updated_at)
+			VALUES(?, ?, ?, ?, ?, ?)
+			ON CONFLICT(origin, username) DO UPDATE SET
+				nonce = excluded.nonce,
+				ciphertext = excluded.ciphertext,
+				updated_at = excluded.updated_at`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, username)
+		st.BindBlob(3, nonce)
+		st.BindBlob(4, ct)
+		st.BindInt64(5, now)
+		st.BindInt64(6, now)
+		return st.Exec()
+	})
+}
+
+// WebSecretGet decrypts the credential for (origin, username).
+func (s *Store) WebSecretGet(ctx context.Context, rawOrigin, username string) (*WebSecretCredential, bool, error) {
+	origin, err := NormalizeWebOrigin(rawOrigin)
+	if err != nil {
+		return nil, false, err
+	}
+	username = strings.TrimSpace(username)
+	var out WebSecretCredential
+	var nonce, ct []byte
+	var found bool
+	err = s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT id, origin, username, nonce, ciphertext, created_at, updated_at FROM web_secrets WHERE origin = ? AND username = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, username)
+		if st.Step() {
+			found = true
+			out.ID = st.ColumnInt64(0)
+			out.Origin = st.ColumnText(1)
+			out.Username = st.ColumnText(2)
+			nonce = append([]byte(nil), st.ColumnRawBlob(3)...)
+			ct = append([]byte(nil), st.ColumnRawBlob(4)...)
+			out.CreatedAt = st.ColumnInt64(5)
+			out.UpdatedAt = st.ColumnInt64(6)
+		}
+		return st.Err()
+	})
+	if err != nil || !found {
+		return nil, false, err
+	}
+	master, err := s.webMasterKey(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	subKey, err := hkdf.Key(sha256.New, master, []byte("godeep-web-secrets-v1"), origin, 32)
+	if err != nil {
+		return nil, false, err
+	}
+	block, err := aes.NewCipher(subKey)
+	if err != nil {
+		return nil, false, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, false, err
+	}
+	aad := []byte(origin + "\x00" + username)
+	plain, err := gcm.Open(nil, nonce, ct, aad)
+	if err != nil {
+		return nil, false, fmt.Errorf("settings: decrypt web secret: %w", err)
+	}
+	out.Password = string(plain)
+	return &out, true, nil
+}
+
+// WebStorageGet returns a localStorage value for (origin, key).
+func (s *Store) WebStorageGet(ctx context.Context, origin, key string) (string, bool, error) {
+	var val string
+	var found bool
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT value FROM web_local_storage WHERE origin = ? AND key = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, key)
+		if st.Step() {
+			found = true
+			val = st.ColumnText(0)
+		}
+		return st.Err()
+	})
+	return val, found, err
+}
+
+// WebStorageSet stores a localStorage key/value for origin.
+func (s *Store) WebStorageSet(ctx context.Context, origin, key, value string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`
+			INSERT INTO web_local_storage(origin, key, value) VALUES(?, ?, ?)
+			ON CONFLICT(origin, key) DO UPDATE SET value = excluded.value`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, key)
+		st.BindText(3, value)
+		return st.Exec()
+	})
+}
+
+// WebStorageList returns all localStorage key/value pairs for origin.
+func (s *Store) WebStorageList(ctx context.Context, origin string) (map[string]string, error) {
+	out := map[string]string{}
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT key, value FROM web_local_storage WHERE origin = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		for st.Step() {
+			out[st.ColumnText(0)] = st.ColumnText(1)
+		}
+		return st.Err()
+	})
+	return out, err
+}

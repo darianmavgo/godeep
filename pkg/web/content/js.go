@@ -1,0 +1,2177 @@
+package content
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/layout"
+	"github.com/darianmavgo/chromiumgo/media/capture"
+	"github.com/darianmavgo/chromiumgo/media/webrtc"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/ws"
+	"godeep/pkg/web/raster"
+	"godeep/pkg/web/js"
+)
+
+// ConsoleEntry records one console.* call, REPL input/result, or uncaught error.
+type ConsoleEntry struct {
+	ID    int    `json:"id"`
+	Time  int64  `json:"time_ms"`
+	Level string `json:"level"` // "log", "info", "warn", "error", "debug", "eval", "result"
+	Text  string `json:"text"`
+}
+
+// NetworkEntry records one HTTP/resource/fetch request performed for the page.
+type NetworkEntry struct {
+	ID         int    `json:"id"`
+	Time       int64  `json:"time_ms"`
+	Kind       string `json:"kind"` // "document", "fetch", "script", "stylesheet", "image", "iframe"
+	Method     string `json:"method"`
+	URL        string `json:"url"`
+	Status     int    `json:"status"`
+	DurationMS int64  `json:"duration_ms"`
+	Bytes      int    `json:"bytes"`
+	Error      string `json:"error,omitempty"`
+	ReqBody    string `json:"req_body,omitempty"`
+	ResBody    string `json:"res_body,omitempty"`
+}
+
+const (
+	maxConsoleEntries = 500
+	maxNetworkEntries = 300
+)
+
+func previewText(s string, maxLen int) string {
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "…(truncated)"
+}
+
+// AddConsole appends a console entry and bumps DevToolsRev.
+func (p *Page) AddConsole(level, text string) {
+	if p == nil {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.nextConsoleID++
+	p.Console = append(p.Console, ConsoleEntry{
+		ID:    p.nextConsoleID,
+		Time:  time.Now().UnixMilli(),
+		Level: level,
+		Text:  text,
+	})
+	if len(p.Console) > maxConsoleEntries {
+		p.Console = append([]ConsoleEntry(nil), p.Console[len(p.Console)-maxConsoleEntries:]...)
+	}
+	p.DevToolsRev++
+}
+
+// AddNetwork appends a network request entry and bumps DevToolsRev.
+func (p *Page) AddNetwork(e NetworkEntry) {
+	if p == nil {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.nextNetworkID++
+	e.ID = p.nextNetworkID
+	if e.Time == 0 {
+		e.Time = time.Now().UnixMilli()
+	}
+	p.Network = append(p.Network, e)
+	if len(p.Network) > maxNetworkEntries {
+		p.Network = append([]NetworkEntry(nil), p.Network[len(p.Network)-maxNetworkEntries:]...)
+	}
+	p.DevToolsRev++
+}
+
+// PrependNetwork inserts a network entry (such as the initial document fetch) at the front.
+func (p *Page) PrependNetwork(e NetworkEntry) {
+	if p == nil {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.nextNetworkID++
+	e.ID = p.nextNetworkID
+	if e.Time == 0 {
+		e.Time = time.Now().UnixMilli()
+	}
+	p.Network = append([]NetworkEntry{e}, p.Network...)
+	if len(p.Network) > maxNetworkEntries {
+		p.Network = p.Network[:maxNetworkEntries]
+	}
+	p.DevToolsRev++
+}
+
+// ClearConsole removes recorded console entries and bumps DevToolsRev.
+func (p *Page) ClearConsole() {
+	if p == nil {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.Console = nil
+	p.DevToolsRev++
+}
+
+// ClearNetwork removes recorded network entries and bumps DevToolsRev.
+func (p *Page) ClearNetwork() {
+	if p == nil {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	p.Network = nil
+	p.DevToolsRev++
+}
+
+// ConsoleSnapshot returns a copy of all recorded console entries.
+func (p *Page) ConsoleSnapshot() []ConsoleEntry {
+	if p == nil {
+		return nil
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	out := make([]ConsoleEntry, len(p.Console))
+	copy(out, p.Console)
+	return out
+}
+
+// NetworkSnapshot returns a copy of all recorded network entries.
+func (p *Page) NetworkSnapshot() []NetworkEntry {
+	if p == nil {
+		return nil
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	out := make([]NetworkEntry, len(p.Network))
+	copy(out, p.Network)
+	return out
+}
+
+// TelemetrySummary returns the current DevTools revision plus error counts for toolbar badges.
+func (p *Page) TelemetrySummary() (rev uint64, consoleErrs int, netErrs int) {
+	if p == nil {
+		return 0, 0, 0
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	for _, c := range p.Console {
+		if c.Level == "error" {
+			consoleErrs++
+		}
+	}
+	for _, n := range p.Network {
+		if n.Error != "" || n.Status >= 400 {
+			netErrs++
+		}
+	}
+	return p.DevToolsRev, consoleErrs, netErrs
+}
+
+// Origin returns the page's scheme://host origin, if any.
+func (p *Page) Origin() string {
+	if p == nil {
+		return ""
+	}
+	return p.origin
+}
+
+// CookiesSnapshot returns visible document cookies as key -> value pairs.
+func (p *Page) CookiesSnapshot() map[string]string {
+	out := map[string]string{}
+	if p == nil {
+		return out
+	}
+	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+		raw := p.fetcher.Cookies.DocumentCookie(p.Base)
+		for _, part := range strings.Split(raw, ";") {
+			part = strings.TrimSpace(part)
+			if k, v, ok := strings.Cut(part, "="); ok {
+				out[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
+		return out
+	}
+	for k, v := range p.cookies {
+		out[k] = v
+	}
+	return out
+}
+
+// LocalStorageSnapshot returns origin-scoped localStorage entries.
+func (p *Page) LocalStorageSnapshot() map[string]string {
+	out := map[string]string{}
+	if p == nil {
+		return out
+	}
+	if p.store != nil && p.origin != "" {
+		if m, err := p.store.StorageList(p.ctxOrBG(), p.origin); err == nil {
+			return m
+		}
+	}
+	for k, v := range p.localStorage {
+		out[k] = v
+	}
+	return out
+}
+
+// isExecutableScript reports whether a <script> element holds JavaScript.
+func isExecutableScript(n *dom.Node) bool {
+	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
+		return false
+	}
+	t := strings.ToLower(strings.TrimSpace(n.Get("type")))
+	if i := strings.IndexByte(t, ';'); i >= 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	switch t {
+	case "", "text/javascript", "application/javascript", "application/x-javascript",
+		"text/ecmascript", "application/ecmascript", "module":
+		return true
+	}
+	return false
+}
+
+func hasExecutableScripts(doc *dom.Node) bool {
+	found := false
+	doc.Walk(func(n *dom.Node) {
+		if !found && isExecutableScript(n) {
+			found = true
+		}
+	})
+	return found
+}
+
+// Close releases the page's JavaScript runtime and any open WebSockets.
+func (p *Page) Close() error {
+	if p == nil {
+		return nil
+	}
+	p.wsMu.Lock()
+	conns := p.wsConns
+	p.wsConns = nil
+	p.wsMu.Unlock()
+	for _, c := range conns {
+		_ = c.Close(1001, "page closed")
+	}
+	if p.media != nil {
+		p.media.Close()
+		p.media = nil
+	}
+	if p.rtc != nil {
+		p.rtc.Close()
+		p.rtc = nil
+	}
+	if p.Runtime != nil {
+		err := p.Runtime.Close()
+		p.Runtime = nil
+		return err
+	}
+	return nil
+}
+
+// EnsureJS starts the page's JavaScript runtime and runs the DOM/BOM prelude
+// if it has not been started yet.
+func (p *Page) EnsureJS() error {
+	if p.Runtime != nil {
+		return nil
+	}
+	rt, err := js.New(js.Options{
+		Virtual: !p.wallClock,
+		Console: func(level, msg string) {
+			p.AddConsole(level, msg)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	p.Runtime = rt
+	p.JSDOM = js.BindDOM(rt, p.Doc, p)
+	if p.cookies == nil {
+		p.cookies = map[string]string{}
+	}
+	if p.localStorage == nil {
+		p.localStorage = map[string]string{}
+	}
+	if p.viewportW <= 0 {
+		p.viewportW = DefaultViewport
+	}
+	if p.viewportH <= 0 {
+		p.viewportH = 600
+	}
+	if err := rt.Register("__host", p.hostCall); err != nil {
+		rt.Close()
+		p.Runtime = nil
+		return err
+	}
+	if err := rt.RunPrelude(); err != nil {
+		rt.Close()
+		p.Runtime = nil
+		return err
+	}
+	return nil
+}
+
+// Eval runs src in the page's JavaScript runtime and refreshes styles if the DOM changed.
+func (p *Page) Eval(src, name string) error {
+	if err := p.EnsureJS(); err != nil {
+		return err
+	}
+	err := p.Runtime.Eval(src, name)
+	if err != nil {
+		p.JSErrors = append(p.JSErrors, err)
+	}
+	p.FlushCanvases()
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+	return err
+}
+
+// EvalConsole executes a DevTools console expression, logs both the input and
+// formatted output (or error) to the page's console, and refreshes styles if mutated.
+func (p *Page) EvalConsole(expr string) (string, error) {
+	p.AddConsole("eval", expr)
+	if err := p.EnsureJS(); err != nil {
+		p.AddConsole("error", err.Error())
+		return "", err
+	}
+	val, err := p.Runtime.EvalValue(expr, "devtools-console")
+	if err != nil {
+		p.JSErrors = append(p.JSErrors, err)
+		return "", err
+	}
+	p.AddConsole("result", val)
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+	return val, nil
+}
+
+// InvalidateSheets forces stylesheets to be re-parsed (e.g. after toggling Dark Mode).
+func (p *Page) InvalidateSheets() {
+	if p == nil {
+		return
+	}
+	p.sheetsDirty = true
+	p.stylesDirty = true
+	p.boxDirty = true
+	p.frameDirty = true
+	p.ruleSet = nil
+	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+}
+
+// RefreshStyles recomputes CSS styles from current <style> and <link> elements.
+func (p *Page) RefreshStyles() {
+	if p.ruleSet == nil || p.sheetsDirty {
+		order := 0
+		rules := css.Parse(css.UserAgent, css.OriginUA, &order)
+		for _, sheet := range p.sheets {
+			rules = append(rules, css.Parse(sheet, css.OriginAuthor, &order)...)
+		}
+		p.ruleSet = css.NewRuleSet(rules)
+		p.sheetsDirty = false
+	}
+	// Fast path: incremental subtree style recalc when only a bounded set of nodes
+	// had class/id/style attributes modified and no positional selectors are active.
+	if !p.boxDirty && p.lastBox != nil && p.Styles != nil && p.ruleSet != nil && !p.ruleSet.HasPositional() &&
+		len(p.dirtyStyleNodes) > 0 && len(p.dirtyStyleNodes) <= 64 {
+		dirty := p.dirtyStyleNodes
+		p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+		p.stylesDirty = false
+		if !p.ruleSet.ApplyDirtyNodes(dirty, p.Styles) {
+			rebindBoxStyles(p.lastBox, p.Styles)
+			return
+		}
+		p.boxDirty = true
+		return
+	}
+	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+	prevStyles := p.Styles
+	newStyles := p.ruleSet.Apply(p.Doc)
+	p.Styles = newStyles
+	p.stylesDirty = false
+	if !p.boxDirty && p.lastBox != nil && prevStyles != nil && len(newStyles) == len(prevStyles) {
+		layoutChanged := false
+		for n, ns := range newStyles {
+			if !ns.LayoutEqual(prevStyles[n]) {
+				layoutChanged = true
+				break
+			}
+		}
+		if !layoutChanged {
+			// Paint-only style change (e.g. background/color/opacity): update Box.Style pointers in place and skip relayout.
+			rebindBoxStyles(p.lastBox, newStyles)
+			return
+		}
+	}
+	p.boxDirty = true
+	p.syncInlineSVGs()
+}
+
+func svgHasDrawableShapes(n *dom.Node) bool {
+	if n == nil {
+		return false
+	}
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		switch c.Tag {
+		case "path", "rect", "circle", "ellipse", "polygon", "text", "use":
+			return true
+		case "defs", "symbol", "clippath", "mask", "title", "desc", "metadata", "style":
+			continue
+		default:
+			if svgHasDrawableShapes(c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
+	var b strings.Builder
+	var write func(*dom.Node, int)
+	write = func(cur *dom.Node, depth int) {
+		if cur == nil || depth > 8 {
+			return
+		}
+		switch cur.Type {
+		case dom.TypeText:
+			b.WriteString(cur.Text)
+			return
+		case dom.TypeElement:
+			if cur.Tag == "use" {
+				href := cur.Get("href")
+				if href == "" {
+					href = cur.Get("xlink:href")
+				}
+				if strings.HasPrefix(href, "#") {
+					if target := defs[href[1:]]; target != nil {
+						if target.Tag == "symbol" {
+							for _, ch := range target.Children {
+								write(ch, depth+1)
+							}
+						} else {
+							write(target, depth+1)
+						}
+					}
+				}
+				return
+			}
+			b.WriteByte('<')
+			b.WriteString(cur.Tag)
+			// If this is the root <svg> without a viewBox and contains a <use> pointing
+			// to a <symbol viewBox="...">, inherit that viewBox.
+			if cur == n && cur.Get("viewbox") == "" && cur.Get("viewBox") == "" {
+				var findUseVB func(*dom.Node) string
+				findUseVB = func(x *dom.Node) string {
+					for _, ch := range x.Children {
+						if ch.Type != dom.TypeElement {
+							continue
+						}
+						if ch.Tag == "use" {
+							h := ch.Get("href")
+							if h == "" {
+								h = ch.Get("xlink:href")
+							}
+							if strings.HasPrefix(h, "#") {
+								if t := defs[h[1:]]; t != nil {
+									if vb := t.Get("viewbox"); vb != "" {
+										return vb
+									}
+									if vb := t.Get("viewBox"); vb != "" {
+										return vb
+									}
+								}
+							}
+						}
+						if vb := findUseVB(ch); vb != "" {
+							return vb
+						}
+					}
+					return ""
+				}
+				if vb := findUseVB(cur); vb != "" {
+					b.WriteString(` viewBox="`)
+					b.WriteString(vb)
+					b.WriteByte('"')
+				}
+			}
+			for k, v := range cur.Attr {
+				b.WriteByte(' ')
+				b.WriteString(k)
+				b.WriteString(`="`)
+				b.WriteString(strings.ReplaceAll(v, `"`, "&quot;"))
+				b.WriteByte('"')
+			}
+			b.WriteByte('>')
+			for _, ch := range cur.Children {
+				write(ch, depth+1)
+			}
+			b.WriteString("</")
+			b.WriteString(cur.Tag)
+			b.WriteByte('>')
+		}
+	}
+	write(n, 0)
+	return b.String()
+}
+
+// syncInlineSVGs rasterizes visible inline <svg> elements into p.Replaced using
+// each element's computed CSS color for fill="currentColor", caching by markup+color.
+func (p *Page) syncInlineSVGs() {
+	if p == nil || p.Doc == nil || p.Replaced == nil {
+		return
+	}
+	if p.svgCache == nil {
+		p.svgCache = map[*dom.Node]string{}
+	}
+	// Index SVG symbol/def targets by id so <use href="#id"> resolves cleanly.
+	var defs map[string]*dom.Node
+	var collectDefs func(*dom.Node)
+	collectDefs = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement {
+			if id := n.Get("id"); id != "" {
+				switch n.Tag {
+				case "symbol", "g", "path", "rect", "circle", "ellipse", "polygon", "svg":
+					if defs == nil {
+						defs = map[string]*dom.Node{}
+					}
+					defs[id] = n
+				}
+			}
+		}
+		for _, c := range n.Children {
+			collectDefs(c)
+		}
+		if n.ShadowRoot != nil {
+			collectDefs(n.ShadowRoot)
+		}
+	}
+	collectDefs(p.Doc)
+
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement && n.Tag == "svg" {
+			st := p.Styles[n]
+			if st != nil && st.Display == "none" {
+				return
+			}
+			if !svgHasDrawableShapes(n) {
+				return
+			}
+			curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+			if st != nil {
+				curColor = st.Color
+			}
+			markup := serializeSVGWithUses(n, defs)
+			key := fmt.Sprintf("%02x%02x%02x%02x:%s", curColor.R, curColor.G, curColor.B, curColor.A, markup)
+			if p.svgCache[n] != key {
+				if img, _, err := skia.DecodeSVGWithColor([]byte(markup), curColor); err == nil && img != nil {
+					p.Replaced[n] = img
+					p.svgCache[n] = key
+					p.boxDirty = true
+					p.frameDirty = true
+				}
+			}
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+		if n.ShadowRoot != nil {
+			walk(n.ShadowRoot)
+		}
+	}
+	walk(p.Doc)
+}
+
+func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
+	if b == nil {
+		return
+	}
+	if b.Node != nil {
+		if st := styles[b.Node]; st != nil {
+			b.Style = st
+		}
+	}
+	for _, c := range b.Children {
+		rebindBoxStyles(c, styles)
+	}
+}
+
+func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) error {
+	if err := p.EnsureJS(); err != nil {
+		return err
+	}
+	p.ctx = ctx
+	var scripts []*dom.Node
+	p.Doc.Walk(func(n *dom.Node) {
+		if isExecutableScript(n) {
+			scripts = append(scripts, n)
+		}
+	})
+	p.Runtime.Eval(`globalThis.__readyState = "loading";`, "readyState")
+	for i, s := range scripts {
+		if ctx.Err() != nil {
+			break
+		}
+		p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+	}
+	p.Runtime.Eval(`
+		globalThis.__readyState = "interactive";
+		document.dispatchEvent(new Event("readystatechange"));
+		document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+		globalThis.__readyState = "complete";
+		document.dispatchEvent(new Event("readystatechange"));
+		window.dispatchEvent(new Event("load"));
+	`, "lifecycle")
+
+	if settle <= 0 {
+		settle = 150 * time.Millisecond
+	}
+	_ = p.Runtime.Settle(ctx, settle, 2*time.Second)
+	p.FlushCanvases()
+	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+	return nil
+}
+
+func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName string) {
+	if p.Runtime == nil || s == nil {
+		return
+	}
+	id := p.JSDOM.ID(s)
+	_, _ = p.Runtime.Call("__markStarted", id)
+
+	srcAttr := strings.TrimSpace(s.Get("src"))
+	var code string
+	name := fallbackName
+	if srcAttr != "" {
+		if p.skipExternalScripts {
+			return
+		}
+		start := time.Now()
+		b, err := readRef(ctx, p.Base, srcAttr, p.fetcher)
+		dur := time.Since(start)
+		resolved := srcAttr
+		if p.Base != nil {
+			if u, perr := url.Parse(srcAttr); perr == nil {
+				resolved = p.Base.ResolveReference(u).String()
+			}
+		}
+		if err != nil {
+			p.AddNetwork(NetworkEntry{
+				Kind:       "script",
+				Method:     "GET",
+				URL:        resolved,
+				Status:     0,
+				DurationMS: dur.Milliseconds(),
+				Error:      err.Error(),
+			})
+			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
+			_, _ = p.Runtime.Call("__loaded", id, false)
+			return
+		}
+		p.AddNetwork(NetworkEntry{
+			Kind:       "script",
+			Method:     "GET",
+			URL:        resolved,
+			Status:     200,
+			DurationMS: dur.Milliseconds(),
+			Bytes:      len(b),
+		})
+		code = string(b)
+		name = srcAttr
+	} else {
+		code = s.TextContent()
+	}
+	if strings.TrimSpace(code) == "" {
+		if srcAttr != "" {
+			_, _ = p.Runtime.Call("__loaded", id, true)
+		}
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(s.Get("type")), "module") {
+		modURL := name
+		if srcAttr != "" && p.Base != nil {
+			if u, perr := url.Parse(srcAttr); perr == nil {
+				modURL = p.Base.ResolveReference(u).String()
+			}
+		}
+		p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+		if err := p.executeESModule(ctx, code, modURL); err != nil {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
+		}
+		p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+		if srcAttr != "" {
+			_, _ = p.Runtime.Call("__loaded", id, true)
+		}
+		return
+	}
+	p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+	p.ScriptsRun++
+	if err := p.Runtime.Eval(code, name); err != nil {
+		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
+	}
+	p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+	if srcAttr != "" {
+		_, _ = p.Runtime.Call("__loaded", id, true)
+	}
+}
+
+// ---- js.Host implementation -------------------------------------------------
+
+func (p *Page) ensureBox() *layout.Box {
+	if p.stylesDirty || p.Styles == nil {
+		p.RefreshStyles()
+	}
+	w := p.viewportW
+	if w <= 0 {
+		w = DefaultViewport
+	}
+	if p.boxDirty || p.lastBox == nil || p.lastWidth != w {
+		p.lastBox = layout.Layout(p.Doc, p.Styles, p.Replaced, p.fonts, w)
+		p.lastWidth = w
+		p.boxDirty = false
+	}
+	return p.lastBox
+}
+
+func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
+	if b == nil || target == nil {
+		return nil
+	}
+	if b.Node == target {
+		return b
+	}
+	for _, c := range b.Children {
+		if f := findBoxForNode(c, target); f != nil {
+			return f
+		}
+	}
+	return nil
+}
+
+// Rect returns the border box of n relative to the viewport.
+func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
+	b := findBoxForNode(p.ensureBox(), n)
+	if b == nil {
+		return 0, 0, 0, 0, false
+	}
+	return b.X - p.scrollX, b.Y - p.scrollY, b.W, b.H, true
+}
+
+// ComputedStyle returns a computed CSS property string for n.
+func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+	if p.stylesDirty || p.Styles == nil {
+		p.RefreshStyles()
+	}
+	st := p.Styles[n]
+	if st == nil {
+		st = css.Initial()
+	}
+	switch strings.ToLower(prop) {
+	case "display":
+		return st.Display
+	case "color":
+		return fmt.Sprintf("rgb(%d, %d, %d)", st.Color.R, st.Color.G, st.Color.B)
+	case "background-color":
+		if st.Background.A == 0 {
+			return "rgba(0, 0, 0, 0)"
+		}
+		return fmt.Sprintf("rgb(%d, %d, %d)", st.Background.R, st.Background.G, st.Background.B)
+	case "font-size":
+		return fmt.Sprintf("%gpx", st.FontSize)
+	case "font-weight":
+		return strconv.Itoa(st.FontWeight)
+	case "font-style":
+		return st.FontStyle
+	case "font-family":
+		return st.FontFamily
+	case "text-align":
+		return st.TextAlign
+	case "white-space":
+		return st.WhiteSpace
+	case "width":
+		if st.Width.Unit == css.UnitPx {
+			return fmt.Sprintf("%gpx", st.Width.Value)
+		}
+		if _, _, w, _, ok := p.Rect(n); ok {
+			return fmt.Sprintf("%gpx", w)
+		}
+		return "auto"
+	case "height":
+		if st.Height.Unit == css.UnitPx {
+			return fmt.Sprintf("%gpx", st.Height.Value)
+		}
+		if _, _, _, h, ok := p.Rect(n); ok {
+			return fmt.Sprintf("%gpx", h)
+		}
+		return "auto"
+	}
+	return ""
+}
+
+// Viewport returns the viewport size and scroll offset.
+func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
+	w, h = p.viewportW, p.viewportH
+	if w <= 0 {
+		w = DefaultViewport
+	}
+	if h <= 0 {
+		h = 600
+	}
+	return w, h, p.scrollX, p.scrollY
+}
+
+// ScrollTo updates the page scroll offset.
+func (p *Page) ScrollTo(x, y float64) {
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	p.scrollX, p.scrollY = x, y
+}
+
+// Changed marks style and layout stale after a DOM mutation.
+func (p *Page) Changed() {
+	p.stylesDirty = true
+	p.boxDirty = true
+	p.frameDirty = true
+	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+}
+
+// StyleChanged marks only styles stale (e.g. class/id/style attribute change);
+// RefreshStyles will skip relayout if only paint-only properties changed.
+func (p *Page) StyleChanged() {
+	p.stylesDirty = true
+	p.frameDirty = true
+	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+}
+
+// StyleChangedNode marks a single element's subtree for incremental style recalc.
+func (p *Page) StyleChangedNode(n *dom.Node) {
+	p.stylesDirty = true
+	p.frameDirty = true
+	if n == nil || p.boxDirty {
+		return
+	}
+	if len(p.dirtyStyleNodes) <= 64 {
+		p.dirtyStyleNodes = append(p.dirtyStyleNodes, n)
+	}
+}
+
+// ---- __host bridge ----------------------------------------------------------
+
+func (p *Page) hostCall(a []any) (any, error) {
+	if len(a) == 0 {
+		return nil, nil
+	}
+	op := fmt.Sprint(a[0])
+	switch op {
+	case "url":
+		return p.URL, nil
+	case "esm":
+		if len(a) >= 3 && !p.skipExternalScripts {
+			baseStr := fmt.Sprint(a[1])
+			specStr := fmt.Sprint(a[2])
+			depURL := resolveModuleURL(baseStr, specStr)
+			if depURL != "" && !p.esmLoaded[depURL] {
+				base := p.Base
+				if bu, err := url.Parse(baseStr); err == nil && bu.Scheme != "" {
+					base = bu
+				}
+				if b, err := readRef(p.ctxOrBG(), base, depURL, p.fetcher); err == nil {
+					_ = p.executeESModule(p.ctxOrBG(), string(b), depURL)
+				}
+			}
+			return depURL, nil
+		}
+		return "", nil
+	case "userAgent":
+		if p.fetcher != nil {
+			if ua := p.fetcher.GetUserAgent(); ua != "" {
+				return ua, nil
+			}
+		}
+		return fetch.SafariUserAgent, nil
+	case "referrer":
+		return "", nil
+	case "cookie":
+		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+			return p.fetcher.Cookies.DocumentCookie(p.Base), nil
+		}
+		var parts []string
+		for k, v := range p.cookies {
+			parts = append(parts, k+"="+v)
+		}
+		return strings.Join(parts, "; "), nil
+	case "setCookie":
+		if len(a) > 1 {
+			raw := fmt.Sprint(a[1])
+			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+				p.fetcher.Cookies.SetDocumentCookie(p.Base, raw)
+				return nil, nil
+			}
+			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
+				raw = raw[:semi]
+			}
+			if k, v, ok := strings.Cut(strings.TrimSpace(raw), "="); ok {
+				p.cookies[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
+		return nil, nil
+	case "hasParent":
+		return p.parentPostMessage != nil, nil
+	case "parentPostMessage":
+		if p.parentPostMessage != nil && len(a) > 1 {
+			targetOrigin := "*"
+			if len(a) > 2 && a[2] != nil {
+				targetOrigin = fmt.Sprint(a[2])
+			}
+			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
+		}
+		return nil, nil
+	case "idbStores":
+		if p.store != nil && p.origin != "" && len(a) > 1 {
+			if list, err := p.store.IDBStores(p.ctxOrBG(), p.origin, fmt.Sprint(a[1])); err == nil {
+				b, _ := json.Marshal(list)
+				return string(b), nil
+			}
+		}
+		return "[]", nil
+	case "idbCreateStore":
+		if p.store != nil && p.origin != "" && len(a) > 4 {
+			_ = p.store.IDBCreateStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), toIntAny(a[4]))
+		}
+		return true, nil
+	case "idbDeleteStore":
+		if p.store != nil && p.origin != "" && len(a) > 2 {
+			_ = p.store.IDBDeleteStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		}
+		return true, nil
+	case "idbDeleteDB":
+		if p.store != nil && p.origin != "" && len(a) > 1 {
+			_ = p.store.IDBDeleteDB(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]))
+		}
+		return true, nil
+	case "idbGet":
+		if p.store != nil && p.origin != "" && len(a) > 3 {
+			if v, ok, err := p.store.IDBGet(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err == nil && ok {
+				return v, nil
+			}
+		}
+		return nil, nil
+	case "idbPut":
+		if p.store != nil && p.origin != "" && len(a) > 4 {
+			_ = p.store.IDBPut(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
+		}
+		return true, nil
+	case "idbDelete":
+		if p.store != nil && p.origin != "" && len(a) > 3 {
+			_ = p.store.IDBDelete(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return true, nil
+	case "idbClear":
+		if p.store != nil && p.origin != "" && len(a) > 2 {
+			_ = p.store.IDBClear(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		}
+		return true, nil
+	case "idbGetAll":
+		if p.store != nil && p.origin != "" && len(a) > 2 {
+			if vals, err := p.store.IDBGetAll(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
+				b, _ := json.Marshal(vals)
+				return string(b), nil
+			}
+		}
+		return "[]", nil
+	case "idbKeys":
+		if p.store != nil && p.origin != "" && len(a) > 2 {
+			if keys, err := p.store.IDBKeys(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
+				b, _ := json.Marshal(keys)
+				return string(b), nil
+			}
+		}
+		return "[]", nil
+	case "storageGet":
+		if len(a) > 1 {
+			k := fmt.Sprint(a[1])
+			if p.store != nil && p.origin != "" {
+				if v, ok, err := p.store.StorageGet(p.ctxOrBG(), p.origin, k); err == nil && ok {
+					return v, nil
+				}
+				return nil, nil
+			}
+			if v, ok := p.localStorage[k]; ok {
+				return v, nil
+			}
+		}
+		return nil, nil
+	case "storageSet":
+		if len(a) > 2 {
+			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
+			if p.store != nil && p.origin != "" {
+				_ = p.store.StorageSet(p.ctxOrBG(), p.origin, k, v)
+				return nil, nil
+			}
+			p.localStorage[k] = v
+		}
+		return nil, nil
+	case "storageDel":
+		if len(a) > 1 {
+			k := fmt.Sprint(a[1])
+			if p.store != nil && p.origin != "" {
+				_ = p.store.StorageDelete(p.ctxOrBG(), p.origin, k)
+				return nil, nil
+			}
+			delete(p.localStorage, k)
+		}
+		return nil, nil
+	case "storageClear":
+		if p.store != nil && p.origin != "" {
+			_ = p.store.StorageClear(p.ctxOrBG(), p.origin)
+			return nil, nil
+		}
+		p.localStorage = map[string]string{}
+		return nil, nil
+	case "imageSize":
+		if len(a) > 1 {
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			if img, ok := p.Replaced[n]; ok && img != nil {
+				b := img.Bounds()
+				return []any{b.Dx(), b.Dy()}, nil
+			}
+		}
+		return nil, nil
+	case "script":
+		if len(a) > 1 {
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			if isExecutableScript(n) {
+				srcAttr := strings.TrimSpace(n.Get("src"))
+				if srcAttr == "" {
+					p.executeScriptNode(p.ctxOrBG(), n, "dynamic-script")
+				} else if !p.skipExternalScripts {
+					id := p.JSDOM.ID(n)
+					_, _ = p.Runtime.Call("__markStarted", id)
+					ctx := p.ctxOrBG()
+					base := p.Base
+					fetcher := p.fetcher
+					p.Runtime.Begin()
+					start := time.Now()
+					go func() {
+						b, err := readRef(ctx, base, srcAttr, fetcher)
+						dur := time.Since(start)
+						resolved := srcAttr
+						if base != nil {
+							if u, perr := url.Parse(srcAttr); perr == nil {
+								resolved = base.ResolveReference(u).String()
+							}
+						}
+						p.Runtime.Post(func() {
+							defer p.Runtime.Done()
+							if err != nil {
+								p.AddNetwork(NetworkEntry{
+									Kind:       "script",
+									Method:     "GET",
+									URL:        resolved,
+									Status:     0,
+									DurationMS: dur.Milliseconds(),
+									Error:      err.Error(),
+								})
+								p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
+								_, _ = p.Runtime.Call("__loaded", id, false)
+								return
+							}
+							p.AddNetwork(NetworkEntry{
+								Kind:       "script",
+								Method:     "GET",
+								URL:        resolved,
+								Status:     200,
+								DurationMS: dur.Milliseconds(),
+								Bytes:      len(b),
+							})
+							code := string(b)
+							if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
+								p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+								if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
+									p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+								}
+								p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+							} else if strings.TrimSpace(code) != "" {
+								p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+								p.ScriptsRun++
+								if eerr := p.Runtime.Eval(code, srcAttr); eerr != nil {
+									p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+								}
+								p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+							}
+							_, _ = p.Runtime.Call("__loaded", id, true)
+						})
+					}()
+				}
+			}
+		}
+		return nil, nil
+	case "resource":
+		if len(a) > 1 {
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			if n != nil {
+				switch n.Tag {
+				case "style":
+					p.sheets = append(p.sheets, n.TextContent())
+					p.sheetsDirty = true
+					p.stylesDirty = true
+					p.frameDirty = true
+				case "link":
+					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
+						if b, err := readRef(p.ctxOrBG(), p.Base, n.Get("href"), p.fetcher); err == nil {
+							p.sheets = append(p.sheets, string(b))
+							p.sheetsDirty = true
+							p.stylesDirty = true
+							p.frameDirty = true
+						}
+					}
+				case "img":
+					if src := n.Get("src"); src != "" && p.fetcher != nil {
+						if b, err := readRef(p.ctxOrBG(), p.Base, src, p.fetcher); err == nil {
+							if img, _, err := skia.Decode(b); err == nil {
+								p.Replaced[n] = img
+								p.boxDirty = true
+								p.frameDirty = true
+							}
+						}
+					}
+				case "iframe":
+					p.handleIframeResource(n)
+				}
+			}
+		}
+		return nil, nil
+	case "canvas":
+		return p.handleCanvasOp(a[1:]), nil
+	case "canvasBatch":
+		if len(a) >= 3 {
+			if raw, ok := a[2].(string); ok {
+				p.handleCanvasBatch(toIntAny(a[1]), raw)
+			}
+		}
+		return nil, nil
+	case "fetch":
+		if len(a) < 5 {
+			return false, nil
+		}
+		id := toIntAny(a[1])
+		method := strings.ToUpper(strings.TrimSpace(fmt.Sprint(a[2])))
+		if method == "" {
+			method = http.MethodGet
+		}
+		reqURL := fmt.Sprint(a[3])
+		hdrJSON := fmt.Sprint(a[4])
+		var bodyBytes []byte
+		if len(a) > 5 && a[5] != nil {
+			if s := fmt.Sprint(a[5]); s != "" {
+				if len(a) > 6 && a[6] == true {
+					if dec, derr := base64.StdEncoding.DecodeString(s); derr == nil {
+						bodyBytes = dec
+					} else {
+						bodyBytes = []byte(s)
+					}
+				} else {
+					bodyBytes = []byte(s)
+				}
+			}
+		}
+		u, err := url.Parse(reqURL)
+		if err != nil {
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", err.Error())
+			})
+			return true, nil
+		}
+		if p.Base != nil {
+			u = p.Base.ResolveReference(u)
+		}
+		if u.Scheme == "file" && p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+			p.Runtime.Post(func() {
+				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "blocked file URL from http(s)")
+			})
+			return true, nil
+		}
+		if p.fetcher == nil {
+			return false, nil
+		}
+		reqHeader := make(http.Header)
+		if hdrJSON != "" && hdrJSON != "{}" {
+			var parsed map[string]string
+			if err := json.Unmarshal([]byte(hdrJSON), &parsed); err == nil {
+				for k, v := range parsed {
+					reqHeader.Set(k, v)
+				}
+			}
+		}
+		if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+			if reqHeader.Get("Referer") == "" {
+				reqHeader.Set("Referer", p.Base.String())
+			}
+			if method != http.MethodGet && method != http.MethodHead && reqHeader.Get("Origin") == "" {
+				reqHeader.Set("Origin", p.Base.Scheme+"://"+p.Base.Host)
+			}
+		}
+		creds := "same-origin"
+		if len(a) > 7 && a[7] != nil {
+			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
+		}
+		omitCreds := creds == "omit"
+		if creds == "same-origin" && p.Base != nil && (p.Base.Scheme != u.Scheme || !strings.EqualFold(p.Base.Host, u.Host)) {
+			omitCreds = true
+		}
+		ctx := p.ctxOrBG()
+		resolvedURL := u.String()
+		reqPreview := previewText(string(bodyBytes), 16384)
+		start := time.Now()
+		rt := p.Runtime
+		if rt == nil {
+			return nil, nil
+		}
+		rt.Begin()
+		go func() {
+			res, err := p.fetcher.Do(ctx, fetch.Request{
+				Method:          method,
+				URL:             resolvedURL,
+				Header:          reqHeader,
+				Body:            bodyBytes,
+				OmitCredentials: omitCreds,
+			})
+			dur := time.Since(start)
+			rt.Post(func() {
+				defer rt.Done()
+				if err != nil && (res == nil || len(res.Body) == 0) {
+					status := 0
+					if res != nil {
+						status = res.StatusCode
+					}
+					p.AddNetwork(NetworkEntry{
+						Kind:       "fetch",
+						Method:     method,
+						URL:        resolvedURL,
+						Status:     status,
+						DurationMS: dur.Milliseconds(),
+						Error:      err.Error(),
+						ReqBody:    reqPreview,
+					})
+					_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", err.Error())
+					return
+				}
+				errMsg := ""
+				if err != nil {
+					errMsg = err.Error()
+				}
+				finalURL := resolvedURL
+				if res.URL != "" {
+					finalURL = res.URL
+				}
+				p.AddNetwork(NetworkEntry{
+					Kind:       "fetch",
+					Method:     method,
+					URL:        finalURL,
+					Status:     res.StatusCode,
+					DurationMS: dur.Milliseconds(),
+					Bytes:      len(res.Body),
+					Error:      errMsg,
+					ReqBody:    reqPreview,
+					ResBody:    previewText(string(res.Body), 4096),
+				})
+				hdrs := map[string]string{}
+				for k, vs := range res.Header {
+					if len(vs) > 0 {
+						hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
+					}
+				}
+				hb, _ := json.Marshal(hdrs)
+				_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body))
+			})
+		}()
+		return true, nil
+	case "wsOpen":
+		if len(a) >= 3 {
+			id := toIntAny(a[1])
+			rawURL := fmt.Sprint(a[2])
+			var protos []string
+			if len(a) > 3 {
+				_ = json.Unmarshal([]byte(fmt.Sprint(a[3])), &protos)
+			}
+			p.handleWSOpen(id, rawURL, protos)
+		}
+		return nil, nil
+	case "wsSendText":
+		if len(a) >= 3 {
+			id := toIntAny(a[1])
+			msg := fmt.Sprint(a[2])
+			p.wsMu.Lock()
+			c := p.wsConns[id]
+			p.wsMu.Unlock()
+			if c != nil {
+				go func() { _ = c.WriteText(msg) }()
+			}
+		}
+		return nil, nil
+	case "wsSendBin":
+		if len(a) >= 3 {
+			id := toIntAny(a[1])
+			b64 := fmt.Sprint(a[2])
+			p.wsMu.Lock()
+			c := p.wsConns[id]
+			p.wsMu.Unlock()
+			if c != nil {
+				if data, err := base64.StdEncoding.DecodeString(b64); err == nil {
+					go func() { _ = c.WriteBinary(data) }()
+				}
+			}
+		}
+		return nil, nil
+	case "wsClose":
+		if len(a) >= 2 {
+			id := toIntAny(a[1])
+			code := uint16(1000)
+			reason := ""
+			if len(a) > 2 {
+				if c := toIntAny(a[2]); c >= 1000 && c <= 4999 {
+					code = uint16(c)
+				}
+			}
+			if len(a) > 3 {
+				reason = fmt.Sprint(a[3])
+			}
+			p.wsMu.Lock()
+			c := p.wsConns[id]
+			delete(p.wsConns, id)
+			p.wsMu.Unlock()
+			if c != nil {
+				go func() { _ = c.Close(code, reason) }()
+			}
+			if p.Runtime != nil {
+				rt := p.Runtime
+				rt.Post(func() {
+					_, _ = rt.Call("__wsClose", id, int(code), reason, true)
+				})
+			}
+		}
+		return nil, nil
+	case "mediaEnumerate":
+		devs := p.ensureMedia().EnumerateDevices()
+		b, _ := json.Marshal(devs)
+		return string(b), nil
+	case "mediaGetUserMedia":
+		wantVideo := len(a) > 1 && toBoolAny(a[1])
+		wantAudio := len(a) > 2 && toBoolAny(a[2])
+		w, h, fps := 640, 360, 30
+		if len(a) > 3 {
+			w = toIntAny(a[3])
+		}
+		if len(a) > 4 {
+			h = toIntAny(a[4])
+		}
+		if len(a) > 5 {
+			fps = toIntAny(a[5])
+		}
+		tracks, err := p.ensureMedia().GetUserMedia(wantVideo, wantAudio, w, h, fps)
+		if err != nil {
+			return "", nil
+		}
+		type trackDesc struct {
+			ID         string `json:"id"`
+			Kind       string `json:"kind"`
+			Label      string `json:"label"`
+			Width      int    `json:"width,omitempty"`
+			Height     int    `json:"height,omitempty"`
+			FrameRate  int    `json:"frameRate,omitempty"`
+			SampleRate int    `json:"sampleRate,omitempty"`
+		}
+		out := make([]trackDesc, 0, len(tracks))
+		for _, tr := range tracks {
+			out = append(out, trackDesc{
+				ID:         tr.ID,
+				Kind:       tr.Kind,
+				Label:      tr.Label,
+				Width:      tr.Width,
+				Height:     tr.Height,
+				FrameRate:  tr.FrameRate,
+				SampleRate: tr.SampleRate,
+			})
+		}
+		b, _ := json.Marshal(out)
+		return string(b), nil
+	case "mediaTrackStop":
+		if len(a) > 1 && p.media != nil {
+			p.media.StopTrack(fmt.Sprint(a[1]))
+		}
+		return nil, nil
+	case "mediaTrackEnabled":
+		if len(a) > 2 && p.media != nil {
+			if tr := p.media.Track(fmt.Sprint(a[1])); tr != nil {
+				tr.SetEnabled(toBoolAny(a[2]))
+			}
+		}
+		return nil, nil
+	case "mediaAttach":
+		if len(a) > 2 && p.JSDOM != nil {
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			trackID := fmt.Sprint(a[2])
+			if n != nil {
+				if trackID == "" {
+					delete(p.Replaced, n)
+					p.boxDirty = true
+				} else if p.media != nil {
+					if tr := p.media.Track(trackID); tr != nil && tr.Kind == "video" {
+						if vf := tr.LatestVideo(); vf != nil && vf.Image != nil {
+							if p.Replaced == nil {
+								p.Replaced = map[*dom.Node]image.Image{}
+							}
+							p.Replaced[n] = vf.Image
+							p.boxDirty = true
+						}
+						rt := p.Runtime
+						tr.SetOnVideo(func(vf *capture.VideoFrame) {
+							if vf == nil || vf.Image == nil || rt == nil {
+								return
+							}
+							img := vf.Image
+							rt.Post(func() {
+								if p.Replaced == nil {
+									p.Replaced = map[*dom.Node]image.Image{}
+								}
+								p.Replaced[n] = img
+								p.boxDirty = true
+							})
+						})
+					}
+				}
+			}
+		}
+		return nil, nil
+	case "rtcNew":
+		cfgJSON := "{}"
+		if len(a) > 1 {
+			cfgJSON = fmt.Sprint(a[1])
+		}
+		id, err := p.ensureRTC().NewPeer(cfgJSON)
+		if err != nil {
+			return 0, nil
+		}
+		return id, nil
+	case "rtcCreateOffer":
+		if len(a) < 2 {
+			return "", nil
+		}
+		typ, sdp, err := p.ensureRTC().CreateOffer(toIntAny(a[1]))
+		if err != nil {
+			b, _ := json.Marshal(map[string]string{"error": err.Error()})
+			return string(b), nil
+		}
+		b, _ := json.Marshal(map[string]string{"type": typ, "sdp": sdp})
+		return string(b), nil
+	case "rtcCreateAnswer":
+		if len(a) < 2 {
+			return "", nil
+		}
+		typ, sdp, err := p.ensureRTC().CreateAnswer(toIntAny(a[1]))
+		if err != nil {
+			b, _ := json.Marshal(map[string]string{"error": err.Error()})
+			return string(b), nil
+		}
+		b, _ := json.Marshal(map[string]string{"type": typ, "sdp": sdp})
+		return string(b), nil
+	case "rtcSetLocal":
+		if len(a) < 4 {
+			return "", nil
+		}
+		if err := p.ensureRTC().SetLocalDescription(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err != nil {
+			return err.Error(), nil
+		}
+		return "", nil
+	case "rtcSetRemote":
+		if len(a) < 4 {
+			return "", nil
+		}
+		if err := p.ensureRTC().SetRemoteDescription(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err != nil {
+			return err.Error(), nil
+		}
+		return "", nil
+	case "rtcAddIce":
+		if len(a) < 3 {
+			return "", nil
+		}
+		if err := p.ensureRTC().AddICECandidate(toIntAny(a[1]), fmt.Sprint(a[2])); err != nil {
+			return err.Error(), nil
+		}
+		return "", nil
+	case "rtcAddTrack":
+		if len(a) >= 5 {
+			_ = p.ensureRTC().AddLocalTrack(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
+		}
+		return nil, nil
+	case "rtcCreateDC":
+		if len(a) < 3 {
+			return 0, nil
+		}
+		id, err := p.ensureRTC().CreateDataChannel(toIntAny(a[1]), fmt.Sprint(a[2]))
+		if err != nil {
+			return 0, nil
+		}
+		return id, nil
+	case "rtcDCSendText":
+		if len(a) >= 3 && p.rtc != nil {
+			_ = p.rtc.DataChannelSendText(toIntAny(a[1]), fmt.Sprint(a[2]))
+		}
+		return nil, nil
+	case "rtcDCSendBin":
+		if len(a) >= 3 && p.rtc != nil {
+			if data, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2])); err == nil {
+				_ = p.rtc.DataChannelSendBinary(toIntAny(a[1]), data)
+			}
+		}
+		return nil, nil
+	case "rtcDCClose":
+		if len(a) >= 2 && p.rtc != nil {
+			_ = p.rtc.DataChannelClose(toIntAny(a[1]))
+		}
+		return nil, nil
+	case "rtcGetStats":
+		if len(a) < 2 || p.rtc == nil {
+			return "{}", nil
+		}
+		raw, err := p.rtc.GetStats(toIntAny(a[1]))
+		if err != nil {
+			return "{}", nil
+		}
+		return raw, nil
+	case "rtcClose":
+		if len(a) >= 2 && p.rtc != nil {
+			p.rtc.ClosePeer(toIntAny(a[1]))
+		}
+		return nil, nil
+	case "navigate":
+		if len(a) > 1 {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+				p.PendingNav = target
+			}
+		}
+		return nil, nil
+	case "reload":
+		p.PendingReload = true
+		return nil, nil
+	case "pushState", "replaceState":
+		if len(a) > 1 {
+			next := strings.TrimSpace(fmt.Sprint(a[1]))
+			if next != "" && next != p.URL {
+				p.URL = next
+				if u, err := url.Parse(next); err == nil {
+					p.Base = u
+				}
+				p.URLDirty = true
+			}
+		}
+		return nil, nil
+	}
+	return nil, nil
+}
+
+// ConsumeDOMChanged reports whether JS mutated the DOM or stylesheets since the
+// last layout, refreshing styles if needed and clearing the dirty flags.
+func (p *Page) ConsumeDOMChanged() bool {
+	if p == nil {
+		return false
+	}
+	p.FlushCanvases()
+	changed := p.frameDirty || p.stylesDirty || p.boxDirty
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+	p.boxDirty = false
+	p.frameDirty = false
+	return changed
+}
+
+func (p *Page) handleIframeResource(n *dom.Node) {
+	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
+		return
+	}
+	id := p.JSDOM.ID(n)
+	fireLoad := func() {
+		_, _ = p.Runtime.VM().Eval(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event("load")); })();`, id), 0)
+	}
+	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
+		if subDoc, err := dom.ParseString(srcdoc); err == nil {
+			subDoc.Walk(func(s *dom.Node) {
+				if isExecutableScript(s) && strings.TrimSpace(s.Get("src")) == "" {
+					if body := strings.TrimSpace(s.TextContent()); body != "" {
+						_ = p.Runtime.Eval(body, "iframe-srcdoc")
+					}
+				}
+			})
+		}
+		p.Runtime.Post(fireLoad)
+		return
+	}
+	src := strings.TrimSpace(n.Get("src"))
+	low := strings.ToLower(src)
+	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
+		p.Runtime.Post(fireLoad)
+		return
+	}
+	u, err := url.Parse(src)
+	if err != nil {
+		p.Runtime.Post(fireLoad)
+		return
+	}
+	if p.Base != nil {
+		u = p.Base.ResolveReference(u)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		p.Runtime.Post(fireLoad)
+		return
+	}
+	targetURL := u.String()
+	iframeOrigin := u.Scheme + "://" + u.Host
+	parentOrigin := p.origin
+	ctx := p.ctxOrBG()
+	start := time.Now()
+	rt := p.Runtime
+	rt.Begin()
+	go func() {
+		res, err := p.fetcher.Get(ctx, targetURL)
+		dur := time.Since(start)
+		if err != nil || res == nil {
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			rt.Post(func() {
+				defer rt.Done()
+				p.AddNetwork(NetworkEntry{
+					Kind:       "iframe",
+					Method:     http.MethodGet,
+					URL:        targetURL,
+					DurationMS: dur.Milliseconds(),
+					Error:      errMsg,
+				})
+				fireLoad()
+			})
+			return
+		}
+		finalURL := targetURL
+		if res.URL != "" {
+			finalURL = res.URL
+			if fu, uerr := url.Parse(finalURL); uerr == nil && fu.Scheme != "" && fu.Host != "" {
+				iframeOrigin = fu.Scheme + "://" + fu.Host
+			}
+		}
+		rt.Post(func() {
+			p.AddNetwork(NetworkEntry{
+				Kind:       "iframe",
+				Method:     http.MethodGet,
+				URL:        finalURL,
+				Status:     res.StatusCode,
+				DurationMS: dur.Milliseconds(),
+				Bytes:      len(res.Body),
+			})
+		})
+		if p.iframeDepth < 2 && len(res.Body) > 0 {
+			subCtx, subCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			subPage, serr := LoadHTMLWithOptions(subCtx, finalURL, string(res.Body), Options{
+				ViewportWidth:  300,
+				ViewportHeight: 150,
+				Fetcher:        p.fetcher,
+				Store:          p.store,
+				Settle:         150 * time.Millisecond,
+				IframeDepth:    p.iframeDepth + 1,
+				ParentPostMessage: func(dataJSON, targetOrigin string) {
+					if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
+						return
+					}
+					origJSON, _ := json.Marshal(iframeOrigin)
+					rt.Post(func() {
+						src := fmt.Sprintf(`(function(){
+							var d = null;
+							try { d = JSON.parse(%s); } catch(_) {}
+							var el = __wrap(%d);
+							var ev = new MessageEvent("message", { data: d, origin: %s, source: el ? el.contentWindow : null });
+							window.dispatchEvent(ev);
+						})();`, strconv.Quote(dataJSON), id, string(origJSON))
+						_, _ = rt.VM().Eval(src, 0)
+					})
+				},
+			})
+			subCancel()
+			if serr == nil && subPage != nil {
+				subPage.Close()
+			}
+		}
+		rt.Post(func() {
+			defer rt.Done()
+			fireLoad()
+		})
+	}()
+}
+
+func (p *Page) ctxOrBG() context.Context {
+	if p != nil && p.ctx != nil {
+		return p.ctx
+	}
+	return context.Background()
+}
+
+// FlushCanvases flushes any buffered Canvas 2D draw commands into Page.Replaced.
+func (p *Page) FlushCanvases() {
+	if p != nil && p.Runtime != nil {
+		_, _ = p.Runtime.Call("__flushCanvases")
+	}
+}
+
+func (p *Page) handleCanvasBatch(nodeID int, raw string) {
+	if raw == "" || p.JSDOM == nil {
+		return
+	}
+	n := p.JSDOM.Node(nodeID)
+	if n == nil {
+		return
+	}
+	img, ok := p.Replaced[n].(*image.NRGBA)
+	if !ok || img == nil {
+		w, h := canvasPixels(n)
+		img = image.NewNRGBA(image.Rect(0, 0, w, h))
+		if p.Replaced == nil {
+			p.Replaced = map[*dom.Node]image.Image{}
+		}
+		p.Replaced[n] = img
+		p.boxDirty = true
+	}
+	colCache := make(map[string]color.NRGBA, 16)
+	parseCached := func(s string) color.NRGBA {
+		if c, ok := colCache[s]; ok {
+			return c
+		}
+		c, _, ok := css.ParseColor(s)
+		if !ok {
+			c = color.NRGBA{0, 0, 0, 255}
+		}
+		colCache[s] = c
+		return c
+	}
+	b := img.Bounds()
+	// Zero-split streaming scan over pipe-delimited 7-tuples: op|x|y|w|h|color|alpha
+	pos := 0
+	nextTok := func() (string, bool) {
+		if pos > len(raw) {
+			return "", false
+		}
+		idx := strings.IndexByte(raw[pos:], '|')
+		if idx < 0 {
+			tok := raw[pos:]
+			pos = len(raw) + 1
+			return tok, true
+		}
+		tok := raw[pos : pos+idx]
+		pos += idx + 1
+		return tok, true
+	}
+	for pos <= len(raw) {
+		kTok, ok := nextTok()
+		if !ok || kTok == "" {
+			break
+		}
+		xTok, ok1 := nextTok()
+		yTok, ok2 := nextTok()
+		wTok, ok3 := nextTok()
+		hTok, ok4 := nextTok()
+		colTok, ok5 := nextTok()
+		aTok, ok6 := nextTok()
+		if !(ok1 && ok2 && ok3 && ok4 && ok5 && ok6) {
+			break
+		}
+		x, _ := strconv.ParseFloat(xTok, 64)
+		y, _ := strconv.ParseFloat(yTok, 64)
+		w, _ := strconv.ParseFloat(wTok, 64)
+		h, _ := strconv.ParseFloat(hTok, 64)
+		switch kTok {
+		case "1": // fillRect
+			c := parseCached(colTok)
+			alpha, _ := strconv.ParseFloat(aTok, 64)
+			if alpha < 1 {
+				if alpha < 0 {
+					alpha = 0
+				}
+				c.A = uint8(math.Round(float64(c.A) * alpha))
+			}
+			skia.FillRect(img, x, y, w, h, c)
+		case "2": // clearRect
+			x0, y0 := max(int(math.Floor(x)), b.Min.X), max(int(math.Floor(y)), b.Min.Y)
+			x1, y1 := min(int(math.Ceil(x+w)), b.Max.X), min(int(math.Ceil(y+h)), b.Max.Y)
+			if x0 == b.Min.X && y0 == b.Min.Y && x1 == b.Max.X && y1 == b.Max.Y {
+				clear(img.Pix)
+			} else {
+				for yy := y0; yy < y1; yy++ {
+					off := img.PixOffset(x0, yy)
+					clear(img.Pix[off : off+(x1-x0)*4])
+				}
+			}
+		case "3": // strokeRect
+			c := parseCached(colTok)
+			lw, _ := strconv.ParseFloat(aTok, 64)
+			if lw <= 0 {
+				lw = 1
+			}
+			skia.FillRect(img, x, y, w, lw, c)
+			skia.FillRect(img, x, y+h-lw, w, lw, c)
+			skia.FillRect(img, x, y, lw, h, c)
+			skia.FillRect(img, x+w-lw, y, lw, h, c)
+		}
+	}
+}
+
+func (p *Page) handleCanvasOp(args []any) any {
+	if len(args) < 6 {
+		return nil
+	}
+	sub := fmt.Sprint(args[0])
+	n := p.JSDOM.Node(toIntAny(args[1]))
+	if n == nil {
+		return nil
+	}
+	img, ok := p.Replaced[n].(*image.NRGBA)
+	if !ok || img == nil {
+		w, h := canvasPixels(n)
+		img = image.NewNRGBA(image.Rect(0, 0, w, h))
+		p.Replaced[n] = img
+		p.boxDirty = true
+	}
+	x, y, w, h := toFloatAny(args[2]), toFloatAny(args[3]), toFloatAny(args[4]), toFloatAny(args[5])
+	switch sub {
+	case "fillRect":
+		colStr := "#000000"
+		alpha := 1.0
+		if len(args) > 6 {
+			colStr = fmt.Sprint(args[6])
+		}
+		if len(args) > 7 {
+			alpha = toFloatAny(args[7])
+		}
+		c, _, ok := css.ParseColor(colStr)
+		if !ok {
+			c = color.NRGBA{0, 0, 0, 255}
+		}
+		if alpha < 1 {
+			if alpha < 0 {
+				alpha = 0
+			}
+			c.A = uint8(math.Round(float64(c.A) * alpha))
+		}
+		skia.FillRect(img, x, y, w, h, c)
+	case "clearRect":
+		x0, y0 := max(int(math.Floor(x)), 0), max(int(math.Floor(y)), 0)
+		x1, y1 := min(int(math.Ceil(x+w)), img.Bounds().Max.X), min(int(math.Ceil(y+h)), img.Bounds().Max.Y)
+		for py := y0; py < y1; py++ {
+			for px := x0; px < x1; px++ {
+				off := img.PixOffset(px, py)
+				img.Pix[off], img.Pix[off+1], img.Pix[off+2], img.Pix[off+3] = 0, 0, 0, 0
+			}
+		}
+	case "strokeRect":
+		colStr := "#000000"
+		lw := 1.0
+		if len(args) > 6 {
+			colStr = fmt.Sprint(args[6])
+		}
+		if len(args) > 7 {
+			lw = toFloatAny(args[7])
+		}
+		if lw <= 0 {
+			lw = 1
+		}
+		c, _, ok := css.ParseColor(colStr)
+		if !ok {
+			c = color.NRGBA{0, 0, 0, 255}
+		}
+		skia.FillRect(img, x, y, w, lw, c)
+		skia.FillRect(img, x, y+h-lw, w, lw, c)
+		skia.FillRect(img, x, y, lw, h, c)
+		skia.FillRect(img, x+w-lw, y, lw, h, c)
+	}
+	return nil
+}
+
+func toIntAny(v any) int {
+	switch x := v.(type) {
+	case int:
+		return x
+	case int32:
+		return int(x)
+	case int64:
+		return int(x)
+	case uint32:
+		return int(x)
+	case float64:
+		return int(x)
+	case string:
+		n, _ := strconv.Atoi(x)
+		return n
+	}
+	return 0
+}
+
+func (p *Page) ensureMedia() *capture.Registry {
+	if p.media == nil {
+		p.media = capture.NewRegistry()
+	}
+	return p.media
+}
+
+func (p *Page) ensureRTC() *webrtc.Manager {
+	if p.rtc == nil {
+		rt := p.Runtime
+		p.rtc = webrtc.NewManager(webrtc.Callbacks{
+			OnICECandidate: func(pcID int, candJSON string) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcIce", pcID, candJSON) })
+				}
+			},
+			OnStateChange: func(pcID int, connState, iceState, iceGather, sigState string) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcState", pcID, connState, iceState, iceGather, sigState) })
+				}
+			},
+			OnDataChannel: func(pcID, dcID int, label string) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcDC", pcID, dcID, label) })
+				}
+			},
+			OnDataChannelOpen: func(dcID int) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcDCOpen", dcID) })
+				}
+			},
+			OnDataChannelMessage: func(dcID int, isBinary bool, data []byte) {
+				if rt != nil {
+					if isBinary {
+						b64 := base64.StdEncoding.EncodeToString(data)
+						rt.Post(func() { _, _ = rt.Call("__rtcDCMsg", dcID, true, b64) })
+					} else {
+						msg := string(data)
+						rt.Post(func() { _, _ = rt.Call("__rtcDCMsg", dcID, false, msg) })
+					}
+				}
+			},
+			OnDataChannelClose: func(dcID int) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcDCClose", dcID) })
+				}
+			},
+			OnTrack: func(pcID int, trackID, kind, streamID string) {
+				if rt != nil {
+					rt.Post(func() { _, _ = rt.Call("__rtcTrack", pcID, trackID, kind, streamID) })
+				}
+			},
+		})
+	}
+	return p.rtc
+}
+
+func toBoolAny(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case int:
+		return x != 0
+	case int32:
+		return x != 0
+	case int64:
+		return x != 0
+	case float64:
+		return x != 0
+	case string:
+		return x == "true" || x == "1"
+	}
+	return false
+}
+
+func toFloatAny(v any) float64 {
+	switch x := v.(type) {
+	case int:
+		return float64(x)
+	case int32:
+		return float64(x)
+	case int64:
+		return float64(x)
+	case uint32:
+		return float64(x)
+	case float64:
+		return x
+	case string:
+		f, _ := strconv.ParseFloat(x, 64)
+		return f
+	}
+	return 0
+}
+
+func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
+	if p == nil || p.Runtime == nil {
+		return
+	}
+	rt := p.Runtime
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		rt.Post(func() {
+			_, _ = rt.Call("__wsError", id)
+			_, _ = rt.Call("__wsClose", id, 1006, err.Error(), false)
+		})
+		return
+	}
+	if p.Base != nil {
+		u = p.Base.ResolveReference(u)
+	}
+	if u.Scheme != "ws" && u.Scheme != "wss" {
+		rt.Post(func() {
+			_, _ = rt.Call("__wsError", id)
+			_, _ = rt.Call("__wsClose", id, 1006, "unsupported scheme", false)
+		})
+		return
+	}
+	hdr := make(http.Header)
+	if p.fetcher != nil {
+		if ua := p.fetcher.GetUserAgent(); ua != "" {
+			hdr.Set("User-Agent", ua)
+		}
+	}
+	if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+		hdr.Set("Origin", p.Base.Scheme+"://"+p.Base.Host)
+	}
+	if p.fetcher != nil && p.fetcher.Cookies != nil {
+		httpU := *u
+		if httpU.Scheme == "wss" {
+			httpU.Scheme = "https"
+		} else {
+			httpU.Scheme = "http"
+		}
+		if cookies := p.fetcher.Cookies.Cookies(&httpU); len(cookies) > 0 {
+			parts := make([]string, 0, len(cookies))
+			for _, c := range cookies {
+				parts = append(parts, c.Name+"="+c.Value)
+			}
+			hdr.Set("Cookie", strings.Join(parts, "; "))
+		}
+	}
+
+	target := u.String()
+	ctx := p.ctxOrBG()
+	go func() {
+		start := time.Now()
+		dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		conn, derr := ws.Dial(dialCtx, target, ws.DialOptions{
+			Header:    hdr,
+			Protocols: protos,
+		})
+		cancel()
+		dur := time.Since(start)
+		if derr != nil {
+			p.AddNetwork(NetworkEntry{
+				Kind:       "websocket",
+				Method:     "GET",
+				URL:        target,
+				Status:     0,
+				DurationMS: dur.Milliseconds(),
+				Error:      derr.Error(),
+			})
+			rt.Post(func() {
+				_, _ = rt.Call("__wsError", id)
+				_, _ = rt.Call("__wsClose", id, 1006, derr.Error(), false)
+			})
+			return
+		}
+		p.AddNetwork(NetworkEntry{
+			Kind:       "websocket",
+			Method:     "GET",
+			URL:        target,
+			Status:     101,
+			DurationMS: dur.Milliseconds(),
+		})
+		p.wsMu.Lock()
+		if p.wsConns == nil {
+			p.wsConns = make(map[int]*ws.Conn)
+		}
+		p.wsConns[id] = conn
+		p.wsMu.Unlock()
+
+		proto := conn.Protocol()
+		rt.Post(func() {
+			_, _ = rt.Call("__wsOpen", id, proto)
+		})
+
+		for {
+			op, payload, rerr := conn.ReadMessage()
+			if rerr != nil {
+				p.wsMu.Lock()
+				_, stillOpen := p.wsConns[id]
+				delete(p.wsConns, id)
+				p.wsMu.Unlock()
+				if !stillOpen {
+					return
+				}
+				var ce *ws.CloseError
+				if errors.As(rerr, &ce) {
+					code, reason := int(ce.Code), ce.Reason
+					rt.Post(func() {
+						_, _ = rt.Call("__wsClose", id, code, reason, true)
+					})
+				} else {
+					rt.Post(func() {
+						_, _ = rt.Call("__wsClose", id, 1006, "", false)
+					})
+				}
+				return
+			}
+			switch op {
+			case ws.OpText:
+				msg := string(payload)
+				rt.Post(func() {
+					_, _ = rt.Call("__wsMsg", id, false, msg)
+				})
+			case ws.OpBinary:
+				b64 := base64.StdEncoding.EncodeToString(payload)
+				rt.Post(func() {
+					_, _ = rt.Call("__wsMsg", id, true, b64)
+				})
+			}
+		}
+	}()
+}

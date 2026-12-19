@@ -1,0 +1,225 @@
+package skia
+
+import (
+	"math"
+	"sync"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/gobolditalic"
+	"golang.org/x/image/font/gofont/goitalic"
+	"golang.org/x/image/font/gofont/gomono"
+	"golang.org/x/image/font/gofont/gomonobold"
+	"golang.org/x/image/font/gofont/gomonobolditalic"
+	"golang.org/x/image/font/gofont/gomonoitalic"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+)
+
+// Faces are the Go fonts GoFar's engine/fonts.go registers (goregular and
+// the bold, italic, and mono companions), opened with the same
+// opentype.FaceOptions: Size is the CSS pixel size, DPI is 72, hinting is
+// off. Generic families map the way GoFar maps them.
+
+type fontFile struct {
+	f      *opentype.Font
+	weight int
+	italic bool
+}
+
+var (
+	builtinOnce sync.Once
+	builtin     map[string][]*fontFile
+)
+
+func loadBuiltins() {
+	builtinOnce.Do(func() {
+		builtin = map[string][]*fontFile{}
+		add := func(fam string, ttf []byte, w int, it bool) {
+			f, err := opentype.Parse(ttf)
+			if err != nil {
+				return
+			}
+			builtin[fam] = append(builtin[fam], &fontFile{f, w, it})
+		}
+		add("go", goregular.TTF, 400, false)
+		add("go", gobold.TTF, 700, false)
+		add("go", goitalic.TTF, 400, true)
+		add("go", gobolditalic.TTF, 700, true)
+		add("go mono", gomono.TTF, 400, false)
+		add("go mono", gomonobold.TTF, 700, false)
+		add("go mono", gomonoitalic.TTF, 400, true)
+		add("go mono", gomonobolditalic.TTF, 700, true)
+	})
+}
+
+// genericFamilies matches GoFar's engine/fonts.go map.
+var genericFamilies = map[string]string{
+	"serif": "go", "sans-serif": "go", "monospace": "go mono", "cursive": "go", "fantasy": "go",
+	"system-ui": "go", "ui-serif": "go", "ui-sans-serif": "go", "ui-monospace": "go mono",
+	"-apple-system": "go", "blinkmacsystemfont": "go",
+	"courier": "go mono", "courier new": "go mono", "menlo": "go mono", "monaco": "go mono", "consolas": "go mono",
+	"helvetica": "go", "arial": "go", "times": "go", "times new roman": "go", "verdana": "go", "georgia": "go",
+	"go": "go", "go mono": "go mono",
+}
+
+// Face is a font at one size. Metrics are in CSS pixels, rounded the way
+// GoFar rounds ascent and descent.
+type Face struct {
+	Face    font.Face
+	Ascent  float64
+	Descent float64
+	LineGap float64
+	Size    float64
+
+	fonts    *Fonts
+	key      fontKey
+	asciiAdv [128]fixed.Int26_6
+	hasASCII bool
+}
+
+// Scaled is the same font at s times the size, for drawing on a display
+// with s device pixels per CSS pixel.
+func (f *Face) Scaled(s float64) *Face {
+	if f == nil || s == 1 || f.fonts == nil {
+		return f
+	}
+	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic)
+}
+
+// Fonts caches faces for a document.
+type Fonts struct {
+	mu    sync.Mutex
+	cache map[fontKey]*Face
+}
+
+type fontKey struct {
+	family string
+	size   float64
+	weight int
+	italic bool
+}
+
+// NewFonts returns an empty face cache.
+func NewFonts() *Fonts {
+	loadBuiltins()
+	return &Fonts{cache: map[fontKey]*Face{}}
+}
+
+// Face resolves a CSS family, weight, and style to a Go font face.
+func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *Face {
+	if fs == nil {
+		fs = NewFonts()
+	}
+	if sizePx <= 0 {
+		sizePx = 0.001
+	}
+	if weight <= 0 {
+		weight = 400
+	}
+	fam := genericFamilies[family]
+	if fam == "" {
+		fam = "go"
+	}
+	return fs.face(fam, sizePx, weight, italic)
+}
+
+func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face {
+	key := fontKey{fam, sizePx, weight, italic}
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	if f, ok := fs.cache[key]; ok {
+		return f
+	}
+	ff := pickVariant(builtin[fam], weight, italic)
+	if ff == nil {
+		ff = pickVariant(builtin["go"], weight, italic)
+	}
+	xf, err := opentype.NewFace(ff.f, &opentype.FaceOptions{
+		Size:    sizePx,
+		DPI:     72,
+		Hinting: font.HintingNone,
+	})
+	if err != nil {
+		xf, _ = opentype.NewFace(builtin["go"][0].f, &opentype.FaceOptions{Size: sizePx, DPI: 72, Hinting: font.HintingNone})
+	}
+	m := xf.Metrics()
+	f := &Face{
+		Face:     xf,
+		Size:     sizePx,
+		Ascent:   math.Round(float64(m.Ascent) / 64),
+		Descent:  math.Round(float64(m.Descent) / 64),
+		fonts:    fs,
+		key:      key,
+		hasASCII: true,
+	}
+	for r := rune(0); r < 128; r++ {
+		if a, ok := xf.GlyphAdvance(r); ok {
+			f.asciiAdv[r] = a
+		}
+	}
+	gap := math.Round(float64(m.Height)/64 - float64(m.Ascent+m.Descent)/64)
+	if gap > 0 {
+		f.LineGap = gap
+	}
+	fs.cache[key] = f
+	return f
+}
+
+func pickVariant(vs []*fontFile, weight int, italic bool) *fontFile {
+	var best *fontFile
+	bestScore := int(^uint(0) >> 1)
+	for _, v := range vs {
+		score := 0
+		if v.italic != italic {
+			score += 10000
+		}
+		dw := v.weight - weight
+		if dw < 0 {
+			dw = -dw
+		}
+		if weight > 500 && v.weight < weight || weight <= 500 && v.weight > weight {
+			dw += 500
+		}
+		score += dw
+		if score < bestScore {
+			best, bestScore = v, score
+		}
+	}
+	return best
+}
+
+// Measure returns the advance width of s in pixels.
+func (f *Face) Measure(s string) float64 {
+	if f == nil || f.Face == nil || s == "" {
+		return 0
+	}
+	var adv fixed.Int26_6
+	if f.hasASCII {
+		ascii := true
+		for i := 0; i < len(s); i++ {
+			b := s[i]
+			if b >= 128 {
+				ascii = false
+				break
+			}
+			adv += f.asciiAdv[b]
+		}
+		if ascii {
+			return float64(adv) / 64
+		}
+		adv = 0
+	}
+	for _, r := range s {
+		if r < 128 && f.hasASCII {
+			adv += f.asciiAdv[r]
+			continue
+		}
+		a, ok := f.Face.GlyphAdvance(r)
+		if ok {
+			adv += a
+		}
+	}
+	return float64(adv) / 64
+}

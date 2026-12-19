@@ -1,0 +1,62 @@
+//go:build windows
+
+package skia
+
+import (
+	"os"
+	"path/filepath"
+
+	"golang.org/x/image/font/opentype"
+)
+
+func init() {
+	// Load native Windows 11 TrueType system fonts when present (100% pure Go, CGO_ENABLED=0).
+	// Falls back transparently to embedded Go fonts if any system path is unavailable.
+	loadBuiltins()
+	winDir := os.Getenv("WINDIR")
+	if winDir == "" {
+		winDir = `C:\Windows`
+	}
+	fontsDir := filepath.Join(winDir, "Fonts")
+	loadFile := func(fam, name string, weight int, italic bool) {
+		b, err := os.ReadFile(filepath.Join(fontsDir, name))
+		if err != nil {
+			return
+		}
+		f, err := opentype.Parse(b)
+		if err != nil {
+			return
+		}
+		builtin[fam] = append(builtin[fam], &fontFile{f: f, weight: weight, italic: italic})
+	}
+	// Sans-serif (Segoe UI — Windows 11 native system font with broad Latin/Cyrillic/Greek/Arabic coverage)
+	loadFile("sys-sans", "segoeui.ttf", 400, false)
+	loadFile("sys-sans", "segoeuib.ttf", 700, false)
+	loadFile("sys-sans", "segoeuii.ttf", 400, true)
+	loadFile("sys-sans", "segoeuiz.ttf", 700, true)
+	if len(builtin["sys-sans"]) > 0 {
+		for _, k := range []string{"sans-serif", "system-ui", "ui-sans-serif", "-apple-system", "blinkmacsystemfont", "segoe ui", "helvetica", "arial"} {
+			genericFamilies[k] = "sys-sans"
+		}
+	}
+	// Serif (Georgia)
+	loadFile("sys-serif", "georgia.ttf", 400, false)
+	loadFile("sys-serif", "georgiab.ttf", 700, false)
+	loadFile("sys-serif", "georgiai.ttf", 400, true)
+	loadFile("sys-serif", "georgiaz.ttf", 700, true)
+	if len(builtin["sys-serif"]) > 0 {
+		for _, k := range []string{"serif", "ui-serif", "georgia", "times", "times new roman"} {
+			genericFamilies[k] = "sys-serif"
+		}
+	}
+	// Monospace (Consolas)
+	loadFile("sys-mono", "consola.ttf", 400, false)
+	loadFile("sys-mono", "consolab.ttf", 700, false)
+	loadFile("sys-mono", "consolai.ttf", 400, true)
+	loadFile("sys-mono", "consolaz.ttf", 700, true)
+	if len(builtin["sys-mono"]) > 0 {
+		for _, k := range []string{"monospace", "ui-monospace", "consolas", "courier", "courier new", "menlo", "monaco"} {
+			genericFamilies[k] = "sys-mono"
+		}
+	}
+}

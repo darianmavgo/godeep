@@ -1,0 +1,444 @@
+// Base: the global object as window, console, timers, microtasks, text
+// and base64 helpers, DOMException. Host functions: __timer, __raf, __now,
+// __console (runtime.go).
+"use strict";
+(function () {
+  const g = globalThis;
+  const define = (o, name, value) =>
+    Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
+  g.__define = define;
+  define(g, "window", g);
+  define(g, "self", g);
+  define(g, "frames", g);
+  define(g, "top", g);
+  define(g, "parent", g);
+
+  // console
+  const fmt = (args) => args.map((a) => {
+    if (typeof a === "string") return a;
+    if (a instanceof Error) return a.name + ": " + a.message + (a.stack ? "\n" + a.stack : "");
+    if (a && typeof a === "object") {
+      if (a.nodeType) return "<" + (a.nodeName || "node").toLowerCase() + ">";
+      try { return JSON.stringify(a); } catch (e) { return String(a); }
+    }
+    return String(a);
+  }).join(" ");
+  define(g, "__fmt", fmt);
+  const counts = new Map(), timesStart = new Map();
+  define(g, "console", {
+    log: (...a) => __console("log", fmt(a)),
+    info: (...a) => __console("info", fmt(a)),
+    debug: (...a) => __console("debug", fmt(a)),
+    warn: (...a) => __console("warn", fmt(a)),
+    error: (...a) => __console("error", fmt(a)),
+    trace: (...a) => __console("debug", fmt(a)),
+    dir: (...a) => __console("log", fmt(a)),
+    table: (...a) => __console("log", fmt(a)),
+    group() {}, groupCollapsed() {}, groupEnd() {}, clear() {},
+    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a)); },
+    count: (l = "default") => { const n = (counts.get(l) || 0) + 1; counts.set(l, n); __console("log", l + ": " + n); },
+    countReset: (l = "default") => counts.delete(l),
+    time: (l = "default") => timesStart.set(l, __now()),
+    timeEnd: (l = "default") => { __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"); timesStart.delete(l); },
+    timeLog: (l = "default") => __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"),
+  });
+
+  // Uncaught errors in callbacks go to onerror / "error" listeners, then the console.
+  define(g, "__reportError", (e) => {
+    try {
+      if (typeof ErrorEvent === "function" && typeof g.dispatchEvent === "function") {
+        const ev = new ErrorEvent("error", { message: (e && e.message) || String(e), error: e, cancelable: true });
+        if (typeof g.onerror === "function" && g.onerror(ev.message, "", 0, 0, e) === true) return;
+        if (!g.dispatchEvent(ev)) return;
+      }
+    } catch (_) {}
+    __console("error", "Uncaught " + fmt([e]));
+  });
+  const guard = (fn, thisArg, args) => {
+    try { return fn.apply(thisArg, args); } catch (e) { g.__reportError(e); }
+  };
+  define(g, "__guard", guard);
+
+  // timers
+  let nextTimer = 1;
+  const timers = new Map();
+  function setTimer(fn, ms, args, repeat) {
+    const id = nextTimer++;
+    if (typeof fn !== "function") { const src = String(fn); fn = () => (0, eval)(src); }
+    timers.set(id, { fn, args, repeat });
+    __timer(id, Number(ms) || 0, repeat);
+    return id;
+  }
+  define(g, "setTimeout", (fn, ms, ...args) => setTimer(fn, ms, args, false));
+  define(g, "setInterval", (fn, ms, ...args) => setTimer(fn, ms, args, true));
+  const clear = (id) => { if (timers.delete(id)) __timer(id, -1); };
+  define(g, "clearTimeout", clear);
+  define(g, "clearInterval", clear);
+  define(g, "__fireTimer", (id) => {
+    const t = timers.get(id);
+    if (!t) return;
+    if (!t.repeat) timers.delete(id);
+    guard(t.fn, g, t.args);
+  });
+  define(g, "setImmediate", (fn, ...args) => setTimer(fn, 0, args, false));
+
+  // animation frames
+  let nextFrame = 1;
+  let frames = new Map();
+  define(g, "requestAnimationFrame", (fn) => {
+    const id = nextFrame++;
+    frames.set(id, fn);
+    __raf(id);
+    return id;
+  });
+  define(g, "cancelAnimationFrame", (id) => { frames.delete(id); });
+  define(g, "__fireFrames", (now) => {
+    const list = frames;
+    frames = new Map();
+    for (const fn of list.values()) guard(fn, g, [now]);
+  });
+  define(g, "requestIdleCallback", (fn) => setTimer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), 1, [], false));
+  define(g, "cancelIdleCallback", clear);
+
+  define(g, "queueMicrotask", (fn) => {
+    if (typeof fn !== "function") throw new TypeError("queueMicrotask: not a function");
+    Promise.resolve().then(() => guard(fn, g, []));
+  });
+
+  // performance
+  const marks = [];
+  const origin = Date.now();
+  define(g, "performance", {
+    timeOrigin: origin,
+    now: () => __now(),
+    mark(name) { const m = { name, entryType: "mark", startTime: __now(), duration: 0 }; marks.push(m); return m; },
+    measure(name) { const m = { name, entryType: "measure", startTime: 0, duration: 0 }; marks.push(m); return m; },
+    getEntriesByName: (n) => marks.filter((m) => m.name === n),
+    getEntriesByType: (t) => marks.filter((m) => m.entryType === t),
+    getEntries: () => marks.slice(),
+    clearMarks() { marks.length = 0; }, clearMeasures() {}, clearResourceTimings() {},
+    setResourceTimingBufferSize() {},
+    timing: { navigationStart: origin, fetchStart: origin, responseEnd: origin, domLoading: origin },
+    navigation: { type: 0, redirectCount: 0 },
+    memory: { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 },
+    toJSON() { return {}; },
+    addEventListener() {}, removeEventListener() {},
+  });
+
+  // DOMException
+  class DOMException extends Error {
+    constructor(message = "", name = "Error") {
+      super(message);
+      define(this, "name", name);
+    }
+    get code() { return DOMException.codes[this.name] || 0; }
+  }
+  DOMException.codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
+    NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12,
+    InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, SecurityError: 18, NetworkError: 19,
+    AbortError: 20, QuotaExceededError: 22, TimeoutError: 23, DataCloneError: 25 };
+  define(g, "DOMException", DOMException);
+  // Host calls that fail with "DOMException:Name:message" rethrow as DOMException.
+  define(g, "__rethrow", (e) => {
+    const m = /DOMException:([A-Za-z]+):([\s\S]*)$/.exec((e && e.message) || "");
+    if (m) throw new DOMException(m[2], m[1]);
+    throw e;
+  });
+
+  // base64
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  define(g, "btoa", (s) => {
+    s = String(s);
+    let out = "";
+    for (let i = 0; i < s.length; i += 3) {
+      const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
+      if (a > 255 || b > 255 || c > 255) throw new DOMException("The string contains characters outside of the Latin1 range.", "InvalidCharacterError");
+      const n = (a << 16) | ((b || 0) << 8) | (c || 0);
+      out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < s.length ? B64[n & 63] : "=");
+    }
+    return out;
+  });
+  const B64R = {};
+  for (let i = 0; i < 64; i++) B64R[B64[i]] = i;
+  define(g, "atob", (s) => {
+    s = String(s).replace(/[\t\n\f\r ]/g, "");
+    if (s.length % 4 === 0) s = s.replace(/==?$/, "");
+    if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
+    let out = "", bits = 0, acc = 0;
+    for (const ch of s) {
+      acc = ((acc << 6) | B64R[ch]) & 0xffffff; bits += 6;
+      if (bits >= 8) { bits -= 8; out += String.fromCharCode((acc >> bits) & 255); }
+    }
+    return out;
+  });
+
+  // TextEncoder / TextDecoder (UTF-8; TextDecoder also windows-1252 and utf-16le)
+  class TextEncoder {
+    get encoding() { return "utf-8"; }
+    encode(s = "") {
+      s = String(s);
+      const out = new Uint8Array(s.length * 3);
+      let j = 0;
+      for (let i = 0; i < s.length; i++) {
+        let c = s.charCodeAt(i);
+        if (c >= 0xd800 && c < 0xdc00 && i + 1 < s.length) {
+          const d = s.charCodeAt(i + 1);
+          if (d >= 0xdc00 && d < 0xe000) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+          else c = 0xfffd;
+        } else if (c >= 0xd800 && c < 0xe000) c = 0xfffd;
+        if (c < 0x80) out[j++] = c;
+        else if (c < 0x800) { out[j++] = 0xc0 | (c >> 6); out[j++] = 0x80 | (c & 63); }
+        else if (c < 0x10000) { out[j++] = 0xe0 | (c >> 12); out[j++] = 0x80 | ((c >> 6) & 63); out[j++] = 0x80 | (c & 63); }
+        else { out[j++] = 0xf0 | (c >> 18); out[j++] = 0x80 | ((c >> 12) & 63); out[j++] = 0x80 | ((c >> 6) & 63); out[j++] = 0x80 | (c & 63); }
+      }
+      return out.slice(0, j);
+    }
+    encodeInto(s, dest) { const b = this.encode(s); const n = Math.min(b.length, dest.length); dest.set(b.subarray(0, n)); return { read: s.length, written: n }; }
+  }
+  class TextDecoder {
+    constructor(label = "utf-8", opts = {}) {
+      label = String(label).trim().toLowerCase();
+      if (label === "utf8" || label === "unicode-1-1-utf-8") label = "utf-8";
+      if (["latin1", "iso-8859-1", "us-ascii", "ascii"].includes(label)) label = "windows-1252";
+      if (label === "utf-16") label = "utf-16le";
+      if (!["utf-8", "utf-16le", "windows-1252"].includes(label)) throw new RangeError("The encoding label provided ('" + label + "') is invalid.");
+      this._enc = label; this.fatal = !!opts.fatal; this.ignoreBOM = !!opts.ignoreBOM;
+    }
+    get encoding() { return this._enc; }
+    decode(buf) {
+      if (buf === undefined || buf === null) return "";
+      const b = buf instanceof ArrayBuffer ? new Uint8Array(buf) : new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      const parts = [];
+      let s = "";
+      const flush = () => { if (s.length > 4096) { parts.push(s); s = ""; } };
+      if (this._enc === "windows-1252") { for (const x of b) { s += String.fromCharCode(x); flush(); } parts.push(s); return parts.join(""); }
+      if (this._enc === "utf-16le") { for (let i = 0; i + 1 < b.length; i += 2) { s += String.fromCharCode(b[i] | (b[i + 1] << 8)); flush(); } parts.push(s); return parts.join(""); }
+      let i = 0;
+      if (!this.ignoreBOM && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) i = 3;
+      const bad = () => { if (this.fatal) throw new TypeError("The encoded data was not valid."); return "�"; };
+      while (i < b.length) {
+        const c = b[i];
+        let cp, n;
+        if (c < 0x80) { cp = c; n = 1; }
+        else if (c >= 0xc2 && c < 0xe0) { cp = c & 31; n = 2; }
+        else if (c >= 0xe0 && c < 0xf0) { cp = c & 15; n = 3; }
+        else if (c >= 0xf0 && c < 0xf5) { cp = c & 7; n = 4; }
+        else { s += bad(); i++; continue; }
+        let ok = i + n <= b.length;
+        for (let k = 1; ok && k < n; k++) { const d = b[i + k]; if ((d & 0xc0) !== 0x80) ok = false; else cp = (cp << 6) | (d & 63); }
+        if (!ok || (n === 3 && cp < 0x800) || (n === 4 && (cp < 0x10000 || cp > 0x10ffff)) || (cp >= 0xd800 && cp < 0xe000)) { s += bad(); i++; continue; }
+        s += String.fromCodePoint(cp);
+        i += n;
+        flush();
+      }
+      parts.push(s);
+      return parts.join("");
+    }
+  }
+  define(g, "TextEncoder", TextEncoder);
+  define(g, "TextDecoder", TextDecoder);
+
+  define(g, "structuredClone", (v) => {
+    const seen = new Map();
+    const clone = (x) => {
+      if (x === null || typeof x !== "object") {
+        if (typeof x === "function" || typeof x === "symbol") throw new DOMException("could not be cloned", "DataCloneError");
+        return x;
+      }
+      if (seen.has(x)) return seen.get(x);
+      let out;
+      if (x instanceof Date) out = new Date(x.getTime());
+      else if (x instanceof RegExp) out = new RegExp(x.source, x.flags);
+      else if (ArrayBuffer.isView(x)) out = new x.constructor(x);
+      else if (x instanceof ArrayBuffer) out = x.slice(0);
+      else if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, val] of x) out.set(clone(k), clone(val)); return out; }
+      else if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const val of x) out.add(clone(val)); return out; }
+      else if (Array.isArray(x)) { out = []; seen.set(x, out); x.forEach((val, i) => { out[i] = clone(val); }); return out; }
+      else if (x instanceof Error) out = new x.constructor(x.message);
+      else { out = {}; seen.set(x, out); for (const k of Object.keys(x)) out[k] = clone(x[k]); return out; }
+      seen.set(x, out);
+      return out;
+    };
+    return clone(v);
+  });
+
+  if (!Error.captureStackTrace) define(Error, "captureStackTrace", function (o) { try { o.stack = new Error().stack; } catch (e) {} });
+  if (typeof g.reportError !== "function") define(g, "reportError", function (e) { console.error(e); });
+
+  // Accelerate large-string ASCII RegExp.prototype.test/exec with pure-Go coregex (SIMD + Lazy DFA).
+  if (typeof __coregex === "function") {
+    const origExec = RegExp.prototype.exec;
+    const origTest = RegExp.prototype.test;
+    const COREGEX_MIN_LEN = 256;
+    define(RegExp.prototype, "test", function (s) {
+      const str = String(s);
+      if (str.length >= COREGEX_MIN_LEN && !this.sticky && !this.unicode) {
+        const start = this.global ? (this.lastIndex | 0) : 0;
+        const r = __coregex("test", this.source, this.flags, str, start);
+        if (r !== null && r !== undefined) {
+          if (this.global) {
+            if (typeof r === "number" && r >= 0) { this.lastIndex = r; return true; }
+            this.lastIndex = 0; return false;
+          }
+          return !!r;
+        }
+      }
+      return origTest.call(this, str);
+    });
+    define(RegExp.prototype, "exec", function (s) {
+      const str = String(s);
+      if (str.length >= COREGEX_MIN_LEN && !this.sticky && !this.unicode) {
+        const start = this.global ? (this.lastIndex | 0) : 0;
+        const idx = __coregex("exec", this.source, this.flags, str, start);
+        if (idx !== null && idx !== undefined) {
+          if (idx.length === 0) {
+            if (this.global) this.lastIndex = 0;
+            return null;
+          }
+          const out = new Array(idx.length >> 1);
+          for (let i = 0; i < out.length; i++) {
+            const a = idx[i * 2], b = idx[i * 2 + 1];
+            out[i] = a < 0 ? undefined : str.slice(a, b);
+          }
+          out.index = idx[0];
+          out.input = str;
+          out.groups = undefined;
+          if (this.global) this.lastIndex = idx[1];
+          return out;
+        }
+      }
+      return origExec.call(this, str);
+    });
+  }
+
+  // Standard Intl APIs (QuickJS omits ICU/Intl).
+  if (typeof globalThis.Intl === "undefined") {
+    const pickLocale = (loc) => {
+      if (Array.isArray(loc)) loc = loc[0];
+      return typeof loc === "string" && loc ? loc : "en-US";
+    };
+    const IntlObj = {
+      getCanonicalLocales(locs) {
+        if (!locs) return [];
+        const arr = Array.isArray(locs) ? locs : [locs];
+        return arr.map(String);
+      },
+      supportedValuesOf() { return []; },
+      Segmenter: class Segmenter {
+        constructor(loc, opts) {
+          this._locale = pickLocale(loc);
+          this._granularity = (opts && opts.granularity) || "grapheme";
+        }
+        resolvedOptions() { return { locale: this._locale, granularity: this._granularity }; }
+        segment(input) {
+          const s = String(input ?? "");
+          const gran = this._granularity;
+          const makeList = () => {
+            const out = [];
+            if (gran === "word") {
+              const re = /\w+|\s+|[^\w\s]+/g;
+              let m;
+              while ((m = re.exec(s)) !== null) {
+                out.push({ segment: m[0], index: m.index, input: s, isWordLike: /^\w+$/.test(m[0]) });
+              }
+            } else if (gran === "sentence") {
+              if (s.length) out.push({ segment: s, index: 0, input: s });
+            } else {
+              let idx = 0;
+              for (const ch of s) {
+                out.push({ segment: ch, index: idx, input: s });
+                idx += ch.length;
+              }
+            }
+            return out;
+          };
+          return {
+            [Symbol.iterator]() { return makeList()[Symbol.iterator](); },
+            containing(index) {
+              const list = makeList();
+              const i = Number(index) || 0;
+              for (const item of list) {
+                if (i >= item.index && i < item.index + item.segment.length) return item;
+              }
+              return undefined;
+            },
+          };
+        }
+      },
+      DateTimeFormat: (() => {
+        function DateTimeFormat(loc, opts) {
+          if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(loc, opts);
+          this._locale = pickLocale(loc);
+          this._opts = Object.assign({ timeZone: "UTC", calendar: "gregory", numberingSystem: "latn" }, opts || {});
+        }
+        DateTimeFormat.prototype.format = function (d) {
+          const dt = d instanceof Date ? d : new Date(d ?? Date.now());
+          return isNaN(dt.getTime()) ? "Invalid Date" : dt.toISOString().slice(0, 10);
+        };
+        DateTimeFormat.prototype.formatToParts = function (d) { return [{ type: "literal", value: this.format(d) }]; };
+        DateTimeFormat.prototype.resolvedOptions = function () { return Object.assign({ locale: this._locale }, this._opts); };
+        DateTimeFormat.supportedLocalesOf = function (locs) { return IntlObj.getCanonicalLocales(locs); };
+        return DateTimeFormat;
+      })(),
+      NumberFormat: (() => {
+        function NumberFormat(loc, opts) {
+          if (!(this instanceof NumberFormat)) return new NumberFormat(loc, opts);
+          this._locale = pickLocale(loc);
+          this._opts = Object.assign({ style: "decimal", numberingSystem: "latn" }, opts || {});
+        }
+        NumberFormat.prototype.format = function (n) { return String(Number(n)); };
+        NumberFormat.prototype.formatToParts = function (n) { return [{ type: "integer", value: this.format(n) }]; };
+        NumberFormat.prototype.resolvedOptions = function () { return Object.assign({ locale: this._locale }, this._opts); };
+        NumberFormat.supportedLocalesOf = function (locs) { return IntlObj.getCanonicalLocales(locs); };
+        return NumberFormat;
+      })(),
+      RelativeTimeFormat: class RelativeTimeFormat {
+        constructor(loc, opts) { this._locale = pickLocale(loc); this._opts = opts || {}; }
+        format(v, unit) { return `${v} ${unit}`; }
+        formatToParts(v, unit) { return [{ type: "literal", value: `${v} ${unit}` }]; }
+        resolvedOptions() { return Object.assign({ locale: this._locale }, this._opts); }
+        static supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); }
+      },
+      PluralRules: class PluralRules {
+        constructor(loc, opts) { this._locale = pickLocale(loc); this._opts = opts || {}; }
+        select(n) { return Number(n) === 1 ? "one" : "other"; }
+        resolvedOptions() { return Object.assign({ locale: this._locale, pluralCategories: ["one", "other"] }, this._opts); }
+        static supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); }
+      },
+      Collator: (() => {
+        function Collator(loc, opts) {
+          if (!(this instanceof Collator)) return new Collator(loc, opts);
+          this._locale = pickLocale(loc);
+          this._opts = opts || {};
+        }
+        Collator.prototype.compare = function (a, b) { a = String(a); b = String(b); return a < b ? -1 : a > b ? 1 : 0; };
+        Collator.prototype.resolvedOptions = function () { return Object.assign({ locale: this._locale }, this._opts); };
+        Collator.supportedLocalesOf = function (locs) { return IntlObj.getCanonicalLocales(locs); };
+        return Collator;
+      })(),
+      ListFormat: class ListFormat {
+        constructor(loc, opts) { this._locale = pickLocale(loc); this._opts = opts || {}; }
+        format(list) { return Array.from(list || []).join(", "); }
+        formatToParts(list) { return [{ type: "literal", value: this.format(list) }]; }
+        resolvedOptions() { return Object.assign({ locale: this._locale }, this._opts); }
+        static supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); }
+      },
+      DisplayNames: class DisplayNames {
+        constructor(loc, opts) { this._locale = pickLocale(loc); this._opts = opts || {}; }
+        of(code) { return String(code); }
+        resolvedOptions() { return Object.assign({ locale: this._locale }, this._opts); }
+        static supportedLocalesOf(locs) { return IntlObj.getCanonicalLocales(locs); }
+      },
+      Locale: class Locale {
+        constructor(tag) {
+          this.baseName = String(tag || "en-US");
+          const parts = this.baseName.split("-");
+          this.language = parts[0] || "en";
+          this.region = parts[1] || "US";
+        }
+        toString() { return this.baseName; }
+      },
+    };
+    define(globalThis, "Intl", IntlObj);
+  }
+})();
