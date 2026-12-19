@@ -7,10 +7,10 @@ the name of the environment variable a program would read it from:
 |---|---|---|
 | `ANTHROPIC_API_KEY` | `claude` | https://console.anthropic.com/settings/keys |
 | `XAI_API_KEY` | `grok` | https://console.x.ai (API keys) |
-| `GEMINI_API_KEY` | `antigravity` (Gemini) | https://aistudio.google.com/apikey |
+| `GEMINI_API_KEY` | `agy` / `antigravity` (Gemini) | https://aistudio.google.com/apikey |
 
 The list is `settings.KnownSecrets` (`pkg/settings/secrets.go`); any other
-name can be stored too.
+name (such as `GOOGLE_OAUTH_CLIENT_SECRET`) can be stored too.
 
 ## Finding and loading them
 
@@ -29,7 +29,7 @@ name can be stored too.
 
 ## How they get to every godeep: like the dev SSH keys
 
-`make secrets` (cmd/godev `secrets.go`) does for API keys what `make keys`
+`make secrets` (`cmd/godev/secrets.go`) does for API keys what `make keys`
 does for the SSH keys (`dev.ssh`):
 
 1. This host's godeep.db is where they live. `PRIVATE_DIR/secrets.env`
@@ -40,28 +40,79 @@ does for the SSH keys (`dev.ssh`):
    is merged both ways, so a key set in godeep on the Mac comes back.
 3. `apps/sh/secrets/secrets.json` (gitignored, mode 0600) gets them all and
    is embedded in every image (`make kernel` runs `make secrets`, as it runs
-   `make keys`). When `PRIVATE_DIR/ai/` has CLI OAuth/OIDC files
-   (`claude.credentials.json`, `grok.auth.json`,
-   `antigravity.oauth_creds.json`), `make secrets` also syncs the freshest
-   copy into godeep.db and `apps/sh/secrets/ai_auth.json` (gitignored, mode
-   0600). godeep merges both into its own godeep.db on first use after boot.
-   That covers Parallels and a fresh Mac.
+   `make keys`). When `PRIVATE_DIR/ai/` or either godeep.db has CLI OAuth/OIDC
+   credentials (`claude.credentials.json`, `grok.auth.json`,
+   `antigravity.oauth_creds.json`), `make secrets` (`syncAIAuth`) merges host
+   godeep.db ↔ GODEEPDATA godeep.db ↔ `PRIVATE_DIR/ai/` (**freshest expiry
+   wins**) and writes `apps/sh/secrets/ai_auth.json` (gitignored, mode 0600).
+   godeep merges both into its own godeep.db on first use after boot (newer
+   expiry wins, so a fresher token refreshed natively is never overwritten by
+   an older image). That covers Parallels and a fresh Mac.
 
-Every merge is newer-wins (`MergeSecrets`): a copy never replaces a secret
-changed since, so `secrets set` in godeep sticks.
+Every merge is newer-wins (`MergeSecrets`, `mergeImageAIAuth`): a copy never
+replaces a secret changed since, so `secrets set` or an on-device OAuth
+refresh sticks.
 
 The values are plain text in godeep.db and in the image, as the SSH host key
 already is: anyone who can read GODEEPDATA or the boot image can read them.
 
-## Why not the logins the CLIs keep
+## How OAuth auto-refresh works (Claude and Antigravity/Google)
 
-Claude Code, the Grok CLI and the Gemini CLI each keep an OAuth login
-(`~/.claude/.credentials.json`, `~/.grok/auth.json`,
-`~/.gemini/oauth_creds.json`) and renew it on their own. A copy of one in
-godeep stops working the first time the CLI renews it (for Claude, the
-renewal cancels the old refresh token), which is what broke `claude` in
-godeep on 2026-12-09: its copy had expired on 12-06 and could not be renewed.
-Anthropic's terms also reserve subscription (Pro/Max) OAuth logins for its
-own apps. So each AI command tries its API key from `secrets` first; the
-older `claude auth import` / `antigravity auth import` paths still work but
-are not what `make secrets` carries.
+### Claude (`apps/sh/claude.go`)
+
+When no `ANTHROPIC_API_KEY` is set, `claude` uses the OAuth object stored in
+`godeep.db` (`claude/oauth`, imported from Claude Code's
+`~/.claude/.credentials.json` or synced via `make secrets`):
+
+1. **Freshest copy wins (`claudeLoad`):** reads every mounted `godeep.db`
+   (host + `GODEEPDATA`) and `~/.claude/.credentials.json` on a host, keeping
+   the highest `expiresAt`.
+2. **Automatic refresh (`claudeRefresh`):** when the access token is expired
+   or within 5 minutes of expiry, godeep POSTs `grant_type=refresh_token` with
+   Claude Code's OAuth `client_id` to
+   `https://platform.claude.com/v1/oauth/token` directly over native Wi-Fi.
+3. **Write-back (`claudeSave`):** because Anthropic rotates refresh tokens on
+   every renewal, godeep writes the rotated `accessToken`, `refreshToken`, and
+   `expiresAt` back to every `godeep.db` (and `~/.claude/.credentials.json` on
+   a host). On the next build, `make secrets` pulls the newer token back from
+   `GODEEPDATA` into the host database and embedded image.
+4. **Known limits:**
+   - **Refresh-token race:** if Claude Code on another OS/session renews the
+     same login before godeep syncs it, the shared single-use refresh token is
+     invalidated and godeep's copy fails to renew until re-imported
+     (`claude auth import` or `make secrets`).
+   - **Model restriction:** Anthropic's bare OAuth endpoint rejects newer
+     Sonnet/Opus models with HTTP 429; godeep defaults OAuth sessions to
+     `claude-haiku-4-5-20251001` and auto-falls back on 429.
+   - Anthropic's terms reserve Pro/Max OAuth logins for its own apps; storing
+     `ANTHROPIC_API_KEY` in `secrets` avoids all three limits.
+
+### Antigravity / `agy` (`apps/sh/antigravity.go`)
+
+`agy` (and its aliases `antigravity` / `gemini`) supports two auth paths:
+
+1. **API key (recommended, zero maintenance):** `secrets set GEMINI_API_KEY`,
+   `agy auth key`, or `GEMINI_API_KEY=...` in `../godeep-private/secrets.env`.
+   Works on every Gemini model with no expiry or refresh-token collisions.
+2. **Google OAuth 2.0 (`antigravity/oauth`):** works the same way as
+   `claude.go` (freshest-expiry load across stores, automatic refresh via
+   `https://oauth2.googleapis.com/token`, and write-back to every `godeep.db`
+   plus `~/.gemini/oauth_creds.json`), with two Google-specific requirements:
+   - **Refresh requires `client_id` (and `client_secret` for Desktop
+     clients):** `~/.gemini/oauth_creds.json` from `gemini-cli` omits
+     `client_id`, so it cannot refresh on its own. Either run
+     `agy auth client CLIENT_ID [CLIENT_SECRET]` once, import Google
+     Application Default Credentials
+     (`~/.config/gcloud/application_default_credentials.json`, which already
+     includes `client_id`, `client_secret`, `refresh_token`, and
+     `quota_project_id`), or sign in directly with `agy auth login` (PKCE
+     OAuth 2.0 loopback flow on a host, which writes straight to both host
+     `godeep.db` and mounted `GODEEPDATA`).
+   - **Quota project (`x-goog-user-project`):** OAuth tokens with
+     `cloud-platform` scope often need a GCP project ID with the Generative
+     Language API enabled (`agy auth project PROJECT_ID` or
+     `GOOGLE_CLOUD_PROJECT`; imported automatically from ADC's
+     `quota_project_id`).
+   - Note that the host `agy` CLI (`~/.gemini/antigravity-cli/`) authenticates
+     through Antigravity's own internal service and does not write a portable
+     OAuth or API-key file for `generativelanguage.googleapis.com`.

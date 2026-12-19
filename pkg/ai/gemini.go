@@ -37,6 +37,9 @@ func geminiHeaders(h http.Header, cred Credential, stream bool) {
 	h.Set("User-Agent", "godeep-ai")
 	if cred.Kind == "oauth" {
 		h.Set("Authorization", "Bearer "+cred.Token)
+		if cred.QuotaProject != "" {
+			h.Set("x-goog-user-project", cred.QuotaProject)
+		}
 	} else if cred.Token != "" {
 		h.Set("x-goog-api-key", cred.Token)
 	}

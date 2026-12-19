@@ -43,8 +43,12 @@ func aiUsage(p ai.Provider) string {
 }
 
 func aiUsageNamed(cmd string, p ai.Provider) string {
-	return fmt.Sprintf("%s [-m MODEL] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; -y: run tools without asking; -c: continue the last chat). %s auth [import | key | model | base | clear] | models | sessions",
-		cmd, ai.DisplayName(p), cmd)
+	authHelp := "auth [import | key | model | base | clear]"
+	if p == ai.ProviderAntigravity {
+		authHelp = "auth [import | key | login | client | project | refresh | model | base | clear]"
+	}
+	return fmt.Sprintf("%s [-m MODEL] [-p | -i] [-y | --mode auto] [-c | -r ID] [PROMPT]: chat with %s (no prompt: interactive; -p: answer once; -i: prompt then stay interactive; -y: run tools without asking; -c: continue the last chat). %s %s | models | sessions",
+		cmd, ai.DisplayName(p), cmd, authHelp)
 }
 
 // aiOpts are an agent command's flags.
@@ -405,11 +409,19 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 				wrote = true
 			}
 		})
-		if err != nil && !wrote && p == ai.ProviderClaude && cred.Kind == "oauth" {
+		if err != nil && !wrote {
 			var apiErr *ai.APIError
-			fallback := ai.DefaultOAuthModel(p)
-			if errors.As(err, &apiErr) && apiErr.StatusCode == 429 && fallback != "" && req.Model != fallback {
-				fmt.Fprintln(out, aiPaint(env, aiYel, fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)))
+			fallback := ""
+			reason := ""
+			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
+				fallback = ai.DefaultFallbackModel(p)
+				reason = fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)
+			} else if p == ai.ProviderAntigravity && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
+				fallback = ai.DefaultFallbackModel(p)
+				reason = fmt.Sprintf("agy: %s hit rate limit (HTTP 429); switching to %s", req.Model, fallback)
+			}
+			if fallback != "" && req.Model != fallback {
+				fmt.Fprintln(out, aiPaint(env, aiYel, reason))
 				sess.Model = fallback
 				req.Model = fallback
 				resp, err = client.Stream(ctx, req, cred, func(ev ai.Event) {

@@ -242,79 +242,6 @@ func aiLoadGrok(ctx context.Context, env Env) (ai.Credential, string, error) {
 	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set XAI_API_KEY (%s)", knownSecretGet("XAI_API_KEY"))
 }
 
-func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, error) {
-	if k := lookupShellEnv(ctx, env, "GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY"); k != "" {
-		return ai.Credential{Kind: "api_key", Token: k}, "GEMINI_API_KEY (secrets)", nil
-	}
-	var best map[string]any
-	consider := func(m map[string]any) {
-		if firstString(m, "access_token", "accessToken") == "" {
-			return
-		}
-		if best == nil || googleExpiry(m) > googleExpiry(best) {
-			best = m
-		}
-	}
-	var dbKey, dbKeyPath string
-	if stores, err := claudeStores(ctx, env); err == nil {
-		for _, st := range stores {
-			imageSecrets(ctx, st)
-			var m map[string]any
-			if ok, err := st.Get(ctx, settings.Antigravity, "oauth", &m); err == nil && ok {
-				consider(m)
-			}
-			var k string
-			if ok, err := st.Get(ctx, settings.Antigravity, "api_key", &k); err == nil && ok && k != "" && dbKey == "" {
-				dbKey = k
-				dbKeyPath = st.Path()
-			}
-		}
-	}
-	if raw, err := readAntigravityHostOAuth(); err == nil {
-		if m, err := parseGoogleOAuth(raw); err == nil {
-			consider(m)
-		}
-	}
-	if best != nil {
-		if !googleTokenFresh(best, wallNow(env)()) {
-			cl, cleanup, cerr := aiHTTPClient(ctx, env)
-			var rerr error
-			if cerr != nil {
-				rerr = cerr
-			} else {
-				rerr = ai.RefreshGoogleOAuth(ctx, cl, "", best)
-				cleanup()
-			}
-			if rerr != nil {
-				if dbKey == "" {
-					if k, src, kerr := readAntigravityHostKey(); kerr == nil && k != "" {
-						return ai.Credential{Kind: "api_key", Token: k}, src, nil
-					}
-					return ai.Credential{}, "", fmt.Errorf("%w\nagy: stored Google OAuth expired and cannot be refreshed here; store a Gemini API key instead: secrets set GEMINI_API_KEY (%s)", rerr, knownSecretGet("GEMINI_API_KEY"))
-				}
-				best = nil
-			} else {
-				_ = saveAntigravityOAuth(ctx, env, best)
-			}
-		}
-		if best != nil {
-			tok := firstString(best, "access_token", "accessToken")
-			return ai.Credential{
-				Kind:    "oauth",
-				Token:   tok,
-				Secrets: []string{tok, firstString(best, "refresh_token", "refreshToken"), firstString(best, "client_secret", "clientSecret")},
-			}, "oauth", nil
-		}
-	}
-	if dbKey != "" {
-		return ai.Credential{Kind: "api_key", Token: dbKey}, "api_key (" + dbKeyPath + ")", nil
-	}
-	if k, src, err := readAntigravityHostKey(); err == nil && k != "" {
-		return ai.Credential{Kind: "api_key", Token: k}, src, nil
-	}
-	return ai.Credential{}, "", fmt.Errorf("no credentials: secrets set GEMINI_API_KEY (%s)", knownSecretGet("GEMINI_API_KEY"))
-}
-
 func parseGrokOAuth(raw []byte) (map[string]any, error) {
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -361,57 +288,6 @@ func grokExpiry(m map[string]any) int64 {
 		}
 	}
 	return 0
-}
-
-func parseGoogleOAuth(raw []byte) (map[string]any, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("antigravity: oauth credentials: %w", err)
-	}
-	if inner, ok := doc["installed"].(map[string]any); ok {
-		doc = inner
-	} else if inner, ok := doc["web"].(map[string]any); ok {
-		doc = inner
-	}
-	if firstString(doc, "access_token", "accessToken") == "" {
-		return nil, errors.New("antigravity: credentials missing access_token")
-	}
-	return doc, nil
-}
-
-func googleExpiry(m map[string]any) int64 {
-	n := firstInt(m, "expiry_date", "expires_at", "expiresAt")
-	if n > 0 && n < 1e12 {
-		n *= 1000
-	}
-	return n
-}
-
-func googleTokenFresh(m map[string]any, now time.Time) bool {
-	ms := googleExpiry(m)
-	if ms <= 0 {
-		return true // no expiry recorded; attempt use directly
-	}
-	return time.UnixMilli(ms).After(now.Add(5 * time.Minute))
-}
-
-func googleExpiryText(m map[string]any, now time.Time) string {
-	ms := googleExpiry(m)
-	if ms <= 0 {
-		return "no expiry"
-	}
-	exp := time.UnixMilli(ms)
-	if exp.After(now) {
-		return "valid for " + exp.Sub(now).Round(time.Minute).String()
-	}
-	return "expired " + now.Sub(exp).Round(time.Minute).String() + " ago"
-}
-
-func saveAntigravityOAuth(ctx context.Context, env Env, oauth map[string]any) error {
-	if err := aiSaveKey(ctx, env, settings.Antigravity, "oauth", oauth); err != nil {
-		return err
-	}
-	return writeAntigravityHostOAuth(oauth)
 }
 
 func aiSaveKey(ctx context.Context, env Env, ns, key string, val any) error {
@@ -472,8 +348,7 @@ func aiAuthCmd(ctx context.Context, env Env, p ai.Provider, args []string) error
 				}
 			}
 			if key == "" && env.TTY != nil {
-				fmt.Fprintf(env.out(), "Enter %s API key: ", ai.DisplayName(p))
-				line, err := env.TTY.ReadLine(ctx)
+				line, err := readSecret(ctx, env, fmt.Sprintf("Enter %s API key: ", ai.DisplayName(p)))
 				if err != nil {
 					return err
 				}
@@ -526,8 +401,17 @@ func aiAuthCmd(ctx context.Context, env Env, p ai.Provider, args []string) error
 	case "import":
 		return aiAuthImport(ctx, env, p, args[1:])
 
+	case "client", "project", "refresh", "login":
+		if p == ai.ProviderAntigravity {
+			return antigravityAuth(ctx, env, args)
+		}
+		return fmt.Errorf("%s auth: %s is only supported for agy/antigravity", cmd, args[0])
+
 	default:
-		return fmt.Errorf("usage: %s auth [import [VOLUME:PATH] | key [KEY] | model MODEL | clear]", cmd)
+		if p == ai.ProviderAntigravity {
+			return errors.New("usage: agy auth [import [PATH] | key [KEY] | login [--client ID] | client ID [SECRET] | project ID | refresh | model MODEL | base URL | clear]")
+		}
+		return fmt.Errorf("usage: %s auth [import [VOLUME:PATH] | key [KEY] | model MODEL | base URL | clear]", cmd)
 	}
 }
 
@@ -541,9 +425,12 @@ func aiAuthStatus(ctx context.Context, env Env, p ai.Provider) error {
 			}
 			fmt.Fprintf(env.out(), "claude: subscription %s, tier %s, %s, model %s\n",
 				oauthString(oauth, "subscriptionType"), oauthString(oauth, "rateLimitTier"),
-				claudeExpiryText(oauth, time.Now()), model)
+				claudeExpiryText(oauth, wallNow(env)()), model)
 			return nil
 		}
+	}
+	if p == ai.ProviderAntigravity {
+		return antigravityAuthStatus(ctx, env)
 	}
 	cred, src, err := aiLoadCredential(ctx, env, p)
 	if err != nil {
@@ -559,6 +446,9 @@ func aiAuthImport(ctx context.Context, env Env, p ai.Provider, args []string) er
 	}
 	if p == ai.ProviderClaude {
 		return claudeAuth(ctx, env, append([]string{"import"}, args...))
+	}
+	if p == ai.ProviderAntigravity {
+		return antigravityAuthImport(ctx, env, args)
 	}
 	var raw []byte
 	var err error
@@ -667,30 +557,9 @@ func aiSyncCmd(ctx context.Context, env Env) error {
 		fmt.Fprintf(out, "grok: skipped (%v)\n", err)
 	}
 
-	// 3. Antigravity: ~/.gemini/oauth_creds.json, then API key
-	syncedAG := false
-	if raw, err := readAntigravityHostOAuth(); err == nil {
-		if oauth, perr := parseGoogleOAuth(raw); perr == nil {
-			if serr := aiSaveKey(ctx, env, settings.Antigravity, "oauth", oauth); serr != nil {
-				fmt.Fprintf(out, "antigravity: %v\n", serr)
-			} else {
-				fmt.Fprintf(out, "antigravity: stored oauth (%s)\n", googleExpiryText(oauth, time.Now()))
-				syncedAG = true
-			}
-		}
-	}
-	if !syncedAG {
-		if k, src, err := readAntigravityHostKey(); err == nil {
-			if serr := aiSaveKey(ctx, env, settings.Antigravity, "api_key", k); serr != nil {
-				fmt.Fprintf(out, "antigravity: %v\n", serr)
-			} else {
-				fmt.Fprintf(out, "antigravity: stored api_key from %s\n", src)
-				syncedAG = true
-			}
-		}
-	}
-	if !syncedAG {
-		fmt.Fprintln(out, "antigravity: skipped (no ~/.gemini/oauth_creds.json or GEMINI_API_KEY)")
+	// 3. Antigravity: ~/.gemini/oauth_creds.json, gcloud ADC, or GEMINI_API_KEY
+	if err := antigravityAuthImport(ctx, env, nil); err != nil {
+		fmt.Fprintf(out, "antigravity: skipped (%v)\n", err)
 	}
 	return nil
 }

@@ -351,4 +351,14 @@ func TestGeminiThoughtSignatureAndAPIError(t *testing.T) {
 	if strings.Join(models, ",") != "gemini-2.5-pro,gemini-2.5-flash" {
 		t.Fatalf("models = %v", models)
 	}
+
+	// 5. OAuth quota project header & fallback model.
+	h := http.Header{}
+	geminiHeaders(h, Credential{Kind: "oauth", Token: "ya29.tok", QuotaProject: "my-gcp-proj"}, true)
+	if h.Get("Authorization") != "Bearer ya29.tok" || h.Get("x-goog-user-project") != "my-gcp-proj" {
+		t.Fatalf("gemini oauth headers = %+v", h)
+	}
+	if got := DefaultFallbackModel(ProviderAntigravity); got != "gemini-2.5-flash" {
+		t.Fatalf("DefaultFallbackModel(antigravity) = %q", got)
+	}
 }

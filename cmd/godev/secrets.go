@@ -299,8 +299,10 @@ func parsePrivateAntigravityAuth(raw []byte) (map[string]any, error) {
 	} else if sub, ok := doc["web"].(map[string]any); ok {
 		doc = sub
 	}
-	if mapFirstStr(doc, "access_token", "accessToken") == "" {
-		return nil, errors.New("missing access_token")
+	hasAccess := mapFirstStr(doc, "access_token", "accessToken") != ""
+	hasRefresh := mapFirstStr(doc, "refresh_token", "refreshToken") != "" && mapFirstStr(doc, "client_id", "clientId") != ""
+	if !hasAccess && !hasRefresh {
+		return nil, errors.New("missing access_token (or refresh_token + client_id)")
 	}
 	if ms := oauthExpiryMS(doc); ms > 0 {
 		doc["expiry_date"] = ms

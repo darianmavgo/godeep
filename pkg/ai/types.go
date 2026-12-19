@@ -75,6 +75,19 @@ func DefaultOAuthModel(p Provider) string {
 	return DefaultModel(p)
 }
 
+// DefaultFallbackModel returns a lighter model to retry once on HTTP 429
+// rate-limit errors when no output has been streamed yet.
+func DefaultFallbackModel(p Provider) string {
+	switch p {
+	case ProviderClaude:
+		return DefaultOAuthModel(p)
+	case ProviderAntigravity:
+		return "gemini-2.5-flash"
+	default:
+		return ""
+	}
+}
+
 // APIError is an HTTP error returned by a model provider API.
 type APIError struct {
 	Provider   Provider
@@ -198,9 +211,10 @@ type Response struct {
 // Credential holds an API key or OAuth bearer token plus any extra secrets
 // that must always be redacted from returned errors.
 type Credential struct {
-	Kind    string   // "oauth" or "api_key"
-	Token   string
-	Secrets []string
+	Kind         string   // "oauth" or "api_key"
+	Token        string
+	QuotaProject string   // optional GCP quota project sent as x-goog-user-project
+	Secrets      []string
 }
 
 // Session is a persistent multi-turn conversation stored in godeep.db.
