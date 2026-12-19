@@ -56,14 +56,14 @@ func loadZone(name string) (string, *time.Location, error) {
 	if name == "" || strings.EqualFold(name, "local") {
 		return "", nil, errors.New("a time zone is a name like Europe/Berlin")
 	}
-	if l, err := time.LoadLocation(name); err == nil {
-		return name, l, nil
-	}
 	for _, z := range zones {
 		if _, city, _ := strings.Cut(z, "/"); strings.EqualFold(z, name) || strings.EqualFold(city, name) {
 			l, err := time.LoadLocation(z)
 			return z, l, err
 		}
+	}
+	if l, err := time.LoadLocation(name); err == nil {
+		return name, l, nil
 	}
 	return "", nil, fmt.Errorf("no time zone %q (a name like Europe/Berlin; timezone list)", name)
 }

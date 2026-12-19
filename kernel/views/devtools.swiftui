@@ -1,0 +1,11 @@
+VStack(alignment: .leading, spacing: 6) {
+    Text("DevTools").font(.headline).id("dt_title")
+    VStack(alignment: .leading) {
+{{range .Console}}        Text({{.Text}}).font(.system(.caption, design: .monospaced))
+{{else}}        EmptyView()
+{{end}}    }.id("console")
+    VStack(alignment: .leading) {
+{{range .Network}}        HStack { Text({{.Method}}).bold(); Text({{.URL}}); Spacer(); Text({{.Status}}) }
+{{else}}        EmptyView()
+{{end}}    }.id("network")
+}.padding().id("devtools_root")

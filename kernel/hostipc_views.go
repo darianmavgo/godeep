@@ -50,6 +50,8 @@ func (s *hostIPCService) views() *uiview.Registry {
 	r.Add(s.filesView())
 	r.Add(s.devicesView())
 	r.Add(s.showcaseView())
+	r.Add(s.gofarView())
+	r.Add(s.devtoolsView())
 	r.Add(s.liveView())
 	return r
 }
