@@ -139,15 +139,34 @@ func (j *CookieJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
 
 // Cookies returns the cookies to send in an HTTP request to u.
 func (j *CookieJar) Cookies(u *url.URL) []*http.Cookie {
+	return j.CookiesForRequest(u, true, true)
+}
+
+// CookiesForRequest returns cookies to send for u, enforcing SameSite rules.
+func (j *CookieJar) CookiesForRequest(u *url.URL, sameSite bool, isTopLevelNav bool) []*http.Cookie {
 	if j == nil || u == nil {
 		return nil
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	matched := j.matchingLocked(u, true)
-	out := make([]*http.Cookie, len(matched))
-	for i, c := range matched {
-		out[i] = &http.Cookie{Name: c.Name, Value: c.Value}
+	var out []*http.Cookie
+	for _, c := range matched {
+		if !sameSite {
+			switch c.SameSite {
+			case http.SameSiteStrictMode:
+				continue
+			case http.SameSiteLaxMode, http.SameSiteDefaultMode:
+				if !isTopLevelNav {
+					continue
+				}
+			case http.SameSiteNoneMode:
+				if !c.Secure || !strings.EqualFold(u.Scheme, "https") {
+					continue
+				}
+			}
+		}
+		out = append(out, &http.Cookie{Name: c.Name, Value: c.Value})
 	}
 	return out
 }

@@ -1067,7 +1067,11 @@
   Object.defineProperty(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
   Object.defineProperty(Form.prototype, "length", { get() { return this.elements.length; } });
   Object.assign(Form.prototype, {
-    submit() {}, requestSubmit() { this.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true })); },
+    submit() { if (typeof __host === "function") __host("submitForm", this.__id); },
+    requestSubmit(submitter) {
+      const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
+      if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this.__id);
+    },
     reset() { this.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true })); },
     checkValidity() { return true; }, reportValidity() { return true; },
   });

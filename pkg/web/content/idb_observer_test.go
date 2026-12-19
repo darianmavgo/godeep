@@ -2,19 +2,20 @@ package content
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/darianmavgo/chromiumgo/store"
+	"godeep/fs/hostdir"
+	"godeep/pkg/settings"
 )
 
 func TestSQLiteIndexedDBPersistenceAndObservers(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	vol, err := hostdir.Open(t.TempDir())
 	if err != nil {
-		t.Fatalf("store.Open: %v", err)
+		t.Fatal(err)
 	}
-	defer st.Close()
+	defer vol.Close()
+	st := settings.Open(vol)
 
 	// Load 1: create object store, put a record, and verify IntersectionObserver + ResizeObserver fire.
 	html1 := `<!doctype html><html><body>

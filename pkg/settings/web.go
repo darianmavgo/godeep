@@ -377,3 +377,221 @@ func (s *Store) WebStorageList(ctx context.Context, origin string) (map[string]s
 	})
 	return out, err
 }
+
+// WebStorageDelete removes a localStorage key for origin.
+func (s *Store) WebStorageDelete(ctx context.Context, origin, key string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_local_storage WHERE origin = ? AND key = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, key)
+		return st.Exec()
+	})
+}
+
+// WebStorageClear removes all localStorage keys for origin.
+func (s *Store) WebStorageClear(ctx context.Context, origin string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_local_storage WHERE origin = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		return st.Exec()
+	})
+}
+
+// WebIDBStoreInfo describes an IndexedDB object store.
+type WebIDBStoreInfo struct {
+	Name    string `json:"name"`
+	KeyPath string `json:"keyPath"`
+	Version int    `json:"version"`
+}
+
+func (s *Store) WebIDBStores(ctx context.Context, origin, dbName string) ([]WebIDBStoreInfo, error) {
+	var out []WebIDBStoreInfo
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT store_name, key_path, version FROM web_idb_stores WHERE origin = ? AND db_name = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		for st.Step() {
+			out = append(out, WebIDBStoreInfo{Name: st.ColumnText(0), KeyPath: st.ColumnText(1), Version: st.ColumnInt(2)})
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+func (s *Store) WebIDBCreateStore(ctx context.Context, origin, dbName, storeName, keyPath string, version int) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`INSERT INTO web_idb_stores(origin, db_name, store_name, key_path, version) VALUES(?, ?, ?, ?, ?) ON CONFLICT(origin, db_name, store_name) DO UPDATE SET key_path = excluded.key_path, version = excluded.version`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		st.BindText(4, keyPath)
+		st.BindInt(5, version)
+		return st.Exec()
+	})
+}
+
+func (s *Store) WebIDBDeleteStore(ctx context.Context, origin, dbName, storeName string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		for _, q := range []string{
+			`DELETE FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ?`,
+			`DELETE FROM web_idb_stores WHERE origin = ? AND db_name = ? AND store_name = ?`,
+		} {
+			st, _, err := db.Prepare(q)
+			if err != nil {
+				return err
+			}
+			st.BindText(1, origin)
+			st.BindText(2, dbName)
+			st.BindText(3, storeName)
+			err = st.Exec()
+			st.Close()
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) WebIDBDeleteDB(ctx context.Context, origin, dbName string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		for _, q := range []string{
+			`DELETE FROM web_idb_records WHERE origin = ? AND db_name = ?`,
+			`DELETE FROM web_idb_stores WHERE origin = ? AND db_name = ?`,
+		} {
+			st, _, err := db.Prepare(q)
+			if err != nil {
+				return err
+			}
+			st.BindText(1, origin)
+			st.BindText(2, dbName)
+			err = st.Exec()
+			st.Close()
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) WebIDBGet(ctx context.Context, origin, dbName, storeName, key string) (string, bool, error) {
+	var val string
+	var found bool
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT value FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ? AND key = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		st.BindText(4, key)
+		if st.Step() {
+			found = true
+			val = st.ColumnText(0)
+		}
+		return st.Err()
+	})
+	return val, found, err
+}
+
+func (s *Store) WebIDBPut(ctx context.Context, origin, dbName, storeName, key, value string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`INSERT INTO web_idb_records(origin, db_name, store_name, key, value) VALUES(?, ?, ?, ?, ?) ON CONFLICT(origin, db_name, store_name, key) DO UPDATE SET value = excluded.value`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		st.BindText(4, key)
+		st.BindText(5, value)
+		return st.Exec()
+	})
+}
+
+func (s *Store) WebIDBDelete(ctx context.Context, origin, dbName, storeName, key string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ? AND key = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		st.BindText(4, key)
+		return st.Exec()
+	})
+}
+
+func (s *Store) WebIDBClear(ctx context.Context, origin, dbName, storeName string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		return st.Exec()
+	})
+}
+
+func (s *Store) WebIDBGetAll(ctx context.Context, origin, dbName, storeName string) ([]string, error) {
+	var out []string
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT value FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ? ORDER BY key`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		for st.Step() {
+			out = append(out, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+func (s *Store) WebIDBKeys(ctx context.Context, origin, dbName, storeName string) ([]string, error) {
+	var out []string
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT key FROM web_idb_records WHERE origin = ? AND db_name = ? AND store_name = ? ORDER BY key`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, origin)
+		st.BindText(2, dbName)
+		st.BindText(3, storeName)
+		for st.Step() {
+			out = append(out, st.ColumnText(0))
+		}
+		return st.Err()
+	})
+	return out, err
+}

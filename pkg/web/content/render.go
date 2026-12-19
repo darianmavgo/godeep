@@ -21,12 +21,11 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
-	"github.com/darianmavgo/chromiumgo/media/capture"
-	"github.com/darianmavgo/chromiumgo/media/webrtc"
+	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/ws"
 	"godeep/pkg/web/raster"
-	"github.com/darianmavgo/chromiumgo/store"
+	"godeep/pkg/settings"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/wasm"
 )
@@ -34,12 +33,35 @@ import (
 // DefaultViewport is the layout width when none is configured.
 const DefaultViewport = 800
 
+// MediaTrackDesc describes a real hardware or host-provided media track.
+type MediaTrackDesc struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Label      string `json:"label"`
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	FrameRate  int    `json:"frameRate,omitempty"`
+	SampleRate int    `json:"sampleRate,omitempty"`
+}
+
+// MediaProvider supplies real camera/microphone capture (e.g. Apple ISP/AOP on
+// bare metal or host OS capture over hostipc). Nil means no capture hardware.
+type MediaProvider interface {
+	EnumerateDevices() []MediaTrackDesc
+	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
+	StopTrack(id string)
+	SetTrackEnabled(id string, enabled bool)
+	LatestVideo(id string) image.Image
+	SetOnVideo(id string, cb func(image.Image))
+}
+
 // Options controls one render or page load.
 type Options struct {
 	ViewportWidth       float64
 	ViewportHeight      float64
 	Fetcher             *fetch.Fetcher
-	Store               *store.Store  // optional persistent profile store for origin localStorage
+	Store               *settings.Store  // optional persistent profile store for origin localStorage
+	Media               MediaProvider    // optional real camera/mic provider
 	NoJS                bool          // disable JavaScript execution
 	Settle              time.Duration // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
@@ -79,8 +101,8 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
-	media               *capture.Registry
 	rtc                 *webrtc.Manager
+	media               MediaProvider
 	nextConsoleID       int
 	nextNetworkID       int
 	fonts               *skia.Fonts
@@ -88,7 +110,7 @@ type Page struct {
 	ruleSet             *css.RuleSet
 	sheetsDirty         bool
 	fetcher             *fetch.Fetcher
-	store               *store.Store
+	store               *settings.Store
 	origin              string
 	ctx                 context.Context
 	cookies             map[string]string

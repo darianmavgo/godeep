@@ -9,7 +9,7 @@ import (
 )
 
 func TestRenderSamplePage(t *testing.T) {
-	page := filepath.Join("..", "examples", "hello", "index.html")
+	page := filepath.Join("testdata", "hello", "index.html")
 	res, err := Render(context.Background(), page, Options{ViewportWidth: 800})
 	if err != nil {
 		t.Fatal(err)

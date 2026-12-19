@@ -2,6 +2,7 @@ package css
 
 import (
 	"image/color"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -78,6 +79,14 @@ func ParseColor(s string) (c color.NRGBA, current bool, ok bool) {
 	}
 	if strings.HasPrefix(low, "rgb(") || strings.HasPrefix(low, "rgba(") {
 		c, ok = parseRGB(s)
+		return c, false, ok
+	}
+	if strings.HasPrefix(low, "hsl(") || strings.HasPrefix(low, "hsla(") {
+		c, ok = parseHSL(s)
+		return c, false, ok
+	}
+	if strings.HasPrefix(low, "oklch(") {
+		c, ok = parseOKLCH(s)
 		return c, false, ok
 	}
 	if rgb, found := namedColors[low]; found {
@@ -220,4 +229,198 @@ func clamp8(v float64) uint8 {
 		return 255
 	}
 	return uint8(v + 0.5)
+}
+
+func parseHSL(s string) (color.NRGBA, bool) {
+	open := strings.IndexByte(s, '(')
+	close := strings.LastIndexByte(s, ')')
+	if open < 0 || close <= open {
+		return color.NRGBA{}, false
+	}
+	inner := strings.TrimSpace(s[open+1 : close])
+	alpha := 1.0
+	if slash := strings.IndexByte(inner, '/'); slash >= 0 {
+		a, ok := parseAlphaVal(strings.TrimSpace(inner[slash+1:]))
+		if !ok {
+			return color.NRGBA{}, false
+		}
+		alpha = a
+		inner = strings.TrimSpace(inner[:slash])
+	}
+	var parts []string
+	if strings.ContainsRune(inner, ',') {
+		parts = strings.Split(inner, ",")
+	} else {
+		parts = strings.Fields(inner)
+	}
+	if len(parts) < 3 || len(parts) > 4 {
+		return color.NRGBA{}, false
+	}
+	h, ok := parseAngleDeg(parts[0])
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	sat, ok := parsePct01(parts[1])
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	lig, ok := parsePct01(parts[2])
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	if len(parts) == 4 {
+		a, ok := parseAlphaVal(parts[3])
+		if !ok {
+			return color.NRGBA{}, false
+		}
+		alpha = a
+	}
+	h = math.Mod(h, 360)
+	if h < 0 {
+		h += 360
+	}
+	c := (1 - math.Abs(2*lig-1)) * sat
+	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	m := lig - c/2
+	var r1, g1, b1 float64
+	switch {
+	case h < 60:
+		r1, g1, b1 = c, x, 0
+	case h < 120:
+		r1, g1, b1 = x, c, 0
+	case h < 180:
+		r1, g1, b1 = 0, c, x
+	case h < 240:
+		r1, g1, b1 = 0, x, c
+	case h < 300:
+		r1, g1, b1 = x, 0, c
+	default:
+		r1, g1, b1 = c, 0, x
+	}
+	return color.NRGBA{
+		R: clampByte((r1 + m) * 255),
+		G: clampByte((g1 + m) * 255),
+		B: clampByte((b1 + m) * 255),
+		A: clampByte(alpha * 255),
+	}, true
+}
+
+func parseOKLCH(s string) (color.NRGBA, bool) {
+	open := strings.IndexByte(s, '(')
+	close := strings.LastIndexByte(s, ')')
+	if open < 0 || close <= open {
+		return color.NRGBA{}, false
+	}
+	inner := strings.TrimSpace(s[open+1 : close])
+	alpha := 1.0
+	if slash := strings.IndexByte(inner, '/'); slash >= 0 {
+		a, ok := parseAlphaVal(strings.TrimSpace(inner[slash+1:]))
+		if !ok {
+			return color.NRGBA{}, false
+		}
+		alpha = a
+		inner = strings.TrimSpace(inner[:slash])
+	}
+	parts := strings.Fields(inner)
+	if len(parts) != 3 {
+		return color.NRGBA{}, false
+	}
+	lVal, ok := parsePctOrNum(parts[0], 1.0)
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	cVal, ok := parsePctOrNum(parts[1], 0.4)
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	hDeg, ok := parseAngleDeg(parts[2])
+	if !ok {
+		return color.NRGBA{}, false
+	}
+	hRad := hDeg * math.Pi / 180.0
+	a := cVal * math.Cos(hRad)
+	b := cVal * math.Sin(hRad)
+
+	l_ := lVal + 0.3963377774*a + 0.2158037573*b
+	m_ := lVal - 0.1055613458*a - 0.0638541728*b
+	s_ := lVal - 0.0894841775*a - 1.2914855480*b
+
+	l3 := l_ * l_ * l_
+	m3 := m_ * m_ * m_
+	s3 := s_ * s_ * s_
+
+	lr := +4.0767416621*l3 - 3.3077115913*m3 + 0.2309699292*s3
+	lg := -1.2684380046*l3 + 2.6097574011*m3 - 0.3413193965*s3
+	lb := -0.0041960863*l3 - 0.7034186147*m3 + 1.7076147010*s3
+
+	return color.NRGBA{
+		R: clampByte(linearToSRGB(lr) * 255),
+		G: clampByte(linearToSRGB(lg) * 255),
+		B: clampByte(linearToSRGB(lb) * 255),
+		A: clampByte(alpha * 255),
+	}, true
+}
+
+func linearToSRGB(x float64) float64 {
+	if x <= 0 {
+		return 0
+	}
+	if x >= 1 {
+		return 1
+	}
+	if x <= 0.0031308 {
+		return 12.92 * x
+	}
+	return 1.055*math.Pow(x, 1.0/2.4) - 0.055
+}
+
+func clampByte(v float64) uint8 {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return uint8(math.Round(v))
+}
+
+func parseAngleDeg(raw string) (float64, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.HasSuffix(s, "deg"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "deg"), 64)
+		return v, err == nil
+	case strings.HasSuffix(s, "rad"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "rad"), 64)
+		return v * 180.0 / math.Pi, err == nil
+	case strings.HasSuffix(s, "turn"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "turn"), 64)
+		return v * 360.0, err == nil
+	default:
+		v, err := strconv.ParseFloat(s, 64)
+		return v, err == nil
+	}
+}
+
+func parsePct01(raw string) (float64, bool) {
+	s := strings.TrimSpace(raw)
+	if !strings.HasSuffix(s, "%") {
+		return 0, false
+	}
+	v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+	return v / 100.0, err == nil
+}
+
+func parsePctOrNum(raw string, pctScale float64) (float64, bool) {
+	s := strings.TrimSpace(raw)
+	if strings.HasSuffix(s, "%") {
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
+		return (v / 100.0) * pctScale, err == nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil
+}
+
+func parseAlphaVal(raw string) (float64, bool) {
+	return parsePctOrNum(raw, 1.0)
 }

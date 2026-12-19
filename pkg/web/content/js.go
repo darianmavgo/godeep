@@ -18,8 +18,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
-	"github.com/darianmavgo/chromiumgo/media/capture"
-	"github.com/darianmavgo/chromiumgo/media/webrtc"
+	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/ws"
 	"godeep/pkg/web/raster"
@@ -222,7 +221,7 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 		return out
 	}
 	if p.store != nil && p.origin != "" {
-		if m, err := p.store.StorageList(p.ctxOrBG(), p.origin); err == nil {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
 			return m
 		}
 	}
@@ -270,10 +269,6 @@ func (p *Page) Close() error {
 	p.wsMu.Unlock()
 	for _, c := range conns {
 		_ = c.Close(1001, "page closed")
-	}
-	if p.media != nil {
-		p.media.Close()
-		p.media = nil
 	}
 	if p.rtc != nil {
 		p.rtc.Close()
@@ -965,7 +960,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "idbStores":
 		if p.store != nil && p.origin != "" && len(a) > 1 {
-			if list, err := p.store.IDBStores(p.ctxOrBG(), p.origin, fmt.Sprint(a[1])); err == nil {
+			if list, err := p.store.WebIDBStores(p.ctxOrBG(), p.origin, fmt.Sprint(a[1])); err == nil {
 				b, _ := json.Marshal(list)
 				return string(b), nil
 			}
@@ -973,44 +968,44 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "[]", nil
 	case "idbCreateStore":
 		if p.store != nil && p.origin != "" && len(a) > 4 {
-			_ = p.store.IDBCreateStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), toIntAny(a[4]))
+			_ = p.store.WebIDBCreateStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), toIntAny(a[4]))
 		}
 		return true, nil
 	case "idbDeleteStore":
 		if p.store != nil && p.origin != "" && len(a) > 2 {
-			_ = p.store.IDBDeleteStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+			_ = p.store.WebIDBDeleteStore(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return true, nil
 	case "idbDeleteDB":
 		if p.store != nil && p.origin != "" && len(a) > 1 {
-			_ = p.store.IDBDeleteDB(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]))
+			_ = p.store.WebIDBDeleteDB(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]))
 		}
 		return true, nil
 	case "idbGet":
 		if p.store != nil && p.origin != "" && len(a) > 3 {
-			if v, ok, err := p.store.IDBGet(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err == nil && ok {
+			if v, ok, err := p.store.WebIDBGet(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3])); err == nil && ok {
 				return v, nil
 			}
 		}
 		return nil, nil
 	case "idbPut":
 		if p.store != nil && p.origin != "" && len(a) > 4 {
-			_ = p.store.IDBPut(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
+			_ = p.store.WebIDBPut(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]), fmt.Sprint(a[4]))
 		}
 		return true, nil
 	case "idbDelete":
 		if p.store != nil && p.origin != "" && len(a) > 3 {
-			_ = p.store.IDBDelete(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+			_ = p.store.WebIDBDelete(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
 		}
 		return true, nil
 	case "idbClear":
 		if p.store != nil && p.origin != "" && len(a) > 2 {
-			_ = p.store.IDBClear(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+			_ = p.store.WebIDBClear(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return true, nil
 	case "idbGetAll":
 		if p.store != nil && p.origin != "" && len(a) > 2 {
-			if vals, err := p.store.IDBGetAll(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
+			if vals, err := p.store.WebIDBGetAll(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
 				b, _ := json.Marshal(vals)
 				return string(b), nil
 			}
@@ -1018,7 +1013,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "[]", nil
 	case "idbKeys":
 		if p.store != nil && p.origin != "" && len(a) > 2 {
-			if keys, err := p.store.IDBKeys(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
+			if keys, err := p.store.WebIDBKeys(p.ctxOrBG(), p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2])); err == nil {
 				b, _ := json.Marshal(keys)
 				return string(b), nil
 			}
@@ -1028,7 +1023,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			if p.store != nil && p.origin != "" {
-				if v, ok, err := p.store.StorageGet(p.ctxOrBG(), p.origin, k); err == nil && ok {
+				if v, ok, err := p.store.WebStorageGet(p.ctxOrBG(), p.origin, k); err == nil && ok {
 					return v, nil
 				}
 				return nil, nil
@@ -1042,7 +1037,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 2 {
 			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
 			if p.store != nil && p.origin != "" {
-				_ = p.store.StorageSet(p.ctxOrBG(), p.origin, k, v)
+				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
 				return nil, nil
 			}
 			p.localStorage[k] = v
@@ -1052,7 +1047,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			if p.store != nil && p.origin != "" {
-				_ = p.store.StorageDelete(p.ctxOrBG(), p.origin, k)
+				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
 				return nil, nil
 			}
 			delete(p.localStorage, k)
@@ -1060,7 +1055,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "storageClear":
 		if p.store != nil && p.origin != "" {
-			_ = p.store.StorageClear(p.ctxOrBG(), p.origin)
+			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
 			return nil, nil
 		}
 		p.localStorage = map[string]string{}
@@ -1389,10 +1384,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "mediaEnumerate":
-		devs := p.ensureMedia().EnumerateDevices()
-		b, _ := json.Marshal(devs)
+		if p.media == nil {
+			return "[]", nil
+		}
+		b, _ := json.Marshal(p.media.EnumerateDevices())
 		return string(b), nil
 	case "mediaGetUserMedia":
+		if p.media == nil {
+			return "", nil
+		}
 		wantVideo := len(a) > 1 && toBoolAny(a[1])
 		wantAudio := len(a) > 2 && toBoolAny(a[2])
 		w, h, fps := 640, 360, 30
@@ -1405,32 +1405,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 5 {
 			fps = toIntAny(a[5])
 		}
-		tracks, err := p.ensureMedia().GetUserMedia(wantVideo, wantAudio, w, h, fps)
+		tracks, err := p.media.GetUserMedia(wantVideo, wantAudio, w, h, fps)
 		if err != nil {
 			return "", nil
 		}
-		type trackDesc struct {
-			ID         string `json:"id"`
-			Kind       string `json:"kind"`
-			Label      string `json:"label"`
-			Width      int    `json:"width,omitempty"`
-			Height     int    `json:"height,omitempty"`
-			FrameRate  int    `json:"frameRate,omitempty"`
-			SampleRate int    `json:"sampleRate,omitempty"`
-		}
-		out := make([]trackDesc, 0, len(tracks))
-		for _, tr := range tracks {
-			out = append(out, trackDesc{
-				ID:         tr.ID,
-				Kind:       tr.Kind,
-				Label:      tr.Label,
-				Width:      tr.Width,
-				Height:     tr.Height,
-				FrameRate:  tr.FrameRate,
-				SampleRate: tr.SampleRate,
-			})
-		}
-		b, _ := json.Marshal(out)
+		b, _ := json.Marshal(tracks)
 		return string(b), nil
 	case "mediaTrackStop":
 		if len(a) > 1 && p.media != nil {
@@ -1439,9 +1418,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "mediaTrackEnabled":
 		if len(a) > 2 && p.media != nil {
-			if tr := p.media.Track(fmt.Sprint(a[1])); tr != nil {
-				tr.SetEnabled(toBoolAny(a[2]))
-			}
+			p.media.SetTrackEnabled(fmt.Sprint(a[1]), toBoolAny(a[2]))
 		}
 		return nil, nil
 	case "mediaAttach":
@@ -1453,29 +1430,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 					delete(p.Replaced, n)
 					p.boxDirty = true
 				} else if p.media != nil {
-					if tr := p.media.Track(trackID); tr != nil && tr.Kind == "video" {
-						if vf := tr.LatestVideo(); vf != nil && vf.Image != nil {
+					if img := p.media.LatestVideo(trackID); img != nil {
+						if p.Replaced == nil {
+							p.Replaced = map[*dom.Node]image.Image{}
+						}
+						p.Replaced[n] = img
+						p.boxDirty = true
+					}
+					rt := p.Runtime
+					p.media.SetOnVideo(trackID, func(img image.Image) {
+						if img == nil || rt == nil {
+							return
+						}
+						rt.Post(func() {
 							if p.Replaced == nil {
 								p.Replaced = map[*dom.Node]image.Image{}
 							}
-							p.Replaced[n] = vf.Image
+							p.Replaced[n] = img
 							p.boxDirty = true
-						}
-						rt := p.Runtime
-						tr.SetOnVideo(func(vf *capture.VideoFrame) {
-							if vf == nil || vf.Image == nil || rt == nil {
-								return
-							}
-							img := vf.Image
-							rt.Post(func() {
-								if p.Replaced == nil {
-									p.Replaced = map[*dom.Node]image.Image{}
-								}
-								p.Replaced[n] = img
-								p.boxDirty = true
-							})
 						})
-					}
+					})
 				}
 			}
 		}
@@ -1948,13 +1922,6 @@ func toIntAny(v any) int {
 		return n
 	}
 	return 0
-}
-
-func (p *Page) ensureMedia() *capture.Registry {
-	if p.media == nil {
-		p.media = capture.NewRegistry()
-	}
-	return p.media
 }
 
 func (p *Page) ensureRTC() *webrtc.Manager {
