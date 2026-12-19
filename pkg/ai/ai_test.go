@@ -358,7 +358,7 @@ func TestGeminiThoughtSignatureAndAPIError(t *testing.T) {
 	if h.Get("Authorization") != "Bearer ya29.tok" || h.Get("x-goog-user-project") != "my-gcp-proj" {
 		t.Fatalf("gemini oauth headers = %+v", h)
 	}
-	if got := DefaultFallbackModel(ProviderAntigravity); got != "gemini-2.5-flash" {
+	if got := DefaultFallbackModel(ProviderAntigravity); got != "gemini-3.8-flash" {
 		t.Fatalf("DefaultFallbackModel(antigravity) = %q", got)
 	}
 }

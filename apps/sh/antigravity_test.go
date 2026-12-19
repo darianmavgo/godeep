@@ -127,6 +127,12 @@ func TestAntigravityAuthViewAndClientMerge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Seed once, then clear any embedded GEMINI_API_KEY from this test's memfs
+	// DB so OAuth status & merge behavior is tested deterministically.
+	imageSecrets(ctx, st)
+	_ = st.DeleteSecret(ctx, "GEMINI_API_KEY")
+	_ = st.DeleteSecret(ctx, "GOOGLE_API_KEY")
+	_ = st.DeleteSecret(ctx, "ANTIGRAVITY_API_KEY")
 	// Store an OAuth token without client_id (like ~/.gemini/oauth_creds.json),
 	// then attach client_id/secret + project via agy auth client/project.
 	oauth := map[string]any{

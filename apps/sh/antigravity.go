@@ -106,6 +106,20 @@ func antigravityLoad(ctx context.Context, env Env) (antigravityCredState, error)
 	if stores, err := claudeStores(ctx, env); err == nil {
 		for _, db := range stores {
 			imageSecrets(ctx, db)
+			if st.apiKey == "" {
+				for _, secName := range []string{"GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTIGRAVITY_API_KEY"} {
+					if v, ok, err := db.Secret(ctx, secName); err == nil && ok && v != "" {
+						st.apiKey = v
+						st.apiKeySrc = secName + " (" + db.Path() + ")"
+						break
+					}
+				}
+			}
+			if st.clientSecret == "" {
+				if v, ok, err := db.Secret(ctx, "GOOGLE_OAUTH_CLIENT_SECRET"); err == nil && ok && v != "" {
+					st.clientSecret = v
+				}
+			}
 			var m map[string]any
 			if ok, err := db.Get(ctx, settings.Antigravity, antigravityOAuthKey, &m); err == nil && ok {
 				consider(m, "oauth ("+db.Path()+")")
@@ -184,6 +198,11 @@ func aiLoadAntigravity(ctx context.Context, env Env) (ai.Credential, string, err
 	st, err := antigravityLoad(ctx, env)
 	if err != nil {
 		return ai.Credential{}, "", err
+	}
+	// Prefer a stored GEMINI_API_KEY secret over OAuth (OAuth tokens can expire
+	// or lack client_id).
+	if st.apiKey != "" && strings.HasPrefix(st.apiKeySrc, "GEMINI_API_KEY") {
+		return ai.Credential{Kind: "api_key", Token: st.apiKey}, st.apiKeySrc, nil
 	}
 	if st.oauth != nil {
 		now := wallNow(env)()

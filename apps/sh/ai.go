@@ -447,9 +447,9 @@ func aiTurn(ctx context.Context, env Env, pr *proc.Proc, sess *ai.Session, o *ai
 			if p == ai.ProviderClaude && cred.Kind == "oauth" && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
 				fallback = ai.DefaultFallbackModel(p)
 				reason = fmt.Sprintf("claude: %s rejected under OAuth (HTTP 429); switching to %s", req.Model, fallback)
-			} else if p == ai.ProviderAntigravity && errors.As(err, &apiErr) && apiErr.StatusCode == 429 {
+			} else if p == ai.ProviderAntigravity && errors.As(err, &apiErr) && (apiErr.StatusCode == 429 || apiErr.StatusCode == 404 || apiErr.StatusCode == 503) {
 				fallback = ai.DefaultFallbackModel(p)
-				reason = fmt.Sprintf("agy: %s hit rate limit (HTTP 429); switching to %s", req.Model, fallback)
+				reason = fmt.Sprintf("agy: %s unavailable (HTTP %d); switching to %s", req.Model, apiErr.StatusCode, fallback)
 			}
 			if fallback != "" && req.Model != fallback {
 				fmt.Fprintln(out, aiPaint(env, aiYel, reason))

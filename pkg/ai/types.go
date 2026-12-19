@@ -59,7 +59,7 @@ func DefaultModel(p Provider) string {
 	case ProviderGrok:
 		return "grok-4"
 	case ProviderAntigravity:
-		return "gemini-2.5-pro"
+		return "gemini-flash-lite-latest"
 	default:
 		return ""
 	}
@@ -82,7 +82,7 @@ func DefaultFallbackModel(p Provider) string {
 	case ProviderClaude:
 		return DefaultOAuthModel(p)
 	case ProviderAntigravity:
-		return "gemini-2.5-flash"
+		return "gemini-3.8-flash"
 	default:
 		return ""
 	}
