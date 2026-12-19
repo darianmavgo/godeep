@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io/fs"
+	"math"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ import (
 // each step it keeps the composed screen as a screenshot named "selftest
 // ..." in godeep.db, for someone to look at; the next run replaces them.
 func testDesktop(ctx context.Context, env Env) error {
-	return onDesktop(ctx, env, 110*time.Second, (*deskTest).run)
+	return onDesktop(ctx, env, 150*time.Second, (*deskTest).run)
 }
 
 // onDesktop runs a desktop on the real display for f.
@@ -183,7 +184,8 @@ type deskStep struct {
 
 func (t *deskTest) run() error {
 	return t.steps("", []deskStep{
-		{"terminal", t.terminal}, {"notification", t.notification}, {"search", t.search}, {"files", t.files},
+		{"terminal", t.terminal}, {"rightclick", t.rightclick}, {"fnkeys", t.fnkeys}, {"tray", t.tray},
+		{"notification", t.notification}, {"search", t.search}, {"files", t.files},
 		{"overview", t.overview}, {"screenshot", t.screenshot}, {"night", t.night}, {"zoom", t.zoom},
 		{"monitor", t.monitor}, {"displays", t.displays}, {"narrator", t.narrator}, {"modes", t.modes},
 	})
@@ -246,6 +248,9 @@ func (t *deskTest) modes() error {
 		}
 		t.wait(700 * time.Millisecond)
 		if err := t.picture("mode " + name); err != nil {
+			return err
+		}
+		if err := t.checkBar("mode " + name); err != nil {
 			return err
 		}
 		keys := []string{"super+space", "s", "h", "o", "t"} // Omarchy's menu, narrowed down
@@ -400,6 +405,23 @@ func (t *deskTest) files() (err error) {
 		return w.Content.Min.Add(image.Pt((fSideW+60)*k, (fBarH+fHeadH+i*fRowH+fRowH/2)*k))
 	}
 	if err := t.picture("files window"); err != nil {
+		return err
+	}
+	// Right-click a file row: opens the Files context menu.
+	rp := row(0)
+	if err := t.look(LookReq{Op: "click", X: rp.X, Y: rp.Y, Btn: 1}); err != nil {
+		return err
+	}
+	if _, err := t.until("Files right-click menu", 3*time.Second, func(s LookState) bool { return s.Overlay != "" }); err != nil {
+		return err
+	}
+	if err := t.picture("files rightclick"); err != nil {
+		return err
+	}
+	if err := t.key("esc"); err != nil {
+		return err
+	}
+	if _, err := t.until("end of Files right-click menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
 		return err
 	}
 	// "a move me.txt", "b trash me.txt", "folder": the first onto the last.
@@ -772,5 +794,352 @@ func (t *deskTest) narrator() error {
 	if d := time.Since(t0); d < 700*time.Millisecond {
 		return fmt.Errorf("three words took only %v", d)
 	}
+	return nil
+}
+
+func barItem(s LookState, click string) *wm.BarItemState {
+	for i := range s.BarItems {
+		if s.BarItems[i].Click == click {
+			return &s.BarItems[i]
+		}
+	}
+	return nil
+}
+
+// checkBar verifies the top bar's clock is present and every clickable bar
+// item stays inside the bar and clear of the notch.
+func (t *deskTest) checkBar(label string) error {
+	s, err := t.dk.lookState(t.ctx)
+	if err != nil {
+		return err
+	}
+	if s.Bar.Empty() {
+		return fmt.Errorf("%s: bar is hidden", label)
+	}
+	if barItem(s, "pill clock") == nil {
+		return fmt.Errorf("%s: no clock in bar items (%d items)", label, len(s.BarItems))
+	}
+	for _, it := range s.BarItems {
+		if !it.Rect.In(s.Bar) {
+			return fmt.Errorf("%s: bar item %q (%s) at %v clips outside bar %v", label, it.Click, it.Text, it.Rect, s.Bar)
+		}
+		if !s.Notch.Empty() && it.Rect.Overlaps(s.Notch) {
+			return fmt.Errorf("%s: bar item %q (%s) at %v overlaps notch %v", label, it.Click, it.Text, it.Rect, s.Notch)
+		}
+	}
+	return nil
+}
+
+// rightclick verifies right-button context menus on a terminal, its title
+// bar, and the empty desktop.
+func (t *deskTest) rightclick() error {
+	s, err := t.dk.lookState(t.ctx)
+	if err != nil {
+		return err
+	}
+	if len(s.Terminals) == 0 {
+		return errors.New("no terminal to right-click")
+	}
+	w := s.Windows[s.Terminals[0].Window]
+	// 1. Inside terminal content -> Terminal menu.
+	p := w.Content.Min.Add(image.Pt(120, 120))
+	if err := t.look(LookReq{Op: "click", X: p.X, Y: p.Y, Btn: 1}); err != nil {
+		return err
+	}
+	if _, err := t.until("Terminal right-click menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "Terminal" }); err != nil {
+		return err
+	}
+	if err := t.picture("rightclick terminal"); err != nil {
+		return err
+	}
+	if err := t.key("esc"); err != nil {
+		return err
+	}
+	if _, err := t.until("end of Terminal menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
+		return err
+	}
+	// 2. On the title bar (macos mode has TitleH > 0) -> window menu.
+	if w.Content.Min.Y > w.Frame.Min.Y+4 {
+		tb := image.Pt((w.Frame.Min.X+w.Frame.Max.X)/2, (w.Frame.Min.Y+w.Content.Min.Y)/2)
+		if err := t.look(LookReq{Op: "click", X: tb.X, Y: tb.Y, Btn: 1}); err != nil {
+			return err
+		}
+		if _, err := t.until("title bar right-click menu", 3*time.Second, func(s LookState) bool { return s.Overlay != "" }); err != nil {
+			return err
+		}
+		if err := t.picture("rightclick titlebar"); err != nil {
+			return err
+		}
+		if err := t.key("esc"); err != nil {
+			return err
+		}
+		if _, err := t.until("end of title bar menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
+			return err
+		}
+	}
+	// 3. Empty desktop on workspace 9 -> Desktop menu.
+	wasWS := s.Workspace
+	defer func() {
+		if wasWS >= 1 && wasWS <= 9 {
+			_ = t.key(fmt.Sprintf("ctrl+%d", wasWS))
+			_, _ = t.until("original workspace", 3*time.Second, func(s LookState) bool { return s.Workspace == wasWS })
+		}
+	}()
+	if err := t.key("ctrl+9"); err != nil {
+		return err
+	}
+	if _, err := t.until("workspace 9", 3*time.Second, func(s LookState) bool { return s.Workspace == 9 }); err != nil {
+		return err
+	}
+	if err := t.look(LookReq{Op: "click", X: s.Size.X / 2, Y: s.Size.Y / 2, Btn: 1}); err != nil {
+		return err
+	}
+	if _, err := t.until("Desktop right-click menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "Desktop" }); err != nil {
+		return err
+	}
+	if err := t.picture("rightclick desktop"); err != nil {
+		return err
+	}
+	if err := t.key("esc"); err != nil {
+		return err
+	}
+	if _, err := t.until("end of Desktop menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
+		return err
+	}
+	return nil
+}
+
+// fnkeys exercises F6 (Do Not Disturb), F10 (Mute), F11/F12 (Volume), and
+// F7/F8/F9 (Prev/Play-Pause/Next) with the shared player and Now Playing pill.
+func (t *deskTest) fnkeys() error {
+	was := session.snap()
+	defer func() {
+		session.apply("stop")
+		session.setLevels(soundPref{Volume: was.Volume, Muted: was.Muted, Quiet: was.Quiet})
+		if t.dk != nil {
+			t.dk.house.now()
+		}
+	}()
+	// Volume keys (F11 / F12).
+	if was.Volume >= 90 {
+		if err := t.key("f11"); err != nil {
+			return err
+		}
+		if err := t.eventually("F11 volume down", 3*time.Second, func() bool { return session.snap().Volume < was.Volume }); err != nil {
+			return err
+		}
+		low := session.snap().Volume
+		if err := t.key("f12"); err != nil {
+			return err
+		}
+		if err := t.eventually("F12 volume up", 3*time.Second, func() bool { return session.snap().Volume > low }); err != nil {
+			return err
+		}
+	} else {
+		if err := t.key("f12"); err != nil {
+			return err
+		}
+		if err := t.eventually("F12 volume up", 3*time.Second, func() bool { return session.snap().Volume > was.Volume }); err != nil {
+			return err
+		}
+		high := session.snap().Volume
+		if err := t.key("f11"); err != nil {
+			return err
+		}
+		if err := t.eventually("F11 volume down", 3*time.Second, func() bool { return session.snap().Volume < high }); err != nil {
+			return err
+		}
+	}
+	// Mute key (F10).
+	if err := t.key("f10"); err != nil {
+		return err
+	}
+	if err := t.eventually("F10 mute toggle", 3*time.Second, func() bool { return session.snap().Muted != was.Muted }); err != nil {
+		return err
+	}
+	if err := t.key("f10"); err != nil {
+		return err
+	}
+	if err := t.eventually("F10 unmute", 3*time.Second, func() bool { return session.snap().Muted == was.Muted }); err != nil {
+		return err
+	}
+	// Do Not Disturb (F6): toggles Quiet, shows Quiet pill, holds back banners.
+	if session.snap().Quiet {
+		if err := t.key("f6"); err != nil {
+			return err
+		}
+		if err := t.eventually("F6 quiet off", 3*time.Second, func() bool { return !session.snap().Quiet }); err != nil {
+			return err
+		}
+	}
+	if err := t.key("f6"); err != nil {
+		return err
+	}
+	if err := t.eventually("F6 quiet on", 3*time.Second, func() bool { return session.snap().Quiet }); err != nil {
+		return err
+	}
+	if _, err := t.until("Quiet pill in bar", 4*time.Second, func(s LookState) bool { return barItem(s, "pill quiet") != nil }); err != nil {
+		return err
+	}
+	const qTitle = "Self-test quiet check"
+	if err := notify(t.ctx, t.env, "Self-test", qTitle, "Should be held back.", ""); err != nil {
+		return err
+	}
+	defer func() {
+		if all, err := t.st.Notifications(context.WithoutCancel(t.ctx), 50); err == nil {
+			for _, n := range all {
+				if n.Title == qTitle {
+					_ = t.st.ClearNotifications(context.WithoutCancel(t.ctx), n.ID)
+				}
+			}
+		}
+	}()
+	t.wait(800 * time.Millisecond)
+	if s, err := t.dk.lookState(t.ctx); err != nil {
+		return err
+	} else if len(s.Toasts) > 0 {
+		return fmt.Errorf("F6 quiet let a banner through: %v", s.Toasts)
+	}
+	if err := t.key("f6"); err != nil {
+		return err
+	}
+	if err := t.eventually("F6 quiet off again", 3*time.Second, func() bool { return !session.snap().Quiet }); err != nil {
+		return err
+	}
+	// Shared player + Now Playing pill + F8 (play/pause), F9 (next), F7 (prev).
+	v, rel, err := writable(t.ctx, t.env, "/ram")
+	if err != nil {
+		return err
+	}
+	makeTone := func(hz float64) []byte {
+		const rate = 48000
+		samples := make([]float32, rate*4)
+		for i := range samples {
+			samples[i] = float32(0.015 * math.Sin(2*math.Pi*hz*float64(i)/rate))
+		}
+		return wavFile(samples, rate)
+	}
+	f1, f2 := "selftest-1.wav", "selftest-2.wav"
+	p1, p2 := f1, f2
+	if rel != "" {
+		p1, p2 = rel+"/"+f1, rel+"/"+f2
+	}
+	if err := v.WriteFile(p1, makeTone(440)); err != nil {
+		return err
+	}
+	defer func() { _ = removeAll(context.WithoutCancel(t.ctx), v, p1) }()
+	if err := v.WriteFile(p2, makeTone(554)); err != nil {
+		return err
+	}
+	defer func() { _ = removeAll(context.WithoutCancel(t.ctx), v, p2) }()
+	session.load([]string{"/ram/" + f1, "/ram/" + f2})
+	if err := t.eventually("player loaded track 1", 3*time.Second, func() bool {
+		sn := session.snap()
+		return sn.HasTrack && sn.Title == f1
+	}); err != nil {
+		return err
+	}
+	if _, err := t.until("Now Playing pill", 4*time.Second, func(s LookState) bool { return barItem(s, "pill media") != nil }); err != nil {
+		return err
+	}
+	if err := t.picture("fnkeys now playing"); err != nil {
+		return err
+	}
+	if guestTarget(t.env) == "mac" {
+		if err := t.eventually("player playing on Mac", 3*time.Second, func() bool { return session.snap().Playing }); err != nil {
+			return fmt.Errorf("%w (note=%q)", err, session.snap().Note)
+		}
+	}
+	if session.snap().Playing {
+		if err := t.key("f8"); err != nil {
+			return err
+		}
+		if err := t.eventually("F8 pause", 3*time.Second, func() bool { return session.snap().Pause }); err != nil {
+			return err
+		}
+		if err := t.key("f8"); err != nil {
+			return err
+		}
+		if err := t.eventually("F8 resume", 3*time.Second, func() bool { return session.snap().Playing && !session.snap().Pause }); err != nil {
+			return err
+		}
+	}
+	if err := t.key("f9"); err != nil {
+		return err
+	}
+	if err := t.eventually("F9 next track", 3*time.Second, func() bool {
+		sn := session.snap()
+		return sn.Index == 1 && sn.Title == f2
+	}); err != nil {
+		return err
+	}
+	if err := t.key("f7"); err != nil {
+		return err
+	}
+	if err := t.eventually("F7 previous track", 3*time.Second, func() bool {
+		sn := session.snap()
+		return sn.Index == 0 && sn.Title == f1
+	}); err != nil {
+		return err
+	}
+	session.apply("stop")
+	t.note("F6 DND, F7/F8/F9 media + Now Playing, F10 mute, F11/F12 vol ok")
+	return nil
+}
+
+// tray clicks the real bar pills (Wi-Fi, Bluetooth, Volume, Clock) and checks
+// that each opens its menu overlay.
+func (t *deskTest) tray() error {
+	if err := t.dk.m.RedrawBar(t.ctx); err != nil {
+		return err
+	}
+	if guestTarget(t.env) == "mac" {
+		_, _ = t.until("mac tray pills", 4*time.Second, func(s LookState) bool {
+			return barItem(s, "pill "+wm.PillWiFi) != nil && barItem(s, "pill "+wm.PillBluetooth) != nil &&
+				barItem(s, "pill "+wm.PillVolume) != nil && barItem(s, "pill "+wm.PillClock) != nil
+		})
+	} else {
+		t.wait(250 * time.Millisecond)
+	}
+	s, err := t.dk.lookState(t.ctx)
+	if err != nil {
+		return err
+	}
+	var opened []string
+	for _, id := range []string{wm.PillWiFi, wm.PillBluetooth, wm.PillVolume, wm.PillClock} {
+		it := barItem(s, "pill "+id)
+		if it == nil {
+			continue
+		}
+		c := image.Pt((it.Rect.Min.X+it.Rect.Max.X)/2, (it.Rect.Min.Y+it.Rect.Max.Y)/2)
+		if err := t.look(LookReq{Op: "click", X: c.X, Y: c.Y}); err != nil {
+			return fmt.Errorf("click %s: %w", id, err)
+		}
+		if _, err := t.until(id+" tray menu", 3*time.Second, func(s LookState) bool { return s.Overlay != "" }); err != nil {
+			return err
+		}
+		if err := t.picture("tray " + id); err != nil {
+			return err
+		}
+		if err := t.key("esc"); err != nil {
+			return err
+		}
+		if _, err := t.until("end of "+id+" menu", 3*time.Second, func(s LookState) bool { return s.Overlay == "" }); err != nil {
+			return err
+		}
+		opened = append(opened, id)
+	}
+	if len(opened) < 2 {
+		return fmt.Errorf("only opened %v", opened)
+	}
+	if guestTarget(t.env) == "mac" {
+		joined := strings.Join(opened, ",")
+		for _, want := range []string{wm.PillWiFi, wm.PillBluetooth, wm.PillVolume, wm.PillClock} {
+			if !strings.Contains(joined, want) {
+				return fmt.Errorf("mac tray missed %s (opened %v)", want, opened)
+			}
+		}
+	}
+	t.note("tray menus: %s", strings.Join(opened, ", "))
 	return nil
 }

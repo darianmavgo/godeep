@@ -14,6 +14,8 @@ type State struct {
 	BorderW   int
 	TitleH    int
 	Bar       image.Rectangle // empty: no bar shown
+	Notch     image.Rectangle // display notch in device pixels (empty: none)
+	BarItems  []BarItemState  // clickable items laid out in the bar
 	Overlay   string          // overlay title ("" if none)
 	Monitor   image.Rectangle // the second monitor's part of the scene (empty: none)
 	OtherWS   int             // the workspace on the screen that isn't active (0: one screen)
@@ -25,6 +27,14 @@ type State struct {
 	Zoom      int
 	Pointer   *image.Point  // nil: pointer not drawn
 	Windows   []WindowState // bottom to top
+}
+
+// BarItemState is one clickable item laid out in the top bar.
+type BarItemState struct {
+	ID    string
+	Click string
+	Text  string
+	Rect  image.Rectangle
 }
 
 // WindowState is one window in a State.
@@ -73,6 +83,11 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 		}
 		if m.th.ShowBar && !hasTrueFS {
 			s.Bar = image.Rect(0, 0, m.size.X, m.barHeight())
+			s.Notch = m.notch()
+			if m.barBox == nil && m.barDoc != nil {
+				m.barBox = m.layoutBar()
+			}
+			s.BarItems = barItems(m.barBox)
 		}
 	})
 	return s, err

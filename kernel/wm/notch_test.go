@@ -272,3 +272,115 @@ func TestBarClockNeverClippedAtLargeScale(t *testing.T) {
 		t.Errorf("unnotched narrow bar: clock out of bounds: %v not in %v", clk.Rect, narrow)
 	}
 }
+
+// Without a notch (e.g., an external display or Parallels) at scale 3,
+// leading tray pills still give way so the clock stays inside the bar.
+func TestFitNoNotchOverflow(t *testing.T) {
+	pills := []string{"39%", "452.4 MiB", "HomeWiFi", "MX Master 3S 80%", "Vol 40%", "Ode to Joy", "98%"}
+	menus := []string{"File", "Edit", "View", "Go", "Window", "Help"}
+	for _, name := range []string{"bar-macos", "bar-omarchy"} {
+		d, err := Doc(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := gdl.Expand(d.Root, func(list *gdl.Node) []map[string]string {
+			var rows []map[string]string
+			switch list.ID {
+			case "tray":
+				for _, p := range pills {
+					rows = append(rows, map[string]string{"label": p, "id": p})
+				}
+			case "menus":
+				for _, m := range menus {
+					rows = append(rows, map[string]string{"label": m, "id": m})
+				}
+			case "workspaces":
+				for i := 1; i <= 5; i++ {
+					rows = append(rows, map[string]string{"n": "1", "label": "1"})
+				}
+			}
+			return rows
+		})
+		env := layout.Env{Scale: 3, Measure: func(_ string, _ bool, size float64, s string) (float64, float64) {
+			return float64(len(s)) * size * 0.6, size * 1.2
+		}, Text: func(n *gdl.Node) string {
+			if l := n.Item["label"]; l != "" {
+				return l
+			}
+			if n.ID == "app-label" {
+				return "Terminal"
+			}
+			if n.ID == "search-label" {
+				return "Search"
+			}
+			return "2026-12-19 09:31"
+		}}
+		lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {
+			return layout.Layout(&gdl.Doc{Name: d.Name, Root: n}, r, env)
+		}
+		full := image.Rect(0, 0, 1920, 84)
+		got := splitAtNotch(lay(root, full), root, image.Rectangle{}, full, lay)
+		items := barItems(got)
+		var clock *BarItemState
+		for i := range items {
+			if items[i].Click == "pill clock" {
+				clock = &items[i]
+			}
+		}
+		if clock == nil {
+			t.Fatalf("%s: no clock in barItems", name)
+		}
+		if !clock.Rect.In(full) {
+			t.Errorf("%s without notch at scale 3: clock %v clips outside %v", name, clock.Rect, full)
+		}
+	}
+}
+
+// Left of the notch, trailing menu titles give way at scale 3 + large text
+// so they never slide underneath the notch.
+func TestFitLeftClearOfNotch(t *testing.T) {
+	d, err := Doc("bar-macos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	menus := []string{"File", "Edit", "View", "Go", "Window", "Help"}
+	root := gdl.Expand(d.Root, func(list *gdl.Node) []map[string]string {
+		var rows []map[string]string
+		if list.ID == "menus" {
+			for _, m := range menus {
+				rows = append(rows, map[string]string{"label": m, "id": m})
+			}
+		}
+		return rows
+	})
+	env := layout.Env{
+		Vars:  map[string]string{"font-size": "20px"},
+		Scale: 3,
+		Measure: func(_ string, _ bool, size float64, s string) (float64, float64) {
+			return float64(len(s)) * size * 0.6, size * 1.2
+		},
+		Text: func(n *gdl.Node) string {
+			if l := n.Item["label"]; l != "" {
+				return l
+			}
+			if n.ID == "app-label" {
+				return "System Settings"
+			}
+			return "2026-12-19 09:31"
+		},
+	}
+	lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {
+		return layout.Layout(&gdl.Doc{Name: d.Name, Root: n}, r, env)
+	}
+	full := image.Rect(0, 0, 3456, 74)
+	notch := image.Rect(1528, 0, 1928, 74)
+	got := splitAtNotch(lay(root, full), root, notch, full, lay)
+	for _, it := range barItems(got) {
+		if it.Rect.Overlaps(notch) {
+			t.Errorf("bar item %q (%s) at %v overlaps notch %v", it.Click, it.Text, it.Rect, notch)
+		}
+		if !it.Rect.In(full) {
+			t.Errorf("bar item %q (%s) at %v outside bar %v", it.Click, it.Text, it.Rect, full)
+		}
+	}
+}

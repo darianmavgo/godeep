@@ -252,9 +252,11 @@ func (m *Manager) layoutBar() *layout.Box {
 // centre go in a row from the left edge to the notch, the rest from the
 // notch to the right edge, and the root alone, with no children, paints
 // the background across all of it. What doesn't fit at the right is left
-// out from the notch on, so that the clock stays pinned and unclipped.
-// Without a notch inside the bar, box is returned as it is when it already
-// fits; otherwise lower-priority items are dropped so the clock stays in bounds.
+// out from the notch on, so that the clock stays pinned and unclipped; what
+// doesn't fit at the left drops trailing menu titles so they stay clear of
+// the notch. Without a notch inside the bar, box is returned as it is when it
+// already fits; otherwise lower-priority items are dropped so the clock stays
+// in bounds.
 func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, lay func(*gdl.Node, image.Rectangle) *layout.Box) *layout.Box {
 	if len(box.Children) == 0 {
 		return box
@@ -294,7 +296,9 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 	bg.Children = nil
 	return &layout.Box{Node: &gdl.Node{Kind: "stack"}, Rect: full, Inner: full, Children: []*layout.Box{
 		lay(&bg, full),
-		half(left, image.Rect(full.Min.X, full.Min.Y, notch.Min.X, full.Max.Y)),
+		fitLeft(left, func(kids []*gdl.Node) *layout.Box {
+			return half(kids, image.Rect(full.Min.X, full.Min.Y, notch.Min.X, full.Max.Y))
+		}),
 		fitRight(right, func(kids []*gdl.Node) *layout.Box {
 			return half(kids, image.Rect(notch.Max.X, full.Min.Y, full.Max.X, full.Max.Y))
 		}),
@@ -314,6 +318,22 @@ func boxFits(b *layout.Box) bool {
 		}
 	}
 	return true
+}
+
+// fitLeft lays kids out, without the last titles of the menus list if they
+// would run into the notch.
+func fitLeft(kids []*gdl.Node, lay func([]*gdl.Node) *layout.Box) *layout.Box {
+	for {
+		box := lay(kids)
+		if boxFits(box) {
+			return box
+		}
+		less, ok := dropMenu(kids)
+		if !ok {
+			return box
+		}
+		kids = less
+	}
 }
 
 // fitRight lays kids out, progressively dropping lower-priority items when
@@ -357,6 +377,26 @@ func contents(b *layout.Box) image.Rectangle {
 		r.Min, r.Max = b.Inner.Min, b.Inner.Min
 	}
 	return r
+}
+
+// dropMenu is nodes without the menus list's last item.
+func dropMenu(nodes []*gdl.Node) ([]*gdl.Node, bool) {
+	for i, n := range nodes {
+		kids, ok := n.Children, false
+		if n.ID == "menus" && len(kids) > 0 {
+			kids, ok = kids[:len(kids)-1], true
+		} else {
+			kids, ok = dropMenu(kids)
+		}
+		if ok {
+			c := *n
+			c.Children = kids
+			nodes = slices.Clone(nodes)
+			nodes[i] = &c
+			return nodes, true
+		}
+	}
+	return nil, false
 }
 
 // dropPill is nodes without the tray's first pill.
@@ -453,6 +493,45 @@ func dropLowerPriority(nodes []*gdl.Node) ([]*gdl.Node, bool) {
 		}
 	}
 	return nil, false
+}
+
+// barItems lists the clickable items currently laid out in b.
+func barItems(b *layout.Box) []BarItemState {
+	var out []BarItemState
+	var textOf func(*layout.Box, *strings.Builder)
+	textOf = func(x *layout.Box, sb *strings.Builder) {
+		if x.Node.Kind == "text" && x.Text != "" {
+			if sb.Len() > 0 {
+				sb.WriteByte(' ')
+			}
+			sb.WriteString(x.Text)
+		}
+		for _, k := range x.Children {
+			textOf(k, sb)
+		}
+	}
+	var walk func(*layout.Box)
+	walk = func(x *layout.Box) {
+		if x == nil {
+			return
+		}
+		if cmd, ok := x.Node.Actions["click"]; ok {
+			var sb strings.Builder
+			textOf(x, &sb)
+			out = append(out, BarItemState{
+				ID:    x.Node.ID,
+				Click: strings.TrimSpace(x.Node.Fill(cmd)),
+				Text:  sb.String(),
+				Rect:  x.Rect,
+			})
+			return
+		}
+		for _, k := range x.Children {
+			walk(k)
+		}
+	}
+	walk(b)
+	return out
 }
 
 func (m *Manager) drawBar(clip image.Rectangle) {

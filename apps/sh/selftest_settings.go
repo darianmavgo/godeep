@@ -516,6 +516,9 @@ func (t *deskTest) scale() error {
 	if err := t.picture("settings scale large"); err != nil {
 		return err
 	}
+	if err := t.checkBar(fmt.Sprintf("macos scale %d", was+1)); err != nil {
+		return err
+	}
 	back()
 	return t.eventually("end of the larger scale", 4*time.Second, func() bool { return t.dk.style.Load().scale == was })
 }
