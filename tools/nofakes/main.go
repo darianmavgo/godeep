@@ -1,7 +1,10 @@
 // Command nofakes fails when the repository contains fake hardware: a
 // stand-in for a device, its registers, its firmware, a disk or a display,
-// in tests or anywhere else (CLAUDE.md, "No fake hardware"). make test runs
-// it first.
+// in tests or anywhere else (CLAUDE.md, "No fake hardware"). Web-technology
+// drivers (pkg/web, apps/gofar: OAuth/OIDC, fetch, cookies, media capture)
+// follow the same rule: no stand-in for the server, the network or the
+// camera/microphone on the other side (docs/04-multi-agent-testing-workflow.md
+// §1). make test runs it first.
 //
 //	go run ./tools/nofakes            report, exit 1 if anything is found
 //
@@ -12,6 +15,11 @@
 //   - types in tests whose methods implement one of godeep's hardware
 //     interfaces (registers, a mailbox, a block device, a display or
 //     surface, a NIC, an interrupt controller, an IOMMU, an input source)
+//     or one of the web drivers' far-side interfaces (a cookie jar, a
+//     camera/microphone MediaProvider)
+//   - RoundTrip methods in tests that build their own http.Response: a
+//     canned server reply instead of a real server (a RoundTripper that
+//     wraps the real transport to count or log requests is fine)
 //   - tests that load disk images (*.img, *.img.gz) as a stand-in disk
 //
 // A finding that isn't hardware (a software double of a software service)
@@ -37,6 +45,9 @@ var mockingLibraries = []string{
 	"github.com/golang/mock", "go.uber.org/mock", "github.com/stretchr/testify/mock",
 	"github.com/vektra/mockery", "github.com/DATA-DOG/go-sqlmock", "github.com/jarcoal/httpmock",
 	"github.com/h2non/gock", "github.com/maxbrunsfeld/counterfeiter",
+	// web: canned HTTP servers and replayed recordings of the other side
+	"github.com/dnaeon/go-vcr", "gopkg.in/dnaeon/go-vcr.v3", "gopkg.in/dnaeon/go-vcr.v4",
+	"github.com/seborama/govcr",
 }
 
 var reFakeName = regexp.MustCompile(`^(?i:fake|mock|stub|dummy|sim(ulat)?)[A-Z_]|^(?i:fake|mock|stub|dummy)$|(Fake|Mock|Stub|Simulator|Emulator)s?$`)
@@ -54,6 +65,13 @@ var hwInterfaces = map[string][]string{
 	"dma.IOMMU":       {"Map", "Unmap"},
 	"input.Source":    {"Subscribe", "InputKind"},
 	"io.ReaderAt+img": nil, // see reImage
+}
+
+// The web drivers' far side: a test type with all of one's methods stands
+// in for the browser's store or the capture hardware.
+var webInterfaces = map[string][]string{
+	"http.CookieJar":        {"SetCookies", "Cookies"},
+	"content.MediaProvider": {"EnumerateDevices", "GetUserMedia"},
 }
 
 var reImage = regexp.MustCompile(`"[^"]*\.img(\.gz)?"`)
@@ -97,7 +115,7 @@ func Main() {
 		fmt.Printf("nofakes: %d fake hardware finding(s). Delete them and test on real hardware (Parallels or the Mac), and say what's untested in the docs and logs; a software-only double goes in tools/nofakes/allow.txt with its reason (CLAUDE.md, \"No fake hardware\")\n", bad)
 		os.Exit(1)
 	}
-	fmt.Println("nofakes: no fake hardware")
+	fmt.Println("nofakes: no fake hardware or fake web drivers")
 }
 
 func scan(p string) []finding {
@@ -159,8 +177,15 @@ func scan(p string) []finding {
 	if !test {
 		return out
 	}
+	ifaces := map[string][]string{}
+	for k, v := range hwInterfaces {
+		ifaces[k] = v
+	}
+	for k, v := range webInterfaces {
+		ifaces[k] = v
+	}
 	for t, ms := range methods {
-		for iface, want := range hwInterfaces {
+		for iface, want := range ifaces {
 			if len(want) == 0 {
 				continue
 			}
@@ -173,6 +198,11 @@ func scan(p string) []finding {
 			}
 		}
 	}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv != nil && fd.Name.Name == "RoundTrip" && fd.Body != nil && buildsResponse(fd.Body) {
+			out = append(out, finding{at(fd), "stands in for a web server (canned http.Response)", recvName(fd)})
+		}
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING && reImage.MatchString(bl.Value) {
 			out = append(out, finding{at(bl), "disk image as a stand-in disk", bl.Value})
@@ -180,6 +210,33 @@ func scan(p string) []finding {
 		return true
 	})
 	return out
+}
+
+// buildsResponse: the body makes an http.Response literal.
+func buildsResponse(body *ast.BlockStmt) bool {
+	found := false
+	ast.Inspect(body, func(n ast.Node) bool {
+		if cl, ok := n.(*ast.CompositeLit); ok {
+			if se, ok := cl.Type.(*ast.SelectorExpr); ok && se.Sel.Name == "Response" {
+				if x, ok := se.X.(*ast.Ident); ok && x.Name == "http" {
+					found = true
+				}
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+func recvName(fd *ast.FuncDecl) string {
+	t := fd.Recv.List[0].Type
+	if s, ok := t.(*ast.StarExpr); ok {
+		t = s.X
+	}
+	if id, ok := t.(*ast.Ident); ok {
+		return id.Name
+	}
+	return "RoundTrip"
 }
 
 // isTestFunc: a test's name describes what it checks ("...CatchesFakes").
