@@ -130,7 +130,7 @@ type fleetFlags struct {
 }
 
 func parseFleetArgs(args []string) (fleetFlags, error) {
-	f := fleetFlags{addr: ":5649"}
+	f := fleetFlags{addr: "127.0.0.1:5649"}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "status" || a == "--cli" {
