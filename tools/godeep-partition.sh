@@ -540,19 +540,33 @@ install_image() {
 	else
 		confirm "Copy godeep.img to the godeep boot partition?"
 	fi
-	[ -f "$mnt/godeep.img" ] && run $S cp "$mnt/godeep.img" "$mnt/godeep.img.prev"
-	run $S cp "$IMAGE" "$mnt/godeep.img"
-	ok "godeep.img is on the godeep boot partition (the previous one, if any, is godeep.img.prev)"
-
 	if [ "$DIRECT" = 1 ]; then
+		# GoBoot embeds the compressed kernel directly in m1n1/boot.bin, so
+		# legacy uncompressed godeep.img / godeep.img.prev (230+ MB) are unused
+		# and would exhaust the 500 MB EFI partition.
+		[ -f "$mnt/godeep.img.prev" ] && run $S rm -f "$mnt/godeep.img.prev"
+		[ -f "$mnt/godeep.img" ] && run $S rm -f "$mnt/godeep.img"
 		run $S mkdir -p "$mnt/m1n1"
-		[ -f "$boot" ] && run $S cp "$boot" "$mnt/m1n1/boot.bin.prev"
-		run $S cp "$newboot" "$boot"
+		# Only rotate boot.bin -> boot.bin.prev if boot.bin is larger than 1 MB
+		# (avoids overwriting a good backup with a truncated failed copy).
+		if [ -f "$boot" ] && [ "$(stat -f %z "$boot" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+			run $S mv -f "$boot" "$mnt/m1n1/boot.bin.prev"
+		else
+			[ -f "$boot" ] && run $S rm -f "$boot"
+		fi
+		COPYFILE_DISABLE=1 run $S cp "$newboot" "$boot"
+		# Strip any macOS AppleDouble clutter from the FAT32 boot volume.
+		$S rm -f "$mnt"/._* "$mnt/m1n1"/._* 2>/dev/null || true
 		ok "m1n1/boot.bin: GoBoot → godeep (previous copy: m1n1/boot.bin.prev)"
-	elif [ -f "$saved" ]; then
-		run $S cp "$saved" "$boot"
-		run $S rm "$saved"
-		ok "m1n1/boot.bin: U-Boot restored"
+	else
+		[ -f "$mnt/godeep.img" ] && run $S mv -f "$mnt/godeep.img" "$mnt/godeep.img.prev"
+		COPYFILE_DISABLE=1 run $S cp "$IMAGE" "$mnt/godeep.img"
+		ok "godeep.img is on the godeep boot partition (the previous one, if any, is godeep.img.prev)"
+		if [ -f "$saved" ]; then
+			run $S cp "$saved" "$boot"
+			run $S rm "$saved"
+			ok "m1n1/boot.bin: U-Boot restored"
+		fi
 	fi
 	[ -n "$tool" ] && rm -rf "$tool"
 
