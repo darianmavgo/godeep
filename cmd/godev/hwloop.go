@@ -64,8 +64,11 @@ func init() {
 }
 
 func hwloop(r *Run, args []string) error {
+	if len(args) > 0 && args[0] == "remote" {
+		return hwloopRemote(r, args[1:])
+	}
 	if runtime.GOOS != "linux" {
-		return errors.New("hwloop runs on Omarchy on the Mac")
+		return errors.New("hwloop runs on Omarchy on the Mac (use `godev hwloop remote ADDR DEVICE TestA,TestB [LIMIT]` from Win11/macOS against a GoDeep-booted Mac)")
 	}
 	if r.vars.store == nil {
 		return errors.New("hwloop: no godeep.db on this host")

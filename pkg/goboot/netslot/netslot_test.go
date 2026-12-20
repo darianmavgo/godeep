@@ -42,3 +42,26 @@ func TestOtherAndPaths(t *testing.T) {
 		t.Fatalf("ParseActive: %q %v", got, ok)
 	}
 }
+
+func TestTryOnceRoundTrip(t *testing.T) {
+	in := TryOnce{
+		Part:     "GODEEPDATA",
+		Image:    TryImageRel,
+		BootArgs: "godeep.hwtest=TestDesktop godeep.hwtest.id=desk-42 godeep.hwtest.limit=120",
+	}
+	raw := FormatTryOnce(in)
+	got, ok := ParseTryOnce(raw)
+	if !ok {
+		t.Fatalf("ParseTryOnce(%q) failed", string(raw))
+	}
+	if got != in {
+		t.Fatalf("ParseTryOnce = %+v, want %+v", got, in)
+	}
+	slotTry, ok := ParseTryOnce([]byte("slot=2\nbootargs=godeep.verbose\n"))
+	if !ok || slotTry.Part != Label2 || slotTry.Image != ImageRel || slotTry.BootArgs != "godeep.verbose" {
+		t.Fatalf("slot try_once = %+v, %v", slotTry, ok)
+	}
+	if _, ok := ParseTryOnce([]byte("# empty\n")); ok {
+		t.Fatal("empty try_once should not parse")
+	}
+}

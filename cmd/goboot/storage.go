@@ -185,6 +185,19 @@ func (d *disk) WriteFile(partID, path string, data []byte) error {
 	return r.Sync()
 }
 
+// RemoveFile deletes path from a writable FAT partition and syncs to disk.
+func (d *disk) RemoveFile(partID, path string) error {
+	path = strings.TrimPrefix(path, "/")
+	f, _, r, err := d.openWritableFAT(partID)
+	if err != nil {
+		return err
+	}
+	if err := f.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return r.Sync()
+}
+
 // DiscoverBLS scans FAT and ext2/3/4 partitions on the SSD for freedesktop
 // Boot Loader Specification entries under loader/entries/*.conf.
 func (d *disk) DiscoverBLS() []menu.Entry {

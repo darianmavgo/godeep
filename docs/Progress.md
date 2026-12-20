@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-271 capabilities of 117 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
+272 capabilities of 117 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -580,6 +580,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | proxy protocol and host client | 2026-12-11 18:58 |  |  | Phase 6 built 2026-12-11: pkg/goboot/proxy (m1n1 framing, checksums, memory transfers, events; matches proxyclient's proxy.py), server with a GoBoot target (register/memory/boot_args/base/chipid/udelay/reboot), godeep goboot proxy client (serial raw mode or TCP); host-tested with a real client and server over loopback. Not reachable on the Mac: USB CDC-ACM gadget not ported, no exposed UART. Not tested against real Mac; needs install and the gadget. |
 | raw image format and host tools | 2026-12-11 16:19 |  | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 (GODEEPDATA:/godeep/log.prev.txt, log.txt): pkg/goboot/image + goboot wrap/rebase/info produced working stage-1 (booted by iBoot via kmutil --raw --entry-point 2048) and stage-2 (chainloaded) GoBoot images (goboot-da5a9fe). |
 | stage 1: make goboot-stage1 and 1TR script | 2026-12-11 21:43 | n/a | 2026-12-13 19:23 | Confirmed native 2026-12-13 19:23 and 21:14 (GODEEPDATA:/godeep/log.prev.txt, log.txt): iBoot booted GoBoot stage 1 (goboot-da5a9fe), which chainloaded GoBoot stage 2 (goboot-da5a9fe) from BOOTGODEEP1 and handed off to godeep (10/10 cores, SMP stress, Display, VFS, SQLite passing; 110 min uptime). m1n1 is completely out of the godeep boot chain. |
+| try_once one-shot candidate boot with auto-fallback | 2026-12-20 17:43 |  |  | Added godeep/try_once parser/formatter in pkg/goboot/netslot and consume-before-boot in cmd/goboot/{boot,storage}.go (deletes try_once on SSD before entering candidate so reboot/watchdog returns to stable GoDeep); added Omarchy-free godev hwloop remote ADDR\|usb in cmd/godev/hwloop_remote.go over GoOutside :5640; 3x host tests, nofakes, go vet, and full goboot.bin + applem1.img builds pass on Win11; not tested on real Mac yet |
 
 ## `kernel`
 

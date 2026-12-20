@@ -133,9 +133,53 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 	targetDTB := spec.DTB
 	targetInitrd := spec.Initrd
 
+	// One-shot candidate boot (godeep/try_once on GODEEPDATA or BOOTGODEEP1):
+	// consume (delete) the file BEFORE entering the candidate kernel so any
+	// crash, watchdog reset, or completed selftest reboot automatically returns
+	// to the known-good active/stable GoDeep slot — no Omarchy needed.
+	tryConsumed := false
+	for _, tryHolder := range []string{"GODEEPDATA", netslot.Label1} {
+		rawTry, terr := d.ReadFile(tryHolder, netslot.TryOnceRel)
+		if terr != nil {
+			continue
+		}
+		trySpec, ok := netslot.ParseTryOnce(rawTry)
+		if !ok {
+			say("boot: ignoring invalid %s on %s\n", netslot.TryOnceRel, tryHolder)
+			continue
+		}
+		// Reopen writable only when consuming try_once so normal boots stay read-only.
+		d.Close()
+		wd, werr := openDiskWritable(pl)
+		if werr != nil {
+			say("boot: try_once writable open failed (%v); skipping\n", werr)
+			d, err = openDisk(pl)
+			if err != nil {
+				return fmt.Errorf("SSD: %v", err)
+			}
+			break
+		}
+		d = wd
+		if rerr := d.RemoveFile(tryHolder, netslot.TryOnceRel); rerr != nil {
+			say("boot: try_once remove failed (%v); skipping to prevent boot loop\n", rerr)
+			break
+		}
+		say("boot: try_once consumed (%s:%s, args=%q) — next reboot returns to normal slot\n",
+			trySpec.Part, trySpec.Image, trySpec.BootArgs)
+		targetPart = trySpec.Part
+		targetKernel = trySpec.Image
+		targetDTB = ""
+		targetInitrd = ""
+		if trySpec.BootArgs != "" {
+			chosen = setChosenVar(chosen, "chosen.bootargs", trySpec.BootArgs)
+		}
+		tryConsumed = true
+		break
+	}
+
 	active, hasActive := activeNetSlot(d)
 	var activePart string
-	if hasActive {
+	if !tryConsumed && hasActive {
 		var ok bool
 		activePart, ok = findSlotPart(d, active)
 		if !ok {
@@ -149,7 +193,8 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 
 	// If goboot/goboot.conf exists on the boot partition, show the interactive
 	// boot menu (and append any freedesktop BLS entries found on the SSD).
-	menuShown := false
+	menuShown := tryConsumed
+	if !tryConsumed {
 	if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
 		cfg, perr := menu.Parse(rawCfg)
 		if perr != nil {
@@ -208,6 +253,7 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 				menuShown = true
 			}
 		}
+	}
 	}
 	// No menu: boot the active GoDeep slot when present.
 	if !menuShown && hasActive {
