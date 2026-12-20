@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-272 capabilities of 117 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
+273 capabilities of 118 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -17,6 +17,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | table-backed document editor | 2026-12-10 05:42 |  |  | Gio window rendered through gioapp's CPU renderer to PNG and checked by eye: gutter, current line, caret, headings, lists, quotes, to-dos, borderless tables and Ctrl+G borders. Fixed: pasted markdown marks now style the line; quote and to-do marks use glyphs Go Mono has. Terminal editing tested over a real hosted TTY. Not yet run on a godeep desktop (Parallels or the Mac). |
+
+## `apps/edit`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| daily-driver Gio code editor (tabs, undo/redo, find, gofmt, quick-open) | 2026-12-20 17:47 |  |  | Upgraded apps/edit/editgio.go with multi-file tabs (Cmd+W/T/Ctrl+Tab), 750ms coalesced undo/redo (Cmd+Z/Shift+Z), in-file find (Cmd+F), go/format.Source on save (Cmd+S), Cmd+P fuzzy quick-open, and Cmd+B collapsible VFS file browser; 3x host + Gio frame tests, nofakes, and go vet pass; not tested on native Mac yet |
 
 ## `apps/focus`
 
