@@ -232,6 +232,53 @@ func (p *Page) LocalStorageSnapshot() map[string]string {
 	return out
 }
 
+// SessionStorageSnapshot returns a copy of this page's origin-scoped sessionStorage entries.
+func (p *Page) SessionStorageSnapshot() map[string]string {
+	out := map[string]string{}
+	if p == nil {
+		return out
+	}
+	for k, v := range p.sessionBucket() {
+		out[k] = v
+	}
+	return out
+}
+
+func (p *Page) sessionOriginKey() string {
+	if p != nil && p.origin != "" {
+		return p.origin
+	}
+	return "null"
+}
+
+func (p *Page) sessionBucket() map[string]string {
+	if p == nil {
+		return map[string]string{}
+	}
+	if p.sessionStorage == nil {
+		p.sessionStorage = map[string]map[string]string{}
+	}
+	key := p.sessionOriginKey()
+	bucket := p.sessionStorage[key]
+	if bucket == nil {
+		bucket = map[string]string{}
+		p.sessionStorage[key] = bucket
+	}
+	return bucket
+}
+
+// DeliverMessage dispatches a MessageEvent on window with JSON-decoded data
+// and origin (used for cross-window popup/opener postMessage delivery).
+func (p *Page) DeliverMessage(dataJSON, origin string) {
+	if p == nil || p.Runtime == nil {
+		return
+	}
+	rt := p.Runtime
+	rt.Post(func() {
+		_, _ = rt.Call("__deliverWindowMessage", dataJSON, origin)
+	})
+}
+
 // isExecutableScript reports whether a <script> element holds JavaScript.
 func isExecutableScript(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
@@ -270,6 +317,9 @@ func hasExecutableScripts(doc *dom.Node) bool {
 func (p *Page) Close() error {
 	if p == nil {
 		return nil
+	}
+	if p.broadcast != nil {
+		p.broadcast.Unregister(p)
 	}
 	p.wsMu.Lock()
 	conns := p.wsConns
@@ -312,6 +362,17 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.localStorage == nil {
 		p.localStorage = map[string]string{}
+	}
+	if p.store != nil && p.origin != "" {
+		if m, err := p.store.WebStorageList(p.ctxOrBG(), p.origin); err == nil {
+			p.localStorage = m
+		}
+	}
+	if p.sessionStorage == nil {
+		p.sessionStorage = map[string]map[string]string{}
+	}
+	if p.broadcast != nil {
+		p.broadcast.Register(p)
 	}
 	if p.viewportW <= 0 {
 		p.viewportW = DefaultViewport
@@ -1039,6 +1100,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return "[]", nil
+	case "storageList":
+		b, _ := json.Marshal(p.LocalStorageSnapshot())
+		return string(b), nil
 	case "storageGet":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
@@ -1056,29 +1120,148 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageSet":
 		if len(a) > 2 {
 			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
+			p.localStorage[k] = v
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
 				return nil, nil
 			}
-			p.localStorage[k] = v
 		}
 		return nil, nil
 	case "storageDel":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
+			delete(p.localStorage, k)
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
 				return nil, nil
 			}
-			delete(p.localStorage, k)
 		}
 		return nil, nil
 	case "storageClear":
+		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
 			return nil, nil
 		}
-		p.localStorage = map[string]string{}
+		return nil, nil
+	case "sessionList":
+		b, _ := json.Marshal(p.SessionStorageSnapshot())
+		return string(b), nil
+	case "sessionGet":
+		if len(a) > 1 {
+			k := fmt.Sprint(a[1])
+			if v, ok := p.sessionBucket()[k]; ok {
+				return v, nil
+			}
+		}
+		return nil, nil
+	case "sessionSet":
+		if len(a) > 2 {
+			p.sessionBucket()[fmt.Sprint(a[1])] = fmt.Sprint(a[2])
+		}
+		return nil, nil
+	case "sessionDel":
+		if len(a) > 1 {
+			delete(p.sessionBucket(), fmt.Sprint(a[1]))
+		}
+		return nil, nil
+	case "sessionClear":
+		if p.sessionStorage != nil {
+			p.sessionStorage[p.sessionOriginKey()] = map[string]string{}
+		}
+		return nil, nil
+	case "bcPost":
+		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
+			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
+		}
+		return nil, nil
+	case "windowOpen":
+		rawURL := ""
+		target := "_blank"
+		features := ""
+		if len(a) > 1 {
+			rawURL = fmt.Sprint(a[1])
+		}
+		if len(a) > 2 {
+			target = fmt.Sprint(a[2])
+		}
+		if len(a) > 3 {
+			features = fmt.Sprint(a[3])
+		}
+		resolved := rawURL
+		if rawURL != "" && !strings.EqualFold(rawURL, "about:blank") && p.Base != nil {
+			if u, err := url.Parse(rawURL); err == nil {
+				resolved = p.Base.ResolveReference(u).String()
+			}
+		}
+		p.popupsMu.Lock()
+		p.nextPopupID++
+		id := p.nextPopupID
+		if p.popups == nil {
+			p.popups = map[int]*PopupHandle{}
+		}
+		p.popupsMu.Unlock()
+		if p.onWindowOpen != nil {
+			if h := p.onWindowOpen(resolved, target, features); h != nil {
+				p.popupsMu.Lock()
+				p.popups[id] = h
+				p.popupsMu.Unlock()
+			}
+		}
+		return id, nil
+	case "popupPostMessage":
+		if len(a) >= 3 {
+			id := toIntAny(a[1])
+			dataJSON := fmt.Sprint(a[2])
+			targetOrigin := "*"
+			if len(a) > 3 && a[3] != nil {
+				targetOrigin = fmt.Sprint(a[3])
+			}
+			p.popupsMu.Lock()
+			h := p.popups[id]
+			p.popupsMu.Unlock()
+			if h != nil && h.PostMessage != nil {
+				h.PostMessage(dataJSON, targetOrigin)
+			}
+		}
+		return nil, nil
+	case "popupClose":
+		if len(a) >= 2 {
+			id := toIntAny(a[1])
+			p.popupsMu.Lock()
+			h := p.popups[id]
+			p.popupsMu.Unlock()
+			if h != nil && h.Close != nil {
+				h.Close()
+			}
+		}
+		return nil, nil
+	case "popupClosed":
+		if len(a) >= 2 {
+			id := toIntAny(a[1])
+			p.popupsMu.Lock()
+			h := p.popups[id]
+			p.popupsMu.Unlock()
+			if h != nil && h.IsClosed != nil {
+				return h.IsClosed(), nil
+			}
+		}
+		return false, nil
+	case "hasOpener":
+		return p.openerPostMessage != nil, nil
+	case "openerPostMessage":
+		if p.openerPostMessage != nil && len(a) > 1 {
+			targetOrigin := "*"
+			if len(a) > 2 && a[2] != nil {
+				targetOrigin = fmt.Sprint(a[2])
+			}
+			p.openerPostMessage(fmt.Sprint(a[1]), targetOrigin)
+		}
+		return nil, nil
+	case "windowClose":
+		if p.onWindowClose != nil {
+			p.onWindowClose()
+		}
 		return nil, nil
 	case "imageSize":
 		if len(a) > 1 {
@@ -1255,20 +1438,31 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
+		initiatorOrigin := ""
 		if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+			initiatorOrigin = p.Base.Scheme + "://" + p.Base.Host
 			if reqHeader.Get("Referer") == "" {
-				reqHeader.Set("Referer", p.Base.String())
+				if ref := fetch.StrictOriginWhenCrossOrigin(p.Base, u); ref != "" {
+					reqHeader.Set("Referer", ref)
+				}
 			}
-			if method != http.MethodGet && method != http.MethodHead && reqHeader.Get("Origin") == "" {
-				reqHeader.Set("Origin", p.Base.Scheme+"://"+p.Base.Host)
+			crossOrigin := !fetch.SameOrigin(p.Base, u)
+			if (crossOrigin || (method != http.MethodGet && method != http.MethodHead)) && reqHeader.Get("Origin") == "" {
+				reqHeader.Set("Origin", initiatorOrigin)
 			}
 		}
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
 			creds = strings.ToLower(strings.TrimSpace(fmt.Sprint(a[7])))
 		}
+		fetchMode := "cors"
+		if len(a) > 8 && a[8] != nil {
+			if m := strings.ToLower(strings.TrimSpace(fmt.Sprint(a[8]))); m != "" && m != "navigate" {
+				fetchMode = m
+			}
+		}
 		omitCreds := creds == "omit"
-		if creds == "same-origin" && p.Base != nil && (p.Base.Scheme != u.Scheme || !strings.EqualFold(p.Base.Host, u.Host)) {
+		if creds == "same-origin" && p.Base != nil && !fetch.SameOrigin(p.Base, u) {
 			omitCreds = true
 		}
 		ctx := p.ctxOrBG()
@@ -1287,6 +1481,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Header:          reqHeader,
 				Body:            bodyBytes,
 				OmitCredentials: omitCreds,
+				InitiatorOrigin: initiatorOrigin,
+				Mode:            fetchMode,
+				Dest:            "empty",
 			})
 			dur := time.Since(start)
 			rt.Post(func() {
@@ -1583,6 +1780,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
 				p.PendingNav = target
+				p.PendingNavReplace = false
+			}
+		}
+		return nil, nil
+	case "navigateReplace":
+		if len(a) > 1 {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+				p.PendingNav = target
+				p.PendingNavReplace = true
 			}
 		}
 		return nil, nil

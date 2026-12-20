@@ -60,14 +60,19 @@ type Options struct {
 	ViewportWidth       float64
 	ViewportHeight      float64
 	Fetcher             *fetch.Fetcher
-	Store               *settings.Store  // optional persistent profile store for origin localStorage
-	Media               MediaProvider    // optional real camera/mic provider
-	NoJS                bool          // disable JavaScript execution
-	Settle              time.Duration // virtual clock settle duration after load
-	SkipExternalScripts bool                                // run inline scripts without fetching external src
-	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
-	ParentPostMessage   func(dataJSON, targetOrigin string) // optional cross-frame postMessage callback for iframe sub-realms
-	IframeDepth         int                                 // nesting guard for sub-frame loading
+	Store               *settings.Store                                   // optional persistent profile store for origin localStorage
+	SessionStorage      map[string]map[string]string                      // optional tab-scoped sessionStorage (origin -> key -> value)
+	Broadcast           *BroadcastBus                                     // optional session-wide same-origin BroadcastChannel bus
+	OnWindowOpen        func(url, target, features string) *PopupHandle   // optional popup opener callback for window.open()
+	OpenerPostMessage   func(dataJSON, targetOrigin string)               // optional popup -> opener postMessage callback
+	OnWindowClose       func()                                            // optional callback invoked on window.close()
+	Media               MediaProvider                                     // optional real camera/mic provider
+	NoJS                bool                                              // disable JavaScript execution
+	Settle              time.Duration                                     // virtual clock settle duration after load
+	SkipExternalScripts bool                                              // run inline scripts without fetching external src
+	WallClock           bool                                              // use real wall clock for performance.now() instead of virtual clock
+	ParentPostMessage   func(dataJSON, targetOrigin string)               // optional cross-frame postMessage callback for iframe sub-realms
+	IframeDepth         int                                               // nesting guard for sub-frame loading
 }
 
 // Result is a rasterized page.
@@ -93,15 +98,19 @@ type Page struct {
 	Network       []NetworkEntry
 	JSErrors      []error
 	ScriptsRun    int
-	PendingNav    string
-	PendingPost   *FormSubmission
-	PendingReload bool
-	URLDirty      bool
-	DevToolsRev   uint64
+	PendingNav        string
+	PendingNavReplace bool
+	PendingPost       *FormSubmission
+	PendingReload     bool
+	URLDirty          bool
+	DevToolsRev       uint64
 
 	devtoolsMu          sync.Mutex
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
+	popupsMu            sync.Mutex
+	nextPopupID         int
+	popups              map[int]*PopupHandle
 	rtc                 *webrtc.Manager
 	media               MediaProvider
 	nextConsoleID       int
@@ -116,6 +125,11 @@ type Page struct {
 	ctx                 context.Context
 	cookies             map[string]string
 	localStorage        map[string]string
+	sessionStorage      map[string]map[string]string
+	broadcast           *BroadcastBus
+	onWindowOpen        func(url, target, features string) *PopupHandle
+	openerPostMessage   func(dataJSON, targetOrigin string)
+	onWindowClose       func()
 	stylesDirty         bool
 	dirtyStyleNodes     []*dom.Node
 	boxDirty            bool
@@ -273,6 +287,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fonts:               skia.NewFonts(),
 		fetcher:             f,
 		store:               opt.Store,
+		sessionStorage:      opt.SessionStorage,
+		broadcast:           opt.Broadcast,
+		onWindowOpen:        opt.OnWindowOpen,
+		openerPostMessage:   opt.OpenerPostMessage,
+		onWindowClose:       opt.OnWindowClose,
 		origin:              origin,
 		ctx:                 ctx,
 		viewportW:           vw,

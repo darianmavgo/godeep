@@ -184,14 +184,23 @@ func (j *CookieJar) Cookies(u *url.URL) []*http.Cookie {
 	return j.CookiesForRequest(u, true, true)
 }
 
-// CookiesForRequest returns cookies to send for u, enforcing SameSite rules.
+// CookiesForRequest returns cookies to send for u, enforcing SameSite rules
+// for a safe HTTP method (GET/HEAD).
 func (j *CookieJar) CookiesForRequest(u *url.URL, sameSite bool, isTopLevelNav bool) []*http.Cookie {
+	return j.CookiesForRequestMethod(u, sameSite, isTopLevelNav, http.MethodGet)
+}
+
+// CookiesForRequestMethod returns cookies to send for u, enforcing RFC 6265bis
+// SameSite rules taking the HTTP method into account (SameSite=Lax only permits
+// safe top-level navigations).
+func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
 	if j == nil || u == nil {
 		return nil
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	matched := j.matchingLocked(u, true)
+	safeNav := isTopLevelNav && isSafeMethod(method)
 	var out []*http.Cookie
 	for _, c := range matched {
 		if !sameSite {
@@ -199,7 +208,7 @@ func (j *CookieJar) CookiesForRequest(u *url.URL, sameSite bool, isTopLevelNav b
 			case http.SameSiteStrictMode:
 				continue
 			case http.SameSiteLaxMode, http.SameSiteDefaultMode:
-				if !isTopLevelNav {
+				if !safeNav {
 					continue
 				}
 			case http.SameSiteNoneMode:
@@ -211,6 +220,14 @@ func (j *CookieJar) CookiesForRequest(u *url.URL, sameSite bool, isTopLevelNav b
 		out = append(out, &http.Cookie{Name: c.Name, Value: c.Value})
 	}
 	return out
+}
+
+func isSafeMethod(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "", http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
+		return true
+	}
+	return false
 }
 
 // DocumentCookie returns the "name=value; name2=value2" string visible to
@@ -279,8 +296,11 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool) {
 		path = defaultCookiePath(u.Path)
 	}
 
-	// Prefix rules (__Secure- and __Host-).
+	// Prefix rules (__Secure- and __Host-) and SameSite=None; Secure (RFC 6265bis §5.3.7).
 	isSecureScheme := strings.EqualFold(u.Scheme, "https")
+	if c.SameSite == http.SameSiteNoneMode && !c.Secure {
+		return
+	}
 	if strings.HasPrefix(c.Name, "__Secure-") && (!c.Secure || !isSecureScheme) {
 		return
 	}

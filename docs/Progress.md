@@ -849,7 +849,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Fixed OAuth/Auth bugs #2 (form.submit/requestSubmit/g.__activate/body onload), #4 (fetch URLSearchParams/FormData/Blob Content-Type), #6 (XHR withCredentials + isolated noCredClient + binary base64), and #7 (pure-Go stdlib RSA/ECDSA/Ed25519 crypto.subtle JWK); added crypto_test.go and browser_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and bare-metal applem1 kernel build pass; not tested on Parallels or native Mac yet |
+| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Completed remaining OAuth/Auth bugs #1 (tab-scoped sessionStorage across cross-origin redirects), #3 (same-origin BroadcastChannel + window.open WindowProxy), #5 (localStorage Proxy enumeration hydration), #9 (SameSite Strict/Lax/None+Secure enforcement + Sec-Fetch/Origin/Referer stripping), and #10 (url.search/searchParams sync, location.hash hashchange, location.replace); added phase2_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and full goboot.bin + applem1.img builds pass on Win11; not tested on native Mac yet |
 
 ## `tools/anylinuxfs`
 

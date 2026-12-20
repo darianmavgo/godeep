@@ -136,20 +136,57 @@
   class URL {
     constructor(url, base) {
       const p = parseURL(url, base);
-      Object.assign(this, p);
-      this._params = new URLSearchParams(this.search);
+      this.protocol = p.protocol;
+      this.username = p.username;
+      this.password = p.password;
+      this.hostname = p.hostname;
+      this.port = p.port;
+      this.host = p.host;
+      this.pathname = p.pathname;
+      this.origin = p.origin;
+      this._search = p.search;
+      this._hash = p.hash;
+      this._params = new URLSearchParams(this._search);
       this._params._onChange = () => {
         const s = this._params.toString();
-        this.search = s ? "?" + s : "";
+        this._search = s ? "?" + s : "";
       };
+    }
+    _syncParamsFromSearch() {
+      const next = new URLSearchParams(this._search);
+      this._params._list = next._list;
+    }
+    get search() { return this._search; }
+    set search(v) {
+      const s = String(v == null ? "" : v);
+      this._search = s === "" || s === "?" ? "" : (s[0] === "?" ? s : "?" + s);
+      this._syncParamsFromSearch();
+    }
+    get hash() { return this._hash; }
+    set hash(v) {
+      const s = String(v == null ? "" : v);
+      this._hash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
     }
     get searchParams() { return this._params; }
     get href() {
       const auth = this.username ? this.username + (this.password ? ":" + this.password : "") + "@" : "";
       const slash = (this.protocol === "http:" || this.protocol === "https:" || this.protocol === "file:" || this.protocol === "ws:" || this.protocol === "wss:") ? "//" : "";
-      return this.protocol + slash + auth + this.host + this.pathname + this.search + this.hash;
+      return this.protocol + slash + auth + this.host + this.pathname + this._search + this._hash;
     }
-    set href(v) { Object.assign(this, parseURL(v)); }
+    set href(v) {
+      const p = parseURL(v);
+      this.protocol = p.protocol;
+      this.username = p.username;
+      this.password = p.password;
+      this.hostname = p.hostname;
+      this.port = p.port;
+      this.host = p.host;
+      this.pathname = p.pathname;
+      this.origin = p.origin;
+      this._search = p.search;
+      this._hash = p.hash;
+      this._syncParamsFromSearch();
+    }
     toString() { return this.href; }
     toJSON() { return this.href; }
     static canParse(u, b) { try { new URL(u, b); return true; } catch (_) { return false; } }
@@ -161,15 +198,25 @@
   define(g, "URL", URL);
 
   // ---- location & history -------------------------------------------------
+  const initialURL = host("url") || "about:blank";
+  const histStack = [{ state: null, url: initialURL }];
+  let histIdx = 0;
+
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
+    cur._raw = initial || "about:blank";
+    const curHref = () => new URL(cur.protocol + (cur.host ? "//" + cur.host : "") + cur.pathname + cur.search + cur.hash).href;
     const sync = () => {
       const u = host("url");
       if (u && u !== cur._raw) { try { cur = parseURL(u); cur._raw = u; } catch (_) {} }
     };
+    const sameDoc = (a, b) => a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
     return {
-      get href() { sync(); return new URL(cur.protocol + (cur.host ? "//" + cur.host : "") + cur.pathname + cur.search + cur.hash).href; },
-      set href(v) { const next = new URL(String(v), this.href); cur = parseURL(next.href); cur._raw = next.href; host("navigate", next.href); },
+      _setFromHistory(u) {
+        try { cur = parseURL(u); cur._raw = u; } catch (_) {}
+      },
+      get href() { sync(); return curHref(); },
+      set href(v) { this.assign(v); },
       get origin() { sync(); return cur.origin; },
       get protocol() { sync(); return cur.protocol; },
       get host() { sync(); return cur.host; },
@@ -178,19 +225,59 @@
       get pathname() { sync(); return cur.pathname; },
       get search() { sync(); return cur.search; },
       get hash() { sync(); return cur.hash; },
-      set hash(v) { cur.hash = v ? (v[0] === "#" ? v : "#" + v) : ""; },
-      assign(v) { this.href = v; },
-      replace(v) { this.href = v; },
+      set hash(v) {
+        sync();
+        const oldURL = curHref();
+        const s = String(v == null ? "" : v);
+        const nextHash = s === "" || s === "#" ? "" : (s[0] === "#" ? s : "#" + s);
+        if (cur.hash === nextHash) return;
+        cur.hash = nextHash;
+        const newURL = curHref();
+        cur._raw = newURL;
+        histStack.splice(histIdx + 1);
+        histStack.push({ state: null, url: newURL });
+        histIdx = histStack.length - 1;
+        host("pushState", newURL);
+        g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+      },
+      assign(v) {
+        sync();
+        const oldURL = curHref();
+        const next = new URL(String(v), oldURL);
+        if (sameDoc(cur, next) && next.hash !== cur.hash) {
+          this.hash = next.hash;
+          return;
+        }
+        cur = parseURL(next.href);
+        cur._raw = next.href;
+        histStack.splice(histIdx + 1);
+        histStack.push({ state: null, url: next.href });
+        histIdx = histStack.length - 1;
+        host("navigate", next.href);
+      },
+      replace(v) {
+        sync();
+        const oldURL = curHref();
+        const next = new URL(String(v), oldURL);
+        const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
+        cur = parseURL(next.href);
+        cur._raw = next.href;
+        histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
+        if (isHashOnly) {
+          host("replaceState", next.href);
+          g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+          return;
+        }
+        host("navigateReplace", next.href);
+      },
       reload() { host("reload"); },
       toString() { return this.href; },
       ancestorOrigins: [],
     };
   }
-  define(g, "location", makeLocation(host("url") || "about:blank"));
+  define(g, "location", makeLocation(initialURL));
   define(g, "origin", g.location.origin);
 
-  const histStack = [{ state: null, url: g.location.href }];
-  let histIdx = 0;
   define(g, "history", {
     get length() { return histStack.length; },
     get state() { return histStack[histIdx].state; },
@@ -200,11 +287,13 @@
       histStack.splice(histIdx + 1);
       histStack.push({ state, url: next });
       histIdx = histStack.length - 1;
+      g.location._setFromHistory(next);
       host("pushState", next);
     },
     replaceState(state, _title, url) {
       const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
       histStack[histIdx] = { state, url: next };
+      g.location._setFromHistory(next);
       host("replaceState", next);
     },
     back() { this.go(-1); },
@@ -213,7 +302,12 @@
       const ni = histIdx + Number(delta);
       if (ni >= 0 && ni < histStack.length) {
         histIdx = ni;
-        g.dispatchEvent(new PopStateEvent("popstate", { state: histStack[histIdx].state }));
+        const entry = histStack[histIdx];
+        if (entry && entry.url) {
+          g.location._setFromHistory(entry.url);
+          host("replaceState", entry.url);
+        }
+        g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
       }
     },
   });
@@ -643,41 +737,96 @@
   });
 
   // ---- Storage (localStorage / sessionStorage) ----------------------------
+  function Storage() {}
+  define(g, "Storage", Storage);
+
   function makeStorage(kind) {
     const map = new Map();
-    const s = {
-      get length() { return map.size; },
-      key(i) { return Array.from(map.keys())[i] ?? null; },
+    const listOp = kind === "local" ? "storageList" : "sessionList";
+    const getOp = kind === "local" ? "storageGet" : "sessionGet";
+    const setOp = kind === "local" ? "storageSet" : "sessionSet";
+    const delOp = kind === "local" ? "storageDel" : "sessionDel";
+    const clrOp = kind === "local" ? "storageClear" : "sessionClear";
+
+    // Hydrate full origin key/value map immediately so length, key(i), and Object.keys()
+    // work right after OAuth redirects.
+    const raw = host(listOp);
+    if (typeof raw === "string" && raw) {
+      try {
+        const obj = JSON.parse(raw);
+        if (obj && typeof obj === "object") {
+          for (const [k, v] of Object.entries(obj)) map.set(String(k), String(v));
+        }
+      } catch (_) {}
+    }
+
+    const methods = {
+      key(i) {
+        const idx = Number(i);
+        if (!Number.isFinite(idx) || idx < 0) return null;
+        const keys = Array.from(map.keys());
+        return idx < keys.length ? keys[idx] : null;
+      },
       getItem(k) {
         k = String(k);
-        if (kind === "local") {
-          const v = host("storageGet", k);
-          if (v !== null && v !== undefined) return String(v);
+        const v = host(getOp, k);
+        if (v !== null && v !== undefined) {
+          const sv = String(v);
+          map.set(k, sv);
+          return sv;
         }
         return map.has(k) ? map.get(k) : null;
       },
       setItem(k, v) {
         k = String(k); v = String(v);
         map.set(k, v);
-        if (kind === "local") host("storageSet", k, v);
+        host(setOp, k, v);
       },
       removeItem(k) {
         k = String(k);
         map.delete(k);
-        if (kind === "local") host("storageDel", k);
+        host(delOp, k);
       },
       clear() {
         map.clear();
-        if (kind === "local") host("storageClear");
+        host(clrOp);
       },
     };
-    return new Proxy(s, {
-      get(t, p) { if (p in t) return typeof t[p] === "function" ? t[p].bind(t) : t[p]; if (typeof p === "string") return t.getItem(p) ?? undefined; },
-      set(t, p, v) { if (typeof p === "string") { t.setItem(p, v); return true; } return false; },
-      deleteProperty(t, p) { if (typeof p === "string") t.removeItem(p); return true; },
+    const target = Object.create(Storage.prototype);
+    return new Proxy(target, {
+      get(t, p) {
+        if (p === "length") return map.size;
+        if (typeof p === "string" && Object.prototype.hasOwnProperty.call(methods, p)) return methods[p];
+        if (typeof p === "string") {
+          const v = methods.getItem(p);
+          if (v !== null) return v;
+        }
+        return Reflect.get(t, p);
+      },
+      set(_t, p, v) {
+        if (typeof p === "string") { methods.setItem(p, v); return true; }
+        return false;
+      },
+      deleteProperty(_t, p) {
+        if (typeof p === "string") methods.removeItem(p);
+        return true;
+      },
+      has(t, p) {
+        if (p === "length") return true;
+        if (typeof p === "string" && (Object.prototype.hasOwnProperty.call(methods, p) || map.has(p))) return true;
+        return Reflect.has(t, p);
+      },
+      ownKeys() {
+        return Array.from(map.keys());
+      },
+      getOwnPropertyDescriptor(t, p) {
+        if (typeof p === "string" && map.has(p)) {
+          return { value: map.get(p), writable: true, enumerable: true, configurable: true };
+        }
+        return Reflect.getOwnPropertyDescriptor(t, p);
+      },
     });
   }
-  define(g, "Storage", function Storage() {});
   define(g, "localStorage", makeStorage("local"));
   define(g, "sessionStorage", makeStorage("session"));
 
@@ -954,7 +1103,7 @@
       }
       const hdrs = {};
       req.headers.forEach((v, k) => { hdrs[k] = v; });
-      const res = host("fetch", id, req.method, req.url, JSON.stringify(hdrs), bodyArg, isBinary, req.credentials || "same-origin");
+      const res = host("fetch", id, req.method, req.url, JSON.stringify(hdrs), bodyArg, isBinary, req.credentials || "same-origin", req.mode || "cors");
       if (res === false) {
         fetches.delete(id);
         reject(new TypeError("fetch unavailable"));
@@ -1231,9 +1380,64 @@
       this.port2._other = this.port1;
     }
   }
+  const __bcChannels = new Set();
   class BroadcastChannel extends EventTarget {
-    constructor(name) { super(); this.name = String(name); }
-    postMessage() {} close() {}
+    constructor(name) {
+      super();
+      this.name = String(name);
+      this._closed = false;
+      __bcChannels.add(this);
+    }
+    postMessage(data) {
+      if (this._closed) throw new DOMException("Channel is closed", "InvalidStateError");
+      let serialized = "null";
+      try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
+      const origin = g.location ? g.location.origin : "";
+      for (const ch of Array.from(__bcChannels)) {
+        if (ch !== this && !ch._closed && ch.name === this.name) {
+          let clone = null;
+          try { clone = JSON.parse(serialized); } catch (_) {}
+          setTimeout(() => {
+            if (!ch._closed) ch.dispatchEvent(new MessageEvent("message", { data: clone, origin }));
+          }, 0);
+        }
+      }
+      host("bcPost", this.name, serialized);
+    }
+    close() {
+      this._closed = true;
+      __bcChannels.delete(this);
+    }
+  }
+  g.__defineHandlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
+  define(g, "__bcDeliver", (name, dataJSON, origin) => {
+    for (const ch of Array.from(__bcChannels)) {
+      if (!ch._closed && ch.name === String(name)) {
+        let data = null;
+        try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
+        ch.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || "") }));
+      }
+    }
+  });
+  define(g, "__deliverWindowMessage", (dataJSON, origin) => {
+    let data = null;
+    try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
+    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: null }));
+  });
+  if (host("hasOpener")) {
+    const openerWin = {
+      closed: false,
+      focus() {},
+      blur() {},
+      postMessage(data, targetOrigin) {
+        let serialized = "null";
+        try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
+        host("openerPostMessage", serialized, String(targetOrigin || "*"));
+      },
+    };
+    define(g, "opener", openerWin);
+  } else {
+    define(g, "opener", null);
   }
   class Worker extends EventTarget {
     constructor(url) { super(); this._url = String(url); }
@@ -1715,12 +1919,54 @@
   define(g, "alert", (m) => console.log("[alert]", m));
   define(g, "confirm", () => false);
   define(g, "prompt", () => null);
+  function makeWindowProxy(popupId, initialURL, name) {
+    let closed = false;
+    let curURL = initialURL || "about:blank";
+    return {
+      name: String(name || ""),
+      opener: g,
+      get closed() {
+        if (closed) return true;
+        if (popupId > 0 && host("popupClosed", popupId)) {
+          closed = true;
+          return true;
+        }
+        return false;
+      },
+      get location() {
+        return {
+          get href() { return curURL; },
+          set href(v) { curURL = new URL(String(v), g.location.href).href; },
+          toString() { return curURL; },
+        };
+      },
+      focus() {},
+      blur() {},
+      close() {
+        if (closed) return;
+        closed = true;
+        if (popupId > 0) host("popupClose", popupId);
+      },
+      postMessage(data, targetOrigin) {
+        if (this.closed) return;
+        let serialized = "null";
+        try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
+        if (popupId > 0) host("popupPostMessage", popupId, serialized, String(targetOrigin || "*"));
+      },
+    };
+  }
+  define(g, "closed", false);
   define(g, "open", (url = "", target = "_blank", features = "") => {
-    const res = host("windowOpen", String(url || ""), String(target || "_blank"), String(features || ""));
-    if (res && typeof res === "object") return res;
-    return null;
+    const raw = String(url || "");
+    const resolved = raw ? new URL(raw, g.location.href).href : "about:blank";
+    const res = host("windowOpen", resolved, String(target || "_blank"), String(features || ""));
+    const id = typeof res === "number" ? res : 0;
+    return makeWindowProxy(id, resolved, target);
   });
-  define(g, "close", () => {});
+  define(g, "close", () => {
+    g.closed = true;
+    host("windowClose");
+  });
   define(g, "focus", () => {});
   define(g, "blur", () => {});
   define(g, "print", () => {});

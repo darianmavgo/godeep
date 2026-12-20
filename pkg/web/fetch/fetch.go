@@ -35,6 +35,20 @@ type Request struct {
 	Header          http.Header
 	Body            []byte
 	OmitCredentials bool
+	InitiatorOrigin string // page origin ("scheme://host") for JS fetch/subresources; empty for direct top-level nav
+	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
+	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+}
+
+type reqMetaKey struct{}
+
+type reqMeta struct {
+	omitCredentials   bool
+	initiatorOrigin   string
+	isTopLevelNav     bool
+	mode              string
+	dest              string
+	hasExplicitAccept bool
 }
 
 // Response is a fetched resource.
@@ -103,9 +117,8 @@ func (f *Fetcher) buildClient() *req.Client {
 		c.ImpersonateChrome()
 	}
 
-	if f.Cookies != nil {
-		c.SetCookieJar(f.Cookies)
-	}
+	c.SetCookieJar(nil)
+	c.GetTransport().WrapRoundTripFunc(f.wrapRoundTrip)
 	if f.Dial != nil {
 		c.SetDial(f.Dial)
 	}
@@ -113,6 +126,85 @@ func (f *Fetcher) buildClient() *req.Client {
 		c.GetTLSClientConfig().Time = f.Now
 	}
 	return c
+}
+
+func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) req.HttpRoundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
+		r2 := r.Clone(r.Context())
+
+		var initU *url.URL
+		if meta.initiatorOrigin != "" {
+			initU, _ = url.Parse(meta.initiatorOrigin)
+		}
+
+		// Apply strict-origin-when-cross-origin Referer stripping on every hop
+		// so OAuth ?code=...&state=... query strings never leak cross-origin.
+		if rawRef := r2.Header.Get("Referer"); rawRef != "" {
+			if refU, err := url.Parse(rawRef); err == nil {
+				if stripped := StrictOriginWhenCrossOrigin(refU, r2.URL); stripped != "" {
+					r2.Header.Set("Referer", stripped)
+				} else {
+					r2.Header.Del("Referer")
+				}
+			}
+		}
+
+		// Fix Sec-Fetch-* and Accept headers so JS fetch()/subresource calls
+		// do not carry top-level navigation headers stamped by ImpersonateChrome().
+		mode := strings.ToLower(strings.TrimSpace(meta.mode))
+		if mode != "" && mode != "navigate" {
+			r2.Header.Del("Sec-Fetch-User")
+			r2.Header.Del("Upgrade-Insecure-Requests")
+			r2.Header.Set("Sec-Fetch-Mode", mode)
+			dest := strings.TrimSpace(meta.dest)
+			if dest == "" {
+				dest = "empty"
+			}
+			r2.Header.Set("Sec-Fetch-Dest", dest)
+			if initU != nil {
+				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+			} else {
+				r2.Header.Set("Sec-Fetch-Site", "none")
+			}
+			if !meta.hasExplicitAccept {
+				r2.Header.Set("Accept", "*/*")
+			}
+		} else if initU != nil {
+			r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+		}
+
+		// Enforce RFC 6265bis SameSite on outbound cookies for every hop.
+		f.clientMu.Lock()
+		jar := f.Cookies
+		f.clientMu.Unlock()
+		if jar != nil && !meta.omitCredentials {
+			sameSite := true
+			if initU != nil {
+				sameSite = SameSite(initU, r2.URL)
+			}
+			isTopNav := meta.isTopLevelNav || mode == "" || mode == "navigate"
+			if cs := jar.CookiesForRequestMethod(r2.URL, sameSite, isTopNav, r2.Method); len(cs) > 0 {
+				parts := make([]string, len(cs))
+				for i, c := range cs {
+					parts[i] = c.Name + "=" + c.Value
+				}
+				if existing := r2.Header.Get("Cookie"); existing != "" {
+					r2.Header.Set("Cookie", existing+"; "+strings.Join(parts, "; "))
+				} else {
+					r2.Header.Set("Cookie", strings.Join(parts, "; "))
+				}
+			}
+		}
+
+		resp, err := rt.RoundTrip(r2)
+		if err == nil && resp != nil && jar != nil && !meta.omitCredentials {
+			if cs := resp.Cookies(); len(cs) > 0 {
+				jar.SetCookies(r2.URL, cs)
+			}
+		}
+		return resp, err
+	}
 }
 
 func (f *Fetcher) client() *req.Client {
@@ -135,13 +227,14 @@ func (f *Fetcher) clientNoCred() *req.Client {
 	return f.noCredClient
 }
 
-// SetCookieJar attaches jar to both Fetcher.Cookies and Fetcher.Client.
+// SetCookieJar attaches jar to Fetcher.Cookies.
 func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	if f == nil {
 		return
 	}
+	f.clientMu.Lock()
 	f.Cookies = jar
-	f.client().SetCookieJar(jar)
+	f.clientMu.Unlock()
 }
 
 // GetUserAgent returns the effective User-Agent string reported to servers.
@@ -219,10 +312,17 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 
 	cli := f.client()
-	if r.OmitCredentials {
-		cli = f.clientNoCred()
+	mode := strings.ToLower(strings.TrimSpace(r.Mode))
+	meta := reqMeta{
+		omitCredentials:   r.OmitCredentials,
+		initiatorOrigin:   strings.TrimSpace(r.InitiatorOrigin),
+		isTopLevelNav:     mode == "" || mode == "navigate",
+		mode:              mode,
+		dest:              strings.ToLower(strings.TrimSpace(r.Dest)),
+		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 	}
-	req := cli.R().SetContext(ctx)
+	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
+	req := cli.R().SetContext(reqCtx)
 	for k, vs := range r.Header {
 		for _, v := range vs {
 			req.SetHeader(k, v)
@@ -267,4 +367,104 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
 	}
 	return res, nil
+}
+
+// SameOrigin reports whether a and b have the same scheme, host, and effective port.
+func SameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+// SameSite reports whether a and b are schemefully same-site per RFC 6265bis.
+func SameSite(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return siteKey(a.Hostname()) == siteKey(b.Hostname())
+}
+
+// StrictOriginWhenCrossOrigin implements the W3C Referrer Policy
+// "strict-origin-when-cross-origin":
+//   - Same-origin: full URL minus fragment and userinfo.
+//   - Cross-origin (same security level or upgrade): origin + "/" only (strips path & query).
+//   - Downgrade (https -> http): empty string (omits Referer).
+func StrictOriginWhenCrossOrigin(ref, target *url.URL) string {
+	if ref == nil || target == nil {
+		return ""
+	}
+	refScheme := strings.ToLower(ref.Scheme)
+	tgtScheme := strings.ToLower(target.Scheme)
+	if refScheme != "http" && refScheme != "https" {
+		return ""
+	}
+	if refScheme == "https" && tgtScheme == "http" {
+		return ""
+	}
+	if SameOrigin(ref, target) {
+		clean := *ref
+		clean.User = nil
+		clean.Fragment = ""
+		clean.RawFragment = ""
+		return clean.String()
+	}
+	if ref.Host == "" {
+		return ""
+	}
+	return refScheme + "://" + ref.Host + "/"
+}
+
+func fetchSiteValue(initU, target *url.URL) string {
+	if SameOrigin(initU, target) {
+		return "same-origin"
+	}
+	if SameSite(initU, target) {
+		return "same-site"
+	}
+	return "cross-site"
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "ws":
+		return "80"
+	case "https", "wss":
+		return "443"
+	}
+	return ""
+}
+
+func siteKey(host string) string {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" {
+		return ""
+	}
+	if net.ParseIP(h) != nil {
+		return h
+	}
+	parts := strings.Split(h, ".")
+	if len(parts) <= 2 {
+		return h
+	}
+	last2 := parts[len(parts)-2] + "." + parts[len(parts)-1]
+	switch last2 {
+	case "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.jp", "ne.jp", "or.jp", "co.nz", "com.br", "com.cn":
+		if len(parts) >= 3 {
+			return parts[len(parts)-3] + "." + last2
+		}
+	}
+	return last2
 }
