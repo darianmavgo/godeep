@@ -842,7 +842,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | tools/nofakes bans web fakes; 127.0.0.1:0 PKCE/form_post/JWKS/SameSite tests pass -race -count=50; Dex provider + browser SameSite pending |
+| nofakes web-driver checks + loopback OAuth/OIDC PKCE | 2026-12-20 09:46 |  |  | Fixed OAuth/Auth bugs #2 (form.submit/requestSubmit/g.__activate/body onload), #4 (fetch URLSearchParams/FormData/Blob Content-Type), #6 (XHR withCredentials + isolated noCredClient + binary base64), and #7 (pure-Go stdlib RSA/ECDSA/Ed25519 crypto.subtle JWK); added crypto_test.go and browser_oauth_test.go over 127.0.0.1:0; 3x tests, nofakes, go vet, and bare-metal applem1 kernel build pass; not tested on Parallels or native Mac yet |
 
 ## `tools/anylinuxfs`
 

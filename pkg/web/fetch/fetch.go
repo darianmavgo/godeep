@@ -60,6 +60,8 @@ func (e *StatusError) Error() string {
 // cap.Net dialing, and a persistent RFC 6265 cookie jar.
 type Fetcher struct {
 	Client        *req.Client
+	noCredClient  *req.Client
+	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
 	UserAgent     string
 	Impersonate   string // "", "chrome", "firefox", "safari", "none"
@@ -114,10 +116,23 @@ func (f *Fetcher) buildClient() *req.Client {
 }
 
 func (f *Fetcher) client() *req.Client {
+	f.clientMu.Lock()
+	defer f.clientMu.Unlock()
 	if f.Client == nil {
 		f.Client = f.buildClient()
 	}
 	return f.Client
+}
+
+func (f *Fetcher) clientNoCred() *req.Client {
+	f.clientMu.Lock()
+	defer f.clientMu.Unlock()
+	if f.noCredClient == nil {
+		c := f.buildClient()
+		c.SetCookieJar(nil)
+		f.noCredClient = c
+	}
+	return f.noCredClient
 }
 
 // SetCookieJar attaches jar to both Fetcher.Cookies and Fetcher.Client.
@@ -204,6 +219,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 
 	cli := f.client()
+	if r.OmitCredentials {
+		cli = f.clientNoCred()
+	}
 	req := cli.R().SetContext(ctx)
 	for k, vs := range r.Header {
 		for _, v := range vs {
@@ -212,20 +230,6 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	if len(r.Body) > 0 {
 		req.SetBodyBytes(r.Body)
-	}
-	if r.OmitCredentials {
-		// Temporarily clone client without cookie jar for omit-credentials requests.
-		noCred := *cli
-		noCred.SetCookieJar(nil)
-		req = noCred.R().SetContext(ctx)
-		for k, vs := range r.Header {
-			for _, v := range vs {
-				req.SetHeader(k, v)
-			}
-		}
-		if len(r.Body) > 0 {
-			req.SetBodyBytes(r.Body)
-		}
 	}
 
 	resp, err := req.Send(method, u.String())

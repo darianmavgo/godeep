@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -251,7 +252,14 @@ func isExecutableScript(n *dom.Node) bool {
 func hasExecutableScripts(doc *dom.Node) bool {
 	found := false
 	doc.Walk(func(n *dom.Node) {
-		if !found && isExecutableScript(n) {
+		if found {
+			return
+		}
+		if isExecutableScript(n) {
+			found = true
+			return
+		}
+		if n.Type == dom.TypeElement && n.Tag == "body" && strings.TrimSpace(n.Get("onload")) != "" {
 			found = true
 		}
 	})
@@ -648,6 +656,15 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) err
 		document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
 		globalThis.__readyState = "complete";
 		document.dispatchEvent(new Event("readystatechange"));
+		(function(){
+			const b = document.body;
+			if (b) {
+				const ol = b.getAttribute("onload");
+				if (ol && !window.onload) {
+					try { window.addEventListener("load", new Function("event", ol)); } catch (e) { globalThis.__reportError && globalThis.__reportError(e); }
+				}
+			}
+		})();
 		window.dispatchEvent(new Event("load"));
 	`, "lifecycle")
 
@@ -1317,7 +1334,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				}
 				hb, _ := json.Marshal(hdrs)
-				_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body))
+				if utf8.Valid(res.Body) {
+					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body), "")
+				} else {
+					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), "", base64.StdEncoding.EncodeToString(res.Body))
+				}
 			})
 		}()
 		return true, nil
@@ -1571,7 +1592,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {
 			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
-				p.queueFormSubmit(form, nil)
+				var submitter *dom.Node
+				if len(a) > 2 {
+					if sid := toIntAny(a[2]); sid > 0 {
+						submitter = p.JSDOM.Node(sid)
+					}
+				}
+				p.queueFormSubmit(form, submitter)
 			}
 		}
 		return nil, nil

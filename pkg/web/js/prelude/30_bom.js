@@ -279,6 +279,26 @@
     return "SHA-256";
   }
 
+  const ASYNC_ALGS = new Set(["RSASSA-PKCS1-V1_5", "RSA-PSS", "ECDSA", "ED25519"]);
+  function normAlgObj(alg) {
+    if (typeof alg === "string") return { name: alg };
+    const out = Object.assign({}, alg);
+    if (out.hash && typeof out.hash === "string") out.hash = { name: out.hash };
+    return out;
+  }
+  function algPayload(alg, key) {
+    const a = normAlgObj(alg);
+    const ka = key && key.algorithm ? key.algorithm : {};
+    const name = a.name || ka.name || "";
+    const p = { name };
+    const h = (a.hash && algName(a.hash)) || (ka.hash && algName(ka.hash)) || "";
+    if (h) p.hash = h;
+    if (a.namedCurve || ka.namedCurve) p.namedCurve = String(a.namedCurve || ka.namedCurve);
+    if (a.saltLength != null) p.saltLength = Number(a.saltLength);
+    if (a.modulusLength != null) p.modulusLength = Number(a.modulusLength);
+    return JSON.stringify(p);
+  }
+
   define(g, "crypto", {
     getRandomValues(arr) {
       if (!arr || !ArrayBuffer.isView(arr)) throw new TypeError("Expected TypedArray");
@@ -310,47 +330,100 @@
       generateKey(alg, extractable, usages) {
         try {
           const name = algName(alg).toUpperCase();
-          const bits = (alg && alg.length) || (name === "HMAC" ? 256 : 256);
+          const norm = normAlgObj(alg);
+          const us = Array.from(usages || []);
+          if (ASYNC_ALGS.has(name)) {
+            const raw = cryptoHost("generateKey", algPayload(norm));
+            const res = JSON.parse(raw);
+            const pubUsages = us.filter((u) => u === "verify" || u === "encrypt" || u === "wrapKey");
+            const privUsages = us.filter((u) => u === "sign" || u === "decrypt" || u === "unwrapKey" || u === "deriveKey" || u === "deriveBits");
+            return Promise.resolve({
+              publicKey: { type: "public", extractable: true, algorithm: Object.assign({}, norm), usages: pubUsages, _jwk: res.publicJwk },
+              privateKey: { type: "private", extractable: !!extractable, algorithm: Object.assign({}, norm), usages: privUsages, _jwk: res.privateJwk },
+            });
+          }
+          const bits = (alg && alg.length) || 256;
           const raw = new Uint8Array(Math.max(16, Math.floor(bits / 8)));
           g.crypto.getRandomValues(raw);
-          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: typeof alg === "string" ? { name: alg } : Object.assign({}, alg), usages: Array.from(usages || []), _raw: raw });
+          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: norm, usages: us, _raw: raw });
         } catch (e) { return Promise.reject(e); }
       },
       importKey(format, keyData, alg, extractable, usages) {
         try {
+          const name = algName(alg).toUpperCase();
+          const norm = normAlgObj(alg);
+          const fmt = String(format).toLowerCase();
+          if (ASYNC_ALGS.has(name)) {
+            const payload = fmt === "jwk" ? JSON.stringify(keyData || {}) : bytesToB64(bufToBytes(keyData));
+            const raw = cryptoHost("importKey", fmt, payload, algPayload(norm));
+            const res = JSON.parse(raw);
+            return Promise.resolve({
+              type: res.type || "public",
+              extractable: !!extractable,
+              algorithm: norm,
+              usages: Array.from(usages || []),
+              _jwk: res.jwk,
+            });
+          }
           let raw;
-          if (format === "raw") raw = new Uint8Array(bufToBytes(keyData));
-          else if (format === "jwk" && keyData && keyData.k) {
-            const norm = String(keyData.k).replace(/-/g, "+").replace(/_/g, "/");
-            raw = b64ToBytes(norm + "=".repeat((4 - (norm.length % 4)) % 4));
+          if (fmt === "raw") raw = new Uint8Array(bufToBytes(keyData));
+          else if (fmt === "jwk" && keyData && keyData.k) {
+            const b64 = String(keyData.k).replace(/-/g, "+").replace(/_/g, "/");
+            raw = b64ToBytes(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
           } else raw = new Uint8Array(bufToBytes(keyData));
-          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: typeof alg === "string" ? { name: alg } : Object.assign({}, alg), usages: Array.from(usages || []), _raw: raw });
+          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: norm, usages: Array.from(usages || []), _raw: raw });
         } catch (e) { return Promise.reject(e); }
       },
       exportKey(format, key) {
-        if (!key || !key._raw) return Promise.resolve(new ArrayBuffer(0));
-        if (format === "raw") return Promise.resolve(key._raw.slice().buffer);
-        if (format === "jwk") {
-          const k = bytesToB64(key._raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-          return Promise.resolve({ kty: "oct", k, ext: !!key.extractable });
-        }
-        return Promise.resolve(key._raw.slice().buffer);
+        try {
+          if (!key) return Promise.reject(new TypeError("Invalid CryptoKey"));
+          const fmt = String(format).toLowerCase();
+          if (key._jwk) {
+            if (!key.extractable) return Promise.reject(new DOMException("key is not extractable", "InvalidAccessError"));
+            if (fmt === "jwk") {
+              return Promise.resolve(Object.assign({}, key._jwk, { ext: !!key.extractable, key_ops: key.usages.slice() }));
+            }
+            const b64 = cryptoHost("exportKey", fmt, JSON.stringify(key._jwk));
+            return Promise.resolve(b64ToBytes(b64).buffer);
+          }
+          if (!key._raw) return Promise.resolve(new ArrayBuffer(0));
+          if (fmt === "raw") return Promise.resolve(key._raw.slice().buffer);
+          if (fmt === "jwk") {
+            const k = bytesToB64(key._raw).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+            return Promise.resolve({ kty: "oct", k, ext: !!key.extractable });
+          }
+          return Promise.resolve(key._raw.slice().buffer);
+        } catch (e) { return Promise.reject(e); }
       },
       sign(alg, key, data) {
         try {
+          const name = (algName(alg) || (key && key.algorithm ? algName(key.algorithm) : "")).toUpperCase();
+          if (ASYNC_ALGS.has(name) || (key && key._jwk)) {
+            if (!key || !key._jwk) return Promise.reject(new TypeError("Invalid asymmetric CryptoKey"));
+            const b64 = cryptoHost("sign", algPayload(alg, key), JSON.stringify(key._jwk), bytesToB64(bufToBytes(data)));
+            return Promise.resolve(b64ToBytes(b64).buffer);
+          }
           const h = hashName(alg && alg.hash ? alg : (key && key.algorithm ? key.algorithm : alg));
           const b64 = cryptoHost("hmac", h, bytesToB64(key._raw || new Uint8Array(0)), bytesToB64(bufToBytes(data)));
           return Promise.resolve(b64ToBytes(b64).buffer);
         } catch (e) { return Promise.reject(e); }
       },
       verify(alg, key, sig, data) {
-        return this.sign(alg, key, data).then((expected) => {
-          const a = new Uint8Array(expected), b = bufToBytes(sig);
-          if (a.length !== b.length) return false;
-          let diff = 0;
-          for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-          return diff === 0;
-        });
+        try {
+          const name = (algName(alg) || (key && key.algorithm ? algName(key.algorithm) : "")).toUpperCase();
+          if (ASYNC_ALGS.has(name) || (key && key._jwk)) {
+            if (!key || !key._jwk) return Promise.reject(new TypeError("Invalid asymmetric CryptoKey"));
+            const ok = cryptoHost("verify", algPayload(alg, key), JSON.stringify(key._jwk), bytesToB64(bufToBytes(sig)), bytesToB64(bufToBytes(data)));
+            return Promise.resolve(!!ok);
+          }
+          return this.sign(alg, key, data).then((expected) => {
+            const a = new Uint8Array(expected), b = bufToBytes(sig);
+            if (a.length !== b.length) return false;
+            let diff = 0;
+            for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+            return diff === 0;
+          });
+        } catch (e) { return Promise.reject(e); }
       },
       encrypt(alg, key, data) {
         try {
@@ -641,13 +714,53 @@
     abort() {}
   }
   class FormData {
-    constructor() { this._entries = []; }
-    append(k, v) { this._entries.push([String(k), v]); }
+    constructor(form, submitter) {
+      this._entries = [];
+      if (form && form.elements) {
+        for (const el of form.elements) {
+          if (!el || el.disabled) continue;
+          const name = el.getAttribute && el.getAttribute("name");
+          if (!name) continue;
+          const tag = el.localName;
+          if (tag === "input") {
+            const t = (el.getAttribute("type") || "text").toLowerCase();
+            if (t === "checkbox" || t === "radio") {
+              if (!el.checked) continue;
+              this._entries.push([name, el.hasAttribute("value") ? el.value : "on"]);
+            } else if (t === "submit" || t === "image") {
+              if (el === submitter) this._entries.push([name, el.value]);
+            } else if (t === "button" || t === "reset" || t === "file") {
+              continue;
+            } else {
+              this._entries.push([name, el.value]);
+            }
+          } else if (tag === "button") {
+            if (el === submitter) this._entries.push([name, el.value]);
+          } else if (tag === "select") {
+            if (el.multiple) {
+              for (const o of el.selectedOptions) this._entries.push([name, o.value]);
+            } else {
+              this._entries.push([name, el.value]);
+            }
+          } else if (tag === "textarea") {
+            this._entries.push([name, el.value]);
+          }
+        }
+      }
+    }
+    append(k, v, filename) {
+      if (v instanceof Blob) {
+        const name = filename !== undefined ? String(filename) : (v instanceof File ? v.name : "blob");
+        this._entries.push([String(k), new File([v], name, { type: v.type })]);
+      } else {
+        this._entries.push([String(k), String(v)]);
+      }
+    }
     delete(k) { this._entries = this._entries.filter(([ek]) => ek !== String(k)); }
     get(k) { const f = this._entries.find(([ek]) => ek === String(k)); return f ? f[1] : null; }
     getAll(k) { return this._entries.filter(([ek]) => ek === String(k)).map(([, v]) => v); }
     has(k) { return this._entries.some(([ek]) => ek === String(k)); }
-    set(k, v) { this.delete(k); this.append(k, v); }
+    set(k, v, filename) { this.delete(k); this.append(k, v, filename); }
     *entries() { for (const e of this._entries) yield e; }
     *keys() { for (const [k] of this._entries) yield k; }
     *values() { for (const [, v] of this._entries) yield v; }
@@ -737,13 +850,14 @@
       this.url = init.url || "";
       this.type = init.type || "basic";
       this.redirected = !!init.redirected;
+      this._bytes = init._bytes instanceof Uint8Array ? init._bytes : null;
       this._body = body == null ? "" : String(body);
       this.bodyUsed = false;
       this._stream = null;
     }
     get body() {
       if (!this._stream) {
-        const bytes = new TextEncoder().encode(this._body);
+        const bytes = this._bytes ? this._bytes.slice() : new TextEncoder().encode(this._body);
         this._stream = new ReadableStream({
           start(c) {
             if (bytes.length > 0) c.enqueue(bytes);
@@ -753,11 +867,22 @@
       }
       return this._stream;
     }
-    text() { this.bodyUsed = true; return Promise.resolve(this._body); }
+    text() {
+      this.bodyUsed = true;
+      return Promise.resolve(this._bytes ? new TextDecoder().decode(this._bytes) : this._body);
+    }
     json() { return this.text().then((t) => JSON.parse(t)); }
-    arrayBuffer() { this.bodyUsed = true; return Promise.resolve(new TextEncoder().encode(this._body).buffer); }
-    blob() { this.bodyUsed = true; return Promise.resolve(new Blob([this._body], { type: this.headers.get("content-type") || "" })); }
-    clone() { return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
+    arrayBuffer() {
+      this.bodyUsed = true;
+      if (this._bytes) return Promise.resolve(this._bytes.slice().buffer);
+      return Promise.resolve(new TextEncoder().encode(this._body).buffer);
+    }
+    blob() {
+      this.bodyUsed = true;
+      const part = this._bytes ? this._bytes : this._body;
+      return Promise.resolve(new Blob([part], { type: this.headers.get("content-type") || "" }));
+    }
+    clone() { return new Response(this._body, { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url, _bytes: this._bytes ? this._bytes.slice() : null }); }
   }
   define(g, "Headers", Headers);
   define(g, "Request", Request);
@@ -765,22 +890,21 @@
 
   let nextFetch = 1;
   const fetches = new Map();
-  define(g, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr) => {
+  define(g, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
     const p = fetches.get(id);
     if (!p) return;
     fetches.delete(id);
     if (!ok) { p.reject(new TypeError(String(bodyOrErr || "fetch failed"))); return; }
     let hdrs = {};
     try { hdrs = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
-    p.resolve(new Response(bodyOrErr || "", { status: Number(status) || 200, headers: hdrs, url: finalURL || "" }));
+    const bytes = typeof bodyB64 === "string" && bodyB64.length > 0 ? b64ToBytes(bodyB64) : null;
+    p.resolve(new Response(bytes ? "" : (bodyOrErr || ""), { status: Number(status) || 200, headers: hdrs, url: finalURL || "", _bytes: bytes }));
   });
   define(g, "fetch", (input, init) => {
     const req = (input instanceof Request && init === undefined) ? input : new Request(input, init || {});
     return new Promise((resolve, reject) => {
       const id = nextFetch++;
       fetches.set(id, { resolve, reject });
-      const hdrs = {};
-      req.headers.forEach((v, k) => { hdrs[k] = v; });
       let bodyArg = "";
       let isBinary = false;
       if (req._body != null) {
@@ -789,18 +913,47 @@
             req.headers.set("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
           }
           bodyArg = req._body.toString();
+        } else if (typeof FormData !== "undefined" && req._body instanceof FormData) {
+          const boundary = "----GoDeepFormBoundary" + crypto.randomUUID().replace(/-/g, "");
+          if (!req.headers.has("content-type")) {
+            req.headers.set("Content-Type", "multipart/form-data; boundary=" + boundary);
+          }
+          const enc = new TextEncoder();
+          const parts = [];
+          const esc = (s) => String(s).replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/"/g, "%22");
+          for (const [k, v] of req._body._entries) {
+            if (v instanceof Blob) {
+              const fname = v instanceof File ? v.name : "blob";
+              const ctype = v.type || "application/octet-stream";
+              parts.push(enc.encode("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + esc(k) + "\"; filename=\"" + esc(fname) + "\"\r\nContent-Type: " + ctype + "\r\n\r\n"));
+              parts.push(v._bytes);
+              parts.push(enc.encode("\r\n"));
+            } else {
+              parts.push(enc.encode("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + esc(k) + "\"\r\n\r\n" + String(v) + "\r\n"));
+            }
+          }
+          parts.push(enc.encode("--" + boundary + "--\r\n"));
+          const total = parts.reduce((a, b) => a + b.length, 0);
+          const merged = new Uint8Array(total);
+          let off = 0;
+          for (const chunk of parts) { merged.set(chunk, off); off += chunk.length; }
+          bodyArg = bytesToB64(merged);
+          isBinary = true;
+        } else if (typeof Blob !== "undefined" && req._body instanceof Blob) {
+          if (req._body.type && !req.headers.has("content-type")) {
+            req.headers.set("Content-Type", req._body.type);
+          }
+          bodyArg = bytesToB64(req._body._bytes);
+          isBinary = true;
         } else if (req._body instanceof ArrayBuffer || ArrayBuffer.isView(req._body)) {
-          const bytes = req._body instanceof ArrayBuffer
-            ? new Uint8Array(req._body)
-            : new Uint8Array(req._body.buffer, req._body.byteOffset, req._body.byteLength);
-          let bin = "";
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          bodyArg = btoa(bin);
+          bodyArg = bytesToB64(bufToBytes(req._body));
           isBinary = true;
         } else {
           bodyArg = String(req._body);
         }
       }
+      const hdrs = {};
+      req.headers.forEach((v, k) => { hdrs[k] = v; });
       const res = host("fetch", id, req.method, req.url, JSON.stringify(hdrs), bodyArg, isBinary, req.credentials || "same-origin");
       if (res === false) {
         fetches.delete(id);
@@ -840,10 +993,17 @@
         this.statusText = resp.statusText;
         this.responseURL = resp.url;
         this._respHeaders = resp.headers;
-        return resp.text();
-      }).then((text) => {
-        this.responseText = text;
-        this.response = this.responseType === "json" ? JSON.parse(text) : text;
+        if (this.responseType === "arraybuffer") return resp.arrayBuffer().then((buf) => ({ kind: "arraybuffer", val: buf }));
+        if (this.responseType === "blob") return resp.blob().then((blob) => ({ kind: "blob", val: blob }));
+        return resp.text().then((text) => ({ kind: "text", val: text }));
+      }).then((res) => {
+        if (res.kind === "arraybuffer" || res.kind === "blob") {
+          this.responseText = "";
+          this.response = res.val;
+        } else {
+          this.responseText = res.val;
+          this.response = this.responseType === "json" ? JSON.parse(res.val) : res.val;
+        }
         this.readyState = 4;
         this.dispatchEvent(new Event("readystatechange"));
         this.dispatchEvent(new ProgressEvent("load"));

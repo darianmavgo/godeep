@@ -684,7 +684,13 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if form == nil {
 		return
 	}
-	action := strings.TrimSpace(form.Get("action"))
+	action := ""
+	if submitter != nil {
+		action = strings.TrimSpace(submitter.Get("formaction"))
+	}
+	if action == "" {
+		action = strings.TrimSpace(form.Get("action"))
+	}
 	if action == "" {
 		action = p.URL
 	}
@@ -692,18 +698,67 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if err != nil {
 		return
 	}
-	method := strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	method := ""
+	if submitter != nil {
+		method = strings.ToUpper(strings.TrimSpace(submitter.Get("formmethod")))
+	}
+	if method == "" {
+		method = strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	}
 	if method == "" {
 		method = http.MethodGet
 	}
-	vals := collectFormValues(form, submitter)
-	encoded := vals.Encode()
+	enctype := ""
+	if submitter != nil {
+		enctype = strings.ToLower(strings.TrimSpace(submitter.Get("formenctype")))
+	}
+	if enctype == "" {
+		enctype = strings.ToLower(strings.TrimSpace(form.Get("enctype")))
+	}
+	vals := p.collectFormValues(form, submitter)
 	if method == http.MethodPost {
-		p.PendingPost = &FormSubmission{
-			URL:         abs,
-			Method:      http.MethodPost,
-			ContentType: "application/x-www-form-urlencoded",
-			Body:        []byte(encoded),
+		switch enctype {
+		case "text/plain":
+			var b strings.Builder
+			for k, vs := range vals {
+				for _, v := range vs {
+					b.WriteString(k)
+					b.WriteByte('=')
+					b.WriteString(v)
+					b.WriteString("\r\n")
+				}
+			}
+			p.PendingPost = &FormSubmission{
+				URL:         abs,
+				Method:      http.MethodPost,
+				ContentType: "text/plain",
+				Body:        []byte(b.String()),
+			}
+		case "multipart/form-data":
+			const boundary = "----GoDeepFormSubmitBoundary"
+			var b strings.Builder
+			for k, vs := range vals {
+				for _, v := range vs {
+					b.WriteString("--" + boundary + "\r\n")
+					b.WriteString(`Content-Disposition: form-data; name="` + strings.ReplaceAll(k, `"`, "%22") + "\"\r\n\r\n")
+					b.WriteString(v)
+					b.WriteString("\r\n")
+				}
+			}
+			b.WriteString("--" + boundary + "--\r\n")
+			p.PendingPost = &FormSubmission{
+				URL:         abs,
+				Method:      http.MethodPost,
+				ContentType: "multipart/form-data; boundary=" + boundary,
+				Body:        []byte(b.String()),
+			}
+		default:
+			p.PendingPost = &FormSubmission{
+				URL:         abs,
+				Method:      http.MethodPost,
+				ContentType: "application/x-www-form-urlencoded",
+				Body:        []byte(vals.Encode()),
+			}
 		}
 		return
 	}
@@ -711,11 +766,47 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if err != nil {
 		return
 	}
-	u.RawQuery = encoded
+	u.RawQuery = vals.Encode()
 	p.PendingNav = u.String()
 }
 
-func collectFormValues(form, submitter *dom.Node) url.Values {
+func (p *Page) jsControlValue(n *dom.Node) (string, bool) {
+	if p == nil || p.Runtime == nil || p.JSDOM == nil || n == nil {
+		return "", false
+	}
+	id := p.JSDOM.ID(n)
+	if id == 0 {
+		return "", false
+	}
+	v, err := p.Runtime.Call("__controlValue", id)
+	if err != nil || v == nil {
+		return "", false
+	}
+	if s, ok := v.(string); ok {
+		return s, true
+	}
+	return "", false
+}
+
+func (p *Page) jsControlChecked(n *dom.Node) (bool, bool) {
+	if p == nil || p.Runtime == nil || p.JSDOM == nil || n == nil {
+		return false, false
+	}
+	id := p.JSDOM.ID(n)
+	if id == 0 {
+		return false, false
+	}
+	v, err := p.Runtime.Call("__controlChecked", id)
+	if err != nil || v == nil {
+		return false, false
+	}
+	if b, ok := v.(bool); ok {
+		return b, true
+	}
+	return false, false
+}
+
+func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 	vals := url.Values{}
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
@@ -729,8 +820,15 @@ func collectFormValues(form, submitter *dom.Node) url.Values {
 				t := inputType(n)
 				switch t {
 				case "checkbox", "radio":
-					if name != "" && n.HasAttr("checked") {
+					checked := n.HasAttr("checked")
+					if b, ok := p.jsControlChecked(n); ok {
+						checked = b
+					}
+					if name != "" && checked {
 						v := n.Get("value")
+						if jv, ok := p.jsControlValue(n); ok {
+							v = jv
+						}
 						if v == "" {
 							v = "on"
 						}
@@ -738,17 +836,29 @@ func collectFormValues(form, submitter *dom.Node) url.Values {
 					}
 				case "submit":
 					if name != "" && n == submitter {
-						vals.Add(name, n.Get("value"))
+						v := n.Get("value")
+						if jv, ok := p.jsControlValue(n); ok {
+							v = jv
+						}
+						vals.Add(name, v)
 					}
 				case "button", "reset", "image", "file":
 				default:
 					if name != "" {
-						vals.Add(name, n.Get("value"))
+						v := n.Get("value")
+						if jv, ok := p.jsControlValue(n); ok {
+							v = jv
+						}
+						vals.Add(name, v)
 					}
 				}
 			case "textarea":
 				if name != "" {
-					vals.Add(name, nodeValue(n))
+					v := nodeValue(n)
+					if jv, ok := p.jsControlValue(n); ok {
+						v = jv
+					}
+					vals.Add(name, v)
 				}
 			case "button":
 				if name != "" && n == submitter {

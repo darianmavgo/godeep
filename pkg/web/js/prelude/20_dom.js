@@ -1012,7 +1012,7 @@
     checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
     get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
     get validationMessage() { return ""; }, get willValidate() { return true; } };
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"]]);
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
   Object.defineProperties(Input.prototype, {
@@ -1032,7 +1032,7 @@
   mix(TextArea, control);
   Object.assign(TextArea.prototype, { select() {}, setSelectionRange() {}, setRangeText() {} });
   Object.defineProperties(TextArea.prototype, { selectionStart: { get() { return this.value.length; }, set() {} }, selectionEnd: { get() { return this.value.length; }, set() {} }, type: { get() { return "textarea"; } } });
-  const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "url", "formaction"], ["autofocus", "bool"]]);
+  const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"], ["autofocus", "bool"]]);
   mix(Button, control);
   Object.defineProperty(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { this.setAttribute("type", v); } });
   const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "int"]]);
@@ -1067,13 +1067,99 @@
   Object.defineProperty(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
   Object.defineProperty(Form.prototype, "length", { get() { return this.elements.length; } });
   Object.assign(Form.prototype, {
-    submit() { if (typeof __host === "function") __host("submitForm", this.__id); },
+    submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
     requestSubmit(submitter) {
+      if (submitter != null) {
+        const formAttr = typeof submitter.getAttribute === "function" ? submitter.getAttribute("form") : null;
+        const owner = formAttr ? g.document.getElementById(formAttr) : (submitter.closest ? submitter.closest("form") : null);
+        if (owner !== this) throw new DOMException("The specified element is not owned by this form element.", "NotFoundError");
+      }
       const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
-      if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this.__id);
+      if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
     },
     reset() { this.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true })); },
     checkValidity() { return true; }, reportValidity() { return true; },
+  });
+
+  define(g, "__activate", (el) => {
+    if (!el || el.nodeType !== 1) return;
+    const tag = el.localName;
+    if (tag === "input") {
+      const t = (el.getAttribute("type") || "text").toLowerCase();
+      if (t === "checkbox") {
+        el.checked = !el.checked;
+        el.toggleAttribute("checked", el.checked);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return;
+      }
+      if (t === "radio") {
+        const name = el.getAttribute("name");
+        if (name) {
+          const scope = el.form || g.document;
+          for (const r of scope.querySelectorAll('input[type="radio"]')) {
+            if (r.getAttribute("name") === name && r !== el) {
+              r.checked = false;
+              r.removeAttribute("checked");
+            }
+          }
+        }
+        el.checked = true;
+        el.setAttribute("checked", "");
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        return;
+      }
+      if (t === "submit" || t === "image") {
+        const formAttr = el.getAttribute("form");
+        const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
+        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        return;
+      }
+      if (t === "reset") {
+        const formAttr = el.getAttribute("form");
+        const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
+        if (f && typeof f.reset === "function") f.reset();
+        return;
+      }
+    }
+    if (tag === "button") {
+      const t = el.type;
+      if (t === "submit") {
+        const formAttr = el.getAttribute("form");
+        const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
+        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        return;
+      }
+      if (t === "reset") {
+        const formAttr = el.getAttribute("form");
+        const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
+        if (f && typeof f.reset === "function") f.reset();
+        return;
+      }
+    }
+    if (tag === "label") {
+      const ctrl = el.control;
+      if (ctrl && ctrl !== el && typeof ctrl.click === "function") ctrl.click();
+      return;
+    }
+    const a = tag === "a" ? el : (el.closest ? el.closest("a[href]") : null);
+    if (a && a.hasAttribute("href")) {
+      const rawHref = (a.getAttribute("href") || "").trim();
+      if (!rawHref) return;
+      if (/^javascript:/i.test(rawHref)) {
+        const code = rawHref.slice("javascript:".length).trim();
+        if (code) {
+          try { (0, eval)(code); } catch (e) { g.__reportError && g.__reportError(e); }
+        }
+        return;
+      }
+      if (rawHref.startsWith("#")) {
+        g.location.hash = rawHref;
+        return;
+      }
+      if (typeof __host === "function") __host("navigate", a.href);
+    }
   });
 
   // media: no playback yet; the element exists and says it can't play.
