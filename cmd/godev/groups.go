@@ -38,6 +38,7 @@ var targetGroup = map[string]string{
 	"parallels-hot": "watch", "hosted-hot": "watch", "gofar-hot": "watch",
 	"linux-hot": "watch", "macos-hot": "watch", "win11-hot": "watch",
 	"gooutside-hot": "watch", "logrecv-hot": "watch", "launch": "watch", "stop": "watch",
+	"fleet": "watch",
 
 	"check": "check", "check-parallels": "check", "check-omarchy": "check",
 	"check-native": "check", "check-native-link": "check", "check-focus": "check", "check-web": "check",
