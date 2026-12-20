@@ -1,0 +1,85 @@
+# Duplicate Effort Audit: `godeep` vs. `chromiumgo`
+
+Both [`godeep`](../godeep) (`module godeep`, ~260k+ Go LOC across kernel, bare-metal Apple M1 Pro drivers, desktop compositor, apps, and 4 native OS shells) and [`chromiumgo`](../chromiumgo) (`module github.com/darianmavgo/chromiumgo`, ~49.2k LOC across Blink/Skia/QuickJS/WebRTC/SQLite and 3 OS shells) share the exact same goal: **pure-Go (`CGO_ENABLED=0`), memory-safe critical user software targeting an Apple Silicon MacBook Pro (M1 Pro `J316sAP`) and cross-platform thin native views**.
+
+Because `godeep` originally declared `module godeep` with tight coupling between `apps/gofar` and `kernel`/`pkg/settings`, `chromiumgo` started as a separate repository by copying 5 files out of `godeep/apps/gofar`. Since then, `chromiumgo` has silently rebuilt **12 major infrastructure layers** that `godeep` already maintains—directly violating `godeep`'s [`one-app`](../godeep/.agents/skills/one-app/SKILL.md) ("One app, one name, one database") and [`no-fakes`](../godeep/.agents/skills/no-fakes/SKILL.md) rules while splitting browser and media engineering across two incompatible trees.
+
+---
+
+## Executive Summary Matrix (12 Duplicated Subsystems)
+
+| # | Domain | `godeep` Implementation | `chromiumgo` Implementation | Duplicate Cost & Drift | Merge Winner (What Survives) |
+|---|---|---|---|---|---|
+| **1** | **HTML / CSS / Layout Engines** | 3 engines: `apps/gofar` (`blocks.go` 4-layer, 6.1k LOC), `apps/gofar/engine` (CSS 2.1 WIP, 6.7k LOC, cannot paint), `pkg/gdl` + `kernel/style` (`.gss`, 3.8k LOC) | `blink/{dom,css,layout,paint}` + `content` (13.1k LOC: Flex, Grid, `var()`, `:has()`, tables, `position`, inline `<svg>`, dirty restyle) | **4 layout/style engines** across 2 repos; `gofar/engine` has 6,734 dead LOC | **`chromiumgo/blink` + `content`** replaces `gofar/blocks.go` & deletes `gofar/engine` |
+| **2** | **JS & WebAssembly Runtimes** | `apps/gofar/script.go` (`dop251/goja` ES5.1/ES6, 1.4k LOC, no `fetch`/ESM/post-load events); `apps/wasm` (`wazero` v1.12.0, 609 LOC) | `v8/js` + `v8/js/prelude` (`modernc.org/quickjs` ES2023 + `coregex` SIMD DFA, 6.4k LOC, 4.8× faster on Meet bundle, ESM, Canvas2D, JS↔Wasm); `v8/wasm` (`wazero` v1.8.2) | Two JS VMs (`goja` vs `quickjs`), two DOM wrappers, mismatched `wazero` versions | **`chromiumgo/v8/js` (`quickjs` + `coregex`)** + **`godeep`'s `wazero` v1.12.0** under `proc.Limits` |
+| **3** | **2D Rasterizer, Fonts, Emoji & Compositor** | `kernel/gpu` (`ParallelStrips` 10-core + `x/image/vector`, 1.2k LOC), `kernel/font` (JetBrains Mono + glyph cache + color `emoji.go`, 718 LOC), `go-text/typesetting`, `gioui/cpurender`, `pkg/ca` + `pkg/compositor` + Apple `dcp`/`agx`/`jpeg`/`scaler` | `skia` (`draw.go` SDF rects, `font.go` + `sysfont_{darwin,windows}.go`, custom `svg.go` 910 LOC lacking `stroke`, 1.95k LOC, single-threaded) | Duplicate software blitters, font loaders, and image decoders; `chromiumgo` renders tofu & blank stroke SVGs | **`godeep` `pkg/ca` + `kernel/gpu` multi-core strips + `go-text/typesetting` + `emoji.go`** merged with **`chromiumgo/skia` SDF & `svg.go` (+ stroke)** |
+| **4** | **SQLite Database, Settings, Cache & Secrets** | `pkg/settings` (`godeep.db`, 7.4k LOC, 23+ migrations, `settings_for`, `st.Hash()` 0.17ms FNV-1a HTTP cache, plain-text `secrets`, `screenshots`, `audio_shots`, `ncruces/go-sqlite3` `pkg/sqlvfs` + `pkg/sqlraw`) | `store` + `profiles` + `net/cache` (`state.sqlite` / `chromiumgo.db`, 2.0k LOC: `prefs`, `kv`, `http_cache`, `history`, `bookmarks`, `downloads`, `autofill`, `idb_records`, PBKDF2+AES-256-GCM `secrets.go`) | Two separate SQLite files, two settings APIs, two HTTP caches, two secrets CLIs (`secrets` vs `chromiumgo-secrets`) | **One database: `godeep.db` (`pkg/settings`)**, absorbing `chromiumgo`'s AES-256-GCM secret encryption + web tables (`cookies`, `idb`, `autofill`, `bookmarks`) |
+| **5** | **HTTP, TLS Fingerprint, Cookies & WebSockets** | `apps/gofar/req.go` (`imroc/req/v3` + `uTLS` Chrome/Safari/Firefox TLS/H2 impersonation + `quic-go` H3 + `cap.Net` bare-metal dialer, 283 LOC) + `httpcache.go` (289 LOC) + `pkg/ai` OAuth refresh | `net/fetch` (stdlib `net/http` with Go JA3 TLS fingerprint, `cookies.go` RFC 6265 SQLite jar, `adblock.go`, 1.4k LOC) + `net/ws` (pure-Go RFC 6455 WebSocket, 586 LOC) | `chromiumgo` fails bot/TLS checks because it dropped `imroc/req` + `uTLS`; `godeep` lacks persistent cookies & `net/ws` | **`godeep`'s `imroc/req/v3` (`uTLS` + `cap.Net`)** + **`chromiumgo`'s RFC 6265 `cookies.go` (+ `SameSite` fix) & `net/ws`** |
+| **6** | **Host↔Native UI IPC (`hostipc` & `uilink`)** | `pkg/hostipc` (6.1k LOC `google.golang.org/protobuf` + raw stream mux + peer-cred auth + SSH `:5643` forward) + `pkg/uilink` (864 LOC) | `ipc/hostipc` (1.7k LOC forked 9-byte mux with 764-LOC hand-rolled proto3 `pb.go`) + `ipc/uilink` (738 LOC) + `ipc/host` (1.6k LOC JSON service) | **5 IPC packages** across 2 repos; `chromiumgo` itself maintains 2 incompatible IPC protocols (JSON for Mac, forked proto3 for Win11) | **`godeep/pkg/hostipc`** (`hostipc.proto` extended with viewport surface & DevTools streams); delete all 3 `chromiumgo/ipc/*` packages |
+| **7** | **Server-Driven Native UI Markup** | `{swiftui,qml,xaml}/template` + `internal/ctxtmpl` + `pkg/uitree` + `pkg/uiview` (3.0k LOC: `html/template`-API contextual AST escaping + tree diffing + in-place `set`/`replace` patches) | `ui/markup` (`xaml.go` 202 LOC, `swiftui.go` 65 LOC: raw `fmt.Fprintf` full-tree regeneration on every state change, manual string escaping, no QML, unused on macOS) | `chromiumgo` re-implemented a fragile, unpatched subset of `godeep`'s view engine | **`godeep`'s `{xaml,swiftui,qml}/template` + `pkg/uiview` + `pkg/uitree`**; delete `chromiumgo/ui/markup` |
+| **8** | **Native OS Shell Apps** | `mac-app/` (6.6k LOC Swift 6), `windows-app/` (7.7k hand LOC WPF), `linux-app/` (3.7k hand LOC Qt/QML), `ios-app/` (2.0k LOC SwiftUI) — all stateless views over `godeep` | `mac-app/` (3.9k LOC Swift 6 on JSON UILink), `windows-app/` (1.1k LOC `.NET 4 csc.exe` WPF), `ui/x11` (262 LOC `jezek/xgb`) | Duplicate `.app` bundles, `.exe` installers, icons, socket launchers, and Swift/C# glue | **`godeep`'s 4 stateless native hosts (`mac-app`, `windows-app`, `linux-app`, `ios-app`)** gain a `ViewportSurface` control + DevTools view; optional `ui/x11` kept only as pure-Go X11 display backend |
+| **9** | **Media, Codecs, Camera, Audio & WebRTC** | Pure-Go `pkg/{aac,h264,h265,h26x,vp9,prores,mp4,yuv,denoise,speech}` (9.9k LOC) + real M1 Pro `drivers/apple/{isp,avd,ave,prores,jpeg,scaler,macaudio,aop,dcp}` | `media/capture` (405 LOC **synthetic SMPTE color-bars & 440 Hz sine fake**), `media/playback` (210 LOC VP8 keyframe-only + silent ring buffer), `media/webrtc` (489 LOC `pion/webrtc/v4`) | `chromiumgo` uses fake camera/mic and unplugged audio while `godeep` drives real M1 ISP camera, 3-mic AOP, 6-speaker audio, and H.264/VP9 silicon + software codecs! | **Delete `chromiumgo/media/capture` fake**; wire **`chromiumgo/media/webrtc` (`pion/webrtc/v4`)** directly to **`godeep` hardware/host camera, mic, speakers & `pkg/{h264,vp9,aac,yuv}`** |
+| **10** | **Build Tooling & `air` Hot-Reload** | `cmd/godev` (8.0k LOC pure-Go build/VM/deploy tool) + 38-line forwarding `Makefile` + 9 `.air.*.toml` files | `Makefile` + `tools/devloop` + `tools/devloop.ps1` + `tools/hot-reload-{build,run}` + `.air.toml` + `.air.win11.toml` | Separate shell/PowerShell build loops; `chromiumgo/tools/devloop ship` runs `git add -A` (unsafe for multi-agent work) | **`godeep/cmd/godev`** absorbs `webref`, `uictl`, and browser bench targets; ban `devloop ship`'s `git add -A` |
+| **11** | **Visual Automation & Live DevTools** | `tools/pdlook` + `apps/sh/lookcmd.go` (1.1k LOC VM GUI driver & golden/cell inspector), `tools/logrecv` (MJPEG + logs), `tools/uictl`, `tools/win11-iter.ps1` | `cmd/chromiumgo-uictl` (464 LOC live DevTools attach, `--dom`, `--eval`, `--network`, `--shot`, `--report`) + `browser/devtools.go` (506 LOC) + `cmd/chromiumgo-bench` (Chrome comparison) | Complementary halves of the same problem: `godeep` inspects OS/VM surfaces; `chromiumgo` inspects DOM/CSS/JS/Network | Unify **`devtools.*` RPCs** into `pkg/hostipc` + **`godeep look` / `godev webref`** with automated Headless Chrome diffing |
+| **12** | **Test Governance & Multi-Agent State** | `tools/nofakes` AST gate + `docs/progress.db` + `.gitattributes` `tools/sqlite-{diff,merge}.sh` 3-way SQLite git merge + `godev hwloop` | Markdown-only `ROADMAP.md` / `HANDOFF.md` / `MEET_MILESTONES.md` / `GOOGLE_AUTH_MILESTONES.md`, no `nofakes` scanner, 7 socket packages skipped on Win11 | Concurrent agents conflict on Markdown files and slip synthetic stubs (`media/capture`, BOM no-ops) into production | **`tools/nofakes` + `docs/progress.db` SQLite 3-way merge** enforced across both hardware drivers and web-tech drivers |
+
+---
+
+## Detailed Subsystem-by-Subsystem Breakdown
+
+### 1. Four Separate Layout & Style Pipelines
+Across the two directories, pure-Go box layout and CSS parsing have been written **four separate times**:
+1. **`godeep/apps/gofar` (`gofar.go`, `blocks.go`, `render.go` — 6,095 LOC)**: Flattens HTML into at most 4 block layers (`MaxLayers = 4`), skips form controls, and renders into Gio (`apps/gofar/gofargio`, 2,255 LOC) or `gpu.Display`. Great for Banquet SQLite URLs (`banquet.go`, `sqlgrid.go`), incapable of modern web apps.
+2. **`godeep/apps/gofar/engine` (12 files — 6,734 LOC)**: A scratch-written CSS 2.1 engine targeting 5,968 WPT CSS2 reftests (`csstoken.go`, `selector.go`, `values.go`, `style.go`, `dom.go`, `box.go`, `layout.go`). Per its own `README.md`, inline layout, tables, absolute positioning, and painting are unbuilt—**zero pages render and zero WPT reftests have ever run**.
+3. **`godeep/pkg/gdl` + `godeep/kernel/style` (3,830 LOC)**: Relational SQLite UI DOM (`ui_doc`/`ui_node`) + `.gss` CSS-like parser + flex layout + CPU rasterizer for desktop bars (`bar-macos.gdl`, `bar-omarchy.gdl`). *(Keep for OS desktop chrome: tiny, deterministic, SQLite-backed.)*
+4. **`chromiumgo/blink/{dom,css,layout,paint}` + `chromiumgo/content` (13,086 LOC)**: Actually renders modern pages today—slab-allocated DOM + Shadow DOM, Blink-style `RuleSet` + `canonID` style sharing, `var()`, Flexbox, CSS Grid, tables, `<input>`/`<button>` focus/caret/paste, inline `<svg>` with `currentColor`, and incremental dirty-subtree restyle.
+
+**Duplicate code to kill:** Delete `godeep/apps/gofar/engine` (6,734 LOC) and `godeep/apps/gofar/blocks.go` / `render.go` HTML flattener; keep GoFar's Banquet SQLite table viewer (`banquet.go`, `sqlgrid.go`) as a built-in `godeep://` / Banquet handler alongside the `chromiumgo/blink` engine.
+
+---
+
+### 2. Two JavaScript Engines & Two Wasm Bridges
+- `godeep/apps/gofar/script.go` (1,357 LOC) binds `github.com/dop251/goja` to `x/net/html`. `chromiumgo/tools/jsbench` benchmarked `goja` vs `modernc.org/quickjs` on Google Meet's real 1.45 MB Closure/Wiz bundle: **`modernc.org/quickjs` was 4.8× faster and supports ES2023**, which is why `chromiumgo` dropped `goja` (`HANDOFF.md:9`) and built `v8/js` + `v8/js/prelude/*.js` (6,408 LOC) with `coregx/coregex` SIMD RegExp acceleration, Custom Elements, Shadow DOM, MutationObserver, Range, ES modules, and full `wazero` JS `WebAssembly.Memory` sharing (`v8/js/wasm.go`).
+- Meanwhile, `godeep` already ships `tetratelabs/wazero v1.12.0` (`apps/wasm`, bounded by `proc.Limits`), whereas `chromiumgo` pins an older `wazero v1.8.2`.
+
+**Duplicate code to kill:** Delete `godeep/apps/gofar/script.go` (`goja` DOM bindings) and drop `github.com/dop251/goja` from `godeep/go.mod`; standardize on `v8/js` (`modernc.org/quickjs` + `coregex`) and `wazero v1.12.0`. *(See `03-merge-architecture.md` for `GOOS=godeep` `modernc.org/libc` shim details.)*
+
+---
+
+### 3. Two SQLite Databases (`godeep.db` vs `chromiumgo.db` / `state.sqlite`)
+`godeep`'s foundational rule (`CLAUDE.md:105`, `GEMINI.md:118`, `.agents/skills/one-app/SKILL.md`) is:
+> *"Everything kept between boots goes in SQLite: one database, `GODEEPDATA:godeep/godeep.db` (`pkg/settings`). Never add a second SQLite database."*
+
+Because `chromiumgo` lived outside `godeep`, it created `store/` (1,338 LOC) + `profiles/` (198 LOC) + `net/cache/` (492 LOC) opening a second database (`~/.chromiumgo/chromiumgo.db` / `state.sqlite`) that duplicates:
+- **Key-value settings**: `chromiumgo/store` `settings`/`prefs` vs `godeep/pkg/settings` (`settings` + `settings_for` target-scoped config).
+- **Named blobs & HTTP cache**: `chromiumgo/net/cache` (literally re-ported from `godeep/apps/gofar/httpcache.go`, as noted in `chromiumgo/README.md:100`) vs `godeep/pkg/settings/hash.go` (`st.Hash()`, FNV-1a indexed LRU cache tested to 50k rows at 0.17 ms/lookup).
+- **Secrets vault**: On 2026-12-19 (`commit fd76f59`), `chromiumgo` added `store/secrets.go` (285 LOC) + `cmd/chromiumgo-secrets` (132 LOC) while `godeep` already had `pkg/settings/secrets.go` + shell `secrets` + `cmd/godev/secrets.go` (`make secrets` bidirectional sync with `GODEEPDATA`). However, `chromiumgo`'s vault encrypts values with **PBKDF2-HMAC-SHA256 (210k iter) + AES-256-GCM**, whereas `godeep`'s `secrets` table currently stores plaintext (`godeep/docs/os/Secrets.md:53`).
+
+**Duplicate code to kill:** Delete `chromiumgo/store/store.go`, `chromiumgo/profiles`, `chromiumgo/net/cache`, and `cmd/chromiumgo-secrets`. Migrate `cookies`, `local_storage`, `idb_records`, `bookmarks`, `downloads`, `autofill_entries`, and **AES-256-GCM envelope encryption for `secrets`** into `godeep/pkg/settings` migrations inside `godeep.db`.
+
+---
+
+### 4. Five IPC Packages & Duplicate Native macOS / Windows 11 App Shells
+Look at the progression of IPC and native shells across both repos:
+1. `godeep` built `pkg/uilink` (864 LOC JSON over `socketpair`), then upgraded to **`pkg/hostipc`** (6,061 LOC multiplexed Protobuf + raw streams + `pkg/uiview` + `{xaml,swiftui,qml}/template` incremental tree-diff patching) driving `mac-app/`, `windows-app/`, `linux-app/`, and `ios-app/`.
+2. `chromiumgo` copied `pkg/uilink` into `chromiumgo/ipc/uilink` (738 LOC) + `chromiumgo/ipc/host` (1,631 LOC) and built `mac-app/ChromiumGo.app` (3,915 LOC Swift 6) with hand-written SwiftUI chrome.
+3. Then on 2026-12-19 (`commit 9a799f3`), `chromiumgo` copied `godeep`'s 9-byte binary `hostipc` framing into `chromiumgo/ipc/hostipc` (1,661 LOC, writing a 764-line hand-rolled protobuf wire codec `pb.go` to avoid importing `google.golang.org/protobuf`, which `godeep` already has in `go.mod`!), wrote `chromiumgo/ui/markup/{xaml,swiftui}.go` (352 LOC raw string builders without tree diffing), and built `chromiumgo/windows-app/Program.cs` (1,055 LOC).
+
+**Duplicate code to kill:** Delete `chromiumgo/ipc/{uilink,host,hostipc}` (4,030 LOC), `chromiumgo/ui/markup` (352 LOC), `chromiumgo/mac-app` (3,915 LOC), and `chromiumgo/windows-app` (1,055 LOC)—**over 9,350 LOC deleted in one stroke**—by making the browser a first-class view (`browser.xaml`, `browser.swiftui`, `browser.qml`) + shared-memory/RGBA `ViewportSurface` inside `godeep`'s existing native shells. *(Retain `chromiumgo`'s zero-SDK `csc.exe` fallback trick in `godev` only if building on bare Windows machines without .NET 9 SDK is desired.)*
+
+---
+
+### 5. Fake Media Stand-Ins in `chromiumgo` vs. Real Hardware & Pure-Go Codecs in `godeep`
+To reach Google Meet milestones GM7–GM9 without OS CGo bindings, `chromiumgo` wrote:
+- `media/capture/capture.go` (343 LOC): **100% synthetic SMPTE color bars + 440 Hz sine-wave generator** standing in for `navigator.mediaDevices.getUserMedia` (zero real camera or mic support—a textbook violation of `no-fakes`).
+- `media/playback/playback.go` (170 LOC): Decodes only VP8 keyframes (`x/image/vp8`, no inter-frames!) and mixes PCM audio into a ring buffer connected to no speaker.
+
+Meanwhile, sitting right next door in `godeep`:
+- **Pure-Go Codec Suite (`godeep/pkg/*`, 9,921 LOC)**: `pkg/h264` (1,214 LOC), `pkg/h265` (1,281 LOC), `pkg/vp9` (2,036 LOC), `pkg/aac` (1,807 LOC), `pkg/prores` (437 LOC), `pkg/mp4` (1,146 LOC), `pkg/yuv` (267 LOC), `pkg/denoise` (443 LOC), `pkg/speech` (1,074 LOC).
+- **Real M1 Pro Hardware Media & Audio Drivers (`godeep/drivers/apple/*`, ~18,000+ LOC)**:
+  - `drivers/apple/isp` (2,843 LOC, **confirmed native 2026-12-16/18**): Live 1080p30 M1 Pro FaceTime camera capture with sensor calibration setfile.
+  - `drivers/apple/aop` (`mic.go`, 1,624 LOC): 3-microphone beamforming array capture.
+  - `drivers/apple/macaudio` + `mca` + `admac` (3,241 LOC): 6× TAS2764 speaker amplifiers with DSP crossover + CS42L84 headphone jack + `dcp/sound.go` HDMI audio.
+  - `drivers/apple/avd` (1,891 LOC) & `drivers/apple/ave` (2,591 LOC): Hardware H.264/H.265/VP9 video decode and hardware H.264 encode!
+
+Merging wires `chromiumgo/media/webrtc` (`pion/webrtc/v4`) directly to `godeep`'s real camera, microphone, speakers, and H.264/VP9 hardware+pure-Go codecs—turning Google Meet from a synthetic color-bar demo into a real hardware-accelerated call on the M1 Pro.
