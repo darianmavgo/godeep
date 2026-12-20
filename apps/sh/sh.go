@@ -180,6 +180,9 @@ func init() {
 		"mem":       {"memory and scheduler stats", mem},
 		"selftest":  {"selftest [NAME]: run the in-guest test suite (cores, spawn, kill, ram, devices)", selftestCmd},
 		"halt":      {"power off (stops every process and driver first)", halt},
+		"quit":      {"shut down cleanly (same as halt)", halt},
+		"/quit":     {"shut down cleanly (same as halt)", halt},
+		"/exit":     {"shut down cleanly (same as halt)", halt},
 		"reboot":    {"reset the machine (needs a reboot device, e.g. a watchdog)", reboot},
 		"kexec":     {"kexec PATH: stop everything (like halt), then boot that godeep Image instead of powering off", kexecCmd},
 		"exit":      {"exit this shell (init starts a new one)", nil},
@@ -236,11 +239,12 @@ func Main(env Env) proc.Main {
 			report(env.errOut(), firstWord(line), err)
 			return err
 		}
-		fmt.Fprintln(t, "type 'help' for commands; Tab completes")
+		fmt.Fprintln(t, "type 'help' for commands, '/quit' to shut down; Tab completes")
 		if t != nil {
 			old := t.SetCompleter(completer{env})
 			defer t.SetCompleter(old)
 		}
+		var lastInterrupt time.Time
 		for {
 			for _, j := range env.Sh.prune() {
 				fmt.Fprintf(t, "%%%d done\t%s\n", j.id, j.line)
@@ -248,8 +252,18 @@ func Main(env Env) proc.Main {
 			fmt.Fprint(t, prompt)
 			line, err := t.ReadLine(ctx)
 			if errors.Is(err, tty.ErrInterrupt) {
+				if env.Halt != nil && !env.NoPower {
+					now := time.Now()
+					if !lastInterrupt.IsZero() && now.Sub(lastInterrupt) <= 2*time.Second {
+						fmt.Fprintln(t, "\nshutting down...")
+						return halt(ctx, env, p, nil)
+					}
+					lastInterrupt = now
+					fmt.Fprintln(t, "\n(press ^C again or type /quit to shut down)")
+				}
 				continue
 			}
+			lastInterrupt = time.Time{}
 			if errors.Is(err, io.EOF) { // ^D at an empty prompt: log out, like any shell
 				fmt.Fprintln(t, "logout")
 				return nil
@@ -283,7 +297,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "wasm", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "/quit", "quit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "wasm", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
 		b, ok := builtins[n]
 		if !ok {
 			continue
