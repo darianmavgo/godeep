@@ -1,6 +1,7 @@
 package cookies
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net"
@@ -11,14 +12,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"godeep/pkg/settings"
 )
 
 // CookieJar is a thread-safe RFC 6265 cookie jar implementing http.CookieJar,
-// optionally persisted to a SQLite database (chromiumgo.db) and bridged to
-// JavaScript's document.cookie (excluding HttpOnly cookies from JS).
+// optionally persisted to godeep.db (settings.Store) or a *sql.DB, and bridged
+// to JavaScript's document.cookie (excluding HttpOnly cookies from JS).
 type CookieJar struct {
 	mu      sync.RWMutex
 	db      *sql.DB
+	store   *settings.Store
 	now     func() time.Time
 	cookies map[cookieKey]*storedCookie
 }
@@ -105,6 +109,44 @@ func OpenCookieJar(db *sql.DB) (*CookieJar, error) {
 		j.cookies[cookieKey{sc.Domain, sc.Path, sc.Name}] = &sc
 	}
 	return j, rows.Err()
+}
+
+// OpenCookieJarStore loads non-expired persistent cookies from godeep.db
+// (pkg/settings) and persists subsequent changes to its web_cookies table.
+func OpenCookieJarStore(ctx context.Context, st *settings.Store) (*CookieJar, error) {
+	j := NewCookieJar()
+	if st == nil {
+		return j, nil
+	}
+	j.store = st
+	now := j.now()
+	_ = st.WebCookiePrune(ctx, now.UnixMilli())
+	rows, err := st.WebCookiesLoad(ctx, now.UnixMilli())
+	if err != nil {
+		return j, err
+	}
+	for _, r := range rows {
+		sc := &storedCookie{
+			Name:     r.Name,
+			Value:    r.Value,
+			Domain:   r.Domain,
+			HostOnly: r.HostOnly,
+			Path:     r.Path,
+			Secure:   r.Secure,
+			HttpOnly: r.HttpOnly,
+			SameSite: http.SameSite(r.SameSite),
+			Created:  time.UnixMilli(r.CreatedMS),
+		}
+		if r.ExpiresMS > 0 {
+			sc.Expires = time.UnixMilli(r.ExpiresMS)
+			sc.Persistent = true
+			if !sc.Expires.After(now) {
+				continue
+			}
+		}
+		j.cookies[cookieKey{sc.Domain, sc.Path, sc.Name}] = sc
+	}
+	return j, nil
 }
 
 // Count returns the number of currently stored non-expired cookies.
@@ -352,6 +394,24 @@ func (j *CookieJar) matchingLocked(u *url.URL, includeHTTPOnly bool) []*storedCo
 }
 
 func (j *CookieJar) upsertDBLocked(c *storedCookie) {
+	if j.store != nil {
+		var expMS int64
+		if c.Persistent {
+			expMS = c.Expires.UnixMilli()
+		}
+		_ = j.store.WebCookiePut(context.Background(), settings.WebCookie{
+			Domain:    c.Domain,
+			Path:      c.Path,
+			Name:      c.Name,
+			Value:     c.Value,
+			HostOnly:  c.HostOnly,
+			Secure:    c.Secure,
+			HttpOnly:  c.HttpOnly,
+			SameSite:  int(c.SameSite),
+			ExpiresMS: expMS,
+			CreatedMS: c.Created.UnixMilli(),
+		})
+	}
 	if j.db == nil {
 		return
 	}
@@ -371,6 +431,9 @@ func (j *CookieJar) upsertDBLocked(c *storedCookie) {
 }
 
 func (j *CookieJar) deleteDBLocked(k cookieKey) {
+	if j.store != nil {
+		_ = j.store.WebCookieDelete(context.Background(), k.domain, k.path, k.name)
+	}
 	if j.db == nil {
 		return
 	}

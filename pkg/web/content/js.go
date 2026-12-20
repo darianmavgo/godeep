@@ -1565,6 +1565,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "reload":
 		p.PendingReload = true
 		return nil, nil
+	case "submitForm":
+		if len(a) > 1 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				p.queueFormSubmit(form, nil)
+			}
+		}
+		return nil, nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
@@ -1592,6 +1599,9 @@ func (p *Page) ConsumeDOMChanged() bool {
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
+	if changed {
+		p.lastBox = nil // force next LayoutBox to re-lay out mutated DOM/styles
+	}
 	p.boxDirty = false
 	p.frameDirty = false
 	return changed
@@ -1603,7 +1613,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	}
 	id := p.JSDOM.ID(n)
 	fireLoad := func() {
-		_, _ = p.Runtime.VM().Eval(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event("load")); })();`, id), 0)
+		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event("load")); })();`, id))
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		if subDoc, err := dom.ParseString(srcdoc); err == nil {
@@ -1703,7 +1713,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 							var ev = new MessageEvent("message", { data: d, origin: %s, source: el ? el.contentWindow : null });
 							window.dispatchEvent(ev);
 						})();`, strconv.Quote(dataJSON), id, string(origJSON))
-						_, _ = rt.VM().Eval(src, 0)
+						_, _ = rt.EvalAny(src)
 					})
 				},
 			})

@@ -1,0 +1,982 @@
+package content
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/paint"
+)
+
+// FormSubmission describes an HTTP POST (or non-GET) form submission produced
+// by clicking a submit control or pressing Enter inside an input.
+type FormSubmission struct {
+	URL         string
+	Method      string
+	ContentType string
+	Body        []byte
+}
+
+// ClickResult describes the outcome of a user click or key action on a Page.
+type ClickResult struct {
+	Handled  bool
+	Changed  bool
+	Focus    *dom.Node
+	Blur     bool
+	Navigate string
+	ScrollTo *float64
+	Post     *FormSubmission
+}
+
+// KeyInputEvent describes a keyboard action routed to a focused DOM element.
+type KeyInputEvent struct {
+	Text  string
+	Key   string // "Backspace", "Delete", "Enter", "Tab", "Escape", ...
+	Shift bool
+}
+
+// OutlineItem is a heading or link extracted from a Page for a browser sidebar.
+type OutlineItem struct {
+	Level int    // 1..4 for headings, 0 for links
+	Text  string // visible label
+	Href  string // resolved URL for links
+	Node  *dom.Node
+}
+
+// LoadFormPost submits sub through opt.Fetcher and loads the response HTML as
+// a live Page.
+func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, error) {
+	f := opt.Fetcher
+	if f == nil {
+		f = fetch.New()
+	}
+	method := strings.ToUpper(strings.TrimSpace(sub.Method))
+	if method == "" {
+		method = http.MethodPost
+	}
+	hdr := http.Header{}
+	if sub.ContentType != "" {
+		hdr.Set("Content-Type", sub.ContentType)
+	}
+	start := time.Now()
+	res, err := f.Do(ctx, fetch.Request{
+		Method: method,
+		URL:    sub.URL,
+		Header: hdr,
+		Body:   sub.Body,
+	})
+	dur := time.Since(start)
+	var se *fetch.StatusError
+	if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
+		return nil, err
+	}
+	finalURL := sub.URL
+	if res.URL != "" {
+		finalURL = res.URL
+	}
+	opt.Fetcher = f
+	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, string(res.Body), opt)
+	if page != nil {
+		status := res.StatusCode
+		if status == 0 {
+			status = 200
+		}
+		errMsg := ""
+		if err != nil {
+			errMsg = err.Error()
+		}
+		page.PrependNetwork(NetworkEntry{
+			Kind:       "document",
+			Method:     method,
+			URL:        finalURL,
+			Status:     status,
+			DurationMS: dur.Milliseconds(),
+			Bytes:      len(res.Body),
+			Error:      errMsg,
+			ResBody:    previewText(string(res.Body), 2048),
+		})
+	}
+	return page, loadErr
+}
+
+// SetViewport updates the page's CSS viewport dimensions.
+func (p *Page) SetViewport(w, h float64) {
+	if p == nil || w <= 0 || h <= 0 {
+		return
+	}
+	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
+		p.viewportW, p.viewportH = w, h
+		p.boxDirty = true
+	}
+}
+
+// LayoutBox returns the cached layout tree for width and focused, recomputing
+// whenever the DOM, styles, width, or focus changed.
+func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
+	if p == nil || p.Doc == nil {
+		return nil
+	}
+	if width <= 0 {
+		width = DefaultViewport
+	}
+	p.FlushCanvases()
+	if p.stylesDirty || p.Styles == nil {
+		p.RefreshStyles()
+	}
+	if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
+		p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		p.lastWidth = width
+		p.lastFocused = focused
+		p.boxDirty = false
+	}
+	return p.lastBox
+}
+
+// RenderViewport lays out p at CSS width dst.Dx()/scale and paints the scrolled
+// viewport slice into dst (whose Bounds().Min.Y is scrollY*scale). It returns
+// the full document extent in CSS pixels.
+func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node) (extentW, extentH float64) {
+	if p == nil || dst == nil || dst.Bounds().Empty() {
+		return 0, 0
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	vw := float64(dst.Bounds().Dx()) / scale
+	vh := float64(dst.Bounds().Dy()) / scale
+	p.SetViewport(vw, vh)
+	box := p.LayoutBox(vw, focused)
+	if box == nil {
+		return 0, 0
+	}
+	paint.PaintScaled(dst, box, scale)
+	return box.Extent()
+}
+
+// HitTest returns the deepest DOM node at CSS document coordinates (docX, docY).
+func (p *Page) HitTest(docX, docY float64) *dom.Node {
+	if p == nil || p.Doc == nil {
+		return nil
+	}
+	box := p.LayoutBox(p.viewportW, p.lastFocused)
+	if box == nil {
+		return nil
+	}
+	return box.HitTest(docX, docY)
+}
+
+// HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer
+// cursor kind ("default", "pointer", or "text") at CSS document coordinates.
+func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
+	n := p.HitTest(docX, docY)
+	cursor = "default"
+	for cur := n; cur != nil; cur = cur.Parent {
+		if cur.Type != dom.TypeElement {
+			continue
+		}
+		if cur.Tag == "a" && strings.TrimSpace(cur.Get("href")) != "" {
+			if abs, err := p.Resolve(cur.Get("href")); err == nil {
+				href = abs
+			} else {
+				href = cur.Get("href")
+			}
+			return href, "pointer"
+		}
+		if isEditableNode(cur) {
+			return "", "text"
+		}
+		if isClickableControl(cur) {
+			cursor = "pointer"
+		}
+	}
+	return href, cursor
+}
+
+// Click handles a primary mouse click at CSS document coordinates (docX, docY).
+func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
+	var res ClickResult
+	if p == nil || p.Doc == nil {
+		return res
+	}
+	box := p.LayoutBox(p.viewportW, currentFocus)
+	if box == nil {
+		return res
+	}
+	target := box.HitTest(docX, docY)
+	if target == nil {
+		if currentFocus != nil {
+			p.dispatchFocus(currentFocus, nil)
+			res.Blur = true
+			res.Changed = true
+		}
+		return res
+	}
+	if target.Type == dom.TypeText && target.Parent != nil {
+		target = target.Parent
+	}
+	res.Handled = true
+
+	// Dispatch real DOM mouse events when a JS runtime is active.
+	prevented := p.dispatchMouseClick(target, docX, docY)
+	if p.ConsumeDOMChanged() {
+		res.Changed = true
+	}
+	if p.consumePending(&res) {
+		return res
+	}
+	if prevented {
+		return res
+	}
+
+	// Walk up to find the nearest interactive element.
+	for cur := target; cur != nil; cur = cur.Parent {
+		if cur.Type != dom.TypeElement {
+			continue
+		}
+		// <label> forwards activation to its associated input.
+		if cur.Tag == "label" {
+			if ctl := p.labelTarget(cur); ctl != nil {
+				cur = ctl
+			}
+		}
+		if isEditableNode(cur) {
+			if cur != currentFocus {
+				p.dispatchFocus(currentFocus, cur)
+				res.Focus = cur
+				res.Changed = true
+			} else {
+				res.Focus = cur
+			}
+			return res
+		}
+		if cur.Tag == "input" {
+			t := inputType(cur)
+			switch t {
+			case "checkbox":
+				if cur.HasAttr("checked") {
+					cur.RemoveAttr("checked")
+				} else {
+					cur.SetAttr("checked", "")
+				}
+				p.Changed()
+				p.dispatchSimpleEvent(cur, "input", true)
+				p.dispatchSimpleEvent(cur, "change", true)
+				res.Changed = true
+				p.consumePending(&res)
+				return res
+			case "radio":
+				p.selectRadio(cur)
+				p.Changed()
+				p.dispatchSimpleEvent(cur, "input", true)
+				p.dispatchSimpleEvent(cur, "change", true)
+				res.Changed = true
+				p.consumePending(&res)
+				return res
+			case "submit":
+				if form := enclosingForm(cur); form != nil {
+					p.activateFormSubmit(form, cur, &res)
+				}
+				return res
+			case "reset":
+				if form := enclosingForm(cur); form != nil {
+					resetForm(form)
+					p.Changed()
+					res.Changed = true
+				}
+				return res
+			case "button":
+				return res
+			}
+		}
+		if cur.Tag == "button" {
+			bt := strings.ToLower(strings.TrimSpace(cur.Get("type")))
+			if bt == "" || bt == "submit" {
+				if form := enclosingForm(cur); form != nil {
+					p.activateFormSubmit(form, cur, &res)
+				}
+			} else if bt == "reset" {
+				if form := enclosingForm(cur); form != nil {
+					resetForm(form)
+					p.Changed()
+					res.Changed = true
+				}
+			}
+			return res
+		}
+		if cur.Tag == "a" {
+			rawHref := strings.TrimSpace(cur.Get("href"))
+			if rawHref == "" {
+				continue
+			}
+			if strings.HasPrefix(rawHref, "#") {
+				if y, ok := p.scrollForFragment(rawHref[1:]); ok {
+					res.ScrollTo = &y
+				}
+				return res
+			}
+			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
+				code := strings.TrimSpace(rawHref[len("javascript:"):])
+				if code != "" && p.EnsureJS() == nil {
+					_ = p.Eval(code, "javascript:")
+					if p.ConsumeDOMChanged() {
+						res.Changed = true
+					}
+					p.consumePending(&res)
+				}
+				return res
+			}
+			if abs, err := p.Resolve(rawHref); err == nil {
+				// Check same-document hash jump.
+				if frag, same := sameDocFragment(p.URL, abs); same {
+					if y, ok := p.scrollForFragment(frag); ok {
+						res.ScrollTo = &y
+						return res
+					}
+				}
+				res.Navigate = abs
+				return res
+			}
+		}
+	}
+
+	if currentFocus != nil {
+		p.dispatchFocus(currentFocus, nil)
+		res.Blur = true
+		res.Changed = true
+	}
+	return res
+}
+
+// KeyInput routes keyboard text or control keys to the focused DOM element.
+func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
+	var res ClickResult
+	if p == nil || p.Doc == nil {
+		return res
+	}
+	if ev.Key == "Tab" {
+		next := p.nextFocusable(focused, ev.Shift)
+		if next != focused {
+			p.dispatchFocus(focused, next)
+			res.Focus = next
+			if next == nil {
+				res.Blur = true
+			}
+			res.Handled = true
+			res.Changed = true
+		}
+		return res
+	}
+	if focused == nil {
+		return res
+	}
+	if ev.Key == "Escape" {
+		p.dispatchFocus(focused, nil)
+		res.Blur = true
+		res.Handled = true
+		res.Changed = true
+		return res
+	}
+
+	res.Handled = true
+	res.Focus = focused
+	prevented := p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
+	if p.ConsumeDOMChanged() {
+		res.Changed = true
+	}
+	if p.consumePending(&res) {
+		return res
+	}
+	if prevented {
+		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		return res
+	}
+
+	if isEditableNode(focused) {
+		val := nodeValue(focused)
+		mutated := false
+		switch ev.Key {
+		case "Backspace", "Delete":
+			if len(val) > 0 {
+				_, size := utf8.DecodeLastRuneInString(val)
+				val = val[:len(val)-size]
+				mutated = true
+			}
+		case "Enter":
+			if focused.Tag == "textarea" {
+				val += "\n"
+				mutated = true
+			} else if form := enclosingForm(focused); form != nil {
+				p.activateFormSubmit(form, focused, &res)
+				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+				return res
+			}
+		default:
+			if ev.Text != "" {
+				val += ev.Text
+				mutated = true
+			}
+		}
+		if mutated {
+			setNodeValue(focused, val)
+			p.Changed()
+			p.dispatchSimpleEvent(focused, "input", true)
+			res.Changed = true
+		}
+	}
+	p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+	if p.ConsumeDOMChanged() {
+		res.Changed = true
+	}
+	p.consumePending(&res)
+	return res
+}
+
+// Tick advances the page's JavaScript runtime (posted async tasks, due timers,
+// and animation frames) and reports whether the page needs a repaint.
+func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
+	if p == nil || p.Runtime == nil {
+		return false, 0, false
+	}
+	ran := false
+	for {
+		select {
+		case fn := <-p.Runtime.Posted():
+			p.Runtime.RunPosted(fn)
+			ran = true
+		default:
+			goto drained
+		}
+	}
+drained:
+	wf := p.Runtime.WantsFrame()
+	p.Runtime.Tick(wf)
+	if t := p.Doc.First("title"); t != nil {
+		if title := strings.Join(strings.Fields(t.TextContent()), " "); title != "" {
+			p.Title = title
+		}
+	}
+	dirty = ran || wf || p.ConsumeDOMChanged()
+	if d, ok := p.Runtime.NextTimer(); ok {
+		nextWait = d
+	}
+	return dirty, nextWait, p.Runtime.WantsFrame()
+}
+
+// Outline returns headings (h1..h4) and links (a[href]) for sidebar navigation.
+func (p *Page) Outline() (headings, links []OutlineItem) {
+	if p == nil || p.Doc == nil {
+		return nil, nil
+	}
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement {
+			switch n.Tag {
+			case "h1", "h2", "h3", "h4":
+				txt := strings.Join(strings.Fields(n.TextContent()), " ")
+				if txt != "" {
+					headings = append(headings, OutlineItem{Level: int(n.Tag[1] - '0'), Text: txt, Node: n})
+				}
+			case "a":
+				if href := strings.TrimSpace(n.Get("href")); href != "" && len(links) < 120 {
+					abs, err := p.Resolve(href)
+					if err != nil {
+						abs = href
+					}
+					txt := strings.Join(strings.Fields(n.TextContent()), " ")
+					if txt == "" {
+						txt = abs
+					}
+					links = append(links, OutlineItem{Text: txt, Href: abs, Node: n})
+				}
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(p.Doc)
+	return headings, links
+}
+
+// ScrollYForNode returns the CSS Y coordinate of n in the current layout.
+func (p *Page) ScrollYForNode(n *dom.Node) (float64, bool) {
+	if p == nil || p.Doc == nil || n == nil {
+		return 0, false
+	}
+	box := p.LayoutBox(p.viewportW, p.lastFocused)
+	if box == nil {
+		return 0, false
+	}
+	b := findBoxForNode(box, n)
+	if b == nil {
+		return 0, false
+	}
+	return math.Max(0, b.Y-12), true
+}
+
+func (p *Page) scrollForFragment(frag string) (float64, bool) {
+	if frag == "" || p.Doc == nil {
+		return 0, false
+	}
+	if target := p.Doc.ByID(frag); target != nil {
+		return p.ScrollYForNode(target)
+	}
+	var found *dom.Node
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil || found != nil {
+			return
+		}
+		if n.Type == dom.TypeElement && n.Tag == "a" && n.Get("name") == frag {
+			found = n
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(p.Doc)
+	return p.ScrollYForNode(found)
+}
+
+func sameDocFragment(cur, next string) (string, bool) {
+	u1, err1 := url.Parse(cur)
+	u2, err2 := url.Parse(next)
+	if err1 != nil || err2 != nil || u2.Fragment == "" {
+		return "", false
+	}
+	u1.Fragment, u2.Fragment = "", ""
+	if u1.String() == u2.String() {
+		return u2.Fragment, true
+	}
+	return "", false
+}
+
+func (p *Page) consumePending(res *ClickResult) bool {
+	if p.PendingPost != nil {
+		res.Post = p.PendingPost
+		p.PendingPost = nil
+		return true
+	}
+	if p.PendingNav != "" {
+		if abs, err := p.Resolve(p.PendingNav); err == nil {
+			res.Navigate = abs
+		} else {
+			res.Navigate = p.PendingNav
+		}
+		p.PendingNav = ""
+		return true
+	}
+	return false
+}
+
+func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented bool) {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+		return false
+	}
+	id := p.JSDOM.ID(target)
+	src := fmt.Sprintf(`(function(){
+		const el = __wrap(%d);
+		if (!el) return false;
+		const init = { bubbles: true, cancelable: true, composed: true, clientX: %v, clientY: %v, button: 0, buttons: 1 };
+		el.dispatchEvent(new MouseEvent("mousedown", init));
+		el.dispatchEvent(new MouseEvent("mouseup", init));
+		const ev = new MouseEvent("click", init);
+		return !el.dispatchEvent(ev);
+	})()`, id, x, y)
+	v, err := p.Runtime.EvalAny(src)
+	if err != nil {
+		return false
+	}
+	return v == true
+}
+
+func (p *Page) dispatchFocus(old, next *dom.Node) {
+	if p.Runtime == nil || p.JSDOM == nil {
+		return
+	}
+	if old != nil && old != next {
+		id := p.JSDOM.ID(old)
+		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el && el.blur) el.blur(); })()`, id))
+	}
+	if next != nil {
+		id := p.JSDOM.ID(next)
+		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el && el.focus) el.focus(); })()`, id))
+	}
+}
+
+func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+		return
+	}
+	id := p.JSDOM.ID(target)
+	_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event(%q, { bubbles: %v })); })()`, id, typ, bubbles))
+}
+
+func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (prevented bool) {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+		return false
+	}
+	k := keyName
+	if k == "" {
+		k = text
+	}
+	jb, _ := json.Marshal(k)
+	id := p.JSDOM.ID(target)
+	src := fmt.Sprintf(`(function(){
+		const el = __wrap(%d);
+		if (!el) return false;
+		const ev = new KeyboardEvent(%q, { key: %s, bubbles: true, cancelable: true });
+		return !el.dispatchEvent(ev);
+	})()`, id, typ, string(jb))
+	v, err := p.Runtime.EvalAny(src)
+	if err != nil {
+		return false
+	}
+	return v == true
+}
+
+func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
+	if p.Runtime != nil && p.JSDOM != nil {
+		fid := p.JSDOM.ID(form)
+		sid := 0
+		if submitter != nil {
+			sid = p.JSDOM.ID(submitter)
+		}
+		src := fmt.Sprintf(`(function(){
+			const f = __wrap(%d);
+			if (!f) return false;
+			const s = %d ? __wrap(%d) : null;
+			const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
+			return !f.dispatchEvent(ev);
+		})()`, fid, sid, sid)
+		v, err := p.Runtime.EvalAny(src)
+		if p.ConsumeDOMChanged() {
+			res.Changed = true
+		}
+		if p.consumePending(res) {
+			return
+		}
+		if err == nil && v == true {
+			return // JS called event.preventDefault()
+		}
+	}
+	p.queueFormSubmit(form, submitter)
+	p.consumePending(res)
+}
+
+func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
+	if form == nil {
+		return
+	}
+	action := strings.TrimSpace(form.Get("action"))
+	if action == "" {
+		action = p.URL
+	}
+	abs, err := p.Resolve(action)
+	if err != nil {
+		return
+	}
+	method := strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	if method == "" {
+		method = http.MethodGet
+	}
+	vals := collectFormValues(form, submitter)
+	encoded := vals.Encode()
+	if method == http.MethodPost {
+		p.PendingPost = &FormSubmission{
+			URL:         abs,
+			Method:      http.MethodPost,
+			ContentType: "application/x-www-form-urlencoded",
+			Body:        []byte(encoded),
+		}
+		return
+	}
+	u, err := url.Parse(abs)
+	if err != nil {
+		return
+	}
+	u.RawQuery = encoded
+	p.PendingNav = u.String()
+}
+
+func collectFormValues(form, submitter *dom.Node) url.Values {
+	vals := url.Values{}
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
+			name := n.Get("name")
+			switch n.Tag {
+			case "input":
+				t := inputType(n)
+				switch t {
+				case "checkbox", "radio":
+					if name != "" && n.HasAttr("checked") {
+						v := n.Get("value")
+						if v == "" {
+							v = "on"
+						}
+						vals.Add(name, v)
+					}
+				case "submit":
+					if name != "" && n == submitter {
+						vals.Add(name, n.Get("value"))
+					}
+				case "button", "reset", "image", "file":
+				default:
+					if name != "" {
+						vals.Add(name, n.Get("value"))
+					}
+				}
+			case "textarea":
+				if name != "" {
+					vals.Add(name, nodeValue(n))
+				}
+			case "button":
+				if name != "" && n == submitter {
+					vals.Add(name, n.Get("value"))
+				}
+			case "select":
+				if name != "" {
+					if v := selectValue(n); v != "" {
+						vals.Add(name, v)
+					}
+				}
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(form)
+	return vals
+}
+
+func selectValue(sel *dom.Node) string {
+	var first, chosen string
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement && n.Tag == "option" {
+			v := n.Get("value")
+			if v == "" {
+				v = strings.TrimSpace(n.TextContent())
+			}
+			if first == "" {
+				first = v
+			}
+			if n.HasAttr("selected") {
+				chosen = v
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(sel)
+	if chosen != "" {
+		return chosen
+	}
+	return first
+}
+
+func resetForm(form *dom.Node) {
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement {
+			switch n.Tag {
+			case "input":
+				t := inputType(n)
+				if t == "checkbox" || t == "radio" {
+					n.RemoveAttr("checked")
+				} else if t != "submit" && t != "button" && t != "reset" && t != "hidden" {
+					n.SetAttr("value", "")
+				}
+			case "textarea":
+				setNodeValue(n, "")
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(form)
+}
+
+func (p *Page) selectRadio(radio *dom.Node) {
+	name := radio.Get("name")
+	root := enclosingForm(radio)
+	if root == nil {
+		root = p.Doc
+	}
+	if name != "" && root != nil {
+		var walk func(*dom.Node)
+		walk = func(n *dom.Node) {
+			if n == nil {
+				return
+			}
+			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name {
+				n.RemoveAttr("checked")
+			}
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+		walk(root)
+	}
+	radio.SetAttr("checked", "")
+}
+
+func (p *Page) labelTarget(label *dom.Node) *dom.Node {
+	if forID := strings.TrimSpace(label.Get("for")); forID != "" && p.Doc != nil {
+		return p.Doc.ByID(forID)
+	}
+	var found *dom.Node
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil || found != nil {
+			return
+		}
+		if n.Type == dom.TypeElement && (n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" || n.Tag == "button") {
+			found = n
+			return
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(label)
+	return found
+}
+
+func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
+	var list []*dom.Node
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
+		}
+		if n.Type == dom.TypeElement && !n.HasAttr("disabled") && !n.HasAttr("hidden") {
+			if isEditableNode(n) || (n.Tag == "input" && inputType(n) != "hidden") || n.Tag == "button" || (n.Tag == "a" && n.Get("href") != "") {
+				list = append(list, n)
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(p.Doc)
+	if len(list) == 0 {
+		return nil
+	}
+	idx := -1
+	for i, n := range list {
+		if n == cur {
+			idx = i
+			break
+		}
+	}
+	if reverse {
+		if idx <= 0 {
+			return list[len(list)-1]
+		}
+		return list[idx-1]
+	}
+	return list[(idx+1)%len(list)]
+}
+
+func enclosingForm(n *dom.Node) *dom.Node {
+	for cur := n; cur != nil; cur = cur.Parent {
+		if cur.Type == dom.TypeElement && cur.Tag == "form" {
+			return cur
+		}
+	}
+	return nil
+}
+
+func inputType(n *dom.Node) string {
+	t := strings.ToLower(strings.TrimSpace(n.Get("type")))
+	if t == "" {
+		return "text"
+	}
+	return t
+}
+
+func isEditableNode(n *dom.Node) bool {
+	if n == nil || n.Type != dom.TypeElement || n.HasAttr("disabled") {
+		return false
+	}
+	if n.Tag == "textarea" {
+		return true
+	}
+	if n.Tag != "input" {
+		return false
+	}
+	switch inputType(n) {
+	case "checkbox", "radio", "submit", "button", "reset", "hidden", "image", "file", "range", "color":
+		return false
+	}
+	return true
+}
+
+func isClickableControl(n *dom.Node) bool {
+	if n == nil || n.Type != dom.TypeElement {
+		return false
+	}
+	switch n.Tag {
+	case "button", "label", "select":
+		return true
+	case "input":
+		t := inputType(n)
+		return t == "checkbox" || t == "radio" || t == "submit" || t == "button" || t == "reset"
+	}
+	return false
+}
+
+func nodeValue(n *dom.Node) string {
+	if n == nil {
+		return ""
+	}
+	if v := n.Get("value"); v != "" || n.HasAttr("value") {
+		return v
+	}
+	if n.Tag == "textarea" {
+		return n.TextContent()
+	}
+	return ""
+}
+
+func setNodeValue(n *dom.Node, v string) {
+	if n == nil {
+		return
+	}
+	n.SetAttr("value", v)
+	if n.Tag == "textarea" {
+		n.Children = nil
+		if v != "" {
+			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
+		}
+	}
+}

@@ -114,6 +114,15 @@ func (r *Runtime) Close() error {
 // VM is the underlying QuickJS VM, for bindings in other packages.
 func (r *Runtime) VM() *q.VM { return r.vm }
 
+// EvalAny evaluates src in global scope and returns its Go-exported result.
+func (r *Runtime) EvalAny(src string) (any, error) {
+	r.vm.SetEvalTimeout(r.TaskTimeout)
+	v, err := r.vm.Eval(src, q.EvalGlobal)
+	r.vm.SetEvalTimeout(0)
+	r.microtasks()
+	return v, err
+}
+
 // Now is the page clock.
 func (r *Runtime) Now() time.Duration { return r.clock.Now() }
 

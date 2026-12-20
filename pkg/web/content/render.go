@@ -94,6 +94,7 @@ type Page struct {
 	JSErrors      []error
 	ScriptsRun    int
 	PendingNav    string
+	PendingPost   *FormSubmission
 	PendingReload bool
 	URLDirty      bool
 	DevToolsRev   uint64
@@ -122,6 +123,7 @@ type Page struct {
 	svgCache            map[*dom.Node]string
 	lastBox             *layout.Box
 	lastWidth           float64
+	lastFocused         *dom.Node
 	viewportW           float64
 	viewportH           float64
 	scrollX             float64

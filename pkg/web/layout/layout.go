@@ -202,7 +202,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		if contentW < 0 {
 			contentW = 0
 		}
-		if (n.Tag == "input" || n.Tag == "textarea") && st.Display == "inline-block" && st.FlexGrow == 0 && contentW > 220 {
+		if n.Tag == "input" {
+			if t := strings.ToLower(strings.TrimSpace(n.Get("type"))); t == "checkbox" || t == "radio" {
+				contentW = 14
+				widthSet = true
+			}
+		}
+		if !widthSet && (n.Tag == "input" || n.Tag == "textarea") && st.Display == "inline-block" && st.FlexGrow == 0 && contentW > 220 {
 			contentW = 220
 		} else if n.Tag == "button" && st.Display == "inline-block" {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
@@ -1439,6 +1445,11 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		return clamp(iw + chrome)
 	}
 	if (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0 {
+		if n.Tag == "input" {
+			if t := strings.ToLower(strings.TrimSpace(n.Get("type"))); t == "checkbox" || t == "radio" {
+				return clamp(16)
+			}
+		}
 		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
 		txt := n.Get("value")
 		if txt == "" {

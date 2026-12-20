@@ -66,6 +66,7 @@ type Fetcher struct {
 	uaMu          sync.RWMutex
 	Now           func() time.Time
 	Dial          func(ctx context.Context, network, addr string) (net.Conn, error)
+	ReadLocal     func(ctx context.Context, path string) ([]byte, error)
 	BlockTrackers bool
 	BlockedCount  atomic.Int64
 }
@@ -177,7 +178,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		if method != http.MethodGet {
 			return nil, fmt.Errorf("fetch: method %s not supported for file://", method)
 		}
-		b, err := os.ReadFile(u.Path)
+		var b []byte
+		var err error
+		if f.ReadLocal != nil {
+			b, err = f.ReadLocal(ctx, u.Path)
+		} else {
+			b, err = os.ReadFile(u.Path)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("fetch: %w", err)
 		}

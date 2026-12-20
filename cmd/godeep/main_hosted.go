@@ -49,6 +49,7 @@ var subcommands = map[string]func(){
 	"focus-root":    focus.RootMain, // a focus block's administrator side (apps/focus root.go)
 	"keybind":       keybind.Main,
 	"gofar":         gofar.Main,
+	"webterm":       gofar.WebTermMain,
 	"gotable":       gotable.Main,
 	"agxlayout":     agxlayout.Main,
 	"anylinuxfs":    anylinuxfs.Main,

@@ -577,6 +577,7 @@ func (s *Store) WebIDBGetAll(ctx context.Context, origin, dbName, storeName stri
 	return out, err
 }
 
+// WebIDBKeys returns all keys in an IndexedDB object store.
 func (s *Store) WebIDBKeys(ctx context.Context, origin, dbName, storeName string) ([]string, error) {
 	var out []string
 	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
@@ -594,4 +595,169 @@ func (s *Store) WebIDBKeys(ctx context.Context, origin, dbName, storeName string
 		return st.Err()
 	})
 	return out, err
+}
+
+// WebCookie is one persisted RFC 6265 cookie row in godeep.db's web_cookies table.
+type WebCookie struct {
+	Domain    string
+	Path      string
+	Name      string
+	Value     string
+	HostOnly  bool
+	Secure    bool
+	HttpOnly  bool
+	SameSite  int
+	ExpiresMS int64
+	CreatedMS int64
+}
+
+// WebCookiesLoad returns all non-expired persistent cookies from web_cookies.
+func (s *Store) WebCookiesLoad(ctx context.Context, nowMS int64) ([]WebCookie, error) {
+	var out []WebCookie
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms FROM web_cookies WHERE expires_ms = 0 OR expires_ms > ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindInt64(1, nowMS)
+		for st.Step() {
+			out = append(out, WebCookie{
+				Domain:    st.ColumnText(0),
+				Path:      st.ColumnText(1),
+				Name:      st.ColumnText(2),
+				Value:     st.ColumnText(3),
+				HostOnly:  st.ColumnInt(4) != 0,
+				Secure:    st.ColumnInt(5) != 0,
+				HttpOnly:  st.ColumnInt(6) != 0,
+				SameSite:  st.ColumnInt(7),
+				ExpiresMS: st.ColumnInt64(8),
+				CreatedMS: st.ColumnInt64(9),
+			})
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+// WebCookiePut stores or replaces a cookie in web_cookies.
+func (s *Store) WebCookiePut(ctx context.Context, c WebCookie) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`
+			INSERT INTO web_cookies(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms)
+			VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(domain, path, name) DO UPDATE SET
+				value = excluded.value,
+				host_only = excluded.host_only,
+				secure = excluded.secure,
+				http_only = excluded.http_only,
+				same_site = excluded.same_site,
+				expires_ms = excluded.expires_ms,
+				created_ms = excluded.created_ms`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		b2i := func(b bool) int {
+			if b {
+				return 1
+			}
+			return 0
+		}
+		st.BindText(1, c.Domain)
+		st.BindText(2, c.Path)
+		st.BindText(3, c.Name)
+		st.BindText(4, c.Value)
+		st.BindInt(5, b2i(c.HostOnly))
+		st.BindInt(6, b2i(c.Secure))
+		st.BindInt(7, b2i(c.HttpOnly))
+		st.BindInt(8, c.SameSite)
+		st.BindInt64(9, c.ExpiresMS)
+		st.BindInt64(10, c.CreatedMS)
+		return st.Exec()
+	})
+}
+
+// WebCookieDelete removes one cookie from web_cookies.
+func (s *Store) WebCookieDelete(ctx context.Context, domain, path, name string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_cookies WHERE domain = ? AND path = ? AND name = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, domain)
+		st.BindText(2, path)
+		st.BindText(3, name)
+		return st.Exec()
+	})
+}
+
+// WebCookiePrune removes expired cookies from web_cookies.
+func (s *Store) WebCookiePrune(ctx context.Context, nowMS int64) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_cookies WHERE expires_ms > 0 AND expires_ms <= ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindInt64(1, nowMS)
+		return st.Exec()
+	})
+}
+
+// WebBookmarks returns all saved bookmarks, newest first.
+func (s *Store) WebBookmarks(ctx context.Context) ([]WebBookmark, error) {
+	var out []WebBookmark
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT url, title, created FROM web_bookmarks ORDER BY created DESC, url ASC`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		for st.Step() {
+			out = append(out, WebBookmark{
+				URL:     st.ColumnText(0),
+				Title:   st.ColumnText(1),
+				Created: st.ColumnInt64(2),
+			})
+		}
+		return st.Err()
+	})
+	return out, err
+}
+
+// WebBookmarkPut saves or updates a bookmark.
+func (s *Store) WebBookmarkPut(ctx context.Context, rawURL, title string) error {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return errors.New("settings: empty bookmark url")
+	}
+	if strings.TrimSpace(title) == "" {
+		title = rawURL
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`INSERT INTO web_bookmarks(url, title, created) VALUES(?, ?, ?) ON CONFLICT(url) DO UPDATE SET title = excluded.title`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, rawURL)
+		st.BindText(2, title)
+		st.BindInt64(3, time.Now().Unix())
+		return st.Exec()
+	})
+}
+
+// WebBookmarkDelete removes a saved bookmark.
+func (s *Store) WebBookmarkDelete(ctx context.Context, rawURL string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_bookmarks WHERE url = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, strings.TrimSpace(rawURL))
+		return st.Exec()
+	})
 }
