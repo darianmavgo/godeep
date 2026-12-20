@@ -48,3 +48,60 @@ func TestScanCatchesFakes(t *testing.T) {
 		}
 	}
 }
+
+// Web-technology drivers follow the same rule: no stand-in for the OAuth
+// server, the network, the cookie store or the camera. Each snippet is
+// text written to a temporary file, as above.
+func TestScanCatchesWebFakes(t *testing.T) {
+	dir := t.TempDir()
+	cases := map[string]string{
+		"oauth_test.go":    "package x\ntype fakeOAuth struct{}\nfunc mockFetch() {}\nvar stubMediaStream int\nvar fakeMediaCapture, dummyCookieJar int\ntype OIDCMock struct{}\n",
+		"httpmock_test.go": "package x\nimport _ \"github.com/jarcoal/httpmock\"\n",
+		"gock_test.go":     "package x\nimport _ \"github.com/h2non/gock\"\n",
+		"vcr_test.go":      "package x\nimport _ \"gopkg.in/dnaeon/go-vcr.v4/pkg/recorder\"\nimport _ \"github.com/dnaeon/go-vcr/recorder\"\n",
+		"canned_test.go":   "package x\nimport \"net/http\"\ntype rt struct{}\nfunc (rt) RoundTrip(r *http.Request) (*http.Response, error) { return &http.Response{StatusCode: 200}, nil }\n",
+		"jar_test.go":      "package x\ntype jar struct{}\nfunc (jar) SetCookies() {}\nfunc (jar) Cookies() {}\n",
+		"camera_test.go":   "package x\ntype cam struct{}\nfunc (cam) EnumerateDevices() {}\nfunc (cam) GetUserMedia() {}\n",
+		// A RoundTripper that wraps the real transport (tests/web's meter)
+		// talks to the real server: not a fake.
+		"wrapper_test.go": "package x\nimport \"net/http\"\ntype meter struct{ next http.RoundTripper }\nfunc (m *meter) RoundTrip(r *http.Request) (*http.Response, error) { return m.next.RoundTrip(r) }\n",
+		// A real loopback server and a real jar in non-test code are fine.
+		"realjar.go":        "package x\ntype Jar struct{}\nfunc (Jar) SetCookies() {}\nfunc (Jar) Cookies() {}\n",
+		"realoauth_test.go": "package x\nfunc TestOAuthAuthCodePKCE() {}\nfunc simpleS256() {}\ntype provider struct{}\n",
+	}
+	var got []string
+	for name, src := range cases {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range scan(p) {
+			got = append(got, name+" "+f.kind+" "+f.name)
+		}
+	}
+	all := strings.Join(got, "\n")
+	for _, want := range []string{
+		"oauth_test.go fake by name fakeOAuth",
+		"oauth_test.go fake by name mockFetch",
+		"oauth_test.go fake by name stubMediaStream",
+		"oauth_test.go fake by name fakeMediaCapture",
+		"oauth_test.go fake by name dummyCookieJar",
+		"oauth_test.go fake by name OIDCMock",
+		"httpmock_test.go mocking library github.com/jarcoal/httpmock",
+		"gock_test.go mocking library github.com/h2non/gock",
+		"vcr_test.go mocking library gopkg.in/dnaeon/go-vcr.v4/pkg/recorder",
+		"vcr_test.go mocking library github.com/dnaeon/go-vcr/recorder",
+		"canned_test.go stands in for a web server (canned http.Response) rt",
+		"jar_test.go stands in for http.CookieJar jar",
+		"camera_test.go stands in for content.MediaProvider cam",
+	} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missed %q; found:\n%s", want, all)
+		}
+	}
+	for _, bad := range []string{"wrapper_test.go", "realjar.go", "realoauth_test.go"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("false positive in %s:\n%s", bad, all)
+		}
+	}
+}
