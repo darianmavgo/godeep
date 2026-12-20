@@ -1077,6 +1077,9 @@ func ResolveHref(baseTarget, href string) string {
 		case strings.HasPrefix(href, "/") || strings.Contains(href, ":"):
 			return href
 		}
+		if strings.Contains(baseTarget, `\`) {
+			return filepath.Join(filepath.Dir(baseTarget), filepath.FromSlash(href))
+		}
 		return pathpkg.Join(pathpkg.Dir(baseTarget), href)
 	}
 	baseURL, err := url.Parse(baseTarget)

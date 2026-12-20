@@ -3,7 +3,6 @@ package gofargio
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -15,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -24,13 +22,13 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/widget"
 
 	"godeep/apps/gofar"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
-	webpaint "godeep/pkg/web/paint"
 )
 
 // webState holds the live Blink DOM/CSS/layout/paint + QuickJS viewport state
@@ -196,6 +194,13 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64) (do
 
 	// 4. Local file or file:// URL.
 	localPath := strings.TrimPrefix(norm, "file://")
+	if u, uerr := url.Parse(norm); uerr == nil && u.Scheme == "file" {
+		localPath = u.Path
+		if len(localPath) >= 3 && localPath[0] == '/' && localPath[2] == ':' {
+			localPath = localPath[1:]
+		}
+		localPath = filepath.FromSlash(localPath)
+	}
 	ext := strings.ToLower(filepath.Ext(localPath))
 	raw, rerr := readLocal(localPath)
 	if rerr == nil && (ext == ".html" || ext == ".htm" || looksLikeHTMLBytes(raw)) {
@@ -236,7 +241,11 @@ func localFileURL(p string) string {
 		return p
 	}
 	if abs, err := filepath.Abs(p); err == nil {
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
+		slashed := filepath.ToSlash(abs)
+		if !strings.HasPrefix(slashed, "/") {
+			slashed = "/" + slashed
+		}
+		u := url.URL{Scheme: "file", Path: slashed}
 		return u.String()
 	}
 	u := url.URL{Scheme: "file", Path: "/" + strings.TrimLeft(filepath.ToSlash(p), "/")}
@@ -308,10 +317,13 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 		ws.dirtyLayout = true
 		ws.dirtyPaint = true
 	}
+	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		ws.page.ScrollTo(0, ws.scrollY)
-		ws.box = ws.page.LayoutFocused(viewCSSW, ws.focused)
-		ws.docW, ws.docH = ws.box.Extent()
+		ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
+		if ws.box != nil {
+			ws.docW, ws.docH = ws.box.Extent()
+		}
 		ws.layoutW = viewCSSW
 		ws.dirtyLayout = false
 		ws.dirtyPaint = true
@@ -327,7 +339,7 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 }
 
 // PaintWebViewport rasterizes (or reuses the cached NRGBA slice of) the visible
-// web viewport at device size viewPx and DPI scale.
+// web viewport at device size viewPx and DPI scale via content.Page.RenderViewport.
 func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	ws := &w.web
 	if ws.page == nil || viewPx.X <= 0 || viewPx.Y <= 0 {
@@ -336,9 +348,14 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	if scale <= 0 {
 		scale = 1
 	}
-	w.EnsureWebLayout(float64(viewPx.X)/scale, float64(viewPx.Y)/scale)
-	if ws.box == nil {
-		return nil
+	viewCSSW := float64(viewPx.X) / scale
+	viewCSSH := float64(viewPx.Y) / scale
+	if ws.page.ConsumeDOMChanged() {
+		ws.dirtyLayout = true
+		ws.dirtyPaint = true
+	}
+	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
+		w.EnsureWebLayout(viewCSSW, viewCSSH)
 	}
 	scrollPx := int(math.Round(ws.scrollY * scale))
 	if ws.cacheValid && !ws.dirtyPaint &&
@@ -352,11 +369,20 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
-	webpaint.PaintScaled(ws.cacheImg, ws.box, scale)
+	ws.docW, ws.docH = ws.page.RenderViewport(ws.cacheImg, scale, ws.focused)
 	ws.cacheImg.Rect = image.Rect(0, 0, viewPx.X, viewPx.Y)
+
+	ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
+	ws.viewW, ws.viewH = viewCSSW, viewCSSH
+	ws.layoutW = viewCSSW
+	ws.scrollMx = math.Max(0, ws.docH-viewCSSH)
+	if ws.scrollY > ws.scrollMx {
+		ws.scrollY = ws.scrollMx
+	}
 
 	ws.cacheOp = paint.NewImageOp(ws.cacheImg)
 	ws.cacheValid = true
+	ws.dirtyLayout = false
 	ws.dirtyPaint = false
 	ws.cacheSize = viewPx
 	ws.cacheScrollY = scrollPx
@@ -365,8 +391,10 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 	return ws.cacheImg
 }
 
-// webView renders the active content.Page inside gtx, handling scroll, pointer
-// hover/click hit-testing, DOM focus/typing, and cached paint.ImageOp blitting.
+// webView renders the active content.Page inside gtx via Page.RenderViewport ->
+// Gio widget.Image, advancing JS timers/rAF with Page.Tick and routing pointer
+// hover/click/scroll and keyboard input through Page.HoverInfo, Page.Click, and
+// Page.KeyInput.
 func (w *Tab) webView(gtx layout.Context) {
 	ws := &w.web
 	if ws.page == nil {
@@ -383,8 +411,24 @@ func (w *Tab) webView(gtx layout.Context) {
 	viewCSSW := float64(size.X) / scale
 	viewCSSH := float64(size.Y) / scale
 
+	// Advance QuickJS timers, posted async tasks, and animation frames.
+	if dirty, nextWait, wantsFrame := ws.page.Tick(); dirty || wantsFrame || nextWait > 0 {
+		if dirty {
+			ws.dirtyLayout = true
+			ws.dirtyPaint = true
+		}
+		if wantsFrame {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+		} else if nextWait > 0 {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(nextWait)})
+		}
+	}
+
 	w.EnsureWebLayout(viewCSSW, viewCSSH)
 	w.drainPageSignals()
+	if ws.page == nil {
+		return
+	}
 
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &ws.viewTag)
@@ -409,8 +453,9 @@ func (w *Tab) webView(gtx layout.Context) {
 	}
 
 	if w.PaintWebViewport(size, scale) != nil {
-		ws.cacheOp.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
+		igtx := gtx
+		igtx.Constraints = layout.Exact(size)
+		widget.Image{Src: ws.cacheOp, Fit: widget.Fill}.Layout(igtx)
 	}
 
 	// Draw a subtle vertical scrollbar indicator when the page overflows.
@@ -450,9 +495,15 @@ func (w *Tab) drainPageSignals() {
 		w.reload()
 		return
 	}
+	if ws.page.PendingPost != nil {
+		sub := *ws.page.PendingPost
+		ws.page.PendingPost = nil
+		w.navigateFormPost(sub)
+		return
+	}
 	if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 		ws.page.PendingNav = ""
-		w.navigate(next, true)
+		w.navigate(normalizeWebNav(ws.page, next), true)
 	}
 }
 
@@ -533,27 +584,24 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	}
 }
 
-func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
+func (w *Tab) handleWebKey(_ layout.Context, e key.Event, viewCSSH float64) {
 	ws := &w.web
+	if ws.page == nil {
+		return
+	}
 	inText := ws.focused != nil && isTextInput(ws.focused)
 	if inText {
 		switch e.Name {
-		case key.NameDeleteBackward, key.NameDeleteForward:
-			w.BackspaceWebText()
-			return
+		case key.NameDeleteBackward:
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Backspace"}), 0)
+		case key.NameDeleteForward:
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Delete"}), 0)
 		case key.NameReturn, key.NameEnter:
-			if ws.focused.Tag == "textarea" {
-				w.TypeWebText("\n")
-			} else {
-				w.pressEnterInFocused()
-			}
-			return
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Enter"}), 0)
 		case key.NameEscape:
-			w.blurWebFocused()
-			return
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Escape"}), 0)
 		case key.NameTab:
-			w.focusNextInput(e.Modifiers.Contain(key.ModShift))
-			return
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)}), 0)
 		}
 		return
 	}
@@ -577,7 +625,11 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	case key.NameEnd:
 		w.scrollWebBy(ws.scrollMx - ws.scrollY)
 	case key.NameTab:
-		w.focusNextInput(e.Modifiers.Contain(key.ModShift))
+		w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)}), 0)
+	case key.NameEscape:
+		if ws.focused != nil {
+			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Escape"}), 0)
+		}
 	case key.NameReturn, key.NameEnter:
 		if ws.focused != nil {
 			w.activateFocusedElement()
@@ -587,13 +639,13 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 
 // HitTestWeb returns the deepest DOM node under document coordinates (docX, docY).
 func (w *Tab) HitTestWeb(docX, docY float64) *dom.Node {
+	if w.web.page == nil {
+		return nil
+	}
 	if w.web.box == nil {
 		w.EnsureWebLayout(w.web.viewW, w.web.viewH)
 	}
-	if w.web.box == nil {
-		return nil
-	}
-	return w.web.box.HitTest(docX, docY)
+	return w.web.page.HitTest(docX, docY)
 }
 
 func (w *Tab) updateWebHover(docX, docY float64) {
@@ -601,219 +653,256 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	ws.hoverPtr = false
 	ws.hoverText = false
 	w.hover = ""
-	n := w.HitTestWeb(docX, docY)
-	if n == nil || ws.page == nil {
+	if ws.page == nil {
 		return
 	}
-	if a := ancestorTag(n, "a"); a != nil && strings.TrimSpace(a.Get("href")) != "" {
+	if ws.box == nil {
+		w.EnsureWebLayout(ws.viewW, ws.viewH)
+	}
+	href, cursor := ws.page.HoverInfo(docX, docY)
+	if href != "" {
+		w.hover = normalizeWebNav(ws.page, href)
+	}
+	switch cursor {
+	case "pointer":
 		ws.hoverPtr = true
-		w.hover = resolveWebHref(ws.page, a.Get("href"))
-		return
-	}
-	if btn := ancestorTag(n, "button"); btn != nil {
-		ws.hoverPtr = true
-		return
-	}
-	if inp := ancestorTag(n, "input"); inp != nil {
-		if isTextInput(inp) {
-			ws.hoverText = true
-		} else {
-			ws.hoverPtr = true
-		}
-		return
-	}
-	if ancestorTag(n, "textarea") != nil {
+	case "text":
 		ws.hoverText = true
-		return
-	}
-	if ancestorTag(n, "label") != nil {
-		ws.hoverPtr = true
 	}
 }
 
-// ClickWeb performs hit-testing at document CSS coordinates (docX, docY),
-// dispatches DOM click/focus events through page.JSDOM / QuickJS, handles
-// form submission and checkbox/radio toggles, and navigates links.
-// It returns the resolved target URL if a navigation occurred.
+// ClickWeb performs hit-testing at document CSS coordinates (docX, docY) via
+// content.Page.Click, updating focus, form state, scroll position, and
+// navigating links or submitting forms. It returns the resolved target URL if a
+// navigation or form submission occurred.
 func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 	ws := &w.web
 	if ws.page == nil {
 		return ""
 	}
-	hit := w.HitTestWeb(docX, docY)
-	if hit == nil {
-		w.blurWebFocused()
-		return ""
+	if ws.box == nil {
+		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
+	res := ws.page.Click(docX, docY, ws.focused)
+	return w.applyWebResult(res, mods)
+}
 
-	// Resolve <label> clicks to their associated form control.
-	if lbl := ancestorTag(hit, "label"); lbl != nil &&
-		ancestorTag(hit, "input") == nil &&
-		ancestorTag(hit, "textarea") == nil &&
-		ancestorTag(hit, "button") == nil &&
-		ancestorTag(hit, "a") == nil {
-		if ctl := resolveLabelControl(ws.page.Doc, lbl); ctl != nil {
-			hit = ctl
+func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string {
+	ws := &w.web
+	if res.Blur {
+		if ws.focused != nil {
+			ws.focused = nil
+			ws.dirtyLayout = true
+			ws.dirtyPaint = true
+		}
+	} else if res.Focus != nil {
+		if ws.focused != res.Focus {
+			ws.focused = res.Focus
+			ws.dirtyLayout = true
+			ws.dirtyPaint = true
 		}
 	}
-
-	// 1. Check <input> / <textarea>.
-	if inp := ancestorTag(hit, "input"); inp != nil {
-		if inp.HasAttr("disabled") {
-			return ""
-		}
-		inType := strings.ToLower(strings.TrimSpace(inp.Get("type")))
-		switch inType {
-		case "checkbox":
-			w.setWebFocused(inp)
-			if inp.HasAttr("checked") {
-				inp.RemoveAttr("checked")
-			} else {
-				inp.SetAttr("checked", "")
-			}
-			w.syncJSChecked(inp)
-			w.dispatchJSClick(inp)
-			w.dispatchJSEvent(inp, "input")
-			w.dispatchJSEvent(inp, "change")
-			ws.dirtyLayout, ws.dirtyPaint = true, true
-			return w.consumePendingNav()
-		case "radio":
-			w.setWebFocused(inp)
-			w.selectRadio(inp)
-			w.syncJSChecked(inp)
-			w.dispatchJSClick(inp)
-			w.dispatchJSEvent(inp, "input")
-			w.dispatchJSEvent(inp, "change")
-			ws.dirtyLayout, ws.dirtyPaint = true, true
-			return w.consumePendingNav()
-		case "submit", "button", "reset":
-			w.setWebFocused(inp)
-			allow := w.dispatchJSClick(inp)
-			if nav := w.consumePendingNav(); nav != "" {
-				return nav
-			}
-			if allow {
-				if form := ancestorTag(inp, "form"); form != nil {
-					if inType == "reset" {
-						w.resetWebForm(form)
-					} else if inType == "submit" {
-						return w.SubmitWebForm(form, inp)
-					}
-				}
-			}
-			return ""
+	if res.Changed {
+		ws.dirtyLayout = true
+		ws.dirtyPaint = true
+	}
+	if res.ScrollTo != nil {
+		w.scrollWebBy(*res.ScrollTo - ws.scrollY)
+	}
+	if res.Post != nil {
+		w.navigateFormPost(*res.Post)
+		return res.Post.URL
+	}
+	if res.Navigate != "" {
+		resolved := normalizeWebNav(ws.page, res.Navigate)
+		switch {
+		case mods.Contain(key.ModShortcut | key.ModShift):
+			w.win.openTab(resolved, true)
+		case mods.Contain(key.ModShortcut):
+			w.win.openTab(resolved, false)
 		default:
-			w.setWebFocused(inp)
-			w.dispatchJSClick(inp)
-			return w.consumePendingNav()
+			w.navigate(resolved, true)
+		}
+		return resolved
+	}
+	return ""
+}
+
+// TypeWebText appends text to the currently focused text input or textarea and
+// notifies QuickJS via content.Page.KeyInput.
+func (w *Tab) TypeWebText(text string) {
+	ws := &w.web
+	if ws.page == nil || ws.focused == nil || text == "" {
+		return
+	}
+	res := ws.page.KeyInput(ws.focused, content.KeyInputEvent{Text: text})
+	w.applyWebResult(res, 0)
+}
+
+// BackspaceWebText deletes the last rune from the currently focused text input
+// via content.Page.KeyInput.
+func (w *Tab) BackspaceWebText() {
+	ws := &w.web
+	if ws.page == nil || ws.focused == nil {
+		return
+	}
+	res := ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Backspace"})
+	w.applyWebResult(res, 0)
+}
+
+func (w *Tab) setWebFocused(n *dom.Node) {
+	ws := &w.web
+	if ws.focused == n {
+		return
+	}
+	ws.focused = n
+	ws.dirtyLayout = true
+	ws.dirtyPaint = true
+	if ws.page != nil && ws.page.Runtime != nil && ws.page.JSDOM != nil && n != nil {
+		id := ws.page.JSDOM.ID(n)
+		_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el && el.focus) el.focus(); })();`, id), "ui-focus")
+	}
+}
+
+func (w *Tab) activateFocusedElement() {
+	ws := &w.web
+	el := ws.focused
+	if el == nil || ws.page == nil {
+		return
+	}
+	if b := findBoxForNode(ws.box, el); b != nil && b.W > 0 && b.H > 0 {
+		w.ClickWeb(b.X+b.W/2, b.Y+b.H/2, 0)
+		return
+	}
+	if el.Tag == "a" {
+		if href := strings.TrimSpace(el.Get("href")); href != "" {
+			w.navigate(resolveWebHref(ws.page, href), true)
 		}
 	}
+}
 
-	if ta := ancestorTag(hit, "textarea"); ta != nil {
-		if !ta.HasAttr("disabled") {
-			w.setWebFocused(ta)
-			w.dispatchJSClick(ta)
-		}
-		return w.consumePendingNav()
+// SubmitWebForm dispatches a cancelable JS submit event and, if not prevented,
+// serializes the form's inputs and navigates (GET) or submits (POST via
+// content.LoadFormPost).
+func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
+	ws := &w.web
+	if form == nil || ws.page == nil {
+		return ""
 	}
-
-	// 2. Check <button>.
-	if btn := ancestorTag(hit, "button"); btn != nil {
-		if btn.HasAttr("disabled") {
+	if ws.page.Runtime != nil && ws.page.JSDOM != nil {
+		fid := ws.page.JSDOM.ID(form)
+		sid := 0
+		if submitter != nil {
+			sid = ws.page.JSDOM.ID(submitter)
+		}
+		val, err := ws.page.Runtime.EvalValue(fmt.Sprintf(`(function(){
+			var f = __wrap(%d);
+			if (!f) return "1";
+			var s = %d ? __wrap(%d) : null;
+			var ev = new SubmitEvent("submit", {bubbles: true, cancelable: true, submitter: s});
+			return f.dispatchEvent(ev) ? "1" : "0";
+		})()`, fid, sid, sid), "ui-submit")
+		if ws.page.ConsumeDOMChanged() {
+			ws.dirtyLayout, ws.dirtyPaint = true, true
+		}
+		if ws.page.PendingPost != nil {
+			sub := *ws.page.PendingPost
+			ws.page.PendingPost = nil
+			w.navigateFormPost(sub)
+			return sub.URL
+		}
+		if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
+			ws.page.PendingNav = ""
+			resolved := normalizeWebNav(ws.page, next)
+			w.navigate(resolved, true)
+			return resolved
+		}
+		if err == nil && val == "0" {
 			return ""
 		}
-		w.setWebFocused(btn)
-		allow := w.dispatchJSClick(btn)
-		if nav := w.consumePendingNav(); nav != "" {
-			return nav
-		}
-		if allow {
-			bType := strings.ToLower(strings.TrimSpace(btn.Get("type")))
-			if form := ancestorTag(btn, "form"); form != nil {
-				switch bType {
-				case "reset":
-					w.resetWebForm(form)
-				case "", "submit":
-					return w.SubmitWebForm(form, btn)
-				}
-			}
-		}
-		return ""
 	}
 
-	// 3. Check <a href="...">.
-	if a := ancestorTag(hit, "a"); a != nil {
-		href := strings.TrimSpace(a.Get("href"))
-		w.blurWebFocused()
-		allow := w.dispatchJSClick(hit)
-		if nav := w.consumePendingNav(); nav != "" {
-			return nav
-		}
-		if allow && href != "" {
-			return w.followHref(href, mods)
-		}
-		return ""
+	action := strings.TrimSpace(form.Get("action"))
+	if action == "" {
+		action = ws.page.URL
+	}
+	targetURL := resolveWebHref(ws.page, action)
+	method := strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	if method == "" {
+		method = http.MethodGet
 	}
 
-	// 4. Generic element click (SPAs often listen on <div>/<span>/custom elements).
-	w.blurWebFocused()
-	w.dispatchJSClick(hit)
-	if ws.page != nil && ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout, ws.dirtyPaint = true, true
+	vals := collectFormVals(form, submitter)
+	if method == http.MethodPost {
+		w.navigateFormPost(content.FormSubmission{
+			URL:         targetURL,
+			Method:      http.MethodPost,
+			ContentType: "application/x-www-form-urlencoded",
+			Body:        []byte(vals.Encode()),
+		})
+		return targetURL
 	}
-	return w.consumePendingNav()
+	u, err := url.Parse(targetURL)
+	if err != nil {
+		return ""
+	}
+	u.RawQuery = vals.Encode()
+	dest := u.String()
+	w.navigate(dest, true)
+	return dest
 }
 
-func (w *Tab) followHref(href string, mods key.Modifiers) string {
-	ws := &w.web
-	if ws.page == nil {
-		return ""
+func (w *Tab) navigateFormPost(sub content.FormSubmission) {
+	if w.cancel != nil {
+		w.cancel()
 	}
-	if strings.HasPrefix(href, "#") {
-		w.scrollToFragment(strings.TrimPrefix(href, "#"))
-		return href
+	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
+	w.at = len(w.history) - 1
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.cancel = cancel
+	w.seq++
+	seq := w.seq
+	w.loading, w.started = true, time.Now()
+	w.bar.SetText(sub.URL)
+	vw, vh := w.web.viewW, w.web.viewH
+	if vw <= 0 {
+		vw = content.DefaultViewport
 	}
-	if strings.HasPrefix(strings.ToLower(href), "javascript:") {
-		code := strings.TrimSpace(href[len("javascript:"):])
-		if code != "" {
-			_ = ws.page.Eval(code, "javascript-href")
-			if ws.page.ConsumeDOMChanged() {
-				ws.dirtyLayout, ws.dirtyPaint = true, true
+	if vh <= 0 {
+		vh = 640
+	}
+	f := w.win.ensureFetcher()
+	st := w.opt.Store
+	w.opt.Go("gofar-post", func() {
+		start := time.Now()
+		page, err := content.LoadFormPost(ctx, sub, content.Options{
+			ViewportWidth:  vw,
+			ViewportHeight: vh,
+			Fetcher:        f,
+			Store:          st,
+			WallClock:      true,
+		})
+		finalURL := sub.URL
+		rawSize := 0
+		if page != nil {
+			if page.URL != "" {
+				finalURL = page.URL
+			}
+			if ns := page.NetworkSnapshot(); len(ns) > 0 {
+				rawSize = ns[0].Bytes
 			}
 		}
-		return w.consumePendingNav()
-	}
-	resolved := resolveWebHref(ws.page, href)
-	if resolved == "" {
-		return ""
-	}
-	switch {
-	case mods.Contain(key.ModShortcut | key.ModShift):
-		w.win.openTab(resolved, true)
-	case mods.Contain(key.ModShortcut):
-		w.win.openTab(resolved, false)
-	default:
-		w.navigate(resolved, true)
-	}
-	return resolved
-}
-
-func (w *Tab) scrollToFragment(frag string) {
-	ws := &w.web
-	if ws.page == nil || ws.box == nil {
-		return
-	}
-	if frag == "" {
-		w.scrollWebBy(-ws.scrollY)
-		return
-	}
-	target := ws.page.Doc.ByID(frag)
-	if target == nil {
-		return
-	}
-	if b := findBoxForNode(ws.box, target); b != nil {
-		w.scrollWebBy(b.Y - ws.scrollY)
-	}
+		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
+		select {
+		case w.pages <- l:
+		case <-ctx.Done():
+			if page != nil {
+				_ = page.Close()
+			}
+			return
+		}
+		w.poke()
+	})
 }
 
 func findBoxForNode(root *weblayout.Box, target *dom.Node) *weblayout.Box {
@@ -829,6 +918,25 @@ func findBoxForNode(root *weblayout.Box, target *dom.Node) *weblayout.Box {
 		}
 	}
 	return nil
+}
+
+// normalizeWebNav preserves Banquet SQLite targets (e.g. "godeep.db" linked
+// from godeep://home) that url.ResolveReference turns into "godeep://home/godeep.db".
+func normalizeWebNav(page *content.Page, resolved string) string {
+	resolved = strings.TrimSpace(resolved)
+	if resolved == "" {
+		return ""
+	}
+	if page != nil && isBuiltInURL(page.URL) {
+		lower := strings.ToLower(resolved)
+		if strings.HasPrefix(lower, "godeep://home/") {
+			tail := resolved[len("godeep://home/"):]
+			if _, ok := gofar.ParseBanquet(tail); ok {
+				return tail
+			}
+		}
+	}
+	return resolved
 }
 
 // resolveWebHref resolves href against page, preserving Banquet SQLite links
@@ -848,472 +956,11 @@ func resolveWebHref(page *content.Page, href string) string {
 	}
 	if page != nil {
 		if resolved, err := page.Resolve(href); err == nil && resolved != "" {
-			return resolved
+			return normalizeWebNav(page, resolved)
 		}
-	}
-	if page != nil {
 		return gofar.ResolveHref(page.URL, href)
 	}
 	return href
-}
-
-func (w *Tab) setWebFocused(n *dom.Node) {
-	ws := &w.web
-	if ws.focused == n {
-		return
-	}
-	ws.focused = n
-	ws.dirtyLayout = true
-	ws.dirtyPaint = true
-	if ws.page != nil && ws.page.Runtime != nil && ws.page.JSDOM != nil && n != nil {
-		id := ws.page.JSDOM.ID(n)
-		_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el && el.focus) el.focus(); })();`, id), "ui-focus")
-	}
-}
-
-func (w *Tab) blurWebFocused() {
-	ws := &w.web
-	if ws.focused == nil {
-		return
-	}
-	old := ws.focused
-	ws.focused = nil
-	ws.dirtyLayout = true
-	ws.dirtyPaint = true
-	if ws.page != nil && ws.page.Runtime != nil && ws.page.JSDOM != nil {
-		id := ws.page.JSDOM.ID(old)
-		_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el && el.blur) el.blur(); })();`, id), "ui-blur")
-	}
-}
-
-func (w *Tab) dispatchJSClick(n *dom.Node) bool {
-	ws := &w.web
-	if ws.page == nil || n == nil {
-		return true
-	}
-	if ws.page.Runtime == nil || ws.page.JSDOM == nil {
-		return true
-	}
-	id := ws.page.JSDOM.ID(n)
-	src := fmt.Sprintf(`(function(){
-		var el = __wrap(%d);
-		if (!el) return "1";
-		var ev = new MouseEvent("click", {bubbles: true, cancelable: true, composed: true, view: window, detail: 1});
-		return el.dispatchEvent(ev) ? "1" : "0";
-	})()`, id)
-	val, err := ws.page.Runtime.EvalValue(src, "ui-click")
-	if err != nil {
-		ws.page.JSErrors = append(ws.page.JSErrors, err)
-		ws.page.AddConsole("error", err.Error())
-		return true
-	}
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
-	return val != "0"
-}
-
-func (w *Tab) dispatchJSEvent(n *dom.Node, evType string) {
-	ws := &w.web
-	if ws.page == nil || ws.page.Runtime == nil || ws.page.JSDOM == nil || n == nil {
-		return
-	}
-	id := ws.page.JSDOM.ID(n)
-	_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el) el.dispatchEvent(new Event(%q, {bubbles: true, composed: true})); })();`, id, evType), "ui-event")
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
-}
-
-func (w *Tab) syncJSChecked(n *dom.Node) {
-	ws := &w.web
-	if ws.page == nil || ws.page.Runtime == nil || ws.page.JSDOM == nil || n == nil {
-		return
-	}
-	id := ws.page.JSDOM.ID(n)
-	checked := "false"
-	if n.HasAttr("checked") {
-		checked = "true"
-	}
-	_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el) el.checked = %s; })();`, id, checked), "ui-checked")
-}
-
-func (w *Tab) selectRadio(inp *dom.Node) {
-	name := inp.Get("name")
-	root := ancestorTag(inp, "form")
-	if root == nil && w.web.page != nil {
-		root = w.web.page.Doc
-	}
-	if name != "" && root != nil {
-		walkDOM(root, func(n *dom.Node) {
-			if n.Tag == "input" && strings.EqualFold(n.Get("type"), "radio") && n.Get("name") == name {
-				n.RemoveAttr("checked")
-			}
-		})
-	}
-	inp.SetAttr("checked", "")
-}
-
-// TypeWebText appends text to the currently focused text input or textarea and
-// notifies QuickJS via an `input` event.
-func (w *Tab) TypeWebText(text string) {
-	ws := &w.web
-	el := ws.focused
-	if el == nil || !isTextInput(el) || el.HasAttr("readonly") || el.HasAttr("disabled") {
-		return
-	}
-	cur := controlValue(el)
-	next := cur + text
-	setControlValue(el, next)
-	w.syncJSInputValue(el, next)
-	ws.dirtyLayout = true
-	ws.dirtyPaint = true
-}
-
-// BackspaceWebText deletes the last rune from the currently focused text input.
-func (w *Tab) BackspaceWebText() {
-	ws := &w.web
-	el := ws.focused
-	if el == nil || !isTextInput(el) || el.HasAttr("readonly") || el.HasAttr("disabled") {
-		return
-	}
-	cur := controlValue(el)
-	if cur == "" {
-		return
-	}
-	_, size := utf8.DecodeLastRuneInString(cur)
-	next := cur[:len(cur)-size]
-	setControlValue(el, next)
-	w.syncJSInputValue(el, next)
-	ws.dirtyLayout = true
-	ws.dirtyPaint = true
-}
-
-func (w *Tab) syncJSInputValue(el *dom.Node, val string) {
-	ws := &w.web
-	if ws.page == nil || ws.page.Runtime == nil || ws.page.JSDOM == nil || el == nil {
-		return
-	}
-	id := ws.page.JSDOM.ID(el)
-	enc, _ := json.Marshal(val)
-	_ = ws.page.Eval(fmt.Sprintf(`(function(){
-		var el = __wrap(%d);
-		if (!el) return;
-		el.value = %s;
-		el.dispatchEvent(new Event("input", {bubbles: true, composed: true}));
-	})();`, id, string(enc)), "ui-input")
-	if ws.page.ConsumeDOMChanged() {
-		ws.dirtyLayout = true
-		ws.dirtyPaint = true
-	}
-}
-
-func (w *Tab) pressEnterInFocused() {
-	ws := &w.web
-	el := ws.focused
-	if el == nil || ws.page == nil {
-		return
-	}
-	allow := true
-	if ws.page.Runtime != nil && ws.page.JSDOM != nil {
-		id := ws.page.JSDOM.ID(el)
-		val, err := ws.page.Runtime.EvalValue(fmt.Sprintf(`(function(){
-			var el = __wrap(%d);
-			if (!el) return "1";
-			var ev = new KeyboardEvent("keydown", {key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true});
-			return el.dispatchEvent(ev) ? "1" : "0";
-		})()`, id), "ui-keydown")
-		if err == nil && val == "0" {
-			allow = false
-		}
-		if ws.page.ConsumeDOMChanged() {
-			ws.dirtyLayout = true
-			ws.dirtyPaint = true
-		}
-	}
-	if nav := w.consumePendingNav(); nav != "" {
-		return
-	}
-	if allow {
-		if form := ancestorTag(el, "form"); form != nil {
-			w.SubmitWebForm(form, nil)
-		}
-	}
-}
-
-func (w *Tab) activateFocusedElement() {
-	ws := &w.web
-	el := ws.focused
-	if el == nil {
-		return
-	}
-	switch el.Tag {
-	case "button":
-		allow := w.dispatchJSClick(el)
-		if w.consumePendingNav() != "" {
-			return
-		}
-		if allow {
-			if form := ancestorTag(el, "form"); form != nil {
-				w.SubmitWebForm(form, el)
-			}
-		}
-	case "a":
-		if href := strings.TrimSpace(el.Get("href")); href != "" {
-			w.followHref(href, 0)
-		}
-	}
-}
-
-// SubmitWebForm dispatches a cancelable JS submit event and, if not prevented,
-// serializes the form's inputs and navigates (GET) or submits (POST).
-func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
-	ws := &w.web
-	if form == nil || ws.page == nil {
-		return ""
-	}
-	if ws.page.Runtime != nil && ws.page.JSDOM != nil {
-		id := ws.page.JSDOM.ID(form)
-		val, err := ws.page.Runtime.EvalValue(fmt.Sprintf(`(function(){
-			var f = __wrap(%d);
-			if (!f) return "1";
-			var ev = new Event("submit", {bubbles: true, cancelable: true});
-			return f.dispatchEvent(ev) ? "1" : "0";
-		})()`, id), "ui-submit")
-		if err == nil && val == "0" {
-			if ws.page.ConsumeDOMChanged() {
-				ws.dirtyLayout, ws.dirtyPaint = true, true
-			}
-			return w.consumePendingNav()
-		}
-		if nav := w.consumePendingNav(); nav != "" {
-			return nav
-		}
-	}
-
-	action := strings.TrimSpace(form.Get("action"))
-	if action == "" {
-		action = ws.page.URL
-	}
-	targetURL := resolveWebHref(ws.page, action)
-	method := strings.ToUpper(strings.TrimSpace(form.Get("method")))
-	if method == "" {
-		method = http.MethodGet
-	}
-
-	vals := url.Values{}
-	walkDOM(form, func(n *dom.Node) {
-		if n.HasAttr("disabled") {
-			return
-		}
-		name := n.Get("name")
-		if name == "" {
-			return
-		}
-		switch n.Tag {
-		case "input":
-			t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-			switch t {
-			case "checkbox", "radio":
-				if n.HasAttr("checked") {
-					v := n.Get("value")
-					if v == "" {
-						v = "on"
-					}
-					vals.Add(name, v)
-				}
-			case "submit", "button", "reset", "image", "file":
-				if n == submitter {
-					vals.Add(name, n.Get("value"))
-				}
-			default:
-				vals.Add(name, controlValue(n))
-			}
-		case "textarea":
-			vals.Add(name, controlValue(n))
-		case "button":
-			if n == submitter {
-				vals.Add(name, n.Get("value"))
-			}
-		case "select":
-			var firstOpt string
-			var selected bool
-			walkDOM(n, func(opt *dom.Node) {
-				if opt.Tag == "option" {
-					v := opt.Get("value")
-					if v == "" {
-						v = strings.TrimSpace(opt.TextContent())
-					}
-					if firstOpt == "" {
-						firstOpt = v
-					}
-					if opt.HasAttr("selected") {
-						vals.Add(name, v)
-						selected = true
-					}
-				}
-			})
-			if !selected && firstOpt != "" {
-				vals.Add(name, firstOpt)
-			}
-		}
-	})
-
-	if method == http.MethodPost {
-		w.navigatePost(targetURL, vals.Encode())
-		return targetURL
-	}
-	u, err := url.Parse(targetURL)
-	if err != nil {
-		return ""
-	}
-	u.RawQuery = vals.Encode()
-	dest := u.String()
-	w.navigate(dest, true)
-	return dest
-}
-
-func (w *Tab) navigatePost(targetURL, formBody string) {
-	if w.cancel != nil {
-		w.cancel()
-	}
-	w.history = append(w.history[:min(w.at+1, len(w.history))], targetURL)
-	w.at = len(w.history) - 1
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.cancel = cancel
-	w.seq++
-	seq := w.seq
-	w.loading, w.started = true, time.Now()
-	w.bar.SetText(targetURL)
-	vw, vh := w.web.viewW, w.web.viewH
-	if vw <= 0 {
-		vw = content.DefaultViewport
-	}
-	if vh <= 0 {
-		vh = 640
-	}
-	f := w.win.ensureFetcher()
-	st := w.opt.Store
-	w.opt.Go("gofar-post", func() {
-		start := time.Now()
-		res, err := f.Do(ctx, fetch.Request{
-			Method: http.MethodPost,
-			URL:    targetURL,
-			Header: http.Header{"Content-Type": []string{"application/x-www-form-urlencoded"}},
-			Body:   []byte(formBody),
-		})
-		dur := time.Since(start)
-		var page *content.Page
-		var doc *gofar.Document
-		var rawSize int
-		finalURL := targetURL
-		var se *fetch.StatusError
-		if err == nil || (errors.As(err, &se) && res != nil && len(res.Body) > 0) {
-			if res.URL != "" {
-				finalURL = res.URL
-			}
-			rawSize = len(res.Body)
-			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, string(res.Body), content.Options{
-				ViewportWidth:  vw,
-				ViewportHeight: vh,
-				Fetcher:        f,
-				Store:          st,
-				WallClock:      true,
-			})
-			if p != nil {
-				status := res.StatusCode
-				if status == 0 {
-					status = http.StatusOK
-				}
-				p.PrependNetwork(content.NetworkEntry{
-					Kind:       "document",
-					Method:     http.MethodPost,
-					URL:        finalURL,
-					Status:     status,
-					DurationMS: dur.Milliseconds(),
-					Bytes:      len(res.Body),
-				})
-			}
-			page, err = p, lerr
-		}
-		l := loaded{seq: seq, target: finalURL, doc: doc, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
-		select {
-		case w.pages <- l:
-		case <-ctx.Done():
-			return
-		}
-		w.poke()
-	})
-}
-
-func (w *Tab) resetWebForm(form *dom.Node) {
-	walkDOM(form, func(n *dom.Node) {
-		switch n.Tag {
-		case "input":
-			t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-			if t == "checkbox" || t == "radio" {
-				n.RemoveAttr("checked")
-			} else if t != "submit" && t != "button" && t != "reset" && t != "hidden" {
-				n.SetAttr("value", "")
-			}
-		case "textarea":
-			setControlValue(n, "")
-		}
-	})
-	w.web.dirtyLayout = true
-	w.web.dirtyPaint = true
-}
-
-func (w *Tab) focusNextInput(reverse bool) {
-	ws := &w.web
-	if ws.page == nil || ws.page.Doc == nil {
-		return
-	}
-	var inputs []*dom.Node
-	walkDOM(ws.page.Doc, func(n *dom.Node) {
-		if n.HasAttr("disabled") || n.HasAttr("hidden") {
-			return
-		}
-		if isTextInput(n) || n.Tag == "button" {
-			inputs = append(inputs, n)
-		}
-	})
-	if len(inputs) == 0 {
-		return
-	}
-	idx := -1
-	for i, n := range inputs {
-		if n == ws.focused {
-			idx = i
-			break
-		}
-	}
-	if reverse {
-		if idx <= 0 {
-			idx = len(inputs) - 1
-		} else {
-			idx--
-		}
-	} else {
-		idx = (idx + 1) % len(inputs)
-	}
-	w.setWebFocused(inputs[idx])
-}
-
-func (w *Tab) consumePendingNav() string {
-	ws := &w.web
-	if ws.page == nil {
-		return ""
-	}
-	next := strings.TrimSpace(ws.page.PendingNav)
-	if next == "" {
-		return ""
-	}
-	ws.page.PendingNav = ""
-	w.navigate(next, true)
-	return next
 }
 
 func ancestorTag(n *dom.Node, tag string) *dom.Node {
@@ -1343,110 +990,130 @@ func isTextInput(n *dom.Node) bool {
 	return false
 }
 
-func controlValue(el *dom.Node) string {
-	if el == nil {
-		return ""
-	}
-	if el.HasAttr("value") {
-		return el.Get("value")
-	}
-	if el.Tag == "textarea" {
-		return el.TextContent()
-	}
-	return ""
-}
-
-func setControlValue(el *dom.Node, val string) {
-	if el == nil {
-		return
-	}
-	el.SetAttr("value", val)
-	if el.Tag == "textarea" {
-		for _, c := range append([]*dom.Node(nil), el.Children...) {
-			c.Remove()
+func collectFormVals(form, submitter *dom.Node) url.Values {
+	vals := url.Values{}
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		if n == nil {
+			return
 		}
-		if val != "" {
-			_ = el.InsertBefore(&dom.Node{Type: dom.TypeText, Text: val, Owner: el.Document()}, nil)
+		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
+			name := n.Get("name")
+			if name != "" {
+				switch n.Tag {
+				case "input":
+					t := strings.ToLower(strings.TrimSpace(n.Get("type")))
+					switch t {
+					case "checkbox", "radio":
+						if n.HasAttr("checked") {
+							v := n.Get("value")
+							if v == "" {
+								v = "on"
+							}
+							vals.Add(name, v)
+						}
+					case "submit", "button", "reset", "image", "file":
+						if n == submitter {
+							vals.Add(name, n.Get("value"))
+						}
+					default:
+						vals.Add(name, n.Get("value"))
+					}
+				case "textarea":
+					v := n.Get("value")
+					if v == "" && !n.HasAttr("value") {
+						v = n.TextContent()
+					}
+					vals.Add(name, v)
+				case "button":
+					if n == submitter {
+						vals.Add(name, n.Get("value"))
+					}
+				case "select":
+					var firstOpt string
+					var selected bool
+					var walkOpts func(*dom.Node)
+					walkOpts = func(opt *dom.Node) {
+						if opt == nil {
+							return
+						}
+						if opt.Type == dom.TypeElement && opt.Tag == "option" {
+							v := opt.Get("value")
+							if v == "" {
+								v = strings.TrimSpace(opt.TextContent())
+							}
+							if firstOpt == "" {
+								firstOpt = v
+							}
+							if opt.HasAttr("selected") {
+								vals.Add(name, v)
+								selected = true
+							}
+						}
+						for _, c := range opt.Children {
+							walkOpts(c)
+						}
+					}
+					walkOpts(n)
+					if !selected && firstOpt != "" {
+						vals.Add(name, firstOpt)
+					}
+				}
+			}
+		}
+		for _, c := range n.Children {
+			walk(c)
 		}
 	}
-}
-
-func resolveLabelControl(doc, lbl *dom.Node) *dom.Node {
-	if forID := strings.TrimSpace(lbl.Get("for")); forID != "" && doc != nil {
-		return doc.ByID(forID)
-	}
-	var found *dom.Node
-	walkDOM(lbl, func(n *dom.Node) {
-		if found == nil && (n.Tag == "input" || n.Tag == "textarea" || n.Tag == "button" || n.Tag == "select") {
-			found = n
-		}
-	})
-	return found
-}
-
-func walkDOM(n *dom.Node, fn func(*dom.Node)) {
-	if n == nil {
-		return
-	}
-	if n.Type == dom.TypeElement {
-		fn(n)
-	}
-	for _, c := range n.Children {
-		walkDOM(c, fn)
-	}
+	walk(form)
+	return vals
 }
 
 // webSideItems extracts outline headings and links from a loaded content.Page
-// for the left navigator panel.
+// via Page.Outline and Page.ScrollYForNode for the left navigator panel.
 func (w *Tab) webSideItems() (heads, links []sideItem) {
 	ws := &w.web
 	if ws.page == nil || ws.page.Doc == nil {
 		return nil, nil
 	}
-	seenLinks := map[string]bool{}
-	walkDOM(ws.page.Doc, func(n *dom.Node) {
-		switch n.Tag {
-		case "h1", "h2", "h3", "h4", "h5", "h6":
-			if len(heads) >= 60 {
-				return
-			}
-			txt := strings.Join(strings.Fields(n.TextContent()), " ")
-			if txt == "" {
-				return
-			}
-			lvl := int(n.Tag[1] - '0')
-			node := n
-			heads = append(heads, sideItem{
-				label: strings.Repeat("  ", max(0, lvl-1)) + txt,
-				key:   fmt.Sprintf("wh:%d", len(heads)),
-				act: func() {
-					if ws.box != nil {
-						if b := findBoxForNode(ws.box, node); b != nil {
-							w.scrollWebBy(b.Y - ws.scrollY)
-						}
-					}
-				},
-			})
-		case "a":
-			if len(links) >= 80 {
-				return
-			}
-			href := strings.TrimSpace(n.Get("href"))
-			if href == "" || strings.HasPrefix(href, "#") || seenLinks[href] {
-				return
-			}
-			seenLinks[href] = true
-			resolved := resolveWebHref(ws.page, href)
-			label := strings.Join(strings.Fields(n.TextContent()), " ")
-			if label == "" {
-				label = href
-			}
-			links = append(links, sideItem{
-				label: label,
-				key:   "wl:" + href,
-				act:   func() { w.navigate(resolved, true) },
-			})
+	rawHeads, rawLinks := ws.page.Outline()
+	for i, h := range rawHeads {
+		if i >= 60 {
+			break
 		}
-	})
+		node := h.Node
+		heads = append(heads, sideItem{
+			label: strings.Repeat("  ", max(0, h.Level-1)) + h.Text,
+			key:   fmt.Sprintf("wh:%d", i),
+			act: func() {
+				if y, ok := ws.page.ScrollYForNode(node); ok {
+					w.scrollWebBy(y - ws.scrollY)
+				}
+			},
+		})
+	}
+	seenLinks := map[string]bool{}
+	for _, l := range rawLinks {
+		if len(links) >= 80 {
+			break
+		}
+		if l.Href == "" || strings.HasPrefix(l.Href, "#") {
+			continue
+		}
+		resolved := normalizeWebNav(ws.page, l.Href)
+		if seenLinks[resolved] {
+			continue
+		}
+		seenLinks[resolved] = true
+		label := l.Text
+		if label == "" {
+			label = resolved
+		}
+		links = append(links, sideItem{
+			label: label,
+			key:   "wl:" + resolved,
+			act:   func() { w.navigate(resolved, true) },
+		})
+	}
 	return heads, links
 }

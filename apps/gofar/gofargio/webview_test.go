@@ -3,6 +3,9 @@ package gofargio
 import (
 	"image"
 	"image/color"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -437,5 +440,106 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 	if win.Tabs() != 1 {
 		t.Fatalf("after Cmd+W, Tabs() = %d, want 1", win.Tabs())
+	}
+}
+
+func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
+	var gotBody, gotCT string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><html><head><title>Interact Test</title><style>
+				body { margin: 0; font-family: sans-serif; background: #181a1f; color: #eef1f6; }
+				a, input, button { display: block; width: 220px; height: 32px; margin: 6px; }
+			</style></head><body>
+				<h1 id="h1">Main Heading</h1>
+				<a id="next" href="/page2">Page Two</a>
+				<form id="post-form" method="POST" action="/submit">
+					<input id="field" name="msg" type="text">
+					<button id="send" type="submit">Send</button>
+				</form>
+				<div id="timer-out">waiting</div>
+				<script>
+					setTimeout(function() {
+						document.getElementById("timer-out").textContent = "tick-fired";
+					}, 10);
+				</script>
+			</body></html>`)
+		case "/submit":
+			gotCT = r.Header.Get("Content-Type")
+			b, _ := io.ReadAll(r.Body)
+			gotBody = string(b)
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><title>Posted</title><h1>OK</h1><p>`+gotBody+`</p>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	w := open(t, srv.URL+"/")
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("load %s failed: err=%v page=%v", srv.URL, w.err, w.web.page)
+	}
+	w.PaintWebViewport(image.Pt(900, 600), 1)
+
+	// 1. HoverInfo routing: link -> pointer + resolved href, input -> text.
+	linkBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("next"))
+	if linkBox == nil {
+		t.Fatalf("missing #next box")
+	}
+	lx, ly := boxCenter(linkBox)
+	w.updateWebHover(lx, ly)
+	if !w.web.hoverPtr || w.hover != srv.URL+"/page2" {
+		t.Errorf("hover #next: ptr=%v hover=%q, want true %q", w.web.hoverPtr, w.hover, srv.URL+"/page2")
+	}
+	fieldBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("field"))
+	if fieldBox == nil {
+		t.Fatalf("missing #field box")
+	}
+	fx, fy := boxCenter(fieldBox)
+	w.updateWebHover(fx, fy)
+	if !w.web.hoverText {
+		t.Errorf("hover #field: hoverText=%v, want true", w.web.hoverText)
+	}
+
+	// 2. Sidebar outline via Page.Outline.
+	heads, links := w.webSideItems()
+	if len(heads) != 1 || heads[0].label != "Main Heading" {
+		t.Errorf("outline heads = %+v", heads)
+	}
+	if len(links) != 1 || links[0].label != "Page Two" {
+		t.Errorf("outline links = %+v", links)
+	}
+
+	// 3. Page.Tick runs live setTimeout during Gio Frame.
+	time.Sleep(30 * time.Millisecond)
+	shot(t, w.win, "tick", image.Pt(900, 600))
+	if got := w.web.page.Doc.ByID("timer-out").TextContent(); got != "tick-fired" {
+		t.Errorf("after Tick in Frame, #timer-out = %q, want %q", got, "tick-fired")
+	}
+
+	// 4. Click input, type via Page.KeyInput, click submit -> content.LoadFormPost.
+	w.ClickWeb(fx, fy, 0)
+	w.TypeWebText("hello")
+	sendBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("send"))
+	if sendBox == nil {
+		t.Fatalf("missing #send box")
+	}
+	sx, sy := boxCenter(sendBox)
+	postURL := w.ClickWeb(sx, sy, 0)
+	if postURL != srv.URL+"/submit" {
+		t.Fatalf("ClickWeb(#send) = %q, want %q", postURL, srv.URL+"/submit")
+	}
+	settle(t, w.win)
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("POST load failed: err=%v", w.err)
+	}
+	if w.title() != "Posted" {
+		t.Errorf("after POST, title = %q, want %q", w.title(), "Posted")
+	}
+	if gotBody != "msg=hello" || gotCT != "application/x-www-form-urlencoded" {
+		t.Errorf("POST body=%q ct=%q, want msg=hello application/x-www-form-urlencoded", gotBody, gotCT)
 	}
 }

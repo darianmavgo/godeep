@@ -4,10 +4,12 @@
 // page's outline, links and images, or the dataset's tables), the page or
 // the grid in the middle, and a status bar with a timing badge.
 //
-// HTML is drawn from gofar's blocks, MaxLayers (4) deep, with its images;
-// a SQLite file is a grid of one Banquet query. One goroutine, the
-// window's, owns all of it: loads run on goroutines Options.Go starts and
-// hand their results back over channels, waking the window.
+// HTML and web pages are rendered by pkg/web/content (Blink DOM/CSS +
+// QuickJS) via Page.RenderViewport into a Gio image widget; a SQLite file
+// is a grid of one Banquet query, and non-HTML files fall back to gofar.
+// One goroutine, the window's, owns all of it: loads run on goroutines
+// Options.Go starts and hand their results back over channels, waking the
+// window.
 package gofargio
 
 import (
