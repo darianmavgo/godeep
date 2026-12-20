@@ -41,6 +41,7 @@ var targetGroup = map[string]string{
 
 	"check": "check", "check-parallels": "check", "check-omarchy": "check",
 	"check-native": "check", "check-native-link": "check", "check-focus": "check", "check-web": "check",
+	"webref": "check",
 
 	"firmware": "data", "firmware-wifi": "data", "firmware-bt": "data",
 	"toolchain-sync": "data", "vars": "data", "config": "data", "progress": "data",

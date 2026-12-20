@@ -28,13 +28,14 @@ import (
 // the loop, "hwloop/NAME" one device.
 
 const (
-	hwloopPkg      = "godeep/cmd/godev"
-	hwloopUnit     = "godeep-hwloop.service"
-	hwloopLog      = "/mnt/godeepdata/godeep/log.txt"
-	hwloopConsole  = "/mnt/godeepdata/godeep/console.txt"
-	hwloopUnlock   = "omarchy-setup-security-passwordless-login" // Omarchy's own command
-	hwloopMaxBoots = 30                                          // boots before a person must run `hwloop start` again
-	hwloopMaxFails = 3                                           // boots of one device with the same result
+	hwloopPkg           = "godeep/cmd/godev"
+	hwloopUnit          = "godeep-hwloop.service"
+	hwloopLog           = "/mnt/godeepdata/godeep/log.txt"
+	hwloopConsole       = "/mnt/godeepdata/godeep/console.txt"
+	hwloopUnlock        = "omarchy-setup-security-passwordless-login" // Omarchy's own command
+	hwloopMaxBoots      = 30                                          // boots before a person must run `hwloop start` again
+	hwloopMaxFails      = 3                                           // boots of one device with the same result
+	hwloopLeaseResource = "applem1"
 )
 
 type hwloopState struct {
@@ -99,6 +100,7 @@ func hwloop(r *Run, args []string) error {
 		return l.save()
 	case "stop":
 		l.s.On, l.s.ID = false, ""
+		_ = ReleaseLease(l.leaseDir, hwloopLeaseResource)
 		return l.save()
 	case "status":
 		return l.status()
@@ -114,10 +116,11 @@ func hwloop(r *Run, args []string) error {
 }
 
 type hwlooper struct {
-	r     *Run
-	s     hwloopState
-	state settings.Table[hwloopState]
-	devs  settings.Table[hwloopDevice]
+	r        *Run
+	s        hwloopState
+	state    settings.Table[hwloopState]
+	devs     settings.Table[hwloopDevice]
+	leaseDir string
 }
 
 func (l *hwlooper) save() error { return l.state.Put(l.r.ctx, "hwloop", l.s) }
@@ -222,6 +225,10 @@ func (l *hwlooper) boot(args []string) error {
 	if d.Same >= hwloopMaxFails && d.Status != "PASS" {
 		return fmt.Errorf("hwloop: %s gave the same result %d times (%s): new evidence first, or another device", args[0], d.Same, d.Result)
 	}
+	leaseHandle, err := l.acquireBootLease(args)
+	if err != nil {
+		return err
+	}
 	l.s.Boots++
 	l.s.Device, l.s.Tests, l.s.At = args[0], args[1], time.Now().Format("2006-01-02 15:04")
 	l.s.ID = fmt.Sprintf("%s-%d", args[0], time.Now().Unix())
@@ -234,15 +241,57 @@ func (l *hwlooper) boot(args []string) error {
 	}
 	// Saved first: native reboots before it returns.
 	if err := l.save(); err != nil {
+		_ = leaseHandle.Release()
+		return err
+	}
+	// Persist the applem1 lease across the reboot until `hwloop resume` or TTL expiry.
+	if err := leaseHandle.Detach(); err != nil {
 		return err
 	}
 	if err := l.r.With("BOOTARGS", bootargs, "REBOOT", "1").Do("native"); err != nil {
 		l.s.ID = ""
 		l.s.Boots--
+		_ = ReleaseLease(l.leaseDir, hwloopLeaseResource)
 		// the run's context may be what was cancelled
 		return errors.Join(err, l.state.Put(context.WithoutCancel(l.r.ctx), "hwloop", l.s))
 	}
 	return nil
+}
+
+func (l *hwlooper) acquireBootLease(args []string) (*LeaseHandle, error) {
+	agent := l.s.Agent
+	if agent == "" {
+		agent = defaultLeaseAgent()
+	}
+	ttl := hwloopLeaseTTL(args)
+	opts := LeaseOptions{
+		Resource: hwloopLeaseResource,
+		Agent:    agent,
+		Task:     fmt.Sprintf("hwloop %s (%s)", args[0], args[1]),
+		TTL:      ttl,
+	}
+	if l.r != nil && l.r.On("LEASE_WAIT") {
+		return WaitLease(l.r.ctx, l.leaseDir, opts)
+	}
+	ctx := context.Background()
+	if l.r != nil {
+		ctx = l.r.ctx
+	}
+	return AcquireLease(ctx, l.leaseDir, opts)
+}
+
+func hwloopLeaseTTL(args []string) time.Duration {
+	limitSec := 120
+	if len(args) > 2 {
+		if n, err := time.ParseDuration(args[2] + "s"); err == nil && n > 0 {
+			limitSec = int(n.Seconds())
+		}
+	}
+	ttl := time.Duration(limitSec)*time.Second + 5*time.Minute
+	if ttl < DefaultLeaseTTL {
+		ttl = DefaultLeaseTTL
+	}
+	return ttl
 }
 
 // resume grades the boot under way, if there is one, and opens the Claude
@@ -287,6 +336,7 @@ func (l *hwlooper) resume() error {
 	if err := l.save(); err != nil {
 		return err
 	}
+	_ = ReleaseLease(l.leaseDir, hwloopLeaseResource)
 	return l.open(prompt)
 }
 

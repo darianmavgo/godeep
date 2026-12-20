@@ -17,6 +17,11 @@ func init() {
 		return nil
 	})
 	add("check-parallels", "the Parallels tests (boots the VM; REUSE=1, LOOK=0)", func(r *Run, _ []string) error {
+		lease, err := acquireParallelsLease(r, "check-parallels")
+		if err != nil {
+			return err
+		}
+		defer lease.Release()
 		args := []string{"test", "-tags", "parallels", "-v", "-count=1", "-timeout", "30m", "./tests/parallels/", "-args",
 			"-look=" + fmt.Sprint(r.V("LOOK") != "0")}
 		if r.On("REUSE") {

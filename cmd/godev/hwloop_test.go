@@ -1,8 +1,11 @@
 package godev
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGradeHWTest(t *testing.T) {
@@ -78,5 +81,46 @@ func TestHWLoopAgentDetectAndArgs(t *testing.T) {
 	gotClaude := strings.Join(hwloopAgentArgs("", "sess-456", "hi"), " ")
 	if gotClaude != "claude --permission-mode auto --resume sess-456 hi" {
 		t.Fatalf("legacy claude args = %q", gotClaude)
+	}
+}
+
+func TestHWLoopBootLeaseContention(t *testing.T) {
+	dir := t.TempDir()
+	// Hold applem1 lease as another agent.
+	held, err := AcquireLease(context.Background(), dir, LeaseOptions{
+		Resource: hwloopLeaseResource,
+		Agent:    "claude",
+		Task:     "hwloop dcp (TestDCP)",
+		TTL:      time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("seed lease: %v", err)
+	}
+	defer held.Release()
+
+	l := &hwlooper{
+		s:        hwloopState{Agent: "agy"},
+		leaseDir: dir,
+	}
+	if _, err := l.acquireBootLease([]string{"isp", "TestCamera"}); !errors.Is(err, ErrLeaseHeld) {
+		t.Fatalf("acquireBootLease err = %v, want ErrLeaseHeld", err)
+	}
+
+	if err := held.Release(); err != nil {
+		t.Fatalf("release seed lease: %v", err)
+	}
+	h, err := l.acquireBootLease([]string{"isp", "TestCamera", "600"})
+	if err != nil {
+		t.Fatalf("acquireBootLease after release: %v", err)
+	}
+	defer h.Release()
+	if h.Lease.Agent != "agy" || h.Lease.Resource != hwloopLeaseResource {
+		t.Fatalf("unexpected lease: %+v", h.Lease)
+	}
+	if got := hwloopLeaseTTL([]string{"isp", "TestCamera", "600"}); got != 15*time.Minute {
+		t.Fatalf("hwloopLeaseTTL(600) = %v, want 15m", got)
+	}
+	if got := hwloopLeaseTTL([]string{"isp", "TestCamera"}); got != DefaultLeaseTTL {
+		t.Fatalf("hwloopLeaseTTL(default) = %v, want %v", got, DefaultLeaseTTL)
 	}
 }
