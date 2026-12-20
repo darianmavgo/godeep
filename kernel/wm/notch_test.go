@@ -3,10 +3,13 @@ package wm
 import (
 	"image"
 	"slices"
+	"strconv"
 	"testing"
 
+	"godeep/kernel/font"
 	"godeep/pkg/gdl"
 	"godeep/pkg/gdl/layout"
+	"godeep/pkg/gdl/raster"
 )
 
 // The 16" MacBook Pro: 3456 px wide, 74 rows beside the notch, the notch
@@ -134,5 +137,138 @@ func TestFitRight(t *testing.T) {
 			}
 			t.Logf("%s at %v: %q", name, scale, shown)
 		}
+	}
+}
+
+// TestBarClockNeverClippedAtLargeScale verifies that on a 3456px notched
+// MacBook Pro display (and on narrow unnotched screens), rendering the bar
+// with JetBrains Mono Nerd Font at large display scales and text sizes keeps
+// the clock pinned and strictly inside the screen bounds.
+func TestBarClockNeverClippedAtLargeScale(t *testing.T) {
+	reg, bold := font.DefaultTTF()
+	var faces raster.Faces
+	faces.Use("ui", reg, bold)
+
+	pills := []string{"39%", "452.4 MiB", "wifi", "MX Master 3S 80%", "34%", "Vol 40%"}
+	clocks := []string{"Mon Jan 2 15:04", "Monday 2 January 2006 15:04"}
+	full := image.Rect(0, 0, 3456, 74)
+	notch := image.Rect(1528, 0, 1928, 74)
+
+	for _, name := range []string{"bar-macos", "bar-omarchy"} {
+		d, err := Doc(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := gdl.Expand(d.Root, func(list *gdl.Node) []map[string]string {
+			switch list.ID {
+			case "tray":
+				var rows []map[string]string
+				for _, p := range pills {
+					rows = append(rows, map[string]string{"label": p, "id": p})
+				}
+				return rows
+			case "menus":
+				return []map[string]string{
+					{"id": "file", "label": "File"},
+					{"id": "edit", "label": "Edit"},
+					{"id": "view", "label": "View"},
+					{"id": "window", "label": "Window"},
+				}
+			}
+			return nil
+		})
+		for _, clockText := range clocks {
+			for _, tc := range []struct{ scale, text int }{
+				{2, 100}, {3, 100}, {3, 150}, {3, 200}, {4, 100}, {4, 150},
+			} {
+				fontPx := ScaledFontSize(BaseFontSize, tc.scale, tc.text)
+				vars := map[string]string{
+					"font-size": strconv.FormatFloat(fontPx/float64(tc.scale), 'f', -1, 64) + "px",
+				}
+				env := layout.Env{
+					Vars:    vars,
+					Scale:   float64(tc.scale),
+					Measure: faces.Measure,
+					Text: func(n *gdl.Node) string {
+						if l := n.Item["label"]; l != "" {
+							return l
+						}
+						switch n.ID {
+						case "clock-label":
+							return clockText
+						case "search-label":
+							return "Search"
+						case "app-label":
+							return "Terminal"
+						}
+						return ""
+					},
+				}
+				lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {
+					return layout.Layout(&gdl.Doc{Name: d.Name, Root: n}, r, env)
+				}
+				split := splitAtNotch(lay(root, full), root, notch, full, lay)
+				clk := split.Find("clock")
+				if clk == nil {
+					t.Fatalf("%s %dx/%d%% %q: clock missing", name, tc.scale, tc.text, clockText)
+				}
+				if clk.Rect.Max.X > full.Max.X {
+					t.Errorf("%s %dx/%d%% %q: clock clipped right (%v > %d)", name, tc.scale, tc.text, clockText, clk.Rect, full.Max.X)
+				}
+				if name == "bar-macos" && clk.Rect.Min.X < notch.Max.X {
+					t.Errorf("%s %dx/%d%% %q: clock overlaps notch (%v < %d)", name, tc.scale, tc.text, clockText, clk.Rect, notch.Max.X)
+				}
+			}
+		}
+	}
+
+	// Non-notched display at large scale must also never clip the clock.
+	d, err := Doc("bar-macos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := gdl.Expand(d.Root, func(list *gdl.Node) []map[string]string {
+		switch list.ID {
+		case "tray":
+			var rows []map[string]string
+			for _, p := range pills {
+				rows = append(rows, map[string]string{"label": p, "id": p})
+			}
+			return rows
+		case "menus":
+			return []map[string]string{
+				{"id": "file", "label": "File"},
+				{"id": "edit", "label": "Edit"},
+				{"id": "view", "label": "View"},
+				{"id": "window", "label": "Window"},
+			}
+		}
+		return nil
+	})
+	narrow := image.Rect(0, 0, 1280, 84)
+	env := layout.Env{
+		Vars:    map[string]string{"font-size": "21px"}, // 14px * 150%
+		Scale:   3,
+		Measure: faces.Measure,
+		Text: func(n *gdl.Node) string {
+			if l := n.Item["label"]; l != "" {
+				return l
+			}
+			if n.ID == "clock-label" {
+				return "Mon Jan 2 15:04"
+			}
+			return "Search"
+		},
+	}
+	lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {
+		return layout.Layout(&gdl.Doc{Name: d.Name, Root: n}, r, env)
+	}
+	got := splitAtNotch(lay(root, narrow), root, image.Rectangle{}, narrow, lay)
+	clk := got.Find("clock")
+	if clk == nil {
+		t.Fatal("unnotched narrow bar: clock missing")
+	}
+	if clk.Rect.Min.X < narrow.Min.X || clk.Rect.Max.X > narrow.Max.X {
+		t.Errorf("unnotched narrow bar: clock out of bounds: %v not in %v", clk.Rect, narrow)
 	}
 }

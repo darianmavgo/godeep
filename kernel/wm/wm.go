@@ -40,7 +40,27 @@ import (
 const (
 	TitleH = 18 // title bar height
 	Border = 1
+
+	// BaseFontSize is the shared logical font size (in dp/sp at 1x scale and
+	// 100% text size) used across UI chrome (bar, menus, window titles), Gio
+	// apps, and terminals so all text scales together harmoniously.
+	BaseFontSize = 14.0
 )
+
+// ScaledFontSize returns the pixel font size for base logical pixels at
+// display scale and text size percentage (defaulting to BaseFontSize, 1, 100).
+func ScaledFontSize(base float64, scale, text int) float64 {
+	if base <= 0 {
+		base = BaseFontSize
+	}
+	if scale < 1 {
+		scale = 1
+	}
+	if text < 1 {
+		text = 100
+	}
+	return base * float64(scale) * float64(text) / 100
+}
 
 // Classic colors.
 var (
@@ -103,7 +123,7 @@ var Classic = Theme{Background: Background, Background2: Background, TitleFocus:
 // HiDPI screens (scale 2 on the Mac's 3456x2234).
 func Night(scale int) (Theme, error) {
 	scale = max(1, scale)
-	f, err := font.UI(float64(14 * scale))
+	f, err := font.UI(ScaledFontSize(BaseFontSize, scale, 100))
 	if err != nil {
 		return Theme{}, err
 	}

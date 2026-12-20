@@ -274,7 +274,7 @@ func lsOne(ctx context.Context, env Env, target string) error {
 			fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\tVolumes/\n")
 		}
 		for _, name := range env.FS.Names(ctx) {
-			if inVolumes || vfs.IsRootVolume(name) {
+			if inVolumes != vfs.IsRootVolume(name) {
 				fmt.Fprintf(w, "dr-xr-xr-x\t0\t-\t%s/\n", name)
 			}
 		}

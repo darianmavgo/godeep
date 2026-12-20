@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,6 +62,43 @@ type filmEncoder interface {
 	Open(ctx context.Context, in ave.Params) (*ave.Video, error)
 }
 
+// cameraEncodeParams returns the H.264 encoder parameters for a camera take:
+// High profile, key picture every half second, QP 28 (filmQuality=60), and
+// Thrifty enabled so 1080p30 targets ~7-8 Mbit/s instead of 30+ Mbit/s.
+func cameraEncodeParams(width, height int) ave.Params {
+	return ave.Params{
+		Width:   width &^ 63,
+		Height:  height,
+		FPSNum:  filmRate,
+		FPSDen:  1,
+		GOP:     filmRate / 2,
+		Quality: filmQuality,
+		Profile: ave.High,
+		Thrifty: true,
+	}
+}
+
+// preferredAudioOutput picks the playback output for a camera take, preferring
+// built-in speakers ("Speakers", routed to macaudio/headphones) over any
+// unconnected sink or HDMI output while honoring a connected USB headset.
+func preferredAudioOutput(current string, available []string) string {
+	if current == "" || current == "Speakers" || strings.Contains(strings.ToLower(current), "hdmi") {
+		return "Speakers"
+	}
+	if slices.Contains(available, current) {
+		return current
+	}
+	return "Speakers"
+}
+
+func ensureCameraAudioOutput(env Env) {
+	cur := session.snap().Output
+	want := preferredAudioOutput(cur, audioOutputs(env))
+	if cur != "" && want != cur {
+		session.setOutput(want)
+	}
+}
+
 func cameraCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	t := &take{env: env, run: p.Go}
 	file := ""
@@ -88,6 +126,7 @@ func cameraCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	}
 	fmt.Fprintf(env.out(), "%s: %s\n", file, t.said())
 	session.bind(p, env)
+	ensureCameraAudioOutput(env)
 	session.load([]string{file})
 	err = session.waitIdle(ctx)
 	if ctx.Err() != nil {
@@ -105,6 +144,7 @@ func (dk *desktop) openCamera(ctx context.Context) {
 		if err != nil || file == "" {
 			return err
 		}
+		ensureCameraAudioOutput(dk.env)
 		session.load([]string{file}) // the desktop's player shows it
 		return nil
 	}})
@@ -271,8 +311,7 @@ func (t *take) record(ctx context.Context) (*mp4.Writer, error) {
 			clean = denoise.New(fr.Width&^63, fr.Height)
 			clean.Run = func(n int, f func(int)) { gpu.ParallelStrips(n, func(_, i int) { f(i) }) }
 			var err error
-			if video, err = enc.Open(ctx, ave.Params{Width: fr.Width &^ 63, Height: fr.Height, FPSNum: filmRate, FPSDen: 1,
-				GOP: filmRate / 2, Quality: filmQuality, Profile: ave.High, Thrifty: true}); err != nil {
+			if video, err = enc.Open(ctx, cameraEncodeParams(fr.Width, fr.Height)); err != nil {
 				return fail(err)
 			}
 		case phase == takeRecords && pressed:

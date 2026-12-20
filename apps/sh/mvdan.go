@@ -391,7 +391,7 @@ func godeepReadDirHandler(env Env) interp.ReadDirHandlerFunc2 {
 				ents = append(ents, rootDirEntry{name: "Volumes"})
 			}
 			for _, n := range names {
-				if inVolumes || vfs.IsRootVolume(n) {
+				if inVolumes != vfs.IsRootVolume(n) {
 					ents = append(ents, rootDirEntry{name: n})
 				}
 			}

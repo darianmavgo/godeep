@@ -86,7 +86,7 @@ func (b *GPUDisplayBackend) Submit(ctx context.Context, frame Frame) error {
 		}
 		f.apply(dst, dstStride, src, p.Stride, d, b.size)
 	} else {
-		gpu.CopyRows(dst[d.Min.Y*dstStride+4*d.Min.X:], dstStride, src[d.Min.Y*p.Stride+4*d.Min.X:], p.Stride, 4*d.Dx(), d.Dy())
+		BlitRect(dst, dstStride, src, p.Stride, d)
 	}
 	err := b.surf.Present(ctx, d)
 	if err == nil {

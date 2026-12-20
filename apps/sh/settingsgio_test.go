@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/unit"
 
 	"godeep/drivers/broadcom/brcmfmac"
+	"godeep/kernel/wm"
 	"godeep/net/bluetooth"
 )
 
@@ -238,5 +240,66 @@ func TestKeyboardChange(t *testing.T) {
 	k.next()
 	if strings.Join(k.Layouts, " ") != "german french us" {
 		t.Errorf("next gives %v", k.Layouts)
+	}
+}
+
+func TestSettingsFrame1Populated(t *testing.T) {
+	// Without Window()/poll() or manual live seeding, newSettingsApp must
+	// synchronously populate fast local state before Frame 1.
+	a := newSettingsApp(Env{}, "clock", "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if a.s.now.IsZero() || a.s.now.Year() < 2020 {
+		t.Fatalf("Frame 1 wall time is empty/zero: %v", a.s.now)
+	}
+	if a.live.Load() == nil {
+		t.Fatal("a.live is nil before Frame 1")
+	}
+	if a.s.disp != defDisplays {
+		t.Errorf("Frame 1 displays = %+v, want %+v", a.s.disp, defDisplays)
+	}
+	if a.s.play.Volume != session.snap().Volume || a.s.play.Volume <= 0 {
+		t.Errorf("Frame 1 volume = %d, want %d (>0)", a.s.play.Volume, session.snap().Volume)
+	}
+	if a.s.keys.Delay != defKeyboard.Delay || a.s.ptr != defPointer || a.s.energy != defEnergy || a.s.mic != defMic {
+		t.Errorf("Frame 1 defaults missing: keys=%+v ptr=%+v energy=%+v mic=%+v", a.s.keys, a.s.ptr, a.s.energy, a.s.mic)
+	}
+	if a.th.TextSize != unit.Sp(wm.BaseFontSize) {
+		t.Errorf("Settings theme TextSize = %v, want %v", a.th.TextSize, unit.Sp(wm.BaseFontSize))
+	}
+	d := &appDriver{t: t, app: a, size: image.Pt(920, 640)}
+	for _, pane := range []string{"clock", "sound", "displays", "keyboard"} {
+		for i, p := range settingsPanes {
+			if p.id == pane {
+				a.pane = i
+			}
+		}
+		d.frame()
+		if a.s.now.IsZero() || a.s.disp.Text == 0 {
+			t.Errorf("pane %s cleared fast state on Frame 1: now=%v disp=%+v", pane, a.s.now, a.s.disp)
+		}
+	}
+
+	// Stored godeep.db prefs must also be populated synchronously on Frame 1.
+	ctx, env, _, _ := filesEnv(t)
+	if _, err := changePref(ctx, env, "displays", defDisplays, func(p *displaysPref) error {
+		p.Scale, p.Text = 2, 125
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := changePref(ctx, env, "mic", defMic, func(p *micPref) error {
+		p.Level = 150
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a2 := newSettingsApp(env, "displays", "")(gioTheme(deskTheme(t), nil, nil), func() {}).(*settingsApp)
+	if a2.s.disp.Scale != 2 || a2.s.disp.Text != 125 {
+		t.Errorf("Frame 1 stored displays = %+v, want Scale=2 Text=125", a2.s.disp)
+	}
+	if a2.s.mic.Level != 150 {
+		t.Errorf("Frame 1 stored mic = %+v, want Level=150", a2.s.mic)
+	}
+	if a2.s.now.IsZero() {
+		t.Error("Frame 1 wall time zero with DB env")
 	}
 }

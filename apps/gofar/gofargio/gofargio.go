@@ -34,6 +34,9 @@ import (
 	"godeep/apps/gofar"
 	house "godeep/kernel/style"
 	"godeep/pkg/panel"
+	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // Options are what the window needs from its host.
@@ -44,6 +47,13 @@ type Options struct {
 	// Images loads doc's inline images (gofar.LoadImages), calling put
 	// for each from its own goroutine.
 	Images func(ctx context.Context, doc *gofar.Document, put func(src string, img image.Image))
+	// ReadFile reads a local/VFS path (used for local .html files).
+	ReadFile func(ctx context.Context, path string) ([]byte, error)
+	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
+	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
+	Fetcher *fetch.Fetcher
+	// Store is the optional persistent godeep.db store for origin storage.
+	Store *settings.Store
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -105,8 +115,12 @@ type Tab struct {
 	bar                         widget.Editor
 	sideBtn, backBtn, fwdBtn    widget.Clickable
 	reloadBtn, prevBtn, nextBtn widget.Clickable
+	devBtn                      widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
+
+	web      webState
+	devtools devToolsState
 
 	doc    *gofar.Document
 	err    error
@@ -125,11 +139,13 @@ type Tab struct {
 }
 
 type loaded struct {
-	seq    int
-	target string
-	doc    *gofar.Document
-	err    error
-	took   time.Duration
+	seq     int
+	target  string
+	doc     *gofar.Document
+	webPage *content.Page
+	rawSize int
+	err     error
+	took    time.Duration
 }
 
 type loadedImage struct {
@@ -163,6 +179,7 @@ func newTab(win *Window, target string) *Tab {
 	w.pageList.Axis = layout.Vertical
 	w.sideList.Axis = layout.Vertical
 	w.gridList.Axis = layout.Vertical
+	w.devtools.init()
 	if target != "" {
 		w.navigate(target, true)
 	}
@@ -183,12 +200,22 @@ func pick(th *material.Theme) palette {
 	return p
 }
 
-// close stops the tab's loads.
-func (w *Tab) close() { w.stop() }
+// close stops the tab's loads and releases any live JS runtime.
+func (w *Tab) close() {
+	w.stop()
+	w.web.reset()
+}
+
+// WebPage returns the tab's active Blink/QuickJS page, or nil for non-HTML targets.
+func (w *Tab) WebPage() *content.Page { return w.web.page }
 
 // title is what the tab strip shows.
 func (w *Tab) title() string {
 	switch {
+	case w.web.page != nil && strings.TrimSpace(w.web.page.Title) != "":
+		return strings.TrimSpace(w.web.page.Title)
+	case w.web.page != nil && w.web.page.URL != "":
+		return w.web.page.URL
 	case w.doc != nil && w.doc.Grid != nil:
 		return w.doc.Grid.Banquet.Table + " · " + base(w.doc.Grid.Banquet.Dataset)
 	case w.doc != nil && strings.TrimSpace(w.doc.Title) != "":
@@ -227,17 +254,21 @@ func (w *Tab) navigate(target string, push bool) {
 	seq := w.seq
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(target)
+	vw, vh := w.web.viewW, w.web.viewH
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
-		doc, err := w.opt.Open(ctx, target)
-		l := loaded{seq: seq, target: target, doc: doc, err: err, took: time.Since(start)}
+		doc, page, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh)
+		l := loaded{seq: seq, target: finalTarget, doc: doc, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
+			if page != nil {
+				_ = page.Close()
+			}
 			return
 		}
 		w.poke()
-		if err != nil || doc.Kind != gofar.KindHTML || w.opt.Images == nil {
+		if err != nil || doc == nil || doc.Kind != gofar.KindHTML || w.opt.Images == nil {
 			return
 		}
 		w.opt.Images(ctx, doc, func(src string, img image.Image) {
@@ -289,9 +320,17 @@ func (w *Tab) receive() {
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
+		if l.webPage != nil {
+			_ = l.webPage.Close()
+		}
 		return
 	}
 	w.loading, w.took = false, l.took
+	w.web.reset()
+	w.web.page = l.webPage
+	w.web.rawBytes = l.rawSize
+	w.web.dirtyLayout = l.webPage != nil
+	w.web.dirtyPaint = l.webPage != nil
 	w.doc, w.err = l.doc, l.err
 	w.rows, w.colW = nil, nil
 	w.links = map[linkKey]*widget.Clickable{}
@@ -300,6 +339,17 @@ func (w *Tab) showPage(l loaded) {
 	w.pageList.Position = layout.Position{}
 	w.gridList.Position = layout.Position{}
 	w.hover = ""
+	if l.webPage != nil {
+		shown := l.target
+		if shown == "" {
+			shown = l.webPage.URL
+		}
+		if w.at >= 0 && w.at < len(w.history) {
+			w.history[w.at] = shown
+		}
+		w.bar.SetText(shown)
+		return
+	}
 	if l.doc == nil {
 		return
 	}
@@ -332,7 +382,12 @@ func (w *Tab) frame(gtx layout.Context) {
 					}
 					return w.navigator(gtx)
 				}),
-				layout.Flexed(1, w.content),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Flexed(1, w.content),
+						layout.Rigid(w.devToolsDrawer),
+					)
+				}),
 			)
 		}),
 		layout.Rigid(w.statusBar),
@@ -341,17 +396,29 @@ func (w *Tab) frame(gtx layout.Context) {
 
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
-	for {
-		ev, ok := gtx.Event(
-			key.Filter{Name: "L", Required: key.ModShortcut},
-			key.Filter{Name: "R", Required: key.ModShortcut},
-			key.Filter{Name: "[", Required: key.ModShortcut},
-			key.Filter{Name: "]", Required: key.ModShortcut},
-			key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
-			key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
-			key.Filter{Name: "\\", Required: key.ModShortcut},
-			key.Filter{Name: key.NameEscape},
+	filters := []event.Filter{
+		key.Filter{Name: "L", Required: key.ModShortcut},
+		key.Filter{Name: "R", Required: key.ModShortcut},
+		key.Filter{Name: "[", Required: key.ModShortcut},
+		key.Filter{Name: "]", Required: key.ModShortcut},
+		key.Filter{Name: "I", Required: key.ModShortcut | key.ModShift},
+		key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
+		key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
+		key.Filter{Name: "\\", Required: key.ModShortcut},
+		key.Filter{Name: key.NameEscape},
+	}
+	// Allow keyboard scrolling immediately when a web page is shown and no
+	// text field is focused.
+	if w.web.page != nil && w.web.focused == nil && !gtx.Focused(&w.bar) && !gtx.Focused(&w.devtools.input) {
+		filters = append(filters,
+			key.Filter{Name: key.NamePageUp},
+			key.Filter{Name: key.NamePageDown},
+			key.Filter{Name: key.NameUpArrow},
+			key.Filter{Name: key.NameDownArrow},
 		)
+	}
+	for {
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}
@@ -365,6 +432,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.bar.SetCaret(w.bar.Len(), 0)
 		case "R":
 			w.reload()
+		case "I":
+			w.devtools.open = !w.devtools.open
 		case "[", key.NameLeftArrow:
 			w.goBack(-1)
 		case "]", key.NameRightArrow:
@@ -372,6 +441,14 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "\\":
 			w.showSide = !w.showSide
 			w.win.showSide = w.showSide
+		case key.NamePageUp:
+			w.scrollWebBy(-max(120.0, w.web.viewH*0.85))
+		case key.NamePageDown:
+			w.scrollWebBy(max(120.0, w.web.viewH*0.85))
+		case key.NameUpArrow:
+			w.scrollWebBy(-56)
+		case key.NameDownArrow:
+			w.scrollWebBy(56)
 		case key.NameEscape:
 			if w.loading && w.cancel != nil {
 				w.cancel()
@@ -386,7 +463,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		if s, ok := ev.(widget.SubmitEvent); ok {
 			w.navigate(s.Text, true)
-			gtx.Execute(key.FocusCmd{Tag: nil})
+			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 		}
 	}
 }
@@ -404,6 +481,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 	}
 	if w.reloadBtn.Clicked(gtx) {
 		w.reload()
+	}
+	if w.devBtn.Clicked(gtx) {
+		w.devtools.open = !w.devtools.open
 	}
 	if g := w.grid(); g != nil {
 		b := g.Banquet
@@ -459,6 +539,8 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 			layout.Flexed(1, w.field),
 			layout.Rigid(gap(8)),
 			layout.Rigid(w.barMeta),
+			layout.Rigid(gap(4)),
+			layout.Rigid(w.toolButton(&w.devBtn, "{}", w.devtools.open)),
 		)
 	})
 }
@@ -550,6 +632,8 @@ func (w *Tab) barMeta(gtx layout.Context) layout.Dimensions {
 	switch {
 	case w.loading:
 		s = "loading…"
+	case w.web.page != nil:
+		s = fmt.Sprintf("html  %s", bytesize(w.web.rawBytes))
 	case w.doc == nil:
 		return layout.Dimensions{}
 	case w.doc.Grid != nil:
@@ -601,6 +685,18 @@ func (w *Tab) sideItems() []sideItem {
 	add := func(it sideItem) { items = append(items, it) }
 	d := w.doc
 	switch {
+	case w.web.page != nil:
+		heads, links := w.webSideItems()
+		for _, part := range []struct {
+			name  string
+			items []sideItem
+		}{{"OUTLINE", heads}, {"LINKS", links}} {
+			if len(part.items) == 0 {
+				continue
+			}
+			add(sideItem{section: part.name, count: fmt.Sprint(len(part.items))})
+			items = append(items, part.items...)
+		}
 	case d == nil:
 	case d.Grid != nil:
 		g := d.Grid
@@ -795,8 +891,10 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	switch {
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
-	case w.doc == nil && w.loading:
+	case w.web.page == nil && w.doc == nil && w.loading:
 		w.message(gtx, "Loading…", w.bar.Text())
+	case w.web.page != nil:
+		w.webView(gtx)
 	case w.doc == nil:
 		w.message(gtx, "GoFar", "Type a URL, a path or a Banquet URL in the bar (⌘L).")
 	case w.doc.Grid != nil:

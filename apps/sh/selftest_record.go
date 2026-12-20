@@ -70,7 +70,11 @@ func (t *deskTest) record() (err error) {
 		return err
 	}
 
-	// Back on the screen and the speakers.
+	// Back on the screen and the built-in speakers (macaudio, never HDMI or a disconnected sink).
+	if prevOut := session.snap().Output; prevOut != "" && prevOut != "Speakers" {
+		session.setOutput("Speakers")
+		defer session.setOutput(prevOut)
+	}
 	session.load([]string{file})
 	defer session.apply("stop")
 	pctx, cancel := context.WithTimeout(t.ctx, 20*time.Second)

@@ -123,7 +123,7 @@ func (c completer) paths(ctx context.Context, word string) []string {
 			out = append(out, dir+"Volumes/")
 		}
 		for _, n := range env.FS.Names(ctx) {
-			if (inVolumes || vfs.IsRootVolume(n)) && strings.HasPrefix(n, base) {
+			if (inVolumes != vfs.IsRootVolume(n)) && strings.HasPrefix(n, base) {
 				out = append(out, dir+n+"/")
 			}
 		}

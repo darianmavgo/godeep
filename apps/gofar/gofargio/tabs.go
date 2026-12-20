@@ -17,6 +17,8 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/gofar"
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // Tab strip sizes.
@@ -37,6 +39,7 @@ type Window struct {
 	opt      Options
 	pal      palette
 	wake     chan struct{}
+	fetcher  *fetch.Fetcher
 	tabs     []*Tab
 	cur      int
 	opened   int // tabs opened from the shown one since it was shown
@@ -49,13 +52,30 @@ type Window struct {
 
 // New makes the window with one tab and starts loading target in it.
 func New(th *material.Theme, opt Options, target string) *Window {
+	if opt.Go == nil {
+		opt.Go = func(_ string, fn func()) { go fn() }
+	}
+	f := opt.Fetcher
+	if f == nil {
+		f = fetch.New()
+	}
 	w := &Window{
-		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), showSide: true,
+		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: true,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 	}
 	w.tabs = []*Tab{newTab(w, target)}
 	return w
 }
+
+func (w *Window) ensureFetcher() *fetch.Fetcher {
+	if w.fetcher == nil {
+		w.fetcher = fetch.New()
+	}
+	return w.fetcher
+}
+
+// Page is the shown tab's active Blink/QuickJS page, nil for non-HTML targets.
+func (w *Window) Page() *content.Page { return w.tab().web.page }
 
 // Wake is sent to when a load in any tab finishes: the host redraws then.
 func (w *Window) Wake() <-chan struct{} { return w.wake }
@@ -175,8 +195,9 @@ func (w *Window) keys(gtx layout.Context) {
 		}
 		switch e.Name {
 		case "T":
-			w.openTab("", true)
+			w.openTab(HomeURL, true)
 			gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
+			w.tab().bar.SetCaret(w.tab().bar.Len(), 0)
 		case "W":
 			w.closeTab(w.cur)
 		case key.NameTab:
@@ -196,8 +217,9 @@ func (w *Window) keys(gtx layout.Context) {
 
 func (w *Window) clicks(gtx layout.Context) {
 	if w.newBtn.Clicked(gtx) {
-		w.openTab("", true)
+		w.openTab(HomeURL, true)
 		gtx.Execute(key.FocusCmd{Tag: &w.tab().bar})
+		w.tab().bar.SetCaret(w.tab().bar.Len(), 0)
 	}
 	for i := len(w.tabs) - 1; i >= 0; i-- {
 		t := w.tabs[i]

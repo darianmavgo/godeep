@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,7 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 		every := logFind
 		t := time.NewTicker(every)
 		defer t.Stop()
+		discovered := map[string]bool{}
 		for {
 			hadData := false
 			if v, err := s.fs.Open(ctx, s.label); err == nil && v.Type() != "memfs" {
@@ -83,6 +85,7 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 				mountDocumentsAndSeed(ctx, s.fs, s.label, s.log)
 			}
 			mountLabeled(ctx, s.mgr, s.fs, "BOOTGODEEP1", s.log)
+			discoverFriendlyVolumes(ctx, s.mgr, s.fs, s.log, discovered)
 			if s.save(ctx) == nil && every != LogEvery {
 				every = LogEvery
 				t.Reset(every)
@@ -96,9 +99,9 @@ func startLogd(ctx context.Context, tab *proc.Table, s *logSaver) {
 	}})
 }
 
-// mountLabeled finds a FAT32 partition with the given volume label (writable or
-// read-only) and mounts it into fs under label if a real disk volume isn't
-// already mounted there.
+// mountLabeled finds a partition with the given volume label or friendly name
+// (writable or read-only) and mounts it into fs under label if a real disk
+// volume isn't already mounted there.
 func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label string, log *klog.Log) bool {
 	if label == "" || mgr == nil || fs == nil {
 		return false
@@ -112,7 +115,13 @@ func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label strin
 			continue
 		}
 		for _, p := range parts {
-			if block.FAT32Label(ctx, p) == label {
+			matched := block.FAT32Label(ctx, p) == label
+			if !matched {
+				if fsType, fsLabel, err := vfs.Identify(ctx, p); err == nil {
+					matched = vfs.FriendlyName(p, fsType, fsLabel) == label
+				}
+			}
+			if matched {
 				volName := fmt.Sprintf("%sp%d", name, p.Index)
 				v, err := fs.Open(ctx, volName)
 				if err != nil {
@@ -127,6 +136,49 @@ func mountLabeled(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, label strin
 		}
 	}
 	return false
+}
+
+// discoverFriendlyVolumes logs newly discovered readable block partitions using
+// their collision-free vfs.FriendlyName and warms fs's friendly-name alias table.
+func discoverFriendlyVolumes(ctx context.Context, mgr *dev.Manager, fs *vfs.NS, log *klog.Log, seen map[string]bool) {
+	if mgr == nil || fs == nil {
+		return
+	}
+	disks := vfs.Disks(mgr)
+	names := make([]string, 0, len(disks))
+	for name := range disks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	added := false
+	used := map[string]bool{}
+	for _, name := range names {
+		d := disks[name]
+		parts, _, err := block.Partitions(ctx, d)
+		if err != nil {
+			continue
+		}
+		for _, p := range parts {
+			raw := fmt.Sprintf("%sp%d", name, p.Index)
+			if seen[raw] {
+				continue
+			}
+			seen[raw] = true
+			fsType, fsLabel, err := vfs.Identify(ctx, p)
+			if err != nil {
+				continue
+			}
+			friendly := vfs.UniqueFriendlyName(vfs.FriendlyName(p, fsType, fsLabel), raw, used)
+			used[friendly] = true
+			added = true
+			if log != nil {
+				log.Printf("vfs: discovered %s (%s) as %s", raw, fsType, vfs.MountPoint(friendly))
+			}
+		}
+	}
+	if added {
+		_ = fs.Names(ctx)
+	}
 }
 
 // mountDocumentsAndSeed exposes <dataLabel>:/Documents as the top-level

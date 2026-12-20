@@ -140,10 +140,19 @@ func TestPageWindow(t *testing.T) {
 	if w.err != nil {
 		t.Fatal(w.err)
 	}
-	if len(w.rows) < 10 || len(w.images) != 1 {
-		t.Errorf("%d rows, %d images", len(w.rows), len(w.images))
+	if w.web.page == nil {
+		t.Fatalf("expected HTML page to load through pkg/web/content")
+	}
+	if len(w.web.page.Replaced) != 1 {
+		t.Errorf("got %d decoded replaced images, want 1", len(w.web.page.Replaced))
+	}
+	if w.title() != "Test page" {
+		t.Errorf("title = %q, want %q", w.title(), "Test page")
 	}
 	shot(t, w.win, "page", image.Pt(1100, 760))
+	if w.web.box == nil || !w.web.cacheValid {
+		t.Errorf("expected cached web viewport render (box=%v cacheValid=%v)", w.web.box != nil, w.web.cacheValid)
+	}
 }
 
 func TestGridWindow(t *testing.T) {

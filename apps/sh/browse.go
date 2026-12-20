@@ -22,6 +22,8 @@ import (
 	"godeep/kernel/input"
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
+	webcookies "godeep/pkg/web/cookies"
+	webfetch "godeep/pkg/web/fetch"
 )
 
 func init() {
@@ -40,7 +42,7 @@ func init() {
 }
 
 // gofarHome is what a GoFar window opens without a target.
-const gofarHome = "darianhickman.com"
+const gofarHome = gofargio.HomeURL
 
 type docLine struct {
 	text    string
@@ -196,8 +198,25 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 // openGoFarWindow opens GoFar on target in a Gio window of the desktop
 // (open is Env.OpenGio). The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
-func openGoFarWindow(_ context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+func openGoFarWindow(ctx context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
 	read, fetch := gofarIO(env)
+	st, _ := godeepDB(ctx, env)
+	jar := webcookies.NewCookieJar()
+	reqClient := gofar.NewReqClient(gofar.RequestOptions{
+		Impersonate: "chrome",
+		Timeout:     30 * time.Second,
+		Dial:        gofarDial(env),
+		Now:         wallNow(env),
+	})
+	reqClient.SetCookieJar(jar)
+	webFetcher := &webfetch.Fetcher{
+		Client:      reqClient,
+		Cookies:     jar,
+		Impersonate: "chrome",
+		UserAgent:   webfetch.ResolveUserAgent("chrome"),
+		Dial:        gofarDial(env),
+		Now:         wallNow(env),
+	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
 		return gofargio.New(th, gofargio.Options{
 			Open: func(ctx context.Context, t string) (*gofar.Document, error) {
@@ -208,8 +227,11 @@ func openGoFarWindow(_ context.Context, env Env, target string, open func(contex
 			Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
 				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
 			},
-			Go:    proc.Kthread,
-			Close: close,
+			ReadFile: read,
+			Fetcher:  webFetcher,
+			Store:    st,
+			Go:       proc.Kthread,
+			Close:    close,
 		}, target)
 	})
 }

@@ -237,6 +237,12 @@ type deskLook struct {
 }
 
 func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
+	if scale < 1 {
+		scale = 1
+	}
+	if text < 1 {
+		text = 100
+	}
 	sheet, as := l.sheet, l.assets
 	theme, _, err := wm.FromSheet(sheet, scale)
 	if err != nil {
@@ -248,29 +254,28 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 		theme.CloseButton, theme.ButtonsLeft = m.Buttons != "none", m.Buttons == "left"
 	}
 	theme.WallpaperImage = as.pic
-	// One face everywhere: the bar, the menus and the terminals are in the
-	// style's font, or in godeep's own.
+	// One face (JetBrains Mono Nerd Font, or the style's own) and one unified
+	// base size everywhere: bar, menus, window titles, Gio apps, and terminals
+	// all scale together by scale and text%.
 	theme.BarFont, theme.BarFontBold = as.mono, as.bold
 	if len(as.mono) == 0 {
 		theme.BarFont, theme.BarFontBold = font.DefaultTTF()
-	} else {
-		if f, err := terminalFont(as, theme.Font.Size); err == nil {
-			theme.Font = f
-		}
-		if f, err := terminalFont(as, theme.Big.Size); err == nil {
-			theme.Big = f
-		}
 	}
-	size, pad := 15.0, 10.0
-	if v, ok := sheet.Length("terminal", "font-size"); ok && v >= 4 {
-		size = v
-	}
-	if v, ok := sheet.Length("terminal", "padding"); ok {
-		pad = v
-	}
-	mono, err := terminalFont(as, size*float64(scale*text)/100)
+	fontPx := wm.ScaledFontSize(wm.BaseFontSize, scale, text)
+	mono, err := terminalFont(as, fontPx)
 	if err != nil {
 		return nil, err
+	}
+	theme.Font = mono
+	if big, err := terminalFont(as, fontPx*wm.BigSize); err == nil {
+		theme.Big = big
+	}
+	if theme.TitleH > 0 {
+		theme.TitleH = max(theme.TitleH, mono.Height+4*scale)
+	}
+	pad := 10.0
+	if v, ok := sheet.Length("terminal", "padding"); ok {
+		pad = v
 	}
 	st := &deskStyle{scale: scale, text: text, gen: l.gen, ttf: as.mono, ttfBold: as.bold, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
 		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}
@@ -1200,8 +1205,9 @@ var menuApps = []deskApp{
 	{"Files", "Folders, volumes and the trash (files)", func(ctx context.Context, dk *desktop) { dk.openFiles(ctx, "/Volumes/GODEEPDATA") }},
 	{"Screenshots", "The pictures taken (screenshot)", func(ctx context.Context, dk *desktop) { dk.openShots(ctx, "") }},
 	{"Doc", "The latest document, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
-	{"Edit", "Small editor on a scratch file in RAM (edit)", inTerminal("edit /ram/scratch.txt")},
+	{"Edit", "Code and notes editor (edit)", func(ctx context.Context, dk *desktop) { dk.openEdit(ctx, "/ram/scratch.txt") }},
 	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
+	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
 	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},
 	{"Focus", "Site blocker: its lists and timer (focus)", inTerminal("focus status")},
@@ -1238,6 +1244,20 @@ func (dk *desktop) openGoFar(ctx context.Context, target string) {
 	})
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "GoFar", []string{"", "  " + err.Error()})
+	}
+}
+
+// openEdit opens the Gio code/notes editor on target.
+func (dk *desktop) openEdit(_ context.Context, target string) {
+	if err := dk.openGioApp("Edit", newEditGioApp(dk.env, target)); err != nil {
+		_ = dk.m.SetOverlay(context.Background(), "Edit", []string{"", "  " + err.Error()})
+	}
+}
+
+// openAgy opens the OS-native Agy AI sidecar window.
+func (dk *desktop) openAgy(_ context.Context) {
+	if err := dk.openGioSized("Agy", image.Pt(780, 620), newAgyPanelApp(dk.env)); err != nil {
+		_ = dk.m.SetOverlay(context.Background(), "Agy", []string{"", "  " + err.Error()})
 	}
 }
 

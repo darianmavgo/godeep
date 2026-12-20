@@ -83,6 +83,16 @@ const (
 	fPad   = style.PageInset // the card from the window's edges
 )
 
+type sideItem struct {
+	path   string // "", inTrash, "/Documents", "/Volumes/...", etc.
+	label  string // display name or section title ("Favorites", "Locations")
+	header bool   // non-clickable section header
+	badge  string // "", "RO", or "RW"
+	trash  bool
+	dir    bool
+	disk   bool
+}
+
 type fileRow struct {
 	name string
 	dir  bool
@@ -118,7 +128,7 @@ type filesApp struct {
 	sort  int // 0 name, 1 size, 2 changed
 	rev   bool
 
-	side     []string // places, as paths
+	side     []sideItem // sidebar sections and places
 	list     widget.List
 	backB    widget.Clickable
 	upB      widget.Clickable
@@ -252,12 +262,63 @@ func (a *filesApp) reload() {
 	}
 	a.rows = rows
 	a.order()
-	a.side = a.side[:0]
-	for _, v := range userVolumes(a.ctx, a.env) {
-		a.side = append(a.side, vfs.MountPoint(v))
-	}
-	a.side = append(a.side, inTrash)
+	a.side = buildSidebar(a.ctx, a.env)
 	a.cur = min(a.cur, max(0, len(rows)-1))
+}
+
+func isFavoriteVolume(name string) bool {
+	return name == "Documents" || name == "GODEEPDATA" || vfs.IsRootVolume(name)
+}
+
+func buildSidebar(ctx context.Context, env Env) []sideItem {
+	vols := userVolumes(ctx, env)
+	var favDocs, favData []sideItem
+	var favOther, locs []sideItem
+	for _, v := range vols {
+		mp := vfs.MountPoint(v)
+		if isFavoriteVolume(v) {
+			it := sideItem{path: mp, label: v, dir: v == "Documents", disk: v != "Documents"}
+			switch v {
+			case "Documents":
+				favDocs = append(favDocs, it)
+			case "GODEEPDATA":
+				favData = append(favData, it)
+			default:
+				favOther = append(favOther, it)
+			}
+			continue
+		}
+		badge := "RO"
+		if env.FS != nil {
+			if vol, err := env.FS.Open(ctx, v); err == nil && vfs.IsWritable(vol) {
+				badge = "RW"
+			}
+		}
+		locs = append(locs, sideItem{
+			path:  mp,
+			label: v,
+			badge: badge,
+			disk:  true,
+		})
+	}
+	slices.SortFunc(favOther, func(a, b sideItem) int {
+		return strings.Compare(strings.ToLower(a.label), strings.ToLower(b.label))
+	})
+	slices.SortFunc(locs, func(a, b sideItem) int {
+		return strings.Compare(strings.ToLower(a.label), strings.ToLower(b.label))
+	})
+
+	side := make([]sideItem, 0, len(vols)+3)
+	side = append(side, sideItem{label: "Favorites", header: true})
+	side = append(side, favDocs...)
+	side = append(side, favData...)
+	side = append(side, favOther...)
+	side = append(side, sideItem{path: inTrash, label: "Trash", trash: true})
+	if len(locs) > 0 {
+		side = append(side, sideItem{label: "Locations", header: true})
+		side = append(side, locs...)
+	}
+	return side
 }
 
 func (a *filesApp) read() ([]fileRow, error) {
@@ -523,10 +584,14 @@ func (a *filesApp) rowIn(y int) int {
 func (a *filesApp) sideAt(p image.Point) (string, bool) {
 	s := a.scale()
 	i := (p.Y - 10*s) / (fRowH * s)
-	if p.X >= fSideW*s || p.Y < 10*s || i >= len(a.side) {
+	if p.X >= fSideW*s || p.Y < 10*s || i < 0 || i >= len(a.side) {
 		return "", false
 	}
-	return a.side[i], true
+	it := a.side[i]
+	if it.header || it.path == "" {
+		return "", false
+	}
+	return it.path, true
 }
 
 func (a *filesApp) scale() int {
@@ -908,25 +973,55 @@ func (a *filesApp) sidebar(gtx layout.Context) layout.Dimensions {
 	paint.Fill(gtx.Ops, panel.Look(a.th).Side)
 	var kids []layout.FlexChild
 	kids = append(kids, layout.Rigid(layout.Spacer{Height: 10}.Layout))
-	for _, p := range a.side {
+	for _, item := range a.side {
+		it := item
 		kids = append(kids, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			in := a.at == p || strings.HasPrefix(a.at, p+"/")
+			if it.header {
+				return fixed(gtx, fRowH, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 14, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Min = image.Point{}
+						return panel.Line(a.th, 11, strings.ToUpper(it.label), panel.Muted(a.th))(gtx)
+					})
+				})
+			}
+			in := a.at == it.path || strings.HasPrefix(a.at, it.path+"/")
 			if in {
 				a.mark(gtx, fRowH)
 			}
 			return fixed(gtx, fRowH, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 14, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Min = image.Point{}
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(a.icon(p == inTrash, false, true)),
+					rowKids := []layout.FlexChild{
+						layout.Rigid(a.icon(it.trash, it.dir, it.disk)),
 						layout.Rigid(layout.Spacer{Width: 10}.Layout),
-						layout.Flexed(1, panel.Line(a.th, 14, placeName(p), a.th.Fg)))
+						layout.Flexed(1, panel.Line(a.th, 14, it.label, a.th.Fg)),
+					}
+					if it.badge != "" {
+						rowKids = append(rowKids,
+							layout.Rigid(layout.Spacer{Width: 6}.Layout),
+							layout.Rigid(a.modeBadge(it.badge)),
+						)
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, rowKids...)
 				})
 			})
 		}))
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx, kids...)
 	return layout.Dimensions{Size: sz}
+}
+
+// modeBadge draws a compact RO/RW pill for disk volumes in the sidebar.
+func (a *filesApp) modeBadge(mode string) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		c := panel.Muted(a.th)
+		if mode == "RW" {
+			c = a.th.ContrastBg
+		}
+		return widget.Border{Color: c, CornerRadius: 4, Width: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 4, Right: 4, Top: 1, Bottom: 1}.Layout(gtx, panel.Line(a.th, 10, mode, c))
+		})
+	}
 }
 
 // icon draws a small folder, file, disk or trash can from rectangles.

@@ -2,6 +2,7 @@ package sh
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -321,6 +322,319 @@ func (p *calcParser) atom() float64 {
 	return v
 }
 
+// --- omni-search actions, bookmarks/history, and quick SQL ------------
+
+type omniAction struct {
+	kind     string
+	title    string
+	detail   string
+	keywords string
+	run      func(ctx context.Context, dk *desktop)
+}
+
+var omniActions = []omniAction{
+	{
+		kind: "Action", title: "Toggle Night Color", detail: "Turn warm night color on or off",
+		keywords: "night night color night shift warm warmth blue light",
+		run: func(ctx context.Context, dk *desktop) {
+			_, _ = changePref(ctx, dk.env, "night", defNight, func(n *nightPref) error {
+				if n.Mode == "on" {
+					n.Mode = "off"
+				} else {
+					n.Mode = "on"
+				}
+				return nil
+			})
+			if dk.house != nil {
+				dk.house.now()
+			}
+		},
+	},
+	{
+		kind: "Action", title: "Mode: Omarchy", detail: "Switch desktop to Omarchy tiling mode",
+		keywords: "mode omarchy tiling desktop switch",
+		run:      func(ctx context.Context, dk *desktop) { dk.switchMode(ctx, "omarchy") },
+	},
+	{
+		kind: "Action", title: "Mode: macOS", detail: "Switch desktop to macOS floating mode",
+		keywords: "mode macos mac floating desktop switch",
+		run:      func(ctx context.Context, dk *desktop) { dk.switchMode(ctx, "macos") },
+	},
+	{
+		kind: "Action", title: "Sleep Now", detail: "Put screen to light sleep immediately",
+		keywords: "sleep dark screen off suspend lock power",
+		run:      func(_ context.Context, dk *desktop) { dk.sleepNow() },
+	},
+	{
+		kind: "App", title: "agy AI Sidecar", detail: "Open OS-native AI chat sidecar panel",
+		keywords: "agy ai assistant chat claude grok gemini antigravity sidecar",
+		run: func(_ context.Context, dk *desktop) {
+			_ = dk.openGioSized(agyPanelTitle, image.Pt(560, 680), newAgyPanelApp(dk.env))
+		},
+	},
+	{
+		kind: "App", title: "Code Editor", detail: "Open Gio code and notes editor",
+		keywords: "edit editor code notes markdown go json sql",
+		run: func(_ context.Context, dk *desktop) {
+			_ = dk.openGioApp("Editor", newEditGioApp(dk.env, ""))
+		},
+	},
+	{
+		kind: "Setting", title: "Wi-Fi Settings", detail: "Join networks and toggle Wi-Fi",
+		keywords: "wi-fi wifi wireless internet network settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("wi-fi", "") },
+	},
+	{
+		kind: "Setting", title: "Bluetooth Settings", detail: "Pair mice, keyboards, and audio devices",
+		keywords: "bluetooth bt pair mouse keyboard headphones settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("bluetooth", "") },
+	},
+	{
+		kind: "Setting", title: "Network Settings", detail: "IP address, router, and DNS settings",
+		keywords: "network ip dns dhcp ethernet settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("network", "") },
+	},
+	{
+		kind: "Setting", title: "Desktop Settings", detail: "Mode (Omarchy / macOS) and theme",
+		keywords: "desktop mode theme style appearance omarchy macos settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("desktop", "") },
+	},
+	{
+		kind: "Setting", title: "Displays Settings", detail: "Brightness, scale, text size, HDMI monitor",
+		keywords: "displays display screen monitor brightness resolution scale hdmi settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("displays", "") },
+	},
+	{
+		kind: "Setting", title: "Sound Settings", detail: "Volume, speakers, microphone, audio output",
+		keywords: "sound audio volume speakers mic microphone output settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("sound", "") },
+	},
+	{
+		kind: "Setting", title: "Battery Settings", detail: "80% charge limit, power modes, sleep timer",
+		keywords: "battery power energy charge limit 80% sleep lid cpufreq settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("battery", "") },
+	},
+	{
+		kind: "Setting", title: "Keyboard Settings", detail: "Layouts, Caps Lock, key repeat rate",
+		keywords: "keyboard keys layout caps lock repeat settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("keyboard", "") },
+	},
+	{
+		kind: "Setting", title: "Trackpad & Mouse Settings", detail: "Pointer speed, natural scroll, tap to click",
+		keywords: "trackpad mouse pointer scroll tap click settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("trackpad", "") },
+	},
+	{
+		kind: "Setting", title: "Date & Time Settings", detail: "Time zone and clock format",
+		keywords: "clock date time timezone zone calendar settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("clock", "") },
+	},
+	{
+		kind: "Setting", title: "Accessibility Settings", detail: "Night color, screen magnifier, narrator",
+		keywords: "accessibility night warmth zoom magnifier narrator voice settings",
+		run:      func(_ context.Context, dk *desktop) { dk.openSettings("accessibility", "") },
+	},
+}
+
+// matchOmniActions returns settings panes and quick actions where every
+// whitespace-separated word in q is a prefix of at least one token in the
+// action's title, detail, or keywords (avoiding spurious mid-word matches like
+// "play" matching "displays"). Prefix matches on the title or leading keyword
+// are ranked first.
+func matchOmniActions(q string) []omniAction {
+	words := strings.Fields(strings.ToLower(q))
+	if len(words) == 0 {
+		return nil
+	}
+	var first, rest []omniAction
+	for _, act := range omniActions {
+		tokens := omniTokens(act.title + " " + act.detail + " " + act.keywords)
+		all := true
+		for _, w := range words {
+			matched := false
+			for _, tok := range tokens {
+				if strings.HasPrefix(tok, w) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				all = false
+				break
+			}
+		}
+		if !all {
+			continue
+		}
+		if strings.HasPrefix(strings.ToLower(act.title), words[0]) || strings.HasPrefix(strings.ToLower(act.keywords), words[0]) {
+			first = append(first, act)
+		} else {
+			rest = append(rest, act)
+		}
+	}
+	return append(first, rest...)
+}
+
+func omniTokens(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '%')
+	})
+}
+
+type webSearchHit struct {
+	Kind  string // "Bookmark" or "History"
+	Title string
+	URL   string
+}
+
+func sqlEscapeLike(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`, `'`, `''`)
+	return r.Replace(strings.ToLower(s))
+}
+
+// searchWebHits queries GoFar bookmarks and history in godeep.db (tables
+// web_bookmarks and optional web_history, plus browser/gofar settings entries).
+func searchWebHits(ctx context.Context, st *settings.Store, q string, limit int) []webSearchHit {
+	if st == nil || limit <= 0 {
+		return nil
+	}
+	words := strings.Fields(strings.ToLower(q))
+	if len(words) == 0 {
+		return nil
+	}
+	var out []webSearchHit
+	seen := make(map[string]bool)
+	add := func(kind, title, rawURL string) {
+		rawURL = strings.TrimSpace(rawURL)
+		if rawURL == "" || seen[rawURL] || len(out) >= limit {
+			return
+		}
+		title = strings.TrimSpace(title)
+		if title == "" {
+			title = rawURL
+		}
+		seen[rawURL] = true
+		out = append(out, webSearchHit{Kind: kind, Title: title, URL: rawURL})
+	}
+
+	buildWhere := func() string {
+		var parts []string
+		for _, w := range words {
+			esc := sqlEscapeLike(w)
+			parts = append(parts, fmt.Sprintf("(lower(title) LIKE '%%%s%%' ESCAPE '\\' OR lower(url) LIKE '%%%s%%' ESCAPE '\\')", esc, esc))
+		}
+		return strings.Join(parts, " AND ")
+	}
+	where := buildWhere()
+
+	// 1. web_bookmarks table (always present in godeep.db webSchema).
+	bmSQL := fmt.Sprintf("SELECT title, url FROM web_bookmarks WHERE %s ORDER BY created DESC LIMIT %d", where, limit)
+	if res, err := st.Query(ctx, bmSQL, false); err == nil {
+		for _, row := range res.Rows {
+			if len(row) >= 2 {
+				add("Bookmark", row[0], row[1])
+			}
+		}
+	}
+
+	// 2. web_history table (optional; queried if present in godeep.db).
+	if len(out) < limit {
+		histSQL := fmt.Sprintf("SELECT title, url FROM web_history WHERE %s LIMIT %d", where, limit-len(out))
+		if res, err := st.Query(ctx, histSQL, false); err == nil {
+			for _, row := range res.Rows {
+				if len(row) >= 2 {
+					add("History", row[0], row[1])
+				}
+			}
+		}
+	}
+
+	// 3. Fallback: check settings namespaces ("gofar", "browser") for stored bookmark/history entries.
+	if len(out) < limit {
+		for _, ns := range []string{"gofar", "browser"} {
+			items, err := st.List(ctx, ns)
+			if err != nil {
+				continue
+			}
+			for _, it := range items {
+				if len(out) >= limit {
+					break
+				}
+				var obj struct {
+					Title string `json:"title"`
+					URL   string `json:"url"`
+				}
+				title, u := it.Key, ""
+				if json.Unmarshal(it.Value, &obj) == nil && obj.URL != "" {
+					u = obj.URL
+					if obj.Title != "" {
+						title = obj.Title
+					}
+				} else {
+					var raw string
+					if json.Unmarshal(it.Value, &raw) == nil && (strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://")) {
+						u = raw
+					}
+				}
+				if u == "" {
+					continue
+				}
+				hay := strings.ToLower(title + " " + u)
+				ok := true
+				for _, w := range words {
+					if !strings.Contains(hay, w) {
+						ok = false
+						break
+					}
+				}
+				if ok {
+					kind := "Bookmark"
+					if strings.Contains(strings.ToLower(it.Key), "history") {
+						kind = "History"
+					}
+					add(kind, title, u)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// evalSearchSQL evaluates a read-only quick SQL query entered in Omni-Search
+// starting with "=select " or "= select ".
+func evalSearchSQL(ctx context.Context, st *settings.Store, q string) (title, detail string, ok bool) {
+	q = strings.TrimSpace(q)
+	if !strings.HasPrefix(q, "=") {
+		return "", "", false
+	}
+	body := strings.TrimSpace(q[1:])
+	low := strings.ToLower(body)
+	if !strings.HasPrefix(low, "select ") && !strings.HasPrefix(low, "select\t") {
+		return "", "", false
+	}
+	// Restrict to a single read-only SELECT statement.
+	trimmed := strings.TrimRight(body, "; \t\r\n")
+	if strings.Contains(trimmed, ";") {
+		return "SQL error", "only a single read-only SELECT statement is allowed", true
+	}
+	if st == nil {
+		return "SQL error", "godeep.db unavailable", true
+	}
+	res, err := st.Query(ctx, trimmed, false)
+	if err != nil {
+		return "SQL error", err.Error(), true
+	}
+	cols := strings.Join(res.Columns, ", ")
+	if len(res.Rows) == 0 {
+		return "(0 rows)", cols, true
+	}
+	first := strings.Join(res.Rows[0], " | ")
+	if len(res.Rows) == 1 {
+		return first, fmt.Sprintf("1 row (%s) · Return copies", cols), true
+	}
+	return first, fmt.Sprintf("%d rows (%s) · Return copies", len(res.Rows), cols), true
+}
+
 // --- the window -------------------------------------------------------
 
 type searchHit struct {
@@ -368,19 +682,36 @@ func (a *searchApp) find(q string) {
 	if q == "" {
 		return
 	}
+	st, dbErr := godeepDB(a.ctx, a.dk.env)
+	if title, detail, ok := evalSearchSQL(a.ctx, st, q); ok {
+		val := title
+		a.hits = append(a.hits, searchHit{"SQL", title, detail, func() {
+			if val != "" && val != "SQL error" && val != "(0 rows)" {
+				_ = copyClipboard(a.ctx, a.dk.env, "", []byte(val))
+			}
+		}})
+		return
+	}
 	if v, ok := calc(q); ok {
 		s := strconv.FormatFloat(v, 'g', 12, 64)
 		a.hits = append(a.hits, searchHit{"=", s, "Return copies it", func() {
 			_ = copyClipboard(a.ctx, a.dk.env, "", []byte(s))
 		}})
 	}
+	for _, act := range matchOmniActions(q) {
+		act := act
+		a.hits = append(a.hits, searchHit{act.kind, act.title, act.detail, func() { act.run(a.ctx, a.dk) }})
+	}
 	for _, i := range matchApps(q) {
 		app := menuApps[i]
 		a.hits = append(a.hits, searchHit{"App", app.name, app.label, func() { app.open(a.ctx, a.dk) }})
 	}
-	st, err := godeepDB(a.ctx, a.dk.env)
-	if err != nil {
+	if dbErr != nil || st == nil {
 		return
+	}
+	for _, wh := range searchWebHits(a.ctx, st, q, 12) {
+		wh := wh
+		a.hits = append(a.hits, searchHit{wh.Kind, wh.Title, wh.URL, func() { a.dk.openGoFar(a.ctx, wh.URL) }})
 	}
 	found, err := findFiles(a.ctx, a.dk.env, st, q, 40)
 	if err != nil {
@@ -478,7 +809,7 @@ func (a *searchApp) Frame(gtx layout.Context) {
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 14, Bottom: 6, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return panel.CardEdge(gtx, a.th, a.th.ContrastBg, func(gtx layout.Context) layout.Dimensions {
-					e := material.Editor(a.th, &a.field, "Search apps and files, or type a sum")
+					e := material.Editor(a.th, &a.field, "Search apps, files, settings, bookmarks, or =select ...")
 					e.TextSize = 20
 					e.HintColor = panel.Muted(a.th)
 					return e.Layout(gtx)

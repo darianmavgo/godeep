@@ -1,0 +1,441 @@
+package gofargio
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gioui.org/io/input"
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	weblayout "godeep/pkg/web/layout"
+)
+
+func hasNRGBAColor(img *image.NRGBA, want color.NRGBA) bool {
+	if img == nil {
+		return false
+	}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if img.NRGBAAt(x, y) == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func countDistinctColors(img *image.NRGBA) int {
+	if img == nil {
+		return 0
+	}
+	seen := map[color.NRGBA]struct{}{}
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y += 2 {
+		for x := b.Min.X; x < b.Max.X; x += 2 {
+			seen[img.NRGBAAt(x, y)] = struct{}{}
+			if len(seen) >= 32 {
+				return len(seen)
+			}
+		}
+	}
+	return len(seen)
+}
+
+func boxCenter(b *weblayout.Box) (float64, float64) {
+	return b.X + b.W/2, b.Y + b.H/2
+}
+
+func TestWebViewStartPageHome(t *testing.T) {
+	w := open(t, HomeURL)
+	if w.err != nil {
+		t.Fatalf("godeep://home load error: %v", w.err)
+	}
+	if w.web.page == nil {
+		t.Fatalf("expected godeep://home to load as a pkg/web content.Page")
+	}
+	if len(w.web.page.JSErrors) > 0 {
+		t.Fatalf("unexpected JS errors on godeep://home: %v", w.web.page.JSErrors)
+	}
+	if len(w.web.page.Warnings) > 0 {
+		t.Fatalf("unexpected warnings on godeep://home: %v", w.web.page.Warnings)
+	}
+
+	img := w.PaintWebViewport(image.Pt(1024, 720), 1)
+	if img == nil || img.Bounds().Dx() != 1024 || img.Bounds().Dy() != 720 {
+		t.Fatalf("unexpected painted viewport bounds: %v", img)
+	}
+	if n := countDistinctColors(img); n < 6 {
+		t.Fatalf("expected rich rendered start page, got only %d distinct colors", n)
+	}
+	// Verify dark background, GoDeep cyan accent, and YouTube red badge pixels.
+	for _, c := range []color.NRGBA{
+		{0x18, 0x1a, 0x1f, 0xff}, // page background
+		{0x00, 0xbc, 0xd7, 0xff}, // accent
+		{0xff, 0x00, 0x33, 0xff}, // YouTube icon
+		{0x20, 0x23, 0x2b, 0xff}, // quick-link card
+	} {
+		if !hasNRGBAColor(img, c) {
+			t.Errorf("godeep://home viewport missing expected pixel color %+v", c)
+		}
+	}
+
+	// Verify quick link boxes exist and hit-test to their exact target URLs.
+	for id, wantHref := range map[string]string{
+		"link-youtube": "https://www.youtube.com",
+		"link-github":  "https://github.com",
+		"link-banquet": "godeep.db",
+	} {
+		node := w.web.page.Doc.ByID(id)
+		if node == nil {
+			t.Fatalf("missing quick link #%s", id)
+		}
+		b := findBoxForNode(w.web.box, node)
+		if b == nil || b.W <= 0 || b.H <= 0 {
+			t.Fatalf("quick link #%s has invalid layout box: %+v", id, b)
+		}
+		cx, cy := boxCenter(b)
+		hit := w.HitTestWeb(cx, cy)
+		a := ancestorTag(hit, "a")
+		if a == nil {
+			t.Fatalf("hit-testing #%s at (%.1f, %.1f) returned %v, not inside <a>", id, cx, cy, hit)
+		}
+		if got := resolveWebHref(w.web.page, a.Get("href")); got != wantHref {
+			t.Errorf("#%s resolved href = %q, want %q", id, got, wantHref)
+		}
+	}
+
+	// Full Gio window render and verify cached paint.ImageOp stays valid.
+	shot(t, w.win, "home", image.Pt(1100, 760))
+	if !w.web.cacheValid {
+		t.Fatalf("expected cached paint.ImageOp after Gio frame")
+	}
+}
+
+func TestWebViewYouTubeLikePage(t *testing.T) {
+	dir := t.TempDir()
+	ytFile := filepath.Join(dir, "youtube.html")
+	markup := `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>YouTube — GoFar Watch</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0f0f0f; color: #f1f1f1; font-family: sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: #181818; border-bottom: 1px solid #303030; }
+  .layout { display: flex; gap: 20px; padding: 20px; }
+  .player-col { flex: 2; }
+  .rail { flex: 1; display: grid; grid-template-columns: 1fr; gap: 12px; }
+  video { width: 640px; height: 360px; background: #000000; display: block; border-radius: 10px; }
+  .card { display: flex; gap: 10px; padding: 10px; background: #212121; border-radius: 8px; }
+  .sub-btn { padding: 8px 16px; border-radius: 18px; background: #cc0000; color: #ffffff; border: none; font-weight: bold; }
+  .spacer { height: 700px; background: #141414; margin-top: 24px; padding: 16px; }
+</style>
+</head>
+<body>
+  <header>
+    <svg width="28" height="20" viewBox="0 0 28 20">
+      <rect x="0" y="0" width="28" height="20" rx="5" fill="#ff0000"/>
+      <polygon points="11,5 11,15 20,10" fill="#ffffff"/>
+    </svg>
+    <strong>YouTube</strong>
+  </header>
+  <main class="layout">
+    <section class="player-col">
+      <video id="main-video" width="640" height="360" controls></video>
+      <h1 id="video-title">Pure-Go Browser Demo</h1>
+      <div id="player-status">loading...</div>
+      <button id="sub-btn" class="sub-btn" type="button">Subscribe</button>
+      <div id="comments"></div>
+      <div class="spacer">More recommended videos below the fold</div>
+    </section>
+    <aside class="rail">
+      <div class="card">
+        <svg width="80" height="45" viewBox="0 0 80 45"><rect width="80" height="45" fill="#2b59c3"/></svg>
+        <div><strong>Next Up #1</strong><p>Blink Layout Engine</p></div>
+      </div>
+      <div class="card">
+        <svg width="80" height="45" viewBox="0 0 80 45"><rect width="80" height="45" fill="#1b8a5a"/></svg>
+        <div><strong>Next Up #2</strong><p>QuickJS ES2023</p></div>
+      </div>
+    </aside>
+  </main>
+  <script>
+    console.log("yt-boot-ok");
+    document.getElementById("player-status").textContent = "HD 60fps ready";
+    var c = document.createElement("p");
+    c.id = "top-comment";
+    c.textContent = "First comment from QuickJS";
+    document.getElementById("comments").appendChild(c);
+    document.getElementById("sub-btn").addEventListener("click", function() {
+      this.textContent = "Subscribed";
+      document.getElementById("player-status").textContent = "Subscribed to channel";
+      console.log("subscribed-clicked");
+    });
+  </script>
+</body>
+</html>`
+	if err := os.WriteFile(ytFile, []byte(markup), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := open(t, ytFile)
+	if w.err != nil {
+		t.Fatalf("load youtube-like page: %v", w.err)
+	}
+	if w.web.page == nil {
+		t.Fatalf("expected content.Page")
+	}
+	if w.web.page.ScriptsRun != 1 || len(w.web.page.JSErrors) != 0 {
+		t.Fatalf("ScriptsRun=%d JSErrors=%v", w.web.page.ScriptsRun, w.web.page.JSErrors)
+	}
+	if got := w.web.page.Doc.ByID("player-status").TextContent(); got != "HD 60fps ready" {
+		t.Fatalf("player-status = %q, want %q", got, "HD 60fps ready")
+	}
+	if w.web.page.Doc.ByID("top-comment") == nil {
+		t.Fatalf("expected JS-inserted #top-comment node")
+	}
+
+	// Verify console log recorded for DevTools.
+	foundLog := false
+	for _, entry := range w.web.page.ConsoleSnapshot() {
+		if strings.Contains(entry.Text, "yt-boot-ok") {
+			foundLog = true
+		}
+	}
+	if !foundLog {
+		t.Errorf("expected yt-boot-ok in page console, got %+v", w.web.page.ConsoleSnapshot())
+	}
+
+	img := w.PaintWebViewport(image.Pt(1100, 720), 1)
+	if img == nil || countDistinctColors(img) < 6 {
+		t.Fatalf("expected painted YouTube-like viewport, got %d colors", countDistinctColors(img))
+	}
+	// Check <video> element laid out cleanly.
+	vidBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("main-video"))
+	if vidBox == nil || vidBox.W < 300 || vidBox.H < 200 {
+		t.Fatalf("unexpected <video> layout box: %+v", vidBox)
+	}
+	// Check SVG red logo and card colors rendered.
+	if !hasNRGBAColor(img, color.NRGBA{0xff, 0x00, 0x00, 0xff}) {
+		t.Errorf("expected red SVG logo pixel")
+	}
+
+	// Click Subscribe button via hit-test and verify QuickJS handler updates DOM.
+	subBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("sub-btn"))
+	if subBox == nil {
+		t.Fatalf("missing #sub-btn layout box")
+	}
+	cx, cy := boxCenter(subBox)
+	w.ClickWeb(cx, cy, 0)
+	if got := w.web.page.Doc.ByID("sub-btn").TextContent(); got != "Subscribed" {
+		t.Fatalf("after click #sub-btn text = %q, want %q", got, "Subscribed")
+	}
+	if got := w.web.page.Doc.ByID("player-status").TextContent(); got != "Subscribed to channel" {
+		t.Fatalf("after click #player-status = %q, want %q", got, "Subscribed to channel")
+	}
+
+	// Test smooth vertical scrolling.
+	if w.web.scrollMx <= 0 {
+		t.Fatalf("expected scrollable overflow on tall page, docH=%.1f", w.web.docH)
+	}
+	w.scrollWebBy(250)
+	if w.web.scrollY < 200 {
+		t.Fatalf("scrollY = %.1f after scrollWebBy(250)", w.web.scrollY)
+	}
+	scrolledImg := w.PaintWebViewport(image.Pt(1100, 720), 1)
+	if scrolledImg == nil || w.web.cacheScrollY < 200 {
+		t.Fatalf("expected scrolled viewport repaint, cacheScrollY=%d", w.web.cacheScrollY)
+	}
+}
+
+func TestWebViewGitHubLikePageAndLinkHitTest(t *testing.T) {
+	dir := t.TempDir()
+	repoFile := filepath.Join(dir, "repo.html")
+	issuesFile := filepath.Join(dir, "issues.html")
+	searchFile := filepath.Join(dir, "search.html")
+
+	if err := os.WriteFile(issuesFile, []byte(`<!doctype html><title>Issues · godeep</title><body style="background:#0d1117;color:#e6edf3"><h1>Open Issues</h1><p>Daily driver M1 tracking.</p></body>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(searchFile, []byte(`<!doctype html><title>Search Results</title><body style="background:#0d1117;color:#e6edf3"><h1>Search Results</h1></body>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoHTML := `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>darianmavgo/godeep · GitHub</title>
+<style>
+  body { margin: 0; background: #0d1117; color: #e6edf3; font-family: sans-serif; }
+  .gh-head { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: #161b22; border-bottom: 1px solid #30363d; }
+  .gh-nav { display: flex; gap: 18px; padding: 10px 24px; background: #0d1117; border-bottom: 1px solid #21262d; }
+  .gh-nav a { color: #58a6ff; text-decoration: none; padding: 6px 10px; display: inline-block; }
+  .search-box { display: flex; gap: 8px; }
+  input[type="text"] { width: 240px; height: 32px; padding: 4px 10px; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 6px; }
+  button { height: 32px; padding: 0 12px; background: #238636; color: #ffffff; border: none; border-radius: 6px; }
+</style>
+</head>
+<body>
+  <header class="gh-head">
+    <strong>darianmavgo / godeep</strong>
+    <form id="repo-search" class="search-box" action="search.html" method="GET">
+      <input id="q" type="text" name="q" placeholder="Search repository...">
+      <button id="search-submit" type="submit">Search</button>
+    </form>
+  </header>
+  <nav class="gh-nav">
+    <a id="code-link" href="repo.html">Code</a>
+    <a id="issues-link" href="issues.html">Issues</a>
+  </nav>
+  <main style="padding:24px">
+    <h1>GoDeep Operating System</h1>
+    <p>Pure Go kernel, desktop, and GoFar web browser.</p>
+  </main>
+</body>
+</html>`
+	if err := os.WriteFile(repoFile, []byte(repoHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := open(t, repoFile)
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("load github-like page failed: err=%v page=%v", w.err, w.web.page)
+	}
+
+	img := w.PaintWebViewport(image.Pt(1024, 680), 1)
+	if img == nil || !hasNRGBAColor(img, color.NRGBA{0x0d, 0x11, 0x17, 0xff}) {
+		t.Fatalf("expected GitHub dark background #0d1117 in painted viewport")
+	}
+
+	// 1. Click search input, type text, backspace, and verify DOM value.
+	qNode := w.web.page.Doc.ByID("q")
+	qBox := findBoxForNode(w.web.box, qNode)
+	if qBox == nil || qBox.W <= 0 || qBox.H <= 0 {
+		t.Fatalf("missing layout box for #q input: %+v", qBox)
+	}
+	qx, qy := boxCenter(qBox)
+	w.ClickWeb(qx, qy, 0)
+	if w.web.focused != qNode {
+		t.Fatalf("clicking #q did not focus input (focused=%v)", w.web.focused)
+	}
+	w.TypeWebText("blinx")
+	w.BackspaceWebText()
+	w.TypeWebText("k")
+	if got := qNode.Get("value"); got != "blink" {
+		t.Fatalf("input value = %q, want %q", got, "blink")
+	}
+	// Verify focused input paints cleanly with caret/focus ring.
+	if w.PaintWebViewport(image.Pt(1024, 680), 1) == nil {
+		t.Fatalf("failed to repaint focused input")
+	}
+
+	// 2. Hit-test and click #issues-link -> resolves to issues.html and navigates!
+	issuesNode := w.web.page.Doc.ByID("issues-link")
+	issuesBox := findBoxForNode(w.web.box, issuesNode)
+	if issuesBox == nil || issuesBox.W <= 0 || issuesBox.H <= 0 {
+		t.Fatalf("missing layout box for #issues-link: %+v", issuesBox)
+	}
+	ix, iy := boxCenter(issuesBox)
+	hit := w.HitTestWeb(ix, iy)
+	if ancestorTag(hit, "a") != issuesNode {
+		t.Fatalf("HitTestWeb(%.1f, %.1f) = %v, want inside #issues-link", ix, iy, hit)
+	}
+	navURL := w.ClickWeb(ix, iy, 0)
+	if !strings.HasSuffix(navURL, "/issues.html") {
+		t.Fatalf("resolved link target = %q, want suffix /issues.html", navURL)
+	}
+	settle(t, w.win)
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("navigating to issues.html failed: err=%v", w.err)
+	}
+	if w.title() != "Issues · godeep" {
+		t.Fatalf("after clicking link, title = %q, want %q", w.title(), "Issues · godeep")
+	}
+
+	// 3. Back history navigates back to repo.html, then submit form -> search.html?q=blink.
+	w.goBack(-1)
+	settle(t, w.win)
+	if w.title() != "darianmavgo/godeep · GitHub" {
+		t.Fatalf("after goBack, title = %q", w.title())
+	}
+	w.EnsureWebLayout(1024, 680)
+	qNode = w.web.page.Doc.ByID("q")
+	w.setWebFocused(qNode)
+	w.TypeWebText("blink")
+	form := w.web.page.Doc.ByID("repo-search")
+	dest := w.SubmitWebForm(form, nil)
+	if !strings.Contains(dest, "search.html?q=blink") {
+		t.Fatalf("form submission URL = %q, want search.html?q=blink", dest)
+	}
+}
+
+func TestWebViewShortcutsAndDevTools(t *testing.T) {
+	w := open(t, HomeURL)
+	win := w.win
+	var (
+		router input.Router
+		ops    op.Ops
+	)
+	size := image.Pt(1100, 760)
+	runFrame := func() {
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         time.Now(),
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(size),
+		}
+		win.Frame(gtx)
+		router.Frame(&ops)
+	}
+
+	// Initial frames establish event areas.
+	runFrame()
+	runFrame()
+
+	// Cmd+Shift+I toggles DevTools drawer.
+	router.Queue(key.Event{Name: "I", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+	runFrame()
+	if !win.tab().devtools.open {
+		t.Fatalf("expected Cmd+Shift+I to open DevTools drawer")
+	}
+
+	// Evaluate a JS expression via DevTools console and render both Console and Network tabs.
+	val, err := win.tab().web.page.EvalConsole("21 * 2")
+	if err != nil || val != "42" {
+		t.Fatalf("EvalConsole(21*2) = %q, %v", val, err)
+	}
+	runFrame()
+	win.tab().devtools.tab = devTabNetwork
+	runFrame()
+	shot(t, win, "devtools", size)
+
+	// Cmd+T opens a new tab on godeep://home.
+	router.Queue(key.Event{Name: "T", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame()
+	settle(t, win)
+	if win.Tabs() != 2 {
+		t.Fatalf("after Cmd+T, Tabs() = %d, want 2", win.Tabs())
+	}
+	if win.tab().bar.Text() != HomeURL {
+		t.Fatalf("new tab URL bar = %q, want %q", win.tab().bar.Text(), HomeURL)
+	}
+
+	// Cmd+W closes the new tab.
+	router.Queue(key.Event{Name: "W", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame()
+	if win.Tabs() != 1 {
+		t.Fatalf("after Cmd+W, Tabs() = %d, want 1", win.Tabs())
+	}
+}

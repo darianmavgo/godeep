@@ -191,15 +191,25 @@ func (w *Tab) statusBar(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = gtx.Constraints.Max.X
 				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					s := w.hover
-					if s == "" && w.doc != nil {
-						s = w.doc.Target
+					if s == "" {
+						if w.web.page != nil {
+							s = w.web.page.URL
+						} else if w.doc != nil {
+							s = w.doc.Target
+						}
 					}
 					return w.text(gtx, s, mono, 11, w.pal.dim, font.Normal)
 				})
 			}),
 			layout.Rigid(gap(12)),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, fmt.Sprintf("gofar · %d layers", gofar.MaxLayers), mono, 11, w.pal.dim, font.Normal)
+				engine := fmt.Sprintf("gofar · %d layers", gofar.MaxLayers)
+				if w.web.page != nil {
+					engine = "gofar · blink + quickjs"
+				} else if w.doc != nil && w.doc.Grid != nil {
+					engine = "gofar · banquet"
+				}
+				return w.text(gtx, engine, mono, 11, w.pal.dim, font.Normal)
 			}),
 		)
 	})
@@ -210,6 +220,16 @@ func (w *Tab) timingBadge(gtx layout.Context) layout.Dimensions {
 	switch {
 	case w.loading:
 		s = "loading " + ms(time.Since(w.started))
+	case w.web.page != nil:
+		s = ms(w.took)
+		s += fmt.Sprintf(" · %d imgs · js %d", len(w.web.page.Replaced), w.web.page.ScriptsRun)
+		_, consoleErrs, netErrs := w.web.page.TelemetrySummary()
+		if consoleErrs > 0 {
+			s += fmt.Sprintf(" · %d err", consoleErrs)
+		}
+		if netErrs > 0 {
+			s += fmt.Sprintf(" · %d net err", netErrs)
+		}
 	case w.doc != nil || w.err != nil:
 		s = ms(w.took)
 		if w.doc != nil && w.doc.Kind == gofar.KindHTML {

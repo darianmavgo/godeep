@@ -69,10 +69,20 @@ func tint(p, r, g, b uint32) uint32 {
 	return (p&0xff*b)>>8 | (p>>8&0xff*g)>>8<<8 | (p>>16&0xff*r)>>8<<16 | 0xff000000
 }
 
+// Apply fills out (a rectangle of dst, the display) from src, the scene.
+// It delegates to the registered HWBlitter when available and supported,
+// falling back transparently to CPU strips otherwise.
+func (f Filter) Apply(dst []byte, dstride int, src []byte, sstride int, out image.Rectangle, size image.Point) {
+	f.apply(dst, dstride, src, sstride, out, size)
+}
+
 // apply fills out (a rectangle of dst, the display) from src, the scene.
 func (f Filter) apply(dst []byte, dstride int, src []byte, sstride int, out image.Rectangle, size image.Point) {
 	out = out.Intersect(image.Rectangle{Max: size})
 	if out.Empty() {
+		return
+	}
+	if b := CurrentHWBlitter(); b != nil && b.ApplyFilter(f, dst, dstride, src, sstride, out, size) {
 		return
 	}
 	r, g, b := f.Gains()

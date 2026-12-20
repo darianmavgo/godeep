@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/drivers/apple/ave"
 	"godeep/kernel/input"
 	"godeep/pkg/aac"
 )
@@ -185,5 +186,46 @@ func TestToneOver(t *testing.T) {
 	}
 	if db, _ := toneOver(levels(false), step); db > 6 {
 		t.Errorf("%.0f dB without a tone", db)
+	}
+}
+
+func TestCameraEncodeParams(t *testing.T) {
+	p := cameraEncodeParams(1920, 1080)
+	if !p.Thrifty {
+		t.Error("cameraEncodeParams must set Thrifty=true to avoid 30-128 Mbit/s P frames")
+	}
+	if p.Quality != 60 {
+		t.Errorf("Quality = %d, want 60 (QP 28)", p.Quality)
+	}
+	if p.Profile != ave.High {
+		t.Errorf("Profile = %v, want ave.High", p.Profile)
+	}
+	if p.FPSNum != 30 || p.FPSDen != 1 || p.GOP != 15 {
+		t.Errorf("rate/GOP = %d/%d GOP %d, want 30/1 GOP 15", p.FPSNum, p.FPSDen, p.GOP)
+	}
+	if p.Width != 1920 || p.Height != 1080 {
+		t.Errorf("size = %dx%d, want 1920x1080", p.Width, p.Height)
+	}
+	aligned := cameraEncodeParams(1922, 1080)
+	if aligned.Width%64 != 0 || aligned.Width != 1920 {
+		t.Errorf("non-64 width aligned to %d, want 1920", aligned.Width)
+	}
+}
+
+func TestCameraPreferredAudioOutput(t *testing.T) {
+	avail := []string{"Speakers", "USB Headset"}
+	for _, tc := range []struct {
+		cur, want string
+	}{
+		{"", "Speakers"},
+		{"Speakers", "Speakers"},
+		{"HDMI", "Speakers"},
+		{"HDMI-0", "Speakers"},
+		{"Disconnected Headset", "Speakers"},
+		{"USB Headset", "USB Headset"},
+	} {
+		if got := preferredAudioOutput(tc.cur, avail); got != tc.want {
+			t.Errorf("preferredAudioOutput(%q) = %q, want %q", tc.cur, got, tc.want)
+		}
 	}
 }

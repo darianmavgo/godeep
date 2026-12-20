@@ -147,18 +147,33 @@ func (e energyPref) mode(charger bool, s screenStage) string {
 
 // powerState is the housekeeper's.
 type powerState struct {
-	pref  energyPref
-	stage screenStage
-	asked time.Time // sleep was asked for then; zero: it wasn't
-	lid   bool
-	limit int // the charge limit that was set
-	nits  int // the brightness to go back to
-	keys  int // the keyboard light's
+	pref     energyPref
+	stage    screenStage
+	asked    time.Time // sleep was asked for then; zero: it wasn't
+	lid      bool
+	limit    int    // the charge limit that was set
+	nits     int    // the brightness to go back to
+	keys     int    // the keyboard light's
+	prevMode string // cpufreq power mode saved on sleep entry, restored on wake
+	panelOff bool   // optional display panel power-off hook was invoked
 }
 
 type cpuModes interface {
 	SetPowerMode(mode string) error
 	PowerMode() string
+}
+
+// panelPower is an optional display-device hook for cutting panel power during
+// light sleep and bringing it back immediately on wake.
+type panelPower interface {
+	SetPanelPower(ctx context.Context, on bool) error
+}
+
+// panelPowerState is an alternate optional display-device power hook matching
+// DCP/IOMFB naming. It is only probed on the backlight display device so radio
+// devices (which use SetPower) are never affected.
+type panelPowerState interface {
+	SetPowerState(ctx context.Context, on bool) error
 }
 
 func find[T any](env Env) (T, bool) {
@@ -223,11 +238,6 @@ func (h *housekeeper) energy(ctx context.Context) {
 	if !p.asked.IsZero() {
 		want = dark
 	}
-	if c, ok := find[cpuModes](env); ok {
-		if m := p.pref.mode(charger, want); m != c.PowerMode() {
-			_ = c.SetPowerMode(m)
-		}
-	}
 	if p.pref.ChargeLimit != 0 && p.pref.ChargeLimit != p.limit {
 		if b, ok := find[chargeLimiter](env); ok {
 			p.limit = p.pref.ChargeLimit // once, also when it fails
@@ -236,51 +246,110 @@ func (h *housekeeper) energy(ctx context.Context) {
 			}
 		}
 	}
-	if want == p.stage {
-		return
+	if want != p.stage {
+		if want == dark {
+			h.goDark(ctx)
+		} else if p.stage == dark {
+			h.wakeUp(ctx)
+		}
+		dim := map[screenStage]int{dimmed: dimPercent, dark: 100}[want]
+		if h.dk.m.SetDim(ctx, dim) == nil {
+			p.stage = want
+			in.asleep.Store(want != lit)
+		}
 	}
-	if want == dark {
-		h.goDark(ctx)
-	} else if p.stage == dark {
-		h.wakeUp(ctx)
-	}
-	dim := map[screenStage]int{dimmed: dimPercent, dark: 100}[want]
-	if h.dk.m.SetDim(ctx, dim) == nil {
-		p.stage = want
-		in.asleep.Store(want != lit)
+	if c, ok := find[cpuModes](env); ok {
+		if m := p.pref.mode(charger, want); m != c.PowerMode() {
+			_ = c.SetPowerMode(m)
+		}
 	}
 }
 
-// goDark turns the lights down.
-func (h *housekeeper) goDark(ctx context.Context) {
-	p := &h.power
-	p.nits, p.keys = 0, 0
-	if b, ok := find[backlight](h.dk.env); ok {
-		if n := b.Brightness(); n > 0 {
-			p.nits = n
-			_, _ = b.SetBrightness(ctx, 0) // the panel's least
+// setDisplayPanelPower invokes an optional panel power hook on the display
+// device. Returns true when a hook existed and succeeded.
+func setDisplayPanelPower(ctx context.Context, env Env, on bool) bool {
+	if b, ok := find[backlight](env); ok {
+		if pp, ok := any(b).(panelPower); ok {
+			return pp.SetPanelPower(ctx, on) == nil
+		}
+		if ps, ok := any(b).(panelPowerState); ok {
+			return ps.SetPowerState(ctx, on) == nil
 		}
 	}
-	if l, err := findKbdLight(h.dk.env); err == nil {
+	if pp, ok := find[panelPower](env); ok {
+		return pp.SetPanelPower(ctx, on) == nil
+	}
+	return false
+}
+
+// enterSleep drops backlight to 0, powers off the display panel if supported,
+// turns off keyboard lighting, and switches cpufreq to "low" mode while
+// remembering the previous power mode for immediate restoration on wake.
+func enterSleep(ctx context.Context, env Env, p *powerState) {
+	p.nits, p.keys, p.panelOff, p.prevMode = 0, 0, false, ""
+	if c, ok := find[cpuModes](env); ok {
+		if cur := c.PowerMode(); cur != "" {
+			p.prevMode = cur
+		}
+		if c.PowerMode() != "low" {
+			_ = c.SetPowerMode("low")
+		}
+	}
+	if b, ok := find[backlight](env); ok {
+		if n := b.Brightness(); n > 0 {
+			p.nits = n
+		}
+		_, _ = b.SetBrightness(ctx, 0) // drop backlight to 0 / panel minimum
+	}
+	if setDisplayPanelPower(ctx, env, false) {
+		p.panelOff = true
+	}
+	if l, err := findKbdLight(env); err == nil {
 		p.keys = l.Get()
 		l.Set(0)
 	}
 }
 
-// wakeUp gives them back.
-func (h *housekeeper) wakeUp(ctx context.Context) {
-	p := &h.power
+// leaveSleep restores the previous cpufreq mode, powers the panel back on if
+// needed, and restores backlight and keyboard lighting immediately on wake
+// (sub-second, password-free).
+func leaveSleep(ctx context.Context, env Env, p *powerState, charger bool) {
+	if c, ok := find[cpuModes](env); ok {
+		target := p.prevMode
+		if target == "" {
+			target = p.pref.mode(charger, lit)
+		}
+		if target != "" && target != c.PowerMode() {
+			_ = c.SetPowerMode(target)
+		}
+	}
+	p.prevMode = ""
+	if p.panelOff {
+		_ = setDisplayPanelPower(ctx, env, true)
+		p.panelOff = false
+	}
 	if p.nits > 0 {
-		if b, ok := find[backlight](h.dk.env); ok {
+		if b, ok := find[backlight](env); ok {
 			_, _ = b.SetBrightness(ctx, p.nits)
 		}
 	}
 	if p.keys > 0 {
-		if l, err := findKbdLight(h.dk.env); err == nil {
+		if l, err := findKbdLight(env); err == nil {
 			l.Set(p.keys)
 		}
 	}
 	p.nits, p.keys = 0, 0
+}
+
+// goDark turns the lights down and puts cpufreq into low-power mode.
+func (h *housekeeper) goDark(ctx context.Context) {
+	enterSleep(ctx, h.dk.env, &h.power)
+}
+
+// wakeUp restores power mode, panel, and lights immediately.
+func (h *housekeeper) wakeUp(ctx context.Context) {
+	charger, _ := powerNow(h.dk.env)
+	leaveSleep(ctx, h.dk.env, &h.power, charger)
 }
 
 type chargeLimiter interface {
@@ -436,6 +505,56 @@ func batteryLine(b smc.Battery) string {
 		}
 	}
 	return s
+}
+
+// FormatBatteryTray formats battery telemetry for the desktop tray: percent,
+// charging/AC indicator, time remaining, and an 80% charge limit badge when
+// active. If chargeLimit is 0, bat.Limit is consulted as a fallback.
+func FormatBatteryTray(bat *smc.Battery, chargeLimit int) string {
+	return formatBatteryTray(bat, chargeLimit, 0)
+}
+
+func formatBatteryTray(bat *smc.Battery, chargeLimit int, watts float64) string {
+	if bat == nil {
+		return ""
+	}
+	var parts []string
+	pct := fmt.Sprintf("%d%%", bat.Percent)
+	w := watts
+	if w < 0 {
+		w = -w
+	}
+	switch {
+	case bat.Charging:
+		if w > 0 {
+			parts = append(parts, fmt.Sprintf("%s +%.1fW", pct, w))
+		} else {
+			parts = append(parts, pct+"+")
+		}
+	case bat.External:
+		if w > 0 {
+			parts = append(parts, fmt.Sprintf("%s AC %.1fW", pct, w))
+		} else {
+			parts = append(parts, pct+" AC")
+		}
+	default:
+		if w > 0 {
+			parts = append(parts, fmt.Sprintf("%s -%.1fW", pct, w))
+		} else {
+			parts = append(parts, pct)
+		}
+	}
+	if bat.Minutes > 0 {
+		parts = append(parts, fmt.Sprintf("%d:%02d", bat.Minutes/60, bat.Minutes%60))
+	}
+	limit := chargeLimit
+	if limit == 0 {
+		limit = bat.Limit
+	}
+	if limit > 0 && limit < 100 {
+		parts = append(parts, fmt.Sprintf("[%d%%]", limit))
+	}
+	return strings.Join(parts, " ")
 }
 
 func caffeinate(ctx context.Context, env Env, _ *proc.Proc, args []string) error {

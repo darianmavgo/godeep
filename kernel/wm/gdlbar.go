@@ -252,11 +252,25 @@ func (m *Manager) layoutBar() *layout.Box {
 // centre go in a row from the left edge to the notch, the rest from the
 // notch to the right edge, and the root alone, with no children, paints
 // the background across all of it. What doesn't fit at the right is left
-// out from the notch on, so that the clock stays. Without a notch inside the bar, box is
-// returned as it is.
+// out from the notch on, so that the clock stays pinned and unclipped.
+// Without a notch inside the bar, box is returned as it is when it already
+// fits; otherwise lower-priority items are dropped so the clock stays in bounds.
 func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, lay func(*gdl.Node, image.Rectangle) *layout.Box) *layout.Box {
-	if notch.Empty() || notch.Min.X <= full.Min.X || notch.Max.X >= full.Max.X || len(box.Children) == 0 {
+	if len(box.Children) == 0 {
 		return box
+	}
+	half := func(kids []*gdl.Node, r image.Rectangle) *layout.Box {
+		n := *root
+		n.Children = kids
+		return lay(&n, r)
+	}
+	if notch.Empty() || notch.Min.X <= full.Min.X || notch.Max.X >= full.Max.X {
+		if boxFits(box) {
+			return box
+		}
+		return fitRight(root.Children, func(kids []*gdl.Node) *layout.Box {
+			return half(kids, full)
+		})
 	}
 	mid := (notch.Min.X + notch.Max.X) / 2
 	var left, right []*gdl.Node
@@ -276,11 +290,6 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 			right = append(right, c.Node)
 		}
 	}
-	half := func(kids []*gdl.Node, r image.Rectangle) *layout.Box {
-		n := *root
-		n.Children = kids
-		return lay(&n, r)
-	}
 	bg := *root
 	bg.Children = nil
 	return &layout.Box{Node: &gdl.Node{Kind: "stack"}, Rect: full, Inner: full, Children: []*layout.Box{
@@ -292,19 +301,47 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 	}}
 }
 
-// fitRight lays kids out, without the first pills of their list (the tray)
-// if they need more room than there is.
+// boxFits reports whether all non-spacer contents lie inside b.Inner and any
+// clock node stays strictly within b.Rect.
+func boxFits(b *layout.Box) bool {
+	span := contents(b)
+	if span.Min.X < b.Inner.Min.X || span.Max.X > b.Inner.Max.X {
+		return false
+	}
+	if clk := b.Find("clock"); clk != nil {
+		if clk.Rect.Min.X < b.Rect.Min.X || clk.Rect.Max.X > b.Rect.Max.X {
+			return false
+		}
+	}
+	return true
+}
+
+// fitRight lays kids out, progressively dropping lower-priority items when
+// horizontal space is tight so the clock stays pinned on the right and is
+// never clipped:
+//  1. Drop tray pills from left (lowest priority) to right.
+//  2. Remove an empty tray container so it does not consume a layout gap.
+//  3. Drop lower-priority non-clock chrome (search, extra menus, spacers)
+//     while keeping the clock pinned.
 func fitRight(kids []*gdl.Node, lay func([]*gdl.Node) *layout.Box) *layout.Box {
 	for {
 		box := lay(kids)
-		if span := contents(box); span.Min.X >= box.Inner.Min.X && span.Max.X <= box.Inner.Max.X {
+		if boxFits(box) {
 			return box
 		}
-		less, ok := dropPill(kids)
-		if !ok {
-			return box
+		if less, ok := dropPill(kids); ok {
+			kids = less
+			continue
 		}
-		kids = less
+		if less, ok := dropEmptyTray(kids); ok {
+			kids = less
+			continue
+		}
+		if less, ok := dropLowerPriority(kids); ok {
+			kids = less
+			continue
+		}
+		return box
 	}
 }
 
@@ -337,6 +374,82 @@ func dropPill(nodes []*gdl.Node) ([]*gdl.Node, bool) {
 			nodes = slices.Clone(nodes)
 			nodes[i] = &c
 			return nodes, true
+		}
+	}
+	return nil, false
+}
+
+// dropEmptyTray removes an empty tray list node so it does not take a gap.
+func dropEmptyTray(nodes []*gdl.Node) ([]*gdl.Node, bool) {
+	for i, n := range nodes {
+		if n.ID == "tray" && len(n.Children) == 0 {
+			out := make([]*gdl.Node, 0, len(nodes)-1)
+			out = append(out, nodes[:i]...)
+			out = append(out, nodes[i+1:]...)
+			return out, true
+		}
+		if kids, ok := dropEmptyTray(n.Children); ok {
+			c := *n
+			c.Children = kids
+			out := slices.Clone(nodes)
+			out[i] = &c
+			return out, true
+		}
+	}
+	return nil, false
+}
+
+func hasClockNode(n *gdl.Node) bool {
+	if n == nil {
+		return false
+	}
+	if n.ID == "clock" {
+		return true
+	}
+	for _, c := range n.Children {
+		if hasClockNode(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// dropLowerPriority removes one lower-priority non-clock item (search first,
+// then menu items on an unnotched bar, then other non-clock nodes, then
+// spacers) while never dropping the clock.
+func dropLowerPriority(nodes []*gdl.Node) ([]*gdl.Node, bool) {
+	dropAt := func(idx int) []*gdl.Node {
+		out := make([]*gdl.Node, 0, len(nodes)-1)
+		out = append(out, nodes[:idx]...)
+		out = append(out, nodes[idx+1:]...)
+		return out
+	}
+	// 1. Drop search button before touching anything else.
+	for i, n := range nodes {
+		if n.ID == "search" {
+			return dropAt(i), true
+		}
+	}
+	// 2. On an unnotched bar, trim menu titles from the right.
+	for i, n := range nodes {
+		if n.ID == "menus" && len(n.Children) > 0 {
+			c := *n
+			c.Children = n.Children[:len(n.Children)-1]
+			out := slices.Clone(nodes)
+			out[i] = &c
+			return out, true
+		}
+	}
+	// 3. Drop any remaining non-spacer node that does not contain the clock.
+	for i := len(nodes) - 1; i >= 0; i-- {
+		if nodes[i].Kind != "spacer" && !hasClockNode(nodes[i]) {
+			return dropAt(i), true
+		}
+	}
+	// 4. Finally drop spacers if they still consume a layout gap beside the clock.
+	for i, n := range nodes {
+		if n.Kind == "spacer" {
+			return dropAt(i), true
 		}
 	}
 	return nil, false
