@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // Unit is how a length is stored before layout resolves it.
@@ -17,6 +18,10 @@ const (
 	UnitRem
 	UnitVw
 	UnitVh
+	UnitVmin
+	UnitVmax
+	UnitCh
+	UnitCalc   // lazy calc(), clamp(), min(), max() expression resolved with containing block & viewport
 	UnitNumber // unitless multiplier, used for line-height
 )
 
@@ -24,20 +29,66 @@ const (
 type Length struct {
 	Unit  Unit
 	Value float64
+	Expr  string // populated only when Unit == UnitCalc
 }
 
 // DefaultViewportW and DefaultViewportH are fallback viewport dimensions used
-// when resolving vw/vh outside layout (e.g. font-size: clamp(1.8rem, 4vw, 2.6rem)).
+// when SetViewport has not been called.
 const (
 	DefaultViewportW = 1280.0
 	DefaultViewportH = 800.0
 	RootFontSize     = 16.0
 )
 
-// Resolve converts l to pixels. percentBase is the containing-block size;
-// pass a negative percentBase when a percentage cannot be resolved.
-// UnitNumber resolves to Value itself (not pixels).
+var (
+	activeViewportW atomic.Uint64
+	activeViewportH atomic.Uint64
+)
+
+// SetViewport updates the active CSS viewport dimensions used by viewport units
+// (vw, vh, dvh, vmin, vmax) and dynamic @media evaluation.
+func SetViewport(w, h float64) {
+	if w > 0 {
+		activeViewportW.Store(math.Float64bits(w))
+	}
+	if h > 0 {
+		activeViewportH.Store(math.Float64bits(h))
+	}
+}
+
+// Viewport returns the active CSS viewport dimensions (or DefaultViewportW/H).
+func Viewport() (w, h float64) {
+	w = DefaultViewportW
+	h = DefaultViewportH
+	if bits := activeViewportW.Load(); bits != 0 {
+		if v := math.Float64frombits(bits); v > 0 {
+			w = v
+		}
+	}
+	if bits := activeViewportH.Load(); bits != 0 {
+		if v := math.Float64frombits(bits); v > 0 {
+			h = v
+		}
+	}
+	return w, h
+}
+
+// Resolve converts l to pixels using the active viewport. percentBase is the
+// containing-block size; pass a negative percentBase when a percentage cannot
+// be resolved. UnitNumber resolves to Value itself (not pixels).
 func Resolve(l Length, fontSize, percentBase float64) (float64, bool) {
+	vw, vh := Viewport()
+	return ResolveViewport(l, fontSize, percentBase, vw, vh)
+}
+
+// ResolveViewport converts l to pixels against explicit viewport dimensions.
+func ResolveViewport(l Length, fontSize, percentBase, vw, vh float64) (float64, bool) {
+	if vw <= 0 {
+		vw = DefaultViewportW
+	}
+	if vh <= 0 {
+		vh = DefaultViewportH
+	}
 	switch l.Unit {
 	case UnitPx:
 		return l.Value, true
@@ -46,14 +97,22 @@ func Resolve(l Length, fontSize, percentBase float64) (float64, bool) {
 	case UnitRem:
 		return l.Value * RootFontSize, true
 	case UnitVw:
-		return l.Value * DefaultViewportW / 100.0, true
+		return l.Value * vw / 100.0, true
 	case UnitVh:
-		return l.Value * DefaultViewportH / 100.0, true
+		return l.Value * vh / 100.0, true
+	case UnitVmin:
+		return l.Value * math.Min(vw, vh) / 100.0, true
+	case UnitVmax:
+		return l.Value * math.Max(vw, vh) / 100.0, true
+	case UnitCh:
+		return l.Value * fontSize * 0.5, true
 	case UnitPercent:
 		if percentBase < 0 {
 			return 0, false
 		}
 		return l.Value * percentBase / 100, true
+	case UnitCalc:
+		return evalMathFuncVP(l.Expr, fontSize, percentBase, vw, vh)
 	case UnitNumber:
 		return l.Value, true
 	default:
@@ -76,9 +135,10 @@ func parseLen(s string) (Length, bool) {
 		return Length{Unit: UnitPx}, true
 	}
 	if strings.HasPrefix(s, "calc(") || strings.HasPrefix(s, "clamp(") || strings.HasPrefix(s, "min(") || strings.HasPrefix(s, "max(") {
-		if px, ok := evalMathFunc(s, RootFontSize, DefaultViewportW); ok {
-			return Length{Unit: UnitPx, Value: px}, true
+		if _, ok := evalMathFuncVP(s, RootFontSize, 100, DefaultViewportW, DefaultViewportH); ok {
+			return Length{Unit: UnitCalc, Expr: s}, true
 		}
+		return Length{}, false
 	}
 	switch {
 	case strings.HasSuffix(s, "px"):
@@ -99,6 +159,30 @@ func parseLen(s string) (Length, bool) {
 			return Length{}, false
 		}
 		return Length{Unit: UnitEm, Value: v}, true
+	case strings.HasSuffix(s, "dvw"), strings.HasSuffix(s, "svw"), strings.HasSuffix(s, "lvw"):
+		v, err := strconv.ParseFloat(s[:len(s)-3], 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitVw, Value: v}, true
+	case strings.HasSuffix(s, "dvh"), strings.HasSuffix(s, "svh"), strings.HasSuffix(s, "lvh"):
+		v, err := strconv.ParseFloat(s[:len(s)-3], 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitVh, Value: v}, true
+	case strings.HasSuffix(s, "vmin"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "vmin"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitVmin, Value: v}, true
+	case strings.HasSuffix(s, "vmax"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "vmax"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitVmax, Value: v}, true
 	case strings.HasSuffix(s, "vw"):
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "vw"), 64)
 		if err != nil {
@@ -111,6 +195,12 @@ func parseLen(s string) (Length, bool) {
 			return Length{}, false
 		}
 		return Length{Unit: UnitVh, Value: v}, true
+	case strings.HasSuffix(s, "ch"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "ch"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitCh, Value: v}, true
 	case strings.HasSuffix(s, "%"):
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
 		if err != nil {
@@ -122,8 +212,8 @@ func parseLen(s string) (Length, bool) {
 	}
 }
 
-// evalMathFunc evaluates clamp(a,b,c), min(a,b,...), and max(a,b,...) to pixels.
-func evalMathFunc(s string, fontSize, percentBase float64) (float64, bool) {
+// evalMathFuncVP evaluates calc(...), clamp(a,b,c), min(a,b,...), and max(a,b,...) to pixels.
+func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, bool) {
 	open := strings.IndexByte(s, '(')
 	if open < 0 || !strings.HasSuffix(s, ")") {
 		return 0, false
@@ -131,20 +221,16 @@ func evalMathFunc(s string, fontSize, percentBase float64) (float64, bool) {
 	fn := strings.TrimSpace(s[:open])
 	body := s[open+1 : len(s)-1]
 	if fn == "calc" {
-		return evalCalcExpr(body, fontSize, percentBase)
+		return evalCalcExprVP(body, fontSize, percentBase, vw, vh)
 	}
 	args := splitTopCommas(body)
 	vals := make([]float64, 0, len(args))
 	for _, a := range args {
-		l, ok := parseLen(a)
+		v, ok := evalCalcExprVP(a, fontSize, percentBase, vw, vh)
 		if !ok {
 			return 0, false
 		}
-		px, ok := Resolve(l, fontSize, percentBase)
-		if !ok {
-			return 0, false
-		}
-		vals = append(vals, px)
+		vals = append(vals, v)
 	}
 	switch fn {
 	case "clamp":
@@ -218,9 +304,9 @@ func EvalCalcNumber(s string) (float64, bool) {
 	return 0, false
 }
 
-// evalCalcExpr evaluates a CSS calc() expression (+, -, *, /, parentheses, lengths, numbers).
-func evalCalcExpr(expr string, fontSize, percentBase float64) (float64, bool) {
-	p := calcParser{s: expr, fontSize: fontSize, percentBase: percentBase}
+// evalCalcExprVP evaluates a CSS calc() expression (+, -, *, /, parentheses, lengths, numbers).
+func evalCalcExprVP(expr string, fontSize, percentBase, vw, vh float64) (float64, bool) {
+	p := calcParser{s: expr, fontSize: fontSize, percentBase: percentBase, vw: vw, vh: vh}
 	v, ok := p.parseAddSub()
 	p.skipWS()
 	if !ok || p.i != len(p.s) || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -229,11 +315,18 @@ func evalCalcExpr(expr string, fontSize, percentBase float64) (float64, bool) {
 	return v, true
 }
 
+func evalCalcExpr(expr string, fontSize, percentBase float64) (float64, bool) {
+	vw, vh := Viewport()
+	return evalCalcExprVP(expr, fontSize, percentBase, vw, vh)
+}
+
 type calcParser struct {
 	s           string
 	i           int
 	fontSize    float64
 	percentBase float64
+	vw          float64
+	vh          float64
 }
 
 func (p *calcParser) skipWS() {
@@ -348,7 +441,7 @@ func (p *calcParser) parsePrimary() (float64, bool) {
 				}
 				p.i++
 			}
-			return evalMathFunc(p.s[start:p.i], p.fontSize, p.percentBase)
+			return evalMathFuncVP(p.s[start:p.i], p.fontSize, p.percentBase, p.vw, p.vh)
 		}
 		p.i++
 	}
@@ -357,7 +450,7 @@ func (p *calcParser) parsePrimary() (float64, bool) {
 		return 0, false
 	}
 	if l, ok := parseLen(tok); ok {
-		return Resolve(l, p.fontSize, p.percentBase)
+		return ResolveViewport(l, p.fontSize, p.percentBase, p.vw, p.vh)
 	}
 	if f, err := strconv.ParseFloat(tok, 64); err == nil {
 		return f, true

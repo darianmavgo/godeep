@@ -375,6 +375,9 @@ func (p *Page) InvalidateSheets() {
 
 // RefreshStyles recomputes CSS styles from current <style> and <link> elements.
 func (p *Page) RefreshStyles() {
+	if p.viewportW > 0 && p.viewportH > 0 {
+		css.SetViewport(p.viewportW, p.viewportH)
+	}
 	if p.ruleSet == nil || p.sheetsDirty {
 		order := 0
 		rules := css.Parse(css.UserAgent, css.OriginUA, &order)

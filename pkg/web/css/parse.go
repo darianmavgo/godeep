@@ -30,6 +30,7 @@ type Rule struct {
 	Decls  []Decl
 	Origin Origin
 	Spec   [3]int
+	Media  string // optional @media query evaluated dynamically against viewport/theme
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -91,9 +92,18 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 	body, after := readBlock(s, k)
 	switch strings.ToLower(name) {
 	case "media":
-		if mediaOK(prelude) {
-			*rules = append(*rules, Parse(body, origin, order)...)
+		mq := strings.TrimSpace(prelude)
+		inner := Parse(body, origin, order)
+		for idx := range inner {
+			if mq != "" {
+				if inner[idx].Media != "" {
+					inner[idx].Media = mq + " and " + inner[idx].Media
+				} else {
+					inner[idx].Media = mq
+				}
+			}
 		}
+		*rules = append(*rules, inner...)
 	case "layer", "supports":
 		*rules = append(*rules, Parse(body, origin, order)...)
 	}
@@ -114,19 +124,32 @@ func SetDarkMode(on bool) { darkModeEnabled.Store(on) }
 func DarkMode() bool { return darkModeEnabled.Load() }
 
 func mediaOK(s string) bool {
+	vw, vh := Viewport()
+	return EvalMediaFor(s, vw, vh, darkModeEnabled.Load())
+}
+
+// EvalMediaFor evaluates a CSS @media query list against explicit viewport
+// dimensions and dark-mode preference.
+func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return true
 	}
+	if vw <= 0 {
+		vw = defaultMediaWidth
+	}
+	if vh <= 0 {
+		vh = defaultMediaHeight
+	}
 	for _, part := range strings.Split(s, ",") {
-		if evalMediaQuery(strings.TrimSpace(part)) {
+		if evalMediaQueryFor(strings.TrimSpace(part), vw, vh, dark) {
 			return true
 		}
 	}
 	return false
 }
 
-func evalMediaQuery(q string) bool {
+func evalMediaQueryFor(q string, vw, vh float64, dark bool) bool {
 	l := strings.ToLower(strings.TrimSpace(q))
 	if l == "" {
 		return true
@@ -160,7 +183,7 @@ func evalMediaQuery(q string) bool {
 		}
 		expr := strings.TrimSpace(l[i+1 : i+1+end])
 		i += 1 + end
-		if !evalMediaFeature(expr) {
+		if !evalMediaFeatureFor(expr, vw, vh, dark) {
 			ok = false
 		}
 	}
@@ -170,13 +193,13 @@ func evalMediaQuery(q string) bool {
 	return ok
 }
 
-func evalMediaFeature(expr string) bool {
+func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
 	if name, val, hasVal := strings.Cut(expr, ":"); hasVal {
 		name = strings.TrimSpace(name)
 		val = strings.TrimSpace(val)
 		switch name {
 		case "prefers-color-scheme":
-			if darkModeEnabled.Load() {
+			if dark {
 				return val == "dark"
 			}
 			return val == "light"
@@ -191,35 +214,38 @@ func evalMediaFeature(expr string) bool {
 		case "pointer", "any-pointer":
 			return val == "fine"
 		case "orientation":
+			if vh > vw {
+				return val == "portrait"
+			}
 			return val == "landscape"
 		case "max-width", "max-device-width":
 			if px, ok := mediaLengthPx(val); ok {
-				return defaultMediaWidth <= px
+				return vw <= px
 			}
 		case "min-width", "min-device-width":
 			if px, ok := mediaLengthPx(val); ok {
-				return defaultMediaWidth >= px
+				return vw >= px
 			}
 		case "max-height", "max-device-height":
 			if px, ok := mediaLengthPx(val); ok {
-				return defaultMediaHeight <= px
+				return vh <= px
 			}
 		case "min-height", "min-device-height":
 			if px, ok := mediaLengthPx(val); ok {
-				return defaultMediaHeight >= px
+				return vh >= px
 			}
 		}
 		return true
 	}
 	// Media Queries Level 4 range syntax, e.g. (width >= 1012px), (width < 48rem),
 	// (48rem <= width < 64rem), (height <= 600px).
-	if ok, handled := evalMediaRange(expr); handled {
+	if ok, handled := evalMediaRangeFor(expr, vw, vh); handled {
 		return ok
 	}
 	return true
 }
 
-func evalMediaRange(expr string) (bool, bool) {
+func evalMediaRangeFor(expr string, vw, vh float64) (bool, bool) {
 	// Tokenize into alternating operands and comparison operators (<=, >=, <, >, =).
 	var tokens []string
 	var ops []string
@@ -250,9 +276,9 @@ func evalMediaRange(expr string) (bool, bool) {
 	resolve := func(tok string) (float64, bool) {
 		switch tok {
 		case "width", "device-width":
-			return defaultMediaWidth, true
+			return vw, true
 		case "height", "device-height":
-			return defaultMediaHeight, true
+			return vh, true
 		default:
 			return mediaLengthPx(tok)
 		}

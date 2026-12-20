@@ -2,6 +2,7 @@ package skia
 
 import (
 	"math"
+	"strings"
 	"sync"
 
 	"golang.org/x/image/font"
@@ -107,7 +108,8 @@ func NewFonts() *Fonts {
 	return &Fonts{cache: map[fontKey]*Face{}}
 }
 
-// Face resolves a CSS family, weight, and style to a Go font face.
+// Face resolves a CSS family (or comma-separated fallback list), weight, and
+// style to the best matching system or built-in font face.
 func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *Face {
 	if fs == nil {
 		fs = NewFonts()
@@ -118,11 +120,27 @@ func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *F
 	if weight <= 0 {
 		weight = 400
 	}
-	fam := genericFamilies[family]
-	if fam == "" {
-		fam = "go"
-	}
+	fam := resolveFontFamily(family)
 	return fs.face(fam, sizePx, weight, italic)
+}
+
+func resolveFontFamily(list string) string {
+	for _, part := range strings.Split(list, ",") {
+		name := strings.ToLower(strings.Trim(strings.TrimSpace(part), `"' `))
+		if name == "" {
+			continue
+		}
+		if fam := genericFamilies[name]; fam != "" {
+			return fam
+		}
+		if len(builtin[name]) > 0 {
+			return name
+		}
+	}
+	if fam := genericFamilies["sans-serif"]; fam != "" {
+		return fam
+	}
+	return "go"
 }
 
 func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face {

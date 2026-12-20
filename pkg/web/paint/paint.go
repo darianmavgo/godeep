@@ -139,6 +139,10 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 			return
 		}
 	}
+	// CSS position: fixed — pin relative to the current viewport scroll origin.
+	if b.Style != nil && b.Style.Position == "fixed" {
+		p.offY = p.viewTop
+	}
 	// CSS position: sticky — pin vertically at top offset while scrolling within parent bounds.
 	if b.Style != nil && b.Style.Position == "sticky" && b.Style.Top.Unit != css.UnitAuto {
 		if topPx, ok := css.Resolve(b.Style.Top, b.Style.FontSize, p.maxY-p.minY); ok {

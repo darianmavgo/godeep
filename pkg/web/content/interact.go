@@ -117,6 +117,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.stylesDirty = true
 		p.boxDirty = true
 	}
 }

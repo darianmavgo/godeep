@@ -620,6 +620,9 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	}
 
 	for _, r := range rules {
+		if r.Media != "" && !mediaOK(r.Media) {
+			continue
+		}
 		if !Match(r.Sel, n) {
 			continue
 		}
@@ -1354,19 +1357,8 @@ func resolveFontSize(s string, parent float64) float64 {
 		return parent * 1.2
 	}
 	if l, ok := parseLen(s); ok {
-		switch l.Unit {
-		case UnitPx:
-			return l.Value
-		case UnitEm:
-			return l.Value * parent
-		case UnitRem:
-			return l.Value * RootFontSize
-		case UnitVw:
-			return l.Value * DefaultViewportW / 100.0
-		case UnitVh:
-			return l.Value * DefaultViewportH / 100.0
-		case UnitPercent:
-			return l.Value / 100 * parent
+		if v, ok := Resolve(l, parent, parent); ok && v > 0 {
+			return v
 		}
 	}
 	return parent
@@ -1447,12 +1439,17 @@ func parseBorderWidth(s string, font float64) float64 {
 }
 
 func firstFamily(s string) string {
-	for _, t := range tokenize(s) {
-		t = strings.Trim(t, `"' ,`)
-		if t == "" {
+	var families []string
+	for _, part := range strings.Split(s, ",") {
+		f := strings.TrimSpace(part)
+		f = strings.Trim(f, `"' `)
+		if f == "" {
 			continue
 		}
-		return strings.ToLower(t)
+		families = append(families, strings.ToLower(f))
 	}
-	return "sans-serif"
+	if len(families) == 0 {
+		return "sans-serif"
+	}
+	return strings.Join(families, ", ")
 }

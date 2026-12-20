@@ -101,7 +101,15 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 			el = h
 		}
 	}
-	e := &engine{styles: styles, replaced: replaced, fonts: fonts, focused: focused, intrCache: map[intrKey]float64{}}
+	_, vh := css.Viewport()
+	e := &engine{
+		styles:    styles,
+		replaced:  replaced,
+		fonts:     fonts,
+		focused:   focused,
+		intrCache: map[intrKey]float64{},
+		posCB:     [4]float64{0, 0, viewport, vh},
+	}
 	return e.layoutBlock(el, 0, 0, viewport, -1)
 }
 
@@ -116,6 +124,7 @@ type engine struct {
 	fonts     *skia.Fonts
 	focused   *dom.Node
 	intrCache map[intrKey]float64
+	posCB     [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
 }
 
 func (e *engine) style(n *dom.Node) *css.Style {
@@ -313,6 +322,17 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	var contentH float64
 	var absNodes []*dom.Node
 
+	savedPosCB := e.posCB
+	if st.Position != "" && st.Position != "static" {
+		padW := contentW + pad[1] + pad[3]
+		padH := specH + pad[0] + pad[2]
+		if !heightSet {
+			padH = savedPosCB[3]
+		}
+		e.posCB = [4]float64{b.X + bw[3], b.Y + bw[0], padW, padH}
+	}
+	defer func() { e.posCB = savedPosCB }()
+
 	switch {
 	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
@@ -409,18 +429,21 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 
 	// Second pass: lay out absolute/fixed children now that containing block padding box is known.
 	if len(absNodes) > 0 {
-		padX := b.X + bw[3]
-		padY := b.Y + bw[0]
-		padW := b.W - bw[3] - bw[1]
-		padH := b.H - bw[0] - bw[2]
-		if padW < 0 {
-			padW = 0
-		}
-		if padH < 0 {
-			padH = 0
+		cbAbsX, cbAbsY, cbAbsW, cbAbsH := e.posCB[0], e.posCB[1], e.posCB[2], e.posCB[3]
+		if st.Position != "" && st.Position != "static" {
+			cbAbsX = b.X + bw[3]
+			cbAbsY = b.Y + bw[0]
+			cbAbsW = b.W - bw[3] - bw[1]
+			cbAbsH = b.H - bw[0] - bw[2]
+			if cbAbsW < 0 {
+				cbAbsW = 0
+			}
+			if cbAbsH < 0 {
+				cbAbsH = 0
+			}
 		}
 		for _, an := range absNodes {
-			if pos := e.layoutPositioned(an, padX, padY, padW, padH); pos != nil {
+			if pos := e.layoutPositioned(an, cbAbsX, cbAbsY, cbAbsW, cbAbsH); pos != nil {
 				b.Children = append(b.Children, pos)
 			}
 		}
@@ -754,6 +777,13 @@ func (e *engine) layoutPositioned(n *dom.Node, cbX, cbY, cbW, cbH float64) *Box 
 	baseX, baseY := cbX, cbY
 	if st.Position == "fixed" {
 		baseX, baseY = 0, 0
+		vw, vh := css.Viewport()
+		if vw > 0 {
+			cbW = vw
+		}
+		if vh > 0 {
+			cbH = vh
+		}
 	}
 	var left, right, top, bottom float64
 	hasL, hasR, hasT, hasB := false, false, false, false
@@ -1668,22 +1698,58 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			}
 		}
 		usedH := cy - contentY
-		if heightSet && specH > usedH && len(boxes) > 0 {
-			extra := specH - usedH
-			switch st.JustifyContent {
-			case "center":
-				for _, ch := range boxes {
-					shiftBox(ch, 0, extra/2)
+		availH := 0.0
+		if heightSet && specH > availH {
+			availH = specH
+		}
+		if st.MinHeight.Unit != css.UnitAuto {
+			if mh, ok := css.Resolve(st.MinHeight, st.FontSize, e.posCB[3]); ok {
+				if st.BoxSizing == "border-box" {
+					mh -= b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]
 				}
-			case "flex-end":
-				for _, ch := range boxes {
-					shiftBox(ch, 0, extra)
+				if mh > availH {
+					availH = mh
 				}
-			case "space-between":
-				if len(boxes) > 1 {
-					step := extra / float64(len(boxes)-1)
-					for i, ch := range boxes {
-						shiftBox(ch, 0, step*float64(i))
+			}
+		}
+		if availH > usedH && len(boxes) > 0 {
+			extra := availH - usedH
+			totalGrow := 0.0
+			for _, ch := range boxes {
+				if ch.Style != nil && ch.Style.FlexGrow > 0 {
+					totalGrow += ch.Style.FlexGrow
+				}
+			}
+			if totalGrow > 0 {
+				dy := 0.0
+				for _, ch := range boxes {
+					if dy != 0 {
+						shiftBox(ch, 0, dy)
+					}
+					if ch.Style != nil && ch.Style.FlexGrow > 0 {
+						add := extra * (ch.Style.FlexGrow / totalGrow)
+						ch.H += add
+						ch.ContentH += add
+						dy += add
+					}
+				}
+				usedH = availH
+			} else {
+				switch st.JustifyContent {
+				case "center":
+					for _, ch := range boxes {
+						shiftBox(ch, 0, extra/2)
+					}
+				case "flex-end":
+					for _, ch := range boxes {
+						shiftBox(ch, 0, extra)
+					}
+				case "space-between":
+					if len(boxes) > 1 {
+						step := extra / float64(len(boxes)-1)
+						for i, ch := range boxes {
+							shiftBox(ch, 0, step*float64(i))
+						}
 					}
 				}
 			}

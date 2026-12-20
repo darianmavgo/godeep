@@ -43,19 +43,23 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 	hasVB := false
 
 	type svgShape struct {
-		tag        string
-		attrs      map[string]string
-		fill       string
-		op         float64
-		text       string
-		scaleX     float64
-		scaleY     float64
-		transX     float64
-		transY     float64
-		fontSize   float64
-		textAnchor string
-		fontWeight int
-		fontFamily string
+		tag         string
+		attrs       map[string]string
+		fill        string
+		fillOp      float64
+		stroke      string
+		strokeWidth float64
+		strokeOp    float64
+		op          float64
+		text        string
+		scaleX      float64
+		scaleY      float64
+		transX      float64
+		transY      float64
+		fontSize    float64
+		textAnchor  string
+		fontWeight  int
+		fontFamily  string
 	}
 	var shapes []svgShape
 	gradColors := map[string]color.NRGBA{}
@@ -64,26 +68,34 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 	textIdx := -1
 
 	type groupState struct {
-		fill       string
-		op         float64
-		scaleX     float64
-		scaleY     float64
-		transX     float64
-		transY     float64
-		fontSize   float64
-		textAnchor string
-		fontWeight int
-		fontFamily string
+		fill        string
+		fillOp      float64
+		stroke      string
+		strokeWidth float64
+		strokeOp    float64
+		op          float64
+		scaleX      float64
+		scaleY      float64
+		transX      float64
+		transY      float64
+		fontSize    float64
+		textAnchor  string
+		fontWeight  int
+		fontFamily  string
 	}
 	stack := []groupState{{
-		fill:       "#000000",
-		op:         1.0,
-		scaleX:     1.0,
-		scaleY:     1.0,
-		fontSize:   12.0,
-		textAnchor: "start",
-		fontWeight: 400,
-		fontFamily: "sans-serif",
+		fill:        "#000000",
+		fillOp:      1.0,
+		stroke:      "none",
+		strokeWidth: 1.0,
+		strokeOp:    1.0,
+		op:          1.0,
+		scaleX:      1.0,
+		scaleY:      1.0,
+		fontSize:    12.0,
+		textAnchor:  "start",
+		fontWeight:  400,
+		fontFamily:  "sans-serif",
 	}}
 	sawSVG := false
 
@@ -123,6 +135,14 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 			if f := attrs["fill"]; f != "" {
 				next.fill = f
 			}
+			if st := attrs["stroke"]; st != "" {
+				next.stroke = st
+			}
+			if sw := attrs["stroke-width"]; sw != "" {
+				if v := parseSVGLen(sw); v >= 0 {
+					next.strokeWidth = v
+				}
+			}
 			if opStr := attrs["opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
 					next.op *= clamp01(v)
@@ -130,7 +150,12 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 			}
 			if opStr := attrs["fill-opacity"]; opStr != "" {
 				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
-					next.op *= clamp01(v)
+					next.fillOp *= clamp01(v)
+				}
+			}
+			if opStr := attrs["stroke-opacity"]; opStr != "" {
+				if v, err := strconv.ParseFloat(opStr, 64); err == nil {
+					next.strokeOp *= clamp01(v)
 				}
 			}
 			if fs := attrs["font-size"]; fs != "" {
@@ -178,17 +203,23 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 						}
 					}
 				}
-			case "rect", "circle", "ellipse", "polygon", "path":
+			case "rect", "circle", "ellipse", "polygon", "polyline", "line", "path":
 				if skipDepth == 0 {
 					shapes = append(shapes, svgShape{
-						tag: tag, attrs: attrs, fill: next.fill, op: next.op,
+						tag: tag, attrs: attrs,
+						fill: next.fill, fillOp: next.fillOp,
+						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+						op: next.op,
 						scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
 					})
 				}
 			case "text":
 				if skipDepth == 0 {
 					shapes = append(shapes, svgShape{
-						tag: tag, attrs: attrs, fill: next.fill, op: next.op,
+						tag: tag, attrs: attrs,
+						fill: next.fill, fillOp: next.fillOp,
+						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+						op: next.op,
 						scaleX: next.scaleX, scaleY: next.scaleY, transX: next.transX, transY: next.transY,
 						fontSize: next.fontSize, textAnchor: next.textAnchor,
 						fontWeight: next.fontWeight, fontFamily: next.fontFamily,
@@ -254,28 +285,42 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 	ty := func(y float64) float64 { return (y - vbY) * sy }
 	var svgFonts *Fonts
 
-	for _, sh := range shapes {
-		if strings.EqualFold(sh.fill, "none") || strings.EqualFold(sh.fill, "transparent") {
-			continue
+	resolvePaint := func(raw string, op float64) (color.NRGBA, bool) {
+		if raw == "" || strings.EqualFold(raw, "none") || strings.EqualFold(raw, "transparent") {
+			return color.NRGBA{}, false
 		}
 		var col color.NRGBA
-		if strings.EqualFold(sh.fill, "currentcolor") {
+		if strings.EqualFold(raw, "currentcolor") {
 			col = currentColor
-		} else if strings.HasPrefix(strings.ToLower(sh.fill), "url(#") {
-			id := strings.TrimSuffix(sh.fill[5:], ")")
+		} else if strings.HasPrefix(strings.ToLower(raw), "url(#") {
+			id := strings.TrimSuffix(raw[5:], ")")
 			if gc, ok := gradColors[id]; ok {
 				col = gc
 			} else {
 				col = color.NRGBA{R: 66, G: 133, B: 244, A: 255}
 			}
-		} else if c, ok := parseSVGColor(sh.fill); ok {
+		} else if c, ok := parseSVGColor(raw); ok {
 			col = c
 		} else {
+			return color.NRGBA{}, false
+		}
+		col.A = uint8(math.Round(float64(col.A) * clamp01(op)))
+		return col, col.A > 0
+	}
+
+	avgScale := math.Min(sx, sy)
+	for _, sh := range shapes {
+		fillCol, hasFill := resolvePaint(sh.fill, sh.op*sh.fillOp)
+		strokeCol, hasStroke := resolvePaint(sh.stroke, sh.op*sh.strokeOp)
+		if sh.strokeWidth <= 0 {
+			hasStroke = false
+		}
+		if !hasFill && !hasStroke {
 			continue
 		}
-		col.A = uint8(math.Round(float64(col.A) * clamp01(sh.op)))
-		if col.A == 0 {
-			continue
+		sw := sh.strokeWidth * avgScale
+		if sw < 0.75 {
+			sw = 0.75
 		}
 		switch sh.tag {
 		case "rect":
@@ -284,37 +329,87 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 			rw := parseSVGLen(sh.attrs["width"])
 			rh := parseSVGLen(sh.attrs["height"])
 			rad := parseSVGLen(sh.attrs["rx"]) * sx
-			if rad > 0.5 {
-				FillRoundedRect(img, tx(rx), ty(ry), rw*sx, rh*sy, rad, col)
-			} else {
-				FillRect(img, tx(rx), ty(ry), rw*sx, rh*sy, col)
+			x0, y0, pw, ph := tx(rx), ty(ry), rw*sx, rh*sy
+			if hasFill {
+				if rad > 0.5 {
+					FillRoundedRect(img, x0, y0, pw, ph, rad, fillCol)
+				} else {
+					FillRect(img, x0, y0, pw, ph, fillCol)
+				}
+			}
+			if hasStroke && pw > 0 && ph > 0 {
+				pts := [][2]float64{{x0, y0}, {x0 + pw, y0}, {x0 + pw, y0 + ph}, {x0, y0 + ph}}
+				strokePolyline(img, pts, true, sw, strokeCol)
 			}
 		case "circle":
 			cx := tx(parseSVGLen(sh.attrs["cx"]))
 			cy := ty(parseSVGLen(sh.attrs["cy"]))
-			r := parseSVGLen(sh.attrs["r"]) * math.Min(sx, sy)
-			fillEllipse(img, cx, cy, r, r, col)
+			r := parseSVGLen(sh.attrs["r"]) * avgScale
+			if hasFill {
+				fillEllipse(img, cx, cy, r, r, fillCol)
+			}
+			if hasStroke && r > 0 {
+				strokeEllipse(img, cx, cy, r, r, sw, strokeCol)
+			}
 		case "ellipse":
 			cx := tx(parseSVGLen(sh.attrs["cx"]))
 			cy := ty(parseSVGLen(sh.attrs["cy"]))
 			rx := parseSVGLen(sh.attrs["rx"]) * sx
 			ry := parseSVGLen(sh.attrs["ry"]) * sy
-			fillEllipse(img, cx, cy, rx, ry, col)
+			if hasFill {
+				fillEllipse(img, cx, cy, rx, ry, fillCol)
+			}
+			if hasStroke && rx > 0 && ry > 0 {
+				strokeEllipse(img, cx, cy, rx, ry, sw, strokeCol)
+			}
+		case "line":
+			if hasStroke {
+				x1, y1 := tx(parseSVGLen(sh.attrs["x1"])), ty(parseSVGLen(sh.attrs["y1"]))
+				x2, y2 := tx(parseSVGLen(sh.attrs["x2"])), ty(parseSVGLen(sh.attrs["y2"]))
+				strokeSegment(img, x1, y1, x2, y2, sw, strokeCol)
+			}
+		case "polyline":
+			nums := parseSVGNums(sh.attrs["points"])
+			var pts [][2]float64
+			for i := 0; i+1 < len(nums); i += 2 {
+				pts = append(pts, [2]float64{tx(nums[i]), ty(nums[i+1])})
+			}
+			if hasFill && len(pts) >= 3 {
+				fillPolygons(img, [][][2]float64{pts}, fillCol)
+			}
+			if hasStroke && len(pts) >= 2 {
+				strokePolyline(img, pts, false, sw, strokeCol)
+			}
 		case "polygon":
 			nums := parseSVGNums(sh.attrs["points"])
 			var pts [][2]float64
 			for i := 0; i+1 < len(nums); i += 2 {
 				pts = append(pts, [2]float64{tx(nums[i]), ty(nums[i+1])})
 			}
-			if len(pts) >= 3 {
-				fillPolygons(img, [][][2]float64{pts}, col)
+			if hasFill && len(pts) >= 3 {
+				fillPolygons(img, [][][2]float64{pts}, fillCol)
+			}
+			if hasStroke && len(pts) >= 2 {
+				strokePolyline(img, pts, true, sw, strokeCol)
 			}
 		case "path":
 			polys := flattenSVGPath(sh.attrs["d"], tx, ty)
 			if len(polys) > 0 {
-				fillPolygons(img, polys, col)
+				if hasFill {
+					fillPolygons(img, polys, fillCol)
+				}
+				if hasStroke {
+					for _, poly := range polys {
+						if len(poly) >= 2 {
+							strokePolyline(img, poly, false, sw, strokeCol)
+						}
+					}
+				}
 			}
 		case "text":
+			if !hasFill {
+				continue
+			}
 			txt := strings.TrimSpace(sh.text)
 			if txt == "" {
 				continue
@@ -341,10 +436,77 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 			case "end":
 				px -= tw
 			}
-			DrawText(img, face, txt, px, py, col)
+			DrawText(img, face, txt, px, py, fillCol)
 		}
 	}
 	return img, "svg", nil
+}
+
+func strokePolyline(img *image.NRGBA, pts [][2]float64, closed bool, width float64, col color.NRGBA) {
+	if len(pts) < 2 {
+		return
+	}
+	for i := 0; i+1 < len(pts); i++ {
+		strokeSegment(img, pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1], width, col)
+	}
+	if closed && len(pts) >= 3 {
+		last := pts[len(pts)-1]
+		strokeSegment(img, last[0], last[1], pts[0][0], pts[0][1], width, col)
+	}
+}
+
+func strokeEllipse(img *image.NRGBA, cx, cy, rx, ry, width float64, col color.NRGBA) {
+	steps := max(int(math.Ceil(2*math.Pi*math.Max(rx, ry)/2.5)), 24)
+	if steps > 128 {
+		steps = 128
+	}
+	pts := make([][2]float64, steps)
+	for i := range steps {
+		ang := 2 * math.Pi * float64(i) / float64(steps)
+		pts[i] = [2]float64{cx + rx*math.Cos(ang), cy + ry*math.Sin(ang)}
+	}
+	strokePolyline(img, pts, true, width, col)
+}
+
+func strokeSegment(img *image.NRGBA, x0, y0, x1, y1, width float64, col color.NRGBA) {
+	r := width * 0.5
+	b := img.Bounds()
+	minX := max(int(math.Floor(math.Min(x0, x1)-r-1)), b.Min.X)
+	maxX := min(int(math.Ceil(math.Max(x0, x1)+r+1)), b.Max.X-1)
+	minY := max(int(math.Floor(math.Min(y0, y1)-r-1)), b.Min.Y)
+	maxY := min(int(math.Ceil(math.Max(y0, y1)+r+1)), b.Max.Y-1)
+	dx, dy := x1-x0, y1-y0
+	lenSq := dx*dx + dy*dy
+	for py := minY; py <= maxY; py++ {
+		cy := float64(py) + 0.5
+		for px := minX; px <= maxX; px++ {
+			cx := float64(px) + 0.5
+			var dist float64
+			if lenSq == 0 {
+				dist = math.Hypot(cx-x0, cy-y0)
+			} else {
+				t := ((cx-x0)*dx + (cy-y0)*dy) / lenSq
+				if t < 0 {
+					t = 0
+				} else if t > 1 {
+					t = 1
+				}
+				dist = math.Hypot(cx-(x0+t*dx), cy-(y0+t*dy))
+			}
+			cov := r + 0.5 - dist
+			if cov <= 0 {
+				continue
+			}
+			if cov > 1 {
+				cov = 1
+			}
+			c := col
+			c.A = uint8(math.Round(float64(col.A) * cov))
+			if c.A > 0 {
+				blendPixel(img, px, py, c)
+			}
+		}
+	}
 }
 
 func applySVGTransform(tr string, sx, sy, tx, ty *float64) {
