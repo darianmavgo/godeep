@@ -19,7 +19,8 @@ What macOS and Windows 11 both have beside the windows, in godeep. The keys are 
 | Player: films and music | YouTube's keys, below | `player FILE` | `player.go`, `video.go`, `filmui.go` |
 | Battery: health, time left, 80 % charge limit, low power mode | | `battery` | `energy.go`; `drivers/apple/smc/battery.go`; `drivers/apple/cpufreq` |
 | Screen off when idle or the lid closes; keeping it on | | `battery screen`, `battery lid`, `battery sleep`, `caffeinate` | `energy.go` |
-| Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsnet.go`, `settingsinput.go`, `settingshw.go` |
+| Settings: every choice in one window | Cmd+, | `prefs [PANE]` | `settingsgio.go`, `settingsappearance.go`, `settingsnet.go`, `settingsinput.go`, `settingshw.go` |
+| Appearance: dark/light themes, accent color, wallpaper & fit, window chrome, bar & density | | `appearance` | `appearance.go`, `settingsappearance.go`; `kernel/wm/styles/godeep-light.gss` |
 | Wi-Fi and Bluetooth menus in the bar: pick a network or device, on and off | | `wifi`, `bt`, `netset` | `radios.go` |
 | Keyboard: layouts with accents, repeat, what Caps Lock is | Ctrl+Space: next layout, when there are several | `kbd` | `inputprefs.go`; `kernel/input/layout.go`, `tuning.go` |
 | Trackpad and mouse: speeds, natural scrolling, tap to click | | `mouse` | `inputprefs.go`; `kernel/wm` `SetPointer`; `drivers/apple/spihid/trackpad.go` |

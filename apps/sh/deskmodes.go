@@ -115,6 +115,12 @@ func (dk *desktop) startMode(ctx context.Context) {
 			dk.logf("modes: %v", err)
 		}
 		dk.look_.name = styleInUse(ctx, st)
+		ap := deskPref(ctx, st, "appearance", defAppearance)
+		if ap.check() != nil {
+			ap = defAppearance
+		}
+		dk.look_.appear = ap
+		dk.look_.wallPic = loadOverrideWallpaper(ctx, st, dk.look_.name, ap.Wallpaper)
 		dropOldBar(ctx, st)
 	}
 	dk.setMode(dk.loadMode(ctx, st))
@@ -208,7 +214,12 @@ func (dk *desktop) refresh(ctx context.Context) {
 		return // starting: startMode has loaded the rest
 	}
 	changed := dk.setMode(dk.loadMode(ctx, st))
-	if name := styleInUse(ctx, st); name != dk.look_.name {
+	styleChanged := false
+	dk.styling.Lock()
+	curName := dk.look_.name
+	curAppear := dk.look_.appear
+	dk.styling.Unlock()
+	if name := styleInUse(ctx, st); name != curName {
 		if sheet, as, err := desktopStyle(ctx, dk.env, name); err != nil {
 			dk.logf("style %s: %v", name, err)
 			dk.styling.Lock()
@@ -219,8 +230,23 @@ func (dk *desktop) refresh(ctx context.Context) {
 			dk.look_.sheet, dk.look_.assets, dk.look_.name = sheet, as, name
 			dk.look_.gen++
 			dk.styling.Unlock()
+			curName = name
+			styleChanged = true
 			changed = true
 		}
+	}
+	ap := deskPref(ctx, st, "appearance", defAppearance)
+	if ap.check() != nil {
+		ap = defAppearance
+	}
+	if ap != curAppear || (styleChanged && ap.Wallpaper != "") {
+		pic := loadOverrideWallpaper(ctx, st, curName, ap.Wallpaper)
+		dk.styling.Lock()
+		dk.look_.appear = ap
+		dk.look_.wallPic = pic
+		dk.look_.gen++
+		dk.styling.Unlock()
+		changed = true
 	}
 	if changed {
 		dk.showMode(ctx)

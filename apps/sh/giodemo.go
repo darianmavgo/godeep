@@ -62,7 +62,11 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 		}
 		th := gioTheme(st.theme, st.ttf, st.ttfBold)
 		demo := &gioDemo{th: th, close: cancel}
+		styleWake, stopStyle := dk.watchStyle()
+		defer stopStyle()
+		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
+			Wake:  styleWake,
 			Scale: float32(st.scale), Text: dk.textScale,
 			ReadClipboard: func() []byte {
 				data, err := pasteClipboard(ctx, dk.env, "")
@@ -74,7 +78,13 @@ func (dk *desktop) openGioAfter(ctx context.Context, terms int, wait time.Durati
 			WriteClipboard: func(data []byte) {
 				_ = copyClipboard(ctx, dk.env, "", data)
 			},
-		}, demo.frame)
+		}, func(gtx layout.Context) {
+			if cur := dk.style.Load(); cur != nil && cur.gen != lastGen {
+				lastGen = cur.gen
+				applyGioTheme(th, cur.theme)
+			}
+			demo.frame(gtx)
+		})
 		if demo.closed {
 			return nil // Esc: closed by the user
 		}
@@ -113,7 +123,8 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if err != nil {
 			return err
 		}
-		app := mk(gioTheme(st.theme, st.ttf, st.ttfBold), cancel)
+		th := gioTheme(st.theme, st.ttf, st.ttfBold)
+		app := mk(th, cancel)
 		defer app.Closed()
 		if a, ok := app.(interface {
 			Window(context.Context, *proc.Proc, *wm.Window)
@@ -124,14 +135,36 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if a, ok := app.(interface{ Drop(wm.Drop) bool }); ok {
 			drop = a.Drop
 		}
-		var wake <-chan struct{}
+		var appWake <-chan struct{}
 		if wk, ok := app.(interface{ Wake() <-chan struct{} }); ok {
-			wake = wk.Wake()
+			appWake = wk.Wake()
+		}
+		styleWake, stopStyle := dk.watchStyle()
+		defer stopStyle()
+		var wake <-chan struct{} = styleWake
+		if appWake != nil {
+			merged := make(chan struct{}, 1)
+			wake = merged
+			p.Go(func(pctx context.Context) {
+				for {
+					select {
+					case <-pctx.Done():
+						return
+					case <-appWake:
+					case <-styleWake:
+					}
+					select {
+					case merged <- struct{}{}:
+					default:
+					}
+				}
+			})
 		}
 		rightClick := func(image.Point) { dk.popup(name, editMenu, dk.editRun) }
 		if _, ok := app.(interface{ ContextMenus() }); ok {
 			rightClick = nil // the app opens its own (rightclick.go)
 		}
+		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
 			Wake:       wake,
 			Drop:       drop,
@@ -145,7 +178,13 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 				return data
 			},
 			WriteClipboard: func(data []byte) { _ = copyClipboard(ctx, dk.env, "", data) },
-		}, app.Frame)
+		}, func(gtx layout.Context) {
+			if cur := dk.style.Load(); cur != nil && cur.gen != lastGen {
+				lastGen = cur.gen
+				applyGioTheme(th, cur.theme)
+			}
+			app.Frame(gtx)
+		})
 		if ctx.Err() != nil {
 			return nil // closed by the app
 		}
@@ -168,6 +207,16 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 // gioTheme is the house look (pkg/panel) in the desktop style's colors and
 // font, so a Gio app looks like the Settings window and the chrome around it.
 func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
+	t = resolveThemeColors(t)
+	return panel.Theme(color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent), mono, bold)
+}
+
+func applyGioTheme(th *material.Theme, t wm.Theme) {
+	t = resolveThemeColors(t)
+	panel.ApplyPalette(th, color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent))
+}
+
+func resolveThemeColors(t wm.Theme) wm.Theme {
 	if t.Background.A == 0 { // no style: godeep's
 		if sheet, err := wm.Style(defaultStyle); err == nil {
 			if d, _, err := wm.FromSheet(sheet, 1); err == nil {
@@ -175,7 +224,7 @@ func gioTheme(t wm.Theme, mono, bold []byte) *material.Theme {
 			}
 		}
 	}
-	return panel.Theme(color.NRGBA(t.Background), color.NRGBA(t.TextFocus), color.NRGBA(t.BarAccent), mono, bold)
+	return t
 }
 
 // gioDemo is a small Material screen: a title, a counter button and a

@@ -171,9 +171,10 @@ type desktop struct {
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
-	mu    sync.Mutex
-	terms map[*wm.Window]*terminal
-	n     int // terminals opened so far (names)
+	mu       sync.Mutex
+	terms    map[*wm.Window]*terminal
+	gioWakes map[chan struct{}]struct{} // open Gio windows notified on restyle
+	n        int                        // terminals opened so far (names)
 }
 
 // deskStyle is the desktop's look at one scale, from its style sheet: the
@@ -227,13 +228,16 @@ func displayScale(d gpu.Display, size image.Point) int {
 }
 
 // deskLook is what a deskStyle is made from: the style sheet, its wallpaper
-// and font, and the mode's windows. gen counts its changes.
+// and font, the mode's windows, and the person's appearance overrides. gen
+// counts its changes.
 type deskLook struct {
-	sheet  *style.Sheet
-	assets deskAssets
-	mode   *deskmode.Mode
-	name   string // the style named in godeep.db when it was loaded
-	gen    int
+	sheet   *style.Sheet
+	assets  deskAssets
+	mode    *deskmode.Mode
+	name    string // the style named in godeep.db when it was loaded
+	appear  appearancePref
+	wallPic image.Image // decoded override wallpaper from godeep.db, if any
+	gen     int
 }
 
 func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
@@ -254,6 +258,11 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 		theme.CloseButton, theme.ButtonsLeft = m.Buttons != "none", m.Buttons == "left"
 	}
 	theme.WallpaperImage = as.pic
+	pad := 10.0
+	if v, ok := sheet.Length("terminal", "padding"); ok {
+		pad = v
+	}
+	applyAppearance(&theme, &pad, l.appear, l.wallPic, scale)
 	// One face (JetBrains Mono Nerd Font, or the style's own) and one unified
 	// base size everywhere: bar, menus, window titles, Gio apps, and terminals
 	// all scale together by scale and text%.
@@ -272,10 +281,6 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 	}
 	if theme.TitleH > 0 {
 		theme.TitleH = max(theme.TitleH, mono.Height+4*scale)
-	}
-	pad := 10.0
-	if v, ok := sheet.Length("terminal", "padding"); ok {
-		pad = v
 	}
 	st := &deskStyle{scale: scale, text: text, gen: l.gen, ttf: as.mono, ttfBold: as.bold, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
 		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}
@@ -297,8 +302,10 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 	st.head, st.headFG, st.rule = b3(look.Edge), b3(look.Accent), b3(look.Control)
 	st.stripe = b3(style.Lift(look.Page, 6))
 	st.selFG, st.selBG = b3(look.OnAccent), b3(look.Accent)
-	rgb("selection-color", &st.selFG)
-	rgb("selection-background", &st.selBG)
+	if l.appear.Accent == "" {
+		rgb("selection-color", &st.selFG)
+		rgb("selection-background", &st.selBG)
+	}
 	return st, nil
 }
 
@@ -324,6 +331,35 @@ func (dk *desktop) restyle(ctx context.Context, d gpu.Display, size image.Point)
 	for _, t := range dk.list() {
 		t.screen.Invalidate() // wakes its renderer, which sees the new style
 	}
+	dk.pokeGio()
+}
+
+// watchStyle returns a wake channel signaled whenever restyle installs a new
+// deskStyle, so open Gio windows re-theme live.
+func (dk *desktop) watchStyle() (chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	dk.mu.Lock()
+	if dk.gioWakes == nil {
+		dk.gioWakes = map[chan struct{}]struct{}{}
+	}
+	dk.gioWakes[ch] = struct{}{}
+	dk.mu.Unlock()
+	return ch, func() {
+		dk.mu.Lock()
+		delete(dk.gioWakes, ch)
+		dk.mu.Unlock()
+	}
+}
+
+func (dk *desktop) pokeGio() {
+	dk.mu.Lock()
+	for ch := range dk.gioWakes {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+	dk.mu.Unlock()
 }
 
 func (dk *desktop) list() []*terminal {

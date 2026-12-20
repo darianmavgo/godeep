@@ -48,6 +48,7 @@ func init() {
 		{"wi-fi", "Wi-Fi", (*settingsApp).wifiRows},
 		{"bluetooth", "Bluetooth", nil}, // the Bluetooth window's own contents
 		{"network", "Network", (*settingsApp).networkRows},
+		{"appearance", "Appearance", (*settingsApp).appearanceRows},
 		{"desktop", "Desktop", (*settingsApp).desktopRows},
 		{"displays", "Displays", (*settingsApp).displayRows},
 		{"sound", "Sound", (*settingsApp).soundRows},

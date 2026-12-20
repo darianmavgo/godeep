@@ -1,0 +1,76 @@
+/* godeep's light look: crisp porcelain surfaces with deep charcoal ink and
+   the gopher's blue-green accent, over the transparent isometric picture
+   (godeep_isometric.webp). Format: docs/os/StyleSheets.md. */
+
+@name "godeep-light";
+@source "by hand, 2026-12-19";
+
+:root {
+	--gopher: #008ca3;        /* deeper gopher cyan for light-surface contrast */
+	--gopher-bright: #00bcd7;
+	--paper: #f4f5f7;         /* page and window background */
+	--bar: #e7eaef;           /* top bar and title bars */
+	--edge: #cfd4de;          /* subtle borders */
+	--ink: #1c1e24;           /* primary text */
+	--slate: #646b78;         /* muted labels and hints */
+	--amber: #b87a14;
+	--red: #d93f5c;
+	--green: #2e8540;
+	--blue: #2563eb;
+	--purple: #7c3aed;
+}
+
+desktop {
+	background: var(--paper);
+	background-image: "godeep_isometric.webp";
+	hint-color: var(--slate);
+}
+
+window {
+	layout: tile;
+	gaps-in: 6px;
+	gaps-out: 8px;
+	border-width: 2px;
+	corner-radius: 10px;
+	border-color: var(--edge);
+	background: var(--paper);
+	title-height: 0;
+	title-background: var(--bar);
+	title-color: var(--slate);
+	font-size: 13px;
+	shadow: 4px #b8becb;
+}
+
+window:focus {
+	border-color: var(--gopher) var(--gopher-bright);
+	title-color: var(--ink);
+}
+
+close-button { display: none; background: var(--red); color: var(--paper); }
+
+bar {
+	display: show;
+	position: top;
+	height: 28px;
+	background: var(--bar);
+	border-color: var(--edge);
+	color: var(--ink);
+	accent: var(--gopher);
+	accent-2: var(--amber);
+	muted: var(--slate);
+	alert: var(--red);
+}
+
+terminal {
+	font-size: 15px;
+	padding: 14px;
+	color: var(--ink);
+	background: var(--paper);
+	cursor-color: var(--gopher);
+	selection-color: #ffffff;
+	selection-background: var(--gopher);
+	color-0: #1c1e24;  color-1: var(--red);    color-2: var(--green); color-3: var(--amber);
+	color-4: var(--blue); color-5: var(--purple); color-6: var(--gopher); color-7: #646b78;
+	color-8: #8b92a1;  color-9: #e5536f;       color-10: #3aa150;     color-11: #cf8a1d;
+	color-12: #3b82f6; color-13: #9061f9;      color-14: var(--gopher-bright); color-15: #111318;
+}

@@ -11,7 +11,7 @@ import (
 // Every built-in sheet parses and makes a theme, at both scales.
 func TestBuiltinStyles(t *testing.T) {
 	names := StyleNames()
-	for _, want := range []string{"godeep", "godeep-night", "omarchy-tokyo-night"} {
+	for _, want := range []string{"godeep", "godeep-light", "godeep-night", "omarchy-tokyo-night"} {
 		if !strings.Contains(" "+strings.Join(names, " ")+" ", " "+want+" ") {
 			t.Errorf("no built-in style %s (have %v)", want, names)
 		}

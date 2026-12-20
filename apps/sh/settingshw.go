@@ -16,7 +16,6 @@ import (
 	"godeep/kernel/gpu"
 	"godeep/kernel/style"
 	"godeep/pkg/panel"
-	"godeep/pkg/settings"
 )
 
 // The Settings window's Displays, Sound, Battery and Accessibility panes.
@@ -42,18 +41,13 @@ func nitsAt(percent int) int {
 	return nitsMin + int(v*v*(nitsMax-nitsMin)+0.5)
 }
 
-// desktopRows choose the desktop's mode and its colors.
+// desktopRows choose the desktop's mode (bar, menus, keys and windows).
 func (a *settingsApp) desktopRows() []layout.Widget {
 	rows := []layout.Widget{a.head("Mode"),
 		a.text("The menus, the bar, the keys and how windows lie. Switching takes effect at once.")}
-	use := func(id string, on bool, do func()) layout.Widget {
-		if on {
-			return a.text("In use")
-		}
-		return a.button(id, "Use", do)
-	}
 	for _, m := range a.s.organs {
-		rows = append(rows, a.row(m.Label, m.Description, use("mode "+m.Name, m.Name == a.s.mode, func() {
+		m := m
+		rows = append(rows, a.row(m.Label, m.Description, a.use("mode "+m.Name, m.Name == a.s.mode, func() {
 			a.s.mode = m.Name
 			a.work(func(ctx context.Context) error {
 				st, err := godeepDB(ctx, a.env)
@@ -64,19 +58,18 @@ func (a *settingsApp) desktopRows() []layout.Widget {
 			}, nil)
 		})))
 	}
-	rows = append(rows, a.head("Theme"))
-	for _, n := range a.s.styles {
-		rows = append(rows, a.row(n, "", use("style "+n, n == a.s.style, func() {
-			a.s.style = n
-			a.work(func(ctx context.Context) error {
-				st, err := godeepDB(ctx, a.env)
-				if err != nil {
-					return err
+	rows = append(rows,
+		a.head("Look"),
+		a.row("Appearance", "Theme, dark and light mode, accent color, wallpaper and window chrome.", a.button("desk-appear", "Open Appearance", func() {
+			for i, p := range settingsPanes {
+				if p.id == "appearance" {
+					a.pane = i
+					a.list.ScrollTo(0)
+					break
 				}
-				return st.Put(ctx, settings.DesktopStyle, "current", n)
-			}, nil)
-		})))
-	}
+			}
+		})),
+	)
 	return rows
 }
 

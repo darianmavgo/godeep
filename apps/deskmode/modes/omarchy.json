@@ -127,6 +127,11 @@
               "action": "settings:network"
             },
             {
+              "icon": "",
+              "label": "Appearance",
+              "action": "settings:appearance"
+            },
+            {
               "icon": "󰍹",
               "label": "Displays",
               "action": "settings:displays"

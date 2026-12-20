@@ -56,9 +56,15 @@ func Theme(page, fg, accent color.NRGBA, regular, bold []byte) *material.Theme {
 	all := append(own[:len(own):len(own)], builtin()...)
 	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(all))
 	th.Face = all[0].Font.Typeface
+	ApplyPalette(th, page, fg, accent)
+	return th
+}
+
+// ApplyPalette updates th's colors in place to match a style's page, text and
+// accent colors. Call on the window's frame goroutine.
+func ApplyPalette(th *material.Theme, page, fg, accent color.NRGBA) {
 	l := style.LookOf(page, fg, accent)
 	th.Palette = material.Palette{Bg: l.Page, Fg: l.Text, ContrastBg: l.Accent, ContrastFg: l.OnAccent}
-	return th
 }
 
 // Look is the colors of th.

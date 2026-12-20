@@ -46,6 +46,7 @@ All were exact when lossless. Lossy PSNR against the source was within 0.6 dB ac
 | Sheet | What it is |
 |---|---|
 | `godeep` | **The default.** Text in the gopher's blue-green (`#00bcd7`, sampled from the gopher's face in `assets/logo/godeep-1024.png`) on charcoal grey (`#2b2d31`). The desktop picture is `godeep_isometric.jpeg`. Tiling, with a top bar. |
+| `godeep-light` | Light-mode companion to `godeep`: porcelain surfaces (`#f4f5f7`), charcoal ink (`#1c1e24`), deeper gopher cyan accent (`#008ca3`), over `godeep_isometric.webp`. |
 | `omarchy-tokyo-night` | Captured from Omarchy 4.0.0.alpha on this Mac on 2026-12-02: theme `tokyo-night`, Hyprland 0.56.2, foot. |
 | `godeep-night` | The old `wm.Night`, written as a sheet: floating windows with title bars and a close button, no bar. |
 

@@ -45,12 +45,15 @@ type sysState struct {
 	mics   []string
 	play   playSnap
 	night  nightPref
-	mode   string          // the desktop's
-	organs []deskmode.Mode // the modes there are
-	style  string
-	styles []string
-	zoom   zoomPref
-	talk   narratorPref
+	mode     string          // the desktop's
+	organs   []deskmode.Mode // the modes there are
+	style    string
+	styles   []string
+	appear   appearancePref
+	swatches []styleSwatch
+	walls    []wallOption
+	zoom     zoomPref
+	talk     narratorPref
 }
 
 func readBattery(ctx context.Context, env Env) *smc.Battery {
@@ -85,6 +88,7 @@ func readSys(ctx context.Context, env Env) sysState {
 	s.saved, _ = loadNetworks(ctx, env)
 	s.keys, s.ptr = defKeyboard, defPointer
 	s.disp, s.energy, s.mic, s.night, s.zoom, s.talk = defDisplays, defEnergy, defMic, defNight, defZoom, defNarrator
+	s.appear = defAppearance
 	names := func(ctx context.Context) []string { return styleNames(ctx, env) }
 	if st, err := deskChoices(ctx, env); err == nil {
 		names = func(ctx context.Context) []string { return styleNamesIn(ctx, st) }
@@ -92,12 +96,21 @@ func readSys(ctx context.Context, env Env) sysState {
 		s.clock = readClock(ctx, st)
 		s.disp = deskPref(ctx, st, "displays", defDisplays)
 		s.mode, s.style = deskmode.Current(ctx, st), styleInUse(ctx, st)
+		s.appear = deskPref(ctx, st, "appearance", defAppearance)
+		if s.appear.check() != nil {
+			s.appear = defAppearance
+		}
+		s.swatches = readStyleSwatches(ctx, st)
+		s.walls = readWallOptions(ctx, st)
 		s.organs, _ = deskmode.List(ctx, st)
 		s.energy = deskPref(ctx, st, "energy", defEnergy)
 		s.mic = deskPref(ctx, st, "mic", defMic)
 		s.night = deskPref(ctx, st, "night", defNight)
 		s.zoom = deskPref(ctx, st, "zoom", defZoom)
 		s.talk = deskPref(ctx, st, "narrator", defNarrator)
+	} else {
+		s.swatches = readStyleSwatches(ctx, nil)
+		s.walls = readWallOptions(ctx, nil)
 	}
 	s.styles = names(ctx)
 	s.now = deskNow(env)

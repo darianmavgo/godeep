@@ -59,7 +59,7 @@ var desktopMenu = []menuItem{
 	menuOf("Mission Control", "mission"),
 	menuOf("Screenshot…", "screenshot_menu"),
 	menuRule(),
-	menuOf("Change Wallpaper…", "settings:desktop"),
+	menuOf("Change Wallpaper…", "settings:appearance"),
 	menuOf("Displays…", "settings:displays"),
 	menuOf("Settings…", "settings"),
 }

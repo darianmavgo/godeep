@@ -88,6 +88,7 @@ type Theme struct {
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
 	Wallpaper                 string // picture name: built in (godeep_isometric.jpeg, mars-sunrise), or WallpaperImage's; empty paints Background
+	WallpaperFit              string // "", "cover", "contain", "center" (50% contain); "" uses center for isometric and cover for others
 	// BarFont and BarFontBold, if set, are a TrueType font the GDL bar
 	// sets its text in, like Omarchy's bar in the terminal font (a Nerd
 	// Font there, so the tray can show icons; BarIcons).
@@ -256,6 +257,7 @@ type Manager struct {
 	barAsked      string       // the menu the bar last asked for
 	logo          *image.NRGBA // barLogo's cache
 	wallName      string
+	wallFit       string
 	wallImg       image.Image
 	wallSize      image.Point
 	wallBG1       color.RGBA
