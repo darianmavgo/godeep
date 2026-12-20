@@ -57,7 +57,7 @@ func TestMacOSMount(t *testing.T) {
 	}()
 
 	mnt := t.TempDir()
-	opts := fmt.Sprintf("rdonly,nolocks,vers=3,tcp,noresvport,port=%d,mountport=%d", port, port)
+	opts := fmt.Sprintf("rdonly,soft,intr,timeo=10,retrans=2,nolocks,vers=3,tcp,noresvport,port=%d,mountport=%d", port, port)
 	out, err := exec.Command("/sbin/mount_nfs", "-o", opts, "127.0.0.1:/", mnt).CombinedOutput()
 	if err != nil {
 		t.Fatalf("mount_nfs -o %s: %v\n%s", opts, err, out)

@@ -21,6 +21,7 @@ import (
 	"godeep/kernel"
 	"godeep/pkg/gooutside"
 	"godeep/tools/agxlayout"
+	"godeep/tools/anylinuxfs"
 	"godeep/tools/btbond"
 	"godeep/tools/clipd"
 	"godeep/tools/efiboot/mkdtb"
@@ -50,6 +51,7 @@ var subcommands = map[string]func(){
 	"gofar":         gofar.Main,
 	"gotable":       gotable.Main,
 	"agxlayout":     agxlayout.Main,
+	"anylinuxfs":    anylinuxfs.Main,
 	"btbond":        btbond.Main,
 	"clipd":         clipd.Main,
 	"mkdtb":         mkdtb.Main,

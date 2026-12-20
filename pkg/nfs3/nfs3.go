@@ -399,9 +399,11 @@ func (s *Server) handle(ctx context.Context, msg []byte, local net.Addr) (reply 
 		return finish()
 	}
 	if h == nil {
+		s.log.Debug("nfs3: proc unavail", "prog", c.prog, "vers", c.vers, "proc", c.proc)
 		accepted(acceptProcUnavail)
 		return finish()
 	}
+	s.log.Debug("nfs3: call", "prog", c.prog, "vers", c.vers, "proc", c.proc)
 
 	accepted(acceptSuccess)
 	statAt := len(w.b) - 4

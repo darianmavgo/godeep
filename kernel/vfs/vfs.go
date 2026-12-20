@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"godeep/fs/apfs"
+	"godeep/fs/btrfs"
 	"godeep/fs/ext4"
 	"godeep/fs/fat"
 	"godeep/fs/sqlfs"
@@ -687,6 +688,9 @@ func Identify(ctx context.Context, d block.Device) (fsType, label string, err er
 	if label, ok := apfs.Identify(r); ok {
 		return "apfs", label, nil
 	}
+	if label, ok := btrfs.Identify(r); ok {
+		return "btrfs", label, nil
+	}
 	v, err := OpenFS(ctx, d)
 	if err != nil {
 		return "", "", err
@@ -706,6 +710,12 @@ func OpenFS(ctx context.Context, d block.Device) (Volume, error) {
 		return f, nil
 	case apfs.Probe(r):
 		f, err := apfs.Open(r)
+		if err != nil {
+			return nil, err
+		}
+		return f, nil
+	case btrfs.Probe(r):
+		f, err := btrfs.Open(r)
 		if err != nil {
 			return nil, err
 		}

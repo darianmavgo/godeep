@@ -268,8 +268,12 @@ func reexecPrefixArgs(exe string) []string {
 }
 
 func runMountNFS(ctx context.Context, mountpoint string, port int) error {
-	opts := fmt.Sprintf("rdonly,nolocks,vers=3,tcp,port=%d,mountport=%d", port, port)
-	cmd := exec.CommandContext(ctx, "mount_nfs", "-o", opts, "127.0.0.1:/", mountpoint)
+	opts := fmt.Sprintf("rdonly,soft,intr,timeo=20,retrans=3,nolocks,vers=3,tcp,noresvport,port=%d,mountport=%d", port, port)
+	bin := "mount_nfs"
+	if _, err := exec.LookPath(bin); err != nil {
+		bin = "/sbin/mount_nfs"
+	}
+	cmd := exec.CommandContext(ctx, bin, "-o", opts, "127.0.0.1:/", mountpoint)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
