@@ -5,6 +5,8 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"os"
+	"strconv"
 
 	"godeep/fs/btrfs"
 	"godeep/pkg/nfs3"
@@ -24,7 +26,15 @@ func init() {
 			return nil, err
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		srv := nfs3.NewServer(fsys, nfs3.Options{})
+		var nfsOpts nfs3.Options
+		if u, err := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32); err == nil && u > 0 {
+			owner := &nfs3.Owner{UID: uint32(u)}
+			if g, err := strconv.ParseUint(os.Getenv("SUDO_GID"), 10, 32); err == nil {
+				owner.GID = uint32(g)
+			}
+			nfsOpts.Owner = owner
+		}
+		srv := nfs3.NewServer(fsys, nfsOpts)
 		done := make(chan error, 1)
 		go func() {
 			done <- srv.Serve(ctx, ln)
