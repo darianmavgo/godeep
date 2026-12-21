@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imroc/req/v3"
-
 	"godeep/pkg/web/cookies"
 )
 
@@ -161,8 +159,7 @@ func TestFetcherExternalClientGetsWrapped(t *testing.T) {
 	defer srv.Close()
 
 	jar := cookies.NewCookieJar()
-	cli := req.C().DisableAutoReadResponse()
-	cli.SetCookieJar(jar)
+	cli := &http.Client{Jar: jar}
 	f := &Fetcher{Client: cli, Cookies: jar}
 
 	res, err := f.Do(context.Background(), Request{

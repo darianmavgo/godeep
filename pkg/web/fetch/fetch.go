@@ -1,10 +1,12 @@
-// Package fetch implements pure-Go HTTP(S) and VFS fetching with imroc/req/v3
-// browser TLS/HTTP2 impersonation, cap.Net dialing, RFC 6265 CookieJar, and
-// tracker blocking.
+// Package fetch implements pure-Go HTTP(S) and VFS fetching using the Go
+// standard library net/http with cap.Net dialing, RFC 6265 CookieJar,
+// in-memory subresource caching, and tracker blocking.
 package fetch
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -16,8 +18,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/imroc/req/v3"
 
 	"godeep/pkg/web/cookies"
 )
@@ -75,12 +75,12 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("fetch %s: status %d", e.URL, e.Status)
 }
 
-// Fetcher performs HTTP(S) requests with uTLS browser impersonation, optional
-// cap.Net dialing, and a persistent RFC 6265 cookie jar.
+// Fetcher performs HTTP(S) requests with Go's standard library net/http,
+// optional cap.Net dialing, an in-memory subresource cache, and a persistent
+// RFC 6265 cookie jar.
 type Fetcher struct {
-	Client        *req.Client
-	wrappedClient *req.Client
-	noCredClient  *req.Client
+	Client        *http.Client
+	wrappedClient *http.Client
 	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
 	UserAgent     string
@@ -100,8 +100,20 @@ type Fetcher struct {
 	flight    flightGroup
 }
 
-// New returns a Fetcher configured with Chrome uTLS impersonation, a 30s timeout,
-// and an in-memory RFC 6265 cookie jar.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (fn roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+type wrappedTransport struct {
+	base http.RoundTripper
+	fn   roundTripFunc
+}
+
+func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.fn(r) }
+
+// New returns a Fetcher configured with Go's standard library net/http,
+// a 30s timeout, high-concurrency connection pooling, and an in-memory
+// RFC 6265 cookie jar.
 func New() *Fetcher {
 	jar := cookies.NewCookieJar()
 	f := &Fetcher{
@@ -115,51 +127,38 @@ func New() *Fetcher {
 	return f
 }
 
-func (f *Fetcher) buildClient() *req.Client {
-	c := req.C().
-		SetTimeout(30 * time.Second).
-		DisableAutoReadResponse()
-
-	switch strings.ToLower(strings.TrimSpace(f.Impersonate)) {
-	case "", "chrome":
-		c.ImpersonateChrome()
-	case "firefox":
-		c.ImpersonateFirefox()
-	case "safari":
-		c.ImpersonateSafari()
-	case "none", "off":
-	default:
-		c.ImpersonateChrome()
+func (f *Fetcher) buildClient() *http.Client {
+	tr := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConns:        128,
+		MaxIdleConnsPerHost: 16,
+		MaxConnsPerHost:     16,
+		IdleConnTimeout:     90 * time.Second,
+		ForceAttemptHTTP2:   true,
 	}
-	// imroc/req's ImpersonateChrome/Firefox/Safari presets default to
-	// Accept-Language: zh-CN,zh;q=0.9, causing internationalized sites like
-	// accounts.google.com to serve Chinese (which renders as missing-glyph
-	// boxes without CJK fonts). Override to English by default.
-	c.SetCommonHeader("Accept-Language", "en-US,en;q=0.9")
-
-	// Pool tuning for parallel subresource loading: a page pulls dozens of
-	// CSS/JS/image/font files from a handful of hosts at once.
-	t := c.GetTransport()
-	t.MaxIdleConns = 128
-	t.MaxIdleConnsPerHost = 16
-	t.MaxConnsPerHost = 16
-	t.IdleConnTimeout = 90 * time.Second
-
-	c.SetCookieJar(nil)
-	t.WrapRoundTripFunc(f.wrapRoundTrip)
 	if f.Dial != nil {
-		c.SetDial(f.Dial)
+		tr.DialContext = f.Dial
 	}
 	if f.Now != nil {
-		c.GetTLSClientConfig().Time = f.Now
+		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
-	return c
+	return &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
+	}
 }
 
-func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) req.HttpRoundTripFunc {
+func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
+
+		if r2.Header.Get("User-Agent") == "" {
+			r2.Header.Set("User-Agent", f.GetUserAgent())
+		}
+		if r2.Header.Get("Accept-Language") == "" {
+			r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		}
 
 		var initU *url.URL
 		if meta.initiatorOrigin != "" {
@@ -252,29 +251,22 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) req.HttpRoundTripFunc {
 	}
 }
 
-func (f *Fetcher) client() *req.Client {
+func (f *Fetcher) client() *http.Client {
 	f.clientMu.Lock()
 	defer f.clientMu.Unlock()
 	if f.Client == nil {
 		f.Client = f.buildClient()
 		f.wrappedClient = f.Client
 	} else if f.wrappedClient != f.Client {
-		f.Client.SetCookieJar(nil)
-		f.Client.GetTransport().WrapRoundTripFunc(f.wrapRoundTrip)
+		f.Client.Jar = nil
+		base := f.Client.Transport
+		if base == nil {
+			base = http.DefaultTransport
+		}
+		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(base)}
 		f.wrappedClient = f.Client
 	}
 	return f.Client
-}
-
-func (f *Fetcher) clientNoCred() *req.Client {
-	f.clientMu.Lock()
-	defer f.clientMu.Unlock()
-	if f.noCredClient == nil {
-		c := f.buildClient()
-		c.SetCookieJar(nil)
-		f.noCredClient = c
-	}
-	return f.noCredClient
 }
 
 // SetCookieJar attaches jar to Fetcher.Cookies.
@@ -315,7 +307,6 @@ func (f *Fetcher) SetUserAgent(ua string) string {
 	f.uaMu.Lock()
 	f.UserAgent = resolved
 	f.uaMu.Unlock()
-	f.client().SetUserAgent(resolved)
 	return resolved
 }
 
@@ -384,26 +375,30 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 	}
 	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
-	req := cli.R().SetContext(reqCtx)
-	for k, vs := range r.Header {
-		for _, v := range vs {
-			req.SetHeader(k, v)
-		}
-	}
-	if r.Referrer != "" && r.Header.Get("Referer") == "" {
-		if ref := ReferrerHeader(r.Referrer, u); ref != "" {
-			req.SetHeader("Referer", ref)
-		}
-	}
+	var bodyReader io.Reader
 	if len(r.Body) > 0 {
-		req.SetBodyBytes(r.Body)
+		bodyReader = bytes.NewReader(r.Body)
 	}
-
-	resp, err := req.Send(method, u.String())
+	hreq, err := http.NewRequestWithContext(reqCtx, method, u.String(), bodyReader)
 	if err != nil {
 		return nil, err
 	}
-	if resp.Response == nil {
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			hreq.Header.Add(k, v)
+		}
+	}
+	if r.Referrer != "" && hreq.Header.Get("Referer") == "" {
+		if ref := ReferrerHeader(r.Referrer, u); ref != "" {
+			hreq.Header.Set("Referer", ref)
+		}
+	}
+
+	resp, err := cli.Do(hreq)
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil {
 		return nil, errors.New("fetch: empty HTTP response")
 	}
 	if resp.Body != nil {
@@ -421,8 +416,8 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		}
 	}
 	finalURL := u.String()
-	if resp.Response.Request != nil && resp.Response.Request.URL != nil {
-		finalURL = resp.Response.Request.URL.String()
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
 	}
 	res := &Response{
 		URL:        finalURL,

@@ -564,7 +564,14 @@ func TestTrackerBlockingSkipsNetworkAndCache(t *testing.T) {
 
 func TestBuildClientPoolTuning(t *testing.T) {
 	f := New()
-	tr := f.client().GetTransport()
+	wt, ok := f.client().Transport.(*wrappedTransport)
+	if !ok {
+		t.Fatalf("unexpected transport type %T", f.client().Transport)
+	}
+	tr, ok := wt.base.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected base transport type %T", wt.base)
+	}
 	if tr.MaxIdleConns != 128 || tr.MaxIdleConnsPerHost != 16 || tr.MaxConnsPerHost != 16 || tr.IdleConnTimeout != 90*time.Second {
 		t.Fatalf("pool = %d/%d/%d/%v", tr.MaxIdleConns, tr.MaxIdleConnsPerHost, tr.MaxConnsPerHost, tr.IdleConnTimeout)
 	}

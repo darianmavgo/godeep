@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-316 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+317 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -877,6 +877,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Chromium CSSOM (758 properties, CSS.supports) and subresource Referer parity | 2026-12-21 16:09 |  |  | Matched local Chromium's exact 758 element.style CSSOM properties and Blink -webkit- aliases (cssom_props.txt, cssom.go), value canonicalization, and full CSS.supports(not/and/or/selector/font-tech); added strict-origin-when-cross-origin Referer headers for stylesheets, scripts, images, modules, and iframes (HN Referer netdiff -> 0); verified 3x across pkg/web/js, fetch, content, and webref |
 | Google accounts.google.com JS ordering, KeyboardEvent keyCode, and browser identity fidelity | 2026-12-21 17:40 |  |  | Fixed dynamic async=false script insertion-order execution (ReserveInOrder), KeyboardEvent keyCode/which/code for Enter submit, navigator.userAgentData/vendor, [native code] built-ins, window.chrome, Notification, and Intl timezone; accounts.google.com now loads with 0 jserrors and sends real batchexecute lookup on Next/Enter (server-side /v3/signin/rejected risk check still pending in pkg/web/fetch); verified 3x across pkg/web/js and pkg/web/content |
 | default Accept-Language en-US (fix accounts.google.com zh_CN) | 2026-12-21 16:59 |  |  | Overrode imroc/req ImpersonateChrome/Firefox/Safari default Accept-Language: zh-CN to en-US,en;q=0.9 in pkg/web/fetch/fetch.go; verified accounts.google.com renders crisp English Sign-In (zero missing-glyph boxes) and 3x TestDefaultAcceptLanguageEnglish |
+| remove github.com/imroc/req/v3, switch to stdlib net/http everywhere | 2026-12-21 18:42 |  |  | Deleted github.com/imroc/req/v3 from go.mod, go.sum, pkg/web/fetch, apps/gofar, and apps/sh/browse.go; replaced with stdlib net/http + http.Transport (HTTP/2, 128/16 pool, English Accept-Language, SameSite cookies, LRU cache, and BlockTrackers=true in desktop GoFar); verified 3x across pkg/web/fetch and apps/gofar |
 
 ## `pkg/web/css`
 

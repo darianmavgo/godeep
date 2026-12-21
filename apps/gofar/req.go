@@ -2,43 +2,44 @@ package gofar
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"strings"
 	"time"
 
-	"github.com/imroc/req/v3"
-
 	"godeep/pkg/settings"
+	"godeep/pkg/web/fetch"
 )
 
 // DefaultMaxBytes is the default response body cap when RequestOptions.MaxBytes is 0.
 const DefaultMaxBytes int64 = 16 << 20
 
-// RequestOptions configures GoFar's imroc/req HTTP client and requests.
+// RequestOptions configures GoFar's stdlib net/http client and requests.
 type RequestOptions struct {
 	Method      string
 	Headers     [][2]string
 	Body        string
+	Impersonate string // "", "chrome", "firefox", "safari", "none"
 	UserAgent   string
-	Impersonate string // "", "chrome" (default), "firefox", "safari", "none"
-	Timeout     time.Duration
-	Insecure    bool
 	HTTP3       bool
+	Insecure    bool
 	NoCache     bool
+	Timeout     time.Duration
 	MaxBytes    int64
+	DumpTo      io.Writer
 	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
 	Now         func() time.Time
-	DumpTo      io.Writer
 }
 
 func (o RequestOptions) method() string {
-	if m := strings.TrimSpace(o.Method); m != "" {
-		return strings.ToUpper(m)
+	if o.Method != "" {
+		return strings.ToUpper(o.Method)
 	}
 	if o.Body != "" {
 		return http.MethodPost
@@ -60,70 +61,105 @@ func (o RequestOptions) timeout() time.Duration {
 	return 20 * time.Second
 }
 
-// NewReqClient constructs an imroc/req/v3 Client configured for GoFar,
-// supporting browser TLS/HTTP2 impersonation, custom cap.Net dialing, and
-// godeep's TLS wall clock.
-func NewReqClient(opts RequestOptions) *req.Client {
-	c := req.C().
-		SetTimeout(opts.timeout()).
-		DisableAutoReadResponse()
-
-	switch strings.ToLower(strings.TrimSpace(opts.Impersonate)) {
+func (o RequestOptions) effectiveUA() string {
+	if o.UserAgent != "" {
+		return o.UserAgent
+	}
+	switch strings.ToLower(strings.TrimSpace(o.Impersonate)) {
 	case "", "chrome":
-		c.ImpersonateChrome()
+		return fetch.ResolveUserAgent("chrome")
 	case "firefox":
-		c.ImpersonateFirefox()
+		return fetch.ResolveUserAgent("firefox")
 	case "safari":
-		c.ImpersonateSafari()
+		return fetch.ResolveUserAgent("safari")
 	case "none", "off":
-		// Plain Go TLS / HTTP headers.
+		return fetch.DefaultUserAgent
 	default:
-		c.ImpersonateChrome()
+		return fetch.ResolveUserAgent("chrome")
 	}
-	// imroc/req's ImpersonateChrome/Firefox/Safari presets stamp
-	// Accept-Language: zh-CN,zh;q=0.9 by default. Override to English so
-	// sites like accounts.google.com don't serve Simplified Chinese.
-	c.SetCommonHeader("Accept-Language", "en-US,en;q=0.9")
-
-	if opts.UserAgent != "" {
-		c.SetUserAgent(opts.UserAgent)
-	}
-	if opts.Dial != nil {
-		c.SetDial(opts.Dial)
-	}
-	if opts.Now != nil {
-		c.GetTLSClientConfig().Time = opts.Now
-	}
-	if opts.Insecure {
-		c.EnableInsecureSkipVerify()
-	}
-	if opts.HTTP3 {
-		c.EnableHTTP3()
-	}
-	if opts.DumpTo != nil {
-		c.EnableDumpAllTo(opts.DumpTo)
-	}
-	return c
 }
 
-// ReqDo executes a single HTTP request with imroc/req and returns the HTTP
-// response metadata alongside the bounded response body.
-func ReqDo(ctx context.Context, c *req.Client, opts RequestOptions, u string) (*http.Response, []byte, error) {
+type gofarTransport struct {
+	base   http.RoundTripper
+	ua     string
+	dumpTo io.Writer
+}
+
+func (t *gofarTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r2 := r.Clone(r.Context())
+	if r2.Header.Get("User-Agent") == "" && t.ua != "" {
+		r2.Header.Set("User-Agent", t.ua)
+	}
+	if r2.Header.Get("Accept-Language") == "" {
+		r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	}
+	if t.dumpTo != nil {
+		if b, err := httputil.DumpRequestOut(r2, false); err == nil {
+			_, _ = t.dumpTo.Write(b)
+		}
+	}
+	resp, err := t.base.RoundTrip(r2)
+	if err == nil && resp != nil && t.dumpTo != nil {
+		if b, derr := httputil.DumpResponse(resp, false); derr == nil {
+			_, _ = t.dumpTo.Write(b)
+		}
+	}
+	return resp, err
+}
+
+// NewReqClient constructs a stdlib net/http Client configured for GoFar,
+// supporting high-concurrency HTTP/2 pooling, custom cap.Net dialing,
+// godeep's TLS wall clock, and English Accept-Language defaults.
+func NewReqClient(opts RequestOptions) *http.Client {
+	tr := &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		MaxIdleConns:        128,
+		MaxIdleConnsPerHost: 16,
+		MaxConnsPerHost:     16,
+		IdleConnTimeout:     90 * time.Second,
+		ForceAttemptHTTP2:   true,
+	}
+	if opts.Dial != nil {
+		tr.DialContext = opts.Dial
+	}
+	if opts.Now != nil || opts.Insecure {
+		tr.TLSClientConfig = &tls.Config{
+			Time:               opts.Now,
+			InsecureSkipVerify: opts.Insecure,
+		}
+	}
+	return &http.Client{
+		Timeout: opts.timeout(),
+		Transport: &gofarTransport{
+			base:   tr,
+			ua:     opts.effectiveUA(),
+			dumpTo: opts.DumpTo,
+		},
+	}
+}
+
+// ReqDo executes a single HTTP request with stdlib net/http and returns the
+// HTTP response metadata alongside the bounded response body.
+func ReqDo(ctx context.Context, c *http.Client, opts RequestOptions, u string) (*http.Response, []byte, error) {
 	if c == nil {
 		c = NewReqClient(opts)
 	}
-	r := c.R().SetContext(ctx)
-	for _, h := range opts.Headers {
-		r.SetHeader(h[0], h[1])
-	}
+	var bodyReader io.Reader
 	if opts.Body != "" {
-		r.SetBodyString(opts.Body)
+		bodyReader = strings.NewReader(opts.Body)
 	}
-	resp, err := r.Send(opts.method(), u)
+	req, err := http.NewRequestWithContext(ctx, opts.method(), u, bodyReader)
 	if err != nil {
 		return nil, nil, err
 	}
-	if resp.Response == nil {
+	for _, h := range opts.Headers {
+		req.Header.Set(h[0], h[1])
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	if resp == nil {
 		return nil, nil, errors.New("gofar: empty HTTP response")
 	}
 	if resp.Body != nil {
@@ -134,17 +170,17 @@ func ReqDo(ctx context.Context, c *req.Client, opts RequestOptions, u string) (*
 	if resp.Body != nil {
 		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
-			return resp.Response, nil, err
+			return resp, nil, err
 		}
 		if int64(len(body)) > limit {
 			body = body[:limit]
 		}
 	}
-	return resp.Response, body, nil
+	return resp, body, nil
 }
 
-// ReqFetch returns a fetch function backed by imroc/req without caching.
-func ReqFetch(c *req.Client, opts RequestOptions) func(ctx context.Context, u string) ([]byte, error) {
+// ReqFetch returns a fetch function backed by stdlib net/http without caching.
+func ReqFetch(c *http.Client, opts RequestOptions) func(ctx context.Context, u string) ([]byte, error) {
 	if c == nil {
 		c = NewReqClient(opts)
 	}
@@ -160,11 +196,10 @@ func ReqFetch(c *req.Client, opts RequestOptions) func(ctx context.Context, u st
 	}
 }
 
-// CachedReqFetch is the imroc/req counterpart of CachedFetch: GET requests
-// without a body or NoCache use st's Chromium-style HTTP cache in godeep.db
-// (freshness, ETag/Last-Modified 304 revalidation, Vary, offline stale
-// fallback), while all network calls go through imroc/req.
-func CachedReqFetch(st *settings.Store, c *req.Client, opts RequestOptions) func(ctx context.Context, u string) ([]byte, error) {
+// CachedReqFetch is the HTTP-cached fetch backed by stdlib net/http and st's
+// Chromium-style HTTP cache in godeep.db (freshness, ETag/Last-Modified 304
+// revalidation, Vary, offline stale fallback).
+func CachedReqFetch(st *settings.Store, c *http.Client, opts RequestOptions) func(ctx context.Context, u string) ([]byte, error) {
 	if c == nil {
 		c = NewReqClient(opts)
 	}
@@ -174,7 +209,7 @@ func CachedReqFetch(st *settings.Store, c *req.Client, opts RequestOptions) func
 	cache := st.Hash()
 	_ = st.Cache(oldCacheNS).Clear(context.Background())
 	limit := opts.limit()
-	baseHeaders := effectiveReqHeaders(c, opts)
+	baseHeaders := effectiveReqHeaders(opts)
 
 	return func(ctx context.Context, u string) ([]byte, error) {
 		key := cacheKey(u)
@@ -191,27 +226,30 @@ func CachedReqFetch(st *settings.Store, c *req.Client, opts RequestOptions) func
 			return e.Value, nil
 		}
 
-		r := c.R().SetContext(ctx)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return nil, err
+		}
 		for _, h := range opts.Headers {
-			r.SetHeader(h[0], h[1])
+			req.Header.Set(h[0], h[1])
 		}
 		if have {
 			if m.ETag != "" {
-				r.SetHeader("If-None-Match", m.ETag)
+				req.Header.Set("If-None-Match", m.ETag)
 			}
 			if m.LastModified != "" {
-				r.SetHeader("If-Modified-Since", m.LastModified)
+				req.Header.Set("If-Modified-Since", m.LastModified)
 			}
 		}
 
-		resp, err := r.Get(u)
+		resp, err := c.Do(req)
 		if err != nil {
 			if have && !m.MustRevalidate && ctx.Err() == nil {
 				return e.Value, nil // offline: serve stale copy
 			}
 			return nil, err
 		}
-		if resp.Response == nil {
+		if resp == nil {
 			return nil, errors.New("gofar: empty HTTP response")
 		}
 		if resp.Body != nil {
@@ -268,18 +306,12 @@ func CachedReqFetch(st *settings.Store, c *req.Client, opts RequestOptions) func
 	}
 }
 
-func effectiveReqHeaders(c *req.Client, opts RequestOptions) http.Header {
+func effectiveReqHeaders(opts RequestOptions) http.Header {
 	h := make(http.Header)
-	if c != nil && c.Headers != nil {
-		for k, vals := range c.Headers {
-			cp := make([]string, len(vals))
-			copy(cp, vals)
-			h[http.CanonicalHeaderKey(k)] = cp
-		}
+	if ua := opts.effectiveUA(); ua != "" {
+		h.Set("User-Agent", ua)
 	}
-	if opts.UserAgent != "" {
-		h.Set("User-Agent", opts.UserAgent)
-	}
+	h.Set("Accept-Language", "en-US,en;q=0.9")
 	for _, kv := range opts.Headers {
 		h.Set(kv[0], kv[1])
 	}
