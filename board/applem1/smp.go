@@ -226,6 +226,7 @@ func startSMP(root *fdt.Node, limit int, report func(string)) {
 		// the core looks itself up in smpMPIDR and reads smpBoot with
 		// its MMU off: both must be in memory, not just in our cache
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpBoot))), uint64(unsafe.Sizeof(smpBoot)))
+		dcache_clean(uint64(uintptr(unsafe.Pointer(&bootVHE))), uint64(unsafe.Sizeof(bootVHE))) // godeep.el2: stay at EL2
 		dcache_clean(uint64(uintptr(unsafe.Pointer(&smpMPIDR))), uint64(unsafe.Sizeof(smpMPIDR)))
 		gated := report != nil && smpGateNext.Swap(false)
 		if gated {

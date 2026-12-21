@@ -8,7 +8,15 @@
 //   1. keep the device tree the boot loader passes in x0 (Linux Image boot,
 //      m1n1, U-Boot booti), copying it out of the way of the Go heap;
 //   2. enter at EL2 (m1n1 / EL2 boot) and drop to EL1, which
-//      the generic version can't do (it only handles EL1 and EL3).
+//      the generic version can't do (it only handles EL1 and EL3);
+//      or, with godeep.el2 among the boot arguments, stay at EL2 as a VHE
+//      host (HCR_EL2.E2H=1, TGE=1), the way macOS (XNU) and Asahi Linux run.
+//      With E2H=1 and TGE=1 the CPU redirects the kernel's *_EL1 register
+//      accesses (SCTLR, TCR, TTBR0, MAIR, VBAR, ESR, ELR, SPSR, FAR,
+//      CPACR, CNTKCTL) to the *_EL2 registers and its CNTV_*/CNTP_*_EL0
+//      timer accesses to CNTHV_*/CNTHP_*_EL2, so everything above this file
+//      runs unchanged. TPIDR_EL1 and Apple's IMPDEF registers are not
+//      redirected and work from EL2 as they are.
 
 // FDT copy area: the first 2MB of the DMA region (see mem.go).
 #define FDT_COPY 0x10200000000		// DMA_BASE (mem.go)
@@ -20,7 +28,9 @@
 // Boot log (mem.go BOOTLOG_*, bootlog.go): the previous boot's half and
 // this boot's, in RAM that a warm reset keeps. One letter per step here:
 //   E entry  R running at the link address  H entered at EL2  V VHE
-//   L at EL1  F device tree copied  X early vectors  M MMU on  G Go runtime next
+//   2 staying at EL2 as a VHE host (godeep.el2)
+//   L SCTLR reset (at EL1, or at EL2 after 2)  F device tree copied
+//   X early vectors  M MMU on  G Go runtime next
 #define BOOTLOG_PREV 0x1021ff00000
 #define BOOTLOG_CUR  0x1021ff01000
 #define BOOTLOG_MAGIC 0x474c544f4f424447	// "GDBOOTLG" (kernel/pstore.BootLogMagic64)
@@ -45,6 +55,19 @@ DATA ·bootFDT+0(SB)/8, $0
 GLOBL ·bootFDT(SB), NOPTR, $8
 DATA ·bootEL+0(SB)/8, $0
 GLOBL ·bootEL(SB), NOPTR, $8
+// bootVHE: 1 when the kernel stays at EL2 as a VHE host (godeep.el2).
+// The other cores read it with their MMU off (smp.go cleans it).
+DATA ·bootVHE+0(SB)/8, $0
+GLOBL ·bootVHE(SB), NOPTR, $8
+
+// The boot argument that keeps the kernel at EL2 (el2_arg).
+DATA el2Key<>+0(SB)/8, $"godeep.e"
+DATA el2Key<>+8(SB)/2, $"l2"
+GLOBL el2Key<>(SB), RODATA, $16
+#define EL2_KEY_LEN 10
+
+// HCR_EL2 of a VHE host: E2H (34), RW (31), TGE (27); no traps, no stage 2.
+#define HCR_VHE_HOST 0x488000000
 
 TEXT runtime∕godeep·CPUInit(SB),NOSPLIT|NOFRAME,$0
 start:
@@ -115,12 +138,14 @@ copied_image:
 relocated:
 	BOOTMARK('R')
 	MOVD	$0, R21			// E2H seen at EL2 (bootE2H)
+	MOVD	$0, R23			// staying at EL2 as a VHE host (bootVHE)
 	MRS	CurrentEL, R20
 	LSR	$2, R20, R20
 	AND	$3, R20, R20		// entry exception level
 	CMP	$2, R20
 	BNE	at_el1
 	BOOTMARK('H')
+	BL	el2_arg(SB)		// R23 = 1: godeep.el2 among the boot arguments
 
 	// EL2 -> EL1 (docs/mac/TargetMyMac.md §3.2). No stage-2 translation, no
 	// traps, EL1 owns the timers and the GIC CPU interface.
@@ -138,11 +163,13 @@ relocated:
 	// of CPTR_EL2 and CNTHCTL_EL2: read E2H back and use the right one.
 	WORD	$0xd53c1100		// mrs x0, hcr_el2
 	TBNZ	$34, R0, vhe
+	MOVD	$0, R23			// no VHE: godeep.el2 can't keep the kernel at EL2
 	MOVD	$0x33ff, R0		// CPTR_EL2 (E2H=0): RES1 bits, TFP=0: no FP/SIMD traps
 	B	cptr
 vhe:
 	MOVD	$1, R21
 	BOOTMARK('V')
+	CBNZ	R23, el2host
 	// Apple: let EL1's timers raise their FIQ (VM_TMR_FIQ_ENA_EL2, V and P;
 	// irq.go), and turn EL2's own timers off, whose FIQs EL1 couldn't clear.
 	MOVD	$3, R0
@@ -168,14 +195,55 @@ cptr:
 	ISB	$15
 	ERET
 
+	// godeep.el2: stay at EL2 as a VHE host (E2H=1, TGE=1), like XNU and
+	// Asahi Linux. The kernel's *_EL1 register names now reach EL2's, and
+	// its CNTV timer is EL2's virtual timer (CNTHV), whose FIQ Apple wires
+	// to the core with no enable bit. The guest (EL1) timers are turned off
+	// and kept from raising FIQs (VM_TMR_FIQ_ENA_EL2 = 0), as Linux's
+	// irq-apple-aic.c aic_init_cpu does when it runs at EL2.
+el2host:
+	BOOTMARK('2')
+	MOVD	$HCR_VHE_HOST, R0
+	WORD	$0xd51c1100		// msr hcr_el2, x0
+	ISB	$15
+	MOVD	$0, R0
+	WORD	$0xd51c2100		// msr vttbr_el2, x0: no stage-2 table
+	WORD	$0xd51df160		// msr s3_5_c15_c1_3, x0: VM_TMR_FIQ_ENA_EL2 = 0 (guest timers)
+	WORD	$0xd51de320		// msr cntv_ctl_el02, x0: guest virtual timer off
+	WORD	$0xd51de220		// msr cntp_ctl_el02, x0: guest physical timer off
+	WORD	$0xd51ce220		// msr cnthp_ctl_el2, x0: ours now (CNTP_*_EL0), off until armed
+	WORD	$0xd51ce320		// msr cnthv_ctl_el2, x0: ours now (CNTV_*_EL0), off until armed
+	WORD	$0xd51c1160		// msr hstr_el2, x0
+	WORD	$0xd51ce060		// msr cntvoff_el2, x0 (not applied with TGE=1)
+	MOVD	$(3<<20), R0		// CPTR_EL2 (E2H=1, CPACR layout): FPEN=0b11
+	WORD	$0xd51c1140		// msr cptr_el2, x0
+	WORD	$0xd53ce100		// mrs x0, cnthctl_el2
+	ORR	$0xc03, R0, R0		// counter/timer access (E2H=1 layout; only EL0's bits matter with TGE=1)
+	WORD	$0xd51ce100		// msr cnthctl_el2, x0
+	// vGIC maintenance interrupt off, if the core has a GIC CPU interface
+	// (ID_AA64PFR0_EL1.GIC; ICH_HCR_EL2 is UNDEFINED without one)
+	MRS	ID_AA64PFR0_EL1, R0
+	UBFX	$24, R0, $4, R0
+	CBZ	R0, el2host_done
+	MOVD	$0, R0
+	WORD	$0xd51ccb00		// msr ich_hcr_el2, x0
+el2host_done:
+	ISB	$15
+	B	·el1entry(SB)
+
 at_el1:
 	B	·el1entry(SB)
 
+// el1entry is the kernel's entry at the level it runs at: EL1, or EL2 as a
+// VHE host with godeep.el2 (bootVHE), where the *_EL1 names below reach
+// the *_EL2 registers.
 TEXT ·el1entry(SB),NOSPLIT|NOFRAME,$0
 	MOVD	$·bootEL(SB), R1
 	MOVD	R20, (R1)
 	MOVD	$·bootE2H(SB), R1
 	MOVD	R21, (R1)
+	MOVD	$·bootVHE(SB), R1
+	MOVD	R23, (R1)
 
 	// Copy a valid device tree (magic 0xd00dfeed, big endian) to FDT_COPY.
 	CBZ	R19, no_fdt
@@ -308,6 +376,61 @@ blocks:
 	SUB	R2, RSP
 	BOOTMARK('G')
 	B	_rt0_godeep_start(SB)
+
+// el2_arg sets R23 to 1 if the boot loader's device tree (R19) holds the
+// word godeep.el2: at a property value's start (4-byte aligned) or after a
+// space, and followed by a space or NUL, as in /chosen/bootargs. The MMU
+// may be off (Device memory): byte loads only past the header. Uses R0-R7.
+TEXT el2_arg(SB),NOSPLIT|NOFRAME,$0
+	MOVD	$0, R23
+	CBZ	R19, el2_done
+	TST	$3, R19
+	BNE	el2_done
+	MOVWU	(R19), R1
+	MOVW	$0xedfe0dd0, R2
+	CMPW	R2, R1
+	BNE	el2_done
+	MOVWU	4(R19), R1		// totalsize (big endian)
+	REVW	R1, R1
+	MOVD	$FDT_MAX, R2
+	CMP	R2, R1
+	BHI	el2_done
+	CMP	$(EL2_KEY_LEN+2), R1
+	BLO	el2_done
+	SUB	$(EL2_KEY_LEN+1), R1, R1	// last start: the byte after the key stays inside
+	MOVD	$el2Key<>(SB), R2
+	MOVD	$4, R3			// first start (0-3 are the magic)
+el2_loop:
+	CMP	R1, R3
+	BHI	el2_done
+	ADD	R19, R3, R4
+	MOVD	$0, R5
+el2_cmp:
+	MOVBU	(R4)(R5), R6
+	MOVBU	(R2)(R5), R7
+	CMPW	R6, R7
+	BNE	el2_next
+	ADD	$1, R5, R5
+	CMP	$EL2_KEY_LEN, R5
+	BNE	el2_cmp
+	MOVBU	EL2_KEY_LEN(R4), R6	// after: NUL or space
+	CBZW	R6, el2_before
+	CMPW	$0x20, R6
+	BNE	el2_next
+el2_before:
+	TST	$3, R3			// a property value's start
+	BEQ	el2_found
+	MOVBU	-1(R4), R6		// or after a space
+	CMPW	$0x20, R6
+	BNE	el2_next
+el2_found:
+	MOVD	$1, R23
+	RET
+el2_next:
+	ADD	$1, R3, R3
+	B	el2_loop
+el2_done:
+	RET
 
 // bootlog_init keeps the previous boot's log (if this boot's half holds
 // one, it's the previous boot's: copy it to BOOTLOG_PREV) and starts an

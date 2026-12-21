@@ -2,6 +2,9 @@
 
 #include "textflag.h"
 
+// HCR_EL2 of a VHE host: E2H (34), RW (31), TGE (27) (entry_arm64.s).
+#define HCR_VHE_HOST 0x488000000
+
 // func secondaryEntryAddr() uint64 (identity-mapped: PC-relative = physical)
 TEXT ·secondaryEntryAddr(SB),NOSPLIT,$0-8
 	MOVD	$·secondaryEntry(SB), R0
@@ -80,7 +83,8 @@ done:
 	RET
 
 // secondaryEntry: m1n1 releases a parked core here, at EL2 (E2H=1 on
-// Apple cores), MMU off. Same EL2 -> EL1 drop as cpuinit (entry_arm64.s).
+// Apple cores), MMU off. Same EL2 -> EL1 drop as cpuinit (entry_arm64.s),
+// or with godeep.el2 the same stay at EL2 as a VHE host (el2host).
 TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
 	// probe smp (smpprobe.go): record how m1n1 handed the core over, then
 	// checkpoint 1, where a gated bring-up waits for the boot core
@@ -101,6 +105,13 @@ TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0
 	BEQ	at_el2
 	B	·secondaryEL1(SB)
 at_el2:
+	// godeep.el2 (bootVHE, set by the boot core, cleaned to memory before
+	// the release): stay at EL2 as a VHE host, if this core has E2H too
+	MOVD	·bootVHE(SB), R1
+	CBZ	R1, drop
+	WORD	$0xd53c1101		// mrs x1, hcr_el2
+	TBNZ	$34, R1, el2host
+drop:
 	WORD	$0xd53c1101		// mrs x1, hcr_el2
 	AND	$(1<<34), R1, R1	// keep E2H
 	MOVD	$(1<<31), R0		// RW: EL1 is AArch64
@@ -140,8 +151,41 @@ cptr:
 	ISB	$15
 	ERET
 
+	// EL2 VHE host (E2H=1, TGE=1): as cpuinit's el2host (entry_arm64.s).
+	// The *_EL1 names in secondaryEL1 then reach the *_EL2 registers, and
+	// the boot core's saved values (smpBoot) are its EL2 ones.
+el2host:
+	MOVD	$HCR_VHE_HOST, R0
+	WORD	$0xd51c1100		// msr hcr_el2, x0
+	ISB	$15
+	MOVD	$0, R0
+	WORD	$0xd51c2100		// msr vttbr_el2, x0
+	WORD	$0xd51df160		// msr s3_5_c15_c1_3, x0: VM_TMR_FIQ_ENA_EL2 = 0 (guest timers)
+	WORD	$0xd51de320		// msr cntv_ctl_el02, x0: guest virtual timer off
+	WORD	$0xd51de220		// msr cntp_ctl_el02, x0: guest physical timer off
+	WORD	$0xd51ce220		// msr cnthp_ctl_el2, x0: ours (CNTP_*_EL0), off until armed
+	WORD	$0xd51ce320		// msr cnthv_ctl_el2, x0: ours (CNTV_*_EL0), off until armed
+	WORD	$0xd51c1160		// msr hstr_el2, x0
+	WORD	$0xd51ce060		// msr cntvoff_el2, x0
+	MOVD	$(3<<20), R0		// CPTR_EL2 (E2H=1): FPEN=0b11
+	WORD	$0xd51c1140		// msr cptr_el2, x0
+	WORD	$0xd53ce100		// mrs x0, cnthctl_el2
+	ORR	$0xc03, R0, R0
+	WORD	$0xd51ce100		// msr cnthctl_el2, x0
+	MRS	ID_AA64PFR0_EL1, R0	// GIC CPU interface? then vGIC maintenance off
+	UBFX	$24, R0, $4, R0
+	CBZ	R0, el2host_done
+	MOVD	$0, R0
+	WORD	$0xd51ccb00		// msr ich_hcr_el2, x0
+el2host_done:
+	ISB	$15
+	MOVD	$2, R11			// checkpoint 2: EL2 set up, staying at EL2
+	BL	·smpCheckpoint(SB)
+	B	·secondaryEL1(SB)
+
+// secondaryEL1: the core at the kernel's level, EL1 or (godeep.el2) EL2.
 TEXT ·secondaryEL1(SB),NOSPLIT|NOFRAME,$0
-	MOVD	$3, R11			// checkpoint 3: at EL1
+	MOVD	$3, R11			// checkpoint 3: at the kernel's level
 	BL	·smpCheckpoint(SB)
 	// which slot is this core? (smpMPIDR, cleaned by the boot core)
 	MRS	MPIDR_EL1, R0

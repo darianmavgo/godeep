@@ -30,6 +30,7 @@ Status as of **2026-12-17**. Testing is on real hardware only (no fakes since 20
 | Subsystem | Code | Native | Notes |
 |---|---|---|---|
 | m1n1 handoff, EL2→EL1, relocation, 4-level MMU, RAM at 1 TB | `board/applem1`, `kernel/pgtable` | ✅ 11-25 | |
+| Opt-in EL2 VHE host mode (`godeep.el2`): core 0 and the secondaries stay at EL2 with HCR_EL2.E2H=1 TGE=1 (as XNU and Asahi Linux), `*_EL1` accesses redirect to EL2, timer is CNTHV, VM_TMR_FIQ_ENA_EL2=0; boot log letter `2`, `el2vhe` in hwinit0's log and the board info line | `board/applem1/entry_arm64.s`, `smp_arm64.s` | ◐ | built 2026-12-21, not tested against the real M1 Pro: needs a native boot with `godeep.el2`, then `TestMemBW` (is P-core copy above 11.5 GB/s?), timer FIQ/IRQ mode, SMP, and AGX UAT TLBI from EL2 |
 | Boot breadcrumbs + previous boot's log after a warm reset (pstore) | `board/applem1/bootlog.go` | ◐ | shows in grey at the bottom of the screen and `ram:/bootlog.prev.txt` |
 | Boot screen: logo + progress bar instead of console text; all console output in a 32 MB tape, saved as `GODEEPDATA:/godeep/console.txt` as soon as the disk is up | `drivers/simplefb/splash.go`, `kernel/klog/tape.go`, `kernel/logd.go` | ◐ | built 2026-12-09, host-tested, not seen on the Mac yet; `godeep.verbose` shows the text boot instead |
 | Fault → panic of one Proc (page 0 unmapped, `FaultPanics`) | `arch/arm64`, runtime | ◐ | |

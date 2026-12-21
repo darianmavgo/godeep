@@ -25,7 +25,7 @@ import (
 
 // Interrupts as exceptions on the Mac (after Linux's irq-apple-aic.c).
 //
-// Three sources, all taken at EL1 on the core's own IRQ stack:
+// Three sources, all taken at EL1 (or at EL2 with godeep.el2) on the core's own IRQ stack:
 //
 //   - IRQ: the AIC2. It picks any core that has IRQs unmasked; reading the
 //     event register acknowledges one interrupt and masks its line. irqTop
@@ -33,6 +33,8 @@ import (
 //     the driver's line.Done() unmasks it.
 //   - FIQ: the core's virtual timer (hardwired, not through the AIC). EL2
 //     must let it through (VM_TMR_FIQ_ENA_EL2: entry_arm64.s, smp_arm64.s).
+//     With godeep.el2 the kernel is at EL2 and its CNTV is EL2's own virtual
+//     timer (CNTHV), which FIQs with no enable; VM_TMR_FIQ_ENA_EL2 is 0.
 //     It is the 10 ms timeslice tick while the core is busy and the wake-up
 //     deadline while it sleeps.
 //   - FIQ: Apple's fast IPIs, for godeep.Wake and godeep.Preempt.

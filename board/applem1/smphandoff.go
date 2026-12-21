@@ -40,13 +40,13 @@ func smpCheckpointName(k uint64) string {
 	case 1:
 		return "entered secondaryEntry"
 	case 2:
-		return "EL2 set up (HCR, VTTBR, CPTR, CNTHCTL, CNTVOFF, HSTR), ERET to EL1 next"
+		return "EL2 set up (HCR, VTTBR, CPTR, CNTHCTL, CNTVOFF, HSTR), ERET to EL1 next (godeep.el2: staying at EL2, TGE=1)"
 	case 3:
-		return "at EL1"
+		return "at the kernel's level (EL1, or EL2 with godeep.el2)"
 	case 4:
 		return "found its slot in smpMPIDR"
 	case 5:
-		return "MAIR, TCR, TTBR0, VBAR, CNTKCTL loaded, TLB flushed; SCTLR_EL1 (MMU on) next"
+		return "MAIR, TCR, TTBR0, VBAR, CNTKCTL loaded, TLB flushed; SCTLR (MMU on) next"
 	case 6:
 		return "MMU and caches on"
 	case smpStubDone:

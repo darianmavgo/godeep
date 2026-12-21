@@ -28,8 +28,9 @@ import (
 	"godeep/pkg/bootslot"
 )
 
-// set by cpuinit (entry_arm64.s)
-var bootFDT, bootEL, bootE2H uint64
+// set by cpuinit (entry_arm64.s). bootVHE: 1 when godeep.el2 kept the kernel
+// at EL2 as a VHE host (HCR_EL2.E2H=1, TGE=1) instead of dropping to EL1.
+var bootFDT, bootEL, bootE2H, bootVHE uint64
 
 // Autorun is run by init at boot, alongside the desktop (kernel/autorun.go;
 // shared with Parallels' godeep.native boots).
@@ -138,6 +139,9 @@ func NewBoard() kernel.Board {
 		el = "EL2, dropped to EL1"
 		if bootE2H == 1 {
 			el = "EL2 (VHE, E2H=1), dropped to EL1"
+			if bootVHE == 1 {
+				el = "EL2 (VHE, E2H=1), el2vhe: kernel stays at EL2 (TGE=1, godeep.el2)"
+			}
 		}
 	}
 	model := "unknown model"

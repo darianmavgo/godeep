@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-294 capabilities of 124 drivers and subsystems: 155 confirmed native, 10 seen on Parallels.
+295 capabilities of 125 drivers and subsystems: 155 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -112,6 +112,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | wasi | 2026-12-15 15:30 |  |  | Stage page draws the orbit raytracer from wasm_app in the Windows app (frame 157, 320x180). Host compiler; the interpreter is too slow for this scene. Not booted on Parallels or the Mac. |
+
+## `board/applem1`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  |  | Implemented opt-in godeep.el2 in board/applem1/{entry,smp}_arm64.s, smp.go, board.go, mmu.go: scans DTB with byte loads before MMU, keeps core 0 and all SMP secondaries at EL2 VHE (HCR_EL2=0x488000000), configures EL2 timer FIQs per Asahi Linux; default EL1 unchanged; nofakes, go vet, 3x board/applem1, and applem1.elf build pass; running live hwloop remote TestMemBW on M1 Pro |
 
 ## `board/applem1/smp`
 

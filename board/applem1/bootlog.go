@@ -10,7 +10,8 @@ import (
 
 // The boot log: breadcrumbs of this boot's steps from the first instruction
 // on, for the Mac, which has no serial port. entry_arm64.s writes one
-// letter per step (E entry, R relocated, H EL2, V VHE, L EL1, F device tree,
+// letter per step (E entry, R relocated, H EL2, V VHE, 2 stays at EL2 with
+// godeep.el2, L SCTLR reset, F device tree,
 // X vectors, M MMU on, G Go runtime next); from Hwinit0 on, blog adds
 // text lines. Every write goes straight back to memory (dc civac), so a
 // warm reset (the watchdog) keeps it at BOOTLOG_CUR, and the next boot's

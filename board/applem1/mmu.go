@@ -39,6 +39,8 @@ func tlbi_page_os(asid, va uint64)
 
 // agxTLBFlush broadcasts ARMv8.4-A outer-shareable TLB invalidations that the
 // Apple GPU's UAT listens to (Asahi: drm/asahi/mem.rs).
+// With godeep.el2 they are issued at EL2 with TGE=1, so they name the
+// EL2&0 regime, as on Asahi Linux (also at EL2); not yet tested with the GPU.
 func agxTLBFlush(asid uint8, addr, size uint64) {
 	if size == 0 {
 		return
@@ -76,7 +78,10 @@ func hwinit0() {
 	fp_enable()
 	godeep.Env = runtimeEnv
 	blog("\nhwinit0\n") // after the entry code's letters (bootlog.go)
-	earlyScreen()       // stage 1, and the fault screen from here on
+	if bootVHE == 1 {
+		blog("el2vhe: kernel at EL2, HCR_EL2.E2H=1 TGE=1 (godeep.el2)\n")
+	}
+	earlyScreen() // stage 1, and the fault screen from here on
 
 	ramStart, ramEnd := runtime.MemRegion()
 	textStart, textEnd := runtime.TextRegion()
