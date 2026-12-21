@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/font"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -31,7 +32,15 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
+	"godeep/pkg/youtube"
 )
+
+const (
+	minZoom = 0.50
+	maxZoom = 2.00
+)
+
+var zoomLevels = []float64{0.50, 0.67, 0.75, 0.80, 0.90, 1.00, 1.10, 1.25, 1.50, 1.75, 2.00}
 
 // webState holds the live Blink DOM/CSS/layout/paint + QuickJS viewport state
 // for an HTML/web tab.
@@ -45,9 +54,15 @@ type webState struct {
 	layoutW  float64
 	viewW    float64
 	viewH    float64
+	zoom     float64
 	scrollY  float64
 	scrollMx float64
 	focused  *dom.Node
+
+	// Smooth scroll animation state.
+	scrollTarget    float64
+	scrollAnimating bool
+	scrollLastFrame time.Time
 
 	// Cached painted viewport slice (paint.ImageOp).
 	cacheImg     *image.NRGBA
@@ -76,6 +91,9 @@ func (ws *webState) reset() {
 	ws.docW, ws.docH = 0, 0
 	ws.layoutW = 0
 	ws.scrollY, ws.scrollMx = 0, 0
+	ws.scrollTarget = 0
+	ws.scrollAnimating = false
+	ws.scrollLastFrame = time.Time{}
 	ws.focused = nil
 	ws.cacheValid = false
 	ws.cacheFocused = nil
@@ -141,7 +159,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64) (do
 		return serr == nil && !st.IsDir()
 	}
 
-	norm := gofar.NormalizeTarget(trimmed, existsLocal)
+	norm := normalizeAddressBarTarget(trimmed, existsLocal)
 
 	// 3. HTTP / HTTPS web pages.
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
@@ -298,6 +316,212 @@ func looksLikeHTMLBytes(data []byte) bool {
 		strings.HasPrefix(s, "<h1")
 }
 
+// Zoom returns the tab's current page zoom factor (between 0.50 and 2.00).
+func (w *Tab) Zoom() float64 {
+	z := w.web.zoom
+	if z <= 0 {
+		return 1.0
+	}
+	if z < minZoom {
+		return minZoom
+	}
+	if z > maxZoom {
+		return maxZoom
+	}
+	return z
+}
+
+// ZoomPercent returns the tab's current page zoom as a rounded percentage (e.g. 100, 125).
+func (w *Tab) ZoomPercent() int {
+	return int(math.Round(w.Zoom() * 100))
+}
+
+// SetZoom sets the tab's page zoom factor, clamped to [0.50, 2.00], and marks
+// the web viewport dirty so the next frame re-layouts and re-rasterizes cleanly.
+func (w *Tab) SetZoom(z float64) {
+	if z < minZoom {
+		z = minZoom
+	}
+	if z > maxZoom {
+		z = maxZoom
+	}
+	if math.Abs(w.Zoom()-z) < 0.001 && w.web.zoom > 0 {
+		return
+	}
+	w.web.zoom = z
+	w.web.dirtyLayout = true
+	w.web.dirtyPaint = true
+	w.web.cacheValid = false
+}
+
+// ZoomIn steps the page zoom up to the next discrete zoom level (up to 200%).
+func (w *Tab) ZoomIn() {
+	cur := w.Zoom()
+	for _, lvl := range zoomLevels {
+		if lvl > cur+0.005 {
+			w.SetZoom(lvl)
+			return
+		}
+	}
+	w.SetZoom(maxZoom)
+}
+
+// ZoomOut steps the page zoom down to the next discrete zoom level (down to 50%).
+func (w *Tab) ZoomOut() {
+	cur := w.Zoom()
+	for i := len(zoomLevels) - 1; i >= 0; i-- {
+		if zoomLevels[i] < cur-0.005 {
+			w.SetZoom(zoomLevels[i])
+			return
+		}
+	}
+	w.SetZoom(minZoom)
+}
+
+// ResetZoom resets the page zoom to 100%.
+func (w *Tab) ResetZoom() {
+	w.SetZoom(1.0)
+}
+
+// normalizeAddressBarTarget resolves user input from the address bar into a
+// built-in URL, Banquet query, local path, HTTP(S) URL, or DuckDuckGo search URL.
+func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return HomeURL
+	}
+	if isBuiltInURL(s) {
+		return s
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
+		return s
+	}
+	if _, isBanquet := gofar.ParseBanquet(s); isBanquet {
+		return s
+	}
+	if isLocalPathInput(s) {
+		return s
+	}
+	if exists != nil && exists(s) {
+		return s
+	}
+	if !strings.ContainsAny(s, " \t\r\n") {
+		if isLocalhostTarget(s) {
+			return "http://" + s
+		}
+		if looksLikeDomainTarget(s) {
+			return "https://" + s
+		}
+	}
+	return "https://duckduckgo.com/?q=" + url.QueryEscape(s)
+}
+
+func isLocalPathInput(s string) bool {
+	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "~/") {
+		return true
+	}
+	// Windows drive path (e.g. C:\... or C:/...).
+	if len(s) >= 3 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+		return true
+	}
+	// GoDeep VFS volume prefix (e.g. ram:notes.md, host:index.html, GODEEPDATA:log.txt)
+	// without spaces and not a host:port address.
+	if !strings.ContainsAny(s, " \t\r\n") {
+		if colon := strings.IndexByte(s, ':'); colon > 0 && !strings.Contains(s[:colon], ".") {
+			host := strings.ToLower(s[:colon])
+			rest := s[colon+1:]
+			if host != "localhost" && !strings.HasPrefix(rest, "//") && !startsWithPort(rest) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func startsWithPort(rest string) bool {
+	if rest == "" {
+		return false
+	}
+	end := strings.IndexAny(rest, "/?#")
+	port := rest
+	if end >= 0 {
+		port = rest[:end]
+	}
+	if len(port) == 0 || len(port) > 5 {
+		return false
+	}
+	for i := 0; i < len(port); i++ {
+		if port[i] < '0' || port[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isLocalhostTarget(s string) bool {
+	hostPort := s
+	if i := strings.IndexAny(hostPort, "/?#"); i >= 0 {
+		hostPort = hostPort[:i]
+	}
+	lower := strings.ToLower(hostPort)
+	if lower == "localhost" || strings.HasPrefix(lower, "localhost:") {
+		return true
+	}
+	if strings.HasPrefix(lower, "127.") || strings.HasPrefix(lower, "[::1]") {
+		return true
+	}
+	return false
+}
+
+func looksLikeDomainTarget(s string) bool {
+	hostPort := s
+	if i := strings.IndexAny(hostPort, "/?#"); i >= 0 {
+		hostPort = hostPort[:i]
+	}
+	host := hostPort
+	if colon := strings.LastIndexByte(hostPort, ':'); colon >= 0 {
+		if !startsWithPort(hostPort[colon+1:]) {
+			return false
+		}
+		host = hostPort[:colon]
+	}
+	if !strings.Contains(host, ".") || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") || strings.Contains(host, "..") {
+		return false
+	}
+	parts := strings.Split(host, ".")
+	// IPv4 literal check (4 numeric octets).
+	if len(parts) == 4 {
+		allNum := true
+		for _, p := range parts {
+			if len(p) == 0 || len(p) > 3 {
+				allNum = false
+				break
+			}
+			for i := 0; i < len(p); i++ {
+				if p[i] < '0' || p[i] > '9' {
+					allNum = false
+					break
+				}
+			}
+		}
+		if allNum {
+			return true
+		}
+	}
+	tld := parts[len(parts)-1]
+	if len(tld) < 2 {
+		return false
+	}
+	for i := 0; i < len(tld); i++ {
+		c := tld[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+			return false
+		}
+	}
+	return true
+}
+
 // ---- Web viewport layout, caching, painting, and events
 
 // EnsureWebLayout guarantees the Blink layout tree is up to date for the given
@@ -406,12 +630,17 @@ func (w *Tab) webView(gtx layout.Context) {
 	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
-	scale := float64(gtx.Metric.PxPerDp)
-	if scale <= 0 {
-		scale = 1
+	baseScale := float64(gtx.Metric.PxPerDp)
+	if baseScale <= 0 {
+		baseScale = 1
 	}
+	scale := baseScale * w.Zoom()
 	viewCSSW := float64(size.X) / scale
 	viewCSSH := float64(size.Y) / scale
+
+	if w.advanceSmoothScroll(gtx.Now) {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+	}
 
 	// Advance QuickJS timers, posted async tasks, and animation frames.
 	if dirty, nextWait, wantsFrame := ws.page.Tick(); dirty || wantsFrame || nextWait > 0 {
@@ -477,6 +706,9 @@ func (w *Tab) webView(gtx layout.Context) {
 		rrect(gtx, thumbRect.Size(), barW/2, withAlpha(w.pal.dim, 0x80))
 		st.Pop()
 	}
+
+	// Floating bottom-left hover URL preview pill (Chrome/Safari style).
+	w.paintHoverPill(gtx, size)
 }
 
 func (w *Tab) drainPageSignals() {
@@ -518,8 +750,8 @@ func (w *Tab) handleWebEvents(gtx layout.Context, scale, viewCSSH float64) {
 			key.FocusFilter{Target: tag},
 			key.Filter{Focus: tag, Name: key.NamePageUp},
 			key.Filter{Focus: tag, Name: key.NamePageDown},
-			key.Filter{Focus: tag, Name: key.NameUpArrow},
-			key.Filter{Focus: tag, Name: key.NameDownArrow},
+			key.Filter{Focus: tag, Name: key.NameUpArrow, Optional: key.ModShortcut},
+			key.Filter{Focus: tag, Name: key.NameDownArrow, Optional: key.ModShortcut},
 			key.Filter{Focus: tag, Name: key.NameHome},
 			key.Filter{Focus: tag, Name: key.NameEnd},
 			key.Filter{Focus: tag, Name: key.NameSpace, Optional: key.ModShift},
@@ -552,7 +784,14 @@ func (w *Tab) handleWebEvents(gtx layout.Context, scale, viewCSSH float64) {
 		case pointer.Event:
 			switch e.Kind {
 			case pointer.Scroll:
-				w.scrollWebBy(float64(e.Scroll.Y) / scale)
+				deltaCSS := float64(e.Scroll.Y) / scale
+				if math.Abs(deltaCSS) < 24 {
+					// Fine trackpad gesture: direct 1:1 tracking with zero lag.
+					w.scrollWebBy(deltaCSS)
+				} else {
+					// Mouse wheel or fast scroll impulse: smooth eased glide.
+					w.smoothScrollWebBy(deltaCSS)
+				}
 			case pointer.Move:
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + ws.scrollY
@@ -583,11 +822,170 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	if next > ws.scrollMx {
 		next = ws.scrollMx
 	}
+	ws.scrollTarget = next
+	ws.scrollAnimating = false
+	ws.scrollLastFrame = time.Time{}
 	if math.Abs(next-ws.scrollY) > 0.01 {
 		ws.scrollY = next
 		ws.page.ScrollTo(0, ws.scrollY)
 		ws.dirtyPaint = true
 	}
+}
+
+func (w *Tab) smoothScrollWebTo(targetCSS float64) {
+	ws := &w.web
+	if ws.page == nil {
+		return
+	}
+	if targetCSS < 0 {
+		targetCSS = 0
+	}
+	if targetCSS > ws.scrollMx {
+		targetCSS = ws.scrollMx
+	}
+	ws.scrollTarget = targetCSS
+	diff := ws.scrollTarget - ws.scrollY
+	if math.Abs(diff) < 0.5 {
+		ws.scrollAnimating = false
+		ws.scrollLastFrame = time.Time{}
+		if math.Abs(diff) > 0.01 {
+			ws.scrollY = ws.scrollTarget
+			ws.page.ScrollTo(0, ws.scrollY)
+			ws.dirtyPaint = true
+		}
+		return
+	}
+	// Advance immediately for instant visual feedback, then glide smoothly.
+	ws.scrollY += diff * 0.35
+	ws.page.ScrollTo(0, ws.scrollY)
+	ws.scrollAnimating = true
+	ws.dirtyPaint = true
+}
+
+func (w *Tab) smoothScrollWebBy(deltaCSS float64) {
+	ws := &w.web
+	if ws.page == nil || deltaCSS == 0 {
+		return
+	}
+	base := ws.scrollY
+	if ws.scrollAnimating {
+		base = ws.scrollTarget
+	}
+	w.smoothScrollWebTo(base + deltaCSS)
+}
+
+func (w *Tab) advanceSmoothScroll(now time.Time) bool {
+	ws := &w.web
+	if ws.page == nil || !ws.scrollAnimating {
+		return false
+	}
+	if ws.scrollTarget < 0 {
+		ws.scrollTarget = 0
+	}
+	if ws.scrollTarget > ws.scrollMx {
+		ws.scrollTarget = ws.scrollMx
+	}
+	dt := 16 * time.Millisecond
+	if !ws.scrollLastFrame.IsZero() {
+		if d := now.Sub(ws.scrollLastFrame); d >= 8*time.Millisecond && d <= 50*time.Millisecond {
+			dt = d
+		}
+	}
+	ws.scrollLastFrame = now
+	diff := ws.scrollTarget - ws.scrollY
+	if math.Abs(diff) < 0.5 {
+		ws.scrollY = ws.scrollTarget
+		ws.scrollAnimating = false
+		ws.scrollLastFrame = time.Time{}
+		ws.page.ScrollTo(0, ws.scrollY)
+		ws.dirtyPaint = true
+		return false
+	}
+	alpha := 1.0 - math.Exp(-dt.Seconds()*18.0)
+	ws.scrollY += diff * alpha
+	ws.page.ScrollTo(0, ws.scrollY)
+	ws.dirtyPaint = true
+	return true
+}
+
+// hoverPreviewParts formats a hovered destination URL for the floating
+// bottom-left URL preview pill, tagging YouTube video links for hardware AVD.
+func hoverPreviewParts(rawURL string) (badge, displayURL string) {
+	u := strings.TrimSpace(rawURL)
+	if u == "" {
+		return "", ""
+	}
+	if youtube.IsYouTubeVideoURL(u) {
+		badge = "[Hardware Video]"
+	}
+	runes := []rune(u)
+	const maxRunes = 88
+	if len(runes) > maxRunes {
+		u = string(runes[:maxRunes-1]) + "…"
+	}
+	return badge, u
+}
+
+// hoverPreviewText returns the full single-line preview label for a hovered URL.
+func hoverPreviewText(rawURL string) string {
+	badge, displayURL := hoverPreviewParts(rawURL)
+	if badge == "" {
+		return displayURL
+	}
+	return badge + " " + displayURL
+}
+
+func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
+	badge, displayURL := hoverPreviewParts(w.hover)
+	if displayURL == "" {
+		return
+	}
+	margin := gtx.Dp(8)
+	maxW := size.X - 2*margin
+	if maxW < gtx.Dp(80) {
+		return
+	}
+	pgtx := gtx
+	pgtx.Constraints = layout.Constraints{Max: image.Pt(maxW, gtx.Dp(28))}
+	m := op.Record(pgtx.Ops)
+	d := layout.Inset{Left: 9, Right: 9, Top: 4, Bottom: 4}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
+		if badge == "" {
+			return w.text(gtx, displayURL, mono, 11, w.pal.ink, font.Normal)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return w.text(gtx, badge, mono, 11, w.pal.accent, font.Bold)
+			}),
+			layout.Rigid(gap(6)),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return w.text(gtx, displayURL, mono, 11, w.pal.ink, font.Normal)
+			}),
+		)
+	})
+	call := m.Stop()
+	if d.Size.X <= 0 || d.Size.Y <= 0 {
+		return
+	}
+	pillW := min(d.Size.X, maxW)
+	pillH := d.Size.Y
+	pillSz := image.Pt(pillW, pillH)
+	pos := image.Pt(margin, max(margin, size.Y-pillH-margin))
+	st := op.Offset(pos).Push(gtx.Ops)
+	borderCol := w.pal.ruleStrong
+	if badge != "" {
+		borderCol = w.pal.accent
+	}
+	r := gtx.Dp(6)
+	rrect(gtx, pillSz, r, borderCol)
+	inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
+	if pillSz.X > 2 && pillSz.Y > 2 {
+		rrect(gtx, pillSz.Sub(image.Pt(2, 2)), max(1, r-1), withAlpha(w.pal.head, 0xf2))
+	}
+	inner.Pop()
+	cl := clip.Rect{Max: pillSz}.Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	cl.Pop()
+	st.Pop()
 }
 
 func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
@@ -628,23 +1026,31 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	}
 	switch e.Name {
 	case key.NameDownArrow:
-		w.scrollWebBy(56)
+		if e.Modifiers.Contain(key.ModShortcut) {
+			w.smoothScrollWebTo(ws.scrollMx)
+		} else {
+			w.smoothScrollWebBy(56)
+		}
 	case key.NameUpArrow:
-		w.scrollWebBy(-56)
+		if e.Modifiers.Contain(key.ModShortcut) {
+			w.smoothScrollWebTo(0)
+		} else {
+			w.smoothScrollWebBy(-56)
+		}
 	case key.NamePageDown:
-		w.scrollWebBy(math.Max(120, viewCSSH*0.85))
+		w.smoothScrollWebBy(math.Max(120, viewCSSH*0.85))
 	case key.NamePageUp:
-		w.scrollWebBy(-math.Max(120, viewCSSH*0.85))
+		w.smoothScrollWebBy(-math.Max(120, viewCSSH*0.85))
 	case key.NameSpace:
 		if e.Modifiers.Contain(key.ModShift) {
-			w.scrollWebBy(-math.Max(120, viewCSSH*0.85))
+			w.smoothScrollWebBy(-math.Max(120, viewCSSH*0.85))
 		} else {
-			w.scrollWebBy(math.Max(120, viewCSSH*0.85))
+			w.smoothScrollWebBy(math.Max(120, viewCSSH*0.85))
 		}
 	case key.NameHome:
-		w.scrollWebBy(-ws.scrollY)
+		w.smoothScrollWebTo(0)
 	case key.NameEnd:
-		w.scrollWebBy(ws.scrollMx - ws.scrollY)
+		w.smoothScrollWebTo(ws.scrollMx)
 	case key.NameTab:
 		w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)}), 0)
 	case key.NameEscape:

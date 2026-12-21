@@ -14,6 +14,7 @@ import (
 
 	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -93,9 +94,13 @@ func TestWebViewStartPageHome(t *testing.T) {
 
 	// Verify quick link boxes exist and hit-test to their exact target URLs.
 	for id, wantHref := range map[string]string{
-		"link-youtube": "https://www.youtube.com",
-		"link-github":  "https://github.com",
-		"link-banquet": "godeep.db",
+		"link-youtube":   "https://www.youtube.com",
+		"link-github":    "https://github.com",
+		"link-hn":        "https://news.ycombinator.com",
+		"link-wikipedia": "https://en.wikipedia.org",
+		"link-google":    "https://www.google.com",
+		"link-godocs":    "https://pkg.go.dev",
+		"link-banquet":   "godeep.db",
 	} {
 		node := w.web.page.Doc.ByID(id)
 		if node == nil {
@@ -607,5 +612,349 @@ func TestFindInPageAndHoverCleanup(t *testing.T) {
 	w.CloseFind()
 	if w.find.open || len(w.find.matches) != 0 {
 		t.Errorf("CloseFind did not reset state: open=%v matches=%d", w.find.open, len(w.find.matches))
+	}
+}
+
+func TestNormalizeAddressBarTarget(t *testing.T) {
+	existing := map[string]bool{
+		"notes.txt": true,
+		"local.md":  true,
+	}
+	exists := func(p string) bool { return existing[p] }
+
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"", HomeURL},
+		{"   ", HomeURL},
+		{"godeep://home", "godeep://home"},
+		{"https://example.com/a", "https://example.com/a"},
+		{"http://example.com", "http://example.com"},
+		{"file:///tmp/index.html", "file:///tmp/index.html"},
+		{"godeep.db", "godeep.db"},
+		{"sample.db/telemetry/-temperature[0:50]", "sample.db/telemetry/-temperature[0:50]"},
+		{"/tmp/index.html", "/tmp/index.html"},
+		{"./page.html", "./page.html"},
+		{"../page.html", "../page.html"},
+		{`C:\Users\dev\index.html`, `C:\Users\dev\index.html`},
+		{"ram:notes.md", "ram:notes.md"},
+		{"notes.txt", "notes.txt"},
+		{"localhost", "http://localhost"},
+		{"localhost:8080", "http://localhost:8080"},
+		{"localhost:3000/api", "http://localhost:3000/api"},
+		{"127.0.0.1:8080/health", "http://127.0.0.1:8080/health"},
+		{"github.com", "https://github.com"},
+		{"go.dev/doc", "https://go.dev/doc"},
+		{"news.ycombinator.com", "https://news.ycombinator.com"},
+		{"192.168.1.1", "https://192.168.1.1"},
+		{"weather", "https://duckduckgo.com/?q=weather"},
+		{"golang slices", "https://duckduckgo.com/?q=golang+slices"},
+		{"go 1.27 release notes", "https://duckduckgo.com/?q=go+1.27+release+notes"},
+		{"3.14", "https://duckduckgo.com/?q=3.14"},
+	}
+
+	for _, tc := range cases {
+		if got := normalizeAddressBarTarget(tc.in, exists); got != tc.want {
+			t.Errorf("normalizeAddressBarTarget(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestWebViewPageZoom(t *testing.T) {
+	w := open(t, HomeURL)
+	win := w.win
+	var (
+		router input.Router
+		ops    op.Ops
+	)
+	size := image.Pt(1100, 760)
+	now := time.Now()
+	runFrame := func(pxPerDp float32) {
+		now = now.Add(16 * time.Millisecond)
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         now,
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: pxPerDp, PxPerSp: pxPerDp},
+			Constraints: layout.Exact(size),
+		}
+		win.Frame(gtx)
+		router.Frame(&ops)
+	}
+
+	// Establish initial 100% layout at 2x Retina scale.
+	runFrame(2)
+	runFrame(2)
+	if w.ZoomPercent() != 100 {
+		t.Fatalf("initial ZoomPercent = %d, want 100", w.ZoomPercent())
+	}
+	baseViewW := w.web.viewW
+	if baseViewW <= 0 {
+		t.Fatalf("expected positive baseViewW, got %.1f", baseViewW)
+	}
+
+	// Cmd+= zooms in (100% -> 110%), shrinking CSS viewport width cleanly.
+	router.Queue(key.Event{Name: "=", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame(2)
+	if w.ZoomPercent() != 110 {
+		t.Fatalf("after Cmd+=, ZoomPercent = %d, want 110", w.ZoomPercent())
+	}
+	if w.web.viewW >= baseViewW {
+		t.Errorf("expected narrower CSS viewW when zoomed in: got %.1f vs base %.1f", w.web.viewW, baseViewW)
+	}
+
+	// Cmd++ (Shift+=) zooms in again (110% -> 125%).
+	router.Queue(key.Event{Name: "+", Modifiers: key.ModShortcut | key.ModShift, State: key.Press})
+	runFrame(2)
+	if w.ZoomPercent() != 125 {
+		t.Fatalf("after Cmd++, ZoomPercent = %d, want 125", w.ZoomPercent())
+	}
+	// Render a full frame with zoom badge visible in the toolbar.
+	shot(t, win, "zoom-125", size)
+
+	// Cmd+- zooms back out (125% -> 110%).
+	router.Queue(key.Event{Name: "-", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame(2)
+	if w.ZoomPercent() != 110 {
+		t.Fatalf("after Cmd+-, ZoomPercent = %d, want 110", w.ZoomPercent())
+	}
+
+	// Cmd+0 resets to 100%.
+	router.Queue(key.Event{Name: "0", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame(2)
+	if w.ZoomPercent() != 100 {
+		t.Fatalf("after Cmd+0, ZoomPercent = %d, want 100", w.ZoomPercent())
+	}
+
+	// Verify clamping at 50% and 200%.
+	for range 20 {
+		w.ZoomIn()
+	}
+	if w.ZoomPercent() != 200 {
+		t.Fatalf("max ZoomPercent = %d, want 200", w.ZoomPercent())
+	}
+	for range 20 {
+		w.ZoomOut()
+	}
+	if w.ZoomPercent() != 50 {
+		t.Fatalf("min ZoomPercent = %d, want 50", w.ZoomPercent())
+	}
+	w.ResetZoom()
+	if w.ZoomPercent() != 100 {
+		t.Fatalf("ResetZoom() = %d, want 100", w.ZoomPercent())
+	}
+}
+
+func TestWebViewKeyboardNavigationAndSmoothScroll(t *testing.T) {
+	dir := t.TempDir()
+	page1 := filepath.Join(dir, "long1.html")
+	page2 := filepath.Join(dir, "long2.html")
+	longHTML := func(title string) string {
+		return `<!doctype html><html><head><title>` + title + `</title></head><body style="margin:0;background:#181a1f;color:#eef1f6">
+			<h1>` + title + `</h1>
+			<div style="height:2400px">Tall scrollable body</div>
+			<p id="bottom">Bottom</p>
+		</body></html>`
+	}
+	if err := os.WriteFile(page1, []byte(longHTML("Long One")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(page2, []byte(longHTML("Long Two")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := open(t, page1)
+	win := w.win
+	var (
+		router input.Router
+		ops    op.Ops
+	)
+	size := image.Pt(1000, 640)
+	now := time.Now()
+	runFrame := func() {
+		now = now.Add(16 * time.Millisecond)
+		ops.Reset()
+		gtx := layout.Context{
+			Ops:         &ops,
+			Now:         now,
+			Source:      router.Source(),
+			Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+			Constraints: layout.Exact(size),
+		}
+		win.Frame(gtx)
+		router.Frame(&ops)
+	}
+	settleScroll := func() {
+		for range 40 {
+			runFrame()
+		}
+	}
+
+	runFrame()
+	runFrame()
+	if w.web.scrollMx < 1000 {
+		t.Fatalf("expected tall scrollable page, scrollMx=%.1f", w.web.scrollMx)
+	}
+
+	// Space scrolls down smoothly.
+	router.Queue(key.Event{Name: key.NameSpace, State: key.Press})
+	runFrame()
+	if w.web.scrollY <= 0 {
+		t.Fatalf("expected Space to begin scrolling immediately, scrollY=%.1f", w.web.scrollY)
+	}
+	settleScroll()
+	afterSpace := w.web.scrollY
+	if afterSpace < 300 {
+		t.Fatalf("after Space settle, scrollY=%.1f, want >= 300", afterSpace)
+	}
+
+	// Shift+Space scrolls back up smoothly.
+	router.Queue(key.Event{Name: key.NameSpace, Modifiers: key.ModShift, State: key.Press})
+	settleScroll()
+	if w.web.scrollY >= afterSpace-200 {
+		t.Fatalf("after Shift+Space, scrollY=%.1f, want significantly less than %.1f", w.web.scrollY, afterSpace)
+	}
+
+	// End jumps to bottom.
+	router.Queue(key.Event{Name: key.NameEnd, State: key.Press})
+	settleScroll()
+	if w.web.scrollY < w.web.scrollMx-2 {
+		t.Fatalf("after End, scrollY=%.1f, want near scrollMx=%.1f", w.web.scrollY, w.web.scrollMx)
+	}
+
+	// Home jumps to top.
+	router.Queue(key.Event{Name: key.NameHome, State: key.Press})
+	settleScroll()
+	if w.web.scrollY > 1 {
+		t.Fatalf("after Home, scrollY=%.1f, want ~0", w.web.scrollY)
+	}
+
+	// Cmd+Down jumps to bottom, Cmd+Up jumps to top.
+	router.Queue(key.Event{Name: key.NameDownArrow, Modifiers: key.ModShortcut, State: key.Press})
+	settleScroll()
+	if w.web.scrollY < w.web.scrollMx-2 {
+		t.Fatalf("after Cmd+Down, scrollY=%.1f, want near scrollMx=%.1f", w.web.scrollY, w.web.scrollMx)
+	}
+	router.Queue(key.Event{Name: key.NameUpArrow, Modifiers: key.ModShortcut, State: key.Press})
+	settleScroll()
+	if w.web.scrollY > 1 {
+		t.Fatalf("after Cmd+Up, scrollY=%.1f, want ~0", w.web.scrollY)
+	}
+
+	// Navigate to page2, then verify Cmd+[ (Back), Cmd+] (Forward), and Cmd+R (Reload).
+	w.navigate(page2, true)
+	settle(t, win)
+	runFrame()
+	if w.title() != "Long Two" {
+		t.Fatalf("expected Long Two, got %q", w.title())
+	}
+	router.Queue(key.Event{Name: "[", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame()
+	settle(t, win)
+	if w.title() != "Long One" {
+		t.Fatalf("after Cmd+[, title = %q, want Long One", w.title())
+	}
+	router.Queue(key.Event{Name: "]", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame()
+	settle(t, win)
+	if w.title() != "Long Two" {
+		t.Fatalf("after Cmd+], title = %q, want Long Two", w.title())
+	}
+	prevSeq := w.seq
+	router.Queue(key.Event{Name: "R", Modifiers: key.ModShortcut, State: key.Press})
+	runFrame()
+	settle(t, win)
+	if w.seq <= prevSeq {
+		t.Fatalf("expected Cmd+R to reload (seq %d -> %d)", prevSeq, w.seq)
+	}
+
+	// Wheel scroll (large delta) smoothly scrolls; small trackpad delta tracks 1:1.
+	runFrame()
+	w.scrollWebBy(-w.web.scrollY)
+	runFrame()
+	router.Queue(pointer.Event{
+		Kind:     pointer.Scroll,
+		Position: layout.FPt(image.Pt(500, 300)),
+		Scroll:   layout.FPt(image.Pt(0, 12)),
+	})
+	runFrame()
+	if w.web.scrollY < 10 || w.web.scrollY > 14 {
+		t.Fatalf("fine trackpad scrollY = %.1f, want ~12", w.web.scrollY)
+	}
+}
+
+func TestWebViewHoverURLPill(t *testing.T) {
+	if got := hoverPreviewText("https://example.com/docs"); got != "https://example.com/docs" {
+		t.Errorf("hoverPreviewText(regular) = %q", got)
+	}
+	ytURL := "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+	if got := hoverPreviewText(ytURL); !strings.Contains(got, "[Hardware Video]") || !strings.Contains(got, ytURL) {
+		t.Errorf("hoverPreviewText(youtube) = %q, want [Hardware Video] and URL", got)
+	}
+
+	dir := t.TempDir()
+	htmlPath := filepath.Join(dir, "hover.html")
+	html := `<!doctype html><html><body style="margin:0;background:#101216;color:#eef1f6">
+		<a id="reg" href="https://pkg.go.dev/net/http" style="display:block;width:240px;height:30px">Go HTTP</a>
+		<a id="yt" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" style="display:block;width:240px;height:30px">Watch Video</a>
+	</body></html>`
+	if err := os.WriteFile(htmlPath, []byte(html), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := open(t, htmlPath)
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("load hover.html failed: err=%v", w.err)
+	}
+
+	size := image.Pt(1000, 640)
+	baseImg := shot(t, w.win, "hover-none", size)
+
+	// Hover regular link -> floating bottom-left URL preview pill renders.
+	regBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("reg"))
+	if regBox == nil {
+		t.Fatal("missing #reg box")
+	}
+	rx, ry := boxCenter(regBox)
+	w.updateWebHover(rx, ry)
+	if w.hover != "https://pkg.go.dev/net/http" {
+		t.Fatalf("hover #reg = %q", w.hover)
+	}
+	regImg := shot(t, w.win, "hover-reg", size)
+
+	// Hover YouTube video link -> floating bottom-left pill renders with accent border & [Hardware Video].
+	ytBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("yt"))
+	if ytBox == nil {
+		t.Fatal("missing #yt box")
+	}
+	yx, yy := boxCenter(ytBox)
+	w.updateWebHover(yx, yy)
+	if w.hover != ytURL {
+		t.Fatalf("hover #yt = %q, want %q", w.hover, ytURL)
+	}
+	ytImg := shot(t, w.win, "hover-yt", size)
+
+	// Verify the bottom-left area of the web viewport actually changed when hovering.
+	// Note: sidebar is 255dp on left, statusBar is 22dp on bottom.
+	diffCount := func(a, b *image.RGBA) int {
+		diffs := 0
+		for y := size.Y - 64; y < size.Y-24; y++ {
+			for x := 260; x < 620; x++ {
+				if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
+					diffs++
+				}
+			}
+		}
+		return diffs
+	}
+	if d := diffCount(baseImg, regImg); d < 50 {
+		t.Errorf("expected floating hover pill pixels for regular link, got only %d changed pixels", d)
+	}
+	if d := diffCount(baseImg, ytImg); d < 50 {
+		t.Errorf("expected floating hover pill pixels for YouTube link, got only %d changed pixels", d)
+	}
+	if d := diffCount(regImg, ytImg); d < 20 {
+		t.Errorf("expected YouTube [Hardware Video] pill to differ visually from regular pill, got only %d changed pixels", d)
 	}
 }

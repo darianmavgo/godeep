@@ -132,13 +132,16 @@ func startPageHTML() string {
   }
   .cards {
     display: flex;
-    gap: 16px;
-    margin-bottom: 30px;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .cards-last {
+    margin-bottom: 24px;
   }
   .card {
     flex: 1;
     display: block;
-    padding: 18px;
+    padding: 16px;
     border-radius: 10px;
     background: #20232b;
     border: 1px solid #2e3442;
@@ -149,22 +152,47 @@ func startPageHTML() string {
     display: flex;
     align-items: center;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .card-name {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: bold;
     color: #ffffff;
   }
   .card-url {
-    font-size: 12px;
+    font-size: 11px;
     color: #00bcd7;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
   }
   .card-desc {
     font-size: 12px;
     color: #9aa3b2;
     line-height: 1.4;
+  }
+  .local-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: #20232b;
+    border: 1px solid #2e3442;
+    text-decoration: none;
+    color: #eef1f6;
+    margin-bottom: 24px;
+  }
+  .local-meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .local-tag {
+    font-size: 11px;
+    color: #00bcd7;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #161920;
+    border: 1px solid #2e3442;
   }
   .keys {
     padding: 16px 18px;
@@ -213,7 +241,7 @@ func startPageHTML() string {
       <button class="search-btn" type="submit">Search</button>
     </form>
 
-    <h2 class="section-title">QUICK LINKS</h2>
+    <h2 class="section-title">QUICK LAUNCH</h2>
     <div class="cards">
       <a class="card" id="link-youtube" href="https://www.youtube.com">
         <div class="card-head">
@@ -223,8 +251,8 @@ func startPageHTML() string {
           </svg>
           <span class="card-name">YouTube</span>
         </div>
-        <div class="card-url">https://www.youtube.com</div>
-        <div class="card-desc">Watch videos, channels, and livestreams.</div>
+        <div class="card-url">youtube.com</div>
+        <div class="card-desc">Watch videos &amp; channels with hardware AVD playback.</div>
       </a>
 
       <a class="card" id="link-github" href="https://github.com">
@@ -236,33 +264,91 @@ func startPageHTML() string {
           </svg>
           <span class="card-name">GitHub</span>
         </div>
-        <div class="card-url">https://github.com</div>
+        <div class="card-url">github.com</div>
         <div class="card-desc">Repositories, pull requests, issues, and code review.</div>
       </a>
 
-      <a class="card" id="link-banquet" href="godeep.db">
+      <a class="card" id="link-hn" href="https://news.ycombinator.com">
         <div class="card-head">
           <svg width="26" height="26" viewBox="0 0 26 26">
-            <rect x="2" y="3" width="22" height="20" rx="4" fill="#00bcd7"/>
-            <rect x="5" y="7" width="16" height="3" fill="#181a1f"/>
-            <rect x="5" y="12" width="16" height="3" fill="#181a1f"/>
-            <rect x="5" y="17" width="16" height="3" fill="#181a1f"/>
+            <rect x="2" y="2" width="22" height="22" rx="5" fill="#ff6600"/>
+            <polygon points="8,7 11,7 13,12 15,7 18,7 14,14 14,19 12,19 12,14" fill="#ffffff"/>
           </svg>
-          <span class="card-name">Banquet SQLite</span>
+          <span class="card-name">Hacker News</span>
         </div>
-        <div class="card-url">godeep.db</div>
-        <div class="card-desc">Inspect godeep.db tables, queries, and system state.</div>
+        <div class="card-url">news.ycombinator.com</div>
+        <div class="card-desc">Engineering news, Show HN, and deep discussions.</div>
       </a>
     </div>
+
+    <div class="cards cards-last">
+      <a class="card" id="link-wikipedia" href="https://en.wikipedia.org">
+        <div class="card-head">
+          <svg width="26" height="26" viewBox="0 0 26 26">
+            <circle cx="13" cy="13" r="11" fill="#e6e9ef"/>
+            <polygon points="6,8 9,8 11,16 13,10 15,16 17,8 20,8 16,19 14,19 13,14 12,19 10,19" fill="#181a1f"/>
+          </svg>
+          <span class="card-name">Wikipedia</span>
+        </div>
+        <div class="card-url">en.wikipedia.org</div>
+        <div class="card-desc">Fast reference articles and the free encyclopedia.</div>
+      </a>
+
+      <a class="card" id="link-google" href="https://www.google.com">
+        <div class="card-head">
+          <svg width="26" height="26" viewBox="0 0 26 26">
+            <circle cx="13" cy="13" r="11" fill="#4285f4"/>
+            <circle cx="13" cy="13" r="6" fill="#181a1f"/>
+            <rect x="13" y="11" width="9" height="4" rx="1" fill="#4285f4"/>
+          </svg>
+          <span class="card-name">Google</span>
+        </div>
+        <div class="card-url">google.com</div>
+        <div class="card-desc">Web search, maps, images, and quick answers.</div>
+      </a>
+
+      <a class="card" id="link-godocs" href="https://pkg.go.dev">
+        <div class="card-head">
+          <svg width="26" height="26" viewBox="0 0 26 26">
+            <rect x="2" y="2" width="22" height="22" rx="5" fill="#00add8"/>
+            <circle cx="10" cy="13" r="4" fill="#181a1f"/>
+            <circle cx="17" cy="13" r="4" fill="#181a1f"/>
+            <circle cx="10" cy="13" r="1.5" fill="#ffffff"/>
+            <circle cx="17" cy="13" r="1.5" fill="#ffffff"/>
+          </svg>
+          <span class="card-name">Go Docs</span>
+        </div>
+        <div class="card-url">pkg.go.dev</div>
+        <div class="card-desc">Go standard library, packages, and API documentation.</div>
+      </a>
+    </div>
+
+    <a class="local-card" id="link-banquet" href="godeep.db">
+      <div class="local-meta">
+        <svg width="24" height="24" viewBox="0 0 26 26">
+          <rect x="2" y="3" width="22" height="20" rx="4" fill="#00bcd7"/>
+          <rect x="5" y="7" width="16" height="3" fill="#181a1f"/>
+          <rect x="5" y="12" width="16" height="3" fill="#181a1f"/>
+          <rect x="5" y="17" width="16" height="3" fill="#181a1f"/>
+        </svg>
+        <div>
+          <span class="card-name">Banquet SQLite</span>
+          <span class="card-desc"> · Inspect godeep.db tables, queries, and system state</span>
+        </div>
+      </div>
+      <span class="local-tag">godeep.db</span>
+    </a>
 
     <div class="keys">
       <div class="section-title">SHORTCUTS</div>
       <div class="keys-grid">
-        <span><span class="kbd">Cmd+L</span> Address Bar</span>
+        <span><span class="kbd">Cmd+L</span> Address / Search</span>
         <span><span class="kbd">Cmd+T</span> New Tab</span>
         <span><span class="kbd">Cmd+W</span> Close Tab</span>
         <span><span class="kbd">Cmd+R</span> Reload</span>
         <span><span class="kbd">Cmd+[</span> / <span class="kbd">Cmd+]</span> Back / Forward</span>
+        <span><span class="kbd">Cmd+=</span> / <span class="kbd">-</span> / <span class="kbd">0</span> Zoom</span>
+        <span><span class="kbd">Space</span> / <span class="kbd">Cmd+↑↓</span> Scroll</span>
         <span><span class="kbd">Cmd+Shift+I</span> DevTools</span>
         <span><span class="kbd">Cmd+\</span> Navigator</span>
       </div>

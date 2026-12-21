@@ -122,7 +122,7 @@ type Tab struct {
 	bar                         widget.Editor
 	sideBtn, backBtn, fwdBtn    widget.Clickable
 	reloadBtn, prevBtn, nextBtn widget.Clickable
-	devBtn                      widget.Clickable
+	devBtn, zoomBtn             widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
 
@@ -189,6 +189,7 @@ func newTab(win *Window, target string) *Tab {
 	w.gridList.Axis = layout.Vertical
 	w.find.init()
 	w.devtools.init()
+	w.web.zoom = 1.0
 	if target != "" {
 		w.navigate(target, true)
 	}
@@ -419,6 +420,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
 		key.Filter{Name: "]", Required: key.ModShortcut},
+		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Name: "+", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Name: "-", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Name: "0", Required: key.ModShortcut},
 		key.Filter{Name: "I", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 		key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
@@ -431,8 +436,11 @@ func (w *Tab) keys(gtx layout.Context) {
 		filters = append(filters,
 			key.Filter{Name: key.NamePageUp},
 			key.Filter{Name: key.NamePageDown},
-			key.Filter{Name: key.NameUpArrow},
-			key.Filter{Name: key.NameDownArrow},
+			key.Filter{Name: key.NameSpace, Optional: key.ModShift},
+			key.Filter{Name: key.NameHome},
+			key.Filter{Name: key.NameEnd},
+			key.Filter{Name: key.NameUpArrow, Optional: key.ModShortcut},
+			key.Filter{Name: key.NameDownArrow, Optional: key.ModShortcut},
 		)
 	}
 	for {
@@ -458,17 +466,41 @@ func (w *Tab) keys(gtx layout.Context) {
 			w.goBack(-1)
 		case "]", key.NameRightArrow:
 			w.goBack(1)
+		case "=", "+":
+			w.ZoomIn()
+		case "-":
+			w.ZoomOut()
+		case "0":
+			w.ResetZoom()
 		case "\\":
 			w.showSide = !w.showSide
 			w.win.showSide = w.showSide
 		case key.NamePageUp:
-			w.scrollWebBy(-max(120.0, w.web.viewH*0.85))
+			w.smoothScrollWebBy(-max(120.0, w.web.viewH*0.85))
 		case key.NamePageDown:
-			w.scrollWebBy(max(120.0, w.web.viewH*0.85))
+			w.smoothScrollWebBy(max(120.0, w.web.viewH*0.85))
+		case key.NameSpace:
+			if e.Modifiers.Contain(key.ModShift) {
+				w.smoothScrollWebBy(-max(120.0, w.web.viewH*0.85))
+			} else {
+				w.smoothScrollWebBy(max(120.0, w.web.viewH*0.85))
+			}
+		case key.NameHome:
+			w.smoothScrollWebTo(0)
+		case key.NameEnd:
+			w.smoothScrollWebTo(w.web.scrollMx)
 		case key.NameUpArrow:
-			w.scrollWebBy(-56)
+			if e.Modifiers.Contain(key.ModShortcut) {
+				w.smoothScrollWebTo(0)
+			} else {
+				w.smoothScrollWebBy(-56)
+			}
 		case key.NameDownArrow:
-			w.scrollWebBy(56)
+			if e.Modifiers.Contain(key.ModShortcut) {
+				w.smoothScrollWebTo(w.web.scrollMx)
+			} else {
+				w.smoothScrollWebBy(56)
+			}
 		case key.NameEscape:
 			if w.find.open {
 				w.CloseFind()
@@ -507,6 +539,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 	}
 	if w.devBtn.Clicked(gtx) {
 		w.devtools.open = !w.devtools.open
+	}
+	if w.zoomBtn.Clicked(gtx) {
+		w.ResetZoom()
 	}
 	if g := w.grid(); g != nil {
 		b := g.Banquet
@@ -561,6 +596,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(gap(8)),
 			layout.Flexed(1, w.field),
 			layout.Rigid(gap(8)),
+			layout.Rigid(w.zoomBadge),
 			layout.Rigid(w.barMeta),
 			layout.Rigid(gap(4)),
 			layout.Rigid(w.toolButton(&w.devBtn, "{}", w.devtools.open, true)),
@@ -642,10 +678,24 @@ func (w *Tab) field(gtx layout.Context) layout.Dimensions {
 	return layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
-			e := material.Editor(w.th, &w.bar, "URL, path or Banquet URL (sample.db/table/-col[0:100])")
+			e := material.Editor(w.th, &w.bar, "Search or enter URL, path, or Banquet query (⌘L)")
 			e.Font, e.TextSize = mono, 13
 			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.dim, withAlpha(w.pal.accent, 0x60)
 			return e.Layout(gtx)
+		})
+	})
+}
+
+// zoomBadge displays the current zoom level (e.g. "125%") when zoomed away
+// from 100%; clicking it resets zoom back to 100%.
+func (w *Tab) zoomBadge(gtx layout.Context) layout.Dimensions {
+	pct := w.ZoomPercent()
+	if pct == 100 {
+		return layout.Dimensions{}
+	}
+	return layout.Inset{Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return w.zoomBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return w.pill(gtx, fmt.Sprintf("%d%%", pct), w.pal.accent)
 		})
 	})
 }
