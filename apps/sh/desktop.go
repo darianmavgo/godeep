@@ -171,10 +171,11 @@ type desktop struct {
 
 	ctx context.Context // the desktop's: windows opened for commands live as long as it
 
-	mu       sync.Mutex
-	terms    map[*wm.Window]*terminal
-	gioWakes map[chan struct{}]struct{} // open Gio windows notified on restyle
-	n        int                        // terminals opened so far (names)
+	mu          sync.Mutex
+	terms       map[*wm.Window]*terminal
+	gioWakes    map[chan struct{}]struct{} // open Gio windows notified on restyle
+	n           int                        // terminals opened so far (names)
+	dictateStop context.CancelFunc         // cancels active F5 dictation recording
 }
 
 // deskStyle is the desktop's look at one scale, from its style sheet: the
@@ -984,7 +985,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				dk.openSettings(a.name, "")
 			case "dictation":
 				shut()
-				dk.openSettings("sound", "")
+				dk.dictateKey(ctx)
 			case "quiet", "media-toggle", "media", "mute", "volume":
 				// The key does the job. The bar shows quiet, the track, and
 				// the volume. A click on that pill is what opens the menu.
