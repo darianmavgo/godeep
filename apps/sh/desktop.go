@@ -1264,6 +1264,8 @@ var menuApps = []deskApp{
 	{"Activity", "Processes and memory (top)", inTerminal("top")},
 	{"Hardware", "Devices and drivers (lsdev)", inTerminal("lsdev")},
 	{"Kernel Log", "The kernel log (dmesg)", inTerminal("dmesg")},
+	{"Demo", "Run feature test & showcase (demo)", inTerminal("demo")},
+	{"Record Demo", "Run feature demo and record to MP4 (demo record)", inTerminal("demo record")},
 	{"Gio Demo", "What a Gio app looks like", func(ctx context.Context, dk *desktop) { dk.openGio(ctx) }},
 	{"Countdown", "Two goroutines counting down (countdown)", inTerminal("countdown 10")},
 }

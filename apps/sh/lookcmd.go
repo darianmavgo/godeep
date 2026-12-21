@@ -213,7 +213,7 @@ func (dk *desktop) serveLook(ctx context.Context) {
 	}
 	defer unpublish()
 	port.Serve(ctx, func(cctx context.Context, r LookReq) ([]byte, error) {
-		if r.Op != "state" && r.Op != "png" {
+		if r.Op != "state" && r.Op != "png" && r.Op != "nv12" {
 			dk.touched() // someone at another computer
 		}
 		return dk.look(ctx, cctx, r)
@@ -239,6 +239,12 @@ func (dk *desktop) look(ctx, cctx context.Context, r LookReq) ([]byte, error) {
 			return nil, err
 		}
 		return buf.Bytes(), nil
+	case "nv12":
+		img, err := dk.m.Snapshot(cctx)
+		if err != nil {
+			return nil, err
+		}
+		return encodeNV12Frame(img), nil
 	case "shot": // the screenshot command; a region or window waits for the person
 		dk.shoot(ctx, r.Text)
 		return nil, nil

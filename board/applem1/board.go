@@ -243,6 +243,11 @@ func NewBoard() kernel.Board {
 			b.Info += fmt.Sprintf("; SAFE MODE (godeep.safe): screen, keyboard, USB-C networking; %d devices off (enable lists them)", len(off))
 			blog("board: safe mode\n")
 		}
+		if bootArg(root, "godeep.selftest") {
+			b.Autorun = kernel.NativeSelftestAutorun
+			b.Info += "; BOOT SELFTEST (godeep.selftest)"
+			blog("board: boot selftest enabled\n")
+		}
 		if bootArg(root, smpProbeArg) { // smpprobe.go
 			b.Autorun = SMPProbeAutorun
 			b.Info += "; SMP PROBE (" + smpProbeArg + "): probe smp, selftest SMP, then reboot"
