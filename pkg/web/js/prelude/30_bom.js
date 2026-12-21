@@ -649,6 +649,45 @@
   const navPlatform = isWinUA ? "Win32" : isMacUA ? "MacIntel" : "Linux x86_64";
   const uadPlatform = isWinUA ? "Windows" : isMacUA ? "macOS" : "Linux";
   const uadPlatformVer = isWinUA ? "15.0.0" : isMacUA ? "15.0.0" : "6.0.0";
+  // navigator must agree with the User-Agent the fetcher sends: sign-in risk
+  // checks (accounts.google.com) compare them. Only Chromium has User-Agent
+  // Client Hints and window.chrome; Safari and Firefox have neither.
+  const chromeM = /\b(?:Chrome|CriOS)\/(\d+)((?:\.\d+)*)/.exec(ua);
+  const edgeM = /\bEdg(?:A|iOS)?\/(\d+)((?:\.\d+)*)/.exec(ua);
+  const isChromiumUA = !!chromeM && !/\bCriOS\//.test(ua) && !/Firefox\//.test(ua);
+  const navVendor = chromeM ? "Google Inc." : /Firefox\//.test(ua) ? "" : /AppleWebKit/.test(ua) ? "Apple Computer, Inc." : "Google Inc.";
+  class NavigatorUAData {
+    constructor(brands, fullVersionList, mobile, platform, platformVersion, fullVersion) {
+      Object.defineProperty(this, "_hi", { value: { brands, fullVersionList, mobile, platform, platformVersion, uaFullVersion: fullVersion } });
+    }
+    get brands() { return this._hi.brands.map((b) => ({ ...b })); }
+    get mobile() { return this._hi.mobile; }
+    get platform() { return this._hi.platform; }
+    getHighEntropyValues(hints) {
+      const h = this._hi;
+      const all = {
+        architecture: "x86", bitness: "64", formFactors: [h.mobile ? "Mobile" : "Desktop"], model: "", wow64: false,
+        platformVersion: h.platformVersion, uaFullVersion: h.uaFullVersion,
+        fullVersionList: h.fullVersionList.map((b) => ({ ...b })),
+      };
+      const out = { brands: this.brands, mobile: h.mobile, platform: h.platform };
+      for (const k of Array.from(hints || [], String)) if (k in all) out[k] = all[k];
+      return Promise.resolve(out);
+    }
+    toJSON() { return { brands: this.brands, mobile: this.mobile, platform: this.platform }; }
+  }
+  Object.defineProperty(NavigatorUAData.prototype, Symbol.toStringTag, { value: "NavigatorUAData", configurable: true });
+  define(g, "NavigatorUAData", NavigatorUAData);
+  // Brands as Chrome sends them in Sec-CH-UA: the product, Chromium, and a
+  // GREASE brand ("Not_A Brand"/24 is what Chrome 131 uses).
+  const makeUAData = (cm, em, platform, platformVersion, mobile) => {
+    const major = cm[1], full = cm[1] + (cm[2] || ".0.0.0");
+    const product = em ? ["Microsoft Edge", em[1], em[1] + (em[2] || ".0.0.0")] : ["Google Chrome", major, full];
+    const brands = [{ brand: product[0], version: product[1] }, { brand: "Chromium", version: major }, { brand: "Not_A Brand", version: "24" }];
+    const fullList = [{ brand: product[0], version: product[2] }, { brand: "Chromium", version: full }, { brand: "Not_A Brand", version: "24.0.0.0" }];
+    return new NavigatorUAData(brands, fullList, mobile, platform, platformVersion, full);
+  };
+  const uaData = isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Mobile|Android/.test(ua)) : undefined;
 
   class Credential {
     constructor(id = "", type = "") { this.id = id; this.type = type; }
@@ -683,7 +722,7 @@
     appVersion: ua.replace(/^Mozilla\//, ""),
     appCodeName: "Mozilla",
     product: "Gecko",
-    vendor: "Google Inc.",
+    vendor: navVendor,
     platform: navPlatform,
     language: "en-US",
     languages: ["en-US", "en"],
@@ -694,12 +733,7 @@
     maxTouchPoints: 0,
     pdfViewerEnabled: false,
     webdriver: false,
-    userAgentData: {
-      brands: [{ brand: "Chromium", version: "131" }, { brand: "Google Chrome", version: "131" }, { brand: "ChromiumGo", version: "0.2" }],
-      mobile: false,
-      platform: uadPlatform,
-      getHighEntropyValues: () => Promise.resolve({ architecture: "x86", bitness: "64", platform: uadPlatform, platformVersion: uadPlatformVer, uaFullVersion: "131.0.0.0" }),
-    },
+    userAgentData: uaData,
     credentials: credentialsContainer,
     mediaDevices,
     permissions: {

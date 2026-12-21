@@ -4,9 +4,11 @@
 "use strict";
 (function () {
   const g = globalThis;
+  const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
   g.__define = define;
+  define(g, "__engineGlobals", engineGlobals); // 90_browser.js uses and removes it
   define(g, "window", g);
   define(g, "self", g);
   define(g, "frames", g);
@@ -318,11 +320,45 @@
     });
   }
 
+  // __tzName names a representative IANA zone for Date's January and July
+  // getTimezoneOffset() values (minutes west of UTC): the engine knows only
+  // the offsets, and Intl must agree with them.
+  const tzByOffsets = {
+    "0,0": "UTC", "0,-60": "Europe/London", "-60,-60": "Africa/Lagos", "-60,-120": "Europe/Berlin",
+    "-120,-120": "Africa/Johannesburg", "-120,-180": "Europe/Helsinki", "-180,-180": "Europe/Moscow",
+    "-210,-210": "Asia/Tehran", "-240,-240": "Asia/Dubai", "-270,-270": "Asia/Kabul", "-300,-300": "Asia/Karachi",
+    "-330,-330": "Asia/Kolkata", "-345,-345": "Asia/Kathmandu", "-360,-360": "Asia/Dhaka", "-390,-390": "Asia/Yangon",
+    "-420,-420": "Asia/Bangkok", "-480,-480": "Asia/Shanghai", "-540,-540": "Asia/Tokyo", "-570,-570": "Australia/Darwin",
+    "-630,-570": "Australia/Adelaide", "-600,-600": "Australia/Brisbane", "-660,-600": "Australia/Sydney",
+    "-780,-720": "Pacific/Auckland", "60,60": "Atlantic/Cape_Verde", "120,120": "America/Noronha",
+    "180,180": "America/Sao_Paulo", "180,120": "America/Nuuk", "210,150": "America/St_Johns", "240,180": "America/Halifax",
+    "240,240": "America/Puerto_Rico", "300,240": "America/New_York", "300,300": "America/Bogota", "360,300": "America/Chicago",
+    "360,360": "America/Mexico_City", "420,360": "America/Denver", "420,420": "America/Phoenix",
+    "480,420": "America/Los_Angeles", "540,480": "America/Anchorage", "600,600": "Pacific/Honolulu",
+  };
+  define(g, "__tzName", (jan, jul) => {
+    jan = Number(jan) || 0; jul = Number(jul) || 0;
+    const z = tzByOffsets[jan + "," + jul];
+    if (z) return z;
+    if (jan === jul && jan % 60 === 0 && Math.abs(jan) <= 14 * 60) return jan === 0 ? "UTC" : "Etc/GMT" + (jan > 0 ? "+" : "-") + Math.abs(jan / 60);
+    return "UTC";
+  });
+
   // Standard Intl APIs (QuickJS omits ICU/Intl).
   if (typeof globalThis.Intl === "undefined") {
     const pickLocale = (loc) => {
       if (Array.isArray(loc)) loc = loc[0];
       return typeof loc === "string" && loc ? loc : "en-US";
+    };
+    // The default time zone must agree with Date's local offsets (fingerprint
+    // and sign-in risk checks compare them), so name it from those offsets.
+    let localZone;
+    const defaultZone = () => {
+      if (localZone === undefined) {
+        const y = new Date().getFullYear();
+        localZone = g.__tzName(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
+      }
+      return localZone;
     };
     const IntlObj = {
       getCanonicalLocales(locs) {
@@ -376,7 +412,8 @@
         function DateTimeFormat(loc, opts) {
           if (!(this instanceof DateTimeFormat)) return new DateTimeFormat(loc, opts);
           this._locale = pickLocale(loc);
-          this._opts = Object.assign({ timeZone: "UTC", calendar: "gregory", numberingSystem: "latn" }, opts || {});
+          this._opts = Object.assign({ timeZone: defaultZone(), calendar: "gregory", numberingSystem: "latn" }, opts || {});
+          if (this._opts.timeZone == null) this._opts.timeZone = defaultZone();
         }
         DateTimeFormat.prototype.format = function (d) {
           const dt = d instanceof Date ? d : new Date(d ?? Date.now());

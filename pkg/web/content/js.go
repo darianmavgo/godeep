@@ -1369,6 +1369,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				} else if !p.skipExternalScripts {
 					id := p.JSDOM.ID(n)
 					_, _ = p.Runtime.Call("__markStarted", id)
+					// A script whose .async was set to false runs in insertion
+					// order, however its download races the others (HTML's
+					// in-order list). Boq/Wiz module loaders (accounts.google.com)
+					// rely on it: each module calls functions an earlier one defines.
+					var complete func(func())
+					if len(a) > 2 && toBoolAny(a[2]) {
+						complete = p.Runtime.ReserveInOrder()
+					}
 					ctx := p.ctxOrBG()
 					base := p.Base
 					fetcher := p.fetcher
@@ -1385,43 +1393,50 @@ func (p *Page) hostCall(a []any) (any, error) {
 						}
 						p.Runtime.Post(func() {
 							defer p.Runtime.Done()
-							if err != nil {
+							run := func() {
+								if err != nil {
+									p.AddNetwork(NetworkEntry{
+										Kind:       "script",
+										Method:     "GET",
+										URL:        resolved,
+										Status:     0,
+										DurationMS: dur.Milliseconds(),
+										Error:      err.Error(),
+									})
+									p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
+									_, _ = p.Runtime.Call("__loaded", id, false)
+									return
+								}
 								p.AddNetwork(NetworkEntry{
 									Kind:       "script",
 									Method:     "GET",
 									URL:        resolved,
-									Status:     0,
+									Status:     200,
 									DurationMS: dur.Milliseconds(),
-									Error:      err.Error(),
+									Bytes:      len(b),
 								})
-								p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
-								_, _ = p.Runtime.Call("__loaded", id, false)
-								return
-							}
-							p.AddNetwork(NetworkEntry{
-								Kind:       "script",
-								Method:     "GET",
-								URL:        resolved,
-								Status:     200,
-								DurationMS: dur.Milliseconds(),
-								Bytes:      len(b),
-							})
-							code := string(b)
-							if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
-								p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
-								if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
-									p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+								code := string(b)
+								if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
+									p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+									if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
+										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+									}
+									p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+								} else if strings.TrimSpace(code) != "" {
+									p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+									p.ScriptsRun++
+									if eerr := p.Runtime.Eval(code, srcAttr); eerr != nil {
+										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+									}
+									p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
 								}
-								p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
-							} else if strings.TrimSpace(code) != "" {
-								p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
-								p.ScriptsRun++
-								if eerr := p.Runtime.Eval(code, srcAttr); eerr != nil {
-									p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
-								}
-								p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+								_, _ = p.Runtime.Call("__loaded", id, true)
 							}
-							_, _ = p.Runtime.Call("__loaded", id, true)
+							if complete != nil {
+								complete(run)
+							} else {
+								run()
+							}
 						})
 					}()
 				}

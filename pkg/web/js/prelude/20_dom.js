@@ -185,6 +185,12 @@
   // Elements that load something when connected. The page (content) does
   // the fetching; it calls back __loaded(id, ok).
   const started = new WeakSet();
+  // HTML "force async": scripts made by createElement are async until a
+  // script sets .async; .async = false then puts a src script on the
+  // in-order list (run in insertion order, like Chrome). Boq/Wiz loaders
+  // (accounts.google.com) depend on it.
+  const forceAsync = new WeakSet(), explicitSync = new WeakSet();
+  const inOrderScript = (e) => explicitSync.has(e) && !e.hasAttribute("async") && e.hasAttribute("src") && String(e.getAttribute("type") || "").trim().toLowerCase() !== "module";
   function connected(node) {
     if (node.nodeType !== 1 && node.nodeType !== 11) return;
     const els = node.nodeType === 1 ? [node] : [];
@@ -196,7 +202,7 @@
         if (!didUpgrade && typeof e.connectedCallback === "function") g.__guard(e.connectedCallback, e, []);
       }
       const t = e.localName;
-      if (t === "script" && !started.has(e)) { started.add(e); __host("script", e[ID]); }
+      if (t === "script" && !started.has(e)) { started.add(e); __host("script", e[ID], inOrderScript(e)); }
       else if (t === "link" || t === "img" || t === "iframe" || t === "style") __host("resource", e[ID]);
     }
   }
@@ -1019,6 +1025,11 @@
   Object.defineProperty(Style.prototype, "sheet", { get() { return g.__sheetFor ? g.__sheetFor(this) : null; } });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
   Object.defineProperty(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
+  Object.defineProperty(Script.prototype, "async", {
+    get() { return forceAsync.has(this) || this.hasAttribute("async"); },
+    set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
+    configurable: true, enumerable: true,
+  });
   Script.supports = (t) => t === "classic" || t === "module";
   html("HTMLNoScriptElement", ["noscript"]);
   html("HTMLTemplateElement", ["template"]);
@@ -1582,6 +1593,7 @@
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }
       const el = wrapKnown(D("create", low), 1, low, "");
+      if (low === "script") forceAsync.add(el);
       if (opts) {
         const is = typeof opts === "string" ? opts : opts.is;
         if (is) el.setAttribute("is", is);

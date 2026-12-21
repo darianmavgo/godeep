@@ -53,11 +53,12 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
-  const sub = (name, Base, fields) => {
+  const sub = (name, Base, fields, post) => {
     const C = class extends Base {
       constructor(type, init = {}) {
         super(type, init);
         for (const [k, d] of Object.entries(fields)) this[k] = init[k] !== undefined ? init[k] : d;
+        if (post) post.call(this, init || {});
       }
     };
     Object.defineProperty(C, "name", { value: name });
@@ -74,7 +75,41 @@
   sub("PointerEvent", MouseEvent, { pointerId: 1, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "mouse", isPrimary: true });
   sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
   sub("DragEvent", MouseEvent, { dataTransfer: null });
-  const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 });
+  // Legacy key fields for a key name, as Chrome reports them for a US
+  // keyboard: [keyCode, code]. GoFar's own input path (content.KeyInput)
+  // builds keyboard events from the key name alone, and Closure/Wiz pages
+  // (accounts.google.com's identifier field) act on keyCode 13, not key.
+  const namedKeys = {
+    Enter: [13, "Enter"], Tab: [9, "Tab"], Backspace: [8, "Backspace"], Escape: [27, "Escape"], Delete: [46, "Delete"],
+    " ": [32, "Space"], ArrowLeft: [37, "ArrowLeft"], ArrowUp: [38, "ArrowUp"], ArrowRight: [39, "ArrowRight"], ArrowDown: [40, "ArrowDown"],
+    Home: [36, "Home"], End: [35, "End"], PageUp: [33, "PageUp"], PageDown: [34, "PageDown"], Insert: [45, "Insert"],
+    Shift: [16, "ShiftLeft"], Control: [17, "ControlLeft"], Alt: [18, "AltLeft"], Meta: [91, "MetaLeft"], CapsLock: [20, "CapsLock"],
+    ";": [186, "Semicolon"], ":": [186, "Semicolon"], "=": [187, "Equal"], "+": [187, "Equal"], ",": [188, "Comma"], "<": [188, "Comma"],
+    "-": [189, "Minus"], _: [189, "Minus"], ".": [190, "Period"], ">": [190, "Period"], "/": [191, "Slash"], "?": [191, "Slash"],
+    "`": [192, "Backquote"], "~": [192, "Backquote"], "[": [219, "BracketLeft"], "{": [219, "BracketLeft"], "\\": [220, "Backslash"],
+    "|": [220, "Backslash"], "]": [221, "BracketRight"], "}": [221, "BracketRight"], "'": [222, "Quote"], '"': [222, "Quote"],
+    "!": [49, "Digit1"], "@": [50, "Digit2"], "#": [51, "Digit3"], $: [52, "Digit4"], "%": [53, "Digit5"], "^": [54, "Digit6"],
+    "&": [55, "Digit7"], "*": [56, "Digit8"], "(": [57, "Digit9"], ")": [48, "Digit0"],
+  };
+  for (let i = 1; i <= 12; i++) namedKeys["F" + i] = [111 + i, "F" + i];
+  const legacyKey = (key) => {
+    if (Object.prototype.hasOwnProperty.call(namedKeys, key)) return namedKeys[key];
+    if (/^[a-zA-Z]$/.test(key)) return [key.toUpperCase().charCodeAt(0), "Key" + key.toUpperCase()];
+    if (/^[0-9]$/.test(key)) return [key.charCodeAt(0), "Digit" + key];
+    return [0, ""];
+  };
+  const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 }, function (init) {
+    // Only what the init dictionary left out is filled in.
+    if (typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
+    const [kc, code] = legacyKey(this.key);
+    if (this._type === "keypress") {
+      const cc = this.key === "Enter" ? 13 : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
+      this.charCode = cc; this.keyCode = cc; this.which = cc;
+    } else {
+      this.keyCode = kc; this.which = kc;
+    }
+    if (init.code === undefined && this.code === "") this.code = code;
+  });
   KeyboardEvent.prototype.getModifierState = MouseEvent.prototype.getModifierState;
   sub("FocusEvent", UIEvent, { relatedTarget: null });
   sub("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null });

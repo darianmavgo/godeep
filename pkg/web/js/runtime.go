@@ -66,6 +66,8 @@ type Runtime struct {
 	hostFns map[string]func(args []any) (any, error)
 	errs    []error
 	wasm    *wasmState
+
+	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
 
 // Options configure a Runtime.
@@ -403,9 +405,9 @@ func (h timerHeap) Less(i, j int) bool {
 	}
 	return h[i].seq < h[j].seq
 }
-func (h timerHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i]; h[i].index = i; h[j].index = j }
-func (h *timerHeap) Push(x any)        { t := x.(*timer); t.index = len(*h); *h = append(*h, t) }
-func (h *timerHeap) Pop() any          { o := *h; t := o[len(o)-1]; *h = o[:len(o)-1]; return t }
+func (h timerHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i]; h[i].index = i; h[j].index = j }
+func (h *timerHeap) Push(x any)   { t := x.(*timer); t.index = len(*h); *h = append(*h, t) }
+func (h *timerHeap) Pop() any     { o := *h; t := o[len(o)-1]; *h = o[:len(o)-1]; return t }
 func (h timerHeap) find(id int) *timer {
 	for _, t := range h {
 		if t.id == id {
@@ -620,3 +622,42 @@ func toStr(v any) string {
 	}
 	return fmt.Sprint(v)
 }
+
+// orderedTask is one entry of the in-order list: run is set once its
+// resource has arrived.
+type orderedTask struct {
+	ready bool
+	run   func()
+}
+
+// ReserveInOrder appends an entry to the page's in-order task list (HTML's
+// "list of scripts that will execute in order as soon as possible", used for
+// dynamically inserted <script src> with async = false) and returns the
+// function that completes it. Completing an entry runs it and every entry
+// after it that is already complete, in reservation order; an entry whose
+// predecessors are still pending waits for them. Completing an entry again
+// does nothing. Both must be called on the goroutine that owns the Runtime
+// (the one that runs Posted tasks).
+func (r *Runtime) ReserveInOrder() (complete func(run func())) {
+	t := &orderedTask{}
+	r.inOrder = append(r.inOrder, t)
+	return func(run func()) {
+		if t.ready {
+			return
+		}
+		t.ready, t.run = true, run
+		for len(r.inOrder) > 0 && r.inOrder[0].ready {
+			head := r.inOrder[0]
+			r.inOrder[0] = nil
+			r.inOrder = r.inOrder[1:]
+			if head.run != nil {
+				fn := head.run
+				head.run = nil
+				fn()
+			}
+		}
+	}
+}
+
+// InOrderPending is the number of in-order entries still waiting to run.
+func (r *Runtime) InOrderPending() int { return len(r.inOrder) }
