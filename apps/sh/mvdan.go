@@ -204,9 +204,20 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 				if parent != nil {
 					parentPID = parent.PID
 				}
+				var procEnv []string
+				if hc.Env != nil {
+					hc.Env.Each(func(k string, vr expand.Variable) bool {
+						if vr.Exported && vr.Set {
+							procEnv = append(procEnv, k+"="+vr.String())
+						}
+						return true
+					})
+				}
 				child := baseEnv.Table.Spawn(programContext(ctx, baseEnv), parentPID, proc.Spec{
 					Name:   name,
 					Args:   rest,
+					Dir:    strings.ReplaceAll(hc.Dir, "\\", "/"),
+					Env:    procEnv,
 					Stdin:  stdin,
 					Stdout: hc.Stdout,
 					Main:   pg.Main,

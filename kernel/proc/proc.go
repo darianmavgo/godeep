@@ -85,6 +85,8 @@ func (l Limits) String() string {
 type Spec struct {
 	Name   string
 	Args   []string
+	Dir    string   // initial working directory (optional, e.g. from shell)
+	Env    []string // exported KEY=VALUE pairs (optional, e.g. from shell)
 	Stdin  io.Reader // nil: no input (Read returns io.EOF)
 	Stdout io.Writer
 	Main   Main
@@ -101,6 +103,8 @@ type Proc struct {
 	PID, PPID int
 	Name      string
 	Args      []string
+	Dir       string
+	Env       []string
 	Stdin     io.Reader // never nil
 	Stdout    io.Writer // counts bytes (IO)
 	Started   time.Time
@@ -364,6 +368,7 @@ func (t *Table) Spawn(parent context.Context, ppid int, s Spec) *Proc {
 	}
 	p := &Proc{
 		PID: pid, PPID: ppid, Name: s.Name, Args: s.Args,
+		Dir: s.Dir, Env: append([]string(nil), s.Env...),
 		Started: time.Now(), Limits: lim, table: t, cancel: cancel,
 		done: make(chan struct{}), live: 1,
 	}

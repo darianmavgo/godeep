@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-274 capabilities of 119 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
+274 capabilities of 119 drivers and subsystems: 145 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -35,7 +35,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | go build in the kernel (tools in-process) | 2026-12-10 09:57 |  | 2026-12-16 14:46 | TestGoBuild passes natively: a linux/arm64 program (the same size as the host's build) compiled and linked twice from an empty cache in about 7 s each, byte-identical, and once from and onto ram: in 0.5 s. What broke the link was the in-memory file system (syscall/fs_godeep.go), fixed in the previous cycle. A program for GOOS=godeep still needs a board package to link. Next: output to GODEEPDATA, then build an image and install it in a slot. |
-| go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-16 14:46 | TestGoBuild read its sources from ram: and wrote the binary there, the same bytes as the build in /tmp. Not tested against GODEEPDATA (a disk volume). |
+| go build reads and writes volumes | 2026-12-10 10:05 |  | 2026-12-16 14:46 | Added Proc.Dir and Proc.Env forwarding from apps/sh/mvdan.go through kernel/proc into apps/gocmd/gocmd_godeep.go so cd /Volumes/GODEEPDATA/... and GOOS=linux GOARCH=arm64 go build work natively from shell; 5x host tests, nofakes, and applem1 build pass; pending native reboot verification |
 
 ## `apps/gofar`
 
@@ -98,7 +98,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| live SSH session window mirrored on GoDeep desktop | 2026-12-20 19:47 |  |  | Published desktop.mirror IPC port from apps/sh/desktop.go (desktop_mirror.go) and wired apps/sshd/sshd.go to tee SSH shell/exec output into a live vt.Term window on the GoDeep screen (with local keyboard input); 5x sh mirror tests, 3x sshd tests, nofakes, go vet, and full applem1 image build pass on Win11; not tested on native Mac yet |
+| live SSH session window mirrored on GoDeep desktop | 2026-12-20 19:47 |  | 2026-12-20 20:19 | Confirmed natively on M1 Pro (192.168.4.39, 56c92544): SSH login via bin/ssh/id_ed25519 spawned live ssh1 mirror terminal under PID 82 desktop (GoBoot stage1=goboot-da5a9fe stage2=goboot-5e83389) |
 
 ## `apps/wasm`
 

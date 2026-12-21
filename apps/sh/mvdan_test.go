@@ -3,10 +3,14 @@ package sh
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"godeep/fs/memfs"
+	"godeep/kernel/proc"
+	"godeep/kernel/prog"
 	"godeep/kernel/vfs"
 )
 
@@ -100,5 +104,49 @@ func TestMvdanNavigation(t *testing.T) {
 	run("cd ram")
 	if got := run("pwd"); got != "/ram" {
 		t.Fatalf("pwd after cd ram = %q, want /ram", got)
+	}
+}
+
+func TestMvdanProgramDirAndEnv(t *testing.T) {
+	ctx := context.Background()
+	ns := vfs.New(ctx, nil)
+	m := memfs.New("ram")
+	if err := m.Mkdir("proj"); err != nil {
+		t.Fatal(err)
+	}
+	ns.Mount("ram", m)
+
+	const progName = "test_dir_env_probe"
+	if _, ok := prog.Lookup(progName); !ok {
+		prog.Register(prog.Program{
+			Name: progName,
+			Main: func(_ context.Context, p *proc.Proc) error {
+				fmt.Fprintf(p.Stdout, "DIR=%s\n", p.Dir)
+				for _, kv := range p.Env {
+					if strings.HasPrefix(kv, "GOOS=") || strings.HasPrefix(kv, "GOARCH=") {
+						fmt.Fprintln(p.Stdout, kv)
+					}
+				}
+				return nil
+			},
+		})
+	}
+
+	var out bytes.Buffer
+	env := Env{
+		FS:    ns,
+		Sh:    NewState(),
+		Table: proc.NewTable(),
+		Out:   &out,
+	}
+	if err := runLine(ctx, env, nil, "cd /ram/proj && GOOS=linux GOARCH=arm64 "+progName); err != nil {
+		t.Fatalf("runLine: %v (out=%q)", err, out.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if !slices.Contains(lines, "DIR=/ram/proj") {
+		t.Fatalf("missing DIR=/ram/proj in %q", out.String())
+	}
+	if !slices.Contains(lines, "GOOS=linux") || !slices.Contains(lines, "GOARCH=arm64") {
+		t.Fatalf("missing GOOS/GOARCH in %q", out.String())
 	}
 }
