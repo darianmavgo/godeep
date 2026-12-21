@@ -79,6 +79,7 @@ func (e *StatusError) Error() string {
 // cap.Net dialing, and a persistent RFC 6265 cookie jar.
 type Fetcher struct {
 	Client        *req.Client
+	wrappedClient *req.Client
 	noCredClient  *req.Client
 	clientMu      sync.Mutex
 	Cookies       *cookies.CookieJar
@@ -102,6 +103,7 @@ func New() *Fetcher {
 		UserAgent:   ResolveUserAgent("chrome"),
 	}
 	f.Client = f.buildClient()
+	f.wrappedClient = f.Client
 	return f
 }
 
@@ -180,8 +182,25 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) req.HttpRoundTripFunc {
 			if !meta.hasExplicitAccept {
 				r2.Header.Set("Accept", "*/*")
 			}
-		} else if initU != nil {
-			r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+		} else {
+			if mode == "navigate" {
+				r2.Header.Set("Sec-Fetch-Mode", "navigate")
+				dest := strings.TrimSpace(meta.dest)
+				if dest == "" {
+					dest = "document"
+				}
+				r2.Header.Set("Sec-Fetch-Dest", dest)
+			}
+			if initU != nil {
+				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
+			}
+			// On 302/303 POST->GET navigation redirects, strip POST-only Origin and Content-Type.
+			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
+				r2.Header.Del("Origin")
+				if r2.Body == nil {
+					r2.Header.Del("Content-Type")
+				}
+			}
 		}
 
 		// Enforce RFC 6265bis SameSite on outbound cookies for every hop.
@@ -222,6 +241,11 @@ func (f *Fetcher) client() *req.Client {
 	defer f.clientMu.Unlock()
 	if f.Client == nil {
 		f.Client = f.buildClient()
+		f.wrappedClient = f.Client
+	} else if f.wrappedClient != f.Client {
+		f.Client.SetCookieJar(nil)
+		f.Client.GetTransport().WrapRoundTripFunc(f.wrapRoundTrip)
+		f.wrappedClient = f.Client
 	}
 	return f.Client
 }

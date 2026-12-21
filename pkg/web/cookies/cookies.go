@@ -118,12 +118,40 @@ func OpenCookieJarStore(ctx context.Context, st *settings.Store) (*CookieJar, er
 	if st == nil {
 		return j, nil
 	}
+	if err := j.AttachStore(ctx, st); err != nil {
+		return j, err
+	}
+	return j, nil
+}
+
+// HasStore reports whether j is backed by a persistent settings.Store or *sql.DB.
+func (j *CookieJar) HasStore() bool {
+	if j == nil {
+		return false
+	}
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	return j.store != nil || j.db != nil
+}
+
+// AttachStore attaches a godeep.db settings.Store to j, loading any non-expired
+// persisted cookies not already present in memory and persisting existing
+// persistent in-memory cookies to st.
+func (j *CookieJar) AttachStore(ctx context.Context, st *settings.Store) error {
+	if j == nil || st == nil {
+		return nil
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.store == st {
+		return nil
+	}
 	j.store = st
 	now := j.now()
 	_ = st.WebCookiePrune(ctx, now.UnixMilli())
 	rows, err := st.WebCookiesLoad(ctx, now.UnixMilli())
 	if err != nil {
-		return j, err
+		return err
 	}
 	for _, r := range rows {
 		sc := &storedCookie{
@@ -144,9 +172,17 @@ func OpenCookieJarStore(ctx context.Context, st *settings.Store) (*CookieJar, er
 				continue
 			}
 		}
-		j.cookies[cookieKey{sc.Domain, sc.Path, sc.Name}] = sc
+		k := cookieKey{sc.Domain, sc.Path, sc.Name}
+		if _, exists := j.cookies[k]; !exists {
+			j.cookies[k] = sc
+		}
 	}
-	return j, nil
+	for _, sc := range j.cookies {
+		if sc.Persistent && sc.Expires.After(now) {
+			j.upsertDBLocked(sc)
+		}
+	}
+	return nil
 }
 
 // Count returns the number of currently stored non-expired cookies.

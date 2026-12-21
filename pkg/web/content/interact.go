@@ -26,6 +26,8 @@ type FormSubmission struct {
 	Method      string
 	ContentType string
 	Body        []byte
+	Referrer    string
+	Origin      string
 }
 
 // ClickResult describes the outcome of a user click or key action on a Page.
@@ -70,12 +72,23 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if sub.ContentType != "" {
 		hdr.Set("Content-Type", sub.ContentType)
 	}
+	origin := strings.TrimSpace(sub.Origin)
+	if origin == "" && sub.Referrer != "" {
+		origin = originOfURL(sub.Referrer)
+	}
+	if origin != "" && method != http.MethodGet && method != http.MethodHead {
+		hdr.Set("Origin", origin)
+	}
 	start := time.Now()
 	res, err := f.Do(ctx, fetch.Request{
-		Method: method,
-		URL:    sub.URL,
-		Header: hdr,
-		Body:   sub.Body,
+		Method:          method,
+		URL:             sub.URL,
+		Header:          hdr,
+		Body:            sub.Body,
+		Referrer:        sub.Referrer,
+		InitiatorOrigin: origin,
+		Mode:            "navigate",
+		Dest:            "document",
 	})
 	dur := time.Since(start)
 	var se *fetch.StatusError
@@ -292,13 +305,13 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 				p.consumePending(&res)
 				return res
 			case "submit":
-				if form := enclosingForm(cur); form != nil {
+				if form := associatedForm(p.Doc, cur); form != nil {
 					p.activateFormSubmit(form, cur, &res)
 				}
 				return res
 			case "reset":
-				if form := enclosingForm(cur); form != nil {
-					resetForm(form)
+				if form := associatedForm(p.Doc, cur); form != nil {
+					resetForm(p.Doc, form)
 					p.Changed()
 					res.Changed = true
 				}
@@ -310,12 +323,12 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 		if cur.Tag == "button" {
 			bt := strings.ToLower(strings.TrimSpace(cur.Get("type")))
 			if bt == "" || bt == "submit" {
-				if form := enclosingForm(cur); form != nil {
+				if form := associatedForm(p.Doc, cur); form != nil {
 					p.activateFormSubmit(form, cur, &res)
 				}
 			} else if bt == "reset" {
-				if form := enclosingForm(cur); form != nil {
-					resetForm(form)
+				if form := associatedForm(p.Doc, cur); form != nil {
+					resetForm(p.Doc, form)
 					p.Changed()
 					res.Changed = true
 				}
@@ -430,7 +443,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			if focused.Tag == "textarea" {
 				val += "\n"
 				mutated = true
-			} else if form := enclosingForm(focused); form != nil {
+			} else if form := associatedForm(p.Doc, focused); form != nil {
 				p.activateFormSubmit(form, focused, &res)
 				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 				return res
@@ -733,6 +746,8 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		enctype = strings.ToLower(strings.TrimSpace(form.Get("enctype")))
 	}
 	vals := p.collectFormValues(form, submitter)
+	ref := p.URL
+	origin := originOfURL(ref)
 	if method == http.MethodPost {
 		switch enctype {
 		case "text/plain":
@@ -750,6 +765,8 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 				Method:      http.MethodPost,
 				ContentType: "text/plain",
 				Body:        []byte(b.String()),
+				Referrer:    ref,
+				Origin:      origin,
 			}
 		case "multipart/form-data":
 			const boundary = "----GoDeepFormSubmitBoundary"
@@ -768,6 +785,8 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 				Method:      http.MethodPost,
 				ContentType: "multipart/form-data; boundary=" + boundary,
 				Body:        []byte(b.String()),
+				Referrer:    ref,
+				Origin:      origin,
 			}
 		default:
 			p.PendingPost = &FormSubmission{
@@ -775,6 +794,8 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 				Method:      http.MethodPost,
 				ContentType: "application/x-www-form-urlencoded",
 				Body:        []byte(vals.Encode()),
+				Referrer:    ref,
+				Origin:      origin,
 			}
 		}
 		return
@@ -825,66 +846,78 @@ func (p *Page) jsControlChecked(n *dom.Node) (bool, bool) {
 
 func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 	vals := url.Values{}
+	root := form
+	var doc *dom.Node
+	if p != nil && p.Doc != nil {
+		doc = p.Doc
+		root = p.Doc
+	}
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil {
 			return
 		}
 		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
-			name := n.Get("name")
 			switch n.Tag {
-			case "input":
-				t := inputType(n)
-				switch t {
-				case "checkbox", "radio":
-					checked := n.HasAttr("checked")
-					if b, ok := p.jsControlChecked(n); ok {
-						checked = b
-					}
-					if name != "" && checked {
-						v := n.Get("value")
-						if jv, ok := p.jsControlValue(n); ok {
-							v = jv
+			case "input", "textarea", "button", "select":
+				if associatedForm(doc, n) != form {
+					break
+				}
+				name := n.Get("name")
+				switch n.Tag {
+				case "input":
+					t := inputType(n)
+					switch t {
+					case "checkbox", "radio":
+						checked := n.HasAttr("checked")
+						if b, ok := p.jsControlChecked(n); ok {
+							checked = b
 						}
-						if v == "" {
-							v = "on"
+						if name != "" && checked {
+							v := n.Get("value")
+							if jv, ok := p.jsControlValue(n); ok {
+								v = jv
+							}
+							if v == "" {
+								v = "on"
+							}
+							vals.Add(name, v)
 						}
-						vals.Add(name, v)
-					}
-				case "submit":
-					if name != "" && n == submitter {
-						v := n.Get("value")
-						if jv, ok := p.jsControlValue(n); ok {
-							v = jv
+					case "submit":
+						if name != "" && n == submitter {
+							v := n.Get("value")
+							if jv, ok := p.jsControlValue(n); ok {
+								v = jv
+							}
+							vals.Add(name, v)
 						}
-						vals.Add(name, v)
+					case "button", "reset", "image", "file":
+					default:
+						if name != "" {
+							v := n.Get("value")
+							if jv, ok := p.jsControlValue(n); ok {
+								v = jv
+							}
+							vals.Add(name, v)
+						}
 					}
-				case "button", "reset", "image", "file":
-				default:
+				case "textarea":
 					if name != "" {
-						v := n.Get("value")
+						v := nodeValue(n)
 						if jv, ok := p.jsControlValue(n); ok {
 							v = jv
 						}
 						vals.Add(name, v)
 					}
-				}
-			case "textarea":
-				if name != "" {
-					v := nodeValue(n)
-					if jv, ok := p.jsControlValue(n); ok {
-						v = jv
+				case "button":
+					if name != "" && n == submitter {
+						vals.Add(name, n.Get("value"))
 					}
-					vals.Add(name, v)
-				}
-			case "button":
-				if name != "" && n == submitter {
-					vals.Add(name, n.Get("value"))
-				}
-			case "select":
-				if name != "" {
-					if v := selectValue(n); v != "" {
-						vals.Add(name, v)
+				case "select":
+					if name != "" {
+						if v := selectValue(n); v != "" {
+							vals.Add(name, v)
+						}
 					}
 				}
 			}
@@ -893,7 +926,7 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {
 			walk(c)
 		}
 	}
-	walk(form)
+	walk(root)
 	return vals
 }
 
@@ -927,13 +960,17 @@ func selectValue(sel *dom.Node) string {
 	return first
 }
 
-func resetForm(form *dom.Node) {
+func resetForm(doc, form *dom.Node) {
+	root := form
+	if doc != nil {
+		root = doc
+	}
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil {
 			return
 		}
-		if n.Type == dom.TypeElement {
+		if n.Type == dom.TypeElement && (n.Tag == "input" || n.Tag == "textarea") && associatedForm(doc, n) == form {
 			switch n.Tag {
 			case "input":
 				t := inputType(n)
@@ -950,14 +987,15 @@ func resetForm(form *dom.Node) {
 			walk(c)
 		}
 	}
-	walk(form)
+	walk(root)
 }
 
 func (p *Page) selectRadio(radio *dom.Node) {
 	name := radio.Get("name")
-	root := enclosingForm(radio)
+	form := associatedForm(p.Doc, radio)
+	root := p.Doc
 	if root == nil {
-		root = p.Doc
+		root = form
 	}
 	if name != "" && root != nil {
 		var walk func(*dom.Node)
@@ -965,7 +1003,7 @@ func (p *Page) selectRadio(radio *dom.Node) {
 			if n == nil {
 				return
 			}
-			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name {
+			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name && associatedForm(p.Doc, n) == form {
 				n.RemoveAttr("checked")
 			}
 			for _, c := range n.Children {
@@ -1006,9 +1044,19 @@ func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
 		if n == nil {
 			return
 		}
-		if n.Type == dom.TypeElement && !n.HasAttr("disabled") && !n.HasAttr("hidden") {
-			if isEditableNode(n) || (n.Tag == "input" && inputType(n) != "hidden") || n.Tag == "button" || (n.Tag == "a" && n.Get("href") != "") {
-				list = append(list, n)
+		if n.Type == dom.TypeElement {
+			if n.HasAttr("hidden") || n.Tag == "template" || n.Tag == "script" || n.Tag == "style" {
+				return
+			}
+			if p.Styles != nil {
+				if st := p.Styles[n]; st != nil && strings.EqualFold(st.Display, "none") {
+					return
+				}
+			}
+			if !n.HasAttr("disabled") && (n == cur || strings.TrimSpace(n.Get("tabindex")) != "-1") {
+				if isEditableNode(n) || (n.Tag == "input" && inputType(n) != "hidden") || n.Tag == "button" || n.Tag == "select" || (n.Tag == "a" && n.Get("href") != "") {
+					list = append(list, n)
+				}
 			}
 		}
 		for _, c := range n.Children {
@@ -1033,6 +1081,33 @@ func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
 		return list[idx-1]
 	}
 	return list[(idx+1)%len(list)]
+}
+
+func originOfURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return scheme + "://" + u.Host
+}
+
+func associatedForm(doc, n *dom.Node) *dom.Node {
+	if n == nil {
+		return nil
+	}
+	if fid := strings.TrimSpace(n.Get("form")); fid != "" {
+		if doc != nil {
+			if f := doc.ByID(fid); f != nil && f.Type == dom.TypeElement && f.Tag == "form" {
+				return f
+			}
+		}
+		return nil
+	}
+	return enclosingForm(n)
 }
 
 func enclosingForm(n *dom.Node) *dom.Node {

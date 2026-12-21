@@ -1,11 +1,13 @@
 package gofargio
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +21,10 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"godeep/fs/memfs"
+	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	weblayout "godeep/pkg/web/layout"
 )
 
@@ -956,5 +962,158 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	}
 	if d := diffCount(regImg, ytImg); d < 20 {
 		t.Errorf("expected YouTube [Hardware Video] pill to differ visually from regular pill, got only %d changed pixels", d)
+	}
+}
+
+func TestWebViewLoginFormFlowAndCookiePersistence(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			http.SetCookie(w, &http.Cookie{Name: "_gh_sess", Value: "init-1", Path: "/", HttpOnly: true})
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><html><head><title>Sign in</title><style>
+				body { margin: 0; background: #0d1117; color: #f0f6fc; font-family: sans-serif; }
+				input, button { display: block; width: 260px; height: 34px; margin: 8px 0; }
+			</style></head><body>
+				<form id="gh-form" method="post" action="/unused">
+					<input type="hidden" name="authenticity_token" value="tok-xyz">
+					<input id="login_field" name="login" type="text">
+					<input id="password" name="password" type="password">
+					<input id="sign_in" type="submit" formaction="/session" formmethod="post" name="commit" value="Sign in">
+				</form>
+				<input form="gh-form" type="hidden" name="ext" value="yes">
+			</body></html>`)
+		case "/session":
+			if r.Header.Get("Origin") != srv.URL || r.Header.Get("Referer") != srv.URL+"/login" || r.Header.Get("Sec-Fetch-Site") != "same-origin" {
+				http.Error(w, "422 CSRF header mismatch", http.StatusUnprocessableEntity)
+				return
+			}
+			c, err := r.Cookie("_gh_sess")
+			if err != nil || c.Value != "init-1" {
+				http.Error(w, "422 missing session cookie", http.StatusUnprocessableEntity)
+				return
+			}
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			if r.Form.Get("authenticity_token") != "tok-xyz" || r.Form.Get("login") != "octocat" || r.Form.Get("password") != "secret99" || r.Form.Get("ext") != "yes" {
+				http.Error(w, "422 bad form data", http.StatusUnprocessableEntity)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "user_session", Value: "persisted-gh-token", Path: "/", HttpOnly: true, MaxAge: 3600})
+			http.Redirect(w, r, "/dashboard", http.StatusFound)
+		case "/dashboard":
+			c, err := r.Cookie("user_session")
+			if err != nil || c.Value != "persisted-gh-token" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<!doctype html><title>GitHub Dashboard</title><h1>Welcome octocat</h1>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	vol := memfs.New("GODEEPDATA")
+	st := settings.Open(vol)
+	opt := localOptions(nil)
+	opt.Store = st
+
+	win := New(theme(), opt, srv.URL+"/login")
+	defer win.Closed()
+	waitLoaded := func() {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			var ops op.Ops
+			win.Frame(layout.Context{
+				Ops:         &ops,
+				Now:         time.Now(),
+				Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+				Constraints: layout.Exact(image.Pt(1024, 720)),
+			})
+			if !win.Loading() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("timed out waiting for page load")
+	}
+	waitLoaded()
+
+	tab := win.tab()
+	if tab.err != nil || tab.web.page == nil {
+		t.Fatalf("load /login failed: err=%v", tab.err)
+	}
+	tab.EnsureWebLayout(1024, 720)
+
+	// Click #login_field, type username, press Tab -> #password, type password.
+	loginNode := tab.web.page.Doc.ByID("login_field")
+	passNode := tab.web.page.Doc.ByID("password")
+	loginBox := findBoxForNode(tab.web.box, loginNode)
+	if loginBox == nil {
+		t.Fatal("missing #login_field layout box")
+	}
+	lx, ly := boxCenter(loginBox)
+	tab.ClickWeb(lx, ly, 0)
+	if tab.web.focused != loginNode {
+		t.Fatalf("focused = %v, want #login_field", tab.web.focused)
+	}
+	tab.TypeWebText("octocat")
+	tab.webKeyInput(content.KeyInputEvent{Key: "Tab"})
+	if tab.web.focused != passNode {
+		t.Fatalf("after Tab focused = %v, want #password", tab.web.focused)
+	}
+	tab.TypeWebText("secret99")
+
+	// Verify password input is masked with bullet runes in layout.
+	tab.EnsureWebLayout(1024, 720)
+	passBox := findBoxForNode(tab.web.box, passNode)
+	if passBox == nil {
+		t.Fatal("missing #password layout box")
+	}
+	var masked string
+	for _, ln := range passBox.Lines {
+		for _, r := range ln.Runs {
+			masked += r.Text
+		}
+	}
+	if masked != "••••••••" {
+		t.Fatalf("password display text = %q, want 8 bullets", masked)
+	}
+
+	// Submit via SubmitWebForm with submitter (tests formaction/formmethod/form="id"/Origin/Referer).
+	form := tab.web.page.Doc.ByID("gh-form")
+	btn := tab.web.page.Doc.ByID("sign_in")
+	dest := tab.SubmitWebForm(form, btn)
+	if dest != srv.URL+"/session" {
+		t.Fatalf("SubmitWebForm dest = %q, want %q", dest, srv.URL+"/session")
+	}
+	waitLoaded()
+	if tab.err != nil || tab.web.page == nil {
+		t.Fatalf("post-login load error: %v", tab.err)
+	}
+	if tab.web.page.Title != "GitHub Dashboard" || tab.web.page.URL != srv.URL+"/dashboard" {
+		t.Fatalf("unexpected post-login page: url=%q title=%q", tab.web.page.URL, tab.web.page.Title)
+	}
+
+	// Verify persistent login cookie survived in godeep.db across a fresh CookieJar reopen.
+	jar2, err := cookies.OpenCookieJarStore(context.Background(), st)
+	if err != nil {
+		t.Fatalf("OpenCookieJarStore: %v", err)
+	}
+	u, _ := url.Parse(srv.URL + "/dashboard")
+	found := false
+	for _, c := range jar2.Cookies(u) {
+		if c.Name == "user_session" && c.Value == "persisted-gh-token" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("persisted user_session cookie not found in godeep.db after reopen: %+v", jar2.Cookies(u))
 	}
 }

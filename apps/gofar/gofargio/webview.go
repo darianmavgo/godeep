@@ -32,6 +32,7 @@ import (
 	"godeep/apps/gofar"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
@@ -151,7 +152,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 	if vh <= 0 {
 		vh = 640
 	}
-	f := w.win.ensureFetcher()
+	f := w.webFetcher(ctx)
 	st := w.opt.Store
 
 	trimmed := strings.TrimSpace(target)
@@ -1446,9 +1447,11 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 		w.smoothScrollWebTo(ws.scrollMx)
 	case key.NameTab:
 		w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)}), 0)
+		w.poke()
 	case key.NameEscape:
 		if ws.focused != nil {
 			w.applyWebResult(ws.page.KeyInput(ws.focused, content.KeyInputEvent{Key: "Escape"}), 0)
+			w.poke()
 		}
 	case key.NameReturn, key.NameEnter:
 		if ws.focused != nil {
@@ -1803,6 +1806,15 @@ func (w *Tab) activateFocusedElement() {
 		if href := strings.TrimSpace(el.Get("href")); href != "" {
 			w.navigate(resolveWebHref(ws.page, href), true)
 		}
+		return
+	}
+	if el.Tag == "button" || (el.Tag == "input" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "submit")) {
+		bt := strings.ToLower(strings.TrimSpace(el.Get("type")))
+		if el.Tag == "input" || bt == "" || bt == "submit" {
+			if form := associatedWebForm(ws.page.Doc, el); form != nil {
+				w.SubmitWebForm(form, el)
+			}
+		}
 	}
 }
 
@@ -1847,24 +1859,90 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		}
 	}
 
-	action := strings.TrimSpace(form.Get("action"))
+	action := ""
+	if submitter != nil {
+		action = strings.TrimSpace(submitter.Get("formaction"))
+	}
+	if action == "" {
+		action = strings.TrimSpace(form.Get("action"))
+	}
 	if action == "" {
 		action = ws.page.URL
 	}
 	targetURL := resolveWebHref(ws.page, action)
-	method := strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	method := ""
+	if submitter != nil {
+		method = strings.ToUpper(strings.TrimSpace(submitter.Get("formmethod")))
+	}
+	if method == "" {
+		method = strings.ToUpper(strings.TrimSpace(form.Get("method")))
+	}
 	if method == "" {
 		method = http.MethodGet
 	}
+	enctype := ""
+	if submitter != nil {
+		enctype = strings.ToLower(strings.TrimSpace(submitter.Get("formenctype")))
+	}
+	if enctype == "" {
+		enctype = strings.ToLower(strings.TrimSpace(form.Get("enctype")))
+	}
 
-	vals := collectFormVals(form, submitter)
+	vals := collectFormValsForDoc(ws.page.Doc, form, submitter)
+	ref := ws.page.URL
+	origin := webOriginOfURL(ref)
 	if method == http.MethodPost {
-		w.navigateFormPost(content.FormSubmission{
-			URL:         targetURL,
-			Method:      http.MethodPost,
-			ContentType: "application/x-www-form-urlencoded",
-			Body:        []byte(vals.Encode()),
-		})
+		var sub content.FormSubmission
+		switch enctype {
+		case "text/plain":
+			var b strings.Builder
+			for k, vs := range vals {
+				for _, v := range vs {
+					b.WriteString(k)
+					b.WriteByte('=')
+					b.WriteString(v)
+					b.WriteString("\r\n")
+				}
+			}
+			sub = content.FormSubmission{
+				URL:         targetURL,
+				Method:      http.MethodPost,
+				ContentType: "text/plain",
+				Body:        []byte(b.String()),
+				Referrer:    ref,
+				Origin:      origin,
+			}
+		case "multipart/form-data":
+			const boundary = "----GoDeepFormSubmitBoundary"
+			var b strings.Builder
+			for k, vs := range vals {
+				for _, v := range vs {
+					b.WriteString("--" + boundary + "\r\n")
+					b.WriteString(`Content-Disposition: form-data; name="` + strings.ReplaceAll(k, `"`, "%22") + "\"\r\n\r\n")
+					b.WriteString(v)
+					b.WriteString("\r\n")
+				}
+			}
+			b.WriteString("--" + boundary + "--\r\n")
+			sub = content.FormSubmission{
+				URL:         targetURL,
+				Method:      http.MethodPost,
+				ContentType: "multipart/form-data; boundary=" + boundary,
+				Body:        []byte(b.String()),
+				Referrer:    ref,
+				Origin:      origin,
+			}
+		default:
+			sub = content.FormSubmission{
+				URL:         targetURL,
+				Method:      http.MethodPost,
+				ContentType: "application/x-www-form-urlencoded",
+				Body:        []byte(vals.Encode()),
+				Referrer:    ref,
+				Origin:      origin,
+			}
+		}
+		w.navigateFormPost(sub)
 		return targetURL
 	}
 	u, err := url.Parse(targetURL)
@@ -1875,6 +1953,47 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 	dest := u.String()
 	w.navigate(dest, true)
 	return dest
+}
+
+func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
+	f := w.win.ensureFetcher()
+	if st := w.opt.Store; st != nil {
+		if f.Cookies == nil {
+			if jar, err := cookies.OpenCookieJarStore(ctx, st); err == nil {
+				f.SetCookieJar(jar)
+			}
+		} else if !f.Cookies.HasStore() {
+			_ = f.Cookies.AttachStore(ctx, st)
+		}
+	}
+	return f
+}
+
+func webOriginOfURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return scheme + "://" + u.Host
+}
+
+func associatedWebForm(doc, n *dom.Node) *dom.Node {
+	if n == nil {
+		return nil
+	}
+	if fid := strings.TrimSpace(n.Get("form")); fid != "" {
+		if doc != nil {
+			if f := doc.ByID(fid); f != nil && f.Type == dom.TypeElement && f.Tag == "form" {
+				return f
+			}
+		}
+		return nil
+	}
+	return ancestorTag(n, "form")
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
@@ -1896,7 +2015,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	if vh <= 0 {
 		vh = 640
 	}
-	f := w.win.ensureFetcher()
+	f := w.webFetcher(ctx)
 	st := w.opt.Store
 	w.opt.Go("gofar-post", func() {
 		start := time.Now()
@@ -1908,6 +2027,9 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			BindWebRTC:     w.opt.BindWebRTC,
 			WallClock:      true,
 			DarkMode:       true,
+			AsyncImages:    true,
+			OnUpdate:       w.poke,
+			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 		})
 		finalURL := sub.URL
 		rawSize := 0
@@ -2027,72 +2149,86 @@ func isTextInput(n *dom.Node) bool {
 }
 
 func collectFormVals(form, submitter *dom.Node) url.Values {
+	return collectFormValsForDoc(nil, form, submitter)
+}
+
+func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
 	vals := url.Values{}
+	root := form
+	if doc != nil {
+		root = doc
+	}
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil {
 			return
 		}
 		if n.Type == dom.TypeElement && !n.HasAttr("disabled") {
-			name := n.Get("name")
-			if name != "" {
-				switch n.Tag {
-				case "input":
-					t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-					switch t {
-					case "checkbox", "radio":
-						if n.HasAttr("checked") {
-							v := n.Get("value")
-							if v == "" {
-								v = "on"
+			switch n.Tag {
+			case "input", "textarea", "button", "select":
+				if associatedWebForm(doc, n) != form {
+					break
+				}
+				name := n.Get("name")
+				if name != "" {
+					switch n.Tag {
+					case "input":
+						t := strings.ToLower(strings.TrimSpace(n.Get("type")))
+						switch t {
+						case "checkbox", "radio":
+							if n.HasAttr("checked") {
+								v := n.Get("value")
+								if v == "" {
+									v = "on"
+								}
+								vals.Add(name, v)
 							}
-							vals.Add(name, v)
+						case "submit", "button", "reset", "image", "file":
+							if n == submitter {
+								vals.Add(name, n.Get("value"))
+							}
+						default:
+							vals.Add(name, n.Get("value"))
 						}
-					case "submit", "button", "reset", "image", "file":
+					case "textarea":
+						v := n.Get("value")
+						if v == "" && !n.HasAttr("value") {
+							v = n.TextContent()
+						}
+						vals.Add(name, v)
+					case "button":
 						if n == submitter {
 							vals.Add(name, n.Get("value"))
 						}
-					default:
-						vals.Add(name, n.Get("value"))
-					}
-				case "textarea":
-					v := n.Get("value")
-					if v == "" && !n.HasAttr("value") {
-						v = n.TextContent()
-					}
-					vals.Add(name, v)
-				case "button":
-					if n == submitter {
-						vals.Add(name, n.Get("value"))
-					}
-				case "select":
-					var firstOpt string
-					var selected bool
-					var walkOpts func(*dom.Node)
-					walkOpts = func(opt *dom.Node) {
-						if opt == nil {
-							return
-						}
-						if opt.Type == dom.TypeElement && opt.Tag == "option" {
-							v := opt.Get("value")
-							if v == "" {
-								v = strings.TrimSpace(opt.TextContent())
+					case "select":
+						var firstOpt string
+						var selected bool
+						var walkOpts func(*dom.Node)
+						walkOpts = func(opt *dom.Node) {
+							if opt == nil {
+								return
 							}
-							if firstOpt == "" {
-								firstOpt = v
+							if opt.Type == dom.TypeElement && opt.Tag == "option" {
+								v := opt.Get("value")
+								if v == "" {
+									v = strings.TrimSpace(opt.TextContent())
+								}
+								if firstOpt == "" {
+									firstOpt = v
+								}
+								if opt.HasAttr("selected") {
+									vals.Add(name, v)
+									selected = true
+								}
 							}
-							if opt.HasAttr("selected") {
-								vals.Add(name, v)
-								selected = true
+							for _, c := range opt.Children {
+								walkOpts(c)
 							}
 						}
-						for _, c := range opt.Children {
-							walkOpts(c)
+						walkOpts(n)
+						if !selected && firstOpt != "" {
+							vals.Add(name, firstOpt)
 						}
-					}
-					walkOpts(n)
-					if !selected && firstOpt != "" {
-						vals.Add(name, firstOpt)
 					}
 				}
 			}
@@ -2101,7 +2237,7 @@ func collectFormVals(form, submitter *dom.Node) url.Values {
 			walk(c)
 		}
 	}
-	walk(form)
+	walk(root)
 	return vals
 }
 
