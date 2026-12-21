@@ -748,9 +748,12 @@ func (m *Manager) CycleFocus(ctx context.Context, dir int) error {
 		if target.hidden {
 			target.hidden = false
 		}
+		if target.ws != 0 && target.ws != m.ws {
+			m.ws = target.ws
+		}
 		m.raise(target)
 		m.setFocus(target)
-		m.damage = m.damage.Union(target.outer())
+		m.damage = m.all()
 	})
 }
 
