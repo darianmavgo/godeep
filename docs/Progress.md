@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-274 capabilities of 119 drivers and subsystems: 146 confirmed native, 10 seen on Parallels.
+275 capabilities of 120 drivers and subsystems: 146 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -653,6 +653,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | macOS-style / root and /Volumes/<NAME> default volume syntax | 2026-12-14 13:01 | n/a |  | Switched default drive/volume syntax from Win11-style VOLUME:PATH to macOS-style / root and /Volumes/<NAME> (vfs.IsRootVolume, vfs.MountPoint, vfs.FormatPath, vfs.Split); ls / shows Volumes/ + system root dirs (/ram, /proc, /sys, /Documents), ls /Volumes shows all mounted drives (/Volumes/GODEEPDATA, /Volumes/host, etc.), df displays MOUNTED ON paths, sqlite/mount9p/logd/completion and shell help/usage strings all default to /Volumes/... (legacy : kept only as quiet parser fallback); 50x -race VFS tests, apps/sh tests, go vet, and GOOS=godeep arm64 build pass |
+
+## `kernel/vt`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| wrapped-line reflow on terminal resize | 2026-12-20 20:39 |  |  | Added per-row soft-wrap tracking (mainWrap/altWrap/histWrap) and primary-screen reflow on Resize() in kernel/vt/vt.go (joins wrapped logical lines across scrollback + screen, re-wraps to newCols, preserves cursor & hard newlines, pulls scrollback back on widen, leaves alternate screen unreflowed); 5x host tests, nofakes, go vet, and applem1 kernel build pass; pending native Mac boot |
 
 ## `kernel/wm`
 
