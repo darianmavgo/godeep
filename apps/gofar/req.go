@@ -80,6 +80,10 @@ func NewReqClient(opts RequestOptions) *req.Client {
 	default:
 		c.ImpersonateChrome()
 	}
+	// imroc/req's ImpersonateChrome/Firefox/Safari presets stamp
+	// Accept-Language: zh-CN,zh;q=0.9 by default. Override to English so
+	// sites like accounts.google.com don't serve Simplified Chinese.
+	c.SetCommonHeader("Accept-Language", "en-US,en;q=0.9")
 
 	if opts.UserAgent != "" {
 		c.SetUserAgent(opts.UserAgent)
