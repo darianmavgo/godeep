@@ -384,3 +384,137 @@ func TestFitLeftClearOfNotch(t *testing.T) {
 		}
 	}
 }
+
+// TestBarClockFitsAllScales verifies that at display scales 1, 2, and 3 (both
+// on the 3456px notched Retina MacBook Pro and unnotched displays), the top
+// bar's full clock string fits inside the bar without horizontal truncation,
+// vertical clipping, or overlap with sibling items (workspaces, menus, tray).
+func TestBarClockFitsAllScales(t *testing.T) {
+	reg, bold := font.DefaultTTF()
+	var faces raster.Faces
+	faces.Use("ui", reg, bold)
+
+	pills := []string{"39%", "452.4 MiB", "HomeWiFi", "MX Master 3S 80%", "Vol 40%", "98%"}
+	menus := []string{"File", "Edit", "View", "Go", "Window", "Help"}
+	clockText := "Mon Dec 21 15:04"
+
+	type displayCase struct {
+		label string
+		w     int
+		notch image.Rectangle
+	}
+	displays := []displayCase{
+		{"retina-notched", 3456, image.Rect(1528, 0, 1928, 74)},
+		{"1080p-unnotched", 1920, image.Rectangle{}},
+	}
+
+	for _, name := range []string{"bar-macos", "bar-omarchy"} {
+		d, err := Doc(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := gdl.Expand(d.Root, func(list *gdl.Node) []map[string]string {
+			switch list.ID {
+			case "tray":
+				var rows []map[string]string
+				for _, p := range pills {
+					rows = append(rows, map[string]string{"label": p, "id": p})
+				}
+				return rows
+			case "menus":
+				var rows []map[string]string
+				for _, m := range menus {
+					rows = append(rows, map[string]string{"label": m, "id": m})
+				}
+				return rows
+			case "workspaces":
+				rows := make([]map[string]string, 10)
+				for i := 1; i <= 10; i++ {
+					rows[i-1] = map[string]string{
+						"n": strconv.Itoa(i), "label": strconv.Itoa(i % 10),
+						"active": strconv.FormatBool(i == 1), "occupied": strconv.FormatBool(i <= 3),
+					}
+				}
+				return rows
+			}
+			return nil
+		})
+		for _, disp := range displays {
+			for _, scale := range []int{1, 2, 3} {
+				for _, textPct := range []int{100, 150} {
+					barH := 28 * scale
+					if !disp.notch.Empty() {
+						barH = disp.notch.Max.Y
+					}
+					full := image.Rect(0, 0, disp.w, barH)
+					fontPx := ScaledFontSize(BaseFontSize, scale, textPct)
+					m := &Manager{th: &Theme{
+						Scale:   scale,
+						TopBarH: barH,
+						Font:    &font.Face{Size: fontPx},
+					}}
+					vars := m.barVars()
+					env := layout.Env{
+						Vars:    vars,
+						Scale:   float64(scale),
+						Measure: faces.Measure,
+						Text: func(n *gdl.Node) string {
+							if l := n.Item["label"]; l != "" {
+								return l
+							}
+							switch n.ID {
+							case "clock-label":
+								return clockText
+							case "search-label":
+								return "Search"
+							case "app-label":
+								return "Terminal"
+							}
+							return ""
+						},
+					}
+					lay := func(n *gdl.Node, r image.Rectangle) *layout.Box {
+						return layout.Layout(&gdl.Doc{Name: d.Name, Root: n}, r, env)
+					}
+					got := splitAtNotch(lay(root, full), root, disp.notch, full, lay)
+					clk := got.Find("clock")
+					if clk == nil {
+						t.Fatalf("%s %s %dx/%d%%: clock missing", name, disp.label, scale, textPct)
+					}
+					if !clk.Rect.In(full) {
+						t.Errorf("%s %s %dx/%d%%: clock %v outside bar %v", name, disp.label, scale, textPct, clk.Rect, full)
+					}
+					if !disp.notch.Empty() && clk.Rect.Overlaps(disp.notch) {
+						t.Errorf("%s %s %dx/%d%%: clock %v overlaps notch %v", name, disp.label, scale, textPct, clk.Rect, disp.notch)
+					}
+					lbl := got.Find("clock-label")
+					if lbl == nil {
+						t.Fatalf("%s %s %dx/%d%%: clock-label missing", name, disp.label, scale, textPct)
+					}
+					_, _, effPx := layout.TextStyle(lbl.Node, vars, float64(scale))
+					face := faces.Face("ui", effPx)
+					if face == nil {
+						t.Fatalf("%s %s %dx/%d%%: no face for %.1fpx", name, disp.label, scale, textPct, effPx)
+					}
+					if fitted := raster.Fit(clockText, lbl.Inner.Dx(), face.Width); fitted != clockText {
+						t.Errorf("%s %s %dx/%d%%: clock text truncated to %q (box width %d, text width %d)",
+							name, disp.label, scale, textPct, fitted, lbl.Inner.Dx(), face.Width(clockText))
+					}
+					if face.Height > full.Dy() {
+						t.Errorf("%s %s %dx/%d%%: clock font height %d exceeds bar height %d",
+							name, disp.label, scale, textPct, face.Height, full.Dy())
+					}
+					for _, it := range barItems(got) {
+						if it.Click == "pill clock" {
+							continue
+						}
+						if it.Rect.Overlaps(clk.Rect) {
+							t.Errorf("%s %s %dx/%d%%: item %q (%s) at %v overlaps clock %v",
+								name, disp.label, scale, textPct, it.Click, it.Text, it.Rect, clk.Rect)
+						}
+					}
+				}
+			}
+		}
+	}
+}

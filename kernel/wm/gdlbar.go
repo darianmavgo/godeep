@@ -132,7 +132,14 @@ func (m *Manager) barVars() map[string]string {
 		v["bar-alert"] = hexColor(th.Close)
 	}
 	if th.Font != nil {
-		v["font-size"] = strconv.FormatFloat(th.Font.Size/float64(max(1, th.Scale)), 'f', -1, 64) + "px"
+		scale := float64(max(1, th.Scale))
+		px := th.Font.Size
+		if th.TopBarH > 0 {
+			if capPx := float64(th.TopBarH) * 0.65; px > capPx {
+				px = capPx
+			}
+		}
+		v["font-size"] = strconv.FormatFloat(px/scale, 'f', -1, 64) + "px"
 	}
 	return v
 }
@@ -305,34 +312,60 @@ func splitAtNotch(box *layout.Box, root *gdl.Node, notch, full image.Rectangle, 
 	}}
 }
 
-// boxFits reports whether all non-spacer contents lie inside b.Inner and any
-// clock node stays strictly within b.Rect.
+// boxFits reports whether all non-spacer contents lie inside b.Inner, no
+// child container overflows its own bounds (e.g. bar-omarchy's left row
+// running workspace pills onto the clock), and any clock node stays strictly
+// within b.Inner.
 func boxFits(b *layout.Box) bool {
 	span := contents(b)
 	if span.Min.X < b.Inner.Min.X || span.Max.X > b.Inner.Max.X {
 		return false
 	}
+	if containerOverflows(b) {
+		return false
+	}
 	if clk := b.Find("clock"); clk != nil {
-		if clk.Rect.Min.X < b.Rect.Min.X || clk.Rect.Max.X > b.Rect.Max.X {
+		if clk.Rect.Min.X < b.Inner.Min.X || clk.Rect.Max.X > b.Inner.Max.X {
 			return false
 		}
 	}
 	return true
 }
 
-// fitLeft lays kids out, without the last titles of the menus list if they
-// would run into the notch.
+// containerOverflows reports whether any descendant row/list container's
+// non-spacer contents extend past its own Inner horizontal bounds.
+func containerOverflows(b *layout.Box) bool {
+	for _, c := range b.Children {
+		if (c.Node.Kind == "row" || c.Node.Kind == "list") && len(c.Children) > 0 {
+			span := contents(c)
+			if span.Min.X < c.Inner.Min.X || span.Max.X > c.Inner.Max.X {
+				return true
+			}
+		}
+		if containerOverflows(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// fitLeft lays kids out, dropping trailing menu titles or workspace pills if
+// they would run into the notch or the clock.
 func fitLeft(kids []*gdl.Node, lay func([]*gdl.Node) *layout.Box) *layout.Box {
 	for {
 		box := lay(kids)
 		if boxFits(box) {
 			return box
 		}
-		less, ok := dropMenu(kids)
-		if !ok {
-			return box
+		if less, ok := dropMenu(kids); ok {
+			kids = less
+			continue
 		}
-		kids = less
+		if less, ok := dropWorkspace(kids); ok {
+			kids = less
+			continue
+		}
+		return box
 	}
 }
 
@@ -394,6 +427,38 @@ func dropMenu(nodes []*gdl.Node) ([]*gdl.Node, bool) {
 			nodes = slices.Clone(nodes)
 			nodes[i] = &c
 			return nodes, true
+		}
+	}
+	return nil, false
+}
+
+// dropWorkspace is nodes without the workspace list's last non-active pill,
+// keeping at least one workspace pill visible.
+func dropWorkspace(nodes []*gdl.Node) ([]*gdl.Node, bool) {
+	for i, n := range nodes {
+		if n.ID == "ws" && len(n.Children) > 1 {
+			idx := len(n.Children) - 1
+			for idx > 0 && gdl.Truthy(n.Children[idx].Item["active"]) {
+				idx--
+			}
+			if idx == 0 && gdl.Truthy(n.Children[0].Item["active"]) {
+				idx = len(n.Children) - 1
+			}
+			kids := make([]*gdl.Node, 0, len(n.Children)-1)
+			kids = append(kids, n.Children[:idx]...)
+			kids = append(kids, n.Children[idx+1:]...)
+			c := *n
+			c.Children = kids
+			out := slices.Clone(nodes)
+			out[i] = &c
+			return out, true
+		}
+		if kids, ok := dropWorkspace(n.Children); ok {
+			c := *n
+			c.Children = kids
+			out := slices.Clone(nodes)
+			out[i] = &c
+			return out, true
 		}
 	}
 	return nil, false
@@ -470,7 +535,7 @@ func dropLowerPriority(nodes []*gdl.Node) ([]*gdl.Node, bool) {
 			return dropAt(i), true
 		}
 	}
-	// 2. On an unnotched bar, trim menu titles from the right.
+	// 2. On an unnotched bar, trim menu titles or trailing workspaces from the right.
 	for i, n := range nodes {
 		if n.ID == "menus" && len(n.Children) > 0 {
 			c := *n
@@ -479,6 +544,9 @@ func dropLowerPriority(nodes []*gdl.Node) ([]*gdl.Node, bool) {
 			out[i] = &c
 			return out, true
 		}
+	}
+	if less, ok := dropWorkspace(nodes); ok {
+		return less, true
 	}
 	// 3. Drop any remaining non-spacer node that does not contain the clock.
 	for i := len(nodes) - 1; i >= 0; i-- {

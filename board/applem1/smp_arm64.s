@@ -59,6 +59,26 @@ TEXT ·read_mpidr(SB),NOSPLIT,$0-8
 	MOVD	R0, ret+0(FP)
 	RET
 
+// func read_core_regs(p *[5]uint64): SCTLR, TCR, MAIR, MPIDR, HID5 (P-core only).
+TEXT ·read_core_regs(SB),NOSPLIT,$0-8
+	MOVD	p+0(FP), R0
+	MRS	SCTLR_EL1, R1
+	MOVD	R1, 0(R0)
+	MRS	TCR_EL1, R1
+	MOVD	R1, 8(R0)
+	MRS	MAIR_EL1, R1
+	MOVD	R1, 16(R0)
+	MRS	MPIDR_EL1, R1
+	MOVD	R1, 24(R0)
+	MOVD	ZR, 32(R0)
+	LSR	$16, R1, R2
+	AND	$0xff, R2, R2		// Aff2: 0 on E-core, non-zero on P-core
+	CBZ	R2, done
+	WORD	$0xd538f501		// mrs x1, s3_0_c15_c5_0 (SYS_IMP_APL_HID5_EL1)
+	MOVD	R1, 32(R0)
+done:
+	RET
+
 // secondaryEntry: m1n1 releases a parked core here, at EL2 (E2H=1 on
 // Apple cores), MMU off. Same EL2 -> EL1 drop as cpuinit (entry_arm64.s).
 TEXT ·secondaryEntry(SB),NOSPLIT|NOFRAME,$0

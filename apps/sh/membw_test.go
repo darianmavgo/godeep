@@ -1,9 +1,36 @@
 package sh
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
+
+func TestMemBWCopyVariants(t *testing.T) {
+	src := make([]byte, 4096)
+	for i := range src {
+		src[i] = byte(i*13 + 7)
+	}
+	dst64 := make([]byte, len(src))
+	memBWCopy64(dst64, src)
+	if !bytes.Equal(dst64, src) {
+		t.Fatal("memBWCopy64 output mismatch")
+	}
+	dst128 := make([]byte, len(src))
+	memBWCopy128(dst128, src)
+	if !bytes.Equal(dst128, src) {
+		t.Fatal("memBWCopy128 output mismatch")
+	}
+	got := formatCopyDiag("P-core", copyDiag{
+		core: 2, copyStd: 11.5, copyOff128: 22.0, copyUnroll: 19.5, copyAlign: 24.0,
+		regs: "SCTLR=0x30d01805 TCR=0x20080b511 MAIR=0x44ff00 HID5=0x1234",
+	})
+	for _, want := range []string{"P-core copy-diag (c2):", "copy 11.5", "off128 22.0", "unroll64 19.5", "align128 24.0", "HID5=0x1234"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("formatCopyDiag missing %q: %s", want, got)
+		}
+	}
+}
 
 func TestMemBWRead(t *testing.T) {
 	buf := make([]byte, 1024)

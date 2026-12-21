@@ -240,6 +240,6 @@ func cpufreqConfig(root *fdt.Node) any {
 	if err != nil {
 		return err
 	}
-	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Core: coreIndex, Efficient: 2,
+	return cpufreq.Config{Clusters: cs, Idle: idleStats{}.CPUIdle, Core: coreIndex, CoreRegs: coreRegsSummary, Efficient: 2,
 		Temperature: coreTemperature, Memory: "pmp"}
 }

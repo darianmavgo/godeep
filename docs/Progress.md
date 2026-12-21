@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-281 capabilities of 121 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
+282 capabilities of 121 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -679,6 +679,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | notices (toasts) | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29, TestDesktop: shown and gone after 5 s; picture looked at |
 | pointer and scroll speed, natural scrolling | 2026-12-17 04:45 |  |  | Natural scrolling is the default, as on a Mac. Host-tested. Not tested on the Mac; needs a native boot. |
 | right-click menus | 2026-12-17 20:43 |  |  | Right button or two-finger click opens a menu at the pointer: desktop (new terminal, files, wallpaper, settings), title bar (minimize, full screen, tile, close), terminal (copy, paste), Files (open, rename, copy, trash; put back and delete with a question), other Gio apps an Edit menu (cut, copy, paste, select all). Host tests for routing and placement. Not tested on the Mac yet; needs a native boot and a person to right-click each place. gofar left out (ChromiumGo will replace it). |
+| scale-3 top-bar clock layout (notch-safe) | 2026-12-20 22:49 |  |  | Fixed scale-3 top-bar clock clipping and workspace overlap in kernel/wm/gdlbar.go (capped bar --font-size against TopBarH, added containerOverflows check to boxFits, added dropWorkspace fallback for bar-omarchy) + TestBarClockFitsAllScales across scales 1-3 on 3456x74 notched Retina; also added P-core HID5/SCTLR/TCR/MAIR readout and copy/off128/unroll64/align128 diagnostics to TestMemBW; 3x tests, nofakes, go vet, and applem1 build pass |
 | second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |

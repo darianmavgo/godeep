@@ -81,10 +81,22 @@ func dcache_clean(addr, size uint64)
 func dcache_civac(addr uint64)
 func sev()
 func read_mpidr() uint64
+func read_core_regs(p *[5]uint64)
 func smpStubEntryAddr() uint64
 
 //go:nosplit
 func affinity(mpidr uint64) uint64 { return mpidr&0xffffff | (mpidr>>32&0xff)<<32 }
+
+// coreRegsSummary formats the calling core's memory/prefetch control registers
+// (SCTLR_EL1, TCR_EL1, MAIR_EL1, and HID5 on Firestorm P-cores).
+func coreRegsSummary() string {
+	var r [5]uint64
+	read_core_regs(&r)
+	if r[3]>>16&0xff != 0 {
+		return fmt.Sprintf("SCTLR=%#x TCR=%#x MAIR=%#x HID5=%#x", r[0], r[1], r[2], r[4])
+	}
+	return fmt.Sprintf("SCTLR=%#x TCR=%#x MAIR=%#x", r[0], r[1], r[2])
+}
 
 // coreIndex is this core's slot (0: the boot core). Linear search: at
 // most 16 entries, and it must not allocate (idle calls it).

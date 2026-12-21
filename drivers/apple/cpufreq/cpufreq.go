@@ -63,6 +63,7 @@ type Config struct {
 	Clusters  []Cluster
 	Idle      func() []time.Duration // each core's idle time since boot
 	Core      func() int             // the core this runs on (nil: unknown)
+	CoreRegs  func() string          // calling core's SCTLR/TCR/MAIR/HID5 summary (nil: unknown)
 	Efficient int                    // how many cores, the first ones, are efficient ones
 	// Temperature is the hottest core's, in °C.
 	Temperature func(ctx context.Context) (float64, error)
@@ -393,6 +394,15 @@ func (f *CPUFreq) CoreID() int {
 		return -1
 	}
 	return f.c.Core()
+}
+
+// CoreRegs returns a one-line summary of the calling core's memory/prefetch
+// control registers (SCTLR_EL1, TCR_EL1, MAIR_EL1, and P-core HID5), or "".
+func (f *CPUFreq) CoreRegs() string {
+	if f.c.CoreRegs == nil {
+		return ""
+	}
+	return f.c.CoreRegs()
 }
 
 // EfficientCores returns how many low-numbered cores are efficiency cores.
