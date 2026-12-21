@@ -254,6 +254,10 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				extra = append(extra, dev.Node{Name: "rtc", Compatible: smc.RTCCompatible, Config: rc,
 					Needs: []string{"smc", rc.SPMI}})
 			}
+			if rbc, err := smc.RebootConfigFromFDT(fn); err == nil {
+				extra = append(extra, dev.Node{Name: "smc-reboot", Compatible: smc.RebootCompatible, Config: rbc,
+					Needs: []string{"smc", rbc.SPMI}})
+			}
 		case aop.Compatible:
 			n.Name = "aop"
 			if c, err := aop.ConfigFromFDT(fn); err != nil {

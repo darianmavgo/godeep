@@ -94,6 +94,7 @@ func init() {
 	dev.Register(xhci.NICDriver())
 	dev.Register(smc.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }, func(s *smc.SMC) { smcDev.Store(s) }))
 	dev.Register(smc.RTCDriver())
+	dev.Register(smc.RebootDriver())
 	dev.Register(aop.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))
 	dev.Register(aop.MicDriver())
 	dev.Register(pmp.Driver(func(base uint64) mmio.Regs64 { return mmio.Window{Base: base} }))

@@ -40,6 +40,7 @@ type Bus struct {
 	r        mmio.Regs
 	prevFail bool
 	reads    int
+	writes   int
 }
 
 // New returns the bus over the controller's registers.
@@ -47,6 +48,19 @@ func New(r mmio.Regs) *Bus { return &Bus{r: r} }
 
 func pack(opc, sid byte, param uint16) uint32 {
 	return uint32(opc) | uint32(sid)<<8 | uint32(param)<<16 | 1<<15
+}
+
+// packDataWords packs 1..8 payload bytes into 32-bit little-endian FIFO words.
+func packDataWords(data []byte) []uint32 {
+	words := make([]uint32, 0, (len(data)+3)/4)
+	for i := 0; i < len(data); i += 4 {
+		var w uint32
+		for j := 0; j < 4 && i+j < len(data); j++ {
+			w |= uint32(data[i+j]) << (8 * j)
+		}
+		words = append(words, w)
+	}
+	return words
 }
 
 func (b *Bus) waitRx() error {
@@ -99,10 +113,41 @@ func (b *Bus) Read(sid byte, addr uint16, n int) ([]byte, error) {
 	return out, nil
 }
 
+// Write writes 1..8 bytes to register addr of slave sid (extended register
+// write, long: 16-bit address), after Linux's spmi-apple-controller.c.
+func (b *Bus) Write(sid byte, addr uint16, data []byte) error {
+	n := len(data)
+	if n < 1 || n > 8 {
+		return fmt.Errorf("spmi: write of %d bytes", n)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.prevFail {
+		b.r.Write32(ACT, FIFO_FLUSH)
+		b.prevFail = false
+	}
+	b.r.Write32(CMD, pack(cmdExtWriteL|byte(n-1), sid, addr))
+	for _, w := range packDataWords(data) {
+		b.r.Write32(CMD, w)
+	}
+	if err := b.waitRx(); err != nil {
+		return err
+	}
+	reply := b.r.Read32(RSP)
+	if b.r.Read32(STATUS)&RX_EMPTY == 0 {
+		b.prevFail = true
+	}
+	if reply&replyAck == 0 {
+		return fmt.Errorf("spmi: write %#x to sid %d not acknowledged (reply %#x)", addr, sid, reply)
+	}
+	b.writes++
+	return nil
+}
+
 func (b *Bus) Devices() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return []string{fmt.Sprintf("polled, %d reads", b.reads)}
+	return []string{fmt.Sprintf("polled, %d reads, %d writes", b.reads, b.writes)}
 }
 
 // Driver publishes the bus.

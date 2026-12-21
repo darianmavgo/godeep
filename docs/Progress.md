@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-276 capabilities of 120 drivers and subsystems: 147 confirmed native, 10 seen on Parallels.
+277 capabilities of 120 drivers and subsystems: 147 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -384,6 +384,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | battery health, time left, charge limit | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: health 81%, 482 cycles as under Linux; the limit set to 80% and back read back right each time. Not tested: that charging stops at 80%, needs hours on a charger. |
 | battery, charger, lid, temperatures | 2026-11-26 16:28 | n/a | 2026-12-05 12:37 | lsdev: battery 100%, charger connected, lid open. |
+| clean SMC reboot and PMU NVMEM boot-error counter clear | 2026-12-20 20:57 |  |  | Ported Asahi macsmc-reboot.c to stop iBoot BootRecoveryAssistant false alarms on repeated reboots: added SPMI EXT_WRITEL (drivers/apple/spmi), FDT resolution of PMIC nvmem cells (shutdown_flag 0x600f:3, boot_stage 0x6001, boot_error_count 0x6002:0..3, panic_count 0x6002:4..7) verified against real assets/dtb.J316s, smc-reboot boot cleanup (boot_stage=0x30, clears boot_error_count/panic_count/shutdown_flag), and dev.CleanRebooter on *smc.SMC (MBSE rest -> clear PMU -> MBSE phra, wdt fallback only); 3x host tests, nofakes, go vet, and applem1 image build pass; pending native Mac boot |
 | key reads | 2026-11-26 16:28 | n/a | 2026-12-02 22:21 | TB0T/Ts0P about 30 C, CLKM each second. |
 | power off, power button | 2026-11-26 16:28 | n/a |  | Not tested: powering off needs a person to switch the Mac on again. |
 

@@ -588,6 +588,14 @@ type Lister interface{ Devices() []string }
 // may return before the reset lands.
 type Rebooter interface{ Reboot() }
 
+// CleanRebooter performs a clean firmware-assisted reboot (e.g. Apple SMC
+// MBSE 'rest'/'phra' with PMU NVMEM cleanup). Preferred over a raw Rebooter
+// (such as a hardware watchdog bite), which is used as a fallback if
+// CleanRebooter is unavailable or fails.
+type CleanRebooter interface {
+	Reboot(ctx context.Context) error
+}
+
 // Feature is a part of the machine a board can leave off at boot and turn
 // on later from the shell (`enable NAME`): the Mac's secondary cores, its
 // GPU. Enable is called at most once at a time; calling it on a feature

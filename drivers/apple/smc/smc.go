@@ -133,6 +133,8 @@ type SMC struct {
 	external   bool
 	hasPercent bool
 	look       atomic.Pointer[chan struct{}] // wakes watchPower early
+
+	rebootPMU atomic.Pointer[rebootPMU] // attached by RebootDriver once SPMI is ready
 }
 
 // Driver returns the SMC driver; ready is called with the SMC once it
@@ -517,9 +519,19 @@ func (s *SMC) WriteFlag(ctx context.Context, key string, on bool) error {
 	return err
 }
 
-// PowerOff asks the SMC to cut power (Linux's macsmc-reboot: MBSE =
-// 'off1'). It returns only if the SMC refused.
+// PowerOff asks the SMC to cut power (Linux's macsmc-reboot: MBSE = 'offw',
+// boot_stage = 0, shutdown_flag = 1, then MBSE = 'off1'). It returns only if
+// the SMC refused.
 func (s *SMC) PowerOff(ctx context.Context) error {
+	_ = s.WriteU32(ctx, "MBSE", Key("offw"))
+	if p := s.rebootPMU.Load(); p != nil && p.bus != nil {
+		if p.cfg.BootStage.Present {
+			_ = writeNVMEMCell(p.bus, p.cfg.BootStage, BootStageShutdown)
+		}
+		if p.cfg.ShutdownFlag.Present {
+			_ = writeNVMEMCell(p.bus, p.cfg.ShutdownFlag, 1)
+		}
+	}
 	if err := s.WriteU32(ctx, "MBSE", Key("off1")); err != nil {
 		return err
 	}

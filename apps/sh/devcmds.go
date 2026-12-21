@@ -247,31 +247,64 @@ func reboot(ctx context.Context, env Env, p *proc.Proc, _ []string) error {
 	if env.NoPower {
 		return errors.New("not permitted")
 	}
+	var (
+		clean        dev.CleanRebooter
+		cleanName    string
+		fallback     dev.Rebooter
+		fallbackName string
+	)
 	for _, s := range env.Dev.List() {
-		if r, ok := s.Service.(dev.Rebooter); ok {
-			fmt.Fprintf(env.out(), "rebooting via %s\n", s.Name)
-			if env.SaveLog != nil { // a reset skips logd's next save
-				if env.Log != nil {
-					env.Log.Printf("reboot: via %s", s.Name)
-				}
-				// A stuck disk must not stop the reset: give the save
-				// rebootSaveWait, then go.
-				saved := make(chan struct{})
-				p.Go(func(ctx context.Context) {
-					defer close(saved)
-					env.SaveLog(ctx)
-				})
-				t := time.NewTimer(rebootSaveWait)
-				select {
-				case <-saved:
-				case <-t.C:
-				}
-				t.Stop()
+		if clean == nil {
+			if r, ok := s.Service.(dev.CleanRebooter); ok {
+				clean, cleanName = r, s.Name
 			}
-			r.Reboot()
+		}
+		if fallback == nil {
+			if r, ok := s.Service.(dev.Rebooter); ok {
+				fallback, fallbackName = r, s.Name
+			}
+		}
+	}
+	if clean == nil && fallback == nil {
+		return errors.New("no reboot device on this board")
+	}
+	primaryName := cleanName
+	if clean == nil {
+		primaryName = fallbackName
+	}
+	fmt.Fprintf(env.out(), "rebooting via %s\n", primaryName)
+	if env.SaveLog != nil { // a reset skips logd's next save
+		if env.Log != nil {
+			env.Log.Printf("reboot: via %s", primaryName)
+		}
+		// A stuck disk must not stop the reset: give the save
+		// rebootSaveWait, then go.
+		saved := make(chan struct{})
+		p.Go(func(ctx context.Context) {
+			defer close(saved)
+			env.SaveLog(ctx)
+		})
+		t := time.NewTimer(rebootSaveWait)
+		select {
+		case <-saved:
+		case <-t.C:
+		}
+		t.Stop()
+	}
+	if clean != nil {
+		err := clean.Reboot(ctx)
+		if fallback != nil {
+			fmt.Fprintf(env.out(), "%s reboot failed (%v); falling back to %s\n", cleanName, err, fallbackName)
+			fallback.Reboot()
 			time.Sleep(time.Second)
 			return errors.New("still running a second after the reset request")
 		}
+		if err != nil {
+			return err
+		}
+		return errors.New("still running after the reset request")
 	}
-	return errors.New("no reboot device on this board")
+	fallback.Reboot()
+	time.Sleep(time.Second)
+	return errors.New("still running a second after the reset request")
 }
