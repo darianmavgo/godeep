@@ -23,8 +23,9 @@ type Callbacks struct {
 }
 
 type peerEntry struct {
-	id int
-	pc *pion.PeerConnection
+	id     int
+	pc     *pion.PeerConnection
+	bridge *MediaBridge
 }
 
 // Manager owns active RTCPeerConnection and RTCDataChannel handles for one page.
@@ -145,6 +146,15 @@ func (m *Manager) NewPeer(cfgJSON string) (int, error) {
 	})
 
 	pc.OnTrack(func(tr *pion.TrackRemote, _ *pion.RTPReceiver) {
+		m.mu.Lock()
+		var br *MediaBridge
+		if ent := m.peers[id]; ent != nil {
+			br = ent.bridge
+		}
+		m.mu.Unlock()
+		if br != nil {
+			br.HandleRemoteTrack(tr)
+		}
 		if m.cb.OnTrack != nil {
 			m.cb.OnTrack(id, tr.ID(), tr.Kind().String(), tr.StreamID())
 		}
@@ -373,6 +383,9 @@ func (m *Manager) ClosePeer(pcID int) {
 	m.mu.Unlock()
 	if ent != nil {
 		_ = ent.pc.Close()
+		if ent.bridge != nil {
+			ent.bridge.Stop()
+		}
 	}
 }
 
@@ -388,5 +401,8 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	for _, ent := range all {
 		_ = ent.pc.Close()
+		if ent.bridge != nil {
+			ent.bridge.Stop()
+		}
 	}
 }
