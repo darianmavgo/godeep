@@ -195,6 +195,7 @@ func preparseDecl(prop, val string) declParsed {
 		dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
 	case propBackgroundImage:
 		dp.grad = parseRadialGradient(val)
+		dp.strVal = parseBackgroundURL(val)
 	case propOpacity:
 		if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
 			if f < 0 {

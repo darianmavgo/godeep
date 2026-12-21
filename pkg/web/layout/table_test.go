@@ -58,3 +58,58 @@ func TestTableLayoutSideBySideCells(t *testing.T) {
 		t.Errorf("expected colspan=2 cell c width (%.1f) >= a.W+b.W (%.1f)", bc.W, ba.W+bb.W)
 	}
 }
+
+func TestTableSpacerRowAndContentBoxCellWidth(t *testing.T) {
+	doc, err := dom.Parse(strings.NewReader(`<!doctype html><html><body style="margin:0">
+		<table cellpadding="0" cellspacing="0" style="width: 400px">
+			<tr>
+				<td id="logo" style="width:18px;padding-right:4px">Y</td>
+				<td id="nav">Hacker News</td>
+			</tr>
+			<tr style="height:10px"></tr>
+			<tr>
+				<td id="row2" colspan="2">Story</td>
+			</tr>
+		</table>
+	</body></html>`))
+	if err != nil {
+		t.Fatalf("dom.Parse: %v", err)
+	}
+	order := 0
+	rules := css.Parse(css.UserAgent, css.OriginUA, &order)
+	styles := css.Apply(doc, rules)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 800)
+
+	var findBox func(b *Box, id string) *Box
+	findBox = func(b *Box, id string) *Box {
+		if b == nil {
+			return nil
+		}
+		if b.Node != nil && b.Node.Get("id") == id {
+			return b
+		}
+		for _, c := range b.Children {
+			if hit := findBox(c, id); hit != nil {
+				return hit
+			}
+		}
+		return nil
+	}
+	logo := findBox(root, "logo")
+	nav := findBox(root, "nav")
+	row2 := findBox(root, "row2")
+	if logo == nil || nav == nil || row2 == nil {
+		t.Fatalf("missing boxes: logo=%v nav=%v row2=%v", logo, nav, row2)
+	}
+	// content-box: width:18px + padding-right:4px = 22px total width.
+	if logo.W < 21.5 || logo.W > 22.5 {
+		t.Errorf("logo.W = %.1f, want 22.0 (18px content + 4px padding-right)", logo.W)
+	}
+	if nav.X < logo.X+21.5 {
+		t.Errorf("nav.X = %.1f overlaps logo (x=%.1f w=%.1f)", nav.X, logo.X, logo.W)
+	}
+	// Spacer row (<tr style="height:10px"></tr>) must push row2 down by at least 10px.
+	if gap := row2.Y - (logo.Y + logo.H); gap < 9.5 {
+		t.Errorf("spacer row gap = %.1f, want >= 10.0", gap)
+	}
+}

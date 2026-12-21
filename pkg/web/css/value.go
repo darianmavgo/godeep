@@ -201,6 +201,42 @@ func parseLen(s string) (Length, bool) {
 			return Length{}, false
 		}
 		return Length{Unit: UnitCh, Value: v}, true
+	case strings.HasSuffix(s, "pt"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "pt"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * (96.0 / 72.0)}, true
+	case strings.HasSuffix(s, "pc"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "pc"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * 16.0}, true
+	case strings.HasSuffix(s, "in"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "in"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * 96.0}, true
+	case strings.HasSuffix(s, "cm"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "cm"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * (96.0 / 2.54)}, true
+	case strings.HasSuffix(s, "mm"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "mm"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * (96.0 / 25.4)}, true
+	case strings.HasSuffix(s, "q"):
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "q"), 64)
+		if err != nil {
+			return Length{}, false
+		}
+		return Length{Unit: UnitPx, Value: v * (96.0 / 101.6)}, true
 	case strings.HasSuffix(s, "%"):
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "%"), 64)
 		if err != nil {

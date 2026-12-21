@@ -20,12 +20,13 @@ type RadialGradient struct {
 }
 
 type Style struct {
-	Display    string
-	Color      color.NRGBA
-	Background color.NRGBA
-	HasBG      bool
-	RadialGrad *RadialGradient
-	Opacity    float64
+	Display         string
+	Color           color.NRGBA
+	Background      color.NRGBA
+	HasBG           bool
+	RadialGrad      *RadialGradient
+	BackgroundImage string
+	Opacity         float64
 
 	FontSize   float64
 	FontWeight int
@@ -410,7 +411,7 @@ func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.No
 		next := parent
 		curCanon := parentCanon
 		if n.Type == dom.TypeElement {
-			shareable := share != nil && n.ShadowRoot == nil && onlyClassOrEmpty(n)
+			shareable := share != nil && n.ShadowRoot == nil && onlyClassOrEmpty(n) && n.Tag != "td" && n.Tag != "th"
 			var sk shareKey
 			if shareable {
 				sk = shareKey{parentCanon: parentCanon, tag: n.Tag, class: n.Attr["class"]}
@@ -634,16 +635,35 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
 		consider(Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
 	}
-	if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" {
-		if wa := strings.TrimSpace(n.Get("width")); wa != "" {
+	if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
+		if wa := strings.TrimSpace(n.Get("width")); wa != "" && n.Tag != "tr" {
 			if _, err := strconv.ParseFloat(wa, 64); err == nil {
 				wa += "px"
 			}
 			consider(Decl{Prop: "width", Value: wa}, OriginAuthor, [3]int{0, 0, 0}, -1)
 		}
+		if ha := strings.TrimSpace(n.Get("height")); ha != "" {
+			if _, err := strconv.ParseFloat(ha, 64); err == nil {
+				ha += "px"
+			}
+			consider(Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
+		}
 		if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
 			consider(Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			consider(Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
+		}
+		if n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
+			switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
+			case "left", "right", "center", "justify":
+				consider(Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			}
+		}
+		if n.Tag == "td" || n.Tag == "th" {
+			if cp := ancestorTableCellPadding(n); cp != "" {
+				for _, p := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left"} {
+					consider(Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
 		}
 	}
 	if inline := strings.TrimSpace(n.Get("style")); inline != "" {
@@ -1056,8 +1076,11 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 		w := wins[propBackgroundImage]
 		if !w.parsed.hasVar {
 			st.RadialGrad = w.parsed.grad
+			st.BackgroundImage = w.parsed.strVal
 		} else {
-			st.RadialGrad = parseRadialGradient(strVal(propBackgroundImage))
+			v := strVal(propBackgroundImage)
+			st.RadialGrad = parseRadialGradient(v)
+			st.BackgroundImage = parseBackgroundURL(v)
 		}
 	}
 	if has(propTextAlign) {
@@ -1186,6 +1209,54 @@ func parseAspectRatio(s string) (float64, bool) {
 		return f, true
 	}
 	return 0, false
+}
+
+// ancestorTableCellPadding returns the CSS length value of the nearest
+// enclosing <table>'s cellpadding attribute (e.g. "0px", "4px"), or "" if unset.
+func ancestorTableCellPadding(n *dom.Node) string {
+	for cur := n.Parent; cur != nil; cur = cur.Parent {
+		if cur.Type != dom.TypeElement {
+			continue
+		}
+		if cur.Tag == "table" {
+			cp := strings.TrimSpace(cur.Get("cellpadding"))
+			if cp == "" {
+				return ""
+			}
+			if _, err := strconv.ParseFloat(cp, 64); err == nil {
+				return cp + "px"
+			}
+			return cp
+		}
+	}
+	return ""
+}
+
+// parseBackgroundURL extracts the first url(...) image reference from a CSS
+// background or background-image value.
+func parseBackgroundURL(s string) string {
+	low := strings.ToLower(s)
+	idx := strings.Index(low, "url(")
+	if idx < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(s[idx+4:])
+	if rest == "" {
+		return ""
+	}
+	if rest[0] == '"' || rest[0] == '\'' {
+		q := rest[0]
+		end := strings.IndexByte(rest[1:], q)
+		if end < 0 {
+			return ""
+		}
+		return strings.TrimSpace(rest[1 : 1+end])
+	}
+	end := strings.IndexByte(rest, ')')
+	if end < 0 {
+		return ""
+	}
+	return strings.TrimSpace(rest[:end])
 }
 
 // parseRadialGradient parses simple radial-gradient([rx% ry% at cx% cy%,] startCol, endCol [stop%]).

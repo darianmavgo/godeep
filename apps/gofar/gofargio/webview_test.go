@@ -543,3 +543,69 @@ func TestWebViewHoverOutlineTickAndFormPost(t *testing.T) {
 		t.Errorf("POST body=%q ct=%q, want msg=hello application/x-www-form-urlencoded", gotBody, gotCT)
 	}
 }
+
+func TestFindInPageAndHoverCleanup(t *testing.T) {
+	dir := t.TempDir()
+	htmlPath := filepath.Join(dir, "find.html")
+	html := `<!doctype html><html><body style="margin:0">
+		<a id="lnk" href="https://example.com" style="display:block;width:160px;height:24px">GoFar link</a>
+		<p>First GoFar match on top.</p>
+		<div style="height:1200px"></div>
+		<p>Second gofar match far below.</p>
+	</body></html>`
+	if err := os.WriteFile(htmlPath, []byte(html), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w := open(t, htmlPath)
+	if w.err != nil || w.web.page == nil {
+		t.Fatalf("load %s failed: err=%v page=%v", htmlPath, w.err, w.web.page)
+	}
+
+	// Layout and verify hover + clearWebHover.
+	w.EnsureWebLayout(800, 400)
+	lnkBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("lnk"))
+	if lnkBox == nil {
+		t.Fatal("missing #lnk box")
+	}
+	lx, ly := boxCenter(lnkBox)
+	w.updateWebHover(lx, ly)
+	if !w.web.hoverPtr || w.hover != "https://example.com" {
+		t.Fatalf("hover #lnk: ptr=%v hover=%q", w.web.hoverPtr, w.hover)
+	}
+	w.clearWebHover()
+	if w.web.hoverPtr || w.hover != "" {
+		t.Fatalf("clearWebHover did not clear hover state: ptr=%v hover=%q", w.web.hoverPtr, w.hover)
+	}
+
+	// FindInWeb (case-insensitive) should match 3 occurrences of "gofar".
+	n := w.FindInWeb("gofar")
+	if n != 3 {
+		t.Fatalf("FindInWeb(\"gofar\") = %d, want 3", n)
+	}
+	if !w.find.open || w.find.cur != 0 {
+		t.Fatalf("find state: open=%v cur=%d, want true 0", w.find.open, w.find.cur)
+	}
+
+	// Step to the 3rd match (far below y=1200) -> should scroll the viewport down.
+	w.FindStep(1)
+	w.FindStep(1)
+	if w.find.cur != 2 {
+		t.Fatalf("after 2 steps, cur=%d, want 2", w.find.cur)
+	}
+	if w.web.scrollY <= 500 {
+		t.Errorf("expected scrollY > 500 for match below 1200px spacer, got %.1f", w.web.scrollY)
+	}
+
+	// Render a Gio frame with Find bar open and highlights painted.
+	shot(t, w.win, "find-open", image.Pt(900, 500))
+
+	// Step backwards wraps cleanly; CloseFind resets state.
+	w.FindStep(-1)
+	if w.find.cur != 1 {
+		t.Errorf("after FindStep(-1), cur=%d, want 1", w.find.cur)
+	}
+	w.CloseFind()
+	if w.find.open || len(w.find.matches) != 0 {
+		t.Errorf("CloseFind did not reset state: open=%v matches=%d", w.find.open, len(w.find.matches))
+	}
+}

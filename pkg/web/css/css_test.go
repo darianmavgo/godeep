@@ -2,6 +2,7 @@ package css
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	"godeep/pkg/web/dom"
@@ -290,6 +291,75 @@ func TestScopeSelectorAndMediaFiltering(t *testing.T) {
 		t.Fatalf("expected :scope .list .item NOT to match #miss outside #host")
 	}
 }
+
+func TestPhysicalLengthUnits(t *testing.T) {
+	cases := []struct {
+		in   string
+		unit Unit
+		want float64
+	}{
+		{"7pt", UnitPx, 7 * 96.0 / 72.0},
+		{"10pt", UnitPx, 10 * 96.0 / 72.0},
+		{"1pc", UnitPx, 16.0},
+		{"1in", UnitPx, 96.0},
+		{"2.54cm", UnitPx, 96.0},
+		{"25.4mm", UnitPx, 96.0},
+		{"10vmin", UnitVmin, 10.0},
+	}
+	for _, tc := range cases {
+		got, ok := ParseLength(tc.in)
+		if !ok {
+			t.Fatalf("ParseLength(%q) failed", tc.in)
+		}
+		if got.Unit != tc.unit || math.Abs(got.Value-tc.want) > 0.01 {
+			t.Errorf("ParseLength(%q) = {Unit:%v Value:%v}, want {Unit:%v Value:%.3f}",
+				tc.in, got.Unit, got.Value, tc.unit, tc.want)
+		}
+	}
+}
+
+func TestTablePresentationalAttrsAndBackgroundURL(t *testing.T) {
+	doc, err := dom.ParseString(`
+		<style>
+			.sub { font-size: 7pt; }
+			.arrow { background: url("triangle.svg"), linear-gradient(transparent, transparent) no-repeat; }
+		</style>
+		<body>
+			<table cellpadding="0">
+				<tr id="sp" height="5"></tr>
+				<tr><td id="r" align="right" class="sub">1.</td><td id="v"><div id="a" class="arrow"></div></td></tr>
+			</table>
+		</body>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := 0
+	rules := Parse(UserAgent, OriginUA, &order)
+	rules = append(rules, Parse(doc.First("style").TextContent(), OriginAuthor, &order)...)
+	styles := Apply(doc, rules)
+
+	r := styles[doc.ByID("r")]
+	if math.Abs(r.FontSize-7*96.0/72.0) > 0.05 {
+		t.Errorf("#r FontSize = %.2f, want ~9.33", r.FontSize)
+	}
+	if r.TextAlign != "right" {
+		t.Errorf("#r TextAlign = %q, want right", r.TextAlign)
+	}
+	for i, p := range r.Padding {
+		if p.Unit != UnitPx || p.Value != 0 {
+			t.Errorf("#r Padding[%d] = %+v, want 0px from cellpadding=0", i, p)
+		}
+	}
+	sp := styles[doc.ByID("sp")]
+	if sp.Height.Unit != UnitPx || sp.Height.Value != 5 {
+		t.Errorf("#sp Height = %+v, want 5px", sp.Height)
+	}
+	a := styles[doc.ByID("a")]
+	if a.BackgroundImage != "triangle.svg" {
+		t.Errorf("#a BackgroundImage = %q, want triangle.svg", a.BackgroundImage)
+	}
+}
+
 
 
 

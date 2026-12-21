@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -456,6 +458,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		igtx := gtx
 		igtx.Constraints = layout.Exact(size)
 		widget.Image{Src: ws.cacheOp, Fit: widget.Fill}.Layout(igtx)
+		w.paintFindHighlights(gtx, size, scale)
 	}
 
 	// Draw a subtle vertical scrollbar indicator when the page overflows.
@@ -526,9 +529,10 @@ func (w *Tab) handleWebEvents(gtx layout.Context, scale, viewCSSH float64) {
 			key.Filter{Focus: tag, Name: key.NameDeleteForward},
 			key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift},
 			key.Filter{Focus: tag, Name: key.NameEscape},
+			key.Filter{Focus: tag, Name: "C", Required: key.ModShortcut},
 			pointer.Filter{
 				Target:  tag,
-				Kinds:   pointer.Press | pointer.Move | pointer.Scroll,
+				Kinds:   pointer.Press | pointer.Move | pointer.Leave | pointer.Scroll,
 				ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 			},
 		)
@@ -553,6 +557,8 @@ func (w *Tab) handleWebEvents(gtx layout.Context, scale, viewCSSH float64) {
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + ws.scrollY
 				w.updateWebHover(docX, docY)
+			case pointer.Leave:
+				w.clearWebHover()
 			case pointer.Press:
 				if e.Buttons.Contain(pointer.ButtonPrimary) || e.Buttons == 0 {
 					gtx.Execute(key.FocusCmd{Tag: tag})
@@ -584,9 +590,24 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	}
 }
 
-func (w *Tab) handleWebKey(_ layout.Context, e key.Event, viewCSSH float64) {
+func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	ws := &w.web
 	if ws.page == nil {
+		return
+	}
+	if e.Name == "C" && e.Modifiers.Contain(key.ModShortcut) {
+		txt := ""
+		if ws.focused != nil && isTextInput(ws.focused) {
+			txt = ws.focused.Get("value")
+		} else if w.hover != "" {
+			txt = w.hover
+		}
+		if txt != "" {
+			gtx.Execute(clipboard.WriteCmd{
+				Type: "application/text",
+				Data: io.NopCloser(strings.NewReader(txt)),
+			})
+		}
 		return
 	}
 	inText := ws.focused != nil && isTextInput(ws.focused)
@@ -646,6 +667,12 @@ func (w *Tab) HitTestWeb(docX, docY float64) *dom.Node {
 		w.EnsureWebLayout(w.web.viewW, w.web.viewH)
 	}
 	return w.web.page.HitTest(docX, docY)
+}
+
+func (w *Tab) clearWebHover() {
+	w.web.hoverPtr = false
+	w.web.hoverText = false
+	w.hover = ""
 }
 
 func (w *Tab) updateWebHover(docX, docY float64) {

@@ -91,3 +91,28 @@ func TestOverflowHiddenClipsTranslatedChild(t *testing.T) {
 	}
 }
 
+func TestPaintBackgroundImage(t *testing.T) {
+	doc, err := dom.ParseString(`<body style="margin:0;background:#ffffff">
+		<div id="arrow" style="width:16px;height:16px;background:url('tri.svg') no-repeat"></div>
+	</body>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := 0
+	rules := css.Parse(css.UserAgent, css.OriginUA, &order)
+	styles := css.Apply(doc, rules)
+	bg := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	for y := 0; y < 16; y++ {
+		for x := 0; x < 16; x++ {
+			bg.SetNRGBA(x, y, color.NRGBA{R: 0x22, G: 0xaa, B: 0x44, A: 0xff})
+		}
+	}
+	replaced := map[*dom.Node]image.Image{doc.ByID("arrow"): bg}
+	root := layout.Layout(doc, styles, replaced, skia.NewFonts(), 100)
+	img := Paint(root, 100)
+	c := img.NRGBAAt(8, 8)
+	if c.R != 0x22 || c.G != 0xaa || c.B != 0x44 {
+		t.Fatalf("expected background-image green pixel at (8,8), got %+v", c)
+	}
+}
+

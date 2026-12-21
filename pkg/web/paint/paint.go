@@ -189,6 +189,9 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
 			skia.FillRadialGradient(p.dst, x0, y0, w0, h0, g.CX, g.CY, g.RX, g.RY, g.StartColor, g.EndColor, g.EndStop)
 		}
+		if b.BGImage != nil && b.W > 0 && b.H > 0 {
+			p.imageStyled(b.X, b.Y, b.X+b.W, b.Y+b.H, b.BGImage, ownRad, false)
+		}
 		if b.Style != nil && b.Style.Overflow == "hidden" && ownRad > 0.5 && hasBorder(b) {
 			deferBorder = true
 		} else {

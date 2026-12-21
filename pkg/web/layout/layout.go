@@ -37,6 +37,7 @@ type Box struct {
 	Children []*Box
 	Lines    []Line
 	Image    image.Image
+	BGImage  image.Image
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -304,6 +305,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		X: x + ml, Y: y + mt,
 		Pad: pad, BorderW: bw, ContentW: contentW,
 		Margin: [4]float64{mt, mr, mb, ml},
+	}
+	if !isRepl && st.BackgroundImage != "" {
+		b.BGImage = e.replaced[n]
 	}
 	if isRepl {
 		b.ContentH = specH
@@ -2149,6 +2153,11 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 				cst := e.style(item.node)
 				if cst.Width.Unit != css.UnitAuto {
 					if w, ok := css.Resolve(cst.Width, cst.FontSize, contentW); ok && w > 0 {
+						if cst.BoxSizing != "border-box" {
+							pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, contentW)
+							pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, contentW)
+							w += pr + pl + cst.BorderWidth[1] + cst.BorderWidth[3]
+						}
 						colW[col] = w
 						fixed[col] = true
 						usedW += w
@@ -2169,14 +2178,16 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 					cst := e.style(item.node)
 					pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, contentW)
 					pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, contentW)
-					pad := pr + pl + cst.BorderWidth[1] + cst.BorderWidth[3] + 8
+					pad := pr + pl + cst.BorderWidth[1] + cst.BorderWidth[3] + 2
 					txt := strings.TrimSpace(item.node.TextContent())
 					face := e.fonts.Face(cst.FontFamily, cst.FontSize, cst.FontWeight, cst.FontStyle == "italic")
 					w := pad
 					if txt != "" {
 						w += face.Measure(txt)
+					} else if cw := e.intrinsicCellContentW(item.node, contentW); cw > 0 {
+						w += cw
 					} else {
-						w += 14
+						w += 10
 					}
 					if w > prefW[col] {
 						prefW[col] = w
@@ -2236,11 +2247,24 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	}
 
 	cy := contentY
-	for _, row := range grid {
+	for ri, row := range grid {
 		cx := contentX
 		col := 0
 		rowBoxes := make([]*Box, 0, len(row))
 		rowH := 0.0
+		if ri < len(rows) {
+			trSt := e.style(rows[ri])
+			if trSt.Height.Unit != css.UnitAuto {
+				if h, ok := css.Resolve(trSt.Height, trSt.FontSize, -1); ok && h > rowH {
+					rowH = h
+				}
+			}
+			if trSt.MinHeight.Unit != css.UnitAuto {
+				if mh, ok := css.Resolve(trSt.MinHeight, trSt.FontSize, -1); ok && mh > rowH {
+					rowH = mh
+				}
+			}
+		}
 		for _, item := range row {
 			cellW := 0.0
 			for k := 0; k < item.colSpan && col+k < maxCols; k++ {
@@ -2270,6 +2294,46 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		cy += rowH
 	}
 	return cy - contentY
+}
+
+// intrinsicCellContentW estimates the horizontal width of non-text descendants
+// inside an empty-text table cell (e.g., an icon <img> or fixed-width <div>).
+func (e *engine) intrinsicCellContentW(cell *dom.Node, cbW float64) float64 {
+	best := 0.0
+	var walk func(*dom.Node)
+	walk = func(n *dom.Node) {
+		for _, ch := range n.Children {
+			if ch.Type != dom.TypeElement {
+				continue
+			}
+			cst := e.style(ch)
+			if cst.Display == "none" {
+				continue
+			}
+			ml, _ := css.Resolve(cst.Margin[3], cst.FontSize, cbW)
+			mr, _ := css.Resolve(cst.Margin[1], cst.FontSize, cbW)
+			pl, _ := css.Resolve(cst.Padding[3], cst.FontSize, cbW)
+			pr, _ := css.Resolve(cst.Padding[1], cst.FontSize, cbW)
+			extra := ml + mr + cst.BorderWidth[1] + cst.BorderWidth[3]
+			if cst.BoxSizing != "border-box" {
+				extra += pl + pr
+			}
+			if cst.Width.Unit != css.UnitAuto && cst.Width.Unit != css.UnitPercent {
+				if w, ok := css.Resolve(cst.Width, cst.FontSize, cbW); ok && w+extra > best {
+					best = w + extra
+				}
+			}
+			if img, ok := e.replacedElem(ch); ok {
+				iw, _ := intrinsic(ch, img)
+				if iw+extra > best {
+					best = iw + extra
+				}
+			}
+			walk(ch)
+		}
+	}
+	walk(cell)
+	return best
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {

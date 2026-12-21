@@ -122,6 +122,7 @@ type Tab struct {
 	at                          int // history[at] is shown
 
 	web      webState
+	find     findState
 	devtools devToolsState
 
 	doc    *gofar.Document
@@ -181,6 +182,7 @@ func newTab(win *Window, target string) *Tab {
 	w.pageList.Axis = layout.Vertical
 	w.sideList.Axis = layout.Vertical
 	w.gridList.Axis = layout.Vertical
+	w.find.init()
 	w.devtools.init()
 	if target != "" {
 		w.navigate(target, true)
@@ -206,6 +208,7 @@ func pick(th *material.Theme) palette {
 func (w *Tab) close() {
 	w.stop()
 	w.web.reset()
+	w.find.reset()
 }
 
 // WebPage returns the tab's active Blink/QuickJS page, or nil for non-HTML targets.
@@ -329,6 +332,7 @@ func (w *Tab) showPage(l loaded) {
 	}
 	w.loading, w.took = false, l.took
 	w.web.reset()
+	w.find.reset()
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
 	w.web.dirtyLayout = l.webPage != nil
@@ -386,6 +390,7 @@ func (w *Tab) frame(gtx layout.Context) {
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(w.findBar),
 						layout.Flexed(1, w.content),
 						layout.Rigid(w.devToolsDrawer),
 					)
@@ -400,6 +405,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
+		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
 		key.Filter{Name: "]", Required: key.ModShortcut},
@@ -411,7 +417,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	if w.web.page != nil && w.web.focused == nil && !gtx.Focused(&w.bar) && !gtx.Focused(&w.devtools.input) {
+	if w.web.page != nil && w.web.focused == nil && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input) {
 		filters = append(filters,
 			key.Filter{Name: key.NamePageUp},
 			key.Filter{Name: key.NamePageDown},
@@ -432,6 +438,8 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "L":
 			gtx.Execute(key.FocusCmd{Tag: &w.bar})
 			w.bar.SetCaret(w.bar.Len(), 0)
+		case "F":
+			w.OpenFind(gtx)
 		case "R":
 			w.reload()
 		case "I":
@@ -452,7 +460,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		case key.NameDownArrow:
 			w.scrollWebBy(56)
 		case key.NameEscape:
-			if w.loading && w.cancel != nil {
+			if w.find.open {
+				w.CloseFind()
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			} else if w.loading && w.cancel != nil {
 				w.cancel()
 				w.loading = false
 			}
@@ -530,11 +541,11 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	hline(gtx, w.pal.rule, h-1, gtx.Constraints.Max.X)
 	return layout.Inset{Left: 8, Right: 10, Top: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceEnd}.Layout(gtx,
-			layout.Rigid(w.toolButton(&w.sideBtn, "≡", w.showSide)),
+			layout.Rigid(w.toolButton(&w.sideBtn, "≡", w.showSide, true)),
 			layout.Rigid(gap(4)),
-			layout.Rigid(w.toolButton(&w.backBtn, "←", false)),
+			layout.Rigid(w.toolButton(&w.backBtn, "←", false, w.at > 0)),
 			layout.Rigid(gap(2)),
-			layout.Rigid(w.toolButton(&w.fwdBtn, "→", false)),
+			layout.Rigid(w.toolButton(&w.fwdBtn, "→", false, w.at+1 < len(w.history))),
 			layout.Rigid(gap(2)),
 			layout.Rigid(w.reloadButton),
 			layout.Rigid(gap(8)),
@@ -542,7 +553,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(gap(8)),
 			layout.Rigid(w.barMeta),
 			layout.Rigid(gap(4)),
-			layout.Rigid(w.toolButton(&w.devBtn, "{}", w.devtools.open)),
+			layout.Rigid(w.toolButton(&w.devBtn, "{}", w.devtools.open, true)),
 		)
 	})
 }
@@ -554,20 +565,22 @@ func gap(dp unit.Dp) layout.Widget {
 }
 
 // toolButton is one of sqlswift's 28 dp toolbar buttons.
-func (w *Tab) toolButton(c *widget.Clickable, glyph string, on bool) layout.Widget {
+func (w *Tab) toolButton(c *widget.Clickable, glyph string, on, enabled bool) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
 			switch {
 			case on:
 				w.rounded(gtx, sz, withAlpha(w.pal.accent, 0x40))
-			case c.Hovered():
+			case enabled && c.Hovered():
 				w.rounded(gtx, sz, w.pal.head)
 			}
 			gtx.Constraints = layout.Exact(sz)
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				col := w.pal.dim
-				if on {
+				if !enabled {
+					col = withAlpha(w.pal.dim, 0x55)
+				} else if on {
 					col = w.pal.ink
 				}
 				return w.text(gtx, glyph, sans, 16, col, font.Normal)

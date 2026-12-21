@@ -458,6 +458,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	out.sheets = sheets
 	out.RefreshStyles()
+	out.loadBackgroundImages(ctx, base, f)
 
 	if !opt.NoJS && hasExecutableScripts(doc) {
 		if err := out.runDocumentScripts(ctx, opt.Settle); err != nil {
@@ -468,6 +469,49 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	return out, nil
+}
+
+// loadBackgroundImages fetches and decodes unique CSS background-image: url(...)
+// assets referenced by computed styles and attaches them to p.Replaced for
+// non-replaced elements.
+func (p *Page) loadBackgroundImages(ctx context.Context, base *url.URL, f *fetch.Fetcher) {
+	if p == nil || len(p.Styles) == 0 || ctx.Err() != nil {
+		return
+	}
+	byURL := map[string][]*dom.Node{}
+	var urls []string
+	for n, st := range p.Styles {
+		if n == nil || st == nil || st.BackgroundImage == "" {
+			continue
+		}
+		if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" {
+			continue
+		}
+		if _, exists := p.Replaced[n]; exists {
+			continue
+		}
+		ref := st.BackgroundImage
+		if _, seen := byURL[ref]; !seen {
+			urls = append(urls, ref)
+		}
+		byURL[ref] = append(byURL[ref], n)
+	}
+	for _, ref := range urls {
+		if ctx.Err() != nil {
+			return
+		}
+		b, err := readRef(ctx, base, ref, f)
+		if err != nil {
+			continue
+		}
+		img, _, err := skia.Decode(b)
+		if err != nil || img == nil {
+			continue
+		}
+		for _, n := range byURL[ref] {
+			p.Replaced[n] = img
+		}
+	}
 }
 
 // Resolve makes ref absolute against the page's base URL. An http(s) page

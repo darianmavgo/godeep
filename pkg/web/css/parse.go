@@ -513,9 +513,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("background-color", "transparent", imp, order, out)
 			return
 		}
-		if strings.Contains(lowVal, "radial-gradient(") {
+		if strings.Contains(lowVal, "radial-gradient(") || strings.Contains(lowVal, "url(") {
 			emit("background-image", val, imp, order, out)
-			return
 		}
 		for _, tok := range tokenize(val) {
 			if strings.Contains(tok, "var(") {
