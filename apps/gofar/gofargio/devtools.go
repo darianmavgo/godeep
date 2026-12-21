@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gioui.org/font"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -36,12 +37,45 @@ type devToolsState struct {
 	closeBtn   widget.Clickable
 	list       widget.List
 	input      widget.Editor
+	history    []string
+	histIdx    int
 }
 
 func (d *devToolsState) init() {
 	d.list.Axis = layout.Vertical
 	d.input.SingleLine = true
 	d.input.Submit = true
+	d.histIdx = -1
+}
+
+// ToggleDevTools opens or closes the bottom DevTools drawer, focusing the JS
+// console prompt when opened on the Console tab.
+func (w *Tab) ToggleDevTools(gtx layout.Context) {
+	w.devtools.open = !w.devtools.open
+	if w.devtools.open && w.devtools.tab == devTabConsole && w.web.page != nil {
+		gtx.Execute(key.FocusCmd{Tag: &w.devtools.input})
+	}
+}
+
+// EvalDevTools evaluates a JS expression against the active page's QuickJS
+// runtime, records it in console command history, and marks the viewport dirty
+// if the DOM changed.
+func (w *Tab) EvalDevTools(expr string) (string, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" || w.web.page == nil {
+		return "", nil
+	}
+	if len(w.devtools.history) == 0 || w.devtools.history[len(w.devtools.history)-1] != expr {
+		w.devtools.history = append(w.devtools.history, expr)
+	}
+	w.devtools.histIdx = len(w.devtools.history)
+	val, err := w.web.page.EvalConsole(expr)
+	if w.web.page.ConsumeDOMChanged() {
+		w.web.dirtyLayout = true
+		w.web.dirtyPaint = true
+	}
+	w.drainPageSignals()
+	return val, err
 }
 
 func (w *Tab) devToolsDrawer(gtx layout.Context) layout.Dimensions {
@@ -83,6 +117,47 @@ func (w *Tab) handleDevToolsEvents(gtx layout.Context) {
 		w.devtools.open = false
 	}
 	for {
+		ev, ok := gtx.Event(
+			key.Filter{Focus: &w.devtools.input, Name: key.NameUpArrow},
+			key.Filter{Focus: &w.devtools.input, Name: key.NameDownArrow},
+			key.Filter{Focus: &w.devtools.input, Name: key.NameEscape},
+		)
+		if !ok {
+			break
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		switch e.Name {
+		case key.NameEscape:
+			w.devtools.open = false
+			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			return
+		case key.NameUpArrow:
+			if len(w.devtools.history) > 0 {
+				if w.devtools.histIdx <= 0 || w.devtools.histIdx > len(w.devtools.history) {
+					w.devtools.histIdx = len(w.devtools.history) - 1
+				} else {
+					w.devtools.histIdx--
+				}
+				w.devtools.input.SetText(w.devtools.history[w.devtools.histIdx])
+				w.devtools.input.SetCaret(w.devtools.input.Len(), w.devtools.input.Len())
+			}
+		case key.NameDownArrow:
+			if len(w.devtools.history) > 0 && w.devtools.histIdx >= 0 {
+				w.devtools.histIdx++
+				if w.devtools.histIdx >= len(w.devtools.history) {
+					w.devtools.histIdx = len(w.devtools.history)
+					w.devtools.input.SetText("")
+				} else {
+					w.devtools.input.SetText(w.devtools.history[w.devtools.histIdx])
+					w.devtools.input.SetCaret(w.devtools.input.Len(), w.devtools.input.Len())
+				}
+			}
+		}
+	}
+	for {
 		ev, ok := w.devtools.input.Update(gtx)
 		if !ok {
 			break
@@ -90,13 +165,8 @@ func (w *Tab) handleDevToolsEvents(gtx layout.Context) {
 		if s, ok := ev.(widget.SubmitEvent); ok {
 			expr := strings.TrimSpace(s.Text)
 			w.devtools.input.SetText("")
-			if expr != "" && w.web.page != nil {
-				_, _ = w.web.page.EvalConsole(expr)
-				if w.web.page.ConsumeDOMChanged() {
-					w.web.dirtyLayout = true
-					w.web.dirtyPaint = true
-				}
-				w.drainPageSignals()
+			if expr != "" {
+				_, _ = w.EvalDevTools(expr)
 			}
 		}
 	}

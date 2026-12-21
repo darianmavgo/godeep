@@ -28,6 +28,7 @@ import (
 	"gioui.org/widget"
 
 	"godeep/apps/gofar"
+	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
@@ -107,7 +108,7 @@ func (ws *webState) reset() {
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
 // Banquet/SQLite targets and non-HTML files fall back to opt.Open / gofar.DetectAndParse.
-func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64) (doc *gofar.Document, page *content.Page, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (doc *gofar.Document, page *content.Page, rawSize int, finalTarget string, err error) {
 	if vw <= 0 {
 		vw = content.DefaultViewport
 	}
@@ -128,7 +129,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64) (do
 		if strings.HasPrefix(lower, "godeep://banquet/") {
 			trimmed = strings.TrimPrefix(trimmed, trimmed[:len("godeep://banquet/")])
 		} else {
-			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st)
+			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist)
 			return nil, p, n, trimmed, lerr
 		}
 	}

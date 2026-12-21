@@ -122,13 +122,14 @@ type Tab struct {
 	bar                         widget.Editor
 	sideBtn, backBtn, fwdBtn    widget.Clickable
 	reloadBtn, prevBtn, nextBtn widget.Clickable
-	devBtn, zoomBtn             widget.Clickable
+	starBtn, devBtn, zoomBtn    widget.Clickable
 	history                     []string
 	at                          int // history[at] is shown
 
 	web      webState
 	find     findState
 	devtools devToolsState
+	ac       autocompleteState
 
 	doc    *gofar.Document
 	err    error
@@ -189,6 +190,7 @@ func newTab(win *Window, target string) *Tab {
 	w.gridList.Axis = layout.Vertical
 	w.find.init()
 	w.devtools.init()
+	w.ac.init()
 	w.web.zoom = 1.0
 	if target != "" {
 		w.navigate(target, true)
@@ -268,12 +270,14 @@ func (w *Tab) navigate(target string, push bool) {
 	w.cancel = cancel
 	w.seq++
 	seq := w.seq
+	w.ac.dismiss()
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(target)
 	vw, vh := w.web.viewW, w.web.viewH
+	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
-		doc, page, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh)
+		doc, page, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist)
 		l := loaded{seq: seq, target: finalTarget, doc: doc, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
 		select {
 		case w.pages <- l:
@@ -365,6 +369,9 @@ func (w *Tab) showPage(l loaded) {
 			w.history[w.at] = shown
 		}
 		w.bar.SetText(shown)
+		if l.err == nil {
+			w.win.recordHistory(shown, w.title())
+		}
 		return
 	}
 	if l.doc == nil {
@@ -378,6 +385,9 @@ func (w *Tab) showPage(l loaded) {
 		w.history[w.at] = shown
 	}
 	w.bar.SetText(shown)
+	if l.err == nil {
+		w.win.recordHistory(shown, w.title())
+	}
 	if l.doc.Blocks != nil {
 		w.rows = flatten(l.doc.Blocks)
 	}
@@ -410,12 +420,16 @@ func (w *Tab) frame(gtx layout.Context) {
 		}),
 		layout.Rigid(w.statusBar),
 	)
+	w.autocompleteOverlay(gtx)
 }
 
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	filters := []event.Filter{
 		key.Filter{Name: "L", Required: key.ModShortcut},
+		key.Filter{Name: "D", Required: key.ModShortcut},
+		key.Filter{Name: "Y", Required: key.ModShortcut},
+		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
@@ -425,6 +439,7 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: "-", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: "0", Required: key.ModShortcut},
 		key.Filter{Name: "I", Required: key.ModShortcut | key.ModShift},
+		key.Filter{Name: key.NameF12},
 		key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 		key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 		key.Filter{Name: "\\", Required: key.ModShortcut},
@@ -456,12 +471,18 @@ func (w *Tab) keys(gtx layout.Context) {
 		case "L":
 			gtx.Execute(key.FocusCmd{Tag: &w.bar})
 			w.bar.SetCaret(w.bar.Len(), 0)
+		case "D":
+			w.ToggleBookmark()
+		case "Y":
+			w.navigate(HistoryURL, true)
+		case "B":
+			w.navigate(BookmarksURL, true)
 		case "F":
 			w.OpenFind(gtx)
 		case "R":
 			w.reload()
-		case "I":
-			w.devtools.open = !w.devtools.open
+		case "I", key.NameF12:
+			w.ToggleDevTools(gtx)
 		case "[", key.NameLeftArrow:
 			w.goBack(-1)
 		case "]", key.NameRightArrow:
@@ -502,8 +523,13 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.smoothScrollWebBy(56)
 			}
 		case key.NameEscape:
-			if w.find.open {
+			if w.ac.open {
+				w.ac.dismiss()
+			} else if w.find.open {
 				w.CloseFind()
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			} else if w.devtools.open {
+				w.devtools.open = false
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			} else if w.loading && w.cancel != nil {
 				w.cancel()
@@ -511,19 +537,29 @@ func (w *Tab) keys(gtx layout.Context) {
 			}
 		}
 	}
+	w.handleAutocompleteKeys(gtx)
 	for {
 		ev, ok := w.bar.Update(gtx)
 		if !ok {
 			break
 		}
-		if s, ok := ev.(widget.SubmitEvent); ok {
-			w.navigate(s.Text, true)
+		switch s := ev.(type) {
+		case widget.ChangeEvent:
+			w.updateAutocomplete()
+		case widget.SubmitEvent:
+			dest := s.Text
+			if w.ac.open && w.ac.selected >= 0 && w.ac.selected < len(w.ac.items) {
+				dest = w.ac.items[w.ac.selected].URL
+			}
+			w.ac.dismiss()
+			w.navigate(dest, true)
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 		}
 	}
 }
 
 func (w *Tab) buttons(gtx layout.Context) {
+	w.handleAutocompleteClicks(gtx)
 	if w.sideBtn.Clicked(gtx) {
 		w.showSide = !w.showSide
 		w.win.showSide = w.showSide
@@ -537,8 +573,11 @@ func (w *Tab) buttons(gtx layout.Context) {
 	if w.reloadBtn.Clicked(gtx) {
 		w.reload()
 	}
+	if w.starBtn.Clicked(gtx) {
+		w.ToggleBookmark()
+	}
 	if w.devBtn.Clicked(gtx) {
-		w.devtools.open = !w.devtools.open
+		w.ToggleDevTools(gtx)
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
@@ -595,7 +634,9 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(w.reloadButton),
 			layout.Rigid(gap(8)),
 			layout.Flexed(1, w.field),
-			layout.Rigid(gap(8)),
+			layout.Rigid(gap(4)),
+			layout.Rigid(w.starButton),
+			layout.Rigid(gap(6)),
 			layout.Rigid(w.zoomBadge),
 			layout.Rigid(w.barMeta),
 			layout.Rigid(gap(4)),
@@ -662,10 +703,42 @@ func (w *Tab) reloadButton(gtx layout.Context) layout.Dimensions {
 	})
 }
 
+// starButton toggles a bookmark for the current URL in godeep.db (Cmd+D).
+func (w *Tab) starButton(gtx layout.Context) layout.Dimensions {
+	u := w.currentURL()
+	enabled := u != "" && !isBuiltInURL(u)
+	on := enabled && w.IsBookmarked()
+	glyph := "☆"
+	if on {
+		glyph = "★"
+	}
+	return w.starBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		sz := image.Pt(gtx.Dp(28), gtx.Dp(28))
+		switch {
+		case on:
+			w.rounded(gtx, sz, withAlpha(rgb(0xf5c542), 0x30))
+		case enabled && w.starBtn.Hovered():
+			w.rounded(gtx, sz, w.pal.head)
+		}
+		gtx.Constraints = layout.Exact(sz)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			col := w.pal.dim
+			if !enabled {
+				col = withAlpha(w.pal.dim, 0x55)
+			} else if on {
+				col = rgb(0xf5c542)
+			}
+			return w.text(gtx, glyph, sans, 16, col, font.Normal)
+		})
+	})
+}
+
 // field is the bar's text field: the address, always editable.
 func (w *Tab) field(gtx layout.Context) layout.Dimensions {
 	h := gtx.Dp(28)
 	sz := image.Pt(gtx.Constraints.Max.X, h)
+	w.ac.anchorX = gtx.Dp(8 + 28 + 4 + 28 + 2 + 28 + 2 + 28 + 8)
+	w.ac.anchorW = sz.X
 	border := w.pal.rule
 	if gtx.Focused(&w.bar) {
 		border = w.pal.accent

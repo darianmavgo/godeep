@@ -17,6 +17,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/gofar"
+	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
@@ -48,6 +49,10 @@ type Window struct {
 	newBtn widget.Clickable
 	picks  map[*Tab]*widget.Clickable
 	closes map[*Tab]*widget.Clickable
+
+	bookmarks      []settings.WebBookmark
+	bookmarkSet    map[string]bool
+	historyEntries []settings.WebHistoryEntry
 }
 
 // New makes the window with one tab and starts loading target in it.
@@ -62,7 +67,9 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w := &Window{
 		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: true,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
+		bookmarkSet: map[string]bool{},
 	}
+	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, target)}
 	return w
 }

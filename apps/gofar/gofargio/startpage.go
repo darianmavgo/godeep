@@ -19,11 +19,32 @@ func isBuiltInURL(target string) bool {
 
 // loadBuiltInPage builds a content.Page for built-in godeep:// URLs without
 // hitting the network.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store) (*content.Page, int, error) {
-	markup := startPageHTML()
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (*content.Page, int, error) {
 	pageURL := strings.TrimSpace(target)
 	if pageURL == "" {
 		pageURL = HomeURL
+	}
+	norm := strings.ToLower(strings.TrimRight(pageURL, "/"))
+	var markup string
+	switch norm {
+	case BookmarksURL:
+		items := fallbackBM
+		if st != nil {
+			if bms, err := st.WebBookmarks(ctx); err == nil {
+				items = bms
+			}
+		}
+		markup = bookmarksPageHTML(items)
+	case HistoryURL:
+		items := fallbackHist
+		if st != nil {
+			if hist, err := st.WebHistoryList(ctx, 200); err == nil {
+				items = hist
+			}
+		}
+		markup = historyPageHTML(items)
+	default:
+		markup = startPageHTML()
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,
@@ -236,6 +257,23 @@ func startPageHTML() string {
       <span class="badge">godeep://home</span>
     </div>
 
+    <div class="cards" style="margin-bottom: 18px;">
+      <a class="local-card" id="link-bookmarks" href="godeep://bookmarks" style="flex: 1; margin-bottom: 0;">
+        <div class="local-meta">
+          <span class="card-name">★ Bookmarks</span>
+          <span class="card-desc"> · Saved pages (Cmd+D)</span>
+        </div>
+        <span class="local-tag">godeep://bookmarks</span>
+      </a>
+      <a class="local-card" id="link-history" href="godeep://history" style="flex: 1; margin-bottom: 0;">
+        <div class="local-meta">
+          <span class="card-name">History</span>
+          <span class="card-desc"> · Recently visited (Cmd+Y)</span>
+        </div>
+        <span class="local-tag">godeep://history</span>
+      </a>
+    </div>
+
     <form class="search-form" action="https://duckduckgo.com/" method="GET">
       <input class="search-input" type="text" name="q" placeholder="Search the web or press Cmd+L for URL / Banquet query...">
       <button class="search-btn" type="submit">Search</button>
@@ -349,7 +387,9 @@ func startPageHTML() string {
         <span><span class="kbd">Cmd+[</span> / <span class="kbd">Cmd+]</span> Back / Forward</span>
         <span><span class="kbd">Cmd+=</span> / <span class="kbd">-</span> / <span class="kbd">0</span> Zoom</span>
         <span><span class="kbd">Space</span> / <span class="kbd">Cmd+↑↓</span> Scroll</span>
-        <span><span class="kbd">Cmd+Shift+I</span> DevTools</span>
+        <span><span class="kbd">Cmd+D</span> Bookmark</span>
+        <span><span class="kbd">Cmd+Y</span> History</span>
+        <span><span class="kbd">F12</span> / <span class="kbd">Cmd+Shift+I</span> DevTools</span>
         <span><span class="kbd">Cmd+\</span> Navigator</span>
       </div>
     </div>

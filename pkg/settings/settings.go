@@ -728,6 +728,8 @@ var migrations = []string{
 	audioShotSchema,
 	// web_*: browser state (cookies, localStorage, IDB, bookmarks, downloads, autofill, encrypted web_secrets).
 	webSchema,
+	// web_history: browser visited URLs and titles (web.go).
+	webHistorySchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

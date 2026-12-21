@@ -103,6 +103,26 @@ CREATE TABLE IF NOT EXISTS web_secrets (
 CREATE INDEX IF NOT EXISTS idx_web_secrets_origin ON web_secrets(origin, updated_at DESC);
 `
 
+// webHistorySchema is appended as a migration in settings.go to store GoFar's
+// persistent browsing history inside godeep.db.
+const webHistorySchema = `
+CREATE TABLE IF NOT EXISTS web_history (
+	url         TEXT PRIMARY KEY,
+	title       TEXT NOT NULL,
+	visit_count INTEGER NOT NULL DEFAULT 1,
+	visited_at  INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_web_history_visited ON web_history(visited_at DESC);
+`
+
+// WebHistoryEntry is one visited URL recorded in web_history.
+type WebHistoryEntry struct {
+	URL        string
+	Title      string
+	VisitCount int
+	VisitedAt  int64
+}
+
 // WebBookmark is a saved browser bookmark.
 type WebBookmark struct {
 	URL     string
@@ -724,6 +744,9 @@ func (s *Store) WebBookmarks(ctx context.Context) ([]WebBookmark, error) {
 		}
 		return st.Err()
 	})
+	if errors.Is(err, errNoDB) || noTable(err) {
+		return nil, nil
+	}
 	return out, err
 }
 
@@ -758,6 +781,116 @@ func (s *Store) WebBookmarkDelete(ctx context.Context, rawURL string) error {
 		}
 		defer st.Close()
 		st.BindText(1, strings.TrimSpace(rawURL))
+		return st.Exec()
+	})
+}
+
+// WebBookmarkHas reports whether rawURL is currently bookmarked.
+func (s *Store) WebBookmarkHas(ctx context.Context, rawURL string) (bool, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return false, nil
+	}
+	var found bool
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT 1 FROM web_bookmarks WHERE url = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, rawURL)
+		if st.Step() {
+			found = true
+		}
+		return st.Err()
+	})
+	if errors.Is(err, errNoDB) || noTable(err) {
+		return false, nil
+	}
+	return found, err
+}
+
+// WebHistoryPut records a visit to rawURL in web_history, incrementing
+// visit_count and refreshing title and visited_at on repeat visits.
+func (s *Store) WebHistoryPut(ctx context.Context, rawURL, title string) error {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return errors.New("settings: empty history url")
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		title = rawURL
+	}
+	now := time.Now().Unix()
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`
+			INSERT INTO web_history(url, title, visit_count, visited_at)
+			VALUES(?, ?, 1, ?)
+			ON CONFLICT(url) DO UPDATE SET
+				title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE web_history.title END,
+				visit_count = web_history.visit_count + 1,
+				visited_at = excluded.visited_at`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, rawURL)
+		st.BindText(2, title)
+		st.BindInt64(3, now)
+		return st.Exec()
+	})
+}
+
+// WebHistoryList returns the most recently visited URLs, up to limit (default 500).
+func (s *Store) WebHistoryList(ctx context.Context, limit int) ([]WebHistoryEntry, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+	var out []WebHistoryEntry
+	err := s.tx(ctx, false, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`SELECT url, title, visit_count, visited_at FROM web_history ORDER BY visited_at DESC, url ASC LIMIT ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindInt(1, limit)
+		for st.Step() {
+			out = append(out, WebHistoryEntry{
+				URL:        st.ColumnText(0),
+				Title:      st.ColumnText(1),
+				VisitCount: st.ColumnInt(2),
+				VisitedAt:  st.ColumnInt64(3),
+			})
+		}
+		return st.Err()
+	})
+	if errors.Is(err, errNoDB) || noTable(err) {
+		return nil, nil
+	}
+	return out, err
+}
+
+// WebHistoryDelete removes one URL from web_history.
+func (s *Store) WebHistoryDelete(ctx context.Context, rawURL string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_history WHERE url = ?`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		st.BindText(1, strings.TrimSpace(rawURL))
+		return st.Exec()
+	})
+}
+
+// WebHistoryClear removes all rows from web_history.
+func (s *Store) WebHistoryClear(ctx context.Context) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		st, _, err := db.Prepare(`DELETE FROM web_history`)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
 		return st.Exec()
 	})
 }
