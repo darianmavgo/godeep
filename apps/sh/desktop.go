@@ -706,6 +706,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			_ = dk.m.ToggleFullscreen(ctx, win, 2)
 		}
 	})
+	unpubMirror := dk.startMirrorPort(ctx)
+	defer unpubMirror()
 	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)

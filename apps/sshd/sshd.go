@@ -174,12 +174,13 @@ func serveConn(ctx context.Context, p *proc.Proc, c net.Conn, sc *ssh.ServerConf
 		if err != nil {
 			continue
 		}
-		p.Go(func(ctx context.Context) { session(ctx, p, ch, creqs, gone, cfg) })
+		remote := conn.User() + "@" + c.RemoteAddr().String()
+		p.Go(func(ctx context.Context) { session(ctx, p, ch, creqs, gone, remote, cfg) })
 	}
 }
 
 // session waits for "shell" or "exec", then runs sh on the channel.
-func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh.Request, gone <-chan struct{}, cfg *Config) {
+func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh.Request, gone <-chan struct{}, remote string, cfg *Config) {
 	defer ch.Close()
 	pty, cols, rows := false, 0, 0
 	var args []string
@@ -245,6 +246,21 @@ func session(ctx context.Context, p *proc.Proc, ch ssh.Channel, reqs <-chan *ssh
 	}
 	in := make(chan byte, 256)
 	stdinEOF := make(chan struct{})
+	title := "ssh · " + remote
+	if len(args) >= 2 && args[0] == "-c" {
+		cmdLine := args[1]
+		if len(cmdLine) > 48 {
+			cmdLine = cmdLine[:48] + "..."
+		}
+		title += " · " + cmdLine
+	}
+	if mirrorOut, closeMirror, ok := sh.OpenDesktopMirror(ctx, cfg.Shell.Ports, title, in); ok {
+		defer closeMirror()
+		if len(args) >= 2 && args[0] == "-c" {
+			fmt.Fprintf(mirrorOut, "$ %s\r\n", args[1])
+		}
+		out = io.MultiWriter(out, mirrorOut)
+	}
 	t := tty.NewFor(p, in, out, pty)
 	defer t.Close()
 	t.SetSize(cols, rows)        // edit's screen

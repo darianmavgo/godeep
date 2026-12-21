@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-273 capabilities of 118 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
+274 capabilities of 119 drivers and subsystems: 144 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -93,6 +93,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | TestDesktop passes again; its trash step waits for the entry now. Before that, native since 2026-12-16 23:47. |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
+
+## `apps/sshd`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| live SSH session window mirrored on GoDeep desktop | 2026-12-20 19:47 |  |  | Published desktop.mirror IPC port from apps/sh/desktop.go (desktop_mirror.go) and wired apps/sshd/sshd.go to tee SSH shell/exec output into a live vt.Term window on the GoDeep screen (with local keyboard input); 5x sh mirror tests, 3x sshd tests, nofakes, go vet, and full applem1 image build pass on Win11; not tested on native Mac yet |
 
 ## `apps/wasm`
 
