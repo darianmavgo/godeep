@@ -60,9 +60,9 @@ GLOBL ·bootEL(SB), NOPTR, $8
 DATA ·bootVHE+0(SB)/8, $0
 GLOBL ·bootVHE(SB), NOPTR, $8
 
-// The boot argument that keeps the kernel at EL2 (el2_arg).
+// The boot argument that opts out of EL2 VHE host mode and drops to EL1.
 DATA el2Key<>+0(SB)/8, $"godeep.e"
-DATA el2Key<>+8(SB)/2, $"l2"
+DATA el2Key<>+8(SB)/2, $"l1"
 GLOBL el2Key<>(SB), RODATA, $16
 #define EL2_KEY_LEN 10
 
@@ -145,7 +145,8 @@ relocated:
 	CMP	$2, R20
 	BNE	at_el1
 	BOOTMARK('H')
-	BL	el2_arg(SB)		// R23 = 1: godeep.el2 among the boot arguments
+	BL	el2_arg(SB)		// R23 = 1 if godeep.el1 opt-out is present
+	EOR	$1, R23, R23		// default: stay at EL2 VHE (R23 = 1) unless godeep.el1
 
 	// EL2 -> EL1 (docs/mac/TargetMyMac.md §3.2). No stage-2 translation, no
 	// traps, EL1 owns the timers and the GIC CPU interface.

@@ -140,7 +140,7 @@ func NewBoard() kernel.Board {
 		if bootE2H == 1 {
 			el = "EL2 (VHE, E2H=1), dropped to EL1"
 			if bootVHE == 1 {
-				el = "EL2 (VHE, E2H=1), el2vhe: kernel stays at EL2 (TGE=1, godeep.el2)"
+				el = "EL2 (VHE, E2H=1), el2vhe: kernel stays at EL2 (TGE=1)"
 			}
 		}
 	}

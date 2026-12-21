@@ -117,7 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | HISTORIC BREAKTHROUGH confirmed natively on M1 Pro (boot el2vhe-1797863625, 1m17s hwloop remote, BOOTARGS='godeep.el2 godeep.l3pages'): unlocked Firestorm L2 prefetcher! P-core copy jumped 3.44x from 11.5 GB/s -> 39.6 GB/s avg (peak 40.5 GB/s), P-core read jumped +62% from 32.8 -> 53.2 GB/s avg (peak 56.2 GB/s), 10-core aggregate copy jumped +83% from 40.5 -> 74.2 GB/s (read 121.0 GB/s); all 10 cores booted cleanly at EL2 VHE and returned cleanly via SMC |
+| EL2 VHE host mode (godeep.el2, HCR_EL2.E2H=1 TGE=1) | 2026-12-21 09:31 |  | 2026-12-21 09:34 | Made EL2 VHE host mode (HCR_EL2.E2H=1, TGE=1) the default on board/applem1 (with godeep.el1 opt-out fallback); 3x board/applem1 tests, nofakes, and go vet pass; running zero-bootargs hwloop remote TestSMP,TestAIC,TestMemBW,TestGoBuild on M1 Pro |
 
 ## `board/applem1/smp`
 
