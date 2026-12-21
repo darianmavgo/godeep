@@ -21,8 +21,14 @@ const (
 var ErrChromeNotFound = errors.New("webref: chrome or chromium binary not found")
 
 // FindChrome locates a real local Chrome or Chromium executable across macOS,
-// Linux, and Windows standard install locations and PATH.
+// Linux, and Windows standard install locations, local Chromium builds, and PATH.
+// If GODEEP_CHROME or CHROME_BIN is set to an executable path, it takes precedence.
 func FindChrome() (string, error) {
+	for _, env := range []string{"GODEEP_CHROME", "CHROME_BIN"} {
+		if p := strings.TrimSpace(os.Getenv(env)); p != "" && isExecutableFile(p) {
+			return p, nil
+		}
+	}
 	for _, bin := range chromeCandidates(runtime.GOOS) {
 		if filepath.IsAbs(bin) {
 			if isExecutableFile(bin) {
@@ -38,13 +44,22 @@ func FindChrome() (string, error) {
 }
 
 func chromeCandidates(goos string) []string {
-	candidates := []string{
+	var candidates []string
+	if goos == "windows" {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			candidates = append(candidates,
+				filepath.Join(home, `Documents\chromium_project\chromium\src\out\Default\chrome.exe`),
+				filepath.Join(home, `Documents\chromium_project\chromium\src\out\Release\chrome.exe`),
+			)
+		}
+	}
+	candidates = append(candidates,
 		"google-chrome",
 		"google-chrome-stable",
 		"chromium",
 		"chromium-browser",
 		"chrome",
-	}
+	)
 
 	switch goos {
 	case "darwin":
