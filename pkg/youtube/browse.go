@@ -620,6 +620,13 @@ var browseChips = []struct {
 // Clicking any card navigates to https://www.youtube.com/watch?v=<id>, which
 // triggers GoFar's hardware video player hook.
 func RenderBrowseHTML(query string, videos []BrowseVideo) string {
+	return RenderBrowseHTMLWithAuth(query, videos, false)
+}
+
+// RenderBrowseHTMLWithAuth renders the YouTube Dark Mode browse page, showing
+// a prominent "Sign in" button in the header when signed out (or a "Signed in"
+// badge when Google/YouTube session cookies are present).
+func RenderBrowseHTMLWithAuth(query string, videos []BrowseVideo, signedIn bool) string {
 	q := strings.TrimSpace(query)
 	pageTitle := "YouTube"
 	heading := "Recommended"
@@ -810,6 +817,35 @@ func RenderBrowseHTML(query string, videos []BrowseVideo) string {
     color: #aaaaaa;
     font-size: 14px;
   }
+  .yt-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .yt-signin {
+    display: inline-block;
+    padding: 8px 16px;
+    border-radius: 18px;
+    border: 1px solid #3ea6ff;
+    color: #3ea6ff;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+  .yt-signedin {
+    display: inline-block;
+    padding: 7px 14px;
+    border-radius: 18px;
+    border: 1px solid #2e7d32;
+    background: #142917;
+    color: #81c784;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: bold;
+    white-space: nowrap;
+  }
 </style>
 </head>
 <body>
@@ -827,7 +863,14 @@ func RenderBrowseHTML(query string, videos []BrowseVideo) string {
 	sb.WriteString(`" placeholder="Search YouTube">
       <button class="yt-btn" type="submit">Search</button>
     </form>
-    <span class="yt-badge">GoFar Cinema</span>
+    <div class="yt-actions">`)
+	if signedIn {
+		sb.WriteString(`<a class="yt-signedin" href="https://www.youtube.com/feed/subscriptions">Signed in</a>`)
+	} else {
+		sb.WriteString(`<a class="yt-signin" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;uilel=3&amp;passive=true&amp;continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F">Sign in</a>`)
+	}
+	sb.WriteString(`
+    </div>
   </div>
   <div class="yt-chips">`)
 

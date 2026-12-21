@@ -96,7 +96,26 @@ func renderYouTubeBrowsePage(ctx context.Context, rawURL string, body []byte, f 
 		}
 	}
 
-	return youtube.RenderBrowseHTML(query, videos), true
+	return youtube.RenderBrowseHTMLWithAuth(query, videos, hasYouTubeAuthCookie(f)), true
+}
+
+func hasYouTubeAuthCookie(f *fetch.Fetcher) bool {
+	if f == nil || f.Cookies == nil {
+		return false
+	}
+	u, err := url.Parse("https://www.youtube.com/")
+	if err != nil {
+		return false
+	}
+	for _, c := range f.Cookies.Cookies(u) {
+		switch c.Name {
+		case "SAPISID", "__Secure-3PAPISID", "SID", "__Secure-3PSID", "LOGIN_INFO":
+			if strings.TrimSpace(c.Value) != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func newYouTubeClientFromFetcher(f *fetch.Fetcher) *youtube.Client {
