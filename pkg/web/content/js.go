@@ -769,14 +769,16 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) err
 			scripts = append(scripts, n)
 		}
 	})
-	// Fetch every external script in parallel up front; they still run in
-	// document order below.
-	prefetched, endBudget := p.prefetchScripts(ctx, scripts)
-	p.scriptPrefetch = prefetched
-	defer func() {
-		p.scriptPrefetch = nil
-		endBudget()
-	}()
+	// Fetch every external script in parallel up front unless LoadHTMLWithOptions
+	// already kicked off script prefetching alongside stylesheets.
+	if p.scriptPrefetch == nil {
+		prefetched, endBudget := p.prefetchScripts(ctx, scripts)
+		p.scriptPrefetch = prefetched
+		defer func() {
+			p.scriptPrefetch = nil
+			endBudget()
+		}()
+	}
 	p.Runtime.Eval(`globalThis.__readyState = "loading";`, "readyState")
 	for i, s := range scripts {
 		if ctx.Err() != nil {

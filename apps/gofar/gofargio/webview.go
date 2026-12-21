@@ -68,6 +68,11 @@ type webState struct {
 	scrollAnimating bool
 	scrollLastFrame time.Time
 
+	// Instant first-paint preview shown while JS is still executing.
+	previewImg   *image.NRGBA
+	previewOp    paint.ImageOp
+	previewTitle string
+
 	// Cached painted viewport slice (paint.ImageOp).
 	cacheImg     *image.NRGBA
 	cacheOp      paint.ImageOp
@@ -125,6 +130,9 @@ func (ws *webState) reset() {
 	ws.scrollAnimating = false
 	ws.scrollLastFrame = time.Time{}
 	ws.focused = nil
+	ws.previewImg = nil
+	ws.previewOp = paint.ImageOp{}
+	ws.previewTitle = ""
 	ws.cacheValid = false
 	ws.cacheFocused = nil
 	ws.dirtyLayout = false
@@ -145,7 +153,7 @@ func (ws *webState) reset() {
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
 // Banquet/SQLite targets and non-HTML files fall back to opt.Open / gofar.DetectAndParse.
-func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	if vw <= 0 {
 		vw = content.DefaultViewport
 	}
@@ -229,6 +237,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				DarkMode:       true,
 				AsyncImages:    true,
 				OnUpdate:       w.poke,
+				OnPreview:      onPreview,
 				Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 			})
 			if p != nil {
@@ -330,6 +339,36 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 	}
 	d, perr := gofar.DetectAndParse(norm, raw)
 	return d, nil, nil, len(raw), norm, perr
+}
+
+// previewCallback returns a content.Options.OnPreview handler that sends the
+// styled HTML+CSS first-paint frame back to the UI goroutine and wakes it.
+func (w *Tab) previewCallback(ctx context.Context, seq int) func(*image.NRGBA, string) {
+	return func(img *image.NRGBA, title string) {
+		if img == nil {
+			return
+		}
+		select {
+		case w.previews <- loadedPreview{seq: seq, img: img, title: title}:
+			w.poke()
+		case <-ctx.Done():
+		}
+	}
+}
+
+// previewView paints the instant HTML+CSS preview image while JS finishes.
+func (w *Tab) previewView(gtx layout.Context) {
+	ws := &w.web
+	if ws.previewImg == nil {
+		return
+	}
+	size := gtx.Constraints.Max
+	if size.X <= 0 || size.Y <= 0 {
+		return
+	}
+	igtx := gtx
+	igtx.Constraints = layout.Exact(size)
+	widget.Image{Src: ws.previewOp, Fit: widget.Fill}.Layout(igtx)
 }
 
 // spawnFor adapts the window's supervised Options.Go to content.Options.Spawn:
@@ -2006,6 +2045,8 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.cancel = cancel
 	w.seq++
 	seq := w.seq
+	w.web.previewImg = nil
+	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(sub.URL)
 	vw, vh := w.web.viewW, w.web.viewH
@@ -2017,6 +2058,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	}
 	f := w.webFetcher(ctx)
 	st := w.opt.Store
+	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
 		start := time.Now()
 		page, err := content.LoadFormPost(ctx, sub, content.Options{
@@ -2029,6 +2071,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			DarkMode:       true,
 			AsyncImages:    true,
 			OnUpdate:       w.poke,
+			OnPreview:      onPreview,
 			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 		})
 		finalURL := sub.URL

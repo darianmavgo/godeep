@@ -12,6 +12,7 @@ package content
 // keeps the page race-free without locking every layout and JS path.
 
 import (
+	"container/list"
 	"context"
 	"fmt"
 	"image"
@@ -27,7 +28,10 @@ import (
 
 const (
 	// Workers for parallel stylesheet, script and image fetches.
-	assetWorkers = 6
+	assetWorkers = 12
+	// Decoded image LRU cache bounds (shared across navigations).
+	imgCacheMaxEntries = 256
+	imgCacheMaxBytes   = 48 << 20 // 48 MiB pixel budget
 	// Per-asset fetch timeouts.
 	sheetTimeout  = 4 * time.Second
 	scriptTimeout = 4 * time.Second
@@ -88,8 +92,133 @@ func readRefTimeout(ctx context.Context, base *url.URL, ref string, f *fetch.Fet
 	return readRef(c, base, ref, f)
 }
 
-// fetchImage fetches and decodes one image within imageTimeout.
+// decodedImageEntry is one entry in decodedImageCache.
+type decodedImageEntry struct {
+	key   string
+	img   image.Image
+	bytes int64
+}
+
+// decodedImageCache is a thread-safe, bounded LRU cache of decoded images
+// keyed by resolved absolute URL.
+type decodedImageCache struct {
+	mu         sync.Mutex
+	maxEntries int
+	maxBytes   int64
+	bytes      int64
+	ll         *list.List
+	entries    map[string]*list.Element
+}
+
+func newDecodedImageCache(maxEntries int, maxBytes int64) *decodedImageCache {
+	return &decodedImageCache{
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
+		ll:         list.New(),
+		entries:    make(map[string]*list.Element),
+	}
+}
+
+func (c *decodedImageCache) get(key string) (image.Image, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.entries[key]; ok {
+		c.ll.MoveToFront(elem)
+		return elem.Value.(*decodedImageEntry).img, true
+	}
+	return nil, false
+}
+
+func (c *decodedImageCache) put(key string, img image.Image) {
+	sz := imagePixelBytes(img)
+	if sz <= 0 || sz > c.maxBytes {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if elem, ok := c.entries[key]; ok {
+		ent := elem.Value.(*decodedImageEntry)
+		c.bytes += sz - ent.bytes
+		ent.img = img
+		ent.bytes = sz
+		c.ll.MoveToFront(elem)
+	} else {
+		elem := c.ll.PushFront(&decodedImageEntry{key: key, img: img, bytes: sz})
+		c.entries[key] = elem
+		c.bytes += sz
+	}
+	for c.ll.Len() > c.maxEntries || c.bytes > c.maxBytes {
+		back := c.ll.Back()
+		if back == nil {
+			break
+		}
+		ent := back.Value.(*decodedImageEntry)
+		c.ll.Remove(back)
+		delete(c.entries, ent.key)
+		c.bytes -= ent.bytes
+	}
+}
+
+func (c *decodedImageCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ll.Init()
+	c.entries = make(map[string]*list.Element)
+	c.bytes = 0
+}
+
+func imagePixelBytes(img image.Image) int64 {
+	if img == nil {
+		return 0
+	}
+	b := img.Bounds()
+	pixels := int64(b.Dx()) * int64(b.Dy())
+	if pixels <= 0 {
+		return 0
+	}
+	switch img.(type) {
+	case *image.NRGBA, *image.RGBA:
+		return pixels * 4
+	case *image.NRGBA64, *image.RGBA64:
+		return pixels * 8
+	case *image.Gray, *image.Alpha, *image.Paletted:
+		return pixels
+	case *image.YCbCr:
+		return pixels * 3 / 2
+	default:
+		return pixels * 4
+	}
+}
+
+func resolveImageCacheKey(base *url.URL, ref string) string {
+	if strings.HasPrefix(ref, "data:") {
+		return ""
+	}
+	u, err := url.Parse(ref)
+	if err != nil {
+		return ""
+	}
+	abs := u
+	if base != nil {
+		abs = base.ResolveReference(u)
+	}
+	if abs.Scheme != "http" && abs.Scheme != "https" {
+		return ""
+	}
+	return abs.String()
+}
+
+var defaultImageCache = newDecodedImageCache(imgCacheMaxEntries, imgCacheMaxBytes)
+
+// fetchImage fetches and decodes one image within imageTimeout, returning a
+// cached decoded image immediately when the resolved URL is already in the LRU.
 func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (image.Image, error) {
+	cacheKey := resolveImageCacheKey(base, ref)
+	if cacheKey != "" {
+		if img, ok := defaultImageCache.get(cacheKey); ok {
+			return img, nil
+		}
+	}
 	b, err := readRefTimeout(ctx, base, ref, f, imageTimeout)
 	if err != nil {
 		return nil, err
@@ -100,6 +229,9 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 	}
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", ref)
+	}
+	if cacheKey != "" {
+		defaultImageCache.put(cacheKey, img)
 	}
 	return img, nil
 }
@@ -330,6 +462,24 @@ type scriptFetch struct {
 	body []byte
 	err  error
 	dur  time.Duration
+}
+
+// prefetchExternalScripts walks p.Doc for executable scripts and starts
+// prefetching their external src URLs in parallel, storing the in-flight map
+// in p.scriptPrefetch so runDocumentScripts reuses it without a second waterfall.
+func (p *Page) prefetchExternalScripts(ctx context.Context) context.CancelFunc {
+	if p == nil || p.Doc == nil || p.skipExternalScripts {
+		return nil
+	}
+	var scripts []*dom.Node
+	p.Doc.Walk(func(n *dom.Node) {
+		if isExecutableScript(n) {
+			scripts = append(scripts, n)
+		}
+	})
+	prefetched, cancel := p.prefetchScripts(ctx, scripts)
+	p.scriptPrefetch = prefetched
+	return cancel
 }
 
 // prefetchScripts starts fetching the external scripts of scripts in

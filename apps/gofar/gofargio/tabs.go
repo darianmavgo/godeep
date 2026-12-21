@@ -64,6 +64,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	f := opt.Fetcher
 	if f == nil {
 		f = fetch.New()
+		f.BlockTrackers = true
 	}
 	w := &Window{
 		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: true,
@@ -78,6 +79,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 func (w *Window) ensureFetcher() *fetch.Fetcher {
 	if w.fetcher == nil {
 		w.fetcher = fetch.New()
+		w.fetcher.BlockTrackers = true
 	}
 	return w.fetcher
 }

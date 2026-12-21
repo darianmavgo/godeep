@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -86,6 +87,11 @@ type Options struct {
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
 	OnUpdate func()
+	// OnPreview is called once after HTML and CSS are ready (and async images
+	// have started) but before JavaScript executes, when the document has
+	// executable scripts. It delivers a viewport-sized rasterized preview so
+	// the UI can paint the styled page immediately while JS runs.
+	OnPreview func(img *image.NRGBA, title string)
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -356,10 +362,18 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		switch n.Tag {
 		case "style":
-			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent(), media: strings.TrimSpace(n.Get("media"))})
+			media := strings.TrimSpace(n.Get("media"))
+			if isNonScreenMedia(media) {
+				break
+			}
+			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent(), media: media})
 		case "link":
 			if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" {
-				sheetItems = append(sheetItems, sheetItem{href: n.Get("href"), media: strings.TrimSpace(n.Get("media"))})
+				media := strings.TrimSpace(n.Get("media"))
+				if isNonScreenMedia(media) {
+					break
+				}
+				sheetItems = append(sheetItems, sheetItem{href: n.Get("href"), media: media})
 			}
 		case "img":
 			if src := n.Get("src"); src != "" {
@@ -402,6 +416,18 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			imgJobs = append(imgJobs, j)
 		}
 		j.nodes = append(j.nodes, it.node)
+	}
+
+	// Overlap external <script src> prefetching with stylesheet fetching so
+	// scripts do not wait behind a sequential stylesheet RTT waterfall.
+	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if hasJS && !opt.SkipExternalScripts {
+		if endScriptPrefetch := out.prefetchExternalScripts(ctx); endScriptPrefetch != nil {
+			defer func() {
+				out.scriptPrefetch = nil
+				endScriptPrefetch()
+			}()
+		}
 	}
 
 	// Synchronous images download alongside the stylesheets; async ones
@@ -473,7 +499,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	if !opt.NoJS && hasExecutableScripts(doc) {
+	if hasJS {
+		if opt.OnPreview != nil && ctx.Err() == nil {
+			pw := max(1, int(math.Ceil(vw)))
+			ph := max(1, int(math.Ceil(vh)))
+			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
+			paint.PaintInto(preview, out.Layout(vw))
+			opt.OnPreview(preview, out.Title)
+		}
 		if err := out.runDocumentScripts(ctx, opt.Settle); err != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
 		}
@@ -586,6 +619,43 @@ func hasWord(s, word string) bool {
 		}
 	}
 	return false
+}
+
+// isNonScreenMedia reports whether a stylesheet's media attribute exclusively
+// targets non-screen media (e.g. "print", "speech", "aural") so GoFar can skip
+// downloading and parsing it.
+func isNonScreenMedia(media string) bool {
+	media = strings.TrimSpace(media)
+	if media == "" {
+		return false
+	}
+	sawAny := false
+	for _, part := range strings.Split(media, ",") {
+		q := strings.ToLower(strings.TrimSpace(part))
+		if q == "" {
+			continue
+		}
+		sawAny = true
+		fields := strings.Fields(q)
+		if len(fields) == 0 {
+			return false
+		}
+		idx := 0
+		if fields[0] == "only" {
+			idx = 1
+		}
+		if idx >= len(fields) {
+			return false
+		}
+		switch fields[idx] {
+		case "print", "speech", "aural", "braille", "embossed", "tty":
+			// Non-screen media query; keep checking remaining comma-separated queries.
+		default:
+			// Matches screen/all, a media feature like (min-width: ...), or "not ...".
+			return false
+		}
+	}
+	return sawAny
 }
 
 // NormalizeURL accepts an absolute URL or a filesystem path.

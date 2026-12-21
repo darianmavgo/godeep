@@ -123,9 +123,10 @@ type Tab struct {
 	ctx     context.Context // ends when the window closes
 	stop    context.CancelFunc
 	cancel  context.CancelFunc // the running load
-	seq     int
-	pages   chan loaded
-	imgs    chan loadedImage
+	seq      int
+	pages    chan loaded
+	previews chan loadedPreview
+	imgs     chan loadedImage
 	loading bool
 	started time.Time
 	took    time.Duration
@@ -172,6 +173,12 @@ type loaded struct {
 	took          time.Duration
 }
 
+type loadedPreview struct {
+	seq   int
+	img   *image.NRGBA
+	title string
+}
+
 type loadedImage struct {
 	seq int
 	src string
@@ -193,8 +200,9 @@ func newTab(win *Window, target string) *Tab {
 		win: win, th: win.th, opt: win.opt, pal: win.pal,
 		wake: win.wake,
 		ctx:  ctx, stop: stop,
-		pages: make(chan loaded, 4),
-		imgs:  make(chan loadedImage, 64),
+		pages:    make(chan loaded, 4),
+		previews: make(chan loadedPreview, 4),
+		imgs:     make(chan loadedImage, 64),
 		links: map[linkKey]*widget.Clickable{}, sideClicks: map[string]*widget.Clickable{},
 		images: map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
 		showSide: win.showSide,
@@ -240,6 +248,8 @@ func (w *Tab) WebPage() *content.Page { return w.web.page }
 // title is what the tab strip shows.
 func (w *Tab) title() string {
 	switch {
+	case w.loading && strings.TrimSpace(w.web.previewTitle) != "":
+		return strings.TrimSpace(w.web.previewTitle)
 	case w.web.page != nil && strings.TrimSpace(w.web.page.Title) != "":
 		return strings.TrimSpace(w.web.page.Title)
 	case w.web.page != nil && w.web.page.URL != "":
@@ -294,13 +304,16 @@ func (w *Tab) navigate(target string, push bool) {
 	w.seq++
 	seq := w.seq
 	w.ac.dismiss()
+	w.web.previewImg = nil
+	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.bar.SetText(target)
 	vw, vh := w.web.viewW, w.web.viewH
 	bms, hist := w.win.snapshotBrowserData()
+	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
-		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist)
+		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist, onPreview)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -349,13 +362,23 @@ func shrink(img image.Image) image.Image {
 	return dst
 }
 
-// receive takes the finished loads: pages first, since a page's images
-// are only sent after it.
+// receive takes the finished loads: pages first, then first-paint previews,
+// then a page's images.
 func (w *Tab) receive() {
 	for {
 		select {
 		case l := <-w.pages:
 			w.showPage(l)
+			continue
+		default:
+		}
+		select {
+		case pv := <-w.previews:
+			if pv.seq == w.seq && w.loading && pv.img != nil {
+				w.web.previewImg = pv.img
+				w.web.previewOp = paint.NewImageOp(pv.img)
+				w.web.previewTitle = pv.title
+			}
 			continue
 		default:
 		}
@@ -871,6 +894,9 @@ var progressCyan = color.NRGBA{R: 0x22, G: 0xd3, B: 0xee, A: 0xff}
 // first paint, 0.60..0.95 while images stream in, hidden when complete.
 func (w *Tab) loadProgress(now time.Time) (float64, bool) {
 	if w.loading {
+		if w.web.previewImg != nil {
+			return 0.55, true
+		}
 		// Creeps towards 0.50 the longer the fetch takes.
 		t := now.Sub(w.started).Seconds()
 		return 0.15 + 0.35*(1-1/(1+t)), true
@@ -1126,6 +1152,8 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	switch {
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
+	case w.loading && w.web.previewImg != nil:
+		w.previewView(gtx)
 	case w.web.page == nil && w.doc == nil && w.loading:
 		w.message(gtx, "Loading…", w.bar.Text())
 	case w.web.page != nil:

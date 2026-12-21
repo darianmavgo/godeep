@@ -300,3 +300,278 @@ func TestCloseCancelsAsyncImages(t *testing.T) {
 		t.Fatal("OnUpdate kept firing after Close")
 	}
 }
+
+func TestSkipNonScreenStylesheets(t *testing.T) {
+	cases := []struct {
+		media string
+		skip  bool
+	}{
+		{"", false},
+		{"all", false},
+		{"screen", false},
+		{"screen, print", false},
+		{"not print", false},
+		{"(max-width: 768px)", false},
+		{"only screen and (color)", false},
+		{"print", true},
+		{"PRINT", true},
+		{"only print", true},
+		{"print and (min-width: 6in)", true},
+		{"speech", true},
+		{"aural", true},
+		{"print, speech", true},
+		{"print and (color), only aural", true},
+	}
+	for _, tc := range cases {
+		if got := isNonScreenMedia(tc.media); got != tc.skip {
+			t.Errorf("isNonScreenMedia(%q) = %v, want %v", tc.media, got, tc.skip)
+		}
+	}
+
+	var printHits, speechHits, screenHits, mixedHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		switch r.URL.Path {
+		case "/print.css":
+			printHits.Add(1)
+			w.Write([]byte(`#box { background: #ff0000; }`))
+		case "/speech.css":
+			speechHits.Add(1)
+			w.Write([]byte(`#box { background: #ff0000; }`))
+		case "/screen.css":
+			screenHits.Add(1)
+			w.Write([]byte(`#box { width: 50px; height: 50px; background: #00ff00; }`))
+		case "/mixed.css":
+			mixedHits.Add(1)
+			w.Write([]byte(`body { margin: 0; background: #000; }`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	html := `<!doctype html><html><head>
+		<link rel="stylesheet" href="/print.css" media="print">
+		<link rel="stylesheet" href="/speech.css" media="only speech">
+		<link rel="stylesheet" href="/screen.css" media="screen">
+		<link rel="stylesheet" href="/mixed.css" media="screen, print">
+		<style media="print">#box { background: #ff0000 !important; }</style>
+	</head><body><div id="box"></div></body></html>`
+
+	p, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/", html, Options{ViewportWidth: 320, NoJS: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	if printHits.Load() != 0 {
+		t.Fatalf("print.css was fetched %d times; want 0", printHits.Load())
+	}
+	if speechHits.Load() != 0 {
+		t.Fatalf("speech.css was fetched %d times; want 0", speechHits.Load())
+	}
+	if screenHits.Load() != 1 || mixedHits.Load() != 1 {
+		t.Fatalf("screen=%d mixed=%d hits; want 1 each", screenHits.Load(), mixedHits.Load())
+	}
+	img := renderPage(p)
+	if !hasExact(img, color.NRGBA{0, 0xff, 0, 0xff}) {
+		t.Fatal("screen.css style not applied")
+	}
+}
+
+func TestDecodedImageLRUCacheHitAndEviction(t *testing.T) {
+	pngBytes := solidPNG(t, magenta, 32, 32)
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/logo.png" {
+			hits.Add(1)
+			w.Header().Set("Content-Type", "image/png")
+			w.Write(pngBytes)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	html := `<!doctype html><html><body style="margin:0;background:#000"><img src="/logo.png" style="width:32px;height:32px"></body></html>`
+	p1, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/page1", html, Options{ViewportWidth: 320, NoJS: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p1.Close()
+
+	p2, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/page2", html, Options{ViewportWidth: 320, NoJS: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p2.Close()
+
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("/logo.png fetched %d times across two pages; want 1 (decoded image LRU cache hit)", got)
+	}
+	if !hasExact(renderPage(p2), magenta) {
+		t.Fatal("cached image not painted on second page")
+	}
+
+	// Verify LRU entry-count and byte-budget eviction directly.
+	small := newDecodedImageCache(2, 4*10*10*2) // max 2 entries, max 800 bytes (2x 10x10 NRGBA)
+	imgA := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+	imgB := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+	imgC := image.NewNRGBA(image.Rect(0, 0, 10, 10))
+	small.put("http://ex/a.png", imgA)
+	small.put("http://ex/b.png", imgB)
+	if _, ok := small.get("http://ex/a.png"); !ok { // promote a.png
+		t.Fatal("a.png missing before eviction")
+	}
+	small.put("http://ex/c.png", imgC) // should evict b.png (LRU)
+	if _, ok := small.get("http://ex/b.png"); ok {
+		t.Fatal("b.png should have been evicted as LRU")
+	}
+	if _, ok := small.get("http://ex/a.png"); !ok {
+		t.Fatal("a.png should remain in cache")
+	}
+	if _, ok := small.get("http://ex/c.png"); !ok {
+		t.Fatal("c.png should be in cache")
+	}
+}
+
+func TestScriptPrefetchOverlapsStylesheetFetch(t *testing.T) {
+	var inflight, maxInflight atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := inflight.Add(1)
+		defer inflight.Add(-1)
+		for {
+			m := maxInflight.Load()
+			if cur <= m || maxInflight.CompareAndSwap(m, cur) {
+				break
+			}
+		}
+		switch r.URL.Path {
+		case "/slow.css":
+			time.Sleep(300 * time.Millisecond)
+			w.Header().Set("Content-Type", "text/css")
+			w.Write([]byte(`body { margin: 0; background: #000; }`))
+		case "/slow.js":
+			time.Sleep(300 * time.Millisecond)
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte(`window.ran = "yes";`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	html := `<!doctype html><html><head>
+		<link rel="stylesheet" href="/slow.css">
+		<script src="/slow.js"></script>
+	</head><body><p>overlap</p></body></html>`
+
+	start := time.Now()
+	p, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/", html, Options{
+		ViewportWidth: 320,
+		Settle:        10 * time.Millisecond,
+	})
+	took := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	if got := maxInflight.Load(); got < 2 {
+		t.Fatalf("CSS and JS did not overlap (max in flight = %d, want >= 2)", got)
+	}
+	if took >= 580*time.Millisecond {
+		t.Fatalf("overlapped CSS+JS load took %v; want < 580ms (sequential would be >= 600ms)", took)
+	}
+	got, err := p.EvalConsole("window.ran")
+	if err != nil || !strings.Contains(got, "yes") {
+		t.Fatalf("window.ran = %q, err=%v; want yes", got, err)
+	}
+}
+
+func TestOnPreviewFiresBeforeJSCompletes(t *testing.T) {
+	releaseJS := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow.js" {
+			select {
+			case <-releaseJS:
+			case <-r.Context().Done():
+				return
+			}
+			w.Header().Set("Content-Type", "text/javascript")
+			w.Write([]byte(`document.title = "After JS"; document.getElementById("box").style.backgroundColor = "#00ff00";`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	html := `<!doctype html><html><head>
+		<title>Initial Title</title>
+		<style>body { margin: 0; background: #000; } #box { width: 60px; height: 60px; background: #ff0000; }</style>
+	</head><body><div id="box"></div><script src="/slow.js"></script></body></html>`
+
+	previewCh := make(chan struct {
+		img   *image.NRGBA
+		title string
+	}, 1)
+
+	doneCh := make(chan *Page, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		p, err := LoadHTMLWithOptions(context.Background(), srv.URL+"/", html, Options{
+			ViewportWidth:  320,
+			ViewportHeight: 240,
+			Settle:         10 * time.Millisecond,
+			OnPreview: func(img *image.NRGBA, title string) {
+				previewCh <- struct {
+					img   *image.NRGBA
+					title string
+				}{img: img, title: title}
+			},
+		})
+		if err != nil {
+			errCh <- err
+			return
+		}
+		doneCh <- p
+	}()
+
+	// Preview MUST arrive while /slow.js is still blocked!
+	select {
+	case pv := <-previewCh:
+		if pv.title != "Initial Title" {
+			t.Fatalf("preview title = %q, want %q", pv.title, "Initial Title")
+		}
+		if pv.img == nil || pv.img.Bounds().Dx() != 320 || pv.img.Bounds().Dy() != 240 {
+			t.Fatalf("unexpected preview bounds: %v", pv.img)
+		}
+		if !hasExact(pv.img, color.NRGBA{0xff, 0, 0, 0xff}) {
+			t.Fatal("preview image missing styled red box")
+		}
+		if hasExact(pv.img, color.NRGBA{0, 0xff, 0, 0xff}) {
+			t.Fatal("preview image should not have JS-mutated green box yet")
+		}
+	case err := <-errCh:
+		t.Fatalf("LoadHTMLWithOptions failed: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnPreview did not fire before JS completed")
+	}
+
+	// Unblock JS and verify the final page has the JS updates.
+	close(releaseJS)
+	select {
+	case err := <-errCh:
+		t.Fatalf("LoadHTMLWithOptions failed: %v", err)
+	case p := <-doneCh:
+		defer p.Close()
+		if p.Title != "After JS" {
+			t.Fatalf("final title = %q, want %q", p.Title, "After JS")
+		}
+		if !hasExact(renderPage(p), color.NRGBA{0, 0xff, 0, 0xff}) {
+			t.Fatal("final page missing JS-mutated green box")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("LoadHTMLWithOptions did not finish after unblocking JS")
+	}
+}
