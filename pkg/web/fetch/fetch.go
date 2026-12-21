@@ -38,6 +38,11 @@ type Request struct {
 	InitiatorOrigin string // page origin ("scheme://host") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	// Referrer is the URL of the document (or style sheet) that asked for
+	// this resource. Do sends it as Referer under Chromium's default policy,
+	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
+	// has a Referer.
+	Referrer string
 }
 
 type reqMetaKey struct{}
@@ -272,6 +277,12 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (*Response, error) {
 	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL})
 }
 
+// GetFrom fetches a subresource of the page or style sheet at referrer
+// (CSS, scripts, images, frames) with the Referer a browser would send.
+func (f *Fetcher) GetFrom(ctx context.Context, rawURL, referrer string) (*Response, error) {
+	return f.Do(ctx, Request{Method: http.MethodGet, URL: rawURL, Referrer: referrer})
+}
+
 // Do executes an HTTP(S) request with custom headers and body.
 func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
@@ -326,6 +337,11 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	for k, vs := range r.Header {
 		for _, v := range vs {
 			req.SetHeader(k, v)
+		}
+	}
+	if r.Referrer != "" && r.Header.Get("Referer") == "" {
+		if ref := ReferrerHeader(r.Referrer, u); ref != "" {
+			req.SetHeader("Referer", ref)
 		}
 	}
 	if len(r.Body) > 0 {
@@ -416,12 +432,26 @@ func StrictOriginWhenCrossOrigin(ref, target *url.URL) string {
 		clean.User = nil
 		clean.Fragment = ""
 		clean.RawFragment = ""
+		if clean.Path == "" && clean.Opaque == "" {
+			clean.Path = "/"
+		}
 		return clean.String()
 	}
 	if ref.Host == "" {
 		return ""
 	}
 	return refScheme + "://" + ref.Host + "/"
+}
+
+// ReferrerHeader is the Referer value for a request to target made by the
+// document or style sheet at referrer, under strict-origin-when-cross-origin
+// (Chromium's default). It is "" when no Referer is sent.
+func ReferrerHeader(referrer string, target *url.URL) string {
+	ref, err := url.Parse(referrer)
+	if err != nil {
+		return ""
+	}
+	return StrictOriginWhenCrossOrigin(ref, target)
 }
 
 func fetchSiteValue(initU, target *url.URL) string {

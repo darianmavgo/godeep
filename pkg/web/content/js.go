@@ -47,6 +47,10 @@ type NetworkEntry struct {
 	Error      string `json:"error,omitempty"`
 	ReqBody    string `json:"req_body,omitempty"`
 	ResBody    string `json:"res_body,omitempty"`
+	// Referer is the Referer header the request carried: for subresources,
+	// strict-origin-when-cross-origin from the page URL (fetch.ReferrerHeader,
+	// which readRef and fetch() send); "" for documents and WebSockets.
+	Referer string `json:"referer,omitempty"`
 }
 
 const (
@@ -88,6 +92,11 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
+	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" && p.Base != nil {
+		if u, err := url.Parse(e.URL); err == nil {
+			e.Referer = fetch.ReferrerHeader(p.Base.String(), p.Base.ResolveReference(u))
+		}
+	}
 	p.nextNetworkID++
 	e.ID = p.nextNetworkID
 	if e.Time == 0 {
@@ -2004,7 +2013,11 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	rt := p.Runtime
 	rt.Begin()
 	go func() {
-		res, err := p.fetcher.Get(ctx, targetURL)
+		referrer := ""
+		if p.Base != nil {
+			referrer = p.Base.String()
+		}
+		res, err := p.fetcher.GetFrom(ctx, targetURL, referrer)
 		dur := time.Since(start)
 		if err != nil || res == nil {
 			errMsg := ""

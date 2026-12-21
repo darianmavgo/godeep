@@ -550,7 +550,9 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
 		return nil, fmt.Errorf("blocked file URL from %s", base.Scheme)
 	}
-	res, err := f.Get(ctx, abs.String())
+	// base is the document or style sheet the reference came from: the
+	// referrer, as in Chromium.
+	res, err := f.GetFrom(ctx, abs.String(), base.String())
 	if err != nil {
 		if res != nil && len(res.Body) > 0 {
 			return nil, err

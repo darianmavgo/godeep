@@ -1219,10 +1219,11 @@
 
   // ---- CSS, getComputedStyle, matchMedia, getSelection, Fonts, Sheets -----
   define(g, "CSS", {
-    supports: (p, v) => {
-      const s = String(p).toLowerCase();
-      if (v === undefined) return !s.includes("unsupported");
-      return ["display", "color", "background", "background-color", "width", "height", "margin", "padding", "border", "font-size", "flex", "position", "box-sizing", "opacity"].some((k) => s.startsWith(k));
+    // CSS.supports(property, value) and CSS.supports(conditionText), with
+    // Chromium's property list and value grammar (pkg/web/js/cssom.go).
+    supports: (...a) => {
+      if (a.length === 0) throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
+      return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });

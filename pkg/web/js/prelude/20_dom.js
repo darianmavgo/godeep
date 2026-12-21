@@ -515,42 +515,70 @@
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
   const dashToCamel = (k) => k.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 
-  // element.style: parses and writes the style attribute.
+  // element.style (CSSOM). The property list, value validation and
+  // Chromium's serialization live in Go (__cssom, pkg/web/js/cssom.go); the
+  // declarations live in the style attribute, so layout sees every change.
+  const styleCamel = __cssom("props");
+  const styleNames = new Map(); // IDL attribute name -> dashed property
+  for (const c of styleCamel) {
+    const d = c.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase()).replace(/^webkit-/, "-webkit-");
+    styleNames.set(c, d);
+    styleNames.set(d, d);
+    if (c.startsWith("webkit")) styleNames.set("W" + c.slice(1), d); // WebkitTransform
+  }
+  const styleProp = (n) => {
+    n = String(n).trim();
+    return n.startsWith("--") ? n : __cssom("canon", n);
+  };
   class CSSStyleDeclaration {
-    constructor(el) { define(this, "_el", el); }
+    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
+    _src() { return this._el ? this._el.getAttribute("style") || "" : this._text; }
     _decls() {
-      const out = [];
-      const s = this._el ? this._el.getAttribute("style") || "" : "";
-      for (const part of s.split(/;(?![^(]*\))/)) {
-        const i = part.indexOf(":");
-        if (i < 0) continue;
-        let name = part.slice(0, i).trim().toLowerCase();
-        let value = part.slice(i + 1).trim();
-        let prio = "";
-        if (/!\s*important$/i.test(value)) { prio = "important"; value = value.replace(/!\s*important$/i, "").trim(); }
-        if (name) out.push([name.startsWith("--") ? part.slice(0, i).trim() : name, value, prio]);
-      }
-      return out;
+      const s = this._src();
+      if (!this._cache || this._cache.src !== s) this._cache = { src: s, decls: s ? __cssom("parse", s) : [] };
+      return this._cache.decls.map((d) => d.slice());
     }
-    _write(d) { this._el.setAttribute("style", d.map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" ")); }
-    get cssText() { return this._el.getAttribute("style") || ""; }
-    set cssText(v) { this._el.setAttribute("style", String(v)); }
+    _write(d) {
+      const s = d.map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" ");
+      if (this._el) this._el.setAttribute("style", s); else this._text = s;
+      this._cache = { src: s, decls: d };
+    }
+    get cssText() { return this._decls().map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" "); }
+    set cssText(v) {
+      const d = __cssom("parse", v === null ? "" : String(v));
+      if (!d.length && this._el) { this._el.setAttribute("style", ""); this._cache = null; return; }
+      this._write(d);
+    }
     get length() { return this._decls().length; }
-    item(i) { const d = this._decls()[i]; return d ? d[0] : ""; }
-    getPropertyValue(n) { n = String(n); if (!n.startsWith("--")) n = n.toLowerCase(); const d = this._decls().find((x) => x[0] === n); return d ? d[1] : ""; }
-    getPropertyPriority(n) { const d = this._decls().find((x) => x[0] === n); return d ? d[2] : ""; }
+    get parentRule() { return null; }
+    item(i) { const d = this._decls()[i >>> 0]; return d ? d[0] : ""; }
+    getPropertyValue(n) {
+      const p = styleProp(n);
+      if (!p) return "";
+      const d = this._decls().find((x) => x[0] === p);
+      return d ? d[1] : longhandFromShorthand(this, p);
+    }
+    getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
     setProperty(n, v, prio = "") {
-      n = String(n); if (!n.startsWith("--")) n = n.toLowerCase();
-      if (v === null || v === undefined || v === "") { this.removeProperty(n); return; }
+      const p = styleProp(n);
+      if (!p) return;
+      v = v === null || v === undefined ? "" : String(v);
+      if (v === "" && !p.startsWith("--")) { this.removeProperty(p); return; }
+      prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
+      if (prio !== "" && prio !== "important") return;
+      const val = __cssom("value", p, v);
+      if (val === null || val === undefined) return; // invalid: ignored, as in browsers
       const d = this._decls();
-      const i = d.findIndex((x) => x[0] === n);
-      const e = [n, String(v), prio ? "important" : ""];
+      const i = d.findIndex((x) => x[0] === p);
+      const e = [p, val, prio];
       if (i >= 0) d[i] = e; else d.push(e);
       this._write(d);
     }
     removeProperty(n) {
+      const p = styleProp(n);
+      if (!p) return "";
       const d = this._decls();
-      const i = d.findIndex((x) => x[0] === n);
+      const i = d.findIndex((x) => x[0] === p);
       if (i < 0) return "";
       const old = d[i][1];
       d.splice(i, 1);
@@ -559,20 +587,59 @@
     }
     get cssFloat() { return this.getPropertyValue("float"); }
     set cssFloat(v) { this.setProperty("float", v); }
+    [Symbol.iterator]() { return this._decls().map((d) => d[0])[Symbol.iterator](); }
   }
-  // Every CSS property as a camelCase accessor is too many to list; a Proxy
-  // on the prototype chain maps unknown string keys instead.
+  // Longhands read through a set box shorthand (margin: 1px 2px gives
+  // marginLeft 2px), as Chromium's CSSOM does.
+  const boxSides = { top: 0, right: 1, bottom: 2, left: 3 };
+  const longhandFromShorthand = (st, p) => {
+    let m = /^(margin|padding|inset|border)-(top|right|bottom|left)(-width|-style|-color)?$/.exec(p);
+    let short, idx;
+    if (m) {
+      if (m[1] === "border" && !m[3]) return "";
+      if (m[1] !== "border" && m[3]) return "";
+      short = m[1] === "border" ? "border" + m[3] : m[1];
+      idx = boxSides[m[2]];
+    } else if (p === "top" || p === "right" || p === "bottom" || p === "left") {
+      short = "inset"; idx = boxSides[p];
+    } else if ((m = /^(overflow)-(x|y)$|^(row|column)-gap$/.exec(p))) {
+      short = m[1] ? "overflow" : "gap";
+      idx = m[1] ? (m[2] === "x" ? 0 : 1) : (m[3] === "row" ? 0 : 1);
+      const d = st._decls().find((x) => x[0] === short);
+      if (!d) return "";
+      const w = d[1].split(/ (?![^(]*\))/);
+      return w[Math.min(idx, w.length - 1)];
+    } else return "";
+    const d = st._decls().find((x) => x[0] === short);
+    if (!d) return "";
+    const w = d[1].split(/ (?![^(]*\))/);
+    const pick = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 1], [0, 1, 2, 3]][w.length - 1];
+    return pick ? w[pick[idx]] : "";
+  };
+  // CSS properties as IDL attributes (camelCase, webkitCase, WebkitCase and
+  // dashed names) via a Proxy on the prototype chain: 'boxShadow' in style
+  // is true exactly for the properties Chromium exposes.
   const styleProps = new Proxy(Object.create(Object.prototype), {
     get(t, k, recv) {
-      if (typeof k !== "string" || k in CSSStyleDeclaration.prototype || /^\d/.test(k)) return undefined;
-      return recv.getPropertyValue(k.startsWith("--") ? k : camelToDash(k.replace(/^webkit/, "Webkit").replace(/^Webkit/, "-webkit-").replace(/^Moz/, "-moz-")));
+      if (typeof k === "string") {
+        const d = styleNames.get(k);
+        if (d) return recv.getPropertyValue(d);
+        if (/^\d+$/.test(k)) return recv.item(+k) || undefined;
+      }
+      return Reflect.get(t, k, recv);
     },
     set(t, k, v, recv) {
-      if (typeof k !== "string" || k.startsWith("_")) { Object.defineProperty(recv, k, { value: v, writable: true, configurable: true }); return true; }
-      recv.setProperty(k.startsWith("--") ? k : camelToDash(k.replace(/^webkit/, "Webkit").replace(/^Webkit/, "-webkit-").replace(/^Moz/, "-moz-")), v);
+      const d = typeof k === "string" && styleNames.get(k);
+      if (d) { recv.setProperty(d, v); return true; }
+      Object.defineProperty(recv, k, { value: v, writable: true, configurable: true, enumerable: true });
       return true;
     },
-    has(t, k) { return typeof k === "string"; },
+    has(t, k) { return (typeof k === "string" && styleNames.has(k)) || Reflect.has(t, k); },
+    ownKeys(t) { return styleCamel.concat(Reflect.ownKeys(t)); },
+    getOwnPropertyDescriptor(t, k) {
+      if (typeof k === "string" && styleNames.has(k)) return { value: "", writable: true, enumerable: true, configurable: true };
+      return Reflect.getOwnPropertyDescriptor(t, k);
+    },
   });
   Object.setPrototypeOf(CSSStyleDeclaration.prototype, styleProps);
   define(g, "CSSStyleDeclaration", CSSStyleDeclaration);

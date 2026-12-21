@@ -102,6 +102,7 @@ func New(opt Options) (*Runtime, error) {
 	r.initWasmHost()
 	r.initCryptoHost()
 	r.initRegexHost()
+	r.initCSSOMHost()
 	return r, nil
 }
 

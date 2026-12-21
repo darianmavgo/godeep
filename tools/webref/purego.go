@@ -70,9 +70,10 @@ func CapturePureGoWithOptions(ctx context.Context, targetURL string, width, heig
 	var hops []NetHop
 	for _, entry := range page.Network {
 		hops = append(hops, NetHop{
-			Method: entry.Method,
-			URL:    entry.URL,
-			Status: entry.Status,
+			Method:  entry.Method,
+			URL:     entry.URL,
+			Status:  entry.Status,
+			Referer: entry.Referer,
 		})
 	}
 

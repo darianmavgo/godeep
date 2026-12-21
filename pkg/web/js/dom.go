@@ -252,13 +252,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
 		}
 		d.invalidateIdx()
-		d.host.Changed()
+		d.changed()
 		return nil, nil
 	case "data":
 		return n.Text, nil
 	case "setData":
 		n.Text = toStr(arg(1))
-		d.host.Changed()
+		d.changed()
 		return nil, nil
 	case "getAttr":
 		k := attrKey(n, toStr(arg(1)))
@@ -279,7 +279,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
 			sc.StyleChanged()
 		} else {
-			d.host.Changed()
+			d.changed()
 		}
 		return nil, nil
 	case "removeAttr":
@@ -293,7 +293,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		} else if sc, ok := d.host.(interface{ StyleChanged() }); ok && (k == "class" || k == "id" || k == "style") {
 			sc.StyleChanged()
 		} else {
-			d.host.Changed()
+			d.changed()
 		}
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"), token
@@ -361,7 +361,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			} else if sc, ok := d.host.(interface{ StyleChanged() }); ok {
 				sc.StyleChanged()
 			} else {
-				d.host.Changed()
+				d.changed()
 			}
 		}
 		return res, nil
@@ -388,7 +388,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		frag := &dom.Node{Type: dom.TypeFragment, Owner: d.doc, ShadowHost: n}
 		if n != nil {
 			n.ShadowRoot = frag
-			d.host.Changed()
+			d.changed()
 		}
 		return d.ID(frag), nil
 	case "insert": // parent, child, ref
@@ -396,20 +396,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, asDOMError(err)
 		}
 		d.invalidateIdx()
-		d.host.Changed()
+		d.changed()
 		return nil, nil
 	case "replace": // parent, new, old
 		if err := n.ReplaceChild(node(1), node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
 		d.invalidateIdx()
-		d.host.Changed()
+		d.changed()
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
 			n.Remove()
 			d.invalidateIdx()
-			d.host.Changed()
+			d.changed()
 		}
 		return nil, nil
 	case "clone":
@@ -434,7 +434,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		target.ReplaceChildren(frag)
 		d.invalidateIdx()
-		d.host.Changed()
+		d.changed()
 		return nil, nil
 	case "parseFragment": // context, html → fragment id
 		frag, err := dom.ParseFragment(n, toStr(arg(1)))
@@ -707,4 +707,13 @@ func path(n *dom.Node) []*dom.Node {
 		p = append([]*dom.Node{n}, p...)
 	}
 	return p
+}
+
+// changed tells the host the document changed. A DOM bound without a host
+// (BindDOM(rt, doc, nil): scripts on a parsed document, no page around it)
+// has nothing to tell.
+func (d *DOM) changed() {
+	if d.host != nil {
+		d.host.Changed()
+	}
 }
