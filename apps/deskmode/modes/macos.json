@@ -108,6 +108,8 @@
     {"group": "Windows", "combo": "SUPER + SHIFT + GRAVE", "action": "cycle_prev", "label": "Previous window"},
     {"group": "Windows", "combo": "SUPER + TAB", "action": "cycle_next", "label": "Next window"},
     {"group": "Windows", "combo": "SUPER + SHIFT + TAB", "action": "cycle_prev", "label": "Previous window"},
+    {"group": "Windows", "combo": "ALT + TAB", "action": "cycle_next", "label": "Next window (Alt+Tab)"},
+    {"group": "Windows", "combo": "ALT + SHIFT + TAB", "action": "cycle_prev", "label": "Previous window (Alt+Shift+Tab)"},
     {"group": "Windows", "combo": "SUPER + CTRL + F", "action": "fullscreen", "label": "Full screen"},
     {"group": "Windows", "combo": "SUPER + CTRL + LEFT", "action": "tile_left", "label": "Left half"},
     {"group": "Windows", "combo": "SUPER + CTRL + RIGHT", "action": "tile_right", "label": "Right half"},

@@ -4,12 +4,13 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-313 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+314 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Alt+Tab window switching in macOS mode | 2026-12-21 18:01 |  |  | Added ALT + TAB (cycle_next) and ALT + SHIFT + TAB (cycle_prev) alongside SUPER + TAB in apps/deskmode/modes/macos.json so both Cmd+Tab and Alt+Tab switch windows in macOS mode; verified 3x |
 | desktop modes (macos, omarchy) | 2026-12-17 07:21 |  | 2026-12-17 07:27 | TestDesktop switched modes live on the 07:27 boot; pictures looked at. Left: a person using them |
 
 ## `apps/doc`
