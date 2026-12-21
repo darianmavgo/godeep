@@ -59,8 +59,9 @@ type Style struct {
 	FontWeight int
 	FontStyle  string // normal or italic
 	FontFamily string
-	TextAlign  string // left, right, center
-	WhiteSpace string // normal, pre, nowrap
+	TextAlign     string // left, right, center
+	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
+	WhiteSpace    string // normal, pre, nowrap
 	LineHeight Length
 
 	BoxSizing string // content-box or border-box
@@ -132,7 +133,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.Margin == b.Margin && a.Padding == b.Padding && a.BorderWidth == b.BorderWidth &&
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
-		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
@@ -156,6 +157,7 @@ func Initial() *Style {
 		FontStyle:      "normal",
 		FontFamily:     "sans-serif",
 		TextAlign:      "left",
+		VerticalAlign:  "baseline",
 		WhiteSpace:     "normal",
 		LineHeight:     Length{Unit: UnitAuto},
 		BoxSizing:      "content-box",
@@ -615,6 +617,7 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 		FontStyle:      parent.FontStyle,
 		FontFamily:     parent.FontFamily,
 		TextAlign:      parent.TextAlign,
+		VerticalAlign:  "baseline",
 		WhiteSpace:     parent.WhiteSpace,
 		LineHeight:     parent.LineHeight,
 		BoxSizing:      "content-box",
@@ -729,6 +732,10 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 			switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
 			case "left", "right", "center", "justify":
 				consider(Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			}
+			switch va := strings.ToLower(strings.TrimSpace(n.Get("valign"))); va {
+			case "top", "middle", "bottom", "baseline":
+				consider(Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
 			}
 		}
 		if n.Tag == "td" || n.Tag == "th" {
@@ -1242,6 +1249,18 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 			}
 		}
 	}
+	if has(propVerticalAlign) {
+		w := wins[propVerticalAlign]
+		va := w.parsed.strVal
+		if w.parsed.hasVar || va == "" {
+			va = normalizeVerticalAlign(strVal(propVerticalAlign))
+		}
+		if va == "inherit" {
+			st.VerticalAlign = parent.VerticalAlign
+		} else if va != "" {
+			st.VerticalAlign = va
+		}
+	}
 	if has(propWhiteSpace) {
 		w := wins[propWhiteSpace]
 		if !w.parsed.hasVar && w.parsed.strVal != "" {
@@ -1334,6 +1353,9 @@ func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, 
 				st.BorderColors[i] = c
 			}
 		}
+	}
+	if has(propBorderTopColor) {
+		st.BorderColor = st.BorderColors[0]
 	}
 	return st
 }
@@ -1772,7 +1794,7 @@ func resolveFontSize(s string, parent float64) float64 {
 		return parent * 1.2
 	}
 	if l, ok := parseLen(s); ok {
-		if v, ok := Resolve(l, parent, parent); ok && v > 0 {
+		if v, ok := Resolve(l, parent, parent); ok && v >= 0 {
 			return v
 		}
 	}

@@ -84,6 +84,7 @@ const (
 	propFloat
 	propClear
 	propBoxShadow
+	propVerticalAlign
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -161,6 +162,7 @@ var propByName = map[string]propID{
 	"float":                 propFloat,
 	"clear":                 propClear,
 	"box-shadow":            propBoxShadow,
+	"vertical-align":        propVerticalAlign,
 }
 
 type declParsed struct {
@@ -324,6 +326,8 @@ func preparseDecl(prop, val string) declParsed {
 		default:
 			dp.strVal = "left"
 		}
+	case propVerticalAlign:
+		dp.strVal = normalizeVerticalAlign(val)
 	case propWhiteSpace:
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "pre", "pre-wrap":
@@ -383,6 +387,14 @@ func normalizeDisplay(v string) string {
 	default:
 		return "inline"
 	}
+}
+
+func normalizeVerticalAlign(v string) string {
+	switch va := strings.ToLower(strings.TrimSpace(v)); va {
+	case "baseline", "top", "middle", "bottom", "sub", "super", "text-top", "text-bottom", "inherit":
+		return va
+	}
+	return ""
 }
 
 func normalizeJustify(v string) string {

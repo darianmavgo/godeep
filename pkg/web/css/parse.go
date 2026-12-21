@@ -514,6 +514,80 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		for i, name := range names {
 			emit(name, sides[i], imp, order, out)
 		}
+	case "margin-block", "padding-block":
+		base := strings.TrimSuffix(prop, "-block")
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit(base+"-top", parts[0], imp, order, out)
+			emit(base+"-bottom", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit(base+"-top", parts[0], imp, order, out)
+			emit(base+"-bottom", parts[1], imp, order, out)
+		}
+	case "margin-inline", "padding-inline":
+		base := strings.TrimSuffix(prop, "-inline")
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit(base+"-left", parts[0], imp, order, out)
+			emit(base+"-right", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit(base+"-left", parts[0], imp, order, out)
+			emit(base+"-right", parts[1], imp, order, out)
+		}
+	case "margin-block-start":
+		emit("margin-top", val, imp, order, out)
+	case "margin-block-end":
+		emit("margin-bottom", val, imp, order, out)
+	case "margin-inline-start":
+		emit("margin-left", val, imp, order, out)
+	case "margin-inline-end":
+		emit("margin-right", val, imp, order, out)
+	case "padding-block-start":
+		emit("padding-top", val, imp, order, out)
+	case "padding-block-end":
+		emit("padding-bottom", val, imp, order, out)
+	case "padding-inline-start":
+		emit("padding-left", val, imp, order, out)
+	case "padding-inline-end":
+		emit("padding-right", val, imp, order, out)
+	case "inset-block":
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit("top", parts[0], imp, order, out)
+			emit("bottom", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit("top", parts[0], imp, order, out)
+			emit("bottom", parts[1], imp, order, out)
+		}
+	case "inset-inline":
+		parts := tokenize(val)
+		if len(parts) == 1 {
+			emit("left", parts[0], imp, order, out)
+			emit("right", parts[0], imp, order, out)
+		} else if len(parts) >= 2 {
+			emit("left", parts[0], imp, order, out)
+			emit("right", parts[1], imp, order, out)
+		}
+	case "inset-block-start":
+		emit("top", val, imp, order, out)
+	case "inset-block-end":
+		emit("bottom", val, imp, order, out)
+	case "inset-inline-start":
+		emit("left", val, imp, order, out)
+	case "inset-inline-end":
+		emit("right", val, imp, order, out)
+	case "inline-size":
+		emit("width", val, imp, order, out)
+	case "block-size":
+		emit("height", val, imp, order, out)
+	case "min-inline-size":
+		emit("min-width", val, imp, order, out)
+	case "max-inline-size":
+		emit("max-width", val, imp, order, out)
+	case "min-block-size":
+		emit("min-height", val, imp, order, out)
+	case "max-block-size":
+		emit("max-height", val, imp, order, out)
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
@@ -523,9 +597,18 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "border-radius", "overflow", "aspect-ratio", "object-fit",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration", "line-height", "white-space",
-		"border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
+		"text-align", "text-decoration", "line-height", "white-space", "vertical-align",
+		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
+	case "border-color":
+		sides := boxSides(val)
+		if sides == nil {
+			return
+		}
+		names := [4]string{"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"}
+		for i, name := range names {
+			emit(name, sides[i], imp, order, out)
+		}
 	case "grid-template":
 		rowsPart, colsPart, hasSlash := strings.Cut(val, "/")
 		if hasSlash {
@@ -649,7 +732,11 @@ func parseBorderShorthand(val string) (width, col string) {
 			width = low
 		default:
 			if strings.Contains(tok, "var(") {
-				col = tok
+				if width == "" && isVarBorderWidth(tok) {
+					width = tok
+				} else {
+					col = tok
+				}
 			} else if _, _, ok := ParseColor(tok); ok {
 				col = tok
 			}
@@ -675,7 +762,6 @@ func expandBorder(val string, imp bool, order *int, out *[]Decl) {
 	for _, name := range []string{"border-top-width", "border-right-width", "border-bottom-width", "border-left-width"} {
 		emit(name, width, imp, order, out)
 	}
-	emit("border-color", col, imp, order, out)
 	for _, name := range []string{"border-top-color", "border-right-color", "border-bottom-color", "border-left-color"} {
 		emit(name, col, imp, order, out)
 	}
@@ -702,6 +788,20 @@ func isBorderWidth(s string) bool {
 	}
 	_, ok := parseLen(s)
 	return ok
+}
+
+func isVarBorderWidth(tok string) bool {
+	low := strings.ToLower(tok)
+	start := strings.Index(low, "var(")
+	if start < 0 || !strings.HasSuffix(low, ")") {
+		return false
+	}
+	inner := strings.TrimSpace(low[start+4 : len(low)-1])
+	name, fb, hasFB := strings.Cut(inner, ",")
+	if hasFB && isBorderWidth(strings.TrimSpace(fb)) {
+		return true
+	}
+	return strings.Contains(name, "width") || strings.Contains(name, "size")
 }
 
 func boxSides(val string) []string {

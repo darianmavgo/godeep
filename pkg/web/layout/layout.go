@@ -468,6 +468,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		} else {
 			cy := contentY
+			prevMB := 0.0
+			hasPrevBlock := false
 			for _, seg := range segs {
 				if seg.block != nil {
 					cst := e.style(seg.block)
@@ -519,6 +521,12 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 					if child == nil {
 						continue
 					}
+					if hasPrevBlock {
+						if overlap := marginCollapseOverlap(prevMB, child.Margin[0]); overlap != 0 {
+							shiftBox(child, 0, -overlap)
+							cy -= overlap
+						}
+					}
 					if child.Style != nil && child.Style.Display == "inline-block" && child.W < childW {
 						switch st.TextAlign {
 						case "right":
@@ -529,6 +537,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 					}
 					b.Children = append(b.Children, child)
 					cy += child.Margin[0] + child.H + child.Margin[2]
+					prevMB = child.Margin[2]
+					hasPrevBlock = true
 					continue
 				}
 				lines := e.wrapLines(seg.inlines, st, contentX, cy, contentW, childCBH)
@@ -544,6 +554,8 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				anon := &Box{Style: st, X: contentX, Y: cy, W: contentW, H: h, ContentW: contentW, ContentH: h, Lines: lines}
 				b.Children = append(b.Children, anon)
 				cy += h
+				prevMB = 0
+				hasPrevBlock = false
 			}
 			contentH = cy - contentY
 		}
@@ -1395,7 +1407,20 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 		cy -= rowGap
 	}
 	for _, li := range laid {
-		shiftBox(li.box, 0, rowY[li.rect.r0])
+		dy := rowY[li.rect.r0]
+		if li.rect.r0 == li.rect.r1 && li.outerH < rowH[li.rect.r0] {
+			align := st.AlignItems
+			if li.box.Style != nil && li.box.Style.AlignSelf != "" && li.box.Style.AlignSelf != "auto" {
+				align = li.box.Style.AlignSelf
+			}
+			switch align {
+			case "center":
+				dy += (rowH[li.rect.r0] - li.outerH) / 2
+			case "flex-end", "end":
+				dy += rowH[li.rect.r0] - li.outerH
+			}
+		}
+		shiftBox(li.box, 0, dy)
 		b.Children = append(b.Children, li.box)
 		if bottom := li.box.Y + li.box.H + li.box.Margin[2]; bottom > cy {
 			cy = bottom
@@ -1848,6 +1873,11 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		}
 		return clamp(sum + chrome)
 	}
+	if st.Display == "grid" || st.Display == "inline-grid" {
+		if gw, ok := e.intrinsicGridWidth(n, st, cbW); ok {
+			return clamp(gw + chrome)
+		}
+	}
 
 	segs := e.partition(n)
 	maxW := 0.0
@@ -1871,6 +1901,142 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		}
 	}
 	return clamp(maxW + chrome)
+}
+
+func (e *engine) intrinsicGridWidth(n *dom.Node, st *css.Style, cbW float64) (float64, bool) {
+	var items []*dom.Node
+	var collect func(parent *dom.Node)
+	collect = func(parent *dom.Node) {
+		for _, c := range e.composedChildren(parent) {
+			if c.Type != dom.TypeElement {
+				continue
+			}
+			cst := e.style(c)
+			if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {
+				continue
+			}
+			if cst.Display == "contents" {
+				collect(c)
+				continue
+			}
+			items = append(items, c)
+		}
+	}
+	collect(n)
+	if len(items) == 0 {
+		return 0, true
+	}
+	colGap := st.ColGap
+	if colGap == 0 {
+		colGap = st.Gap
+	}
+	if st.GridTemplateAreas != "" {
+		var rows [][]string
+		s := st.GridTemplateAreas
+		for i := 0; i < len(s); i++ {
+			if s[i] == '"' || s[i] == '\'' {
+				q := s[i]
+				j := i + 1
+				for j < len(s) && s[j] != q {
+					j++
+				}
+				if j < len(s) {
+					if toks := strings.Fields(s[i+1 : j]); len(toks) > 0 {
+						rows = append(rows, toks)
+					}
+					i = j
+				}
+			}
+		}
+		ncols := 0
+		for _, r := range rows {
+			if len(r) > ncols {
+				ncols = len(r)
+			}
+		}
+		if ncols > 0 {
+			type span struct{ c0, c1 int }
+			areas := map[string]span{}
+			for _, row := range rows {
+				for c, name := range row {
+					if name == "" || strings.Trim(name, ".") == "" {
+						continue
+					}
+					if cur, ok := areas[name]; ok {
+						if c < cur.c0 {
+							cur.c0 = c
+						}
+						if c > cur.c1 {
+							cur.c1 = c
+						}
+						areas[name] = cur
+					} else {
+						areas[name] = span{c0: c, c1: c}
+					}
+				}
+			}
+			colMax := make([]float64, ncols)
+			matchedAny := false
+			for _, it := range items {
+				cst := e.style(it)
+				areaName := strings.TrimSpace(cst.GridArea)
+				if idx := strings.IndexByte(areaName, '/'); idx >= 0 {
+					areaName = strings.TrimSpace(areaName[:idx])
+				}
+				ar, ok := areas[areaName]
+				if !ok || ar.c0 >= ncols {
+					continue
+				}
+				matchedAny = true
+				w := e.intrinsicItemWidth(it, st, cbW)
+				if ar.c0 == ar.c1 {
+					if w > colMax[ar.c0] {
+						colMax[ar.c0] = w
+					}
+				}
+			}
+			if matchedAny {
+				sum := 0.0
+				nonEmpty := 0
+				for _, cw := range colMax {
+					if cw > 0 {
+						sum += cw
+						nonEmpty++
+					}
+				}
+				if nonEmpty > 1 {
+					sum += colGap * float64(nonEmpty-1)
+				}
+				return sum, true
+			}
+		}
+	}
+	if st.GridTemplateCols != "" {
+		tracks := splitGridTracks(st.GridTemplateCols)
+		ncols := len(tracks)
+		if ncols > 1 {
+			colMax := make([]float64, ncols)
+			for i, it := range items {
+				col := i % ncols
+				if w := e.intrinsicItemWidth(it, st, cbW); w > colMax[col] {
+					colMax[col] = w
+				}
+			}
+			sum := 0.0
+			nonEmpty := 0
+			for _, cw := range colMax {
+				if cw > 0 {
+					sum += cw
+					nonEmpty++
+				}
+			}
+			if nonEmpty > 1 {
+				sum += colGap * float64(nonEmpty-1)
+			}
+			return sum, true
+		}
+	}
+	return 0, false
 }
 
 func (e *engine) intrinsicItemWidth(it *dom.Node, parentSt *css.Style, cbW float64) float64 {
@@ -2469,6 +2635,42 @@ func (e *engine) layoutFlexItem(n *dom.Node, x, y, slotW float64) *Box {
 	return e.layoutBlock(n, x, y, slotW, -1)
 }
 
+func marginCollapseOverlap(mb, mt float64) float64 {
+	var collapsed float64
+	switch {
+	case mb >= 0 && mt >= 0:
+		collapsed = math.Max(mb, mt)
+	case mb <= 0 && mt <= 0:
+		collapsed = math.Min(mb, mt)
+	default:
+		collapsed = mb + mt
+	}
+	return (mb + mt) - collapsed
+}
+
+func shiftBoxContents(b *Box, dx, dy float64) {
+	if b == nil || (dx == 0 && dy == 0) {
+		return
+	}
+	if b.Focused {
+		b.CaretX += dx
+		b.CaretY += dy
+	}
+	for i := range b.Lines {
+		b.Lines[i].Y += dy
+		b.Lines[i].Baseline += dy
+		for j := range b.Lines[i].Runs {
+			b.Lines[i].Runs[j].X += dx
+			if b.Lines[i].Runs[j].Box != nil {
+				shiftBox(b.Lines[i].Runs[j].Box, dx, dy)
+			}
+		}
+	}
+	for _, c := range b.Children {
+		shiftBox(c, dx, dy)
+	}
+}
+
 func shiftBox(b *Box, dx, dy float64) {
 	if b == nil || (dx == 0 && dy == 0) {
 		return
@@ -2571,6 +2773,7 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	// remaining width proportionally across wider columns.
 	colW := make([]float64, maxCols)
 	fixed := make([]bool, maxCols)
+	pctFixed := make([]bool, maxCols)
 	usedW := 0.0
 	fixedCount := 0
 	for _, row := range grid {
@@ -2587,6 +2790,7 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 						}
 						colW[col] = w
 						fixed[col] = true
+						pctFixed[col] = cst.Width.Unit == css.UnitPercent
 						usedW += w
 						fixedCount++
 					}
@@ -2623,41 +2827,87 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 				col += item.colSpan
 			}
 		}
-		equalShare := (contentW - usedW) / float64(remCols)
-		if equalShare < 20 {
-			equalShare = contentW / float64(maxCols)
-		}
-		// Lock any column whose natural content fits comfortably inside an equal share,
-		// as long as at least one flexible column remains to absorb extra width.
-		flexCols := 0
-		for i := 0; i < maxCols; i++ {
-			if !fixed[i] && prefW[i] >= equalShare {
-				flexCols++
-			}
-		}
-		if flexCols > 0 {
+		// When percentage-width columns (e.g. width:100% on td.mbox-text) already
+		// consume contentW, give unfixed columns their intrinsic width and shrink
+		// the percentage column(s) to absorb the difference instead of splitting 50/50.
+		if usedW >= contentW-1 {
+			pctSum := 0.0
 			for i := 0; i < maxCols; i++ {
-				if !fixed[i] && prefW[i] > 0 && prefW[i] < equalShare {
-					w := prefW[i]
-					if w < 16 {
-						w = 16
-					}
-					colW[i] = w
-					fixed[i] = true
-					usedW += w
-					fixedCount++
+				if pctFixed[i] {
+					pctSum += colW[i]
 				}
 			}
-		}
-		if rem := maxCols - fixedCount; rem > 0 {
-			remW := contentW - usedW
-			if remW < float64(rem)*20 {
-				remW = contentW / float64(maxCols) * float64(rem)
+			if pctSum > 0 {
+				unfixedSum := 0.0
+				for i := 0; i < maxCols; i++ {
+					if !fixed[i] {
+						w := prefW[i]
+						if w < 16 {
+							w = 16
+						}
+						if maxCap := contentW * 0.5; w > maxCap && maxCap > 16 {
+							w = maxCap
+						}
+						colW[i] = w
+						fixed[i] = true
+						usedW += w
+						unfixedSum += w
+						fixedCount++
+					}
+				}
+				excess := usedW - contentW
+				if excess > 0 && pctSum > 0 {
+					for i := 0; i < maxCols; i++ {
+						if pctFixed[i] {
+							cut := excess * (colW[i] / pctSum)
+							if colW[i]-cut < 20 {
+								cut = math.Max(0, colW[i]-20)
+							}
+							colW[i] -= cut
+							usedW -= cut
+						}
+					}
+				}
+				_ = unfixedSum
 			}
-			each := remW / float64(rem)
+		}
+		if remLeft := maxCols - fixedCount; remLeft > 0 {
+			equalShare := (contentW - usedW) / float64(remLeft)
+			if equalShare < 20 {
+				equalShare = contentW / float64(maxCols)
+			}
+			// Lock any column whose natural content fits comfortably inside an equal share,
+			// as long as at least one flexible column remains to absorb extra width.
+			flexCols := 0
 			for i := 0; i < maxCols; i++ {
-				if !fixed[i] {
-					colW[i] = each
+				if !fixed[i] && prefW[i] >= equalShare {
+					flexCols++
+				}
+			}
+			if flexCols > 0 {
+				for i := 0; i < maxCols; i++ {
+					if !fixed[i] && prefW[i] > 0 && prefW[i] < equalShare {
+						w := prefW[i]
+						if w < 16 {
+							w = 16
+						}
+						colW[i] = w
+						fixed[i] = true
+						usedW += w
+						fixedCount++
+					}
+				}
+			}
+			if rem := maxCols - fixedCount; rem > 0 {
+				remW := contentW - usedW
+				if remW < float64(rem)*20 {
+					remW = contentW / float64(maxCols) * float64(rem)
+				}
+				each := remW / float64(rem)
+				for i := 0; i < maxCols; i++ {
+					if !fixed[i] {
+						colW[i] = each
+					}
 				}
 			}
 		}
@@ -2713,7 +2963,22 @@ func (e *engine) layoutTable(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		}
 		for _, cb := range rowBoxes {
 			if cb.H < rowH {
-				cb.ContentH += rowH - cb.H
+				extra := rowH - cb.H
+				va := "middle"
+				if cb.Style != nil && cb.Style.VerticalAlign != "" && cb.Style.VerticalAlign != "baseline" {
+					va = cb.Style.VerticalAlign
+				}
+				var dy float64
+				switch va {
+				case "middle":
+					dy = extra / 2
+				case "bottom":
+					dy = extra
+				}
+				if dy != 0 {
+					shiftBoxContents(cb, 0, dy)
+				}
+				cb.ContentH += extra
 				cb.H = rowH
 			}
 			b.Children = append(b.Children, cb)
@@ -3194,12 +3459,21 @@ func (b *built) trimSpace() {
 }
 
 func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
+	if st.FontSize <= 0 {
+		if st.LineHeight.Unit == css.UnitPx && st.LineHeight.Value > 0 {
+			return st.LineHeight.Value, st.LineHeight.Value, 0
+		}
+		return 0, 0, 0
+	}
 	face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")
+	explicitLH := false
 	switch st.LineHeight.Unit {
 	case css.UnitPx:
 		h = st.LineHeight.Value
+		explicitLH = true
 	case css.UnitNumber:
 		h = st.LineHeight.Value * st.FontSize
+		explicitLH = true
 	default:
 		h = face.Ascent + face.Descent + face.LineGap
 	}
@@ -3207,7 +3481,7 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 		h = 0
 	}
 	extra := h - (face.Ascent + face.Descent)
-	if extra < 0 {
+	if !explicitLH && extra < 0 {
 		extra = 0
 		h = face.Ascent + face.Descent
 	}
@@ -3331,7 +3605,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 }
 
 func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
-	if text == "" {
+	if text == "" || st.FontSize <= 0 {
 		return
 	}
 	if lowFam := strings.ToLower(st.FontFamily); strings.Contains(lowFam, "material icon") || strings.Contains(lowFam, "material symbol") {

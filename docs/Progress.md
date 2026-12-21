@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-302 capabilities of 125 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+303 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -858,6 +858,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | empty-ui-container | 2026-12-14 11:00 |  |  | Root app view (xaml/swiftui/qml) with sys event subscriptions; windows-app stripped to empty GoDeepView container and built+checked (34/34); mac-app stripped to empty GoDeepView container (not compiled on Windows) |
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
+
+## `pkg/web`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Blink UA stylesheet, logical CSS, and layout parity | 2026-12-21 16:05 |  |  | Aligned pkg/web/css/ua.go with Chromium Blink html.css, added CSS logical properties, border-color expansion, var() border width, font-size:0 collapse, intrinsicGridWidth for flex-grid buttons, table 100%-col & vertical-align, and block margin collapsing; verified against local Chromium webref: GitHub 24.63%->16.36%, Wikipedia 21.01%->18.37%, HN 9.92%->9.24% |
 
 ## `pkg/web/css`
 
