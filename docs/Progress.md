@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-294 capabilities of 124 drivers and subsystems: 154 confirmed native, 10 seen on Parallels.
+294 capabilities of 124 drivers and subsystems: 155 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -690,7 +690,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
-| tap-to-click, right-click context menus, and tray.icon IPC | 2026-12-21 07:40 |  |  | Added pure-Go input.TapDetector (1-finger left tap, 2-finger right tap, drag-safe, enabled by default), expanded desktop/window right-click context menus with Escape/click-outside dismissal, and tray.icon IPC port + tray shell builtin (tray set/del/list); 5x input/wm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native Mac boot |
+| tap-to-click, right-click context menus, and tray.icon IPC | 2026-12-21 07:40 |  | 2026-12-21 07:54 | Confirmed natively on M1 Pro (192.168.4.200, slot-b, ca138d2c): tray set status 'GoDeep Ready' published live pill to desktop top bar via tray.icon IPC and tray list verified it; tap-to-click and expanded right-click context menus running natively |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar; the Wi-Fi and Bluetooth menus have their own row. The pills are in the 2026-12-17 09:31 boot's pictures; no picture of an open tray menu from the Mac yet. Other programs can't add a tray icon. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
@@ -749,7 +749,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
-| slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:47 | Confirmed natively on M1 Pro (192.168.4.200): slot install /Volumes/GODEEPDATA/godeep/latest/Image.gz installed slot-a (bootargs: godeep.slot=a) -> BOOTGODEEP1:/m1n1/boot.bin and clean SMC reboot booted cleanly into running: a, target: slot-b, active: slot-a |
+| slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:54 | Full A/B ring verified natively on M1 Pro (192.168.4.200): booted legacy/latest -> slot install slot-a -> clean SMC reboot into running: a -> slot install slot-b (ca138d2c) -> clean SMC reboot into running: b (target: slot-a, active: slot-b) with 0 PMU boot errors |
 
 ## `pkg/compositor`
 
