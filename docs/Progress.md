@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-291 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
+291 capabilities of 123 drivers and subsystems: 153 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -648,7 +648,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| 16 KB L3 page mapping (godeep.l3pages) | 2026-12-21 07:37 |  |  | Added allocation-free Builder.AddPages and Granule.Descriptors in kernel/pgtable plus opt-in godeep.l3pages 4 MiB l3TableArena in board/applem1/mmu.go mapping [textEnd, ramEnd) as 16 KB L3 pages (161 tables for 4 GB RAM); 5x pgtable tests, nofakes, go vet, and applem1 build pass; ready for live A/B hwloop remote TestMemBW on M1 Pro |
+| 16 KB L3 page mapping (godeep.l3pages) | 2026-12-21 07:37 |  | 2026-12-21 07:43 | Confirmed natively on M1 Pro via 1m19s hwloop remote (boot l3pages-1797856970, BOOTARGS=godeep.l3pages): 4 GB RAM mapped as 16 KB L3 pages booted cleanly; TestMemBW PASS (10-core read 107.5/copy 40.5 GB/s, E-cluster avg 41.4/17.9 GB/s, P-cluster avg 32.8/11.5 GB/s); rules out 32 MB L2 blocks as the P-core 11.5 GB/s copy cause (narrows to EL1 vs EL2 VHE) |
 | 16 KB pages | 2026-12-16 16:30 | n/a | 2026-12-16 16:30 | Boots 16 and 17: the Mac runs on 16 KB pages, all cores, desktop, drivers and video as before. Whether they make memory faster is open: boot 16 read twice as fast as boot 15, boot 17 didn't, and the speed depends on the core that does the work. GoBoot and Parallels keep 4 KB. |
 
 ## `kernel/rtkit`
