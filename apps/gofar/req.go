@@ -112,12 +112,17 @@ func (t *gofarTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // godeep's TLS wall clock, and English Accept-Language defaults.
 func NewReqClient(opts RequestOptions) *http.Client {
 	tr := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        128,
-		MaxIdleConnsPerHost: 16,
-		MaxConnsPerHost:     16,
-		IdleConnTimeout:     90 * time.Second,
-		ForceAttemptHTTP2:   true,
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   16,
+		MaxConnsPerHost:       16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ReadBufferSize:        64 << 10,
+		WriteBufferSize:       64 << 10,
+		ForceAttemptHTTP2:     true,
 	}
 	if opts.Dial != nil {
 		tr.DialContext = opts.Dial

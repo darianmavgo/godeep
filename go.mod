@@ -6,6 +6,7 @@ require (
 	gioui.org v0.10.3
 	github.com/BurntSushi/toml v1.6.0
 	github.com/Microsoft/go-winio v0.6.2
+	github.com/andybalholm/brotli v1.2.7
 	github.com/coder/websocket v1.8.15
 	github.com/coregx/coregex v0.12.30
 	github.com/darianmavgo/banquet v1.2.1
@@ -48,7 +49,6 @@ require (
 	github.com/air-verse/air v1.67.5 // indirect
 	github.com/akutz/memconn v0.1.0 // indirect
 	github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e // indirect
-	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/coregx/ahocorasick v0.3.1 // indirect
 	github.com/creachadair/msync v0.10.1 // indirect

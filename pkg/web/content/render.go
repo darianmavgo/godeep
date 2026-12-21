@@ -353,6 +353,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var sheetItems []sheetItem
 	var imgItems []imgItem
 	var wasmNodes []*dom.Node
+	var preconnectHrefs []string
 	replaced := out.Replaced
 
 	var walk func(*dom.Node)
@@ -368,12 +369,18 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent(), media: media})
 		case "link":
-			if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" {
+			rel := n.Get("rel")
+			href := strings.TrimSpace(n.Get("href"))
+			if href != "" && hasWord(rel, "stylesheet") {
 				media := strings.TrimSpace(n.Get("media"))
 				if isNonScreenMedia(media) {
 					break
 				}
-				sheetItems = append(sheetItems, sheetItem{href: n.Get("href"), media: media})
+				sheetItems = append(sheetItems, sheetItem{href: href, media: media})
+			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
+				if resolved, err := out.Resolve(href); err == nil {
+					preconnectHrefs = append(preconnectHrefs, resolved)
+				}
 			}
 		case "img":
 			if src := n.Get("src"); src != "" {
@@ -391,6 +398,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	walk(doc)
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if len(preconnectHrefs) > 0 {
+		f.Preconnect(ctx, preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
 	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout

@@ -95,9 +95,12 @@ type Fetcher struct {
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
 
-	cacheOnce sync.Once
-	respCache *lruCache
-	flight    flightGroup
+	cacheOnce   sync.Once
+	respCache   *lruCache
+	flight      flightGroup
+	dns         *dnsCache
+	preconnMu   sync.Mutex
+	preconnSeen map[string]time.Time
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -128,16 +131,27 @@ func New() *Fetcher {
 }
 
 func (f *Fetcher) buildClient() *http.Client {
+	if f.dns == nil {
+		f.dns = newDNSCache()
+	}
 	tr := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
-		MaxIdleConns:        128,
-		MaxIdleConnsPerHost: 16,
-		MaxConnsPerHost:     16,
-		IdleConnTimeout:     90 * time.Second,
-		ForceAttemptHTTP2:   true,
+		Proxy:                 http.ProxyFromEnvironment,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   16,
+		MaxConnsPerHost:       16,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		ReadBufferSize:        transportBufSize,
+		WriteBufferSize:       transportBufSize,
+		ForceAttemptHTTP2:     true,
+		DisableCompression:    true, // we handle gzip + br + zstd in wrapRoundTrip
 	}
 	if f.Dial != nil {
 		tr.DialContext = f.Dial
+	} else {
+		tr.DialContext = cachedDialContext(f.dns)
 	}
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
@@ -158,6 +172,11 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 		if r2.Header.Get("Accept-Language") == "" {
 			r2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		}
+		autoDecompress := false
+		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" && r2.Method != http.MethodHead {
+			r2.Header.Set("Accept-Encoding", defaultAcceptEnc)
+			autoDecompress = true
 		}
 
 		var initU *url.URL
@@ -242,9 +261,20 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 
 		resp, err := rt.RoundTrip(r2)
-		if err == nil && resp != nil && jar != nil && !meta.omitCredentials {
-			if cs := resp.Cookies(); len(cs) > 0 {
-				jar.SetCookies(r2.URL, cs)
+		if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
+			resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+		}
+		if err == nil && resp != nil {
+			if autoDecompress {
+				if derr := decompressResponse(resp); derr != nil {
+					_ = resp.Body.Close()
+					return nil, derr
+				}
+			}
+			if jar != nil && !meta.omitCredentials {
+				if cs := resp.Cookies(); len(cs) > 0 {
+					jar.SetCookies(r2.URL, cs)
+				}
 			}
 		}
 		return resp, err
