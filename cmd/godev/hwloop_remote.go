@@ -121,11 +121,15 @@ func hwloopRemote(r *Run, args []string) error {
 		c, cu, derr := dialRemoteGoOutside(dctx, addr)
 		dcancel()
 		if derr == nil {
-			// Verify the candidate boot actually ran by checking log.txt for bootID.
+			// Verify the candidate boot actually ran by checking log.prev.txt
+			// (logd rotates the previous boot's log.txt -> log.prev.txt on boot)
+			// and log.txt for bootID.
 			lctx, lcancel := context.WithTimeout(r.ctx, 10*time.Second)
-			logOut, _ := c.Exec(lctx, "cat /Volumes/GODEEPDATA/godeep/log.txt")
+			prevOut, _ := c.Exec(lctx, "cat /Volumes/GODEEPDATA/godeep/log.prev.txt")
+			curOut, _ := c.Exec(lctx, "cat /Volumes/GODEEPDATA/godeep/log.txt")
 			lcancel()
-			if strings.Contains(string(logOut), hwtestBanner(bootID)) {
+			banner := hwtestBanner(bootID)
+			if strings.Contains(string(prevOut), banner) || strings.Contains(string(curOut), banner) {
 				retCl, retCleanup = c, cu
 				break
 			}
@@ -143,9 +147,14 @@ func hwloopRemote(r *Run, args []string) error {
 	}
 	defer retCleanup()
 
+	prevLogBytes, _ := retCl.Exec(r.ctx, "cat /Volumes/GODEEPDATA/godeep/log.prev.txt")
 	logBytes, _ := retCl.Exec(r.ctx, "cat /Volumes/GODEEPDATA/godeep/log.txt")
 	consoleBytes, _ := retCl.Exec(r.ctx, "cat /Volumes/GODEEPDATA/godeep/console.txt")
-	status, result := gradeHWTest(wholeLog(string(logBytes), string(consoleBytes), bootID), bootID, strings.Split(tests, ","))
+	candLog := string(logBytes)
+	if strings.Contains(string(prevLogBytes), hwtestBanner(bootID)) {
+		candLog = string(prevLogBytes)
+	}
+	status, result := gradeHWTest(wholeLog(candLog, string(consoleBytes), bootID), bootID, strings.Split(tests, ","))
 	fmt.Printf("hwloop remote [%s] %s: %s — %s\n", bootID, device, status, result)
 	if status != "PASS" {
 		return fmt.Errorf("hwloop remote %s: %s: %s", device, status, result)
