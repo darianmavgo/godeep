@@ -188,6 +188,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				Fetcher:        f,
 				Store:          st,
 				WallClock:      true,
+				DarkMode:       true,
 			})
 			if p != nil {
 				status := res.StatusCode
@@ -256,6 +257,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 			Fetcher:        f,
 			Store:          st,
 			WallClock:      true,
+			DarkMode:       true,
 		})
 		if p != nil {
 			p.PrependNetwork(content.NetworkEntry{
@@ -1339,6 +1341,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			Fetcher:        f,
 			Store:          st,
 			WallClock:      true,
+			DarkMode:       true,
 		})
 		finalURL := sub.URL
 		rawSize := 0

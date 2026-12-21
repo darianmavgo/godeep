@@ -52,6 +52,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		Fetcher:        f,
 		Store:          st,
 		WallClock:      true,
+		DarkMode:       true,
 	})
 	if err != nil {
 		return nil, 0, err
