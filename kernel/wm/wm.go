@@ -278,6 +278,7 @@ type Manager struct {
 	overlayMenu   *menuList    // the open menu when it is a list of items (menulist.go)
 	overlayAnchor string       // the bar command whose place the menu hangs from; "": centered
 	barAsked      string       // the menu the bar last asked for
+	barReveal     bool         // top-edge pointer reveal of menu bar while focused window is true fullscreen
 	logo          *image.NRGBA // barLogo's cache
 	wallName      string
 	wallFit       string
@@ -1253,7 +1254,19 @@ func (m *Manager) movePointer(p image.Point) {
 		return
 	}
 	m.overlayHover(p)
-	if m.barDoc != nil && m.th.ShowBar {
+	if m.th.ShowBar && m.focus != nil && m.focus.visible() && m.focus.fullscreen == 2 {
+		edge := max(8, 4*m.th.Scale)
+		if !m.barReveal && p.Y <= edge && p.X < m.size.X {
+			m.barReveal = true
+			m.damage = m.damage.Union(image.Rect(0, 0, m.size.X, m.barHeight()))
+		} else if m.barReveal && m.overlayTitle == "" && p.Y > m.barHeight() {
+			m.barReveal = false
+			m.damage = m.damage.Union(image.Rect(0, 0, m.size.X, m.barHeight()))
+		}
+	} else if m.barReveal {
+		m.barReveal = false
+	}
+	if m.barDoc != nil && m.barVisible() {
 		m.gdlBarHover(p)
 	}
 	w := m.under(p)
@@ -1459,28 +1472,22 @@ func (m *Manager) flush() {
 		for _, p := range around(r, most) {
 			m.background(p)
 		}
-		hasTrueFS := false
 		for _, w := range m.wins {
 			if w.visible() && !w.floating {
-				if w.fullscreen == 2 {
-					hasTrueFS = true
-				}
 				m.drawWindow(w, r)
 			}
 		}
 		for _, w := range m.wins {
 			if w.visible() && w.floating {
-				if w.fullscreen == 2 {
-					hasTrueFS = true
-				}
 				m.drawWindow(w, r)
 			}
 		}
-		if n := m.notch(); hasTrueFS && !n.Empty() {
+		focusedTrueFS := m.focus != nil && m.focus.visible() && m.focus.fullscreen == 2
+		if n := m.notch(); focusedTrueFS && !m.barVisible() && !n.Empty() {
 			// Full screen starts under the notch; the rows beside it are black.
 			gpu.Fill(m.screen, image.Rect(0, 0, m.size.X, n.Max.Y).Intersect(r), color.RGBA{A: 0xff})
 		}
-		if m.th.ShowBar && !hasTrueFS {
+		if m.barVisible() {
 			m.drawBar(r)
 		}
 		if m.overlayTitle != "" {

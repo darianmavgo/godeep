@@ -640,8 +640,22 @@ func (m *Manager) gdlBarClick(p image.Point) {
 }
 
 // barHit reports whether p is in the bar.
+// barVisible reports whether the top menu bar is currently shown and interactive.
+// When the focused window is in true fullscreen (mode 2), the bar hides until
+// revealed by touching the top edge of the screen or opening an overlay menu.
+// Switching focus to a non-fullscreen window immediately shows the bar again.
+func (m *Manager) barVisible() bool {
+	if !m.th.ShowBar {
+		return false
+	}
+	if m.focus != nil && m.focus.visible() && m.focus.fullscreen == 2 {
+		return m.barReveal || m.overlayTitle != ""
+	}
+	return true
+}
+
 func (m *Manager) barHit(p image.Point) bool {
-	return m.th.ShowBar && p.Y < m.barHeight() && p.X < m.size.X
+	return m.barVisible() && p.Y < m.barHeight() && p.X < m.size.X
 }
 
 // barCommandAt is the click command under p, and its box.

@@ -21,3 +21,29 @@ func TestChromeFontSize(t *testing.T) {
 		t.Fatalf("ChromeFontSize should clamp above 150%% text: 200%%=%v vs 150%%=%v", ChromeFontSize(2, 200), ChromeFontSize(2, 150))
 	}
 }
+
+func TestFullscreenBarRevealAndSwitch(t *testing.T) {
+	m := &Manager{th: &Theme{ShowBar: true, TopBarH: 40, Scale: 2}}
+	m.size.X, m.size.Y = 1280, 720
+	fs := &Window{m: m, ws: 1, fullscreen: 2}
+	doc := &Window{m: m, ws: 1, fullscreen: 0}
+	m.ws = 1
+	m.wins = []*Window{fs, doc}
+
+	// Focused true-fullscreen hides bar initially.
+	m.focus = fs
+	if m.barVisible() {
+		t.Fatal("bar should hide while focused window is true fullscreen")
+	}
+	// Moving pointer to top edge reveals bar.
+	m.barReveal = true
+	if !m.barVisible() {
+		t.Fatal("bar should be visible when barReveal is true")
+	}
+	// Switching focus to non-fullscreen Doc shows bar even without barReveal.
+	m.barReveal = false
+	m.focus = doc
+	if !m.barVisible() {
+		t.Fatal("bar should show immediately when switching focus from fullscreen GoFar to Doc")
+	}
+}
