@@ -5,7 +5,7 @@ package applem1
 import (
 	"runtime"
 	"runtime/godeep"
-	_ "unsafe"
+	"unsafe"
 
 	"godeep/kernel/pgtable"
 )
@@ -63,6 +63,14 @@ const granule = pgtable.Granule16K
 
 const tableArena = 0xc000 // above the boot tables (early.go)
 
+// l3TableArena holds translation tables in .noptrbss when godeep.l3pages
+// expands the 4 GB Go heap into 16 KB L3 page descriptors (128 L3 tables =
+// 2 MiB, plus L1/L2 and boundary L3 tables; 256 tables = 4 MiB + 16 KB
+// alignment slack).
+const l3ArenaTables = 256
+
+var l3TableArena [(l3ArenaTables + 1) * (16 << 10)]byte
+
 //go:linkname hwinit0 runtime/godeep.Hwinit0
 func hwinit0() {
 	fp_enable()
@@ -74,8 +82,20 @@ func hwinit0() {
 	textStart, textEnd := runtime.TextRegion()
 	textEnd = (textEnd + granule.Size() - 1) &^ (granule.Size() - 1)
 
-	pt = pgtable.Builder{Mem: &pm, Granule: granule, ArenaNext: ramStart + tableArena, ArenaEnd: textStart &^ (granule.Size() - 1), Limit: 1 << 41}
+	l3Pages := hasEarlyArg(earlyBootargs, "godeep.l3pages")
+	arenaNext := ramStart + tableArena
+	arenaEnd := textStart &^ (granule.Size() - 1)
+	if l3Pages {
+		base := uint64(uintptr(unsafe.Pointer(&l3TableArena[0])))
+		arenaNext = (base + granule.Size() - 1) &^ (granule.Size() - 1)
+		arenaEnd = (base + uint64(len(l3TableArena))) &^ (granule.Size() - 1)
+	}
+
+	pt = pgtable.Builder{Mem: &pm, Granule: granule, ArenaNext: arenaNext, ArenaEnd: arenaEnd, Limit: 1 << 41}
 	blog("tables: ")
+	if l3Pages {
+		blog("l3pages ")
+	}
 	check("nil guard", pt.Add(0, pgtable.NilGuard, pgtable.Unmapped)) // page 0 must fault (pgtable.NilGuard)
 	// firmware, m1n1, U-Boot. m1n1's spin table and the GPU's UAT regions
 	// are write-back, as m1n1 and Linux map them: a Normal-NC load of the
@@ -83,7 +103,11 @@ func hwinit0() {
 	// UAT handoff is the 12-01 GPU reset.
 	mapBelowRAM(ramStart)
 	check("text", pt.Add(ramStart, textEnd, pgtable.NormalExec))
-	check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
+	if l3Pages {
+		check("RAM", pt.AddPages(textEnd, ramEnd, pgtable.Normal))
+	} else {
+		check("RAM", pt.Add(textEnd, ramEnd, pgtable.Normal))
+	}
 	// Non-cacheable: the USB controllers' DMA isn't cache-coherent (the
 	// tree marks only PCIe dma-coherent), so the CPU must not cache what
 	// they read and write.

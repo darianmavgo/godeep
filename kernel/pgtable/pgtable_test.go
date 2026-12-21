@@ -199,3 +199,153 @@ func TestGranule16K(t *testing.T) {
 		t.Errorf("TCR %#x", v)
 	}
 }
+
+// TestGranule16KL3Pages verifies 16 KB L3 page descriptor generation for an
+// M1 Pro 4 GB Go heap (godeep.l3pages): exact table count, L3 page descriptor
+// bits (0x3, AF, ISH, Normal AttrIndx, PXN|UXN), contiguous PA coverage with
+// zero overlap, and L2 blocks preserved for non-page regions.
+func TestGranule16KL3Pages(t *testing.T) {
+	const (
+		pageSize  = 16 << 10
+		blockSize = 32 << 20
+		dramBase  = 0x100_0000_0000
+		ramStart  = 0x101_0000_0000
+		textEnd   = ramStart + 0x300_4000 // 48 MiB + 16 KB (straddles 2nd 32 MB L2 block)
+		ramEnd    = 0x102_0000_0000       // 4 GB total RAM
+		dmaEnd    = 0x102_2000_0000       // 512 MB DMA
+		execEnd   = 0x102_3000_0000       // 256 MB EXEC
+		dramEnd   = 0x104_0000_0000
+		arenaLo   = ramStart + 0x400_0000
+		arenaHi   = arenaLo + 256*pageSize // 4 MiB arena (matches board/applem1 l3TableArena)
+	)
+	m := words{}
+	b := Builder{Mem: m, Granule: Granule16K, ArenaNext: arenaLo, ArenaEnd: arenaHi, Limit: 1 << 41}
+
+	if err := b.Add(0, NilGuard, Unmapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(dramBase, ramStart, NormalNC); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(ramStart, textEnd, NormalExec); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AddPages(textEnd, ramEnd, Normal); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(ramEnd, dmaEnd, NormalNC); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(dmaEnd, execEnd, NormalExec); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Add(execEnd, dramEnd, NormalNC); err != nil {
+		t.Fatal(err)
+	}
+
+	root, err := b.Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+
+	// Exact table count:
+	//   1 L1 root + 32 L2 tables (2 TB / 64 GB)
+	// + 1 L3 table for NilGuard
+	// + 1 L3 table for the L2 block straddling textEnd (32..64 MB of RAM)
+	// + 126 L3 tables for the remaining 126 full 32 MB blocks of [textEnd, ramEnd)
+	// = 161 tables total.
+	const wantTables = 1 + 32 + 1 + 1 + 126
+	gotTables := (b.ArenaNext - arenaLo) / pageSize
+	if gotTables != wantTables {
+		t.Fatalf("table count = %d, want %d", gotTables, wantTables)
+	}
+
+	// Verify every 16 KB L3 page descriptor in a full 32 MB RAM block (2048 pages):
+	// contiguous PA coverage, zero overlap, exact descriptor bits.
+	const wantNormalL3Bits = descTable | af | shInner | mairNormal<<attrIdxShift | pxn | uxn
+	const sampleBlock = ramStart + 2*blockSize // 0x101_0400_0000, fully inside [textEnd, ramEnd)
+	seenPA := make(map[uint64]bool, blockSize/pageSize)
+	for off := uint64(0); off < blockSize; off += pageSize {
+		va := sampleBlock + off
+		pa, a, lvl, ok := Granule16K.Walk(m, root, va)
+		if !ok || pa != va || a != Normal || lvl != 3 {
+			t.Fatalf("Walk(%#x) = (%#x, %v, lvl=%d, ok=%v), want (%#x, Normal, lvl=3, true)", va, pa, a, lvl, ok, va)
+		}
+		if seenPA[pa] {
+			t.Fatalf("duplicate PA %#x", pa)
+		}
+		seenPA[pa] = true
+
+		d, n := Granule16K.Descriptors(m, root, va)
+		if n != 3 {
+			t.Fatalf("Descriptors(%#x): n=%d, want 3 (L1/L2/L3)", va, n)
+		}
+		l3 := d[2]
+		if l3&0b11 != descTable {
+			t.Fatalf("L3(%#x) type bits = %#x, want %#x (page)", va, l3&0b11, descTable)
+		}
+		if gotBits := l3 &^ OutputMask; gotBits != wantNormalL3Bits {
+			t.Fatalf("L3(%#x) attr bits = %#x, want %#x", va, gotBits, wantNormalL3Bits)
+		}
+		if gotPA := l3 & OutputMask; gotPA != va {
+			t.Fatalf("L3(%#x) output PA = %#x, want %#x", va, gotPA, va)
+		}
+	}
+
+	// Verify every 32 MB block across the entire [textEnd, ramEnd) range is L3.
+	for va := uint64(textEnd); va < ramEnd; va += blockSize {
+		pa, a, lvl, ok := Granule16K.Walk(m, root, va)
+		if !ok || pa != va || a != Normal || lvl != 3 {
+			t.Fatalf("Walk(%#x) = (%#x, %v, lvl=%d, ok=%v), want Normal L3", va, pa, a, lvl, ok)
+		}
+	}
+	// Last page of RAM.
+	if pa, a, lvl, ok := Granule16K.Walk(m, root, ramEnd-pageSize); !ok || pa != ramEnd-pageSize || a != Normal || lvl != 3 {
+		t.Fatalf("last RAM page: (%#x, %v, lvl=%d, ok=%v)", pa, a, lvl, ok)
+	}
+
+	// Non-AddPages regions stay L2 32 MB blocks: first 32 MB of text, DMA, EXEC, MMIO.
+	for _, tc := range []struct {
+		name string
+		va   uint64
+		attr Attr
+	}{
+		{"text", ramStart, NormalExec},
+		{"DMA", ramEnd + 0x1000, NormalNC},
+		{"EXEC", dmaEnd + 0x1000, NormalExec},
+		{"MMIO", 0x2_3b10_0000, Device},
+	} {
+		pa, a, lvl, ok := Granule16K.Walk(m, root, tc.va)
+		if !ok || pa != tc.va || a != tc.attr || lvl != 2 {
+			t.Errorf("%s (%#x): got (%#x, %v, lvl=%d, ok=%v), want (%#x, %v, lvl=2, true)",
+				tc.name, tc.va, pa, a, lvl, ok, tc.va, tc.attr)
+		}
+	}
+	// Boundary just below textEnd is NormalExec L3 (same split L2 block as textEnd).
+	if pa, a, lvl, ok := Granule16K.Walk(m, root, textEnd-pageSize); !ok || pa != textEnd-pageSize || a != NormalExec || lvl != 3 {
+		t.Errorf("below textEnd: (%#x, %v, lvl=%d, ok=%v), want NormalExec L3", pa, a, lvl, ok)
+	}
+}
+
+func TestAddPages4KAndUnmapped(t *testing.T) {
+	m := words{}
+	b := Builder{Mem: m, Granule: Granule4K, ArenaNext: 0x1000, ArenaEnd: 0x40_0000, Limit: 1 << 32}
+	if err := b.AddPages(0, 2<<20, Unmapped); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.AddPages(2<<20, 4<<20, Normal); err != nil {
+		t.Fatal(err)
+	}
+	root, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unmapped 2 MB region stays invalid at L2 (no L3 table wasted).
+	if _, _, lvl, ok := Walk(m, root, 0x1000); ok || lvl != 2 {
+		t.Errorf("unmapped: lvl=%d ok=%v, want lvl=2 ok=false", lvl, ok)
+	}
+	// Normal 2 MB region is split into 4 KB L3 pages.
+	if pa, a, lvl, ok := Walk(m, root, (2<<20)+0x3000); !ok || pa != (2<<20)+0x3000 || a != Normal || lvl != 3 {
+		t.Errorf("4K L3 page: (%#x, %v, lvl=%d, ok=%v)", pa, a, lvl, ok)
+	}
+}

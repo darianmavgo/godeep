@@ -157,7 +157,10 @@ type Builder struct {
 	Limit uint64
 	// Regions, sorted by Start, non-overlapping.
 	Regions [MaxRegions]Region
-	N       int
+	// pagesOnly[i] forces level-3 page descriptors (no L1/L2 block descriptors)
+	// for Regions[i]. Set via AddPages.
+	pagesOnly [MaxRegions]bool
+	N         int
 	// SplitMemoryGB: memory (anything but Device and Unmapped) is never
 	// mapped with a 1 GB level-1 block, only 2 MB blocks and pages. GoBoot
 	// falls back to it when the MMU refuses one of its level-1 blocks.
@@ -180,6 +183,16 @@ const (
 
 // Add appends a region.
 func (b *Builder) Add(start, end uint64, a Attr) error {
+	return b.add(start, end, a, false)
+}
+
+// AddPages appends a region that must be mapped with level-3 page descriptors
+// rather than level-1 or level-2 block descriptors.
+func (b *Builder) AddPages(start, end uint64, a Attr) error {
+	return b.add(start, end, a, true)
+}
+
+func (b *Builder) add(start, end uint64, a Attr, pages bool) error {
 	if b.N == MaxRegions {
 		return ErrTooMany
 	}
@@ -190,13 +203,15 @@ func (b *Builder) Add(start, end uint64, a Attr) error {
 		return ErrOrder
 	}
 	b.Regions[b.N] = Region{start, end, a}
+	b.pagesOnly[b.N] = pages
 	b.N++
 	return nil
 }
 
 // attrRange reports the attribute of [addr, end) if uniform; split=true if
-// the range crosses a region boundary.
-func (b *Builder) attrRange(addr, end uint64) (a Attr, split bool) {
+// the range crosses a region boundary; pages=true if the enclosing region
+// requires level-3 page descriptors.
+func (b *Builder) attrRange(addr, end uint64) (a Attr, split, pages bool) {
 	a = Device
 	for i := 0; i < b.N; i++ {
 		r := b.Regions[i]
@@ -204,11 +219,11 @@ func (b *Builder) attrRange(addr, end uint64) (a Attr, split bool) {
 			continue // disjoint
 		}
 		if addr >= r.Start && end <= r.End {
-			return r.Attr, false
+			return r.Attr, false, b.pagesOnly[i]
 		}
-		return 0, true
+		return 0, true, false
 	}
-	return a, false
+	return a, false, false
 }
 
 func (b *Builder) alloc() (uint64, error) {
@@ -257,8 +272,11 @@ func (b *Builder) fill(t, base uint64, lvl int) error {
 	for i := uint64(0); i < b.Granule.entries(); i++ {
 		addr := base + i<<shift
 		end := addr + 1<<shift
-		a, split := b.attrRange(addr, end)
+		a, split, pages := b.attrRange(addr, end)
 		if b.SplitMemoryGB && lvl == 1 && a != Device && a != Unmapped {
+			split = true
+		}
+		if pages && lvl < 3 && a != Unmapped {
 			split = true
 		}
 		if split && lvl == 3 {
@@ -324,19 +342,26 @@ func (g Granule) Walk(m Memory, root, va uint64) (pa uint64, a Attr, level int, 
 }
 
 // Descriptors reads the descriptors the walk for va through 4 KB tables
-// passes, from
-// level 0 to its leaf or the first invalid one, for diagnostics. n is how
-// many it read.
+// passes, from level 0 to its leaf or the first invalid one, for diagnostics.
+// n is how many it read.
 func Descriptors(m Memory, root, va uint64) (d [4]uint64, n int) {
+	return Granule4K.Descriptors(m, root, va)
+}
+
+// Descriptors reads the descriptors the walk for va through g's tables
+// passes, from g's root level to its leaf or the first invalid one, for
+// diagnostics. n is how many it read.
+func (g Granule) Descriptors(m Memory, root, va uint64) (d [4]uint64, n int) {
 	t := root
-	for lvl := 0; lvl <= 3; lvl++ {
-		shift := uint(39 - 9*lvl)
-		d[lvl] = m.Read64(t + 8*((va>>shift)&511))
-		n = lvl + 1
-		if d[lvl]&descValid == 0 || lvl == 3 || d[lvl]&0b11 == descBlock {
+	for lvl := g.root(); lvl <= 3; lvl++ {
+		shift := g.shift(lvl)
+		desc := m.Read64(t + 8*((va>>shift)&(g.entries()-1)))
+		d[n] = desc
+		n++
+		if desc&descValid == 0 || lvl == 3 || desc&0b11 == descBlock {
 			return d, n
 		}
-		t = d[lvl] & OutputMask
+		t = desc & OutputMask
 	}
 	return d, n
 }
