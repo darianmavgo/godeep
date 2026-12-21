@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-278 capabilities of 120 drivers and subsystems: 148 confirmed native, 10 seen on Parallels.
+278 capabilities of 120 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -71,7 +71,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
-| YouTube hardware video playback (youtube/yt + GoFar hook) | 2026-12-20 21:34 |  |  | Added DASH fMP4 reader + fast-start MP4 muxer (pkg/mp4/{fragment,mux}.go), pure-Go YouTube InnerTube resolver/search/unthrottled chunk downloader (pkg/youtube), sh youtube/yt builtin handing muxed H.264+AAC MP4 straight to hardware AVD player + filmui.go + speakers, and GoFar OnYouTube click hook; live YouTube test (jNQXAC9IVRw + aqz-KE-bpKQ 1080p60), nofakes, go vet, and applem1 image build pass; pushing to Mac for native boot playback |
+| YouTube hardware video playback (youtube/yt + GoFar hook) | 2026-12-20 21:34 |  | 2026-12-20 21:38 | Confirmed natively on M1 Pro (192.168.4.39, 31321356): youtube jNQXAC9IVRw resolved via InnerTube ANDROID, downloaded H.264+AAC streams over Wi-Fi, muxed fast-start MP4 into ram:/youtube-jNQXAC9IVRw.mp4, and played live on hardware AVD + 6-speaker audio at 65% volume; configured youtube_boot startup_services row for automatic 60fps YouTube playback on boot |
 | YouTube player controls | 2026-12-17 09:21 |  |  | Bar to drag, volume, full screen, YouTube's keys, stays at the end to play again. Looks and clicks checked on the host; not seen on the Mac: TestRecord stopped before it played its film (2026-12-17 09:31). |
 | audio shots | 2026-12-17 10:28 | n/a | 2026-12-17 10:30 | TestSound on the Mac: left 54 dB and right 56 dB over the room, six tones from 250 Hz to 8 kHz at 26 to 71 dB, a voice and music; 8 shots in audio_shots, their spectrograms looked at. A person hasn't listened to them; audioshot play not tried |
 | camera: record video and sound | 2026-12-17 09:21 |  | 2026-12-17 09:31 | TestRecord passes (12-17 10:30): 5 s, 150 pictures, tone 47 dB over the room, played back with none left out, seek. 41.7 Mbit/s at QP 33 (128 at QP 24), mostly the sensor's noise; QP 36 not run on the Mac yet |
