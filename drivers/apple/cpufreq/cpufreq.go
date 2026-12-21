@@ -387,6 +387,28 @@ func (f *CPUFreq) current() string {
 	return strings.Join(out, ", ")
 }
 
+// CoreID returns the calling core's slot index, or -1 if unknown.
+func (f *CPUFreq) CoreID() int {
+	if f.c.Core == nil {
+		return -1
+	}
+	return f.c.Core()
+}
+
+// EfficientCores returns how many low-numbered cores are efficiency cores.
+func (f *CPUFreq) EfficientCores() int { return f.c.Efficient }
+
+// MemoryState returns the PMP's current memory/fabric state word, or 0 if unavailable.
+func (f *CPUFreq) MemoryState() uint64 {
+	if f.mem == nil {
+		return 0
+	}
+	return f.mem.MemoryState()
+}
+
+// ClusterSummary returns a one-line summary of each cluster's live clock.
+func (f *CPUFreq) ClusterSummary() string { return f.current() }
+
 // Devices is for lsdev.
 func (f *CPUFreq) Devices() []string {
 	s := f.state.Load()

@@ -86,6 +86,7 @@ func selftestCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		{"TestSound", "mac", testSound},
 		{"TestHeadphones", "mac", deviceTest("apple,j316-macaudio")},
 		{"TestCPUFreq", "mac", deviceTest("godeep,cpufreq")},
+		{"TestMemBW", "any", testMemBW},
 		{"TestPMP", "mac", deviceTest("apple,t6000-pmp-v2")},
 		{"TestProRes", "mac", deviceTest("apple,t6000-prores")},
 		{"TestAVD", "mac", deviceTest("apple,t6000-avd")},

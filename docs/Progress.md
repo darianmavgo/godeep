@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-275 capabilities of 120 drivers and subsystems: 146 confirmed native, 10 seen on Parallels.
+276 capabilities of 120 drivers and subsystems: 146 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -232,6 +232,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | memory speed as under Linux | 2026-12-16 16:21 | n/a |  | Not yet. With 45 drivers left out (godeep.only, boot 22) the fast cores still read 18 GB/s and copy 5 (Linux 46 to 49 and 32 to 36), so no driver causes it: the core kernel or the boot loader does. The efficient cores match Linux. Ruled out: SSBS, DIT, TSO, HID registers, cluster throttles, page size. |
+| per-cluster memory bandwidth benchmark (TestMemBW) | 2026-12-20 20:40 |  |  | Audited M1 Pro P-core ~18 GB/s vs Linux ~46 GB/s (narrowed to Firestorm L2 prefetcher: EL1 vs EL2 VHE, 32 MB L2 blocks vs 16 KB L3 pages, or P-core HID5 bits 44/45); added read-only CPUFreq accessors and fast <1s selftest TestMemBW measuring E-cluster vs P-cluster read/copy/clear and aggregate GB/s; 3x host tests, nofakes, go vet, and applem1 build pass; pending native hwloop run |
 | power modes: low, auto, high | 2026-12-17 04:59 | n/a | 2026-12-17 05:22 | TestSettings: the same sums take 124 ms in low power and 79 ms in fast. |
 | processor and memory speed on demand | 2026-12-16 16:17 | n/a | 2026-12-16 16:17 | Boot 13, TestCPUFreq: the fast cores go from 1.98 to 3.04 GHz (a chain of additions confirms it), 25 ms after work begins and back 0.5 s after it ends; slow from 95 C or without temperatures. The PMP raises the memory on request: a copy goes from 2.2 to 4.9 GB/s, still far from Linux's 28. No turbo steps. |
 
