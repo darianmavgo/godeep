@@ -20,13 +20,14 @@ import (
 )
 
 const (
-	playerEndpoint = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
-	searchEndpoint = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+	playerEndpoint  = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false"
+	searchEndpoint  = "https://www.youtube.com/youtubei/v1/search?prettyPrint=false"
+	visitorEndpoint = "https://www.youtube.com/youtubei/v1/visitor_id?prettyPrint=false"
 
-	// SampleMP4URL is a public-domain/CC-BY H.264+AAC MP4 (Big Buck Bunny)
-	// used when the user explicitly asks for `youtube --sample`.
-	SampleMP4URL   = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-	SampleMP4Title = "Big Buck Bunny (Blender Foundation CC-BY)"
+	// SampleMP4URL is a public-domain CC0 H.264+AAC MP4 used when the user
+	// explicitly asks for `youtube --sample`.
+	SampleMP4URL   = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+	SampleMP4Title = "Blooming Flower (MDN CC0 H.264+AAC)"
 
 	// downloadChunkSize is the byte range per request when fetching DASH
 	// streams from googlevideo.com so YouTube does not throttle the transfer.
@@ -181,39 +182,30 @@ func isVideoID(s string) bool {
 }
 
 type innertubeClient struct {
-	Name       string
-	ID         string
-	Version    string
-	UserAgent  string
-	ClientBody map[string]any
+	Name             string
+	ID               string
+	Version          string
+	UserAgent        string
+	NeedsVisitorData bool
+	ClientBody       map[string]any
 }
 
+// playerClients lists InnerTube clients in preference order.
+// IOS_PRODUCER and VISIONOS are tried first because they return direct H.264
+// (avc1) and AAC (mp4a) adaptive streams without enforcing the ~12-14 MiB GVS
+// PO-token HTTP 403 cutoff that ANDROID and IOS hit on long HD videos.
 var playerClients = []innertubeClient{
 	{
-		Name:      "ANDROID",
-		ID:        "3",
-		Version:   "20.10.38",
-		UserAgent: "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+		Name:      "IOS_PRODUCER",
+		ID:        "92",
+		Version:   "0.147.945",
+		UserAgent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
 		ClientBody: map[string]any{
-			"clientName":        "ANDROID",
-			"clientVersion":     "20.10.38",
-			"androidSdkVersion": 34,
-			"osName":            "Android",
-			"osVersion":         "14",
-			"hl":                "en",
-			"gl":                "US",
-		},
-	},
-	{
-		Name:      "IOS",
-		ID:        "5",
-		Version:   "20.10.4",
-		UserAgent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-		ClientBody: map[string]any{
-			"clientName":    "IOS",
-			"clientVersion": "20.10.4",
+			"clientName":    "IOS_PRODUCER",
+			"clientVersion": "0.147.945",
 			"deviceMake":    "Apple",
 			"deviceModel":   "iPhone16,2",
+			"userAgent":     "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
 			"osName":        "iPhone",
 			"osVersion":     "18.3.2.22D82",
 			"hl":            "en",
@@ -221,20 +213,54 @@ var playerClients = []innertubeClient{
 		},
 	},
 	{
-		Name:      "ANDROID_VR",
-		ID:        "28",
-		Version:   "1.60.19",
-		UserAgent: "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+		Name:             "VISIONOS",
+		ID:               "101",
+		Version:          "1.02",
+		UserAgent:        "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+		NeedsVisitorData: true,
 		ClientBody: map[string]any{
-			"clientName":        "ANDROID_VR",
-			"clientVersion":     "1.60.19",
-			"deviceMake":        "Oculus",
-			"deviceModel":       "Quest 3",
-			"androidSdkVersion": 32,
+			"clientName":    "VISIONOS",
+			"clientVersion": "1.02",
+			"deviceMake":    "Apple",
+			"deviceModel":   "RealityDevice17,1",
+			"userAgent":     "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+			"osName":        "visionOS",
+			"osVersion":     "26.5.23O471",
+			"hl":            "en",
+			"gl":            "US",
+		},
+	},
+	{
+		Name:      "ANDROID",
+		ID:        "3",
+		Version:   "21.26.364",
+		UserAgent: "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
+		ClientBody: map[string]any{
+			"clientName":        "ANDROID",
+			"clientVersion":     "21.26.364",
+			"androidSdkVersion": 30,
+			"userAgent":         "com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
 			"osName":            "Android",
-			"osVersion":         "12L",
+			"osVersion":         "11",
 			"hl":                "en",
 			"gl":                "US",
+		},
+	},
+	{
+		Name:      "IOS",
+		ID:        "5",
+		Version:   "21.26.4",
+		UserAgent: "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+		ClientBody: map[string]any{
+			"clientName":    "IOS",
+			"clientVersion": "21.26.4",
+			"deviceMake":    "Apple",
+			"deviceModel":   "iPhone16,2",
+			"userAgent":     "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+			"osName":        "iPhone",
+			"osVersion":     "18.3.2.22D82",
+			"hl":            "en",
+			"gl":            "US",
 		},
 	},
 }
@@ -310,13 +336,70 @@ func (c *Client) Resolve(ctx context.Context, videoID string, maxHeight int) (*V
 	return nil, lastErr
 }
 
+func (c *Client) fetchVisitorData(ctx context.Context, ic innertubeClient) string {
+	payload := map[string]any{
+		"context": map[string]any{
+			"client": map[string]any{
+				"clientName":    ic.Name,
+				"clientVersion": ic.Version,
+				"hl":            "en",
+				"gl":            "US",
+			},
+		},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, visitorEndpoint, bytes.NewReader(body))
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", ic.UserAgent)
+	req.Header.Set("X-YouTube-Client-Name", ic.ID)
+	req.Header.Set("X-YouTube-Client-Version", ic.Version)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	if err != nil {
+		return ""
+	}
+	var out struct {
+		ResponseContext struct {
+			VisitorData string `json:"visitorData"`
+		} `json:"responseContext"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return ""
+	}
+	return out.ResponseContext.VisitorData
+}
+
 func (c *Client) resolveWithClient(ctx context.Context, videoID string, maxHeight int, ic innertubeClient) (*Video, error) {
+	clientBody := make(map[string]any, len(ic.ClientBody)+1)
+	for k, v := range ic.ClientBody {
+		clientBody[k] = v
+	}
+	var visitorData string
+	if ic.NeedsVisitorData {
+		visitorData = c.fetchVisitorData(ctx, ic)
+		if visitorData != "" {
+			clientBody["visitorData"] = visitorData
+		}
+	}
 	payload := map[string]any{
 		"videoId":        videoID,
 		"contentCheckOk": true,
 		"racyCheckOk":    true,
 		"context": map[string]any{
-			"client": ic.ClientBody,
+			"client": clientBody,
 		},
 	}
 	body, err := json.Marshal(payload)
@@ -331,6 +414,9 @@ func (c *Client) resolveWithClient(ctx context.Context, videoID string, maxHeigh
 	req.Header.Set("User-Agent", ic.UserAgent)
 	req.Header.Set("X-YouTube-Client-Name", ic.ID)
 	req.Header.Set("X-YouTube-Client-Version", ic.Version)
+	if visitorData != "" {
+		req.Header.Set("X-Goog-Visitor-Id", visitorData)
+	}
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
@@ -606,6 +692,7 @@ func (c *Client) DownloadStream(ctx context.Context, s *Stream, userAgent string
 		if userAgent != "" {
 			req.Header.Set("User-Agent", userAgent)
 		}
+		req.Header.Set("Accept-Encoding", "identity")
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
 			return written, err
@@ -635,6 +722,7 @@ func (c *Client) downloadWhole(ctx context.Context, rawURL, userAgent string, ds
 	if userAgent != "" {
 		req.Header.Set("User-Agent", userAgent)
 	}
+	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return 0, err

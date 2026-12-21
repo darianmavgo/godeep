@@ -139,3 +139,70 @@ func TestLiveResolveAndMux(t *testing.T) {
 	}
 	t.Logf("Search returned %d results; top=%s (%s)", len(results), results[0].ID, results[0].Title)
 }
+
+func TestLiveLongStreamPast12MiBAndSample(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping live YouTube long-stream test in -short mode")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+
+	client := NewClient(&http.Client{Timeout: 30 * time.Second})
+
+	// 1. Resolve Big Buck Bunny 60fps (aqz-KE-bpKQ) at 720p (~152.6 MiB) and
+	// download >24 MiB (12+ consecutive 2 MiB chunks) past the old 12 MiB 403 cutoff.
+	v, err := client.Resolve(ctx, "aqz-KE-bpKQ", 720)
+	if err != nil {
+		t.Fatalf("Resolve(aqz-KE-bpKQ, 720): %v", err)
+	}
+	pv := v.PrimaryVideo()
+	t.Logf("Resolved %s (%s): client=%s %dx%d@%dfps len=%d",
+		v.ID, v.Title, v.ClientName, pv.Width, pv.Height, pv.FPS, pv.ContentLength)
+	if pv.ContentLength < 24<<20 {
+		t.Fatalf("expected >=24 MiB stream for aqz-KE-bpKQ 720p, got %d", pv.ContentLength)
+	}
+
+	const wantBytes = int64(24 << 20)
+	dlCtx, dlCancel := context.WithCancel(ctx)
+	defer dlCancel()
+	n, err := client.DownloadStream(dlCtx, pv, v.UserAgent, io.Discard, func(done, _ int64) {
+		if done >= wantBytes {
+			dlCancel()
+		}
+	})
+	if err != nil && dlCtx.Err() == nil {
+		t.Fatalf("DownloadStream failed at %d bytes: %v", n, err)
+	}
+	if n < wantBytes {
+		t.Fatalf("downloaded %d bytes, want >= %d", n, wantBytes)
+	}
+	t.Logf("Streamed %.1f MiB continuously from %s via %s (past 12 MiB cutoff)", float64(n)/(1<<20), v.ID, v.ClientName)
+
+	// 2. Verify SampleMP4URL downloads cleanly and parses as H.264 + AAC MP4.
+	var sampleBuf bytes.Buffer
+	sn, err := client.DownloadStream(ctx, &Stream{URL: SampleMP4URL}, "godeep/youtube", &sampleBuf, nil)
+	if err != nil {
+		t.Fatalf("DownloadStream(SampleMP4URL): %v", err)
+	}
+	mf, err := mp4.Open(bytes.NewReader(sampleBuf.Bytes()), int64(sampleBuf.Len()))
+	if err != nil {
+		t.Fatalf("mp4.Open(sample): %v", err)
+	}
+	var hasVid, hasAud bool
+	for _, tr := range mf.Tracks {
+		if tr.Kind == "vide" && tr.Codec == "avc1" && len(tr.Samples) > 0 {
+			if sets, lengths, err := tr.AnnexB(); err == nil && len(sets) > 0 && lengths > 0 {
+				hasVid = true
+			}
+		}
+		if tr.Kind == "soun" && tr.Codec == "mp4a" && len(tr.Samples) > 0 {
+			if _, err := aac.NewDecoder(tr.Config); err == nil {
+				hasAud = true
+			}
+		}
+	}
+	if !hasVid || !hasAud {
+		t.Fatalf("SampleMP4URL missing valid H.264/AAC tracks: hasVid=%v hasAud=%v", hasVid, hasAud)
+	}
+	t.Logf("Verified SampleMP4URL (%d bytes, dur=%v): valid H.264 + AAC", sn, mf.Duration)
+}
