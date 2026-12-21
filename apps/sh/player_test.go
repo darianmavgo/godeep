@@ -122,7 +122,8 @@ func TestWaitIdle(t *testing.T) {
 func TestMediaKind(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.wav": "audio", "b.MP3": "audio", "c.gif": "gif", "d.PNG": "image",
-		"e.mp4": "video", "f.txt": "",
+		"e.mp4": "video", "f.txt": "", "g.webm": "video", "h.MKV": "video",
+		"i.mov": "video", "j.m4a": "audio",
 	} {
 		if got := mediaKind(name); got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)

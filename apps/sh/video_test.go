@@ -92,3 +92,43 @@ func TestVideoWindowSize(t *testing.T) {
 		t.Fatalf("4K @2x = %v, want (2720,1530)", got4k)
 	}
 }
+
+func TestVideoOpenMediaIndex(t *testing.T) {
+	// MP4 dispatches to mp4.Open.
+	m, err := openMediaIndex(bytes.NewReader(film), int64(len(film)), "clip.mp4")
+	if err != nil || len(m.Tracks) == 0 {
+		t.Fatalf("openMediaIndex(mp4) = %v, %v", m, err)
+	}
+
+	// Minimal valid WebM with a single VP9 SimpleBlock dispatches to webm.Open
+	// both by .webm extension and by EBML magic alone.
+	webmBytes := []byte{
+		// EBML header: DocType="webm"
+		0x1A, 0x45, 0xDF, 0xA3, 0x87,
+		0x42, 0x82, 0x84, 'w', 'e', 'b', 'm',
+		// Segment (unknown size)
+		0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		// Tracks: 1 VP9 track (640x360)
+		0x16, 0x54, 0xAE, 0x6B, 0x99,
+		0xAE, 0x97,
+		0xD7, 0x81, 0x01,
+		0x83, 0x81, 0x01,
+		0x86, 0x85, 'V', '_', 'V', 'P', '9',
+		0xE0, 0x88,
+		0xB0, 0x82, 0x02, 0x80, // 640
+		0xBA, 0x82, 0x01, 0x68, // 360
+		// Cluster at t=0 with one keyframe SimpleBlock
+		0x1F, 0x43, 0xB6, 0x75, 0x8B,
+		0xE7, 0x81, 0x00,
+		0xA3, 0x86, 0x81, 0x00, 0x00, 0x80, 0x82, 0x49,
+	}
+	for _, name := range []string{"clip.webm", "clip.mkv", "noext"} {
+		idx, err := openMediaIndex(bytes.NewReader(webmBytes), int64(len(webmBytes)), name)
+		if err != nil {
+			t.Fatalf("openMediaIndex(%s): %v", name, err)
+		}
+		if len(idx.Tracks) != 1 || idx.Tracks[0].Codec != "vp09" || idx.Tracks[0].Width != 640 || len(idx.Tracks[0].Samples) != 1 {
+			t.Fatalf("openMediaIndex(%s) tracks = %+v", name, idx.Tracks)
+		}
+	}
+}

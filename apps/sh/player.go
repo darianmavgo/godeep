@@ -21,7 +21,7 @@ import (
 
 func init() {
 	builtins["player"] = builtin{
-		"player [FILE...] | play | pause | next | prev | stop | back | forward | vol [N|+|-] | mute | quiet | output [NAME] | status: music (wav, mp3, m4a), video (mp4, mov) and the transport the function keys use",
+		"player [FILE...] | play | pause | next | prev | stop | back | forward | vol [N|+|-] | mute | quiet | output [NAME] | status: music (wav, mp3, m4a), video (mp4, mov, webm, mkv) and the transport the function keys use",
 		playerCmd,
 	}
 }
@@ -697,7 +697,7 @@ func openClip(ctx context.Context, env Env, file string, ode bool) (*mediaClip, 
 		return nil, fmt.Errorf("%s: the player plays sound and video; view shows pictures", file)
 	case "audio":
 	default:
-		return nil, fmt.Errorf("%s: not a wav, mp3, m4a, mp4 or mov", file)
+		return nil, fmt.Errorf("%s: not a wav, mp3, m4a, mp4, mov, webm or mkv", file)
 	}
 	if strings.EqualFold(path.Ext(file), ".m4a") {
 		r, index, err := openIndex(ctx, env, file)

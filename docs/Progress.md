@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-287 capabilities of 122 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
+288 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -872,6 +872,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | hardware media bridge (Camera/Mic/Speakers/VideoSink) | 2026-12-20 22:46 |  |  | Added capability interfaces (CameraSource, MicSource, AudioSink, VideoSink) matching drivers/apple/{isp,aop,macaudio} and pkg/web/playback plus supervised MediaBridge (NV12/YUV->NRGBA, 3-ch downmix, 48k<->8k resample, G.711 u-law, VP8 RTP depacketizer, AudioRing, Manager.BindMedia, zero bare go); 5x host tests, nofakes, go vet, and applem1 build pass; pending live native call test |
+
+## `pkg/webm`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| pure-Go WebM/MKV EBML demuxer for hardware AVD playback | 2026-12-21 07:39 |  |  | Added streaming pure-Go EBML/Matroska/WebM demuxer (pkg/webm) supporting VP9/H.264/HEVC/AAC, Xiph/fixed/EBML lacing, and unknown-size clusters, wired into apps/sh/video.go (openMediaIndex) so .webm and .mkv play natively via hardware AVD + speakers; 5x pkg/webm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native .webm/.mkv playback test |
 
 ## `pkg/yuv`
 

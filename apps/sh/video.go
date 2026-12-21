@@ -20,12 +20,13 @@ import (
 	"godeep/pkg/aac"
 	"godeep/pkg/mp4"
 	"godeep/pkg/prores"
+	"godeep/pkg/webm"
 	"godeep/pkg/yuv"
 )
 
-// Video in the player: MP4 and MOV files. H.264, H.265 and VP9 need a
-// hardware decoder (drivers/apple/avd); ProRes is decoded in Go and plays
-// everywhere. The sound sets the pace, or the clock when there is none.
+// Video in the player: MP4, MOV, WebM and MKV files. H.264, H.265 and VP9
+// need a hardware decoder (drivers/apple/avd); ProRes is decoded in Go and
+// plays everywhere. The sound sets the pace, or the clock when there is none.
 
 // pictureDecoder decodes one stream. Its pictures go to the show function
 // it was made with and carry the time they were decoded for.
@@ -146,12 +147,25 @@ func openIndex(ctx context.Context, env Env, name string) (readerAt, *mp4.File, 
 		}
 		r = &seekReader{ReadSeekCloser: s}
 	}
-	m, err := mp4.Open(r, st.Size())
+	m, err := openMediaIndex(r, st.Size(), name)
 	if err != nil {
 		f.Close()
 		return nil, nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return r, m, nil
+}
+
+// openMediaIndex dispatches to the WebM/Matroska EBML demuxer when the file
+// starts with the EBML magic (0x1A 0x45 0xDF 0xA3) or has a .webm/.mkv
+// extension, and to the MP4/MOV demuxer otherwise.
+func openMediaIndex(r io.ReaderAt, size int64, name string) (*mp4.File, error) {
+	var magic [4]byte
+	n, _ := r.ReadAt(magic[:], 0)
+	ext := strings.ToLower(path.Ext(name))
+	if webm.IsEBML(magic[:n]) || ext == ".webm" || ext == ".mkv" {
+		return webm.Open(r, size)
+	}
+	return mp4.Open(r, size)
 }
 
 // soundTrack is the file's first track of AAC, and why there is none.
