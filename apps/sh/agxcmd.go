@@ -20,7 +20,7 @@ import (
 )
 
 func init() {
-	builtins["agx"] = builtin{"agx [status | test [N] | demo [SECONDS] | diag | log]: the Apple AGX GPU on the Mac (agx test runs compute shaders; agx demo renders the 3D capability graph with live diagnostics; agx diag benchmarks DMA vs cached RAM and render phases)", agxCmd}
+	builtins["agx"] = builtin{"agx [status | test [N] | test3d | demo [SECONDS] | diag | log]: the Apple AGX GPU on the Mac (agx test runs compute shaders; agx test3d runs Stage 5 3D tiler/fragment clear; agx demo renders the 3D capability graph with live diagnostics; agx diag benchmarks DMA vs cached RAM and render phases)", agxCmd}
 }
 
 // agxControl is what gpu0 offers (drivers/apple/agx *GPU).
@@ -29,6 +29,7 @@ type agxControl interface {
 	Log() []string
 	WaitReady(ctx context.Context) error
 	SelfTest(ctx context.Context, count int) (string, error)
+	SelfTest3D(ctx context.Context) (string, error)
 	NewFrameBuffer(ctx context.Context, w, h int) (*agx.FrameBuffer, error)
 }
 
@@ -95,8 +96,18 @@ func agxCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		}
 		fmt.Fprintln(out, note)
 		return nil
+	case "test3d":
+		tctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		note, err := g.SelfTest3D(tctx)
+		if err != nil {
+			fmt.Fprintln(out, strings.Join(g.Devices(), "\n"))
+			return err
+		}
+		fmt.Fprintln(out, note)
+		return nil
 	}
-	return fmt.Errorf("agx: unknown %q (use status, test [N], demo [SECONDS], diag, or log)", sub)
+	return fmt.Errorf("agx: unknown %q (use status, test [N], test3d, demo [SECONDS], diag, or log)", sub)
 }
 
 // chooseRenderSize picks the crispest fast render resolution for disp:

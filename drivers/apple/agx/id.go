@@ -73,6 +73,7 @@ type Init struct {
 	FastSensorMaskAlt          [2]uint64
 	FastDie0SensorPresent      uint32
 	ComputePreempt1Size        int      // compute preemption buffer 1 size (Asahi: hw/t600x.rs)
+	VertexPreempt1Size         int      // vertex/TA preemption buffer 1 size (Asahi: queue/render.rs)
 	IOMaps                     []*IOMap // by firmware index; nil: unused
 }
 
@@ -97,6 +98,7 @@ var T6000 = HwConfig{ChipID: 0x6000, Gen: G13, Variant: 'S', Core: "G13S", OAS: 
 		FastSensorMaskAlt:     [2]uint64{0x9090, 0},
 		FastDie0SensorPresent: 0x03,
 		ComputePreempt1Size:   0x3bd00,
+		VertexPreempt1Size:    0x1b400,
 		IOMaps:                t600xIOMaps(4, false),
 	}}
 

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-293 capabilities of 124 drivers and subsystems: 154 confirmed native, 10 seen on Parallels.
+294 capabilities of 124 drivers and subsystems: 154 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -163,6 +163,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AGX 3D capability graph & WebGL showcase demo | 2026-12-14 12:43 | n/a |  | Fixed all 0.7 FPS + 1980s-graphics causes from 2026-12-14 14:17 native capture (IMG_2489.MOV): rendered into cached write-back Go RAM at HiDPI 1728x1117 with 64-bit 2x Retina blit (3.68ms render + 4.57ms 3456x2234 blit = 8.25ms on M1 Pro CPU, ~150x faster than uncached DMA blit); upgraded to outward-wound 3456-tri per-pixel Phong+Fresnel iridescent torus knot, Xiaolin Wu AA lines, additive glow particles, radial backdrop, and notch-safe HUD; eliminated 224 KiB/frame AGX SubmitCompute DMA leak via cached shader binaries + reusable VM/ComputeQueue scratch buffers; 50x -race, vet, nofakes, and GOOS=godeep arm64 build pass; fixes not yet run on real Mac (needs next native boot) |
+| Stage 5 3D tiler/vertex/fragment render pipeline (agx test3d) | 2026-12-21 07:51 |  |  | Implemented G13 v13_5 TA/3D microsequences (microseq_3d.go), TVB/Buffer Manager, tiling geometry, Mesa cmdbuf.xml-verified Scissor/DepthBias/PPP/VDM/PBE BGRA8888/USC EOT encoders (render3d.go), lazy RenderQueue, Clear3D, and opt-in agx test3d subcommand; 5x agx tests, nofakes, go vet, and applem1 image build pass; live M1 Pro agx test3d pending explicit run |
 | UAT handoff, InitData, RTKit up | 2026-11-27 18:04 | n/a | 2026-12-07 20:24 | Ran about 54 s with no fault. On by default (godeep.noagx). |
 | firmware init, first compute job | 2026-11-27 18:04 | n/a | 2026-12-14 12:09 | Confirmed native on M1 Pro via GoBoot (screens/IMG_2487.MOV): agx test -> PASS: nop 1.482ms (stamp 0x300), seq32 256 words verified 1.332ms (stamp 0x400, gpu dt 0 ticks); Stage 5 tiler/3D render next |
 

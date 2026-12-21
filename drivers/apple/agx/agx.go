@@ -131,7 +131,7 @@ type GPU struct {
 	doorbells, events, stats, ktrace int
 	unknownMsgs                      int
 	computeJobs, renderJobs          int
-	lastCompute                      string
+	lastCompute, lastRender          string
 	calib                            []string // InitData vs m1n1's calibration blobs
 	hw                               HwConfig
 	layouts                          fw.Layouts
@@ -142,6 +142,7 @@ type GPU struct {
 	ch                               *Channels
 	eventsMgr                        *EventManager
 	compQ                            *ComputeQueue
+	renderQ                          *RenderQueue
 	dbSend                           func(context.Context, uint64) error
 	dbMu                             sync.Mutex
 	readyOnce                        sync.Once
@@ -226,6 +227,9 @@ func (g *GPU) Devices() []string {
 	}
 	if g.computeJobs > 0 || g.lastCompute != "" {
 		out = append(out, fmt.Sprintf("compute jobs: %d (%s)", g.computeJobs, g.lastCompute))
+	}
+	if g.renderJobs > 0 || g.lastRender != "" {
+		out = append(out, fmt.Sprintf("render jobs: %d (%s)", g.renderJobs, g.lastRender))
 	}
 	out = append(out, g.calib...)
 	g.log.mu.Lock()
