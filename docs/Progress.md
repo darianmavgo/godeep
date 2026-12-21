@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-288 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
+289 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -687,6 +687,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | second monitor on any side, rotated | 2026-12-17 04:59 |  | 2026-12-17 17:47 | TestDesktop: left, above and below each reached by moving the pointer off that edge of the panel; turned 90, 180 and 270 (pictures kept as 'selftest displays turned N'). Nobody has used it by hand yet. |
 | style and wallpaper from godeep.db | 2026-12-08 22:58 |  | 2026-12-09 | User's report of a 12-09 native boot (docs/Wow2026-12-09.txt): 'visually gorgeous. I feel like I'm in Omarchy now'; boot time not logged. Not yet seen on Parallels. |
 | style sheets (.gss) | 2026-12-02 |  |  | Host tests only; not yet looked at. |
+| tap-to-click, right-click context menus, and tray.icon IPC | 2026-12-21 07:40 |  |  | Added pure-Go input.TapDetector (1-finger left tap, 2-finger right tap, drag-safe, enabled by default), expanded desktop/window right-click context menus with Escape/click-outside dismissal, and tray.icon IPC port + tray shell builtin (tray set/del/list); 5x input/wm + 3x sh tests, nofakes, go vet, and applem1 build pass; pending native Mac boot |
 | top bar in the style's font with Nerd Font icons | 2026-12-09 06:48 |  | 2026-12-09 | Seen on a 12-09 native boot per the user (docs/Wow2026-12-09.txt). Asked: remove Mavgo from the bar, keep the gopher lion; Super+` opens a System Panel with a menu. Not yet seen on Parallels. |
 | tray menus | 2026-12-15 05:48 |  |  | Volume, now playing, quiet and the clock open from the bar; the Wi-Fi and Bluetooth menus have their own row. The pills are in the 2026-12-17 09:31 boot's pictures; no picture of an open tray menu from the Mac yet. Other programs can't add a tray icon. |
 | wallpaper screen copy (fast decode) | 2026-12-09 05:30 |  |  | omarchystyle stores NAME.screen.webp (lossy q90) covering 3456x2234; desktop decodes it first: 115 ms vs 691 ms on Omarchy for 0-liftoff.webp. Not timed on the Mac yet. |
@@ -944,7 +945,7 @@ What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `ye
 | tray | notifications | yes | yes | yes | yes | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
 | tray | now playing | yes | yes | yes | yes | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
 | tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
-| tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
+| tray | tray icons | yes | yes | yes | yes | Pills for godeep's own devices. Other programs cannot add an icon. |
 | tray | volume | yes | yes | yes | yes | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
-8 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+7 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.

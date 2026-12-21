@@ -54,7 +54,9 @@ func (dk *desktop) rightClick(w *wm.Window, _ image.Point) bool {
 
 var desktopMenu = []menuItem{
 	menuOf("New Terminal", "new"),
+	menuOf("Open GoFar", "app:GoFar"),
 	menuOf("Open Files", "files"),
+	menuOf("Open Editor", "app:Edit"),
 	menuRule(),
 	menuOf("Mission Control", "mission"),
 	menuOf("Screenshot…", "screenshot_menu"),
@@ -65,14 +67,17 @@ var desktopMenu = []menuItem{
 }
 
 var windowMenu = []menuItem{
+	menuOf("Copy", "copy"),
+	menuOf("Paste", "paste"),
+	menuRule(),
+	menuOf("Toggle Fullscreen", "fullscreen"),
 	menuOf("Minimize", "minimize"),
-	menuOf("Full Screen", "fullscreen"),
 	menuRule(),
 	menuOf("Tile Left", "tile_left"),
 	menuOf("Tile Right", "tile_right"),
 	menuOf("Float", "float"),
 	menuRule(),
-	menuOf("Close", "close"),
+	menuOf("Close Window", "close"),
 }
 
 var terminalMenu = []menuItem{
@@ -80,9 +85,9 @@ var terminalMenu = []menuItem{
 	menuOf("Paste", "paste"),
 	menuRule(),
 	menuOf("New Terminal", "new"),
-	menuOf("Full Screen", "fullscreen"),
+	menuOf("Toggle Fullscreen", "fullscreen"),
 	menuRule(),
-	menuOf("Close", "close"),
+	menuOf("Close Window", "close"),
 }
 
 // editMenu is for a Gio app without menus of its own: its items press the

@@ -708,6 +708,8 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	})
 	unpubMirror := dk.startMirrorPort(ctx)
 	defer unpubMirror()
+	unpubTray := dk.startTrayIconPort(ctx, tray)
+	defer unpubTray()
 	// Refresh the bar once a second: the clock, and the tray sample.
 	p.Go(func(pctx context.Context) {
 		tk := time.NewTicker(time.Second)

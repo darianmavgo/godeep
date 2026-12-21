@@ -275,6 +275,7 @@ type Manager struct {
 	gaps        []liveGap
 	gapDrag     gapDrag
 	sw          swipe
+	tap         input.TapDetector
 
 	gdlBar // the bar drawn from a gdl document (gdlbar.go)
 
@@ -505,9 +506,17 @@ func (m *Manager) Input(e input.Event) {
 // PointerTuning is how the person wants the pointer and the wheel. The
 // zero value changes nothing.
 type PointerTuning struct {
-	Speed   int  // percent of the usual (0: 100)
-	Scroll  int  // percent of the usual (0: 100)
-	Natural bool // the content follows the fingers
+	Speed        int  // percent of the usual (0: 100)
+	Scroll       int  // percent of the usual (0: 100)
+	Natural      bool // the content follows the fingers
+	NoTapToClick bool // disables trackpad tap-to-click (enabled by default)
+}
+
+func (m *Manager) tapDisabled() bool {
+	m.motMu.Lock()
+	off := m.tune.NoTapToClick
+	m.motMu.Unlock()
+	return off
 }
 
 // SetPointer changes it, from any goroutine.
@@ -1256,6 +1265,7 @@ func (m *Manager) handle(e input.Event) {
 			m.movePointer(cross(m.ptr, image.Pt(int(dx), int(dy)), image.Rectangle{Max: m.size}, mon, m.side))
 		}
 	case input.Button:
+		m.tap.Cancel()
 		if e.Code == 0 {
 			m.button = e.Down
 		}
@@ -1350,7 +1360,13 @@ func (m *Manager) handle(e input.Event) {
 		}
 	case input.Touch:
 		if d := m.sw.touch(e); d != 0 {
+			m.tap.Cancel()
 			m.switchWorkspace(m.ws + d)
+			return
+		}
+		if code, ok := m.tap.Touch(e); ok && !m.tapDisabled() {
+			m.handle(input.Event{Kind: input.Button, Code: code, Down: true, Time: e.Time})
+			m.handle(input.Event{Kind: input.Button, Code: code, Down: false, Time: e.Time})
 		}
 	case input.KeyRepeat: // of a key that went to the window
 		if m.focus != nil && m.repeats == e.Code {
@@ -1362,6 +1378,19 @@ func (m *Manager) handle(e input.Event) {
 			return
 		}
 		if m.opt.Keys != nil && m.opt.Keys(e) {
+			return
+		}
+		if e.Kind == input.KeyDown && e.Code == 0x29 && m.overlayMenu != nil {
+			m.overlayTitle = ""
+			m.overlayLines = nil
+			m.overlayHot = nil
+			m.overlayOver = -1
+			m.overlayMenu = nil
+			m.overlayAnchor = ""
+			m.damage = m.all()
+			if m.opt.OverlayClick != nil {
+				m.opt.OverlayClick(-1)
+			}
 			return
 		}
 		if m.focus != nil {

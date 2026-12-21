@@ -33,10 +33,10 @@ type pointerPref struct {
 	Tap     bool `json:"tap"`
 }
 
-// The Mac's defaults: natural scrolling on, tap to click off.
+// Defaults: natural scrolling and tap-to-click on.
 var (
 	defKeyboard = keyboardPref{Layouts: []string{"us"}, Delay: 500, Rate: 33, Caps: "caps"}
-	defPointer  = pointerPref{Speed: 100, Scroll: 100, Natural: true}
+	defPointer  = pointerPref{Speed: 100, Scroll: 100, Natural: true, Tap: true}
 )
 
 // check refuses what the drivers can't do.
@@ -79,7 +79,7 @@ func tuning(k keyboardPref, p pointerPref) *input.Tuning {
 }
 
 func (p pointerPref) tuning() wm.PointerTuning {
-	return wm.PointerTuning{Speed: p.Speed, Scroll: p.Scroll, Natural: p.Natural}
+	return wm.PointerTuning{Speed: p.Speed, Scroll: p.Scroll, Natural: p.Natural, NoTapToClick: !p.Tap}
 }
 
 // tuneInput hands t to every keyboard and trackpad there is.

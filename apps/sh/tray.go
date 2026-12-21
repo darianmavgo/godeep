@@ -35,8 +35,26 @@ type trayState struct {
 	prev       []time.Duration
 	prevAt     time.Time
 	unread     int        // notifications not seen yet (deskhouse.go)
-	icons      bool       // the bar's font has Nerd Font icons: labels are icons (iconLabels)
-	btStoreVol vfs.Volume // last GODEEPDATA volume handed to bluetooth.Host.UseStore
+	icons      bool             // the bar's font has Nerd Font icons: labels are icons (iconLabels)
+	btStoreVol vfs.Volume       // last GODEEPDATA volume handed to bluetooth.Host.UseStore
+	custom     *wm.TrayRegistry // third-party status pills registered via tray.icon IPC
+}
+
+func (s *trayState) registry() *wm.TrayRegistry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.custom == nil {
+		s.custom = wm.NewTrayRegistry()
+	}
+	return s.custom
+}
+
+func (s *trayState) applyCustom() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.custom != nil {
+		s.custom.Apply(&s.st)
+	}
 }
 
 // ensureBTStore binds saved Bluetooth bonds from GODEEPDATA as soon as both the
@@ -98,6 +116,9 @@ func (s *trayState) sample(env Env) {
 	s.mu.Lock()
 	if s.unread > 0 {
 		st.Pills = withNotes(st.Pills, s.unread)
+	}
+	if s.custom != nil {
+		s.custom.Apply(&st)
 	}
 	s.st, s.facts = st, f
 	s.mu.Unlock()
@@ -809,6 +830,9 @@ func pillTitle(id string) string {
 	case pillNotes:
 		return "Notifications"
 	default:
+		if name, ok := strings.CutPrefix(id, wm.CustomPillPrefix); ok {
+			return name
+		}
 		return id
 	}
 }
