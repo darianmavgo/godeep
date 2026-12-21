@@ -30,7 +30,8 @@ var NativeAutorun = [][]string{
 	{"lsdev", "ps", "mem", "uptime", "sleep 5",
 		"lsdev idle watchdog hid usb nvme smc rtc kbdlight",
 		"selftest", "enable"},
-	{"bt"}, // Bluetooth status; loads the saved bonds, so bonded mice reconnect
+	{"bt"},        // Bluetooth status; loads the saved bonds, so bonded mice reconnect
+	{"wifi auto"}, // join saved Wi-Fi as soon as wlan0 is ready instead of waiting for selftest
 }
 
 // NativeDesktop is the desktop at a native boot. It starts empty: no

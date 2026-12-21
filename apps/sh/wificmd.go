@@ -190,23 +190,60 @@ func saveNetwork(ctx context.Context, env Env, n brcmfmac.Network) error {
 // whether this boot is on Wi-Fi, which network, and that the network came
 // from the database (wifiBanner).
 func wifiAuto(ctx context.Context, env Env) error {
-	if st, err := godeepDB(ctx, env); err == nil && deskPref(ctx, st, "radios", radiosPref{}).WiFiOff {
-		fmt.Fprintln(env.out(), "==> Wi-Fi: turned off (wifi on)")
-		return nil
-	}
-	saved, err := loadNetworks(ctx, env)
-	if err != nil {
-		return wifiBanner(env, "", fmt.Errorf("can't read the saved networks: %w", err))
+	// Wait briefly at early boot for GODEEPDATA (godeep.db) and wlan0 firmware.
+	var saved []brcmfmac.Network
+	var err error
+	waitEnd := time.Now().Add(10 * time.Second)
+	for {
+		if st, derr := godeepDB(ctx, env); derr == nil && deskPref(ctx, st, "radios", radiosPref{}).WiFiOff {
+			fmt.Fprintln(env.out(), "==> Wi-Fi: turned off (wifi on)")
+			return nil
+		}
+		saved, err = loadNetworks(ctx, env)
+		if err == nil {
+			break
+		}
+		if time.Now().After(waitEnd) || ctx.Err() != nil {
+			return wifiBanner(env, "", fmt.Errorf("can't read the saved networks: %w", err))
+		}
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 	if len(saved) == 0 {
 		return wifiBanner(env, "", errors.New("no saved networks (wifi save SSID PASS, or make native from Omarchy)"))
 	}
-	radio, _, probed, err := findWifi(env)
-	if err == nil && radio == nil {
-		err = errors.New(probed)
+	var radio wifiRadio
+	var probed string
+	for {
+		radio, _, probed, err = findWifi(env)
+		if err == nil && radio != nil {
+			break
+		}
+		if time.Now().After(waitEnd) || ctx.Err() != nil {
+			if err == nil && radio == nil {
+				err = errors.New(probed)
+			}
+			return wifiBanner(env, saved[0].SSID, fmt.Errorf("no radio: %w", err))
+		}
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if err != nil {
-		return wifiBanner(env, saved[0].SSID, fmt.Errorf("no radio: %w", err))
+	// If wlan0 is already associated with a saved network (e.g. startd running
+	// wifi auto after early boot autorun already joined), keep the live link
+	// instead of scanning and re-associating.
+	if snap := radio.Snapshot(); snap.Associated && snap.SSID != "" {
+		for _, s := range saved {
+			if s.SSID == snap.SSID {
+				_ = applyNet(ctx, env)
+				return wifiBanner(env, snap.SSID, nil, wifiAddr(ctx, env))
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
