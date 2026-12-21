@@ -1193,22 +1193,46 @@
       },
     });
   });
-  define(g, "matchMedia", (query) => {
-    const q = String(query);
-    let matches = false;
+  const evalMediaQuery = (q) => {
+    if (typeof __host === "function") {
+      try { return Boolean(__host("matchMedia", q)); } catch (_) {}
+    }
     const [w] = vp();
     const min = /min-width\s*:\s*(\d+)/.exec(q);
     const max = /max-width\s*:\s*(\d+)/.exec(q);
     if (min || max) {
-      matches = (!min || w >= Number(min[1])) && (!max || w <= Number(max[1]));
-    } else if (/prefers-color-scheme\s*:\s*dark/.test(q)) matches = false;
-    else if (/prefers-color-scheme\s*:\s*light/.test(q)) matches = true;
-    else if (/hover\s*:\s*hover|pointer\s*:\s*fine|screen|all/.test(q)) matches = true;
-    return Object.assign(new EventTarget(), {
-      media: q, matches, onchange: null,
+      return (!min || w >= Number(min[1])) && (!max || w <= Number(max[1]));
+    }
+    if (/prefers-color-scheme\s*:\s*dark/i.test(q)) return false;
+    if (/prefers-color-scheme\s*:\s*light/i.test(q)) return true;
+    if (/hover\s*:\s*hover|pointer\s*:\s*fine|screen|all/i.test(q)) return true;
+    return false;
+  };
+  const mqlList = [];
+  define(g, "matchMedia", (query) => {
+    const q = String(query);
+    const mql = Object.assign(new EventTarget(), {
+      media: q, matches: evalMediaQuery(q), onchange: null,
       addListener(fn) { this.addEventListener("change", fn); },
       removeListener(fn) { this.removeEventListener("change", fn); },
     });
+    if (mqlList.length < 256) mqlList.push(mql);
+    return mql;
+  });
+  define(g, "__notifyMediaChange", () => {
+    for (const mql of mqlList) {
+      const next = evalMediaQuery(mql.media);
+      if (next !== mql.matches) {
+        mql.matches = next;
+        const ev = new Event("change");
+        ev.media = mql.media;
+        ev.matches = next;
+        mql.dispatchEvent(ev);
+        if (typeof mql.onchange === "function") {
+          try { mql.onchange(ev); } catch (e) { reportError(e); }
+        }
+      }
+    }
   });
   define(g, "getSelection", () => ({
     anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0, isCollapsed: true, rangeCount: 0,

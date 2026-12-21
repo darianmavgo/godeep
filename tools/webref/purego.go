@@ -26,9 +26,19 @@ type PureGoCapture struct {
 	Image  *image.NRGBA `json:"-"`
 }
 
+// PureGoOptions configures a PureGo differential capture.
+type PureGoOptions struct {
+	DarkMode bool
+}
+
 // CapturePureGo loads targetURL through pkg/web/content at width x height and
 // returns its DOM box tree, network trace, and rendered RGBA viewport.
 func CapturePureGo(ctx context.Context, targetURL string, width, height int, settle time.Duration) (*PureGoCapture, error) {
+	return CapturePureGoWithOptions(ctx, targetURL, width, height, settle, PureGoOptions{})
+}
+
+// CapturePureGoWithOptions loads targetURL through pkg/web/content with opt.
+func CapturePureGoWithOptions(ctx context.Context, targetURL string, width, height int, settle time.Duration, opt PureGoOptions) (*PureGoCapture, error) {
 	if targetURL == "" {
 		return nil, errors.New("webref: targetURL must not be empty")
 	}
@@ -46,6 +56,7 @@ func CapturePureGo(ctx context.Context, targetURL string, width, height int, set
 		ViewportWidth:  float64(width),
 		ViewportHeight: float64(height),
 		Settle:         settle,
+		DarkMode:       opt.DarkMode,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("webref: purego load %s: %w", targetURL, err)

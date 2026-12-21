@@ -384,8 +384,18 @@ func StrokeRoundedRect(dst *image.NRGBA, x, y, w, h, radius, bw float64, c color
 
 // FillRadialGradient blends an elliptical radial gradient over [x, x+w] x [y, y+h].
 func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ryFrac float64, startCol, endCol color.NRGBA, endStop float64) {
+	FillRadialGradientRounded(dst, x, y, w, h, 0, cxFrac, cyFrac, rxFrac, ryFrac, startCol, endCol, endStop)
+}
+
+// FillRadialGradientRounded blends an elliptical radial gradient clipped to a
+// rounded rectangle of corner radius rad.
+func FillRadialGradientRounded(dst *image.NRGBA, x, y, w, h, rad, cxFrac, cyFrac, rxFrac, ryFrac float64, startCol, endCol color.NRGBA, endStop float64) {
 	if dst == nil || w <= 0 || h <= 0 || (startCol.A == 0 && endCol.A == 0) {
 		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if rad > maxR {
+		rad = maxR
 	}
 	b := dst.Bounds()
 	x0 := max(b.Min.X, int(math.Floor(x)))
@@ -395,6 +405,7 @@ func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ry
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
 	cx := x + w*cxFrac
 	cy := y + h*cyFrac
 	rx := w * rxFrac
@@ -416,11 +427,20 @@ func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ry
 		er, eg, eb = sr, sg, sb // premultiplied fade to transparent without dark fringes
 	}
 	for pyi := y0; pyi < y1; pyi++ {
-		dy := (float64(pyi) + 0.5 - cy) * invRy
+		py := float64(pyi) + 0.5
+		dy := (py - cy) * invRy
 		dy2 := dy * dy
 		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
 		for pxi := x0; pxi < x1; pxi++ {
-			dx := (float64(pxi) + 0.5 - cx) * invRx
+			px := float64(pxi) + 0.5
+			cov := 1.0
+			if rad > 0.5 {
+				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, rad)
+				if cov <= 0 {
+					continue
+				}
+			}
+			dx := (px - cx) * invRx
 			d2 := dx*dx + dy2
 			if d2 >= 1.0 && endCol.A == 0 {
 				continue
@@ -430,7 +450,7 @@ func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ry
 				t = 1
 			}
 			u := 1 - t
-			a := int(math.Round(sa*u + ea*t))
+			a := int(math.Round((sa*u + ea*t) * cov))
 			if a <= 0 {
 				continue
 			}
@@ -442,6 +462,287 @@ func FillRadialGradient(dst *image.NRGBA, x, y, w, h, cxFrac, cyFrac, rxFrac, ry
 			row[off] = uint8((r*a + int(row[off])*inv) / 255)
 			row[off+1] = uint8((g*a + int(row[off+1])*inv) / 255)
 			row[off+2] = uint8((bl*a + int(row[off+2])*inv) / 255)
+			row[off+3] = 255
+		}
+	}
+}
+
+// FillLinearGradient paints a multi-stop CSS linear-gradient over [x, x+w] x [y, y+h],
+// optionally clipped to a rounded rectangle of corner radius rad.
+// angleDeg follows CSS bearing degrees (0deg = to top, 90deg = to right, 180deg = to bottom).
+func FillLinearGradient(dst *image.NRGBA, x, y, w, h, rad, angleDeg float64, colors []color.NRGBA, stops []float64) {
+	if dst == nil || w <= 0 || h <= 0 || len(colors) < 2 || len(colors) != len(stops) {
+		return
+	}
+	maxR := math.Min(w, h) * 0.5
+	if rad > maxR {
+		rad = maxR
+	}
+	b := dst.Bounds()
+	x0 := max(b.Min.X, int(math.Floor(x)))
+	y0 := max(b.Min.Y, int(math.Floor(y)))
+	x1 := min(b.Max.X, int(math.Ceil(x+w)))
+	y1 := min(b.Max.Y, int(math.Ceil(y+h)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	// CSS gradient vector: 0deg points up (0, -1), 90deg points right (1, 0), 180deg points down (0, 1).
+	theta := angleDeg * math.Pi / 180.0
+	vx := math.Sin(theta)
+	vy := -math.Cos(theta)
+	// Gradient line length per CSS Images 3: |w*sin(theta)| + |h*cos(theta)|.
+	gradLen := math.Abs(w*vx) + math.Abs(h*vy)
+	if gradLen <= 1e-6 {
+		gradLen = 1
+	}
+	cx := x + w*0.5
+	cy := y + h*0.5
+	invLen := 1.0 / gradLen
+	rx0, ry0, rx1, ry1 := x, y, x+w, y+h
+
+	sample := func(t float64) (r, g, bl, a float64) {
+		if t <= stops[0] {
+			c := colors[0]
+			return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+		}
+		last := len(stops) - 1
+		if t >= stops[last] {
+			c := colors[last]
+			return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+		}
+		for i := 0; i < last; i++ {
+			if t <= stops[i+1] {
+				span := stops[i+1] - stops[i]
+				f := 0.0
+				if span > 1e-9 {
+					f = (t - stops[i]) / span
+				}
+				c0, c1 := colors[i], colors[i+1]
+				r0, g0, b0, a0 := float64(c0.R), float64(c0.G), float64(c0.B), float64(c0.A)
+				r1, g1, b1, a1 := float64(c1.R), float64(c1.G), float64(c1.B), float64(c1.A)
+				if c0.A == 0 {
+					r0, g0, b0 = r1, g1, b1
+				} else if c1.A == 0 {
+					r1, g1, b1 = r0, g0, b0
+				}
+				u := 1 - f
+				return r0*u + r1*f, g0*u + g1*f, b0*u + b1*f, a0*u + a1*f
+			}
+		}
+		c := colors[last]
+		return float64(c.R), float64(c.G), float64(c.B), float64(c.A)
+	}
+
+	for pyi := y0; pyi < y1; pyi++ {
+		py := float64(pyi) + 0.5
+		dyProj := (py - cy) * vy
+		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		for pxi := x0; pxi < x1; pxi++ {
+			px := float64(pxi) + 0.5
+			cov := 1.0
+			if rad > 0.5 {
+				cov = roundedRectCoverage(px, py, rx0, ry0, rx1, ry1, rad)
+				if cov <= 0 {
+					continue
+				}
+			}
+			t := 0.5 + ((px-cx)*vx+dyProj)*invLen
+			r, g, bl, af := sample(t)
+			a := int(math.Round(af * cov))
+			if a <= 0 {
+				continue
+			}
+			off := (pxi - x0) * 4
+			if a >= 255 {
+				row[off] = uint8(math.Round(r))
+				row[off+1] = uint8(math.Round(g))
+				row[off+2] = uint8(math.Round(bl))
+				row[off+3] = 255
+			} else {
+				inv := 255 - a
+				row[off] = uint8((int(math.Round(r))*a + int(row[off])*inv) / 255)
+				row[off+1] = uint8((int(math.Round(g))*a + int(row[off+1])*inv) / 255)
+				row[off+2] = uint8((int(math.Round(bl))*a + int(row[off+2])*inv) / 255)
+				row[off+3] = 255
+			}
+		}
+	}
+}
+
+// roundedRectSDF returns the signed distance from (px, py) to the rounded
+// rectangle [x0, x1] x [y0, y1] with corner radius r (negative inside, positive outside).
+func roundedRectSDF(px, py, x0, y0, x1, y1, r float64) float64 {
+	cx := (x0 + x1) * 0.5
+	cy := (y0 + y1) * 0.5
+	hx := (x1-x0)*0.5 - r
+	hy := (y1-y0)*0.5 - r
+	if hx < 0 {
+		hx = 0
+	}
+	if hy < 0 {
+		hy = 0
+	}
+	qx := math.Abs(px-cx) - hx
+	qy := math.Abs(py-cy) - hy
+	return math.Hypot(math.Max(qx, 0), math.Max(qy, 0)) + math.Min(math.Max(qx, qy), 0) - r
+}
+
+// FillBoxShadow renders one CSS box-shadow layer (outer or inset) with
+// anti-aliased rounded corners and smooth SDF Gaussian falloff for blur > 0.
+func FillBoxShadow(dst *image.NRGBA, x, y, w, h, radius, ox, oy, blur, spread float64, c color.NRGBA, inset bool) {
+	if dst == nil || w <= 0 || h <= 0 || c.A == 0 {
+		return
+	}
+	if blur < 0 {
+		blur = 0
+	}
+	maxR := math.Min(w, h) * 0.5
+	if radius > maxR {
+		radius = maxR
+	}
+	if radius < 0 {
+		radius = 0
+	}
+	b := dst.Bounds()
+	ex0, ey0, ex1, ey1 := x, y, x+w, y+h
+
+	if inset {
+		// Inset shadow: clipped inside the element box, darkens pixels outside the shifted inner cutout.
+		x0 := max(b.Min.X, int(math.Floor(ex0)))
+		y0 := max(b.Min.Y, int(math.Floor(ey0)))
+		x1 := min(b.Max.X, int(math.Ceil(ex1)))
+		y1 := min(b.Max.Y, int(math.Ceil(ey1)))
+		if x0 >= x1 || y0 >= y1 {
+			return
+		}
+		ix0, iy0 := ex0+ox+spread, ey0+oy+spread
+		ix1, iy1 := ex1+ox-spread, ey1+oy-spread
+		inR := math.Max(0, radius-spread)
+		inMaxR := math.Max(0, math.Min(ix1-ix0, iy1-iy0)*0.5)
+		if inR > inMaxR {
+			inR = inMaxR
+		}
+		sigma := blur * 0.5
+		invDenom := 0.0
+		if sigma > 0.25 {
+			invDenom = 1.0 / (sigma * math.Sqrt2)
+		}
+		for pyi := y0; pyi < y1; pyi++ {
+			py := float64(pyi) + 0.5
+			row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+			for pxi := x0; pxi < x1; pxi++ {
+				px := float64(pxi) + 0.5
+				elemCov := roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radius)
+				if elemCov <= 0 {
+					continue
+				}
+				var shCov float64
+				if ix0 >= ix1 || iy0 >= iy1 {
+					shCov = 1
+				} else {
+					sd := roundedRectSDF(px, py, ix0, iy0, ix1, iy1, inR)
+					if invDenom == 0 {
+						shCov = 0.5 + sd
+						if shCov < 0 {
+							shCov = 0
+						} else if shCov > 1 {
+							shCov = 1
+						}
+					} else {
+						shCov = 0.5 * math.Erfc(-sd*invDenom)
+					}
+				}
+				a := int(math.Round(float64(c.A) * elemCov * shCov))
+				if a <= 0 {
+					continue
+				}
+				off := (pxi - x0) * 4
+				inv := 255 - a
+				row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+				row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+				row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
+				row[off+3] = 255
+			}
+		}
+		return
+	}
+
+	// Outer shadow: positioned at (x+ox, y+oy), expanded by spread, blurred by blur,
+	// masked outside the element's border box so semi-transparent elements stay clean.
+	sx0, sy0 := ex0+ox-spread, ey0+oy-spread
+	sx1, sy1 := ex1+ox+spread, ey1+oy+spread
+	if sx0 >= sx1 || sy0 >= sy1 {
+		return
+	}
+	shR := math.Max(0, radius+spread)
+	shMaxR := math.Min(sx1-sx0, sy1-sy0) * 0.5
+	if shR > shMaxR {
+		shR = shMaxR
+	}
+	pad := math.Ceil(blur*1.5) + 1
+	x0 := max(b.Min.X, int(math.Floor(sx0-pad)))
+	y0 := max(b.Min.Y, int(math.Floor(sy0-pad)))
+	x1 := min(b.Max.X, int(math.Ceil(sx1+pad)))
+	y1 := min(b.Max.Y, int(math.Ceil(sy1+pad)))
+	if x0 >= x1 || y0 >= y1 {
+		return
+	}
+	sigma := blur * 0.5
+	invDenom := 0.0
+	if sigma > 0.25 {
+		invDenom = 1.0 / (sigma * math.Sqrt2)
+	}
+	// Fast skip bounds strictly inside the element's opaque interior.
+	skipX0 := ex0 + radius + 1
+	skipX1 := ex1 - radius - 1
+	skipY0 := ey0 + radius + 1
+	skipY1 := ey1 - radius - 1
+
+	for pyi := y0; pyi < y1; pyi++ {
+		py := float64(pyi) + 0.5
+		inSkipY := py > skipY0 && py < skipY1
+		row := dst.Pix[dst.PixOffset(x0, pyi):dst.PixOffset(x1, pyi)]
+		for pxi := x0; pxi < x1; pxi++ {
+			px := float64(pxi) + 0.5
+			if inSkipY && px > skipX0 && px < skipX1 {
+				continue
+			}
+			elemCov := 0.0
+			if px >= ex0-1 && px <= ex1+1 && py >= ey0-1 && py <= ey1+1 {
+				elemCov = roundedRectCoverage(px, py, ex0, ey0, ex1, ey1, radius)
+				if elemCov >= 1 {
+					continue
+				}
+			}
+			sd := roundedRectSDF(px, py, sx0, sy0, sx1, sy1, shR)
+			var shCov float64
+			if invDenom == 0 {
+				shCov = 0.5 - sd
+				if shCov <= 0 {
+					continue
+				}
+				if shCov > 1 {
+					shCov = 1
+				}
+			} else {
+				if sd > pad {
+					continue
+				}
+				shCov = 0.5 * math.Erfc(sd*invDenom)
+				if shCov <= 0.002 {
+					continue
+				}
+			}
+			cov := shCov * (1 - elemCov)
+			a := int(math.Round(float64(c.A) * cov))
+			if a <= 0 {
+				continue
+			}
+			off := (pxi - x0) * 4
+			inv := 255 - a
+			row[off] = uint8((int(c.R)*a + int(row[off])*inv) / 255)
+			row[off+1] = uint8((int(c.G)*a + int(row[off+1])*inv) / 255)
+			row[off+2] = uint8((int(c.B)*a + int(row[off+2])*inv) / 255)
 			row[off+3] = 255
 		}
 	}

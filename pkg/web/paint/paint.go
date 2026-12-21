@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sort"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -192,19 +193,58 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 	deferBorder := false
 	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
 	if inView && visible {
+		// Outer box-shadows paint behind background/borders in reverse CSS declaration order.
+		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {
+			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
+			w0 := math.Round((b.X+b.W)*p.s) - x0
+			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
+			for i := len(b.Style.BoxShadows) - 1; i >= 0; i-- {
+				sh := b.Style.BoxShadows[i]
+				if sh.Inset {
+					continue
+				}
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad*p.s, sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
+			}
+		}
 		if b.Style != nil && b.Style.HasBG {
 			bg := p.applyOpacity(b.Style.Background)
 			p.roundedRect(b.X, b.Y, b.W, b.H, ownRad, bg)
+		}
+		if b.Style != nil && b.Style.LinearGrad != nil && len(b.Style.LinearGrad.Stops) >= 2 && b.W > 0 && b.H > 0 {
+			g := b.Style.LinearGrad
+			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
+			w0 := math.Round((b.X+b.W)*p.s) - x0
+			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
+			cols := make([]color.NRGBA, len(g.Stops))
+			stops := make([]float64, len(g.Stops))
+			for i, st := range g.Stops {
+				cols[i] = p.applyOpacity(st.Color)
+				stops[i] = st.Pos
+			}
+			skia.FillLinearGradient(p.dst, x0, y0, w0, h0, ownRad*p.s, g.AngleDeg, cols, stops)
 		}
 		if b.Style != nil && b.Style.RadialGrad != nil {
 			g := b.Style.RadialGrad
 			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
 			w0 := math.Round((b.X+b.W)*p.s) - x0
 			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
-			skia.FillRadialGradient(p.dst, x0, y0, w0, h0, g.CX, g.CY, g.RX, g.RY, g.StartColor, g.EndColor, g.EndStop)
+			skia.FillRadialGradientRounded(p.dst, x0, y0, w0, h0, ownRad*p.s, g.CX, g.CY, g.RX, g.RY, p.applyOpacity(g.StartColor), p.applyOpacity(g.EndColor), g.EndStop)
 		}
 		if b.BGImage != nil && b.W > 0 && b.H > 0 {
 			p.imageStyled(b.X, b.Y, b.X+b.W, b.Y+b.H, b.BGImage, ownRad, false)
+		}
+		// Inset box-shadows paint over background/images and under borders/content.
+		if b.Style != nil && len(b.Style.BoxShadows) > 0 && b.W > 0 && b.H > 0 {
+			x0, y0 := math.Round(b.X*p.s), math.Round((b.Y+p.offY)*p.s)
+			w0 := math.Round((b.X+b.W)*p.s) - x0
+			h0 := math.Round((b.Y+p.offY+b.H)*p.s) - y0
+			for i := len(b.Style.BoxShadows) - 1; i >= 0; i-- {
+				sh := b.Style.BoxShadows[i]
+				if !sh.Inset {
+					continue
+				}
+				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad*p.s, sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), true)
+			}
 		}
 		if b.Style != nil && b.Style.Overflow == "hidden" && ownRad > 0.5 && hasBorder(b) {
 			deferBorder = true
@@ -290,7 +330,8 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 		if !isRoot && b.H > 0 {
 			nextParentBottom = by + b.H
 		}
-		for _, c := range b.Children {
+		children := orderedChildren(b.Children)
+		for _, c := range children {
 			cClip := 0.0
 			// Only propagate parent rounded clip onto non-positioned children filling the container.
 			if childClip > 0 && (c.Style == nil || (c.Style.Position != "absolute" && c.Style.Position != "fixed")) {
@@ -341,6 +382,39 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 
 func hasBorder(b *layout.Box) bool {
 	return b.BorderW[0] > 0 || b.BorderW[1] > 0 || b.BorderW[2] > 0 || b.BorderW[3] > 0
+}
+
+// orderedChildren returns children in CSS stacking order (negative z-index,
+// normal flow / z-index: 0, positive z-index) while preserving document order
+// for equal z-index. When no child has a non-zero z-index, it returns children
+// directly with zero allocations.
+func orderedChildren(children []*layout.Box) []*layout.Box {
+	if len(children) <= 1 {
+		return children
+	}
+	needsSort := false
+	for _, c := range children {
+		if c != nil && c.Style != nil && c.Style.HasZIndex && c.Style.ZIndex != 0 {
+			needsSort = true
+			break
+		}
+	}
+	if !needsSort {
+		return children
+	}
+	ordered := make([]*layout.Box, len(children))
+	copy(ordered, children)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		zi, zj := 0, 0
+		if ordered[i] != nil && ordered[i].Style != nil && ordered[i].Style.HasZIndex {
+			zi = ordered[i].Style.ZIndex
+		}
+		if ordered[j] != nil && ordered[j].Style != nil && ordered[j].Style.HasZIndex {
+			zj = ordered[j].Style.ZIndex
+		}
+		return zi < zj
+	})
+	return ordered
 }
 
 func (p painter) border(b *layout.Box, rad float64) {

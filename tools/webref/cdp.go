@@ -24,12 +24,13 @@ import (
 // ChromeCapture holds the live DOM box tree, network trace, and viewport
 // screenshot captured from a real local Chrome/Chromium instance via CDP.
 type ChromeCapture struct {
-	URL    string      `json:"url"`
-	Width  int         `json:"width"`
-	Height int         `json:"height"`
-	Boxes  *DOMBox     `json:"boxes,omitempty"`
-	Net    NetTrace    `json:"net"`
-	Image  image.Image `json:"-"`
+	URL      string      `json:"url"`
+	Width    int         `json:"width"`
+	Height   int         `json:"height"`
+	DarkMode bool        `json:"dark_mode"`
+	Boxes    *DOMBox     `json:"boxes,omitempty"`
+	Net      NetTrace    `json:"net"`
+	Image    image.Image `json:"-"`
 }
 
 type cdpMessage struct {
@@ -358,6 +359,7 @@ settled:
 	if err != nil {
 		return nil, err
 	}
+	darkMode := detectChromeDarkMode(ctx, cdp)
 
 	shotRaw, err := cdp.call(ctx, "Page.captureScreenshot", map[string]any{"format": "png"})
 	if err != nil {
@@ -379,12 +381,13 @@ settled:
 	}
 
 	return &ChromeCapture{
-		URL:    targetURL,
-		Width:  width,
-		Height: height,
-		Boxes:  boxes,
-		Net:    NetTrace{Name: "chrome", Hops: hops},
-		Image:  img,
+		URL:      targetURL,
+		Width:    width,
+		Height:   height,
+		DarkMode: darkMode,
+		Boxes:    boxes,
+		Net:      NetTrace{Name: "chrome", Hops: hops},
+		Image:    img,
 	}, nil
 }
 
@@ -507,4 +510,23 @@ func extractChromeDOMBoxes(ctx context.Context, cdp *cdpClient) (*DOMBox, error)
 		return nil, fmt.Errorf("webref: decode DOM boxes from Chrome: %w", err)
 	}
 	return res.Result.Value, nil
+}
+
+func detectChromeDarkMode(ctx context.Context, cdp *cdpClient) bool {
+	raw, err := cdp.call(ctx, "Runtime.evaluate", map[string]any{
+		"expression":    `Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)`,
+		"returnByValue": true,
+	})
+	if err != nil {
+		return false
+	}
+	var res struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(raw, &res) != nil {
+		return false
+	}
+	return res.Result.Value
 }

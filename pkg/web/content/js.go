@@ -429,6 +429,40 @@ func (p *Page) EvalConsole(expr string) (string, error) {
 	return val, nil
 }
 
+// SetColorScheme switches prefers-color-scheme: dark|light for this page,
+// recomputes styles, and notifies live window.matchMedia listeners.
+func (p *Page) SetColorScheme(dark bool) {
+	if p == nil {
+		return
+	}
+	p.darkMode = dark
+	p.darkModeSet = true
+	if p.ruleSet != nil {
+		p.ruleSet.SetDarkMode(dark)
+	}
+	p.stylesDirty = true
+	p.boxDirty = true
+	p.frameDirty = true
+	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
+	if p.Doc != nil && p.Styles != nil {
+		p.RefreshStyles()
+	}
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__notifyMediaChange")
+	}
+}
+
+// DarkMode reports whether prefers-color-scheme: dark is active for this page.
+func (p *Page) DarkMode() bool {
+	if p == nil {
+		return false
+	}
+	if p.darkModeSet {
+		return p.darkMode
+	}
+	return css.DarkMode()
+}
+
 // InvalidateSheets forces stylesheets to be re-parsed (e.g. after toggling Dark Mode).
 func (p *Page) InvalidateSheets() {
 	if p == nil {
@@ -455,6 +489,9 @@ func (p *Page) RefreshStyles() {
 		}
 		p.ruleSet = css.NewRuleSet(rules)
 		p.sheetsDirty = false
+	}
+	if p.ruleSet != nil {
+		p.ruleSet.SetDarkMode(p.DarkMode())
 	}
 	// Fast path: incremental subtree style recalc when only a bounded set of nodes
 	// had class/id/style attributes modified and no positional selectors are active.
@@ -654,13 +691,24 @@ func (p *Page) syncInlineSVGs() {
 				return
 			}
 			curColor := color.NRGBA{R: 0, G: 0, B: 0, A: 255}
+			targetW, targetH := 0.0, 0.0
 			if st != nil {
 				curColor = st.Color
+				if st.Width.Unit != css.UnitAuto && st.Width.Unit != css.UnitPercent {
+					if v, ok := css.Resolve(st.Width, st.FontSize, 0); ok && v > 0 {
+						targetW = v
+					}
+				}
+				if st.Height.Unit != css.UnitAuto && st.Height.Unit != css.UnitPercent {
+					if v, ok := css.Resolve(st.Height, st.FontSize, 0); ok && v > 0 {
+						targetH = v
+					}
+				}
 			}
 			markup := serializeSVGWithUses(n, defs)
-			key := fmt.Sprintf("%02x%02x%02x%02x:%s", curColor.R, curColor.G, curColor.B, curColor.A, markup)
+			key := fmt.Sprintf("%02x%02x%02x%02x:%g:%g:%s", curColor.R, curColor.G, curColor.B, curColor.A, targetW, targetH, markup)
 			if p.svgCache[n] != key {
-				if img, _, err := skia.DecodeSVGWithColor([]byte(markup), curColor); err == nil && img != nil {
+				if img, _, err := skia.DecodeSVGWithOptions([]byte(markup), curColor, targetW, targetH); err == nil && img != nil {
 					p.Replaced[n] = img
 					p.svgCache[n] = key
 					p.boxDirty = true
@@ -978,6 +1026,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	switch op {
 	case "url":
 		return p.URL, nil
+	case "matchMedia":
+		if len(a) > 1 {
+			return css.EvalMediaFor(fmt.Sprint(a[1]), p.viewportW, p.viewportH, p.DarkMode()), nil
+		}
+		return false, nil
 	case "esm":
 		if len(a) >= 3 && !p.skipExternalScripts {
 			baseStr := fmt.Sprint(a[1])

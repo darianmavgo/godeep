@@ -119,7 +119,9 @@ func webrefCmd(r *Run, args []string) error {
 	if err != nil {
 		return err
 	}
-	pureCap, err := webref.CapturePureGo(r.ctx, f.url, f.width, f.height, f.settle)
+	pureCap, err := webref.CapturePureGoWithOptions(r.ctx, f.url, f.width, f.height, f.settle, webref.PureGoOptions{
+		DarkMode: chromeCap.DarkMode,
+	})
 	if err != nil {
 		return err
 	}

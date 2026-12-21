@@ -83,6 +83,7 @@ const (
 	propBorderLeftColor
 	propFloat
 	propClear
+	propBoxShadow
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -159,6 +160,7 @@ var propByName = map[string]propID{
 	"border-left-color":     propBorderLeftColor,
 	"float":                 propFloat,
 	"clear":                 propClear,
+	"box-shadow":            propBoxShadow,
 }
 
 type declParsed struct {
@@ -173,6 +175,8 @@ type declParsed struct {
 	numOK      bool
 	strVal     string
 	grad       *RadialGradient
+	linGrad    *LinearGradient
+	shadows    []BoxShadow
 }
 
 func preparseDecl(prop, val string) declParsed {
@@ -199,7 +203,10 @@ func preparseDecl(prop, val string) declParsed {
 		dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
 	case propBackgroundImage:
 		dp.grad = parseRadialGradient(val)
+		dp.linGrad = parseLinearGradient(val)
 		dp.strVal = parseBackgroundURL(val)
+	case propBoxShadow:
+		dp.shadows = parseBoxShadows(val, RootFontSize)
 	case propOpacity:
 		if f, err := strconv.ParseFloat(strings.TrimSpace(val), 64); err == nil {
 			if f < 0 {

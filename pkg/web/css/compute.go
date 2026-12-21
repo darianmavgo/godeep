@@ -19,13 +19,40 @@ type RadialGradient struct {
 	EndStop    float64 // fraction [0..1] where EndColor is reached (default 1.0)
 }
 
+// GradientStop is one color stop in a CSS gradient.
+type GradientStop struct {
+	Color  color.NRGBA
+	Pos    float64 // normalized [0..1]
+	HasPos bool
+}
+
+// LinearGradient represents a CSS linear-gradient() background image.
+// AngleDeg uses CSS bearing degrees (0deg = to top, 90deg = to right, 180deg = to bottom).
+type LinearGradient struct {
+	AngleDeg float64
+	Stops    []GradientStop
+}
+
+// BoxShadow represents one parsed CSS box-shadow layer.
+type BoxShadow struct {
+	OffsetX float64
+	OffsetY float64
+	Blur    float64
+	Spread  float64
+	Color   color.NRGBA
+	HasCol  bool // false means use element's currentcolor
+	Inset   bool
+}
+
 type Style struct {
 	Display         string
 	Color           color.NRGBA
 	Background      color.NRGBA
 	HasBG           bool
 	RadialGrad      *RadialGradient
+	LinearGrad      *LinearGradient
 	BackgroundImage string
+	BoxShadows      []BoxShadow
 	Opacity         float64
 
 	FontSize   float64
@@ -160,6 +187,25 @@ type RuleSet struct {
 	byTag         map[string][]Rule
 	universal     []Rule
 	hasPositional bool
+	darkMode      bool
+	darkModeSet   bool
+}
+
+// SetDarkMode overrides prefers-color-scheme evaluation for this RuleSet.
+func (rs *RuleSet) SetDarkMode(dark bool) {
+	if rs == nil {
+		return
+	}
+	rs.darkMode = dark
+	rs.darkModeSet = true
+}
+
+// DarkMode reports whether prefers-color-scheme: dark is active for this RuleSet.
+func (rs *RuleSet) DarkMode() bool {
+	if rs != nil && rs.darkModeSet {
+		return rs.darkMode
+	}
+	return DarkMode()
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
@@ -269,6 +315,8 @@ func (rs *RuleSet) ApplyDirtyNodes(nodes []*dom.Node, out map[*dom.Node]*Style) 
 	share := make(map[shareKey]shareEntry, 16)
 	parentCanonMap := make(map[*Style]uint32, 8)
 	var nextCanon uint32 = 1
+	vw, vh := Viewport()
+	dark := rs.DarkMode()
 
 	var walk func(*dom.Node, *Style, uint32)
 	walk = func(n *dom.Node, par *Style, parCanon uint32) {
@@ -343,7 +391,7 @@ func (rs *RuleSet) ApplyDirtyNodes(nodes []*dom.Node, out map[*dom.Node]*Style) 
 				}
 			}
 			oldSt := out[n]
-			st := Compute(n, par, cand)
+			st := computeWithMedia(n, par, cand, vw, vh, dark)
 			out[n] = st
 			if !st.LayoutEqual(oldSt) {
 				layoutChanged = true
@@ -367,6 +415,9 @@ func (rs *RuleSet) ApplyDirtyNodes(nodes []*dom.Node, out map[*dom.Node]*Style) 
 				}
 			})
 			srs := NewRuleSet(shadowRules)
+			if rs.darkModeSet {
+				srs.SetDarkMode(dark)
+			}
 			for k, v := range srs.applyWithParent(n.ShadowRoot, next) {
 				out[k] = v
 			}
@@ -409,6 +460,8 @@ func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.No
 		share = map[shareKey]shareEntry{}
 	}
 	var nextCanon uint32 = 1
+	vw, vh := Viewport()
+	dark := rs.DarkMode()
 
 	var walk func(*dom.Node, *Style, uint32)
 	walk = func(n *dom.Node, parent *Style, parentCanon uint32) {
@@ -479,7 +532,7 @@ func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.No
 					cand = append(cand, cr...)
 				}
 			}
-			st := Compute(n, parent, cand)
+			st := computeWithMedia(n, parent, cand, vw, vh, dark)
 			out[n] = st
 			next = st
 			nextCanon++
@@ -500,6 +553,9 @@ func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.No
 				}
 			})
 			srs := NewRuleSet(shadowRules)
+			if rs.darkModeSet {
+				srs.SetDarkMode(dark)
+			}
 			for k, v := range srs.applyWithParent(n.ShadowRoot, next) {
 				out[k] = v
 			}
@@ -540,6 +596,13 @@ func better(a, b winner) bool {
 
 // Compute returns the computed style of element n.
 func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
+	vw, vh := Viewport()
+	return computeWithMedia(n, parent, rules, vw, vh, darkModeEnabled.Load())
+}
+
+// computeWithMedia returns the computed style of element n evaluated against
+// explicit viewport dimensions and prefers-color-scheme preference.
+func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, dark bool) *Style {
 	if parent == nil {
 		parent = Initial()
 	}
@@ -631,7 +694,7 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	}
 
 	for _, r := range rules {
-		if r.Media != "" && !mediaOK(r.Media) {
+		if r.Media != "" && !EvalMediaFor(r.Media, vw, vh, dark) {
 			continue
 		}
 		if !Match(r.Sel, n) {
@@ -1135,11 +1198,33 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 		w := wins[propBackgroundImage]
 		if !w.parsed.hasVar {
 			st.RadialGrad = w.parsed.grad
+			st.LinearGrad = w.parsed.linGrad
 			st.BackgroundImage = w.parsed.strVal
 		} else {
 			v := strVal(propBackgroundImage)
 			st.RadialGrad = parseRadialGradient(v)
+			st.LinearGrad = parseLinearGradient(v)
 			st.BackgroundImage = parseBackgroundURL(v)
+		}
+	}
+	if has(propBoxShadow) {
+		w := wins[propBoxShadow]
+		var shadows []BoxShadow
+		if !w.parsed.hasVar {
+			shadows = w.parsed.shadows
+		} else {
+			shadows = parseBoxShadows(strVal(propBoxShadow), st.FontSize)
+		}
+		if len(shadows) > 0 {
+			resolved := make([]BoxShadow, len(shadows))
+			copy(resolved, shadows)
+			for i := range resolved {
+				if !resolved[i].HasCol {
+					resolved[i].Color = st.Color
+					resolved[i].HasCol = true
+				}
+			}
+			st.BoxShadows = resolved
 		}
 	}
 	if has(propTextAlign) {
@@ -1397,6 +1482,206 @@ func parseRadialGradient(s string) *RadialGradient {
 		}
 	}
 	return g
+}
+
+// parseLinearGradient parses CSS linear-gradient([angle | to <side-or-corner>,] stop, stop...).
+func parseLinearGradient(s string) *LinearGradient {
+	low := strings.ToLower(s)
+	idx := strings.Index(low, "linear-gradient(")
+	if idx < 0 {
+		return nil
+	}
+	start := idx + len("linear-gradient(")
+	depth, end := 1, start
+	for end < len(s) && depth > 0 {
+		if s[end] == '(' {
+			depth++
+		} else if s[end] == ')' {
+			depth--
+			if depth == 0 {
+				break
+			}
+		}
+		end++
+	}
+	if depth != 0 {
+		return nil
+	}
+	args := splitTopCommas(s[start:end])
+	if len(args) < 2 {
+		return nil
+	}
+	angle := 180.0 // CSS default: to bottom
+	stopIdx := 0
+	if ang, ok := parseGradientAngle(args[0]); ok {
+		angle = ang
+		stopIdx = 1
+	}
+	var stops []GradientStop
+	for _, arg := range args[stopIdx:] {
+		toks := tokenize(arg)
+		if len(toks) == 0 {
+			continue
+		}
+		c, _, ok := ParseColor(toks[0])
+		if !ok {
+			continue
+		}
+		st := GradientStop{Color: c}
+		if len(toks) >= 2 {
+			if p, ok := parsePctFrac(toks[1]); ok {
+				st.Pos = p
+				st.HasPos = true
+			}
+		}
+		stops = append(stops, st)
+	}
+	if len(stops) < 2 {
+		return nil
+	}
+	// Normalize unspecified stop positions per CSS Images 3.
+	if !stops[0].HasPos {
+		stops[0].Pos = 0
+		stops[0].HasPos = true
+	}
+	if !stops[len(stops)-1].HasPos {
+		stops[len(stops)-1].Pos = 1
+		stops[len(stops)-1].HasPos = true
+	}
+	for i := 0; i < len(stops); {
+		if stops[i].HasPos {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(stops) && !stops[j].HasPos {
+			j++
+		}
+		startPos := stops[i-1].Pos
+		endPos := stops[j].Pos
+		span := float64(j - (i - 1))
+		for k := i; k < j; k++ {
+			stops[k].Pos = startPos + (endPos-startPos)*float64(k-(i-1))/span
+			stops[k].HasPos = true
+		}
+		i = j
+	}
+	return &LinearGradient{AngleDeg: angle, Stops: stops}
+}
+
+func parseGradientAngle(s string) (float64, bool) {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if strings.HasPrefix(low, "to ") {
+		fields := strings.Fields(low[3:])
+		dx, dy := 0.0, 0.0
+		for _, f := range fields {
+			switch f {
+			case "top":
+				dy = -1
+			case "bottom":
+				dy = 1
+			case "left":
+				dx = -1
+			case "right":
+				dx = 1
+			default:
+				return 0, false
+			}
+		}
+		if dx == 0 && dy == 0 {
+			return 0, false
+		}
+		switch {
+		case dx == 0 && dy == -1:
+			return 0, true
+		case dx == 1 && dy == -1:
+			return 45, true
+		case dx == 1 && dy == 0:
+			return 90, true
+		case dx == 1 && dy == 1:
+			return 135, true
+		case dx == 0 && dy == 1:
+			return 180, true
+		case dx == -1 && dy == 1:
+			return 225, true
+		case dx == -1 && dy == 0:
+			return 270, true
+		case dx == -1 && dy == -1:
+			return 315, true
+		}
+		return 180, true
+	}
+	switch {
+	case strings.HasSuffix(low, "deg"):
+		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "deg")), 64)
+		return v, err == nil
+	case strings.HasSuffix(low, "turn"):
+		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "turn")), 64)
+		return v * 360.0, err == nil
+	case strings.HasSuffix(low, "rad"):
+		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "rad")), 64)
+		return v * 180.0 / 3.141592653589793, err == nil
+	case strings.HasSuffix(low, "grad"):
+		v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(low, "grad")), 64)
+		return v * 0.9, err == nil
+	}
+	return 0, false
+}
+
+// parseBoxShadows parses comma-separated CSS box-shadow layers.
+func parseBoxShadows(s string, fontSize float64) []BoxShadow {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.EqualFold(s, "none") || strings.EqualFold(s, "initial") || strings.EqualFold(s, "unset") {
+		return nil
+	}
+	var out []BoxShadow
+	for _, layer := range splitTopCommas(s) {
+		toks := tokenize(layer)
+		if len(toks) < 2 {
+			continue
+		}
+		var sh BoxShadow
+		var nums []float64
+		valid := true
+		for _, tok := range toks {
+			low := strings.ToLower(tok)
+			if low == "inset" {
+				sh.Inset = true
+				continue
+			}
+			if l, ok := parseLen(tok); ok && l.Unit != UnitAuto && l.Unit != UnitPercent {
+				if px, ok := Resolve(l, fontSize, 0); ok {
+					nums = append(nums, px)
+					continue
+				}
+			}
+			if c, current, ok := ParseColor(tok); ok {
+				if !current {
+					sh.Color = c
+					sh.HasCol = true
+				}
+				continue
+			}
+			valid = false
+			break
+		}
+		if !valid || len(nums) < 2 || len(nums) > 4 {
+			continue
+		}
+		sh.OffsetX = nums[0]
+		sh.OffsetY = nums[1]
+		if len(nums) >= 3 {
+			if nums[2] < 0 {
+				continue // negative blur radius is invalid per CSS Backgrounds 3
+			}
+			sh.Blur = nums[2]
+		}
+		if len(nums) >= 4 {
+			sh.Spread = nums[3]
+		}
+		out = append(out, sh)
+	}
+	return out
 }
 
 func parsePctFrac(s string) (float64, bool) {

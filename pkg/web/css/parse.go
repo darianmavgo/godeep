@@ -517,7 +517,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "opacity", "visibility", "pointer-events", "transform",
+		"display", "color", "background-color", "background-image", "box-shadow", "opacity", "visibility", "pointer-events", "transform",
 		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
@@ -607,7 +607,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("background-color", "transparent", imp, order, out)
 			return
 		}
-		if strings.Contains(lowVal, "radial-gradient(") || strings.Contains(lowVal, "url(") {
+		if strings.Contains(lowVal, "radial-gradient(") || strings.Contains(lowVal, "linear-gradient(") || strings.Contains(lowVal, "url(") {
 			emit("background-image", val, imp, order, out)
 		}
 		for _, tok := range tokenize(val) {

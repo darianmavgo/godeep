@@ -71,6 +71,7 @@ type Options struct {
 	Settle              time.Duration                                     // virtual clock settle duration after load
 	SkipExternalScripts bool                                              // run inline scripts without fetching external src
 	WallClock           bool                                              // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
 	ParentPostMessage   func(dataJSON, targetOrigin string)               // optional cross-frame postMessage callback for iframe sub-realms
 	IframeDepth         int                                               // nesting guard for sub-frame loading
 }
@@ -144,6 +145,8 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
+	darkMode            bool
+	darkModeSet         bool
 	esmLoaded           map[string]bool
 	esmBase             string
 	importMap           map[string]string
@@ -298,6 +301,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		viewportH:           vh,
 		skipExternalScripts: opt.SkipExternalScripts,
 		wallClock:           opt.WallClock,
+		darkMode:            opt.DarkMode,
+		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
 	}
@@ -307,6 +312,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	type sheetItem struct {
 		inline string
 		href   string
+		media  string
 	}
 	type imgItem struct {
 		node *dom.Node
@@ -324,10 +330,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		switch n.Tag {
 		case "style":
-			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent()})
+			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent(), media: strings.TrimSpace(n.Get("media"))})
 		case "link":
 			if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" {
-				sheetItems = append(sheetItems, sheetItem{href: n.Get("href")})
+				sheetItems = append(sheetItems, sheetItem{href: n.Get("href"), media: strings.TrimSpace(n.Get("media"))})
 			}
 		case "img":
 			if src := n.Get("src"); src != "" {
@@ -438,7 +444,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		if sheetWarns[i] != "" {
 			out.Warnings = append(out.Warnings, sheetWarns[i])
 		} else if sheetTexts[i] != "" {
-			sheets = append(sheets, sheetTexts[i])
+			txt := sheetTexts[i]
+			if mq := sheetItems[i].media; mq != "" && !strings.EqualFold(mq, "all") {
+				txt = "@media " + mq + " { " + txt + " }"
+			}
+			sheets = append(sheets, txt)
 		}
 	}
 	for i := range uniqImgs {
