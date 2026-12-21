@@ -80,16 +80,107 @@ func rm(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 }
 
 func mkdir(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
-	if len(args) == 0 {
-		return errors.New("usage: mkdir PATH...")
-	}
+	var parents, verbose bool
+	var paths []string
+	endFlags := false
 	for _, a := range args {
-		w, path, err := writable(ctx, env, a)
+		if !endFlags && a == "--" {
+			endFlags = true
+			continue
+		}
+		if !endFlags && strings.HasPrefix(a, "--") {
+			switch a {
+			case "--parents":
+				parents = true
+			case "--verbose":
+				verbose = true
+			default:
+				return fmt.Errorf("unknown option %s", a)
+			}
+			continue
+		}
+		if !endFlags && strings.HasPrefix(a, "-") && len(a) > 1 {
+			for _, c := range a[1:] {
+				switch c {
+				case 'p':
+					parents = true
+				case 'v':
+					verbose = true
+				default:
+					return fmt.Errorf("unknown option -%c", c)
+				}
+			}
+			continue
+		}
+		paths = append(paths, a)
+	}
+	if len(paths) == 0 {
+		return errors.New("usage: mkdir [-pv] PATH...")
+	}
+	for _, a := range paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		w, rel, err := writable(ctx, env, a)
 		if err != nil {
 			return err
 		}
-		if err := w.Mkdir(path); err != nil {
+		if !parents {
+			if err := w.Mkdir(rel); err != nil {
+				return err
+			}
+			if verbose {
+				fmt.Fprintln(env.out(), a)
+			}
+			continue
+		}
+		if err := mkdirParents(ctx, w, rel, func(dir string) {
+			if verbose {
+				fmt.Fprintln(env.out(), dir)
+			}
+		}); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// mkdirParents creates rel and any missing parent directories in w. Existing
+// directories are left alone; an existing non-directory returns an error.
+func mkdirParents(ctx context.Context, w vfs.Writable, rel string, onCreate func(string)) error {
+	if rel == "." || rel == "" {
+		return nil
+	}
+	cur := ""
+	for _, part := range strings.Split(rel, "/") {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if part == "" || part == "." {
+			continue
+		}
+		if cur == "" {
+			cur = part
+		} else {
+			cur += "/" + part
+		}
+		fi, err := fs.Stat(w, cur)
+		if err == nil {
+			if !fi.IsDir() {
+				return &fs.PathError{Op: "mkdir", Path: cur, Err: errors.New("not a directory")}
+			}
+			continue
+		}
+		if err := w.Mkdir(cur); err != nil {
+			if errors.Is(err, fs.ErrExist) {
+				if fi2, serr := fs.Stat(w, cur); serr == nil && fi2.IsDir() {
+					continue
+				}
+			}
+			return err
+		}
+		if onCreate != nil {
+			onCreate(cur)
 		}
 	}
 	return nil

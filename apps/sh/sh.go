@@ -215,7 +215,7 @@ func init() {
 		"cp":        {"cp FROM TO: copy a file (e.g. cp /Volumes/GODEEPDATA/a.txt /ram/a.txt)", cp},
 		"mv":        {"mv FROM TO: rename in a writable volume", mv},
 		"rm":        {"rm PATH...: remove files or empty directories (writable volume)", rm},
-		"mkdir":     {"mkdir PATH...: make directories (writable volume)", mkdir},
+		"mkdir":     {"mkdir [-pv] PATH...: make directories (writable volume)", mkdir},
 		"write":     {"write PATH TEXT...: write a line to a file (writable volume)", write},
 	} {
 		builtins[name] = b
@@ -297,7 +297,7 @@ func (e Env) out() io.Writer {
 func help(_ context.Context, env Env, _ *proc.Proc, _ []string) error {
 	w := table(env.out())
 	fmt.Fprintln(w, "BUILTIN\tDESCRIPTION")
-	for _, n := range []string{"help", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "/quit", "quit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "wasm", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
+	for _, n := range []string{"help", "which", "type", "clear", "ps", "kill", "uptime", "mem", "selftest", "date", "ntp", "kbdlight", "lsdev", "adt", "devtree", "irqstat", "irqlat", "rtkit", "dmastat", "lsblk", "mkfs.sqlfs", "df", "ls", "cat", "cp", "mv", "rm", "mkdir", "write", "mount9p", "umount", "ifconfig", "wifi", "bt", "target", "goshare", "tailscale", "build", "git", "host", "get", "curl", "claude", "focus", "keybind", "ping", "nc", "ssh", "play", "player", "view", "browse", "evtest", "exit", "/quit", "quit", "halt", "reboot", "enable", "probe", "kexec", "dmesg", "pprof", "kbd", "top", "restrict", "ports", "kvd", "kv", "gpu", "wm", "set", "unset", "setenv", "settings", "secrets", "wasm", "source", "scripts", "checkup", "doc", "jobs", "wait", "fg", "true", "false", "test"} {
 		b, ok := builtins[n]
 		if !ok {
 			continue

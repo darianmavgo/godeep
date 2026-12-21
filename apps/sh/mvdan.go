@@ -189,8 +189,8 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if isClosedPipeErr(err) {
 						return nil
 					}
-					var se statusErr
-					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+					var ec exitCoder
+					if !errors.As(err, &ec) && !errors.Is(err, errInterrupted) {
 						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
 					}
 					return interp.ExitStatus(exitStatus(err))
@@ -229,8 +229,8 @@ func godeepExecHandler(baseEnv Env, parent *proc.Proc) func(interp.ExecHandlerFu
 					if isClosedPipeErr(err) {
 						return nil
 					}
-					var se statusErr
-					if !errors.As(err, &se) && !errors.Is(err, errInterrupted) {
+					var ec exitCoder
+					if !errors.As(err, &ec) && !errors.Is(err, errInterrupted) {
 						fmt.Fprintf(hc.Stderr, "%s: %v\n", name, err)
 					}
 					return interp.ExitStatus(exitStatus(err))

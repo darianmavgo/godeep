@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-283 capabilities of 122 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
+284 capabilities of 122 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -69,6 +69,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  | 2026-12-19 09:27 | Boot agy-1797690359 (commit 38b4f90): TestAgy PASS natively on M1 Pro over Wi-Fi + TLS with GEMINI_API_KEY (secrets) and gemini-flash-lite-latest: internet 243ms, clock synced 14:27Z, streaming reply OK in 727ms, multi-turn read_file /proc/version tool call in 1.217s; claude/grok native boots still separate |
 | Appearance settings pane and command | 2026-12-19 21:21 |  |  | Added Settings -> Appearance pane (live miniature desktop preview, Dark/Light mode + godeep-light.gss, 3-dot theme swatches, circular accent color presets + custom #rrggbb, wallpaper + cover/contain/center fit, window corners/borders/shadows/gaps, top bar & density, reset), appearance shell builtin, and live Gio window re-theming on restyle; 50x -race host tests, DESKAPPS_PNG visual review, nofakes, go vet, and bare-metal make kernel pass; not yet tested on Parallels or native Mac |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| POSIX shell polish (mkdir -p, which/type, grep -E/-i/-n/-v/-c/-l/-q) | 2026-12-20 22:55 |  |  | Added mkdir -p/--parents/-v (apps/sh/fscmds.go), which [-a] and type [-a][-t] builtins (apps/sh/which.go), and POSIX grep flags (-E/-F/-i/-n/-v/-c/-l/-q/-h/-H/-e + VFS file args + exit status 1 on no-match in apps/coreutils/text.go); 5x host tests, nofakes, go vet, and applem1 build pass |
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |
 | Wi-Fi and Bluetooth menus | 2026-12-17 04:37 |  |  | What the menu's clicks do is tested (join, off and on, TestWiFi and TestBluetooth); clicking the menus themselves needs a person. |
