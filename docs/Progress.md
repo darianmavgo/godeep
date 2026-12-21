@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-291 capabilities of 123 drivers and subsystems: 153 confirmed native, 10 seen on Parallels.
+292 capabilities of 123 drivers and subsystems: 154 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -748,6 +748,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | slot logos: lab coat on dev slots | 2026-12-11 19:50 |  |  | Dev slots (latest, slot-a, slot-b) draw the lab-coat gopher (assets/logo/m1n1-dev.logo from assets/labcoat.png, tools/mklogo); stable keeps the plain gopher. Wired into native.sh, godev native self-host and shell slot install; m1n1 and GoBoot both draw the payload. Payload checked by rendering it back on the host. Not seen on a native boot yet; needs the next make native. |
+| slot-a <-> slot-b A/B boot slot ring | 2026-12-09 |  | 2026-12-21 07:47 | Confirmed natively on M1 Pro (192.168.4.200): slot install /Volumes/GODEEPDATA/godeep/latest/Image.gz installed slot-a (bootargs: godeep.slot=a) -> BOOTGODEEP1:/m1n1/boot.bin and clean SMC reboot booted cleanly into running: a, target: slot-b, active: slot-a |
 
 ## `pkg/compositor`
 
