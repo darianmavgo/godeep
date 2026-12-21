@@ -225,3 +225,23 @@ func TestTrayMenus(t *testing.T) {
 		t.Fatalf("Sunday first %q", dec[1:3])
 	}
 }
+
+func TestDeckVolKeysUnmute(t *testing.T) {
+	d := newDeck()
+	d.Do("mute")
+	if !d.muted {
+		t.Fatal("expected muted after mute")
+	}
+	d.Do("volup")
+	if d.muted {
+		t.Fatal("volup should unmute when volume > 0")
+	}
+	if label := volumeLabel(d.snap()); label == "Muted" {
+		t.Fatalf("volumeLabel after volup = %q, want non-Muted", label)
+	}
+	d.Do("mute")
+	d.Do("voldown")
+	if d.muted && d.volume > 0 {
+		t.Fatalf("voldown should unmute when volume > 0 (vol=%d)", d.volume)
+	}
+}

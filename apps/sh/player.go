@@ -92,8 +92,14 @@ func (d *deck) Do(op string) {
 		d.playing = true
 	case "volup":
 		d.volume = min(100, d.volume+6)
+		if d.volume > 0 {
+			d.muted = false
+		}
 	case "voldown":
 		d.volume = max(0, d.volume-6)
+		if d.volume > 0 {
+			d.muted = false
+		}
 	case "mute":
 		d.muted = !d.muted
 	case "quiet":

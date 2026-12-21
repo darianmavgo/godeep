@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-305 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+306 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -104,6 +104,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | time zone and calendar | 2026-12-17 04:45 |  |  | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Not tested on the Mac; needs a native boot. |
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | TestDesktop passes again; its trash step waits for the entry now. Before that, native since 2026-12-16 23:47. |
 | video playback | 2026-12-16 16:02 |  | 2026-12-16 16:17 | Boot 13, TestVideo: 239 of 240 pictures of a 1080p60 H.264 film shown in a desktop window, 0.03 ms late on average, paced by the sound; seeking works. H.265 and VP9 in MP4 and MOV use the same path; ProRes is decoded in Go on every target and not tried on a screen. No person has watched it. No WebM. |
+| volume keys unmute speaker icon | 2026-12-21 16:57 |  |  | Fixed volup/voldown in apps/sh/player.go to clear d.muted when volume > 0 (matching macOS and vol:+N slider behavior) so pressing F11/F12 or tray Louder/Quieter unmutes and updates the speaker icon immediately; verified 3x with TestDeckVolKeysUnmute |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
 | wifi auto early boot connect (no selftest delay, no re-join) | 2026-12-21 10:05 |  |  | Added wifi auto as a concurrent NativeAutorun chain in kernel/autorun.go so Wi-Fi joins immediately when wlan0 finishes firmware boot (~1.4s) instead of waiting ~13s for sleep 5 + selftest; updated wifiAuto in apps/sh/wificmd.go to wait up to 10s for GODEEPDATA/wlan0 and skip re-scanning/re-joining if already associated with a saved SSID; 3x initd/sh tests, nofakes, go vet, and applem1 image build pass |
 
