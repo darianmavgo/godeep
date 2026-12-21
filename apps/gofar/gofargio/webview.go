@@ -108,7 +108,7 @@ func (ws *webState) reset() {
 // HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
 // load through pkg/web/content (Blink DOM/CSS + QuickJS).
 // Banquet/SQLite targets and non-HTML files fall back to opt.Open / gofar.DetectAndParse.
-func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (doc *gofar.Document, page *content.Page, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	if vw <= 0 {
 		vw = content.DefaultViewport
 	}
@@ -130,7 +130,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 			trimmed = strings.TrimPrefix(trimmed, trimmed[:len("godeep://banquet/")])
 		} else {
 			p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist)
-			return nil, p, n, trimmed, lerr
+			return nil, p, nil, n, trimmed, lerr
 		}
 	}
 
@@ -138,10 +138,10 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 	if _, isBanquet := gofar.ParseBanquet(trimmed); isBanquet && !strings.HasPrefix(trimmed, "http://") && !strings.HasPrefix(trimmed, "https://") {
 		if w.opt.Open != nil {
 			d, oerr := w.opt.Open(ctx, trimmed)
-			return d, nil, 0, trimmed, oerr
+			return d, nil, nil, 0, trimmed, oerr
 		}
 		d, oerr := gofar.OpenPage(ctx, trimmed, os.ReadFile, nil)
-		return d, nil, 0, trimmed, oerr
+		return d, nil, nil, 0, trimmed, oerr
 	}
 
 	// Helper to read a local file via opt.ReadFile or host os.ReadFile.
@@ -169,18 +169,20 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 		dur := time.Since(start)
 		var se *fetch.StatusError
 		if ferr != nil && !(errors.As(ferr, &se) && res != nil && len(res.Body) > 0) {
-			return nil, nil, 0, norm, ferr
+			return nil, nil, nil, 0, norm, ferr
 		}
 		finalURL := norm
 		if res.URL != "" {
 			finalURL = res.URL
 		}
 		ct := ""
+		cd := ""
 		if res.Header != nil {
 			ct = res.Header.Get("Content-Type")
+			cd = res.Header.Get("Content-Disposition")
 		}
-		if isHTMLContent(ct, finalURL, res.Body) {
-			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, string(res.Body), content.Options{
+		loadRenderedHTML := func(markup string) (*content.Page, error) {
+			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, markup, content.Options{
 				ViewportWidth:  vw,
 				ViewportHeight: vh,
 				Fetcher:        f,
@@ -206,11 +208,33 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 					Error:      errMsg,
 				})
 			}
-			return nil, p, len(res.Body), finalURL, lerr
+			return p, lerr
 		}
-		// Non-HTML HTTP response (image, PDF, SQLite, JSON, plain text).
+		if isDownloadResponse(ct, cd, finalURL) && w.opt.SaveDownload != nil {
+			fname := downloadFilename(cd, finalURL, ct)
+			savedPath, serr := w.opt.SaveDownload(ctx, fname, res.Body)
+			return nil, nil, &downloadResult{
+				filename: fname,
+				size:     len(res.Body),
+				path:     savedPath,
+				err:      serr,
+			}, len(res.Body), finalURL, nil
+		}
+		if isHTMLContent(ct, finalURL, res.Body) {
+			p, lerr := loadRenderedHTML(string(res.Body))
+			return nil, p, nil, len(res.Body), finalURL, lerr
+		}
+		if isJSONContent(ct, finalURL) {
+			p, lerr := loadRenderedHTML(renderJSONViewerHTML(finalURL, ct, res.Body))
+			return nil, p, nil, len(res.Body), finalURL, lerr
+		}
+		if isCodeOrTextContent(ct, finalURL) {
+			p, lerr := loadRenderedHTML(renderCodeViewerHTML(finalURL, ct, res.Body))
+			return nil, p, nil, len(res.Body), finalURL, lerr
+		}
+		// Non-HTML HTTP response (image, PDF when SaveDownload is nil, SQLite).
 		d, perr := gofar.DetectAndParse(finalURL, res.Body)
-		return d, nil, len(res.Body), finalURL, perr
+		return d, nil, nil, len(res.Body), finalURL, perr
 	}
 
 	// 4. Local file or file:// URL.
@@ -242,19 +266,19 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				Bytes:  len(raw),
 			})
 		}
-		return nil, p, len(raw), norm, lerr
+		return nil, p, nil, len(raw), norm, lerr
 	}
 
 	// 5. Fallback to opt.Open (handles Banquet paths, images, PDFs, Markdown, plain text, custom openers).
 	if w.opt.Open != nil {
 		d, oerr := w.opt.Open(ctx, norm)
-		return d, nil, 0, norm, oerr
+		return d, nil, nil, 0, norm, oerr
 	}
 	if rerr != nil {
-		return nil, nil, 0, norm, rerr
+		return nil, nil, nil, 0, norm, rerr
 	}
 	d, perr := gofar.DetectAndParse(norm, raw)
-	return d, nil, len(raw), norm, perr
+	return d, nil, nil, len(raw), norm, perr
 }
 
 func localFileURL(p string) string {
@@ -282,7 +306,7 @@ func isHTMLContent(contentType, rawURL string, body []byte) bool {
 	case "text/html", "application/xhtml+xml":
 		return true
 	}
-	if strings.HasPrefix(ct, "image/") || ct == "application/pdf" || ct == "application/json" || ct == "text/plain" {
+	if strings.HasPrefix(ct, "image/") || isJSONContent(ct, "") || isCodeOrTextContent(ct, "") || isDownloadResponse(ct, "", "") {
 		return false
 	}
 	// Check SQLite magic.

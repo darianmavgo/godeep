@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"io/fs"
 	"net"
+	"path"
 	"strings"
 	"time"
 
@@ -228,7 +229,10 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
 			},
 			ReadFile: read,
-			Fetcher:  webFetcher,
+			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
+				return saveGoFarDownload(dctx, env, filename, data)
+			},
+			Fetcher: webFetcher,
 			Store:    st,
 			OnYouTube: func(u string) {
 				launchYouTubeFromGoFar(env, u)
@@ -237,6 +241,46 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			Close: close,
 		}, target)
 	})
+}
+
+func saveGoFarDownload(ctx context.Context, env Env, filename string, data []byte) (string, error) {
+	clean := gofargio.SanitizeDownloadFilename(filename)
+	w, relDir, err := writable(ctx, env, "/Volumes/GODEEPDATA/Downloads")
+	basePrefix := "/Volumes/GODEEPDATA/Downloads"
+	if err != nil {
+		w, relDir, err = writable(ctx, env, "ram:/Downloads")
+		basePrefix = "ram:/Downloads"
+		if err != nil {
+			return "", err
+		}
+	}
+	_ = w.Mkdir(relDir)
+
+	candidate := dedupeDownloadName(w, relDir, clean)
+	relPath := path.Join(relDir, candidate)
+	if err := w.WriteFile(relPath, data); err != nil {
+		return "", err
+	}
+	return basePrefix + "/" + candidate, nil
+}
+
+func dedupeDownloadName(f fs.FS, dir, filename string) string {
+	if _, err := fs.Stat(f, path.Join(dir, filename)); err != nil {
+		return filename
+	}
+	ext := path.Ext(filename)
+	stem := strings.TrimSuffix(filename, ext)
+	if stem == "" {
+		stem = filename
+		ext = ""
+	}
+	for i := 1; i < 10000; i++ {
+		cand := fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		if _, err := fs.Stat(f, path.Join(dir, cand)); err != nil {
+			return cand
+		}
+	}
+	return filename
 }
 
 func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {

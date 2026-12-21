@@ -52,6 +52,10 @@ type Options struct {
 	Images func(ctx context.Context, doc *gofar.Document, put func(src string, img image.Image))
 	// ReadFile reads a local/VFS path (used for local .html files).
 	ReadFile func(ctx context.Context, path string) ([]byte, error)
+	// SaveDownload, when set, persists a downloaded response body (e.g.
+	// Content-Disposition: attachment or binary MIME type) and returns the
+	// saved path.
+	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
 	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
 	Fetcher *fetch.Fetcher
@@ -126,10 +130,11 @@ type Tab struct {
 	history                     []string
 	at                          int // history[at] is shown
 
-	web      webState
-	find     findState
-	devtools devToolsState
-	ac       autocompleteState
+	web           webState
+	find          findState
+	devtools      devToolsState
+	ac            autocompleteState
+	downloadToast downloadToastState
 
 	doc    *gofar.Document
 	err    error
@@ -148,13 +153,16 @@ type Tab struct {
 }
 
 type loaded struct {
-	seq     int
-	target  string
-	doc     *gofar.Document
-	webPage *content.Page
-	rawSize int
-	err     error
-	took    time.Duration
+	seq           int
+	target        string
+	doc           *gofar.Document
+	webPage       *content.Page
+	download      *downloadResult
+	pushedHistory bool
+	prevBar       string
+	rawSize       int
+	err           error
+	took          time.Duration
 }
 
 type loadedImage struct {
@@ -259,6 +267,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.opt.OnYouTube(target)
 		return
 	}
+	prevBar := w.bar.Text()
 	if push {
 		w.history = append(w.history[:min(w.at+1, len(w.history))], target)
 		w.at = len(w.history) - 1
@@ -277,8 +286,19 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gofar-load", func() {
 		start := time.Now()
-		doc, page, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist)
-		l := loaded{seq: seq, target: finalTarget, doc: doc, webPage: page, rawSize: rawSize, err: err, took: time.Since(start)}
+		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, vw, vh, bms, hist)
+		l := loaded{
+			seq:           seq,
+			target:        finalTarget,
+			doc:           doc,
+			webPage:       page,
+			download:      dl,
+			pushedHistory: push,
+			prevBar:       prevBar,
+			rawSize:       rawSize,
+			err:           err,
+			took:          time.Since(start),
+		}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
@@ -346,6 +366,21 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.loading, w.took = false, l.took
+	if l.download != nil {
+		if l.pushedHistory && len(w.history) > 0 && w.at == len(w.history)-1 {
+			w.history = w.history[:len(w.history)-1]
+			if w.at > 0 {
+				w.at--
+			}
+		}
+		if w.at >= 0 && w.at < len(w.history) {
+			w.bar.SetText(w.history[w.at])
+		} else {
+			w.bar.SetText(l.prevBar)
+		}
+		w.showDownloadToast(l.download)
+		return
+	}
 	w.web.reset()
 	w.find.reset()
 	w.web.page = l.webPage
@@ -418,6 +453,7 @@ func (w *Tab) frame(gtx layout.Context) {
 				}),
 			)
 		}),
+		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.statusBar),
 	)
 	w.autocompleteOverlay(gtx)
@@ -534,6 +570,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			} else if w.loading && w.cancel != nil {
 				w.cancel()
 				w.loading = false
+			} else if w.downloadToast.visible {
+				w.DismissDownloadToast()
 			}
 		}
 	}
@@ -581,6 +619,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
+	}
+	if w.downloadToast.visible && w.downloadToast.closeBtn.Clicked(gtx) {
+		w.DismissDownloadToast()
 	}
 	if g := w.grid(); g != nil {
 		b := g.Banquet
