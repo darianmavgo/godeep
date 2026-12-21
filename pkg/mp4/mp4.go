@@ -1,6 +1,6 @@
 // Package mp4 reads MP4, MOV and M4A files (ISO/IEC 14496-12, and Apple's
-// QuickTime original): the tracks, and where each of their samples is.
-// Files in fragments are not read.
+// QuickTime original): the tracks, and where each of their samples is,
+// including fragmented MP4 (DASH/fMP4) streams.
 package mp4
 
 import (
@@ -36,6 +36,9 @@ type Track struct {
 
 	timescale uint32
 	shift     int64 // of the presentation times, by an edit list
+	trackID   uint32
+	rawStsd   []byte
+	decodeEnd int64 // running decode time in timescale ticks for fragments
 }
 
 // Sample is one picture or piece of sound.
@@ -89,6 +92,9 @@ func each(b []byte, f func(kind string, body []byte) error) error {
 
 // Open reads the file's index; r is read again for the samples.
 func Open(r io.ReaderAt, size int64) (*File, error) {
+	var f *File
+	var trex map[uint32]trexDefaults
+	var fragmented bool
 	for at := int64(0); at+8 <= size; {
 		var h [16]byte
 		n := min(16, size-at)
@@ -109,7 +115,8 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 		if length < head || length > size-at {
 			return nil, errShort
 		}
-		if kind == "moov" {
+		switch kind {
+		case "moov":
 			if length > 256<<20 {
 				return nil, errors.New("mp4: the index is too large")
 			}
@@ -117,16 +124,42 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 			if n, err := r.ReadAt(b, at+head); n < len(b) {
 				return nil, err
 			}
-			return index(b)
+			var err error
+			f, trex, fragmented, err = index(b)
+			if err != nil {
+				return nil, err
+			}
+			if !fragmented {
+				return f, nil
+			}
+		case "moof":
+			if f != nil && fragmented {
+				if length > 64<<20 {
+					return nil, errors.New("mp4: fragment index is too large")
+				}
+				b := make([]byte, length-head)
+				if n, err := r.ReadAt(b, at+head); n < len(b) {
+					return nil, err
+				}
+				if err := f.readMoof(b, at, trex); err != nil {
+					return nil, err
+				}
+			}
 		}
 		at += length
+	}
+	if f != nil {
+		f.finishFragments()
+		return f, nil
 	}
 	return nil, errors.New("mp4: no index (moov)")
 }
 
-func index(b []byte) (*File, error) {
+func index(b []byte) (*File, map[uint32]trexDefaults, bool, error) {
 	f := &File{}
 	timescale := uint32(0)
+	var trex map[uint32]trexDefaults
+	fragmented := false
 	err := each(b, func(kind string, body []byte) error {
 		switch kind {
 		case "mvhd":
@@ -141,11 +174,15 @@ func index(b []byte) (*File, error) {
 			}
 			f.Tracks = append(f.Tracks, t)
 		case "mvex":
-			return errors.New("mp4: files in fragments aren't supported")
+			fragmented = true
+			if trex == nil {
+				trex = map[uint32]trexDefaults{}
+			}
+			return parseMvex(body, trex)
 		}
 		return nil
 	})
-	return f, err
+	return f, trex, fragmented, err
 }
 
 // header reads the timescale and duration of mvhd or mdhd.
@@ -180,12 +217,15 @@ func (t *Track) read(b []byte, movie uint32) error {
 			return each(body, walk)
 		case "tkhd":
 			at := 40
+			idOff := 12
 			if len(body) > 0 && body[0] == 1 {
 				at = 52
+				idOff = 20
 			}
 			if len(body) < at+36 {
 				return errShort
 			}
+			t.trackID = binary.BigEndian.Uint32(body[idOff:])
 			// The matrix (a b u, c d v, ...) in 16.16.
 			m := func(i int) int32 { return int32(binary.BigEndian.Uint32(body[at+4*i:])) >> 16 }
 			switch a, b, c, d := m(0), m(1), m(3), m(4); {
@@ -395,6 +435,7 @@ func (t *Track) entry(b []byte) error {
 	if len(b) < 8 {
 		return errors.New("mp4: no sample description")
 	}
+	t.rawStsd = append([]byte(nil), b...)
 	kind, body, _, err := box(b[8:])
 	if err != nil {
 		return err

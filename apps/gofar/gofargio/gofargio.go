@@ -39,6 +39,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/youtube"
 )
 
 // Options are what the window needs from its host.
@@ -56,6 +57,10 @@ type Options struct {
 	Fetcher *fetch.Fetcher
 	// Store is the optional persistent godeep.db store for origin storage.
 	Store *settings.Store
+	// OnYouTube, when set, is invoked when navigating to a YouTube video URL
+	// (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...) so the
+	// host can open it directly in godeep's hardware AVD video player.
+	OnYouTube func(url string)
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -244,6 +249,11 @@ func (w *Tab) poke() {
 func (w *Tab) navigate(target string, push bool) {
 	target = strings.TrimSpace(target)
 	if target == "" {
+		return
+	}
+	if w.opt.OnYouTube != nil && youtube.IsYouTubeVideoURL(target) {
+		w.bar.SetText(target)
+		w.opt.OnYouTube(target)
 		return
 	}
 	if push {

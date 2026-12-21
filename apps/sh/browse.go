@@ -230,8 +230,11 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			ReadFile: read,
 			Fetcher:  webFetcher,
 			Store:    st,
-			Go:       proc.Kthread,
-			Close:    close,
+			OnYouTube: func(u string) {
+				launchYouTubeFromGoFar(env, u)
+			},
+			Go:    proc.Kthread,
+			Close: close,
 		}, target)
 	})
 }
