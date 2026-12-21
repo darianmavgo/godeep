@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-289 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
+290 capabilities of 123 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -43,6 +43,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | Fixed: entries written in the same second were evicted in hash order (by the random URL port in TestCachedFetchEvicts, which made it flaky). used is now a millisecond clock that every write moves past the newest entry, so the write order is the LRU order; TestHashBurstEvictsInWriteOrder covers it. Tested on the host; not run on Parallels or the Mac. |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
+| WebRTC hardware MediaBridge and inline <video> playback | 2026-12-21 07:42 |  |  | Wired BindWebRTC (isp.Camera, aop.Mic, macaudio.Card -> webrtc.MediaBridgeConfig) into GoFar/content.Options auto-binding on JS RTCPeerConnection, added <video> dark poster + centered play badge in pkg/web/paint, and routed <video>/YouTube card clicks via OnVideo into GoDeep hardware AVD player; 3x paint/webrtc/gofar tests, nofakes, go vet, and applem1 build pass |
 | bookmarks, history, autocomplete and F12 DevTools (godeep.db) | 2026-12-20 22:48 |  |  | Added godeep.db-backed Bookmarks (Cmd+D + toolbar star, web_bookmarks), History (Cmd+Y, web_history migration), built-in godeep://bookmarks and godeep://history pages, live URL-bar autocomplete dropdown (bookmarks + history, keyboard/click), and F12/Cmd+Shift+I DevTools console with live QuickJS eval and history recall; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass |
 | default dark mode (prefers-color-scheme: dark) | 2026-12-20 22:58 |  |  | Enabled DarkMode: true across all GoFar content.Options page loads (startpage.go, webview.go) so GitHub, YouTube, and modern sites open natively in Dark Mode matching GoDeep's desktop theme; 3x apps/gofar tests, nofakes, and applem1 image build pass |
 | desktop window: Banquet bar, navigator, 4-layer HTML, images, SQLite grids | 2026-12-10 13:42 |  |  | Added daily-driver GoFar UX upgrades in apps/gofar/gofargio: Retina page zoom (Cmd+=/Cmd+-/Cmd+0, 50%-200% with clickable toolbar badge), smooth trackpad/wheel & keyboard navigation (Space/PageUp/PageDown/Home/End/Cmd+Up/Down/Cmd+[/]/Cmd+R), smart URL bar search routing (DuckDuckGo) + upgraded 6-card start page, and floating bottom-left hover URL preview pill with [Hardware Video] YouTube badge; 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass; pending native Mac push |

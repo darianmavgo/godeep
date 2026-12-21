@@ -39,7 +39,7 @@ import (
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/youtube"
+	"godeep/pkg/web/webrtc"
 )
 
 // Options are what the window needs from its host.
@@ -65,6 +65,13 @@ type Options struct {
 	// (youtube.com/watch?v=..., youtu.be/..., youtube.com/shorts/...) so the
 	// host can open it directly in godeep's hardware AVD video player.
 	OnYouTube func(url string)
+	// OnVideo, when set, is invoked when clicking an inline <video> element
+	// (with src or <source src>) or a YouTube video link (/watch?v= or youtu.be/),
+	// so the host can download and play it in godeep's hardware AVD video player.
+	OnVideo func(url string)
+	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
+	// so the host can attach a live hardware MediaBridge to it.
+	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.
@@ -262,10 +269,17 @@ func (w *Tab) navigate(target string, push bool) {
 	if target == "" {
 		return
 	}
-	if w.opt.OnYouTube != nil && youtube.IsYouTubeVideoURL(target) {
-		w.bar.SetText(target)
-		w.opt.OnYouTube(target)
-		return
+	if isYouTubeCardURL(target) {
+		if w.opt.OnVideo != nil {
+			w.bar.SetText(target)
+			w.opt.OnVideo(target)
+			return
+		}
+		if w.opt.OnYouTube != nil {
+			w.bar.SetText(target)
+			w.opt.OnYouTube(target)
+			return
+		}
 	}
 	prevBar := w.bar.Text()
 	if push {

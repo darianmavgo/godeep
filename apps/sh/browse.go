@@ -4,12 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"html"
 	"image"
 	"image/color"
+	"io"
 	"io/fs"
 	"net"
+	"net/http"
+	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +22,9 @@ import (
 
 	"godeep/apps/gofar"
 	"godeep/apps/gofar/gofargio"
+	"godeep/drivers/apple/aop"
+	"godeep/drivers/apple/isp"
+	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
@@ -25,6 +33,9 @@ import (
 	"godeep/pkg/settings"
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
+	"godeep/pkg/web/webrtc"
+	"godeep/pkg/youtube"
+	"godeep/pkg/yuv"
 )
 
 func init() {
@@ -237,9 +248,172 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			OnYouTube: func(u string) {
 				launchYouTubeFromGoFar(env, u)
 			},
+			OnVideo: func(u string) {
+				launchVideoFromGoFar(env, u)
+			},
+			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
+				return bindGoFarWebRTC(bctx, env, mgr, pcID)
+			},
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)
+	})
+}
+
+// ispCameraAdapter adapts drivers/apple/isp.Camera to webrtc.CameraSource.
+type ispCameraAdapter struct {
+	cam *isp.Camera
+}
+
+func (a ispCameraAdapter) Stream(ctx context.Context, f func(*yuv.Image) bool) error {
+	var first time.Time
+	return a.cam.Stream(ctx, func(fr isp.Frame) bool {
+		if fr.Width <= 0 || fr.Height <= 0 || fr.StrideY < fr.Width {
+			return true
+		}
+		ySize := fr.StrideY * fr.Height
+		uvRows := (fr.Height + 1) / 2
+		uvStride := fr.StrideUV
+		if uvStride <= 0 {
+			uvStride = fr.StrideY
+		}
+		uvSize := uvStride * uvRows
+		if len(fr.NV12) < ySize+uvSize {
+			return true
+		}
+		if first.IsZero() && !fr.At.IsZero() {
+			first = fr.At
+		}
+		var at time.Duration
+		if !first.IsZero() && !fr.At.IsZero() && fr.At.After(first) {
+			at = fr.At.Sub(first)
+		}
+		yPlane := fr.NV12[:ySize]
+		uvPlane := fr.NV12[ySize : ySize+uvSize]
+		stride := fr.StrideY
+		if uvStride != stride {
+			repacked := make([]byte, stride*uvRows)
+			copyW := min(stride, uvStride)
+			for r := range uvRows {
+				copy(repacked[r*stride:r*stride+copyW], uvPlane[r*uvStride:r*uvStride+copyW])
+			}
+			uvPlane = repacked
+		}
+		return f(&yuv.Image{
+			Width:  fr.Width,
+			Height: fr.Height,
+			Depth:  8,
+			Stride: stride,
+			Y:      yPlane,
+			CbCr:   uvPlane,
+			Matrix: 6, // BT.601 limited range
+			At:     at,
+		})
+	})
+}
+
+// bindGoFarWebRTC attaches real M1 Pro hardware media capabilities
+// (drivers/apple/isp.Camera, drivers/apple/aop.Mic, drivers/apple/macaudio.Card)
+// to a live WebRTC PeerConnection created by JavaScript in GoFar.
+func bindGoFarWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
+	if mgr == nil || env.Dev == nil {
+		return nil
+	}
+	id, err := strconv.Atoi(pcID)
+	if err != nil {
+		return fmt.Errorf("webrtc: invalid peer id %q: %w", pcID, err)
+	}
+	var cfg webrtc.MediaBridgeConfig
+	if cam, ok := find[*isp.Camera](env); ok && cam != nil {
+		cfg.Camera = ispCameraAdapter{cam: cam}
+	}
+	if mic, ok := find[*aop.Mic](env); ok && mic != nil {
+		cfg.Mic = mic
+	}
+	if spk, ok := find[*macaudio.Card](env); ok && spk != nil {
+		cfg.AudioSink = spk
+	}
+	if cfg.Camera == nil && cfg.Mic == nil && cfg.AudioSink == nil {
+		return nil
+	}
+	cfg.Spawn = func(fn func(context.Context)) {
+		proc.Kthread("gofar-webrtc-media", func() {
+			fn(ctx)
+		})
+	}
+	br, err := mgr.BindMedia(id, cfg)
+	if err != nil {
+		return err
+	}
+	return br.Start(ctx)
+}
+
+// launchVideoFromGoFar plays a YouTube card link or inline <video> source URL
+// clicked in GoFar on GoDeep's hardware AVD video player.
+func launchVideoFromGoFar(env Env, rawURL string) {
+	u := strings.TrimSpace(rawURL)
+	if u == "" {
+		return
+	}
+	lower := strings.ToLower(u)
+	if youtube.IsYouTubeVideoURL(u) || strings.Contains(lower, "/watch?v=") || strings.Contains(lower, "youtu.be/") {
+		launchYouTubeFromGoFar(env, u)
+		return
+	}
+	if strings.HasPrefix(lower, "file://") {
+		if pu, err := url.Parse(u); err == nil && pu.Path != "" {
+			session.load([]string{pu.Path})
+			return
+		}
+	}
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		session.load([]string{u})
+		return
+	}
+	proc.Kthread("video-gofar", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		hc, cleanup, err := youtubeHTTPClient(ctx, env)
+		if err != nil {
+			return
+		}
+		defer cleanup()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return
+		}
+		ext := ".mp4"
+		if pu, err := url.Parse(u); err == nil {
+			if e := strings.ToLower(path.Ext(pu.Path)); e == ".mp4" || e == ".m4v" || e == ".mov" || e == ".webm" || e == ".mkv" {
+				ext = e
+			}
+		}
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(u))
+		dstPath := fmt.Sprintf("ram:/gofar-video-%08x%s", h.Sum32(), ext)
+		w, rel, err := writable(ctx, env, dstPath)
+		if err != nil {
+			return
+		}
+		f, err := w.Create(rel)
+		if err != nil {
+			return
+		}
+		const maxVideoBytes = 128 << 20
+		_, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxVideoBytes))
+		closeErr := f.Close()
+		if copyErr != nil || closeErr != nil {
+			return
+		}
+		session.load([]string{dstPath})
 	})
 }
 

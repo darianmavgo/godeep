@@ -187,6 +187,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				ViewportHeight: vh,
 				Fetcher:        f,
 				Store:          st,
+				BindWebRTC:     w.opt.BindWebRTC,
 				WallClock:      true,
 				DarkMode:       true,
 			})
@@ -256,6 +257,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 			ViewportHeight: vh,
 			Fetcher:        f,
 			Store:          st,
+			BindWebRTC:     w.opt.BindWebRTC,
 			WallClock:      true,
 			DarkMode:       true,
 		})
@@ -942,7 +944,7 @@ func hoverPreviewParts(rawURL string) (badge, displayURL string) {
 	if u == "" {
 		return "", ""
 	}
-	if youtube.IsYouTubeVideoURL(u) {
+	if isYouTubeCardURL(u) || looksLikeDirectVideoURL(u) {
 		badge = "[Hardware Video]"
 	}
 	runes := []rune(u)
@@ -1173,8 +1175,30 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 		w.navigateFormPost(*res.Post)
 		return res.Post.URL
 	}
+	if res.VideoURL != "" {
+		resolved := normalizeWebNav(ws.page, res.VideoURL)
+		if w.opt.OnVideo != nil {
+			w.opt.OnVideo(resolved)
+			return resolved
+		}
+		if w.opt.OnYouTube != nil && isYouTubeCardURL(resolved) {
+			w.opt.OnYouTube(resolved)
+			return resolved
+		}
+		return resolved
+	}
 	if res.Navigate != "" {
 		resolved := normalizeWebNav(ws.page, res.Navigate)
+		if isYouTubeCardURL(resolved) {
+			if w.opt.OnVideo != nil {
+				w.opt.OnVideo(resolved)
+				return resolved
+			}
+			if w.opt.OnYouTube != nil {
+				w.opt.OnYouTube(resolved)
+				return resolved
+			}
+		}
 		switch {
 		case mods.Contain(key.ModShortcut | key.ModShift):
 			w.win.openTab(resolved, true)
@@ -1340,6 +1364,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 			ViewportHeight: vh,
 			Fetcher:        f,
 			Store:          st,
+			BindWebRTC:     w.opt.BindWebRTC,
 			WallClock:      true,
 			DarkMode:       true,
 		})
@@ -1586,4 +1611,26 @@ func (w *Tab) webSideItems() (heads, links []sideItem) {
 		})
 	}
 	return heads, links
+}
+
+// isYouTubeCardURL reports whether raw points to a YouTube watch/short/youtu.be video.
+func isYouTubeCardURL(raw string) bool {
+	if youtube.IsYouTubeVideoURL(raw) {
+		return true
+	}
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	return strings.Contains(lower, "/watch?v=") || strings.Contains(lower, "youtu.be/")
+}
+
+// looksLikeDirectVideoURL reports whether raw has a common video file extension.
+func looksLikeDirectVideoURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(pathpkg.Ext(u.Path)) {
+	case ".mp4", ".m4v", ".mov", ".webm", ".mkv":
+		return true
+	}
+	return false
 }

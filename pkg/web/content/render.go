@@ -67,6 +67,7 @@ type Options struct {
 	OpenerPostMessage   func(dataJSON, targetOrigin string)               // optional popup -> opener postMessage callback
 	OnWindowClose       func()                                            // optional callback invoked on window.close()
 	Media               MediaProvider                                     // optional real camera/mic provider
+	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	NoJS                bool                                              // disable JavaScript execution
 	Settle              time.Duration                                     // virtual clock settle duration after load
 	SkipExternalScripts bool                                              // run inline scripts without fetching external src
@@ -113,6 +114,7 @@ type Page struct {
 	nextPopupID         int
 	popups              map[int]*PopupHandle
 	rtc                 *webrtc.Manager
+	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
 	nextConsoleID       int
 	nextNetworkID       int
@@ -295,6 +297,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onWindowOpen:        opt.OnWindowOpen,
 		openerPostMessage:   opt.OpenerPostMessage,
 		onWindowClose:       opt.OnWindowClose,
+		bindWebRTC:          opt.BindWebRTC,
+		media:               opt.Media,
 		origin:              origin,
 		ctx:                 ctx,
 		viewportW:           vw,

@@ -1733,9 +1733,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			cfgJSON = fmt.Sprint(a[1])
 		}
-		id, err := p.ensureRTC().NewPeer(cfgJSON)
+		mgr := p.ensureRTC()
+		id, err := mgr.NewPeer(cfgJSON)
 		if err != nil {
 			return 0, nil
+		}
+		if p.bindWebRTC != nil {
+			if berr := p.bindWebRTC(p.ctxOrBG(), mgr, strconv.Itoa(id)); berr != nil {
+				p.AddConsole("warn", fmt.Sprintf("webrtc bind peer %d: %v", id, berr))
+			}
 		}
 		return id, nil
 	case "rtcCreateOffer":
@@ -1987,6 +1993,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 				ViewportHeight: 150,
 				Fetcher:        p.fetcher,
 				Store:          p.store,
+				BindWebRTC:     p.bindWebRTC,
 				Settle:         150 * time.Millisecond,
 				IframeDepth:    p.iframeDepth + 1,
 				ParentPostMessage: func(dataJSON, targetOrigin string) {

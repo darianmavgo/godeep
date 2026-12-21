@@ -260,6 +260,14 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 			}
 			cover := b.Style != nil && b.Style.ObjectFit == "cover"
 			p.imageStyled(x0, y0, x0+math.Round(b.ContentW), y0+math.Round(b.ContentH), b.Image, imgRad, cover)
+		} else if b.Node != nil && b.Node.Tag == "video" && b.ContentW > 0 && b.ContentH > 0 {
+			x0 := math.Floor(b.X + b.BorderW[3] + b.Pad[3])
+			y0 := math.Floor(b.Y + b.BorderW[0] + b.Pad[0])
+			imgRad := math.Max(ownRad-b.BorderW[0], clipRad)
+			if imgRad < 0 {
+				imgRad = 0
+			}
+			p.videoPoster(x0, y0, math.Round(b.ContentW), math.Round(b.ContentH), imgRad)
 		}
 	}
 
@@ -312,6 +320,19 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 						}
 					}
 					childPainter.imageStyled(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.X+r.ImgW), math.Ceil(ln.Y+r.ImgH), r.Img, imgRad, cover)
+					continue
+				}
+				if r.Img == nil && r.Node != nil && r.Node.Tag == "video" && r.ImgW > 0 && r.ImgH > 0 {
+					imgRad := clipRad
+					if r.Style != nil && r.Style.BorderRadius.Value > 0 {
+						minSide := math.Min(r.ImgW, r.ImgH)
+						if r.Style.BorderRadius.Unit == css.UnitPercent {
+							imgRad = math.Max(imgRad, minSide*r.Style.BorderRadius.Value/100.0)
+						} else if v, ok := css.Resolve(r.Style.BorderRadius, r.Style.FontSize, minSide); ok {
+							imgRad = math.Max(imgRad, v)
+						}
+					}
+					childPainter.videoPoster(math.Floor(r.X), math.Floor(ln.Y), math.Ceil(r.ImgW), math.Ceil(r.ImgH), imgRad)
 					continue
 				}
 				if r.Text != "" {
@@ -452,4 +473,108 @@ func (p painter) border(b *layout.Box, rad float64) {
 	if br > 0 && cols[1].A > 0 {
 		p.rect(b.X+b.W-br, b.Y+bt, br, b.H-bt-bb, cols[1])
 	}
+}
+
+// videoPoster paints a crisp dark poster box with a centered circular badge and
+// white play triangle for <video> elements that have no live frame attached yet.
+func (p painter) videoPoster(x, y, w, h, rad float64) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	minSide := math.Min(w, h)
+	if rad <= 0 {
+		rad = math.Min(8, minSide*0.12)
+	}
+	if rad > minSide*0.5 {
+		rad = minSide * 0.5
+	}
+	posterBG := p.applyOpacity(color.NRGBA{R: 18, G: 22, B: 30, A: 255})
+	posterBorder := p.applyOpacity(color.NRGBA{R: 52, G: 60, B: 78, A: 255})
+	p.roundedRect(x, y, w, h, rad, posterBG)
+	if w >= 4 && h >= 4 {
+		x0, y0 := math.Round(x*p.s), math.Round((y+p.offY)*p.s)
+		w0 := math.Round((x+w)*p.s) - x0
+		h0 := math.Round((y+p.offY+h)*p.s) - y0
+		skia.StrokeRoundedRect(p.dst, x0, y0, w0, h0, rad*p.s, math.Max(1, p.s), posterBorder)
+	}
+
+	// Centered play badge circle + crisp white play triangle.
+	badgeR := math.Min(32, math.Max(10, minSide*0.20))
+	if badgeR*2 > minSide-4 {
+		badgeR = math.Max(4, (minSide-4)*0.5)
+	}
+	cx := x + w*0.5
+	cy := y + h*0.5
+	badgeFill := p.applyOpacity(color.NRGBA{R: 32, G: 38, B: 54, A: 230})
+	badgeRing := p.applyOpacity(color.NRGBA{R: 226, G: 232, B: 245, A: 210})
+	p.roundedRect(cx-badgeR, cy-badgeR, badgeR*2, badgeR*2, badgeR, badgeFill)
+	bx0, by0 := math.Round((cx-badgeR)*p.s), math.Round((cy-badgeR+p.offY)*p.s)
+	bw0 := math.Round((cx+badgeR)*p.s) - bx0
+	bh0 := math.Round((cy+badgeR+p.offY)*p.s) - by0
+	skia.StrokeRoundedRect(p.dst, bx0, by0, bw0, bh0, badgeR*p.s, math.Max(1.2, 1.5*p.s), badgeRing)
+
+	// Optical right-pointing play triangle inside the badge.
+	triHalfH := badgeR * 0.44
+	triW := badgeR * 0.68
+	leftX := (cx - triW*0.40) * p.s
+	rightX := (cx + triW*0.60) * p.s
+	topY := (cy - triHalfH + p.offY) * p.s
+	midY := (cy + p.offY) * p.s
+	botY := (cy + triHalfH + p.offY) * p.s
+	triCol := p.applyOpacity(color.NRGBA{R: 248, G: 250, B: 255, A: 255})
+	fillTriangle(p.dst, leftX, topY, leftX, botY, rightX, midY, triCol)
+}
+
+func fillTriangle(dst *image.NRGBA, x0, y0, x1, y1, x2, y2 float64, c color.NRGBA) {
+	if dst == nil || c.A == 0 {
+		return
+	}
+	b := dst.Bounds()
+	minX := max(b.Min.X, int(math.Floor(math.Min(x0, math.Min(x1, x2)))))
+	maxX := min(b.Max.X-1, int(math.Ceil(math.Max(x0, math.Max(x1, x2)))))
+	minY := max(b.Min.Y, int(math.Floor(math.Min(y0, math.Min(y1, y2)))))
+	maxY := min(b.Max.Y-1, int(math.Ceil(math.Max(y0, math.Max(y1, y2)))))
+	if minX > maxX || minY > maxY {
+		return
+	}
+	edge := func(ax, ay, bx, by, px, py float64) float64 {
+		return (px-ax)*(by-ay) - (py-ay)*(bx-ax)
+	}
+	area := edge(x0, y0, x1, y1, x2, y2)
+	if math.Abs(area) < 1e-6 {
+		return
+	}
+	sign := 1.0
+	if area < 0 {
+		sign = -1.0
+	}
+	for py := minY; py <= maxY; py++ {
+		sy := float64(py) + 0.5
+		for px := minX; px <= maxX; px++ {
+			sx := float64(px) + 0.5
+			w0 := edge(x1, y1, x2, y2, sx, sy) * sign
+			w1 := edge(x2, y2, x0, y0, sx, sy) * sign
+			w2 := edge(x0, y0, x1, y1, sx, sy) * sign
+			if w0 >= 0 && w1 >= 0 && w2 >= 0 {
+				blendPixel(dst, px, py, c)
+			}
+		}
+	}
+}
+
+func blendPixel(dst *image.NRGBA, x, y int, c color.NRGBA) {
+	off := dst.PixOffset(x, y)
+	if c.A == 255 {
+		dst.Pix[off] = c.R
+		dst.Pix[off+1] = c.G
+		dst.Pix[off+2] = c.B
+		dst.Pix[off+3] = 255
+		return
+	}
+	sa := uint32(c.A)
+	inv := 255 - sa
+	dst.Pix[off] = uint8((uint32(c.R)*sa + uint32(dst.Pix[off])*inv + 127) / 255)
+	dst.Pix[off+1] = uint8((uint32(c.G)*sa + uint32(dst.Pix[off+1])*inv + 127) / 255)
+	dst.Pix[off+2] = uint8((uint32(c.B)*sa + uint32(dst.Pix[off+2])*inv + 127) / 255)
+	dst.Pix[off+3] = uint8(sa + (uint32(dst.Pix[off+3])*inv+127)/255)
 }
