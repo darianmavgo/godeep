@@ -657,7 +657,7 @@ func (pl *livePlayer) openFilm(ctx context.Context, env Env, m *movie) error {
 	full := pl.full
 	pl.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
-	size := (&yuv.Image{Width: m.video.Width, Height: m.video.Height}).Size(m.video.Rotation)
+	size := videoWindowSize((&yuv.Image{Width: m.video.Width, Height: m.video.Height}).Size(m.video.Rotation), m.scale)
 	s, err := openSurface(ctx, env, open, path.Base(m.name), size)
 	if err != nil {
 		cancel()

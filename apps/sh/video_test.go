@@ -2,6 +2,7 @@ package sh
 
 import (
 	"bytes"
+	"image"
 	"math"
 	"testing"
 	"time"
@@ -71,5 +72,23 @@ func TestMovieKey(t *testing.T) {
 	}
 	if filmTime(3723*time.Second) != "1:02:03" || filmTime(65*time.Second) != "1:05" {
 		t.Error(filmTime(3723 * time.Second))
+	}
+}
+
+func TestVideoWindowSize(t *testing.T) {
+	// 720p on 2x Retina scales up to 1920x1080 (exact 16:9).
+	got := videoWindowSize(image.Pt(1280, 720), 2)
+	if got != image.Pt(1920, 1080) {
+		t.Fatalf("720p @2x = %v, want (1920,1080)", got)
+	}
+	// 320x240 (4:3) on 2x Retina scales up cleanly without exceeding maxH (1640).
+	got43 := videoWindowSize(image.Pt(320, 240), 2)
+	if got43 != image.Pt(1920, 1440) {
+		t.Fatalf("320x240 @2x = %v, want (1920,1440)", got43)
+	}
+	// 4K video on 2x Retina clamps to maxW=2720 (exact 16:9 = 2720x1530).
+	got4k := videoWindowSize(image.Pt(3840, 2160), 2)
+	if got4k != image.Pt(2720, 1530) {
+		t.Fatalf("4K @2x = %v, want (2720,1530)", got4k)
 	}
 }

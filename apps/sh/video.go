@@ -828,6 +828,37 @@ func (v *movieView) draw(ctx context.Context) {
 	v.surface.Present(ctx, damage)
 }
 
+// videoWindowSize picks a comfortable cinema window size for a video on
+// HiDPI/Retina displays while preserving its exact aspect ratio.
+func videoWindowSize(size image.Point, scale float32) image.Point {
+	if size.X <= 0 || size.Y <= 0 {
+		return size
+	}
+	s := float64(max(scale, 1))
+	w, h := float64(size.X), float64(size.Y)
+	// On Retina (scale=2), scale up smaller videos (320x240, 1280x720) so they
+	// don't appear tiny on a 3456x2160 display.
+	minW := 960.0 * s
+	maxW := 1360.0 * s
+	maxH := 820.0 * s
+	if w < minW {
+		factor := minW / w
+		w *= factor
+		h *= factor
+	}
+	if w > maxW {
+		factor := maxW / w
+		w *= factor
+		h *= factor
+	}
+	if h > maxH {
+		factor := maxH / h
+		w *= factor
+		h *= factor
+	}
+	return image.Pt(max(int(w+0.5), 1), max(int(h+0.5), 1))
+}
+
 // openSurface opens a window for a film w x h, or takes the screen if there
 // is no desktop.
 func openSurface(ctx context.Context, env Env, open func(ctx context.Context, title string, w, h int) (gpu.Surface, error), title string, size image.Point) (gpu.Surface, error) {
