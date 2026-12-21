@@ -45,6 +45,10 @@ const (
 	// 100% text size) used across UI chrome (bar, menus, window titles), Gio
 	// apps, and terminals so all text scales together harmoniously.
 	BaseFontSize = 14.0
+
+	// ChromeBaseFontSize is the compact logical font size (in dp at 1x scale)
+	// for window title bars and the top menu bar, matching macOS's ~13pt chrome.
+	ChromeBaseFontSize = 12.5
 )
 
 // ScaledFontSize returns the pixel font size for base logical pixels at
@@ -60,6 +64,25 @@ func ScaledFontSize(base float64, scale, text int) float64 {
 		text = 100
 	}
 	return base * float64(scale) * float64(text) / 100
+}
+
+// ChromeFontSize returns the pixel font size for window title bars and the top
+// menu bar. It uses ChromeBaseFontSize and scales gently with text% (clamped to
+// 80%–125%) so large terminal/app text settings never bloat title bars.
+func ChromeFontSize(scale, text int) float64 {
+	if scale < 1 {
+		scale = 1
+	}
+	if text < 1 {
+		text = 100
+	}
+	eff := 100 + (text-100)/2
+	if eff < 80 {
+		eff = 80
+	} else if eff > 125 {
+		eff = 125
+	}
+	return ChromeBaseFontSize * float64(scale) * float64(eff) / 100
 }
 
 // Classic colors.

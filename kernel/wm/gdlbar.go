@@ -135,7 +135,7 @@ func (m *Manager) barVars() map[string]string {
 		scale := float64(max(1, th.Scale))
 		px := th.Font.Size
 		if th.TopBarH > 0 {
-			if capPx := float64(th.TopBarH) * 0.65; px > capPx {
+			if capPx := float64(th.TopBarH) * 0.50; px > capPx {
 				px = capPx
 			}
 		}

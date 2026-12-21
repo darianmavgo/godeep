@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-304 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+305 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -688,6 +688,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | bar and full screen clear of the notch in every mode | 2026-12-17 07:21 |  | 2026-12-17 10:30 | Added fitFull (non-notched scale-3 tray/menu trimming), fitLeft (left-of-notch menu trimming), and wm.State BarItems+Notch inspection; extended TestDesktop (rightclick, F6-F12 fnkeys + Now Playing, tray pill clicks) and TestSettings (macos scale-3 bar bounds check). Host 50x -race and applem1 build pass; not tested against the real Mac yet (needs next hwloop boot) |
+| compact macOS chrome font sizing, Appearance font controls, and MacOSParity doc | 2026-12-21 16:52 |  |  | Added wm.ChromeFontSize (12.5dp base, clamped gentle scaling) and 50% TopBarH cap so window title bars and menu bar stay compact at Retina + 150% text; added Text size (85%-150%) and Title bar & menu bar font (Auto/Compact/Regular/Large) controls in Settings -> Appearance; added docs/mac/MacOSParity.md; host-verified 3x, deploying to M1 Pro |
 | desktop: tiling, workspaces, bar, terminals | 2026-11-27 14:48 | 2026-11-28 23:20 | 2026-12-01 14:47 |  |
 | display scale and text size | 2026-12-17 04:59 |  | 2026-12-17 05:22 | TestSettings: 140% text and scale 3 looked at in their pictures. In the macos mode at scale 3 the bar's clock runs off the right edge (2026-12-17 09:31); not fixed. |
 | drag and drop | 2026-12-16 21:35 |  | 2026-12-16 23:47 | Boot 30: within a window (file onto a folder). Dropping on another window is unproven: boot 30's check for it passed wrongly, and is fixed; needs another boot |

@@ -30,6 +30,7 @@ type appearancePref struct {
 	Shadow       string `json:"shadow,omitempty"`        // "", "on", "off"
 	Bar          string `json:"bar,omitempty"`           // "", "show", "hide"
 	Density      string `json:"density,omitempty"`       // "", "compact", "regular", "spacious"
+	TitleFont    string `json:"title_font,omitempty"`    // "", "compact", "regular", "large"
 }
 
 var defAppearance = appearancePref{}
@@ -63,9 +64,21 @@ var (
 	borderKeys  = []string{"", "none", "thin", "medium", "bold"}
 	gapKeys     = []string{"", "none", "tight", "normal", "spacious"}
 	shadowKeys  = []string{"", "on", "off"}
-	barKeys     = []string{"", "show", "hide"}
-	densityKeys = []string{"", "compact", "regular", "spacious"}
+	barKeys       = []string{"", "show", "hide"}
+	densityKeys   = []string{"", "compact", "regular", "spacious"}
+	titleFontKeys = []string{"", "compact", "regular", "large"}
 )
+
+func titleFontScale(pref string) float64 {
+	switch pref {
+	case "compact":
+		return 0.85
+	case "large":
+		return 1.15
+	default:
+		return 1.0
+	}
+}
 
 // parseHexRGB parses "#rrggbb" or "rrggbb" (or 3-digit "#rgb") into an opaque
 // color and its canonical "#rrggbb" form.

@@ -276,12 +276,18 @@ func newStyle(l deskLook, scale, text int) (*deskStyle, error) {
 	if err != nil {
 		return nil, err
 	}
-	theme.Font = mono
-	if big, err := terminalFont(as, fontPx*wm.BigSize); err == nil {
+	titlePx := wm.ChromeFontSize(scale, text) * titleFontScale(l.appear.TitleFont)
+	titleFace, err := terminalFont(as, titlePx)
+	if err != nil {
+		titleFace = mono
+		titlePx = fontPx
+	}
+	theme.Font = titleFace
+	if big, err := terminalFont(as, titlePx*wm.BigSize); err == nil {
 		theme.Big = big
 	}
 	if theme.TitleH > 0 {
-		theme.TitleH = max(theme.TitleH, mono.Height+4*scale)
+		theme.TitleH = max(theme.TitleH, titleFace.Height+6*scale)
 	}
 	st := &deskStyle{scale: scale, text: text, gen: l.gen, ttf: as.mono, ttfBold: as.bold, theme: theme, mono: mono, pad: int(pad*float64(scale) + 0.5),
 		fg: termFG, bg: termBG, cursor: termCursor, ansi: termANSI}

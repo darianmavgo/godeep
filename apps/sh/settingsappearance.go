@@ -145,6 +145,26 @@ func (a *settingsApp) appearanceRows() []layout.Widget {
 		})),
 	)
 
+	// Typography & font size.
+	textOpts := []int{85, 100, 115, 130, 150}
+	textLabels := []string{"85%", "100%", "115%", "130%", "150%"}
+	curText := a.s.disp.Text
+	if curText <= 0 {
+		curText = 100
+	}
+	textIdx := slices.Index(textOpts, curText)
+	rows = append(rows,
+		a.head("Typography & font size"),
+		a.row("Text size", "Scales text across apps, terminals, and menus (same as displays text).", a.choose("app-text-size", textLabels, textIdx, func(i int) {
+			a.s.disp.Text = textOpts[i]
+			n := a.s.disp
+			setPref(a, "displays", defDisplays, func(v *displaysPref) { *v = n })
+		})),
+		a.row("Title bar & menu bar font", "Size of window title bars and the top menu bar.", a.choose("app-title-font", []string{"Auto", "Compact", "Regular", "Large"}, slices.Index(titleFontKeys, ap.TitleFont), func(i int) {
+			set(func(p *appearancePref) { p.TitleFont = titleFontKeys[i] })
+		})),
+	)
+
 	// Top bar & density.
 	rows = append(rows,
 		a.head("Bar & interface"),
