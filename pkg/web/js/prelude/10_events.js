@@ -214,7 +214,11 @@
     static timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; }
     static any(signals) {
       const c = new AbortController();
-      for (const s of signals) { if (s.aborted) { c.abort(s.reason); break; } s.addEventListener("abort", () => c.abort(s.reason)); }
+      for (const s of signals) {
+        if (!s) continue;
+        if (s.aborted) { c.abort(s.reason); break; }
+        s.addEventListener("abort", () => c.abort(s.reason), { once: true });
+      }
       return c.signal;
     }
   }

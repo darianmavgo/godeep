@@ -190,7 +190,14 @@
     toString() { return this.href; }
     toJSON() { return this.href; }
     static canParse(u, b) { try { new URL(u, b); return true; } catch (_) { return false; } }
-    static createObjectURL(obj) { const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID(); objectURLs.set(id, obj); return id; }
+    static createObjectURL(obj) {
+      if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
+        throw new TypeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
+      }
+      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID();
+      objectURLs.set(id, obj);
+      return id;
+    }
     static revokeObjectURL(u) { objectURLs.delete(String(u)); }
   }
   const objectURLs = new Map();
@@ -330,6 +337,7 @@
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
     if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
+    if (g.__scheduleObserverCheck) g.__scheduleObserverCheck();
   });
   define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
@@ -945,15 +953,16 @@
         this.url = input.url; this.method = init.method || input.method;
         this.headers = new Headers(init.headers || input.headers);
         this._body = init.body !== undefined ? init.body : input._body;
+        this.signal = init.signal !== undefined ? init.signal : input.signal;
       } else {
         this.url = new URL(String(input), g.location.href).href;
         this.method = String(init.method || "GET").toUpperCase();
         this.headers = new Headers(init.headers);
         this._body = init.body !== undefined ? init.body : null;
+        this.signal = init.signal || null;
       }
       this.mode = init.mode || "cors";
       this.credentials = init.credentials || "same-origin";
-      this.signal = init.signal || null;
     }
     clone() { return new Request(this); }
   }
@@ -1039,10 +1048,12 @@
 
   let nextFetch = 1;
   const fetches = new Map();
+  const abortReasonOf = (sig) => (sig && sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
   define(g, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
     const p = fetches.get(id);
     if (!p) return;
     fetches.delete(id);
+    if (p.cleanup) p.cleanup();
     if (!ok) { p.reject(new TypeError(String(bodyOrErr || "fetch failed"))); return; }
     let hdrs = {};
     try { hdrs = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
@@ -1051,9 +1062,39 @@
   });
   define(g, "fetch", (input, init) => {
     const req = (input instanceof Request && init === undefined) ? input : new Request(input, init || {});
+    const sig = req.signal;
+    if (sig && sig.aborted) {
+      return Promise.reject(abortReasonOf(sig));
+    }
+    if (req.url.startsWith("blob:")) {
+      const obj = objectURLs.get(req.url);
+      if (!(obj instanceof Blob)) {
+        return Promise.reject(new TypeError("Failed to fetch blob URL: " + req.url));
+      }
+      const bytes = obj._bytes.slice();
+      const hdrs = obj.type ? { "content-type": obj.type } : {};
+      return new Promise((resolve, reject) => {
+        g.queueMicrotask(() => {
+          if (sig && sig.aborted) { reject(abortReasonOf(sig)); return; }
+          resolve(new Response("", { status: 200, statusText: "OK", headers: hdrs, url: req.url, _bytes: bytes }));
+        });
+      });
+    }
     return new Promise((resolve, reject) => {
       const id = nextFetch++;
-      fetches.set(id, { resolve, reject });
+      let cleanup = null;
+      if (sig) {
+        const onAbort = () => {
+          const p = fetches.get(id);
+          if (!p) return;
+          fetches.delete(id);
+          host("fetchAbort", id);
+          reject(abortReasonOf(sig));
+        };
+        sig.addEventListener("abort", onAbort, { once: true });
+        cleanup = () => sig.removeEventListener("abort", onAbort);
+      }
+      fetches.set(id, { resolve, reject, cleanup });
       let bodyArg = "";
       let isBinary = false;
       if (req._body != null) {
@@ -1106,6 +1147,7 @@
       const res = host("fetch", id, req.method, req.url, JSON.stringify(hdrs), bodyArg, isBinary, req.credentials || "same-origin", req.mode || "cors");
       if (res === false) {
         fetches.delete(id);
+        if (cleanup) cleanup();
         reject(new TypeError("fetch unavailable"));
       }
     });
@@ -1134,10 +1176,16 @@
       this._respHeaders.forEach((v, k) => lines.push(k + ": " + v));
       return lines.join("\r\n");
     }
-    abort() { this.readyState = 0; this.dispatchEvent(new Event("abort")); }
+    abort() {
+      if (this._abortCtrl) { const c = this._abortCtrl; this._abortCtrl = null; c.abort(); }
+      this.readyState = 0;
+      this.dispatchEvent(new Event("abort"));
+    }
     send(body = null) {
       const creds = this.withCredentials ? "include" : "same-origin";
-      fetch(this._url, { method: this._method, headers: this._headers, body, credentials: creds }).then((resp) => {
+      const ctrl = new AbortController();
+      this._abortCtrl = ctrl;
+      fetch(this._url, { method: this._method, headers: this._headers, body, credentials: creds, signal: ctrl.signal }).then((resp) => {
         this.status = resp.status;
         this.statusText = resp.statusText;
         this.responseURL = resp.url;
@@ -1312,68 +1360,153 @@
   });
 
   // ---- Observers ----------------------------------------------------------
-  class ResizeObserver {
-    constructor(cb) { this._cb = cb; this._targets = new Set(); }
-    observe(target) {
-      if (!target || this._targets.has(target)) return;
-      this._targets.add(target);
-      if (typeof this._cb !== "function") return;
-      const obs = this;
-      g.queueMicrotask(() => {
-        if (!obs._targets.has(target)) return;
-        const r = typeof target.getBoundingClientRect === "function"
-          ? target.getBoundingClientRect()
-          : { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
-        try {
-          obs._cb([{
+  const activeResizeObservers = new Set();
+  const activeIntersectionObservers = new Set();
+  let observerCheckQueued = false;
+
+  function rectOf(target) {
+    if (target && typeof target.getBoundingClientRect === "function") {
+      return target.getBoundingClientRect();
+    }
+    return new DOMRectReadOnly(0, 0, 0, 0);
+  }
+  function parseRootMargin(marginStr) {
+    const parts = String(marginStr || "0px").trim().split(/\s+/).map((p) => parseFloat(p) || 0);
+    if (parts.length === 1) return [parts[0], parts[0], parts[0], parts[0]];
+    if (parts.length === 2) return [parts[0], parts[1], parts[0], parts[1]];
+    if (parts.length === 3) return [parts[0], parts[1], parts[2], parts[1]];
+    return [parts[0] || 0, parts[1] || 0, parts[2] || 0, parts[3] || 0];
+  }
+  function computeIntersectionEntry(obs, target) {
+    const r = rectOf(target);
+    let rb;
+    if (obs.root && typeof obs.root.getBoundingClientRect === "function") {
+      rb = obs.root.getBoundingClientRect();
+    } else {
+      const [vw, vh] = vp();
+      rb = new DOMRectReadOnly(0, 0, vw || 1200, vh || 800);
+    }
+    const [mt, mr, mb, ml] = parseRootMargin(obs.rootMargin);
+    const eTop = rb.top - mt, eRight = rb.right + mr, eBottom = rb.bottom + mb, eLeft = rb.left - ml;
+    const iLeft = Math.max(r.left, eLeft);
+    const iTop = Math.max(r.top, eTop);
+    const iRight = Math.min(r.right, eRight);
+    const iBottom = Math.min(r.bottom, eBottom);
+    const inView = (target.isConnected !== false) && iRight >= iLeft && iBottom >= iTop && r.right >= eLeft && r.left <= eRight && r.bottom >= eTop && r.top <= eBottom;
+    const iw = inView ? Math.max(0, iRight - iLeft) : 0;
+    const ih = inView ? Math.max(0, iBottom - iTop) : 0;
+    const targetArea = Math.max(0, r.width) * Math.max(0, r.height);
+    let ratio = 0;
+    if (inView) {
+      ratio = targetArea > 0 ? Math.min(1, Math.max(0, (iw * ih) / targetArea)) : 1;
+    }
+    const iRect = inView ? new DOMRectReadOnly(iLeft, iTop, iw, ih) : new DOMRectReadOnly(0, 0, 0, 0);
+    return Object.assign(new IntersectionObserverEntry(), {
+      target,
+      isIntersecting: inView,
+      intersectionRatio: ratio,
+      boundingClientRect: r,
+      intersectionRect: iRect,
+      rootBounds: rb,
+      time: g.performance ? g.performance.now() : 0,
+    });
+  }
+  function flushObservers() {
+    observerCheckQueued = false;
+    for (const obs of Array.from(activeResizeObservers)) {
+      if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
+      const entries = [];
+      for (const [target, prev] of obs._targets) {
+        const r = rectOf(target);
+        if (!prev || prev.width !== r.width || prev.height !== r.height) {
+          obs._targets.set(target, { width: r.width, height: r.height });
+          const contentRect = new DOMRectReadOnly(0, 0, r.width, r.height);
+          entries.push(Object.assign(new ResizeObserverEntry(), {
             target,
-            contentRect: r,
+            contentRect,
             borderBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
             contentBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
-          }], obs);
-        } catch (_) {}
-      });
+            devicePixelContentBoxSize: [{ inlineSize: r.width, blockSize: r.height }],
+          }));
+        }
+      }
+      if (entries.length) g.__guard(obs._cb, obs, [entries, obs]);
     }
-    unobserve(target) { this._targets.delete(target); }
-    disconnect() { this._targets.clear(); }
+    for (const obs of Array.from(activeIntersectionObservers)) {
+      if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
+      for (const [target, prev] of obs._targets) {
+        const entry = computeIntersectionEntry(obs, target);
+        if (!prev || prev.isIntersecting !== entry.isIntersecting || Math.abs(prev.ratio - entry.intersectionRatio) > 1e-6) {
+          obs._targets.set(target, { isIntersecting: entry.isIntersecting, ratio: entry.intersectionRatio });
+          obs._records.push(entry);
+        }
+      }
+      if (obs._records.length) {
+        const recs = obs._records;
+        obs._records = [];
+        g.__guard(obs._cb, obs, [recs, obs]);
+      }
+    }
+  }
+  function scheduleObserverCheck() {
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0) return;
+    if (observerCheckQueued) return;
+    observerCheckQueued = true;
+    g.queueMicrotask(flushObservers);
+  }
+  define(g, "__scheduleObserverCheck", scheduleObserverCheck);
+
+  class ResizeObserverEntry {}
+  class IntersectionObserverEntry {}
+  define(g, "ResizeObserverEntry", ResizeObserverEntry);
+  define(g, "IntersectionObserverEntry", IntersectionObserverEntry);
+
+  class ResizeObserver {
+    constructor(cb) { this._cb = cb; this._targets = new Map(); }
+    observe(target) {
+      if (!target || this._targets.has(target)) return;
+      this._targets.set(target, null);
+      activeResizeObservers.add(this);
+      scheduleObserverCheck();
+    }
+    unobserve(target) {
+      this._targets.delete(target);
+      if (this._targets.size === 0) activeResizeObservers.delete(this);
+    }
+    disconnect() {
+      this._targets.clear();
+      activeResizeObservers.delete(this);
+    }
   }
   class IntersectionObserver {
     constructor(cb, opts = {}) {
       this._cb = cb;
       this.root = opts.root || null;
       this.rootMargin = opts.rootMargin || "0px";
-      this.thresholds = Array.isArray(opts.threshold) ? opts.threshold : [opts.threshold || 0];
-      this._targets = new Set();
+      this.thresholds = Array.isArray(opts.threshold) ? opts.threshold.slice() : [opts.threshold || 0];
+      this._targets = new Map();
+      this._records = [];
     }
     observe(target) {
       if (!target || this._targets.has(target)) return;
-      this._targets.add(target);
-      if (typeof this._cb !== "function") return;
-      const obs = this;
-      setTimeout(() => {
-        if (!obs._targets.has(target)) return;
-        const r = typeof target.getBoundingClientRect === "function"
-          ? target.getBoundingClientRect()
-          : { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
-        const vw = g.innerWidth || 1200;
-        const vh = g.innerHeight || 800;
-        const margin = parseFloat(obs.rootMargin) || 0;
-        const inView = r.bottom >= -margin && r.top <= vh + margin && r.right >= -margin && r.left <= vw + margin;
-        const entry = {
-          target,
-          isIntersecting: inView,
-          intersectionRatio: inView ? 1 : 0,
-          boundingClientRect: r,
-          intersectionRect: inView ? r : { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 },
-          rootBounds: { x: 0, y: 0, width: vw, height: vh, top: 0, left: 0, right: vw, bottom: vh },
-          time: g.performance ? g.performance.now() : 0,
-        };
-        try { obs._cb([entry], obs); } catch (_) {}
-      }, 0);
+      this._targets.set(target, null);
+      activeIntersectionObservers.add(this);
+      scheduleObserverCheck();
     }
-    unobserve(target) { this._targets.delete(target); }
-    disconnect() { this._targets.clear(); }
-    takeRecords() { return []; }
+    unobserve(target) {
+      this._targets.delete(target);
+      if (this._targets.size === 0) activeIntersectionObservers.delete(this);
+    }
+    disconnect() {
+      this._targets.clear();
+      this._records = [];
+      activeIntersectionObservers.delete(this);
+    }
+    takeRecords() {
+      const r = this._records;
+      this._records = [];
+      return r;
+    }
   }
   class PerformanceObserver {
     constructor(cb) { this._cb = cb; }

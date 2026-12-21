@@ -108,6 +108,8 @@ type Page struct {
 	DevToolsRev       uint64
 
 	devtoolsMu          sync.Mutex
+	fetchMu             sync.Mutex
+	fetchCancels        map[int]context.CancelFunc
 	wsMu                sync.Mutex
 	wsConns             map[int]*ws.Conn
 	popupsMu            sync.Mutex

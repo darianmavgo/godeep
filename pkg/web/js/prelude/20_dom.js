@@ -26,8 +26,11 @@
     }
   }
   const D = (...a) => {
-    if (MUT_OPS.has(a[0])) domGen++;
-    return rawD(...a);
+    const isMut = MUT_OPS.has(a[0]);
+    if (isMut) domGen++;
+    const res = rawD(...a);
+    if (isMut && g.__scheduleObserverCheck) g.__scheduleObserverCheck();
+    return res;
   };
   define(g, "__bumpDomGen", () => { domGen++; });
   const call = (...a) => { try { return D(...a); } catch (e) { g.__rethrow(e); } };
@@ -66,6 +69,8 @@
   define(g, "__idOf", idOf);
 
   // ---- mutation observers ------------------------------------------------
+  class MutationRecord {}
+  define(g, "MutationRecord", MutationRecord);
   const observers = [];
   let mutationQueued = false;
   function record(type, target, extra) {
@@ -79,8 +84,17 @@
         if (type === "attributes" && !opt.attributes) continue;
         if (type === "attributes" && opt.attributeFilter && !opt.attributeFilter.includes(extra.attributeName)) continue;
         if (type === "characterData" && !opt.characterData) continue;
-        const rec = Object.assign({ type, target, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null,
-          attributeName: null, attributeNamespace: null, oldValue: null }, extra);
+        const rec = Object.assign(new MutationRecord(), {
+          type,
+          target,
+          addedNodes: new NodeList(extra.addedNodes || []),
+          removedNodes: new NodeList(extra.removedNodes || []),
+          previousSibling: extra.previousSibling || null,
+          nextSibling: extra.nextSibling || null,
+          attributeName: extra.attributeName || null,
+          attributeNamespace: extra.attributeNamespace || null,
+          oldValue: extra.oldValue !== undefined ? extra.oldValue : null,
+        });
         if (!(type === "attributes" && opt.attributeOldValue) && !(type === "characterData" && opt.characterDataOldValue)) rec.oldValue = null;
         o._records.push(rec);
         any = true;
@@ -243,7 +257,10 @@
       if (t === 9 || t === 10) return;
       const removed = observers.length ? Array.from(this.childNodes) : [];
       D("setText", this[ID], v == null ? "" : String(v));
-      if (observers.length) record("childList", this, { removedNodes: removed, addedNodes: Array.from(this.childNodes) });
+      if (observers.length) {
+        const added = Array.from(this.childNodes);
+        if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
+      }
     }
     appendChild(c) { return this.insertBefore(c, null); }
     insertBefore(c, ref) {
@@ -253,10 +270,13 @@
       const added = observers.length ? (frag ? fragKids : [c]) : null;
       const wasConnected = !frag && c.nodeType === 1 && c.isConnected;
       const oldParent = !frag && observers.length ? c.parentNode : null;
-      if (oldParent) record("childList", oldParent, { removedNodes: [c] });
+      const oldPrev = oldParent ? c.previousSibling : null;
+      const oldNext = oldParent ? c.nextSibling : null;
+      const prevSib = observers.length ? (ref ? ref.previousSibling : this.lastChild) : null;
+      if (oldParent) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
       call("insert", this[ID], c[ID], idOf(ref));
       if (wasConnected) disconnected(c);
-      if (added) record("childList", this, { addedNodes: added, nextSibling: ref || null });
+      if (added && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (this.isConnected) {
         if (frag) for (const n of fragKids) connected(n); else connected(c);
         if (this.localName === "script" && !started.has(this)) connected(this);
@@ -275,11 +295,18 @@
     }
     replaceChild(n, old) {
       need(n, "replaceChild"); need(old, "replaceChild");
+      const frag = n.nodeType === 11;
+      const fragKids = frag ? Array.from(n.childNodes) : null;
+      const added = observers.length ? (frag ? fragKids : [n]) : null;
+      const prevSib = observers.length ? old.previousSibling : null;
+      const nextSib = observers.length ? old.nextSibling : null;
       const oldWasConnected = old.nodeType === 1 && old.isConnected;
       call("replace", this[ID], n[ID], old[ID]);
       if (oldWasConnected) disconnected(old);
-      record("childList", this, { addedNodes: [n], removedNodes: [old] });
-      if (this.isConnected) connected(n);
+      if (observers.length) record("childList", this, { addedNodes: added, removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
+      if (this.isConnected) {
+        if (frag) for (const k of fragKids) connected(k); else connected(n);
+      }
       return old;
     }
     cloneNode(deep = false) { return wrap(D("clone", this[ID], !!deep)); }
@@ -411,7 +438,14 @@
     get host() { return this._host; }
     get mode() { return this._mode; }
     get innerHTML() { return D("innerHTML", this[ID]); }
-    set innerHTML(v) { D("setInnerHTML", this[ID], String(v)); }
+    set innerHTML(v) {
+      const removed = observers.length ? Array.from(this.childNodes) : null;
+      D("setInnerHTML", this[ID], String(v));
+      if (removed) {
+        const added = Array.from(this.childNodes);
+        if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
+      }
+    }
     get activeElement() { return null; }
     get adoptedStyleSheets() { return []; }
     set adoptedStyleSheets(v) {}
@@ -451,15 +485,21 @@
     }
     toggle(t, force) {
       t = String(t);
+      if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
+      if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
       if (this._attr === "class" && !observers.length && force === undefined) {
-        if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-        if (/\s/.test(t)) throw new DOMException("The token provided contains HTML space characters.", "InvalidCharacterError");
         return !!D("classOp", this._el[ID], "toggle", t);
       }
       const has = this.contains(t);
-      if (has && force !== true) { this.remove(t); return false; }
-      if (!has && force !== false) { this.add(t); return true; }
-      return has;
+      if (force !== undefined) {
+        const want = !!force;
+        if (want) { if (!has) this.add(t); return true; }
+        if (has) this.remove(t);
+        return false;
+      }
+      if (has) { this.remove(t); return false; }
+      this.add(t);
+      return true;
     }
     replace(a, b) { const l = this._get(); const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this._set([...new Set(l)]); return true; }
     supports() { return true; }
@@ -538,13 +578,29 @@
   define(g, "CSSStyleDeclaration", CSSStyleDeclaration);
   define(g, "CSS2Properties", CSSStyleDeclaration);
 
-  const dataset = (el) => new Proxy({}, {
-    get(t, k) { if (typeof k !== "string") return undefined; const v = el.getAttribute("data-" + camelToDash(k)); return v === null ? undefined : v; },
-    set(t, k, v) { el.setAttribute("data-" + camelToDash(String(k)), String(v)); return true; },
+  class DOMStringMap {}
+  define(g, "DOMStringMap", DOMStringMap);
+  const dataset = (el) => new Proxy(Object.create(DOMStringMap.prototype), {
+    get(t, k) {
+      if (typeof k !== "string") return Reflect.get(t, k);
+      const v = el.getAttribute("data-" + camelToDash(k));
+      if (v !== null) return v;
+      return k in t ? t[k] : undefined;
+    },
+    set(t, k, v) {
+      const ks = String(k);
+      if (/-[a-z]/.test(ks)) throw new DOMException("Failed to set a named property on 'DOMStringMap': '" + ks + "' is not a valid property name.", "SyntaxError");
+      el.setAttribute("data-" + camelToDash(ks), String(v));
+      return true;
+    },
     has(t, k) { return typeof k === "string" && el.hasAttribute("data-" + camelToDash(k)); },
     deleteProperty(t, k) { el.removeAttribute("data-" + camelToDash(String(k))); return true; },
     ownKeys() { return el.getAttributeNames().filter((n) => n.startsWith("data-")).map((n) => dashToCamel(n.slice(5))); },
-    getOwnPropertyDescriptor(t, k) { const v = this.get(t, k); return v === undefined ? undefined : { value: v, writable: true, enumerable: true, configurable: true }; },
+    getOwnPropertyDescriptor(t, k) {
+      if (typeof k !== "string") return undefined;
+      const v = el.getAttribute("data-" + camelToDash(k));
+      return v === null ? undefined : { value: v, writable: true, enumerable: true, configurable: true };
+    },
   });
 
   class Attr {
@@ -593,16 +649,23 @@
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
-      const old = observers.length ? this.getAttribute(n) : null;
+      const had = observers.length ? this.hasAttribute(n) : false;
+      const old = had ? this.getAttribute(n) : null;
       D("removeAttr", this[ID], String(n));
-      record("attributes", this, { attributeName: String(n).toLowerCase(), oldValue: old });
+      if (had) record("attributes", this, { attributeName: String(n).toLowerCase(), oldValue: old });
     }
     removeAttributeNS(ns, n) { this.removeAttribute(n); }
     toggleAttribute(n, force) {
       const has = this.hasAttribute(n);
-      if (has && force !== true) { this.removeAttribute(n); return false; }
-      if (!has && force !== false) { this.setAttribute(n, ""); return true; }
-      return has;
+      if (force !== undefined) {
+        const want = !!force;
+        if (want) { if (!has) this.setAttribute(n, ""); return true; }
+        if (has) this.removeAttribute(n);
+        return false;
+      }
+      if (has) { this.removeAttribute(n); return false; }
+      this.setAttribute(n, "");
+      return true;
     }
     getAttributeNames() { const a = D("attrs", this[ID]); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
     get attributes() {
@@ -672,7 +735,10 @@
     set innerHTML(v) {
       const removed = observers.length ? Array.from(this.childNodes) : null;
       call("setInnerHTML", this[ID], v == null ? "" : String(v));
-      if (removed) record("childList", this, { removedNodes: removed, addedNodes: Array.from(this.childNodes) });
+      if (removed) {
+        const added = Array.from(this.childNodes);
+        if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
+      }
       if (this.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
     }
     get outerHTML() { return D("outerHTML", this[ID]); }

@@ -321,6 +321,13 @@ func (p *Page) Close() error {
 	if p.broadcast != nil {
 		p.broadcast.Unregister(p)
 	}
+	p.fetchMu.Lock()
+	cancels := p.fetchCancels
+	p.fetchCancels = nil
+	p.fetchMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
 	p.wsMu.Lock()
 	conns := p.wsConns
 	p.wsConns = nil
@@ -1519,16 +1526,33 @@ func (p *Page) hostCall(a []any) (any, error) {
 			omitCreds = true
 		}
 		ctx := p.ctxOrBG()
+		fetchCtx, fetchCancel := context.WithCancel(ctx)
+		p.fetchMu.Lock()
+		if p.fetchCancels == nil {
+			p.fetchCancels = map[int]context.CancelFunc{}
+		}
+		p.fetchCancels[id] = fetchCancel
+		p.fetchMu.Unlock()
 		resolvedURL := u.String()
 		reqPreview := previewText(string(bodyBytes), 16384)
 		start := time.Now()
 		rt := p.Runtime
 		if rt == nil {
+			fetchCancel()
+			p.fetchMu.Lock()
+			delete(p.fetchCancels, id)
+			p.fetchMu.Unlock()
 			return nil, nil
 		}
 		rt.Begin()
 		go func() {
-			res, err := p.fetcher.Do(ctx, fetch.Request{
+			defer func() {
+				fetchCancel()
+				p.fetchMu.Lock()
+				delete(p.fetchCancels, id)
+				p.fetchMu.Unlock()
+			}()
+			res, err := p.fetcher.Do(fetchCtx, fetch.Request{
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -1592,6 +1616,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 			})
 		}()
 		return true, nil
+	case "fetchAbort":
+		if len(a) > 1 {
+			id := toIntAny(a[1])
+			p.fetchMu.Lock()
+			cancel := p.fetchCancels[id]
+			delete(p.fetchCancels, id)
+			p.fetchMu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+		}
+		return nil, nil
 	case "wsOpen":
 		if len(a) >= 3 {
 			id := toIntAny(a[1])
