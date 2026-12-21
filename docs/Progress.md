@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-301 capabilities of 125 drivers and subsystems: 156 confirmed native, 10 seen on Parallels.
+301 capabilities of 125 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -93,7 +93,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |
 | narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |
 | notifications | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: posted, shown, kept in godeep.db; picture looked at. Clicking one isn't tested |
-| on-demand demo and screenrecord, quiet default boot | 2026-12-21 15:43 |  |  | Removed selftest from default NativeAutorun (opt-in via godeep.selftest bootarg) and disabled youtube_boot; added demo [selftest\|hw\|all], demo record (hardware H.264 MP4 + transcript log), screenrecord, LookPort nv12 capture, and Demo/Record Demo launcher entries; host-verified (3x), deploying to M1 Pro |
+| on-demand demo and screenrecord, quiet default boot | 2026-12-21 15:43 |  | 2026-12-21 15:45 | Confirmed native on M1 Pro (slot-a, 656e13a4): 0 selftest lines on default boot, youtube_boot disabled, and live screenrecord captured 1664x1080 30-frame 2s H.264 MP4 (275K) via Apple ave0 |
 | one app everywhere | 2026-12-09 21:13 |  |  | Skill one-app (.claude/skills, .agents/skills; CLAUDE/GROK/GEMINI rules): same app names on every target, no hosted apps, all logic and state in godeep.db, native UIs only render and send input. Removed UI-kept state: Mac/iOS UserDefaults+@AppStorage (SQL db/query/tab, files path, sidebar, run/shell history; now in-memory AppModel/@State), Windows shell_history.txt. build now registered on bare metal too (says it needs a host go). Swift and C# not compiled here (no swift/.NET SDK on Omarchy): needs make macui and a Windows build. Open: Focus hosts/firewall apply logic in mac-app and windows-app (HostsAdmin, FocusFirewall, HostsFile, focus.applied stamps). |
 | screen off when idle, lid, battery sleep | 2026-12-17 04:59 |  | 2026-12-17 05:29 | TestSettings: dims, goes to 2 nits with the keyboard light off and low power mode, and is back in 50 ms; caffeinate holds it on. Waking by a real key and closing the lid need a person. |
 | screenshots | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: Shift+Cmd+3 whole screen and Shift+Cmd+4 region, kept as PNG in godeep.db. Window pick not tested |
