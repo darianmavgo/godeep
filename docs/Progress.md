@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-312 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+313 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -869,6 +869,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| 64 MiB HTTP subresource LRU cache, singleflight, 128-conn pool, and expanded tracker blocklist | 2026-12-21 17:59 |  |  | Added thread-safe 64 MiB / 1024-entry HTTP subresource LRU cache (FromCache=true, bypassing HTML/Set-Cookie/no-store/redirects), singleflight concurrent GET deduplication, 128/16/16/90s connection pool tuning, and expanded analytics/ad/telemetry blocklist in pkg/web/fetch (protecting Google/GitHub/YouTube auth & asset hosts); verified 3x across pkg/web/fetch and pkg/web/content |
 | Blink UA stylesheet, logical CSS, and layout parity | 2026-12-21 16:05 |  |  | Aligned pkg/web/css/ua.go with Chromium Blink html.css, added CSS logical properties, border-color expansion, var() border width, font-size:0 collapse, intrinsicGridWidth for flex-grid buttons, table 100%-col & vertical-align, and block margin collapsing; verified against local Chromium webref: GitHub 24.63%->16.36%, Wikipedia 21.01%->18.37%, HN 9.92%->9.24% |
 | Chromium CSSOM (758 properties, CSS.supports) and subresource Referer parity | 2026-12-21 16:09 |  |  | Matched local Chromium's exact 758 element.style CSSOM properties and Blink -webkit- aliases (cssom_props.txt, cssom.go), value canonicalization, and full CSS.supports(not/and/or/selector/font-tech); added strict-origin-when-cross-origin Referer headers for stylesheets, scripts, images, modules, and iframes (HN Referer netdiff -> 0); verified 3x across pkg/web/js, fetch, content, and webref |
 | Google accounts.google.com JS ordering, KeyboardEvent keyCode, and browser identity fidelity | 2026-12-21 17:40 |  |  | Fixed dynamic async=false script insertion-order execution (ReserveInOrder), KeyboardEvent keyCode/which/code for Enter submit, navigator.userAgentData/vendor, [native code] built-ins, window.chrome, Notification, and Intl timezone; accounts.google.com now loads with 0 jserrors and sends real batchexecute lookup on Next/Enter (server-side /v3/signin/rejected risk check still pending in pkg/web/fetch); verified 3x across pkg/web/js and pkg/web/content |

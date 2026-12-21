@@ -91,6 +91,13 @@ type Fetcher struct {
 	ReadLocal     func(ctx context.Context, path string) ([]byte, error)
 	BlockTrackers bool
 	BlockedCount  atomic.Int64
+	// DisableCache turns off the in-memory subresource cache and the
+	// de-duplication of concurrent identical subresource GETs.
+	DisableCache bool
+
+	cacheOnce sync.Once
+	respCache *lruCache
+	flight    flightGroup
 }
 
 // New returns a Fetcher configured with Chrome uTLS impersonation, a 30s timeout,
@@ -104,6 +111,7 @@ func New() *Fetcher {
 	}
 	f.Client = f.buildClient()
 	f.wrappedClient = f.Client
+	f.cache()
 	return f
 }
 
@@ -129,8 +137,16 @@ func (f *Fetcher) buildClient() *req.Client {
 	// boxes without CJK fonts). Override to English by default.
 	c.SetCommonHeader("Accept-Language", "en-US,en;q=0.9")
 
+	// Pool tuning for parallel subresource loading: a page pulls dozens of
+	// CSS/JS/image/font files from a handful of hosts at once.
+	t := c.GetTransport()
+	t.MaxIdleConns = 128
+	t.MaxIdleConnsPerHost = 16
+	t.MaxConnsPerHost = 16
+	t.IdleConnTimeout = 90 * time.Second
+
 	c.SetCookieJar(nil)
-	c.GetTransport().WrapRoundTripFunc(f.wrapRoundTrip)
+	t.WrapRoundTripFunc(f.wrapRoundTrip)
 	if f.Dial != nil {
 		c.SetDial(f.Dial)
 	}
@@ -269,6 +285,8 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Lock()
 	f.Cookies = jar
 	f.clientMu.Unlock()
+	// A new jar may be a different user: start the cache over.
+	f.PurgeCache()
 }
 
 // GetUserAgent returns the effective User-Agent string reported to servers.
@@ -350,7 +368,11 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		f.BlockedCount.Add(1)
 		return &Response{URL: u.String(), StatusCode: 204, Header: http.Header{}}, nil
 	}
+	return f.doCached(ctx, r, method, u)
+}
 
+// doHTTP sends r over the network, with no cache in front of it.
+func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
 	cli := f.client()
 	mode := strings.ToLower(strings.TrimSpace(r.Mode))
 	meta := reqMeta{
