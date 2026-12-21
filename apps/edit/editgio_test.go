@@ -1,6 +1,8 @@
 package edit
 
 import (
+	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"io/fs"
@@ -542,5 +544,217 @@ func TestGioAppQuickOpenAndSidebar(t *testing.T) {
 	}
 	if !strings.Contains(app.Text(), "// handler") {
 		t.Fatalf("unexpected loaded content: %q", app.Text())
+	}
+}
+
+func TestSearchFilesFilteringAndLimits(t *testing.T) {
+	huge := strings.Repeat("needle line\n", (MaxSearchFileSize/12)+10)
+	files := map[string][]byte{
+		"/ram/proj/main.go":         []byte("package main\n\nfunc FindNeedle() {}\n// another NEEDLE\n"),
+		"/ram/proj/sub/util.go":     []byte("package sub\nconst x = \"needle\"\n"),
+		"/ram/proj/.git/config":     []byte("needle in git metadata\n"),
+		"/ram/proj/bin/app.txt":     []byte("needle in bin dir\n"),
+		"/ram/proj/vendor/lib.go":   []byte("needle in vendor dir\n"),
+		"/ram/proj/image.png":       []byte("needle in png ext\n"),
+		"/ram/proj/blob.dat":        []byte("needle\x00binary\n"),
+		"/ram/proj/huge.txt":        []byte(huge),
+		"/ram/proj/sub/clean.go":    []byte("package sub\nfunc NothingHere() {}\n"),
+	}
+	paths := []string{
+		"/ram/proj/main.go",
+		"/ram/proj/sub/util.go",
+		"/ram/proj/.git/config",
+		"/ram/proj/bin/app.txt",
+		"/ram/proj/vendor/lib.go",
+		"/ram/proj/image.png",
+		"/ram/proj/blob.dat",
+		"/ram/proj/huge.txt",
+		"/ram/proj/sub/clean.go",
+	}
+	readFn := func(p string) ([]byte, error) {
+		if b, ok := files[p]; ok {
+			return b, nil
+		}
+		return nil, fs.ErrNotExist
+	}
+
+	// Case-insensitive search skips .git, bin, vendor, binary, and >512KB files.
+	matches, truncated := SearchFiles(context.Background(), paths, readFn, "needle", false, MaxSearchMatches)
+	if truncated {
+		t.Fatal("expected truncated == false")
+	}
+	if len(matches) != 3 {
+		t.Fatalf("SearchFiles case-insensitive count = %d, want 3: %+v", len(matches), matches)
+	}
+	if matches[0].Path != "/ram/proj/main.go" || matches[0].Line != 3 {
+		t.Fatalf("match 0 = %+v, want main.go:3", matches[0])
+	}
+	if matches[1].Path != "/ram/proj/main.go" || matches[1].Line != 4 {
+		t.Fatalf("match 1 = %+v, want main.go:4", matches[1])
+	}
+	if matches[2].Path != "/ram/proj/sub/util.go" || matches[2].Line != 2 {
+		t.Fatalf("match 2 = %+v, want sub/util.go:2", matches[2])
+	}
+
+	// Case-sensitive search only matches exact case.
+	csMatches, _ := SearchFiles(context.Background(), paths, readFn, "NEEDLE", true, MaxSearchMatches)
+	if len(csMatches) != 1 || csMatches[0].Line != 4 {
+		t.Fatalf("SearchFiles case-sensitive = %+v, want 1 match at line 4", csMatches)
+	}
+
+	// Match cap stops early and reports truncated.
+	capped, trunc := SearchFiles(context.Background(), paths, readFn, "needle", false, 2)
+	if !trunc || len(capped) != 2 {
+		t.Fatalf("capped search = (len=%d, trunc=%v), want (2, true)", len(capped), trunc)
+	}
+
+	// Cancelled context stops promptly.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled, _ := SearchFiles(ctx, paths, readFn, "needle", false, MaxSearchMatches)
+	if len(cancelled) != 0 {
+		t.Fatalf("expected 0 matches on cancelled context, got %d", len(cancelled))
+	}
+}
+
+func TestParseGitHeadAndDetectBranch(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"ref: refs/heads/main\n", "main"},
+		{"ref: refs/heads/feat/editor-grep\r\n", "feat/editor-grep"},
+		{"ref: refs/tags/v1.0.0\n", "v1.0.0"},
+		{"a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\n", "a1b2c3d"},
+		{"   ", ""},
+		{"not-a-head-file", ""},
+	}
+	for _, tc := range cases {
+		if got := ParseGitHead([]byte(tc.in)); got != tc.want {
+			t.Errorf("ParseGitHead(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	// DetectGitBranch walks upward to find .git/HEAD from a subdirectory.
+	readFn := func(p string) ([]byte, error) {
+		if p == "/ram/repo/.git/HEAD" {
+			return []byte("ref: refs/heads/daily-driver\n"), nil
+		}
+		return nil, fs.ErrNotExist
+	}
+	if got := DetectGitBranch("/ram/repo/apps/edit", readFn); got != "daily-driver" {
+		t.Fatalf("DetectGitBranch subdir = %q, want %q", got, "daily-driver")
+	}
+	if got := DetectGitBranch("/ram/other", readFn); got != "" {
+		t.Fatalf("DetectGitBranch missing = %q, want empty", got)
+	}
+}
+
+func TestGioAppProjectSearchJumpAndGitBranch(t *testing.T) {
+	var longFile strings.Builder
+	longFile.WriteString("package sub\n\n")
+	for i := 3; i <= 25; i++ {
+		if i == 18 {
+			longFile.WriteString("func TargetSymbol() int { return 42 }\n")
+		} else {
+			fmt.Fprintf(&longFile, "// filler line %d\n", i)
+		}
+	}
+
+	files := map[string][]byte{
+		"/ram/repo/.git/HEAD":     []byte("ref: refs/heads/feature/ide\n"),
+		"/ram/repo/main.go":       []byte("package main\n\nfunc main() {}\n"),
+		"/ram/repo/sub/target.go": []byte(longFile.String()),
+		"/ram/repo/.git/config":   []byte("TargetSymbol should be skipped\n"),
+		"/ram/repo/bin/tool":      []byte("TargetSymbol should be skipped\n"),
+		"/ram/repo/raw.bin":       []byte("TargetSymbol\x00binary\n"),
+	}
+
+	app := NewGioApp(testTheme(), GioOptions{
+		ReadFile: func(p string) ([]byte, error) {
+			if b, ok := files[p]; ok {
+				return b, nil
+			}
+			return nil, fs.ErrNotExist
+		},
+		ListFiles: func(dir string) ([]string, error) {
+			return []string{
+				"/ram/repo/main.go",
+				"/ram/repo/sub/target.go",
+				"/ram/repo/.git/config",
+				"/ram/repo/bin/tool",
+				"/ram/repo/raw.bin",
+			}, nil
+		},
+		RootDir: "/ram/repo",
+	}, "/ram/repo/main.go")
+
+	if got := app.GitBranch(); got != "feature/ide" {
+		t.Fatalf("GitBranch() = %q, want %q", got, "feature/ide")
+	}
+
+	h := newGioHarness(app)
+	h.render()
+
+	// Cmd+Shift+F opens project-wide search panel.
+	h.press("F", key.ModShortcut|key.ModShift)
+	if !app.ProjectSearchOpen() {
+		t.Fatal("expected ProjectSearchOpen() after Cmd+Shift+F")
+	}
+	app.SetProjectSearchQuery("targetsymbol")
+	h.render()
+
+	matches := app.ProjectSearchMatches()
+	if len(matches) != 1 {
+		t.Fatalf("ProjectSearchMatches count = %d, want 1: %+v", len(matches), matches)
+	}
+	if matches[0].Path != "/ram/repo/sub/target.go" || matches[0].Line != 18 {
+		t.Fatalf("match 0 = %+v, want sub/target.go:18", matches[0])
+	}
+
+	// Pressing Enter opens target.go in a new tab and jumps to line 18 (0-based 17).
+	h.press(key.NameReturn, 0)
+	h.render()
+	if app.Path() != "/ram/repo/sub/target.go" || app.TabCount() != 2 {
+		t.Fatalf("after Enter on match: path=%q tabs=%d", app.Path(), app.TabCount())
+	}
+	caretLine, _ := app.tab().ed.CaretPos()
+	if caretLine != 17 {
+		t.Fatalf("caretLine = %d, want 17 (1-based line 18)", caretLine)
+	}
+
+	// Escape closes project search panel cleanly.
+	h.press(key.NameEscape, 0)
+	if app.ProjectSearchOpen() {
+		t.Fatal("expected ProjectSearchOpen() == false after Esc")
+	}
+}
+
+func TestGioAppDiagnosticsShortcut(t *testing.T) {
+	app := NewGioApp(testTheme(), GioOptions{
+		ReadFile: func(p string) ([]byte, error) {
+			return []byte("package main\n\nfunc main() {}\n"), nil
+		},
+	}, "/ram/main.go")
+
+	h := newGioHarness(app)
+	h.render()
+
+	// Cmd+Shift+B on valid Go code reports OK.
+	h.press("B", key.ModShortcut|key.ModShift)
+	if app.StatusErr() || app.Status() != "Go syntax OK" {
+		t.Fatalf("valid Go check: err=%v status=%q", app.StatusErr(), app.Status())
+	}
+
+	// Cmd+Shift+B on invalid Go code reports error and jumps to the error line.
+	app.SetText("package main\n\nfunc main() {\n\tx := (\n}\n")
+	h.render()
+	h.press("B", key.ModShortcut|key.ModShift)
+	if !app.StatusErr() || !strings.Contains(app.Status(), "Go check:") {
+		t.Fatalf("broken Go check: err=%v status=%q", app.StatusErr(), app.Status())
+	}
+	caretLine, _ := app.tab().ed.CaretPos()
+	if caretLine < 3 {
+		t.Fatalf("expected caret to jump to error line (>=3), got %d", caretLine)
 	}
 }

@@ -22,7 +22,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| daily-driver Gio code editor (tabs, undo/redo, find, gofmt, quick-open) | 2026-12-20 17:47 |  |  | Upgraded apps/edit/editgio.go with multi-file tabs (Cmd+W/T/Ctrl+Tab), 750ms coalesced undo/redo (Cmd+Z/Shift+Z), in-file find (Cmd+F), go/format.Source on save (Cmd+S), Cmd+P fuzzy quick-open, and Cmd+B collapsible VFS file browser; 3x host + Gio frame tests, nofakes, and go vet pass; not tested on native Mac yet |
+| daily-driver Gio code editor (tabs, undo/redo, find, gofmt, quick-open) | 2026-12-20 17:47 |  |  | Added Cmd+Shift+F project-wide Search in Files (grep.go with open-tab awareness, .git/bin/vendor/binary/>512KB filtering, jump-to-file+line), .git/HEAD branch indicator in status bar (git.go), and Cmd+Shift+B instant Go syntax diagnostics + jump-to-error (format.go); 3x host + Gio frame tests, nofakes, go vet, and applem1 build pass; pending native Mac boot |
 
 ## `apps/focus`
 

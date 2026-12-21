@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -38,17 +39,18 @@ type GioOptions struct {
 }
 
 type editorTab struct {
-	path        string
-	lang        Lang
-	ed          widget.Editor
-	savedText   string
-	lastText    string
-	dirty       bool
-	hist        *History
-	scroll      widget.List
-	previewList widget.List
-	tabBtn      widget.Clickable
-	closeBtn    widget.Clickable
+	path              string
+	lang              Lang
+	ed                widget.Editor
+	savedText         string
+	lastText          string
+	dirty             bool
+	hist              *History
+	scroll            widget.List
+	previewList       widget.List
+	pendingScrollLine int // 1-based line to scroll into view on next frame
+	tabBtn            widget.Clickable
+	closeBtn          widget.Clickable
 }
 
 // GioApp is a Gio desktop IDE code & notes editor with multi-file tabs,
@@ -73,6 +75,7 @@ type GioApp struct {
 	newTabBtn widget.Clickable
 	filesBtn  widget.Clickable
 	findBtn   widget.Clickable
+	grepBtn   widget.Clickable
 	modeBtn   widget.Clickable
 	saveBtn   widget.Clickable
 
@@ -89,6 +92,21 @@ type GioApp struct {
 	findCaseBtn  widget.Clickable
 	findCloseBtn widget.Clickable
 
+	// Project-wide search panel state (Cmd+Shift+F).
+	grepOpen      bool
+	focusGrep     bool
+	grepEd        widget.Editor
+	grepQuery     string
+	grepCase      bool
+	grepFiles     []string
+	grepMatches   []GrepMatch
+	grepTruncated bool
+	grepSel       int
+	grepList      widget.List
+	grepBtns      []widget.Clickable
+	grepCaseBtn   widget.Clickable
+	grepCloseBtn  widget.Clickable
+
 	// Quick-open fuzzy file picker state (Cmd+P).
 	quickOpen    bool
 	focusQuick   bool
@@ -103,6 +121,7 @@ type GioApp struct {
 	// Collapsible file browser sidebar state (Cmd+B).
 	sidebarOpen       bool
 	rootDir           string
+	gitBranch         string
 	sidebarFiles      []string
 	sidebarList       widget.List
 	sidebarBtns       []widget.Clickable
@@ -122,9 +141,12 @@ func NewGioApp(th *material.Theme, opts GioOptions, filePaths ...string) *GioApp
 	a.tabList.Axis = layout.Horizontal
 	a.quickList.Axis = layout.Vertical
 	a.sidebarList.Axis = layout.Vertical
+	a.grepList.Axis = layout.Vertical
 
 	a.findEd.SingleLine = true
 	a.findEd.Submit = true
+	a.grepEd.SingleLine = true
+	a.grepEd.Submit = true
 	a.quickEd.SingleLine = true
 	a.quickEd.Submit = true
 
@@ -146,6 +168,7 @@ func NewGioApp(th *material.Theme, opts GioOptions, filePaths ...string) *GioApp
 		a.openTab("")
 	}
 	a.active = 0
+	a.RefreshGitBranch()
 	return a
 }
 
@@ -565,9 +588,168 @@ func (a *GioApp) SetSidebarOpen(open bool) {
 	}
 }
 
-// RefreshFiles reloads the file list from GioOptions.ListFiles.
+// RefreshFiles reloads the file list from GioOptions.ListFiles and refreshes
+// the detected git branch.
 func (a *GioApp) RefreshFiles() {
 	a.sidebarFiles = a.collectFiles()
+	a.RefreshGitBranch()
+}
+
+// GitBranch returns the detected git branch name for the current workspace,
+// or "" if no .git/HEAD is readable.
+func (a *GioApp) GitBranch() string { return a.gitBranch }
+
+// RefreshGitBranch re-reads .git/HEAD from the workspace root via ReadFile.
+func (a *GioApp) RefreshGitBranch() {
+	dir := a.rootDir
+	if dir == "" {
+		if p := a.tab().path; p != "" {
+			if d := path.Dir(p); d != "" && d != "." {
+				dir = d
+			}
+		}
+	}
+	a.gitBranch = DetectGitBranch(dir, a.opts.ReadFile)
+}
+
+// ProjectSearchOpen reports whether the Cmd+Shift+F project-wide search panel is open.
+func (a *GioApp) ProjectSearchOpen() bool { return a.grepOpen }
+
+// ProjectSearchMatches returns the current project-wide search hits.
+func (a *GioApp) ProjectSearchMatches() []GrepMatch { return a.grepMatches }
+
+// ProjectSearchTruncated reports whether project-wide search hit the match cap.
+func (a *GioApp) ProjectSearchTruncated() bool { return a.grepTruncated }
+
+// OpenProjectSearch opens and focuses the Cmd+Shift+F project-wide search panel,
+// pre-filling any single-line editor selection.
+func (a *GioApp) OpenProjectSearch() {
+	a.grepOpen = true
+	a.quickOpen = false
+	a.focusGrep = true
+	a.grepFiles = a.collectFiles()
+	t := a.tab()
+	if sel := t.ed.SelectedText(); sel != "" && !strings.Contains(sel, "\n") {
+		a.grepEd.SetText(sel)
+		a.grepQuery = sel
+	}
+	qLen := utf8.RuneCountInString(a.grepEd.Text())
+	a.grepEd.SetCaret(0, qLen)
+	a.runProjectSearch()
+}
+
+// CloseProjectSearch closes the project-wide search panel and returns focus to the editor.
+func (a *GioApp) CloseProjectSearch() {
+	a.grepOpen = false
+	a.focusGrep = false
+	a.focusEditor = true
+}
+
+// SetProjectSearchQuery updates the project-wide search query and runs the search.
+func (a *GioApp) SetProjectSearchQuery(q string) {
+	a.grepEd.SetText(q)
+	a.grepQuery = q
+	if len(a.grepFiles) == 0 {
+		a.grepFiles = a.collectFiles()
+	}
+	a.runProjectSearch()
+}
+
+func (a *GioApp) runProjectSearch() {
+	a.grepSel = 0
+	if a.grepQuery == "" {
+		a.grepMatches = nil
+		a.grepTruncated = false
+		return
+	}
+	// Prefer open tab contents so unsaved edits are searchable immediately.
+	readFn := func(fp string) ([]byte, error) {
+		for _, t := range a.tabs {
+			if t.path == fp {
+				return []byte(t.ed.Text()), nil
+			}
+		}
+		if a.opts.ReadFile == nil {
+			return nil, fs.ErrNotExist
+		}
+		return a.opts.ReadFile(fp)
+	}
+	a.grepMatches, a.grepTruncated = SearchFiles(
+		context.Background(),
+		a.grepFiles,
+		readFn,
+		a.grepQuery,
+		a.grepCase,
+		MaxSearchMatches,
+	)
+}
+
+// ConfirmProjectSearch opens the selected project-wide search match in a tab,
+// jumps straight to its line, scrolls it into view, and focuses the editor.
+func (a *GioApp) ConfirmProjectSearch() error {
+	if len(a.grepMatches) == 0 {
+		return nil
+	}
+	if a.grepSel < 0 || a.grepSel >= len(a.grepMatches) {
+		a.grepSel = 0
+	}
+	m := a.grepMatches[a.grepSel]
+	if err := a.OpenFile(m.Path); err != nil {
+		return err
+	}
+	t := a.tab()
+	if m.EndRune > m.StartRune {
+		t.ed.SetCaret(m.EndRune, m.StartRune)
+	} else {
+		off := RuneOffsetForLineCol(t.ed.Text(), m.Line-1, m.Col-1)
+		t.ed.SetCaret(off, off)
+	}
+	t.pendingScrollLine = m.Line
+	a.focusEditor = true
+	return nil
+}
+
+// JumpToLine moves the active tab's caret to the 1-based line and 1-based col,
+// schedules scrolling that line into view, and focuses the editor.
+func (a *GioApp) JumpToLine(line, col int) {
+	t := a.tab()
+	if line < 1 {
+		line = 1
+	}
+	if col < 1 {
+		col = 1
+	}
+	off := RuneOffsetForLineCol(t.ed.Text(), line-1, col-1)
+	t.ed.SetCaret(off, off)
+	t.pendingScrollLine = line
+	a.focusEditor = true
+}
+
+// CheckDiagnostics runs a fast pure-Go syntax check on the active .go buffer
+// (Cmd+Shift+B / Ctrl+Shift+B), reporting status and jumping to any error line.
+func (a *GioApp) CheckDiagnostics() error {
+	t := a.tab()
+	if t.lang != LangGo {
+		a.status = "diagnostics: active buffer is not a .go file"
+		a.statusErr = false
+		return nil
+	}
+	name := t.path
+	if name == "" {
+		name = "buffer.go"
+	}
+	line, col, err := CheckGoSource(name, t.ed.Text())
+	if err != nil {
+		a.status = "Go check: " + err.Error()
+		a.statusErr = true
+		if line > 0 {
+			a.JumpToLine(line, max(1, col))
+		}
+		return err
+	}
+	a.status = "Go syntax OK"
+	a.statusErr = false
+	return nil
 }
 
 func (a *GioApp) collectFiles() []string {
@@ -715,6 +897,26 @@ func (a *GioApp) Frame(gtx layout.Context) {
 		}
 	}
 
+	// Drain Project-Wide Search input events when open.
+	if a.grepOpen {
+		for {
+			ev, ok := a.grepEd.Update(gtx)
+			if !ok {
+				break
+			}
+			if _, isSubmit := ev.(widget.SubmitEvent); isSubmit {
+				_ = a.ConfirmProjectSearch()
+				break
+			}
+		}
+		if a.grepOpen {
+			if q := a.grepEd.Text(); q != a.grepQuery {
+				a.grepQuery = q
+				a.runProjectSearch()
+			}
+		}
+	}
+
 	// Refresh active tab reference in case Quick-Open switched tabs.
 	t = a.tab()
 
@@ -753,6 +955,20 @@ func (a *GioApp) Frame(gtx layout.Context) {
 			a.OpenFind()
 		}
 	}
+	if a.grepBtn.Clicked(gtx) {
+		if a.grepOpen {
+			a.CloseProjectSearch()
+		} else {
+			a.OpenProjectSearch()
+		}
+	}
+	if a.grepCaseBtn.Clicked(gtx) {
+		a.grepCase = !a.grepCase
+		a.runProjectSearch()
+	}
+	if a.grepCloseBtn.Clicked(gtx) {
+		a.CloseProjectSearch()
+	}
 	if a.filesBtn.Clicked(gtx) {
 		a.SetSidebarOpen(!a.sidebarOpen)
 	}
@@ -782,6 +998,9 @@ func (a *GioApp) Frame(gtx layout.Context) {
 	case a.focusQuick && a.quickOpen:
 		a.focusQuick = false
 		gtx.Execute(key.FocusCmd{Tag: &a.quickEd})
+	case a.focusGrep && a.grepOpen:
+		a.focusGrep = false
+		gtx.Execute(key.FocusCmd{Tag: &a.grepEd})
 	case a.focusFind && a.findOpen:
 		a.focusFind = false
 		gtx.Execute(key.FocusCmd{Tag: &a.findEd})
@@ -846,6 +1065,19 @@ func (a *GioApp) Frame(gtx layout.Context) {
 					)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !a.grepOpen {
+						return layout.Dimensions{}
+					}
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return hrule(gtx, look.Edge)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return a.projectSearchPanel(gtx, look)
+						}),
+					)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return hrule(gtx, look.Edge)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -874,26 +1106,26 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 		key.Filter{Name: "W", Required: key.ModCtrl},
 		// Cycle tabs (Ctrl+Tab / Ctrl+Shift+Tab)
 		key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift},
-		// Find & Find Next/Prev
-		key.Filter{Name: "F", Required: key.ModShortcut},
-		key.Filter{Name: "F", Required: key.ModCtrl},
+		// Find (Cmd+F), Project Search (Cmd+Shift+F) & Find Next/Prev
+		key.Filter{Name: "F", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Name: "F", Required: key.ModCtrl, Optional: key.ModShift},
 		key.Filter{Name: "G", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Name: "G", Required: key.ModCtrl, Optional: key.ModShift},
-		// Quick-Open (Cmd+P / Ctrl+P) & Sidebar (Cmd+B / Ctrl+B)
+		// Quick-Open (Cmd+P / Ctrl+P), Sidebar (Cmd+B / Ctrl+B), Go Diagnostics (Cmd+Shift+B)
 		key.Filter{Name: "P", Required: key.ModShortcut},
 		key.Filter{Name: "P", Required: key.ModCtrl},
-		key.Filter{Name: "B", Required: key.ModShortcut},
-		key.Filter{Name: "B", Required: key.ModCtrl},
+		key.Filter{Name: "B", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Name: "B", Required: key.ModCtrl, Optional: key.ModShift},
 		// New tab (Cmd+T / Ctrl+T)
 		key.Filter{Name: "T", Required: key.ModShortcut},
 		key.Filter{Name: "T", Required: key.ModCtrl},
-		// Escape closes Quick-Open or Find bar
+		// Escape closes Quick-Open, Project Search, or Find bar
 		key.Filter{Name: key.NameEscape},
 	}
 
 	// Intercept Undo/Redo for the active buffer (both focused and unfocused) so
 	// Gio's widget.Editor doesn't run its own separate uncoalesced undo stack.
-	if !a.quickOpen && (!a.findOpen || !gtx.Focused(&a.findEd)) {
+	if !a.quickOpen && (!a.findOpen || !gtx.Focused(&a.findEd)) && (!a.grepOpen || !gtx.Focused(&a.grepEd)) {
 		filters = append(filters,
 			key.Filter{Focus: &t.ed, Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 			key.Filter{Focus: &t.ed, Name: "Z", Required: key.ModCtrl, Optional: key.ModShift},
@@ -910,6 +1142,17 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 			key.Filter{Focus: &a.findEd, Name: key.NameEscape},
 			key.Filter{Focus: &a.findEd, Name: key.NameReturn, Optional: key.ModShift},
 			key.Filter{Focus: &a.findEd, Name: key.NameEnter, Optional: key.ModShift},
+		)
+	}
+
+	// Modal navigation keys when Project Search panel is open.
+	if a.grepOpen {
+		filters = append(filters,
+			key.Filter{Focus: &a.grepEd, Name: key.NameEscape},
+			key.Filter{Focus: &a.grepEd, Name: key.NameUpArrow},
+			key.Filter{Focus: &a.grepEd, Name: key.NameDownArrow},
+			key.Filter{Focus: &a.grepEd, Name: key.NameReturn},
+			key.Filter{Focus: &a.grepEd, Name: key.NameEnter},
 		)
 	}
 
@@ -970,7 +1213,11 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 			}
 		case "F":
 			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
-				a.OpenFind()
+				if ke.Modifiers.Contain(key.ModShift) {
+					a.OpenProjectSearch()
+				} else {
+					a.OpenFind()
+				}
 			}
 		case "G":
 			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
@@ -990,7 +1237,11 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 			}
 		case "B":
 			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
-				a.SetSidebarOpen(!a.sidebarOpen)
+				if ke.Modifiers.Contain(key.ModShift) {
+					_ = a.CheckDiagnostics()
+				} else {
+					a.SetSidebarOpen(!a.sidebarOpen)
+				}
 			}
 		case "T":
 			if ke.Modifiers.Contain(key.ModShortcut) || ke.Modifiers.Contain(key.ModCtrl) {
@@ -999,20 +1250,28 @@ func (a *GioApp) handleKeys(gtx layout.Context, t *editorTab) (closed bool) {
 		case key.NameEscape:
 			if a.quickOpen {
 				a.CloseQuickOpen()
+			} else if a.grepOpen {
+				a.CloseProjectSearch()
 			} else if a.findOpen {
 				a.CloseFind()
 			}
 		case key.NameUpArrow:
 			if a.quickOpen && len(a.quickResults) > 0 {
 				a.quickSel = (a.quickSel - 1 + len(a.quickResults)) % len(a.quickResults)
+			} else if a.grepOpen && len(a.grepMatches) > 0 {
+				a.grepSel = (a.grepSel - 1 + len(a.grepMatches)) % len(a.grepMatches)
 			}
 		case key.NameDownArrow:
 			if a.quickOpen && len(a.quickResults) > 0 {
 				a.quickSel = (a.quickSel + 1) % len(a.quickResults)
+			} else if a.grepOpen && len(a.grepMatches) > 0 {
+				a.grepSel = (a.grepSel + 1) % len(a.grepMatches)
 			}
 		case key.NameReturn, key.NameEnter:
 			if a.quickOpen {
 				_ = a.ConfirmQuickOpen()
+			} else if a.grepOpen && gtx.Focused(&a.grepEd) {
+				_ = a.ConfirmProjectSearch()
 			} else if a.findOpen {
 				if ke.Modifiers.Contain(key.ModShift) {
 					a.FindPrev()
@@ -1197,6 +1456,14 @@ func (a *GioApp) toolbar(gtx layout.Context, look style.Look) layout.Dimensions 
 				return layout.Inset{Right: 8}.Layout(gtx, panel.Button(a.th, &a.findBtn, "Find"))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if a.grepOpen {
+						return panel.Primary(a.th, &a.grepBtn, "Grep")(gtx)
+					}
+					return panel.Button(a.th, &a.grepBtn, "Grep")(gtx)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Right: 8}.Layout(gtx, panel.Button(a.th, &a.modeBtn, modeLabel))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1378,6 +1645,14 @@ func (a *GioApp) editView(gtx layout.Context, look style.Look, content string) l
 	nLines := strings.Count(content, "\n") + 1
 	gutterW := gtx.Dp(unit.Dp(50))
 
+	if t.pendingScrollLine > 0 {
+		linePx := gtx.Sp(lineH)
+		target := max(0, (t.pendingScrollLine-1-3)*linePx)
+		t.scroll.Position.First = 0
+		t.scroll.Position.Offset = target
+		t.pendingScrollLine = 0
+	}
+
 	return material.List(a.th, &t.scroll).Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 		return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Start}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1429,6 +1704,11 @@ func (a *GioApp) syntaxView(gtx layout.Context, look style.Look, content string)
 	t := a.tab()
 	lines := strings.Split(content, "\n")
 	gutterW := gtx.Dp(unit.Dp(50))
+
+	if t.pendingScrollLine > 0 {
+		t.previewList.ScrollTo(max(0, t.pendingScrollLine-1-3))
+		t.pendingScrollLine = 0
+	}
 
 	curMatchLine := -1
 	if a.findOpen && a.findIdx >= 0 && a.findIdx < len(a.findMatches) {
@@ -1490,34 +1770,145 @@ func (a *GioApp) syntaxView(gtx layout.Context, look style.Look, content string)
 	})
 }
 
+func (a *GioApp) projectSearchPanel(gtx layout.Context, look style.Look) layout.Dimensions {
+	if len(a.grepBtns) < len(a.grepMatches) {
+		a.grepBtns = make([]widget.Clickable, len(a.grepMatches))
+	}
+	for i := range a.grepMatches {
+		if a.grepBtns[i].Clicked(gtx) {
+			a.grepSel = i
+			_ = a.ConfirmProjectSearch()
+			break
+		}
+	}
+
+	panelH := min(gtx.Dp(unit.Dp(210)), max(gtx.Dp(unit.Dp(120)), gtx.Constraints.Max.Y/3))
+	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = panelH, panelH
+	paint.FillShape(gtx.Ops, look.Card, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, panelH)}.Op())
+
+	countLabel := ""
+	countColor := look.Muted
+	if a.grepQuery != "" {
+		switch {
+		case len(a.grepMatches) == 0:
+			countLabel = "No matches"
+			countColor = style.Warn
+		case a.grepTruncated:
+			countLabel = fmt.Sprintf("%d+ matches", len(a.grepMatches))
+		default:
+			countLabel = fmt.Sprintf("%d matches", len(a.grepMatches))
+		}
+	}
+
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Right: 8}.Layout(gtx, panel.Line(a.th, 12, "Search in Files", look.Muted))
+					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						maxW := gtx.Dp(320)
+						if gtx.Constraints.Max.X > maxW {
+							gtx.Constraints.Max.X = maxW
+						}
+						return panel.Field(gtx, a.th, &a.grepEd, "Search across workspace… (Enter to open, Esc to close)")
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Left: 8, Right: 8}.Layout(gtx, panel.Line(a.th, 11, countLabel, countColor))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							if a.grepCase {
+								return panel.Primary(a.th, &a.grepCaseBtn, "Aa")(gtx)
+							}
+							return panel.Button(a.th, &a.grepCaseBtn, "Aa")(gtx)
+						})
+					}),
+					layout.Rigid(panel.Button(a.th, &a.grepCloseBtn, "×")),
+				)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return hrule(gtx, look.Edge)
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			if a.grepQuery == "" {
+				return layout.Inset{Top: 10, Left: 12, Right: 12}.Layout(gtx, panel.Line(a.th, 12, "Type a query to search across workspace files", look.Muted))
+			}
+			if len(a.grepMatches) == 0 {
+				return layout.Inset{Top: 10, Left: 12, Right: 12}.Layout(gtx, panel.Line(a.th, 12, "No matching lines found", look.Muted))
+			}
+			return material.List(a.th, &a.grepList).Layout(gtx, len(a.grepMatches), func(gtx layout.Context, i int) layout.Dimensions {
+				m := a.grepMatches[i]
+				chosen := i == a.grepSel
+				loc := fmt.Sprintf("%s:%d:", relDisplayPath(a.rootDir, m.Path), m.Line)
+				return panel.Row(gtx, a.th, &a.grepBtns[i], chosen, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							l := material.Label(a.th, 12, loc)
+							l.Color = look.Accent
+							l.Font.Weight = font.Bold
+							l.MaxLines = 1
+							return l.Layout(gtx)
+						}),
+						layout.Rigid(layout.Spacer{Width: 8}.Layout),
+						layout.Flexed(1, panel.Line(a.th, 12, m.Snippet, look.Text)),
+					)
+				})
+			})
+		}),
+	)
+}
+
 func (a *GioApp) statusBar(gtx layout.Context, look style.Look, content string) layout.Dimensions {
 	t := a.tab()
 	h := gtx.Dp(unit.Dp(24))
 	gtx.Constraints.Min.Y, gtx.Constraints.Max.Y = h, h
 	paint.FillShape(gtx.Ops, look.Side, clip.Rect{Max: image.Pt(gtx.Constraints.Max.X, h)}.Op())
 
-	left := a.status
-	leftColor := look.Muted
+	fileLabel := "new buffer"
+	if t.path != "" {
+		fileLabel = t.path
+	}
+	if t.dirty {
+		fileLabel += " ●"
+	}
+
+	statusColor := look.Muted
 	if a.statusErr {
-		leftColor = style.Bad
-	} else if left == "" {
-		if t.path != "" {
-			left = t.path
-		} else {
-			left = "new buffer"
-		}
-		if t.dirty {
-			left += " · Modified"
-		}
+		statusColor = style.Bad
+	} else if a.status != "" {
+		statusColor = style.Good
 	}
 
 	line, col := t.ed.CaretPos()
-	right := fmt.Sprintf("Ln %d, Col %d · %d lines · %s · Cmd+S Save · Cmd+F Find · Cmd+P Open",
-		line+1, col+1, strings.Count(content, "\n")+1, t.lang.String())
+	right := fmt.Sprintf("Ln %d, Col %d · %d lines · Cmd+P Open · Cmd+F Find · Cmd+Shift+F Grep · Cmd+S Fmt+Save",
+		line+1, col+1, strings.Count(content, "\n")+1)
 
 	return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, panel.Line(a.th, 11, left, leftColor)),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if a.gitBranch == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					l := material.Label(a.th, 11, "git:"+a.gitBranch)
+					l.Color = look.Accent
+					l.Font.Weight = font.Bold
+					l.MaxLines = 1
+					return l.Layout(gtx)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return panel.Line(a.th, 11, fileLabel, look.Text)(gtx)
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if a.status == "" {
+					return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, 1)}
+				}
+				return layout.Inset{Left: 8}.Layout(gtx, panel.Line(a.th, 11, "· "+a.status, statusColor))
+			}),
 			layout.Rigid(layout.Spacer{Width: 12}.Layout),
 			layout.Rigid(panel.Line(a.th, 11, right, look.Muted)),
 		)

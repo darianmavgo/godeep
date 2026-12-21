@@ -102,7 +102,7 @@ func listVFSFiles(ctx context.Context, env Env, dir string, limit int) ([]string
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == "bin" {
+			if name == ".git" || name == "node_modules" || name == "bin" || name == "vendor" {
 				return fs.SkipDir
 			}
 			return nil

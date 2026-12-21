@@ -2,6 +2,9 @@ package edit
 
 import (
 	"go/format"
+	"go/parser"
+	"go/scanner"
+	"go/token"
 	"strings"
 	"unicode/utf8"
 )
@@ -15,6 +18,21 @@ func FormatGoSource(src string) (formatted string, changed bool, err error) {
 	}
 	formatted = string(out)
 	return formatted, formatted != src, nil
+}
+
+// CheckGoSource parses Go source code with go/parser and returns the 1-based
+// line and column of the first syntax error, if any.
+func CheckGoSource(filename, src string) (line, col int, err error) {
+	fset := token.NewFileSet()
+	_, err = parser.ParseFile(fset, filename, src, parser.AllErrors)
+	if err == nil {
+		return 0, 0, nil
+	}
+	if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
+		pos := list[0].Pos
+		return pos.Line, pos.Column, list[0]
+	}
+	return 0, 0, err
 }
 
 // RuneOffsetForLineCol maps a 0-based (line, col) to the closest valid rune
