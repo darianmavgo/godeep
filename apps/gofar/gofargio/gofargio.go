@@ -492,7 +492,10 @@ func (w *Tab) keys(gtx layout.Context) {
 		key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt},
 		key.Filter{Name: key.NameRightArrow, Required: key.ModAlt},
 		key.Filter{Name: "\\", Required: key.ModShortcut},
-		key.Filter{Name: key.NameEscape},
+	}
+	// Escape in a focused page text field is the field's (it blurs it).
+	if !(gtx.Focused(&w.web.viewTag) && isTextInput(w.web.focused)) {
+		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.

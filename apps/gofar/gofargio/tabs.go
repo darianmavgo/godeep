@@ -46,9 +46,10 @@ type Window struct {
 	opened   int // tabs opened from the shown one since it was shown
 	showSide bool
 
-	newBtn widget.Clickable
-	picks  map[*Tab]*widget.Clickable
-	closes map[*Tab]*widget.Clickable
+	newBtn   widget.Clickable
+	plusRect image.Rectangle // the + button in the strip, from the last frame
+	picks    map[*Tab]*widget.Clickable
+	closes   map[*Tab]*widget.Clickable
 
 	bookmarks      []settings.WebBookmark
 	bookmarkSet    map[string]bool
@@ -259,39 +260,63 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 	fill(gtx, w.pal.strip, image.Pt(width, h))
 	pad := gtx.Dp(8)
 	plusW := gtx.Dp(30)
-	room := width - 2*pad - plusW
+	gap := gtx.Dp(tabGap)
+	room := max(0, width-2*pad-plusW)
 	n := len(w.tabs)
-	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), (room-(n-1)*gtx.Dp(tabGap))/n))
+	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), (room-(n-1)*gap)/n))
+	// The tabs that fit, always with the shown one: + never goes off the
+	// right edge or under a tab.
+	first, last := visibleTabs(n, w.cur, max(1, (room+gap)/(tw+gap)))
 	x := pad
 	top := gtx.Dp(6)
-	for i, t := range w.tabs {
-		if x+tw > pad+room && i > w.cur {
-			break // no room: the tabs right of the shown one are hidden
-		}
+	for i := first; i < last; i++ {
 		st := op.Offset(image.Pt(x, top)).Push(gtx.Ops)
-		w.tabButton(gtx, t, i == w.cur, image.Pt(tw, h-top))
+		w.tabButton(gtx, w.tabs[i], i == w.cur, image.Pt(tw, h-top))
 		st.Pop()
-		x += tw + gtx.Dp(tabGap)
+		x += tw + gap
 	}
-	st := op.Offset(image.Pt(x+gtx.Dp(2), top+gtx.Dp(2))).Push(gtx.Ops)
-	w.newBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		sz := image.Pt(gtx.Dp(24), gtx.Dp(24))
+	// +: its own exact-size click area, right of the last tab shown.
+	sz := image.Pt(plusW, h-top)
+	at := image.Pt(min(x, max(0, width-pad-plusW)), top)
+	w.plusRect = image.Rectangle{Min: at, Max: at.Add(sz)}
+	st := op.Offset(at).Push(gtx.Ops)
+	bgtx := gtx
+	bgtx.Constraints = layout.Exact(sz)
+	w.newBtn.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
+		pointer.CursorPointer.Add(gtx.Ops)
+		box := gtx.Dp(24)
+		in := op.Offset(image.Pt((sz.X-box)/2, (sz.Y-box)/2)).Push(gtx.Ops)
 		if w.newBtn.Hovered() {
-			rrect(gtx, sz, gtx.Dp(4), w.pal.head)
+			rrect(gtx, image.Pt(box, box), gtx.Dp(4), w.pal.head)
 		}
-		gtx.Constraints = layout.Exact(sz)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		lgtx := gtx
+		lgtx.Constraints = layout.Exact(image.Pt(box, box))
+		layout.Center.Layout(lgtx, func(gtx layout.Context) layout.Dimensions {
 			return w.label(gtx, "+", sans, 17, w.pal.dim, font.Normal)
 		})
+		in.Pop()
+		return layout.Dimensions{Size: sz}
 	})
 	st.Pop()
 	return layout.Dimensions{Size: image.Pt(width, h)}
 }
 
+// visibleTabs is the range [first, last) of n tabs to show when fit of
+// them fit, keeping cur in it and showing as many left of it as fit.
+func visibleTabs(n, cur, fit int) (first, last int) {
+	if fit >= n {
+		return 0, n
+	}
+	first = max(0, cur-fit+1)
+	return first, first + fit
+}
+
 func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Point) {
 	pickC := clickable(w.picks, t)
 	closeC := clickable(w.closes, t)
-	pickC.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	pgtx := gtx
+	pgtx.Constraints = layout.Exact(sz)
+	pickC.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		r := gtx.Dp(7)
 		switch {
 		case active:
@@ -324,13 +349,15 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 	st.Pop()
 	cl.Pop()
 	// The close box.
+	bs := image.Pt(box, box)
 	st = op.Offset(image.Pt(sz.X-box-gtx.Dp(8), (sz.Y-box)/2)).Push(gtx.Ops)
-	closeC.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		bs := image.Pt(box, box)
+	cgtx := gtx
+	cgtx.Constraints = layout.Exact(bs)
+	closeC.Layout(cgtx, func(gtx layout.Context) layout.Dimensions {
 		if closeC.Hovered() {
 			rrect(gtx, bs, box/2, withAlpha(w.pal.ink, 0x22))
 		}
-		gtx.Constraints = layout.Exact(bs)
+		pointer.CursorPointer.Add(gtx.Ops)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return w.label(gtx, "×", sans, 13, w.pal.dim, font.Normal)
 		})
