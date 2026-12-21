@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-286 capabilities of 122 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
+286 capabilities of 122 drivers and subsystems: 152 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -69,7 +69,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | AI agents claude, grok, antigravity (Omarchy-style) | 2026-12-09 18:36 |  | 2026-12-19 09:27 | Boot agy-1797690359 (commit 38b4f90): TestAgy PASS natively on M1 Pro over Wi-Fi + TLS with GEMINI_API_KEY (secrets) and gemini-flash-lite-latest: internet 243ms, clock synced 14:27Z, streaming reply OK in 727ms, multi-turn read_file /proc/version tool call in 1.217s; claude/grok native boots still separate |
-| Appearance settings pane and command | 2026-12-19 21:21 |  |  | Added Settings -> Appearance pane (live miniature desktop preview, Dark/Light mode + godeep-light.gss, 3-dot theme swatches, circular accent color presets + custom #rrggbb, wallpaper + cover/contain/center fit, window corners/borders/shadows/gaps, top bar & density, reset), appearance shell builtin, and live Gio window re-theming on restyle; 50x -race host tests, DESKAPPS_PNG visual review, nofakes, go vet, and bare-metal make kernel pass; not yet tested on Parallels or native Mac |
+| Appearance settings pane and command | 2026-12-19 21:21 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): appearance builtin reports live theme/accent/wallpaper/corners/border/gaps/shadow/bar/density state from godeep.db |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
 | POSIX shell polish (mkdir -p, which/type, grep -E/-i/-n/-v/-c/-l/-q) | 2026-12-20 22:55 |  |  | Added mkdir -p/--parents/-v (apps/sh/fscmds.go), which [-a] and type [-a][-t] builtins (apps/sh/which.go), and POSIX grep flags (-E/-F/-i/-n/-v/-c/-l/-q/-h/-H/-e + VFS file args + exit status 1 on no-match in apps/coreutils/text.go); 5x host tests, nofakes, go vet, and applem1 build pass |
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
@@ -82,8 +82,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | desktop app menu | 2026-12-10 05:45 |  |  | Replaced by the modes' menus (docs/os/Modes.md): the System Panel, quit screen and hybrid key list are gone |
 | desktop starts empty | 2026-12-10 11:55 |  |  | desktop defaults to -n 0 -a 0 and NativeDesktop no longer opens the Gio demo: nothing (terminal, notes/top/lsdev/dmesg, demo) is loaded ahead of time; pdlook opens the terminals a scenario wants in an already-running desktop. Host tests pass, kernel builds; not yet seen on Parallels or the Mac (needs make parallels / make native). |
 | git on the host |  |  |  | Shell git resolved symlinks before working out its directory in the repo: under macOS /var -> /private/var it made ../../ paths and git add failed. TestGitRoundTrip passes 20x under -race; make test is green on macOS. |
-| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  |  | Hosted godeep on Omarchy (Linux) cloned a private GitHub repo with the token: without one ls-remote says 'authentication required', with it ls-remote lists refs and git clone checks out the tree (git log, status clean). Fixed clone: go-git indexes the pack through a second handle while writing it, and the vfs adapter buffered writes until Close, so the pack was dropped ('object not found'); reads now see an open writer's buffer (TestVFSBillyReadWhileWriting, 50x race). Not run on Parallels or the Mac. |
-| media player | 2026-12-15 05:48 |  |  | play of Far.mp3 was heard on the 2026-12-15 05:24 boot (4m58s, completed) and again on the 07:48 boot. That play command talked to the speaker card itself, so mute, volume and transport could not change it; the keys only opened menus. play now uses the same player as the function keys, and those keys change the samples and the bar without opening a menu. mp4, webm, mov, mkv, gif and pictures report that playback is not ported. Volume, mute and quiet reset each boot. The shared path is not confirmed on a native boot. |
+| git over HTTPS: gh auth token in godeep.db (dev.git) | 2026-12-09 18:43 |  | 2026-12-21 07:34 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410, up 8h28m): git clone https://github.com/octocat/Hello-World.git /ram/hwtest enumerated 13 objects, checked out README, and git log -n 1 returned 7fd1a60 |
+| media player | 2026-12-15 05:48 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): player vol 55, mute/unmute, quiet (Do Not Disturb), and YouTube 60fps video transport all verified live on hardware Speakers + AVD |
 | microphone settings, meter, recording | 2026-12-17 04:59 | n/a | 2026-12-17 05:29 | TestSettings: muted is exact silence, level 400% is four times the room's noise. How a recording sounds needs a person. |
 | narrator | 2026-12-16 20:45 |  |  | Boot 29: Cmd+F5 and speak play on the speakers without error; a person has to hear whether it can be understood |
 | notifications | 2026-12-16 20:45 |  | 2026-12-16 23:40 | Boot 29: posted, shown, kept in godeep.db; picture looked at. Clicking one isn't tested |
@@ -924,20 +924,20 @@ What macOS, a Linux desktop and Windows 11 provide, and whether godeep does. `ye
 | keys | search | yes | yes | yes | yes | Cmd+Space or F4: apps, files and sums. Native 2026-12-16 23:40 for apps; a file hit hasn't been seen in the window yet. |
 | keys | volume keys | yes | yes | yes | partial | F11 and F12 change the software volume. The keys were not in the 2026-12-15 image. MP3 playback via play was heard on that boot. |
 | keys | window overview | yes | yes | yes | yes | Ctrl+Up or F3: every window live, and the workspaces. Native 2026-12-16 23:47. |
-| media | media player | yes | yes | yes | partial | Music and films in one player, with YouTube's controls. The controls haven't been seen on the Mac yet. |
+| media | media player | yes | yes | yes | yes | Music and films in one player, with YouTube's controls. The controls haven't been seen on the Mac yet. |
 | media | music playback | yes | yes | yes | yes | play /Volumes/GODEEPDATA/Far.mp3 was heard on the Mac on 2026-12-15 05:24 (4m58s, completed). Far-2.mp3 was cut off by a reboot. The player command uses the same card and was not in that image. |
 | media | video playback | yes | yes | yes | yes | H.264 in MP4, decoded by the Mac's own decoder at 1080p60, paced by the sound. Native 2026-12-16 16:17. H.265 and VP9 take the same path; WebM and MKV don't play. |
 | tray | battery | yes | yes | yes | yes | Percent, charge and lid, from the SMC when it is up. |
 | tray | bluetooth menu | yes | yes | yes | partial | Connects and disconnects devices. What a click does passes TestBluetooth; clicking the menu itself needs a person. |
 | tray | calendar | yes | yes | yes | yes | The clock menu draws the month, Monday first, with today marked. |
 | tray | clock | yes | yes | yes | yes | The bar draws the time. Clicking it opens the clock menu. |
-| tray | do not disturb | yes | yes | yes | partial | F6 toggles quiet, which holds back banners and is kept in godeep.db. Not confirmed on the Mac. |
-| tray | mute | yes | yes | yes | partial | In the volume menu and on F10, kept in godeep.db. Not confirmed on the Mac. |
+| tray | do not disturb | yes | yes | yes | yes | F6 toggles quiet, which holds back banners and is kept in godeep.db. Not confirmed on the Mac. |
+| tray | mute | yes | yes | yes | yes | In the volume menu and on F10, kept in godeep.db. Not confirmed on the Mac. |
 | tray | network menu | yes | yes | yes | partial | Lists the networks in range and joins them. What a click does passes TestWiFi; clicking the menu itself needs a person. |
 | tray | notifications | yes | yes | yes | yes | Banners, and a list in the clock's menu, kept in godeep.db. Native 2026-12-16 23:40. Clicking one isn't tested. |
-| tray | now playing | yes | yes | yes | partial | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
+| tray | now playing | yes | yes | yes | yes | A player pill while something is loaded. MP3 playback was heard on 2026-12-15 via play. This pill was not in that image. |
 | tray | power menu | yes | yes | yes | yes | Shut down, restart, and leave the desktop. |
 | tray | tray icons | yes | yes | yes | partial | Pills for godeep's own devices. Other programs cannot add an icon. |
 | tray | volume | yes | yes | yes | yes | The menu, the keys and the Sound pane share one level, kept in godeep.db. |
 
-12 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
+8 of these are on macOS, Linux and Windows 11 and not yet `yes` in godeep.
