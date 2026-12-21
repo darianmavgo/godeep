@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-306 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+307 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -867,6 +867,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Blink UA stylesheet, logical CSS, and layout parity | 2026-12-21 16:05 |  |  | Aligned pkg/web/css/ua.go with Chromium Blink html.css, added CSS logical properties, border-color expansion, var() border width, font-size:0 collapse, intrinsicGridWidth for flex-grid buttons, table 100%-col & vertical-align, and block margin collapsing; verified against local Chromium webref: GitHub 24.63%->16.36%, Wikipedia 21.01%->18.37%, HN 9.92%->9.24% |
 | Chromium CSSOM (758 properties, CSS.supports) and subresource Referer parity | 2026-12-21 16:09 |  |  | Matched local Chromium's exact 758 element.style CSSOM properties and Blink -webkit- aliases (cssom_props.txt, cssom.go), value canonicalization, and full CSS.supports(not/and/or/selector/font-tech); added strict-origin-when-cross-origin Referer headers for stylesheets, scripts, images, modules, and iframes (HN Referer netdiff -> 0); verified 3x across pkg/web/js, fetch, content, and webref |
+| default Accept-Language en-US (fix accounts.google.com zh_CN) | 2026-12-21 16:59 |  |  | Overrode imroc/req ImpersonateChrome/Firefox/Safari default Accept-Language: zh-CN to en-US,en;q=0.9 in pkg/web/fetch/fetch.go; verified accounts.google.com renders crisp English Sign-In (zero missing-glyph boxes) and 3x TestDefaultAcceptLanguageEnglish |
 
 ## `pkg/web/css`
 

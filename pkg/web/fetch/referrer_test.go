@@ -98,3 +98,19 @@ func TestGetFromSendsReferer(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultAcceptLanguageEnglish(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Accept-Language")
+	}))
+	defer srv.Close()
+
+	f := New()
+	if _, err := f.Get(context.Background(), srv.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	if got != "en-US,en;q=0.9" {
+		t.Fatalf("Accept-Language = %q, want %q", got, "en-US,en;q=0.9")
+	}
+}

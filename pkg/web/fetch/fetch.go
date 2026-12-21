@@ -121,6 +121,11 @@ func (f *Fetcher) buildClient() *req.Client {
 	default:
 		c.ImpersonateChrome()
 	}
+	// imroc/req's ImpersonateChrome/Firefox/Safari presets default to
+	// Accept-Language: zh-CN,zh;q=0.9, causing internationalized sites like
+	// accounts.google.com to serve Chinese (which renders as missing-glyph
+	// boxes without CJK fonts). Override to English by default.
+	c.SetCommonHeader("Accept-Language", "en-US,en;q=0.9")
 
 	c.SetCookieJar(nil)
 	c.GetTransport().WrapRoundTripFunc(f.wrapRoundTrip)
