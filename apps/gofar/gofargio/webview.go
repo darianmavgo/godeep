@@ -76,10 +76,18 @@ type webState struct {
 	dirtyLayout  bool
 	dirtyPaint   bool
 
-	// Hover & input routing tags.
-	hoverPtr  bool
-	hoverText bool
-	viewTag   int
+	// Hover, click flash & action toast feedback.
+	hoverPtr     bool
+	hoverText    bool
+	hasHoverRect bool
+	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
+	clickAt      time.Time
+	clickPos     [2]float64 // CSS doc coords: x, y
+	hasClickRect bool
+	clickRect    [4]float64
+	actionToast  string
+	actionUntil  time.Time
+	viewTag      int
 }
 
 func (ws *webState) reset() {
@@ -102,6 +110,11 @@ func (ws *webState) reset() {
 	ws.dirtyPaint = false
 	ws.hoverPtr = false
 	ws.hoverText = false
+	ws.hasHoverRect = false
+	ws.clickAt = time.Time{}
+	ws.hasClickRect = false
+	ws.actionToast = ""
+	ws.actionUntil = time.Time{}
 }
 
 // loadTarget resolves and loads target for a tab.
@@ -737,6 +750,8 @@ func (w *Tab) webView(gtx layout.Context) {
 		igtx.Constraints = layout.Exact(size)
 		widget.Image{Src: ws.cacheOp, Fit: widget.Fill}.Layout(igtx)
 		w.paintFindHighlights(gtx, size, scale)
+		w.paintWebHoverHighlight(gtx, size, scale)
+		w.paintWebClickFeedback(gtx, size, scale)
 	}
 
 	// Draw a subtle vertical scrollbar indicator when the page overflows.
@@ -758,6 +773,8 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	// Floating bottom-left hover URL preview pill (Chrome/Safari style).
 	w.paintHoverPill(gtx, size)
+	// Top-center action toast (e.g. "Opening hardware video player…").
+	w.paintActionToast(gtx, size)
 }
 
 func (w *Tab) drainPageSignals() {
@@ -1127,6 +1144,7 @@ func (w *Tab) HitTestWeb(docX, docY float64) *dom.Node {
 func (w *Tab) clearWebHover() {
 	w.web.hoverPtr = false
 	w.web.hoverText = false
+	w.web.hasHoverRect = false
 	w.hover = ""
 }
 
@@ -1134,6 +1152,7 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	ws := &w.web
 	ws.hoverPtr = false
 	ws.hoverText = false
+	ws.hasHoverRect = false
 	w.hover = ""
 	if ws.page == nil {
 		return
@@ -1151,6 +1170,153 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	case "text":
 		ws.hoverText = true
 	}
+	if ws.hoverPtr && ws.box != nil {
+		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
+			if b := findBoxForNode(ws.box, n); b != nil && b.W > 0 && b.H > 0 {
+				ws.hoverRect = [4]float64{b.X, b.Y, b.W, b.H}
+				ws.hasHoverRect = true
+			}
+		}
+	}
+}
+
+func interactiveAncestor(n *dom.Node) *dom.Node {
+	for cur := n; cur != nil; cur = cur.Parent {
+		if cur.Type != dom.TypeElement {
+			continue
+		}
+		switch cur.Tag {
+		case "a", "button", "video", "input", "select", "textarea", "summary":
+			return cur
+		}
+		if cur.Get("onclick") != "" || cur.Get("role") == "button" || cur.Get("role") == "link" {
+			return cur
+		}
+	}
+	return nil
+}
+
+func (w *Tab) showActionToast(msg string, dur time.Duration) {
+	w.web.actionToast = msg
+	w.web.actionUntil = time.Now().Add(dur)
+	w.poke()
+}
+
+func (w *Tab) paintWebHoverHighlight(gtx layout.Context, size image.Point, scale float64) {
+	ws := &w.web
+	if !ws.hasHoverRect || !ws.hoverPtr {
+		return
+	}
+	r := docRectToViewport(ws.hoverRect, ws.scrollY, scale, size)
+	if r.Empty() {
+		return
+	}
+	bw := max(2, gtx.Dp(2))
+	rad := gtx.Dp(6)
+	st := op.Offset(r.Min).Push(gtx.Ops)
+	rrect(gtx, r.Size(), rad, withAlpha(w.pal.accent, 0x22))
+	borderCol := withAlpha(w.pal.accent, 0xcc)
+	wpx, hpx := r.Dx(), r.Dy()
+	rrect(gtx, image.Pt(wpx, bw), 1, borderCol)
+	bop := op.Offset(image.Pt(0, max(0, hpx-bw))).Push(gtx.Ops)
+	rrect(gtx, image.Pt(wpx, bw), 1, borderCol)
+	bop.Pop()
+	rrect(gtx, image.Pt(bw, hpx), 1, borderCol)
+	rop := op.Offset(image.Pt(max(0, wpx-bw), 0)).Push(gtx.Ops)
+	rrect(gtx, image.Pt(bw, hpx), 1, borderCol)
+	rop.Pop()
+	st.Pop()
+}
+
+func (w *Tab) paintWebClickFeedback(gtx layout.Context, size image.Point, scale float64) {
+	ws := &w.web
+	if ws.clickAt.IsZero() {
+		return
+	}
+	const dur = 320 * time.Millisecond
+	elapsed := gtx.Now.Sub(ws.clickAt)
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if elapsed >= dur {
+		ws.clickAt = time.Time{}
+		ws.hasClickRect = false
+		return
+	}
+	t := float64(elapsed) / float64(dur)
+	fade := 1.0 - t
+	if ws.hasClickRect {
+		r := docRectToViewport(ws.clickRect, ws.scrollY, scale, size)
+		if !r.Empty() {
+			st := op.Offset(r.Min).Push(gtx.Ops)
+			rrect(gtx, r.Size(), gtx.Dp(6), withAlpha(w.pal.accent, uint8(0x55*fade)))
+			st.Pop()
+		}
+	}
+	cx := int(math.Round(ws.clickPos[0] * scale))
+	cy := int(math.Round((ws.clickPos[1] - ws.scrollY) * scale))
+	rad := gtx.Dp(6) + int(math.Round(float64(gtx.Dp(18))*t))
+	dotRect := image.Rect(cx-rad, cy-rad, cx+rad, cy+rad).Intersect(image.Rectangle{Max: size})
+	if !dotRect.Empty() {
+		st := op.Offset(dotRect.Min).Push(gtx.Ops)
+		rrect(gtx, dotRect.Size(), rad, withAlpha(w.pal.accent, uint8(0x70*fade)))
+		st.Pop()
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+}
+
+func (w *Tab) paintActionToast(gtx layout.Context, size image.Point) {
+	ws := &w.web
+	if ws.actionToast == "" {
+		return
+	}
+	if !ws.actionUntil.IsZero() && gtx.Now.After(ws.actionUntil) {
+		ws.actionToast = ""
+		ws.actionUntil = time.Time{}
+		return
+	}
+	margin := gtx.Dp(10)
+	maxW := size.X - 2*margin
+	if maxW < gtx.Dp(120) {
+		return
+	}
+	pgtx := gtx
+	pgtx.Constraints = layout.Constraints{Max: image.Pt(maxW, gtx.Dp(36))}
+	m := op.Record(pgtx.Ops)
+	d := layout.Inset{Left: 12, Right: 12, Top: 6, Bottom: 6}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
+		return w.text(gtx, ws.actionToast, sans, 12, w.pal.ink, font.Bold)
+	})
+	call := m.Stop()
+	if d.Size.X <= 0 || d.Size.Y <= 0 {
+		return
+	}
+	pillW := min(d.Size.X, maxW)
+	pillH := d.Size.Y
+	pillSz := image.Pt(pillW, pillH)
+	pos := image.Pt((size.X-pillW)/2, margin)
+	st := op.Offset(pos).Push(gtx.Ops)
+	r := gtx.Dp(8)
+	rrect(gtx, pillSz, r, w.pal.accent)
+	if pillSz.X > 4 && pillSz.Y > 4 {
+		in := op.Offset(image.Pt(2, 2)).Push(gtx.Ops)
+		rrect(gtx, pillSz.Sub(image.Pt(4, 4)), max(1, r-2), withAlpha(w.pal.head, 0xf8))
+		in.Pop()
+	}
+	cl := clip.Rect{Max: pillSz}.Push(gtx.Ops)
+	call.Add(gtx.Ops)
+	cl.Pop()
+	st.Pop()
+	if !ws.actionUntil.IsZero() {
+		gtx.Execute(op.InvalidateCmd{At: ws.actionUntil})
+	}
+}
+
+func docRectToViewport(box [4]float64, scrollY, scale float64, size image.Point) image.Rectangle {
+	x0 := int(math.Floor(box[0] * scale))
+	y0 := int(math.Floor((box[1] - scrollY) * scale))
+	x1 := int(math.Ceil((box[0] + box[2]) * scale))
+	y1 := int(math.Ceil((box[1] + box[3] - scrollY) * scale))
+	return image.Rect(x0, y0, x1, y1).Intersect(image.Rectangle{Max: size})
 }
 
 // ClickWeb performs hit-testing at document CSS coordinates (docX, docY) via
@@ -1165,6 +1331,19 @@ func (w *Tab) ClickWeb(docX, docY float64, mods key.Modifiers) string {
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
+	ws.clickAt = time.Now()
+	ws.clickPos = [2]float64{docX, docY}
+	ws.hasClickRect = ws.hasHoverRect
+	ws.clickRect = ws.hoverRect
+	if !ws.hasClickRect && ws.box != nil {
+		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
+			if b := findBoxForNode(ws.box, n); b != nil && b.W > 0 && b.H > 0 {
+				ws.clickRect = [4]float64{b.X, b.Y, b.W, b.H}
+				ws.hasClickRect = true
+			}
+		}
+	}
+	w.poke()
 	res := ws.page.Click(docX, docY, ws.focused)
 	return w.applyWebResult(res, mods)
 }
@@ -1198,10 +1377,12 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 	if res.VideoURL != "" {
 		resolved := normalizeWebNav(ws.page, res.VideoURL)
 		if w.opt.OnVideo != nil {
+			w.showActionToast("Loading hardware video player…", 10*time.Second)
 			w.opt.OnVideo(resolved)
 			return resolved
 		}
 		if w.opt.OnYouTube != nil && isYouTubeCardURL(resolved) {
+			w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
 			w.opt.OnYouTube(resolved)
 			return resolved
 		}
@@ -1211,10 +1392,12 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 		resolved := normalizeWebNav(ws.page, res.Navigate)
 		if isYouTubeCardURL(resolved) {
 			if w.opt.OnVideo != nil {
+				w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
 				w.opt.OnVideo(resolved)
 				return resolved
 			}
 			if w.opt.OnYouTube != nil {
+				w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
 				w.opt.OnYouTube(resolved)
 				return resolved
 			}
