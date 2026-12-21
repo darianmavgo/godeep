@@ -132,6 +132,7 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	if width <= 0 {
 		width = DefaultViewport
 	}
+	p.ApplyAsyncImages()
 	p.FlushCanvases()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -458,8 +459,12 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 // Tick advances the page's JavaScript runtime (posted async tasks, due timers,
 // and animation frames) and reports whether the page needs a repaint.
 func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
-	if p == nil || p.Runtime == nil {
+	if p == nil {
 		return false, 0, false
+	}
+	imgs := p.ApplyAsyncImages()
+	if p.Runtime == nil {
+		return imgs, 0, false
 	}
 	ran := false
 	for {
@@ -479,7 +484,7 @@ drained:
 			p.Title = title
 		}
 	}
-	dirty = ran || wf || p.ConsumeDOMChanged()
+	dirty = imgs || ran || wf || p.ConsumeDOMChanged()
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 	}

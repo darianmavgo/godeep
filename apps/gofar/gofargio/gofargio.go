@@ -449,7 +449,6 @@ func (w *Tab) frame(gtx layout.Context) {
 	paint.Fill(gtx.Ops, w.pal.page)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.topBar),
-		layout.Rigid(w.progress),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -837,6 +836,9 @@ func (w *Tab) barMeta(gtx layout.Context) layout.Dimensions {
 		s = "loading…"
 	case w.web.page != nil:
 		s = fmt.Sprintf("html  %s", bytesize(w.web.rawBytes))
+		if done, total, finished := w.web.page.AsyncImageProgress(); !finished && total > 0 {
+			s += fmt.Sprintf("  images %d/%d", done, total)
+		}
 	case w.doc == nil:
 		return layout.Dimensions{}
 	case w.doc.Grid != nil:
@@ -858,18 +860,45 @@ func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensi
 	return d
 }
 
-// progress is the hairline under the bar: accent while loading.
-func (w *Tab) progress(gtx layout.Context) layout.Dimensions {
-	h := gtx.Dp(2)
-	sz := image.Pt(gtx.Constraints.Max.X, h)
-	if !w.loading {
-		return layout.Dimensions{Size: image.Pt(sz.X, 0)}
+// progressCyan is the load progress bar's color.
+var progressCyan = color.NRGBA{R: 0x22, G: 0xd3, B: 0xee, A: 0xff}
+
+// loadProgress is how far the tab's load is, in [0, 1], and whether to show
+// it: 0.15..0.50 while the document, stylesheets and scripts load, 0.55 at
+// first paint, 0.60..0.95 while images stream in, hidden when complete.
+func (w *Tab) loadProgress(now time.Time) (float64, bool) {
+	if w.loading {
+		// Creeps towards 0.50 the longer the fetch takes.
+		t := now.Sub(w.started).Seconds()
+		return 0.15 + 0.35*(1-1/(1+t)), true
 	}
-	// A bar that grows towards the right as the load takes longer.
-	f := 1 - 1/(1+time.Since(w.started).Seconds())
-	fill(gtx, w.pal.accent, image.Pt(int(float64(sz.X)*f), h))
+	if w.web.page == nil {
+		return 0, false
+	}
+	done, total, finished := w.web.page.AsyncImageProgress()
+	if finished || total == 0 {
+		return 0, false
+	}
+	if done == 0 {
+		return 0.55, true
+	}
+	return 0.60 + 0.35*float64(done)/float64(total), true
+}
+
+// progress paints a thin cyan load bar along the top of the content area,
+// over the page (so showing and hiding it never moves the layout).
+func (w *Tab) progress(gtx layout.Context) {
+	f, ok := w.loadProgress(gtx.Now)
+	if !ok {
+		return
+	}
+	h := gtx.Dp(3)
+	width := gtx.Constraints.Max.X
+	fill(gtx, withAlpha(progressCyan, 0x40), image.Pt(width, h))
+	fill(gtx, progressCyan, image.Pt(int(float64(width)*f), h))
+	// Keep animating while the fetch creeps; image arrivals wake the
+	// window themselves (content.Options.OnUpdate).
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
-	return layout.Dimensions{Size: sz}
 }
 
 // ---- the navigator
@@ -1109,6 +1138,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	default:
 		w.linesView(gtx)
 	}
+	w.progress(gtx)
 	return layout.Dimensions{Size: size}
 }
 

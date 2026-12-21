@@ -17,17 +17,17 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
-	"godeep/pkg/web/webrtc"
-	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/ws"
 	"godeep/pkg/web/raster"
-	"godeep/pkg/settings"
-	"godeep/pkg/web/js"
 	"godeep/pkg/web/wasm"
+	"godeep/pkg/web/webrtc"
+	"godeep/pkg/web/ws"
 )
 
 // DefaultViewport is the layout width when none is configured.
@@ -60,21 +60,36 @@ type Options struct {
 	ViewportWidth       float64
 	ViewportHeight      float64
 	Fetcher             *fetch.Fetcher
-	Store               *settings.Store                                   // optional persistent profile store for origin localStorage
-	SessionStorage      map[string]map[string]string                      // optional tab-scoped sessionStorage (origin -> key -> value)
-	Broadcast           *BroadcastBus                                     // optional session-wide same-origin BroadcastChannel bus
-	OnWindowOpen        func(url, target, features string) *PopupHandle   // optional popup opener callback for window.open()
-	OpenerPostMessage   func(dataJSON, targetOrigin string)               // optional popup -> opener postMessage callback
-	OnWindowClose       func()                                            // optional callback invoked on window.close()
-	Media               MediaProvider                                     // optional real camera/mic provider
+	Store               *settings.Store                                                   // optional persistent profile store for origin localStorage
+	SessionStorage      map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
+	Broadcast           *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
+	OnWindowOpen        func(url, target, features string) *PopupHandle                   // optional popup opener callback for window.open()
+	OpenerPostMessage   func(dataJSON, targetOrigin string)                               // optional popup -> opener postMessage callback
+	OnWindowClose       func()                                                            // optional callback invoked on window.close()
+	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
-	NoJS                bool                                              // disable JavaScript execution
-	Settle              time.Duration                                     // virtual clock settle duration after load
-	SkipExternalScripts bool                                              // run inline scripts without fetching external src
-	WallClock           bool                                              // use real wall clock for performance.now() instead of virtual clock
-	DarkMode            bool                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
-	ParentPostMessage   func(dataJSON, targetOrigin string)               // optional cross-frame postMessage callback for iframe sub-realms
-	IframeDepth         int                                               // nesting guard for sub-frame loading
+	NoJS                bool                                                              // disable JavaScript execution
+	Settle              time.Duration                                                     // virtual clock settle duration after load
+	SkipExternalScripts bool                                                              // run inline scripts without fetching external src
+	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
+	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
+	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
+	IframeDepth         int                                                               // nesting guard for sub-frame loading
+
+	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
+	// are ready, without waiting for <img> and CSS background-image
+	// downloads. They stream in on a bounded background pool; the page's
+	// owner picks them up in ConsumeDOMChanged / Tick / LayoutBox
+	// (ApplyAsyncImages). Page.Close cancels them.
+	AsyncImages bool
+	// OnUpdate is called (debounced, from a background goroutine) when async
+	// images are ready to attach, and once when the stream ends. It should
+	// only wake the owner's frame loop.
+	OnUpdate func()
+	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
+	// context passed to fn ends when that goroutine should stop. Nil uses a
+	// plain goroutine (library and tool callers without a Proc).
+	Spawn func(fn func(context.Context))
 }
 
 // Result is a rasterized page.
@@ -87,19 +102,19 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL        string // after redirects
-	Doc        *dom.Node
-	Base       *url.URL
-	Styles     map[*dom.Node]*css.Style
-	Replaced   map[*dom.Node]image.Image
-	Title      string
-	Warnings   []string
-	Runtime       *js.Runtime
-	JSDOM         *js.DOM
-	Console       []ConsoleEntry
-	Network       []NetworkEntry
-	JSErrors      []error
-	ScriptsRun    int
+	URL               string // after redirects
+	Doc               *dom.Node
+	Base              *url.URL
+	Styles            map[*dom.Node]*css.Style
+	Replaced          map[*dom.Node]image.Image
+	Title             string
+	Warnings          []string
+	Runtime           *js.Runtime
+	JSDOM             *js.DOM
+	Console           []ConsoleEntry
+	Network           []NetworkEntry
+	JSErrors          []error
+	ScriptsRun        int
 	PendingNav        string
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
@@ -156,6 +171,9 @@ type Page struct {
 	importMap           map[string]string
 	parentPostMessage   func(dataJSON, targetOrigin string)
 	iframeDepth         int
+	spawn               spawnFunc
+	async               *asyncImages
+	scriptPrefetch      map[*dom.Node]*scriptFetch // during runDocumentScripts
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -180,6 +198,7 @@ func (p *Page) Layout(width float64) *layout.Box {
 
 // LayoutFocused lays the page out with optional focused form element for caret/focus ring.
 func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
+	p.ApplyAsyncImages()
 	p.FlushCanvases()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -311,6 +330,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		spawn:               spawner(opt.Spawn),
 	}
 	if t := doc.First("title"); t != nil {
 		out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
@@ -359,88 +379,58 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 
-	// Fetch external stylesheets and images concurrently with a bounded worker pool
-	// while preserving document order for sheets and warnings.
-	const maxWorkers = 12
-	type fetchJob struct {
-		isSheet bool
-		idx     int
-		ref     string
-	}
-	var jobs []fetchJob
+	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout
+	// each); the cascade keeps document order because results land by index.
 	sheetTexts := make([]string, len(sheetItems))
 	sheetWarns := make([]string, len(sheetItems))
+	var sheetJobs []int
 	for i, it := range sheetItems {
 		if it.href == "" {
 			sheetTexts[i] = it.inline
 		} else {
-			jobs = append(jobs, fetchJob{isSheet: true, idx: i, ref: it.href})
+			sheetJobs = append(sheetJobs, i)
 		}
 	}
-
 	// Deduplicate identical image src URLs so repeated images fetch & decode once.
-	type uniqueImg struct {
-		src   string
-		nodes []*dom.Node
-		img   image.Image
-		warn  string
-	}
-	imgBySrc := map[string]int{}
-	var uniqImgs []uniqueImg
+	imgBySrc := map[string]*imageJob{}
+	var imgJobs []*imageJob
 	for _, it := range imgItems {
-		if idx, ok := imgBySrc[it.src]; ok {
-			uniqImgs[idx].nodes = append(uniqImgs[idx].nodes, it.node)
-		} else {
-			idx = len(uniqImgs)
-			imgBySrc[it.src] = idx
-			uniqImgs = append(uniqImgs, uniqueImg{src: it.src, nodes: []*dom.Node{it.node}})
-			jobs = append(jobs, fetchJob{isSheet: false, idx: idx, ref: it.src})
+		j := imgBySrc[it.src]
+		if j == nil {
+			j = &imageJob{ref: it.src}
+			imgBySrc[it.src] = j
+			imgJobs = append(imgJobs, j)
 		}
+		j.nodes = append(j.nodes, it.node)
 	}
 
-	if len(jobs) > 0 {
-		workers := maxWorkers
-		if len(jobs) < workers {
-			workers = len(jobs)
-		}
-		ch := make(chan fetchJob, len(jobs))
-		for _, j := range jobs {
-			ch <- j
-		}
-		close(ch)
-		var wg sync.WaitGroup
-		wg.Add(workers)
-		for w := 0; w < workers; w++ {
-			go func() {
-				defer wg.Done()
-				for j := range ch {
-					if ctx.Err() != nil {
-						return
-					}
-					b, err := readRef(ctx, base, j.ref, f)
-					if j.isSheet {
-						if err != nil {
-							sheetWarns[j.idx] = err.Error()
-						} else {
-							sheetTexts[j.idx] = string(b)
-						}
-						continue
-					}
-					if err != nil {
-						uniqImgs[j.idx].warn = err.Error()
-						continue
-					}
-					img, _, err := skia.Decode(b)
-					if err != nil {
-						uniqImgs[j.idx].warn = fmt.Sprintf("image %s: %v", j.ref, err)
-						continue
-					}
-					uniqImgs[j.idx].img = img
+	// Synchronous images download alongside the stylesheets; async ones
+	// start once the styles are known, together with background images.
+	var wg sync.WaitGroup
+	if !opt.AsyncImages && len(imgJobs) > 0 {
+		wg.Add(1)
+		out.spawn(func(context.Context) {
+			defer wg.Done()
+			runPool(ctx, out.spawn, assetWorkers, len(imgJobs), func(ctx context.Context, i int) {
+				img, err := fetchImage(ctx, base, imgJobs[i].ref, f)
+				if err != nil {
+					imgJobs[i].warn = err.Error()
+					return
 				}
-			}()
-		}
-		wg.Wait()
+				imgJobs[i].img = img
+			})
+		})
 	}
+	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
+		i := sheetJobs[k]
+		b, err := readRefTimeout(ctx, base, sheetItems[i].href, f, sheetTimeout)
+		if err != nil {
+			sheetWarns[i] = err.Error()
+			return
+		}
+		sheetTexts[i] = string(b)
+	})
+	wg.Wait()
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -457,12 +447,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			sheets = append(sheets, txt)
 		}
 	}
-	for i := range uniqImgs {
-		if uniqImgs[i].warn != "" {
-			out.Warnings = append(out.Warnings, uniqImgs[i].warn)
-		} else if uniqImgs[i].img != nil {
-			for _, node := range uniqImgs[i].nodes {
-				replaced[node] = uniqImgs[i].img
+	if !opt.AsyncImages {
+		for _, j := range imgJobs {
+			if j.warn != "" {
+				out.Warnings = append(out.Warnings, j.warn)
+			} else if j.img != nil {
+				for _, node := range j.nodes {
+					replaced[node] = j.img
+				}
 			}
 		}
 	}
@@ -474,7 +466,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	out.sheets = sheets
 	out.RefreshStyles()
-	out.loadBackgroundImages(ctx, base, f)
+	if opt.AsyncImages {
+		// Images download while scripts run and after the page is shown.
+		out.startAsyncImages(ctx, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
+	} else {
+		out.fetchImagesSync(ctx, out.backgroundImageJobs())
+	}
 
 	if !opt.NoJS && hasExecutableScripts(doc) {
 		if err := out.runDocumentScripts(ctx, opt.Settle); err != nil {
@@ -485,49 +482,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	return out, nil
-}
-
-// loadBackgroundImages fetches and decodes unique CSS background-image: url(...)
-// assets referenced by computed styles and attaches them to p.Replaced for
-// non-replaced elements.
-func (p *Page) loadBackgroundImages(ctx context.Context, base *url.URL, f *fetch.Fetcher) {
-	if p == nil || len(p.Styles) == 0 || ctx.Err() != nil {
-		return
-	}
-	byURL := map[string][]*dom.Node{}
-	var urls []string
-	for n, st := range p.Styles {
-		if n == nil || st == nil || st.BackgroundImage == "" {
-			continue
-		}
-		if n.Tag == "img" || n.Tag == "canvas" || n.Tag == "video" {
-			continue
-		}
-		if _, exists := p.Replaced[n]; exists {
-			continue
-		}
-		ref := st.BackgroundImage
-		if _, seen := byURL[ref]; !seen {
-			urls = append(urls, ref)
-		}
-		byURL[ref] = append(byURL[ref], n)
-	}
-	for _, ref := range urls {
-		if ctx.Err() != nil {
-			return
-		}
-		b, err := readRef(ctx, base, ref, f)
-		if err != nil {
-			continue
-		}
-		img, _, err := skia.Decode(b)
-		if err != nil || img == nil {
-			continue
-		}
-		for _, n := range byURL[ref] {
-			p.Replaced[n] = img
-		}
-	}
 }
 
 // Resolve makes ref absolute against the page's base URL. An http(s) page

@@ -143,13 +143,17 @@ func TestPageWindow(t *testing.T) {
 	if w.web.page == nil {
 		t.Fatalf("expected HTML page to load through pkg/web/content")
 	}
-	if len(w.web.page.Replaced) != 1 {
-		t.Errorf("got %d decoded replaced images, want 1", len(w.web.page.Replaced))
-	}
 	if w.title() != "Test page" {
 		t.Errorf("title = %q, want %q", w.title(), "Test page")
 	}
+	if done, total, finished := w.web.page.AsyncImageProgress(); !finished || done != 1 || total != 1 {
+		t.Errorf("image stream = %d/%d finished=%v, want 1/1 finished", done, total, finished)
+	}
+	// Images stream in after the page and are attached by the next frame.
 	shot(t, w.win, "page", image.Pt(1100, 760))
+	if len(w.web.page.Replaced) != 1 {
+		t.Errorf("got %d decoded replaced images, want 1", len(w.web.page.Replaced))
+	}
 	if w.web.box == nil || !w.web.cacheValid {
 		t.Errorf("expected cached web viewport render (box=%v cacheValid=%v)", w.web.box != nil, w.web.cacheValid)
 	}

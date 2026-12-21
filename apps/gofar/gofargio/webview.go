@@ -190,6 +190,9 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 				BindWebRTC:     w.opt.BindWebRTC,
 				WallClock:      true,
 				DarkMode:       true,
+				AsyncImages:    true,
+				OnUpdate:       w.poke,
+				Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 			})
 			if p != nil {
 				status := res.StatusCode
@@ -264,6 +267,9 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 			BindWebRTC:     w.opt.BindWebRTC,
 			WallClock:      true,
 			DarkMode:       true,
+			AsyncImages:    true,
+			OnUpdate:       w.poke,
+			Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 		})
 		if p != nil {
 			p.PrependNetwork(content.NetworkEntry{
@@ -287,6 +293,16 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 	}
 	d, perr := gofar.DetectAndParse(norm, raw)
 	return d, nil, nil, len(raw), norm, perr
+}
+
+// spawnFor adapts the window's supervised Options.Go to content.Options.Spawn:
+// subresource workers (parallel fetches, streaming images) run as accounted
+// goroutines of GoFar's process and see ctx, the load, which ends on the next
+// navigation or when the tab closes.
+func (w *Tab) spawnFor(ctx context.Context, name string) func(func(context.Context)) {
+	return func(fn func(context.Context)) {
+		w.opt.Go(name, func() { fn(ctx) })
+	}
 }
 
 func localFileURL(p string) string {

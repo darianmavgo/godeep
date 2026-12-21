@@ -18,12 +18,12 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/layout"
-	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/fetch"
-	"godeep/pkg/web/ws"
-	"godeep/pkg/web/raster"
 	"godeep/pkg/web/js"
+	"godeep/pkg/web/layout"
+	"godeep/pkg/web/raster"
+	"godeep/pkg/web/webrtc"
+	"godeep/pkg/web/ws"
 )
 
 // ConsoleEntry records one console.* call, REPL input/result, or uncaught error.
@@ -318,6 +318,7 @@ func (p *Page) Close() error {
 	if p == nil {
 		return nil
 	}
+	p.stopAsyncImages()
 	if p.broadcast != nil {
 		p.broadcast.Unregister(p)
 	}
@@ -759,6 +760,14 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) err
 			scripts = append(scripts, n)
 		}
 	})
+	// Fetch every external script in parallel up front; they still run in
+	// document order below.
+	prefetched, endBudget := p.prefetchScripts(ctx, scripts)
+	p.scriptPrefetch = prefetched
+	defer func() {
+		p.scriptPrefetch = nil
+		endBudget()
+	}()
 	p.Runtime.Eval(`globalThis.__readyState = "loading";`, "readyState")
 	for i, s := range scripts {
 		if ctx.Err() != nil {
@@ -810,9 +819,17 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 		if p.skipExternalScripts {
 			return
 		}
-		start := time.Now()
-		b, err := readRef(ctx, p.Base, srcAttr, p.fetcher)
-		dur := time.Since(start)
+		var b []byte
+		var err error
+		var dur time.Duration
+		if sf := p.scriptPrefetch[s]; sf != nil {
+			<-sf.done // bounded by scriptTimeout and scriptBudget
+			b, err, dur = sf.body, sf.err, sf.dur
+		} else {
+			start := time.Now()
+			b, err = readRefTimeout(ctx, p.Base, srcAttr, p.fetcher, scriptTimeout)
+			dur = time.Since(start)
+		}
 		resolved := srcAttr
 		if p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
@@ -882,6 +899,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 // ---- js.Host implementation -------------------------------------------------
 
 func (p *Page) ensureBox() *layout.Box {
+	p.ApplyAsyncImages()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -1925,6 +1943,7 @@ func (p *Page) ConsumeDOMChanged() bool {
 	if p == nil {
 		return false
 	}
+	p.ApplyAsyncImages()
 	p.FlushCanvases()
 	changed := p.frameDirty || p.stylesDirty || p.boxDirty
 	if p.stylesDirty {
