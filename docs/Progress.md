@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-278 capabilities of 120 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
+279 capabilities of 120 drivers and subsystems: 149 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -846,6 +846,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| float/clear, atomic inline-block/flex, Grid/Flexbox, Media L4, opacity | 2026-12-20 22:16 |  |  | Systemic pkg/web rendering upgrades verified against live Chrome (godev webref): Wikipedia pixdiff dropped 35.74% -> 20.94% (-41.4% relative, largest box 109,120px -> 1,242px, full 3-column Vector 2022 + floated infobox); GitHub height error cut 88.3% (+1148px -> +134px, full 2-column repo split); added CSS Media L4 not/or/calc(), float/clear + line wrapping, atomic inline-block/flex/table/grid + button/input, Flexbox margin:auto/align-self/contents, Grid multi-row areas/minmax/min-content, and paint opacity propagation; 3x pkg/web + apps/gofar tests, nofakes, go vet, and applem1 image build pass |
 | position:fixed pinning, positioned ancestor CB, column flex-grow | 2026-12-20 16:08 |  |  | Fixed position:fixed viewport containing block and scroll pinning in paint, position:absolute nearest positioned ancestor CB (skipping static wrappers), and column-flex flex-grow distribution; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 
 ## `pkg/web/raster`

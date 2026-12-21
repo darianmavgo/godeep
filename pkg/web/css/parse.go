@@ -163,34 +163,117 @@ func evalMediaQueryFor(q string, vw, vh float64, dark bool) bool {
 	}
 	ok := true
 	// Check leading media type (before any '(' or 'and').
-	first := l
-	if idx := strings.IndexAny(first, " \t("); idx >= 0 {
-		first = first[:idx]
-	}
-	switch first {
-	case "", "all", "screen":
-	case "print", "speech", "aural", "braille", "embossed", "handheld", "projection", "tty", "tv":
-		ok = false
-	}
-	// Evaluate every parenthesized media feature expression.
-	for i := 0; ok && i < len(l); i++ {
-		if l[i] != '(' {
-			continue
+	if !strings.HasPrefix(l, "(") {
+		first := l
+		rest := ""
+		if idx := strings.IndexAny(first, " \t("); idx >= 0 {
+			rest = strings.TrimSpace(first[idx:])
+			first = first[:idx]
 		}
-		end := strings.IndexByte(l[i+1:], ')')
-		if end < 0 {
-			break
-		}
-		expr := strings.TrimSpace(l[i+1 : i+1+end])
-		i += 1 + end
-		if !evalMediaFeatureFor(expr, vw, vh, dark) {
+		switch first {
+		case "", "all", "screen":
+		case "print", "speech", "aural", "braille", "embossed", "handheld", "projection", "tty", "tv":
 			ok = false
 		}
+		if strings.HasPrefix(rest, "and ") {
+			l = strings.TrimSpace(rest[4:])
+		} else if strings.HasPrefix(rest, "(") {
+			l = rest
+		} else {
+			l = ""
+		}
+	}
+	if ok && l != "" {
+		ok = evalMediaConditionFor(l, vw, vh, dark)
 	}
 	if negate {
 		return !ok
 	}
 	return ok
+}
+
+// evalMediaConditionFor evaluates a Media Queries Level 4 condition supporting
+// balanced nested parentheses, "and", "or", and "not (...)".
+func evalMediaConditionFor(cond string, vw, vh float64, dark bool) bool {
+	cond = stripOuterParens(strings.TrimSpace(cond))
+	if cond == "" {
+		return true
+	}
+	if parts := splitMediaTopLevel(cond, "or"); len(parts) > 1 {
+		for _, p := range parts {
+			if evalMediaConditionFor(p, vw, vh, dark) {
+				return true
+			}
+		}
+		return false
+	}
+	if parts := splitMediaTopLevel(cond, "and"); len(parts) > 1 {
+		for _, p := range parts {
+			if !evalMediaConditionFor(p, vw, vh, dark) {
+				return false
+			}
+		}
+		return true
+	}
+	if strings.HasPrefix(cond, "not ") {
+		return !evalMediaConditionFor(strings.TrimSpace(cond[4:]), vw, vh, dark)
+	}
+	if strings.HasPrefix(cond, "not(") {
+		return !evalMediaConditionFor(strings.TrimSpace(cond[3:]), vw, vh, dark)
+	}
+	return evalMediaFeatureFor(cond, vw, vh, dark)
+}
+
+func stripOuterParens(s string) string {
+	for len(s) >= 2 && s[0] == '(' && s[len(s)-1] == ')' {
+		depth := 0
+		wrapsAll := true
+		for i := 0; i < len(s); i++ {
+			switch s[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 && i < len(s)-1 {
+					wrapsAll = false
+				}
+			}
+		}
+		if !wrapsAll || depth != 0 {
+			break
+		}
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
+func splitMediaTopLevel(s, kw string) []string {
+	var parts []string
+	depth := 0
+	start := 0
+	kwLen := len(kw)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		}
+		if depth == 0 && i+kwLen <= len(s) && s[i:i+kwLen] == kw {
+			beforeOK := i == 0 || isSpace(s[i-1]) || s[i-1] == ')'
+			afterIdx := i + kwLen
+			afterOK := afterIdx == len(s) || isSpace(s[afterIdx]) || s[afterIdx] == '('
+			if beforeOK && afterOK {
+				parts = append(parts, strings.TrimSpace(s[start:i]))
+				start = afterIdx
+				i = afterIdx - 1
+			}
+		}
+	}
+	parts = append(parts, strings.TrimSpace(s[start:]))
+	return parts
 }
 
 func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
@@ -219,21 +302,25 @@ func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
 			}
 			return val == "landscape"
 		case "max-width", "max-device-width":
-			if px, ok := mediaLengthPx(val); ok {
+			if px, ok := mediaLengthPx(val, vw); ok {
 				return vw <= px
 			}
+			return false
 		case "min-width", "min-device-width":
-			if px, ok := mediaLengthPx(val); ok {
+			if px, ok := mediaLengthPx(val, vw); ok {
 				return vw >= px
 			}
+			return false
 		case "max-height", "max-device-height":
-			if px, ok := mediaLengthPx(val); ok {
+			if px, ok := mediaLengthPx(val, vh); ok {
 				return vh <= px
 			}
+			return false
 		case "min-height", "min-device-height":
-			if px, ok := mediaLengthPx(val); ok {
+			if px, ok := mediaLengthPx(val, vh); ok {
 				return vh >= px
 			}
+			return false
 		}
 		return true
 	}
@@ -280,14 +367,14 @@ func evalMediaRangeFor(expr string, vw, vh float64) (bool, bool) {
 		case "height", "device-height":
 			return vh, true
 		default:
-			return mediaLengthPx(tok)
+			return mediaLengthPx(tok, vw)
 		}
 	}
 	vals := make([]float64, len(tokens))
 	for idx, tok := range tokens {
 		v, ok := resolve(tok)
 		if !ok {
-			return true, false
+			return false, true
 		}
 		vals[idx] = v
 	}
@@ -319,8 +406,17 @@ func evalMediaRangeFor(expr string, vw, vh float64) (bool, bool) {
 	return true, true
 }
 
-func mediaLengthPx(val string) (float64, bool) {
+func mediaLengthPx(val string, basis float64) (float64, bool) {
 	val = strings.TrimSpace(val)
+	if val == "0" {
+		return 0, true
+	}
+	if strings.HasPrefix(val, "calc(") || strings.HasPrefix(val, "min(") || strings.HasPrefix(val, "max(") {
+		if l, ok := parseLen(val); ok {
+			return Resolve(l, RootFontSize, basis)
+		}
+		return 0, false
+	}
 	var mult float64
 	switch {
 	case strings.HasSuffix(val, "px"):
@@ -332,8 +428,6 @@ func mediaLengthPx(val string) (float64, bool) {
 	case strings.HasSuffix(val, "em"):
 		mult = 16
 		val = strings.TrimSuffix(val, "em")
-	case val == "0":
-		return 0, true
 	default:
 		return 0, false
 	}
@@ -424,7 +518,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
 		"display", "color", "background-color", "background-image", "opacity", "visibility", "pointer-events", "transform",
-		"box-sizing", "position", "z-index", "top", "right", "bottom", "left",
+		"box-sizing", "position", "float", "clear", "z-index", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "border-radius", "overflow", "aspect-ratio", "object-fit",

@@ -46,7 +46,7 @@ type Line struct {
 	Runs           []Run
 }
 
-// Run is text or an atomic image on a line.
+// Run is text, an atomic image, or an atomic inline box (inline-block/inline-flex) on a line.
 type Run struct {
 	Text       string
 	X, W       float64
@@ -54,6 +54,7 @@ type Run struct {
 	Color      color.NRGBA
 	Img        image.Image
 	ImgW, ImgH float64
+	Box        *Box       // atomic inline box (inline-block, inline-flex, inline-table, inline-grid)
 	Node       *dom.Node  // element the run came from (a text's parent, or the img/canvas)
 	Style      *css.Style // computed style for replaced inline runs
 }
@@ -68,6 +69,12 @@ func (b *Box) ByID(id string) *Box {
 	}
 	for _, line := range b.Lines {
 		for _, run := range line.Runs {
+			if run.Box != nil {
+				if f := run.Box.ByID(id); f != nil {
+					return f
+				}
+				continue
+			}
 			for n := run.Node; n != nil && n != b.Node; n = n.Parent {
 				if n.Type == dom.TypeElement && n.Get("id") == id {
 					return &Box{Node: n, X: run.X, Y: line.Y, W: run.W, H: line.H}
@@ -119,6 +126,12 @@ type intrKey struct {
 	cbW  int64 // rounded to 0.25px to avoid float noise
 }
 
+type floatRect struct {
+	side string // "left" or "right"
+	x, y float64
+	w, h float64
+}
+
 type engine struct {
 	styles    map[*dom.Node]*css.Style
 	replaced  map[*dom.Node]image.Image
@@ -126,6 +139,81 @@ type engine struct {
 	focused   *dom.Node
 	intrCache map[intrKey]float64
 	posCB     [4]float64 // nearest positioned ancestor padding box [x, y, w, h]
+	floats    []floatRect
+}
+
+func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
+	if len(e.floats) == 0 {
+		return left, right
+	}
+	if h < 1 {
+		h = 1
+	}
+	availL, availR := left, right
+	for _, f := range e.floats {
+		if f.y+f.h <= y+0.01 || f.y >= y+h-0.01 {
+			continue
+		}
+		if f.side == "left" {
+			if f.x+f.w > availL {
+				availL = f.x + f.w
+			}
+		} else if f.side == "right" {
+			if f.x < availR {
+				availR = f.x
+			}
+		}
+	}
+	if availR < availL {
+		availR = availL
+	}
+	return availL, availR
+}
+
+func (e *engine) nextFloatClearY(y float64, side string) float64 {
+	res := y
+	for _, f := range e.floats {
+		if side == "both" || f.side == side {
+			if f.y+f.h > res {
+				res = f.y + f.h
+			}
+		}
+	}
+	return res
+}
+
+func (e *engine) nextFloatStepY(y, h float64) (float64, bool) {
+	if h < 1 {
+		h = 1
+	}
+	best := math.Inf(1)
+	found := false
+	for _, f := range e.floats {
+		if f.y+f.h > y+0.01 && f.y < y+h-0.01 {
+			if f.y+f.h < best {
+				best = f.y + f.h
+				found = true
+			}
+		}
+	}
+	return best, found
+}
+
+func (e *engine) findFloatY(startY, needW, h, left, right float64) (float64, float64, float64) {
+	y := startY
+	for iter := 0; iter < 64; iter++ {
+		availL, availR := e.floatBoundsAt(y, h, left, right)
+		if availR-availL >= needW-0.5 || (availL == left && availR == right) {
+			return y, availL, availR
+		}
+		nextY, ok := e.nextFloatStepY(y, h)
+		if !ok || nextY <= y {
+			return y, availL, availR
+		}
+		y = nextY
+	}
+	availL, availR := e.floatBoundsAt(y, h, left, right)
+	return y, availL, availR
 }
 
 func (e *engine) style(n *dom.Node) *css.Style {
@@ -221,6 +309,12 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		if !widthSet && (n.Tag == "input" || n.Tag == "textarea") && st.Display == "inline-block" && st.FlexGrow == 0 && contentW > 220 {
 			contentW = 220
 		} else if n.Tag == "button" && st.Display == "inline-block" {
+			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
+			if intr > 0 && intr < contentW {
+				contentW = intr
+			}
+			widthSet = true
+		} else if !widthSet && (st.Float == "left" || st.Float == "right") {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
 			if intr > 0 && intr < contentW {
 				contentW = intr
@@ -337,6 +431,23 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	defer func() { e.posCB = savedPosCB }()
 
+	establishesBFC := st.Overflow == "hidden" ||
+		st.Float == "left" || st.Float == "right" ||
+		st.Position == "absolute" || st.Position == "fixed" ||
+		st.Display == "inline-block" || st.Display == "table" || st.Display == "inline-table" ||
+		st.Display == "table-cell" || st.Display == "flex" || st.Display == "inline-flex" ||
+		st.Display == "grid" || st.Display == "inline-grid" ||
+		(n.Tag == "html" || n.Tag == "body")
+	savedFloats := e.floats
+	if establishesBFC {
+		e.floats = nil
+	}
+	defer func() {
+		if establishesBFC {
+			e.floats = savedFloats
+		}
+	}()
+
 	switch {
 	case (n.Tag == "input" || n.Tag == "textarea") && len(n.Children) == 0:
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
@@ -364,16 +475,56 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 						absNodes = append(absNodes, seg.block)
 						continue
 					}
-					child := e.layoutBlock(seg.block, contentX, cy, contentW, childCBH)
+					if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {
+						cy = e.nextFloatClearY(cy, cst.Clear)
+					}
+					if cst.Float == "left" || cst.Float == "right" {
+						child := e.layoutBlock(seg.block, contentX, cy, contentW, childCBH)
+						if child == nil {
+							continue
+						}
+						fw := child.Margin[3] + child.W + child.Margin[1]
+						fh := child.Margin[0] + child.H + child.Margin[2]
+						fy, availL, availR := e.findFloatY(cy, fw, fh, contentX, contentX+contentW)
+						fx := availL
+						if cst.Float == "right" {
+							fx = availR - fw
+							if fx < availL {
+								fx = availL
+							}
+						}
+						shiftBox(child, fx+child.Margin[3]-child.X, fy+child.Margin[0]-child.Y)
+						b.Children = append(b.Children, child)
+						e.floats = append(e.floats, floatRect{
+							side: cst.Float,
+							x:    fx,
+							y:    fy,
+							w:    fw,
+							h:    fh,
+						})
+						continue
+					}
+					childX, childW := contentX, contentW
+					childIsBFC := cst.Overflow == "hidden" || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid"
+					if childIsBFC && len(e.floats) > 0 {
+						availL, availR := e.floatBoundsAt(cy, 1, contentX, contentX+contentW)
+						if availR-availL < 40 && (availL > contentX || availR < contentX+contentW) {
+							cy = e.nextFloatClearY(cy, "both")
+						} else {
+							childX = availL
+							childW = availR - availL
+						}
+					}
+					child := e.layoutBlock(seg.block, childX, cy, childW, childCBH)
 					if child == nil {
 						continue
 					}
-					if child.Style != nil && child.Style.Display == "inline-block" && child.W < contentW {
+					if child.Style != nil && child.Style.Display == "inline-block" && child.W < childW {
 						switch st.TextAlign {
 						case "right":
-							shiftBox(child, contentW-child.W, 0)
+							shiftBox(child, childW-child.W, 0)
 						case "center":
-							shiftBox(child, (contentW-child.W)/2, 0)
+							shiftBox(child, (childW-child.W)/2, 0)
 						}
 					}
 					b.Children = append(b.Children, child)
@@ -395,6 +546,13 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				cy += h
 			}
 			contentH = cy - contentY
+		}
+	}
+	if establishesBFC && len(e.floats) > 0 {
+		for _, f := range e.floats {
+			if bottom := f.y + f.h - contentY; bottom > contentH {
+				contentH = bottom
+			}
 		}
 	}
 
@@ -872,20 +1030,28 @@ func (e *engine) layoutPositioned(n *dom.Node, cbX, cbY, cbW, cbH float64) *Box 
 
 func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW float64, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
-	for _, c := range e.composedChildren(n) {
-		if c.Type != dom.TypeElement {
-			continue
+	var collectGridItems func(parent *dom.Node)
+	collectGridItems = func(parent *dom.Node) {
+		for _, c := range e.composedChildren(parent) {
+			if c.Type != dom.TypeElement {
+				continue
+			}
+			cst := e.style(c)
+			if cst.Display == "none" {
+				continue
+			}
+			if cst.Display == "contents" {
+				collectGridItems(c)
+				continue
+			}
+			if cst.Position == "absolute" || cst.Position == "fixed" {
+				*absNodes = append(*absNodes, c)
+				continue
+			}
+			items = append(items, c)
 		}
-		cst := e.style(c)
-		if cst.Display == "none" {
-			continue
-		}
-		if cst.Position == "absolute" || cst.Position == "fixed" {
-			*absNodes = append(*absNodes, c)
-			continue
-		}
-		items = append(items, c)
 	}
+	collectGridItems(n)
 	if len(items) == 0 {
 		return 0
 	}
@@ -1116,7 +1282,39 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 		return 0, false
 	}
 
-	colWidths := resolveGridCols(st.GridTemplateCols, contentW, colGap)
+	type placedItem struct {
+		node *dom.Node
+		rect areaRect
+	}
+	byRow := make([][]placedItem, len(rows))
+	var unplaced []*dom.Node
+	matchedAny := false
+	intrColW := make([]float64, ncols)
+	for _, it := range items {
+		cst := e.style(it)
+		areaName := strings.TrimSpace(cst.GridArea)
+		if idx := strings.IndexByte(areaName, '/'); idx >= 0 {
+			areaName = strings.TrimSpace(areaName[:idx])
+		}
+		if ar, ok := areas[areaName]; ok {
+			byRow[ar.r0] = append(byRow[ar.r0], placedItem{node: it, rect: ar})
+			matchedAny = true
+			if ar.c0 == ar.c1 && ar.c0 < ncols {
+				ml, _ := marginUsed(cst.Margin[3], cst.FontSize, contentW)
+				mr, _ := marginUsed(cst.Margin[1], cst.FontSize, contentW)
+				if iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr; iw > intrColW[ar.c0] {
+					intrColW[ar.c0] = iw
+				}
+			}
+		} else {
+			unplaced = append(unplaced, it)
+		}
+	}
+	if !matchedAny {
+		return 0, false
+	}
+
+	colWidths := resolveGridColsImpl(st.GridTemplateCols, contentW, colGap, true, intrColW)
 	if len(colWidths) != ncols {
 		w := (contentW - colGap*float64(ncols-1)) / float64(ncols)
 		if w < 1 {
@@ -1134,36 +1332,13 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 		cx += w + colGap
 	}
 
-	type placedItem struct {
-		node *dom.Node
-		rect areaRect
+	type laidItem struct {
+		box    *Box
+		rect   areaRect
+		outerH float64
 	}
-	byRow := make([][]placedItem, len(rows))
-	var unplaced []*dom.Node
-	matchedAny := false
-	for _, it := range items {
-		cst := e.style(it)
-		areaName := strings.TrimSpace(cst.GridArea)
-		if idx := strings.IndexByte(areaName, '/'); idx >= 0 {
-			areaName = strings.TrimSpace(areaName[:idx])
-		}
-		if ar, ok := areas[areaName]; ok {
-			byRow[ar.r0] = append(byRow[ar.r0], placedItem{node: it, rect: ar})
-			matchedAny = true
-		} else {
-			unplaced = append(unplaced, it)
-		}
-	}
-	if !matchedAny {
-		return 0, false
-	}
-
-	cy := contentY
+	var laid []laidItem
 	for r := 0; r < len(rows); r++ {
-		if len(byRow[r]) == 0 {
-			continue
-		}
-		rowMaxH := 0.0
 		for _, pi := range byRow[r] {
 			w := 0.0
 			for c := pi.rect.c0; c <= pi.rect.c1 && c < ncols; c++ {
@@ -1172,18 +1347,58 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 					w += colGap
 				}
 			}
-			child := e.layoutBlock(pi.node, colX[pi.rect.c0], cy, w, -1)
+			child := e.layoutBlock(pi.node, colX[pi.rect.c0], 0, w, -1)
 			if child == nil {
 				continue
 			}
-			b.Children = append(b.Children, child)
-			if chH := child.Margin[0] + child.H + child.Margin[2]; chH > rowMaxH {
-				rowMaxH = chH
+			outerH := child.Margin[0] + child.H + child.Margin[2]
+			laid = append(laid, laidItem{box: child, rect: pi.rect, outerH: outerH})
+		}
+	}
+
+	rowH := make([]float64, len(rows))
+	// Single-row items determine intrinsic row heights first.
+	for _, li := range laid {
+		if li.rect.r0 == li.rect.r1 && li.outerH > rowH[li.rect.r0] {
+			rowH[li.rect.r0] = li.outerH
+		}
+	}
+	// Multi-row spanning items only grow the last row they span if their height
+	// exceeds the sum of the spanned rows and gaps.
+	for _, li := range laid {
+		if li.rect.r1 > li.rect.r0 {
+			spanned := 0.0
+			for r := li.rect.r0; r <= li.rect.r1 && r < len(rows); r++ {
+				spanned += rowH[r]
+				if r > li.rect.r0 && rowH[r-1] > 0 {
+					spanned += rowGap
+				}
+			}
+			if li.outerH > spanned && li.rect.r1 < len(rows) {
+				rowH[li.rect.r1] += li.outerH - spanned
 			}
 		}
-		cy += rowMaxH
-		if r+1 < len(rows) {
-			cy += rowGap
+	}
+
+	rowY := make([]float64, len(rows))
+	cy := contentY
+	for r := 0; r < len(rows); r++ {
+		rowY[r] = cy
+		if rowH[r] > 0 {
+			cy += rowH[r]
+			if r+1 < len(rows) {
+				cy += rowGap
+			}
+		}
+	}
+	if len(rows) > 0 && rowH[len(rows)-1] == 0 && cy > contentY {
+		cy -= rowGap
+	}
+	for _, li := range laid {
+		shiftBox(li.box, 0, rowY[li.rect.r0])
+		b.Children = append(b.Children, li.box)
+		if bottom := li.box.Y + li.box.H + li.box.Margin[2]; bottom > cy {
+			cy = bottom
 		}
 	}
 	for _, it := range unplaced {
@@ -1200,6 +1415,10 @@ func (e *engine) layoutGridAreas(b *Box, st *css.Style, items []*dom.Node, conte
 // Supports repeat(auto-fill|auto-fit, minmax(Xpx, 1fr)), repeat(N, track),
 // and explicit space-separated tracks (px, %, fr).
 func resolveGridCols(tmpl string, contentW, colGap float64) []float64 {
+	return resolveGridColsImpl(tmpl, contentW, colGap, false, nil)
+}
+
+func resolveGridColsImpl(tmpl string, contentW, colGap float64, keepAll bool, intrColW []float64) []float64 {
 	tmpl = strings.TrimSpace(tmpl)
 	if tmpl == "" || contentW <= 0 {
 		return []float64{contentW}
@@ -1258,6 +1477,8 @@ func resolveGridCols(tmpl string, contentW, colGap float64) []float64 {
 		return []float64{contentW}
 	}
 	widths := make([]float64, len(tracks))
+	minWidths := make([]float64, len(tracks))
+	shrinkable := make([]bool, len(tracks))
 	frs := make([]float64, len(tracks))
 	fixedSum := 0.0
 	frSum := 0.0
@@ -1270,14 +1491,52 @@ func resolveGridCols(tmpl string, contentW, colGap float64) []float64 {
 				continue
 			}
 		}
-		if strings.HasPrefix(lowTr, "minmax(") {
+		if strings.HasPrefix(lowTr, "minmax(") && strings.HasSuffix(lowTr, ")") {
+			inner := strings.TrimSpace(tr[len("minmax(") : len(tr)-1])
+			minStr, maxStr, ok := splitMinMaxArgs(inner)
+			if ok {
+				maxLow := strings.ToLower(strings.TrimSpace(maxStr))
+				if strings.HasSuffix(maxLow, "fr") {
+					if f, err := strconv.ParseFloat(strings.TrimSuffix(maxLow, "fr"), 64); err == nil && f > 0 {
+						frs[i] = f
+						frSum += f
+						continue
+					}
+				}
+				if px, pxOK := parseGridPx(maxStr, contentW); pxOK {
+					minPx := 0.0
+					if mPx, mOK := parseGridPx(minStr, contentW); mOK {
+						minPx = mPx
+						if minPx > px {
+							px = minPx
+						}
+					}
+					widths[i] = px
+					minWidths[i] = minPx
+					shrinkable[i] = px > minPx
+					fixedSum += px
+					continue
+				}
+			}
 			frs[i] = 1
 			frSum += 1
 			continue
 		}
 		if lowTr == "min-content" || lowTr == "max-content" || strings.HasPrefix(lowTr, "fit-content(") {
 			// Intrinsic-only tracks (e.g. "minmax(0, 1fr) min-content") should not steal 1fr.
-			widths[i] = -1
+			if keepAll {
+				w := 0.0
+				if i < len(intrColW) && intrColW[i] > 0 {
+					w = intrColW[i]
+					if w > contentW*0.5 {
+						w = contentW * 0.5
+					}
+				}
+				widths[i] = w
+				fixedSum += w
+			} else {
+				widths[i] = -1
+			}
 			continue
 		}
 		if px, ok := parseGridPx(tr, contentW); ok {
@@ -1291,34 +1550,83 @@ func resolveGridCols(tmpl string, contentW, colGap float64) []float64 {
 	// If we have fr tracks alongside empty/intrinsic min-content tracks, collapse
 	// trailing min-content tracks when grid-area placement isn't modeled so main
 	// content spans the full container width instead of shifting into a narrow column.
-	if frSum > 0 {
+	if frSum > 0 && !keepAll {
 		var filtered []float64
+		var filteredMin []float64
+		var filteredShrink []bool
 		var filteredFr []float64
 		for i := range widths {
 			if widths[i] < 0 {
 				continue
 			}
 			filtered = append(filtered, widths[i])
+			filteredMin = append(filteredMin, minWidths[i])
+			filteredShrink = append(filteredShrink, shrinkable[i])
 			filteredFr = append(filteredFr, frs[i])
 		}
 		if len(filtered) > 0 {
 			widths = filtered
+			minWidths = filteredMin
+			shrinkable = filteredShrink
 			frs = filteredFr
 		}
 	}
-	avail := contentW - colGap*float64(max(len(widths)-1, 0)) - fixedSum
+	gaps := colGap * float64(max(len(widths)-1, 0))
+	avail := contentW - gaps - fixedSum
+	// If fixed/minmax tracks exceed contentW, shrink minmax(min, max) tracks down toward min.
 	if avail < 0 {
-		avail = 0
+		excess := -avail
+		slackTotal := 0.0
+		for i := range widths {
+			if shrinkable[i] && widths[i] > minWidths[i] {
+				slackTotal += widths[i] - minWidths[i]
+			}
+		}
+		if slackTotal > 0 {
+			reduce := math.Min(excess, slackTotal)
+			for i := range widths {
+				if shrinkable[i] && widths[i] > minWidths[i] {
+					slack := widths[i] - minWidths[i]
+					widths[i] -= reduce * (slack / slackTotal)
+				}
+			}
+			avail += reduce
+		}
+		if avail < 0 {
+			avail = 0
+		}
 	}
 	for i := range widths {
 		if frs[i] > 0 && frSum > 0 {
 			widths[i] = avail * (frs[i] / frSum)
 		}
-		if widths[i] < 1 {
+		if widths[i] < 0 {
+			widths[i] = 0
+		}
+		if !keepAll && widths[i] < 1 {
 			widths[i] = 1
 		}
 	}
 	return widths
+}
+
+func splitMinMaxArgs(s string) (string, string, bool) {
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+1:]), true
+			}
+		}
+	}
+	return "", "", false
 }
 
 func parseGridMinPx(track string, contentW float64) float64 {
@@ -1338,12 +1646,19 @@ func parseGridMinPx(track string, contentW float64) float64 {
 
 func parseGridPx(s string, contentW float64) (float64, bool) {
 	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "0" {
+		return 0, true
+	}
 	if strings.HasSuffix(s, "px") {
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "px"), 64)
 		return v, err == nil && v >= 0
 	}
 	if strings.HasSuffix(s, "rem") {
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "rem"), 64)
+		return v * css.RootFontSize, err == nil && v >= 0
+	}
+	if strings.HasSuffix(s, "em") {
+		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "em"), 64)
 		return v * css.RootFontSize, err == nil && v >= 0
 	}
 	if strings.HasSuffix(s, "%") {
@@ -1495,17 +1810,25 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if st.Display == "flex" || st.Display == "inline-flex" {
 		isCol := st.FlexDirection == "column" || st.FlexDirection == "column-reverse"
 		var items []*dom.Node
-		for _, c := range e.composedChildren(n) {
-			if c.Type == dom.TypeElement {
-				cst := e.style(c)
-				if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {
-					continue
+		var collectIntrFlex func(parent *dom.Node)
+		collectIntrFlex = func(parent *dom.Node) {
+			for _, c := range e.composedChildren(parent) {
+				if c.Type == dom.TypeElement {
+					cst := e.style(c)
+					if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {
+						continue
+					}
+					if cst.Display == "contents" {
+						collectIntrFlex(c)
+						continue
+					}
+					items = append(items, c)
+				} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+					items = append(items, c)
 				}
-				items = append(items, c)
-			} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
-				items = append(items, c)
 			}
 		}
+		collectIntrFlex(n)
 		if isCol {
 			maxW := 0.0
 			for _, it := range items {
@@ -1561,7 +1884,7 @@ func (e *engine) intrinsicItemWidth(it *dom.Node, parentSt *css.Style, cbW float
 }
 
 func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
-	atoms := e.collect(nodes, cbW, -1)
+	atoms := e.collect(nodes, cbW, -1, true)
 	maxLine, cur := 0.0, 0.0
 	hasNonSpace := false
 	trailingSpace := 0.0
@@ -1586,7 +1909,7 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 			hasNonSpace = true
 			trailingSpace = 0
 			cur += a.advance
-		case atomImage:
+		case atomImage, atomBox:
 			hasNonSpace = true
 			trailingSpace = 0
 			cur += a.w
@@ -1599,21 +1922,29 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 
 func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
-	for _, c := range e.composedChildren(n) {
-		if c.Type == dom.TypeElement {
-			cst := e.style(c)
-			if cst.Display == "none" {
-				continue
+	var collectFlexItems func(parent *dom.Node)
+	collectFlexItems = func(parent *dom.Node) {
+		for _, c := range e.composedChildren(parent) {
+			if c.Type == dom.TypeElement {
+				cst := e.style(c)
+				if cst.Display == "none" {
+					continue
+				}
+				if cst.Display == "contents" {
+					collectFlexItems(c)
+					continue
+				}
+				if cst.Position == "absolute" || cst.Position == "fixed" {
+					*absNodes = append(*absNodes, c)
+					continue
+				}
+				items = append(items, c)
+			} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+				items = append(items, c)
 			}
-			if cst.Position == "absolute" || cst.Position == "fixed" {
-				*absNodes = append(*absNodes, c)
-				continue
-			}
-			items = append(items, c)
-		} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
-			items = append(items, c)
 		}
 	}
+	collectFlexItems(n)
 	if len(items) == 0 {
 		return 0
 	}
@@ -1658,8 +1989,14 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			var child *Box
 			if it.Type == dom.TypeElement {
 				cst := e.style(it)
+				align := st.AlignItems
+				if cst.AlignSelf != "" && cst.AlignSelf != "auto" {
+					align = cst.AlignSelf
+				}
+				mlAuto := cst.Margin[3].Unit == css.UnitAuto
+				mrAuto := cst.Margin[1].Unit == css.UnitAuto
 				itemCBW := contentW
-				if st.AlignItems != "stretch" && cst.Width.Unit == css.UnitAuto {
+				if (align != "stretch" || mlAuto || mrAuto) && cst.Width.Unit == css.UnitAuto {
 					ml, _ := marginUsed(cst.Margin[3], cst.FontSize, contentW)
 					mr, _ := marginUsed(cst.Margin[1], cst.FontSize, contentW)
 					iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr
@@ -1684,14 +2021,29 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if child == nil {
 				continue
 			}
-			switch st.AlignItems {
-			case "center":
-				if child.W < contentW {
+			mlAuto := child.Style != nil && child.Style.Margin[3].Unit == css.UnitAuto
+			mrAuto := child.Style != nil && child.Style.Margin[1].Unit == css.UnitAuto
+			if (mlAuto || mrAuto) && child.W < contentW {
+				switch {
+				case mlAuto && mrAuto:
 					shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
-				}
-			case "flex-end":
-				if child.W < contentW {
+				case mlAuto:
 					shiftBox(child, contentW-child.W-(child.X-contentX), 0)
+				}
+			} else {
+				align := st.AlignItems
+				if child.Style != nil && child.Style.AlignSelf != "" && child.Style.AlignSelf != "auto" {
+					align = child.Style.AlignSelf
+				}
+				switch align {
+				case "center":
+					if child.W < contentW {
+						shiftBox(child, (contentW-child.W)/2-(child.X-contentX), 0)
+					}
+				case "flex-end":
+					if child.W < contentW {
+						shiftBox(child, contentW-child.W-(child.X-contentX), 0)
+					}
 				}
 			}
 			boxes = append(boxes, child)
@@ -1739,20 +2091,50 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				}
 				usedH = availH
 			} else {
-				switch st.JustifyContent {
-				case "center":
-					for _, ch := range boxes {
-						shiftBox(ch, 0, extra/2)
+				autoVert := 0
+				for _, ch := range boxes {
+					if ch.Style != nil {
+						if ch.Style.Margin[0].Unit == css.UnitAuto {
+							autoVert++
+						}
+						if ch.Style.Margin[2].Unit == css.UnitAuto {
+							autoVert++
+						}
 					}
-				case "flex-end":
+				}
+				if autoVert > 0 {
+					each := extra / float64(autoVert)
+					dy := 0.0
 					for _, ch := range boxes {
-						shiftBox(ch, 0, extra)
+						if ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto {
+							dy += each
+							ch.Margin[0] += each
+						}
+						if dy != 0 {
+							shiftBox(ch, 0, dy)
+						}
+						if ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto {
+							dy += each
+							ch.Margin[2] += each
+						}
 					}
-				case "space-between":
-					if len(boxes) > 1 {
-						step := extra / float64(len(boxes)-1)
-						for i, ch := range boxes {
-							shiftBox(ch, 0, step*float64(i))
+					usedH = availH
+				} else {
+					switch st.JustifyContent {
+					case "center":
+						for _, ch := range boxes {
+							shiftBox(ch, 0, extra/2)
+						}
+					case "flex-end":
+						for _, ch := range boxes {
+							shiftBox(ch, 0, extra)
+						}
+					case "space-between":
+						if len(boxes) > 1 {
+							step := extra / float64(len(boxes)-1)
+							for i, ch := range boxes {
+								shiftBox(ch, 0, step*float64(i))
+							}
 						}
 					}
 				}
@@ -1805,13 +2187,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					continue
 				}
 			}
-			if cst.FlexGrow == 0 || (st.FlexWrap == "wrap" || st.FlexWrap == "wrap-reverse") {
-				iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr
-				if iw > contentW {
-					iw = contentW
-				}
-				hypoW[i] = iw
+			iw := e.intrinsicBorderBoxWidth(it, contentW) + ml + mr
+			if iw > contentW {
+				iw = contentW
 			}
+			hypoW[i] = iw
 			continue
 		}
 		iw := e.intrinsicInlineWidth([]*dom.Node{it}, contentW)
@@ -1962,26 +2342,55 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		usedW := cx - contentX
 		extraW := contentW - usedW
 		if extraW > 0 && len(boxes) > 0 {
-			switch st.JustifyContent {
-			case "center":
-				for _, ch := range boxes {
-					shiftBox(ch, extraW/2, 0)
-				}
-			case "flex-end":
-				for _, ch := range boxes {
-					shiftBox(ch, extraW, 0)
-				}
-			case "space-between":
-				if len(boxes) > 1 {
-					step := extraW / float64(len(boxes)-1)
-					for i, ch := range boxes {
-						shiftBox(ch, step*float64(i), 0)
+			autoHoriz := 0
+			for _, ch := range boxes {
+				if ch.Style != nil {
+					if ch.Style.Margin[3].Unit == css.UnitAuto {
+						autoHoriz++
+					}
+					if ch.Style.Margin[1].Unit == css.UnitAuto {
+						autoHoriz++
 					}
 				}
-			case "space-around":
-				step := extraW / float64(len(boxes))
-				for i, ch := range boxes {
-					shiftBox(ch, step*(float64(i)+0.5), 0)
+			}
+			if autoHoriz > 0 {
+				each := extraW / float64(autoHoriz)
+				dx := 0.0
+				for _, ch := range boxes {
+					if ch.Style != nil && ch.Style.Margin[3].Unit == css.UnitAuto {
+						dx += each
+						ch.Margin[3] += each
+					}
+					if dx != 0 {
+						shiftBox(ch, dx, 0)
+					}
+					if ch.Style != nil && ch.Style.Margin[1].Unit == css.UnitAuto {
+						dx += each
+						ch.Margin[1] += each
+					}
+				}
+			} else {
+				switch st.JustifyContent {
+				case "center":
+					for _, ch := range boxes {
+						shiftBox(ch, extraW/2, 0)
+					}
+				case "flex-end":
+					for _, ch := range boxes {
+						shiftBox(ch, extraW, 0)
+					}
+				case "space-between":
+					if len(boxes) > 1 {
+						step := extraW / float64(len(boxes)-1)
+						for i, ch := range boxes {
+							shiftBox(ch, step*float64(i), 0)
+						}
+					}
+				case "space-around":
+					step := extraW / float64(len(boxes))
+					for i, ch := range boxes {
+						shiftBox(ch, step*(float64(i)+0.5), 0)
+					}
 				}
 			}
 		}
@@ -1990,7 +2399,22 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			crossH = specH
 		}
 		for _, ch := range boxes {
-			switch st.AlignItems {
+			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
+			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
+			if (mtAuto || mbAuto) && ch.H < crossH {
+				switch {
+				case mtAuto && mbAuto:
+					shiftBox(ch, 0, (crossH-ch.H)/2)
+				case mtAuto:
+					shiftBox(ch, 0, crossH-ch.H)
+				}
+				continue
+			}
+			align := st.AlignItems
+			if ch.Style != nil && ch.Style.AlignSelf != "" && ch.Style.AlignSelf != "auto" {
+				align = ch.Style.AlignSelf
+			}
+			switch align {
 			case "stretch", "":
 				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
 					targetH := crossH - ch.Margin[0] - ch.Margin[2]
@@ -2060,6 +2484,9 @@ func shiftBox(b *Box, dx, dy float64) {
 		b.Lines[i].Baseline += dy
 		for j := range b.Lines[i].Runs {
 			b.Lines[i].Runs[j].X += dx
+			if b.Lines[i].Runs[j].Box != nil {
+				shiftBox(b.Lines[i].Runs[j].Box, dx, dy)
+			}
 		}
 	}
 	for _, c := range b.Children {
@@ -2542,11 +2969,11 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	if st.Position == "absolute" || st.Position == "fixed" {
 		return true
 	}
-	if n.Tag == "input" || n.Tag == "textarea" || n.Tag == "button" {
+	if st.Float == "left" || st.Float == "right" {
 		return true
 	}
 	switch st.Display {
-	case "block", "flex", "grid", "inline-grid", "table", "table-row", "list-item":
+	case "block", "flex", "grid", "table", "table-row", "list-item":
 		return true
 	}
 	return false
@@ -2578,6 +3005,7 @@ const (
 	atomSpace
 	atomBreak
 	atomImage
+	atomBox
 )
 
 type atom struct {
@@ -2585,6 +3013,7 @@ type atom struct {
 	text    string
 	st      *css.Style
 	img     image.Image
+	box     *Box
 	w, h    float64
 	face    *skia.Face
 	advance float64
@@ -2592,18 +3021,49 @@ type atom struct {
 }
 
 func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
-	atoms := e.collect(nodes, maxW, cbH)
+	atoms := e.collect(nodes, maxW, cbH, false)
 	if len(atoms) == 0 {
 		return nil
 	}
-	limit := maxW
-	if block.WhiteSpace == "pre" || block.WhiteSpace == "nowrap" {
-		limit = 1e12
-	}
+	noWrap := block.WhiteSpace == "pre" || block.WhiteSpace == "nowrap"
 	strutH, strutA, strutD := e.strut(block)
-	var lines []built
+
+	type placedLine struct {
+		built
+		x, y, maxW float64
+	}
+	var lines []placedLine
 	var cur built
 	cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
+	penY := y
+
+	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
+		if len(e.floats) == 0 {
+			return x, maxW, atY
+		}
+		cy := atY
+		for iter := 0; iter < 32; iter++ {
+			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+			if availR-availL >= 24 || (availL == x && availR == x+maxW) {
+				return availL, availR - availL, cy
+			}
+			ny, ok := e.nextFloatStepY(cy, strutH)
+			if !ok || ny <= cy {
+				return availL, availR - availL, cy
+			}
+			cy = ny
+		}
+		availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		return availL, availR - availL, cy
+	}
+
+	lineX, lineMaxW, ny := lineBoxBounds(penY)
+	penY = ny
+	limit := lineMaxW
+	if noWrap {
+		limit = 1e12
+	}
+
 	flush := func() {
 		cur.trimSpace()
 		if len(cur.runs) == 0 {
@@ -2613,8 +3073,14 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 		if cur.height < cur.ascent+cur.descent {
 			cur.height = cur.ascent + cur.descent
 		}
-		lines = append(lines, cur)
+		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: lineMaxW})
+		penY += cur.height
 		cur = built{ascent: strutA, descent: strutD, height: strutH}
+		lineX, lineMaxW, penY = lineBoxBounds(penY)
+		limit = lineMaxW
+		if noWrap {
+			limit = 1e12
+		}
 	}
 	for i, a := range atoms {
 		switch a.kind {
@@ -2646,37 +3112,45 @@ func (e *engine) wrapLines(nodes []*dom.Node, block *css.Style, x, y, maxW, cbH 
 				flush()
 			}
 			cur.add(Run{Img: a.img, W: a.w, ImgW: a.w, ImgH: a.h, Node: a.node, Style: a.st}, a.w, nil, a.h)
+		case atomBox:
+			if cur.width > 0 && cur.width+a.w > limit {
+				flush()
+			}
+			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st}, a.w, nil, a.h)
 		}
 	}
 	flush()
 
 	var out []Line
-	penY := y
 	for _, ln := range lines {
 		shift := 0.0
 		switch block.TextAlign {
 		case "center":
-			if maxW > ln.width {
-				shift = (maxW - ln.width) / 2
+			if ln.maxW > ln.width {
+				shift = (ln.maxW - ln.width) / 2
 			}
 		case "right":
-			if maxW > ln.width {
-				shift = maxW - ln.width
+			if ln.maxW > ln.width {
+				shift = ln.maxW - ln.width
 			}
 		}
 		line := Line{
-			Y:        penY,
+			Y:        ln.y,
 			H:        ln.height,
-			Baseline: penY + ln.ascent,
+			Baseline: ln.y + ln.ascent,
 		}
-		px := x + shift
+		px := ln.x + shift
 		for _, r := range ln.runs {
 			r.X = px
+			if r.Box != nil {
+				targetX := px + r.Box.Margin[3]
+				targetY := ln.y + (ln.height-r.Box.H)/2
+				shiftBox(r.Box, targetX-r.Box.X, targetY-r.Box.Y)
+			}
 			px += r.W
 			line.Runs = append(line.Runs, r)
 		}
 		out = append(out, line)
-		penY += ln.height
 	}
 	return out
 }
@@ -2740,15 +3214,15 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	return h, face.Ascent + extra/2, face.Descent + extra/2
 }
 
-func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64) []atom {
+func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) []atom {
 	var out []atom
 	for _, n := range nodes {
-		e.collectOne(n, cbW, cbH, &out)
+		e.collectOne(n, cbW, cbH, forMeasure, &out)
 	}
 	return out
 }
 
-func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, out *[]atom) {
+func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out *[]atom) {
 	if n == nil {
 		return
 	}
@@ -2766,6 +3240,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, out *[]atom) {
 	}
 	st := e.style(n)
 	if st.Display == "none" || n.HasAttr("hidden") || n.HasAttr("popover") || (n.Tag == "dialog" && !n.HasAttr("open")) {
+		return
+	}
+	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return
 	}
 	if n.Tag == "br" {
@@ -2810,6 +3287,29 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, out *[]atom) {
 		*out = append(*out, atom{kind: atomImage, st: st, img: img, w: w, h: h, node: n})
 		return
 	}
+	if st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" {
+		ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
+		mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
+		if forMeasure {
+			w := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
+			*out = append(*out, atom{kind: atomBox, st: st, w: w, node: n})
+			return
+		}
+		slotW := cbW
+		if st.Width.Unit == css.UnitAuto {
+			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
+			if iw > 0 && iw < slotW {
+				slotW = iw
+			}
+		}
+		child := e.layoutBlock(n, 0, 0, slotW, cbH)
+		if child != nil {
+			w := child.Margin[3] + child.W + child.Margin[1]
+			h := child.Margin[0] + child.H + child.Margin[2]
+			*out = append(*out, atom{kind: atomBox, box: child, st: st, w: w, h: h, node: n})
+		}
+		return
+	}
 	padL, _ := css.Resolve(st.Padding[3], st.FontSize, cbW)
 	marL, _ := css.Resolve(st.Margin[3], st.FontSize, cbW)
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, cbW)
@@ -2822,7 +3322,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, out *[]atom) {
 	}
 	before := len(*out)
 	for _, c := range e.composedChildren(n) {
-		e.collectOne(c, cbW, cbH, out)
+		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	if trailGap > 0 && len(*out) > before && (*out)[len(*out)-1].kind != atomSpace {
 		face := e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic")

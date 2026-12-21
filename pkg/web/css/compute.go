@@ -38,6 +38,8 @@ type Style struct {
 
 	BoxSizing string // content-box or border-box
 	Position  string // static, relative, absolute, fixed
+	Float     string // none, left, right
+	Clear     string // none, left, right, both
 	ZIndex    int
 	HasZIndex bool
 	Top       Length
@@ -62,6 +64,7 @@ type Style struct {
 	FlexWrap         string // nowrap, wrap, wrap-reverse
 	JustifyContent   string // flex-start, center, flex-end, space-between, space-around
 	AlignItems       string // stretch, flex-start, center, flex-end
+	AlignSelf        string // auto, stretch, flex-start, center, flex-end
 	FlexGrow         float64
 	FlexShrink       float64
 	FlexBasis        Length
@@ -94,6 +97,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 	return a.Display == b.Display &&
 		a.BoxSizing == b.BoxSizing &&
 		a.Position == b.Position &&
+		a.Float == b.Float && a.Clear == b.Clear &&
 		a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom && a.Left == b.Left &&
 		a.Width == b.Width && a.Height == b.Height &&
 		a.MinWidth == b.MinWidth && a.MaxWidth == b.MaxWidth &&
@@ -103,7 +107,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
-		a.JustifyContent == b.JustifyContent && a.AlignItems == b.AlignItems &&
+		a.JustifyContent == b.JustifyContent && a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateAreas == b.GridTemplateAreas &&
@@ -129,6 +133,8 @@ func Initial() *Style {
 		LineHeight:     Length{Unit: UnitAuto},
 		BoxSizing:      "content-box",
 		Position:       "static",
+		Float:          "none",
+		Clear:          "none",
 		ObjectFit:      "fill",
 		Overflow:       "visible",
 		BorderColor:    black,
@@ -141,6 +147,7 @@ func Initial() *Style {
 		PointerEvents:  "auto",
 		JustifyContent: "flex-start",
 		AlignItems:     "stretch",
+		AlignSelf:      "auto",
 	}
 }
 
@@ -549,6 +556,8 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 		LineHeight:     parent.LineHeight,
 		BoxSizing:      "content-box",
 		Position:       "static",
+		Float:          "none",
+		Clear:          "none",
 		ObjectFit:      "fill",
 		Overflow:       "visible",
 		Top:            Length{Unit: UnitAuto},
@@ -569,6 +578,7 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 		PointerEvents:  parent.PointerEvents,
 		JustifyContent: "flex-start",
 		AlignItems:     "stretch",
+		AlignSelf:      "auto",
 		Margin: [4]Length{
 			{Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx},
 		},
@@ -870,6 +880,55 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 			}
 		} else if a := normalizeAlign(strVal(propAlignItems)); a != "" {
 			st.AlignItems = a
+		}
+	}
+	if has(propAlignSelf) {
+		w := wins[propAlignSelf]
+		if !w.parsed.hasVar {
+			if w.parsed.strVal != "" {
+				st.AlignSelf = w.parsed.strVal
+			}
+		} else {
+			v := strings.ToLower(strings.TrimSpace(strVal(propAlignSelf)))
+			if v == "auto" {
+				st.AlignSelf = "auto"
+			} else if a := normalizeAlign(v); a != "" {
+				st.AlignSelf = a
+			}
+		}
+	}
+	if has(propFloat) {
+		w := wins[propFloat]
+		if !w.parsed.hasVar {
+			if w.parsed.strVal != "" {
+				st.Float = w.parsed.strVal
+			}
+		} else {
+			switch f := strings.ToLower(strings.TrimSpace(strVal(propFloat))); f {
+			case "left", "inline-start":
+				st.Float = "left"
+			case "right", "inline-end":
+				st.Float = "right"
+			case "none":
+				st.Float = "none"
+			}
+		}
+	}
+	if has(propClear) {
+		w := wins[propClear]
+		if !w.parsed.hasVar {
+			if w.parsed.strVal != "" {
+				st.Clear = w.parsed.strVal
+			}
+		} else {
+			switch c := strings.ToLower(strings.TrimSpace(strVal(propClear))); c {
+			case "left", "inline-start":
+				st.Clear = "left"
+			case "right", "inline-end":
+				st.Clear = "right"
+			case "both", "none":
+				st.Clear = c
+			}
 		}
 	}
 	if has(propFlexGrow) {

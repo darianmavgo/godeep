@@ -21,6 +21,12 @@ func (b *Box) HitTest(x, y float64) *dom.Node {
 				continue
 			}
 			for _, r := range ln.Runs {
+				if r.Box != nil {
+					if n := r.Box.HitTest(x, y); n != nil {
+						return n
+					}
+					continue
+				}
 				if x >= r.X && x < r.X+r.W && r.Node != nil {
 					return r.Node
 				}
@@ -54,6 +60,10 @@ func extent(b *Box, w, h *float64) {
 			*h = ln.Y + ln.H
 		}
 		for _, r := range ln.Runs {
+			if r.Box != nil {
+				extent(r.Box, w, h)
+				continue
+			}
 			if r.X+r.W > *w {
 				*w = r.X + r.W
 			}

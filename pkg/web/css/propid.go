@@ -81,6 +81,8 @@ const (
 	propBorderRightColor
 	propBorderBottomColor
 	propBorderLeftColor
+	propFloat
+	propClear
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -155,6 +157,8 @@ var propByName = map[string]propID{
 	"border-right-color":    propBorderRightColor,
 	"border-bottom-color":   propBorderBottomColor,
 	"border-left-color":     propBorderLeftColor,
+	"float":                 propFloat,
+	"clear":                 propClear,
 }
 
 type declParsed struct {
@@ -234,6 +238,30 @@ func preparseDecl(prop, val string) declParsed {
 		dp.strVal = normalizeJustify(val)
 	case propAlignItems:
 		dp.strVal = normalizeAlign(val)
+	case propAlignSelf:
+		if strings.EqualFold(strings.TrimSpace(val), "auto") {
+			dp.strVal = "auto"
+		} else {
+			dp.strVal = normalizeAlign(val)
+		}
+	case propFloat:
+		switch f := strings.ToLower(strings.TrimSpace(val)); f {
+		case "left", "inline-start":
+			dp.strVal = "left"
+		case "right", "inline-end":
+			dp.strVal = "right"
+		case "none":
+			dp.strVal = "none"
+		}
+	case propClear:
+		switch c := strings.ToLower(strings.TrimSpace(val)); c {
+		case "left", "inline-start":
+			dp.strVal = "left"
+		case "right", "inline-end":
+			dp.strVal = "right"
+		case "both", "none":
+			dp.strVal = c
+		}
 	case propFlexGrow, propFlexShrink:
 		low := strings.ToLower(strings.TrimSpace(val))
 		if low == "unset" || low == "initial" {
@@ -335,9 +363,11 @@ func preparseDecl(prop, val string) declParsed {
 
 func normalizeDisplay(v string) string {
 	switch d := strings.ToLower(strings.TrimSpace(v)); d {
-	case "block", "inline", "inline-block", "none", "flex", "inline-flex", "grid", "inline-grid", "table", "table-row", "table-cell", "list-item":
+	case "block", "inline", "inline-block", "none", "flex", "inline-flex", "grid", "inline-grid",
+		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
+		"list-item", "contents":
 		return d
-	case "-webkit-box":
+	case "flow-root", "-webkit-box":
 		return "block"
 	case "-webkit-flex":
 		return "flex"

@@ -1345,6 +1345,15 @@ func findBoxForNode(root *weblayout.Box, target *dom.Node) *weblayout.Box {
 	if root.Node == target {
 		return root
 	}
+	for _, ln := range root.Lines {
+		for _, r := range ln.Runs {
+			if r.Box != nil {
+				if b := findBoxForNode(r.Box, target); b != nil {
+					return b
+				}
+			}
+		}
+	}
 	for _, c := range root.Children {
 		if b := findBoxForNode(c, target); b != nil {
 			return b

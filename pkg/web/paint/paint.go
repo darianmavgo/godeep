@@ -42,6 +42,7 @@ func PaintScaled(dst *image.NRGBA, root *layout.Box, scale float64) {
 		minY:    float64(b.Min.Y) / scale,
 		maxY:    float64(b.Max.Y) / scale,
 		viewTop: float64(b.Min.Y) / scale,
+		opacity: 1,
 	}
 	p.box(root, 0, math.Inf(1))
 }
@@ -52,6 +53,19 @@ type painter struct {
 	minY, maxY float64
 	viewTop    float64
 	offY       float64
+	opacity    float64
+}
+
+func (p painter) applyOpacity(c color.NRGBA) color.NRGBA {
+	if p.opacity >= 1 {
+		return c
+	}
+	if p.opacity <= 0 {
+		c.A = 0
+		return c
+	}
+	c.A = uint8(math.Round(float64(c.A) * p.opacity))
+	return c
 }
 
 func (p painter) rect(x, y, w, h float64, c color.NRGBA) {
@@ -130,7 +144,10 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 	if b == nil {
 		return
 	}
-	if b.Style != nil && b.Style.Opacity <= 0 {
+	if b.Style != nil && b.Style.Opacity < 1 {
+		p.opacity *= b.Style.Opacity
+	}
+	if p.opacity <= 0 {
 		return
 	}
 	if b.Style != nil && b.Style.Transform != "" {
@@ -176,10 +193,7 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse")
 	if inView && visible {
 		if b.Style != nil && b.Style.HasBG {
-			bg := b.Style.Background
-			if b.Style.Opacity < 1 {
-				bg.A = uint8(math.Round(float64(bg.A) * b.Style.Opacity))
-			}
+			bg := p.applyOpacity(b.Style.Background)
 			p.roundedRect(b.X, b.Y, b.W, b.H, ownRad, bg)
 		}
 		if b.Style != nil && b.Style.RadialGrad != nil {
@@ -239,6 +253,10 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 				continue
 			}
 			for _, r := range ln.Runs {
+				if r.Box != nil {
+					childPainter.box(r.Box, clipRad, parentBottom)
+					continue
+				}
 				if r.Img != nil {
 					imgRad := clipRad
 					cover := false
@@ -257,7 +275,7 @@ func (p painter) box(b *layout.Box, clipRad float64, parentBottom float64) {
 					continue
 				}
 				if r.Text != "" {
-					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline+childPainter.offY)*childPainter.s), r.Color)
+					skia.DrawText(childPainter.dst, r.Face.Scaled(childPainter.s), r.Text, r.X*childPainter.s, math.Round((ln.Baseline+childPainter.offY)*childPainter.s), childPainter.applyOpacity(r.Color))
 				}
 			}
 		}
@@ -335,6 +353,11 @@ func (p painter) border(b *layout.Box, rad float64) {
 	if cols[0].A == 0 && cols[1].A == 0 && cols[2].A == 0 && cols[3].A == 0 && b.Style.BorderColor.A > 0 {
 		c := b.Style.BorderColor
 		cols = [4]color.NRGBA{c, c, c, c}
+	}
+	if p.opacity < 1 {
+		for i := range cols {
+			cols[i] = p.applyOpacity(cols[i])
+		}
 	}
 	if rad > 0.5 && bt > 0 && br > 0 && bb > 0 && bl > 0 && cols[0].A > 0 {
 		x0, y0 := math.Round(b.X*p.s), math.Round(b.Y*p.s)
