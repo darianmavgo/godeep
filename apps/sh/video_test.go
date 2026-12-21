@@ -93,6 +93,38 @@ func TestVideoWindowSize(t *testing.T) {
 	}
 }
 
+func TestFilmControlsVolumeOSDAutoHide(t *testing.T) {
+	t0 := time.Date(2026, 12, 21, 14, 0, 0, 0, time.UTC)
+	var ui filmControls
+	// Initial state sync at start of playback should not reveal controls.
+	ui.set(filmState{volume: 65, full: true, window: true}, t0)
+	if ui.visible(t0) {
+		t.Fatal("initial state sync should not reveal controls")
+	}
+	// F11/F12 volume change in fullscreen reveals controls immediately.
+	t1 := t0.Add(5 * time.Second)
+	ui.set(filmState{volume: 71, full: true, window: true}, t1)
+	if !ui.visible(t1) {
+		t.Fatal("volume change in fullscreen must reveal controls")
+	}
+	// Still visible before controlsStay, auto-hides after controlsStay.
+	if !ui.visible(t1.Add(controlsStay - 100*time.Millisecond)) {
+		t.Fatal("controls hid too early")
+	}
+	if ui.visible(t1.Add(controlsStay + 10*time.Millisecond)) {
+		t.Fatal("controls did not auto-hide after controlsStay")
+	}
+	// F10 mute toggle also reveals controls and auto-hides.
+	t2 := t1.Add(10 * time.Second)
+	ui.set(filmState{volume: 71, muted: true, full: true, window: true}, t2)
+	if !ui.visible(t2) {
+		t.Fatal("mute toggle in fullscreen must reveal controls")
+	}
+	if ui.visible(t2.Add(controlsStay + 10*time.Millisecond)) {
+		t.Fatal("controls did not auto-hide after mute")
+	}
+}
+
 func TestVideoOpenMediaIndex(t *testing.T) {
 	// MP4 dispatches to mp4.Open.
 	m, err := openMediaIndex(bytes.NewReader(film), int64(len(film)), "clip.mp4")

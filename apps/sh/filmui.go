@@ -52,10 +52,11 @@ type filmControls struct {
 	scale float32 // pixels a point
 	area  image.Rectangle
 
-	at      image.Point
-	inside  bool
-	moved   time.Time // the pointer, last
-	drag    string    // what is held: "bar", "volume"
+	at       image.Point
+	inside   bool
+	stateSet bool      // true once the first filmState has been received
+	moved    time.Time // the pointer (or volume OSD), last
+	drag     string    // what is held: "bar", "volume"
 	clicked time.Time
 	bezel   time.Time // the sign in the middle began
 }
@@ -227,6 +228,10 @@ func (c *filmControls) set(s filmState, now time.Time) {
 	if s.paused != c.paused && !s.ended && !c.ended {
 		c.bezel = now
 	}
+	if c.stateSet && (s.volume != c.volume || s.muted != c.muted) {
+		c.inside, c.moved = true, now // show volume controls on F10/F11/F12 and auto-hide after controlsStay
+	}
+	c.stateSet = true
 	c.filmState = s
 }
 
