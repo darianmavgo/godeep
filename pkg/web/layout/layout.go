@@ -2180,7 +2180,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 						itemCBW = iw
 					}
 				}
-				child = e.layoutBlock(it, contentX, cy, itemCBW, -1)
+				itemCBH := -1.0
+				if heightSet {
+					itemCBH = specH
+				}
+				child = e.layoutBlock(it, contentX, cy, itemCBW, itemCBH)
 			} else {
 				itemW := contentW
 				if st.AlignItems != "stretch" {
@@ -2260,8 +2264,28 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					}
 					if ch.Style != nil && ch.Style.FlexGrow > 0 {
 						add := extra * (ch.Style.FlexGrow / totalGrow)
-						ch.H += add
-						ch.ContentH += add
+						newH := ch.H + add
+						if ch.Node != nil && (ch.Style.Display == "flex" || ch.Style.Display == "inline-flex") {
+							savedH := ch.Style.Height
+							ch.Style.Height = css.Length{Unit: css.UnitPx, Value: newH}
+							if ch.Style.BoxSizing != "border-box" {
+								ch.Style.Height.Value = newH - ch.Pad[0] - ch.Pad[2] - ch.BorderW[0] - ch.BorderW[2]
+								if ch.Style.Height.Value < 0 {
+									ch.Style.Height.Value = 0
+								}
+							}
+							relayed := e.layoutBlock(ch.Node, ch.X-ch.Margin[3], ch.Y-ch.Margin[0], ch.W+ch.Margin[1]+ch.Margin[3], newH)
+							ch.Style.Height = savedH
+							if relayed != nil {
+								*ch = *relayed
+							} else {
+								ch.H = newH
+								ch.ContentH += add
+							}
+						} else {
+							ch.H = newH
+							ch.ContentH += add
+						}
 						dy += add
 					}
 				}
@@ -3531,6 +3555,15 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	case css.UnitNumber:
 		h = st.LineHeight.Value * st.FontSize
 		explicitLH = true
+	case css.UnitEm:
+		h = st.LineHeight.Value * st.FontSize
+		explicitLH = true
+	case css.UnitRem:
+		h = st.LineHeight.Value * css.RootFontSize
+		explicitLH = true
+	case css.UnitPercent:
+		h = st.LineHeight.Value / 100.0 * st.FontSize
+		explicitLH = true
 	default:
 		h = face.Ascent + face.Descent + face.LineGap
 	}
@@ -3618,7 +3651,8 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, atom{kind: atomImage, st: st, img: img, w: w, h: h, node: n})
 		return
 	}
-	if st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" {
+	if st.Display == "inline-block" || st.Display == "inline-flex" || st.Display == "inline-table" || st.Display == "inline-grid" ||
+		st.Display == "block" || st.Display == "flex" || st.Display == "table" || st.Display == "grid" {
 		ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
 		mr, _ := marginUsed(st.Margin[1], st.FontSize, cbW)
 		if forMeasure {

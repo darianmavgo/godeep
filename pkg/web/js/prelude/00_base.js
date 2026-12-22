@@ -388,12 +388,16 @@
     get timing() { return timingObj; }
     get navigation() { return navObj; }
     get memory() { return memObj; }
+    get eventCounts() { return eventCountsObj; }
+    get interactionCount() { return 0; }
     toJSON() { return { timeOrigin: origin, timing: timingObj.toJSON(), navigation: navObj.toJSON() }; }
     addEventListener() {}
     removeEventListener() {}
     dispatchEvent() { return true; }
   }
+  const eventCountsObj = new Map();
   const performance = Object.create(Performance.prototype);
+  performance.onresourcetimingbufferfull = null;
   function clearEntries(type, name) {
     for (let i = timelineEntries.length - 1; i >= 0; i--) {
       const e = timelineEntries[i];

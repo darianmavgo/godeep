@@ -270,6 +270,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		if res.URL != "" {
 			docURL = res.URL
 		}
+		if pu, perr := url.Parse(docURL); perr == nil && (pu.Scheme == "http" || pu.Scheme == "https") && pu.Path == "" {
+			pu.Path = "/"
+			docURL = pu.String()
+		}
 		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}

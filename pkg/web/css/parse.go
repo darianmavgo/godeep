@@ -684,6 +684,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit(name, sides[i], imp, order, out)
 			}
 		}
+	case "font":
+		expandFont(val, imp, order, out)
 	case "background":
 		lowVal := strings.ToLower(strings.TrimSpace(val))
 		if lowVal == "none" || lowVal == "0 0" || lowVal == "0" || lowVal == "transparent" {
@@ -771,6 +773,94 @@ func expandSideBorder(side, val string, imp bool, order *int, out *[]Decl) {
 	width, col := parseBorderShorthand(val)
 	emit(side+"-width", width, imp, order, out)
 	emit(side+"-color", col, imp, order, out)
+}
+
+// expandFont expands the CSS Fonts 4 `font` shorthand:
+//   font: [ <font-style> || <font-variant> || <font-weight> || <font-stretch> ]?
+//         <font-size> [ / <line-height> ]? <font-family>
+// Per CSS spec, omitted sub-properties reset to their initial values.
+func expandFont(val string, imp bool, order *int, out *[]Decl) {
+	raw := strings.TrimSpace(val)
+	if raw == "" {
+		return
+	}
+	// System font keywords (caption, icon, menu, message-box, small-caption, status-bar).
+	switch strings.ToLower(raw) {
+	case "caption", "icon", "menu", "message-box", "small-caption", "status-bar":
+		emit("font-family", "sans-serif", imp, order, out)
+		return
+	}
+	// Split tokens while keeping quoted font family names intact.
+	toks := tokenize(raw)
+	if len(toks) < 2 {
+		return
+	}
+	styleVal := "normal"
+	weightVal := "normal"
+	sizeIdx := -1
+	sizeVal := ""
+	lhVal := "normal"
+
+	for i, tok := range toks {
+		low := strings.ToLower(tok)
+		// Check for <font-size>/<line-height> combined token (e.g., "16px/1.6").
+		if slash := strings.IndexByte(tok, '/'); slash > 0 && slash < len(tok)-1 {
+			left := tok[:slash]
+			right := tok[slash+1:]
+			if isFontSizeToken(left) {
+				sizeVal = left
+				lhVal = right
+				sizeIdx = i
+				break
+			}
+		}
+		if isFontSizeToken(tok) {
+			sizeVal = tok
+			sizeIdx = i
+			// Handle spaced slash: "16px / 1.6" or "16px /1.6".
+			if i+1 < len(toks) && toks[i+1] == "/" && i+2 < len(toks) {
+				lhVal = toks[i+2]
+				sizeIdx = i + 2
+			} else if i+1 < len(toks) && strings.HasPrefix(toks[i+1], "/") && len(toks[i+1]) > 1 {
+				lhVal = toks[i+1][1:]
+				sizeIdx = i + 1
+			}
+			break
+		}
+		switch low {
+		case "italic", "oblique":
+			styleVal = low
+		case "bold", "bolder", "lighter", "100", "200", "300", "400", "500", "600", "700", "800", "900":
+			weightVal = low
+		case "normal", "small-caps", "ultra-condensed", "extra-condensed", "condensed",
+			"semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded":
+			// valid pre-size keywords
+		}
+	}
+	if sizeIdx < 0 || sizeIdx+1 >= len(toks) {
+		return
+	}
+	familyVal := strings.Join(toks[sizeIdx+1:], " ")
+	emit("font-style", styleVal, imp, order, out)
+	emit("font-weight", weightVal, imp, order, out)
+	emit("font-size", sizeVal, imp, order, out)
+	emit("line-height", lhVal, imp, order, out)
+	emit("font-family", familyVal, imp, order, out)
+}
+
+func isFontSizeToken(tok string) bool {
+	low := strings.ToLower(strings.TrimSpace(tok))
+	switch low {
+	case "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large", "smaller", "larger":
+		return true
+	}
+	if strings.HasPrefix(low, "calc(") || strings.HasPrefix(low, "clamp(") || strings.HasPrefix(low, "min(") || strings.HasPrefix(low, "max(") {
+		return true
+	}
+	if l, ok := parseLen(low); ok && l.Unit != UnitAuto && l.Unit != UnitNumber {
+		return true
+	}
+	return false
 }
 
 func isBorderStyle(s string) bool {

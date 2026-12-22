@@ -81,3 +81,24 @@ func TestColorSchemeAndLightDark(t *testing.T) {
 		t.Errorf("force-dark default color = %v, want %v", got, want)
 	}
 }
+
+func TestFontShorthand(t *testing.T) {
+	doc, err := dom.ParseString(`<html><body><p id="a">a</p><p id="b">b</p></body></html>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := 0
+	rules := Parse(`
+		#a { font: 16px/1.6 system-ui, sans-serif; }
+		#b { font: italic bold 14px/20px Georgia, serif; }
+	`, OriginAuthor, &order)
+	styles := NewRuleSet(rules).Apply(doc)
+	sa := styles[doc.ByID("a")]
+	if sa.FontSize != 16 || sa.LineHeight.Unit != UnitNumber || sa.LineHeight.Value != 1.6 {
+		t.Errorf("#a font = size:%v lh:%+v, want 16 / 1.6", sa.FontSize, sa.LineHeight)
+	}
+	sb := styles[doc.ByID("b")]
+	if sb.FontStyle != "italic" || sb.FontWeight != 700 || sb.FontSize != 14 || sb.LineHeight.Unit != UnitPx || sb.LineHeight.Value != 20 {
+		t.Errorf("#b font = style:%s weight:%d size:%v lh:%+v", sb.FontStyle, sb.FontWeight, sb.FontSize, sb.LineHeight)
+	}
+}

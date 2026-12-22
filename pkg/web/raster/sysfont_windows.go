@@ -35,8 +35,31 @@ func init() {
 	loadFile("sys-sans", "segoeuii.ttf", 400, true)
 	loadFile("sys-sans", "segoeuiz.ttf", 700, true)
 	if len(builtin["sys-sans"]) > 0 {
-		for _, k := range []string{"sans-serif", "system-ui", "ui-sans-serif", "-apple-system", "blinkmacsystemfont", "segoe ui", "helvetica", "arial"} {
+		for _, k := range []string{"sans-serif", "system-ui", "ui-sans-serif", "-apple-system", "blinkmacsystemfont", "segoe ui"} {
 			genericFamilies[k] = "sys-sans"
+		}
+	}
+	// Arial (standard Windows web sans-serif)
+	loadFile("sys-arial", "arial.ttf", 400, false)
+	loadFile("sys-arial", "arialbd.ttf", 700, false)
+	loadFile("sys-arial", "ariali.ttf", 400, true)
+	loadFile("sys-arial", "arialbi.ttf", 700, true)
+	if len(builtin["sys-arial"]) > 0 {
+		for _, k := range []string{"arial", "helvetica", "helvetica neue"} {
+			genericFamilies[k] = "sys-arial"
+		}
+	} else if len(builtin["sys-sans"]) > 0 {
+		genericFamilies["arial"] = "sys-sans"
+		genericFamilies["helvetica"] = "sys-sans"
+	}
+	// Verdana (used by Hacker News and classic web layouts)
+	loadFile("sys-verdana", "verdana.ttf", 400, false)
+	loadFile("sys-verdana", "verdanab.ttf", 700, false)
+	loadFile("sys-verdana", "verdanai.ttf", 400, true)
+	loadFile("sys-verdana", "verdanaz.ttf", 700, true)
+	if len(builtin["sys-verdana"]) > 0 {
+		for _, k := range []string{"verdana", "geneva"} {
+			genericFamilies[k] = "sys-verdana"
 		}
 	}
 	// Serif (Georgia)

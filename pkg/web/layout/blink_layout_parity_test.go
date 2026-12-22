@@ -158,3 +158,25 @@ func TestRootInitialContainingBlockHeight(t *testing.T) {
 		t.Errorf("inner.H = %v, want 360 (50%% of 720)", inner.H)
 	}
 }
+
+func TestNestedColumnFlexGrowAndHeightPercent(t *testing.T) {
+	css.SetViewport(1280, 720)
+	doc, styles := styled(t, `<html style="height:100%"><body style="margin:0;height:100%;display:flex;flex-direction:column">
+		<div id="wrap" style="display:flex;flex-direction:column;min-height:100%">
+			<main id="main" style="flex:1 1 auto;height:100px"></main>
+			<footer id="foot" style="height:60px"></footer>
+		</div>
+	</body></html>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 1280)
+	wrap := root.ByID("wrap")
+	foot := root.ByID("foot")
+	if wrap == nil || foot == nil {
+		t.Fatal("missing wrap or foot")
+	}
+	if wrap.H != 720 {
+		t.Errorf("wrap.H = %v, want 720 (min-height:100%% inside column flex body)", wrap.H)
+	}
+	if foot.Y != 660 {
+		t.Errorf("foot.Y = %v, want 660 (bottom of 720px column flex)", foot.Y)
+	}
+}
