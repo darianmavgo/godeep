@@ -92,8 +92,8 @@ func gitShortCommit(root string) string {
 			}
 		}
 	}
-	if len(sha) >= 7 && !strings.HasPrefix(sha, "ref:") {
-		return sha[:7]
+	if len(sha) >= 8 && !strings.HasPrefix(sha, "ref:") {
+		return sha[:8]
 	}
 	return ""
 }
