@@ -13,7 +13,7 @@ No fake hardware. Never write, keep or use anything that stands in for hardware:
 - Platform code only in `board/*`; `kernel/*` never imports `board/*`.
 - **One app, one name, one database.** Every app is a godeep program with the same name on every target; there are no hosted apps. All app logic and state live in godeep and godeep.db; the native UIs (`mac-app`, `windows-app`, `linux-app`, `ios-app`) keep no state and no logic of their own (no SQLite, UserDefaults, QSettings, registry or files) and know only what godeep publishes to their components and what the user sends back. Skill `one-app` (`.claude/skills/one-app`, `.agents/skills/one-app`).
 - Progress goes in the progress table (`docs/progress.db`, below), not the frozen `docs/TargetMyMacProgress.log`.
-- Commit only at the end of a dev cycle with `godev progress commit` (below), or when the user asks.
+- At the end of a dev cycle, commit with `godev progress commit`, push `main`, and deploy the Mac. Skill `ship-main`. Do not ask.
 - Tests start with `go test`, one directory and build tag per target (`docs/Testing.md`): `make test` (host, pure logic), `make check-parallels` (Parallels, `tests/parallels`), `make check-omarchy` (Omarchy on this Mac), `make check-native` (a native boot's log). `make check` lists those targets.
 - Native Mac status and plan: `docs/mac/NativeMac.md`. Package tour: `docs/os/Layout.md`.
 
@@ -35,15 +35,17 @@ A dev cycle is one piece of work that builds and passes its tests. At the end of
    ```
    `progress commit` stages `docs/progress.db` and `docs/Progress.md`, writes the subject from the changed rows (milestones first, then the notes' first sentence) and a body per row, and commits what is staged. If the commit fails, the changes stay pending.
 
-This is standing permission to commit at the end of each dev cycle, and only then: don't push, and don't commit someone else's unstaged work.
+This is standing permission to commit, push, and deploy at the end of each dev cycle, and only then: **always push `main` (`git push origin main`) and deploy + reboot GoDeep without asking**. On this Windows PC the Mac is on Wi-Fi: build `godev image BOARD=applem1`, `gooutside 192.168.4.200:5640 push` the image into **latest** (the boot menu defaults there), `slot switch latest`, reboot, and confirm the menu bar shows the new commit. Skill `ship-main` (`.claude/skills/ship-main`, `.agents/skills/ship-main`). Never commit someone else's unstaged work.
 
 ## Mac bring-up notes (2026-12-05)
 
-How Linux and macOS manage these two functions, end to end, is [`docs/mac/RadioDrivers.md`](docs/mac/RadioDrivers.md). Open XNU has neither driver. The register-level mismatches below were diagnosed against Linux v6.12 (`brcmfmac/msgbuf.c`, `brcmfmac/pcie.c`, `hci_bcm4377.c`; copies were fetched to `/tmp`, not kept in the repo) and an earlier native log (`/mnt/godeepdata/godeep/log.txt` around 23:10 on 2026-12-04, `GOMAXPROCS=1`). That image died at clmload ioctl 263, and its Bluetooth probe faulted every BAR2 read. Do not reboot into godeep until asked: `make native` with `REBOOT=1` leaves Omarchy.
+How Linux and macOS manage these two functions, end to end, is [`docs/mac/RadioDrivers.md`](docs/mac/RadioDrivers.md). Open XNU has neither driver. The register-level mismatches below were diagnosed against Linux v6.12 (`brcmfmac/msgbuf.c`, `brcmfmac/pcie.c`, `hci_bcm4377.c`; copies were fetched to `/tmp`, not kept in the repo) and an earlier native log (`/mnt/godeepdata/godeep/log.txt` around 23:10 on 2026-12-04, `GOMAXPROCS=1`). That image died at clmload ioctl 263, and its Bluetooth probe faulted every BAR2 read. On 2026-12-05 the note was: do not reboot into godeep until asked, because `make native` with `REBOOT=1` left Omarchy. That hold is over; skill `ship-main` reboots after a deploy.
 
 The 2026-12-05 12:37 boot is the current result (progress log 2026-12-05 16:39; banner `godeep 0.1.0`, no git revision). `wlan0` loaded CLM, TxCap, and calibration, joined `patrick-eero`, and DHCP gave `192.168.4.44/22`. `bt0` read BAR2 at `0x5c1000000`, booted its firmware, and connected an encrypted HID mouse. SMP was 10 of 10 and `smp: stable`. Items 1 and 2 below ran on the chip at least that far. Item 3's fault loop did not happen on this boot. Still unshown: a remote SSH or GoOutside client, and pointer motion.
 
 Framebuffer is done. Commit `4ed329e` was confirmed faster on the panel (wide fills, one paint per multi-line write, write-back map, clean only the bytes just written). The old ~160 ms/line was not remeasured.
+
+The 2026-12-05 note "Do not reboot into godeep until asked" is historical. Current deploys reboot the Mac; see skill `ship-main`.
 
 ### SMP: cores are max procs
 
