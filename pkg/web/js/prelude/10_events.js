@@ -7,6 +7,12 @@
   const g = globalThis;
   const define = g.__define;
   const L = Symbol("listeners");
+  // isTrusted is an own, unforgeable accessor on every event, as in Chrome
+  // ([LegacyUnforgeable]): one shared getter, not on Event.prototype.
+  const isTrustedGetter = { get isTrusted() { return this._trusted; } };
+  const isTrustedDesc = Object.getOwnPropertyDescriptor(isTrustedGetter, "isTrusted");
+  isTrustedDesc.enumerable = true;
+  isTrustedDesc.configurable = false;
 
   class Event {
     constructor(type, init = {}) {
@@ -24,6 +30,7 @@
       this._passive = false;
       this._dispatching = false;
       this._trusted = false;
+      Object.defineProperty(this, "isTrusted", isTrustedDesc);
       this.timeStamp = typeof __now === "function" ? __now() : 0;
     }
     get type() { return this._type; }
@@ -37,7 +44,6 @@
     get defaultPrevented() { return this._canceled; }
     get returnValue() { return !this._canceled; }
     set returnValue(v) { if (!v) this.preventDefault(); }
-    get isTrusted() { return this._trusted; }
     get cancelBubble() { return this._stop; }
     set cancelBubble(v) { if (v) this._stop = true; }
     composedPath() { return this._path ? this._path.slice() : []; }
@@ -130,6 +136,44 @@
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
   sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "" });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
+
+  // Native user input (content.Page Click, MouseMove, KeyInput): the events a
+  // person causes are trusted (isTrusted true), unlike ones scripts create,
+  // and carry the window as view.
+  const userEvent = (kind, type, init) => {
+    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const ev = new C(type, Object.assign({ view: g }, init));
+    ev._trusted = true;
+    return ev;
+  };
+  // __userInput dispatches one trusted event and reports whether it was
+  // not canceled (like dispatchEvent).
+  define(g, "__userInput", (el, kind, type, init) => (el ? el.dispatchEvent(userEvent(kind, type, init)) : true));
+  // __userHover moves the pointer from oldEl to newEl the way Chrome does:
+  // pointerout/mouseout on the old target, pointerleave/mouseleave on each
+  // old ancestor the pointer left, pointerover/mouseover on the new target
+  // and pointerenter/mouseenter on each new ancestor, outermost first.
+  define(g, "__userHover", (oldEl, newEl, init) => {
+    const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
+    const oldC = chain(oldEl), newC = chain(newEl);
+    const bub = Object.assign({}, init, { bubbles: true, cancelable: true, composed: true });
+    const flat = Object.assign({}, init, { bubbles: false, cancelable: false, composed: false });
+    if (oldEl) {
+      const o = Object.assign({}, bub, { relatedTarget: newEl || null });
+      oldEl.dispatchEvent(userEvent("pointer", "pointerout", o));
+      for (const n of oldC) if (!newC.includes(n)) n.dispatchEvent(userEvent("pointer", "pointerleave", Object.assign({}, flat, { relatedTarget: newEl || null })));
+      oldEl.dispatchEvent(userEvent("mouse", "mouseout", o));
+      for (const n of oldC) if (!newC.includes(n)) n.dispatchEvent(userEvent("mouse", "mouseleave", Object.assign({}, flat, { relatedTarget: newEl || null })));
+    }
+    if (newEl) {
+      const o = Object.assign({}, bub, { relatedTarget: oldEl || null });
+      const entered = newC.filter((n) => !oldC.includes(n)).reverse();
+      newEl.dispatchEvent(userEvent("pointer", "pointerover", o));
+      for (const n of entered) n.dispatchEvent(userEvent("pointer", "pointerenter", Object.assign({}, flat, { relatedTarget: oldEl || null })));
+      newEl.dispatchEvent(userEvent("mouse", "mouseover", o));
+      for (const n of entered) n.dispatchEvent(userEvent("mouse", "mouseenter", Object.assign({}, flat, { relatedTarget: oldEl || null })));
+    }
+  });
 
   const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
 

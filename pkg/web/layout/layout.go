@@ -3165,13 +3165,26 @@ func (e *engine) containsBlock(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement {
 		return false
 	}
-	if e.style(n).Display == "none" {
+	if d := e.style(n).Display; d == "none" || isAtomicInlineDisplay(d) {
+		// An atomic inline (inline-block, inline-flex, ...) is one box on its
+		// parent's line: block descendants (Material buttons' absolutely
+		// positioned ripple layers) stay inside it and never split the line.
 		return false
 	}
 	for _, c := range e.composedChildren(n) {
 		if e.isBlock(c) || e.containsBlock(c) {
 			return true
 		}
+	}
+	return false
+}
+
+// isAtomicInlineDisplay reports whether display makes an atomic inline-level
+// box: laid out as a unit (Run.Box) inside its parent's inline flow.
+func isAtomicInlineDisplay(d string) bool {
+	switch d {
+	case "inline-block", "inline-flex", "inline-grid", "inline-table":
+		return true
 	}
 	return false
 }

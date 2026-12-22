@@ -381,7 +381,27 @@
     return "SHA-256";
   }
 
-  const ASYNC_ALGS = new Set(["RSASSA-PKCS1-V1_5", "RSA-PSS", "ECDSA", "ED25519"]);
+  const ASYNC_ALGS = new Set(["RSASSA-PKCS1-V1_5", "RSA-PSS", "ECDSA", "ECDH", "ED25519"]);
+  // CryptoKey as in browsers: an interface object whose instances carry
+  // type/extractable/algorithm/usages getters on the prototype, with the
+  // key material in non-enumerable slots (_jwk for asymmetric keys, _raw for
+  // secret keys) that only this prelude reads. Scripts check
+  // "key instanceof CryptoKey" and Object.prototype.toString(key).
+  function CryptoKey() { throw new TypeError("Illegal constructor"); }
+  for (const k of ["type", "extractable", "algorithm", "usages"]) {
+    Object.defineProperty(CryptoKey.prototype, k, { get() { return this._k ? this._k[k] : undefined; }, enumerable: true, configurable: true });
+  }
+  Object.defineProperty(CryptoKey.prototype, Symbol.toStringTag, { value: "CryptoKey", configurable: true });
+  define(g, "CryptoKey", CryptoKey);
+  const makeKey = (type, extractable, algorithm, usages, material) => {
+    const k = Object.create(CryptoKey.prototype);
+    Object.defineProperty(k, "_k", { value: { type, extractable: !!extractable, algorithm, usages: Array.from(usages || []) } });
+    if (material.jwk) Object.defineProperty(k, "_jwk", { value: material.jwk });
+    if (material.raw) Object.defineProperty(k, "_raw", { value: material.raw });
+    return k;
+  };
+  // Default HMAC key length is the hash's block size.
+  const hmacBits = (h) => (/384|512/.test(h) ? 1024 : 512);
   function normAlgObj(alg) {
     if (typeof alg === "string") return { name: alg };
     const out = Object.assign({}, alg);
@@ -401,7 +421,7 @@
     return JSON.stringify(p);
   }
 
-  define(g, "crypto", {
+  const cryptoObj = {
     getRandomValues(arr) {
       if (!arr || !ArrayBuffer.isView(arr)) throw new TypeError("Expected TypedArray");
       const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
@@ -440,14 +460,17 @@
             const pubUsages = us.filter((u) => u === "verify" || u === "encrypt" || u === "wrapKey");
             const privUsages = us.filter((u) => u === "sign" || u === "decrypt" || u === "unwrapKey" || u === "deriveKey" || u === "deriveBits");
             return Promise.resolve({
-              publicKey: { type: "public", extractable: true, algorithm: Object.assign({}, norm), usages: pubUsages, _jwk: res.publicJwk },
-              privateKey: { type: "private", extractable: !!extractable, algorithm: Object.assign({}, norm), usages: privUsages, _jwk: res.privateJwk },
+              publicKey: makeKey("public", true, Object.assign({}, norm), pubUsages, { jwk: res.publicJwk }),
+              privateKey: makeKey("private", extractable, Object.assign({}, norm), privUsages, { jwk: res.privateJwk }),
             });
           }
-          const bits = (alg && alg.length) || 256;
+          let bits = (alg && alg.length) || 0;
+          if (!bits && name === "HMAC") bits = hmacBits(hashName(alg));
+          if (!bits) bits = 256;
           const raw = new Uint8Array(Math.max(16, Math.floor(bits / 8)));
           g.crypto.getRandomValues(raw);
-          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: norm, usages: us, _raw: raw });
+          if (name === "HMAC" && !norm.length) norm.length = bits;
+          return Promise.resolve(makeKey("secret", extractable, norm, us, { raw }));
         } catch (e) { return Promise.reject(e); }
       },
       importKey(format, keyData, alg, extractable, usages) {
@@ -459,13 +482,7 @@
             const payload = fmt === "jwk" ? JSON.stringify(keyData || {}) : bytesToB64(bufToBytes(keyData));
             const raw = cryptoHost("importKey", fmt, payload, algPayload(norm));
             const res = JSON.parse(raw);
-            return Promise.resolve({
-              type: res.type || "public",
-              extractable: !!extractable,
-              algorithm: norm,
-              usages: Array.from(usages || []),
-              _jwk: res.jwk,
-            });
+            return Promise.resolve(makeKey(res.type || "public", extractable, norm, usages, { jwk: res.jwk }));
           }
           let raw;
           if (fmt === "raw") raw = new Uint8Array(bufToBytes(keyData));
@@ -473,8 +490,40 @@
             const b64 = String(keyData.k).replace(/-/g, "+").replace(/_/g, "/");
             raw = b64ToBytes(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
           } else raw = new Uint8Array(bufToBytes(keyData));
-          return Promise.resolve({ type: "secret", extractable: !!extractable, algorithm: norm, usages: Array.from(usages || []), _raw: raw });
+          return Promise.resolve(makeKey("secret", extractable, norm, usages, { raw }));
         } catch (e) { return Promise.reject(e); }
+      },
+      deriveBits(alg, baseKey, length) {
+        try {
+          const name = algName(alg).toUpperCase();
+          if (!baseKey || !(baseKey instanceof CryptoKey)) return Promise.reject(new TypeError("Failed to execute 'deriveBits' on 'SubtleCrypto': parameter 2 is not of type 'CryptoKey'."));
+          const len = length == null ? 0 : Number(length);
+          if (name === "ECDH") {
+            const pub = alg && alg.public;
+            if (!pub || !pub._jwk || !baseKey._jwk || baseKey.type !== "private") {
+              return Promise.reject(new DOMException("ECDH needs a private key and a public key", "InvalidAccessError"));
+            }
+            const b64 = cryptoHost("deriveBits", JSON.stringify({ name: "ECDH" }), JSON.stringify(baseKey._jwk), JSON.stringify(pub._jwk), len);
+            return Promise.resolve(b64ToBytes(b64).buffer);
+          }
+          if (name === "HKDF" || name === "PBKDF2") {
+            const p = { name, hash: hashName(alg), salt: bytesToB64(bufToBytes(alg.salt || new Uint8Array(0))) };
+            if (name === "HKDF") p.info = bytesToB64(bufToBytes(alg.info || new Uint8Array(0)));
+            else p.iterations = Number(alg.iterations) || 0;
+            const b64 = cryptoHost("deriveBits", JSON.stringify(p), bytesToB64(baseKey._raw || new Uint8Array(0)), "", len);
+            return Promise.resolve(b64ToBytes(b64).buffer);
+          }
+          return Promise.reject(new DOMException("Algorithm: Unrecognized name", "NotSupportedError"));
+        } catch (e) { return Promise.reject(e); }
+      },
+      deriveKey(alg, baseKey, derivedKeyType, extractable, usages) {
+        const dt = normAlgObj(derivedKeyType);
+        const dn = algName(dt).toUpperCase();
+        let bits = Number(dt.length) || 0;
+        if (!bits && dn === "HMAC") bits = hmacBits(hashName(dt));
+        if (!bits) return Promise.reject(new DOMException("deriveKey: derived key length required", "OperationError"));
+        dt.length = bits;
+        return this.deriveBits(alg, baseKey, bits).then((buf) => makeKey("secret", extractable, dt, usages, { raw: new Uint8Array(buf) }));
       },
       exportKey(format, key) {
         try {
@@ -544,7 +593,25 @@
         } catch (e) { return Promise.reject(e); }
       },
     },
-  });
+  };
+  // Crypto and SubtleCrypto interfaces: methods live on the prototypes, as in
+  // browsers, so crypto and crypto.subtle brand-check as [object Crypto] and
+  // [object SubtleCrypto] and are instances of their interface objects.
+  const toProto = (obj, ctorName) => {
+    const C = function () { throw new TypeError("Illegal constructor"); };
+    Object.defineProperty(C, "name", { value: ctorName });
+    for (const k of Object.keys(obj)) {
+      Object.defineProperty(C.prototype, k, { value: obj[k], writable: true, enumerable: true, configurable: true });
+    }
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: ctorName, configurable: true });
+    define(g, ctorName, C);
+    return Object.create(C.prototype);
+  };
+  const subtleInst = toProto(cryptoObj.subtle, "SubtleCrypto");
+  delete cryptoObj.subtle;
+  const cryptoInst = toProto(cryptoObj, "Crypto");
+  Object.defineProperty(Object.getPrototypeOf(cryptoInst), "subtle", { get() { return subtleInst; }, enumerable: true, configurable: true });
+  define(g, "crypto", cryptoInst);
 
   // ---- navigator ----------------------------------------------------------
   const ua = host("userAgent") || "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 ChromiumGo/0.1";
@@ -1699,11 +1766,14 @@
       this._id = g.__idOf ? g.__idOf(canvas) : 0;
       this._ops = [];
       this._dirty = false;
+      this._m = [1, 0, 0, 1, 0, 0];
+      this._dash = [];
+      this._stack = [];
     }
-    get fillStyle() { return this._fill; }
-    set fillStyle(v) { this._fill = typeof v === "string" ? v : String(v); }
-    get strokeStyle() { return this._stroke; }
-    set strokeStyle(v) { this._stroke = typeof v === "string" ? v : String(v); }
+    get fillStyle() { return this._fillObj || this._fill; }
+    set fillStyle(v) { this._fillObj = paintObj(v); this._fill = paintColor(v); }
+    get strokeStyle() { return this._strokeObj || this._stroke; }
+    set strokeStyle(v) { this._strokeObj = paintObj(v); this._stroke = paintColor(v); }
     _flush() {
       if (!this._dirty || this._ops.length === 0) { this._dirty = false; return; }
       const payload = this._ops.join("|");
@@ -1736,14 +1806,138 @@
       if (n >= 28000) this._flush();
     }
     fillText() {} strokeText() {}
-    measureText(s) { return { width: String(s).length * 7 }; }
+    measureText(s) {
+      const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this.font)) || [0, 10])[1]) || 10;
+      return new TextMetrics(String(s).length * px * 0.55, px);
+    }
     beginPath() {} closePath() {} moveTo() {} lineTo() {} arc() {} rect() {} fill() {} stroke() {} clip() {}
-    save() {} restore() {} translate() {} scale() {} rotate() {} setTransform() {} resetTransform() {}
+    bezierCurveTo() {} quadraticCurveTo() {} arcTo() {} ellipse() {} roundRect() {}
+    save() { this._stack.push([this._m.slice(), this._dash.slice()]); }
+    restore() { const s = this._stack.pop(); if (s) { this._m = s[0]; this._dash = s[1]; } }
+    translate(x, y) { this.transform(1, 0, 0, 1, +x, +y); }
+    scale(x, y) { this.transform(+x, 0, 0, +y, 0, 0); }
+    rotate(a) { const c = Math.cos(a), s = Math.sin(a); this.transform(c, s, -s, c, 0, 0); }
+    transform(a, b, c, d, e, f) { this._m = matMul(this._m, [+a, +b, +c, +d, +e, +f]); }
+    setTransform(a, b, c, d, e, f) {
+      if (a && typeof a === "object") { const m = a; this._m = [m.a ?? 1, m.b ?? 0, m.c ?? 0, m.d ?? 1, m.e ?? 0, m.f ?? 0]; return; }
+      if (a === undefined) { this._m = [1, 0, 0, 1, 0, 0]; return; }
+      this._m = [+a, +b, +c, +d, +e, +f];
+    }
+    resetTransform() { this._m = [1, 0, 0, 1, 0, 0]; }
+    getTransform() { return new DOMMatrix(this._m); }
+    setLineDash(segs) {
+      const a = Array.from(segs || [], Number);
+      if (a.some((v) => !isFinite(v) || v < 0)) return;
+      this._dash = a.length % 2 ? a.concat(a) : a;
+    }
+    getLineDash() { return this._dash.slice(); }
+    createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(); }
+    createRadialGradient(x0, y0, r0, x1, y1, r1) {
+      if (r0 < 0 || r1 < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
+      return new CanvasGradient();
+    }
+    createConicGradient(angle, x, y) { return new CanvasGradient(); }
+    createPattern(image, repetition) { return new CanvasPattern(); }
+    isPointInPath() { return false; }
+    isPointInStroke() { return false; }
+    drawFocusIfNeeded() {}
+    getContextAttributes() { return { alpha: true, colorSpace: "srgb", desynchronized: false, willReadFrequently: false }; }
+    isContextLost() { return false; }
+    reset() {
+      this._ops.length = 0;
+      this._m = [1, 0, 0, 1, 0, 0]; this._dash = []; this._stack = [];
+      this._fill = "#000000"; this._stroke = "#000000";
+      this.lineWidth = 1; this.font = "10px sans-serif"; this.globalAlpha = 1;
+      this.clearRect(0, 0, this.canvas.width || 300, this.canvas.height || 150);
+    }
     drawImage() {}
     createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
     getImageData(x, y, w, h) { this._flush(); return this.createImageData(w || 1, h || 1); }
     putImageData() {}
   }
+  // Drawing state Chrome exposes as prototype accessors; the values are kept
+  // but (apart from the colours and lineWidth) do not change the rendering yet.
+  const ctxDefaults = {
+    lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0,
+    shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0,
+    globalCompositeOperation: "source-over", imageSmoothingEnabled: true, imageSmoothingQuality: "low",
+    filter: "none", direction: "inherit", fontKerning: "auto", fontStretch: "normal",
+    fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
+  };
+  for (const [name, def] of Object.entries(ctxDefaults)) {
+    const slot = "_" + name;
+    Object.defineProperty(CanvasRenderingContext2D.prototype, name, {
+      get() { return slot in this ? this[slot] : def; },
+      set(v) { Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
+      enumerable: true, configurable: true,
+    });
+  }
+  Object.defineProperty(CanvasRenderingContext2D.prototype, Symbol.toStringTag, { value: "CanvasRenderingContext2D", configurable: true });
+  function matMul(m, n) {
+    return [
+      m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+      m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+      m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+    ];
+  }
+  // A gradient or pattern paints with its first stop colour until the
+  // renderer can draw them; the object itself is what fillStyle returns.
+  function paintObj(v) { return v instanceof CanvasGradient || v instanceof CanvasPattern ? v : null; }
+  function paintColor(v) {
+    if (v instanceof CanvasGradient) return v._stops.length ? v._stops[0][1] : "#000000";
+    if (v instanceof CanvasPattern) return "#000000";
+    return String(v);
+  }
+  class CanvasGradient {
+    constructor() { Object.defineProperty(this, "_stops", { value: [] }); }
+    addColorStop(offset, color) {
+      offset = +offset;
+      if (!(offset >= 0 && offset <= 1)) throw new DOMException("The provided value (" + offset + ") is outside the range (0.0, 1.0).", "IndexSizeError");
+      this._stops.push([offset, String(color)]);
+    }
+    toString() { return "[object CanvasGradient]"; }
+  }
+  Object.defineProperty(CanvasGradient.prototype, Symbol.toStringTag, { value: "CanvasGradient", configurable: true });
+  class CanvasPattern { setTransform() {} }
+  Object.defineProperty(CanvasPattern.prototype, Symbol.toStringTag, { value: "CanvasPattern", configurable: true });
+  class TextMetrics {
+    constructor(width, px) {
+      const asc = px * 0.75, desc = px * 0.25;
+      Object.defineProperty(this, "_v", { value: { width, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
+        actualBoundingBoxAscent: asc, actualBoundingBoxDescent: desc, fontBoundingBoxAscent: px * 0.9,
+        fontBoundingBoxDescent: px * 0.23, emHeightAscent: px * 0.8, emHeightDescent: px * 0.2,
+        hangingBaseline: px * 0.6, alphabeticBaseline: 0, ideographicBaseline: -desc } });
+    }
+  }
+  for (const k of ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent",
+    "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent", "emHeightAscent",
+    "emHeightDescent", "hangingBaseline", "alphabeticBaseline", "ideographicBaseline"]) {
+    Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
+  }
+  class DOMMatrix {
+    constructor(init) {
+      const m = Array.isArray(init) && init.length === 6 ? init.map(Number) : [1, 0, 0, 1, 0, 0];
+      [this.a, this.b, this.c, this.d, this.e, this.f] = m;
+    }
+    get is2D() { return true; }
+    get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; }
+    get m11() { return this.a; } get m12() { return this.b; } get m21() { return this.c; }
+    get m22() { return this.d; } get m41() { return this.e; } get m42() { return this.f; }
+    multiply(o) { return new DOMMatrix(matMul([this.a, this.b, this.c, this.d, this.e, this.f], [o.a, o.b, o.c, o.d, o.e, o.f])); }
+    translate(x = 0, y = 0) { return this.multiply(new DOMMatrix([1, 0, 0, 1, x, y])); }
+    scale(x = 1, y = x) { return this.multiply(new DOMMatrix([x, 0, 0, y, 0, 0])); }
+    inverse() {
+      const det = this.a * this.d - this.b * this.c;
+      if (!det) return new DOMMatrix([NaN, NaN, NaN, NaN, NaN, NaN]);
+      return new DOMMatrix([this.d / det, -this.b / det, -this.c / det, this.a / det,
+        (this.c * this.f - this.d * this.e) / det, (this.b * this.e - this.a * this.f) / det]);
+    }
+    toString() { return "matrix(" + [this.a, this.b, this.c, this.d, this.e, this.f].join(", ") + ")"; }
+  }
+  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrix); }
+  define(g, "CanvasGradient", CanvasGradient);
+  define(g, "CanvasPattern", CanvasPattern);
+  define(g, "TextMetrics", TextMetrics);
   define(g, "__flushCanvases", () => {
     if (__dirtyCanvases.size === 0) return;
     for (const c of Array.from(__dirtyCanvases)) c._flush();

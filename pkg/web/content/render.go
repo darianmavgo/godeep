@@ -70,6 +70,7 @@ type Options struct {
 	Media               MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	NoJS                bool                                                              // disable JavaScript execution
+	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
 	Settle              time.Duration                                                     // virtual clock settle duration after load
 	SkipExternalScripts bool                                                              // run inline scripts without fetching external src
 	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
@@ -148,6 +149,7 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	origin              string
+	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	ctx                 context.Context
 	cookies             map[string]string
 	localStorage        map[string]string
@@ -180,6 +182,7 @@ type Page struct {
 	spawn               spawnFunc
 	async               *asyncImages
 	scriptPrefetch      map[*dom.Node]*scriptFetch // during runDocumentScripts
+	pointer             pointerState               // native mouse position and hover target
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
@@ -239,6 +242,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		abs = res.URL
 	}
 	opt.Fetcher = f
+	if opt.ReferrerPolicy == "" && res.Header != nil {
+		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
+	}
 	page, loadErr := LoadHTMLWithOptions(ctx, abs, string(res.Body), opt)
 	if page != nil {
 		status := res.StatusCode
@@ -327,6 +333,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		bindWebRTC:          opt.BindWebRTC,
 		media:               opt.Media,
 		origin:              origin,
+		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),
 		ctx:                 ctx,
 		viewportW:           vw,
 		viewportH:           vh,

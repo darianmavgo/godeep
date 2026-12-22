@@ -49,12 +49,12 @@ type cdpError struct {
 type cdpClient struct {
 	conn *websocket.Conn
 
-	mu        sync.Mutex
-	nextID    int
-	pending   map[int]chan cdpMessage
-	events    chan cdpMessage
-	readErr   error
-	readDone  chan struct{}
+	mu       sync.Mutex
+	nextID   int
+	pending  map[int]chan cdpMessage
+	events   chan cdpMessage
+	readErr  error
+	readDone chan struct{}
 }
 
 func newCDPClient(ctx context.Context, wsURL string) (*cdpClient, error) {
@@ -162,6 +162,84 @@ func (c *cdpClient) close() {
 	_ = c.conn.Close(websocket.StatusNormalClosure, "")
 }
 
+// chromeSession is a running Chrome with a CDP connection to its page.
+type chromeSession struct {
+	cmd         *exec.Cmd
+	cdp         *cdpClient
+	userDataDir string
+	browserWS   string
+}
+
+// startChrome launches Chrome with an isolated temporary profile and remote
+// debugging, and connects to its first page target. headful shows a window
+// instead of --headless=new.
+func startChrome(ctx context.Context, chromePath string, width, height int, headful bool, extraArgs ...string) (*chromeSession, error) {
+	userDataDir, err := os.MkdirTemp("", "webref-cdp-*")
+	if err != nil {
+		return nil, fmt.Errorf("webref: create temp chrome profile: %w", err)
+	}
+	args := []string{
+		"--remote-debugging-port=0",
+		"--remote-debugging-address=127.0.0.1",
+		"--user-data-dir=" + userDataDir,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-dev-shm-usage",
+		fmt.Sprintf("--window-size=%d,%d", width, height),
+	}
+	if !headful {
+		args = append(args, "--headless=new", "--disable-gpu", "--hide-scrollbars")
+	}
+	args = append(args, extraArgs...)
+	args = append(args, "about:blank")
+
+	cmd := exec.CommandContext(ctx, chromePath, args...)
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		os.RemoveAll(userDataDir)
+		return nil, fmt.Errorf("webref: chrome stderr pipe: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		os.RemoveAll(userDataDir)
+		return nil, fmt.Errorf("webref: start chrome: %w", err)
+	}
+	s := &chromeSession{cmd: cmd, userDataDir: userDataDir}
+	wsBrowserURL, err := waitForDevToolsURL(ctx, stderr)
+	if err != nil {
+		s.close()
+		return nil, err
+	}
+	s.browserWS = wsBrowserURL
+	pageWSURL, err := discoverPageTarget(ctx, wsBrowserURL)
+	if err != nil {
+		s.close()
+		return nil, err
+	}
+	s.cdp, err = newCDPClient(ctx, pageWSURL)
+	if err != nil {
+		s.close()
+		return nil, fmt.Errorf("webref: dial cdp: %w", err)
+	}
+	return s, nil
+}
+
+func (s *chromeSession) close() {
+	if s.cdp != nil {
+		s.cdp.close()
+	}
+	if s.cmd != nil && s.cmd.Process != nil {
+		_ = s.cmd.Process.Kill()
+		_ = s.cmd.Wait()
+	}
+	// Chrome's child processes may hold the profile for a moment.
+	for i := 0; i < 10; i++ {
+		if os.RemoveAll(s.userDataDir) == nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 // CaptureChrome launches a real local Headless Chrome instance with an isolated
 // profile, navigates to targetURL, and captures its DOM box tree, network hops,
 // and viewport PNG screenshot over Chrome DevTools Protocol (CDP).
@@ -186,55 +264,12 @@ func CaptureChrome(ctx context.Context, chromePath, targetURL string, width, hei
 		settle = 800 * time.Millisecond
 	}
 
-	userDataDir, err := os.MkdirTemp("", "webref-cdp-*")
-	if err != nil {
-		return nil, fmt.Errorf("webref: create temp chrome profile: %w", err)
-	}
-	defer os.RemoveAll(userDataDir)
-
-	args := []string{
-		"--headless=new",
-		"--remote-debugging-port=0",
-		"--remote-debugging-address=127.0.0.1",
-		"--user-data-dir=" + userDataDir,
-		"--no-first-run",
-		"--no-default-browser-check",
-		"--disable-gpu",
-		"--disable-dev-shm-usage",
-		"--hide-scrollbars",
-		fmt.Sprintf("--window-size=%d,%d", width, height),
-		"about:blank",
-	}
-
-	cmd := exec.CommandContext(ctx, chromePath, args...)
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, fmt.Errorf("webref: chrome stderr pipe: %w", err)
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("webref: start chrome: %w", err)
-	}
-	defer func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		_ = cmd.Wait()
-	}()
-
-	wsBrowserURL, err := waitForDevToolsURL(ctx, stderr)
+	sess, err := startChrome(ctx, chromePath, width, height, false)
 	if err != nil {
 		return nil, err
 	}
-	pageWSURL, err := discoverPageTarget(ctx, wsBrowserURL)
-	if err != nil {
-		return nil, err
-	}
-
-	cdp, err := newCDPClient(ctx, pageWSURL)
-	if err != nil {
-		return nil, fmt.Errorf("webref: dial cdp: %w", err)
-	}
-	defer cdp.close()
+	defer sess.close()
+	cdp := sess.cdp
 
 	for _, enable := range []string{"Page.enable", "Network.enable", "Runtime.enable"} {
 		if _, err := cdp.call(ctx, enable, nil); err != nil {

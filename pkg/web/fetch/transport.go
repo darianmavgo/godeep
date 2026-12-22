@@ -1,7 +1,10 @@
 package fetch
 
 import (
+	"bufio"
+	"compress/flate"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"errors"
 	"io"
@@ -17,10 +20,10 @@ import (
 )
 
 const (
-	transportBufSize     = 64 << 10 // 64 KiB read/write buffers (vs Go's 4 KiB default)
-	dnsCacheTTL          = 5 * time.Minute
-	preconnectCooldown   = 60 * time.Second
-	defaultAcceptEnc     = "gzip, br, zstd"
+	transportBufSize   = 64 << 10 // 64 KiB read/write buffers (vs Go's 4 KiB default)
+	dnsCacheTTL        = 5 * time.Minute
+	preconnectCooldown = 60 * time.Second
+	defaultAcceptEnc   = "gzip, deflate, br, zstd" // Chromium's exact value
 )
 
 type dnsEntry struct {
@@ -128,6 +131,20 @@ func decompressResponse(resp *http.Response) error {
 			return err
 		}
 		resp.Body = &readCloserWrap{Reader: gr, closers: []io.Closer{gr, orig}}
+	case "deflate":
+		// HTTP "deflate" is zlib (RFC 1950); some servers send raw RFC 1951.
+		br := bufio.NewReader(orig)
+		var dr io.ReadCloser
+		if hdr, _ := br.Peek(2); isZlibHeader(hdr) {
+			zr, err := zlib.NewReader(br)
+			if err != nil {
+				return err
+			}
+			dr = zr
+		} else {
+			dr = flate.NewReader(br)
+		}
+		resp.Body = &readCloserWrap{Reader: dr, closers: []io.Closer{dr, orig}}
 	case "br":
 		resp.Body = &readCloserWrap{Reader: brotli.NewReader(orig), closers: []io.Closer{orig}}
 	case "zstd":
@@ -223,4 +240,10 @@ func (f *Fetcher) Preconnect(ctx context.Context, rawURLs []string, spawn func(f
 			go run(t)
 		}
 	}
+}
+
+// isZlibHeader reports whether hdr starts an RFC 1950 zlib stream (CM 8 and
+// a valid FCHECK), as opposed to a raw RFC 1951 deflate stream.
+func isZlibHeader(hdr []byte) bool {
+	return len(hdr) == 2 && hdr[0]&0x0f == 8 && hdr[0]>>4 <= 7 && (uint16(hdr[0])<<8|uint16(hdr[1]))%31 == 0
 }

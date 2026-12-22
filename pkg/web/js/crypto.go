@@ -7,7 +7,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hkdf"
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1"
@@ -56,6 +58,10 @@ type cryptoAlgParams struct {
 	NamedCurve string `json:"namedCurve,omitempty"`
 	SaltLength *int   `json:"saltLength,omitempty"`
 	ModulusLen int    `json:"modulusLength,omitempty"`
+	// HKDF and PBKDF2 (deriveBits): base64 salt and info, iteration count.
+	Salt       string `json:"salt,omitempty"`
+	Info       string `json:"info,omitempty"`
+	Iterations int    `json:"iterations,omitempty"`
 }
 
 func (r *Runtime) cryptoCall(a []any) (any, error) {
@@ -176,6 +182,12 @@ func (r *Runtime) cryptoCall(a []any) (any, error) {
 			return nil, errors.New("__crypto generateKey: alg required")
 		}
 		return cryptoGenerateKey(toStr(a[1]))
+
+	case "deriveBits":
+		if len(a) < 5 {
+			return nil, errors.New("__crypto deriveBits: alg, key, peer and length required")
+		}
+		return cryptoDeriveBits(toStr(a[1]), toStr(a[2]), toStr(a[3]), toInt(a[4]))
 
 	case "sign":
 		if len(a) < 4 {
@@ -489,7 +501,7 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 				outJWK = rsaPublicToJWK(pub)
 			}
 		case "EC":
-			if algUpper != "ECDSA" {
+			if algUpper != "ECDSA" && algUpper != "ECDH" {
 				return "", fmt.Errorf("importKey: EC JWK incompatible with algorithm %q", alg.Name)
 			}
 			if alg.NamedCurve != "" && !strings.EqualFold(alg.NamedCurve, j.Crv) {
@@ -603,14 +615,14 @@ func cryptoImportKey(format, keyDataStr, algJSON string) (string, error) {
 			}
 			keyType = "public"
 			outJWK = jwkData{Kty: "OKP", Crv: "Ed25519", X: encodeB64URL(raw)}
-		case "ECDSA":
+		case "ECDSA", "ECDH":
 			curve, _, _, err := curveByName(alg.NamedCurve)
 			if err != nil {
 				return "", err
 			}
 			pub, err := ecdsa.ParseUncompressedPublicKey(curve, raw)
 			if err != nil {
-				return "", fmt.Errorf("importKey raw ECDSA: %w", err)
+				return "", fmt.Errorf("importKey raw %s: %w", algUpper, err)
 			}
 			keyType = "public"
 			outJWK, err = ecPublicToJWK(pub)
@@ -718,7 +730,9 @@ func cryptoGenerateKey(algJSON string) (string, error) {
 	}
 	var pubJWK, privJWK jwkData
 	switch strings.ToUpper(strings.TrimSpace(alg.Name)) {
-	case "ECDSA":
+	case "ECDSA", "ECDH":
+		// An ECDH key pair is the same P-curve key as ECDSA; only its
+		// usages (deriveKey/deriveBits) differ, and those live in JS.
 		curve, _, _, err := curveByName(alg.NamedCurve)
 		if err != nil {
 			return "", err
@@ -958,4 +972,96 @@ func newHash(alg string) (hash.Hash, error) {
 		return nil, err
 	}
 	return fn(), nil
+}
+
+// cryptoDeriveBits implements SubtleCrypto.deriveBits for ECDH (keyStr is
+// the private JWK, peerStr the peer's public JWK), HKDF and PBKDF2 (keyStr
+// is the base64 secret). bits 0 means the whole ECDH shared secret; other
+// lengths must be a multiple of 8 and no longer than the output can be.
+func cryptoDeriveBits(algJSON, keyStr, peerStr string, bits int) (string, error) {
+	var alg cryptoAlgParams
+	if err := json.Unmarshal([]byte(algJSON), &alg); err != nil {
+		return "", fmt.Errorf("deriveBits alg: %w", err)
+	}
+	if bits < 0 || bits%8 != 0 {
+		return "", fmt.Errorf("deriveBits: length %d is not a multiple of 8", bits)
+	}
+	var out []byte
+	switch strings.ToUpper(strings.TrimSpace(alg.Name)) {
+	case "ECDH":
+		var priv, peer jwkData
+		if err := json.Unmarshal([]byte(keyStr), &priv); err != nil {
+			return "", fmt.Errorf("deriveBits ECDH key: %w", err)
+		}
+		if err := json.Unmarshal([]byte(peerStr), &peer); err != nil {
+			return "", fmt.Errorf("deriveBits ECDH public: %w", err)
+		}
+		if !strings.EqualFold(priv.Crv, peer.Crv) {
+			return "", fmt.Errorf("deriveBits ECDH: curve %q does not match %q", priv.Crv, peer.Crv)
+		}
+		sk, _, err := parseECPrivateJWK(&priv)
+		if err != nil {
+			return "", err
+		}
+		pk, _, err := parseECPublicJWK(&peer)
+		if err != nil {
+			return "", err
+		}
+		esk, err := sk.ECDH()
+		if err != nil {
+			return "", err
+		}
+		epk, err := pk.ECDH()
+		if err != nil {
+			return "", err
+		}
+		secret, err := esk.ECDH(epk)
+		if err != nil {
+			return "", err
+		}
+		if bits == 0 {
+			bits = len(secret) * 8
+		}
+		if bits > len(secret)*8 {
+			return "", fmt.Errorf("deriveBits ECDH: length %d exceeds %d", bits, len(secret)*8)
+		}
+		out = secret[:bits/8]
+	case "HKDF", "PBKDF2":
+		if bits == 0 {
+			return "", errors.New("deriveBits: length required")
+		}
+		secret, err := base64.StdEncoding.DecodeString(keyStr)
+		if err != nil {
+			return "", fmt.Errorf("deriveBits key: %w", err)
+		}
+		salt, err := base64.StdEncoding.DecodeString(alg.Salt)
+		if err != nil {
+			return "", fmt.Errorf("deriveBits salt: %w", err)
+		}
+		hf, err := hashFunc(alg.Hash)
+		if err != nil {
+			return "", err
+		}
+		if strings.EqualFold(alg.Name, "HKDF") {
+			info, err := base64.StdEncoding.DecodeString(alg.Info)
+			if err != nil {
+				return "", fmt.Errorf("deriveBits info: %w", err)
+			}
+			out, err = hkdf.Key(hf, secret, salt, string(info), bits/8)
+			if err != nil {
+				return "", err
+			}
+		} else {
+			if alg.Iterations <= 0 {
+				return "", errors.New("deriveBits PBKDF2: iterations must be positive")
+			}
+			out, err = pbkdf2.Key(hf, string(secret), salt, alg.Iterations, bits/8)
+			if err != nil {
+				return "", err
+			}
+		}
+	default:
+		return "", fmt.Errorf("deriveBits: unsupported algorithm %q", alg.Name)
+	}
+	return base64.StdEncoding.EncodeToString(out), nil
 }

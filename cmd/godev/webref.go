@@ -17,7 +17,7 @@ import (
 )
 
 func init() {
-	addArgs("webref", "differential web oracle vs real Chrome: webref diff|boxdiff|pixdiff|netdiff URL [--width 1280] [--height 720] [--threshold 2] [--settle 800ms] [--out DIR] [--json]", webrefCmd)
+	addArgs("webref", "differential web oracle vs real Chrome: webref diff|boxdiff|pixdiff|netdiff URL [--width 1280] [--height 720] [--threshold 2] [--settle 800ms] [--out DIR] [--json]; webref authcheck [google|github|all] [--email test@gmail.com] [--user testuser] [--out bin/webref/authcheck] [--wait 15s] [--headful] [--no-chrome] [--via-go] [--ua chrome|chromium|STRING] [--json]", webrefCmd)
 }
 
 type webrefFlags struct {
@@ -46,7 +46,7 @@ func parseWebrefArgs(args []string) (webrefFlags, error) {
 	switch f.sub {
 	case "diff", "boxdiff", "pixdiff", "netdiff":
 	default:
-		return f, fmt.Errorf("webref: unknown subcommand %q (want diff, boxdiff, pixdiff, netdiff)", f.sub)
+		return f, fmt.Errorf("webref: unknown subcommand %q (want diff, boxdiff, pixdiff, netdiff, authcheck)", f.sub)
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -110,6 +110,9 @@ func parseWebrefArgs(args []string) (webrefFlags, error) {
 }
 
 func webrefCmd(r *Run, args []string) error {
+	if len(args) > 0 && args[0] == "authcheck" {
+		return webrefAuthCheckCmd(r, args[1:])
+	}
 	f, err := parseWebrefArgs(args)
 	if err != nil {
 		return err
@@ -222,4 +225,115 @@ func writePNGFile(path string, img image.Image) error {
 	}
 	defer f.Close()
 	return png.Encode(f, img)
+}
+
+// authCheckFlags are webref authcheck's arguments.
+type authCheckFlags struct {
+	sites    []string
+	email    string
+	user     string
+	outDir   string
+	wait     time.Duration
+	headful  bool
+	noChrome bool
+	asJSON   bool
+	viaGo    bool
+	ua       string
+}
+
+func parseAuthCheckArgs(args []string) (authCheckFlags, error) {
+	f := authCheckFlags{email: "test@gmail.com", user: "testuser", outDir: "bin/webref/authcheck", wait: 15 * time.Second}
+	var siteArgs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "--") {
+			siteArgs = append(siteArgs, a)
+			continue
+		}
+		name, val, hasVal := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+		switch name {
+		case "headful", "no-chrome", "json", "via-go":
+			on := !hasVal || (val != "false" && val != "0")
+			switch name {
+			case "headful":
+				f.headful = on
+			case "no-chrome":
+				f.noChrome = on
+			case "json":
+				f.asJSON = on
+			case "via-go":
+				f.viaGo = on
+			}
+			continue
+		case "password", "pass", "passwd", "secret":
+			return f, fmt.Errorf("webref authcheck: --%s is not accepted: authcheck stops at the password prompt and never types a password", name)
+		}
+		if !hasVal {
+			if i+1 >= len(args) {
+				return f, fmt.Errorf("webref authcheck: %s needs a value", a)
+			}
+			i++
+			val = args[i]
+		}
+		switch name {
+		case "email":
+			f.email = val
+		case "user":
+			f.user = val
+		case "ua":
+			f.ua = val
+		case "out":
+			f.outDir = val
+		case "wait":
+			d, err := time.ParseDuration(val)
+			if err != nil || d <= 0 {
+				return f, fmt.Errorf("webref authcheck: invalid --wait %q", val)
+			}
+			f.wait = d
+		default:
+			return f, fmt.Errorf("webref authcheck: unknown flag --%s", name)
+		}
+	}
+	sites, err := webref.ParseAuthSites(siteArgs)
+	if err != nil {
+		return f, err
+	}
+	f.sites = sites
+	if err := webref.ValidateTestIdentifier("email", f.email); err != nil {
+		return f, err
+	}
+	if err := webref.ValidateTestIdentifier("user", f.user); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+func webrefAuthCheckCmd(r *Run, args []string) error {
+	f, err := parseAuthCheckArgs(args)
+	if err != nil {
+		return err
+	}
+	rep, err := webref.RunAuthCheck(r.ctx, webref.AuthCheckOptions{
+		Sites:    f.sites,
+		Email:    f.email,
+		User:     f.user,
+		OutDir:   r.Path(f.outDir),
+		NoChrome: f.noChrome,
+		Headful:  f.headful,
+		ViaGo:    f.viaGo,
+		GoFarUA:  f.ua,
+		Wait:     f.wait,
+		Log:      os.Stderr,
+	})
+	if rep != nil {
+		if f.asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(rep)
+		} else {
+			webref.PrintAuthCheck(os.Stdout, rep)
+			fmt.Printf("\nlogs, screenshots and report.json: %s\n", rep.OutDir)
+		}
+	}
+	return err
 }

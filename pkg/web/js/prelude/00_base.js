@@ -262,6 +262,7 @@
       else if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, val] of x) out.set(clone(k), clone(val)); return out; }
       else if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const val of x) out.add(clone(val)); return out; }
       else if (Array.isArray(x)) { out = []; seen.set(x, out); x.forEach((val, i) => { out[i] = clone(val); }); return out; }
+      else if (typeof g.CryptoKey === "function" && x instanceof g.CryptoKey) out = x; // immutable: share it
       else if (x instanceof DOMException) { out = new DOMException(x.message, x.name); if (x.stack) out.stack = x.stack; }
       else if (x instanceof Error) { out = new x.constructor(x.message); out.name = x.name; if (x.stack) out.stack = x.stack; }
       else { out = {}; seen.set(x, out); for (const k of Object.keys(x)) out[k] = clone(x[k]); return out; }

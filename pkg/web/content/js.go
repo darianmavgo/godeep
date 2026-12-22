@@ -94,7 +94,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	defer p.devtoolsMu.Unlock()
 	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" && p.Base != nil {
 		if u, err := url.Parse(e.URL); err == nil {
-			e.Referer = fetch.ReferrerHeader(p.Base.String(), p.Base.ResolveReference(u))
+			e.Referer = p.referrerFor(p.Base.ResolveReference(u))
 		}
 	}
 	p.nextNetworkID++
@@ -918,8 +918,10 @@ func (p *Page) ensureBox() *layout.Box {
 	if w <= 0 {
 		w = DefaultViewport
 	}
+	// Same cache as LayoutBox: lay out with the focus LayoutBox last used,
+	// so the cached tree is valid for both (LayoutBox checks lastFocused).
 	if p.boxDirty || p.lastBox == nil || p.lastWidth != w {
-		p.lastBox = layout.Layout(p.Doc, p.Styles, p.Replaced, p.fonts, w)
+		p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 		p.lastWidth = w
 		p.boxDirty = false
 	}
@@ -927,27 +929,18 @@ func (p *Page) ensureBox() *layout.Box {
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
-	if b == nil || target == nil {
-		return nil
-	}
-	if b.Node == target {
-		return b
-	}
-	for _, c := range b.Children {
-		if f := findBoxForNode(c, target); f != nil {
-			return f
-		}
-	}
-	return nil
+	return layout.FindBox(b, target)
 }
 
-// Rect returns the border box of n relative to the viewport.
+// Rect returns the border box of n relative to the viewport: its own box,
+// including atomic inline boxes on line runs (buttons, inputs), or for an
+// inline element the union of its line fragments.
 func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
-	b := findBoxForNode(p.ensureBox(), n)
-	if b == nil {
+	x, y, w, h, ok = layout.NodeRect(p.ensureBox(), n)
+	if !ok {
 		return 0, 0, 0, 0, false
 	}
-	return b.X - p.scrollX, b.Y - p.scrollY, b.W, b.H, true
+	return x - p.scrollX, y - p.scrollY, w, h, true
 }
 
 // ComputedStyle returns a computed CSS property string for n.
@@ -1546,7 +1539,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
 			initiatorOrigin = p.Base.Scheme + "://" + p.Base.Host
 			if reqHeader.Get("Referer") == "" {
-				if ref := fetch.StrictOriginWhenCrossOrigin(p.Base, u); ref != "" {
+				if ref := p.referrerFor(u); ref != "" {
 					reqHeader.Set("Referer", ref)
 				}
 			}
@@ -2031,8 +2024,8 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	rt.Begin()
 	go func() {
 		referrer := ""
-		if p.Base != nil {
-			referrer = p.Base.String()
+		if du := p.documentURL(); du != nil {
+			referrer = du.String()
 		}
 		res, err := p.fetcher.GetFrom(ctx, targetURL, referrer)
 		dur := time.Since(start)
@@ -2532,4 +2525,37 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 			}
 		}
 	}()
+}
+
+// documentURL is the URL of the document itself, which is what browsers send
+// as the referrer: not its <base href>, which only resolves relative URLs.
+func (p *Page) documentURL() *url.URL {
+	if u, err := url.Parse(p.URL); err == nil && u.Scheme != "" {
+		return u
+	}
+	return p.Base
+}
+
+// referrerPolicy is the document's effective Referrer Policy: the last valid
+// <meta name="referrer"> in the document (scripts may add one), else the
+// response's Referrer-Policy header, else "" (Chromium's default).
+func (p *Page) referrerPolicy() string {
+	policy := p.respRefPolicy
+	if p.Doc == nil {
+		return policy
+	}
+	p.Doc.Walk(func(n *dom.Node) {
+		if n.Type == dom.TypeElement && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("name")), "referrer") {
+			if v := fetch.ParseReferrerPolicy(n.Get("content")); v != "" {
+				policy = v
+			}
+		}
+	})
+	return policy
+}
+
+// referrerFor is the Referer header a request from this document to target
+// carries ("" for none).
+func (p *Page) referrerFor(target *url.URL) string {
+	return fetch.ReferrerForPolicy(p.referrerPolicy(), p.documentURL(), target)
 }

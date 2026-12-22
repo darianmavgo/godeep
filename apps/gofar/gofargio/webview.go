@@ -89,6 +89,7 @@ type webState struct {
 	hoverText    bool
 	hasHoverRect bool
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
+	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
 	clickAt      time.Time
 	clickPos     [2]float64 // CSS doc coords: x, y
 	hasClickRect bool
@@ -1529,6 +1530,14 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
+	// Pages see the mouse as in Chrome: trusted pointer/mouse move, over and
+	// out events, coalesced to one per frame.
+	if now := time.Now(); now.Sub(ws.moveAt) >= 16*time.Millisecond {
+		ws.moveAt = now
+		if ws.page.MouseMove(docX, docY) {
+			ws.dirtyLayout, ws.dirtyPaint = true, true
+		}
+	}
 	href, cursor := ws.page.HoverInfo(docX, docY)
 	if href != "" {
 		w.hover = normalizeWebNav(ws.page, href)
@@ -1873,10 +1882,10 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		}
 		val, err := ws.page.Runtime.EvalValue(fmt.Sprintf(`(function(){
 			var f = __wrap(%d);
-			if (!f) return "1";
+			if (!f) return 1;
 			var s = %d ? __wrap(%d) : null;
 			var ev = new SubmitEvent("submit", {bubbles: true, cancelable: true, submitter: s});
-			return f.dispatchEvent(ev) ? "1" : "0";
+			return f.dispatchEvent(ev) ? 1 : 0;
 		})()`, fid, sid, sid), "ui-submit")
 		if ws.page.ConsumeDOMChanged() {
 			ws.dirtyLayout, ws.dirtyPaint = true, true
@@ -1893,6 +1902,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 			w.navigate(resolved, true)
 			return resolved
 		}
+		// EvalValue formats like the console: numbers bare, strings quoted.
 		if err == nil && val == "0" {
 			return ""
 		}
@@ -2098,27 +2108,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 }
 
 func findBoxForNode(root *weblayout.Box, target *dom.Node) *weblayout.Box {
-	if root == nil || target == nil {
-		return nil
-	}
-	if root.Node == target {
-		return root
-	}
-	for _, ln := range root.Lines {
-		for _, r := range ln.Runs {
-			if r.Box != nil {
-				if b := findBoxForNode(r.Box, target); b != nil {
-					return b
-				}
-			}
-		}
-	}
-	for _, c := range root.Children {
-		if b := findBoxForNode(c, target); b != nil {
-			return b
-		}
-	}
-	return nil
+	return weblayout.FindBox(root, target)
 }
 
 // normalizeWebNav preserves Banquet SQLite targets (e.g. "godeep.db" linked

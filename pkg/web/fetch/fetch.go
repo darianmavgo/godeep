@@ -54,6 +54,9 @@ type reqMeta struct {
 	mode              string
 	dest              string
 	hasExplicitAccept bool
+	// navigation is a document load the user started: a typed URL or link
+	// (Get with no referrer) or a form submission (Mode "navigate").
+	navigation bool
 }
 
 // Response is a fetched resource.
@@ -94,6 +97,11 @@ type Fetcher struct {
 	// DisableCache turns off the in-memory subresource cache and the
 	// de-duplication of concurrent identical subresource GETs.
 	DisableCache bool
+	// Observe, when set, is called for every HTTP hop (redirects included)
+	// with the request exactly as sent on the wire (all headers, cookies
+	// included) and its response or error. It must not modify req or resp or
+	// read resp.Body; req.GetBody returns a fresh copy of the request body.
+	Observe func(req *http.Request, resp *http.Response, err error)
 
 	cacheOnce   sync.Once
 	respCache   *lruCache
@@ -196,10 +204,22 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		// Fix Sec-Fetch-* and Accept headers so JS fetch()/subresource calls
-		// do not carry top-level navigation headers stamped by ImpersonateChrome().
+		// Fix Sec-Fetch-* and Accept headers: JS fetch()/subresource calls get
+		// CORS-mode headers, user navigations get Chromium's navigation set.
 		mode := strings.ToLower(strings.TrimSpace(meta.mode))
-		if mode != "" && mode != "navigate" {
+		if meta.navigation {
+			site := ""
+			if initU != nil {
+				site = fetchSiteValue(initU, r2.URL)
+			}
+			applyNavigationHeaders(r2.Header, meta.dest, site, true)
+			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
+				r2.Header.Del("Origin")
+				if r2.Body == nil {
+					r2.Header.Del("Content-Type")
+				}
+			}
+		} else if mode != "" && mode != "navigate" {
 			r2.Header.Del("Sec-Fetch-User")
 			r2.Header.Del("Upgrade-Insecure-Requests")
 			r2.Header.Set("Sec-Fetch-Mode", mode)
@@ -260,9 +280,15 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
+		// Client hints follow the User-Agent actually sent on this hop.
+		applyClientHints(r2.Header, strings.EqualFold(r2.URL.Scheme, "https"))
+
 		resp, err := rt.RoundTrip(r2)
 		if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
 			resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+		}
+		if f.Observe != nil {
+			f.Observe(r2, resp, err)
 		}
 		if err == nil && resp != nil {
 			if autoDecompress {
@@ -403,6 +429,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		mode:              mode,
 		dest:              strings.ToLower(strings.TrimSpace(r.Dest)),
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
+		navigation:        isUserNavigation(r, mode),
 	}
 	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
 	var bodyReader io.Reader
@@ -459,6 +486,18 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
 	}
 	return res, nil
+}
+
+// isUserNavigation reports whether r is a top-level document load: a Get
+// with no referrer or initiator (typed URL, bookmark, link the UI resolved)
+// or an explicit Mode "navigate" for the main document (form submission).
+// Iframe loads and subresources fetched with GetFrom are not.
+func isUserNavigation(r Request, mode string) bool {
+	dest := strings.ToLower(strings.TrimSpace(r.Dest))
+	if mode == "navigate" {
+		return dest == "" || dest == "document"
+	}
+	return mode == "" && dest == "" && r.Referrer == "" && strings.TrimSpace(r.InitiatorOrigin) == ""
 }
 
 // SameOrigin reports whether a and b have the same scheme, host, and effective port.

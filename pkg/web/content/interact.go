@@ -100,6 +100,9 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		finalURL = res.URL
 	}
 	opt.Fetcher = f
+	if opt.ReferrerPolicy == "" && res.Header != nil {
+		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
+	}
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, string(res.Body), opt)
 	if page != nil {
 		status := res.StatusCode
@@ -249,7 +252,7 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 	res.Handled = true
 
 	// Dispatch real DOM mouse events when a JS runtime is active.
-	prevented := p.dispatchMouseClick(target, docX, docY)
+	prevented, downPrevented := p.dispatchMouseClick(target, docX, docY)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
@@ -272,6 +275,10 @@ func (p *Page) Click(docX, docY float64, currentFocus *dom.Node) ClickResult {
 			}
 		}
 		if isEditableNode(cur) {
+			if downPrevented && cur != currentFocus {
+				// A canceled mousedown keeps focus where it was.
+				return res
+			}
 			if cur != currentFocus {
 				p.dispatchFocus(currentFocus, cur)
 				res.Focus = cur
@@ -429,20 +436,31 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		return res
 	}
 
+	if keyMakesPress(ev) && p.dispatchKeyEvent(focused, "keypress", ev.Key, ev.Text) {
+		// A canceled keypress suppresses the character (and Enter's action).
+		p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
+		p.consumePending(&res)
+		return res
+	}
+
 	if isEditableNode(focused) {
 		val := nodeValue(focused)
-		mutated := false
+		inputType, data := "", (*string)(nil)
+		newVal := val
 		switch ev.Key {
 		case "Backspace", "Delete":
 			if len(val) > 0 {
 				_, size := utf8.DecodeLastRuneInString(val)
-				val = val[:len(val)-size]
-				mutated = true
+				newVal = val[:len(val)-size]
+				inputType = "deleteContentBackward"
+				if ev.Key == "Delete" {
+					inputType = "deleteContentForward"
+				}
 			}
 		case "Enter":
 			if focused.Tag == "textarea" {
-				val += "\n"
-				mutated = true
+				newVal = val + "\n"
+				inputType = "insertLineBreak"
 			} else if form := associatedForm(p.Doc, focused); form != nil {
 				p.activateFormSubmit(form, focused, &res)
 				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
@@ -450,14 +468,16 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			}
 		default:
 			if ev.Text != "" {
-				val += ev.Text
-				mutated = true
+				t := ev.Text
+				newVal = val + t
+				inputType, data = "insertText", &t
 			}
 		}
-		if mutated {
-			setNodeValue(focused, val)
+		// beforeinput can cancel the edit; input reports it.
+		if inputType != "" && !p.dispatchInputEvent(focused, "beforeinput", inputType, data) {
+			setNodeValue(focused, newVal)
 			p.Changed()
-			p.dispatchSimpleEvent(focused, "input", true)
+			p.dispatchInputEvent(focused, "input", inputType, data)
 			res.Changed = true
 		}
 	}
@@ -615,25 +635,114 @@ func (p *Page) consumePending(res *ClickResult) bool {
 	return false
 }
 
-func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented bool) {
-	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+// pointerState is where the native mouse is: its last document position
+// and the element it hovers, for movementX/Y and over/out/enter/leave.
+type pointerState struct {
+	x, y  float64
+	hover *dom.Node
+	known bool
+}
+
+// mouseInitJSON is the MouseEvent/PointerEvent init dictionary for a native
+// pointer event at document point (docX, docY) over target, as Chrome fills
+// it: client and x/y in viewport coordinates, page in document coordinates,
+// offset relative to the target's border box, screen = client (the window
+// is at the screen origin).
+func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, detail int, pressure float64) string {
+	cx, cy := docX-p.scrollX, docY-p.scrollY
+	ox, oy := cx, cy
+	if target != nil {
+		if x, y, _, _, ok := p.Rect(target); ok {
+			ox, oy = cx-x, cy-y
+		}
+	}
+	mx, my := 0.0, 0.0
+	if p.pointer.known {
+		mx, my = docX-p.pointer.x, docY-p.pointer.y
+	}
+	m := map[string]any{
+		"bubbles": true, "cancelable": true, "composed": true,
+		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
+		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
+		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
+		"detail": detail, "which": 1,
+		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// MouseMove moves the native mouse to document point (docX, docY): hover
+// transitions (pointerover/enter, mouseover/enter and their out/leave pairs)
+// when the element under it changes, then pointermove and mousemove, all
+// trusted. It reports whether the page's DOM changed.
+func (p *Page) MouseMove(docX, docY float64) bool {
+	if p == nil || p.Doc == nil || p.Runtime == nil || p.JSDOM == nil {
 		return false
 	}
-	id := p.JSDOM.ID(target)
+	if p.pointer.known && p.pointer.x == docX && p.pointer.y == docY {
+		return false
+	}
+	target := p.HitTest(docX, docY)
+	if target != nil && target.Type == dom.TypeText {
+		target = target.Parent
+	}
+	init := p.mouseInitJSON(target, docX, docY, 0, 0, 0)
+	var src strings.Builder
+	if target != p.pointer.hover {
+		fmt.Fprintf(&src, "__userHover(%s, %s, %s);", p.jsNodeRef(p.pointer.hover), p.jsNodeRef(target), init)
+	}
+	if target != nil {
+		ref := p.jsNodeRef(target)
+		fmt.Fprintf(&src, `__userInput(%s, "pointer", "pointermove", %s); __userInput(%s, "mouse", "mousemove", %s);`, ref, init, ref, init)
+	}
+	p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+	if src.Len() > 0 {
+		_, _ = p.Runtime.EvalAny("(function(){ " + src.String() + " })()")
+	}
+	return p.ConsumeDOMChanged()
+}
+
+// jsNodeRef is a JS expression for n's wrapper, or "null".
+func (p *Page) jsNodeRef(n *dom.Node) string {
+	if n == nil || p.JSDOM == nil {
+		return "null"
+	}
+	return fmt.Sprintf("__wrap(%d)", p.JSDOM.ID(n))
+}
+
+// dispatchMouseClick dispatches the trusted event sequence of a primary
+// click at (x, y) on target, as Chrome does: the pointer moves there first
+// (MouseMove), then pointerdown, mousedown, pointerup, mouseup and click
+// (a PointerEvent). downPrevented reports a canceled mousedown (which keeps
+// focus where it is), prevented a canceled click.
+func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented, downPrevented bool) {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+		return false, false
+	}
+	p.MouseMove(x, y)
+	down := p.mouseInitJSON(target, x, y, 1, 0, 0.5)
+	downM := p.mouseInitJSON(target, x, y, 1, 1, 0.5)
+	up := p.mouseInitJSON(target, x, y, 0, 0, 0)
+	upM := p.mouseInitJSON(target, x, y, 0, 1, 0)
 	src := fmt.Sprintf(`(function(){
-		const el = __wrap(%d);
-		if (!el) return false;
-		const init = { bubbles: true, cancelable: true, composed: true, clientX: %v, clientY: %v, button: 0, buttons: 1 };
-		el.dispatchEvent(new MouseEvent("mousedown", init));
-		el.dispatchEvent(new MouseEvent("mouseup", init));
-		const ev = new MouseEvent("click", init);
-		return !el.dispatchEvent(ev);
-	})()`, id, x, y)
+		const el = %s;
+		if (!el) return 0;
+		let r = 0;
+		if (__userInput(el, "pointer", "pointerdown", %s)) {
+			if (!__userInput(el, "mouse", "mousedown", %s)) r |= 2;
+		}
+		__userInput(el, "pointer", "pointerup", %s);
+		__userInput(el, "mouse", "mouseup", %s);
+		if (!__userInput(el, "pointer", "click", %s)) r |= 1;
+		return r;
+	})()`, p.jsNodeRef(target), down, downM, up, upM, upM)
 	v, err := p.Runtime.EvalAny(src)
 	if err != nil {
-		return false
+		return false, false
 	}
-	return v == true
+	n := toIntAny(v)
+	return n&1 != 0, n&2 != 0
 }
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
@@ -667,18 +776,47 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 		k = text
 	}
 	jb, _ := json.Marshal(k)
-	id := p.JSDOM.ID(target)
+	// keyCode, which and code come from the key name (KeyboardEvent in the
+	// events prelude).
 	src := fmt.Sprintf(`(function(){
-		const el = __wrap(%d);
-		if (!el) return false;
-		const ev = new KeyboardEvent(%q, { key: %s, bubbles: true, cancelable: true });
-		return !el.dispatchEvent(ev);
-	})()`, id, typ, string(jb))
+		return !__userInput(%s, "key", %q, { key: %s, bubbles: true, cancelable: true, composed: true });
+	})()`, p.jsNodeRef(target), typ, string(jb))
 	v, err := p.Runtime.EvalAny(src)
 	if err != nil {
 		return false
 	}
 	return v == true
+}
+
+// dispatchInputEvent dispatches a trusted InputEvent ("beforeinput", which
+// can be canceled, or "input") with inputType and data, and reports whether
+// it was canceled.
+func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data *string) (prevented bool) {
+	if p.Runtime == nil || p.JSDOM == nil || target == nil {
+		return false
+	}
+	dj := "null"
+	if data != nil {
+		b, _ := json.Marshal(*data)
+		dj = string(b)
+	}
+	src := fmt.Sprintf(`(function(){
+		return !__userInput(%s, "input", %q, { inputType: %q, data: %s, bubbles: true, cancelable: %v, composed: true });
+	})()`, p.jsNodeRef(target), typ, inputType, dj, typ == "beforeinput")
+	v, err := p.Runtime.EvalAny(src)
+	if err != nil {
+		return false
+	}
+	return v == true
+}
+
+// keyMakesPress reports whether a key makes a keypress event in Chrome:
+// printable characters and Enter do, editing and navigation keys do not.
+func keyMakesPress(ev KeyInputEvent) bool {
+	if ev.Key == "Enter" {
+		return true
+	}
+	return ev.Key == "" && ev.Text != ""
 }
 
 func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
