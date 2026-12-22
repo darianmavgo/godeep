@@ -74,7 +74,9 @@ func renderYouTubeBrowsePage(ctx context.Context, rawURL string, body []byte, f 
 	query := youtubeBrowseQuery(rawURL)
 
 	var videos []youtube.BrowseVideo
+	var ytData []byte
 	if data, ok := youtube.ExtractInitialData(body); ok {
+		ytData = data
 		if parsed, err := youtube.ParseBrowseVideos(data, 36); err == nil {
 			videos = parsed
 		}
@@ -96,26 +98,87 @@ func renderYouTubeBrowsePage(ctx context.Context, rawURL string, body []byte, f 
 		}
 	}
 
-	return youtube.RenderBrowseHTMLWithAuth(query, videos, hasYouTubeAuthCookie(f)), true
+	acct := youtubeAccountInfo(ctx, f, ytData)
+	return youtube.RenderBrowseHTMLWithAccount(query, videos, acct), true
 }
 
-func hasYouTubeAuthCookie(f *fetch.Fetcher) bool {
+func youtubeAccountInfo(ctx context.Context, f *fetch.Fetcher, ytData []byte) youtube.AccountInfo {
+	var acct youtube.AccountInfo
+	if len(ytData) > 0 {
+		acct = youtube.ParseAccountMenu(ytData)
+	}
+	sapisid, signedIn := youtubeAuthCookie(f)
+	if !signedIn {
+		return acct
+	}
+	acct.SignedIn = true
+	if acct.Name != "" || acct.Handle != "" || acct.Email != "" || f == nil {
+		return acct
+	}
+	menuCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	hdr := http.Header{
+		"Content-Type":             {"application/json"},
+		"Origin":                   {"https://www.youtube.com"},
+		"Referer":                  {"https://www.youtube.com/"},
+		"X-Goog-AuthUser":          {"0"},
+		"X-YouTube-Client-Name":    {"1"},
+		"X-YouTube-Client-Version": {"2.20250310.01.00"},
+	}
+	if sapisid != "" {
+		hdr.Set("Authorization", youtube.SAPISIDHash(sapisid, "https://www.youtube.com", time.Now()))
+	}
+	resp, err := f.Do(menuCtx, fetch.Request{
+		Method:          http.MethodPost,
+		URL:             "https://www.youtube.com/youtubei/v1/account/account_menu?prettyPrint=false",
+		Header:          hdr,
+		Body:            youtube.AccountMenuPayload(),
+		InitiatorOrigin: "https://www.youtube.com",
+		Mode:            "same-origin",
+		Dest:            "empty",
+	})
+	if err == nil && resp != nil && resp.StatusCode == http.StatusOK && len(resp.Body) > 0 {
+		fetched := youtube.ParseAccountMenu(resp.Body)
+		if fetched.Name != "" {
+			acct.Name = fetched.Name
+		}
+		if fetched.Handle != "" {
+			acct.Handle = fetched.Handle
+		}
+		if fetched.Email != "" {
+			acct.Email = fetched.Email
+		}
+		if fetched.AvatarURL != "" {
+			acct.AvatarURL = fetched.AvatarURL
+		}
+	}
+	return acct
+}
+
+func youtubeAuthCookie(f *fetch.Fetcher) (sapisid string, signedIn bool) {
 	if f == nil || f.Cookies == nil {
-		return false
+		return "", false
 	}
 	u, err := url.Parse("https://www.youtube.com/")
 	if err != nil {
-		return false
+		return "", false
 	}
 	for _, c := range f.Cookies.Cookies(u) {
+		val := strings.TrimSpace(c.Value)
+		if val == "" {
+			continue
+		}
 		switch c.Name {
-		case "SAPISID", "__Secure-3PAPISID", "SID", "__Secure-3PSID", "LOGIN_INFO":
-			if strings.TrimSpace(c.Value) != "" {
-				return true
+		case "SAPISID", "__Secure-3PAPISID":
+			if sapisid == "" {
+				sapisid = val
 			}
+			signedIn = true
+		case "SID", "__Secure-3PSID", "LOGIN_INFO":
+			signedIn = true
 		}
 	}
-	return false
+	return sapisid, signedIn
 }
 
 func newYouTubeClientFromFetcher(f *fetch.Fetcher) *youtube.Client {

@@ -627,6 +627,12 @@ func RenderBrowseHTML(query string, videos []BrowseVideo) string {
 // a prominent "Sign in" button in the header when signed out (or a "Signed in"
 // badge when Google/YouTube session cookies are present).
 func RenderBrowseHTMLWithAuth(query string, videos []BrowseVideo, signedIn bool) string {
+	return RenderBrowseHTMLWithAccount(query, videos, AccountInfo{SignedIn: signedIn})
+}
+
+// RenderBrowseHTMLWithAccount renders the YouTube Dark Mode browse page with
+// the signed-in account name, handle/email, and avatar when available.
+func RenderBrowseHTMLWithAccount(query string, videos []BrowseVideo, acct AccountInfo) string {
 	q := strings.TrimSpace(query)
 	pageTitle := "YouTube"
 	heading := "Recommended"
@@ -835,8 +841,10 @@ func RenderBrowseHTMLWithAuth(query string, videos []BrowseVideo, signedIn bool)
     white-space: nowrap;
   }
   .yt-signedin {
-    display: inline-block;
-    padding: 7px 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 14px 5px 6px;
     border-radius: 18px;
     border: 1px solid #2e7d32;
     background: #142917;
@@ -845,6 +853,13 @@ func RenderBrowseHTMLWithAuth(query string, videos []BrowseVideo, signedIn bool)
     font-size: 13px;
     font-weight: bold;
     white-space: nowrap;
+  }
+  .yt-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
   }
 </style>
 </head>
@@ -864,8 +879,16 @@ func RenderBrowseHTMLWithAuth(query string, videos []BrowseVideo, signedIn bool)
       <button class="yt-btn" type="submit">Search</button>
     </form>
     <div class="yt-actions">`)
-	if signedIn {
-		sb.WriteString(`<a class="yt-signedin" href="https://www.youtube.com/feed/subscriptions">Signed in</a>`)
+	if acct.SignedIn {
+		sb.WriteString(`<a class="yt-signedin" href="https://www.youtube.com/feed/subscriptions">`)
+		if acct.AvatarURL != "" {
+			sb.WriteString(`<img class="yt-avatar" src="`)
+			sb.WriteString(html.EscapeString(acct.AvatarURL))
+			sb.WriteString(`" alt="">`)
+		}
+		sb.WriteString(`<span>`)
+		sb.WriteString(html.EscapeString(acct.DisplayLabel()))
+		sb.WriteString(`</span></a>`)
 	} else {
 		sb.WriteString(`<a class="yt-signin" href="https://accounts.google.com/ServiceLogin?service=youtube&amp;uilel=3&amp;passive=true&amp;continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F">Sign in</a>`)
 	}
