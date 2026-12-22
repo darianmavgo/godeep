@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-345 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+348 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -892,6 +892,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Client redirect following (location.replace & meta refresh) | 2026-12-21 21:47 |  |  | LoadWithOptions follows up to 5 immediate JS location.replace/reload and meta refresh redirects preserving cookies (unblocks Google SearchGuard redirect); verified by go test -count=3 |
 | ES module CORS Origin & network trace parity | 2026-12-22 07:32 |  |  | Routed ES module imports through fetchSubresource with CORS mode/Origin/Referer headers, recorded Origin on NetworkEntry, and wired Origin into tools/webref NetHop; verified via pkg/web/content and tools/webref tests. |
+| ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
 
 ## `pkg/web/css`
@@ -908,6 +909,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Accept-CH high-entropy Client Hints & iframe headers | 2026-12-21 20:50 |  |  | RFC 8942 per-origin Accept-CH/Critical-CH, Chrome/136 UA preset, iframe Sec-Fetch-Dest: iframe + Referrer-Policy, subresource Sec-Fetch/CORS headers; verified by go test -count=3 and live authcheck google |
 | Fetch §4.4 redirect Referer preservation | 2026-12-21 21:26 |  |  | Added CheckRedirect in buildClient preserving original request Referer across 302 redirects instead of Go net/http synthesizing intermediate Referer; verified by TestRedirectPreservesOriginalReferer and nofakes |
+| HTTP/3 QUIC Alt-Svc transport, RFC 9218 Priority, and Chrome Accept parity | 2026-12-22 10:08 |  |  | Implemented RFC 7838 Alt-Svc parser + per-origin HTTP/3 (quic-go/http3) upgrade with automatic HTTP/2 fallback and failure backoff (http3.go), RFC 9218 Priority headers on subresources/fetch (u=0/u=1/u=1, i/u=4, i), and image/avif in ChromeNavAccept. Verified with 50x pkg/web/fetch tests, nofakes, and live authcheck google (priority header diff eliminated). |
 
 ## `pkg/web/js`
 
@@ -917,6 +919,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Chromium WebIDL API surface parity (authcheck google: 2780 -> 3 gaps, 0 missing functions) | 2026-12-22 09:39 |  |  | Closed all standard Web API gaps on authcheck google (2780 -> 3 remaining Google page-script expandos; 0 missing functions): subclass-aware WebIDL brand checks on EventTarget handlers/Element/HTMLElement/HTMLInputElement/HTMLIFrameElement/HTMLCanvasElement/CanvasRenderingContext2D/WebGLRenderingContext/BaseAudioContext/AudioContext/OfflineAudioContext, W3C ARIA 1.2 ARIAMixin reflection, HTML Sanitizer/Geometry methods, HTMLBodyElement window-forwarding error handlers, Document/Navigator/Window standard BOM surface, Intl.DurationFormat/v8BreakIterator, WebCrypto subtle methods, WebGL RGB8/RGBA8, and standard WebIDL interface constructors. Verified with nofakes, go vet, all 16 web/gofar/webref packages, and live authcheck google (0 console errors, 0 jserror POSTs). |
 | Clean window namespace, iframe realm isolation & WebGL | 2026-12-21 21:47 |  |  | Eliminated all leaked __* globals from Object.getOwnPropertyNames(window), added cross-realm iframe.contentWindow constructors/prototypes, WebGL/WebGL2 contexts, and updated GoFar/authcheck callers to Runtime.Call; bgRequest 2261B vs Chromium 2311B; verified by go test -count=3 |
 | V8 Error.stack, WebIDL brands, chrome.runtime & Intl parity | 2026-12-21 22:56 |  |  | Added V8 Error.prototype.stack/captureStackTrace/stackTraceLimit, WebIDL HTMLDocument/Location/History/Performance/Permissions/NetworkInformation/Intl brands, [native code] accessor names, window.chrome.runtime; bgRequest 2283B vs Chromium 2325B (42B delta); verified by go test -count=3 and nofakes |
+| W3C Cache and CacheStorage (window.caches) | 2026-12-22 10:08 |  |  | Implemented spec-compliant Cache (match/matchAll/put/add/addAll/delete/keys) and CacheStorage (open/has/delete/keys/match) wired to window.caches. |
 | WebGL 1.0 full constants/methods and Performance eventCounts/interactionCount | 2026-12-22 07:50 |  |  | Added full Khronos WebGL 1.0 constants/methods on WebGLRenderingContext.prototype and performance.eventCounts/interactionCount/onresourcetimingbufferfull; verified via webref authcheck google (JS API gaps 2609 -> 2392, 388 total closed). |
 | WebIDL Event/Node brand checks, Element HTML methods & OfflineAudioContext DSP | 2026-12-22 07:32 |  |  | Added WebIDL Illegal invocation brand checks on Event.prototype and Node.prototype getters, legacy Node constants, Element.getHTML/setHTMLUnsafe/webkitRequestFullscreen/moveBefore, and BaseAudioContext + OfflineAudioContext pure-JS Web Audio DSP renderer; verified via TestEventNodeBrandChecksAndOfflineAudioDSP and webref authcheck (JS API gaps reduced 2780 -> 2609; GitHub login passes; Google MI613e still rejected by BotGuard despite Go HTTP/2 --via-go acceptance). |
 | iframe.contentWindow, userAgentData, DST timezone, NavigatorPlugins & PushManager | 2026-12-21 21:24 |  |  | Fixed iframe.contentWindow Window globals (bgRequest 2893B->2187B, generate_204 fires), byte-identical userAgentData GREASE/arch, Go-backed DST timezone (OTZ 18B->30B), NavigatorPlugins, PushManager (browserinfo [1,1,null,1]), img load/error events; verified by go test -count=3 and live authcheck google |

@@ -176,6 +176,7 @@ type Page struct {
 	darkMode            bool
 	darkModeSet         bool
 	esmLoaded           map[string]bool
+	esmImporter         map[string]string
 	esmBase             string
 	importMap           map[string]string
 	parentPostMessage   func(dataJSON, targetOrigin string)
@@ -766,6 +767,10 @@ func subresourceCORS(el *dom.Node, sameOrigin bool) (mode string, omitCreds bool
 // Chromium-matching Sec-Fetch-*, Accept, Origin (for CORS), and document
 // Referrer-Policy Referer headers.
 func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration) ([]byte, error) {
+	return p.fetchSubresourceWithReferrer(ctx, ref, dest, el, accept, timeout, "")
+}
+
+func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration, referrerOverride string) ([]byte, error) {
 	if strings.HasPrefix(ref, "data:") {
 		return decodeData(ref)
 	}
@@ -791,7 +796,16 @@ func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.N
 	if accept != "" {
 		hdr.Set("Accept", accept)
 	}
-	if refHdr := p.referrerFor(abs); refHdr != "" {
+	var refHdr string
+	if referrerOverride != "" {
+		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
+			refHdr = fetch.ReferrerForPolicy(p.respRefPolicy, ru, abs)
+		}
+	}
+	if refHdr == "" {
+		refHdr = p.referrerFor(abs)
+	}
+	if refHdr != "" {
 		hdr.Set("Referer", refHdr)
 	}
 	if mode == "cors" && !sameOrigin && p.origin != "" {

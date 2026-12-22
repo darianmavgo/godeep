@@ -111,6 +111,9 @@ type Fetcher struct {
 	preconnSeen map[string]time.Time
 	chMu        sync.RWMutex
 	acceptCH    map[string]map[string]struct{}
+	altSvc      *altSvcCache
+	h3Once      sync.Once
+	h3RT        http.RoundTripper
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -252,6 +255,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if !meta.hasExplicitAccept {
 				r2.Header.Set("Accept", "*/*")
 			}
+			applySubresourcePriority(r2.Header, dest)
 		} else {
 			if mode == "navigate" {
 				site := ""
@@ -299,11 +303,29 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		applyClientHints(r2.Header, secure, f.acceptedHintsFor(r2.URL))
 
-		resp, err := rt.RoundTrip(r2)
-		if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
-			resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+		var resp *http.Response
+		var err error
+		usedH3 := false
+		if secure && f.Dial == nil && f.shouldTryH3(r2) {
+			if h3rt := f.http3Transport(); h3rt != nil {
+				usedH3 = true
+				resp, err = h3rt.RoundTrip(r2.Clone(r2.Context()))
+				if err != nil {
+					f.markH3Failed(r2.URL)
+					usedH3 = false
+					resp = nil
+					err = nil
+				}
+			}
+		}
+		if !usedH3 {
+			resp, err = rt.RoundTrip(r2)
+			if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
+				resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+			}
 		}
 		if err == nil && resp != nil && secure {
+			f.recordAltSvc(r2.URL, resp.Header)
 			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
 				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
 				r2.Context().Err() == nil {

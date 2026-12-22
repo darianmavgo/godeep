@@ -3903,7 +3903,63 @@
     },
     databases() { return Promise.resolve([]); },
   });
-  define(g, "caches", { open: () => Promise.reject(new Error("caches unsupported")), keys: () => Promise.resolve([]) });
+  // Service Workers & Cache API (W3C CacheStorage / Cache)
+  class Cache {
+    constructor() { this._entries = new Map(); }
+    _key(req) {
+      const u = typeof req === "string" ? req : (req && req.url ? req.url : String(req));
+      try { return new URL(u, g.location ? g.location.href : undefined).href; } catch (_) { return u; }
+    }
+    match(req) {
+      const res = this._entries.get(this._key(req));
+      return Promise.resolve(res ? res.clone() : undefined);
+    }
+    matchAll(req) {
+      if (req === undefined) return Promise.resolve(Array.from(this._entries.values(), (r) => r.clone()));
+      const res = this._entries.get(this._key(req));
+      return Promise.resolve(res ? [res.clone()] : []);
+    }
+    put(req, res) {
+      if (!res || typeof res.clone !== "function") return Promise.reject(new TypeError("Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'."));
+      this._entries.set(this._key(req), res.clone());
+      return Promise.resolve();
+    }
+    add(req) {
+      return g.fetch(req).then((res) => {
+        if (!res.ok) throw new TypeError("Request failed");
+        return this.put(req, res);
+      });
+    }
+    addAll(reqs) { return Promise.all(Array.from(reqs || [], (r) => this.add(r))); }
+    delete(req) { return Promise.resolve(this._entries.delete(this._key(req))); }
+    keys() { return Promise.resolve(Array.from(this._entries.keys(), (u) => new Request(u))); }
+  }
+  class CacheStorage {
+    constructor() { this._stores = new Map(); }
+    open(name) {
+      const k = String(name);
+      let c = this._stores.get(k);
+      if (!c) { c = new Cache(); this._stores.set(k, c); }
+      return Promise.resolve(c);
+    }
+    has(name) { return Promise.resolve(this._stores.has(String(name))); }
+    delete(name) { return Promise.resolve(this._stores.delete(String(name))); }
+    keys() { return Promise.resolve(Array.from(this._stores.keys())); }
+    match(req, opts) {
+      if (opts && opts.cacheName) {
+        const c = this._stores.get(String(opts.cacheName));
+        return c ? c.match(req) : Promise.resolve(undefined);
+      }
+      for (const c of this._stores.values()) {
+        const k = c._key(req);
+        if (c._entries.has(k)) return Promise.resolve(c._entries.get(k).clone());
+      }
+      return Promise.resolve(undefined);
+    }
+  }
+  define(g, "Cache", Cache);
+  define(g, "CacheStorage", CacheStorage);
+  define(g, "caches", new CacheStorage());
 
   // ---- WebAssembly JS API (backed by wazero via __wasm) -------------------
   const __wasmImports = new Map();

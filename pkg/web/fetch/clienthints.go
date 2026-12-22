@@ -9,7 +9,7 @@ import (
 )
 
 // ChromeNavAccept is the Accept header Chromium sends on document navigations.
-const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
 
 // ClientHints are the User-Agent Client Hints a Chromium browser sends to a
 // secure origin: the three low-entropy hints on every request, plus the

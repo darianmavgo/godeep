@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 )
 
 func (p *Page) ensureModuleLoader() {
@@ -16,6 +17,7 @@ func (p *Page) ensureModuleLoader() {
 		return
 	}
 	p.esmLoaded = map[string]bool{}
+	p.esmImporter = map[string]string{}
 	p.loadImportMaps()
 	p.Runtime.SetModuleLoader(
 		func(moduleName string) (string, error) {
@@ -25,12 +27,20 @@ func (p *Page) ensureModuleLoader() {
 			ctx := p.ctxOrBG()
 			start := time.Now()
 			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
-			b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
+			importer := p.esmImporter[moduleName]
+			b, err := p.fetchSubresourceWithReferrer(ctx, moduleName, "script", modEl, "*/*", scriptTimeout, importer)
 			dur := time.Since(start)
 			var modOrigin, modReferer string
 			if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
 				abs := p.Base.ResolveReference(u)
-				modReferer = p.referrerFor(abs)
+				if importer != "" {
+					if ru, rerr := url.Parse(importer); rerr == nil && ru.Scheme != "" {
+						modReferer = fetch.ReferrerForPolicy(p.respRefPolicy, ru, abs)
+					}
+				}
+				if modReferer == "" {
+					modReferer = p.referrerFor(abs)
+				}
 				if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
 					modOrigin = p.origin
 				}
@@ -62,7 +72,11 @@ func (p *Page) ensureModuleLoader() {
 			return strings.ReplaceAll(string(b), "import.meta.url", strconv.Quote(moduleName)), nil
 		},
 		func(baseName, moduleName string) (string, error) {
-			return p.resolveModuleSpec(baseName, moduleName), nil
+			resolved := p.resolveModuleSpec(baseName, moduleName)
+			if resolved != "" && baseName != "" && (strings.HasPrefix(baseName, "http://") || strings.HasPrefix(baseName, "https://")) {
+				p.esmImporter[resolved] = baseName
+			}
+			return resolved, nil
 		},
 	)
 }

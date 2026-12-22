@@ -1,0 +1,260 @@
+package fetch
+
+import (
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/quic-go/quic-go"
+	"github.com/quic-go/quic-go/http3"
+)
+
+// applySubresourcePriority sets the RFC 9218 Priority header on non-navigation
+// requests to match Chromium's resource-priority mapping.
+func applySubresourcePriority(h http.Header, dest string) {
+	if h.Get("Priority") != "" {
+		return
+	}
+	switch strings.ToLower(strings.TrimSpace(dest)) {
+	case "style", "font":
+		h.Set("Priority", "u=0")
+	case "script":
+		h.Set("Priority", "u=1")
+	case "image":
+		h.Set("Priority", "u=4, i")
+	case "audio", "video":
+		h.Set("Priority", "u=3, i")
+	default: // "empty" (fetch / XHR) and others
+		h.Set("Priority", "u=1, i")
+	}
+}
+
+// AltSvcEntry is a parsed RFC 7838 Alt-Svc advertisement.
+type AltSvcEntry struct {
+	Proto  string        // e.g. "h3", "h3-29"
+	Host   string        // optional host override (empty = same host)
+	Port   string        // e.g. "443"
+	MaxAge time.Duration // default 24h when ma= is omitted
+}
+
+const (
+	defaultAltSvcMaxAge = 24 * time.Hour
+	h3FailureBackoff    = 10 * time.Minute
+)
+
+// ParseAltSvc parses an RFC 7838 Alt-Svc header value and returns any HTTP/3
+// entries (protocol "h3") plus whether the server requested "clear".
+func ParseAltSvc(header string) (entries []AltSvcEntry, clear bool) {
+	s := strings.TrimSpace(header)
+	if s == "" {
+		return nil, false
+	}
+	if strings.EqualFold(s, "clear") {
+		return nil, true
+	}
+	for _, part := range splitAltSvcMembers(s) {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if strings.EqualFold(part, "clear") {
+			return nil, true
+		}
+		// Format: proto="host:port"; ma=2592000; persist=1
+		semi := strings.IndexByte(part, ';')
+		head := part
+		params := ""
+		if semi >= 0 {
+			head = strings.TrimSpace(part[:semi])
+			params = part[semi+1:]
+		}
+		eq := strings.IndexByte(head, '=')
+		if eq <= 0 {
+			continue
+		}
+		proto := strings.ToLower(strings.TrimSpace(head[:eq]))
+		if proto != "h3" {
+			continue
+		}
+		auth := strings.TrimSpace(head[eq+1:])
+		if len(auth) < 2 || auth[0] != '"' || auth[len(auth)-1] != '"' {
+			continue
+		}
+		auth = auth[1 : len(auth)-1]
+		host, port, err := net.SplitHostPort(auth)
+		if err != nil || port == "" {
+			continue
+		}
+		ma := defaultAltSvcMaxAge
+		for _, p := range strings.Split(params, ";") {
+			pk, pv, ok := strings.Cut(strings.TrimSpace(p), "=")
+			if !ok {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(pk), "ma") {
+				if secs, err := strconv.Atoi(strings.TrimSpace(pv)); err == nil && secs >= 0 {
+					ma = time.Duration(secs) * time.Second
+				}
+			}
+		}
+		entries = append(entries, AltSvcEntry{
+			Proto:  proto,
+			Host:   host,
+			Port:   port,
+			MaxAge: ma,
+		})
+	}
+	return entries, false
+}
+
+// splitAltSvcMembers splits comma-separated Alt-Svc entries while respecting
+// quoted authority strings.
+func splitAltSvcMembers(s string) []string {
+	var out []string
+	start := 0
+	inQuotes := false
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			inQuotes = !inQuotes
+		case ',':
+			if !inQuotes {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, s[start:])
+	return out
+}
+
+type altSvcRecord struct {
+	entry     AltSvcEntry
+	expires   time.Time
+	failUntil time.Time
+}
+
+type altSvcCache struct {
+	mu      sync.RWMutex
+	records map[string]altSvcRecord
+}
+
+func newAltSvcCache() *altSvcCache {
+	return &altSvcCache{records: make(map[string]altSvcRecord, 32)}
+}
+
+func (f *Fetcher) altSvcStore() *altSvcCache {
+	f.clientMu.Lock()
+	defer f.clientMu.Unlock()
+	if f.altSvc == nil {
+		f.altSvc = newAltSvcCache()
+	}
+	return f.altSvc
+}
+
+func (f *Fetcher) recordAltSvc(u *url.URL, hdr http.Header) {
+	if f == nil || u == nil || hdr == nil || !strings.EqualFold(u.Scheme, "https") {
+		return
+	}
+	vals := hdr.Values("Alt-Svc")
+	if len(vals) == 0 {
+		return
+	}
+	origin := strings.ToLower(u.Host)
+	c := f.altSvcStore()
+	now := f.now()
+	for _, v := range vals {
+		entries, clear := ParseAltSvc(v)
+		if clear {
+			c.mu.Lock()
+			delete(c.records, origin)
+			c.mu.Unlock()
+			return
+		}
+		for _, e := range entries {
+			if e.MaxAge <= 0 {
+				continue
+			}
+			// Only upgrade same-host default-port H3 to avoid cross-host redirects.
+			if e.Host != "" && !strings.EqualFold(e.Host, u.Hostname()) {
+				continue
+			}
+			if e.Port != effectivePort(u) {
+				continue
+			}
+			c.mu.Lock()
+			rec := c.records[origin]
+			rec.entry = e
+			rec.expires = now.Add(e.MaxAge)
+			c.records[origin] = rec
+			c.mu.Unlock()
+			return
+		}
+	}
+}
+
+func (f *Fetcher) shouldTryH3(r *http.Request) bool {
+	if f == nil || r == nil || r.URL == nil || !strings.EqualFold(r.URL.Scheme, "https") {
+		return false
+	}
+	// Never try H3 on loopback or raw IP test endpoints.
+	host := r.URL.Hostname()
+	if host == "" || host == "localhost" || net.ParseIP(host) != nil {
+		return false
+	}
+	// Only upgrade idempotent requests or requests whose body can be replayed
+	// if QUIC fails and we fall back to HTTP/2.
+	if r.Body != nil && r.GetBody == nil {
+		return false
+	}
+	f.clientMu.Lock()
+	c := f.altSvc
+	f.clientMu.Unlock()
+	if c == nil {
+		return false
+	}
+	now := f.now()
+	origin := strings.ToLower(r.URL.Host)
+	c.mu.RLock()
+	rec, ok := c.records[origin]
+	c.mu.RUnlock()
+	if !ok || now.After(rec.expires) || now.Before(rec.failUntil) {
+		return false
+	}
+	return true
+}
+
+func (f *Fetcher) markH3Failed(u *url.URL) {
+	if f == nil || u == nil {
+		return
+	}
+	c := f.altSvcStore()
+	origin := strings.ToLower(u.Host)
+	now := f.now()
+	c.mu.Lock()
+	rec := c.records[origin]
+	rec.failUntil = now.Add(h3FailureBackoff)
+	c.records[origin] = rec
+	c.mu.Unlock()
+}
+
+func (f *Fetcher) http3Transport() http.RoundTripper {
+	f.h3Once.Do(func() {
+		f.h3RT = &http3.Transport{
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS13,
+			},
+			QUICConfig: &quic.Config{
+				HandshakeIdleTimeout: 3 * time.Second,
+				MaxIdleTimeout:       30 * time.Second,
+			},
+			DisableCompression: true,
+		}
+	})
+	return f.h3RT
+}
