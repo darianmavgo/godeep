@@ -16,14 +16,15 @@ import (
 
 // Stats records the optimizations applied by the Turboshaft pipeline.
 type Stats struct {
-	LoopPhisUnboxed              int
-	ConstantFolds                int
-	AlgebraicSimps               int
-	GVNEliminated                int
-	RedundantChecksEliminated    int
-	LICMHoisted                  int
-	ScalarReplacedAllocs         int
-	DeadOpsEliminated            int
+	InlinedCalls              int
+	LoopPhisUnboxed           int
+	ConstantFolds             int
+	AlgebraicSimps            int
+	GVNEliminated             int
+	RedundantChecksEliminated int
+	LICMHoisted               int
+	ScalarReplacedAllocs      int
+	DeadOpsEliminated         int
 }
 
 // Graph is the Turboshaft CFG-based SSA graph.
@@ -46,8 +47,8 @@ type Code struct {
 // Disassemble returns a human-readable Turboshaft IR dump with optimization stats.
 func (g *Graph) Disassemble() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "TurboshaftGraph %q (blocks=%d, unboxedPhis=%d, folds=%d, algSimp=%d, gvn=%d, chkElim=%d, licm=%d, scalarRepl=%d, dce=%d)\n",
-		g.Bytecode.Name, len(g.Blocks),
+	fmt.Fprintf(&b, "TurboshaftGraph %q (blocks=%d, inlined=%d, unboxedPhis=%d, folds=%d, algSimp=%d, gvn=%d, chkElim=%d, licm=%d, scalarRepl=%d, dce=%d)\n",
+		g.Bytecode.Name, len(g.Blocks), g.Stats.InlinedCalls,
 		g.Stats.LoopPhisUnboxed, g.Stats.ConstantFolds, g.Stats.AlgebraicSimps,
 		g.Stats.GVNEliminated, g.Stats.RedundantChecksEliminated,
 		g.Stats.LICMHoisted, g.Stats.ScalarReplacedAllocs, g.Stats.DeadOpsEliminated)

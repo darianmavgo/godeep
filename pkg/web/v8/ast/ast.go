@@ -77,6 +77,7 @@ type ForStmt struct {
 
 type ForInOfStmt struct {
 	IsOf    bool // true for for..of, false for for..in
+	IsAwait bool // true for for await (.. of ..)
 	IsDecl  bool
 	Kind    TokenKind // TokVar, TokLet, TokConst
 	Name    string
@@ -130,6 +131,7 @@ type ClassDecl struct {
 	SuperExpr   Expr
 	Constructor *FuncExpr
 	Methods     []ClassMethod
+	Fields      []ClassField
 }
 
 type ClassExpr struct {
@@ -138,6 +140,7 @@ type ClassExpr struct {
 	SuperExpr   Expr
 	Constructor *FuncExpr
 	Methods     []ClassMethod
+	Fields      []ClassField
 }
 
 type ClassMethod struct {
@@ -148,6 +151,14 @@ type ClassMethod struct {
 	Fn       *FuncExpr
 }
 
+type ClassField struct {
+	Name        string
+	Computed    Expr
+	Init        Expr // nil if uninitialized (`x;`)
+	Static      bool
+	StaticBlock []Stmt // non-nil for ES2022 `static { ... }`
+}
+
 // --- Expressions ---
 
 type NumberLit struct {
@@ -155,6 +166,10 @@ type NumberLit struct {
 	Value float64
 	IsInt bool
 	Int64 int64
+}
+
+type BigIntLit struct {
+	Raw string
 }
 
 type StringLit struct {
@@ -326,6 +341,7 @@ func (*WithStmt) stmtNode()     {}
 func (*ClassDecl) stmtNode()    {}
 
 func (*NumberLit) exprNode()  {}
+func (*BigIntLit) exprNode()  {}
 func (*StringLit) exprNode()     {}
 func (*TemplateLit) exprNode()   {}
 func (*RegExpLit) exprNode()     {}

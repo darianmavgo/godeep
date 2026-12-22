@@ -445,11 +445,20 @@
   }
   function bytesToB64(src) {
     const u8 = bufToBytes(src);
+    if (typeof u8.toBase64 === "function") return u8.toBase64();
+    const parts = [];
     let bin = "";
-    for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-    return btoa(bin);
+    for (let i = 0; i < u8.length; i++) {
+      bin += String.fromCharCode(u8[i]);
+      if (bin.length >= 4096) { parts.push(bin); bin = ""; }
+    }
+    if (bin) parts.push(bin);
+    return btoa(parts.join(""));
   }
   function b64ToBytes(b64) {
+    if (typeof Uint8Array.fromBase64 === "function") {
+      try { return Uint8Array.fromBase64(String(b64 || "")); } catch (_) {}
+    }
     const bin = atob(String(b64 || ""));
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
@@ -3616,11 +3625,20 @@
   const __wsMap = new Map();
   let __wsNextId = 1;
   function __bytesToB64(u8) {
+    if (u8 && typeof u8.toBase64 === "function") return u8.toBase64();
+    const parts = [];
     let s = "";
-    for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
-    return btoa(s);
+    for (let i = 0; i < u8.length; i++) {
+      s += String.fromCharCode(u8[i]);
+      if (s.length >= 4096) { parts.push(s); s = ""; }
+    }
+    if (s) parts.push(s);
+    return btoa(parts.join(""));
   }
   function __b64ToBytes(b64) {
+    if (typeof Uint8Array.fromBase64 === "function") {
+      try { return Uint8Array.fromBase64(String(b64 || "")); } catch (_) {}
+    }
     const bin = atob(String(b64 || ""));
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);

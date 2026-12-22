@@ -12,6 +12,7 @@ const (
 	// Literals
 	TokIdent
 	TokNumber
+	TokBigInt
 	TokString
 	TokTemplate     // `...` (no interpolation)
 	TokTemplateHead // `...${

@@ -621,7 +621,10 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 				}
 			case ignition.OpGetNamedProperty:
 				objVal := regs[ins.A]
-				if objVal.Kind == value.KindObject && objVal.Obj != nil && objVal.Obj.ProxyData == nil && !objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
+				if objVal.Kind == value.KindObject && objVal.Obj != nil && objVal.Obj.ProxyData == nil &&
+					objVal.Obj.TypedArrayData == nil && objVal.Obj.ArrayBufferData == nil && objVal.Obj.DataViewData == nil &&
+					objVal.Obj.RegExpData == nil && objVal.Obj.MapData == nil && objVal.Obj.SetData == nil &&
+					!objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
 					o := objVal.Obj
 					if fb != nil && ins.FBSlot >= 0 {
 						ic := &fb.PropertyICs[ins.FBSlot]
@@ -656,7 +659,10 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 				}
 			case ignition.OpSetNamedProperty:
 				objVal := regs[ins.A]
-				if objVal.Kind == value.KindObject && objVal.Obj != nil && objVal.Obj.ProxyData == nil && !objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
+				if objVal.Kind == value.KindObject && objVal.Obj != nil && objVal.Obj.ProxyData == nil &&
+					objVal.Obj.TypedArrayData == nil && objVal.Obj.ArrayBufferData == nil && objVal.Obj.DataViewData == nil &&
+					objVal.Obj.RegExpData == nil && objVal.Obj.MapData == nil && objVal.Obj.SetData == nil &&
+					!objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
 					o := objVal.Obj
 					if fb != nil && ins.FBSlot >= 0 {
 						ic := &fb.PropertyICs[ins.FBSlot]

@@ -1,7 +1,9 @@
 // Package maglev implements Tier 2 of the V8 pipeline: a fast CFG/SSA
 // optimizing compiler driven by FeedbackVector hints (Smi/Float64 arithmetic,
-// CheckMaps + direct slot loads/stores, linear-scan register allocation, and
-// exact deoptimization checkpoints back to Ignition).
+// bitwise/shift specialization, monomorphic & polymorphic CheckMaps + direct
+// slot loads/stores, dense Array/TypedArray indexing, closures, methods/this,
+// constructors, linear-scan register allocation, and exact deoptimization
+// checkpoints back to Ignition).
 package maglev
 
 import (
@@ -28,6 +30,7 @@ type Op uint8
 const (
 	OpNop Op = iota
 	OpParam
+	OpLoadThis
 	OpConstInt32
 	OpConstFloat64
 	OpConstTagged
@@ -37,6 +40,7 @@ const (
 	OpCheckedSmiUntag    // Tagged -> Int32 (deopts if not Smi)
 	OpCheckedNumberUntag // Tagged -> Float64 (deopts if not numeric)
 	OpCheckMaps          // Guards obj.Shape.ID == ShapeID (deopts on mismatch)
+	OpCheckFunction      // Guards val.Fn == CalleeTarget (deopts on mismatch, used for inlining)
 
 	// Conversions
 	OpInt32ToTagged   // Int32 -> Tagged Smi
@@ -51,12 +55,24 @@ const (
 	OpInt32AddImmWithOverflow
 	OpInt32SubImmWithOverflow
 	OpInt32MulImmWithOverflow
+	OpInt32NegateWithOverflow
+
+	// Unboxed Int32 bitwise & shifts
+	OpInt32BitAnd
+	OpInt32BitOr
+	OpInt32BitXor
+	OpInt32BitNot
+	OpInt32Shl
+	OpInt32Shr
+	OpInt32UShr
 
 	// Unboxed Float64 arithmetic
 	OpFloat64Add
 	OpFloat64Sub
 	OpFloat64Mul
 	OpFloat64Div
+	OpFloat64Pow
+	OpFloat64Negate
 
 	// Unboxed comparisons -> Bool
 	OpInt32LessThan
@@ -66,29 +82,56 @@ const (
 	OpInt32Equal
 	OpFloat64LessThan
 	OpFloat64LessEqual
+	OpFloat64GreaterThan
+	OpFloat64GreaterEqual
+	OpFloat64Equal
 
-	// Direct Hidden-Class slot access (after CheckMaps)
-	OpLoadTaggedField  // obj.Slots[Slot]
-	OpStoreTaggedField // obj.Slots[Slot] = val
+	// Direct Hidden-Class slot access (monomorphic & polymorphic IC)
+	OpLoadTaggedField       // obj.Slots[Slot] after OpCheckMaps
+	OpStoreTaggedField      // obj.Slots[Slot] = val after OpCheckMaps
+	OpLoadPolymorphicField  // 2..4 ShapeID -> Slot dispatch (deopts on unseen shape)
+	OpStorePolymorphicField // 2..4 ShapeID -> Slot store (deopts on unseen shape)
 
-	// Generic fallbacks
+	// Dense Array / TypedArray / Object keyed access & construction
+	OpCreateObject
+	OpCreateArray
+	OpGetKeyed
+	OpSetKeyed
+
+	// Closures & Globals
+	OpLoadGlobal
+	OpStoreGlobal
+	OpLoadClosureVar
+	OpStoreClosureVar
+
+	// Unary & Generic fallbacks
+	OpLogicalNot
+	OpTypeOf
+	OpToNumber
 	OpGenericAdd
 	OpGenericSub
 	OpGenericMul
 	OpGenericDiv
 	OpGenericMod
+	OpGenericPow
+	OpGenericNegate
 	OpGenericLessThan
 	OpGenericLessEqual
+	OpGenericGreaterThan
+	OpGenericGreaterEqual
 	OpGenericEqual
+	OpGenericStrictEqual
 	OpGenericLoadNamed
 	OpGenericStoreNamed
-	OpLoadGlobal
-	OpStoreGlobal
-	OpCreateObject
+
+	// Calls & Construction
 	OpCall
+	OpCallMethod
+	OpConstruct
 
 	// Control flow
 	OpBranchIfTrue
+	OpBranchIfNullish
 	OpJump
 	OpJumpLoop
 	OpReturn
@@ -105,20 +148,23 @@ type DeoptInfo struct {
 
 // Node is a single SSA value or side-effecting instruction in a Maglev Block.
 type Node struct {
-	ID          int
-	Op          Op
-	Rep         Rep
-	Inputs      []int
-	Imm         int32
-	F64         float64
-	ConstVal    value.Value
-	ShapeID     uint32
-	Slot        int
-	Name        string
-	TrueBlock   int
-	FalseBlock  int
-	Reg         int // allocated register index within its Rep bank
-	Deopt       *DeoptInfo
+	ID           int
+	Op           Op
+	Rep          Rep
+	Inputs       []int
+	Imm          int32
+	F64          float64
+	ConstVal     value.Value
+	ShapeID      uint32
+	Slot         int
+	PolyEntries  [4]value.PropertyICEntry
+	PolyCount    int
+	CalleeTarget *value.Function
+	Name         string
+	TrueBlock    int
+	FalseBlock   int
+	Reg          int // allocated register index within its Rep bank
+	Deopt        *DeoptInfo
 }
 
 // Block is a basic block in the Maglev CFG.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"math"
+	"math/big"
 	"strings"
 
 	"godeep/pkg/web/v8/ignition"
@@ -272,6 +273,95 @@ func (iso *Isolate) installTypedArrays() {
 		return value.Undefined(), nil
 	}))
 
+	dvp.Set("getFloat16", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, le, err := dvSlice(this, args, 2)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		var u uint16
+		if le {
+			u = binary.LittleEndian.Uint16(b)
+		} else {
+			u = binary.BigEndian.Uint16(b)
+		}
+		return value.FromNumber(float64(value.Float16ToFloat32(u))), nil
+	}))
+	dvp.Set("setFloat16", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, v, le, err := dvSetSlice(this, args, 2)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		u := value.Float32ToFloat16(float32(v.ToNumber()))
+		if le {
+			binary.LittleEndian.PutUint16(b, u)
+		} else {
+			binary.BigEndian.PutUint16(b, u)
+		}
+		return value.Undefined(), nil
+	}))
+	dvp.Set("getBigInt64", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, le, err := dvSlice(this, args, 8)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		var u uint64
+		if le {
+			u = binary.LittleEndian.Uint64(b)
+		} else {
+			u = binary.BigEndian.Uint64(b)
+		}
+		return value.FromBigInt(big.NewInt(int64(u))), nil
+	}))
+	dvp.Set("getBigUint64", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, le, err := dvSlice(this, args, 8)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		var u uint64
+		if le {
+			u = binary.LittleEndian.Uint64(b)
+		} else {
+			u = binary.BigEndian.Uint64(b)
+		}
+		return value.FromBigInt(new(big.Int).SetUint64(u)), nil
+	}))
+	dvp.Set("setBigInt64", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, v, le, err := dvSetSlice(this, args, 8)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		bi, berr := iso.toBigInt(v)
+		if berr != nil {
+			return value.Undefined(), berr
+		}
+		mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 64), big.NewInt(1))
+		u := new(big.Int).And(bi, mask).Uint64()
+		if le {
+			binary.LittleEndian.PutUint64(b, u)
+		} else {
+			binary.BigEndian.PutUint64(b, u)
+		}
+		return value.Undefined(), nil
+	}))
+	dvp.Set("setBigUint64", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		b, v, le, err := dvSetSlice(this, args, 8)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		bi, berr := iso.toBigInt(v)
+		if berr != nil {
+			return value.Undefined(), berr
+		}
+		mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 64), big.NewInt(1))
+		u := new(big.Int).And(bi, mask).Uint64()
+		if le {
+			binary.LittleEndian.PutUint64(b, u)
+		} else {
+			binary.BigEndian.PutUint64(b, u)
+		}
+		return value.Undefined(), nil
+	}))
+
 	dvCtor := iso.newNativeCtor("DataView", dvp, func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 || args[0].Kind != value.KindObject || args[0].Obj == nil || args[0].Obj.ArrayBufferData == nil {
 			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "First argument to DataView constructor must be an ArrayBuffer")}
@@ -477,8 +567,11 @@ func (iso *Isolate) installTypedArrays() {
 		{"Uint16Array", 2},
 		{"Int32Array", 4},
 		{"Uint32Array", 4},
+		{"Float16Array", 2},
 		{"Float32Array", 4},
 		{"Float64Array", 8},
+		{"BigInt64Array", 8},
+		{"BigUint64Array", 8},
 	}
 
 	taCtorProps := value.NewObject(iso.shapes, iso.funcProto)

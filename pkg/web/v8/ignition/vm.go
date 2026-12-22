@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/big"
 
 	"godeep/pkg/web/v8/value"
 )
@@ -18,6 +19,7 @@ type Host interface {
 	StringProto() *value.Object
 	NumberProto() *value.Object
 	BoolProto() *value.Object
+	BigIntProto() *value.Object
 	FuncProto() *value.Object
 	MakeError(name, msg string) value.Value
 	Call(ctx context.Context, callee, this value.Value, args []value.Value) (value.Value, error)
@@ -115,6 +117,9 @@ func RunWithTarget(ctx context.Context, host Host, fn *value.Function, this valu
 		for i := 0; i < len(ba.Params) && i < len(args); i++ {
 			regs[i] = args[i]
 		}
+	}
+	if ba.IsAsync && ba.IsGenerator {
+		return makeAsyncGeneratorIterator(host, fn, this, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget}), nil
 	}
 	if ba.IsAsync {
 		outP, resolve, reject := host.NewPendingPromise()
@@ -407,83 +412,271 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 
 		case OpAdd:
 			lhs := regs[ins.A]
-			res := value.Add(lhs, acc)
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) && lhs.Kind != value.KindString && acc.Kind != value.KindString {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt && acc.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).Add(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Add(lhs, acc)
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpSub:
 			lhs := regs[ins.A]
-			res := value.Sub(lhs, acc)
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).Sub(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Sub(lhs, acc)
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpMul:
 			lhs := regs[ins.A]
-			res := value.Mul(lhs, acc)
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).Mul(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Mul(lhs, acc)
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpDiv:
 			lhs := regs[ins.A]
-			res := value.Div(lhs, acc)
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				d := bigOrZero(acc.Big)
+				if d.Sign() == 0 {
+					err := bigHostErr(host, "RangeError", "Division by zero")
+					if nextPC, handled := handleErr(err); handled {
+						pc = nextPC
+						continue
+					}
+					return value.Undefined(), err
+				}
+				res = value.FromBigInt(new(big.Int).Quo(bigOrZero(lhs.Big), d))
+			} else {
+				res = value.Div(lhs, acc)
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpMod:
 			lhs := regs[ins.A]
-			res := value.Mod(lhs, acc)
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				d := bigOrZero(acc.Big)
+				if d.Sign() == 0 {
+					err := bigHostErr(host, "RangeError", "Division by zero")
+					if nextPC, handled := handleErr(err); handled {
+						pc = nextPC
+						continue
+					}
+					return value.Undefined(), err
+				}
+				res = value.FromBigInt(new(big.Int).Rem(bigOrZero(lhs.Big), d))
+			} else {
+				res = value.Mod(lhs, acc)
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpPow:
 			lhs := regs[ins.A]
-			res := value.FromNumber(math.Pow(lhs.ToNumber(), acc.ToNumber()))
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				exp := bigOrZero(acc.Big)
+				if exp.Sign() < 0 {
+					err := bigHostErr(host, "RangeError", "Exponent must be positive")
+					if nextPC, handled := handleErr(err); handled {
+						pc = nextPC
+						continue
+					}
+					return value.Undefined(), err
+				}
+				res = value.FromBigInt(new(big.Int).Exp(bigOrZero(lhs.Big), exp, nil))
+			} else {
+				res = value.FromNumber(math.Pow(lhs.ToNumber(), acc.ToNumber()))
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpBitwiseAnd:
 			lhs := regs[ins.A]
-			res := value.Smi(lhs.ToInt32() & acc.ToInt32())
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).And(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Smi(lhs.ToInt32() & acc.ToInt32())
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpBitwiseOr:
 			lhs := regs[ins.A]
-			res := value.Smi(lhs.ToInt32() | acc.ToInt32())
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).Or(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Smi(lhs.ToInt32() | acc.ToInt32())
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpBitwiseXor:
 			lhs := regs[ins.A]
-			res := value.Smi(lhs.ToInt32() ^ acc.ToInt32())
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				res = value.FromBigInt(new(big.Int).Xor(bigOrZero(lhs.Big), bigOrZero(acc.Big)))
+			} else {
+				res = value.Smi(lhs.ToInt32() ^ acc.ToInt32())
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpShiftLeft:
 			lhs := regs[ins.A]
-			res := value.Smi(lhs.ToInt32() << (acc.ToUint32() & 31))
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				sh := bigOrZero(acc.Big).Int64()
+				if sh >= 0 {
+					res = value.FromBigInt(new(big.Int).Lsh(bigOrZero(lhs.Big), uint(sh)))
+				} else {
+					res = value.FromBigInt(new(big.Int).Rsh(bigOrZero(lhs.Big), uint(-sh)))
+				}
+			} else {
+				res = value.Smi(lhs.ToInt32() << (acc.ToUint32() & 31))
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpShiftRight:
 			lhs := regs[ins.A]
-			res := value.Smi(lhs.ToInt32() >> (acc.ToUint32() & 31))
+			if (lhs.Kind == value.KindBigInt) != (acc.Kind == value.KindBigInt) {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			var res value.Value
+			if lhs.Kind == value.KindBigInt {
+				sh := bigOrZero(acc.Big).Int64()
+				if sh >= 0 {
+					res = value.FromBigInt(new(big.Int).Rsh(bigOrZero(lhs.Big), uint(sh)))
+				} else {
+					res = value.FromBigInt(new(big.Int).Lsh(bigOrZero(lhs.Big), uint(-sh)))
+				}
+			} else {
+				res = value.Smi(lhs.ToInt32() >> (acc.ToUint32() & 31))
+			}
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
 			}
 			acc = res
 		case OpShiftRightLogical:
 			lhs := regs[ins.A]
+			if lhs.Kind == value.KindBigInt || acc.Kind == value.KindBigInt {
+				err := bigHostErr(host, "TypeError", "BigInts have no unsigned right shift, use >> instead")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
 			res := value.FromInt64(int64(lhs.ToUint32() >> (acc.ToUint32() & 31)))
 			if fb != nil && ins.FBSlot >= 0 {
 				fb.BinaryOps[ins.FBSlot].Record(lhs, acc, res)
@@ -491,6 +684,14 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			acc = res
 
 		case OpAddSmi:
+			if acc.Kind == value.KindBigInt {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
 			rhs := value.Smi(ins.A)
 			res := value.Add(acc, rhs)
 			if fb != nil && ins.FBSlot >= 0 {
@@ -498,6 +699,14 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 			acc = res
 		case OpSubSmi:
+			if acc.Kind == value.KindBigInt {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
 			rhs := value.Smi(ins.A)
 			res := value.Sub(acc, rhs)
 			if fb != nil && ins.FBSlot >= 0 {
@@ -505,6 +714,14 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 			acc = res
 		case OpMulSmi:
+			if acc.Kind == value.KindBigInt {
+				err := bigHostErr(host, "TypeError", "Cannot mix BigInt and other types, use explicit conversions")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
 			rhs := value.Smi(ins.A)
 			res := value.Mul(acc, rhs)
 			if fb != nil && ins.FBSlot >= 0 {
@@ -513,6 +730,10 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			acc = res
 
 		case OpInc:
+			if acc.Kind == value.KindBigInt {
+				acc = value.FromBigInt(new(big.Int).Add(bigOrZero(acc.Big), big.NewInt(1)))
+				break
+			}
 			rhs := value.Smi(1)
 			res := value.Add(acc, rhs)
 			if fb != nil && ins.FBSlot >= 0 {
@@ -520,6 +741,10 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 			acc = res
 		case OpDec:
+			if acc.Kind == value.KindBigInt {
+				acc = value.FromBigInt(new(big.Int).Sub(bigOrZero(acc.Big), big.NewInt(1)))
+				break
+			}
 			rhs := value.Smi(1)
 			res := value.Sub(acc, rhs)
 			if fb != nil && ins.FBSlot >= 0 {
@@ -527,18 +752,32 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 			acc = res
 		case OpNegate:
-			if acc.Kind == value.KindSmi && acc.Int != math.MinInt32 {
+			if acc.Kind == value.KindBigInt {
+				acc = value.FromBigInt(new(big.Int).Neg(bigOrZero(acc.Big)))
+			} else if acc.Kind == value.KindSmi && acc.Int != math.MinInt32 {
 				acc = value.Smi(-acc.Int)
 			} else {
 				acc = value.FromNumber(-acc.ToNumber())
 			}
 		case OpBitwiseNot:
-			acc = value.Smi(^acc.ToInt32())
+			if acc.Kind == value.KindBigInt {
+				acc = value.FromBigInt(new(big.Int).Not(bigOrZero(acc.Big)))
+			} else {
+				acc = value.Smi(^acc.ToInt32())
+			}
 		case OpLogicalNot:
 			acc = value.FromBool(!acc.Truthy())
 		case OpTypeOf:
 			acc = value.FromString(acc.Typeof())
 		case OpToNumber:
+			if acc.Kind == value.KindBigInt {
+				err := bigHostErr(host, "TypeError", "Cannot convert a BigInt value to a number")
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
 			acc = value.FromNumber(acc.ToNumber())
 
 		case OpTestEqual:
@@ -986,6 +1225,17 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 			acc = vals
 
+		case OpGetAsyncIterator:
+			it, err := getAsyncIterator(ctx, host, acc)
+			if err != nil {
+				if nextPC, handled := handleErr(err); handled {
+					pc = nextPC
+					continue
+				}
+				return value.Undefined(), err
+			}
+			acc = it
+
 		case OpCallAnyReceiver:
 			callee := regs[ins.A]
 			if callee.Kind != value.KindFunction && callee.Kind != value.KindNative && !(callee.Kind == value.KindObject && callee.Obj != nil && callee.Obj.ProxyData != nil) {
@@ -1111,6 +1361,20 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			acc = res
 
 		case OpYield:
+			if ba.IsAsync && ba.IsGenerator {
+				return value.Undefined(), &asyncYieldSuspend{
+					yielded: acc,
+					state: FrameState{
+						PC:           pc,
+						Regs:         regs,
+						Args:         frame.Args,
+						NewTarget:    frame.NewTarget,
+						Env:          env,
+						Handlers:     handlers,
+						PendingStack: pendingStack,
+					},
+				}
+			}
 			if ins.A == 1 {
 				// yield* iterable
 				vals, err := collectIterValues(ctx, host, acc)
@@ -1248,6 +1512,157 @@ func makeGeneratorIterator(host Host, items []value.Value) value.Value {
 		}))
 	}
 	return value.FromObject(it)
+}
+
+type asyncYieldSuspend struct {
+	yielded value.Value
+	state   FrameState
+}
+
+func (a *asyncYieldSuspend) Error() string { return "async generator yield" }
+
+func makeAsyncGeneratorIterator(host Host, fn *value.Function, this value.Value, initFrame FrameState) value.Value {
+	it := value.NewObject(host.Shapes(), host.ObjectProto())
+	curFrame := initFrame
+	started := false
+	finished := false
+
+	makeIterResult := func(v value.Value, done bool) value.Value {
+		obj := value.NewObject(host.Shapes(), host.ObjectProto())
+		obj.Set("value", v)
+		obj.Set("done", value.FromBool(done))
+		return value.FromObject(obj)
+	}
+
+	it.Set("next", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if finished {
+			return host.NewResolvedPromise(makeIterResult(value.Undefined(), true)), nil
+		}
+		if started {
+			if len(args) > 0 {
+				curFrame.Acc = args[0]
+			} else {
+				curFrame.Acc = value.Undefined()
+			}
+		}
+		started = true
+
+		outP, resolve, reject := host.NewPendingPromise()
+		var step func(sctx context.Context, fs FrameState)
+		step = func(sctx context.Context, fs FrameState) {
+			res, err := RunFromFrame(sctx, host, fn, this, fs)
+			if ys, ok := err.(*asyncYieldSuspend); ok {
+				curFrame = ys.state
+				// If yielded value is itself a Promise, unwrap it before resolving {value, done:false}.
+				if ys.yielded.Kind == value.KindObject && ys.yielded.Obj != nil && ys.yielded.Obj.PromiseData != nil {
+					host.AttachPromiseHandlers(ys.yielded,
+						func(_ context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+							var val value.Value
+							if len(rargs) > 0 {
+								val = rargs[0]
+							}
+							resolve(makeIterResult(val, false))
+							return value.Undefined(), nil
+						},
+						func(_ context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+							finished = true
+							var reason value.Value
+							if len(rargs) > 0 {
+								reason = rargs[0]
+							}
+							reject(reason)
+							return value.Undefined(), nil
+						},
+					)
+					return
+				}
+				resolve(makeIterResult(ys.yielded, false))
+				return
+			}
+			if susp, ok := err.(*asyncSuspend); ok {
+				host.AttachPromiseHandlers(susp.awaited,
+					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+						st := susp.state
+						if len(rargs) > 0 {
+							st.Acc = rargs[0]
+						} else {
+							st.Acc = value.Undefined()
+						}
+						step(rctx, st)
+						return value.Undefined(), nil
+					},
+					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+						st := susp.state
+						var reason value.Value
+						if len(rargs) > 0 {
+							reason = rargs[0]
+						}
+						st.ThrowErr = &JSException{Val: reason}
+						step(rctx, st)
+						return value.Undefined(), nil
+					},
+				)
+				return
+			}
+			finished = true
+			if err != nil {
+				reject(errorToJSValue(host, err))
+				return
+			}
+			// Note: RunFromFrame on IsGenerator returns makeGeneratorIterator(yieldBuf)
+			// when falling off the end; for async generators return undefined or explicit return acc.
+			if res.Kind == value.KindObject && res.Obj != nil {
+				if nxt, ok := res.Obj.Get("next"); ok && nxt.Kind == value.KindNative {
+					res = value.Undefined()
+				}
+			}
+			resolve(makeIterResult(res, true))
+		}
+		step(ctx, curFrame)
+		return outP, nil
+	}))
+
+	it.Set("return", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		finished = true
+		var v value.Value
+		if len(args) > 0 {
+			v = args[0]
+		} else {
+			v = value.Undefined()
+		}
+		return host.NewResolvedPromise(makeIterResult(v, true)), nil
+	}))
+
+	if sym := host.WellKnownSymbol("asyncIterator"); sym != nil {
+		it.Set(sym.Key, value.FromNative(func(_ context.Context, recv value.Value, _ []value.Value) (value.Value, error) {
+			return recv, nil
+		}))
+	}
+	return value.FromObject(it)
+}
+
+func getAsyncIterator(ctx context.Context, host Host, v value.Value) (value.Value, error) {
+	if v.Kind == value.KindObject && v.Obj != nil && host != nil {
+		if sym := host.WellKnownSymbol("asyncIterator"); sym != nil {
+			if m, err := getNamedProperty(ctx, host, v, sym.Key, nil, -1); err == nil && (m.Kind == value.KindFunction || m.Kind == value.KindNative) {
+				return host.Call(ctx, m, v, nil)
+			}
+		}
+		if sym := host.WellKnownSymbol("iterator"); sym != nil {
+			if m, err := getNamedProperty(ctx, host, v, sym.Key, nil, -1); err == nil && (m.Kind == value.KindFunction || m.Kind == value.KindNative) {
+				return host.Call(ctx, m, v, nil)
+			}
+		}
+	}
+	arr, err := collectIterValues(ctx, host, v)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	var items []value.Value
+	if arr.Kind == value.KindArray && arr.Arr != nil {
+		items = arr.Arr.Elements
+	}
+	return makeGeneratorIterator(host, items), nil
 }
 
 func findCalleeName(code []Instruction, names []string, callPC int, fnReg int32) string {
@@ -1413,6 +1828,29 @@ func keyValFromInternal(host Host, key string) value.Value {
 		}
 	}
 	return value.FromString(key)
+}
+
+// EvalGetNamed performs full ECMAScript property lookup (including Proxy traps,
+// primitive wrapper prototypes, accessors, and exotic internal slots), shared
+// with Maglev and Turboshaft generic fallbacks.
+func EvalGetNamed(ctx context.Context, host Host, objVal value.Value, key string) (value.Value, error) {
+	return getNamedProperty(ctx, host, objVal, key, nil, -1)
+}
+
+// EvalSetNamed performs full ECMAScript property assignment (including Proxy
+// traps, inherited setters, Function.Props, and Array.length).
+func EvalSetNamed(ctx context.Context, host Host, objVal value.Value, key string, val value.Value) error {
+	return setNamedProperty(ctx, host, objVal, key, val, nil, -1)
+}
+
+// EvalGetKeyedSlow performs full ECMAScript computed property lookup.
+func EvalGetKeyedSlow(ctx context.Context, host Host, objVal, keyVal value.Value) (value.Value, error) {
+	return getKeyedProperty(ctx, host, objVal, keyVal)
+}
+
+// EvalSetKeyedSlow performs full ECMAScript computed property assignment.
+func EvalSetKeyedSlow(ctx context.Context, host Host, objVal, keyVal, val value.Value) error {
+	return setKeyedProperty(ctx, host, objVal, keyVal, val)
 }
 
 func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key string, fb *value.FeedbackVector, fbSlot int32) (value.Value, error) {
@@ -1591,6 +2029,12 @@ func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key st
 	case value.KindBool:
 		if host != nil && host.BoolProto() != nil {
 			return lookupOnProtoWithReceiver(ctx, host, host.BoolProto(), objVal, key)
+		}
+		return value.Undefined(), nil
+
+	case value.KindBigInt:
+		if host != nil && host.BigIntProto() != nil {
+			return lookupOnProtoWithReceiver(ctx, host, host.BigIntProto(), objVal, key)
 		}
 		return value.Undefined(), nil
 
@@ -2074,4 +2518,18 @@ func collectIterValues(ctx context.Context, host Host, v value.Value) (value.Val
 		}
 	}
 	return value.FromArray(value.NewArray(elems, host.ArrayProto())), nil
+}
+
+func bigOrZero(b *big.Int) *big.Int {
+	if b == nil {
+		return new(big.Int)
+	}
+	return b
+}
+
+func bigHostErr(host Host, name, msg string) *JSException {
+	if host != nil {
+		return &JSException{Val: host.MakeError(name, msg)}
+	}
+	return &JSException{Val: value.FromString(name + ": " + msg)}
 }

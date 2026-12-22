@@ -17,13 +17,21 @@ type Lexer struct {
 
 // NewLexer creates a lexer for src.
 func NewLexer(src string) *Lexer {
-	return &Lexer{src: src, line: 1, canStartRegex: true}
+	pos := 0
+	if strings.HasPrefix(src, "#!") {
+		if nl := strings.IndexByte(src, '\n'); nl >= 0 {
+			pos = nl
+		} else {
+			pos = len(src)
+		}
+	}
+	return &Lexer{src: src, pos: pos, line: 1, canStartRegex: true}
 }
 
 func (l *Lexer) finish(t Token) Token {
 	t.End = l.pos
 	switch t.Kind {
-	case TokIdent, TokNumber, TokString, TokTemplate, TokTemplateTail, TokRegExp,
+	case TokIdent, TokNumber, TokBigInt, TokString, TokTemplate, TokTemplateTail, TokRegExp,
 		TokRParen, TokRBracket, TokRBrace, TokInc, TokDec,
 		TokThis, TokTrue, TokFalse, TokNull, TokSuper:
 		l.canStartRegex = false
@@ -43,6 +51,14 @@ func (l *Lexer) Next() Token {
 	line := l.line
 	ch := l.src[l.pos]
 
+	if ch == '#' && l.pos+1 < len(l.src) && isIdentStart(l.src[l.pos+1]) {
+		l.pos += 2
+		for l.pos < len(l.src) && isIdentPart(l.src[l.pos]) {
+			l.pos++
+		}
+		return l.finish(Token{Kind: TokIdent, Lit: l.src[start:l.pos], Pos: start, Line: line, NewlineBefore: nlBefore})
+	}
+
 	if isIdentStart(ch) {
 		for l.pos < len(l.src) && isIdentPart(l.src[l.pos]) {
 			l.pos++
@@ -55,7 +71,13 @@ func (l *Lexer) Next() Token {
 	}
 
 	if isDigit(ch) || (ch == '.' && l.pos+1 < len(l.src) && isDigit(l.src[l.pos+1])) {
-		lit := l.scanNumber()
+		lit, isBig := l.scanNumber()
+		if isBig {
+			if strings.ContainsAny(lit, ".eE") {
+				return l.finish(Token{Kind: TokIllegal, Lit: "invalid BigInt literal", Pos: start, Line: line, NewlineBefore: nlBefore})
+			}
+			return l.finish(Token{Kind: TokBigInt, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
+		}
 		return l.finish(Token{Kind: TokNumber, Lit: lit, Pos: start, Line: line, NewlineBefore: nlBefore})
 	}
 
@@ -300,8 +322,16 @@ func (l *Lexer) skipSpaceAndComments() bool {
 	return nl
 }
 
-func (l *Lexer) scanNumber() string {
+func (l *Lexer) scanNumber() (string, bool) {
 	start := l.pos
+	finishNum := func() (string, bool) {
+		raw := strings.ReplaceAll(l.src[start:l.pos], "_", "")
+		if l.pos < len(l.src) && l.src[l.pos] == 'n' {
+			l.pos++
+			return raw, true
+		}
+		return raw, false
+	}
 	if l.src[l.pos] == '0' && l.pos+1 < len(l.src) {
 		next := l.src[l.pos+1]
 		if next == 'x' || next == 'X' {
@@ -309,21 +339,21 @@ func (l *Lexer) scanNumber() string {
 			for l.pos < len(l.src) && (isHexDigit(l.src[l.pos]) || l.src[l.pos] == '_') {
 				l.pos++
 			}
-			return strings.ReplaceAll(l.src[start:l.pos], "_", "")
+			return finishNum()
 		}
 		if next == 'b' || next == 'B' {
 			l.pos += 2
 			for l.pos < len(l.src) && (l.src[l.pos] == '0' || l.src[l.pos] == '1' || l.src[l.pos] == '_') {
 				l.pos++
 			}
-			return strings.ReplaceAll(l.src[start:l.pos], "_", "")
+			return finishNum()
 		}
 		if next == 'o' || next == 'O' {
 			l.pos += 2
 			for l.pos < len(l.src) && ((l.src[l.pos] >= '0' && l.src[l.pos] <= '7') || l.src[l.pos] == '_') {
 				l.pos++
 			}
-			return strings.ReplaceAll(l.src[start:l.pos], "_", "")
+			return finishNum()
 		}
 	}
 	for l.pos < len(l.src) && (isDigit(l.src[l.pos]) || l.src[l.pos] == '_') {
@@ -344,7 +374,7 @@ func (l *Lexer) scanNumber() string {
 			l.pos++
 		}
 	}
-	return strings.ReplaceAll(l.src[start:l.pos], "_", "")
+	return finishNum()
 }
 
 func (l *Lexer) scanString(quote byte) (string, bool) {

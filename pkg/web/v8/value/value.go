@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -25,6 +26,7 @@ const (
 	KindFunction
 	KindNative
 	KindSymbol
+	KindBigInt
 )
 
 // NativeFunc is a host-implemented Go function callable from JS.
@@ -42,6 +44,7 @@ type Value struct {
 	Fn   *Function
 	Nat  NativeFunc
 	Sym  *Symbol
+	Big  *big.Int
 }
 
 func Undefined() Value           { return Value{Kind: KindUndefined} }
@@ -54,6 +57,30 @@ func FromObject(o *Object) Value { return Value{Kind: KindObject, Obj: o} }
 func FromArray(a *Array) Value   { return Value{Kind: KindArray, Arr: a} }
 func FromFunc(f *Function) Value { return Value{Kind: KindFunction, Fn: f} }
 func FromSymbol(s *Symbol) Value { return Value{Kind: KindSymbol, Sym: s} }
+func FromBigInt(b *big.Int) Value {
+	if b == nil {
+		b = new(big.Int)
+	}
+	return Value{Kind: KindBigInt, Big: new(big.Int).Set(b)}
+}
+
+// ParseBigIntString parses an ECMAScript BigInt string ("", decimal, 0x, 0b, 0o).
+func ParseBigIntString(raw string) (*big.Int, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return new(big.Int), true
+	}
+	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+		return new(big.Int).SetString(s[2:], 16)
+	}
+	if strings.HasPrefix(s, "0b") || strings.HasPrefix(s, "0B") {
+		return new(big.Int).SetString(s[2:], 2)
+	}
+	if strings.HasPrefix(s, "0o") || strings.HasPrefix(s, "0O") {
+		return new(big.Int).SetString(s[2:], 8)
+	}
+	return new(big.Int).SetString(s, 10)
+}
 func FromNative(fn NativeFunc) Value {
 	return Value{Kind: KindNative, Nat: fn}
 }
@@ -84,6 +111,8 @@ func (v Value) Truthy() bool {
 		return v.Num != 0 && !math.IsNaN(v.Num)
 	case KindString:
 		return len(v.Str) != 0
+	case KindBigInt:
+		return v.Big != nil && v.Big.Sign() != 0
 	default:
 		return true
 	}
@@ -191,6 +220,11 @@ func (v Value) ToString() string {
 		return "function () { [native code] }"
 	case KindSymbol:
 		return v.Sym.String()
+	case KindBigInt:
+		if v.Big == nil {
+			return "0"
+		}
+		return v.Big.String()
 	case KindObject:
 		if v.Obj != nil {
 			if v.Obj.RegExpData != nil {
@@ -241,6 +275,8 @@ func (v Value) Typeof() string {
 		return "function"
 	case KindSymbol:
 		return "symbol"
+	case KindBigInt:
+		return "bigint"
 	case KindObject:
 		if v.Obj != nil && v.Obj.ProxyData != nil {
 			return v.Obj.ProxyData.Target.Typeof()
@@ -274,6 +310,11 @@ func StrictEqual(a, b Value) bool {
 		return a.Fn == b.Fn
 	case KindSymbol:
 		return a.Sym == b.Sym
+	case KindBigInt:
+		if a.Big == nil || b.Big == nil {
+			return a.Big == b.Big
+		}
+		return a.Big.Cmp(b.Big) == 0
 	default:
 		return false
 	}
@@ -299,7 +340,45 @@ func AbstractEqual(a, b Value) bool {
 	if b.Kind == KindBool {
 		return AbstractEqual(a, FromNumber(b.ToNumber()))
 	}
+	if a.Kind == KindBigInt && b.Kind == KindString {
+		if bi, ok := ParseBigIntString(b.Str); ok {
+			return a.Big != nil && a.Big.Cmp(bi) == 0
+		}
+		return false
+	}
+	if a.Kind == KindString && b.Kind == KindBigInt {
+		if bi, ok := ParseBigIntString(a.Str); ok {
+			return b.Big != nil && bi.Cmp(b.Big) == 0
+		}
+		return false
+	}
+	if a.Kind == KindBigInt && b.IsNumeric() {
+		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		return ok && cmp == 0
+	}
+	if a.IsNumeric() && b.Kind == KindBigInt {
+		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		return ok && cmp == 0
+	}
 	return false
+}
+
+func compareBigIntNumber(b *big.Int, f float64) (int, bool) {
+	if math.IsNaN(f) {
+		return 0, false
+	}
+	if b == nil {
+		b = new(big.Int)
+	}
+	if math.IsInf(f, 1) {
+		return -1, true
+	}
+	if math.IsInf(f, -1) {
+		return 1, true
+	}
+	bf := new(big.Float).SetPrec(256).SetInt(b)
+	ff := new(big.Float).SetPrec(256).SetFloat64(f)
+	return bf.Cmp(ff), true
 }
 
 // Add implements JavaScript + (numeric addition or string concatenation).
@@ -359,6 +438,17 @@ func LessThan(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int < b.Int
 	}
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
+		return a.Big.Cmp(b.Big) < 0
+	}
+	if a.Kind == KindBigInt && b.IsNumeric() {
+		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		return ok && cmp < 0
+	}
+	if a.IsNumeric() && b.Kind == KindBigInt {
+		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		return ok && cmp > 0
+	}
 	if a.Kind == KindString && b.Kind == KindString {
 		return a.Str < b.Str
 	}
@@ -369,6 +459,17 @@ func LessThan(a, b Value) bool {
 func LessEqual(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int <= b.Int
+	}
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
+		return a.Big.Cmp(b.Big) <= 0
+	}
+	if a.Kind == KindBigInt && b.IsNumeric() {
+		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		return ok && cmp <= 0
+	}
+	if a.IsNumeric() && b.Kind == KindBigInt {
+		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		return ok && cmp >= 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
 		return a.Str <= b.Str
@@ -381,6 +482,17 @@ func GreaterThan(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int > b.Int
 	}
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
+		return a.Big.Cmp(b.Big) > 0
+	}
+	if a.Kind == KindBigInt && b.IsNumeric() {
+		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		return ok && cmp > 0
+	}
+	if a.IsNumeric() && b.Kind == KindBigInt {
+		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		return ok && cmp < 0
+	}
 	if a.Kind == KindString && b.Kind == KindString {
 		return a.Str > b.Str
 	}
@@ -391,6 +503,17 @@ func GreaterThan(a, b Value) bool {
 func GreaterEqual(a, b Value) bool {
 	if a.Kind == KindSmi && b.Kind == KindSmi {
 		return a.Int >= b.Int
+	}
+	if a.Kind == KindBigInt && b.Kind == KindBigInt && a.Big != nil && b.Big != nil {
+		return a.Big.Cmp(b.Big) >= 0
+	}
+	if a.Kind == KindBigInt && b.IsNumeric() {
+		cmp, ok := compareBigIntNumber(a.Big, b.ToNumber())
+		return ok && cmp >= 0
+	}
+	if a.IsNumeric() && b.Kind == KindBigInt {
+		cmp, ok := compareBigIntNumber(b.Big, a.ToNumber())
+		return ok && cmp <= 0
 	}
 	if a.Kind == KindString && b.Kind == KindString {
 		return a.Str >= b.Str

@@ -4,8 +4,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // SymbolKeyPrefix marks internal property keys representing ECMAScript Symbols.
@@ -189,9 +191,13 @@ type JSPromise struct {
 	Handled   bool
 }
 
-// JSArrayBuffer is the internal backing store for an ECMAScript ArrayBuffer.
+// JSArrayBuffer is the internal backing store for an ECMAScript ArrayBuffer or SharedArrayBuffer.
 type JSArrayBuffer struct {
-	Data []byte
+	Mu            sync.Mutex
+	Data          []byte
+	Shared        bool
+	Growable      bool
+	MaxByteLength int
 }
 
 // JSTypedArray is the internal backing store for ECMAScript TypedArray views.
@@ -227,10 +233,16 @@ func (ta *JSTypedArray) GetElement(i int) Value {
 		return Smi(int32(binary.LittleEndian.Uint32(b)))
 	case "Uint32Array":
 		return FromInt64(int64(binary.LittleEndian.Uint32(b)))
+	case "Float16Array":
+		return FromNumber(float64(Float16ToFloat32(binary.LittleEndian.Uint16(b))))
 	case "Float32Array":
 		return FromNumber(float64(math.Float32frombits(binary.LittleEndian.Uint32(b))))
 	case "Float64Array":
 		return FromNumber(math.Float64frombits(binary.LittleEndian.Uint64(b)))
+	case "BigInt64Array":
+		return FromBigInt(big.NewInt(int64(binary.LittleEndian.Uint64(b))))
+	case "BigUint64Array":
+		return FromBigInt(new(big.Int).SetUint64(binary.LittleEndian.Uint64(b)))
 	default:
 		return Undefined()
 	}
@@ -268,11 +280,92 @@ func (ta *JSTypedArray) SetElement(i int, v Value) {
 		binary.LittleEndian.PutUint32(b, uint32(v.ToInt32()))
 	case "Uint32Array":
 		binary.LittleEndian.PutUint32(b, v.ToUint32())
+	case "Float16Array":
+		binary.LittleEndian.PutUint16(b, Float32ToFloat16(float32(v.ToNumber())))
 	case "Float32Array":
 		binary.LittleEndian.PutUint32(b, math.Float32bits(float32(v.ToNumber())))
 	case "Float64Array":
 		binary.LittleEndian.PutUint64(b, math.Float64bits(v.ToNumber()))
+	case "BigInt64Array", "BigUint64Array":
+		var u uint64
+		if v.Kind == KindBigInt && v.Big != nil {
+			mask := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 64), big.NewInt(1))
+			u = new(big.Int).And(v.Big, mask).Uint64()
+		} else {
+			u = uint64(int64(v.ToNumber()))
+		}
+		binary.LittleEndian.PutUint64(b, u)
 	}
+}
+
+// Float16ToFloat32 converts an IEEE-754 binary16 word to float32.
+func Float16ToFloat32(h uint16) float32 {
+	sign := uint32(h>>15) << 31
+	exp := uint32((h >> 10) & 0x1f)
+	mant := uint32(h & 0x3ff)
+	switch exp {
+	case 0:
+		if mant == 0 {
+			return math.Float32frombits(sign)
+		}
+		// Subnormal binary16 -> normalized float32
+		e := int32(-14)
+		for (mant & 0x400) == 0 {
+			mant <<= 1
+			e--
+		}
+		mant &= 0x3ff
+		return math.Float32frombits(sign | (uint32(e+127) << 23) | (mant << 13))
+	case 0x1f:
+		return math.Float32frombits(sign | 0x7f800000 | (mant << 13))
+	default:
+		return math.Float32frombits(sign | ((exp + 127 - 15) << 23) | (mant << 13))
+	}
+}
+
+// Float32ToFloat16 converts a float32 to IEEE-754 binary16 (round-to-nearest-even).
+func Float32ToFloat16(f float32) uint16 {
+	if math.IsNaN(float64(f)) {
+		return 0x7e00
+	}
+	bits := math.Float32bits(f)
+	sign := uint16((bits >> 16) & 0x8000)
+	exp := int32((bits>>23)&0xff) - 127 + 15
+	mant := bits & 0x7fffff
+	if exp <= 0 {
+		if exp < -10 {
+			return sign
+		}
+		mant |= 0x800000
+		shift := uint32(14 - exp)
+		half := uint32(1) << (shift - 1)
+		sub := mant >> shift
+		rem := mant & ((uint32(1) << shift) - 1)
+		if rem > half || (rem == half && (sub&1) != 0) {
+			sub++
+		}
+		return sign | uint16(sub)
+	}
+	if exp >= 0x1f {
+		if exp == 128+15 && mant != 0 {
+			return sign | 0x7e00
+		}
+		return sign | 0x7c00
+	}
+	half := uint32(0x1000)
+	m16 := mant >> 13
+	rem := mant & 0x1fff
+	if rem > half || (rem == half && (m16&1) != 0) {
+		m16++
+		if m16 >= 0x400 {
+			m16 = 0
+			exp++
+			if exp >= 0x1f {
+				return sign | 0x7c00
+			}
+		}
+	}
+	return sign | (uint16(exp) << 10) | uint16(m16)
 }
 
 // JSDataView is the internal backing store for an ECMAScript DataView.

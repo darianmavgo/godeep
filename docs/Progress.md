@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-368 capabilities of 130 drivers and subsystems: 158 confirmed native, 10 seen on Parallels.
+369 capabilities of 130 drivers and subsystems: 158 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -967,6 +967,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Chromium V8 parity: BigInt, Float16Array, SAB/Atomics, ES2022-ES2026 & Intl, private class fields, async generators, Maglev/Turboshaft inlining & Float64 Phi unboxing, ARM64/AMD64 FP+bitwise codegen | 2026-12-22 14:32 |  |  | Closed remaining V8 engine & tier gaps: BigInt literals/ops/BigInt64Array/BigUint64Array, Float16Array & DataView methods, SharedArrayBuffer+Atomics, WeakRef+FinalizationRegistry, native ECMA-402 Intl, ES2022 private class fields/methods/#x in obj/static blocks, async function* & for-await-of, ES2023-2026 Array/Set/Object.groupBy/Map.groupBy/Iterator/Promise.try/Promise.withResolvers/RegExp.escape/Uint8Array base64+hex, Maglev forward-merge Phis + polymorphic ICs + dense Array/TypedArray/closure/this/arrow coverage, Turboshaft monomorphic CallIC inlining + Int32/Float64 loop Phi unboxing, and ARM64/AMD64 FP+bitwise codegen; verified with nofakes, go vet, 50x pkg/web/v8 stress tests, and full pkg/web/js + content + gofar suites. |
 | Handle empty statements (nil AST Stmt) in Ignition compiler | 2026-12-22 12:37 |  |  | Fixed compileStmt(nil) returning unsupported statement <nil> on minified JS empty statements (;); verified by go test -count=3 ./pkg/web/v8/... and authcheck all |
 | Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
 | Milestone 2: All 5 GoFar DOM/BOM prelude files boot natively on Pure-Go V8 | 2026-12-22 11:49 |  |  | Implemented destructuring, spread, template literals, RegExp, Symbol, WeakMap/WeakSet, Proxy/Reflect, Promise+microtasks, ArrayBuffer/TypedArray/DataView, Date, async/await, generators in pkg/web/v8; all 5/5 prelude files (00_base, 10_events, 20_dom, 30_bom, 90_browser) boot in ~0.14s with real DOM mutation, events, promises, and URL; verified by go test -count=3 and nofakes |

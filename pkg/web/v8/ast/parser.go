@@ -424,6 +424,7 @@ func (p *parser) parseClassDecl() (*ClassDecl, error) {
 		SuperExpr:   ce.SuperExpr,
 		Constructor: ce.Constructor,
 		Methods:     ce.Methods,
+		Fields:      ce.Fields,
 	}, nil
 }
 
@@ -458,11 +459,20 @@ func (p *parser) parseClass(requireName bool) (*ClassExpr, error) {
 		isAsync := false
 		isGen := false
 		kind := ""
-		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon {
+		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind == TokLBrace {
+			p.advance() // static
+			blk, err := p.parseBlock()
+			if err != nil {
+				return nil, err
+			}
+			cd.Fields = append(cd.Fields, ClassField{Static: true, StaticBlock: blk.Body})
+			continue
+		}
+		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace {
 			isStatic = true
 			p.advance()
 		}
-		if p.cur.Kind == TokIdent && p.cur.Lit == "async" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && !p.peek.NewlineBefore {
+		if p.cur.Kind == TokIdent && p.cur.Lit == "async" && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace && !p.peek.NewlineBefore {
 			isAsync = true
 			p.advance()
 		}
@@ -470,7 +480,7 @@ func (p *parser) parseClass(requireName bool) (*ClassExpr, error) {
 			isGen = true
 			p.advance()
 		}
-		if !isAsync && !isGen && p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon {
+		if !isAsync && !isGen && p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") && p.peek.Kind != TokLParen && p.peek.Kind != TokAssign && p.peek.Kind != TokSemicolon && p.peek.Kind != TokRBrace {
 			kind = p.advance().Lit
 		}
 		var mname string
@@ -488,9 +498,28 @@ func (p *parser) parseClass(requireName bool) (*ClassExpr, error) {
 		} else {
 			tok := p.advance()
 			if tok.Kind != TokIdent && tok.Lit == "" {
-				return nil, fmt.Errorf("line %d: expected method name", tok.Line)
+				return nil, fmt.Errorf("line %d: expected method or field name", tok.Line)
 			}
 			mname = tok.Lit
+		}
+		if !isAsync && !isGen && kind == "" && p.cur.Kind != TokLParen {
+			var initExpr Expr
+			if p.cur.Kind == TokAssign {
+				p.advance()
+				var err error
+				initExpr, err = p.parseAssign()
+				if err != nil {
+					return nil, err
+				}
+			}
+			p.consumeSemi()
+			cd.Fields = append(cd.Fields, ClassField{
+				Name:     mname,
+				Computed: computed,
+				Init:     initExpr,
+				Static:   isStatic,
+			})
+			continue
 		}
 		params, patterns, defaults, rest, err := p.parseParamListFull()
 		if err != nil {
@@ -661,6 +690,11 @@ func (p *parser) parseDoWhile() (*DoWhileStmt, error) {
 
 func (p *parser) parseFor() (Stmt, error) {
 	p.advance() // for
+	isAwait := false
+	if p.cur.Kind == TokIdent && p.cur.Lit == "await" {
+		isAwait = true
+		p.advance()
+	}
 	if _, err := p.expect(TokLParen); err != nil {
 		return nil, err
 	}
@@ -697,7 +731,7 @@ func (p *parser) parseFor() (Stmt, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &ForInOfStmt{IsOf: isOf, IsDecl: true, Kind: declKind, Name: name, Pattern: pat, Iter: iter, Body: body}, nil
+			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: true, Kind: declKind, Name: name, Pattern: pat, Iter: iter, Body: body}, nil
 		}
 		// Normal C-style for with var decl
 		var initExpr Expr
@@ -763,7 +797,7 @@ func (p *parser) parseFor() (Stmt, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &ForInOfStmt{IsOf: isOf, IsDecl: false, Name: name, Iter: iter, Body: body}, nil
+			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Name: name, Iter: iter, Body: body}, nil
 		}
 		e, err := p.parseExpr()
 		if err != nil {
@@ -783,13 +817,13 @@ func (p *parser) parseFor() (Stmt, error) {
 				return nil, err
 			}
 			if id, ok := e.(*Ident); ok {
-				return &ForInOfStmt{IsOf: isOf, IsDecl: false, Name: id.Name, Iter: iter, Body: body}, nil
+				return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Name: id.Name, Iter: iter, Body: body}, nil
 			}
 			pat, err := exprToPattern(e)
 			if err != nil {
 				return nil, err
 			}
-			return &ForInOfStmt{IsOf: isOf, IsDecl: false, Pattern: pat, Iter: iter, Body: body}, nil
+			return &ForInOfStmt{IsOf: isOf, IsAwait: isAwait, IsDecl: false, Pattern: pat, Iter: iter, Body: body}, nil
 		}
 		initS = &ExprStmt{Expr: e}
 	}
@@ -1302,6 +1336,9 @@ func (p *parser) parsePrimary() (Expr, error) {
 	case TokNumber:
 		tok := p.advance()
 		return parseNumberLit(tok.Lit)
+	case TokBigInt:
+		tok := p.advance()
+		return &BigIntLit{Raw: tok.Lit}, nil
 	case TokString, TokTemplate:
 		tok := p.advance()
 		return &StringLit{Value: tok.Lit}, nil

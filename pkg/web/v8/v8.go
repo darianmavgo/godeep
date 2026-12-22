@@ -54,6 +54,7 @@ type Isolate struct {
 	strProto     *value.Object
 	numProto     *value.Object
 	boolProto    *value.Object
+	bigIntProto  *value.Object
 	funcProto    *value.Object
 	errProto     *value.Object
 	errProtos    map[string]*value.Object
@@ -90,6 +91,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	strProto := value.NewObject(shapes, objProto)
 	numProto := value.NewObject(shapes, objProto)
 	boolProto := value.NewObject(shapes, objProto)
+	bigIntProto := value.NewObject(shapes, objProto)
 	funcProto := value.NewObject(shapes, objProto)
 	errProto := value.NewObject(shapes, objProto)
 	mapProto := value.NewObject(shapes, objProto)
@@ -113,6 +115,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		strProto:     strProto,
 		numProto:     numProto,
 		boolProto:    boolProto,
+		bigIntProto:  bigIntProto,
 		funcProto:    funcProto,
 		errProto:     errProto,
 		errProtos:    make(map[string]*value.Object),
@@ -143,6 +146,7 @@ func (iso *Isolate) ObjectProto() *value.Object { return iso.objProto }
 func (iso *Isolate) StringProto() *value.Object { return iso.strProto }
 func (iso *Isolate) NumberProto() *value.Object { return iso.numProto }
 func (iso *Isolate) BoolProto() *value.Object   { return iso.boolProto }
+func (iso *Isolate) BigIntProto() *value.Object { return iso.bigIntProto }
 func (iso *Isolate) FuncProto() *value.Object   { return iso.funcProto }
 
 // RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
@@ -420,15 +424,20 @@ func (iso *Isolate) callJSWithTarget(ctx context.Context, fn *value.Function, th
 	}
 
 	// Tier-up state machine: Ignition -> Sparkplug -> Maglev -> Turboshaft
-	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && !ba.HasExceptions && !ba.NeedsEnv && !ba.RestParam && !ba.IgnitionOnly && newTarget.Kind == value.KindUndefined {
+	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && !ba.HasExceptions && !ba.NeedsEnv && !ba.IgnitionOnly && newTarget.Kind == value.KindUndefined {
 		score := fb.InvocationCount + fb.LoopTicks/16
 		switch fn.CurrentTier {
 		case value.TierIgnition:
-			if score >= iso.cfg.SparkplugThreshold {
+			if score >= iso.cfg.SparkplugThreshold && !ba.RestParam {
 				if fn.Sparkplug == nil {
 					fn.Sparkplug = sparkplug.Compile(ba)
 				}
 				fn.CurrentTier = value.TierSparkplug
+			} else if score >= iso.cfg.MaglevThreshold && ba.RestParam && maglev.CanCompile(ba) {
+				if mc, err := maglev.Compile(ba, fb); err == nil {
+					fn.Maglev = mc
+					fn.CurrentTier = value.TierMaglev
+				}
 			}
 		case value.TierSparkplug:
 			if score >= iso.cfg.MaglevThreshold && maglev.CanCompile(ba) {

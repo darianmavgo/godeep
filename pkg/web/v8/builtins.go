@@ -55,6 +55,9 @@ func (iso *Isolate) installBuiltins() {
 	iso.installTypedArrays()
 	iso.installDate()
 	iso.installPrimitives()
+	iso.installBigInt()
+	iso.installES2026Builtins()
+	iso.installIntl()
 }
 
 func (iso *Isolate) installConsole() {
@@ -225,6 +228,8 @@ func (iso *Isolate) installObject() {
 				return value.FromString("[object String]"), nil
 			case value.KindSymbol:
 				return value.FromString("[object Symbol]"), nil
+			case value.KindBigInt:
+				return value.FromString("[object BigInt]"), nil
 			case value.KindArray:
 				return value.FromString("[object Array]"), nil
 			case value.KindFunction, value.KindNative:
@@ -791,7 +796,15 @@ func (iso *Isolate) installErrors() {
 			if len(args) > 0 && args[0].Kind != value.KindUndefined {
 				msg = args[0].ToString()
 			}
-			return iso.MakeError(name, msg), nil
+			e := iso.MakeError(name, msg)
+			if len(args) > 1 && args[1].Kind == value.KindObject && args[1].Obj != nil {
+				if c, has := args[1].Obj.Get("cause"); has {
+					e.Obj.DefineProperty("cause", value.PropDesc{
+						HasValue: true, Value: c, Writable: true, Enumerable: false, Configurable: true,
+					})
+				}
+			}
+			return e, nil
 		})
 	}
 
@@ -1677,6 +1690,9 @@ func (iso *Isolate) installMath() {
 	m.Set("E", value.FromNumber(math.E))
 	m.Set("LN2", value.FromNumber(math.Ln2))
 	m.Set("LN10", value.FromNumber(math.Ln10))
+	m.Set("LOG2E", value.FromNumber(math.Log2E))
+	m.Set("LOG10E", value.FromNumber(math.Log10E))
+	m.Set("SQRT1_2", value.FromNumber(1/math.Sqrt2))
 	m.Set("SQRT2", value.FromNumber(math.Sqrt2))
 
 	unary := func(fn func(float64) float64) value.Value {
@@ -1695,7 +1711,63 @@ func (iso *Isolate) installMath() {
 	m.Set("log", unary(math.Log))
 	m.Set("log2", unary(math.Log2))
 	m.Set("log10", unary(math.Log10))
+	m.Set("log1p", unary(math.Log1p))
 	m.Set("exp", unary(math.Exp))
+	m.Set("expm1", unary(math.Expm1))
+	m.Set("cbrt", unary(math.Cbrt))
+	m.Set("cosh", unary(math.Cosh))
+	m.Set("sinh", unary(math.Sinh))
+	m.Set("tanh", unary(math.Tanh))
+	m.Set("acosh", unary(math.Acosh))
+	m.Set("asinh", unary(math.Asinh))
+	m.Set("atanh", unary(math.Atanh))
+	m.Set("fround", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.FromNumber(math.NaN()), nil
+		}
+		return value.FromNumber(float64(float32(args[0].ToNumber()))), nil
+	}))
+	m.Set("f16round", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.FromNumber(math.NaN()), nil
+		}
+		f := args[0].ToNumber()
+		if math.IsNaN(f) || math.IsInf(f, 0) || f == 0 {
+			return value.FromNumber(f), nil
+		}
+		return value.FromNumber(float64(value.Float16ToFloat32(value.Float32ToFloat16(float32(f))))), nil
+	}))
+	m.Set("hypot", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.Smi(0), nil
+		}
+		var maxAbs float64
+		vals := make([]float64, len(args))
+		for i, a := range args {
+			v := a.ToNumber()
+			if math.IsInf(v, 0) {
+				return value.FromNumber(math.Inf(1)), nil
+			}
+			vals[i] = v
+			if math.Abs(v) > maxAbs {
+				maxAbs = math.Abs(v)
+			}
+		}
+		var sum float64
+		for _, v := range vals {
+			if math.IsNaN(v) {
+				return value.FromNumber(math.NaN()), nil
+			}
+			if maxAbs > 0 {
+				r := v / maxAbs
+				sum += r * r
+			}
+		}
+		if maxAbs == 0 {
+			return value.Smi(0), nil
+		}
+		return value.FromNumber(maxAbs * math.Sqrt(sum)), nil
+	}))
 	m.Set("trunc", unary(math.Trunc))
 	m.Set("floor", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
@@ -1888,6 +1960,17 @@ func (iso *Isolate) writeJSONValue(ctx context.Context, sb *strings.Builder, v v
 		s = strings.ReplaceAll(s, `\u0026`, "&")
 		sb.WriteString(s)
 		return true, nil
+	case value.KindBigInt:
+		if bp := iso.bigIntProto; bp != nil {
+			if tj, ok := bp.Get("toJSON"); ok && (tj.Kind == value.KindFunction || tj.Kind == value.KindNative) {
+				res, err := iso.Call(ctx, tj, v, []value.Value{value.FromString("")})
+				if err != nil {
+					return false, err
+				}
+				return iso.writeJSONValue(ctx, sb, res, indent, depth, seen)
+			}
+		}
+		return false, &ignition.JSException{Val: iso.MakeError("TypeError", "Do not know how to serialize a BigInt")}
 	case value.KindArray:
 		if v.Arr == nil || len(v.Arr.Elements) == 0 {
 			sb.WriteString("[]")
@@ -2028,6 +2111,17 @@ func (iso *Isolate) toJSONAny(ctx context.Context, v value.Value, seen map[*valu
 		return v.Num, nil
 	case value.KindString:
 		return v.Str, nil
+	case value.KindBigInt:
+		if bp := iso.bigIntProto; bp != nil {
+			if tj, ok := bp.Get("toJSON"); ok && (tj.Kind == value.KindFunction || tj.Kind == value.KindNative) {
+				res, err := iso.Call(ctx, tj, v, []value.Value{value.FromString("")})
+				if err != nil {
+					return nil, err
+				}
+				return iso.toJSONAny(ctx, res, seen)
+			}
+		}
+		return nil, &ignition.JSException{Val: iso.MakeError("TypeError", "Do not know how to serialize a BigInt")}
 	case value.KindArray:
 		if v.Arr == nil {
 			return []any{}, nil
@@ -2360,8 +2454,24 @@ func (iso *Isolate) installPrimitives() {
 		f := args[0].Num
 		return value.FromBool(!math.IsNaN(f) && !math.IsInf(f, 0) && math.Trunc(f) == f), nil
 	}))
+	numCtor.Props.Set("isSafeInteger", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 || !args[0].IsNumeric() {
+			return value.FromBool(false), nil
+		}
+		if args[0].Kind == value.KindSmi {
+			return value.FromBool(true), nil
+		}
+		f := args[0].Num
+		return value.FromBool(!math.IsNaN(f) && !math.IsInf(f, 0) && math.Trunc(f) == f && math.Abs(f) <= 9007199254740991), nil
+	}))
 	numCtor.Props.Set("MAX_SAFE_INTEGER", value.FromNumber(9007199254740991))
 	numCtor.Props.Set("MIN_SAFE_INTEGER", value.FromNumber(-9007199254740991))
+	numCtor.Props.Set("EPSILON", value.FromNumber(math.Nextafter(1.0, 2.0)-1.0))
+	numCtor.Props.Set("MAX_VALUE", value.FromNumber(math.MaxFloat64))
+	numCtor.Props.Set("MIN_VALUE", value.FromNumber(math.SmallestNonzeroFloat64))
+	numCtor.Props.Set("POSITIVE_INFINITY", value.FromNumber(math.Inf(1)))
+	numCtor.Props.Set("NEGATIVE_INFINITY", value.FromNumber(math.Inf(-1)))
+	numCtor.Props.Set("NaN", value.FromNumber(math.NaN()))
 	iso.global.Set("Number", value.FromFunc(numCtor))
 
 	iso.boolProto.Set("toString", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
@@ -2456,6 +2566,12 @@ func (iso *Isolate) installPrimitives() {
 		}
 		return value.FromString(out), nil
 	}))
+	if pf, ok := iso.global.Get("parseInt"); ok {
+		numCtor.Props.Set("parseInt", pf)
+	}
+	if pf, ok := iso.global.Get("parseFloat"); ok {
+		numCtor.Props.Set("parseFloat", pf)
+	}
 	iso.global.Set("eval", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.Undefined(), nil

@@ -112,6 +112,7 @@ const (
 	OpGetSuperProperty         // acc = super.(Names[A])
 	OpGetIterKeys              // acc = Array of enumerable keys for for..in
 	OpGetIterValues            // acc = Array of iterable values for for..of
+	OpGetAsyncIterator         // acc = async iterator object { next() } for for-await-of
 
 	// Calls & Construction (FBSlot = CallIC index)
 	OpCallAnyReceiver       // acc = regs[A](regs[B : B+C]) with this=undefined
@@ -216,6 +217,7 @@ var opNames = [...]string{
 	OpGetSuperProperty:         "GetSuperProperty",
 	OpGetIterKeys:              "GetIterKeys",
 	OpGetIterValues:            "GetIterValues",
+	OpGetAsyncIterator:         "GetAsyncIterator",
 	OpCallAnyReceiver:          "CallAnyReceiver",
 	OpCallAnyReceiverSpread:    "CallAnyReceiverSpread",
 	OpCallProperty:             "CallProperty",

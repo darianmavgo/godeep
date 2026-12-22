@@ -481,14 +481,18 @@
   const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   define(g, "btoa", (s) => {
     s = String(s);
-    let out = "";
+    const parts = [];
+    let chunk = "";
     for (let i = 0; i < s.length; i += 3) {
       const a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2);
       if (a > 255 || b > 255 || c > 255) throw new DOMException("The string contains characters outside of the Latin1 range.", "InvalidCharacterError");
       const n = (a << 16) | ((b || 0) << 8) | (c || 0);
-      out += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < s.length ? B64[n & 63] : "=");
+      chunk += B64[n >> 18] + B64[(n >> 12) & 63] + (i + 1 < s.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < s.length ? B64[n & 63] : "=");
+      if (chunk.length >= 4096) { parts.push(chunk); chunk = ""; }
     }
-    return out;
+    if (parts.length === 0) return chunk;
+    if (chunk) parts.push(chunk);
+    return parts.join("");
   });
   const B64R = {};
   for (let i = 0; i < 64; i++) B64R[B64[i]] = i;
@@ -496,12 +500,19 @@
     s = String(s).replace(/[\t\n\f\r ]/g, "");
     if (s.length % 4 === 0) s = s.replace(/==?$/, "");
     if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
-    let out = "", bits = 0, acc = 0;
-    for (const ch of s) {
-      acc = ((acc << 6) | B64R[ch]) & 0xffffff; bits += 6;
-      if (bits >= 8) { bits -= 8; out += String.fromCharCode((acc >> bits) & 255); }
+    const parts = [];
+    let chunk = "", bits = 0, acc = 0;
+    for (let i = 0; i < s.length; i++) {
+      acc = ((acc << 6) | B64R[s[i]]) & 0xffffff; bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        chunk += String.fromCharCode((acc >> bits) & 255);
+        if (chunk.length >= 4096) { parts.push(chunk); chunk = ""; }
+      }
     }
-    return out;
+    if (parts.length === 0) return chunk;
+    if (chunk) parts.push(chunk);
+    return parts.join("");
   });
 
   // TextEncoder / TextDecoder (UTF-8; TextDecoder also windows-1252 and utf-16le)
