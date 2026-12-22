@@ -345,14 +345,51 @@
     const [, , sx, sy] = vp();
     g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
   });
-  define(g, "screen", {
-    get width() { return vp()[0]; },
-    get height() { return vp()[1]; },
-    get availWidth() { return vp()[0]; },
-    get availHeight() { return vp()[1]; },
-    colorDepth: 24, pixelDepth: 24,
-    orientation: { type: "landscape-primary", angle: 0, addEventListener() {}, removeEventListener() {} },
-  });
+  // Screen (CSSOM View §4.3): the output device is the page's viewport, so
+  // the screen and its available area are the viewport's size. Colour depth
+  // is 24 (8 bits per channel), as the spec requires for sRGB displays.
+  class ScreenOrientation extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get type() { const [w, h] = vp(); return w >= h ? "landscape-primary" : "portrait-primary"; }
+    get angle() { return 0; }
+    lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
+    unlock() {}
+  }
+  g.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
+  class Screen extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get width() { return vp()[0]; }
+    get height() { return vp()[1]; }
+    get availWidth() { return vp()[0]; }
+    get availHeight() { return vp()[1]; }
+    get availLeft() { return 0; }
+    get availTop() { return 0; }
+    get colorDepth() { return 24; }
+    get pixelDepth() { return 24; }
+    get isExtended() { return false; }
+    get orientation() { return screenOrientation; }
+  }
+  g.__defineHandlers(Screen.prototype, ["onchange"]);
+  const screenOrientation = Object.create(ScreenOrientation.prototype);
+  define(g, "ScreenOrientation", ScreenOrientation);
+  define(g, "Screen", Screen);
+  define(g, "screen", Object.create(Screen.prototype));
+
+  // VisualViewport (CSSOM View §7): no pinch zoom, so the visual viewport
+  // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  class VisualViewport extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get offsetLeft() { return 0; }
+    get offsetTop() { return 0; }
+    get pageLeft() { return vp()[2]; }
+    get pageTop() { return vp()[3]; }
+    get width() { return vp()[0]; }
+    get height() { return vp()[1]; }
+    get scale() { return 1; }
+  }
+  g.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
+  define(g, "VisualViewport", VisualViewport);
+  define(g, "visualViewport", Object.create(VisualViewport.prototype));
 
   // ---- crypto (backed by Go crypto/rand + crypto/* via __crypto) ----------
   const cryptoHost = (...a) => (typeof __crypto === "function" ? __crypto(...a) : null);
@@ -783,6 +820,8 @@
     preventSilentAccess: () => Promise.resolve(),
   };
 
+  const navLanguages = Object.freeze(["en-US", "en"]);
+  const navCPUs = (() => { const n = typeof __webapi === "function" ? Number(__webapi("cpus")) : 0; return n >= 1 ? Math.floor(n) : 1; })();
   define(g, "navigator", {
     userAgent: ua,
     appName: "Netscape",
@@ -791,13 +830,17 @@
     product: "Gecko",
     vendor: navVendor,
     platform: navPlatform,
-    language: "en-US",
-    languages: ["en-US", "en"],
+    get language() { return navLanguages[0]; },
+    // HTML §8.9.1.3: the user's preferred languages, most preferred first;
+    // the same frozen array until they change, and [0] is navigator.language.
+    get languages() { return navLanguages; },
     onLine: true,
     cookieEnabled: true,
-    hardwareConcurrency: 4,
+    // HTML §8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
+    get hardwareConcurrency() { return navCPUs; },
     deviceMemory: 8,
-    maxTouchPoints: 0,
+    // Pointer Events §11: no touch screen on the desktop targets.
+    get maxTouchPoints() { return 0; },
     pdfViewerEnabled: false,
     webdriver: false,
     userAgentData: uaData,
@@ -1343,44 +1386,53 @@
       },
     });
   });
+  // matchMedia (CSSOM View §4.2): the page host evaluates against the real
+  // viewport and colour scheme (__host("matchMedia")); without one, Go's
+  // Media Queries evaluator does (__webapi("media"), pkg/web/css) with the
+  // viewport and a light colour scheme.
+  const mediaInfo = (q) => {
+    const [w, h] = vp();
+    let r = typeof __webapi === "function" ? __webapi("media", q, w, h) : null;
+    if (!Array.isArray(r)) r = [false, q.trim().toLowerCase()];
+    return r;
+  };
   const evalMediaQuery = (q) => {
     if (typeof __host === "function") {
-      try { return Boolean(__host("matchMedia", q)); } catch (_) {}
+      try {
+        const v = __host("matchMedia", q);
+        if (typeof v === "boolean") return v && mediaInfo(q)[1] !== "not all";
+      } catch (_) {}
     }
-    const [w] = vp();
-    const min = /min-width\s*:\s*(\d+)/.exec(q);
-    const max = /max-width\s*:\s*(\d+)/.exec(q);
-    if (min || max) {
-      return (!min || w >= Number(min[1])) && (!max || w <= Number(max[1]));
-    }
-    if (/prefers-color-scheme\s*:\s*dark/i.test(q)) return false;
-    if (/prefers-color-scheme\s*:\s*light/i.test(q)) return true;
-    if (/hover\s*:\s*hover|pointer\s*:\s*fine|screen|all/i.test(q)) return true;
-    return false;
+    return !!mediaInfo(q)[0];
   };
   const mqlList = [];
+  class MediaQueryList extends EventTarget {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get media() { return this._mq.media; }
+    get matches() { return this._mq.matches; }
+    // addListener/removeListener are the legacy aliases of
+    // add/removeEventListener("change", ...).
+    addListener(fn) { if (fn !== null && fn !== undefined) this.addEventListener("change", fn); }
+    removeListener(fn) { if (fn !== null && fn !== undefined) this.removeEventListener("change", fn); }
+  }
+  g.__defineHandlers(MediaQueryList.prototype, ["onchange"]);
+  define(g, "MediaQueryList", MediaQueryList);
   define(g, "matchMedia", (query) => {
     const q = String(query);
-    const mql = Object.assign(new EventTarget(), {
-      media: q, matches: evalMediaQuery(q), onchange: null,
-      addListener(fn) { this.addEventListener("change", fn); },
-      removeListener(fn) { this.removeEventListener("change", fn); },
-    });
+    const mql = Object.create(MediaQueryList.prototype);
+    Object.defineProperty(mql, "_mq", { value: { query: q, media: mediaInfo(q)[1], matches: evalMediaQuery(q) } });
     if (mqlList.length < 256) mqlList.push(mql);
     return mql;
   });
   define(g, "__notifyMediaChange", () => {
     for (const mql of mqlList) {
-      const next = evalMediaQuery(mql.media);
-      if (next !== mql.matches) {
-        mql.matches = next;
-        const ev = new Event("change");
-        ev.media = mql.media;
-        ev.matches = next;
+      const next = evalMediaQuery(mql._mq.query);
+      if (next !== mql._mq.matches) {
+        mql._mq.matches = next;
+        const ev = typeof MediaQueryListEvent === "function"
+          ? new MediaQueryListEvent("change", { media: mql.media, matches: next })
+          : Object.assign(new Event("change"), { media: mql.media, matches: next });
         mql.dispatchEvent(ev);
-        if (typeof mql.onchange === "function") {
-          try { mql.onchange(ev); } catch (e) { reportError(e); }
-        }
       }
     }
   });
@@ -1752,28 +1804,148 @@
   });
 
   // ---- Canvas 2D Context --------------------------------------------------
+  // Two command streams leave each context: _ops (fillRect/clearRect/
+  // strokeRect 7-tuples) is what the page host paints on screen
+  // (host("canvasBatch")), and _g is the full command list for the Go RGBA
+  // bitmap behind getImageData/putImageData/toDataURL (pkg/web/js/canvas2d.go,
+  // __canvas2d). _g is sent when a read needs pixels or when it grows large.
   const __dirtyCanvases = new Set();
+  const c2d = (...a) => (typeof __canvas2d === "function" ? __canvas2d(...a) : null);
+  const C2D_SEP = "\x1f";
+  const c2dFree = typeof FinalizationRegistry === "function" ? new FinalizationRegistry((id) => c2d("free", id)) : null;
+  const num = (v) => (typeof v === "number" ? v : +v);
+  const fin = (...a) => a.every((v) => Number.isFinite(v));
+  // c2dColor parses and serializes a CSS colour (null when invalid); the
+  // last few hundred answers are kept, since pages set the same few styles
+  // over and over.
+  const colorCache = new Map();
+  function c2dColor(v) {
+    const k = String(v);
+    let s = colorCache.get(k);
+    if (s === undefined) {
+      s = c2d("color", k);
+      if (typeof s !== "string") s = null;
+      if (colorCache.size >= 512) colorCache.clear();
+      colorCache.set(k, s);
+    }
+    return s;
+  }
+  function b64ToClamped(b64, n) {
+    const out = new Uint8ClampedArray(n);
+    if (!b64) return out;
+    const bin = atob(b64);
+    const len = Math.min(n, bin.length);
+    for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function bytesToB64Chunked(u8) {
+    let s = "";
+    for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, Array.prototype.slice.call(u8, i, i + 8192));
+    return btoa(s);
+  }
+  class ImageData {
+    constructor(a, b, c, settings) {
+      let data, w, h;
+      if (a instanceof Uint8ClampedArray) {
+        data = a; w = b >>> 0;
+        if (data.length === 0 || data.length % 4) throw new DOMException("The input data length is not a multiple of 4.", "InvalidStateError");
+        if (!w) throw new DOMException("The source width is zero or not a number.", "IndexSizeError");
+        if ((data.length / 4) % w) throw new DOMException("The input data length is not a multiple of (4 * width).", "IndexSizeError");
+        h = data.length / 4 / w;
+        if (c !== undefined && (c >>> 0) !== h) throw new DOMException("The input data length is not equal to (4 * width * height).", "IndexSizeError");
+      } else {
+        if (arguments.length < 2) throw new TypeError("Failed to construct 'ImageData': 2 arguments required.");
+        w = a >>> 0; h = b >>> 0; settings = c;
+        if (!w) throw new DOMException("The source width is zero or not a number.", "IndexSizeError");
+        if (!h) throw new DOMException("The source height is zero or not a number.", "IndexSizeError");
+        data = new Uint8ClampedArray(w * h * 4);
+      }
+      Object.defineProperty(this, "_v", { value: { data, width: w, height: h, colorSpace: (settings && settings.colorSpace) || "srgb" } });
+    }
+    get width() { return this._v.width; }
+    get height() { return this._v.height; }
+    get data() { return this._v.data; }
+    get colorSpace() { return this._v.colorSpace; }
+  }
+  Object.defineProperty(ImageData.prototype, Symbol.toStringTag, { value: "ImageData", configurable: true });
+  // Path2D records path commands in user space; a context replays them
+  // under its current transform when it fills, strokes or clips one.
+  class Path2D {
+    constructor(init) {
+      Object.defineProperty(this, "_cmds", { value: [] });
+      if (init instanceof Path2D) this._cmds.push(...init._cmds.map((c) => c.slice()));
+    }
+    addPath(p) { if (p instanceof Path2D) this._cmds.push(...p._cmds.map((c) => c.slice())); }
+    moveTo(x, y) { this._cmds.push(["M", num(x), num(y)]); }
+    lineTo(x, y) { this._cmds.push(["L", num(x), num(y)]); }
+    closePath() { this._cmds.push(["Z"]); }
+    quadraticCurveTo(a, b, x, y) { this._cmds.push(["Q", num(a), num(b), num(x), num(y)]); }
+    bezierCurveTo(a, b, c, d, x, y) { this._cmds.push(["C", num(a), num(b), num(c), num(d), num(x), num(y)]); }
+    arc(x, y, r, a0, a1, ccw) { if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["A", num(x), num(y), num(r), num(a0), num(a1), ccw ? 1 : 0]); }
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+      if (num(rx) < 0 || num(ry) < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
+      this._cmds.push(["E", num(x), num(y), num(rx), num(ry), num(rot), num(a0), num(a1), ccw ? 1 : 0]);
+    }
+    arcTo(x1, y1, x2, y2, r) { if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
+    rect(x, y, w, h) { this._cmds.push(["R", num(x), num(y), num(w), num(h)]); }
+    roundRect(x, y, w, h, radii = 0) { this._cmds.push(["RR", num(x), num(y), num(w), num(h), firstRadius(radii)]); }
+  }
+  Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
+  function firstRadius(radii) {
+    const list = Array.isArray(radii) ? radii : [radii];
+    if (list.length < 1 || list.length > 4) throw new RangeError("Failed to execute 'roundRect': " + list.length + " radii provided. Between one and four radii are necessary.");
+    const r0 = list[0];
+    const r = typeof r0 === "object" && r0 !== null ? Math.min(num(r0.x ?? 0), num(r0.y ?? 0)) : num(r0);
+    for (const v of list) {
+      const n = typeof v === "object" && v !== null ? Math.min(num(v.x ?? 0), num(v.y ?? 0)) : num(v);
+      if (n < 0) throw new RangeError("Failed to execute 'roundRect': Radius value " + n + " is negative.");
+    }
+    return r;
+  }
+  const ctxInit = () => ({
+    fill: "#000000", fillObj: null, stroke: "#000000", strokeObj: null,
+    lineWidth: 1, font: "10px sans-serif", globalAlpha: 1, textAlign: "start", textBaseline: "alphabetic",
+  });
   class CanvasRenderingContext2D {
     constructor(canvas) {
       this.canvas = canvas;
-      this._fill = "#000000";
-      this._stroke = "#000000";
-      this.lineWidth = 1;
-      this.font = "10px sans-serif";
-      this.globalAlpha = 1;
-      this.textAlign = "start";
-      this.textBaseline = "alphabetic";
+      Object.defineProperty(this, "_s", { value: ctxInit(), writable: true });
       this._id = g.__idOf ? g.__idOf(canvas) : 0;
       this._ops = [];
       this._dirty = false;
       this._m = [1, 0, 0, 1, 0, 0];
       this._dash = [];
       this._stack = [];
+      this._gid = 0;       // Go bitmap id
+      this._g = [];        // pending Go commands
+      this._gms = null;    // matrix last sent to Go
+      this._path = [];     // current path, as Go commands (with their transforms)
     }
-    get fillStyle() { return this._fillObj || this._fill; }
-    set fillStyle(v) { this._fillObj = paintObj(v); this._fill = paintColor(v); }
-    get strokeStyle() { return this._strokeObj || this._stroke; }
-    set strokeStyle(v) { this._strokeObj = paintObj(v); this._stroke = paintColor(v); }
+    get fillStyle() { return this._s.fillObj || this._s.fill; }
+    set fillStyle(v) { this._paint("fill", v); }
+    get strokeStyle() { return this._s.strokeObj || this._s.stroke; }
+    set strokeStyle(v) { this._paint("stroke", v); }
+    _paint(which, v) {
+      if (v instanceof CanvasGradient || v instanceof CanvasPattern) {
+        this._s[which + "Obj"] = v; this._s[which] = paintColor(v);
+        return;
+      }
+      const c = c2dColor(v);
+      if (c === null) return; // invalid colours are ignored
+      this._s[which + "Obj"] = null; this._s[which] = c;
+    }
+    get _fill() { return this._s.fill; }
+    get _stroke() { return this._s.stroke; }
+    get globalAlpha() { return this._s.globalAlpha; }
+    set globalAlpha(v) { v = num(v); if (Number.isFinite(v) && v >= 0 && v <= 1) this._s.globalAlpha = v; }
+    get lineWidth() { return this._s.lineWidth; }
+    set lineWidth(v) { v = num(v); if (Number.isFinite(v) && v > 0) this._s.lineWidth = v; }
+    get font() { return this._s.font; }
+    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = v; }
+    get textAlign() { return this._s.textAlign; }
+    set textAlign(v) { if (["start", "end", "left", "right", "center"].includes(v)) this._s.textAlign = v; }
+    get textBaseline() { return this._s.textBaseline; }
+    set textBaseline(v) { if (["top", "hanging", "middle", "alphabetic", "ideographic", "bottom"].includes(v)) this._s.textBaseline = v; }
     _flush() {
       if (!this._dirty || this._ops.length === 0) { this._dirty = false; return; }
       const payload = this._ops.join("|");
@@ -1782,14 +1954,72 @@
       __dirtyCanvases.delete(this);
       host("canvasBatch", this._id, payload);
     }
+    // Go bitmap plumbing.
+    _gsize() { return [Math.max(0, this.canvas.width | 0), Math.max(0, this.canvas.height | 0)]; }
+    _gensure() {
+      const [w, h] = this._gsize();
+      if (!this._gid) {
+        this._gid = c2d("new", w, h) || 0;
+        this._gw = w; this._gh = h;
+        if (this._gid && c2dFree) c2dFree.register(this, this._gid);
+      } else if (w !== this._gw || h !== this._gh) {
+        this._g.length = 0;
+        c2d("size", this._gid, w, h);
+        this._gw = w; this._gh = h; this._gms = null; this._path = [];
+      }
+      return this._gid;
+    }
+    _gpush(...t) {
+      const g2 = this._g;
+      for (let i = 0; i < t.length; i++) g2.push(t[i]);
+      if (g2.length > 40000) this._gflush();
+    }
+    _gsyncM() {
+      const ms = this._m.join(",");
+      if (ms !== this._gms) { this._gms = ms; this._gpush("T", ...this._m); return ["T", ...this._m]; }
+      return null;
+    }
+    _gflush() {
+      if (!this._gensure()) { this._g.length = 0; return; }
+      if (this._g.length === 0) return;
+      const payload = this._g.join(C2D_SEP);
+      this._g.length = 0;
+      c2d("run", this._gid, payload);
+    }
+    _pathCmd(...cmd) {
+      this._gensure();
+      const t = this._gsyncM();
+      if (t) this._path.push(t);
+      this._path.push(cmd);
+      this._gpush(...cmd);
+    }
+    _strokeArgs() { return [this._s.lineWidth, this.lineJoin, this.lineCap, this.miterLimit]; }
+    // _withPath runs paint with p (a Path2D) as the current path, then puts
+    // the context's own path back.
+    _withPath(p, paint) {
+      this._gensure();
+      this._gpush("bp");
+      this._gms = null; this._gsyncM();
+      for (const c of p._cmds) this._gpush(...c);
+      paint();
+      this._gpush("bp");
+      for (const c of this._path) this._gpush(...c);
+      this._gms = null;
+    }
     fillRect(x, y, w, h) {
+      x = num(x); y = num(y); w = num(w); h = num(h);
+      if (!fin(x, y, w, h)) return;
       const ops = this._ops;
       const n = ops.length;
-      ops[n] = 1; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._fill; ops[n + 6] = this.globalAlpha;
+      ops[n] = 1; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._s.fill; ops[n + 6] = this._s.globalAlpha;
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
       if (n >= 28000) this._flush();
+      this._gensure(); this._gsyncM();
+      this._gpush("fr", x, y, w, h, this._s.fill, this._s.globalAlpha);
     }
     clearRect(x, y, w, h) {
+      x = num(x); y = num(y); w = num(w); h = num(h);
+      if (!fin(x, y, w, h)) return;
       if (x <= 0 && y <= 0 && w >= (this.canvas.width || 300) && h >= (this.canvas.height || 150)) {
         this._ops.length = 0;
       }
@@ -1797,31 +2027,99 @@
       const n = ops.length;
       ops[n] = 2; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = ""; ops[n + 6] = 1;
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
+      this._gensure(); this._gsyncM();
+      this._gpush("cr", x, y, w, h);
     }
     strokeRect(x, y, w, h) {
+      x = num(x); y = num(y); w = num(w); h = num(h);
+      if (!fin(x, y, w, h)) return;
       const ops = this._ops;
       const n = ops.length;
-      ops[n] = 3; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._stroke; ops[n + 6] = this.lineWidth;
+      ops[n] = 3; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._s.stroke; ops[n + 6] = this._s.lineWidth;
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
       if (n >= 28000) this._flush();
+      this._gensure(); this._gsyncM();
+      this._gpush("sr", x, y, w, h, this._s.stroke, this._s.globalAlpha, ...this._strokeArgs());
     }
-    fillText() {} strokeText() {}
+    _text(op, color, text, x, y, maxWidth) {
+      x = num(x); y = num(y);
+      if (!fin(x, y)) return;
+      let mw = -1;
+      if (maxWidth !== undefined) { mw = num(maxWidth); if (!(mw > 0) || !Number.isFinite(mw)) return; }
+      this._gensure(); this._gsyncM();
+      this._gpush(op, String(text).split(C2D_SEP).join(" "), x, y, color, this._s.globalAlpha,
+        this._s.font, this._s.textAlign, this._s.textBaseline, mw);
+    }
+    fillText(text, x, y, maxWidth) { this._text("ft", this._s.fill, text, x, y, maxWidth); }
+    // strokeText paints the glyphs in strokeStyle (filled, not outlined).
+    strokeText(text, x, y, maxWidth) { this._text("st", this._s.stroke, text, x, y, maxWidth); }
     measureText(s) {
-      const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this.font)) || [0, 10])[1]) || 10;
+      const v = c2d("measure", this._s.font, String(s), this._s.textAlign, this._s.textBaseline);
+      if (Array.isArray(v)) return new TextMetrics(v);
+      const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this._s.font)) || [0, 10])[1]) || 10;
       return new TextMetrics(String(s).length * px * 0.55, px);
     }
-    beginPath() {} closePath() {} moveTo() {} lineTo() {} arc() {} rect() {} fill() {} stroke() {} clip() {}
-    bezierCurveTo() {} quadraticCurveTo() {} arcTo() {} ellipse() {} roundRect() {}
-    save() { this._stack.push([this._m.slice(), this._dash.slice()]); }
-    restore() { const s = this._stack.pop(); if (s) { this._m = s[0]; this._dash = s[1]; } }
+    beginPath() { this._path = []; this._gensure(); this._gpush("bp"); }
+    closePath() { this._pathCmd("Z"); }
+    moveTo(x, y) { this._pathCmd("M", num(x), num(y)); }
+    lineTo(x, y) { this._pathCmd("L", num(x), num(y)); }
+    quadraticCurveTo(a, b, x, y) { this._pathCmd("Q", num(a), num(b), num(x), num(y)); }
+    bezierCurveTo(a, b, c, d, x, y) { this._pathCmd("C", num(a), num(b), num(c), num(d), num(x), num(y)); }
+    arc(x, y, r, a0, a1, ccw) {
+      if (num(r) < 0) throw new DOMException("Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
+      this._pathCmd("A", num(x), num(y), num(r), num(a0), num(a1), ccw ? 1 : 0);
+    }
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+      if (num(rx) < 0 || num(ry) < 0) throw new DOMException("Failed to execute 'ellipse' on 'CanvasRenderingContext2D': The radius provided is negative.", "IndexSizeError");
+      this._pathCmd("E", num(x), num(y), num(rx), num(ry), num(rot), num(a0), num(a1), ccw ? 1 : 0);
+    }
+    arcTo(x1, y1, x2, y2, r) {
+      if (num(r) < 0) throw new DOMException("Failed to execute 'arcTo' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
+      this._pathCmd("AT", num(x1), num(y1), num(x2), num(y2), num(r));
+    }
+    rect(x, y, w, h) { this._pathCmd("R", num(x), num(y), num(w), num(h)); }
+    roundRect(x, y, w, h, radii = 0) { this._pathCmd("RR", num(x), num(y), num(w), num(h), firstRadius(radii)); }
+    fill(a, b) {
+      const rule = (a instanceof Path2D ? b : a) === "evenodd" ? "evenodd" : "nonzero";
+      const paint = () => this._gpush("f", this._s.fill, this._s.globalAlpha, rule);
+      if (a instanceof Path2D) this._withPath(a, paint);
+      else { this._gensure(); paint(); }
+    }
+    stroke(p) {
+      const paint = () => this._gpush("s", this._s.stroke, this._s.globalAlpha, ...this._strokeArgs());
+      if (p instanceof Path2D) this._withPath(p, paint);
+      else { this._gensure(); this._gsyncM(); paint(); }
+    }
+    clip(a, b) {
+      const rule = (a instanceof Path2D ? b : a) === "evenodd" ? "evenodd" : "nonzero";
+      const paint = () => this._gpush("clip", rule);
+      if (a instanceof Path2D) this._withPath(a, paint);
+      else { this._gensure(); paint(); }
+    }
+    save() {
+      this._stack.push([this._m.slice(), this._dash.slice(), Object.assign({}, this._s)]);
+      this._gensure(); this._gpush("save");
+    }
+    restore() {
+      const s = this._stack.pop();
+      if (!s) return;
+      this._m = s[0]; this._dash = s[1]; this._s = s[2];
+      this._gensure(); this._gpush("restore"); this._gms = null;
+    }
     translate(x, y) { this.transform(1, 0, 0, 1, +x, +y); }
     scale(x, y) { this.transform(+x, 0, 0, +y, 0, 0); }
     rotate(a) { const c = Math.cos(a), s = Math.sin(a); this.transform(c, s, -s, c, 0, 0); }
-    transform(a, b, c, d, e, f) { this._m = matMul(this._m, [+a, +b, +c, +d, +e, +f]); }
+    transform(a, b, c, d, e, f) {
+      const n = [+a, +b, +c, +d, +e, +f];
+      if (!fin(...n)) return;
+      this._m = matMul(this._m, n);
+    }
     setTransform(a, b, c, d, e, f) {
       if (a && typeof a === "object") { const m = a; this._m = [m.a ?? 1, m.b ?? 0, m.c ?? 0, m.d ?? 1, m.e ?? 0, m.f ?? 0]; return; }
       if (a === undefined) { this._m = [1, 0, 0, 1, 0, 0]; return; }
-      this._m = [+a, +b, +c, +d, +e, +f];
+      const n = [+a, +b, +c, +d, +e, +f];
+      if (!fin(...n)) return;
+      this._m = n;
     }
     resetTransform() { this._m = [1, 0, 0, 1, 0, 0]; }
     getTransform() { return new DOMMatrix(this._m); }
@@ -1846,14 +2144,47 @@
     reset() {
       this._ops.length = 0;
       this._m = [1, 0, 0, 1, 0, 0]; this._dash = []; this._stack = [];
-      this._fill = "#000000"; this._stroke = "#000000";
-      this.lineWidth = 1; this.font = "10px sans-serif"; this.globalAlpha = 1;
+      this._s = ctxInit();
+      this._path = [];
+      if (this._gid) { this._g.length = 0; this._gpush("reset"); this._gms = null; }
       this.clearRect(0, 0, this.canvas.width || 300, this.canvas.height || 150);
     }
     drawImage() {}
-    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
-    getImageData(x, y, w, h) { this._flush(); return this.createImageData(w || 1, h || 1); }
-    putImageData() {}
+    createImageData(a, b, settings) {
+      if (a instanceof ImageData) return new ImageData(a.width, a.height);
+      a = Math.abs(Math.trunc(num(a))); b = Math.abs(Math.trunc(num(b)));
+      if (!a || !b) throw new DOMException("Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source " + (a ? "height" : "width") + " is 0.", "IndexSizeError");
+      return new ImageData(a, b, settings);
+    }
+    getImageData(x, y, w, h, settings) {
+      x = Math.trunc(num(x)); y = Math.trunc(num(y)); w = Math.trunc(num(w)); h = Math.trunc(num(h));
+      if (!fin(x, y, w, h)) throw new TypeError("Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The provided double value is non-finite.");
+      if (!w || !h) throw new DOMException("Failed to execute 'getImageData' on 'CanvasRenderingContext2D': The source " + (w ? "height" : "width") + " is 0.", "IndexSizeError");
+      if (w < 0) { x += w; w = -w; }
+      if (h < 0) { y += h; h = -h; }
+      this._flush();
+      this._gflush();
+      const img = new ImageData(w, h, settings);
+      const b64 = this._gid ? c2d("get", this._gid, x, y, w, h) : "";
+      if (b64) img.data.set(b64ToClamped(b64, w * h * 4));
+      return img;
+    }
+    putImageData(img, dx, dy, dirtyX, dirtyY, dirtyW, dirtyH) {
+      if (!(img instanceof ImageData)) throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': parameter 1 is not of type 'ImageData'.");
+      dx = Math.trunc(num(dx)); dy = Math.trunc(num(dy));
+      const full = dirtyX === undefined;
+      const r = full ? [0, 0, img.width, img.height] : [dirtyX, dirtyY, dirtyW, dirtyH].map((v) => Math.trunc(num(v)));
+      if (!fin(dx, dy, ...r)) throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': The provided double value is non-finite.");
+      if (!this._gensure()) return;
+      this._gflush();
+      c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3]);
+    }
+    // _encode serializes the bitmap: [mime, base64].
+    _encode(type, quality) {
+      this._flush();
+      this._gflush();
+      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)) : null;
+    }
   }
   // Drawing state Chrome exposes as prototype accessors; the values are kept
   // but (apart from the colours and lineWidth) do not change the rendering yet.
@@ -1900,8 +2231,20 @@
   Object.defineProperty(CanvasGradient.prototype, Symbol.toStringTag, { value: "CanvasGradient", configurable: true });
   class CanvasPattern { setTransform() {} }
   Object.defineProperty(CanvasPattern.prototype, Symbol.toStringTag, { value: "CanvasPattern", configurable: true });
+  const tmKeys = ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent",
+    "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent", "emHeightAscent",
+    "emHeightDescent", "hangingBaseline", "alphabeticBaseline", "ideographicBaseline"];
+  // TextMetrics (HTML §4.12.5.1.10): from the Go font metrics
+  // (__canvas2d("measure")) as an array in tmKeys order, or estimated from
+  // a width and pixel size when no host is bound.
   class TextMetrics {
     constructor(width, px) {
+      if (Array.isArray(width)) {
+        const v = {};
+        tmKeys.forEach((k, i) => { v[k] = +width[i] || 0; });
+        Object.defineProperty(this, "_v", { value: v });
+        return;
+      }
       const asc = px * 0.75, desc = px * 0.25;
       Object.defineProperty(this, "_v", { value: { width, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
         actualBoundingBoxAscent: asc, actualBoundingBoxDescent: desc, fontBoundingBoxAscent: px * 0.9,
@@ -1909,9 +2252,7 @@
         hangingBaseline: px * 0.6, alphabeticBaseline: 0, ideographicBaseline: -desc } });
     }
   }
-  for (const k of ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent",
-    "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent", "emHeightAscent",
-    "emHeightDescent", "hangingBaseline", "alphabeticBaseline", "ideographicBaseline"]) {
+  for (const k of tmKeys) {
     Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
   }
   class DOMMatrix {
@@ -1938,6 +2279,33 @@
   define(g, "CanvasGradient", CanvasGradient);
   define(g, "CanvasPattern", CanvasPattern);
   define(g, "TextMetrics", TextMetrics);
+  define(g, "ImageData", ImageData);
+  define(g, "Path2D", Path2D);
+  // __canvasEncode(canvas, type, quality) is HTMLCanvasElement's toDataURL
+  // and toBlob: [mime, base64] of the canvas bitmap, or null when it has no
+  // pixels. A canvas without a context encodes as a transparent bitmap.
+  define(g, "__canvasEncode", (canvas, type, quality) => {
+    const w = canvas.width | 0, h = canvas.height | 0;
+    if (w <= 0 || h <= 0) return null;
+    const ctx = canvasCtxs.get(canvas);
+    if (ctx) return ctx._encode(type, quality);
+    const id = c2d("new", w, h);
+    if (!id) return null;
+    try { return c2d("encode", id, String(type || "image/png"), quality === undefined ? -1 : num(quality)); } finally { c2d("free", id); }
+  });
+  // __canvasResized: setting width or height resets the bitmap and the
+  // context's state (HTML §4.12.5 "set bitmap dimensions").
+  define(g, "__canvasResized", (canvas) => {
+    const ctx = canvasCtxs.get(canvas);
+    if (!ctx) return;
+    ctx._m = [1, 0, 0, 1, 0, 0]; ctx._dash = []; ctx._stack = []; ctx._s = ctxInit(); ctx._path = [];
+    if (ctx._gid) {
+      const [w, h] = ctx._gsize();
+      ctx._g.length = 0;
+      c2d("size", ctx._gid, w, h);
+      ctx._gw = w; ctx._gh = h; ctx._gms = null;
+    }
+  });
   define(g, "__flushCanvases", () => {
     if (__dirtyCanvases.size === 0) return;
     for (const c of Array.from(__dirtyCanvases)) c._flush();

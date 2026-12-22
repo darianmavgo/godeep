@@ -105,6 +105,8 @@ func New(opt Options) (*Runtime, error) {
 	r.initCryptoHost()
 	r.initRegexHost()
 	r.initCSSOMHost()
+	r.initCanvasHost()
+	r.initWebAPIHost()
 	return r, nil
 }
 

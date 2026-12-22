@@ -1346,13 +1346,30 @@
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
   Object.defineProperties(Canvas.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? 300 : v; }, set(v) { this.setAttribute("width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? 150 : v; }, set(v) { this.setAttribute("height", v); } },
+    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) || v < 0 ? 300 : v; }, set(v) { this.setAttribute("width", v >>> 0); if (g.__canvasResized) g.__canvasResized(this); } },
+    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { this.setAttribute("height", v >>> 0); if (g.__canvasResized) g.__canvasResized(this); } },
   });
+  // toDataURL/toBlob encode the canvas's real bitmap (pkg/web/js/canvas2d.go):
+  // image/jpeg when asked, image/png for every other type.
+  const canvasEncode = (c, type, q) => (g.__canvasEncode ? g.__canvasEncode(c, type, q) : null);
   Object.assign(Canvas.prototype, {
     getContext(kind) { return g.__canvasContext ? g.__canvasContext(this, kind) : null; },
-    toDataURL() { return "data:,"; },
-    toBlob(cb) { setTimeout(() => cb(null), 0); },
+    toDataURL(type, quality) {
+      const r = canvasEncode(this, type, quality);
+      return r ? "data:" + r[0] + ";base64," + r[1] : "data:,";
+    },
+    toBlob(cb, type, quality) {
+      if (typeof cb !== "function") throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': The callback provided as parameter 1 is not a function.");
+      const r = canvasEncode(this, type, quality);
+      let blob = null;
+      if (r && typeof g.Blob === "function") {
+        const bin = atob(r[1]);
+        const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        blob = new g.Blob([u8], { type: r[0] });
+      }
+      setTimeout(() => cb(blob), 0);
+    },
     captureStream() { return null; },
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });

@@ -107,25 +107,131 @@
     Promise.resolve().then(() => guard(fn, g, []));
   });
 
-  // performance
-  const marks = [];
-  const origin = Date.now();
-  define(g, "performance", {
-    timeOrigin: origin,
+  // performance: High Resolution Time (now, timeOrigin, toJSON), Performance
+  // Timeline (getEntries*) and User Timing Level 3 (mark, measure, clear*).
+  const origin = Date.now() - __now();
+  const timelineEntries = []; // marks and measures, in insertion order
+  const timingNames = ["navigationStart", "unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd",
+    "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart",
+    "requestStart", "responseStart", "responseEnd", "domLoading", "domInteractive", "domContentLoadedEventStart",
+    "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd"];
+  const timing = {};
+  for (const n of timingNames) timing[n] = n === "secureConnectionStart" || n.startsWith("unload") || n.startsWith("redirect") ? 0 : origin;
+  timing.toJSON = function () { const o = {}; for (const n of timingNames) o[n] = this[n]; return o; };
+  class PerformanceEntry {
+    constructor(name, entryType, startTime, duration) {
+      Object.defineProperty(this, "_e", { value: { name: String(name), entryType, startTime, duration } });
+    }
+    get name() { return this._e.name; }
+    get entryType() { return this._e.entryType; }
+    get startTime() { return this._e.startTime; }
+    get duration() { return this._e.duration; }
+    toJSON() { return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration }; }
+  }
+  const cloneDetail = (d) => (d === undefined || d === null ? null : (typeof structuredClone === "function" ? structuredClone(d) : d));
+  const syntaxError = (msg) => new DOMException(msg, "SyntaxError");
+  class PerformanceMark extends PerformanceEntry {
+    constructor(name, options) {
+      if (arguments.length === 0) throw new TypeError("Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.");
+      name = String(name);
+      if (timingNames.includes(name)) throw syntaxError("Failed to construct 'PerformanceMark': '" + name + "' is part of the PerformanceTiming interface, and cannot be used as a mark name.");
+      const opts = options || {};
+      let t = __now();
+      if (opts.startTime !== undefined) {
+        t = Number(opts.startTime);
+        if (!Number.isFinite(t) || t < 0) throw new TypeError("Failed to construct 'PerformanceMark': '" + opts.startTime + "' cannot have a negative start time.");
+      }
+      super(name, "mark", t, 0);
+      Object.defineProperty(this, "_d", { value: cloneDetail(opts.detail) });
+    }
+    get detail() { return this._d; }
+    toJSON() { return Object.assign(super.toJSON(), { detail: this.detail }); }
+  }
+  class PerformanceMeasure extends PerformanceEntry {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get detail() { return this._d; }
+    toJSON() { return Object.assign(super.toJSON(), { detail: this.detail }); }
+  }
+  const makeMeasure = (name, start, end, detail) => {
+    const m = Object.create(PerformanceMeasure.prototype);
+    Object.defineProperty(m, "_e", { value: { name: String(name), entryType: "measure", startTime: start, duration: end - start } });
+    Object.defineProperty(m, "_d", { value: cloneDetail(detail) });
+    return m;
+  };
+  // markTime is "convert a mark to a timestamp".
+  const markTime = (mark) => {
+    if (typeof mark === "number") {
+      if (mark < 0) throw new TypeError("'" + mark + "' cannot be negative.");
+      return mark;
+    }
+    const name = String(mark);
+    if (timingNames.includes(name)) {
+      const v = timing[name];
+      if (!v) throw new DOMException("'" + name + "' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.", "InvalidAccessError");
+      return v - origin;
+    }
+    for (let i = timelineEntries.length - 1; i >= 0; i--) {
+      const e = timelineEntries[i];
+      if (e.entryType === "mark" && e.name === name) return e.startTime;
+    }
+    throw syntaxError("Failed to execute 'measure' on 'Performance': The mark '" + name + "' does not exist.");
+  };
+  const byStart = (list) => list.slice().sort((a, b) => a.startTime - b.startTime);
+  const performance = {
+    get timeOrigin() { return origin; },
     now: () => __now(),
-    mark(name) { const m = { name, entryType: "mark", startTime: __now(), duration: 0 }; marks.push(m); return m; },
-    measure(name) { const m = { name, entryType: "measure", startTime: 0, duration: 0 }; marks.push(m); return m; },
-    getEntriesByName: (n) => marks.filter((m) => m.name === n),
-    getEntriesByType: (t) => marks.filter((m) => m.entryType === t),
-    getEntries: () => marks.slice(),
-    clearMarks() { marks.length = 0; }, clearMeasures() {}, clearResourceTimings() {},
+    mark(name, options) {
+      const m = new PerformanceMark(name, options);
+      timelineEntries.push(m);
+      return m;
+    },
+    measure(name, startOrOptions, endMark) {
+      if (arguments.length === 0) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
+      const isOpts = startOrOptions !== null && typeof startOrOptions === "object";
+      let start, end, detail;
+      if (isOpts) {
+        const o = startOrOptions;
+        if (endMark !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, |end_mark| must not be passed.");
+        if (o.start === undefined && o.end === undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, at least one of its 'start' or 'end' properties must be present.");
+        if (o.start !== undefined && o.end !== undefined && o.duration !== undefined) throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, it must not have all of its 'start', 'duration', and 'end' properties defined.");
+        detail = o.detail;
+        if (o.end !== undefined) end = markTime(o.end);
+        else if (o.start !== undefined && o.duration !== undefined) end = markTime(o.start) + Number(o.duration);
+        else end = __now();
+        if (o.start !== undefined) start = markTime(o.start);
+        else if (o.duration !== undefined && o.end !== undefined) start = end - Number(o.duration);
+        else start = 0;
+      } else {
+        end = endMark !== undefined ? markTime(endMark) : __now();
+        start = startOrOptions !== undefined ? markTime(startOrOptions) : 0;
+      }
+      const m = makeMeasure(name, start, end, detail);
+      timelineEntries.push(m);
+      return m;
+    },
+    getEntries: () => byStart(timelineEntries),
+    getEntriesByType: (t) => byStart(timelineEntries.filter((e) => e.entryType === String(t))),
+    getEntriesByName: (n, t) => byStart(timelineEntries.filter((e) => e.name === String(n) && (t === undefined || e.entryType === String(t)))),
+    clearMarks(name) { clearEntries("mark", name); },
+    clearMeasures(name) { clearEntries("measure", name); },
+    clearResourceTimings() {},
     setResourceTimingBufferSize() {},
-    timing: { navigationStart: origin, fetchStart: origin, responseEnd: origin, domLoading: origin },
-    navigation: { type: 0, redirectCount: 0 },
+    timing,
+    navigation: { type: 0, redirectCount: 0, TYPE_NAVIGATE: 0, TYPE_RELOAD: 1, TYPE_BACK_FORWARD: 2, TYPE_RESERVED: 255, toJSON() { return { type: 0, redirectCount: 0 }; } },
     memory: { usedJSHeapSize: 0, totalJSHeapSize: 0, jsHeapSizeLimit: 0 },
-    toJSON() { return {}; },
-    addEventListener() {}, removeEventListener() {},
-  });
+    toJSON() { return { timeOrigin: origin, timing: timing.toJSON(), navigation: this.navigation.toJSON() }; },
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; },
+  };
+  function clearEntries(type, name) {
+    for (let i = timelineEntries.length - 1; i >= 0; i--) {
+      const e = timelineEntries[i];
+      if (e.entryType === type && (name === undefined || e.name === String(name))) timelineEntries.splice(i, 1);
+    }
+  }
+  define(g, "performance", performance);
+  define(g, "PerformanceEntry", PerformanceEntry);
+  define(g, "PerformanceMark", PerformanceMark);
+  define(g, "PerformanceMeasure", PerformanceMeasure);
 
   // DOMException
   class DOMException extends Error {

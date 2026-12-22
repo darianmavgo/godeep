@@ -31,6 +31,28 @@
   }
   // No User-Agent Client Hints outside Chromium: absent, not undefined.
   if (nav && own.call(nav, "userAgentData") && nav.userAgentData === undefined) delete nav.userAgentData;
+  // WebIDL §3.7: attributes are accessors and operations are methods on
+  // Navigator.prototype, not own properties of navigator. Readonly
+  // attributes (languages, hardwareConcurrency, ...) get no setter, so
+  // assignment leaves them unchanged.
+  const navValues = []; // attribute values, for the "[native code]" pass below
+  if (nav && Object.getPrototypeOf(nav) === g.Navigator.prototype) {
+    const proto = g.Navigator.prototype;
+    for (const k of Reflect.ownKeys(nav)) {
+      const d = Object.getOwnPropertyDescriptor(nav, k);
+      if (!d || !d.configurable || own.call(proto, k)) continue;
+      if (typeof d.value === "function") {
+        Object.defineProperty(proto, k, { value: d.value, writable: true, enumerable: true, configurable: true });
+      } else {
+        const value = d.value;
+        if (value && typeof value === "object") navValues.push(value);
+        const get = d.get || { [k]() { return value; } }[k];
+        Object.defineProperty(get, "name", { value: "get " + String(k), configurable: true });
+        Object.defineProperty(proto, k, { get, enumerable: true, configurable: true });
+      }
+      delete nav[k];
+    }
+  }
 
   // ---- window.chrome (Chromium only) ---------------------------------------
   if (nav && nav.userAgentData && !own.call(g, "chrome")) {
@@ -147,5 +169,6 @@
   };
   define(Function.prototype, "toString", toString);
   mark(g, 2);
+  for (const v of navValues) mark(v, 2);
   native.set(toString, "toString");
 })();
