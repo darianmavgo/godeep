@@ -79,17 +79,30 @@ type Event struct {
 }
 
 // DecodeEvent interprets an SMC notification payload (high 32 bits of msgNotify).
+//
+// Real M1 Pro (t6000) payloads captured in testdata/linuxref (matching Asahi
+// macsmc-input.c):
+//   - 0x72010601 / 0x72010600 (SMC_EV_BTN, button 0x06 Touch ID / power, or 0x01):
+//     low byte is 1 when pressed, 0 when released.
+//   - 0x7101xxxx: legacy button notification, low byte non-zero when pressed.
+//   - 0x72030100 / 0x72030001 (SMC_EV_LID):
+//     byte 1 ((raw >> 8) & 0xff) is 1 when the lid is closed, 0 when opened
+//     (byte 0 holds the previous state).
 func DecodeEvent(raw uint32) Event {
-	// Per Asahi Linux macsmc-hid: top byte 0x71 = button (0x01 = power),
-	// 0x72 = lid; lowest byte = state (non-zero = pressed/closed).
 	ev := Event{Kind: EventOther, Raw: raw}
 	switch raw >> 16 {
 	case 0x7101:
 		ev.Kind = EventPowerButton
 		ev.Pressed = raw&0xff != 0
 	case 0x7201:
+		switch (raw >> 8) & 0xff {
+		case 0x01, 0x06:
+			ev.Kind = EventPowerButton
+			ev.Pressed = raw&0xff != 0
+		}
+	case 0x7203:
 		ev.Kind = EventLid
-		ev.Pressed = raw&0xff != 0
+		ev.Pressed = (raw>>8)&0xff != 0
 	}
 	return ev
 }
@@ -120,6 +133,7 @@ type SMC struct {
 	id      uint32
 	notes   []uint32 // notifications seen (power button, lid, ...)
 	events  chan Event
+	subs    map[chan Event]context.Context
 	onEvent func(Event)
 	nmu     sync.Mutex
 	rtInfo  func() rtkit.Info
@@ -173,6 +187,12 @@ func Driver(regs func(base uint64) mmio.Regs64, ready func(*SMC)) dev.Driver {
 		s.now = mb.SendNow
 		s.onEvent = c.OnEvent
 		s.StartPump(d.Proc.Go)
+		// Ask the SMC firmware to route hardware notifications (power button,
+		// lid, AC changes) to the AP instead of handling them in pre-OS mode
+		// (Asahi macsmc probe: apple_smc_write_flag(smc, SMC_KEY(NTAP), 1)).
+		if err := s.WriteFlag(ctx, "NTAP", true); err != nil {
+			d.Logf("NTAP: %v", err)
+		}
 		d.Ready(s)
 		if ready != nil {
 			ready(s)
@@ -303,14 +323,53 @@ func Start(ctx context.Context, rk *rtkit.RTKit, sram mmio.Regs, sramBase, sramS
 
 // Events returns the channel of decoded async SMC notifications (power
 // button, lid, etc.). Callers must run Pump (done automatically by Driver)
-// to receive events while idle.
+// to receive events while idle. When multiple components observe events,
+// prefer SubscribeEvents so listeners do not compete for the same channel.
 func (s *SMC) Events() <-chan Event { return s.events }
+
+// SubscribeEvents returns a dedicated buffered channel that receives every
+// decoded async SMC notification until ctx is canceled.
+func (s *SMC) SubscribeEvents(ctx context.Context) <-chan Event {
+	ch := make(chan Event, 16)
+	if ctx.Err() != nil {
+		return ch
+	}
+	s.nmu.Lock()
+	if s.subs == nil {
+		s.subs = map[chan Event]context.Context{}
+	}
+	for old, oldCtx := range s.subs {
+		if oldCtx.Err() != nil {
+			delete(s.subs, old)
+		}
+	}
+	s.subs[ch] = ctx
+	s.nmu.Unlock()
+	return ch
+}
 
 func (s *SMC) recordNotify(raw uint32) {
 	ev := DecodeEvent(raw)
+	if ev.Kind == EventLid {
+		lid := 0
+		if ev.Pressed {
+			lid = 1
+		}
+		s.notePower(0, 0, lid, false, false, true)
+	}
 	s.nmu.Lock()
 	if len(s.notes) < 64 {
 		s.notes = append(s.notes, raw)
+	}
+	for ch, subCtx := range s.subs {
+		if subCtx.Err() != nil {
+			delete(s.subs, ch)
+			continue
+		}
+		select {
+		case ch <- ev:
+		default:
+		}
 	}
 	s.nmu.Unlock()
 	select {

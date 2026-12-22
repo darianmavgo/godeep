@@ -1,6 +1,7 @@
 package smc
 
 import (
+	"context"
 	"testing"
 
 	"godeep/assets/dtb"
@@ -128,5 +129,84 @@ func TestRebootSMCKeys(t *testing.T) {
 		if got := keyName(tc.want); got != tc.s {
 			t.Errorf("keyName(%#08x) = %q, want %q", tc.want, got, tc.s)
 		}
+	}
+}
+
+func TestDecodeEventRealM1ProPayloads(t *testing.T) {
+	// Hex payloads captured on the M1 Pro MacBook Pro (J316sAP) in
+	// testdata/linuxref/20261202-172928-trace-power-button and
+	// testdata/linuxref/20261202-172857-trace-lid.
+	cases := []struct {
+		name    string
+		raw     uint32
+		kind    EventKind
+		pressed bool
+	}{
+		{"touchid power press (real trace)", 0x72010601, EventPowerButton, true},
+		{"touchid power release (real trace)", 0x72010600, EventPowerButton, false},
+		{"power button 0x01 press", 0x72010101, EventPowerButton, true},
+		{"power button 0x01 release", 0x72010100, EventPowerButton, false},
+		{"legacy 0x7101 power press", 0x71010001, EventPowerButton, true},
+		{"legacy 0x7101 power release", 0x71010000, EventPowerButton, false},
+		{"unknown 0x7201 button", 0x72019901, EventOther, false},
+		{"lid closed (real trace 03 01 00)", 0x72030100, EventLid, true},
+		{"lid opened (real trace 03 00 01)", 0x72030001, EventLid, false},
+		{"unrelated notification", 0x70000001, EventOther, false},
+	}
+	for _, tc := range cases {
+		ev := DecodeEvent(tc.raw)
+		if ev.Kind != tc.kind || ev.Pressed != tc.pressed || ev.Raw != tc.raw {
+			t.Errorf("%s (%#08x): got %+v, want Kind=%v Pressed=%v", tc.name, tc.raw, ev, tc.kind, tc.pressed)
+		}
+	}
+}
+
+func TestSubscribeEventsAndImmediateLidUpdate(t *testing.T) {
+	s := &SMC{events: make(chan Event, 8)}
+	s.notePower(100, 1, 0, true, true, true)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+
+	ch1 := s.SubscribeEvents(ctx1)
+	ch2 := s.SubscribeEvents(ctx2)
+
+	// Lid close notification updates PowerStatus immediately and fans out to both subscribers.
+	s.recordNotify(0x72030100)
+	_, _, lidClosed, ok := s.PowerStatus()
+	if !ok || !lidClosed {
+		t.Fatalf("after 0x72030100: PowerStatus ok=%v lidClosed=%v, want true/true", ok, lidClosed)
+	}
+	for i, ch := range []<-chan Event{ch1, ch2} {
+		select {
+		case ev := <-ch:
+			if ev.Kind != EventLid || !ev.Pressed {
+				t.Fatalf("sub %d: got %+v, want EventLid Pressed=true", i, ev)
+			}
+		default:
+			t.Fatalf("sub %d did not receive lid close event", i)
+		}
+	}
+
+	// Canceling subscriber 2 removes it while subscriber 1 still receives lid open.
+	cancel2()
+	s.recordNotify(0x72030001)
+	_, _, lidClosed, ok = s.PowerStatus()
+	if !ok || lidClosed {
+		t.Fatalf("after 0x72030001: PowerStatus ok=%v lidClosed=%v, want true/false", ok, lidClosed)
+	}
+	select {
+	case ev := <-ch1:
+		if ev.Kind != EventLid || ev.Pressed {
+			t.Fatalf("sub 1: got %+v, want EventLid Pressed=false", ev)
+		}
+	default:
+		t.Fatal("sub 1 did not receive lid open event")
+	}
+	select {
+	case ev := <-ch2:
+		t.Fatalf("canceled sub 2 unexpectedly received %+v", ev)
+	default:
 	}
 }

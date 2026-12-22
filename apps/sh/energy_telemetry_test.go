@@ -3,6 +3,7 @@ package sh
 import (
 	"context"
 	"testing"
+	"time"
 
 	"godeep/drivers/apple/cpufreq"
 	"godeep/drivers/apple/smc"
@@ -161,5 +162,80 @@ func TestEnergySleepAndWakeRestore(t *testing.T) {
 	}
 	if panel.nits != 240 {
 		t.Fatalf("after wake nits = %d, want 240", panel.nits)
+	}
+}
+
+func TestEnergyWakeRestoresDefaultNitsWhenInitialUnknown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Before any manual brightness change, dcp0's Brightness() can return 0
+	// ("unknown"). Sleeping and waking must restore defaultWakeNits instead of
+	// leaving the panel stuck dark at 0/1 nit.
+	panel := &sleepPanelRecorder{nits: 0, panelPower: true}
+	mgr := dev.NewManager(proc.NewTable(), nil, nil)
+	mgr.Start(ctx, []dev.Node{
+		{Name: "panel-unknown-nits-test", Compatible: "energytest,svc", Config: panel},
+	})
+	if _, err := mgr.Get(ctx, "panel-unknown-nits-test"); err != nil {
+		t.Fatal(err)
+	}
+
+	env := Env{Dev: mgr}
+	st := &powerState{pref: defEnergy}
+
+	enterSleep(ctx, env, st)
+	if st.nits != defaultWakeNits {
+		t.Fatalf("saved wake nits = %d, want %d", st.nits, defaultWakeNits)
+	}
+	leaveSleep(ctx, env, st, true)
+	if panel.nits != defaultWakeNits {
+		t.Fatalf("after wake panel.nits = %d, want %d", panel.nits, defaultWakeNits)
+	}
+}
+
+func TestHandleSMCEventPowerTapAndLidWake(t *testing.T) {
+	var in lastInput
+	in.set(time.Minute)
+	p := &powerState{pref: defEnergy, stage: lit}
+	t0 := time.Now()
+
+	// Short Touch ID / power button tap while lit requests light sleep (never shutdown).
+	if wake := handleSMCEvent(t0, smc.DecodeEvent(0x72010601), p, &in); wake {
+		t.Fatal("press while lit should wait for release to distinguish tap vs hold")
+	}
+	if wake := handleSMCEvent(t0.Add(150*time.Millisecond), smc.DecodeEvent(0x72010600), p, &in); !wake || !in.sleep.Load() {
+		t.Fatalf("short release while lit: wake=%v sleep=%v, want true/true", wake, in.sleep.Load())
+	}
+	in.sleep.Store(false)
+
+	// Long hold (>= powerTapMax) does not toggle light sleep (belongs to board shutdown hold).
+	_ = handleSMCEvent(t0, smc.DecodeEvent(0x72010601), p, &in)
+	if wake := handleSMCEvent(t0.Add(2*time.Second), smc.DecodeEvent(0x72010600), p, &in); wake || in.sleep.Load() {
+		t.Fatalf("long hold release: wake=%v sleep=%v, want false/false", wake, in.sleep.Load())
+	}
+
+	// While asleep (dark), pressing power wakes immediately and releasing does not re-sleep.
+	p.stage = dark
+	p.asked = t0
+	in.asleep.Store(true)
+	if wake := handleSMCEvent(t0, smc.DecodeEvent(0x72010601), p, &in); !wake || !p.asked.IsZero() {
+		t.Fatalf("press while dark: wake=%v asked=%v, want true/zero", wake, p.asked)
+	}
+	p.stage = lit
+	in.asleep.Store(false)
+	if wake := handleSMCEvent(t0.Add(120*time.Millisecond), smc.DecodeEvent(0x72010600), p, &in); wake || in.sleep.Load() {
+		t.Fatalf("release of wake press must not re-sleep: wake=%v sleep=%v", wake, in.sleep.Load())
+	}
+
+	// Lid open clears explicit sleep request and refreshes last input time.
+	p.stage = dark
+	p.asked = t0
+	in.set(10 * time.Minute)
+	if wake := handleSMCEvent(t0, smc.DecodeEvent(0x72030001), p, &in); !wake || !p.asked.IsZero() {
+		t.Fatalf("lid open: wake=%v asked=%v, want true/zero", wake, p.asked)
+	}
+	if time.Since(in.time()) > time.Second {
+		t.Fatalf("lid open did not refresh input time: %v ago", time.Since(in.time()))
 	}
 }

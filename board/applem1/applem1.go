@@ -36,14 +36,23 @@ func Init() {
 	// Executable code pool for wazero's ARM64 JIT compiler (mapped NormalExec in mmu.go).
 	arm64.InitExecPool(EXEC_BASE, EXEC_SIZE)
 
-	// No PSCI: halt (and a fatal runtime error) stops here, with the
-	// watchdog disarmed so the screen stays (hold the power button).
-	// `reboot` resets through the watchdog (drivers.go).
-	// With the SMC up, halt powers the Mac off instead.
-	godeep.Exit = func(int32) {
-		stopWatchdog()
-		if s := smcDev.Load(); s != nil {
-			s.PowerOffNow()
+	// Clean shutdown (code == 0, via halt / Shut Down / held power button)
+	// disarms the watchdog and cuts power through the SMC. A fatal runtime
+	// error (code != 0, e.g. runtime.throw -> exit(2)) must NOT call
+	// PowerOffNow, which cuts DRAM power immediately, wipes pstore, and
+	// disguises crashes as silent shutdowns: instead reveal the console so
+	// the fatal message is visible on screen (and if the 30s hardware
+	// watchdog is armed, let it warm-reset the SoC so pstore survives in DRAM
+	// and logd writes GODEEPDATA:/godeep/crash.txt on the next boot).
+	godeep.Exit = func(code int32) {
+		if code == 0 {
+			stopWatchdog()
+			if s := smcDev.Load(); s != nil {
+				s.PowerOffNow()
+			}
+		} else if console != nil {
+			console.EndSplash()
+			console.Resume()
 		}
 		for {
 		}

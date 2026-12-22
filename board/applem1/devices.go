@@ -542,15 +542,49 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 	return extra
 }
 
+// PowerButtonHold is how long the Touch ID / power button must be held
+// continuously before requesting a clean OS shutdown. A short press is left
+// to the desktop to toggle light sleep / wake, matching macOS.
+const PowerButtonHold = 2 * time.Second
+
 // smcConfig resolves the SMC node: "smc" (ASC CPU control), "sram", and
 // its mailbox.
 func smcConfig(n *fdt.Node, shutdown chan<- struct{}) any {
 	var c smc.Config
 	if shutdown != nil {
-		c.OnEvent = func(ev smc.Event) {
-			if ev.Kind == smc.EventPowerButton && ev.Pressed {
+		btnCh := make(chan bool, 8)
+		proc.Kthread("pwrbtn", func() {
+			var timer *time.Timer
+			var timerC <-chan time.Time
+			stopTimer := func() {
+				if timer != nil {
+					timer.Stop()
+					timer = nil
+					timerC = nil
+				}
+			}
+			for {
 				select {
-				case shutdown <- struct{}{}:
+				case pressed := <-btnCh:
+					stopTimer()
+					if pressed {
+						timer = time.NewTimer(PowerButtonHold)
+						timerC = timer.C
+					}
+				case <-timerC:
+					timer = nil
+					timerC = nil
+					select {
+					case shutdown <- struct{}{}:
+					default:
+					}
+				}
+			}
+		})
+		c.OnEvent = func(ev smc.Event) {
+			if ev.Kind == smc.EventPowerButton {
+				select {
+				case btnCh <- ev.Pressed:
 				default:
 				}
 			}

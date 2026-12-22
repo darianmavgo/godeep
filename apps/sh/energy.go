@@ -100,6 +100,14 @@ const (
 	// sleepGrace: what asked for sleep (a key going up, a click) doesn't
 	// end it.
 	sleepGrace = time.Second
+	// defaultWakeNits is the brightness restored on wake when the panel's
+	// pre-sleep brightness was unknown (0, before any manual adjustment) or
+	// already clamped down at the minimum.
+	defaultWakeNits = 250
+	minWakeNits     = 10
+	// powerTapMax is the longest Touch ID / power button press that toggles
+	// light sleep; longer holds belong to the board's clean-shutdown timer.
+	powerTapMax = 1500 * time.Millisecond
 )
 
 // powerFacts is what decides about the screen.
@@ -152,10 +160,51 @@ type powerState struct {
 	asked    time.Time // sleep was asked for then; zero: it wasn't
 	lid      bool
 	limit    int    // the charge limit that was set
-	nits     int    // the brightness to go back to
-	keys     int    // the keyboard light's
-	prevMode string // cpufreq power mode saved on sleep entry, restored on wake
-	panelOff bool   // optional display panel power-off hook was invoked
+	nits       int       // the brightness to go back to
+	keys       int       // the keyboard light's
+	prevMode   string    // cpufreq power mode saved on sleep entry, restored on wake
+	panelOff   bool      // optional display panel power-off hook was invoked
+	btnAt      time.Time // when the power button went down
+	btnWoke    bool      // this press already woke the screen
+}
+
+type smcEventSource interface {
+	SubscribeEvents(ctx context.Context) <-chan smc.Event
+}
+
+// handleSMCEvent processes a decoded SMC lid or power-button notification for
+// light sleep/wake. It returns true when the housekeeper should run a pass now.
+func handleSMCEvent(now time.Time, ev smc.Event, p *powerState, in *lastInput) bool {
+	switch ev.Kind {
+	case smc.EventLid:
+		if !ev.Pressed { // lid opened: wake immediately
+			in.set(0)
+			p.asked = time.Time{}
+		}
+		return true
+	case smc.EventPowerButton:
+		if ev.Pressed {
+			p.btnAt = now
+			if p.stage != lit || in.asleep.Load() {
+				p.btnWoke = true
+				p.asked = time.Time{}
+				in.set(0)
+				return true
+			}
+			p.btnWoke = false
+			return false
+		}
+		wasAt, woke := p.btnAt, p.btnWoke
+		p.btnAt, p.btnWoke = time.Time{}, false
+		if woke || wasAt.IsZero() {
+			return false
+		}
+		if d := now.Sub(wasAt); d >= 0 && d < powerTapMax && p.stage == lit && !in.asleep.Load() {
+			in.sleep.Store(true)
+			return true
+		}
+	}
+	return false
 }
 
 type cpuModes interface {
@@ -296,8 +345,10 @@ func enterSleep(ctx context.Context, env Env, p *powerState) {
 		}
 	}
 	if b, ok := find[backlight](env); ok {
-		if n := b.Brightness(); n > 0 {
+		if n := b.Brightness(); n >= minWakeNits {
 			p.nits = n
+		} else {
+			p.nits = defaultWakeNits
 		}
 		_, _ = b.SetBrightness(ctx, 0) // drop backlight to 0 / panel minimum
 	}

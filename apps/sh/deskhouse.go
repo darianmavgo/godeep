@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/drivers/apple/smc"
 	"godeep/kernel/dev"
 	"godeep/kernel/gpu"
 	"godeep/kernel/input"
@@ -158,14 +159,35 @@ func (h *housekeeper) run(ctx context.Context) {
 		}
 		h.wakeUp(context.WithoutCancel(ctx))
 	}()
+	var smcSrc smcEventSource
+	var smcEvents <-chan smc.Event
+	smcCancel := func() {}
+	defer func() { smcCancel() }()
 	for {
+		if cur, ok := find[smcEventSource](h.dk.env); ok && cur != smcSrc {
+			smcCancel()
+			sctx, cancel := context.WithCancel(ctx)
+			smcCancel = cancel
+			smcSrc, smcEvents = cur, cur.SubscribeEvents(sctx)
+		}
 		h.look(ctx)
 		select {
 		case <-t.C:
 		case <-h.poke:
+		case ev, ok := <-smcEvents:
+			if !ok {
+				smcCancel()
+				smcCancel = func() {}
+				smcSrc, smcEvents = nil, nil
+				continue
+			}
+			if !handleSMCEvent(time.Now(), ev, &h.power, &h.dk.input) {
+				continue
+			}
 		case c := <-h.clicks:
 			h.clicked(ctx, c)
 		case <-ctx.Done():
+			smcCancel()
 			return
 		}
 	}
