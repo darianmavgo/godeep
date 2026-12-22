@@ -1517,6 +1517,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "canvasSync":
+		if len(a) >= 3 && p.JSDOM != nil && p.Runtime != nil {
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			if img := p.Runtime.CanvasImage(toIntAny(a[2])); n != nil && img != nil {
+				if p.Replaced == nil {
+					p.Replaced = map[*dom.Node]image.Image{}
+				}
+				p.Replaced[n] = img
+				p.boxDirty = true
+				p.frameDirty = true
+			}
+		}
+		return nil, nil
 	case "fetch":
 		if len(a) < 5 {
 			return false, nil

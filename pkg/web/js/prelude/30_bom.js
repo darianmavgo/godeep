@@ -1816,16 +1816,26 @@
     getRangeAt() { throw new DOMException("IndexSizeError", "IndexSizeError"); },
     addRange() {}, removeAllRanges() {}, collapse() {}, selectAllChildren() {}, toString() { return ""; },
   }));
+  const FontFaceCtor = class FontFace {
+    constructor(f, s, d) { this.family = String(f || ""); this.source = s; this.descriptors = d; this.status = "loaded"; this.loaded = Promise.resolve(this); }
+    load() { return this.loaded; }
+  };
+  const fontFaceSetItems = new Set();
   const fontFaceSet = Object.assign(new EventTarget(), {
-    status: "loaded", size: 0,
+    status: "loaded",
+    get size() { return fontFaceSetItems.size; },
     ready: Promise.resolve(),
     check: () => true,
-    load: () => Promise.resolve([]),
-    forEach() {},
-    [Symbol.iterator]: function* () {},
+    load: (font) => Promise.resolve([new FontFaceCtor(font || "sans-serif", "")]),
+    add(f) { fontFaceSetItems.add(f); return this; },
+    delete(f) { return fontFaceSetItems.delete(f); },
+    clear() { fontFaceSetItems.clear(); },
+    has(f) { return fontFaceSetItems.has(f); },
+    forEach(cb, thisArg) { fontFaceSetItems.forEach(cb, thisArg); },
+    [Symbol.iterator]: function* () { yield* fontFaceSetItems; },
   });
   define(_int, "__fontFaceSet", fontFaceSet);
-  define(g, "FontFace", class FontFace { constructor(f, s, d) { this.family = f; this.source = s; this.descriptors = d; this.status = "loaded"; this.loaded = Promise.resolve(this); } load() { return this.loaded; } });
+  define(g, "FontFace", FontFaceCtor);
   class CSSRule {
     constructor(cssText = "", type = 0) { this.cssText = String(cssText); this.type = type; this.parentRule = null; this.parentStyleSheet = null; }
   }
@@ -2261,10 +2271,105 @@
   Object.defineProperty(ImageData.prototype, Symbol.toStringTag, { value: "ImageData", configurable: true });
   // Path2D records path commands in user space; a context replays them
   // under its current transform when it fills, strokes or clips one.
+  function parseSVGPathToCmds(d, cmds) {
+    const re = /([MmZzLlHhVvCcSsQqTtAa])|([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/g;
+    const toks = [];
+    let m;
+    while ((m = re.exec(d)) !== null) toks.push(m[1] !== undefined ? m[1] : parseFloat(m[2]));
+    let i = 0, cx = 0, cy = 0, sx = 0, sy = 0, lastCmd = "", lastCX = 0, lastCY = 0;
+    const nextNum = () => (i < toks.length && typeof toks[i] === "number" ? toks[i++] : 0);
+    const hasNum = () => i < toks.length && typeof toks[i] === "number";
+    const arcToBeziers = (x1, y1, rx, ry, rotDeg, largeArc, sweep, x2, y2) => {
+      rx = Math.abs(rx); ry = Math.abs(ry);
+      if (rx < 1e-6 || ry < 1e-6 || (x1 === x2 && y1 === y2)) { cmds.push(["L", x2, y2]); return; }
+      const phi = (rotDeg * Math.PI) / 180, cosP = Math.cos(phi), sinP = Math.sin(phi);
+      const dx2 = (x1 - x2) / 2, dy2 = (y1 - y2) / 2;
+      const x1p = cosP * dx2 + sinP * dy2, y1p = -sinP * dx2 + cosP * dy2;
+      let rx2 = rx * rx, ry2 = ry * ry, x1p2 = x1p * x1p, y1p2 = y1p * y1p;
+      const lam = x1p2 / rx2 + y1p2 / ry2;
+      if (lam > 1) { const s = Math.sqrt(lam); rx *= s; ry *= s; rx2 = rx * rx; ry2 = ry * ry; }
+      const num2 = Math.max(0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2);
+      const den = rx2 * y1p2 + ry2 * x1p2;
+      const coef = (largeArc === sweep ? -1 : 1) * Math.sqrt(den > 0 ? num2 / den : 0);
+      const cxp = coef * (rx * y1p) / ry, cyp = coef * -(ry * x1p) / rx;
+      const ccx = cosP * cxp - sinP * cyp + (x1 + x2) / 2;
+      const ccy = sinP * cxp + cosP * cyp + (y1 + y2) / 2;
+      const ang = (ux, uy, vx, vy) => {
+        const dot = ux * vx + uy * vy, len = Math.hypot(ux, uy) * Math.hypot(vx, vy);
+        let a = Math.acos(Math.max(-1, Math.min(1, len > 0 ? dot / len : 1)));
+        if (ux * vy - uy * vx < 0) a = -a;
+        return a;
+      };
+      const t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+      let dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+      if (!sweep && dt > 0) dt -= 2 * Math.PI;
+      else if (sweep && dt < 0) dt += 2 * Math.PI;
+      const segs = Math.max(1, Math.ceil(Math.abs(dt) / (Math.PI / 4)));
+      for (let k = 1; k <= segs; k++) {
+        const a = t1 + (dt * k) / segs;
+        const ex = rx * Math.cos(a), ey = ry * Math.sin(a);
+        cmds.push(["L", cosP * ex - sinP * ey + ccx, sinP * ex + cosP * ey + ccy]);
+      }
+    };
+    while (i < toks.length) {
+      let cmd = typeof toks[i] === "string" ? toks[i++] : lastCmd;
+      if (!cmd) break;
+      const rel = cmd === cmd.toLowerCase();
+      const up = cmd.toUpperCase();
+      if (up === "Z") { cmds.push(["Z"]); cx = sx; cy = sy; lastCmd = cmd; continue; }
+      do {
+        if (up === "M") {
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["M", x, y]); cx = sx = x; cy = sy = y;
+          cmd = rel ? "l" : "L"; lastCmd = cmd;
+          if (!hasNum()) break;
+          continue;
+        } else if (up === "L") {
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["L", x, y]); cx = x; cy = y;
+        } else if (up === "H") {
+          const x = nextNum() + (rel ? cx : 0);
+          cmds.push(["L", x, cy]); cx = x;
+        } else if (up === "V") {
+          const y = nextNum() + (rel ? cy : 0);
+          cmds.push(["L", cx, y]); cy = y;
+        } else if (up === "C") {
+          const x1 = nextNum() + (rel ? cx : 0), y1 = nextNum() + (rel ? cy : 0);
+          const x2 = nextNum() + (rel ? cx : 0), y2 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["C", x1, y1, x2, y2, x, y]); lastCX = x2; lastCY = y2; cx = x; cy = y;
+        } else if (up === "S") {
+          const prevC = lastCmd === "C" || lastCmd === "c" || lastCmd === "S" || lastCmd === "s";
+          const x1 = prevC ? 2 * cx - lastCX : cx, y1 = prevC ? 2 * cy - lastCY : cy;
+          const x2 = nextNum() + (rel ? cx : 0), y2 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["C", x1, y1, x2, y2, x, y]); lastCX = x2; lastCY = y2; cx = x; cy = y;
+        } else if (up === "Q") {
+          const x1 = nextNum() + (rel ? cx : 0), y1 = nextNum() + (rel ? cy : 0);
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["Q", x1, y1, x, y]); lastCX = x1; lastCY = y1; cx = x; cy = y;
+        } else if (up === "T") {
+          const prevQ = lastCmd === "Q" || lastCmd === "q" || lastCmd === "T" || lastCmd === "t";
+          const x1 = prevQ ? 2 * cx - lastCX : cx, y1 = prevQ ? 2 * cy - lastCY : cy;
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          cmds.push(["Q", x1, y1, x, y]); lastCX = x1; lastCY = y1; cx = x; cy = y;
+        } else if (up === "A") {
+          const rx = nextNum(), ry = nextNum(), rot = nextNum(), la = nextNum(), sw = nextNum();
+          const x = nextNum() + (rel ? cx : 0), y = nextNum() + (rel ? cy : 0);
+          arcToBeziers(cx, cy, rx, ry, rot, la !== 0, sw !== 0, x, y);
+          cx = x; cy = y;
+        } else {
+          break;
+        }
+        lastCmd = cmd;
+      } while (hasNum());
+    }
+  }
   class Path2D {
     constructor(init) {
       Object.defineProperty(this, "_cmds", { value: [] });
       if (init instanceof Path2D) this._cmds.push(...init._cmds.map((c) => c.slice()));
+      else if (typeof init === "string" && init.trim()) parseSVGPathToCmds(init, this._cmds);
     }
     addPath(p) { if (p instanceof Path2D) this._cmds.push(...p._cmds.map((c) => c.slice())); }
     moveTo(x, y) { this._cmds.push(["M", num(x), num(y)]); }
@@ -2296,10 +2401,12 @@
   const ctxInit = () => ({
     fill: "#000000", fillObj: null, stroke: "#000000", strokeObj: null,
     lineWidth: 1, font: "10px sans-serif", globalAlpha: 1, textAlign: "start", textBaseline: "alphabetic",
+    comp: "source-over",
   });
   class CanvasRenderingContext2D {
     constructor(canvas) {
       this._canvas = canvas;
+      this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       Object.defineProperty(this, "_s", { value: ctxInit(), writable: true });
       this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       this._ops = [];
@@ -2329,6 +2436,12 @@
     get _stroke() { return this._s.stroke; }
     get globalAlpha() { return this._s.globalAlpha; }
     set globalAlpha(v) { v = num(v); if (Number.isFinite(v) && v >= 0 && v <= 1) this._s.globalAlpha = v; }
+    get globalCompositeOperation() { return this._s.comp || "source-over"; }
+    set globalCompositeOperation(v) {
+      v = String(v);
+      this._s.comp = v;
+      if (this._gensure()) this._gpush("op", v);
+    }
     get lineWidth() { return this._s.lineWidth; }
     set lineWidth(v) { v = num(v); if (Number.isFinite(v) && v > 0) this._s.lineWidth = v; }
     get font() { return this._s.font; }
@@ -2338,12 +2451,13 @@
     get textBaseline() { return this._s.textBaseline; }
     set textBaseline(v) { if (["top", "hanging", "middle", "alphabetic", "ideographic", "bottom"].includes(v)) this._s.textBaseline = v; }
     _flush() {
-      if (!this._dirty || this._ops.length === 0) { this._dirty = false; return; }
-      const payload = this._ops.join("|");
-      this._ops.length = 0;
       this._dirty = false;
       __dirtyCanvases.delete(this);
-      host("canvasBatch", this._id, payload);
+      this._ops.length = 0;
+      this._gflush();
+      if (this._gid && this._id) {
+        host("canvasSync", this._id, this._gid);
+      }
     }
     // Go bitmap plumbing.
     _gsize() { return [Math.max(0, this.canvas.width | 0), Math.max(0, this.canvas.height | 0)]; }
@@ -2363,6 +2477,7 @@
     _gpush(...t) {
       const g2 = this._g;
       for (let i = 0; i < t.length; i++) g2.push(t[i]);
+      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
       if (g2.length > 40000) this._gflush();
     }
     _gsyncM() {
@@ -2569,6 +2684,7 @@
       if (!this._gensure()) return;
       this._gflush();
       c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3]);
+      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     // _encode serializes the bitmap: [mime, base64].
     _encode(type, quality) {
@@ -2586,7 +2702,7 @@
   const ctxDefaults = {
     lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0,
     shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0,
-    globalCompositeOperation: "source-over", imageSmoothingEnabled: true, imageSmoothingQuality: "low",
+    imageSmoothingEnabled: true, imageSmoothingQuality: "low",
     filter: "none", direction: "inherit", lang: "inherit", fontKerning: "auto", fontStretch: "normal",
     fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
   };
@@ -2872,6 +2988,7 @@
   class WebGLRenderingContext {
     constructor(canvas, attrs, version = 1) {
       this._canvas = canvas;
+      this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       this._drawingBufferColorSpace = "srgb";
       this._unpackColorSpace = "srgb";
       this._version = version;
@@ -3129,6 +3246,7 @@
         topDown.set(this._fb.subarray((h - 1 - y) * row, (h - y) * row), y * row);
       }
       c2d("put", this._gid, 0, 0, w, h, bytesToB64Chunked(topDown), 0, 0, w, h);
+      if (this._id) host("canvasSync", this._id, this._gid);
     }
     _encode(type, quality) {
       this._ensureFB();

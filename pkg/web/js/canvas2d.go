@@ -49,6 +49,7 @@ type pt struct{ x, y float64 }
 type canvasState struct {
 	m    [6]float64
 	clip []float32 // nil: no clip; else coverage 0..1 per pixel
+	comp string    // globalCompositeOperation ("" == "source-over")
 }
 
 type canvas2d struct {
@@ -71,7 +72,45 @@ type canvasHost struct {
 
 func (r *Runtime) initCanvasHost() {
 	h := &canvasHost{m: map[int]*canvas2d{}}
+	r.canvases = h
 	_ = r.Register("__canvas2d", h.call)
+}
+
+// CanvasImage returns the backing unpremultiplied NRGBA image for a __canvas2d bitmap id, or nil.
+func (r *Runtime) CanvasImage(gid int) image.Image {
+	if r == nil || r.canvases == nil || gid == 0 {
+		return nil
+	}
+	r.canvases.mu.Lock()
+	c := r.canvases.m[gid]
+	r.canvases.mu.Unlock()
+	if c == nil || c.img == nil || c.img.Bounds().Empty() {
+		return nil
+	}
+	b := c.img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewNRGBA(image.Rect(0, 0, w, h))
+	src := c.img.Pix
+	dst := out.Pix
+	for i := 0; i < len(src); i += 4 {
+		a := src[i+3]
+		if a == 0 {
+			continue
+		}
+		if a == 255 {
+			dst[i] = src[i]
+			dst[i+1] = src[i+1]
+			dst[i+2] = src[i+2]
+			dst[i+3] = 255
+			continue
+		}
+		af := 255.0 / float64(a)
+		dst[i] = uint8(min(255, int(math.Round(float64(src[i])*af))))
+		dst[i+1] = uint8(min(255, int(math.Round(float64(src[i+1])*af))))
+		dst[i+2] = uint8(min(255, int(math.Round(float64(src[i+2])*af))))
+		dst[i+3] = a
+	}
+	return out
 }
 
 var identity = [6]float64{1, 0, 0, 1, 0, 0}
@@ -247,6 +286,8 @@ func (h *canvasHost) run(c *canvas2d, cmds string) {
 				c.st = c.stack[n-1]
 				c.stack = c.stack[:n-1]
 			}
+		case "op":
+			c.st.comp = s()
 		case "reset":
 			c.resize(c.img.Rect.Dx(), c.img.Rect.Dy())
 		case "fr":
@@ -675,35 +716,135 @@ func (c *canvas2d) at(m *mask, k, x, y int) float64 {
 }
 
 func (c *canvas2d) fillPolys(polys [][]pt, evenOdd bool, col color.NRGBA, alpha float64) {
-	if m := c.coverage(polys, evenOdd); m != nil {
-		c.composite(m, col, alpha)
-	}
-}
-
-// composite paints col over the bitmap through m (source-over, times
-// globalAlpha and the clip).
-func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
-	if !(alpha > 0) {
+	m := c.coverage(polys, evenOdd)
+	if m == nil {
+		if c.st.comp == "source-in" || c.st.comp == "destination-in" || c.st.comp == "copy" {
+			clear(c.img.Pix)
+		}
 		return
 	}
-	ca := float64(col.A) / 255 * min(alpha, 1)
+	c.composite(m, col, alpha)
+}
+
+// composite paints col onto the bitmap through m respecting
+// globalCompositeOperation, globalAlpha, and the clip.
+func (c *canvas2d) composite(m *mask, col color.NRGBA, alpha float64) {
+	op := c.st.comp
+	if op == "" {
+		op = "source-over"
+	}
+	if !(alpha > 0) && op != "source-in" && op != "destination-in" && op != "copy" {
+		return
+	}
+	ca := float64(col.A) / 255 * min(max(alpha, 0), 1)
 	cr, cg, cb := float64(col.R), float64(col.G), float64(col.B)
 	pix := c.img.Pix
+	bw, bh := c.img.Rect.Dx(), c.img.Rect.Dy()
+
+	// Porter-Duff modes that clear pixels outside the source mask.
+	if op == "source-in" || op == "destination-in" || op == "copy" {
+		for y := 0; y < bh; y++ {
+			rowOff := y * c.img.Stride
+			if y < m.y0 || y >= m.y0+m.h {
+				clear(pix[rowOff : rowOff+bw*4])
+				continue
+			}
+			if m.x0 > 0 {
+				clear(pix[rowOff : rowOff+m.x0*4])
+			}
+			if m.x0+m.w < bw {
+				clear(pix[rowOff+(m.x0+m.w)*4 : rowOff+bw*4])
+			}
+		}
+	}
+
 	for j := 0; j < m.h; j++ {
 		y := m.y0 + j
 		for i := 0; i < m.w; i++ {
 			x := m.x0 + i
 			cv := c.at(m, j*m.w+i, x, y)
-			if cv <= 0 {
-				continue
-			}
-			a := ca * cv
 			o := y*c.img.Stride + x*4
-			inv := 1 - a
-			pix[o] = uint8(math.Round(cr*a + float64(pix[o])*inv))
-			pix[o+1] = uint8(math.Round(cg*a + float64(pix[o+1])*inv))
-			pix[o+2] = uint8(math.Round(cb*a + float64(pix[o+2])*inv))
-			pix[o+3] = uint8(math.Round(255*a + float64(pix[o+3])*inv))
+			a := ca * cv
+			switch op {
+			case "source-over":
+				if a <= 0 {
+					continue
+				}
+				inv := 1 - a
+				pix[o] = uint8(math.Round(cr*a + float64(pix[o])*inv))
+				pix[o+1] = uint8(math.Round(cg*a + float64(pix[o+1])*inv))
+				pix[o+2] = uint8(math.Round(cb*a + float64(pix[o+2])*inv))
+				pix[o+3] = uint8(math.Round(255*a + float64(pix[o+3])*inv))
+			case "source-in":
+				da := float64(pix[o+3]) / 255
+				outA := a * da
+				if outA <= 0 {
+					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+				} else {
+					pix[o] = uint8(math.Round(cr * outA))
+					pix[o+1] = uint8(math.Round(cg * outA))
+					pix[o+2] = uint8(math.Round(cb * outA))
+					pix[o+3] = uint8(math.Round(255 * outA))
+				}
+			case "destination-in":
+				if a <= 0 {
+					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+				} else if a < 1 {
+					pix[o] = uint8(math.Round(float64(pix[o]) * a))
+					pix[o+1] = uint8(math.Round(float64(pix[o+1]) * a))
+					pix[o+2] = uint8(math.Round(float64(pix[o+2]) * a))
+					pix[o+3] = uint8(math.Round(float64(pix[o+3]) * a))
+				}
+			case "destination-over":
+				if a <= 0 {
+					continue
+				}
+				invD := 1 - float64(pix[o+3])/255
+				if invD <= 0 {
+					continue
+				}
+				sa := a * invD
+				pix[o] = uint8(min(255, int(math.Round(float64(pix[o])+cr*sa))))
+				pix[o+1] = uint8(min(255, int(math.Round(float64(pix[o+1])+cg*sa))))
+				pix[o+2] = uint8(min(255, int(math.Round(float64(pix[o+2])+cb*sa))))
+				pix[o+3] = uint8(min(255, int(math.Round(float64(pix[o+3])+255*sa))))
+			case "destination-out":
+				if a <= 0 {
+					continue
+				}
+				inv := 1 - a
+				pix[o] = uint8(math.Round(float64(pix[o]) * inv))
+				pix[o+1] = uint8(math.Round(float64(pix[o+1]) * inv))
+				pix[o+2] = uint8(math.Round(float64(pix[o+2]) * inv))
+				pix[o+3] = uint8(math.Round(float64(pix[o+3]) * inv))
+			case "source-atop":
+				if a <= 0 {
+					continue
+				}
+				da := float64(pix[o+3]) / 255
+				inv := 1 - a
+				pix[o] = uint8(math.Round(cr*a*da + float64(pix[o])*inv))
+				pix[o+1] = uint8(math.Round(cg*a*da + float64(pix[o+1])*inv))
+				pix[o+2] = uint8(math.Round(cb*a*da + float64(pix[o+2])*inv))
+			case "copy":
+				if a <= 0 {
+					pix[o], pix[o+1], pix[o+2], pix[o+3] = 0, 0, 0, 0
+				} else {
+					pix[o] = uint8(math.Round(cr * a))
+					pix[o+1] = uint8(math.Round(cg * a))
+					pix[o+2] = uint8(math.Round(cb * a))
+					pix[o+3] = uint8(math.Round(255 * a))
+				}
+			default:
+				if a <= 0 {
+					continue
+				}
+				inv := 1 - a
+				pix[o] = uint8(math.Round(cr*a + float64(pix[o])*inv))
+				pix[o+1] = uint8(math.Round(cg*a + float64(pix[o+1])*inv))
+				pix[o+2] = uint8(math.Round(cb*a + float64(pix[o+2])*inv))
+				pix[o+3] = uint8(math.Round(255*a + float64(pix[o+3])*inv))
+			}
 		}
 	}
 }

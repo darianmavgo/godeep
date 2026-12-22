@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-351 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+352 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -919,6 +919,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Canvas 2D pixel buffer & W3C BOM standards | 2026-12-21 20:50 |  |  | Real Go RGBA pixel-backed Canvas 2D (fillRect/strokeRect/paths/fillText/getImageData/putImageData/toDataURL PNG+JPEG/measureText), W3C performance User Timing, Screen/VisualViewport, Navigator.prototype, MediaQueryList, detached img.src fetch; verified by go test -count=3 |
+| Canvas2D bitmap sync, SVG Path2D, Porter-Duff composite ops, and FontFaceSet.load | 2026-12-22 11:04 |  |  | Fixed Facebook QR code rendering: synced __canvas2d/WebGL bitmaps to Page.Replaced (canvasSync), parsed SVG path strings in new Path2D(d), implemented Porter-Duff globalCompositeOperation (source-in/destination-in/destination-over/destination-out/source-atop/copy), and made document.fonts.load resolve with a loaded FontFace; verified live on facebook.com and 20x with TestCanvas2DPath2DSVGAndCompositeOps |
 | Chromium WebIDL API surface parity (authcheck google: 2780 -> 3 gaps, 0 missing functions) | 2026-12-22 09:39 |  |  | Closed all standard Web API gaps on authcheck google (2780 -> 3 remaining Google page-script expandos; 0 missing functions): subclass-aware WebIDL brand checks on EventTarget handlers/Element/HTMLElement/HTMLInputElement/HTMLIFrameElement/HTMLCanvasElement/CanvasRenderingContext2D/WebGLRenderingContext/BaseAudioContext/AudioContext/OfflineAudioContext, W3C ARIA 1.2 ARIAMixin reflection, HTML Sanitizer/Geometry methods, HTMLBodyElement window-forwarding error handlers, Document/Navigator/Window standard BOM surface, Intl.DurationFormat/v8BreakIterator, WebCrypto subtle methods, WebGL RGB8/RGBA8, and standard WebIDL interface constructors. Verified with nofakes, go vet, all 16 web/gofar/webref packages, and live authcheck google (0 console errors, 0 jserror POSTs). |
 | Clean window namespace, iframe realm isolation & WebGL | 2026-12-21 21:47 |  |  | Eliminated all leaked __* globals from Object.getOwnPropertyNames(window), added cross-realm iframe.contentWindow constructors/prototypes, WebGL/WebGL2 contexts, and updated GoFar/authcheck callers to Runtime.Call; bgRequest 2261B vs Chromium 2311B; verified by go test -count=3 |
 | V8 Error.stack, WebIDL brands, chrome.runtime & Intl parity | 2026-12-21 22:56 |  |  | Added V8 Error.prototype.stack/captureStackTrace/stackTraceLimit, WebIDL HTMLDocument/Location/History/Performance/Permissions/NetworkInformation/Intl brands, [native code] accessor names, window.chrome.runtime; bgRequest 2283B vs Chromium 2325B (42B delta); verified by go test -count=3 and nofakes |

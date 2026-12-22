@@ -63,9 +63,10 @@ type Runtime struct {
 	// Script run limit per task, to stop runaway loops.
 	TaskTimeout time.Duration
 
-	hostFns map[string]func(args []any) (any, error)
-	errs    []error
-	wasm    *wasmState
+	hostFns  map[string]func(args []any) (any, error)
+	errs     []error
+	wasm     *wasmState
+	canvases *canvasHost
 
 	internalVal q.Value
 	hasInternal bool

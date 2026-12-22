@@ -91,3 +91,53 @@ func hasExact(img *image.NRGBA, c color.NRGBA) bool {
 	}
 	return false
 }
+
+func TestCanvas2DPath2DSVGAndCompositeOps(t *testing.T) {
+	html := `<!doctype html><html><body>
+		<canvas id="qr" width="64" height="64"></canvas>
+		<script>
+			(async () => {
+				const loaded = await document.fonts.load("12px TestFont");
+				if (!Array.isArray(loaded) || loaded.length === 0) throw new Error("empty fonts.load");
+				const c = document.getElementById("qr");
+				const ctx = c.getContext("2d");
+				// Draw SVG Path2D square in top-left (4..24, 4..24)
+				ctx.fillStyle = "#000000";
+				ctx.fill(new Path2D("M4 4 H24 V24 H4 Z"));
+				// source-in recolors ONLY existing drawn pixels to red; outside stays transparent
+				ctx.globalCompositeOperation = "source-in";
+				ctx.fillStyle = "#ff0000";
+				ctx.fillRect(0, 0, 64, 64);
+				// source-over draws blue center dot at (40,40)
+				ctx.globalCompositeOperation = "source-over";
+				ctx.fillStyle = "#0000ff";
+				ctx.beginPath();
+				ctx.arc(40, 40, 8, 0, 2 * Math.PI);
+				ctx.fill();
+			})();
+		</script>
+	</body></html>`
+	p, err := LoadHTML(context.Background(), "https://example.test/qr", html, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.Tick()
+	p.FlushCanvases()
+	img, ok := p.Replaced[p.Doc.ByID("qr")].(*image.NRGBA)
+	if !ok || img == nil {
+		t.Fatalf("expected synced *image.NRGBA for canvas, got %T", p.Replaced[p.Doc.ByID("qr")])
+	}
+	// Inside SVG Path2D square -> recolored red by source-in
+	if got := img.NRGBAAt(14, 14); got != (color.NRGBA{255, 0, 0, 255}) {
+		t.Fatalf("(14,14) = %+v, want red", got)
+	}
+	// Outside square & arc -> must remain transparent (not filled red by source-in)
+	if got := img.NRGBAAt(2, 2); got.A != 0 {
+		t.Fatalf("(2,2) = %+v, want transparent", got)
+	}
+	// Center of blue arc -> blue
+	if got := img.NRGBAAt(40, 40); got != (color.NRGBA{0, 0, 255, 255}) {
+		t.Fatalf("(40,40) = %+v, want blue", got)
+	}
+}
