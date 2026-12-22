@@ -210,6 +210,8 @@ type Object struct {
 	DataViewData    *JSDataView    // non-nil for DataView instances
 	DateData        *JSDate        // non-nil for Date instances
 	IsError         bool           // true for Error / TypeError / etc. instances
+	Frozen          bool
+	Sealed          bool
 }
 
 // NewObject allocates an empty JSObject with the Isolate's root Shape.
@@ -499,6 +501,9 @@ func (o *Object) OwnSymbols() []*Symbol {
 type Array struct {
 	Elements []Value
 	Proto    *Object
+	Props    *Object // lazy: extra own properties (e.g. RegExp match .index/.input)
+	Frozen   bool
+	Sealed   bool
 }
 
 // NewArray creates a dense JSArray.

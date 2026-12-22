@@ -178,8 +178,13 @@ func (v Value) ToString() string {
 		}
 		return strings.Join(parts, ",")
 	case KindFunction:
-		if v.Fn != nil && v.Fn.Name != "" {
-			return fmt.Sprintf("function %s() { [bytecode] }", v.Fn.Name)
+		if v.Fn != nil {
+			if v.Fn.Source != "" {
+				return v.Fn.Source
+			}
+			if v.Fn.Name != "" {
+				return fmt.Sprintf("function %s() { [bytecode] }", v.Fn.Name)
+			}
 		}
 		return "function () { [bytecode] }"
 	case KindNative:

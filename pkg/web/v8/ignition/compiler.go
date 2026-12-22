@@ -38,6 +38,7 @@ func CompileFunctionFull(name string, params []string, defaults []ast.Expr, rest
 type funcSpec struct {
 	name          string
 	params        []string
+	source        string
 	paramPatterns []ast.Expr
 	defaults      []ast.Expr
 	rest          bool
@@ -107,6 +108,7 @@ func newCompiler(spec funcSpec) *compiler {
 		ba: &BytecodeArray{
 			Name:         spec.name,
 			Params:       spec.params,
+			Source:       spec.source,
 			RestParam:    spec.rest,
 			IsArrow:      spec.isArrow,
 			IsAsync:      spec.isAsync,
@@ -382,6 +384,7 @@ func (c *compiler) compileFuncDecl(fd *ast.FuncDecl) error {
 	sub, err := compileFuncSpec(funcSpec{
 		name:          fd.Name,
 		params:        fd.Params,
+		source:        fd.Source,
 		paramPatterns: fd.ParamPatterns,
 		defaults:      fd.Defaults,
 		rest:          fd.RestParam,
@@ -423,13 +426,11 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 				c.emit(OpLdaUndefined, 0, 0, 0, -1)
 			}
 			if d.Pattern != nil {
-				saved := c.nextReg
 				valReg := c.allocReg()
 				c.emit(OpStar, valReg, 0, 0, -1)
 				if err := c.compilePatternStore(d.Pattern, valReg, true, d.Kind); err != nil {
 					return err
 				}
-				c.freeTemp(saved)
 			} else {
 				slot := c.declareVar(d.Name, d.Kind)
 				c.storeDeclared(d.Name, slot)
@@ -901,6 +902,19 @@ func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
 		c.emit(OpThrow, 0, 0, 0, -1)
 		return nil
 
+	case *ast.WithStmt:
+		c.ba.IgnitionOnly = true
+		c.ba.NeedsEnv = true
+		if err := c.compileExpr(st.Object); err != nil {
+			return err
+		}
+		c.emit(OpPushWith, 0, 0, 0, -1)
+		c.envDepth++
+		err := c.compileStmt(st.Body, keepVal)
+		c.emit(OpPopEnv, 0, 0, 0, -1)
+		c.envDepth--
+		return err
+
 	case *ast.ClassDecl:
 		ce := &ast.ClassExpr{
 			Name:        st.Name,
@@ -1268,6 +1282,7 @@ func (c *compiler) compileExpr(e ast.Expr) error {
 		sub, err := compileFuncSpec(funcSpec{
 			name:          ex.Name,
 			params:        ex.Params,
+			source:        ex.Source,
 			paramPatterns: ex.ParamPatterns,
 			defaults:      ex.Defaults,
 			rest:          ex.RestParam,
@@ -1821,7 +1836,9 @@ func (c *compiler) compilePatternStore(pat ast.Expr, valReg int32, isDecl bool, 
 		if err := c.compilePatternStore(p.Left, effReg, isDecl, declKind); err != nil {
 			return err
 		}
-		c.freeTemp(saved)
+		if !isDecl {
+			c.freeTemp(saved)
+		}
 		return nil
 
 	case *ast.ArrayPattern:
@@ -1851,7 +1868,9 @@ func (c *compiler) compilePatternStore(pat ast.Expr, valReg int32, isDecl bool, 
 				return err
 			}
 		}
-		c.freeTemp(saved)
+		if !isDecl {
+			c.freeTemp(saved)
+		}
 		return nil
 
 	case *ast.ObjectPattern:
@@ -1901,7 +1920,9 @@ func (c *compiler) compilePatternStore(pat ast.Expr, valReg int32, isDecl bool, 
 				return err
 			}
 		}
-		c.freeTemp(saved)
+		if !isDecl {
+			c.freeTemp(saved)
+		}
 		return nil
 
 	default:

@@ -113,6 +113,7 @@ const (
 	TokClass
 	TokExtends
 	TokSuper
+	TokWith
 )
 
 // Token is a single lexical token with source position.
@@ -121,6 +122,7 @@ type Token struct {
 	Lit           string
 	Flags         string // for TokRegExp
 	Pos           int
+	End           int
 	Line          int
 	NewlineBefore bool
 }
@@ -158,4 +160,5 @@ var keywords = map[string]TokenKind{
 	"class":      TokClass,
 	"extends":    TokExtends,
 	"super":      TokSuper,
+	"with":       TokWith,
 }

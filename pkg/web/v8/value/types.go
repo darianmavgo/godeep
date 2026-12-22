@@ -157,9 +157,11 @@ type JSRegExp struct {
 	DotAll     bool
 	Unicode    bool
 	Sticky     bool
-	LastIndex  int
-	Re         *regexp.Regexp
-	CompileErr string
+	LastIndex    int
+	Re           *regexp.Regexp
+	FindIndex    func(s string) []int
+	FindAllIndex func(s string) [][]int
+	CompileErr   string
 }
 
 // PromiseState tracks the settlement state of a Promise.

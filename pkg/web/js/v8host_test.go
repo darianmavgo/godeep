@@ -39,8 +39,8 @@ func TestRuntimeV8IntegrationAndCleanWindowSurface(t *testing.T) {
 		t.Fatalf("__v8 leaked onto globalThis")
 	}
 
-	// Mirror a page script function into V8 and drive it from Ignition -> Turboshaft.
-	n := rt.TryMirrorV8(`
+	// Evaluate a page script function directly on V8 and drive it from Ignition -> Turboshaft.
+	if err := rt.Eval(`
 		function hotSum(n) {
 			let s = 0;
 			let i = 0;
@@ -50,9 +50,8 @@ func TestRuntimeV8IntegrationAndCleanWindowSurface(t *testing.T) {
 			}
 			return s;
 		}
-	`)
-	if n != 1 {
-		t.Fatalf("TryMirrorV8 = %d, want 1", n)
+	`, "hot.js"); err != nil {
+		t.Fatalf("rt.Eval hotSum: %v", err)
 	}
 
 	ctx := context.Background()

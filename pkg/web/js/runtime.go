@@ -1,4 +1,4 @@
-// Package js runs page JavaScript on QuickJS (modernc.org/quickjs, pure Go)
+// Package js runs page JavaScript on the pure-Go 4-tier V8 engine (pkg/web/v8)
 // and binds it to the document: Chromium's V8 bindings, much smaller.
 //
 // The document stays in Go (blink/dom). Scripts see wrapper objects made by
@@ -18,14 +18,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
-	"sort"
 	"strings"
 	"time"
 
-	q "modernc.org/quickjs"
-
 	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
 )
 
 //go:embed prelude/*.js
@@ -49,9 +47,10 @@ func (c *VirtualClock) Now() time.Duration { return c.t }
 // Console receives console output and uncaught errors.
 type Console func(level, msg string)
 
-// Runtime is one page's JavaScript world.
+// Runtime is one page's JavaScript world, backed solely by the pure-Go V8 Isolate.
 type Runtime struct {
-	vm      *q.VM
+	ctx     context.Context
+	cancel  context.CancelFunc
 	clock   Clock
 	virtual *VirtualClock
 	console Console
@@ -72,8 +71,12 @@ type Runtime struct {
 	v8iso    *v8.Isolate
 	v8Funcs  map[string]struct{}
 
-	internalVal q.Value
+	internalVal value.Value
 	hasInternal bool
+
+	modLoader    func(moduleName string) (string, error)
+	modNormalize func(baseName, moduleName string) (string, error)
+	modCache     map[string]bool
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
@@ -84,14 +87,12 @@ type Options struct {
 	Console Console // nil: discard
 }
 
-// New starts a runtime and runs the prelude.
+// New starts a runtime backed by a fresh pure-Go V8 Isolate.
 func New(opt Options) (*Runtime, error) {
-	vm, err := q.NewVM()
-	if err != nil {
-		return nil, err
-	}
+	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runtime{
-		vm:          vm,
+		ctx:         ctx,
+		cancel:      cancel,
 		console:     opt.Console,
 		posted:      make(chan func(), 256),
 		TaskTimeout: 20 * time.Second,
@@ -106,8 +107,7 @@ func New(opt Options) (*Runtime, error) {
 	if r.console == nil {
 		r.console = func(string, string) {}
 	}
-	vm.SetMaxStackSize(8 << 20)
-	r.vm.SetMaxStackSize(128 << 10)
+	r.initV8Host()
 	r.registerCore()
 	r.initWasmHost()
 	r.initCryptoHost()
@@ -115,30 +115,44 @@ func New(opt Options) (*Runtime, error) {
 	r.initCSSOMHost()
 	r.initCanvasHost()
 	r.initWebAPIHost()
-	r.initV8Host()
 	return r, nil
 }
 
-// Close frees the VM and any WebAssembly runtime.
+// Close cancels the runtime context, clears timers, and frees any WebAssembly runtime.
 func (r *Runtime) Close() error {
 	r.closeWasm()
-	if r.hasInternal {
-		r.internalVal.Free()
-		r.hasInternal = false
+	if r.cancel != nil {
+		r.cancel()
 	}
-	return r.vm.Close()
+	r.timers = nil
+	r.rafs = nil
+	r.internalVal = value.Undefined()
+	r.hasInternal = false
+	return nil
 }
 
-// VM is the underlying QuickJS VM, for bindings in other packages.
-func (r *Runtime) VM() *q.VM { return r.vm }
+func (r *Runtime) taskCtx() (context.Context, context.CancelFunc) {
+	base := r.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	if r.TaskTimeout > 0 {
+		return context.WithTimeout(base, r.TaskTimeout)
+	}
+	return base, func() {}
+}
 
 // EvalAny evaluates src in global scope and returns its Go-exported result.
 func (r *Runtime) EvalAny(src string) (any, error) {
-	r.vm.SetEvalTimeout(r.TaskTimeout)
-	v, err := r.vm.Eval(src, q.EvalGlobal)
-	r.vm.SetEvalTimeout(0)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	r.trackV8Funcs(src)
+	v, err := r.v8iso.Eval(ctx, src)
 	r.microtasks()
-	return v, err
+	if err != nil {
+		return nil, err
+	}
+	return v8ValueToGo(v), nil
 }
 
 // Now is the page clock.
@@ -147,58 +161,30 @@ func (r *Runtime) Now() time.Duration { return r.clock.Now() }
 // Errors are the uncaught exceptions so far.
 func (r *Runtime) Errors() []error { return r.errs }
 
-// Register exposes fn to the prelude as a global host function.
+// Register exposes fn to the prelude as a global host function on the V8 Isolate.
 func (r *Runtime) Register(name string, fn func(args []any) (any, error)) error {
 	r.hostFns[name] = fn
-	return r.vm.RegisterHostFunc(name, fn)
+	if r.v8iso != nil && fn != nil {
+		r.registerV8HostFunc(name, fn)
+	}
+	return nil
 }
 
 // RunPrelude evaluates the embedded prelude files in name order. Bindings
 // must be registered first.
 func (r *Runtime) RunPrelude() error {
-	names, err := fs.Glob(prelude, "prelude/*.js")
-	if err != nil {
-		return err
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		b, _ := prelude.ReadFile(n)
-		if _, err := r.vm.Eval(string(b), q.EvalGlobal); err != nil {
-			return fmt.Errorf("js: %s: %w", n, err)
-		}
-	}
-	if r.hasInternal {
-		r.internalVal.Free()
-		r.hasInternal = false
-	}
-	if iv, err := r.vm.EvalValue("globalThis.__internal", q.EvalGlobal); err == nil {
-		if !iv.IsUndefined() {
-			r.internalVal = iv
-			r.hasInternal = true
-		} else {
-			iv.Free()
-		}
-	}
-	// Remove all internal __* host functions and prelude bindings from globalThis
-	// so Object.getOwnPropertyNames(window) matches a real browser's global surface.
-	_, _ = r.vm.Eval(`(function(){ for (const k of Object.getOwnPropertyNames(globalThis)) { if (k.startsWith("__")) { try { delete globalThis[k]; } catch (_) {} } } })(); void 0;`, q.EvalGlobal)
-	return nil
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	return r.RunPreludeV8(ctx)
 }
 
 // Eval runs a classic script as one task (then its microtasks). An
 // exception is reported to the console and window.onerror, and returned.
 func (r *Runtime) Eval(src, name string) error {
-	r.TryMirrorV8(src)
-	// Ensure completion value is undefined: Runtime.Eval discards it, and
-	// modernc.org/quickjs errors with "TypeError: circular reference" when
-	// converting a circular completion object (like window or a DOM node) to Go.
-	src = src + "\n;void 0;"
-	if name != "" {
-		src = src + "\n//# sourceURL=" + strings.ReplaceAll(name, "\n", "")
-	}
-	r.vm.SetEvalTimeout(r.TaskTimeout)
-	_, err := r.vm.Eval(src, q.EvalGlobal)
-	r.vm.SetEvalTimeout(0)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	r.trackV8Funcs(src)
+	_, err := r.v8iso.Eval(ctx, src)
 	if err != nil {
 		r.report(err)
 	}
@@ -206,74 +192,28 @@ func (r *Runtime) Eval(src, name string) error {
 	return err
 }
 
-// SetModuleLoader registers callbacks for native ES2023 module resolution and loading.
+// SetModuleLoader registers callbacks for ES module resolution and loading.
 func (r *Runtime) SetModuleLoader(loader func(moduleName string) (string, error), normalize func(baseName, moduleName string) (string, error)) {
-	var qLoad q.ModuleLoaderFunc
-	if loader != nil {
-		qLoad = func(_ *q.VM, moduleName string) (string, error) {
-			return loader(moduleName)
-		}
-	}
-	var qNorm q.ModuleNormalizeFunc
-	if normalize != nil {
-		qNorm = func(_ *q.VM, baseName, moduleName string) (string, error) {
-			return normalize(baseName, moduleName)
-		}
-	}
-	r.vm.SetModuleLoader(qLoad, qNorm)
+	r.modLoader = loader
+	r.modNormalize = normalize
 }
 
-// EvalModule runs an ES2023 module natively in QuickJS (supporting import, export,
-// live bindings, circular dependencies, dynamic import(), top-level await, and import.meta).
+// EvalModule runs an ES module in the runtime's pure-Go V8 Isolate.
 func (r *Runtime) EvalModule(src, name string) error {
-	if name != "" {
-		src = src + "\n//# sourceURL=" + strings.ReplaceAll(name, "\n", "")
-	}
-	r.vm.SetEvalTimeout(r.TaskTimeout)
-	val, err := r.vm.EvalValue(src, q.EvalModule)
-	r.vm.SetEvalTimeout(0)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	err := r.evalESModule(ctx, src, name)
 	if err != nil {
 		r.report(err)
-		r.microtasks()
-		return err
 	}
-	// If the module returned a Promise (ES2023 modules always evaluate to a Promise in QuickJS),
-	// attach a rejection handler so async module errors surface to the console.
-	if tv, terr := val.Then(nil, func(reason q.Value) {
-		msg := "Uncaught (in module promise)"
-		if ma, err := r.vm.NewAtom("message"); err == nil {
-			if mv, err := reason.Property(ma); err == nil && mv != nil {
-				if na, err2 := r.vm.NewAtom("name"); err2 == nil {
-					if nv, err2 := reason.Property(na); err2 == nil && nv != nil {
-						msg = fmt.Sprintf("%v: %v", nv, mv)
-					} else {
-						msg = fmt.Sprint(mv)
-					}
-				}
-			} else if s, aerr := reason.Any(); aerr == nil && s != nil {
-				msg = fmt.Sprint(s)
-			}
-		}
-		if sa, err := r.vm.NewAtom("stack"); err == nil {
-			if sv, err := reason.Property(sa); err == nil && sv != nil {
-				if ss := fmt.Sprint(sv); ss != "" && ss != "<nil>" {
-					msg += "\n" + ss
-				}
-			}
-		}
-		r.report(errors.New(msg))
-	}); terr == nil {
-		tv.Free()
-	}
-	val.Free()
 	r.microtasks()
-	return nil
+	return err
 }
 
 // EvalValue runs src in the global scope (like the DevTools JS console) and
 // returns a human-readable string representation of the completion value.
-// Formatting runs inside QuickJS with circular-reference protection so
-// returning window, document, or DOM nodes never triggers a Go conversion error.
+// Formatting runs inside V8 with circular-reference protection so returning
+// window, document, or DOM nodes never triggers a Go conversion error.
 func (r *Runtime) EvalValue(src, name string) (string, error) {
 	trimmed := strings.TrimSpace(src)
 	if trimmed == "" {
@@ -341,81 +281,94 @@ func (r *Runtime) EvalValue(src, name string) (string, error) {
 		return __fmt(__res, 0, new Set());
 	})(`
 	evalCode := wrapper + string(encodedSrc) + ")"
-	if name != "" {
-		evalCode = evalCode + "\n//# sourceURL=" + strings.ReplaceAll(name, "\n", "")
-	}
-	r.vm.SetEvalTimeout(r.TaskTimeout)
-	val, err := r.vm.Eval(evalCode, q.EvalGlobal)
-	r.vm.SetEvalTimeout(0)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	val, err := r.v8iso.Eval(ctx, evalCode)
 	if err != nil {
 		r.report(err)
 		r.microtasks()
 		return "", err
 	}
 	r.microtasks()
-	if val == nil {
+	if val.Kind == value.KindUndefined {
 		return "undefined", nil
 	}
-	return fmt.Sprint(val), nil
+	return val.ToString(), nil
 }
 
 // Call calls a prelude-internal callback or global function as one task, then runs microtasks.
 func (r *Runtime) Call(fn string, args ...any) (any, error) {
-	if r.hasInternal {
-		if atom, err := r.vm.NewAtom(fn); err == nil {
-			if fv, err := r.internalVal.GetPropertyValue(atom); err == nil {
-				if !fv.IsUndefined() {
-					r.vm.SetEvalTimeout(r.TaskTimeout)
-					gObj := r.vm.GlobalObject()
-					v, callErr := fv.Call(gObj, args...)
-					gObj.Free()
-					fv.Free()
-					r.vm.SetEvalTimeout(0)
-					if callErr != nil {
-						r.report(callErr)
-					}
-					r.microtasks()
-					return v, callErr
-				}
-				fv.Free()
-			}
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+
+	v8Args := make([]value.Value, len(args))
+	for i, a := range args {
+		v8Args[i] = goToV8Value(r.v8iso, a)
+	}
+
+	var callee value.Value
+	var found bool
+	if r.hasInternal && r.internalVal.Kind == value.KindObject && r.internalVal.Obj != nil {
+		if fv, ok := r.internalVal.Obj.Get(fn); ok && fv.Kind != value.KindUndefined {
+			callee = fv
+			found = true
 		}
 	}
-	r.vm.SetEvalTimeout(r.TaskTimeout)
-	v, err := r.vm.Call(fn, args...)
-	r.vm.SetEvalTimeout(0)
-	if err != nil {
+	if !found {
+		if fv, ok := r.v8iso.GetGlobal(fn); ok && fv.Kind != value.KindUndefined {
+			callee = fv
+			found = true
+		}
+	}
+	if !found {
+		err := fmt.Errorf("js: function %q not found", fn)
 		r.report(err)
+		r.microtasks()
+		return nil, err
+	}
+
+	res, callErr := r.v8iso.Call(ctx, callee, value.FromObject(r.v8iso.Global()), v8Args)
+	if callErr != nil {
+		r.report(callErr)
 	}
 	r.microtasks()
-	return v, err
+	if callErr != nil {
+		return nil, callErr
+	}
+	return v8ValueToGo(res), nil
+}
+
+// DrainMicrotasks drains all pending microtasks on the runtime's V8 Isolate.
+func (r *Runtime) DrainMicrotasks(ctx context.Context) error {
+	if r.v8iso == nil {
+		return nil
+	}
+	if ctx == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = r.taskCtx()
+		defer cancel()
+	}
+	return r.v8iso.DrainMicrotasks(ctx)
 }
 
 func (r *Runtime) microtasks() {
-	for i := 0; i < 1000; i++ {
-		n, err := r.vm.ExecutePendingJobs()
-		if err != nil {
-			r.report(err)
-		}
-		if n == 0 {
-			return
-		}
+	if r.v8iso == nil {
+		return
+	}
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
+		r.report(err)
 	}
 }
 
 func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	msg := "Uncaught " + err.Error()
-	var qe *q.Error
-	if errors.As(err, &qe) {
-		if qe.Stack != "" {
-			msg += "\n" + strings.TrimRight(qe.Stack, "\n")
-		} else if qe.LineNumber > 0 {
-			loc := qe.FileName
-			if loc == "" {
-				loc = "<eval>"
-			}
-			msg += fmt.Sprintf(" (%s:%d:%d)", loc, qe.LineNumber, qe.ColumnNumber)
+	var je *ignition.JSException
+	if errors.As(err, &je) && je.Val.Kind == value.KindObject && je.Val.Obj != nil {
+		if sv, ok := je.Val.Obj.Get("stack"); ok && sv.Kind == value.KindString && sv.Str != "" {
+			msg = "Uncaught " + strings.TrimRight(sv.Str, "\n")
 		}
 	}
 	r.console("error", msg)
@@ -554,6 +507,11 @@ func (r *Runtime) Settle(ctx context.Context, limit, wait time.Duration) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if r.ctx != nil {
+			if err := r.ctx.Err(); err != nil {
+				return err
+			}
+		}
 		select {
 		case fn := <-r.posted:
 			fn()
@@ -668,7 +626,7 @@ func toStr(v any) string {
 	switch x := v.(type) {
 	case string:
 		return x
-	case nil, q.Undefined:
+	case nil:
 		return ""
 	}
 	return fmt.Sprint(v)

@@ -57,7 +57,6 @@ func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
 	r.v8Funcs = make(map[string]struct{})
 	r.bindV8Console()
-	r.syncV8HostFuncs()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
@@ -69,7 +68,7 @@ func (r *Runtime) initV8Host() {
 				return nil, nil
 			}
 			src, _ := args[1].(string)
-			ctx, cancel := context.WithTimeout(context.Background(), r.TaskTimeout)
+			ctx, cancel := r.taskCtx()
 			defer cancel()
 			val, err := r.EvalV8(ctx, src)
 			if err != nil {
@@ -104,35 +103,40 @@ func (r *Runtime) bindV8Console() {
 	r.v8iso.SetGlobal("console", value.FromObject(consoleObj))
 }
 
-// syncV8HostFuncs exposes all Runtime Go host bindings (__dom, __host, __now,
-// __console, __timer, __webapi, etc.) directly onto the V8 Isolate's global
-// object so EvalV8 and CallV8 can call real DOM and page host hooks.
-func (r *Runtime) syncV8HostFuncs() {
-	if r.v8iso == nil {
+func (r *Runtime) registerV8HostFunc(name string, fn func(args []any) (any, error)) {
+	if r.v8iso == nil || fn == nil {
 		return
 	}
-	for name, fn := range r.hostFns {
-		if name == "__v8" || fn == nil {
-			continue
+	hostFn := fn
+	r.v8iso.RegisterHostFunc(name, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		goArgs := make([]any, len(args))
+		for i, a := range args {
+			goArgs[i] = v8ValueToGo(a)
 		}
-		hostFn := fn
-		r.v8iso.RegisterHostFunc(name, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-			goArgs := make([]any, len(args))
-			for i, a := range args {
-				goArgs[i] = v8ValueToGo(a)
+		res, err := hostFn(goArgs)
+		if err != nil {
+			return value.Undefined(), &ignition.JSException{
+				Val: r.v8iso.MakeError("Error", err.Error()),
 			}
-			res, err := hostFn(goArgs)
-			if err != nil {
-				return value.Undefined(), &ignition.JSException{
-					Val: r.v8iso.MakeError("Error", err.Error()),
-				}
+		}
+		return goToV8Value(r.v8iso, res), nil
+	})
+}
+
+func (r *Runtime) trackV8Funcs(src string) {
+	if r.v8Funcs == nil || len(src) == 0 {
+		return
+	}
+	if prog, err := ast.Parse(src); err == nil {
+		for _, s := range prog.Body {
+			if fd, ok := s.(*ast.FuncDecl); ok && fd.Name != "" {
+				r.v8Funcs[fd.Name] = struct{}{}
 			}
-			return goToV8Value(r.v8iso, res), nil
-		})
+		}
 	}
 }
 
-// V8 returns the Runtime's embedded pure-Go 4-tier V8 Isolate.
+// V8 returns the Runtime's pure-Go 4-tier V8 Isolate.
 func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
 
 // EvalV8 executes JavaScript directly on the Runtime's 4-tier V8 pipeline
@@ -141,37 +145,26 @@ func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
 func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 	if r.v8iso == nil {
 		r.initV8Host()
-	} else {
-		r.syncV8HostFuncs()
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		ctx, cancel = r.taskCtx()
 		defer cancel()
 	}
-	// Track any top-level function declarations compiled into the isolate.
-	if prog, err := ast.Parse(src); err == nil {
-		for _, s := range prog.Body {
-			if fd, ok := s.(*ast.FuncDecl); ok && fd.Name != "" {
-				r.v8Funcs[fd.Name] = struct{}{}
-			}
-		}
-	}
+	r.trackV8Funcs(src)
 	return r.v8iso.Eval(ctx, src)
 }
 
-// RunPreludeV8 binds all Runtime host functions into the pure-Go V8 Isolate and
-// executes every embedded prelude script (00_base, 10_events, 20_dom, 30_bom,
-// 90_browser) in order directly on r.v8iso.
+// RunPreludeV8 executes every embedded prelude script (00_base, 10_events,
+// 20_dom, 30_bom, 90_browser) in order directly on r.v8iso, captures
+// globalThis.__internal, and strips all internal __* globals from globalThis.
 func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	if r.v8iso == nil {
 		r.initV8Host()
-	} else {
-		r.syncV8HostFuncs()
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		ctx, cancel = r.taskCtx()
 		defer cancel()
 	}
 	names, err := fs.Glob(prelude, "prelude/*.js")
@@ -182,14 +175,23 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 	for _, n := range names {
 		b, err := prelude.ReadFile(n)
 		if err != nil {
-			return fmt.Errorf("v8 prelude read %s: %w", n, err)
+			return fmt.Errorf("js: %s: %w", n, err)
 		}
 		if _, err := r.v8iso.Eval(ctx, string(b)); err != nil {
-			return fmt.Errorf("v8 prelude %s: %w", n, err)
+			return fmt.Errorf("js: %s: %w", n, err)
 		}
 	}
+	r.internalVal = value.Undefined()
+	r.hasInternal = false
+	if iv, ok := r.v8iso.GetGlobal("__internal"); ok && iv.Kind != value.KindUndefined && iv.Kind != value.KindNull {
+		r.internalVal = iv
+		r.hasInternal = true
+	}
+	// Remove all internal __* host functions and prelude bindings from globalThis
+	// so Object.getOwnPropertyNames(window) matches a real browser's global surface.
+	_, _ = r.v8iso.Eval(ctx, `(function(){ for (const k of Object.getOwnPropertyNames(globalThis)) { if (k.startsWith("__")) { try { delete globalThis[k]; } catch (_) {} } } })(); void 0;`)
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
-		return fmt.Errorf("v8 prelude microtasks: %w", err)
+		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}
 	return nil
 }
@@ -201,54 +203,16 @@ func (r *Runtime) CallV8(ctx context.Context, name string, args ...value.Value) 
 	if r.v8iso == nil {
 		return value.Undefined(), fmt.Errorf("v8: isolate not initialized")
 	}
-	r.syncV8HostFuncs()
 	fn, ok := r.v8iso.LookupFunction(name)
 	if !ok {
 		return value.Undefined(), fmt.Errorf("v8: function %q not found", name)
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
+		ctx, cancel = r.taskCtx()
 		defer cancel()
 	}
 	return r.v8iso.Call(ctx, value.FromFunc(fn), value.Undefined(), args)
-}
-
-// TryMirrorV8 best-effort compiles top-level function declarations from a page
-// script into the Runtime's pure-Go V8 Isolate without executing top-level side
-// effects. Scripts using syntax not yet supported by pkg/web/v8/ast are skipped
-// silently while QuickJS continues to execute them with full WebIDL fidelity.
-func (r *Runtime) TryMirrorV8(src string) int {
-	if r.v8iso == nil || len(src) == 0 || len(src) > 64*1024 {
-		return 0
-	}
-	prog, err := ast.Parse(src)
-	if err != nil {
-		return 0
-	}
-	mirrored := 0
-	for _, st := range prog.Body {
-		fd, ok := st.(*ast.FuncDecl)
-		if !ok || fd.Name == "" {
-			continue
-		}
-		ba, err := ignition.CompileFunctionFull(fd.Name, fd.Params, fd.Defaults, fd.RestParam, false, fd.Body)
-		if err != nil {
-			continue
-		}
-		fn := &value.Function{
-			Name:     fd.Name,
-			Params:   fd.Params,
-			Bytecode: ba,
-			Feedback: value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB),
-			Proto:    value.NewObject(r.v8iso.Shapes(), r.v8iso.ObjectProto()),
-			Props:    value.NewObject(r.v8iso.Shapes(), r.v8iso.FuncProto()),
-		}
-		r.v8iso.Global().Set(fd.Name, value.FromFunc(fn))
-		r.v8Funcs[fd.Name] = struct{}{}
-		mirrored++
-	}
-	return mirrored
 }
 
 // V8Stats inspects all functions compiled into the Runtime's 4-tier V8 Isolate.

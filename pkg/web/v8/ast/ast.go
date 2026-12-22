@@ -45,6 +45,7 @@ type FuncDecl struct {
 	Async         bool
 	Generator     bool
 	Body          []Stmt
+	Source        string
 }
 
 type ReturnStmt struct {
@@ -116,6 +117,11 @@ type TryStmt struct {
 
 type ThrowStmt struct {
 	Arg Expr
+}
+
+type WithStmt struct {
+	Object Expr
+	Body   Stmt
 }
 
 type ClassDecl struct {
@@ -229,6 +235,7 @@ type FuncExpr struct {
 	Generator     bool
 	Body          []Stmt
 	Arrow         bool
+	Source        string
 }
 
 type YieldExpr struct {
@@ -315,6 +322,7 @@ func (*ContinueStmt) stmtNode() {}
 func (*SwitchStmt) stmtNode()   {}
 func (*TryStmt) stmtNode()      {}
 func (*ThrowStmt) stmtNode()    {}
+func (*WithStmt) stmtNode()     {}
 func (*ClassDecl) stmtNode()    {}
 
 func (*NumberLit) exprNode()  {}

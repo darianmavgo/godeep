@@ -481,6 +481,10 @@ func (iso *Isolate) installTypedArrays() {
 		{"Float64Array", 8},
 	}
 
+	taCtorProps := value.NewObject(iso.shapes, iso.funcProto)
+	taCtorProps.Set("prototype", value.FromObject(tap))
+	taCtorProps.Set("name", value.FromString("TypedArray"))
+
 	for _, sp := range specs {
 		kind := sp.name
 		bpe := sp.bpe
@@ -565,6 +569,7 @@ func (iso *Isolate) installTypedArrays() {
 			}
 			return value.FromObject(obj), nil
 		})
+		ctor.Props.Proto = taCtorProps
 		ctor.Props.Set("BYTES_PER_ELEMENT", value.Smi(int32(bpe)))
 		ctor.Props.Set("from", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 			if len(args) == 0 {

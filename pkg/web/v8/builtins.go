@@ -119,13 +119,23 @@ func (iso *Isolate) installFunctionProto() {
 		}), nil
 	}))
 	iso.funcProto.Set("toString", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
+		if this.Kind != value.KindFunction && this.Kind != value.KindNative {
+			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Function.prototype.toString requires that 'this' be a Function")}
+		}
 		return value.FromString(this.ToString()), nil
 	}))
 
-	fnCtor := iso.newNativeCtor("Function", iso.funcProto, func(_ context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
-		return value.FromNative(func(_ context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
-			return value.Undefined(), nil
-		}), nil
+	fnCtor := iso.newNativeCtor("Function", iso.funcProto, func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		var params []string
+		body := ""
+		if len(args) > 0 {
+			body = args[len(args)-1].ToString()
+			for i := 0; i < len(args)-1; i++ {
+				params = append(params, args[i].ToString())
+			}
+		}
+		src := "(function anonymous(" + strings.Join(params, ",") + ") {\n" + body + "\n})"
+		return iso.Eval(ctx, src)
 	})
 	iso.global.Set("Function", value.FromFunc(fnCtor))
 }
@@ -133,6 +143,9 @@ func (iso *Isolate) installFunctionProto() {
 func (iso *Isolate) targetObject(v value.Value) *value.Object {
 	switch v.Kind {
 	case value.KindObject:
+		if v.Obj != nil && v.Obj.ProxyData != nil {
+			return iso.targetObject(v.Obj.ProxyData.Target)
+		}
 		return v.Obj
 	case value.KindFunction:
 		if v.Fn != nil {
@@ -219,7 +232,34 @@ func (iso *Isolate) installObject() {
 			case value.KindObject:
 				if this.Obj != nil {
 					if sym := iso.WellKnownSymbol("toStringTag"); sym != nil {
-						if _, d := this.Obj.LookupDescriptor(sym.Key); d != nil {
+						if this.Obj.ProxyData != nil {
+							px := this.Obj.ProxyData
+							if px.Handler != nil {
+								if trap, ok := px.Handler.Get("get"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+									tag, err := iso.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, value.FromSymbol(sym), this})
+									if err != nil {
+										return value.Undefined(), err
+									}
+									if tag.Kind == value.KindString {
+										return value.FromString("[object " + tag.Str + "]"), nil
+									}
+								} else if px.Target.Kind == value.KindObject && px.Target.Obj != nil {
+									if _, d := px.Target.Obj.LookupDescriptor(sym.Key); d != nil {
+										tag := d.Value
+										if d.IsAccessor() && d.HasGet {
+											var err error
+											tag, err = iso.Call(ctx, d.Get, this, nil)
+											if err != nil {
+												return value.Undefined(), err
+											}
+										}
+										if tag.Kind == value.KindString {
+											return value.FromString("[object " + tag.Str + "]"), nil
+										}
+									}
+								}
+							}
+						} else if _, d := this.Obj.LookupDescriptor(sym.Key); d != nil {
 							var tag value.Value
 							if d.IsAccessor() && d.HasGet {
 								var err error
@@ -275,9 +315,33 @@ func (iso *Isolate) installObject() {
 		return value.FromObject(value.NewObject(iso.shapes, iso.objProto)), nil
 	})
 
-	objectCtor.Props.Set("keys", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	objectCtor.Props.Set("keys", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.FromArray(value.NewArray(nil, iso.arrProto)), nil
+		}
+		if args[0].Kind == value.KindObject && args[0].Obj != nil && args[0].Obj.ProxyData != nil {
+			px := args[0].Obj.ProxyData
+			if px.Revoked {
+				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Cannot perform 'ownKeys' on a proxy that has been revoked")}
+			}
+			if px.Handler != nil {
+				if trap, ok := px.Handler.Get("ownKeys"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+					res, err := iso.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target})
+					if err != nil {
+						return value.Undefined(), err
+					}
+					if res.Kind == value.KindArray && res.Arr != nil {
+						var elems []value.Value
+						for _, kv := range res.Arr.Elements {
+							if kv.Kind == value.KindSymbol {
+								continue
+							}
+							elems = append(elems, value.FromString(kv.ToString()))
+						}
+						return value.FromArray(value.NewArray(elems, iso.arrProto)), nil
+					}
+				}
+			}
 		}
 		if args[0].Kind == value.KindArray && args[0].Arr != nil {
 			elems := make([]value.Value, len(args[0].Arr.Elements))
@@ -298,9 +362,33 @@ func (iso *Isolate) installObject() {
 		return value.FromArray(value.NewArray(elems, iso.arrProto)), nil
 	}))
 
-	objectCtor.Props.Set("getOwnPropertyNames", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	objectCtor.Props.Set("getOwnPropertyNames", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.FromArray(value.NewArray(nil, iso.arrProto)), nil
+		}
+		if args[0].Kind == value.KindObject && args[0].Obj != nil && args[0].Obj.ProxyData != nil {
+			px := args[0].Obj.ProxyData
+			if px.Revoked {
+				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Cannot perform 'ownKeys' on a proxy that has been revoked")}
+			}
+			if px.Handler != nil {
+				if trap, ok := px.Handler.Get("ownKeys"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+					res, err := iso.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target})
+					if err != nil {
+						return value.Undefined(), err
+					}
+					if res.Kind == value.KindArray && res.Arr != nil {
+						var elems []value.Value
+						for _, kv := range res.Arr.Elements {
+							if kv.Kind == value.KindSymbol {
+								continue
+							}
+							elems = append(elems, value.FromString(kv.ToString()))
+						}
+						return value.FromArray(value.NewArray(elems, iso.arrProto)), nil
+					}
+				}
+			}
 		}
 		if args[0].Kind == value.KindArray && args[0].Arr != nil {
 			elems := make([]value.Value, len(args[0].Arr.Elements)+1)
@@ -467,7 +555,11 @@ func (iso *Isolate) installObject() {
 			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Property description must be an object")}
 		}
 		key := value.PropKey(args[1])
-		o.DefineProperty(key, iso.parsePropDesc(args[2].Obj))
+		desc := iso.parsePropDesc(args[2].Obj)
+		if args[0].Kind == value.KindFunction && args[0].Fn != nil && key == "prototype" && desc.HasValue && desc.Value.Kind == value.KindObject {
+			args[0].Fn.Proto = desc.Value.Obj
+		}
+		o.DefineProperty(key, desc)
 		return args[0], nil
 	}))
 
@@ -598,6 +690,85 @@ func (iso *Isolate) installObject() {
 		if len(args) == 0 {
 			return value.Undefined(), nil
 		}
+		if args[0].Kind == value.KindObject && args[0].Obj != nil {
+			args[0].Obj.Frozen = true
+			args[0].Obj.Sealed = true
+		} else if args[0].Kind == value.KindArray && args[0].Arr != nil {
+			args[0].Arr.Frozen = true
+			args[0].Arr.Sealed = true
+		}
+		return args[0], nil
+	}))
+	objectCtor.Props.Set("isFrozen", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.FromBool(true), nil
+		}
+		switch args[0].Kind {
+		case value.KindObject:
+			if args[0].Obj == nil {
+				return value.FromBool(true), nil
+			}
+			return value.FromBool(args[0].Obj.Frozen), nil
+		case value.KindArray:
+			if args[0].Arr == nil {
+				return value.FromBool(true), nil
+			}
+			return value.FromBool(args[0].Arr.Frozen), nil
+		case value.KindFunction:
+			if args[0].Fn != nil && args[0].Fn.Props != nil {
+				return value.FromBool(args[0].Fn.Props.Frozen), nil
+			}
+			return value.FromBool(false), nil
+		default:
+			return value.FromBool(true), nil
+		}
+	}))
+	objectCtor.Props.Set("seal", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.Undefined(), nil
+		}
+		if args[0].Kind == value.KindObject && args[0].Obj != nil {
+			args[0].Obj.Sealed = true
+		} else if args[0].Kind == value.KindArray && args[0].Arr != nil {
+			args[0].Arr.Sealed = true
+		}
+		return args[0], nil
+	}))
+	objectCtor.Props.Set("isSealed", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.FromBool(true), nil
+		}
+		switch args[0].Kind {
+		case value.KindObject:
+			return value.FromBool(args[0].Obj == nil || args[0].Obj.Sealed || args[0].Obj.Frozen), nil
+		case value.KindArray:
+			return value.FromBool(args[0].Arr == nil || args[0].Arr.Sealed || args[0].Arr.Frozen), nil
+		default:
+			return value.FromBool(true), nil
+		}
+	}))
+	objectCtor.Props.Set("isExtensible", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.FromBool(false), nil
+		}
+		switch args[0].Kind {
+		case value.KindObject:
+			return value.FromBool(args[0].Obj != nil && !args[0].Obj.Frozen && !args[0].Obj.Sealed), nil
+		case value.KindArray:
+			return value.FromBool(args[0].Arr != nil && !args[0].Arr.Frozen && !args[0].Arr.Sealed), nil
+		default:
+			return value.FromBool(false), nil
+		}
+	}))
+	objectCtor.Props.Set("preventExtensions", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.Undefined(), nil
+		}
+		if args[0].Kind == value.KindObject && args[0].Obj != nil {
+			args[0].Obj.Sealed = true
+		} else if args[0].Kind == value.KindArray && args[0].Arr != nil {
+			args[0].Arr.Sealed = true
+		}
 		return args[0], nil
 	}))
 
@@ -692,11 +863,64 @@ func (iso *Isolate) installArray() {
 		}
 		return value.Smi(int32(len(this.Arr.Elements))), nil
 	}))
-	ap.Set("slice", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+	ap.Set("fill", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		if this.Kind != value.KindArray || this.Arr == nil {
-			return value.FromArray(value.NewArray(nil, iso.arrProto)), nil
+			return this, nil
 		}
 		n := len(this.Arr.Elements)
+		val := value.Undefined()
+		if len(args) > 0 {
+			val = args[0]
+		}
+		start, end := 0, n
+		if len(args) > 1 && args[1].Kind != value.KindUndefined {
+			start = clampIdx(int(args[1].ToInt32()), n)
+		}
+		if len(args) > 2 && args[2].Kind != value.KindUndefined {
+			end = clampIdx(int(args[2].ToInt32()), n)
+		}
+		for i := start; i < end; i++ {
+			this.Arr.Elements[i] = val
+		}
+		return this, nil
+	}))
+	ap.Set("slice", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		var src []value.Value
+		if this.Kind == value.KindArray && this.Arr != nil {
+			src = this.Arr.Elements
+		} else if this.Kind == value.KindObject && this.Obj != nil && this.Obj.TypedArrayData != nil {
+			ta := this.Obj.TypedArrayData
+			n := ta.Length
+			start, end := 0, n
+			if len(args) > 0 && args[0].Kind != value.KindUndefined {
+				start = clampIdx(int(args[0].ToInt32()), n)
+			}
+			if len(args) > 1 && args[1].Kind != value.KindUndefined {
+				end = clampIdx(int(args[1].ToInt32()), n)
+			}
+			if end < start {
+				end = start
+			}
+			cp := make([]value.Value, end-start)
+			for i := start; i < end; i++ {
+				cp[i-start] = ta.GetElement(i)
+			}
+			return value.FromArray(value.NewArray(cp, iso.arrProto)), nil
+		} else if this.Kind == value.KindObject && this.Obj != nil {
+			if lv, ok := this.Obj.Get("length"); ok {
+				n := int(lv.ToInt32())
+				if n > 0 {
+					src = make([]value.Value, n)
+					for i := 0; i < n; i++ {
+						v, _ := this.Obj.Get(strconv.Itoa(i))
+						src[i] = v
+					}
+				}
+			}
+		} else {
+			return value.FromArray(value.NewArray(nil, iso.arrProto)), nil
+		}
+		n := len(src)
 		start, end := 0, n
 		if len(args) > 0 && args[0].Kind != value.KindUndefined {
 			start = clampIdx(int(args[0].ToInt32()), n)
@@ -708,7 +932,7 @@ func (iso *Isolate) installArray() {
 			end = start
 		}
 		cp := make([]value.Value, end-start)
-		copy(cp, this.Arr.Elements[start:end])
+		copy(cp, src[start:end])
 		return value.FromArray(value.NewArray(cp, iso.arrProto)), nil
 	}))
 	ap.Set("splice", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
@@ -1035,11 +1259,59 @@ func (iso *Isolate) installArray() {
 				elems = append(elems, value.FromString(string(r)))
 			}
 		case value.KindObject:
-			if args[0].Obj != nil && args[0].Obj.SetData != nil {
+			if args[0].Obj != nil && args[0].Obj.TypedArrayData != nil {
+				ta := args[0].Obj.TypedArrayData
+				elems = make([]value.Value, ta.Length)
+				for i := 0; i < ta.Length; i++ {
+					elems[i] = ta.GetElement(i)
+				}
+			} else if args[0].Obj != nil && args[0].Obj.SetData != nil {
 				elems = append(elems, args[0].Obj.SetData.Items...)
 			} else if args[0].Obj != nil && args[0].Obj.MapData != nil {
 				for _, e := range args[0].Obj.MapData.Entries {
 					elems = append(elems, value.FromArray(value.NewArray([]value.Value{e.Key, e.Value}, iso.arrProto)))
+				}
+			} else if args[0].Obj != nil {
+				// Check Symbol.iterator first, then array-like .length.
+				iterated := false
+				if sym := iso.WellKnownSymbol("iterator"); sym != nil {
+					if iterFn, ok := args[0].Obj.Get(sym.Key); ok && (iterFn.Kind == value.KindFunction || iterFn.Kind == value.KindNative) {
+						iterObj, err := iso.Call(ctx, iterFn, args[0], nil)
+						if err != nil {
+							return value.Undefined(), err
+						}
+						if iterObj.Kind == value.KindObject && iterObj.Obj != nil {
+							if nextFn, ok := iterObj.Obj.Get("next"); ok && (nextFn.Kind == value.KindFunction || nextFn.Kind == value.KindNative) {
+								iterated = true
+								for step := 0; step < 1000000; step++ {
+									res, err := iso.Call(ctx, nextFn, iterObj, nil)
+									if err != nil {
+										return value.Undefined(), err
+									}
+									if res.Kind != value.KindObject || res.Obj == nil {
+										break
+									}
+									if done, ok := res.Obj.Get("done"); ok && done.Truthy() {
+										break
+									}
+									val, _ := res.Obj.Get("value")
+									elems = append(elems, val)
+								}
+							}
+						}
+					}
+				}
+				if !iterated {
+					if lv, ok := args[0].Obj.Get("length"); ok {
+						n := int(lv.ToInt32())
+						if n > 0 {
+							elems = make([]value.Value, n)
+							for i := 0; i < n; i++ {
+								v, _ := args[0].Obj.Get(strconv.Itoa(i))
+								elems[i] = v
+							}
+						}
+					}
 				}
 			}
 		}
@@ -1080,7 +1352,7 @@ func (iso *Isolate) installString() {
 
 	sp.Set("slice", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		s := this.ToString()
-		n := len(s)
+		n := value.UTF16Len(s)
 		start, end := 0, n
 		if len(args) > 0 && args[0].Kind != value.KindUndefined {
 			start = clampIdx(int(args[0].ToInt32()), n)
@@ -1091,11 +1363,11 @@ func (iso *Isolate) installString() {
 		if end < start {
 			return value.FromString(""), nil
 		}
-		return value.FromString(s[start:end]), nil
+		return value.FromString(value.UTF16Slice(s, start, end)), nil
 	}))
 	sp.Set("substring", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		s := this.ToString()
-		n := len(s)
+		n := value.UTF16Len(s)
 		start, end := 0, n
 		if len(args) > 0 && args[0].Kind != value.KindUndefined {
 			start = int(args[0].ToInt32())
@@ -1118,7 +1390,7 @@ func (iso *Isolate) installString() {
 		if start > end {
 			start, end = end, start
 		}
-		return value.FromString(s[start:end]), nil
+		return value.FromString(value.UTF16Slice(s, start, end)), nil
 	}))
 	sp.Set("indexOf", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		s := this.ToString()
@@ -1269,10 +1541,11 @@ func (iso *Isolate) installString() {
 		if len(args) > 0 {
 			idx = int(args[0].ToInt32())
 		}
-		if idx < 0 || idx >= len(s) {
+		ch, ok := value.UTF16CharAt(s, idx)
+		if !ok {
 			return value.FromString(""), nil
 		}
-		return value.FromString(s[idx : idx+1]), nil
+		return value.FromString(ch), nil
 	}))
 	sp.Set("charCodeAt", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		s := this.ToString()
@@ -1280,10 +1553,11 @@ func (iso *Isolate) installString() {
 		if len(args) > 0 {
 			idx = int(args[0].ToInt32())
 		}
-		if idx < 0 || idx >= len(s) {
+		cu, ok := value.UTF16CharCodeAt(s, idx)
+		if !ok {
 			return value.FromNumber(math.NaN()), nil
 		}
-		return value.Smi(int32(s[idx])), nil
+		return value.Smi(int32(cu)), nil
 	}))
 	sp.Set("repeat", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
@@ -1294,6 +1568,52 @@ func (iso *Isolate) installString() {
 			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("RangeError", "Invalid count value")}
 		}
 		return value.FromString(strings.Repeat(this.ToString(), n)), nil
+	}))
+	sp.Set("padStart", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		s := this.ToString()
+		if len(args) == 0 {
+			return value.FromString(s), nil
+		}
+		targetLen := int(args[0].ToInt32())
+		sLen := value.UTF16Len(s)
+		if targetLen <= sLen {
+			return value.FromString(s), nil
+		}
+		pad := " "
+		if len(args) > 1 && args[1].Kind != value.KindUndefined {
+			pad = args[1].ToString()
+		}
+		padLen := value.UTF16Len(pad)
+		if padLen == 0 {
+			return value.FromString(s), nil
+		}
+		need := targetLen - sLen
+		reps := (need + padLen - 1) / padLen
+		prefix := value.UTF16Slice(strings.Repeat(pad, reps), 0, need)
+		return value.FromString(prefix + s), nil
+	}))
+	sp.Set("padEnd", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		s := this.ToString()
+		if len(args) == 0 {
+			return value.FromString(s), nil
+		}
+		targetLen := int(args[0].ToInt32())
+		sLen := value.UTF16Len(s)
+		if targetLen <= sLen {
+			return value.FromString(s), nil
+		}
+		pad := " "
+		if len(args) > 1 && args[1].Kind != value.KindUndefined {
+			pad = args[1].ToString()
+		}
+		padLen := value.UTF16Len(pad)
+		if padLen == 0 {
+			return value.FromString(s), nil
+		}
+		need := targetLen - sLen
+		reps := (need + padLen - 1) / padLen
+		suffix := value.UTF16Slice(strings.Repeat(pad, reps), 0, need)
+		return value.FromString(s + suffix), nil
 	}))
 	sp.Set("concat", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
 		var b strings.Builder
@@ -1307,11 +1627,32 @@ func (iso *Isolate) installString() {
 		return value.FromString(this.ToString()), nil
 	}))
 
-	strCtor := iso.newNativeCtor("String", iso.strProto, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	strCtor := iso.newNativeCtor("String", iso.strProto, func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.FromString(""), nil
 		}
-		return value.FromString(args[0].ToString()), nil
+		a := args[0]
+		switch a.Kind {
+		case value.KindFunction, value.KindNative:
+			if ts, ok := iso.funcProto.Get("toString"); ok && (ts.Kind == value.KindFunction || ts.Kind == value.KindNative) {
+				res, err := iso.Call(ctx, ts, a, nil)
+				if err != nil {
+					return value.Undefined(), err
+				}
+				return value.FromString(res.ToString()), nil
+			}
+		case value.KindObject:
+			if a.Obj != nil {
+				if ts, ok := a.Obj.Get("toString"); ok && (ts.Kind == value.KindFunction || ts.Kind == value.KindNative) {
+					res, err := iso.Call(ctx, ts, a, nil)
+					if err != nil {
+						return value.Undefined(), err
+					}
+					return value.FromString(res.ToString()), nil
+				}
+			}
+		}
+		return value.FromString(a.ToString()), nil
 	})
 	strCtor.Props.Set("fromCharCode", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		runes := make([]rune, len(args))
@@ -1467,7 +1808,7 @@ func (iso *Isolate) installJSON() {
 		}
 		return iso.fromJSONAny(raw), nil
 	}))
-	jsonObj.Set("stringify", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	jsonObj.Set("stringify", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.Undefined(), nil
 		}
@@ -1493,22 +1834,139 @@ func (iso *Isolate) installJSON() {
 			}
 		}
 		seen := make(map[*value.Object]bool)
-		goVal, err := iso.toJSONAny(args[0], seen)
+		var sb strings.Builder
+		ok, err := iso.writeJSONValue(ctx, &sb, args[0], indent, 0, seen)
 		if err != nil {
 			return value.Undefined(), err
 		}
-		var sb strings.Builder
-		enc := json.NewEncoder(&sb)
-		enc.SetEscapeHTML(false)
-		if indent != "" {
-			enc.SetIndent("", indent)
+		if !ok {
+			return value.Undefined(), nil
 		}
-		if err := enc.Encode(goVal); err != nil {
-			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", err.Error())}
-		}
-		return value.FromString(strings.TrimSuffix(sb.String(), "\n")), nil
+		return value.FromString(sb.String()), nil
 	}))
 	iso.global.Set("JSON", value.FromObject(jsonObj))
+}
+
+func (iso *Isolate) writeJSONValue(ctx context.Context, sb *strings.Builder, v value.Value, indent string, depth int, seen map[*value.Object]bool) (bool, error) {
+	if v.Kind == value.KindObject && v.Obj != nil {
+		if tj, ok := v.Obj.Get("toJSON"); ok && (tj.Kind == value.KindFunction || tj.Kind == value.KindNative) {
+			res, err := iso.Call(ctx, tj, v, []value.Value{value.FromString("")})
+			if err != nil {
+				return false, err
+			}
+			v = res
+		}
+	}
+	switch v.Kind {
+	case value.KindUndefined, value.KindFunction, value.KindNative, value.KindSymbol:
+		return false, nil
+	case value.KindNull:
+		sb.WriteString("null")
+		return true, nil
+	case value.KindBool:
+		if v.Bool {
+			sb.WriteString("true")
+		} else {
+			sb.WriteString("false")
+		}
+		return true, nil
+	case value.KindSmi:
+		sb.WriteString(strconv.FormatInt(int64(v.Int), 10))
+		return true, nil
+	case value.KindNumber:
+		if math.IsNaN(v.Num) || math.IsInf(v.Num, 0) {
+			sb.WriteString("null")
+			return true, nil
+		}
+		sb.WriteString(strconv.FormatFloat(v.Num, 'g', -1, 64))
+		return true, nil
+	case value.KindString:
+		b, _ := json.Marshal(v.Str)
+		// Avoid HTML escaping (\u003c etc.) to match JS JSON.stringify
+		s := strings.ReplaceAll(string(b), `\u003c`, "<")
+		s = strings.ReplaceAll(s, `\u003e`, ">")
+		s = strings.ReplaceAll(s, `\u0026`, "&")
+		sb.WriteString(s)
+		return true, nil
+	case value.KindArray:
+		if v.Arr == nil || len(v.Arr.Elements) == 0 {
+			sb.WriteString("[]")
+			return true, nil
+		}
+		sb.WriteByte('[')
+		for i, el := range v.Arr.Elements {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			if indent != "" {
+				sb.WriteByte('\n')
+				sb.WriteString(strings.Repeat(indent, depth+1))
+			}
+			var tmp strings.Builder
+			ok, err := iso.writeJSONValue(ctx, &tmp, el, indent, depth+1, seen)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				sb.WriteString("null")
+			} else {
+				sb.WriteString(tmp.String())
+			}
+		}
+		if indent != "" {
+			sb.WriteByte('\n')
+			sb.WriteString(strings.Repeat(indent, depth))
+		}
+		sb.WriteByte(']')
+		return true, nil
+	case value.KindObject:
+		if v.Obj == nil {
+			sb.WriteString("null")
+			return true, nil
+		}
+		if seen[v.Obj] {
+			return false, &ignition.JSException{Val: iso.MakeError("TypeError", "Converting circular structure to JSON")}
+		}
+		seen[v.Obj] = true
+		defer delete(seen, v.Obj)
+		keys := v.Obj.Keys()
+		sb.WriteByte('{')
+		written := 0
+		for _, k := range keys {
+			pv, _ := v.Obj.Get(k)
+			var valBuf strings.Builder
+			ok, err := iso.writeJSONValue(ctx, &valBuf, pv, indent, depth+1, seen)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				continue
+			}
+			if written > 0 {
+				sb.WriteByte(',')
+			}
+			if indent != "" {
+				sb.WriteByte('\n')
+				sb.WriteString(strings.Repeat(indent, depth+1))
+			}
+			kb, _ := json.Marshal(k)
+			sb.Write(kb)
+			sb.WriteByte(':')
+			if indent != "" {
+				sb.WriteByte(' ')
+			}
+			sb.WriteString(valBuf.String())
+			written++
+		}
+		if written > 0 && indent != "" {
+			sb.WriteByte('\n')
+			sb.WriteString(strings.Repeat(indent, depth))
+		}
+		sb.WriteByte('}')
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 func (iso *Isolate) fromJSONAny(v any) value.Value {
@@ -1546,7 +2004,16 @@ func (iso *Isolate) fromJSONAny(v any) value.Value {
 	}
 }
 
-func (iso *Isolate) toJSONAny(v value.Value, seen map[*value.Object]bool) (any, error) {
+func (iso *Isolate) toJSONAny(ctx context.Context, v value.Value, seen map[*value.Object]bool) (any, error) {
+	if v.Kind == value.KindObject && v.Obj != nil {
+		if tj, ok := v.Obj.Get("toJSON"); ok && (tj.Kind == value.KindFunction || tj.Kind == value.KindNative) {
+			res, err := iso.Call(ctx, tj, v, []value.Value{value.FromString("")})
+			if err != nil {
+				return nil, err
+			}
+			v = res
+		}
+	}
 	switch v.Kind {
 	case value.KindUndefined, value.KindNull:
 		return nil, nil
@@ -1571,7 +2038,7 @@ func (iso *Isolate) toJSONAny(v value.Value, seen map[*value.Object]bool) (any, 
 				out[i] = nil
 				continue
 			}
-			gv, err := iso.toJSONAny(el, seen)
+			gv, err := iso.toJSONAny(ctx, el, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -1593,7 +2060,7 @@ func (iso *Isolate) toJSONAny(v value.Value, seen map[*value.Object]bool) (any, 
 			if pv.Kind == value.KindUndefined || pv.Kind == value.KindFunction || pv.Kind == value.KindNative {
 				continue
 			}
-			gv, err := iso.toJSONAny(pv, seen)
+			gv, err := iso.toJSONAny(ctx, pv, seen)
 			if err != nil {
 				return nil, err
 			}
@@ -1811,7 +2278,59 @@ func (iso *Isolate) installSet() {
 }
 
 func (iso *Isolate) installPrimitives() {
-	numCtor := iso.newNativeCtor("Number", nil, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	iso.numProto.Set("toString", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		radix := 10
+		if len(args) > 0 && args[0].Kind != value.KindUndefined {
+			radix = int(args[0].ToInt32())
+			if radix < 2 || radix > 36 {
+				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("RangeError", "toString() radix argument must be between 2 and 36")}
+			}
+		}
+		f := this.ToNumber()
+		if radix == 10 || math.IsNaN(f) || math.IsInf(f, 0) {
+			return value.FromString(this.ToString()), nil
+		}
+		if math.Trunc(f) == f && f >= math.MinInt64 && f <= math.MaxInt64 {
+			return value.FromString(strconv.FormatInt(int64(f), radix)), nil
+		}
+		return value.FromString(this.ToString()), nil
+	}))
+	iso.numProto.Set("toFixed", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		digits := 0
+		if len(args) > 0 && args[0].Kind != value.KindUndefined {
+			digits = int(args[0].ToInt32())
+			if digits < 0 || digits > 100 {
+				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("RangeError", "toFixed() digits argument must be between 0 and 100")}
+			}
+		}
+		f := this.ToNumber()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return value.FromString(this.ToString()), nil
+		}
+		return value.FromString(strconv.FormatFloat(f, 'f', digits, 64)), nil
+	}))
+	iso.numProto.Set("toPrecision", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 || args[0].Kind == value.KindUndefined {
+			return value.FromString(this.ToString()), nil
+		}
+		p := int(args[0].ToInt32())
+		if p < 1 || p > 100 {
+			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("RangeError", "toPrecision() argument must be between 1 and 100")}
+		}
+		return value.FromString(strconv.FormatFloat(this.ToNumber(), 'g', p, 64)), nil
+	}))
+	iso.numProto.Set("toExponential", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
+		prec := -1
+		if len(args) > 0 && args[0].Kind != value.KindUndefined {
+			prec = int(args[0].ToInt32())
+		}
+		return value.FromString(strconv.FormatFloat(this.ToNumber(), 'e', prec, 64)), nil
+	}))
+	iso.numProto.Set("valueOf", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
+		return value.FromNumber(this.ToNumber()), nil
+	}))
+
+	numCtor := iso.newNativeCtor("Number", iso.numProto, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.Smi(0), nil
 		}
@@ -1845,7 +2364,14 @@ func (iso *Isolate) installPrimitives() {
 	numCtor.Props.Set("MIN_SAFE_INTEGER", value.FromNumber(-9007199254740991))
 	iso.global.Set("Number", value.FromFunc(numCtor))
 
-	boolCtor := iso.newNativeCtor("Boolean", nil, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+	iso.boolProto.Set("toString", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
+		return value.FromString(this.ToString()), nil
+	}))
+	iso.boolProto.Set("valueOf", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
+		return value.FromBool(this.Truthy()), nil
+	}))
+
+	boolCtor := iso.newNativeCtor("Boolean", iso.boolProto, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		if len(args) == 0 {
 			return value.FromBool(false), nil
 		}
@@ -1929,6 +2455,15 @@ func (iso *Isolate) installPrimitives() {
 			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("URIError", "URI malformed")}
 		}
 		return value.FromString(out), nil
+	}))
+	iso.global.Set("eval", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+		if len(args) == 0 {
+			return value.Undefined(), nil
+		}
+		if args[0].Kind != value.KindString {
+			return args[0], nil
+		}
+		return iso.Eval(ctx, args[0].Str)
 	}))
 }
 

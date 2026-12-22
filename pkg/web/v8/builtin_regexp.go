@@ -47,11 +47,161 @@ func compileJSRegExp(pattern, flags string) *value.JSRegExp {
 	}
 	re, err := regexp.Compile(prefix.String() + goPat)
 	if err != nil {
-		jre.CompileErr = err.Error()
+		if fi, fai := compileLookaheadFallback(goPat, prefix.String()); fi != nil {
+			jre.FindIndex = fi
+			jre.FindAllIndex = fai
+		} else {
+			jre.CompileErr = err.Error()
+		}
 	} else {
 		jre.Re = re
 	}
 	return jre
+}
+
+// compileLookaheadFallback handles JS regexes with a positive (?=...) or
+// negative (?!...) lookahead that Go's RE2 engine rejects.
+func compileLookaheadFallback(pat, flagPrefix string) (func(string) []int, func(string) [][]int) {
+	// Find top-level (?=...) or (?!...) outside character classes.
+	inClass := false
+	laStart, laEnd := -1, -1
+	positive := false
+	for i := 0; i < len(pat); i++ {
+		if pat[i] == '\\' {
+			i++
+			continue
+		}
+		if pat[i] == '[' && !inClass {
+			inClass = true
+			continue
+		}
+		if pat[i] == ']' && inClass {
+			inClass = false
+			continue
+		}
+		if !inClass && i+2 < len(pat) && pat[i] == '(' && pat[i+1] == '?' && (pat[i+2] == '=' || pat[i+2] == '!') {
+			positive = pat[i+2] == '='
+			laStart = i
+			depth := 1
+			j := i + 3
+			inC := false
+			for j < len(pat) && depth > 0 {
+				if pat[j] == '\\' {
+					j += 2
+					continue
+				}
+				if pat[j] == '[' && !inC {
+					inC = true
+				} else if pat[j] == ']' && inC {
+					inC = false
+				} else if !inC {
+					if pat[j] == '(' {
+						depth++
+					} else if pat[j] == ')' {
+						depth--
+						if depth == 0 {
+							laEnd = j
+							break
+						}
+					}
+				}
+				j++
+			}
+			break
+		}
+	}
+	if laStart < 0 || laEnd < 0 {
+		return nil, nil
+	}
+	prePat := pat[:laStart]
+	innerPat := pat[laStart+3 : laEnd]
+	sufPat := pat[laEnd+1:]
+	preRe, err := regexp.Compile(flagPrefix + prePat)
+	if err != nil {
+		return nil, nil
+	}
+	innerRe, err := regexp.Compile(flagPrefix + `\A(?:` + innerPat + `)`)
+	if err != nil {
+		return nil, nil
+	}
+	var sufRe *regexp.Regexp
+	if sufPat != "" {
+		sufRe, err = regexp.Compile(flagPrefix + `\A(?:` + sufPat + `)`)
+		if err != nil {
+			return nil, nil
+		}
+	}
+	findAt := func(s string, from int) []int {
+		for pos := from; pos <= len(s); {
+			loc := preRe.FindStringSubmatchIndex(s[pos:])
+			if loc == nil {
+				return nil
+			}
+			mStart := pos + loc[0]
+			mid := pos + loc[1]
+			matchedLA := innerRe.MatchString(s[mid:])
+			if matchedLA == positive {
+				if sufRe == nil {
+					out := make([]int, len(loc))
+					for k := range loc {
+						if loc[k] >= 0 {
+							out[k] = pos + loc[k]
+						} else {
+							out[k] = -1
+						}
+					}
+					return out
+				}
+				sloc := sufRe.FindStringSubmatchIndex(s[mid:])
+				if sloc != nil {
+					out := make([]int, 0, len(loc)+len(sloc)-2)
+					out = append(out, mStart, mid+sloc[1])
+					for k := 2; k < len(loc); k++ {
+						if loc[k] >= 0 {
+							out = append(out, pos+loc[k])
+						} else {
+							out = append(out, -1)
+						}
+					}
+					for k := 2; k < len(sloc); k++ {
+						if sloc[k] >= 0 {
+							out = append(out, mid+sloc[k])
+						} else {
+							out = append(out, -1)
+						}
+					}
+					return out
+				}
+			}
+			if mid > pos {
+				pos = mStart + 1
+			} else {
+				pos++
+			}
+		}
+		return nil
+	}
+	findFirst := func(s string) []int {
+		return findAt(s, 0)
+	}
+	findAll := func(s string) [][]int {
+		var all [][]int
+		pos := 0
+		for pos <= len(s) {
+			loc := findAt(s, pos)
+			if loc == nil {
+				break
+			}
+			all = append(all, loc)
+			if loc[1] > pos {
+				pos = loc[1]
+			} else {
+				pos++
+			}
+		}
+		return all
+	}
+	return findFirst, findAll
 }
 
 // translateJSRegexToRE2 converts common ECMAScript regex syntax to Go RE2.
@@ -137,7 +287,7 @@ func (iso *Isolate) NewRegExp(pattern, flags string) (value.Value, error) {
 }
 
 func (iso *Isolate) execRegExp(jre *value.JSRegExp, s string) value.Value {
-	if jre == nil || jre.Re == nil {
+	if jre == nil || (jre.Re == nil && jre.FindIndex == nil) {
 		return value.Null()
 	}
 	start := 0
@@ -151,7 +301,12 @@ func (iso *Isolate) execRegExp(jre *value.JSRegExp, s string) value.Value {
 			return value.Null()
 		}
 	}
-	loc := jre.Re.FindStringSubmatchIndex(s[start:])
+	var loc []int
+	if jre.Re != nil {
+		loc = jre.Re.FindStringSubmatchIndex(s[start:])
+	} else {
+		loc = jre.FindIndex(s[start:])
+	}
 	if loc == nil {
 		if jre.Global || jre.Sticky {
 			jre.LastIndex = 0
@@ -178,9 +333,9 @@ func (iso *Isolate) execRegExp(jre *value.JSRegExp, s string) value.Value {
 		}
 	}
 	arr := value.NewArray(elems, iso.arrProto)
-	// Attach .index and .input via a helper wrapper? Since Array doesn't have own props,
-	// return Array directly (works with m[0], m[1], m.length, destructuring [full, g1]).
-	_ = matchStart
+	arr.Props = value.NewObject(iso.shapes, iso.objProto)
+	arr.Props.Set("index", value.Smi(int32(value.UTF16Len(s[:matchStart]))))
+	arr.Props.Set("input", value.FromString(s))
 	return value.FromArray(arr)
 }
 
@@ -489,10 +644,15 @@ func (iso *Isolate) stringSplit(s string, sepVal value.Value, limit int) value.V
 	}
 	if sepVal.Kind == value.KindObject && sepVal.Obj != nil && sepVal.Obj.RegExpData != nil {
 		jre := sepVal.Obj.RegExpData
-		if jre.Re == nil {
+		if jre.Re == nil && jre.FindAllIndex == nil {
 			return value.FromArray(value.NewArray([]value.Value{value.FromString(s)}, iso.arrProto))
 		}
-		locs := jre.Re.FindAllStringSubmatchIndex(s, -1)
+		var locs [][]int
+		if jre.Re != nil {
+			locs = jre.Re.FindAllStringSubmatchIndex(s, -1)
+		} else {
+			locs = jre.FindAllIndex(s)
+		}
 		var out []value.Value
 		last := 0
 		for _, loc := range locs {

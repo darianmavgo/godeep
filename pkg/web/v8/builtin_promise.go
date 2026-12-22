@@ -12,6 +12,44 @@ func (iso *Isolate) EnqueueMicrotask(job func(context.Context)) {
 	iso.microtasks = append(iso.microtasks, job)
 }
 
+// NewPendingPromise creates a pending Promise and returns its value along with resolve/reject callbacks.
+func (iso *Isolate) NewPendingPromise() (value.Value, func(value.Value), func(value.Value)) {
+	obj, _, resolve, reject := iso.newPromiseObject()
+	return value.FromObject(obj), resolve, reject
+}
+
+// AttachPromiseHandlers attaches Go callbacks to a Promise's settlement (via microtasks).
+func (iso *Isolate) AttachPromiseHandlers(p value.Value, onFulfilled, onRejected value.NativeFunc) {
+	if p.Kind != value.KindObject || p.Obj == nil || p.Obj.PromiseData == nil {
+		iso.EnqueueMicrotask(func(ctx context.Context) {
+			if onFulfilled != nil {
+				_, _ = onFulfilled(ctx, value.Undefined(), []value.Value{p})
+			}
+		})
+		return
+	}
+	pd := p.Obj.PromiseData
+	r := value.PromiseReaction{
+		OnFulfilled: value.FromNative(onFulfilled),
+		OnRejected:  value.FromNative(onRejected),
+		Resolve:     func(value.Value) {},
+		Reject:      func(value.Value) {},
+	}
+	if pd.State == value.PromisePending {
+		pd.Reactions = append(pd.Reactions, r)
+		return
+	}
+	state := pd.State
+	res := pd.Result
+	iso.EnqueueMicrotask(func(ctx context.Context) {
+		if state == value.PromiseFulfilled && onFulfilled != nil {
+			_, _ = onFulfilled(ctx, value.Undefined(), []value.Value{res})
+		} else if state == value.PromiseRejected && onRejected != nil {
+			_, _ = onRejected(ctx, value.Undefined(), []value.Value{res})
+		}
+	})
+}
+
 // DrainMicrotasks executes all queued microtasks (including microtasks
 // enqueued by earlier microtasks) until the queue is empty or ctx is canceled.
 func (iso *Isolate) DrainMicrotasks(ctx context.Context) error {

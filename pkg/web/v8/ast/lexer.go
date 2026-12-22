@@ -21,6 +21,7 @@ func NewLexer(src string) *Lexer {
 }
 
 func (l *Lexer) finish(t Token) Token {
+	t.End = l.pos
 	switch t.Kind {
 	case TokIdent, TokNumber, TokString, TokTemplate, TokTemplateTail, TokRegExp,
 		TokRParen, TokRBracket, TokRBrace, TokInc, TokDec,

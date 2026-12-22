@@ -206,8 +206,9 @@ func NewFeedbackVector(numBinary, numCompare, numProp, numCall int) *FeedbackVec
 
 // Env is a lexical closure environment frame.
 type Env struct {
-	Parent *Env
-	Slots  map[string]Value
+	Parent  *Env
+	Slots   map[string]Value
+	WithObj *Object // non-nil for `with (obj)` environment frames
 }
 
 // NewEnv creates a child lexical environment.
@@ -252,11 +253,22 @@ func (e *Env) Has(name string) bool {
 	return false
 }
 
+// HasWith reports whether any frame in the scope chain is a `with (obj)` frame.
+func (e *Env) HasWith() bool {
+	for cur := e; cur != nil; cur = cur.Parent {
+		if cur.WithObj != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Function represents a compiled JavaScript closure or built-in constructor
 // with multi-tier code slots, prototype, own properties, and class metadata.
 type Function struct {
 	Name        string
 	Params      []string
+	Source      string
 	Bytecode    any // *ignition.BytecodeArray
 	Sparkplug   any // *sparkplug.Code
 	Maglev      any // *maglev.Code

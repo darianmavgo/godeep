@@ -35,6 +35,7 @@ const (
 	OpLdaGlobal     // acc = env/global[Names[A]]
 	OpStaGlobal     // env/global[Names[A]] = acc
 	OpPushEnv       // push child lexical Env
+	OpPushWith      // push `with (acc)` Env
 	OpPopEnv        // pop child lexical Env
 	OpDefClosureVar // env.Define(Names[A], acc)
 	OpLdaClosureVar // acc = env.Get(Names[A])
@@ -150,6 +151,7 @@ var opNames = [...]string{
 	OpLdaGlobal:              "LdaGlobal",
 	OpStaGlobal:              "StaGlobal",
 	OpPushEnv:                "PushEnv",
+	OpPushWith:               "PushWith",
 	OpPopEnv:                 "PopEnv",
 	OpDefClosureVar:          "DefClosureVar",
 	OpLdaClosureVar:          "LdaClosureVar",
@@ -249,6 +251,7 @@ type Instruction struct {
 type BytecodeArray struct {
 	Name          string
 	Params        []string
+	Source        string
 	NumRegs       int
 	Code          []Instruction
 	Constants     []value.Value

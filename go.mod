@@ -35,7 +35,6 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 	gvisor.dev/gvisor v0.0.0-20261126070802-b1c44a434dad
 	modernc.org/libc v1.83.0
-	modernc.org/quickjs v0.28.0
 	modernc.org/sqlite v1.64.0
 	mvdan.cc/sh/v3 v3.14.1
 	tailscale.com v1.106.4
@@ -125,7 +124,6 @@ require (
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard/windows v1.0.1 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	modernc.org/libquickjs v0.16.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.13.1 // indirect
 )

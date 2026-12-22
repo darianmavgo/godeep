@@ -52,6 +52,8 @@ type Isolate struct {
 	objProto     *value.Object
 	arrProto     *value.Object
 	strProto     *value.Object
+	numProto     *value.Object
+	boolProto    *value.Object
 	funcProto    *value.Object
 	errProto     *value.Object
 	errProtos    map[string]*value.Object
@@ -86,6 +88,8 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	objProto := value.NewObject(shapes, nil)
 	arrProto := value.NewObject(shapes, objProto)
 	strProto := value.NewObject(shapes, objProto)
+	numProto := value.NewObject(shapes, objProto)
+	boolProto := value.NewObject(shapes, objProto)
 	funcProto := value.NewObject(shapes, objProto)
 	errProto := value.NewObject(shapes, objProto)
 	mapProto := value.NewObject(shapes, objProto)
@@ -107,6 +111,8 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		objProto:     objProto,
 		arrProto:     arrProto,
 		strProto:     strProto,
+		numProto:     numProto,
+		boolProto:    boolProto,
 		funcProto:    funcProto,
 		errProto:     errProto,
 		errProtos:    make(map[string]*value.Object),
@@ -135,6 +141,8 @@ func (iso *Isolate) Global() *value.Object     { return iso.global }
 func (iso *Isolate) ArrayProto() *value.Object { return iso.arrProto }
 func (iso *Isolate) ObjectProto() *value.Object { return iso.objProto }
 func (iso *Isolate) StringProto() *value.Object { return iso.strProto }
+func (iso *Isolate) NumberProto() *value.Object { return iso.numProto }
+func (iso *Isolate) BoolProto() *value.Object   { return iso.boolProto }
 func (iso *Isolate) FuncProto() *value.Object   { return iso.funcProto }
 
 // RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
@@ -220,6 +228,32 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (value.Value, error) {
 		}
 	}()
 	return ignition.Run(ctx, iso, scriptFn, value.FromObject(iso.global), nil)
+}
+
+// EvalInScope evaluates JavaScript source inside an explicit `this` and lexical/with Env
+// (used for direct eval() inside `with (realmScope)`).
+func (iso *Isolate) EvalInScope(ctx context.Context, src string, this value.Value, env *value.Env) (value.Value, error) {
+	prog, err := ast.Parse(src)
+	if err != nil {
+		return value.Undefined(), &ignition.JSException{Val: iso.MakeError("SyntaxError", err.Error())}
+	}
+	ba, err := ignition.CompileProgram(prog)
+	if err != nil {
+		return value.Undefined(), &ignition.JSException{Val: iso.MakeError("SyntaxError", err.Error())}
+	}
+	scriptFn := &value.Function{
+		Name:       "<eval>",
+		Bytecode:   ba,
+		ClosureEnv: env,
+		Feedback:   value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB),
+	}
+	iso.callStack = append(iso.callStack, "<eval>")
+	defer func() {
+		if len(iso.callStack) > 0 {
+			iso.callStack = iso.callStack[:len(iso.callStack)-1]
+		}
+	}()
+	return ignition.Run(ctx, iso, scriptFn, this, nil)
 }
 
 // LookupFunction looks up a top-level global JS function by name.
@@ -432,7 +466,7 @@ func (iso *Isolate) callJSWithTarget(ctx context.Context, fn *value.Function, th
 
 // OnLoopBackEdge implements OSR (On-Stack Replacement) from Ignition into
 // Sparkplug when a single loop becomes hot without returning from the function.
-func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, pc int, regs []value.Value, acc value.Value) (value.Value, bool, error) {
+func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, this value.Value, pc int, regs []value.Value, acc value.Value) (value.Value, bool, error) {
 	if fn == nil || fn.Feedback == nil {
 		return value.Undefined(), false, nil
 	}
@@ -446,7 +480,7 @@ func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, pc i
 		}
 		fn.CurrentTier = value.TierSparkplug
 		iso.OSRCount++
-		res, err := sparkplug.RunFromPC(ctx, iso, fn, fn.Sparkplug.(*sparkplug.Code), value.Undefined(), pc, regs, acc)
+		res, err := sparkplug.RunFromPC(ctx, iso, fn, fn.Sparkplug.(*sparkplug.Code), this, pc, regs, acc)
 		return res, true, err
 	}
 	return value.Undefined(), false, nil

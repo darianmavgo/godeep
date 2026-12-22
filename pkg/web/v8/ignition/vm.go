@@ -16,6 +16,8 @@ type Host interface {
 	ArrayProto() *value.Object
 	ObjectProto() *value.Object
 	StringProto() *value.Object
+	NumberProto() *value.Object
+	BoolProto() *value.Object
 	FuncProto() *value.Object
 	MakeError(name, msg string) value.Value
 	Call(ctx context.Context, callee, this value.Value, args []value.Value) (value.Value, error)
@@ -24,21 +26,35 @@ type Host interface {
 	WellKnownSymbol(name string) *value.Symbol
 	NewResolvedPromise(v value.Value) value.Value
 	NewRejectedPromise(v value.Value) value.Value
+	NewPendingPromise() (value.Value, func(value.Value), func(value.Value))
+	AttachPromiseHandlers(p value.Value, onFulfilled, onRejected value.NativeFunc)
 	DrainMicrotasks(ctx context.Context) error
+	EvalInScope(ctx context.Context, src string, this value.Value, env *value.Env) (value.Value, error)
 	// OnLoopBackEdge is called on JumpLoop back-edges so the Isolate can trigger
 	// OSR (On-Stack Replacement) into Sparkplug/Maglev/Turboshaft.
-	OnLoopBackEdge(ctx context.Context, fn *value.Function, pc int, regs []value.Value, acc value.Value) (res value.Value, replaced bool, err error)
+	OnLoopBackEdge(ctx context.Context, fn *value.Function, this value.Value, pc int, regs []value.Value, acc value.Value) (res value.Value, replaced bool, err error)
 }
 
 // FrameState holds an Ignition register frame for deoptimization resumption
 // from Maglev or Turboshaft back into Ignition at an exact bytecode PC.
 type FrameState struct {
-	PC        int
-	Acc       value.Value
-	Regs      []value.Value
-	Args      []value.Value
-	NewTarget value.Value
+	PC           int
+	Acc          value.Value
+	Regs         []value.Value
+	Args         []value.Value
+	NewTarget    value.Value
+	Env          *value.Env
+	Handlers     []tryHandler
+	PendingStack []pendingCompletion
+	ThrowErr     error
 }
+
+type asyncSuspend struct {
+	awaited value.Value
+	state   FrameState
+}
+
+func (a *asyncSuspend) Error() string { return "async suspend" }
 
 // JSException wraps a thrown JavaScript value.
 type JSException struct {
@@ -100,14 +116,46 @@ func RunWithTarget(ctx context.Context, host Host, fn *value.Function, this valu
 			regs[i] = args[i]
 		}
 	}
-	res, err := RunFromFrame(ctx, host, fn, this, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget})
 	if ba.IsAsync {
-		if err != nil {
-			return host.NewRejectedPromise(errorToJSValue(host, err)), nil
+		outP, resolve, reject := host.NewPendingPromise()
+		var step func(ctx context.Context, fs FrameState)
+		step = func(ctx context.Context, fs FrameState) {
+			res, err := RunFromFrame(ctx, host, fn, this, fs)
+			if susp, ok := err.(*asyncSuspend); ok {
+				host.AttachPromiseHandlers(susp.awaited,
+					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+						st := susp.state
+						if len(rargs) > 0 {
+							st.Acc = rargs[0]
+						} else {
+							st.Acc = value.Undefined()
+						}
+						step(rctx, st)
+						return value.Undefined(), nil
+					},
+					func(rctx context.Context, _ value.Value, rargs []value.Value) (value.Value, error) {
+						st := susp.state
+						var reason value.Value
+						if len(rargs) > 0 {
+							reason = rargs[0]
+						}
+						st.ThrowErr = &JSException{Val: reason}
+						step(rctx, st)
+						return value.Undefined(), nil
+					},
+				)
+				return
+			}
+			if err != nil {
+				reject(errorToJSValue(host, err))
+				return
+			}
+			resolve(res)
 		}
-		return host.NewResolvedPromise(res), nil
+		step(ctx, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget})
+		return outP, nil
 	}
-	return res, err
+	return RunFromFrame(ctx, host, fn, this, FrameState{PC: 0, Regs: regs, Args: args, NewTarget: newTarget})
 }
 
 // RunFromFrame executes (or resumes after deoptimization) fn in Ignition at
@@ -127,8 +175,11 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 	acc := frame.Acc
 	pc := frame.PC
 	env := fn.ClosureEnv
-	var handlers []tryHandler
-	var pendingStack []pendingCompletion
+	if frame.Env != nil {
+		env = frame.Env
+	}
+	handlers := frame.Handlers
+	pendingStack := frame.PendingStack
 	var yieldBuf []value.Value
 	backEdges := 0
 
@@ -160,6 +211,14 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			}
 		}
 		return 0, false
+	}
+
+	if frame.ThrowErr != nil {
+		if nextPC, handled := handleErr(frame.ThrowErr); handled {
+			pc = nextPC
+		} else {
+			return value.Undefined(), frame.ThrowErr
+		}
 	}
 
 	for pc < len(code) {
@@ -204,6 +263,12 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 
 		case OpPushEnv:
 			env = value.NewEnv(env)
+		case OpPushWith:
+			var wobj *value.Object
+			if acc.Kind == value.KindObject {
+				wobj = acc.Obj
+			}
+			env = &value.Env{Parent: env, WithObj: wobj}
 		case OpPopEnv:
 			if env != nil {
 				env = env.Parent
@@ -235,11 +300,49 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 
 		case OpLdaGlobal:
 			name := names[ins.A]
-			if env != nil {
-				if v, ok := env.Get(name); ok {
-					acc = v
-					break
+			resolved := false
+			for cur := env; cur != nil; cur = cur.Parent {
+				if cur.WithObj != nil {
+					has := false
+					var herr error
+					if cur.WithObj.ProxyData != nil {
+						has, herr = proxyHas(ctx, host, cur.WithObj.ProxyData, value.FromString(name))
+					} else {
+						_, d := cur.WithObj.LookupDescriptor(name)
+						has = d != nil
+					}
+					if herr != nil {
+						if nextPC, handled := handleErr(herr); handled {
+							pc = nextPC
+							resolved = true
+							break
+						}
+						return value.Undefined(), herr
+					}
+					if has {
+						v, err := getNamedProperty(ctx, host, value.FromObject(cur.WithObj), name, nil, -1)
+						if err != nil {
+							if nextPC, handled := handleErr(err); handled {
+								pc = nextPC
+								resolved = true
+								break
+							}
+							return value.Undefined(), err
+						}
+						acc = v
+						resolved = true
+						break
+					}
+				} else if cur.Slots != nil {
+					if v, ok := cur.Slots[name]; ok {
+						acc = v
+						resolved = true
+						break
+					}
 				}
+			}
+			if resolved {
+				break
 			}
 			v, err := getNamedProperty(ctx, host, value.FromObject(host.Global()), name, nil, -1)
 			if err != nil {
@@ -252,8 +355,46 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			acc = v
 		case OpStaGlobal:
 			name := names[ins.A]
-			if env != nil && env.Has(name) {
-				env.Set(name, acc)
+			stored := false
+			for cur := env; cur != nil; cur = cur.Parent {
+				if cur.WithObj != nil {
+					has := false
+					var herr error
+					if cur.WithObj.ProxyData != nil {
+						has, herr = proxyHas(ctx, host, cur.WithObj.ProxyData, value.FromString(name))
+					} else {
+						_, d := cur.WithObj.LookupDescriptor(name)
+						has = d != nil
+					}
+					if herr != nil {
+						if nextPC, handled := handleErr(herr); handled {
+							pc = nextPC
+							stored = true
+							break
+						}
+						return value.Undefined(), herr
+					}
+					if has {
+						if err := setNamedProperty(ctx, host, value.FromObject(cur.WithObj), name, acc, nil, -1); err != nil {
+							if nextPC, handled := handleErr(err); handled {
+								pc = nextPC
+								stored = true
+								break
+							}
+							return value.Undefined(), err
+						}
+						stored = true
+						break
+					}
+				} else if cur.Slots != nil {
+					if _, ok := cur.Slots[name]; ok {
+						cur.Slots[name] = acc
+						stored = true
+						break
+					}
+				}
+			}
+			if stored {
 				break
 			}
 			if err := setNamedProperty(ctx, host, value.FromObject(host.Global()), name, acc, nil, -1); err != nil {
@@ -442,20 +583,26 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			switch acc.Kind {
 			case value.KindObject:
 				if acc.Obj != nil {
-					if acc.Obj.ProxyData != nil {
-						hasRes, err := proxyHas(ctx, host, acc.Obj.ProxyData, keyVal)
-						if err != nil {
-							if nextPC, handled := handleErr(err); handled {
-								pc = nextPC
-								continue
-							}
-							return value.Undefined(), err
+					found := false
+					var hasErr error
+					for cur := acc.Obj; cur != nil; cur = cur.Proto {
+						if cur.ProxyData != nil {
+							found, hasErr = proxyHas(ctx, host, cur.ProxyData, keyVal)
+							break
 						}
-						acc = value.FromBool(hasRes)
-					} else {
-						_, d := acc.Obj.LookupDescriptor(key)
-						acc = value.FromBool(d != nil)
+						if cur.HasOwn(key) {
+							found = true
+							break
+						}
 					}
+					if hasErr != nil {
+						if nextPC, handled := handleErr(hasErr); handled {
+							pc = nextPC
+							continue
+						}
+						return value.Undefined(), hasErr
+					}
+					acc = value.FromBool(found)
 				} else {
 					acc = value.FromBool(false)
 				}
@@ -534,7 +681,7 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 				}
 			}
 			if host != nil && backEdges&0x3f == 0 {
-				if res, replaced, err := host.OnLoopBackEdge(ctx, fn, pc, regs, acc); replaced || err != nil {
+				if res, replaced, err := host.OnLoopBackEdge(ctx, fn, this, pc, regs, acc); replaced || err != nil {
 					return res, err
 				}
 			}
@@ -713,6 +860,7 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			childFn := &value.Function{
 				Name:        subBA.Name,
 				Params:      subBA.Params,
+				Source:      subBA.Source,
 				Bytecode:    subBA,
 				Feedback:    value.NewFeedbackVector(subBA.NumBinaryFB, subBA.NumCompareFB, subBA.NumPropFB, subBA.NumCallFB),
 				ClosureEnv:  env,
@@ -735,12 +883,16 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 				if ins.B >= 0 {
 					supVal := regs[ins.B]
 					clsVal.Fn.SuperCtor = supVal
-					if supVal.Kind == value.KindFunction && supVal.Fn != nil {
-						if supVal.Fn.Proto != nil {
-							clsVal.Fn.Proto.Proto = supVal.Fn.Proto
+					supTarget := supVal
+					if supTarget.Kind == value.KindObject && supTarget.Obj != nil && supTarget.Obj.ProxyData != nil {
+						supTarget = supTarget.Obj.ProxyData.Target
+					}
+					if supTarget.Kind == value.KindFunction && supTarget.Fn != nil {
+						if supTarget.Fn.Proto != nil {
+							clsVal.Fn.Proto.Proto = supTarget.Fn.Proto
 						}
-						if supVal.Fn.Props != nil {
-							clsVal.Fn.Props.Proto = supVal.Fn.Props
+						if supTarget.Fn.Props != nil {
+							clsVal.Fn.Props.Proto = supTarget.Fn.Props
 						}
 					}
 				}
@@ -773,7 +925,11 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			} else {
 				callArgs = regs[ins.A : ins.A+ins.B]
 			}
-			res, err := host.Call(ctx, fn.SuperCtor, this, callArgs)
+			nt := frame.NewTarget
+			if nt.Kind == value.KindUndefined {
+				nt = value.FromFunc(fn)
+			}
+			res, err := host.Construct(ctx, fn.SuperCtor, callArgs, nt)
 			if err != nil {
 				if nextPC, handled := handleErr(err); handled {
 					pc = nextPC
@@ -846,7 +1002,25 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 				fb.CallICs[ins.FBSlot].Record(callee.Fn)
 			}
 			callArgs := regs[ins.B : ins.B+ins.C]
-			res, err := host.Call(ctx, callee, value.Undefined(), callArgs)
+			var res value.Value
+			var err error
+			if env != nil && env.HasWith() && len(callArgs) > 0 && callArgs[0].Kind == value.KindString {
+				isDirectEval := false
+				if gEval, ok := host.Global().Get("eval"); ok {
+					if callee.Kind == value.KindNative && gEval.Kind == value.KindNative && fmt.Sprintf("%p", callee.Nat) == fmt.Sprintf("%p", gEval.Nat) {
+						isDirectEval = true
+					} else if value.StrictEqual(callee, gEval) {
+						isDirectEval = true
+					}
+				}
+				if isDirectEval {
+					res, err = host.EvalInScope(ctx, callArgs[0].Str, this, env)
+				} else {
+					res, err = host.Call(ctx, callee, value.Undefined(), callArgs)
+				}
+			} else {
+				res, err = host.Call(ctx, callee, value.Undefined(), callArgs)
+			}
 			if err != nil {
 				if nextPC, handled := handleErr(err); handled {
 					pc = nextPC
@@ -970,6 +1144,19 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 						continue
 					}
 					return value.Undefined(), err
+				case value.PromisePending:
+					return value.Undefined(), &asyncSuspend{
+						awaited: acc,
+						state: FrameState{
+							PC:           pc,
+							Regs:         regs,
+							Args:         frame.Args,
+							NewTarget:    frame.NewTarget,
+							Env:          env,
+							Handlers:     handlers,
+							PendingStack: pendingStack,
+						},
+					}
 				}
 			}
 
@@ -1022,6 +1209,9 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 			if ba.IsGenerator {
 				return makeGeneratorIterator(host, yieldBuf), nil
 			}
+			if frame.NewTarget.Kind != value.KindUndefined && acc.Kind != value.KindObject && acc.Kind != value.KindArray && acc.Kind != value.KindFunction {
+				return this, nil
+			}
 			return acc, nil
 
 		default:
@@ -1030,6 +1220,9 @@ func RunFromFrame(ctx context.Context, host Host, fn *value.Function, this value
 	}
 	if ba.IsGenerator {
 		return makeGeneratorIterator(host, yieldBuf), nil
+	}
+	if frame.NewTarget.Kind != value.KindUndefined && acc.Kind != value.KindObject && acc.Kind != value.KindArray && acc.Kind != value.KindFunction {
+		return this, nil
 	}
 	return acc, nil
 }
@@ -1123,6 +1316,10 @@ func evalInstanceOf(ctx context.Context, lhs, rhs value.Value, host Host) (bool,
 			}
 		}
 	}
+	// Unwrap Proxy target if lhs is a Proxy
+	for lhs.Kind == value.KindObject && lhs.Obj != nil && lhs.Obj.ProxyData != nil {
+		lhs = lhs.Obj.ProxyData.Target
+	}
 	// Unwrap Proxy target if rhs is a Proxy wrapping a constructor
 	if rhs.Kind == value.KindObject && rhs.Obj != nil && rhs.Obj.ProxyData != nil {
 		rhs = rhs.Obj.ProxyData.Target
@@ -1159,17 +1356,33 @@ func evalInstanceOf(ctx context.Context, lhs, rhs value.Value, host Host) (bool,
 }
 
 func lookupOnProtoWithReceiver(ctx context.Context, host Host, startProto *value.Object, recv value.Value, key string) (value.Value, error) {
-	_, desc := startProto.LookupDescriptor(key)
-	if desc == nil {
-		return value.Undefined(), nil
-	}
-	if desc.IsAccessor() {
-		if desc.HasGet && (desc.Get.Kind == value.KindFunction || desc.Get.Kind == value.KindNative) {
-			return host.Call(ctx, desc.Get, recv, nil)
+	for cur := startProto; cur != nil; cur = cur.Proto {
+		if cur.ProxyData != nil {
+			px := cur.ProxyData
+			if px.Revoked {
+				return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'get' on a proxy that has been revoked")}
+			}
+			if px.Handler != nil {
+				if trap, ok := px.Handler.Get("get"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+					return host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), recv})
+				}
+			}
+			if px.Target.Kind == value.KindObject && px.Target.Obj != nil {
+				return lookupOnProtoWithReceiver(ctx, host, px.Target.Obj, recv, key)
+			}
+			return getNamedProperty(ctx, host, px.Target, key, nil, -1)
 		}
-		return value.Undefined(), nil
+		if desc := cur.GetOwnDescriptor(key); desc != nil {
+			if desc.IsAccessor() {
+				if desc.HasGet && (desc.Get.Kind == value.KindFunction || desc.Get.Kind == value.KindNative) {
+					return host.Call(ctx, desc.Get, recv, nil)
+				}
+				return value.Undefined(), nil
+			}
+			return desc.Value, nil
+		}
 	}
-	return desc.Value, nil
+	return value.Undefined(), nil
 }
 
 func proxyHas(ctx context.Context, host Host, px *value.JSProxy, keyVal value.Value) (bool, error) {
@@ -1311,6 +1524,9 @@ func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key st
 			}
 			return value.FromObject(objVal.Arr.Proto), nil
 		}
+		if objVal.Arr.Props != nil && objVal.Arr.Props.HasOwn(key) {
+			return lookupOnProtoWithReceiver(ctx, host, objVal.Arr.Props, objVal, key)
+		}
 		if objVal.Arr.Proto != nil {
 			return lookupOnProtoWithReceiver(ctx, host, objVal.Arr.Proto, objVal, key)
 		}
@@ -1318,7 +1534,7 @@ func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key st
 
 	case value.KindString:
 		if key == "length" {
-			return value.Smi(int32(len(objVal.Str))), nil
+			return value.Smi(int32(value.UTF16Len(objVal.Str))), nil
 		}
 		if host != nil && host.StringProto() != nil {
 			return lookupOnProtoWithReceiver(ctx, host, host.StringProto(), objVal, key)
@@ -1363,6 +1579,18 @@ func getNamedProperty(ctx context.Context, host Host, objVal value.Value, key st
 		}
 		if host != nil && host.FuncProto() != nil {
 			return lookupOnProtoWithReceiver(ctx, host, host.FuncProto(), objVal, key)
+		}
+		return value.Undefined(), nil
+
+	case value.KindSmi, value.KindNumber:
+		if host != nil && host.NumberProto() != nil {
+			return lookupOnProtoWithReceiver(ctx, host, host.NumberProto(), objVal, key)
+		}
+		return value.Undefined(), nil
+
+	case value.KindBool:
+		if host != nil && host.BoolProto() != nil {
+			return lookupOnProtoWithReceiver(ctx, host, host.BoolProto(), objVal, key)
 		}
 		return value.Undefined(), nil
 
@@ -1422,13 +1650,31 @@ func setNamedProperty(ctx context.Context, host Host, objVal value.Value, key st
 				return nil
 			}
 		}
-		// Check for accessor (setter) on o or its prototype chain
-		if _, desc := o.LookupDescriptor(key); desc != nil && desc.IsAccessor() {
-			if desc.HasSet && (desc.Set.Kind == value.KindFunction || desc.Set.Kind == value.KindNative) {
-				_, err := host.Call(ctx, desc.Set, objVal, []value.Value{val})
-				return err
+		// Check for accessor (setter) or Proxy on o or its prototype chain
+		for cur := o; cur != nil; cur = cur.Proto {
+			if cur != o && cur.ProxyData != nil {
+				px := cur.ProxyData
+				if px.Revoked {
+					return &JSException{Val: host.MakeError("TypeError", "Cannot perform 'set' on a proxy that has been revoked")}
+				}
+				if px.Handler != nil {
+					if trap, ok := px.Handler.Get("set"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+						_, err := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target, keyValFromInternal(host, key), val, objVal})
+						return err
+					}
+				}
+				return setNamedProperty(ctx, host, px.Target, key, val, nil, -1)
 			}
-			return nil
+			if desc := cur.GetOwnDescriptor(key); desc != nil {
+				if desc.IsAccessor() {
+					if desc.HasSet && (desc.Set.Kind == value.KindFunction || desc.Set.Kind == value.KindNative) {
+						_, err := host.Call(ctx, desc.Set, objVal, []value.Value{val})
+						return err
+					}
+					return nil
+				}
+				break
+			}
 		}
 		o.Set(key, val)
 		return nil
@@ -1518,11 +1764,11 @@ func getKeyedProperty(ctx context.Context, host Host, objVal, keyVal value.Value
 		return getNamedProperty(ctx, host, objVal, value.PropKey(keyVal), nil, -1)
 	case value.KindString:
 		if keyVal.Kind == value.KindString && keyVal.Str == "length" {
-			return value.Smi(int32(len(objVal.Str))), nil
+			return value.Smi(int32(value.UTF16Len(objVal.Str))), nil
 		}
 		idx := int(keyVal.ToInt32())
-		if idx >= 0 && idx < len(objVal.Str) {
-			return value.FromString(objVal.Str[idx : idx+1]), nil
+		if ch, ok := value.UTF16CharAt(objVal.Str, idx); ok {
+			return value.FromString(ch), nil
 		}
 		return value.Undefined(), nil
 	default:
@@ -1709,6 +1955,40 @@ func collectIterKeys(ctx context.Context, host Host, v value.Value) (value.Value
 		}
 		seen := make(map[string]bool)
 		for cur := v.Obj; cur != nil; cur = cur.Proto {
+			if cur.ProxyData != nil {
+				px := cur.ProxyData
+				if px.Revoked {
+					return value.Undefined(), &JSException{Val: host.MakeError("TypeError", "Cannot perform 'ownKeys' on a proxy that has been revoked")}
+				}
+				var pkeys value.Value
+				var err error
+				if px.Handler != nil {
+					if trap, ok := px.Handler.Get("ownKeys"); ok && (trap.Kind == value.KindFunction || trap.Kind == value.KindNative) {
+						res, cerr := host.Call(ctx, trap, value.FromObject(px.Handler), []value.Value{px.Target})
+						if cerr != nil {
+							return value.Undefined(), cerr
+						}
+						pkeys, err = collectIterValues(ctx, host, res)
+					} else {
+						pkeys, err = collectIterKeys(ctx, host, px.Target)
+					}
+				} else {
+					pkeys, err = collectIterKeys(ctx, host, px.Target)
+				}
+				if err != nil {
+					return value.Undefined(), err
+				}
+				if pkeys.Kind == value.KindArray && pkeys.Arr != nil {
+					for _, kv := range pkeys.Arr.Elements {
+						ks := kv.ToString()
+						if !seen[ks] {
+							seen[ks] = true
+							elems = append(elems, value.FromString(ks))
+						}
+					}
+				}
+				break
+			}
 			for _, k := range cur.Keys() {
 				if !seen[k] {
 					seen[k] = true

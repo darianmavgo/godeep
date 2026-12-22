@@ -30,16 +30,25 @@ func Parse(src string) (*Program, error) {
 }
 
 type parser struct {
-	lex  *Lexer
-	cur  Token
-	peek Token
+	lex     *Lexer
+	cur     Token
+	peek    Token
+	prevEnd int
 }
 
 func (p *parser) advance() Token {
 	prev := p.cur
+	p.prevEnd = prev.End
 	p.cur = p.peek
 	p.peek = p.lex.Next()
 	return prev
+}
+
+func (p *parser) sliceSrc(start, end int) string {
+	if start < 0 || end < start || end > len(p.lex.src) {
+		return ""
+	}
+	return strings.TrimSpace(p.lex.src[start:end])
 }
 
 func (p *parser) expect(k TokenKind) (Token, error) {
@@ -118,6 +127,23 @@ func (p *parser) parseStmt() (Stmt, error) {
 		return &ContinueStmt{Label: label}, nil
 	case TokSwitch:
 		return p.parseSwitch()
+	case TokWith:
+		p.advance() // with
+		if _, err := p.expect(TokLParen); err != nil {
+			return nil, err
+		}
+		obj, err := p.parseExpr()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.expect(TokRParen); err != nil {
+			return nil, err
+		}
+		body, err := p.parseStmt()
+		if err != nil {
+			return nil, err
+		}
+		return &WithStmt{Object: obj, Body: body}, nil
 	case TokTry:
 		return p.parseTry()
 	case TokThrow:
@@ -365,6 +391,7 @@ func (p *parser) parseObjectPattern() (*ObjectPattern, error) {
 }
 
 func (p *parser) parseFuncDecl(isAsync bool) (*FuncDecl, error) {
+	startPos := p.cur.Pos
 	p.advance() // function
 	isGen := false
 	if p.cur.Kind == TokStar {
@@ -383,7 +410,7 @@ func (p *parser) parseFuncDecl(isAsync bool) (*FuncDecl, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FuncDecl{Name: nameTok.Lit, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body}, nil
+	return &FuncDecl{Name: nameTok.Lit, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body, Source: p.sliceSrc(startPos, p.prevEnd)}, nil
 }
 
 func (p *parser) parseClassDecl() (*ClassDecl, error) {
@@ -954,9 +981,14 @@ func (p *parser) parseAssign() (Expr, error) {
 	}
 	// Single-param arrow: `x => ...`
 	if p.cur.Kind == TokIdent && p.peek.Kind == TokArrow {
+		startPos := p.cur.Pos
 		param := p.advance().Lit
 		p.advance() // =>
-		return p.parseArrowBody([]string{param}, nil, nil, false)
+		fn, err := p.parseArrowBody([]string{param}, nil, nil, false)
+		if err == nil && fn != nil {
+			fn.Source = p.sliceSrc(startPos, p.prevEnd)
+		}
+		return fn, err
 	}
 	left, err := p.parseCond()
 	if err != nil {
@@ -1324,6 +1356,7 @@ func (p *parser) parsePrimary() (Expr, error) {
 }
 
 func (p *parser) parseFuncExpr(isAsync bool) (*FuncExpr, error) {
+	startPos := p.cur.Pos
 	p.advance() // function
 	isGen := false
 	if p.cur.Kind == TokStar {
@@ -1342,7 +1375,7 @@ func (p *parser) parseFuncExpr(isAsync bool) (*FuncExpr, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FuncExpr{Name: name, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body}, nil
+	return &FuncExpr{Name: name, Params: params, ParamPatterns: patterns, Defaults: defaults, RestParam: rest, Async: isAsync, Generator: isGen, Body: blk.Body, Source: p.sliceSrc(startPos, p.prevEnd)}, nil
 }
 
 func (p *parser) parseTemplateLit() (*TemplateLit, error) {
@@ -1370,13 +1403,18 @@ func (p *parser) parseTemplateLit() (*TemplateLit, error) {
 }
 
 func (p *parser) parseParenOrArrow() (Expr, error) {
+	startPos := p.cur.Pos
 	p.advance() // (
 	// Empty arrow `() => ...`
 	if p.cur.Kind == TokRParen {
 		p.advance()
 		if p.cur.Kind == TokArrow {
 			p.advance()
-			return p.parseArrowBody(nil, nil, nil, false)
+			fn, err := p.parseArrowBody(nil, nil, nil, false)
+			if err == nil && fn != nil {
+				fn.Source = p.sliceSrc(startPos, p.prevEnd)
+			}
+			return fn, err
 		}
 		return nil, fmt.Errorf("line %d: unexpected ()", p.cur.Line)
 	}
@@ -1393,10 +1431,16 @@ func (p *parser) parseParenOrArrow() (Expr, error) {
 		if _, err := p.expect(TokArrow); err != nil {
 			return nil, err
 		}
+		var fn *FuncExpr
 		if id, ok := pat.(*Ident); ok {
-			return p.parseArrowBody([]string{id.Name}, nil, nil, true)
+			fn, err = p.parseArrowBody([]string{id.Name}, nil, nil, true)
+		} else {
+			fn, err = p.parseArrowBody([]string{"__p0"}, []Expr{pat}, nil, true)
 		}
-		return p.parseArrowBody([]string{"__p0"}, []Expr{pat}, nil, true)
+		if err == nil && fn != nil {
+			fn.Source = p.sliceSrc(startPos, p.prevEnd)
+		}
+		return fn, err
 	}
 	// Parse comma-separated items; allow trailing `...rest` inside parens for arrow params.
 	var items []Expr
@@ -1438,7 +1482,11 @@ func (p *parser) parseParenOrArrow() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return p.parseArrowBody(params, patterns, defaults, rest)
+		fn, err := p.parseArrowBody(params, patterns, defaults, rest)
+		if err == nil && fn != nil {
+			fn.Source = p.sliceSrc(startPos, p.prevEnd)
+		}
+		return fn, err
 	}
 	if hasRest {
 		return nil, fmt.Errorf("line %d: unexpected spread in parenthesized expression", p.cur.Line)
