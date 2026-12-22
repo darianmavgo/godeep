@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-322 capabilities of 127 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+324 capabilities of 128 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -888,10 +888,17 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | lazy calc/viewport units, dynamic @media, font fallback lists | 2026-12-20 16:08 |  |  | UnitCalc lazy evaluation with real containing-block percentBase, dvh/svh/lvh/dvw/vmin/vmax/ch units, dynamic viewport-reactive @media rules in RuleSet/RefreshStyles, full comma-separated font-family fallback; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 
+## `pkg/web/fetch`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Accept-CH high-entropy Client Hints & iframe headers | 2026-12-21 20:50 |  |  | RFC 8942 per-origin Accept-CH/Critical-CH, Chrome/136 UA preset, iframe Sec-Fetch-Dest: iframe + Referrer-Policy, subresource Sec-Fetch/CORS headers; verified by go test -count=3 and live authcheck google |
+
 ## `pkg/web/js`
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Canvas 2D pixel buffer & W3C BOM standards | 2026-12-21 20:50 |  |  | Real Go RGBA pixel-backed Canvas 2D (fillRect/strokeRect/paths/fillText/getImageData/putImageData/toDataURL PNG+JPEG/measureText), W3C performance User Timing, Screen/VisualViewport, Navigator.prototype, MediaQueryList, detached img.src fetch; verified by go test -count=3 |
 | modern SPA DOM APIs (AbortController, Mutation/Intersection/ResizeObserver, blob fetch, dataset) | 2026-12-21 07:49 |  |  | Wired AbortController/AbortSignal into fetch() & XHR via Go context.WithCancel (fetchAbort), upgraded MutationObserver/MutationRecord, layout-backed IntersectionObserver & ResizeObserver with scroll/resize transitions, structuredClone, URL.createObjectURL + fetch(blob:...), classList.toggle WebIDL coercion, and DOMStringMap dataset; 3x js/content tests, nofakes, go vet, and applem1 build pass |
 
 ## `pkg/web/layout`

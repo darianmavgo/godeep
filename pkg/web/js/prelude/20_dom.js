@@ -718,7 +718,7 @@
       D("setAttr", this[ID], n, String(v));
       if (observers.length) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
       if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) g.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
-      if (this[LN] === "img" && n === "src" && this.isConnected) __host("resource", this[ID]);
+      if (this[LN] === "img" && n.toLowerCase() === "src" && String(v) !== "") __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
     removeAttribute(n) {
