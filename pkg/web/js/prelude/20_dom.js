@@ -700,25 +700,33 @@
   define(g, "Attr", Attr);
 
   const extra = new WeakMap(); // per-element JS state: classList, style, dataset, shadow, values
-  const ex = (el) => { let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
+  const ex = (el) => { checkNode(el); let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
 
   class Element extends Node {
     get tagName() { return this.nodeName; }
-    get localName() { return this[LN]; }
-    get namespaceURI() { return nsURI(D("info", this[ID])[2]); }
-    get prefix() { return null; }
+    get localName() { checkNode(this); return this[LN]; }
+    get namespaceURI() { return nsURI(D("info", checkNode(this))[2]); }
+    get prefix() { checkNode(this); return null; }
     get id() { return this.getAttribute("id") || ""; }
     set id(v) { this.setAttribute("id", v); }
     get className() { return this.getAttribute("class") || ""; }
     set className(v) { this.setAttribute("class", v); }
     get classList() { const e = ex(this); return e.classList || (e.classList = new DOMTokenList(this, "class")); }
     set classList(v) { this.setAttribute("class", v); }
+    get part() { const e = ex(this); return e.part || (e.part = new DOMTokenList(this, "part")); }
+    set part(v) { this.setAttribute("part", v); }
     get slot() { return this.getAttribute("slot") || ""; }
-    getAttribute(n) { return D("getAttr", this[ID], String(n)); }
-    getAttributeNS(ns, n) { return D("getAttr", this[ID], String(n)); }
-    hasAttribute(n) { return D("hasAttr", this[ID], String(n)); }
-    hasAttributeNS(ns, n) { return D("hasAttr", this[ID], String(n)); }
-    hasAttributes() { return D("attrs", this[ID]).length > 0; }
+    set slot(v) { this.setAttribute("slot", v); }
+    get currentCSSZoom() { checkNode(this); return 1; }
+    get elementTiming() { return this.getAttribute("elementtiming") || ""; }
+    set elementTiming(v) { this.setAttribute("elementtiming", v); }
+    get customElementRegistry() { checkNode(this); return g.customElements || null; }
+    get activeViewTransition() { checkNode(this); return null; }
+    getAttribute(n) { return D("getAttr", checkNode(this), String(n)); }
+    getAttributeNS(ns, n) { return D("getAttr", checkNode(this), String(n)); }
+    hasAttribute(n) { return D("hasAttr", checkNode(this), String(n)); }
+    hasAttributeNS(ns, n) { return D("hasAttr", checkNode(this), String(n)); }
+    hasAttributes() { return D("attrs", checkNode(this)).length > 0; }
     setAttribute(n, v) {
       n = String(n);
       if (!validAttrNames.has(n)) {
@@ -763,6 +771,7 @@
     }
     getAttributeNames() { const a = D("attrs", this[ID]); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
     get attributes() {
+      checkNode(this);
       const el = this;
       const snapshot = () => {
         const a = D("attrs", el[ID]);
@@ -820,22 +829,24 @@
       });
     }
     getAttributeNode(n) { return this.hasAttribute(n) ? new Attr(this, String(n).toLowerCase(), this.getAttribute(n)) : null; }
+    getAttributeNodeNS(_ns, n) { return this.getAttributeNode(n); }
     setAttributeNode(a) { this.setAttribute(a.name, a.value); return null; }
+    setAttributeNodeNS(a) { return this.setAttributeNode(a); }
     removeAttributeNode(a) {
       if (a && typeof a.name === "string") this.removeAttribute(a.name);
       return a || null;
     }
-    get innerHTML() { return D("innerHTML", this[ID]); }
+    get innerHTML() { return D("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       const removed = observers.length ? Array.from(this.childNodes) : null;
-      call("setInnerHTML", this[ID], v == null ? "" : String(v));
+      call("setInnerHTML", checkNode(this), v == null ? "" : String(v));
       if (removed) {
         const added = Array.from(this.childNodes);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
       if (this.isConnected) for (const c of Array.from(this.childNodes)) connected(c);
     }
-    get outerHTML() { return D("outerHTML", this[ID]); }
+    get outerHTML() { return D("outerHTML", checkNode(this)); }
     set outerHTML(v) {
       const p = this.parentNode;
       if (!p) return;
@@ -864,10 +875,10 @@
     closest(s) { return wrap(call("closest", this[ID], String(s))); }
     getBoundingClientRect() { const [x, y, w, h] = D("rect", this[ID]); return new DOMRect(x, y, w, h); }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
-    get clientWidth() { return Math.round(D("rect", this[ID])[2]); }
-    get clientHeight() { return Math.round(D("rect", this[ID])[3]); }
-    get clientTop() { return 0; }
-    get clientLeft() { return 0; }
+    get clientWidth() { return Math.round(D("rect", checkNode(this))[2]); }
+    get clientHeight() { return Math.round(D("rect", checkNode(this))[3]); }
+    get clientTop() { checkNode(this); return 0; }
+    get clientLeft() { checkNode(this); return 0; }
     get scrollWidth() { return this.clientWidth; }
     get scrollHeight() { return this.clientHeight; }
     get scrollTop() { return ex(this).scrollTop || 0; }
@@ -887,19 +898,83 @@
       return s;
     }
     get shadowRoot() { const s = ex(this).shadow; return s && s._mode === "open" ? s : null; }
-    get assignedSlot() { return null; }
+    get assignedSlot() { checkNode(this); return null; }
     animate() { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, reverse() {}, addEventListener() {}, onfinish: null }; }
     getAnimations() { return []; }
     requestFullscreen() { return Promise.reject(new DOMException("Fullscreen is not supported", "NotSupportedError")); }
     webkitRequestFullscreen() { return this.requestFullscreen(); }
     webkitRequestFullScreen() { return this.requestFullscreen(); }
     getHTML() { return this.innerHTML; }
+    setHTML(html) { this.innerHTML = String(html); }
     setHTMLUnsafe(html) { this.innerHTML = String(html); }
+    appendHTML(html) { this.insertAdjacentHTML("beforeend", String(html)); }
+    appendHTMLUnsafe(html) { this.insertAdjacentHTML("beforeend", String(html)); }
+    prependHTML(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
+    prependHTMLUnsafe(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
+    beforeHTML(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
+    beforeHTMLUnsafe(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
+    afterHTML(html) { this.insertAdjacentHTML("afterend", String(html)); }
+    afterHTMLUnsafe(html) { this.insertAdjacentHTML("afterend", String(html)); }
+    replaceWithHTML(html) { this.outerHTML = String(html); }
+    replaceWithHTMLUnsafe(html) { this.outerHTML = String(html); }
+    streamHTML() { return new g.WritableStream(); }
+    streamHTMLUnsafe() { return new g.WritableStream(); }
+    streamAppendHTML() { return new g.WritableStream(); }
+    streamAppendHTMLUnsafe() { return new g.WritableStream(); }
+    streamPrependHTML() { return new g.WritableStream(); }
+    streamPrependHTMLUnsafe() { return new g.WritableStream(); }
+    streamBeforeHTML() { return new g.WritableStream(); }
+    streamBeforeHTMLUnsafe() { return new g.WritableStream(); }
+    streamAfterHTML() { return new g.WritableStream(); }
+    streamAfterHTMLUnsafe() { return new g.WritableStream(); }
+    streamReplaceWithHTML() { return new g.WritableStream(); }
+    streamReplaceWithHTMLUnsafe() { return new g.WritableStream(); }
+    convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
+    convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
+    convertRectFromNode(r) { return r || new DOMRect(); }
+    computedStyleMap() { return new Map(); }
+    pseudo() { return null; }
+    getBoxQuads() { return []; }
+    startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }; }
+    ariaNotify() {}
     moveBefore(node, child) { return this.insertBefore(node, child || null); }
     requestPointerLock() {}
     setPointerCapture() {} releasePointerCapture() {} hasPointerCapture() { return false; }
-    checkVisibility() { const [, , w, h] = D("rect", this[ID]); return w > 0 || h > 0; }
+    checkVisibility() { const [, , w, h] = D("rect", checkNode(this)); return w > 0 || h > 0; }
   }
+  // W3C ARIA 1.2 ARIAMixin IDL attribute reflection on Element.prototype.
+  for (const [prop, attr] of [
+    ["role", "role"], ["ariaAtomic", "aria-atomic"], ["ariaAutoComplete", "aria-autocomplete"],
+    ["ariaBrailleLabel", "aria-braillelabel"], ["ariaBrailleRoleDescription", "aria-brailleroledescription"],
+    ["ariaBusy", "aria-busy"], ["ariaChecked", "aria-checked"], ["ariaColCount", "aria-colcount"],
+    ["ariaColIndex", "aria-colindex"], ["ariaColIndexText", "aria-colindextext"], ["ariaColSpan", "aria-colspan"],
+    ["ariaCurrent", "aria-current"], ["ariaDescription", "aria-description"], ["ariaDisabled", "aria-disabled"],
+    ["ariaExpanded", "aria-expanded"], ["ariaHasPopup", "aria-haspopup"], ["ariaHidden", "aria-hidden"],
+    ["ariaInvalid", "aria-invalid"], ["ariaKeyShortcuts", "aria-keyshortcuts"], ["ariaLabel", "aria-label"],
+    ["ariaLevel", "aria-level"], ["ariaLive", "aria-live"], ["ariaModal", "aria-modal"],
+    ["ariaMultiLine", "aria-multiline"], ["ariaMultiSelectable", "aria-multiselectable"],
+    ["ariaOrientation", "aria-orientation"], ["ariaPlaceholder", "aria-placeholder"],
+    ["ariaPosInSet", "aria-posinset"], ["ariaPressed", "aria-pressed"], ["ariaReadOnly", "aria-readonly"],
+    ["ariaRelevant", "aria-relevant"], ["ariaRequired", "aria-required"], ["ariaRoleDescription", "aria-roledescription"],
+    ["ariaRowCount", "aria-rowcount"], ["ariaRowIndex", "aria-rowindex"], ["ariaRowIndexText", "aria-rowindextext"],
+    ["ariaRowSpan", "aria-rowspan"], ["ariaSelected", "aria-selected"], ["ariaSetSize", "aria-setsize"],
+    ["ariaSort", "aria-sort"], ["ariaValueMax", "aria-valuemax"], ["ariaValueMin", "aria-valuemin"],
+    ["ariaValueNow", "aria-valuenow"], ["ariaValueText", "aria-valuetext"],
+  ]) {
+    Object.defineProperty(Element.prototype, prop, {
+      configurable: true, enumerable: true,
+      get() { return this.getAttribute(attr); },
+      set(v) { if (v === null) this.removeAttribute(attr); else this.setAttribute(attr, String(v)); },
+    });
+  }
+  for (const prop of ["ariaActionsElements", "ariaActiveDescendantElement", "ariaControlsElements", "ariaDescribedByElements", "ariaDetailsElements", "ariaErrorMessageElements", "ariaFlowToElements", "ariaLabelledByElements"]) {
+    Object.defineProperty(Element.prototype, prop, {
+      configurable: true, enumerable: true,
+      get() { checkNode(this); return null; },
+      set() { checkNode(this); },
+    });
+  }
+  _int.__defineHandlers(Element.prototype, ["onbeforecopy", "onbeforecut", "onbeforepaste", "onfullscreenchange", "onfullscreenerror", "onsearch", "onwebkitfullscreenchange", "onwebkitfullscreenerror"]);
   mix(Element, parentNode);
   mix(Element, childNode);
   define(g, "Element", Element);
@@ -939,11 +1014,11 @@
     get innerText() { return this.textContent; }
     set innerText(v) { this.textContent = v; }
     get outerText() { return this.textContent; }
-    get offsetWidth() { return Math.round(D("rect", this[ID])[2]); }
-    get offsetHeight() { return Math.round(D("rect", this[ID])[3]); }
-    get offsetTop() { return Math.round(D("rect", this[ID])[1] + g.scrollY); }
-    get offsetLeft() { return Math.round(D("rect", this[ID])[0] + g.scrollX); }
-    get offsetParent() { return this.isConnected ? g.document.body : null; }
+    get offsetWidth() { return Math.round(D("rect", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(D("rect", checkNode(this))[3]); }
+    get offsetTop() { return Math.round(D("rect", checkNode(this))[1] + g.scrollY); }
+    get offsetLeft() { return Math.round(D("rect", checkNode(this))[0] + g.scrollX); }
+    get offsetParent() { checkNode(this); if (this[LN] === "body" || this[LN] === "html") return null; return this.isConnected ? g.document.body : null; }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { this.setAttribute("tabindex", v); }
     get isContentEditable() { return this.getAttribute("contenteditable") === "true" || this.getAttribute("contenteditable") === ""; }
@@ -991,8 +1066,16 @@
     }
   };
   define(_int, "__reflect", reflect);
-  const common = [["title"], ["lang"], ["dir"], ["translate"], ["nonce"]];
+  const common = [["title"], ["lang"], ["dir"], ["nonce"], ["autocapitalize"], ["autocorrect", "bool"], ["enterKeyHint", "", "enterkeyhint"], ["inputMode", "", "inputmode"], ["virtualKeyboardPolicy", "", "virtualkeyboardpolicy"], ["writingSuggestions", "", "writingsuggestions"]];
   reflect(HTMLElement, common);
+  Object.defineProperties(HTMLElement.prototype, {
+    translate: { configurable: true, enumerable: true, get() { const v = this.getAttribute("translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { this.setAttribute("translate", v ? "yes" : "no"); } },
+    popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) this.removeAttribute("popover"); else this.setAttribute("popover", String(v)); } },
+    focusGroup: { configurable: true, enumerable: true, get() { checkNode(this); return {}; }, set() { checkNode(this); } },
+    focusGroupStart: { configurable: true, enumerable: true, get() { checkNode(this); return false; }, set() { checkNode(this); } },
+    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return new Map(); } },
+    editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
+  });
 
   const classes = {};
   const html = (name, tags, spec, body) => {
@@ -1036,10 +1119,17 @@
   html("HTMLTableCellElement", ["td", "th"], [["colSpan", "int", "colspan"], ["rowSpan", "int", "rowspan"]]);
   html("HTMLTableCaptionElement", ["caption"]);
   html("HTMLTableColElement", ["col", "colgroup"]);
-  html("HTMLHtmlElement", ["html"]);
+  html("HTMLHtmlElement", ["html"], [["version"]]);
   html("HTMLHeadElement", ["head"]);
-  html("HTMLBodyElement", ["body"]);
-  _int.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline"]);
+  html("HTMLBodyElement", ["body"], [["aLink", "", "alink"], ["background"], ["bgColor", "", "bgcolor"], ["link"], ["text"], ["vLink", "", "vlink"]]);
+  _int.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled"]);
+  for (const h of ["onerror", "onunhandledrejection"]) {
+    Object.defineProperty(g.HTMLBodyElement.prototype, h, {
+      configurable: true, enumerable: true,
+      get() { checkNode(this); return g[h] || null; },
+      set(v) { checkNode(this); g[h] = v; },
+    });
+  }
   html("HTMLTitleElement", ["title"]);
   Object.defineProperty(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
@@ -1084,12 +1174,14 @@
 
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
-  const Iframe = html("HTMLIFrameElement", ["iframe"], [["src", "url"], ["srcdoc"], ["name"], ["allow"], ["width"], ["height"], ["loading"], ["referrerPolicy", "", "referrerpolicy"], ["allowFullscreen", "bool", "allowfullscreen"]]);
+  const Iframe = html("HTMLIFrameElement", ["iframe"], [["src", "url"], ["srcdoc"], ["name"], ["allow"], ["width"], ["height"], ["loading"], ["referrerPolicy", "", "referrerpolicy"], ["allowFullscreen", "bool", "allowfullscreen"], ["allowPaymentRequest", "bool", "allowpaymentrequest"], ["align"], ["frameBorder", "", "frameborder"], ["longDesc", "url", "longdesc"], ["marginHeight", "", "marginheight"], ["marginWidth", "", "marginwidth"], ["scrolling"], ["credentialless", "bool"], ["csp"], ["privateToken", "", "privatetoken"]]);
   Object.defineProperty(Iframe.prototype, "sandbox", {
-    get() { return new DOMTokenList(this, "sandbox"); },
+    get() { checkNode(this); return new DOMTokenList(this, "sandbox"); },
     set(v) { this.setAttribute("sandbox", String(v)); },
     configurable: true,
   });
+  Object.defineProperty(Iframe.prototype, "featurePolicy", { get() { checkNode(this); return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }, configurable: true });
+  Iframe.prototype.getSVGDocument = function () { checkNode(this); return null; };
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
   const iframeETs = new WeakMap();
@@ -1291,8 +1383,8 @@
     }
     return w;
   }
-  Object.defineProperty(Iframe.prototype, "contentDocument", { get() { return ensureIframeDoc(this); }, configurable: true });
-  Object.defineProperty(Iframe.prototype, "contentWindow", { get() { return ensureIframeWin(this); }, configurable: true });
+  Object.defineProperty(Iframe.prototype, "contentDocument", { get() { checkNode(this); return ensureIframeDoc(this); }, configurable: true });
+  Object.defineProperty(Iframe.prototype, "contentWindow", { get() { checkNode(this); return ensureIframeWin(this); }, configurable: true });
   html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]);
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
@@ -1336,11 +1428,11 @@
       set(v) { ex(this).value = v == null ? "" : String(v); _int.__changed && _int.__changed(); }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; }, set(v) { if (this.localName === "textarea") this.textContent = v; else this.setAttribute("value", v); }, configurable: true },
   });
-  const control = { get form() { return this.closest("form"); }, get labels() { return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
+  const control = { get form() { checkNode(this); return this.closest("form"); }, get labels() { checkNode(this); return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
     checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
-    get validity() { return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
-    get validationMessage() { return ""; }, get willValidate() { return true; } };
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+    get validity() { checkNode(this); return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
+    get validationMessage() { checkNode(this); return ""; }, get willValidate() { checkNode(this); return true; } };
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["list"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   valueProp(Input);
   mix(Input, control);
   Object.defineProperties(Input.prototype, {
@@ -1350,11 +1442,14 @@
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { ex(this).indeterminate = !!v; } },
     selectionStart: { get() { return this.value.length; }, set() {} },
     selectionEnd: { get() { return this.value.length; }, set() {} },
-    selectionDirection: { get() { return "none"; }, set() {} },
-    files: { get() { return []; } },
+    selectionDirection: { get() { checkNode(this); return "none"; }, set() {} },
+    files: { get() { checkNode(this); return []; } },
+    webkitEntries: { get() { checkNode(this); return []; } },
+    popoverTargetElement: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
+    valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
   });
-  Object.assign(Input.prototype, { select() {}, setSelectionRange() {}, setRangeText() {}, showPicker() {}, stepUp() {}, stepDown() {} });
+  Object.assign(Input.prototype, { select() {}, setSelectionRange() {}, setRangeText() {}, showPicker() {}, stepUp() {}, stepDown() {}, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
@@ -1529,6 +1624,12 @@
   html("HTMLTrackElement", ["track"], [["src", "url"], ["kind"], ["label"], ["srclang"], ["default", "bool"]]);
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
+  Object.assign(Canvas.prototype, {
+    captureElementImage() { return null; }, clearElementGeometry() {}, getElementImageDefaultSize() { return { width: 0, height: 0 }; },
+    getElementTransform() { return new g.DOMMatrix(); }, requestPaint() {}, updateElementGeometry() {},
+  });
+  Object.defineProperty(Canvas.prototype, "content", { configurable: true, enumerable: true, get() { checkNode(this); return null; } });
+  _int.__defineHandlers(Canvas.prototype, ["onelementgeometryupdate", "onpaint"]);
   Object.defineProperties(Canvas.prototype, {
     width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) || v < 0 ? 300 : v; }, set(v) { this.setAttribute("width", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { this.setAttribute("height", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
@@ -1656,8 +1757,10 @@
   }
 
   // ---- TreeWalker / NodeIterator / Range (enough for common uses) -------
-  const NodeFilter = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4,
-    SHOW_CDATA_SECTION: 8, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
+  function NodeFilter() { throw new TypeError("Illegal constructor"); }
+  Object.assign(NodeFilter, { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4,
+    SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024, SHOW_NOTATION: 2048 });
+  Object.assign(NodeFilter.prototype, NodeFilter);
   define(g, "NodeFilter", NodeFilter);
   class TreeWalker {
     constructor(root, what = 0xffffffff, filter = null) { this.root = root; this.whatToShow = what; this.filter = filter; this.currentNode = root; }
@@ -1948,11 +2051,55 @@
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }; }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
+    hasUnpartitionedCookieAccess() { return Promise.resolve(true); }
+    hasPrivateToken() { return Promise.resolve(false); }
+    hasRedemptionRecord() { return Promise.resolve(false); }
+    captureEvents() {}
+    releaseEvents() {}
+    clear() {}
+    createAttributeNS(_ns, name) { return new Attr(null, String(name), ""); }
+    createExpression(expr) { return { evaluate() { return { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }; } }; }
+    createNSResolver(n) { return n; }
+    evaluate() { return { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }; }
+    exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
+    getAnimations() { return []; }
+    getBoxQuads() { return []; }
+    convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
+    convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
+    convertRectFromNode(r) { return r || new DOMRect(); }
+    moveBefore(node, child) { return this.insertBefore(node, child || null); }
+    queryCommandIndeterm() { return false; }
+    webkitCancelFullScreen() {}
+    webkitExitFullscreen() {}
+    ariaNotify() {}
+    get activeViewTransition() { return null; }
+    get pictureInPictureEnabled() { return false; }
+    get prerendering() { return false; }
+    get rootElement() { return null; }
+    get wasDiscarded() { return false; }
+    get alinkColor() { return ""; } set alinkColor(_) {}
+    get bgColor() { return ""; } set bgColor(_) {}
+    get fgColor() { return ""; } set fgColor(_) {}
+    get linkColor() { return ""; } set linkColor(_) {}
+    get vlinkColor() { return ""; } set vlinkColor(_) {}
+    get applets() { return this.getElementsByTagName("applet"); }
+    get customElementRegistry() { return g.customElements || null; }
+    get featurePolicy() { return { allowedFeatures() { return []; }, features() { return []; }, allowsFeature() { return false; }, getAllowlistForFeature() { return []; } }; }
+    get fragmentDirective() { return {}; }
+    get fullscreen() { return false; }
+    get webkitCurrentFullScreenElement() { return null; }
+    get webkitFullscreenElement() { return null; }
+    get webkitFullscreenEnabled() { return false; }
+    get webkitIsFullScreen() { return false; }
+    get webkitVisibilityState() { return this.visibilityState; }
+    get xmlEncoding() { return null; }
+    get xmlStandalone() { return false; }
+    get xmlVersion() { return null; }
     get adoptedStyleSheets() { return []; }
     set adoptedStyleSheets(v) {}
   }
   mix(Document, parentNode);
-  _int.__defineHandlers(Document.prototype, _int.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onpointerlockchange", "onselectionchange"]));
+  _int.__defineHandlers(Document.prototype, _int.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onfullscreenerror", "onpointerlockchange", "onpointerlockerror", "onselectionchange", "onbeforexrselect", "oncommand", "oncontentvisibilityautostatechange", "onfreeze", "onprerenderingchange", "onresume"]));
   class HTMLDocument extends Document {
     constructor() { throw new TypeError("Illegal constructor"); }
   }

@@ -216,6 +216,16 @@
       if (ev._dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
       return dispatch(self, ev);
     }
+    when(type, opts) {
+      const target = this ?? g;
+      return {
+        subscribe(obs) {
+          const next = typeof obs === "function" ? obs : (obs && obs.next ? obs.next.bind(obs) : null);
+          if (!next) return;
+          target.addEventListener(String(type), next, opts);
+        },
+      };
+    }
   }
   define(g, "EventTarget", EventTarget);
 
@@ -263,12 +273,17 @@
   // calls whatever the property holds.
   const H = Symbol("handlers");
   define(_int, "__defineHandlers", (proto, names) => {
+    const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = name.slice(2);
       Object.defineProperty(proto, name, {
         configurable: true, enumerable: true,
-        get() { return (this[H] && this[H][type]) || null; },
+        get() {
+          if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
+          return (this[H] && this[H][type]) || null;
+        },
         set(fn) {
+          if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (!this[H]) Object.defineProperty(this, H, { value: {} });
           const had = type in this[H];
           this[H][type] = typeof fn === "function" ? fn : null;
@@ -287,7 +302,7 @@
       });
     }
   });
-  define(_int, "__handlerNames", ("abort auxclick beforeinput beforematch beforetoggle blur cancel canplay canplaythrough change click close contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel")
+  define(_int, "__handlerNames", ("abort auxclick beforecopy beforecut beforeinput beforematch beforepaste beforetoggle beforexrselect blur cancel canplay canplaythrough change click close command contentvisibilityautostatechange contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata fullscreenchange fullscreenerror input installresult invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup progress ratechange reset resize scroll scrollend scrollsnapchange scrollsnapchanging search securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationcancel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel webkitanimationend webkitanimationiteration webkitanimationstart webkitfullscreenchange webkitfullscreenerror webkittransitionend")
     .split(" ").map((n) => "on" + n));
 
   // AbortController / AbortSignal

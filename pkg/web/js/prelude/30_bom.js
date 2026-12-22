@@ -2162,7 +2162,7 @@
   });
   class CanvasRenderingContext2D {
     constructor(canvas) {
-      this.canvas = canvas;
+      this._canvas = canvas;
       Object.defineProperty(this, "_s", { value: ctxInit(), writable: true });
       this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       this._ops = [];
@@ -2442,22 +2442,27 @@
   }
   // Drawing state Chrome exposes as prototype accessors; the values are kept
   // but (apart from the colours and lineWidth) do not change the rendering yet.
+  Object.defineProperty(CanvasRenderingContext2D.prototype, "canvas", {
+    get() { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); return this._canvas; },
+    enumerable: true, configurable: true,
+  });
   const ctxDefaults = {
     lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0,
     shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0,
     globalCompositeOperation: "source-over", imageSmoothingEnabled: true, imageSmoothingQuality: "low",
-    filter: "none", direction: "inherit", fontKerning: "auto", fontStretch: "normal",
+    filter: "none", direction: "inherit", lang: "inherit", fontKerning: "auto", fontStretch: "normal",
     fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
   };
   for (const [name, def] of Object.entries(ctxDefaults)) {
     const slot = "_" + name;
     Object.defineProperty(CanvasRenderingContext2D.prototype, name, {
-      get() { return slot in this ? this[slot] : def; },
-      set(v) { Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
+      get() { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); return slot in this ? this[slot] : def; },
+      set(v) { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
       enumerable: true, configurable: true,
     });
   }
   Object.defineProperty(CanvasRenderingContext2D.prototype, Symbol.toStringTag, { value: "CanvasRenderingContext2D", configurable: true });
+  CanvasRenderingContext2D.prototype.drawElementImage = function () {};
   function matMul(m, n) {
     return [
       m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
@@ -2684,7 +2689,7 @@
     LOW_FLOAT: 0x8DF0, MEDIUM_FLOAT: 0x8DF1, HIGH_FLOAT: 0x8DF2,
     LOW_INT: 0x8DF3, MEDIUM_INT: 0x8DF4, HIGH_INT: 0x8DF5,
     FRAMEBUFFER: 0x8D40, RENDERBUFFER: 0x8D41,
-    RGBA4: 0x8056, RGB5_A1: 0x8057, RGB565: 0x8D62, DEPTH_COMPONENT16: 0x81A5,
+    RGBA4: 0x8056, RGB5_A1: 0x8057, RGB565: 0x8D62, RGB8: 0x8051, RGBA8: 0x8058, DEPTH_COMPONENT16: 0x81A5,
     STENCIL_INDEX8: 0x8D48, DEPTH_STENCIL: 0x84F9,
     RENDERBUFFER_WIDTH: 0x8D42, RENDERBUFFER_HEIGHT: 0x8D43, RENDERBUFFER_INTERNAL_FORMAT: 0x8D44,
     RENDERBUFFER_RED_SIZE: 0x8D50, RENDERBUFFER_GREEN_SIZE: 0x8D51, RENDERBUFFER_BLUE_SIZE: 0x8D52,
@@ -2716,8 +2721,9 @@
 
   class WebGLRenderingContext {
     constructor(canvas, attrs, version = 1) {
-      this.canvas = canvas;
-      this.drawingBufferColorSpace = "srgb";
+      this._canvas = canvas;
+      this._drawingBufferColorSpace = "srgb";
+      this._unpackColorSpace = "srgb";
       this._version = version;
       this._lost = false;
       this._error = 0;
@@ -2877,6 +2883,16 @@
     isTexture(o) { return o instanceof WebGLTexture; }
     isEnabled() { return false; }
     makeXRCompatible() { return Promise.resolve(); }
+    drawingBufferStorage() {}
+    texElementSubImage2D() {}
+    get canvas() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._canvas; }
+    get drawingBufferWidth() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return (this._canvas && this._canvas.width) || 300; }
+    get drawingBufferHeight() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return (this._canvas && this._canvas.height) || 150; }
+    get drawingBufferColorSpace() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._drawingBufferColorSpace; }
+    set drawingBufferColorSpace(v) { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); this._drawingBufferColorSpace = String(v); }
+    get unpackColorSpace() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._unpackColorSpace; }
+    set unpackColorSpace(v) { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); this._unpackColorSpace = String(v); }
+    get drawingBufferFormat() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return 0x8058; }
   }
   for (const [k, v] of Object.entries(GL_CONSTS)) {
     Object.defineProperty(WebGLRenderingContext, k, { value: v, enumerable: true });
@@ -3226,8 +3242,12 @@
   define(g, "RTCDataChannel", RTCDataChannel);
   define(g, "RTCPeerConnection", RTCPeerConnection);
   define(g, "webkitRTCPeerConnection", RTCPeerConnection);
-  define(g, "RTCRtpSender", { getCapabilities: () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] }) });
-  define(g, "RTCRtpReceiver", { getCapabilities: () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] }) });
+  function RTCRtpSender() { throw new TypeError("Illegal constructor"); }
+  RTCRtpSender.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
+  function RTCRtpReceiver() { throw new TypeError("Illegal constructor"); }
+  RTCRtpReceiver.getCapabilities = () => ({ codecs: [{ mimeType: "video/VP8" }, { mimeType: "audio/opus" }], headerExtensions: [] });
+  define(g, "RTCRtpSender", RTCRtpSender);
+  define(g, "RTCRtpReceiver", RTCRtpReceiver);
 
   class AudioBuffer {
     constructor(opts = {}) {
@@ -3412,19 +3432,25 @@
   class BaseAudioContext extends EventTarget {
     constructor(sampleRate = 48000, channels = 2) {
       super();
-      this.state = "running";
-      this.sampleRate = Number(sampleRate) || 48000;
+      this._state = "running";
+      this._sampleRate = Number(sampleRate) || 48000;
       this._startMs = performance.now();
-      this.destination = new AudioDestinationNode(this, channels);
-      this.listener = {
+      this._destination = new AudioDestinationNode(this, channels);
+      this._listener = {
         positionX: new AudioParam(0), positionY: new AudioParam(0), positionZ: new AudioParam(0),
         forwardX: new AudioParam(0), forwardY: new AudioParam(0), forwardZ: new AudioParam(-1),
         upX: new AudioParam(0), upY: new AudioParam(1), upZ: new AudioParam(0),
         setPosition() {}, setOrientation() {},
       };
-      this.onstatechange = null;
+      this._audioWorklet = { addModule() { return Promise.resolve(); } };
     }
-    get currentTime() { return Math.max(0, (performance.now() - this._startMs) / 1000); }
+    get state() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._state; }
+    get sampleRate() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._sampleRate; }
+    get destination() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._destination; }
+    get listener() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._listener; }
+    get audioWorklet() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._audioWorklet; }
+    get renderQuantumSize() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return 128; }
+    get currentTime() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return Math.max(0, (performance.now() - this._startMs) / 1000); }
     createBuffer(channels, length, sampleRate) {
       return new AudioBuffer({ numberOfChannels: channels, length, sampleRate: sampleRate || this.sampleRate });
     }
@@ -3471,22 +3497,30 @@
     }
   }
   define(g, "BaseAudioContext", BaseAudioContext);
+  _int.__defineHandlers(BaseAudioContext.prototype, ["onstatechange", "onerror"]);
 
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
       super(Number(opts.sampleRate) || 48000, 2);
-      this.baseLatency = 0.005;
-      this.outputLatency = 0.01;
+      this._baseLatency = 0.005;
+      this._outputLatency = 0.01;
+      this._sinkId = "";
+      this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
     }
+    get baseLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._baseLatency; }
+    get outputLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._outputLatency; }
+    get sinkId() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._sinkId; }
+    get playbackStats() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._playbackStats; }
     createMediaElementSource(el) { const n = new AudioNode(this, "mediaElement", 0, 1); n.mediaElement = el; return n; }
     createMediaStreamSource(stream) { const n = new AudioNode(this, "mediaStream", 0, 1); n.mediaStream = stream; return n; }
     createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
-    setSinkId() { return Promise.resolve(); }
-    resume() { this.state = "running"; return Promise.resolve(); }
-    suspend() { this.state = "suspended"; return Promise.resolve(); }
-    close() { this.state = "closed"; return Promise.resolve(); }
+    setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
+    resume() { this._state = "running"; return Promise.resolve(); }
+    suspend() { this._state = "suspended"; return Promise.resolve(); }
+    close() { this._state = "closed"; return Promise.resolve(); }
   }
+  _int.__defineHandlers(AudioContext.prototype, ["onsinkchange"]);
   define(g, "AudioContext", AudioContext);
   define(g, "webkitAudioContext", AudioContext);
 
@@ -3505,12 +3539,12 @@
         sr = Number(sampleRate) || 44100;
       }
       super(sr, ch);
-      this.state = "suspended";
-      this.length = Math.max(0, Math.floor(len));
+      this._state = "suspended";
+      this._length = Math.max(0, Math.floor(len));
       this._channels = Math.max(1, Math.floor(ch));
-      this.oncomplete = null;
     }
-    get currentTime() { return this._renderedTime || 0; }
+    get length() { if (!(this instanceof OfflineAudioContext)) throw new TypeError("Illegal invocation"); return this._length; }
+    get currentTime() { if (!(this instanceof OfflineAudioContext)) throw new TypeError("Illegal invocation"); return this._renderedTime || 0; }
     _renderNode(node, len, sr) {
       const out = new Float32Array(len);
       if (!node) return out;
@@ -3590,14 +3624,11 @@
         buf.getChannelData(ch).set(rendered);
       }
       this._renderedTime = this.length / this.sampleRate;
-      this.state = "closed";
+      this._state = "closed";
       return new Promise((resolve) => {
         queueMicrotask(() => {
           const ev = new Event("complete");
           ev.renderedBuffer = buf;
-          if (typeof this.oncomplete === "function") {
-            try { this.oncomplete(ev); } catch (_) {}
-          }
           this.dispatchEvent(ev);
           resolve(buf);
         });
@@ -3605,7 +3636,9 @@
     }
     suspend() { return Promise.resolve(); }
     resume() { return Promise.resolve(); }
+    close() { this._state = "closed"; return Promise.resolve(); }
   }
+  _int.__defineHandlers(OfflineAudioContext.prototype, ["oncomplete"]);
   define(g, "OfflineAudioContext", OfflineAudioContext);
   define(g, "webkitOfflineAudioContext", OfflineAudioContext);
 
@@ -4000,4 +4033,330 @@
     instantiateStreaming: (respPromise, imports) =>
       Promise.resolve(respPromise).then((r) => r.arrayBuffer()).then((buf) => g.WebAssembly.instantiate(buf, imports)),
   });
+
+  // ---- Additional W3C / WHATWG Window & Navigator standard surface ---------
+  class BarProp { constructor() { this.visible = true; } }
+  define(g, "BarProp", BarProp);
+  for (const k of ["locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar"]) {
+    if (!(k in g)) define(g, k, new BarProp());
+  }
+  if (!("clientInformation" in g)) define(g, "clientInformation", g.navigator);
+  if (!("frameElement" in g)) define(g, "frameElement", null);
+  if (!("length" in g)) define(g, "length", 0);
+  if (!("name" in g)) define(g, "name", "");
+  if (!("status" in g)) define(g, "status", "");
+  if (!("offscreenBuffering" in g)) define(g, "offscreenBuffering", true);
+  if (!("originAgentCluster" in g)) define(g, "originAgentCluster", true);
+  if (!("credentialless" in g)) define(g, "credentialless", false);
+  if (!("TEMPORARY" in g)) define(g, "TEMPORARY", 0);
+  if (!("PERSISTENT" in g)) define(g, "PERSISTENT", 1);
+  if (!("external" in g)) define(g, "external", { AddSearchProvider() {}, IsSearchProviderInstalled() { return 0; } });
+  if (!("styleMedia" in g)) define(g, "styleMedia", { type: "screen", matchMedium(q) { return g.matchMedia ? g.matchMedia(q).matches : false; } });
+  if (!("scheduler" in g)) define(g, "scheduler", {
+    postTask(cb) { return new Promise((res, rej) => setTimeout(() => { try { res(cb()); } catch (e) { rej(e); } }, 0)); },
+    yield() { return new Promise((res) => setTimeout(res, 0)); },
+  });
+  if (!("speechSynthesis" in g)) define(g, "speechSynthesis", Object.assign(new EventTarget(), {
+    speaking: false, pending: false, paused: false, onvoiceschanged: null,
+    getVoices() { return []; }, speak() {}, cancel() {}, pause() {}, resume() {},
+  }));
+  if (!("cookieStore" in g)) define(g, "cookieStore", Object.assign(new EventTarget(), {
+    onchange: null,
+    get() { return Promise.resolve(null); },
+    getAll() { return Promise.resolve([]); },
+    set() { return Promise.resolve(); },
+    delete() { return Promise.resolve(); },
+  }));
+  if (!("navigation" in g)) define(g, "navigation", Object.assign(new EventTarget(), {
+    canGoBack: false, canGoForward: false, transition: null,
+    get currentEntry() { return { url: g.location ? g.location.href : "", index: 0, key: "0", id: "0", sameDocument: true, getState() {} }; },
+    entries() { return [this.currentEntry]; },
+  }));
+  if (!("GPUBufferUsage" in g)) define(g, "GPUBufferUsage", { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 });
+  if (!("GPUColorWrite" in g)) define(g, "GPUColorWrite", { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 });
+  if (!("GPUMapMode" in g)) define(g, "GPUMapMode", { READ: 1, WRITE: 2 });
+  if (!("GPUShaderStage" in g)) define(g, "GPUShaderStage", { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 });
+  if (!("GPUTextureUsage" in g)) define(g, "GPUTextureUsage", { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, STORAGE_BINDING: 8, RENDER_ATTACHMENT: 16 });
+  if (!("crashReport" in g)) define(g, "crashReport", { initialize() { return Promise.resolve(); }, set() {}, delete() {} });
+  if (!("documentPictureInPicture" in g)) define(g, "documentPictureInPicture", Object.assign(new EventTarget(), { window: null, requestWindow() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } }));
+  if (!("launchQueue" in g)) define(g, "launchQueue", { setConsumer() {} });
+  if (!("viewport" in g)) define(g, "viewport", { segments: null });
+  if (!("Temporal" in g)) define(g, "Temporal", { Now: { instant() { return { epochMilliseconds: Date.now() }; }, timeZoneId() { return "UTC"; } } });
+  _int.__defineHandlers(g, [
+    "onafterprint", "onappinstalled", "onbeforeinstallprompt", "onbeforeprint", "onbeforexrselect",
+    "oncommand", "oncontentvisibilityautostatechange", "ondevicemotion", "ondeviceorientation",
+    "ondeviceorientationabsolute", "ongamepadconnected", "ongamepaddisconnected", "oninstallresult", "onpagereveal", "onpageswap",
+  ]);
+  if (g.navigator) {
+    // Define on g.navigator (never Object.prototype); 90_browser.js promotes
+    // own navigator properties onto Navigator.prototype.
+    const navProto = g.navigator;
+    const navMethods = {
+      canShare() { return false; },
+      clearAppBadge() { return Promise.resolve(); },
+      setAppBadge() { return Promise.resolve(); },
+      share() { return Promise.reject(new DOMException("Web Share not supported", "NotAllowedError")); },
+      getBattery() { return Promise.resolve(Object.assign(new EventTarget(), { charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1, onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null })); },
+      getGamepads() { return []; },
+      getInstalledRelatedApps() { return Promise.resolve([]); },
+      install() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); },
+      getUserMedia(c, ok, err) { if (g.navigator.mediaDevices) g.navigator.mediaDevices.getUserMedia(c).then(ok, err); },
+      webkitGetUserMedia(c, ok, err) { if (g.navigator.mediaDevices) g.navigator.mediaDevices.getUserMedia(c).then(ok, err); },
+      registerProtocolHandler() {},
+      unregisterProtocolHandler() {},
+      requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
+      requestMediaKeySystemAccess() { return Promise.reject(new DOMException("EME not supported", "NotSupportedError")); },
+    };
+    for (const [k, fn] of Object.entries(navMethods)) {
+      if (!(k in navProto)) Object.defineProperty(navProto, k, { value: fn, writable: true, enumerable: true, configurable: true });
+    }
+    const navObjs = {
+      cpuPerformance: 0,
+      globalPrivacyControl: false,
+      userActivation: { hasBeenActive: true, isActive: true },
+      wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
+      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
+      mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
+      scheduling: { isInputPending() { return false; } },
+      bluetooth: { getAvailability() { return Promise.resolve(false); }, requestDevice() { return Promise.reject(new DOMException("Not supported", "NotFoundError")); } },
+      usb: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
+      hid: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
+      serial: Object.assign(new EventTarget(), { getPorts() { return Promise.resolve([]); } }),
+      gpu: { requestAdapter() { return Promise.resolve(null); }, getPreferredCanvasFormat() { return "bgra8unorm"; } },
+      xr: Object.assign(new EventTarget(), { isSessionSupported() { return Promise.resolve(false); } }),
+      keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} },
+      virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
+      devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
+      ink: { requestPresenter() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } },
+      login: { setStatus() { return Promise.resolve(); } },
+      managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
+      presentation: { defaultRequest: null, receiver: null },
+      storageBuckets: { open() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); }, keys() { return Promise.resolve([]); }, delete() { return Promise.resolve(); } },
+      windowControlsOverlay: Object.assign(new EventTarget(), { visible: false, getTitlebarAreaRect() { return new DOMRect(); }, ongeometrychange: null }),
+      webkitPersistentStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
+      webkitTemporaryStorage: { queryUsageAndQuota(cb) { if (cb) cb(0, 0); }, requestQuota(_n, cb) { if (cb) cb(0); } },
+    };
+    for (const [k, val] of Object.entries(navObjs)) {
+      if (!(k in navProto)) Object.defineProperty(navProto, k, { get() { return val; }, enumerable: true, configurable: true });
+    }
+    if (g.navigator.mediaDevices && !("ondevicechange" in g.navigator.mediaDevices)) {
+      g.navigator.mediaDevices.ondevicechange = null;
+      g.navigator.mediaDevices.setCaptureHandleConfig = () => {};
+    }
+    if (g.navigator.storage && !("getDirectory" in g.navigator.storage)) {
+      g.navigator.storage.getDirectory = () => Promise.reject(new DOMException("Not supported", "NotSupportedError"));
+    }
+  }
+
+  // ---- Intl, WebCrypto subtle, and standard Window WebIDL interfaces -------
+  if (g.Intl) {
+    if (!g.Intl.DurationFormat) {
+      g.Intl.DurationFormat = class DurationFormat {
+        constructor(locales, opts) { this._locale = String(locales || "en-US"); this._opts = Object.assign({ style: "short" }, opts); }
+        format(d) { return d ? Object.entries(d).filter(([, v]) => v).map(([k, v]) => v + " " + k).join(", ") : ""; }
+        formatToParts(d) { return [{ type: "literal", value: this.format(d) }]; }
+        resolvedOptions() { return { locale: this._locale, style: this._opts.style }; }
+        static supportedLocalesOf(l) { return Array.isArray(l) ? l.slice() : [String(l)]; }
+      };
+    }
+    if (!g.Intl.v8BreakIterator) {
+      g.Intl.v8BreakIterator = function v8BreakIterator(locales, opts) {
+        let text = "", pos = 0;
+        return {
+          adoptText(t) { text = String(t || ""); pos = 0; },
+          first() { pos = 0; return 0; },
+          next() { if (pos >= text.length) return -1; pos = text.length; return pos; },
+          current() { return pos; },
+          breakType() { return "none"; },
+          resolvedOptions() { return { locale: String(locales || "en-US"), type: (opts && opts.type) || "word" }; },
+        };
+      };
+    }
+  }
+  if (g.crypto && g.crypto.subtle) {
+    const notSup = () => Promise.reject(new DOMException("Operation is not supported", "NotSupportedError"));
+    for (const m of ["wrapKey", "unwrapKey", "getPublicKey", "encapsulateBits", "encapsulateKey", "decapsulateBits", "decapsulateKey"]) {
+      if (!(m in g.crypto.subtle)) g.crypto.subtle[m] = notSup;
+    }
+  }
+
+  // Standard window functions & aliases
+  define(g, "webkitRequestAnimationFrame", g.requestAnimationFrame);
+  define(g, "webkitCancelAnimationFrame", g.cancelAnimationFrame);
+  define(g, "webkitURL", g.URL);
+  define(g, "webkitMediaStream", g.MediaStream);
+  define(g, "WebKitCSSMatrix", g.DOMMatrix);
+  for (const [k, fn] of Object.entries({
+    moveTo() {}, moveBy() {}, resizeTo() {}, resizeBy() {}, requestResize() { return Promise.resolve(); },
+    find() { return false; }, captureEvents() {}, releaseEvents() {},
+    createImageBitmap(src) { return Promise.resolve({ width: (src && src.width) || 0, height: (src && src.height) || 0, close() {} }); },
+    showOpenFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
+    showSaveFilePicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
+    showDirectoryPicker() { return Promise.reject(new DOMException("User gesture required", "NotAllowedError")); },
+    queryLocalFonts() { return Promise.resolve([]); },
+    getScreenDetails() { return Promise.reject(new DOMException("Permission denied", "NotAllowedError")); },
+    fetchLater() { return { activated: false }; },
+    webkitRequestFileSystem() {}, webkitResolveLocalFileSystemURL() {},
+  })) {
+    if (!(k in g)) define(g, k, fn);
+  }
+
+  // Standard constructible Web API classes
+  class DOMPointReadOnly {
+    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
+    static fromPoint(p = {}) { return new this(p.x, p.y, p.z, p.w); }
+    toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
+  }
+  class DOMQuad {
+    constructor(p1, p2, p3, p4) {
+      this.p1 = DOMPointReadOnly.fromPoint(p1); this.p2 = DOMPointReadOnly.fromPoint(p2);
+      this.p3 = DOMPointReadOnly.fromPoint(p3); this.p4 = DOMPointReadOnly.fromPoint(p4);
+    }
+    getBounds() { return new DOMRect(this.p1.x, this.p1.y, this.p2.x - this.p1.x, this.p4.y - this.p1.y); }
+    static fromRect(r = {}) { const x = r.x || 0, y = r.y || 0, w = r.width || 0, h = r.height || 0; return new this({ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }); }
+    static fromQuad(q = {}) { return new this(q.p1, q.p2, q.p3, q.p4); }
+  }
+  class DataTransfer {
+    constructor() { this.dropEffect = "none"; this.effectAllowed = "all"; this.items = []; this.files = []; this.types = []; this._data = new Map(); }
+    getData(t) { return this._data.get(String(t)) || ""; }
+    setData(t, v) { this._data.set(String(t), String(v)); this.types = Array.from(this._data.keys()); }
+    clearData(t) { if (t === undefined) this._data.clear(); else this._data.delete(String(t)); this.types = Array.from(this._data.keys()); }
+    setDragImage() {}
+  }
+  class WritableStream {
+    constructor(sink = {}) { this._sink = sink; this.locked = false; }
+    getWriter() { const s = this._sink; return { write(c) { return Promise.resolve(s.write && s.write(c)); }, close() { return Promise.resolve(s.close && s.close()); }, abort(r) { return Promise.resolve(s.abort && s.abort(r)); }, releaseLock() {}, ready: Promise.resolve(), closed: Promise.resolve() }; }
+    abort() { return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+  }
+  class TransformStream {
+    constructor(transformer = {}) { this.readable = new g.ReadableStream(); this.writable = new WritableStream(transformer); }
+  }
+  class TextEncoderStream extends TransformStream { constructor() { super(); this.encoding = "utf-8"; } }
+  class TextDecoderStream extends TransformStream { constructor(label = "utf-8") { super(); this.encoding = label; } }
+  class CompressionStream extends TransformStream {}
+  class DecompressionStream extends TransformStream {}
+  class ByteLengthQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size(c) { return c ? c.byteLength : 0; } }
+  class CountQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size() { return 1; } }
+  class EventSource extends EventTarget {
+    constructor(url, opts = {}) { super(); this.url = String(url); this.withCredentials = !!opts.withCredentials; this.readyState = 0; this.onopen = null; this.onmessage = null; this.onerror = null; }
+    close() { this.readyState = 2; }
+  }
+  EventSource.CONNECTING = 0; EventSource.OPEN = 1; EventSource.CLOSED = 2;
+  class SpeechSynthesisUtterance extends EventTarget {
+    constructor(text = "") { super(); this.text = String(text); this.lang = ""; this.voice = null; this.volume = 1; this.rate = 1; this.pitch = 1; }
+  }
+  class XPathResult {}
+  Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
+  class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
+  class IDBKeyRange {
+    constructor(lower, upper, lowerOpen, upperOpen) { this.lower = lower; this.upper = upper; this.lowerOpen = !!lowerOpen; this.upperOpen = !!upperOpen; }
+    static only(v) { return new IDBKeyRange(v, v, false, false); }
+    static lowerBound(v, open) { return new IDBKeyRange(v, undefined, open, true); }
+    static upperBound(v, open) { return new IDBKeyRange(undefined, v, true, open); }
+    static bound(l, u, lo, uo) { return new IDBKeyRange(l, u, lo, uo); }
+  }
+  for (const [k, C] of Object.entries({
+    DOMPointReadOnly, DOMQuad, DataTransfer, WritableStream, TransformStream,
+    TextEncoderStream, TextDecoderStream, CompressionStream, DecompressionStream,
+    ByteLengthQueuingStrategy, CountQueuingStrategy, EventSource, SpeechSynthesisUtterance,
+    XPathResult, XPathEvaluator, IDBKeyRange,
+  })) {
+    if (!(k in g)) define(g, k, C);
+  }
+
+  // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
+  // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
+  const webidlIfaces = (
+    "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
+    "AudioData AudioDecoder AudioEncoder AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet AudioWorkletNode " +
+    "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
+    "BatteryManager BeforeInstallPromptEvent BeforeUnloadEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
+    "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
+    "BrowserCaptureMediaStreamTrack CSPViolationReportBody CSSAnimation CSSConditionRule CSSContainerRule CSSCounterStyleRule CSSFontFeatureValuesRule " +
+    "CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionDescriptors CSSFunctionRule CSSImageValue CSSKeywordValue CSSLayerBlockRule " +
+    "CSSLayerStatementRule CSSMarginRule CSSMathClamp CSSMathInvert CSSMathMax CSSMathMin CSSMathNegate CSSMathProduct CSSMathSum CSSMathValue " +
+    "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
+    "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
+    "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
+    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
+    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CloseWatcher CommandEvent " +
+    "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
+    "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
+    "DelegatedInkTrailPresenter DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent DevicePosture " +
+    "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline EditContext ElementGeometryUpdateEvent " +
+    "ElementImage ElementInternals EncodedAudioChunk EncodedVideoChunk EventCounts External EyeDropper FeaturePolicy FederatedCredential FetchLaterResult " +
+    "FileList FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemObserver FileSystemWritableFileStream FontData FontFaceSet " +
+    "FontFaceSetLoadEvent FormDataEvent FragmentDirective GPUAdapter GPUAdapterInfo GPUBindGroup GPUBindGroupLayout GPUBuffer GPUCanvasContext " +
+    "GPUCommandBuffer GPUCommandEncoder GPUCompilationInfo GPUCompilationMessage GPUComputePassEncoder GPUComputePipeline GPUDevice GPUDeviceLostInfo " +
+    "GPUError GPUExternalTexture GPUInternalError GPUOutOfMemoryError GPUPipelineError GPUPipelineLayout GPUQuerySet GPUQueue GPURenderBundle " +
+    "GPURenderBundleEncoder GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUSupportedFeatures GPUSupportedLimits GPUTexture " +
+    "GPUTextureView GPUUncapturedErrorEvent GPUValidationError Gamepad GamepadButton GamepadEvent GamepadHapticActuator Geolocation GeolocationCoordinates " +
+    "GeolocationPosition GeolocationPositionError GravitySensor Gyroscope HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLCameraElement " +
+    "HTMLDirectoryElement HTMLFormControlsCollection HTMLFrameElement HTMLFrameSetElement HTMLGeolocationElement HTMLInstallElement HTMLMarqueeElement " +
+    "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +
+    "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
+    "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
+    "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmap ImageBitmapRenderingContext " +
+    "ImageCapture ImageDecoder ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
+    "InteractionContentfulPaint InterestEvent Keyboard KeyboardLayoutMap KeyframeEffect LanguageDetector LanguageModel LargestContentfulPaint " +
+    "LaunchParams LaunchQueue LayoutShift LayoutShiftAttribution LinearAccelerationSensor Lock MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap " +
+    "MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaCapabilities MediaDeviceInfo MediaDevices MediaElementAudioSourceNode MediaEncryptedEvent " +
+    "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaRecorder MediaSession " +
+    "MediaSource MediaSourceHandle MediaStreamAudioDestinationNode MediaStreamAudioSourceNode MediaStreamEvent MediaStreamTrackAudioStats " +
+    "MediaStreamTrackEvent MediaStreamTrackGenerator MediaStreamTrackProcessor MediaStreamTrackVideoStats NamedNodeMap NavigateEvent Navigation " +
+    "NavigationActivation NavigationCurrentEntryChangeEvent NavigationDestination NavigationHistoryEntry NavigationPrecommitController " +
+    "NavigationPreloadManager NavigationTransition NavigatorLogin NavigatorManagedData NodeFilter NodeIterator NodeRange NotRestoredReasonDetails " +
+    "NotRestoredReasons OTPCredential Observable OfflineAudioCompletionEvent OffscreenCanvas OffscreenCanvasRenderingContext2D OpaqueRange " +
+    "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PannerNode PasswordCredential PaymentAddress PaymentManager " +
+    "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
+    "PerformanceLongAnimationFrameTiming PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming PerformanceScriptTiming " +
+    "PerformanceServerTiming PerformanceSoftNavigation PerformanceTimingConfidence PeriodicSyncManager PeriodicWave PermissionsPolicy PictureInPictureEvent " +
+    "PictureInPictureWindow Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent " +
+    "PresentationConnectionCloseEvent PresentationConnectionList PresentationReceiver PresentationRequest PressureObserver PressureRecord Profiler " +
+    "PushSubscription PushSubscriptionOptions QuotaExceededError RTCCertificate RTCDTMFSender RTCDTMFToneChangeEvent RTCDataChannelEvent RTCDtlsTransport " +
+    "RTCEncodedAudioFrame RTCEncodedVideoFrame RTCError RTCErrorEvent RTCIceTransport RTCPeerConnectionIceErrorEvent RTCPeerConnectionIceEvent " +
+    "RTCRtpReceiver RTCRtpScriptTransform RTCRtpSender RTCRtpTransceiver RTCSctpTransport RTCStatsReport RTCTrackEvent RadioNodeList " +
+    "ReadableByteStreamController ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader " +
+    "RelativeOrientationSensor RemotePlayback ReportBody ResizeObserverSize RestrictionTarget SVGAElement SVGAngle SVGAnimateElement SVGAnimateMotionElement " +
+    "SVGAnimateTransformElement SVGAnimatedAngle SVGAnimatedBoolean SVGAnimatedEnumeration SVGAnimatedInteger SVGAnimatedLength SVGAnimatedLengthList " +
+    "SVGAnimatedNumber SVGAnimatedNumberList SVGAnimatedPreserveAspectRatio SVGAnimatedRect SVGAnimatedString SVGAnimatedTransformList SVGAnimationElement " +
+    "SVGClipPathElement SVGComponentTransferFunctionElement SVGDescElement SVGFEBlendElement SVGFEColorMatrixElement SVGFEComponentTransferElement " +
+    "SVGFECompositeElement SVGFEConvolveMatrixElement SVGFEDiffuseLightingElement SVGFEDisplacementMapElement SVGFEDistantLightElement " +
+    "SVGFEDropShadowElement SVGFEFloodElement SVGFEFuncAElement SVGFEFuncBElement SVGFEFuncGElement SVGFEFuncRElement SVGFEGaussianBlurElement " +
+    "SVGFEImageElement SVGFEMergeElement SVGFEMergeNodeElement SVGFEMorphologyElement SVGFEOffsetElement SVGFEPointLightElement " +
+    "SVGFESpecularLightingElement SVGFESpotLightElement SVGFETileElement SVGFETurbulenceElement SVGFilterElement SVGGeometryElement SVGGradientElement " +
+    "SVGLength SVGLengthList SVGLinearGradientElement SVGMPathElement SVGMarkerElement SVGMaskElement SVGMatrix SVGMetadataElement SVGNumber SVGNumberList " +
+    "SVGPatternElement SVGPoint SVGPointList SVGPreserveAspectRatio SVGRadialGradientElement SVGRect SVGScriptElement SVGSetElement SVGStopElement " +
+    "SVGStringList SVGStyleElement SVGSwitchElement SVGTextContentElement SVGTextPathElement SVGTextPositioningElement SVGTitleElement SVGTransform " +
+    "SVGTransformList SVGUnitTypes SVGViewElement Sanitizer Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode ScrollTimeline Selection " +
+    "Sensor SensorErrorEvent Serial SerialPort ServiceWorker ServiceWorkerRegistration SharedWorker SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
+    "SpeechGrammarList SpeechRecognition SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
+    "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StereoPannerNode StorageBucket StorageBucketManager StylePropertyMap " +
+    "StylePropertyMapReadOnly StyleSheetList Subscriber Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
+    "TaskPriorityChangeEvent TaskSignal TextEvent TextFormat TextFormatUpdateEvent TextTrack TextTrackCue TextTrackCueList TextTrackList TextUpdateEvent " +
+    "TimeRanges TimelineTrigger TimelineTriggerRange TimelineTriggerRangeList ToggleEvent Touch TouchList TrackEvent TransformStreamDefaultController " +
+    "Translator TrustedHTMLParserOptions TrustedTypePolicy TrustedTypePolicyFactory URLPattern USBAlternateInterface USBConfiguration USBConnectionEvent " +
+    "USBDevice USBEndpoint USBInTransferResult USBInterface USBIsochronousInTransferPacket USBIsochronousInTransferResult USBIsochronousOutTransferPacket " +
+    "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace VideoDecoder VideoEncoder VideoFrame " +
+    "VideoPlaybackQuality ViewTimeline ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
+    "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
+    "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
+    "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
+    "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XPathExpression XRAnchor XRAnchorSet XRBoundedReferenceSpace " +
+    "XRCPUDepthInformation XRCamera XRCompositionLayer XRCubeLayer XRCylinderLayer XRDOMOverlayState XRDepthInformation XREquirectLayer XRFrame XRHand " +
+    "XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer " +
+    "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +
+    "XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource " +
+    "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage " +
+    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognition webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
+  ).split(" ");
+  for (const name of webidlIfaces) {
+    if (name in g) continue;
+    const C = function () { throw new TypeError("Illegal constructor"); };
+    Object.defineProperty(C, "name", { value: name, configurable: true });
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    define(g, name, C);
+  }
 })();
