@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-356 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+357 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -958,6 +958,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
 | Pure-Go V8 4-tier pipeline (Ignition, Sparkplug, Maglev, Turboshaft + ARM64/AMD64 codegen) | 2026-12-22 11:04 |  |  | Implemented pure-Go zero-unsafe 4-tier JS execution pipeline in pkg/web/v8: ast lexer/parser, tagged Value + Hidden Classes (Shapes) + FeedbackVector/ICs, Tier 0 Ignition accumulator bytecode compiler & interpreter with OSR, Tier 1 Sparkplug single-pass peephole baseline compiler, Tier 2 Maglev feedback-specialized CFG/SSA compiler with exact deoptimization back to Ignition, Tier 3 Turboshaft SSA optimizer (Loop Phi unboxing, constant folding, algebraic simplification, GVN/CheckMaps elim, LICM, Escape Analysis scalar replacement, DCE), and ARM64/AMD64 machine code lowering. Verified 50x host tests, benchmarks (Ignition 70.7us -> Turboshaft 29.8us, 2.38x), go vet, and nofakes. Not yet wired into pkg/web/js DOM prelude or tested on Parallels/native Mac. |
 
 ## `pkg/web/webrtc`
