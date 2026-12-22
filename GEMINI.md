@@ -151,7 +151,7 @@ A dev cycle is one piece of work that builds and passes its tests. At the end of
    ```
    `progress commit` stages `docs/progress.db` and `docs/Progress.md`, writes the subject from the changed rows (milestones first, then the notes' first sentence) and a body per row, and commits what is staged. If the commit fails, the changes stay pending.
 
-This is standing permission to commit and deploy at the end of each dev cycle, and only then: **always push changes to GitHub (`git push origin main`) and to GoDeep (`go run ./cmd/godeep godev push`, or over LAN via `gooutside` if USB-C is not attached) without asking** — the user will explicitly say if deployment needs to be interrupted. Never commit someone else's unstaged work.
+This is standing permission to commit and deploy at the end of each dev cycle, and only then: **always push changes to GitHub (`git push origin main`) and deploy + reboot GoDeep (`REBOOT=1 go run ./cmd/godeep godev push`, or `gooutside <HOST>:5640 push bin/godeep-arm64/godeep-applem1.img -reboot` over LAN if USB-C is not attached, then verify `godev check-native-link`) without asking** — the user will explicitly say if deployment needs to be interrupted. Never commit someone else's unstaged work.
 
 ---
 
