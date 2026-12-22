@@ -4,11 +4,19 @@
 "use strict";
 (function () {
   const g = globalThis;
+  const __timer = g.__timer;
+  const __raf = g.__raf;
+  const __now = g.__now;
+  const __console = g.__console;
+  const __coregex = g.__coregex;
+  const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
     Object.defineProperty(o, name, { value, writable: true, configurable: true, enumerable: false });
-  g.__define = define;
-  define(g, "__engineGlobals", engineGlobals); // 90_browser.js uses and removes it
+  const _int = Object.create(null);
+  define(g, "__internal", _int); // captured by Runtime.RunPrelude and deleted from globalThis
+  _int.__define = define;
+  _int.__engineGlobals = engineGlobals;
   define(g, "window", g);
   define(g, "self", g);
   define(g, "frames", g);
@@ -25,7 +33,7 @@
     }
     return String(a);
   }).join(" ");
-  define(g, "__fmt", fmt);
+  _int.__fmt = fmt;
   const counts = new Map(), timesStart = new Map();
   define(g, "console", {
     log: (...a) => __console("log", fmt(a)),
@@ -46,7 +54,7 @@
   });
 
   // Uncaught errors in callbacks go to onerror / "error" listeners, then the console.
-  define(g, "__reportError", (e) => {
+  _int.__reportError = (e) => {
     try {
       if (typeof ErrorEvent === "function" && typeof g.dispatchEvent === "function") {
         const ev = new ErrorEvent("error", { message: (e && e.message) || String(e), error: e, cancelable: true });
@@ -55,11 +63,11 @@
       }
     } catch (_) {}
     __console("error", "Uncaught " + fmt([e]));
-  });
-  const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { g.__reportError(e); }
   };
-  define(g, "__guard", guard);
+  const guard = (fn, thisArg, args) => {
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportError(e); }
+  };
+  _int.__guard = guard;
 
   // timers
   let nextTimer = 1;
@@ -76,12 +84,12 @@
   const clear = (id) => { if (timers.delete(id)) __timer(id, -1); };
   define(g, "clearTimeout", clear);
   define(g, "clearInterval", clear);
-  define(g, "__fireTimer", (id) => {
+  _int.__fireTimer = (id) => {
     const t = timers.get(id);
     if (!t) return;
     if (!t.repeat) timers.delete(id);
     guard(t.fn, g, t.args);
-  });
+  };
   define(g, "setImmediate", (fn, ...args) => setTimer(fn, 0, args, false));
 
   // animation frames
@@ -94,11 +102,11 @@
     return id;
   });
   define(g, "cancelAnimationFrame", (id) => { frames.delete(id); });
-  define(g, "__fireFrames", (now) => {
+  _int.__fireFrames = (now) => {
     const list = frames;
     frames = new Map();
     for (const fn of list.values()) guard(fn, g, [now]);
-  });
+  };
   define(g, "requestIdleCallback", (fn) => setTimer(() => fn({ didTimeout: false, timeRemaining: () => 50 }), 1, [], false));
   define(g, "cancelIdleCallback", clear);
 
@@ -278,7 +286,7 @@
   define(g, "PerformanceNavigationTiming", PerformanceNavigationTiming);
   const navEntry = new PerformanceNavigationTiming("");
   timelineEntries.push(navEntry);
-  define(g, "__navTimingEntry", navEntry);
+  _int.__navTimingEntry = navEntry;
 
   // DOMException
   class DOMException extends Error {
@@ -294,7 +302,7 @@
     AbortError: 20, QuotaExceededError: 22, TimeoutError: 23, DataCloneError: 25 };
   define(g, "DOMException", DOMException);
   // Host calls that fail with "DOMException:Name:message" rethrow as DOMException.
-  define(g, "__rethrow", (e) => {
+  define(_int, "__rethrow", (e) => {
     const m = /DOMException:([A-Za-z]+):([\s\S]*)$/.exec((e && e.message) || "");
     if (m) throw new DOMException(m[2], m[1]);
     throw e;
@@ -502,7 +510,7 @@
     "360,360": "America/Mexico_City", "420,360": "America/Denver", "420,420": "America/Phoenix",
     "480,420": "America/Los_Angeles", "540,480": "America/Anchorage", "600,600": "Pacific/Honolulu",
   };
-  define(g, "__tzName", (jan, jul) => {
+  define(_int, "__tzName", (jan, jul) => {
     jan = Number(jan) || 0; jul = Number(jul) || 0;
     const z = tzByOffsets[jan + "," + jul];
     if (z) return z;
@@ -522,7 +530,7 @@
     const defaultZone = () => {
       if (localZone === undefined) {
         const y = new Date().getFullYear();
-        localZone = g.__tzName(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
+        localZone = _int.__tzName(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset());
       }
       return localZone;
     };

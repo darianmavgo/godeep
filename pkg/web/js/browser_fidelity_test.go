@@ -1,9 +1,11 @@
 package js
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"godeep/pkg/web/dom"
 )
@@ -254,27 +256,39 @@ func TestNotificationLikeDesktopChrome(t *testing.T) {
 
 func TestIntlTimeZoneAgreesWithDate(t *testing.T) {
 	rt := fidelityRuntime(t, uaChrome, nil)
-	cases := map[string]string{
-		`__tzName(0, 0)`:       "UTC",
-		`__tzName(300, 240)`:   "America/New_York",
-		`__tzName(480, 420)`:   "America/Los_Angeles",
-		`__tzName(-60, -120)`:  "Europe/Berlin",
-		`__tzName(-330, -330)`: "Asia/Kolkata",
-		`__tzName(-660, -600)`: "Australia/Sydney",
-		`__tzName(300, 300)`:   "America/Bogota",
-		`__tzName(-720, -720)`: "Etc/GMT-12",
-		`__tzName(660, 660)`:   "Etc/GMT+11",
-		`__tzName(17, 17)`:     "UTC",
+	cases := []struct {
+		jan, jul int
+		want     string
+	}{
+		{0, 0, "UTC"},
+		{300, 240, "America/New_York"},
+		{480, 420, "America/Los_Angeles"},
+		{-60, -120, "Europe/Berlin"},
+		{-330, -330, "Asia/Kolkata"},
+		{-660, -600, "Australia/Sydney"},
+		{300, 300, "America/Bogota"},
+		{-720, -720, "Etc/GMT-12"},
+		{660, 660, "Etc/GMT+11"},
+		{17, 17, "UTC"},
 	}
-	for src, want := range cases {
-		if got := evalString(t, rt, src); got != want {
-			t.Errorf("%s = %q, want %q", src, got, want)
+	for _, tc := range cases {
+		v, err := rt.Call("__tzName", tc.jan, tc.jul)
+		if err != nil {
+			t.Fatalf("__tzName(%d,%d): %v", tc.jan, tc.jul, err)
+		}
+		if got := fmt.Sprint(v); got != tc.want {
+			t.Errorf("__tzName(%d, %d) = %q, want %q", tc.jan, tc.jul, got, tc.want)
 		}
 	}
-	got := evalString(t, rt, `(() => { const y = new Date().getFullYear();
-		return Intl.DateTimeFormat().resolvedOptions().timeZone === __tzName(new Date(y, 0, 1).getTimezoneOffset(), new Date(y, 6, 1).getTimezoneOffset()); })()`)
-	if got != "true" {
-		t.Fatalf("Intl default time zone disagrees with Date's offsets")
+	janOff, _ := rt.EvalAny(`new Date(new Date().getFullYear(), 0, 1).getTimezoneOffset()`)
+	julOff, _ := rt.EvalAny(`new Date(new Date().getFullYear(), 6, 1).getTimezoneOffset()`)
+	wantTZ, err := rt.Call("__tzName", janOff, julOff)
+	if err != nil {
+		t.Fatalf("__tzName local: %v", err)
+	}
+	gotTZ := evalString(t, rt, `Intl.DateTimeFormat().resolvedOptions().timeZone`)
+	if gotTZ != fmt.Sprint(wantTZ) {
+		t.Fatalf("Intl default time zone %q disagrees with Date's offsets (%q)", gotTZ, wantTZ)
 	}
 	if got := evalString(t, rt, `new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tokyo" }).resolvedOptions().timeZone`); got != "Asia/Tokyo" {
 		t.Fatalf("explicit timeZone = %s", got)
@@ -377,6 +391,160 @@ func TestStandardsParityFixes(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("standards parity check missing %s in:\n%s", want, got)
+		}
+	}
+}
+
+func TestWindowNamespaceClean(t *testing.T) {
+	rt := fidelityRuntime(t, uaChrome, nil)
+	got := evalString(t, rt, `JSON.stringify(Object.getOwnPropertyNames(window).filter((k) => k.startsWith("__")))`)
+	if got != "[]" {
+		t.Fatalf("Object.getOwnPropertyNames(window) leaked internal __* globals: %s", got)
+	}
+	// Ensure timers, console, and DOM still work after removing internal globals.
+	if err := rt.Eval(`window.timerFired = false; setTimeout(() => { window.timerFired = true; }, 10);`, "timer.js"); err != nil {
+		t.Fatalf("setTimeout: %v", err)
+	}
+	if err := rt.Settle(context.Background(), 50*time.Millisecond, time.Second); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+	if fired := evalString(t, rt, `String(window.timerFired)`); fired != "true" {
+		t.Fatalf("timerFired = %q, want true", fired)
+	}
+}
+
+func TestIframeCrossRealmIsolation(t *testing.T) {
+	rt := fidelityRuntime(t, uaChrome, nil)
+	got := evalString(t, rt, `(() => {
+		const f1 = document.createElement("iframe");
+		const f2 = document.createElement("iframe");
+		document.body.appendChild(f1);
+		document.body.appendChild(f2);
+		const w1 = f1.contentWindow;
+		const w2 = f2.contentWindow;
+		const a1 = new w1.Array(1, 2, 3);
+		const s1 = new w1.String("hi");
+		const u8 = new w1.Uint8Array(4);
+		u8.set([7, 8], 1);
+		const evalRes = w1.eval("this.isolatedProp = 42; isolatedProp");
+		return JSON.stringify({
+			winDistinct: w1 !== window,
+			parentSame: w1.parent === window,
+			topSame: w1.top === window,
+			frameElSame: w1.frameElement === f1,
+			defaultViewSame: f1.contentDocument.defaultView === w1,
+			evalThisIsParent: w1.eval("this === parent"),
+			evalThisIsWindow: w1.eval("this === window"),
+			evalThisIsSelf: w1.eval("this === self"),
+			evalStringDiff: w1.eval("String !== parent.String"),
+			stringDiffParent: w1.String !== window.String,
+			stringDiffSibling: w1.String !== w2.String,
+			objectDiff: w1.Object !== window.Object,
+			arrayDiff: w1.Array !== window.Array,
+			funcDiff: w1.Function !== window.Function,
+			arrInstRealm: a1 instanceof w1.Array,
+			arrInstParent: a1 instanceof window.Array,
+			arrIsArray: Array.isArray(a1),
+			strInstRealm: s1 instanceof w1.String,
+			strInstParent: s1 instanceof window.String,
+			strCall: w1.String(123),
+			u8Len: u8.length,
+			u8Val: Array.from(u8.subarray(1, 3)).join(","),
+			u8InstRealm: u8 instanceof w1.Uint8Array,
+			u8InstParent: u8 instanceof window.Uint8Array,
+			strToString: Function.prototype.toString.call(w1.String),
+			evalToString: Function.prototype.toString.call(w1.eval),
+			evalRes,
+			parentLeaked: typeof window.isolatedProp,
+			realmOwnInternals: Object.getOwnPropertyNames(w1).filter((k) => k.startsWith("__")),
+		});
+	})()`)
+	for _, want := range []string{
+		`"winDistinct":true`,
+		`"parentSame":true`,
+		`"topSame":true`,
+		`"frameElSame":true`,
+		`"defaultViewSame":true`,
+		`"evalThisIsParent":false`,
+		`"evalThisIsWindow":true`,
+		`"evalThisIsSelf":true`,
+		`"evalStringDiff":true`,
+		`"stringDiffParent":true`,
+		`"stringDiffSibling":true`,
+		`"objectDiff":true`,
+		`"arrayDiff":true`,
+		`"funcDiff":true`,
+		`"arrInstRealm":true`,
+		`"arrInstParent":false`,
+		`"arrIsArray":true`,
+		`"strInstRealm":true`,
+		`"strInstParent":false`,
+		`"strCall":"123"`,
+		`"u8Len":4`,
+		`"u8Val":"7,8"`,
+		`"u8InstRealm":true`,
+		`"u8InstParent":false`,
+		`"strToString":"function String() { [native code] }"`,
+		`"evalToString":"function eval() { [native code] }"`,
+		`"evalRes":42`,
+		`"parentLeaked":"undefined"`,
+		`"realmOwnInternals":[]`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("iframe cross-realm check missing %s in:\n%s", want, got)
+		}
+	}
+}
+
+func TestWebGLRenderingContext(t *testing.T) {
+	rt := fidelityRuntime(t, uaChrome, nil)
+	got := evalString(t, rt, `(() => {
+		const c1 = document.createElement("canvas");
+		const gl = c1.getContext("webgl");
+		const ext = gl.getExtension("WEBGL_debug_renderer_info");
+		const prec = gl.getShaderPrecisionFormat(gl.VERTEX_SHADER, gl.HIGH_FLOAT);
+		const vs = gl.createShader(gl.VERTEX_SHADER);
+		gl.shaderSource(vs, "void main(){}");
+		gl.compileShader(vs);
+		const prog = gl.createProgram();
+		gl.attachShader(prog, vs);
+		gl.linkProgram(prog);
+		gl.useProgram(prog);
+		const c2 = document.createElement("canvas");
+		const gl2 = c2.getContext("webgl2");
+		return JSON.stringify({
+			isWebGL: gl instanceof WebGLRenderingContext,
+			isWebGL2: gl2 instanceof WebGL2RenderingContext,
+			vendor: gl.getParameter(gl.VENDOR),
+			version1: gl.getParameter(gl.VERSION),
+			version2: gl2.getParameter(gl2.VERSION),
+			hasDebugExt: !!ext,
+			unmaskedVendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : "",
+			unmaskedRenderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "",
+			precBits: prec.precision,
+			compileOK: gl.getShaderParameter(vs, gl.COMPILE_STATUS),
+			linkOK: gl.getProgramParameter(prog, gl.LINK_STATUS),
+			err: gl.getError(),
+			extCount: gl.getSupportedExtensions().length > 10,
+			exclusiveWith2d: c1.getContext("2d") === null,
+		});
+	})()`)
+	for _, want := range []string{
+		`"isWebGL":true`,
+		`"isWebGL2":true`,
+		`"vendor":"WebKit"`,
+		`"version1":"WebGL 1.0 (OpenGL ES 2.0 Chromium)"`,
+		`"version2":"WebGL 2.0 (OpenGL ES 3.0 Chromium)"`,
+		`"hasDebugExt":true`,
+		`"precBits":23`,
+		`"compileOK":true`,
+		`"linkOK":true`,
+		`"err":0`,
+		`"extCount":true`,
+		`"exclusiveWith2d":true`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("WebGL check missing %s in:\n%s", want, got)
 		}
 	}
 }

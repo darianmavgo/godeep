@@ -222,7 +222,14 @@ func Load(ctx context.Context, raw string, f *fetch.Fetcher) (*Page, error) {
 	return LoadWithOptions(ctx, raw, Options{Fetcher: f})
 }
 
-// LoadWithOptions fetches raw and loads it with opt.
+const maxClientRedirects = 5
+
+// LoadWithOptions fetches raw and loads it with opt. If the loaded document
+// immediately initiates a client-side navigation during initial load/settle
+// (via location.replace/assign/href, location.reload, or an immediate
+// <meta http-equiv="refresh" content="0;url=...">), LoadWithOptions follows
+// it up to maxClientRedirects hops using the same Fetcher (preserving cookies)
+// and retains the prior hops' Network entries in chronological order.
 func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error) {
 	abs, err := NormalizeURL(raw)
 	if err != nil {
@@ -232,43 +239,159 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	if f == nil {
 		f = fetch.New()
 	}
-	start := time.Now()
-	res, err := f.Get(ctx, abs)
-	dur := time.Since(start)
-	var se *fetch.StatusError
-	if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
-		return nil, err // an HTTP error with a body shows the server's page, like a browser
-	}
-	if res.URL != "" {
-		abs = res.URL
-	}
 	opt.Fetcher = f
-	if opt.ReferrerPolicy == "" && res.Header != nil {
-		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
-	}
-	page, loadErr := LoadHTMLWithOptions(ctx, abs, string(res.Body), opt)
-	if page != nil {
-		status := res.StatusCode
-		if status == 0 {
-			status = 200
+	var priorNet []NetworkEntry
+	var navReferrer, navOrigin string
+	for hop := 0; ; hop++ {
+		hopOpt := opt
+		if hop > 0 {
+			hopOpt.ReferrerPolicy = ""
 		}
-		errMsg := ""
+		start := time.Now()
+		var res *fetch.Response
+		if navReferrer != "" {
+			res, err = f.Do(ctx, fetch.Request{
+				Method:          http.MethodGet,
+				URL:             abs,
+				Mode:            "navigate",
+				Dest:            "document",
+				Referrer:        navReferrer,
+				InitiatorOrigin: navOrigin,
+			})
+		} else {
+			res, err = f.Get(ctx, abs)
+		}
+		dur := time.Since(start)
+		var se *fetch.StatusError
+		if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
+			return nil, err // an HTTP error with a body shows the server's page, like a browser
+		}
+		docURL := abs
+		if res.URL != "" {
+			docURL = res.URL
+		}
+		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
+			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
+		}
+		page, loadErr := LoadHTMLWithOptions(ctx, docURL, string(res.Body), hopOpt)
+		if page != nil {
+			status := res.StatusCode
+			if status == 0 {
+				status = 200
+			}
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			docEntry := NetworkEntry{
+				Kind:       "document",
+				Method:     "GET",
+				URL:        docURL,
+				Status:     status,
+				DurationMS: dur.Milliseconds(),
+				Bytes:      len(res.Body),
+				Error:      errMsg,
+				ResBody:    previewText(string(res.Body), 2048),
+				Referer:    navReferrer,
+			}
+			page.PrependNetwork(docEntry)
+		}
+		nextURL := ""
+		if page != nil && loadErr == nil && ctx.Err() == nil && hop < maxClientRedirects {
+			nextURL = page.initialClientRedirect()
+		}
+		if nextURL == "" {
+			if page != nil && len(priorNet) > 0 {
+				page.prependNetworkSlice(priorNet)
+			}
+			return page, loadErr
+		}
+		priorNet = append(priorNet, page.NetworkSnapshot()...)
+		navReferrer = page.URL
+		navOrigin = page.origin
+		page.Close()
+		abs = nextURL
+	}
+}
+
+// initialClientRedirect returns the resolved target URL if the document
+// triggered an immediate navigation during initial load (location.replace /
+// assign / href, location.reload, or <meta http-equiv="refresh" content="0;url=...">).
+func (p *Page) initialClientRedirect() string {
+	if p == nil {
+		return ""
+	}
+	if nav := strings.TrimSpace(p.PendingNav); nav != "" {
+		resolved, err := p.Resolve(nav)
 		if err != nil {
-			errMsg = err.Error()
+			return ""
 		}
-		docEntry := NetworkEntry{
-			Kind:       "document",
-			Method:     "GET",
-			URL:        abs,
-			Status:     status,
-			DurationMS: dur.Milliseconds(),
-			Bytes:      len(res.Body),
-			Error:      errMsg,
-			ResBody:    previewText(string(res.Body), 2048),
+		if u, err := url.Parse(resolved); err == nil && (u.Scheme == "http" || u.Scheme == "https" || (u.Scheme == "file" && p.Base != nil && p.Base.Scheme == "file")) {
+			return resolved
 		}
-		page.PrependNetwork(docEntry)
+		return ""
 	}
-	return page, loadErr
+	if p.PendingReload && p.URL != "" {
+		return p.URL
+	}
+	if p.Doc != nil {
+		if target := findImmediateMetaRefresh(p.Doc); target != "" {
+			resolved, err := p.Resolve(target)
+			if err == nil && resolved != p.URL {
+				if u, err := url.Parse(resolved); err == nil && (u.Scheme == "http" || u.Scheme == "https" || (u.Scheme == "file" && p.Base != nil && p.Base.Scheme == "file")) {
+					return resolved
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// findImmediateMetaRefresh parses <meta http-equiv="refresh" content="..."> per
+// HTML §4.2.5.3 and returns the target URL when the delay is 0 seconds.
+func findImmediateMetaRefresh(doc *dom.Node) string {
+	var found string
+	doc.Walk(func(n *dom.Node) {
+		if found != "" || n.Type != dom.TypeElement || n.Tag != "meta" {
+			return
+		}
+		if !strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "refresh") {
+			return
+		}
+		content := strings.TrimSpace(n.Get("content"))
+		if content == "" {
+			return
+		}
+		// Parse leading integer/float seconds.
+		i := 0
+		for i < len(content) && ((content[i] >= '0' && content[i] <= '9') || content[i] == '.') {
+			i++
+		}
+		if i == 0 {
+			return
+		}
+		sec, err := strconv.ParseFloat(content[:i], 64)
+		if err != nil || sec > 0 {
+			return
+		}
+		rest := strings.TrimSpace(content[i:])
+		if len(rest) == 0 {
+			return
+		}
+		if rest[0] == ';' || rest[0] == ',' {
+			rest = strings.TrimSpace(rest[1:])
+		}
+		if len(rest) >= 4 && strings.EqualFold(rest[:4], "url=") {
+			rest = strings.TrimSpace(rest[4:])
+		}
+		if len(rest) >= 2 && ((rest[0] == '"' && rest[len(rest)-1] == '"') || (rest[0] == '\'' && rest[len(rest)-1] == '\'')) {
+			rest = strings.TrimSpace(rest[1 : len(rest)-1])
+		}
+		if rest != "" {
+			found = rest
+		}
+	})
+	return found
 }
 
 // LoadHTML builds a Page from markup already in hand, as if it had been

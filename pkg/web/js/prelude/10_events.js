@@ -5,7 +5,9 @@
 "use strict";
 (function () {
   const g = globalThis;
-  const define = g.__define;
+  const _int = g.__internal;
+  const __now = g.__now;
+  const define = _int.__define;
   const L = Symbol("listeners");
   // isTrusted is an own, unforgeable accessor on every event, as in Chrome
   // ([LegacyUnforgeable]): one shared getter, not on Event.prototype.
@@ -148,12 +150,12 @@
   };
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
-  define(g, "__userInput", (el, kind, type, init) => (el ? el.dispatchEvent(userEvent(kind, type, init)) : true));
+  define(_int, "__userInput", (el, kind, type, init) => (el ? el.dispatchEvent(userEvent(kind, type, init)) : true));
   // __userHover moves the pointer from oldEl to newEl the way Chrome does:
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
   // and pointerenter/mouseenter on each new ancestor, outermost first.
-  define(g, "__userHover", (oldEl, newEl, init) => {
+  define(_int, "__userHover", (oldEl, newEl, init) => {
     const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const bub = Object.assign({}, init, { bubbles: true, cancelable: true, composed: true });
@@ -227,7 +229,7 @@
         try {
           if (typeof l.cb === "function") l.cb.call(target, ev);
           else if (l.cb && typeof l.cb.handleEvent === "function") l.cb.handleEvent(ev);
-        } catch (e) { g.__reportError(e); }
+        } catch (e) { _int.__reportError(e); }
         ev._passive = false;
         if (ev._stopNow) break;
       }
@@ -238,7 +240,7 @@
     ev._dispatching = true;
     ev._target = target;
     const path = [target];
-    for (let p = g.__eventParent(target, ev); p; p = g.__eventParent(p, ev)) path.push(p);
+    for (let p = _int.__eventParent(target, ev); p; p = _int.__eventParent(p, ev)) path.push(p);
     ev._path = path;
     for (let i = path.length - 1; i > 0 && !ev._stop; i--) invoke(path[i], ev, 1);
     if (!ev._stop) invoke(target, ev, 2);
@@ -249,13 +251,13 @@
     ev._stop = false; ev._stopNow = false;
     return !ev._canceled;
   }
-  define(g, "__dispatch", dispatch);
-  define(g, "__eventParent", () => null);
+  define(_int, "__dispatch", dispatch);
+  define(_int, "__eventParent", () => null);
 
   // on* handler properties: element.onclick = fn adds one listener that
   // calls whatever the property holds.
   const H = Symbol("handlers");
-  define(g, "__defineHandlers", (proto, names) => {
+  define(_int, "__defineHandlers", (proto, names) => {
     for (const name of names) {
       const type = name.slice(2);
       Object.defineProperty(proto, name, {
@@ -280,7 +282,7 @@
       });
     }
   });
-  define(g, "__handlerNames", ("abort auxclick beforeinput beforematch beforetoggle blur cancel canplay canplaythrough change click close contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel")
+  define(_int, "__handlerNames", ("abort auxclick beforeinput beforematch beforetoggle blur cancel canplay canplaythrough change click close contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata input invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerup progress ratechange reset resize scroll scrollend securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture touchstart touchend touchmove touchcancel")
     .split(" ").map((n) => "on" + n));
 
   // AbortController / AbortSignal
@@ -301,7 +303,7 @@
       return c.signal;
     }
   }
-  g.__defineHandlers(AbortSignal.prototype, ["onabort"]);
+  _int.__defineHandlers(AbortSignal.prototype, ["onabort"]);
   class AbortController {
     constructor() { this._signal = new AbortSignal(); }
     get signal() { return this._signal; }

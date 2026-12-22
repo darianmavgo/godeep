@@ -128,6 +128,22 @@ func (p *Page) PrependNetwork(e NetworkEntry) {
 	p.DevToolsRev++
 }
 
+func (p *Page) prependNetworkSlice(entries []NetworkEntry) {
+	if p == nil || len(entries) == 0 {
+		return
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	combined := make([]NetworkEntry, 0, len(entries)+len(p.Network))
+	combined = append(combined, entries...)
+	combined = append(combined, p.Network...)
+	if len(combined) > maxNetworkEntries {
+		combined = combined[len(combined)-maxNetworkEntries:]
+	}
+	p.Network = combined
+	p.DevToolsRev++
+}
+
 // ClearConsole removes recorded console entries and bumps DevToolsRev.
 func (p *Page) ClearConsole() {
 	if p == nil {
@@ -779,30 +795,14 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			endBudget()
 		}()
 	}
-	p.Runtime.Eval(`globalThis.__readyState = "loading";`, "readyState")
+	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	for i, s := range scripts {
 		if ctx.Err() != nil {
 			break
 		}
 		p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
 	}
-	p.Runtime.Eval(`
-		globalThis.__readyState = "interactive";
-		document.dispatchEvent(new Event("readystatechange"));
-		document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
-		globalThis.__readyState = "complete";
-		document.dispatchEvent(new Event("readystatechange"));
-		(function(){
-			const b = document.body;
-			if (b) {
-				const ol = b.getAttribute("onload");
-				if (ol && !window.onload) {
-					try { window.addEventListener("load", new Function("event", ol)); } catch (e) { globalThis.__reportError && globalThis.__reportError(e); }
-				}
-			}
-		})();
-		window.dispatchEvent(new Event("load"));
-	`, "lifecycle")
+	_, _ = p.Runtime.Call("__finishLoad")
 
 	if len(staticIframes) > 0 {
 		for _, ifr := range staticIframes[0] {
@@ -895,22 +895,22 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				modURL = p.Base.ResolveReference(u).String()
 			}
 		}
-		p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+		_, _ = p.Runtime.Call("__setCurrentScript", id)
 		if err := p.executeESModule(ctx, code, modURL); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
-		p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+		_, _ = p.Runtime.Call("__setCurrentScript", 0)
 		if srcAttr != "" {
 			_, _ = p.Runtime.Call("__loaded", id, true)
 		}
 		return
 	}
-	p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+	_, _ = p.Runtime.Call("__setCurrentScript", id)
 	p.ScriptsRun++
 	if err := p.Runtime.Eval(code, name); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
-	p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+	_, _ = p.Runtime.Call("__setCurrentScript", 0)
 	if srcAttr != "" {
 		_, _ = p.Runtime.Call("__loaded", id, true)
 	}
@@ -1420,18 +1420,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 								})
 								code := string(b)
 								if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
-									p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+									_, _ = p.Runtime.Call("__setCurrentScript", id)
 									if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
 										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 									}
-									p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+									_, _ = p.Runtime.Call("__setCurrentScript", 0)
 								} else if strings.TrimSpace(code) != "" {
-									p.Runtime.Eval(fmt.Sprintf(`globalThis.__currentScript = __wrap(%d); void 0;`, id), "")
+									_, _ = p.Runtime.Call("__setCurrentScript", id)
 									p.ScriptsRun++
 									if eerr := p.Runtime.Eval(code, srcAttr); eerr != nil {
 										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 									}
-									p.Runtime.Eval(`globalThis.__currentScript = null; void 0;`, "")
+									_, _ = p.Runtime.Call("__setCurrentScript", 0)
 								}
 								_, _ = p.Runtime.Call("__loaded", id, true)
 							}
@@ -1479,7 +1479,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						if p.Runtime != nil {
 							imgID := toIntAny(a[1])
 							p.Runtime.Post(func() {
-								_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event(%q)); })();`, imgID, evName))
+								_, _ = p.Runtime.Call("__dispatchEventByID", imgID, evName, false)
 							})
 						}
 					}
@@ -1998,7 +1998,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	}
 	id := p.JSDOM.ID(n)
 	fireLoad := func() {
-		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event("load")); })();`, id))
+		_, _ = p.Runtime.Call("__dispatchEventByID", id, "load", false)
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		if subDoc, err := dom.ParseString(srcdoc); err == nil {
@@ -2108,16 +2108,8 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 					if targetOrigin != "*" && targetOrigin != "" && parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin) {
 						return
 					}
-					origJSON, _ := json.Marshal(iframeOrigin)
 					rt.Post(func() {
-						src := fmt.Sprintf(`(function(){
-							var d = null;
-							try { d = JSON.parse(%s); } catch(_) {}
-							var el = __wrap(%d);
-							var ev = new MessageEvent("message", { data: d, origin: %s, source: el ? el.contentWindow : null });
-							window.dispatchEvent(ev);
-						})();`, strconv.Quote(dataJSON), id, string(origJSON))
-						_, _ = rt.EvalAny(src)
+						_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, iframeOrigin)
 					})
 				},
 			})

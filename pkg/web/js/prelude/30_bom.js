@@ -5,7 +5,15 @@
 "use strict";
 (function () {
   const g = globalThis;
-  const define = g.__define;
+  const _int = g.__internal;
+  const __host = g.__host;
+  const __webapi = g.__webapi;
+  const __crypto = g.__crypto;
+  const __canvas2d = g.__canvas2d;
+  const __cssom = g.__cssom;
+  const __dom = g.__dom;
+  const __wasm = g.__wasm;
+  const define = _int.__define;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
 
   // ---- Window as EventTarget ----------------------------------------------
@@ -15,7 +23,7 @@
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
     define(Window.prototype, m, EventTarget.prototype[m]);
   }
-  g.__defineHandlers(g, g.__handlerNames.concat([
+  _int.__defineHandlers(g, _int.__handlerNames.concat([
     "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage",
     "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline",
     "onoffline", "onunhandledrejection", "onrejectionhandled", "onlanguagechange",
@@ -283,7 +291,7 @@
     };
   }
   define(g, "location", makeLocation(initialURL));
-  if (g.__navTimingEntry && g.__navTimingEntry._e) g.__navTimingEntry._e.name = g.location.href;
+  if (_int.__navTimingEntry && _int.__navTimingEntry._e) _int.__navTimingEntry._e.name = g.location.href;
   define(g, "origin", g.location.origin);
 
   define(g, "history", {
@@ -338,7 +346,7 @@
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
     if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
-    if (g.__scheduleObserverCheck) g.__scheduleObserverCheck();
+    if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
   });
   define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
@@ -356,7 +364,7 @@
     lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
     unlock() {}
   }
-  g.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
+  _int.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
   class Screen extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get width() { return vp()[0]; }
@@ -370,7 +378,7 @@
     get isExtended() { return false; }
     get orientation() { return screenOrientation; }
   }
-  g.__defineHandlers(Screen.prototype, ["onchange"]);
+  _int.__defineHandlers(Screen.prototype, ["onchange"]);
   const screenOrientation = Object.create(ScreenOrientation.prototype);
   define(g, "ScreenOrientation", ScreenOrientation);
   define(g, "Screen", Screen);
@@ -388,7 +396,7 @@
     get height() { return vp()[1]; }
     get scale() { return 1; }
   }
-  g.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
+  _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
   define(g, "VisualViewport", VisualViewport);
   define(g, "visualViewport", Object.create(VisualViewport.prototype));
 
@@ -1325,7 +1333,7 @@
   let nextFetch = 1;
   const fetches = new Map();
   const abortReasonOf = (sig) => (sig && sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
-  define(g, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
+  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
     const p = fetches.get(id);
     if (!p) return;
     fetches.delete(id);
@@ -1490,7 +1498,7 @@
     }
   }
   XMLHttpRequest.UNSENT = 0; XMLHttpRequest.OPENED = 1; XMLHttpRequest.HEADERS_RECEIVED = 2; XMLHttpRequest.LOADING = 3; XMLHttpRequest.DONE = 4;
-  g.__defineHandlers(XMLHttpRequest.prototype, ["onreadystatechange", "onload", "onerror", "onabort", "onprogress", "onloadend", "ontimeout"]);
+  _int.__defineHandlers(XMLHttpRequest.prototype, ["onreadystatechange", "onload", "onerror", "onabort", "onprogress", "onloadend", "ontimeout"]);
   define(g, "XMLHttpRequest", XMLHttpRequest);
 
   // ---- CSS, getComputedStyle, matchMedia, getSelection, Fonts, Sheets -----
@@ -1504,7 +1512,7 @@
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
   define(g, "getComputedStyle", (el) => {
-    const id = g.__idOf ? g.__idOf(el) : 0;
+    const id = _int.__idOf ? _int.__idOf(el) : 0;
     const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop) || "" : "");
     const obj = {
       getPropertyValue: (p) => get(String(p)),
@@ -1547,7 +1555,7 @@
     addListener(fn) { if (fn !== null && fn !== undefined) this.addEventListener("change", fn); }
     removeListener(fn) { if (fn !== null && fn !== undefined) this.removeEventListener("change", fn); }
   }
-  g.__defineHandlers(MediaQueryList.prototype, ["onchange"]);
+  _int.__defineHandlers(MediaQueryList.prototype, ["onchange"]);
   define(g, "MediaQueryList", MediaQueryList);
   define(g, "matchMedia", (query) => {
     const q = String(query);
@@ -1556,7 +1564,7 @@
     if (mqlList.length < 256) mqlList.push(mql);
     return mql;
   });
-  define(g, "__notifyMediaChange", () => {
+  define(_int, "__notifyMediaChange", () => {
     for (const mql of mqlList) {
       const next = evalMediaQuery(mql._mq.query);
       if (next !== mql._mq.matches) {
@@ -1581,7 +1589,7 @@
     forEach() {},
     [Symbol.iterator]: function* () {},
   });
-  define(g, "__fontFaceSet", fontFaceSet);
+  define(_int, "__fontFaceSet", fontFaceSet);
   define(g, "FontFace", class FontFace { constructor(f, s, d) { this.family = f; this.source = s; this.descriptors = d; this.status = "loaded"; this.loaded = Promise.resolve(this); } load() { return this.loaded; } });
   class CSSRule {
     constructor(cssText = "", type = 0) { this.cssText = String(cssText); this.type = type; this.parentRule = null; this.parentStyleSheet = null; }
@@ -1633,15 +1641,15 @@
   define(g, "StyleSheet", StyleSheet);
   define(g, "CSSStyleSheet", CSSStyleSheet);
   const sheetMap = new WeakMap();
-  define(g, "__sheetFor", (el) => {
+  define(_int, "__sheetFor", (el) => {
     let s = sheetMap.get(el);
     if (!s) { s = new CSSStyleSheet(); s.ownerNode = el; sheetMap.set(el, s); }
     return s;
   });
-  define(g, "__styleSheets", () => {
+  define(_int, "__styleSheets", () => {
     if (!g.document) return [];
     const list = [];
-    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) list.push(g.__sheetFor(el));
+    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) list.push(_int.__sheetFor(el));
     return list;
   });
 
@@ -1716,7 +1724,7 @@
           }));
         }
       }
-      if (entries.length) g.__guard(obs._cb, obs, [entries, obs]);
+      if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
     }
     for (const obs of Array.from(activeIntersectionObservers)) {
       if (typeof obs._cb !== "function" || obs._targets.size === 0) continue;
@@ -1730,7 +1738,7 @@
       if (obs._records.length) {
         const recs = obs._records;
         obs._records = [];
-        g.__guard(obs._cb, obs, [recs, obs]);
+        _int.__guard(obs._cb, obs, [recs, obs]);
       }
     }
   }
@@ -1740,7 +1748,7 @@
     observerCheckQueued = true;
     g.queueMicrotask(flushObservers);
   }
-  define(g, "__scheduleObserverCheck", scheduleObserverCheck);
+  define(_int, "__scheduleObserverCheck", scheduleObserverCheck);
 
   class ResizeObserverEntry {}
   class IntersectionObserverEntry {}
@@ -1814,7 +1822,7 @@
     }
     start() {} close() { this._other = null; }
   }
-  g.__defineHandlers(MessagePort.prototype, ["onmessage", "onmessageerror"]);
+  _int.__defineHandlers(MessagePort.prototype, ["onmessage", "onmessageerror"]);
   class MessageChannel {
     constructor() {
       this.port1 = new MessagePort();
@@ -1852,8 +1860,8 @@
       __bcChannels.delete(this);
     }
   }
-  g.__defineHandlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
-  define(g, "__bcDeliver", (name, dataJSON, origin) => {
+  _int.__defineHandlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
+  define(_int, "__bcDeliver", (name, dataJSON, origin) => {
     for (const ch of Array.from(__bcChannels)) {
       if (!ch._closed && ch.name === String(name)) {
         let data = null;
@@ -1862,7 +1870,7 @@
       }
     }
   });
-  define(g, "__deliverWindowMessage", (dataJSON, origin) => {
+  define(_int, "__deliverWindowMessage", (dataJSON, origin) => {
     let data = null;
     try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
     g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: null }));
@@ -2042,7 +2050,7 @@
     constructor(canvas) {
       this.canvas = canvas;
       Object.defineProperty(this, "_s", { value: ctxInit(), writable: true });
-      this._id = g.__idOf ? g.__idOf(canvas) : 0;
+      this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       this._ops = [];
       this._dirty = false;
       this._m = [1, 0, 0, 1, 0, 0];
@@ -2416,7 +2424,7 @@
   // __canvasEncode(canvas, type, quality) is HTMLCanvasElement's toDataURL
   // and toBlob: [mime, base64] of the canvas bitmap, or null when it has no
   // pixels. A canvas without a context encodes as a transparent bitmap.
-  define(g, "__canvasEncode", (canvas, type, quality) => {
+  define(_int, "__canvasEncode", (canvas, type, quality) => {
     const w = canvas.width | 0, h = canvas.height | 0;
     if (w <= 0 || h <= 0) return null;
     const ctx = canvasCtxs.get(canvas);
@@ -2427,7 +2435,7 @@
   });
   // __canvasResized: setting width or height resets the bitmap and the
   // context's state (HTML Â§4.12.5 "set bitmap dimensions").
-  define(g, "__canvasResized", (canvas) => {
+  define(_int, "__canvasResized", (canvas) => {
     const ctx = canvasCtxs.get(canvas);
     if (!ctx) return;
     ctx._m = [1, 0, 0, 1, 0, 0]; ctx._dash = []; ctx._stack = []; ctx._s = ctxInit(); ctx._path = [];
@@ -2438,16 +2446,297 @@
       ctx._gw = w; ctx._gh = h; ctx._gms = null;
     }
   });
-  define(g, "__flushCanvases", () => {
+  define(_int, "__flushCanvases", () => {
     if (__dirtyCanvases.size === 0) return;
     for (const c of Array.from(__dirtyCanvases)) c._flush();
   });
   define(g, "CanvasRenderingContext2D", CanvasRenderingContext2D);
+
+  // ---- WebGLRenderingContext & WebGL2RenderingContext ----------------------
+  class WebGLObject {}
+  class WebGLBuffer extends WebGLObject {}
+  class WebGLFramebuffer extends WebGLObject {}
+  class WebGLProgram extends WebGLObject { constructor() { super(); this._shaders = []; this._attribs = new Map(); this._nextAttrib = 0; } }
+  class WebGLQuery extends WebGLObject {}
+  class WebGLRenderbuffer extends WebGLObject {}
+  class WebGLSampler extends WebGLObject {}
+  class WebGLShader extends WebGLObject { constructor(type) { super(); this._type = type; this._src = ""; } }
+  class WebGLSync extends WebGLObject {}
+  class WebGLTexture extends WebGLObject {}
+  class WebGLTransformFeedback extends WebGLObject {}
+  class WebGLVertexArrayObject extends WebGLObject {}
+  class WebGLUniformLocation { constructor(name) { this._name = name; } }
+  class WebGLActiveInfo {
+    constructor(name, size, type) { this.name = name; this.size = size; this.type = type; }
+  }
+  class WebGLShaderPrecisionFormat {
+    constructor(rangeMin, rangeMax, precision) {
+      this.rangeMin = rangeMin;
+      this.rangeMax = rangeMax;
+      this.precision = precision;
+    }
+  }
+  class WebGLContextEvent extends Event {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.statusMessage = init.statusMessage != null ? String(init.statusMessage) : "";
+    }
+  }
+
+  const GL_CONSTS = {
+    DEPTH_BUFFER_BIT: 0x00000100, STENCIL_BUFFER_BIT: 0x00000400, COLOR_BUFFER_BIT: 0x00004000,
+    POINTS: 0x0000, LINES: 0x0001, LINE_LOOP: 0x0002, LINE_STRIP: 0x0003,
+    TRIANGLES: 0x0004, TRIANGLE_STRIP: 0x0005, TRIANGLE_FAN: 0x0006,
+    ZERO: 0, ONE: 1, SRC_COLOR: 0x0300, ONE_MINUS_SRC_COLOR: 0x0301, SRC_ALPHA: 0x0302,
+    ONE_MINUS_SRC_ALPHA: 0x0303, DST_ALPHA: 0x0304, ONE_MINUS_DST_ALPHA: 0x0305,
+    DST_COLOR: 0x0306, ONE_MINUS_DST_COLOR: 0x0307, SRC_ALPHA_SATURATE: 0x0308,
+    FUNC_ADD: 0x8006, BLEND_EQUATION: 0x8009, BLEND_EQUATION_RGB: 0x8009, BLEND_EQUATION_ALPHA: 0x883D,
+    FUNC_SUBTRACT: 0x800A, FUNC_REVERSE_SUBTRACT: 0x800B,
+    CULL_FACE: 0x0B44, DEPTH_TEST: 0x0B71, STENCIL_TEST: 0x0B90, VIEWPORT: 0x0BA2,
+    BLEND: 0x0BE2, SCISSOR_BOX: 0x0C10, SCISSOR_TEST: 0x0C11, COLOR_CLEAR_VALUE: 0x0C22,
+    UNPACK_ALIGNMENT: 0x0CF5, PACK_ALIGNMENT: 0x0D05,
+    MAX_TEXTURE_SIZE: 0x0D33, MAX_VIEWPORT_DIMS: 0x0D3A, SUBPIXEL_BITS: 0x0D50,
+    RED_BITS: 0x0D52, GREEN_BITS: 0x0D53, BLUE_BITS: 0x0D54, ALPHA_BITS: 0x0D55,
+    DEPTH_BITS: 0x0D56, STENCIL_BITS: 0x0D57,
+    TEXTURE_2D: 0x0DE1, TEXTURE_CUBE_MAP: 0x8513,
+    NO_ERROR: 0, INVALID_ENUM: 0x0500, INVALID_VALUE: 0x0501, INVALID_OPERATION: 0x0502, OUT_OF_MEMORY: 0x0505,
+    BYTE: 0x1400, UNSIGNED_BYTE: 0x1401, SHORT: 0x1402, UNSIGNED_SHORT: 0x1403,
+    INT: 0x1404, UNSIGNED_INT: 0x1405, FLOAT: 0x1406,
+    ALPHA: 0x1906, RGB: 0x1907, RGBA: 0x1908, LUMINANCE: 0x1909, LUMINANCE_ALPHA: 0x190A,
+    VENDOR: 0x1F00, RENDERER: 0x1F01, VERSION: 0x1F02, SHADING_LANGUAGE_VERSION: 0x8B8C,
+    NEAREST: 0x2600, LINEAR: 0x2601, NEAREST_MIPMAP_NEAREST: 0x2700, LINEAR_MIPMAP_NEAREST: 0x2701,
+    NEAREST_MIPMAP_LINEAR: 0x2702, LINEAR_MIPMAP_LINEAR: 0x2703,
+    TEXTURE_MAG_FILTER: 0x2800, TEXTURE_MIN_FILTER: 0x2801, TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+    REPEAT: 0x2901, CLAMP_TO_EDGE: 0x812F, MIRRORED_REPEAT: 0x8370,
+    SAMPLE_BUFFERS: 0x80A8, SAMPLES: 0x80A9,
+    ALIASED_POINT_SIZE_RANGE: 0x846D, ALIASED_LINE_WIDTH_RANGE: 0x846E,
+    TEXTURE0: 0x84C0, ACTIVE_TEXTURE: 0x84E0, MAX_RENDERBUFFER_SIZE: 0x84E8, MAX_CUBE_MAP_TEXTURE_SIZE: 0x851C,
+    ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893,
+    STREAM_DRAW: 0x88E0, STATIC_DRAW: 0x88E4, DYNAMIC_DRAW: 0x88E8,
+    MAX_VERTEX_ATTRIBS: 0x8869, MAX_TEXTURE_IMAGE_UNITS: 0x8872,
+    FRAGMENT_SHADER: 0x8B30, VERTEX_SHADER: 0x8B31,
+    MAX_VERTEX_TEXTURE_IMAGE_UNITS: 0x8B4C, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8B4D,
+    DELETE_STATUS: 0x8B80, COMPILE_STATUS: 0x8B81, LINK_STATUS: 0x8B82, VALIDATE_STATUS: 0x8B83,
+    ATTACHED_SHADERS: 0x8B85, ACTIVE_UNIFORMS: 0x8B86, ACTIVE_ATTRIBUTES: 0x8B89,
+    MAX_VERTEX_UNIFORM_VECTORS: 0x8DFB, MAX_VARYING_VECTORS: 0x8DFC, MAX_FRAGMENT_UNIFORM_VECTORS: 0x8DFD,
+    LOW_FLOAT: 0x8DF0, MEDIUM_FLOAT: 0x8DF1, HIGH_FLOAT: 0x8DF2,
+    LOW_INT: 0x8DF3, MEDIUM_INT: 0x8DF4, HIGH_INT: 0x8DF5,
+    FRAMEBUFFER: 0x8D40, RENDERBUFFER: 0x8D41, COLOR_ATTACHMENT0: 0x8CE0,
+    FRAMEBUFFER_COMPLETE: 0x8CD5,
+    UNPACK_FLIP_Y_WEBGL: 0x9240, UNPACK_PREMULTIPLY_ALPHA_WEBGL: 0x9241, CONTEXT_LOST_WEBGL: 0x9242,
+  };
+
+  const WEBGL_EXTENSIONS = [
+    "ANGLE_instanced_arrays", "EXT_blend_minmax", "EXT_color_buffer_half_float",
+    "EXT_float_blend", "EXT_frag_depth", "EXT_shader_texture_lod",
+    "EXT_texture_compression_bptc", "EXT_texture_compression_rgtc",
+    "EXT_texture_filter_anisotropic", "OES_element_index_uint",
+    "OES_fbo_render_mipmap", "OES_standard_derivatives", "OES_texture_float",
+    "OES_texture_float_linear", "OES_texture_half_float", "OES_texture_half_float_linear",
+    "OES_vertex_array_object", "WEBGL_color_buffer_float",
+    "WEBGL_compressed_texture_s3tc", "WEBGL_debug_renderer_info",
+    "WEBGL_debug_shaders", "WEBGL_depth_texture", "WEBGL_draw_buffers",
+    "WEBGL_lose_context", "WEBGL_multi_draw",
+  ];
+
+  class WebGLRenderingContext {
+    constructor(canvas, attrs, version = 1) {
+      this.canvas = canvas;
+      this.drawingBufferColorSpace = "srgb";
+      this._version = version;
+      this._lost = false;
+      this._error = 0;
+      this._clearColor = new Float32Array([0, 0, 0, 0]);
+      this._program = null;
+      this._exts = new Map();
+      const a = attrs && typeof attrs === "object" ? attrs : {};
+      this._attrs = {
+        alpha: a.alpha !== undefined ? !!a.alpha : true,
+        antialias: a.antialias !== undefined ? !!a.antialias : true,
+        depth: a.depth !== undefined ? !!a.depth : true,
+        desynchronized: !!a.desynchronized,
+        failIfMajorPerformanceCaveat: !!a.failIfMajorPerformanceCaveat,
+        powerPreference: a.powerPreference || "default",
+        premultipliedAlpha: a.premultipliedAlpha !== undefined ? !!a.premultipliedAlpha : true,
+        preserveDrawingBuffer: !!a.preserveDrawingBuffer,
+        stencil: !!a.stencil,
+        xrCompatible: !!a.xrCompatible,
+      };
+    }
+    get drawingBufferWidth() { return this.canvas ? (this.canvas.width | 0) : 300; }
+    get drawingBufferHeight() { return this.canvas ? (this.canvas.height | 0) : 150; }
+    getContextAttributes() { return Object.assign({}, this._attrs); }
+    isContextLost() { return this._lost; }
+    getError() { const e = this._error; this._error = 0; return e; }
+    getSupportedExtensions() { return WEBGL_EXTENSIONS.slice(); }
+    getExtension(name) {
+      name = String(name);
+      if (this._exts.has(name)) return this._exts.get(name);
+      if (!WEBGL_EXTENSIONS.includes(name)) return null;
+      let ext = {};
+      if (name === "WEBGL_debug_renderer_info") {
+        ext = { UNMASKED_VENDOR_WEBGL: 0x9245, UNMASKED_RENDERER_WEBGL: 0x9246 };
+      } else if (name === "EXT_texture_filter_anisotropic") {
+        ext = { TEXTURE_MAX_ANISOTROPY_EXT: 0x84FE, MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84FF };
+      } else if (name === "WEBGL_lose_context") {
+        ext = { loseContext: () => { this._lost = true; }, restoreContext: () => { this._lost = false; } };
+      } else if (name === "OES_vertex_array_object") {
+        ext = {
+          VERTEX_ARRAY_BINDING_OES: 0x85B5,
+          createVertexArrayOES: () => new WebGLVertexArrayObject(),
+          deleteVertexArrayOES: () => {},
+          isVertexArrayOES: (o) => o instanceof WebGLVertexArrayObject,
+          bindVertexArrayOES: () => {},
+        };
+      } else if (name === "WEBGL_debug_shaders") {
+        ext = { getTranslatedShaderSource: (s) => (s && s._src ? s._src : "") };
+      }
+      this._exts.set(name, ext);
+      return ext;
+    }
+    getParameter(p) {
+      switch (p) {
+        case 0x1F00: return "WebKit";
+        case 0x1F01: return "WebKit WebGL";
+        case 0x1F02: return this._version === 2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
+        case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
+        case 0x9245: return "Google Inc. (Apple)";
+        case 0x9246: return "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)";
+        case 0x0D33: case 0x851C: case 0x84E8: return 16384;
+        case 0x0D3A: return new Int32Array([16384, 16384]);
+        case 0x846E: return new Float32Array([1, 1]);
+        case 0x846D: return new Float32Array([1, 511]);
+        case 0x8869: case 0x8872: case 0x8B4C: return 16;
+        case 0x8B4D: return 32;
+        case 0x8DFB: case 0x8DFD: return 1024;
+        case 0x8DFC: return 31;
+        case 0x0D52: case 0x0D53: case 0x0D54: case 0x0D50: return 8;
+        case 0x0D55: return this._attrs.alpha ? 8 : 0;
+        case 0x0D56: return this._attrs.depth ? 24 : 0;
+        case 0x0D57: return this._attrs.stencil ? 8 : 0;
+        case 0x80A8: return this._attrs.antialias ? 1 : 0;
+        case 0x80A9: return this._attrs.antialias ? 4 : 0;
+        case 0x84FF: return 16;
+        case 0x0BA2: case 0x0C10: return new Int32Array([0, 0, this.drawingBufferWidth, this.drawingBufferHeight]);
+        case 0x0C22: return new Float32Array(this._clearColor);
+        default: return 0;
+      }
+    }
+    getShaderPrecisionFormat(_shaderType, precisionType) {
+      if (precisionType === 0x8DF3 || precisionType === 0x8DF4 || precisionType === 0x8DF5) {
+        return new WebGLShaderPrecisionFormat(31, 30, 0);
+      }
+      return new WebGLShaderPrecisionFormat(127, 127, 23);
+    }
+    createShader(type) { return new WebGLShader(type); }
+    shaderSource(shader, src) { if (shader) shader._src = String(src); }
+    compileShader() {}
+    getShaderParameter(_shader, pname) { return pname === 0x8B81 ? true : 0; }
+    getShaderInfoLog() { return ""; }
+    deleteShader() {}
+    createProgram() { return new WebGLProgram(); }
+    attachShader(prog, shader) { if (prog && shader) prog._shaders.push(shader); }
+    detachShader() {}
+    linkProgram() {}
+    validateProgram() {}
+    getProgramParameter(_prog, pname) { return pname === 0x8B82 || pname === 0x8B83 ? true : 0; }
+    getProgramInfoLog() { return ""; }
+    useProgram(prog) { this._program = prog; }
+    deleteProgram() {}
+    getAttribLocation(prog, name) {
+      if (!prog) return -1;
+      name = String(name);
+      if (!prog._attribs.has(name)) prog._attribs.set(name, prog._nextAttrib++);
+      return prog._attribs.get(name);
+    }
+    getUniformLocation(_prog, name) { return new WebGLUniformLocation(String(name)); }
+    getActiveAttrib() { return new WebGLActiveInfo("", 1, 0x1406); }
+    getActiveUniform() { return new WebGLActiveInfo("", 1, 0x1406); }
+    createBuffer() { return new WebGLBuffer(); }
+    bindBuffer() {}
+    bufferData() {}
+    bufferSubData() {}
+    deleteBuffer() {}
+    enableVertexAttribArray() {}
+    disableVertexAttribArray() {}
+    vertexAttribPointer() {}
+    uniform1f() {} uniform2f() {} uniform3f() {} uniform4f() {}
+    uniform1i() {} uniform2i() {} uniform3i() {} uniform4i() {}
+    uniform1fv() {} uniform2fv() {} uniform3fv() {} uniform4fv() {}
+    uniform1iv() {} uniform2iv() {} uniform3iv() {} uniform4iv() {}
+    uniformMatrix2fv() {} uniformMatrix3fv() {} uniformMatrix4fv() {}
+    viewport() {} scissor() {}
+    clearColor(r, g2, b, a) { this._clearColor[0] = +r || 0; this._clearColor[1] = +g2 || 0; this._clearColor[2] = +b || 0; this._clearColor[3] = +a || 0; }
+    clearDepth() {} clearStencil() {} clear() {}
+    enable() {} disable() {} blendFunc() {} blendFuncSeparate() {} blendEquation() {}
+    cullFace() {} frontFace() {} depthFunc() {} depthMask() {} colorMask() {} lineWidth() {}
+    pixelStorei() {} activeTexture() {}
+    createTexture() { return new WebGLTexture(); }
+    bindTexture() {} texImage2D() {} texSubImage2D() {} texParameteri() {} texParameterf() {} generateMipmap() {} deleteTexture() {}
+    createFramebuffer() { return new WebGLFramebuffer(); }
+    bindFramebuffer() {} framebufferTexture2D() {} framebufferRenderbuffer() {}
+    checkFramebufferStatus() { return 0x8CD5; }
+    deleteFramebuffer() {}
+    createRenderbuffer() { return new WebGLRenderbuffer(); }
+    bindRenderbuffer() {} renderbufferStorage() {} deleteRenderbuffer() {}
+    drawArrays() {} drawElements() {}
+    readPixels(_x, _y, _w, _h, _fmt, _type, pixels) { if (pixels && pixels.fill) pixels.fill(0); }
+    finish() {} flush() {}
+  }
+  for (const [k, v] of Object.entries(GL_CONSTS)) {
+    Object.defineProperty(WebGLRenderingContext, k, { value: v, enumerable: true });
+    Object.defineProperty(WebGLRenderingContext.prototype, k, { value: v, enumerable: true });
+  }
+  class WebGL2RenderingContext extends WebGLRenderingContext {
+    constructor(canvas, attrs) { super(canvas, attrs, 2); }
+    createVertexArray() { return new WebGLVertexArrayObject(); }
+    deleteVertexArray() {}
+    isVertexArray(o) { return o instanceof WebGLVertexArrayObject; }
+    bindVertexArray() {}
+    createQuery() { return new WebGLQuery(); }
+    deleteQuery() {}
+    createSampler() { return new WebGLSampler(); }
+    deleteSampler() {}
+    createTransformFeedback() { return new WebGLTransformFeedback(); }
+    deleteTransformFeedback() {}
+    fenceSync() { return new WebGLSync(); }
+    deleteSync() {}
+    drawArraysInstanced() {}
+    drawElementsInstanced() {}
+    vertexAttribDivisor() {}
+  }
+  for (const [k, v] of Object.entries(GL_CONSTS)) {
+    Object.defineProperty(WebGL2RenderingContext, k, { value: v, enumerable: true });
+  }
+  for (const [name, C] of [
+    ["WebGLObject", WebGLObject], ["WebGLBuffer", WebGLBuffer], ["WebGLFramebuffer", WebGLFramebuffer],
+    ["WebGLProgram", WebGLProgram], ["WebGLQuery", WebGLQuery], ["WebGLRenderbuffer", WebGLRenderbuffer],
+    ["WebGLSampler", WebGLSampler], ["WebGLShader", WebGLShader], ["WebGLSync", WebGLSync],
+    ["WebGLTexture", WebGLTexture], ["WebGLTransformFeedback", WebGLTransformFeedback],
+    ["WebGLVertexArrayObject", WebGLVertexArrayObject], ["WebGLUniformLocation", WebGLUniformLocation],
+    ["WebGLActiveInfo", WebGLActiveInfo], ["WebGLShaderPrecisionFormat", WebGLShaderPrecisionFormat],
+    ["WebGLContextEvent", WebGLContextEvent], ["WebGLRenderingContext", WebGLRenderingContext],
+    ["WebGL2RenderingContext", WebGL2RenderingContext],
+  ]) {
+    define(g, name, C);
+  }
+
   const canvasCtxs = new WeakMap();
-  define(g, "__canvasContext", (canvas, kind) => {
+  const webglCtxs = new WeakMap();
+  define(_int, "__canvasContext", (canvas, kind, attrs) => {
     if (kind === "2d") {
+      if (webglCtxs.has(canvas)) return null;
       let c = canvasCtxs.get(canvas);
       if (!c) { c = new CanvasRenderingContext2D(canvas); canvasCtxs.set(canvas, c); }
+      return c;
+    }
+    if (kind === "webgl" || kind === "experimental-webgl" || kind === "webgl2") {
+      if (canvasCtxs.has(canvas)) return null;
+      let c = webglCtxs.get(canvas);
+      if (!c) {
+        c = kind === "webgl2" ? new WebGL2RenderingContext(canvas, attrs) : new WebGLRenderingContext(canvas, attrs, 1);
+        webglCtxs.set(canvas, c);
+      }
       return c;
     }
     return null;
@@ -2503,15 +2792,15 @@
   }
   WebSocket.CONNECTING = 0; WebSocket.OPEN = 1; WebSocket.CLOSING = 2; WebSocket.CLOSED = 3;
   WebSocket.prototype.CONNECTING = 0; WebSocket.prototype.OPEN = 1; WebSocket.prototype.CLOSING = 2; WebSocket.prototype.CLOSED = 3;
-  g.__defineHandlers(WebSocket.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
-  g.__wsOpen = (id, protocol) => {
+  _int.__defineHandlers(WebSocket.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
+  _int.__wsOpen = (id, protocol) => {
     const ws = __wsMap.get(id);
     if (!ws || ws.readyState !== 0) return;
     ws.readyState = 1;
     ws.protocol = String(protocol || "");
     ws.dispatchEvent(new Event("open"));
   };
-  g.__wsMsg = (id, isBinary, data) => {
+  _int.__wsMsg = (id, isBinary, data) => {
     const ws = __wsMap.get(id);
     if (!ws || ws.readyState !== 1) return;
     let payload = data;
@@ -2521,12 +2810,12 @@
     }
     ws.dispatchEvent(new MessageEvent("message", { data: payload, origin: ws.url }));
   };
-  g.__wsError = (id) => {
+  _int.__wsError = (id) => {
     const ws = __wsMap.get(id);
     if (!ws) return;
     ws.dispatchEvent(new Event("error"));
   };
-  g.__wsClose = (id, code, reason, wasClean) => {
+  _int.__wsClose = (id, code, reason, wasClean) => {
     const ws = __wsMap.get(id);
     if (!ws) return;
     __wsMap.delete(id);
@@ -2562,7 +2851,7 @@
       if (this._id) host("rtcDCClose", this._id);
     }
   }
-  g.__defineHandlers(RTCDataChannel.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
+  _int.__defineHandlers(RTCDataChannel.prototype, ["onopen", "onmessage", "onerror", "onclose"]);
   class RTCPeerConnection extends EventTarget {
     constructor(cfg = {}) {
       super();
@@ -2672,7 +2961,7 @@
       }
     }
   }
-  g.__rtcIce = (pcId, candJSON) => {
+  _int.__rtcIce = (pcId, candJSON) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     let cand = null;
@@ -2683,7 +2972,7 @@
     ev.candidate = cand;
     pc.dispatchEvent(ev);
   };
-  g.__rtcState = (pcId, conn, ice, gather, sig) => {
+  _int.__rtcState = (pcId, conn, ice, gather, sig) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     const prevConn = pc.connectionState;
@@ -2697,7 +2986,7 @@
     if (ice && ice !== prevIce) pc.dispatchEvent(new Event("iceconnectionstatechange"));
     if (sig && sig !== prevSig) pc.dispatchEvent(new Event("signalingstatechange"));
   };
-  g.__rtcDC = (pcId, dcId, label) => {
+  _int.__rtcDC = (pcId, dcId, label) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     const dc = new RTCDataChannel(label, dcId);
@@ -2706,26 +2995,26 @@
     ev.channel = dc;
     pc.dispatchEvent(ev);
   };
-  g.__rtcDCOpen = (dcId) => {
+  _int.__rtcDCOpen = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     dc.readyState = "open";
     dc.dispatchEvent(new Event("open"));
   };
-  g.__rtcDCMsg = (dcId, isBin, data) => {
+  _int.__rtcDCMsg = (dcId, isBin, data) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     const payload = isBin ? __b64ToBytes(data).buffer : data;
     dc.dispatchEvent(new MessageEvent("message", { data: payload }));
   };
-  g.__rtcDCClose = (dcId) => {
+  _int.__rtcDCClose = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     __rtcDCs.delete(dcId);
     dc.readyState = "closed";
     dc.dispatchEvent(new Event("close"));
   };
-  g.__rtcTrack = (pcId, trackId, kind, streamId) => {
+  _int.__rtcTrack = (pcId, trackId, kind, streamId) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     const track = new MediaStreamTrack(kind || "video", "Remote " + (kind || "video"), { id: trackId });
@@ -2736,7 +3025,7 @@
     ev.streams = [stream];
     pc.dispatchEvent(ev);
   };
-  g.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
+  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
@@ -3069,13 +3358,13 @@
   const __wasmMemories = new Map();
   let __wasmNextId = 1;
 
-  g.__wasmImportCall = (id, modName, fnName, ...args) => {
+  _int.__wasmImportCall = (id, modName, fnName, ...args) => {
     const imp = __wasmImports.get(id);
     const fn = imp && imp[modName] && imp[modName][fnName];
     if (typeof fn === "function") return fn(...args);
     return 0;
   };
-  g.__wasmMemSyncFromGo = (id, b64) => {
+  _int.__wasmMemSyncFromGo = (id, b64) => {
     const mem = __wasmMemories.get(id);
     if (!mem || !b64) return;
     const u8 = __b64ToBytes(b64);
@@ -3084,7 +3373,7 @@
     }
     new Uint8Array(mem.buffer).set(u8);
   };
-  g.__wasmMemSyncToGo = (id) => {
+  _int.__wasmMemSyncToGo = (id) => {
     const mem = __wasmMemories.get(id);
     if (!mem) return "";
     return __bytesToB64(new Uint8Array(mem.buffer));
@@ -3150,7 +3439,7 @@
         mem._instId = instId;
         __wasmMemories.set(instId, mem);
         const initB64 = __wasm("memRead", instId);
-        if (initB64) g.__wasmMemSyncFromGo(instId, initB64);
+        if (initB64) _int.__wasmMemSyncFromGo(instId, initB64);
         this.exports[memName] = mem;
       }
       for (const name of fnNames || []) {
@@ -3159,7 +3448,7 @@
           const res = __wasm("call", instId, name, ...args);
           if (mem) {
             const afterB64 = __wasm("memRead", instId);
-            if (afterB64) g.__wasmMemSyncFromGo(instId, afterB64);
+            if (afterB64) _int.__wasmMemSyncFromGo(instId, afterB64);
           }
           return res;
         };

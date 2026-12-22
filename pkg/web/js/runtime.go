@@ -67,6 +67,9 @@ type Runtime struct {
 	errs    []error
 	wasm    *wasmState
 
+	internalVal q.Value
+	hasInternal bool
+
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
 
@@ -113,6 +116,10 @@ func New(opt Options) (*Runtime, error) {
 // Close frees the VM and any WebAssembly runtime.
 func (r *Runtime) Close() error {
 	r.closeWasm()
+	if r.hasInternal {
+		r.internalVal.Free()
+		r.hasInternal = false
+	}
 	return r.vm.Close()
 }
 
@@ -154,6 +161,21 @@ func (r *Runtime) RunPrelude() error {
 			return fmt.Errorf("js: %s: %w", n, err)
 		}
 	}
+	if r.hasInternal {
+		r.internalVal.Free()
+		r.hasInternal = false
+	}
+	if iv, err := r.vm.EvalValue("globalThis.__internal", q.EvalGlobal); err == nil {
+		if !iv.IsUndefined() {
+			r.internalVal = iv
+			r.hasInternal = true
+		} else {
+			iv.Free()
+		}
+	}
+	// Remove all internal __* host functions and prelude bindings from globalThis
+	// so Object.getOwnPropertyNames(window) matches a real browser's global surface.
+	_, _ = r.vm.Eval(`(function(){ for (const k of Object.getOwnPropertyNames(globalThis)) { if (k.startsWith("__")) { try { delete globalThis[k]; } catch (_) {} } } })(); void 0;`, q.EvalGlobal)
 	return nil
 }
 
@@ -330,8 +352,28 @@ func (r *Runtime) EvalValue(src, name string) (string, error) {
 	return fmt.Sprint(val), nil
 }
 
-// Call calls a global function as one task, then runs microtasks.
+// Call calls a prelude-internal callback or global function as one task, then runs microtasks.
 func (r *Runtime) Call(fn string, args ...any) (any, error) {
+	if r.hasInternal {
+		if atom, err := r.vm.NewAtom(fn); err == nil {
+			if fv, err := r.internalVal.GetPropertyValue(atom); err == nil {
+				if !fv.IsUndefined() {
+					r.vm.SetEvalTimeout(r.TaskTimeout)
+					gObj := r.vm.GlobalObject()
+					v, callErr := fv.Call(gObj, args...)
+					gObj.Free()
+					fv.Free()
+					r.vm.SetEvalTimeout(0)
+					if callErr != nil {
+						r.report(callErr)
+					}
+					r.microtasks()
+					return v, callErr
+				}
+				fv.Free()
+			}
+		}
+	}
 	r.vm.SetEvalTimeout(r.TaskTimeout)
 	v, err := r.vm.Call(fn, args...)
 	r.vm.SetEvalTimeout(0)

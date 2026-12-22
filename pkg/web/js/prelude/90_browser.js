@@ -11,11 +11,12 @@
 "use strict";
 (function () {
   const g = globalThis;
-  const define = g.__define;
+  const _int = g.__internal;
+  const define = _int.__define;
   const own = Object.prototype.hasOwnProperty;
   const fnToString = Function.prototype.toString;
-  const engineGlobals = g.__engineGlobals || new Set();
-  delete g.__engineGlobals;
+  const engineGlobals = _int.__engineGlobals || new Set();
+  delete _int.__engineGlobals;
   const brand = (proto, name) => {
     if (proto && typeof proto === "object" && !own.call(proto, Symbol.toStringTag)) {
       Object.defineProperty(proto, Symbol.toStringTag, { value: name, configurable: true });
@@ -170,22 +171,15 @@
   define(Function.prototype, "toString", toString);
   mark(g, 2);
   for (const v of navValues) mark(v, 2);
-  if (Array.isArray(g.__iframeFns)) {
-    for (const [fn, name] of g.__iframeFns) note(fn, name);
-    delete g.__iframeFns;
+  if (Array.isArray(_int.__iframeFns)) {
+    for (const [fn, name] of _int.__iframeFns) note(fn, name);
+    delete _int.__iframeFns;
   }
-  if (g.__navTimingEntry) delete g.__navTimingEntry;
-  // Hide prelude-only helpers and ensure no internal __* globals are
-  // enumerable via Object.keys(window) / for..in.
-  for (const k of ["__define", "__defineHandlers", "__handlerNames", "__reflect"]) {
-    try { delete g[k]; } catch (_) {}
-  }
-  for (const k of Object.getOwnPropertyNames(g)) {
-    if (!k.startsWith("__")) continue;
-    const d = Object.getOwnPropertyDescriptor(g, k);
-    if (d && d.enumerable && d.configurable) {
-      Object.defineProperty(g, k, Object.assign({}, d, { enumerable: false }));
-    }
-  }
+  _int.__markNative = note;
+  delete _int.__navTimingEntry;
+  delete _int.__define;
+  delete _int.__defineHandlers;
+  delete _int.__handlerNames;
+  delete _int.__reflect;
   native.set(toString, "toString");
 })();

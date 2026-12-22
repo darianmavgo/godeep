@@ -73,22 +73,39 @@ func TestEventIsTrustedOwnProperty(t *testing.T) {
 	evalJSON(t, rt, `
 		const e = new Event("x");
 		const d = Object.getOwnPropertyDescriptor(e, "isTrusted");
-		let seen = null, kinds = [];
+		window._seen = null;
+		window._kinds = [];
+		window._order = [];
 		const el = document.createElement("button");
+		el.id = "btn-trust";
 		document.body.appendChild(el);
-		el.addEventListener("click", (ev) => { seen = ev.isTrusted; kinds.push(ev.constructor.name); });
+		el.addEventListener("click", (ev) => { window._seen = ev.isTrusted; window._kinds.push(ev.constructor.name); });
 		el.dispatchEvent(new MouseEvent("click"));
-		const synthetic = seen;
-		__userInput(el, "pointer", "click", {clientX: 1, clientY: 2});
-		const order = [];
-		["pointerover", "pointerenter", "mouseover", "mouseenter"].forEach((t) => el.addEventListener(t, (ev) => order.push(t + ":" + ev.isTrusted)));
-		__userHover(null, el, {clientX: 1, clientY: 2});
+		window._synthetic = window._seen;
+		["pointerover", "pointerenter", "mouseover", "mouseenter"].forEach((t) => el.addEventListener(t, (ev) => window._order.push(t + ":" + ev.isTrusted)));
 		return {
 			own: !!d, configurable: d && d.configurable, enumerable: d && d.enumerable, getter: !!(d && d.get),
 			onProto: Object.prototype.hasOwnProperty.call(Event.prototype, "isTrusted"),
-			value: e.isTrusted, synthetic, trusted: seen, kinds, order,
+			value: e.isTrusted, synthetic: window._synthetic,
 		};
 	`, &got)
+	// Trigger trusted click & hover via internal Go->JS bridge (no global __userInput on window).
+	idNum, err := rt.Call("__idOfSelector", "#btn-trust")
+	if err != nil {
+		t.Fatalf("__idOfSelector: %v", err)
+	}
+	initJSON := `{"clientX":1,"clientY":2,"bubbles":true,"cancelable":true,"composed":true}`
+	if _, err := rt.Call("__interactClick", idNum, initJSON, initJSON, initJSON, initJSON); err != nil {
+		t.Fatalf("__interactClick: %v", err)
+	}
+	if _, err := rt.Call("__interactHover", 0, idNum, initJSON); err != nil {
+		t.Fatalf("__interactHover: %v", err)
+	}
+	var after map[string]any
+	evalJSON(t, rt, `return { trusted: window._seen, kinds: window._kinds, order: window._order };`, &after)
+	got["trusted"] = after["trusted"]
+	got["kinds"] = after["kinds"]
+	got["order"] = after["order"]
 	if got["own"] != true || got["configurable"] != false || got["enumerable"] != true || got["getter"] != true || got["onProto"] != false {
 		t.Errorf("isTrusted descriptor: %v", got)
 	}

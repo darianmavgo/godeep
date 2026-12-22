@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"image"
 	"math"
 	"net/http"
@@ -688,27 +687,22 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 		target = target.Parent
 	}
 	init := p.mouseInitJSON(target, docX, docY, 0, 0, 0)
-	var src strings.Builder
-	if target != p.pointer.hover {
-		fmt.Fprintf(&src, "__userHover(%s, %s, %s);", p.jsNodeRef(p.pointer.hover), p.jsNodeRef(target), init)
+	oldHover := p.pointer.hover
+	p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+	if target != oldHover {
+		oldID, newID := 0, 0
+		if oldHover != nil {
+			oldID = p.JSDOM.ID(oldHover)
+		}
+		if target != nil {
+			newID = p.JSDOM.ID(target)
+		}
+		_, _ = p.Runtime.Call("__interactHover", oldID, newID, init)
 	}
 	if target != nil {
-		ref := p.jsNodeRef(target)
-		fmt.Fprintf(&src, `__userInput(%s, "pointer", "pointermove", %s); __userInput(%s, "mouse", "mousemove", %s);`, ref, init, ref, init)
-	}
-	p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
-	if src.Len() > 0 {
-		_, _ = p.Runtime.EvalAny("(function(){ " + src.String() + " })()")
+		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
 	return p.ConsumeDOMChanged()
-}
-
-// jsNodeRef is a JS expression for n's wrapper, or "null".
-func (p *Page) jsNodeRef(n *dom.Node) string {
-	if n == nil || p.JSDOM == nil {
-		return "null"
-	}
-	return fmt.Sprintf("__wrap(%d)", p.JSDOM.ID(n))
 }
 
 // dispatchMouseClick dispatches the trusted event sequence of a primary
@@ -725,19 +719,7 @@ func (p *Page) dispatchMouseClick(target *dom.Node, x, y float64) (prevented, do
 	downM := p.mouseInitJSON(target, x, y, 1, 1, 0.5)
 	up := p.mouseInitJSON(target, x, y, 0, 0, 0)
 	upM := p.mouseInitJSON(target, x, y, 0, 1, 0)
-	src := fmt.Sprintf(`(function(){
-		const el = %s;
-		if (!el) return 0;
-		let r = 0;
-		if (__userInput(el, "pointer", "pointerdown", %s)) {
-			if (!__userInput(el, "mouse", "mousedown", %s)) r |= 2;
-		}
-		__userInput(el, "pointer", "pointerup", %s);
-		__userInput(el, "mouse", "mouseup", %s);
-		if (!__userInput(el, "pointer", "click", %s)) r |= 1;
-		return r;
-	})()`, p.jsNodeRef(target), down, downM, up, upM, upM)
-	v, err := p.Runtime.EvalAny(src)
+	v, err := p.Runtime.Call("__interactClick", p.JSDOM.ID(target), down, downM, up, upM)
 	if err != nil {
 		return false, false
 	}
@@ -750,12 +732,10 @@ func (p *Page) dispatchFocus(old, next *dom.Node) {
 		return
 	}
 	if old != nil && old != next {
-		id := p.JSDOM.ID(old)
-		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el && el.blur) el.blur(); })()`, id))
+		_, _ = p.Runtime.Call("__blurByID", p.JSDOM.ID(old))
 	}
 	if next != nil {
-		id := p.JSDOM.ID(next)
-		_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el && el.focus) el.focus(); })()`, id))
+		_, _ = p.Runtime.Call("__focusByID", p.JSDOM.ID(next))
 	}
 }
 
@@ -763,8 +743,7 @@ func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
 	if p.Runtime == nil || p.JSDOM == nil || target == nil {
 		return
 	}
-	id := p.JSDOM.ID(target)
-	_, _ = p.Runtime.EvalAny(fmt.Sprintf(`(function(){ const el = __wrap(%d); if (el) el.dispatchEvent(new Event(%q, { bubbles: %v })); })()`, id, typ, bubbles))
+	_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(target), typ, bubbles)
 }
 
 func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (prevented bool) {
@@ -775,13 +754,9 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	if k == "" {
 		k = text
 	}
-	jb, _ := json.Marshal(k)
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	src := fmt.Sprintf(`(function(){
-		return !__userInput(%s, "key", %q, { key: %s, bubbles: true, cancelable: true, composed: true });
-	})()`, p.jsNodeRef(target), typ, string(jb))
-	v, err := p.Runtime.EvalAny(src)
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k)
 	if err != nil {
 		return false
 	}
@@ -795,15 +770,12 @@ func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data 
 	if p.Runtime == nil || p.JSDOM == nil || target == nil {
 		return false
 	}
-	dj := "null"
-	if data != nil {
-		b, _ := json.Marshal(*data)
-		dj = string(b)
+	hasData := data != nil
+	dataStr := ""
+	if hasData {
+		dataStr = *data
 	}
-	src := fmt.Sprintf(`(function(){
-		return !__userInput(%s, "input", %q, { inputType: %q, data: %s, bubbles: true, cancelable: %v, composed: true });
-	})()`, p.jsNodeRef(target), typ, inputType, dj, typ == "beforeinput")
-	v, err := p.Runtime.EvalAny(src)
+	v, err := p.Runtime.Call("__interactInput", p.JSDOM.ID(target), typ, inputType, hasData, dataStr, typ == "beforeinput")
 	if err != nil {
 		return false
 	}
@@ -826,14 +798,7 @@ func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
 		if submitter != nil {
 			sid = p.JSDOM.ID(submitter)
 		}
-		src := fmt.Sprintf(`(function(){
-			const f = __wrap(%d);
-			if (!f) return false;
-			const s = %d ? __wrap(%d) : null;
-			const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
-			return !f.dispatchEvent(ev);
-		})()`, fid, sid, sid)
-		v, err := p.Runtime.EvalAny(src)
+		v, err := p.Runtime.Call("__interactSubmit", fid, sid)
 		if p.ConsumeDOMChanged() {
 			res.Changed = true
 		}

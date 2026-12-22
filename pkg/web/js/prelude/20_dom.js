@@ -5,7 +5,12 @@
 "use strict";
 (function () {
   const g = globalThis;
-  const define = g.__define;
+  const _int = g.__internal;
+  const __dom = g.__dom;
+  const __host = g.__host;
+  const __cssom = g.__cssom;
+  const __now = g.__now;
+  const define = _int.__define;
   const rawD = __dom;
   let domGen = 1;
   let cacheGen = 0;
@@ -29,11 +34,11 @@
     const isMut = MUT_OPS.has(a[0]);
     if (isMut) domGen++;
     const res = rawD(...a);
-    if (isMut && g.__scheduleObserverCheck) g.__scheduleObserverCheck();
+    if (isMut && _int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
-  define(g, "__bumpDomGen", () => { domGen++; });
-  const call = (...a) => { try { return D(...a); } catch (e) { g.__rethrow(e); } };
+  define(_int, "__bumpDomGen", () => { domGen++; });
+  const call = (...a) => { try { return D(...a); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
   const wrappers = new Map();
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
@@ -65,8 +70,8 @@
     return wrapKnown(id, type, tag, ns);
   }
   const wrapList = (ids) => ids.map(wrap);
-  define(g, "__wrap", wrap);
-  define(g, "__idOf", idOf);
+  define(_int, "__wrap", wrap);
+  define(_int, "__idOf", idOf);
 
   // ---- mutation observers ------------------------------------------------
   class MutationRecord {}
@@ -108,7 +113,7 @@
         for (const o of observers.slice()) {
           if (!o._records.length) continue;
           const recs = o._records; o._records = [];
-          g.__guard(o._cb, o, [recs, o]);
+          _int.__guard(o._cb, o, [recs, o]);
         }
       });
     }
@@ -194,12 +199,12 @@
   function connected(node) {
     if (node.nodeType !== 1 && node.nodeType !== 11) return;
     const els = node.nodeType === 1 ? [node] : [];
-    for (const e of node.querySelectorAll("script,link,img,iframe,style" + (g.customElements && g.__hasCustom() ? ",*" : ""))) els.push(e);
+    for (const e of node.querySelectorAll("script,link,img,iframe,style" + (g.customElements && _int.__hasCustom() ? ",*" : ""))) els.push(e);
     for (const e of els) {
       if (!e.isConnected) continue;
       if (e.localName.includes("-")) {
-        const didUpgrade = g.__upgrade(e);
-        if (!didUpgrade && typeof e.connectedCallback === "function") g.__guard(e.connectedCallback, e, []);
+        const didUpgrade = _int.__upgrade(e);
+        if (!didUpgrade && typeof e.connectedCallback === "function") _int.__guard(e.connectedCallback, e, []);
       }
       const t = e.localName;
       if (t === "script" && !started.has(e)) { started.add(e); __host("script", e[ID], inOrderScript(e)); }
@@ -207,17 +212,17 @@
     }
   }
   function disconnected(node) {
-    if (!node || node.nodeType !== 1 || !g.customElements || !g.__hasCustom()) return;
+    if (!node || node.nodeType !== 1 || !g.customElements || !_int.__hasCustom()) return;
     const els = [node];
     for (const e of node.querySelectorAll("*")) els.push(e);
     for (const e of els) {
       if (e.localName.includes("-") && typeof e.disconnectedCallback === "function") {
-        g.__guard(e.disconnectedCallback, e, []);
+        _int.__guard(e.disconnectedCallback, e, []);
       }
     }
   }
-  define(g, "__markStarted", (id) => started.add(wrap(id)));
-  define(g, "__loaded", (id, ok) => {
+  define(_int, "__markStarted", (id) => started.add(wrap(id)));
+  define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
     e.dispatchEvent(new Event(ok ? "load" : "error"));
   });
@@ -717,7 +722,7 @@
       const prev = cb ? this.getAttribute(n) : null;
       D("setAttr", this[ID], n, String(v));
       if (observers.length) record("attributes", this, { attributeName: n.toLowerCase(), oldValue: old });
-      if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) g.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
+      if (cb) { const obs = this.constructor.observedAttributes; if (obs && obs.includes(n.toLowerCase())) _int.__guard(cb, this, [n.toLowerCase(), prev, String(v)]); }
       if (this[LN] === "img" && n.toLowerCase() === "src" && String(v) !== "") __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { this.setAttribute(String(n).replace(/^.*:/, ""), v); }
@@ -897,7 +902,7 @@
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
-      const up = g.__upgradingElement && g.__upgradingElement();
+      const up = _int.__upgradingElement && _int.__upgradingElement();
       if (up) return up;
       const name = g.customElements && g.customElements.getName(new.target);
       if (!name) throw new TypeError("Illegal constructor");
@@ -935,7 +940,7 @@
     click() {
       if (this.hasAttribute("disabled")) return;
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
-      if (this.dispatchEvent(ev)) g.__activate && g.__activate(this);
+      if (this.dispatchEvent(ev)) _int.__activate && _int.__activate(this);
     }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
@@ -947,10 +952,10 @@
     showPopover() {} hidePopover() {} togglePopover() {}
     attachInternals() { return { setFormValue() {}, setValidity() {}, states: new Set(), form: null }; }
   }
-  g.__defineHandlers(HTMLElement.prototype, g.__handlerNames);
+  _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
-  define(g, "__focused", () => focused);
-  define(g, "__setFocused", (el) => { focused = el; });
+  define(_int, "__focused", () => focused);
+  define(_int, "__setFocused", (el) => { focused = el; });
 
   // reflect: string, bool, int, url (resolved against the document) attributes.
   const reflect = (C, spec) => {
@@ -964,7 +969,7 @@
       Object.defineProperty(C.prototype, prop, Object.assign(d, { configurable: true, enumerable: true }));
     }
   };
-  define(g, "__reflect", reflect);
+  define(_int, "__reflect", reflect);
   const common = [["title"], ["lang"], ["dir"], ["translate"], ["nonce"]];
   reflect(HTMLElement, common);
 
@@ -1013,7 +1018,7 @@
   html("HTMLHtmlElement", ["html"]);
   html("HTMLHeadElement", ["head"]);
   html("HTMLBodyElement", ["body"]);
-  g.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline"]);
+  _int.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline"]);
   html("HTMLTitleElement", ["title"]);
   Object.defineProperty(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
@@ -1022,7 +1027,7 @@
   Object.defineProperty(Link.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
   Object.defineProperty(Link.prototype, "sheet", { get() { return this.rel === "stylesheet" ? { cssRules: [], rules: [], insertRule() { return 0; }, deleteRule() {} } : null; } });
   const Style = html("HTMLStyleElement", ["style"], [["media"], ["type"], ["disabled", "bool"]]);
-  Object.defineProperty(Style.prototype, "sheet", { get() { return g.__sheetFor ? g.__sheetFor(this) : null; } });
+  Object.defineProperty(Style.prototype, "sheet", { get() { return _int.__sheetFor ? _int.__sheetFor(this) : null; } });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
   Object.defineProperty(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
   Object.defineProperty(Script.prototype, "async", {
@@ -1085,7 +1090,7 @@
   Object.defineProperty(iframeRemoveEventListener, "name", { value: "removeEventListener", configurable: true });
   Object.defineProperty(iframeDispatchEvent, "name", { value: "dispatchEvent", configurable: true });
   Object.defineProperty(iframePostMessage, "name", { value: "postMessage", configurable: true });
-  g.__iframeFns = [
+  _int.__iframeFns = [
     [iframeDocOpen, "open"],
     [iframeDocWrite, "write"],
     [iframeDocClose, "close"],
@@ -1099,14 +1104,145 @@
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
       d = typeof g.DOMParser === "function" ? new g.DOMParser().parseFromString(markup, "text/html") : g.document;
-      if (d && typeof d.open !== "function") {
-        d.open = iframeDocOpen;
-        d.write = iframeDocWrite;
-        d.close = iframeDocClose;
+      if (d && d !== g.document) {
+        if (typeof d.open !== "function") {
+          d.open = iframeDocOpen;
+          d.write = iframeDocWrite;
+          d.close = iframeDocClose;
+        }
+        Object.defineProperty(d, "defaultView", { get: () => ensureIframeWin(el), configurable: true });
       }
       iframeDocs.set(el, d);
     }
     return d;
+  }
+  const realmEvalRunner = new Function("_$r", "_$c", "with (_$r) { return eval(_$c); }");
+  function installIframeRealm(w) {
+    const markN = (fn, name) => {
+      try { Object.defineProperty(fn, "name", { value: name, configurable: true }); } catch (_) {}
+      if (_int.__markNative) _int.__markNative(fn, name);
+      return fn;
+    };
+    const copyOwn = (dst, src, skip) => {
+      for (const k of Reflect.ownKeys(src)) {
+        if (skip && skip.has(k)) continue;
+        const d = Object.getOwnPropertyDescriptor(src, k);
+        if (d) {
+          try { Object.defineProperty(dst, k, d); } catch (_) {}
+        }
+      }
+    };
+    const skipStatic = new Set(["prototype", "length", "name", "arguments", "caller"]);
+    const skipProto = new Set(["constructor"]);
+
+    // Realm Object & Function
+    const RealmObjectProto = Object.create(null);
+    copyOwn(RealmObjectProto, Object.prototype, skipProto);
+    function RealmObject(v) {
+      if (v === null || v === undefined) return Object.create(RealmObjectProto);
+      const o = Object(v);
+      if (o === v) return o;
+      try { Object.setPrototypeOf(o, RealmObjectProto); } catch (_) {}
+      return o;
+    }
+    markN(RealmObject, "Object");
+    Object.defineProperty(RealmObject, "prototype", { value: RealmObjectProto, writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(RealmObjectProto, "constructor", { value: RealmObject, writable: true, enumerable: false, configurable: true });
+    copyOwn(RealmObject, Object, skipStatic);
+
+    const RealmFunctionProto = Object.create(RealmObjectProto);
+    copyOwn(RealmFunctionProto, Function.prototype, skipProto);
+    function RealmFunction() {
+      const n = arguments.length;
+      const body = n > 0 ? String(arguments[n - 1]) : "";
+      const params = [];
+      for (let i = 0; i < n - 1; i++) params.push(String(arguments[i]));
+      const fn = realmEvalRunner.call(w, realmScope, "(function anonymous(" + params.join(",") + ") {\n" + body + "\n})");
+      try { Object.setPrototypeOf(fn, RealmFunctionProto); } catch (_) {}
+      return fn;
+    }
+    markN(RealmFunction, "Function");
+    Object.defineProperty(RealmFunction, "prototype", { value: RealmFunctionProto, writable: false, enumerable: false, configurable: false });
+    Object.defineProperty(RealmFunctionProto, "constructor", { value: RealmFunction, writable: true, enumerable: false, configurable: true });
+
+    const makeCtor = (name, Orig, baseProto, callable) => {
+      const proto = Object.create(baseProto);
+      copyOwn(proto, Orig.prototype, skipProto);
+      const Ctor = function (...args) {
+        if (new.target) {
+          const inst = Reflect.construct(Orig, args);
+          try { Object.setPrototypeOf(inst, proto); } catch (_) {}
+          return inst;
+        }
+        if (!callable) throw new TypeError("Constructor " + name + " requires 'new'");
+        const res = Orig(...args);
+        if (res && typeof res === "object") {
+          try { Object.setPrototypeOf(res, proto); } catch (_) {}
+        }
+        return res;
+      };
+      markN(Ctor, name);
+      Object.defineProperty(Ctor, "prototype", { value: proto, writable: false, enumerable: false, configurable: false });
+      Object.defineProperty(proto, "constructor", { value: Ctor, writable: true, enumerable: false, configurable: true });
+      copyOwn(Ctor, Orig, skipStatic);
+      return Ctor;
+    };
+
+    const realmScope = new Proxy(w, {
+      has(t, k) { return k === "eval" ? false : k in t; },
+    });
+    const RealmEval = function (code) {
+      if (typeof code !== "string") return code;
+      return realmEvalRunner.call(w, realmScope, code);
+    };
+    markN(RealmEval, "eval");
+
+    const RealmError = makeCtor("Error", Error, RealmObjectProto, true);
+    const OrigTypedArray = Object.getPrototypeOf(Uint8Array);
+    const RealmTypedArrayProto = Object.create(RealmObjectProto);
+    copyOwn(RealmTypedArrayProto, OrigTypedArray.prototype, skipProto);
+    const ctors = {
+      Object: RealmObject,
+      Function: RealmFunction,
+      eval: RealmEval,
+      Array: makeCtor("Array", Array, RealmObjectProto, true),
+      String: makeCtor("String", String, RealmObjectProto, true),
+      Number: makeCtor("Number", Number, RealmObjectProto, true),
+      Boolean: makeCtor("Boolean", Boolean, RealmObjectProto, true),
+      Date: makeCtor("Date", Date, RealmObjectProto, true),
+      RegExp: makeCtor("RegExp", RegExp, RealmObjectProto, true),
+      Error: RealmError,
+      TypeError: makeCtor("TypeError", TypeError, RealmError.prototype, true),
+      RangeError: makeCtor("RangeError", RangeError, RealmError.prototype, true),
+      SyntaxError: makeCtor("SyntaxError", SyntaxError, RealmError.prototype, true),
+      ReferenceError: makeCtor("ReferenceError", ReferenceError, RealmError.prototype, true),
+      URIError: makeCtor("URIError", URIError, RealmError.prototype, true),
+      EvalError: makeCtor("EvalError", EvalError, RealmError.prototype, true),
+      Map: makeCtor("Map", Map, RealmObjectProto, false),
+      Set: makeCtor("Set", Set, RealmObjectProto, false),
+      WeakMap: makeCtor("WeakMap", WeakMap, RealmObjectProto, false),
+      WeakSet: makeCtor("WeakSet", WeakSet, RealmObjectProto, false),
+      Promise: makeCtor("Promise", Promise, RealmObjectProto, false),
+      ArrayBuffer: makeCtor("ArrayBuffer", ArrayBuffer, RealmObjectProto, false),
+      DataView: makeCtor("DataView", DataView, RealmObjectProto, false),
+      Int8Array: makeCtor("Int8Array", Int8Array, RealmTypedArrayProto, false),
+      Uint8Array: makeCtor("Uint8Array", Uint8Array, RealmTypedArrayProto, false),
+      Uint8ClampedArray: makeCtor("Uint8ClampedArray", Uint8ClampedArray, RealmTypedArrayProto, false),
+      Int16Array: makeCtor("Int16Array", Int16Array, RealmTypedArrayProto, false),
+      Uint16Array: makeCtor("Uint16Array", Uint16Array, RealmTypedArrayProto, false),
+      Int32Array: makeCtor("Int32Array", Int32Array, RealmTypedArrayProto, false),
+      Uint32Array: makeCtor("Uint32Array", Uint32Array, RealmTypedArrayProto, false),
+      Float32Array: makeCtor("Float32Array", Float32Array, RealmTypedArrayProto, false),
+      Float64Array: makeCtor("Float64Array", Float64Array, RealmTypedArrayProto, false),
+    };
+    for (const [k, v] of Object.entries(ctors)) {
+      Object.defineProperty(w, k, { value: v, writable: true, enumerable: false, configurable: true });
+    }
+    for (const ns of ["Math", "JSON", "Reflect"]) {
+      const o = Object.create(RealmObjectProto);
+      copyOwn(o, g[ns], null);
+      Object.defineProperty(w, ns, { value: o, writable: true, enumerable: false, configurable: true });
+    }
   }
   function ensureIframeWin(el) {
     let w = iframeWins.get(el);
@@ -1129,6 +1265,7 @@
       Object.defineProperty(w, "crypto", { get: () => g.crypto, configurable: true });
       Object.defineProperty(w, "performance", { get: () => g.performance, configurable: true });
       w.postMessage = iframePostMessage;
+      installIframeRealm(w);
       iframeWins.set(el, w);
     }
     return w;
@@ -1158,14 +1295,14 @@
   html("HTMLFontElement", ["font"]);
   html("HTMLUnknownElement", []);
 
-  define(g, "__controlValue", (id) => {
+  define(_int, "__controlValue", (id) => {
     const el = wrappers.get(id);
     if (!el) return null;
     const e = extra.get(el);
     if (e && "value" in e) return String(e.value);
     return null;
   });
-  define(g, "__controlChecked", (id) => {
+  define(_int, "__controlChecked", (id) => {
     const el = wrappers.get(id);
     if (!el) return null;
     const e = extra.get(el);
@@ -1175,7 +1312,7 @@
   // form controls: value and checked have a "dirty" state separate from the attribute.
   const valueProp = (C, defAttr = "value") => Object.defineProperties(C.prototype, {
     value: { get() { const e = ex(this); return "value" in e ? e.value : (this.getAttribute(defAttr) ?? (this.localName === "textarea" ? this.textContent : "")); },
-      set(v) { ex(this).value = v == null ? "" : String(v); g.__changed && g.__changed(); }, configurable: true },
+      set(v) { ex(this).value = v == null ? "" : String(v); _int.__changed && _int.__changed(); }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? this.textContent : this.getAttribute("value") ?? ""; }, set(v) { if (this.localName === "textarea") this.textContent = v; else this.setAttribute("value", v); }, configurable: true },
   });
   const control = { get form() { return this.closest("form"); }, get labels() { return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
@@ -1251,7 +1388,7 @@
     checkValidity() { return true; }, reportValidity() { return true; },
   });
 
-  define(g, "__activate", (el) => {
+  define(_int, "__activate", (el) => {
     if (!el || el.nodeType !== 1) return;
     const tag = el.localName;
     if (tag === "input") {
@@ -1320,7 +1457,7 @@
       if (/^javascript:/i.test(rawHref)) {
         const code = rawHref.slice("javascript:".length).trim();
         if (code) {
-          try { (0, eval)(code); } catch (e) { g.__reportError && g.__reportError(e); }
+          try { (0, eval)(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
         }
         return;
       }
@@ -1372,14 +1509,14 @@
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
   Object.defineProperties(Canvas.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) || v < 0 ? 300 : v; }, set(v) { this.setAttribute("width", v >>> 0); if (g.__canvasResized) g.__canvasResized(this); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { this.setAttribute("height", v >>> 0); if (g.__canvasResized) g.__canvasResized(this); } },
+    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) || v < 0 ? 300 : v; }, set(v) { this.setAttribute("width", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
+    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { this.setAttribute("height", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
   });
   // toDataURL/toBlob encode the canvas's real bitmap (pkg/web/js/canvas2d.go):
   // image/jpeg when asked, image/png for every other type.
-  const canvasEncode = (c, type, q) => (g.__canvasEncode ? g.__canvasEncode(c, type, q) : null);
+  const canvasEncode = (c, type, q) => (_int.__canvasEncode ? _int.__canvasEncode(c, type, q) : null);
   Object.assign(Canvas.prototype, {
-    getContext(kind) { return g.__canvasContext ? g.__canvasContext(this, kind) : null; },
+    getContext(kind, attrs) { return _int.__canvasContext ? _int.__canvasContext(this, kind, attrs) : null; },
     toDataURL(type, quality) {
       const r = canvasEncode(this, type, quality);
       return r ? "data:" + r[0] + ";base64," + r[1] : "data:,";
@@ -1413,7 +1550,7 @@
     focus() {} blur() {}
     get tabIndex() { return -1; }
   }
-  g.__defineHandlers(SVGElement.prototype, g.__handlerNames);
+  _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
   define(g, "SVGElement", SVGElement);
   const SVGGraphicsElement = class SVGGraphicsElement extends SVGElement {};
   define(g, "SVGGraphicsElement", SVGGraphicsElement);
@@ -1432,13 +1569,13 @@
   // custom elements: define() upgrades existing and future elements by
   // switching their prototype and running the constructor's callbacks.
   const registry = new Map(), whenDefined = new Map();
-  define(g, "__hasCustom", () => registry.size > 0);
+  define(_int, "__hasCustom", () => registry.size > 0);
   const upgrade = (el) => {
     const C = registry.get(el.localName);
     if (!C || Object.getPrototypeOf(el) === C.prototype) return false;
     Object.setPrototypeOf(el, C.prototype);
-    try { upgrading = el; Reflect.construct(C, []); } catch (e) { g.__reportError(e); } finally { upgrading = null; }
-    if (el.isConnected && typeof el.connectedCallback === "function") g.__guard(el.connectedCallback, el, []);
+    try { upgrading = el; Reflect.construct(C, []); } catch (e) { _int.__reportError(e); } finally { upgrading = null; }
+    if (el.isConnected && typeof el.connectedCallback === "function") _int.__guard(el.connectedCallback, el, []);
     return true;
   };
   let upgrading = null;
@@ -1462,8 +1599,8 @@
   });
   // `new MyElement()` for a defined custom element makes the element itself.
   const HTMLElementBase = HTMLElement;
-  define(g, "__upgradingElement", () => upgrading);
-  define(g, "__upgrade", (el) => (registry.size && registry.has(el.localName)) ? upgrade(el) : false);
+  define(_int, "__upgradingElement", () => upgrading);
+  define(_int, "__upgrade", (el) => (registry.size && registry.has(el.localName)) ? upgrade(el) : false);
 
   function protoFor(type, tag, ns) {
     switch (type) {
@@ -1641,7 +1778,7 @@
         const is = typeof opts === "string" ? opts : opts.is;
         if (is) el.setAttribute("is", is);
       }
-      if (g.__hasCustom && g.__hasCustom()) g.__upgrade(el);
+      if (_int.__hasCustom && _int.__hasCustom()) _int.__upgrade(el);
       return el;
     }
     createElementNS(ns, qname, opts) {
@@ -1679,7 +1816,7 @@
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
     hasFocus() { return true; }
-    get readyState() { return g.__readyState || "complete"; }
+    get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return "visible"; }
     get hidden() { return false; }
     get webkitHidden() { return false; }
@@ -1702,7 +1839,7 @@
     get cookie() { return __host("cookie") || ""; }
     set cookie(v) { __host("setCookie", String(v)); }
     get lastModified() { return new Date().toLocaleString(); }
-    get currentScript() { return g.__currentScript || null; }
+    get currentScript() { return _int.__currentScript || null; }
     get scripts() { return this.getElementsByTagName("script"); }
     get images() { return this.getElementsByTagName("img"); }
     get links() { return this.querySelectorAll("a[href],area[href]"); }
@@ -1710,8 +1847,8 @@
     get embeds() { return this.getElementsByTagName("embed"); }
     get plugins() { return this.getElementsByTagName("embed"); }
     get anchors() { return this.querySelectorAll("a[name]"); }
-    get styleSheets() { return g.__styleSheets ? g.__styleSheets() : []; }
-    get fonts() { return g.__fontFaceSet; }
+    get styleSheets() { return _int.__styleSheets ? _int.__styleSheets() : []; }
+    get fonts() { return _int.__fontFaceSet; }
     get fullscreenElement() { return null; }
     get fullscreenEnabled() { return false; }
     get pointerLockElement() { return null; }
@@ -1726,7 +1863,7 @@
         hasFeature: () => true,
       };
     }
-    elementFromPoint(x, y) { return g.__hitTest ? g.__hitTest(x, y) : null; }
+    elementFromPoint(x, y) { return _int.__hitTest ? _int.__hitTest(x, y) : null; }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
     caretRangeFromPoint() { return null; }
     caretPositionFromPoint() { return null; }
@@ -1740,7 +1877,7 @@
     exitPointerLock() {}
     open() { return this; }
     close() {}
-    write(...s) { g.__documentWrite ? g.__documentWrite(s.join("")) : null; }
+    write(...s) { _int.__documentWrite ? _int.__documentWrite(s.join("")) : null; }
     writeln(...s) { this.write(s.join("") + "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }; }
     hasStorageAccess() { return Promise.resolve(true); }
@@ -1749,7 +1886,7 @@
     set adoptedStyleSheets(v) {}
   }
   mix(Document, parentNode);
-  g.__defineHandlers(Document.prototype, g.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onpointerlockchange", "onselectionchange"]));
+  _int.__defineHandlers(Document.prototype, _int.__handlerNames.concat(["onreadystatechange", "onvisibilitychange", "onfullscreenchange", "onpointerlockchange", "onselectionchange"]));
   define(g, "Document", Document);
   define(g, "HTMLDocument", Document);
   define(g, "XMLDocument", Document);
@@ -1763,14 +1900,89 @@
   });
 
   define(g, "document", wrap(D("doc")));
-  define(g, "__connected", connected);
+  define(_int, "__connected", connected);
 
   // Event path: node → parent → … → document → window.
-  g.__eventParent = (t) => {
+  _int.__eventParent = (t) => {
     if (t === g) return null;
     if (t === g.document) return g;
     if (t instanceof ShadowRoot) return t._host;
     if (t instanceof Node) return t.parentNode;
     return null;
   };
+
+  // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
+  _int.__setReadyState = (s) => { _int.__readyState = s; };
+  _int.__finishLoad = () => {
+    _int.__readyState = "interactive";
+    g.document.dispatchEvent(new Event("readystatechange"));
+    g.document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+    _int.__readyState = "complete";
+    g.document.dispatchEvent(new Event("readystatechange"));
+    const b = g.document.body;
+    if (b) {
+      const ol = b.getAttribute("onload");
+      if (ol && !g.onload) {
+        try { g.addEventListener("load", new Function("event", ol)); }
+        catch (e) { _int.__reportError && _int.__reportError(e); }
+      }
+    }
+    g.dispatchEvent(new Event("load"));
+  };
+  _int.__setCurrentScript = (id) => { _int.__currentScript = id ? wrap(id) : null; };
+  _int.__dispatchEventByID = (id, typ, bubbles) => {
+    const el = wrap(id);
+    if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));
+  };
+  _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
+  _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
+  _int.__deliverIframeMessage = (id, dataJSON, origin) => {
+    const el = wrap(id);
+    let d = null;
+    try { d = JSON.parse(dataJSON); } catch (_) {}
+    const ev = new MessageEvent("message", { data: d, origin, source: el ? el.contentWindow : null });
+    g.dispatchEvent(ev);
+  };
+  _int.__interactHover = (oldId, newId, initJSON) => {
+    const init = JSON.parse(initJSON);
+    _int.__userHover(oldId ? wrap(oldId) : null, newId ? wrap(newId) : null, init);
+  };
+  _int.__interactMove = (id, initJSON) => {
+    const el = id ? wrap(id) : null;
+    const init = JSON.parse(initJSON);
+    _int.__userInput(el, "pointer", "pointermove", init);
+    _int.__userInput(el, "mouse", "mousemove", init);
+  };
+  _int.__interactClick = (id, downJSON, downMJSON, upJSON, upMJSON) => {
+    const el = wrap(id);
+    if (!el) return 0;
+    const down = JSON.parse(downJSON);
+    const downM = JSON.parse(downMJSON);
+    const up = JSON.parse(upJSON);
+    const upM = JSON.parse(upMJSON);
+    let r = 0;
+    if (_int.__userInput(el, "pointer", "pointerdown", down)) {
+      if (!_int.__userInput(el, "mouse", "mousedown", downM)) r |= 2;
+    }
+    _int.__userInput(el, "pointer", "pointerup", up);
+    _int.__userInput(el, "mouse", "mouseup", upM);
+    if (!_int.__userInput(el, "pointer", "click", upM)) r |= 1;
+    return r;
+  };
+  _int.__interactKey = (id, typ, key) => {
+    const el = id ? wrap(id) : g.document.body || g.document.documentElement;
+    return !_int.__userInput(el, "key", typ, { key, bubbles: true, cancelable: true, composed: true });
+  };
+  _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
+    const el = wrap(id);
+    return !_int.__userInput(el, "input", typ, { inputType, data: hasData ? data : null, bubbles: true, cancelable: !!cancelable, composed: true });
+  };
+  _int.__interactSubmit = (formId, submitterId) => {
+    const f = wrap(formId);
+    if (!f) return false;
+    const s = submitterId ? wrap(submitterId) : null;
+    const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
+    return !f.dispatchEvent(ev);
+  };
+  _int.__idOfSelector = (sel) => idOf(g.document.querySelector(sel));
 })();
