@@ -1518,8 +1518,34 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.frameDirty = true
 				case "link":
 					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
-						if b, err := p.fetchSubresource(p.ctxOrBG(), n.Get("href"), "style", n, "text/css,*/*;q=0.1", sheetTimeout); err == nil {
-							p.sheets = append(p.sheets, string(b))
+						start := time.Now()
+						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), n.Get("href"), "style", n, "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
+						dur := time.Since(start)
+						if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
+							entry := NetworkEntry{
+								Kind:       "stylesheet",
+								Method:     http.MethodGet,
+								URL:        meta.URL,
+								Status:     meta.Status,
+								DurationMS: dur.Milliseconds(),
+								Bytes:      len(b),
+								Referer:    meta.Referer,
+								Origin:     meta.Origin,
+							}
+							if err != nil {
+								entry.Error = err.Error()
+							}
+							p.AddNetwork(entry)
+						}
+						if err == nil {
+							txt := string(b)
+							if su, serr := url.Parse(meta.URL); serr == nil && su.Scheme != "" {
+								if p.cssReferrers == nil {
+									p.cssReferrers = map[string]cssReferrer{}
+								}
+								txt = rewriteStylesheetURLs(txt, su, meta.ReferrerPolicy, p.cssReferrers)
+							}
+							p.sheets = append(p.sheets, txt)
 							p.sheetsDirty = true
 							p.stylesDirty = true
 							p.frameDirty = true
@@ -1528,7 +1554,26 @@ func (p *Page) hostCall(a []any) (any, error) {
 				case "img":
 					if src := n.Get("src"); src != "" && p.fetcher != nil {
 						evName := "error"
-						if b, err := p.fetchSubresource(p.ctxOrBG(), src, "image", n, "image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*,*/*;q=0.8", imageTimeout); err == nil {
+						start := time.Now()
+						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), src, "image", n, imageAcceptHeader, imageTimeout, "", "", false)
+						dur := time.Since(start)
+						if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
+							entry := NetworkEntry{
+								Kind:       "image",
+								Method:     http.MethodGet,
+								URL:        meta.URL,
+								Status:     meta.Status,
+								DurationMS: dur.Milliseconds(),
+								Bytes:      len(b),
+								Referer:    meta.Referer,
+								Origin:     meta.Origin,
+							}
+							if err != nil {
+								entry.Error = err.Error()
+							}
+							p.AddNetwork(entry)
+						}
+						if err == nil {
 							if img, _, err := skia.Decode(b); err == nil {
 								p.Replaced[n] = img
 								p.boxDirty = true

@@ -14,8 +14,10 @@ package content
 import (
 	"container/list"
 	"context"
+	"errors"
 	"fmt"
 	"image"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -42,6 +44,8 @@ const (
 	scriptBudget = 5 * time.Second
 	// updateDebounce coalesces OnUpdate calls while images stream in.
 	updateDebounce = 60 * time.Millisecond
+	// imageAcceptHeader matches Chromium's Accept header for image subresources.
+	imageAcceptHeader = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 )
 
 // spawnFunc starts fn on a goroutine accounted to the caller (Options.Spawn).
@@ -237,14 +241,91 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 	return img, nil
 }
 
+// fetchImageJob fetches and decodes one image job through the page's
+// subresource fetcher (honoring Referrer-Policy, stylesheet Referer, CORS
+// Origin for mask-image / crossorigin, and logging to p.Network).
+func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, error) {
+	if j == nil {
+		return nil, fmt.Errorf("image: nil job")
+	}
+	if strings.HasPrefix(j.ref, "data:") {
+		b, err := decodeData(j.ref)
+		if err != nil {
+			return nil, err
+		}
+		img, _, err := skia.Decode(b)
+		if err != nil {
+			return nil, fmt.Errorf("image %s: %v", j.ref, err)
+		}
+		if img == nil {
+			return nil, fmt.Errorf("image %s: empty", j.ref)
+		}
+		return img, nil
+	}
+	cacheKey := resolveImageCacheKey(p.Base, j.ref)
+	if cacheKey != "" {
+		if img, ok := defaultImageCache.get(cacheKey); ok {
+			return img, nil
+		}
+	}
+	var el *dom.Node
+	if j.el != nil {
+		el = j.el
+	} else if !j.bg && len(j.nodes) > 0 {
+		el = j.nodes[0]
+	}
+	start := time.Now()
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", el, imageAcceptHeader, imageTimeout, j.referrer, j.referrerPolicy, j.mask)
+	dur := time.Since(start)
+	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
+		entry := NetworkEntry{
+			Kind:       "image",
+			Method:     http.MethodGet,
+			URL:        meta.URL,
+			Status:     meta.Status,
+			DurationMS: dur.Milliseconds(),
+			Bytes:      len(b),
+			Referer:    meta.Referer,
+			Origin:     meta.Origin,
+		}
+		if err != nil {
+			entry.Error = err.Error()
+			var se *fetch.StatusError
+			if errors.As(err, &se) && se.Status != 0 {
+				entry.Status = se.Status
+			}
+		}
+		p.AddNetwork(entry)
+	}
+	if err != nil {
+		return nil, err
+	}
+	img, _, err := skia.Decode(b)
+	if err != nil {
+		return nil, fmt.Errorf("image %s: %v", j.ref, err)
+	}
+	if img == nil {
+		return nil, fmt.Errorf("image %s: empty", j.ref)
+	}
+	if cacheKey != "" {
+		defaultImageCache.put(cacheKey, img)
+	}
+	return img, nil
+}
+
 // imageJob is one unique image URL and the nodes/styles that show it.
 type imageJob struct {
 	ref        string
+	el         *dom.Node // originating element for crossorigin / referrerpolicy
 	nodes      []*dom.Node
 	bgStyles   []*css.Style
 	maskStyles []*css.Style
-	bg         bool // CSS background-image or mask-image (else <img src>)
-	img        image.Image
+	bg         bool   // CSS background-image or mask-image (else <img src> / preload)
+	mask       bool   // CSS mask-image (fetches in CORS mode with Origin)
+	preload        bool   // <link rel="preload" as="image">
+	referrer       string // originating stylesheet URL for CSS url(...)
+	referrerPolicy string // originating stylesheet's Referrer-Policy header
+	img            image.Image
 	warn       string
 }
 
@@ -260,6 +341,19 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		j := byURL[ref]
 		if j == nil {
 			j = &imageJob{ref: ref, bg: true}
+			if p.cssReferrers != nil {
+				if sr, ok := p.cssReferrers[ref]; ok {
+					j.referrer = sr.url
+					j.referrerPolicy = sr.policy
+				} else if p.Base != nil {
+					if u, err := url.Parse(strings.TrimSpace(ref)); err == nil {
+						if sr, ok := p.cssReferrers[p.Base.ResolveReference(u).String()]; ok {
+							j.referrer = sr.url
+							j.referrerPolicy = sr.policy
+						}
+					}
+				}
+			}
 			byURL[ref] = j
 			jobs = append(jobs, j)
 		}
@@ -282,6 +376,7 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 		}
 		if st.MaskImage != "" {
 			j := addJob(st.MaskImage)
+			j.mask = true
 			j.maskStyles = append(j.maskStyles, st)
 		}
 	}
@@ -297,10 +392,37 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 	return jobs
 }
 
+// unfetchedBackgroundImageJobs returns background/mask image jobs that have not
+// already been attempted on this Page (e.g. rules activated by JS class toggles
+// or dynamically injected stylesheets).
+func (p *Page) unfetchedBackgroundImageJobs() []*imageJob {
+	all := p.backgroundImageJobs()
+	if len(all) == 0 {
+		return nil
+	}
+	var pending []*imageJob
+	for _, j := range all {
+		if p.attemptedImages != nil && p.attemptedImages[j.ref] {
+			continue
+		}
+		pending = append(pending, j)
+	}
+	return pending
+}
+
 // fetchImagesSync fetches jobs in parallel and attaches them before returning.
 func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
+	if len(jobs) == 0 {
+		return
+	}
+	if p.attemptedImages == nil {
+		p.attemptedImages = map[string]bool{}
+	}
+	for _, j := range jobs {
+		p.attemptedImages[j.ref] = true
+	}
 	runPool(ctx, p.spawn, assetWorkers, len(jobs), func(ctx context.Context, i int) {
-		img, err := fetchImage(ctx, p.Base, jobs[i].ref, p.fetcher)
+		img, err := p.fetchImageJob(ctx, jobs[i])
 		if err != nil {
 			jobs[i].warn = err.Error()
 			return
@@ -325,7 +447,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 			for _, st := range j.maskStyles {
 				st.MaskImg = j.img
 			}
-		case j.warn != "" && !j.bg:
+		case j.warn != "" && !j.bg && !j.preload:
 			p.Warnings = append(p.Warnings, j.warn)
 		}
 	}
@@ -427,7 +549,12 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 		}
 	}
 	spawn := p.spawn
-	base, f := p.Base, p.fetcher
+	if p.attemptedImages == nil {
+		p.attemptedImages = map[string]bool{}
+	}
+	for _, j := range jobs {
+		p.attemptedImages[j.ref] = true
+	}
 
 	// The notifier calls onUpdate at most once per updateDebounce: the first
 	// image shows at once, later ones are coalesced.
@@ -465,12 +592,12 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 		defer stop()
 		runPool(actx, spawn, assetWorkers, len(jobs), func(ctx context.Context, i int) {
 			j := jobs[i]
-			img, err := fetchImage(ctx, base, j.ref, f)
+			img, err := p.fetchImageJob(ctx, j)
 			a.mu.Lock()
 			if ctx.Err() == nil {
 				a.done++
 				if err != nil {
-					if !j.bg {
+					if !j.bg && !j.preload {
 						a.warnings = append(a.warnings, err.Error())
 					}
 				} else {

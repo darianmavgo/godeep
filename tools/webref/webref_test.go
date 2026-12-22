@@ -138,11 +138,87 @@ func TestDiffNetHopCountMismatch(t *testing.T) {
 	got := NetTrace{Hops: []NetHop{{Method: "GET", URL: "https://a.example", Status: 200}}}
 
 	deltas := DiffNet(ref, got)
-	if len(deltas) != 1 {
-		t.Fatalf("expected 1 hop_count delta, got %+v", deltas)
+	if len(deltas) != 2 {
+		t.Fatalf("expected 2 deltas (hop_count + missing_url), got %+v", deltas)
 	}
 	if deltas[0].HopIndex != -1 || deltas[0].Field != "hop_count" || deltas[0].RefValue != "2" || deltas[0].GotValue != "1" {
-		t.Fatalf("unexpected delta: %+v", deltas[0])
+		t.Fatalf("unexpected first delta: %+v", deltas[0])
+	}
+	if deltas[1].HopIndex != -1 || deltas[1].Field != "missing_url" || deltas[1].URL != "https://b.example" {
+		t.Fatalf("unexpected second delta: %+v", deltas[1])
+	}
+}
+
+func TestDiffNetOutOfOrderParallelSubresources(t *testing.T) {
+	doc := NetHop{Method: "GET", URL: "https://site.example/", Status: 200}
+	css := NetHop{Method: "GET", URL: "https://site.example/app.css", Status: 200, Referer: "https://site.example/"}
+	js := NetHop{Method: "GET", URL: "https://site.example/app.js", Status: 200, Referer: "https://site.example/"}
+	img := NetHop{Method: "GET", URL: "https://site.example/logo.svg", Status: 200, Referer: "https://site.example/"}
+	icon := NetHop{Method: "GET", URL: "https://site.example/icon.svg", Status: 200, Origin: "https://site.example", Referer: "https://site.example/app.css"}
+
+	ref := NetTrace{Name: "chrome", Hops: []NetHop{doc, css, js, img, icon}}
+	got := NetTrace{Name: "purego", Hops: []NetHop{
+		{Method: "GET", URL: "https://site.example", Status: 200}, // canonical trailing slash
+		icon, img, js, css, // completely reversed parallel arrival order
+	}}
+
+	if deltas := DiffNet(ref, got); len(deltas) != 0 {
+		t.Fatalf("expected 0 divergences for out-of-order parallel subresources, got %+v", deltas)
+	}
+}
+
+func TestDiffNetOutOfOrderCatchesRealDiffsAndMissingExtra(t *testing.T) {
+	ref := NetTrace{
+		Name: "chrome",
+		Hops: []NetHop{
+			{Method: "GET", URL: "https://site.example/", Status: 200},
+			{Method: "GET", URL: "https://site.example/app.css", Status: 200, Referer: "https://site.example/"},
+			{Method: "GET", URL: "https://site.example/icon.svg", Status: 200, Origin: "https://site.example", Referer: "https://site.example/app.css"},
+			{Method: "GET", URL: "https://site.example/api/data", Status: 200, Referer: "https://site.example/"},
+			{Method: "GET", URL: "https://site.example/missing.png", Status: 200, Referer: "https://site.example/"},
+			{Method: "GET", URL: "https://site.example/ping", Status: 204},
+			{Method: "GET", URL: "https://site.example/ping", Status: 204},
+		},
+	}
+	got := NetTrace{
+		Name: "purego",
+		Hops: []NetHop{
+			{Method: "GET", URL: "https://site.example/", Status: 200},
+			// Shuffled order + real diffs on icon.svg (Referer & Origin) and api/data (Status),
+			// missing missing.png and 2nd /ping, plus an extra URL.
+			{Method: "GET", URL: "https://site.example/api/data", Status: 403, Referer: "https://site.example/"},
+			{Method: "GET", URL: "https://site.example/extra.js", Status: 200},
+			{Method: "GET", URL: "https://site.example/ping", Status: 204},
+			{Method: "GET", URL: "https://site.example/icon.svg", Status: 200, Origin: "", Referer: "https://site.example/"},
+			{Method: "GET", URL: "https://site.example/app.css", Status: 200, Referer: "https://site.example/"},
+		},
+	}
+
+	deltas := DiffNet(ref, got)
+	var fields []string
+	for _, d := range deltas {
+		fields = append(fields, d.Field+":"+d.URL)
+		if d.Field == "url" {
+			t.Errorf("unexpected false-positive url shift delta: %+v", d)
+		}
+	}
+
+	wantSub := []string{
+		"hop_count:",
+		"origin:https://site.example/icon.svg",
+		"referer:https://site.example/icon.svg",
+		"status:https://site.example/api/data",
+		"missing_url:https://site.example/missing.png",
+		"missing_url:https://site.example/ping",
+		"extra_url:https://site.example/extra.js",
+	}
+	if len(fields) != len(wantSub) {
+		t.Fatalf("got %d deltas %v, want %d %v", len(fields), fields, len(wantSub), wantSub)
+	}
+	for i, w := range wantSub {
+		if fields[i] != w {
+			t.Errorf("delta[%d] = %q, want %q (all=%v)", i, fields[i], w, fields)
+		}
 	}
 }
 

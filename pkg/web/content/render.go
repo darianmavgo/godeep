@@ -148,6 +148,8 @@ type Page struct {
 	nextNetworkID       int
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
+	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages     map[string]bool   // image refs already fetched/attempted on this Page
 	sheets              []string
 	ruleSet             *css.RuleSet
 	sheetsDirty         bool
@@ -491,11 +493,18 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		node *dom.Node
 		src  string
 	}
+	type preloadItem struct {
+		node *dom.Node
+		href string
+		as   string
+	}
 	var sheetItems []sheetItem
 	var imgItems []imgItem
+	var preloadItems []preloadItem
 	var wasmNodes []*dom.Node
 	var staticIframes []*dom.Node
 	var preconnectHrefs []string
+	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 
 	var walk func(*dom.Node)
@@ -519,14 +528,35 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					break
 				}
 				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
+			} else if hasWord(rel, "preload") {
+				media := strings.TrimSpace(n.Get("media"))
+				if isNonScreenMedia(media) {
+					break
+				}
+				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
+				target := href
+				if target == "" && as == "image" {
+					target = firstSrcsetURL(n.Get("imagesrcset"))
+				}
+				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
+					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
+				}
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
 				if resolved, err := out.Resolve(href); err == nil {
 					preconnectHrefs = append(preconnectHrefs, resolved)
 				}
 			}
 		case "img":
-			if src := n.Get("src"); src != "" {
+			src := strings.TrimSpace(n.Get("src"))
+			if src == "" {
+				src = firstSrcsetURL(n.Get("srcset"))
+			}
+			if src != "" {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
+			}
+		case "video":
+			if poster := strings.TrimSpace(n.Get("poster")); poster != "" {
+				imgItems = append(imgItems, imgItem{node: n, src: poster})
 			}
 		case "iframe":
 			if strings.TrimSpace(n.Get("src")) != "" || n.Get("srcdoc") != "" {
@@ -535,6 +565,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "script":
 			if strings.EqualFold(n.Get("type"), "application/wasm") {
 				wasmNodes = append(wasmNodes, n)
+			} else if src := strings.TrimSpace(n.Get("src")); src != "" {
+				if resolved, err := out.Resolve(src); err == nil {
+					scriptSrcSet[resolved] = true
+				}
 			}
 		}
 		for _, c := range n.Children {
@@ -552,26 +586,69 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout
 	// each); the cascade keeps document order because results land by index.
 	sheetTexts := make([]string, len(sheetItems))
+	sheetURLs := make([]*url.URL, len(sheetItems))
+	sheetPolicies := make([]string, len(sheetItems))
 	sheetWarns := make([]string, len(sheetItems))
+	sheetHrefSet := map[string]bool{}
 	var sheetJobs []int
 	for i, it := range sheetItems {
 		if it.href == "" {
 			sheetTexts[i] = it.inline
 		} else {
 			sheetJobs = append(sheetJobs, i)
+			if resolved, err := out.Resolve(it.href); err == nil {
+				sheetHrefSet[resolved] = true
+			}
 		}
 	}
 	// Deduplicate identical image src URLs so repeated images fetch & decode once.
-	imgBySrc := map[string]*imageJob{}
+	imgByKey := map[string]*imageJob{}
 	var imgJobs []*imageJob
 	for _, it := range imgItems {
-		j := imgBySrc[it.src]
+		key := it.src
+		if resolved, err := out.Resolve(it.src); err == nil {
+			key = resolved
+		}
+		j := imgByKey[key]
 		if j == nil {
-			j = &imageJob{ref: it.src}
-			imgBySrc[it.src] = j
+			j = &imageJob{ref: it.src, el: it.node}
+			imgByKey[key] = j
 			imgJobs = append(imgJobs, j)
 		}
 		j.nodes = append(j.nodes, it.node)
+	}
+
+	// Deduplicate <link rel="preload"> items against already-queued sheets,
+	// scripts, and images so each URL is fetched at most once.
+	var activePreloads []preloadItem
+	preloadSeen := map[string]bool{}
+	for _, pl := range preloadItems {
+		resolved, err := out.Resolve(pl.href)
+		if err != nil || preloadSeen[resolved] {
+			continue
+		}
+		preloadSeen[resolved] = true
+		switch pl.as {
+		case "style":
+			if sheetHrefSet[resolved] {
+				continue
+			}
+			activePreloads = append(activePreloads, pl)
+		case "script":
+			if opt.SkipExternalScripts || scriptSrcSet[resolved] {
+				continue
+			}
+			activePreloads = append(activePreloads, pl)
+		case "image":
+			if imgByKey[resolved] != nil {
+				continue
+			}
+			j := &imageJob{ref: pl.href, el: pl.node, preload: true}
+			imgByKey[resolved] = j
+			imgJobs = append(imgJobs, j)
+		case "font":
+			activePreloads = append(activePreloads, pl)
+		}
 	}
 
 	// Overlap external <script src> prefetching with stylesheet fetching so
@@ -586,15 +663,19 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 
-	// Synchronous images download alongside the stylesheets; async ones
-	// start once the styles are known, together with background images.
+	// Synchronous images and non-image preloads download alongside stylesheets;
+	// async images start once the styles are known, together with background images.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
+		out.attemptedImages = map[string]bool{}
+		for _, j := range imgJobs {
+			out.attemptedImages[j.ref] = true
+		}
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()
 			runPool(ctx, out.spawn, assetWorkers, len(imgJobs), func(ctx context.Context, i int) {
-				img, err := fetchImage(ctx, base, imgJobs[i].ref, f)
+				img, err := out.fetchImageJob(ctx, imgJobs[i])
 				if err != nil {
 					imgJobs[i].warn = err.Error()
 					return
@@ -603,31 +684,76 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			})
 		})
 	}
+	if len(activePreloads) > 0 {
+		wg.Add(1)
+		out.spawn(func(context.Context) {
+			defer wg.Done()
+			runPool(ctx, out.spawn, assetWorkers, len(activePreloads), func(ctx context.Context, i int) {
+				pl := activePreloads[i]
+				dest, kind, accept, timeout, forceCORS := pl.as, pl.as, "*/*", sheetTimeout, false
+				switch pl.as {
+				case "style":
+					kind = "stylesheet"
+					accept = "text/css,*/*;q=0.1"
+				case "script":
+					timeout = scriptTimeout
+				case "font":
+					forceCORS = true
+				}
+				start := time.Now()
+				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, pl.node, accept, timeout, "", "", forceCORS)
+				dur := time.Since(start)
+				if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
+					entry := NetworkEntry{
+						Kind:       kind,
+						Method:     http.MethodGet,
+						URL:        meta.URL,
+						Status:     meta.Status,
+						DurationMS: dur.Milliseconds(),
+						Bytes:      len(b),
+						Referer:    meta.Referer,
+						Origin:     meta.Origin,
+					}
+					if err != nil {
+						entry.Error = err.Error()
+						var se *fetch.StatusError
+						if errors.As(err, &se) && se.Status != 0 {
+							entry.Status = se.Status
+						}
+					}
+					out.AddNetwork(entry)
+				}
+			})
+		})
+	}
 	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
-		b, err := out.fetchSubresource(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout)
+		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
 		dur := time.Since(start)
-		absURL := sheetItems[i].href
-		var refHdr, origHdr string
-		if u, perr := url.Parse(strings.TrimSpace(sheetItems[i].href)); perr == nil && out.Base != nil {
-			abs := out.Base.ResolveReference(u)
-			absURL = abs.String()
-			refHdr = out.referrerFor(abs)
-			if !fetch.SameOrigin(out.Base, abs) && sheetItems[i].node != nil && sheetItems[i].node.Get("crossorigin") != "" {
-				origHdr = out.origin
-			}
+		absURL := meta.URL
+		if absURL == "" {
+			absURL = sheetItems[i].href
 		}
+		if pu, perr := url.Parse(absURL); perr == nil && pu.Scheme != "" {
+			sheetURLs[i] = pu
+		}
+		sheetPolicies[i] = meta.ReferrerPolicy
 		if err != nil {
 			sheetWarns[i] = err.Error()
+			status := meta.Status
+			var se *fetch.StatusError
+			if errors.As(err, &se) && se.Status != 0 {
+				status = se.Status
+			}
 			out.AddNetwork(NetworkEntry{
 				Kind:       "stylesheet",
 				Method:     http.MethodGet,
 				URL:        absURL,
-				Status:     0,
+				Status:     status,
 				DurationMS: dur.Milliseconds(),
-				Referer:    refHdr,
-				Origin:     origHdr,
+				Referer:    meta.Referer,
+				Origin:     meta.Origin,
 				Error:      err.Error(),
 			})
 			return
@@ -636,11 +762,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			Kind:       "stylesheet",
 			Method:     http.MethodGet,
 			URL:        absURL,
-			Status:     http.StatusOK,
+			Status:     meta.Status,
 			DurationMS: dur.Milliseconds(),
 			Bytes:      len(b),
-			Referer:    refHdr,
-			Origin:     origHdr,
+			Referer:    meta.Referer,
+			Origin:     meta.Origin,
 		})
 		sheetTexts[i] = string(b)
 	})
@@ -649,12 +775,18 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	out.cssReferrers = map[string]cssReferrer{}
 	var sheets []string
 	for i := range sheetItems {
 		if sheetWarns[i] != "" {
 			out.Warnings = append(out.Warnings, sheetWarns[i])
 		} else if sheetTexts[i] != "" {
 			txt := sheetTexts[i]
+			if sheetURLs[i] != nil {
+				txt = rewriteStylesheetURLs(txt, sheetURLs[i], sheetPolicies[i], out.cssReferrers)
+			} else if out.Base != nil {
+				clearInlineStylesheetReferrers(txt, out.Base, out.cssReferrers)
+			}
 			if mq := sheetItems[i].media; mq != "" && !strings.EqualFold(mq, "all") {
 				txt = "@media " + mq + " { " + txt + " }"
 			}
@@ -663,7 +795,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if !opt.AsyncImages {
 		for _, j := range imgJobs {
-			if j.warn != "" {
+			if j.warn != "" && !j.preload {
 				out.Warnings = append(out.Warnings, j.warn)
 			} else if j.img != nil {
 				for _, node := range j.nodes {
@@ -700,6 +832,16 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		if t := doc.First("title"); t != nil {
 			out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
+		}
+		// Fetch any CSS background/mask images activated by JS class toggles or
+		// dynamically injected stylesheets.
+		if !opt.AsyncImages && ctx.Err() == nil {
+			if out.stylesDirty || out.sheetsDirty {
+				out.RefreshStyles()
+			}
+			if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
+				out.fetchImagesSync(ctx, more)
+			}
 		}
 	}
 	return out, nil
@@ -806,23 +948,38 @@ func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.N
 	return p.fetchSubresourceWithReferrer(ctx, ref, dest, el, accept, timeout, "")
 }
 
+type subresourceMeta struct {
+	URL            string
+	Status         int
+	Referer        string
+	Origin         string
+	ReferrerPolicy string
+}
+
 func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration, referrerOverride string) ([]byte, error) {
+	b, _, err := p.fetchSubresourceWithMeta(ctx, ref, dest, el, accept, timeout, referrerOverride, "", false)
+	return b, err
+}
+
+func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
 	if strings.HasPrefix(ref, "data:") {
-		return decodeData(ref)
+		b, err := decodeData(ref)
+		return b, subresourceMeta{}, err
 	}
 	if p == nil || p.fetcher == nil || p.Base == nil {
-		return nil, fmt.Errorf("subresource: missing page fetcher or base URL")
+		return nil, subresourceMeta{}, fmt.Errorf("subresource: missing page fetcher or base URL")
 	}
 	u, err := url.Parse(strings.TrimSpace(ref))
 	if err != nil {
-		return nil, err
+		return nil, subresourceMeta{}, err
 	}
 	abs := p.Base.ResolveReference(u)
+	meta := subresourceMeta{URL: abs.String()}
 	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
-		return nil, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+		return nil, meta, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
 	}
 	if err := fetch.CheckMixedContent(p.Base, abs, dest); err != nil {
-		return nil, err
+		return nil, meta, err
 	}
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -831,24 +988,40 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 	}
 	sameOrigin := fetch.SameOrigin(p.Base, abs)
 	mode, omitCreds := subresourceCORS(el, sameOrigin)
+	if forceCORS && mode != "cors" {
+		mode = "cors"
+		omitCreds = !sameOrigin
+	}
 	hdr := make(http.Header)
 	if accept != "" {
 		hdr.Set("Accept", accept)
 	}
-	var refHdr string
-	if referrerOverride != "" {
-		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
-			refHdr = fetch.ReferrerForPolicy(p.respRefPolicy, ru, abs)
+	policy := p.referrerPolicy()
+	if el != nil {
+		if rp := fetch.ParseReferrerPolicy(el.Get("referrerpolicy")); rp != "" {
+			policy = rp
 		}
 	}
-	if refHdr == "" {
-		refHdr = p.referrerFor(abs)
+	var refHdr string
+	if referrerOverride != "" {
+		// External stylesheet url(...) uses the stylesheet's own Referrer-Policy
+		// (defaulting to strict-origin-when-cross-origin), not the document's
+		// <meta name="referrer">.
+		if ru, rerr := url.Parse(referrerOverride); rerr == nil && ru.Scheme != "" {
+			refHdr = fetch.ReferrerForPolicy(referrerPolicyOverride, ru, abs)
+		} else {
+			refHdr = fetch.ReferrerForPolicy(policy, p.documentURL(), abs)
+		}
+	} else {
+		refHdr = fetch.ReferrerForPolicy(policy, p.documentURL(), abs)
 	}
+	meta.Referer = refHdr
 	if refHdr != "" {
 		hdr.Set("Referer", refHdr)
 	}
-	if mode == "cors" && !sameOrigin && p.origin != "" {
+	if mode == "cors" && (!sameOrigin || forceCORS) && p.origin != "" {
 		hdr.Set("Origin", p.origin)
+		meta.Origin = p.origin
 	}
 	res, err := p.fetcher.Do(ctx, fetch.Request{
 		Method:          http.MethodGet,
@@ -859,17 +1032,28 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 		Mode:            mode,
 		Dest:            dest,
 	})
+	if res != nil {
+		if res.StatusCode != 0 {
+			meta.Status = res.StatusCode
+		}
+		if res.Header != nil {
+			meta.ReferrerPolicy = fetch.ParseReferrerPolicy(res.Header.Get("Referrer-Policy"))
+		}
+	}
 	if err != nil {
-		return nil, err
+		return nil, meta, err
+	}
+	if meta.Status == 0 {
+		meta.Status = http.StatusOK
 	}
 	if el != nil {
 		if integrity := strings.TrimSpace(el.Get("integrity")); integrity != "" {
 			if sriErr := fetch.VerifySRI(integrity, res.Body); sriErr != nil {
-				return nil, sriErr
+				return nil, meta, sriErr
 			}
 		}
 	}
-	return res.Body, nil
+	return res.Body, meta, nil
 }
 
 func decodeData(s string) ([]byte, error) {
