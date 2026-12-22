@@ -3,6 +3,7 @@ package js
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -54,6 +55,8 @@ func (s V8Summary) Format() string {
 func (r *Runtime) initV8Host() {
 	r.v8iso = v8.NewIsolate(v8.DefaultTierConfig())
 	r.v8Funcs = make(map[string]struct{})
+	r.bindV8Console()
+	r.syncV8HostFuncs()
 	_ = r.Register("__v8", func(args []any) (any, error) {
 		if len(args) == 0 {
 			return nil, nil
@@ -79,22 +82,72 @@ func (r *Runtime) initV8Host() {
 	})
 }
 
+func (r *Runtime) bindV8Console() {
+	if r.v8iso == nil {
+		return
+	}
+	consoleObj := value.NewObject(r.v8iso.Shapes(), r.v8iso.ObjectProto())
+	for _, lvl := range []string{"log", "info", "warn", "error", "debug"} {
+		level := lvl
+		consoleObj.Set(level, value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+			parts := make([]string, len(args))
+			for i, a := range args {
+				parts[i] = a.ToString()
+			}
+			msg := strings.Join(parts, " ")
+			r.v8iso.Console = append(r.v8iso.Console, msg)
+			r.console(level, msg)
+			return value.Undefined(), nil
+		}))
+	}
+	r.v8iso.SetGlobal("console", value.FromObject(consoleObj))
+}
+
+// syncV8HostFuncs exposes all Runtime Go host bindings (__dom, __host, __now,
+// __console, __timer, __webapi, etc.) directly onto the V8 Isolate's global
+// object so EvalV8 and CallV8 can call real DOM and page host hooks.
+func (r *Runtime) syncV8HostFuncs() {
+	if r.v8iso == nil {
+		return
+	}
+	for name, fn := range r.hostFns {
+		if name == "__v8" || fn == nil {
+			continue
+		}
+		hostFn := fn
+		r.v8iso.RegisterHostFunc(name, func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+			goArgs := make([]any, len(args))
+			for i, a := range args {
+				goArgs[i] = v8ValueToGo(a)
+			}
+			res, err := hostFn(goArgs)
+			if err != nil {
+				return value.Undefined(), &ignition.JSException{
+					Val: r.v8iso.MakeError("Error", err.Error()),
+				}
+			}
+			return goToV8Value(r.v8iso, res), nil
+		})
+	}
+}
+
 // V8 returns the Runtime's embedded pure-Go 4-tier V8 Isolate.
 func (r *Runtime) V8() *v8.Isolate { return r.v8iso }
 
 // EvalV8 executes JavaScript directly on the Runtime's 4-tier V8 pipeline
-// (Ignition -> Sparkplug -> Maglev -> Turboshaft) and forwards console.log
-// output to the Runtime's console.
+// (Ignition -> Sparkplug -> Maglev -> Turboshaft) with full access to Runtime
+// host bindings (console, __now, __dom, __host, __timer, __webapi, etc.).
 func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 	if r.v8iso == nil {
 		r.initV8Host()
+	} else {
+		r.syncV8HostFuncs()
 	}
 	if ctx == nil {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.Background(), r.TaskTimeout)
 		defer cancel()
 	}
-	prevLog := len(r.v8iso.Console)
 	// Track any top-level function declarations compiled into the isolate.
 	if prog, err := ast.Parse(src); err == nil {
 		for _, s := range prog.Body {
@@ -103,11 +156,7 @@ func (r *Runtime) EvalV8(ctx context.Context, src string) (value.Value, error) {
 			}
 		}
 	}
-	val, err := r.v8iso.Eval(ctx, src)
-	for i := prevLog; i < len(r.v8iso.Console); i++ {
-		r.console("log", r.v8iso.Console[i])
-	}
-	return val, err
+	return r.v8iso.Eval(ctx, src)
 }
 
 // CallV8 invokes a compiled function by name inside the Runtime's 4-tier V8
@@ -117,6 +166,7 @@ func (r *Runtime) CallV8(ctx context.Context, name string, args ...value.Value) 
 	if r.v8iso == nil {
 		return value.Undefined(), fmt.Errorf("v8: isolate not initialized")
 	}
+	r.syncV8HostFuncs()
 	fn, ok := r.v8iso.LookupFunction(name)
 	if !ok {
 		return value.Undefined(), fmt.Errorf("v8: function %q not found", name)
@@ -147,7 +197,7 @@ func (r *Runtime) TryMirrorV8(src string) int {
 		if !ok || fd.Name == "" {
 			continue
 		}
-		ba, err := ignition.CompileFunction(fd.Name, fd.Params, fd.Body)
+		ba, err := ignition.CompileFunctionFull(fd.Name, fd.Params, fd.Defaults, fd.RestParam, false, fd.Body)
 		if err != nil {
 			continue
 		}
@@ -157,6 +207,7 @@ func (r *Runtime) TryMirrorV8(src string) int {
 			Bytecode: ba,
 			Feedback: value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB),
 			Proto:    value.NewObject(r.v8iso.Shapes(), r.v8iso.ObjectProto()),
+			Props:    value.NewObject(r.v8iso.Shapes(), r.v8iso.FuncProto()),
 		}
 		r.v8iso.Global().Set(fd.Name, value.FromFunc(fn))
 		r.v8Funcs[fd.Name] = struct{}{}
@@ -207,6 +258,10 @@ func (r *Runtime) V8Stats() V8Summary {
 }
 
 func v8ValueToGo(v value.Value) any {
+	return v8ValueToGoSeen(v, make(map[*value.Object]bool))
+}
+
+func v8ValueToGoSeen(v value.Value, seen map[*value.Object]bool) any {
 	switch v.Kind {
 	case value.KindUndefined, value.KindNull:
 		return nil
@@ -218,7 +273,102 @@ func v8ValueToGo(v value.Value) any {
 		return v.Num
 	case value.KindString:
 		return v.Str
+	case value.KindArray:
+		if v.Arr == nil {
+			return []any{}
+		}
+		out := make([]any, len(v.Arr.Elements))
+		for i, el := range v.Arr.Elements {
+			out[i] = v8ValueToGoSeen(el, seen)
+		}
+		return out
+	case value.KindObject:
+		if v.Obj == nil {
+			return nil
+		}
+		if v.Obj.IsError {
+			return v.ToString()
+		}
+		if seen[v.Obj] {
+			return nil
+		}
+		seen[v.Obj] = true
+		defer delete(seen, v.Obj)
+		out := make(map[string]any)
+		for _, k := range v.Obj.Keys() {
+			pv, _ := v.Obj.Get(k)
+			out[k] = v8ValueToGoSeen(pv, seen)
+		}
+		return out
 	default:
 		return v.ToString()
+	}
+}
+
+func goToV8Value(iso *v8.Isolate, v any) value.Value {
+	switch x := v.(type) {
+	case nil:
+		return value.Null()
+	case value.Value:
+		return x
+	case bool:
+		return value.FromBool(x)
+	case int:
+		return value.FromInt64(int64(x))
+	case int32:
+		return value.Smi(x)
+	case int64:
+		return value.FromInt64(x)
+	case uint:
+		return value.FromInt64(int64(x))
+	case uint32:
+		return value.FromInt64(int64(x))
+	case uint64:
+		if x <= math.MaxInt64 {
+			return value.FromInt64(int64(x))
+		}
+		return value.FromNumber(float64(x))
+	case float32:
+		return value.FromNumber(float64(x))
+	case float64:
+		if math.Trunc(x) == x && x >= math.MinInt32 && x <= math.MaxInt32 {
+			return value.Smi(int32(x))
+		}
+		return value.FromNumber(x)
+	case string:
+		return value.FromString(x)
+	case []any:
+		elems := make([]value.Value, len(x))
+		for i, el := range x {
+			elems[i] = goToV8Value(iso, el)
+		}
+		return value.FromArray(value.NewArray(elems, iso.ArrayProto()))
+	case []string:
+		elems := make([]value.Value, len(x))
+		for i, s := range x {
+			elems[i] = value.FromString(s)
+		}
+		return value.FromArray(value.NewArray(elems, iso.ArrayProto()))
+	case []int:
+		elems := make([]value.Value, len(x))
+		for i, n := range x {
+			elems[i] = value.FromInt64(int64(n))
+		}
+		return value.FromArray(value.NewArray(elems, iso.ArrayProto()))
+	case map[string]any:
+		obj := value.NewObject(iso.Shapes(), iso.ObjectProto())
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			obj.Set(k, goToV8Value(iso, x[k]))
+		}
+		return value.FromObject(obj)
+	case error:
+		return iso.MakeError("Error", x.Error())
+	default:
+		return value.FromString(fmt.Sprint(x))
 	}
 }

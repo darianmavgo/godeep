@@ -10,12 +10,19 @@ import (
 // CanCompile reports whether ba is eligible for Maglev compilation.
 // Functions with try/catch or closures stay in Ignition/Sparkplug for now.
 func CanCompile(ba *ignition.BytecodeArray) bool {
-	if ba == nil || len(ba.Code) == 0 || ba.HasExceptions || ba.HasClosures {
+	if ba == nil || len(ba.Code) == 0 || ba.HasExceptions || ba.HasClosures || ba.NeedsEnv || ba.RestParam || ba.IsArrow {
 		return false
 	}
 	for _, ins := range ba.Code {
 		switch ins.Op {
-		case ignition.OpEnterTry, ignition.OpLeaveTry, ignition.OpThrow,
+		case ignition.OpEnterTry, ignition.OpLeaveTry, ignition.OpEndFinally, ignition.OpThrow,
+			ignition.OpPushEnv, ignition.OpPopEnv, ignition.OpDefClosureVar,
+			ignition.OpLdaClosureVar, ignition.OpStaClosureVar,
+			ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish,
+			ignition.OpDeleteNamedProperty, ignition.OpDeleteKeyedProperty,
+			ignition.OpDefineAccessor, ignition.OpSetupClassExtends, ignition.OpSetHomeProto,
+			ignition.OpCallSuperCtor, ignition.OpGetSuperProperty,
+			ignition.OpGetIterKeys, ignition.OpGetIterValues,
 			ignition.OpCreateClosure, ignition.OpCreateArray,
 			ignition.OpGetKeyedProperty, ignition.OpSetKeyedProperty,
 			ignition.OpConstruct, ignition.OpCallProperty, ignition.OpLdaThis:

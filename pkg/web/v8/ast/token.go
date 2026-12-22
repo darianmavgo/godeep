@@ -105,6 +105,7 @@ const (
 	TokInstanceof
 	TokClass
 	TokExtends
+	TokSuper
 )
 
 // Token is a single lexical token with source position.
@@ -148,4 +149,5 @@ var keywords = map[string]TokenKind{
 	"instanceof": TokInstanceof,
 	"class":      TokClass,
 	"extends":    TokExtends,
+	"super":      TokSuper,
 }

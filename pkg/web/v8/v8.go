@@ -12,8 +12,6 @@ package v8
 import (
 	"context"
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 
 	"godeep/pkg/web/v8/ast"
@@ -47,18 +45,25 @@ func DefaultTierConfig() TierConfig {
 }
 
 // Isolate is an isolated pure-Go V8 JavaScript execution instance with its own
-// Hidden Class (Shape) tree, global object, prototypes, and 4-tier pipeline.
+// Hidden Class (Shape) tree, global object, prototypes, call stack, and 4-tier pipeline.
 type Isolate struct {
-	shapes   *value.ShapeTree
-	global   *value.Object
-	objProto *value.Object
-	arrProto *value.Object
-	cfg      TierConfig
-	Console  []string
-	OSRCount int
+	shapes    *value.ShapeTree
+	global    *value.Object
+	objProto  *value.Object
+	arrProto  *value.Object
+	strProto  *value.Object
+	funcProto *value.Object
+	errProto  *value.Object
+	errProtos map[string]*value.Object
+	mapProto  *value.Object
+	setProto  *value.Object
+	cfg       TierConfig
+	callStack []string
+	Console   []string
+	OSRCount  int
 }
 
-// NewIsolate creates a fresh V8 Isolate with standard builtins registered.
+// NewIsolate creates a fresh V8 Isolate with standard ECMAScript builtins registered.
 func NewIsolate(cfg TierConfig) *Isolate {
 	if cfg.SparkplugThreshold <= 0 {
 		cfg = DefaultTierConfig()
@@ -66,23 +71,97 @@ func NewIsolate(cfg TierConfig) *Isolate {
 	shapes := value.NewShapeTree()
 	objProto := value.NewObject(shapes, nil)
 	arrProto := value.NewObject(shapes, objProto)
+	strProto := value.NewObject(shapes, objProto)
+	funcProto := value.NewObject(shapes, objProto)
+	errProto := value.NewObject(shapes, objProto)
+	mapProto := value.NewObject(shapes, objProto)
+	setProto := value.NewObject(shapes, objProto)
 	global := value.NewObject(shapes, objProto)
 
 	iso := &Isolate{
-		shapes:   shapes,
-		global:   global,
-		objProto: objProto,
-		arrProto: arrProto,
-		cfg:      cfg,
+		shapes:    shapes,
+		global:    global,
+		objProto:  objProto,
+		arrProto:  arrProto,
+		strProto:  strProto,
+		funcProto: funcProto,
+		errProto:  errProto,
+		errProtos: make(map[string]*value.Object),
+		mapProto:  mapProto,
+		setProto:  setProto,
+		cfg:       cfg,
 	}
 	iso.installBuiltins()
 	return iso
 }
 
-func (iso *Isolate) Shapes() *value.ShapeTree { return iso.shapes }
-func (iso *Isolate) Global() *value.Object    { return iso.global }
+func (iso *Isolate) Shapes() *value.ShapeTree  { return iso.shapes }
+func (iso *Isolate) Global() *value.Object     { return iso.global }
 func (iso *Isolate) ArrayProto() *value.Object { return iso.arrProto }
 func (iso *Isolate) ObjectProto() *value.Object { return iso.objProto }
+func (iso *Isolate) StringProto() *value.Object { return iso.strProto }
+func (iso *Isolate) FuncProto() *value.Object   { return iso.funcProto }
+
+// RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
+// callable from Ignition, Sparkplug, Maglev, and Turboshaft.
+func (iso *Isolate) RegisterHostFunc(name string, fn value.NativeFunc) {
+	iso.global.Set(name, value.FromNative(fn))
+}
+
+// SetGlobal sets a property on the Isolate's global object.
+func (iso *Isolate) SetGlobal(name string, v value.Value) {
+	iso.global.Set(name, v)
+}
+
+// GetGlobal retrieves a property from the Isolate's global object.
+func (iso *Isolate) GetGlobal(name string) (value.Value, bool) {
+	return iso.global.Get(name)
+}
+
+// FormatStack builds a V8-formatted stack trace string from the active call stack.
+func (iso *Isolate) FormatStack(name, msg string) string {
+	var b strings.Builder
+	if name != "" && msg != "" {
+		fmt.Fprintf(&b, "%s: %s", name, msg)
+	} else if name != "" {
+		b.WriteString(name)
+	} else {
+		b.WriteString(msg)
+	}
+	for i := len(iso.callStack) - 1; i >= 0; i-- {
+		frame := iso.callStack[i]
+		if frame == "" || frame == "<script>" {
+			b.WriteString("\n    at <script>")
+		} else {
+			fmt.Fprintf(&b, "\n    at %s (<script>)", frame)
+		}
+	}
+	return b.String()
+}
+
+// MakeError constructs a JS Error (or TypeError/ReferenceError/RangeError/SyntaxError)
+// object with a V8-formatted `.stack` trace.
+func (iso *Isolate) MakeError(name, msg string) value.Value {
+	if name == "" {
+		name = "Error"
+	}
+	proto := iso.errProtos[name]
+	if proto == nil {
+		proto = iso.errProto
+	}
+	obj := value.NewObject(iso.shapes, proto)
+	obj.IsError = true
+	obj.Set("name", value.FromString(name))
+	obj.Set("message", value.FromString(msg))
+	obj.DefineProperty("stack", value.PropDesc{
+		HasValue:     true,
+		Value:        value.FromString(iso.FormatStack(name, msg)),
+		Writable:     true,
+		Enumerable:   false,
+		Configurable: true,
+	})
+	return value.FromObject(obj)
+}
 
 // Eval parses, compiles to Ignition bytecode, and executes JavaScript source.
 func (iso *Isolate) Eval(ctx context.Context, src string) (value.Value, error) {
@@ -99,6 +178,12 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (value.Value, error) {
 		Bytecode: ba,
 		Feedback: value.NewFeedbackVector(ba.NumBinaryFB, ba.NumCompareFB, ba.NumPropFB, ba.NumCallFB),
 	}
+	iso.callStack = append(iso.callStack, "<script>")
+	defer func() {
+		if len(iso.callStack) > 0 {
+			iso.callStack = iso.callStack[:len(iso.callStack)-1]
+		}
+	}()
 	return ignition.Run(ctx, iso, scriptFn, value.FromObject(iso.global), nil)
 }
 
@@ -152,15 +237,31 @@ func (iso *Isolate) Call(ctx context.Context, callee, this value.Value, args []v
 	case value.KindFunction:
 		fn := callee.Fn
 		if fn == nil {
-			return value.Undefined(), fmt.Errorf("TypeError: callee is nil")
+			return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "callee is nil")}
+		}
+		if fn.Native != nil {
+			return fn.Native(ctx, this, args)
 		}
 		return iso.callJS(ctx, fn, this, args)
 	default:
-		return value.Undefined(), fmt.Errorf("TypeError: %s is not a function", callee.ToString())
+		return value.Undefined(), &ignition.JSException{
+			Val: iso.MakeError("TypeError", fmt.Sprintf("%s is not a function", callee.ToString())),
+		}
 	}
 }
 
 func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this value.Value, args []value.Value) (value.Value, error) {
+	frameName := fn.Name
+	if frameName == "" {
+		frameName = "<anonymous>"
+	}
+	iso.callStack = append(iso.callStack, frameName)
+	defer func() {
+		if len(iso.callStack) > 0 {
+			iso.callStack = iso.callStack[:len(iso.callStack)-1]
+		}
+	}()
+
 	fb := fn.Feedback
 	ba := fn.Bytecode.(*ignition.BytecodeArray)
 	if fb != nil {
@@ -168,7 +269,7 @@ func (iso *Isolate) callJS(ctx context.Context, fn *value.Function, this value.V
 	}
 
 	// Tier-up state machine: Ignition -> Sparkplug -> Maglev -> Turboshaft
-	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin {
+	if fb != nil && fb.DeoptCount < iso.cfg.MaxDeoptsBeforePin && !ba.HasExceptions && !ba.NeedsEnv && !ba.RestParam {
 		score := fb.InvocationCount + fb.LoopTicks/16
 		switch fn.CurrentTier {
 		case value.TierIgnition:
@@ -218,8 +319,11 @@ func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, pc i
 	if fn == nil || fn.Feedback == nil {
 		return value.Undefined(), false, nil
 	}
+	ba := fn.Bytecode.(*ignition.BytecodeArray)
+	if ba.HasExceptions || ba.NeedsEnv || ba.RestParam {
+		return value.Undefined(), false, nil
+	}
 	if fn.CurrentTier == value.TierIgnition && fn.Feedback.LoopTicks >= iso.cfg.OSRLoopThreshold {
-		ba := fn.Bytecode.(*ignition.BytecodeArray)
 		if fn.Sparkplug == nil {
 			fn.Sparkplug = sparkplug.Compile(ba)
 		}
@@ -229,135 +333,4 @@ func (iso *Isolate) OnLoopBackEdge(ctx context.Context, fn *value.Function, pc i
 		return res, true, err
 	}
 	return value.Undefined(), false, nil
-}
-
-func (iso *Isolate) installBuiltins() {
-	// console.log
-	consoleObj := value.NewObject(iso.shapes, iso.objProto)
-	consoleObj.Set("log", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		parts := make([]string, len(args))
-		for i, a := range args {
-			parts[i] = a.ToString()
-		}
-		iso.Console = append(iso.Console, strings.Join(parts, " "))
-		return value.Undefined(), nil
-	}))
-	iso.global.Set("console", value.FromObject(consoleObj))
-
-	// Math
-	mathObj := value.NewObject(iso.shapes, iso.objProto)
-	mathObj.Set("PI", value.FromNumber(math.Pi))
-	mathObj.Set("abs", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.NaN()), nil
-		}
-		return value.FromNumber(math.Abs(args[0].ToNumber())), nil
-	}))
-	mathObj.Set("floor", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.NaN()), nil
-		}
-		return value.FromInt64(int64(math.Floor(args[0].ToNumber()))), nil
-	}))
-	mathObj.Set("ceil", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.NaN()), nil
-		}
-		return value.FromInt64(int64(math.Ceil(args[0].ToNumber()))), nil
-	}))
-	mathObj.Set("sqrt", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.NaN()), nil
-		}
-		return value.FromNumber(math.Sqrt(args[0].ToNumber())), nil
-	}))
-	mathObj.Set("min", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.Inf(1)), nil
-		}
-		m := args[0].ToNumber()
-		for _, a := range args[1:] {
-			if v := a.ToNumber(); v < m {
-				m = v
-			}
-		}
-		return value.FromNumber(m), nil
-	}))
-	mathObj.Set("max", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.Inf(-1)), nil
-		}
-		m := args[0].ToNumber()
-		for _, a := range args[1:] {
-			if v := a.ToNumber(); v > m {
-				m = v
-			}
-		}
-		return value.FromNumber(m), nil
-	}))
-	iso.global.Set("Math", value.FromObject(mathObj))
-
-	// Array.prototype.push / pop / join
-	iso.arrProto.Set("push", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
-		if this.Kind != value.KindArray || this.Arr == nil {
-			return value.Smi(0), nil
-		}
-		this.Arr.Elements = append(this.Arr.Elements, args...)
-		return value.Smi(int32(len(this.Arr.Elements))), nil
-	}))
-	iso.arrProto.Set("pop", value.FromNative(func(_ context.Context, this value.Value, _ []value.Value) (value.Value, error) {
-		if this.Kind != value.KindArray || this.Arr == nil || len(this.Arr.Elements) == 0 {
-			return value.Undefined(), nil
-		}
-		last := this.Arr.Elements[len(this.Arr.Elements)-1]
-		this.Arr.Elements = this.Arr.Elements[:len(this.Arr.Elements)-1]
-		return last, nil
-	}))
-	iso.arrProto.Set("join", value.FromNative(func(_ context.Context, this value.Value, args []value.Value) (value.Value, error) {
-		if this.Kind != value.KindArray || this.Arr == nil {
-			return value.FromString(""), nil
-		}
-		sep := ","
-		if len(args) > 0 {
-			sep = args[0].ToString()
-		}
-		parts := make([]string, len(this.Arr.Elements))
-		for i, el := range this.Arr.Elements {
-			parts[i] = el.ToString()
-		}
-		return value.FromString(strings.Join(parts, sep)), nil
-	}))
-
-	// Object.keys
-	objectObj := value.NewObject(iso.shapes, iso.objProto)
-	objectObj.Set("keys", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 || args[0].Kind != value.KindObject || args[0].Obj == nil {
-			return value.FromArray(value.NewArray(nil, iso.arrProto)), nil
-		}
-		ks := args[0].Obj.Keys()
-		elems := make([]value.Value, len(ks))
-		for i, k := range ks {
-			elems[i] = value.FromString(k)
-		}
-		return value.FromArray(value.NewArray(elems, iso.arrProto)), nil
-	}))
-	iso.global.Set("Object", value.FromObject(objectObj))
-
-	// parseInt / isNaN
-	iso.global.Set("parseInt", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromNumber(math.NaN()), nil
-		}
-		n, err := strconv.ParseInt(strings.TrimSpace(args[0].ToString()), 10, 64)
-		if err != nil {
-			return value.FromNumber(math.NaN()), nil
-		}
-		return value.FromInt64(n), nil
-	}))
-	iso.global.Set("isNaN", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-		if len(args) == 0 {
-			return value.FromBool(true), nil
-		}
-		return value.FromBool(math.IsNaN(args[0].ToNumber())), nil
-	}))
 }

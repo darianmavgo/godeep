@@ -237,7 +237,23 @@ func (e *Env) Set(name string, v Value) {
 	e.Slots[name] = v
 }
 
-// Function represents a compiled JavaScript closure with multi-tier code slots.
+// Define creates or overwrites a binding in the current lexical frame only.
+func (e *Env) Define(name string, v Value) {
+	e.Slots[name] = v
+}
+
+// Has reports whether name exists anywhere in the lexical scope chain.
+func (e *Env) Has(name string) bool {
+	for cur := e; cur != nil; cur = cur.Parent {
+		if _, ok := cur.Slots[name]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// Function represents a compiled JavaScript closure or built-in constructor
+// with multi-tier code slots, prototype, own properties, and class metadata.
 type Function struct {
 	Name        string
 	Params      []string
@@ -247,7 +263,13 @@ type Function struct {
 	Turboshaft  any // *turboshaft.Code
 	Feedback    *FeedbackVector
 	ClosureEnv  *Env
-	Proto       *Object
+	Proto       *Object    // Function's `.prototype` object (for `new` / `instanceof`)
+	Props       *Object    // Function's own properties & [[Prototype]] (static methods, etc.)
+	Native      NativeFunc // non-nil for native constructors/functions with .prototype
+	SuperCtor   Value      // superclass constructor for `class Sub extends Super`
+	HomeProto   *Object    // prototype object owning this method (for `super.method`)
+	IsArrow     bool
+	LexicalThis Value
 	CurrentTier Tier
 	DeoptReason string
 }

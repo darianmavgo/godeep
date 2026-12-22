@@ -36,9 +36,11 @@ type VarDeclList struct {
 }
 
 type FuncDecl struct {
-	Name   string
-	Params []string
-	Body   []Stmt
+	Name      string
+	Params    []string
+	Defaults  []Expr // parallel to Params; nil if no default
+	RestParam bool   // true if last param is ...rest
+	Body      []Stmt
 }
 
 type ReturnStmt struct {
@@ -104,13 +106,24 @@ type ThrowStmt struct {
 type ClassDecl struct {
 	Name        string
 	SuperName   string
+	SuperExpr   Expr
+	Constructor *FuncExpr
+	Methods     []ClassMethod
+}
+
+type ClassExpr struct {
+	Name        string
+	SuperName   string
+	SuperExpr   Expr
 	Constructor *FuncExpr
 	Methods     []ClassMethod
 }
 
 type ClassMethod struct {
-	Name string
-	Fn   *FuncExpr
+	Name   string
+	Kind   string // "", "get", "set"
+	Static bool
+	Fn     *FuncExpr
 }
 
 // --- Expressions ---
@@ -132,6 +145,7 @@ type BoolLit struct {
 
 type NullLit struct{}
 type ThisExpr struct{}
+type SuperExpr struct{}
 
 type Ident struct {
 	Name string
@@ -143,7 +157,8 @@ type ArrayLit struct {
 
 type ObjectProp struct {
 	Key      string
-	Computed Expr // non-nil for [expr]: val
+	Kind     string // "", "get", "set"
+	Computed Expr   // non-nil for [expr]: val
 	Value    Expr
 }
 
@@ -152,10 +167,12 @@ type ObjectLit struct {
 }
 
 type FuncExpr struct {
-	Name   string
-	Params []string
-	Body   []Stmt
-	Arrow  bool
+	Name      string
+	Params    []string
+	Defaults  []Expr // parallel to Params; nil if no default
+	RestParam bool   // true if last param is ...rest
+	Body      []Stmt
+	Arrow     bool
 }
 
 type UnaryExpr struct {
@@ -238,6 +255,8 @@ func (*StringLit) exprNode()  {}
 func (*BoolLit) exprNode()    {}
 func (*NullLit) exprNode()    {}
 func (*ThisExpr) exprNode()   {}
+func (*SuperExpr) exprNode()  {}
+func (*ClassExpr) exprNode()  {}
 func (*Ident) exprNode()      {}
 func (*ArrayLit) exprNode()   {}
 func (*ObjectLit) exprNode()  {}

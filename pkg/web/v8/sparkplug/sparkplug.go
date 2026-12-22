@@ -68,9 +68,13 @@ func Compile(ba *ignition.BytecodeArray) *Code {
 	isTarget := make([]bool, n+1)
 	for _, ins := range ba.Code {
 		switch ins.Op {
-		case ignition.OpJump, ignition.OpJumpIfTrue, ignition.OpJumpIfFalse, ignition.OpJumpLoop, ignition.OpEnterTry:
+		case ignition.OpJump, ignition.OpJumpIfTrue, ignition.OpJumpIfFalse,
+			ignition.OpJumpIfNullish, ignition.OpJumpIfNotNullish, ignition.OpJumpLoop, ignition.OpEnterTry:
 			if int(ins.A) >= 0 && int(ins.A) <= n {
 				isTarget[ins.A] = true
+			}
+			if ins.Op == ignition.OpEnterTry && int(ins.C) >= 0 && int(ins.C) <= n {
+				isTarget[ins.C] = true
 			}
 		}
 	}
@@ -479,9 +483,19 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 			case ignition.OpMov:
 				regs[ins.B] = regs[ins.A]
 			case ignition.OpLdaGlobal:
+				if fn.ClosureEnv != nil {
+					if v, ok := fn.ClosureEnv.Get(ins.Name); ok {
+						acc = v
+						break
+					}
+				}
 				v, _ := host.Global().Get(ins.Name)
 				acc = v
 			case ignition.OpStaGlobal:
+				if fn.ClosureEnv != nil && fn.ClosureEnv.Has(ins.Name) {
+					fn.ClosureEnv.Set(ins.Name, acc)
+					break
+				}
 				host.Global().Set(ins.Name, acc)
 			case ignition.OpAdd:
 				lhs := regs[ins.A]
@@ -607,7 +621,7 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 				}
 			case ignition.OpGetNamedProperty:
 				objVal := regs[ins.A]
-				if objVal.Kind == value.KindObject && objVal.Obj != nil {
+				if objVal.Kind == value.KindObject && objVal.Obj != nil && !objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
 					o := objVal.Obj
 					if fb != nil && ins.FBSlot >= 0 {
 						ic := &fb.PropertyICs[ins.FBSlot]
@@ -621,16 +635,28 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 							break
 						}
 					}
+					// If property might be an inherited accessor, fall back to Ignition.
+					if _, desc := o.LookupDescriptor(ins.Name); desc != nil && desc.IsAccessor() {
+						return ignition.RunFromFrame(ctx, host, fn, this, ignition.FrameState{
+							PC:   ins.BytecodePC,
+							Acc:  acc,
+							Regs: regs,
+						})
+					}
 					v, _ := o.Get(ins.Name)
 					acc = v
 				} else if objVal.Kind == value.KindArray && objVal.Arr != nil && ins.Name == "length" {
 					acc = value.Smi(int32(len(objVal.Arr.Elements)))
 				} else {
-					acc = value.Undefined()
+					return ignition.RunFromFrame(ctx, host, fn, this, ignition.FrameState{
+						PC:   ins.BytecodePC,
+						Acc:  acc,
+						Regs: regs,
+					})
 				}
 			case ignition.OpSetNamedProperty:
 				objVal := regs[ins.A]
-				if objVal.Kind == value.KindObject && objVal.Obj != nil {
+				if objVal.Kind == value.KindObject && objVal.Obj != nil && !objVal.Obj.HasAccessors && objVal.Obj.Descs == nil && objVal.Obj.Deleted == nil && ins.Name != "__proto__" {
 					o := objVal.Obj
 					if fb != nil && ins.FBSlot >= 0 {
 						ic := &fb.PropertyICs[ins.FBSlot]
@@ -644,7 +670,20 @@ func RunFromPC(ctx context.Context, host ignition.Host, fn *value.Function, code
 							break
 						}
 					}
+					if _, desc := o.LookupDescriptor(ins.Name); desc != nil && desc.IsAccessor() {
+						return ignition.RunFromFrame(ctx, host, fn, this, ignition.FrameState{
+							PC:   ins.BytecodePC,
+							Acc:  acc,
+							Regs: regs,
+						})
+					}
 					o.Set(ins.Name, acc)
+				} else {
+					return ignition.RunFromFrame(ctx, host, fn, this, ignition.FrameState{
+						PC:   ins.BytecodePC,
+						Acc:  acc,
+						Regs: regs,
+					})
 				}
 			default:
 				// For rare ops (try/catch, calls, closures, keyed props), resume

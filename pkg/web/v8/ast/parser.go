@@ -168,7 +168,7 @@ func (p *parser) parseFuncDecl() (*FuncDecl, error) {
 	if err != nil {
 		return nil, err
 	}
-	params, err := p.parseParamList()
+	params, defaults, rest, err := p.parseParamListFull()
 	if err != nil {
 		return nil, err
 	}
@@ -176,23 +176,41 @@ func (p *parser) parseFuncDecl() (*FuncDecl, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &FuncDecl{Name: nameTok.Lit, Params: params, Body: blk.Body}, nil
+	return &FuncDecl{Name: nameTok.Lit, Params: params, Defaults: defaults, RestParam: rest, Body: blk.Body}, nil
 }
 
 func (p *parser) parseClassDecl() (*ClassDecl, error) {
-	p.advance() // class
-	nameTok, err := p.expect(TokIdent)
+	ce, err := p.parseClass(true)
 	if err != nil {
 		return nil, err
 	}
-	cd := &ClassDecl{Name: nameTok.Lit}
+	return &ClassDecl{
+		Name:        ce.Name,
+		SuperName:   ce.SuperName,
+		SuperExpr:   ce.SuperExpr,
+		Constructor: ce.Constructor,
+		Methods:     ce.Methods,
+	}, nil
+}
+
+func (p *parser) parseClass(requireName bool) (*ClassExpr, error) {
+	p.advance() // class
+	cd := &ClassExpr{}
+	if p.cur.Kind == TokIdent {
+		cd.Name = p.advance().Lit
+	} else if requireName {
+		return nil, fmt.Errorf("line %d: expected class name", p.cur.Line)
+	}
 	if p.cur.Kind == TokExtends {
 		p.advance()
-		sup, err := p.expect(TokIdent)
+		supExpr, err := p.parseMemberOnly()
 		if err != nil {
 			return nil, err
 		}
-		cd.SuperName = sup.Lit
+		cd.SuperExpr = supExpr
+		if id, ok := supExpr.(*Ident); ok {
+			cd.SuperName = id.Name
+		}
 	}
 	if _, err := p.expect(TokLBrace); err != nil {
 		return nil, err
@@ -202,11 +220,20 @@ func (p *parser) parseClassDecl() (*ClassDecl, error) {
 			p.advance()
 			continue
 		}
-		mname, err := p.expect(TokIdent)
-		if err != nil {
-			return nil, err
+		isStatic := false
+		kind := ""
+		if p.cur.Kind == TokIdent && p.cur.Lit == "static" && p.peek.Kind != TokLParen {
+			isStatic = true
+			p.advance()
 		}
-		params, err := p.parseParamList()
+		if p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") && p.peek.Kind != TokLParen {
+			kind = p.advance().Lit
+		}
+		mname := p.advance()
+		if mname.Kind != TokIdent && mname.Lit == "" {
+			return nil, fmt.Errorf("line %d: expected method name", mname.Line)
+		}
+		params, defaults, rest, err := p.parseParamListFull()
 		if err != nil {
 			return nil, err
 		}
@@ -214,11 +241,11 @@ func (p *parser) parseClassDecl() (*ClassDecl, error) {
 		if err != nil {
 			return nil, err
 		}
-		fn := &FuncExpr{Name: mname.Lit, Params: params, Body: blk.Body}
-		if mname.Lit == "constructor" {
+		fn := &FuncExpr{Name: mname.Lit, Params: params, Defaults: defaults, RestParam: rest, Body: blk.Body}
+		if !isStatic && kind == "" && mname.Lit == "constructor" {
 			cd.Constructor = fn
 		} else {
-			cd.Methods = append(cd.Methods, ClassMethod{Name: mname.Lit, Fn: fn})
+			cd.Methods = append(cd.Methods, ClassMethod{Name: mname.Lit, Kind: kind, Static: isStatic, Fn: fn})
 		}
 	}
 	if _, err := p.expect(TokRBrace); err != nil {
@@ -227,27 +254,34 @@ func (p *parser) parseClassDecl() (*ClassDecl, error) {
 	return cd, nil
 }
 
-func (p *parser) parseParamList() ([]string, error) {
+func (p *parser) parseParamListFull() ([]string, []Expr, bool, error) {
 	if _, err := p.expect(TokLParen); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
 	var params []string
+	var defaults []Expr
+	hasDefaults := false
+	rest := false
 	for p.cur.Kind != TokRParen && p.cur.Kind != TokEOF {
 		if p.cur.Kind == TokSpread {
 			p.advance()
+			rest = true
 		}
 		tok, err := p.expect(TokIdent)
 		if err != nil {
-			return nil, err
+			return nil, nil, false, err
 		}
 		params = append(params, tok.Lit)
+		var defExpr Expr
 		if p.cur.Kind == TokAssign {
-			// Skip default parameter expression for now by consuming it.
 			p.advance()
-			if _, err := p.parseAssign(); err != nil {
-				return nil, err
+			defExpr, err = p.parseAssign()
+			if err != nil {
+				return nil, nil, false, err
 			}
+			hasDefaults = true
 		}
+		defaults = append(defaults, defExpr)
 		if p.cur.Kind == TokComma {
 			p.advance()
 		} else {
@@ -255,9 +289,12 @@ func (p *parser) parseParamList() ([]string, error) {
 		}
 	}
 	if _, err := p.expect(TokRParen); err != nil {
-		return nil, err
+		return nil, nil, false, err
 	}
-	return params, nil
+	if !hasDefaults {
+		defaults = nil
+	}
+	return params, defaults, rest, nil
 }
 
 func (p *parser) parseReturn() (*ReturnStmt, error) {
@@ -848,6 +885,11 @@ func (p *parser) parsePrimary() (Expr, error) {
 	case TokThis:
 		p.advance()
 		return &ThisExpr{}, nil
+	case TokSuper:
+		p.advance()
+		return &SuperExpr{}, nil
+	case TokClass:
+		return p.parseClass(false)
 	case TokIdent:
 		tok := p.advance()
 		return &Ident{Name: tok.Lit}, nil
@@ -863,7 +905,7 @@ func (p *parser) parsePrimary() (Expr, error) {
 		if p.cur.Kind == TokIdent {
 			name = p.advance().Lit
 		}
-		params, err := p.parseParamList()
+		params, defaults, rest, err := p.parseParamListFull()
 		if err != nil {
 			return nil, err
 		}
@@ -871,7 +913,7 @@ func (p *parser) parsePrimary() (Expr, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &FuncExpr{Name: name, Params: params, Body: blk.Body}, nil
+		return &FuncExpr{Name: name, Params: params, Defaults: defaults, RestParam: rest, Body: blk.Body}, nil
 	default:
 		return nil, fmt.Errorf("line %d: unexpected token %q in expression", p.cur.Line, p.cur.Lit)
 	}
@@ -975,6 +1017,10 @@ func (p *parser) parseObjectLit() (*ObjectLit, error) {
 			}
 			prop.Value = val
 		} else {
+			if p.cur.Kind == TokIdent && (p.cur.Lit == "get" || p.cur.Lit == "set") &&
+				p.peek.Kind != TokColon && p.peek.Kind != TokLParen && p.peek.Kind != TokComma && p.peek.Kind != TokRBrace {
+				prop.Kind = p.advance().Lit
+			}
 			keyTok := p.advance()
 			prop.Key = keyTok.Lit
 			if p.cur.Kind == TokColon {
@@ -985,7 +1031,7 @@ func (p *parser) parseObjectLit() (*ObjectLit, error) {
 				}
 				prop.Value = val
 			} else if p.cur.Kind == TokLParen {
-				params, err := p.parseParamList()
+				params, defaults, rest, err := p.parseParamListFull()
 				if err != nil {
 					return nil, err
 				}
@@ -993,7 +1039,7 @@ func (p *parser) parseObjectLit() (*ObjectLit, error) {
 				if err != nil {
 					return nil, err
 				}
-				prop.Value = &FuncExpr{Name: prop.Key, Params: params, Body: blk.Body}
+				prop.Value = &FuncExpr{Name: prop.Key, Params: params, Defaults: defaults, RestParam: rest, Body: blk.Body}
 			} else {
 				// Shorthand `{ a }` -> `{ a: a }`
 				prop.Value = &Ident{Name: prop.Key}

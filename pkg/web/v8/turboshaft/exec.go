@@ -145,7 +145,7 @@ func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code
 
 			case maglev.OpCheckMaps:
 				v := vals[all[n.Inputs[0]].Reg]
-				if v.Kind != value.KindObject || v.Obj == nil || v.Obj.Shape.ID != n.ShapeID {
+				if v.Kind != value.KindObject || v.Obj == nil || v.Obj.Shape.ID != n.ShapeID || v.Obj.HasAccessors || v.Obj.Deleted != nil {
 					return deopt(n.Deopt)
 				}
 
@@ -259,10 +259,21 @@ func Run(ctx context.Context, host ignition.Host, fn *value.Function, code *Code
 					o.Obj.Set(n.Name, readVal(n.Inputs[1]))
 				}
 			case maglev.OpLoadGlobal:
+				if fn.ClosureEnv != nil {
+					if v, ok := fn.ClosureEnv.Get(n.Name); ok {
+						vals[n.Reg] = v
+						break
+					}
+				}
 				v, _ := host.Global().Get(n.Name)
 				vals[n.Reg] = v
 			case maglev.OpStoreGlobal:
-				host.Global().Set(n.Name, readVal(n.Inputs[0]))
+				val := readVal(n.Inputs[0])
+				if fn.ClosureEnv != nil && fn.ClosureEnv.Has(n.Name) {
+					fn.ClosureEnv.Set(n.Name, val)
+					break
+				}
+				host.Global().Set(n.Name, val)
 			case maglev.OpCreateObject:
 				vals[n.Reg] = value.FromObject(value.NewObject(host.Shapes(), host.ObjectProto()))
 			case maglev.OpCall:

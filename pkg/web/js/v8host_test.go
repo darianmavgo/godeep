@@ -95,3 +95,136 @@ func TestRuntimeV8IntegrationAndCleanWindowSurface(t *testing.T) {
 		t.Fatalf("expected console.log forwarded, got %v", logs)
 	}
 }
+
+func TestEvalV8RealRuntimeDOMHostBridge(t *testing.T) {
+	var logs []string
+	rt, err := New(Options{
+		Virtual: true,
+		Console: func(level, msg string) {
+			logs = append(logs, level+":"+msg)
+		},
+	})
+	if err != nil {
+		t.Fatalf("js.New: %v", err)
+	}
+	defer rt.Close()
+
+	doc, err := dom.ParseString(`<!doctype html><html><body><div id="app">initial</div></body></html>`)
+	if err != nil {
+		t.Fatalf("dom.ParseString: %v", err)
+	}
+	BindDOM(rt, doc, nil)
+
+	// Execute a real DOM-style IIFE directly on Pure-Go V8 calling the real Go
+	// __dom, __console, and __now host bindings, with classes, getters/setters,
+	// try/catch/finally, Map/Set, JSON, closures, and a hot Turboshaft loop.
+	ctx := context.Background()
+	res, err := rt.EvalV8(ctx, `
+		(function() {
+			const wrappers = new Map();
+			const seenTags = new Set();
+
+			class V8Node {
+				constructor(id) { this._id = id; }
+				get id() { return this._id; }
+			}
+			class V8Element extends V8Node {
+				constructor(id) {
+					super(id);
+					const info = __dom("info", id);
+					seenTags.add(info[1].toUpperCase());
+				}
+				hotWork(n) {
+					let s = 0;
+					let i = 0;
+					while (i < n) {
+						s = s + i;
+						i = i + 1;
+					}
+					return s;
+				}
+			}
+			Object.defineProperty(V8Element.prototype, "textContent", {
+				get: function() { return __dom("text", this._id); },
+				set: function(v) { __dom("setText", this._id, String(v)); },
+				enumerable: true,
+				configurable: true
+			});
+
+			const docId = __dom("doc");
+			const appId = __dom("byId", docId, "app");
+			const app = new V8Element(appId);
+			wrappers.set(appId, app);
+
+			const before = app.textContent;
+			app.textContent = "updated-by-pure-go-v8";
+			const after = app.textContent;
+
+			let total = 0;
+			for (let k = 0; k < 140; k++) {
+				total = app.hotWork(20);
+			}
+
+			let errMsg = "";
+			try {
+				throw new TypeError("v8-bridge-check");
+			} catch (e) {
+				errMsg = e.name + ":" + e.message;
+			} finally {
+				__console("warn", "bridge-ok@" + __now());
+			}
+
+			globalThis.__v8HotMethod = V8Element.prototype.hotWork;
+			return JSON.stringify({
+				appId: app.id,
+				before: before,
+				after: after,
+				hasDiv: seenTags.has("DIV"),
+				wrappersSize: wrappers.size,
+				total: total,
+				errMsg: errMsg
+			});
+		})();
+	`)
+	if err != nil {
+		t.Fatalf("EvalV8 DOM bridge IIFE: %v", err)
+	}
+	got := res.ToString()
+	for _, want := range []string{
+		`"before":"initial"`,
+		`"after":"updated-by-pure-go-v8"`,
+		`"hasDiv":true`,
+		`"wrappersSize":1`,
+		`"total":190`,
+		`"errMsg":"TypeError:v8-bridge-check"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+
+	// Verify the actual Go dom.Node tree was mutated by Pure-Go V8!
+	if !strings.Contains(doc.TextContent(), "updated-by-pure-go-v8") {
+		t.Fatalf("expected real Go dom.Node tree to contain updated text, got %q", doc.TextContent())
+	}
+
+	// Verify __console forwarded to Runtime.console
+	foundWarn := false
+	for _, l := range logs {
+		if strings.HasPrefix(l, "warn:bridge-ok@") {
+			foundWarn = true
+		}
+	}
+	if !foundWarn {
+		t.Fatalf("expected warn:bridge-ok@... in logs, got %v", logs)
+	}
+
+	// Verify V8Element.prototype.hotWork promoted to Turboshaft!
+	fnVal, ok := rt.V8().GetGlobal("__v8HotMethod")
+	if !ok || fnVal.Kind != value.KindFunction || fnVal.Fn == nil {
+		t.Fatalf("__v8HotMethod not found")
+	}
+	if fnVal.Fn.CurrentTier != value.TierTurboshaft {
+		t.Fatalf("V8Element.prototype.hotWork tier = %s, want Turboshaft", fnVal.Fn.CurrentTier)
+	}
+}

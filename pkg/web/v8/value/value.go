@@ -181,6 +181,25 @@ func (v Value) ToString() string {
 		return "function () { [bytecode] }"
 	case KindNative:
 		return "function () { [native code] }"
+	case KindObject:
+		if v.Obj != nil && v.Obj.IsError {
+			name := "Error"
+			if nv, ok := v.Obj.Get("name"); ok && nv.Kind != KindUndefined {
+				name = nv.ToString()
+			}
+			msg := ""
+			if mv, ok := v.Obj.Get("message"); ok && mv.Kind != KindUndefined {
+				msg = mv.ToString()
+			}
+			if name == "" {
+				return msg
+			}
+			if msg == "" {
+				return name
+			}
+			return name + ": " + msg
+		}
+		return "[object Object]"
 	default:
 		return "[object Object]"
 	}

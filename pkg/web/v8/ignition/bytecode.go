@@ -30,8 +30,11 @@ const (
 	OpMov          // regs[B] = regs[A]
 
 	// Globals & Closures
-	OpLdaGlobal // acc = global[Names[A]]
-	OpStaGlobal // global[Names[A]] = acc
+	OpLdaGlobal     // acc = env/global[Names[A]]
+	OpStaGlobal     // env/global[Names[A]] = acc
+	OpPushEnv       // push child lexical Env
+	OpPopEnv        // pop child lexical Env
+	OpDefClosureVar // env.Define(Names[A], acc)
 	OpLdaClosureVar // acc = env.Get(Names[A])
 	OpStaClosureVar // env.Set(Names[A], acc)
 
@@ -74,19 +77,30 @@ const (
 	OpTestInstanceOf
 
 	// Control flow
-	OpJump        // pc = A
-	OpJumpIfTrue  // if acc.Truthy() { pc = A }
-	OpJumpIfFalse // if !acc.Truthy() { pc = A }
-	OpJumpLoop    // back-edge to pc = A (increments LoopTicks, checks ctx & OSR)
+	OpJump             // pc = A
+	OpJumpIfTrue       // if acc.Truthy() { pc = A }
+	OpJumpIfFalse      // if !acc.Truthy() { pc = A }
+	OpJumpIfNullish    // if acc is null or undefined { pc = A }
+	OpJumpIfNotNullish // if acc is not null and not undefined { pc = A }
+	OpJumpLoop         // back-edge to pc = A (increments LoopTicks, checks ctx & OSR)
 
 	// Properties & Collections (FBSlot = PropertyIC index for named ops)
-	OpGetNamedProperty // acc = regs[A].(Names[B])
-	OpSetNamedProperty // regs[A].(Names[B]) = acc
-	OpGetKeyedProperty // acc = regs[A][acc]
-	OpSetKeyedProperty // regs[A][regs[B]] = acc
-	OpCreateObject     // acc = {}
-	OpCreateArray      // acc = Array(regs[A : A+B])
-	OpCreateClosure    // acc = Function(SubFuncs[A])
+	OpGetNamedProperty    // acc = regs[A].(Names[B])
+	OpSetNamedProperty    // regs[A].(Names[B]) = acc
+	OpGetKeyedProperty    // acc = regs[A][acc]
+	OpSetKeyedProperty    // regs[A][regs[B]] = acc
+	OpDeleteNamedProperty // acc = delete regs[A].(Names[B])
+	OpDeleteKeyedProperty // acc = delete regs[A][acc]
+	OpDefineAccessor      // define getter (C=0) or setter (C=1) acc on regs[A].(Names[B])
+	OpCreateObject        // acc = {}
+	OpCreateArray         // acc = Array(regs[A : A+B])
+	OpCreateClosure       // acc = Function(SubFuncs[A])
+	OpSetupClassExtends   // setup class Sub=regs[A] extends Super=regs[B] (B=-1 if no super)
+	OpSetHomeProto        // acc.Fn.HomeProto = regs[A].Obj
+	OpCallSuperCtor       // acc = super(regs[A : A+B])
+	OpGetSuperProperty    // acc = super.(Names[A])
+	OpGetIterKeys         // acc = Array of enumerable keys for for..in
+	OpGetIterValues       // acc = Array of iterable values for for..of
 
 	// Calls & Construction (FBSlot = CallIC index)
 	OpCallAnyReceiver // acc = regs[A](regs[B : B+C]) with this=undefined
@@ -94,10 +108,11 @@ const (
 	OpConstruct       // acc = new regs[A](regs[B : B+C])
 
 	// Exceptions & Return
-	OpEnterTry // push catch handler pc = A, catchReg = B
-	OpLeaveTry // pop catch handler
-	OpThrow    // throw acc
-	OpReturn   // return acc
+	OpEnterTry   // push handler: catchPC=A (-1 if none), catchReg=B (-1 if none), finallyPC=C (-1 if none)
+	OpLeaveTry   // pop try handler
+	OpEndFinally // resume pending return/throw after finally block
+	OpThrow      // throw acc
+	OpReturn     // return acc
 )
 
 var opNames = [...]string{
@@ -115,6 +130,9 @@ var opNames = [...]string{
 	OpMov:                    "Mov",
 	OpLdaGlobal:              "LdaGlobal",
 	OpStaGlobal:              "StaGlobal",
+	OpPushEnv:                "PushEnv",
+	OpPopEnv:                 "PopEnv",
+	OpDefClosureVar:          "DefClosureVar",
 	OpLdaClosureVar:          "LdaClosureVar",
 	OpStaClosureVar:          "StaClosureVar",
 	OpAdd:                    "Add",
@@ -150,19 +168,31 @@ var opNames = [...]string{
 	OpJump:                   "Jump",
 	OpJumpIfTrue:             "JumpIfTrue",
 	OpJumpIfFalse:            "JumpIfFalse",
+	OpJumpIfNullish:          "JumpIfNullish",
+	OpJumpIfNotNullish:       "JumpIfNotNullish",
 	OpJumpLoop:               "JumpLoop",
 	OpGetNamedProperty:       "GetNamedProperty",
 	OpSetNamedProperty:       "SetNamedProperty",
 	OpGetKeyedProperty:       "GetKeyedProperty",
 	OpSetKeyedProperty:       "SetKeyedProperty",
+	OpDeleteNamedProperty:    "DeleteNamedProperty",
+	OpDeleteKeyedProperty:    "DeleteKeyedProperty",
+	OpDefineAccessor:         "DefineAccessor",
 	OpCreateObject:           "CreateObject",
 	OpCreateArray:            "CreateArray",
 	OpCreateClosure:          "CreateClosure",
+	OpSetupClassExtends:      "SetupClassExtends",
+	OpSetHomeProto:           "SetHomeProto",
+	OpCallSuperCtor:          "CallSuperCtor",
+	OpGetSuperProperty:       "GetSuperProperty",
+	OpGetIterKeys:            "GetIterKeys",
+	OpGetIterValues:          "GetIterValues",
 	OpCallAnyReceiver:        "CallAnyReceiver",
 	OpCallProperty:           "CallProperty",
 	OpConstruct:              "Construct",
 	OpEnterTry:               "EnterTry",
 	OpLeaveTry:               "LeaveTry",
+	OpEndFinally:             "EndFinally",
 	OpThrow:                  "Throw",
 	OpReturn:                 "Return",
 }
@@ -198,6 +228,9 @@ type BytecodeArray struct {
 	NumCallFB     int
 	HasClosures   bool
 	HasExceptions bool
+	NeedsEnv      bool
+	RestParam     bool
+	IsArrow       bool
 }
 
 // Disassemble returns a human-readable Ignition bytecode listing.
