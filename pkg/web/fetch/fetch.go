@@ -169,6 +169,20 @@ func (f *Fetcher) buildClient() *http.Client {
 	return &http.Client{
 		Timeout:   30 * time.Second,
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			// Per Fetch Standard §4.4, redirects preserve the original
+			// request's Referer rather than synthesizing one from the
+			// intermediate redirect URL (which Go's net/http does by default).
+			if origRef := via[0].Header.Get("Referer"); origRef != "" {
+				req.Header.Set("Referer", origRef)
+			} else {
+				req.Header.Del("Referer")
+			}
+			return nil
+		},
 	}
 }
 

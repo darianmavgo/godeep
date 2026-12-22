@@ -114,3 +114,47 @@ func TestDefaultAcceptLanguageEnglish(t *testing.T) {
 		t.Fatalf("Accept-Language = %q, want %q", got, "en-US,en;q=0.9")
 	}
 }
+
+func TestRedirectPreservesOriginalReferer(t *testing.T) {
+	var mu sync.Mutex
+	seen := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path] = r.Header.Get("Referer")
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/start":
+			http.Redirect(w, r, "/mid", http.StatusFound)
+		case "/mid":
+			http.Redirect(w, r, "/end", http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+
+	f := New()
+	// Navigation with no initial Referer must not synthesize one across redirects.
+	if _, err := f.Get(context.Background(), srv.URL+"/start"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	for _, p := range []string{"/start", "/mid", "/end"} {
+		if got := seen[p]; got != "" {
+			t.Errorf("no-referer %s: Referer = %q, want empty", p, got)
+		}
+	}
+	seen = map[string]string{}
+	mu.Unlock()
+
+	// Navigation with an initial Referer preserves that original Referer across redirects.
+	orig := srv.URL + "/origin-page"
+	if _, err := f.GetFrom(context.Background(), srv.URL+"/start", orig); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, p := range []string{"/start", "/mid", "/end"} {
+		if got := seen[p]; got != orig {
+			t.Errorf("with-referer %s: Referer = %q, want %q", p, got, orig)
+		}
+	}
+}
