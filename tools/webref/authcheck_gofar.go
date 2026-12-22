@@ -249,9 +249,9 @@ func (d *gofarDriver) focus(n *dom.Node) (string, error) {
 	}
 	if d.focused != n && d.page != nil {
 		d.focused = n
-		if d.page.JSDOM != nil {
+		if d.page.JSDOM != nil && d.page.Runtime != nil {
 			id := d.page.JSDOM.ID(n)
-			_ = d.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el && el.focus) el.focus(); })();`, id), "authcheck-focus")
+			_, _ = d.page.Runtime.Call("__focusByID", id)
 		}
 		desc += "; focused via element.focus()"
 	}
@@ -322,8 +322,10 @@ func writePNG(path string, img image.Image) error {
 func (d *gofarDriver) value(n *dom.Node) string {
 	if d.page != nil && d.page.JSDOM != nil && d.page.Runtime != nil {
 		id := d.page.JSDOM.ID(n)
-		if v, err := d.evalString(fmt.Sprintf(`(function(){ var el = __wrap(%d); return el ? String(el.value) : ""; })()`, id)); err == nil {
-			return v
+		if v, err := d.page.Runtime.Call("__controlValue", id); err == nil {
+			if s, ok := v.(string); ok {
+				return s
+			}
 		}
 	}
 	return n.Get("value")

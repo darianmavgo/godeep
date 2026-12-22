@@ -1936,6 +1936,13 @@
   };
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
+  _int.__submitForm = (fid, sid) => {
+    const f = wrap(fid);
+    if (!f) return 1;
+    const s = sid ? wrap(sid) : null;
+    const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
+    return f.dispatchEvent(ev) ? 1 : 0;
+  };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
     let d = null;

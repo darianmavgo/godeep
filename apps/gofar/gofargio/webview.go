@@ -1836,7 +1836,7 @@ func (w *Tab) setWebFocused(n *dom.Node) {
 	ws.dirtyPaint = true
 	if ws.page != nil && ws.page.Runtime != nil && ws.page.JSDOM != nil && n != nil {
 		id := ws.page.JSDOM.ID(n)
-		_ = ws.page.Eval(fmt.Sprintf(`(function(){ var el = __wrap(%d); if (el && el.focus) el.focus(); })();`, id), "ui-focus")
+		_, _ = ws.page.Runtime.Call("__focusByID", id)
 	}
 }
 
@@ -1880,13 +1880,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		if submitter != nil {
 			sid = ws.page.JSDOM.ID(submitter)
 		}
-		val, err := ws.page.Runtime.EvalValue(fmt.Sprintf(`(function(){
-			var f = __wrap(%d);
-			if (!f) return 1;
-			var s = %d ? __wrap(%d) : null;
-			var ev = new SubmitEvent("submit", {bubbles: true, cancelable: true, submitter: s});
-			return f.dispatchEvent(ev) ? 1 : 0;
-		})()`, fid, sid, sid), "ui-submit")
+		val, err := ws.page.Runtime.Call("__submitForm", fid, sid)
 		if ws.page.ConsumeDOMChanged() {
 			ws.dirtyLayout, ws.dirtyPaint = true, true
 		}
@@ -1902,8 +1896,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 			w.navigate(resolved, true)
 			return resolved
 		}
-		// EvalValue formats like the console: numbers bare, strings quoted.
-		if err == nil && val == "0" {
+		if err == nil && fmt.Sprint(val) == "0" {
 			return ""
 		}
 	}
