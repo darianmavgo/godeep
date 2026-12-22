@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-369 capabilities of 130 drivers and subsystems: 159 confirmed native, 10 seen on Parallels.
+370 capabilities of 130 drivers and subsystems: 159 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -968,6 +968,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Chromium V8 parity: BigInt, Float16Array, SAB/Atomics, ES2022-ES2026 & Intl, private class fields, async generators, Maglev/Turboshaft inlining & Float64 Phi unboxing, ARM64/AMD64 FP+bitwise codegen | 2026-12-22 14:32 |  |  | Run natively on M1 Pro (b:b39133b8) by TestLiveV8 (tests/gooutside): BigInt, Float16Array, Atomics, private fields, generators, groupBy, Intl numbers and a hot integer loop match Chromium. Three cases fail, on the host too: name of a caught TypeError is empty, $<name> in String.replace is not expanded, and String(249999750000) gives 2.4999975e+11. Not marked native until they pass. |
+| Chromium conformance (V8's own mjsunit suite) | 2026-12-22 15:36 |  |  | tools/v8conf runs V8 16.2's mjsunit from a Chromium checkout against the engine: 2286 of 4230 tests pass (54.0%) on the Windows host; String.raw reads the template object's raw array again. Left: property attributes, TDZ and strict mode, lazy generators, RegExp backtracking, most built-in edge cases; not run on Parallels or the Mac |
 | Handle empty statements (nil AST Stmt) in Ignition compiler | 2026-12-22 12:37 |  |  | Fixed compileStmt(nil) returning unsupported statement <nil> on minified JS empty statements (;); verified by go test -count=3 ./pkg/web/v8/... and authcheck all |
 | Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
 | Milestone 2: All 5 GoFar DOM/BOM prelude files boot natively on Pure-Go V8 | 2026-12-22 11:49 |  | 2026-12-22 15:08 | Confirmed natively on M1 Pro (192.168.4.200, b:b39133b8) through webterm: example.com, Wikipedia and Hacker News load with 0 console errors, DOM queries answer. GitHub (5 console errors) and YouTube (2) still hit parser and builtin gaps. |

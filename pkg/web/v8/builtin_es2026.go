@@ -1180,18 +1180,29 @@ func (iso *Isolate) installES2026StringAndIteratorHelpers() {
 		sp.Set("trimRight", te)
 	}
 	if strVal, ok := iso.global.Get("String"); ok && strVal.Kind == value.KindFunction && strVal.Fn != nil && !strVal.Fn.Props.HasOwn("raw") {
-		strVal.Fn.Props.Set("raw", value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
-			if len(args) == 0 || args[0].Kind != value.KindObject || args[0].Obj == nil {
+		strVal.Fn.Props.Set("raw", value.FromNative(func(ctx context.Context, _ value.Value, args []value.Value) (value.Value, error) {
+			// args[0] is the template object: an Array carrying .raw for a real
+			// tagged template, or any object with a raw array-like.
+			if len(args) == 0 || args[0].Kind == value.KindUndefined || args[0].Kind == value.KindNull {
 				return value.Undefined(), &ignition.JSException{Val: iso.MakeError("TypeError", "Cannot convert undefined or null to object")}
 			}
-			rawVal, ok := args[0].Obj.Get("raw")
-			if !ok || rawVal.Kind != value.KindArray || rawVal.Arr == nil {
-				return value.FromString(""), nil
+			rawVal, err := ignition.EvalGetNamed(ctx, iso, args[0], "raw")
+			if err != nil {
+				return value.Undefined(), err
 			}
+			lv, err := ignition.EvalGetNamed(ctx, iso, rawVal, "length")
+			if err != nil {
+				return value.Undefined(), err
+			}
+			n := int(lv.ToInt32())
 			var b strings.Builder
-			for i, part := range rawVal.Arr.Elements {
+			for i := 0; i < n; i++ {
+				part, err := ignition.EvalGetKeyedSlow(ctx, iso, rawVal, value.Smi(int32(i)))
+				if err != nil {
+					return value.Undefined(), err
+				}
 				b.WriteString(part.ToString())
-				if i+1 < len(args) && i+1 < len(rawVal.Arr.Elements) {
+				if i+1 < len(args) && i+1 < n {
 					b.WriteString(args[i+1].ToString())
 				}
 			}
