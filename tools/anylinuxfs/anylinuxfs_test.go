@@ -16,9 +16,6 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
-
-	"godeep/fs/fat"
-	"godeep/kernel/block"
 )
 
 const sampleDiskutilPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -259,53 +256,6 @@ func TestParseDiskutilPlistTypesAndErrors(t *testing.T) {
 	}
 }
 
-type byteStore []byte
-
-func (b byteStore) ReadAt(p []byte, off int64) (int, error) {
-	if off < 0 {
-		return 0, errors.New("negative offset")
-	}
-	if off >= int64(len(b)) {
-		return 0, io.EOF
-	}
-	n := copy(p, b[off:])
-	if n < len(p) {
-		return n, io.EOF
-	}
-	return n, nil
-}
-
-func (b byteStore) WriteAt(p []byte, off int64) (int, error) {
-	if off < 0 || off+int64(len(p)) > int64(len(b)) {
-		return 0, io.ErrShortWrite
-	}
-	return copy(b[off:], p), nil
-}
-
-func makeTestFAT32(t *testing.T, label string, files map[string]string) []byte {
-	t.Helper()
-	// Minimum FAT32 volume (>65525 clusters at 1 sector/cluster, 512 B/sector).
-	const size = 34 << 20
-	buf := make(byteStore, size)
-	if err := fat.Format(buf, size, label); err != nil {
-		t.Fatalf("fat.Format: %v", err)
-	}
-	f, err := fat.NewWritable(buf, buf)
-	if err != nil {
-		t.Fatalf("fat.NewWritable: %v", err)
-	}
-	for p, content := range files {
-		parts := strings.Split(p, "/")
-		for i := 1; i < len(parts); i++ {
-			_ = f.Mkdir(strings.Join(parts[:i], "/"))
-		}
-		if err := f.WriteFile(p, []byte(content)); err != nil {
-			t.Fatalf("WriteFile(%q): %v", p, err)
-		}
-	}
-	return buf
-}
-
 func TestProbeSuperblocks(t *testing.T) {
 	t.Run("ext4 superblock with label", func(t *testing.T) {
 		buf := make([]byte, 4096)
@@ -359,39 +309,6 @@ func TestProbeSuperblocks(t *testing.T) {
 			info := Probe(bytes.NewReader(buf))
 			if info.Type != tc.wantType || info.Version != int(tc.ver) || !info.Encrypted || !strings.Contains(info.Message, "LUKS") {
 				t.Fatalf("ver %d got %+v", tc.ver, info)
-			}
-		}
-	})
-
-	t.Run("fat32", func(t *testing.T) {
-		img := makeTestFAT32(t, "GODEEPDATA", nil)
-		info := Probe(bytes.NewReader(img))
-		if info.Type != "fat32" || info.Label != "GODEEPDATA" {
-			t.Fatalf("got %+v, want fat32 / GODEEPDATA", info)
-		}
-	})
-
-	t.Run("gpt 512B and 4096B", func(t *testing.T) {
-		for _, bs := range []int{512, 4096} {
-			data := make([]byte, 16384)
-			disk, err := block.MakeGPT(4<<20, bs, []block.PartSpec{
-				{Name: "linux-root", Type: block.TypeLinux, Data: data},
-			})
-			if err != nil {
-				t.Fatalf("MakeGPT bs=%d: %v", bs, err)
-			}
-			info := ProbeWithSize(bytes.NewReader(disk), int64(len(disk)))
-			if info.Type != "gpt" || len(info.Partitions) != 1 {
-				t.Fatalf("bs=%d got %+v", bs, info)
-			}
-			p := info.Partitions[0]
-			if p.Name != "linux-root" || p.Type != "Linux data" || p.BlockSize != bs {
-				t.Fatalf("bs=%d unexpected partition %+v", bs, p)
-			}
-			// Also confirm Probe without explicit size derives block count from alternate LBA.
-			infoNoSize := Probe(bytes.NewReader(disk))
-			if infoNoSize.Type != "gpt" || len(infoNoSize.Partitions) != 1 {
-				t.Fatalf("bs=%d Probe without size got %+v", bs, infoNoSize)
 			}
 		}
 	})
@@ -586,103 +503,6 @@ func TestAlignedReaderAt(t *testing.T) {
 	}
 	if _, err := newOffsetReaderAt(ar, -1); err == nil {
 		t.Fatal("expected negative base error")
-	}
-}
-
-func TestCLIBrowseAndCopyRealFAT32AndGPT(t *testing.T) {
-	fatData := makeTestFAT32(t, "MYVOL", map[string]string{
-		"readme.txt":      "hello anylinuxfs\n",
-		"etc/config.toml": "mode = \"readonly\"\n",
-		"etc/sub/a.txt":   "nested content",
-	})
-	dir := t.TempDir()
-	fatPath := filepath.Join(dir, "fat32.bin")
-	if err := os.WriteFile(fatPath, fatData, 0o600); err != nil {
-		t.Fatalf("write fat32.bin: %v", err)
-	}
-
-	ctx := context.Background()
-
-	// probe
-	var out, errBuf bytes.Buffer
-	if err := Run(ctx, []string{"probe", fatPath}, &out, &errBuf); err != nil {
-		t.Fatalf("probe: %v (%s)", err, errBuf.String())
-	}
-	if !strings.Contains(out.String(), "type: fat32") || !strings.Contains(out.String(), "label: MYVOL") {
-		t.Fatalf("unexpected probe output:\n%s", out.String())
-	}
-
-	// ls root
-	out.Reset()
-	if err := Run(ctx, []string{"ls", fatPath, "/"}, &out, &errBuf); err != nil {
-		t.Fatalf("ls root: %v", err)
-	}
-	if !strings.Contains(out.String(), "readme.txt") || !strings.Contains(out.String(), "etc") {
-		t.Fatalf("unexpected ls output:\n%s", out.String())
-	}
-
-	// cat
-	out.Reset()
-	if err := Run(ctx, []string{"cat", fatPath, "/readme.txt"}, &out, &errBuf); err != nil {
-		t.Fatalf("cat: %v", err)
-	}
-	if out.String() != "hello anylinuxfs\n" {
-		t.Fatalf("cat got %q", out.String())
-	}
-
-	// cp single file
-	dstFile := filepath.Join(dir, "out-readme.txt")
-	if err := Run(ctx, []string{"cp", fatPath, "/readme.txt", dstFile}, &out, &errBuf); err != nil {
-		t.Fatalf("cp file: %v", err)
-	}
-	got, err := os.ReadFile(dstFile)
-	if err != nil || string(got) != "hello anylinuxfs\n" {
-		t.Fatalf("copied file got %q err=%v", got, err)
-	}
-
-	// cp dir without -r must fail.
-	if err := Run(ctx, []string{"cp", fatPath, "/etc", filepath.Join(dir, "faildir")}, &out, &errBuf); err == nil {
-		t.Fatal("expected cp dir without -r to fail")
-	}
-
-	// cp -r directory tree.
-	dstTree := filepath.Join(dir, "copied-etc")
-	if err := Run(ctx, []string{"cp", "-r", fatPath, "/etc", dstTree}, &out, &errBuf); err != nil {
-		t.Fatalf("cp -r: %v", err)
-	}
-	if b, err := os.ReadFile(filepath.Join(dstTree, "config.toml")); err != nil || string(b) != "mode = \"readonly\"\n" {
-		t.Fatalf("config.toml got %q err=%v", b, err)
-	}
-	if b, err := os.ReadFile(filepath.Join(dstTree, "sub", "a.txt")); err != nil || string(b) != "nested content" {
-		t.Fatalf("sub/a.txt got %q err=%v", b, err)
-	}
-
-	// Whole-disk GPT containing FAT32 at 1 MiB offset.
-	gptData, err := block.MakeGPT(38<<20, 512, []block.PartSpec{
-		{Name: "data", Type: block.TypeBasicData, Data: fatData},
-	})
-	if err != nil {
-		t.Fatalf("MakeGPT: %v", err)
-	}
-	gptPath := filepath.Join(dir, "disk.bin")
-	if err := os.WriteFile(gptPath, gptData, 0o600); err != nil {
-		t.Fatalf("write disk.bin: %v", err)
-	}
-
-	out.Reset()
-	if err := Run(ctx, []string{"probe", gptPath}, &out, &errBuf); err != nil {
-		t.Fatalf("probe gpt: %v", err)
-	}
-	if !strings.Contains(out.String(), "type: gpt") || !strings.Contains(out.String(), "1048576") {
-		t.Fatalf("unexpected gpt probe output:\n%s", out.String())
-	}
-
-	out.Reset()
-	if err := Run(ctx, []string{"cat", "--offset", "1048576", gptPath, "etc/sub/a.txt"}, &out, &errBuf); err != nil {
-		t.Fatalf("cat gpt --offset: %v", err)
-	}
-	if out.String() != "nested content" {
-		t.Fatalf("cat gpt got %q", out.String())
 	}
 }
 

@@ -14,13 +14,20 @@
 //     *Stub, *Simulator, *Emulator
 //   - types in tests whose methods implement one of godeep's hardware
 //     interfaces (registers, a mailbox, a block device, a display or
-//     surface, a NIC, an interrupt controller, an IOMMU, an input source)
+//     surface, a NIC, an interrupt controller, an IOMMU, an input source,
+//     a read/write in-memory disk, or an io.ReaderAt disk in fs/ tests)
 //     or one of the web drivers' far-side interfaces (a cookie jar, a
 //     camera/microphone MediaProvider)
 //   - RoundTrip methods in tests that build their own http.Response: a
 //     canned server reply instead of a real server (a RoundTripper that
 //     wraps the real transport to count or log requests is fine)
-//   - tests that load disk images (*.img, *.img.gz) as a stand-in disk
+//   - tests that load disk images (*.img, *.img.gz) or generate FAT/GPT
+//     disk images (fat.Format, fat.NewWritable, block.MakeGPT) as a
+//     stand-in disk
+//   - tests that supply a synthetic DARTLookup IOMMU translation callback
+//   - native tests (tests/native/) that replay saved hardware status
+//     databases (machw/hardware.db/StatusConfirmed) instead of checking
+//     the live boot log
 //
 // A finding that isn't hardware (a software double of a software service)
 // goes in tools/nofakes/allow.txt with the reason; the skill no-fakes says
@@ -62,9 +69,10 @@ var hwInterfaces = map[string][]string{
 	"gpu.Surface":     {"Bounds", "Pix", "Stride", "Present"},
 	"netdev.NIC":      {"MAC", "MTU", "Send", "Recv"},
 	"irq.Controller":  {"Enable", "Disable"},
-	"dma.IOMMU":       {"Map", "Unmap"},
-	"input.Source":    {"Subscribe", "InputKind"},
-	"io.ReaderAt+img": nil, // see reImage
+	"dma.IOMMU":                   {"Map", "Unmap"},
+	"input.Source":                {"Subscribe", "InputKind"},
+	"disk (io.ReaderAt+WriterAt)": {"ReadAt", "WriteAt"},
+	"io.ReaderAt+img":             nil, // see reImage
 }
 
 // The web drivers' far side: a test type with all of one's methods stands
@@ -193,9 +201,23 @@ func scan(p string) []finding {
 	if !test {
 		return out
 	}
+	slashPath := filepath.ToSlash(p)
+	isNativeTest := strings.Contains(slashPath, "tests/native/")
+	isFSTest := strings.HasPrefix(slashPath, "fs/") || strings.Contains(slashPath, "/fs/")
+	if isNativeTest {
+		for _, im := range f.Imports {
+			path, _ := strconv.Unquote(im.Path.Value)
+			if path == "godeep/pkg/machw" || path == "godeep/docs/mac" {
+				out = append(out, finding{at(im), "saved hardware status replayed as native test", path})
+			}
+		}
+	}
 	ifaces := map[string][]string{}
 	for k, v := range hwInterfaces {
 		ifaces[k] = v
+	}
+	if isFSTest {
+		ifaces["disk (io.ReaderAt)"] = []string{"ReadAt"}
 	}
 	for k, v := range webInterfaces {
 		ifaces[k] = v
@@ -227,12 +249,42 @@ func scan(p string) []finding {
 		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING {
-			if reImage.MatchString(bl.Value) {
-				out = append(out, finding{at(bl), "disk image as a stand-in disk", bl.Value})
+		switch x := n.(type) {
+		case *ast.BasicLit:
+			if x.Kind == token.STRING {
+				if reImage.MatchString(x.Value) {
+					out = append(out, finding{at(x), "disk image as a stand-in disk", x.Value})
+				}
+				if usesHTTPTest && reExternalServiceStandIn.MatchString(x.Value) {
+					out = append(out, finding{at(x), "stands in for an external service (httptest)", x.Value})
+				}
+				if isNativeTest && strings.Contains(x.Value, "hardware.db") {
+					out = append(out, finding{at(x), "saved hardware status replayed as native test", x.Value})
+				}
 			}
-			if usesHTTPTest && reExternalServiceStandIn.MatchString(bl.Value) {
-				out = append(out, finding{at(bl), "stands in for an external service (httptest)", bl.Value})
+		case *ast.CallExpr:
+			if se, ok := x.Fun.(*ast.SelectorExpr); ok {
+				if id, ok := se.X.(*ast.Ident); ok {
+					call := id.Name + "." + se.Sel.Name
+					switch call {
+					case "fat.Format", "fat.NewWritable", "block.MakeGPT":
+						out = append(out, finding{at(x), "generated disk image as a stand-in disk", call})
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			for _, lhs := range x.Lhs {
+				if se, ok := lhs.(*ast.SelectorExpr); ok && se.Sel.Name == "DARTLookup" {
+					out = append(out, finding{at(lhs), "stands in for DART IOMMU address translation", "DARTLookup"})
+				}
+			}
+		case *ast.KeyValueExpr:
+			if id, ok := x.Key.(*ast.Ident); ok && id.Name == "DARTLookup" {
+				out = append(out, finding{at(x), "stands in for DART IOMMU address translation", "DARTLookup"})
+			}
+		case *ast.SelectorExpr:
+			if isNativeTest && (x.Sel.Name == "StatusConfirmed" || x.Sel.Name == "HardwareDB") {
+				out = append(out, finding{at(x), "saved hardware status replayed as native test", x.Sel.Name})
 			}
 		}
 		return true

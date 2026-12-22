@@ -16,6 +16,11 @@ func TestScanCatchesFakes(t *testing.T) {
 		"disk_test.go":       "package x\ntype d struct{}\nfunc (d) BlockSize() int { return 512 }\nfunc (d) Blocks() uint64 { return 1 }\nfunc (d) ReadBlocks() error { return nil }\n",
 		"named.go":           "package x\ntype FakeSSD struct{}\nfunc mockFirmware() {}\nvar dummyPHY int\n",
 		"image_test.go":      "package x\nvar img = \"testdata/fat32.img.gz\"\n",
+		"genimg_test.go":     "package x\nfunc TestGen() { _ = fat.Format(nil, 0, \"\"); _, _ = block.MakeGPT(0, 512, nil) }\n",
+		"memdisk_test.go":    "package x\ntype memDisk []byte\nfunc (memDisk) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\nfunc (memDisk) WriteAt(p []byte, off int64) (int, error) { return 0, nil }\n",
+		"dart_test.go":       "package x\nfunc TestHandoff() { var f struct{ DARTLookup func() }; f.DARTLookup = func() {} }\n",
+		"fs/btrfs_test.go":   "package btrfs\ntype sparseBuf struct{}\nfunc (*sparseBuf) ReadAt(p []byte, off int64) (int, error) { return 0, nil }\n",
+		"tests/native/hw_test.go": "package native\nimport _ \"godeep/pkg/machw\"\nfunc TestHW() { _ = machw.StatusConfirmed; _ = \"docs/mac/hardware.db\" }\n",
 		"lib_test.go":        "package x\nimport _ \"go.uber.org/mock/gomock\"\n",
 		"realcode.go":        "package x\ntype Window struct{}\nfunc (Window) Read32(off uint64) uint32 { return 0 }\nfunc (Window) Write32(off uint64, v uint32) {}\n",
 		"plainlogic_test.go": "package x\nfunc TestAdd() {}\nfunc simple() {}\n",
@@ -23,6 +28,9 @@ func TestScanCatchesFakes(t *testing.T) {
 	var got []string
 	for name, src := range cases {
 		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
 		os.WriteFile(p, []byte(src), 0o644)
 		for _, f := range scan(p) {
 			got = append(got, name+" "+f.kind+" "+f.name)
@@ -36,6 +44,14 @@ func TestScanCatchesFakes(t *testing.T) {
 		"named.go fake by name mockFirmware",
 		"named.go fake by name dummyPHY",
 		"image_test.go disk image as a stand-in disk",
+		"genimg_test.go generated disk image as a stand-in disk fat.Format",
+		"genimg_test.go generated disk image as a stand-in disk block.MakeGPT",
+		"memdisk_test.go stands in for disk (io.ReaderAt+WriterAt) memDisk",
+		"dart_test.go stands in for DART IOMMU address translation DARTLookup",
+		"fs/btrfs_test.go stands in for disk (io.ReaderAt) sparseBuf",
+		"tests/native/hw_test.go saved hardware status replayed as native test godeep/pkg/machw",
+		"tests/native/hw_test.go saved hardware status replayed as native test StatusConfirmed",
+		"tests/native/hw_test.go saved hardware status replayed as native test \"docs/mac/hardware.db\"",
 		"lib_test.go mocking library go.uber.org/mock/gomock",
 	} {
 		if !strings.Contains(all, want) {
