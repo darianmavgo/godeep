@@ -758,7 +758,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) error {
+func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if err := p.EnsureJS(); err != nil {
 		return err
 	}
@@ -804,6 +804,15 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration) err
 		window.dispatchEvent(new Event("load"));
 	`, "lifecycle")
 
+	if len(staticIframes) > 0 {
+		for _, ifr := range staticIframes[0] {
+			if ctx.Err() != nil {
+				break
+			}
+			p.handleIframeResource(ifr)
+		}
+	}
+
 	if settle <= 0 {
 		settle = 150 * time.Millisecond
 	}
@@ -838,7 +847,7 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			b, err, dur = sf.body, sf.err, sf.dur
 		} else {
 			start := time.Now()
-			b, err = readRefTimeout(ctx, p.Base, srcAttr, p.fetcher, scriptTimeout)
+			b, err = p.fetchSubresource(ctx, srcAttr, "script", s, "*/*", scriptTimeout)
 			dur = time.Since(start)
 		}
 		resolved := srcAttr
@@ -1374,11 +1383,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 					ctx := p.ctxOrBG()
 					base := p.Base
-					fetcher := p.fetcher
 					p.Runtime.Begin()
 					start := time.Now()
 					go func() {
-						b, err := readRef(ctx, base, srcAttr, fetcher)
+						b, err := p.fetchSubresource(ctx, srcAttr, "script", n, "*/*", scriptTimeout)
 						dur := time.Since(start)
 						resolved := srcAttr
 						if base != nil {
@@ -1450,7 +1458,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.frameDirty = true
 				case "link":
 					if hasWord(n.Get("rel"), "stylesheet") && n.Get("href") != "" && p.fetcher != nil {
-						if b, err := readRef(p.ctxOrBG(), p.Base, n.Get("href"), p.fetcher); err == nil {
+						if b, err := p.fetchSubresource(p.ctxOrBG(), n.Get("href"), "style", n, "text/css,*/*;q=0.1", sheetTimeout); err == nil {
 							p.sheets = append(p.sheets, string(b))
 							p.sheetsDirty = true
 							p.stylesDirty = true
@@ -1459,7 +1467,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "img":
 					if src := n.Get("src"); src != "" && p.fetcher != nil {
-						if b, err := readRef(p.ctxOrBG(), p.Base, src, p.fetcher); err == nil {
+						if b, err := p.fetchSubresource(p.ctxOrBG(), src, "image", n, "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", imageTimeout); err == nil {
 							if img, _, err := skia.Decode(b); err == nil {
 								p.Replaced[n] = img
 								p.boxDirty = true
@@ -2023,11 +2031,18 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	rt := p.Runtime
 	rt.Begin()
 	go func() {
-		referrer := ""
-		if du := p.documentURL(); du != nil {
-			referrer = du.String()
+		reqHeader := make(http.Header)
+		if ref := p.referrerFor(u); ref != "" {
+			reqHeader.Set("Referer", ref)
 		}
-		res, err := p.fetcher.GetFrom(ctx, targetURL, referrer)
+		res, err := p.fetcher.Do(ctx, fetch.Request{
+			Method:          http.MethodGet,
+			URL:             targetURL,
+			Header:          reqHeader,
+			InitiatorOrigin: parentOrigin,
+			Mode:            "navigate",
+			Dest:            "iframe",
+		})
 		dur := time.Since(start)
 		if err != nil || res == nil {
 			errMsg := ""
@@ -2066,12 +2081,19 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		})
 		if p.iframeDepth < 2 && len(res.Body) > 0 {
 			subCtx, subCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			refPolicy := ""
+			if res.Header != nil {
+				refPolicy = res.Header.Get("Referrer-Policy")
+			}
 			subPage, serr := LoadHTMLWithOptions(subCtx, finalURL, string(res.Body), Options{
 				ViewportWidth:  300,
 				ViewportHeight: 150,
 				Fetcher:        p.fetcher,
 				Store:          p.store,
+				SessionStorage: p.sessionStorage,
+				Broadcast:      p.broadcast,
 				BindWebRTC:     p.bindWebRTC,
+				ReferrerPolicy: refPolicy,
 				Settle:         150 * time.Millisecond,
 				IframeDepth:    p.iframeDepth + 1,
 				ParentPostMessage: func(dataJSON, targetOrigin string) {

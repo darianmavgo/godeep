@@ -506,12 +506,12 @@ func (p *Page) prefetchScripts(ctx context.Context, scripts []*dom.Node) (map[*d
 	if len(nodes) == 0 {
 		return nil, cancel
 	}
-	base, f, spawn := p.Base, p.fetcher, p.spawn
+	spawn := p.spawn
 	spawn(func(context.Context) {
 		runPool(bctx, spawn, assetWorkers, len(nodes), func(ctx context.Context, i int) {
 			sf := out[nodes[i]]
 			start := time.Now()
-			sf.body, sf.err = readRefTimeout(ctx, base, refs[i], f, scriptTimeout)
+			sf.body, sf.err = p.fetchSubresource(ctx, refs[i], "script", nodes[i], "*/*", scriptTimeout)
 			sf.dur = time.Since(start)
 			close(sf.done)
 		})

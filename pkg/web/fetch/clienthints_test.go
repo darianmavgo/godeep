@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"compress/flate"
 	"compress/zlib"
+	"context"
 	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -132,5 +136,175 @@ func TestIsZlibHeader(t *testing.T) {
 	}
 	if isZlibHeader([]byte{0x78}) {
 		t.Error("short header accepted")
+	}
+}
+
+func TestResolveUserAgentChromeVersion(t *testing.T) {
+	for _, id := range []string{"chrome", "chrome-linux"} {
+		ua := ResolveUserAgent(id)
+		if !strings.Contains(ua, "Chrome/136.0.0.0") {
+			t.Errorf("ResolveUserAgent(%q) = %q, want Chrome/136.0.0.0", id, ua)
+		}
+	}
+}
+
+func TestClientHintsHighEntropyValues(t *testing.T) {
+	mac, ok := ClientHintsFor(ResolveUserAgent("chrome"))
+	if !ok {
+		t.Fatal("expected hints for chrome preset")
+	}
+	if mac.Arch != `"arm"` || mac.Bitness != `"64"` || mac.FormFactors != `"Desktop"` ||
+		mac.FullVersion != `"136.0.0.0"` || mac.Model != `""` ||
+		mac.PlatformVersion != `"15.0.0"` || mac.WoW64 != "?0" {
+		t.Errorf("mac high-entropy hints = %+v", mac)
+	}
+	if !strings.Contains(mac.FullVersionList, `"Google Chrome";v="136.0.0.0"`) ||
+		!strings.Contains(mac.FullVersionList, `"Chromium";v="136.0.0.0"`) ||
+		!strings.Contains(mac.FullVersionList, `.0.0.0"`) {
+		t.Errorf("mac FullVersionList = %q", mac.FullVersionList)
+	}
+
+	lin, ok := ClientHintsFor(ResolveUserAgent("chrome-linux"))
+	if !ok {
+		t.Fatal("expected hints for chrome-linux preset")
+	}
+	if lin.Arch != `"x86"` || lin.Bitness != `"64"` || lin.Platform != `"Linux"` || lin.FormFactors != `"Desktop"` {
+		t.Errorf("linux high-entropy hints = %+v", lin)
+	}
+
+	chromium, ok := ClientHintsFor("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chromium/162.0.8227.0 Chrome/162.0.8227.0 Safari/537.36")
+	if !ok {
+		t.Fatal("expected hints for Chromium 162")
+	}
+	wantFull := `"Not=A?Brand";v="8.0.0.0", "Chromium";v="162.0.8227.0"`
+	if chromium.FullVersionList != wantFull {
+		t.Errorf("chromium FullVersionList = %q, want %q", chromium.FullVersionList, wantFull)
+	}
+	if chromium.Arch != `"x86"` || chromium.FullVersion != `"162.0.8227.0"` {
+		t.Errorf("chromium high-entropy = %+v", chromium)
+	}
+}
+
+func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
+	var hitsA atomic.Int32
+	var gotA1, gotA2, gotASafari http.Header
+	srvA := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hitsA.Add(1)
+		switch n {
+		case 1:
+			gotA1 = r.Header.Clone()
+			w.Header().Set("Accept-CH", "Sec-CH-UA-Arch, Sec-CH-UA-Bitness, Sec-CH-UA-Full-Version, Sec-CH-UA-Full-Version-List, Sec-CH-UA-Model, Sec-CH-UA-WoW64, Sec-CH-UA-Form-Factors, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version")
+		case 2:
+			gotA2 = r.Header.Clone()
+		case 3:
+			gotASafari = r.Header.Clone()
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srvA.Close()
+
+	var hitsB atomic.Int32
+	var gotB1, gotB2 http.Header
+	srvB := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := hitsB.Add(1)
+		if n == 1 {
+			gotB1 = r.Header.Clone()
+			w.Header().Set("Accept-CH", "Sec-CH-UA-Arch, Sec-CH-UA-Full-Version")
+			w.Header().Set("Critical-CH", "Sec-CH-UA-Arch, Sec-CH-UA-Full-Version")
+		} else {
+			gotB2 = r.Header.Clone()
+		}
+		_, _ = w.Write([]byte("ok-b"))
+	}))
+	defer srvB.Close()
+
+	f := New()
+	f.DisableCache = true
+	// Trust both test TLS servers.
+	tlsClient := srvA.Client()
+	trA := tlsClient.Transport.(*http.Transport).Clone()
+	trA.TLSClientConfig.InsecureSkipVerify = true
+	f.Client = &http.Client{Transport: trA}
+
+	ctx := context.Background()
+	if _, err := f.Get(ctx, srvA.URL+"/step1"); err != nil {
+		t.Fatalf("A step1: %v", err)
+	}
+	if gotA1.Get("Sec-Ch-Ua") == "" || gotA1.Get("Sec-Ch-Ua-Arch") != "" {
+		t.Fatalf("A step1 unexpected hints: ua=%q arch=%q", gotA1.Get("Sec-Ch-Ua"), gotA1.Get("Sec-Ch-Ua-Arch"))
+	}
+
+	if _, err := f.Get(ctx, srvA.URL+"/step2"); err != nil {
+		t.Fatalf("A step2: %v", err)
+	}
+	wantA2 := map[string]string{
+		"Sec-Ch-Ua-Arch":             `"arm"`,
+		"Sec-Ch-Ua-Bitness":          `"64"`,
+		"Sec-Ch-Ua-Form-Factors":     `"Desktop"`,
+		"Sec-Ch-Ua-Full-Version":     `"136.0.0.0"`,
+		"Sec-Ch-Ua-Model":            `""`,
+		"Sec-Ch-Ua-Platform":         `"macOS"`,
+		"Sec-Ch-Ua-Platform-Version": `"15.0.0"`,
+		"Sec-Ch-Ua-WoW64":            "?0",
+	}
+	for k, w := range wantA2 {
+		if got := gotA2.Get(k); got != w {
+			t.Errorf("A step2 %s = %q, want %q", k, got, w)
+		}
+	}
+	if !strings.Contains(gotA2.Get("Sec-Ch-Ua-Full-Version-List"), `"Google Chrome";v="136.0.0.0"`) {
+		t.Errorf("A step2 Sec-Ch-Ua-Full-Version-List = %q", gotA2.Get("Sec-Ch-Ua-Full-Version-List"))
+	}
+
+	// Origin B must not receive origin A's hints on its first hop, and must
+	// automatically retry once on Critical-CH with the newly requested hints.
+	if _, err := f.Get(ctx, srvB.URL+"/crit"); err != nil {
+		t.Fatalf("B crit: %v", err)
+	}
+	if hitsB.Load() != 2 {
+		t.Fatalf("B hits = %d, want 2 (Critical-CH single retry)", hitsB.Load())
+	}
+	if gotB1.Get("Sec-Ch-Ua-Arch") != "" || gotB1.Get("Sec-Ch-Ua-Bitness") != "" {
+		t.Errorf("B hop1 leaked hints from A: arch=%q bitness=%q", gotB1.Get("Sec-Ch-Ua-Arch"), gotB1.Get("Sec-Ch-Ua-Bitness"))
+	}
+	if gotB2.Get("Sec-Ch-Ua-Arch") != `"arm"` || gotB2.Get("Sec-Ch-Ua-Full-Version") != `"136.0.0.0"` || gotB2.Get("Sec-Ch-Ua-Bitness") != "" {
+		t.Errorf("B hop2 hints = arch:%q full:%q bitness:%q", gotB2.Get("Sec-Ch-Ua-Arch"), gotB2.Get("Sec-Ch-Ua-Full-Version"), gotB2.Get("Sec-Ch-Ua-Bitness"))
+	}
+
+	// Non-Chromium UA must suppress all low- and high-entropy hints even on A.
+	f.SetUserAgent("safari")
+	if _, err := f.Get(ctx, srvA.URL+"/step3"); err != nil {
+		t.Fatalf("A step3 safari: %v", err)
+	}
+	for _, name := range allClientHintHeaders {
+		if v := gotASafari.Get(name); v != "" {
+			t.Errorf("safari leaked %s = %q", name, v)
+		}
+	}
+}
+
+func TestIframeNavigationHeadersInRoundTrip(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		_, _ = w.Write([]byte("<html></html>"))
+	}))
+	defer srv.Close()
+
+	f := New()
+	_, err := f.Do(context.Background(), Request{
+		Method:          http.MethodGet,
+		URL:             srv.URL + "/_/bscframe",
+		InitiatorOrigin: srv.URL,
+		Mode:            "navigate",
+		Dest:            "iframe",
+	})
+	if err != nil {
+		t.Fatalf("Do iframe: %v", err)
+	}
+	if got.Get("Sec-Fetch-Mode") != "navigate" || got.Get("Sec-Fetch-Dest") != "iframe" ||
+		got.Get("Sec-Fetch-Site") != "same-origin" || got.Get("Upgrade-Insecure-Requests") != "1" ||
+		got.Get("Accept") != ChromeNavAccept || got.Get("Sec-Fetch-User") != "" {
+		t.Errorf("iframe headers = %v", got)
 	}
 }

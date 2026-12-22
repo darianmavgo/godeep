@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -349,6 +350,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.Title = strings.Join(strings.Fields(t.TextContent()), " ")
 	}
 	type sheetItem struct {
+		node   *dom.Node
 		inline string
 		href   string
 		media  string
@@ -360,6 +362,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var sheetItems []sheetItem
 	var imgItems []imgItem
 	var wasmNodes []*dom.Node
+	var staticIframes []*dom.Node
 	var preconnectHrefs []string
 	replaced := out.Replaced
 
@@ -374,7 +377,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			if isNonScreenMedia(media) {
 				break
 			}
-			sheetItems = append(sheetItems, sheetItem{inline: n.TextContent(), media: media})
+			sheetItems = append(sheetItems, sheetItem{node: n, inline: n.TextContent(), media: media})
 		case "link":
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
@@ -383,7 +386,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if isNonScreenMedia(media) {
 					break
 				}
-				sheetItems = append(sheetItems, sheetItem{href: href, media: media})
+				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
 				if resolved, err := out.Resolve(href); err == nil {
 					preconnectHrefs = append(preconnectHrefs, resolved)
@@ -392,6 +395,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "img":
 			if src := n.Get("src"); src != "" {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
+			}
+		case "iframe":
+			if strings.TrimSpace(n.Get("src")) != "" || n.Get("srcdoc") != "" {
+				staticIframes = append(staticIframes, n)
 			}
 		case "script":
 			if strings.EqualFold(n.Get("type"), "application/wasm") {
@@ -466,7 +473,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
-		b, err := readRefTimeout(ctx, base, sheetItems[i].href, f, sheetTimeout)
+		b, err := out.fetchSubresource(ctx, sheetItems[i].href, "style", sheetItems[i].node, "text/css,*/*;q=0.1", sheetTimeout)
 		if err != nil {
 			sheetWarns[i] = err.Error()
 			return
@@ -516,7 +523,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	if hasJS {
+	if hasJS || (!opt.NoJS && len(staticIframes) > 0) {
 		if opt.OnPreview != nil && ctx.Err() == nil {
 			pw := max(1, int(math.Ceil(vw)))
 			ph := max(1, int(math.Ceil(vh)))
@@ -524,7 +531,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			paint.PaintInto(preview, out.Layout(vw))
 			opt.OnPreview(preview, out.Title)
 		}
-		if err := out.runDocumentScripts(ctx, opt.Settle); err != nil {
+		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err))
 		}
 		if t := doc.First("title"); t != nil {
@@ -607,6 +614,72 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 		if res != nil && len(res.Body) > 0 {
 			return nil, err
 		}
+		return nil, err
+	}
+	return res.Body, nil
+}
+
+// subresourceCORS returns the Fetch mode ("cors" or "no-cors") and whether
+// credentials should be omitted for a subresource element el.
+func subresourceCORS(el *dom.Node, sameOrigin bool) (mode string, omitCreds bool) {
+	if el != nil {
+		isModule := el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
+		_, hasCORS := el.Attr["crossorigin"]
+		if isModule || hasCORS {
+			if strings.EqualFold(strings.TrimSpace(el.Get("crossorigin")), "use-credentials") {
+				return "cors", false
+			}
+			return "cors", !sameOrigin
+		}
+	}
+	return "no-cors", false
+}
+
+// fetchSubresource fetches a page subresource (script, stylesheet, image) with
+// Chromium-matching Sec-Fetch-*, Accept, Origin (for CORS), and document
+// Referrer-Policy Referer headers.
+func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, el *dom.Node, accept string, timeout time.Duration) ([]byte, error) {
+	if strings.HasPrefix(ref, "data:") {
+		return decodeData(ref)
+	}
+	if p == nil || p.fetcher == nil || p.Base == nil {
+		return nil, fmt.Errorf("subresource: missing page fetcher or base URL")
+	}
+	u, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil {
+		return nil, err
+	}
+	abs := p.Base.ResolveReference(u)
+	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
+		return nil, fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+	}
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	sameOrigin := fetch.SameOrigin(p.Base, abs)
+	mode, omitCreds := subresourceCORS(el, sameOrigin)
+	hdr := make(http.Header)
+	if accept != "" {
+		hdr.Set("Accept", accept)
+	}
+	if refHdr := p.referrerFor(abs); refHdr != "" {
+		hdr.Set("Referer", refHdr)
+	}
+	if mode == "cors" && !sameOrigin && p.origin != "" {
+		hdr.Set("Origin", p.origin)
+	}
+	res, err := p.fetcher.Do(ctx, fetch.Request{
+		Method:          http.MethodGet,
+		URL:             abs.String(),
+		Header:          hdr,
+		OmitCredentials: omitCreds,
+		InitiatorOrigin: p.origin,
+		Mode:            mode,
+		Dest:            dest,
+	})
+	if err != nil {
 		return nil, err
 	}
 	return res.Body, nil

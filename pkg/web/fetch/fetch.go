@@ -109,6 +109,8 @@ type Fetcher struct {
 	dns         *dnsCache
 	preconnMu   sync.Mutex
 	preconnSeen map[string]time.Time
+	chMu        sync.RWMutex
+	acceptCH    map[string]map[string]struct{}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -238,14 +240,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		} else {
 			if mode == "navigate" {
-				r2.Header.Set("Sec-Fetch-Mode", "navigate")
-				dest := strings.TrimSpace(meta.dest)
-				if dest == "" {
-					dest = "document"
+				site := ""
+				if initU != nil {
+					site = fetchSiteValue(initU, r2.URL)
 				}
-				r2.Header.Set("Sec-Fetch-Dest", dest)
-			}
-			if initU != nil {
+				applyNavigationHeaders(r2.Header, meta.dest, site, false)
+			} else if initU != nil {
 				r2.Header.Set("Sec-Fetch-Site", fetchSiteValue(initU, r2.URL))
 			}
 			// On 302/303 POST->GET navigation redirects, strip POST-only Origin and Content-Type.
@@ -266,7 +266,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				sameSite = SameSite(initU, r2.URL)
 			}
-			isTopNav := meta.isTopLevelNav || mode == "" || mode == "navigate"
+			isTopNav := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe"
 			if cs := jar.CookiesForRequestMethod(r2.URL, sameSite, isTopNav, r2.Method); len(cs) > 0 {
 				parts := make([]string, len(cs))
 				for i, c := range cs {
@@ -280,12 +280,40 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		// Client hints follow the User-Agent actually sent on this hop.
-		applyClientHints(r2.Header, strings.EqualFold(r2.URL.Scheme, "https"))
+		// Client hints follow the User-Agent actually sent on this hop, plus any
+		// high-entropy hints previously requested by this origin via Accept-CH.
+		secure := strings.EqualFold(r2.URL.Scheme, "https")
+		applyClientHints(r2.Header, secure, f.acceptedHintsFor(r2.URL))
 
 		resp, err := rt.RoundTrip(r2)
 		if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
 			resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
+		}
+		if err == nil && resp != nil && secure {
+			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
+				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
+				r2.Context().Err() == nil {
+				// Critical-CH requested a high-entropy hint that was absent on
+				// this hop; retry once with the newly recorded hints.
+				if _, ok := ClientHintsFor(r2.Header.Get("User-Agent")); ok {
+					if resp.Body != nil {
+						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+						_ = resp.Body.Close()
+					}
+					if jar != nil && !meta.omitCredentials {
+						if cs := resp.Cookies(); len(cs) > 0 {
+							jar.SetCookies(r2.URL, cs)
+						}
+					}
+					r3 := r2.Clone(r2.Context())
+					applyClientHints(r3.Header, true, f.acceptedHintsFor(r3.URL))
+					r2 = r3
+					resp, err = rt.RoundTrip(r2)
+					if err == nil && resp != nil {
+						f.recordAcceptCH(r2.URL, resp.Header, r2.Header)
+					}
+				}
+			}
 		}
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
@@ -422,12 +450,13 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
 	cli := f.client()
 	mode := strings.ToLower(strings.TrimSpace(r.Mode))
+	dest := strings.ToLower(strings.TrimSpace(r.Dest))
 	meta := reqMeta{
 		omitCredentials:   r.OmitCredentials,
 		initiatorOrigin:   strings.TrimSpace(r.InitiatorOrigin),
-		isTopLevelNav:     mode == "" || mode == "navigate",
+		isTopLevelNav:     (mode == "" || mode == "navigate") && dest != "iframe",
 		mode:              mode,
-		dest:              strings.ToLower(strings.TrimSpace(r.Dest)),
+		dest:              dest,
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
 	}
