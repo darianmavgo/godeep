@@ -336,6 +336,7 @@ func (l *Lexer) escape(b []byte, t *Token, tpl bool) ([]byte, string) {
 		}
 		t.Octal = true
 		if c >= '8' {
+			t.Octal89 = true
 			return append(b, c), ""
 		}
 		v := rune(c - '0')

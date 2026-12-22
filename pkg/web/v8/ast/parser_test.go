@@ -72,6 +72,8 @@ func TestParseErrorOrder(t *testing.T) {
 		{`let [o.x=1]=[]`, "Illegal property in declaration context"},
 		{`"use strict"; (a, ...eval)`, "Unexpected token '...'"},
 		{`function* g() { (b = yield a, 1) => {}; }`, "Yield expression not allowed in formal parameter"},
+		{`(async function() { for await (let a, [a] of x) {} })`, "Identifier 'a' has already been declared"},
+		{`"use strict"; '\8'`, `\8 and \9 are not allowed in strict mode.`},
 	}
 	for _, tc := range cases {
 		_, err := ast.Parse(tc.src)

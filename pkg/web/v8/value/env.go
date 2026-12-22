@@ -4,7 +4,7 @@ package value
 // them by name: direct eval and with.
 type ScopeInfo struct {
 	Names  []string
-	Consts []uint8 // 0 assignable, 1 const, 2 silently immutable (function's own name)
+	Consts []uint8 // 0 assignable, 1 const, 2 silently immutable (function's own name), 3 using, 4 await using
 	Holes  []bool  // starts uninitialized
 	Func   bool    // var declarations of a direct eval go here
 	Params bool    // holds parameters, which such a var may not redeclare

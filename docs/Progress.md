@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-373 capabilities of 130 drivers and subsystems: 160 confirmed native, 10 seen on Parallels.
+373 capabilities of 130 drivers and subsystems: 161 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -971,7 +971,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Chromium V8 parity: BigInt, Float16Array, SAB/Atomics, ES2022-ES2026 & Intl, private class fields, async generators, Maglev/Turboshaft inlining & Float64 Phi unboxing, ARM64/AMD64 FP+bitwise codegen | 2026-12-22 14:32 |  | 2026-12-22 17:13 | 8e4368d0 natively on M1 Pro: TestLiveV8 passes 13 of 13; GitHub, YouTube, Wikipedia and Hacker News load with 0 console errors (GitHub had 5 before real modules). Left: GitHub takes 21 s (74 scripts), and Wikipedia about 20 s when its page comes with 13 scripts instead of 11 (3.3 s). Which tier ran the code, and async generators, were not checked on the Mac. |
-| Chromium conformance (V8's own mjsunit suite) | 2026-12-22 15:36 |  |  | Parser early-error order, async arrows, for-of/for-in heads, rest/eval/use-strict checks; private fields honor --js-nonextensible-applies-to-private and class brand in duplicate-method errors. Host tests: ast+v8 -count=50, nofakes, go vet. Race detector not run: CGO/gcc unavailable on this Windows PC. Remaining mjsunit: math ULP, regexp, Temporal, OOM, d8-only APIs, six error-message tests. Not yet confirmed on the Mac after this commit. |
+| Chromium conformance (V8's own mjsunit suite) | 2026-12-22 15:36 |  | 2026-12-22 18:24 | 4240 of 4410 mjsunit tests pass (96.1%) at a 4 s timeout. Fixed detached Array iterator, sort comparefn, using/await-using assignment, strict \\8/\\9, for-await duplicate bindings, and revoked-proxy Object.prototype.toString messages. Host tests: ast+v8 -count=50, nofakes, go vet. Race detector not run: CGO unavailable. 52b288dc confirmed natively on the Mac menu bar at 2026-12-22 18:24. This follow-up is not on the Mac until the next deploy. Remaining: math ULP, regexp, Temporal, OOM, d8-only APIs. |
 | Handle empty statements (nil AST Stmt) in Ignition compiler | 2026-12-22 12:37 |  |  | Fixed compileStmt(nil) returning unsupported statement <nil> on minified JS empty statements (;); verified by go test -count=3 ./pkg/web/v8/... and authcheck all |
 | Milestone 1: Go host-func bridge, try/catch/finally, class/extends, descriptors, closures & builtins | 2026-12-22 11:28 |  |  | Implemented RegisterHostFunc/SetGlobal/GetGlobal + syncV8HostFuncs binding __dom/__host/__console/__now/__timer/__webapi, try/catch/finally + V8 Error.stack, class/extends/super, Object.defineProperty getters/setters, lexical closures, Array/String/Function/JSON/Math/Map/Set; verified 3x against real dom.Node mutation + Turboshaft tier-up and nofakes |
 | Milestone 2: All 5 GoFar DOM/BOM prelude files boot natively on Pure-Go V8 | 2026-12-22 11:49 |  | 2026-12-22 15:08 | Confirmed natively on M1 Pro (192.168.4.200, b:b39133b8) through webterm: example.com, Wikipedia and Hacker News load with 0 console errors, DOM queries answer. GitHub (5 console errors) and YouTube (2) still hit parser and builtin gaps. |

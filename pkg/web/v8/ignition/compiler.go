@@ -17,7 +17,7 @@ func CompileScript(prog *ast.Program, name string, opts ast.Options) *BytecodeAr
 	ba := &BytecodeArray{Name: "<script>", Strict: prog.Strict, IsEval: opts.Eval, src: &Source{Text: prog.Src, Name: name}, opts: opts}
 	ba.Vars, ba.AnnexB = prog.VarNames, prog.AnnexB
 	for _, v := range prog.LexVars {
-		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst})
+		ba.Lex = append(ba.Lex, LexDecl{v.Name, v.Kind == ast.VarConst || v.Kind == ast.VarUsing || v.Kind == ast.VarAwaitUsing})
 	}
 	c := newCompiler(ba, prog.Fn)
 	c.enter(prog.Fn.Scope, nil)
@@ -384,6 +384,10 @@ func constness(v *ast.Var, strict bool) uint8 {
 	switch v.Kind {
 	case ast.VarConst, ast.VarPrivate:
 		return 1
+	case ast.VarUsing:
+		return 3
+	case ast.VarAwaitUsing:
+		return 4
 	case ast.VarFnName:
 		if strict {
 			return 1
@@ -558,11 +562,17 @@ func (c *compiler) store(id *ast.Ident) {
 		if c.strict() {
 			c.emit(OpThrowConst, 0, 0, 0)
 		}
-	case v.Kind == ast.VarConst:
+	case v.Kind == ast.VarConst, v.Kind == ast.VarUsing, v.Kind == ast.VarAwaitUsing:
 		if id.Check && !v.Import && !v.Exported {
 			c.load(id)
 		}
-		c.emit(OpThrowConst, 0, 0, 0)
+		using := int32(0)
+		if v.Kind == ast.VarUsing {
+			using = 1
+		} else if v.Kind == ast.VarAwaitUsing {
+			using = 2
+		}
+		c.emit(OpThrowConst, using, 0, 0)
 		c.at(id.Pos, id.Pos+len(id.Name))
 	case v.Captured:
 		n := int32(0)

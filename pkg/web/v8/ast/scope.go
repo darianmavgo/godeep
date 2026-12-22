@@ -30,6 +30,8 @@ const (
 	VarPrivate  // #name in a class
 	VarLet      // from here on lexical: may be in its temporal dead zone
 	VarConst
+	VarUsing      // using: assignment names the using binding
+	VarAwaitUsing // await using
 	VarClass
 )
 
@@ -280,7 +282,11 @@ func (r *resolver) declareAll(body []Stmt, fnTop bool) {
 				continue // when visited
 			}
 			kind := VarLet
-			if s.Kind == TokConst {
+			if s.Using == 2 {
+				kind = VarAwaitUsing
+			} else if s.Using != 0 {
+				kind = VarUsing
+			} else if s.Kind == TokConst {
 				kind = VarConst
 			}
 			r.s.Using = r.s.Using || s.Using != 0
@@ -422,7 +428,11 @@ func (r *resolver) stmt(s Stmt) {
 					r.p.fail(id.Pos, "let is disallowed as a lexically bound name")
 				}
 				k := VarLet
-				if s.Kind == TokConst {
+				if s.Using == 2 {
+					k = VarAwaitUsing
+				} else if s.Using != 0 {
+					k = VarUsing
+				} else if s.Kind == TokConst {
 					k = VarConst
 				}
 				r.declLex(id, k)

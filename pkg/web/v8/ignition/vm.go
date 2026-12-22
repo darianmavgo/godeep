@@ -247,6 +247,13 @@ func throwConst(h Host) error {
 	return Throw(h, "TypeError", "Assignment to constant variable.")
 }
 
+func throwUsing(h Host, await bool) error {
+	if await {
+		return Throw(h, "TypeError", "Assignment to await using variable.")
+	}
+	return Throw(h, "TypeError", "Assignment to using variable.")
+}
+
 // run executes f until it returns, throws or suspends.
 func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 	ba := f.ba
@@ -331,7 +338,11 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 				err = throwName(h, ba.Names[ins.A])
 			}
 		case OpThrowConst:
-			err = throwConst(h)
+			if ins.A != 0 {
+				err = throwUsing(h, ins.A == 2)
+			} else {
+				err = throwConst(h)
+			}
 
 		case OpLdaGlobal:
 			acc, err = LoadGlobal(ctx, h, ba.Names[ins.A], ins.B == 1, &fb.PropertyICs[ins.FBSlot])
@@ -1297,6 +1308,8 @@ func assignLookup(ctx Ctx, h Host, env *value.Env, name string, v V, mode int32)
 		}
 		if c := e.Info.Consts[i]; c == 1 {
 			return throwConst(h)
+		} else if c == 3 || c == 4 {
+			return throwUsing(h, c == 4)
 		} else if c == 2 {
 			return nil
 		}

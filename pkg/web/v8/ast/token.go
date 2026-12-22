@@ -134,6 +134,7 @@ type Token struct {
 	End           int
 	Escaped       bool   // contains an escape
 	Octal         bool   // legacy octal, an error in strict mode
+	Octal89       bool   // \8 or \9, which strict mode names separately
 	BadEscape     string // template with an invalid escape: the error
 	NewlineBefore bool
 }

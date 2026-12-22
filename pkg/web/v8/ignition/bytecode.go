@@ -35,7 +35,7 @@ const (
 	OpStar         // regs[A] = acc
 	OpMov          // regs[B] = regs[A]
 	OpThrowIfHole  // ReferenceError for Names[A] if acc is the hole
-	OpThrowConst   // TypeError: assignment to constant
+	OpThrowConst   // TypeError: assignment to constant; A=1: using, A=2: await using
 
 	// Variables.
 	OpLdaGlobal     // acc = global Names[A]; B=1: undefined if there is none (typeof)

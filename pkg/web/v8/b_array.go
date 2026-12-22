@@ -581,7 +581,7 @@ func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 
 func (iso *Isolate) checkCompare(fn V) error {
 	if fn.Kind != kindUndef && !fn.IsCallable() {
-		return iso.typeError("The comparison function must be either a function or undefined [%s]", ignition.Describe2(fn))
+		return iso.typeError("The comparison function must be either a function or undefined: %s", ignition.Describe2(fn))
 	}
 	return nil
 }
@@ -1407,7 +1407,7 @@ func (iso *Isolate) installArray() {
 		} else if o.Kind == value.KindObject && o.Obj.TypedArrayData != nil {
 			var ok bool
 			if n, ok = o.Obj.TypedArrayData.Bounds(); !ok {
-				return V{}, iso.typeError("Cannot perform %%ArrayIteratorPrototype%%.next on a detached ArrayBuffer")
+				return V{}, iso.typeError("Cannot perform Array Iterator.prototype.next on a detached or out-of-bounds ArrayBuffer")
 			}
 		} else {
 			var err error

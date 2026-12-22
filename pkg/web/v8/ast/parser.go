@@ -232,6 +232,9 @@ func (p *parser) bindingIdent() *Ident {
 func (p *parser) checkOctal(t Token) {
 	if t.Octal && p.fn.strict {
 		if t.Kind == TokString {
+			if t.Octal89 {
+				p.fail(t.Pos, "\\8 and \\9 are not allowed in strict mode.")
+			}
 			p.fail(t.Pos, "Octal escape sequences are not allowed in strict mode.")
 		}
 		p.fail(t.Pos, "Octal literals are not allowed in strict mode.")
@@ -801,7 +804,9 @@ func (p *parser) forStmt() Stmt {
 		decls := []*VarDecl{d}
 		for p.is(TokComma) {
 			p.next()
-			decls = append(decls, p.declarator(kind, false))
+			// A for-of head may list several bindings with no initializer.
+			// needInit waits until the head is known not to be for-in/of.
+			decls = append(decls, p.declarator(kind, true))
 		}
 		p.noIn = false
 		if inOf() && (!await || !p.is(TokIn)) {

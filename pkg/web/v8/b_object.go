@@ -164,7 +164,7 @@ func (iso *Isolate) objectToString(ctx Ctx, this V, _ []V) (V, error) {
 		return str("[object Null]"), nil
 	}
 	o, _ := ignition.ToObj(iso, this)
-	arr, err := iso.isArray(o)
+	arr, err := iso.isArrayOp(o, "Object.prototype.toString")
 	if err != nil {
 		return V{}, err
 	}
@@ -204,9 +204,13 @@ func (iso *Isolate) objectToString(ctx Ctx, this V, _ []V) (V, error) {
 }
 
 func (iso *Isolate) isArray(v V) (bool, error) {
+	return iso.isArrayOp(v, "IsArray")
+}
+
+func (iso *Isolate) isArrayOp(v V, op string) (bool, error) {
 	for v.Kind == value.KindObject && v.Obj.ProxyData != nil {
 		if v.Obj.ProxyData.Revoked {
-			return false, iso.typeError("Cannot perform 'IsArray' on a proxy that has been revoked")
+			return false, iso.typeError("Cannot perform '%s' on a proxy that has been revoked", op)
 		}
 		v = v.Obj.ProxyData.Target
 	}
