@@ -60,8 +60,39 @@ var systemColors = map[string]uint32{
 	"buttonborder": 0x767676, "field": 0xffffff, "fieldtext": 0x000000, "mark": 0xffff00, "marktext": 0x000000,
 }
 
-// ParseColor parses a CSS color. current is true for the keyword currentcolor.
+// darkSystemColors are CSS Color 4 system colors when the used color-scheme is dark
+// (matching Chromium/Blink dark-mode defaults).
+var darkSystemColors = map[string]uint32{
+	"canvas": 0x121212, "canvastext": 0xffffff,
+	"window": 0x121212, "windowtext": 0xffffff,
+	"field": 0x3b3b3b, "fieldtext": 0xffffff,
+	"buttonface": 0x6b6b6b, "buttontext": 0xffffff, "buttonborder": 0x858585,
+	"linktext": 0x9e9eff, "visitedtext": 0xd0adf0,
+	"graytext": 0x9e9e9e, "highlight": 0x1967d2, "highlighttext": 0xffffff,
+	"mark": 0xffff00, "marktext": 0x000000,
+}
+
+// isSchemeDependentColor reports whether s's resolved color depends on the
+// element's used color-scheme (light-dark() or CSS system colors).
+func isSchemeDependentColor(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	if strings.Contains(low, "light-dark(") {
+		return true
+	}
+	_, ok := darkSystemColors[low]
+	return ok
+}
+
+// ParseColor parses a CSS color in the default light color-scheme.
+// current is true for the keyword currentcolor.
 func ParseColor(s string) (c color.NRGBA, current bool, ok bool) {
+	return ParseColorForScheme(s, false)
+}
+
+// ParseColorForScheme parses a CSS color with the element's used color-scheme
+// (dark=true for dark scheme, false for light scheme). Supports CSS Color 5
+// light-dark(<light>, <dark>) and dark-mode system colors.
+func ParseColorForScheme(s string, dark bool) (c color.NRGBA, current bool, ok bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return color.NRGBA{}, false, false
@@ -72,6 +103,9 @@ func ParseColor(s string) (c color.NRGBA, current bool, ok bool) {
 		return color.NRGBA{}, true, true
 	case "transparent":
 		return color.NRGBA{0, 0, 0, 0}, false, true
+	}
+	if strings.HasPrefix(low, "light-dark(") && strings.HasSuffix(low, ")") {
+		return parseLightDark(s, dark)
 	}
 	if strings.HasPrefix(s, "#") {
 		c, ok = parseHex(s)
@@ -92,10 +126,58 @@ func ParseColor(s string) (c color.NRGBA, current bool, ok bool) {
 	if rgb, found := namedColors[low]; found {
 		return fromRGB(rgb), false, true
 	}
+	if dark {
+		if rgb, found := darkSystemColors[low]; found {
+			return fromRGB(rgb), false, true
+		}
+	}
 	if rgb, found := systemColors[low]; found {
 		return fromRGB(rgb), false, true
 	}
 	return color.NRGBA{}, false, false
+}
+
+// parseLightDark parses CSS Color 5 light-dark(<light-color>, <dark-color>).
+// Both arguments must be valid colors per spec; returns the branch matching dark.
+func parseLightDark(s string, dark bool) (color.NRGBA, bool, bool) {
+	open := strings.IndexByte(s, '(')
+	if open < 0 || !strings.HasSuffix(s, ")") {
+		return color.NRGBA{}, false, false
+	}
+	inner := s[open+1 : len(s)-1]
+	depth := 0
+	comma := -1
+	for i := 0; i < len(inner); i++ {
+		switch inner[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				if comma >= 0 {
+					return color.NRGBA{}, false, false // >2 arguments invalid
+				}
+				comma = i
+			}
+		}
+	}
+	if comma < 0 {
+		return color.NRGBA{}, false, false
+	}
+	lightStr := strings.TrimSpace(inner[:comma])
+	darkStr := strings.TrimSpace(inner[comma+1:])
+	lc, lcur, lok := ParseColorForScheme(lightStr, false)
+	dc, dcur, dok := ParseColorForScheme(darkStr, true)
+	if !lok || !dok {
+		return color.NRGBA{}, false, false
+	}
+	if dark {
+		return dc, dcur, true
+	}
+	return lc, lcur, true
 }
 
 func fromRGB(rgb uint32) color.NRGBA {

@@ -231,34 +231,39 @@
 
   // ---- Node ---------------------------------------------------------------
   const names = { 3: "#text", 8: "#comment", 9: "#document", 11: "#document-fragment" };
+  const checkNode = (o) => {
+    if (!o || !o[ID]) throw new TypeError("Illegal invocation");
+    return o[ID];
+  };
   class Node extends EventTarget {
-    get nodeType() { return this[NT]; }
+    get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
+      checkNode(this);
       const t = this[NT], tag = this[LN], ns = this[NS];
       if (t === 1) return ns === "" ? tag.toUpperCase() : tag;
       if (t === 10) return tag;
       return names[t];
     }
-    get baseURI() { return document.baseURI; }
-    get ownerDocument() { return this.nodeType === 9 ? null : g.document; }
-    get parentNode() { return wrap(D("parent", this[ID])); }
+    get baseURI() { checkNode(this); return document.baseURI; }
+    get ownerDocument() { checkNode(this); return this[NT] === 9 ? null : g.document; }
+    get parentNode() { return wrap(D("parent", checkNode(this))); }
     get parentElement() { const p = this.parentNode; return p && p.nodeType === 1 ? p : null; }
-    get childNodes() { return nodeList(D("children", this[ID])); }
-    get firstChild() { return wrap(D("first", this[ID])); }
-    get lastChild() { return wrap(D("last", this[ID])); }
-    get nextSibling() { return wrap(D("next", this[ID])); }
-    get previousSibling() { return wrap(D("prev", this[ID])); }
-    hasChildNodes() { return D("count", this[ID]) > 0; }
-    get isConnected() { return D("contains", D("doc"), this[ID]); }
-    getRootNode() { let n = this; for (let p = n.parentNode; p; p = p.parentNode) n = p; return n; }
-    get nodeValue() { const t = this.nodeType; return t === 3 || t === 8 ? D("data", this[ID]) : null; }
-    set nodeValue(v) { const t = this.nodeType; if (t === 3 || t === 8) this.data = v; }
+    get childNodes() { return nodeList(D("children", checkNode(this))); }
+    get firstChild() { return wrap(D("first", checkNode(this))); }
+    get lastChild() { return wrap(D("last", checkNode(this))); }
+    get nextSibling() { return wrap(D("next", checkNode(this))); }
+    get previousSibling() { return wrap(D("prev", checkNode(this))); }
+    hasChildNodes() { return D("count", checkNode(this)) > 0; }
+    get isConnected() { return D("contains", D("doc"), checkNode(this)); }
+    getRootNode() { checkNode(this); let n = this; for (let p = n.parentNode; p; p = p.parentNode) n = p; return n; }
+    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? D("data", id) : null; }
+    set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
     get textContent() {
+      const id = checkNode(this);
       const t = this[NT];
       if (t === 9 || t === 10) return null;
-      if (t === 3 || t === 8) return D("data", this[ID]);
+      if (t === 3 || t === 8) return D("data", id);
       syncCache();
-      const id = this[ID];
       if (textCache.has(id)) return textCache.get(id);
       const v = D("text", id);
       textCache.set(id, v);
@@ -345,8 +350,8 @@
     lookupPrefix() { return null; }
     isDefaultNamespace(ns) { return ns === HTML_NS; }
   }
-  const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8,
-    DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
+  const consts = { ELEMENT_NODE: 1, ATTRIBUTE_NODE: 2, TEXT_NODE: 3, CDATA_SECTION_NODE: 4, ENTITY_REFERENCE_NODE: 5, ENTITY_NODE: 6, PROCESSING_INSTRUCTION_NODE: 7, COMMENT_NODE: 8,
+    DOCUMENT_NODE: 9, DOCUMENT_TYPE_NODE: 10, DOCUMENT_FRAGMENT_NODE: 11, NOTATION_NODE: 12, DOCUMENT_POSITION_DISCONNECTED: 1, DOCUMENT_POSITION_PRECEDING: 2,
     DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINS: 8, DOCUMENT_POSITION_CONTAINED_BY: 16, DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32 };
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
@@ -886,6 +891,11 @@
     animate() { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, reverse() {}, addEventListener() {}, onfinish: null }; }
     getAnimations() { return []; }
     requestFullscreen() { return Promise.reject(new DOMException("Fullscreen is not supported", "NotSupportedError")); }
+    webkitRequestFullscreen() { return this.requestFullscreen(); }
+    webkitRequestFullScreen() { return this.requestFullscreen(); }
+    getHTML() { return this.innerHTML; }
+    setHTMLUnsafe(html) { this.innerHTML = String(html); }
+    moveBefore(node, child) { return this.insertBefore(node, child || null); }
     requestPointerLock() {}
     setPointerCapture() {} releasePointerCapture() {} hasPointerCapture() { return false; }
     checkVisibility() { const [, , w, h] = D("rect", this[ID]); return w > 0 || h > 0; }

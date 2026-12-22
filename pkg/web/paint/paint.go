@@ -138,6 +138,9 @@ func pageBackground(root *layout.Box) color.NRGBA {
 	if body != nil && body.Style != nil && body.Style.HasBG {
 		return body.Style.Background
 	}
+	if root != nil && root.Style != nil && root.Style.UsedDarkScheme {
+		return color.NRGBA{R: 18, G: 18, B: 18, A: 255}
+	}
 	return white
 }
 

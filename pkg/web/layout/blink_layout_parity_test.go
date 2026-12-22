@@ -4,6 +4,7 @@ import (
 	"image"
 	"testing"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	skia "godeep/pkg/web/raster"
 )
@@ -139,5 +140,21 @@ func TestTableCellVerticalAlign(t *testing.T) {
 	}
 	if botc.Y != 30 {
 		t.Errorf("botc.Y = %v, want 30 (bottom of 60px row)", botc.Y)
+	}
+}
+
+func TestRootInitialContainingBlockHeight(t *testing.T) {
+	css.SetViewport(1280, 720)
+	doc, styles := styled(t, `<html style="height:100%"><body style="margin:0;height:100%"><div id="inner" style="height:50%"></div></body></html>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 1280)
+	if root.H != 720 {
+		t.Errorf("html root.H = %v, want 720 (ICB viewport height)", root.H)
+	}
+	inner := root.ByID("inner")
+	if inner == nil {
+		t.Fatal("missing inner")
+	}
+	if inner.H != 360 {
+		t.Errorf("inner.H = %v, want 360 (50%% of 720)", inner.H)
 	}
 }

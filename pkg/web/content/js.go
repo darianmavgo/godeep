@@ -47,6 +47,9 @@ type NetworkEntry struct {
 	Error      string `json:"error,omitempty"`
 	ReqBody    string `json:"req_body,omitempty"`
 	ResBody    string `json:"res_body,omitempty"`
+	// Origin is the Origin header the request carried (CORS subresources,
+	// cross-origin fetches, non-GET/HEAD requests, and form POSTs).
+	Origin string `json:"origin,omitempty"`
 	// Referer is the Referer header the request carried: for subresources,
 	// strict-origin-when-cross-origin from the page URL (fetch.ReferrerHeader,
 	// which readRef and fetch() send); "" for documents and WebSockets.
@@ -852,9 +855,16 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			dur = time.Since(start)
 		}
 		resolved := srcAttr
+		var scriptOrigin, scriptReferer string
 		if p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				resolved = p.Base.ResolveReference(u).String()
+				abs := p.Base.ResolveReference(u)
+				resolved = abs.String()
+				scriptReferer = p.referrerFor(abs)
+				sameOrig := fetch.SameOrigin(p.Base, abs)
+				if mode, _ := subresourceCORS(s, sameOrig); mode == "cors" && !sameOrig && p.origin != "" {
+					scriptOrigin = p.origin
+				}
 			}
 		}
 		if err != nil {
@@ -865,6 +875,8 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				Status:     0,
 				DurationMS: dur.Milliseconds(),
 				Error:      err.Error(),
+				Origin:     scriptOrigin,
+				Referer:    scriptReferer,
 			})
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
 			_, _ = p.Runtime.Call("__loaded", id, false)
@@ -877,6 +889,8 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 			Status:     200,
 			DurationMS: dur.Milliseconds(),
 			Bytes:      len(b),
+			Origin:     scriptOrigin,
+			Referer:    scriptReferer,
 		})
 		code = string(b)
 		name = srcAttr

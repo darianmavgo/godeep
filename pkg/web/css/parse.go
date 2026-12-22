@@ -597,7 +597,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"gap", "column-gap", "row-gap",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "border-radius", "overflow", "aspect-ratio", "object-fit", "content",
 		"font-size", "font-weight", "font-style", "font-family",
-		"text-align", "text-decoration", "line-height", "white-space", "vertical-align",
+		"text-align", "text-decoration", "line-height", "white-space", "vertical-align", "color-scheme",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
 	case "border-color":

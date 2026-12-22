@@ -47,6 +47,8 @@ type BoxShadow struct {
 type Style struct {
 	Display         string
 	Color           color.NRGBA
+	ColorScheme     string // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
+	UsedDarkScheme  bool   // resolved used color-scheme: true when dark
 	Background      color.NRGBA
 	HasBG           bool
 	RadialGrad      *RadialGradient
@@ -738,6 +740,8 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 	st := &Style{
 		Display:        "inline",
 		Color:          parent.Color,
+		ColorScheme:    parent.ColorScheme,
+		UsedDarkScheme: parent.UsedDarkScheme,
 		Opacity:        1,
 		FontSize:       parent.FontSize,
 		FontWeight:     parent.FontWeight,
@@ -918,12 +922,28 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 		}
 		return parseLen(resolveVars(w.val, st.Vars, 0))
 	}
+	// Resolve CSS color-scheme before evaluating colors so light-dark() and
+	// dark CanvasText defaults match Chromium/Blink.
+	if has(propColorScheme) {
+		st.ColorScheme = strings.ToLower(strings.TrimSpace(strVal(propColorScheme)))
+	}
+	st.UsedDarkScheme = resolveUsedDarkScheme(st.ColorScheme, dark)
+	if st.UsedDarkScheme != parent.UsedDarkScheme {
+		black := color.NRGBA{A: 255}
+		white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+		if st.UsedDarkScheme && st.Color == black {
+			st.Color = white
+		} else if !st.UsedDarkScheme && st.Color == white {
+			st.Color = black
+		}
+	}
+
 	colVal := func(id propID) (color.NRGBA, bool, bool) {
 		w := wins[id]
 		if !w.parsed.hasVar {
 			return w.parsed.colVal, w.parsed.colCurrent, w.parsed.colOK
 		}
-		return ParseColor(resolveVars(w.val, st.Vars, 0))
+		return ParseColorForScheme(resolveVars(w.val, st.Vars, 0), st.UsedDarkScheme)
 	}
 
 	if has(propFontSize) {
@@ -2037,4 +2057,32 @@ func firstFamily(s string) string {
 		return "sans-serif"
 	}
 	return strings.Join(families, ", ")
+}
+
+// resolveUsedDarkScheme determines whether an element's used color-scheme is
+// dark given its computed color-scheme value and the page's prefers-color-scheme.
+// Matches CSS Color Adjustment Level 1 §2.2:
+//   - "dark" or "only dark": always dark
+//   - "light dark" or "dark light": dark iff prefersDark
+//   - "normal", "light", "only light", or "": always light
+func resolveUsedDarkScheme(scheme string, prefersDark bool) bool {
+	if scheme == "" || scheme == "normal" {
+		return false
+	}
+	hasLight, hasDark := false, false
+	for _, tok := range strings.Fields(scheme) {
+		switch tok {
+		case "light":
+			hasLight = true
+		case "dark":
+			hasDark = true
+		}
+	}
+	if hasDark && !hasLight {
+		return true
+	}
+	if hasDark && hasLight {
+		return prefersDark
+	}
+	return false
 }

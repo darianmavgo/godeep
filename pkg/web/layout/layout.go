@@ -118,7 +118,11 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		intrCache: map[intrKey]float64{},
 		posCB:     [4]float64{0, 0, viewport, vh},
 	}
-	return e.layoutBlock(el, 0, 0, viewport, -1)
+	icbH := vh
+	if icbH <= 0 {
+		icbH = -1
+	}
+	return e.layoutBlock(el, 0, 0, viewport, icbH)
 }
 
 type intrKey struct {

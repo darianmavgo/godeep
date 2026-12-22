@@ -86,6 +86,7 @@ const (
 	propBoxShadow
 	propVerticalAlign
 	propContent
+	propColorScheme
 	propCount // must remain <= 128 for [2]uint64 bitmask
 )
 
@@ -165,6 +166,7 @@ var propByName = map[string]propID{
 	"clear":                 propClear,
 	"box-shadow":            propBoxShadow,
 	"vertical-align":        propVerticalAlign,
+	"color-scheme":          propColorScheme,
 }
 
 type declParsed struct {
@@ -204,7 +206,11 @@ func preparseDecl(prop, val string) declParsed {
 		}
 	case propColor, propBackgroundColor, propBorderColor,
 		propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor:
-		dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
+		if isSchemeDependentColor(val) {
+			dp.hasVar = true
+		} else {
+			dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
+		}
 	case propBackgroundImage:
 		dp.grad = parseRadialGradient(val)
 		dp.linGrad = parseLinearGradient(val)

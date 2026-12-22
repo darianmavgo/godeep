@@ -16,6 +16,10 @@
   isTrustedDesc.enumerable = true;
   isTrustedDesc.configurable = false;
 
+  const checkEvent = (o) => {
+    if (!o || typeof o._type !== "string") throw new TypeError("Illegal invocation");
+  };
+
   class Event {
     constructor(type, init = {}) {
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
@@ -33,21 +37,22 @@
       this._dispatching = false;
       this._trusted = false;
       Object.defineProperty(this, "isTrusted", isTrustedDesc);
-      this.timeStamp = typeof __now === "function" ? __now() : 0;
+      this._timeStamp = typeof __now === "function" ? __now() : 0;
     }
-    get type() { return this._type; }
-    get target() { return this._target; }
-    get srcElement() { return this._target; }
-    get currentTarget() { return this._current; }
-    get eventPhase() { return this._phase; }
-    get bubbles() { return this._bubbles; }
-    get cancelable() { return this._cancelable; }
-    get composed() { return this._composed; }
-    get defaultPrevented() { return this._canceled; }
-    get returnValue() { return !this._canceled; }
-    set returnValue(v) { if (!v) this.preventDefault(); }
-    get cancelBubble() { return this._stop; }
-    set cancelBubble(v) { if (v) this._stop = true; }
+    get type() { checkEvent(this); return this._type; }
+    get target() { checkEvent(this); return this._target; }
+    get srcElement() { checkEvent(this); return this._target; }
+    get currentTarget() { checkEvent(this); return this._current; }
+    get eventPhase() { checkEvent(this); return this._phase; }
+    get bubbles() { checkEvent(this); return this._bubbles; }
+    get cancelable() { checkEvent(this); return this._cancelable; }
+    get composed() { checkEvent(this); return this._composed; }
+    get defaultPrevented() { checkEvent(this); return this._canceled; }
+    get timeStamp() { checkEvent(this); return this._timeStamp; }
+    get returnValue() { checkEvent(this); return !this._canceled; }
+    set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
+    get cancelBubble() { checkEvent(this); return this._stop; }
+    set cancelBubble(v) { checkEvent(this); if (v) this._stop = true; }
     composedPath() { return this._path ? this._path.slice() : []; }
     preventDefault() { if (this._cancelable && !this._passive) this._canceled = true; }
     stopPropagation() { this._stop = true; }

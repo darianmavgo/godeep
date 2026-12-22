@@ -73,6 +73,7 @@ func CapturePureGoWithOptions(ctx context.Context, targetURL string, width, heig
 			Method:  entry.Method,
 			URL:     entry.URL,
 			Status:  entry.Status,
+			Origin:  entry.Origin,
 			Referer: entry.Referer,
 		})
 	}

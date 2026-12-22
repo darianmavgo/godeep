@@ -24,8 +24,17 @@ func (p *Page) ensureModuleLoader() {
 			}
 			ctx := p.ctxOrBG()
 			start := time.Now()
-			b, err := readRef(ctx, p.Base, moduleName, p.fetcher)
+			modEl := &dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}}
+			b, err := p.fetchSubresource(ctx, moduleName, "script", modEl, "*/*", scriptTimeout)
 			dur := time.Since(start)
+			var modOrigin, modReferer string
+			if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
+				abs := p.Base.ResolveReference(u)
+				modReferer = p.referrerFor(abs)
+				if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
+					modOrigin = p.origin
+				}
+			}
 			if err != nil {
 				p.AddNetwork(NetworkEntry{
 					Kind:       "script",
@@ -34,6 +43,8 @@ func (p *Page) ensureModuleLoader() {
 					Status:     0,
 					DurationMS: dur.Milliseconds(),
 					Error:      err.Error(),
+					Origin:     modOrigin,
+					Referer:    modReferer,
 				})
 				return "", err
 			}
@@ -44,6 +55,8 @@ func (p *Page) ensureModuleLoader() {
 				Status:     200,
 				DurationMS: dur.Milliseconds(),
 				Bytes:      len(b),
+				Origin:     modOrigin,
+				Referer:    modReferer,
 			})
 			p.ScriptsRun++
 			return strings.ReplaceAll(string(b), "import.meta.url", strconv.Quote(moduleName)), nil

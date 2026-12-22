@@ -215,3 +215,82 @@ func TestV8ParityBrandsAndDescriptors(t *testing.T) {
 		}
 	}
 }
+
+func TestEventNodeBrandChecksAndOfflineAudioDSP(t *testing.T) {
+	rt := fidelityRuntime(t, uaChrome, nil)
+	got := evalString(t, rt, `(function() {
+		const throws = (fn) => { try { fn(); return false; } catch (e) { return e instanceof TypeError; } };
+		const ev = new Event("click", { bubbles: true });
+		const a = document.createElement("div");
+		a.setHTMLUnsafe("<b>ok</b>");
+		const html = a.getHTML();
+
+		const oac = new OfflineAudioContext(1, 500, 44100);
+		const osc = oac.createOscillator();
+		osc.type = "triangle";
+		osc.frequency.setValueAtTime(1000, 0);
+		const comp = oac.createDynamicsCompressor();
+		comp.threshold.setValueAtTime(-50, 0);
+		comp.knee.setValueAtTime(40, 0);
+		comp.ratio.setValueAtTime(12, 0);
+		osc.connect(comp);
+		comp.connect(oac.destination);
+		osc.start(0);
+
+		let completed = false;
+		let sum = 0;
+		let bufLen = 0;
+		oac.oncomplete = (e) => {
+			completed = true;
+			const ch = e.renderedBuffer.getChannelData(0);
+			bufLen = ch.length;
+			for (let i = 0; i < ch.length; i++) sum += Math.abs(ch[i]);
+		};
+		oac.startRendering();
+		window.__oacState = () => ({ completed, bufLen, nonZero: sum > 1.0 });
+
+		return JSON.stringify({
+			evProtoTypeThrows: throws(() => Event.prototype.type),
+			evProtoTargetThrows: throws(() => Event.prototype.target),
+			evProtoTimeStampThrows: throws(() => Event.prototype.timeStamp),
+			evType: ev.type,
+			evBubbles: ev.bubbles,
+			nodeProtoTypeThrows: throws(() => Node.prototype.nodeType),
+			nodeProtoNameThrows: throws(() => Node.prototype.nodeName),
+			nodeProtoTextThrows: throws(() => Node.prototype.textContent),
+			nodeEntity: Node.ENTITY_NODE,
+			nodeEntityRef: Node.ENTITY_REFERENCE_NODE,
+			nodeNotation: Node.NOTATION_NODE,
+			getHTML: html,
+			oacIsBase: oac instanceof BaseAudioContext,
+			acIsBase: (new AudioContext()) instanceof BaseAudioContext,
+		});
+	})()`)
+	rt.microtasks()
+	oacRes := evalString(t, rt, `JSON.stringify(window.__oacState())`)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(got), &m); err != nil {
+		t.Fatalf("unmarshal: %v (%s)", err, got)
+	}
+	for _, k := range []string{"evProtoTypeThrows", "evProtoTargetThrows", "evProtoTimeStampThrows", "evBubbles", "nodeProtoTypeThrows", "nodeProtoNameThrows", "nodeProtoTextThrows", "oacIsBase", "acIsBase"} {
+		if m[k] != true {
+			t.Errorf("%s = %#v, want true", k, m[k])
+		}
+	}
+	if m["evType"] != "click" {
+		t.Errorf("evType = %#v, want click", m["evType"])
+	}
+	if m["getHTML"] != "<b>ok</b>" {
+		t.Errorf("getHTML = %#v, want <b>ok</b>", m["getHTML"])
+	}
+	if m["nodeEntity"] != float64(6) || m["nodeEntityRef"] != float64(5) || m["nodeNotation"] != float64(12) {
+		t.Errorf("node constants = %v/%v/%v, want 6/5/12", m["nodeEntity"], m["nodeEntityRef"], m["nodeNotation"])
+	}
+	var oacMap map[string]any
+	if err := json.Unmarshal([]byte(oacRes), &oacMap); err != nil {
+		t.Fatalf("unmarshal oac: %v (%s)", err, oacRes)
+	}
+	if oacMap["completed"] != true || oacMap["bufLen"] != float64(500) || oacMap["nonZero"] != true {
+		t.Errorf("OfflineAudioContext DSP = %#v, want completed=true, bufLen=500, nonZero=true", oacMap)
+	}
+}
