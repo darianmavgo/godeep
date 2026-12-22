@@ -1811,6 +1811,12 @@
       }
     }
   });
+  define(_int, "__notifyResize", () => {
+    _int.__notifyMediaChange();
+    const ev = new Event("resize");
+    if (typeof g.onresize === "function") g.onresize(ev);
+    g.dispatchEvent(ev);
+  });
   define(g, "getSelection", () => ({
     anchorNode: null, anchorOffset: 0, focusNode: null, focusOffset: 0, isCollapsed: true, rangeCount: 0,
     getRangeAt() { throw new DOMException("IndexSizeError", "IndexSizeError"); },

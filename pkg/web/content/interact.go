@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
@@ -133,8 +134,13 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		css.SetViewport(w, h)
 		p.stylesDirty = true
 		p.boxDirty = true
+		if p.Runtime != nil {
+			_, _ = p.Runtime.Call("__notifyResize")
+			p.FlushCanvases()
+		}
 	}
 }
 
