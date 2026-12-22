@@ -7,6 +7,26 @@ import (
 	"unicode/utf8"
 )
 
+// idStartRune is ECMAScript IdentifierStart for a non-ASCII code point:
+// Unicode ID_Start, which drops Pattern_Syntax letters such as U+2E2F.
+func idStartRune(r rune) bool {
+	if unicode.Is(unicode.Pattern_Syntax, r) || unicode.Is(unicode.Pattern_White_Space, r) {
+		return false
+	}
+	return unicode.IsLetter(r) || unicode.In(r, unicode.Nl, unicode.Other_ID_Start)
+}
+
+// idContinueRune is ECMAScript IdentifierPart for a non-ASCII code point.
+func idContinueRune(r rune) bool {
+	if r == 0x200c || r == 0x200d {
+		return true
+	}
+	if unicode.Is(unicode.Pattern_Syntax, r) || unicode.Is(unicode.Pattern_White_Space, r) {
+		return false
+	}
+	return idStartRune(r) || unicode.In(r, unicode.Mn, unicode.Mc, unicode.Nd, unicode.Pc, unicode.Other_ID_Continue)
+}
+
 // identStartAt reports whether an IdentifierName starts at src[i]: an ASCII
 // start char, a backslash-u escape, or a non-ASCII ID_Start code point.
 func identStartAt(src string, i int) bool {
@@ -22,7 +42,7 @@ func identStartAt(src string, i int) bool {
 	}
 	if c >= utf8.RuneSelf {
 		r, _ := utf8.DecodeRuneInString(src[i:])
-		return unicode.IsLetter(r) || unicode.In(r, unicode.Nl, unicode.Other_ID_Start)
+		return idStartRune(r)
 	}
 	return false
 }
@@ -36,8 +56,7 @@ func identPartAt(src string, i int) bool {
 	}
 	if c >= utf8.RuneSelf {
 		r, _ := utf8.DecodeRuneInString(src[i:])
-		return r == 0x200c || r == 0x200d || unicode.IsLetter(r) ||
-			unicode.In(r, unicode.Mn, unicode.Mc, unicode.Nd, unicode.Pc, unicode.Nl, unicode.Other_ID_Start, unicode.Other_ID_Continue)
+		return idContinueRune(r)
 	}
 	return false
 }

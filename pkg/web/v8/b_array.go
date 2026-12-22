@@ -542,10 +542,21 @@ func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 			if err != nil {
 				return 0, err
 			}
+			var n float64
 			if r.Kind == value.KindSmi {
-				return float64(r.Int), nil
+				n = float64(r.Int)
+			} else {
+				var err error
+				n, err = ignition.ToNumber(ctx, iso, r)
+				if err != nil {
+					return 0, err
+				}
 			}
-			return ignition.ToNumber(ctx, iso, r)
+			// SortCompare: a NaN compare result is +0, so the order stays stable.
+			if math.IsNaN(n) {
+				return 0, nil
+			}
+			return n, nil
 		})
 	} else if smis {
 		vals, err = sortList(vals, func(a, b V) (float64, error) {

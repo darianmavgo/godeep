@@ -254,6 +254,13 @@ func parseISODate(loc *time.Location, s string) (float64, bool) {
 	if i == len(s) {
 		return f.join(), true
 	}
+	// Date-only forms may carry a trailing Z: 1970Z, 1970-01Z, 1970-01-01Z.
+	if eat('Z') {
+		if i == len(s) {
+			return f.join(), true
+		}
+		return 0, false
+	}
 	if !eat('T') {
 		return 0, false
 	}
@@ -447,6 +454,9 @@ func parseLegacyDate(loc *time.Location, s string) (float64, bool) {
 				return 0, false
 			}
 		case (c == '+' || c == '-' || c == ')') && seen:
+			return 0, false
+		case c == '_':
+			// Underscore is not a date separator: "x_2" and "Jan_01_2000" are invalid.
 			return 0, false
 		case c == '(':
 			depth := 0

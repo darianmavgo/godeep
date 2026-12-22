@@ -60,7 +60,9 @@ func ParseFunction(params, body string, async, generator bool) (*Program, error)
 	}
 	// The parts must be valid on their own, so that "*/" or ")" tricks fail.
 	parse := func(params, body string) (*Program, error) {
-		src := "(" + head + " anonymous(" + params + "\n) {\n" + body + "\n})"
+		// An unnamed function expression: the constructor's "anonymous" name
+		// is not a binding inside the body (Function("return typeof anonymous")).
+		src := "(" + head + " (" + params + "\n) {\n" + body + "\n})"
 		prog, err := ParseWith(src, Options{})
 		if err != nil {
 			return nil, err
@@ -820,6 +822,10 @@ func (p *parser) forStmt() Stmt {
 					seen[id.Name] = true
 				})
 			}
+			if len(decls) != 1 {
+				p.fail(pos, "Invalid left-hand side in for-loop")
+			}
+			d = decls[0]
 			if d.Init != nil {
 				_, simple := d.Target.(*Ident)
 				if isOf || kind != TokVar || p.fn.strict || !simple {

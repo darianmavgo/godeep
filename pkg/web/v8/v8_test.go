@@ -279,6 +279,24 @@ func TestOSRAndContextCancellation(t *testing.T) {
 	}
 }
 
+func TestNumberToStringRadixKeepsExactIntegerDigits(t *testing.T) {
+	iso := NewIsolate(DefaultTierConfig())
+	ctx := context.Background()
+	for _, tc := range []struct{ src, want string }{
+		{`(111111111111111111111).toString(16)`, "605f9f6dd18bc8000"},
+		{`(1.2345e+27).toString(5)`, "314404114120101444444443333322044102313"},
+		{`(90.12).toString(16)`, "5a.1eb851eb852"},
+	} {
+		got, err := iso.Eval(ctx, tc.src)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.src, err)
+		}
+		if got.ToString() != tc.want {
+			t.Errorf("%s = %q, want %q", tc.src, got.ToString(), tc.want)
+		}
+	}
+}
+
 func TestLanguageFeaturesClassesExceptionsArraysBuiltins(t *testing.T) {
 	ctx := context.Background()
 	iso := NewIsolate(DefaultTierConfig())

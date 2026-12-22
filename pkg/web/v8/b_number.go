@@ -62,23 +62,10 @@ func numberToRadix(f float64, radix int) string {
 			}
 		}
 	}
-	var ib []byte
-	for math.Ilogb(integer) >= 53 {
-		integer /= float64(radix)
-		ib = append(ib, '0')
-	}
-	for {
-		r := math.Mod(integer, float64(radix))
-		ib = append(ib, digits[int(r)])
-		integer = (integer - r) / float64(radix)
-		if integer <= 0 {
-			break
-		}
-	}
-	for i, j := 0, len(ib)-1; i < j; i, j = i+1, j-1 {
-		ib[i], ib[j] = ib[j], ib[i]
-	}
-	s := string(ib)
+	// The integer part of a float64 is exact, including values above 2^53.
+	// Converting it with big.Int keeps every digit; dividing in float64 does not.
+	whole, _ := new(big.Float).SetFloat64(integer).Int(nil)
+	s := whole.Text(radix)
 	if len(fb) > 0 {
 		s += "." + string(fb)
 	}
@@ -577,9 +564,11 @@ func (iso *Isolate) installMath() {
 					return V{}, err
 				}
 				if sign > 0 {
-					r = math.Min(r, f)
-					if f != f {
-						r = f
+					// Go's math.Min returns -Inf when paired with NaN; JS Math.min returns NaN.
+					if f != f || r != r {
+						r = math.NaN()
+					} else {
+						r = math.Min(r, f)
 					}
 				} else {
 					if f != f || r != r {

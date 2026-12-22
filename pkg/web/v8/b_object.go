@@ -731,6 +731,7 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 			return V{}, iso.syntaxError(err)
 		}
 		f := ignition.NewClosure(ignition.CompileFunction(prog), nil)
+		f.Source = dynamicFunctionSource(f.Source)
 		p, err := ignition.ProtoFromCtor(ctx, iso, nt, def)
 		if err != nil {
 			return V{}, err
@@ -740,6 +741,17 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		}
 		return value.FromFunc(f), nil
 	}
+}
+
+// dynamicFunctionSource gives a Function-constructor function the
+// "anonymous" name in its source text. The name is not a binding in the body.
+func dynamicFunctionSource(src string) string {
+	for _, prefix := range []string{"async function*", "async function", "function*", "function"} {
+		if strings.HasPrefix(src, prefix) {
+			return prefix + " anonymous" + strings.TrimPrefix(src[len(prefix):], " ")
+		}
+	}
+	return src
 }
 
 func functionSource(f *value.Function) string {
