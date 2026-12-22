@@ -110,7 +110,7 @@ type Theme struct {
 	Big                       *font.Face // a menu's title (BigSize times Font's size); nil: Font
 	Hint                      string     // text at the bottom of the desktop
 	HintColor                 color.RGBA
-	Wallpaper                 string // picture name: built in (godeep_isometric.jpeg, mars-sunrise), or WallpaperImage's; empty paints Background
+	Wallpaper                 string // picture name: built in (godeep_wallpaper_ocean.webp, godeep_isometric.webp, mars-sunrise), or WallpaperImage's; empty paints Background
 	WallpaperFit              string // "", "cover", "contain", "center" (50% contain); "" uses center for isometric and cover for others
 	// BarFont and BarFontBold, if set, are a TrueType font the GDL bar
 	// sets its text in, like Omarchy's bar in the terminal font (a Nerd

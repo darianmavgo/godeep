@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-367 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+368 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -84,6 +84,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Appearance settings pane and command | 2026-12-19 21:21 |  | 2026-12-21 07:33 | Confirmed natively on M1 Pro (192.168.4.200, 3511f410): appearance builtin reports live theme/accent/wallpaper/corners/border/gaps/shadow/bar/density state from godeep.db |
 | F5 speech-to-text dictation (dictate + Gemini API + aop.Mic) | 2026-12-21 07:43 |  |  | Implemented pure-Go 16kHz mono WAV encoder + Gemini generateContent speech-to-text transcription over cap.Net in apps/sh/dictate.go, dictate [SECONDS]/--file builtin, and MacBook F5 key toggle (press to record from aop.Mic, press again to transcribe + copy to clipboard); 5x host tests, nofakes, go vet, and applem1 build pass; pending native Mac mic + API key test |
 | Files window | 2026-12-16 20:45 |  | 2026-12-16 23:47 | Boot 30: lists, moves a file by dragging it onto a folder, Cmd+Delete; pictures looked at. Fixed after it: a press right after a drag counted as a double click |
+| GoDeep Ocean default wallpaper and Appearance wallpaper asset picker | 2026-12-22 14:16 |  |  | Embedded godeep_wallpaper_ocean.webp (q90 WebP from assets/godeep_wallpaper_ocean.jpeg) as wm.WallpaperOcean and set as default in godeep.gss and godeep-light.gss; fixed Settings readFastSys dropping appear/swatches/walls on poll; added miniature wallpaper swatch cards, inline VFS asset/image browser and importer (wallpapers/ in godeep.db), Files right-click & Quick Look Set as Wallpaper, and appearance wallpaper ls/import/rm/<PATH>; 50x host tests, DESKAPPS_PNG visual check, and bare-metal virt + applem1 builds pass; deploying to M1 Pro |
 | POSIX shell polish (mkdir -p, which/type, grep -E/-i/-n/-v/-c/-l/-q) | 2026-12-20 22:55 |  |  | Added mkdir -p/--parents/-v (apps/sh/fscmds.go), which [-a] and type [-a][-t] builtins (apps/sh/which.go), and POSIX grep flags (-E/-F/-i/-n/-v/-c/-l/-q/-h/-H/-e + VFS file args + exit status 1 on no-match in apps/coreutils/text.go); 5x host tests, nofakes, go vet, and applem1 build pass |
 | Settings panes open without waiting | 2026-12-17 18:01 |  | 2026-12-17 17:57 | A pane's values took 2.07 s before Wi-Fi joined (waiting for the network stack); now 72 ms, the Network pane says 'the network is still starting' (picture looked at). |
 | Settings window | 2026-12-17 04:37 |  | 2026-12-17 05:22 | Panes are empty for seconds: their values took 2.97 s on the Mac (12-17 10:30), not the battery's, which take 1 ms. Every choice opened godeep.db again and fs/fat walked its whole cluster chain for each page. Now one read for all, and fs/fat remembers; neither has run on the Mac yet |

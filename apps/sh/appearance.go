@@ -2,10 +2,14 @@ package sh
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"io"
+	"io/fs"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +19,13 @@ import (
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
 )
+
+// customWallNS is the images-table namespace in godeep.db where user-imported
+// wallpaper files and assets are stored.
+const customWallNS = "wallpapers"
+
+// maxWallpaperFileBytes bounds a single imported wallpaper file read from VFS.
+const maxWallpaperFileBytes = 64 << 20
 
 // Appearance preferences: overrides layered over the active style sheet
 // (.gss) and persisted in godeep.db under desktop.prefs key "appearance".
@@ -354,9 +365,22 @@ func readStyleSwatches(ctx context.Context, st *settings.Store) []styleSwatch {
 
 // wallOption is one wallpaper choice offered by Appearance.
 type wallOption struct {
-	ID    string // "", "none", built-in name, or "ns/name"
-	Label string
-	Sub   string
+	ID     string // "", "none", built-in name, or "ns/name"
+	Label  string
+	Sub    string
+	Custom bool // stored under customWallNS (removable by the user)
+}
+
+// isWallpaperAsset reports whether a filename carries an image extension that
+// godeep.db's images table accepts as a desktop wallpaper.
+func isWallpaperAsset(name string) bool {
+	low := strings.ToLower(name)
+	for _, ext := range []string{".webp", ".png", ".jpg", ".jpeg"} {
+		if strings.HasSuffix(low, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 // readWallOptions lists the built-in wallpapers and every non-rendition image
@@ -364,9 +388,10 @@ type wallOption struct {
 func readWallOptions(ctx context.Context, st *settings.Store) []wallOption {
 	out := []wallOption{
 		{ID: "", Label: "Theme default", Sub: "Uses whatever the active style sheet sets"},
-		{ID: "none", Label: "Solid color", Sub: "Desktop background color or gradient only"},
+		{ID: wm.WallpaperOcean, Label: "GoDeep Ocean", Sub: "Built in, scuba gopher exploring underwater M1 silicon"},
 		{ID: wm.WallpaperIsometric, Label: "Isometric Gopher", Sub: "Built in, transparent over the theme background"},
 		{ID: wm.WallpaperMars, Label: "Mars Sunrise", Sub: "Built in, generated sky and dunes"},
+		{ID: "none", Label: "Solid color", Sub: "Desktop background color or gradient only"},
 	}
 	if st == nil {
 		return out
@@ -375,26 +400,192 @@ func readWallOptions(ctx context.Context, st *settings.Store) []wallOption {
 	if err != nil {
 		return out
 	}
+	var custom, themed []wallOption
 	for _, im := range imgs {
 		if strings.HasSuffix(im.Name, ".screen.webp") {
+			continue
+		}
+		if im.Namespace == customWallNS {
+			sub := "Imported asset"
+			if im.Width > 0 && im.Height > 0 {
+				sub = fmt.Sprintf("Imported asset (%d × %d)", im.Width, im.Height)
+			}
+			custom = append(custom, wallOption{
+				ID:     im.Namespace + "/" + im.Name,
+				Label:  im.Name,
+				Sub:    sub,
+				Custom: true,
+			})
 			continue
 		}
 		sub := "From " + im.Namespace
 		if im.Width > 0 && im.Height > 0 {
 			sub = fmt.Sprintf("From %s (%d × %d)", im.Namespace, im.Width, im.Height)
 		}
-		out = append(out, wallOption{
+		themed = append(themed, wallOption{
 			ID:    im.Namespace + "/" + im.Name,
 			Label: im.Name,
 			Sub:   sub,
 		})
 	}
+	out = append(out, custom...)
+	out = append(out, themed...)
 	return out
+}
+
+// openWallpaperPath resolves filePath across VFS, trying /Volumes/host/<rel>,
+// /Volumes/GODEEPDATA/<rel>, and /Volumes/win/<path> when a relative asset path
+// or Windows host path is given from root Cwd.
+func openWallpaperPath(ctx context.Context, env Env, filePath string) (fs.FS, string, error) {
+	cands := []string{filePath}
+	norm := strings.ReplaceAll(strings.TrimSpace(filePath), "\\", "/")
+	if len(norm) >= 3 && norm[1] == ':' && norm[2] == '/' && ((norm[0] >= 'A' && norm[0] <= 'Z') || (norm[0] >= 'a' && norm[0] <= 'z')) {
+		cands = append(cands, "/Volumes/win/"+strings.TrimPrefix(norm[2:], "/"))
+	} else if norm != "" && !strings.HasPrefix(norm, "/") && !strings.Contains(norm, ":") {
+		cands = append(cands, "/Volumes/host/"+norm, "/Volumes/GODEEPDATA/"+norm)
+	}
+	var firstErr error
+	for _, c := range cands {
+		fsys, rel, err := openPath(ctx, env, c)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		info, err := fs.Stat(fsys, rel)
+		if err == nil && !info.IsDir() {
+			return fsys, rel, nil
+		}
+		if firstErr == nil && err != nil {
+			firstErr = err
+		}
+	}
+	if firstErr != nil {
+		return nil, "", firstErr
+	}
+	return openPath(ctx, env, filePath)
+}
+
+// importWallpaperAsset reads a PNG, JPEG or WebP file from VFS and stores it in
+// godeep.db under customWallNS ("wallpapers/<basename>").
+func importWallpaperAsset(ctx context.Context, env Env, st *settings.Store, filePath string) (wallOption, error) {
+	filePath = strings.TrimSpace(filePath)
+	if filePath == "" {
+		return wallOption{}, errors.New("enter or choose a PNG, JPEG or WebP image path")
+	}
+	if st == nil {
+		var err error
+		st, err = godeepDB(ctx, env)
+		if err != nil {
+			return wallOption{}, err
+		}
+	}
+	fsys, rel, err := openWallpaperPath(ctx, env, filePath)
+	if err != nil {
+		return wallOption{}, err
+	}
+	f, err := fsys.Open(rel)
+	if err != nil {
+		return wallOption{}, err
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxWallpaperFileBytes+1))
+	_ = f.Close()
+	if err != nil {
+		return wallOption{}, err
+	}
+	if len(data) > maxWallpaperFileBytes {
+		return wallOption{}, fmt.Errorf("%s: image exceeds 64 MB limit", filePath)
+	}
+	if settings.PictureMIME(data) == "" {
+		return wallOption{}, fmt.Errorf("%s: unsupported image format (use PNG, JPEG or WebP)", filePath)
+	}
+	pic, err := wm.DecodePicture(data)
+	if err != nil {
+		return wallOption{}, fmt.Errorf("%s: %w", filePath, err)
+	}
+	cleanPath := strings.ReplaceAll(filePath, "\\", "/")
+	name := path.Base(strings.ReplaceAll(rel, "\\", "/"))
+	if name == "" || name == "." || name == "/" {
+		name = path.Base(cleanPath)
+	}
+	if name == "" || name == "." || name == "/" || strings.HasSuffix(strings.ToLower(name), ".screen.webp") {
+		name = "wallpaper.webp"
+	}
+	w, h := pic.Bounds().Dx(), pic.Bounds().Dy()
+	meta, _ := json.Marshal(map[string]string{"source": filePath})
+	if err := st.Images(customWallNS).Put(ctx, settings.Image{
+		Name:   name,
+		Width:  w,
+		Height: h,
+		Data:   data,
+		Meta:   meta,
+	}); err != nil {
+		return wallOption{}, err
+	}
+	return wallOption{
+		ID:     customWallNS + "/" + name,
+		Label:  name,
+		Sub:    fmt.Sprintf("Imported asset (%d × %d)", w, h),
+		Custom: true,
+	}, nil
+}
+
+// importAndSetWallpaper imports filePath into godeep.db and makes it the active
+// desktop wallpaper override.
+func importAndSetWallpaper(ctx context.Context, env Env, filePath string) (wallOption, error) {
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		return wallOption{}, err
+	}
+	opt, err := importWallpaperAsset(ctx, env, st, filePath)
+	if err != nil {
+		return wallOption{}, err
+	}
+	if _, err := changePref(ctx, env, "appearance", defAppearance, func(a *appearancePref) error {
+		a.Wallpaper = opt.ID
+		return a.check()
+	}); err != nil {
+		return wallOption{}, err
+	}
+	return opt, nil
+}
+
+// removeCustomWallpaper deletes an imported custom wallpaper ("wallpapers/NAME"
+// or bare "NAME") from godeep.db and resets the wallpaper override if active.
+func removeCustomWallpaper(ctx context.Context, env Env, target string) (string, error) {
+	target = strings.TrimSpace(target)
+	ns, name, hasNS := strings.Cut(target, "/")
+	if !hasNS {
+		ns, name = customWallNS, target
+	}
+	if ns != customWallNS || name == "" {
+		return "", fmt.Errorf("can only remove imported wallpapers under %s/ (got %q)", customWallNS, target)
+	}
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		return "", err
+	}
+	id := customWallNS + "/" + name
+	if err := st.Images(customWallNS).Delete(ctx, name); err != nil {
+		return "", err
+	}
+	_ = st.Images(customWallNS).Delete(ctx, wm.RenditionName(name))
+	ap := deskPref(ctx, st, "appearance", defAppearance)
+	if ap.Wallpaper == id {
+		_, _ = changePref(ctx, env, "appearance", defAppearance, func(a *appearancePref) error {
+			if a.Wallpaper == id {
+				a.Wallpaper = ""
+			}
+			return nil
+		})
+	}
+	return id, nil
 }
 
 func init() {
 	builtins["appearance"] = builtin{
-		"appearance [dark | light | theme [NAME] | accent COLOR | wallpaper NAME | fit MODE | corners STYLE | border STYLE | gaps STYLE | shadow on|off | bar show|hide | density STYLE | reset]: customize the desktop's look live",
+		"appearance [dark | light | theme [NAME] | accent COLOR | wallpaper [NAME|PATH|ls|import PATH|rm NAME] | fit MODE | corners STYLE | border STYLE | gaps STYLE | shadow on|off | bar show|hide | density STYLE | reset]: customize the desktop's look live",
 		appearanceCmd,
 	}
 }
@@ -466,6 +657,48 @@ func appearanceCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) er
 		}
 		fmt.Fprintln(env.out(), "appearance reset to theme defaults")
 		return nil
+	case "wallpaper":
+		if len(args) == 1 || (len(args) == 2 && strings.EqualFold(args[1], "ls")) {
+			ap := deskPref(ctx, st, "appearance", defAppearance)
+			for _, w := range readWallOptions(ctx, st) {
+				mark := " "
+				if ap.Wallpaper == w.ID {
+					mark = "*"
+				}
+				id := w.ID
+				if id == "" {
+					id = "theme"
+				}
+				fmt.Fprintf(env.out(), "%s %-32s %s (%s)\n", mark, id, w.Label, w.Sub)
+			}
+			return nil
+		}
+		if len(args) == 3 && strings.EqualFold(args[1], "import") {
+			opt, err := importAndSetWallpaper(ctx, env, args[2])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(env.out(), "appearance updated (wallpaper = %s)\n", opt.ID)
+			return nil
+		}
+		if len(args) == 3 && (strings.EqualFold(args[1], "rm") || strings.EqualFold(args[1], "remove")) {
+			id, err := removeCustomWallpaper(ctx, env, args[2])
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(env.out(), "removed wallpaper %s\n", id)
+			return nil
+		}
+		if len(args) == 2 && !isBuiltinWallpaperArg(args[1]) && !hasStoredWallpaper(ctx, st, args[1]) {
+			if _, _, ferr := openWallpaperPath(ctx, env, args[1]); ferr == nil {
+				opt, ierr := importAndSetWallpaper(ctx, env, args[1])
+				if ierr != nil {
+					return ierr
+				}
+				fmt.Fprintf(env.out(), "appearance updated (wallpaper = %s)\n", opt.ID)
+				return nil
+			}
+		}
 	}
 	ap, err := changePref(ctx, env, "appearance", defAppearance, func(a *appearancePref) error {
 		return a.set(args)
@@ -533,9 +766,11 @@ func (a *appearancePref) set(args []string) error {
 			a.Wallpaper = ""
 		case "none", "solid", "off":
 			a.Wallpaper = "none"
-		case "isometric", "gopher":
+		case "ocean", "godeep_wallpaper_ocean", "godeep_wallpaper_ocean.webp", "godeep_wallpaper_ocean.jpeg":
+			a.Wallpaper = wm.WallpaperOcean
+		case "isometric", "gopher", "godeep_isometric", "godeep_isometric.webp", "godeep_isometric.jpeg":
 			a.Wallpaper = wm.WallpaperIsometric
-		case "mars":
+		case "mars", "mars-sunrise":
 			a.Wallpaper = wm.WallpaperMars
 		default:
 			a.Wallpaper = val
@@ -565,4 +800,27 @@ func (a *appearancePref) set(args []string) error {
 		return fmt.Errorf("unknown appearance setting %q", args[0])
 	}
 	return a.check()
+}
+
+func isBuiltinWallpaperArg(val string) bool {
+	switch strings.ToLower(strings.TrimSpace(val)) {
+	case "", "default", "theme", "auto", "none", "solid", "off",
+		"ocean", "godeep_wallpaper_ocean", "godeep_wallpaper_ocean.webp", "godeep_wallpaper_ocean.jpeg",
+		"isometric", "gopher", "godeep_isometric", "godeep_isometric.webp", "godeep_isometric.jpeg",
+		"mars", "mars-sunrise":
+		return true
+	}
+	return false
+}
+
+func hasStoredWallpaper(ctx context.Context, st *settings.Store, val string) bool {
+	if st == nil {
+		return false
+	}
+	for _, w := range readWallOptions(ctx, st) {
+		if w.ID != "" && w.ID == val {
+			return true
+		}
+	}
+	return false
 }

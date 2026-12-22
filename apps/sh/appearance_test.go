@@ -1,9 +1,11 @@
 package sh
 
 import (
+	"bytes"
 	"context"
 	"image"
 	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 
@@ -21,6 +23,7 @@ func TestAppearancePrefValidation(t *testing.T) {
 		"accent default":     "",
 		"accent neon-ultrav": "unknown accent",
 		"wallpaper none":     "",
+		"wallpaper ocean":    "",
 		"wallpaper mars":     "",
 		"wallpaper gopher":   "",
 		"wallpaper default":  "",
@@ -68,6 +71,9 @@ func TestAppearancePrefValidation(t *testing.T) {
 		t.Errorf("parseHexRGB(#AbC) = %q %v", canon, ok)
 	}
 	var a appearancePref
+	if err := a.set([]string{"wallpaper", "ocean"}); err != nil || a.Wallpaper != wm.WallpaperOcean {
+		t.Errorf("wallpaper ocean -> %q %v", a.Wallpaper, err)
+	}
 	if err := a.set([]string{"wallpaper", "mars"}); err != nil || a.Wallpaper != wm.WallpaperMars {
 		t.Errorf("wallpaper mars -> %q %v", a.Wallpaper, err)
 	}
@@ -178,6 +184,56 @@ func TestAppearanceCmd(t *testing.T) {
 	if err := appearanceCmd(ctx, env, nil, []string{"theme", "nonexistent"}); err == nil {
 		t.Error("nonexistent theme succeeded")
 	}
+
+	// Verify wallpaper list, direct VFS asset import, and removal.
+	if ls := run("wallpaper"); !strings.Contains(ls, wm.WallpaperOcean) || !strings.Contains(ls, "GoDeep Ocean") {
+		t.Errorf("wallpaper list missing GoDeep Ocean:\n%s", ls)
+	}
+	var pngBuf bytes.Buffer
+	sample := image.NewNRGBA(image.Rect(0, 0, 16, 10))
+	for y := range 10 {
+		for x := range 16 {
+			sample.SetNRGBA(x, y, color.NRGBA{R: uint8(x * 12), G: 0x90, B: 0xc8, A: 0xff})
+		}
+	}
+	if err := png.Encode(&pngBuf, sample); err != nil {
+		t.Fatal(err)
+	}
+	wfs, rel, err := writable(ctx, env, "/Volumes/GODEEPDATA/ocean_asset.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wfs.WriteFile(rel, pngBuf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if got := run("wallpaper", "/Volumes/GODEEPDATA/ocean_asset.png"); !strings.Contains(got, "wallpapers/ocean_asset.png") {
+		t.Errorf("import wallpaper output:\n%s", got)
+	}
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded := loadOverrideWallpaper(ctx, st, "godeep", "wallpapers/ocean_asset.png"); decoded == nil || decoded.Bounds().Dx() != 16 || decoded.Bounds().Dy() != 10 {
+		t.Fatalf("loadOverrideWallpaper decoded = %v", decoded)
+	}
+	// Verify readFastSys preserves appearance and custom wallpapers across Settings refreshes.
+	fast := readFastSys(ctx, env)
+	if fast.appear.Wallpaper != "wallpapers/ocean_asset.png" {
+		t.Errorf("readFastSys appear.Wallpaper = %q, want wallpapers/ocean_asset.png", fast.appear.Wallpaper)
+	}
+	foundCustom := false
+	for _, w := range fast.walls {
+		if w.ID == "wallpapers/ocean_asset.png" && w.Custom {
+			foundCustom = true
+		}
+	}
+	if !foundCustom {
+		t.Errorf("readFastSys walls missing custom imported asset: %+v", fast.walls)
+	}
+	run("wallpaper", "rm", "ocean_asset.png")
+	if s := run(); !strings.Contains(s, "wallpaper theme") {
+		t.Errorf("after removing active custom wallpaper, expected fallback to theme:\n%s", s)
+	}
 }
 
 func TestSettingsAppearancePane(t *testing.T) {
@@ -218,7 +274,17 @@ func TestSettingsAppearancePane(t *testing.T) {
 		t.Fatalf("expected at least 4 built-in swatches, got %d", len(swatches))
 	}
 
-	// Render dark Appearance pane with an accent override.
+	// Render dark Appearance pane with default Ocean wallpaper + inline asset browser open.
+	var assetPNG bytes.Buffer
+	mini := image.NewNRGBA(image.Rect(0, 0, 8, 6))
+	mini.SetNRGBA(0, 0, color.NRGBA{0x12, 0x68, 0x82, 0xff})
+	if err := png.Encode(&assetPNG, mini); err != nil {
+		t.Fatal(err)
+	}
+	if wfs, rel, werr := writable(ctx, env, "/ram/reef.png"); werr == nil {
+		_ = wfs.WriteFile(rel, assetPNG.Bytes())
+	}
+
 	s := sysState{
 		mode:     "macos",
 		style:    "godeep",
@@ -228,6 +294,10 @@ func TestSettingsAppearancePane(t *testing.T) {
 	}
 	d, a := settingsDriver(t, env, "appearance", s)
 	a.applyLocalPalette()
+	a.wall.open = true
+	a.wall.dir = "/ram"
+	a.wall.places = []wallPlace{{label: "ram", path: "/ram"}, {label: "Volumes", path: "/"}}
+	a.wall.entries, _ = readWallDirEntries(ctx, env, "/ram")
 	d.frame()
 	d.shot("settings-appearance-dark")
 
@@ -246,11 +316,14 @@ func TestSettingsAppearancePane(t *testing.T) {
 	d.frame()
 	d.shot("settings-appearance-light")
 
-	// Scroll to inspect accent swatches, wallpaper options, window controls and reset.
+	// Scroll to inspect accent swatches, wallpaper browser & cards, window controls and reset.
 	a.list.ScrollTo(6)
 	d.frame()
 	d.shot("settings-appearance-controls")
-	a.list.ScrollTo(14)
+	a.list.ScrollTo(11)
+	d.frame()
+	d.shot("settings-appearance-wallpapers")
+	a.list.ScrollTo(17)
 	d.frame()
 	d.shot("settings-appearance-windows")
 

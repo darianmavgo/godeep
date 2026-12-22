@@ -45,8 +45,8 @@ All were exact when lossless. Lossy PSNR against the source was within 0.6 dB ac
 
 | Sheet | What it is |
 |---|---|
-| `godeep` | **The default.** Text in the gopher's blue-green (`#00bcd7`, sampled from the gopher's face in `assets/logo/godeep-1024.png`) on charcoal grey (`#2b2d31`). The desktop picture is `godeep_isometric.jpeg`. Tiling, with a top bar. |
-| `godeep-light` | Light-mode companion to `godeep`: porcelain surfaces (`#f4f5f7`), charcoal ink (`#1c1e24`), deeper gopher cyan accent (`#008ca3`), over `godeep_isometric.webp`. |
+| `godeep` | **The default.** Text in the gopher's blue-green (`#00bcd7`, sampled from the gopher's face in `assets/logo/godeep-1024.png`) on charcoal grey (`#2b2d31`). The desktop picture is `godeep_wallpaper_ocean.webp`. Tiling, with a top bar. |
+| `godeep-light` | Light-mode companion to `godeep`: porcelain surfaces (`#f4f5f7`), charcoal ink (`#1c1e24`), deeper gopher cyan accent (`#008ca3`), over `godeep_wallpaper_ocean.webp`. |
 | `omarchy-tokyo-night` | Captured from Omarchy 4.0.0.alpha on this Mac on 2026-12-02: theme `tokyo-night`, Hyprland 0.56.2, foot. |
 | `godeep-night` | The old `wm.Night`, written as a sheet: floating windows with title bars and a close button, no bar. |
 
@@ -80,7 +80,7 @@ It differs from CSS in four ways:
 
 | Selector | Properties |
 |---|---|
-| `desktop` | `background` (one color, or two for a top-to-bottom gradient), `background-image` (`godeep_isometric.jpeg` and `mars-sunrise` are drawn; any other name is kept and the desktop stays the solid color unless that picture is in godeep.db), `hint` (text at the bottom), `hint-color` |
+| `desktop` | `background` (one color, or two for a top-to-bottom gradient), `background-image` (`godeep_wallpaper_ocean.webp`, `godeep_isometric.webp` and `mars-sunrise` are drawn; any other name is kept and the desktop stays the solid color unless that picture is in godeep.db), `hint` (text at the bottom), `hint-color` |
 | `window` | `layout` (`tile` or `float`), `gaps-in`, `gaps-out`, `cascade-step`, `border-width`, `border-color`, `corner-radius` (0 is square; anti-aliased, the border and the contents follow it, none in full screen), `background` (behind content), `title-height` (0: none), `title-background`, `title-color`, `font-size` (title and bar text), `shadow` (`none` or `4px #08090e`) |
 | `window:focus` | `border-color` (one or two colors: a gradient), `title-background`, `title-color` |
 | `close-button` | `display` (`show` or `none`), `background`, `color` (the ×) |
@@ -89,7 +89,7 @@ It differs from CSS in four ways:
 | `terminal` | `font-family`\*, `font-size`, `padding`, `color`, `background`, `cursor-color`, `selection-color`, `selection-background`, `color-0` … `color-15` |
 
 \* **Recorded, not drawn yet.** These parse and are kept, so a capture loses nothing, but godeep doesn't draw them yet:
-- `background-image`: `godeep_isometric.jpeg` (the default) and `mars-sunrise` (a butterscotch sky, a blue halo around a low sun, a dark dune line) are drawn, and so is a picture of a style stored in godeep.db. Any other name stays the solid `background`.
+- `background-image`: `godeep_wallpaper_ocean.webp` (the default), `godeep_isometric.webp`, and `mars-sunrise` (a butterscotch sky, a blue halo around a low sun, a dark dune line) are drawn, and so is any picture stored in godeep.db. Any other name stays the solid `background`.
 - `position`: the bar is always at the top.
 - `font-family`: drawn when the style is stored in godeep.db with its font files (`fonts` table; `font.MonoFrom`, with the built-in face behind it for missing glyphs). Any other sheet's is only recorded, and it gets the built-in face: JetBrains Mono (`kernel/font/jetbrains/`, SIL OFL), with Go Mono behind it. Symbols in the emoji ranges that the font has (✓ in JetBrains Mono) draw as text; only those with a sprite, or that no font has, draw as color sprites.
 

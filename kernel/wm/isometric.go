@@ -6,10 +6,9 @@ import (
 	"sync"
 )
 
-// WallpaperIsometric is the default desktop picture: the transparent
-// isometric cross-section of the gopher, embedded as alpha-preserving WebP
-// so every target draws it zoomed out over the desktop background without
-// a copy in godeep.db.
+// WallpaperIsometric is the built-in transparent isometric cross-section of
+// the gopher, embedded as alpha-preserving WebP so every target draws it
+// zoomed out over the desktop background without a copy in godeep.db.
 const WallpaperIsometric = "godeep_isometric.webp"
 
 // isometricZoom scales the isometric wallpaper to half of contain-fit size

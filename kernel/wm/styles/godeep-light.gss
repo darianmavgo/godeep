@@ -1,6 +1,6 @@
 /* godeep's light look: crisp porcelain surfaces with deep charcoal ink and
-   the gopher's blue-green accent, over the transparent isometric picture
-   (godeep_isometric.webp). Format: docs/os/StyleSheets.md. */
+   the gopher's blue-green accent, over the underwater Apple Silicon ocean
+   wallpaper (godeep_wallpaper_ocean.webp). Format: docs/os/StyleSheets.md. */
 
 @name "godeep-light";
 @source "by hand, 2026-12-19";
@@ -22,7 +22,7 @@
 
 desktop {
 	background: var(--paper);
-	background-image: "godeep_isometric.webp";
+	background-image: "godeep_wallpaper_ocean.webp";
 	hint-color: var(--slate);
 }
 

@@ -6,9 +6,33 @@ import (
 	"testing"
 )
 
+func TestOceanWallpaper(t *testing.T) {
+	if !KnownWallpaper(WallpaperOcean) || !KnownWallpaper("godeep_wallpaper_ocean.jpeg") {
+		t.Fatal("the default ocean picture (and jpeg alias) is not a built-in wallpaper")
+	}
+	img := oceanPicture()
+	if img == nil || img.Bounds().Dx() < 2 || img.Bounds().Dy() < 2 {
+		t.Fatal("godeep_wallpaper_ocean.webp did not decode")
+	}
+	bg := color.RGBA{0x2b, 0x2d, 0x31, 0xff}
+	const w, h = 640, 400
+	buf := CompositeBGRX(img, w, h, bg, bg)
+	if len(buf) != w*h*4 {
+		t.Fatalf("buf %d bytes", len(buf))
+	}
+	// Full-bleed ocean wallpaper should paint non-background pixels across corners and center.
+	wantBG := []byte{bg.B, bg.G, bg.R, 0xff}
+	for _, pt := range [][2]int{{0, 0}, {w - 1, 0}, {w / 2, h / 2}, {w - 1, h - 1}} {
+		got := buf[pt[1]*w*4+pt[0]*4 : pt[1]*w*4+pt[0]*4+4]
+		if bytes.Equal(got, wantBG) {
+			t.Errorf("ocean pixel (%d,%d) = %v, equals flat background", pt[0], pt[1], got)
+		}
+	}
+}
+
 func TestIsometricWallpaper(t *testing.T) {
 	if !KnownWallpaper(WallpaperIsometric) || !KnownWallpaper("godeep_isometric.jpeg") {
-		t.Fatal("the default picture (and legacy jpeg alias) is not a built-in wallpaper")
+		t.Fatal("the isometric picture (and legacy jpeg alias) is not a built-in wallpaper")
 	}
 	img := isometricPicture()
 	if img == nil || img.Bounds().Dx() < 2 || img.Bounds().Dy() < 2 {

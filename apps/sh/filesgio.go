@@ -135,6 +135,7 @@ type filesApp struct {
 	newB     widget.Clickable
 	trashB   widget.Clickable
 	restoreB widget.Clickable
+	wallB    widget.Clickable
 	headB    [3]widget.Clickable
 
 	renaming string
@@ -1221,9 +1222,25 @@ func (a *filesApp) peekPane(gtx layout.Context) layout.Dimensions {
 	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.peekTag)
 	paint.Fill(gtx.Ops, panel.Look(a.th).Card)
+	canWall := a.peekSize.X > 0 && a.at != inTrash && a.at != "/" && isWallpaperAsset(a.peek)
+	if canWall {
+		for a.wallB.Clicked(gtx) {
+			a.setWallpaper(a.full(a.peek))
+		}
+	}
 	return layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(panel.Line(a.th, 14, a.peek+"   (Space closes)", panel.Muted(a.th))),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, panel.Line(a.th, 14, a.peek+"   (Space closes)", panel.Muted(a.th))),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if !canWall {
+							return layout.Dimensions{}
+						}
+						return panel.Primary(a.th, &a.wallB, "Set as Wallpaper")(gtx)
+					}),
+				)
+			}),
 			layout.Rigid(layout.Spacer{Height: 10}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if a.peekSize.X > 0 {
@@ -1275,6 +1292,9 @@ func (a *filesApp) rightClick(i int) {
 		a.sel, a.cur = map[string]bool{name: true}, i
 	}
 	items := filesMenu(a.at, i >= 0, len(a.chosen()))
+	if i >= 0 && len(a.chosen()) == 1 && !a.rows[i].dir && a.at != inTrash && a.at != "/" && isWallpaperAsset(a.rows[i].name) && len(items) > 0 {
+		items = slices.Insert(items, 1, menuOf("Set as Wallpaper", "wallpaper"))
+	}
 	if len(items) == 0 {
 		return
 	}
@@ -1321,6 +1341,10 @@ func (a *filesApp) menuDo(gtx layout.Context, do string) {
 	switch do {
 	case "open":
 		a.open()
+	case "wallpaper":
+		if ps := a.chosenPaths(); len(ps) == 1 {
+			a.setWallpaper(ps[0])
+		}
 	case "rename":
 		a.startRename(gtx)
 	case "copy":
@@ -1344,4 +1368,20 @@ func (a *filesApp) menuDo(gtx layout.Context, do string) {
 	case "paste":
 		a.paste()
 	}
+}
+
+func (a *filesApp) setWallpaper(p string) {
+	if p == "" || a.at == inTrash || a.at == "/" {
+		return
+	}
+	a.work("Setting wallpaper…", func(ctx context.Context) error {
+		opt, err := importAndSetWallpaper(ctx, a.env, p)
+		if err != nil {
+			return err
+		}
+		a.done <- func() {
+			a.note, a.bad = "Wallpaper set to "+opt.Label, false
+		}
+		return nil
+	}, nil)
 }

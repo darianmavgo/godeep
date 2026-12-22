@@ -11,9 +11,9 @@ import (
 const WallpaperMars = "mars-sunrise"
 
 // KnownWallpaper reports whether name is a picture the compositor draws
-// itself (the default isometric picture, or the generated Mars sunrise).
+// itself (the default ocean picture, the isometric gopher, or Mars sunrise).
 func KnownWallpaper(name string) bool {
-	return isIsometricWallpaper(name) || name == WallpaperMars
+	return isOceanWallpaper(name) || isIsometricWallpaper(name) || name == WallpaperMars
 }
 
 // RenderWallpaper paints a built-in picture at w×h. An unknown name, or a
@@ -215,6 +215,17 @@ func (m *Manager) wallpaperPix() (pix []byte, stride int, ok bool) {
 			return nil, 0, false
 		}
 		m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, m.th.WallpaperImage, m.size
+		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
+		return buf, m.wallStride, true
+	}
+	if isOceanWallpaper(name) {
+		pic := oceanPicture()
+		buf := renderFit(pic, "cover")
+		if buf == nil {
+			m.wallPix = nil
+			return nil, 0, false
+		}
+		m.wallName, m.wallFit, m.wallImg, m.wallSize = name, fit, nil, m.size
 		m.wallBG1, m.wallBG2, m.wallPix, m.wallStride = m.th.Background, m.th.Background2, buf, m.size.X*4
 		return buf, m.wallStride, true
 	}
