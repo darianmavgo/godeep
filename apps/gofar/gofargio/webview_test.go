@@ -936,11 +936,11 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	ytImg := shot(t, w.win, "hover-yt", size)
 
 	// Verify the bottom-left area of the web viewport actually changed when hovering.
-	// Note: sidebar is 255dp on left, statusBar is 22dp on bottom.
+	// Note: outline sidebar is hidden by default, statusBar is 22dp on bottom.
 	diffCount := func(a, b *image.RGBA) int {
 		diffs := 0
 		for y := size.Y - 64; y < size.Y-24; y++ {
-			for x := 260; x < 620; x++ {
+			for x := 8; x < 360; x++ {
 				if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
 					diffs++
 				}

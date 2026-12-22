@@ -67,7 +67,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		f.BlockTrackers = true
 	}
 	w := &Window{
-		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: true,
+		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f, showSide: false,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
 	}

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-324 capabilities of 128 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+325 capabilities of 128 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -44,6 +44,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | GitHub sign-in, Origin/Referer form POSTs, Tab cycling, and godeep.db cookie persistence | 2026-12-21 17:19 |  |  | Added Origin, Referer, InitiatorOrigin, Sec-Fetch-Mode/Dest/Site to FormSubmission & LoadFormPost/SubmitWebForm, wrapped external req.Client with wrapRoundTrip, stripped POST-only Origin/Content-Type on 302/303 redirects while preserving Set-Cookie, skipped hidden/display:none subtrees in Tab focus cycling, and wired CookieJar.AttachStore to godeep.db; verified live against https://github.com/login (200 OK, no 422 CSRF) and 3x across all 5 packages |
 | HTTP cache in godeep.db's hash table (Chromium's logic, LRU at 4 GiB) | 2026-12-10 14:08 |  |  | Fixed: entries written in the same second were evicted in hash order (by the random URL port in TestCachedFetchEvicts, which made it flaky). used is now a millisecond clock that every write moves past the newest entry, so the write order is the LRU order; TestHashBurstEvictsInWriteOrder covers it. Tested on the host; not run on Parallels or the Mac. |
+| Hide outline sidebar by default | 2026-12-21 20:56 |  |  | Set showSide: false by default in apps/gofar/gofargio/tabs.go so GoFar opens full-width without the left OUTLINE pane; updated TestWebViewHoverURLPill coordinates; verified by go test -count=3 and nofakes |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
 | WebRTC hardware MediaBridge and inline <video> playback | 2026-12-21 07:42 |  |  | Wired BindWebRTC (isp.Camera, aop.Mic, macaudio.Card -> webrtc.MediaBridgeConfig) into GoFar/content.Options auto-binding on JS RTCPeerConnection, added <video> dark poster + centered play badge in pkg/web/paint, and routed <video>/YouTube card clicks via OnVideo into GoDeep hardware AVD player; 3x paint/webrtc/gofar tests, nofakes, go vet, and applem1 build pass |
 | YouTube Home, Search, and Channel hydration | 2026-12-21 13:52 |  |  | Added pkg/youtube/browse.go (ytInitialData extractor + InnerTube FEwhat_to_watch/FEtrending/search fallback + dark-mode responsive video grid RenderBrowseHTML with thumbnails, duration pills, topic chips, working search form, and /watch?v= hardware player links) and wired into apps/gofar/gofargio/youtube_browse.go; live test verified 16 search videos + 12 home videos, nofakes, go vet, and applem1 build pass |
