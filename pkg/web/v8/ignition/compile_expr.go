@@ -909,7 +909,7 @@ func (c *compiler) class(e *ast.ClassExpr, name string) {
 		super = c.star()
 	}
 	c.enter(e.PrivScope, nil)
-	brand := name
+	brand := e.Name
 	if brand == "" {
 		brand = "anonymous"
 	}

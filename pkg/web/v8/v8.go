@@ -59,6 +59,9 @@ type Isolate struct {
 	jobPromise *value.JSPromise   // settled by the current job, unless its function has one
 
 	cfg       TierConfig
+	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,
+	// shipped on: a private member cannot be added to a non-extensible object.
+	privateOnNonExtensible bool
 	top       *ignition.CallInfo
 	freeInfo  *ignition.CallInfo
 	depth     int
@@ -93,7 +96,7 @@ func NewIsolate(cfg TierConfig) *Isolate {
 		shapes: value.NewShapeTree(), cells: map[string]*value.Cell{}, cfg: cfg,
 		errProtos: map[string]*value.Object{}, taProtos: map[string]*value.Object{},
 		protos: map[string]*value.Object{}, intr: map[string]V{}, symFor: map[string]*value.Symbol{},
-		regs: make([]V, regBlock),
+		regs: make([]V, regBlock), privateOnNonExtensible: true,
 	}
 	iso.installBuiltins()
 	return iso
@@ -112,6 +115,11 @@ func (iso *Isolate) SymbolProto() *value.Object           { return iso.symProto 
 func (iso *Isolate) FuncProto() *value.Object             { return iso.funcProto }
 func (iso *Isolate) EvalFn() *value.Function              { return iso.evalFn }
 func (iso *Isolate) OrdinaryHasInstance() *value.Function { return iso.hasInstance }
+func (iso *Isolate) PrivateOnNonExtensible() bool         { return iso.privateOnNonExtensible }
+
+// SetPrivateOnNonExtensible turns V8's --js-nonextensible-applies-to-private
+// on or off. Tests that pass --no-js-nonextensible-applies-to-private need it off.
+func (iso *Isolate) SetPrivateOnNonExtensible(on bool) { iso.privateOnNonExtensible = on }
 
 // RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
 // callable from Ignition, Sparkplug, Maglev, and Turboshaft.

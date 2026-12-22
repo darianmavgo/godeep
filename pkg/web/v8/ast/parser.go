@@ -90,6 +90,7 @@ type fnState struct {
 	superProp, superCall           bool
 	noArgs                         bool
 	static                         bool // in a class static block: await is reserved
+	useStrict                      bool // the body has a "use strict" directive
 	labels                         []label
 	loops, switches                int
 	nest                           int  // blocks around the statement
@@ -126,6 +127,14 @@ func (p *parser) next() Token {
 func (p *parser) peek() Token {
 	pos := p.lex.pos
 	defer func() { p.lex.pos = pos }()
+	return p.lex.Next()
+}
+
+// peek2 returns the token after peek without consuming anything.
+func (p *parser) peek2() Token {
+	pos := p.lex.pos
+	defer func() { p.lex.pos = pos }()
+	p.lex.Next()
 	return p.lex.Next()
 }
 
@@ -233,32 +242,11 @@ func (p *parser) checkOctal(t Token) {
 
 // body parses statements up to end, handling the directive prologue.
 func (p *parser) body(end TokenKind) []Stmt {
-	var out []Stmt
-	directives := true
-	octal := Token{}
+	return p.bodyFrom(end, p.directivePrologue(end))
+}
+
+func (p *parser) bodyFrom(end TokenKind, out []Stmt) []Stmt {
 	for !p.is(end) {
-		if directives {
-			directives = false
-			if p.is(TokString) {
-				t := p.cur
-				if n := p.peek(); n.Kind == TokSemicolon || n.Kind == TokRBrace || n.Kind == TokEOF ||
-					(n.NewlineBefore && !continuesExpr(n.Kind)) {
-					directives = true
-					if t.Octal && octal.Kind == 0 {
-						octal = t
-					}
-					if raw := p.src[t.Pos+1 : t.End-1]; raw == "use strict" {
-						p.fn.strict = true
-						if octal.Kind != 0 {
-							p.checkOctal(octal)
-						}
-						if n := p.peek(); n.Octal {
-							p.checkOctal(n)
-						}
-					}
-				}
-			}
-		}
 		s := Stmt(nil)
 		if p.module != nil && p.fn.up == nil {
 			s = p.moduleItem()
@@ -266,6 +254,37 @@ func (p *parser) body(end TokenKind) []Stmt {
 			s = p.stmt(true)
 		}
 		if s != nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// directivePrologue consumes leading string-literal directives and notes "use strict".
+func (p *parser) directivePrologue(end TokenKind) []Stmt {
+	var out []Stmt
+	octal := Token{}
+	for !p.is(end) && p.is(TokString) {
+		t := p.cur
+		n := p.peek()
+		if !(n.Kind == TokSemicolon || n.Kind == TokRBrace || n.Kind == TokEOF ||
+			(n.NewlineBefore && !continuesExpr(n.Kind))) {
+			break
+		}
+		if t.Octal && octal.Kind == 0 {
+			octal = t
+		}
+		if raw := p.src[t.Pos+1 : t.End-1]; raw == "use strict" {
+			p.fn.strict = true
+			p.fn.useStrict = true
+			if octal.Kind != 0 {
+				p.checkOctal(octal)
+			}
+			if n := p.peek(); n.Octal {
+				p.checkOctal(n)
+			}
+		}
+		if s := p.stmt(true); s != nil {
 			out = append(out, s)
 		}
 	}
@@ -692,7 +711,31 @@ func (p *parser) bindingTarget() Expr {
 		p.expect(TokRBrace)
 		return op
 	}
-	return p.bindingIdent()
+	id := p.bindingIdent()
+	if p.is(TokDot) || p.is(TokLBracket) || p.is(TokOptChain) || p.is(TokLParen) || p.is(TokTemplate) || p.is(TokTemplateHead) {
+		e := p.tail(id, id.Pos, true)
+		p.rejectDeclTarget(e)
+		return e
+	}
+	return id
+}
+
+// rejectDeclTarget reports member, call and optional-chain targets in a
+// declaration or formal parameter list.
+func (p *parser) rejectDeclTarget(e Expr) {
+	switch e := e.(type) {
+	case *MemberExpr:
+		if e.Optional {
+			p.fail(e.Pos, "Invalid destructuring assignment target")
+		}
+		p.fail(e.Pos, "Illegal property in declaration context")
+	case *OptChain:
+		p.fail(p.cur.Pos, "Invalid destructuring assignment target")
+	case *CallExpr:
+		p.fail(e.Pos, "Invalid destructuring assignment target")
+	case *TaggedTemplate:
+		p.fail(e.Pos, "Invalid destructuring assignment target")
+	}
 }
 
 func (p *parser) bindingElement() Expr {
@@ -755,9 +798,23 @@ func (p *parser) forStmt() Stmt {
 		p.noIn = true
 		pos := p.cur.Pos
 		d := p.declarator(kind, true)
+		decls := []*VarDecl{d}
+		for p.is(TokComma) {
+			p.next()
+			decls = append(decls, p.declarator(kind, false))
+		}
 		p.noIn = false
 		if inOf() && (!await || !p.is(TokIn)) {
 			isOf := !p.is(TokIn)
+			seen := map[string]bool{}
+			for _, x := range decls {
+				boundNames(x.Target, func(id *Ident) {
+					if seen[id.Name] {
+						p.fail(id.Pos, "Identifier '%s' has already been declared", id.Name)
+					}
+					seen[id.Name] = true
+				})
+			}
 			if d.Init != nil {
 				_, simple := d.Target.(*Ident)
 				if isOf || kind != TokVar || p.fn.strict || !simple {
@@ -768,11 +825,9 @@ func (p *parser) forStmt() Stmt {
 			return p.forInOf(f)
 		}
 		p.needInit(d, kind, pos)
-		l := &VarDeclList{Kind: kind, Decls: []*VarDecl{d}}
-		for p.eat(TokComma) {
-			p.noIn = true
-			l.Decls = append(l.Decls, p.declarator(kind, false))
-			p.noIn = false
+		l := &VarDeclList{Kind: kind, Decls: decls}
+		for i := 1; i < len(decls); i++ {
+			p.needInit(decls[i], kind, pos)
 		}
 		init = l
 	} else if !p.is(TokSemicolon) {
@@ -780,6 +835,9 @@ func (p *parser) forStmt() Stmt {
 		cover := p.cover
 		p.cover = -1
 		e := p.unaryOrPattern()
+		if p.is(TokComma) {
+			e = p.exprFrom(e)
+		}
 		if inOf() && (!await || !p.is(TokIn)) {
 			isOf := !p.is(TokIn)
 			if isOf && !await && start.Lit == "async" && start.Kind == TokIdent && !start.Escaped {
@@ -791,7 +849,11 @@ func (p *parser) forStmt() Stmt {
 				p.fail(start.Pos, "The left-hand side of a for-of loop may not start with 'let'.")
 			}
 			p.noIn = false
-			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Target: p.target(e, start.Pos, "Invalid left-hand side in for-loop")}
+			tgt := p.target(e, start.Pos, "Invalid left-hand side in for-loop")
+			if _, ok := tgt.(*AssignPattern); ok {
+				p.fail(start.Pos, "Invalid left-hand side in for-loop")
+			}
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Target: tgt}
 			p.cover = cover
 			return p.forInOf(f)
 		}
@@ -953,7 +1015,11 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	st.params = true
 	for !p.is(TokRParen) {
 		if p.eat(TokSpread) {
-			f.Params = append(f.Params, &RestElement{Arg: p.bindingTarget()})
+			arg := p.bindingTarget()
+			if p.eat(TokAssign) {
+				p.fail(p.cur.Pos, "Rest parameter may not have a default initializer")
+			}
+			f.Params = append(f.Params, &RestElement{Arg: arg})
 			if !p.is(TokRParen) {
 				p.fail(p.cur.Pos, "Rest parameter must be last formal parameter")
 			}
@@ -996,17 +1062,31 @@ const maxArgs = 65534
 func (p *parser) funcBody(f *Func) {
 	pos := p.cur.Pos
 	outer := p.fn.strict
+	p.fn.useStrict = false
 	p.expect(TokLBrace)
-	f.Body = p.body(TokRBrace)
+	dirs := p.directivePrologue(TokRBrace)
+	f.Strict = p.fn.strict
+	if p.fn.useStrict {
+		// Parameter errors come before a later body syntax error.
+		p.finishFunc(f, true, pos)
+	}
+	f.Body = p.bodyFrom(TokRBrace, dirs)
 	f.End = p.cur.End
 	f.Strict = p.fn.strict
+	directive := p.fn.useStrict
 	p.fn.strict = outer // the token after } is not in the function
 	p.next()
-	p.finishFunc(f, f.Strict && !outer, pos)
+	if !directive {
+		p.finishFunc(f, false, pos)
+	} else {
+		f.Source = p.src[f.Pos:f.End]
+	}
 }
 
 func (p *parser) finishFunc(f *Func, useStrict bool, pos int) {
-	f.Source = p.src[f.Pos:f.End]
+	if f.End > f.Pos {
+		f.Source = p.src[f.Pos:f.End]
+	}
 	f.Simple = true
 	counting := true
 	for _, a := range f.Params {
@@ -1023,9 +1103,6 @@ func (p *parser) finishFunc(f *Func, useStrict bool, pos int) {
 			f.Length++
 		}
 	}
-	if useStrict && !f.Simple {
-		p.fail(pos, "Illegal 'use strict' directive in function with non-simple parameter list")
-	}
 	seen := map[string]bool{}
 	for _, a := range f.Params {
 		boundNames(a, func(id *Ident) {
@@ -1040,6 +1117,9 @@ func (p *parser) finishFunc(f *Func, useStrict bool, pos int) {
 			}
 			seen[id.Name] = true
 		})
+	}
+	if useStrict && !f.Simple {
+		p.fail(pos, "Illegal 'use strict' directive in function with non-simple parameter list")
 	}
 }
 
@@ -1077,21 +1157,25 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 	}
 	p.next()
 	f := &Func{Arrow: true, Async: async, Pos: pos}
+	up := p.fn
+	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs, static: up.static}
 	for i, it := range items {
+		p.checkYieldParam(it)
 		if s, ok := it.(*SpreadExpr); ok {
+			if _, ok := s.Arg.(*AssignExpr); ok {
+				p.fail(pos, "Rest parameter may not have a default initializer")
+			}
 			if i != len(items)-1 {
 				p.fail(pos, "Rest parameter must be last formal parameter")
 			}
-			if _, ok := s.Arg.(*AssignExpr); ok {
-				p.fail(pos, "Rest parameter may not have a default initializer")
+			if _, ok := s.Arg.(*NumberLit); ok {
+				p.fail(pos, "Unexpected number")
 			}
 			f.Params = append(f.Params, &RestElement{Arg: p.binding(s.Arg, pos)})
 			continue
 		}
 		f.Params = append(f.Params, p.binding(it, pos))
 	}
-	up := p.fn
-	p.fn = &fnState{up: up, strict: up.strict, async: async, isFn: true, arrow: true, superProp: up.superProp, superCall: up.superCall, noArgs: up.noArgs, static: up.static}
 	if up.up == nil && !up.isFn {
 		p.fn.isFn = true
 	}
@@ -1113,6 +1197,87 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 	return &FuncExpr{Fn: f}
 }
 
+// checkYieldParam rejects a yield that was parsed in an arrow head. Arrow
+// parameters are a cover grammar, so yield is not yet known to be illegal
+// when the head is first read.
+func (p *parser) checkYieldParam(e Expr) {
+	var walk func(Expr)
+	walk = func(e Expr) {
+		switch e := e.(type) {
+		case nil:
+		case *YieldExpr:
+			p.fail(e.Pos, "Yield expression not allowed in formal parameter")
+		case *AwaitExpr:
+			walk(e.Arg)
+		case *SpreadExpr:
+			walk(e.Arg)
+		case *AssignExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case *AssignPattern:
+			walk(e.Left)
+			walk(e.Right)
+		case *ArrayLit:
+			for _, x := range e.Elements {
+				walk(x)
+			}
+		case *ArrayPattern:
+			for _, x := range e.Elements {
+				walk(x)
+			}
+			walk(e.Rest)
+		case *ObjectLit:
+			for _, x := range e.Props {
+				walk(x.Value)
+				walk(x.Key.Computed)
+			}
+		case *ObjectPattern:
+			for _, x := range e.Props {
+				walk(x.Value)
+			}
+			walk(e.Rest)
+		case *MemberExpr:
+			walk(e.Object)
+			walk(e.Index)
+		case *CallExpr:
+			walk(e.Callee)
+			for _, a := range e.Args {
+				walk(a)
+			}
+		case *UnaryExpr:
+			walk(e.Arg)
+		case *BinaryExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case *LogicalExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case *CondExpr:
+			walk(e.Cond)
+			walk(e.Then)
+			walk(e.Else)
+		case *SeqExpr:
+			for _, x := range e.Exprs {
+				walk(x)
+			}
+		case *UpdateExpr:
+			walk(e.Arg)
+		case *OptChain:
+			walk(e.Expr)
+		case *TaggedTemplate:
+			walk(e.Tag)
+			for _, x := range e.Exprs {
+				walk(x)
+			}
+		case *TemplateLit:
+			for _, x := range e.Exprs {
+				walk(x)
+			}
+		}
+	}
+	walk(e)
+}
+
 // binding converts a parsed expression to a binding pattern (no member
 // expressions, nothing parenthesized).
 func (p *parser) binding(e Expr, pos int) Expr {
@@ -1125,7 +1290,10 @@ func (p *parser) binding(e Expr, pos int) Expr {
 			if e.Paren {
 				p.fail(e.Pos, "Invalid destructuring assignment target")
 			}
-			if (e.Name == "await" && (p.fn.async || p.fn.static)) || (e.Name == "yield" && p.fn.generator) {
+			if e.Name == "await" && p.fn.async {
+				p.fail(e.Pos, "'await' is not a valid identifier name in an async function")
+			}
+			if (e.Name == "await" && p.fn.static) || (e.Name == "yield" && p.fn.generator) {
 				p.fail(e.Pos, "Unexpected reserved word")
 			}
 		case *AssignPattern:
@@ -1141,6 +1309,10 @@ func (p *parser) binding(e Expr, pos int) Expr {
 			}
 			check(e.Rest)
 		default:
+			p.checkCover()
+			if _, ok := e.(*MemberExpr); ok {
+				p.fail(pos, "Illegal property in declaration context")
+			}
 			p.fail(pos, "Invalid destructuring assignment target")
 		}
 	}
@@ -1157,7 +1329,14 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 		}
 		return e
 	case *MemberExpr:
+		if e.Optional {
+			p.checkCover()
+			p.fail(pos, "%s", msg)
+		}
 		return e
+	case *OptChain:
+		p.checkCover()
+		p.fail(pos, "%s", msg)
 	case *CallExpr:
 		if !p.fn.strict && !e.Eval || !p.fn.strict {
 			if msg != "Invalid destructuring assignment target" {
@@ -1204,10 +1383,11 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 				if i != len(e.Props)-1 {
 					p.fail(e.Pos, "Rest element must be last element")
 				}
-				op.Rest = p.elemTarget(x.Value, e.Pos)
-				switch op.Rest.(type) {
+				switch x.Value.(type) {
 				case *Ident, *MemberExpr:
+					op.Rest = p.elemTarget(x.Value, e.Pos)
 				default:
+					p.checkCover()
 					p.fail(e.Pos, "`...` must be followed by an assignable reference in assignment contexts")
 				}
 			case "", "proto":
@@ -1218,6 +1398,7 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 		}
 		return op
 	}
+	p.checkCover()
 	p.fail(pos, "%s", msg)
 	return nil
 }
@@ -1448,16 +1629,18 @@ func (p *parser) assign() Expr {
 		}
 		if t.Lit == "async" && !t.Escaped {
 			if n := p.peek(); n.Kind == TokIdent && !n.NewlineBefore {
-				p.next()
-				id := &Ident{Name: p.cur.Lit, Pos: p.cur.Pos}
-				if id.Name == "await" {
-					p.unexpected(p.cur)
+				if a := p.peek2(); a.Kind == TokArrow && !a.NewlineBefore {
+					p.next()
+					id := &Ident{Name: p.cur.Lit, Pos: p.cur.Pos}
+					if id.Name == "await" {
+						p.unexpected(p.cur)
+					}
+					p.next()
+					if !p.is(TokArrow) {
+						p.unexpected(p.cur)
+					}
+					return p.arrow([]Expr{id}, true, t.Pos)
 				}
-				p.next()
-				if !p.is(TokArrow) {
-					p.unexpected(p.cur)
-				}
-				return p.arrow([]Expr{id}, true, t.Pos)
 			}
 		}
 	}
@@ -1475,22 +1658,28 @@ func (p *parser) assign() Expr {
 	if isAssignOp(p.cur.Kind) {
 		op := p.cur.Kind
 		if op == TokAssign {
-			switch left.(type) {
-			case *ArrayLit, *ObjectLit:
+			_, isArr := left.(*ArrayLit)
+			_, isObj := left.(*ObjectLit)
+			left = p.target(left, t.Pos, "Invalid left-hand side in assignment")
+			if isArr || isObj {
 				p.cover = -1
 			}
-			left = p.target(left, t.Pos, "Invalid left-hand side in assignment")
 			if _, ok := left.(*AssignPattern); ok {
 				p.fail(t.Pos, "Invalid left-hand side in assignment")
 			}
 		} else {
 			switch left.(type) {
 			case *Ident, *MemberExpr, *CallExpr:
+				if _, ok := left.(*CallExpr); ok && op >= TokLogAndAssign {
+					p.checkCover()
+					p.fail(t.Pos, "Invalid left-hand side in assignment")
+				}
 				left = p.target(left, t.Pos, "Invalid left-hand side in assignment")
 				if _, ok := left.(*CallExpr); ok && op >= TokLogAndAssign {
 					p.fail(t.Pos, "Invalid left-hand side in assignment")
 				}
 			default:
+				p.checkCover()
 				p.fail(t.Pos, "Invalid left-hand side in assignment")
 			}
 		}
@@ -1683,6 +1872,7 @@ func (p *parser) simpleTarget(e Expr, pos int, msg string) Expr {
 	case *Ident, *MemberExpr, *CallExpr:
 		return p.target(e, pos, msg)
 	}
+	p.checkCover()
 	p.fail(pos, "%s", msg)
 	return nil
 }
@@ -1704,8 +1894,9 @@ func (p *parser) leftHandSide() Expr {
 					if !ok {
 						p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 					}
+					e := p.arrow(args, true, pos)
 					p.cover = cover
-					return p.arrow(args, true, pos)
+					return e
 				}
 				p.checkCover()
 				p.cover = cover
@@ -1998,6 +2189,9 @@ func (p *parser) primary() Expr {
 			}
 			return c
 		}
+		if p.is(TokOptChain) && p.fn.superProp {
+			p.fail(t.Pos, "Invalid optional chain from super property")
+		}
 		if !((p.is(TokLParen) && p.fn.superCall) || ((p.is(TokDot) || p.is(TokLBracket)) && p.fn.superProp)) {
 			p.fail(t.Pos, "'super' keyword unexpected here")
 		}
@@ -2059,14 +2253,18 @@ func (p *parser) parenOrArrow() Expr {
 	p.next()
 	var items []Expr
 	mustArrow := false
+	spreadPos := -1
 	for !p.is(TokRParen) {
-		if p.eat(TokSpread) {
-			items = append(items, &SpreadExpr{Arg: p.bindingTarget()})
+		if p.is(TokSpread) {
+			spreadPos = p.cur.Pos
+			p.next()
+			arg := p.assign()
+			items = append(items, &SpreadExpr{Arg: arg})
 			mustArrow = true
 			if !p.is(TokRParen) {
-				p.fail(p.cur.Pos, "Rest parameter must be last formal parameter")
+				p.expect(TokComma)
 			}
-			break
+			continue
 		}
 		items = append(items, p.assign())
 		if !p.is(TokRParen) {
@@ -2081,10 +2279,14 @@ func (p *parser) parenOrArrow() Expr {
 		if !arrowOK {
 			p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 		}
+		e := p.arrow(items, false, start)
 		p.cover = saved
-		return p.arrow(items, false, start)
+		return e
 	}
 	if mustArrow || len(items) == 0 {
+		if spreadPos >= 0 {
+			p.fail(spreadPos, "Unexpected token '...'")
+		}
 		if len(items) == 0 && !p.is(TokEOF) {
 			p.unexpected(end)
 		}

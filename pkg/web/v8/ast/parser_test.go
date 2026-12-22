@@ -3,6 +3,7 @@ package ast_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"godeep/pkg/web/v8/ast"
@@ -34,6 +35,59 @@ func TestParseES6Features(t *testing.T) {
 				t.Fatalf("Parse(%s) failed: %v", tc.name, err)
 			}
 		})
+	}
+}
+
+func TestUseStrictDirectiveWithNonSimpleParams(t *testing.T) {
+	bad := []string{
+		`(function(x=1){'use strict';})`,
+		`(x=1) => {'use strict';}`,
+		`(class{foo(x=1) {'use strict';}})`,
+		`(function({x}){'use strict';})`,
+		`function(...rest){'use strict';}`,
+		`"use strict"; (function(x=1){'use strict';})`,
+	}
+	for _, src := range bad {
+		if _, err := ast.Parse(src); err == nil {
+			t.Errorf("Parse(%s) succeeded, want SyntaxError", src)
+		}
+	}
+	if _, err := ast.Parse(`(function(x=1){ return x; })`); err != nil {
+		t.Fatalf("simple default params: %v", err)
+	}
+}
+
+func TestParseErrorOrder(t *testing.T) {
+	cases := []struct {
+		src, msg string
+	}{
+		{`({a = 42}, ...z = 1) => {}`, "Rest parameter may not have a default initializer"},
+		{`(1, ...z = 1) => {}`, "Invalid destructuring assignment target"},
+		{`for (async of [1]) {}`, "The left-hand side of a for-of loop may not be 'async'."},
+		{`for (obj.async of [42]) {}`, ""},
+		{`[{a = 42}.f()] = []`, "Invalid shorthand property initializer"},
+		{`({...{a = 42}} = {})`, "Invalid shorthand property initializer"},
+		{`function f(eval, a = 1) { "use strict"; }`, "Unexpected eval or arguments in strict mode"},
+		{`async ({await = 1}) => {}`, "'await' is not a valid identifier name in an async function"},
+		{`let [o.x=1]=[]`, "Illegal property in declaration context"},
+		{`"use strict"; (a, ...eval)`, "Unexpected token '...'"},
+		{`function* g() { (b = yield a, 1) => {}; }`, "Yield expression not allowed in formal parameter"},
+	}
+	for _, tc := range cases {
+		_, err := ast.Parse(tc.src)
+		if tc.msg == "" {
+			if err != nil {
+				t.Errorf("Parse(%s) failed: %v", tc.src, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("Parse(%s) succeeded, want %s", tc.src, tc.msg)
+			continue
+		}
+		if got := err.Error(); !strings.Contains(got, tc.msg) {
+			t.Errorf("Parse(%s) error %q, want %q", tc.src, got, tc.msg)
+		}
 	}
 }
 

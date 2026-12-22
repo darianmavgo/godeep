@@ -86,6 +86,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	}
 	src := string(b)
 	throws := false
+	privateOnNonExtensible := true
 	for _, line := range strings.Split(src, "\n") {
 		if l, ok := strings.CutPrefix(line, "// Files:"); ok {
 			for _, f := range strings.Fields(l) {
@@ -101,6 +102,11 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 			throws = true
 		}
 		if strings.HasPrefix(line, "// Flags:") {
+			if strings.Contains(line, "--no-js-nonextensible-applies-to-private") {
+				privateOnNonExtensible = false
+			} else if strings.Contains(line, "--js-nonextensible-applies-to-private") {
+				privateOnNonExtensible = true
+			}
 			if f := skipFlags.FindString(line); f != "" {
 				return result{Test: name, Status: "skip", Msg: f}
 			}
@@ -120,6 +126,7 @@ func runTest(root, harness, name string, limit time.Duration) (r result) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	iso := v8.NewIsolate(v8.DefaultTierConfig())
+	iso.SetPrivateOnNonExtensible(privateOnNonExtensible)
 	parts := []part{{file, isModule, src}}
 	var modules map[string]string
 	if strings.Contains(src, "// JS_BUNDLE_") {

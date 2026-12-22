@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/big"
 	"strconv"
+	"strings"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/value"
@@ -69,6 +70,9 @@ type Host interface {
 	// OnLoopBackEdge is called on JumpLoop back-edges so the Isolate can trigger
 	// OSR (On-Stack Replacement) into Sparkplug/Maglev/Turboshaft.
 	OnLoopBackEdge(ctx context.Context, fn *value.Function, this V, pc int, regs []V, acc V) (res V, replaced bool, err error)
+	// PrivateOnNonExtensible reports whether adding a private field, method or
+	// accessor to a non-extensible object is a TypeError (V8's shipped default).
+	PrivateOnNonExtensible() bool
 }
 
 // CallInfo is one entry of the call stack.
@@ -609,7 +613,7 @@ func (f *frame) run(ctx Ctx, h Host) (V, signal, error) {
 		case OpDefineField:
 			err = defineField(ctx, h, f.info.This, regs[ins.A], acc, ins.B == 1)
 		case OpDefinePrivateMethod:
-			err = definePrivateMethod(h, f.info.Fn.HomeObj, f.info.This, regs[ins.A].Sym, acc, ins.B)
+			err = definePrivateMethod(ctx, h, f.info.Fn.HomeObj, f.info.This, regs[ins.A].Sym, acc, ins.B)
 		case OpCopyDataProps:
 			err = CopyData(ctx, h, regs[ins.A].Obj, acc, nil)
 		case OpCopyDataPropsExcept:
@@ -1869,13 +1873,15 @@ func setPrivate(ctx Ctx, h Host, v V, name *value.Symbol, x V) error {
 func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 	if private {
 		o := this.Object(h.Shapes())
+		if h.PrivateOnNonExtensible() {
+			if ok, err := IsExtensible(ctx, h, this); err != nil {
+				return err
+			} else if !ok {
+				return Throw(h, "TypeError", "Cannot define property %s, object is not extensible", key.Sym.Desc)
+			}
+		}
 		if o.HasOwn(key.Sym.Key) {
 			return Throw(h, "TypeError", "Cannot initialize %s twice on the same object", key.Sym.Desc)
-		}
-		if ok, err := IsExtensible(ctx, h, this); err != nil {
-			return err
-		} else if !ok {
-			return Throw(h, "TypeError", "Cannot define property %s, object is not extensible", key.Sym.Desc)
 		}
 		o.Define(key.Sym.Key, v, value.Writable)
 		return nil
@@ -1894,14 +1900,17 @@ func defineField(ctx Ctx, h Host, this, key, v V, private bool) error {
 	return err
 }
 
-func definePrivateMethod(h Host, home *value.Object, this V, name *value.Symbol, fn V, kind int32) error {
+func definePrivateMethod(ctx Ctx, h Host, home *value.Object, this V, name *value.Symbol, fn V, kind int32) error {
 	o := this.Object(h.Shapes())
 	setFuncName(h, fn, value.FromSymbol(name), kind)
 	fn.Fn.HomeObj = home
+	if err := checkPrivateExtensible(ctx, h, this, name, true); err != nil {
+		return err
+	}
 	i := o.Shape.Lookup(name.Key)
 	if kind == MethodPlain {
 		if i >= 0 {
-			return Throw(h, "TypeError", "Cannot initialize private methods of class twice on the same object")
+			return Throw(h, "TypeError", "Cannot initialize private methods of class %s twice on the same object", privateClassName(name))
 		}
 		o.Define(name.Key, fn, 0)
 		return nil
@@ -1915,10 +1924,34 @@ func definePrivateMethod(h Host, home *value.Object, this V, name *value.Symbol,
 		p = &a.Set
 	}
 	if p.Kind != value.KindUndefined {
-		return Throw(h, "TypeError", "Cannot initialize private methods of class twice on the same object")
+		return Throw(h, "TypeError", "Cannot initialize private methods of class %s twice on the same object", privateClassName(name))
 	}
 	*p = fn
 	o.Define(name.Key, V{Kind: value.KindAccessor, Acc: a}, value.AccessorProp)
+	return nil
+}
+
+func privateClassName(name *value.Symbol) string {
+	if i := strings.LastIndex(name.Brand, "class "); i >= 0 {
+		return name.Brand[i+6:]
+	}
+	return "anonymous"
+}
+
+func checkPrivateExtensible(ctx Ctx, h Host, this V, name *value.Symbol, method bool) error {
+	if !h.PrivateOnNonExtensible() {
+		return nil
+	}
+	ok, err := IsExtensible(ctx, h, this)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		if method {
+			return Throw(h, "TypeError", "Cannot add private methods of class %s, object is not extensible", privateClassName(name))
+		}
+		return Throw(h, "TypeError", "Cannot define property %s, object is not extensible", name.Desc)
+	}
 	return nil
 }
 
@@ -1936,6 +1969,12 @@ func autoAccessor(ctx Ctx, h Host, target, key V, slot *value.Symbol) error {
 		return V{}, setPrivate(ctx, h, this, slot, x)
 	})
 	if key.Kind == value.KindSymbol && value.IsPrivateKey(key.Sym.Key) {
+		if err := checkPrivateExtensible(ctx, h, target, key.Sym, false); err != nil {
+			return err
+		}
+		if target.Object(h.Shapes()).HasOwn(key.Sym.Key) {
+			return Throw(h, "TypeError", "Cannot initialize %s twice on the same object", key.Sym.Desc)
+		}
 		target.Object(h.Shapes()).DefineProperty(key.Sym.Key, d)
 		return nil
 	}
