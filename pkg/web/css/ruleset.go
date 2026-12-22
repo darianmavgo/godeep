@@ -1,0 +1,540 @@
+package css
+
+import (
+	"strings"
+
+	"godeep/pkg/web/dom"
+)
+
+// crule is a rule prepared for matching.
+type crule struct {
+	r     *Rule
+	seq   uint32
+	media int32 // index into RuleSet.media, or -1
+	// anc are hashes of names that ancestors of a match must carry, so the
+	// ancestor filter can reject the rule without walking up the tree.
+	anc    [4]uint32
+	nanc   uint8
+	simple bool // being found through the index already proves the match
+}
+
+// ruleIndex files rules by one feature of the rightmost compound (as Blink's
+// RuleSet does), so an element only looks at rules that could match it.
+type ruleIndex struct {
+	byID      map[string][]*crule
+	byClass   map[string][]*crule
+	byAttr    map[string][]*crule
+	byTag     map[string][]*crule
+	universal []*crule
+	count     int
+}
+
+func (idx *ruleIndex) add(c *crule) {
+	idx.count++
+	put := func(m *map[string][]*crule, k string) {
+		if *m == nil {
+			*m = map[string][]*crule{}
+		}
+		(*m)[k] = append((*m)[k], c)
+	}
+	parts := c.r.Sel.Parts
+	if len(parts) == 0 {
+		return // never matches
+	}
+	key := &parts[len(parts)-1]
+	bare := len(parts) == 1 && len(key.Attrs) == 0 && len(key.Pseudos) == 0
+	hasTag := key.Tag != "" && key.Tag != "*"
+	switch {
+	case key.ID != "":
+		c.simple = bare && !hasTag && len(key.Classes) == 0
+		put(&idx.byID, key.ID)
+	case len(key.Classes) > 0:
+		c.simple = bare && !hasTag && len(key.Classes) == 1
+		put(&idx.byClass, key.Classes[0])
+	case hasTag:
+		c.simple = bare
+		put(&idx.byTag, key.Tag)
+	case len(key.Attrs) > 0:
+		put(&idx.byAttr, strings.ToLower(key.Attrs[0].Name))
+	default:
+		c.simple = bare
+		idx.universal = append(idx.universal, c)
+	}
+}
+
+// eachClass calls fn for every distinct class name in a class attribute.
+func eachClass(attr string, fn func(string)) {
+	for i := 0; i < len(attr); {
+		for i < len(attr) && isSpace(attr[i]) {
+			i++
+		}
+		start := i
+		for i < len(attr) && !isSpace(attr[i]) {
+			i++
+		}
+		if i > start && !dom.HasClassWord(attr[:start], attr[start:i]) {
+			fn(attr[start:i])
+		}
+	}
+}
+
+// RuleSet holds a page's rules, indexed for matching, and what a change to
+// the document can affect (see features).
+type RuleSet struct {
+	rules               []Rule
+	main, before, after ruleIndex
+	media               []string // distinct @media queries
+	feat                features
+	darkMode            bool
+	darkModeSet         bool
+}
+
+// NewRuleSet builds an indexed RuleSet from rules.
+func NewRuleSet(rules []Rule) *RuleSet {
+	rs := &RuleSet{rules: rules}
+	mediaIdx := map[string]int32{}
+	compiled := make([]crule, len(rules))
+	for i := range rules {
+		r := &rules[i]
+		c := &compiled[i]
+		c.r, c.seq, c.media = r, uint32(i), -1
+		if r.Media != "" {
+			m, ok := mediaIdx[r.Media]
+			if !ok {
+				m = int32(len(rs.media))
+				mediaIdx[r.Media] = m
+				rs.media = append(rs.media, r.Media)
+			}
+			c.media = m
+		}
+		for j := len(r.Sel.Combs) - 1; j >= 0 && int(c.nanc) < len(c.anc); j-- {
+			if r.Sel.Combs[j] != ' ' && r.Sel.Combs[j] != '>' {
+				continue
+			}
+			part := &r.Sel.Parts[j]
+			add := func(h uint32) {
+				if int(c.nanc) < len(c.anc) {
+					c.anc[c.nanc] = h
+					c.nanc++
+				}
+			}
+			if part.ID != "" {
+				add(nameHash('#', part.ID))
+			}
+			for _, cl := range part.Classes {
+				add(nameHash('.', cl))
+			}
+			if part.Tag != "" && part.Tag != "*" {
+				add(nameHash('<', part.Tag))
+			}
+		}
+		switch r.Sel.PseudoElem {
+		case "":
+			rs.main.add(c)
+		case "before":
+			rs.before.add(c)
+		case "after":
+			rs.after.add(c)
+		}
+	}
+	rs.feat.collect(rules)
+	return rs
+}
+
+// SetDarkMode overrides prefers-color-scheme evaluation for this RuleSet.
+func (rs *RuleSet) SetDarkMode(dark bool) {
+	if rs == nil {
+		return
+	}
+	rs.darkMode = dark
+	rs.darkModeSet = true
+}
+
+// DarkMode reports whether prefers-color-scheme: dark is active for this RuleSet.
+func (rs *RuleSet) DarkMode() bool {
+	if rs != nil && rs.darkModeSet {
+		return rs.darkMode
+	}
+	return DarkMode()
+}
+
+// Apply computes a style for every element in doc.
+func (rs *RuleSet) Apply(doc *dom.Node) map[*dom.Node]*Style {
+	s := NewStyler(rs)
+	s.Update(doc)
+	return s.Styles
+}
+
+// Apply computes a style for every element, parent before child.
+func Apply(doc *dom.Node, rules []Rule) map[*dom.Node]*Style {
+	return NewRuleSet(rules).Apply(doc)
+}
+
+func nameHash(kind byte, s string) uint32 {
+	h := (uint32(2166136261) ^ uint32(kind)) * 16777619
+	for i := 0; i < len(s); i++ {
+		h = (h ^ uint32(s[i])) * 16777619
+	}
+	return h ^ h>>15
+}
+
+// ancestorFilter is a counting Bloom filter of the tags, ids and classes on
+// the path from the root to the element being styled.
+type ancestorFilter [4096]uint16
+
+func (f *ancestorFilter) add(n *dom.Node, by uint16) {
+	put := func(h uint32) {
+		f[h&4095] += by
+		f[h>>12&4095] += by
+	}
+	put(nameHash('<', n.Tag))
+	if id := n.Get("id"); id != "" {
+		put(nameHash('#', id))
+	}
+	if cl := n.Get("class"); cl != "" {
+		eachClass(cl, func(c string) { put(nameHash('.', c)) })
+	}
+}
+
+func (f *ancestorFilter) mayMatch(c *crule) bool {
+	for _, h := range c.anc[:c.nanc] {
+		if f[h&4095] == 0 || f[h>>12&4095] == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// features says which changes to the document can change which styles. It is
+// the counterpart of Blink's RuleFeatureSet, one level coarser: a change is
+// traced to elements, not to properties.
+type features struct {
+	// Names some selector tests. A change to any other class, id or
+	// attribute styles nothing.
+	class, id, attr map[string]featUse
+	// moved are compounds whose match depends on an element's siblings
+	// (:first-child, or right of + and ~), without that condition.
+	moved compoundSet
+	// empty are compounds with :empty, without it.
+	empty compoundSet
+	// has are compounds with :has(), with it (full) and without.
+	has        []hasCompound
+	hasSibling bool // some :has() looks at following siblings
+	siblings   bool // some selector uses + or ~
+	// opaque: a selector nests such conditions where they can't be traced, so
+	// every change restyles the document.
+	opaque bool
+}
+
+type featUse uint8
+
+const (
+	useSelf  featUse = 1 << iota // tested on the styled element or in :has()
+	useBelow                     // tested on an ancestor of the styled element
+	useNext                      // tested on an earlier sibling
+)
+
+type hasCompound struct {
+	full, stripped Compound
+	below          bool
+}
+
+// compoundSet finds the compounds that match an element.
+type compoundSet struct {
+	byKey map[string][]looseCompound
+	any   []looseCompound
+}
+
+type looseCompound struct {
+	c     Compound
+	below bool // it styles descendants of what it matches
+}
+
+func (cs *compoundSet) add(c Compound, below bool) {
+	lc := looseCompound{c, below}
+	key := ""
+	switch {
+	case c.ID != "":
+		key = "#" + c.ID
+	case len(c.Classes) > 0:
+		key = "." + c.Classes[0]
+	case c.Tag != "" && c.Tag != "*":
+		key = c.Tag
+	default:
+		cs.any = append(cs.any, lc)
+		return
+	}
+	if cs.byKey == nil {
+		cs.byKey = map[string][]looseCompound{}
+	}
+	cs.byKey[key] = append(cs.byKey[key], lc)
+}
+
+func (cs *compoundSet) none() bool { return len(cs.byKey) == 0 && len(cs.any) == 0 }
+
+// match reports how much of n must be restyled when the condition that was
+// left out of the compounds may have changed.
+func (cs *compoundSet) match(n *dom.Node) restyle {
+	need := restyleNone
+	try := func(list []looseCompound) {
+		for i := range list {
+			if need == restyleTree || need == restyleSelf && !list[i].below {
+				continue
+			}
+			if matchCompound(&list[i].c, n, nil) {
+				need = restyleSelf
+				if list[i].below {
+					need = restyleTree
+				}
+			}
+		}
+	}
+	try(cs.any)
+	if len(cs.byKey) > 0 {
+		try(cs.byKey[n.Tag])
+		if id := n.Get("id"); id != "" {
+			try(cs.byKey["#"+id])
+		}
+		if cl := n.Get("class"); cl != "" {
+			eachClass(cl, func(c string) { try(cs.byKey["."+c]) })
+		}
+	}
+	return need
+}
+
+// alwaysAttrs style an element without a selector naming them: inline style,
+// presentational attributes, and the state pseudo-classes read.
+var alwaysAttrs = map[string]featUse{
+	"style": useSelf, "bgcolor": useSelf, "width": useSelf, "height": useSelf,
+	"align": useSelf, "valign": useSelf, "cellpadding": useSelf | useBelow,
+}
+
+var pseudoAttrs = map[string][]string{
+	"link": {"href"}, "any-link": {"href"}, "checked": {"checked", "selected"}, "open": {"open"},
+	"disabled": {"disabled"}, "enabled": {"disabled"}, "placeholder-shown": {"placeholder", "value"},
+	"required": {"required"}, "optional": {"required"},
+}
+
+func (f *features) collect(rules []Rule) {
+	f.class, f.id, f.attr = map[string]featUse{}, map[string]featUse{}, map[string]featUse{}
+	for k, u := range alwaysAttrs {
+		f.attr[k] = u
+	}
+	for i := range rules {
+		f.selector(&rules[i].Sel, 0, topLevel)
+	}
+}
+
+// Where a compound stands: in a rule's own selector; as the only compound of
+// an argument of :not(), :is() or :where(), a condition on the same element;
+// in an argument that also looks at earlier siblings, which the compound that
+// holds it is noted for (features.moved); or in a longer argument, which
+// reaches other elements.
+const (
+	topLevel = iota
+	inArgument
+	inSiblingArgument
+	inLongArgument
+)
+
+// selector notes what sel tests. outer is the use of the compound that holds
+// this selector as an argument.
+func (f *features) selector(sel *Selector, outer featUse, level int) {
+	last := len(sel.Parts) - 1
+	for i := range sel.Parts {
+		u := outer
+		if i == last {
+			u |= useSelf
+		}
+		for j := i; j < last; j++ {
+			if sel.Combs[j] == ' ' || sel.Combs[j] == '>' {
+				u |= useBelow
+			}
+		}
+		if i < last && (sel.Combs[i] == '+' || sel.Combs[i] == '~') {
+			u |= useNext
+		}
+		c := &sel.Parts[i]
+		if i > 0 && (sel.Combs[i-1] == '+' || sel.Combs[i-1] == '~') {
+			f.siblings = true
+			switch level {
+			case topLevel:
+				f.moved.add(strip(*c, isMoving), u&useBelow != 0)
+			case inLongArgument:
+				f.opaque = true
+			}
+		}
+		f.compound(c, u, level)
+	}
+}
+
+func (f *features) compound(c *Compound, u featUse, level int) {
+	if c.ID != "" {
+		f.id[c.ID] |= u
+	}
+	for _, cl := range c.Classes {
+		f.class[cl] |= u
+	}
+	for _, a := range c.Attrs {
+		f.attr[strings.ToLower(a.Name)] |= u
+	}
+	for i := range c.Pseudos {
+		p := &c.Pseudos[i]
+		for _, a := range pseudoAttrs[p.Name] {
+			f.attr[a] |= u
+		}
+		if p.Name == "has" {
+			continue
+		}
+		for j := range p.Args {
+			l := max(level, inArgument)
+			if amongSiblings(&p.Args[j]) {
+				l = max(level, inSiblingArgument)
+			} else if len(p.Args[j].Parts) > 1 {
+				l = inLongArgument
+			}
+			f.selector(&p.Args[j], u, l)
+		}
+	}
+	switch level {
+	case inArgument:
+		return // the compound holding the argument covers it
+	case inSiblingArgument:
+		if anyPseudo(*c, isEmpty) || anyPseudo(*c, isHas) {
+			f.opaque = true
+		}
+		return
+	case inLongArgument:
+		if anyPseudo(*c, isMoving) || anyPseudo(*c, isEmpty) || anyPseudo(*c, isHas) {
+			f.opaque = true
+		}
+		return
+	}
+	below := u&useBelow != 0
+	if anyPseudo(*c, isMoving) {
+		f.moved.add(strip(*c, isMoving), below)
+	}
+	if anyPseudo(*c, isEmpty) {
+		f.empty.add(strip(*c, isEmpty), below)
+	}
+	if anyPseudo(*c, isHas) {
+		f.has = append(f.has, hasCompound{full: *c, stripped: strip(*c, isHas), below: below})
+		eachHas(*c, func(p *Pseudo) {
+			for j := range p.Args {
+				arg := &p.Args[j]
+				for k := range arg.Parts {
+					f.hasArg(&arg.Parts[k])
+				}
+				for _, comb := range arg.Combs {
+					if comb == '+' || comb == '~' {
+						f.hasSibling = true
+					}
+				}
+			}
+		})
+	}
+}
+
+// hasArg notes the names in a compound inside :has(): a change to one makes
+// the element count as changed, and :has() is then tried again above it.
+func (f *features) hasArg(c *Compound) {
+	if anyPseudo(*c, isHas) {
+		f.opaque = true
+	}
+	if c.ID != "" {
+		f.id[c.ID] |= useSelf
+	}
+	for _, cl := range c.Classes {
+		f.class[cl] |= useSelf
+	}
+	for _, a := range c.Attrs {
+		f.attr[strings.ToLower(a.Name)] |= useSelf
+	}
+	for i := range c.Pseudos {
+		for _, a := range pseudoAttrs[c.Pseudos[i].Name] {
+			f.attr[a] |= useSelf
+		}
+		for j := range c.Pseudos[i].Args {
+			for k := range c.Pseudos[i].Args[j].Parts {
+				f.hasArg(&c.Pseudos[i].Args[j].Parts[k])
+			}
+		}
+	}
+}
+
+// amongSiblings reports whether sel is a chain of siblings, as in :not(a + b).
+func amongSiblings(sel *Selector) bool {
+	for _, c := range sel.Combs {
+		if c != '+' && c != '~' {
+			return false
+		}
+	}
+	return len(sel.Combs) > 0
+}
+
+// isMoving is for pseudo-classes that depend on the element's siblings.
+func isMoving(p *Pseudo) bool {
+	if p.Name != "has" {
+		for i := range p.Args {
+			if amongSiblings(&p.Args[i]) {
+				return true
+			}
+		}
+	}
+	switch p.Name {
+	case "first-child", "last-child", "only-child", "first-of-type", "last-of-type", "only-of-type",
+		"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
+		return true
+	}
+	return false
+}
+func isEmpty(p *Pseudo) bool { return p.Name == "empty" }
+func isHas(p *Pseudo) bool   { return p.Name == "has" }
+
+// anyPseudo reports whether c, or a one-compound argument of its :not() and
+// :is(), has a pseudo-class that is accepts.
+func anyPseudo(c Compound, is func(*Pseudo) bool) bool {
+	for i := range c.Pseudos {
+		p := &c.Pseudos[i]
+		if is(p) {
+			return true
+		}
+		if p.Name == "has" {
+			continue
+		}
+		for j := range p.Args {
+			if len(p.Args[j].Parts) == 1 && anyPseudo(p.Args[j].Parts[0], is) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func eachHas(c Compound, fn func(*Pseudo)) {
+	for i := range c.Pseudos {
+		p := &c.Pseudos[i]
+		if p.Name == "has" {
+			fn(p)
+			continue
+		}
+		for j := range p.Args {
+			for k := range p.Args[j].Parts {
+				eachHas(p.Args[j].Parts[k], fn)
+			}
+		}
+	}
+}
+
+// strip returns c without the pseudo-classes that depend on is, so that it
+// matches every element c could match when only that condition changes.
+func strip(c Compound, is func(*Pseudo) bool) Compound {
+	var keep []Pseudo
+	for i := range c.Pseudos {
+		if !anyPseudo(Compound{Pseudos: c.Pseudos[i : i+1]}, is) {
+			keep = append(keep, c.Pseudos[i])
+		}
+	}
+	c.Pseudos = keep
+	return c
+}

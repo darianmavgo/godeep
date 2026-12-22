@@ -149,7 +149,7 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool   // image refs already fetched/attempted on this Page
+	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
 	sheets              []string
 	ruleSet             *css.RuleSet
 	sheetsDirty         bool
@@ -166,10 +166,18 @@ type Page struct {
 	openerPostMessage   func(dataJSON, targetOrigin string)
 	onWindowClose       func()
 	stylesDirty         bool
-	dirtyStyleNodes     []*dom.Node
+	styler              *css.Styler
+	sheetRules          []css.Rule // of the user agent and sheets[:sheetsParsed]
+	sheetOrder          int
+	sheetsParsed        int
+	svgsDirty           bool // syncInlineSVGs has work before the next layout
+	boxes               *layout.Index
+	boxesOf             *layout.Box
+	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
+	tickScrollY         float64
 	boxDirty            bool
 	frameDirty          bool
-	svgCache            map[*dom.Node]string
+	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
 	lastWidth           float64
 	lastFocused         *dom.Node
@@ -219,6 +227,9 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	p.FlushCanvases()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
+	}
+	if p.svgsDirty {
+		p.syncInlineSVGs()
 	}
 	return layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
 }
@@ -843,6 +854,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				out.fetchImagesSync(ctx, more)
 			}
 		}
+	}
+	if out.svgsDirty {
+		out.syncInlineSVGs()
 	}
 	return out, nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"image"
 	"image/color"
 	"math"
@@ -521,7 +522,6 @@ func (p *Page) SetColorScheme(dark bool) {
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
-	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
 	if p.Doc != nil && p.Styles != nil {
 		p.RefreshStyles()
 	}
@@ -551,7 +551,6 @@ func (p *Page) InvalidateSheets() {
 	p.boxDirty = true
 	p.frameDirty = true
 	p.ruleSet = nil
-	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
 }
 
 // RefreshStyles recomputes CSS styles from current <style> and <link> elements.
@@ -560,55 +559,40 @@ func (p *Page) RefreshStyles() {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
 	if p.ruleSet == nil || p.sheetsDirty {
-		order := 0
-		rules := css.Parse(css.UserAgent, css.OriginUA, &order)
-		for _, sheet := range p.sheets {
-			rules = append(rules, css.Parse(sheet, css.OriginAuthor, &order)...)
-		}
-		p.ruleSet = css.NewRuleSet(rules)
-		p.sheetsDirty = false
+		p.loadSheets()
 	}
-	if p.ruleSet != nil {
-		p.ruleSet.SetDarkMode(p.DarkMode())
-	}
-	// Fast path: incremental subtree style recalc when only a bounded set of nodes
-	// had class/id/style attributes modified and no positional selectors are active.
-	if !p.boxDirty && p.lastBox != nil && p.Styles != nil && p.ruleSet != nil && !p.ruleSet.HasPositional() &&
-		len(p.dirtyStyleNodes) > 0 && len(p.dirtyStyleNodes) <= 64 {
-		dirty := p.dirtyStyleNodes
-		p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
-		p.stylesDirty = false
-		if !p.ruleSet.ApplyDirtyNodes(dirty, p.Styles) {
-			p.attachStyleImages()
-			rebindBoxStyles(p.lastBox, p.Styles)
-			return
-		}
-		p.attachStyleImages()
-		p.boxDirty = true
+	p.ruleSet.SetDarkMode(p.DarkMode())
+	res := p.styler.Update(p.Doc)
+	p.Styles = p.styler.Styles
+	p.stylesDirty = false
+	if res.Elements == 0 {
 		return
 	}
-	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
-	prevStyles := p.Styles
-	newStyles := p.ruleSet.Apply(p.Doc)
-	p.Styles = newStyles
-	p.attachStyleImages()
-	p.stylesDirty = false
-	if !p.boxDirty && p.lastBox != nil && prevStyles != nil && len(newStyles) == len(prevStyles) {
-		layoutChanged := false
-		for n, ns := range newStyles {
-			if !ns.LayoutEqual(prevStyles[n]) {
-				layoutChanged = true
-				break
-			}
-		}
-		if !layoutChanged {
-			// Paint-only style change (e.g. background/color/opacity): update Box.Style pointers in place and skip relayout.
-			rebindBoxStyles(p.lastBox, newStyles)
-			return
-		}
+	p.svgsDirty = true
+	p.attachStyleImages(res.Changed)
+	p.loadStyleImages(res.Changed)
+	if !p.boxDirty && !res.Layout && p.lastBox != nil {
+		// Only paint changed (a background, an opacity): keep the layout.
+		rebindBoxStyles(p.lastBox, p.Styles)
+		return
 	}
 	p.boxDirty = true
-	p.syncInlineSVGs()
+}
+
+// loadSheets parses the stylesheets that came since the last call and builds
+// the rule set from all of them.
+func (p *Page) loadSheets() {
+	if p.ruleSet == nil || p.sheetsParsed > len(p.sheets) {
+		p.sheetRules, p.sheetOrder = css.ParseUserAgent()
+		p.sheetsParsed = 0
+	}
+	for _, sheet := range p.sheets[p.sheetsParsed:] {
+		p.sheetRules = append(p.sheetRules, css.Parse(sheet, css.OriginAuthor, &p.sheetOrder)...)
+	}
+	p.sheetsParsed = len(p.sheets)
+	p.ruleSet = css.NewRuleSet(p.sheetRules)
+	p.styler = css.NewStyler(p.ruleSet)
+	p.sheetsDirty = false
 }
 
 func svgHasDrawableShapes(n *dom.Node) bool {
@@ -722,6 +706,31 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node) string {
 	return b.String()
 }
 
+// svgState is what the picture made of an inline <svg> depends on.
+type svgState struct {
+	hash  uint64 // of the elements and attributes
+	color color.NRGBA
+	w, h  float64
+}
+
+var svgSeed = maphash.MakeSeed()
+
+// hashSVG hashes an svg's markup without building it, and reports whether it
+// has a <use>, whose target is elsewhere.
+func hashSVG(n *dom.Node) (hash uint64, uses bool) {
+	hash = maphash.String(svgSeed, n.Tag) + maphash.String(svgSeed, n.Text)*3
+	for k, v := range n.Attr {
+		hash += maphash.String(svgSeed, k)*31 ^ maphash.String(svgSeed, v)
+	}
+	uses = n.Tag == "use"
+	for _, c := range n.Children {
+		h, u := hashSVG(c)
+		hash = hash*1099511628211 + h
+		uses = uses || u
+	}
+	return hash, uses
+}
+
 // syncInlineSVGs rasterizes visible inline <svg> elements into p.Replaced using
 // each element's computed CSS color for fill="currentColor", caching by markup+color.
 func (p *Page) syncInlineSVGs() {
@@ -729,9 +738,11 @@ func (p *Page) syncInlineSVGs() {
 		return
 	}
 	if p.svgCache == nil {
-		p.svgCache = map[*dom.Node]string{}
+		p.svgCache = map[*dom.Node]svgState{}
 	}
-	// Index SVG symbol/def targets by id so <use href="#id"> resolves cleanly.
+	p.svgsDirty = false
+	// SVG symbol and def targets by id, for <use href="#id">; collected when
+	// the first svg with a <use> has changed.
 	var defs map[string]*dom.Node
 	var collectDefs func(*dom.Node)
 	collectDefs = func(n *dom.Node) {
@@ -742,9 +753,6 @@ func (p *Page) syncInlineSVGs() {
 			if id := n.Get("id"); id != "" {
 				switch n.Tag {
 				case "symbol", "g", "path", "rect", "circle", "ellipse", "polygon", "svg":
-					if defs == nil {
-						defs = map[string]*dom.Node{}
-					}
 					defs[id] = n
 				}
 			}
@@ -756,7 +764,6 @@ func (p *Page) syncInlineSVGs() {
 			collectDefs(n.ShadowRoot)
 		}
 	}
-	collectDefs(p.Doc)
 
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
@@ -786,15 +793,27 @@ func (p *Page) syncInlineSVGs() {
 					}
 				}
 			}
+			hash, uses := hashSVG(n)
+			seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
+			if p.svgCache[n] == seen && !uses {
+				return
+			}
+			if uses && defs == nil {
+				defs = map[string]*dom.Node{}
+				collectDefs(p.Doc)
+			}
 			markup := serializeSVGWithUses(n, defs)
-			key := fmt.Sprintf("%02x%02x%02x%02x:%g:%g:%s", curColor.R, curColor.G, curColor.B, curColor.A, targetW, targetH, markup)
-			if p.svgCache[n] != key {
-				if img, _, err := skia.DecodeSVGWithOptions([]byte(markup), curColor, targetW, targetH); err == nil && img != nil {
-					p.Replaced[n] = img
-					p.svgCache[n] = key
-					p.boxDirty = true
-					p.frameDirty = true
+			if uses {
+				seen.hash = maphash.String(svgSeed, markup)
+				if p.svgCache[n] == seen {
+					return
 				}
+			}
+			if img, _, err := skia.DecodeSVGWithOptions([]byte(markup), curColor, targetW, targetH); err == nil && img != nil {
+				p.Replaced[n] = img
+				p.svgCache[n] = seen
+				p.boxDirty = true
+				p.frameDirty = true
 			}
 			return
 		}
@@ -808,6 +827,7 @@ func (p *Page) syncInlineSVGs() {
 	walk(p.Doc)
 }
 
+// rebindBoxStyles points a kept layout at the new styles.
 func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	if b == nil {
 		return
@@ -815,6 +835,17 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	if b.Node != nil {
 		if st := styles[b.Node]; st != nil {
 			b.Style = st
+		}
+	}
+	for i := range b.Lines {
+		for j := range b.Lines[i].Runs {
+			r := &b.Lines[i].Runs[j]
+			if r.Style != nil && r.Node != nil {
+				if st := styles[r.Node]; st != nil {
+					r.Style = st
+				}
+			}
+			rebindBoxStyles(r.Box, styles)
 		}
 	}
 	for _, c := range b.Children {
@@ -991,11 +1022,19 @@ func (p *Page) ensureBox() *layout.Box {
 	// Same cache as LayoutBox: lay out with the focus LayoutBox last used,
 	// so the cached tree is valid for both (LayoutBox checks lastFocused).
 	if p.boxDirty || p.lastBox == nil || p.lastWidth != w {
-		p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
-		p.lastWidth = w
-		p.boxDirty = false
+		p.layoutPage(w)
 	}
 	return p.lastBox
+}
+
+// layoutPage lays the page out at CSS width w.
+func (p *Page) layoutPage(w float64) {
+	if p.svgsDirty {
+		p.syncInlineSVGs()
+	}
+	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	p.lastWidth = w
+	p.boxDirty = false
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
@@ -1006,7 +1045,11 @@ func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
 // including atomic inline boxes on line runs (buttons, inputs), or for an
 // inline element the union of its line fragments.
 func (p *Page) Rect(n *dom.Node) (x, y, w, h float64, ok bool) {
-	x, y, w, h, ok = layout.NodeRect(p.ensureBox(), n)
+	root := p.ensureBox()
+	if p.boxes == nil || p.boxesOf != root {
+		p.boxes, p.boxesOf = layout.NewIndex(root), root
+	}
+	x, y, w, h, ok = p.boxes.NodeRect(n)
 	if !ok {
 		return 0, 0, 0, 0, false
 	}
@@ -1092,7 +1135,6 @@ func (p *Page) Changed() {
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
-	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
 }
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
@@ -1100,19 +1142,12 @@ func (p *Page) Changed() {
 func (p *Page) StyleChanged() {
 	p.stylesDirty = true
 	p.frameDirty = true
-	p.dirtyStyleNodes = p.dirtyStyleNodes[:0]
 }
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
 	p.stylesDirty = true
 	p.frameDirty = true
-	if n == nil || p.boxDirty {
-		return
-	}
-	if len(p.dirtyStyleNodes) <= 64 {
-		p.dirtyStyleNodes = append(p.dirtyStyleNodes, n)
-	}
 }
 
 // ---- __host bridge ----------------------------------------------------------
@@ -1553,42 +1588,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						}
 					}
 				case "img":
-					if src := n.Get("src"); src != "" && p.fetcher != nil {
-						evName := "error"
-						start := time.Now()
-						b, meta, err := p.fetchSubresourceWithMeta(p.ctxOrBG(), src, "image", n, imageAcceptHeader, imageTimeout, "", "", false)
-						dur := time.Since(start)
-						if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
-							entry := NetworkEntry{
-								Kind:       "image",
-								Method:     http.MethodGet,
-								URL:        meta.URL,
-								Status:     meta.Status,
-								DurationMS: dur.Milliseconds(),
-								Bytes:      len(b),
-								Referer:    meta.Referer,
-								Origin:     meta.Origin,
-							}
-							if err != nil {
-								entry.Error = err.Error()
-							}
-							p.AddNetwork(entry)
-						}
-						if err == nil {
-							if img, _, err := skia.Decode(b); err == nil {
-								p.Replaced[n] = img
-								p.boxDirty = true
-								p.frameDirty = true
-								evName = "load"
-							}
-						}
-						if p.Runtime != nil {
-							imgID := toIntAny(a[1])
-							p.Runtime.Post(func() {
-								_, _ = p.Runtime.Call("__dispatchEventByID", imgID, evName, false)
-							})
-						}
-					}
+					p.loadScriptImage(n, toIntAny(a[1]))
 				case "iframe":
 					p.handleIframeResource(n)
 				}
@@ -2114,11 +2114,11 @@ func (p *Page) ConsumeDOMChanged() bool {
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
-	if changed {
-		p.lastBox = nil // force next LayoutBox to re-lay out mutated DOM/styles
-	}
-	p.boxDirty = false
 	p.frameDirty = false
+	if p.boxDirty {
+		p.lastBox = nil // the next LayoutBox lays out again
+		p.boxDirty = false
+	}
 	return changed
 }
 

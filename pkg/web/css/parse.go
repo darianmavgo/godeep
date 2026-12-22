@@ -21,7 +21,7 @@ type Decl struct {
 	Important bool
 	Order     int
 
-	parsed declParsed
+	parsed *declParsed
 }
 
 // Rule is one selector plus its longhands.

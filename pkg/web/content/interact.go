@@ -159,10 +159,8 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 		p.RefreshStyles()
 	}
 	if p.lastBox == nil || p.boxDirty || math.Abs(p.lastWidth-width) > 0.5 || p.lastFocused != focused {
-		p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-		p.lastWidth = width
 		p.lastFocused = focused
-		p.boxDirty = false
+		p.layoutPage(width)
 	}
 	return p.lastBox
 }
@@ -494,6 +492,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	return res
 }
 
+// tickBudget is how long Tick runs waiting tasks before it lets the window
+// draw. One long task can still take longer.
+const tickBudget = 12 * time.Millisecond
+
 // Tick advances the page's JavaScript runtime (posted async tasks, due timers,
 // and animation frames) and reports whether the page needs a repaint.
 func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
@@ -504,12 +506,19 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	if p.Runtime == nil {
 		return imgs, 0, false
 	}
-	ran := false
-	for {
+	if p.scrollY != p.tickScrollY {
+		p.tickScrollY = p.scrollY
+		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
+		_, _ = p.Runtime.Call("__scheduleObserverCheck")
+	}
+	// Run what has arrived, but give the window its frame after tickBudget:
+	// a page that loads can have seconds of tasks waiting.
+	more := false
+	for start := time.Now(); !more; {
 		select {
 		case fn := <-p.Runtime.Posted():
 			p.Runtime.RunPosted(fn)
-			ran = true
+			more = time.Since(start) > tickBudget
 		default:
 			goto drained
 		}
@@ -522,11 +531,11 @@ drained:
 			p.Title = title
 		}
 	}
-	dirty = imgs || ran || wf || p.ConsumeDOMChanged()
+	dirty = p.ConsumeDOMChanged() || imgs
 	if d, ok := p.Runtime.NextTimer(); ok {
 		nextWait = d
 	}
-	return dirty, nextWait, p.Runtime.WantsFrame()
+	return dirty, nextWait, more || p.Runtime.WantsFrame()
 }
 
 // Outline returns headings (h1..h4) and links (a[href]) for sidebar navigation.
@@ -1286,7 +1295,7 @@ func setNodeValue(n *dom.Node, v string) {
 	}
 	n.SetAttr("value", v)
 	if n.Tag == "textarea" {
-		n.Children = nil
+		n.ReplaceChildren(nil)
 		if v != "" {
 			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
 		}

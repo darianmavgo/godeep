@@ -1,0 +1,609 @@
+package css
+
+import (
+	"hash/maphash"
+	"strings"
+	"sync"
+
+	"godeep/pkg/web/dom"
+)
+
+// Styler keeps the computed style of every element of a document and, after
+// the document changes, computes again only the styles the change can affect.
+// It learns of changes from the marks package dom leaves on mutated nodes
+// (dom.Node.StyleMarks) and traces them with the RuleSet's features.
+//
+// A Styler belongs to one goroutine.
+type Styler struct {
+	// Styles is the style of every element in the document.
+	Styles map[*dom.Node]*Style
+
+	rs      *RuleSet
+	mediaOn []bool
+	vw, vh  float64
+	dark    bool
+	built   bool
+
+	rootFont float64
+	remCache map[*declParsed]*remDecl
+	shared   map[shareKey]*Style // styles by the rules that made them
+
+	filter ancestorFilter
+	hits   []*crule
+	rules  []*Rule
+
+	gen     uint32
+	mutated []*dom.Node // changed since the last Update, for :has()
+	empties []*dom.Node // elements an :empty rule looks at
+	res     Result
+}
+
+// Result says what an Update did.
+type Result struct {
+	// Changed are the styles that are new since the last Update.
+	Changed []*Style
+	// Layout is set when a new style needs another layout: it lays out
+	// differently from the old one, or a layout holds copies of what changed.
+	Layout bool
+	// Elements is how many elements were restyled.
+	Elements int
+}
+
+// record is what a Styler remembers about one element (dom.Node.StyleRec).
+type record struct {
+	s                 *Styler
+	style             *Style
+	self, below, next uint64 // hashes of the names selectors test, by use
+	kids              []*dom.Node
+	has               uint64 // which RuleSet.feat.has compounds match
+	need              restyle
+	empty, watched    bool
+	gen               uint32
+	shadow            *Styler
+	shadowCSS         string
+}
+
+// restyle is how much of an element's subtree a change affects.
+type restyle uint8
+
+const (
+	restyleNone restyle = iota
+	restyleSelf         // the element, and what inherits from it
+	restyleTree         // the element and everything below it
+)
+
+type shareKey struct {
+	parent *Style
+	rules  uint64
+}
+
+// NewStyler returns a Styler that has computed nothing yet.
+func NewStyler(rs *RuleSet) *Styler {
+	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize}
+}
+
+// Update brings Styles up to date with doc.
+func (s *Styler) Update(doc *dom.Node) Result { return s.update(doc, nil, false) }
+
+func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
+	s.res = Result{}
+	vw, vh := Viewport()
+	dark := s.rs.DarkMode()
+	if !s.built || vw != s.vw || vh != s.vh || dark != s.dark {
+		all = true
+		s.vw, s.vh, s.dark = vw, vh, dark
+		s.mediaOn = s.mediaOn[:0]
+		for _, m := range s.rs.media {
+			s.mediaOn = append(s.mediaOn, EvalMediaFor(m, vw, vh, dark))
+		}
+	}
+	if !all {
+		s.trace(root)
+		if s.rs.feat.opaque && len(s.mutated) > 0 {
+			all = true
+		}
+	}
+	if all {
+		s.rebuild(root, inherit)
+	} else if root.StyleMarks != 0 {
+		s.children(root, inherit, false, false)
+		root.StyleMarks = 0
+	}
+	s.mutated = s.mutated[:0]
+	return s.res
+}
+
+func (s *Styler) rebuild(root *dom.Node, inherit *Style) {
+	s.Styles = make(map[*dom.Node]*Style, len(s.Styles))
+	s.shared = map[shareKey]*Style{}
+	s.empties = s.empties[:0]
+	s.built = true
+	s.gen++
+	s.children(root, inherit, true, true)
+	root.StyleMarks = 0
+}
+
+// trace finds which elements the marked changes affect and notes it in their
+// records. Elements new to the document are left to the restyling walk.
+func (s *Styler) trace(root *dom.Node) {
+	s.gen++
+	f := &s.rs.feat
+	if len(s.empties) > 0 {
+		// Changing a text node's data leaves no mark, but may change :empty.
+		live := s.empties[:0]
+		for _, n := range s.empties {
+			rec := s.rec(n)
+			if rec == nil || !rec.watched {
+				continue
+			}
+			live = append(live, n)
+			if isEmptyElement(n) != rec.empty {
+				n.MarkStyle(dom.StyleKids)
+			}
+		}
+		s.empties = live
+	}
+	if root.StyleMarks == 0 {
+		return
+	}
+	s.traceNode(root)
+	if len(f.has) == 0 {
+		return
+	}
+	for _, m := range s.mutated {
+		if f.hasSibling {
+			for _, c := range m.Children {
+				if r := s.rec(c); r != nil {
+					s.retryHas(c, r)
+				}
+			}
+		}
+		for n := m; n != nil && n != root; n = n.Parent {
+			rec := s.rec(n)
+			if rec == nil {
+				continue
+			}
+			if rec.gen == s.gen {
+				break // reached from another change already
+			}
+			rec.gen = s.gen
+			s.retryHas(n, rec)
+			if f.hasSibling && n.Parent != nil {
+				for _, sib := range n.Parent.Children {
+					if r := s.rec(sib); r != nil && sib != n {
+						s.retryHas(sib, r)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (s *Styler) retryHas(n *dom.Node, rec *record) {
+	bits, need := s.matchHasRules(n, rec.has)
+	if bits == rec.has {
+		return
+	}
+	rec.has = bits
+	rec.need = max(rec.need, need)
+	if s.rs.feat.siblings && n.Parent != nil {
+		s.traceSiblings(n.Parent)
+	}
+}
+
+// matchHasRules tries the compounds with :has() on n. need is how much to
+// restyle given the bits that differ from old.
+func (s *Styler) matchHasRules(n *dom.Node, old uint64) (bits uint64, need restyle) {
+	for i := range s.rs.feat.has {
+		h := &s.rs.feat.has[i]
+		if !matchCompound(&h.stripped, n, nil) || !matchCompound(&h.full, n, nil) {
+			continue
+		}
+		bits ^= 1 << (i & 63)
+	}
+	if diff := bits ^ old; diff != 0 {
+		need = restyleSelf
+		for i := range s.rs.feat.has {
+			if diff&(1<<(i&63)) != 0 && s.rs.feat.has[i].below {
+				need = restyleTree
+			}
+		}
+	}
+	return bits, need
+}
+
+func (s *Styler) rec(n *dom.Node) *record {
+	rec, _ := n.StyleRec.(*record)
+	if rec == nil || rec.s != s {
+		return nil
+	}
+	return rec
+}
+
+// traceNode reports whether siblings after n may match differently now.
+func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
+	f := &s.rs.feat
+	siblings := false
+	if n.StyleMarks&dom.StyleKids != 0 {
+		siblings = true
+		s.mutated = append(s.mutated, n)
+		if rec := s.rec(n); rec != nil {
+			for _, k := range rec.kids {
+				if k.Parent != n {
+					s.forget(k)
+				}
+			}
+			if !f.empty.none() {
+				need := f.empty.match(n)
+				rec.need = max(rec.need, need)
+				emptied = need != restyleNone
+			}
+		}
+	}
+	for _, c := range n.Children {
+		if c.StyleMarks == 0 || c.Type != dom.TypeElement {
+			continue
+		}
+		rec := s.rec(c)
+		if rec == nil || c.StyleMarks&dom.StyleNew != 0 {
+			s.forget(c)
+			continue // computed from scratch
+		}
+		if c.StyleMarks&dom.StyleAttr != 0 {
+			self, below, next := s.names(c)
+			if self != rec.self || below != rec.below || next != rec.next {
+				s.mutated = append(s.mutated, c)
+				rec.need = max(rec.need, restyleSelf)
+				if below != rec.below {
+					rec.need = restyleTree
+				}
+				siblings = siblings || next != rec.next
+				rec.self, rec.below, rec.next = self, below, next
+			}
+		}
+		if s.traceNode(c) {
+			siblings = true
+		}
+	}
+	if siblings {
+		s.traceSiblings(n)
+	}
+	return emptied
+}
+
+func (s *Styler) traceSiblings(parent *dom.Node) {
+	f := &s.rs.feat
+	if f.moved.none() {
+		return
+	}
+	for _, c := range parent.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		if rec := s.rec(c); rec != nil && rec.need != restyleTree {
+			rec.need = max(rec.need, f.moved.match(c))
+		}
+	}
+}
+
+// forget drops the styles of n, which left its place in the document, and of
+// what is or was below it.
+func (s *Styler) forget(n *dom.Node) {
+	rec := s.rec(n)
+	if rec == nil {
+		return
+	}
+	delete(s.Styles, n)
+	rec.watched = false
+	n.StyleRec = nil
+	if rec.shadow != nil {
+		for k := range rec.shadow.Styles {
+			delete(s.Styles, k)
+		}
+	}
+	for _, k := range rec.kids {
+		s.forget(k)
+	}
+	for _, k := range n.Children {
+		s.forget(k)
+	}
+}
+
+var nameSeed = maphash.MakeSeed()
+
+// names hashes the attributes of n that selectors test: on n itself, on an
+// ancestor, and on an earlier sibling of the element they style.
+func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
+	f := &s.rs.feat
+	put := func(u featUse, h uint64) {
+		if u != 0 {
+			self += h
+		}
+		if u&useBelow != 0 {
+			below += h
+		}
+		if u&useNext != 0 {
+			next += h
+		}
+	}
+	for k, v := range n.Attr {
+		if u := f.attr[k]; u != 0 {
+			put(u, maphash.String(nameSeed, k)*31+maphash.String(nameSeed, v))
+		}
+		switch k {
+		case "class":
+			eachClass(v, func(c string) {
+				if u := f.class[c]; u != 0 {
+					put(u, maphash.String(nameSeed, c)*17)
+				}
+			})
+		case "id":
+			if u := f.id[v]; u != 0 {
+				put(u, maphash.String(nameSeed, v)*13)
+			}
+		}
+	}
+	return self, below, next
+}
+
+func isEmptyElement(n *dom.Node) bool { return matchPseudo(&Pseudo{Name: "empty"}, n, nil) }
+
+// children visits the children of n. all is set when selectors may match
+// differently below n, inherited when what they inherit from n changed.
+func (s *Styler) children(n *dom.Node, st *Style, all, inherited bool) {
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			c.StyleMarks = 0
+			continue
+		}
+		s.element(c, st, all, inherited)
+	}
+}
+
+func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
+	rec := s.rec(n)
+	if rec == nil || n.StyleMarks&dom.StyleNew != 0 {
+		rec = &record{s: s}
+		n.StyleRec = rec
+		all = true
+	}
+	switch rec.need {
+	case restyleTree:
+		all = true
+	case restyleSelf:
+		inherited = true
+	}
+	rec.need = restyleNone
+	marks := n.StyleMarks
+	n.StyleMarks = 0
+	st := rec.style
+	below := false // whether what children inherit changed
+	if all || inherited {
+		st = s.compute(n, rec, parent, all)
+		old := rec.style
+		rec.style = st
+		s.Styles[n] = st
+		s.res.Elements++
+		if st != old {
+			s.res.Changed = append(s.res.Changed, st)
+			if !st.LayoutEqual(old) || !st.bakedEqual(old) {
+				s.res.Layout = true
+			}
+			below = !all && (old == nil || !st.inheritEqual(old))
+		}
+		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
+			s.rootFont = st.FontSize
+			s.remCache = map[*declParsed]*remDecl{}
+			s.shared = map[shareKey]*Style{}
+			all = true
+		}
+	}
+	if all || marks&dom.StyleKids != 0 {
+		rec.kids = n.Children
+	}
+	if all || below || marks != 0 {
+		if len(n.Children) > 0 {
+			s.filter.add(n, 1)
+			s.children(n, st, all, below)
+			s.filter.add(n, ^uint16(0))
+		}
+		if n.ShadowRoot != nil {
+			s.shadowTree(n, rec, st, all || below)
+		}
+	}
+}
+
+var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
+
+// shadowTree styles the shadow tree of host n with the rules it holds.
+func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) {
+	var b strings.Builder
+	n.ShadowRoot.Walk(func(sn *dom.Node) {
+		if sn.Type == dom.TypeElement && sn.Tag == "style" {
+			b.WriteString(sn.TextContent())
+			b.WriteByte('\n')
+		}
+	})
+	if css := b.String(); rec.shadow == nil || rec.shadowCSS != css {
+		ua, order := uaRules()
+		rules := append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...)
+		rs := NewRuleSet(rules)
+		if s.rs.darkModeSet {
+			rs.SetDarkMode(s.dark)
+		}
+		rec.shadow, rec.shadowCSS = NewStyler(rs), css
+		rec.shadow.rootFont = s.rootFont
+		rec.shadow.remCache = map[*declParsed]*remDecl{}
+	}
+	sub := rec.shadow
+	if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
+		sub.rs.SetDarkMode(s.dark)
+	}
+	if sub.rootFont != s.rootFont {
+		sub.rootFont = s.rootFont
+		sub.remCache = map[*declParsed]*remDecl{}
+		all = true
+	}
+	before := sub.Styles
+	res := sub.update(n.ShadowRoot, st, all)
+	if res.Elements > 0 || len(before) != len(sub.Styles) {
+		for k := range before {
+			if sub.Styles[k] == nil {
+				delete(s.Styles, k)
+			}
+		}
+		for k, v := range sub.Styles {
+			s.Styles[k] = v
+		}
+	}
+	s.res.Changed = append(s.res.Changed, res.Changed...)
+	s.res.Layout = s.res.Layout || res.Layout
+	s.res.Elements += res.Elements
+}
+
+// bakedEqual compares what a layout copies out of the style although it only
+// matters to paint: text colors and images.
+func (a *Style) bakedEqual(b *Style) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Color == b.Color && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
+		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After)
+}
+
+// inheritEqual reports whether children inherit the same from a and b.
+func (a *Style) inheritEqual(b *Style) bool {
+	return a == b || a.Color == b.Color && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
+		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
+		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
+		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
+		a.Vars.equal(b.Vars)
+}
+
+// match appends the rules of idx that match n to s.hits.
+func (s *Styler) match(idx *ruleIndex, n *dom.Node) {
+	try := func(list []*crule) {
+		for _, c := range list {
+			if c.media >= 0 && !s.mediaOn[c.media] {
+				continue
+			}
+			if !c.simple {
+				if c.nanc > 0 && !s.filter.mayMatch(c) {
+					continue
+				}
+				sel := &c.r.Sel
+				if !matchFrom(sel, len(sel.Parts)-1, n, nil) {
+					continue
+				}
+			}
+			s.hits = append(s.hits, c)
+		}
+	}
+	try(idx.universal)
+	try(idx.byTag[n.Tag])
+	if len(idx.byAttr) > 0 {
+		for k := range n.Attr {
+			try(idx.byAttr[k])
+		}
+	}
+	if len(idx.byID) > 0 {
+		if id := n.Get("id"); id != "" {
+			try(idx.byID[id])
+		}
+	}
+	if len(idx.byClass) > 0 {
+		if cl := n.Get("class"); cl != "" {
+			eachClass(cl, func(c string) { try(idx.byClass[c]) })
+		}
+	}
+}
+
+func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *Style {
+	f := &s.rs.feat
+	if fresh {
+		rec.self, rec.below, rec.next = s.names(n)
+	}
+	if len(f.has) > 0 {
+		rec.has, _ = s.matchHasRules(n, rec.has)
+	}
+	if !f.empty.none() && f.empty.match(n) != restyleNone {
+		rec.empty = isEmptyElement(n)
+		if !rec.watched {
+			rec.watched = true
+			s.empties = append(s.empties, n)
+		}
+	}
+	if parent == nil {
+		parent = Initial()
+	}
+	s.hits = s.hits[:0]
+	s.match(&s.rs.main, n)
+	main := len(s.hits)
+	if s.rs.before.count > 0 {
+		s.match(&s.rs.before, n)
+	}
+	before := len(s.hits)
+	if s.rs.after.count > 0 {
+		s.match(&s.rs.after, n)
+	}
+
+	// Elements with the same parent style and rules have the same style,
+	// unless their attributes take part.
+	share := n.Get("style") == "" && n.Get("bgcolor") == ""
+	switch n.Tag {
+	case "table", "td", "th", "tr", "form":
+		share = false
+	}
+	var key shareKey
+	if share {
+		// Attribute buckets are visited in map order, so hash commutatively.
+		var h uint64
+		for i, c := range s.hits {
+			x := uint64(c.seq) + 1
+			if i >= before {
+				x |= 2 << 32
+			} else if i >= main {
+				x |= 1 << 32
+			}
+			x *= 0x9e3779b97f4a7c15
+			x ^= x >> 29
+			h += x * 0xbf58476d1ce4e5b9
+		}
+		key = shareKey{parent, h}
+		if st := s.shared[key]; st != nil {
+			return st
+		}
+	}
+	root := s.rootFont
+	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
+		root = RootFontSize // rem on the root element itself is the initial size
+	}
+	take := func(from, to int) []*Rule {
+		s.rules = s.rules[:0]
+		for _, c := range s.hits[from:to] {
+			s.rules = append(s.rules, c.r)
+		}
+		return s.rules
+	}
+	st := computeStyle(n, parent, take(0, main), "", s.dark, root, s.remCache)
+	if before > main {
+		if p := computeStyle(n, st, take(main, before), "before", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
+			st.Before = p
+		}
+	}
+	if len(s.hits) > before {
+		if p := computeStyle(n, st, take(before, len(s.hits)), "after", s.dark, root, s.remCache); p.HasContent && p.Display != "none" {
+			st.After = p
+		}
+	}
+	if share {
+		if len(s.shared) > 1<<14 {
+			s.shared = map[shareKey]*Style{}
+		}
+		if s.shared == nil {
+			s.shared = map[shareKey]*Style{}
+		}
+		s.shared[key] = st
+	}
+	return st
+}

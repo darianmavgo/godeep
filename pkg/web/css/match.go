@@ -16,13 +16,13 @@ func Match(sel Selector, n *dom.Node) bool {
 // Selectors targeting a pseudo-element (::before / ::after) never match the
 // host element directly.
 func MatchScope(sel Selector, n, scope *dom.Node) bool {
-	return sel.PseudoElem == "" && len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, scope)
+	return sel.PseudoElem == "" && len(sel.Parts) > 0 && matchFrom(&sel, len(sel.Parts)-1, n, scope)
 }
 
 // MatchPseudoElem reports whether sel targets pseudoElem ("before" or "after")
 // on element n.
 func MatchPseudoElem(sel Selector, n *dom.Node, pseudoElem string) bool {
-	return sel.PseudoElem == pseudoElem && len(sel.Parts) > 0 && matchFrom(sel, len(sel.Parts)-1, n, nil)
+	return sel.PseudoElem == pseudoElem && len(sel.Parts) > 0 && matchFrom(&sel, len(sel.Parts)-1, n, nil)
 }
 
 // MatchAny reports whether any selector in the list matches n.
@@ -42,8 +42,8 @@ func MatchAnyScope(list []Selector, n, scope *dom.Node) bool {
 
 // matchFrom matches Parts[:i+1] with Parts[i] on n, backtracking over the
 // ancestors and siblings a loose combinator can reach.
-func matchFrom(sel Selector, i int, n, scope *dom.Node) bool {
-	if !matchCompound(sel.Parts[i], n, scope) {
+func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
+	if !matchCompound(&sel.Parts[i], n, scope) {
 		return false
 	}
 	if i == 0 {
@@ -86,7 +86,7 @@ func prevElement(n *dom.Node) *dom.Node {
 	return nil
 }
 
-func matchCompound(c Compound, n, scope *dom.Node) bool {
+func matchCompound(c *Compound, n, scope *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement {
 		return false
 	}
@@ -107,13 +107,13 @@ func matchCompound(c Compound, n, scope *dom.Node) bool {
 			}
 		}
 	}
-	for _, a := range c.Attrs {
-		if !matchAttr(a, n) {
+	for i := range c.Attrs {
+		if !matchAttr(&c.Attrs[i], n) {
 			return false
 		}
 	}
-	for _, p := range c.Pseudos {
-		if !matchPseudo(p, n, scope) {
+	for i := range c.Pseudos {
+		if !matchPseudo(&c.Pseudos[i], n, scope) {
 			return false
 		}
 	}
@@ -129,7 +129,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func matchAttr(a AttrSel, n *dom.Node) bool {
+func matchAttr(a *AttrSel, n *dom.Node) bool {
 	if !n.HasAttr(a.Name) {
 		return false
 	}
@@ -156,7 +156,7 @@ func matchAttr(a AttrSel, n *dom.Node) bool {
 	return false
 }
 
-func matchPseudo(p Pseudo, n, scope *dom.Node) bool {
+func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	switch p.Name {
 	case "first-child":
 		return nth(n, 0, 1, false, false)

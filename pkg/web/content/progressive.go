@@ -315,18 +315,18 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 
 // imageJob is one unique image URL and the nodes/styles that show it.
 type imageJob struct {
-	ref        string
-	el         *dom.Node // originating element for crossorigin / referrerpolicy
-	nodes      []*dom.Node
-	bgStyles   []*css.Style
-	maskStyles []*css.Style
-	bg         bool   // CSS background-image or mask-image (else <img src> / preload)
-	mask       bool   // CSS mask-image (fetches in CORS mode with Origin)
+	ref            string
+	el             *dom.Node // originating element for crossorigin / referrerpolicy
+	nodes          []*dom.Node
+	bgStyles       []*css.Style
+	maskStyles     []*css.Style
+	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
+	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
 	referrer       string // originating stylesheet URL for CSS url(...)
 	referrerPolicy string // originating stylesheet's Referrer-Policy header
 	img            image.Image
-	warn       string
+	warn           string
 }
 
 // backgroundImageJobs lists the unique CSS background-image and mask-image URLs
@@ -456,10 +456,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 // attachStyleImages populates st.BGImg and st.MaskImg on computed styles from
 // p.urlImages (and decodes inline data: URIs synchronously if not yet cached)
 // so CSS background-image and mask-image survive JS-triggered restyles.
-func (p *Page) attachStyleImages() {
-	if p == nil || len(p.Styles) == 0 {
-		return
-	}
+func (p *Page) attachStyleImages(changed []*css.Style) {
 	resolve := func(ref string) image.Image {
 		if ref == "" {
 			return nil
@@ -493,13 +490,108 @@ func (p *Page) attachStyleImages() {
 			st.MaskImg = resolve(st.MaskImage)
 		}
 	}
-	for _, st := range p.Styles {
+	for _, st := range changed {
 		attach(st)
 		if st != nil {
 			attach(st.Before)
 			attach(st.After)
 		}
 	}
+}
+
+// loadStyleImages downloads the background and mask images that styles
+// computed after the page loaded brought in (a class toggled, an element
+// added). LoadHTMLWithOptions fetches the ones before that.
+func (p *Page) loadStyleImages(changed []*css.Style) {
+	if p.async == nil || p.attemptedImages == nil || p.Runtime == nil {
+		return
+	}
+	add := func(ref string, mask bool) {
+		if ref == "" || p.attemptedImages[ref] || strings.HasPrefix(ref, "data:") {
+			return
+		}
+		p.attemptedImages[ref] = true
+		j := &imageJob{ref: ref, bg: true, mask: mask}
+		if sr, ok := p.cssReferrers[ref]; ok {
+			j.referrer, j.referrerPolicy = sr.url, sr.policy
+		}
+		p.downloadImage(j, func(img image.Image) {
+			if img == nil {
+				return
+			}
+			if p.urlImages == nil {
+				p.urlImages = map[string]image.Image{}
+			}
+			p.urlImages[ref] = img
+			seen := map[*css.Style]bool{}
+			var attach []*css.Style
+			for _, st := range p.Styles {
+				if !seen[st] {
+					seen[st] = true
+					attach = append(attach, st)
+				}
+			}
+			p.attachStyleImages(attach)
+			p.boxDirty, p.frameDirty = true, true
+		})
+	}
+	for _, st := range changed {
+		for _, s := range []*css.Style{st, st.Before, st.After} {
+			if s != nil {
+				add(s.BackgroundImage, false)
+				add(s.MaskImage, true)
+			}
+		}
+	}
+}
+
+// loadScriptImage starts the download of the src that a script gave to img
+// n, and fires load or error when it ends. The script goes on meanwhile, as
+// in any browser.
+func (p *Page) loadScriptImage(n *dom.Node, id int) {
+	src := n.Get("src")
+	if src == "" || p.fetcher == nil || p.Runtime == nil {
+		return
+	}
+	p.downloadImage(&imageJob{ref: src, el: n}, func(img image.Image) {
+		if n.Get("src") != src {
+			return // changed again: that download reports
+		}
+		event := "error"
+		if img != nil {
+			event = "load"
+			if p.Replaced[n] != img {
+				p.Replaced[n] = img
+				if n.Parent != nil {
+					p.boxDirty, p.frameDirty = true, true
+				}
+			}
+		}
+		_, _ = p.Runtime.Call("__dispatchEventByID", id, event, false)
+	})
+}
+
+// downloadImage fetches and decodes j in the background and calls done on the
+// page's goroutine, with nil if it failed.
+func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
+	if p.imageSlots == nil {
+		p.imageSlots = make(chan struct{}, assetWorkers)
+	}
+	rt, slots, ctx := p.Runtime, p.imageSlots, p.ctxOrBG()
+	rt.Begin()
+	p.spawn(func(context.Context) {
+		var img image.Image
+		select {
+		case slots <- struct{}{}:
+			img, _ = p.fetchImageJob(ctx, j)
+			<-slots
+		case <-ctx.Done():
+		}
+		rt.Post(func() {
+			defer rt.Done()
+			done(img)
+		})
+	})
 }
 
 // asyncImages is the state shared between a Page and its background image

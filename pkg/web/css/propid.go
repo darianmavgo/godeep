@@ -189,6 +189,7 @@ var propByName = map[string]propID{
 type declParsed struct {
 	id         propID
 	hasVar     bool
+	hasRem     bool // rewritten when the root font size is not 16px
 	lenVal     Length
 	lenOK      bool
 	colVal     color.NRGBA
@@ -202,12 +203,13 @@ type declParsed struct {
 	shadows    []BoxShadow
 }
 
-func preparseDecl(prop, val string) declParsed {
+func preparseDecl(prop, val string) *declParsed {
 	id := propByName[prop]
-	dp := declParsed{
+	dp := &declParsed{
 		id:     id,
 		hasVar: strings.Contains(val, "var("),
 	}
+	dp.hasRem = !dp.hasVar && hasRemUnit(val)
 	if dp.hasVar || id == propCustom {
 		return dp
 	}

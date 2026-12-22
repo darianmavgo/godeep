@@ -90,3 +90,58 @@ func inside(n, target *dom.Node) bool {
 	}
 	return false
 }
+
+// Index answers NodeRect for one layout without searching the whole tree for
+// every element: scripts ask for hundreds of rectangles between two changes.
+type Index struct {
+	root  *Box
+	boxes map[*dom.Node]*Box
+}
+
+// NewIndex indexes the boxes below root.
+func NewIndex(root *Box) *Index {
+	ix := &Index{root: root, boxes: map[*dom.Node]*Box{}}
+	var walk func(*Box)
+	walk = func(b *Box) {
+		if b == nil {
+			return
+		}
+		if b.Node != nil {
+			if _, dup := ix.boxes[b.Node]; !dup {
+				ix.boxes[b.Node] = b
+			}
+		}
+		for i := range b.Lines {
+			for j := range b.Lines[i].Runs {
+				walk(b.Lines[i].Runs[j].Box)
+			}
+		}
+		for _, c := range b.Children {
+			walk(c)
+		}
+	}
+	walk(root)
+	return ix
+}
+
+// NodeRect is what the function NodeRect returns for the indexed layout.
+func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
+	if target == nil {
+		return 0, 0, 0, 0, false
+	}
+	if b := ix.boxes[target]; b != nil {
+		return b.X, b.Y, b.W, b.H, true
+	}
+	// An inline element's fragments are on the lines of the nearest box
+	// around it. Boxes taken out of the flow hang elsewhere, so an empty
+	// answer from there is checked against the whole layout.
+	for n := target.Parent; n != nil; n = n.Parent {
+		if b := ix.boxes[n]; b != nil {
+			if x, y, w, h, ok = NodeRect(b, target); ok {
+				return x, y, w, h, true
+			}
+			break
+		}
+	}
+	return NodeRect(ix.root, target)
+}

@@ -43,7 +43,38 @@ type Node struct {
 	// Owner is the document that created or adopted the node.
 	Owner *Node
 
+	// StyleMarks are the changes package css has not looked at yet, and
+	// StyleRec is what it keeps about the node.
+	StyleMarks StyleMark
+	StyleRec   any
+
 	attrOrder []string
+}
+
+// StyleMark is a set of changes to a node since its style was last computed.
+type StyleMark uint8
+
+const (
+	StyleAttr  StyleMark = 1 << iota // an attribute changed
+	StyleKids                        // a child was added or removed
+	StyleNew                         // the node was inserted
+	StyleBelow                       // a descendant has a mark
+)
+
+// MarkStyle adds marks to n and tells its ancestors.
+func (n *Node) MarkStyle(m StyleMark) {
+	n.StyleMarks |= m
+	for {
+		up := n.Parent
+		if up == nil {
+			up = n.ShadowHost
+		}
+		if up == nil || up.StyleMarks&StyleBelow != 0 {
+			return
+		}
+		up.StyleMarks |= StyleBelow
+		n = up
+	}
 }
 
 // Parse reads an HTML document as a scripting-enabled browser would:

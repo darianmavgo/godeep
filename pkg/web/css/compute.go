@@ -122,7 +122,7 @@ type Style struct {
 	GridRowStart      string
 	GridRowEnd        string
 
-	Vars map[string]string
+	Vars *Vars // inherited custom properties
 
 	Content    string
 	HasContent bool
@@ -204,551 +204,41 @@ func Initial() *Style {
 	}
 }
 
-type ruleIndex struct {
-	byID      map[string][]Rule
-	byClass   map[string][]Rule
-	byTag     map[string][]Rule
-	universal []Rule
-	count     int
-}
-
-func (idx *ruleIndex) add(r Rule) {
-	idx.count++
-	if len(r.Sel.Parts) == 0 {
-		idx.universal = append(idx.universal, r)
-		return
-	}
-	key := r.Sel.Parts[len(r.Sel.Parts)-1]
-	switch {
-	case key.ID != "":
-		if idx.byID == nil {
-			idx.byID = map[string][]Rule{}
-		}
-		idx.byID[key.ID] = append(idx.byID[key.ID], r)
-	case len(key.Classes) > 0:
-		if idx.byClass == nil {
-			idx.byClass = map[string][]Rule{}
-		}
-		idx.byClass[key.Classes[0]] = append(idx.byClass[key.Classes[0]], r)
-	case key.Tag != "" && key.Tag != "*":
-		if idx.byTag == nil {
-			idx.byTag = map[string][]Rule{}
-		}
-		idx.byTag[key.Tag] = append(idx.byTag[key.Tag], r)
-	default:
-		idx.universal = append(idx.universal, r)
-	}
-}
-
-func (idx *ruleIndex) gather(n *dom.Node, dst []Rule) []Rule {
-	dst = append(dst[:0], idx.universal...)
-	if tagRules := idx.byTag[n.Tag]; len(tagRules) > 0 {
-		dst = append(dst, tagRules...)
-	}
-	if id := n.Get("id"); id != "" {
-		if idRules := idx.byID[id]; len(idRules) > 0 {
-			dst = append(dst, idRules...)
-		}
-	}
-	if clsAttr := n.Get("class"); clsAttr != "" && len(idx.byClass) > 0 {
-		var seen map[string]bool
-		firstClass := ""
-		i := 0
-		for i < len(clsAttr) {
-			for i < len(clsAttr) && isSpace(clsAttr[i]) {
-				i++
-			}
-			start := i
-			for i < len(clsAttr) && !isSpace(clsAttr[i]) {
-				i++
-			}
-			if i == start {
-				break
-			}
-			c := clsAttr[start:i]
-			cr := idx.byClass[c]
-			if len(cr) == 0 {
-				continue
-			}
-			if firstClass == "" {
-				firstClass = c
-			} else if firstClass == c {
-				continue
-			} else {
-				if seen == nil {
-					seen = map[string]bool{firstClass: true, c: true}
-				} else if seen[c] {
-					continue
-				} else {
-					seen[c] = true
-				}
-			}
-			dst = append(dst, cr...)
-		}
-	}
-	return dst
-}
-
-// RuleSet indexes CSS rules by the rightmost compound selector's ID, class,
-// or tag name (mirroring Blink's RuleSet) so style computation avoids scanning
-// unrelated rules on every element.
-type RuleSet struct {
-	byID          map[string][]Rule
-	byClass       map[string][]Rule
-	byTag         map[string][]Rule
-	universal     []Rule
-	before        ruleIndex
-	after         ruleIndex
-	hasPositional bool
-	darkMode      bool
-	darkModeSet   bool
-}
-
-// SetDarkMode overrides prefers-color-scheme evaluation for this RuleSet.
-func (rs *RuleSet) SetDarkMode(dark bool) {
-	if rs == nil {
-		return
-	}
-	rs.darkMode = dark
-	rs.darkModeSet = true
-}
-
-// DarkMode reports whether prefers-color-scheme: dark is active for this RuleSet.
-func (rs *RuleSet) DarkMode() bool {
-	if rs != nil && rs.darkModeSet {
-		return rs.darkMode
-	}
-	return DarkMode()
-}
-
-// NewRuleSet builds an indexed RuleSet from rules.
-func NewRuleSet(rules []Rule) *RuleSet {
-	rs := &RuleSet{
-		byID:    map[string][]Rule{},
-		byClass: map[string][]Rule{},
-		byTag:   map[string][]Rule{},
-	}
-	for _, r := range rules {
-		if selectorIsPositional(r.Sel) {
-			rs.hasPositional = true
-		}
-		if r.Sel.PseudoElem == "before" {
-			rs.before.add(r)
-			continue
-		}
-		if r.Sel.PseudoElem == "after" {
-			rs.after.add(r)
-			continue
-		}
-		if len(r.Sel.Parts) == 0 {
-			rs.universal = append(rs.universal, r)
-			continue
-		}
-		key := r.Sel.Parts[len(r.Sel.Parts)-1]
-		switch {
-		case key.ID != "":
-			rs.byID[key.ID] = append(rs.byID[key.ID], r)
-		case len(key.Classes) > 0:
-			rs.byClass[key.Classes[0]] = append(rs.byClass[key.Classes[0]], r)
-		case key.Tag != "" && key.Tag != "*":
-			rs.byTag[key.Tag] = append(rs.byTag[key.Tag], r)
-		default:
-			rs.universal = append(rs.universal, r)
-		}
-	}
-	return rs
-}
-
-func selectorIsPositional(sel Selector) bool {
-	for _, comb := range sel.Combs {
-		if comb == '+' || comb == '~' {
-			return true
-		}
-	}
-	for _, part := range sel.Parts {
-		for _, p := range part.Pseudos {
-			switch p.Name {
-			case "first-child", "last-child", "only-child",
-				"first-of-type", "last-of-type", "only-of-type",
-				"nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type",
-				"empty", "has":
-				return true
-			case "not", "is", "where":
-				for _, a := range p.Args {
-					if selectorIsPositional(a) {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
-}
-
-type shareKey struct {
-	parentCanon uint32
-	tag         string
-	class       string
-}
-
-type shareEntry struct {
-	st    *Style
-	canon uint32
-}
-
-// onlyClassOrEmpty reports whether n has no attributes other than "class"
-// (so no #id, inline style, or [attr] selector can distinguish it from a
-// sibling with the same tag and class).
-func onlyClassOrEmpty(n *dom.Node) bool {
-	switch len(n.Attr) {
-	case 0:
-		return true
-	case 1:
-		_, ok := n.Attr["class"]
-		return ok
-	default:
-		return false
-	}
-}
-
-// HasPositional reports whether the RuleSet contains sibling or structural
-// positional selectors (:first-child, :nth-child, +, ~) that prevent
-// subtree-local incremental style recalculation.
-func (rs *RuleSet) HasPositional() bool { return rs != nil && rs.hasPositional }
-
-// ApplySubtree recomputes styles for root and its descendants in place inside
-// out using sibling style sharing, returning true if any layout-affecting property changed.
-func (rs *RuleSet) ApplySubtree(root *dom.Node, parent *Style, out map[*dom.Node]*Style) (layoutChanged bool) {
-	if root == nil || out == nil {
-		return false
-	}
-	return rs.ApplyDirtyNodes([]*dom.Node{root}, out)
-}
-
-// ApplyDirtyNodes recomputes styles for a batch of dirty subtrees in place inside
-// out with cross-subtree style sharing, returning true if any layout-affecting
-// property changed.
-func (rs *RuleSet) ApplyDirtyNodes(nodes []*dom.Node, out map[*dom.Node]*Style) (layoutChanged bool) {
-	if len(nodes) == 0 || out == nil {
-		return false
-	}
-	var cand []Rule
-	share := make(map[shareKey]shareEntry, 16)
-	parentCanonMap := make(map[*Style]uint32, 8)
-	var nextCanon uint32 = 1
-	vw, vh := Viewport()
-	dark := rs.DarkMode()
-
-	var walk func(*dom.Node, *Style, uint32)
-	walk = func(n *dom.Node, par *Style, parCanon uint32) {
-		if par == nil {
-			par = Initial()
-		}
-		next := par
-		curCanon := parCanon
-		if n.Type == dom.TypeElement {
-			shareable := onlyClassOrEmpty(n)
-			var sk shareKey
-			if shareable {
-				sk = shareKey{parentCanon: parCanon, tag: n.Tag, class: n.Attr["class"]}
-				if ent, ok := share[sk]; ok {
-					oldSt := out[n]
-					out[n] = ent.st
-					if !ent.st.LayoutEqual(oldSt) {
-						layoutChanged = true
-					}
-					next = ent.st
-					curCanon = ent.canon
-					for _, c := range n.Children {
-						walk(c, next, curCanon)
-					}
-					return
-				}
-			}
-			cand = cand[:0]
-			cand = append(cand, rs.universal...)
-			if tagRules := rs.byTag[n.Tag]; len(tagRules) > 0 {
-				cand = append(cand, tagRules...)
-			}
-			if id := n.Get("id"); id != "" {
-				if idRules := rs.byID[id]; len(idRules) > 0 {
-					cand = append(cand, idRules...)
-				}
-			}
-			if clsAttr := n.Get("class"); clsAttr != "" && len(rs.byClass) > 0 {
-				var seen map[string]bool
-				firstClass := ""
-				i := 0
-				for i < len(clsAttr) {
-					for i < len(clsAttr) && isSpace(clsAttr[i]) {
-						i++
-					}
-					start := i
-					for i < len(clsAttr) && !isSpace(clsAttr[i]) {
-						i++
-					}
-					if i == start {
-						break
-					}
-					c := clsAttr[start:i]
-					cr := rs.byClass[c]
-					if len(cr) == 0 {
-						continue
-					}
-					if firstClass == "" {
-						firstClass = c
-					} else if firstClass == c {
-						continue
-					} else {
-						if seen == nil {
-							seen = map[string]bool{firstClass: true, c: true}
-						} else if seen[c] {
-							continue
-						} else {
-							seen[c] = true
-						}
-					}
-					cand = append(cand, cr...)
-				}
-			}
-			oldSt := out[n]
-			st := computeWithMedia(n, par, cand, vw, vh, dark)
-			rs.attachPseudos(n, st, vw, vh, dark)
-			out[n] = st
-			if !st.LayoutEqual(oldSt) {
-				layoutChanged = true
-			}
-			next = st
-			nextCanon++
-			curCanon = nextCanon
-			if shareable {
-				share[sk] = shareEntry{st: st, canon: curCanon}
-			}
-		}
-		for _, c := range n.Children {
-			walk(c, next, curCanon)
-		}
-		if n.ShadowRoot != nil {
-			order := 0
-			shadowRules := Parse(UserAgent, OriginUA, &order)
-			n.ShadowRoot.Walk(func(sn *dom.Node) {
-				if sn.Type == dom.TypeElement && sn.Tag == "style" {
-					shadowRules = append(shadowRules, Parse(sn.TextContent(), OriginAuthor, &order)...)
-				}
-			})
-			srs := NewRuleSet(shadowRules)
-			if rs.darkModeSet {
-				srs.SetDarkMode(dark)
-			}
-			for k, v := range srs.applyWithParent(n.ShadowRoot, next) {
-				out[k] = v
-			}
-		}
-	}
-
-	for _, dn := range nodes {
-		if dn == nil {
-			continue
-		}
-		var par *Style
-		if dn.Parent != nil {
-			par = out[dn.Parent]
-		}
-		if par == nil {
-			par = Initial()
-		}
-		pc, ok := parentCanonMap[par]
-		if !ok {
-			nextCanon++
-			pc = nextCanon
-			parentCanonMap[par] = pc
-		}
-		walk(dn, par, pc)
-	}
-	return layoutChanged
-}
-
-// Apply computes a style for every element in doc using the indexed RuleSet
-// and ancestor-exact style sharing when no positional selectors are active.
-func (rs *RuleSet) Apply(doc *dom.Node) map[*dom.Node]*Style {
-	return rs.applyWithParent(doc, nil)
-}
-
-func (rs *RuleSet) applyWithParent(doc *dom.Node, rootParent *Style) map[*dom.Node]*Style {
-	out := map[*dom.Node]*Style{}
-	var cand []Rule
-	var share map[shareKey]shareEntry
-	if !rs.hasPositional {
-		share = map[shareKey]shareEntry{}
-	}
-	var nextCanon uint32 = 1
-	vw, vh := Viewport()
-	dark := rs.DarkMode()
-
-	var walk func(*dom.Node, *Style, uint32)
-	walk = func(n *dom.Node, parent *Style, parentCanon uint32) {
-		if parent == nil {
-			parent = Initial()
-		}
-		next := parent
-		curCanon := parentCanon
-		if n.Type == dom.TypeElement {
-			shareable := share != nil && n.ShadowRoot == nil && onlyClassOrEmpty(n) && n.Tag != "td" && n.Tag != "th"
-			var sk shareKey
-			if shareable {
-				sk = shareKey{parentCanon: parentCanon, tag: n.Tag, class: n.Attr["class"]}
-				if ent, ok := share[sk]; ok {
-					out[n] = ent.st
-					next = ent.st
-					curCanon = ent.canon
-					for _, c := range n.Children {
-						walk(c, next, curCanon)
-					}
-					return
-				}
-			}
-			cand = cand[:0]
-			cand = append(cand, rs.universal...)
-			if tagRules := rs.byTag[n.Tag]; len(tagRules) > 0 {
-				cand = append(cand, tagRules...)
-			}
-			if id := n.Get("id"); id != "" {
-				if idRules := rs.byID[id]; len(idRules) > 0 {
-					cand = append(cand, idRules...)
-				}
-			}
-			if clsAttr := n.Get("class"); clsAttr != "" && len(rs.byClass) > 0 {
-				// Zero-allocation whitespace scan of class attribute.
-				var seen map[string]bool
-				firstClass := ""
-				i := 0
-				for i < len(clsAttr) {
-					for i < len(clsAttr) && isSpace(clsAttr[i]) {
-						i++
-					}
-					start := i
-					for i < len(clsAttr) && !isSpace(clsAttr[i]) {
-						i++
-					}
-					if i == start {
-						break
-					}
-					c := clsAttr[start:i]
-					cr := rs.byClass[c]
-					if len(cr) == 0 {
-						continue
-					}
-					if firstClass == "" {
-						firstClass = c
-					} else if firstClass == c {
-						continue
-					} else {
-						if seen == nil {
-							seen = map[string]bool{firstClass: true, c: true}
-						} else if seen[c] {
-							continue
-						} else {
-							seen[c] = true
-						}
-					}
-					cand = append(cand, cr...)
-				}
-			}
-			st := computeWithMedia(n, parent, cand, vw, vh, dark)
-			rs.attachPseudos(n, st, vw, vh, dark)
-			out[n] = st
-			next = st
-			nextCanon++
-			curCanon = nextCanon
-			if shareable {
-				share[sk] = shareEntry{st: st, canon: curCanon}
-			}
-		}
-		for _, c := range n.Children {
-			walk(c, next, curCanon)
-		}
-		if n.ShadowRoot != nil {
-			order := 0
-			shadowRules := Parse(UserAgent, OriginUA, &order)
-			n.ShadowRoot.Walk(func(sn *dom.Node) {
-				if sn.Type == dom.TypeElement && sn.Tag == "style" {
-					shadowRules = append(shadowRules, Parse(sn.TextContent(), OriginAuthor, &order)...)
-				}
-			})
-			srs := NewRuleSet(shadowRules)
-			if rs.darkModeSet {
-				srs.SetDarkMode(dark)
-			}
-			for k, v := range srs.applyWithParent(n.ShadowRoot, next) {
-				out[k] = v
-			}
-		}
-	}
-	walk(doc, rootParent, 0)
-	return out
-}
-
-// Apply computes a style for every element, parent before child.
-func Apply(doc *dom.Node, rules []Rule) map[*dom.Node]*Style {
-	return NewRuleSet(rules).Apply(doc)
-}
-
+// winner is the declaration ahead in the cascade for one property. key packs
+// rank and specificity so comparing two is one integer comparison.
 type winner struct {
-	rank   int
-	spec   [3]int
+	key    uint64
 	order  int
 	val    string
-	parsed declParsed
+	parsed *declParsed
 }
 
-func better(a, b winner) bool {
-	if a.rank != b.rank {
-		return a.rank > b.rank
-	}
-	if a.spec[0] != b.spec[0] {
-		return a.spec[0] > b.spec[0]
-	}
-	if a.spec[1] != b.spec[1] {
-		return a.spec[1] > b.spec[1]
-	}
-	if a.spec[2] != b.spec[2] {
-		return a.spec[2] > b.spec[2]
-	}
-	return a.order > b.order
+func cascadeKey(rank int, spec [3]int) uint64 {
+	return uint64(rank)<<48 | uint64(min(spec[0], 0xffff))<<32 | uint64(min(spec[1], 0xffff))<<16 | uint64(min(spec[2], 0xffff))
+}
+
+func (w *winner) beatenBy(key uint64, order int) bool {
+	return key > w.key || key == w.key && order > w.order
 }
 
 // Compute returns the computed style of element n.
 func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	vw, vh := Viewport()
-	return computeWithMedia(n, parent, rules, vw, vh, darkModeEnabled.Load())
-}
-
-func (rs *RuleSet) attachPseudos(n *dom.Node, st *Style, vw, vh float64, dark bool) {
-	if rs.before.count > 0 {
-		cand := rs.before.gather(n, nil)
-		if len(cand) > 0 {
-			if pst := computeStyle(n, st, cand, "before", vw, vh, dark); pst != nil && pst.HasContent && pst.Display != "none" {
-				st.Before = pst
-			}
+	dark := darkModeEnabled.Load()
+	var matched []*Rule
+	for i := range rules {
+		r := &rules[i]
+		if (r.Media == "" || EvalMediaFor(r.Media, vw, vh, dark)) && Match(r.Sel, n) {
+			matched = append(matched, r)
 		}
 	}
-	if rs.after.count > 0 {
-		cand := rs.after.gather(n, nil)
-		if len(cand) > 0 {
-			if pst := computeStyle(n, st, cand, "after", vw, vh, dark); pst != nil && pst.HasContent && pst.Display != "none" {
-				st.After = pst
-			}
-		}
-	}
+	return computeStyle(n, parent, matched, "", dark, RootFontSize, nil)
 }
 
-// computeWithMedia returns the computed style of element n evaluated against
-// explicit viewport dimensions and prefers-color-scheme preference.
-func computeWithMedia(n *dom.Node, parent *Style, rules []Rule, vw, vh float64, dark bool) *Style {
-	return computeStyle(n, parent, rules, "", vw, vh, dark)
-}
-
-func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, vw, vh float64, dark bool) *Style {
+// computeStyle cascades the matched rules into the style of element n, or of
+// its pseudoElem ("before" or "after"). rootFont is what 1rem is, in px, and
+// remCache (optional) keeps declarations rewritten for that size.
+func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, dark bool, rootFont float64, remCache map[*declParsed]*remDecl) *Style {
 	if parent == nil {
 		parent = Initial()
 	}
@@ -806,7 +296,7 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 	var mask [2]uint64
 	var customWins map[string]winner
 
-	consider := func(d Decl, origin Origin, spec [3]int, order int) {
+	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
 		rank := 1
 		if origin == OriginAuthor {
 			rank = 2
@@ -818,12 +308,11 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 				rank = 3
 			}
 		}
-		dp := d.parsed
-		if dp.id == propCustom && !strings.HasPrefix(d.Prop, "--") {
-			// Handle synthetic Decl constructed outside Parse().
+		key := cascadeKey(rank, spec)
+		dp, val := d.parsed, d.Value
+		if dp == nil { // a Decl made outside Parse
 			dp = preparseDecl(d.Prop, d.Value)
 		}
-		w := winner{rank: rank, spec: spec, order: order, val: d.Value, parsed: dp}
 		if dp.id == propCustom {
 			if !strings.HasPrefix(d.Prop, "--") {
 				return
@@ -831,109 +320,114 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 			if customWins == nil {
 				customWins = map[string]winner{}
 			}
-			if old, ok := customWins[d.Prop]; !ok || better(w, old) {
-				customWins[d.Prop] = w
+			if old, ok := customWins[d.Prop]; !ok || old.beatenBy(key, order) {
+				customWins[d.Prop] = winner{key: key, order: order, val: val, parsed: dp}
 			}
 			return
 		}
 		word := dp.id >> 6
 		bit := uint64(1) << (dp.id & 63)
-		if (mask[word]&bit) == 0 || better(w, wins[dp.id]) {
-			wins[dp.id] = w
-			mask[word] |= bit
+		w := &wins[dp.id]
+		if (mask[word]&bit) != 0 && !w.beatenBy(key, order) {
+			return
 		}
+		if dp.hasRem && rootFont != RootFontSize {
+			rd := remCache[dp]
+			if rd == nil {
+				v := remToPx(val, rootFont)
+				rd = &remDecl{val: v, parsed: preparseDecl(d.Prop, v)}
+				if remCache != nil {
+					remCache[dp] = rd
+				}
+			}
+			dp, val = rd.parsed, rd.val
+		}
+		*w = winner{key: key, order: order, val: val, parsed: dp}
+		mask[word] |= bit
 	}
 
-	matchedAny := false
-	for _, r := range rules {
-		if r.Media != "" && !EvalMediaFor(r.Media, vw, vh, dark) {
-			continue
+	for _, r := range matched {
+		for i := range r.Decls {
+			consider(&r.Decls[i], r.Origin, r.Spec, r.Decls[i].Order)
 		}
-		if pseudoElem != "" {
-			if !MatchPseudoElem(r.Sel, n, pseudoElem) {
-				continue
-			}
-		} else if !Match(r.Sel, n) {
-			continue
-		}
-		matchedAny = true
-		for _, d := range r.Decls {
-			consider(d, r.Origin, r.Spec, d.Order)
-		}
-	}
-	if pseudoElem != "" && !matchedAny {
-		return nil
 	}
 	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
 	// form has margin-block-end: 1em (margin-bottom: 1em).
 	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
-		consider(Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
+		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
 		if bg := strings.TrimSpace(n.Get("bgcolor")); bg != "" {
-			consider(Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
+			consider(&Decl{Prop: "background-color", Value: bg}, OriginAuthor, [3]int{0, 0, 0}, -2)
 		}
 		if n.Tag == "table" || n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
 			if wa := strings.TrimSpace(n.Get("width")); wa != "" && n.Tag != "tr" {
 				if _, err := strconv.ParseFloat(wa, 64); err == nil {
 					wa += "px"
 				}
-				consider(Decl{Prop: "width", Value: wa}, OriginAuthor, [3]int{0, 0, 0}, -1)
+				consider(&Decl{Prop: "width", Value: wa}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
 			if ha := strings.TrimSpace(n.Get("height")); ha != "" {
 				if _, err := strconv.ParseFloat(ha, 64); err == nil {
 					ha += "px"
 				}
-				consider(Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
+				consider(&Decl{Prop: "height", Value: ha}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
 			if n.Tag == "table" && (strings.EqualFold(strings.TrimSpace(n.Get("align")), "center") || (n.Parent != nil && n.Parent.Tag == "center")) {
-				consider(Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
-				consider(Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
+				consider(&Decl{Prop: "margin-left", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
+				consider(&Decl{Prop: "margin-right", Value: "auto"}, OriginAuthor, [3]int{0, 0, 0}, -1)
 			}
 			if n.Tag == "td" || n.Tag == "th" || n.Tag == "tr" {
 				switch strings.ToLower(strings.TrimSpace(n.Get("align"))) {
 				case "left", "right", "center", "justify":
-					consider(Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					consider(&Decl{Prop: "text-align", Value: strings.ToLower(strings.TrimSpace(n.Get("align")))}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 				switch va := strings.ToLower(strings.TrimSpace(n.Get("valign"))); va {
 				case "top", "middle", "bottom", "baseline":
-					consider(Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
+					consider(&Decl{Prop: "vertical-align", Value: va}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
 			if n.Tag == "td" || n.Tag == "th" {
 				if cp := ancestorTableCellPadding(n); cp != "" {
 					for _, p := range []string{"padding-top", "padding-right", "padding-bottom", "padding-left"} {
-						consider(Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
+						consider(&Decl{Prop: p, Value: cp}, OriginAuthor, [3]int{0, 0, 0}, -2)
 					}
 				}
 			}
 		}
 		if inline := strings.TrimSpace(n.Get("style")); inline != "" {
 			ord := 0
-			for _, d := range parseDecls(inline, &ord) {
-				consider(d, OriginAuthor, [3]int{1, 0, 0}, 1<<30+d.Order)
+			decls := parseDecls(inline, &ord)
+			for i := range decls {
+				// Inline style beats every selector, however many ids it has.
+				consider(&decls[i], OriginAuthor, [3]int{0xffff, 0, 0}, decls[i].Order)
 			}
+
 		}
 	}
 
 	// Inherit and override CSS custom properties (--*).
 	if len(customWins) > 0 {
-		ownVars := make(map[string]string, len(parent.Vars)+len(customWins))
-		for k, v := range parent.Vars {
-			ownVars[k] = v
-		}
+		own := make(map[string]string, len(customWins))
 		for prop, w := range customWins {
-			ownVars[prop] = strings.TrimSpace(w.val)
+			own[prop] = strings.TrimSpace(w.val)
 		}
-		st.Vars = ownVars
+		st.Vars = parent.Vars.With(own)
 	}
 
 	has := func(id propID) bool { return (mask[id>>6] & (uint64(1) << (id & 63))) != 0 }
+	expand := func(v string) string {
+		v = resolveVars(v, st.Vars, 0)
+		if rootFont != RootFontSize {
+			v = remToPx(v, rootFont)
+		}
+		return v
+	}
 	strVal := func(id propID) string {
-		w := wins[id]
+		w := &wins[id]
 		if w.parsed.hasVar {
-			return resolveVars(w.val, st.Vars, 0)
+			return expand(w.val)
 		}
 		return w.val
 	}
@@ -942,7 +436,7 @@ func computeStyle(n *dom.Node, parent *Style, rules []Rule, pseudoElem string, v
 		if !w.parsed.hasVar {
 			return w.parsed.lenVal, w.parsed.lenOK
 		}
-		return parseLen(resolveVars(w.val, st.Vars, 0))
+		return parseLen(expand(w.val))
 	}
 	// Resolve CSS color-scheme before evaluating colors so light-dark() and
 	// dark CanvasText defaults match Chromium/Blink.
@@ -1974,7 +1468,7 @@ func parsePctFrac(s string) (float64, bool) {
 }
 
 // resolveVars expands CSS var(--name[, fallback]) expressions up to depth 8.
-func resolveVars(s string, vars map[string]string, depth int) string {
+func resolveVars(s string, vars *Vars, depth int) string {
 	if depth > 8 || !strings.Contains(s, "var(") {
 		return s
 	}
@@ -2014,7 +1508,7 @@ func resolveVars(s string, vars map[string]string, depth int) string {
 			fallback = strings.TrimSpace(inner[comma+1:])
 		}
 		name = strings.TrimSpace(name)
-		if val, ok := vars[name]; ok && val != "" {
+		if val := vars.Get(name); val != "" {
 			out.WriteString(resolveVars(val, vars, depth+1))
 		} else if fallback != "" {
 			out.WriteString(resolveVars(fallback, vars, depth+1))

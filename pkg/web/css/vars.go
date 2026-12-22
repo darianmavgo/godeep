@@ -1,0 +1,111 @@
+package css
+
+import (
+	"maps"
+	"strconv"
+	"strings"
+)
+
+// Vars is an element's custom properties: its own over the ones it inherits.
+// The layers are shared, so an element that sets one property doesn't copy
+// the hundreds a site declares on its root.
+type Vars struct {
+	parent *Vars
+	own    map[string]string
+}
+
+// Get returns the value of the custom property name ("--x"), or "".
+func (v *Vars) Get(name string) string {
+	for ; v != nil; v = v.parent {
+		if val, ok := v.own[name]; ok {
+			return val
+		}
+	}
+	return ""
+}
+
+// With returns v with own on top. It returns v itself when own changes
+// nothing. own must not be modified afterwards.
+func (v *Vars) With(own map[string]string) *Vars {
+	for name, val := range own {
+		if val == "" || v.Get(name) != val {
+			return &Vars{parent: v, own: own}
+		}
+	}
+	return v
+}
+
+func (v *Vars) equal(w *Vars) bool {
+	for v != w {
+		if v == nil || w == nil || !maps.Equal(v.own, w.own) {
+			return false
+		}
+		v, w = v.parent, w.parent
+	}
+	return true
+}
+
+// remDecl is a declaration rewritten for one root font size.
+type remDecl struct {
+	val    string
+	parsed *declParsed
+}
+
+// hasRemUnit reports whether s holds a number with the rem unit.
+func hasRemUnit(s string) bool {
+	_, _, ok := nextRem(s, 0)
+	return ok
+}
+
+// nextRem finds the next <number>rem at or after from: s[start:end] is the
+// number and the unit follows it.
+func nextRem(s string, from int) (start, end int, ok bool) {
+	for i := from; i+3 <= len(s); i++ {
+		if s[i]|0x20 != 'r' || !strings.EqualFold(s[i:i+3], "rem") {
+			continue
+		}
+		if i+3 < len(s) && isNameByte(s[i+3]) {
+			continue
+		}
+		j := i
+		for j > from && (s[j-1] >= '0' && s[j-1] <= '9' || s[j-1] == '.') {
+			j--
+		}
+		if j == i || j > 0 && isNameByte(s[j-1]) && s[j-1] != '-' {
+			continue // no number, or part of a name such as "a1rem"
+		}
+		if j > 1 && s[j-1] == '-' && isNameByte(s[j-2]) {
+			continue // a name such as "gap-1rem"
+		}
+		return j, i, true
+	}
+	return 0, 0, false
+}
+
+func isNameByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c >= 0x80
+}
+
+// remToPx rewrites every rem length in s to px for the given root font size.
+func remToPx(s string, rootFont float64) string {
+	start, end, ok := nextRem(s, 0)
+	if !ok {
+		return s
+	}
+	var b strings.Builder
+	at := 0
+	for ok {
+		b.WriteString(s[at:start])
+		v, err := strconv.ParseFloat(s[start:end], 64)
+		if err != nil {
+			b.WriteString(s[start : end+3])
+		} else {
+			b.WriteString(strconv.FormatFloat(v*rootFont, 'f', -1, 64))
+			b.WriteString("px")
+		}
+		at = end + 3
+		start, end, ok = nextRem(s, at)
+	}
+	b.WriteString(s[at:])
+	return b.String()
+}

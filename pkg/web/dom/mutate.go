@@ -96,16 +96,23 @@ func (n *Node) SetAttr(key, val string) {
 	if n.Attr == nil {
 		n.Attr = map[string]string{}
 	}
-	if _, ok := n.Attr[key]; !ok {
+	old, ok := n.Attr[key]
+	if !ok {
 		n.attrOrder = append(n.attrOrder, key)
 	}
 	n.Attr[key] = val
+	if !ok || old != val {
+		n.MarkStyle(StyleAttr)
+	}
 }
 
 // RemoveAttr deletes an attribute.
 func (n *Node) RemoveAttr(key string) {
 	key = strings.ToLower(key)
-	delete(n.Attr, key)
+	if _, ok := n.Attr[key]; ok {
+		delete(n.Attr, key)
+		n.MarkStyle(StyleAttr)
+	}
 	for i, k := range n.attrOrder {
 		if k == key {
 			n.attrOrder = append(n.attrOrder[:i:i], n.attrOrder[i+1:]...)
@@ -148,6 +155,7 @@ func (n *Node) Remove() {
 	// A fresh slice, so callers ranging over the old one are not disturbed.
 	p.Children = append(p.Children[:i:i], p.Children[i+1:]...)
 	n.Parent = nil
+	p.MarkStyle(StyleKids)
 }
 
 // checkInsert is the DOM standard's "ensure pre-insertion validity", where
@@ -277,8 +285,10 @@ func (n *Node) insert(child, ref *Node) {
 	doc := n.Document()
 	for _, a := range added {
 		a.Parent = n
+		a.StyleMarks |= StyleNew
 		a.Adopt(doc)
 	}
+	n.MarkStyle(StyleKids)
 }
 
 // Adopt makes doc the owner of n's subtree.
@@ -300,6 +310,7 @@ func (n *Node) ReplaceChildren(frag *Node) {
 		c.Parent = nil
 	}
 	n.Children = nil
+	n.MarkStyle(StyleKids)
 	if frag != nil {
 		n.insert(frag, nil)
 	}
