@@ -58,6 +58,7 @@ type Env struct {
 	TTY           *tty.TTY
 	Boot          time.Time
 	BootSlot      string // running boot ring slot ("a" or "b", "" if legacy)
+	Commit        string // short git commit hash linked via -X godeep/kernel.Commit=...
 	Dev           *dev.Manager
 	DeviceTree    *fdt.Node      // parsed boot device tree (adt / devtree); nil: none
 	IRQ           *irq.Bridge    // nil on boards without interrupts (hosted)

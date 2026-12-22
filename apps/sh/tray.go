@@ -151,6 +151,9 @@ type trayFacts struct {
 	WiFi *wifiFacts
 	BT   *btFacts
 	Bat  *batFacts
+
+	Commit   string
+	BootSlot string
 }
 
 type wifiFacts struct {
@@ -182,6 +185,7 @@ type batFacts struct {
 
 func readFacts(env Env, prev *[]time.Duration, prevAt *time.Time) trayFacts {
 	var f trayFacts
+	f.Commit, f.BootSlot = env.Commit, env.BootSlot
 	f.GOMAXPROCS = runtime.GOMAXPROCS(0)
 	applySamples(readMetricSamples(), &f)
 	if env.Dev == nil {
@@ -349,6 +353,18 @@ func coreBusy(prev, cur []time.Duration, el time.Duration) (avg float64, cores [
 // device, or a metric that did not read, leaves that pill out.
 func formatTray(f trayFacts) wm.BarStatus {
 	st := wm.BarStatus{Detail: map[string][]string{}}
+	if c := strings.TrimSpace(f.Commit); c != "" {
+		label := c
+		if f.BootSlot != "" {
+			label = f.BootSlot + ":" + c
+		}
+		st.Pills = append(st.Pills, wm.Pill{ID: "commit", Label: label})
+		lines := []string{"commit\t" + c}
+		if f.BootSlot != "" {
+			lines = append(lines, "slot\tslot-"+f.BootSlot)
+		}
+		st.Detail["commit"] = lines
+	}
 	if label := cpuLabel(f); label != "" {
 		st.Pills = append(st.Pills, wm.Pill{ID: wm.PillCPU, Label: label})
 		st.Detail[wm.PillCPU] = cpuLines(f)
