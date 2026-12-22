@@ -56,7 +56,7 @@
 | Progressive loading & UX | Streaming paint, tabs, zoom, find, DevTools | Streaming images (<300 ms first paint), interactive scrollbar, form typing feedback, 60 fps cached resize, `+` tabs, `Cmd+D` bookmarks, `Cmd+Y` history, `Cmd+F` find, `F12` DevTools, downloads to `GODEEPDATA:/Downloads/` | ✅ Native Parity | All state persisted in `godeep.db` |
 | YouTube & Video | Native HTML5 `<video>` + MSE | Real YouTube browse/search hydration + PO-token-free InnerTube + **1080p60 HW decode** + cinema fullscreen + volume OSD + WebM/fMP4 | 🟡 Partial | Widevine/FairPlay DRM (Netflix/Spotify web) not supported |
 | WebRTC (Video Calls) | Native `RTCPeerConnection` | `pkg/webrtc` + live `MediaBridge` (`isp0` camera, `aop` mic, `macaudio`) | 🟡 Partial | Core media bridge wired; full Meet/Zoom web UI compatibility still in progress |
-| OAuth / Google Sign-In | Seamless `accounts.google.com` | 11 OAuth/cookie/redirect bugs fixed (`tests/weboauth`) | 🟡 Partial | Next up: differential `accounts.google.com` pass against local Chromium |
+| OAuth / Google & GitHub Sign-In | Seamless `accounts.google.com` & `github.com/login` | **Not working live yet** (fake loopback `tests/weboauth` deleted per `no-fakes` rule) | ⬜ Not Yet Working | `accounts.google.com` Wiz JS bundle fails to initialize (`jsa=undefined`), so clicking Next does nothing; `github.com/login` untested live |
 | Browser Extensions | Chrome Web Store / Safari | — | ⬜ Not Yet Built | |
 
 ---

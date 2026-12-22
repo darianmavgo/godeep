@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-320 capabilities of 126 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+321 capabilities of 127 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -942,6 +942,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | wired into cmd/godeep anylinuxfs; live diskutil plist list + -race -count=50 pass; raw /dev/disk0s11 probe/mount needs sudo |
+
+## `tools/nofakes`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| ban external-service httptest stand-ins and purge fake OAuth/GitHub/AI/Git server tests | 2026-12-21 19:21 |  |  | Deleted tests/weboauth/ (3 files), apps/sh/ai_agent_test.go, apps/sh/git_https_test.go, and fake GitHub/AI httptest tests in webview_test.go, interact_test.go, fetch_test.go, and ai_test.go; tightened tools/nofakes to reject httptest servers standing in for OAuth/OIDC, GitHub, AI APIs, or Git remotes; OAuth/Google/GitHub login is now explicitly marked untested against real services |
 
 ## `tools/sqlite-merge`
 

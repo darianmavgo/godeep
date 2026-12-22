@@ -62,6 +62,7 @@ func TestScanCatchesWebFakes(t *testing.T) {
 		"canned_test.go":   "package x\nimport \"net/http\"\ntype rt struct{}\nfunc (rt) RoundTrip(r *http.Request) (*http.Response, error) { return &http.Response{StatusCode: 200}, nil }\n",
 		"jar_test.go":      "package x\ntype jar struct{}\nfunc (jar) SetCookies() {}\nfunc (jar) Cookies() {}\n",
 		"camera_test.go":   "package x\ntype cam struct{}\nfunc (cam) EnumerateDevices() {}\nfunc (cam) GetUserMedia() {}\n",
+		"fakeidp_test.go":  "package x\nimport \"net/http/httptest\"\nfunc TestFakeIDP() { _ = httptest.NewServer; _ = \"/.well-known/openid-configuration\"; _ = \"/v1/messages\"; _ = \"_gh_sess\" }\n",
 		// A RoundTripper that wraps the real transport (tests/web's meter)
 		// talks to the real server: not a fake.
 		"wrapper_test.go": "package x\nimport \"net/http\"\ntype meter struct{ next http.RoundTripper }\nfunc (m *meter) RoundTrip(r *http.Request) (*http.Response, error) { return m.next.RoundTrip(r) }\n",
@@ -93,6 +94,9 @@ func TestScanCatchesWebFakes(t *testing.T) {
 		"vcr_test.go mocking library github.com/dnaeon/go-vcr/recorder",
 		"canned_test.go stands in for a web server (canned http.Response) rt",
 		"jar_test.go stands in for http.CookieJar jar",
+		"fakeidp_test.go stands in for an external service (httptest) \"/.well-known/openid-configuration\"",
+		"fakeidp_test.go stands in for an external service (httptest) \"/v1/messages\"",
+		"fakeidp_test.go stands in for an external service (httptest) \"_gh_sess\"",
 		"camera_test.go stands in for content.MediaProvider cam",
 	} {
 		if !strings.Contains(all, want) {

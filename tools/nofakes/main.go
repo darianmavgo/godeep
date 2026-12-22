@@ -76,6 +76,11 @@ var webInterfaces = map[string][]string{
 
 var reImage = regexp.MustCompile(`"[^"]*\.img(\.gz)?"`)
 
+// reExternalServiceStandIn matches string literals inside httptest servers that
+// imitate real external auth or third-party provider APIs (OAuth/OIDC IdPs,
+// GitHub login, Anthropic/OpenAI/Grok/Gemini APIs, Git Smart-HTTP remotes).
+var reExternalServiceStandIn = regexp.MustCompile(`(?i)(/\.well-known/openid-configuration|/v1/messages|/v1/chat/completions|:streamGenerateContent|_gh_sess|user_session|response_mode=form_post|git-upload-pack|info/refs\?service=git-)`)
+
 type finding struct {
 	pos  string
 	kind string
@@ -203,9 +208,21 @@ func scan(p string) []finding {
 			out = append(out, finding{at(fd), "stands in for a web server (canned http.Response)", recvName(fd)})
 		}
 	}
+	usesHTTPTest := false
+	for _, im := range f.Imports {
+		if path, _ := strconv.Unquote(im.Path.Value); path == "net/http/httptest" {
+			usesHTTPTest = true
+			break
+		}
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING && reImage.MatchString(bl.Value) {
-			out = append(out, finding{at(bl), "disk image as a stand-in disk", bl.Value})
+		if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING {
+			if reImage.MatchString(bl.Value) {
+				out = append(out, finding{at(bl), "disk image as a stand-in disk", bl.Value})
+			}
+			if usesHTTPTest && reExternalServiceStandIn.MatchString(bl.Value) {
+				out = append(out, finding{at(bl), "stands in for an external service (httptest)", bl.Value})
+			}
 		}
 		return true
 	})
