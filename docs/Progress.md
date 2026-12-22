@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-333 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+334 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -600,7 +600,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| read-only pure-Go Btrfs (zstd/zlib/LZO, subvolumes) | 2026-12-20 11:14 |  |  | passes fstest.TestFS + -race -count=50 and wired into kernel/vfs; not yet tested against real /dev/disk0s11 (needs sudo) |
+| read-only pure-Go Btrfs (zstd/zlib/LZO, subvolumes) | 2026-12-20 11:14 |  |  | Removed in-memory btrfsBuilder/sparseBuffer disk tests; pure-logic checksum/LZO/zstd tests pass -count=50. Not tested against a real Btrfs disk/partition; needs a real Omarchy Btrfs partition |
 
 ## `fs/fat`
 
@@ -826,7 +826,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | M1 Pro 1-to-1 built-in hardware SQLite table and live boot sync | 2026-12-14 10:55 | n/a | 2026-12-19 09:27 | Native boot agy-1797690359 logged machw: updated 173 built-in hardware status rows in godeep.db; godev hardware pull synced 174 rows into docs/mac/hardware.db and docs/mac/Hardware.md (123 of 236 confirmed natively, 0 failed, 1 untested) |
 | hw trace | 2026-12-14 15:26 | n/a |  | logd appends each driver d.Logf line to hw_trace (boot_id, t_ms, device, line) on the same flush as log.txt. A driver still starting stays starting, and last_boot_state is that last line. pcie0's first line records the ADT bases and tunable sizes. hw trace [device] prints the newest boot. Host tests pass. Not booted. |
-| per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Added go_test, test_status, demo_cmd, demo_desc, demo_status columns + live migration to mac_hardware (docs/mac/hardware.db + godeep.db + docs/mac/Hardware.md); all 236 built-in M1 Pro nodes mapped to TestNativeHardware/<cat>/<slug> in tests/native/hardware_test.go and human-visible proof demos via hw demo [list\|all\|<target>] & hw test in apps/sh/hwdemo.go; updated AGX row with 2026-12-14 12:09 compute pass (103 tests passing, 162 demos ready); 50x -race, -tags native compile, and GOOS=godeep arm64 build pass; live hw demo/test not yet run on real Mac (needs next native boot) |
+| per-hardware Go tests and human-visible demos tracked in SQLite | 2026-12-14 12:48 | n/a |  | Deleted tests/native/hardware_test.go which replayed saved hardware.db confirmed statuses without checking the live boot log; real native boot verification lives in tests/native/native_test.go |
 
 ## `pkg/mp4`
 
@@ -961,7 +961,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | wired into cmd/godeep anylinuxfs; live diskutil plist list + -race -count=50 pass; raw /dev/disk0s11 probe/mount needs sudo |
+| pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
 
 ## `tools/nofakes`
 
@@ -969,6 +969,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Ban site-specific fake HTML replacements | 2026-12-21 23:19 |  |  | Deleted apps/gofar/gofargio/youtube_browse.go, youtube_browse_test.go, pkg/youtube/account.go, and RenderBrowseHTML*; removed renderYouTubeBrowsePage interception in webview.go; added reSiteHTMLOverride ban and unit tests in tools/nofakes; verified by go test -count=3 and nofakes |
 | ban external-service httptest stand-ins and purge fake OAuth/GitHub/AI/Git server tests | 2026-12-21 19:21 |  |  | Deleted tests/weboauth/ (3 files), apps/sh/ai_agent_test.go, apps/sh/git_https_test.go, and fake GitHub/AI httptest tests in webview_test.go, interact_test.go, fetch_test.go, and ai_test.go; tightened tools/nofakes to reject httptest servers standing in for OAuth/OIDC, GitHub, AI APIs, or Git remotes; OAuth/Google/GitHub login is now explicitly marked untested against real services |
+| ban saved-status native replay, in-memory/generated disk images, and fake DARTLookup | 2026-12-21 23:23 |  |  | Deleted tests/native/hardware_test.go, in-memory Btrfs disk builder tests in fs/btrfs/btrfs_test.go, generated FAT32/GPT disk image tests in tools/anylinuxfs/anylinuxfs_test.go, and synthetic DARTLookup handoff test in pkg/goboot/kboot/handoff_test.go; updated tools/nofakes scanner and no-fakes rules in CLAUDE.md, GEMINI.md, GROK.md, SKILL.md, and docs/Testing.md |
 
 ## `tools/sqlite-merge`
 
