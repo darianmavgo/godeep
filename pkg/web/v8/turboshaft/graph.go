@@ -1,0 +1,68 @@
+// Package turboshaft implements Tier 3 of the V8 pipeline: V8's modern
+// CFG-based SSA optimizing compiler with Loop Phi Unboxing, Constant Folding &
+// Algebraic Simplification, Global Value Numbering (GVN) + Redundant Check
+// Elimination, Loop-Invariant Code Motion (LICM), Escape Analysis / Scalar
+// Replacement, Dead Code Elimination, and compact unboxed execution with exact
+// deoptimization back to Ignition.
+package turboshaft
+
+import (
+	"fmt"
+	"strings"
+
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/maglev"
+)
+
+// Stats records the optimizations applied by the Turboshaft pipeline.
+type Stats struct {
+	LoopPhisUnboxed              int
+	ConstantFolds                int
+	AlgebraicSimps               int
+	GVNEliminated                int
+	RedundantChecksEliminated    int
+	LICMHoisted                  int
+	ScalarReplacedAllocs         int
+	DeadOpsEliminated            int
+}
+
+// Graph is the Turboshaft CFG-based SSA graph.
+type Graph struct {
+	Bytecode   *ignition.BytecodeArray
+	Blocks     []*maglev.Block
+	AllNodes   []*maglev.Node
+	NumI32Regs int
+	NumF64Regs int
+	NumValRegs int
+	NumBoolReg int
+	Stats      Stats
+}
+
+// Code is a compiled and optimized Turboshaft function.
+type Code struct {
+	Graph *Graph
+}
+
+// Disassemble returns a human-readable Turboshaft IR dump with optimization stats.
+func (g *Graph) Disassemble() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "TurboshaftGraph %q (blocks=%d, unboxedPhis=%d, folds=%d, algSimp=%d, gvn=%d, chkElim=%d, licm=%d, scalarRepl=%d, dce=%d)\n",
+		g.Bytecode.Name, len(g.Blocks),
+		g.Stats.LoopPhisUnboxed, g.Stats.ConstantFolds, g.Stats.AlgebraicSimps,
+		g.Stats.GVNEliminated, g.Stats.RedundantChecksEliminated,
+		g.Stats.LICMHoisted, g.Stats.ScalarReplacedAllocs, g.Stats.DeadOpsEliminated)
+	for _, blk := range g.Blocks {
+		fmt.Fprintf(&b, "  B%d (loop=%v):\n", blk.ID, blk.IsLoopHeader)
+		for _, p := range blk.Phis {
+			fmt.Fprintf(&b, "    v%d = Phi(%v) [rep=%d r=%d]\n", p.ID, p.Inputs, p.Rep, p.Reg)
+		}
+		for _, n := range blk.Nodes {
+			if n.Op == maglev.OpNop {
+				continue
+			}
+			fmt.Fprintf(&b, "    v%d = Op(%d) in=%v imm=%d [rep=%d r=%d]\n",
+				n.ID, n.Op, n.Inputs, n.Imm, n.Rep, n.Reg)
+		}
+	}
+	return b.String()
+}
