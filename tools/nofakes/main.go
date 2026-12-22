@@ -76,6 +76,11 @@ var webInterfaces = map[string][]string{
 
 var reImage = regexp.MustCompile(`"[^"]*\.img(\.gz)?"`)
 
+// reSiteHTMLOverride matches function names or file names that replace a real
+// external website (such as YouTube, Google, GitHub, Reddit, or Twitter/X)
+// with hand-written synthetic Go HTML instead of rendering the real site.
+var reSiteHTMLOverride = regexp.MustCompile(`(?i)(render(YouTube|Google|GitHub|Reddit|Twitter|Facebook|Instagram|Amazon)\w*(Page|HTML|Browse)|RenderBrowseHTML|youtube_browse)`)
+
 // reExternalServiceStandIn matches string literals inside httptest servers that
 // imitate real external auth or third-party provider APIs (OAuth/OIDC IdPs,
 // GitHub login, Anthropic/OpenAI/Grok/Gemini APIs, Git Smart-HTTP remotes).
@@ -142,9 +147,15 @@ func scan(p string) []finding {
 	}
 	methods := map[string]map[string]bool{}
 	typePos := map[string]ast.Node{}
+	if reSiteHTMLOverride.MatchString(filepath.Base(p)) {
+		out = append(out, finding{p + ":1", "site-specific fake HTML replacement", filepath.Base(p)})
+	}
 	for _, d := range f.Decls {
 		switch dd := d.(type) {
 		case *ast.FuncDecl:
+			if reSiteHTMLOverride.MatchString(dd.Name.Name) && !isTestFunc(dd.Name.Name) {
+				out = append(out, finding{at(dd), "site-specific fake HTML replacement", dd.Name.Name})
+			}
 			if dd.Recv != nil && len(dd.Recv.List) > 0 {
 				t := dd.Recv.List[0].Type
 				if s, ok := t.(*ast.StarExpr); ok {

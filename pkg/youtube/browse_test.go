@@ -161,52 +161,6 @@ func TestParseBrowseVideos(t *testing.T) {
 	}
 }
 
-func TestRenderBrowseHTML(t *testing.T) {
-	videos := []BrowseVideo{
-		{
-			ID:        "jNQXAC9IVRw",
-			Title:     `Go <script>alert("xss")</script> & Concurrency`,
-			Author:    `Gopher & Friends`,
-			Duration:  "12:34",
-			Views:     "120K views",
-			Published: "3 days ago",
-		},
-	}
-	out := RenderBrowseHTML(`<golang & "rocks">`, videos)
-
-	// Must escape XSS payloads in query, title, and author.
-	if strings.Contains(out, `<script>alert("xss")</script>`) {
-		t.Fatal("rendered HTML contains unescaped script tag")
-	}
-	if !strings.Contains(out, `&lt;script&gt;alert(&#34;xss&#34;)&lt;/script&gt;`) {
-		t.Fatal("rendered HTML missing escaped title")
-	}
-	if !strings.Contains(out, `value="&lt;golang &amp; &#34;rocks&#34;&gt;"`) {
-		t.Fatal("rendered HTML missing escaped search input value")
-	}
-
-	// Must include working GET search form, /watch?v= link, thumbnail, and duration.
-	for _, want := range []string{
-		`<form class="yt-search" action="https://www.youtube.com/results" method="GET">`,
-		`name="search_query"`,
-		`<button class="yt-btn" type="submit">Search</button>`,
-		`href="https://www.youtube.com/watch?v=jNQXAC9IVRw"`,
-		`src="https://i.ytimg.com/vi/jNQXAC9IVRw/mqdefault.jpg"`,
-		`<span class="yt-dur">12:34</span>`,
-		`120K views · 3 days ago`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("rendered HTML missing %q", want)
-		}
-	}
-
-	// Empty state renders cleanly.
-	empty := RenderBrowseHTML("", nil)
-	if !strings.Contains(empty, "No videos found") {
-		t.Error("expected empty state message when no videos are supplied")
-	}
-}
-
 func TestBrowseLiveSearch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping live YouTube browse test in -short mode")
@@ -259,11 +213,6 @@ func TestBrowseLiveSearch(t *testing.T) {
 	}
 	t.Logf("Live search parsed %d videos; first=%s (%q by %q, %s)",
 		len(videos), videos[0].ID, videos[0].Title, videos[0].Author, videos[0].Duration)
-
-	rendered := RenderBrowseHTML("golang", videos)
-	if !strings.Contains(rendered, "https://www.youtube.com/watch?v="+videos[0].ID) {
-		t.Error("RenderBrowseHTML missing watch link for first live video")
-	}
 
 	// Also verify BrowseHome returns >= 5 real videos.
 	client := NewClient(hc)

@@ -273,11 +273,7 @@ func (w *Tab) loadTarget(ctx context.Context, target string, vw, vh float64, fal
 			}, len(res.Body), finalURL, nil
 		}
 		if isHTMLContent(ct, finalURL, res.Body) {
-			markup := string(res.Body)
-			if ytMarkup, ok := renderYouTubeBrowsePage(ctx, finalURL, res.Body, f); ok {
-				markup = ytMarkup
-			}
-			p, lerr := loadRenderedHTML(markup)
+			p, lerr := loadRenderedHTML(string(res.Body))
 			return nil, p, nil, len(res.Body), finalURL, lerr
 		}
 		if isJSONContent(ct, finalURL) {

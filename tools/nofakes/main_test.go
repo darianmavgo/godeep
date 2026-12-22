@@ -63,6 +63,7 @@ func TestScanCatchesWebFakes(t *testing.T) {
 		"jar_test.go":      "package x\ntype jar struct{}\nfunc (jar) SetCookies() {}\nfunc (jar) Cookies() {}\n",
 		"camera_test.go":   "package x\ntype cam struct{}\nfunc (cam) EnumerateDevices() {}\nfunc (cam) GetUserMedia() {}\n",
 		"fakeidp_test.go":  "package x\nimport \"net/http/httptest\"\nfunc TestFakeIDP() { _ = httptest.NewServer; _ = \"/.well-known/openid-configuration\"; _ = \"/v1/messages\"; _ = \"_gh_sess\" }\n",
+		"youtube_browse.go": "package x\nfunc renderYouTubeBrowsePage() string { return \"\" }\nfunc RenderBrowseHTML() string { return \"\" }\n",
 		// A RoundTripper that wraps the real transport (tests/web's meter)
 		// talks to the real server: not a fake.
 		"wrapper_test.go": "package x\nimport \"net/http\"\ntype meter struct{ next http.RoundTripper }\nfunc (m *meter) RoundTrip(r *http.Request) (*http.Response, error) { return m.next.RoundTrip(r) }\n",
@@ -98,6 +99,9 @@ func TestScanCatchesWebFakes(t *testing.T) {
 		"fakeidp_test.go stands in for an external service (httptest) \"/v1/messages\"",
 		"fakeidp_test.go stands in for an external service (httptest) \"_gh_sess\"",
 		"camera_test.go stands in for content.MediaProvider cam",
+		"youtube_browse.go site-specific fake HTML replacement youtube_browse.go",
+		"youtube_browse.go site-specific fake HTML replacement renderYouTubeBrowsePage",
+		"youtube_browse.go site-specific fake HTML replacement RenderBrowseHTML",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missed %q; found:\n%s", want, all)
