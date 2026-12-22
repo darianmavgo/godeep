@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-361 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+362 capabilities of 130 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -158,6 +158,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Remove stale modernc.org/libquickjs bare-metal overlay | 2026-12-22 12:19 |  |  | Removed modernc.org/libquickjs overlay from cmd/godev/build.go after deleting QuickJS in favor of Pure-Go V8; verified by applem1 bare-metal image build |
 | godeep-native and install slots | 2026-12-15 15:38 | n/a | n/a | make godeep-native prints and runs the exact GOOS=godeep applem1 go build → godeep-applem1.img (verified with NOFW=1). make deploy (renamed from install; no alias) sends via goboot push (ADDR) or local BOOTGODEEP Image.gz copy; slot modes dry-run unless CONFIRM=1/DRY=0. Net push end-to-end needs PR 11 Wi-Fi on the Mac; local copy needs mounted slots on the M1. |
 | hwloop: unattended native tests |  |  |  | The loop remembers the directory its Claude session was started in and reopens it from there. |
 | livecmp: Win11 Chromium vs live GoDeep GoFar comparison with synced state | 2026-12-22 11:42 |  |  | Added godev livecmp URL tool (tools/webref/livecmp.go, cmd/godev/livecmp.go) that captures Win11 Chromium via CDP, extracts cookies, localStorage, IndexedDB stores/records, and HTTP cache entries, syncs them into live godeep.db over GoOutside, launches GoFar fullscreen on the Mac, captures the live framebuffer, and outputs sidebyside.png/chrome.png/godeep.png/diff.png/state.json/report.json; verified end-to-end on facebook.com (identical QR code ZMO-BCC-FWKF on both Win11 Chromium and live Apple Silicon GoFar) |

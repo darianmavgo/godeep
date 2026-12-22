@@ -167,18 +167,14 @@ func (r *Run) tsnetOverlay() (path string, cleanup func(), err error) {
 	return f.Name(), func() { os.Remove(f.Name()) }, nil
 }
 
-// addModerncOverlay maps modernc.org/{memory,libc,libquickjs} OS-specific files
-// for GOOS=godeep GOARCH=arm64 so modernc.org/quickjs compiles natively on bare metal.
+// addModerncOverlay maps modernc.org/{memory,libc} OS-specific files
+// for GOOS=godeep GOARCH=arm64 so modernc.org/sqlite compiles natively on bare metal.
 func (r *Run) addModerncOverlay(modPkgDir func(string) (string, error), replace map[string]string) error {
 	memDir, err := modPkgDir("modernc.org/memory")
 	if err != nil {
 		return nil // modernc not in module graph
 	}
 	libcDir, err := modPkgDir("modernc.org/libc")
-	if err != nil {
-		return err
-	}
-	libqjsDir, err := modPkgDir("modernc.org/libquickjs")
 	if err != nil {
 		return err
 	}
@@ -217,33 +213,6 @@ func (r *Run) addModerncOverlay(modPkgDir func(string) (string, error), replace 
 			}
 		}
 	}
-
-	// modernc.org/libquickjs/ccgo_linux_arm64.go is pure-Go transpiled QuickJS
-	// with a single "//go:build linux && arm64" header line. Cache a godeep-tagged
-	// copy under bin/godeep-overlay-cache/ (persistent so toolchain.go can read it).
-	srcCCGO := filepath.Join(libqjsDir, "ccgo_linux_arm64.go")
-	cacheDir := r.Path("bin/godeep-overlay-cache")
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return err
-	}
-	dstCCGO := filepath.Join(cacheDir, "libquickjs_ccgo_godeep_arm64.go")
-	needWrite := true
-	if srcInfo, err := os.Stat(srcCCGO); err == nil {
-		if dstInfo, err := os.Stat(dstCCGO); err == nil && dstInfo.ModTime().After(srcInfo.ModTime()) && dstInfo.Size() > 0 {
-			needWrite = false
-		}
-	}
-	if needWrite {
-		raw, err := os.ReadFile(srcCCGO)
-		if err != nil {
-			return fmt.Errorf("read libquickjs ccgo_linux_arm64.go: %w", err)
-		}
-		patched := strings.Replace(string(raw), "//go:build linux && arm64", "//go:build godeep && arm64", 1)
-		if err := os.WriteFile(dstCCGO, []byte(patched), 0o644); err != nil {
-			return fmt.Errorf("write cached libquickjs overlay: %w", err)
-		}
-	}
-	replace[filepath.Join(libqjsDir, "ccgo_godeep_arm64.go")] = dstCCGO
 	return nil
 }
 
