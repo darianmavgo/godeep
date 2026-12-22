@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"godeep/board/goboot"
+	"godeep/pkg/goboot/netbringup"
 	"godeep/pkg/goboot/netload"
 	"godeep/pkg/goboot/netslot"
 )
@@ -72,26 +73,49 @@ func (b wdtBooter) Boot() error {
 	return nil
 }
 
-// serveNetload listens for destation pushes onto BOOTGODEEP1/BOOTGODEEP2.
-// Networking in GoBoot is not brought up yet (Wi-Fi/PCIe + DHCP + optional
-// Tailscale/sshd still need to be wired from board/applem1); until then
-// Listen fails and the console says what is missing.
+// serveNetload brings Wi-Fi / DHCP up (reusing applem1's SMC, PCIe, brcmfmac
+// and netstack), then listens for destation pushes onto BOOTGODEEP1/2.
 func serveNetload(pl *platform) error {
 	d, err := openDiskWritable(pl)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
+
+	cfg, from, err := loadNetConfig(d)
+	if err != nil {
+		return fmt.Errorf("wifi credentials: %w", err)
+	}
+	root, plan, err := prepareNetPlan(pl, cfg, from)
+	say("%s", plan.Summary())
+	if err != nil {
+		return fmt.Errorf("netbringup fdt: %w", err)
+	}
+	if cfg.SSID == "" {
+		return fmt.Errorf("netbringup: no Wi-Fi credentials (write %s:%s, then reboot GoBoot)",
+			netslot.Label1, netbringup.ConfRel)
+	}
+	if !plan.FirmwareOK {
+		return fmt.Errorf("netbringup: no Wi-Fi firmware in this GoBoot image (make wififw, then make goboot)")
+	}
+
+	sess, err := bringUpNet(pl, cfg, root)
+	if err != nil {
+		return err
+	}
+	defer sess.Close()
+
 	addr := fmt.Sprintf(":%d", netslot.DefaultPort)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return fmt.Errorf("netload listen %s: %w (Wi-Fi/netstack not up in GoBoot yet)", addr, err)
+		return fmt.Errorf("netload listen %s: %w", addr, err)
 	}
 	defer ln.Close()
 	store := &diskStore{d: d, listen: ln.Addr().String()}
-	say("netload: listening on %s; slots %s and %s (%s / %s)\n",
-		ln.Addr(), netslot.Slot1, netslot.Slot2, netslot.Label1, netslot.Label2)
-	say("netload: destation: godeep goboot push -addr <ip>:%d [-slot 1|2] IMAGE\n", netslot.DefaultPort)
+	say("netload: listening on %s (DHCP %s); slots %s and %s (%s / %s)\n",
+		ln.Addr(), sess.addr, netslot.Slot1, netslot.Slot2, netslot.Label1, netslot.Label2)
+	say("netload: destation: godeep goboot push -addr %s:%d [-slot 1|2] IMAGE\n",
+		sess.addr, netslot.DefaultPort)
 	srv := &netload.Server{Store: store, Booter: wdtBooter{pl: pl}, Listen: ln.Addr().String()}
 	return srv.Serve(ln)
 }

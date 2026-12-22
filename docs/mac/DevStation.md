@@ -62,7 +62,7 @@ make deploy ADDR=HOST:5650 CONFIRM=1       # push for real; SELECT=0 to skip sel
 make deploy MODE=local CONFIRM=1           # gzip + copy onto mounted BOOTGODEEP1|2 (BOOTGODEEP*_MNT=…)
 ```
 
-Also: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. Protocol and slot boot selection are host-tested; Wi-Fi/Tailscale bring-up inside GoBoot is still required before net push works on the Mac (see cmd/goboot README "Network load"; PR 11).
+Also: `godeep goboot push -addr HOST:5650 [-slot 1|2] IMAGE` or `make goboot-push ADDR=…`. Create slot 2 with `tools/godeep-partition.sh slot2`. GoBoot reuses SMC/PCIe/brcmfmac/netstack (`pkg/goboot/netbringup`); put `BOOTGODEEP1:godeep/wifi.conf` and build GoBoot after `make wififw`. Host-tested plan/FDT/credentials; live join+DHCP needs a GoBoot boot on the Mac (see cmd/goboot README "Network load").
 
 ## The dev station
 
