@@ -18,7 +18,7 @@ Test names say the target too (`TestParallels…`, `TestOmarchy…`, `TestNative
 
 ## No fake hardware
 
-Nothing in this repository stands in for hardware: no register models, device or firmware models, simulated coprocessors, buses, NICs, disks, RAM disks, disk images used as disks, displays, framebuffers, fake `/proc` or `/sys` trees, mocking libraries, or replays of recorded traffic (CLAUDE.md, GEMINI.md, GROK.md). **Parallels is a real environment**, as are the Mac, Omarchy on the Mac, and the host OS for pure logic. Code that no real environment can run yet has no test, and its docs say **"not tested against real X; needs Y"**.
+Nothing in this repository stands in for hardware: no register models, device or firmware models, simulated coprocessors, buses, NICs, disks, RAM disks, disk images or in-memory/generated disks used as disks (`fat.Format`, `block.MakeGPT`, in-memory `io.ReaderAt`/`io.WriterAt` disk builders), invented IOMMU/DART address-translation callbacks (`DARTLookup`), displays, framebuffers, fake `/proc` or `/sys` trees, mocking libraries, replays of recorded traffic, or tests that replay saved hardware-status databases (`hardware.db` / `StatusConfirmed`) instead of checking a real boot log (CLAUDE.md, GEMINI.md, GROK.md). **Parallels is a real environment**, as are the Mac, Omarchy on the Mac, and the host OS for pure logic. Code that no real environment can run yet has no test, and its docs say **"not tested against real X; needs Y"**.
 
 Enforced by `go run ./tools/nofakes`: the first step of `make test`, and the pre-commit hook. Software-only doubles of godeep's own software are listed with their reasons in `tools/nofakes/allow.txt`; only the user adds entries. Finding and removing fakes in any project: skill `no-fakes` (`.claude/skills`, `.agents/skills`, and the user-level copies).
 
@@ -121,6 +121,8 @@ Status from `docs/mac/NativeMac.md` (photos and logs of real boots). Every row w
 | `drivers/apple/{isp,ane,acio,audio,mca,admac,tmp103,dp855,uart}`, `drivers/sdhci` | ✗ | not exercised on the Mac (SD slot empty, `mmc0` CMD55 failed on 2026-12-05; ACIO needs a USB4 cable) |
 | `pkg/gooutside` on the Mac | ✅ LAN | 2026-12-09: `gooutside` and `goshare` answered Windows 11 over Wi-Fi. Tailscale reached the control plane and did not finish login (`docs/os/GoOutside.md`) |
 | `tools/m1n1boot` | ✅ | `make native` rebuilds the real `m1n1/boot.bin`. 2026-12-09: the `latest` slot booted; `slot-a` / `slot-b` are unit-tested and not booted |
+| `fs/btrfs`, `tools/anylinuxfs` | ✗ | not tested against a real Btrfs/FAT32/GPT disk or Linux partition (only pure-logic checksum/decompression/plist/alignment unit tests on host); needs a real Omarchy Btrfs partition or macOS `diskutil` device run |
+| `pkg/goboot/kboot` full driver handoff | ✗ | DART/carveout driver handoff not tested with a real Mac DART translation table on host; needs a real native Mac boot via GoBoot |
 
 ### On the host (pure logic, `make test`)
 
