@@ -405,6 +405,9 @@ func (c *compiler) compileFuncDecl(fd *ast.FuncDecl) error {
 }
 
 func (c *compiler) compileStmt(s ast.Stmt, keepVal bool) error {
+	if s == nil {
+		return nil
+	}
 	switch st := s.(type) {
 	case *ast.BlockStmt:
 		needEnv := c.blockHasCapturedDecls(st.Body)
