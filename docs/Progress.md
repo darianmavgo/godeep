@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-329 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
+330 capabilities of 129 drivers and subsystems: 157 confirmed native, 10 seen on Parallels.
 
 ## `apps/deskmode`
 
@@ -164,6 +164,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | multi-agent resource leases | 2026-12-20 09:46 |  |  | Added Windows LockFileEx lease_windows.go and wired applem1/parallels leases into hwloop, parallels, and check-parallels; 5x Windows tests, nofakes, go vet, and applem1 kernel build pass on Win11; live Mac/Parallels contention not run yet |
 | native app targets | 2026-12-10 06:24 |  |  | make launch linux\|macos\|win11 runs air (go tool air, a tool in go.mod) with .air.OS.toml: each build runs make OS then make stop OS (stops this user's godeep --tray and older windows), air starts the new window, ^C stops both. HOT=0 and make OS-run do it once. Every hot target (hot, hot-gofar, hot-hosted, gooutside-hot, logrecv-hot, win11-hot) is air now; godev's own hotLoop is deleted. Seen on Omarchy: launch linux reloaded only the window on a QML change, godeep and the window on a Go change, cleaned up on ^C; logrecv-hot ran under air. macos and win11 not run: no Swift or .NET here. |
 | progress table (docs/progress.db) | 2026-12-09 05:00 | n/a | n/a | Replaces the frozen TargetMyMacProgress.log: set, ls, md, message, commit; seeded with 78 rows from NativeMac.md, GUIProgress.md and git history. Commit tested in a scratch repo. |
+| sync-cookies CDP browser cookie sync to godeep.db | 2026-12-21 22:54 |  |  | Added godev sync-cookies (--target 192.168.4.200:5640 / --db / --auto-wait) pulling authenticated cookies via CDP Network.getAllCookies into GoFar web_cookies table without logging values; verified by go test -count=3 and nofakes |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
 | unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | Confirmed unattended Antigravity (agy) loop end-to-end on 2026-12-19 09:28 (boot agy-1797690359, TestAgy PASS): godeep-hwloop.service graded log.txt and resumed agy --mode auto --resume ID -i PROMPT automatically after reboot back into Omarchy |
 
